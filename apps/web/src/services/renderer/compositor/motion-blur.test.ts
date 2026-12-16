@@ -31,7 +31,9 @@ const WIDTH = 400;
 const HEIGHT = 200;
 const second = TICKS_PER_SECOND;
 const ticksPerFrame = second / 30;
-const family = GlobalFonts.families[0]?.family ?? "sans-serif";
+// A font with letters: the first one installed can have pictures only.
+const installed = new Set(GlobalFonts.families.map((font) => font.family));
+const family = ["Arial", "Liberation Sans", "DejaVu Sans", "Noto Sans"].find((name) => installed.has(name)) ?? GlobalFonts.families[0]?.family ?? "sans-serif";
 
 /** Straight-line keyframes: `path: [value at the start, value at `end` seconds]`. */
 const lines = (end: number, paths: Record<string, [number, number]>) =>
