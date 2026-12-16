@@ -50,6 +50,7 @@ const messageKeys = new Map<string, StaticMessageKey>([
 	["This FBX is older than FBX 7 (2011)", "media.modelOldFbx"],
 	["glTF resources must be embedded; use GLB or a self-contained glTF", "media.modelExternal"],
 	["The 3D model declares more geometry than can be drawn", "media.modelTooLarge"],
+	["The 3D model already has a skeleton", "rigTool.hasBones"],
 	["This file is not a Lottie animation", "media.lottieNotLottie"],
 	["The Lottie animation could not be read", "media.lottieUnreadable"],
 	["The Lottie animation is larger than 64 MB", "media.lottieTooLarge"],

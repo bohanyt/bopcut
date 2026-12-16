@@ -15,12 +15,13 @@ import { denoiseCommand, isDenoiseChoice } from "./denoise";
 import { cutoutCommand } from "./cutout";
 import { isUpscaleFactor, upscaleCommand } from "./upscale";
 import { imageTo3dCommand } from "./image-to-3d";
+import { AUTO_RIG_MISSING, autoRigCommand } from "./auto-rig";
 import { isRemoveFill, removeAreaCommand } from "./remove-area";
 import { convertVideoCommand } from "./convert-video";
 import { type JoinedRecording, joinRecordingCommand, PLANNED } from "./join-recording";
 
 /**
- * Exports, frames, voices, voice separations, subject cutouts, upscales, removed areas, 3D models, video conversions and bundle imports of the MCP server run as jobs of this server. A tool starts one and answers
+ * Exports, frames, voices, voice separations, subject cutouts, upscales, removed areas, 3D models, skeletons, video conversions and bundle imports of the MCP server run as jobs of this server. A tool starts one and answers
  * after a short wait, with the result or the job's ID, and get_job reads it later, so no call blocks for
  * minutes. Renders use the render route as the CLI does: an open editor tab renders, or a hidden browser
  * this server starts.
@@ -42,12 +43,14 @@ export type JobContext = {
 	upscale: string | undefined;
 	/** The image to 3D command (BOPENCUT_IMAGE_TO_3D). */
 	imageTo3d: string | undefined;
+	/** The rigging command (BOPENCUT_AUTO_RIG). */
+	autoRig: string | undefined;
 	signal: AbortSignal;
 	launch: typeof launchBrowser;
 	/** How long export_video, get_frames and make_voice wait before they answer with the job's ID. */
 	jobWaitMs: number;
 };
-type Kind = "export" | "frames" | "voice" | "separate" | "denoise" | "cutout" | "upscale" | "remove" | "model" | "convert" | "join" | "import";
+type Kind = "export" | "frames" | "voice" | "separate" | "denoise" | "cutout" | "upscale" | "remove" | "model" | "rig" | "convert" | "join" | "import";
 type Job = {
 	id: string; kind: Kind; projectId: string | null; startedAt: number; finishedAt?: number; stage: string;
 	status: "running" | "done" | "failed" | "cancelled"; result?: Record<string, unknown>; error?: string;
@@ -208,6 +211,12 @@ async function describe(job: Job, { workspace, filesRoot }: JobContext): Promise
 			"Its asset (type model) goes into a submit_draft add op as it is, with model3d params to turn, light and place it.";
 		return { value };
 	}
+	if (job.kind === "rig") {
+		value.path = absolute(filesRoot, result.model);
+		value.message = `Saved ${String(result.source)} with a skeleton of ${String(result.bones)} ${result.bones === 1 ? "bone" : "bones"}. ` +
+			"Its asset (type model) goes into a submit_draft add op as it is, and each name in boneNames is a part of the clip to pose and keyframe.";
+		return { value };
+	}
 	if (job.kind === "convert") {
 		value.path = absolute(filesRoot, result.path);
 		const codec = result.codec ? ` (${String(result.codec)})` : "";
@@ -310,7 +319,7 @@ export async function makeVoice(args: Args, context: JobContext): Promise<JobAns
 	return describe(job, context);
 }
 
-/** A separation, a noise reduction, a cutout or a 3D model that takes longer than the CLI's default --timeout is stopped; earlier files stay. */
+/** A separation, a noise reduction, a cutout, a 3D model or a skeleton that takes longer than the CLI's default --timeout is stopped; earlier files stay. */
 const RANGE_TOOL_TIMEOUT_MS = 1_800_000;
 /** An upscale runs a model on every frame, so the CLI gives it an hour. */
 const UPSCALE_TIMEOUT_MS = 3_600_000;
@@ -371,6 +380,15 @@ export const imageTo3d = (args: Args, context: JobContext) => {
 		(signal) => imageTo3dCommand({ ...input, ...(typeof at === "number" && { at }) }, context.filesRoot, signal, { setting }), context);
 };
 
+/** rig_model: a 3D model without bones to a GLB with a skeleton. */
+export const rigModel = (args: Args, context: JobContext) => {
+	const input = sourceInput(args);
+	const setting = context.autoRig;
+	if (!setting?.trim()) throw new Error(AUTO_RIG_MISSING);
+	return rangeJob("rig", input, "adding the skeleton", "adding the skeleton",
+		(signal) => autoRigCommand(input, context.filesRoot, signal, { setting }), context);
+};
+
 /** reduce_noise: FFmpeg's own noise reduction, so it needs no setting; the "ai" strength runs BOPENCUT_DENOISE_AI. */
 export const reduceNoise = (args: Args, context: JobContext) => {
 	const input = rangeInput(args);
@@ -409,7 +427,7 @@ function rangeInput(args: Args): RangeInput {
 }
 
 /** Runs a tool on a source as a job; one that takes longer than the CLI's default --timeout is stopped, and earlier files stay. */
-async function rangeJob(kind: "separate" | "denoise" | "cutout" | "upscale" | "remove" | "model", input: SourceInput, stage: string, doing: string,
+async function rangeJob(kind: "separate" | "denoise" | "cutout" | "upscale" | "remove" | "model" | "rig", input: SourceInput, stage: string, doing: string,
 	run: (signal: AbortSignal) => Promise<Record<string, unknown>>, context: JobContext, timeoutMs = RANGE_TOOL_TIMEOUT_MS): Promise<JobAnswer> {
 	const controller = new AbortController();
 	const deadline = AbortSignal.timeout(timeoutMs);

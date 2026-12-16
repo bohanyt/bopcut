@@ -38,7 +38,7 @@ afterAll(async () => {
 
 // No optional command, whatever this machine has set.
 const closedEditor: McpOptions = { editorOpen: async () => false, openHidden: null, waitMs: 0,
-	tts: undefined, separate: undefined, cutout: undefined, upscale: undefined, imageTo3d: undefined };
+	tts: undefined, separate: undefined, cutout: undefined, upscale: undefined, imageTo3d: undefined, autoRig: undefined };
 let options = closedEditor;
 afterEach(async () => {
 	options = closedEditor;
@@ -66,9 +66,9 @@ test("initialize negotiates the protocol version and lists the tools, marking th
 	expect((await rpc("initialize", { protocolVersion: "1999-01-01" })).result.protocolVersion).toBe("2025-11-25");
 	expect((await rpc("ping")).result).toEqual({});
 	const { tools } = (await rpc("tools/list")).result;
-	// Narration, voice isolation, subject cutout, upscaling and 3D models each need their command: without
-	// BOPENCUT_TTS, BOPENCUT_SEPARATE, BOPENCUT_CUTOUT, BOPENCUT_UPSCALE or BOPENCUT_IMAGE_TO_3D the tool is not offered.
-	const optional = ["make_voice", "separate_voice", "cut_out_subject", "upscale_clip", "image_to_3d"];
+	// Narration, voice isolation, subject cutout, upscaling, 3D models and skeletons each need their command: without
+	// BOPENCUT_TTS, BOPENCUT_SEPARATE, BOPENCUT_CUTOUT, BOPENCUT_UPSCALE, BOPENCUT_IMAGE_TO_3D or BOPENCUT_AUTO_RIG the tool is not offered.
+	const optional = ["make_voice", "separate_voice", "cut_out_subject", "upscale_clip", "image_to_3d", "rig_model"];
 	const all = MCP_TOOLS.map(({ name }) => name);
 	const offered = async () => (await rpc("tools/list")).result.tools.map(({ name }: { name: string }) => name);
 	const plus = (...names: string[]) => all.filter((name) => names.includes(name) || !optional.includes(name));
@@ -81,7 +81,9 @@ test("initialize negotiates the protocol version and lists the tools, marking th
 	expect(await offered()).toEqual(plus("upscale_clip"));
 	options = { ...closedEditor, imageTo3d: "trellis", upscale: " " };
 	expect(await offered()).toEqual(plus("image_to_3d"));
-	options = { ...closedEditor, tts: "speak", separate: "split", cutout: "matte", upscale: "esrgan", imageTo3d: "trellis" };
+	options = { ...closedEditor, autoRig: "unirig" };
+	expect(await offered()).toEqual(plus("rig_model"));
+	options = { ...closedEditor, tts: "speak", separate: "split", cutout: "matte", upscale: "esrgan", imageTo3d: "trellis", autoRig: "unirig" };
 	expect(await offered()).toEqual(all);
 	for (const name of optional) expect(MCP_TOOLS.find((tool) => tool.name === name)?.annotations.destructiveHint).toBe(true);
 	options = closedEditor;

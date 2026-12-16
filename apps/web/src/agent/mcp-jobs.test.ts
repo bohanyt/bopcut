@@ -449,6 +449,37 @@ test("image_to_3d makes a checked 3D model of a picture, or of a video's frame, 
 	});
 });
 
+test("rig_model gives a 3D model without bones a skeleton as a job, and names the bones", async () => {
+	const filesRoot = path.join(workspace, "rig-files");
+	await fs.mkdir(filesRoot, { recursive: true });
+	await fs.writeFile(path.join(filesRoot, "hero.obj"), "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
+	// Writes a GLB whose mesh hangs on two bones, one of them named as another program would.
+	const rigger = path.join(workspace, "fake-rigger.js");
+	await fs.writeFile(rigger, `
+		const fs = require("node:fs");
+		let json = Buffer.from(JSON.stringify({ asset: { version: "2.0" }, skins: [{ joints: [1, 2] }],
+			nodes: [{ mesh: 0, skin: 0 }, { name: "hips" }, { name: "arm.L 1" }], meshes: [{ primitives: [] }] }));
+		json = Buffer.concat([json, Buffer.alloc((4 - json.length % 4) % 4, 0x20)]);
+		const glb = Buffer.alloc(20 + json.length);
+		glb.writeUInt32LE(0x46546c67, 0); glb.writeUInt32LE(2, 4); glb.writeUInt32LE(glb.length, 8);
+		glb.writeUInt32LE(json.length, 12); glb.writeUInt32LE(0x4e4f534a, 16); json.copy(glb, 20);
+		fs.writeFileSync(process.argv[process.argv.indexOf("--out") + 1], glb);
+	`);
+	const options = { filesRoot, autoRig: `"${process.execPath}" "${rigger}"`, jobWaitMs: 20_000 };
+	const rigged = await call("rig_model", { name: "hero", path: "hero.obj" }, options);
+	expect(rigged.isError).toBeUndefined();
+	expect(rigged.structuredContent).toMatchObject({ kind: "rig", projectId: null, status: "done", path: path.join(filesRoot, "models", "hero.glb"),
+		message: "Saved hero.obj with a skeleton of 2 bones. Its asset (type model) goes into a submit_draft add op as it is, and each name in boneNames is a part of the clip to pose and keyframe.",
+		result: { model: "models/hero.glb", source: "hero.obj", bones: 2, boneNames: ["hips", "armL_1"], asset: { path: "models/hero.glb", type: "model", name: "hero" } } });
+	expect(await call("rig_model", { name: "hero", path: "hero.obj" }, options))
+		.toMatchObject({ isError: true, structuredContent: { status: "failed", message: expect.stringContaining("models/hero.glb already exists") } });
+	// What it wrote has a skeleton already.
+	expect(await call("rig_model", { name: "again", path: "models/hero.glb" }, options))
+		.toMatchObject({ isError: true, structuredContent: { status: "failed", message: expect.stringContaining("already has a skeleton") } });
+	expect(await call("rig_model", { name: "hero", path: "hero.obj" }, { ...options, autoRig: undefined }))
+		.toMatchObject({ isError: true, content: [{ text: expect.stringContaining("Set BOPENCUT_AUTO_RIG") }] });
+});
+
 test("remove_area takes a still area out of a video's range or a picture as a job, with no setting", async () => {
 	const filesRoot = path.join(workspace, "remove-files");
 	await fs.mkdir(filesRoot, { recursive: true });
