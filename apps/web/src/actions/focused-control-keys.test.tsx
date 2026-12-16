@@ -193,6 +193,14 @@ describe("keys of a control reached with the keyboard", () => {
 		expect(editor.scenes.getActiveScene().tracks.main.elements.map(({ id }) => id)).toEqual(["bg"]);
 	});
 
+	test("Shift+arrows stay the editor's jumps on a point, except one that takes them, reached with the keyboard", async () => {
+		const point = (keys: string) => `<div role="slider" tabindex="0" data-control-keys="${keys}">point</div>`;
+		const shift = { shiftKey: true };
+		expect(await press("ArrowRight", focused(point("arrows delete"), { byKeyboard: true }), shift)).toBe(true);
+		expect(await press("ArrowRight", focused(point("arrows shift-arrows delete"), { byKeyboard: true }), shift)).toBe(false);
+		expect(await press("ArrowLeft", focused(point("arrows shift-arrows delete"), { byKeyboard: false }), shift)).toBe(true);
+	});
+
 	test("a clip reached with the keyboard, then clicked, plays on Space", async () => {
 		const clip = focused('<button tabindex="-1">clip</button>', { byKeyboard: true });
 		// The click moves no focus: the clip has it already.

@@ -19,6 +19,7 @@ import { TICKS_PER_SECOND } from "@/wasm";
 import { effectsRegistry, runsFirst } from "@/effects";
 import { GREEN_SCREEN_EFFECT } from "@/effects/definitions/green-screen";
 import { KeyColorTools } from "@/effects/green-screen/pick-color";
+import { CurvesField } from "@/effects/components/curves-field";
 import { useEditor } from "@/editor/use-editor";
 import { useElementPreview } from "@/timeline/hooks/use-element-preview";
 import {
@@ -306,7 +307,9 @@ function EffectSection({
 	move?: { up?: () => void; down?: () => void };
 }) {
 	const { t } = useI18n();
+	const editor = useEditor();
 	const definition = effectsRegistry.get(effect.type);
+	const curves = definition.params.filter((param) => param.type === "curve");
 
 	return (
 		<Section
@@ -372,7 +375,30 @@ function EffectSection({
 				className={cn("p-0", onToggle && !effect.enabled && "opacity-50")}
 			>
 				<SectionFields>
-					{definition.params.map((param) => (
+					{/* Curves are read together: one graph for all of them instead of a field for each. */}
+					{curves.length > 0 && (
+						<div className="flex flex-col gap-3.5">
+							<div className="px-4">
+								<CurvesField
+									key={effect.id}
+									curves={curves.map((param) => ({
+										key: param.key,
+										label: t(param.labelKey),
+										saved: String(effect.params[param.key] ?? param.default),
+										live: String(renderParams[param.key] ?? param.default),
+									}))}
+									onPreview={(key, value) =>
+										editor.timeline.previewElements({
+											updates: [{ trackId, elementId: element.id, updates: baseUpdates({ key, value }) }],
+										})
+									}
+									onCommit={() => editor.timeline.commitPreview()}
+								/>
+							</div>
+							<Separator />
+						</div>
+					)}
+					{definition.params.filter((param) => param.type !== "curve").map((param) => (
 						<div key={`${effect.id}:${param.key}`} className="flex flex-col gap-3.5">
 							<div className="px-4">
 								<EffectParamField

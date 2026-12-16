@@ -33,6 +33,7 @@ import { KeyframeToggle } from "./keyframe-toggle";
 import { Textarea } from "@/components/ui/textarea";
 import { useEditor } from "@/editor/use-editor";
 import { useCommittedRef } from "@/hooks/use-committed-ref";
+import { LutField } from "@/effects/components/lut-field";
 
 export function PropertyParamField({
 	param,
@@ -223,6 +224,11 @@ function ParamInput({
 		);
 	}
 
+	if (param.type === "lut") {
+		return <LutField label={label} value={String(value)} onPreview={onPreview} onCommit={onCommit} />;
+	}
+
+	// A curve has no field of its own: the effect draws all of its curves in one graph (see CurvesField).
 	return null;
 }
 

@@ -72,7 +72,8 @@ const MOVING_ROLES: ReadonlySet<string> = new Set(["tab", "tablist", "radio", "r
  * before (it would jump to the start). Shift+arrows stay the editor's 5-second jumps. One marked
  * `data-control-keys="arrows"` (a clip's trim edge) takes only the arrows: Home and End stay the editor's.
  * With "arrows delete" (a speed ramp's point) Delete and Backspace are its own too, also after a click: they
- * remove the point, where the editor would delete the clip.
+ * remove the point, where the editor would delete the clip. With "shift-arrows" (a curve's point, which
+ * Shift moves farther in both directions) Shift+Left and Shift+Right are its own as well.
  */
 const VALUE_ROLES: ReadonlySet<string> = new Set(["slider", "spinbutton"]);
 const PRESSED_ROLES: ReadonlySet<string> = new Set(["button", "link", "checkbox", "switch"]);
@@ -156,6 +157,7 @@ export function isKeyForFocusedControl({ element, key }: { element: Element; key
 	if (followedDocuments.has(element.ownerDocument)) byKeyboard = focusedByKey.has(element);
 	else try { byKeyboard = element.matches(":focus-visible"); } catch { return false; }
 	if (!byKeyboard) return false;
+	if (ownKeys.includes("shift-arrows") && (key === "shift+left" || key === "shift+right")) return true;
 	if (key === "space" && handedBackByEscape.has(element)) return false;
 	const role = roleOf(element);
 	if (CHOOSING_ROLES.has(role)) return ACTIVATE_KEYS.has(key) || MOVE_KEYS.has(key) || /^[a-z0-9]$/.test(key);
