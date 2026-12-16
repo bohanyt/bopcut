@@ -1,9 +1,10 @@
 import type { FontUse } from "@/fonts/types";
 import type { ParamValues } from "@/params";
 import type { CreateTextElement, TextElement } from "@/timeline";
-import { pickTextStyle, TEXT_STYLE_KEYS } from "./style";
+import { is3dText } from "@/text3d/params";
+import { TEXT_STYLE_KEYS } from "./style";
 import { resolveAnimationPathValueAtTime } from "@/animation";
-import { getBuiltInElementParams } from "@/params/registry";
+import { getBuiltInElementParams, text3dParams } from "@/params/registry";
 import { coerceParamValue, parseColorToLinearRgba } from "@/params";
 import { ANIMATION_IN_TYPES, ANIMATION_OUT_TYPES, type AnimationInType, type AnimationOutType, DEFAULT_IN_SECONDS, DEFAULT_OUT_SECONDS, MAX_PRESET_SECONDS, MIN_PRESET_SECONDS, PRESET_PARAM, readAnimationPresets } from "@/animation/presets";
 
@@ -65,6 +66,12 @@ export function presetFonts(style: ParamValues): FontUse[] {
 	return weights.map((bold) => ({ family, bold, italic }));
 }
 
+/** Every setting a text style can carry: its typography, and of text in 3D its shape, turn, light and camera. */
+const styleParams = () => [...getBuiltInElementParams({ type: "text" }), ...text3dParams];
+const IN_3D: ReadonlySet<string> = new Set(text3dParams.map(({ key }) => key));
+/** Only typography and appearance belong to a style, never text, timing, or placement; the 3D look only of text in 3D (`solid`). */
+const isStyleKey = (key: string, solid: boolean): boolean => TEXT_STYLE_KEYS.includes(key) || (solid && IN_3D.has(key));
+
 export function validateTextPreset(value: unknown): TextStylePreset {
 	if (
 		!value ||
@@ -87,14 +94,12 @@ export function validateTextPreset(value: unknown): TextStylePreset {
 	const checked: Record<string, unknown> = {};
 	for (const [key, entry] of entries) {
 		if (
-			!TEXT_STYLE_KEYS.includes(key) ||
+			!isStyleKey(key, true) ||
 			!["number", "string", "boolean"].includes(typeof entry) ||
 			(typeof entry === "number" && !Number.isFinite(entry))
 		)
 			throw new Error(`Invalid style parameter: ${key}`);
-		const definition = getBuiltInElementParams({ type: "text" }).find(
-			(param) => param.key === key,
-		);
+		const definition = styleParams().find((param) => param.key === key);
 		if (
 			!definition ||
 			typeof entry !== typeof definition.default ||
@@ -122,17 +127,18 @@ function sameParamValue(param: ReturnType<typeof getBuiltInElementParams>[number
 	return preset === own;
 }
 
-const textParamDefaults = (): ParamValues =>
-	Object.fromEntries(getBuiltInElementParams({ type: "text" }).map((param) => [param.key, param.default]));
+const textParamDefaults = (solid: boolean): ParamValues =>
+	Object.fromEntries((solid ? styleParams() : getBuiltInElementParams({ type: "text" })).map((param) => [param.key, param.default]));
 
 export function createTextPreset(
 	name: string,
 	element: TextElement,
 	localTime = 0,
 ): TextStylePreset {
-	const defaults = textParamDefaults();
+	const solid = is3dText(element);
+	const defaults = textParamDefaults(solid);
 	const style = Object.fromEntries(
-		Object.entries(pickTextStyle({ ...defaults, ...element.params })).map(
+		Object.entries({ ...defaults, ...element.params }).filter(([key]) => isStyleKey(key, solid)).map(
 			([key, value]) => [
 				key,
 				resolveAnimationPathValueAtTime({
@@ -166,7 +172,7 @@ export function applyTextPreset<T extends CreateTextElement>(
 	// A saved base style replaces animation for the properties it changes. A preset carries every style key,
 	// so one it leaves at the clip's own base value keeps its keyframes (a keyframed colour survives a font
 	// change); the animation then still plays over that base, as it did before the chip.
-	const params = element.animations ? getBuiltInElementParams({ type: "text" }) : [];
+	const params = element.animations ? styleParams() : [];
 	const changes = (key: string) => {
 		if (!(key in style)) return false;
 		const param = params.find((candidate) => candidate.key === key);
