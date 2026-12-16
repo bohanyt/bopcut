@@ -186,6 +186,7 @@ export function MasksTab({ element, trackId }: MasksTabProps) {
 			canvasSize: editor.project.getCanvasSize(),
 			mediaAssets: editor.media.getAssets(),
 			onlyElements: [{ trackId, elementId: element.id }],
+			includeCompound: true,
 		});
 		return entry?.bounds ?? null;
 	};

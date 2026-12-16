@@ -1,4 +1,4 @@
-import type { MaskableElement, VisualElement } from "./types";
+import type { ElementType, VisualElement } from "./types";
 import type { ParamValues } from "@/params";
 import type { TextStylePreset } from "@/text/presets";
 
@@ -10,7 +10,7 @@ interface BaseDragData {
 export interface MediaDragData extends BaseDragData {
 	type: "media";
 	mediaType: "image" | "video" | "audio";
-	targetElementTypes?: MaskableElement["type"][];
+	targetElementTypes?: ElementType[];
 }
 
 export interface TextDragData extends BaseDragData {

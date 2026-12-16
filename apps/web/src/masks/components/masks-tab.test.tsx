@@ -34,12 +34,12 @@ const originals = Object.keys(globals).map((key) => [key, Object.getOwnPropertyD
 let root: Root;
 let editor: ReturnType<typeof EditorCore.getInstance>;
 
-async function show(maskType: MaskType, change: (mask: Mask) => Mask = (mask) => mask) {
+async function show(maskType: MaskType, change: (mask: Mask) => Mask = (mask) => mask, kind: object = {}) {
 	EditorCore.reset();
 	editor = EditorCore.getInstance();
 	editor.save.stop();
 	const scenes = fixture();
-	const clip = { ...video("clip", 0, 4), masks: [change(buildDefaultMaskInstance({ maskType, elementSize: { width: 1920, height: 1080 } }))] } as VideoElement;
+	const clip = { ...video("clip", 0, 4), masks: [change(buildDefaultMaskInstance({ maskType, elementSize: { width: 1920, height: 1080 } }))], ...kind } as VideoElement;
 	getHost(scenes).tracks.main.elements = [clip];
 	editor.project.setActiveProject({
 		project: {
@@ -206,6 +206,17 @@ test("a box mask can be locked to the canvas where it is, and unlocked where it 
 	expect(unlocked.width).toBeCloseTo(before.width, 6);
 	await act(async () => { editor.command.undo(); });
 	expect((masks()[0].params as { canvasLocked?: boolean }).canvasLocked).toBe(true);
+});
+
+test("a compound clip's mask is locked to the canvas where the group is", async () => {
+	const place = { "transform.positionX": 200, "transform.scaleX": 0.5, "transform.scaleY": 0.5 };
+	await show("rectangle", (mask) => mask, { type: "compound", sceneId: "child", params: place });
+	const before = masks()[0].params as { centerX: number; width: number };
+	await act(async () => { (dom.document.querySelector("button[aria-label='Keep the Rectangle mask still on the canvas while the clip moves']") as unknown as HTMLElement).click(); });
+	const locked = masks()[0].params as { centerX: number; width: number; canvasLocked?: boolean };
+	expect(locked.canvasLocked).toBe(true);
+	expect(locked.width).toBeCloseTo(before.width / 2, 6);
+	expect(locked.centerX).toBeCloseTo(200 / 1920, 6);
 });
 
 test("the invert button says whether the mask is inverted", async () => {

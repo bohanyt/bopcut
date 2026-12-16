@@ -26,7 +26,7 @@ import { agentRetime } from "./speed";
 import { type BuildContext, applyAgentKeyframes, cloneTracks, easeAgentKeyframe, placeAgentElement, upsertAgentKeyframe } from "./compound-content";
 import { type AgentMatch, type ElementHit, addressOf, getReachableScenes, getScenePaths, orderedTracks, resolveCompoundTarget, resolveMatch } from "./scene-graph";
 import { updateAgentCaption, type AgentCaption } from "./captions";
-import { type AgentMask, agentMaskPath, buildAgentMasks } from "./masks";
+import { type AgentMask, agentMaskPath, buildAgentMasks, maskedSize } from "./masks";
 import { keysOfMasks } from "@/masks/at-time";
 import { type AgentEffect, type AgentEffectsMode, agentEffectPath, applyAgentEffects, checkNoEffectParams, layerSettings } from "./effects";
 import { reconcileCaptionEdit } from "@/text/caption";
@@ -139,7 +139,7 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[]; force?: bo
 	/** In and out animation presets on the matched clip (see agent/animate). */
 	| { op: "animate"; match: AgentMatch; in?: AgentAnimateSide; out?: AgentAnimateSide }
 	| ({ op: "compound"; track?: DraftTrackRef; agent_id?: string; name: string; start: number; duration?: number; trimStart?: number }
-		& Pick<AgentElement, "params" | "keyframes" | "group"> & NonNullable<AgentElement["compound"]>));
+		& Pick<AgentElement, "params" | "keyframes" | "masks" | "group"> & NonNullable<AgentElement["compound"]>));
 export { TRANSITION_TYPES, type TransitionType };
 /** `atomic: true`: if any op fails, the draft changes nothing. */
 /** `sceneId`: the Mix (user scene) whose timeline the draft edits, instead of the one open in the editor. */
@@ -593,10 +593,10 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				add(op.track, op.element, result);
 				return;
 			case "compound": {
-				const { op: _op, track, agent_id, name, start, duration, trimStart, params, keyframes, group, space, main, overlay, audio, elements } = op;
+				const { op: _op, track, agent_id, name, start, duration, trimStart, params, keyframes, masks, group, space, main, overlay, audio, elements } = op;
 				checkAgentDuration({ agent_id, name, duration });
 				result.agentId = agent_id;
-				add(track ?? { name: "Compound clips" }, { agent_id, name, start, duration: duration as number, trimStart, params, keyframes, group, compound: { space, main, overlay, audio, elements }, ...("effects" in op ? { effects: op.effects as AgentEffect[] } : {}) }, result);
+				add(track ?? { name: "Compound clips" }, { agent_id, name, start, duration: duration as number, trimStart, params, keyframes, masks, group, compound: { space, main, overlay, audio, elements }, ...("effects" in op ? { effects: op.effects as AgentEffect[] } : {}) }, result);
 				finish.push(() => { result.compound = result.element; });
 				return;
 			}
@@ -615,7 +615,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				const asked = speedEdit ? agentRetime({ ...target, speed: op.speed, maintainPitch: op.maintainPitch, muteRamp: op.muteRamp }, hit.element.type) : undefined;
 				const mediaSize = (hit.element as { mediaId?: unknown }).mediaId;
 				const masks = op.masks === undefined ? undefined
-					: buildAgentMasks({ ...target, masks: op.masks }, hit.element, typeof mediaSize === "string" ? sizeOf?.(mediaSize) : undefined);
+					: buildAgentMasks({ ...target, masks: op.masks }, hit.element, maskedSize(hit.element, canvas, typeof mediaSize === "string" ? sizeOf?.(mediaSize) : undefined));
 				if (op.name !== undefined && (typeof op.name !== "string" || !op.name.trim())) throw new Error(`set: name must be text that is not empty (${hit.element.agentId ?? hit.element.name})`);
 				const space = op.space === undefined ? undefined : { is: agentSpace(op.space, hit.element.agentId ?? hit.element.name) };
 				if (space && !isCompoundElement(hit.element)) throw new Error(`set: space is for compound clips (${hit.element.agentId ?? hit.element.name})`);

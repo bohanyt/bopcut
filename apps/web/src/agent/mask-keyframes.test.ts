@@ -46,6 +46,27 @@ describe("keyframes on a mask in a draft", () => {
 		expect(feather).toBeLessThan(45);
 	});
 
+	test("a title and a compound clip take one too, also in the ops that make them", () => {
+		const masks = [{ type: "rectangle", params: { width: 1.2, height: 1.2 } }];
+		const title = { agent_id: "T", name: "Title", text: "Halo", start: 0, duration: 2 };
+		const { scenes: after, results } = run(scenes(),
+			{ op: "add", track: { name: "Titles", type: "text" }, element: { ...title, masks, keyframes: wipe } },
+			{ op: "compound", agent_id: "C", name: "Group", start: 3, elements: [{ ...title, agent_id: "inner", track: { name: "Titles", type: "text" } }], masks: [{ type: "ellipse" }], keyframes: [{ path: "masks.ellipse.params.feather", time: 0, value: 0 }, { path: "masks.ellipse.params.feather", time: 1, value: 80 }] },
+			{ op: "set", match: { agentId: "inner" }, masks });
+		expect(results.map(({ ok, error }) => [ok, error])).toEqual([[true, undefined], [true, undefined], [true, undefined]]);
+		const all = after.flatMap(({ tracks }) => tracks.overlay.flatMap((track) => track.elements as TimelineElement[]));
+		const named = (agentId: string) => all.find((element) => element.agentId === agentId) as unknown as VideoElement;
+		expect(centerAt(named("T"), 0.5)).toBe(-0.5);
+		expect(named("inner").masks).toHaveLength(1);
+		const group = named("C");
+		expect(maskAt(group.masks![0], group.animations, T(0.5)).params.feather).toBe(40);
+		// A round hole, not an oval one: as large as the group is drawn, which is as large as the canvas.
+		const { width, height } = group.masks![0].params as { width: number; height: number };
+		expect(width * 1920).toBeCloseTo(height * 1080, 6);
+		const listed = buildSceneSnapshot({ scenes: after, rootSceneId: "main", mediaName: new Map() }).tracks.flatMap((track) => track.elements);
+		expect(["T", "C"].map((agentId) => listed.find((element) => element.agentId === agentId)?.masks?.[0].type)).toEqual(["rectangle", "ellipse"]);
+	});
+
 	test.each([
 		["masks.ellipse.params.centerX", "the clip has no mask ellipse; its masks: rectangle "],
 		["masks.rectangle.params.inverted", "rectangle keeps one inverted for the whole clip; keyframes work on centerX, centerY, width, height, rotation, feather, strokeWidth, strokeColor"],

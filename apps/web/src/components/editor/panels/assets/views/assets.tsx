@@ -71,7 +71,6 @@ import {
 } from "@/components/editor/panels/assets/assets-panel-store";
 import { filterMediaItems, hidesAdded, hidesRevealed, isFiltering, mediaBinView, mediaFilterIn } from "@/components/editor/panels/assets/media-filter";
 import { MediaFilterBar } from "@/components/editor/panels/assets/media-filter-bar";
-import { MASKABLE_ELEMENT_TYPES } from "@/timeline";
 import type { ClipMediaAsset, MediaAsset } from "@/media/types";
 import { WINDOW_FROM, useWindowedItems } from "@/components/editor/panels/assets/views/windowing";
 import { cn } from "@/utils/ui";
@@ -416,7 +415,7 @@ function MediaAssetDraggable({
 				mediaType: item.type,
 				name: item.name,
 				...(item.type !== "audio" && {
-					targetElementTypes: [...MASKABLE_ELEMENT_TYPES],
+					targetElementTypes: ["video", "image", "graphic"],
 				}),
 			}}
 			shouldShowPlusOnDrag={false}
