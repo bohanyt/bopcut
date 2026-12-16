@@ -1,5 +1,7 @@
 import type { Effect } from "@/effects/types";
-import { type EffectPair, nameEffectChannels, pairEffects } from "./effects";
+import type { Mask } from "@/masks/types";
+import { type EffectPair, nameEffectChannels, type NamedPair, pairNamed } from "./effects";
+import { nameMaskChannels } from "./masks";
 
 // Diff completed snapshots, not every drag frame.
 // Items cover every scene under the root timeline (compound clip contents included): `sceneId` +
@@ -13,6 +15,8 @@ export type EditItem = {
 	params: Record<string, unknown>; animations: Record<string, unknown>;
 	/** The clip's own effects, in order (by reference). */
 	effects?: readonly Effect[];
+	/** The clip's masks (by reference). */
+	masks?: readonly Mask[];
 };
 export type EditSnapshot = { projectId: string; items: EditItem[] };
 /** `agentMade`: the item was made by an agent (it has an agentId); every element is logged either way. */
@@ -56,6 +60,7 @@ export function diffEdits(before: EditSnapshot | null, after: EditSnapshot, t = 
 		...(Object.keys(item.animations).length ? { keyframes: item.animations } : {}),
 		...(item.caption !== undefined ? { caption: item.caption } : {}),
 		...(item.effects ? { effects: item.effects } : {}),
+		...(item.masks ? { masks: item.masks } : {}),
 	});
 	// An effect that came or went is one line with its settings; one that stayed has a line per setting.
 	const addEffects = (prev: EditItem, item: EditItem, pairs: readonly EffectPair[]) => {
@@ -73,6 +78,18 @@ export function diffEdits(before: EditSnapshot | null, after: EditSnapshot, t = 
 			effects.flatMap(({ id }) => pairs.filter((pair) => pair[side]?.id === id && (!both || (pair.from && pair.to))).map(({ name }) => name));
 		if (order(prev.effects, "from", true).join() !== order(item.effects, "to", true).join()) {
 			add(item, "set", "effects", order(prev.effects, "from", false), order(item.effects, "to", false));
+		}
+	};
+	// A mask that came or went is one line with its settings; one that stayed has a line per setting.
+	const addMasks = (prev: EditItem, item: EditItem, pairs: readonly NamedPair<Mask>[]) => {
+		if (prev.masks === item.masks) return;
+		for (const { name, from, to } of pairs) {
+			if (!from || !to) {
+				add(item, "set", `masks.${name}`, from && { params: from.params }, to && { params: to.params });
+				continue;
+			}
+			const [was, now] = [from.params, to.params] as object[] as Record<string, unknown>[];
+			for (const key of new Set([...Object.keys(was), ...Object.keys(now)])) add(item, "set", `masks.${name}.params.${key}`, was[key], now[key]);
 		}
 	};
 	for (const item of gone.values()) {
@@ -102,9 +119,12 @@ export function diffEdits(before: EditSnapshot | null, after: EditSnapshot, t = 
 		}
 		for (const key of new Set([...Object.keys(prev.params), ...Object.keys(item.params)])) add(item, "set", key, prev.params[key], item.params[key]);
 		add(item, "set", "caption", prev.caption, item.caption);
-		const effects = prev.effects || item.effects ? pairEffects(prev.effects ?? [], item.effects ?? []) : [];
+		const effects = prev.effects || item.effects ? pairNamed(prev.effects ?? [], item.effects ?? []) : [];
 		addEffects(prev, item, effects);
-		const [was, now] = [nameEffectChannels(prev.animations, effects, "from"), nameEffectChannels(item.animations, effects, "to")];
+		const masks = prev.masks || item.masks ? pairNamed(prev.masks ?? [], item.masks ?? []) : [];
+		addMasks(prev, item, masks);
+		const named = (animations: Record<string, unknown>, side: "from" | "to") => nameMaskChannels(nameEffectChannels(animations, effects, side), masks, side);
+		const [was, now] = [named(prev.animations, "from"), named(item.animations, "to")];
 		for (const key of new Set([...Object.keys(was), ...Object.keys(now)])) add(item, "set", `keyframes.${key}`, was[key], now[key]);
 		// A rename; a split naming the part it keeps "(left)" is the split, not a rename.
 		if (item.name !== `${prev.name} (left)`) add(item, "set", "name", prev.name, item.name);

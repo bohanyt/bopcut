@@ -215,3 +215,41 @@ test("the invert button says whether the mask is inverted", async () => {
 	await act(async () => { invert().click(); });
 	expect(invert().getAttribute("aria-pressed")).toBe("true");
 });
+
+test("a setting gets a keyframe with its button, and a change at another time writes one there", async () => {
+	await show("rectangle");
+	const clip = () => editor.scenes.getActiveScene().tracks.main.elements[0] as VideoElement;
+	const path = `masks.${masks()[0].id}.params.width`;
+	const keys = () => (clip().animations?.[path] as { keys: { time: number; value: number }[] } | undefined)?.keys.map(({ time, value }) => [time, value]);
+	const button = (label: string) => [...dom.document.querySelectorAll("button")].find((item) => item.getAttribute("aria-label") === label) as unknown as HTMLButtonElement;
+	const lock = () => dom.document.querySelector("button[aria-label='Keep the Rectangle mask still on the canvas while the clip moves']") as unknown as HTMLButtonElement;
+	const stored = (masks()[0].params as { width: number }).width;
+	expect(lock().disabled).toBe(false);
+
+	await act(async () => { button("Toggle width keyframe").click(); });
+	expect(keys()).toEqual([[t(1), stored]]);
+	// The box cannot move to the canvas' measure with its keyframes: the button says why.
+	expect(lock().disabled).toBe(true);
+	expect(lock().title).toContain("keyframes");
+
+	await act(async () => { editor.playback.seek({ time: t(3) }); });
+	const field = dom.document.querySelector("input[aria-label='Width']")!;
+	await fire(field, new dom.FocusEvent("focusin", { bubbles: true }) as never);
+	await act(async () => {
+		Object.getOwnPropertyDescriptor(dom.HTMLInputElement.prototype, "value")!.set!.call(field, "12");
+		field.dispatchEvent(new dom.InputEvent("input", { bubbles: true }));
+	});
+	await fire(field, new dom.FocusEvent("focusout", { bubbles: true }) as never);
+	expect(keys()).toEqual([[t(1), stored], [t(3), 0.12]]);
+	expect((masks()[0].params as { width: number }).width).toBe(stored);
+
+	// The field follows the playhead between them.
+	await act(async () => { editor.playback.seek({ time: t(2) }); });
+	expect(Number((dom.document.querySelector("input[aria-label='Width']") as unknown as HTMLInputElement).value)).toBeCloseTo((stored * 100 + 12) / 2, 0);
+
+	await act(async () => { editor.command.undo(); });
+	expect(keys()).toEqual([[t(1), stored]]);
+	await act(async () => { editor.command.undo(); });
+	expect(keys()).toBeUndefined();
+	expect(editor.command.canUndo()).toBe(false);
+});

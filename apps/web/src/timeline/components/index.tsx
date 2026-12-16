@@ -77,6 +77,7 @@ import {
 	computeTrackExpansionHeight,
 	getTrackExpandedRows,
 	type ExpandedRow,
+	rowLabel,
 } from "./expanded-layout";
 import { getWheelScroll } from "./interaction";
 import { useExpandedIdsByTrack } from "@/timeline/hooks/use-expanded-ids";
@@ -1346,7 +1347,7 @@ function PropertyTree({ rows }: { rows: ExpandedRow[] }) {
 					style={{ height: `${KEYFRAME_LANE_HEIGHT_PX}px` }}
 				>
 					<span className="text-muted-foreground truncate text-xs leading-none">
-						{row.labelKey ? t(row.labelKey) : row.fallbackLabel ?? row.propertyPath}
+						{rowLabel(row, t)}
 					</span>
 				</div>
 			))}

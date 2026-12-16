@@ -8,6 +8,7 @@
 import type { TimelineElement, TScene } from "@/timeline";
 import { isHumanFieldPath } from "@/timeline/human-fields";
 import { isEffectParamPath } from "@/animation/effect-param-channel";
+import { isMaskParamPath } from "@/animation/mask-param-channel";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { orderedTracks } from "./scene-graph";
 
@@ -87,6 +88,7 @@ export function fieldsOf(element: TimelineElement): ElementFields {
 	const { humanFields: _ownership, params: rawParams, animations: rawAnimations, caption: rawCaption, ...rest } = element as TimelineElement & { animations?: unknown; caption?: unknown };
 	const params = paramsOf(rawParams);
 	const animations = jsonOf(rawAnimations ?? null);
+	const channels = Object.entries(rawAnimations && typeof rawAnimations === "object" ? rawAnimations : {}).sort(([a], [b]) => (a < b ? -1 : 1));
 	// A caption's words, timings and highlights (kept beside the text).
 	const caption = jsonOf(rawCaption ?? null);
 	const fields: ElementFields = {
@@ -97,11 +99,11 @@ export function fieldsOf(element: TimelineElement): ElementFields {
 		animations: animations.json,
 		caption: caption.digest,
 		retime: stableJson("retime" in element ? element.retime : undefined),
-		masks: stableJson("masks" in element ? element.masks ?? null : null),
-		// With the keyframes on them: an effect that goes takes its own.
+		// With the keyframes on them: a mask or an effect that goes takes its own.
+		masks: stableJson(["masks" in element && element.masks?.length ? element.masks : [], channels.filter(([propertyPath]) => isMaskParamPath(propertyPath))]),
 		effects: stableJson([
 			"effects" in element && element.effects?.length ? element.effects : [],
-			Object.entries(rawAnimations && typeof rawAnimations === "object" ? rawAnimations : {}).filter(([propertyPath]) => isEffectParamPath(propertyPath)).sort(([a], [b]) => (a < b ? -1 : 1)),
+			channels.filter(([propertyPath]) => isEffectParamPath(propertyPath)),
 		]),
 		name: element.name,
 		unmanaged: (() => {

@@ -106,6 +106,25 @@ describe("freeze frame", () => {
 		expect(still.masks).toEqual(clip.masks);
 	});
 
+	test("a mask and an effect with keyframes stay as they are at that moment", () => {
+		const ramp = (from: number, to: number) => ({ keys: [
+			{ id: "k1", time: T(0), value: from, segmentToNext: "linear", tangentMode: "flat" },
+			{ id: "k2", time: T(4), value: to, segmentToNext: "linear", tangentMode: "flat" },
+		] });
+		const clip = video("A", 0, 4, {
+			animations: { "masks.mask.params.centerX": ramp(-1, 1), "effects.e1.params.intensity": ramp(0, 80) } as never,
+			effects: [{ id: "e1", type: "blur", enabled: true, params: { intensity: 5 } }] as never,
+			masks: [{ id: "mask", type: "rectangle", params: { centerX: 0.4, centerY: 0.2 } }] as never,
+		});
+		const result = freezeFrameTracks({ tracks: tracks([clip]), trackId: "t-main", elementId: "A", at: T(3), duration: T(2), mediaId: "m", newId })!;
+		const still = result.tracks.main.elements.find((e) => e.type === "image") as ImageElement;
+		expect(still.masks?.[0].params).toEqual({ centerX: 0.5, centerY: 0.2 } as never);
+		expect(still.effects?.[0].params).toEqual({ intensity: 60 });
+		expect(still.animations).toBeUndefined();
+		// The clip itself keeps its settings under the keyframes.
+		expect(clip.masks?.[0].params).toMatchObject({ centerX: 0.4 });
+	});
+
 	test("the still is named after the clip, without the parts splits add", () => {
 		expect(stillFileName("A02 · gta6-066 (left) (left) (right)", 0.314)).toBe("A02 · gta6-066 freeze 0.31s.png");
 		expect(stillFileName("intro.mp4", 12)).toBe("intro.mp4 freeze 12.00s.png");

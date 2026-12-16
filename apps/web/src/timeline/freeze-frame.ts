@@ -1,8 +1,10 @@
 // Freeze frame: a video clip is split at a time and a still of that frame is held there for a while,
 // as an image clip that looks the same as the frame (pure).
+import { resolveEffectParamsAtTime } from "@/animation/effect-param-channel";
 import { resolveAnimationPathValueAtTime } from "@/animation/resolve";
 import { withoutPresetSide } from "@/animation/presets";
 import type { AnimationPath } from "@/animation/types";
+import { masksAt } from "@/masks/at-time";
 import type { ImageElement, SceneTracks, TimelineElement, VideoElement } from "@/timeline";
 import { splitElementAt } from "@/timeline/split";
 import { followTransitionSources } from "@/timeline/transition-link";
@@ -91,8 +93,11 @@ export function freezeFrameTracks({ tracks, trackId, elementId, at, duration, me
 		trimEnd: 0 as MediaTime,
 		params: stillParams(right),
 		...(clip.hidden ? { hidden: true } : {}),
-		...(clip.effects?.length ? { effects: structuredClone(clip.effects) } : {}),
-		...(clip.masks?.length ? { masks: structuredClone(clip.masks) } : {}),
+		// Effects and masks too as they are at the frozen moment.
+		...(clip.effects?.length ? {
+			effects: structuredClone(clip.effects).map((effect) => ({ ...effect, params: resolveEffectParamsAtTime({ effectId: effect.id, params: effect.params, animations: right.animations, localTime: 0 }) })),
+		} : {}),
+		...(clip.masks?.length ? { masks: structuredClone(masksAt(right.masks, right.animations, 0)) } : {}),
 	};
 	const later = (element: TimelineElement) => ({ ...element, startTime: (element.startTime + duration) as MediaTime });
 	const move = <T extends ClipTrack>(track: T): T => {

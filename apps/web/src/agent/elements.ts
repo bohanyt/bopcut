@@ -13,8 +13,7 @@ import type { SfxFile, SfxSource } from "@/sounds/sfx-types";
 import type { MusicFile, MusicSource } from "@/sounds/music-types";
 import { buildAgentCaption, type AgentCaption } from "./captions";
 import { type SourceWord } from "@/media/words";
-import { buildDefaultMaskInstance, getMaskDefinition, registerDefaultMasks } from "@/masks";
-import type { Mask, MaskType } from "@/masks/types";
+import { type AgentMask, agentMaskPath, buildAgentMasks } from "./masks";
 import { type AgentEffect, agentEffectPath, applyAgentEffects, checkAdjustmentLayer, checkNoEffectParams, layerSettings } from "./effects";
 import { LUT_EFFECT } from "@/effects/definitions/lut";
 import { speedCurve } from "@/retime/curve";
@@ -91,7 +90,7 @@ export type AgentElement = {
 	maintainPitch?: boolean;
 	/** With a speed ramp: silent where it does not play at normal speed. */
 	muteRamp?: boolean;
-	/** Video, image and graphic clips: one mask, a shape and its params over the shape's defaults (a list of one: the editor applies a clip's first mask only). */
+	/** Video, image and graphic clips: one mask, a shape and its params over the shape's defaults (a list of one: the editor applies a clip's first mask only). See agent/masks. */
 	masks?: AgentMask[];
 	/** Video, image, text and graphic clips: the clip's own effects, the first applied first (see agent/effects). `effect` instead makes an adjustment layer. */
 	effects?: AgentEffect[];
@@ -101,7 +100,6 @@ export type AgentElement = {
 	captionOf?: string;
 };
 export type AgentTrackType = "video" | "audio" | "effect" | "graphic" | "text";
-export type AgentMask = { type: MaskType; params?: Record<string, unknown> };
 /** Where an element goes: a track by name (Main/Utama alias), created at `index` (0 = topmost overlay) if missing. */
 export type AgentTrackRef = { name: string; type?: AgentTrackType; index?: number; id?: string };
 export type AgentSpace = "3d" | "flat";
@@ -169,66 +167,14 @@ export function buildAgentElement(args: {
 	checkNoEffectParams(args.e.params, args.e.agent_id ?? args.e.name);
 	if (args.e.masks !== undefined) {
 		const size = args.media?.width && args.media.height ? { width: args.media.width, height: args.media.height } : undefined;
-		element.masks = buildAgentMasks(args.e, element.type, size);
+		element.masks = buildAgentMasks(args.e, element, size);
 	}
 	if (args.e.effects !== undefined) element = applyAgentEffects(element, args.e.effects, { mode: "replace", label: args.e.agent_id ?? args.e.name, fresh: true });
-	// Keys on an effect name it by type: its id exists only now.
+	// Keys on an effect or a mask name it by type: its id exists only now.
 	for (const key of args.keyframes.slice(firstKey)) {
-		if (key.elementId === element.id) key.propertyPath = agentEffectPath(element, key.propertyPath);
+		if (key.elementId === element.id) key.propertyPath = agentMaskPath(element, agentEffectPath(element, key.propertyPath));
 	}
 	return args.e.animate === undefined ? element : animateAgentElement(element, args.e.animate);
-}
-
-const MASKABLE = new Set(["video", "image", "graphic"]);
-const MASK_TYPES: readonly MaskType[] = ["rectangle", "ellipse", "split", "cinematic-bars", "heart", "diamond", "star", "text", "freeform"];
-
-/**
- * The editor's masks for `e.masks`: each shape's defaults (sized for the media), with the given params
- * over them. A param the shape does not have, a value of another kind, or one outside the param's
- * range fails, so a typo is not silently ignored.
- */
-export function buildAgentMasks(e: Pick<AgentElement, "agent_id" | "name" | "masks">, type: string, elementSize?: { width: number; height: number }): Mask[] {
-	const label = e.agent_id ?? e.name;
-	if (!Array.isArray(e.masks)) throw new Error(`masks must be a list (${label})`);
-	if (!MASKABLE.has(type)) throw new Error(`masks are for video, image and graphic clips (${label})`);
-	// The preview and export apply only a clip's first mask (its Masks tab holds one), so a second would be dropped unseen.
-	if (e.masks.length > 1) {
-		throw new Error(`masks takes one mask, got ${e.masks.length} (${label}): a clip shows only its first; for another shape, add a copy of the clip with its own mask`);
-	}
-	registerDefaultMasks();
-	return e.masks.map((mask, index) => {
-		const where = `masks[${index}] of ${label}`;
-		if (!mask || typeof mask !== "object" || !MASK_TYPES.includes(mask.type)) {
-			throw new Error(`${where}: type must be one of ${MASK_TYPES.join(", ")}`);
-		}
-		const built = buildDefaultMaskInstance({ maskType: mask.type, elementSize });
-		const defaults = built.params as unknown as Record<string, unknown>;
-		type Definition = { min?: number; max?: number; displayMultiplier?: number; options?: { value: unknown }[] };
-		const definitions = new Map(getMaskDefinition(mask.type).params.map((param) => [param.key as string, param as Definition]));
-		const params: Record<string, unknown> = { ...defaults };
-		for (const [key, value] of Object.entries(mask.params ?? {})) {
-			// A box can be locked to the canvas (centre and size in canvas fractions); it is off by default.
-			const expected = key === "canvasLocked" && "width" in defaults ? false : defaults[key];
-			if (expected === undefined) throw new Error(`${where}: ${mask.type} has no param ${key}`);
-			const kind = Array.isArray(expected) ? "list" : typeof expected;
-			if ((Array.isArray(value) ? "list" : typeof value) !== kind || (kind === "number" && !Number.isFinite(value))) {
-				throw new Error(`${where}: ${key} must be a ${kind}`);
-			}
-			const definition = definitions.get(key);
-			if (definition?.options && !definition.options.some((option) => option.value === value)) {
-				throw new Error(`${where}: ${key} must be one of ${definition.options.map((option) => option.value).join(", ")}`);
-			}
-			// Ranges are written for the editor's fields, which show some params multiplied (percent).
-			const scale = definition?.displayMultiplier ?? 1;
-			const min = definition?.min === undefined ? undefined : definition.min / scale;
-			const max = definition?.max === undefined ? undefined : definition.max / scale;
-			if (typeof value === "number" && ((min !== undefined && value < min) || (max !== undefined && value > max))) {
-				throw new Error(`${where}: ${key} must be within ${min ?? "-inf"}..${max ?? "inf"}`);
-			}
-			params[key] = value;
-		}
-		return { ...built, params } as unknown as Mask;
-	});
 }
 
 export function checkAgentTrim(e: { agent_id?: string; name?: string; trimStart?: number | null }): void {

@@ -1,5 +1,6 @@
 import { drawCssBackground } from "@/gradients";
 import { getMaskDefinition } from "@/masks";
+import { maskAt } from "@/masks/at-time";
 import { maskInElementSpace } from "@/masks/canvas-lock";
 import { incrementCounter } from "@/diagnostics/render-perf";
 import type { AnyBaseNode } from "../nodes/base-node";
@@ -607,7 +608,7 @@ function buildMaskArtifacts({
 	}
 	// A canvas-locked box stays where it is on the canvas, whatever this frame's element transform.
 	const mask = maskInElementSpace({
-		mask: storedMask,
+		mask: maskAt(storedMask, node.params.animations, node.resolved?.localTime ?? 0),
 		frame: {
 			cx: transform.centerX, cy: transform.centerY, width: transform.width, height: transform.height,
 			rotation: transform.rotationDegrees, flipX: transform.flipX, flipY: transform.flipY,
@@ -704,7 +705,9 @@ function buildMaskArtifacts({
 	});
 
 	const stroke = definition.renderer.stroke;
-	const hasStroke = mask.params.strokeWidth > 0 && Boolean(stroke);
+	// A box that keyframes closed has no outline either.
+	const closed = "width" in mask.params && (mask.params.width <= 0 || mask.params.height <= 0);
+	const hasStroke = mask.params.strokeWidth > 0 && !closed && Boolean(stroke);
 	let strokeLayer: FrameItemDescriptor | null = null;
 	if (hasStroke && stroke) {
 		const strokeTextureId = `${path}:mask-stroke`;

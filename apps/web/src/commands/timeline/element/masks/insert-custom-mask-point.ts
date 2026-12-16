@@ -1,47 +1,13 @@
 import { EditorCore } from "@/core";
 import { generateUUID } from "@/utils/id";
 import { Command, type CommandResult } from "@/commands/base-command";
+import { getElementLocalTime } from "@/animation";
+import { maskAt, maskPatch } from "@/masks/at-time";
 import { insertPointOnFreeformSegment } from "@/masks/freeform/definition";
 import type { ElementBounds } from "@/preview/element-bounds";
-import type { FreeformPathMask } from "@/masks/types";
 import { isMaskableElement, updateElementInSceneTracks } from "@/timeline";
 import type { MaskableElement, SceneTracks } from "@/timeline";
-
-function insertPointIntoFreeformPathMask({
-	mask,
-	segmentIndex,
-	canvasPoint,
-	bounds,
-	pointId,
-}: {
-	mask: FreeformPathMask;
-	segmentIndex: number;
-	canvasPoint: { x: number; y: number };
-	bounds: ElementBounds;
-	pointId: string;
-}): { mask: FreeformPathMask; insertedPointId: string | null } {
-	const result = insertPointOnFreeformSegment({
-		params: mask.params,
-		segmentIndex,
-		canvasPoint,
-		bounds,
-		pointId,
-	});
-	if (!result) {
-		return {
-			mask,
-			insertedPointId: null,
-		};
-	}
-
-	return {
-		mask: {
-			...mask,
-			params: result.params,
-		},
-		insertedPointId: result.pointId,
-	};
-}
+import { mediaTime } from "@/wasm";
 
 function insertPointIntoElementMask({
 	element,
@@ -50,6 +16,7 @@ function insertPointIntoElementMask({
 	canvasPoint,
 	bounds,
 	pointId,
+	time,
 }: {
 	element: MaskableElement;
 	maskId: string;
@@ -57,39 +24,18 @@ function insertPointIntoElementMask({
 	canvasPoint: { x: number; y: number };
 	bounds: ElementBounds;
 	pointId: string;
-}): {
-	element: MaskableElement;
-	didInsertPoint: boolean;
-	insertedPointId: string | null;
-} {
-	const currentMasks = element.masks ?? [];
-	let insertedPointId: string | null = null;
-	let didInsertPoint = false;
-
-	const nextMasks = currentMasks.map((mask) => {
-		if (mask.id !== maskId || mask.type !== "freeform") {
-			return mask;
-		}
-
-		const result = insertPointIntoFreeformPathMask({
-			mask,
-			segmentIndex,
-			canvasPoint,
-			bounds,
-			pointId,
-		});
-		if (result.insertedPointId) {
-			insertedPointId = result.insertedPointId;
-			didInsertPoint = true;
-		}
-		return result.mask;
-	});
-
-	return {
-		element: didInsertPoint ? { ...element, masks: nextMasks } : element,
-		didInsertPoint,
-		insertedPointId,
-	};
+	/** The moment on the timeline the point was placed at: the mask is where its keyframes put it then. */
+	time: number;
+}): { element: MaskableElement; insertedPointId: string | null } {
+	const masks = element.masks ?? [];
+	const mask = masks.find((candidate) => candidate.id === maskId);
+	if (mask?.type !== "freeform") return { element, insertedPointId: null };
+	const localTime = mediaTime({ ticks: getElementLocalTime({ timelineTime: time, elementStartTime: element.startTime, elementDuration: element.duration }) });
+	const { params } = maskAt(mask, element.animations, localTime);
+	const result = insertPointOnFreeformSegment({ params, segmentIndex, canvasPoint, bounds, pointId });
+	if (!result) return { element, insertedPointId: null };
+	const patch = maskPatch({ masks, animations: element.animations, maskId, from: params, to: result.params, localTime, bounds });
+	return { element: { ...element, ...patch }, insertedPointId: result.pointId };
 }
 
 export class InsertFreeformPathMaskPointCommand extends Command {
@@ -101,6 +47,7 @@ export class InsertFreeformPathMaskPointCommand extends Command {
 	private readonly segmentIndex: number;
 	private readonly canvasPoint: { x: number; y: number };
 	private readonly bounds: ElementBounds;
+	private readonly time = EditorCore.getInstance().playback.getCurrentTime();
 
 	constructor({
 		trackId,
@@ -130,7 +77,6 @@ export class InsertFreeformPathMaskPointCommand extends Command {
 		const editor = EditorCore.getInstance();
 		this.savedState = editor.scenes.getActiveScene().tracks;
 
-		let didInsertPoint = false;
 		let insertedPointId: string | null = null;
 		const updatedTracks = updateElementInSceneTracks({
 			tracks: this.savedState,
@@ -146,14 +92,14 @@ export class InsertFreeformPathMaskPointCommand extends Command {
 					canvasPoint: this.canvasPoint,
 					bounds: this.bounds,
 					pointId: this.pointId,
+					time: this.time,
 				});
-				didInsertPoint ||= result.didInsertPoint;
 				insertedPointId ??= result.insertedPointId;
 				return result.element;
 			},
 		});
 
-		if (!didInsertPoint || !insertedPointId) {
+		if (!insertedPointId) {
 			return undefined;
 		}
 

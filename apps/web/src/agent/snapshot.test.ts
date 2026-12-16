@@ -25,7 +25,8 @@ test("a snapshot shows a clip's speed and masks, and nothing for a clip at norma
 	const [fast, slow, plain] = view.tracks[0].elements;
 	expect(fast).toMatchObject({ id: "fast", speed: 1.5, masks: [{ type: "rectangle", params: window }] });
 	expect(fast).not.toHaveProperty("maintainPitch");
-	expect(fast.masks?.[0]).not.toHaveProperty("id");
+	// Its id names it in the keyframes and the masks of a `set`.
+	expect(fast.masks?.[0].id).toBe("k1");
 	expect(slow).toMatchObject({ id: "slow", speed: 0.5, maintainPitch: true });
 	expect(slow).not.toHaveProperty("masks");
 	for (const key of ["speed", "maintainPitch", "masks"]) expect(plain).not.toHaveProperty(key);
