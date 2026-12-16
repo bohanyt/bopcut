@@ -15,6 +15,7 @@ const { EditorCore } = await import("@/core");
 const { useEditor } = await import("@/editor/use-editor");
 const { LocaleProvider } = await import("@/i18n/provider");
 const { MODEL3D_GROUPS, TEXT_GROUPS, TRANSFORM_GROUPS, getPropertiesConfig } = await import("./registry");
+const { EFFECT_TARGET_ELEMENT_TYPES } = await import("@/effects");
 const { rowKeys } = await import("./components/element-params-tab");
 const { frameAlignShift } = await import("./components/frame-align");
 const { getBuiltInElementParams, model3dParams } = await import("@/params/registry");
@@ -33,6 +34,12 @@ describe("grouped settings", () => {
 		// The 3D tab shows every 3D setting once: the model, the Camera, Light and Shadow sections, and the
 		// file's Animation section.
 		expect([...keysOf(MODEL3D_GROUPS), ...MODEL3D_ANIMATION_KEYS].sort()).toEqual(model3dParams.map((param) => param.key).sort());
+	});
+
+	test("every clip that can have effects shows them in an Effects tab, so one an agent added can be changed or removed", () => {
+		const without = EFFECT_TARGET_ELEMENT_TYPES.filter((type) =>
+			!getPropertiesConfig({ element: { id: type, type, name: type, params: {} } as never, mediaAssets: [] }).tabs.some((tab) => tab.id === "effects"));
+		expect(without).toEqual([]);
 	});
 
 	test("a setting with a slider has a row of its own, so the slider is wide enough to drag", () => {

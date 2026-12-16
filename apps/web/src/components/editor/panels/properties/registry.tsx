@@ -371,6 +371,7 @@ function getTextConfig({
 			buildTextTab({ element }),
 			buildTransformTab({ element }),
 			buildAnimationTab({ element }),
+			buildClipEffectsTab({ element }),
 		],
 	};
 }

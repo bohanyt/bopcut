@@ -14,6 +14,7 @@ import { buildAgentCaption, type AgentCaption } from "./captions";
 import { type SourceWord } from "@/media/words";
 import { buildDefaultMaskInstance, getMaskDefinition, registerDefaultMasks } from "@/masks";
 import type { Mask, MaskType } from "@/masks/types";
+import { type AgentEffect, agentEffectPath, applyAgentEffects, checkNoEffectParams } from "./effects";
 import { buildConstantRetime } from "@/retime/presets";
 import { MAX_RETIME_RATE, MIN_RETIME_RATE } from "@/retime/rate";
 
@@ -86,6 +87,8 @@ export type AgentElement = {
 	maintainPitch?: boolean;
 	/** Video, image and graphic clips: one mask, a shape and its params over the shape's defaults (a list of one: the editor applies a clip's first mask only). */
 	masks?: AgentMask[];
+	/** Video, image, text and graphic clips: the clip's own effects, the first applied first (see agent/effects). `effect` instead makes an adjustment layer. */
+	effects?: AgentEffect[];
 	/** Makes this element a compound clip holding these nested tracks (times relative to the clip's content). */
 	compound?: AgentCompoundContent;
 	/** A draft `add` of a caption or text: the agent_id or id of the voice clip whose words it shows, which it then follows. */
@@ -145,12 +148,19 @@ export function buildAgentElement(args: {
 	/** The type of the track it goes on: a video file on an audio track becomes that file's sound (#1153). */
 	trackType?: AgentTrackType;
 }): any {
-	const element = buildAgentElementOnly(args);
+	const firstKey = args.keyframes.length;
+	let element = buildAgentElementOnly(args);
 	// Animation presets written as raw params are checked like `animate`.
 	checkPresetParams(element, args.e.params);
+	checkNoEffectParams(args.e.params, args.e.agent_id ?? args.e.name);
 	if (args.e.masks !== undefined) {
 		const size = args.media?.width && args.media.height ? { width: args.media.width, height: args.media.height } : undefined;
 		element.masks = buildAgentMasks(args.e, element.type, size);
+	}
+	if (args.e.effects !== undefined) element = applyAgentEffects(element, args.e.effects, { mode: "replace", label: args.e.agent_id ?? args.e.name, fresh: true });
+	// Keys on an effect name it by type: its id exists only now.
+	for (const key of args.keyframes.slice(firstKey)) {
+		if (key.elementId === element.id) key.propertyPath = agentEffectPath(element, key.propertyPath);
 	}
 	return args.e.animate === undefined ? element : animateAgentElement(element, args.e.animate);
 }
