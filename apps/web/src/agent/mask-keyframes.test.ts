@@ -50,13 +50,13 @@ describe("keyframes on a mask in a draft", () => {
 		const masks = [{ type: "rectangle", params: { width: 1.2, height: 1.2 } }];
 		const title = { agent_id: "T", name: "Title", text: "Halo", start: 0, duration: 2 };
 		const { scenes: after, results } = run(scenes(),
-			{ op: "add", track: { name: "Titles", type: "text" }, element: { ...title, masks, keyframes: wipe } },
+			{ op: "add", track: { name: "Titles", type: "text" }, element: { ...title, masks, keyframes: [{ ...wipe[0], value: -1.2 }, wipe[1]] } },
 			{ op: "compound", agent_id: "C", name: "Group", start: 3, elements: [{ ...title, agent_id: "inner", track: { name: "Titles", type: "text" } }], masks: [{ type: "ellipse" }], keyframes: [{ path: "masks.ellipse.params.feather", time: 0, value: 0 }, { path: "masks.ellipse.params.feather", time: 1, value: 80 }] },
 			{ op: "set", match: { agentId: "inner" }, masks });
 		expect(results.map(({ ok, error }) => [ok, error])).toEqual([[true, undefined], [true, undefined], [true, undefined]]);
 		const all = after.flatMap(({ tracks }) => tracks.overlay.flatMap((track) => track.elements as TimelineElement[]));
 		const named = (agentId: string) => all.find((element) => element.agentId === agentId) as unknown as VideoElement;
-		expect(centerAt(named("T"), 0.5)).toBe(-0.5);
+		expect([0, 1].map((seconds) => centerAt(named("T"), seconds))).toEqual([-1.2, 0]);
 		expect(named("inner").masks).toHaveLength(1);
 		const group = named("C");
 		expect(maskAt(group.masks![0], group.animations, T(0.5)).params.feather).toBe(40);

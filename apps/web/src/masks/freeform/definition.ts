@@ -46,8 +46,8 @@ const FREEFORM_PATH_MASK_PARAMS: ParamDefinition<keyof FreeformPathMaskParams & 
 		labelKey: "params.x",
 		type: "number",
 		default: 0,
-		min: -100,
-		max: 100,
+		min: -200,
+		max: 200,
 		...PERCENTAGE_DISPLAY,
 	},
 	{
@@ -55,8 +55,8 @@ const FREEFORM_PATH_MASK_PARAMS: ParamDefinition<keyof FreeformPathMaskParams & 
 		labelKey: "params.y",
 		type: "number",
 		default: 0,
-		min: -100,
-		max: 100,
+		min: -200,
+		max: 200,
 		...PERCENTAGE_DISPLAY,
 	},
 	{
