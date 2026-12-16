@@ -85,6 +85,8 @@ export function isWorkerStage(kind: Kind, stage: unknown): stage is string {
 export const MAX_RENDER_REQUEST_BYTES = 1024 * 1024;
 /** A render worker's message (a stage, an error, a result) has at most this many bytes. */
 export const MAX_RENDER_MESSAGE_BYTES = 4 * 1024 * 1024;
+/** A render page's load error has at most this many bytes: the message kept from it is 2000 characters. */
+export const MAX_PAGE_ERROR_BYTES = 64 * 1024;
 /**
  * Reads a request's body with `read`, cut off as it passes `max` bytes (TOO_LARGE then): `req.json()`
  * and `req.formData()` would hold a body of any size in memory first. `signal` stops the read.
@@ -429,8 +431,8 @@ export async function renderWorker(req: Request, workspace: string) {
 	// job with that error now, instead of waiting until the render times out.
 	if (req.method === "POST" && url.searchParams.get("action") === "page-error") {
 		if (!job.offered || job.owner || job.finishing || url.searchParams.get("key") !== job.launchKey) return json(null, { status: 404 });
-		// The message is cut to 2000 characters below: a longer body is not read (the generic message then).
-		const text = await readBody(req, AbortSignal.any([req.signal, AbortSignal.timeout(5000)]), 64 * 1024, (read) => read.text()).catch(() => "");
+		// A body past the limit still fails the job, with the generic message.
+		const text = await readBody(req, AbortSignal.any([req.signal, AbortSignal.timeout(5000)]), MAX_PAGE_ERROR_BYTES, (read) => read.text()).catch(() => "");
 		let message = "";
 		try {
 			const parsed = JSON.parse(text === TOO_LARGE ? "" : text) as { error?: unknown };
@@ -461,9 +463,9 @@ export async function renderWorker(req: Request, workspace: string) {
 
 async function publish(job: Job, req: Request, url: URL, workspace: string, signal: AbortSignal) {
 	const action = url.searchParams.get("action");
-	const read = async <T>(how: (body: Response) => Promise<T>, max = MAX_RENDER_MESSAGE_BYTES) => {
+	const read = async <T>(how: (body: Response) => Promise<T>, max = MAX_RENDER_MESSAGE_BYTES, refusal = "The render message is too large") => {
 		const value = await readBody(req, signal, max, how);
-		if (value === TOO_LARGE) throw new BodyTooLarge();
+		if (value === TOO_LARGE) throw new BodyTooLarge(refusal);
 		return value;
 	};
 	const message = () => read((body) => body.json());
@@ -528,7 +530,7 @@ async function publish(job: Job, req: Request, url: URL, workspace: string, sign
 			}
 		}
 		if (job.kind === "frames" && action === "frame") {
-			const form = await read((upload) => upload.formData(), MAX_FRAME_UPLOAD_BYTES);
+			const form = await read((upload) => upload.formData(), MAX_FRAME_UPLOAD_BYTES, "The frame is too large");
 			if (job.finishing || job.framesPromoted) return json(null, { status: 409 });
 			const time = form.get("time"), image = form.get("image");
 			const crop = form.get("crop");
@@ -612,7 +614,7 @@ async function publish(job: Job, req: Request, url: URL, workspace: string, sign
 		}
 		return json({ error: "This action does not belong to the render job." }, { status: 403 });
 	} catch (error) {
-		if (error instanceof BodyTooLarge) return tooLargeResponse();
+		if (error instanceof BodyTooLarge) return tooLargeResponse(error.message);
 		return json({ error: error instanceof Error ? error.message : String(error) }, { status: 500 });
 	}
 

@@ -5,7 +5,7 @@ import { mkdtemp, mkdir, readFile, readdir, rename, rm, writeFile } from "node:f
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { isWorkerStage, MAX_RENDER_QUEUE, renderPresence, renderRequest, renderWorker, startRender } from "./render-server";
+import { isWorkerStage, MAX_PAGE_ERROR_BYTES, MAX_RENDER_QUEUE, MAX_RENDER_REQUEST_BYTES, renderPresence, renderRequest, renderWorker, startRender } from "./render-server";
 import { profileDirectory, recordOutput, recoverRenderJobs } from "./render-output";
 import { MAX_RANGE_PNG } from "./range-view";
 import { MAX_FRAME_UPLOAD_BYTES } from "./frames-server";
@@ -789,14 +789,69 @@ test("a render request or a worker message past its limit is refused with 413, a
 		};
 		expect((await post("frame", form())).ok).toBe(true);
 		const tooLarge = new Request(url, { method: "POST", body: form() });
-		expect((await post("frame", tooLarge.body!, {
+		const refused = await post("frame", tooLarge.body!, {
 			"Content-Type": tooLarge.headers.get("content-type")!, "Content-Length": String(MAX_FRAME_UPLOAD_BYTES + 1),
-		})).status).toBe(413);
+		});
+		expect(refused.status).toBe(413);
+		expect(await refused.json()).toEqual({ error: "The frame is too large" });
 		expect((await post("frames-result", mebibytes(5))).status).toBe(413);
 		expect((await post("frames-result", JSON.stringify({ rev, projectId: "project", files: [] }))).ok).toBe(true);
 		const lines = (await response.text()).trim().split("\n").map((line) => JSON.parse(line));
 		expect(lines.at(-1).result).toMatchObject({ rev, files: [] });
 	} finally {
+		controller.abort();
+		await rm(workspace, { recursive: true, force: true, maxRetries: 3 });
+	}
+});
+
+test("a render request past its limit takes neither the render slot nor a place in the queue", async () => {
+	const workspace = await mkdtemp(path.join(tmpdir(), "agent-render-refused-"));
+	const readers: ReadableStreamDefaultReader<string>[] = [];
+	const start = (body: BodyInit) => startRender(new Request(url, { method: "POST", body }), workspace, async () => "project", { grace: 60_000, seen: 60_000 });
+	const stage = async () => {
+		const response = await start(await begin().text());
+		expect(response.ok).toBe(true);
+		const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+		readers.push(reader);
+		return JSON.parse((await reader.read()).value!).stage;
+	};
+	const refuse = async () => {
+		const refused = await start(" ".repeat(MAX_RENDER_REQUEST_BYTES + 1));
+		expect(refused.status).toBe(413);
+		expect(await refused.json()).toEqual({ error: "The render request is too large." });
+	};
+	try {
+		await refuse();
+		expect(await stage()).toBe("waiting for a tab");
+		await refuse();
+		expect(await stage()).toStartWith("waiting in the render queue (1 ahead;");
+		await refuse();
+		expect(await stage()).toStartWith("waiting in the render queue (2 ahead;");
+	} finally {
+		for (const reader of readers.reverse()) await reader.cancel().catch(() => {});
+		await Bun.sleep(50);
+		await rm(workspace, { recursive: true, force: true, maxRetries: 3 });
+	}
+});
+
+test("a render page's load error past its limit still fails the job, with the generic message", async () => {
+	const workspace = await mkdtemp(path.join(tmpdir(), "agent-render-page-error-large-"));
+	const controller = new AbortController();
+	const watchdog = setTimeout(() => controller.abort(), 2000);
+	try {
+		const response = await startRender(begin(controller.signal), workspace, async () => "project", { grace: 0, seen: 0, profileRoot: workspace });
+		const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+		await reader.read();
+		const { launch } = JSON.parse((await reader.read()).value!);
+		const key = new URL(launch).pathname.split("/").at(-1);
+		const body = JSON.stringify({ error: "x".repeat(MAX_PAGE_ERROR_BYTES) });
+		expect((await renderWorker(new Request(`${url}?key=${key}&action=page-error`, { method: "POST", body }), workspace)).ok).toBe(true);
+		const { result } = JSON.parse((await reader.read()).value!);
+		expect(result).toMatchObject({ status: "error", tab: "hidden" });
+		expect(result.error).not.toContain("xxx");
+		expect(result.error).toStartWith("The hidden browser could not start the render page");
+	} finally {
+		clearTimeout(watchdog);
 		controller.abort();
 		await rm(workspace, { recursive: true, force: true, maxRetries: 3 });
 	}
