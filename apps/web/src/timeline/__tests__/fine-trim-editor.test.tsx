@@ -329,6 +329,29 @@ describe("a picked cut", () => {
 		expect(steps()).toBe(2);
 	});
 
+	test("the click that ends a drag picks nothing; a press right after it has its own click", async () => {
+		const send = (type: string, target: { dispatchEvent: (event: never) => unknown }, clientX = 0) =>
+			target.dispatchEvent(new dom.MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX }) as never);
+		await down(zone("B"));
+		await run(() => {
+			send("mousemove", dom.document, 518);
+			send("mouseup", dom.document, 518);
+			send("click", zone("B"));
+		});
+		expect(zone("B").hasAttribute("data-picked")).toBe(false);
+		await down(zone("B"));
+		// In one go, so no timer runs between the release and the next press.
+		await run(() => {
+			send("mousemove", dom.document, 518);
+			send("mouseup", dom.document, 518);
+			send("mousedown", zone("B"));
+			send("mouseup", dom.document);
+			send("click", zone("B"));
+		});
+		expect(zone("B").hasAttribute("data-picked")).toBe(true);
+		expect(steps()).toBe(2);
+	});
+
 	test("a held arrow is one Undo step, and one held at the limit stays there", async () => {
 		await pick();
 		await key("ArrowLeft", { shiftKey: true });

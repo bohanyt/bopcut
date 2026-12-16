@@ -270,7 +270,16 @@ export class FineTrimController {
 
 /** The click that ends a drag is not one on the clip or cut under it. It comes right after the release, or not at all. */
 function swallowClick(): void {
-	const swallow = (event: Event) => event.stopPropagation();
-	document.addEventListener("click", swallow, { capture: true, once: true });
-	setTimeout(() => document.removeEventListener("click", swallow, { capture: true }), 0);
+	const swallow = (event: Event) => {
+		event.stopPropagation();
+		stop();
+	};
+	const stop = () => {
+		document.removeEventListener("click", swallow, { capture: true });
+		document.removeEventListener("mousedown", stop, { capture: true });
+	};
+	document.addEventListener("click", swallow, { capture: true });
+	// A new press has a click of its own, also when the timer is late.
+	document.addEventListener("mousedown", stop, { capture: true });
+	setTimeout(stop, 0);
 }
