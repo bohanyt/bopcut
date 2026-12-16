@@ -14,6 +14,7 @@ import { openVersions } from "@/project/versions-dialog-state";
 import { mediaTimeFromSeconds, mediaTimeToSeconds } from "@/wasm";
 import { changedClips, dismissAppliedDraft, keepSessionOf, placesOn, useAppliedDraft, type AppliedDraft, type ChangedClip, type ChangeRow } from "../applied-draft";
 import { playChanges, playStretches } from "../play-changes";
+import { effectChangeText, effectSettingName } from "./effect-change-text";
 
 type Translate = ReturnType<typeof useI18n>["t"];
 
@@ -46,7 +47,10 @@ export function shownValue(field: string, value: unknown): string {
 function fieldName(field: string, t: Translate): string {
 	const key = FIELD_NAMES[field];
 	if (key) return t(key);
-	if (field.startsWith("keyframes.")) return t("draftCard.field.keyframes", { name: field.slice("keyframes.".length) });
+	if (field.startsWith("keyframes.")) {
+		const path = field.slice("keyframes.".length);
+		return t("draftCard.field.keyframes", { name: effectSettingName(path, t) ?? path });
+	}
 	return field;
 }
 
@@ -289,7 +293,7 @@ function Rows({ rows, t }: { rows: readonly ChangeRow[]; t: Translate }): ReactN
 		<span className="text-muted-foreground flex flex-col text-xs">
 			{shown.slice(0, ROWS_SHOWN).map((row) => (
 				<span key={row.field} className="truncate">
-					{fieldName(row.field, t)}: {shownValue(row.field, row.from)} → {shownValue(row.field, row.to)}
+					{effectChangeText(row, t) ?? `${fieldName(row.field, t)}: ${shownValue(row.field, row.from)} → ${shownValue(row.field, row.to)}`}
 				</span>
 			))}
 			{shown.length > ROWS_SHOWN && <span>{t("draftCard.more", { count: shown.length - ROWS_SHOWN })}</span>}

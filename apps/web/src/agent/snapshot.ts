@@ -6,9 +6,11 @@ import { isCompoundElement, isCompoundScene } from "@/timeline/compound";
 import { isSourceAudioEnabled } from "@/timeline/audio-separation";
 import { TICKS_PER_SECOND } from "@/wasm";
 import type { SourceWord } from "@/media/words";
+import type { Effect } from "@/effects/types";
 import { cutWarnings } from "@/timeline/word-cuts";
 import type { EditItem } from "./edit-log";
 import { getSceneInstances, toRootInterval } from "./scene-graph";
+import { nameEffects } from "./effects";
 
 /** Ticks → seconds (3 decimals); other values pass through. */
 export const s = (ticks: unknown) => (typeof ticks === "number" ? Math.round((ticks / TICKS_PER_SECOND) * 1000) / 1000 : ticks);
@@ -46,6 +48,8 @@ export function buildSceneSnapshot({ scenes, rootSceneId, mediaName, wordsOf }: 
 			// A clip's speed (`duration` is what plays on the timeline: it plays `duration × speed` of its source).
 			...(x.retime && x.retime.rate !== 1 ? { speed: x.retime.rate, ...(x.retime.maintainPitch ? { maintainPitch: true } : {}) } : {}),
 			...(Array.isArray(x.masks) && x.masks.length ? { masks: x.masks.map(({ type, params }: { type: string; params: unknown }) => ({ type, params })) } : {}),
+			// The clip's own effects, the first applied first. One turned off says so.
+			...(Array.isArray(x.effects) && x.effects.length ? { effects: x.effects.map(({ id, type, params, enabled }: Effect) => ({ id, type, params, ...(enabled ? {} : { enabled }) })) } : {}),
 			...cutWarningsOf(e),
 			// Where it shows in the root timeline, once per path to its scene; [] = trimmed out by an enclosing clip.
 			visible: own.flatMap((instance) => {
@@ -120,6 +124,7 @@ export function buildEditItems({ scenes, rootSceneId, mediaName }: { scenes: TSc
 			for (const e of track.elements as TimelineElement[]) {
 				const end = e.startTime + e.duration;
 				const visible = toRootInterval(e.startTime, end, first.chain);
+				const named = nameEffects(e, e.animations ?? {});
 				items.push({
 					id: e.id, agentId: e.agentId ?? null, name: e.name, media: mediaName.get((e as any).mediaId) ?? null, type: e.type, track: track.name, trackId: track.id,
 					// Caption words, timings and highlights (by reference: elements are never mutated).
@@ -127,7 +132,8 @@ export function buildEditItems({ scenes, rootSceneId, mediaName }: { scenes: TSc
 					sceneId, path: first.path, ...(isCompoundElement(e) ? { contentSceneId: e.sceneId } : {}),
 					startTime: sec(e.startTime), duration: sec(e.duration), trimStart: sec(e.trimStart), trimEnd: sec(e.trimEnd),
 					rootStart: sec(visible ? visible[0] : e.startTime + offset), rootEnd: sec(visible ? visible[1] : end + offset),
-					params: structuredClone(e.params ?? {}), animations: animationSeconds(e.animations ?? {}),
+					params: structuredClone(e.params ?? {}), animations: animationSeconds(named.animations),
+					...(named.effects.length ? { effects: named.effects } : {}),
 				});
 			}
 		}

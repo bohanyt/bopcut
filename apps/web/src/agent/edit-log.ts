@@ -8,6 +8,8 @@ export type EditItem = {
 	sceneId: string; path: string[]; contentSceneId?: string;
 	startTime: number; duration: number; trimStart: number; trimEnd: number; rootStart?: number; rootEnd?: number;
 	params: Record<string, unknown>; animations: Record<string, unknown>;
+	/** The clip's own effects in order, each named by its type (by its id when there are several of one type). */
+	effects?: readonly { name: string; params: Record<string, unknown>; enabled: boolean }[];
 };
 export type EditSnapshot = { projectId: string; items: EditItem[] };
 /** `agentMade`: the item was made by an agent (it has an agentId); every element is logged either way. */
@@ -50,7 +52,26 @@ export function diffEdits(before: EditSnapshot | null, after: EditSnapshot, t = 
 		startTime: item.startTime, duration: item.duration, params: item.params,
 		...(Object.keys(item.animations).length ? { keyframes: item.animations } : {}),
 		...(item.caption !== undefined ? { caption: item.caption } : {}),
+		...(item.effects ? { effects: item.effects } : {}),
 	});
+	// An effect that came or went is one line with its settings; one that stayed has a line per setting.
+	const addEffects = (prev: EditItem, item: EditItem) => {
+		if (prev.effects === item.effects) return;
+		const was = new Map(prev.effects?.map((effect) => [effect.name, effect]));
+		const now = new Map(item.effects?.map((effect) => [effect.name, effect]));
+		for (const name of new Set([...was.keys(), ...now.keys()])) {
+			const [from, to] = [was.get(name), now.get(name)];
+			if (!from || !to) {
+				add(item, "set", `effects.${name}`, from && { params: from.params, enabled: from.enabled }, to && { params: to.params, enabled: to.enabled });
+				continue;
+			}
+			for (const key of new Set([...Object.keys(from.params), ...Object.keys(to.params)])) add(item, "set", `effects.${name}.params.${key}`, from.params[key], to.params[key]);
+			add(item, "set", `effects.${name}.enabled`, from.enabled, to.enabled);
+		}
+		// Their order, when the ones on both sides are in another one.
+		const order = (effects: Map<string, unknown>, other: Map<string, unknown>) => [...effects.keys()].filter((name) => other.has(name));
+		if (JSON.stringify(order(was, now)) !== JSON.stringify(order(now, was))) add(item, "set", "effects", [...was.keys()], [...now.keys()]);
+	};
 	for (const item of gone.values()) {
 		if (!structural && wrapsMoved(item, beforeScenes, afterScenes, movedOut)) continue;
 		add(item, "delete", "element", whole(item), null);
@@ -78,6 +99,7 @@ export function diffEdits(before: EditSnapshot | null, after: EditSnapshot, t = 
 		}
 		for (const key of new Set([...Object.keys(prev.params), ...Object.keys(item.params)])) add(item, "set", key, prev.params[key], item.params[key]);
 		add(item, "set", "caption", prev.caption, item.caption);
+		addEffects(prev, item);
 		for (const key of new Set([...Object.keys(prev.animations), ...Object.keys(item.animations)])) add(item, "set", `keyframes.${key}`, prev.animations[key], item.animations[key]);
 		// A rename; a split naming the part it keeps "(left)" is the split, not a rename.
 		if (item.name !== `${prev.name} (left)`) add(item, "set", "name", prev.name, item.name);

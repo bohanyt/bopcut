@@ -108,6 +108,7 @@ export function placeAgentElement({ tracks, sceneId, e, ref, ctx, prepare }: {
 /** Builds a compound clip element and its nested scene (pushed to ctx.created before the clips nested in it). */
 export function buildAgentCompound({ e, hostSceneId, ctx }: { e: AgentElement; hostSceneId: string; ctx: BuildContext }): CompoundElement {
 	const content = e.compound ?? {};
+	if (e.effects !== undefined) throw new Error(`effects are for video, image, text and graphic clips, not compound: give them to the clips inside (${e.agent_id ?? e.name})`);
 	// Unnamed content gets the editor's next "Compound clip N", like a compound made in the UI.
 	const name = e.name || getNextCompoundName({ scenes: [...ctx.existing, ...ctx.created] });
 	const scene: TScene = { ...buildDefaultScene({ name, isMain: false }), kind: "compound" };

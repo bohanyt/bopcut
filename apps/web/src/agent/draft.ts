@@ -25,6 +25,7 @@ import { buildConstantRetime } from "@/retime/presets";
 import { type BuildContext, applyAgentKeyframes, cloneTracks, easeAgentKeyframe, placeAgentElement, upsertAgentKeyframe } from "./compound-content";
 import { type AgentMatch, type ElementHit, addressOf, getReachableScenes, getScenePaths, orderedTracks, resolveCompoundTarget, resolveMatch } from "./scene-graph";
 import { updateAgentCaption, type AgentCaption } from "./captions";
+import { type AgentEffect, type AgentEffectsMode, agentEffectPath, applyAgentEffects } from "./effects";
 import { reconcileCaptionEdit } from "@/text/caption";
 import { type SourceWord } from "@/media/words";
 import { reviewConflict } from "@/timeline/bookmarks/review";
@@ -67,6 +68,8 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[]; force?: bo
 		speed?: number; maintainPitch?: boolean;
 		/** Replaces the clip's masks (`[]` removes them); see AgentElement.masks. */
 		masks?: AgentMask[];
+		/** The clip's own effects: `merge` (default) changes the effect named or adds it, `replace` makes this the whole list (`[]` removes them). */
+		effects?: AgentEffect[]; effectsMode?: AgentEffectsMode;
 		/** The clip's new name, as the timeline shows it. */
 		name?: string;
 	}
@@ -155,7 +158,7 @@ type SetOp = Extract<DraftOp, { op: "set" }>;
 /** Every field a `set` op reads (the type keeps this list complete). */
 const SET_FIELDS: Record<keyof SetOp, true> = {
 	op: true, match: true, onConflict: true, take: true, force: true, start: true, duration: true, trimStart: true, name: true, params: true, caption: true,
-	keyframes: true, keyframesMode: true, speed: true, maintainPitch: true, masks: true, cut: true, startAtWord: true, endAfterWord: true,
+	keyframes: true, keyframesMode: true, speed: true, maintainPitch: true, masks: true, effects: true, effectsMode: true, cut: true, startAtWord: true, endAfterWord: true,
 };
 /** What to send instead, for snapshot fields that a `set` does not change. */
 const SET_INSTEAD: Record<string, string> = {
@@ -166,7 +169,7 @@ const SET_INSTEAD: Record<string, string> = {
 	media: "another file: replace-media",
 	asset: "another file: replace-media",
 	text: "send params.content, or caption.text for a caption",
-	effectParams: "an effect's settings go in params",
+	effectParams: "an effect's settings go in params on an adjustment layer, and in effects: [{type, params}] on a clip",
 	type: "another kind of clip: replace",
 	effectType: "another kind of clip: replace",
 	id: "name the clip in match",
@@ -254,7 +257,7 @@ function keyframeTargets(el: any, k: AgentKeyframe): { propertyPath: string; val
 	if (el.type === "graphic" && el.definitionId && getGraphicDefinition({ definitionId: el.definitionId }).params.some((p) => p.key === k.path)) {
 		return [{ propertyPath: `params.${k.path}`, value: k.value }];
 	}
-	return [{ propertyPath: k.path, value: k.value }];
+	return [{ propertyPath: agentEffectPath(el, k.path), value: k.value }];
 }
 
 /**
@@ -616,7 +619,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				}
 				const fields = touchedFields(op);
 				const checked = keep && hit.element.agentId
-					? fields.filter((field) => field === "masks" || field === "name" || (field.startsWith("params.") && (hit.element.type === "effect" || !isHumanFieldPath(field))))
+					? fields.filter((field) => field === "masks" || field === "effects" || field === "name" || (field.startsWith("params.") && (hit.element.type === "effect" || !isHumanFieldPath(field))))
 					: fields;
 				if (checked.length || !keep || !hit.element.agentId) assertNotStale({ base, now, sceneId: hit.sceneId, element: hit.element, fields: checked, scenes: list });
 				editTracks(hit.sceneId, (tracks) => {
@@ -666,6 +669,9 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 					let next = { ...from, ...patch };
 					if (masks?.length) next.masks = masks;
 					else if (masks) delete next.masks;
+					if (op.effects !== undefined || op.effectsMode !== undefined) {
+						next = applyAgentEffects(next, op.effects, { mode: op.effectsMode, label: hit.element.agentId ?? hit.element.name });
+					}
 					// A longer clip at its new speed must not run into the next clip on its track.
 					if (from !== el && !keepSet) {
 						const end = next.startTime + next.duration;

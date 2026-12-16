@@ -1,0 +1,141 @@
+// A clip's own effects in drafts and bundles (`effects` of an element or a `set`), checked against each
+// effect's settings, and the names keyframes and change lists use for them (`effects.blur.params.intensity`).
+import { buildEffectParamPath, parseEffectParamPath } from "@/animation";
+import { buildDefaultEffectInstance, effectsRegistry, registerDefaultEffects } from "@/effects";
+import type { Effect } from "@/effects/types";
+import { coerceParamValue, type ParamDefinition, type ParamValues } from "@/params";
+import type { TimelineElement, VisualElement } from "@/timeline";
+import { isVisualElement } from "@/timeline/element-utils";
+
+/** One effect: by `type`, or by the `id` of one the clip has (a snapshot lists them). `enabled: false` keeps it without showing it. */
+export type AgentEffect = { type?: string; id?: string; params?: Record<string, unknown>; enabled?: boolean };
+/** `merge` changes the effect named, or adds it; `replace` makes the list the clip's whole list, in its order. */
+export type AgentEffectsMode = "merge" | "replace";
+
+const typeNames = () => {
+	registerDefaultEffects();
+	return effectsRegistry.getAll().map(({ type }) => type);
+};
+
+const listed = (effects: readonly Effect[]) => effects.length ? effects.map(({ type, id }) => `${type} ${id}`).join(", ") : "none";
+
+const settingsOf = (type: string): ParamDefinition[] => {
+	registerDefaultEffects();
+	return effectsRegistry.has(type) ? effectsRegistry.get(type).params : [];
+};
+
+/** `params` over the effect's own, each one checked: an unknown setting, another kind of value or one out of range throws. */
+function withParams(effect: Effect, params: unknown, where: string): Effect {
+	if (params === undefined) return effect;
+	if (!params || typeof params !== "object" || Array.isArray(params)) throw new Error(`${where}: params must be an object of settings`);
+	const settings = settingsOf(effect.type);
+	const next: ParamValues = { ...effect.params };
+	for (const [key, value] of Object.entries(params)) {
+		const param = settings.find((setting) => setting.key === key);
+		if (!param) throw new Error(`${where}: ${effect.type} has no param ${key}; it takes ${settings.map((setting) => setting.key).join(", ")}`);
+		const coerced = typeof value === "number" && !Number.isFinite(value) ? null : coerceParamValue({ param, value });
+		if (coerced === null) {
+			throw new Error(`${where}: ${key} must be ${param.type === "select" ? `one of ${param.options.map((option) => option.value).join(", ")}` : `a ${param.type === "number" || param.type === "boolean" ? param.type : "text"}`}`);
+		}
+		if (param.type === "number" && typeof value === "number" && (value < param.min || (param.max !== undefined && value > param.max))) {
+			throw new Error(`${where}: ${key} must be within ${param.min}..${param.max ?? "inf"}`);
+		}
+		next[key] = coerced;
+	}
+	return { ...effect, params: next };
+}
+
+/**
+ * `element` with the effects an agent gave. An effect that goes takes its keyframes with it, as in the
+ * editor. `fresh`: a clip being built, which has no effects to name by id.
+ */
+export function applyAgentEffects<T extends TimelineElement>(element: T, given: unknown, { mode = "merge", label, fresh = false }: { mode?: AgentEffectsMode; label: string; fresh?: boolean }): T {
+	if (!Array.isArray(given)) throw new Error(`effects must be a list (${label})`);
+	if (!given.length && mode === "merge") throw new Error(`effects: [] changes nothing; effectsMode replace removes the clip's effects (${label})`);
+	if (mode !== "merge" && mode !== "replace") throw new Error(`unknown effectsMode ${mode}: use merge or replace (${label})`);
+	if (!isVisualElement(element)) {
+		throw new Error(element.type === "effect"
+			? `an adjustment layer is one effect: its settings go in params (${label})`
+			: `effects are for video, image, text and graphic clips, not ${element.type} (${label})`);
+	}
+	const own = element.effects ?? [];
+	const named = new Set<string>();
+	const next: Effect[] = mode === "merge" ? [...own] : [];
+	for (const [index, entry] of (given as unknown[]).entries()) {
+		const where = `effects[${index}] of ${label}`;
+		if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw new Error(`${where} must be {type, params}`);
+		const { type, id, params, enabled, ...rest } = entry as AgentEffect;
+		const unknown = Object.keys(rest);
+		if (unknown.length) throw new Error(`${where}: unknown field ${unknown.join(", ")}; an effect takes type, id, params, enabled (its settings go in params)`);
+		if (enabled !== undefined && typeof enabled !== "boolean") throw new Error(`${where}: enabled must be true or false`);
+		if (type !== undefined && !typeNames().includes(type)) throw new Error(`${where}: unknown effect ${JSON.stringify(type)}; use ${typeNames().join(", ")}`);
+		let effect: Effect | undefined;
+		if (id !== undefined) {
+			if (fresh) throw new Error(`${where}: id names an effect the clip already has; a new clip's effects take only a type`);
+			effect = own.find((candidate) => candidate.id === id);
+			if (!effect) throw new Error(`${where}: the clip has no effect ${id}; its effects: ${listed(own)}`);
+			if (type !== undefined && effect.type !== type) throw new Error(`${where}: ${id} is a ${effect.type}, not a ${type}`);
+		} else {
+			if (type === undefined) throw new Error(`${where} needs a type: ${typeNames().join(", ")}`);
+			const same = mode === "merge" ? own.filter((candidate) => candidate.type === type) : [];
+			if (same.length > 1) throw new Error(`${where}: the clip has ${same.length} ${type} effects; name one by its id: ${listed(same)}`);
+			effect = same[0];
+			if (mode === "merge" && named.has(type)) throw new Error(`${where}: ${type} is listed twice; for two of them, use effectsMode replace`);
+		}
+		if (effect && named.has(effect.id)) throw new Error(`${where}: ${effect.type} ${effect.id} is listed twice`);
+		if (effect) named.add(effect.id);
+		if (id === undefined && type !== undefined) named.add(type);
+		const changed = withParams(effect ?? buildDefaultEffectInstance({ effectType: type as string }), params, where);
+		const result = enabled === undefined ? changed : { ...changed, enabled };
+		const at = mode === "merge" ? next.findIndex((candidate) => candidate.id === result.id) : -1;
+		if (at >= 0) next[at] = result;
+		else next.push(result);
+	}
+	const kept = new Set(next.map((effect) => effect.id));
+	const { effects: _effects, animations, ...rest } = element as VisualElement;
+	const keys = animations && Object.fromEntries(Object.entries(animations).filter(([propertyPath]) => {
+		const target = parseEffectParamPath({ propertyPath });
+		return !target || kept.has(target.effectId);
+	}));
+	return { ...rest, ...(next.length ? { effects: next } : {}), ...(keys && Object.keys(keys).length ? { animations: keys } : {}) } as unknown as T;
+}
+
+/**
+ * The path of an effect's setting as the timeline stores it. An agent may name the effect by its type
+ * (`effects.blur.params.intensity`), since an effect it just added has an id it cannot know. Throws for
+ * an effect or a setting the clip does not have; any other path comes back as it is.
+ */
+export function agentEffectPath(element: TimelineElement, path: string): string {
+	const target = parseEffectParamPath({ propertyPath: path });
+	if (!target) return path;
+	const own = isVisualElement(element) ? element.effects ?? [] : [];
+	const same = own.filter((effect) => effect.type === target.effectId);
+	const effect = own.find((candidate) => candidate.id === target.effectId) ?? same[0];
+	if (!effect) throw new Error(`cannot animate ${path}: the clip has no effect ${target.effectId}; its effects: ${listed(own)}`);
+	if (same.length > 1) throw new Error(`cannot animate ${path}: the clip has ${same.length} ${target.effectId} effects; name one by its id: ${listed(same)}`);
+	const settings = settingsOf(effect.type);
+	const param = settings.find((setting) => setting.key === target.paramKey);
+	if (!param || param.keyframable === false) {
+		const animatable = settings.filter((setting) => setting.keyframable !== false).map((setting) => setting.key);
+		throw new Error(`cannot animate ${path}: ${effect.type} ${param ? `keeps one ${target.paramKey} for the whole clip` : `has no param ${target.paramKey}`}; keyframes work on ${animatable.join(", ")}`);
+	}
+	return buildEffectParamPath({ effectId: effect.id, paramKey: target.paramKey });
+}
+
+/** An effect in a list of changes: `name` is its type, or its id when the clip has several of that type. */
+export type NamedEffect = { name: string; type: string; params: ParamValues; enabled: boolean };
+
+/** A clip's effects and keyframe channels with each effect named as `agentEffectPath` reads it, so a change list can be sent back. */
+export function nameEffects<A>(element: TimelineElement, animations: Record<string, A>): { effects: NamedEffect[]; animations: Record<string, A> } {
+	const own = isVisualElement(element) ? element.effects ?? [] : [];
+	if (!own.length) return { effects: [], animations };
+	const names = new Map(own.map((effect) => [effect.id, own.filter(({ type }) => type === effect.type).length > 1 ? effect.id : effect.type]));
+	return {
+		effects: own.map(({ id, type, params, enabled }) => ({ name: names.get(id) ?? id, type, params, enabled })),
+		animations: Object.fromEntries(Object.entries(animations).map(([propertyPath, channel]) => {
+			const target = parseEffectParamPath({ propertyPath });
+			const name = target && names.get(target.effectId);
+			return [target && name ? buildEffectParamPath({ effectId: name, paramKey: target.paramKey }) : propertyPath, channel];
+		})),
+	};
+}
