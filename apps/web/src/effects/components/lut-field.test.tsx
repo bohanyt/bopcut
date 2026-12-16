@@ -84,7 +84,8 @@ function openProject({ luts = [], mediaId = "", loaded = true }: { luts?: MediaA
 		spyOn(storageService, "saveMediaAsset").mockResolvedValue(undefined as never),
 		spyOn(storageService, "deleteMediaAsset").mockResolvedValue(undefined as never),
 		spyOn(storageService, "promoteMediaAssets").mockResolvedValue(undefined as never),
-		spyOn(globalThis, "fetch").mockRejectedValue(new Error("no photo here")),
+		// Made on the call: a rejection made ahead of it is one nobody handles, which fails the test.
+		spyOn(globalThis, "fetch").mockImplementation((async () => { throw new Error("no photo here"); }) as never),
 	);
 }
 async function render(node: React.ReactNode) {
