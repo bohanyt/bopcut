@@ -96,6 +96,17 @@ test("the next save takes the earlier one's place in Media; one Undo brings it b
 	expect(bin()).toEqual(["hero", "cup", "save-3"]);
 });
 
+test("a save that is in the clips stays a success when the server does not answer any more", async () => {
+	const { editor, fetchImpl } = setup();
+	const gone = (async (url: string, init?: RequestInit) => {
+		if (init?.method) throw new TypeError("Failed to fetch");
+		return fetchImpl(url);
+	}) as unknown as typeof fetch;
+	await takeBlenderSave({ editor, save: { session: "s2", save: 1, mediaIds: ["hero"] }, fetchImpl: gone, partNames: async () => ["ArmR"] });
+	expect(shown()).toEqual(["save-1", "save-1", "cup"]);
+	expect(said).toEqual(["Media replaced in 2 clips"]);
+});
+
 test("a save no clip waits for changes nothing, and parts that are gone are named", async () => {
 	const { editor, posted, take } = setup();
 	await take(1, ["hero"], ["Body", "Arm"]);
@@ -106,6 +117,7 @@ test("a save no clip waits for changes nothing, and parts that are gone are name
 		editor.media.setAssets({ assets: editor.media.getAssets().filter((asset) => asset.id !== id) });
 		return true;
 	}) as typeof editor.media.discardUnusedAsset;
+	resetBlender();
 	await take(2, ["removed"]);
 	expect(said).toEqual(["Media not replaced: no clip uses this media"]);
 	expect([bin(), posted]).toEqual([before, []]);
@@ -122,13 +134,19 @@ test("saves that come on the tab's stream are taken one after another, only for 
 	tabStreamMessage("p", "blender", { ...save(1), mediaIds: [] });
 	await settled();
 	expect(imported).toEqual([]);
+	// Two more while the first is being imported: the last of them is taken, though the server did not hear of the first yet.
 	tabStreamMessage("p", "blender", save(1));
-	tabStreamMessage("p", "blender", save(2, ["cup", "save-1"]));
+	await Promise.resolve();
+	tabStreamMessage("p", "blender", save(2));
+	tabStreamMessage("p", "blender", save(3));
 	await settled();
+	expect(imported.map((text) => text.slice(-1))).toEqual(["1", "3"]);
 	expect(shown()).toEqual(["hero", "hero", "save-2"]);
 	expect(bin()).toEqual(["hero", "cup", "save-2"]);
+	// One that waits when the project closes is not taken into the next one.
+	tabStreamMessage("p", "blender", save(4));
 	stop();
-	tabStreamMessage("p", "blender", save(3, ["cup", "save-1", "save-2"]));
+	tabStreamMessage("p", "blender", save(5));
 	await settled();
 	expect(imported).toHaveLength(2);
 });

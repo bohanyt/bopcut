@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { modelFormat } from "@/media/media-utils";
 import { commandFromSetting } from "@/retrieval/server";
-import { atomicWrite, storedMediaFile, streamMediaFile } from "@/services/storage/server/files";
+import { atomicWrite, renameWithRetry, storedMediaFile, streamMediaFile } from "@/services/storage/server/files";
 import { BLENDER_SCRIPT } from "./blender-script";
 import { readMadeModel } from "./model-tool";
 import { isForeignOrigin, isOnThisMachine } from "./origin";
@@ -160,9 +160,9 @@ async function takeSave({ root, folder, session: { id, token: expected } }: { ro
 	const session = (await readSession(root, id))!.session;
 	// Under its own name, so the next save does not change the one a tab is reading.
 	const save = session.saves + 1;
-	await fs.rename(made, saveFile(folder, save));
+	await renameWithRetry(made, saveFile(folder, save));
 	await writeSession(folder, { ...session, saves: save });
 	await fs.rm(saveFile(folder, save - 2), { force: true });
 	const told = tellOneTab({ projectId: session.projectId, event: "blender", data: { session: session.id, save, mediaIds: session.mediaIds } satisfies BlenderSave });
-	return told ? answer({ ok: true }) : answer({ error: "Open the project in bopcut, then save again." }, 409);
+	return told ? answer({ ok: true }) : answer({ error: "Open the project in bopcut to edit it, then save again." }, 409);
 }

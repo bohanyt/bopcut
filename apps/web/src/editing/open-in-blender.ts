@@ -29,9 +29,13 @@ export function loadBlender(fetchImpl: typeof fetch = fetch): Promise<void> {
 		.catch(() => useBlender.setState({ available: false }));
 }
 
-/** For tests: ask again. */
+/** Per session: the media this tab made of its saves. The server hears of each, but the next save may be on its way already. */
+const taken = new Map<string, string[]>();
+
+/** For tests: as on a new page. */
 export function resetBlender() {
 	asking = null;
+	taken.clear();
 	useBlender.setState({ available: null });
 }
 
@@ -85,15 +89,17 @@ export async function takeBlenderSave({ editor, save, fetchImpl = fetch, partNam
 		if (!response.ok) throw new Error(t("blender.noAnswer"));
 		const blob = await response.blob();
 		// The newest of its versions that a clip shows: after an Undo that is an earlier one.
-		const used = mediaIdsInScenes(editor.scenes.getScenes());
-		const fromId = save.mediaIds.findLast((id) => used.has(id)) ?? save.mediaIds[save.mediaIds.length - 1];
+		const used = mediaIdsInScenes(editor.scenes.getScenes()), own = taken.get(save.session) ?? [];
+		const fromId = own.findLast((id) => used.has(id)) ?? save.mediaIds.findLast((id) => used.has(id)) ?? save.mediaIds[save.mediaIds.length - 1];
 		const opened = editor.media.getAssets().find(({ id }) => id === save.mediaIds[0]) ?? editor.media.getAssets().find(({ id }) => id === fromId);
 		const name = safeFileName((opened?.name ?? "Model").replace(/\.\w{2,4}$/, ""));
 		const mediaId = await replaceMediaWithFile({
 			editor, fromId, file: new File([blob], `${name} (Blender).glb`, { type: "model/gltf-binary" }), dropReplaced: fromId !== save.mediaIds[0],
 		});
 		if (!mediaId) return;
-		await post(fetchImpl, "/replaced", { session: save.session, mediaId });
+		taken.set(save.session, [...own, mediaId]);
+		// The clips show it already: without an answer, only a reloaded page would miss which media it is.
+		await post(fetchImpl, "/replaced", { session: save.session, mediaId }).catch(() => {});
 		const lost = await lostParts(editor, mediaId, partNames);
 		if (lost.length) toast.warning(t("blender.lostParts", { parts: lost.join(", ") }), { duration: 10_000 });
 	} catch (error) {
@@ -101,11 +107,18 @@ export async function takeBlenderSave({ editor, save, fetchImpl = fetch, partNam
 	}
 }
 
-/** Takes the saves from Blender that come for the open project, one after another; returns the stop. */
+/** Takes the saves from Blender that come for the open project, one after another (of those that wait, a model's last); returns the stop. */
 export function startBlenderSaves({ editor, projectId }: { editor: EditorCore; projectId: string }): () => void {
 	let last = Promise.resolve();
-	return onTabStreamMessage((id, event, data) => {
+	const newest = new Map<string, BlenderSave>();
+	const stop = onTabStreamMessage((id, event, data) => {
 		const save = event === "blender" && id === projectId ? readSave(data) : null;
-		if (save) last = last.then(() => takeBlenderSave({ editor, save }));
+		if (!save) return;
+		newest.set(save.session, save);
+		last = last.then(() => (newest.get(save.session) === save ? takeBlenderSave({ editor, save }) : undefined));
 	});
+	return () => {
+		stop();
+		newest.clear();
+	};
 }

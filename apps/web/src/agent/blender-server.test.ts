@@ -135,7 +135,7 @@ test("a save with no tab of the project open says to open it; an unknown session
 	addWakeTab(missing, { projectId: "p1", id: "viewer", mode: "viewer", wake: () => {}, send: () => { throw new Error("not this tab"); } });
 	await fs.writeFile(given.export, glb());
 	const unheard = await post({ session: id, token: given.token }, "save");
-	expect([unheard.status, await unheard.json()]).toEqual([409, { error: "Open the project in bopcut, then save again." }]);
+	expect([unheard.status, await unheard.json()]).toEqual([409, { error: "Open the project in bopcut to edit it, then save again." }]);
 	const unknown = await post({ session: "00000000-0000-0000-0000-000000000000", token: "x" }, "save");
 	expect([unknown.status, await unknown.json()]).toEqual([404, { error: "bopcut no longer knows this model. Open the clip in Blender again." }]);
 });
