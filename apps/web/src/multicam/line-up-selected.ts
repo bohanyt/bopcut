@@ -10,7 +10,7 @@ import { getBrowserTranslator } from "@/i18n/browser";
 import { localizeErrorDetail } from "@/i18n/error-details";
 import type { createTranslator } from "@/i18n/translate";
 import type { FrameRate } from "opencut-wasm";
-import type { ElementRef, SceneTracks, TScene } from "@/timeline";
+import type { ElementRef, SceneTracks } from "@/timeline";
 import { generateUUID } from "@/utils/id";
 import { dismissToast } from "@/utils/toast";
 import { type LinedRecording, MAX_RECORDINGS, placesNextTo } from "./line-up-answer";
@@ -46,23 +46,33 @@ export function lineUpNotice({ anchor, rows, moved }: Pick<LinedUp, "anchor" | "
 	return { kind: "success", title: matched.length === 1 ? t("lineUp.doneOne", { name: matched[0].name, anchor: anchor.name }) : t("lineUp.done", { count: matched.length, anchor: anchor.name }) };
 }
 
+/** Recordings that are not on the open timeline, on tracks of their own. `stillThere`: whether they can still be used. */
+export type OwnTracks = { tracks: SceneTracks; fps: FrameRate; stillThere: () => boolean };
+
 /** The selected clips, and what is needed to line them up; null when nothing is open or recordings are being compared. */
-export function openLineUp(editor: EditorCore, clips: readonly ElementRef[]) {
+export function openLineUp(editor: EditorCore, clips: readonly ElementRef[], own?: OwnTracks) {
 	const project = editor.project.getActiveOrNull();
 	const scene = editor.scenes.getActiveSceneOrNull();
 	if (!project || !scene || useLiningUp.getState().running) return null;
-	const { fps } = project.settings;
+	const { fps } = own ?? project.settings;
+	/** Where the clips are by now; null: not on the timeline that is open. */
+	const tracksNow = (): SceneTracks | null => {
+		const now = editor.scenes.getActiveSceneOrNull();
+		if (now?.id !== scene.id) return null;
+		return !own ? now.tracks : own.stillThere() ? own.tracks : null;
+	};
 	const hasSound = (mediaId: string) => {
 		const asset = editor.media.getAssets().find(({ id }) => id === mediaId);
 		return !!asset && asset.hasAudio !== false;
 	};
 	const choose = (tracks: SceneTracks): LineUpChoice => chooseLineUp({ tracks, refs: clips, fps, hasSound });
-	return { editor, projectId: project.metadata.id, scene, fps, hasSound, choose, first: choose(scene.tracks), t: getBrowserTranslator() };
+	const { tracks } = own ?? scene;
+	return { editor, projectId: project.metadata.id, tracks, tracksNow, fps, hasSound, choose, first: choose(tracks), t: getBrowserTranslator() };
 }
 export type OpenLineUp = NonNullable<ReturnType<typeof openLineUp>>;
 
 /** What was found: where the recordings go from where the clips are now, and what each sounds like. */
-export type Compared = { scene: TScene; lined: LinedUp; recordings: readonly LinedRecording[] };
+export type Compared = { tracks: SceneTracks; lined: LinedUp; recordings: readonly LinedRecording[] };
 
 export const describeNotes = (notes: readonly string[]) => (notes.length ? notes.join("\n") : undefined);
 
@@ -73,7 +83,7 @@ export async function compareRecordings({ open, fetchImpl, done }: {
 	/** `toastId`: the notice, which says what came of it. */
 	done: (found: Compared, toastId: string | number) => void;
 }): Promise<void> {
-	const { editor, projectId, scene, fps, choose, first, t } = open;
+	const { editor, projectId, tracksNow, fps, choose, first, t } = open;
 	if (!first.anchor) return;
 	const count = first.others.length + 1;
 	if (count > MAX_RECORDINGS) {
@@ -93,14 +103,14 @@ export async function compareRecordings({ open, fetchImpl, done }: {
 		const free = await Promise.race([whenPreviewEnds({ timeoutMs: 60_000 }), new Promise<boolean>((resolve) => signal.addEventListener("abort", () => resolve(false), { once: true }))]);
 		signal.throwIfAborted();
 		// Clips may have been moved, trimmed or deleted meanwhile: they go into place from where they are now.
-		const now = editor.scenes.getActiveScene();
-		const choice = free && now.id === scene.id ? choose(now.tracks) : null;
-		if (!choice?.anchor) {
+		const tracks = free ? tracksNow() : null;
+		const choice = tracks && choose(tracks);
+		if (!tracks || !choice?.anchor) {
 			toast.info(t("lineUp.changed"), { id, duration: 8000, action: undefined });
 			return;
 		}
-		const lined = placeLinedUp({ tracks: now.tracks, choice: { ...choice, anchor: choice.anchor }, places: placesNextTo(recordings, choice.anchor.mediaId), fps, newId: generateUUID });
-		done({ scene: now, lined, recordings }, id);
+		const lined = placeLinedUp({ tracks, choice: { ...choice, anchor: choice.anchor }, places: placesNextTo(recordings, choice.anchor.mediaId), fps, newId: generateUUID });
+		done({ tracks, lined, recordings }, id);
 	} catch (error) {
 		if (session.aborted) dismissToast(id);
 		else if (signal.aborted) toast.info(t("lineUp.cancelled"), { id, duration: 4000, action: undefined });
@@ -119,10 +129,10 @@ export async function lineUpSelected({ editor, clips, fetchImpl }: { editor: Edi
 		toast.info(t("lineUp.tooFew"), { duration: 8000, description: describeNotes(lineUpNotes(first.left.map((each) => ({ ...each, clips: [], by: 0 })), fps, t)) });
 		return;
 	}
-	await compareRecordings({ open, fetchImpl, done: ({ scene, lined }, id) => {
+	await compareRecordings({ open, fetchImpl, done: ({ tracks, lined }, id) => {
 		if (lined.moved > 0) {
 			const selectedElements = [lined.anchor, ...lined.rows].flatMap((row) => row.clips);
-			editor.command.named("history.lineUp", () => editor.command.execute({ command: new TracksSnapshotCommand({ before: scene.tracks, after: lined.tracks, selectedElements, ripples: false }) }));
+			editor.command.named("history.lineUp", () => editor.command.execute({ command: new TracksSnapshotCommand({ before: tracks, after: lined.tracks, selectedElements, ripples: false }) }));
 		}
 		const { kind, title } = lineUpNotice(lined, t);
 		const notes = lineUpNotes(lined.rows, fps, t);

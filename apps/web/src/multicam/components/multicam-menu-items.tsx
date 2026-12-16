@@ -8,7 +8,7 @@ import { useI18n } from "@/i18n/provider";
 import type { CompoundElement, ElementRef, TScene } from "@/timeline/types";
 import { angleOf, angleTracks, hasNoPicture } from "../angles";
 import { openAngles } from "../angles-store";
-import { createMulticamSelected } from "../create-selected";
+import { createMulticamFromMedia, createMulticamSelected, mediaForMulticam } from "../create-selected";
 import { useLiningUp } from "../line-up-selected";
 
 /** Create multicam clip in the menu of selected recordings. */
@@ -23,6 +23,24 @@ export function CreateMulticamMenuItem({ clips }: { clips: readonly ElementRef[]
 			title={t("multicam.createHint")}
 			data-create-multicam=""
 			onSelect={() => void createMulticamSelected({ editor, clips })}
+		>
+			{t("multicam.create")}
+		</ContextMenuItem>
+	);
+}
+
+/** Create multicam clip in the menu of files in Media, when they can become one. Rendered while the menu is open. */
+export function MediaMulticamItem({ ids }: { ids: readonly string[] }) {
+	const editor = useEditor();
+	const { t } = useI18n();
+	const running = useLiningUp((state) => state.running);
+	if (!mediaForMulticam(editor, ids)) return null;
+	return (
+		<ContextMenuItem
+			disabled={running}
+			title={t("multicam.createHint")}
+			data-create-multicam=""
+			onSelect={() => void createMulticamFromMedia({ editor, mediaIds: ids })}
 		>
 			{t("multicam.create")}
 		</ContextMenuItem>

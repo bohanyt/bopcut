@@ -3,6 +3,7 @@ import { lockedClipCount, lockedRefs } from "@/timeline/lock";
 import { isSeparatedAudioOf, isSourceAudioSeparated } from "@/timeline/audio-separation";
 import { ToggleTrackLockCommand } from "@/commands/timeline/track/toggle-track-lock";
 import { RenameTrackCommand } from "@/commands/timeline/track/rename-track";
+import type { FrameRate } from "opencut-wasm";
 import type { EditorCore } from "@/core";
 import { registerCanceller } from "@/editor/cancel-interaction";
 import { reconcileCaptionEdit } from "@/text/caption";
@@ -31,8 +32,9 @@ import { into3dScene, outOf3dScene } from "@/space3d/into-scene";
 import { type LightPreset, presetLights } from "@/space3d/light-presets";
 import { addSceneClip, type SceneClip, withLights } from "@/space3d/scene-clips";
 import { getBrowserTranslator } from "@/i18n/browser";
-import { ChangeMulticamCommand, CreateMulticamCommand } from "@/commands/timeline/element/multicam";
+import { AddMulticamContentCommand, ChangeMulticamCommand, CreateMulticamCommand } from "@/commands/timeline/element/multicam";
 import type { BuiltMulticam } from "@/multicam/create";
+import { multicamFromMedia } from "@/multicam/from-media";
 import { withAngle } from "@/multicam/edit";
 import { type EndedAngle, switchAngles } from "@/multicam/switch";
 import { generateUUID } from "@/utils/id";
@@ -546,6 +548,19 @@ export class TimelineManager {
 		const built = command.getBuilt();
 		if (!built) throw new Error("Multicam clip was not created");
 		return built;
+	}
+
+	/**
+	 * Puts recordings from Media in one multicam clip at `startTime` (one undo step), on the first track with room.
+	 * `tracks`: the recordings lined up on tracks of their own; `sizeFrom`: the media that sets up a still empty project.
+	 */
+	addMulticam({ startTime, sizeFrom, ...params }: { tracks: SceneTracks; refs: ElementRef[]; sound: string[]; fps: FrameRate; startTime: MediaTime; sizeFrom?: string }): Pick<BuiltMulticam, "compound" | "angles" | "sound"> {
+		const { scene, piece, angles, sound } = multicamFromMedia({ ...params, scenes: this.editor.scenes.getScenes(), newId: generateUUID });
+		const insert = new InsertElementCommand({ element: { ...piece, startTime }, placement: { mode: "auto" }, sizeFrom });
+		this.editor.command.execute({ command: new BatchCommand([new AddMulticamContentCommand(scene), insert], undefined, "history.createMulticam") });
+		const trackId = insert.getTrackId();
+		if (!trackId) throw new Error("Multicam clip was not created");
+		return { compound: { trackId, elementId: insert.getElementId() }, angles, sound };
 	}
 
 	/** Makes pieces of multicam clips show angle `number` (one undo step); false when they all do already. */

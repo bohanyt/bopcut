@@ -5,14 +5,14 @@ import { type ElementHit, orderedTracks, resolveMatch } from "../scene-graph";
 import { assertNotStale } from "../stale";
 import { placesNextTo } from "@/multicam/line-up-answer";
 import { chooseLineUp, type LinedUp, type LineUpRow, placeLinedUp } from "@/multicam/line-up-clips";
-import type { TimelineElement } from "@/timeline";
+import type { ElementRef, SceneTracks, TimelineElement } from "@/timeline";
 import { generateUUID } from "@/utils/id";
 
 const FIELDS = new Set(["op", "match", "move", "onConflict", "take", "force"]);
 const round3 = (value: number) => Math.round(value * 1000) / 1000 + 0;
 
 type LineUpOf = OpOf<"line-up"> | OpOf<"multicam">;
-export type LineUpAnswer = { agentId?: string; id?: string; by: number; why?: string; trimmed?: true; drift?: number; confidence?: number };
+export type LineUpAnswer = { agentId?: string; id?: string; media?: string; by: number; why?: string; trimmed?: true; drift?: number; confidence?: number };
 
 export function lineUpOp(ctx: DraftContext, op: OpOf<"line-up">, result: any): void {
 	const { rootSceneId, touched, editTracks, addresses } = ctx;
@@ -27,7 +27,7 @@ export function lineUpOp(ctx: DraftContext, op: OpOf<"line-up">, result: any): v
 	});
 	const [{ sceneId }] = hits;
 	if (hits.some((hit) => hit.sceneId !== sceneId)) throw new Error("line-up: all clips must be in the same scene");
-	const { lined, stays, clips } = linedUpClips(ctx, op, hits);
+	const { lined, stays, clips } = linedUpClips(ctx, op, { sceneId, tracks: ctx.sceneOf(sceneId).tracks, refs: refsOf(hits) });
 	result.stays = stays;
 	result.clips = clips;
 	if (op.move === false || lined.moved === 0) return;
@@ -41,17 +41,21 @@ export function lineUpOp(ctx: DraftContext, op: OpOf<"line-up">, result: any): v
 	addresses(result, "elements", refs);
 }
 
-/** Where the sound of these clips of one scene puts them, with a row for each recording but the one that stays. Nothing is moved yet. */
-export function linedUpClips(ctx: DraftContext, op: LineUpOf, hits: readonly ElementHit[]): { lined: LinedUp; stays: string; clips: LineUpAnswer[] } {
+export const refsOf = (hits: readonly ElementHit[]): ElementRef[] => hits.map(({ track, element }) => ({ trackId: track.id, elementId: element.id }));
+
+/** Clips of a scene, or (`byMedia`) recordings that are on no timeline of the project, told by their media ids. */
+export type RecordingsAt = { sceneId: string; tracks: SceneTracks; refs: ElementRef[]; byMedia?: true };
+
+/** Where the sound of these clips puts them, with a row for each recording but the one that stays. Nothing is moved yet. */
+export function linedUpClips(ctx: DraftContext, op: LineUpOf, { sceneId, tracks, refs, byMedia }: RecordingsAt): { lined: LinedUp; stays: string; clips: LineUpAnswer[] } {
 	const { fps } = ctx;
 	const answer = ctx.lineUpOf?.(op);
 	if (typeof answer === "string") throw new Error(`${op.op}: ${answer}`);
-	const [{ sceneId }] = hits;
-	const { tracks } = ctx.sceneOf(sceneId);
 	const elements = new Map(orderedTracks(tracks).flatMap((track): TimelineElement[] => track.elements).map((element) => [element.id, element] as const));
 	const compared = new Set(answer?.map(({ id }) => id));
-	const choice = chooseLineUp({ tracks, refs: hits.map(({ track, element }) => ({ trackId: track.id, elementId: element.id })), fps, hasSound: (id) => compared.has(id) });
+	const choice = chooseLineUp({ tracks, refs, fps, hasSound: (id) => compared.has(id) });
 	const nameOf = (clips: readonly { elementId: string }[]) => {
+		if (byMedia) return { media: (elements.get(clips[0].elementId) as { mediaId: string }).mediaId };
 		const named = clips.map(({ elementId }) => elements.get(elementId)).find((element) => element?.agentId);
 		return named ? { agentId: named.agentId } : { id: clips[0].elementId };
 	};

@@ -45,6 +45,8 @@ export interface InsertElementParams {
 	element: CreateTimelineElement;
 	placement: InsertElementPlacement;
 	initializeFps?: boolean;
+	/** The media whose frame and frame rate a still empty project takes, for a clip that shows it inside (a multicam clip). */
+	sizeFrom?: string;
 }
 
 const INSERT_LABELS: Record<CreateTimelineElement["type"], StaticMessageKey> = {
@@ -80,7 +82,7 @@ export class InsertElementCommand extends Command {
 	/** Id for a track this insertion creates, fixed so redo recreates the same track. */
 	private readonly newTrackId = generateUUID();
 
-	constructor({ element, placement, initializeFps = true }: InsertElementParams) {
+	constructor({ element, placement, initializeFps = true, sizeFrom }: InsertElementParams) {
 		super();
 		// An icon from the Stickers panel is a graphic, but a sticker to the person who added it.
 		this.label = element.type === "graphic" && element.definitionId === "icon" ? "history.addSticker" : INSERT_LABELS[element.type];
@@ -88,11 +90,13 @@ export class InsertElementCommand extends Command {
 		this.element = element;
 		this.placement = placement;
 		this.initializeFps = initializeFps;
+		this.sizeFrom = sizeFrom;
 	}
 
 	private element: CreateTimelineElement;
 	private placement: InsertElementPlacement;
 	private readonly initializeFps: boolean;
+	private readonly sizeFrom: string | undefined;
 
 	execute(): CommandResult | undefined {
 		this.cancelCanvasSizing?.();
@@ -133,15 +137,15 @@ export class InsertElementCommand extends Command {
 		const { updatedTracks, targetTrackId } = updateResult;
 		this.targetTrackId = targetTrackId;
 
-		const isVisualMedia =
-			newElement.type === "video" || newElement.type === "image";
+		const visualMediaId =
+			newElement.type === "video" || newElement.type === "image" ? newElement.mediaId : this.sizeFrom;
 
 		let deferredCanvasSize: TCanvasSize | undefined;
-		if (isFirstElement && isVisualMedia) {
+		if (isFirstElement && visualMediaId) {
 			const mediaAssets = editor.media.getAssets();
 			const { fps, canvasSizeChosen } = editor.project.getActive().settings;
 			const asset = mediaAssets.find(
-				(item: MediaAsset) => item.id === newElement.mediaId,
+				(item: MediaAsset) => item.id === visualMediaId,
 			);
 
 			// A Mix made with its own frame (a 9:16 cut of a 16:9 project) keeps it, and a frame the person
@@ -162,12 +166,8 @@ export class InsertElementCommand extends Command {
 				}
 			}
 
-			const sourceFps = asset?.type === "video" && asset.fps !== undefined
-				? importedVideoProjectRate(asset.fps)
-				: null;
-			if (this.initializeFps && sourceFps && shouldInitializeFps({
-				current: fps, source: sourceFps, mediaAssets, hasVariableGifDelay: asset?.hasVariableGifDelay,
-			})) {
+			const sourceFps = this.initializeFps ? firstClipFps({ asset, current: fps, mediaAssets }) : null;
+			if (sourceFps) {
 				this.savedSettings = { ...(this.savedSettings ?? {}), fps };
 				this.appliedSettings = { ...(this.appliedSettings ?? {}), fps: sourceFps };
 				editor.project.updateSettings({
@@ -502,6 +502,16 @@ export class InsertElementCommand extends Command {
 			targetTrackId: appliedPlacement.targetTrackId,
 		};
 	}
+}
+
+/** The frame rate a project takes from the first clip on its empty timeline; null: it keeps its own. */
+export function firstClipFps({ asset, current, mediaAssets }: {
+	asset: MediaAsset | undefined;
+	current: TProjectSettings["fps"];
+	mediaAssets: MediaAsset[];
+}): TProjectSettings["fps"] | null {
+	const source = asset?.type === "video" && asset.fps !== undefined ? importedVideoProjectRate(asset.fps) : null;
+	return source && shouldInitializeFps({ current, source, mediaAssets, hasVariableGifDelay: asset?.hasVariableGifDelay }) ? source : null;
 }
 
 function shouldInitializeFps({

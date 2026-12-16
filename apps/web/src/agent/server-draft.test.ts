@@ -69,6 +69,8 @@ describe("drafts the server applies when no tab has the project open", () => {
 		expect(serverDraftable([{ op: "set", match: { id: "bg" }, params: { opacity: 0.5 } }, { op: "note", text: "check", start: 1 }])).toBe(true);
 		expect(serverDraftable([{ op: "add", track: { name: "Voice" }, element: { name: "v", mediaId: "media-voice", start: 0, duration: 2 } }])).toBe(true);
 		expect(serverDraftable([{ op: "add", track: { name: "B-roll" }, element: { name: "a", asset: { path: "shots/a.mp4", type: "video" }, start: 0 } }])).toBe(false);
+		expect(serverDraftable([{ op: "multicam", media: ["media-a", "media-b"] }])).toBe(true);
+		expect(serverDraftable([{ op: "multicam", media: ["media-a", { path: "shots/b.mp4", type: "video", name: "b" }] }])).toBe(false);
 		expect(serverDraftable([{ op: "add", track: { name: "Icons" }, element: { name: "i", icon: { name: "star" }, start: 0, duration: 1 } }])).toBe(false);
 		expect(serverDraftable([{ op: "add", track: { name: "Captions" }, element: { name: "c", caption: { text: "hi", preset: "bold" }, start: 0, duration: 1 } }])).toBe(false);
 		expect(serverDraftable([{ op: "freeze", match: { id: "bg" }, at: 1, duration: 1 }])).toBe(false);

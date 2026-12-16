@@ -19,7 +19,7 @@ import { type AgentAttachTo, attachAgentClips, parseAttachTo } from "./attach";
 import { followClipLinks } from "@/timeline/caption-link";
 import type { FrameRate } from "opencut-wasm";
 import { noteId } from "./notes";
-import { type AgentEasing, type AgentElement, type AgentKeyframe, type AgentSpace, type AgentTrackRef, type LoadedMedia, agentSpace, checkAgentDuration, checkAgentTrim, secs } from "./elements";
+import { type AgentAsset, type AgentEasing, type AgentElement, type AgentKeyframe, type AgentSpace, type AgentTrackRef, type LoadedMedia, agentSpace, checkAgentDuration, checkAgentTrim, secs } from "./elements";
 import { applyElementUpdate } from "@/timeline/update-pipeline";
 import { isRetimableElement } from "@/timeline/element-utils";
 import { getSourceSpanAtClipTime, getTimelineDurationForSourceSpan } from "@/retime";
@@ -153,8 +153,10 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[]; force?: bo
 	 * Recordings of the same moment, lined up by their sound, as one multicam clip: an angle per camera, numbered
 	 * from Main upward. `sound`: the recordings that are heard (default: the separate sounds, else one camera);
 	 * `names`: the angles', in order; `lineUp: false` keeps the places the recordings have.
+	 * `media` instead of `match`: recordings that are not on the timeline, by media id or as an add's `asset`; the
+	 * clip goes at `start` (default 0) on `track` (default Main).
 	 */
-	| { op: "multicam"; agent_id?: string; name?: string; match: AgentMatch[]; sound?: (string | AgentMatch)[]; names?: string[]; lineUp?: boolean }
+	| { op: "multicam"; agent_id?: string; name?: string; match?: AgentMatch[]; media?: (string | AgentAsset)[]; start?: number; track?: AgentTrackRef; sound?: (string | AgentMatch)[]; names?: string[]; lineUp?: boolean }
 	/** Which angle of a multicam clip shows from each time on, until `to` (default its end): `[time, angle]` in seconds of the timeline (see draft-ops/angles). */
 	| { op: "angles"; match: AgentMatch; cuts: [number, number][]; to?: number }
 	/** Moves the cut at a clip, the recording inside it, or the clip between its neighbours; the timeline stays as long (see draft-ops/fine-trim). */

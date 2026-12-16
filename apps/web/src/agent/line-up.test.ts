@@ -7,7 +7,7 @@ mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompo
 mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false }));
 const { EditorCore } = await import("@/core");
 const { computeAgentDraft } = await import("./draft");
-const { addedMedia, lineUpsForDraft } = await import("./line-up-prep");
+const { lineUpsForDraft } = await import("./line-up-prep");
 const { applyDraft } = await import("./bridge");
 const { storageService } = await import("@/services/storage/service");
 const { fieldsMapOf } = await import("./stale");
@@ -100,7 +100,7 @@ describe("the line-up op", () => {
 test("before the draft, the server compares the media of the named clips, also of those it adds", async () => {
 	const ops = [{ op: "add", element: { agent_id: "guest", type: "audio" } }, { op: "line-up", match: [...MATCH, { agentId: "guest" }] }, { op: "line-up", match: [MATCH[0], { agentId: "nobody" }] }] as never[];
 	const asked: string[][] = [];
-	const where = { ops, scenes: scenes(), rootSceneId: "main", added: addedMedia(ops, () => "media-guest"), hasSound: (id: string) => id !== "media-cam-2" };
+	const where = { ops, scenes: scenes(), rootSceneId: "main", mediaIdOf: () => "media-guest", hasSound: (id: string) => id !== "media-cam-2" };
 	const answers = await lineUpsForDraft({ ...where, compare: async (ids) => { asked.push(ids); return FOUND; } });
 	expect(asked).toEqual([["media-cam-1", "media-mic", "media-guest"]]);
 	expect([answers.get(ops[1]), answers.get(ops[2])]).toEqual([FOUND, []]);
