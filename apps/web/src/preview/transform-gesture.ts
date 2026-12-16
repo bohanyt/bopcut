@@ -1,8 +1,8 @@
-import { getChannel, getElementLocalTime, hasKeyframesForPath, setChannel, upsertPathKeyframe } from "@/animation";
+import { getElementLocalTime, hasKeyframesForPath, upsertPathKeyframe } from "@/animation";
 import { parseGraphicParamPath } from "@/animation/graphic-param-channel";
-import { isScalarChannel } from "@/animation/interpolation";
+import { mapKeyValues } from "@/animation/map-key-values";
 import { MIN_TRANSFORM_SCALE } from "@/animation/transform";
-import type { AnimationPath, CurveHandle, ElementAnimations } from "@/animation/types";
+import type { ElementAnimations } from "@/animation/types";
 import { carried, carriedBack, elementsById, type Follow, followOf, ownPoseAt } from "@/attach/follow";
 import { type Pose, POSE_KEYS, POSE_PATHS, transformOf } from "@/attach/pose";
 import { NUMBER_CHANNEL_LAYOUT, type ParamValues } from "@/params";
@@ -91,35 +91,6 @@ function ownNumbers({ attached, values: from }: GestureTarget<Record<string, num
 	];
 	for (const key of changed) to[POSE_PATHS[key]] = next[key];
 	return { from: { ...from, ...Object.fromEntries(POSE_KEYS.map((key) => [POSE_PATHS[key], own[key]])) }, to };
-}
-
-/**
- * Every key of a property with its value mapped: on a clip the playhead is not in, a keyframe at the
- * playhead would not show, so its whole animation moves (or scales: with `slope`, each key's curve
- * handles scale by what that key's value was scaled by).
- */
-export function mapKeyValues({ animations, propertyPath, map, slope }: {
-	animations: ElementAnimations | undefined;
-	propertyPath: AnimationPath;
-	map: (value: number) => number;
-	slope?: (value: number, mapped: number) => number;
-}): ElementAnimations | undefined {
-	const channel = getChannel({ animations, propertyPath });
-	if (!channel || !isScalarChannel(channel)) return animations;
-	const keys = channel.keys.map((key) => {
-		const value = map(key.value);
-		const by = slope ? slope(key.value, value) : 1;
-		const handle = (curve: CurveHandle | undefined) => curve && { ...curve, dv: curve.dv * by };
-		return {
-			...key,
-			value,
-			...(key.leftHandle && { leftHandle: handle(key.leftHandle) }),
-			...(key.rightHandle && { rightHandle: handle(key.rightHandle) }),
-		};
-	});
-	// Nothing changed (a key already at the smallest size scaled down): no update, so no Undo step.
-	if (keys.every((key, index) => key.value === channel.keys[index].value)) return animations;
-	return setChannel({ animations, propertyPath, channel: { ...channel, keys } });
 }
 
 /** A scale never below the smallest size, on the side (mirrored or not) it has, or `side` had when it is 0. */

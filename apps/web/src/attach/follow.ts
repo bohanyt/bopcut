@@ -41,8 +41,6 @@ export function elementsById(tracks: SceneTracks): ById {
 	return index;
 }
 
-
-
 /** What a clip follows; undefined for one that is not attached, or whose clip is gone. */
 export function followOf(element: TimelineElement, clips: ById | (() => ById), above: readonly string[] = []): Follow | undefined {
 	const attachment = element.attachedTo;
@@ -100,19 +98,25 @@ export function poseAt(element: TimelineElement, tracks: SceneTracks, time: numb
 	return carried(ownPoseAt(element, localTime), followOf(element, () => elementsById(tracks)), time, space);
 }
 
+/** As `carried`, for a clip as it is drawn: a card that faces the camera only takes the turn about its own axis. */
+export function shownPose(own: Pose, follow: Follow | undefined, time: number, space: boolean, faceCamera: boolean): Pose {
+	const pose = carried(own, follow, time, space);
+	if (!space || !faceCamera || pose === own) return pose;
+	const { rotate, scaleX, scaleY } = carried(own, follow, time, false);
+	return { ...pose, rotate, scaleX, scaleY, rotateX: own.rotateX, rotateY: own.rotateY };
+}
+
 /** A resolved transform (and its place in a 3D scene) carried along: as drawn, before shake and presets. */
 export function carryTransform<P extends Place3d | undefined>({ transform, place, follow, time }: {
 	transform: Transform; place: P; follow: Follow | undefined; time: number;
 }): { transform: Transform; place: P } {
 	if (!follow) return { transform, place };
 	const own = poseOf(transform, place ?? FLAT);
-	const pose = carried(own, follow, time, place !== undefined);
+	const pose = shownPose(own, follow, time, place !== undefined, !!place?.faceCamera);
 	if (pose === own) return { transform, place };
 	if (!place) return { transform: transformOf(pose), place };
-	const { x, y, z, rotateX, rotateY } = pose;
-	// A card that faces the camera only takes the turn about its own axis.
-	const turn = place.faceCamera ? carried(own, follow, time, false) : pose;
-	return { transform: { ...transformOf(turn), position: { x, y } }, place: { ...place, z, ...(!place.faceCamera && { rotateX, rotateY }) } };
+	const { z, rotateX, rotateY } = pose;
+	return { transform: transformOf(pose), place: { ...place, z, ...(!place.faceCamera && { rotateX, rotateY }) } };
 }
 const FLAT: Place3d = { z: 0, rotateX: 0, rotateY: 0, faceCamera: false };
 
