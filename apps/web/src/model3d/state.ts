@@ -26,7 +26,28 @@ export type Model3dShading = "file" | "flat" | "toon";
 export type Model3dShadow = "off" | "ground" | "all";
 /** What is drawn behind the model: nothing (it sits on the clips below), a color, a gradient or a sky. */
 export type Model3dBackground = "none" | "color" | "gradient" | "sky";
-export type Model3dState = ReturnType<typeof model3dState>;
+export type Model3dState = ReturnType<typeof model3dState> & {
+	/** The letters of text in 3D, which the model is made of (model3d/text-model). */
+	letters?: Letters3d;
+};
+/** Text in 3D at a moment: its letters and words in canvas pixels from the text's own middle (y down), and their look. */
+export type Letters3d = {
+	/** Each with the name of its shape (text3d/shapes) and where its pen starts; `grow` and `drop`: how it comes in (its size, and pixels under its place). */
+	letters: { shape: string; x: number; y: number; middle: number; word: number; /** A shape wider than its place is narrowed. */ narrow?: number; grow: number; drop: number }[];
+	words: { x: number; y: number; grow: number; drop: number }[];
+	/** The font size and the thickness in canvas pixels, and how much of the edge is cut off in font sizes. */
+	size: number;
+	depth: number;
+	edge: number;
+	round: boolean;
+	front: string;
+	side: string;
+	/** 0 to 1. */
+	shine: number;
+	metal: number;
+	/** Units of the 3D code in a canvas pixel. */
+	unit: number;
+};
 
 export function model3dState(params: ParamValues) {
 	const value = (key: string, fallback: number) => {

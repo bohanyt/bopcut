@@ -179,6 +179,28 @@ function rimsOf(shapes: readonly Side[][], thick: readonly number[][], cut: numb
 	});
 }
 
+/** For each point the middle of all ways that the faces around it look, for an outline without gaps at the edges (model3d/outline). */
+function smoothed(positions: readonly number[], normals: readonly number[]): number[] {
+	const ways = new Map<string, { seen: Set<string>; sum: [number, number, number] }>();
+	const at = (i: number) => `${Math.round(positions[i] * 100)},${Math.round(positions[i + 1] * 100)},${Math.round(positions[i + 2] * 100)}`;
+	for (let i = 0; i < positions.length; i += 3) {
+		const own = ways.get(at(i)) ?? { seen: new Set<string>(), sum: [0, 0, 0] as [number, number, number] };
+		ways.set(at(i), own);
+		const way = `${Math.round(normals[i] * 50)},${Math.round(normals[i + 1] * 50)},${Math.round(normals[i + 2] * 50)}`;
+		if (own.seen.has(way)) continue;
+		own.seen.add(way);
+		for (const axis of [0, 1, 2]) own.sum[axis] += normals[i + axis];
+	}
+	const out: number[] = [];
+	for (let i = 0; i < positions.length; i += 3) {
+		const { sum } = ways.get(at(i))!;
+		const size = Math.hypot(...sum);
+		// Ways that cancel each other out leave its own.
+		out.push(...(size > 1e-6 ? sum.map((value) => value / size) : normals.slice(i, i + 3)));
+	}
+	return out;
+}
+
 /**
  * A letter from its outlines, y up, its middle in depth at 0. Its first group is the front, the back and the cut-off
  * edges, the second one its sides.
@@ -252,6 +274,7 @@ export function letterGeometry(outlines: readonly Outline[], { depth, edge, roun
 	const geometry = new THREE.BufferGeometry();
 	geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
 	geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+	geometry.setAttribute("smoothNormal", new THREE.Float32BufferAttribute(smoothed(positions, normals), 3));
 	geometry.setIndex([...front, ...flank]);
 	geometry.addGroup(0, front.length, 0);
 	geometry.addGroup(front.length, flank.length, 1);

@@ -16,6 +16,8 @@ import { drawOutlines } from "./outline";
 import { softenEdges } from "./soft-edge";
 import { applyTextureSampling } from "./pixel-textures";
 import { animationClock, animationTimeAt } from "./animation-time";
+import { isTextModel, releaseTextModels, setLetters, textModel } from "./text-model";
+import type { Transform } from "@/rendering";
 import { addStageLight, ambientLight, drawSky, fillBackground, releaseStage, removeStage, restShape, standingBox, type RestShape } from "./stage";
 
 /**
@@ -175,6 +177,7 @@ function retireModel(entry: CachedModel): void {
  */
 export function releaseModels(): void {
 	retireModels();
+	releaseTextModels();
 	releaseStage();
 	releaseSpaceLights();
 	releaseCards();
@@ -187,6 +190,7 @@ export function releaseModels(): void {
 
 onModelGraphicsRetry(() => {
 	retireModels();
+	releaseTextModels();
 	releaseStage();
 	releaseSpaceLights();
 	releaseCards();
@@ -324,6 +328,7 @@ function putPartsBack(model: PreparedModel): void {
  */
 export function poseModel(model: PreparedModel, state: Model3dState, time = 0): THREE.Object3D {
 	const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(...state.rotation));
+	if (state.letters) setLetters(model, state.letters);
 	// Parts the last pose moved go back as stored; the file's animation then sets the nodes it animates.
 	putPartsBack(model);
 	const { node, quaternion, scale } = model.fileNode;
@@ -394,6 +399,8 @@ export async function preparedModel(id: string, file: MediaFile): Promise<Prepar
 
 /** Whether a model read earlier still is the one of its file: its project is open and its graphics are there. */
 export function isModelLoaded(model: PreparedModel): boolean {
+	// Text has no file that could go, and its letters are set each time it is drawn.
+	if (isTextModel(model)) return true;
 	for (const entry of models.values()) if (entry.model === model) return true;
 	return false;
 }
@@ -421,6 +428,7 @@ export function modelRenderer(): THREE.WebGLRenderer {
 	started.domElement.addEventListener("webglcontextrestored", () => {
 		if (renderer !== started) return;
 		retireModels();
+		releaseTextModels();
 		setContextLost(false);
 	});
 	renderer = started;
@@ -451,6 +459,56 @@ export async function renderModel3d({ id, file, params, width, height, time = 0,
 		frames.set(key, drawn);
 		return drawn.canvas;
 	}
+	const picture = drawAlone(model, state, { width, height, time, pixelScale });
+	// A model released while this render loaded it is not kept: its picture would outlive it.
+	if (models.get(id)?.model === model) {
+		frames.delete(key);
+		frames.set(key, { model, canvas: picture });
+		while (frames.size > FRAME_LIMIT) frames.delete(frames.keys().next().value as string);
+	}
+	return picture;
+}
+
+/**
+ * The picture of text in 3D on its own, the size of the canvas: its letters stand where the flat text is drawn,
+ * and the picture of them is moved, turned and scaled as that is, so it keeps its place and is never cut off.
+ */
+export function renderText3d({ id, state, transform, canvas, width, height }: {
+	id: string; state: Model3dState; transform: Transform;
+	/** The canvas in its own pixels, and the picture to draw in rendered pixels. */
+	canvas: { width: number; height: number }; width: number; height: number;
+}): OffscreenCanvas {
+	checkModelContext(renderer);
+	const { position, scaleX, scaleY, rotate } = transform;
+	const [cos, sin] = [Math.cos((rotate * Math.PI) / 180), Math.sin((rotate * Math.PI) / 180)];
+	const [across, down] = [canvas.width / 2, canvas.height / 2];
+	// A mirrored picture is drawn the right way round and mirrored after: a mirrored view would show the letters inside out.
+	const mirrored = scaleX * scaleY < 0;
+	const side = mirrored ? -1 : 1;
+	// On the picture, from -1 to 1 each way and y up: the text is turned, then scaled, then moved.
+	const moved = new THREE.Matrix4().set(
+		side * scaleX * cos, (side * scaleX * sin * down) / across, 0, (side * position.x) / across,
+		(-scaleY * sin * across) / down, scaleY * cos, 0, -position.y / down,
+		0, 0, 1, 0,
+		0, 0, 0, 1,
+	);
+	const picture = drawAlone(textModel(id), state, { width, height, time: 0, pixelScale: width / Math.max(1, canvas.width), moved });
+	if (!mirrored) return picture;
+	const turned = new OffscreenCanvas(width, height);
+	const ctx = turned.getContext("2d");
+	if (!ctx) throw new Error("Could not create model canvas");
+	ctx.translate(width, 0);
+	ctx.scale(-1, 1);
+	ctx.drawImage(picture, 0, 0);
+	return turned;
+}
+
+/** Draws one model on its own: in its light, with its ground, background, outline and soft edge. */
+function drawAlone(model: PreparedModel, state: Model3dState, { width, height, time, pixelScale, moved }: {
+	width: number; height: number; time: number; pixelScale: number;
+	/** Moves the picture of the model (not its background): put after the camera's own projection. */
+	moved?: THREE.Matrix4;
+}): OffscreenCanvas {
 	const gl = modelRenderer();
 	checkModelContext(gl);
 	gl.setSize(width, height, false);
@@ -465,6 +523,10 @@ export async function renderModel3d({ id, file, params, width, height, time = 0,
 	const background = state.background.mode;
 	try {
 		if (background === "sky") drawSky(gl, camera, state);
+		if (moved) {
+			camera.projectionMatrix.premultiply(moved);
+			camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+		}
 		// Over the sky, without clearing it.
 		gl.autoClear = background !== "sky";
 		gl.render(scene, camera);
@@ -489,14 +551,7 @@ export async function renderModel3d({ id, file, params, width, height, time = 0,
 		ctx.drawImage(gl.domElement, 0, 0);
 		checkModelContext(gl);
 		// Behind a background the picture has no edge to soften.
-		const picture = background === "none" ? softenEdges(canvas, (state.softEdge / 2) * pixelScale) : canvas;
-		// A model released while this render loaded it is not kept: its picture would outlive it.
-		if (models.get(id)?.model === model) {
-			frames.delete(key);
-			frames.set(key, { model, canvas: picture });
-			while (frames.size > FRAME_LIMIT) frames.delete(frames.keys().next().value as string);
-		}
-		return picture;
+		return background === "none" ? softenEdges(canvas, (state.softEdge / 2) * pixelScale) : canvas;
 	} finally {
 		gl.autoClear = true;
 		removeStage(scene);

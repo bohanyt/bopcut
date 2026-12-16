@@ -54,6 +54,8 @@ import { ImageNode, loadImageSource } from "./nodes/image-node";
 import { getRendererLimits } from "./renderer-device";
 import { StickerNode, loadStickerSource } from "./nodes/sticker-node";
 import { TextNode, type ResolvedTextNodeState } from "./nodes/text-node";
+import { is3dText } from "@/text3d/params";
+import { text3dState } from "@/text3d/state";
 import { VideoNode } from "./nodes/video-node";
 import { isOffTime } from "./nodes/timed";
 import { resolveMixProgress } from "./transition-mix";
@@ -177,6 +179,8 @@ async function resolveNode({
 		node.resolved = resolveGraphicNode({ node, context });
 	} else if (node instanceof TextNode) {
 		node.resolved = resolveTextNode({ node, context });
+		// three.js is loaded with the first 3D thing a timeline draws.
+		if (node.resolved?.solid) await waitWithAbort(loadModelTools(), context.signal);
 	} else if (node instanceof BlurBackgroundNode) {
 		node.resolved = await resolveBlurBackgroundNode({ node, context });
 	} else if (node instanceof EffectLayerNode) {
@@ -724,24 +728,32 @@ function resolveTextNode({
 		};
 	});
 
+	const textColor = resolveColorAtTime({
+		baseColor:
+			typeof node.params.params.color === "string"
+				? node.params.params.color
+				: "#ffffff",
+		animations: node.params.animations,
+		propertyPath: "color",
+		localTime,
+	});
+
 	return {
 		transform,
 		...(place3d && { place3d }),
+		...(is3dText(node.params) && {
+			solid: text3dState({
+				params: node.params.params, animations: node.params.animations, localTime, layout: measuredText,
+				color: textColor, canvasHeight: node.params.canvasHeight, ctx: getTextMeasurementContext(),
+			}),
+		}),
 		opacity:
 			resolveOpacityAtTime({
 				baseOpacity: node.params.opacity,
 				animations: node.params.animations,
 				localTime,
 			}) * preset.opacity,
-		textColor: resolveColorAtTime({
-			baseColor:
-				typeof node.params.params.color === "string"
-					? node.params.params.color
-					: "#ffffff",
-			animations: node.params.animations,
-			propertyPath: "color",
-			localTime,
-		}),
+		textColor,
 		backgroundColor: resolveColorAtTime({
 			baseColor: background.color,
 			animations: node.params.animations,

@@ -15,6 +15,7 @@ import { textStyleParams } from "@/text/style";
 import { VOLUME_DB_MAX, VOLUME_DB_MIN } from "@/timeline/audio-constants";
 import { parsePartKey, partParamDefinition } from "@/model3d/parts";
 import { place3dParamDefinition } from "@/space3d/place";
+import { NOT_FOR_TEXT, TEXT_3D, TEXT_3D_LIGHT, TEXT_3D_OWN_PARAMS } from "@/text3d/params";
 import { eqParamDefinition } from "@/media/audio-eq";
 import { compParamDefinition } from "@/media/audio-compressor";
 import { dynamicsParamDefinition } from "@/media/audio-dynamics";
@@ -351,6 +352,20 @@ export const model3dParams: ElementParamDefinition[] = [
 	{ key: "skyClouds", labelKey: "params.skyClouds", type: "number", default: 0.3, min: 0, max: 1, step: 0.01, slider: {}, dependencies: [{ param: "modelBackground", equals: "sky" }] },
 	{ key: "skyHaze", labelKey: "params.skyHaze", type: "number", default: 0, min: 0, max: 1, step: 0.01, slider: {}, dependencies: [{ param: "modelBackground", equals: "sky" }] },
 ];
+
+/**
+ * The settings of text in 3D: its own, and those of a 3D model that fit it. A text clip stores them only
+ * once set, so plain text and captions do not carry them.
+ */
+export const text3dParams: readonly ElementParamDefinition[] = [
+	...TEXT_3D_OWN_PARAMS,
+	...model3dParams.filter(({ key }) => !NOT_FOR_TEXT.has(key)).map((param): ElementParamDefinition => ({
+		...param,
+		...(param.type === "number" && { default: TEXT_3D_LIGHT[param.key] ?? param.default }),
+		dependencies: [{ param: TEXT_3D, equals: true }, ...(param.dependencies ?? [])],
+	} as ElementParamDefinition)),
+];
+const TEXT_3D_BY_KEY: ReadonlyMap<string, ElementParamDefinition> = new Map(text3dParams.map((param) => [param.key, param]));
 
 const audioElementParams: ElementParamDefinition[] = [
 	{
@@ -737,8 +752,12 @@ export function getElementParam({
 		const place = place3dParamDefinition(key);
 		if (place) return place;
 	}
-	// A part of a 3D model (shown by an image clip): `part.<node>.<channel>`.
-	const part = element.type === "image" ? parsePartKey(key) : null;
+	if (element.type === "text" && !element.caption) {
+		const solid = TEXT_3D_BY_KEY.get(key);
+		if (solid) return solid;
+	}
+	// A part of a 3D model (shown by an image clip), or a letter or word of text in 3D: `part.<node>.<channel>`.
+	const part = element.type === "image" || (element.type === "text" && !element.caption) ? parsePartKey(key) : null;
 	return part ? partParamDefinition(part.name, part.channel) : null;
 }
 

@@ -1,6 +1,8 @@
 // Toon outlines: after the model is drawn, its meshes' back faces are drawn again in one color, pushed out
 // along their normals by the outline's width in pixels on screen and a little behind in depth. Only the
 // rim beyond the model's silhouette (and its folds) stays in sight, the same width at any distance.
+// A mesh with sharp edges can bring a `smoothNormal` for this, one direction for all points at a corner, so
+// the rim has no gaps there.
 // Transparent or cut-out materials (a fake shadow, glass, leaves) and those whose glTF extras say
 // `"outline": false` get none.
 import * as THREE from "three";
@@ -19,7 +21,7 @@ export function patchOutlineShader(shader: { vertexShader: string; uniforms: Rec
 		if (!shader.vertexShader.includes(chunk)) throw new Error(`outline: three.js shader has no ${chunk}`);
 	}
 	shader.vertexShader = shader.vertexShader
-		.replace("#include <common>", "#include <common>\nuniform vec2 outlineHalfSize;\nuniform float outlineWidth;")
+		.replace("#include <common>", "#include <common>\nattribute vec3 smoothNormal;\nuniform vec2 outlineHalfSize;\nuniform float outlineWidth;")
 		// The basic material works out normals only for an environment map or skinning: the rest is added here.
 		.replace("#include <begin_vertex>", `#if ! defined( USE_ENVMAP ) && ! defined( USE_SKINNING )
 		#include <beginnormal_vertex>
@@ -29,7 +31,8 @@ export function patchOutlineShader(shader: { vertexShader: string; uniforms: Rec
 		// Which way the normal points on screen: the change of the projected point along it (perspective).
 		.replace("#include <project_vertex>", `#include <project_vertex>
 	{
-		vec3 outlineNormal = objectNormal;
+		// A mesh without it has zeros here.
+		vec3 outlineNormal = dot( smoothNormal, smoothNormal ) > 0.0 ? smoothNormal : objectNormal;
 		#ifdef USE_INSTANCING
 			outlineNormal = mat3( instanceMatrix ) * outlineNormal;
 		#endif
