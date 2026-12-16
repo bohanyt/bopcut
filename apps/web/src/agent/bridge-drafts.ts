@@ -19,7 +19,8 @@ import { fillLuts } from "./lut-prep";
 import { screenColorOf } from "@/effects/green-screen/clip-picture";
 import { isAgentPage } from "./editing-client";
 import { shotsForDraft, type ShotPlan } from "./split-shots-prep";
-import { addedMedia, lineUpsForDraft } from "./line-up-prep";
+import { lineUpsForDraft } from "./line-up-prep";
+import { recordingElements } from "./multicam-media";
 import { requestLineUp } from "@/multicam/line-up-request";
 import { readSceneSignal } from "@/timeline/scene-cut-frames";
 import { EditorCore } from "@/core";
@@ -223,6 +224,7 @@ function elementsOf(op: DraftOp): AgentElement[] {
 	if (op?.op === "add") return op.element ? [...walkAgentElements([op.element])] : [];
 	if (op?.op === "replace") return op.element && typeof op.element === "object" ? [...walkAgentElements([op.element as AgentElement])] : [];
 	if (op?.op === "compound") return [...walkAgentElements([...(op.main ?? []), ...(op.overlay ?? []).flatMap((t) => t.elements ?? []), ...(op.audio ?? []), ...(op.elements ?? [])])];
+	if (op?.op === "multicam") return recordingElements(op);
 	// The screenshot loads like an add's asset; its highlighters are graphics and need nothing loaded.
 	if (op?.op === "evidence") return [evidenceImage(op)];
 	// The new file of a replace-media loads like an add's asset (or is a file of the project).
@@ -645,7 +647,7 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	// The recordings of each line-up op, compared once the draft's own imports are stored.
 	const hasSound = (id: string) => editor.media.getAssets().find((asset) => asset.id === id)?.hasAudio !== false;
 	const lineUps = failures.some(Boolean) ? new Map() : await lineUpsForDraft({
-		ops, scenes: editor.scenes.getScenes(), rootSceneId: rootBefore, added: addedMedia(ops, (element) => media.get(element)?.id), hasSound,
+		ops, scenes: editor.scenes.getScenes(), rootSceneId: rootBefore, mediaIdOf: (element) => media.get(element)?.id, hasSound,
 		compare: (ids) => requestLineUp({ projectId, media: ids, signal: importSession.signal }),
 	});
 	if (switched()) return stopSwitched();

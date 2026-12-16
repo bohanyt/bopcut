@@ -198,7 +198,7 @@ export function existingAgentMedia(e: AgentElement): LoadedMedia {
 		throw new Error(`Media not in project: ${e.mediaId}`);
 	}
 	return {
-		id: asset.id, type: e.model3d ? "model" : asset.type, width: asset.width, height: asset.height, duration: asset.duration,
+		id: asset.id, type: e.model3d ? "model" : asset.type, name: asset.name, width: asset.width, height: asset.height, duration: asset.duration,
 		...(asset.hasAudio !== undefined ? { hasAudio: asset.hasAudio } : {}), ...(asset.words ? { words: asset.words } : {}),
 	};
 }

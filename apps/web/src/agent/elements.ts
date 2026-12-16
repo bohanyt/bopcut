@@ -123,7 +123,7 @@ export type AgentCompoundContent = {
 	audio?: AgentElement[];
 	elements?: (AgentElement & { track: AgentTrackRef })[];
 };
-export type LoadedMedia = { id: string; type: AgentAsset["type"]; width?: number; height?: number; duration?: number; hasAudio?: boolean; words?: SourceWord[]; retrieved?: RetrievedAsset; sfx?: SfxFile; music?: MusicFile };
+export type LoadedMedia = { id: string; type: AgentAsset["type"]; name?: string; width?: number; height?: number; duration?: number; hasAudio?: boolean; words?: SourceWord[]; retrieved?: RetrievedAsset; sfx?: SfxFile; music?: MusicFile };
 /** What the retrieve endpoint fetched for a `url` asset: its file under AGENT_FILES_ROOT and its source. */
 export type RetrievedAsset = { path: string; name: string; source: { link: string; title?: string; uploader?: string; start: number; end: number } };
 

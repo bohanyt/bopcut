@@ -62,6 +62,7 @@ import {
 	useSelectionPinnedIds,
 	useSelectionScope,
 } from "@/selection";
+import { MediaMulticamItem } from "@/multicam/components/multicam-menu-items";
 import { buildElementFromMedia } from "@/timeline/element-utils";
 import {
 	type MediaSortKey,
@@ -478,6 +479,7 @@ function MediaItemMenu({ item, onRemove }: { item: ClipMediaAsset; onRemove: Rem
 					{t("assets.choosePart")}
 				</ContextMenuItem>
 			)}
+			<MediaMulticamItem ids={idsToDelete} />
 			<GetWordsItem ids={idsToDelete} />
 			{idsToDelete.length === 1 && <ReplaceFileItem item={item} />}
 			{idsToDelete.length === 1 && <AudioTrackItem item={item} />}

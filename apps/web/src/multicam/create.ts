@@ -96,11 +96,17 @@ export function buildMulticam({ scenes, hostSceneId, refs, fps, name, names, sou
 	const moved = new Map(tracksOf(content.tracks).flatMap((track) => track.elements.map((element): [string, TimelineElement] => [element.id, element])));
 
 	const heard = new Set(sound);
+	const split = new Set(parts.sounds.map(({ mediaId }) => mediaId));
+	/** Its tracks say who is heard: a camera whose own sound is off (an agent adds them so) would stay silent on one that is. */
+	const inScene = (clip: TimelineElement): TimelineElement => {
+		const element = moved.get(clip.id)!;
+		return element.type === "video" && element.isSourceAudioEnabled === false && !split.has(element.mediaId) ? { ...element, isSourceAudioEnabled: true } : element;
+	};
 	const trackSources: Record<string, string> = {};
 	const lane = <TTrack extends VideoTrack | AudioTrack>(type: TTrack["type"], { mediaId, name: label, clips, from }: Lane<TimelineElement>): TTrack => {
 		const id = newId();
 		trackSources[id] = from;
-		return { ...buildEmptyTrack({ id, type }), name: label, muted: !heard.has(mediaId), elements: clips.map((clip) => moved.get(clip.id)!) } as unknown as TTrack;
+		return { ...buildEmptyTrack({ id, type }), name: label, muted: !heard.has(mediaId), elements: clips.map(inScene) } as unknown as TTrack;
 	};
 	const angles = parts.angles.map((angle, index) => lane<VideoTrack>("video", { ...angle, name: names?.[index]?.trim() || angle.name }));
 	const sounds = parts.sounds.map((each) => lane<AudioTrack>("audio", each));

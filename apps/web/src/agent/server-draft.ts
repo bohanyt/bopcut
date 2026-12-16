@@ -24,7 +24,8 @@ import { fillLuts, namesLutFile } from "./lut-prep";
 import { guessKeyColor } from "@/effects/green-screen/key-color";
 import { ffmpegPicture } from "@/effects/green-screen/picture-server";
 import { shotsForDraft, type ShotPlan } from "./split-shots-prep";
-import { addedMedia, lineUpsForDraft } from "./line-up-prep";
+import { lineUpsForDraft } from "./line-up-prep";
+import { recordingElements } from "./multicam-media";
 import { lineUpMedia } from "@/multicam/line-up-server";
 import { ffmpegSceneSignal } from "@/timeline/scene-cut-frames-server";
 import { type BannedMedia, bannedMediaOf } from "./asset-facts-server";
@@ -44,7 +45,7 @@ import { getUserScenes } from "@/timeline/compound";
 /** The ops the server applies by itself; any other op in a draft sends it to the hidden editor. */
 const SERVER_OPS = new Set(["set", "delete", "cut", "add", "replace", "group", "ungroup", "transition", "animate", "note", "resolve-note", "reply-note", "delete-note", "mix", "split-layout", "compound", "face-follow", "split-shots", "line-up", "multicam", "angles", "roll", "slip", "slide"]);
 
-/** The elements an add, replace or compound builds (compound contents included). */
+/** The elements an add, replace or compound builds (compound contents included), and the recordings of a multicam clip made from Media. */
 function elementsOf(op: DraftOp): AgentElement[] {
 	if (op.op === "add") return op.element ? [...walkAgentElements([op.element])] : [];
 	if (op.op === "replace") return op.element && typeof op.element === "object" ? [...walkAgentElements([op.element as AgentElement])] : [];
@@ -52,6 +53,7 @@ function elementsOf(op: DraftOp): AgentElement[] {
 		const { main, overlay, audio, elements } = op;
 		return [...walkAgentElements(compoundContentElements({ main, overlay, audio, elements }))];
 	}
+	if (op.op === "multicam") return recordingElements(op);
 	return [];
 }
 
@@ -190,7 +192,7 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 			if (!(await isOnDisk(asset.id))) return noFile(asset);
 			const words = parseSourceWords(asset.words);
 			loaded.set(element, {
-				id: asset.id, type: asset.type, width: asset.width, height: asset.height, duration: asset.duration,
+				id: asset.id, type: asset.type, name: asset.name, width: asset.width, height: asset.height, duration: asset.duration,
 				...(typeof asset.hasAudio === "boolean" ? { hasAudio: asset.hasAudio } : {}), ...(words ? { words } : {}),
 			});
 		}
@@ -245,7 +247,7 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 	}
 	const hasSound = (id: string) => assets.get(id)?.hasAudio !== false;
 	const lineUps = await lineUpsForDraft({
-		ops, scenes: before, rootSceneId: scene.id, added: addedMedia(ops, (element) => loaded.get(element)?.id),
+		ops, scenes: before, rootSceneId: scene.id, mediaIdOf: (element) => loaded.get(element)?.id,
 		hasSound, compare: (ids) => lineUpMedia(projectId, ids, signal),
 	});
 	// A green screen without a color takes the one in the clip's own picture, as in the editor.

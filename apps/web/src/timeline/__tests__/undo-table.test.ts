@@ -12,7 +12,7 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 }));
 const { EditorCore } = await import("@/core");
 const commands = await import("@/commands/timeline");
-const { ChangeMulticamCommand, CreateMulticamCommand } = await import("@/commands/timeline/element/multicam");
+const { AddMulticamContentCommand, ChangeMulticamCommand, CreateMulticamCommand } = await import("@/commands/timeline/element/multicam");
 const {
 	AddClipEffectCommand, CreateCompoundCommand, DeleteElementsCommand, DeleteFreeformPathMaskPointsCommand,
 	DuplicateElementsCommand, InsertElementCommand, InsertFreeformPathMaskPointCommand, MoveElementCommand,
@@ -117,6 +117,7 @@ export const TIMELINE_UNDO_TABLE: {
 		return new UngroupCompoundCommand([{ trackId: track.id, elementId: compound.id }]);
 	} },
 	{ name: "CreateMulticamCommand", command: (editor) => new CreateMulticamCommand({ tracks: editor.scenes.getActiveScene().tracks, refs: [MAIN, { trackId: "t-music", elementId: "music" }], sound: ["media-music"] }) },
+	{ name: "AddMulticamContentCommand", command: (editor) => new AddMulticamContentCommand({ ...editor.scenes.getActiveScene(), id: "content", isMain: false, kind: "compound", multicam: { angles: [] } }) },
 	{ name: "ChangeMulticamCommand", ready: withCompound, command: (editor) => new ChangeMulticamCommand({
 		sceneId: editor.scenes.getScenes().find((scene) => !scene.isMain)!.id, change: (scene) => ({ ...scene, multicam: { angles: ["a"] } }),
 	}) },
