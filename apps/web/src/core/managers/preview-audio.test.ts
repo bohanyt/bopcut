@@ -1,5 +1,6 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import { AudioBufferSink, Input, InputAudioTrack, type WrappedAudioBuffer } from "mediabunny";
+import { toast } from "sonner";
 import { collectAudioClips, decodeAudioToFloat32 } from "@/media/audio";
 import { mixTimelineAudio } from "@/media/audio-mixdown";
 import { TestAudioBuffer } from "@/media/__tests__/audio-buffer";
@@ -938,4 +939,21 @@ test("a picture moved or put on the timeline while it plays leaves the sound alo
 	editor.timeline.updateElements({ updates: [{ ...ref, patch: { params: { volume: -6 } } }] });
 	await flush();
 	expect(restarts()).toBe(1);
+});
+
+test("a sound that failed is tried again at the next change, even one that is not heard", async () => {
+	const { editor } = setup(uploadedClip({ duration: t(8) }));
+	fakeAudio();
+	const warn = spyOn(console, "warn").mockImplementation(() => {});
+	const failed = spyOn(toast, "warning").mockImplementation(() => "");
+	const { decode } = stubDecoder(async function* () { throw new Error("gone"); });
+	editor.playback.play();
+	await flush();
+	expect([decode.mock.calls.length, failed.mock.calls.length]).toEqual([1, 1]);
+	const { tracks } = editor.scenes.getActiveScene();
+	editor.timeline.updateTracks({ ...tracks, overlay: [{ id: "titles", name: "Titles", type: "text", hidden: false, elements: [text("title", 0, 2)] }, ...tracks.overlay] });
+	await flush();
+	expect(decode).toHaveBeenCalledTimes(2);
+	warn.mockRestore();
+	failed.mockRestore();
 });

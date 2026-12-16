@@ -85,7 +85,7 @@ export class AudioManager {
 	private nextScheduleTime = Infinity;
 	private backgroundWake: { source: ConstantSourceNode; deadline: number } | null = null;
 	private clips: AudioClipSource[] = [];
-	/** What the playing sound was gathered from; null until it is, and when nothing plays. */
+	/** What the playing sound was gathered from; null until it is, when nothing plays, and when a part of it failed: the next change then tries it again. */
 	private gathered: GatheredSound | null = null;
 	private sinks = new Map<string, Promise<AudioBufferSink | null>>();
 	private inputs = new Map<string, Input>();
@@ -449,7 +449,11 @@ export class AudioManager {
 	/** A slow library fetch delays only its own sound, which starts at the playhead's place on the audio clock. */
 	private async addLibraryClip({ request, signal }: { request: LibraryAudioRequest; signal: AbortSignal }): Promise<void> {
 		const clip = await fetchLibraryAudioClip({ ...request, signal });
-		if (!clip || signal.aborted) return;
+		if (signal.aborted) return;
+		if (!clip) {
+			this.gathered = null;
+			return;
+		}
 		this.clips.push(clip);
 		this.scheduleUpcomingClips(this.editor.playback.getPlaybackTime());
 		this.queueBackgroundWake();
@@ -475,6 +479,7 @@ export class AudioManager {
 				: this.runClipIterator({ clip, signal });
 			void task.catch((error) => {
 				if (signal.aborted) return;
+				this.gathered = null;
 				console.warn("Failed to play clip audio:", error);
 				toast.warning(getBrowserTranslator()("media.playAudioFailed", { name: clip.timelineElement.name }), {
 					id: `preview-audio:${clip.sourceKey}`,
