@@ -116,7 +116,7 @@ Clean voice, in the Audio tab and the clip menu of an audio clip (not a library 
 
 Two cameras, or a camera and a separate microphone, that recorded the same moment can be put in place by what they heard. In the editor the person selects the clips and picks **Line up by sound** in the clip menu. An agent does the same with one op:
 
-`{op:"line-up", match:[<clip>, <clip>, …], move?}` takes 2 to 12 recordings of one scene: video clips and sounds from Media. The server compares the sound of their whole files with ffmpeg, so a trimmed clip lines up too, and the op moves the clips to whole frames.
+`{op:"line-up", match:[<clip>, <clip>, …], move?}` takes 2 to 12 recordings of one scene: video clips and sounds from Media. The server compares the sound of their whole files (the first four hours of each) with ffmpeg, so a trimmed clip lines up too, and the op moves the clips to whole frames.
 
 - **What stays.** The recording the main track starts with; else a locked one, else one on the main track, else the longest. The others are measured from it.
 - **The result** has `stays` (the clip that stayed) and `clips:[{agentId|id, by, why?, trimmed?, drift?, confidence?}]`. `by` is how many seconds it moved. `confidence` (0 to 1) is how much of the sound both share agrees on the place. `drift` is how many seconds the two clocks run apart over the part they share: the clip is in place in the middle of it, so half of `drift` shows at each end. `trimmed` says the clip started before the timeline does, so its start was trimmed there.

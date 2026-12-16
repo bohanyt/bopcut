@@ -29,6 +29,9 @@ beforeAll(async () => {
 		["cam-1", { name: "Camera", type: "video", hasAudio: true, diskFile: "cam-1.mp4" }],
 		["mic-1", { name: "Mic", type: "audio", hasAudio: true, diskFile: "mic-1.wav" }],
 		["other-1", { name: "Other", type: "audio", diskFile: "other-1.wav" }],
+		["slow-1", { name: "Slow", type: "audio", diskFile: "slow-1.wav" }],
+		["bad-1", { name: "Bad", type: "audio", diskFile: "bad-1.wav" }],
+		["silent-1", { name: "Silent", type: "video", diskFile: "silent-1.mp4" }],
 		["gone-1", { name: "Gone", type: "audio", diskFile: "gone-1.wav" }],
 	] as const) {
 		await fs.writeFile(path.join(media, "_metadata", `${id}.json`), JSON.stringify(record));
@@ -77,6 +80,17 @@ describe("a project's recordings", () => {
 	});
 });
 
+test("one recording that cannot be read ends the reading of the others", async () => {
+	const ended: string[] = [];
+	const read = (file: string, signal: AbortSignal) => path.basename(file) === "bad-1.wav" ? Promise.reject(new Error("broken"))
+		: new Promise<SoundPrint>((_, reject) => signal.addEventListener("abort", () => { ended.push(path.basename(file)); reject(signal.reason); }));
+	await expect(lineUpMedia("demo", ["slow-1", "bad-1"], AbortSignal.timeout(30_000), { read })).rejects.toThrow("broken");
+	expect(ended).toEqual(["slow-1.wav"]);
+	// A file that is gone is named before any is read.
+	await expect(lineUpMedia("demo", ["slow-1", "gone-1"], AbortSignal.timeout(30_000), { read })).rejects.toThrow("The file of Gone is not stored");
+	expect(ended).toHaveLength(1);
+});
+
 const ffmpeg = Bun.which("ffmpeg");
 test.skipIf(!ffmpeg)("a camera's AAC, whose sound starts after its picture, against a WAV, read by ffmpeg", async () => {
 	process.env.BOPENCUT_FFMPEG = ffmpeg!;
@@ -94,6 +108,10 @@ test.skipIf(!ffmpeg)("a camera's AAC, whose sound starts after its picture, agai
 	const recordings = await lineUpMedia("demo", ["mic-1", "cam-1"], AbortSignal.timeout(60_000));
 	expect(Math.abs(recordings[1].at - 2.5)).toBeLessThan(1 / 60);
 	expect(recordings[1].agreement).toBeGreaterThan(0.9);
+	// A video without sound, when the project does not know that, matches nothing and fails nobody.
+	run("-f", "lavfi", "-i", "color=s=64x64:r=10:d=3", path.join(media, "silent-1.mp4"));
+	const withSilent = await lineUpMedia("demo", ["mic-1", "silent-1", "cam-1"], AbortSignal.timeout(60_000));
+	expect(withSilent.map(({ id, group }) => [id, group])).toEqual([["mic-1", 0], ["silent-1", 1], ["cam-1", 0]]);
 	await expect(ffmpegPrint()(path.join(workspace, "missing.wav"), AbortSignal.timeout(30_000))).rejects.toThrow("ffmpeg could not read the sound");
 	const stopped = new AbortController();
 	const reading = ffmpegPrint()(path.join(media, "cam-1.mp4"), stopped.signal);

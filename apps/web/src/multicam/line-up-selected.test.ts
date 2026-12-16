@@ -114,6 +114,21 @@ describe("lining up the selection", () => {
 		expect(told.at(-1)).toMatchObject({ kind: "info", title: t("lineUp.changed") });
 	});
 
+	test("waits for a drag to end, and Cancel does not", async () => {
+		const { editor, told, state } = open();
+		const dragging = spyOn(editor.timeline, "isPreviewActive").mockReturnValue(true);
+		cleanups.push(() => dragging.mockRestore());
+		const before = editor.scenes.getActiveScene().tracks;
+		const run = lineUpSelected({ editor, clips: CLIPS, fetchImpl: server(FOUND).fetchImpl });
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		expect(editor.scenes.getActiveScene().tracks).toBe(before);
+		expect(useLiningUp.getState().running).toBe(true);
+		state.cancel?.();
+		await run;
+		expect(told.at(-1)).toMatchObject({ kind: "info", title: getBrowserTranslator()("lineUp.cancelled") });
+		expect(editor.scenes.getActiveScene().tracks).toBe(before);
+	});
+
 	test("asks nobody when fewer than two have sound, and says which has none", async () => {
 		const { editor, told } = open(["cam-2"]);
 		const t = getBrowserTranslator();

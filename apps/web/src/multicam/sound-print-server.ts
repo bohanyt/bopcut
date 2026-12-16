@@ -36,6 +36,8 @@ export function ffmpegPrint(env: Record<string, string | undefined> = process.en
 			reject(signal.aborted ? signal.reason : new Error(error.code === "ENOENT" ? "ffmpeg was not found. Install it or set BOPENCUT_FFMPEG." : error.message)));
 		child.on("close", (code) => {
 			if (signal.aborted) reject(signal.reason);
+			// A file without this track has no sound: its empty print matches nothing.
+			else if (code !== 0 && /matches no streams/.test(log)) resolve(soundPrinter().finish());
 			else if (code !== 0) reject(new Error(`ffmpeg could not read the sound: ${log.trim().split(/\r?\n/).slice(-2).join(" ")}`));
 			else resolve(printer.finish());
 		});

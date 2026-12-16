@@ -78,8 +78,8 @@ export async function lineUpSelected({ editor, clips, fetchImpl }: { editor: Edi
 	useLiningUp.setState({ running: true });
 	try {
 		const recordings = await requestLineUp({ projectId: project.metadata.id, media: [first.anchor, ...first.others].map(({ mediaId }) => mediaId), signal, fetchImpl });
-		// Not under the person's hands: a drag ends first.
-		const free = await whenPreviewEnds({ timeoutMs: 60_000 });
+		// Not under the person's hands: a drag ends first (Cancel does not wait for it).
+		const free = await Promise.race([whenPreviewEnds({ timeoutMs: 60_000 }), new Promise<boolean>((resolve) => signal.addEventListener("abort", () => resolve(false), { once: true }))]);
 		signal.throwIfAborted();
 		// Clips may have been moved, trimmed or deleted meanwhile: they go into place from where they are now.
 		const now = editor.scenes.getActiveScene();

@@ -14,13 +14,20 @@ export async function lineUpMedia(projectId: string, ids: readonly string[], sig
 	const wanted = [...new Set(ids)];
 	if (wanted.length < 2 || wanted.length > MAX_RECORDINGS) throw new Error(`Line up 2 to ${MAX_RECORDINGS} recordings.`);
 	const { media, dir } = await readReviewableProject(projectId, signal, { timeline: false, mediaIds: () => wanted });
-	const prints = await Promise.all(wanted.map(async (id) => {
+	const files = await Promise.all(wanted.map(async (id) => {
 		const asset = media.find((each) => each.id === id);
 		const file = asset?.diskFile && /^[\w-]+\.[a-z0-9]{1,10}$/.test(asset.diskFile) && asset.diskFile.startsWith(`${id}.`)
 			? await fileInside(dir, "media", asset.diskFile) : null;
 		if (!asset || !file) throw new Error(`The file of ${asset?.name ?? id} is not stored with the project.`);
-		return soundPrintOf(file, asset.audioTrack, read, signal);
+		return { file, track: asset.audioTrack };
 	}));
+	// One that cannot be read ends the reading of the others.
+	const failed = new AbortController();
+	const reading = AbortSignal.any([signal, failed.signal]);
+	const prints = await Promise.all(files.map(({ file, track }) => soundPrintOf(file, track, read, reading))).catch((error) => {
+		failed.abort();
+		throw error;
+	});
 	signal.throwIfAborted();
 	return lineUpAll(prints).map(({ group, at, found }, index) => ({
 		id: wanted[index], group, at: round(at, 10000), ...(found && { drift: round(found.drift, 10000), agreement: round(found.agreement, 100) }),
