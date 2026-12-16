@@ -1,6 +1,7 @@
 import type { BlendMode } from "@/rendering";
 import type { EffectPass } from "@/effects/types";
 import type { EffectTable } from "@/effects/table";
+import type { MaskMode } from "@/masks/types";
 
 /** The canvas a frame shows, in its own pixels, and the size it is drawn at. */
 export type FrameSize = { width: number; height: number; outputWidth: number; outputHeight: number; renderScale: number };
@@ -25,7 +26,8 @@ export type FrameItemDescriptor =
 			opacity: number;
 			blendMode: BlendMode;
 			effectPassGroups: FramePass[][];
-			mask: LayerMaskDescriptor | null;
+			/** What cuts the layer, in order. */
+			masks: LayerMaskDescriptor[];
 	  }
 	| {
 			type: "sceneEffect";
@@ -63,6 +65,8 @@ export type LayerMaskDescriptor = {
 	transform: QuadTransformDescriptor;
 	feather: number;
 	inverted: boolean;
+	/** What it does to what the masks before it leave; the first one leaves its shape, or with `subtract` the rest. */
+	mode: Exclude<MaskMode, "none">;
 };
 
 export type TextureCanvasDrawFn = (

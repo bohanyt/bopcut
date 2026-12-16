@@ -7,6 +7,7 @@ import { isSourceAudioEnabled } from "@/timeline/audio-separation";
 import { TICKS_PER_SECOND } from "@/wasm";
 import type { SourceWord } from "@/media/words";
 import type { Effect } from "@/effects/types";
+import { maskMode } from "@/masks/modes";
 import type { Mask } from "@/masks/types";
 import { cutWarnings } from "@/timeline/word-cuts";
 import type { EditItem } from "./edit-log";
@@ -48,7 +49,11 @@ export function buildSceneSnapshot({ scenes, rootSceneId, mediaName, wordsOf }: 
 			...(e.type === "video" ? { sourceAudio: isSourceAudioEnabled({ element: e }) } : {}),
 			// A clip's speed (`duration` is what plays on the timeline: it plays `duration × speed` of its source), or the points of its speed ramp.
 			...speedForAgent(x.retime),
-			...(Array.isArray(x.masks) && x.masks.length ? { masks: x.masks.map(({ id, type, params }: Mask) => ({ id, type, params })) } : {}),
+			...(Array.isArray(x.masks) && x.masks.length ? { masks: x.masks.map((mask: Mask, index: number, { length }: Mask[]) => {
+				const mode = maskMode(mask, index);
+				// What each does only says something when there are more, or the one does not just show its shape.
+				return { id: mask.id, type: mask.type, ...(length > 1 || mode !== "add" ? { mode } : {}), params: mask.params };
+			}) } : {}),
 			// The clip's own effects, the first applied first. One turned off says so.
 			...(Array.isArray(x.effects) && x.effects.length ? { effects: x.effects.map(({ id, type, params, enabled }: Effect) => ({ id, type, params, ...(enabled ? {} : { enabled }) })) } : {}),
 			...cutWarningsOf(e),

@@ -1,18 +1,18 @@
-// What a clip's mask leaves of it, and the mask's outline, as the compositor draws them: each is drawn on a
+// What a clip's masks leave of it, and their outlines, as the compositor draws them: each is drawn on a
 // texture of its own when it changes, and placed on the frame with the clip.
 import type { ElementAnimations } from "@/animation/types";
 import { getMaskDefinition } from "@/masks";
 import { maskAt } from "@/masks/at-time";
 import { maskInElementSpace } from "@/masks/canvas-lock";
+import { drawnMasks } from "@/masks/modes";
 import type { Mask } from "@/masks/types";
 import type { ElementBounds } from "@/preview/element-bounds";
 import { fitSurfaceSize, scaleQuad } from "../scale";
 import type { PixelBounds } from "./text-bounds";
 import type { FrameItemDescriptor, FrameSize, LayerMaskDescriptor, QuadTransformDescriptor, TextureCanvasDrawFn, TextureUploadDescriptor } from "./types";
 
-export type ClipMask = { mask: LayerMaskDescriptor | null; outline: Extract<FrameItemDescriptor, { type: "layer" }> | null };
-
-const NO_MASK: ClipMask = { mask: null, outline: null };
+/** The masks of a clip's layer, and the outlines of those that have one: layers of their own, over the clip. */
+export type ClipMasks = { masks: LayerMaskDescriptor[]; outlines: Extract<FrameItemDescriptor, { type: "layer" }>[] };
 
 /** A box of the canvas as the compositor places it on the output. */
 export function boxQuad({ cx, cy, width, height, rotation }: ElementBounds, renderer: FrameSize): QuadTransformDescriptor {
@@ -87,17 +87,27 @@ function reaching(mask: Mask, times: number, box: { width: number; height: numbe
 	return { ...mask, params: { ...mask.params, ...moved, width: Math.max(mask.params.width / times, across), height: mask.params.height / times } };
 }
 
+type ClipOnOutput = {
+	animations: ElementAnimations | undefined; localTime: number; renderer: FrameSize;
+	frame: QuadTransformDescriptor; area?: PixelBounds; textures: Map<string, TextureUploadDescriptor>;
+};
+
 /**
- * The mask of a clip whose box is at `frame` on the output, at `localTime` of it, with its textures put in
+ * The masks of a clip whose box is at `frame` on the output, at `localTime` of it, with their textures put in
  * `textures`. `area`: the part of the output the clip is drawn on, for one that reaches out of its box (the
  * letters and glow of a text); without it the clip ends at its box.
  */
-export function clipMask({ masks, animations, localTime, renderer, path, frame, area, textures }: {
-	masks: Mask[] | undefined; animations: ElementAnimations | undefined; localTime: number; renderer: FrameSize; path: string;
-	frame: QuadTransformDescriptor; area?: PixelBounds; textures: Map<string, TextureUploadDescriptor>;
-}): ClipMask {
-	const stored = masks?.[0];
-	if (!stored || (area && !(frame.width > 0 && frame.height > 0))) return NO_MASK;
+export function clipMasks({ masks, path, ...clip }: ClipOnOutput & { masks: Mask[] | undefined; path: string }): ClipMasks {
+	const result: ClipMasks = { masks: [], outlines: [] };
+	if (clip.area && !(clip.frame.width > 0 && clip.frame.height > 0)) return result;
+	for (const { mask, mode, index } of drawnMasks(masks)) drawMask({ ...clip, stored: mask, mode, id: index === 0 ? `${path}:mask` : `${path}:mask-${index}`, result });
+	return result;
+}
+
+/** Adds one mask to `result`, and its outline if it has one. */
+function drawMask({ stored, mode, id: textureId, animations, localTime, renderer, frame, area, textures, result }: ClipOnOutput & {
+	stored: Mask; mode: LayerMaskDescriptor["mode"]; id: string; result: ClipMasks;
+}): void {
 	// A canvas-locked box stays where it is on the canvas, whatever this frame's element transform.
 	const mask = maskInElementSpace({
 		mask: maskAt(stored, animations, localTime),
@@ -105,7 +115,6 @@ export function clipMask({ masks, animations, localTime, renderer, path, frame, 
 		canvas: { width: renderer.outputWidth, height: renderer.outputHeight },
 	});
 	const definition = getMaskDefinition(mask.type);
-	if (definition.isActive?.(mask.params) === false) return NO_MASK;
 
 	const { body, stroke } = definition.renderer;
 	const { params } = mask;
@@ -138,16 +147,16 @@ export function clipMask({ masks, animations, localTime, renderer, path, frame, 
 			ctx.fill(buildPath({ resolvedParams, width, height }));
 		}
 	};
-	const textureId = `${path}:mask`;
 	textures.set(textureId, {
 		kind: "rendered", id: textureId, isMask: true, width: surface.width, height: surface.height, draw: drawBody,
 		contentHash: `mask:${mask.type}:${maskParamsKey(params)}:${surface.key}:body=${body.kind}:fastPath=${usesOpaqueFastPath}`,
 	});
-	const result: ClipMask = { mask: { textureId, transform: surface.transform, feather, inverted: params.inverted }, outline: null };
+	result.masks.push({ textureId, transform: surface.transform, feather, inverted: params.inverted, mode });
 
-	// A box that keyframes closed has no outline either.
+	// An outline keeps to the clip's box, also where the shape goes on past it: the line of a split on a text
+	// with a glow would cross the whole picture. A box that keyframes closed has no outline either.
 	const closed = "width" in params && (params.width <= 0 || params.height <= 0);
-	if (!stroke || closed || !(params.strokeWidth > 0)) return result;
+	if (!stroke || closed || !(params.strokeWidth > 0)) return;
 	const line = area ? areaSurface(frame, box, renderer, wholeOutput(renderer)) : surface;
 	const drawOutline: TextureCanvasDrawFn = (ctx) => {
 		line.enter(ctx);
@@ -159,13 +168,12 @@ export function clipMask({ masks, animations, localTime, renderer, path, frame, 
 		ctx.lineWidth = params.strokeWidth;
 		ctx.stroke(stroke.buildStrokePath({ resolvedParams: params, ...box }));
 	};
-	const outlineId = `${path}:mask-stroke`;
+	const outlineId = `${textureId}-stroke`;
 	textures.set(outlineId, {
 		kind: "rendered", id: outlineId, width: line.width, height: line.height, draw: drawOutline,
 		contentHash: `stroke:${mask.type}:${maskParamsKey(params)}:${line.key}:stroke=${stroke.kind}`,
 	});
-	result.outline = { type: "layer", textureId: outlineId, transform: line.transform, opacity: 1, blendMode: "normal", effectPassGroups: [], mask: null };
-	return result;
+	result.outlines.push({ type: "layer", textureId: outlineId, transform: line.transform, opacity: 1, blendMode: "normal", effectPassGroups: [], masks: [] });
 }
 
 const pathIds = new WeakMap<object, number>();

@@ -154,3 +154,29 @@ test("a face is followed behind the window as it is at that moment", async () =>
 	expect(frame(0)).toEqual({ cx: 500, cy: 1500, width: 1000, height: 1000 });
 	expect(frame(2).height).toBeCloseTo(600, 6);
 });
+
+test("a face is followed behind the window wherever it is among the clip's masks", async () => {
+	const { behindWindow } = await import("@/reframe/follow-trace");
+	const window = box({ canvasLocked: true });
+	const other: RectangleMask = { ...box(), id: "other", mode: "add" };
+	const clip = (masks: Mask[]) => ({ ...video("v", 0, 4), masks }) as VideoElement;
+	expect(behindWindow(clip([other, { ...window, mode: "intersect" }]))).toBe(true);
+	expect(behindWindow(clip([window, other]))).toBe(true);
+	// Off, or a hole: the clip is not seen through it.
+	for (const mode of ["none", "subtract"] as const) expect(behindWindow(clip([{ ...window, mode }, other]))).toBe(false);
+	expect(behindWindow(clip([other]))).toBe(false);
+});
+
+test("a mask without a shape yet cuts nothing, and only masks of the same shape are numbered", async () => {
+	const { drawnMasks, maskNumber } = await import("../modes");
+	const { activeMaskOf } = await import("../active-mask");
+	const open = { ...buildDefaultMaskInstance({ maskType: "freeform" }), id: "open" } as Mask;
+	const one = box(), two: Mask = { ...box(), id: "two", mode: "add" };
+	const masks: Mask[] = [open, { ...one, mode: "add" }, two];
+	expect(drawnMasks(masks).map(({ index }) => index)).toEqual([1, 2]);
+	expect(activeMaskOf({ elementId: "v", masks, recent: [] })?.id).toBe("m");
+	expect(masks.map((mask) => maskNumber(masks, mask))).toEqual([undefined, 1, 2]);
+	const element = { ...video("v", 0, 4), masks, animations: keys("width", [[0, 1]], keys("width", [[0, 1]]), "two") } as VideoElement;
+	const t = createTranslator("en");
+	expect(getElementExpandedRows({ element }).map((row) => rowLabel(row, t))).toEqual(["Rectangle 1 · Width", "Rectangle 2 · Width"]);
+});

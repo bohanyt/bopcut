@@ -19,7 +19,9 @@ const JUMP_SETTLE_MS = 700;
  * the one at the top of the view. That part is remembered per kind of clip, as a tab was: the next clip
  * of that kind opens on it, and a part asked for from elsewhere (the timeline's effects badge) is
  * scrolled to. A part that changes what the preview's handles edit (Masks) is remembered only when it is
- * chosen, by its icon or a click in it, so scrolling past it never takes the clip's handles away.
+ * chosen, by its icon or a click in it, so scrolling past it never takes the clip's handles away. Chosen,
+ * it stays so while any of it is in view: neither its own rows growing nor a scroll to them takes the
+ * mask's handles away, and working in another part does.
  */
 export function PropertiesList({ parts, elementId, trackId, opening, remembered, request, onInView, wrap }: {
 	parts: PropertiesTabDef[];
@@ -54,6 +56,12 @@ export function PropertiesList({ parts, elementId, trackId, opening, remembered,
 	const spy = () => {
 		const box = scroller.current;
 		if (!box || landing.current || parts.length === 0) return;
+		const chosen = parts.find((part) => part.changesCanvas && part.id === stored.current);
+		const kept = chosen && partElement(chosen.id);
+		if (kept && kept.offsetTop < box.scrollTop + box.clientHeight && kept.offsetTop + kept.offsetHeight > box.scrollTop) {
+			setInView(chosen.id);
+			return;
+		}
 		let current = parts[0];
 		const scrolls = box.scrollHeight > box.clientHeight + 2;
 		if (scrolls && box.scrollTop + box.clientHeight >= box.scrollHeight - 2) current = parts[parts.length - 1];

@@ -10,7 +10,7 @@ import { CanvasRenderer } from "../canvas-renderer";
 import { TextNode } from "../nodes/text-node";
 import { resolveRenderTree } from "../resolve";
 import { buildScene } from "../scene-builder";
-import { areaQuad, boxQuad, clipMask } from "./clip-mask";
+import { areaQuad, boxQuad, clipMasks } from "./clip-mask";
 import * as pictures from "./compound-pictures";
 import { buildFrameDescriptor } from "./frame-descriptor";
 import { textInScene } from "./space3d";
@@ -55,10 +55,10 @@ function placed(texture: TextureUploadDescriptor | undefined, transform: QuadTra
 
 function drawnMask(mask: Mask, frame: QuadTransformDescriptor, area?: typeof whole) {
 	const textures = new Map<string, TextureUploadDescriptor>();
-	const { mask: layer, outline } = clipMask({ masks: [mask], animations: undefined, localTime: 0, renderer: output, path: "p", frame, textures, ...(area && { area }) });
+	const { masks: [layer], outlines: [outline] } = clipMasks({ masks: [mask], animations: undefined, localTime: 0, renderer: output, path: "p", frame, textures, ...(area && { area }) });
 	return {
-		layer: layer!, outline, textures,
-		covers: placed(textures.get(layer!.textureId), layer!.transform),
+		layer, outline, textures,
+		covers: placed(textures.get(layer.textureId), layer.transform),
 		...(outline && { line: placed(textures.get(outline.textureId), outline.transform) }),
 	};
 }
@@ -159,9 +159,9 @@ describe("clips that take masks", () => {
 		const [start, half, end] = [await at(0), await at(second / 2), await at(second)];
 		const [text, outline] = end.layers;
 		expect(end.layers).toHaveLength(2);
-		expect(text.mask).toMatchObject({ feather: 0, inverted: false });
+		expect(text.masks).toMatchObject([{ feather: 0, inverted: false, mode: "add" }]);
 		// Around the letters: a little more than the text's own picture.
-		expect(text.mask!.transform.width).toBe(Math.min(400, text.transform.width + 2));
+		expect(text.masks[0].transform.width).toBe(Math.min(400, text.transform.width + 2));
 		expect([outline.opacity, outline.transform.width]).toEqual([text.opacity, 400]);
 		expect(new Set([start, half, end].map(({ hash }) => hash(":mask"))).size).toBe(3);
 		expect(new Set([start, half, end].map(({ hash }) => hash(":text"))).size).toBe(1);
@@ -191,6 +191,20 @@ describe("clips that take masks", () => {
 		expect(near.box.width / far.box.width).toBeCloseTo(near.box.height / far.box.height, 6);
 	});
 
+	test("several masks reach the compositor in order, each with what it does and its own outline", async () => {
+		const off = maskOf("star", { strokeWidth: 4 });
+		// A shape whose points are still being set cuts nothing yet.
+		const open = maskOf("freeform");
+		const [large, hole] = [maskOf("rectangle", { feather: 4 }), maskOf("ellipse", { strokeWidth: 4, inverted: true })];
+		const masks = [{ ...off, mode: "none" }, large, open, hole].map((mask, index) => ({ ...mask, ...(index > 0 && { mode: index === 1 ? "add" : "subtract" }) })) as Mask[];
+		const { layers: [text, ...outlines], hash } = await frameOf(title({ masks }));
+		expect(text.masks.map(({ textureId, mode, feather, inverted }) => [textureId.split(":").pop(), mode, feather, inverted])).toEqual([["mask-1", "add", 4, false], ["mask-3", "subtract", 0, true]]);
+		expect(outlines.map(({ textureId, opacity }) => [textureId.split(":").pop(), opacity])).toEqual([["mask-3-stroke", 0.5]]);
+		// A mask that goes does not draw the others again: they keep their shape, though not their place.
+		const without = await frameOf(title({ masks: [large, masks[3]] }));
+		expect([without.hash(":mask"), without.hash(":mask-1")]).toEqual([hash(":mask-1"), hash(":mask-3")]);
+	});
+
 	test("a compound clip is cut as a picture is, with its outline", async () => {
 		const inner = { id: "s", name: "s", isMain: false, kind: "compound", tracks: tracksOf(title({})), bookmarks: [], createdAt: new Date(0), updatedAt: new Date(0) } as unknown as TScene;
 		const spy = spyOn(pictures, "compoundPicture").mockImplementation(() => {});
@@ -198,7 +212,7 @@ describe("clips that take masks", () => {
 		const group = clip("compound", "group", { sceneId: "s", sourceDuration: 2 * second, params: { "transform.scaleX": 0.5, "transform.scaleY": 0.5, "transform.positionX": 40 }, masks: [mask] });
 		const { layers } = await frameOf(group, 0, [inner]).finally(() => spy.mockRestore());
 		expect(layers).toHaveLength(2);
-		expect(layers[0].mask).toMatchObject({ feather: 10, transform: { centerX: 240, centerY: 100, width: 200, height: 100 } });
+		expect(layers[0].masks[0]).toMatchObject({ feather: 10, transform: { centerX: 240, centerY: 100, width: 200, height: 100 } });
 		expect(layers[1].transform).toEqual(layers[0].transform);
 	});
 });

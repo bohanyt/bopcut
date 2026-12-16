@@ -2,10 +2,9 @@
 
 import { useI18n } from "@/i18n/provider";
 import type { MaskableElement } from "@/timeline";
-import type { Mask, MaskType, TextMask } from "@/masks/types";
+import type { Mask, MaskMode, MaskType, TextMask } from "@/masks/types";
 import type { NumberParamDefinition, SelectParamDefinition } from "@/params";
 import {
-	buildDefaultMaskInstance,
 	getMaskDefinition,
 	getMaskDefinitionsForMenu,
 } from "@/masks";
@@ -15,7 +14,9 @@ import { useMenuPreview } from "@/editor/use-menu-preview";
 import { getVisibleElementsWithBounds } from "@/preview/element-bounds";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
+	ArrowDown01Icon,
 	ArrowExpandIcon,
+	ArrowUp01Icon,
 	Delete02Icon,
 	FeatherIcon,
 	NodeRemoveIcon,
@@ -25,9 +26,12 @@ import {
 	TextFontIcon,
 } from "@hugeicons/core-free-icons";
 import { buildMaskParamPath } from "@/animation/mask-param-channel";
+import { activeMaskOf } from "@/masks/active-mask";
+import { addMask, previewNewMask } from "@/masks/add-mask";
 import { isMaskKeyed, maskAt, maskKeyParams } from "@/masks/at-time";
 import { maskInElementSpace, paramsLockedToCanvas } from "@/masks/canvas-lock";
 import { isRectangleMaskParams } from "@/masks/geometry";
+import { MASK_MODE_HINTS, MASK_MODE_NAMES, MASK_MODES, maskMode, maskNumber, moveMask } from "@/masks/modes";
 import type { RectangleMaskParams } from "@/masks/types";
 import type { ElementBounds } from "@/preview/element-bounds";
 import { useContext, useEffect, useRef, useState } from "react";
@@ -53,11 +57,7 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipTrigger,
-} from "@/components/ui/tooltip";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
 	clamp,
 	formatNumberForDisplay,
@@ -99,6 +99,15 @@ type MaskItemProps = {
 	element: MaskableElement;
 	/** The mask as it is stored; what its keyframes make of it at the playhead is `maskAt`. */
 	mask: Mask;
+	/** Its shape, numbered where the clip has several of that shape. */
+	name: string;
+	mode: MaskMode;
+	/** One of several: it folds, and its mode can be chosen. */
+	several: boolean;
+	/** Whether a mask comes before it, and after it. */
+	canMove: { up: boolean; down: boolean };
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
 	/** Where the element is drawn at the playhead (within the clip), for locking a box to the canvas there. */
 	getBounds: () => ElementBounds | null;
 	previewParam: (key: string) => (value: number | string | boolean) => void;
@@ -172,7 +181,12 @@ export function MasksTab({ element, trackId }: MasksTabProps) {
 	const maskDefs = getMaskDefinitionsForMenu();
 	const masks = element.masks ?? [];
 	const renderMasks = renderElement.masks ?? masks;
-	const hasMask = masks.length > 0;
+	const several = masks.length > 1;
+	const recentMasks = useEditor((e) => e.selection.getRecentMasks());
+	const activeId = activeMaskOf({ elementId: element.id, masks, recent: recentMasks })?.id;
+	// Only the mask being worked on is open, unless the person folded it.
+	const [foldedId, setFoldedId] = useState<string | null>(null);
+	if (foldedId !== null && foldedId !== activeId) setFoldedId(null);
 	const { onPointerLeave, onOpenChange, markCommitted } = useMenuPreview();
 	const [isDropdownOpen, setIsDropdownOpen] = useState(false);
 	const getBounds = () => {
@@ -192,37 +206,19 @@ export function MasksTab({ element, trackId }: MasksTabProps) {
 	};
 	const getElementSize = () => {
 		const bounds = getBounds();
-		return bounds && { width: bounds.width, height: bounds.height };
+		return bounds ? { width: bounds.width, height: bounds.height } : undefined;
 	};
 
 	const handleDropdownOpenChange = (open: boolean) => {
-		if (hasMask && open) return;
 		setIsDropdownOpen(open);
 		onOpenChange(open);
 	};
 
-	const previewMask = ({ maskType }: { maskType: MaskType }) => {
-		editor.timeline.previewElements({
-			updates: [
-				{
-					trackId,
-					elementId: element.id,
-					updates: {
-						masks: [
-							buildDefaultMaskInstance({
-								maskType,
-								elementSize: getElementSize(),
-							}),
-						],
-					} as Partial<MaskableElement>,
-				},
-			],
-		});
-	};
+	const newMask = (maskType: MaskType) => ({ editor, element, trackId, maskType, elementSize: getElementSize() });
+	const previewMask = ({ maskType }: { maskType: MaskType }) => previewNewMask(newMask(maskType));
 
 	const commitMask = ({ maskType }: { maskType: MaskType }) => {
-		previewMask({ maskType });
-		editor.timeline.commitPreview();
+		addMask(newMask(maskType));
 		markCommitted();
 		setIsDropdownOpen(false);
 	};
@@ -247,35 +243,12 @@ export function MasksTab({ element, trackId }: MasksTabProps) {
 		<div className="flex flex-col h-full">
 			<div className="border-b px-3.5 h-11 shrink-0 flex items-center justify-between gap-2">
 				<SectionTitle>{t("properties.masks")}</SectionTitle>
-				<DropdownMenu
-					open={hasMask ? false : isDropdownOpen}
-					onOpenChange={handleDropdownOpenChange}
-				>
-					{hasMask ? (
-						<Tooltip>
-							<TooltipTrigger asChild>
-								<span className="inline-flex">
-									<Button
-										variant="ghost"
-										size="icon"
-										disabled
-										aria-label={t("properties.addMask")}
-									>
-										<HugeiconsIcon icon={PlusSignIcon} className="size-3.5!" />
-									</Button>
-								</span>
-							</TooltipTrigger>
-							<TooltipContent className="max-w-56 text-balance">
-								{t("properties.oneMask")}
-							</TooltipContent>
-						</Tooltip>
-					) : (
-						<DropdownMenuTrigger asChild>
-							<Button variant="ghost" size="icon" aria-label={t("properties.addMask")}>
-								<HugeiconsIcon icon={PlusSignIcon} className="size-3.5!" />
-							</Button>
-						</DropdownMenuTrigger>
-					)}
+				<DropdownMenu open={isDropdownOpen} onOpenChange={handleDropdownOpenChange}>
+					<DropdownMenuTrigger asChild>
+						<Button variant="ghost" size="icon" aria-label={t("properties.addMask")}>
+							<HugeiconsIcon icon={PlusSignIcon} className="size-3.5!" />
+						</Button>
+					</DropdownMenuTrigger>
 					<DropdownMenuContent className="w-40" onPointerLeave={onPointerLeave}>
 						{maskDefs.map((definition) => (
 							<DropdownMenuItem
@@ -296,19 +269,40 @@ export function MasksTab({ element, trackId }: MasksTabProps) {
 			{masks.length === 0 ? (
 				<EmptyView onAddMask={() => setIsDropdownOpen(true)} />
 			) : (
-				masks.map((mask, index) => (
-					<MaskItem
-						key={`${element.id}:${mask.id}`}
-						trackId={trackId}
-						element={renderElement}
-						mask={renderMasks[index] ?? mask}
-						getBounds={getBounds}
-						previewParam={(paramKey) =>
-							previewMaskParam({ index, key: paramKey })
-						}
-						onCommit={commit}
-					/>
-				))
+				<ul className="flex flex-col" aria-label={t("properties.masks")}>
+					{masks.map((mask, index) => {
+						const number = maskNumber(masks, mask);
+						const shape = t(getMaskDefinition(mask.type).nameKey);
+						const active = mask.id === activeId;
+						return (
+							<li
+								key={`${element.id}:${mask.id}`}
+								aria-current={(several && active) || undefined}
+								className={cn(several && active && "shadow-[inset_2px_0_0_var(--primary)]")}
+							>
+								<MaskItem
+									trackId={trackId}
+									element={renderElement}
+									mask={renderMasks[index] ?? mask}
+									name={number ? `${shape} ${number}` : shape}
+									mode={maskMode(mask, index)}
+									several={several}
+									canMove={{ up: index > 0, down: index < masks.length - 1 }}
+									open={!several || (active && foldedId !== mask.id)}
+									onOpenChange={(open) => {
+										setFoldedId(open ? null : mask.id);
+										editor.selection.setActiveMask({ elementId: element.id, maskId: mask.id });
+									}}
+									getBounds={getBounds}
+									previewParam={(paramKey) =>
+										previewMaskParam({ index, key: paramKey })
+									}
+									onCommit={commit}
+								/>
+							</li>
+						);
+					})}
+				</ul>
 			)}
 		</div>
 	);
@@ -318,6 +312,12 @@ function MaskItem({
 	trackId,
 	element,
 	mask,
+	name,
+	mode,
+	several,
+	canMove,
+	open,
+	onOpenChange,
 	getBounds,
 	previewParam,
 	onCommit,
@@ -329,13 +329,35 @@ function MaskItem({
 	const playhead = useElementPlayhead({
 		startTime: element.startTime,
 		duration: element.duration,
-		hasKeyframes: isMaskKeyed(mask, element.animations),
+		// A folded mask shows no value, so it does not follow the playhead.
+		hasKeyframes: open && isMaskKeyed(mask, element.animations),
+		keyframable: open,
 	});
 	const now = maskAt(mask, element.animations, playhead.localTime);
 	const canLock = isRectangleMaskParams(mask.params as RectangleMaskParams);
 	const locked = canLock && mask.params.canvasLocked === true;
 	// Keyframes of the box are in the space it has now, so it changes space only without them.
 	const boxKeyed = BOX_SETTINGS.some((paramKey) => element.animations?.[buildMaskParamPath({ maskId: mask.id, paramKey })]);
+	const changeMasks = (change: (masks: Mask[]) => Mask[]) => {
+		const clip = editor.timeline.getElementsWithTracks({ elements: [{ trackId, elementId }] })[0]?.element;
+		const masks = clip && "masks" in clip ? clip.masks ?? [] : [];
+		editor.timeline.updateElements({ updates: [{ trackId, elementId, patch: { masks: change(masks) } }] });
+	};
+	const changeMask = (change: Partial<Pick<Mask, "mode" | "params">>) =>
+		changeMasks((masks) => masks.map((entry) => (entry.id === mask.id ? { ...entry, ...change } as Mask : entry)));
+	/** Each mask works on what those before it leave, so their order changes the result. */
+	const move = (by: -1 | 1) => {
+		editor.selection.setActiveMask({ elementId, maskId: mask.id });
+		changeMasks((masks) => moveMask({ masks, index: masks.findIndex(({ id }) => id === mask.id), by }));
+	};
+	const changeMode = (next: string) => {
+		const chosen = MASK_MODES.find((option) => option === next);
+		if (!chosen || chosen === mode) return;
+		// It stays the one being worked on, also when it is Off from here.
+		editor.selection.setActiveMask({ elementId, maskId: mask.id });
+		changeMask({ mode: chosen });
+	};
+	const off = mode === "none";
 	// Locking keeps the box where it is on the canvas now; unlocking keeps it where it is on the clip now.
 	const toggleCanvasLock = () => {
 		const bounds = getBounds();
@@ -344,11 +366,7 @@ function MaskItem({
 		const params = locked
 			? maskInElementSpace({ mask, frame: bounds, canvas }).params
 			: paramsLockedToCanvas({ params: mask.params as RectangleMaskParams, frame: bounds, canvas });
-		const clip = editor.timeline.getElementsWithTracks({ elements: [{ trackId, elementId }] })[0]?.element;
-		const masks = clip && "masks" in clip ? clip.masks ?? [] : [];
-		editor.timeline.updateElements({
-			updates: [{ trackId, elementId, patch: { masks: masks.map((entry) => (entry.id === mask.id ? { ...entry, params } as Mask : entry)) } }],
-		});
+		changeMask({ params });
 	};
 	// Points of this freeform mask selected in the preview. The Delete key removes them; so does a button, for touch.
 	const selectedPoints = useEditor((e) => {
@@ -359,9 +377,9 @@ function MaskItem({
 	});
 
 	return (
-		<Section sectionKey={`mask-item:${elementId}:${mask.id}`} showTopBorder={false}>
+		<Section sectionKey={`mask-item:${elementId}:${mask.id}`} collapsible={several} open={open} onOpenChange={onOpenChange}>
 			<SectionHeader
-				trailing={
+				trailing={open &&
 					<div className="flex items-center gap-1">
 						{selectedPoints && (
 							<Button
@@ -386,8 +404,8 @@ function MaskItem({
 								variant="ghost"
 								size="icon"
 								aria-pressed={locked}
-								aria-label={t("properties.lockMaskToCanvas", { name: t(definition.nameKey) })}
-								title={t(boxKeyed ? "properties.maskLockKeyed" : locked ? "properties.maskLockedToCanvas" : "properties.lockMaskToCanvas", { name: t(definition.nameKey) })}
+								aria-label={t("properties.lockMaskToCanvas", { name })}
+								title={t(boxKeyed ? "properties.maskLockKeyed" : locked ? "properties.maskLockedToCanvas" : "properties.lockMaskToCanvas", { name })}
 								disabled={boxKeyed}
 								className={cn(locked && "text-primary")}
 								onClick={toggleCanvasLock}
@@ -398,8 +416,8 @@ function MaskItem({
 						<Button
 							variant="ghost"
 							size="icon"
-							aria-label={t("properties.invertMask", { name: t(definition.nameKey) })}
-							title={t("properties.invertMask", { name: t(definition.nameKey) })}
+							aria-label={t("properties.invertMask", { name })}
+							title={t("properties.invertMask", { name })}
 							aria-pressed={Boolean(mask.params.inverted)}
 							onClick={() =>
 								editor.timeline.toggleMaskInverted({
@@ -416,8 +434,8 @@ function MaskItem({
 						<Button
 							variant="ghost"
 							size="icon"
-							aria-label={t("properties.removeMask", { name: t(definition.nameKey) })}
-							title={t("properties.removeMask", { name: t(definition.nameKey) })}
+							aria-label={t("properties.removeMask", { name })}
+							title={t("properties.removeMask", { name })}
 							onClick={() =>
 								editor.timeline.removeMask({
 									trackId,
@@ -431,19 +449,57 @@ function MaskItem({
 					</div>
 				}
 			>
-				<div className="flex items-center gap-2">
-					<HugeiconsIcon {...definition.icon} size={14} />
-					<SectionTitle className="capitalize font-normal">
-						{t(definition.nameKey)}
-					</SectionTitle>
+				<div className="flex min-w-0 flex-1 items-center gap-2">
+					<HugeiconsIcon {...definition.icon} size={14} className={cn("shrink-0", off && "opacity-50")} />
+					<SectionTitle className={cn("truncate capitalize font-normal", off && "opacity-50")}>
+						{name}
+					</SectionTitle>{" "}
+					{!open && <span className="text-muted-foreground ml-auto shrink-0 text-xs">{t(MASK_MODE_NAMES[mode])}</span>}
 				</div>
 			</SectionHeader>
 			<SectionContent>
-				<MaskParamsFields
-					shown={{ element, trackId, mask, now, definition, playhead }}
-					previewParam={previewParam}
-					onCommit={onCommit}
-				/>
+				{open && (
+					<SectionFields>
+						{(several || mode !== "add") && (
+							<SectionField
+								label={t("properties.maskMode")}
+								afterLabel={several && (
+									<>
+										<Button variant="ghost" size="icon" className="-my-1.5" aria-label={t("properties.moveMaskUp", { name })} title={t("properties.moveMaskUp", { name })} disabled={!canMove.up} onClick={() => move(-1)}>
+											<HugeiconsIcon icon={ArrowUp01Icon} />
+										</Button>
+										<Button variant="ghost" size="icon" className="-my-1.5" aria-label={t("properties.moveMaskDown", { name })} title={t("properties.moveMaskDown", { name })} disabled={!canMove.down} onClick={() => move(1)}>
+											<HugeiconsIcon icon={ArrowDown01Icon} />
+										</Button>
+									</>
+								)}
+							>
+								<ToggleGroup
+									type="single"
+									variant="outline"
+									size="sm"
+									className="w-full"
+									aria-label={t("properties.maskMode")}
+									value={mode}
+									onValueChange={changeMode}
+								>
+									{MASK_MODES.map((option) => (
+										<ToggleGroupItem key={option} value={option} className="min-w-0 flex-1 px-1 text-xs" title={t(MASK_MODE_HINTS[option])}>
+											{t(MASK_MODE_NAMES[option])}
+										</ToggleGroupItem>
+									))}
+								</ToggleGroup>
+							</SectionField>
+						)}
+						<div className={cn(off && "opacity-50")}>
+							<MaskParamsFields
+								shown={{ element, trackId, mask, now, definition, playhead }}
+								previewParam={previewParam}
+								onCommit={onCommit}
+							/>
+						</div>
+					</SectionFields>
+				)}
 			</SectionContent>
 		</Section>
 	);
