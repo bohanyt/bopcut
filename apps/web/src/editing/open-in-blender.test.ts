@@ -1,4 +1,5 @@
-import { afterEach, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
+import { toast } from "sonner";
 import type { MediaAsset } from "@/media/types";
 import type { TProject } from "@/project/types";
 import type { ImageElement, TimelineElement } from "@/timeline";
@@ -10,12 +11,19 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 }));
 const said: string[] = [];
 const realFetch = globalThis.fetch;
-const say = (text: unknown, options?: { description?: string }) => { said.push(options?.description ? `${text} | ${options.description}` : String(text)); return said.length; };
-mock.module("sonner", () => ({ toast: Object.assign(say, { success: say, error: say, warning: say, info: say, loading: () => 0, dismiss: () => {} }) }));
+const say = ((text: unknown, options?: { description?: string }) => { said.push(options?.description ? `${text} | ${options.description}` : String(text)); return said.length; }) as typeof toast.success;
+const toasts = (["success", "error", "warning", "loading", "dismiss"] as const).map((kind) => spyOn(toast, kind));
 const { EditorCore } = await import("@/core");
 const { tabStreamMessage } = await import("@/agent/tab-stream");
 const { loadBlender, openInBlender, resetBlender, startBlenderSaves, takeBlenderSave, useBlender } = await import("./open-in-blender");
 
+beforeEach(() => {
+	for (const spy of toasts.slice(0, 3)) spy.mockImplementation(say as never);
+	for (const spy of toasts.slice(3)) spy.mockImplementation((() => 0) as never);
+});
+afterAll(() => {
+	for (const spy of toasts) spy.mockRestore();
+});
 afterEach(() => {
 	EditorCore.reset();
 	resetBlender();
