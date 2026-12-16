@@ -1,0 +1,122 @@
+import { afterEach, expect, mock, test } from "bun:test";
+import type { MediaAsset } from "@/media/types";
+import type { TProject } from "@/project/types";
+import type { ImageElement, TimelineElement } from "@/timeline";
+import { fixture, getHost, t, video } from "@/timeline/__tests__/compound-fixtures";
+
+mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
+mock.module("@/services/renderer/gpu-renderer", () => ({
+	gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false,
+}));
+const said: string[] = [];
+const say = (text: unknown, options?: { description?: string }) => { said.push(options?.description ? `${text} | ${options.description}` : String(text)); return said.length; };
+mock.module("sonner", () => ({ toast: Object.assign(say, { success: say, error: say, warning: say, info: say, loading: () => 0, dismiss: () => {} }) }));
+const { EditorCore } = await import("@/core");
+const { loadBlender, openInBlender, resetBlender, takeBlenderSave, useBlender } = await import("./open-in-blender");
+
+afterEach(() => {
+	EditorCore.reset();
+	resetBlender();
+	said.length = 0;
+});
+
+const clips = () => EditorCore.getInstance().scenes.getActiveScene().tracks.overlay.flatMap((track): TimelineElement[] => track.elements) as ImageElement[];
+const shown = () => clips().map(({ mediaId }) => mediaId);
+const bin = () => EditorCore.getInstance().media.getAssets().map(({ id }) => id);
+
+/** A project with two clips of one 3D model (one of them turning its arm) and another model's clip. */
+function setup() {
+	EditorCore.reset();
+	const editor = EditorCore.getInstance();
+	editor.save.stop();
+	const scenes = fixture();
+	const clip = (id: string, mediaId: string, params = {}) => ({ ...video(id, 0, 2), type: "image", mediaId, params }) as unknown as TimelineElement;
+	getHost(scenes).tracks.overlay = [clip("a", "hero", { "part.ArmR.rotationX": -90 }), clip("b", "hero"), clip("c", "cup")]
+		.map((element) => ({ id: `t-${element.id}`, name: element.id, type: "video", muted: false, hidden: false, elements: [element] }) as never);
+	editor.project.setActiveProject({
+		project: {
+			metadata: { id: "p", name: "p", createdAt: new Date(0), updatedAt: new Date(0) }, scenes, currentSceneId: "main",
+			settings: { fps: { numerator: 30, denominator: 1 }, canvasSize: { width: 1920, height: 1080 } },
+		} as unknown as TProject,
+	});
+	editor.scenes.setScenes({ scenes, activeSceneId: "main" });
+	const asset = (id: string, name: string) => ({ id, name, type: "image", file: new File(["glTF"], name) }) as unknown as MediaAsset;
+	editor.media.setAssets({ assets: [asset("hero", "Hero.vrm"), asset("cup", "Cup.glb")] });
+	const imported: string[] = [];
+	editor.media.importFile = (async ({ file }: { file: File }) => {
+		imported.push(`${file.name} | ${file.type} | ${await file.text()}`);
+		const made = asset(`save-${imported.length}`, file.name);
+		editor.media.setAssets({ assets: [...editor.media.getAssets(), made] });
+		return made;
+	}) as unknown as typeof editor.media.importFile;
+	editor.media.persistBinChange = (async () => {}) as unknown as typeof editor.media.persistBinChange;
+	const posted: unknown[] = [];
+	const fetchImpl = (async (url: string, init?: RequestInit) => {
+		if (!init?.method) return new Response(`bytes of ${new URL(url, "http://x").search}`);
+		posted.push([url, JSON.parse(String(init.body))]);
+		return Response.json({ ok: true });
+	}) as unknown as typeof fetch;
+	const take = (save: number, mediaIds: string[], parts = ["Body", "ArmR"]) =>
+		takeBlenderSave({ editor, save: { session: "s1", save, mediaIds }, fetchImpl, partNames: async () => parts });
+	return { editor, imported, posted, fetchImpl, take };
+}
+
+test("a save from Blender is shown by every clip of the model, as one Undo step, and the opened model stays in Media", async () => {
+	const { editor, imported, posted, take } = setup();
+	await take(1, ["hero"]);
+	expect(imported).toEqual(["Hero (Blender).glb | model/gltf-binary | bytes of ?session=s1&save=1"]);
+	expect(shown()).toEqual(["save-1", "save-1", "cup"]);
+	expect(clips()[0].params).toEqual({ "part.ArmR.rotationX": -90 });
+	expect(clips()[0].duration).toBe(t(2));
+	expect(bin()).toEqual(["hero", "cup", "save-1"]);
+	// The server hears which media the next save replaces.
+	expect(posted).toEqual([["/api/agent/blender/replaced", { session: "s1", mediaId: "save-1" }]]);
+	expect(said).toEqual(["Media replaced in 2 clips"]);
+	editor.command.undo();
+	expect(shown()).toEqual(["hero", "hero", "cup"]);
+	expect(bin()).toEqual(["hero", "cup"]);
+});
+
+test("the next save takes the earlier one's place in Media; one Undo brings it back", async () => {
+	const { editor, take } = setup();
+	await take(1, ["hero"]);
+	await take(2, ["hero", "save-1"]);
+	expect(shown()).toEqual(["save-2", "save-2", "cup"]);
+	expect(bin()).toEqual(["hero", "cup", "save-2"]);
+	editor.command.undo();
+	expect(shown()).toEqual(["save-1", "save-1", "cup"]);
+	expect(bin()).toEqual(["hero", "cup", "save-1"]);
+	// After an Undo the clips show an earlier version: the save goes on from that one.
+	editor.command.undo();
+	await take(3, ["hero", "save-1", "save-2"]);
+	expect(shown()).toEqual(["save-3", "save-3", "cup"]);
+	expect(bin()).toEqual(["hero", "cup", "save-3"]);
+});
+
+test("a save no clip waits for changes nothing, and parts that are gone are named", async () => {
+	const { editor, posted, take } = setup();
+	await take(1, ["hero"], ["Body", "Arm"]);
+	expect(said[1]).toContain("no longer has these parts, so their movement on the clip does nothing: ArmR.");
+	posted.length = said.length = 0;
+	const before = bin();
+	editor.media.discardUnusedAsset = (({ id }: { id: string }) => {
+		editor.media.setAssets({ assets: editor.media.getAssets().filter((asset) => asset.id !== id) });
+		return true;
+	}) as typeof editor.media.discardUnusedAsset;
+	await take(2, ["removed"]);
+	expect(said).toEqual(["Media not replaced: no clip uses this media"]);
+	expect([bin(), posted]).toEqual([before, []]);
+});
+
+test("the buttons ask the server once, and opening says what to do in Blender or why it failed", async () => {
+	const { editor, fetchImpl, posted } = setup();
+	let asked = 0;
+	const answering = (async () => { asked++; return Response.json({ available: true }); }) as unknown as typeof fetch;
+	await Promise.all([loadBlender(answering), loadBlender(answering)]);
+	expect([asked, useBlender.getState().available]).toEqual([1, true]);
+	await openInBlender({ editor, mediaId: "hero", fetchImpl });
+	expect(posted).toEqual([["/api/agent/blender", { projectId: "p", mediaId: "hero" }]]);
+	expect(said[0]).toContain("press Ctrl+S or Save to bopcut");
+	await openInBlender({ editor, mediaId: "hero", fetchImpl: (async () => Response.json({ error: "Blender was not found." }, { status: 400 })) as unknown as typeof fetch });
+	expect(said[1]).toBe("The model could not be opened in Blender | Blender was not found.");
+});
