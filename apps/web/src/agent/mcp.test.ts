@@ -71,7 +71,7 @@ test("list_versions and save_version, over MCP and the CLI", async () => {
 		return { status: response.status, body: await response.json() };
 	};
 	expect(await cli("demo")).toEqual({ status: 200, body: { projectId: "demo", versions: [kept.version] } });
-	// Nothing changed since: the same version, under its new name.
+	// Nothing changed since: the same version, with its new name.
 	expect((await cli("demo", { name: "Take two" })).body).toMatchObject({ made: false, version: { id: kept.version.id, label: "Take two" } });
 	expect((await cli("nope", { name: "x" })).status).toBe(404);
 	await fs.rm(path.join(workspace, "projects", "demo", "versions"), { recursive: true, force: true });

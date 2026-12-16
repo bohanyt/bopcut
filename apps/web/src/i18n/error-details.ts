@@ -118,6 +118,8 @@ const messageKeys = new Map<string, StaticMessageKey>([
 	["another project was opened; nothing was restored", "versions.projectChanged"],
 	["the user kept dragging on the timeline; nothing was restored", "versions.dragging"],
 	["this version has no timeline", "versions.noTimeline"],
+	["restore-version must be the only op of its draft", "agentToast.draftDetails"],
+	["restore-version needs the id of a version (list_versions)", "agentToast.draftDetails"],
 ]);
 
 export function localizeErrorDetail(detail: string, t: ReturnType<typeof createTranslator>): string {

@@ -97,7 +97,7 @@ test("a failed restore keeps the dialog open and says why; nothing is asked firs
 	expect(load).toHaveBeenCalledWith({ projectId: "p", versionId: "1" });
 	expect(closed).toBe(0);
 	expect(dom.document.querySelector("[role=alert]")?.textContent).toBe("The version was not restored. It is no longer kept. Newer versions took its place, or it was deleted.");
-	expect(button("Restore: ").disabled).toBe(false);
+	expect(button("Restore: ").getAttribute("aria-disabled")).toBeNull();
 });
 
 test("a version without a name still says what it is, in both languages", () => {

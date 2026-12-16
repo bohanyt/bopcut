@@ -67,9 +67,13 @@ async function rebuildIndex(id: string): Promise<ProjectVersion[]> {
 
 /** The versions kept of a project, the latest first. */
 export async function listVersions(id: string): Promise<ProjectVersion[]> {
-	const index: unknown = await readJson(indexFile(id)).catch(() => undefined);
-	if (isRecord(index) && Array.isArray(index.versions)) return index.versions as ProjectVersion[];
-	return rebuildIndex(id);
+	// Only a damaged index is made again: one that cannot be read now still has the names the person gave.
+	const index: unknown = await readJson(indexFile(id)).catch((error) => {
+		if (error instanceof SyntaxError) return undefined;
+		throw error;
+	});
+	if (!isRecord(index) || !Array.isArray(index.versions)) return rebuildIndex(id);
+	return (index.versions as ProjectVersion[]).filter((version) => isRecord(version) && isVersionId(String(version.id)));
 }
 
 const dayOf = (at: string) => new Date(at).toDateString();
@@ -130,8 +134,12 @@ export async function keepVersion(id: string, { kind, label, now = Date.now }: {
 			if (REASON_RANK[kind] === 0 || REASON_RANK[kind] < REASON_RANK[latest.kind]) return { version: latest, made: false };
 			const { label: old, ...same } = latest;
 			const shown = name ?? (latest.kind === kind ? old : undefined);
-			const version: ProjectVersion = { ...same, kind, ...(shown && { label: shown }) };
-			await writeIndex(id, [version, ...versions.slice(1)]);
+			// A new kind is a new id and file name: an index made again from the names still says it was saved,
+			// and a draft that then drops the copy it made no longer drops this one.
+			const version: ProjectVersion = { ...same, id: `${Date.parse(latest.at)}-${kind}`, kind, ...(shown && { label: shown }) };
+			const renamed = version.id !== latest.id;
+			if (renamed) await retryTransient(() => fs.copyFile(versionFile(id, latest.id), versionFile(id, version.id)));
+			await writeIndex(id, [version, ...versions.slice(1)], renamed ? [latest] : []);
 			return { version, made: false };
 		}
 		// Two in one millisecond, or a clock set back, still sort and never share a file.

@@ -16,6 +16,7 @@ import { keepVersion, restoreVersion } from "@/project/versions";
 import { storageService } from "@/services/storage/service";
 import type { ProjectVersion } from "@/services/storage/types";
 import { formatDateTime } from "@/utils/date";
+import { cn } from "@/utils/ui";
 
 /**
  * Earlier versions of the open project (#1734): the ones bopcut kept by itself and the ones the person
@@ -45,6 +46,9 @@ export function VersionsDialog({ isOpen, onOpenChange, returnFocusTo }: { isOpen
 		</Dialog>
 	);
 }
+
+/** How a button looks while something is under way. It is not `disabled`, which would take the keyboard focus off it. */
+const WAITING = "aria-disabled:cursor-default aria-disabled:opacity-50";
 
 type List = { versions: ProjectVersion[] } | { error: string } | null;
 
@@ -121,7 +125,7 @@ export function Versions({ onRestored }: { onRestored: () => void }) {
 				<Label htmlFor={nameId}>{t("versions.name")}</Label>
 				<div className="flex gap-2">
 					<Input id={nameId} ref={nameInput} value={name} maxLength={200} onChange={(event) => setName(event.target.value)} placeholder={t("versions.namePlaceholder")} className="min-w-0 flex-1" />
-					<Button type="submit" variant="outline" disabled={busy !== null || !projectId}>{t(busy === "save" ? "versions.saving" : "versions.save")}</Button>
+					<Button type="submit" variant="outline" className={WAITING} aria-disabled={busy !== null || undefined}>{t(busy === "save" ? "versions.saving" : "versions.save")}</Button>
 				</div>
 			</form>
 			<p role={note?.failed ? "alert" : "status"} className={note?.failed ? "text-destructive text-sm" : "text-muted-foreground text-sm empty:hidden"}>{note?.text}</p>
@@ -161,12 +165,12 @@ function VersionRow({ version, busy, onRestore, onDelete }: { version: ProjectVe
 			</div>
 			{version.kind === "saved" && (
 				<IconTooltip label={t("versions.delete")}>
-					<Button type="button" variant="ghost" size="icon" className="size-8 shrink-0" disabled={busy !== null} aria-label={t("versions.deleteNamed", { name: title })} onClick={onDelete}>
+					<Button type="button" variant="ghost" size="icon" className={cn("size-8 shrink-0", WAITING)} aria-disabled={busy !== null || undefined} aria-label={t("versions.deleteNamed", { name: title })} onClick={onDelete}>
 						<Trash2 className="size-4" aria-hidden="true" />
 					</Button>
 				</IconTooltip>
 			)}
-			<Button type="button" variant="outline" size="sm" className="shrink-0" disabled={busy !== null} aria-label={t("versions.restoreNamed", { name: title, time: at })} onClick={onRestore}>
+			<Button type="button" variant="outline" size="sm" className={cn("shrink-0", WAITING)} aria-disabled={busy !== null || undefined} aria-label={t("versions.restoreNamed", { name: title, time: at })} onClick={onRestore}>
 				{t(busy === version.id ? "versions.restoring" : "versions.restore")}
 			</Button>
 		</li>

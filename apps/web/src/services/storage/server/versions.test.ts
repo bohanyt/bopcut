@@ -50,15 +50,20 @@ describe("earlier versions of a project", () => {
 		await store("same", 1);
 		const first = await keepVersion("same", { kind: "draft", label: "One" });
 		expect(await keepVersion("same", { kind: "draft", label: "Two" })).toEqual({ made: false, version: first!.version });
-		expect((await keepVersion("same", { kind: "export", label: "out.mp4" }))).toMatchObject({ made: false, version: { id: first!.version.id, kind: "export", label: "out.mp4" } });
+		expect((await keepVersion("same", { kind: "export", label: "out.mp4" }))).toMatchObject({ made: false, version: { at: first!.version.at, kind: "export", label: "out.mp4" } });
 		expect((await keepVersion("same", { kind: "restore" }))?.version.kind).toBe("export");
 		// The file name does not become the person's name for it; saving again without a name keeps theirs.
 		expect((await keepVersion("same", { kind: "saved" }))?.version).not.toHaveProperty("label");
 		expect((await keepVersion("same", { kind: "saved", label: "Good one" }))?.version.label).toBe("Good one");
 		expect((await keepVersion("same", { kind: "saved" }))?.version.label).toBe("Good one");
 		expect((await keepVersion("same", { kind: "export", label: "again.mp4" }))?.version).toMatchObject({ kind: "saved", label: "Good one" });
-		expect(await copies("same")).toHaveLength(1);
-		expect(await listVersions("same")).toHaveLength(1);
+		const [saved, ...others] = await listVersions("same");
+		expect([others, await copies("same")]).toEqual([[], [`${saved.id}.json.gz`]]);
+		// The draft that made the copy can no longer drop it, and it stays saved when the index is lost.
+		expect(await deleteVersion("same", first!.version.id)).toBe(false);
+		expect(await openVersion("same", saved.id)).not.toBeNull();
+		await fs.rm(path.join(dir("same"), "versions", "index.json"));
+		expect(await listVersions("same")).toMatchObject([{ id: saved.id, kind: "saved" }]);
 	});
 
 	test("kept in one millisecond, or after the clock was set back, versions still sort and keep their own files", async () => {
