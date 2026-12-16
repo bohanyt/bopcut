@@ -211,7 +211,7 @@ Set any of them with `params` and `keyframes`, as usual. Outside a 3D scene they
 - An adjustment layer, and the flash or dip of a transition, work on the whole picture of the scene. The other transitions between flat clips play where the clip after the cut stands; a 3D model fades.
 - Flat clips keep their own colors: lights do not change them, only shadows fall on them.
 
-In the editor a 3D scene is opened, trimmed, moved and exported like any compound clip. Its clips are not dragged in the preview yet: change their places with drafts, or by the position, scale and rotation fields.
+In the editor a 3D scene is opened, trimmed, moved and exported like any compound clip. The person makes one with **Put in a 3D scene** on the clip menu, or with the **3D scene** switch in a compound clip's properties; both keep the look. Switched off, its clips lie flat where they were seen and the camera, lights and ground are gone. They add a camera, a light or the ground and pick a light preset in those properties, or inside the scene with **Add to scene** over the timeline. Each clip's place (with keyframes) and shadows are in its Transform tab. The clips are not dragged by their place in the scene in the preview yet: change it there or with drafts.
 
 ## 3D models from a picture
 

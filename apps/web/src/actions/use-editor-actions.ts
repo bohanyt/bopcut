@@ -39,6 +39,7 @@ import {
 import { useCommittedRef } from "@/hooks/use-committed-ref";
 import { toggleSelectedKeyframeLanes } from "@/timeline/keyframe-lanes";
 import { isCompoundElement } from "@/timeline/compound";
+import { putClipsIn3dScene } from "@/timeline/scene3d-actions";
 import { elementsBesidePlayhead } from "@/timeline/beside-playhead";
 import { toast } from "sonner";
 import { cutMarkedRangeInEditor, markRangeIn, markRangeOut } from "@/editing/cut-marked-range";
@@ -597,6 +598,8 @@ export function useEditorActions() {
 		},
 		undefined,
 	);
+
+	useActionHandler("put-in-3d-scene", () => putClipsIn3dScene(editor, selectedElements), undefined);
 
 	useActionHandler(
 		"break-apart-compound",

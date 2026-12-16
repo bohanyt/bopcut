@@ -1,10 +1,8 @@
 import { EditorCore } from "@/core";
-import { getBrowserTranslator } from "@/i18n/browser";
-import { isModelFile } from "@/media/media-utils";
-import { loadedGroundHeight } from "@/model3d/graphics";
 import { putIn3dScene } from "@/space3d/into-scene";
 import type { ElementRef, TScene } from "@/timeline";
 import { ScenesChangeCommand } from "./compound";
+import { scene3dOptions } from "./scene3d-options";
 
 /** Moves clips into a 3D scene of their own that looks as they did, in one undo step (see putIn3dScene). */
 export class PutIn3dSceneCommand extends ScenesChangeCommand {
@@ -17,14 +15,7 @@ export class PutIn3dSceneCommand extends ScenesChangeCommand {
 
 	protected compute({ scenes, hostSceneId }: { scenes: TScene[]; hostSceneId: string }): TScene[] {
 		const editor = EditorCore.getInstance();
-		const models = new Map(editor.media.getAssets().flatMap(({ id, type, file }) => (type === "image" && isModelFile(file) ? [[id, file] as const] : [])));
-		const t = getBrowserTranslator();
-		const result = putIn3dScene({
-			scenes, hostSceneId, elements: this.params.elements, name: this.params.name,
-			canvas: editor.project.getCanvasSize(), isModel: (mediaId) => models.has(mediaId),
-			groundUnder: (mediaId, params) => loadedGroundHeight(mediaId, models.get(mediaId), params),
-			names: { camera: t("shapes.camera3d"), light: t("shapes.light3d"), ambient: t("params.ambientIntensity"), ground: t("shapes.ground3d") },
-		});
+		const result = putIn3dScene({ scenes, hostSceneId, ...this.params, ...scene3dOptions(editor) });
 		this.selection = [result.compound];
 		this.sceneId = result.sceneId;
 		return result.scenes;

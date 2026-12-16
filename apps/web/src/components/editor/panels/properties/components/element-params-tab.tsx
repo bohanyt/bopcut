@@ -49,6 +49,7 @@ export function ElementParamsTab({
 	trackId,
 	paramKeys,
 	groups,
+	extraParams = [],
 	sectionKey,
 }: {
 	element: TimelineElement;
@@ -56,11 +57,13 @@ export function ElementParamsTab({
 	paramKeys?: readonly string[];
 	/** The settings in groups and rows; without it, `paramKeys` (or all) one per row. */
 	groups?: readonly ParamGroup[];
+	/** Settings the clip has only where it is (its place in a 3D scene), next to those of its kind. */
+	extraParams?: readonly ElementParamDefinition[];
 	sectionKey: string;
 }) {
 	const { t } = useI18n();
 	const keys = groups ? groups.flatMap((group) => group.rows.flatMap(rowKeys)) : paramKeys;
-	const params = getElementParams({ element }).filter(
+	const params = [...getElementParams({ element }), ...extraParams].filter(
 		(param) => !keys || keys.includes(param.key),
 	);
 	const baseValues = buildValues({ element, params });
@@ -235,11 +238,12 @@ function buildValues({
 	return values;
 }
 
-function isVisible({
+/** Whether a setting applies, given the settings it depends on. */
+export function isVisible({
 	param,
 	values,
 }: {
-	param: ElementParamDefinition;
+	param: ParamDefinition;
 	values: ParamValues;
 }): boolean {
 	return (param.dependencies ?? []).every((dependency) =>

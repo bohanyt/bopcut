@@ -304,10 +304,11 @@ describe("draft ops inside compounds", () => {
 		expect(run([{ op: "compound", agent_id: "x", name: "x", start: 0, space: "3d", elements: [{ ...title, keyframes: [{ path: "transform.faceCamera", time: 0, value: 1 }] }] }])[0]).toBe(false);
 	});
 
-	test("clips grouped as a 3D scene keep their look: the model's camera and light come along, what is under it goes behind it", () => {
+	test("clips grouped as a 3D scene keep their look: the model's camera and light come along, what is under it goes behind it; ungrouped, they are where they were", () => {
+		const settings = { rootSceneId: "main", canvas: { width: 1920, height: 1080 }, fps: { numerator: 30, denominator: 1 }, ripple: false, isModel: (id: string) => id === "robot-file" };
 		const scenes = nested();
 		const out = computeAgentDraft({
-			scenes, rootSceneId: "main", canvas: { width: 1920, height: 1080 }, fps: { numerator: 30, denominator: 1 }, ripple: false, isModel: (id) => id === "robot-file",
+			...settings, scenes,
 			ops: [
 				{ op: "add", track: { name: "Robot" }, element: { agent_id: "robot", name: "Robot", mediaId: "robot-file", start: 0, duration: 3, params: { cameraOrbit: 20 } } },
 				{ op: "group", agent_id: "g", space: "3d", match: [{ agentId: "robot" }, { id: "bg" }] },
@@ -320,6 +321,13 @@ describe("draft ops inside compounds", () => {
 		expect(group.added.map((a: { id: string }) => made.find(({ id }) => id === a.id)?.name)).toEqual(["Camera", "Light"]);
 		expect(made.find(({ name }) => name === "Camera")?.params.cameraOrbit).toBe(20);
 		expect(made.find(({ id }) => id === "bg")?.params["transform.rotateY"]).toBe(20);
+
+		const apart = computeAgentDraft({ ...settings, scenes: out.scenes, ops: [{ op: "ungroup", match: { agentId: "g" } }] as never, mediaFor: () => undefined });
+		expect(apart.results[0].error).toBeUndefined();
+		const main = elementsOf(apart.scenes.find(({ id }) => id === "main")!);
+		expect(main.some(isSceneClip)).toBe(false);
+		const bg = main.find(({ name }) => name === elementsOf(scenes[0]).find(({ id }) => id === "bg")?.name)!;
+		expect(["positionX", "positionY", "scaleX", "scaleY", "rotate", "rotateY"].map((key) => Math.round(Number(bg.params[`transform.${key}`] ?? (key.startsWith("scale") ? 1 : 0)) * 100) / 100)).toEqual([0, 0, 1, 1, 0, 0]);
 	});
 
 	test("failed ops change nothing and old drafts keep working", async () => {

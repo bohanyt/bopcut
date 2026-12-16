@@ -24,6 +24,8 @@ import { applyElementRetime, applyElementUpdates, type ElementUpdate } from "@/t
 import { applyRippleAdjustments, computeRippleAdjustments } from "@/ripple";
 import { followClipLinks } from "@/timeline/caption-link";
 import { type FineTrim, type FineTrimRefusal, type FineTrimResult, startFineTrim } from "@/timeline/fine-trim";
+import { scene3dOptions } from "@/commands/timeline/element/scene3d-options";
+import { into3dScene, outOf3dScene } from "@/space3d/into-scene";
 import { type LightPreset, presetLights } from "@/space3d/light-presets";
 import { addSceneClip, type SceneClip, withLights } from "@/space3d/scene-clips";
 import { getBrowserTranslator } from "@/i18n/browser";
@@ -470,10 +472,11 @@ export class TimelineManager {
 		this.editor.command.execute({ command: new Change3dSceneCommand({ sceneId, change: (scene) => ({ scene: withLights(scene, lights) }) }) });
 	}
 
-	/** Makes the clips of a scene stand in one 3D space, or lie flat on top of each other again. */
+	/** Makes the clips of a scene stand in one 3D space, or lie flat on top of each other again; they stay where they are in the picture. */
 	setSceneSpace({ sceneId, space }: { sceneId: string; space: TScene["space"] }): void {
+		const options = scene3dOptions(this.editor);
 		this.editor.command.execute({ command: new Change3dSceneCommand({
-			sceneId, change: ({ space: _before, ...scene }) => ({ scene: { ...scene, ...(space && { space }), updatedAt: new Date() } }),
+			sceneId, change: (scene) => ({ scene: { ...(space === "3d" ? into3dScene : outOf3dScene)(scene, options), updatedAt: new Date() } }),
 		}) });
 	}
 

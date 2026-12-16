@@ -124,6 +124,7 @@ import {
 	CubeIcon,
 	Bone01Icon,
 	LinkSquare02Icon,
+	ThreeDViewIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Fragment, useMemo, type ComponentProps, type ReactNode } from "react";
@@ -154,6 +155,8 @@ import { canFollowFace } from "@/reframe/apply-face-follow";
 import { canHaveTransition, TransitionMenu } from "./transition-menu";
 import { ClipFineTrimMenu } from "./fine-trim-tools";
 import { isCompoundScene } from "@/timeline/compound";
+import { canPutIn3dScene, is3dScene } from "@/timeline/scene3d";
+import { SCENE_CLIP_ICONS, useIs3dScene } from "./scene3d-tools";
 import { canReplaceSubtitles, ReplaceSubtitlesMenuItem } from "@/subtitles/components/replace-subtitles-menu-item";
 import { RechunkCaptionsMenu } from "@/subtitles/components/rechunk-captions-menu";
 import type { SelectedKeyframeRef, ElementKeyframe } from "@/animation/types";
@@ -830,6 +833,11 @@ function TimelineElementMenu({
 		? new Set(editor.timeline.getElementsWithTracks({ elements: selectedElements }).map(({ element: selected }) => selected.groupId))
 		: null;
 	const canGroup = !!groupIds && !(groupIds.size === 1 && [...groupIds][0]);
+	const canPut3d = isCurrentElementSelected && canPutIn3dScene({
+		scenes: editor.scenes.getScenes(), open: scene,
+		elements: editor.timeline.getElementsWithTracks({ elements: selectedElements }).map(({ element: selected }) => selected),
+	});
+	const opens3d = isCompoundElement(element) && is3dScene(editor.scenes.getScenes().find(({ id }) => id === element.sceneId));
 	const groupKey = useActionShortcut("group-selected");
 	const ungroupKey = useActionShortcut("ungroup-selected");
 	const stop = (event: React.MouseEvent) => event.stopPropagation();
@@ -907,6 +915,11 @@ function TimelineElementMenu({
 							{t("timeline.createCompound")}
 						</ActionMenuItem>
 					),
+					canPut3d && (
+						<ActionMenuItem key="put-in-3d-scene" action="put-in-3d-scene" icon={<HugeiconsIcon icon={ThreeDViewIcon} />}>
+							{t("timeline.putIn3dScene")}
+						</ActionMenuItem>
+					),
 					isCompoundElement(element) && (
 						<ContextMenuItem
 							key="open-compound"
@@ -916,7 +929,7 @@ function TimelineElementMenu({
 								void editor.scenes.enterCompound(thisClip);
 							}}
 						>
-							{t("timeline.openCompound")}
+							{t(opens3d ? "scene3d.open" : "timeline.openCompound")}
 						</ContextMenuItem>
 					),
 					isCompoundElement(element) && selectedElements.length === 1 && (
@@ -1954,6 +1967,16 @@ function GraphicElementContent({
 }: {
 	element: Extract<TimelineElementType, { type: "graphic" }>;
 }) {
+	// A 3D scene's camera, light or ground has no picture of its own.
+	const sceneIcon = SCENE_CLIP_ICONS[element.definitionId];
+	if (sceneIcon) {
+		return (
+			<div className="flex size-full items-center gap-1 pl-2">
+				<HugeiconsIcon icon={sceneIcon} className="size-4 shrink-0 text-white" />
+				<span className="truncate text-xs text-white">{element.name}</span>
+			</div>
+		);
+	}
 	return (
 		<div className="flex size-full items-center gap-2 pl-2">
 			<Image
@@ -2349,6 +2372,7 @@ function CompoundElementContent({
 	element: CompoundElement;
 	track: ClipTrack;
 }) {
+	const space3d = useIs3dScene(element.sceneId);
 	const ref = useRef<HTMLDivElement>(null);
 	const [isVisible, setIsVisible] = useState(false);
 	useEffect(() => {
@@ -2379,7 +2403,7 @@ function CompoundElementContent({
 				className="pointer-events-none absolute top-1 left-1 flex max-w-[calc(100%-0.5rem)] items-center gap-1 rounded-sm px-1 py-px text-black"
 				style={{ backgroundColor: TIMELINE_COMPOUND_THEME.accentColor }}
 			>
-				<HugeiconsIcon icon={Layers01Icon} size={10} className="shrink-0" />
+				<HugeiconsIcon icon={space3d ? ThreeDViewIcon : Layers01Icon} size={10} className="shrink-0" data-space={space3d ? "3d" : undefined} />
 				<span className="truncate text-[0.6rem] leading-tight font-medium">
 					{element.name}
 				</span>

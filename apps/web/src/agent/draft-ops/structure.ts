@@ -4,7 +4,7 @@ import { cloneTracks } from "../compound-content";
 import { agentSpace } from "../elements";
 import { orderedTracks } from "../scene-graph";
 import { assertNotStale } from "../stale";
-import { putIn3dScene } from "@/space3d/into-scene";
+import { outOf3dScene, putIn3dScene } from "@/space3d/into-scene";
 import { SCENE_CLIP_NAMES } from "@/space3d/scene-clips";
 import { isSceneClip } from "@/space3d/scene-roles";
 import type { TimelineElement } from "@/timeline";
@@ -57,7 +57,7 @@ export function ungroupOp(ctx: DraftContext, op: OpOf<"ungroup">, result: any): 
 	// Ungrouping can give the content new ids (later ops would see it as new) and drops the content
 	// scene with its notes: refused if the user changed the compound or anything in it since basedOn.
 	assertNotStale({ base, now, sceneId: hit.sceneId, element: hit.element, fields: "all", scenes: ctx.list });
-	const restored = ungroupCompoundElement({ scenes: ctx.list, hostSceneId: hit.sceneId, ref: { trackId: hit.track.id, elementId: hit.element.id }, fps });
+	const restored = ungroupCompoundElement({ scenes: ctx.list, hostSceneId: hit.sceneId, ref: { trackId: hit.track.id, elementId: hit.element.id }, fps, flat: (scene) => outOf3dScene(scene, ctx) });
 	ctx.list = restored.scenes;
 	const refs = restored.elements.map((ref) => ({ sceneId: hit.sceneId, elementId: ref.elementId }));
 	touched.push(...refs);

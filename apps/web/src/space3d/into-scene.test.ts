@@ -7,14 +7,14 @@ import type { CompoundElement, GraphicElement, ImageElement, SceneTracks, Timeli
 import { audio, rect, scene, t, text, video } from "@/timeline/__tests__/compound-fixtures";
 import { ungroupCompoundElement } from "@/timeline/compound";
 import { nearness, type SceneCamera, sceneCamera, viewDepth } from "./camera";
-import { putIn3dScene } from "./into-scene";
+import { into3dScene, outOf3dScene, putIn3dScene } from "./into-scene";
 import { LIGHT_PRESETS, presetLights } from "./light-presets";
 import { GROUND_3D_ID, LIGHT_3D_ID, sceneLight, startPlace, towardLight } from "./lights";
 import { place3dAt } from "./place-at-time";
 import { readPlace3d } from "./place";
 import { addSceneClip, SCENE_CLIP_NAMES, withLights } from "./scene-clips";
 import { isSceneClip } from "./scene-roles";
-import { unitsPerPixel } from "./units";
+import { fittedModelScale, unitsPerPixel } from "./units";
 
 registerDefaultGraphics();
 
@@ -29,6 +29,7 @@ const keys = (...points: [number, number][]) => ({ keys: points.map(([time, valu
 	id: `k${i}`, time: t(time), value, segmentToNext: "bezier" as const, tangentMode: "broken" as const,
 	leftHandle: { dt: t(-0.3), dv: value * -0.1 }, rightHandle: { dt: t(0.3), dv: value * 0.2 },
 })) });
+const isModel = (id: string) => id.startsWith("model-");
 const withParams = <T extends TimelineElement>(clip: T, params: Params, animations?: Record<string, ReturnType<typeof keys>>): T => ({ ...clip, params: { ...clip.params, ...params }, ...(animations && { animations }) });
 
 const track = (type: "text" | "graphic" | "video" | "effect", id: string, ...elements: TimelineElement[]) => ({ id, name: id, type, hidden: false, muted: false, elements }) as TimelineTrack;
@@ -38,9 +39,9 @@ function project(overlay: TimelineTrack[], main: TimelineElement[] = [], sound: 
 const clipsOf = ({ tracks }: TScene): TimelineElement[] => [...tracks.overlay, tracks.main, ...tracks.audio].flatMap((each) => each.elements as TimelineElement[]);
 
 /** Puts every clip of the main scene in a 3D scene. */
-function into(scenes: TScene[], size = canvas, groundUnder?: () => number) {
+function into(scenes: TScene[], size = canvas, groundUnder?: (id: string, params: Params) => number) {
 	const elements = [...scenes[0].tracks.overlay, scenes[0].tracks.main, ...scenes[0].tracks.audio].flatMap((each) => each.elements.map(({ id }) => ({ trackId: each.id, elementId: id })));
-	const built = putIn3dScene({ scenes, hostSceneId: "main", elements, canvas: size, isModel: (id) => id.startsWith("model-"), groundUnder, names: SCENE_CLIP_NAMES });
+	const built = putIn3dScene({ scenes, hostSceneId: "main", elements, canvas: size, isModel, groundUnder, names: SCENE_CLIP_NAMES });
 	const made = built.scenes.find(({ id }) => id === built.sceneId)!;
 	const clip = <T extends TimelineElement = TimelineElement>(id: string) => clipsOf(made).find((each) => each.id === id) as T;
 	const own = (name: string) => clipsOf(made).find((each) => each.name === name) as GraphicElement | undefined;
@@ -86,6 +87,32 @@ function onCanvas(clip: TimelineElement, seconds: number, [px, py]: [number, num
 	const [x, y] = [px * scaleX, py * scaleY];
 	return [position.x + x * Math.cos(angle) - y * Math.sin(angle), position.y + x * Math.sin(angle) + y * Math.cos(angle)];
 }
+
+/** The camera a 3D clip is seen with on its own. */
+function ownCamera(clip: TimelineElement): SceneCamera {
+	const pixels = fittedModelScale(canvas) / unit;
+	const target = (axis: string) => Number(clip.params[`cameraTarget${axis}`] ?? 0) * pixels;
+	return sceneCamera(clip.params, { position: { x: target("X"), y: -target("Y") }, rotate: 0 }, target("Z"));
+}
+/** The middle of a 3D clip's model on the flat canvas, and how large it is there. */
+function modelOnCanvas(clip: TimelineElement, seconds: number) {
+	const camera = ownCamera(clip);
+	const [x, y] = onCanvas(clip, seconds, seen(camera, { x: 0, y: 0, z: 0 }));
+	return { x, y, size: at(clip, seconds).scaleX * nearness(camera, viewDepth(camera, { x: 0, y: 0, z: 0 }, unit)) };
+}
+/** The same in a 3D scene. */
+function modelInScene(clip: TimelineElement, seconds: number, camera: SceneCamera) {
+	const { position, place, scaleX } = at(clip, seconds);
+	const middle = { ...position, z: place.z };
+	const [x, y] = seen(camera, middle);
+	return { x, y, size: scaleX * nearness(camera, viewDepth(camera, middle, unit)) };
+}
+function expectNear(one: { x: number; y: number; size: number }, other: { x: number; y: number; size: number }) {
+	expect(Math.hypot(one.x - other.x, one.y - other.y)).toBeLessThan(1);
+	expect(one.size / other.size).toBeCloseTo(1, 2);
+}
+
+const SIDE = { cameraOrbit: 35, cameraElevation: 20, cameraRoll: 12, cameraDistance: 5, cameraFov: 50, cameraTargetX: 0.5, cameraTargetY: -0.3, cameraTargetZ: 0.2 };
 
 describe("clips put in a 3D scene", () => {
 	const views: [string, Params][] = [
@@ -140,6 +167,27 @@ describe("clips put in a 3D scene", () => {
 		expect([x, y].map(Math.round)).toEqual([250, -80]);
 	});
 
+	test("models stay where their own cameras showed them, as large, and only the camera is rolled", () => {
+		const place = { "transform.positionX": 250, "transform.positionY": -80, "transform.scaleX": 0.6, "transform.scaleY": 0.6, "transform.rotate": 20 };
+		const hero = withParams(model("hero", 0, 4, SIDE), place, { "transform.scaleX": keys([0, 0.6], [4, 1.2]), "transform.scaleY": keys([0, 0.6], [4, 1.2]) });
+		const other = model("other", 1, 3, { "transform.positionX": -300, cameraTargetX: -0.4, cameraDistance: 9 });
+		const { clip, own } = into(project([track("video", "a", hero), track("video", "b", other)]));
+		const camera = cameraAt(own("Camera")!, 0);
+		for (const [before, seconds] of [[hero, 0], [hero, 2], [hero, 4], [other, 0]] as const) expectNear(modelInScene(clip(before.id), seconds, camera), modelOnCanvas(before, seconds));
+		expect([clip("hero"), clip("other")].map(({ params }) => params["transform.rotate"])).toEqual([20, undefined as never]);
+	});
+
+	test("a hidden model has no say, and a place from another 3D scene is forgotten", () => {
+		const seenBefore = withParams(text("title", 0, 4), { "transform.positionZ": 500, "transform.rotateY": 40, "transform.faceCamera": true }, { "transform.positionZ": keys([0, 0], [4, 900]) });
+		const hidden = { ...model("hidden", 0, 4, { cameraOrbit: 80 }), hidden: true };
+		const { clip, own } = into(project([track("video", "a", hidden), track("text", "b", seenBefore), track("video", "c", model("hero", 1, 3, { cameraOrbit: 10 }))]));
+		expect(own("Camera")?.params.cameraOrbit).toBe(10);
+		const { params, animations } = clip("title");
+		expect([params["transform.rotateY"], params["transform.faceCamera"], animations]).toEqual([10, undefined, {}]);
+		expect(params["transform.positionZ"]).toBeGreaterThan(0);
+		expect(params["transform.positionZ"]).not.toBe(500);
+	});
+
 	test("the camera and the light of the first model become clips that last as long as the scene, keyframes at the same moments", () => {
 		const animations = { cameraOrbit: keys([0, -30], [3, 30]), cameraTargetX: keys([0, 0], [3, 1]), lightIntensity: keys([0, 2], [3, 5]), lightX: keys([0, 1], [3, -1]) };
 		const first = withParams(model("first", 1, 3), { cameraFov: 30, lightColor: "#ff8800", lightY: 2, lightZ: 1 }, animations);
@@ -177,8 +225,22 @@ describe("clips put in a 3D scene", () => {
 		// 0.6 units under the middle of a model drawn half as large, which is 100 pixels below the middle of the canvas.
 		expect(own("Ground")?.params["transform.positionY"]).toBeCloseTo(100 + (0.6 * 0.5) / unit, 1);
 		// The shadow stays off what is behind, as before.
-		expect([clip("bg"), clip("hero")].map(({ params }) => params["transform.receiveShadow"])).toEqual([false, undefined]);
+		expect([clip("bg"), clip("hero")].map(({ params }) => params["transform.receiveShadow"])).toEqual([false, false]);
+		// One that also fell on the model itself still does.
+		expect(into(project([track("video", "a", model("hero", 0, 4, { modelShadow: "all" }))])).clip("hero").params["transform.receiveShadow"]).toBeUndefined();
 		expect(into(project([track("video", "a", model("hero", 0, 4))], [video("bg", 0, 4)])).clip("bg").params["transform.receiveShadow"]).toBeUndefined();
+	});
+
+	test("the ground of a model that moves is where it was at the start", () => {
+		const hero = withParams(model("hero", 0, 4, { modelShadow: "ground" }), {}, { "transform.positionY": keys([0, 200], [4, -200]), rotationX: keys([0, 30], [4, 90]) });
+		const asked: Params[] = [];
+		const { own } = into(project([track("video", "a", hero)]), canvas, (_, params) => { asked.push(params); return -0.5; });
+		expect(own("Ground")?.params["transform.positionY"]).toBeCloseTo(200 + 0.5 / unit, 1);
+		expect(asked.map(({ rotationX }) => rotationX)).toEqual([30]);
+	});
+
+	test("with sound alone there is nothing to put in one", () => {
+		expect(() => into(project([], [], [audio("music", 0, 4)]))).toThrow("picture");
 	});
 
 	test("without a model they stay as they are, with a camera that sees the canvas", () => {
@@ -197,11 +259,74 @@ describe("clips put in a 3D scene", () => {
 		expect(seen(cameraAt(own("Camera")!, 0), { ...position, z: place.z }, tall)[1]).toBeCloseTo(700, 0);
 	});
 
-	test("broken apart, the camera, the lights and the ground are gone", () => {
-		const { built } = into(project([track("video", "a", model("hero", 0, 4, { modelShadow: "all" }))], [video("bg", 0, 4)]));
-		const back = ungroupCompoundElement({ scenes: built.scenes, hostSceneId: "main", ref: built.compound });
-		expect(clipsOf(back.scenes[0]).map(({ name }) => name).sort()).toEqual(["bg", "hero"]);
-		expect(back.elements.length).toBe(2);
+});
+
+describe("a 3D scene laid flat again", () => {
+	const title = withParams(text("title", 0, 4), { "transform.positionX": 300, "transform.positionY": -200, "transform.scaleX": 0.8, "transform.scaleY": 1.2, "transform.rotate": 25 });
+	const moving = withParams(video("bg", 0, 4), { "transform.positionY": 40 }, {
+		"transform.positionX": keys([0, -400], [2, 500], [4, 100]), "transform.scaleX": keys([0, 1], [4, 2]), "transform.scaleY": keys([0, 1], [4, 2]), "transform.rotate": keys([0, 0], [4, 90]),
+	});
+	const hero = withParams(model("hero", 0, 4, { ...SIDE, modelShadow: "ground" }), { "transform.positionX": 250, "transform.scaleX": 0.6, "transform.scaleY": 0.6 });
+	const all = () => project([track("text", "a", title), track("video", "b", hero)], [moving], [audio("music", 0, 4)]);
+	/** Every clip is where it was, as large, and has no place in a scene. */
+	function expectAsBefore(clips: TimelineElement[]) {
+		const find = (id: string) => clips.find((clip) => clip.id === id)!;
+		for (const before of [title, moving]) for (const seconds of [0, 0.7, 2, 4]) for (const point of [[0, 0], [200, -100]] as [number, number][]) {
+			const [was, is] = [before, find(before.id)].map((clip) => onCanvas(clip, seconds, point));
+			expect(Math.hypot(was[0] - is[0], was[1] - is[1])).toBeLessThan(1);
+		}
+		expectNear(modelOnCanvas(find("hero"), 0), modelOnCanvas(hero, 0));
+		expect(clips.flatMap(({ params, animations }) => [...Object.keys(params), ...Object.keys(animations ?? {})]).filter((key) => /Z$|rotate[XY]|Shadow$/.test(key) && key.startsWith("transform."))).toEqual([]);
+	}
+
+	test("is what it was before, without the camera, the lights and the ground", () => {
+		const { made } = into(all());
+		const back = outOf3dScene(made, { canvas, isModel });
+		expect(back.space).toBeUndefined();
+		expect(back.tracks.overlay.map(({ name }) => name)).toEqual(["a", "b"]);
+		expect(clipsOf(back).map(({ name }) => name)).toEqual(["title", "hero", "bg", "music"]);
+		expectAsBefore(clipsOf(back));
+		// And a 3D scene once more.
+		const again = into3dScene(back, { canvas, isModel, names: SCENE_CLIP_NAMES });
+		expect(again.space).toBe("3d");
+		expect(again.tracks.overlay.map(({ name }) => name)).toEqual(made.tracks.overlay.map(({ name }) => name));
+	});
+
+	test("broken apart, its clips are where they were seen", () => {
+		const { built } = into(all());
+		const back = ungroupCompoundElement({ scenes: built.scenes, hostSceneId: "main", ref: built.compound, flat: (made) => outOf3dScene(made, { canvas, isModel }) });
+		expect(clipsOf(back.scenes[0]).map(({ name }) => name).sort()).toEqual(["bg", "hero", "music", "title"]);
+		expect(back.elements.length).toBe(4);
+		expectAsBefore(clipsOf(back.scenes[0]));
+	});
+
+	test("shows clips placed by hand where each was seen when it started, from the camera of that moment", () => {
+		const clips = [
+			withParams(rect("near", 0, 4), { "transform.positionX": 100, "transform.positionZ": 400 }),
+			withParams(rect("late", 3, 1), { "transform.positionX": 100, "transform.positionZ": -600, "transform.faceCamera": true, "transform.rotate": 5 }),
+			withParams(model("hero", 0, 4), { "transform.positionX": -200, "transform.positionZ": -900 }),
+		];
+		const flat = project(clips.map((clip, i) => track("graphic", `t${i}`, clip)))[0];
+		let made: TScene = { ...flat, space: "3d" };
+		const cameras = [[0, {}], [2, { cameraOrbit: 40, cameraRoll: 15, "transform.positionX": 50 }]] as const;
+		for (const [start, params] of cameras) made = addSceneClip(made, { definitionId: "camera3d", name: `Camera ${start}`, params }, canvas, t(start)).scene;
+		const back = clipsOf(outOf3dScene(made, { canvas, isModel }));
+		const looks = cameras.map(([, params]) => sceneCamera(params, { position: { x: Number((params as Params)["transform.positionX"] ?? 0), y: 0 }, rotate: 0 }, 0));
+		for (const [i, camera] of [looks[0], looks[1], looks[0]].entries()) {
+			const before = at(clips[i], 0);
+			const middle = { ...before.position, z: before.place.z };
+			const [x, y] = seen(camera, middle);
+			const after = at(back[i], 0);
+			expect(Math.hypot(after.position.x - x, after.position.y - y)).toBeLessThan(1);
+			expect(after.scaleX).toBeCloseTo(nearness(camera, viewDepth(camera, middle, unit)), 2);
+		}
+		expect(back.map(({ params }) => params["transform.rotate"] ?? 0)).toEqual([0, 5, 0]);
+	});
+
+	test("a scene with a camera of its own only stands in one space again, with every clip where it is", () => {
+		const { made } = into(all());
+		const { space: _space, ...left } = made;
+		expect(into3dScene(left, { canvas, isModel, names: SCENE_CLIP_NAMES })).toEqual(made);
 	});
 });
 

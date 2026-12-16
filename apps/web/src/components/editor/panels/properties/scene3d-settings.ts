@@ -1,0 +1,64 @@
+// The settings a clip shows because it stands in a 3D scene, and those of the scene's own camera, lights
+// and ground.
+import type { ParamValues } from "@/params";
+import type { ElementParamDefinition } from "@/params/registry";
+import { CAMERA_3D_ID } from "@/space3d/camera";
+import { GROUND_3D_ID, LIGHT_3D_ID } from "@/space3d/lights";
+import { PLACE_3D_PARAMS } from "@/space3d/place";
+import type { ParamGroup, ParamRow } from "./components/element-params-tab";
+
+/** A clip that stands in a 3D scene: a 3D model, or a flat one (a video, a picture, text, a shape). */
+export type Stands = "model" | "flat";
+
+/** Flat and toon shading work from one light of the scene, and take no shadows. */
+export const isShadedByOneLight = ({ modelShading }: ParamValues): boolean => modelShading === "flat" || modelShading === "toon";
+
+/**
+ * A clip's place settings as they are in use. A model turns with its own 3D rotation, and never lies flat to
+ * the camera. Until it is set, a model casts a shadow and a flat clip does not.
+ */
+export function placeParams(stands: Stands, params: ParamValues): ElementParamDefinition[] {
+	return PLACE_3D_PARAMS.flatMap((param): ElementParamDefinition[] => {
+		switch (param.key) {
+			case "transform.rotateX":
+			case "transform.rotateY":
+				return stands === "model" ? [] : [{ ...param, dependencies: [{ param: "transform.faceCamera", notEquals: true }] }];
+			case "transform.faceCamera":
+				return stands === "model" ? [] : [param];
+			case "transform.castShadow":
+				return param.type === "boolean" ? [{ ...param, default: stands === "model" }] : [];
+			case "transform.receiveShadow":
+				return stands === "model" && isShadedByOneLight(params) ? [] : [param];
+			default:
+				return [param];
+		}
+	});
+}
+
+/** The Transform tab's groups with the place settings among them: Z after X and Y, the turns after the turn. */
+export function withPlace(groups: readonly ParamGroup[]): ParamGroup[] {
+	const [first, ...others] = groups;
+	const rows = first.rows.flatMap((row): ParamRow[] => {
+		if (typeof row !== "string" && "position" in row) return [row, "transform.positionZ"];
+		return row === "transform.rotate" ? [row, "transform.rotateX", "transform.rotateY", "transform.faceCamera"] : [row];
+	});
+	return [{ ...first, rows }, { titleKey: "scene3d.shadows", rows: ["transform.castShadow", "transform.receiveShadow"] }, ...others];
+}
+
+const PLACE: readonly ParamRow[] = [["transform.positionX", "transform.positionY"], "transform.positionZ"];
+const FADE: ParamGroup = { rows: ["opacity"] };
+
+/**
+ * What a camera, light or ground clip uses besides its own settings: the point a camera looks at, where a
+ * light shines from (ambient light comes from everywhere), and how high the ground is, with its middle once
+ * it has an edge.
+ */
+export function sceneClipGroups({ definitionId, params }: { definitionId: string; params: ParamValues }, shake: ParamGroup): ParamGroup[] {
+	if (definitionId === CAMERA_3D_ID) return [{ titleKey: "scene3d.looksAt", rows: PLACE }, shake];
+	if (definitionId === LIGHT_3D_ID) return params.lightKind === "ambient" ? [FADE] : [{ titleKey: "properties.position", rows: PLACE }, FADE];
+	if (definitionId === GROUND_3D_ID) return [{ titleKey: "properties.position", rows: params.groundShow === "color" ? PLACE : ["transform.positionY"] }, FADE];
+	return [];
+}
+
+/** The Z of a camera, light or ground clip. */
+export const SCENE_CLIP_PARAMS: ElementParamDefinition[] = PLACE_3D_PARAMS.filter(({ key }) => key === "transform.positionZ");

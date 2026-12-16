@@ -648,11 +648,14 @@ export function ungroupCompoundElement({
 	hostSceneId,
 	ref,
 	fps = DEFAULT_FPS,
+	flat,
 }: {
 	scenes: TScene[];
 	hostSceneId: string;
 	ref: ElementRef;
 	fps?: FrameRate;
+	/** Lays the clips of a 3D scene flat where they were seen (see outOf3dScene). */
+	flat?: (scene: TScene) => TScene;
 }): { scenes: TScene[]; elements: ElementRef[] } {
 	const host = findScene(scenes, hostSceneId);
 	if (!host) throw new Error(`Scene not found: ${hostSceneId}`);
@@ -662,8 +665,9 @@ export function ungroupCompoundElement({
 	if (!sourceTrack || !compound || !isCompoundElement(compound)) {
 		throw new Error("Compound clip not found");
 	}
-	const nested = findScene(scenes, compound.sceneId);
-	if (!nested) throw new Error(`Compound scene not found: ${compound.sceneId}`);
+	const content = findScene(scenes, compound.sceneId);
+	if (!content) throw new Error(`Compound scene not found: ${compound.sceneId}`);
+	const nested = content.space === "3d" && flat ? flat(content) : content;
 
 	const rangeStart = compound.trimStart;
 	const rangeEnd = (compound.trimStart + compound.duration) as MediaTime;

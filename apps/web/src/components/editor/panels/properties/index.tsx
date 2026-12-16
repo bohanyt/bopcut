@@ -23,6 +23,8 @@ import { MultiTransformControl } from "./components/multi-transform";
 import { MultiSpeedControl } from "@/speed/components/multi-speed";
 import { MultiAnimationSection } from "@/animation/components/multi-animation";
 import { isLockedElement } from "@/timeline/lock";
+import { is3dScene } from "@/timeline/scene3d";
+import { Scene3dSection } from "@/timeline/components/scene3d-tools";
 import { TightenPausesSection } from "@/editing/components/tighten-pauses-dialog";
 import { propertiesAsList } from "@/editor/editor-style";
 import { PropertiesList } from "./components/properties-list";
@@ -36,6 +38,22 @@ export function PropertiesPanel() {
 	const { t, style } = useI18n();
 	const { selectedElements } = useElementSelection();
 	const { activeTabPerType, setActiveTab, request } = usePropertiesStore();
+
+	const scene = editor.scenes.getActiveSceneOrNull();
+	const in3dScene = is3dScene(scene);
+
+	if (selectedElements.length === 0 && scene && in3dScene) {
+		return (
+			<div className="panel bg-background flex h-full flex-col overflow-auto rounded-sm border">
+				<Scene3dSection sceneId={scene.id} />
+				<div className="flex shrink-0 grow flex-col justify-center">
+					<EmptyView>
+						<ProjectFrameSummary />
+					</EmptyView>
+				</div>
+			</div>
+		);
+	}
 
 	if (selectedElements.length === 0) {
 		return (
@@ -79,7 +97,7 @@ export function PropertiesPanel() {
 	if (!elementWithTrack) return null;
 
 	const { element, track } = elementWithTrack;
-	const config = getPropertiesConfig({ element, mediaAssets });
+	const config = getPropertiesConfig({ element, mediaAssets, in3dScene });
 	const visibleTabs = config.tabs;
 
 	const storedTabId = activeTabPerType[element.type];

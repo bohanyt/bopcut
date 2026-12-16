@@ -11,6 +11,7 @@ import {
 	Layers01Icon,
 	PauseIcon,
 	PlayIcon,
+	ThreeDViewIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Separator } from "@/components/ui/separator";
@@ -29,6 +30,7 @@ import { usePreviewStore } from "@/preview/preview-store";
 import { isPreviewQuality } from "@/preview/quality";
 import { formatMediaTimecode, type MediaTime } from "@/wasm";
 import { TIMELINE_COMPOUND_THEME } from "@/timeline/components/theme";
+import { is3dScene } from "@/timeline/scene3d";
 import { Hand, MoreHorizontal, PanelRight } from "lucide-react";
 import { styleLayout, usePanelStore } from "@/editor/panel-store";
 import {
@@ -204,13 +206,14 @@ function CompoundSceneLabel() {
 	const { t } = useI18n();
 	const scene = useEditor((e) => e.scenes.getActiveSceneOrNull());
 	if (scene?.kind !== "compound") return null;
+	const space3d = is3dScene(scene);
 	return (
 		<span
 			className="flex min-w-0 items-center gap-1 text-xs"
-			title={t("preview.compound")}
+			title={t(space3d ? "scene3d.editing" : "preview.compound")}
 		>
 			<HugeiconsIcon
-				icon={Layers01Icon}
+				icon={space3d ? ThreeDViewIcon : Layers01Icon}
 				size={12}
 				className="shrink-0"
 				style={{ color: TIMELINE_COMPOUND_THEME.accentColor }}
