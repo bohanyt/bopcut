@@ -200,6 +200,7 @@ function buildCompoundNode({
 		animations: element.animations,
 		opacity: readOpacityFromParams({ params: element.params }),
 		blendMode: readBlendModeFromParams({ params: element.params }),
+		masks: element.masks ?? [],
 	});
 }
 
@@ -365,6 +366,7 @@ function buildTrackNodes({
 					opacity: readOpacityFromParams({ params: element.params }),
 					blendMode: readBlendModeFromParams({ params: element.params }),
 					effects: effectsToDraw(element.effects, mediaMap),
+					masks: element.masks ?? [],
 				}),
 			);
 		}

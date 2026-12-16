@@ -211,6 +211,7 @@ export interface TextElement extends BaseTimelineElement {
 	caption?: import("@/text/caption").CaptionData;
 	hidden?: boolean;
 	effects?: Effect[];
+	masks?: Mask[];
 }
 
 export interface StickerElement extends BaseTimelineElement {
@@ -221,6 +222,7 @@ export interface StickerElement extends BaseTimelineElement {
 	intrinsicHeight?: number;
 	hidden?: boolean;
 	effects?: Effect[];
+	masks?: Mask[];
 }
 
 export interface GraphicElement extends BaseTimelineElement {
@@ -245,6 +247,7 @@ export interface CompoundElement extends BaseTimelineElement {
 	type: "compound";
 	sceneId: string;
 	hidden?: boolean;
+	masks?: Mask[];
 }
 
 export type ElementUpdatePatch = { params?: Partial<ParamValues> };
@@ -265,7 +268,7 @@ function elementTypes<T extends ElementType[]>(...types: T): T {
 	return types;
 }
 
-export const MASKABLE_ELEMENT_TYPES = elementTypes("video", "image", "graphic");
+export const MASKABLE_ELEMENT_TYPES = elementTypes("video", "image", "graphic", "text", "sticker", "compound");
 
 export type MaskableElement = Extract<
 	TimelineElement,

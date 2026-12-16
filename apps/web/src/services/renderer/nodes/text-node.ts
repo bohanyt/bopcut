@@ -21,6 +21,7 @@ export type TextNodeParams = Omit<TextElement, "effects"> & {
 };
 
 export interface ResolvedTextNodeState {
+	localTime: number;
 	transform: Transform;
 	opacity: number;
 	textColor: string;

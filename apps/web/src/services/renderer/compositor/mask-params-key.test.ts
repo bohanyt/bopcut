@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { maskParamsKey } from "./frame-descriptor";
+import { maskParamsKey } from "./clip-mask";
 
 const points = (count: number, offset = 0) => Array.from({ length: count }, (_, i) => ({ x: (i + offset) / count, y: 0.5, inX: 0, inY: 0, outX: 0, outY: 0 }));
 

@@ -3,6 +3,7 @@ import type { MediaAsset } from "@/media/types";
 import { STICKER_INTRINSIC_SIZE_FALLBACK } from "@/stickers/intrinsic-size";
 import { DEFAULT_GRAPHIC_SOURCE_SIZE } from "@/graphics";
 import { getTextMeasurementContext, measureTextElement } from "@/text/measure-element";
+import { textBox } from "@/text/text-box";
 import {
 	getElementLocalTime,
 } from "@/animation";
@@ -66,46 +67,6 @@ function getVisualElementBounds({
 		cy,
 		width: scaledWidth,
 		height: scaledHeight,
-		rotation: transform.rotate,
-	};
-}
-
-function getTransformedRectBounds({
-	canvasWidth,
-	canvasHeight,
-	rect,
-	transform,
-}: {
-	canvasWidth: number;
-	canvasHeight: number;
-	rect: { left: number; top: number; width: number; height: number };
-	transform: {
-		scaleX: number;
-		scaleY: number;
-		position: { x: number; y: number };
-		rotate: number;
-	};
-}): ElementBounds {
-	const localCenterX = rect.left + rect.width / 2;
-	const localCenterY = rect.top + rect.height / 2;
-	const scaledCenterX = localCenterX * transform.scaleX;
-	const scaledCenterY = localCenterY * transform.scaleY;
-	const rotationRad = (transform.rotate * Math.PI) / 180;
-	const cos = Math.cos(rotationRad);
-	const sin = Math.sin(rotationRad);
-	return {
-		cx:
-			canvasWidth / 2 +
-			transform.position.x +
-			scaledCenterX * cos -
-			scaledCenterY * sin,
-		cy:
-			canvasHeight / 2 +
-			transform.position.y +
-			scaledCenterX * sin +
-			scaledCenterY * cos,
-		width: rect.width * transform.scaleX,
-		height: rect.height * transform.scaleY,
 		rotation: transform.rotate,
 	};
 }
@@ -209,16 +170,7 @@ export function getElementBounds({
 			ctx,
 		});
 
-		// A text with no characters has no width: keep it as wide as a line is tall, so it can
-		// still be clicked and double-clicked to type again.
-		const rect = measured.visualRect;
-		const width = Math.max(rect.width, rect.height);
-		return getTransformedRectBounds({
-			canvasWidth,
-			canvasHeight,
-			rect: { ...rect, left: rect.left - (width - rect.width) / 2, width },
-			transform,
-		});
+		return textBox({ rect: measured.visualRect, transform, canvas: canvasSize });
 	}
 
 	return null;
