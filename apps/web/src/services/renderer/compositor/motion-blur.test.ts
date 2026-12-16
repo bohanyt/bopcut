@@ -202,7 +202,9 @@ describe("motion blur", () => {
 	const masked: [string, () => TimelineElement, boolean][] = [
 		["a mask that goes with the clip", () => box({ masks: [maskOf("ellipse", { width: 0.5, height: 0.8, centerX: 0.1 })], animations: lines(0.2, { ...flying, "transform.rotate": [0, 90] }) }), true],
 		["a mask that goes with a text", () => title({ params: { fontSize: 40 }, masks: [maskOf("rectangle", { width: 0.5, height: 1.2 })], animations: lines(0.2, { ...flying, "transform.rotate": [0, 60] }) }), true],
-		["a mask locked to the canvas", () => box({ params: { "transform.scaleX": 1, "transform.scaleY": 1 }, masks: [maskOf("rectangle", { canvasLocked: true, width: 0.2, height: 0.5, centerX: 0, centerY: 0 })], animations: lines(0.2, { "transform.positionX": [-120, 120] }) }), false],
+		["a mask locked to the canvas", () => box({ params: { "transform.scaleX": 1, "transform.scaleY": 1 }, masks: [maskOf("rectangle", { canvasLocked: true, width: 0.2, height: 0.5, centerX: 0, centerY: 0 })], animations: lines(0.2, { "transform.positionX": [-120, 120] }) }), true],
+		["a turned mask locked to the canvas, on a clip that turns and is mirrored,", () => box({ params: { "transform.scaleX": -1, "transform.scaleY": 1 }, masks: [maskOf("ellipse", { canvasLocked: true, width: 0.3, height: 0.4, centerX: 0.1, centerY: -0.1, rotation: 30 })], animations: lines(0.2, { "transform.positionX": [-120, 120], "transform.rotate": [0, 50] }) }), true],
+		["a mask locked to the canvas on a text", () => title({ params: { fontSize: 40 }, masks: [maskOf("rectangle", { canvasLocked: true, width: 0.2, height: 0.5, centerX: 0, centerY: 0 })], animations: lines(0.2, { "transform.positionX": [-60, 60] }) }), true],
 		["a mask with keyframes on a clip that stands still", () => {
 			const mask = maskOf("rectangle", { width: 1, height: 1 });
 			return box({ params: { "transform.scaleX": 1, "transform.scaleY": 1 }, masks: [mask], animations: lines(0.2, { [`masks.${mask.id}.params.centerX`]: [-1, 1] }) });
@@ -229,6 +231,38 @@ describe("motion blur", () => {
 		expect(outline.motion!.map(({ opacity }) => opacity)).toEqual(picture.motion!.map(({ opacity }) => opacity));
 		expect(outline.motion!.map(({ transform }) => transform.centerX)).toEqual(picture.motion!.map(({ transform }) => transform.centerX));
 		expect(outline.motion!.every(({ masks, effectPassGroups }) => masks.length + effectPassGroups.length === 0)).toBe(true);
+	});
+
+	test("a mask locked to the canvas is drawn once and left there, next to one with keyframes, and so are their outlines", async () => {
+		const locked: Mask = { ...maskOf("rectangle", { canvasLocked: true, width: 0.4, height: 0.5, centerX: 0, centerY: 0, strokeWidth: 4 }), mode: "add" };
+		const keyed = maskOf("ellipse", { width: 1, height: 1, strokeWidth: 4 });
+		const element = box({ params: { "transform.scaleX": 1, "transform.scaleY": 1 }, masks: [keyed, locked], animations: lines(0.2, { "transform.positionX": [-120, 120], [`masks.${keyed.id}.params.width`]: [0.2, 1] }) });
+		const frame = await frameOf(element, 0.1 * second);
+		const [picture, ...outlines] = frame.layers;
+		expect(outlines).toHaveLength(2);
+		const ids = (pick: (moment: LayerMoment) => { textureId: string; transform: QuadTransformDescriptor }, layer = picture) => new Set(layer.motion!.map((moment) => JSON.stringify([pick(moment).textureId, pick(moment).transform]))).size;
+		const count = picture.motion!.length;
+		expect(count).toBeGreaterThan(8);
+		expect([ids(({ masks }) => masks[0]), ids(({ masks }) => masks[1])]).toEqual([count, 1]);
+		expect([ids((moment) => moment, outlines[0]), ids((moment) => moment, outlines[1])]).toEqual([count, 1]);
+		// The same line as without motion blur, where the mask is on the canvas.
+		const plain = await frameOf(sharp(element), 0.1 * second);
+		expect(differs(coverage(frame, outlines[1].motion![0]), coverage(plain, plain.layers[2]))).toBeLessThan(0.06);
+	});
+
+	test("an outline that keyframes take away is gone at those moments only", async () => {
+		const [ringed, plain]: Mask[] = [maskOf("ellipse", { strokeWidth: 4 }), { ...maskOf("rectangle", { strokeWidth: 2 }), mode: "add" }];
+		const element = box({ masks: [ringed, plain], animations: lines(0.2, { ...flying, [`masks.${ringed.id}.params.strokeWidth`]: [4, -4] }) });
+		// The frame's own time is just before it is gone.
+		const { layers: [, ring, other] } = await frameOf(element, 0.0999 * second);
+		expect(ring.motion!.map(({ opacity }) => opacity > 0)).toEqual(ring.motion!.map((_, at) => at < ring.motion!.length / 2));
+		expect(other.motion!.every(({ opacity, textureId }) => opacity > 0 && textureId === other.textureId)).toBe(true);
+	});
+
+	test("the blur of an animation preset counts as an effect: fewer moments, each with its own", async () => {
+		const element = (preset: string) => title({ params: { "animation.in": preset, "animation.inDuration": 1 }, animations: lines(0.2, { "transform.positionX": [-900, 900] }) });
+		const count = async (preset: string) => (await frameOf(element(preset), 0.1 * second)).layers[0].motion!.length;
+		expect([await count("none"), await count("blur")]).toEqual([64, 32]);
 	});
 
 	test("a clip that stands still itself is blurred by what it is attached to", async () => {

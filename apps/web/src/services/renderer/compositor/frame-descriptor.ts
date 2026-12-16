@@ -14,7 +14,7 @@ import { LottieNode } from "../nodes/lottie-node";
 import { CompoundNode } from "../nodes/compound-node";
 import { Space3dNode } from "../nodes/space3d-node";
 import { wasmCompositor } from "./wasm-compositor";
-import { areaQuad, boxQuad, clipMasks, type ClipMasks, hasMasksOfTheirOwn } from "./clip-mask";
+import { areaQuad, boxQuad, clipMasks, type ClipMasks, hasChangingMasks, maskMotions } from "./clip-mask";
 import { compoundPicture, compoundPictureKey, identityKey } from "./compound-pictures";
 import { textOutputBounds, type PixelBounds } from "./text-bounds";
 import { carry, carryQuad, type ClipMoment, type Matrix, neededArea, placeOnOutput } from "../motion-moments";
@@ -355,7 +355,8 @@ async function collectVisualSourceNode({
 		version: node instanceof GraphicNode ? node.sourceVersion : (node.resolved as ResolvedVisualSourceNodeState).sourceVersion,
 	});
 	const { masks, animations } = node.params;
-	const clip = { masks, animations, localTime: node.resolved.localTime, renderer, path, frame: transform, textures };
+	const moves = movesOf(node.resolved, "picture", renderer);
+	const clip = { masks, animations, localTime: node.resolved.localTime, renderer, path, frame: transform, textures, moving: !!moves };
 	const masked = clipMasks(clip);
 	const start = items.length;
 
@@ -369,7 +370,7 @@ async function collectVisualSourceNode({
 		masks: masked.masks,
 	});
 	pushOutlines(items, masked, node.resolved.opacity);
-	blurMotion({ items, start, moves: movesOf(node.resolved, "picture", renderer), clip });
+	blurMotion({ items, start, moves, clip });
 }
 
 type Moves = { moment: ClipMoment; move: Matrix }[];
@@ -387,32 +388,44 @@ function movesOf({ transform, moments }: { transform: Transform; moments?: ClipM
 
 /**
  * Gives the layers of a clip, from `items[start]` on (its picture, then the outlines of its masks), the moments
- * they are averaged over. `clip` is what its masks were drawn from: one that does not go with the clip is drawn
- * for each moment, the others are placed like the picture.
+ * they are averaged over. `clip` is what its masks were drawn from: one with keyframes is drawn for each moment,
+ * one locked to the canvas stays where it is, the others are placed like the picture.
  */
 function blurMotion({ items, start, moves, clip }: { items: FrameItemDescriptor[]; start: number; moves: Moves | undefined; clip: Parameters<typeof clipMasks>[0] }): void {
 	if (!moves) return;
-	const own = hasMasksOfTheirOwn(clip.masks, clip.animations)
-		? moves.map(({ moment, move }, index) => clipMasks({
-			...clip, path: `${clip.path}~${index}`, localTime: moment.localTime, frame: carryQuad(clip.frame, move),
-			...(clip.area && { area: areaAround(carryQuad(areaQuad(clip.area), move)) }),
-		}))
+	const does = maskMotions(clip.masks, clip.animations, clip.path);
+	/** The masks with keyframes and their outlines at each moment, by the id they have at the frame's time. */
+	const drawn = hasChangingMasks(clip.masks, clip.animations)
+		? moves.map(({ moment, move }, index) => {
+			const path = `${clip.path}~${index}`;
+			const { masks, outlines } = clipMasks({
+				...clip, path, changing: true, localTime: moment.localTime, frame: carryQuad(clip.frame, move),
+				...(clip.area && { area: areaAround(carryQuad(areaQuad(clip.area), move)) }),
+			});
+			return new Map([...masks, ...outlines].map((layer) => [clip.path + layer.textureId.slice(path.length), layer]));
+		})
 		: undefined;
+	/** A mask or an outline at a moment; undefined for an outline keyframes have taken away then. */
+	const maskThen = <T extends { textureId: string; transform: QuadTransformDescriptor }>(mask: T, at: number): T | undefined => {
+		const motion = does.get(mask.textureId);
+		if (motion === "stays") return mask;
+		if (motion !== "changes") return { ...mask, transform: carryQuad(mask.transform, moves[at].move) };
+		const then = drawn?.[at].get(mask.textureId);
+		return then && { ...mask, textureId: then.textureId, transform: then.transform, ...("feather" in then && "feather" in mask && { feather: then.feather, inverted: then.inverted }) };
+	};
 	for (let index = start; index < items.length; index++) {
 		const item = items[index];
 		if (item.type !== "layer") continue;
 		const { type: _type, motion: _motion, ...layer } = item;
-		const outline = index - start - 1;
 		const motion = moves.map(({ moment, move }, at): LayerMoment => {
-			const masks = own?.[at];
-			if (outline >= 0) {
-				const { textureId, transform } = masks?.outlines[outline] ?? { textureId: layer.textureId, transform: carryQuad(layer.transform, move) };
-				return { ...layer, textureId, transform, opacity: moment.opacity };
+			if (index > start) {
+				const then = maskThen(layer, at);
+				return { ...(then ?? layer), opacity: then ? moment.opacity : 0 };
 			}
 			return {
 				...layer, transform: carryQuad(layer.transform, move), opacity: moment.opacity,
 				effectPassGroups: framePasses(moment.effectPasses, clip.textures),
-				masks: masks?.masks ?? layer.masks.map((mask) => ({ ...mask, transform: carryQuad(mask.transform, move) })),
+				masks: layer.masks.flatMap((mask) => maskThen(mask, at) ?? []),
 			};
 		});
 		items[index] = { ...item, motion };
@@ -505,7 +518,8 @@ async function collectCompoundNode({
 		sourceHeight: renderer.height,
 	});
 	const { masks, animations } = node.params;
-	const clip = { masks, animations, localTime: node.resolved.localTime, renderer, path, frame: transform, textures };
+	const moves = movesOf(node.resolved, "picture", renderer);
+	const clip = { masks, animations, localTime: node.resolved.localTime, renderer, path, frame: transform, textures, moving: !!moves };
 	const masked = clipMasks(clip);
 	const start = items.length;
 	items.push({
@@ -518,7 +532,7 @@ async function collectCompoundNode({
 		masks: masked.masks,
 	});
 	pushOutlines(items, masked, node.resolved.opacity);
-	blurMotion({ items, start, moves: movesOf(node.resolved, "picture", renderer), clip });
+	blurMotion({ items, start, moves, clip });
 }
 
 function collectTextNode({
@@ -609,7 +623,7 @@ function collectTextNode({
 			ctx.restore();
 		},
 	});
-	const clip = clipOver(bounds);
+	const clip = { ...clipOver(bounds), moving: !!moves };
 	const masked = clipMasks(clip);
 	const start = items.length;
 	items.push({

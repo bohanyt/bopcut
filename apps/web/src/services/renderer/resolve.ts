@@ -27,7 +27,7 @@ import type { Transform } from "@/rendering";
 import { applyShake, readShakeSettings } from "@/rendering/shake";
 import { waitWithAbort } from "@/utils/abort";
 import type { CanvasRenderer } from "./canvas-renderer";
-import { hasMasksOfTheirOwn, masksChange } from "./compositor/clip-mask";
+import { hasChangingMasks, masksChange } from "./compositor/clip-mask";
 import { type ClipMoment, momentShares, placeOnOutput, PROBE_SHARES, shutterTime, travel } from "./motion-moments";
 import { type Pose, poseTravel, sceneShares } from "./space-moments";
 import { proxyTime, type ProxyInfo } from "@/services/proxies/mapping";
@@ -294,7 +294,7 @@ function resolveVisualState(options: VisualStateOptions): ResolvedVisualNodeStat
 	const contain = Math.min(canvasWidth / sourceWidth, canvasHeight / sourceHeight);
 	const [width, height] = [sourceWidth * contain, sourceHeight * contain];
 	const moments = resolveMoments({
-		clip: { ...params, start: params.timeOffset }, timeAt, context, kind: "picture",
+		clip: { ...params, start: params.timeOffset }, timeAt, filtered: state.effectPasses.length > 0, context, kind: "picture",
 		box: { left: -width / 2, top: -height / 2, width, height },
 		transformAt: (time) => resolveVisualPlacement(params, { ...context, time })?.transform,
 		momentAt: (time) => visualStateAt({ params, context: { ...context, time }, sourceWidth, sourceHeight, clock: state.localTime }),
@@ -311,9 +311,11 @@ function shutterOf({ shutterAngle: angle, start, duration }: { shutterAngle?: nu
  * A clip with motion blur at the moments of this frame it is drawn at; undefined when it stands still in it.
  * Looking whether it moves only takes its transform; the rest is worked out for a moment that is drawn.
  */
-function resolveMoments({ clip, timeAt, context, kind, box, transformAt, momentAt, pose }: {
+function resolveMoments({ clip, timeAt, filtered, context, kind, box, transformAt, momentAt, pose }: {
 	clip: { start: number } & Pick<VisualNodeParams, "masks" | "animations" | "effects">;
 	timeAt: (share: number) => number;
+	/** It has effects at the frame's time, its own or the blur of an animation preset. */
+	filtered: boolean;
 	context: ResolveContext;
 	kind: Parameters<typeof placeOnOutput>[1];
 	box: Parameters<typeof travel>[0];
@@ -331,7 +333,7 @@ function resolveMoments({ clip, timeAt, context, kind, box, transformAt, momentA
 	const { shares, reduced } = momentShares({
 		travelled: travel(box, places) + (pose ? poseTravel(PROBE_SHARES.map((share) => pose.at(timeAt(share))), pose.radius) : 0), quick,
 		reshaped: !pose && masksChange(masks, animations, timeAt(0) - start, timeAt(1) - start),
-		cost: pose ? "space" : hasMasksOfTheirOwn(masks, animations) ? "masked" : drawnMasks(masks).length > 0 || effects?.some(({ enabled }) => enabled) ? "layered" : "placed",
+		cost: pose ? "space" : hasChangingMasks(masks, animations) ? "masked" : filtered || drawnMasks(masks).length > 0 || effects?.some(({ enabled }) => enabled) ? "layered" : "placed",
 	});
 	if (shares.length === 0) return undefined;
 	if (reduced) onReduced?.();
@@ -871,6 +873,7 @@ function resolveTextNode({
 		const { outputWidth: width, outputHeight: height } = context.renderer;
 		return withPresetBlur(resolveEffectPassGroups({ effects: node.params.effects, animations: node.params.animations, localTime: at, clock: localTime, width, height }), preset, width, height);
 	};
+	const effectPasses = passesAt(localTime, preset);
 	const presets = readPresetSettings(node.params.params);
 	const { params: settings, animations, canvasHeight, startTime: start, duration } = node.params;
 	const solidAt = (localTime: number) => text3dState({
@@ -888,7 +891,7 @@ function resolveTextNode({
 	const timeAt = shutterOf({ shutterAngle: node.params.shutterAngle, start, duration }, context);
 	const moments = timeAt && !place
 		? resolveMoments({
-			clip: { ...node.params, start }, timeAt, context, kind: "text", box: measuredText.visualRect,
+			clip: { ...node.params, start }, timeAt, filtered: effectPasses.length > 0, context, kind: "text", box: measuredText.visualRect,
 			transformAt: (time) => stateAt(time).transform,
 			momentAt: (time) => {
 				const { at, then, transform } = stateAt(time);
@@ -925,7 +928,7 @@ function resolveTextNode({
 			propertyPath: "background.color",
 			localTime,
 		}),
-		effectPasses: passesAt(localTime, preset),
+		effectPasses,
 		measuredText,
 	};
 }
