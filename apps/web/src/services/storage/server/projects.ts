@@ -76,8 +76,11 @@ function* storedMediaRefs(project: unknown): Generator<string> {
 	}
 }
 
+/** The ids of the media a stored project's timelines use. */
+export const mediaRefsOf = (project: unknown): Set<string> => new Set(storedMediaRefs(project));
+
 export async function readProjectMediaRefs(id: string): Promise<Set<string>> {
-	return new Set(storedMediaRefs(await readJson(projectFile(id))));
+	return mediaRefsOf(await readJson(projectFile(id)));
 }
 
 /** Check the saved timeline under the same lock as project writes. */

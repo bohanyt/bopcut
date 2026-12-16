@@ -63,7 +63,7 @@ export function lockedClipsUsingMedia(scenes: ClipScenes, ids: readonly string[]
 }
 
 /** Each media id the scenes use, with the name of the first clip that uses it. */
-function usedMediaNames(scenes: readonly { tracks: { main: { elements: readonly unknown[] }; overlay: readonly { elements: readonly unknown[] }[]; audio: readonly { elements: readonly unknown[] }[] } }[]): Map<string, string> {
+export function usedMediaNames(scenes: readonly { tracks: { main: { elements: readonly unknown[] }; overlay: readonly { elements: readonly unknown[] }[]; audio: readonly { elements: readonly unknown[] }[] } }[]): Map<string, string> {
 	const names = new Map<string, string>();
 	for (const scene of scenes) {
 		for (const track of [scene.tracks.main, ...scene.tracks.overlay, ...scene.tracks.audio]) {

@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { atomicWrite, declaredBodyBytes, renameWithRetry } from "@/services/storage/server/files";
+import { keepVersionQuietly } from "@/services/storage/server/versions";
 import { safeName } from "./export";
 import { saveExportProfile } from "./export-profile";
 import { readTextLimited } from "./request-body";
@@ -189,6 +190,10 @@ export async function handleExportFile(req: Request, workspace: string, job?: {
 			if (!committed) await fs.rm(path.join(workspace, file), { force: true });
 		}
 		await profile();
+	}
+	// The timeline of a finished video can be gone back to. A quick look (low quality) is not one.
+	if (typeof identity.projectId === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(identity.projectId) && done.quality !== "low") {
+		void keepVersionQuietly(identity.projectId, { kind: "export", label: saved.file });
 	}
 	return Response.json({ file, bytes: saved.bytes });
 }

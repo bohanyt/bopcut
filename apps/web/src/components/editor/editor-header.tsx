@@ -15,6 +15,8 @@ import {
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog";
 import { RenameProjectDialog } from "@/project/components/rename-project-dialog";
 import { DeleteProjectDialog } from "@/project/components/delete-project-dialog";
+import { VersionsDialog } from "@/project/components/versions-dialog";
+import { openVersions } from "@/project/versions-dialog-state";
 import { useRouter } from "next/navigation";
 import { ExportButton } from "./export-button";
 import { MixSwitcher } from "./mix-switcher";
@@ -23,7 +25,7 @@ import { AiIndicator } from "@/agent/components/ai-indicator";
 import { DEFAULT_LOGO_URL } from "@/site/brand";
 import { toast } from "sonner";
 import { useEditor } from "@/editor/use-editor";
-import { CommandIcon, Logout05Icon } from "@hugeicons/core-free-icons";
+import { CommandIcon, Logout05Icon, WorkHistoryIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { ShortcutsDialog } from "@/actions/components/shortcuts-dialog";
 import Image from "next/image";
@@ -223,6 +225,13 @@ export function ProjectDropdown() {
 					</DropdownMenuItem>
 
 					<DropdownMenuItem
+						onClick={() => openVersions()}
+						icon={<HugeiconsIcon icon={WorkHistoryIcon} />}
+					>
+						{t("versions.open")}
+					</DropdownMenuItem>
+
+					<DropdownMenuItem
 						onClick={() => setOpenDialog("shortcuts")}
 						icon={<HugeiconsIcon icon={CommandIcon} />}
 					>
@@ -253,6 +262,7 @@ export function ProjectDropdown() {
 					/>
 				</DialogContent>
 			</Dialog>
+			<VersionsDialog menu={menuTriggerRef} />
 			<ShortcutsDialog
 				isOpen={openDialog === "shortcuts"}
 				returnFocusTo={menuTriggerRef}

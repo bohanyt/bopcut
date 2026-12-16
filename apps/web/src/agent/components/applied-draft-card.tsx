@@ -10,6 +10,7 @@ import { useEditor } from "@/editor/use-editor";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useI18n } from "@/i18n/provider";
 import type { StaticMessageKey } from "@/i18n/translate";
+import { openVersions } from "@/project/versions-dialog-state";
 import { mediaTimeFromSeconds, mediaTimeToSeconds } from "@/wasm";
 import { changedClips, dismissAppliedDraft, keepSessionOf, placesOn, useAppliedDraft, type AppliedDraft, type ChangedClip, type ChangeRow } from "../applied-draft";
 import { playChanges, playStretches } from "../play-changes";
@@ -107,6 +108,7 @@ function DraftCard({ draft, undoable }: { draft: AppliedDraft; undoable: boolean
 						<div className="flex flex-wrap gap-2">
 							<PlayButton draft={draft} />
 							<UndoButton draft={draft} undoable={undoable} onUndone={() => setOpen(false)} />
+							{!undoable && <VersionsButton onOpen={() => setOpen(false)} />}
 						</div>
 						<div className="min-h-0 flex-1 overflow-y-auto">
 							<ChangeList draft={draft} />
@@ -135,7 +137,12 @@ function DraftCard({ draft, undoable }: { draft: AppliedDraft; undoable: boolean
 				<UndoButton draft={draft} undoable={undoable} />
 				<DismissButton draft={draft} />
 			</div>
-			{!undoable && <span className="text-muted-foreground basis-full text-xs" data-draft-card-why="">{t("draftCard.undoLater")}</span>}
+			{!undoable && (
+				<div className="flex basis-full flex-wrap items-center gap-x-2 text-xs">
+					<span className="text-muted-foreground" data-draft-card-why="">{t("draftCard.undoLater")}</span>
+					<VersionsButton />
+				</div>
+			)}
 		</div>
 	);
 }
@@ -169,6 +176,23 @@ function UndoButton({ draft, undoable, onUndone }: { draft: AppliedDraft; undoab
 		>
 			<HugeiconsIcon icon={Undo02Icon} />
 			{t("draftCard.undo")}
+		</Button>
+	);
+}
+
+/** Where the timeline from before the draft still is, once the draft is no longer the last step. */
+function VersionsButton({ onOpen }: { onOpen?: () => void }) {
+	const { t } = useI18n();
+	return (
+		<Button
+			variant={onOpen ? "outline" : "link"}
+			size="sm"
+			className={onOpen ? "h-7" : "h-auto p-0 text-xs"}
+			// On a phone its sheet closes, so the focus goes to the project menu afterwards.
+			onClick={(event) => { openVersions(onOpen ? null : event.currentTarget); onOpen?.(); }}
+			data-draft-card-versions=""
+		>
+			{t("versions.open")}
 		</Button>
 	);
 }

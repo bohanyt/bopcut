@@ -26,6 +26,8 @@ import type {
 	SerializedProject,
 	SerializedScene,
 	ProjectNavigation,
+	ProjectVersion,
+	VersionKind,
 } from "./types";
 import type { SavedSoundsData, SavedSound, SoundEffect } from "@/sounds/types";
 import { CURRENT_PROJECT_VERSION } from "@/services/storage/migrations";
@@ -309,6 +311,33 @@ class StorageService {
 		};
 
 		return { project, storageRevision: this.projectsAdapter.revisionOf(serializedProject) };
+	}
+
+	/** The earlier versions kept of a project, the latest first. */
+	async listProjectVersions({ projectId, signal }: { projectId: string; signal?: AbortSignal }): Promise<ProjectVersion[]> {
+		return this.projectsAdapter.versions(projectId, signal);
+	}
+
+	/** Keeps the project as it is stored now as an earlier version. */
+	async keepProjectVersion({ projectId, kind, label }: { projectId: string; kind: VersionKind; label?: string }): Promise<{ version: ProjectVersion; made: boolean }> {
+		return this.projectsAdapter.keepVersion(projectId, { kind, label });
+	}
+
+	async deleteProjectVersion({ projectId, versionId }: { projectId: string; versionId: string }): Promise<void> {
+		await this.projectsAdapter.deleteVersion(projectId, versionId);
+	}
+
+	/**
+	 * The timelines and settings an earlier version holds, brought to this editor's format. The server first
+	 * puts back media the version uses that were removed less than a day ago.
+	 */
+	async loadProjectVersion({ projectId, versionId }: { projectId: string; versionId: string }): Promise<Pick<TProject, "scenes" | "settings" | "currentSceneId">> {
+		let stored = await this.projectsAdapter.openVersion(projectId, versionId);
+		const version = readProjectVersion(stored.version);
+		if (version < CURRENT_PROJECT_VERSION) stored = await migrateProject({ ...stored, version }, projectId, version);
+		// Media put back on the server are in its list again.
+		this.forgetMediaManifest({ projectId });
+		return { scenes: scenesFromStored(stored.scenes), settings: completeProjectSettings(stored.settings), currentSceneId: stored.currentSceneId || "" };
 	}
 
 	async loadAllProjects(): Promise<TProject[]> {

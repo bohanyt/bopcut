@@ -1,7 +1,7 @@
 import { recordMediaFileVersion } from "./media-file-version";
 import { syncSaveHook } from "@/sync/save-hook";
 import { claimKeepalive } from "@/utils/keepalive";
-import type { SerializedProject, MediaAssetData, ProjectNavigation, ProjectSummary } from "./types";
+import type { SerializedProject, MediaAssetData, ProjectNavigation, ProjectSummary, ProjectVersion, VersionKind } from "./types";
 
 const base = "/api/storage/projects";
 const projectUrl = (id: string) => `${base}/${encodeURIComponent(id)}`;
@@ -63,6 +63,14 @@ export type ProjectSaveRevision = { value?: string };
 const serverAway = () => {
 	throw new Error(SERVER_AWAY);
 };
+/** As serverAway, but a request the caller stopped rejects as stopped. */
+const serverAwayUnless = (signal?: AbortSignal) => (error: unknown) => {
+	if (signal?.aborted) throw error;
+	return serverAway();
+};
+/** Error of going back to a version that was deleted or made room for newer ones. */
+export const VERSION_GONE = "This version is no longer kept";
+const KEEP_VERSION_WAIT_MS = 15_000;
 
 /** The stored projects' metadata and versions, without their timelines. */
 export async function fetchProjectSummaries(): Promise<ProjectSummary[]> {
@@ -116,6 +124,32 @@ export class DiskAdapter {
 	}
 	async list(): Promise<string[]> {
 		return (await this.summaries()).map((project) => project.metadata.id);
+	}
+	/** The earlier versions kept of a project, the latest first. */
+	async versions(id: string, signal?: AbortSignal): Promise<ProjectVersion[]> {
+		const response = await checked(await fetch(`${projectUrl(id)}/versions`, { cache: "no-store", signal }).catch(serverAwayUnless(signal)));
+		return (await response.json()).versions;
+	}
+	/** Keeps the stored project as a version. A copy that takes long never holds up what it is kept for. */
+	async keepVersion(id: string, value: { kind: VersionKind; label?: string }): Promise<{ version: ProjectVersion; made: boolean }> {
+		const kept = await (await checked(await fetch(`${projectUrl(id)}/versions`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify(value),
+			signal: AbortSignal.timeout(KEEP_VERSION_WAIT_MS),
+		}).catch(serverAway))).json();
+		if (!kept?.version?.id) throw new Error("the server did not say which version it kept");
+		return kept;
+	}
+	async openVersion(id: string, versionId: string): Promise<SerializedProject> {
+		const response = await fetch(`${projectUrl(id)}/versions/${encodeURIComponent(versionId)}`, { method: "POST" }).catch(serverAway);
+		if (response.status === 404) throw new Error(VERSION_GONE);
+		return (await checked(response)).json();
+	}
+	async deleteVersion(id: string, versionId: string): Promise<void> {
+		const response = await fetch(`${projectUrl(id)}/versions/${encodeURIComponent(versionId)}`, { method: "DELETE" }).catch(serverAway);
+		// Deleted already (in another tab): what was asked is so.
+		if (response.status !== 404) await checked(response);
 	}
 	async saveNavigation(id: string, value: ProjectNavigation): Promise<void> {
 		await this.queued(id, async () => {

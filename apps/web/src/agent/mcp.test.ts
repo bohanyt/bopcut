@@ -60,6 +60,23 @@ async function editorAnswers(result: Record<string, unknown>) {
 	return draft;
 }
 
+test("list_versions and save_version, over MCP and the CLI", async () => {
+	expect((await call("list_versions", { projectId: "demo" })).structuredContent).toEqual({ projectId: "demo", versions: [] });
+	const kept = (await call("save_version", { projectId: "demo", name: "Before the new intro" })).structuredContent;
+	expect(kept).toEqual({ projectId: "demo", made: true, version: { id: expect.any(String), at: expect.any(String), kind: "saved", label: "Before the new intro", seconds: 0, clips: 1 } });
+	expect((await call("list_versions", { projectId: "demo" })).structuredContent.versions).toEqual([kept.version]);
+	expect(await call("list_versions", { projectId: "nope" })).toMatchObject({ isError: true });
+	const cli = async (projectId: string, body?: unknown) => {
+		const response = await handleCli(new Request(`http://127.0.0.1:3000/api/agent/cli/versions?projectId=${projectId}`, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}), "versions", workspace);
+		return { status: response.status, body: await response.json() };
+	};
+	expect(await cli("demo")).toEqual({ status: 200, body: { projectId: "demo", versions: [kept.version] } });
+	// Nothing changed since: the same version, with its new name.
+	expect((await cli("demo", { name: "Take two" })).body).toMatchObject({ made: false, version: { id: kept.version.id, label: "Take two" } });
+	expect((await cli("nope", { name: "x" })).status).toBe(404);
+	await fs.rm(path.join(workspace, "projects", "demo", "versions"), { recursive: true, force: true });
+});
+
 test("initialize negotiates the protocol version and lists the tools, marking those that change a project", async () => {
 	const known = await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } });
 	expect(known.result).toMatchObject({ protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "bopcut" } });
@@ -87,7 +104,7 @@ test("initialize negotiates the protocol version and lists the tools, marking th
 	expect(await offered()).toEqual(all);
 	for (const name of optional) expect(MCP_TOOLS.find((tool) => tool.name === name)?.annotations.destructiveHint).toBe(true);
 	options = closedEditor;
-	const writers = ["add_to_brief", "propose_candidates", "set_script", "set_glossary", "plan_clean_takes", "submit_draft", "export_video", "get_frames", "reduce_noise", "remove_area", "convert_video", "join_recording", "apply_ops", "import_bundle", "cancel_job"];
+	const writers = ["add_to_brief", "propose_candidates", "set_script", "set_glossary", "plan_clean_takes", "submit_draft", "export_video", "get_frames", "save_version", "reduce_noise", "remove_area", "convert_video", "join_recording", "apply_ops", "import_bundle", "cancel_job"];
 	for (const tool of tools) {
 		expect(tool).toMatchObject({ inputSchema: { type: "object" }, annotations: { readOnlyHint: !writers.includes(tool.name) } });
 	}

@@ -113,6 +113,13 @@ const messageKeys = new Map<string, StaticMessageKey>([
 	["Some selected elements were not found in the scene", "timeline.compoundSelectionMissing"],
 	["These clips cannot be grouped without changing the layer order. Include the overlapping clips or select fewer clips.", "timeline.compoundLayerConflict"],
 	["Compound clip not found", "timeline.compoundNotFound"],
+	["This version is no longer kept", "versions.gone"],
+	["an export is running; restore the version once it is done", "versions.exportRunning"],
+	["another project was opened; nothing was restored", "versions.projectChanged"],
+	["the user kept dragging on the timeline; nothing was restored", "versions.dragging"],
+	["this version has no timeline", "versions.noTimeline"],
+	["restore-version must be the only op of its draft", "agentToast.draftDetails"],
+	["restore-version needs the id of a version (list_versions)", "agentToast.draftDetails"],
 ]);
 
 export function localizeErrorDetail(detail: string, t: ReturnType<typeof createTranslator>): string {

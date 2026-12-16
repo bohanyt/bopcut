@@ -26,6 +26,7 @@ import { findMedia, MAX_RESULTS } from "@/candidates/find-media";
 import { MAX_SCRIPT_BYTES, readProjectScript, writeProjectScript } from "./script-server";
 import { duplicateCodesError, scriptLines } from "./script-lines";
 import { listMixes } from "./mixes-server";
+import { projectVersions, saveProjectVersion } from "./versions-server";
 import { glossarySummary, readGlossary, writeGlossary } from "@/transcription/glossary-server";
 import { MAX_GLOSSARY_BYTES } from "@/transcription/glossary";
 
@@ -343,6 +344,23 @@ export const MCP_TOOLS = [
 			"Make one with the draft op mix; pass a sceneId to submit_draft or export_video to edit or export that Mix.",
 		inputSchema: { type: "object", properties: { projectId }, required: ["projectId"], additionalProperties: false },
 		annotations: readOnly,
+	},
+	{
+		name: "list_versions", title: "List earlier versions",
+		description: "The earlier versions kept of a project, the latest first: id, when (at), why (kind: draft is the project before an agent draft, export as it was exported, saved by the person or save_version, restore before another version was restored), label, length in seconds and clips. " +
+			"To go back to one, only when the person asked for it, send submit_draft with the op {op: \"restore-version\", id} alone.",
+		inputSchema: { type: "object", properties: { projectId }, required: ["projectId"], additionalProperties: false },
+		annotations: readOnly,
+	},
+	{
+		name: "save_version", title: "Save a version",
+		description: "Keeps the project as it is saved now as an earlier version that stays until the person deletes it, for example before a large rework. " +
+			"Drafts need none: the project is kept before each one.",
+		inputSchema: {
+			type: "object", additionalProperties: false, required: ["projectId"],
+			properties: { projectId, name: { type: "string", maxLength: 200, description: "Short name the person sees in Earlier versions, such as Before the new intro." } },
+		},
+		annotations: writesFiles,
 	},
 	{
 		name: "read_timeline", title: "Read the timeline",
@@ -847,6 +865,14 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 		case "list_mixes": {
 			const mixes = await listMixes(requireProject(args), signal);
 			return mixes ? structured({ value: mixes }) : failure("No such project.");
+		}
+		case "list_versions": {
+			const versions = await projectVersions(requireProject(args));
+			return versions ? structured({ value: versions }) : failure("No such project.");
+		}
+		case "save_version": {
+			const kept = await saveProjectVersion(requireProject(args), args.name);
+			return kept ? structured({ value: kept }) : failure("No such project.");
 		}
 		case "apply_ops": return structured(await applyTimelineOps(args, requireProject(args)));
 		case "read_changes": return structured(await readChanges(args, requireProject(args)));

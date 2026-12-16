@@ -90,6 +90,28 @@ export type ProjectNavigation = {
 	timelineViewState?: TTimelineViewState;
 };
 
+/**
+ * Why an earlier version was kept: before an agent's draft, after an export, because the person (or their
+ * agent) saved it, or before going back to another version.
+ */
+export type VersionKind = "draft" | "export" | "saved" | "restore";
+
+/** An earlier version of a project, as the list shows it (see services/storage/server/versions.ts). */
+export type ProjectVersion = {
+	id: string;
+	/** When it was kept (ISO). */
+	at: string;
+	kind: VersionKind;
+	/** The draft's label, the exported file, or the name it was saved under. */
+	label?: string;
+	/** The project's length, in the timeline's ticks. */
+	duration: number;
+	/** Clips in all its timelines. */
+	clips: number;
+	/** The stored project it is a copy of. */
+	revision: string;
+};
+
 export interface StorageConfig {
 	projectsDb: string;
 	mediaDb: string;
