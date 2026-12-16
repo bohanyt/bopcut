@@ -23,6 +23,7 @@ import { findTrackInSceneTracks } from "@/timeline/track-element-update";
 import { applyElementRetime, applyElementUpdates, type ElementUpdate } from "@/timeline/update-pipeline";
 import { applyRippleAdjustments, computeRippleAdjustments } from "@/ripple";
 import { type AttachFailure, attachFailure, reattached } from "@/attach/links";
+import { withNewController } from "@/attach/targets";
 import { followClipLinks } from "@/timeline/caption-link";
 import { type FineTrim, type FineTrimRefusal, type FineTrimResult, startFineTrim } from "@/timeline/fine-trim";
 import { scene3dOptions } from "@/commands/timeline/element/scene3d-options";
@@ -452,9 +453,20 @@ export class TimelineManager {
 		this.relinkElements("history.detach", tracks, reattached({ tracks, ids, time, space: space === "3d" }));
 	}
 
-	private relinkElements(label: "history.attach" | "history.detach", before: SceneTracks, after: SceneTracks): void {
+	/** Adds a controller in the middle of these clips and attaches them to it; it is selected then (one undo step). Null when none can be attached. */
+	attachToNewController({ elements, time = this.editor.playback.getCurrentTime() }: { elements: ElementRef[]; time?: MediaTime }): ElementRef | null {
+		const { tracks, space } = this.editor.scenes.getActiveScene();
+		const made = withNewController({
+			tracks, ids: this.withoutLocked(elements).map(({ elementId }) => elementId), time, space: space === "3d",
+			canvas: this.editor.project.getCanvasSize(), mediaAssets: this.editor.media.getAssets(), name: getBrowserTranslator()("shapes.controller"),
+		});
+		if (made) this.relinkElements("history.attach", tracks, made.tracks, [made.controller]);
+		return made?.controller ?? null;
+	}
+
+	private relinkElements(label: "history.attach" | "history.detach", before: SceneTracks, after: SceneTracks, selectedElements?: ElementRef[]): void {
 		if (after === before) return;
-		this.editor.command.named(label, () => this.editor.command.execute({ command: new TracksSnapshotCommand({ before, after, ripples: false }) }));
+		this.editor.command.named(label, () => this.editor.command.execute({ command: new TracksSnapshotCommand({ before, after, selectedElements, ripples: false }) }));
 	}
 
 	/** Moves the elements into a new nested scene and puts one compound clip in their place (one undo step). */

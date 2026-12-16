@@ -115,6 +115,7 @@ import {
 	SquareLock02Icon,
 	SquareUnlock02Icon,
 	GroupItemsIcon,
+	Link04Icon,
 	UngroupItemsIcon,
 	AudioWave01Icon,
 	Undo02Icon,
@@ -132,6 +133,8 @@ import { type CutWarning, cutWarnings } from "@/timeline/word-cuts";
 import type { SourceWord } from "@/media/words";
 import { requestAgentCheck } from "@/timeline/bookmarks/agent-check";
 import { reviewHeldIds } from "@/timeline/bookmarks/review";
+import { attachMenuItems } from "@/attach/components/attach-menu";
+import { clipLabel, followedClip } from "@/attach/targets";
 import { useSplitLayoutRequest } from "@/reframe/components/split-layout-dialog";
 import { useShotSplitPreview, useShotSplitRequest, type ShotCutMark } from "./shot-split-dialog";
 import { useTightenPausesPreview, useTightenPausesRequest } from "@/editing/components/tighten-pauses-dialog";
@@ -454,7 +457,9 @@ export const TimelineElement = memo(function TimelineElement({
 	const groupedLabel = element.groupId
 		? ungroupKey ? t("timeline.groupedWithKey", { key: ungroupKey }) : t("timeline.grouped")
 		: undefined;
-	const clipTitle = [offline ? t("timeline.mediaOfflineHint") : undefined, held ? t(held === "clip" ? "timeline.heldForReview" : "timeline.heldForReviewInside") : undefined, groupedLabel].filter(Boolean).join("\n") || undefined;
+	const followed = useFollowedName(element);
+	const attachedLabel = followed === null ? undefined : t("attach.toClip", { name: followed });
+	const clipTitle = [offline ? t("timeline.mediaOfflineHint") : undefined, held ? t(held === "clip" ? "timeline.heldForReview" : "timeline.heldForReviewInside") : undefined, groupedLabel, attachedLabel].filter(Boolean).join("\n") || undefined;
 	const renderContent = (
 		expandedContent: ReactNode,
 		expansionHeight: number,
@@ -494,6 +499,7 @@ export const TimelineElement = memo(function TimelineElement({
 			}}
 		>
 			{groupedLabel ? <GroupMark label={groupedLabel} locked={!!(element.locked || track.locked)} /> : null}
+			{attachedLabel ? <AttachedMark label={attachedLabel} locked={!!(element.locked || track.locked)} grouped={!!element.groupId} /> : null}
 			{elementKeyframes.length > 0 && elementWidth >= KEYFRAME_TOGGLE_MIN_WIDTH_PX ? (
 				// The keyframe lanes for touch and keyboard too (the menu needs a right click, U a selection).
 				<button
@@ -506,7 +512,7 @@ export const TimelineElement = memo(function TimelineElement({
 						"absolute top-0.5 z-20 flex size-4 items-center justify-center rounded-sm bg-black/40 text-white hover:bg-black/60",
 						"focus-visible:ring-primary focus-visible:ring-1 focus-visible:outline-none pointer-coarse:size-8",
 						isExpanded && "bg-primary/80 hover:bg-primary",
-						cornerSlots({ locked: !!(element.locked || track.locked), grouped: !!element.groupId }).keyframeToggle,
+						cornerSlots({ locked: !!(element.locked || track.locked), grouped: !!element.groupId, attached: attachedLabel !== undefined }).keyframeToggle,
 					)}
 					// Pressing it never starts a clip drag or a box selection.
 					onPointerDown={(event) => event.stopPropagation()}
@@ -911,6 +917,7 @@ function TimelineElementMenu({
 							{t("timeline.ungroup")}
 						</ContextMenuItem>
 					),
+					...attachMenuItems({ clips: isCurrentElementSelected ? selectedElements : [thisClip], tracks: editor.scenes.getActiveScene().tracks }),
 					isCurrentElementSelected && (
 						<ActionMenuItem key="compound" action="create-compound" icon={<HugeiconsIcon icon={LayerAddIcon} />}>
 							{t("timeline.createCompound")}
@@ -1497,12 +1504,13 @@ function keyframeSeconds(time: number, locale: string): string {
 const KEYFRAME_HIT_AREA = "touch-none before:absolute before:-inset-1 before:content-[''] pointer-coarse:before:-inset-2.5";
 
 /**
- * Where the marks in a clip's top-right corner sit, right to left: the lock mark, the group mark, then the
- * keyframe toggle, each in the first place the ones before it leave free.
+ * Where the marks in a clip's top-right corner sit, right to left: the lock mark, the group mark, the mark
+ * of an attached clip, then the keyframe toggle, each in the first place the ones before it leave free.
  */
-export function cornerSlots({ locked, grouped }: { locked: boolean; grouped: boolean }) {
-	const slots = ["right-1", "right-5", "right-9"] as const;
-	return { group: slots[locked ? 1 : 0], keyframeToggle: slots[(locked ? 1 : 0) + (grouped ? 1 : 0)] };
+export function cornerSlots({ locked, grouped, attached = false }: { locked: boolean; grouped: boolean; attached?: boolean }) {
+	const slots = ["right-1", "right-5", "right-9", "right-13"] as const;
+	const group = locked ? 1 : 0, link = group + (grouped ? 1 : 0);
+	return { group: slots[group], attached: slots[link], keyframeToggle: slots[link + (attached ? 1 : 0)] };
 }
 
 /**
@@ -1633,6 +1641,33 @@ export function GroupMark({ label, locked }: { label: string; locked: boolean })
 			role="img"
 		>
 			<HugeiconsIcon icon={GroupItemsIcon} className="size-3 text-white drop-shadow" />
+		</span>
+	);
+}
+
+/** The name of the clip this one is attached to; null for one that is not. Read again only when the scenes change, and only for an attached clip. */
+function useFollowedName(element: TimelineElementType): string | null {
+	const { scenes } = useEditor();
+	const isAttached = !!element.attachedTo;
+	const subscribe = useCallback((listener: () => void) => (isAttached ? scenes.subscribe(listener) : () => undefined), [scenes, isAttached]);
+	const getSnapshot = useCallback(() => {
+		const tracks = isAttached ? scenes.getActiveSceneOrNull()?.tracks : undefined;
+		const clip = tracks && followedClip(element, tracks, element.startTime);
+		return clip ? clipLabel(clip) : null;
+	}, [scenes, element, isAttached]);
+	return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
+/** The mark on an attached clip: a link, left of the lock and group marks. The clip it goes with has none. */
+export function AttachedMark({ label, locked, grouped }: { label: string; locked: boolean; grouped: boolean }) {
+	return (
+		<span
+			className={cn("pointer-events-none absolute top-1 z-10 leading-none", cornerSlots({ locked, grouped, attached: true }).attached)}
+			data-attached
+			aria-label={label}
+			role="img"
+		>
+			<HugeiconsIcon icon={Link04Icon} className="size-3 text-white drop-shadow" />
 		</span>
 	);
 }
