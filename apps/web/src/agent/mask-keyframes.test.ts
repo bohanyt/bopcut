@@ -1,6 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import type { SceneTracks, TScene, TimelineElement, VideoElement } from "@/timeline";
 import { createTranslator } from "@/i18n/translate";
+import type { Mask } from "@/masks/types";
 import { type MediaTime, TICKS_PER_SECOND } from "@/wasm";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
@@ -10,6 +11,7 @@ const { buildSceneSnapshot } = await import("./snapshot");
 const { changedClips } = await import("./applied-draft");
 const { maskChangeText, maskSettingName } = await import("./components/mask-change-text");
 const { maskAt } = await import("@/masks/at-time");
+const { drawnMasks } = await import("@/masks/modes");
 
 const T = (seconds: number) => Math.round(seconds * TICKS_PER_SECOND) as MediaTime;
 const scenes = (): TScene[] => [{
@@ -92,6 +94,41 @@ describe("keyframes on a mask in a draft", () => {
 		expect(String(run(before, set({ masks: [{ id: mask.id, type: "star" }] })).results[0].error)).toContain("is a rectangle, not a star");
 	});
 
+	test("a clip has several masks, each with what it does; two of one shape are named by their place", () => {
+		const hole = { type: "rectangle", mode: "subtract", params: { width: 0.2, height: 0.2 } };
+		const masks = [{ type: "rectangle", params: { width: 0.8, height: 0.8 } }, hole];
+		const keyframes = [{ path: "masks.1.params.centerX", time: 0, value: -1 }, { path: "masks.1.params.centerX", time: 1, value: 0 }];
+		const { scenes: after, results } = run(scenes(), add({ masks, keyframes }));
+		expect(results[0]).toMatchObject({ ok: true });
+		const [large, small] = shape(after).masks!;
+		expect([large.mode, small.mode]).toEqual(["add", "subtract"]);
+		expect(Object.keys(shape(after).animations!)).toEqual([`masks.${small.id}.params.centerX`]);
+		const listed = (list: TScene[]) => buildSceneSnapshot({ scenes: list, rootSceneId: "main", mediaName: new Map() }).tracks.flatMap((track) => track.elements).find((element) => element.agentId === "S")!.masks!;
+		expect(listed(after).map((mask: Mask) => [mask.id, mask.type, mask.mode])).toEqual([[large.id, "rectangle", "add"], [small.id, "rectangle", "subtract"]]);
+		expect(String(run(after, set({ keyframes: wipe })).results[0].error)).toContain(`the clip has 2 rectangle masks; name one by its id (rectangle ${large.id}, rectangle ${small.id}) or by its place in masks (masks.1.params.centerX)`);
+		expect(String(run(after, set({ keyframes: [{ ...wipe[0], path: "masks.2.params.centerX" }] })).results[0].error)).toContain("the clip has no mask 2");
+		// Kept by their ids they keep their modes and keyframes, in another order too.
+		const turned = shape(run(after, set({ masks: [{ id: small.id }, { id: large.id, mode: "intersect" }] })).scenes);
+		expect(turned.masks!.map(({ id, mode }) => [id, mode])).toEqual([[small.id, "subtract"], [large.id, "intersect"]]);
+		expect(Object.keys(turned.animations!)).toHaveLength(1);
+		expect(String(run(after, set({ masks: [{ id: small.id }, { id: small.id }] })).results[0].error)).toContain("is listed twice");
+		// One that shows its shape alone is stored as it always was.
+		expect(shape(run(after, set({ masks: [{ id: large.id }] })).scenes).masks![0]).not.toHaveProperty("mode");
+	});
+
+	test("a second mask an older project kept without a mode is still not drawn, and the snapshot says so", () => {
+		const before = run(scenes(), add()).scenes;
+		const element = shape(before);
+		const [first] = element.masks!;
+		element.masks = [first, { ...first, id: "old" }];
+		const shown = () => buildSceneSnapshot({ scenes: before, rootSceneId: "main", mediaName: new Map() }).tracks.flatMap((track) => track.elements).find(({ agentId }) => agentId === "S")!.masks!.map((mask: Mask) => mask.mode);
+		expect(shown()).toEqual(["add", "none"]);
+		expect(drawnMasks(element.masks).map(({ mask }) => mask.id)).toEqual([first.id]);
+		// Put first by an agent, the old one stays off, and the one that showed still shows.
+		const turned = shape(run(before, set({ masks: [{ id: "old" }, { id: first.id }] })).scenes);
+		expect(drawnMasks(turned.masks).map(({ mask, mode }) => [mask.id, mode])).toEqual([[first.id, "add"]]);
+	});
+
 	test("what changed names the mask and the setting as the Masks tab does", () => {
 		const t = createTranslator("en");
 		const lines = (before: TScene[], after: TScene[]) => changedClips({ before, after, mediaName: new Map() }).flatMap((clip) => clip.rows.map((row) => maskChangeText(row, t) ?? row.field));
@@ -99,6 +136,8 @@ describe("keyframes on a mask in a draft", () => {
 		const { id } = shape(before).masks![0];
 		expect(lines(before, run(before, set({ masks: [{ id, params: { width: 0.4, inverted: true } }] })).scenes)).toEqual(["Rectangle mask · Inverted: Off → On", "Rectangle mask · Width: 100 → 40"]);
 		expect(lines(before, run(before, set({ masks: [] })).scenes)).toEqual(["Rectangle mask: Deleted"]);
+		expect(lines(before, run(before, set({ masks: [{ id, mode: "subtract" }] })).scenes)).toEqual(["Rectangle mask · Mode: Add → Subtract"]);
+		expect(lines(before, run(before, set({ masks: [{ id }, { type: "ellipse", mode: "subtract" }] })).scenes)).toEqual(["Ellipse mask: Added"]);
 		expect(lines(before, run(before, set({ keyframes: wipe })).scenes)).toEqual(["keyframes.masks.rectangle.params.centerX"]);
 		expect(maskSettingName("masks.rectangle.params.centerX", t)).toBe("Rectangle mask · Position X");
 		expect(maskSettingName("opacity", t)).toBeNull();

@@ -6,7 +6,7 @@ import type { FrameItemDescriptor } from "./compositor/types";
 import { easeAlong, transitionMixOf, transitionProgress } from "./transition-mix";
 
 const layer = (textureId: string, opacity = 1): FrameItemDescriptor => ({
-	type: "layer", textureId, opacity, blendMode: "normal", effectPassGroups: [], mask: null,
+	type: "layer", textureId, opacity, blendMode: "normal", effectPassGroups: [], masks: [],
 	transform: { centerX: 0, centerY: 0, width: 10, height: 10, rotationDegrees: 0, flipX: false, flipY: false },
 });
 

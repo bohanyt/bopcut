@@ -124,7 +124,7 @@ test("zoomed icons, masks and strokes fit their backing surfaces without shrinki
 		// So is the mask: the compositor places it with the clip's transform.
 		expect(textures.find((texture) => texture.id.endsWith(":mask"))).toMatchObject({ width: 2160, height: 2160 });
 		expect(frame.items[0]).toMatchObject({
-			mask: { transform: { width: 17_280, height: 17_280, rotationDegrees: 45, flipX: true } },
+			masks: [{ transform: { width: 17_280, height: 17_280, rotationDegrees: 45, flipX: true } }],
 		});
 		expect(allocations).toEqual([{ width: 4096, height: 4096 }]);
 	}));

@@ -3,15 +3,19 @@
 import { buildMaskParamPath, parseMaskParamPath } from "@/animation/mask-param-channel";
 import { buildDefaultMaskInstance, getMaskDefinition, registerDefaultMasks } from "@/masks";
 import { maskKeyParams } from "@/masks/at-time";
-import type { Mask, MaskType } from "@/masks/types";
+import { MASK_MODES, maskMode } from "@/masks/modes";
+import type { Mask, MaskMode, MaskType } from "@/masks/types";
 import { getElementBounds } from "@/preview/element-bounds";
 import { MASKABLE_ELEMENT_TYPES, type TimelineElement } from "@/timeline";
 import { ZERO_MEDIA_TIME } from "@/wasm";
 import type { NamedPair } from "./effects";
 import type { AgentElement } from "./elements";
 
-/** One mask: by its shape (`type`), or by the `id` of one the clip has (a snapshot lists them), which keeps its settings and keyframes. */
-export type AgentMask = { type?: MaskType; id?: string; params?: Record<string, unknown> };
+/**
+ * One mask: by its shape (`type`), or by the `id` of one the clip has (a snapshot lists them), which keeps its
+ * settings and keyframes. `mode` says what it does to what the masks before it leave (masks/modes.ts).
+ */
+export type AgentMask = { type?: MaskType; id?: string; mode?: MaskMode; params?: Record<string, unknown> };
 
 const masksOf = (element: object): Mask[] => ("masks" in element && Array.isArray(element.masks) ? element.masks : []);
 const listed = (masks: readonly Mask[]) => masks.length ? masks.map(({ type, id }) => `${type} ${id}`).join(", ") : "none";
@@ -31,16 +35,15 @@ export function maskedSize(element: TimelineElement, canvas: { width: number; he
  * The editor's masks for `e.masks` on `element`: each shape's defaults (sized for the clip), or the
  * settings of the clip's own mask with that `id`, with the given params over them. A param the shape does
  * not have, a value of another kind, or one outside the param's range fails, so a typo is not silently ignored.
+ * Without a `mode` the clip's own mask keeps the one it has, and a new one adds its shape.
  */
 export function buildAgentMasks(e: Pick<AgentElement, "agent_id" | "name" | "masks">, element: { type: string }, elementSize?: { width: number; height: number }): Mask[] {
 	const label = e.agent_id ?? e.name;
 	if (!Array.isArray(e.masks)) throw new Error(`masks must be a list (${label})`);
 	if (!(MASKABLE_ELEMENT_TYPES as readonly string[]).includes(element.type)) throw new Error(`masks are for clips with a picture, not ${element.type === "effect" ? "an adjustment layer" : `${element.type} clips`} (${label})`);
-	// The preview and export apply only a clip's first mask (its Masks tab holds one), so a second would be dropped unseen.
-	if (e.masks.length > 1) {
-		throw new Error(`masks takes one mask, got ${e.masks.length} (${label}): a clip shows only its first; for another shape, add a copy of the clip with its own mask`);
-	}
 	registerDefaultMasks();
+	const { length } = e.masks;
+	const kept = new Set<string>();
 	return e.masks.map((mask, index) => {
 		const where = `masks[${index}] of ${label}`;
 		const own = mask?.id === undefined ? undefined : masksOf(element).find(({ id }) => id === mask.id);
@@ -50,7 +53,11 @@ export function buildAgentMasks(e: Pick<AgentElement, "agent_id" | "name" | "mas
 			throw new Error(`${where}: type must be one of ${MASK_TYPES.join(", ")}`);
 		}
 		if (own && own.type !== maskType) throw new Error(`${where}: ${own.id} is a ${own.type}, not a ${maskType}`);
-		const built = own ?? buildDefaultMaskInstance({ maskType, elementSize });
+		if (own && kept.has(own.id)) throw new Error(`${where}: ${own.type} ${own.id} is listed twice`);
+		if (own) kept.add(own.id);
+		if (mask.mode !== undefined && !MASK_MODES.includes(mask.mode)) throw new Error(`${where}: mode must be one of ${MASK_MODES.join(", ")}`);
+		const mode = mask.mode ?? (own ? maskMode(own, masksOf(element).indexOf(own)) : "add");
+		const { mode: _was, ...built } = own ?? buildDefaultMaskInstance({ maskType, elementSize });
 		const defaults = built.params as unknown as Record<string, unknown>;
 		type Definition = { min?: number; max?: number; displayMultiplier?: number; options?: { value: unknown }[] };
 		const definitions = new Map(getMaskDefinition(maskType).params.map((param) => [param.key as string, param as Definition]));
@@ -76,23 +83,25 @@ export function buildAgentMasks(e: Pick<AgentElement, "agent_id" | "name" | "mas
 			}
 			params[key] = value;
 		}
-		return { ...built, params } as unknown as Mask;
+		// A lone mask that shows its shape is stored as one always was.
+		return { ...built, ...((length > 1 || mode !== "add") && { mode }), params } as unknown as Mask;
 	});
 }
 
 /**
  * The path of a mask's setting as the timeline stores it. An agent may name the mask by its shape
- * (`masks.rectangle.params.centerX`), since a mask it just added has an id it cannot know. Throws for a
- * mask or a setting the clip does not have; any other path comes back as it is.
+ * (`masks.rectangle.params.centerX`), since a mask it just added has an id it cannot know, or by its place in
+ * the list (`masks.1.params.centerX`) when several have that shape. Throws for a mask or a setting the clip
+ * does not have; any other path comes back as it is.
  */
 export function agentMaskPath(element: TimelineElement, path: string): string {
 	const target = parseMaskParamPath({ propertyPath: path });
 	if (!target) return path;
 	const own = masksOf(element);
 	const same = own.filter((mask) => mask.type === target.maskId);
-	const mask = own.find((candidate) => candidate.id === target.maskId) ?? same[0];
+	const mask = own.find((candidate) => candidate.id === target.maskId) ?? (/^\d+$/.test(target.maskId) ? own[Number(target.maskId)] : same[0]);
 	if (!mask) throw new Error(`cannot animate ${path}: the clip has no mask ${target.maskId}; its masks: ${listed(own)}`);
-	if (same.length > 1) throw new Error(`cannot animate ${path}: the clip has ${same.length} ${target.maskId} masks; name one by its id: ${listed(same)}`);
+	if (same.length > 1) throw new Error(`cannot animate ${path}: the clip has ${same.length} ${target.maskId} masks; name one by its id (${listed(same)}) or by its place in masks (masks.${own.indexOf(same[1])}.params.${target.paramKey})`);
 	registerDefaultMasks();
 	const animatable = maskKeyParams(mask.type).map(({ key }) => key);
 	if (!animatable.includes(target.paramKey)) {

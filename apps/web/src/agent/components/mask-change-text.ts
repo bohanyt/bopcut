@@ -5,7 +5,8 @@ import type { useI18n } from "@/i18n/provider";
 import type { StaticMessageKey } from "@/i18n/translate";
 import { getMaskDefinition, registerDefaultMasks } from "@/masks";
 import { masksRegistry } from "@/masks/registry";
-import type { MaskType } from "@/masks/types";
+import { MASK_MODE_NAMES } from "@/masks/modes";
+import type { MaskMode, MaskType } from "@/masks/types";
 import type { ChangeRow } from "../applied-draft";
 
 type Translate = ReturnType<typeof useI18n>["t"];
@@ -50,6 +51,10 @@ export function maskSettingName(path: string, t: Translate): string | null {
 export function maskChangeText({ field, from, to }: ChangeRow, t: Translate): string | null {
 	if (!field.startsWith("masks.")) return null;
 	const target = parseMaskParamPath({ propertyPath: field });
+	if (!target && field.endsWith(".mode")) {
+		const [was, is] = [from, to].map((mode) => t(MASK_MODE_NAMES[mode as MaskMode]));
+		return `${maskNamed(field.slice("masks.".length, -".mode".length), t).label} · ${t("properties.maskMode")}: ${was} → ${is}`;
+	}
 	if (!target) {
 		const { label } = maskNamed(field.slice("masks.".length), t);
 		return `${label}: ${t(to === null || to === undefined ? "draftCard.deleted" : "draftCard.added")}`;

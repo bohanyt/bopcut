@@ -90,7 +90,7 @@ export type AgentElement = {
 	maintainPitch?: boolean;
 	/** With a speed ramp: silent where it does not play at normal speed. */
 	muteRamp?: boolean;
-	/** Clips with a picture, text and compound clips too: one mask, a shape and its params over the shape's defaults (a list of one: the editor applies a clip's first mask only). See agent/masks. */
+	/** Clips with a picture, text and compound clips too: each a shape and its params over the shape's defaults, and what it does to what the ones before it leave. See agent/masks. */
 	masks?: AgentMask[];
 	/** Video, image, text and graphic clips: the clip's own effects, the first applied first (see agent/effects). `effect` instead makes an adjustment layer. */
 	effects?: AgentEffect[];

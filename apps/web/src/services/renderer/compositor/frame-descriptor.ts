@@ -14,7 +14,7 @@ import { LottieNode } from "../nodes/lottie-node";
 import { CompoundNode } from "../nodes/compound-node";
 import { Space3dNode } from "../nodes/space3d-node";
 import { wasmCompositor } from "./wasm-compositor";
-import { areaQuad, boxQuad, clipMask, type ClipMask } from "./clip-mask";
+import { areaQuad, boxQuad, clipMasks, type ClipMasks } from "./clip-mask";
 import { compoundPicture, compoundPictureKey, identityKey } from "./compound-pictures";
 import { textOutputBounds, type PixelBounds } from "./text-bounds";
 import { mixTransitionItems } from "./transition-items";
@@ -168,7 +168,7 @@ async function collectNode({
 			opacity: 1,
 			blendMode: "normal",
 			effectPassGroups: [],
-			mask: null,
+			masks: [],
 		});
 		return;
 	}
@@ -230,7 +230,7 @@ async function collectNode({
 			opacity: 1,
 			blendMode: "normal",
 			effectPassGroups: framePasses([passes], textures),
-			mask: null,
+			masks: [],
 		});
 		return;
 	}
@@ -352,7 +352,7 @@ async function collectVisualSourceNode({
 		version: node instanceof GraphicNode ? node.sourceVersion : (node.resolved as ResolvedVisualSourceNodeState).sourceVersion,
 	});
 	const { masks, animations } = node.params;
-	const masked = clipMask({ masks, animations, localTime: node.resolved.localTime, renderer, path, frame: transform, textures });
+	const masked = clipMasks({ masks, animations, localTime: node.resolved.localTime, renderer, path, frame: transform, textures });
 
 	items.push({
 		type: "layer",
@@ -361,14 +361,14 @@ async function collectVisualSourceNode({
 		opacity: node.resolved.opacity,
 		blendMode: node.params.blendMode ?? "normal",
 		effectPassGroups: framePasses(node.resolved.effectPasses, textures),
-		mask: masked.mask,
+		masks: masked.masks,
 	});
-	pushOutline(items, masked, node.resolved.opacity);
+	pushOutlines(items, masked, node.resolved.opacity);
 }
 
-/** The outline fades with its clip (its own opacity keyframes and animation presets). */
-function pushOutline(items: FrameItemDescriptor[], { outline }: ClipMask, opacity: number): void {
-	if (outline) items.push({ ...outline, opacity });
+/** The outlines of a clip's masks fade with it (its own opacity keyframes and animation presets). */
+function pushOutlines(items: FrameItemDescriptor[], { outlines }: ClipMasks, opacity: number): void {
+	for (const outline of outlines) items.push({ ...outline, opacity });
 }
 
 /**
@@ -443,7 +443,7 @@ async function collectCompoundNode({
 		sourceHeight: renderer.height,
 	});
 	const { masks, animations } = node.params;
-	const masked = clipMask({ masks, animations, localTime: node.resolved.localTime, renderer, path, frame: transform, textures });
+	const masked = clipMasks({ masks, animations, localTime: node.resolved.localTime, renderer, path, frame: transform, textures });
 	items.push({
 		type: "layer",
 		textureId,
@@ -451,9 +451,9 @@ async function collectCompoundNode({
 		opacity: node.resolved.opacity,
 		blendMode: node.params.blendMode ?? "normal",
 		effectPassGroups: framePasses(node.resolved.effectPasses, textures),
-		mask: masked.mask,
+		masks: masked.masks,
 	});
-	pushOutline(items, masked, node.resolved.opacity);
+	pushOutlines(items, masked, node.resolved.opacity);
 }
 
 function collectTextNode({
@@ -478,7 +478,7 @@ function collectTextNode({
 	const { solid, localTime, opacity, measuredText } = node.resolved;
 	/** The text's masks, over the part of the output it is drawn on: they are placed on its box, which it can reach out of. */
 	const maskOver = (area: PixelBounds) =>
-		clipMask({
+		clipMasks({
 			masks: node.params.masks, animations: node.params.animations, localTime, renderer, path, area, textures,
 			frame: boxQuad(textBox({ rect: measuredText.visualRect, transform: node.resolved!.transform, canvas: renderer }), renderer),
 		});
@@ -494,11 +494,11 @@ function collectTextNode({
 		textures.set(textureId, { kind: "external", id: textureId, source: node.drawn.canvas, width, height, version: node.drawn.version });
 		const masked = maskOver({ x: 0, y: 0, width, height });
 		items.push({
-			type: "layer", textureId, opacity, blendMode: node.params.blendMode ?? "normal", mask: masked.mask,
+			type: "layer", textureId, opacity, blendMode: node.params.blendMode ?? "normal", masks: masked.masks,
 			transform: fullCanvasTransform(renderer),
 			effectPassGroups: framePasses(node.resolved.effectPasses, textures),
 		});
-		pushOutline(items, masked, opacity);
+		pushOutlines(items, masked, opacity);
 		return;
 	}
 	// The texture covers only the part of the output the text can draw on. An effect pass (a blur, a
@@ -548,9 +548,9 @@ function collectTextNode({
 		opacity,
 		blendMode: node.params.blendMode ?? "normal",
 		effectPassGroups: framePasses(node.resolved.effectPasses, textures),
-		mask: masked.mask,
+		masks: masked.masks,
 	});
-	pushOutline(items, masked, opacity);
+	pushOutlines(items, masked, opacity);
 }
 
 function computeVisualTransform({

@@ -14,7 +14,7 @@ import { wasmCompositor } from "./wasm-compositor";
 const layer = (opacity = 1): FrameDescriptor => ({
 	width: 1920, height: 1080, clear: { color: [0, 0, 0, 0] },
 	items: [{
-		type: "layer", textureId: "still", opacity, blendMode: "normal", effectPassGroups: [], mask: null,
+		type: "layer", textureId: "still", opacity, blendMode: "normal", effectPassGroups: [], masks: [],
 		transform: { centerX: 960, centerY: 540, width: 1920, height: 1080, rotationDegrees: 0, flipX: false, flipY: false },
 	}],
 });
