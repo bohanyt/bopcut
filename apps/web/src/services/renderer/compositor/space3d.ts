@@ -5,6 +5,7 @@ import { getGraphicDefinition } from "@/graphics";
 import { loadedModelTools } from "@/model3d/graphics";
 import type { SpaceBlend, SpaceModelObject, SpaceObject, SpacePicture, SpacePlace } from "@/model3d/space";
 import { nearness, type SceneCamera, sceneCamera, START_CAMERA, viewDepth } from "@/space3d/camera";
+import { lightsOf, type SceneGround, sceneGround, sceneLight, type SceneLights } from "@/space3d/lights";
 import { keptPicture, nextPictures } from "@/space3d/pictures";
 import { unitsPerPixel } from "@/space3d/units";
 import type { BlendMode } from "@/rendering";
@@ -30,16 +31,27 @@ type Collect = (options: {
 /** A shape, or what a 3D scene is seen and lit with. */
 const roleOf = (node: GraphicNode) => getGraphicDefinition({ definitionId: node.params.definitionId }).role;
 
+/** The clips of a role shown at this moment, from the top track down. */
+function shownAs(children: readonly AnyBaseNode[], role: NonNullable<ReturnType<typeof roleOf>>) {
+	return children.flatMap((node) => {
+		if (!(node instanceof GraphicNode) || !node.resolved?.place3d || roleOf(node) !== role) return [];
+		const { place3d: place, resolvedParams: params, opacity } = node.resolved;
+		return [{ place, params, opacity }];
+	}).reverse();
+}
+
 /** The camera clip that looks at this moment: the topmost one shown. */
 export function cameraNow(children: readonly AnyBaseNode[]): SceneCamera {
-	for (let index = children.length - 1; index >= 0; index--) {
-		const node = children[index];
-		if (!(node instanceof GraphicNode) || !node.resolved?.place3d) continue;
-		if (roleOf(node) !== "camera3d") continue;
-		const { place3d, resolvedParams } = node.resolved;
-		return sceneCamera(resolvedParams, { position: { x: place3d.x, y: place3d.y }, rotate: place3d.rotate }, place3d.z);
-	}
-	return START_CAMERA;
+	const [camera] = shownAs(children, "camera3d");
+	return camera ? sceneCamera(camera.params, { position: { x: camera.place.x, y: camera.place.y }, rotate: camera.place.rotate }, camera.place.z) : START_CAMERA;
+}
+
+/** The light clips that shine at this moment, and the ground: the topmost one shown. */
+export function litNow(children: readonly AnyBaseNode[]): { lights: SceneLights; ground: SceneGround | null } {
+	const at = ({ x, y, z }: ResolvedPlace3d) => ({ x, y, z });
+	const [floor] = shownAs(children, "ground3d");
+	const ground = floor ? sceneGround(floor.params, at(floor.place), floor.opacity) : null;
+	return { ground, lights: lightsOf(shownAs(children, "light3d").map(({ place, params, opacity }) => sceneLight(params, at(place), opacity)), ground) };
 }
 
 /** A text or shape is drawn larger the nearer it is, in whole steps, so it stays sharp in front of the camera. */
@@ -59,6 +71,7 @@ const BLENDS: ReadonlySet<BlendMode> = new Set<BlendMode>(["normal", "plus-light
 const blendOf = (mode: BlendMode | undefined): SpaceBlend => (mode && BLENDS.has(mode) ? (mode as SpaceBlend) : "normal");
 
 const placeOf = ({ x, y, z, rotate, rotateX, rotateY, faceCamera }: ResolvedPlace3d): SpacePlace => ({ x, y, z, rotate, rotateX, rotateY, faceCamera });
+const shadowOf = ({ castShadow, receiveShadow = true }: ResolvedPlace3d, casts: boolean) => ({ casts: castShadow ?? casts, receives: receiveShadow });
 
 /** What a clip drew, on its own flat canvas. */
 type Card = {
@@ -192,7 +205,7 @@ async function modelFinish({ node, id, size, uploads, collect }: {
 function cardObject(card: Card, uploads: Map<string, TextureUploadDescriptor>): SpaceObject {
 	const { id, items, textures, renderer, place, blend, fade } = card;
 	const [item] = items;
-	const base = { kind: "card" as const, place: placeOf(place), blend };
+	const base = { kind: "card" as const, place: placeOf(place), blend, ...shadowOf(place, false) };
 	// Canvas pixels for one pixel it was drawn at, where a card larger than the canvas is back at its size.
 	const across = (renderer.width / renderer.outputWidth) * place.grow;
 	const down = (renderer.height / renderer.outputHeight) * place.grow;
@@ -248,7 +261,7 @@ export async function collectSpace3d({ node, renderer, path, items, textures, si
 		if (child instanceof SpaceModelNode) {
 			const { model, state, seconds, opacity, transform } = child.resolved!;
 			layers.push({
-				kind: "model", id, model, state, seconds, place: placeOf(place), blend: blendOf(child.params.blendMode),
+				kind: "model", id, model, state, seconds, place: placeOf(place), ...shadowOf(place, true), blend: blendOf(child.params.blendMode),
 				scale: { x: transform.scaleX * place.grow, y: transform.scaleY * place.grow },
 				// A model goes into what comes next by fading: a transition's shader mixes flat pictures.
 				opacity: opacity * (mix ? 1 - nodeMixProgress(child) : 1),
@@ -283,11 +296,12 @@ export async function collectSpace3d({ node, renderer, path, items, textures, si
 	}
 
 	const tools = loadedModelTools();
-	if (layers.length > 0) {
+	const { lights, ground } = litNow(node.children);
+	if (layers.length > 0 || ground?.show === "color") {
 		if (!tools) throw new Error("The 3D code is not loaded");
 		signal?.throwIfAborted();
 		const objects = layers.map((layer): SpaceObject => ("items" in layer ? cardObject(layer, textures) : layer));
-		const scene = { objects, camera, canvas: { width: size.width, height: size.height }, width: size.outputWidth, height: size.outputHeight };
+		const scene = { objects, camera, lights, ground, canvas: { width: size.width, height: size.height }, width: size.outputWidth, height: size.outputHeight };
 		const key = tools.spaceKey(scene);
 		if (node.drawn?.key !== key) {
 			const before = node.drawn;

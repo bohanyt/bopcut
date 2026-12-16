@@ -116,8 +116,11 @@ export function ownMaterials(root: THREE.Object3D): void {
 	for (const [mesh, material] of prepared.get(root)?.original ?? []) mesh.material = material;
 }
 
-/** Puts the model's meshes on flat or toon light, or back on their own materials, for `state`. */
-export function applyShading(root: THREE.Object3D, state: Model3dState): void {
+/**
+ * Puts the model's meshes on flat or toon light, or back on their own materials, for `state`. The light's
+ * color counts `strength` times.
+ */
+export function applyShading(root: THREE.Object3D, state: Model3dState, strength = 1): void {
 	if (state.shading === "file") return ownMaterials(root);
 	let made = prepared.get(root);
 	if (!made) prepared.set(root, made = { original: new Map() });
@@ -125,7 +128,7 @@ export function applyShading(root: THREE.Object3D, state: Model3dState): void {
 	let copyOf: (material: THREE.Material) => THREE.MeshBasicMaterial;
 	if (state.shading === "toon") {
 		const toon = made.toon ??= { uniforms: toonUniforms(), byMaterial: new Map() };
-		setToonUniforms(toon.uniforms, state);
+		setToonUniforms(toon.uniforms, state, strength);
 		copies = toon.byMaterial;
 		copyOf = (material) => toonCopy(material, toon.uniforms);
 	} else {
@@ -145,7 +148,7 @@ export function applyShading(root: THREE.Object3D, state: Model3dState): void {
 		// The tint and the lights' colors are sRGB values used as they are (the shader works in sRGB).
 		uniforms.flatTint.value.set(...srgbOf(state.flat.tint));
 		uniforms.flatTintAmount.value = state.flat.tintAmount;
-		uniforms.flatLightColor.value.set(...srgbOf(state.lightColor));
+		uniforms.flatLightColor.value.set(...srgbOf(state.lightColor)).multiplyScalar(strength);
 		uniforms.flatAmbientColor.value.set(...srgbOf(state.ambient.color));
 		copies = flat.byMaterial;
 		copyOf = (material) => flatCopy(material, uniforms);

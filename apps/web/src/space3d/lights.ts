@@ -1,0 +1,198 @@
+// The lights and the ground of a 3D scene: clips on the scene's own timeline that draw no picture. A clip's
+// own position (transform.positionX, Y and Z, canvas pixels) is where the light shines from, or how high
+// the ground lies, and its opacity fades it.
+import type { ParamDefinition, ParamValues } from "@/params";
+import { CANVAS_UNITS } from "./units";
+
+/** The graphics a light clip and a ground clip are. */
+export const LIGHT_3D_ID = "light3d";
+export const GROUND_3D_ID = "ground3d";
+
+const AIMED: ParamDefinition["dependencies"] = [{ param: "lightKind", notEquals: "point" }, { param: "lightKind", notEquals: "ambient" }];
+const SPOT: ParamDefinition["dependencies"] = [{ param: "lightKind", equals: "spot" }];
+const SHADOW: ParamDefinition["dependencies"] = [{ param: "lightKind", notEquals: "ambient" }, { param: "lightShadow", equals: true }];
+
+export const LIGHT_3D_PARAMS: ParamDefinition[] = [
+	{
+		key: "lightKind",
+		labelKey: "params.lightKind",
+		type: "select",
+		default: "directional",
+		keyframable: false,
+		options: [
+			{ value: "directional", labelKey: "params.lightDirectional" },
+			{ value: "point", labelKey: "params.lightPoint" },
+			{ value: "spot", labelKey: "params.lightSpot" },
+			{ value: "ambient", labelKey: "params.ambientIntensity" },
+		],
+	},
+	{ key: "lightColor", labelKey: "params.lightColor", type: "color", default: "#ffffff" },
+	{ key: "lightIntensity", labelKey: "params.lightIntensity", type: "number", default: 2, min: 0, max: 100, step: 0.1, slider: { max: 10, detent: 2 } },
+	{ key: "lightTargetX", labelKey: "params.lightTargetX", type: "number", default: 0, min: -100_000, max: 100_000, step: 1, scrubPerPixel: 2, dependencies: AIMED },
+	{ key: "lightTargetY", labelKey: "params.lightTargetY", type: "number", default: 0, min: -100_000, max: 100_000, step: 1, scrubPerPixel: 2, dependencies: AIMED },
+	{ key: "lightTargetZ", labelKey: "params.lightTargetZ", type: "number", default: 0, min: -100_000, max: 100_000, step: 1, scrubPerPixel: 2, dependencies: AIMED },
+	{ key: "lightAngle", labelKey: "params.lightAngle", type: "number", default: 45, min: 1, max: 160, step: 1, slider: { max: 120, detent: 45 }, dependencies: SPOT },
+	{ key: "lightEdge", labelKey: "params.lightEdge", type: "number", default: 0.3, min: 0, max: 1, step: 0.01, slider: {}, dependencies: SPOT },
+	{ key: "lightShadow", labelKey: "params.lightShadow", type: "boolean", default: false, keyframable: false, dependencies: [{ param: "lightKind", notEquals: "ambient" }] },
+	{ key: "shadowOpacity", labelKey: "params.modelShadowOpacity", type: "number", default: 0.5, min: 0, max: 1, step: 0.01, slider: {}, dependencies: SHADOW },
+	{ key: "shadowSoftness", labelKey: "params.modelShadowSoftness", type: "number", default: 6, min: 0, max: 200, step: 1, slider: { max: 60 }, dependencies: SHADOW },
+];
+
+export const GROUND_3D_PARAMS: ParamDefinition[] = [
+	{
+		key: "groundShow",
+		labelKey: "params.groundShow",
+		type: "select",
+		default: "shadow",
+		keyframable: false,
+		options: [
+			{ value: "shadow", labelKey: "params.groundShowShadow" },
+			{ value: "color", labelKey: "params.groundShowColor" },
+		],
+	},
+	{ key: "groundColor", labelKey: "params.groundColor", type: "color", default: "#e6e8ec", dependencies: [{ param: "groundShow", equals: "color" }] },
+	{ key: "groundSize", labelKey: "params.groundSize", type: "number", default: 8000, min: 10, max: 100_000, step: 10, slider: { min: 100, max: 20_000, curve: "quadratic" }, dependencies: [{ param: "groundShow", equals: "color" }] },
+	{ key: "groundShadowColor", labelKey: "params.modelShadowColor", type: "color", default: "#000000", dependencies: [{ param: "groundShow", equals: "shadow" }] },
+];
+
+/** A point of the scene: canvas pixels from the middle of the canvas, y down, z toward the viewer. */
+export type ScenePoint = { x: number; y: number; z: number };
+
+export type SceneLight = {
+	kind: "directional" | "point" | "spot";
+	color: string;
+	/**
+	 * How strong it is. A point or spot light is as strong as a directional one of this strength at one
+	 * canvas height from it; at half of that it is four times as strong.
+	 */
+	strength: number;
+	from: ScenePoint;
+	/** What a directional or spot light shines at. */
+	target: ScenePoint;
+	/** A spot light's cone from side to side, in degrees, and how much of it is a soft edge (0 to 1). */
+	angle: number;
+	edge: number;
+	/** How dark its shadows are (0 to 1) and how soft, in canvas pixels; null when it casts none. */
+	shadow: { opacity: number; softness: number } | null;
+};
+/** Light that reaches every side alike. */
+export type SceneAmbient = { color: string; strength: number };
+/** What lights a frame, from the top track down. */
+export type SceneLights = { lights: SceneLight[]; ambient: SceneAmbient[] };
+
+export type SceneGround = {
+	/** Its middle; it is flat. */
+	at: ScenePoint;
+	/** Only the shadows that fall on it, or a surface of `color` that the lights light too. */
+	show: "shadow" | "color";
+	color: string;
+	shadowColor: string;
+	/** Canvas pixels from its middle to its edge, which fades out. */
+	size: number;
+	opacity: number;
+};
+
+/** More lights than this at one moment are left out, and shadows of more than this many: each is drawn from its light. */
+export const MOST_LIGHTS = 16;
+export const MOST_SHADOWS = 3;
+
+function reader(params: ParamValues) {
+	return {
+		number(key: string, fallback: number, min = -Infinity, max = Infinity) {
+			const n = params[key];
+			return Math.max(min, Math.min(max, typeof n === "number" && Number.isFinite(n) ? n : fallback));
+		},
+		color(key: string, fallback: string) {
+			const hex = params[key];
+			// With an alpha (the color picker's opacity) the color counts without it.
+			return typeof hex === "string" && /^#(?:[0-9a-f]{6}|[0-9a-f]{8})$/i.test(hex) ? hex.slice(0, 7) : fallback;
+		},
+	};
+}
+
+/** A light clip's settings at a moment, with its keyframes applied already; `opacity` is the clip's. */
+export function sceneLight(params: ParamValues, from: ScenePoint, opacity: number): SceneLight | ({ kind: "ambient" } & SceneAmbient) {
+	const { number, color } = reader(params);
+	const shared = { color: color("lightColor", "#ffffff"), strength: number("lightIntensity", 2, 0) * opacity };
+	const kind = params.lightKind;
+	if (kind === "ambient") return { kind, ...shared };
+	return {
+		kind: kind === "point" || kind === "spot" ? kind : "directional", ...shared, from,
+		target: { x: number("lightTargetX", 0), y: number("lightTargetY", 0), z: number("lightTargetZ", 0) },
+		angle: number("lightAngle", 45, 1, 160), edge: number("lightEdge", 0.3, 0, 1),
+		shadow: params.lightShadow === true ? { opacity: number("shadowOpacity", 0.5, 0, 1), softness: number("shadowSoftness", 6, 0, 200) } : null,
+	};
+}
+
+/** A ground clip's settings at a moment, with its keyframes applied already. */
+export function sceneGround(params: ParamValues, at: ScenePoint, opacity: number): SceneGround {
+	const { number, color } = reader(params);
+	return {
+		at, opacity, show: params.groundShow === "color" ? "color" : "shadow",
+		color: color("groundColor", "#e6e8ec"), shadowColor: color("groundShadowColor", "#000000"),
+		size: number("groundSize", 8000, 10),
+	};
+}
+
+/** The light a 3D clip starts with, for a moment of the scene without a light of its own. Only its direction counts. */
+const START_LIGHT: SceneLight = { kind: "directional", color: "#ffffff", strength: 2, from: { x: 3, y: -4, z: 5 }, target: { x: 0, y: 0, z: 0 }, angle: 45, edge: 0.3, shadow: null };
+const START_AMBIENT: SceneAmbient = { color: "#ffffff", strength: 0.5 };
+
+/**
+ * What lights a frame: the light clips shown then, from the top track down. Without an ambient one it has the
+ * ambient light a 3D clip starts with, and without any other its light, which casts a shadow once there is a
+ * ground for it.
+ */
+export function lightsOf(clips: readonly ReturnType<typeof sceneLight>[], ground: SceneGround | null): SceneLights {
+	const ambient = clips.flatMap((clip) => (clip.kind === "ambient" ? [{ color: clip.color, strength: clip.strength }] : []));
+	const lights = clips.filter((clip): clip is SceneLight => clip.kind !== "ambient").slice(0, MOST_LIGHTS);
+	let shadows = 0;
+	return {
+		lights: lights.length === 0
+			? [ground ? { ...START_LIGHT, shadow: { opacity: 0.5, softness: 6 } } : START_LIGHT]
+			: lights.map((light) => (light.shadow && ++shadows > MOST_SHADOWS ? { ...light, shadow: null } : light)),
+		ambient: ambient.length ? ambient : [START_AMBIENT],
+	};
+}
+
+/** Which way a light is from what it lights, one unit long (x to the right, y up, z toward the viewer). */
+export function towardLight(from: ScenePoint, target: ScenePoint): [number, number, number] {
+	const [x, y, z] = [from.x - target.x, target.y - from.y, from.z - target.z];
+	const length = Math.hypot(x, y, z);
+	// A light at its own target shines as the starting one.
+	return length > 1e-9 ? [x / length, y / length, z / length] : towardLight(START_LIGHT.from, START_LIGHT.target);
+}
+
+/** How strong a point or spot light still is at a point of the scene, next to its strength at one canvas height. */
+export function reaches({ kind, from, target, angle, edge }: SceneLight, at: ScenePoint, canvasHeight: number): number {
+	if (kind === "directional") return 1;
+	const distance = Math.hypot(at.x - from.x, at.y - from.y, at.z - from.z) / Math.max(1, canvasHeight);
+	const near = 1 / Math.max(distance * distance, 0.01 / (CANVAS_UNITS * CANVAS_UNITS));
+	if (kind === "point") return near;
+	const [a, b] = [towardLight(from, target), towardLight(from, at)];
+	const cosine = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+	const half = (angle * Math.PI) / 360;
+	const [outside, inside] = [Math.cos(half), Math.cos(half * (1 - edge))];
+	const t = outside === inside ? Number(cosine >= inside) : Math.max(0, Math.min(1, (cosine - outside) / (inside - outside)));
+	return near * t * t * (3 - 2 * t);
+}
+
+/**
+ * The one light that flat and toon shading work from, for a model at `at`: the topmost directional light,
+ * else the topmost other one as it reaches the model. `strength` is 1 for a light as strong as the starting one.
+ */
+export function shadingLight({ lights, ambient }: SceneLights, at: ScenePoint, canvasHeight: number): { direction: [number, number, number]; color: string; strength: number; ambient: string } {
+	const light = lights.find(({ kind }) => kind === "directional") ?? lights[0];
+	return {
+		direction: towardLight(light.from, light.kind === "directional" ? light.target : at), color: light.color,
+		strength: (light.strength * reaches(light, at, canvasHeight)) / START_LIGHT.strength, ambient: ambient[0].color,
+	};
+}
+
+/** Where a new light or ground clip goes: a light shines as the starting one does, the ground is under a model fitted to the frame. */
+export function startPlace(definitionId: string, canvas: { width: number; height: number }): ParamValues {
+	const { width, height } = canvas;
+	if (definitionId === LIGHT_3D_ID) return { "transform.positionX": Math.round(height * 0.6), "transform.positionY": Math.round(height * -0.8), "transform.positionZ": height };
+	if (definitionId === GROUND_3D_ID) return { "transform.positionY": Math.ceil(Math.min(width, height) / CANVAS_UNITS) };
+	return {};
+}

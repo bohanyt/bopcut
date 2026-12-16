@@ -27,13 +27,13 @@ export function toonUniforms(): ToonUniforms {
 /** Half the width of the soft edge between two bands, in n·l (never 0, so smoothstep stays defined). */
 const halfSoft = (toon: Model3dState["toon"]) => Math.max(1e-4, (toon.softness * 0.5) / toon.steps);
 
-export function setToonUniforms(uniforms: ToonUniforms, state: Model3dState): void {
+export function setToonUniforms(uniforms: ToonUniforms, state: Model3dState, strength = 1): void {
 	uniforms.toonLightDir.value.set(...state.light).normalize();
 	uniforms.toonSteps.value = state.toon.steps;
 	uniforms.toonHalfSoft.value = halfSoft(state.toon);
 	uniforms.toonShade.value.set(...srgbOf(state.toon.shade));
 	uniforms.toonHighlight.value = state.toon.highlight;
-	uniforms.toonLightColor.value.set(...srgbOf(state.lightColor));
+	uniforms.toonLightColor.value.set(...srgbOf(state.lightColor)).multiplyScalar(strength);
 }
 
 const smoothstep = (edge0: number, edge1: number, x: number) => {

@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { AnimationClip, Bone, BoxGeometry, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial, Skeleton, SkinnedMesh, Uint16BufferAttribute, VectorKeyframeTrack } from "three";
 import { START_CAMERA } from "@/space3d/camera";
+import { lightsOf, sceneGround, sceneLight } from "@/space3d/lights";
+import type { ParamValues } from "@/params";
 import { modelCopy, poseModel, prepareModel } from "./render";
 import { spaceKey, type SpaceModelObject, type SpaceObject, type SpaceScene } from "./space";
 import { model3dState } from "./state";
@@ -68,23 +70,27 @@ describe("one model shown by several clips of a 3D scene", () => {
 describe("when a 3D scene is drawn again", () => {
 	const place = { x: 0, y: 0, z: 0, rotate: 0, rotateX: 0, rotateY: 0, faceCamera: false };
 	const canvas = {} as OffscreenCanvas;
-	const card = (more: object = {}): SpaceObject => ({ kind: "card", place, opacity: 1, blend: "normal", picture: { id: "a", version: "1", canvas }, rect: { x: 0, y: 0, width: 10, height: 10 }, ...more });
-	const scene = (objects: SpaceObject[], more: Partial<SpaceScene> = {}): SpaceScene => ({ objects, camera: START_CAMERA, canvas: { width: 100, height: 100 }, width: 100, height: 100, ...more });
+	const card = (more: object = {}): SpaceObject => ({ kind: "card", place, opacity: 1, blend: "normal", casts: false, receives: true, picture: { id: "a", version: "1", canvas }, rect: { x: 0, y: 0, width: 10, height: 10 }, ...more });
+	const scene = (objects: SpaceObject[], more: Partial<SpaceScene> = {}): SpaceScene => ({ objects, camera: START_CAMERA, lights: lightsOf([], null), ground: null, canvas: { width: 100, height: 100 }, width: 100, height: 100, ...more });
+	const light = (params: ParamValues) => lightsOf([sceneLight(params, { x: 0, y: 0, z: 0 }, 1)], null);
 
-	test("only when something in it, its camera or its size changed", () => {
+	test("only when something in it, its camera, its light, its ground or its size changed", () => {
 		const key = spaceKey(scene([card()]));
 		expect(spaceKey(scene([card()]))).toBe(key);
 		for (const other of [
 			scene([card({ place: { ...place, z: 5 } })]), scene([card({ opacity: 0.5 })]), scene([card({ picture: { id: "a", version: "2", canvas } })]),
+			scene([card({ casts: true })]), scene([card({ receives: false })]),
+			scene([card()], { lights: light({}) }), scene([card()], { ground: sceneGround({}, { x: 0, y: 0, z: 0 }, 1) }),
 			scene([card()], { camera: { ...START_CAMERA, orbit: 1 } }), scene([card()], { width: 50, height: 50 }), scene([card(), card()]),
 		]) expect(spaceKey(other)).not.toBe(key);
+		expect(spaceKey(scene([card()], { lights: light({ lightColor: "#ff0000" }) }))).not.toBe(spaceKey(scene([card()], { lights: light({}) })));
 	});
 
 	test("a model's moment counts while its animation plays, and not where it has none", () => {
 		const { model } = figure();
 		const still = prepareModel(new Group().add(new Mesh(new BoxGeometry())));
 		const at = (shown: typeof model, seconds: number, params = {}) =>
-			spaceKey(scene([{ kind: "model", id: "m", place, opacity: 1, blend: "normal", model: shown, state: model3dState(params), seconds, scale: { x: 1, y: 1 } } as SpaceModelObject]));
+			spaceKey(scene([{ kind: "model", id: "m", place, opacity: 1, blend: "normal", casts: true, receives: true, model: shown, state: model3dState(params), seconds, scale: { x: 1, y: 1 } } as SpaceModelObject]));
 		expect(at(model, 1)).not.toBe(at(model, 2));
 		expect(at(still, 1)).toBe(at(still, 2));
 		expect(at(model, 1)).not.toBe(at(still, 1));

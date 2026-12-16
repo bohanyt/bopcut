@@ -3,8 +3,9 @@
 // A card is drawn twice. Its solid pixels go with the models, with depth, so cards and models that cross cut
 // into each other; its see-through ones (soft edges, shadows, a fade) are blended after that.
 import * as THREE from "three";
+import { fadedShadow } from "./space-lights";
 
-/** What a card shows. Its colors are used as they are: a card takes no light. */
+/** What a card shows. Its colors are used as they are: a card takes no light, only shadows. */
 export type SpacePicture = {
 	/** Its texture is kept under this name from frame to frame. */
 	id: string;
@@ -34,6 +35,8 @@ export type SpaceCard3d = {
 	holder: THREE.Group;
 	solid: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
 	soft: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+	/** Casts the card's shadow, in its own shape; it is not drawn itself. */
+	caster: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
 	uniforms: Uniforms;
 	/** For a model drawn on its own: what its depth is read from. */
 	depth?: THREE.WebGLRenderTarget;
@@ -49,13 +52,71 @@ const KEEP_RENDERS = 8;
 
 const VERTEX = `
 varying vec2 vUv;
+#ifdef SHADED
+	#include <common>
+	#include <shadowmap_pars_vertex>
+	varying vec3 vFacing;
+	varying vec3 vCardView;
+#endif
 void main() {
 	vUv = uv;
+	#ifdef SHADED
+		vec4 worldPosition = modelMatrix * vec4( position, 1.0 );
+		vec4 mvPosition = viewMatrix * worldPosition;
+		vec3 transformedNormal = normalize( normalMatrix * normal );
+		// A card has two sides: the one that is seen.
+		if ( dot( transformedNormal, mvPosition.xyz ) > 0.0 ) transformedNormal = - transformedNormal;
+		vFacing = transformedNormal;
+		vCardView = mvPosition.xyz;
+		#include <shadowmap_vertex>
+	#endif
 	#ifdef SCREEN
 		gl_Position = vec4( position.xy * 2.0, 0.0, 1.0 );
 	#else
 		gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 );
 	#endif
+}`;
+
+/** How much light is left where shadows fall on the side of a card that is seen (0 to 1). */
+const SHADE = `
+#include <common>
+#include <bsdfs>
+#include <lights_pars_begin>
+#include <shadowmap_pars_fragment>
+varying vec3 vFacing;
+varying vec3 vCardView;
+float shade() {
+	float light = 1.0;
+	#ifdef USE_SHADOWMAP
+		#if NUM_DIR_LIGHT_SHADOWS > 0
+			DirectionalLightShadow sun;
+			#pragma unroll_loop_start
+			for ( int i = 0; i < NUM_DIR_LIGHT_SHADOWS; i ++ ) {
+				sun = directionalLightShadows[ i ];
+				light *= max( step( dot( vFacing, directionalLights[ i ].direction ), 0.0 ), getShadow( directionalShadowMap[ i ], sun.shadowMapSize, sun.shadowIntensity, sun.shadowBias, sun.shadowRadius, vDirectionalShadowCoord[ i ] ) );
+			}
+			#pragma unroll_loop_end
+		#endif
+		#if NUM_SPOT_LIGHT_SHADOWS > 0
+			SpotLightShadow spot;
+			#pragma unroll_loop_start
+			for ( int i = 0; i < NUM_SPOT_LIGHT_SHADOWS; i ++ ) {
+				spot = spotLightShadows[ i ];
+				light *= max( step( dot( vFacing, spotLights[ i ].position - vCardView ), 0.0 ), getShadow( spotShadowMap[ i ], spot.shadowMapSize, spot.shadowIntensity, spot.shadowBias, spot.shadowRadius, vSpotLightCoord[ i ] ) );
+			}
+			#pragma unroll_loop_end
+		#endif
+		#if NUM_POINT_LIGHT_SHADOWS > 0
+			PointLightShadow lamp;
+			#pragma unroll_loop_start
+			for ( int i = 0; i < NUM_POINT_LIGHT_SHADOWS; i ++ ) {
+				lamp = pointLightShadows[ i ];
+				light *= max( step( dot( vFacing, pointLights[ i ].position - vCardView ), 0.0 ), getPointShadow( pointShadowMap[ i ], lamp.shadowMapSize, lamp.shadowIntensity, lamp.shadowBias, lamp.shadowRadius, vPointShadowCoord[ i ], lamp.shadowCameraNear, lamp.shadowCameraFar ) );
+			}
+			#pragma unroll_loop_end
+		#endif
+	#endif
+	return light;
 }`;
 
 const FRAGMENT = `
@@ -65,6 +126,9 @@ uniform float opacity;
 uniform sampler2D depthPicture;
 uniform float restDepth;
 varying vec2 vUv;
+#ifdef SHADED
+	${SHADE}
+#endif
 void main() {
 	vec4 color = texture2D( picture, vUv );
 	#ifdef MATTE
@@ -73,12 +137,17 @@ void main() {
 		color.rgb = min( color.rgb, vec3( color.a ) );
 	#endif
 	color *= opacity;
-	#ifdef SOLID
+	#ifdef CASTER
+		${fadedShadow("color.a")}
+	#elif defined( SOLID )
 		if ( color.a < ${SOLID_ALPHA} ) discard;
 	#elif defined( BLENDED )
 		if ( color.a <= 0.0 ) discard;
 	#else
 		if ( color.a <= 0.0 || color.a >= ${SOLID_ALPHA} ) discard;
+	#endif
+	#ifdef SHADED
+		color.rgb *= shade();
 	#endif
 	gl_FragColor = color;
 	#ifdef SCREEN
@@ -93,7 +162,7 @@ void main() {
 }`;
 
 function material(uniforms: Uniforms, defines: Record<string, string>): THREE.ShaderMaterial {
-	const made = new THREE.ShaderMaterial({ uniforms, vertexShader: VERTEX, fragmentShader: FRAGMENT, defines, side: THREE.DoubleSide });
+	const made = new THREE.ShaderMaterial({ uniforms, vertexShader: VERTEX, fragmentShader: FRAGMENT, defines, side: THREE.DoubleSide, lights: "SHADED" in defines });
 	made.toneMapped = false;
 	return made;
 }
@@ -136,33 +205,42 @@ export function beginCards(): void {
  * The card that shows `picture`, kept from the last render when there is one. With `screen` it covers the
  * whole picture instead of standing in the scene.
  */
-export function spaceCard({ picture, opacity, blend, order, screen = false, anisotropy = 1 }: {
+export function spaceCard({ picture, opacity, blend, order, screen = false, anisotropy = 1, shaded = false }: {
 	picture: SpacePicture; opacity: number; blend: SpaceBlend;
 	/** Its place among the cards from the bottom track up: it settles which of two in the same plane is in front. */
 	order: number;
 	screen?: boolean; anisotropy?: number;
+	/** Shadows fall on it. */
+	shaded?: boolean;
 }): SpaceCard3d {
 	const matte = picture.overWhite !== undefined;
 	// A card that changes kind is another one.
-	const key = `${picture.id}|${screen ? "screen" : "plane"}|${matte ? "matte" : "straight"}|${blend === "normal" ? "normal" : "blended"}`;
+	const key = `${picture.id}|${screen ? "screen" : "plane"}|${matte ? "matte" : "straight"}|${blend === "normal" ? "normal" : "blended"}|${shaded ? "shaded" : "plain"}`;
 	let card = cards.get(key);
 	if (!card) {
 		plane ??= new THREE.PlaneGeometry(1, 1);
 		const uniforms: Uniforms = {
+			...(shaded && THREE.UniformsUtils.clone(THREE.UniformsLib.lights)),
 			picture: { value: texture(!screen, anisotropy) }, overWhite: { value: matte ? texture(!screen, anisotropy) : null },
 			opacity: { value: 1 }, depthPicture: { value: null }, restDepth: { value: 1 },
 		};
-		const defines = { ...(screen && { SCREEN: "" }), ...(matte && { MATTE: "" }) };
+		const shape = { ...(screen && { SCREEN: "" }), ...(matte && { MATTE: "" }) };
+		const defines = { ...shape, ...(shaded && { SHADED: "" }) };
 		const solid = new THREE.Mesh(plane, material(uniforms, { ...defines, SOLID: "" }));
 		solid.material.blending = THREE.NoBlending;
 		const soft = new THREE.Mesh(plane, material(uniforms, { ...defines, ...(blend !== "normal" && { BLENDED: "" }) }));
+		const caster = new THREE.Mesh(plane, material(uniforms, { ...shape, CASTER: "" }));
+		caster.customDepthMaterial = caster.customDistanceMaterial = caster.material;
+		caster.castShadow = true;
+		caster.visible = false;
+		solid.receiveShadow = soft.receiveShadow = shaded;
 		soft.material.transparent = true;
 		soft.material.depthWrite = false;
 		soft.material.blending = THREE.CustomBlending;
 		for (const mesh of [solid, soft]) mesh.frustumCulled = !screen;
 		const holder = new THREE.Group();
-		holder.add(solid, soft);
-		card = { holder, solid, soft, uniforms, version: "", used: 0 };
+		holder.add(solid, soft, caster);
+		card = { holder, solid, soft, caster, uniforms, version: "", used: 0 };
 		cards.set(key, card);
 	}
 	card.used = renders;
@@ -205,6 +283,7 @@ function release(card: SpaceCard3d): void {
 	card.depth?.dispose();
 	card.solid.material.dispose();
 	card.soft.material.dispose();
+	card.caster.material.dispose();
 }
 
 /** Ends a render: lets go of the cards no recent one showed. */

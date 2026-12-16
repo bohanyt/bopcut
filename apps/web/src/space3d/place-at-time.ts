@@ -8,9 +8,9 @@ export function place3dAt(place: Place3d, animations: ElementAnimations | undefi
 	const at = (propertyPath: string, fallbackValue: number) =>
 		resolveAnimationPathValueAtTime({ animations, propertyPath, localTime: Math.max(0, localTime), fallbackValue });
 	return {
+		...place,
 		z: at("transform.positionZ", place.z),
 		rotateX: at("transform.rotateX", place.rotateX),
 		rotateY: at("transform.rotateY", place.rotateY),
-		faceCamera: place.faceCamera,
 	};
 }
