@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, mock, test } from "bun:test";
-import type { MediaAsset } from "@/media/types";
+import type { ClipMediaAsset } from "@/media/types";
 import { scene, t, video } from "@/timeline/__tests__/compound-fixtures";
 import { mediaTimeToSeconds } from "@/wasm";
 
@@ -10,7 +10,7 @@ const { placesInOrder, putOnTimeline } = await import("./put-on-timeline");
 
 afterAll(() => EditorCore.reset());
 
-const asset = (id: string, type: MediaAsset["type"], duration?: number) => ({ id, name: id, type, duration, width: 1920, height: 1080 }) as MediaAsset;
+const asset = (id: string, type: ClipMediaAsset["type"], duration?: number) => ({ id, name: id, type, duration, width: 1920, height: 1080 }) as ClipMediaAsset;
 const seconds = (time: number) => mediaTimeToSeconds({ time: time as never });
 
 describe("Put on the timeline (#1733)", () => {

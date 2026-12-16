@@ -26,6 +26,7 @@ import { StickerNode } from "../nodes/sticker-node";
 import { renderTextToContext, TextNode } from "../nodes/text-node";
 import { VideoNode } from "../nodes/video-node";
 import { isTimedNode } from "../nodes/timed";
+import type { EffectPass } from "@/effects/types";
 import type {
 	ResolvedVisualNodeState,
 	ResolvedVisualSourceNodeState,
@@ -33,6 +34,7 @@ import type {
 import type {
 	FrameDescriptor,
 	FrameItemDescriptor,
+	FramePass,
 	LayerMaskDescriptor,
 	QuadTransformDescriptor,
 	TextureCanvasDrawFn,
@@ -82,6 +84,16 @@ export async function buildFrameDescriptor({
 		},
 		textures: [...textures.values()],
 	};
+}
+
+/** The passes as the frame holds them: the tables they read go to `textures`, and the passes name them. */
+function framePasses(groups: EffectPass[][], textures: Map<string, TextureUploadDescriptor>): FramePass[][] {
+	return groups.map((passes) => passes.map(({ table, ...pass }) => {
+		if (!table) return pass;
+		const id = `effect-table:${table.id}`;
+		textures.set(id, { kind: "table", id, table });
+		return { ...pass, table: id };
+	}));
 }
 
 async function collectNode({
@@ -164,12 +176,13 @@ async function collectNode({
 		if (!node.resolved || node.resolved.passes.length === 0) {
 			return;
 		}
+		const effectPassGroups = framePasses([node.resolved.passes], textures);
 		// Fork: varian enum Rust `SceneEffect` (serde tag + rename_all) membaca field snake_case;
 		// send both so effect tracks (adjustment layers) do not interrupt the preview.
 		items.push({
 			type: "sceneEffect",
-			effectPassGroups: [node.resolved.passes],
-			effect_pass_groups: [node.resolved.passes],
+			effectPassGroups,
+			effect_pass_groups: effectPassGroups,
 		} as any);
 		return;
 	}
@@ -215,7 +228,7 @@ async function collectNode({
 			transform: fullCanvasTransform(renderer),
 			opacity: 1,
 			blendMode: "normal",
-			effectPassGroups: [passes],
+			effectPassGroups: framePasses([passes], textures),
 			mask: null,
 		});
 		return;
@@ -346,7 +359,7 @@ async function collectVisualSourceNode({
 		transform,
 		opacity: node.resolved.opacity,
 		blendMode: node.params.blendMode ?? "normal",
-		effectPassGroups: node.resolved.effectPasses,
+		effectPassGroups: framePasses(node.resolved.effectPasses, textures),
 		mask,
 	});
 	if (strokeLayer?.type === "layer") {
@@ -433,7 +446,7 @@ async function collectCompoundNode({
 		}),
 		opacity: node.resolved.opacity,
 		blendMode: node.params.blendMode ?? "normal",
-		effectPassGroups: node.resolved.effectPasses,
+		effectPassGroups: framePasses(node.resolved.effectPasses, textures),
 		mask: null,
 	});
 }
@@ -509,7 +522,7 @@ function collectTextNode({
 		},
 		opacity: node.resolved.opacity,
 		blendMode: node.params.blendMode ?? "normal",
-		effectPassGroups: node.resolved.effectPasses,
+		effectPassGroups: framePasses(node.resolved.effectPasses, textures),
 		mask: null,
 	});
 }

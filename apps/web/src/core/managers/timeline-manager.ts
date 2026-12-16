@@ -40,7 +40,7 @@ import {
 	resolveAnimationPathValueAtTime,
 } from "@/animation";
 import { resolveAnimationTarget } from "@/timeline/animation-targets";
-import { BatchCommand } from "@/commands";
+import { BatchCommand, type Command } from "@/commands";
 import {
 	AddTrackCommand,
 	RemoveTrackCommand,
@@ -1079,7 +1079,8 @@ export class TimelineManager {
 		this.notify();
 	}
 
-	commitPreview(): void {
+	/** Saves what is previewed as one Undo step; `along` are steps already taken that belong to it (the import of a file it uses). */
+	commitPreview({ along = [] }: { along?: readonly Command[] } = {}): void {
 		this.lockedPreviewNotified = false;
 		if (this.previewOverlay.size === 0) return;
 		const committedTracks = this.editor.scenes.getActiveSceneOrNull()?.tracks;
@@ -1100,7 +1101,7 @@ export class TimelineManager {
 			after: afterTracks,
 		});
 		this.editor.command.push({
-			command,
+			command: along.length ? new BatchCommand([...along, command]) : command,
 			apply: () => {
 				// The preview goes first, so nothing sees the tracks from before the edit once more.
 				this.previewOverlay.clear();

@@ -1,4 +1,5 @@
 mod context;
+mod tables;
 mod uniforms;
 
 use thiserror::Error;
@@ -27,6 +28,14 @@ pub enum GpuError {
     SurfaceValidation,
     #[error("Graphics dimensions {width} × {height} are outside the supported range (1–{max} pixels per side)")]
     InvalidDimensions { width: u32, height: u32, max: u32 },
+    #[error("A table of {width} × {height} × {depth} colors with {floats} numbers does not fit (1–{max} per side, four numbers a color)")]
+    InvalidTable {
+        width: u32,
+        height: u32,
+        depth: u32,
+        floats: usize,
+        max: u32,
+    },
     #[error("Texture upload dimensions exceed the source canvas")]
     CanvasUploadSize,
     #[error("WebGL2 operation failed: {0}")]

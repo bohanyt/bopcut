@@ -1,6 +1,9 @@
 import { createCanvasSurface } from "./canvas-utils";
 import { effectsRegistry, resolveEffectPasses } from "@/effects";
+import { CURVES_EFFECT } from "@/effects/definitions/curves";
 import { GREEN_SCREEN_EFFECT, SCREEN_GREEN } from "@/effects/definitions/green-screen";
+import { LUT_EFFECT } from "@/effects/definitions/lut";
+import { sampleLut } from "@/effects/lut/sample";
 import { buildDefaultParamValues } from "@/params/registry";
 import type { ParamValues } from "@/params";
 import { gpuRenderer } from "./gpu-renderer";
@@ -8,6 +11,8 @@ import { rendererDevice } from "./renderer-device";
 
 const PREVIEW_SIZE = 160;
 const PREVIEW_IMAGE_PATH = "/effects/preview.jpg";
+/** On the card of an effect that changes nothing as it comes: settings that show what it does. */
+const CARD_PARAMS: Record<string, ParamValues> = { [CURVES_EFFECT]: { master: "0/0 0.25/0.13 0.75/0.87 1/1" } };
 
 /** The preview photo with its white background painted as a green screen. */
 function onGreenScreen(photo: OffscreenCanvas): OffscreenCanvas {
@@ -84,13 +89,14 @@ class EffectPreviewService {
 			const resolvedParams =
 				Object.keys(params).length > 0
 					? params
-					: buildDefaultParamValues(definition.params);
+					: { ...buildDefaultParamValues(definition.params), ...CARD_PARAMS[effectType] };
 
 			const passes = resolveEffectPasses({
 				definition,
 				effectParams: resolvedParams,
 				width: uniformDimensions?.width ?? size,
 				height: uniformDimensions?.height ?? size,
+				...(effectType === LUT_EFFECT && { lut: sampleLut() }),
 			});
 			const result = this.applyGpuEffect({
 				source,

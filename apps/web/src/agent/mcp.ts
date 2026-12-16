@@ -123,12 +123,12 @@ export const MCP_TOOLS = [
 	},
 	{
 		name: "find_media", title: "Find media files",
-		description: "Finds video, image and audio files under AGENT_FILES_ROOT (the person's footage folder, fetched sections, music, sound effects) whose path has words starting with the query's words: the file name and its folders, so a folder name works as a tag. " +
+		description: "Finds video, image, audio and LUT (.cube) files under AGENT_FILES_ROOT (the person's footage folder, fetched sections, music, sound effects) whose path has words starting with the query's words: the file name and its folders, so a folder name works as a tag. " +
 			"Best first: more of the query's words, then words in the file name, then the newest; without a query, the newest files. Each result has the path to use in propose_candidates, drafts and assemble plans, its type, size, modified time, " +
 			"and for video and audio its length in seconds (a video also its width and height). found is how many files matched; truncated means the folder holds more media than one search looks at, so narrow it with folder.",
 		inputSchema: { type: "object", additionalProperties: false, properties: {
 			query: { type: "string", description: "Words to find, such as crowd night or whoosh." },
-			type: { type: "string", enum: ["video", "image", "audio"] },
+			type: { type: "string", enum: ["video", "image", "audio", "lut"] },
 			folder: { type: "string", description: "Search only this folder under AGENT_FILES_ROOT." },
 			limit: { type: "integer", minimum: 1, maximum: MAX_RESULTS, description: "How many results (default 20)." },
 		} },
@@ -726,7 +726,7 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 		case "find_media": {
 			const { query, type, folder, limit } = args;
 			if (query !== undefined && typeof query !== "string") return failure("query must be text.");
-			if (type !== undefined && type !== "video" && type !== "image" && type !== "audio") return failure("type must be video, image or audio.");
+			if (type !== undefined && type !== "video" && type !== "image" && type !== "audio" && type !== "lut") return failure("type must be video, image, audio or lut.");
 			if (folder !== undefined && typeof folder !== "string") return failure("folder must be a path under AGENT_FILES_ROOT.");
 			if (limit !== undefined && !(Number.isInteger(limit) && (limit as number) >= 1 && (limit as number) <= MAX_RESULTS)) return failure(`limit must be a whole number from 1 to ${MAX_RESULTS}.`);
 			const found = await findMedia({ filesRoot: context.filesRoot, workspace, input: { query, type, folder, limit: limit as number | undefined } })

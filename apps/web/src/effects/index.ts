@@ -3,6 +3,7 @@ import { buildDefaultParamValues } from "@/params/registry";
 import { effectsRegistry } from "./registry";
 import type { ParamValues } from "@/params";
 import type { Effect, EffectDefinition, EffectPass } from "@/effects/types";
+import type { ColorCube } from "@/effects/lut/cube";
 import { VISUAL_ELEMENT_TYPES } from "@/timeline";
 
 export { effectsRegistry } from "./registry";
@@ -14,6 +15,7 @@ export function resolveEffectPasses({
 	width,
 	height,
 	time = 0,
+	lut,
 }: {
 	definition: EffectDefinition;
 	effectParams: ParamValues;
@@ -21,9 +23,11 @@ export function resolveEffectPasses({
 	height: number;
 	/** Seconds since the clip or the adjustment layer started. */
 	time?: number;
+	/** The LUT the effect's `mediaId` setting names, once read. */
+	lut?: ColorCube;
 }): EffectPass[] {
 	if (definition.renderer.buildPasses) {
-		return definition.renderer.buildPasses({ effectParams, width, height, time });
+		return definition.renderer.buildPasses({ effectParams, width, height, time, lut });
 	}
 	return definition.renderer.passes.map((pass) => ({
 		shader: pass.shader,

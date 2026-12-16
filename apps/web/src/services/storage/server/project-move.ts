@@ -45,7 +45,7 @@ async function listFiles(root: string, base = root): Promise<Map<string, number>
 export function usedMediaIds(project: unknown): Set<string> {
 	const ids = new Set<string>();
 	JSON.stringify(project, (key, value) => {
-		if (key === "mediaId" && typeof value === "string") ids.add(value);
+		if (key === "mediaId" && typeof value === "string" && value) ids.add(value);
 		return value;
 	});
 	return ids;

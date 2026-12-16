@@ -2,18 +2,19 @@
 import { BatchCommand } from "@/commands";
 import { InsertElementCommand } from "@/commands/timeline";
 import type { EditorCore } from "@/core";
-import type { MediaAsset } from "@/media/types";
+import type { ClipMediaAsset, MediaAsset } from "@/media/types";
+import { isClipMedia } from "@/media/media-utils";
 import { toElementDurationTicks } from "@/timeline/creation";
 import { buildElementFromMedia } from "@/timeline/element-utils";
 import type { MediaTime } from "@/wasm";
 
-type Placed = { asset: MediaAsset; startTime: MediaTime; duration: MediaTime; onMain: boolean };
+type Placed = { asset: ClipMediaAsset; startTime: MediaTime; duration: MediaTime; onMain: boolean };
 
 /**
  * Where each asset goes, in order: a video or picture after the last clip on Main, each after the one
  * before; a sound on an audio track, from the playhead on.
  */
-export function placesInOrder({ assets, mainEnd, playhead }: { assets: readonly MediaAsset[]; mainEnd: number; playhead: number }): Placed[] {
+export function placesInOrder({ assets, mainEnd, playhead }: { assets: readonly ClipMediaAsset[]; mainEnd: number; playhead: number }): Placed[] {
 	let main = mainEnd;
 	let sound = playhead;
 	return assets.map((asset) => {
@@ -31,7 +32,8 @@ export function placesInOrder({ assets, mainEnd, playhead }: { assets: readonly 
  * Puts `assets` on the open timeline in order (see placesInOrder), in one Undo step. Nothing is placed when
  * Main is locked and a picture would go there ("mainLocked"), or when no timeline is open ("none").
  */
-export function putOnTimeline(editor: EditorCore, assets: readonly MediaAsset[]): "placed" | "mainLocked" | "none" {
+export function putOnTimeline(editor: EditorCore, added: readonly MediaAsset[]): "placed" | "mainLocked" | "none" {
+	const assets = added.filter(isClipMedia);
 	const scene = editor.scenes.getActiveSceneOrNull();
 	if (!scene || !assets.length) return "none";
 	const main = scene.tracks.main;

@@ -132,3 +132,12 @@ test("advice for a codec that can be transparent names VP9 WebM with alpha, in b
 	// Other codecs keep the H.264 advice.
 	expect(localizeErrorDetail("APCH cannot be decoded in this browser. Convert it to H.264 MP4.", t)).toBe("APCH tidak bisa didekode di browser ini. Ubah ke H.264 MP4.");
 });
+
+test("localizes why a LUT file was refused, and the draft error around it (#1809)", () => {
+	expect(localizeErrorDetail("The file is not a LUT: it has no LUT_3D_SIZE or LUT_1D_SIZE before its colors", t)).toBe("File ini bukan LUT: jumlah langkah warnanya tidak disebutkan.");
+	expect(localizeErrorDetail("The LUT is damaged: line 12 cannot be read", t)).toBe("LUT rusak: baris 12 tidak bisa dibaca.");
+	expect(localizeErrorDetail("The LUT is damaged: it has 7 colors instead of 8", t)).toBe("LUT rusak: isinya 7 warna, seharusnya 8.");
+	expect(localizeErrorDetail("A 3D LUT can have 2 to 65 steps per side, not 129", t)).toBe("LUT 3D bisa punya 2 sampai 65 langkah per sisi, bukan 129.");
+	expect(localizeErrorDetail("Failed to save asset: luts/film.cube: The LUT is damaged: line 12 cannot be read", t))
+		.toBe(t("agentImport.assetFailed", { path: "luts/film.cube", detail: "LUT rusak: baris 12 tidak bisa dibaca." }));
+});

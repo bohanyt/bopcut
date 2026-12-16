@@ -14,6 +14,8 @@ test.each([
 	["confetti.lottie", "", "image"],
 	["Confetti.LOTTIE", "application/zip", "image"],
 	["robot.glb", "model/gltf-binary", "image"],
+	["film.cube", "", "lut"],
+	["Film.CUBE", "application/octet-stream", "lut"],
 	["clip.mkv", "text/plain", null],
 	["clip.avi", "application/octet-stream", null],
 	["unsupported.exe", "", null],

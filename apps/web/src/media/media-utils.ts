@@ -1,4 +1,4 @@
-import type { MediaAsset, MediaType } from "@/media/types";
+import type { ClipMediaAsset, ClipMediaType, MediaAsset, MediaType } from "@/media/types";
 
 export const SUPPORTS_AUDIO: readonly MediaType[] = ["audio", "video"];
 export const GIF_SOURCE_FPS_HEADER = "X-Bopencut-GIF-FPS";
@@ -46,7 +46,13 @@ export const isLottieFile = (file: { name: string }): boolean => /\.(json|lottie
  */
 export const isDrawnFile = (file: { name: string }): boolean => isModelFile(file) || isLottieFile(file);
 
-const MEDIA_EXTENSIONS: Record<MediaType, RegExp> = {
+/** A table of colors for the LUT effect (effects/lut). It is kept with the project's files, but is never a clip. */
+export const isLutFile = (file: { name: string }): boolean => /\.cube$/i.test(file.name);
+
+/** Whether an asset can be a clip: any file but a LUT. */
+export const isClipMedia = (asset: MediaAsset): asset is ClipMediaAsset => asset.type !== "lut";
+
+const MEDIA_EXTENSIONS: Record<ClipMediaType, RegExp> = {
 	video: /\.(mp4|m4v|mov|webm|mkv|ts|m2ts)$/i,
 	audio: /\.(mp3|m4a|wav|ogg|oga|opus|flac|aac)$/i,
 	image: /\.(png|jpe?g|webp|avif|gif)$/i,
@@ -64,6 +70,7 @@ export const getMediaTypeFromFile = ({
 	const { type } = file;
 
 	if (isDrawnFile(file)) return "image";
+	if (isLutFile(file)) return "lut";
 
 	if (type.startsWith("image/")) {
 		return "image";

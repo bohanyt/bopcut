@@ -12,6 +12,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { AddMediaAssetCommand, BatchCommand } from "@/commands";
 import { InsertElementCommand } from "@/commands/timeline";
 import { useEditor } from "@/editor/use-editor";
+import { isClipMedia } from "@/media/media-utils";
 import { DEFAULT_NEW_ELEMENT_DURATION } from "@/timeline/creation";
 import { buildElementFromMedia } from "@/timeline/element-utils";
 import { mediaTimeFromSeconds } from "@/wasm";
@@ -137,7 +138,7 @@ function LibrarySearchView({ config }: { config: LibraryConfig }) {
 			const pageUrl = saved.pageUrl ?? result.pageUrl;
 			const credit = saved.credit && { ...saved.credit, title: saved.name, ...(pageUrl && { pageUrl }) };
 			const asset = await editor.media.importFile({ session, file: new File([blob], `${saved.name}.${ext}`, { type: blob.type }), ...(credit && { credit }) });
-			if (session.signal.aborted || !asset) return;
+			if (session.signal.aborted || !asset || !isClipMedia(asset)) return;
 			if (!editor.media.getAssets().some(({ id }) => id === asset.id)) return;
 			if (editor.scenes.getActiveSceneOrNull()?.id !== sceneId) {
 				// Not on the scene opened meanwhile, nor on the one left: it waits in Media.

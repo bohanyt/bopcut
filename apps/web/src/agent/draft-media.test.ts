@@ -2110,7 +2110,7 @@ describe("media import lifecycle", () => {
 		editor.command.execute({ command: new BatchCommand([
 			new AddMediaAssetCommand({ projectId: "p", assetId: source.id }),
 			new InsertElementCommand({
-				element: buildElementFromMedia({ mediaId: source.id, mediaType: source.type, name: source.name, startTime: T(0), duration: T(1) }),
+				element: buildElementFromMedia({ mediaId: source.id, mediaType: "video", name: source.name, startTime: T(0), duration: T(1) }),
 				placement: { mode: "explicit", trackId: empty.tracks.main.id },
 			}),
 		]) });
@@ -2138,7 +2138,7 @@ describe("media import lifecycle", () => {
 		});
 		if (!source) throw new Error("Expected a saved import");
 		const command = new InsertElementCommand({
-			element: buildElementFromMedia({ mediaId: source.id, mediaType: source.type, name: source.name, startTime: T(0), duration: T(1) }),
+			element: buildElementFromMedia({ mediaId: source.id, mediaType: "video", name: source.name, startTime: T(0), duration: T(1) }),
 			placement: { mode: "explicit", trackId: empty.tracks.main.id },
 		});
 		editor.command.execute({ command });
@@ -2183,7 +2183,7 @@ describe("media import lifecycle", () => {
 		if (!source) throw new Error("Expected a saved import");
 		const add = new AddMediaAssetCommand({ projectId: "p", assetId: source.id });
 		const insert = new InsertElementCommand({
-			element: buildElementFromMedia({ mediaId: source.id, mediaType: source.type, name: source.name, startTime: T(3), duration: T(1) }),
+			element: buildElementFromMedia({ mediaId: source.id, mediaType: "video", name: source.name, startTime: T(3), duration: T(1) }),
 			placement: { mode: "explicit", trackId: "t-main" },
 		});
 		editor.command.execute({ command: new BatchCommand([add, insert]) });

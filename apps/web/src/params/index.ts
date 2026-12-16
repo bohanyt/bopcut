@@ -1,6 +1,7 @@
 import type { StaticMessageKey } from "@/i18n/translate";
 import { converter, formatHex, formatHex8, parse } from "culori";
 import { clamp, snapToStep } from "@/utils/math";
+import { readCurveInput } from "@/effects/curves/curve";
 import type { SliderCurve } from "./slider-scale";
 
 export type ParamValue = number | string | boolean;
@@ -249,13 +250,31 @@ export interface FontParamDefinition<TKey extends string = string>
 	channels?: LeafChannelLayout<string>;
 }
 
+/** A LUT file of the project, by its media id; "" while none is chosen. */
+export interface LutParamDefinition<TKey extends string = string>
+	extends BaseParamDefinition<TKey> {
+	type: "lut";
+	default: string;
+	keyframable: false;
+}
+
+/** A curve from black to white, stored as its points (`effects/curves/curve.ts`). */
+export interface CurveParamDefinition<TKey extends string = string>
+	extends BaseParamDefinition<TKey> {
+	type: "curve";
+	default: string;
+	keyframable: false;
+}
+
 export type ParamDefinition<TKey extends string = string> =
 	| NumberParamDefinition<TKey>
 	| BooleanParamDefinition<TKey>
 	| ColorParamDefinition<TKey>
 	| SelectParamDefinition<TKey>
 	| TextParamDefinition<TKey>
-	| FontParamDefinition<TKey>;
+	| FontParamDefinition<TKey>
+	| LutParamDefinition<TKey>
+	| CurveParamDefinition<TKey>;
 
 export function getParamChannelLayout({
 	param,
@@ -273,6 +292,9 @@ export function getParamChannelLayout({
 		case "text":
 		case "font":
 			return param.channels ?? STRING_CHANNEL_LAYOUT;
+		case "lut":
+		case "curve":
+			return STRING_CHANNEL_LAYOUT;
 		default: {
 			const exhaustive: never = param;
 			return exhaustive;
@@ -376,7 +398,10 @@ export function coerceParamValue({
 		case "color":
 		case "text":
 		case "font":
+		case "lut":
 			return typeof value === "string" ? value : null;
+		case "curve":
+			return readCurveInput(value);
 		case "select":
 			return typeof value === "string" &&
 				param.options.some((option) => option.value === value)

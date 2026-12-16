@@ -26,6 +26,7 @@ import { isLockedElement } from "@/timeline/lock";
 import { LOCKED_CLIPS_TOAST_ID } from "@/timeline/locked-toast";
 import type { ImportedFile } from "@/services/storage/types";
 import { readMediaCredit } from "@/sounds/sound-credit";
+import { elementMediaIds } from "@/timeline/element-media";
 import type { UploadProgress } from "@/services/storage/disk-adapter";
 
 /** Media ids used by elements anywhere in these scenes. */
@@ -62,14 +63,14 @@ export function lockedClipsUsingMedia(scenes: ClipScenes, ids: readonly string[]
 	return countMediaClips(scenes, ids, isLockedElement);
 }
 
-/** Each media id the scenes use, with the name of the first clip that uses it. */
+/** Each media id the scenes use (LUTs of effects too), with the name of the first clip that uses it. */
 export function usedMediaNames(scenes: readonly { tracks: { main: { elements: readonly unknown[] }; overlay: readonly { elements: readonly unknown[] }[]; audio: readonly { elements: readonly unknown[] }[] } }[]): Map<string, string> {
 	const names = new Map<string, string>();
 	for (const scene of scenes) {
 		for (const track of [scene.tracks.main, ...scene.tracks.overlay, ...scene.tracks.audio]) {
-			for (const element of track.elements as { mediaId?: unknown; name?: unknown }[]) {
-				if (typeof element.mediaId === "string" && !names.has(element.mediaId)) {
-					names.set(element.mediaId, typeof element.name === "string" && element.name ? element.name : element.mediaId);
+			for (const element of track.elements as { name?: unknown }[]) {
+				for (const id of elementMediaIds(element)) {
+					if (!names.has(id)) names.set(id, typeof element.name === "string" && element.name ? element.name : id);
 				}
 			}
 		}

@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import type { EditorCore } from "@/core";
-import type { MediaAsset } from "@/media/types";
+import type { ClipMediaAsset } from "@/media/types";
 import { TICKS_PER_SECOND, type MediaTime } from "@/wasm";
 import {
 	addSourcePart,
@@ -47,7 +47,7 @@ test("In and Out: a mark past the other one clears it; opening another recording
 });
 
 test("the part's clip is trimmed to it, at the playhead, placed as the + places a file", () => {
-	const asset = { id: "talk", type: "video", name: "Talk", duration: 600 } as MediaAsset;
+	const asset = { id: "talk", type: "video", name: "Talk", duration: 600 } as ClipMediaAsset;
 	const clip = partElement({ asset, duration: 600, part: { from: 120, to: 150 }, startTime: ticks(4) as MediaTime });
 	expect(clip).toMatchObject({ type: "video", mediaId: "talk", startTime: ticks(4), trimStart: ticks(120), duration: ticks(30), trimEnd: ticks(450), sourceDuration: ticks(600) });
 

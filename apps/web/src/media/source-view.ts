@@ -4,7 +4,7 @@
 // Esc closes it.
 import { create } from "zustand";
 import type { EditorCore } from "@/core";
-import type { MediaAsset } from "@/media/types";
+import type { ClipMediaAsset, MediaAsset } from "@/media/types";
 import { buildElementFromMedia } from "@/timeline/element-utils";
 import { mediaTime, mediaTimeFromSeconds, type MediaTime } from "@/wasm";
 
@@ -53,7 +53,7 @@ export function sourcePart({ duration, marks }: { duration: number; marks: Sourc
 
 /** A clip of `asset` that plays `part` (seconds of the source), starting at `startTime` on the timeline. */
 export function partElement({ asset, duration, part, startTime }: {
-	asset: Pick<MediaAsset, "id" | "type" | "name">;
+	asset: Pick<ClipMediaAsset, "id" | "type" | "name">;
 	/** The whole recording's length (seconds). */
 	duration: number;
 	part: { from: number; to: number };
@@ -70,7 +70,7 @@ export function partElement({ asset, duration, part, startTime }: {
  * Puts the marked part of `asset` on the timeline at the playhead, placed as the + places a whole file.
  * Returns the part added, or null when the marks leave nothing.
  */
-export function addSourcePart(editor: EditorCore, asset: MediaAsset, duration: number): { from: number; to: number } | null {
+export function addSourcePart(editor: EditorCore, asset: ClipMediaAsset, duration: number): { from: number; to: number } | null {
 	const part = sourcePart({ duration, marks: useSourceView.getState().marks });
 	if (!(part.to > part.from)) return null;
 	editor.timeline.insertElement({

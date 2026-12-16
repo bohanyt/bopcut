@@ -75,7 +75,7 @@ describe("effects in a set", () => {
 	});
 
 	test.each([
-		["an unknown effect", { effects: [{ type: "blurr" }] }, 'unknown effect "blurr"; use blur, color-adjust, sharpen, grain, glow'],
+		["an unknown effect", { effects: [{ type: "blurr" }] }, 'unknown effect "blurr"; use blur, color-adjust, curves, lut, sharpen, grain, glow'],
 		["an unknown setting", { effects: [{ type: "blur", params: { amount: 5 } }] }, "blur has no param amount; it takes intensity"],
 		["a setting beside params", { effects: [{ type: "blur", intensity: 5 }] }, "unknown field intensity"],
 		["a value out of range", { effects: [{ type: "blur", params: { intensity: 400 } }] }, "intensity must be within 0..100"],

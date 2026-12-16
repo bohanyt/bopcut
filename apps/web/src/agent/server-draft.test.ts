@@ -80,6 +80,10 @@ describe("drafts the server applies when no tab has the project open", () => {
 		expect(serverDraftable([{ op: "compound", name: "Intro", start: 0, elements: [title] }])).toBe(true);
 		expect(serverDraftable([{ op: "compound", name: "Intro", start: 0, elements: [title, { name: "a", asset: { path: "shots/a.mp4", type: "video" }, start: 0, track: { name: "B-roll" } }] }])).toBe(false);
 		expect(serverDraftable([{ op: "compound", name: "Intro", start: 0, overlay: [{ name: "Icons", elements: [{ name: "i", icon: { name: "star" }, start: 0, duration: 1 }] }] }])).toBe(false);
+		const look = { type: "lut", asset: { path: "luts/film.cube", type: "lut", name: "Film" } };
+		expect(serverDraftable([{ op: "set", match: { id: "bg" }, effects: [look] }])).toBe(false);
+		expect(serverDraftable([{ op: "add", track: { name: "Voice" }, element: { name: "v", mediaId: "media-bg", start: 0, duration: 2, effects: [look] } }])).toBe(false);
+		expect(serverDraftable([{ op: "set", match: { id: "bg" }, effects: [{ type: "lut", params: { mediaId: "media-lut" } }] }])).toBe(true);
 		expect(serverDraftable([])).toBe(false);
 	});
 
@@ -135,6 +139,19 @@ describe("drafts the server applies when no tab has the project open", () => {
 		expect(voice).toMatchObject({ type: "audio", mediaId: "media-voice", startTime: t(1), duration: t(2) });
 		const missing = await submit([{ op: "add", track: { name: "Voice", type: "audio" }, element: { agent_id: "vo-2", name: "vo", mediaId: "media-gone", start: 4, duration: 1 } }]);
 		expect(missing).toMatchObject({ ok: false, applied: false, error: expect.stringContaining("Media not in project: media-gone") });
+	});
+
+	test("a LUT the project has goes on a clip by its id; other media as a LUT applies nothing (#1809)", async () => {
+		await writeFile(path.join(dir(), "media", "_metadata", "media-lut.json"), JSON.stringify({ name: "Film", type: "lut", diskFile: "media-lut.cube" }));
+		await writeFile(path.join(dir(), "media", "media-lut.cube"), "LUT_1D_SIZE 2");
+		const look = (mediaId: string) => submit([{ op: "set", match: { id: "bg" }, effects: [{ type: "lut", params: { mediaId, strength: 60 } }] }]);
+		expect(await look("media-lut")).toMatchObject({ ok: true, applied: true });
+		expect((bg(await stored()) as VideoElement).effects).toMatchObject([{ type: "lut", params: { mediaId: "media-lut", strength: 60 } }]);
+		expect(await look("media-voice")).toMatchObject({ ok: false, applied: false, error: expect.stringContaining("mediaId media-voice is audio media, not a LUT") });
+		expect(await look("media-gone")).toMatchObject({ ok: false, applied: false });
+		await rm(path.join(dir(), "media", "media-lut.cube"));
+		expect(await look("media-lut")).toMatchObject({ ok: false, applied: false, error: "Media Film (media-lut) has no file in the project folder; nothing was applied" });
+		expect((bg(await stored()) as VideoElement).effects).toMatchObject([{ params: { mediaId: "media-lut" } }]);
 	});
 
 	test("media whose file is gone from the project folder applies nothing (#157)", async () => {

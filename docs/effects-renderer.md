@@ -69,6 +69,16 @@ A wide blur runs on a smaller copy: if the chain's last run of horizontal and ve
 
 A glow (`glow.ts`) is `glow-threshold` (keeps the bright parts), the blur, and `glow-composite`, which lights the chain's source with the blurred bright parts as a screen blend. `glow-composite` reads the source as well as its input (bound at `@group(2)`), so it must be the chain's last pass, and it writes straight color itself.
 
+### Tables of colors
+
+A pass can look colors up in a table: `lut-3d` (a color for each mix of red, green and blue) and `lut-1d` (each channel by itself, in rows of at most 256). The pass has the table itself, an `EffectTable` (`apps/web/src/effects/table.ts`) with its colors and an `id` that stands for them: other colors must have another id.
+
+- **In a frame,** `frame-descriptor.ts` sends each table once, as a texture of kind `table`, and the passes name its id. The compositor uploads an id it does not hold yet (`uploadEffectTable`) and lets one go when a frame no longer uses it, so a clip with a LUT uploads nothing while it plays.
+- **LUTs** (`effects/lut/`): a `.cube` file is a media file of type `lut`, never a clip. `resolve.ts` reads it before the first frame that shows it, and `buildPasses` gets its colors as `lut`. The shader looks them up as FFmpeg's `lut3d` does (tetrahedral).
+- **Curves** (`effects/curves/curve.ts`): the four curves are baked into one 256-step table in the browser.
+
+`timeline/element-media.ts` lists the files an element uses, LUTs included. Use it wherever something asks whether a file is still in use.
+
 Rust maps the shader identifier to a precompiled WGSL pipeline in `EffectPipeline::new`. Non-linear GPU work such as signed-distance-field generation and mask feathering lives in dedicated Rust pipeline modules, not in TypeScript orchestration.
 
 ## Writing shaders

@@ -2,10 +2,12 @@ import {
 	getCompositorCanvas,
 	getLastFrameProfile,
 	initCompositor,
+	releaseEffectTable,
 	releaseTexture,
 	renderFrame,
 	renderFrameToTexture,
 	resizeCompositor,
+	uploadEffectTable,
 	uploadTexture,
 } from "opencut-wasm";
 import {
@@ -17,6 +19,7 @@ import type {
 	ExternalTextureDescriptor,
 	FrameDescriptor,
 	RenderedTextureDescriptor,
+	TableDescriptor,
 	TextureUploadDescriptor,
 } from "./types";
 import { drawRenderedTexture } from "./draw-rendered-texture";
@@ -49,10 +52,15 @@ type CompositedCacheEntry = {
 	kind: "composited";
 };
 
+/** A table of colors effect passes look up. Its id stands for its colors, so it is uploaded once. */
+type TableCacheEntry = {
+	kind: "table";
+};
+
 class WasmCompositor {
 	private canvas: HTMLCanvasElement | null = null;
 	private initializedSize: { width: number; height: number } | null = null;
-	private cache = new Map<string, RenderedCacheEntry | ExternalCacheEntry | CompositedCacheEntry>();
+	private cache = new Map<string, RenderedCacheEntry | ExternalCacheEntry | CompositedCacheEntry | TableCacheEntry>();
 
 	reset() {
 		this.canvas = null;
@@ -95,9 +103,10 @@ class WasmCompositor {
 	) {
 		if (releaseUnused) {
 			const nextIds = new Set(textures.map((texture) => texture.id));
-			for (const previousId of this.cache.keys()) {
+			for (const [previousId, { kind }] of this.cache) {
 				if (!nextIds.has(previousId)) {
-					releaseTexture(previousId);
+					if (kind === "table") releaseEffectTable(previousId);
+					else releaseTexture(previousId);
 					this.cache.delete(previousId);
 					dropCompoundPicture(previousId);
 				}
@@ -107,6 +116,10 @@ class WasmCompositor {
 		for (const texture of textures) {
 			// Drawn on the GPU when its frame was built (`renderToTexture`): nothing to upload.
 			if (texture.kind === "composited") continue;
+			if (texture.kind === "table") {
+				this.syncTable(texture);
+				continue;
+			}
 			if (texture.kind === "external") {
 				const sized = Math.max(texture.width, texture.height) > maxTextureDimension
 					? { ...texture, ...fitSurfaceSize(texture.width, texture.height, maxTextureDimension) }
@@ -134,6 +147,12 @@ class WasmCompositor {
 	renderToTexture(frame: FrameDescriptor, id: string) {
 		renderFrameToTexture(id, frame);
 		this.cache.set(id, { kind: "composited" });
+	}
+
+	private syncTable({ id, table }: TableDescriptor) {
+		if (this.cache.has(id)) return;
+		uploadEffectTable(id, table.width, table.height, table.depth, table.values);
+		this.cache.set(id, { kind: "table" });
 	}
 
 	private syncExternalTexture(texture: ExternalTextureDescriptor) {

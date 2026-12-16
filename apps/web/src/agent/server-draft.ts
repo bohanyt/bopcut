@@ -19,6 +19,7 @@ import { canFollowFace, type FollowPlan } from "@/reframe/follow-trace";
 import { ffmpegGrayFrames } from "@/reframe/read-frames-server";
 import { followForDraft } from "./face-follow-prep";
 import { fillScreenColors } from "./key-color-prep";
+import { fillLuts, namesLutFile } from "./lut-prep";
 import { guessKeyColor } from "@/effects/green-screen/key-color";
 import { ffmpegPicture } from "@/effects/green-screen/picture-server";
 import { shotsForDraft, type ShotPlan } from "./split-shots-prep";
@@ -58,7 +59,8 @@ function elementsOf(op: DraftOp): AgentElement[] {
 export function serverDraftable(ops: unknown): ops is DraftOp[] {
 	return Array.isArray(ops) && ops.length > 0 && ops.every((op) => {
 		if (!op || typeof op !== "object" || !SERVER_OPS.has(String((op as { op?: unknown }).op))) return false;
-		return elementsOf(op as DraftOp).every((element) => element && typeof element === "object" && element.asset === undefined &&
+		if (namesLutFile((op as { effects?: unknown }).effects)) return false;
+		return elementsOf(op as DraftOp).every((element) => element && typeof element === "object" && element.asset === undefined && !namesLutFile(element.effects) &&
 			element.icon === undefined && element.model3d === undefined && !(element.caption as { preset?: unknown } | undefined)?.preset);
 	});
 }
@@ -167,23 +169,40 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 	// Whether each media's file is in the project folder, asked once per draft: a clip of a file that is
 	// gone would show and play nothing.
 	const onDisk = new Map<string, boolean>();
+	const isOnDisk = async (id: string) => {
+		if (!onDisk.has(id)) {
+			const file = await storedMediaFile(projectId, id);
+			onDisk.set(id, !!file && !!(await statFile(file.file).catch(() => null)));
+		}
+		return onDisk.get(id) === true;
+	};
+	const noFile = ({ id, name }: { id: string; name: string }) => notApplied(`Media ${name} (${id}) has no file in the project folder; nothing was applied`);
 	for (const op of ops) {
 		for (const element of elementsOf(op)) {
 			if (element.mediaId === undefined) continue;
 			const asset = typeof element.mediaId === "string" ? assets.get(element.mediaId) : undefined;
-			if (!asset || (asset.type !== "video" && asset.type !== "audio" && asset.type !== "image")) {
+			if (!asset || (asset.type !== "video" && asset.type !== "audio" && asset.type !== "image" && asset.type !== "lut")) {
 				return notApplied(`Media not in project: ${String(element.mediaId)}; nothing was applied`);
 			}
-			if (!onDisk.has(asset.id)) {
-				const file = await storedMediaFile(projectId, asset.id);
-				onDisk.set(asset.id, !!file && !!(await statFile(file.file).catch(() => null)));
-			}
-			if (!onDisk.get(asset.id)) return notApplied(`Media ${asset.name} (${asset.id}) has no file in the project folder; nothing was applied`);
+			if (!(await isOnDisk(asset.id))) return noFile(asset);
 			const words = parseSourceWords(asset.words);
 			loaded.set(element, {
 				id: asset.id, type: asset.type, width: asset.width, height: asset.height, duration: asset.duration,
 				...(typeof asset.hasAudio === "boolean" ? { hasAudio: asset.hasAudio } : {}), ...(words ? { words } : {}),
 			});
+		}
+	}
+	for (const op of ops) {
+		const luts = new Set<string>();
+		const typeOf = (id: string) => {
+			luts.add(id);
+			return assets.get(id)?.type;
+		};
+		const problem = await fillLuts({ op, elements: elementsOf(op), typeOf }).then(() => null, (error) => (error instanceof Error ? error.message : String(error)));
+		if (problem) return notApplied(`${problem}; nothing was applied`);
+		for (const id of luts) {
+			const asset = assets.get(id);
+			if (asset && !(await isOnDisk(id))) return noFile(asset);
 		}
 	}
 	const banned: BannedMedia = await bannedMediaOf({ workspace, projectId }).catch(() => ({}));

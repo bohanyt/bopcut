@@ -9,7 +9,7 @@ use std::{
 #[cfg(all(feature = "wasm", target_arch = "wasm32"))]
 use wasm_bindgen::JsCast;
 
-use crate::{FULLSCREEN_SHADER_SOURCE, GpuError, uniforms::Recycler};
+use crate::{FULLSCREEN_SHADER_SOURCE, GpuError, tables::TableStore, uniforms::Recycler};
 
 /// The usage of textures made by `create_render_texture`: drawn into, sampled, and copied both ways.
 const RENDER_TEXTURE_USAGE: wgpu::TextureUsages = wgpu::TextureUsages::TEXTURE_BINDING
@@ -136,6 +136,8 @@ pub struct GpuContext {
     supports_external_texture_copies: bool,
     /// The uniform buffers of `uniform_buffer`, reused from frame to frame.
     uniform_buffers: std::sync::Mutex<Recycler<wgpu::Buffer>>,
+    /// The color tables of `set_table`, by id.
+    tables: TableStore,
     /// The HTML canvas that the WebGL context is bound to. Only populated on the WebGL
     /// fallback path. Used by render_texture_via_gl_canvas to output frames on WebGL.
     #[cfg(all(feature = "wasm", target_arch = "wasm32"))]
@@ -269,6 +271,7 @@ impl GpuContext {
             instance,
             adapter,
             max_texture_dimension_2d: device.limits().max_texture_dimension_2d,
+            tables: TableStore::new(&device),
             device,
             queue,
             texture_format,
@@ -502,6 +505,26 @@ impl GpuContext {
     /// up.
     pub fn flush_uniform_writes(&self) {
         self.queue.submit(std::iter::empty());
+    }
+
+    /// Stores a table of `width` x `height` x `depth` RGBA floats (red steps fastest) as `id`, for the
+    /// passes that name it. It replaces the table that had the id.
+    pub fn set_table(&self, id: String, size: [u32; 3], values: &[f32]) -> Result<(), GpuError> {
+        self.tables.set(&self.device, &self.queue, id, size, values)?;
+        self.check_error()
+    }
+
+    /// The table stored as `id`, ready to bind with `table_bind_group_layout`.
+    pub fn table(&self, id: &str) -> Option<wgpu::BindGroup> {
+        self.tables.get(id)
+    }
+
+    pub fn remove_table(&self, id: &str) {
+        self.tables.remove(id);
+    }
+
+    pub fn table_bind_group_layout(&self) -> &wgpu::BindGroupLayout {
+        self.tables.layout()
     }
 
     pub fn texture_format(&self) -> wgpu::TextureFormat {

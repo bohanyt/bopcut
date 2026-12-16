@@ -7,6 +7,8 @@ import { formatStorageBytes } from "@/services/storage/quota";
 import { storageService } from "@/services/storage/service";
 import type { MediaAsset } from "@/media/types";
 import { type VideoFileData, audioFileProblem, readAudioDuration, readVideoFile } from "./mediabunny";
+import { readCubeFile } from "@/effects/lut/cube";
+import { lutThumbnail } from "@/effects/lut/thumbnail";
 import { beginPageWork } from "@/core/page-work";
 import { NO_VIDEO_TRACK, UndecodableVideo, type UndecodableVideoDetails } from "./video-probe";
 import { openAudioInput } from "./audio-window";
@@ -285,6 +287,10 @@ async function readMediaFile({
 			height = probe.height;
 			duration = probe.duration;
 			thumbnailUrl = probe.thumbnailUrl;
+		} else if (fileType === "lut") {
+			// Read whole once, so a damaged one is refused here with its reason instead of failing a frame later.
+			const cube = await readCubeFile(file);
+			thumbnailUrl = await lutThumbnail(cube);
 		} else if (isModelFile(file)) {
 			let report: ModelFileReport;
 			try {

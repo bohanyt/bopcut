@@ -102,3 +102,12 @@ test("a thrown import turns the toast into an error and rethrows", async () => {
 	expect(active.error).toHaveBeenCalledWith(expect.any(String), { id: "upload" });
 	expect(active.dismiss).not.toHaveBeenCalled();
 });
+
+test("a LUT says where it is chosen, as it is no clip and not in Media (#1809)", async () => {
+	active = spies();
+	await showMediaUploadToast({ filesCount: 1, promise: async () => ({ uploadedCount: 0, luts: ["film.cube"] }) });
+	expect(active.success).toHaveBeenCalledWith("film.cube is in the project. Choose it in the LUT effect.", { id: "upload" });
+	await showMediaUploadToast({ filesCount: 3, promise: async () => ({ uploadedCount: 1, assetNames: ["a.mp4"], luts: ["film.cube", "night.cube"] }) });
+	expect(active.success).toHaveBeenLastCalledWith(expect.stringContaining("a.mp4"), { id: "upload" });
+	expect(active.info).toHaveBeenLastCalledWith("2 LUTs are in the project. Choose them in the LUT effect.");
+});

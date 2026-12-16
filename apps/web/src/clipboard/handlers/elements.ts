@@ -2,6 +2,7 @@ import { getBrowserTranslator } from "@/i18n/browser";
 import { toast } from "sonner";
 import { PasteCommand } from "@/commands/timeline";
 import { collectCompoundScenes } from "@/timeline/compound";
+import { elementMediaIds, withElementMedia } from "@/timeline/element-media";
 import { partsCarriedWith, transitionLinksIn } from "@/timeline/transition-link";
 import type { CreateTimelineElement, TScene } from "@/timeline";
 import { importedFileOf } from "@/media/imported-file";
@@ -24,9 +25,7 @@ function getReferencedMediaIds({
 	);
 	const ids = new Set<string>();
 	for (const element of [...elements, ...nested]) {
-		if ("mediaId" in element && typeof element.mediaId === "string") {
-			ids.add(element.mediaId);
-		}
+		for (const id of elementMediaIds(element)) ids.add(id);
 	}
 	return ids;
 }
@@ -39,13 +38,8 @@ function fileOfAsset(asset: MediaAsset): ImportedFile | undefined {
 const isSameFile = ({ file, other }: { file: ImportedFile | undefined; other: ImportedFile }) =>
 	!!file && file.name === other.name && file.size === other.size && file.lastModified === other.lastModified;
 
-function withMedia<T extends CreateTimelineElement>({ element, ids }: { element: T; ids: Map<string, string> }): T {
-	const mediaId = "mediaId" in element && typeof element.mediaId === "string" ? ids.get(element.mediaId) : undefined;
-	return mediaId ? { ...element, mediaId } : element;
-}
-
 function trackWithMedia<T extends { elements: CreateTimelineElement[] }>({ track, ids }: { track: T; ids: Map<string, string> }): T {
-	return { ...track, elements: track.elements.map((element) => withMedia({ element, ids })) };
+	return { ...track, elements: track.elements.map((element) => withElementMedia(element, ids)) };
 }
 
 function scenesWithMedia({ scenes, ids }: { scenes: TScene[]; ids: Map<string, string> }): TScene[] {
@@ -141,7 +135,7 @@ export const ElementsClipboardHandler = {
 		return new PasteCommand({
 			time: context.time,
 			clipboardItems: ids.size
-				? entry.items.map((item) => ({ ...item, element: withMedia({ element: item.element, ids }) }))
+				? entry.items.map((item) => ({ ...item, element: withElementMedia(item.element, ids) }))
 				: entry.items,
 			scenes: ids.size ? scenesWithMedia({ scenes: entry.scenes, ids }) : entry.scenes,
 		});

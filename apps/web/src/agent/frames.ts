@@ -19,6 +19,7 @@ import { getElementFonts } from "@/timeline/element-utils";
 import { mixCanvas, sceneCanvas } from "@/timeline/mixes";
 import { getUserScenes } from "@/timeline/compound";
 import type { TProjectSettings } from "@/project/types";
+import { elementMediaIds } from "@/timeline/element-media";
 
 export { MAX_FRAMES } from "./render-input";
 
@@ -283,9 +284,8 @@ export function removedMedia(state: TimelineState, onlyPreviouslyPresent = false
 			if ((track as { hidden?: boolean }).hidden) continue;
 			for (const element of track.elements) {
 				if ((element as { hidden?: boolean }).hidden) continue;
-				const mediaId = (element as { mediaId?: unknown }).mediaId;
-				if (typeof mediaId === "string" && !present.has(mediaId) && (!onlyPreviouslyPresent || state.media?.has(mediaId))) {
-					names.add(state.media?.get(mediaId) ?? mediaId);
+				for (const mediaId of elementMediaIds(element)) {
+					if (!present.has(mediaId) && (!onlyPreviouslyPresent || state.media?.has(mediaId))) names.add(state.media?.get(mediaId) ?? mediaId);
 				}
 				const nested = (element as { sceneId?: unknown }).sceneId;
 				if (element.type === "compound" && typeof nested === "string") walk(nested);

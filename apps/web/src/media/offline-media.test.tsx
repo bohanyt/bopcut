@@ -120,6 +120,15 @@ describe("offline media in the Media tab (#1432)", () => {
 		expect(retried).toEqual([{ projectId: "p-offline" }]);
 	});
 
+	test("a LUT an effect uses is not called unused: its effect is where another is chosen", async () => {
+		const editor = openProject([{ id: "look", name: "Film.cube", error: "not in storage" }]);
+		const graded = scenes();
+		Object.assign(graded[0].tracks.main.elements[0] as object, { effects: [{ id: "fx", type: "lut", enabled: true, params: { mediaId: "look" } }] });
+		editor.scenes.setScenes({ scenes: graded as never, activeSceneId: "main" });
+		await render();
+		expect(item("look")?.textContent).toBe("Film.cubeChoose another in the LUT effect");
+	});
+
 	test("Relink relinks every clip that used the file, as Relink media on a clip does", async () => {
 		const source = await Bun.file(new URL("./offline-media.tsx", import.meta.url)).text();
 		expect(source).toContain("pickReplacementMedia({ editor, fromId: id, kind, skipMismatched: true })");

@@ -8,14 +8,15 @@ import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
-import type { MediaAsset } from "@/media/types";
+import { isClipMedia } from "@/media/media-utils";
+import type { ClipMediaAsset } from "@/media/types";
 import { formatTime } from "@/retrieval/time";
 import { addSourcePart, registerSourceControls, sourcePart, useSourceView } from "@/media/source-view";
 
 /** The open recording's source view over the preview, or nothing when the preview shows the timeline. */
 export function SourceView() {
 	const mediaId = useSourceView((state) => state.mediaId);
-	const asset = useEditor((e) => (mediaId ? e.media.getAssets().find(({ id }) => id === mediaId) ?? null : null));
+	const asset = useEditor((e) => (mediaId ? e.media.getAssets().filter(isClipMedia).find(({ id }) => id === mediaId) ?? null : null));
 	// Its media went away (deleted, another project opened): the preview shows the timeline again.
 	useEffect(() => {
 		if (mediaId && !asset) useSourceView.getState().close();
@@ -24,7 +25,7 @@ export function SourceView() {
 	return <SourcePlayer key={asset.id} asset={asset} />;
 }
 
-function SourcePlayer({ asset }: { asset: MediaAsset }) {
+function SourcePlayer({ asset }: { asset: ClipMediaAsset }) {
 	const { t } = useI18n();
 	const editor = useEditor();
 	const video = useRef<HTMLVideoElement>(null);

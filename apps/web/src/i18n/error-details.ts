@@ -54,6 +54,10 @@ const messageKeys = new Map<string, StaticMessageKey>([
 	["This file is not a Lottie animation", "media.lottieNotLottie"],
 	["The Lottie animation could not be read", "media.lottieUnreadable"],
 	["The Lottie animation is larger than 64 MB", "media.lottieTooLarge"],
+	["The file is not a LUT: it has no LUT_3D_SIZE or LUT_1D_SIZE before its colors", "media.lutNoSize"],
+	["The LUT holds both a 1D and a 3D table; export it as one of them", "media.lutTwoTables"],
+	["The LUT is damaged: its DOMAIN_MIN is not below its DOMAIN_MAX", "media.lutDomain"],
+	["The file is too large to be a LUT", "media.lutTooLarge"],
 	["Not enough browser storage for the file", "media.reasonStorageFull"],
 	["Could not process the file", "media.reasonProcessFailed"],
 	["Could not process video", "media.videoProcessFailed"],
@@ -219,6 +223,9 @@ export function localizeErrorDetail(detail: string, t: ReturnType<typeof createT
 	if ((match = /^(.+) cannot be decoded in this browser\. Convert it to VP9 WebM with alpha to keep its transparency, or to H\.264 MP4 if it has none\.$/.exec(detail))) {
 		return t("media.codecUnsupportedAlpha", { codec: match[1] === "The video codec" ? t("media.videoCodec") : match[1] });
 	}
+	if ((match = /^The LUT is damaged: line (\d+) cannot be read$/.exec(detail))) return t("media.lutLine", { line: match[1] });
+	if ((match = /^The LUT is damaged: it has (\d+) colors instead of (\d+)$/.exec(detail))) return t("media.lutColors", { found: match[1], expected: match[2] });
+	if ((match = /^A (1D|3D) LUT can have 2 to (\d+) steps per side, not (.+)$/.exec(detail))) return t("media.lutSteps", { kind: match[1], max: match[2], found: match[3] });
 	if ((match = /^The video could not be converted: ([\s\S]+)$/.exec(detail))) return t("media.convertFailed", { detail: match[1] });
 	if ((match = /^The video was not converted within (\d+(?:\.\d+)?) minutes$/.exec(detail))) return t("media.convertTimedOut", { minutes: match[1] });
 	if ((match = /^Videos larger than (\d+) MB are not converted$/.exec(detail))) return t("media.convertTooLarge", { size: match[1] });

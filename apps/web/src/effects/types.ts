@@ -1,6 +1,8 @@
 import type { StaticMessageKey } from "@/i18n/translate";
 import type { ParamDefinition, ParamValues } from "@/params";
 import type { VisualElement } from "@/timeline";
+import type { ColorCube } from "@/effects/lut/cube";
+import type { EffectTable } from "@/effects/table";
 
 export interface Effect {
 	id: string;
@@ -14,6 +16,8 @@ export type EffectUniformValue = number | number[];
 export interface EffectPass {
 	shader: string;
 	uniforms: Record<string, EffectUniformValue>;
+	/** The colors the pass looks up, for the shaders that read a table. */
+	table?: EffectTable;
 }
 
 export interface EffectPassTemplate {
@@ -35,6 +39,8 @@ export interface EffectRendererConfig {
 		height: number;
 		/** Seconds since the clip or the adjustment layer started (grain changes with it). */
 		time: number;
+		/** The LUT its `mediaId` setting names, once read. */
+		lut?: ColorCube;
 	}) => EffectPass[];
 }
 

@@ -26,7 +26,7 @@ import { agentRetime } from "./speed";
 import { type BuildContext, applyAgentKeyframes, cloneTracks, easeAgentKeyframe, placeAgentElement, upsertAgentKeyframe } from "./compound-content";
 import { type AgentMatch, type ElementHit, addressOf, getReachableScenes, getScenePaths, orderedTracks, resolveCompoundTarget, resolveMatch } from "./scene-graph";
 import { updateAgentCaption, type AgentCaption } from "./captions";
-import { type AgentEffect, type AgentEffectsMode, agentEffectPath, applyAgentEffects, checkNoEffectParams } from "./effects";
+import { type AgentEffect, type AgentEffectsMode, agentEffectPath, applyAgentEffects, checkNoEffectParams, layerSettings } from "./effects";
 import { reconcileCaptionEdit } from "@/text/caption";
 import { type SourceWord } from "@/media/words";
 import { reviewConflict } from "@/timeline/bookmarks/review";
@@ -663,7 +663,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 						throw new Error(`${message(error)} (${el.agentId ?? el.name})`);
 					}
 					checkNoEffectParams(op.params, el.agentId ?? el.name);
-					if (op.params) patch.params = { ...el.params, ...op.params };
+					if (op.params) patch.params = { ...el.params, ...(el.type === "effect" ? layerSettings(el.effectType, op.params, el.agentId ?? el.name) : op.params) };
 					if (op.name !== undefined) patch.name = op.name.trim();
 					if (op.caption && el.type !== "text") throw new Error(`caption can only update a text element (${el.agentId ?? el.name})`);
 					let next = { ...from, ...patch };
