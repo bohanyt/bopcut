@@ -61,6 +61,7 @@ test("finds Blender in the setting, the newest installed version, or on PATH", (
 	const folder = "C:\\Program Files\\Blender Foundation";
 	const list = () => ["Blender 4.5", "Blender 10.0", "Blender 5.3"];
 	expect(look({ ...windows, list }, [`${folder}\\Blender 4.5\\blender-launcher.exe`, `${folder}\\Blender 5.3\\blender-launcher.exe`, `${folder}\\Blender 5.3\\blender.exe`])).toEqual([`${folder}\\Blender 5.3\\blender-launcher.exe`]);
+	expect(look({ ...windows, list }, ["4.5", "5.3", "10.0"].map((version) => `${folder}\\Blender ${version}\\blender.exe`))).toEqual([`${folder}\\Blender 10.0\\blender.exe`]);
 	expect(look({ ...windows, list: () => { throw new Error("ENOENT"); } }, ["D:\\bin\\blender.exe"])).toEqual(["D:\\bin\\blender.exe"]);
 	expect(look({ platform: "darwin" }, ["/Applications/Blender.app/Contents/MacOS/Blender"])).toEqual(["/Applications/Blender.app/Contents/MacOS/Blender"]);
 	expect(look({ platform: "linux", env: { PATH: "/usr/local/bin:/usr/bin" } }, ["/usr/bin/blender"])).toEqual(["/usr/bin/blender"]);

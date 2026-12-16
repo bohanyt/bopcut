@@ -9,14 +9,17 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 	gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false,
 }));
 const said: string[] = [];
+const realFetch = globalThis.fetch;
 const say = (text: unknown, options?: { description?: string }) => { said.push(options?.description ? `${text} | ${options.description}` : String(text)); return said.length; };
 mock.module("sonner", () => ({ toast: Object.assign(say, { success: say, error: say, warning: say, info: say, loading: () => 0, dismiss: () => {} }) }));
 const { EditorCore } = await import("@/core");
-const { loadBlender, openInBlender, resetBlender, takeBlenderSave, useBlender } = await import("./open-in-blender");
+const { tabStreamMessage } = await import("@/agent/tab-stream");
+const { loadBlender, openInBlender, resetBlender, startBlenderSaves, takeBlenderSave, useBlender } = await import("./open-in-blender");
 
 afterEach(() => {
 	EditorCore.reset();
 	resetBlender();
+	globalThis.fetch = realFetch;
 	said.length = 0;
 });
 
@@ -106,6 +109,28 @@ test("a save no clip waits for changes nothing, and parts that are gone are name
 	await take(2, ["removed"]);
 	expect(said).toEqual(["Media not replaced: no clip uses this media"]);
 	expect([bin(), posted]).toEqual([before, []]);
+});
+
+test("saves that come on the tab's stream are taken one after another, only for the open project and until it closes", async () => {
+	const { editor, imported, fetchImpl } = setup();
+	globalThis.fetch = fetchImpl;
+	const settled = () => new Promise((resolve) => setTimeout(resolve, 50));
+	const stop = startBlenderSaves({ editor, projectId: "p" });
+	const save = (number: number, mediaIds = ["cup"]) => ({ session: "s1", save: number, mediaIds });
+	tabStreamMessage("another", "blender", save(1));
+	tabStreamMessage("p", "proxies", save(1));
+	tabStreamMessage("p", "blender", { ...save(1), mediaIds: [] });
+	await settled();
+	expect(imported).toEqual([]);
+	tabStreamMessage("p", "blender", save(1));
+	tabStreamMessage("p", "blender", save(2, ["cup", "save-1"]));
+	await settled();
+	expect(shown()).toEqual(["hero", "hero", "save-2"]);
+	expect(bin()).toEqual(["hero", "cup", "save-2"]);
+	stop();
+	tabStreamMessage("p", "blender", save(3, ["cup", "save-1", "save-2"]));
+	await settled();
+	expect(imported).toHaveLength(2);
 });
 
 test("the buttons ask the server once, and opening says what to do in Blender or why it failed", async () => {
