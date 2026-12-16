@@ -20,6 +20,7 @@ import {
 	measureTextElement,
 } from "@/text/measure-element";
 import { resolveColorAtTime, resolveOpacityAtTime } from "@/animation/values";
+import { carryTransform } from "@/attach/follow";
 import { resolveTransformAtTime } from "@/rendering/animation-values";
 import type { Transform } from "@/rendering";
 import { applyShake, readShakeSettings } from "@/rendering/shake";
@@ -280,7 +281,7 @@ function resolveVisualState({
 		context.renderer.width / sourceWidth,
 		context.renderer.height / sourceHeight,
 	);
-	const { transform, place3d } = inSpace(placement.transform, params, localTime, () => ({
+	const { transform, place3d } = inSpace(placement.transform, placement.place, () => ({
 		width: sourceWidth * containScale, height: sourceHeight * containScale, canvas: context.renderer,
 	}));
 	const effectWidth = Math.round(
@@ -315,12 +316,11 @@ function resolveVisualState({
 /**
  * In a 3D scene the clip's picture is drawn flat, in the middle of the canvas and not turned, and its
  * place goes with it; a picture larger than the canvas is drawn to fit, to `grow` back in the scene.
- * In a flat scene the transform is the one given.
+ * In a flat scene (no `place`) the transform is the one given.
  */
 function inSpace(
 	transform: Transform,
-	{ place3d: place, animations }: { place3d?: Place3d; animations?: VisualNodeParams["animations"] },
-	localTime: number,
+	place: Place3d | undefined,
 	/** The picture's size at scale 1, in canvas pixels. */
 	size: () => { width: number; height: number; canvas: { width: number; height: number } },
 ): { transform: Transform; place3d?: ResolvedPlace3d } {
@@ -329,7 +329,7 @@ function inSpace(
 	const grow = Math.max(1, (width * Math.abs(transform.scaleX)) / canvas.width, (height * Math.abs(transform.scaleY)) / canvas.height);
 	return {
 		transform: { position: { x: 0, y: 0 }, rotate: 0, scaleX: transform.scaleX / grow, scaleY: transform.scaleY / grow },
-		place3d: { ...place3dAt(place, animations, localTime), x: transform.position.x, y: transform.position.y, rotate: transform.rotate, grow },
+		place3d: { ...place, x: transform.position.x, y: transform.position.y, rotate: transform.rotate, grow },
 	};
 }
 
@@ -343,13 +343,10 @@ function resolveVisualPlacement(params: VisualNodeParams, context: ResolveContex
 		elementDuration: params.duration,
 	});
 	const preset = params.presets ? presetLayerAt(params.presets, localTime, params.duration, context.renderer.height) : NO_PRESET_LAYER;
+	const { transform: carried, place } = placeAt(params, localTime, context.time);
 	const transform = withPresetLayer(
 		applyShake({
-			transform: resolveTransformAtTime({
-				baseTransform: params.transform,
-				animations: params.animations,
-				localTime,
-			}),
+			transform: carried,
 			settings: params.shake,
 			animations: params.animations,
 			localTime,
@@ -357,7 +354,20 @@ function resolveVisualPlacement(params: VisualNodeParams, context: ResolveContex
 		}),
 		preset,
 	);
-	return { localTime, preset, transform };
+	return { localTime, preset, transform, place };
+}
+
+/** Where a clip is at a moment: its settings and keyframes, carried by what it is attached to. */
+function placeAt(
+	{ transform, place3d, animations, follow }: Pick<VisualNodeParams, "transform" | "place3d" | "animations" | "follow">,
+	localTime: number,
+	time: number,
+): { transform: Transform; place?: Place3d } {
+	return carryTransform({
+		transform: resolveTransformAtTime({ baseTransform: transform, animations, localTime }),
+		place: place3d && place3dAt(place3d, animations, localTime),
+		follow, time,
+	});
 }
 
 /** The transform with an animation preset's scale, drop and tilt on top. */
@@ -704,13 +714,10 @@ function resolveTextNode({
 		presetTyped: preset.typed,
 		presetLetters: preset.letters,
 	});
+	const { transform: carried, place } = placeAt(node.params, localTime, context.time);
 	const placed = withPresetLayer(
 		applyShake({
-			transform: resolveTransformAtTime({
-				baseTransform: node.params.transform,
-				animations: node.params.animations,
-				localTime,
-			}),
+			transform: carried,
 			settings: readShakeSettings(node.params.params),
 			animations: node.params.animations,
 			localTime,
@@ -719,7 +726,7 @@ function resolveTextNode({
 		preset,
 	);
 	// The text is drawn about its anchor, in the middle of the canvas: both sides of it must fit.
-	const { transform, place3d } = inSpace(placed, node.params, localTime, () => {
+	const { transform, place3d } = inSpace(placed, place, () => {
 		const { left, top, width, height } = measuredText.visualRect;
 		return {
 			width: 2 * Math.max(Math.abs(left), Math.abs(left + width)),

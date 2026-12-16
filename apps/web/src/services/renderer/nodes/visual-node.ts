@@ -1,4 +1,5 @@
 import type { PresetSettings } from "@/animation/presets";
+import type { Follow } from "@/attach/follow";
 import { BaseNode } from "./base-node";
 import type { Effect, EffectPass } from "@/effects/types";
 import type { LutFile } from "@/effects/lut/lut-file";
@@ -29,6 +30,8 @@ export interface VisualNodeParams {
 	presets?: PresetSettings;
 	/** Where the clip is in its 3D scene, beyond its transform; unset in a flat scene. */
 	place3d?: Place3d;
+	/** What the clip is attached to: that moves, turns and scales it too. */
+	follow?: Follow;
 }
 
 /**

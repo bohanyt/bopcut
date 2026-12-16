@@ -381,7 +381,7 @@ describe("the free view's own moves", () => {
 
 	test("a camera and a light are read by themselves", () => {
 		const cam = clip("cam", { cameraOrbit: 30 }, { definitionId: CAMERA_3D_ID });
-		expect(cameraOf(cam, t(1)).orbit).toBeCloseTo(radians(30), 6);
+		expect(cameraOf({ element: cam }, t(1)).orbit).toBeCloseTo(radians(30), 6);
 		const [light] = objects(look(), clip("lamp", { lightKind: "spot", lightTargetX: 40 }, { definitionId: LIGHT_3D_ID }));
 		expect(lightOf(light, t(1))).toMatchObject({ kind: "spot", target: { x: 40 } });
 		expect(lightOf({ ...light, kind: "card" }, t(1))).toBeNull();

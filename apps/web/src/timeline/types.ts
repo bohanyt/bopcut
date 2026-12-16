@@ -1,4 +1,5 @@
 import type { ElementAnimations } from "@/animation/types";
+import type { Attachment } from "@/attach/follow";
 import type { Effect } from "@/effects/types";
 import type { Mask } from "@/masks/types";
 import type { ParamValues } from "@/params";
@@ -173,6 +174,8 @@ interface BaseTimelineElement {
 	 * deleting that clip carries over to the caption (timeline/caption-link.ts). Copies do not keep it.
 	 */
 	captionOf?: string;
+	/** The clip this one follows: its position, rotation and scale are on top of this clip's own (attach/follow.ts). */
+	attachedTo?: Attachment;
 	groupId?: string;
 	/** Locked: not moved, trimmed, split, deleted or changed by drafts until it is unlocked. */
 	locked?: boolean;
