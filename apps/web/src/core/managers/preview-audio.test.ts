@@ -1,5 +1,6 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import { AudioBufferSink, Input, InputAudioTrack, type WrappedAudioBuffer } from "mediabunny";
+import { toast } from "sonner";
 import { collectAudioClips, decodeAudioToFloat32 } from "@/media/audio";
 import { mixTimelineAudio } from "@/media/audio-mixdown";
 import { TestAudioBuffer } from "@/media/__tests__/audio-buffer";
@@ -7,7 +8,7 @@ import type { AudioElement, LibraryAudioElement, UploadAudioElement } from "@/ti
 import { clipElementToRange } from "@/timeline/compound";
 import { computeGroupResize } from "@/timeline/group-resize/compute-resize";
 import { splitElementAt } from "@/timeline/split";
-import { scene, t } from "@/timeline/__tests__/compound-fixtures";
+import { scene, t, text } from "@/timeline/__tests__/compound-fixtures";
 import { addMediaTime, subMediaTime, TICKS_PER_SECOND } from "@/wasm";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
@@ -889,4 +890,70 @@ test("transcription closes its temporary context on success and on decode failur
 	audio.decodeAudioData.mockRejectedValueOnce(new Error("bad audio"));
 	await expect(decodeAudioToFloat32({ audioBlob })).rejects.toThrow("bad audio");
 	expect(audio.close).toHaveBeenCalledTimes(2);
+});
+
+/** A compound clip of one recording on Main, playing. */
+async function playCompound() {
+	const { editor } = setup(uploadedClip({ duration: t(8), params: { volume: 0 } }));
+	const audio = fakeAudio();
+	const { decode } = stubDecoder(async function* (start) { yield packet(start, 0.1); });
+	editor.timeline.createCompound({ elements: [{ trackId: "audio", elementId: "upload" }] });
+	editor.playback.play();
+	await audio.waitForStarts();
+	audio.stops.mockClear();
+	const compounds = () => {
+		const { tracks } = editor.scenes.getActiveScene();
+		return [...tracks.overlay, tracks.main, ...tracks.audio].flatMap((track) => track.elements.filter(({ type }) => type === "compound").map(({ id }) => ({ trackId: track.id, elementId: id })));
+	};
+	/** How often the sound started again. */
+	const restarts = () => decode.mock.calls.length - 1;
+	return { editor, ...audio, compounds, restarts };
+}
+
+test("cutting a compound clip while it plays does not touch the sound, nor does undoing it (#1816)", async () => {
+	const { editor, compounds, restarts, stops } = await playCompound();
+	editor.timeline.splitElements({ elements: compounds(), splitTime: t(3) });
+	await flush();
+	expect(compounds()).toHaveLength(2);
+	editor.command.undo();
+	await flush();
+	expect(compounds()).toHaveLength(1);
+	expect([restarts(), stops.mock.calls.length]).toEqual([0, 0]);
+
+	// What is heard changes: the second piece is muted.
+	editor.timeline.splitElements({ elements: compounds(), splitTime: t(3) });
+	editor.timeline.updateElements({ updates: [{ ...compounds()[1], patch: { params: { muted: true } } }] });
+	await flush();
+	expect(restarts()).toBe(1);
+	expect(stops.mock.calls.length).toBeGreaterThan(0);
+});
+
+test("a picture moved or put on the timeline while it plays leaves the sound alone; a volume does not", async () => {
+	const { editor, compounds, restarts } = await playCompound();
+	const [ref] = compounds();
+	editor.timeline.updateElements({ updates: [{ ...ref, patch: { params: { "transform.positionX": 40, opacity: 0.5 } } }] });
+	const { tracks } = editor.scenes.getActiveScene();
+	editor.timeline.updateTracks({ ...tracks, overlay: [{ id: "titles", name: "Titles", type: "text", hidden: false, elements: [text("title", 0, 2)] }, ...tracks.overlay] });
+	await flush();
+	expect(restarts()).toBe(0);
+	editor.timeline.updateElements({ updates: [{ ...ref, patch: { params: { volume: -6 } } }] });
+	await flush();
+	expect(restarts()).toBe(1);
+});
+
+test("a sound that failed is tried again at the next change, even one that is not heard", async () => {
+	const { editor } = setup(uploadedClip({ duration: t(8) }));
+	fakeAudio();
+	const warn = spyOn(console, "warn").mockImplementation(() => {});
+	const failed = spyOn(toast, "warning").mockImplementation(() => "");
+	const { decode } = stubDecoder(async function* () { throw new Error("gone"); });
+	editor.playback.play();
+	await flush();
+	expect([decode.mock.calls.length, failed.mock.calls.length]).toEqual([1, 1]);
+	const { tracks } = editor.scenes.getActiveScene();
+	editor.timeline.updateTracks({ ...tracks, overlay: [{ id: "titles", name: "Titles", type: "text", hidden: false, elements: [text("title", 0, 2)] }, ...tracks.overlay] });
+	await flush();
+	expect(decode).toHaveBeenCalledTimes(2);
+	warn.mockRestore();
+	failed.mockRestore();
 });

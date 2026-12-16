@@ -52,6 +52,9 @@ export function keepAudioFadeTiming({
 	};
 }
 
+/** How a clip's volume changes over time, to compare: its own keys, and what the compound clips around it add (steady volumes and fade lengths are in its params). */
+export const volumeCurvesOf = (element: AudioCapableElement) => ({ own: element.animations?.volume, fade: element[audioFadeWindow], around: element[compoundVolumes] });
+
 /** A mixer-only clip that also takes the volume automation of a compound clip around it. */
 export function withCompoundVolume<T extends AudioCapableElement>(element: T, curve: CompoundVolumeCurve): T {
 	return { ...element, [compoundVolumes]: [...(element[compoundVolumes] ?? []), curve] };

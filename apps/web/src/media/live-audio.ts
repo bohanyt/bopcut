@@ -2,7 +2,11 @@
 // gate's, de-esser's and limiter's), so a change to only these
 // leaves the playing sound running instead of starting it again.
 
+import { sameRetime } from "@/retime/ramp";
+import { sameValue } from "@/sync/ops";
+import { type AudioCapableElement, volumeCurvesOf } from "@/timeline/audio-state";
 import type { SceneTracks, TimelineElement, TimelineTrack, TScene } from "@/timeline/types";
+import type { AudioClipSource, LibraryAudioRequest } from "./audio";
 import { EQ_PARAM_KEYS } from "./audio-eq";
 import { COMP_PARAM_KEYS } from "./audio-compressor";
 import { DYNAMICS_PARAM_KEYS } from "./audio-dynamics";
@@ -58,6 +62,42 @@ export function scenesDifferOnlyLive(before: readonly TScene[], after: readonly 
 			&& tracksDifferOnlyLive(scene.tracks, other.tracks)
 		);
 	});
+}
+
+/** What preview gathered to play: clips whose file is here, and library sounds still to fetch. */
+export type GatheredSound = { clips: AudioClipSource[]; library: LibraryAudioRequest[] };
+
+/** Where a clip's picture is: no sound in it. */
+const isPictureParam = (key: string) => key.startsWith("transform.") || key === "opacity" || key === "blendMode";
+/** A clip inside a compound plays as `<compound id>/<clip id>`. */
+export const playedElementId = (clipId: string) => clipId.slice(clipId.lastIndexOf("/") + 1);
+
+function sameSettings(a: AudioCapableElement, b: AudioCapableElement): boolean {
+	return a === b || (a.type === b.type && a.sourceDuration === b.sourceDuration
+		&& sameExcept(a.params, b.params, (key) => isLiveAudioParam(key) || isPictureParam(key))
+		&& sameValue(volumeCurvesOf(a), volumeCurvesOf(b)));
+}
+
+/**
+ * Whether the timeline still sounds as it did when its sound was gathered, apart from live settings: the same
+ * parts of the same files at the same times, as loud. A title added, a picture moved or a compound clip cut
+ * in two changes none of that, so the playing sound goes on.
+ */
+export function soundsTheSame(before: GatheredSound, after: GatheredSound): boolean {
+	const [a, b] = [before, after].map(({ clips, library }) => ({ clips: clips.filter(({ muted }) => !muted), library: library.filter(({ muted }) => !muted) }));
+	return a.clips.length === b.clips.length && a.library.length === b.library.length
+		&& a.clips.every((clip, index) => {
+			const other = b.clips[index];
+			return playedElementId(clip.id) === playedElementId(other.id) && clip.file === other.file && sameRetime(clip.retime, other.retime)
+				&& (["sourceKey", "startTime", "duration", "trimStart", "trimEnd", "volume", "audioTrack"] as const).every((key) => clip[key] === other[key])
+				&& sameSettings(clip.timelineElement, other.timelineElement);
+		})
+		&& a.library.every(({ element, volume }, index) => {
+			const other = b.library[index];
+			return playedElementId(element.id) === playedElementId(other.element.id) && volume === other.volume && sameRetime(element.retime, other.element.retime)
+				&& (["sourceUrl", "startTime", "duration", "trimStart", "trimEnd"] as const).every((key) => element[key] === other.element[key])
+				&& sameSettings(element, other.element);
+		});
 }
 
 /** Every clip of the tracks by id, added to `into`. */

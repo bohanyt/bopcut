@@ -507,6 +507,35 @@ test("a clip's echo carries across mix blocks and ends with the clip", async () 
 	expect(samples[6 * sampleRate + 10]).toBe(0);
 });
 
+test("a compound clip cut in pieces mixes as before the cut, with the effects inside running on (#1816)", async () => {
+	installBuffer();
+	// Loud, then too quiet for the gate, then loud again.
+	stubPackets(async function* () {
+		const made = packet(0, 6 * sampleRate, 0);
+		const data = made.buffer.getChannelData(0);
+		for (let i = 0; i < data.length; i++) data[i] = Math.sin(i * 0.4) * (i > 2 * sampleRate && i < 2.5 * sampleRate ? 0.001 : 0.5);
+		yield made;
+	});
+	const child = { ...clip("child", 0, 0, 6), params: { volume: 0, audioEffect: "echo", audioEffectAmount: 60, gateOn: true, gateThreshold: -30, compOn: true, compThreshold: -20, compRatio: 4 } };
+	const { scenes, compound } = buildCompoundFromElements({ scenes: [scene("main", timeline(child))], hostSceneId: "main", elements: [{ trackId: "audio", elementId: child.id }] });
+	const mix = async () => (await Array.fromAsync(mixTimelineAudio({ tracks: getHost(scenes).tracks, scenes, mediaAssets: [asset], duration: t(6), sampleRate })))
+		.flatMap((block) => Array.from(block.getChannelData(0)));
+	const whole = await mix();
+	const { overlay, main, audio } = getHost(scenes).tracks;
+	const track = [...overlay, main, ...audio].find(({ elements }) => elements.some(({ id }) => id === compound.elementId))!;
+	const cut = (index: number, seconds: number) => {
+		const parts = splitElementAt({ element: track.elements[index], splitTime: t(seconds), rightId: `piece-${seconds}` })!;
+		(track.elements as unknown[]).splice(index, 1, parts.left, parts.right);
+	};
+	cut(0, 1.37);
+	cut(1, 2.2);
+	cut(2, 4.5);
+	expect(await mix()).toEqual(whole);
+	// Another volume on a piece: its sound starts there, as that of a clip of its own.
+	track.elements[2].params = { ...track.elements[2].params, volume: -6 };
+	expect(await mix()).not.toEqual(whole);
+});
+
 /** 1x, 2x, 0.5x and back to 1x, over 6 s of the file. */
 const speedRamp = { rate: 1, points: [[1, 1], [2, 2], [3, 2], [4, 0.5], [4.5, 0.5], [5, 1]].map(([at, rate]) => ({ time: t(at), rate })) };
 const rampSpeed = speedCurve({ retime: speedRamp, trimStart: 0, unit: TICKS_PER_SECOND });
