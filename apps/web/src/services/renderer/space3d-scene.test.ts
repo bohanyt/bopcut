@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { registerDefaultEffects } from "@/effects";
+import { buildDefaultMaskInstance, registerDefaultMasks } from "@/masks";
 import type { MediaAsset } from "@/media/types";
 import * as modelCode from "@/model3d/graphics";
 import type { SpaceCardObject, SpaceModelObject, SpaceScene } from "@/model3d/space";
@@ -22,6 +23,7 @@ import { resolveRenderTree } from "./resolve";
 import { buildScene } from "./scene-builder";
 
 registerDefaultEffects();
+registerDefaultMasks();
 const second = TICKS_PER_SECOND;
 const canvasSize = { width: 1000, height: 500 };
 const file = new File(["x"], "robot.glb");
@@ -209,6 +211,19 @@ describe("drawing a 3D scene", () => {
 		expect(object).toMatchObject({ kind: "model", opacity: 0.5, seconds: 0.5, scale: { x: 2, y: 2 }, place: { z: 60 } });
 		expect(object.state.rotation[1]).toBeCloseTo(Math.PI / 2, 9);
 		expect(object.finish).toBeUndefined();
+	});
+
+	test("a model's mask is on its picture as its keyframes have it at each time", async () => {
+		const mask = { ...buildDefaultMaskInstance({ maskType: "rectangle" }), id: "m" };
+		const keys = [0, 1].map((at) => ({ id: `k${at}`, time: at * second, value: at, segmentToNext: "linear", tangentMode: "flat" }));
+		const masked = { ...model("robot"), masks: [mask], animations: { "masks.m.params.centerX": { keys } } } as unknown as TimelineElement;
+		const finishes: string[] = [];
+		for (const time of [0, second / 2, second, 1.5 * second]) {
+			await draw(build([masked]), time);
+			finishes.push((drawn.at(-1)!.objects[0] as SpaceModelObject).finish!.key);
+		}
+		expect(new Set(finishes.slice(0, 3)).size).toBe(3);
+		expect(finishes[3]).toBe(finishes[2]);
 	});
 
 	test("what works on the whole picture comes after it: an adjustment layer, a transition's flash", async () => {

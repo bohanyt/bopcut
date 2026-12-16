@@ -3,6 +3,7 @@
 // talking head on a vertical frame), at the centre of the frame the clip fills. The editor's click (apply-
 // face-follow) and the agent's `face-follow` draft op both use it; the frames are read by the caller's reader.
 import { upsertAgentKeyframe } from "@/agent/compound-content";
+import { maskAt } from "@/masks/at-time";
 import { isCanvasLocked } from "@/masks/canvas-lock";
 import { clipSpeed } from "@/retime/curve";
 import type { VideoElement } from "@/timeline/types";
@@ -41,17 +42,17 @@ export function behindWindow(element: VideoElement): boolean {
 }
 
 /**
- * The clip's window on the canvas, the picture as it is fitted, and the part of the source the window may
- * show. A clip without a canvas-locked window has the whole frame as its window and may show all its picture.
+ * The clip's window on the canvas (as it is at `localTime` of the clip, when it has keyframes), the picture as
+ * it is fitted, and the part of the source the window may show. A clip without a canvas-locked window has the whole frame as its window and may show all its picture.
  */
-export function followFrame({ element, media, canvas }: { element: VideoElement; media: { width: number; height: number }; canvas: { width: number; height: number } }) {
+export function followFrame({ element, media, canvas, localTime }: { element: VideoElement; media: { width: number; height: number }; canvas: { width: number; height: number }; localTime: number }) {
 	const fit = Math.min(canvas.width / media.width, canvas.height / media.height);
 	const shown = { width: media.width * fit, height: media.height * fit };
 	if (!behindWindow(element)) {
 		const window: CanvasWindow = { cx: canvas.width / 2, cy: canvas.height / 2, width: canvas.width, height: canvas.height };
 		return { window, shown, allowed: { x: 0, y: 0, width: 1, height: 1 } };
 	}
-	const mask = element.masks![0].params as { centerX: number; centerY: number; width: number; height: number };
+	const mask = maskAt(element.masks![0], element.animations, localTime).params as { centerX: number; centerY: number; width: number; height: number };
 	const window: CanvasWindow = {
 		cx: canvas.width / 2 + mask.centerX * canvas.width, cy: canvas.height / 2 + mask.centerY * canvas.height,
 		width: mask.width * canvas.width, height: mask.height * canvas.height,
@@ -74,7 +75,7 @@ export async function traceFace({ element, media, canvas, seed, seedLocal, readF
 	element: VideoElement; media: { width: number; height: number }; canvas: { width: number; height: number };
 	seed: { x: number; y: number }; seedLocal: number; readFrames: FrameReader; signal?: AbortSignal; onProgress?: (done: number, total: number) => void;
 }): Promise<FollowPlan | FollowFailure> {
-	const { window, shown, allowed } = followFrame({ element, media, canvas });
+	const { window, shown, allowed } = followFrame({ element, media, canvas, localTime: seedLocal * TICKS_PER_SECOND });
 	if (seed.x < allowed.x || seed.x > allowed.x + allowed.width || seed.y < allowed.y || seed.y > allowed.y + allowed.height) return "outside";
 	const base = { shown, ...framePart({ part: allowed, window: { top: window.cy - window.height / 2, height: window.height }, media, canvas }) };
 

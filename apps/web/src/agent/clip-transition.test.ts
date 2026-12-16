@@ -34,6 +34,25 @@ const positionKeys = (element: TimelineElement | undefined) =>
 	((element?.animations?.["transform.positionX"] as { keys?: { time: number; value: number }[] } | undefined)?.keys ?? []).map((k) => [k.time / TICKS_PER_SECOND, k.value]);
 
 describe("transitions from the editor", () => {
+	test("the clip before goes on with its mask and effects as their keyframes left them", () => {
+		const ramp = (from: number, to: number) => ({ keys: [
+			{ id: "a", time: T(0), value: from, segmentToNext: "linear", tangentMode: "flat" },
+			{ id: "b", time: T(1), value: to, segmentToNext: "linear", tangentMode: "flat" },
+		] });
+		const before = {
+			...video("A", 0, 2),
+			masks: [{ id: "m", type: "rectangle", params: { centerX: 0.3, width: 1 } }],
+			effects: [{ id: "e", type: "blur", enabled: true, params: { intensity: 5 } }],
+			animations: { "masks.m.params.width": ramp(1, 0.2), "effects.e.params.intensity": ramp(0, 40) },
+		} as unknown as TimelineElement;
+		const tracks = tracksOf(set(scenesWith([before, video("B", 2, 2)]), "crossfade"));
+		const part = tracks.overlay.flatMap((track) => track.elements as TimelineElement[]).find((element) => element.transitionOf === "B") as unknown as { masks: { params: object }[]; effects: { params: object }[]; animations: object };
+		expect(part.masks[0].params).toEqual({ centerX: 0.3, width: 0.2 });
+		expect(part.effects[0].params).toEqual({ intensity: 40 });
+		expect(Object.keys(part.animations)).toEqual(["opacity"]);
+		expect((before as unknown as { masks: { params: object }[] }).masks[0].params).toEqual({ centerX: 0.3, width: 1 });
+	});
+
 	test("a transition with a locked part, or on a locked track, is neither changed nor removed", async () => {
 		const flashed = tracksOf(set(scenesWith([video("A", 0, 2), video("B", 2, 2)]), "flash"));
 		expect(lockedTransitionParts({ tracks: flashed, elementId: "B" })).toBe(0);

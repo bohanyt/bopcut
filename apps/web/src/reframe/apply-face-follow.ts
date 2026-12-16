@@ -47,7 +47,7 @@ export async function followFace(editor: EditorCore, { clip, point, signal, onPr
 		x: (point.x - (bounds.cx - Math.abs(bounds.width) / 2)) / Math.abs(bounds.width),
 		y: (point.y - (bounds.cy - Math.abs(bounds.height) / 2)) / Math.abs(bounds.height),
 	};
-	const { allowed } = followFrame({ element, media, canvas });
+	const { allowed } = followFrame({ element, media, canvas, localTime: time - element.startTime });
 	if (seed.x < allowed.x || seed.x > allowed.x + allowed.width || seed.y < allowed.y || seed.y > allowed.y + allowed.height) {
 		return { ok: false, reason: "outside" };
 	}

@@ -24,6 +24,8 @@ import {
 	RotateClockwiseIcon,
 	TextFontIcon,
 } from "@hugeicons/core-free-icons";
+import { buildMaskParamPath } from "@/animation/mask-param-channel";
+import { isMaskKeyed, maskAt, maskKeyParams } from "@/masks/at-time";
 import { maskInElementSpace, paramsLockedToCanvas } from "@/masks/canvas-lock";
 import { isRectangleMaskParams } from "@/masks/geometry";
 import type { RectangleMaskParams } from "@/masks/types";
@@ -71,6 +73,9 @@ import {
 	SectionHeader,
 	SectionTitle,
 } from "@/components/section";
+import { KeyframeToggle } from "@/components/editor/panels/properties/components/keyframe-toggle";
+import { useElementPlayhead } from "@/components/editor/panels/properties/hooks/use-element-playhead";
+import { useKeyframedParamProperty } from "@/components/editor/panels/properties/hooks/use-keyframed-param-property";
 import { usePropertyDraft } from "@/components/editor/panels/properties/hooks/use-property-draft";
 import {
 	OcMirrorIcon,
@@ -80,6 +85,9 @@ import {
 } from "@/components/icons";
 import { cn } from "@/utils/ui";
 
+/** What says where a box mask is and how large. */
+const BOX_SETTINGS = ["centerX", "centerY", "width", "height", "rotation"] as const;
+
 type MasksTabProps = {
 	element: MaskableElement;
 	trackId: string;
@@ -87,7 +95,9 @@ type MasksTabProps = {
 
 type MaskItemProps = {
 	trackId: string;
-	elementId: string;
+	/** The clip, with any change being previewed. */
+	element: MaskableElement;
+	/** The mask as it is stored; what its keyframes make of it at the playhead is `maskAt`. */
 	mask: Mask;
 	/** Where the element is drawn at the playhead (within the clip), for locking a box to the canvas there. */
 	getBounds: () => ElementBounds | null;
@@ -104,6 +114,16 @@ type PreviewParamHandler = (
 ) => (value: number | string | boolean) => void;
 
 type RegisteredMaskDefinition = ReturnType<typeof getMaskDefinition>;
+
+/** A mask in its tab: as stored (`mask`) and as it is at the playhead (`now`). */
+type ShownMask = {
+	element: MaskableElement;
+	trackId: string;
+	mask: Mask;
+	now: Mask;
+	definition: RegisteredMaskDefinition;
+	playhead: ReturnType<typeof useElementPlayhead>;
+};
 
 function isTextMask(mask: Mask): mask is TextMask {
 	return mask.type === "text";
@@ -279,7 +299,7 @@ export function MasksTab({ element, trackId }: MasksTabProps) {
 					<MaskItem
 						key={`${element.id}:${mask.id}`}
 						trackId={trackId}
-						elementId={element.id}
+						element={renderElement}
 						mask={renderMasks[index] ?? mask}
 						getBounds={getBounds}
 						previewParam={(paramKey) =>
@@ -295,7 +315,7 @@ export function MasksTab({ element, trackId }: MasksTabProps) {
 
 function MaskItem({
 	trackId,
-	elementId,
+	element,
 	mask,
 	getBounds,
 	previewParam,
@@ -303,9 +323,18 @@ function MaskItem({
 }: MaskItemProps) {
 	const { t } = useI18n();
 	const editor = useEditor();
+	const elementId = element.id;
 	const definition = getMaskDefinition(mask.type);
+	const playhead = useElementPlayhead({
+		startTime: element.startTime,
+		duration: element.duration,
+		hasKeyframes: isMaskKeyed(mask, element.animations),
+	});
+	const now = maskAt(mask, element.animations, playhead.localTime);
 	const canLock = isRectangleMaskParams(mask.params as RectangleMaskParams);
 	const locked = canLock && mask.params.canvasLocked === true;
+	// Keyframes of the box are in the space it has now, so it changes space only without them.
+	const boxKeyed = BOX_SETTINGS.some((paramKey) => element.animations?.[buildMaskParamPath({ maskId: mask.id, paramKey })]);
 	// Locking keeps the box where it is on the canvas now; unlocking keeps it where it is on the clip now.
 	const toggleCanvasLock = () => {
 		const bounds = getBounds();
@@ -314,8 +343,8 @@ function MaskItem({
 		const params = locked
 			? maskInElementSpace({ mask, frame: bounds, canvas }).params
 			: paramsLockedToCanvas({ params: mask.params as RectangleMaskParams, frame: bounds, canvas });
-		const element = editor.timeline.getElementsWithTracks({ elements: [{ trackId, elementId }] })[0]?.element;
-		const masks = element && "masks" in element ? element.masks ?? [] : [];
+		const clip = editor.timeline.getElementsWithTracks({ elements: [{ trackId, elementId }] })[0]?.element;
+		const masks = clip && "masks" in clip ? clip.masks ?? [] : [];
 		editor.timeline.updateElements({
 			updates: [{ trackId, elementId, patch: { masks: masks.map((entry) => (entry.id === mask.id ? { ...entry, params } as Mask : entry)) } }],
 		});
@@ -357,7 +386,8 @@ function MaskItem({
 								size="icon"
 								aria-pressed={locked}
 								aria-label={t("properties.lockMaskToCanvas", { name: t(definition.nameKey) })}
-								title={t(locked ? "properties.maskLockedToCanvas" : "properties.lockMaskToCanvas", { name: t(definition.nameKey) })}
+								title={t(boxKeyed ? "properties.maskLockKeyed" : locked ? "properties.maskLockedToCanvas" : "properties.lockMaskToCanvas", { name: t(definition.nameKey) })}
+								disabled={boxKeyed}
 								className={cn(locked && "text-primary")}
 								onClick={toggleCanvasLock}
 							>
@@ -409,8 +439,7 @@ function MaskItem({
 			</SectionHeader>
 			<SectionContent>
 				<MaskParamsFields
-					mask={mask}
-					definition={definition}
+					shown={{ element, trackId, mask, now, definition, playhead }}
 					previewParam={previewParam}
 					onCommit={onCommit}
 				/>
@@ -420,29 +449,17 @@ function MaskItem({
 }
 
 function MaskParamsFields({
-	mask,
-	definition,
+	shown,
 	previewParam,
 	onCommit,
 }: {
-	mask: Mask;
-	definition: RegisteredMaskDefinition;
+	shown: ShownMask;
 	previewParam: PreviewParamHandler;
 	onCommit: () => void;
 }) {
 	const { t } = useI18n();
-	const { timeline } = useEditor();
-	const featherParam = getNumberParamDefinition({
-		definition,
-		key: "feather",
-	});
-	const strokeWidthParam = getNumberParamDefinition({
-		definition,
-		key: "strokeWidth",
-	});
-	const previewNumberParam = (key: string) => (value: number) =>
-		previewParam(key)(value);
-	const previewStrokeColor = previewParam("strokeColor");
+	const { now: mask, definition } = shown;
+	const { features } = definition;
 	const strokeAlignParam = definition.params.find(
 		(param): param is SelectParamDefinition<string> =>
 			param.key === "strokeAlign" && param.type === "select",
@@ -451,230 +468,117 @@ function MaskParamsFields({
 	return (
 		<SectionFields>
 			{isTextMask(mask) ? (
-				<TextMaskFields
-					mask={mask}
-					previewParam={previewParam}
-					onCommit={onCommit}
-					fontSizeParam={getNumberParamDefinition({
-						definition,
-						key: "fontSize",
-					})}
-				/>
+				<TextMaskFields mask={mask} shown={shown} previewParam={previewParam} onCommit={onCommit} />
 			) : null}
-			{definition.features.hasPosition &&
-				"centerX" in mask.params &&
-				"centerY" in mask.params && (
-					<SectionField label={t("properties.position")}>
-						<div className="flex items-center gap-2">
-							<MaskNumberField
-								className="flex-1"
-								icon="X"
-								label={t("params.positionX")}
-								param={getNumberParamDefinition({
-									definition,
-									key: "centerX",
-								})}
-								value={getMaskNumber({
-									params: mask.params,
-									key: "centerX",
-								})}
-								onPreview={previewNumberParam("centerX")}
-								onCommit={onCommit}
-							/>
-							<MaskNumberField
-								className="flex-1"
-								icon="Y"
-								label={t("params.positionY")}
-								param={getNumberParamDefinition({
-									definition,
-									key: "centerY",
-								})}
-								value={getMaskNumber({
-									params: mask.params,
-									key: "centerY",
-								})}
-								onPreview={previewNumberParam("centerY")}
-								onCommit={onCommit}
-							/>
-						</div>
-					</SectionField>
-				)}
-
-			{definition.features.sizeMode === "width-height" &&
-				"width" in mask.params &&
-				"height" in mask.params && (
-					<SectionField label={t("common.size")}>
-						<div className="flex items-center gap-2">
-							<MaskNumberField
-								className="flex-1"
-								icon="W"
-								param={getNumberParamDefinition({
-									definition,
-									key: "width",
-								})}
-								value={getMaskNumber({
-									params: mask.params,
-									key: "width",
-								})}
-								onPreview={previewNumberParam("width")}
-								onCommit={onCommit}
-							/>
-							<MaskNumberField
-								className="flex-1"
-								icon="H"
-								param={getNumberParamDefinition({
-									definition,
-									key: "height",
-								})}
-								value={getMaskNumber({
-									params: mask.params,
-									key: "height",
-								})}
-								onPreview={previewNumberParam("height")}
-								onCommit={onCommit}
-							/>
-						</div>
-					</SectionField>
-				)}
-
-			{definition.features.sizeMode === "height-only" &&
-				"height" in mask.params && (
-					<SectionField label={t("common.height")}>
-						<MaskNumberField
-							icon="H"
-							param={getNumberParamDefinition({
-								definition,
-								key: "height",
-							})}
-							value={getMaskNumber({
-								params: mask.params,
-								key: "height",
-							})}
-							onPreview={previewNumberParam("height")}
-							onCommit={onCommit}
-						/>
-					</SectionField>
-				)}
-
-			{definition.features.sizeMode === "width-only" &&
-				"width" in mask.params && (
-					<SectionField label={t("common.width")}>
-						<MaskNumberField
-							icon="W"
-							param={getNumberParamDefinition({
-								definition,
-								key: "width",
-							})}
-							value={getMaskNumber({
-								params: mask.params,
-								key: "width",
-							})}
-							onPreview={previewNumberParam("width")}
-							onCommit={onCommit}
-						/>
-					</SectionField>
-				)}
-
-			{definition.features.sizeMode === "uniform" && "scale" in mask.params && (
-				<SectionField label={t("params.scale")}>
-					<MaskNumberField
-						icon={
-							isTextMask(mask) ? <HugeiconsIcon icon={ArrowExpandIcon} /> : "S"
-						}
-						param={getNumberParamDefinition({
-							definition,
-							key: "scale",
-						})}
-						value={getMaskNumber({
-							params: mask.params,
-							key: "scale",
-						})}
-						onPreview={previewNumberParam("scale")}
-						onCommit={onCommit}
-					/>
-				</SectionField>
-			)}
-
-			{definition.features.hasRotation && "rotation" in mask.params && (
-				<SectionField label={t("params.rotation")}>
-					<MaskNumberField
-						icon={<HugeiconsIcon icon={RotateClockwiseIcon} />}
-						param={getNumberParamDefinition({
-							definition,
-							key: "rotation",
-						})}
-						value={getMaskNumber({
-							params: mask.params,
-							key: "rotation",
-						})}
-						onPreview={previewNumberParam("rotation")}
-						onCommit={onCommit}
-					/>
-				</SectionField>
-			)}
-
-			<SectionField label={t("params.feather")}>
-				<MaskNumberField
-					icon={<HugeiconsIcon icon={FeatherIcon} />}
-					param={featherParam}
-					value={getMaskNumber({
-						params: mask.params,
-						key: "feather",
-					})}
-					onPreview={previewNumberParam("feather")}
-					onCommit={onCommit}
-				/>
-			</SectionField>
-
-			<SectionField label={t("properties.stroke")}>
-				<div className="flex flex-col gap-2">
-					<div className="flex items-center gap-2">
-						<MaskNumberField
-							className="flex-1"
-							icon="W"
-							param={strokeWidthParam}
-							value={getMaskNumber({
-								params: mask.params,
-								key: "strokeWidth",
-							})}
-							onPreview={previewNumberParam("strokeWidth")}
-							onCommit={onCommit}
-						/>
-						<ColorPicker
-							beginDragGesture={timeline.beginPreviewGesture}
-							className=""
-							label={t("params.strokeColor")}
-							value={mask.params.strokeColor.replace(/^#/, "").toUpperCase()}
-							onChange={(color) => previewStrokeColor(`#${color}`)}
-							onChangeEnd={(color) => {
-								previewStrokeColor(`#${color}`);
-								onCommit();
-							}}
-						/>
-					</div>
-					{strokeAlignParam ? (
-						<Select
-							value={mask.params.strokeAlign}
-							onValueChange={(value) => {
-								previewParam("strokeAlign")(value);
-								onCommit();
-							}}
-						>
-							<SelectTrigger className="w-full" aria-label={t("params.strokeAlign")}>
-								<SelectValue />
-							</SelectTrigger>
-							<SelectContent>
-								{strokeAlignParam.options.map((option) => (
-									<SelectItem key={option.value} value={option.value}>
-										{t(option.labelKey)}
-									</SelectItem>
-								))}
-							</SelectContent>
-						</Select>
-					) : null}
+			{features.hasPosition && "centerX" in mask.params && (
+				<div className="grid grid-cols-2 gap-2">
+					<MaskSetting shown={shown} paramKey="centerX" label={t("params.positionX")} icon="X" />
+					<MaskSetting shown={shown} paramKey="centerY" label={t("params.positionY")} icon="Y" />
 				</div>
-			</SectionField>
+			)}
+			{features.sizeMode === "width-height" && "width" in mask.params && (
+				<div className="grid grid-cols-2 gap-2">
+					<MaskSetting shown={shown} paramKey="width" icon="W" />
+					<MaskSetting shown={shown} paramKey="height" icon="H" />
+				</div>
+			)}
+			{features.sizeMode === "height-only" && "height" in mask.params && <MaskSetting shown={shown} paramKey="height" icon="H" />}
+			{features.sizeMode === "width-only" && "width" in mask.params && <MaskSetting shown={shown} paramKey="width" icon="W" />}
+			{features.sizeMode === "uniform" && "scale" in mask.params && (
+				<MaskSetting shown={shown} paramKey="scale" icon={isTextMask(mask) ? <HugeiconsIcon icon={ArrowExpandIcon} /> : "S"} />
+			)}
+			{features.hasRotation && "rotation" in mask.params && (
+				<MaskSetting shown={shown} paramKey="rotation" icon={<HugeiconsIcon icon={RotateClockwiseIcon} />} />
+			)}
+			<MaskSetting shown={shown} paramKey="feather" icon={<HugeiconsIcon icon={FeatherIcon} />} />
+			<div className="grid grid-cols-2 gap-2">
+				<MaskSetting shown={shown} paramKey="strokeWidth" icon="W" />
+				<MaskColor shown={shown} paramKey="strokeColor" />
+			</div>
+			{strokeAlignParam ? (
+				<Select
+					value={mask.params.strokeAlign}
+					onValueChange={(value) => {
+						previewParam("strokeAlign")(value);
+						onCommit();
+					}}
+				>
+					<SelectTrigger className="w-full" aria-label={t("params.strokeAlign")}>
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent>
+						{strokeAlignParam.options.map((option) => (
+							<SelectItem key={option.value} value={option.value}>
+								{t(option.labelKey)}
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
+			) : null}
 		</SectionFields>
+	);
+}
+
+/** One setting of a mask that can have keyframes: its value now, how to change it, and its keyframe button. */
+function useMaskSetting({ shown, paramKey, label }: { shown: ShownMask; paramKey: string; label?: string }) {
+	const { locale, t } = useI18n();
+	const { element, trackId, mask, now, definition, playhead } = shown;
+	const param = definition.params.find(({ key }) => key === paramKey);
+	const stored = maskKeyParams(mask.type).find(({ key }) => key === paramKey);
+	if (!param || !stored) throw new Error(`Missing param definition for mask key "${paramKey}"`);
+	const value = now.params[paramKey as keyof Mask["params"]] as unknown as number | string;
+	const name = label ?? t(param.labelKey);
+	const keyed = useKeyframedParamProperty({
+		param: stored,
+		trackId,
+		elementId: element.id,
+		animations: element.animations,
+		propertyPath: buildMaskParamPath({ maskId: mask.id, paramKey }),
+		localTime: playhead.localTime,
+		getLocalTime: playhead.getLocalTime,
+		isPlayheadWithinElementRange: playhead.isPlayheadWithinElementRange,
+		resolvedValue: value,
+		buildBaseUpdates: ({ value }) => ({
+			masks: (element.masks ?? []).map((entry) => (entry.id === mask.id ? withPreviewedMaskParam({ mask: entry, key: paramKey, value }) : entry)),
+		}),
+	});
+	const toggle = (
+		<KeyframeToggle
+			isActive={keyed.isKeyframedAtTime}
+			isDisabled={!playhead.isPlayheadWithinElementRange}
+			title={t("properties.toggleKeyframe", { property: name.toLocaleLowerCase(locale) })}
+			onToggle={keyed.toggleKeyframe}
+		/>
+	);
+	return { param, name, value, toggle, onPreview: keyed.onPreview, onCommit: keyed.onCommit };
+}
+
+function MaskSetting({ shown, paramKey, label, icon }: { shown: ShownMask; paramKey: string; label?: string; icon?: React.ReactNode }) {
+	const { param, name, value, toggle, onPreview, onCommit } = useMaskSetting({ shown, paramKey, label });
+	if (param.type !== "number" || typeof value !== "number") return null;
+	return (
+		<SectionField label={name} beforeLabel={toggle}>
+			<MaskNumberField icon={icon} label={name} param={param} value={value} onPreview={onPreview} onCommit={onCommit} />
+		</SectionField>
+	);
+}
+
+function MaskColor({ shown, paramKey }: { shown: ShownMask; paramKey: string }) {
+	const { timeline } = useEditor();
+	const { name, value, toggle, onPreview, onCommit } = useMaskSetting({ shown, paramKey });
+	return (
+		<SectionField label={name} beforeLabel={toggle}>
+			<ColorPicker
+				beginDragGesture={timeline.beginPreviewGesture}
+				label={name}
+				value={String(value).replace(/^#/, "").toUpperCase()}
+				onChange={(color) => onPreview(`#${color}`)}
+				onChangeEnd={(color) => {
+					onPreview(`#${color}`);
+					onCommit();
+				}}
+			/>
+		</SectionField>
 	);
 }
 
@@ -702,14 +606,14 @@ const LINE_HEIGHT_PARAM: NumberParamDefinition = {
 
 function TextMaskFields({
 	mask,
+	shown,
 	previewParam,
 	onCommit,
-	fontSizeParam,
 }: {
 	mask: TextMask;
+	shown: ShownMask;
 	previewParam: PreviewParamHandler;
 	onCommit: () => void;
-	fontSizeParam: NumberParamDefinition;
 }) {
 	const { t } = useI18n();
 	const { timeline } = useEditor();
@@ -763,16 +667,7 @@ function TextMaskFields({
 					}}
 				/>
 			</SectionField>
-			<SectionField label={t("common.size")}>
-				<MaskNumberField
-					icon={<HugeiconsIcon icon={TextFontIcon} />}
-					label={t("params.fontSize")}
-					param={fontSizeParam}
-					value={mask.params.fontSize}
-					onPreview={previewNumberParam("fontSize")}
-					onCommit={onCommit}
-				/>
-			</SectionField>
+			<MaskSetting shown={shown} paramKey="fontSize" label={t("params.fontSize")} icon={<HugeiconsIcon icon={TextFontIcon} />} />
 			<SectionField label={t("params.letterSpacing")}>
 				<MaskNumberField
 					icon={<OcTextWidthIcon size={14} />}
@@ -793,35 +688,6 @@ function TextMaskFields({
 			</SectionField>
 		</>
 	);
-}
-
-function getNumberParamDefinition({
-	definition,
-	key,
-}: {
-	definition: RegisteredMaskDefinition;
-	key: string;
-}): NumberParamDefinition {
-	const param = definition.params.find((candidate) => candidate.key === key);
-
-	if (!param || param.type !== "number") {
-		throw new Error(`Missing number param definition for mask key "${key}"`);
-	}
-
-	return param;
-}
-
-function getMaskNumber<
-	TParams extends Mask["params"],
-	TKey extends keyof TParams & string,
->({ params, key }: { params: TParams; key: TKey }): number {
-	const value = params[key];
-
-	if (typeof value !== "number") {
-		throw new Error(`Expected numeric mask param for "${key}"`);
-	}
-
-	return value;
 }
 
 function MaskNumberField({

@@ -17,7 +17,7 @@ import { applyRippleAdjustments, computeRippleAdjustments } from "@/ripple";
 import { followClipLinks } from "@/timeline/caption-link";
 import type { FrameRate } from "opencut-wasm";
 import { noteId } from "./notes";
-import { type AgentEasing, type AgentElement, type AgentKeyframe, type AgentMask, type AgentSpace, type AgentTrackRef, type LoadedMedia, agentSpace, buildAgentMasks, checkAgentDuration, checkAgentTrim, secs } from "./elements";
+import { type AgentEasing, type AgentElement, type AgentKeyframe, type AgentSpace, type AgentTrackRef, type LoadedMedia, agentSpace, checkAgentDuration, checkAgentTrim, secs } from "./elements";
 import { applyElementUpdate } from "@/timeline/update-pipeline";
 import { isRetimableElement } from "@/timeline/element-utils";
 import { getSourceSpanAtClipTime, getTimelineDurationForSourceSpan } from "@/retime";
@@ -26,6 +26,8 @@ import { agentRetime } from "./speed";
 import { type BuildContext, applyAgentKeyframes, cloneTracks, easeAgentKeyframe, placeAgentElement, upsertAgentKeyframe } from "./compound-content";
 import { type AgentMatch, type ElementHit, addressOf, getReachableScenes, getScenePaths, orderedTracks, resolveCompoundTarget, resolveMatch } from "./scene-graph";
 import { updateAgentCaption, type AgentCaption } from "./captions";
+import { type AgentMask, agentMaskPath, buildAgentMasks } from "./masks";
+import { keysOfMasks } from "@/masks/at-time";
 import { type AgentEffect, type AgentEffectsMode, agentEffectPath, applyAgentEffects, checkNoEffectParams, layerSettings } from "./effects";
 import { reconcileCaptionEdit } from "@/text/caption";
 import { type SourceWord } from "@/media/words";
@@ -265,7 +267,7 @@ function keyframeTargets(el: any, k: AgentKeyframe): { propertyPath: string; val
 	if (el.type === "graphic" && el.definitionId && getGraphicDefinition({ definitionId: el.definitionId }).params.some((p) => p.key === k.path)) {
 		return [{ propertyPath: `params.${k.path}`, value: k.value }];
 	}
-	return [{ propertyPath: agentEffectPath(el, k.path), value: k.value }];
+	return [{ propertyPath: agentMaskPath(el, agentEffectPath(el, k.path)), value: k.value }];
 }
 
 /**
@@ -613,7 +615,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				const asked = speedEdit ? agentRetime({ ...target, speed: op.speed, maintainPitch: op.maintainPitch, muteRamp: op.muteRamp }, hit.element.type) : undefined;
 				const mediaSize = (hit.element as { mediaId?: unknown }).mediaId;
 				const masks = op.masks === undefined ? undefined
-					: buildAgentMasks({ ...target, masks: op.masks }, hit.element.type, typeof mediaSize === "string" ? sizeOf?.(mediaSize) : undefined);
+					: buildAgentMasks({ ...target, masks: op.masks }, hit.element, typeof mediaSize === "string" ? sizeOf?.(mediaSize) : undefined);
 				if (op.name !== undefined && (typeof op.name !== "string" || !op.name.trim())) throw new Error(`set: name must be text that is not empty (${hit.element.agentId ?? hit.element.name})`);
 				const space = op.space === undefined ? undefined : { is: agentSpace(op.space, hit.element.agentId ?? hit.element.name) };
 				if (space && !isCompoundElement(hit.element)) throw new Error(`set: space is for compound clips (${hit.element.agentId ?? hit.element.name})`);
@@ -688,6 +690,8 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 					let next = { ...from, ...patch };
 					if (masks?.length) next.masks = masks;
 					else if (masks) delete next.masks;
+					// A mask that goes takes its keyframes with it, as in the editor.
+					if (masks && next.animations) next.animations = keysOfMasks(next.animations, masks);
 					if (op.effects !== undefined || op.effectsMode !== undefined) {
 						next = applyAgentEffects(next, op.effects, { mode: op.effectsMode, label: hit.element.agentId ?? hit.element.name });
 					}

@@ -6,11 +6,14 @@ import type {
 import {
 	parseEffectParamPath,
 } from "@/animation/effect-param-channel";
+import { parseMaskParamPath } from "@/animation/mask-param-channel";
 import {
 	parseGraphicParamPath,
 } from "@/animation/graphic-param-channel";
 import { effectsRegistry, registerDefaultEffects } from "@/effects";
 import { getGraphicDefinition } from "@/graphics";
+import { maskKeyParams } from "@/masks/at-time";
+import type { Mask } from "@/masks/types";
 import {
 	coerceParamValue,
 	getParamDefaultInterpolation,
@@ -25,7 +28,7 @@ import {
 	getElementParam,
 } from "@/params/registry";
 import type { TimelineElement } from "@/timeline";
-import { isVisualElement } from "@/timeline/element-utils";
+import { isMaskableElement, isVisualElement } from "@/timeline/element-utils";
 
 export interface AnimationPathDescriptor {
 	channelLayout: ParamChannelLayout;
@@ -178,6 +181,21 @@ function buildEffectParamDescriptor({
 	});
 }
 
+function buildMaskParamDescriptor({ element, maskId, paramKey }: { element: TimelineElement; maskId: string; paramKey: string }): AnimationPathDescriptor | null {
+	const masks = isMaskableElement(element) ? element.masks : undefined;
+	const mask = masks?.find((candidate) => candidate.id === maskId);
+	const param = mask && maskKeyParams(mask.type).find((candidate) => candidate.key === paramKey);
+	if (!masks || !param) return null;
+	return buildParamDescriptor({
+		param,
+		baseParams: mask.params as unknown as ParamValues,
+		setParams: (params) => ({
+			...element,
+			masks: masks.map((candidate) => (candidate === mask ? { ...candidate, params } as unknown as Mask : candidate)),
+		} as TimelineElement),
+	});
+}
+
 export function resolveAnimationTarget({
 	element,
 	path,
@@ -209,6 +227,9 @@ export function resolveAnimationTarget({
 			paramKey: effectParamTarget.paramKey,
 		});
 	}
+
+	const maskParamTarget = parseMaskParamPath({ propertyPath: path });
+	if (maskParamTarget) return buildMaskParamDescriptor({ element, ...maskParamTarget });
 
 	return null;
 }

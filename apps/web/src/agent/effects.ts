@@ -168,15 +168,16 @@ export function checkNoEffectParams(params: Record<string, unknown> | undefined,
 	if (key) throw new Error(`params.${key}: a clip's effects go in effects: [{type, params}] (${label})`);
 }
 
-/** The effects of one clip before and after a change, paired: the same effect, or the only one of its type taken out and put in again. */
-export type EffectPair = { name: string; from?: Effect; to?: Effect };
+/** The effects (or masks) of one clip before and after a change, paired: the same one, or the only one of its type taken out and put in again. */
+export type NamedPair<T> = { name: string; from?: T; to?: T };
+export type EffectPair = NamedPair<Effect>;
 
 /**
  * Pairs them for a list of changes, in the order they are now, those that went last. `name` is the type,
- * which `agentEffectPath` reads too, or the id when the clip has or had several of that type.
+ * which `agentEffectPath` (`agentMaskPath`) reads too, or the id when the clip has or had several of that type.
  */
-export function pairEffects(was: readonly Effect[], now: readonly Effect[]): EffectPair[] {
-	const pairs: Omit<EffectPair, "name">[] = now.map((to) => ({ to, from: was.find(({ id }) => id === to.id) }));
+export function pairNamed<T extends { id: string; type: string }>(was: readonly T[], now: readonly T[]): NamedPair<T>[] {
+	const pairs: Omit<NamedPair<T>, "name">[] = now.map((to) => ({ to, from: was.find(({ id }) => id === to.id) }));
 	const gone = was.filter(({ id }) => !now.some((effect) => effect.id === id));
 	for (const from of gone) {
 		const open = pairs.filter((pair) => !pair.from && pair.to?.type === from.type);

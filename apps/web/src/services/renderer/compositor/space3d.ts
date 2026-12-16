@@ -186,7 +186,8 @@ async function modelFinish({ node, id, size, uploads, collect }: {
 	// A picture with the clip's effects and masks: which model is in it makes no difference.
 	const flat = new Model3dNode({ ...(node.params as Model3dNodeParams), masks, blendMode: "normal" });
 	flat.resolved = {
-		localTime: 0, opacity: 1, effectPasses: resolved.effectPasses,
+		// A mask with keyframes is as it is at this time of the clip.
+		localTime: "localTime" in resolved ? resolved.localTime : 0, opacity: 1, effectPasses: resolved.effectPasses,
 		transform: { position: { x: 0, y: 0 }, rotate: 0, scaleX: 1, scaleY: 1 },
 		source: NOT_DRAWN, sourceWidth: size.width, sourceHeight: size.height,
 	};

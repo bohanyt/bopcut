@@ -4,9 +4,11 @@ import type {
 	ElementAnimations,
 } from "@/animation/types";
 import type { TimelineElement, TimelineTrack } from "@/timeline";
-import { parseEffectParamPath } from "@/animation";
+import { parseEffectParamPath, parseMaskParamPath } from "@/animation";
 import { effectsRegistry } from "@/effects";
 import { graphicsRegistry } from "@/graphics";
+import { getMaskDefinition } from "@/masks";
+import { maskKeyParams } from "@/masks/at-time";
 import { getElementParams } from "@/params/registry";
 import { getElementKeyframes } from "@/animation";
 import { KEYFRAME_LANE_HEIGHT_PX } from "./layout";
@@ -15,6 +17,14 @@ export interface ExpandedRow {
 	propertyPath: AnimationPath;
 	labelKey?: StaticMessageKey;
 	fallbackLabel?: string;
+	/** What the setting is of, where its own name does not say: a mask's shape. */
+	ofKey?: StaticMessageKey;
+}
+
+/** A lane's name: "Opacity", or with what it is of, "Rectangle · Width". */
+export function rowLabel(row: ExpandedRow, t: (key: StaticMessageKey) => string): string {
+	const label = row.labelKey ? t(row.labelKey) : row.fallbackLabel ?? row.propertyPath;
+	return row.ofKey ? `${t(row.ofKey)} · ${label}` : label;
 }
 
 interface PropertyGroupDefinition {
@@ -27,6 +37,7 @@ const PROPERTY_GROUPS: PropertyGroupDefinition[] = [
 	{ matchesPath: (path) => path.startsWith("background.") },
 	{ matchesPath: (path) => path.startsWith("params.") },
 	{ matchesPath: (path) => path.startsWith("effects.") },
+	{ matchesPath: (path) => path.startsWith("masks.") },
 ];
 
 const PROPERTY_LABELS: Partial<Record<string, StaticMessageKey>> = {
@@ -55,6 +66,12 @@ function getExpandedRow(element: TimelineElement, path: AnimationPath): Expanded
 		const definition = effect && effectsRegistry.has(effect.type) ? effectsRegistry.get(effect.type) : undefined;
 		const param = definition?.params.find(({ key }) => key === effectPath.paramKey);
 		return { propertyPath: path, labelKey: param?.labelKey, fallbackLabel: effectPath.paramKey };
+	}
+	const maskPath = parseMaskParamPath({ propertyPath: path });
+	if (maskPath) {
+		const mask = "masks" in element ? element.masks?.find(({ id }) => id === maskPath.maskId) : undefined;
+		const param = mask && maskKeyParams(mask.type).find(({ key }) => key === maskPath.paramKey);
+		return { propertyPath: path, labelKey: param?.labelKey, fallbackLabel: maskPath.paramKey, ofKey: mask && getMaskDefinition(mask.type).nameKey };
 	}
 	if ((element.type === "graphic" || element.type === "effect") && path.startsWith("params.")) {
 		const paramKey = path.slice("params.".length);

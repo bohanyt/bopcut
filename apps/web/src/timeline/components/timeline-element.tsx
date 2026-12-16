@@ -173,6 +173,7 @@ import {
 	getElementExpandedRows,
 	getExpansionHeight,
 	type ExpandedRow,
+	rowLabel,
 } from "./expanded-layout";
 
 const KEYFRAME_INDICATOR_MIN_WIDTH_PX = 40;
@@ -1880,7 +1881,7 @@ function ExpandedKeyframeLanes({
 									aria-label={mark.keyframes.length > 1
 										? t("timeline.keyframesAt", { count: mark.keyframes.length, time })
 										: t("timeline.keyframeAt", {
-											property: row.labelKey ? t(row.labelKey) : row.fallbackLabel ?? row.propertyPath,
+											property: rowLabel(row, t),
 											time,
 										})}
 									aria-pressed={isSelected}

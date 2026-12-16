@@ -2,6 +2,7 @@ import { EditorCore } from "@/core";
 import { Command, type CommandResult } from "@/commands/base-command";
 import { isMaskableElement, updateElementInSceneTracks } from "@/timeline";
 import type { SceneTracks, MaskableElement } from "@/timeline";
+import { keysOfMasks } from "@/masks/at-time";
 
 function removeMaskFromElement({
 	element,
@@ -12,7 +13,9 @@ function removeMaskFromElement({
 }): MaskableElement {
 	const currentMasks = element.masks ?? [];
 	const filteredMasks = currentMasks.filter((mask) => mask.id !== maskId);
-	return { ...element, masks: filteredMasks };
+	// A mask that goes takes its keyframes with it.
+	const animations = keysOfMasks(element.animations, filteredMasks);
+	return { ...element, masks: filteredMasks, ...(animations && { animations }) };
 }
 
 export class RemoveMaskCommand extends Command {

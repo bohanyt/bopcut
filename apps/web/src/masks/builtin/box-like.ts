@@ -159,8 +159,9 @@ export function getBoxLikeGeometry({
 	return {
 		centerX: width / 2 + params.centerX * width,
 		centerY: height / 2 + params.centerY * height,
-		maskWidth: Math.max(params.width, MIN_MASK_DIMENSION) * width,
-		maskHeight: Math.max(params.height, MIN_MASK_DIMENSION) * height,
+		// Smaller than the fields and handles allow only with keyframes: a box opens from nothing.
+		maskWidth: Math.max(params.width, 0) * width,
+		maskHeight: Math.max(params.height, 0) * height,
 		rotationRad: (params.rotation * Math.PI) / 180,
 	};
 }

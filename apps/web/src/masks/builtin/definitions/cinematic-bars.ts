@@ -102,7 +102,7 @@ export const cinematicBarsMaskDefinition: MaskDefinition<"cinematic-bars"> = {
 				const centerX = width / 2 + params.centerX * width;
 				const centerY = height / 2 + params.centerY * height;
 				const maskWidth = Math.max(params.width * width, width);
-				const maskHeight = Math.max(params.height, 0.01) * height;
+				const maskHeight = Math.max(params.height, 0) * height;
 				const rotationRad = (params.rotation * Math.PI) / 180;
 
 				return buildBandPath({
@@ -134,7 +134,7 @@ export const cinematicBarsMaskDefinition: MaskDefinition<"cinematic-bars"> = {
 						1,
 					),
 					halfHeight: Math.max(
-						(Math.max(params.height, 0.01) * height) / 2 + offset,
+						(Math.max(params.height, 0) * height) / 2 + offset,
 						1,
 					),
 					rotationRad,

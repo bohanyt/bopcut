@@ -1,3 +1,4 @@
+import { keysOfMasks } from "@/masks/at-time";
 import type { RectangleMask } from "@/masks/types";
 import type { ElementRef, SceneTracks, TimelineTrack, VideoElement, VideoTrack } from "@/timeline/types";
 import { generateUUID } from "@/utils/id";
@@ -152,8 +153,8 @@ function placed(element: VideoElement, frame: ReturnType<typeof framePart>, mask
 			"transform.scaleY": frame.scale,
 			"transform.rotate": 0,
 		},
-		// The layout's frames replace any transform keys; other keys (opacity, effects) stay.
-		animations: withoutTransformKeys(element),
+		// The layout's frames and windows replace any transform keys and those of the mask before; other keys (opacity, effects) stay.
+		animations: keysOfMasks(withoutTransformKeys(element), [mask]),
 		masks: [mask],
 	};
 }

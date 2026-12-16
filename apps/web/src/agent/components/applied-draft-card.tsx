@@ -15,6 +15,7 @@ import { mediaTimeFromSeconds, mediaTimeToSeconds } from "@/wasm";
 import { changedClips, dismissAppliedDraft, keepSessionOf, placesOn, useAppliedDraft, type AppliedDraft, type ChangedClip, type ChangeRow } from "../applied-draft";
 import { playChanges, playStretches } from "../play-changes";
 import { effectChangeText, effectSettingName } from "./effect-change-text";
+import { maskChangeText, maskSettingName } from "./mask-change-text";
 
 type Translate = ReturnType<typeof useI18n>["t"];
 
@@ -49,7 +50,7 @@ function fieldName(field: string, t: Translate): string {
 	if (key) return t(key);
 	if (field.startsWith("keyframes.")) {
 		const path = field.slice("keyframes.".length);
-		return t("draftCard.field.keyframes", { name: effectSettingName(path, t) ?? path });
+		return t("draftCard.field.keyframes", { name: effectSettingName(path, t) ?? maskSettingName(path, t) ?? path });
 	}
 	return field;
 }
@@ -293,7 +294,7 @@ function Rows({ rows, names, t }: { rows: readonly ChangeRow[]; names: ReadonlyM
 		<span className="text-muted-foreground flex flex-col text-xs">
 			{shown.slice(0, ROWS_SHOWN).map((row) => (
 				<span key={row.field} className="truncate">
-					{effectChangeText(row, t, names) ?? `${fieldName(row.field, t)}: ${shownValue(row.field, row.from)} → ${shownValue(row.field, row.to)}`}
+					{effectChangeText(row, t, names) ?? maskChangeText(row, t) ?? `${fieldName(row.field, t)}: ${shownValue(row.field, row.from)} → ${shownValue(row.field, row.to)}`}
 				</span>
 			))}
 			{shown.length > ROWS_SHOWN && <span>{t("draftCard.more", { count: shown.length - ROWS_SHOWN })}</span>}

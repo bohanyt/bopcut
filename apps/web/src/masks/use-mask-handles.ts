@@ -5,6 +5,8 @@ import { usePreviewViewport } from "@/preview/components/preview-viewport";
 import { useEditor } from "@/editor/use-editor";
 import { useShiftKey } from "@/hooks/use-shift-key";
 import { getMaskDefinition } from "@/masks";
+import { getElementLocalTime } from "@/animation";
+import { maskAt, maskPatch } from "@/masks/at-time";
 import { appendPointToFreeformPathMask } from "@/masks/freeform/definition";
 import { isCanvasLocked, maskInElementSpace, paramsLockedToCanvas } from "@/masks/canvas-lock";
 import { canvasToFrame, elementFrame, handleToCanvas, overlayToCanvas, uprightBounds } from "@/masks/element-frame";
@@ -23,6 +25,7 @@ import type { ElementRef, MaskableElement, SceneTracks } from "@/timeline";
 import { isMaskableElement } from "@/timeline/element-utils";
 import { lockedRefs } from "@/timeline/lock";
 import { toastLockedClips } from "@/timeline/locked-toast";
+import { mediaTime, type MediaTime } from "@/wasm";
 
 interface DragState {
 	trackId: string;
@@ -69,16 +72,12 @@ function isMaskSelectionForElement({
 	);
 }
 
-function replaceElementMask({
-	masks,
-	updatedMask,
-}: {
-	masks: MaskableElement["masks"];
-	updatedMask: Mask;
-}): Mask[] {
-	return (masks ?? []).map((mask) =>
-		mask.id === updatedMask.id ? updatedMask : mask,
-	);
+/** The clip's update when its mask, shown as `storedMask` at `localTime`, gets these settings there. */
+function patchOf(
+	{ element, storedMask, localTime, bounds }: { element: MaskableElement; storedMask: Mask; localTime: MediaTime; bounds: ElementBounds },
+	params: object,
+): Partial<MaskableElement> {
+	return maskPatch({ masks: element.masks ?? [], animations: element.animations, maskId: storedMask.id, from: storedMask.params, to: params, localTime, bounds });
 }
 
 /** A locked clip keeps its masks: its handles say so instead of editing. */
@@ -96,19 +95,6 @@ export function selectedClipHasMasks(tracks: SceneTracks, selected: ElementRef |
 		.find((track) => track.id === selected.trackId)
 		?.elements.find((candidate) => candidate.id === selected.elementId);
 	return !!element && isMaskableElement(element) && (element.masks?.length ?? 0) > 0;
-}
-
-function withUpdatedMaskParams<TMask extends Mask>({
-	mask,
-	params,
-}: {
-	mask: TMask;
-	params: TMask["params"];
-}): TMask {
-	return {
-		...mask,
-		params,
-	};
 }
 
 export function useMaskHandles({
@@ -171,16 +157,20 @@ export function useMaskHandles({
 					)
 						? selectedMaskPointSelection?.maskId
 						: masks[0].id;
-					const storedMask =
-						masks.find((candidate) => candidate.id === activeMaskId) ??
-						masks[0];
+					const localTime = mediaTime({ ticks: getElementLocalTime({ timelineTime: currentTime, elementStartTime: element.startTime, elementDuration: element.duration }) });
+					// As its keyframes make it at the playhead.
+					const storedMask = maskAt(
+						masks.find((candidate) => candidate.id === activeMaskId) ?? masks[0],
+						element.animations,
+						localTime,
+					);
 					// Handles work in the element's space: a canvas-locked box is shown there and stored back in canvas fractions.
 					const mask = maskInElementSpace({ mask: storedMask, frame: entry.bounds, canvas: canvasSize });
 					// A box mask turns and flips with its clip: its handles are worked out upright, then mapped like the render.
 					const sizeMode = getMaskDefinition(mask.type).features.sizeMode;
 					const frame = elementFrame(entry.bounds);
 					const inFrame = (sizeMode === "width-height" || sizeMode === "height-only") && !frame.upright;
-					return { ...entry, element, mask, storedMask, frame: inFrame ? frame : null, handleBounds: inFrame ? uprightBounds(entry.bounds) : entry.bounds };
+					return { ...entry, element, localTime, mask, storedMask, frame: inFrame ? frame : null, handleBounds: inFrame ? uprightBounds(entry.bounds) : entry.bounds };
 				})()
 			: null;
 
@@ -394,24 +384,12 @@ export function useMaskHandles({
 					customMaskPointIds.length >= 3 &&
 					selectedWithMask.mask.type === "freeform"
 				) {
-					const updatedMask = withUpdatedMaskParams({
-						mask: selectedWithMask.mask,
-						params: {
-							...selectedWithMask.mask.params,
-							closed: true,
-						},
-					});
 					editor.timeline.updateElements({
 						updates: [
 							{
 								trackId: selectedWithMask.trackId,
 								elementId: selectedWithMask.elementId,
-								patch: {
-									masks: replaceElementMask({
-										masks: selectedWithMask.element.masks,
-										updatedMask,
-									}),
-								} as Partial<MaskableElement>,
+								patch: patchOf(selectedWithMask, { ...selectedWithMask.mask.params, closed: true }),
 							},
 						],
 					});
@@ -510,22 +488,13 @@ export function useMaskHandles({
 				canvasPoint: pos,
 				bounds: selectedWithMask.bounds,
 			});
-			const updatedMask = withUpdatedMaskParams({
-				mask: selectedWithMask.mask,
-				params: nextParams,
-			});
 
 			editor.timeline.updateElements({
 				updates: [
 					{
 						trackId: selectedWithMask.trackId,
 						elementId: selectedWithMask.elementId,
-						patch: {
-							masks: replaceElementMask({
-								masks: selectedWithMask.element.masks,
-								updatedMask,
-							}),
-						} as Partial<MaskableElement>,
+						patch: patchOf(selectedWithMask, nextParams),
 					},
 				],
 			});
@@ -602,27 +571,15 @@ export function useMaskHandles({
 
 			onSnapLinesChange?.(activeLines);
 
-			const { storedMask } = selectedWithMask;
-			const updatedMask = isCanvasLocked(storedMask)
-				? withUpdatedMaskParams({
-						mask: storedMask,
-						params: paramsLockedToCanvas({ params: nextParams as RectangleMaskParams, frame: selectedWithMask.bounds, canvas: canvasSize }),
-					})
-				: withUpdatedMaskParams({
-						mask: selectedWithMask.mask,
-						params: nextParams as typeof selectedWithMask.mask.params,
-					});
+			const params = isCanvasLocked(selectedWithMask.storedMask)
+				? paramsLockedToCanvas({ params: nextParams as RectangleMaskParams, frame: selectedWithMask.bounds, canvas: canvasSize })
+				: nextParams;
 			editor.timeline.previewElements({
 				updates: [
 					{
 						trackId: drag.trackId,
 						elementId: drag.elementId,
-						updates: {
-							masks: replaceElementMask({
-								masks: selectedWithMask.element.masks,
-								updatedMask,
-							}),
-						} as Partial<MaskableElement>,
+						updates: patchOf(selectedWithMask, params),
 					},
 				],
 			});

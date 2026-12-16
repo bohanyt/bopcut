@@ -1,6 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
 import { Path2D } from "@napi-rs/canvas";
-import { buildDefaultMaskInstance, registerDefaultMasks } from "@/masks";
+import { buildDefaultMaskInstance, getMaskDefinition, registerDefaultMasks } from "@/masks";
 import { CanvasRenderer } from "./canvas-renderer";
 import { buildFrameDescriptor } from "./compositor/frame-descriptor";
 import type { TextureCanvasDrawFn } from "./compositor/types";
@@ -8,6 +8,7 @@ import { BlurBackgroundNode } from "./nodes/blur-background-node";
 import { GraphicNode } from "./nodes/graphic-node";
 import { ImageNode } from "./nodes/image-node";
 import { RootNode } from "./nodes/root-node";
+import { TICKS_PER_SECOND } from "@/wasm";
 import * as graphics from "./renderer-device";
 import { resolveRenderTree } from "./resolve";
 
@@ -166,6 +167,46 @@ test("a masked clip's mask is not drawn again when the clip only moves or turns"
 		expect(still).toBeString();
 		expect(await maskHash({ ...visual.transform, position: { x: 300, y: -120 }, rotate: 30 })).toBe(still);
 		expect(await maskHash({ ...visual.transform, scaleX: 2, scaleY: 2 })).not.toBe(still);
+	}));
+
+test("a mask with keyframes is drawn as it is at each time, and only again when it changes", () =>
+	withSurfaces(async () => {
+		registerDefaultMasks();
+		const mask = buildDefaultMaskInstance({ maskType: "rectangle" });
+		mask.params.strokeWidth = 4;
+		const key = (id: string, time: number, value: number) => ({ id, time, value, segmentToNext: "linear", tangentMode: "flat" });
+		const animations = { [`masks.${mask.id}.params.width`]: { keys: [key("a", 0, 0), key("b", TICKS_PER_SECOND / 2, 1)] } };
+		const renderer = new CanvasRenderer({ width: 1920, height: 1080, fps });
+		const at = async (time: number) => {
+			const icon = new GraphicNode({ ...visual, duration: TICKS_PER_SECOND, definitionId: "icon", params: {}, masks: [mask], animations: animations as never });
+			const node = new RootNode({ duration: TICKS_PER_SECOND }).add(icon);
+			await resolveRenderTree({ node, renderer, time });
+			const { textures } = await buildFrameDescriptor({ node, renderer });
+			const hash = (end: string) => {
+				const texture = textures.find((candidate) => candidate.id.endsWith(end));
+				return texture?.kind === "rendered" ? texture.contentHash : undefined;
+			};
+			return { body: hash(":mask"), outline: hash(":mask-stroke") };
+		};
+		const [closed, quarter, half, later] = [await at(0), await at(TICKS_PER_SECOND / 4), await at(TICKS_PER_SECOND / 2), await at((TICKS_PER_SECOND * 3) / 4)];
+		expect(new Set([closed.body, quarter.body, half.body]).size).toBe(3);
+		expect(later).toEqual(half);
+		// A box closed to nothing has no outline left either.
+		expect(closed.outline).toBeUndefined();
+		expect(quarter.outline).toBeString();
+	}));
+
+test("bars opened by keyframes start from nothing, not from a line", () =>
+	withSurfaces(async () => {
+		registerDefaultMasks();
+		const { body } = getMaskDefinition("cinematic-bars").renderer;
+		if (body.kind !== "fillPath") throw new Error("Expected a path");
+		const { params } = buildDefaultMaskInstance({ maskType: "cinematic-bars" });
+		const heightAt = (height: number) => {
+			const [, top, , bottom] = (body.buildPath({ resolvedParams: { ...params, height } as never, width: 400, height: 200 }) as Path2D).computeTightBounds();
+			return bottom - top;
+		};
+		expect([heightAt(0), heightAt(0.004), heightAt(0.5)].map((height) => Math.round(height * 10) / 10)).toEqual([0, 0.8, 100]);
 	}));
 
 test("an enlarged icon keeps its full raster resolution when it fits the device", () =>

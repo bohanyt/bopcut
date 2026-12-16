@@ -2,6 +2,7 @@ import type { AnimationPath, AnimationPropertyPath } from "@/animation/types";
 import { ANIMATION_PROPERTY_PATHS } from "./types";
 import { isEffectParamPath } from "./effect-param-channel";
 import { isGraphicParamPath } from "./graphic-param-channel";
+import { isMaskParamPath } from "./mask-param-channel";
 import { isModelAnimationPath } from "@/model3d/animatable";
 
 const ANIMATION_PROPERTY_PATH_SET = new Set<string>(ANIMATION_PROPERTY_PATHS);
@@ -19,6 +20,7 @@ export function isAnimationPath(
 		isAnimationPropertyPath(propertyPath) ||
 		isGraphicParamPath(propertyPath) ||
 		isEffectParamPath(propertyPath) ||
+		isMaskParamPath(propertyPath) ||
 		// A 3D model's settings and parts (on image clips).
 		isModelAnimationPath(propertyPath)
 	);

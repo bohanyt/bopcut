@@ -632,6 +632,19 @@ export function getFreeformLocalBounds({
 	};
 }
 
+/** The same shape in the same place, with its points about another middle (`to`) than they are now (`from`). */
+export function pathAboutCenter({ points, from, to, rotation, scale, bounds }: {
+	points: FreeformPathPoint[];
+	from: { centerX: number; centerY: number };
+	to: { centerX: number; centerY: number };
+	rotation: number;
+	scale: number;
+	bounds: ElementBounds;
+}): FreeformPathPoint[] {
+	const moved = freeformCanvasPointToLocal({ point: getFreeformCenterCanvasPoint({ ...from, bounds }), ...to, rotation, scale, bounds });
+	return points.map((point) => ({ ...point, x: point.x + moved.x, y: point.y + moved.y }));
+}
+
 export function recenterFreeformPath({
 	points,
 	centerX,
