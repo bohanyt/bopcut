@@ -1,7 +1,7 @@
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { EditorCore } from "@/core";
 import { PreviewPointerCapture } from "@/preview/pointer-capture";
-import { SNAP_THRESHOLD_SCREEN_PIXELS, type SnapLine } from "@/preview/preview-snap";
+import type { SnapLine } from "@/preview/preview-snap";
 import { fixture, getHost, rect, t } from "@/timeline/__tests__/compound-fixtures";
 import type { GraphicElement, SceneTracks } from "@/timeline";
 
@@ -65,7 +65,7 @@ export function previewDeps(editor: EditorCore, snapLines: { current: SnapLine[]
 		viewport: {
 			pointerCapture: new PreviewPointerCapture(),
 			screenToCanvas: ({ clientX, clientY }: { clientX: number; clientY: number }) => ({ x: clientX, y: clientY }),
-			screenPixelsToLogicalThreshold: () => ({ x: SNAP_THRESHOLD_SCREEN_PIXELS, y: SNAP_THRESHOLD_SCREEN_PIXELS }),
+			screenPixelsToLogicalThreshold: ({ screenPixels }: { screenPixels: number }) => ({ x: screenPixels, y: screenPixels }),
 		},
 		input: { isShiftHeld: () => false },
 		scene: {

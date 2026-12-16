@@ -1,7 +1,8 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { Window } from "happy-dom";
 import { act, type ReactNode } from "react";
 import type { Root } from "react-dom/client";
+import { toast } from "sonner";
 import type { ElementRef, GraphicElement, TimelineElement } from "@/timeline";
 import { audio, fixture, rect, scene, t } from "@/timeline/__tests__/compound-fixtures";
 import { CONTROLLER_ID } from "./controller";
@@ -10,8 +11,10 @@ mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompo
 mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false }));
 type Said = { kind: string; text: string; description?: string };
 const said: Said[] = [];
-const say = (kind: string) => (text: string, options?: { id?: string; description?: string }) => { said.push({ kind, text, ...(options?.description && { description: options.description }) }); };
-mock.module("sonner", () => ({ toast: { success: say("success"), info: say("info"), error: say("error") }, Toaster: () => null }));
+const spies = (["success", "info"] as const).map((kind) => spyOn(toast, kind).mockImplementation(((text: string, options?: { description?: string }) => {
+	said.push({ kind, text, ...(options?.description && { description: options.description }) });
+	return 0;
+}) as never));
 const { EditorCore } = await import("@/core");
 const { LocaleProvider } = await import("@/i18n/provider");
 const { PreviewViewportProvider } = await import("@/preview/components/preview-viewport");
@@ -27,6 +30,7 @@ const originals = Object.keys(globals).map((key) => [key, Object.getOwnPropertyD
 let root: Root | null = null;
 beforeAll(() => { for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { configurable: true, writable: true, value }); });
 afterAll(async () => {
+	for (const spy of spies) spy.mockRestore();
 	await dom.close();
 	for (const [key, descriptor] of originals) {
 		if (descriptor) Object.defineProperty(globalThis, key, descriptor);
