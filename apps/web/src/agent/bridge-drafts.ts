@@ -1,7 +1,7 @@
 // Agent drafts: reads `draft.json`, loads its assets, applies it as one Undo step and reports the result.
 import { getDraftRejectionDescription, localizeErrorDetail } from "@/i18n/error-details";
 import { getBrowserTranslator } from "@/i18n/browser";
-import { appliedSummary, changedOutOfView } from "./applied-summary";
+import { appliedSummary, changedOutOfView, unchangedSummary } from "./applied-summary";
 import { showAppliedDraft } from "./applied-draft";
 import { draftHistory, snapshotHistory } from "./history";
 import { markAnswered, wasAnswered } from "./answered";
@@ -797,7 +797,8 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 		return;
 	}
 	if (!changedSceneIds.length) await dropKept();
-	const versionBefore = kept && changedSceneIds.length ? { versionBefore: kept.version.id } : {};
+	// `timelineChanged: false`: there is no Undo step either.
+	const versionBefore = !changedSceneIds.length ? { timelineChanged: false } : kept ? { versionBefore: kept.version.id } : {};
 	// Tracks and words the draft set (already stored) are the media's in the editor from now on.
 	for (const [id, { track, tracks }] of chosenTracks) editor.media.setMediaAudioTrack({ id, track, tracks });
 	for (const [i, op] of ops.entries()) {
@@ -841,7 +842,7 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	const failed = outcome.results.filter((r) => !r?.ok).length;
 	// Changes that are not on the open timeline (another Mix, or the Mix around an open compound clip): the toast names where they went.
 	const elsewhere = changedOutOfView({ scenes: outcome.scenes, openSceneId: openAfter, changedSceneIds });
-	const description = appliedSummary({
+	const description = !changedSceneIds.length ? unchangedSummary(failed, getBrowserTranslator()) : appliedSummary({
 		count: outcome.results.length - failed, failed, selected: selection.length > 0, scene: elsewhere ? root.name : null,
 	}, getBrowserTranslator());
 	const saveError = saved ? null : (ownSession.lastError ?? (!editor.save.isRunning() ? "saving is off" : ownSession.isLoading() ? "the project is still loading" : editor.save.getCurrent() === ownSession ? "save did not finish" : "save did not finish; it is retried in the background"));

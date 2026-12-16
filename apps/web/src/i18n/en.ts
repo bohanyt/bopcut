@@ -2499,6 +2499,8 @@ export const en = {
 	"agentToast.appliedSummary": "{count} changes applied · changed items selected · Ctrl+Z to undo",
 	"agentToast.appliedSummaryPlain": "{count} changes applied · Ctrl+Z to undo",
 	"agentToast.partialSummaryPlain": "{count} changes applied and {failed} failed · Ctrl+Z to undo",
+	"agentToast.unchanged": "Nothing on the timeline changed",
+	"agentToast.unchangedFailed": "Nothing on the timeline changed · {failed} failed",
 	"agentToast.appliedSummaryInScene": "{count} changes applied in {scene} · open that scene to see them · Ctrl+Z to undo",
 	"agentToast.partialSummaryInScene": "{count} changes applied in {scene} and {failed} failed · open that scene to see them · Ctrl+Z to undo",
 

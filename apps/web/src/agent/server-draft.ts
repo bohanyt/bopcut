@@ -291,7 +291,7 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 	}
 	await writeServerSnapshot(workspace, projectId, signal);
 	return finish({
-		ok: true, applied: true, saved: true, savedAt: new Date().toISOString(), seq: posted.seq, ...(kept && { versionBefore: kept.version.id }),
+		ok: true, applied: true, saved: true, savedAt: new Date().toISOString(), seq: posted.seq, ...(kept && { versionBefore: kept.version.id }), ...(!change.length && { timelineChanged: false }),
 		...(posted.refused.length && { refused: posted.refused }), results: outcome.results,
 	});
 }

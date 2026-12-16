@@ -129,9 +129,15 @@ test("a line-up draft in the editor is one Undo step", async () => {
 	cleanups.push(() => { globalThis.fetch = realFetch; delete (storageService as any).saveProject; });
 
 	const before = starts(editor.scenes.getScenes());
+	// Only measured: no Undo step, and the result says so.
+	await applyDraft({ schema: "opencut-agent-draft-1", rev: "measure", ops: [{ op: "line-up", match: MATCH, move: false }] } as never);
+	expect(applied.at(-1)).toMatchObject({ applied: true, timelineChanged: false, results: [{ ok: true, stays: "cam-1" }] });
+	expect(editor.command.getUndoLabel()).toBeNull();
+	asked.length = 0;
 	await applyDraft({ schema: "opencut-agent-draft-1", rev: "line-up", ops: [{ op: "line-up", match: MATCH }] } as never);
 	expect(asked).toEqual([{ projectId: "p", media: ["media-cam-1", "media-cam-2", "media-mic"] }]);
 	expect(applied.at(-1)).toMatchObject({ applied: true, results: [{ ok: true, stays: "cam-1" }] });
+	expect(applied.at(-1)).not.toHaveProperty("timelineChanged");
 	expect(starts(editor.scenes.getScenes())).toEqual({ "cam-1": [0, 0], "cam-2": [4.5, 0], mic: [0, 2] });
 	editor.command.undo();
 	expect(starts(editor.scenes.getScenes())).toEqual(before);

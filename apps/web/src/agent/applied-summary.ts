@@ -19,6 +19,9 @@ export function changedOutOfView({ scenes, openSceneId, changedSceneIds }: {
 	return !changedSceneIds.some((id) => inView.has(id));
 }
 
+/** The line under the toast of a draft that left the timeline as it was (it only measured, or set what was set already): there is nothing to undo. */
+export const unchangedSummary = (failed: number, t: Translate): string => failed ? t("agentToast.unchangedFailed", { failed }) : t("agentToast.unchanged");
+
 /**
  * The line under an applied draft's toast: how many changes (and failures), where to see them, and
  * Undo. It says the changes are selected only when something on the open timeline was; `scene` names

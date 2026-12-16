@@ -2502,6 +2502,8 @@ export const id = {
 	"agentToast.appliedSummary": "{count} perubahan diterapkan · item yang diubah dipilih · Ctrl+Z untuk Undo",
 	"agentToast.appliedSummaryPlain": "{count} perubahan diterapkan · Ctrl+Z untuk Undo",
 	"agentToast.partialSummaryPlain": "{count} perubahan diterapkan dan {failed} gagal · Ctrl+Z untuk Undo",
+	"agentToast.unchanged": "Timeline tidak berubah",
+	"agentToast.unchangedFailed": "Timeline tidak berubah · {failed} gagal",
 	"agentToast.appliedSummaryInScene": "{count} perubahan diterapkan di {scene} · buka scene itu untuk melihatnya · Ctrl+Z untuk Undo",
 	"agentToast.partialSummaryInScene": "{count} perubahan diterapkan di {scene} dan {failed} gagal · buka scene itu untuk melihatnya · Ctrl+Z untuk Undo",
 
