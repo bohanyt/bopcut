@@ -17,6 +17,9 @@ export const PLACE_3D_PARAMS: ParamDefinition[] = [
 	{ key: "transform.rotateX", labelKey: "params.rotateX", type: "number", default: 0, min: -3600, max: 3600, step: 1, slider: { min: -180, max: 180, detent: 0 } },
 	{ key: "transform.rotateY", labelKey: "params.rotateY", type: "number", default: 0, min: -3600, max: 3600, step: 1, slider: { min: -180, max: 180, detent: 0 } },
 	{ key: "transform.faceCamera", labelKey: "params.faceCamera", type: "boolean", default: false, keyframable: false },
+	// Until set, a 3D model casts a shadow and a flat clip does not.
+	{ key: "transform.castShadow", labelKey: "params.castShadow", type: "boolean", default: true, keyframable: false },
+	{ key: "transform.receiveShadow", labelKey: "params.receiveShadow", type: "boolean", default: true, keyframable: false },
 ];
 
 const BY_KEY: ReadonlyMap<string, ParamDefinition> = new Map(PLACE_3D_PARAMS.map((param) => [param.key, param]));
@@ -32,11 +35,19 @@ export type Place3d = {
 	rotateY: number;
 	/** The card always lies flat to the camera. */
 	faceCamera: boolean;
+	/** Whether it casts a shadow; unset, a 3D model does and a flat card does not. */
+	castShadow?: boolean;
+	/** Whether shadows fall on it (they do, unset). */
+	receiveShadow?: boolean;
 };
 
 function numberOf(params: ParamValues, key: string): number {
 	const value = params[key];
 	return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+function switchOf(params: ParamValues, key: string): boolean | undefined {
+	const value = params[key];
+	return typeof value === "boolean" ? value : undefined;
 }
 
 /** A clip's stored place in a 3D scene, without keyframes. */
@@ -46,5 +57,7 @@ export function readPlace3d(params: ParamValues): Place3d {
 		rotateX: numberOf(params, "transform.rotateX"),
 		rotateY: numberOf(params, "transform.rotateY"),
 		faceCamera: params["transform.faceCamera"] === true,
+		castShadow: switchOf(params, "transform.castShadow"),
+		receiveShadow: switchOf(params, "transform.receiveShadow"),
 	};
 }

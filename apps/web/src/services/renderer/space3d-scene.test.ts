@@ -4,6 +4,7 @@ import type { MediaAsset } from "@/media/types";
 import * as modelCode from "@/model3d/graphics";
 import type { SpaceCardObject, SpaceModelObject, SpaceScene } from "@/model3d/space";
 import { CAMERA_3D_ID, START_CAMERA } from "@/space3d/camera";
+import { GROUND_3D_ID, LIGHT_3D_ID, lightsOf } from "@/space3d/lights";
 import { releaseSpacePictures } from "@/space3d/pictures";
 import type { SceneTracks, TScene, TimelineElement } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
@@ -28,6 +29,8 @@ const clip = (type: string, id: string, more: object = {}) =>
 const sticker = (id: string, params: object = {}, more: object = {}) => clip("sticker", id, { stickerId: id, params, ...more });
 const model = (id: string, params: object = {}) => clip("image", id, { mediaId: "robot", params });
 const camera = (id: string, params: object = {}, more: object = {}) => clip("graphic", id, { definitionId: CAMERA_3D_ID, params, ...more });
+const light = (id: string, params: object = {}, more: object = {}) => clip("graphic", id, { definitionId: LIGHT_3D_ID, params, ...more });
+const ground = (id: string, params: object = {}) => clip("graphic", id, { definitionId: GROUND_3D_ID, params });
 const flash = clip("graphic", "flash", { agentId: "a~flash", definitionId: "rectangle", params: { fill: "#ffffff" } });
 /** One element on each track, from the bottom one up. */
 const tracksOf = (elements: TimelineElement[]) => ({
@@ -48,7 +51,7 @@ beforeEach(() => {
 	loads = 0;
 	const tools = {
 		preparedModel: async () => ({ name: "robot" }),
-		spaceKey: (scene: SpaceScene) => JSON.stringify([scene.camera, scene.objects.map((object) => [object.place, object.opacity])]),
+		spaceKey: (scene: SpaceScene) => JSON.stringify([scene.camera, scene.lights, scene.ground, scene.objects.map((object) => [object.place, object.opacity])]),
 		drawSpace3d: (scene: SpaceScene) => { drawn.push(scene); },
 	} as unknown as Awaited<ReturnType<typeof modelCode.loadModelTools>>;
 	const spies = [
@@ -149,6 +152,36 @@ describe("drawing a 3D scene", () => {
 		expect(drawn[1].objects).toHaveLength(1);
 		await draw(build([sticker("a")]));
 		expect(drawn[2].camera).toEqual(START_CAMERA);
+	});
+
+	test("its lights are the light clips shown then, from the top one down, where their clips are", async () => {
+		const root = build([
+			sticker("a"), light("low", { lightKind: "point", "transform.positionX": -300, "transform.positionZ": 40, opacity: 0.5 }),
+			light("high", { lightColor: "#ff0000", lightShadow: true, "transform.positionY": -200 }, { startTime: second, duration: second }), light("dim", { lightKind: "ambient", lightIntensity: 0.1 }),
+		]);
+		await draw(root);
+		await draw(root, second);
+		const [before, after] = drawn.map(({ lights }) => lights);
+		expect(before.lights).toMatchObject([{ kind: "point", strength: 1, from: { x: -300, y: 0, z: 40 }, shadow: null }]);
+		expect(after.lights).toMatchObject([{ kind: "directional", color: "#ff0000", from: { x: 0, y: -200, z: 0 }, shadow: { opacity: 0.5 } }, { kind: "point" }]);
+		expect(after.ambient).toEqual([{ color: "#ffffff", strength: 0.1 }]);
+		// A light is not an object of the scene.
+		expect(drawn[1].objects).toHaveLength(1);
+		await draw(build([sticker("a")]));
+		expect(drawn[2]).toMatchObject({ lights: lightsOf([], null), ground: null });
+	});
+
+	test("a ground with a color is drawn in an empty scene too, and the topmost one counts", async () => {
+		await draw(build([ground("a")]));
+		expect(drawn).toHaveLength(0);
+		await draw(build([ground("a"), ground("b", { groundShow: "color", "transform.positionY": 120 })]));
+		expect(drawn[0]).toMatchObject({ objects: [], ground: { show: "color", at: { x: 0, y: 120, z: 0 } } });
+	});
+
+	test("a model casts a shadow and a flat clip does not, unless set, and shadows fall on both", async () => {
+		const off = { "transform.castShadow": false, "transform.receiveShadow": false };
+		await draw(build([sticker("a"), model("m"), sticker("b", { "transform.castShadow": true }), model("n", off)]));
+		expect(drawn[0].objects.map(({ casts, receives }) => [casts, receives])).toEqual([[false, true], [true, true], [true, true], [false, false]]);
 	});
 
 	test("a model is given with its settings, not as a picture", async () => {

@@ -11,6 +11,7 @@ import {
 } from "./graphics";
 import { applyShading, ownMaterials, releaseShading } from "./flat-light";
 import { releaseCards } from "./space-cards";
+import { releaseSpaceLights } from "./space-lights";
 import { drawOutlines } from "./outline";
 import { softenEdges } from "./soft-edge";
 import { applyTextureSampling } from "./pixel-textures";
@@ -175,6 +176,7 @@ function retireModel(entry: CachedModel): void {
 export function releaseModels(): void {
 	retireModels();
 	releaseStage();
+	releaseSpaceLights();
 	releaseCards();
 	releaseDecoders();
 	const released = renderer;
@@ -186,6 +188,7 @@ export function releaseModels(): void {
 onModelGraphicsRetry(() => {
 	retireModels();
 	releaseStage();
+	releaseSpaceLights();
 	releaseCards();
 	renderer?.dispose();
 	renderer = undefined;

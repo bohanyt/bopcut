@@ -3,6 +3,7 @@
 // toon models, and last everything see-through, from far to near.
 import * as THREE from "three";
 import { type SceneCamera, viewDepth } from "@/space3d/camera";
+import { type SceneGround, type SceneLights, type ShadingLight, shadingLight } from "@/space3d/lights";
 import { fittedModelScale, unitsPerPixel } from "@/space3d/units";
 import { animationMoment, checkModelContext, isModelLoaded, modelCopy, modelRenderer, orbitCamera, poseModel, type PreparedModel } from "./render";
 import { model3dState, type Model3dState } from "./state";
@@ -10,15 +11,19 @@ import { applyShading } from "./flat-light";
 import { drawOutlines } from "./outline";
 import { softenEdges } from "./soft-edge";
 import { applyTextureSampling } from "./pixel-textures";
-import { ambientLight } from "./stage";
 import { ModelGraphicsError } from "./graphics";
+import { addSpaceLights, castsShadow, drawShadows, type Extent, fadedCaster, meshExtents, spaceGround } from "./space-lights";
 import { beginCards, cardDepth, endCards, spaceCard, type SpaceBlend, type SpaceCard3d, type SpacePicture } from "./space-cards";
 
 export type { SpaceBlend, SpacePicture } from "./space-cards";
 
 /** Where an object is: canvas pixels from the middle of the canvas (y down, z toward the viewer), and degrees. */
 export type SpacePlace = { x: number; y: number; z: number; rotate: number; rotateX: number; rotateY: number; faceCamera: boolean };
-type Placed = { place: SpacePlace; opacity: number; blend: SpaceBlend };
+type Placed = {
+	place: SpacePlace; opacity: number; blend: SpaceBlend;
+	/** Whether it casts a shadow, and whether shadows fall on it. */
+	casts: boolean; receives: boolean;
+};
 
 /** A picture, video, text or shape: `rect` is where its picture is about its own middle, in canvas pixels. */
 export type SpaceCardObject = Placed & {
@@ -43,6 +48,8 @@ export type SpaceObject = SpaceCardObject | SpaceModelObject;
 export type SpaceScene = {
 	objects: SpaceObject[];
 	camera: SceneCamera;
+	lights: SceneLights;
+	ground: SceneGround | null;
 	/** The canvas, in its own pixels. */
 	canvas: { width: number; height: number };
 	/** The picture to draw, in rendered pixels. */
@@ -56,6 +63,7 @@ const SOLID = 0;
 const SEE_THROUGH = 1;
 const OUTLINED = 2;
 const ALONE = 3;
+const CASTER = 4;
 
 /** Nothing nearer to the camera than this part of its distance is drawn: the depth is finest with it far out. */
 const NEAR_PART = 0.02;
@@ -72,22 +80,21 @@ function idOf(model: PreparedModel): number {
 }
 
 /** Everything that shapes a scene's picture: equal keys draw equal pictures. */
-export function spaceKey({ objects, camera, canvas, width, height }: SpaceScene): string {
-	return JSON.stringify([width, height, canvas.width, canvas.height, camera, objects.map((object) => {
-		const { place, opacity, blend } = object;
+export function spaceKey({ objects, camera, lights, ground, canvas, width, height }: SpaceScene): string {
+	return JSON.stringify([width, height, canvas.width, canvas.height, camera, lights, ground, objects.map((object) => {
+		const { place, opacity, blend, casts, receives } = object;
+		const shared = [place, opacity, blend, casts, receives];
 		return object.kind === "card"
-			? [place, opacity, blend, object.picture.id, object.picture.version, object.rect]
-			: [place, opacity, blend, idOf(object.model), object.state, object.scale, animationMoment(object.model, object.state, object.seconds), object.finish?.key];
+			? [shared, object.picture.id, object.picture.version, object.rect]
+			: [shared, idOf(object.model), object.state, object.scale, animationMoment(object.model, object.state, object.seconds), object.finish?.key];
 	})], (_key, value: unknown) => (value instanceof Map ? [...value] : value));
 }
 
-/** The light of a scene without lights of its own: the one a 3D clip starts with. */
-const START_LIGHT = model3dState({});
+const START = model3dState({});
 
-/** A clip's 3D settings with the scene's light in place of its own, and nothing drawn behind it. */
-function inScene(state: Model3dState): Model3dState {
-	const { light, lightColor, intensity, ambient, shadow, background } = START_LIGHT;
-	return { ...state, light, lightColor, intensity, ambient, shadow, background };
+/** A clip's 3D settings with the scene's light in place of its own (for flat and toon shading), and nothing drawn behind it. */
+function inScene(state: Model3dState, light: ShadingLight): Model3dState {
+	return { ...state, light: light.direction, lightColor: light.color, shadow: START.shadow, background: START.background };
 }
 
 const DEGREES = Math.PI / 180;
@@ -112,7 +119,7 @@ const isSeeThrough = ({ material }: { material: THREE.Material | THREE.Material[
 type Standing = { root: THREE.Object3D; state: Model3dState; depth: number; order: number; meshes: (THREE.Mesh | THREE.Line | THREE.Points)[] };
 
 /** Draws the scene into `into`, which must be `width` by `height`. */
-export function drawSpace3d({ objects, camera: look, canvas, width, height }: SpaceScene, into: OffscreenCanvas): void {
+export function drawSpace3d({ objects, camera: look, lights, ground, canvas, width, height }: SpaceScene, into: OffscreenCanvas): void {
 	const context = into.getContext("2d");
 	if (!context) throw new Error("Could not create a 3D scene canvas");
 	const gl = modelRenderer();
@@ -126,13 +133,7 @@ export function drawSpace3d({ objects, camera: look, canvas, width, height }: Sp
 	camera.updateProjectionMatrix();
 
 	const scene = new THREE.Scene();
-	const sun = new THREE.DirectionalLight(START_LIGHT.lightColor, START_LIGHT.intensity);
-	sun.position.set(...START_LIGHT.light);
-	for (const light of [ambientLight(START_LIGHT), sun]) {
-		light.layers.enableAll();
-		scene.add(light);
-	}
-
+	const shadows = lights.lights.some(({ shadow }) => shadow);
 	const standing: Standing[] = [];
 	const undo: (() => void)[] = [];
 	/** What is drawn last, far to near. */
@@ -153,6 +154,7 @@ export function drawSpace3d({ objects, camera: look, canvas, width, height }: Sp
 	const addCard = (card: SpaceCard3d, depth: number, order: number) => {
 		card.solid.layers.set(SOLID);
 		card.soft.layers.set(SEE_THROUGH);
+		card.caster.layers.set(CASTER);
 		scene.add(card.holder);
 		seeThrough.push({ depth, order, objects: [card.soft] });
 	};
@@ -160,6 +162,7 @@ export function drawSpace3d({ objects, camera: look, canvas, width, height }: Sp
 	beginCards();
 	gl.setSize(width, height, false);
 	gl.autoClear = true;
+	gl.shadowMap.autoUpdate = false;
 	try {
 		// One model shown by several clips: each gets a copy with a pose of its own. Made before any is posed.
 		const clips = new Map<PreparedModel, number>();
@@ -171,28 +174,36 @@ export function drawSpace3d({ objects, camera: look, canvas, width, height }: Sp
 		for (const [model, count] of clips) modelCopy(model, count - 1);
 
 		const pictured: { object: SpaceModelObject; standing: Standing }[] = [];
+		/** What casts a shadow: the meshes of models, and the cards. */
+		const casting: THREE.Object3D[] = [];
+		const taking: THREE.Object3D[] = [];
+		let fading = 0;
 		/** How the models drawn together sample their textures: clips of one model share them. */
 		const sampling = new Map<PreparedModel, boolean>();
 		for (const [order, object] of objects.entries()) {
 			if (object.opacity <= 0) continue;
 			const depth = viewDepth(look, object.place, unit);
 			if (object.kind === "card") {
-				const card = spaceCard({ picture: object.picture, opacity: object.opacity, blend: object.blend, order, anisotropy });
+				const card = spaceCard({ picture: object.picture, opacity: object.opacity, blend: object.blend, order, anisotropy, shaded: shadows && object.receives });
 				setPlace(card.holder, object.place, unit, camera);
 				const { x, y, width: across, height: down } = object.rect;
-				for (const mesh of [card.solid, card.soft]) {
+				for (const mesh of [card.solid, card.soft, card.caster]) {
 					mesh.position.set(x * unit, -y * unit, 0);
 					mesh.scale.set(across * unit, down * unit, 1);
 				}
 				addCard(card, depth, order);
+				card.caster.visible = shadows && object.casts && object.blend === "normal";
+				if (card.caster.visible) casting.push(card.caster);
+				if (shadows && object.receives) taking.push(card.soft);
 				continue;
 			}
 			const nth = shown.get(object.model) ?? 0;
 			shown.set(object.model, nth + 1);
 			const model = modelCopy(object.model, nth);
-			const state = inScene(object.state);
+			const light = shadingLight(lights, object.place, canvas.height);
+			const state = inScene(object.state, light);
 			const posed = poseModel(model, state, object.seconds);
-			applyShading(model.root, state);
+			applyShading(model.root, state, light);
 			const holder = new THREE.Group();
 			setPlace(holder, { ...object.place, rotateX: 0, rotateY: 0, faceCamera: false }, unit, camera);
 			const size = state.placement === "fit" ? fittedModelScale(canvas) : 1;
@@ -202,12 +213,25 @@ export function drawSpace3d({ objects, camera: look, canvas, width, height }: Sp
 			scene.add(holder);
 			const meshes: Standing["meshes"] = [];
 			posed.traverse((part) => { if (isDrawn(part)) meshes.push(part); });
+			const casts = shadows && object.casts && object.blend === "normal";
+			const nthFading = casts && object.opacity < 1 ? fading++ : -1;
+			for (const mesh of meshes) {
+				mesh.receiveShadow = shadows && object.receives;
+				mesh.castShadow = casts && mesh instanceof THREE.Mesh && castsShadow(mesh.material);
+				if (mesh.castShadow) casting.push(mesh);
+				else if (mesh.receiveShadow) taking.push(mesh);
+				if (mesh.castShadow && nthFading >= 0) {
+					const own: THREE.Material = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+					mesh.customDepthMaterial = mesh.customDistanceMaterial = fadedCaster(own, nthFading, object.opacity);
+				}
+			}
 			const placed: Standing = { root: posed, state, depth, order, meshes };
 			undo.push(() => {
 				holder.remove(posed);
 				for (const mesh of meshes) {
 					mesh.layers.set(0);
 					mesh.renderOrder = 0;
+					mesh.customDepthMaterial = mesh.customDistanceMaterial = undefined;
 				}
 			});
 			// Faded, softened, blended or with effects, or with other textures than the model's clip before:
@@ -224,6 +248,21 @@ export function drawSpace3d({ objects, camera: look, canvas, width, height }: Sp
 			for (const mesh of meshes) mesh.layers.set(SOLID);
 			for (const mesh of last) mesh.layers.set(SEE_THROUGH);
 			if (last.length) seeThrough.push({ depth, order, objects: last });
+		}
+
+		const floor = ground && ground.opacity > 0 ? spaceGround(ground, unit) : {};
+		for (const [layer, mesh] of [[SOLID, floor.solid], [SEE_THROUGH, floor.soft]] as const) {
+			if (!mesh) continue;
+			mesh.layers.set(layer);
+			scene.add(mesh);
+		}
+		scene.updateMatrixWorld(true);
+		const extents = (meshes: THREE.Object3D[]): Extent[][] => meshes.map(meshExtents).filter((parts) => parts.length > 0);
+		const groundY = ground && (floor.solid ?? floor.soft) ? -ground.at.y * unit : null;
+		if (addSpaceLights({ scene, lights, casters: extents(casting), takers: extents(taking), groundY, unit })) {
+			for (const mesh of casting) mesh.layers.enable(CASTER);
+			drawShadows(gl, scene, CASTER);
+			for (const mesh of casting) mesh.layers.disable(CASTER);
 		}
 
 		for (const { object, standing: model } of pictured) {
@@ -250,13 +289,13 @@ export function drawSpace3d({ objects, camera: look, canvas, width, height }: Sp
 		// Far to near; things as far as each other (cards in one plane) in the order of their tracks.
 		const step = unit / 2;
 		seeThrough.sort((a, b) => Math.round(b.depth / step) - Math.round(a.depth / step) || a.order - b.order);
-		for (const [rank, { objects: parts }] of seeThrough.entries()) for (const part of parts) part.renderOrder = rank;
+		for (const [rank, { objects: parts }] of seeThrough.entries()) for (const part of parts) part.renderOrder = rank + 1;
 
 		for (const { root, state } of standing) applyTextureSampling(root, state.pixelTextures);
 		render(SOLID);
 		gl.autoClear = false;
 		for (const model of standing) outline(model);
-		if (seeThrough.length) render(SEE_THROUGH);
+		if (seeThrough.length || floor.soft) render(SEE_THROUGH);
 		checkModelContext(gl);
 		context.clearRect(0, 0, width, height);
 		context.drawImage(gl.domElement, 0, 0);
@@ -264,10 +303,10 @@ export function drawSpace3d({ objects, camera: look, canvas, width, height }: Sp
 	} finally {
 		gl.setRenderTarget(null);
 		gl.autoClear = true;
+		gl.shadowMap.autoUpdate = true;
 		for (const restore of undo) restore();
-		// The cards are kept for the next render; this scene is not.
+		// The cards, the shadow maps and the ground are kept for the next render; this scene is not.
 		scene.clear();
-		sun.dispose();
 		endCards();
 	}
 }

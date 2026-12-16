@@ -177,13 +177,37 @@ Set any of them with `params` and `keyframes`, as usual. Outside a 3D scene they
 
 **The camera** is a clip of its own in the scene: `graphic:{definitionId:"camera3d"}`. It draws nothing. It looks at its own position (`transform.positionX/Y/Z`, default the middle of the canvas), with the camera settings of a 3D clip: `cameraOrbit`, `cameraElevation`, `cameraRoll`, `cameraDistance` (3.5 sees exactly the canvas; 7 sees twice as much) and `cameraFov`, all with keyframes. Give its settings in `graphic.params` or `params`. `transform.rotate` and camera shake roll and shake it. Where two cameras overlap the one on the higher track is used, so cameras one after another are cuts between angles. Without one, the scene is seen as the flat canvas is.
 
+**Lights** are clips too: `graphic:{definitionId:"light3d"}`. Without one, the scene has the light a 3D clip starts with. All their settings take keyframes except `lightKind` and `lightShadow`, and the clip's opacity (or an animation in or out) fades the light and its shadows.
+
+```json
+{"op":"compound", "agent_id":"stage", "name":"Stage", "start":0, "space":"3d", "track":{"name":"Main"}, "elements":[
+  {"agent_id":"floor", "name":"Ground", "graphic":{"definitionId":"ground3d", "params":{"groundShow":"color", "groundColor":"#9098a8"}}, "start":0, "duration":4, "track":{"name":"Ground"}},
+  {"agent_id":"hero", "name":"Hero", "asset":{"path":"robot.glb", "type":"model", "name":"robot"}, "start":0, "duration":4, "track":{"name":"Hero"}},
+  {"agent_id":"red", "name":"Red", "graphic":{"definitionId":"light3d", "params":{"lightKind":"point", "lightColor":"#ff2010"}}, "start":0, "duration":4, "params":{"transform.positionX":-700, "transform.positionY":-100, "transform.positionZ":300}, "track":{"name":"Red"}},
+  {"agent_id":"blue", "name":"Blue", "graphic":{"definitionId":"light3d", "params":{"lightKind":"point", "lightColor":"#1040ff"}}, "start":0, "duration":4, "params":{"transform.positionX":700, "transform.positionY":-100, "transform.positionZ":300}, "track":{"name":"Blue"}},
+  {"agent_id":"spot", "name":"Spot", "graphic":{"definitionId":"light3d", "params":{"lightKind":"spot", "lightIntensity":5, "lightAngle":35, "lightShadow":true}}, "start":0, "duration":4, "params":{"transform.positionY":-1000, "transform.positionZ":450}, "track":{"name":"Spot"},
+   "keyframes":[{"path":"lightTargetX", "time":0, "value":-400}, {"path":"lightTargetX", "time":4, "value":400}]},
+  {"agent_id":"dim", "name":"Ambient", "graphic":{"definitionId":"light3d", "params":{"lightKind":"ambient", "lightIntensity":0.15}}, "start":0, "duration":4, "track":{"name":"Ambient"}}]}
+```
+
+- `lightKind`: `"directional"` (default; the same from everywhere, as the sun), `"point"` (shines every way, as a bulb), `"spot"` (a cone) or `"ambient"` (reaches every side alike). Until the scene has an ambient light it keeps the one a 3D clip starts with (white, 0.5): give it one of 0.1 or less for a dark scene.
+- **Where it is:** `transform.positionX/Y/Z`, in canvas pixels. A new light is above, to the right and in front (0.6, -0.8 and 1 canvas heights). A directional and a spot light shine at `lightTargetX/Y/Z` (default the middle of the scene); for a directional light only the direction counts, not how far away it is.
+- `lightColor` (`#rrggbb`) and `lightIntensity` (0–100, default 2). A point or spot light is as strong as a directional one at one canvas height from it, and four times as strong at half of that: lower the strength of a lamp close to a model.
+- `lightAngle` (1–160 degrees, default 45) is how wide a spot light's cone is, `lightEdge` (0–1, default 0.3) how soft its edge.
+- `lightShadow: true` makes a light cast shadows, with `shadowOpacity` (0–1, default 0.5) and `shadowSoftness` (how wide the soft edge is, in canvas pixels, default 10). A light weaker than 1 casts a fainter shadow, one at 0 none.
+- At most 16 lights count at a moment, and 3 of them cast shadows: the ones on the highest tracks. A point light's shadows take six times the work of another one's.
+
+**The ground** is a clip as well: `graphic:{definitionId:"ground3d"}`, flat, at the clip's `transform.positionY` (a new one is under a model fitted to the frame). By default it shows only the shadows on it, so they fall on whatever is behind the scene, in `groundShadowColor` (default black). With `groundShow:"color"` it is a surface in `groundColor` that the lights light, `groundSize` pixels from its middle to its edge, which fades out. In a scene with a ground and no light of its own, the starting light casts a shadow. Where two grounds overlap, the one on the higher track is used.
+
+**Who casts a shadow.** A 3D model does, a flat clip does not, and shadows fall on both (not on a model with flat or toon shading). Change it per clip with `params`: `transform.castShadow` and `transform.receiveShadow` (`true` or `false`). Let a title cast one, or keep a sky or a backdrop model from shading the scene. A clip that fades casts a fainter shadow; see-through materials, and clips with another blend mode than normal, cast none.
+
 **What counts in the scene.**
 - What is in front is settled for each pixel, so clips that cross cut into each other, and a camera that goes around sees the other side. Flat clips in the same plane stay in the order of their tracks.
-- A 3D clip keeps its own settings (shading, outline, parts, animation, `modelPlacement`), except its camera, light, shadow and background: the scene has one camera, and for now the light a 3D clip starts with. Under `modelPlacement:"file"` the file's origin is at the clip's position, in the file's own units; a model fitted to the frame is as large as it would be on its own.
+- A 3D clip keeps its own settings (shading, outline, parts, animation, `modelPlacement`), except its camera, light, shadow and background: those are the scene's. Flat and toon shading work from one light: the directional light on the highest track, else the highest other light, as strong as it reaches the model. The ambient light counts for their dark side. Under `modelPlacement:"file"` the file's origin is at the clip's position, in the file's own units; a model fitted to the frame is as large as it would be on its own.
 - Several clips may show the same model, each with its own pose and moment of the animation.
 - Opacity, effects, masks, animations in and out, and camera shake work on each clip as usual. A mask on a 3D model is as large as the canvas. The blend modes `plus-lighter`, `screen` and `multiply` blend with what is behind the clip in the scene; the others show as `normal`.
 - An adjustment layer, and the flash or dip of a transition, work on the whole picture of the scene. The other transitions between flat clips play where the clip after the cut stands; a 3D model fades.
-- Flat clips take no light and cast no shadow.
+- Flat clips keep their own colors: lights do not change them, only shadows fall on them.
 
 In the editor a 3D scene is opened, trimmed, moved and exported like any compound clip. Its clips are not dragged in the preview yet: change their places with drafts, or by the position, scale and rotation fields.
 

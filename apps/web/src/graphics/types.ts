@@ -24,7 +24,7 @@ export interface GraphicDefinition {
 	 */
 	animated?: { previewAt: number };
 	/** Not a shape: what it is in a 3D scene (space3d/). It draws nothing itself and is not in the shapes list. */
-	role?: "camera3d";
+	role?: "camera3d" | "light3d" | "ground3d";
 	render(context: GraphicRenderContext): void;
 }
 

@@ -5,6 +5,7 @@
 // so the darkest band is the base color times `shade` and the brightest, in white light, the base color itself. `spot` is a
 // hard-edged reflection of the light toward the camera. The outline is drawn separately (see outline).
 import * as THREE from "three";
+import type { ShadingLight } from "@/space3d/lights";
 import type { Model3dState } from "./state";
 
 export type ToonUniforms = {
@@ -27,13 +28,20 @@ export function toonUniforms(): ToonUniforms {
 /** Half the width of the soft edge between two bands, in n·l (never 0, so smoothstep stays defined). */
 const halfSoft = (toon: Model3dState["toon"]) => Math.max(1e-4, (toon.softness * 0.5) / toon.steps);
 
-export function setToonUniforms(uniforms: ToonUniforms, state: Model3dState): void {
+export function setToonUniforms(uniforms: ToonUniforms, state: Model3dState, scene?: Pick<ShadingLight, "strength" | "ambient">): void {
 	uniforms.toonLightDir.value.set(...state.light).normalize();
 	uniforms.toonSteps.value = state.toon.steps;
 	uniforms.toonHalfSoft.value = halfSoft(state.toon);
 	uniforms.toonShade.value.set(...srgbOf(state.toon.shade));
 	uniforms.toonHighlight.value = state.toon.highlight;
 	uniforms.toonLightColor.value.set(...srgbOf(state.lightColor));
+	if (!scene) return;
+	// The dark side is as bright as the ambient light; a light weaker than the starting one leaves the lit side nearer to it.
+	const { strength, ambient } = scene;
+	const shade = uniforms.toonShade.value.multiply(new THREE.Vector3(...ambient));
+	const lit = uniforms.toonLightColor.value.multiplyScalar(Math.max(1, strength));
+	lit.copy(shade.clone().lerp(lit, Math.min(1, strength)));
+	uniforms.toonHighlight.value *= Math.min(1, strength);
 }
 
 const smoothstep = (edge0: number, edge1: number, x: number) => {

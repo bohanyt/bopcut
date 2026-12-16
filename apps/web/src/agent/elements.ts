@@ -7,6 +7,7 @@ import { fitNewTextToCanvas } from "@/text/fit-new-text";
 import { mediaTimeFromSeconds, TICKS_PER_SECOND, ZERO_MEDIA_TIME } from "@/wasm";
 import { getGraphicDefinition } from "@/graphics";
 import type { ParamValues } from "@/params";
+import { startPlace } from "@/space3d/lights";
 import { generateUUID } from "@/utils/id";
 import type { SfxFile, SfxSource } from "@/sounds/sfx-types";
 import type { MusicFile, MusicSource } from "@/sounds/music-types";
@@ -299,6 +300,8 @@ function buildAgentElementOnly({ e, media, trackId, sceneId, canvas, keyframes: 
 	if (e.graphic) {
 		const definition = getGraphicDefinition({ definitionId: e.graphic.definitionId });
 		const el: any = { ...buildGraphicElement({ definitionId: e.graphic.definitionId, name: e.name, startTime: secs(e.start), params: e.graphic.params }), id: generateUUID(), agentId: e.agent_id, groupId: e.group, duration: secs(e.duration) };
+		// A light or the ground of a 3D scene has a place of its own to start from.
+		Object.assign(el.params, startPlace(definition.id, canvas), e.graphic.params);
 		if (e.size) {
 			const baseSize = Math.min(canvas.width, canvas.height);
 			el.params["transform.scaleX"] = e.size[0] / baseSize;
