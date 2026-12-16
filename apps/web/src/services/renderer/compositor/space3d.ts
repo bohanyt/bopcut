@@ -9,7 +9,6 @@ import { keptPicture, nextPictures } from "@/space3d/pictures";
 import { unitsPerPixel } from "@/space3d/units";
 import type { BlendMode } from "@/rendering";
 import type { AnyBaseNode } from "../nodes/base-node";
-import { EffectLayerNode } from "../nodes/effect-layer-node";
 import { GraphicNode } from "../nodes/graphic-node";
 import { Model3dNode } from "../nodes/model3d-node";
 import { type Space3dNode, SpaceModelNode } from "../nodes/space3d-node";
@@ -202,8 +201,8 @@ function cardObject(card: Card, uploads: Map<string, TextureUploadDescriptor>): 
 }
 
 /**
- * The 3D scene `node` in a frame: its picture, as one layer the size of the canvas, and after it the
- * effects of its adjustment layers, which work on the whole picture.
+ * The 3D scene `node` in a frame: its picture, as one layer the size of the canvas, and after it what
+ * works on the whole picture: its adjustment layers, and the flash or dip of a transition at a cut.
  */
 export async function collectSpace3d({ node, renderer, path, items, textures, signal, collect }: Parameters<Collect>[0] & { node: Space3dNode; collect: Collect }): Promise<void> {
 	nextPictures();
@@ -214,18 +213,17 @@ export async function collectSpace3d({ node, renderer, path, items, textures, si
 		outputWidth: renderer.outputWidth, outputHeight: renderer.outputHeight, renderScale: renderer.renderScale,
 	};
 	const layers: (Card | SpaceModelObject)[] = [];
-	const effects: FrameItemDescriptor[] = [];
+	const after: FrameItemDescriptor[] = [];
 	const mixedInto = new Set(node.children.map((child) => (child.resolved ? nodeTransitionMix(child)?.into : undefined)));
 
 	for (const [index, child] of node.children.entries()) {
 		if (!child.resolved) continue;
 		const id = `${path}:${index}`;
-		if (child instanceof EffectLayerNode) {
-			await collect({ node: child, renderer, path: id, items: effects, textures, signal });
+		const place = child instanceof VisualNode || child instanceof TextNode ? child.resolved?.place3d : undefined;
+		if (!place) {
+			await collect({ node: child, renderer, path: id, items: after, textures, signal });
 			continue;
 		}
-		const place = child instanceof VisualNode || child instanceof TextNode ? child.resolved?.place3d : undefined;
-		if (!place) continue;
 		const mix = nodeTransitionMix(child);
 		const into = mix && layers.find((layer): layer is Card => "items" in layer && layer.elementId === mix.into);
 		if (child instanceof SpaceModelNode) {
@@ -289,8 +287,8 @@ export async function collectSpace3d({ node, renderer, path, items, textures, si
 		const textureId = `${path}:space`;
 		textures.set(textureId, { kind: "external", id: textureId, source: node.drawn!.canvas, width: scene.width, height: scene.height, version: node.drawn!.version });
 		items.push({ type: "layer", textureId, transform: wholeFrame(size), opacity: 1, blendMode: "normal", effectPassGroups: [], mask: null });
-		items.push(...effects);
 	}
+	items.push(...after);
 }
 
 const wholeFrame = ({ outputWidth, outputHeight }: FrameSize): QuadTransformDescriptor => ({

@@ -6,6 +6,7 @@ import {
 	CompoundCycleError,
 	expandCompoundMainTrackMedia,
 } from "@/timeline/compound";
+import { transitionPartType } from "@/timeline/transition-link";
 import { drawsMedia, getVisualTracksBottomToTop } from "@/timeline/visual-tracks";
 import { CompoundNode } from "./nodes/compound-node";
 import type { MediaAsset } from "@/media/types";
@@ -50,6 +51,12 @@ function getVisibleSortedElements({ track }: { track: TimelineTrack }) {
 			if (a.startTime !== b.startTime) return a.startTime - b.startTime;
 			return a.id.localeCompare(b.id);
 		});
+}
+
+/** Whether the element is the flash or dip of a transition. */
+function coversPicture(element: TimelineElement): boolean {
+	const type = transitionPartType(element);
+	return type === "flash" || type === "dip";
 }
 
 /** The LUT the effect's settings name; none while none is chosen or its file is not in the project. */
@@ -212,7 +219,8 @@ function buildTrackNodes({
 			// Every node of the clip knows its id, and a mixed transition part what it mixes into.
 			const made = nodes.slice(first);
 			markElementNodes(made, element);
-			if (space !== "3d") continue;
+			// A flash or dip of a transition stays flat: it covers the whole picture, wherever the camera is.
+			if (space !== "3d" || coversPicture(element)) continue;
 			for (const node of made) {
 				if (node instanceof VisualNode || node instanceof TextNode) node.params.place3d = readPlace3d(element.params);
 			}
