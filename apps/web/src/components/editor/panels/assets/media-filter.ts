@@ -60,7 +60,7 @@ export function hidesAdded({ filter, binItems, shownIds }: {
 }
 
 /** The bin's items of the chosen type whose name holds the search, in any case. */
-export function filterMediaItems({ items, filter }: { items: MediaAsset[]; filter: MediaFilter }): MediaAsset[] {
+export function filterMediaItems<T extends MediaAsset>({ items, filter }: { items: T[]; filter: MediaFilter }): T[] {
 	if (!isFiltering(filter)) return items;
 	const needle = filter.query.trim().toLocaleLowerCase();
 	return items.filter((item) =>

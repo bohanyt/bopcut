@@ -7,6 +7,7 @@ import type { Dirent } from "node:fs";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { ALL_FORMATS, FilePathSource, Input } from "mediabunny";
+import { isLutFile } from "@/media/media-utils";
 import { type CandidateType, candidateType } from "./candidates";
 
 /** At most this many media files are looked at; a larger folder is searched in part (`truncated`). */
@@ -16,11 +17,14 @@ const DEFAULT_RESULTS = 20;
 /** Folders the agent workspace makes for itself (frames, proxies...): not footage, when the workspace is inside the root. */
 const WORKSPACE_OWN = new Set(["frames", "exports", "proxies", "trash", "migrated", "sync", "edits", "drafts-applied", "draft-results", "projects"]);
 
-export type FindMediaInput = { query?: string; type?: CandidateType; folder?: string; limit?: number };
+/** What it finds: the files of clips, and LUTs for the `lut` effect. */
+export type FoundType = CandidateType | "lut";
+
+export type FindMediaInput = { query?: string; type?: FoundType; folder?: string; limit?: number };
 
 export type FoundMedia = {
 	path: string;
-	type: CandidateType;
+	type: FoundType;
 	size: number;
 	modified: string;
 	/** How many of the query's words its path has. */
@@ -30,7 +34,7 @@ export type FoundMedia = {
 	height?: number;
 };
 
-export type MediaProbe = (file: string, type: CandidateType) => Promise<Pick<FoundMedia, "duration" | "width" | "height">>;
+export type MediaProbe = (file: string, type: FoundType) => Promise<Pick<FoundMedia, "duration" | "width" | "height">>;
 
 /** Lower-case words of a text, accents dropped, split at anything that is not a letter or digit and where camelCase or digits begin. */
 export function pathWords(text: string): string[] {
@@ -44,7 +48,7 @@ export function pathWords(text: string): string[] {
 
 /** The length of a video or audio file, and a video's picture size. Nothing for a file it cannot read. */
 export const probeMedia: MediaProbe = async (file, type) => {
-	if (type === "image") return {};
+	if (type === "image" || type === "lut") return {};
 	const input = new Input({ source: new FilePathSource(file), formats: ALL_FORMATS });
 	try {
 		const duration = await input.computeDuration();
@@ -60,7 +64,7 @@ export const probeMedia: MediaProbe = async (file, type) => {
 	}
 };
 
-type Entry = { path: string; type: CandidateType; size: number; mtimeMs: number; name: string[]; folders: string[] };
+type Entry = { path: string; type: FoundType; size: number; mtimeMs: number; name: string[]; folders: string[] };
 
 async function walk(root: string, start: string, skip: Set<string>): Promise<{ entries: Entry[]; truncated: boolean }> {
 	const entries: Entry[] = [];
@@ -81,7 +85,7 @@ async function walk(root: string, start: string, skip: Set<string>): Promise<{ e
 				if (item.name !== "node_modules" && !skip.has(full)) queue.push(full);
 				continue;
 			}
-			const type = item.isFile() ? candidateType(item.name) : null;
+			const type = item.isFile() ? candidateType(item.name) ?? (isLutFile(item) ? "lut" : null) : null;
 			if (!type) continue;
 			if (entries.length >= MAX_FILES) return { entries, truncated: true };
 			const stat = await fs.stat(full).catch(() => null);

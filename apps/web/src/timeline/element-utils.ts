@@ -24,7 +24,7 @@ import {
 	type UploadAudioElement,
 } from "@/timeline";
 import { DEFAULTS } from "@/timeline/defaults";
-import type { MediaType } from "@/media/types";
+import type { ClipMediaType } from "@/media/types";
 import { buildDefaultEffectInstance } from "@/effects";
 import { buildDefaultGraphicInstance } from "@/graphics";
 import type { ParamValues } from "@/params";
@@ -311,7 +311,7 @@ export function buildElementFromMedia({
 	buffer,
 }: {
 	mediaId: string;
-	mediaType: MediaType;
+	mediaType: ClipMediaType;
 	name: string;
 	duration: MediaTime;
 	startTime: MediaTime;

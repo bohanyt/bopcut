@@ -7,7 +7,8 @@ import {
 	intensityToSigma,
 } from "@/effects/definitions/blur";
 import { effectsRegistry, inRunOrder, resolveEffectPasses } from "@/effects";
-import type { Effect, EffectPass } from "@/effects/types";
+import type { EffectPass } from "@/effects/types";
+import type { LutFile } from "@/effects/lut/lut-file";
 import { getSourceTimeAtClipTime } from "@/retime";
 import {
 	DEFAULT_GRAPHIC_SOURCE_SIZE,
@@ -56,7 +57,9 @@ import { TextNode, type ResolvedTextNodeState } from "./nodes/text-node";
 import { VideoNode } from "./nodes/video-node";
 import { isOffTime } from "./nodes/timed";
 import { resolveMixProgress } from "./transition-mix";
+import { VisualNode } from "./nodes/visual-node";
 import type {
+	DrawnEffect,
 	ResolvedVisualNodeState,
 	ResolvedVisualSourceNodeState,
 	VisualNodeParams,
@@ -147,6 +150,7 @@ async function resolveNode({
 	context: ResolveContext;
 }): Promise<void> {
 	context.signal?.throwIfAborted();
+	for (const lut of unreadLuts(node)) await readMediaSource(lut.mediaId, context, () => lut.read());
 	if (node instanceof CompoundNode) {
 		await resolveCompoundNode({ node, context });
 		return;
@@ -193,6 +197,14 @@ async function resolveNode({
 	}
 }
 
+/** The LUTs the node's effects use that are not read yet: the first frame that shows one waits for it. */
+function unreadLuts(node: AnyBaseNode): LutFile[] {
+	const luts = node instanceof EffectLayerNode ? [node.params.lut]
+		: node instanceof VisualNode || node instanceof TextNode ? (node.params.effects ?? []).map((effect: DrawnEffect) => (effect.enabled ? effect.lut : undefined))
+			: [];
+	return luts.filter((lut: LutFile | undefined): lut is LutFile => lut !== undefined && !lut.cube);
+}
+
 function resolveEffectPassGroups({
 	effects,
 	animations,
@@ -200,7 +212,7 @@ function resolveEffectPassGroups({
 	width,
 	height,
 }: {
-	effects: Effect[] | undefined;
+	effects: DrawnEffect[] | undefined;
 	animations: VisualNodeParams["animations"];
 	localTime: number;
 	width: number;
@@ -222,6 +234,7 @@ function resolveEffectPassGroups({
 				width,
 				height,
 				time: localTime / TICKS_PER_SECOND,
+				lut: effect.lut?.cube,
 			});
 		})
 		// An effect that changes nothing right now (for example a blur of 0) has no passes; the GPU
@@ -790,6 +803,7 @@ function resolveEffectLayerNode({
 		width: context.renderer.outputWidth,
 		height: context.renderer.outputHeight,
 		time: clipTime / TICKS_PER_SECOND,
+		lut: node.params.lut?.cube,
 	});
 	if (passes.length === 0) {
 		return null;

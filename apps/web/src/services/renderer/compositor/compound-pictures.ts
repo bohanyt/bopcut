@@ -31,6 +31,7 @@ export function compoundPictureKey(frame: FrameDescriptor, textures: readonly Te
 		}
 		// A compound inside this one: its own picture key.
 		if (texture.kind === "composited") return [texture.id, texture.contentKey, texture.width, texture.height];
+		if (texture.kind === "table") return [texture.id];
 		return [texture.id, texture.contentHash, texture.width, texture.height, texture.isMask === true];
 	})]);
 }

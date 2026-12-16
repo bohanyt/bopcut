@@ -50,7 +50,7 @@ import { useEditor } from "@/editor/use-editor";
 import { useVisibleThumbnail } from "@/media/use-visible-thumbnail";
 import { useFileUpload } from "@/media/use-file-upload";
 import { invokeAction } from "@/actions";
-import { MODEL_ACCEPT, isDrawnFile } from "@/media/media-utils";
+import { MODEL_ACCEPT, isClipMedia, isDrawnFile } from "@/media/media-utils";
 import { clipsUsingMedia, lockedClipsUsingMedia, mediaIdsInScenes, type MediaImportSession } from "@/core/managers/media-manager";
 import { pickReplacementMedia } from "@/media/replace-media-picker";
 import { opensSourceFirst, useSourceView } from "@/media/source-view";
@@ -72,7 +72,7 @@ import {
 import { filterMediaItems, hidesAdded, hidesRevealed, isFiltering, mediaBinView, mediaFilterIn } from "@/components/editor/panels/assets/media-filter";
 import { MediaFilterBar } from "@/components/editor/panels/assets/media-filter-bar";
 import { MASKABLE_ELEMENT_TYPES } from "@/timeline";
-import type { MediaAsset } from "@/media/types";
+import type { ClipMediaAsset, MediaAsset } from "@/media/types";
 import { WINDOW_FROM, useWindowedItems } from "@/components/editor/panels/assets/views/windowing";
 import { cn } from "@/utils/ui";
 import {
@@ -142,6 +142,7 @@ export function MediaView() {
 				promise: async () => {
 					const assetNames: string[] = [];
 					const reusedNames: string[] = [];
+					const luts: string[] = [];
 					const failed: ImportFailure[] = [];
 					let reported = 0;
 					await editor.media.importFiles({
@@ -161,16 +162,20 @@ export function MediaView() {
 							added[index] = asset;
 							if (!asset && reason !== undefined) failed.push({ name: files[index].name, reason });
 							if (reused) {
-								if (asset) reusedNames.push(asset.name);
+								if (asset) (isClipMedia(asset) ? reusedNames : luts).push(asset.name);
 								return;
 							}
 							setProgress(Math.round(((index + 1) / files.length) * 100));
+							if (asset && !isClipMedia(asset)) {
+								luts.push(asset.name);
+								return;
+							}
 							if (asset) assetNames.push(asset.name);
 						},
 					});
 					// Cancel pressed while the last file was saved left nothing out: that import just finished.
 					const cancelled = leftFilesOut({ cancelled: controller.signal.aborted, reported, total: files.length });
-					return { uploadedCount: assetNames.length, assetNames, reusedNames, failed, cancelled };
+					return { uploadedCount: assetNames.length, assetNames, reusedNames, luts, failed, cancelled };
 				},
 			});
 		} catch (error) {
@@ -189,7 +194,7 @@ export function MediaView() {
 
 	const { isDragOver, dragProps, openFilePicker, fileInputProps } =
 		useFileUpload({
-			accept: `image/*,video/*,audio/*,.m4v,.mkv,.ts,.m2ts,.mov,.flac,${MODEL_ACCEPT},.json,.lottie`,
+			accept: `image/*,video/*,audio/*,.m4v,.mkv,.ts,.m2ts,.mov,.flac,${MODEL_ACCEPT},.json,.lottie,.cube`,
 			multiple: true,
 			onFilesSelected: processFiles,
 		});
@@ -222,7 +227,8 @@ export function MediaView() {
 	};
 
 	const binItems = useMemo(() => {
-		const filtered = mediaFiles.filter((item) => !item.ephemeral);
+		// LUTs are chosen in the LUT effect, not placed as clips.
+		const filtered = mediaFiles.filter(isClipMedia).filter((item) => !item.ephemeral);
 
 		filtered.sort((a, b) => {
 			let valueA: string | number;
@@ -364,7 +370,7 @@ function MediaAssetDraggable({
 	variant,
 	isRounded,
 }: {
-	item: MediaAsset;
+	item: ClipMediaAsset;
 	preview: React.ReactNode;
 	variant: "card" | "compact";
 	isRounded?: boolean;
@@ -375,7 +381,7 @@ function MediaAssetDraggable({
 		asset,
 		startTime,
 	}: {
-		asset: MediaAsset;
+		asset: ClipMediaAsset;
 		startTime: MediaTime;
 	}) => {
 		// A long recording opens first, to choose the part that is needed; Add there can still add all of it.
@@ -428,7 +434,7 @@ function MediaItemWithContextMenu({
 	children,
 	onRemove,
 }: {
-	item: MediaAsset;
+	item: ClipMediaAsset;
 	children: React.ReactNode;
 	onRemove: ({
 		event,
@@ -449,7 +455,7 @@ function MediaItemWithContextMenu({
 }
 
 /** The menu's items, drawn only while it is open: only then does the item read the selection. */
-function MediaItemMenu({ item, onRemove }: { item: MediaAsset; onRemove: RemoveMedia }) {
+function MediaItemMenu({ item, onRemove }: { item: ClipMediaAsset; onRemove: RemoveMedia }) {
 	const { t } = useI18n();
 	const { isSelected, selectedIds } = useSelection();
 	const editor = useEditor();
@@ -515,7 +521,7 @@ function GetWordsItem({ ids }: { ids: string[] }) {
  * "Replace file": every clip using this file shows a file the person picks instead, keeping its place,
  * length, trim, keyframes and effects. Only for a file the timeline uses. Rendered while the menu is open.
  */
-function ReplaceFileItem({ item }: { item: MediaAsset }) {
+function ReplaceFileItem({ item }: { item: ClipMediaAsset }) {
 	const { t } = useI18n();
 	const editor = useEditor();
 	if (!mediaIdsInScenes(editor.scenes.getScenes()).has(item.id)) return null;
@@ -530,7 +536,7 @@ function ReplaceFileItem({ item }: { item: MediaAsset }) {
  * "Audio track", for a recording with several (OBS can keep the microphone, the game and a call apart):
  * its clips are heard, drawn and given words from the chosen one. Rendered while the menu is open.
  */
-function AudioTrackItem({ item }: { item: MediaAsset }) {
+function AudioTrackItem({ item }: { item: ClipMediaAsset }) {
 	const { t } = useI18n();
 	const editor = useEditor();
 	const tracks = useAudioTrackCount(item);
@@ -562,7 +568,7 @@ function AudioTrackItem({ item }: { item: MediaAsset }) {
  * A sound found online keeps its licence and credit (#1712): the licence and creator, Copy credit, and its
  * page. Rendered while the menu is open.
  */
-function CreditItems({ item }: { item: MediaAsset }) {
+function CreditItems({ item }: { item: ClipMediaAsset }) {
 	const { t } = useI18n();
 	const credit = item.credit;
 	if (!credit) return null;
@@ -601,7 +607,7 @@ const MediaItemList = memo(function MediaItemList({
 	mode,
 	onRemove,
 }: {
-	items: MediaAsset[];
+	items: ClipMediaAsset[];
 	mode: MediaViewMode;
 	onRemove: RemoveMedia;
 }) {
@@ -627,7 +633,7 @@ const MediaItemList = memo(function MediaItemList({
  * list would put it. The Tab stop and a highlighted item stay drawn, so focus and "show in bin" work
  * when they are scrolled away.
  */
-function WindowedMediaItems({ items, isGrid, onRemove }: { items: MediaAsset[]; isGrid: boolean; onRemove: RemoveMedia }) {
+function WindowedMediaItems({ items, isGrid, onRemove }: { items: ClipMediaAsset[]; isGrid: boolean; onRemove: RemoveMedia }) {
 	// Same sizes as the full grid (7rem items, gap-4) and list (gap-1.5).
 	const { listRef, columns, rowHeight, first, last, itemWidth, gap } = useWindowedItems({
 		count: items.length, itemWidthRem: isGrid ? 7 : undefined, gapRem: isGrid ? 1 : 0.375,
@@ -663,7 +669,7 @@ function WindowedMediaItems({ items, isGrid, onRemove }: { items: MediaAsset[]; 
 }
 
 const MediaListItem = memo(function MediaListItem({ item, isGrid, onRemove, position, setSize }: {
-	item: MediaAsset;
+	item: ClipMediaAsset;
 	isGrid: boolean;
 	onRemove: RemoveMedia;
 	/** In a windowed list: the item's place in the whole list, for screen readers. */
@@ -792,7 +798,7 @@ function MediaPreview({
 	item,
 	variant = "grid",
 }: {
-	item: MediaAsset;
+	item: ClipMediaAsset;
 	variant?: "grid" | "compact";
 }) {
 	const { ref, thumbnailUrl } = useVisibleThumbnail(item);
@@ -804,7 +810,7 @@ function MediaPreview({
 }
 
 function MediaPreviewContent({ item, thumbnailUrl, variant }: {
-	item: MediaAsset;
+	item: ClipMediaAsset;
 	thumbnailUrl: string | undefined;
 	variant: "grid" | "compact";
 }) {

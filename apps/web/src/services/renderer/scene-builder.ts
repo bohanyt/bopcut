@@ -1,5 +1,6 @@
 import { readPresetSettings } from "@/animation/presets";
-import type { CompoundElement, ImageElement, SceneTracks, TScene, TimelineTrack, VideoElement } from "@/timeline";
+import type { CompoundElement, ImageElement, SceneTracks, TScene, TimelineElement, TimelineTrack, VideoElement } from "@/timeline";
+import { drawnLutIds } from "@/timeline/element-media";
 import { readShakeSettings } from "@/rendering/shake";
 import {
 	CompoundCycleError,
@@ -21,6 +22,10 @@ import { ColorNode } from "./nodes/color-node";
 import { BlurBackgroundNode } from "./nodes/blur-background-node";
 import { EffectLayerNode } from "./nodes/effect-layer-node";
 import type { AnyBaseNode } from "./nodes/base-node";
+import type { DrawnEffect } from "./nodes/visual-node";
+import type { Effect } from "@/effects/types";
+import { type LutFile, lutFileOf } from "@/effects/lut/lut-file";
+import type { ParamValues } from "@/params";
 import { markElementNodes } from "./transition-mix";
 import type { TBackground, TCanvasSize } from "@/project/types";
 import { DEFAULT_BACKGROUND_BLUR_INTENSITY } from "@/background/blur";
@@ -44,6 +49,20 @@ function getVisibleSortedElements({ track }: { track: TimelineTrack }) {
 		});
 }
 
+/** The LUT the effect's settings name; none while none is chosen or its file is not in the project. */
+function lutOf(params: ParamValues, mediaMap: Map<string, MediaAsset>): LutFile | undefined {
+	const asset = typeof params.mediaId === "string" ? mediaMap.get(params.mediaId) : undefined;
+	return asset?.type === "lut" ? lutFileOf(asset) : undefined;
+}
+
+/** A clip's effects, those that use a LUT with its file. */
+function effectsToDraw(effects: readonly Effect[] | undefined, mediaMap: Map<string, MediaAsset>): DrawnEffect[] {
+	return (effects ?? []).map((effect) => {
+		const lut = lutOf(effect.params, mediaMap);
+		return lut ? { ...effect, lut } : effect;
+	});
+}
+
 type BuildContext = {
 	mediaMap: Map<string, MediaAsset>;
 	canvasSize: TCanvasSize;
@@ -53,14 +72,21 @@ type BuildContext = {
 	sceneStack: string[];
 };
 
+type ExportWindow = { tracks: SceneTracks; scenes: TScene[]; duration: number };
+
 /** The visual media intersecting the export window, in each compound's local time. */
-export function collectVisibleMedia({ tracks, scenes, duration }: {
-	tracks: SceneTracks;
-	scenes: TScene[];
-	duration: number;
-}): (VideoElement | ImageElement)[] {
+export function collectVisibleMedia(window: ExportWindow): (VideoElement | ImageElement)[] {
+	return collectVisibleElements(window).filter((element) => element.type === "video" || element.type === "image");
+}
+
+/** The LUTs that color what the export window shows, compounds included; `name` is of the clip or layer that uses it. */
+export function collectVisibleLuts(window: ExportWindow): { mediaId: string; name: string }[] {
+	return collectVisibleElements(window).flatMap((element) => drawnLutIds(element).map((mediaId) => ({ mediaId, name: element.name })));
+}
+
+function collectVisibleElements({ tracks, scenes, duration }: ExportWindow): TimelineElement[] {
 	const byId = new Map(scenes.map((scene) => [scene.id, scene]));
-	const media: (VideoElement | ImageElement)[] = [];
+	const shown: TimelineElement[] = [];
 	const stack = new Set<string>();
 
 	function visit(tracks: SceneTracks, start: number, end: number) {
@@ -69,9 +95,8 @@ export function collectVisibleMedia({ tracks, scenes, duration }: {
 				const from = Math.max(start, element.startTime);
 				const to = Math.min(end, element.startTime + element.duration);
 				if (from >= to) continue;
-				if (element.type === "video" || element.type === "image") {
-					media.push(element);
-				} else if (element.type === "compound") {
+				shown.push(element);
+				if (element.type === "compound") {
 					const nested = byId.get(element.sceneId);
 					if (!nested || stack.has(nested.id)) continue;
 					const offset = element.trimStart - element.startTime;
@@ -84,7 +109,7 @@ export function collectVisibleMedia({ tracks, scenes, duration }: {
 	}
 
 	visit(tracks, 0, duration);
-	return media;
+	return shown;
 }
 
 /**
@@ -198,6 +223,7 @@ function buildTrackNodes({
 				new EffectLayerNode({
 					effectType: element.effectType,
 					effectParams: element.params,
+					lut: lutOf(element.params, mediaMap),
 					animations: element.animations,
 					timeOffset: element.startTime,
 					duration: element.duration,
@@ -229,7 +255,7 @@ function buildTrackNodes({
 						animations: element.animations,
 						opacity: readOpacityFromParams({ params: element.params }),
 						blendMode: readBlendModeFromParams({ params: element.params }),
-						effects: element.effects ?? [],
+						effects: effectsToDraw(element.effects, mediaMap),
 						masks: element.masks ?? [],
 					}),
 				);
@@ -244,7 +270,7 @@ function buildTrackNodes({
 					presets: readPresetSettings(element.params),
 					animations: element.animations, opacity: readOpacityFromParams({ params: element.params }),
 					blendMode: readBlendModeFromParams({ params: element.params }),
-					effects: element.effects ?? [], masks: element.masks ?? [],
+					effects: effectsToDraw(element.effects, mediaMap), masks: element.masks ?? [],
 				}));
 			} else if (element.type === "image" && mediaAsset.type === "image" && isLottieFile(mediaAsset.file)) {
 				nodes.push(new LottieNode({
@@ -256,7 +282,7 @@ function buildTrackNodes({
 					presets: readPresetSettings(element.params),
 					animations: element.animations, opacity: readOpacityFromParams({ params: element.params }),
 					blendMode: readBlendModeFromParams({ params: element.params }),
-					effects: element.effects ?? [], masks: element.masks ?? [],
+					effects: effectsToDraw(element.effects, mediaMap), masks: element.masks ?? [],
 				}));
 			} else if (element.type === "image" && mediaAsset.type === "image") {
 				nodes.push(
@@ -273,7 +299,7 @@ function buildTrackNodes({
 						animations: element.animations,
 						opacity: readOpacityFromParams({ params: element.params }),
 						blendMode: readBlendModeFromParams({ params: element.params }),
-						effects: element.effects ?? [],
+						effects: effectsToDraw(element.effects, mediaMap),
 						masks: element.masks ?? [],
 						...(isPreview && {
 							maxSourceSize: PREVIEW_MAX_IMAGE_SIZE,
@@ -293,7 +319,7 @@ function buildTrackNodes({
 					canvasCenter: { x: canvasSize.width / 2, y: canvasSize.height / 2 },
 					canvasHeight: canvasSize.height,
 					textBaseline: "middle",
-					effects: element.effects ?? [],
+					effects: effectsToDraw(element.effects, mediaMap),
 				}),
 			);
 		}
@@ -314,7 +340,7 @@ function buildTrackNodes({
 					animations: element.animations,
 					opacity: readOpacityFromParams({ params: element.params }),
 					blendMode: readBlendModeFromParams({ params: element.params }),
-					effects: element.effects ?? [],
+					effects: effectsToDraw(element.effects, mediaMap),
 				}),
 			);
 		}
@@ -334,7 +360,7 @@ function buildTrackNodes({
 					animations: element.animations,
 					opacity: readOpacityFromParams({ params: element.params }),
 					blendMode: readBlendModeFromParams({ params: element.params }),
-					effects: element.effects ?? [],
+					effects: effectsToDraw(element.effects, mediaMap),
 					masks: element.masks ?? [],
 				}),
 			);

@@ -11,6 +11,8 @@ export interface MediaUploadToastResult {
 	assetNames?: string[];
 	/** Files that were already in Media: the existing assets were used instead of a second copy. */
 	reusedNames?: string[];
+	/** LUT files among them: they are no clips and not in Media, so the toast says where they are chosen. */
+	luts?: string[];
 	/** The person cancelled the import: the files added before it stopped stay. */
 	cancelled?: boolean;
 	/**
@@ -44,6 +46,10 @@ function reusedMessage(names: string[]): string {
 		: getBrowserTranslator()("media.alreadyInBinMany", { count: names.length });
 }
 
+const lutsMessage = (names: string[]): string => names.length === 1
+	? getBrowserTranslator()("media.lutAddedNamed", { name: names[0] })
+	: getBrowserTranslator()("media.lutAddedMany", { count: names.length });
+
 function waitForNextPaint(): Promise<void> {
 	return new Promise((resolve) => {
 		requestAnimationFrame(() => {
@@ -53,10 +59,11 @@ function waitForNextPaint(): Promise<void> {
 }
 
 /** What the finished toast says; null when nothing was added or reused (each failure already showed its own error). */
-function doneMessage({ uploadedCount, assetNames, reusedNames }: MediaUploadToastResult): string | null {
+function doneMessage({ uploadedCount, assetNames, reusedNames, luts }: MediaUploadToastResult): string | null {
 	const t = getBrowserTranslator();
 	if (uploadedCount === 1) return assetNames?.[0] ? t("media.uploadedNamed", { name: assetNames[0] }) : t("media.uploadedOne");
 	if (uploadedCount > 1) return t("media.uploadedMany", { count: uploadedCount });
+	if (luts?.length) return lutsMessage(luts);
 	return reusedNames?.length ? reusedMessage(reusedNames) : null;
 }
 
@@ -92,11 +99,12 @@ export async function showMediaUploadToast<T extends MediaUploadToastResult>({
 	const message = doneMessage(result);
 	if (failed) {
 		const summary = failureSummary(failed);
-		if (result.uploadedCount > 0 || result.reusedNames?.length) {
+		if (result.uploadedCount > 0 || result.reusedNames?.length || result.luts?.length) {
 			toast.warning(t("media.importSomeFailed", { added: result.uploadedCount, total: filesCount, failed: failed.length }), { id, ...summary });
 		} else toast.error(t("media.importAllFailed", { total: filesCount }), { id, ...summary });
 	} else if (message) toast.success(message, { id });
 	else toast.dismiss(id);
+	if ((result.uploadedCount > 0 || failed) && result.luts?.length) toast.info(lutsMessage(result.luts));
 	// The summary above replaced the toast that would have said so.
 	if ((result.uploadedCount > 0 || failed) && result.reusedNames?.length) toast.info(reusedMessage(result.reusedNames));
 	return result;

@@ -279,7 +279,7 @@ export function ChangeList({ draft, onChoose }: { draft: AppliedDraft; onChoose?
 							<span className="min-w-0 flex-1 truncate font-medium">{clip.name}</span>
 							<span className="text-muted-foreground shrink-0 text-xs">{clip.track} · {t(KIND_NAMES[clip.kind])}</span>
 						</span>
-						{clip.kind === "set" && <Rows rows={clip.rows} t={t} />}
+						{clip.kind === "set" && <Rows rows={clip.rows} names={draft.mediaName} t={t} />}
 					</button>
 				</li>
 			))}
@@ -287,13 +287,13 @@ export function ChangeList({ draft, onChoose }: { draft: AppliedDraft; onChoose?
 	);
 }
 
-function Rows({ rows, t }: { rows: readonly ChangeRow[]; t: Translate }): ReactNode {
+function Rows({ rows, names, t }: { rows: readonly ChangeRow[]; names: ReadonlyMap<string, string>; t: Translate }): ReactNode {
 	const shown = rows.filter(({ field }) => !HIDDEN_FIELDS.has(field));
 	return (
 		<span className="text-muted-foreground flex flex-col text-xs">
 			{shown.slice(0, ROWS_SHOWN).map((row) => (
 				<span key={row.field} className="truncate">
-					{effectChangeText(row, t) ?? `${fieldName(row.field, t)}: ${shownValue(row.field, row.from)} → ${shownValue(row.field, row.to)}`}
+					{effectChangeText(row, t, names) ?? `${fieldName(row.field, t)}: ${shownValue(row.field, row.from)} → ${shownValue(row.field, row.to)}`}
 				</span>
 			))}
 			{shown.length > ROWS_SHOWN && <span>{t("draftCard.more", { count: shown.length - ROWS_SHOWN })}</span>}

@@ -3,6 +3,7 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { copyProjectBetween, usedMediaIds } from "./project-move";
+import { mediaRefsOf } from "./projects";
 
 let root: string;
 const A = () => path.join(root, "data-a");
@@ -88,4 +89,13 @@ test("the CLI's arguments", async () => {
 	expect(parseMoveArgs(["--from", "a", "--to", "b", "--projects", "p1, p2", "--move"])).toMatchObject({ from: "a", to: "b", projects: ["p1", "p2"], move: true });
 	expect(() => parseMoveArgs(["--from", "a", "--projects", "p1"])).toThrow("Give --from and --to");
 	expect(() => parseMoveArgs(["--from", "a", "--to", "b", "--projects", "p1", "--workspace-from", "w"])).toThrow("Give both --workspace-from");
+});
+
+test("the LUTs of a clip's effects and of an adjustment layer are files the project uses; none chosen is none (#1809)", () => {
+	const project = { scenes: [{ tracks: {
+		main: { elements: [{ mediaId: "m1", effects: [{ type: "lut", params: { mediaId: "look" } }, { type: "lut", params: { mediaId: "" } }] }] },
+		overlay: [{ elements: [{ type: "effect", params: { mediaId: "night" } }] }], audio: [],
+	} }] };
+	expect([...usedMediaIds(project)].sort()).toEqual(["look", "m1", "night"]);
+	expect([...mediaRefsOf(project)].sort()).toEqual(["look", "m1", "night"]);
 });

@@ -9,6 +9,7 @@ import type { MediaImportSession, MediaManager } from "@/core/managers/media-man
 import { type ImportFailure, showMediaUploadToast } from "@/media/upload-toast";
 import type { ProcessedMediaAsset } from "@/media/processing";
 import { readAheadFor } from "@/media/read-ahead";
+import { isClipMedia } from "@/media/media-utils";
 import { releaseMediaAssetUrls } from "@/media/url-release";
 import {
 	DEFAULT_NEW_ELEMENT_DURATION,
@@ -515,7 +516,7 @@ export class DragDropController {
 		const mediaAsset = this.config
 			.getMediaAssets()
 			.find((asset) => asset.id === dragData.id);
-		if (!mediaAsset) return;
+		if (!mediaAsset || !isClipMedia(mediaAsset)) return;
 
 		const trackType: TrackType =
 			dragData.mediaType === "audio" ? "audio" : "video";
@@ -571,6 +572,7 @@ export class DragDropController {
 			promise: async () => {
 				const assetNames: string[] = [];
 				const reusedNames: string[] = [];
+				const luts: string[] = [];
 				const failed: ImportFailure[] = [];
 				// Two files or more: a failure shows no toast of its own, the batch sums them up.
 				const quiet = files.length > 1;
@@ -603,9 +605,9 @@ export class DragDropController {
 						if (reason !== undefined && !session.signal.aborted) failed.push({ name: file.name, reason });
 						if (session.signal.aborted) break;
 						const imported = createdAsset && this.config.getMediaAssets().some(({ id }) => id === createdAsset.id);
-						if (imported) (existing ? reusedNames : assetNames).push(createdAsset.name);
+						if (imported) (!isClipMedia(createdAsset) ? luts : existing ? reusedNames : assetNames).push(createdAsset.name);
 						if (this.config.getSceneId() !== sceneId) break;
-						if (!imported) continue;
+						if (!imported || !isClipMedia(createdAsset)) continue;
 
 						const duration = toElementDurationTicks({
 							seconds: createdAsset.duration,
@@ -669,7 +671,7 @@ export class DragDropController {
 				if (!session.signal.aborted && this.config.getSceneId() !== sceneId) {
 					toast.info(getBrowserTranslator()("media.dropSceneChanged"));
 				}
-				return { uploadedCount: assetNames.length, assetNames, reusedNames, failed };
+				return { uploadedCount: assetNames.length, assetNames, reusedNames, luts, failed };
 			},
 		});
 	}

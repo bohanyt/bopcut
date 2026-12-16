@@ -3,12 +3,17 @@
 import { buildEffectParamPath, parseEffectParamPath } from "@/animation";
 import { buildDefaultEffectInstance, effectClipTypes, effectsRegistry, inRunOrder, registerDefaultEffects } from "@/effects";
 import type { Effect } from "@/effects/types";
+import { MAX_CURVE_POINTS } from "@/effects/curves/curve";
 import { coerceParamValue, type ParamDefinition, type ParamValues } from "@/params";
 import type { TimelineElement, VisualElement } from "@/timeline";
 import { isVisualElement } from "@/timeline/element-utils";
+import type { AgentAsset } from "./elements";
 
-/** One effect: by `type`, or by the `id` of one the clip has (a snapshot lists them). `enabled: false` keeps it without showing it. */
-export type AgentEffect = { type?: string; id?: string; params?: Record<string, unknown>; enabled?: boolean };
+/**
+ * One effect: by `type`, or by the `id` of one the clip has (a snapshot lists them). `enabled: false` keeps it without showing it.
+ * `asset` is the `.cube` file of a `lut` (in a bundle the key of one of its assets), loaded before the timeline changes (./lut-prep).
+ */
+export type AgentEffect = { type?: string; id?: string; params?: Record<string, unknown>; enabled?: boolean; asset?: AgentAsset | string };
 /** `merge` changes the effect named, or adds it; `replace` makes the list the clip's whole list, in its order. */
 export type AgentEffectsMode = "merge" | "replace";
 
@@ -24,6 +29,18 @@ const settingsOf = (type: string): ParamDefinition[] => {
 	return effectsRegistry.has(type) ? effectsRegistry.get(type).params : [];
 };
 
+/** What a setting takes, for the error about a value it cannot use. */
+function takes(param: ParamDefinition): string {
+	switch (param.type) {
+		case "select": return `one of ${param.options.map((option) => option.value).join(", ")}`;
+		case "number":
+		case "boolean": return `a ${param.type}`;
+		case "curve": return `a list of 2 to ${MAX_CURVE_POINTS} points [from, to], each 0 to 1, from dark to bright: [[0,0],[0.25,0.18],[1,1]]`;
+		case "lut": return "the id of a LUT of the project";
+		default: return "a text";
+	}
+}
+
 /** `params` over the effect's own, each one checked: an unknown setting, another kind of value or one out of range throws. */
 function withParams(effect: Effect, params: unknown, where: string): Effect {
 	if (params === undefined) return effect;
@@ -35,7 +52,7 @@ function withParams(effect: Effect, params: unknown, where: string): Effect {
 		if (!param) throw new Error(`${where}: ${effect.type} has no param ${key}; it takes ${settings.map((setting) => setting.key).join(", ")}`);
 		const coerced = typeof value === "number" && !Number.isFinite(value) ? null : coerceParamValue({ param, value });
 		if (coerced === null) {
-			throw new Error(`${where}: ${key} must be ${param.type === "select" ? `one of ${param.options.map((option) => option.value).join(", ")}` : `a ${param.type === "number" || param.type === "boolean" ? param.type : "text"}`}`);
+			throw new Error(`${where}: ${key} must be ${takes(param)}`);
 		}
 		if (param.type === "number" && typeof value === "number" && (value < param.min || (param.max !== undefined && value > param.max))) {
 			throw new Error(`${where}: ${key} must be within ${param.min}..${param.max ?? "inf"}`);
@@ -121,6 +138,21 @@ export function agentEffectPath(element: TimelineElement, path: string): string 
 		throw new Error(`cannot animate ${path}: ${effect.type} ${param ? `keeps one ${target.paramKey} for the whole clip` : `has no param ${target.paramKey}`}; keyframes work on ${animatable.join(", ")}`);
 	}
 	return buildEffectParamPath({ effectId: effect.id, paramKey: target.paramKey });
+}
+
+/**
+ * The settings an agent gives an adjustment layer, as they are stored: curves and the LUT are checked and
+ * written as the editor writes them, the rest is as given.
+ */
+export function layerSettings(type: string, given: Record<string, unknown>, label: string): ParamValues {
+	const stored = { ...given };
+	for (const param of settingsOf(type)) {
+		if ((param.type !== "curve" && param.type !== "lut") || !(param.key in given)) continue;
+		const value = coerceParamValue({ param, value: given[param.key] });
+		if (value === null) throw new Error(`${param.key} must be ${takes(param)} (${label})`);
+		stored[param.key] = value;
+	}
+	return stored as ParamValues;
 }
 
 /** Throws for an adjustment layer of an effect that needs a clip's own picture. */

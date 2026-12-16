@@ -19,6 +19,7 @@ import { canFollowFace, type FollowPlan } from "@/reframe/follow-trace";
 import { ffmpegGrayFrames } from "@/reframe/read-frames-server";
 import { followForDraft } from "./face-follow-prep";
 import { fillScreenColors } from "./key-color-prep";
+import { fillLuts, namesLutFile } from "./lut-prep";
 import { guessKeyColor } from "@/effects/green-screen/key-color";
 import { ffmpegPicture } from "@/effects/green-screen/picture-server";
 import { shotsForDraft, type ShotPlan } from "./split-shots-prep";
@@ -58,7 +59,8 @@ function elementsOf(op: DraftOp): AgentElement[] {
 export function serverDraftable(ops: unknown): ops is DraftOp[] {
 	return Array.isArray(ops) && ops.length > 0 && ops.every((op) => {
 		if (!op || typeof op !== "object" || !SERVER_OPS.has(String((op as { op?: unknown }).op))) return false;
-		return elementsOf(op as DraftOp).every((element) => element && typeof element === "object" && element.asset === undefined &&
+		if (namesLutFile((op as { effects?: unknown }).effects)) return false;
+		return elementsOf(op as DraftOp).every((element) => element && typeof element === "object" && element.asset === undefined && !namesLutFile(element.effects) &&
 			element.icon === undefined && element.model3d === undefined && !(element.caption as { preset?: unknown } | undefined)?.preset);
 	});
 }
@@ -171,7 +173,7 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 		for (const element of elementsOf(op)) {
 			if (element.mediaId === undefined) continue;
 			const asset = typeof element.mediaId === "string" ? assets.get(element.mediaId) : undefined;
-			if (!asset || (asset.type !== "video" && asset.type !== "audio" && asset.type !== "image")) {
+			if (!asset || (asset.type !== "video" && asset.type !== "audio" && asset.type !== "image" && asset.type !== "lut")) {
 				return notApplied(`Media not in project: ${String(element.mediaId)}; nothing was applied`);
 			}
 			if (!onDisk.has(asset.id)) {
@@ -185,6 +187,10 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 				...(typeof asset.hasAudio === "boolean" ? { hasAudio: asset.hasAudio } : {}), ...(words ? { words } : {}),
 			});
 		}
+	}
+	for (const op of ops) {
+		const problem = await fillLuts({ op, elements: elementsOf(op), typeOf: (id) => assets.get(id)?.type }).then(() => null, (error) => (error instanceof Error ? error.message : String(error)));
+		if (problem) return notApplied(`${problem}; nothing was applied`);
 	}
 	const banned: BannedMedia = await bannedMediaOf({ workspace, projectId }).catch(() => ({}));
 	const before: TScene[] = stored.scenes;

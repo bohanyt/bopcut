@@ -6,7 +6,8 @@ import { AddMediaAssetCommand, BatchCommand } from "@/commands";
 import { InsertElementCommand } from "@/commands/timeline";
 import type { EditorCore } from "@/core";
 import { getBrowserTranslator } from "@/i18n/browser";
-import type { MediaAsset } from "@/media/types";
+import { isClipMedia } from "@/media/media-utils";
+import type { ClipMediaAsset } from "@/media/types";
 import { toElementDurationTicks } from "@/timeline/creation";
 import { buildElementFromMedia } from "@/timeline/element-utils";
 import { dismissToast } from "@/utils/toast";
@@ -30,7 +31,7 @@ export async function takeBlenderScene({ editor, scene: { scene, objects, camera
 	if (!session) return;
 	const { projectId, signal } = session;
 	const loading = toast.loading(t("blender.sceneTaking"));
-	const assets: MediaAsset[] = [];
+	const assets: ClipMediaAsset[] = [];
 	try {
 		for (const [index, name] of objects.entries()) {
 			const response = await fetchImpl(`/api/agent/blender/file?session=${scene}&save=${index + 1}`, { cache: "no-store" });
@@ -39,7 +40,7 @@ export async function takeBlenderScene({ editor, scene: { scene, objects, camera
 			let reason = "";
 			const asset = await editor.media.importFile({ session, file, ratchetFps: false, quiet: true, onFailure: (text) => { reason = text; } });
 			if (signal.aborted) return void dismissToast(loading);
-			if (!asset) throw new Error(`${name}: ${reason}`);
+			if (!asset || !isClipMedia(asset)) throw new Error(`${name}: ${reason}`);
 			assets.push(asset);
 		}
 		const startTime = editor.playback.getCurrentTime();

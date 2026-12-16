@@ -4,6 +4,7 @@ import path from "node:path";
 import type { ProjectNavigation, ProjectSummary, SerializedProject } from "../types";
 import { isRecord } from "../migrations/transformers/utils";
 import { atomicWrite, projectDir, readJson, retryTransient, revision, statFile, textRevision, withProjectLock } from "./files";
+import { elementMediaIds } from "@/timeline/element-media";
 
 export const projectFile = (id: string) => path.join(projectDir(id), "project.json");
 const summaryFile = (id: string) => path.join(projectDir(id), "summary.json");
@@ -68,9 +69,8 @@ function* storedMediaRefs(project: unknown): Generator<string> {
 		for (const track of Object.values(scene.tracks).flat()) {
 			if (!isRecord(track) || !Array.isArray(track.elements)) continue;
 			for (const element of track.elements) {
-				if (isRecord(element) && typeof element.mediaId === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(element.mediaId)) {
-					yield element.mediaId;
-				}
+				if (!isRecord(element)) continue;
+				for (const mediaId of elementMediaIds(element)) if (/^[a-zA-Z0-9_-]{1,128}$/.test(mediaId)) yield mediaId;
 			}
 		}
 	}

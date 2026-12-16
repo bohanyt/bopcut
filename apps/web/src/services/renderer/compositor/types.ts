@@ -1,5 +1,9 @@
 import type { BlendMode } from "@/rendering";
 import type { EffectPass } from "@/effects/types";
+import type { EffectTable } from "@/effects/table";
+
+/** An effect pass as a frame holds it: a table of colors is uploaded once (`TableDescriptor`) and named here. */
+export type FramePass = Omit<EffectPass, "table"> & { table?: string };
 
 export type FrameDescriptor = {
 	width: number;
@@ -17,12 +21,12 @@ export type FrameItemDescriptor =
 			transform: QuadTransformDescriptor;
 			opacity: number;
 			blendMode: BlendMode;
-			effectPassGroups: EffectPass[][];
+			effectPassGroups: FramePass[][];
 			mask: LayerMaskDescriptor | null;
 	  }
 	| {
 			type: "sceneEffect";
-			effectPassGroups: EffectPass[][];
+			effectPassGroups: FramePass[][];
 	  }
 	| {
 			/** Two clips mixed by a transition's shader, drawn where `to` would be drawn (services/renderer/transition-mix.ts). */
@@ -106,7 +110,16 @@ export type CompositedTextureDescriptor = {
 	height: number;
 };
 
+/** The colors an effect pass looks up (a LUT, curves). Another table has another id. */
+export type TableDescriptor = {
+	kind: "table";
+	/** `effect-table:` and the table's own id, which the passes name. */
+	id: string;
+	table: EffectTable;
+};
+
 export type TextureUploadDescriptor =
 	| ExternalTextureDescriptor
 	| RenderedTextureDescriptor
-	| CompositedTextureDescriptor;
+	| CompositedTextureDescriptor
+	| TableDescriptor;

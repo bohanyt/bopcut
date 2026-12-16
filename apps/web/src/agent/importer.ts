@@ -23,6 +23,7 @@ import { loadTextPresets } from "@/text/presets";
 import { checkAgentCaption, resolveCaptionPreset } from "./captions";
 import { BUNDLE_REV_HEADER } from "./inbox-types";
 import { fillNewScreenColors } from "./key-color-prep";
+import { fillElementLuts } from "./lut-prep";
 import { screenColorOf } from "@/effects/green-screen/clip-picture";
 
 export type Bundle = {
@@ -156,6 +157,15 @@ export async function createProjectFromBundle({ bundle, onStatus, projectId: id 
 				releaseMediaAssetUrls(mediaAsset);
 			}
 		}
+		await fillElementLuts(allElements(), {
+			// The project is new: the only LUTs it has are the bundle's own.
+			typeOf: (id) => [...media.values()].find((loaded) => loaded.id === id)?.type,
+			load: async (asset) => {
+				const loaded = typeof asset === "string" ? media.get(asset) : undefined;
+				if (!loaded) throw new Error(`no asset of the bundle has the key ${JSON.stringify(asset)}`);
+				return loaded;
+			},
+		});
 		const textFamilies = new Set<string>();
 		for (const e of allElements()) {
 			signal.throwIfAborted();

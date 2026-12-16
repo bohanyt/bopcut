@@ -15,6 +15,7 @@ import { canFollowFace, type FollowPlan } from "@/reframe/follow-trace";
 import { readGrayFrames } from "@/reframe/read-frames";
 import { followForDraft } from "./face-follow-prep";
 import { fillScreenColors } from "./key-color-prep";
+import { fillLuts } from "./lut-prep";
 import { screenColorOf } from "@/effects/green-screen/clip-picture";
 import { isAgentPage } from "./editing-client";
 import { shotsForDraft, type ShotPlan } from "./split-shots-prep";
@@ -371,6 +372,8 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	let presets: ReturnType<typeof loadTextPresets> | undefined;
 	// Every import attempted, recorded before anything is written (also those whose save failed).
 	const staged: string[] = [];
+	/** The LUTs loaded for effects. */
+	const luts = new Set<string>();
 	const failures: (string | undefined)[] = [];
 	// Each op's videos the browser could not decode, by path: the codec, alpha and target as data.
 	const undecodable: Map<string, UndecodableVideo>[] = [];
@@ -566,6 +569,23 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 				if (error instanceof AssetLoadError && error.video) (undecodable[i] ??= new Map()).set(error.path, { path: error.path, ...error.video });
 			}
 		}
+		if (!errors.length) {
+			try {
+				await fillLuts({
+					op, elements: walked, typeOf: (id) => editor.media.findAsset(id)?.type,
+					load: async (asset) => {
+						if (typeof asset === "string") throw new Error(`asset must be an object with path and name, not ${JSON.stringify(asset)}`);
+						const key = assetKey(asset);
+						if (!byPath.has(key)) byPath.set(key, loadAgentAsset({ session: importSession, asset, stagedIds: staged }));
+						const loaded = await byPath.get(key)!;
+						luts.add(loaded.id);
+						return loaded;
+					},
+				});
+			} catch (error) {
+				errors.push(errorText(error));
+			}
+		}
 		// A green screen without a color takes the one in the clip's own picture.
 		if (!errors.length) await fillScreenColors({
 			op, elements: walked, mediaIdOf: (e) => media.get(e)?.id, scenes: editor.scenes.getScenes(), rootSceneId: rootBefore,
@@ -713,7 +733,7 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	// Media reused (by `mediaId`, or a file named again) must still be in the project (the human may have
 	// deleted it while assets loaded); the draft's own imports are staged, not in the bin yet.
 	const present = new Set(editor.media.getAssets().map((asset) => asset.id));
-	const gone = [...new Set([...media.values()].map(({ id }) => id))].filter((id) => !present.has(id) && !staged.includes(id));
+	const gone = [...new Set([...[...media.values()].map(({ id }) => id), ...luts])].filter((id) => !present.has(id) && !staged.includes(id));
 	if (!error && gone.length) error = `media no longer in the project: ${gone.join(", ")}; nothing was applied`;
 	// Staged imports the result uses; the others (only used by failed ops) are removed.
 	const used = usedMediaIds(outcome.scenes);

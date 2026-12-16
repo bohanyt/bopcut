@@ -1,7 +1,11 @@
 import type { MediaAssetData } from "@/services/storage/types";
 import type { MediaFile } from "@/media/media-file";
 
-export type MediaType = "image" | "video" | "audio";
+/** What a clip can show or play. */
+export type ClipMediaType = "image" | "video" | "audio";
+
+/** A project's files: those of clips, and the LUT files (`.cube`) its effects look colors up in, which are never a clip themselves. */
+export type MediaType = ClipMediaType | "lut";
 
 /** A referenced or stored media file that could not be read. */
 export type MediaLoadFailure = {
@@ -22,3 +26,6 @@ export interface MediaAsset
 	file: MediaFile;
 	url?: string;
 }
+
+/** A file a clip can show or play. */
+export type ClipMediaAsset = MediaAsset & { type: ClipMediaType };

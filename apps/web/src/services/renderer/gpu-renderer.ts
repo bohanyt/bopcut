@@ -1,6 +1,8 @@
 import {
 	applyEffectPasses,
 	applyMaskFeather as applyMaskFeatherWasm,
+	releaseEffectTable,
+	uploadEffectTable,
 } from "opencut-wasm";
 import type { EffectPass, EffectUniformValue } from "@/effects/types";
 import { checkGraphicsContext, rendererDevice, rethrowGraphicsFailure } from "./renderer-device";
@@ -21,14 +23,21 @@ export const gpuRenderer = {
 			return source;
 		}
 
+		// Ids of their own: the preview may hold the same table (wasm-compositor.ts), and these go at once.
+		const tables = passes.flatMap(({ table }) => table ?? []);
 		try {
 			checkGraphicsContext();
-			return applyEffectPasses({
-				source,
-				width,
-				height,
-				passes: serializeEffectPasses(passes),
-			});
+			for (const table of tables) uploadEffectTable(`picture:${table.id}`, table.width, table.height, table.depth, table.values);
+			try {
+				return applyEffectPasses({
+					source,
+					width,
+					height,
+					passes: serializeEffectPasses(passes),
+				});
+			} finally {
+				for (const table of tables) releaseEffectTable(`picture:${table.id}`);
+			}
 		} catch (error) {
 			rethrowGraphicsFailure(error);
 		}
@@ -62,6 +71,7 @@ function serializeEffectPasses(passes: EffectPass[]) {
 			name,
 			value: normalizeUniformValue(value),
 		})),
+		...(pass.table && { table: `picture:${pass.table.id}` }),
 	}));
 }
 

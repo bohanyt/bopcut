@@ -7,7 +7,7 @@ import { getExportFailure } from "@/export/failure";
 import { STALLED_RELEASE_MS, guardBlockStalls } from "@/export/stall";
 import { releaseExportFile } from "@/export/output-file";
 import { CanvasRenderer } from "@/services/renderer/canvas-renderer";
-import { buildScene, collectVisibleMedia, pictureSpans } from "@/services/renderer/scene-builder";
+import { buildScene, collectVisibleLuts, collectVisibleMedia, pictureSpans } from "@/services/renderer/scene-builder";
 import { collectAudibleCandidates } from "@/media/audio";
 import { EXPORT_SAMPLE_RATE, mixFrames, mixTimelineAudio } from "@/media/audio-mixdown";
 import { type LoudnessReport, createLoudnessMeter, keptMixBytes, measureLoudnessGain } from "@/media/loudness-meter";
@@ -253,7 +253,9 @@ export class RendererManager {
 			const types: MediaType[] = element.type === "video" ? ["video"] : ["audio", "video"];
 			return [{ id: element.mediaId, name: element.name, types }];
 		}) : [];
-		const missingMedia = media.getMissingReferences([...visual, ...audio]);
+		const luts = collectVisibleLuts({ tracks, scenes, duration })
+			.map(({ mediaId, name }) => ({ id: mediaId, name, types: ["lut"] satisfies MediaType[] }));
+		const missingMedia = media.getMissingReferences([...visual, ...luts, ...audio]);
 		return missingMedia.length ? unavailableMedia(missingMedia) : null;
 	}
 

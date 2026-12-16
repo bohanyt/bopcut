@@ -5,8 +5,8 @@ Part of the [bopcut agent guide](../../AGENT.md): footage candidates, sections f
 ## Footage candidates
 
 For one moment of a project (a goal: a script line, a beat, a highlight), propose a few files that could fill it instead of placing one. The person sees them as cards in the editor's **Candidates** tab and picks:
-- **Find what is there:** `find_media` (MCP) or `bun run agent find-media` lists the media under `AGENT_FILES_ROOT`: the person's footage folder, fetched sections, music and sound effects.
-  - **Input:** `{query?, type?, folder?, limit?}` (CLI flags `--query`, `--type`, `--folder` and `--limit`).
+- **Find what is there:** `find_media` (MCP) or `bun run agent find-media` lists the media under `AGENT_FILES_ROOT`: the person's footage folder, fetched sections, music, sound effects and LUTs (`.cube`, for the `lut` effect).
+  - **Input:** `{query?, type?, folder?, limit?}` (CLI flags `--query`, `--type`, `--folder` and `--limit`). `type` is `video`, `image`, `audio` or `lut`.
   - **Matching:** a file matches when words of its name or folders start with the query's words. Words are split at punctuation, camelCase and digits, and accents are ignored, so a folder name works as a tag.
   - **Order:** more of the query's words first, then words in the file name before words in its folders, then the newest. Without a query, the newest files come first.
   - **Each result:** `{path, type, size, modified, matched?, duration?, width?, height?}`. A video or audio file has its length, and a video also its picture size, so a vertical shot is easy to tell. The answer also has `found`, how many matched.

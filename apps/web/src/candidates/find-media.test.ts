@@ -95,3 +95,11 @@ test("a file that cannot be read still answers, without a length", async () => {
 	const { results } = await findMedia({ filesRoot: root, input: {} });
 	expect(results).toEqual([{ path: "broken.mp4", type: "video", size: 1, modified: "2026-01-01T00:00:00.000Z" }]);
 });
+
+test("LUTs are found by name and by type, without reading them for a length (#1809)", async () => {
+	await files("luts/Film Warm.cube", "clips/warm-evening.mp4");
+	expect((await findMedia({ filesRoot: root, input: { query: "warm", type: "lut" }, probe })).results).toEqual([
+		{ path: "luts/Film Warm.cube", type: "lut", size: 1, modified: "2026-01-01T00:00:00.000Z", matched: 1 },
+	]);
+	expect((await findMedia({ filesRoot: root, input: { query: "warm" }, probe })).found).toBe(2);
+});

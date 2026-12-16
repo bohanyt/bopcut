@@ -1619,6 +1619,23 @@ describe("the export poller", () => {
 		});
 	});
 
+	test("preflight names a LUT that is gone, on a clip that shows and unless it is off (#1809)", () => {
+		const editor = open("p", 2);
+		editor.save.stop();
+		const scenes = editor.scenes.getScenes();
+		const [scene] = scenes;
+		const effect = { id: "fx", type: "lut", params: { mediaId: "look", strength: 60 }, enabled: true };
+		scene.tracks.main.elements = [{ ...clip(2), effects: [effect] }];
+		const request = { format: "mp4", includeAudio: false, scene, scenes, canvasSize: { width: 1080, height: 1920 } } as const;
+		expect(editor.renderer.checkExport(request)).toMatchObject({ success: false, missingMedia: [{ id: "look" }] });
+		expect(editor.renderer.checkExport({ ...request, allowMissing: true })).toBeNull();
+		scene.tracks.main.elements = [{ ...clip(2), effects: [{ ...effect, enabled: false }] }];
+		expect(editor.renderer.checkExport(request)).toBeNull();
+		scene.tracks.main.elements = [{ ...clip(2), effects: [effect] }];
+		editor.media.setAssets({ assets: [videoAsset, { id: "look", name: "film.cube", type: "lut", file: new File(["LUT_1D_SIZE 2"], "film.cube") }] });
+		expect(editor.renderer.checkExport(request)).toBeNull();
+	});
+
 	test("missing video marked silent in storage is excluded from audio preflight", async () => {
 		const editor = open("silent", 2, { missing: true });
 		editor.save.stop();

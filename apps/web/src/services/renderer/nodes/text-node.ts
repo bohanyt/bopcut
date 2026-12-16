@@ -1,11 +1,13 @@
 import { BaseNode } from "./base-node";
 import type { TextElement } from "@/timeline";
 import type { EffectPass } from "@/effects/types";
+import type { DrawnEffect } from "./visual-node";
 import type { BlendMode, Transform } from "@/rendering";
 import { drawStyledText } from "@/text/draw-styled";
 import type { MeasuredTextElement } from "@/text/measure-element";
 
-export type TextNodeParams = TextElement & {
+export type TextNodeParams = Omit<TextElement, "effects"> & {
+	effects?: DrawnEffect[];
 	transform: Transform;
 	opacity: number;
 	blendMode?: BlendMode;

@@ -14,7 +14,8 @@ import { buildAgentCaption, type AgentCaption } from "./captions";
 import { type SourceWord } from "@/media/words";
 import { buildDefaultMaskInstance, getMaskDefinition, registerDefaultMasks } from "@/masks";
 import type { Mask, MaskType } from "@/masks/types";
-import { type AgentEffect, agentEffectPath, applyAgentEffects, checkAdjustmentLayer, checkNoEffectParams } from "./effects";
+import { type AgentEffect, agentEffectPath, applyAgentEffects, checkAdjustmentLayer, checkNoEffectParams, layerSettings } from "./effects";
+import { LUT_EFFECT } from "@/effects/definitions/lut";
 import { speedCurve } from "@/retime/curve";
 import { type AgentSpeed, agentRetime } from "./speed";
 
@@ -28,7 +29,8 @@ export type AgentAsset = {
 	height?: number; audioOnly?: boolean; sfx?: string; sfxSources?: SfxSource[];
 	/** A song by name (best match in the music folders, then online, then Openverse), or only `musicSources`. */
 	music?: string; musicSources?: MusicSource[];
-	type: "image" | "video" | "audio" | "model"; name: string;
+	/** `lut`: a `.cube` file, for the `lut` effect only. */
+	type: "image" | "video" | "audio" | "model" | "lut"; name: string;
 	/** Spoken words of the file (source seconds), kept with the media for cuts that never chop a word. */
 	words?: SourceWord[];
 };
@@ -71,7 +73,7 @@ export type AgentElement = {
 	cut?: "words";
 	/** Starts the clip where this word of its media starts / ends it where this word ends (see word-cuts). */
 	startAtWord?: import("@/timeline/word-cuts").WordRef; endAfterWord?: import("@/timeline/word-cuts").WordRef;
-	model3d?: { params?: Record<string, number> }; effect?: string; effectParams?: Record<string, number>;
+	model3d?: { params?: Record<string, number> }; effect?: string; effectParams?: Record<string, unknown>;
 	graphic?: { definitionId: string; params?: ParamValues }; icon?: { name: string; color?: string; svg?: string }; text?: string; group?: string;
 	params?: ParamValues; size?: [number, number];
 	caption?: AgentCaption;
@@ -258,7 +260,11 @@ function buildAgentElementOnly({ e, media, trackId, sceneId, canvas, keyframes: 
 		const el: any = { ...buildEffectElement({ effectType: e.effect, startTime: secs(e.start), duration: secs(e.duration) }), id: generateUUID(), agentId: e.agent_id };
 		el.name = e.name;
 		const settings = Object.keys(el.params);
-		el.params = { ...el.params, ...(e.effectParams ?? {}) };
+		el.params = { ...el.params, ...layerSettings(e.effect, e.effectParams ?? {}, e.agent_id ?? e.name) };
+		if (e.effect === LUT_EFFECT && media) {
+			if (media.type !== "lut") throw new Error(`the lut effect needs a .cube file, not ${media.type} media (${e.agent_id ?? e.name})`);
+			el.params.mediaId = media.id;
+		}
 		// A setting of the effect animates as `params.<key>`, like a graphic's.
 		for (const k of e.keyframes ?? []) {
 			const propertyPath = settings.includes(k.path) ? `params.${k.path}` : k.path;
@@ -299,6 +305,7 @@ function buildAgentElementOnly({ e, media, trackId, sceneId, canvas, keyframes: 
 	}
 	if (e.model3d && media?.type !== "model") throw new Error("Model asset missing for " + (e.agent_id ?? e.name));
 	if (!media) throw new Error("Asset missing for " + (e.agent_id ?? e.name));
+	if (media.type === "lut") throw new Error(`${e.agent_id ?? e.name}: a LUT is no clip; give it to a clip in effects: [{"type":"lut","asset":{...}}], or to an adjustment layer with effect: "lut"`);
 	checkAgentTrim(e);
 	// A video file on an audio track is its sound: an audio clip of the file, as Extract audio makes one
 	// (AGENT.md: "add an audio element with the same asset"). A video clip there would export silent.

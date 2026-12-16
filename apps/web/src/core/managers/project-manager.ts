@@ -30,6 +30,7 @@ import { loadedLottieTools } from "@/lottie/lottie-tools";
 import { FONT_WAIT_MS, loadFonts, loadFontsChecked } from "@/fonts/google-fonts";
 import { DEFAULTS } from "@/timeline/defaults";
 import { getElementFonts, getFontsForElements } from "@/timeline/element-utils";
+import { drawnLutIds } from "@/timeline/element-media";
 import { drawsMedia } from "@/timeline/visual-tracks";
 import { ProjectNotFoundError } from "@/project/not-found";
 import { waitAtMost } from "@/utils/abort";
@@ -1181,7 +1182,8 @@ export class ProjectManager {
 		// A medium the picture cannot draw (unreadable, not loaded, or of another type than its clip) replaces
 		// no card the project has.
 		let mediaFailed = shown.some((element) =>
-			(element.type === "video" || element.type === "image") && !drawsMedia(element, assetsById.get(element.mediaId)));
+			((element.type === "video" || element.type === "image") && !drawsMedia(element, assetsById.get(element.mediaId))) ||
+			drawnLutIds(element).some((id) => assetsById.get(id)?.type !== "lut"));
 		const renderer = new CanvasRenderer({
 			width: canvasSize.width,
 			height: canvasSize.height,

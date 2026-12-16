@@ -10,7 +10,7 @@ import { isTypableDOMElement } from "@/utils/browser";
 import { pastedMediaLinks } from "@/media/web-drop";
 import { fetchDroppedMedia } from "@/media/web-drop-import";
 import { CLIPS_CLIPBOARD_MARKER } from "@/core/managers/clipboard-manager";
-import { extractMediaFilesFromClipboard } from "@/media/media-utils";
+import { extractMediaFilesFromClipboard, isClipMedia } from "@/media/media-utils";
 
 export function usePasteMedia() {
 	const editor = useEditor();
@@ -62,6 +62,7 @@ export function usePasteMedia() {
 						const startTime = editor.playback.getCurrentTime();
 						const assetNames: string[] = [];
 						const reusedNames: string[] = [];
+						const luts: string[] = [];
 						const failed: ImportFailure[] = [];
 
 						for (const file of files) {
@@ -75,6 +76,10 @@ export function usePasteMedia() {
 							});
 							if (session.signal.aborted) break;
 							if (!asset || !editor.media.getAssets().some(({ id }) => id === asset.id)) continue;
+							if (!isClipMedia(asset)) {
+								luts.push(asset.name);
+								continue;
+							}
 							const adjustFps = editor.project.getFpsEditRevision() === fpsEditRevision;
 							if (adjustFps) editor.project.ratchetFpsForImportedMedia({ importedAssets: [asset] });
 							const duration =
@@ -112,7 +117,7 @@ export function usePasteMedia() {
 							assetNames.push(asset.name);
 						}
 
-						return { uploadedCount: assetNames.length, assetNames, reusedNames, failed };
+						return { uploadedCount: assetNames.length, assetNames, reusedNames, luts, failed };
 					},
 				});
 			} catch (error) {

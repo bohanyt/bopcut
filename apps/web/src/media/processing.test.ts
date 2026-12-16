@@ -854,6 +854,21 @@ test("a truncated GLB is refused at import with its reason, not added to fail in
 	}
 });
 
+test("a LUT is read whole at import: a good one comes in as a LUT, a damaged one is refused with its reason (#1809)", async () => {
+	const stubs = [allowStorage(), spyOn(toast, "error")];
+	try {
+		const reasons: string[] = [];
+		const take = (text: string) => processMediaFile({ file: new File([text], "film.cube"), signal: new AbortController().signal, onFailure: (reason) => reasons.push(reason) });
+		expect(await take(`LUT_3D_SIZE 2\n${"0 0 0\n".repeat(8)}`)).toMatchObject({ name: "film.cube", type: "lut" });
+		expect(await take(`LUT_3D_SIZE 2\n${"0 0 0\n".repeat(7)}`)).toBeNull();
+		expect(reasons).toEqual(["The LUT is damaged: it has 7 colors instead of 8"]);
+		expect(stubs[1]).toHaveBeenCalledTimes(1);
+		expect(stubs[1]).toHaveBeenCalledWith("Failed to process film.cube", { description: "The LUT is damaged: it has 7 colors instead of 8." });
+	} finally {
+		for (const stub of stubs) stub.mockRestore();
+	}
+});
+
 test("a GLB whose texture does not decode imports with a warning that names it", async () => {
 	let jsonBytes = new TextEncoder().encode(JSON.stringify({ asset: { version: "2.0" }, images: [{ uri: "data:image/png;base64,CQkJCQ==" }] }));
 	const padded = new Uint8Array(Math.ceil(jsonBytes.length / 4) * 4).fill(0x20);
