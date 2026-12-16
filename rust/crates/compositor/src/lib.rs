@@ -10,6 +10,6 @@ pub use blend_mode::BlendMode;
 pub use compositor::{Compositor, CompositorError, RenderFrameOptions};
 pub use frame::{
     CanvasClearDescriptor, CanvasTextureDescriptor, EffectPassDescriptor, FrameDescriptor,
-    FrameItemDescriptor, LayerDescriptor, LayerMaskDescriptor, QuadTransformDescriptor,
-    TransitionDescriptor,
+    FrameItemDescriptor, LayerDescriptor, LayerMaskDescriptor, MaskMode,
+    QuadTransformDescriptor, TransitionDescriptor,
 };
