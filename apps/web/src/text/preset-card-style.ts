@@ -16,9 +16,9 @@ export function presetCardStyle(preset: TextStylePreset): CSSProperties {
 	};
 }
 
-/** A thickness to the lower right, for a picture of 3D text. */
+/** A thickness to the lower left, for a picture of 3D text. */
 export const drawnThickness = (side: string, steps = 4): CSSProperties => ({
-	textShadow: Array.from({ length: steps }, (_, i) => `${(i + 1) * 0.75}px ${(i + 1) * 0.75}px 0 ${side}`).join(", "),
+	textShadow: Array.from({ length: steps }, (_, i) => `${(i + 1) * -0.75}px ${(i + 1) * 0.75}px 0 ${side}`).join(", "),
 });
 
 /** The card of a text style: one in 3D shows a thickness, and has no background, as the text it makes. */

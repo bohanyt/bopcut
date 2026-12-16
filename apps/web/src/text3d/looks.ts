@@ -10,17 +10,17 @@ export type Text3dLookId = "clean" | "gold" | "chrome" | "toon";
 /** What every look sets, so one look leaves nothing behind of another. */
 const PLAIN: ParamValues = {
 	"text3d.edge": 2, "text3d.edgeShape": "round", "text3d.shine": 30, "text3d.metal": 0, modelShading: "file",
-	toonSteps: 3, toonSoftness: 0.1, toonHighlight: 0, toonOutline: 3, toonOutlineColor: "#1f1a2e",
+	toonSteps: 3, toonSoftness: 0.1, toonHighlight: 0, toonShade: "#7d82c4", toonOutline: 3, toonOutlineColor: "#1f1a2e",
 };
 /** `color`: the front the look is known by. Without one, the text keeps its own color, and its sides a shade of it. */
 export const TEXT_3D_LOOKS: readonly { id: Text3dLookId; color?: string; style: ParamValues }[] = [
 	{ id: "clean", style: { "text3d.depth": 30 } },
 	{ id: "gold", color: "#ffc53d", style: { "text3d.depth": 35, "text3d.edge": 4, "text3d.sideColor": "#b8741a", "text3d.shine": 80, "text3d.metal": 100 } },
 	{ id: "chrome", color: "#e8edf5", style: { "text3d.depth": 35, "text3d.edge": 4, "text3d.sideColor": "#8d96a6", "text3d.shine": 90, "text3d.metal": 100 } },
-	{ id: "toon", style: { "text3d.depth": 40, "text3d.edge": 1, modelShading: "toon", toonSteps: 2, toonSoftness: 0.02, toonOutline: 6 } },
+	{ id: "toon", style: { "text3d.depth": 40, "text3d.edge": 1, modelShading: "toon", toonSteps: 2, toonSoftness: 0.02, toonShade: "#a3a0b5", toonOutline: 6 } },
 ];
-/** Turned a little, so the thickness is seen at once. */
-export const START_TURN: ParamValues = { rotationX: 8, rotationY: -28 };
+/** Turned a little, so the thickness is seen at once, and toward the light, so the front keeps its color. */
+export const START_TURN: ParamValues = { rotationX: 6, rotationY: 26 };
 
 const SIDE_OF_WHITE = "#8f96a8";
 /** A color for the sides that goes with the front: the same one in the shade, or a little lighter than a dark front. */

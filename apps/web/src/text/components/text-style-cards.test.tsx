@@ -212,7 +212,7 @@ test("the Text tab shows a card per saved style after Default text and 3D text; 
 	// 3D text too, with a depth, a turn and sides that go with its color.
 	expect(cards[1].querySelector("button")?.getAttribute("aria-label")).toBe("Add 3D text");
 	await click(cards[1].querySelector("button"));
-	expect(inserted[2].params).toMatchObject({ content: "3D text", color: "#ddeeff", "text3d.enabled": true, "text3d.depth": 30, rotationY: -28 });
+	expect(inserted[2].params).toMatchObject({ content: "3D text", color: "#ddeeff", "text3d.enabled": true, "text3d.depth": 30, rotationY: 26 });
 });
 
 test("a style saved while the Text tab is open gets its card", async () => {
@@ -273,5 +273,5 @@ test("text dragged from a style's card lands in that style; Default text in the 
 	dragSource.begin({ dataTransfer, dragData: { id: "temp-text-id", type: "text", name: "Text", content: "Deep", solid: true } });
 	controller.onDragOver(at);
 	controller.onDrop(at);
-	expect(dropped[2].params).toMatchObject({ content: "Deep", color: "#ddeeff", "text3d.enabled": true, rotationY: -28 });
+	expect(dropped[2].params).toMatchObject({ content: "Deep", color: "#ddeeff", "text3d.enabled": true, rotationY: 26 });
 });

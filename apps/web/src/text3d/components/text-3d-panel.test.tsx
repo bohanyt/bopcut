@@ -90,7 +90,7 @@ describe("the switch", () => {
 		expect(tabs()).toEqual(["Text", "Transform", "Animation", "Effects"]);
 		expect(find(SWITCH)?.getAttribute("aria-checked")).toBe("false");
 		await click(SWITCH);
-		expect(stored().params).toMatchObject({ "text3d.enabled": true, "text3d.depth": 30, rotationY: -28 });
+		expect(stored().params).toMatchObject({ "text3d.enabled": true, "text3d.depth": 30, rotationY: 26 });
 		expect(tabs()).toEqual(["Text", "3D text", "Transform", "Animation", "Effects"]);
 		await act(async () => editor.command.undo());
 		expect(stored().params).toEqual(clip.params);

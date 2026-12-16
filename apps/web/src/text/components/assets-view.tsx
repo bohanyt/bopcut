@@ -94,7 +94,7 @@ export function TextView() {
 					name={solidTextLabel}
 					preview={
 						<div className="flex size-full items-center justify-center overflow-hidden rounded bg-neutral-800" data-text-3d-card>
-							<span className="text-2xl font-extrabold text-white select-none" style={{ transform: "perspective(140px) rotateY(-24deg) rotateX(8deg)", ...drawnThickness("#8f96a8", 7) }}>
+							<span className="text-2xl font-extrabold text-white select-none" style={{ transform: "perspective(140px) rotateY(24deg) rotateX(6deg)", ...drawnThickness("#8f96a8", 7) }}>
 								{solidTextLabel}
 							</span>
 						</div>

@@ -90,7 +90,7 @@ function LookSample({ id, color }: { id: Text3dLookId; color: unknown }) {
 	const outline: CSSProperties = id === "toon" ? { WebkitTextStroke: `3px ${style.toonOutlineColor}`, paintOrder: "stroke" } : {};
 	return (
 		<span aria-hidden className="flex h-11 w-full items-center justify-center overflow-hidden rounded-sm bg-neutral-700">
-			<span className="relative text-2xl leading-none font-extrabold" style={{ transform: "perspective(90px) rotateY(-22deg)" }}>
+			<span className="relative text-2xl leading-none font-extrabold" style={{ transform: "perspective(90px) rotateY(22deg)" }}>
 				<span style={{ color: String(style["text3d.sideColor"]), ...outline, ...drawnThickness(String(style["text3d.sideColor"])) }}>Aa</span>
 				<span className="absolute inset-0" style={{ ...front, ...outline }}>Aa</span>
 			</span>
