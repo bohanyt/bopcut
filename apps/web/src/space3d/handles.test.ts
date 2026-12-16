@@ -1,0 +1,263 @@
+import { describe, expect, test } from "bun:test";
+import { Euler, Matrix4, Quaternion, Vector3 } from "three";
+import { registerDefaultGraphics } from "@/graphics/definitions";
+import { orbitCamera } from "@/model3d/render";
+import type { SceneTracks, TimelineElement, TimelineTrack } from "@/timeline";
+import { rect, t } from "@/timeline/__tests__/compound-fixtures";
+import { CANVAS_UNITS } from "./units";
+import { CAMERA_3D_ID, type SceneCamera, sceneCamera, START_CAMERA } from "./camera";
+import { AXES, endOn, moveDrag, ringOf, scaleDrag, sizeFor, turnDrag, turnsOf } from "./drags";
+import { cameraShape, framed, orbited, panned, viewValues, zoomed } from "./free-view";
+import { objectsAt, outlineOf, sceneCameraAt, sceneObjects, turned } from "./scene-objects";
+import { axesOf, eyeOf, lengthOf, minus, project, rayAt, type Sight, type Vec } from "./sight";
+import { GROUND_3D_ID, LIGHT_3D_ID } from "./lights";
+
+registerDefaultGraphics();
+
+const canvas = { width: 1920, height: 1080 };
+const pixel = CANVAS_UNITS / canvas.height;
+const radians = (degrees: number) => (degrees * Math.PI) / 180;
+const look = (orbit = 0, elevation = 0, roll = 0, more: Partial<SceneCamera> = {}): Sight =>
+	({ canvas, camera: { ...START_CAMERA, orbit: radians(orbit), elevation: radians(elevation), roll: radians(roll), ...more } });
+const sights: [string, Sight][] = [
+	["the starting camera", look()],
+	["one from the side and above", look(35, 25)],
+	["one rolled, nearer, wider, looking elsewhere", look(-70, -20, 15, { distance: 2.5, fov: 70, target: { x: 120, y: -60, z: 40 } })],
+];
+const near = (one: Vec, other: Vec, by = 0.01) => expect(lengthOf(minus(one, other))).toBeLessThan(by);
+
+const clip = (id: string, params: Record<string, unknown> = {}, more: object = {}) => ({ ...rect(id, 0, 5), params, ...more }) as unknown as TimelineElement;
+const model = (id: string, params: Record<string, unknown> = {}) => clip(id, params, { type: "image", mediaId: "robot" });
+/** One clip on each track, from the bottom one up. */
+const tracksOf = (...elements: TimelineElement[]) => ({
+	main: { id: "main", name: "Main", type: "video", muted: false, hidden: false, elements: [] }, audio: [],
+	overlay: [...elements].reverse().map((element) => ({ id: `t-${element.id}`, name: element.id, type: "graphic", hidden: false, elements: [element] }) as unknown as TimelineTrack),
+}) as unknown as SceneTracks;
+const objects = (sight: Sight, ...elements: TimelineElement[]) =>
+	sceneObjects({ tracks: tracksOf(...elements), time: t(1), sight, mediaAssets: [], isModel: (id) => id === "robot" });
+
+describe("where a camera sees the scene", () => {
+	for (const [name, sight] of sights) test(`is where the 3D code draws it, with ${name}`, () => {
+		const { orbit, elevation, roll, distance, fov, target } = sight.camera;
+		const camera = orbitCamera({ orbit, elevation, roll, distance, fov, target: [target.x * pixel, -target.y * pixel, target.z * pixel] }, canvas.width / canvas.height);
+		camera.updateMatrixWorld(true);
+		for (const point of [[0, 0, 0], [300, -200, 150], [-500, 80, -700]]) {
+			const ndc = new Vector3(point[0] * pixel, -point[1] * pixel, point[2] * pixel).project(camera);
+			const seen = project(sight, point)!;
+			expect(seen.x).toBeCloseTo(((ndc.x + 1) / 2) * canvas.width, 2);
+			expect(seen.y).toBeCloseTo(((1 - ndc.y) / 2) * canvas.height, 2);
+			// And the line under that spot goes through the point.
+			const { from, toward } = rayAt(sight, seen);
+			const far = lengthOf(minus(point, from));
+			near(from.map((value, i) => value + toward[i] * far), point);
+		}
+	});
+
+	test("nothing behind the camera is in the picture, and a shape half behind it is cut off there", () => {
+		const sight = look();
+		const behind = eyeOf(sight)[2] + 100;
+		expect(project(sight, [0, 0, behind])).toBeNull();
+		const wall = [[100, -50, -500], [100, -50, behind], [100, 50, behind], [100, 50, -500]];
+		expect(outlineOf(sight, wall).length).toBe(4);
+		expect(outlineOf(sight, wall).every(({ x }) => x > canvas.width / 2)).toBe(true);
+		expect(outlineOf(sight, wall.map(([x, y]) => [x, y, behind]))).toEqual([]);
+	});
+
+	test("the camera of a moment is that of the topmost camera clip there", () => {
+		const tracks = tracksOf(clip("cam", { cameraOrbit: 30, "transform.positionX": 50 }, { definitionId: CAMERA_3D_ID }), clip("late", { cameraOrbit: 60 }, { definitionId: CAMERA_3D_ID, startTime: t(2) }));
+		expect(sceneCameraAt(tracks, t(1))).toMatchObject({ orbit: radians(30), target: { x: 50, y: 0, z: 0 } });
+		expect(sceneCameraAt(tracks, t(3)).orbit).toBeCloseTo(radians(60), 6);
+		expect(sceneCameraAt(tracksOf(clip("a")), t(1))).toEqual(START_CAMERA);
+	});
+});
+
+describe("what stands in the scene", () => {
+	test("a card has the corners it is drawn with, a model its box", () => {
+		const [card, robot] = objects(look(), clip("card", { "transform.positionX": 100, "transform.positionZ": -50, "transform.rotate": 90, "transform.scaleX": 0.5 }), model("robot", { "transform.scaleX": 0.5, "transform.scaleY": 0.5 }));
+		// A shape fills the height of the canvas; half as wide, and turned on its side.
+		for (const [i, corner] of [[540, -270], [540, 270], [-540, 270], [-540, -270]].entries()) near(card.corners[i], [100 + corner[0], corner[1], -50]);
+		// Fitted to the frame: 2 units large, half of that here.
+		expect(Math.max(...robot.corners.map(([x]) => x))).toBeCloseTo(0.5 / pixel, 3);
+		expect([card.kind, robot.kind]).toEqual(["card", "model"]);
+	});
+
+	test("its card turns as the 3D code turns it", () => {
+		const turn = { rotate: 20, rotateX: -35, rotateY: 50 };
+		const matrix = new Matrix4().makeRotationFromEuler(new Euler(radians(-turn.rotateX), radians(turn.rotateY), radians(-turn.rotate), "YXZ"));
+		for (const way of [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 2, -3]]) {
+			const there = new Vector3(way[0], -way[1], way[2]).applyMatrix4(matrix);
+			near(turned(way, turn), [there.x, -there.y, there.z], 1e-9);
+		}
+	});
+
+	test("a card that faces the camera lies flat to it, whatever its turns are", () => {
+		for (const [, sight] of sights) {
+			const [{ axes }] = objects(sight, clip("card", { "transform.faceCamera": true, "transform.rotateY": 70 }));
+			near(axes.toward, axesOf(sight.camera).toward, 1e-9);
+			near(axes.right, axesOf(sight.camera).right, 1e-9);
+		}
+	});
+
+	test("the nearest clip is picked first, a camera or a light never, and a model only where it is", () => {
+		const sight = look();
+		const middle = { x: canvas.width / 2, y: canvas.height / 2 };
+		const shown = objects(sight,
+			clip("near", { "transform.positionZ": 300, "transform.scaleX": 0.2, "transform.scaleY": 0.2 }), clip("far", { "transform.positionZ": -300 }), model("robot"),
+			clip("cam", {}, { definitionId: CAMERA_3D_ID }), clip("lamp", {}, { definitionId: LIGHT_3D_ID }), clip("floor", {}, { definitionId: GROUND_3D_ID }));
+		expect(shown.map(({ kind }) => kind)).toEqual(["card", "card", "model", "camera", "light", "ground"]);
+		const at = (point: { x: number; y: number }, hit?: () => number | null) => objectsAt(sight, shown, point, hit).map(({ elementId }) => elementId);
+		expect(at(middle)).toEqual(["near", "robot", "far"]);
+		expect(at(middle, () => null)).toEqual(["near", "far"]);
+		// A surface in front of the near card.
+		expect(at(middle, () => 10)).toEqual(["robot", "near", "far"]);
+		expect(at({ x: middle.x + 200, y: middle.y })).toEqual(["robot", "far"]);
+		expect(at({ x: 5, y: 5 })).toEqual([]);
+	});
+
+	test("of two clips in the same spot the one on the higher track is picked", () => {
+		expect(objectsAt(look(), objects(look(), clip("under"), clip("over")), { x: 960, y: 540 }).map(({ elementId }) => elementId)).toEqual(["over", "under"]);
+	});
+});
+
+describe("dragging", () => {
+	for (const [name, sight] of sights) test(`a place goes where the pointer does, with ${name}`, () => {
+		const at = [80, -40, 60];
+		const seen = (point: Vec) => project(sight, point)!;
+		// Anywhere, as far from the camera as it was.
+		const to = { x: seen(at).x + 150, y: seen(at).y - 90 };
+		const moved = moveDrag(sight, at, seen(at))(to);
+		expect(seen(moved)).toMatchObject({ x: expect.closeTo(to.x, 3), y: expect.closeTo(to.y, 3), near: expect.closeTo(seen(at).near, 6) });
+		// Along one direction: only that number changes.
+		for (const way of Object.values(AXES)) {
+			if (endOn(sight, at, way) > 0.98) continue;
+			const there = at.map((value, i) => value + way[i] * 120);
+			near(moveDrag(sight, at, seen(at), way)(seen(there)), there, 0.1);
+		}
+	});
+
+	test("a direction that points at the camera does not move anything", () => {
+		const sight = look();
+		expect(endOn(sight, [0, 0, 0], AXES.z)).toBeCloseTo(1, 6);
+		expect(moveDrag(sight, [0, 0, 0], { x: 960, y: 540 }, AXES.z)({ x: 1200, y: 300 })).toEqual([0, 0, 0]);
+	});
+
+	/** How something is turned: where its right, bottom and front go. */
+	const spin = (axis: Vec, degrees: number) => (way: Vec): Vec => {
+		// Clockwise along an axis in y-down directions is the usual turn about it, with the numbers as they are.
+		const there = new Vector3(way[0], way[1], way[2]).applyQuaternion(new Quaternion().setFromAxisAngle(new Vector3(axis[0], axis[1], axis[2]).normalize(), radians(degrees)));
+		return [there.x, there.y, there.z];
+	};
+	const ways = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+
+	test("each of a card's turns is about the axis its number turns it about", () => {
+		const params = { "transform.rotate": 25, "transform.rotateX": 40, "transform.rotateY": -60 };
+		const [card] = objects(look(), clip("card", params));
+		const turns = turnsOf(card);
+		expect(turns.map(({ path, value }) => [path, value])).toEqual([["transform.rotateX", 40], ["transform.rotateY", -60], ["transform.rotate", 25]]);
+		for (const { path, value, axis } of turns) {
+			const [after] = objects(look(), clip("card", { ...params, [path]: value + 12 }));
+			near(spin(axis, 12)(card.axes.right), after.axes.right, 1e-6);
+			near(spin(axis, 12)(card.axes.down), after.axes.down, 1e-6);
+		}
+		expect(turnsOf(objects(look(20), clip("card", { "transform.faceCamera": true }))[0]).map(({ path }) => path)).toEqual(["transform.rotate"]);
+	});
+
+	test("each of a model's turns is, also in a mirrored one", () => {
+		const own = { rotationX: 30, rotationY: -50, rotationZ: 70 };
+		for (const [scaleX, scaleY] of [[1, 1], [-0.5, 0.5], [1, -2], [-1, -1]]) {
+			const place = { "transform.rotate": 15, "transform.scaleX": scaleX, "transform.scaleY": scaleY };
+			// As the 3D code turns it: its own turn, mirrored, then the clip's.
+			const matrix = (params: typeof own) => new Matrix4().makeRotationZ(radians(-15)).multiply(new Matrix4().makeScale(Math.sign(scaleX), Math.sign(scaleY), 1))
+				.multiply(new Matrix4().makeRotationFromEuler(new Euler(radians(params.rotationX), radians(params.rotationY), radians(params.rotationZ))));
+			const to = (params: typeof own, way: Vec) => { const there = new Vector3(way[0], way[1], way[2]).applyMatrix4(matrix(params)); return [there.x, -there.y, there.z]; };
+			const [robot] = objects(look(), model("robot", { ...own, ...place }));
+			for (const { path, value, axis } of turnsOf(robot)) for (const way of ways) near(spin(axis, 12)(to(own, way)), to({ ...own, [path]: value + 12 }, way), 1e-6);
+		}
+	});
+
+	for (const [name, sight] of sights) test(`a ring turns by as much as the pointer goes along it, with ${name}`, () => {
+		const at = [40, 20, 0];
+		const radius = sizeFor(sight, at, 90);
+		for (const axis of [[1, 0, 0], [0, 1, 0], [0, 0, 1], [0.6, 0, 0.8]]) {
+			const ring = ringOf(at, axis, radius, 360).map((point) => project(sight, point)!);
+			expect(Math.max(...ring.map(({ x, y }) => Math.hypot(x - project(sight, at)!.x, y - project(sight, at)!.y)))).toBeGreaterThan(80);
+			// Taken where it is nearest to the camera.
+			const start = ring.reduce((best, { near: size }, i) => (size > ring[best].near ? i : best), 0);
+			const drag = turnDrag(sight, at, axis, radius, ring[start]);
+			expect(drag(ring[start])).toBeCloseTo(0, 6);
+			expect(Math.abs(drag(ring[(start + 8) % 360]) - 8)).toBeLessThan(1);
+			expect(Math.abs(drag(ring[(start + 352) % 360]) + 8)).toBeLessThan(1);
+		}
+	});
+
+	test("turns add up past a full one", () => {
+		const sight = look();
+		const ring = ringOf([0, 0, 0], AXES.z, 100, 36).map((point) => project(sight, point)!);
+		const drag = turnDrag(sight, [0, 0, 0], AXES.z, 100, ring[0]);
+		let turn = 0;
+		for (let i = 1; i <= 45; i++) turn = drag(ring[i % 36]);
+		expect(turn).toBeCloseTo(450, 6);
+		// Clockwise in the picture.
+		expect(ring[9].y > ring[0].y || ring[9].x < ring[0].x).toBe(true);
+	});
+
+	test("away from the middle is larger, and never mirrored", () => {
+		const sight = look(20, 10);
+		const { x, y } = project(sight, [50, 50, 0])!;
+		const drag = scaleDrag(sight, [50, 50, 0], { x: x + 100, y: y + 50 });
+		expect([drag({ x: x + 200, y: y + 100 }), drag({ x: x + 50, y: y + 25 }), drag({ x: x - 100, y })]).toEqual([expect.closeTo(2, 6), expect.closeTo(0.5, 6), 0]);
+	});
+});
+
+describe("looking around", () => {
+	for (const [name, sight] of sights) test(`a drag takes the spot under the pointer along, with ${name}`, () => {
+		const from = { x: 700, y: 400 };
+		const to = { x: 900, y: 650 };
+		const { camera } = sight;
+		const ray = rayAt(sight, from);
+		const { toward } = axesOf(camera);
+		const far = camera.distance / pixel / -(ray.toward[0] * toward[0] + ray.toward[1] * toward[1] + ray.toward[2] * toward[2]);
+		const spot = ray.from.map((value, i) => value + ray.toward[i] * far);
+		expect(project({ camera: panned(sight, from, to), canvas }, spot)).toMatchObject({ x: expect.closeTo(to.x, 2), y: expect.closeTo(to.y, 2) });
+	});
+
+	test("going around keeps what it looks at; what is in front goes with the pointer", () => {
+		const sight = look(10, 10);
+		const front = [0, 0, 300];
+		const after = { camera: orbited(sight.camera, 100, 60, canvas.height), canvas };
+		expect(after.camera.target).toEqual(sight.camera.target);
+		expect(project(after, front)!.x).toBeGreaterThan(project(sight, front)!.x);
+		expect(project(after, front)!.y).toBeGreaterThan(project(sight, front)!.y);
+		expect(orbited(sight.camera, 0, 5000, canvas.height).elevation).toBeCloseTo(radians(89), 6);
+	});
+
+	test("everything fits when it is framed, also on a tall canvas", () => {
+		const corners = [[-400, 300, 200], [900, -200, -600], [100, 100, 0]];
+		for (const size of [canvas, { width: 1080, height: 1920 }]) for (const [, { camera }] of sights) {
+			const view = { camera: framed({ camera, canvas: size }, corners), canvas: size };
+			expect([view.camera.orbit, view.camera.elevation]).toEqual([camera.orbit, camera.elevation]);
+			for (const corner of corners) {
+				const { x, y } = project(view, corner)!;
+				expect(x > 0 && x < size.width && y > 0 && y < size.height).toBe(true);
+			}
+		}
+		expect(zoomed(look().camera, 0.5).distance).toBeCloseTo(1.75, 6);
+	});
+
+	test("a camera clip given the view sees the same", () => {
+		for (const [, { camera }] of sights) {
+			const values = viewValues(camera, 5);
+			const params = Object.fromEntries(Object.entries(values).map(([path, value]) => [path.replace("params.", ""), value]));
+			const back = sceneCamera(params, { position: { x: values["transform.positionX"], y: values["transform.positionY"] }, rotate: 5 }, values["transform.positionZ"]);
+			for (const key of ["orbit", "elevation", "roll", "distance", "fov"] as const) expect(back[key]).toBeCloseTo(camera[key], 3);
+			expect(back.target).toEqual(camera.target);
+		}
+	});
+
+	test("a camera is shown by the picture it takes: from its own place that fills the canvas", () => {
+		for (const [, sight] of sights) {
+			const { corners } = cameraShape(sight);
+			expect(corners.map((corner) => project(sight, corner)!).map(({ x, y }) => [Math.round(x) + 0, Math.round(y) + 0])).toEqual([[0, 0], [1920, 0], [1920, 1080], [0, 1080]]);
+		}
+	});
+});

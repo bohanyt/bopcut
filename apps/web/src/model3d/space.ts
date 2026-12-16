@@ -109,6 +109,16 @@ function setPlace(object: THREE.Object3D, place: SpacePlace, unit: number, camer
 	}
 }
 
+/** A posed model where its clip is in the scene, as large as that makes it. */
+export function standModel(posed: THREE.Object3D, { state, place, scale: { x, y } }: Pick<SpaceModelObject, "state" | "place" | "scale">, canvas: SpaceScene["canvas"], camera: THREE.Camera): THREE.Group {
+	const holder = new THREE.Group();
+	setPlace(holder, { ...place, rotateX: 0, rotateY: 0, faceCamera: false }, unitsPerPixel(canvas.height), camera);
+	const size = state.placement === "fit" ? fittedModelScale(canvas) : 1;
+	holder.scale.set(x * size, y * size, Math.sqrt(Math.abs(x * y)) * size);
+	holder.add(posed);
+	return holder;
+}
+
 const isDrawn = (object: THREE.Object3D): object is THREE.Mesh | THREE.Line | THREE.Points =>
 	object instanceof THREE.Mesh || object instanceof THREE.Line || object instanceof THREE.Points;
 
@@ -204,12 +214,7 @@ export function drawSpace3d({ objects, camera: look, lights, ground, canvas, wid
 			const state = inScene(object.state, light);
 			const posed = poseModel(model, state, object.seconds);
 			applyShading(model.root, state, light);
-			const holder = new THREE.Group();
-			setPlace(holder, { ...object.place, rotateX: 0, rotateY: 0, faceCamera: false }, unit, camera);
-			const size = state.placement === "fit" ? fittedModelScale(canvas) : 1;
-			const { x, y } = object.scale;
-			holder.scale.set(x * size, y * size, Math.sqrt(Math.abs(x * y)) * size);
-			holder.add(posed);
+			const holder = standModel(posed, { ...object, state }, canvas, camera);
 			scene.add(holder);
 			const meshes: Standing["meshes"] = [];
 			posed.traverse((part) => { if (isDrawn(part)) meshes.push(part); });

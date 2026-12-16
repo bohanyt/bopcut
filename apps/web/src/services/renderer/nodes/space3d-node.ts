@@ -1,5 +1,6 @@
 import type { PreparedModel } from "@/model3d/render";
 import type { Model3dState } from "@/model3d/state";
+import type { SceneCamera } from "@/space3d/camera";
 import { BaseNode } from "./base-node";
 import type { Model3dNodeParams } from "./model3d-node";
 import { VisualNode, type ResolvedVisualNodeState } from "./visual-node";
@@ -11,6 +12,11 @@ import { VisualNode, type ResolvedVisualNodeState } from "./visual-node";
 export class Space3dNode extends BaseNode {
 	/** The picture drawn last, and what it was drawn from: the same scene again is not drawn again. */
 	drawn: { key: string; canvas: OffscreenCanvas; version: number } | null = null;
+
+	/** `view`: seen from there in place of from its camera (looking around in the preview). */
+	constructor(readonly view?: SceneCamera) {
+		super();
+	}
 }
 
 export interface ResolvedSpaceModelState extends ResolvedVisualNodeState {

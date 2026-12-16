@@ -226,6 +226,8 @@ export function prepareModel(root: THREE.Object3D, animations: THREE.AnimationCl
 	const actions: ModelAnimation[] = animations.map((clip, index) => ({ name: clip.name || `animation_${index}`, duration: clip.duration, action: mixer!.clipAction(clip) }));
 	const parts: PreparedModel["parts"] = new Map();
 	root.traverse((object) => {
+		// three.js keeps what a rigged mesh took up the first time it was drawn: moved away from there by its bones, it would be left out.
+		if (object instanceof THREE.SkinnedMesh) object.frustumCulled = false;
 		if (object !== root && object.name && !parts.has(object.name) && isNode(object)) {
 			parts.set(object.name, { node: object, position: object.position.clone(), quaternion: object.quaternion.clone(), scale: object.scale.clone() });
 		}

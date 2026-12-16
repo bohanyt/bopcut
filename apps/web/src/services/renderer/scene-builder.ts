@@ -15,6 +15,7 @@ import { VideoNode } from "./nodes/video-node";
 import { Model3dNode } from "./nodes/model3d-node";
 import { Space3dNode, SpaceModelNode } from "./nodes/space3d-node";
 import { VisualNode } from "./nodes/visual-node";
+import type { SceneCamera } from "@/space3d/camera";
 import { readPlace3d } from "@/space3d/place";
 import { LottieNode } from "./nodes/lottie-node";
 import { isDrawnFile, isLottieFile, isModelFile } from "@/media/media-utils";
@@ -82,6 +83,8 @@ type BuildContext = {
 	sceneStack: string[];
 	/** The scene being built: "3d" puts its clips in one space. */
 	space?: TScene["space"];
+	/** Where that is seen from, if not from its camera. */
+	view?: SceneCamera;
 };
 
 type ExportWindow = { tracks: SceneTracks; scenes: TScene[]; duration: number };
@@ -180,7 +183,7 @@ function buildCompoundNode({
 	const content = new RootNode({ duration: element.sourceDuration ?? element.duration });
 	for (const node of buildTrackNodes({
 		tracks: getVisualTracksBottomToTop(scene.tracks),
-		context: { ...context, sceneStack: [...context.sceneStack, scene.id], space: scene.space },
+		context: { ...context, sceneStack: [...context.sceneStack, scene.id], space: scene.space, view: undefined },
 	})) {
 		content.add(node);
 	}
@@ -228,7 +231,7 @@ function buildTrackNodes({
 	}
 
 	if (space !== "3d" || nodes.length === 0) return nodes;
-	const scene = new Space3dNode();
+	const scene = new Space3dNode(context.view);
 	for (const node of nodes) scene.add(node);
 	return [scene];
 
@@ -457,6 +460,8 @@ export type BuildSceneParams = {
 	scenes?: TScene[];
 	/** `space` of the scene the tracks are from: a 3D scene draws the same opened as inside its compound clip. */
 	space?: TScene["space"];
+	/** The open 3D scene seen from elsewhere than its camera: for the preview only. */
+	view?: SceneCamera;
 };
 
 export function buildScene({
@@ -468,6 +473,7 @@ export function buildScene({
 	isPreview,
 	scenes = [],
 	space,
+	view,
 }: BuildSceneParams) {
 	const rootNode = new RootNode({ duration });
 	const mediaMap = new Map(mediaAssets.map((m) => [m.id, m]));
@@ -475,7 +481,7 @@ export function buildScene({
 
 	const allNodes = buildTrackNodes({
 		tracks: getVisualTracksBottomToTop(tracks),
-		context: { mediaMap, canvasSize, isPreview, scenes, sceneStack: [], space },
+		context: { mediaMap, canvasSize, isPreview, scenes, sceneStack: [], space, view },
 	});
 
 	if (background.type === "blur") {

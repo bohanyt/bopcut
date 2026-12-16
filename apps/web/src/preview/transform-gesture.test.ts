@@ -10,7 +10,7 @@ import { resolveTransformAtTime } from "@/rendering/animation-values";
 import { buildTransformFromParams } from "@/rendering";
 import { getChannel, getElementKeyframes, setChannel, upsertPathKeyframe } from "@/animation";
 import { NUMBER_CHANNEL_LAYOUT } from "@/params";
-import { buildTransformGesturePatch, captureTransformGestureTarget } from "@/preview/transform-gesture";
+import { buildTransformGesturePatch, captureGestureTarget, captureTransformGestureTarget } from "@/preview/transform-gesture";
 import type { VisualElement } from "@/timeline";
 import { mediaTime } from "@/wasm";
 import type { PointerEvent as ReactPointerEvent } from "react";
@@ -271,4 +271,20 @@ test("a canvas drag of several clips changes all the keys of a keyframed clip th
 	const keyed = buildTransformGesturePatch({ target: inside, values: { "transform.positionX": inside.values["transform.positionX"] + 5 } });
 	expect(values(keyed.animations, "transform.positionX")).toEqual([50, 105, 150]);
 	expect(keyed.params).toEqual({});
+});
+
+test("any number of a clip is dragged the same way, a graphic's own setting too", () => {
+	const key = (animations: unknown, propertyPath: string, time: number, value: number) =>
+		upsertPathKeyframe({ animations: animations as never, propertyPath: propertyPath as never, time: mediaTime({ ticks: time }), value, channelLayout: NUMBER_CHANNEL_LAYOUT, coerceValue: ({ value }) => value }) as Record<string, unknown>;
+	const keyed = key(key(undefined, "params.lightTargetX", 0, 10), "params.lightTargetX", 60_000, 30);
+	const element = { ...keyedClip(keyed), params: { lightTargetY: 5 } } as unknown as VisualElement;
+	const start = { "params.lightTargetX": 20, "params.lightTargetY": 5, "transform.positionZ": 0 };
+	const moved = { "params.lightTargetX": 25, "params.lightTargetY": 8, "transform.positionZ": 40 };
+	const keysOf = (animations: unknown) => (getChannel({ animations: animations as never, propertyPath: "params.lightTargetX" as never }) as { keys: { value: number }[] }).keys.map(({ value }) => value);
+	const inside = buildTransformGesturePatch({ target: captureGestureTarget({ element, timelineTime: 30_000, values: start }), values: moved });
+	// Without keyframes the setting itself, by its own name.
+	expect(inside.params).toEqual({ lightTargetY: 8, "transform.positionZ": 40 });
+	expect(keysOf(inside.animations)).toEqual([10, 25, 30]);
+	const past = buildTransformGesturePatch({ target: captureGestureTarget({ element, timelineTime: 120_000, values: start }), values: moved });
+	expect(keysOf(past.animations)).toEqual([15, 35]);
 });
