@@ -90,11 +90,11 @@ const names = (selector: string) => [...dom.document.querySelectorAll(`${selecto
 describe("the switch", () => {
 	test("makes the text 3D in one undo step, with a look and a turn; off keeps the settings, and on has them again", async () => {
 		const { editor, stored, clip } = await open();
-		expect(tabs()).toEqual(["Text", "Transform", "Animation", "Effects"]);
+		expect(tabs()).toEqual(["Text", "Transform", "Animation", "Masks", "Effects"]);
 		expect(find(SWITCH)?.getAttribute("aria-checked")).toBe("false");
 		await click(SWITCH);
 		expect(stored().params).toMatchObject({ "text3d.enabled": true, "text3d.depth": 30, rotationY: 26 });
-		expect(tabs()).toEqual(["Text", "3D text", "Transform", "Animation", "Effects"]);
+		expect(tabs()).toEqual(["Text", "3D text", "Transform", "Animation", "Masks", "Effects"]);
 		await act(async () => editor.command.undo());
 		expect(stored().params).toEqual(clip.params);
 		expect(find(SWITCH)?.getAttribute("aria-checked")).toBe("false");
