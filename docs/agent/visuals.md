@@ -178,6 +178,25 @@ Three ops fine-tune a cut without changing how long the timeline is: nothing aft
 - **Refusals:** a locked clip (`locked:`), a roll without two clips that touch, a slide without a clip touching on both sides, a slip of a picture or other clip without a recording, and, with `basedOn`, a clip whose timing the person changed since (or whose keyframes, when the edit moves them with the footage). Under `keep`, the op is refused only when it would change timing the person set: `kept` lists the fields, and `take` gives them back to the agent.
 - **The result** has `by` (seconds moved on the timeline), `frames`, `elements` (every clip changed) and, for a word, `word`.
 
+## Text that fits
+
+A plain text (a title, a name, a label) is as wide as it is typed, so a long one runs out of the frame. Give it a maximum width, and a longer text typed later wraps and gets smaller to stay inside it:
+
+- **`fit.width`:** the most it may take, in canvas pixels before the clip's scale, with its box's padding. `0` (the default) is off.
+- **`fit.lines`:** the most lines, 1 to 8. `0` (the default) is any number.
+- **`fit.grow`:** where more lines go. `both` (the default) keeps the middle where it is, `up` keeps the bottom edge of its box, `down` the top edge.
+
+It wraps between words first. Only when it would need more lines than `fit.lines`, or when one word is too wide, it gets smaller, down to half its `fontSize`. Text that is still too long then runs past the width: nothing is cut off. Lines made with `\n` stay. A run of text without spaces, such as a Chinese or Japanese sentence, counts as one word: put the line breaks in with `\n`.
+
+```json
+{"op":"add","track":{"name":"Titles","type":"text"},"element":{"agent_id":"title","name":"Title","text":"How a small team built a video editor in one year","start":0,"duration":4,
+  "params":{"fontSize":8,"textAlign":"left","transform.positionX":-420,"transform.positionY":300,"fit.width":840,"fit.lines":2,"fit.grow":"up",
+    "background.enabled":true,"background.color":"#101828"}}}
+```
+
+- The lines and the size are worked out when it is drawn. The stored text and `fontSize` stay as given, so look at a frame to see them.
+- These do not take keyframes. Text in 3D follows them too. A caption has `caption.maxWidth` instead (see [Captions](captions.md#native-styled-captions)).
+
 ## Quote cards (native, editable)
 
 A quote card is a rounded box with a frame, a small source label, and two or three bold lines in different colors. Build it from native text so the person can edit it. Never draw it as a PNG.

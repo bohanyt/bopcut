@@ -3,6 +3,7 @@ import { Window } from "happy-dom";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { fixture } from "@/timeline/__tests__/compound-fixtures";
+import { TEXT_FIT_KEYS } from "@/text/fit";
 import { TEXT_STYLE_KEYS } from "@/text/style";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
@@ -27,7 +28,8 @@ const keysOf = (groups: typeof TEXT_GROUPS) => groups.flatMap((group) => group.r
 
 describe("grouped settings", () => {
 	test("the Text tab still offers every text setting, and Transform has opacity and blend mode", () => {
-		expect([...keysOf(TEXT_GROUPS), "content"].sort()).toEqual([...TEXT_STYLE_KEYS, "content"].sort());
+		// The width a text is kept inside is its place in the layout, not part of a style.
+		expect([...keysOf(TEXT_GROUPS), "content"].sort()).toEqual([...TEXT_STYLE_KEYS, ...TEXT_FIT_KEYS, "content"].sort());
 		expect(keysOf(TRANSFORM_GROUPS)).toEqual(expect.arrayContaining([
 			"transform.positionX", "transform.positionY", "transform.scaleX", "transform.scaleY", "transform.rotate",
 			"opacity", "blendMode", "shake.intensity", "shake.frequency", "shake.rotation", "shake.seed",

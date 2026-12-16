@@ -10,7 +10,10 @@ type TextRect = {
 };
 
 export interface TextBlockMeasurement {
+	/** How far the first line's middle is above the text's place. */
 	visualCenterOffset: number;
+	/** How far the middle of the block is below its place: 0 unless the text grows up or down only (`fit.grow`). */
+	offsetY?: number;
 	height: number;
 	maxWidth: number;
 }
@@ -97,7 +100,7 @@ function getTextRect({
 
 	return {
 		left,
-		top: -block.height / 2,
+		top: -block.height / 2 + (block.offsetY ?? 0),
 		width: block.maxWidth,
 		height: block.height,
 	};
