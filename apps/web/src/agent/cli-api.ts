@@ -10,6 +10,7 @@ import { readSilencePlan, readTranscriptView } from "./transcript-view-server";
 import { DEFAULT_SILENCE_OPTIONS } from "./silence-plan";
 import { readCleanTakesPlan } from "./clean-takes-server";
 import { readMusicBeats } from "./music-beats-server";
+import { MAX_RECORDINGS, readLineUp } from "@/multicam/line-up-server";
 import { applyTimelineOps, readChanges, readTimeline } from "./mcp-ops";
 import { importRequestResponse } from "./bundle-import-server";
 import { listMixes } from "./mixes-server";
@@ -115,6 +116,15 @@ export async function handleCli(req: Request, action: string, workspace: string)
 				return json(await readMusicBeats(requested, names, req.signal));
 			} catch (error) {
 				return json({ error: error instanceof Error ? error.message : "Could not read the music's beats." }, 400);
+			}
+		}
+		if (action === "line-up" && req.method === "GET") {
+			const names = (url.searchParams.get("media") ?? "").split(",").map((name) => name.trim()).filter(Boolean);
+			if (!requested || names.length < 2 || names.length > MAX_RECORDINGS) return json({ error: `Use line-up --project-id ID --media NAME,NAME,... (2 to ${MAX_RECORDINGS} recordings).` }, 400);
+			try {
+				return json(await readLineUp(requested, names, req.signal));
+			} catch (error) {
+				return json({ error: error instanceof Error ? error.message : "Could not line the recordings up." }, 400);
 			}
 		}
 		if (action === "mixes" && req.method === "GET") {
