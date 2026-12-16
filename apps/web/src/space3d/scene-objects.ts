@@ -9,6 +9,7 @@ import type { ParamValues } from "@/params";
 import { text3dParams } from "@/params/registry";
 import { getVisibleElementsWithBounds } from "@/preview/element-bounds";
 import type { MediaAsset } from "@/media/types";
+import { isController } from "@/attach/controller";
 import { carryTransform, elementsById, type Follow, followOf } from "@/attach/follow";
 import { buildTransformFromParams } from "@/rendering";
 import { resolveTransformAtTime } from "@/rendering/animation-values";
@@ -196,6 +197,8 @@ const inside = (outline: readonly Point[], point: Point): boolean =>
 export function objectsAt(sight: Sight, objects: readonly SceneObject[], point: Point, hitModel?: (object: SceneObject, ray: { from: Vec; toward: Vec }) => number | null | undefined): SceneObject[] {
 	const ray = rayAt(sight, point);
 	return objects.flatMap((object, order) => {
+		// A controller shows nothing: a click goes to what is behind it.
+		if (isController(object.element)) return [];
 		if (object.kind === "card" && object.corners.length === 4) {
 			const [corner, right, , down] = object.corners;
 			const far = meets(ray, corner, object.axes.toward);

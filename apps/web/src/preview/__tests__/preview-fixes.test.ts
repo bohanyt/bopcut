@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { CONTROLLER_ID } from "@/attach/controller";
 import { EditorCore } from "@/core";
 import { PreviewInteractionController } from "@/preview/controllers/preview-interaction-controller";
 import { snapPosition, snapScale, snapScaleAxes, type SnapLine } from "@/preview/preview-snap";
@@ -51,6 +52,30 @@ test("dragging an unselected group snaps with the element under the pointer", ()
 		};
 		expect(x("wide")).toBe(0);
 		expect(x("small")).toBe(144);
+	} finally {
+		controller.destroy();
+	}
+});
+
+test("a click goes through a controller to the clip under it, until the controller is selected", () => {
+	const { editor, scenes, setTracks } = previewEditor();
+	setTracks({ ...scenes[0].tracks, overlay: [
+		{ id: "t-ctrl", name: "Controller", type: "graphic", hidden: false, elements: [{ ...graphic("ctrl", {}), definitionId: CONTROLLER_ID }] },
+		{ id: "t-box", name: "Box", type: "graphic", hidden: false, elements: [graphic("box", {})] },
+	] });
+	editor.selection.clearSelection();
+	const controller = new PreviewInteractionController({ depsRef: { current: previewDeps(editor) } });
+	const event = pointer();
+	const params = (id: string) => editor.timeline.getElementsWithTracks({ elements: [{ trackId: id === "box" ? "t-box" : "t-ctrl", elementId: id }] })[0].element.params;
+	try {
+		controller.onPointerDown(event(960, 540, "pointerdown"));
+		controller.onPointerUp(event(960, 540, "pointerup"));
+		expect(editor.selection.getSelectedElements()).toEqual([{ trackId: "t-box", elementId: "box" }]);
+		editor.selection.setSelectedElements({ elements: [{ trackId: "t-ctrl", elementId: "ctrl" }] });
+		controller.onPointerDown(event(960, 540, "pointerdown"));
+		controller.onPointerMove(event(1200, 700, "pointermove"));
+		controller.onPointerUp(event(1200, 700, "pointerup"));
+		expect([params("ctrl")["transform.positionX"], params("box")["transform.positionX"]]).toEqual([240, 0]);
 	} finally {
 		controller.destroy();
 	}

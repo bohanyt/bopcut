@@ -29,6 +29,7 @@ import {
 	captureTransformGestureTarget,
 	type TransformGestureTarget,
 } from "@/preview/transform-gesture";
+import { isController } from "@/attach/controller";
 import { withoutCarried } from "@/attach/follow";
 import { isVisualElement } from "@/timeline/element-utils";
 import type {
@@ -561,7 +562,8 @@ export class PreviewInteractionController {
 			currentTime: this.deps.scene.getCurrentTime(),
 			canvasSize: this.deps.scene.getCanvasSize(),
 			mediaAssets: this.deps.scene.getMediaAssets(),
-		});
+			// A controller shows nothing: until it is selected, a click goes to what is under it.
+		}).filter(({ element, elementId }) => !isController(element) || this.deps.selection.getSelected().some((ref) => ref.elementId === elementId));
 	}
 
 	private handlePlaybackChange(): void {
