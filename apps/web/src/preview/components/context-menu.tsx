@@ -15,6 +15,7 @@ import { useEditor } from "@/editor/use-editor";
 import type { PreviewOverlayControl } from "@/preview/overlays";
 import { invokeAction } from "@/actions";
 import { useActionShortcut } from "@/actions/shortcut-label";
+import { attachMenuItems } from "@/attach/components/attach-menu";
 import { toast } from "sonner";
 
 /** Save or copy a snapshot of the preview, with a toast when it fails (the context menu and the toolbar's menu). */
@@ -38,6 +39,13 @@ export function usePreviewSnapshotActions() {
 		}
 	};
 	return { copy, save };
+}
+
+/** "Attach to…" and "Detach" for the selected clips, read when the menu opens. */
+function AttachItems() {
+	const clips = useEditor((e) => e.selection.getSelectedElements());
+	const tracks = useEditor((e) => e.scenes.getActiveScene().tracks);
+	return attachMenuItems({ clips, tracks, inset: true });
 }
 
 export function PreviewContextMenu({
@@ -70,6 +78,7 @@ export function PreviewContextMenu({
 			<ContextMenuItem onClick={() => invokeAction("ungroup-selected")} inset textRight={ungroupKey}>
 				{t("timeline.ungroup")}
 			</ContextMenuItem>
+			<AttachItems />
 			<ContextMenuSeparator />
 			<ContextMenuItem onClick={viewport.fitToScreen} inset>
 				{t("preview.fitToScreen")}

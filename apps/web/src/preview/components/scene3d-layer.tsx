@@ -19,6 +19,9 @@ import { cameraShape, zoomedAt } from "@/space3d/free-view";
 import { GROUND_3D_ID, LIGHT_3D_ID } from "@/space3d/lights";
 import { cameraOf, lightOf, outlineOf, type SceneObject } from "@/space3d/scene-objects";
 import { along, eyeOf, lengthOf, minus, type Point, targetOf, type Vec } from "@/space3d/sight";
+import { CONTROLLER_ID, isController } from "@/attach/controller";
+import { useAttachPick } from "@/attach/pick";
+import { markedControllers } from "@/attach/targets";
 import { lockedRefs } from "@/timeline/lock";
 import { SCENE_CLIP_ICONS } from "@/timeline/components/scene3d-tools";
 import { isNarrowPreview } from "@/preview/toolbar-layout";
@@ -195,7 +198,10 @@ function Handles({ scene, view, room, sizes, drag, onFrame }: { scene: OpenScene
 	const isHere = (eye: Vec) => lengthOf(minus(eye, eyeOf(sight))) < lengthOf(minus(eyeOf(sight), targetOf(sight.camera))) * 0.05;
 	const canSee = (object: SceneObject) => hasPlace(object) && !(object.kind === "camera" && isHere(spotAt(object)));
 	// Seen through the camera the picture stays as it will be, but for what is being worked on.
-	const marked = objects.filter((object) => object.kind in ICONS && canSee(object) && (isFree || isSelected(object)));
+	const picking = useAttachPick((state) => state.waiting !== null);
+	const controllers = new Set(markedControllers({ tracks: scene.tracks, time, all: isFree || picking, selected: selectedRefs.map(({ elementId }) => elementId) }).map(({ elementId }) => elementId));
+	const iconOf = (object: SceneObject) => (isController(object.element) ? CONTROLLER_ID : object.kind in ICONS ? ICONS[object.kind as keyof typeof ICONS] : null);
+	const marked = objects.filter((object) => (isController(object.element) ? controllers.has(object.elementId) : object.kind in ICONS && canSee(object) && (isFree || isSelected(object))));
 	const only = selectedRefs.length === 1 && selected.length === 1 && canSee(selected[0]) ? selected[0] : null;
 	const isLocked = !!only && lockedRefs(scene.tracks, [only]).length > 0;
 	const aim = only && aimOf(only, time);
@@ -233,9 +239,10 @@ function Handles({ scene, view, room, sizes, drag, onFrame }: { scene: OpenScene
 			{marked.map((object) => {
 				const spot = spotOf(view, spotAt(object));
 				const light = lightOf(object, time);
-				return spot && object.kind in ICONS && (
+				const icon = iconOf(object);
+				return spot && icon && (
 					<Mark key={object.elementId} at={spot} grab={`icon:${object.elementId}`} selected={isSelected(object)} color={light?.color}>
-						<HugeiconsIcon icon={SCENE_CLIP_ICONS[ICONS[object.kind as keyof typeof ICONS]]} />
+						<HugeiconsIcon icon={SCENE_CLIP_ICONS[icon]} />
 					</Mark>
 				);
 			})}

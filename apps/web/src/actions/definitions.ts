@@ -275,6 +275,14 @@ export const ACTIONS = {
 		description: en["shortcuts.action.ungroup-selected"],
 		category: "editing",
 	},
+	"attach-selected": {
+		description: en["shortcuts.action.attach-selected"],
+		category: "editing",
+	},
+	"detach-selected": {
+		description: en["shortcuts.action.detach-selected"],
+		category: "editing",
+	},
 	"exit-compound": {
 		description: en["shortcuts.action.exit-compound"],
 		category: "navigation",

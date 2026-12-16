@@ -12,6 +12,8 @@ import { lockedRefs } from "@/timeline/lock";
 import { toastLockedClips } from "@/timeline/locked-toast";
 import { closeGapAtPlayhead } from "@/timeline/close-gaps";
 import { changeGroup } from "@/preview/group-actions";
+import { detachClips } from "@/attach/actions";
+import { startAttachPick } from "@/attach/pick";
 import { invokeAction } from "@/actions/registry";
 import { useEditor } from "@/editor/use-editor";
 import { useElementSelection } from "@/timeline/hooks/element/use-element-selection";
@@ -578,6 +580,8 @@ export function useEditorActions() {
 
 	useActionHandler("group-selected", () => changeGroup(editor, false), undefined);
 	useActionHandler("ungroup-selected", () => changeGroup(editor, true), undefined);
+	useActionHandler("attach-selected", () => startAttachPick(editor, selectedElements), undefined);
+	useActionHandler("detach-selected", () => detachClips(editor, selectedElements), undefined);
 
 	useActionHandler(
 		"create-compound",

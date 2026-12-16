@@ -6,6 +6,7 @@ import type { SnapLine } from "@/preview/preview-snap";
 import { TransformHandles } from "./transform-handles";
 import { MaskHandles } from "./mask-handles";
 import { SnapGuides } from "./snap-guides";
+import { ControllerMarks, PointedClip } from "./controller-marks";
 import { Scene3dLayer } from "./scene3d-layer";
 import { endFreeViewElsewhere } from "@/preview/free-view-actions";
 import { TextEditOverlay, type TextPlace } from "./text-edit-overlay";
@@ -107,7 +108,11 @@ export function PreviewInteractionOverlay() {
 			) : isMaskMode ? (
 				<MaskHandles onSnapLinesChange={setSnapLines} />
 			) : (
-				<TransformHandles onSnapLinesChange={setSnapLines} />
+				<>
+					<ControllerMarks />
+					<TransformHandles onSnapLinesChange={setSnapLines} />
+					<PointedClip />
+				</>
 			)}
 			<SnapGuides lines={snapLines} />
 		</div>

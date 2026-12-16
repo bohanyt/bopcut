@@ -90,6 +90,10 @@ test("the clip menu keeps scissors for Split only (Cut shows a clipboard) and of
 	expect(menu).toContain("pickReplacementMedia({ editor, fromId: element.mediaId, kind: element.type, clips: [element.id] });");
 	// Group only when the selected clips are not already one group.
 	expect(menu).toContain("canGroup && (");
+	// Attach to… and Detach between Ungroup and Create compound, for the selected clips when this one is among them.
+	const attach = menu.indexOf("...attachMenuItems({ clips: isCurrentElementSelected ? selectedElements : [thisClip],");
+	expect(menu.indexOf('key="ungroup"')).toBeLessThan(attach);
+	expect(attach).toBeLessThan(menu.indexOf('key="compound"'));
 	// Edit first, Delete last, each in its own part.
 	expect(menu.indexOf('key="split"')).toBeLessThan(menu.indexOf('key="group"'));
 	expect(menu.indexOf('key="group"')).toBeLessThan(menu.indexOf('key="mute"'));
