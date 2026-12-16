@@ -104,12 +104,15 @@ describe("which settings show in a 3D scene", () => {
 		expect(placeParams("model", {}).map(({ key }) => key)).toEqual(["transform.positionZ", "transform.castShadow", "transform.receiveShadow"]);
 		// No shadow falls on flat and toon shading.
 		expect(placeParams("model", { modelShading: "toon" }).map(({ key }) => key)).toEqual(["transform.positionZ", "transform.castShadow"]);
+		// Text in 3D has the turns of a flat clip and the shadows of a model.
+		expect(placeParams("solidText", {}).map(({ key }) => key)).toEqual(placeParams("flat", {}).map(({ key }) => key));
+		expect(placeParams("solidText", { modelShading: "toon" }).map(({ key }) => key)).not.toContain("transform.receiveShadow");
 		expect(keys(TRANSFORM_3D_GROUPS)).toEqual(expect.arrayContaining(placeParams("flat", {}).map(({ key }) => key)));
 	});
 
 	test("until it is set, the shadow switch shows that a model casts one and a flat clip does not", () => {
-		const unset = (stands: "model" | "flat") => placeParams(stands, {}).find(({ key }) => key === "transform.castShadow")?.default;
-		expect([unset("model"), unset("flat")]).toEqual([true, false]);
+		const unset = (stands: "model" | "solidText" | "flat") => placeParams(stands, {}).find(({ key }) => key === "transform.castShadow")?.default;
+		expect([unset("model"), unset("solidText"), unset("flat")]).toEqual([true, true, false]);
 	});
 
 	test("a camera, light or ground has no tab that does nothing for it", () => {

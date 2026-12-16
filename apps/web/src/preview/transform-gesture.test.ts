@@ -34,6 +34,7 @@ function setup(subject: ReturnType<typeof clip> & Partial<Pick<ReturnType<typeof
 	root.tracks.main.elements = [subject];
 	root.tracks.overlay = extra ? [extra] : [];
 	root.tracks.audio = [];
+	EditorCore.reset();
 	const editor = EditorCore.createRenderOnly();
 	editor.audio.dispose();
 	const date = new Date(0);

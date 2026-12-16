@@ -2,7 +2,8 @@ import { describe, expect, mock, test } from "bun:test";
 import { AnimationClip, Group, Mesh, BoxGeometry, MeshBasicMaterial, VectorKeyframeTrack } from "three";
 import type { SceneTracks, TScene, TimelineElement } from "@/timeline";
 import { getElementParam } from "@/params/registry";
-import { parsePartKey, partOffsets, partParamDefinition, partParamKey } from "./parts";
+import { coerceParamValue } from "@/params";
+import { movedParts, parsePartKey, partOffsets, partParamDefinition, partParamKey } from "./parts";
 import { poseModel, prepareModel } from "./render";
 import { model3dState } from "./state";
 
@@ -27,6 +28,12 @@ describe("model parts", () => {
 		expect(parts.get("Tail")!.scale).toBe(2);
 	});
 
+	test("moved parts: those away from rest or with keyframes, however far; one back at rest is not", () => {
+		const params = { "part.ArmL.positionY": 1800, "part.Head.scale": 1, "part.Leg.rotationX": 0 };
+		expect([...movedParts({ params, animations: { "part.Tail.scale": {}, rotationY: {} } })]).toEqual(["ArmL", "Tail"]);
+		expect(coerceParamValue({ param: partParamDefinition("ArmL", "positionY"), value: 1800 })).toBe(1800);
+	});
+
 	test("a part moves on top of the file's animation and goes back as stored when the clip stops moving it", () => {
 		const body = new Group();
 		body.name = "Body";
@@ -49,11 +56,13 @@ describe("model parts", () => {
 		expect(arm.scale.toArray()).toEqual([1, 1, 1]);
 	});
 
-	test("part params are known on image clips (models), so they take keyframes; not on other clips", () => {
+	test("part params are known on image clips (models) and text (its letters in 3D), so they take keyframes; not on other clips", () => {
 		const image = { type: "image", params: {} } as unknown as TimelineElement;
 		const text = { type: "text", params: {} } as unknown as TimelineElement;
+		const sticker = { type: "sticker", params: {} } as unknown as TimelineElement;
 		expect(getElementParam({ element: image, key: "part.ArmL.rotationZ" })).toMatchObject({ key: "part.ArmL.rotationZ", type: "number", default: 0 });
-		expect(getElementParam({ element: text, key: "part.ArmL.rotationZ" })).toBeNull();
+		expect(getElementParam({ element: text, key: "part.word_1.rotationZ" })).toMatchObject({ key: "part.word_1.rotationZ", type: "number" });
+		expect(getElementParam({ element: sticker, key: "part.ArmL.rotationZ" })).toBeNull();
 	});
 
 	test("an agent keyframes a part like any param", async () => {

@@ -86,6 +86,16 @@ type RunUnit = {
 	letterWidth?: number;
 };
 
+/** The lines of a plain text, each from its own left edge (`fromEdge`) or from where its alignment draws it. */
+const lineRuns = (layout: MeasuredTextElement, fromEdge: boolean): DrawnRun[] =>
+	layout.lines.map((text, index) => ({
+		text,
+		index: -1,
+		x: fromEdge && layout.textAlign !== "left" ? -layout.lineMetrics[index].width / (layout.textAlign === "center" ? 2 : 1) : 0,
+		y: index * layout.lineHeightPx - layout.block.visualCenterOffset,
+		width: layout.lineMetrics[index].width,
+	}));
+
 /**
  * The words (a caption's) or lines (plain text's) as they are drawn now, cut by the typewriter, or split
  * into letters or words by the letters, words, scramble and write-on presets.
@@ -96,16 +106,8 @@ function drawnRuns(
 ): { runs: DrawnRun[]; typing: boolean; split: boolean; caret?: Caret | null } {
 	const typing = (layout.typed ?? 1) < 1;
 	const split = !typing && !!layout.letters;
-	const lineRuns = () =>
-		layout.lines.map((text, index) => ({
-			text,
-			index: -1,
-			// While typing or split, each line is drawn from its own edge, so its letters stay where they are.
-			x: (typing || split) && layout.textAlign !== "left" ? -layout.lineMetrics[index].width / (layout.textAlign === "center" ? 2 : 1) : 0,
-			y: index * layout.lineHeightPx - layout.block.visualCenterOffset,
-			width: layout.lineMetrics[index].width,
-		}));
-	const runs = layout.wordRuns ?? lineRuns();
+	// While typing or split, each line is drawn from its own edge, so its letters stay where they are.
+	const runs = layout.wordRuns ?? lineRuns(layout, typing || split);
 	if (typing) {
 		const typed = typedRuns(runs, layout.typed, layout.wordCut);
 		return { runs: typed, typing, split, ...(layout.caret && { caret: caretPlace(runs, typed, layout.wordCut) }) };
@@ -159,6 +161,9 @@ const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) *
 const CARET_WIDTH = 0.06;
 const CARET_GAP = 0.04;
 const easeOutCubic = (t: number) => 1 - (1 - t) ** 3;
+/** The size of a popping letter or word at `shown` of its time: it grows from small past its size and settles. */
+const popSize = (shown: number) =>
+	shown < 0.65 ? 0.3 + 0.8 * easeOutCubic(shown / 0.65) : 1.1 - 0.1 * easeInOutCubic((shown - 0.65) / 0.35);
 const SCRAMBLE_FILL = { upper: "ABCDEFGHIJKLMNOPQRSTUVWXYZ", lower: "abcdefghijklmnopqrstuvwxyz" };
 
 /** A stable pseudo-random number for a scramble step and a letter, so a frame always looks the same. */
@@ -255,6 +260,74 @@ function splitRuns(
 			},
 		};
 	});
+}
+
+/** How far a letter or word has come in, for a look that has it grow into place: its size, and how far under its place it is (in font sizes). */
+export type UnitEntry = { grow: number; drop: number };
+export type TextLetter = {
+	/** One letter, or a whole line of right-to-left text: its letters join. */
+	text: string;
+	/** From its left edge, at the middle of its line. */
+	x: number;
+	y: number;
+	width: number;
+	/** The word it is in, from 0. */
+	word: number;
+	/** The letter it stands for while the scramble preset shows a random one, centred in its place. */
+	real?: string;
+	entry: UnitEntry;
+};
+export type TextWord = { left: number; right: number; y: number; entry: UnitEntry };
+
+/**
+ * A plain text's letters and words, each where the flat text draws it, for a look that draws them on their
+ * own (text in 3D): always all of them, so a letter keeps its number. One not typed yet has a size of 0; those a
+ * preset brings in grow into place.
+ */
+export function textLetters(ctx: TextCanvasContext, layout: MeasuredTextElement): { letters: TextLetter[]; words: TextWord[] } {
+	ctx.save();
+	ctx.font = layout.fontString;
+	ctx.textBaseline = "middle";
+	ctx.textAlign = "left";
+	setCanvasLetterSpacing({ ctx, letterSpacingPx: layout.letterSpacing, kerning: layout.kerning });
+	const runs = lineRuns(layout, true);
+	const typing = (layout.typed ?? 1) < 1;
+	const preset = typing ? undefined : layout.letters;
+	const placed = splitRuns(ctx, runs, { kind: "letters", progress: 1, step: 0 });
+	const now = preset && splitRuns(ctx, runs, preset.kind === "words" ? { ...preset } : { ...preset, kind: preset.kind === "scramble" ? "scramble" : "letters" });
+	ctx.restore();
+
+	// How many characters are typed once each letter is there, spaces counted as the typewriter does.
+	const typedAt: number[] = [];
+	let characters = 0;
+	for (const run of runs) {
+		const own = revealCharacters(run.text);
+		if (RTL.test(run.text)) {
+			characters += own.length;
+			if (run.text.trim()) typedAt.push(characters);
+		} else for (const character of own) {
+			characters++;
+			if (character.trim()) typedAt.push(characters);
+		}
+	}
+	const typed = typing ? Math.floor(layout.typed * characters + 1e-9) : characters;
+	const rise = preset && preset.kind !== "scramble" && !preset.motion ? UNIT_RISE : 0;
+	const entryOf = (shown: number): UnitEntry => {
+		if (shown >= 1) return { grow: 1, drop: 0 };
+		const eased = easeOutCubic(Math.max(0, shown));
+		return { grow: preset?.motion === "pop" ? popSize(shown) * easeOutCubic(Math.min(1, Math.max(0, shown) / 0.4)) : eased, drop: (1 - eased) * rise };
+	};
+	const words: TextWord[] = [];
+	const letters = placed.map((unit, i): TextLetter => {
+		if (unit.unit?.word) words.push({ ...unit.unit.word, y: unit.y, entry: entryOf(preset?.kind === "words" ? (now?.[words.length]?.unit?.shown ?? 1) : 1) });
+		const own = preset?.kind === "words" ? undefined : now?.[i];
+		return {
+			text: own?.text ?? unit.text, x: unit.x, y: unit.y, width: unit.width, word: words.length - 1,
+			...(own?.unit?.scrambled && { real: unit.text }),
+			entry: (typedAt[i] ?? 0) > typed ? { grow: 0, drop: 0 } : entryOf(own?.unit?.shown ?? 1),
+		};
+	});
+	return { letters, words };
 }
 
 type Span = { left: number; right: number };
@@ -443,10 +516,8 @@ function drawGlyphs(
 			}
 			if (motion && run.unit && unitShown < 1) {
 				if (motion === "pop") {
-					// Grows from small past its size and settles, about its own middle.
-					const grow = unitShown < 0.65
-						? 0.3 + 0.8 * easeOutCubic(unitShown / 0.65)
-						: 1.1 - 0.1 * easeInOutCubic((unitShown - 0.65) / 0.35);
+					// About its own middle.
+					const grow = popSize(unitShown);
 					ctx.translate(run.width / 2, 0);
 					ctx.scale(grow, grow);
 					ctx.translate(-run.width / 2, 0);

@@ -1,6 +1,6 @@
 # Agent guide: 3D models
 
-Part of the [bopcut agent guide](../../AGENT.md): 3D models (GLB/glTF, VRM, FBX, OBJ, COLLADA, STL, PLY), their parts and their animation, models made from a picture, skeletons for models without bones, editing a model in Blender, and sending a scene from Blender.
+Part of the [bopcut agent guide](../../AGENT.md): 3D models (GLB/glTF, VRM, FBX, OBJ, COLLADA, STL, PLY), their parts and their animation, 3D text, 3D scenes, models made from a picture, skeletons for models without bones, editing a model in Blender, and sending a scene from Blender.
 
 ## 3D models
 Assets with `type:"model"` accept GLB or glTF with embedded resources, and the formats under **Model files from other programs** below. A file that is cut off or damaged, is not glTF 2.0, or points to separate files is refused at import with that reason (`The 3D model file is incomplete or damaged`, `This is not a glTF 2.0 model`, or the embedded-resources message), so it never reaches the timeline. An embedded picture (texture) the browser cannot decode does not stop the import: the editor warns, and the model is drawn without it. On an element, use `model3d:{params:{rotationY:0,modelScale:1,cameraDistance:3.5,cameraFov:45,lightIntensity:2,lightX:3,lightY:4,lightZ:5}}`; `rotationX/Y/Z` are in degrees. Numbers and colors can be animated through `keyframes` (e.g. `path:"rotationY"`). Transform and opacity work as for image elements. `modelPlacement` says where the model sits:
@@ -16,8 +16,8 @@ Assets with `type:"model"` accept GLB or glTF with embedded resources, and the f
 They and `cameraFov` take keyframes, so a camera can circle (`cameraOrbit` from 0 to 360), rise, push in (`cameraDistance`) or pan by moving its look-at point. The light (`lightX/Y/Z`) stays where it is in the scene when the camera moves, so every angle of a scene is lit alike; turning the model (`rotationX/Y/Z`) still relights it. Several clips of the same model, each with its own camera, are several angles of one scene: cut between them on one track. In the editor these settings are in the 3D tab's Camera section.
 
 ```json
-{"op":"set","match":{"agentId":"scene"},"keyframes":[{"path":"cameraOrbit","time":0,"value":-30},{"path":"cameraOrbit","time":3,"value":30,"easing":"ease-in-out"},
-  {"path":"cameraElevation","time":0,"value":10},{"path":"cameraElevation","time":3,"value":25,"easing":"ease-in-out"}]}
+{"op":"set","match":{"agentId":"scene"},"keyframes":[{"path":"cameraOrbit","time":0,"value":-30,"easing":"ease-in-out"},{"path":"cameraOrbit","time":3,"value":30},
+  {"path":"cameraElevation","time":0,"value":10,"easing":"ease-in-out"},{"path":"cameraElevation","time":3,"value":25}]}
 ```
 
 **The file's own animations.** A model's glTF animations play with the clip: second 0 of the animation at the clip's start, all of them together, each once, holding its last frame. The clip's time counts from the start of its source, like a video's: the second part of a split goes on where the first stopped, and trimming the clip's start skips that much of the animation.
@@ -49,8 +49,8 @@ These do not take keyframes. In the editor they are in the 3D tab's Animation se
 ```json
 {"op":"add","track":{"name":"Chef","type":"video"},"element":{"agent_id":"chef","name":"Chef","asset":{"path":"models/chef.glb","type":"model","name":"Chef"},"start":3,"duration":4,
   "model3d":{"params":{"modelPlacement":"file"}},
-  "keyframes":[{"path":"part.ArmL.rotationZ","time":0,"value":0},{"path":"part.ArmL.rotationZ","time":0.4,"value":35,"easing":"out-back"},
-               {"path":"part.Head.rotationY","time":0,"value":-15},{"path":"part.Head.rotationY","time":1,"value":15,"easing":"ease-in-out"}]}}
+  "keyframes":[{"path":"part.ArmL.rotationZ","time":0,"value":0,"easing":"out-back"},{"path":"part.ArmL.rotationZ","time":0.4,"value":35},
+               {"path":"part.Head.rotationY","time":0,"value":-15,"easing":"ease-in-out"},{"path":"part.Head.rotationY","time":1,"value":15}]}}
 ```
 
 **Light.** A model stands in one light from a direction and an even light around it:
@@ -154,6 +154,30 @@ Graphic elements can use `graphic:{definitionId:"line"|"arrow"|"path"|"rectangle
 Add icons with `icon:{name:"lucide:server",color:"#ffffff"}` on a `graphic` track; icon data is fetched during import and its color can be changed in the editor.
 Add text with `text:"Text"` on a `text` track; text attributes can be set through `params`.
 
+## 3D text
+`"text3d.enabled": true` in a text clip's `params` gives its letters a thickness and light, like a title made in a 3D program. It stays a text clip: the words, font, size, color, letter spacing, line height, alignment, place, animation presets and typewriter work as before, and it can be flat again at any time (`false`; its 3D settings stay stored). Any font works, also Arabic, Hindi and emoji (an emoji keeps its picture on the front). New words keep the look and the keyframes.
+
+```json
+{"op":"add","track":{"name":"Titles","type":"text"},"element":{"agent_id":"title","name":"Title","text":"GAME OVER","start":0,"duration":4,
+  "params":{"fontFamily":"Anton","fontSize":22,"color":"#ffd24a","text3d.enabled":true,"text3d.depth":45,"text3d.sideColor":"#a8452a","cameraElevation":12},
+  "keyframes":[{"path":"rotationY","time":0,"value":-70,"easing":"out-back"},{"path":"rotationY","time":1.2,"value":-15}]}}
+```
+
+- **Its shape:** `text3d.depth` (how thick, in percent of the text's size, default 25; keyframable), `text3d.edge` (how much of the front's and back's edge is cut off, 0–20 % of the size, default 2; a thin stroke loses less) and `text3d.edgeShape` (`"round"`, default, or `"straight"`).
+- **Its colors:** `color` is the front, `text3d.sideColor` (default `#8f96a8`) the sides. `text3d.shine` (0–100, default 30) makes it glossier, `text3d.metal` (0–100, default 0) mirrors a plain room as metal does: 100 with a warm color is gold. All four take keyframes. Flat and toon shading have neither shine nor metal.
+- **The rest is as on a 3D model** (above), with the same names and keyframes: `rotationX/Y/Z`, `modelScale`, the camera (`cameraOrbit` …), the light, `modelShading:"flat"` or `"toon"` with its outline, the shadow and the background. The light starts brighter than a model's (`lightIntensity` 3.5, `ambientIntensity` 1.2), so a front that faces the camera has about the color you gave it. The clip's own place, size and turn (`transform.*`) move the finished picture, so it looks the same anywhere on the canvas; in a 3D scene they place it in that space.
+- **Letters and words are parts**, as a model's parts are: `part.letter_3.rotationY`, `part.word_2.positionY` and so on, counted from 1 in reading order without the spaces. Positions are canvas pixels, y up. A part's keyframes belong to its number: after a change of words, the third letter still drops in third.
+
+```json
+{"op":"set","match":{"agentId":"title"},"keyframes":[
+  {"path":"part.word_2.positionY","time":0.4,"value":600,"easing":"bounce"},{"path":"part.word_2.positionY","time":0.9,"value":0},
+  {"path":"part.letter_1.rotationY","time":1.5,"value":0,"easing":"ease-in-out"},{"path":"part.letter_1.rotationY","time":2.1,"value":360}]}
+```
+
+- **Not drawn in 3D:** outlines, glow and shadow of flat text (use `modelShading:"toon"` for an outline, `modelShadow` for a shadow), a gradient color, the background box, underline and strikethrough, the typing cursor, and the color's transparency. Presets that bring letters in make them grow in place of fading. Captions stay flat.
+- **Saved text styles** made from 3D text carry its 3D look (not the keyframes or moved letters). On a caption such a style gives only its flat part.
+- **The first frame of new letters** takes up to a few tenths of a second, as their shape is worked out from the font once.
+
 ## 3D scenes
 On its own, every 3D clip is a picture from its own camera, so two of them can never pass behind each other. In a **3D scene**, models, pictures, videos, text and shapes stand in one space and are seen by one camera. A 3D scene is a compound clip whose content has `space:"3d"`: its clips stay ordinary clips on tracks, with their own times, trims, keyframes and effects.
 
@@ -163,12 +187,14 @@ On its own, every 3D clip is a picture from its own camera, so two of them can n
   {"agent_id":"robot", "name":"Robot", "asset":{"path":"robot.glb", "type":"model", "name":"robot"}, "start":0, "duration":5, "params":{"transform.positionX":-250, "transform.positionZ":150}, "model3d":{"params":{"rotationY":30}}, "track":{"name":"Robot"}},
   {"agent_id":"title", "name":"Title", "text":"Meet Robo", "start":1, "duration":4, "params":{"transform.positionY":-300, "transform.positionZ":200, "transform.faceCamera":true}, "track":{"name":"Title"}},
   {"agent_id":"cam", "name":"Camera", "graphic":{"definitionId":"camera3d"}, "start":0, "duration":5, "track":{"name":"Camera"},
-   "keyframes":[{"path":"cameraOrbit", "time":0, "value":-40}, {"path":"cameraOrbit", "time":5, "value":40, "easing":"ease-in-out"}]}]}
+   "keyframes":[{"path":"cameraOrbit", "time":0, "value":-40,"easing":"ease-in-out"}, {"path":"cameraOrbit", "time":5, "value":40}]}]}
 ```
 
 **Making one.** Give `space:"3d"` to the `compound` or `group` op, or to a `set` on a compound clip there is (`space:"flat"` makes it flat layers again; the places below stay stored for later). The snapshot shows `space:"3d"` in the scene's `compounds` entry. `space` is for compound clips only: to turn a whole timeline into a scene, group its clips.
 
-`group` with `space:"3d"` keeps the look. The scene gets the camera of its first 3D clip as a clip of its own, with its keyframes, and its light (also its ambient light, and a ground, where that clip had its own). Flat clips on tracks under the models go behind them and those on tracks over them in front, larger or smaller so that they look as large as before, and lie flat to the camera as it is at the start. From then on one camera sees them all: where the 3D clip's camera moved, it now moves past the flat clips too. The background color or sky of a 3D clip does not come along. The other ways to make a scene leave every clip where it is, at `transform.positionZ` 0.
+[3D text](#3d-text) stands in the scene with its thickness, lit and hidden like a model and casting a shadow. It is turned as a flat clip is (`transform.rotateX/Y`, `transform.faceCamera`), and its own camera, light, shadow and background settings do not count there.
+
+`group` with `space:"3d"` keeps the look. 3D text that its own camera saw from the side is turned as far itself; without a 3D model among the clips, the scene gets the light of the first 3D text. The scene gets the camera of its first 3D clip as a clip of its own, with its keyframes, and its light (also its ambient light, and a ground, where that clip had its own). Flat clips on tracks under the models go behind them and those on tracks over them in front, larger or smaller so that they look as large as before, and lie flat to the camera as it is at the start. From then on one camera sees them all: where the 3D clip's camera moved, it now moves past the flat clips too. The background color or sky of a 3D clip does not come along. The other ways to make a scene leave every clip where it is, at `transform.positionZ` 0.
 
 **Where a clip is.** Places are canvas pixels, as everywhere: the canvas is a flat sheet in the scene, and a clip at `transform.positionZ` 0 is where, and as large as, it would be on it. So with nothing else set a 3D scene looks like the flat one. On a video, image, text, sticker, shape or compound clip in the scene:
 - `transform.positionX` and `transform.positionY`, as always, and `transform.positionZ`: pixels toward the viewer. A clip nearer to the camera looks larger and hides what is behind it. The starting camera is about 1.2 canvas heights away (1300 pixels on a canvas 1080 high), so a clip nearer than that is behind it.

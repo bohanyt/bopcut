@@ -3,6 +3,7 @@ import type { TextElement } from "@/timeline";
 import type { EffectPass } from "@/effects/types";
 import type { DrawnEffect, ResolvedPlace3d } from "./visual-node";
 import type { Place3d } from "@/space3d/place";
+import type { Model3dState } from "@/model3d/state";
 import type { BlendMode, Transform } from "@/rendering";
 import { drawStyledText } from "@/text/draw-styled";
 import type { MeasuredTextElement } from "@/text/measure-element";
@@ -27,9 +28,14 @@ export interface ResolvedTextNodeState {
 	effectPasses: EffectPass[][];
 	measuredText: MeasuredTextElement;
 	place3d?: ResolvedPlace3d;
+	/** The letters and the look of text in 3D (text3d/); unset for flat text. */
+	solid?: Model3dState;
 }
 
-export class TextNode extends BaseNode<TextNodeParams, ResolvedTextNodeState> {}
+export class TextNode extends BaseNode<TextNodeParams, ResolvedTextNodeState> {
+	/** The picture of text in 3D drawn last, and what it was drawn from: the same again is not drawn again. */
+	drawn: { key: string; canvas: OffscreenCanvas; version: number } | null = null;
+}
 
 export function renderTextToContext({
 	node,

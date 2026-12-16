@@ -14,11 +14,11 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 const { EditorCore } = await import("@/core");
 const { useEditor } = await import("@/editor/use-editor");
 const { LocaleProvider } = await import("@/i18n/provider");
-const { MODEL3D_GROUPS, TEXT_GROUPS, TRANSFORM_GROUPS, getPropertiesConfig } = await import("./registry");
+const { MODEL3D_GROUPS, TEXT3D_GROUPS, TEXT_GROUPS, TRANSFORM_GROUPS, getPropertiesConfig } = await import("./registry");
 const { EFFECT_TARGET_ELEMENT_TYPES } = await import("@/effects");
 const { rowKeys } = await import("./components/element-params-tab");
 const { frameAlignShift } = await import("./components/frame-align");
-const { getBuiltInElementParams, model3dParams } = await import("@/params/registry");
+const { getBuiltInElementParams, model3dParams, text3dParams } = await import("@/params/registry");
 const { MODEL3D_ANIMATION_KEYS } = await import("./components/model-animation-section");
 const { PropertiesPanel } = await import("./index");
 
@@ -34,6 +34,8 @@ describe("grouped settings", () => {
 		// The 3D tab shows every 3D setting once: the model, the Camera, Light and Shadow sections, and the
 		// file's Animation section.
 		expect([...keysOf(MODEL3D_GROUPS), ...MODEL3D_ANIMATION_KEYS].sort()).toEqual(model3dParams.map((param) => param.key).sort());
+		// And that of a text every setting of text in 3D, but for its switch.
+		expect(["text3d.enabled", ...keysOf(TEXT3D_GROUPS)].sort()).toEqual(text3dParams.map((param) => param.key).sort());
 	});
 
 	test("every clip that can have effects shows them in an Effects tab, so one an agent added can be changed or removed", () => {
@@ -43,8 +45,8 @@ describe("grouped settings", () => {
 	});
 
 	test("a setting with a slider has a row of its own, so the slider is wide enough to drag", () => {
-		const squeezed = ([[TEXT_GROUPS, "text"], [TRANSFORM_GROUPS, "video"]] as const).flatMap(([groups, type]) => {
-			const params = getBuiltInElementParams({ type });
+		const squeezed = ([[TEXT_GROUPS, "text"], [TRANSFORM_GROUPS, "video"], [TEXT3D_GROUPS, "solid"]] as const).flatMap(([groups, type]) => {
+			const params = type === "solid" ? text3dParams : getBuiltInElementParams({ type });
 			return groups.flatMap((group) => group.rows)
 				.filter((row): row is readonly [string, string] => Array.isArray(row))
 				.flat()

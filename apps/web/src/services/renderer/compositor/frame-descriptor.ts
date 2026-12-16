@@ -26,6 +26,7 @@ import { ImageNode } from "../nodes/image-node";
 import { RootNode } from "../nodes/root-node";
 import { StickerNode } from "../nodes/sticker-node";
 import { renderTextToContext, TextNode } from "../nodes/text-node";
+import { loadedModelTools } from "@/model3d/graphics";
 import { VideoNode } from "../nodes/video-node";
 import { isTimedNode } from "../nodes/timed";
 import type { EffectPass } from "@/effects/types";
@@ -478,6 +479,24 @@ function collectTextNode({
 
 	const textureId = `${path}:text`;
 	const { outputWidth: width, outputHeight: height } = renderer;
+	const { solid } = node.resolved;
+	if (solid) {
+		// Text in 3D: as large as the canvas, as its letters can turn and come near.
+		const tools = loadedModelTools();
+		if (!tools) throw new Error("The 3D code is not loaded");
+		const key = JSON.stringify([width, height, renderer.width, renderer.height, node.resolved.transform, solid], (_key, value: unknown) => (value instanceof Map ? [...value] : value));
+		if (node.drawn?.key !== key) {
+			const canvas = tools.renderText3d({ id: node.params.id, state: solid, transform: node.resolved.transform, canvas: { width: renderer.width, height: renderer.height }, width, height });
+			node.drawn = { key, canvas, version: (node.drawn?.version ?? 0) + 1 };
+		}
+		textures.set(textureId, { kind: "external", id: textureId, source: node.drawn.canvas, width, height, version: node.drawn.version });
+		items.push({
+			type: "layer", textureId, opacity: node.resolved.opacity, blendMode: node.params.blendMode ?? "normal", mask: null,
+			transform: { centerX: width / 2, centerY: height / 2, width, height, rotationDegrees: 0, flipX: false, flipY: false },
+			effectPassGroups: framePasses(node.resolved.effectPasses, textures),
+		});
+		return;
+	}
 	// The texture covers only the part of the output the text can draw on. An effect pass (a blur, a
 	// glow) can reach past the text, so a text with effects keeps a texture the size of the output.
 	const hasEffects = node.resolved.effectPasses.some((group) => group.length > 0);

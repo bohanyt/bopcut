@@ -39,6 +39,7 @@ test.each([
 	);
 	host.tracks.main.elements = [video("lead", 0, 1), clip];
 	host.tracks.overlay = [{ id: "titles", name: "Titles", type: "text", hidden: false, elements: [title as ReturnType<typeof text>] }];
+	EditorCore.reset();
 	const editor = EditorCore.createRenderOnly();
 	const date = new Date(0);
 	editor.project.setActiveProject({ project: {

@@ -14,6 +14,7 @@ import { place3dAt } from "./place-at-time";
 import { readPlace3d } from "./place";
 import { addSceneClip, SCENE_CLIP_NAMES, withLights } from "./scene-clips";
 import { isSceneClip } from "./scene-roles";
+import { turned } from "./sight";
 import { fittedModelScale, unitsPerPixel } from "./units";
 
 registerDefaultGraphics();
@@ -259,6 +260,66 @@ describe("clips put in a 3D scene", () => {
 		expect(seen(cameraAt(own("Camera")!, 0), { ...position, z: place.z }, tall)[1]).toBeCloseTo(700, 0);
 	});
 
+});
+
+describe("text in 3D put in a 3D scene", () => {
+	const solid = (params: Params, animations?: Record<string, ReturnType<typeof keys>>) => withParams(text("title", 0, 4), { "text3d.enabled": true, ...params }, animations);
+	/** Where its own camera shows a spot of it (pixels from its middle, y down and z toward the viewer), on the flat canvas. */
+	function onFlat(clip: TimelineElement, [x, y, z]: number[]): [number, number] {
+		const [u, v] = seen(sceneCamera(clip.params, { position: { x: 0, y: 0 }, rotate: 0 }, 0), { x, y, z });
+		const { position, scaleX, rotate } = at(clip, 0);
+		const angle = (rotate * Math.PI) / 180;
+		return [position.x + scaleX * (u * Math.cos(angle) - v * Math.sin(angle)), position.y + scaleX * (u * Math.sin(angle) + v * Math.cos(angle))];
+	}
+	/** The same spot in the scene, as its camera shows it. */
+	function inScene(clip: TimelineElement, camera: SceneCamera, [x, y, z]: number[]): [number, number] {
+		const { position, scaleX, rotate, place } = at(clip, 0);
+		const [dx, dy, dz] = turned([x * scaleX, y * scaleX, z * scaleX], { rotate, rotateX: place.rotateX, rotateY: place.rotateY });
+		return seen(camera, { x: position.x + dx, y: position.y + dy, z: place.z + dz });
+	}
+	const spots = [[0, 0, 0], [200, -90, 30], [-250, 60, -30], [120, 110, 0]];
+	const expectSame = (one: [number, number], other: [number, number], by = 0.5) => expect(Math.hypot(one[0] - other[0], one[1] - other[1])).toBeLessThan(by);
+
+	test("on its own is seen from the same side: turned itself, with a camera that sees the canvas", () => {
+		const before = solid({ cameraOrbit: 35, cameraElevation: 20, cameraRoll: 12, "transform.rotate": 15 });
+		const { clip, own } = into(project([track("text", "a", before)]));
+		const after = clip("title");
+		const camera = cameraAt(own("Camera")!, 0);
+		expect([camera.orbit, camera.elevation, camera.roll]).toEqual([0, 0, 0]);
+		for (const spot of spots) expectSame(onFlat(before, spot), inScene(after, camera, spot));
+		expect(Object.keys(after.params).filter((key) => key.startsWith("camera"))).toEqual([]);
+		// Back on the canvas it is as it was, its turn in the picture as one number.
+		const again = clipsOf(outOf3dScene(into(project([track("text", "a", before)])).made, { canvas, isModel }))[0];
+		for (const spot of spots) expectSame(onFlat(before, spot), onFlat(again, spot));
+		expect(Object.keys(again.params).filter((key) => key.startsWith("transform.rotateX") || key.startsWith("transform.rotateY"))).toEqual([]);
+	});
+
+	test("next to a model is turned for the model's camera, which looks from the side", () => {
+		const before = solid({ cameraOrbit: -30, cameraElevation: 10, "transform.scaleX": 0.5, "transform.scaleY": 0.5 });
+		const { clip, own } = into(project([track("video", "b", model("hero", 0, 4, { cameraOrbit: 50, cameraElevation: 25 })), track("text", "a", before)]));
+		const camera = cameraAt(own("Camera")!, 0);
+		// Farther behind the model it is flatter: nearly the same spots.
+		for (const spot of spots) expectSame(onFlat(before, spot), inScene(clip("title"), camera, spot), 12);
+		expectSame(onFlat(before, spots[0]), inScene(clip("title"), camera, spots[0]));
+	});
+
+	test("that its camera goes around turns the other way, with the same keyframes", () => {
+		const before = solid({ cameraElevation: 0 }, { cameraOrbit: keys([0, -40], [2, 20]) });
+		const { clip, made } = into(project([track("text", "a", before)]));
+		const turns = (clip("title").animations?.["transform.rotateY"] as { keys: { time: number; value: number }[] }).keys;
+		expect(turns.map(({ time, value }) => [time, value])).toEqual([[t(0), 40], [t(2), -20]]);
+		expect(clip("title").animations?.cameraOrbit).toBeUndefined();
+		const back = clipsOf(outOf3dScene(made, { canvas, isModel }))[0];
+		expect((back.animations?.cameraOrbit as { keys: { value: number }[] }).keys.map(({ value }) => value)).toEqual([-40, 20]);
+	});
+
+	test("without a model gives the scene its light, which is brighter than a model's", () => {
+		const { own } = into(project([track("text", "a", solid({ lightColor: "#ffd0a0", lightX: -4 }))]));
+		expect(own("Light")?.params).toMatchObject({ lightIntensity: 3.5, lightColor: "#ffd0a0", "transform.positionX": Math.round((-4 / unit) * 100) / 100 });
+		expect(own("Ambient light")?.params).toMatchObject({ lightKind: "ambient", lightIntensity: 1.2 });
+		const { own: flat } = into(project([track("text", "a", text("title", 0, 4))]));
+		expect(flat("Light")).toBeUndefined();
+	});
 });
 
 describe("a 3D scene laid flat again", () => {

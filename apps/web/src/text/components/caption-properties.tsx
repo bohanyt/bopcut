@@ -20,6 +20,7 @@ import {
 	applyTextPreset,
 	createTextPreset,
 	deleteTextPreset,
+	is3dPreset,
 	type ListedTextPreset,
 	loadTextPresets,
 	saveTextPreset,
@@ -31,6 +32,7 @@ import {
 	setDefaultTextPreset,
 	useDefaultTextPresetName,
 } from "../default-preset";
+import { Solid3dBadge } from "@/text3d/components/solid-3d-badge";
 import { isLockedElement } from "@/timeline/lock";
 import { toastLockedClips } from "@/timeline/locked-toast";
 import { subtitleWrapWidth } from "@/subtitles/build-subtitle-text-element";
@@ -244,6 +246,7 @@ export function CaptionProperties({
 							>
 								{preset.name === defaultName && <Star className="size-3 fill-current" aria-hidden />}
 								<span className="truncate">{preset.name}</span>
+								{is3dPreset(preset) && <Solid3dBadge />}
 								{preset.animation && <Sparkles className="size-3 shrink-0" aria-hidden />}
 								{preset.name === defaultName && <span className="sr-only">{` ${t("text.defaultMark")}`}</span>}
 								{preset.animation && <span className="sr-only">{` ${t("text.withAnimation")}`}</span>}

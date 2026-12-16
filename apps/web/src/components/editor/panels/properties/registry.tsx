@@ -51,6 +51,11 @@ import { isSceneClip } from "@/space3d/scene-roles";
 import { SCENE_CLIP_ICONS, Scene3dSection } from "@/timeline/components/scene3d-tools";
 import { isShadedByOneLight, placeParams, SCENE_CLIP_PARAMS, sceneClipGroups, type Stands, withPlace } from "./scene3d-settings";
 import { Scene3dNote } from "./components/scene3d-note";
+import { TextPartsSection } from "@/text3d/components/text-parts-section";
+import { TEXT_3D_TAB, Text3dSection } from "@/text3d/components/text-3d-section";
+import { Text3dNotDrawnNote } from "@/text3d/components/not-drawn-note";
+import { is3dText } from "@/text3d/params";
+import { text3dParams } from "@/params/registry";
 import { DenoiseSection } from "@/editing/components/denoise-section";
 import { VoiceToolsSection } from "@/editing/components/voice-tools-section";
 
@@ -148,6 +153,35 @@ export const TEXT_GROUPS: ParamGroup[] = [
 		closedWhen: (values) => !values["caption.activeEnabled"] && !values["caption.reveal"],
 	},
 ];
+
+/** Of those, what text in 3D is drawn with. */
+export const TEXT_GROUPS_IN_3D: ParamGroup[] = [{
+	rows: TEXT_GROUPS[0].rows.map((row) => (Array.isArray(row) && row[0] === "textDecoration" ? "textCase" : row)),
+}];
+// The 3D tab of a text: its shape, colors and turn; then the rest as a 3D model has it, folded until it is in use.
+const folded = () => true;
+export const TEXT3D_GROUPS: ParamGroup[] = [
+	{
+		rows: [
+			"text3d.depth", "text3d.edge", ["text3d.sideColor", "text3d.edgeShape"], "text3d.shine", "text3d.metal",
+			"rotationX", "rotationY", "rotationZ", "modelScale",
+		],
+	},
+	{
+		titleKey: "params.modelShading",
+		rows: [
+			"modelShading", "flatAmbient", "flatDiffuse", "flatGain", "flatTint", "flatTintAmount",
+			"toonSteps", "toonSoftness", "toonShade", "toonHighlight", "toonOutline", "toonOutlineColor", "modelSoftEdge",
+		],
+		closedWhen: (values) => values.modelShading === "file" && !values.modelSoftEdge,
+	},
+	...MODEL3D_GROUPS.filter(({ titleKey }) => titleKey).map((group): ParamGroup => ({
+		...group,
+		closedWhen: group.titleKey === "properties.modelStage" ? (values) => values.modelShadow === "off" && values.modelBackground === "none" : folded,
+	})),
+];
+/** In a 3D scene the camera, the light, the shadow and the background are the scene's. */
+export const TEXT3D_IN_SCENE_GROUPS: ParamGroup[] = TEXT3D_GROUPS.filter((group) => !MODEL3D_GROUPS.some(({ titleKey }) => titleKey && titleKey === group.titleKey));
 
 export type TabContentProps = {
 	trackId: string;
@@ -326,7 +360,8 @@ function buildClipEffectsTab({
 	};
 }
 
-function buildTextTab({ element }: { element: TextElement }): PropertiesTabDef {
+function buildTextTab({ element, in3dScene }: { element: TextElement; in3dScene: boolean }): PropertiesTabDef {
+	const solid = is3dText(element);
 	return {
 		id: "text",
 		labelKey: "common.text",
@@ -335,9 +370,34 @@ function buildTextTab({ element }: { element: TextElement }): PropertiesTabDef {
 			<>
 				<ElementParamsTab element={element} trackId={trackId} groups={[{ rows: ["content"] }]} sectionKey="text-content" />
 				<TextOffCanvasHint element={element} />
+				{!element.caption && <Text3dSection element={element} trackId={trackId} />}
 				<CaptionProperties element={element} trackId={trackId} part="presets" />
-				<CaptionProperties element={element} trackId={trackId} part="words" />
-				<ElementParamsTab element={element} trackId={trackId} groups={TEXT_GROUPS} sectionKey="text" />
+				{/* A caption is never in 3D: timing the words would make it flat. */}
+				{!solid && <CaptionProperties element={element} trackId={trackId} part="words" />}
+				<ElementParamsTab element={element} trackId={trackId} groups={solid ? TEXT_GROUPS_IN_3D : TEXT_GROUPS} sectionKey="text" />
+				{solid && <Text3dNotDrawnNote in3dScene={in3dScene} />}
+			</>
+		),
+	};
+}
+
+/** The shape, look, turn, camera and light of text in 3D, and its words and letters. */
+function buildText3dTab({ element, in3dScene }: { element: TextElement; in3dScene: boolean }): PropertiesTabDef {
+	return {
+		id: TEXT_3D_TAB,
+		labelKey: "params.text3d",
+		icon: <OcShapesIcon size={16} />,
+		content: ({ trackId }) => (
+			<>
+				{in3dScene && <Scene3dNote id="modelNote" oneLight={isShadedByOneLight(element.params)} />}
+				<ElementParamsTab
+					element={element}
+					trackId={trackId}
+					groups={in3dScene ? TEXT3D_IN_SCENE_GROUPS : TEXT3D_GROUPS}
+					extraParams={text3dParams}
+					sectionKey="text3d"
+				/>
+				<TextPartsSection key={element.id} element={element} trackId={trackId} />
 			</>
 		),
 	};
@@ -380,11 +440,13 @@ function getTextConfig({
 	element: TextElement;
 	stands?: Stands;
 }): ElementPropertiesConfig {
+	const solid = is3dText(element);
 	return {
 		defaultTab: "text",
 		tabs: [
-			buildTextTab({ element }),
-			buildTransformTab({ element, stands }),
+			buildTextTab({ element, in3dScene: !!stands }),
+			...(solid ? [buildText3dTab({ element, in3dScene: !!stands })] : []),
+			buildTransformTab({ element, stands: stands && solid ? "solidText" : stands }),
 			buildAnimationTab({ element }),
 			buildClipEffectsTab({ element }),
 		],
