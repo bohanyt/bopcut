@@ -45,9 +45,9 @@ export function effectChangeText({ field, from, to }: ChangeRow, t: Translate): 
 	// The effect came or went. Its settings are named where they are not what it starts with.
 	const effect = effectNamed(field.slice("effects.".length), t);
 	if (to === null || to === undefined) return `${effect.label}: ${t("draftCard.deleted")}`;
-	const params = (to as { params?: Record<string, unknown> }).params ?? {};
+	const { params = {}, enabled } = to as { params?: Record<string, unknown>; enabled?: boolean };
 	const settings = Object.entries(params)
 		.filter(([key, value]) => effect.definition?.params.find((param) => param.key === key)?.default !== value)
 		.map(([key, value]) => `${effect.setting(key)} ${shown(value, t)}`);
-	return [`${effect.label}: ${t("draftCard.added")}`, ...settings].join(" · ");
+	return [`${effect.label}: ${t("draftCard.added")}`, ...(enabled === false ? [t("draftCard.value.off")] : []), ...settings].join(" · ");
 }

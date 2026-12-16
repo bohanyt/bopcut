@@ -14,7 +14,7 @@ import { buildAgentCaption, type AgentCaption } from "./captions";
 import { type SourceWord } from "@/media/words";
 import { buildDefaultMaskInstance, getMaskDefinition, registerDefaultMasks } from "@/masks";
 import type { Mask, MaskType } from "@/masks/types";
-import { type AgentEffect, agentEffectPath, applyAgentEffects } from "./effects";
+import { type AgentEffect, agentEffectPath, applyAgentEffects, checkNoEffectParams } from "./effects";
 import { buildConstantRetime } from "@/retime/presets";
 import { MAX_RETIME_RATE, MIN_RETIME_RATE } from "@/retime/rate";
 
@@ -152,6 +152,7 @@ export function buildAgentElement(args: {
 	let element = buildAgentElementOnly(args);
 	// Animation presets written as raw params are checked like `animate`.
 	checkPresetParams(element, args.e.params);
+	checkNoEffectParams(args.e.params, args.e.agent_id ?? args.e.name);
 	if (args.e.masks !== undefined) {
 		const size = args.media?.width && args.media.height ? { width: args.media.width, height: args.media.height } : undefined;
 		element.masks = buildAgentMasks(args.e, element.type, size);

@@ -1,3 +1,6 @@
+import type { Effect } from "@/effects/types";
+import { type EffectPair, nameEffectChannels, pairEffects } from "./effects";
+
 // Diff completed snapshots, not every drag frame.
 // Items cover every scene under the root timeline (compound clip contents included): `sceneId` +
 // `path` (compound clip ids from the root) say where an element is; `rootStart`/`rootEnd` say where
@@ -8,8 +11,8 @@ export type EditItem = {
 	sceneId: string; path: string[]; contentSceneId?: string;
 	startTime: number; duration: number; trimStart: number; trimEnd: number; rootStart?: number; rootEnd?: number;
 	params: Record<string, unknown>; animations: Record<string, unknown>;
-	/** The clip's own effects in order, each named by its type (by its id when there are several of one type). */
-	effects?: readonly { name: string; params: Record<string, unknown>; enabled: boolean }[];
+	/** The clip's own effects, in order (by reference). */
+	effects?: readonly Effect[];
 };
 export type EditSnapshot = { projectId: string; items: EditItem[] };
 /** `agentMade`: the item was made by an agent (it has an agentId); every element is logged either way. */
@@ -55,12 +58,9 @@ export function diffEdits(before: EditSnapshot | null, after: EditSnapshot, t = 
 		...(item.effects ? { effects: item.effects } : {}),
 	});
 	// An effect that came or went is one line with its settings; one that stayed has a line per setting.
-	const addEffects = (prev: EditItem, item: EditItem) => {
+	const addEffects = (prev: EditItem, item: EditItem, pairs: readonly EffectPair[]) => {
 		if (prev.effects === item.effects) return;
-		const was = new Map(prev.effects?.map((effect) => [effect.name, effect]));
-		const now = new Map(item.effects?.map((effect) => [effect.name, effect]));
-		for (const name of new Set([...was.keys(), ...now.keys()])) {
-			const [from, to] = [was.get(name), now.get(name)];
+		for (const { name, from, to } of pairs) {
 			if (!from || !to) {
 				add(item, "set", `effects.${name}`, from && { params: from.params, enabled: from.enabled }, to && { params: to.params, enabled: to.enabled });
 				continue;
@@ -69,8 +69,11 @@ export function diffEdits(before: EditSnapshot | null, after: EditSnapshot, t = 
 			add(item, "set", `effects.${name}.enabled`, from.enabled, to.enabled);
 		}
 		// Their order, when the ones on both sides are in another one.
-		const order = (effects: Map<string, unknown>, other: Map<string, unknown>) => [...effects.keys()].filter((name) => other.has(name));
-		if (JSON.stringify(order(was, now)) !== JSON.stringify(order(now, was))) add(item, "set", "effects", [...was.keys()], [...now.keys()]);
+		const order = (effects: readonly Effect[] = [], side: "from" | "to", both: boolean) =>
+			effects.flatMap(({ id }) => pairs.filter((pair) => pair[side]?.id === id && (!both || (pair.from && pair.to))).map(({ name }) => name));
+		if (order(prev.effects, "from", true).join() !== order(item.effects, "to", true).join()) {
+			add(item, "set", "effects", order(prev.effects, "from", false), order(item.effects, "to", false));
+		}
 	};
 	for (const item of gone.values()) {
 		if (!structural && wrapsMoved(item, beforeScenes, afterScenes, movedOut)) continue;
@@ -99,8 +102,10 @@ export function diffEdits(before: EditSnapshot | null, after: EditSnapshot, t = 
 		}
 		for (const key of new Set([...Object.keys(prev.params), ...Object.keys(item.params)])) add(item, "set", key, prev.params[key], item.params[key]);
 		add(item, "set", "caption", prev.caption, item.caption);
-		addEffects(prev, item);
-		for (const key of new Set([...Object.keys(prev.animations), ...Object.keys(item.animations)])) add(item, "set", `keyframes.${key}`, prev.animations[key], item.animations[key]);
+		const effects = prev.effects || item.effects ? pairEffects(prev.effects ?? [], item.effects ?? []) : [];
+		addEffects(prev, item, effects);
+		const [was, now] = [nameEffectChannels(prev.animations, effects, "from"), nameEffectChannels(item.animations, effects, "to")];
+		for (const key of new Set([...Object.keys(was), ...Object.keys(now)])) add(item, "set", `keyframes.${key}`, was[key], now[key]);
 		// A rename; a split naming the part it keeps "(left)" is the split, not a rename.
 		if (item.name !== `${prev.name} (left)`) add(item, "set", "name", prev.name, item.name);
 	}

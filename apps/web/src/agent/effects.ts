@@ -122,20 +122,40 @@ export function agentEffectPath(element: TimelineElement, path: string): string 
 	return buildEffectParamPath({ effectId: effect.id, paramKey: target.paramKey });
 }
 
-/** An effect in a list of changes: `name` is its type, or its id when the clip has several of that type. */
-export type NamedEffect = { name: string; type: string; params: ParamValues; enabled: boolean };
+/** Throws for an effect's setting sent in a clip's `params`, where nothing reads it. */
+export function checkNoEffectParams(params: Record<string, unknown> | undefined, label: string): void {
+	const key = Object.keys(params ?? {}).find((name) => name.startsWith("effects."));
+	if (key) throw new Error(`params.${key}: a clip's effects go in effects: [{type, params}] (${label})`);
+}
 
-/** A clip's effects and keyframe channels with each effect named as `agentEffectPath` reads it, so a change list can be sent back. */
-export function nameEffects<A>(element: TimelineElement, animations: Record<string, A>): { effects: NamedEffect[]; animations: Record<string, A> } {
-	const own = isVisualElement(element) ? element.effects ?? [] : [];
-	if (!own.length) return { effects: [], animations };
-	const names = new Map(own.map((effect) => [effect.id, own.filter(({ type }) => type === effect.type).length > 1 ? effect.id : effect.type]));
-	return {
-		effects: own.map(({ id, type, params, enabled }) => ({ name: names.get(id) ?? id, type, params, enabled })),
-		animations: Object.fromEntries(Object.entries(animations).map(([propertyPath, channel]) => {
-			const target = parseEffectParamPath({ propertyPath });
-			const name = target && names.get(target.effectId);
-			return [target && name ? buildEffectParamPath({ effectId: name, paramKey: target.paramKey }) : propertyPath, channel];
-		})),
-	};
+/** The effects of one clip before and after a change, paired: the same effect, or the only one of its type taken out and put in again. */
+export type EffectPair = { name: string; from?: Effect; to?: Effect };
+
+/**
+ * Pairs them for a list of changes, in the order they are now, those that went last. `name` is the type,
+ * which `agentEffectPath` reads too, or the id when the clip has or had several of that type.
+ */
+export function pairEffects(was: readonly Effect[], now: readonly Effect[]): EffectPair[] {
+	const pairs: Omit<EffectPair, "name">[] = now.map((to) => ({ to, from: was.find(({ id }) => id === to.id) }));
+	const gone = was.filter(({ id }) => !now.some((effect) => effect.id === id));
+	for (const from of gone) {
+		const open = pairs.filter((pair) => !pair.from && pair.to?.type === from.type);
+		if (open.length === 1 && gone.filter(({ type }) => type === from.type).length === 1) open[0].from = from;
+		else pairs.push({ from });
+	}
+	const several = (type: string) => [was, now].some((effects) => effects.filter((effect) => effect.type === type).length > 1);
+	return pairs.flatMap((pair) => {
+		const effect = pair.to ?? pair.from;
+		return effect ? [{ ...pair, name: several(effect.type) ? effect.id : effect.type }] : [];
+	});
+}
+
+/** Keyframe channels with each effect's id in their path replaced by its name in `pairs`. */
+export function nameEffectChannels(channels: Record<string, unknown>, pairs: readonly EffectPair[], side: "from" | "to"): Record<string, unknown> {
+	if (!pairs.length) return channels;
+	return Object.fromEntries(Object.entries(channels).map(([propertyPath, channel]) => {
+		const target = parseEffectParamPath({ propertyPath });
+		const name = target && pairs.find((pair) => pair[side]?.id === target.effectId)?.name;
+		return [target && name ? buildEffectParamPath({ effectId: name, paramKey: target.paramKey }) : propertyPath, channel];
+	}));
 }

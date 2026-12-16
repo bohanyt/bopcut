@@ -25,7 +25,7 @@ import { buildConstantRetime } from "@/retime/presets";
 import { type BuildContext, applyAgentKeyframes, cloneTracks, easeAgentKeyframe, placeAgentElement, upsertAgentKeyframe } from "./compound-content";
 import { type AgentMatch, type ElementHit, addressOf, getReachableScenes, getScenePaths, orderedTracks, resolveCompoundTarget, resolveMatch } from "./scene-graph";
 import { updateAgentCaption, type AgentCaption } from "./captions";
-import { type AgentEffect, type AgentEffectsMode, agentEffectPath, applyAgentEffects } from "./effects";
+import { type AgentEffect, type AgentEffectsMode, agentEffectPath, applyAgentEffects, checkNoEffectParams } from "./effects";
 import { reconcileCaptionEdit } from "@/text/caption";
 import { type SourceWord } from "@/media/words";
 import { reviewConflict } from "@/timeline/bookmarks/review";
@@ -582,7 +582,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				const { op: _op, track, agent_id, name, start, duration, trimStart, params, keyframes, group, main, overlay, audio, elements } = op;
 				checkAgentDuration({ agent_id, name, duration });
 				result.agentId = agent_id;
-				add(track ?? { name: "Compound clips" }, { agent_id, name, start, duration: duration as number, trimStart, params, keyframes, group, compound: { main, overlay, audio, elements } }, result);
+				add(track ?? { name: "Compound clips" }, { agent_id, name, start, duration: duration as number, trimStart, params, keyframes, group, compound: { main, overlay, audio, elements }, ...("effects" in op ? { effects: op.effects as AgentEffect[] } : {}) }, result);
 				finish.push(() => { result.compound = result.element; });
 				return;
 			}
@@ -663,6 +663,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 					} catch (error) {
 						throw new Error(`${message(error)} (${el.agentId ?? el.name})`);
 					}
+					checkNoEffectParams(op.params, el.agentId ?? el.name);
 					if (op.params) patch.params = { ...el.params, ...op.params };
 					if (op.name !== undefined) patch.name = op.name.trim();
 					if (op.caption && el.type !== "text") throw new Error(`caption can only update a text element (${el.agentId ?? el.name})`);

@@ -86,6 +86,7 @@ describe("effects in a set", () => {
 		["a new effect twice", { effects: [{ type: "glow" }, { type: "glow" }] }, "glow is listed twice"],
 		["nothing to merge", { effects: [] }, "effectsMode replace removes the clip's effects"],
 		["a mode without a list", { effectsMode: "replace" }, "effects must be a list"],
+		["a setting in the clip's params", { params: { "effects.blur.params.intensity": 60 } }, "a clip's effects go in effects: [{type, params}]"],
 		["an unknown mode", { effects: [{ type: "blur" }], effectsMode: "append" }, "unknown effectsMode append"],
 		["keys on an effect the clip does not have", { keyframes: [{ path: "effects.glow.params.radius", time: 0, value: 5 }] }, "the clip has no effect glow; its effects: blur b"],
 		["keys on a setting the effect does not have", { keyframes: [{ path: "effects.blur.params.radius", time: 0, value: 5 }] }, "blur has no param radius; keyframes work on intensity"],
@@ -156,9 +157,20 @@ describe("what agents and the person read", () => {
 	test("a change list names the effect and the setting, with from and to", () => {
 		const before = scenesWith({ effects: [blur("b"), glow("g")] });
 		const after = scenesWith({ effects: [{ ...glow("g"), enabled: false }, blur("b", 40), { id: "s", type: "sharpen", params: { intensity: 80, radius: 1 }, enabled: true }] });
-		expect(lines(before, after)).toEqual(["Blur · Intensity: 15 → 40", "Glow: On → Off", "Sharpen: Added · Intensity 80", "Effect order: Blur, Glow → Glow, Blur, Sharpen"]);
+		expect(lines(before, after)).toEqual(["Glow: On → Off", "Blur · Intensity: 15 → 40", "Sharpen: Added · Intensity 80", "Effect order: Blur, Glow → Glow, Blur, Sharpen"]);
 		expect(lines(after, scenesWith())).toContain("Sharpen: Deleted");
 		expect(lines(before, before)).toEqual([]);
+	});
+
+	test("an effect that stayed is not listed when another of its type comes or goes", () => {
+		const keys = { keyframes: [{ path: "effects.b.params.intensity", time: 1, value: 5 }] };
+		const one = compute(scenesWith({ effects: [blur("b")] }), [set(keys)]).scenes;
+		const two = compute(one, [set({ effects: [{ id: "b" }, { type: "blur", params: { intensity: 50 }, enabled: false }], effectsMode: "replace" })]).scenes;
+		expect(lines(one, two)).toEqual(["Effect: Added · Off · intensity 50"]);
+		expect(lines(two, one)).toEqual(["Effect: Deleted"]);
+		// Taken out and put in again with other settings, it is the same effect to a reader.
+		const again = compute(one, [set({ effects: [{ type: "blur", params: { intensity: 50 } }], effectsMode: "replace", keyframes: [{ path: "effects.blur.params.intensity", time: 1, value: 5 }] })]).scenes;
+		expect(lines(one, again)).toEqual(["Blur · Intensity: 15 → 50", "keyframes.effects.blur.params.intensity"]);
 	});
 
 	test("keyframes on an effect are listed under its type, and the path can be sent back", () => {
@@ -235,6 +247,8 @@ describe("a whole draft in the editor", () => {
 			{ op: "add", track: { name: "Boxes" }, element: { agent_id: "box-2", name: "Box 2", start: 0, effects: [{ type: "blur" }], compound: { elements: [{ agent_id: "in-2", name: "In", text: "In", start: 0, duration: 1, track: { name: "Text", type: "text" } }] } } },
 		]);
 		const errors = result?.results.map(({ error }) => error);
+		const compound = await apply([{ op: "compound", agent_id: "box-3", name: "Box 3", start: 0, effects: [{ type: "blur" }], elements: [{ agent_id: "in-3", name: "In", text: "In", start: 0, duration: 1, track: { name: "Text", type: "text" } }] }]);
+		expect(compound?.results[0].error).toContain("not compound: give them to the clips inside (box-3)");
 		expect(errors?.[0]).toContain("an adjustment layer is one effect: its settings go in params (layer)");
 		expect(errors?.[1]).toContain("a new clip's effects take only a type");
 		expect(errors?.[2]).toContain('unknown effect "nope"');
