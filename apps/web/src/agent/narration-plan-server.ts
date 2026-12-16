@@ -1,6 +1,7 @@
 import { parseSourceWords } from "@/media/words";
 import { MAX_NARRATION_WORDS } from "./narration-alignment";
 import { planNarration } from "./narration-plan";
+import { isRetimed } from "@/retime/curve";
 import { orderedTracks } from "./scene-graph";
 import { readReviewableProject } from "./transcript-view-server";
 
@@ -19,7 +20,7 @@ export async function readNarrationPlan({ projectId, clipId, mediaId, timeoutMs,
 		mediaIds: (scene) => {
 			check();
 			const clip = scene && orderedTracks(scene.tracks).flatMap((track) => [...track.elements]).find((item) => item.id === clipId);
-			if (clip?.type !== "audio" || clip.sourceType !== "upload" || (clip.retime?.rate ?? 1) !== 1) {
+			if (clip?.type !== "audio" || clip.sourceType !== "upload" || isRetimed(clip.retime)) {
 				throw new Error("Select one unretimed, uploaded audio clip in the saved root scene.");
 			}
 			oldId = clip.mediaId;

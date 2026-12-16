@@ -52,7 +52,7 @@ export async function freezeFrameAtPlayhead(editor: EditorCore, { seconds = DEFA
 	if (!session) return "failed";
 	try {
 		const clipSeconds = (at - clip.startTime) / TICKS_PER_SECOND;
-		const sourceSeconds = (clip.trimStart + getSourceTimeAtClipTime({ clipTime: clipSeconds * TICKS_PER_SECOND, retime: clip.retime })) / TICKS_PER_SECOND;
+		const sourceSeconds = (clip.trimStart + getSourceTimeAtClipTime({ clipTime: clipSeconds * TICKS_PER_SECOND, trimStart: clip.trimStart, retime: clip.retime })) / TICKS_PER_SECOND;
 		const png = await readFrameImage({ file: asset.file, time: sourceSeconds });
 		const name = stillFileName(clip.name, sourceSeconds);
 		const still = await editor.media.importFile({ session, file: new File([png], name, { type: "image/png" }), ratchetFps: false });

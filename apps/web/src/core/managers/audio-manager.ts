@@ -2,7 +2,7 @@ import { getBrowserTranslator } from "@/i18n/browser";
 import { toast } from "sonner";
 import { chosenAudioTrack } from "@/media/audio-track";
 import type { EditorCore } from "@/core";
-import { clampRetimeRate, shouldMaintainPitch } from "@/retime/rate";
+import { clampRetimeRate } from "@/retime/rate";
 import type { AudioClipSource, LibraryAudioRequest } from "@/media/audio";
 import { createAudioContext, fetchLibraryAudioClip, gatherAudioClips, resolvePitchSourceEnd } from "@/media/audio";
 import { buildAudioGainAutomation, hasAnimatedVolume } from "@/timeline/audio-state";
@@ -14,7 +14,7 @@ import { DYNAMICS_FX, dynamicsWorkletSource, readDynamics, type DynamicsFx } fro
 import { readSaturation, saturationWorkletSource } from "@/media/audio-saturation";
 import { collectElementsById, scenesDifferOnlyLive, tracksDifferOnlyLive } from "@/media/live-audio";
 import type { SceneTracks, TimelineElement, TScene } from "@/timeline/types";
-import { createPitchReader } from "@/retime";
+import { createSpeedReader, needsSpeedReader } from "@/retime";
 import { decodeAudioWindow, downmixToStereo, openAudioInput } from "@/media/audio-window";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { mediaSource } from "@/media/media-file";
@@ -460,8 +460,8 @@ export class AudioManager {
 			}
 
 			this.activeClipIds.add(clip.id);
-			const task = this.shouldPreservePitch({ clip })
-				? this.runPitchIterator({ clip, signal })
+			const task = needsSpeedReader(clip.retime)
+				? this.runSpeedIterator({ clip, signal })
 				: this.runClipIterator({ clip, signal });
 			void task.catch((error) => {
 				if (signal.aborted) return;
@@ -539,27 +539,25 @@ export class AudioManager {
 		}
 	}
 
-	private async runPitchIterator({ clip, signal }: {
+	/** A clip on a speed ramp, or with its pitch kept: its sound is made at its speed as the export makes it. */
+	private async runSpeedIterator({ clip, signal }: {
 		clip: AudioClipSource;
 		signal: AbortSignal;
 	}): Promise<void> {
 		const audioContext = this.audioContext;
 		if (!audioContext || signal.aborted) return;
 		const { sampleRate } = audioContext;
-		const rate = clampRetimeRate({ rate: clip.retime?.rate ?? 1 });
 		const firstFrame = Math.ceil(Math.max(0, this.editor.playback.getPlaybackTime() - clip.startTime) * sampleRate);
 		const endFrame = Math.ceil(clip.duration * sampleRate);
 		if (firstFrame >= endFrame) return;
 
 		const input = openAudioInput(clip.file);
 		try {
-			const read = createPitchReader({
+			const read = createSpeedReader({
+				clip: clip.timelineElement,
 				readWindow: (start, end) => decodeAudioWindow({ input, start, end, signal, track: clip.audioTrack }),
-				sourceStart: clip.trimStart,
-				...resolvePitchSourceEnd(clip.timelineElement, rate),
-				readStart: clip.trimStart + firstFrame / sampleRate * rate,
-				outputFrames: endFrame - firstFrame,
-				rate, sampleRate, signal,
+				...resolvePitchSourceEnd(clip.timelineElement),
+				firstFrame, endFrame, sampleRate, signal,
 			});
 			for (let frame = firstFrame; frame < endFrame; frame += sampleRate) {
 				const localTime = frame / sampleRate;
@@ -670,11 +668,6 @@ export class AudioManager {
 		}
 		this.inputs.clear();
 		this.sinks.clear();
-	}
-
-	private shouldPreservePitch({ clip }: { clip: AudioClipSource }): boolean {
-		const rate = clampRetimeRate({ rate: clip.retime?.rate ?? 1 });
-		return rate !== 1 && shouldMaintainPitch({ rate, maintainPitch: clip.retime?.maintainPitch });
 	}
 
 	private getAudioSink({ clip }: { clip: AudioClipSource }): Promise<AudioBufferSink | null> {

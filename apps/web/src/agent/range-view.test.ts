@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { speedCurve } from "@/retime";
 import { audio, fixture, scene, t, text } from "@/timeline/__tests__/compound-fixtures";
 import type { CompoundElement, LibraryAudioElement } from "@/timeline";
 import { mapPhrases, packTranscript, sourceTranscript, timelineTranscript, type TranscriptClip } from "./packed-transcript";
@@ -12,7 +13,7 @@ test("phrases split at half a second and retain both axes through a cut and reti
 		{ text: "word", start: 3, end: 3.5 },
 		{ text: "later", start: 4.5, end: 6 },
 		{ text: "outside", start: 6, end: 7 },
-	], 10, 12, 2, 2);
+	], 10, 12, 2, speedCurve({ retime: { rate: 2 }, trimStart: 2 }));
 	expect(results).toMatchObject([
 		{ start: 10, end: 10.75, sourceStart: 2, sourceEnd: 3.5, text: "edge word" },
 		{ start: 11.25, end: 12, sourceStart: 4.5, sourceEnd: 6, text: "later" },
@@ -158,7 +159,7 @@ test("word labels stay on their time anchors in two measured lanes with dots for
 	const words = mapPhrases([
 		{ start: 0, end: 1.08, text: "Partial" }, { start: 1.1, end: 1.15, text: "Second" },
 		{ start: 1.2, end: 1.3, text: "Crowded" }, { start: 4.9, end: 5.1, text: "Cut off" },
-	], 1, 5, 1, 1, false);
+	], 1, 5, 1, undefined, false);
 	drawRangeView(ctx, { from: 1, to: 5, rows: 1 }, {
 		title: "Words", words, frames: [], spans: [], peaks: new Float32Array(RANGE_BUCKETS),
 	});

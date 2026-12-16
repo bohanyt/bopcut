@@ -1,5 +1,5 @@
 import path from "node:path";
-import { getEffectiveRateAt } from "@/retime/resolve";
+import { clipSpeed } from "@/retime/curve";
 import { withToolScratch } from "@/retrieval/process";
 import type { TimelineElement, TScene } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
@@ -75,8 +75,8 @@ export async function planGapClosing({ root, scenes, media, directory, from, to,
 				if (changed.has(element.id)) return refuse("it already changes for another gap");
 				if ("locked" in element && element.locked) return refuse("it is locked");
 				if (element.type !== "video" && element.type !== "image") return;
-				const rate = element.type === "video" ? getEffectiveRateAt({ retime: element.retime }) : 1;
-				const source = Math.round(length * rate);
+				const speed = clipSpeed(element);
+				const source = Math.round(how === "extend" ? speed.sourceAt(element.duration + length) - speed.sourceAt(element.duration) : -speed.sourceAt(-length));
 				const op: SetOp = how === "extend"
 					? { op: "set", match: { id: element.id }, duration: exact(element.duration + length) }
 					: { op: "set", match: { id: element.id }, start: exact(element.startTime - length),
@@ -87,7 +87,7 @@ export async function planGapClosing({ root, scenes, media, directory, from, to,
 				}
 				const asset = assets.get(element.mediaId);
 				if (!asset) return refuse("its media file is not in the project");
-				const edge = (element.trimStart + (how === "extend" ? clip.to - origin : clip.from - origin) * rate) / TICKS_PER_SECOND;
+				const edge = (element.trimStart + speed.sourceAt(how === "extend" ? clip.to - origin : clip.from - origin)) / TICKS_PER_SECOND;
 				// A quarter second the clip already shows gives the typical change between its frames.
 				const [first, last] = how === "extend" ? [edge - 0.25, edge + source / TICKS_PER_SECOND] : [edge - source / TICKS_PER_SECOND - 0.05, edge + 0.25];
 				let frames: PictureFrame[];

@@ -1,10 +1,13 @@
 // Highlight review on the timeline: candidate windows of a long recording become notes with spans over
 // its clip, the person keeps, adjusts (moves the note or changes its duration) or deletes each, and the notes left
 // become a rough cut of that recording (pure helpers; scripts/highlights.ts reads and writes).
+import { speedCurve } from "@/retime/curve";
+import type { RetimeConfig } from "@/timeline/types";
+import { TICKS_PER_SECOND } from "@/wasm/ticks";
 import type { FootageWindow } from "./footage-index";
 
 /** A clip that plays a recording: timeline seconds and the seconds of the file it starts at. */
-export type HighlightClip = { start: number; duration: number; trimStart: number; rate: number };
+export type HighlightClip = { start: number; duration: number; trimStart: number; retime?: RetimeConfig };
 export type HighlightNote = { text: string; start: number; end: number };
 /** A note as stored (seconds): its start, its span, its text. */
 export type StoredNote = { time: number; duration?: number; note?: string };
@@ -13,15 +16,16 @@ export type StoredNote = { time: number; duration?: number; note?: string };
 export const HIGHLIGHT_PREFIX = "Highlight ";
 
 const round = (seconds: number) => Math.round(seconds * 1000) / 1000;
-const sourceToTimeline = (clip: HighlightClip, source: number) => clip.start + (source - clip.trimStart) / clip.rate;
-const timelineToSource = (clip: HighlightClip, time: number) => clip.trimStart + (time - clip.start) * clip.rate;
+const speedOf = ({ trimStart, retime }: HighlightClip) => speedCurve({ retime, trimStart, unit: TICKS_PER_SECOND });
+const sourceToTimeline = (clip: HighlightClip, source: number) => clip.start + speedOf(clip).clipAt(source - clip.trimStart);
+const timelineToSource = (clip: HighlightClip, time: number) => clip.trimStart + speedOf(clip).sourceAt(time - clip.start);
 
 /**
  * One note per window over the part of the recording the clip plays (windows outside it are left out,
  * a window across its edge is cut to it), ranked as the windows are.
  */
 export function highlightNotes(windows: readonly FootageWindow[], clip: HighlightClip): HighlightNote[] {
-	const from = clip.trimStart, to = clip.trimStart + clip.duration * clip.rate;
+	const from = clip.trimStart, to = timelineToSource(clip, clip.start + clip.duration);
 	const notes: HighlightNote[] = [];
 	for (const window of windows) {
 		const start = Math.max(window.start, from), end = Math.min(window.end, to);

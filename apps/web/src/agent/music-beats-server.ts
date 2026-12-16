@@ -7,6 +7,7 @@ import { stat } from "node:fs/promises";
 import { toolsFromEnv } from "@/retrieval/server";
 import { analyzeMusic, BEAT_SAMPLE_RATE, type MusicAnalysis, type MusicSection } from "@/sounds/beats";
 import type { TScene, TimelineElement } from "@/timeline";
+import { clipSpeed } from "@/retime/curve";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { fileInside } from "./inside";
 import { readReviewableProject } from "./transcript-view-server";
@@ -73,19 +74,19 @@ const r3 = (value: number) => Math.round(value * 1000) / 1000;
  */
 export function beatsOnTimeline(analysis: MusicAnalysis, clips: { element: TimelineElement; track: string }[]): ClipBeats[] {
 	return clips.map(({ element, track }) => {
-		const rate = ("retime" in element && element.retime?.rate) || 1;
+		const speed = clipSpeed(element, TICKS_PER_SECOND);
 		const start = element.startTime / TICKS_PER_SECOND;
 		const end = (element.startTime + element.duration) / TICKS_PER_SECOND;
 		const from = element.trimStart / TICKS_PER_SECOND;
-		const to = from + (element.duration / TICKS_PER_SECOND) * rate;
-		const place = (source: number) => r3(start + (source - from) / rate);
+		const to = from + speed.sourceAt(element.duration / TICKS_PER_SECOND);
+		const place = (source: number) => r3(start + speed.clipAt(source - from));
 		const inside = (times: number[]) => times.filter((time) => time >= from - 1e-6 && time < to - 1e-6).map(place);
 		const sections = analysis.sections.filter((section) => section.end > from && section.start < to).map((section) => ({
 			...section, start: place(Math.max(from, section.start)), end: place(Math.min(to, section.end)),
 		}));
 		return {
 			id: element.id, ...(element.agentId && { agentId: element.agentId }), track, start: r3(start), end: r3(end),
-			...(rate !== 1 && { rate }), beats: inside(analysis.beats), downbeats: inside(analysis.downbeats), sections,
+			...(speed.constant !== 1 && { rate: speed.constant ?? r3((to - from) / (end - start)) }), beats: inside(analysis.beats), downbeats: inside(analysis.downbeats), sections,
 		};
 	});
 }

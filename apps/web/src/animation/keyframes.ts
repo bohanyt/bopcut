@@ -1411,6 +1411,25 @@ export function shiftAnimationTimes({
 	return mapKeyTimes({ animations, time: (time) => (time + offset) as MediaTime, handle: (dt) => dt });
 }
 
+/**
+ * Every key moved to where `map` puts its clip time (a speed ramp that came, changed or went), with curve
+ * handles stretched as the clip is there: the keys stay on the same footage.
+ */
+export function mapAnimationTimes({
+	animations,
+	map,
+}: {
+	animations: ElementAnimations | undefined;
+	map: (time: number) => number;
+}): ElementAnimations | undefined {
+	if (!animations) return animations;
+	return mapKeyTimes({
+		animations,
+		time: (time) => roundMediaTime({ time: map(time) }),
+		handle: (dt, time) => roundMediaTime({ time: map(time + dt) - map(time) }),
+	});
+}
+
 function mapKeyTimes({
 	animations,
 	time: mapTime,
@@ -1418,7 +1437,8 @@ function mapKeyTimes({
 }: {
 	animations: ElementAnimations;
 	time: (time: MediaTime) => MediaTime;
-	handle: (dt: MediaTime) => MediaTime;
+	/** A curve handle's length, at a key's time. */
+	handle: (dt: MediaTime, time: MediaTime) => MediaTime;
 }): ElementAnimations | undefined {
 	const mapChannel = (channel: AnimationChannel | undefined): AnimationChannel | undefined => {
 		if (!channel) return channel;
@@ -1426,8 +1446,8 @@ function mapKeyTimes({
 			return normalizeScalarChannel({ channel: { ...channel, keys: channel.keys.map((key) => ({
 				...key,
 				time: mapTime(key.time),
-				...(key.leftHandle && { leftHandle: { ...key.leftHandle, dt: mapHandle(key.leftHandle.dt) } }),
-				...(key.rightHandle && { rightHandle: { ...key.rightHandle, dt: mapHandle(key.rightHandle.dt) } }),
+				...(key.leftHandle && { leftHandle: { ...key.leftHandle, dt: mapHandle(key.leftHandle.dt, key.time) } }),
+				...(key.rightHandle && { rightHandle: { ...key.rightHandle, dt: mapHandle(key.rightHandle.dt, key.time) } }),
 			})) } });
 		}
 		return normalizeDiscreteChannel({ channel: { ...channel, keys: channel.keys.map((key) => ({ ...key, time: mapTime(key.time) })) } });

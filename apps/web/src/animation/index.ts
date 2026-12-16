@@ -12,6 +12,7 @@ export {
 	getChannel,
 	removeElementKeyframe,
 	retimeElementKeyframes,
+	mapAnimationTimes,
 	scaleAnimationTimes,
 	shiftAnimationTimes,
 	setBindingComponentChannel,

@@ -2,6 +2,7 @@
 // An edit to that clip carries over to its captions in the same step, as for transition parts: a
 // moved clip takes them along, a trimmed one drops the words it no longer plays, a split one splits
 // them between its pieces, and a deleted one takes them with it (pure).
+import { clipSourceEnd, clipSpeed, sameRetime } from "@/retime";
 import type { CaptionWord } from "@/text/caption";
 import type { SceneTracks, TextElement, TimelineElement, TimelineTrack } from "@/timeline";
 import { followTransitionSources } from "@/timeline/transition-link";
@@ -11,10 +12,10 @@ import { mediaTime, TICKS_PER_SECOND } from "@/wasm";
 type Located = { element: TimelineElement; track: TimelineTrack };
 
 const tracksOf = (tracks: SceneTracks): TimelineTrack[] => [...tracks.overlay, tracks.main, ...tracks.audio];
-const rateOf = (element: TimelineElement) => ("retime" in element && element.retime?.rate) || 1;
+const retimeOf = (element: TimelineElement) => ("retime" in element ? element.retime : undefined);
 const endOf = (element: TimelineElement) => element.startTime + element.duration;
 /** The part of its file a clip plays, in ticks of the file. */
-const sourceSpan = (clip: TimelineElement) => ({ from: clip.trimStart, to: clip.trimStart + clip.duration * rateOf(clip) });
+const sourceSpan = (clip: TimelineElement) => ({ from: clip.trimStart, to: clipSourceEnd(clip) });
 const mediaOf = (element: TimelineElement) => ("mediaId" in element ? element.mediaId : undefined);
 
 function indexById(tracks: SceneTracks): Map<string, Located> {
@@ -86,7 +87,7 @@ export function followCaptionSources({ before, after }: { before: SceneTracks; a
 			continue;
 		}
 		const unchanged = successors.length === 1 && successors[0].id === clip.id && successors[0].startTime === clip.startTime
-			&& successors[0].duration === clip.duration && successors[0].trimStart === clip.trimStart && rateOf(successors[0]) === rateOf(clip);
+			&& successors[0].duration === clip.duration && successors[0].trimStart === clip.trimStart && sameRetime(retimeOf(successors[0]), retimeOf(clip));
 		if (unchanged) continue;
 		replaced.set(caption.id, follow({ caption, clip, successors }));
 	}
@@ -102,8 +103,9 @@ export function followCaptionSources({ before, after }: { before: SceneTracks; a
 function follow({ caption, clip, successors }: { caption: TextElement & { captionOf: string }; clip: TimelineElement; successors: TimelineElement[] }): TimelineElement[] {
 	if (successors.length === 0) return [];
 	// Timeline ticks of the caption, to ticks of the clip's file (as the clip played it before the edit), and back through a successor.
-	const toSource = (time: number) => clip.trimStart + (time - clip.startTime) * rateOf(clip);
-	const toTimeline = (piece: TimelineElement, source: number) => piece.startTime + (source - piece.trimStart) / rateOf(piece);
+	const speed = clipSpeed(clip);
+	const toSource = (time: number) => clip.trimStart + speed.sourceAt(time - clip.startTime);
+	const toTimeline = (piece: TimelineElement, source: number) => piece.startTime + clipSpeed(piece).clipAt(source - piece.trimStart);
 	const holder = (source: number) => successors.find((piece) => {
 		const { from, to } = sourceSpan(piece);
 		return source >= from && source < to;
@@ -117,7 +119,7 @@ function follow({ caption, clip, successors }: { caption: TextElement & { captio
 
 	// The clip only moved (or opened up): the caption moves by as much and keeps its keys.
 	const only = successors.length === 1 ? successors[0] : undefined;
-	if (only && rateOf(only) === rateOf(clip) && sourceSpan(only).from <= sourceSpan(clip).from && sourceSpan(only).to >= sourceSpan(clip).to) {
+	if (only && sameRetime(retimeOf(only), retimeOf(clip)) && sourceSpan(only).from <= sourceSpan(clip).from && sourceSpan(only).to >= sourceSpan(clip).to) {
 		const shift = toTimeline(only, toSource(caption.startTime)) - caption.startTime;
 		return [{ ...caption, startTime: ticks(caption.startTime + shift), captionOf: only.id }];
 	}

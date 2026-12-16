@@ -9,6 +9,7 @@ import * as audioWindow from "@/media/audio-window";
 import { createBlockMastering } from "@/media/audio-mastering";
 import { createStereoSampler } from "@/media/audio-resample";
 import { createPitchReader } from "@/retime/audio-stretch";
+import { speedCurve } from "@/retime/curve";
 import { buildAudioGainAutomation } from "@/timeline/audio-state";
 import { buildCompoundFromElements } from "@/timeline/compound";
 import { findCompound, getHost, scene, t } from "@/timeline/__tests__/compound-fixtures";
@@ -381,7 +382,7 @@ test("pitch processing keeps the same samples across block boundaries and reads 
 		expect(end - start).toBeLessThan(1.01);
 		return sliceAudioWindow(source, start, end);
 	};
-	const options = { readWindow, sourceStart: 0, sourceEnd: 2, rate: 1.5, sampleRate };
+	const options = { readWindow, sourceStart: 0, sourceEnd: 2, speed: speedCurve({ retime: { rate: 1.5 }, trimStart: 0 }), sampleRate };
 	const split = createPitchReader(options);
 	const before = await split(4999);
 	const after = await split(3001);
@@ -455,7 +456,7 @@ test.each([44_100, 48_000])("pitch retiming ignores loud samples outside a fract
 	data.fill(-1, Math.ceil(end * nativeRate));
 	const read = createPitchReader({
 		readWindow: async (from, to) => sliceAudioWindow(source, from, to),
-		sourceStart: start, sourceEnd: end, rate: 2, sampleRate: targetRate,
+		sourceStart: start, sourceEnd: end, speed: speedCurve({ retime: { rate: 2 }, trimStart: 0 }), sampleRate: targetRate,
 	});
 	const result = await read(targetRate / 4);
 	expect(result.getChannelData(0).every((sample) => sample === 0)).toBe(true);

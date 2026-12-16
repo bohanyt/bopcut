@@ -50,6 +50,6 @@ export function freezePoint({ op, clip, fps }: { op: FreezeOp; clip: VideoElemen
 	const at = Math.round(Math.round((op.at * TICKS_PER_SECOND) / frame) * frame) as MediaTime;
 	if (at < clip.startTime || at >= clip.startTime + clip.duration) throw new Error("freeze: at is not inside the clip");
 	const duration = Math.round(Math.max(1, Math.round((seconds * TICKS_PER_SECOND) / frame)) * frame) as MediaTime;
-	const sourceSeconds = (clip.trimStart + getSourceTimeAtClipTime({ clipTime: at - clip.startTime, retime: clip.retime })) / TICKS_PER_SECOND;
+	const sourceSeconds = (clip.trimStart + getSourceTimeAtClipTime({ clipTime: at - clip.startTime, trimStart: clip.trimStart, retime: clip.retime })) / TICKS_PER_SECOND;
 	return { at, duration, sourceSeconds };
 }

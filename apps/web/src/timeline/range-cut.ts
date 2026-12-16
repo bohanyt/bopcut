@@ -2,6 +2,7 @@
 // moves up to close the gap (pure).
 import type { Bookmark, SceneTracks, TimelineElement } from "@/timeline";
 import { isContinuationType } from "./transition-types";
+import { clipSourceEnd } from "@/retime/curve";
 import type { MediaTime } from "@/wasm";
 import { splitElementAt } from "@/timeline/split";
 import { isLockedElement } from "@/timeline/lock";
@@ -163,8 +164,7 @@ function continueHeldParts({ tracks, original, held, start, removed }: {
 				return [];
 			}
 			if (next) return [next];
-			const rate = ("retime" in before && before.retime?.rate) || 1;
-			const from = Math.round(before.trimStart + before.duration * rate);
+			const from = Math.round(clipSourceEnd(before));
 			const back = part.trimStart - from;
 			if (back === 0 && part.transitionFrom === before.id) return [part];
 			return [{ ...part, trimStart: from as MediaTime, trimEnd: Math.max(0, part.trimEnd + back) as MediaTime, transitionFrom: before.id }];

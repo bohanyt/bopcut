@@ -52,8 +52,8 @@ export function storedTimelineWords(root: TScene, scenes: TScene[], media: reado
 	for (const { clip, words: list } of lists) {
 		const stored = parsedWords(list);
 		if (!stored) return null;
-		const sourceEnd = clip.sourceStart + (clip.end - clip.start) * clip.rate;
-		for (const word of mapPhrases(ownedWords(stored, clip.sourceStart, sourceEnd), clip.start, clip.end, clip.sourceStart, clip.rate, false))
+		const sourceEnd = clip.sourceStart + clip.speed.sourceAt(clip.end - clip.start);
+		for (const word of mapPhrases(ownedWords(stored, clip.sourceStart, sourceEnd), clip.start, clip.end, clip.sourceStart, clip.speed, false))
 			words.push({ text: word.text, start: word.start, end: word.end });
 	}
 	words.sort((a, b) => a.start - b.start || a.end - b.end);

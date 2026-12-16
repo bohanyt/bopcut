@@ -9,6 +9,7 @@
 import type { ElementRef, RetimeConfig, SceneTracks, TimelineElement, TimelineTrack } from "@/timeline";
 import type { CurveHandle, ScalarAnimationKey, ScalarChannel } from "@/animation/types";
 import { scaleAnimationTimes } from "@/animation/keyframes";
+import { clipSourceEnd, clipSpeed, sameRetime, speedCurve } from "@/retime";
 import { resolveAnimationPathValueAtTime } from "@/animation/resolve";
 import { getNormalizedCubicBezierForScalarSegment } from "@/animation/curve-bridge";
 import { applyElementUpdates, type ElementUpdate } from "@/timeline/update-pipeline";
@@ -76,10 +77,10 @@ function outgoingOf({ part, into, byId }: { part: TimelineElement; into: Located
 	if (part.transitionFrom !== undefined) return byId.get(part.transitionFrom);
 	if (!isContinuation(part)) return undefined;
 	const cut = into.element.startTime;
-	const atCut = part.trimStart - (part.startTime - cut) * rateOf(part);
+	const atCut = part.trimStart + clipSpeed(part).sourceAt(cut - part.startTime);
 	const element = into.track.elements.find((candidate) => candidate.id !== part.id && candidate.id !== into.element.id
 		&& showsSameContent(candidate, part) && Math.abs(endOf(candidate) - cut) <= CUT_SLACK
-		&& Math.abs(sourceEndOf(candidate) - atCut) <= 2);
+		&& Math.abs(clipSourceEnd(candidate) - atCut) <= 2);
 	return element && { element, track: into.track };
 }
 
@@ -163,13 +164,11 @@ export function transitionPartsOf({ tracks, elementId }: { tracks: SceneTracks; 
 	return parts;
 }
 
-const rateOf = (element: TimelineElement) => ("retime" in element && element.retime?.rate) || 1;
+const retimeOf = (element: TimelineElement) => ("retime" in element ? element.retime : undefined);
 const endOf = (element: TimelineElement) => element.startTime + element.duration;
-/** Where in its footage the clip ends (source ticks). */
-const sourceEndOf = (element: TimelineElement) => element.trimStart + element.duration * rateOf(element);
 /** Whether an edit left the element's place, length, trim and speed as they were. */
 const sameSpan = (a: TimelineElement, b: TimelineElement) => a.startTime === b.startTime && a.duration === b.duration
-	&& a.trimStart === b.trimStart && a.trimEnd === b.trimEnd && rateOf(a) === rateOf(b);
+	&& a.trimStart === b.trimStart && a.trimEnd === b.trimEnd && sameRetime(retimeOf(a), retimeOf(b));
 
 /**
  * How a transition moves: evenly, slow at both ends (the editor's Even and Smooth), or another curve
@@ -288,11 +287,11 @@ export function clipBeforeCut({ track, element, frameTicks }: { track: TimelineT
 
 /** The footage a clip has past its end, in timeline ticks at its speed. A picture or a shape never runs out. */
 export function footageAfterEnd(element: TimelineElement): number {
-	const rate = rateOf(element);
+	const end = clipSourceEnd(element);
 	const after = element.sourceDuration !== undefined
-		? element.sourceDuration - element.trimStart - element.duration * rate
+		? element.sourceDuration - end
 		: element.type === "video" || element.type === "audio" ? element.trimEnd : Number.POSITIVE_INFINITY;
-	return Math.max(0, after) / rate;
+	return speedCurve({ retime: retimeOf(element), trimStart: end }).clipAt(Math.max(0, after));
 }
 
 /**
@@ -338,7 +337,7 @@ export const showsSameContent = (a: TimelineElement, b: TimelineElement) => show
 function continues({ source, piece }: { source: TimelineElement; piece: TimelineElement }): boolean {
 	if (shownBy(source) !== shownBy(piece)) return false;
 	const from = source.trimStart;
-	const to = source.trimStart + source.duration * rateOf(source);
+	const to = clipSourceEnd(source);
 	// Splits round the source point to a tick.
 	return piece.trimStart >= from - 2 && piece.trimStart < to;
 }
@@ -434,7 +433,7 @@ export function followTransitionSources({ before, after }: { before: SceneTracks
 		for (const piece of pieces) {
 			if (Math.abs(piece.startTime - boundary) <= 1) boundary = endOf(piece);
 		}
-		const rate = rateOf(part);
+		const speed = clipSpeed(part);
 		// Moved before the start of the timeline: the part loses what would be before it.
 		const cut = Math.max(0, -(part.startTime + shift));
 		const start = part.startTime + cut + shift;
@@ -447,14 +446,14 @@ export function followTransitionSources({ before, after }: { before: SceneTracks
 		const ticks = (value: number) => mediaTime({ ticks: Math.round(value) });
 		if (cut > 0) {
 			updates.push({ ...ref, patch: {
-				startTime: ticks(part.startTime + cut), duration: ticks(part.duration - cut), trimStart: ticks(part.trimStart + cut * rate),
+				startTime: ticks(part.startTime + cut), duration: ticks(part.duration - cut), trimStart: ticks(part.trimStart + speed.sourceAt(cut)),
 			} });
 		}
 		if (shift !== 0) updates.push({ ...ref, patch: { startTime: ticks(start) } });
 		const duration = end - start;
 		const length = part.duration - cut;
 		updates.push({ ...ref, patch: {
-			...(duration < length ? { duration: ticks(duration), trimEnd: ticks(part.trimEnd + (length - duration) * rate) } : {}),
+			...(duration < length ? { duration: ticks(duration), trimEnd: ticks(part.trimEnd + speed.sourceAt(part.duration) - speed.sourceAt(cut + duration)) } : {}),
 			transitionOf: clip.id,
 		} });
 	}
@@ -546,20 +545,20 @@ function startedFromClipEnd({ part, clip, before, partBefore }: {
  * starts from how the clip now looks as it ends (`startedFromClipEnd`).
  */
 function continued({ part, clip, before, partBefore }: GoOn & { part: TimelineElement }): TimelineElement | null {
-	const rate = rateOf(clip);
+	const retime = retimeOf(clip);
 	// How much later on the timeline the part started than a continuation from the clip's end would
 	// (none for a part the op made at an exact cut), kept as it was.
-	const lead = partBefore.startTime - endOf(before) - (partBefore.trimStart - sourceEndOf(before)) / rateOf(before);
-	const trimStart = Math.round(sourceEndOf(clip) + (part.startTime - endOf(clip) - lead) * rate);
-	const total = clip.sourceDuration ?? (clip.type === "video" || clip.type === "audio" ? sourceEndOf(clip) + clip.trimEnd : undefined);
-	const duration = total === undefined ? part.duration : Math.min(part.duration, Math.floor((total - trimStart) / rate));
+	const lead = partBefore.startTime - before.startTime - clipSpeed(before).clipAt(partBefore.trimStart - before.trimStart);
+	const trimStart = Math.round(clip.trimStart + clipSpeed(clip).sourceAt(part.startTime - clip.startTime - lead));
+	const speed = speedCurve({ retime, trimStart });
+	const total = clip.sourceDuration ?? (clip.type === "video" || clip.type === "audio" ? clipSourceEnd(clip) + clip.trimEnd : undefined);
+	const duration = total === undefined ? part.duration : Math.min(part.duration, Math.floor(speed.clipAt(total - trimStart)));
 	if (duration <= 0) return null;
-	const trimEnd = total === undefined ? part.trimEnd : Math.max(0, Math.round(total - trimStart - duration * rate));
+	const trimEnd = total === undefined ? part.trimEnd : Math.max(0, Math.round(total - trimStart - speed.sourceAt(duration)));
 	const started = startedFromClipEnd({ part, clip, before, partBefore });
-	if (trimStart === part.trimStart && duration === part.duration && trimEnd === part.trimEnd && rate === rateOf(part)
+	if (trimStart === part.trimStart && duration === part.duration && trimEnd === part.trimEnd && sameRetime(retime, retimeOf(part))
 		&& part.transitionFrom === clip.id && started.params === part.params && started.animations === part.animations) return part;
 	const { retime: _retime, ...rest } = part as TimelineElement & { retime?: RetimeConfig };
-	const retime = (clip as { retime?: RetimeConfig }).retime;
 	const factor = duration / part.duration;
 	const fadeOut = started.params?.fadeOut;
 	return {

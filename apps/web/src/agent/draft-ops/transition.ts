@@ -17,6 +17,7 @@ import {
 	type MixSettings, type MixType, SLIDE_IN, TRANSITION_TYPES, type TransitionType, writeMixCurve,
 } from "@/timeline/transition-types";
 import { generateUUID } from "@/utils/id";
+import { clipSpeed } from "@/retime/curve";
 import { TICKS_PER_SECOND, type MediaTime } from "@/wasm";
 
 export { TRANSITION_TYPES, type TransitionType };
@@ -109,8 +110,8 @@ export function transitionOp(ctx: DraftContext, op: OpOf<"transition">, result: 
 		// its footage after its end.
 		const previous = clipBeforeCut({ track: lane, element: incoming, frameTicks });
 		if (!previous) throw new Error("transition: no clip ends where this one starts on its track");
-		const rate = (previous as { retime?: { rate?: number } }).retime?.rate ?? 1;
-		const playedSource = previous.duration * rate;
+		const speed = clipSpeed(previous);
+		const playedSource = speed.sourceAt(previous.duration);
 		duration = Math.min(duration, wholeFrames(footageAfterEnd(previous)));
 		if (duration < 2 * frameTicks) throw new Error(`transition: ${previous.name} has no footage after its end to continue (use flash or dip)`);
 		shortened = duration < asked;
@@ -149,7 +150,7 @@ export function transitionOp(ctx: DraftContext, op: OpOf<"transition">, result: 
 			startTime: cut as MediaTime,
 			duration: Math.round(duration) as MediaTime,
 			trimStart: Math.round(previous.trimStart + playedSource) as MediaTime,
-			trimEnd: Math.max(0, Math.round(previous.trimEnd - duration * rate)) as MediaTime,
+			trimEnd: Math.max(0, Math.round(previous.trimEnd - (speed.sourceAt(previous.duration + duration) - playedSource))) as MediaTime,
 			params: {
 				// A setting of a mixed kind the clip before carried (copied from a part) is not this part's.
 				...withoutMixParams(previous.params), ...ended,

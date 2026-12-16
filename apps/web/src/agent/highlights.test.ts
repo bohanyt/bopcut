@@ -7,7 +7,7 @@ const window = (start: number, end: number, score = 1): FootageWindow => ({
 	start, end, score, reasons: ["scene ×1"], signals: [{ kind: "scene", time: start + 2, strength: 0.9, detail: "cut, score 0.90" }, { kind: "silent-visual", time: start + 2, strength: 1, detail: "quiet within 2 s" }],
 });
 // The recording plays from 30 s of the file, at 200 s on the timeline, for 100 s at double speed (200 s of the file).
-const clip = { start: 200, duration: 100, trimStart: 30, rate: 2 };
+const clip = { start: 200, duration: 100, trimStart: 30, retime: { rate: 2 } };
 
 describe("highlight review on the timeline", () => {
 	test("each window over the clip becomes a note on the timeline, in rank order; windows outside the clip are left out", () => {

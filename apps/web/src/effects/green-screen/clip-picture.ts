@@ -71,7 +71,7 @@ export async function clipPicture({ editor, clip, at, maxWidth }: {
 	if (!file) throw new Error("The clip's media is not loaded");
 	const clipTime = Math.min(Math.max(0, at - clip.startTime), Math.max(0, clip.duration - 1));
 	const seconds = clip.type === "video"
-		? (clip.trimStart + getSourceTimeAtClipTime({ clipTime, retime: clip.retime })) / TICKS_PER_SECOND
+		? (clip.trimStart + getSourceTimeAtClipTime({ clipTime, trimStart: clip.trimStart, retime: clip.retime })) / TICKS_PER_SECOND
 		: 0;
 	return readPicture({ file, type: clip.type, seconds, maxWidth });
 }

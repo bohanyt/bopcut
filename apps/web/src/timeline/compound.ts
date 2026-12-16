@@ -263,7 +263,7 @@ export function clipElementToRange<T extends TimelineElement>({
 
 	const retime = isRetimableElement(element) ? element.retime : undefined;
 	const sourceSpan = (clipTime: number) =>
-		roundMediaTime({ time: getSourceSpanAtClipTime({ clipTime, retime }) });
+		roundMediaTime({ time: getSourceSpanAtClipTime({ clipTime, trimStart: element.trimStart, retime }) });
 	const totalSourceSpan = sourceSpan(element.duration);
 	const cutLeft = (start - element.startTime) as MediaTime;
 	const keptDuration = (end - start) as MediaTime;

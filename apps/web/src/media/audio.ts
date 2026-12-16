@@ -19,6 +19,7 @@ import { doesElementHaveEnabledAudio, isSourceAudioEnabled } from "@/timeline/au
 import { canElementHaveAudio, hasMediaId } from "@/timeline/element-utils";
 import { isTrackSilent } from "@/timeline/track-capabilities";
 import { mediaSupportsAudio } from "@/media/media-utils";
+import { clipSpeed } from "@/retime/curve";
 import { TICKS_PER_SECOND } from "@/wasm";
 import {
 	computeRmsBuckets,
@@ -199,11 +200,11 @@ export function timelineHasSoundSource({
  */
 const STORED_CUT_DRIFT = TICKS_PER_SECOND / 1000;
 
-export function resolvePitchSourceEnd(element: AudioCapableElement, rate: number): {
+export function resolvePitchSourceEnd(element: AudioCapableElement): {
 	sourceEnd: number;
 	boundSourceEnd?: boolean;
 } {
-	const sourceSpan = element.duration * rate;
+	const sourceSpan = clipSpeed(element).sourceAt(element.duration);
 	const projectedEnd = (element.trimStart + sourceSpan) / TICKS_PER_SECOND;
 	if (element.sourceDuration !== undefined) {
 		const storedEnd = element.sourceDuration - element.trimEnd;

@@ -1,7 +1,7 @@
 // Replacing the file a clip shows (or plays) and keeping the clip: its place, length, trim, speed,
 // keyframes, effects and settings stay; only the source changes, and the trim moves only when the new
 // file is too short for it.
-import { getSourceSpanAtClipTime, getTimelineDurationForSourceSpan } from "@/retime";
+import { getSourceSpanAtClipTime, getTimelineDurationForSourceSpan, shiftRetime } from "@/retime";
 import type { FrameRate } from "opencut-wasm";
 import { type MediaTime, TICKS_PER_SECOND, mediaTime, mediaTimeFromSeconds, roundFrameTicks, roundMediaTime } from "@/wasm";
 import { isLockedElement } from "./lock";
@@ -47,18 +47,21 @@ export function replaceClipMedia<T extends MediaClip>(element: T, media: Replace
 	// The part of the source the clip plays now, in source ticks.
 	const span = element.sourceDuration !== undefined
 		? Math.max(0, element.sourceDuration - element.trimStart - element.trimEnd)
-		: getSourceSpanAtClipTime({ clipTime: element.duration, retime });
+		: getSourceSpanAtClipTime({ clipTime: element.duration, trimStart: element.trimStart, retime });
 	const next = { ...element, mediaId: media.id, sourceDuration: source } as T;
 	if (element.trimStart + span <= source) {
 		return { element: { ...next, trimEnd: mediaTime({ ticks: Math.round(source - element.trimStart - span) }) }, fit: "kept" };
 	}
+	// The trim moves: a speed ramp moves with it, so the clip plays as before.
+	const moved = (trimStart: number) => (retime ? { retime: shiftRetime(retime, trimStart - element.trimStart) } : {});
 	if (span <= source) {
-		return { element: { ...next, trimStart: mediaTime({ ticks: Math.round(source - span) }), trimEnd: mediaTime({ ticks: 0 }) }, fit: "moved-trim" };
+		return { element: { ...next, ...moved(Math.round(source - span)), trimStart: mediaTime({ ticks: Math.round(source - span) }), trimEnd: mediaTime({ ticks: 0 }) }, fit: "moved-trim" };
 	}
-	const duration = floorToFrame(getTimelineDurationForSourceSpan({ sourceSpan: source, retime }), fps);
-	const trimEnd = Math.max(0, Math.round(source - getSourceSpanAtClipTime({ clipTime: duration, retime })));
+	const speed = { trimStart: 0, retime: shiftRetime(retime, -element.trimStart) };
+	const duration = floorToFrame(getTimelineDurationForSourceSpan({ sourceSpan: source, ...speed }), fps);
+	const trimEnd = Math.max(0, Math.round(source - getSourceSpanAtClipTime({ clipTime: duration, ...speed })));
 	return {
-		element: { ...next, trimStart: mediaTime({ ticks: 0 }), trimEnd: mediaTime({ ticks: trimEnd }), duration: roundMediaTime({ time: duration }) as MediaTime },
+		element: { ...next, ...moved(0), trimStart: mediaTime({ ticks: 0 }), trimEnd: mediaTime({ ticks: trimEnd }), duration: roundMediaTime({ time: duration }) as MediaTime },
 		fit: "shortened",
 	};
 }

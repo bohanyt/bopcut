@@ -7,6 +7,7 @@ import { getReachableScenes, resolveMatch } from "../scene-graph";
 import { parseSourceWords } from "@/media/words";
 import type { TimelineElement } from "@/timeline";
 import { isMediaClip, replaceMediaInScenes } from "@/timeline/replace-media";
+import { clipSpeed } from "@/retime/curve";
 import { TICKS_PER_SECOND } from "@/wasm";
 
 const seconds = (ticks: number) => ticks / TICKS_PER_SECOND;
@@ -104,14 +105,14 @@ export function motionOp(ctx: DraftContext, op: OpOf<"motion">, result: any): vo
 		if ("error" in heard) throw new Error(`motion voice: ${heard.error}`);
 		const character = find(match);
 		if (heard.hit.sceneId !== character.sceneId) throw new Error("motion voice: the voice clip must be in the character's scene");
-		const clip = heard.hit.element as TimelineElement & { mediaId?: unknown; retime?: { rate?: number } };
+		const clip = heard.hit.element as TimelineElement & { mediaId?: unknown };
 		const spoken = wordsFor(clip.mediaId);
 		if (!spoken?.length) throw new Error("motion voice: the voice clip's media has no words (send a words op, or get its words first)");
-		const rate = clip.retime?.rate ?? 1;
+		const speed = clipSpeed(clip, TICKS_PER_SECOND);
 		const clipStart = seconds(clip.startTime);
 		const clipEnd = clipStart + seconds(clip.duration);
 		// Source seconds to the timeline, then relative to the character's clip; words cut off by the voice clip are left out.
-		const onTimeline = (source: number) => clipStart + (source - seconds(clip.trimStart)) / rate;
+		const onTimeline = (source: number) => clipStart + speed.clipAt(source - seconds(clip.trimStart));
 		words = spoken
 			.map((word) => ({ start: onTimeline(word.start), end: onTimeline(word.end) }))
 			.filter((word) => word.start >= clipStart - 1e-6 && word.end <= clipEnd + 1e-6)

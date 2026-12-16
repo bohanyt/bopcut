@@ -43,7 +43,7 @@ export function parseHighlightArgs(argv: string[]) {
 	};
 }
 
-type Element = { id: string; agentId?: string; name?: string; type: string; mediaId?: string; startTime: number; duration: number; trimStart?: number; retime?: { rate?: number } };
+type Element = { id: string; agentId?: string; name?: string; type: string; mediaId?: string; startTime: number; duration: number; trimStart?: number; retime?: HighlightClip["retime"] };
 type Scene = { id: string; isMain?: boolean; bookmarks?: { time: number; duration?: number; note?: string }[]; tracks: { main: { elements: Element[] }; overlay: { elements: Element[] }[]; audio: { elements: Element[] }[] } };
 
 async function submit(origin: string, projectId: string, label: string, ops: unknown[]) {
@@ -71,8 +71,7 @@ async function main() {
 	const file = media.find((item) => item.id === element.mediaId);
 	if (!file) throw new Error(`The clip's media ${element.mediaId} is not in the project.`);
 	const ticks = await ticksPerSecond();
-	const rate = typeof element.retime?.rate === "number" && element.retime.rate > 0 ? element.retime.rate : 1;
-	const clip: HighlightClip = { start: element.startTime / ticks, duration: element.duration / ticks, trimStart: (element.trimStart ?? 0) / ticks, rate };
+	const clip: HighlightClip = { start: element.startTime / ticks, duration: element.duration / ticks, trimStart: (element.trimStart ?? 0) / ticks, retime: element.retime };
 	const name = element.agentId ?? element.name ?? element.id;
 
 	if (options.command === "propose") {

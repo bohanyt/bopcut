@@ -1,6 +1,7 @@
 import { afterEach, expect, mock, test } from "bun:test";
 import type { TProject } from "@/project/types";
 import type { VideoElement } from "@/timeline";
+import { speedCurve } from "@/retime";
 import { speedOnFrameGrid } from "@/timeline/update-pipeline";
 import { fixture, getHost, t, video } from "./compound-fixtures";
 
@@ -68,9 +69,9 @@ test("a sped-up clip stays at least one frame long", () => {
 });
 
 test("when one frame needs more footage than the clip has, the rate goes down until one frame fits", () => {
-	expect(speedOnFrameGrid({ fps, duration: 800, rate: 5, availableSource: FRAME })).toEqual({ duration: FRAME, rate: 1, trimEnd: 0 });
+	expect(speedOnFrameGrid({ fps, duration: 800, speed: speedCurve({ retime: { rate: 5 }, trimStart: 0 }), availableSource: FRAME })).toEqual({ duration: FRAME, fittedRate: 1, trimEnd: 0 });
 	// Rounding up would need footage past the end: the duration rounds down instead.
-	const down = speedOnFrameGrid({ fps, duration: 23.6 * FRAME, rate: 1.27, availableSource: 30 * FRAME });
+	const down = speedOnFrameGrid({ fps, duration: 23.6 * FRAME, speed: speedCurve({ retime: { rate: 1.27 }, trimStart: 0 }), availableSource: 30 * FRAME });
 	expect(down.duration).toBe(23 * FRAME);
 	expect(down.duration * 1.27 + down.trimEnd).toBeCloseTo(30 * FRAME, 0);
 });

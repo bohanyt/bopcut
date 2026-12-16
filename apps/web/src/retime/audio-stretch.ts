@@ -1,7 +1,8 @@
 import { createStereoSampler, resamplePadding } from "@/media/audio-resample";
 import { createAudioCheckpoint, STEREO_CHANNELS, type DecodedAudioWindow } from "@/media/audio-window";
+import type { SpeedCurve } from "./curve";
 
-type ReadWindow = (start: number, end: number) => Promise<DecodedAudioWindow | null>;
+export type ReadWindow = (start: number, end: number) => Promise<DecodedAudioWindow | null>;
 
 const GRAIN_RADIUS_SECONDS = 0.016;
 const SEARCH_SECONDS = 0.007;
@@ -139,13 +140,14 @@ function alignGrain({
 
 /** Stretch short, overlapping PCM grains on a fixed output-time grid. */
 export function createPitchReader({
-	readWindow, sourceStart, sourceEnd, boundSourceEnd = true, readStart = sourceStart, rate, sampleRate,
-	outputFrames = Math.max(0, Math.ceil((sourceEnd - readStart) / rate * sampleRate)), signal,
+	readWindow, sourceStart, sourceEnd, boundSourceEnd = true, readStart = sourceStart, speed, sampleRate,
+	outputFrames = Math.max(0, Math.ceil(speed.clipAt(sourceEnd - readStart) * sampleRate)), signal,
 }: {
 	readWindow: ReadWindow;
 	sourceStart: number;
 	sourceEnd: number;
-	rate: number;
+	/** How the clip plays its source from `readStart` on, in seconds. */
+	speed: SpeedCurve;
 	sampleRate: number;
 	boundSourceEnd?: boolean;
 	readStart?: number;
@@ -154,7 +156,18 @@ export function createPitchReader({
 }): (length: number) => Promise<AudioBuffer> {
 	const inputFrames = Math.max(0, Math.ceil((sourceEnd - readStart) * sampleRate));
 	// At higher speeds, space grains more closely to cover the source between hops.
-	const hopSeconds = Math.min(0.006, 0.015 / rate);
+	const hopSeconds = (rate: number) => Math.min(0.006, 0.015 / rate);
+	const { constant } = speed;
+	const sourceFrameAt = constant !== undefined ? (output: number) => output * constant : (output: number) => speed.sourceAt(output / sampleRate) * sampleRate;
+	const outputFrameAt = constant !== undefined ? (source: number) => source / constant : (source: number) => speed.clipAt(source / sampleRate) * sampleRate;
+	// One speed counts its hops from the start, so their rounding never adds up.
+	let grainIndex = 0;
+	let grainSeconds = 0;
+	const nextGrain = () => {
+		if (constant !== undefined) return ++grainIndex * hopSeconds(constant) * sampleRate;
+		grainSeconds += hopSeconds(speed.rateAt(grainSeconds));
+		return grainSeconds * sampleRate;
+	};
 	const radius = Math.ceil(GRAIN_RADIUS_SECONDS * sampleRate);
 	const searchRadius = Math.ceil(SEARCH_SECONDS * sampleRate);
 	const bassRadius = Math.ceil(BASS_SEARCH_SECONDS * sampleRate);
@@ -194,7 +207,6 @@ export function createPitchReader({
 	const attackWeightRight = new Float32Array(ringLength);
 	const gains = new Float32Array(ringLength);
 	let frame = 0;
-	let grainIndex = 0;
 	let center = 0;
 	let previousCenter = 0;
 	let previousSource = 0;
@@ -263,7 +275,7 @@ export function createPitchReader({
 				continue;
 			}
 
-			const nominal = Math.min(inputFrames - 1, Math.round(center * rate));
+			const nominal = Math.min(inputFrames - 1, Math.round(sourceFrameAt(center)));
 			const min = Math.max(0, nominal - bassRadius);
 			const max = Math.min(inputFrames - 1, nominal + bassRadius);
 			const reference = previousSource + center - previousCenter;
@@ -294,14 +306,14 @@ export function createPitchReader({
 			previousCenter = center;
 			previousSource = source;
 			const nextCenter = center === outputFrames - 1 ? outputFrames
-				: Math.min(outputFrames - 1, Math.round(++grainIndex * hopSeconds * sampleRate));
+				: Math.min(outputFrames - 1, Math.round(nextGrain()));
 
 			// Align the peak so resampler pre-ringing cannot move it past the cut.
 			for (const [channel, channelAttacks] of attacks.entries()) {
 				const attackMix = channel === 0 ? attackLeft : attackRight;
 				const attackWeights = channel === 0 ? attackWeightLeft : attackWeightRight;
 				for (const attack of channelAttacks) {
-					const peak = Math.min(outputFrames - 1, Math.round((pcmStart + attack.peak) / rate));
+					const peak = Math.min(outputFrames - 1, Math.round(outputFrameAt(pcmStart + attack.peak)));
 					if (peak < center || peak >= nextCenter) continue;
 					const onset = peak - (attack.peak - attack.start);
 					const first = Math.max(frame, onset);

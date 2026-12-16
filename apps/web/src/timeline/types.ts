@@ -108,9 +108,26 @@ export interface SceneTracks {
 	audio: AudioTrack[];
 }
 
+/** How the speed goes from one point of a speed ramp on to the next: evenly, slow at both ends, or not until the next point. */
+export type SpeedEasing = "smooth" | "linear" | "hold";
+
+/** A point of a speed ramp: how fast the clip plays at one moment of its media. */
+export interface SpeedPoint {
+	/** The moment of the media, in ticks from its start: a trim or a split leaves it where it is. */
+	time: MediaTime;
+	rate: number;
+	/** The way to the next point (default "smooth"). */
+	easing?: SpeedEasing;
+}
+
 export interface RetimeConfig {
+	/** The speed of the whole clip; with `points`, the speed it goes back to without them. */
 	rate: number;
 	maintainPitch?: boolean;
+	/** A speed ramp, in time order: before the first point and after the last one the speed stays that point's (see retime/curve.ts). */
+	points?: SpeedPoint[];
+	/** Silent where the ramp plays at another speed than `rate`. */
+	muteRamp?: boolean;
 }
 
 interface BaseAudioElement extends BaseTimelineElement {

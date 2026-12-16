@@ -67,7 +67,7 @@ export function isSeparatedAudioOf({
 	if (audio.type !== "audio" || audio.sourceType !== "upload" || audio.mediaId !== video.mediaId) return false;
 	const offset = audio.startTime - video.startTime;
 	if (offset < 0 || offset >= video.duration) return false;
-	const expected = video.trimStart + getSourceSpanAtClipTime({ clipTime: offset, retime: video.retime });
+	const expected = video.trimStart + getSourceSpanAtClipTime({ clipTime: offset, trimStart: video.trimStart, retime: video.retime });
 	// Splits round the source point to a tick.
 	return Math.abs(audio.trimStart - expected) <= 2;
 }
@@ -133,12 +133,7 @@ export function buildSeparatedAudioElement({
 			...(typeof sourceElement.params.fadeOut === "number" ? { fadeOut: sourceElement.params.fadeOut } : {}),
 			...Object.fromEntries(Object.entries(sourceElement.params).filter(([key, value]) => SOUND_SHAPING.has(key) && value !== undefined)),
 		},
-		retime: sourceElement.retime
-			? {
-					rate: sourceElement.retime.rate,
-					maintainPitch: sourceElement.retime.maintainPitch,
-				}
-			: undefined,
+		retime: sourceElement.retime && { ...sourceElement.retime },
 		animations: cloneVolumeAnimations({
 			animations: sourceElement.animations,
 			keyframeIdPrefix,

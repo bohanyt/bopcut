@@ -2,7 +2,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import path from "node:path";
-import { getEffectiveRateAt } from "@/retime/resolve";
+import { clipSpeed } from "@/retime/curve";
+import type { RetimeConfig } from "@/timeline/types";
 import { runBackgroundProcess, withToolScratch } from "@/retrieval/process";
 import { toolsFromEnv } from "@/retrieval/server";
 import { proxyFingerprintRegions } from "@/services/proxies/identity";
@@ -20,7 +21,9 @@ export const pictureDefaults = { limit: 120, distance: 0.038, freezeSeconds: 0.3
 export type PictureOptions = typeof pictureDefaults;
 type AddressedClip = ReturnType<typeof outputClip> & { mediaId: string };
 /** `entry` and `exit` say whether the shot's first and last instants are the clip's own edges, not the range's. */
-type Shot = { clip: AddressedClip; lane: string; from: number; to: number; rate: number; still: boolean; entry: boolean; exit: boolean;
+type Shot = { clip: AddressedClip; lane: string; from: number; to: number; still: boolean; entry: boolean; exit: boolean;
+	/** Its speed (for what was read of it), the slowest it gets, and where a moment of the source (seconds) shows, in root seconds. */
+	retime?: RetimeConfig; minRate: number; shownAt: (source: number) => number;
 	/** The source's picture size, when known: its sampled frames are then read for text too. */
 	size?: { width: number; height: number };
 	/** Where the clip's pan or zoom moves within the shot, in root and source seconds. */
@@ -201,7 +204,7 @@ async function scanShot(shot: Shot, file: string, temp: string, directory: strin
 		}
 		// The edge windows of a long shot are read for cuts only; the sampled windows can overlap them.
 		if (!window.anchors.length) continue;
-		const found = pictureEvents(inside, options.freezeSeconds * shot.rate, options.outlierDistance);
+		const found = pictureEvents(inside, options.freezeSeconds * shot.minRate, options.outlierDistance);
 		for (const event of found) {
 			if (events.length >= maxEventsPerShot) { omittedEvents++; continue; }
 			events.push({ ...event, frame: { ...event.frame, rgb: event.frame.rgb.slice() } });
@@ -321,15 +324,16 @@ export async function inspectDraftPictures({ root, scenes, media, directory, fro
 	for (const { element, clip, origin, lane } of timelineItems(root, scenes, signal, visited)) {
 		if ((element.type !== "video" && element.type !== "image") || clip.from >= end || clip.to <= start) continue;
 		const first = Math.max(start, clip.from), last = Math.min(end, clip.to);
-		const rate = element.type === "video" ? getEffectiveRateAt({ retime: element.retime }) : 1;
-		const source = (root: number) => (element.trimStart + (root - origin) * rate) / TICKS_PER_SECOND;
+		const speed = clipSpeed(element);
+		const source = (root: number) => (element.trimStart + speed.sourceAt(root - origin)) / TICKS_PER_SECOND;
 		const glides = element.type === "video" ? transformGlides(element).flatMap(({ from: a, to: b, properties }): Glide[] => {
 			const rootFrom = Math.max(first, origin + a), rootTo = Math.min(last, origin + b);
 			return rootTo > rootFrom ? [{ root: [rootFrom / TICKS_PER_SECOND, rootTo / TICKS_PER_SECOND], source: [source(rootFrom), source(rootTo)], properties }] : [];
 		}) : [];
-		shots.push({ clip: { ...outputClip({ ...clip, from: first, to: last }), mediaId: element.mediaId }, lane, rate,
-			from: (element.trimStart + (first - origin) * rate) / TICKS_PER_SECOND,
-			to: (element.trimStart + (last - origin) * rate) / TICKS_PER_SECOND, still: element.type === "image",
+		shots.push({ clip: { ...outputClip({ ...clip, from: first, to: last }), mediaId: element.mediaId }, lane,
+			...(element.type === "video" && element.retime && { retime: element.retime }), minRate: speed.minRate,
+			shownAt: (at) => (origin + speed.clipAt(at * TICKS_PER_SECOND - element.trimStart)) / TICKS_PER_SECOND,
+			from: source(first), to: source(last), still: element.type === "image",
 			entry: first === clip.from, exit: last === clip.to, ...(canvas && sizes.has(element.mediaId) && { size: sizes.get(element.mediaId) }),
 			...(glides.length && { glides }) });
 	}
@@ -377,7 +381,7 @@ export async function inspectDraftPictures({ root, scenes, media, directory, fro
 			const fingerprint = sourceOf(id);
 			const source = await fingerprint;
 			if (!source) return "missing";
-			const key = JSON.stringify([source.key, shot.still, shot.still ? 0 : shot.from, shot.still ? 0 : shot.to, shot.rate,
+			const key = JSON.stringify([source.key, shot.still, shot.still ? 0 : shot.from, shot.still ? 0 : shot.to, shot.retime ?? null,
 				!shot.still && shot.entry, !shot.still && shot.exit, shot.glides?.map((glide) => glide.source) ?? []]);
 			const cached = done.get(key);
 			if (cached) return cached;
@@ -445,7 +449,7 @@ export async function inspectDraftPictures({ root, scenes, media, directory, fro
 			sampled.push({ shot, scan: result, features: result.samples.map(pictureFeature) });
 		}
 		for (const cut of result.cuts) {
-			const at = rounded(shot.clip.from + (cut.cut - shot.from) / shot.rate);
+			const at = rounded(shot.shownAt(cut.cut));
 			const [from, to] = cut.edge === "entry" ? [shot.clip.from, at] : [at, shot.clip.to];
 			findings.push({ finding: { kind: cut.edge === "entry" ? "entry-cut" : "exit-cut", from, to, clips: [shot.clip],
 				frames: cut.frames, seconds: rounded(to - from), rms: rounded(cut.distance), sourceCut: rounded(cut.cut) },
@@ -454,12 +458,12 @@ export async function inspectDraftPictures({ root, scenes, media, directory, fro
 		for (const cut of result.glideCuts) {
 			const glide = shot.glides![cut.glide];
 			findings.push({ finding: { kind: "move-across-cut", from: rounded(glide.root[0]), to: rounded(glide.root[1]), clips: [shot.clip],
-				at: rounded(glide.root[0] + (cut.at - glide.source[0]) / shot.rate), sourceCut: rounded(cut.at), rms: rounded(cut.distance),
+				at: rounded(shot.shownAt(cut.at)), sourceCut: rounded(cut.at), rms: rounded(cut.distance),
 				properties: glide.properties }, images: [cut.before, cut.after] });
 		}
 		for (const event of result.events) {
-			const from = rounded(shot.clip.from + (event.from - shot.from) / shot.rate);
-			const to = rounded(shot.clip.from + (event.to - shot.from) / shot.rate);
+			const from = rounded(shot.shownAt(event.from));
+			const to = rounded(shot.shownAt(event.to));
 			findings.push({ finding: { kind: event.kind, from, to, clips: [shot.clip], frames: event.frames,
 				rms: rounded(event.distance), seconds: rounded(to - from) }, images: [event.frame.rgb] });
 		}

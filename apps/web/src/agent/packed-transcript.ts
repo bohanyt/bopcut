@@ -1,10 +1,10 @@
 import { parseSourceWords, type SourceWord } from "@/media/words";
-import { getEffectiveRateAt } from "@/retime/resolve";
+import { hasSpeedRamp, speedCurve, type SpeedCurve } from "@/retime/curve";
 import { isSourceAudioEnabled } from "@/timeline/audio-separation";
 import { isElementMuted } from "@/timeline/audio-state";
 import { expandCompoundAudioTracks } from "@/timeline/compound";
 import { isTrackSilent } from "@/timeline/track-capabilities";
-import type { AudioElement, TScene, VideoElement } from "@/timeline";
+import type { AudioElement, RetimeConfig, TScene, VideoElement } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { orderedTracks } from "./scene-graph";
 
@@ -14,15 +14,18 @@ export type TranscriptMedia = {
 type TimedWord = { start: number; end: number; sourceStart: number; sourceEnd: number; text: string };
 export type Phrase = TimedWord & { cutStart?: boolean; cutEnd?: boolean; words?: TimedWord[] };
 export type TranscriptClip = { id: string; name: string; media: string; mediaId?: string; mediaNameAmbiguous?: boolean; start: number; end: number;
-	sourceStart: number; sourceEnd: number; known: boolean; phrases: Phrase[] };
+	sourceStart: number; sourceEnd: number; known: boolean; phrases: Phrase[];
+	/** The speed of a clip on a speed ramp. */
+	retime?: RetimeConfig };
 export const PHRASE_GAP = 0.5;
 const MAX_PHRASE_SECONDS = 12;
 const MAX_PHRASE_WORDS = 25;
 const text = (value: string) => value.replace(/\s+/g, " ").trim();
 
-export function mapPhrases(words: SourceWord[], start: number, end: number, sourceStart: number, rate = 1, groupWords = true): Phrase[] {
+/** The words heard from `start` to `end` (timeline seconds) of a clip that plays its source from `sourceStart` on at `speed`. */
+export function mapPhrases(words: SourceWord[], start: number, end: number, sourceStart: number, speed: SpeedCurve = speedCurve({ trimStart: 0 }), groupWords = true): Phrase[] {
 	const phrases: Phrase[] = [];
-	const sourceEnd = sourceStart + (end - start) * rate;
+	const sourceEnd = sourceStart + speed.sourceAt(end - start);
 	for (const word of words) {
 		if (word.start >= sourceEnd) break;
 		if (word.end <= sourceStart) continue;
@@ -30,8 +33,8 @@ export function mapPhrases(words: SourceWord[], start: number, end: number, sour
 		if (!label) continue;
 		const a = Math.max(sourceStart, word.start);
 		const b = Math.min(sourceEnd, word.end);
-		const at = start + (a - sourceStart) / rate;
-		const until = start + (b - sourceStart) / rate;
+		const at = start + speed.clipAt(a - sourceStart);
+		const until = start + speed.clipAt(b - sourceStart);
 		const previous = phrases.at(-1);
 		const timed = { start: at, end: until, sourceStart: a, sourceEnd: b, text: label };
 		if (groupWords && previous && at - previous.end < PHRASE_GAP - 1e-9 &&
@@ -53,9 +56,9 @@ export function mapPhrases(words: SourceWord[], start: number, end: number, sour
 
 const seconds = (ticks: number) => ticks / TICKS_PER_SECOND;
 
-/** A clip heard on the timeline, from `start` to `end` (timeline seconds), reading its source from `sourceStart` at `rate`. */
+/** A clip heard on the timeline, from `start` to `end` (timeline seconds), reading its source from `sourceStart` at `speed`. */
 export type AudibleClip<M extends TranscriptMedia = TranscriptMedia> = {
-	element: VideoElement | AudioElement; asset: M | undefined; start: number; end: number; sourceStart: number; rate: number;
+	element: VideoElement | AudioElement; asset: M | undefined; start: number; end: number; sourceStart: number; speed: SpeedCurve;
 };
 
 /** The video and audio clips heard on the timeline (compound clips opened up) between `from` and `to` seconds. */
@@ -73,8 +76,10 @@ export function audibleClips<M extends TranscriptMedia>(root: TScene, scenes: TS
 			const start = Math.max(from, seconds(element.startTime));
 			const end = Math.min(to, seconds(element.startTime + element.duration));
 			if (end <= start) continue;
-			const rate = getEffectiveRateAt({ retime: element.retime });
-			clips.push({ element, asset, start, end, rate, sourceStart: seconds(element.trimStart) + (start - seconds(element.startTime)) * rate });
+			const trimStart = seconds(element.trimStart);
+			const heardFrom = (sourceStart: number) => speedCurve({ retime: element.retime, trimStart: sourceStart, unit: TICKS_PER_SECOND });
+			const sourceStart = trimStart + heardFrom(trimStart).sourceAt(start - seconds(element.startTime));
+			clips.push({ element, asset, start, end, speed: heardFrom(sourceStart), sourceStart });
 		}
 	}
 	return clips;
@@ -87,13 +92,13 @@ export function timelineTranscript(root: TScene, scenes: TScene[], media: readon
 	for (const { name } of media) names.set(name, (names.get(name) ?? 0) + 1);
 	const words = new Map<string, SourceWord[]>();
 	const result: TranscriptClip[] = [];
-	for (const { element, asset, start, end, rate, sourceStart } of audibleClips(root, scenes, media, { from, to })) {
+	for (const { element, asset, start, end, speed, sourceStart } of audibleClips(root, scenes, media, { from, to })) {
 		if (asset && !words.has(asset.id)) words.set(asset.id, parseSourceWords(asset.words) ?? []);
 		const knownWords = asset ? words.get(asset.id) ?? [] : [];
 		result.push({ id: element.id, name: element.name, media: asset?.name ?? element.name, mediaId: asset?.id,
 			mediaNameAmbiguous: !!asset && (names.get(asset.name) ?? 0) > 1,
-			start, end, sourceStart, sourceEnd: sourceStart + (end - start) * rate,
-			known: knownWords.length > 0, phrases: mapPhrases(knownWords, start, end, sourceStart, rate, groupWords) });
+			start, end, sourceStart, sourceEnd: sourceStart + speed.sourceAt(end - start), ...(hasSpeedRamp(element.retime) && { retime: element.retime }),
+			known: knownWords.length > 0, phrases: mapPhrases(knownWords, start, end, sourceStart, speed, groupWords) });
 	}
 	return result.sort((a, b) => a.start - b.start || a.end - b.end || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }

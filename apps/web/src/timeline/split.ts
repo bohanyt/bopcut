@@ -32,8 +32,8 @@ export function splitElementAt({
 	const retimeRef = isRetimableElement(element) ? element.retime : undefined;
 	// Snap the source-side split point exactly once and derive the right half from it, so
 	// `leftSourceSpan + rightSourceSpan == totalSourceSpan` holds (see compute-resize.ts).
-	const leftSourceSpan = roundMediaTime({ time: getSourceSpanAtClipTime({ clipTime: leftVisibleDuration, retime: retimeRef }) });
-	const totalSourceSpan = roundMediaTime({ time: getSourceSpanAtClipTime({ clipTime: element.duration, retime: retimeRef }) });
+	const leftSourceSpan = roundMediaTime({ time: getSourceSpanAtClipTime({ clipTime: leftVisibleDuration, trimStart: element.trimStart, retime: retimeRef }) });
+	const totalSourceSpan = roundMediaTime({ time: getSourceSpanAtClipTime({ clipTime: element.duration, trimStart: element.trimStart, retime: retimeRef }) });
 	const rightSourceSpan = subMediaTime({ a: totalSourceSpan, b: leftSourceSpan });
 	const { leftAnimations, rightAnimations } = splitAnimationsAtTime({
 		animations: element.animations,

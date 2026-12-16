@@ -31,7 +31,7 @@ function frames(seconds: number, peak: (middle: number) => number | undefined): 
 /** A clip on the timeline that keeps `sourceStart..sourceEnd` of its media, at `start`. */
 function clip(id: string, mediaId: string, words: SourceWord[], { start, sourceStart, sourceEnd }: { start: number; sourceStart: number; sourceEnd: number }): TranscriptClip {
 	const end = start + sourceEnd - sourceStart;
-	return { id, name: id, media: `${mediaId}.wav`, mediaId, start, end, sourceStart, sourceEnd, known: true, phrases: mapPhrases(words, start, end, sourceStart, 1, false) };
+	return { id, name: id, media: `${mediaId}.wav`, mediaId, start, end, sourceStart, sourceEnd, known: true, phrases: mapPhrases(words, start, end, sourceStart, undefined, false) };
 }
 
 const script = scriptLines([
