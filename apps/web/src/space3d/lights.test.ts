@@ -8,8 +8,16 @@ const ground = sceneGround({}, origin, 1);
 describe("a light of a 3D scene", () => {
 	test("has the settings of its clip, shines from where the clip is, and fades with it", () => {
 		expect(light({ lightKind: "spot", lightColor: "#ff0000", lightIntensity: 4, lightTargetX: 10, lightTargetY: 20, lightTargetZ: -30, lightAngle: 60, lightEdge: 0.5, lightShadow: true, shadowOpacity: 0.7, shadowSoftness: 12 }, { x: 1, y: 2, z: 3 }, 0.5)).toEqual({
-			kind: "spot", color: "#ff0000", strength: 2, from: { x: 1, y: 2, z: 3 }, target: { x: 10, y: 20, z: -30 }, angle: 60, edge: 0.5, shadow: { opacity: 0.7, softness: 12 },
+			kind: "spot", color: "#ff0000", strength: 2, from: { x: 1, y: 2, z: 3 }, target: { x: 10, y: 20, z: -30 }, angle: 60, edge: 0.5, shadow: { opacity: 0.35, softness: 12 },
 		});
+	});
+
+	test("that goes out takes its shadows with it, and leaves them to the lights below", () => {
+		const shadow = (lightIntensity: number, opacity = 1) => (light({ lightShadow: true, lightIntensity }, origin, opacity) as SceneLight).shadow;
+		expect([shadow(8)?.opacity, shadow(1)?.opacity, shadow(0.5)?.opacity, shadow(2, 0.1)?.opacity]).toEqual([0.5, 0.5, 0.25, 0.05]);
+		expect([shadow(0), shadow(2, 0)]).toEqual([null, null]);
+		const out = Array.from({ length: MOST_SHADOWS }, () => light({ lightShadow: true, lightIntensity: 0 }));
+		expect(lightsOf([...out, light({ lightShadow: true })], null).lights.at(-1)?.shadow).not.toBeNull();
 	});
 
 	test("with nothing set, or something wrong, is as its settings start", () => {
@@ -73,12 +81,12 @@ describe("the one light for flat and toon shading", () => {
 	const height = 1000;
 	test("is the topmost directional light", () => {
 		const scene = lightsOf([light({ lightKind: "point" }), light({ lightColor: "#ff0000", lightIntensity: 1 }, { x: 0, y: -10, z: 0 }), light({ lightColor: "#00ff00" })], null);
-		expect(shadingLight(scene, { x: 300, y: 0, z: 0 }, height)).toEqual({ direction: [0, 1, 0], color: "#ff0000", strength: 0.5, ambient: "#ffffff" });
+		expect(shadingLight(scene, { x: 300, y: 0, z: 0 }, height)).toEqual({ direction: [0, 1, 0], color: "#ff0000", strength: 0.5, ambient: [1, 1, 1] });
 	});
 
 	test("else the topmost other one, from the side and as strongly as it reaches the model", () => {
-		const scene = lightsOf([light({ lightKind: "point", lightColor: "#0000ff" }, { x: -1000, y: 0, z: 0 }), light({ lightKind: "ambient", lightColor: "#202020" })], null);
-		expect(shadingLight(scene, { x: 1000, y: 0, z: 0 }, height)).toEqual({ direction: [-1, 0, 0], color: "#0000ff", strength: 0.25, ambient: "#202020" });
+		const scene = lightsOf([light({ lightKind: "point", lightColor: "#0000ff" }, { x: -1000, y: 0, z: 0 }), light({ lightKind: "ambient", lightColor: "#ff0000", lightIntensity: 0.25 }), light({ lightKind: "ambient", lightColor: "#ff00ff", lightIntensity: 0.5 })], null);
+		expect(shadingLight(scene, { x: 1000, y: 0, z: 0 }, height)).toEqual({ direction: [-1, 0, 0], color: "#0000ff", strength: 0.25, ambient: [1.5, 0, 1] });
 	});
 
 	test("in a scene without lights is the starting one at its strength", () => {

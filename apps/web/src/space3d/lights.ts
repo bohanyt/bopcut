@@ -113,14 +113,16 @@ function reader(params: ParamValues) {
 /** A light clip's settings at a moment, with its keyframes applied already; `opacity` is the clip's. */
 export function sceneLight(params: ParamValues, from: ScenePoint, opacity: number): SceneLight | ({ kind: "ambient" } & SceneAmbient) {
 	const { number, color } = reader(params);
-	const shared = { color: color("lightColor", "#ffffff"), strength: number("lightIntensity", 2, 0) * opacity };
+	const intensity = number("lightIntensity", 2, 0);
+	const shared = { color: color("lightColor", "#ffffff"), strength: intensity * opacity };
 	const kind = params.lightKind;
 	if (kind === "ambient") return { kind, ...shared };
 	return {
 		kind: kind === "point" || kind === "spot" ? kind : "directional", ...shared, from,
 		target: { x: number("lightTargetX", 0), y: number("lightTargetY", 0), z: number("lightTargetZ", 0) },
 		angle: number("lightAngle", 45, 1, 160), edge: number("lightEdge", 0.3, 0, 1),
-		shadow: params.lightShadow === true ? { opacity: number("shadowOpacity", 0.5, 0, 1), softness: number("shadowSoftness", 10, 0, 200) } : null,
+		// Its shadows go with it: a light that is out casts none, also where only the shadow shows.
+		shadow: params.lightShadow === true && shared.strength > 0 ? { opacity: number("shadowOpacity", 0.5, 0, 1) * opacity * Math.min(1, intensity), softness: number("shadowSoftness", 10, 0, 200) } : null,
 	};
 }
 
@@ -177,15 +179,26 @@ export function reaches({ kind, from, target, angle, edge }: SceneLight, at: Sce
 	return near * t * t * (3 - 2 * t);
 }
 
+/** What flat and toon shading work from in a scene. Both strengths are 1 for lights as strong as the starting ones. */
+export type ShadingLight = {
+	/** Toward the light, one unit long. */
+	direction: [number, number, number];
+	color: string;
+	strength: number;
+	/** The ambient lights together: sRGB, each times its strength. */
+	ambient: [number, number, number];
+};
+
 /**
  * The one light that flat and toon shading work from, for a model at `at`: the topmost directional light,
- * else the topmost other one as it reaches the model. `strength` is 1 for a light as strong as the starting one.
+ * else the topmost other one as it reaches the model.
  */
-export function shadingLight({ lights, ambient }: SceneLights, at: ScenePoint, canvasHeight: number): { direction: [number, number, number]; color: string; strength: number; ambient: string } {
+export function shadingLight({ lights, ambient }: SceneLights, at: ScenePoint, canvasHeight: number): ShadingLight {
 	const light = lights.find(({ kind }) => kind === "directional") ?? lights[0];
+	const sum = (channel: number) => ambient.reduce((all, { color, strength }) => all + (Number.parseInt(color.slice(1 + channel * 2, 3 + channel * 2), 16) / 255) * (strength / START_AMBIENT.strength), 0);
 	return {
 		direction: towardLight(light.from, light.kind === "directional" ? light.target : at), color: light.color,
-		strength: (light.strength * reaches(light, at, canvasHeight)) / START_LIGHT.strength, ambient: ambient[0].color,
+		strength: (light.strength * reaches(light, at, canvasHeight)) / START_LIGHT.strength, ambient: [sum(0), sum(1), sum(2)],
 	};
 }
 

@@ -69,18 +69,22 @@ describe("flat light", () => {
 		expect(mesh.material).toBe(own);
 	});
 
-	test("a light of another strength changes how much its color counts, for flat and toon light", () => {
-		for (const [shading, uniform] of [["flat", "flatLightColor"], ["toon", "toonLightColor"]]) {
+	test("in a 3D scene the light and the ambient light count as strongly as they are there, for flat and toon light", () => {
+		const lit = (shading: string, scene?: Parameters<typeof applyShading>[2]) => {
 			const mesh = new Mesh(new BoxGeometry(), new MeshStandardMaterial());
-			const root = new Group().add(mesh);
-			const colorAt = (strength?: number) => {
-				applyShading(root, model3dState({ modelShading: shading, lightColor: "#ff0000" }), strength);
-				const shader = { ...ShaderLib.basic, uniforms: {} as Record<string, { value: { x: number } }> };
-				(mesh.material as Material).onBeforeCompile(shader as never, undefined as never);
-				return shader.uniforms[uniform].value.x;
-			};
-			expect([colorAt(), colorAt(0.25), colorAt(0)]).toEqual([1, 0.25, 0]);
-		}
+			applyShading(new Group().add(mesh), model3dState({ modelShading: shading, lightColor: "#ff0000", toonShade: "#808080", toonHighlight: 1 }), scene);
+			const shader = { ...ShaderLib.basic, uniforms: {} as Record<string, { value: { x: number } }> };
+			(mesh.material as Material).onBeforeCompile(shader as never, undefined as never);
+			return shader.uniforms;
+		};
+		const scene = (strength: number, ambient: number) => ({ strength, ambient: [ambient, ambient, ambient] as [number, number, number] });
+		const flatAt = (at?: ReturnType<typeof scene>) => { const u = lit("flat", at); return [u.flatLightColor.value.x, u.flatAmbientColor.value.x]; };
+		expect([flatAt(), flatAt(scene(1, 1)), flatAt(scene(0.25, 0.1))]).toEqual([[1, 1], [1, 1], [0.25, 0.1]]);
+		const shade = 128 / 255;
+		const toonAt = (at?: ReturnType<typeof scene>) => { const u = lit("toon", at); return [u.toonLightColor.value.x, u.toonShade.value.x, u.toonHighlight.value as unknown as number]; };
+		expect([toonAt(), toonAt(scene(1, 1)), toonAt(scene(2, 0))]).toEqual([[1, shade, 1], [1, shade, 1], [2, 0, 1]]);
+		// Without any light it is all as dark as its dark side, not darker.
+		expect(toonAt(scene(0, 1))).toEqual([shade, shade, 0]);
 	});
 
 	test("a material marked flatLight: false (glTF extras) keeps its own colors under flat light", () => {

@@ -1,12 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { Bone, BoxGeometry, DirectionalLight, Float32BufferAttribute, Group, type Light, Mesh, MeshDepthMaterial, MeshStandardMaterial, type Object3D, OrthographicCamera, PerspectiveCamera, PointLight, Scene, ShaderLib, Skeleton, SkinnedMesh, SpotLight, Uint16BufferAttribute, Vector3 } from "three";
+import { Bone, BoxGeometry, DirectionalLight, Float32BufferAttribute, Group, InstancedMesh, type Light, Mesh, MeshDepthMaterial, MeshStandardMaterial, type Object3D, OrthographicCamera, PerspectiveCamera, PointLight, Scene, ShaderLib, Skeleton, SkinnedMesh, SpotLight, Uint16BufferAttribute, Vector3 } from "three";
 import { lightsOf, type ScenePoint, sceneGround, sceneLight } from "@/space3d/lights";
 import { CANVAS_UNITS } from "@/space3d/units";
 import { addSpaceLights, directionalFit, type Extent, fadedCaster, lampFit, meshExtents, releaseSpaceLights, softEdge, spaceGround } from "./space-lights";
 
 const point = (x: number, y: number, z: number, radius = 0): Extent => ({ center: new Vector3(x, y, z), radius });
-/** The corners of a cube 1 wide around a point. */
-const cube = (x: number, y: number, z: number) => [-0.5, 0.5].flatMap((a) => [-0.5, 0.5].flatMap((b) => [-0.5, 0.5].map((c) => point(x + a, y + b, z + c))));
+/** The corners of a box around a point. */
+const box = (x: number, y: number, z: number, [w, h, d]: [number, number, number]) => [-0.5, 0.5].flatMap((a) => [-0.5, 0.5].flatMap((b) => [-0.5, 0.5].map((c) => point(x + a * w, y + b * h, z + c * d))));
+const cube = (x: number, y: number, z: number) => [box(x, y, z, [1, 1, 1])];
 
 describe("where a shadow caster is", () => {
 	test("the corners of a mesh's box, moved with it", () => {
@@ -16,6 +17,8 @@ describe("where a shadow caster is", () => {
 		const xs = meshExtents(mesh).map(({ center }) => center.x);
 		expect([Math.min(...xs), Math.max(...xs), xs.length]).toEqual([9, 11, 8]);
 		expect(meshExtents(new Group())).toEqual([]);
+		// Nothing to show: no place either.
+		expect(meshExtents(new InstancedMesh(new BoxGeometry(), new MeshStandardMaterial(), 0))).toEqual([]);
 	});
 
 	test("the bones of a mesh that a skeleton moves, not where it was stored", () => {
@@ -36,7 +39,7 @@ describe("where a shadow caster is", () => {
 });
 
 describe("what a directional light with shadows sees", () => {
-	const fit = (casters: Extent[], more: Partial<Parameters<typeof directionalFit>[0]> = {}) =>
+	const fit = (casters: Extent[][], more: Partial<Parameters<typeof directionalFit>[0]> = {}) =>
 		directionalFit({ direction: new Vector3(3, 4, 5).normalize(), casters, takers: [], groundY: null, softness: 0, ...more });
 	/** Where a point is in the light's view: within -1..1 is inside. */
 	const seen = ({ position, half, far }: ReturnType<typeof directionalFit>, at: Vector3, direction = new Vector3(3, 4, 5).normalize()) => {
@@ -51,7 +54,7 @@ describe("what a directional light with shadows sees", () => {
 	test("everything that casts one, and no more than it must", () => {
 		const casters = [...cube(0, 0, 0), ...cube(4, 1, -2)];
 		const view = fit(casters);
-		for (const { center } of casters) expect(inside(seen(view, center))).toBe(true);
+		for (const { center } of casters.flat()) expect(inside(seen(view, center))).toBe(true);
 		expect(view.half).toBeLessThan(6);
 		expect(fit(cube(0, 0, 0)).half).toBeLessThan(1.2);
 	});
@@ -65,7 +68,7 @@ describe("what a directional light with shadows sees", () => {
 		expect(inside(seen(onGround, top.clone().addScaledVector(direction, -10.5 / direction.y)))).toBe(true);
 		expect(onGround.far).toBeGreaterThan(fit(casters).far);
 		const behind = new Vector3().addScaledVector(direction, -30);
-		expect(inside(seen(fit(casters, { takers: [{ center: behind, radius: 1 }] }), behind))).toBe(true);
+		expect(inside(seen(fit(casters, { takers: [[{ center: behind, radius: 1 }]] }), behind))).toBe(true);
 		// A light along the ground has no end to its shadows, but the map has.
 		expect(fit(casters, { direction: new Vector3(1, 0, 0), groundY: -10 }).far).toBeLessThan(1000);
 		expect(fit(casters, { direction: new Vector3(0, 1, 0), groundY: -10 }).far).toBeGreaterThan(10);
@@ -103,13 +106,29 @@ describe("what a spot or point light with shadows sees", () => {
 	});
 
 	test("every way for a point light, whose maps measure along the sides of a cube", () => {
-		const fit = lampFit({ from, along: null, casters: cube(0, 0, 0), takers: [point(0, 5, 40)], groundY: null })!;
+		const fit = lampFit({ from, along: null, casters: cube(0, 0, 0), takers: [[point(0, 5, 40)]], groundY: null })!;
 		expect(fit.near).toBeLessThan(4.5 / Math.sqrt(3));
 		expect(fit.far).toBeGreaterThan(40);
 	});
 
 	test("nothing when all of them are behind it", () => {
-		expect(lampFit({ from, along: down, casters: [point(0, 9, 0)], takers: [], groundY: null })).toBeNull();
+		expect(lampFit({ from, along: down, casters: [[point(0, 9, 0)]], takers: [], groundY: null })).toBeNull();
+	});
+
+	test("a wall it is beside and a room it is in, whose corners are all far away", () => {
+		const wall = box(1, 0, 0, [0.1, 40, 40]);
+		expect(lampFit({ from, along: null, casters: [wall], takers: [], groundY: null })!.near).toBeLessThan(0.95);
+		expect(lampFit({ from, along: down, casters: [wall], takers: [], groundY: null })!.near).toBeLessThan(0.1);
+		expect(lampFit({ from, along: null, casters: [box(0, 5, 0, [20, 20, 20])], takers: [], groundY: null })!.near).toBeLessThan(0.1);
+	});
+
+	test("from any distance, also from very far or from the middle of what casts it", () => {
+		const far = lampFit({ from: new Vector3(0, 900, 0), along: down, casters: cube(0, 0, 0), takers: [], groundY: -1 })!;
+		expect(far.near).toBeLessThan(899.5);
+		expect(far.far).toBeGreaterThan(901);
+		const within = lampFit({ from: new Vector3(), along: null, casters: [[point(0, 0, 0, 0.2)]], takers: [], groundY: null })!;
+		for (const value of Object.values(within)) expect(Number.isFinite(value)).toBe(true);
+		expect(within.middle).toBeGreaterThanOrEqual(within.near);
 	});
 });
 

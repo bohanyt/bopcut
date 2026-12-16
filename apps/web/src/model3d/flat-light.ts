@@ -5,6 +5,7 @@
 // n is the face's own normal (from screen-space derivatives, so every triangle is flat and no normals are
 // needed), facing the camera; l points at the light (the model's light X/Y/Z). Turning the model relights it.
 import * as THREE from "three";
+import type { ShadingLight } from "@/space3d/lights";
 import type { Model3dState } from "./state";
 import { setToonUniforms, toonCopy, toonUniforms, type ToonUniforms } from "./toon-light";
 
@@ -117,10 +118,10 @@ export function ownMaterials(root: THREE.Object3D): void {
 }
 
 /**
- * Puts the model's meshes on flat or toon light, or back on their own materials, for `state`. The light's
- * color counts `strength` times.
+ * Puts the model's meshes on flat or toon light, or back on their own materials, for `state`. In a 3D scene
+ * the light and the ambient light count as strongly as `scene` says.
  */
-export function applyShading(root: THREE.Object3D, state: Model3dState, strength = 1): void {
+export function applyShading(root: THREE.Object3D, state: Model3dState, scene?: Pick<ShadingLight, "strength" | "ambient">): void {
 	if (state.shading === "file") return ownMaterials(root);
 	let made = prepared.get(root);
 	if (!made) prepared.set(root, made = { original: new Map() });
@@ -128,7 +129,7 @@ export function applyShading(root: THREE.Object3D, state: Model3dState, strength
 	let copyOf: (material: THREE.Material) => THREE.MeshBasicMaterial;
 	if (state.shading === "toon") {
 		const toon = made.toon ??= { uniforms: toonUniforms(), byMaterial: new Map() };
-		setToonUniforms(toon.uniforms, state, strength);
+		setToonUniforms(toon.uniforms, state, scene);
 		copies = toon.byMaterial;
 		copyOf = (material) => toonCopy(material, toon.uniforms);
 	} else {
@@ -148,8 +149,8 @@ export function applyShading(root: THREE.Object3D, state: Model3dState, strength
 		// The tint and the lights' colors are sRGB values used as they are (the shader works in sRGB).
 		uniforms.flatTint.value.set(...srgbOf(state.flat.tint));
 		uniforms.flatTintAmount.value = state.flat.tintAmount;
-		uniforms.flatLightColor.value.set(...srgbOf(state.lightColor)).multiplyScalar(strength);
-		uniforms.flatAmbientColor.value.set(...srgbOf(state.ambient.color));
+		uniforms.flatLightColor.value.set(...srgbOf(state.lightColor)).multiplyScalar(scene?.strength ?? 1);
+		uniforms.flatAmbientColor.value.set(...(scene?.ambient ?? srgbOf(state.ambient.color)));
 		copies = flat.byMaterial;
 		copyOf = (material) => flatCopy(material, uniforms);
 	}

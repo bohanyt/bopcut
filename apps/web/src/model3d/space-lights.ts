@@ -21,7 +21,7 @@ const REACH = 400;
 /** Renders a shadow map may go unused before it is let go: the preview, an export and thumbnails take turns. */
 const KEEP_RENDERS = 8;
 
-/** A part of something that casts a shadow or takes one: no part of it is further from `center` than `radius`. */
+/** A part of something that casts a shadow or takes one, which is within its parts (`Extent[]`): a ball, or a point. */
 export type Extent = { center: THREE.Vector3; radius: number };
 
 /** See-through (blended) materials cast no shadow, as glass or a painted shadow under a model should not. */
@@ -39,7 +39,7 @@ export function meshExtents(mesh: THREE.Object3D): Extent[] {
 	if (!(mesh instanceof THREE.Mesh || mesh instanceof THREE.Line || mesh instanceof THREE.Points)) return [];
 	if (mesh instanceof THREE.InstancedMesh || mesh instanceof THREE.BatchedMesh) {
 		if (!mesh.boundingBox) mesh.computeBoundingBox();
-		return mesh.boundingBox ? corners(mesh.boundingBox, mesh.matrixWorld) : [];
+		return mesh.boundingBox && !mesh.boundingBox.isEmpty() ? corners(mesh.boundingBox, mesh.matrixWorld) : [];
 	}
 	const geometry = mesh.geometry as THREE.BufferGeometry;
 	if (!geometry.boundingBox) geometry.computeBoundingBox();
@@ -66,18 +66,18 @@ const toGround = (height: number, down: number) => (down < 0 ? Math.min(REACH, M
 /** How a directional light sees what casts shadows: a box, turned as the light shines. */
 export function directionalFit({ direction, casters, takers, groundY, softness }: {
 	/** Toward the light. */
-	direction: THREE.Vector3; casters: readonly Extent[]; takers: readonly Extent[]; groundY: number | null; softness: number;
+	direction: THREE.Vector3; casters: readonly Extent[][]; takers: readonly Extent[][]; groundY: number | null; softness: number;
 }): { position: THREE.Vector3; half: number; far: number; size: number; radius: number } {
 	const [x, y, z] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
 	new THREE.Matrix4().lookAt(direction, new THREE.Vector3(), new THREE.Vector3(0, 1, 0)).extractBasis(x, y, z);
 	const box = new THREE.Box3();
 	let deepest = Infinity;
-	for (const { center, radius } of casters) {
+	for (const { center, radius } of casters.flat()) {
 		const at = new THREE.Vector3(center.dot(x), center.dot(y), center.dot(z));
 		box.expandByPoint(at.clone().addScalar(radius)).expandByPoint(at.clone().addScalar(-radius));
 		if (groundY !== null) deepest = Math.min(deepest, at.z - radius - toGround(center.y + radius - groundY, -direction.y));
 	}
-	for (const { center, radius } of takers) deepest = Math.min(deepest, center.dot(z) - radius);
+	for (const { center, radius } of takers.flat()) deepest = Math.min(deepest, center.dot(z) - radius);
 	const half = stepped(Math.max(box.max.x - box.min.x, box.max.y - box.min.y) / 2 + softness);
 	const { size, radius } = softEdge(softness, half * 2, MAP_SIZES);
 	// In whole texels: an edge does not crawl along the texels while the box moves.
@@ -94,26 +94,36 @@ export function directionalFit({ direction, casters, takers, groundY, softness }
 export function lampFit({ from, along, casters, takers, groundY }: {
 	from: THREE.Vector3;
 	/** The way a spot light shines; null for a light that shines every way. */
-	along: THREE.Vector3 | null; casters: readonly Extent[]; takers: readonly Extent[]; groundY: number | null;
+	along: THREE.Vector3 | null; casters: readonly Extent[][]; takers: readonly Extent[][]; groundY: number | null;
 }): { near: number; far: number; middle: number } | null {
 	const depth = ({ center }: Extent) => (along ? center.clone().sub(from).dot(along) : center.distanceTo(from));
-	let [nearest, furthest, sum, count] = [Infinity, 0, 0, 0];
-	for (const caster of casters) {
-		const at = depth(caster);
-		if (at + caster.radius <= 0) continue;
-		nearest = Math.min(nearest, at - caster.radius);
-		// Lower than the light: its shadow lands on the ground, further on.
-		const height = from.y - caster.center.y - caster.radius;
-		const down = groundY !== null && caster.center.y < from.y ? Math.max(1, (from.y - groundY) / Math.max(height, 1e-3)) : 1;
-		furthest = Math.max(furthest, (at + caster.radius) * down);
-		sum += Math.max(at, 0.01);
-		count++;
+	/** How near the nearest of it is: a light beside a long wall, or in a room, is nearer to it than to its corners. */
+	const nearestOf = (parts: readonly Extent[]) => {
+		if (along) return Math.min(...parts.map((part) => depth(part) - part.radius));
+		const box = new THREE.Box3();
+		for (const { center, radius } of parts) box.expandByPoint(center.clone().addScalar(radius)).expandByPoint(center.clone().addScalar(-radius));
+		return box.distanceToPoint(from);
+	};
+	let [nearest, last, furthest, sum, count] = [Infinity, 0, 0, 0, 0];
+	for (const parts of casters) {
+		if (parts.every((part) => depth(part) + part.radius <= 0)) continue;
+		nearest = Math.min(nearest, nearestOf(parts));
+		for (const part of parts) {
+			const at = Math.max(0, depth(part));
+			// Lower than the light: its shadow lands on the ground, further on.
+			const height = from.y - part.center.y - part.radius;
+			const down = groundY !== null && part.center.y < from.y ? Math.max(1, (from.y - groundY) / Math.max(height, 1e-3)) : 1;
+			last = Math.max(last, at + part.radius);
+			furthest = Math.max(furthest, (at + part.radius) * down);
+			sum += at;
+			count++;
+		}
 	}
 	if (count === 0) return null;
-	for (const taker of takers) furthest = Math.max(furthest, depth(taker) + taker.radius);
+	for (const taker of takers.flat()) furthest = Math.max(furthest, depth(taker) + taker.radius);
 	// A point light measures along the side of its cube, at most √3 shorter than straight to it.
 	const near = Math.max(0.02, (nearest * 0.9) / (along ? 1 : Math.sqrt(3)));
-	return { near, far: Math.min(REACH, Math.max(furthest * 1.05, near * 2)), middle: sum / count };
+	return { near, far: Math.max(near * 2, Math.min(last + REACH, furthest * 1.05)), middle: Math.max(near, sum / count) };
 }
 
 type Lamp = THREE.DirectionalLight | THREE.PointLight | THREE.SpotLight;
@@ -144,11 +154,11 @@ function setOffsets(shadow: THREE.LightShadow, radius: number, texel: number, de
 }
 
 /**
- * Adds the scene's lights. `casters` is what casts a shadow, `takers` what else shadows fall on. Answers
+ * Adds the scene's lights. `casters` is what casts a shadow (each by its parts), `takers` what else shadows fall on. Answers
  * whether any light has shadows to draw (with `drawShadows`).
  */
 export function addSpaceLights({ scene, lights: { lights, ambient }, casters, takers, groundY, unit }: {
-	scene: THREE.Scene; lights: SceneLights; casters: readonly Extent[]; takers: readonly Extent[]; groundY: number | null;
+	scene: THREE.Scene; lights: SceneLights; casters: readonly Extent[][]; takers: readonly Extent[][]; groundY: number | null;
 	/** A canvas pixel in the scene's units. */
 	unit: number;
 }): boolean {

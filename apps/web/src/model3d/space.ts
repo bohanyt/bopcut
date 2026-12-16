@@ -3,7 +3,7 @@
 // toon models, and last everything see-through, from far to near.
 import * as THREE from "three";
 import { type SceneCamera, viewDepth } from "@/space3d/camera";
-import { type SceneGround, type SceneLights, shadingLight } from "@/space3d/lights";
+import { type SceneGround, type SceneLights, type ShadingLight, shadingLight } from "@/space3d/lights";
 import { fittedModelScale, unitsPerPixel } from "@/space3d/units";
 import { animationMoment, checkModelContext, isModelLoaded, modelCopy, modelRenderer, orbitCamera, poseModel, type PreparedModel } from "./render";
 import { model3dState, type Model3dState } from "./state";
@@ -93,8 +93,8 @@ export function spaceKey({ objects, camera, lights, ground, canvas, width, heigh
 const START = model3dState({});
 
 /** A clip's 3D settings with the scene's light in place of its own (for flat and toon shading), and nothing drawn behind it. */
-function inScene(state: Model3dState, light: ReturnType<typeof shadingLight>): Model3dState {
-	return { ...state, light: light.direction, lightColor: light.color, ambient: { ...state.ambient, color: light.ambient }, shadow: START.shadow, background: START.background };
+function inScene(state: Model3dState, light: ShadingLight): Model3dState {
+	return { ...state, light: light.direction, lightColor: light.color, shadow: START.shadow, background: START.background };
 }
 
 const DEGREES = Math.PI / 180;
@@ -203,7 +203,7 @@ export function drawSpace3d({ objects, camera: look, lights, ground, canvas, wid
 			const light = shadingLight(lights, object.place, canvas.height);
 			const state = inScene(object.state, light);
 			const posed = poseModel(model, state, object.seconds);
-			applyShading(model.root, state, light.strength);
+			applyShading(model.root, state, light);
 			const holder = new THREE.Group();
 			setPlace(holder, { ...object.place, rotateX: 0, rotateY: 0, faceCamera: false }, unit, camera);
 			const size = state.placement === "fit" ? fittedModelScale(canvas) : 1;
@@ -257,7 +257,7 @@ export function drawSpace3d({ objects, camera: look, lights, ground, canvas, wid
 			scene.add(mesh);
 		}
 		scene.updateMatrixWorld(true);
-		const extents = (meshes: THREE.Object3D[]): Extent[] => meshes.flatMap(meshExtents);
+		const extents = (meshes: THREE.Object3D[]): Extent[][] => meshes.map(meshExtents).filter((parts) => parts.length > 0);
 		const groundY = ground && (floor.solid ?? floor.soft) ? -ground.at.y * unit : null;
 		if (addSpaceLights({ scene, lights, casters: extents(casting), takers: extents(taking), groundY, unit })) {
 			for (const mesh of casting) mesh.layers.enable(CASTER);
