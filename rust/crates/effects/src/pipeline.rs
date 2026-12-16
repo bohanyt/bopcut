@@ -57,6 +57,26 @@ const NUMBER_EFFECT_SHADERS: [(&str, &str, &str, &str); 5] = [
         "effects-glow-threshold-pipeline",
     ),
 ];
+const LUT_3D_SHADER_ID: &str = "lut-3d";
+const LUT_3D_SHADER_SOURCE: &str = include_str!("shaders/lut_3d.wgsl");
+const LUT_1D_SHADER_ID: &str = "lut-1d";
+const LUT_1D_SHADER_SOURCE: &str = include_str!("shaders/lut_1d.wgsl");
+/// Number effects that also read a table of colors (`EffectPass::table`), as group 2. Same fields as
+/// `NUMBER_EFFECT_SHADERS`.
+const TABLE_EFFECT_SHADERS: [(&str, &str, &str, &str); 2] = [
+    (
+        LUT_3D_SHADER_ID,
+        LUT_3D_SHADER_SOURCE,
+        "effects-lut-3d-shader",
+        "effects-lut-3d-pipeline",
+    ),
+    (
+        LUT_1D_SHADER_ID,
+        LUT_1D_SHADER_SOURCE,
+        "effects-lut-1d-shader",
+        "effects-lut-1d-pipeline",
+    ),
+];
 const ALPHA_SHADER_SOURCE: &str = include_str!("shaders/alpha.wgsl");
 const DOWNSAMPLE_SHADER_SOURCE: &str = include_str!("shaders/downsample.wgsl");
 
@@ -124,6 +144,8 @@ pub enum EffectsError {
     },
     #[error("Shader '{shader}' does not support uniform '{uniform}'")]
     UnsupportedUniform { shader: String, uniform: String },
+    #[error("Shader '{shader}' needs a stored table of colors (asked for: {table})")]
+    MissingTable { shader: String, table: String },
     #[error("Shader '{shader}' must be the last pass of its chain")]
     MisplacedPass { shader: String },
 }
@@ -197,6 +219,19 @@ impl EffectPipeline {
                         Some(context.texture_sampler_bind_group_layout()),
                         Some(&uniform_bind_group_layout),
                         Some(context.texture_sampler_bind_group_layout()),
+                    ],
+                    immediate_size: 0,
+                });
+        // A pass that looks colors up in a table binds it as group 2.
+        let table_pipeline_layout =
+            context
+                .device()
+                .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("effects-table-pipeline-layout"),
+                    bind_group_layouts: &[
+                        Some(context.texture_sampler_bind_group_layout()),
+                        Some(&uniform_bind_group_layout),
+                        Some(context.table_bind_group_layout()),
                     ],
                     immediate_size: 0,
                 });
@@ -291,6 +326,23 @@ impl EffectPipeline {
             pipelines.insert(
                 id.to_string(),
                 effect_pipeline(pipeline_label, &module, "fragment_main"),
+            );
+        }
+        for (id, source, shader_label, pipeline_label) in TABLE_EFFECT_SHADERS {
+            let module = context
+                .device()
+                .create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some(shader_label),
+                    source: wgpu::ShaderSource::Wgsl(source.into()),
+                });
+            pipelines.insert(
+                id.to_string(),
+                pipeline_with_layout(
+                    pipeline_label,
+                    &table_pipeline_layout,
+                    &module,
+                    "fragment_main",
+                ),
             );
         }
 
@@ -616,11 +668,25 @@ impl EffectPipeline {
             if let Some(factors) = downsample {
                 scale_blur_uniforms(&mut uniforms, factors);
             }
+            let table = if reads_table(&pass.shader) {
+                let id = pass.table.as_deref().unwrap_or_default();
+                Some(
+                    context
+                        .table(id)
+                        .ok_or_else(|| EffectsError::MissingTable {
+                            shader: pass.shader.clone(),
+                            table: id.to_string(),
+                        })?,
+                )
+            } else {
+                None
+            };
             self.run_pass(
                 context,
                 encoder,
                 PassOptions {
                     uniforms: Some(bytemuck::bytes_of(&uniforms)),
+                    table: table.as_ref(),
                     ..PassOptions::new(pipeline, &pair[current], &pair[1 - current])
                 },
             );
@@ -640,6 +706,7 @@ impl EffectPipeline {
             output,
             uniforms,
             source,
+            table,
         }: PassOptions<'_>,
     ) {
         let texture_bind_group = |texture: &wgpu::Texture| {
@@ -700,8 +767,8 @@ impl EffectPipeline {
         if let Some(uniform_bind_group) = &uniform_bind_group {
             render_pass.set_bind_group(1, uniform_bind_group, &[]);
         }
-        if let Some(source_bind_group) = &source_bind_group {
-            render_pass.set_bind_group(2, source_bind_group, &[]);
+        if let Some(group) = source_bind_group.as_ref().or(table) {
+            render_pass.set_bind_group(2, group, &[]);
         }
         render_pass.draw(0..6, 0..1);
     }
@@ -716,6 +783,8 @@ struct PassOptions<'a> {
     uniforms: Option<&'a [u8]>,
     /// The chain's source, as group 2, for a pass that composites over it.
     source: Option<&'a wgpu::Texture>,
+    /// A table of colors, as group 2, for a pass that looks colors up (it has no `source`).
+    table: Option<&'a wgpu::BindGroup>,
 }
 
 impl<'a> PassOptions<'a> {
@@ -730,6 +799,7 @@ impl<'a> PassOptions<'a> {
             output,
             uniforms: None,
             source: None,
+            table: None,
         }
     }
 }
@@ -841,6 +911,11 @@ fn pack_effect_uniforms(
     Ok(uniforms)
 }
 
+/// Whether a shader's passes name a table of colors.
+fn reads_table(shader: &str) -> bool {
+    TABLE_EFFECT_SHADERS.iter().any(|(id, ..)| *id == shader)
+}
+
 /// The number uniforms of a shader other than the blur, in the order its `scalars` and then its
 /// `extra` hold them (at most 8).
 fn number_uniforms(shader: &str) -> Option<&'static [&'static str]> {
@@ -865,6 +940,25 @@ fn number_uniforms(shader: &str) -> Option<&'static [&'static str]> {
         ]),
         GLOW_THRESHOLD_SHADER_ID => Some(&["u_threshold"]),
         GLOW_COMPOSITE_SHADER_ID => Some(&["u_amount"]),
+        LUT_3D_SHADER_ID => Some(&[
+            "u_strength",
+            "u_start_red",
+            "u_start_green",
+            "u_start_blue",
+            "u_end_red",
+            "u_end_green",
+            "u_end_blue",
+        ]),
+        LUT_1D_SHADER_ID => Some(&[
+            "u_strength",
+            "u_start_red",
+            "u_start_green",
+            "u_start_blue",
+            "u_end_red",
+            "u_end_green",
+            "u_end_blue",
+            "u_steps",
+        ]),
         _ => None,
     }
 }
@@ -924,6 +1018,7 @@ mod tests {
                     UniformValue::Vector(direction.to_vec()),
                 ),
             ]),
+            table: None,
         }
     }
 
@@ -974,6 +1069,7 @@ mod tests {
                 ]
                 .map(|(name, value)| (name.to_string(), UniformValue::Number(value))),
             ),
+            table: None,
         };
         let uniforms = pack_effect_uniforms(&pass, 1920, 1080).unwrap();
         assert_eq!(uniforms.scalars, [0.1, 0.2, 0.3, 0.4]);
@@ -1012,6 +1108,7 @@ mod tests {
                 ]
                 .map(|(name, value)| (name.to_string(), UniformValue::Number(value))),
             ),
+            table: None,
         };
         let uniforms = pack_effect_uniforms(&grain, 1920, 1080).unwrap();
         assert_eq!(uniforms.scalars, [0.3, 1.5, 24.0, 1.0]);
@@ -1021,6 +1118,7 @@ mod tests {
                 [("u_amount", 1.0), ("u_sigma", 2.0)]
                     .map(|(name, value)| (name.to_string(), UniformValue::Number(value))),
             ),
+            table: None,
         };
         assert_eq!(
             pack_effect_uniforms(&sharpen, 1920, 1080).unwrap().scalars,
@@ -1040,6 +1138,7 @@ mod tests {
                 ]
                 .map(|(name, value)| (name.to_string(), UniformValue::Number(value))),
             ),
+            table: None,
         };
         let uniforms = pack_effect_uniforms(&green_screen, 1920, 1080).unwrap();
         assert_eq!(uniforms.scalars, [0.1, 0.7, 0.2, 0.4]);
@@ -1055,7 +1154,39 @@ mod tests {
                 .iter()
                 .map(|(name, value)| (name.to_string(), UniformValue::Number(*value)))
                 .collect(),
+            table: None,
         }
+    }
+
+    #[test]
+    fn a_lookup_fills_its_slots_and_names_a_table() {
+        let domain = [
+            ("u_strength", 0.6),
+            ("u_start_red", 0.0),
+            ("u_start_green", 0.1),
+            ("u_start_blue", 0.2),
+            ("u_end_red", 1.0),
+            ("u_end_green", 1.1),
+            ("u_end_blue", 1.2),
+        ];
+        let cube = number_pass(LUT_3D_SHADER_ID, &domain);
+        let uniforms = pack_effect_uniforms(&cube, 1920, 1080).unwrap();
+        assert_eq!(uniforms.scalars, [0.6, 0.0, 0.1, 0.2]);
+        assert_eq!(uniforms.extra, [1.0, 1.1, 1.2, 0.0]);
+        // A list of steps per channel also says how many there are.
+        let mut steps = number_pass(LUT_1D_SHADER_ID, &domain);
+        assert!(pack_effect_uniforms(&steps, 1920, 1080).is_err());
+        steps
+            .uniforms
+            .insert("u_steps".to_string(), UniformValue::Number(256.0));
+        assert_eq!(
+            pack_effect_uniforms(&steps, 1920, 1080).unwrap().extra,
+            [1.0, 1.1, 1.2, 256.0]
+        );
+        assert!(reads_table(LUT_3D_SHADER_ID) && reads_table(LUT_1D_SHADER_ID));
+        assert!(!reads_table(GRAIN_SHADER_ID));
+        // It runs at full size, before a blur that may run on a smaller copy.
+        assert_eq!(trailing_blur_start(&[cube, blur(40.0, 4.0, [1.0, 0.0])]), 1);
     }
 
     #[test]

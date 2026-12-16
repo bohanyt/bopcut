@@ -7,7 +7,7 @@ use serde::Deserialize;
 use wasm_bindgen::{JsCast, JsValue, prelude::wasm_bindgen};
 
 use crate::gpu::{
-    import_canvas_texture, read_offscreen_canvas_property, read_serde_property, read_u32_property,
+    gpu_error_to_js, import_canvas_texture, read_offscreen_canvas_property, read_serde_property, read_u32_property,
     render_texture_to_canvas, with_gpu_runtime,
 };
 
@@ -23,6 +23,9 @@ struct ApplyEffectPassesOptions {
 struct EffectPassInput {
     shader: String,
     uniforms: Vec<EffectUniformInput>,
+    /// The stored table of colors the pass reads (`uploadEffectTable`).
+    #[serde(default)]
+    table: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -30,6 +33,32 @@ struct EffectPassInput {
 struct EffectUniformInput {
     name: String,
     value: Vec<f32>,
+}
+
+/// Stores a table of `width` x `height` x `depth` RGBA floats (red steps fastest) for the effect passes
+/// that name `id`: in frames and in `applyEffectPasses`.
+#[wasm_bindgen(js_name = uploadEffectTable)]
+pub fn upload_effect_table(
+    id: String,
+    width: u32,
+    height: u32,
+    depth: u32,
+    values: &[f32],
+) -> Result<(), JsValue> {
+    with_gpu_runtime(|runtime| {
+        runtime
+            .context
+            .set_table(id, [width, height, depth], values)
+            .map_err(gpu_error_to_js)
+    })
+}
+
+#[wasm_bindgen(js_name = releaseEffectTable)]
+pub fn release_effect_table(id: String) -> Result<(), JsValue> {
+    with_gpu_runtime(|runtime| {
+        runtime.context.remove_table(&id);
+        Ok(())
+    })
 }
 
 #[wasm_bindgen(js_name = applyEffectPasses)]
@@ -84,6 +113,7 @@ fn map_effect_passes(effect_passes: Vec<EffectPassInput>) -> Vec<EffectPass> {
                     (uniform.name, value)
                 })
                 .collect(),
+            table: pass.table,
         })
         .collect()
 }

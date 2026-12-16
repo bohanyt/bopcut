@@ -1548,6 +1548,7 @@ fn map_effect_passes(passes: &[EffectPassDescriptor]) -> Vec<EffectPass> {
                     (name.clone(), uniform_value)
                 })
                 .collect(),
+            table: pass.table.clone(),
         })
         .collect()
 }
