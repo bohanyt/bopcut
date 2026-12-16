@@ -484,13 +484,17 @@ describe("the tools", () => {
 
 	test("the panel for the arrows goes away by itself", async () => {
 		const before = FINE_TRIM_SHOWN_MS.keys;
-		FINE_TRIM_SHOWN_MS.keys = 5;
 		try {
 			await run(() => invokeAction("slip-tool"));
 			await select("B");
 			await key("ArrowRight");
 			expect(query("[data-fine-trim-panel]")).not.toBeNull();
-			await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
+			// Short only from here: a slow machine could close it before the check above.
+			FINE_TRIM_SHOWN_MS.keys = 5;
+			await key("ArrowRight");
+			for (let tries = 0; tries < 100 && query("[data-fine-trim-panel]"); tries++) {
+				await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
+			}
 			expect(query("[data-fine-trim-panel]")).toBeNull();
 		} finally {
 			FINE_TRIM_SHOWN_MS.keys = before;
