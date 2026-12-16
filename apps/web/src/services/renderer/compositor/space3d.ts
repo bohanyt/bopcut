@@ -15,8 +15,8 @@ import type { AnyBaseNode } from "../nodes/base-node";
 import { GraphicNode } from "../nodes/graphic-node";
 import { Model3dNode, type Model3dNodeParams } from "../nodes/model3d-node";
 import { type Space3dNode, SpaceModelNode } from "../nodes/space3d-node";
-import { TextNode } from "../nodes/text-node";
-import { VisualNode, type ResolvedPlace3d } from "../nodes/visual-node";
+import { type ResolvedTextNodeState, TextNode } from "../nodes/text-node";
+import { VisualNode, type ResolvedPlace3d, type ResolvedVisualNodeState } from "../nodes/visual-node";
 import { getRendererLimits } from "../renderer-device";
 import { nodeElementId, nodeMixProgress, nodeTransitionMix, type TransitionMix } from "../transition-mix";
 import { boxQuad, clipMasks } from "./clip-mask";
@@ -32,20 +32,24 @@ type Collect = (options: {
 }) => Promise<void>;
 
 /** A shape, or what a 3D scene is seen and lit with. */
-const roleOf = (node: GraphicNode) => getGraphicDefinition({ definitionId: node.params.definitionId }).role;
+export const roleOf = (node: GraphicNode) => getGraphicDefinition({ definitionId: node.params.definitionId }).role;
 
-/** The clips of a role shown at this moment, from the top track down. */
-function shownAs(children: readonly AnyBaseNode[], role: NonNullable<ReturnType<typeof roleOf>>) {
+/** The clips of a role shown at this moment, from the top track down; `share`: as they are then (see atShare). */
+function shownAs(children: readonly AnyBaseNode[], role: NonNullable<ReturnType<typeof roleOf>>, share?: number) {
 	return children.flatMap((node) => {
 		if (!(node instanceof GraphicNode) || !node.resolved?.place3d || roleOf(node) !== role) return [];
-		const { place3d: place, resolvedParams: params, opacity } = node.resolved;
-		return [{ place, params, opacity }];
+		const { place3d: place, resolvedParams: params, opacity, atShare } = node.resolved;
+		const then = share === undefined ? null : atShare?.(share);
+		return [{ place: then?.place3d ?? place, params: then?.params ?? params, opacity }];
 	}).reverse();
 }
 
-/** The camera clip that looks at this moment: the topmost one shown. */
-export function cameraNow(children: readonly AnyBaseNode[]): SceneCamera {
-	const [camera] = shownAs(children, "camera3d");
+/**
+ * The camera clip that looks at this moment: the topmost one shown. `share`: where it is then, while the shutter
+ * of the frame is open, if it has motion blur.
+ */
+export function cameraNow(children: readonly AnyBaseNode[], share?: number): SceneCamera {
+	const [camera] = shownAs(children, "camera3d", share);
 	return camera ? sceneCamera(camera.params, { position: { x: camera.place.x, y: camera.place.y }, rotate: camera.place.rotate }, camera.place.z) : START_CAMERA;
 }
 
@@ -267,6 +271,21 @@ function cardObject(card: Card, uploads: Map<string, TextureUploadDescriptor>): 
 	};
 }
 
+/** The clip `object` was made from at the frame's time, as it is at a share of the open shutter. */
+export function objectAt(object: SpaceObject, clip: Pick<ResolvedVisualNodeState, "transform" | "opacity" | "place3d" | "atShare">, share: number): SpaceObject {
+	const then = clip.atShare?.(share);
+	if (!then?.place3d || !clip.place3d) return object;
+	const place = placeOf(then.place3d);
+	// The opacity at the frame's time is in the object's already, with a transition's fade, or in its picture.
+	const opacity = clip.opacity > 0 ? (object.opacity * then.opacity) / clip.opacity : object.opacity;
+	const [across, down] = [then.transform.scaleX * then.place3d.grow, then.transform.scaleY * then.place3d.grow];
+	if (object.kind === "model") return { ...object, place, opacity, scale: { x: across, y: down }, state: then.pose?.state ?? object.state, seconds: then.pose?.seconds ?? object.seconds };
+	const times = (now: number, before: number) => (before === 0 ? 0 : now / (before * clip.place3d!.grow));
+	const [wider, higher] = [times(across, clip.transform.scaleX), times(down, clip.transform.scaleY)];
+	const { x, y, width, height } = object.rect;
+	return { ...object, place, opacity, rect: { x: x * wider, y: y * higher, width: width * wider, height: height * higher } };
+}
+
 /**
  * The 3D scene `node` in a frame: its picture, as one layer the size of the canvas, and after it what
  * works on the whole picture: its adjustment layers, and the flash or dip of a transition at a cut.
@@ -280,6 +299,8 @@ export async function collectSpace3d({ node, renderer, path, items, textures, si
 		outputWidth: renderer.outputWidth, outputHeight: renderer.outputHeight, renderScale: renderer.renderScale,
 	};
 	const layers: (Card | SpaceModelObject)[] = [];
+	/** The clips with motion blur, by the id of what they draw. */
+	const moving = new Map<string, ResolvedVisualNodeState | ResolvedTextNodeState>();
 	const after: FrameItemDescriptor[] = [];
 	const tools = loadedModelTools();
 	const mixedInto = new Set(node.children.map((child) => (child.resolved ? nodeTransitionMix(child)?.into : undefined)));
@@ -287,11 +308,13 @@ export async function collectSpace3d({ node, renderer, path, items, textures, si
 	for (const [index, child] of node.children.entries()) {
 		if (!child.resolved) continue;
 		const id = `${path}:${index}`;
-		const place = child instanceof VisualNode || child instanceof TextNode ? child.resolved?.place3d : undefined;
-		if (!place) {
+		const clip: ResolvedVisualNodeState | ResolvedTextNodeState | null = child instanceof VisualNode || child instanceof TextNode ? child.resolved : null;
+		const place = clip?.place3d;
+		if (!clip || !place) {
 			await collect({ node: child, renderer, path: id, items: after, textures, signal });
 			continue;
 		}
+		if (clip.atShare) moving.set(id, clip);
 		const mix = nodeTransitionMix(child);
 		const into = mix && layers.find((layer): layer is Card => "items" in layer && layer.elementId === mix.into);
 		const solid = child instanceof TextNode && child.resolved?.solid;
@@ -340,13 +363,21 @@ export async function collectSpace3d({ node, renderer, path, items, textures, si
 		signal?.throwIfAborted();
 		const objects = layers.map((layer): SpaceObject => ("items" in layer ? cardObject(layer, textures) : layer));
 		const scene = { objects, camera, lights, ground, canvas: { width: size.width, height: size.height }, width: size.outputWidth, height: size.outputHeight };
-		const key = tools.spaceKey(scene);
+		const moments = node.shares.map((share): typeof scene => ({
+			...scene, camera: node.view ?? cameraNow(node.children, share),
+			objects: objects.map((object) => {
+				const clip = moving.get(object.kind === "card" ? object.picture.id : object.id);
+				return clip ? objectAt(object, clip, share) : object;
+			}),
+		}));
+		if (moments.length === 0) moments.push(scene);
+		const key = moments.map(tools.spaceKey).join("\n");
 		if (node.drawn?.key !== key) {
 			const before = node.drawn;
 			const canvas = surface(before?.canvas, scene.width, scene.height);
 			// Not taken for drawn if it fails half way.
 			node.drawn = null;
-			tools.drawSpace3d(scene, canvas);
+			tools.drawSpace3d(moments, canvas);
 			node.drawn = { key, canvas, version: (before?.version ?? 0) + 1 };
 		}
 		const textureId = `${path}:space`;

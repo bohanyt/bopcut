@@ -563,6 +563,7 @@ function getSceneClipConfig({ element, in3dScene }: { element: GraphicElement; i
 							extraParams={SCENE_CLIP_PARAMS}
 							sectionKey="scene-clip"
 						/>
+						{element.definitionId === CAMERA_3D_ID && <MotionBlurSection element={element} trackId={props.trackId} help="motionBlur.camera" />}
 					</>
 				),
 			},
