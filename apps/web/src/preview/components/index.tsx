@@ -31,6 +31,7 @@ import { usePreviewStore } from "@/preview/preview-store";
 import { previewQualityScale } from "@/preview/quality";
 import { createPresentedFrame, createPreviewFrameScheduler } from "@/preview/frame-scheduler";
 import { createPlaybackVideos } from "@/preview/playback-videos";
+import { pictureShown } from "@/preview/picture-shown";
 import { createScrubSettle } from "@/preview/scrub-settle";
 import { useFreeView } from "@/preview/free-view-store";
 import { Scene3dBar } from "./scene3d-bar";
@@ -336,7 +337,10 @@ function PreviewCanvas({
 				if (outputCanvas.parentElement !== mount) mount.replaceChildren(outputCanvas);
 				shown.presented(started, frame, renderTree, proxy || !!missing || renderer.reducedMotion);
 				markRenderFailed(false);
-				if (playing && editor.playback.getIsPlaying()) playbackVideos.drawn(at);
+				if (playing && editor.playback.getIsPlaying()) {
+					playbackVideos.drawn(at);
+					pictureShown();
+				}
 			})
 			.catch((error) => {
 				if (!signal.aborted && !graphics.aborted && error instanceof RecoverableSurfaceError) throw error;

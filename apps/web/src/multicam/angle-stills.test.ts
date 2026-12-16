@@ -8,6 +8,7 @@ mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompo
 mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false }));
 const { EditorCore } = await import("@/core");
 const { useProxyStore } = await import("@/services/proxies/client");
+const { pictureShown } = await import("@/preview/picture-shown");
 const { angleShots, startAngleStills } = await import("./angle-stills");
 
 const stops: (() => void)[] = [];
@@ -28,7 +29,7 @@ test("every camera that was recording then gives its own moment", () => {
 	expect(read(13)).toEqual([["angle-1", 6], ["angle-2", 1.5]]);
 });
 
-function started(ready: boolean, playing = false) {
+function started(ready: boolean | "first", playing = false) {
 	const editor = EditorCore.getInstance();
 	editor.save.stop();
 	const scenes = cutInto(multicam().scenes, [[0, 60, 1]]);
@@ -39,15 +40,17 @@ function started(ready: boolean, playing = false) {
 	const files = ["media-cam-1", "media-cam-2"].map((id) => ({ id, file: { name: id } }));
 	const media = spyOn(editor.media, "getAssets").mockReturnValue(files as never);
 	const isPlaying = spyOn(editor.playback, "getIsPlaying").mockImplementation(() => playing);
-	if (ready) useProxyStore.setState({ ready: new Map(files.map(({ id, file }) => [id, { file, info: {} }])) as never });
+	if (ready) useProxyStore.setState({ ready: new Map(files.slice(0, ready === "first" ? 1 : 2).map(({ id, file }) => [id, { file, info: {} }])) as never });
 	const asked: number[] = [];
+	const cells: string[][] = [];
 	let rests = 0;
 	let gone = 0;
-	const open = () => ({ request: (shots: Shot<string>[]) => { asked.push(shots[0].time / t(1)); }, rest: () => { rests++; }, dispose: () => { gone++; } }) as unknown as FineTrimFrames<string>;
+	const reading = { busy: false };
+	const open = () => ({ get busy() { return reading.busy; }, request: (shots: Shot<string>[]) => { asked.push(shots[0].time / t(1)); cells.push(shots.map(({ cell }) => cell)); }, rest: () => { rests++; }, dispose: () => { gone++; } }) as unknown as FineTrimFrames<string>;
 	const stop = startAngleStills({ editor, height: 90, draw: () => {}, open });
 	stops.push(stop, () => { media.mockRestore(); isPlaying.mockRestore(); });
 	const first = asked.splice(0);
-	return { editor, first, asked, stop, rests: () => rests, gone: () => gone, play: (on: boolean) => { playing = on; (editor.playback as unknown as { notify(): void }).notify(); } };
+	return { editor, first, asked, cells, reading, stop, rests: () => rests, gone: () => gone, play: (on: boolean) => { playing = on; (editor.playback as unknown as { notify(): void }).notify(); } };
 }
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -90,13 +93,30 @@ test("opened during playback, only small previews are read", () => {
 	expect(started(false, true).first).toEqual([]);
 });
 
-test("during playback small previews are read about once a second", async () => {
-	const { editor, asked, play, rests } = started(true);
+test("during playback the small previews are read after the picture, and not while the last ones still are", () => {
+	const { editor, asked, play, reading, rests } = started(true);
+	const clock = spyOn(performance, "now").mockReturnValue(0);
+	stops.push(() => clock.mockRestore());
 	play(true);
-	for (const seconds of [5, 6, 7]) editor.playback.seek({ time: t(seconds) });
-	await wait(100);
-	expect([asked.length <= 1, rests()]).toEqual([true, 0]);
-	await wait(1000);
-	expect(asked.at(-1)).toBe(7);
-	expect(asked.length).toBeLessThanOrEqual(2);
+	const show = (from: number, to: number) => { for (let frame = from; frame < to; frame++) { clock.mockReturnValue((frame * 1000) / 30); editor.playback.seek({ time: t(5 + frame / 30) }); pictureShown(); } };
+	show(0, 30);
+	expect(asked).toHaveLength(15);
+	expect(asked.slice(0, 2)).toEqual([5, 5 + 2 / 30]);
+	reading.busy = true;
+	show(30, 60);
+	expect(asked).toHaveLength(15);
+	play(false);
+	expect([asked.length, asked.at(-1), rests()]).toEqual([16, 5 + 59 / 30, 0]);
+});
+
+test("an angle whose small preview is ready moves; the other one waits for the pause", async () => {
+	const { editor, cells, play } = started("first");
+	cells.splice(0);
+	play(true);
+	editor.playback.seek({ time: t(8) });
+	pictureShown();
+	expect(cells).toEqual([["angle-1"]]);
+	play(false);
+	await wait(260);
+	expect(cells.at(-1)).toEqual(["angle-1", "angle-2"]);
 });

@@ -6,6 +6,7 @@ import type { MediaAsset } from "@/media/types";
 import { getSourceTimeAtClipTime } from "@/retime";
 import { proxyTime } from "@/services/proxies/mapping";
 import { useProxyStore } from "@/services/proxies/client";
+import { acquireKeyFrames } from "@/services/video-cache/key-frames";
 import { VideoCache } from "@/services/video-cache/service";
 import { calculateTotalDuration, type TimelineElement } from "@/timeline";
 import { loadCanvasThumbnailRenderer, type LoadThumbnailRenderer, type ThumbnailFrameRenderer } from "@/timeline/compound-thumbnails";
@@ -55,6 +56,8 @@ export interface Picture {
 	source: CanvasImageSource;
 	width: number;
 	height: number;
+	/** Gives it back once it is drawn. */
+	close?: () => void;
 }
 
 /** Draws a picture whole, as recorded: a still of another shape keeps its own. Null clears the canvas. */
@@ -90,6 +93,11 @@ export class FineTrimFrames<TCell extends string = FineTrimCell> {
 		height: number;
 	}) {}
 
+	/** Whether pictures are being read. */
+	get busy(): boolean {
+		return this.running;
+	}
+
 	request(shots: readonly Shot<TCell>[]): void {
 		this.wanted = shots;
 		this.resting = false;
@@ -118,9 +126,11 @@ export class FineTrimFrames<TCell extends string = FineTrimCell> {
 				const key = `${shot.element.id}@${shot.time}`;
 				if (shot.fixed && this.shown.get(shot.cell) === key) return;
 				const picture = await this.options.read(shot, this.options.height, this.stop.signal).catch(() => null);
-				if (this.stop.signal.aborted) return;
-				this.shown.set(shot.cell, key);
-				this.options.onPicture(shot, picture);
+				if (!this.stop.signal.aborted) {
+					this.shown.set(shot.cell, key);
+					this.options.onPicture(shot, picture);
+				}
+				picture?.close?.();
 			}));
 			if (!this.stop.signal.aborted) this.options.onRound?.();
 		}
@@ -139,14 +149,18 @@ function loadImage(url: string): Promise<Picture> {
 }
 
 /** A reader of the editor's own media: recordings (their scrub proxies when ready), pictures and compound clips. */
-export function openFineTrimFrames<TCell extends string = FineTrimCell>({ editor, height, onPicture, loadRenderer = loadCanvasThumbnailRenderer }: {
+export function openFineTrimFrames<TCell extends string = FineTrimCell>({ editor, height, software, onPicture, loadRenderer = loadCanvasThumbnailRenderer }: {
 	editor: EditorCore;
+	/** Reads small previews without the device's hardware decoders. */
+	software?: boolean;
 	/** The pictures' height in screen pixels: frames are drawn no larger than they show. */
 	height: number;
 	onPicture: (shot: Shot<TCell>, picture: Picture | null) => void;
 	loadRenderer?: LoadThumbnailRenderer;
 }): FineTrimFrames<TCell> {
 	const cache = new VideoCache();
+	/** The small previews, by their address. */
+	const previews = new Map<string, ReturnType<typeof acquireKeyFrames>>();
 	const images = new Map<string, Promise<Picture>>();
 	const compounds = new Map<string, Promise<ThumbnailFrameRenderer | null>>();
 	// Compound clips share the compositor: one is drawn at a time.
@@ -160,9 +174,16 @@ export function openFineTrimFrames<TCell extends string = FineTrimCell>({ editor
 			const seconds = time / TICKS_PER_SECOND;
 			const proxy = useProxyStore.getState().ready.get(element.mediaId);
 			const mapped = proxy?.file === file ? proxyTime(proxy.info, seconds) : undefined;
-			const small = proxy && mapped !== undefined
-				? await cache.getProxyFrameAt(new URL(`/api/proxies?key=${proxy.info.key}`, location.origin).href, mapped, Infinity, signal) : null;
-			const frame = small ?? await cache.getFrameAt({ file, time: seconds, getScale: (source) => wanted / source.height, signal });
+			if (proxy && mapped !== undefined) {
+				const url = new URL(`/api/proxies?key=${proxy.info.key}`, location.origin).href;
+				if (!previews.has(url)) previews.set(url, acquireKeyFrames(url, { software }));
+				const small = await previews.get(url)!.frames.frameAt(mapped);
+				if (small) return { source: small, width: small.displayWidth, height: small.displayHeight, close: () => small.close() };
+				signal.throwIfAborted();
+				const other = await cache.getProxyFrameAt(url, mapped, Infinity, signal);
+				if (other) return { source: other.canvas, width: other.canvas.width, height: other.canvas.height };
+			}
+			const frame = await cache.getFrameAt({ file, time: seconds, getScale: (source) => wanted / source.height, signal });
 			return frame && { source: frame.canvas, width: frame.canvas.width, height: frame.canvas.height };
 		}
 		if (element.type === "image") {
@@ -196,9 +217,13 @@ export function openFineTrimFrames<TCell extends string = FineTrimCell>({ editor
 		onPicture,
 		height,
 		onRound: () => cache.finishFrame(),
-		onRest: () => cache.clear({ keepSoftwareFiles: true }),
+		onRest: () => {
+			cache.clear({ keepSoftwareFiles: true });
+			for (const { frames } of previews.values()) frames.rest();
+		},
 		onDispose: () => {
 			cache.clear();
+			for (const { release } of previews.values()) release();
 			for (const renderer of compounds.values()) void renderer.then((open) => open?.dispose?.(), () => undefined);
 		},
 	});
