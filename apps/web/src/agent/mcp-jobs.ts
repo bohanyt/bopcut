@@ -285,7 +285,7 @@ export async function exportVideo(args: Args, projectId: string, context: JobCon
 export async function renderFrames(args: Args, projectId: string, context: JobContext): Promise<JobAnswer> {
 	refuseEarlierStates("get_frames", args);
 	const request = parseFrameInput({ times: args.times, elements: args.elements, noteId: args.noteId, sceneId: args.sceneId,
-		width: args.width, allowMissing: args.allowMissing });
+		width: args.width, angles: args.angles, allowMissing: args.allowMissing });
 	const job = await startRender("frames", projectId, request, context);
 	await waitFor(job, context.jobWaitMs, context.signal);
 	return describe(job, context);

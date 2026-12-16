@@ -66,6 +66,8 @@ Recordings of one moment, from several cameras and a separate microphone, in one
 - A clip inside is reached by its `agentId` like any content of a compound clip, for example to crop or color one camera.
 - `{op:"ungroup", match:<piece>}` is *Make normal clips*.
 
+**See who to show:** `get_frames` with `times` and `angles:true` (CLI `frames --times 5,12 --angles`) returns one picture per time with every angle side by side, numbered as in `cuts`: one image in place of one each. Each angle is drawn as the timeline would show it, with its framing and the titles over it. `width` is that of the whole picture. The one that shows now has a border, and a camera that was not recording says so.
+
 **Read it** in few tokens with `get_angles` (CLI `angles --project-id ID`): `clips`, each with the `match` for the op, its `name`, and `angles`, `sound`, `cuts` and `noPicture` as below (`sceneId` says which Mix when there are several, `nested` that it is inside another compound clip). Pieces on two tracks, such as two angles side by side, are two entries, each with its own `match` and `cuts`. It reads the saved project. The same is in the snapshot's `compounds` entry, which has `multicam` next to its `tracks` (without `cuts` when the pieces are on several tracks). Pieces that touch are one entry in `instances`, and a camera's clip is `visible` only where its angle shows. A piece has its number in `compound.angle`.
 
 ```json

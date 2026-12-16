@@ -20,7 +20,8 @@ import { mixCanvas, sceneCanvas } from "@/timeline/mixes";
 import { getUserScenes } from "@/timeline/compound";
 import type { FrameSettings } from "@/project/types";
 import { elementMediaIds } from "@/timeline/element-media";
-import { tracksShownBy } from "@/multicam/angles";
+import { tracksHeard, tracksShownBy } from "@/multicam/angles";
+import { angleViews, drawAngleSheet } from "./angle-sheet";
 
 export { MAX_FRAMES } from "./render-input";
 
@@ -95,7 +96,7 @@ export async function pollFrames(readiness: () => { ready: boolean; missingMedia
 	try {
 		const response = source ?? await readRenderRequest("frames", before?.metadata.id ?? "", !pendingCancellation);
 		const request = await response.json() as {
-			rev?: string; times?: unknown; elements?: string[]; noteId?: string; sceneId?: string; width?: number; projectId?: unknown; allowMissing?: boolean; state?: unknown; compare?: unknown;
+			rev?: string; times?: unknown; elements?: string[]; noteId?: string; sceneId?: string; width?: number; angles?: unknown; projectId?: unknown; allowMissing?: boolean; state?: unknown; compare?: unknown;
 		} | null;
 		if (!request || typeof request.rev !== "string" || !/^[a-zA-Z0-9_-]{1,100}$/.test(request.rev)) return;
 		// The workspace has a single result file. Retry a failed cancellation while its request is current.
@@ -147,6 +148,9 @@ export async function pollFrames(readiness: () => { ready: boolean; missingMedia
 		if (width !== undefined && (!Number.isInteger(width) || width < 1 || width > 4096)) {
 			return await finish({ files: [], error: "width must be a whole number between 1 and 4096" }, switchKey);
 		}
+		if (request.angles !== undefined && typeof request.angles !== "boolean") return await finish({ files: [], error: "angles must be true or false" }, switchKey);
+		const angles = request.angles === true;
+		if (angles && (requestedNote || (request.compare !== undefined && request.compare !== null))) return await refuse("Use angles with times or elements, without noteId or compare");
 		if (missingMedia.length && request.allowMissing !== true) {
 			// The same request may run after the missing assets have been reloaded.
 			const missingKey = JSON.stringify([projectId, rev]);
@@ -206,9 +210,14 @@ export async function pollFrames(readiness: () => { ready: boolean; missingMedia
 		const passes: [TimelineState, "compare"?][] = [[primary]];
 		if (compare) passes.push([compare, "compare"]);
 		if (times.length * passes.length > MAX_FRAMES) return await refuse(`at most ${MAX_FRAMES} frames per request (times x states)`);
+		if (angles) {
+			const { scenes: shown, rootSceneId } = primary;
+			const pictures = times.reduce((sum, seconds) => sum + angleViews({ scenes: shown, rootSceneId, time: mediaTimeFromSeconds({ seconds }) }).length, 0);
+			if (pictures > MAX_FRAMES) return await refuse(`at most ${MAX_FRAMES} frames per request (times x angles)`);
+		}
 		const missing = (state: TimelineState) => {
 			if (state === live && editor.media.getAssets() === assets) return null;
-			const removed = removedMedia(state, state === live);
+			const removed = removedMedia(state, state === live, angles);
 			return removed.length ? `media used by that state were removed since, so its frames would not show them: ${removed.join(", ")}` : null;
 		};
 		for (const [state] of passes) {
@@ -236,7 +245,7 @@ export async function pollFrames(readiness: () => { ready: boolean; missingMedia
 					const captured = await renderFrame({
 						// A clip this browser cannot decode fails its frame, as it fails an export: the picture
 						// would be without it. `allowMissing:true` takes the picture anyway.
-						request: { rev, width, attempt, strict: request.allowMissing !== true }, time, state, variant, box, settings: state.settings ?? settings, signal, send,
+						request: { rev, width, angles, attempt, strict: request.allowMissing !== true }, time, state, variant, box, settings: state.settings ?? settings, signal, send,
 						checkMedia: () => editor.media.getAssets() === before ? null : missing(state),
 					});
 					(variant ? compared : files).push(captured.file);
@@ -271,8 +280,9 @@ export function rootedAt(state: TimelineState, sceneId: string, project: FrameSe
 /**
  * Media a past state shows that are no longer in the project (their names): what its root timeline shows
  * on visible tracks, through visible compound clips (sounds, hidden tracks and other scenes do not show).
+ * `everyAngle`: also the angles of a multicam clip that its pieces do not show.
  */
-export function removedMedia(state: TimelineState, onlyPreviouslyPresent = false): string[] {
+export function removedMedia(state: TimelineState, onlyPreviouslyPresent = false, everyAngle = false): string[] {
 	const present = new Set(EditorCore.getInstance().media.getAssets().map((asset) => asset.id));
 	const byId = new Map(state.scenes.map((scene) => [scene.id, scene] as const));
 	const names = new Set<string>();
@@ -283,7 +293,7 @@ export function removedMedia(state: TimelineState, onlyPreviouslyPresent = false
 		const key = `${sceneId} ${piece.angle ?? ""}`;
 		if (!scene || visited.has(key)) return;
 		visited.add(key);
-		const tracks = tracksShownBy(scene, piece);
+		const tracks = everyAngle ? tracksHeard(scene) : tracksShownBy(scene, piece);
 		for (const track of [...tracks.overlay, tracks.main]) {
 			if ((track as { hidden?: boolean }).hidden) continue;
 			for (const element of track.elements) {
@@ -302,7 +312,7 @@ export function removedMedia(state: TimelineState, onlyPreviouslyPresent = false
 
 /** Renders and saves one frame from the state chosen for this pass. */
 async function renderFrame({ request, time, state, variant, box, settings, signal, checkMedia, send }: {
-	request: { rev: string; width?: number; attempt?: string; strict?: boolean }; time: number; state: TimelineState; variant?: string;
+	request: { rev: string; width?: number; angles?: boolean; attempt?: string; strict?: boolean }; time: number; state: TimelineState; variant?: string;
 	box?: BookmarkBox; settings: NonNullable<TimelineState["settings"]>; signal: AbortSignal; checkMedia: () => string | null; send: RenderFetch;
 }): Promise<{ file: string; crop?: string }> {
 	const { scenes, rootSceneId } = state;
@@ -313,40 +323,47 @@ async function renderFrame({ request, time, state, variant, box, settings, signa
 	if (duration === 0) throw new Error("The timeline of that state is empty");
 	if (ticks > lastFrameMediaTime({ duration, fps: settings.fps })) throw new Error(`Time outside timeline: ${time}`);
 	const { maxSurfaceDimension = 4096 } = getRendererLimits();
-	const image = await captureFrame({ ticks, sceneId: root.id, scenes, settings, signal, checkMedia, strict: request.strict });
+	const capture = (shown: TimelineState["scenes"]) => captureFrame({ ticks, sceneId: root.id, scenes: shown, settings, signal, checkMedia, strict: request.strict });
+	const requestedWidth = request.width ?? 960;
 	const canvas = document.createElement("canvas");
 	let crop: HTMLCanvasElement | undefined;
-	try {
-		const requestedWidth = request.width ?? 960;
-		const { width, height } = fitSurfaceSize(
-			requestedWidth,
-			(requestedWidth * image.height) / image.width,
-			maxSurfaceDimension,
-		);
-		canvas.width = width;
-		canvas.height = height;
-		const context = canvas.getContext("2d");
-		if (!context) throw new Error("Canvas unavailable");
-		context.drawImage(image, 0, 0, canvas.width, canvas.height);
-		if (box) {
-			crop = document.createElement("canvas");
-			const sw = box.width * image.width, sh = box.height * image.height;
-			const scale = Math.min(768, maxSurfaceDimension) / Math.max(sw, sh);
-			crop.width = Math.max(1, Math.round(sw * scale));
-			crop.height = Math.max(1, Math.round(sh * scale));
-			const cropContext = crop.getContext("2d");
-			if (!cropContext) throw new Error("Canvas unavailable");
-			cropContext.drawImage(image, box.x * image.width, box.y * image.height, sw, sh, 0, 0, crop.width, crop.height);
-			const rect = [box.x * width, box.y * height, box.width * width, box.height * height] as const;
-			context.strokeStyle = "#111";
-			context.lineWidth = 5;
-			context.strokeRect(...rect);
-			context.strokeStyle = "#67e8f9";
-			context.lineWidth = 3;
-			context.strokeRect(...rect);
+	if (request.angles) {
+		const views = angleViews({ scenes, rootSceneId, time: ticks });
+		if (views.length === 0) throw new Error(`No multicam clip shows on this timeline at ${time} s (get_angles lists them)`);
+		await drawAngleSheet({ canvas, views, frame: settings.canvasSize, width: requestedWidth, limit: maxSurfaceDimension, capture });
+	} else {
+		const image = await capture(scenes);
+		try {
+			const { width, height } = fitSurfaceSize(
+				requestedWidth,
+				(requestedWidth * image.height) / image.width,
+				maxSurfaceDimension,
+			);
+			canvas.width = width;
+			canvas.height = height;
+			const context = canvas.getContext("2d");
+			if (!context) throw new Error("Canvas unavailable");
+			context.drawImage(image, 0, 0, canvas.width, canvas.height);
+			if (box) {
+				crop = document.createElement("canvas");
+				const sw = box.width * image.width, sh = box.height * image.height;
+				const scale = Math.min(768, maxSurfaceDimension) / Math.max(sw, sh);
+				crop.width = Math.max(1, Math.round(sw * scale));
+				crop.height = Math.max(1, Math.round(sh * scale));
+				const cropContext = crop.getContext("2d");
+				if (!cropContext) throw new Error("Canvas unavailable");
+				cropContext.drawImage(image, box.x * image.width, box.y * image.height, sw, sh, 0, 0, crop.width, crop.height);
+				const rect = [box.x * width, box.y * height, box.width * width, box.height * height] as const;
+				context.strokeStyle = "#111";
+				context.lineWidth = 5;
+				context.strokeRect(...rect);
+				context.strokeStyle = "#67e8f9";
+				context.lineWidth = 3;
+				context.strokeRect(...rect);
+			}
+		} finally {
+			image.close();
 		}
-	} finally {
-		image.close();
 	}
 	const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
 	if (!blob) throw new Error("Failed to create JPEG");

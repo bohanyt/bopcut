@@ -1,6 +1,7 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import type { TProject, TProjectSettings } from "@/project/types";
-import type { TScene } from "@/timeline";
+import { cutInto, multicam, recordings } from "@/multicam/__tests__/multicam-fixtures";
+import type { CompoundElement, TScene } from "@/timeline";
 import { mediaTimeFromSeconds } from "@/wasm";
 import { startBookmarkArea, useBookmarkArea } from "@/timeline/bookmarks/area-state";
 
@@ -100,7 +101,7 @@ function setup({ compare, times = [0, 1.95], pauseAt = "/api/agent/frame", failC
 		},
 		localStorage: { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value) },
 		createImageBitmap: async () => ({ ...imageSize, close() {} }),
-		document: { createElement: () => ({ getContext: () => ({ drawImage, strokeRect() {} }), toBlob: (done: (blob: Blob) => void) => done(new Blob(["jpeg"])) }) },
+		document: { createElement: () => ({ getContext: () => ({ drawImage, strokeRect() {}, fillRect() {}, fillText() {}, measureText: () => ({ width: 40 }) }), toBlob: (done: (blob: Blob) => void) => done(new Blob(["jpeg"])) }) },
 	};
 	for (const [key, value] of Object.entries(globals)) {
 		const original = Object.getOwnPropertyDescriptor(globalThis, key);
@@ -195,6 +196,37 @@ test("frames of another Mix render its timeline at its own frame, as does a note
 		{ rev: "no-mix-then", projectId: "p", files: [], error: "no scene b in that state of the project" },
 	]);
 	expect(render).toHaveBeenCalledTimes(3);
+});
+
+test("with angles each time gives one picture of every angle of the multicam clip there", async () => {
+	const { editor, results, render, drawImage } = setup({ pauseAt: "" });
+	const cut = cutInto(multicam().scenes, [[0, 10, 1], [10, 60, 2]]);
+	editor.scenes.setScenes({ scenes: cut, activeSceneId: "main" });
+	const ready = () => ({ ready: true, missingMedia: [] });
+	const ask = (request: object) => pollFrames(ready, Response.json({ angles: true, ...request }));
+	await ask({ rev: "sheet", times: [5, 12], width: 640 });
+	expect(results).toEqual([{ rev: "sheet", projectId: "p", files: ["frame-1.jpg", "frame-2.jpg"] }]);
+	const angleAt = (call: number, piece: number) => { const { scenes } = render.mock.calls[call][0]!; return (scenes!.find(({ id }) => id === "main")!.tracks.main.elements[piece] as CompoundElement).angle; };
+	expect(render.mock.calls.map(([args]) => args!.time)).toEqual([T(5), T(5), T(12), T(12)]);
+	expect([angleAt(0, 0), angleAt(1, 0), angleAt(2, 1), angleAt(3, 1)]).toEqual(["angle-1", "angle-2", "angle-1", "angle-2"]);
+	expect(drawImage.mock.calls.map((args) => args.slice(1))).toEqual([[0, 0, 318, 179], [322, 0, 318, 179], [0, 0, 318, 179], [322, 0, 318, 179]]);
+
+	await ask({ rev: "too-many", times: Array.from({ length: 33 }, (_, index) => 10 + index) });
+	await ask({ rev: "note", noteId: "n" });
+	expect(results.slice(1)).toEqual([
+		{ rev: "too-many", projectId: "p", files: [], error: "at most 64 frames per request (times x angles)" },
+		{ rev: "note", projectId: "p", files: [], error: "Use angles with times or elements, without noteId or compare" },
+	]);
+	// A camera whose file is gone is named, also when it does not show: no empty tile.
+	snapshotHistory.record("two-cameras", cut, { projectId: "p", rootSceneId: "main", settings });
+	editor.media.setAssets({ assets: [{ id: "media-cam-1", type: "video", name: "Host", file: new File([], "host.mp4") }] });
+	await ask({ rev: "gone", times: [5], state: { syncedAt: "two-cameras" } });
+	expect(results[3]).toMatchObject({ rev: "gone", files: [], error: expect.stringContaining("media-cam-2") });
+	// Without a multicam clip there, that time alone fails.
+	editor.scenes.setScenes({ scenes: recordings(), activeSceneId: "main" });
+	await ask({ rev: "none", times: [1] });
+	expect(results[4]).toMatchObject({ files: [], errors: [{ time: 1, error: "No multicam clip shows on this timeline at 1 s (get_angles lists them)" }] });
+	expect(render).toHaveBeenCalledTimes(4);
 });
 
 test("a state rendered from another scene takes the frame of the Mix that scene is in", () => {

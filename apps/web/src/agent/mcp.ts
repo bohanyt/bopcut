@@ -333,6 +333,7 @@ export const MCP_TOOLS = [
 				noteId: { type: "string", description: "A note from get_notes; an area note also gives a crop of its box." },
 				sceneId: { type: "string", description: "With times or elements: a Mix from list_mixes, rendered at its own frame instead of the one open in the editor. With noteId: the note's scene, when its ID is shared by copies." },
 				width: { type: "integer", minimum: 1, maximum: 4096, description: `Picture width in pixels (default ${MCP_FRAME_WIDTH}).` },
+				angles: { type: "boolean", description: "With times or elements: per time one picture with every angle of the multicam clip there, numbered, and a border around the one that shows." },
 				allowMissing: { type: "boolean", description: "Render even when media files are missing." },
 			},
 		},
