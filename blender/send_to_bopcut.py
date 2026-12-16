@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: MIT
 import json
 import os
+import struct
 import urllib.error
 import urllib.request
 from math import asin, atan, atan2, cos, degrees, radians, sin, tan
@@ -181,6 +182,26 @@ def export(group, path, moving):
     bpy.ops.export_scene.gltf(
         filepath=path, export_format="GLB", use_selection=True, export_extras=True, export_apply=not keys,
         export_animations=moving, export_animation_mode="SCENE", export_anim_slide_to_zero=True)
+    paint(path)
+
+
+def paint(path):
+    """Gives what has no material the plain grey that Blender shows it in. A GLB without one means bare metal, which is black where no light falls."""
+    with open(path, "rb") as file:
+        head, rest = file.read(20), file.read()
+    size = struct.unpack("<I", head[12:16])[0]
+    scene = json.loads(rest[:size])
+    bare = [part for mesh in scene.get("meshes", []) for part in mesh["primitives"] if "material" not in part]
+    if not bare:
+        return
+    materials = scene.setdefault("materials", [])
+    for part in bare:
+        part["material"] = len(materials)
+    materials.append({"name": "Plain", "doubleSided": True, "pbrMetallicRoughness": {"baseColorFactor": [0.8, 0.8, 0.8, 1], "metallicFactor": 0}})
+    text = json.dumps(scene, separators=(",", ":")).encode("utf-8")
+    text += b" " * (-len(text) % 4)
+    with open(path, "wb") as file:
+        file.write(struct.pack("<4sIIII", b"glTF", 2, 20 + len(text) + len(rest) - size, len(text), 0x4E4F534A) + text + rest[size:])
 
 
 def address(context):
