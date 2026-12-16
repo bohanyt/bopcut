@@ -285,7 +285,8 @@ describe("motion blur in a 3D scene", () => {
 	});
 
 	test("one that is past the camera right after the frame starts is drawn at as many moments as can be", async () => {
-		const there = START_CAMERA.distance / unitsPerPixel(canvasSize.height) - 100;
+		// The shutter opens a quarter of a frame before its time: the card is 100 pixels from the camera then.
+		const there = START_CAMERA.distance / unitsPerPixel(canvasSize.height) - 100 + 2e6 / 120;
 		await draw(build([moving(sticker("a"), { "transform.positionZ": linear(there - 1e6, there + 1e6) })]), half);
 		expect(averaged).toEqual([32]);
 	});
