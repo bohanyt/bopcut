@@ -16,7 +16,7 @@ function view(scenes: TScene[], { sceneId, trackIds, elementIds }: { sceneId?: s
 	return scenes
 		.filter((scene) => !sceneId || scene.id === sceneId)
 		.map((scene) => ({
-			id: scene.id, name: scene.name, isMain: scene.isMain, ...(scene.kind && { kind: scene.kind }),
+			id: scene.id, name: scene.name, isMain: scene.isMain, ...(scene.kind && { kind: scene.kind }), ...(scene.space && { space: scene.space }),
 			tracks: (["overlay", "main", "audio"] as const).flatMap((group) => (group === "main" ? [scene.tracks.main] : scene.tracks[group]).map((track) => ({ group, track })))
 				.filter(({ track }) => !trackIds || trackIds.includes(track.id))
 				.map(({ group, track }) => {

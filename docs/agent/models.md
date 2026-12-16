@@ -154,6 +154,39 @@ Graphic elements can use `graphic:{definitionId:"line"|"arrow"|"path"|"rectangle
 Add icons with `icon:{name:"lucide:server",color:"#ffffff"}` on a `graphic` track; icon data is fetched during import and its color can be changed in the editor.
 Add text with `text:"Text"` on a `text` track; text attributes can be set through `params`.
 
+## 3D scenes
+On its own, every 3D clip is a picture from its own camera, so two of them can never pass behind each other. In a **3D scene**, models, pictures, videos, text and shapes stand in one space and are seen by one camera. A 3D scene is a compound clip whose content has `space:"3d"`: its clips stay ordinary clips on tracks, with their own times, trims, keyframes and effects.
+
+```json
+{"op":"compound", "agent_id":"room", "name":"Room", "start":4, "space":"3d", "track":{"name":"Main"}, "elements":[
+  {"agent_id":"screen", "name":"Screen", "asset":{"path":"demo.mp4", "type":"video", "name":"demo"}, "start":0, "duration":5, "params":{"transform.positionZ":-400, "transform.rotateY":20}, "track":{"name":"Screen"}},
+  {"agent_id":"robot", "name":"Robot", "asset":{"path":"robot.glb", "type":"model", "name":"robot"}, "start":0, "duration":5, "params":{"transform.positionX":-250, "transform.positionZ":150}, "model3d":{"params":{"rotationY":30}}, "track":{"name":"Robot"}},
+  {"agent_id":"title", "name":"Title", "text":"Meet Robo", "start":1, "duration":4, "params":{"transform.positionY":-300, "transform.positionZ":200, "transform.faceCamera":true}, "track":{"name":"Title"}},
+  {"agent_id":"cam", "name":"Camera", "graphic":{"definitionId":"camera3d"}, "start":0, "duration":5, "track":{"name":"Camera"},
+   "keyframes":[{"path":"cameraOrbit", "time":0, "value":-40}, {"path":"cameraOrbit", "time":5, "value":40, "easing":"ease-in-out"}]}]}
+```
+
+**Making one.** Give `space:"3d"` to the `compound` or `group` op, or to a `set` on a compound clip there is (`space:"flat"` makes it flat layers again; the places below stay stored for later). The snapshot shows `space:"3d"` in the scene's `compounds` entry. `space` is for compound clips only: to turn a whole timeline into a scene, group its clips.
+
+**Where a clip is.** Places are canvas pixels, as everywhere: the canvas is a flat sheet in the scene, and a clip at `transform.positionZ` 0 is where, and as large as, it would be on it. So with nothing else set a 3D scene looks like the flat one. On a video, image, text, sticker, shape or compound clip in the scene:
+- `transform.positionX` and `transform.positionY`, as always, and `transform.positionZ`: pixels toward the viewer. A clip nearer to the camera looks larger and hides what is behind it. The starting camera is about 1.2 canvas heights away (1300 pixels on a canvas 1080 high), so a clip nearer than that is behind it.
+- `transform.rotateX` (degrees; positive tips the top back) and `transform.rotateY` (positive turns the right side back), next to `transform.rotate`. These turn flat clips; a 3D model turns with its own `rotationX/Y/Z`.
+- `transform.faceCamera: true`: the flat clip always lies flat to the camera, for a label that stays readable. No keyframes; the others take them.
+
+Set any of them with `params` and `keyframes`, as usual. Outside a 3D scene they do nothing.
+
+**The camera** is a clip of its own in the scene: `graphic:{definitionId:"camera3d"}`. It draws nothing. It looks at its own position (`transform.positionX/Y/Z`, default the middle of the canvas), with the camera settings of a 3D clip: `cameraOrbit`, `cameraElevation`, `cameraRoll`, `cameraDistance` (3.5 sees exactly the canvas; 7 sees twice as much) and `cameraFov`, all with keyframes. Give its settings in `graphic.params` or `params`. `transform.rotate` and camera shake roll and shake it. Where two cameras overlap the one on the higher track is used, so cameras one after another are cuts between angles. Without one, the scene is seen as the flat canvas is.
+
+**What counts in the scene.**
+- What is in front is settled for each pixel, so clips that cross cut into each other, and a camera that goes around sees the other side. Flat clips in the same plane stay in the order of their tracks.
+- A 3D clip keeps its own settings (shading, outline, parts, animation, `modelPlacement`), except its camera, light, shadow and background: the scene has one camera, and for now the light a 3D clip starts with. Under `modelPlacement:"file"` the file's origin is at the clip's position, in the file's own units; a model fitted to the frame is as large as it would be on its own.
+- Several clips may show the same model, each with its own pose and moment of the animation.
+- Opacity, effects, masks, animations in and out, and camera shake work on each clip as usual. A mask on a 3D model is as large as the canvas. The blend modes `plus-lighter`, `screen` and `multiply` blend with what is behind the clip in the scene; the others show as `normal`.
+- An adjustment layer, and the flash or dip of a transition, work on the whole picture of the scene. The other transitions between flat clips play where the clip after the cut stands; a 3D model fades.
+- Flat clips take no light and cast no shadow.
+
+In the editor a 3D scene is opened, trimmed, moved and exported like any compound clip. Its clips are not dragged in the preview yet: change their places with drafts, or by the position, scale and rotation fields.
+
 ## 3D models from a picture
 
 `image-to-3d` turns one picture (a character, a prop, a logo), or a video's frame, into a GLB model with a model you install. The model then goes on the timeline as a 3D clip like any other, to turn, light and keyframe.
