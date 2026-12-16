@@ -74,6 +74,7 @@ test("a sound still downloading when the scene changes is not added to either sc
 		audio: [{ id: "b-audio", name: "Audio", type: "audio", muted: false, elements: [] }],
 	});
 
+	EditorCore.reset();
 	const editor = EditorCore.createRenderOnly();
 	editor.audio.dispose();
 	const date = new Date(0);
