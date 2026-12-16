@@ -30,6 +30,7 @@ import { PreviewContextMenu } from "./context-menu";
 import { usePreviewStore } from "@/preview/preview-store";
 import { previewQualityScale } from "@/preview/quality";
 import { createPresentedFrame, createPreviewFrameScheduler } from "@/preview/frame-scheduler";
+import { createPlaybackVideos } from "@/preview/playback-videos";
 import { createScrubSettle } from "@/preview/scrub-settle";
 import { useFreeView } from "@/preview/free-view-store";
 import { Scene3dBar } from "./scene3d-bar";
@@ -235,6 +236,7 @@ function PreviewCanvas({
 			renderScale: outputScaleRef.current,
 		});
 	}, [nativeWidth, nativeHeight, activeProject.settings.fps]);
+	const playbackVideos = useMemo(() => createPlaybackVideos(() => renderer.videoCache), [renderer]);
 
 	// A new preview quality or panel size keeps the renderer and its decoded video: only the output
 	// size changes, and the frame on screen is drawn again at it.
@@ -303,9 +305,13 @@ function PreviewCanvas({
 		const originals = settled ? settle.take(renderTree, renderTime) : undefined;
 		const started = shown.begin();
 		const visible = proxy ? visibleVideoNodes(renderTree, renderTime) : undefined;
+		const onProxyUnavailable = (key: string) => useProxyStore.getState().invalidate(key);
+		const at = { tree: renderTree, time: renderTime, rate: editor.playback.getRate() };
+		// Right after a switch or a seek a recording is not open yet: its small preview shows meanwhile.
+		const missing = playing ? playbackVideos.missing({ ...at, ready }) : undefined;
 		const task = visible ? renderer.render({ node: renderTree, time: renderTime, signal, quick, preview: {
 			proxies: ready,
-			onProxyUnavailable: key => useProxyStore.getState().invalidate(key),
+			onProxyUnavailable,
 			valid() {
 				if (!editor.playback.getIsScrubbing() || editor.playback.getIsPlaying() ||
 					editor.renderer.getRenderTree() !== renderTree || useProxyStore.getState().settings.enabled === false) return false;
@@ -318,7 +324,8 @@ function PreviewCanvas({
 			originals,
 			valid: () => !editor.playback.getIsPlaying() && !editor.renderer.isExportRunning() &&
 				editor.renderer.getRenderTree() === renderTree && getRenderTime() === renderTime,
-		} }) : editor.renderer.renderPreview({ renderer, node: renderTree, time: renderTime, signal, quick });
+		} }) : editor.renderer.renderPreview({ renderer, node: renderTree, time: renderTime, signal, quick,
+			preview: missing && { proxies: missing, onProxyUnavailable, valid: () => true } });
 		if (!task) return;
 		return task
 			.then(() => {
@@ -327,8 +334,9 @@ function PreviewCanvas({
 				if (signal.aborted || graphics.aborted || !mount) return;
 				const outputCanvas = renderer.getOutputCanvas();
 				if (outputCanvas.parentElement !== mount) mount.replaceChildren(outputCanvas);
-				shown.presented(started, frame, renderTree, proxy || renderer.reducedMotion);
+				shown.presented(started, frame, renderTree, proxy || !!missing || renderer.reducedMotion);
 				markRenderFailed(false);
+				if (playing && editor.playback.getIsPlaying()) playbackVideos.drawn(at);
 			})
 			.catch((error) => {
 				if (!signal.aborted && !graphics.aborted && error instanceof RecoverableSurfaceError) throw error;
@@ -337,9 +345,10 @@ function PreviewCanvas({
 					markRenderFailed(true);
 				}
 			});
-	}, [renderer, renderTree, editor.playback, editor.renderer, getRenderTime, settle, markRenderFailed, shown]);
+	}, [renderer, renderTree, editor.playback, editor.renderer, getRenderTime, settle, markRenderFailed, shown, playbackVideos]);
 
 	const renderRef = useCommittedRef(render);
+	const playbackVideosRef = useCommittedRef(playbackVideos);
 	useEffect(() => {
 		const scheduler = createPreviewFrameScheduler({
 			render: (frameSignal) => renderRef.current(frameSignal),
@@ -358,6 +367,7 @@ function PreviewCanvas({
 			else settle.update(scene, getRenderTime(), !document.hidden &&
 				editor.playback.getIsScrubbing() &&
 				!editor.renderer.isExportRunning() && useProxyStore.getState().ready.size > 0, editor.playback.getIsPlaying());
+			if (!editor.playback.getIsPlaying()) playbackVideosRef.current.stop();
 			scheduler.request();
 		};
 		const onVisibility = () => {
@@ -387,7 +397,7 @@ function PreviewCanvas({
 			document.removeEventListener("visibilitychange", onVisibility);
 			for (const remove of unsubscribe) remove();
 		};
-	}, [editor, getRenderTime, renderRef, settle, shown]);
+	}, [editor, getRenderTime, renderRef, playbackVideosRef, settle, shown]);
 	useEffect(() => {
 		schedulerRef.current?.request();
 	}, [render, sessionSignal]);
