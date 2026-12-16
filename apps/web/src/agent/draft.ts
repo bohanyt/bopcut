@@ -49,6 +49,7 @@ import { splitLayoutOp } from "./draft-ops/split-layout";
 import { faceFollowOp } from "./draft-ops/face-follow";
 import { splitShotsOp } from "./draft-ops/split-shots";
 import { lineUpOp } from "./draft-ops/line-up";
+import { anglesOp } from "./draft-ops/angles";
 import { askedAngle, multicamOp } from "./draft-ops/multicam";
 import type { LinedRecording } from "@/multicam/line-up-answer";
 import { fineTrimOp, type FineTrimOp } from "./draft-ops/fine-trim";
@@ -154,6 +155,8 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[]; force?: bo
 	 * `names`: the angles', in order; `lineUp: false` keeps the places the recordings have.
 	 */
 	| { op: "multicam"; agent_id?: string; name?: string; match: AgentMatch[]; sound?: (string | AgentMatch)[]; names?: string[]; lineUp?: boolean }
+	/** Which angle of a multicam clip shows from each time on, until `to` (default its end): `[time, angle]` in seconds of the timeline (see draft-ops/angles). */
+	| { op: "angles"; match: AgentMatch; cuts: [number, number][]; to?: number }
 	/** Moves the cut at a clip, the recording inside it, or the clip between its neighbours; the timeline stays as long (see draft-ops/fine-trim). */
 	| FineTrimOp
 	/** In and out animation presets on the matched clip (see agent/animate). */
@@ -834,6 +837,8 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				return lineUpOp(ctx, op, result);
 			case "multicam":
 				return multicamOp(ctx, op, result);
+			case "angles":
+				return anglesOp(ctx, op, result);
 			case "roll":
 			case "slip":
 			case "slide":

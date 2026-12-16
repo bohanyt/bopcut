@@ -12,7 +12,7 @@ import { useI18n } from "@/i18n/provider";
 import type { StaticMessageKey } from "@/i18n/translate";
 import { frameTicksOf } from "@/timeline/cuts";
 import type { FineTrimKind } from "@/timeline/fine-trim";
-import { type FineTrimFrames, hasPicture, openFineTrimFrames, type Picture, type Shot, shotsOf } from "@/timeline/fine-trim-frames";
+import { drawPicture, type FineTrimFrames, hasPicture, openFineTrimFrames, type Shot, shotsOf } from "@/timeline/fine-trim-frames";
 import { type FineTrimNotice, type FineTrimPlace, type FineTrimView, pickCut, useFineTrimStore } from "@/timeline/fine-trim-store";
 import { FINE_TRIM_NAMES, limitText, movedText, noticeText, placeText } from "@/timeline/fine-trim-text";
 import { cn } from "@/utils/ui";
@@ -67,17 +67,6 @@ function Notice({ notice }: { notice: FineTrimNotice }) {
 			<span>{noticeText({ t, notice })}</span>
 		</div>
 	);
-}
-
-function drawPicture(canvas: HTMLCanvasElement, picture: Picture | null): void {
-	const context = canvas.getContext("2d");
-	if (!context) return;
-	context.clearRect(0, 0, canvas.width, canvas.height);
-	if (!picture) return;
-	// Whole, as recorded: a still of another shape keeps its own.
-	const scale = Math.min(canvas.width / picture.width, canvas.height / picture.height);
-	const [width, height] = [picture.width * scale, picture.height * scale];
-	context.drawImage(picture.source, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
 }
 
 /** The edit's pictures. One of these per edit: its decoders close with it. */

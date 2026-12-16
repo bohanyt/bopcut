@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { invokeAction } from "@/actions";
 import { useEditor } from "@/editor/use-editor";
 import { useKeybindingsStore } from "@/actions/keybindings-store";
+import { chooseAngleWithKey } from "@/multicam/choose-angle";
 import { nudgeFineTrimWithKey } from "@/timeline/fine-trim-nudge";
 import { EDITOR_UNDO_FIELD, followFocusOrigin, isKeyForFocusedControl, isTypableDOMElement } from "@/utils/browser";
 
@@ -93,7 +94,9 @@ export function useKeybindingsListener() {
 
 			if (!binding) return;
 			// With Roll, Slip or Slide on, or a cut picked, the arrows move that instead of the playhead.
-			if (!isTextInput && !(activeElement && isKeyForFocusedControl({ element: activeElement, key: binding })) && nudgeFineTrimWithKey({ editor, key: binding, repeat: ev.repeat })) {
+			// With the angles of a multicam clip open, 1 to 9 choose one.
+			if (!isTextInput && !(activeElement && isKeyForFocusedControl({ element: activeElement, key: binding })) &&
+				[nudgeFineTrimWithKey, chooseAngleWithKey].some((takes) => takes({ editor, key: binding, repeat: ev.repeat }))) {
 				ev.preventDefault();
 				return;
 			}

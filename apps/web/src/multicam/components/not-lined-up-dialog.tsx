@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useI18n } from "@/i18n/provider";
+import { closeAngles } from "../angles-store";
 import { useNotLinedUp } from "../create-selected";
 
 const close = () => useNotLinedUp.setState({ question: null });
@@ -12,8 +13,8 @@ const close = () => useNotLinedUp.setState({ question: null });
 export function NotLinedUpHost() {
 	const { t } = useI18n();
 	const question = useNotLinedUp((state) => state.question);
-	// It is about the clips of the project that is open.
-	useEffect(() => close, []);
+	// It is about the clips of the project that is open, as the angles beside the preview are.
+	useEffect(() => () => { close(); closeAngles(); }, []);
 	if (!question) return null;
 	return (
 		<Dialog open onOpenChange={(open) => { if (!open) close(); }}>

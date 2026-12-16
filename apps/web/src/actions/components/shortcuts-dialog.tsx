@@ -165,6 +165,18 @@ export function ShortcutsDialog({
 								</div>
 							</div>
 						))}
+						<div className="flex flex-col gap-1">
+							<h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">{t("multicam.clip")}</h3>
+							{/* These work only while the angles are open, and stay as they are: a number is one of up to nine cameras. */}
+							{([[["1–9"], "multicam.keyCut"], [["Alt", "1–9"], "multicam.keyWhole"]] as const).map(([keys, label]) => (
+								<div key={label} className="flex items-center justify-between gap-3 text-sm" data-fixed-keys="">
+									<span>{t(label)}</span>
+									<span className="flex items-center gap-1">
+										{keys.map((key) => <kbd key={key} className="bg-muted rounded-sm border px-2 py-0.5 font-sans text-xs whitespace-nowrap">{key}</kbd>)}
+									</span>
+								</div>
+							))}
+						</div>
 					</div>
 				</DialogBody>
 				<DialogFooter>

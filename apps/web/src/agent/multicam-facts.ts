@@ -4,7 +4,7 @@ import type { CompoundElement, TimelineElement, TScene } from "@/timeline";
 import { angleOf, angleTracks } from "@/multicam/angles";
 import { isTrackSilent } from "@/timeline/track-capabilities";
 import { TICKS_PER_SECOND } from "@/wasm";
-import { type SceneInstance, toRootInterval } from "./scene-graph";
+import { orderedTracks, type SceneInstance, toRootInterval } from "./scene-graph";
 
 type Interval = [from: number, to: number];
 const sec = (ticks: number) => Math.round((ticks / TICKS_PER_SECOND) * 1000) / 1000;
@@ -37,10 +37,23 @@ export type MulticamFacts = {
 	/** What is heard, under every piece. */
 	sound: string[];
 	/** `[time, angle]` in seconds of the root timeline: the angle shows from there until the next entry. */
-	cuts: [number, number][];
+	cuts?: [number, number][];
 	/** Where an angle (by number) was not recorded while the clip plays. */
 	noPicture?: Record<string, [number, number][]>;
 };
+
+/** The pieces of a clip (`instances` of its scene) by the track of `root` they are on, and last those inside other compound clips. Two tracks can show two angles at the same time. */
+export function rowsOf(root: TScene, instances: readonly SceneInstance[]): SceneInstance[][] {
+	const trackOf = new Map(orderedTracks(root.tracks).flatMap(({ id, elements }) => elements.map((element) => [element.id, id] as const)));
+	const rows = new Map<string | undefined, SceneInstance[]>();
+	for (const instance of instances) {
+		const key = instance.chain.length > 1 ? "" : trackOf.get(instance.chain[0].id);
+		const row = rows.get(key);
+		if (row) row.push(instance);
+		else rows.set(key, [instance]);
+	}
+	return [...rows].sort(([a], [b]) => Number(a === "") - Number(b === "")).map(([, row]) => row);
+}
 
 /** The facts of a multicam clip with these pieces (`instances` of its scene), or null for any other compound clip. */
 export function multicamFacts(scene: TScene, instances: readonly SceneInstance[]): MulticamFacts | null {

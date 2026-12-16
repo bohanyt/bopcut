@@ -12,6 +12,7 @@ import { readCleanTakesPlan } from "./clean-takes-server";
 import { readMusicBeats } from "./music-beats-server";
 import { applyTimelineOps, readChanges, readTimeline } from "./mcp-ops";
 import { importRequestResponse } from "./bundle-import-server";
+import { readAngles } from "./angles-server";
 import { listMixes } from "./mixes-server";
 import { projectVersions, saveProjectVersion } from "./versions-server";
 import { listPacks } from "@/packs/packs";
@@ -121,6 +122,11 @@ export async function handleCli(req: Request, action: string, workspace: string)
 			if (!requested) return json({ error: "Use mixes --project-id ID." }, 400);
 			const mixes = await listMixes(requested, req.signal);
 			return mixes ? json(mixes) : json({ error: "No such project." }, 404);
+		}
+		if (action === "angles" && req.method === "GET") {
+			if (!requested) return json({ error: "Use angles --project-id ID." }, 400);
+			const angles = await readAngles(requested);
+			return angles ? json(angles) : json({ error: "No such project." }, 404);
 		}
 		if (action === "versions" && (req.method === "GET" || req.method === "POST")) {
 			if (!requested) return json({ error: "Use versions --project-id ID [--save NAME]." }, 400);

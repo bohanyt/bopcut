@@ -34,6 +34,7 @@ import { getBrowserTranslator } from "@/i18n/browser";
 import { ChangeMulticamCommand, CreateMulticamCommand } from "@/commands/timeline/element/multicam";
 import type { BuiltMulticam } from "@/multicam/create";
 import { withAngle } from "@/multicam/edit";
+import { type EndedAngle, switchAngles } from "@/multicam/switch";
 import { generateUUID } from "@/utils/id";
 import { lastFrameMediaTime, type MediaTime, ZERO_MEDIA_TIME } from "@/wasm";
 import {
@@ -554,6 +555,21 @@ export class TimelineManager {
 		if (after === before) return false;
 		this.editor.command.named("history.changeAngle", () => this.editor.command.execute({ command: new TracksSnapshotCommand({ before, after, ripples: false }) }));
 		return true;
+	}
+
+	/** Cuts a multicam clip to other angles at these times, or changes whole pieces (one undo step). Null when nothing changes. */
+	switchAngles(params: Pick<Parameters<typeof switchAngles>[0], "sceneId" | "trackId" | "cuts" | "to" | "whole">): { command: Command; ended: EndedAngle[] } | null {
+		const before = this.editor.scenes.getActiveScene().tracks;
+		const { fps } = this.editor.project.getActive().settings;
+		const { tracks: after, ended } = switchAngles({ ...params, tracks: before, scenes: this.editor.scenes.getScenes(), fps, newId: generateUUID, person: true });
+		if (after === before) return null;
+		// Pieces that became one with the piece before them are no longer selected.
+		const there = new Set([...after.overlay, after.main, ...after.audio].flatMap(({ elements }) => elements.map(({ id }) => id)));
+		const selected = this.editor.selection.getSelectedElements();
+		const kept = selected.filter(({ elementId }) => there.has(elementId));
+		const command = new TracksSnapshotCommand({ before, after, ripples: false, ...(kept.length < selected.length && { selectedElements: kept }) });
+		this.editor.command.named(params.whole ? "history.changeAngle" : "history.cutAngle", () => this.editor.command.execute({ command }));
+		return { command, ended };
 	}
 
 	/** Changes the angles or sounds inside a multicam clip, for every piece of it (one undo step). */

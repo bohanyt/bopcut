@@ -12,9 +12,12 @@ import { loadCanvasThumbnailRenderer, type LoadThumbnailRenderer, type Thumbnail
 import type { FineTrimView } from "@/timeline/fine-trim-store";
 import { mediaTime, TICKS_PER_SECOND } from "@/wasm";
 
-export interface Shot {
-	/** Which picture of the panel it is: "before", "first", "last" or "after". */
-	cell: "before" | "first" | "last" | "after";
+/** The pictures of the panel beside a cut. */
+export type FineTrimCell = "before" | "first" | "last" | "after";
+
+export interface Shot<TCell extends string = FineTrimCell> {
+	/** Which picture it is. */
+	cell: TCell;
 	element: TimelineElement;
 	/** The moment in the clip's own media (ticks). */
 	time: number;
@@ -22,11 +25,13 @@ export interface Shot {
 	fixed: boolean;
 }
 
-/** The moment of its media a clip shows on its first or its last frame, as the renderer reads it. */
-function sourceTime(element: TimelineElement, edge: "first" | "last", frameTicks: number): number {
-	const clipTime = edge === "first" ? 0 : Math.max(0, element.duration - frameTicks);
-	return element.trimStart + getSourceTimeAtClipTime({ clipTime, trimStart: element.trimStart, retime: "retime" in element ? element.retime : undefined });
-}
+/** The moment of its media a clip shows `clipTime` after its start, as the renderer reads it. */
+export const sourceTimeAt = (element: TimelineElement, clipTime: number): number =>
+	element.trimStart + getSourceTimeAtClipTime({ clipTime, trimStart: element.trimStart, retime: "retime" in element ? element.retime : undefined });
+
+/** The same on its first or its last frame. */
+const sourceTime = (element: TimelineElement, edge: "first" | "last", frameTicks: number): number =>
+	sourceTimeAt(element, edge === "first" ? 0 : Math.max(0, element.duration - frameTicks));
 
 /**
  * The frames that tell whether the cut is right. Roll: the last before the cut and the first after it. Slip:
@@ -35,7 +40,7 @@ function sourceTime(element: TimelineElement, edge: "first" | "last", frameTicks
 export function shotsOf({ trim, result }: Pick<FineTrimView, "trim" | "result">, frameTicks: number): Shot[] {
 	const find = (ref: { trackId: string; elementId: string } | undefined) => ref &&
 		([...result.tracks.overlay, result.tracks.main, ...result.tracks.audio].find(({ id }) => id === ref.trackId)?.elements.find(({ id }) => id === ref.elementId) as TimelineElement | undefined);
-	const shot = (cell: Shot["cell"], element: TimelineElement | undefined, edge: "first" | "last", fixed = false): Shot[] =>
+	const shot = (cell: FineTrimCell, element: TimelineElement | undefined, edge: "first" | "last", fixed = false): Shot[] =>
 		element ? [{ cell, element, time: sourceTime(element, edge, frameTicks), fixed }] : [];
 	const clip = find(trim.ref);
 	if (trim.kind === "roll") return [...shot("before", find(trim.before), "last"), ...shot("after", clip, "first")];
@@ -52,28 +57,50 @@ export interface Picture {
 	height: number;
 }
 
-type ReadShot = (shot: Shot, height: number, signal: AbortSignal) => Promise<Picture | null>;
+/** Draws a picture whole, as recorded: a still of another shape keeps its own. Null clears the canvas. */
+export function drawPicture(canvas: HTMLCanvasElement, picture: Picture | null): void {
+	const context = canvas.getContext("2d");
+	if (!context) return;
+	context.clearRect(0, 0, canvas.width, canvas.height);
+	if (!picture) return;
+	const scale = Math.min(canvas.width / picture.width, canvas.height / picture.height);
+	const [width, height] = [picture.width * scale, picture.height * scale];
+	context.drawImage(picture.source, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
+}
+
+type ReadShot<TCell extends string> = (shot: Shot<TCell>, height: number, signal: AbortSignal) => Promise<Picture | null>;
 
 /** Reads the shots asked for last, a round at a time, and hands each picture over while it is valid. */
-export class FineTrimFrames {
-	private wanted: readonly Shot[] | null = null;
+export class FineTrimFrames<TCell extends string = FineTrimCell> {
+	private wanted: readonly Shot<TCell>[] | null = null;
 	private running = false;
-	private readonly shown = new Map<Shot["cell"], string>();
+	private readonly shown = new Map<TCell, string>();
 	private readonly stop = new AbortController();
+	private resting = false;
 
 	constructor(private readonly options: {
-		read: ReadShot;
+		read: ReadShot<TCell>;
 		/** Called in turn with each picture, or null for a frame that cannot be read. */
-		onPicture: (shot: Shot, picture: Picture | null) => void;
+		onPicture: (shot: Shot<TCell>, picture: Picture | null) => void;
 		/** A round's pictures are handed over: their canvases may be used again. */
 		onRound?: () => void;
+		/** Nothing is read for a while (see `rest`). */
+		onRest?: () => void;
 		onDispose?: () => void;
 		height: number;
 	}) {}
 
-	request(shots: readonly Shot[]): void {
+	request(shots: readonly Shot<TCell>[]): void {
 		this.wanted = shots;
+		this.resting = false;
 		if (!this.running) void this.run();
+	}
+
+	/** Drops what is asked for and closes the decoders, until something is asked for again. */
+	rest(): void {
+		this.wanted = null;
+		if (this.running) this.resting = true;
+		else this.options.onRest?.();
 	}
 
 	dispose(): void {
@@ -98,6 +125,10 @@ export class FineTrimFrames {
 			if (!this.stop.signal.aborted) this.options.onRound?.();
 		}
 		this.running = false;
+		if (this.resting && !this.stop.signal.aborted) {
+			this.resting = false;
+			this.options.onRest?.();
+		}
 	}
 }
 
@@ -108,13 +139,13 @@ function loadImage(url: string): Promise<Picture> {
 }
 
 /** A reader of the editor's own media: recordings (their scrub proxies when ready), pictures and compound clips. */
-export function openFineTrimFrames({ editor, height, onPicture, loadRenderer = loadCanvasThumbnailRenderer }: {
+export function openFineTrimFrames<TCell extends string = FineTrimCell>({ editor, height, onPicture, loadRenderer = loadCanvasThumbnailRenderer }: {
 	editor: EditorCore;
 	/** The pictures' height in screen pixels: frames are drawn no larger than they show. */
 	height: number;
-	onPicture: (shot: Shot, picture: Picture | null) => void;
+	onPicture: (shot: Shot<TCell>, picture: Picture | null) => void;
 	loadRenderer?: LoadThumbnailRenderer;
-}): FineTrimFrames {
+}): FineTrimFrames<TCell> {
 	const cache = new VideoCache();
 	const images = new Map<string, Promise<Picture>>();
 	const compounds = new Map<string, Promise<ThumbnailFrameRenderer | null>>();
@@ -122,7 +153,7 @@ export function openFineTrimFrames({ editor, height, onPicture, loadRenderer = l
 	let compositor: Promise<unknown> = Promise.resolve();
 	const assetOf = (id: string): MediaAsset | undefined => editor.media.getAssets().find((asset) => asset.id === id);
 
-	const read: ReadShot = async ({ element, time }, wanted, signal) => {
+	const read: ReadShot<TCell> = async ({ element, time }, wanted, signal) => {
 		if (element.type === "video") {
 			const file = assetOf(element.mediaId)?.file;
 			if (!file) return null;
@@ -165,6 +196,7 @@ export function openFineTrimFrames({ editor, height, onPicture, loadRenderer = l
 		onPicture,
 		height,
 		onRound: () => cache.finishFrame(),
+		onRest: () => cache.clear({ keepSoftwareFiles: true }),
 		onDispose: () => {
 			cache.clear();
 			for (const renderer of compounds.values()) void renderer.then((open) => open?.dispose?.(), () => undefined);

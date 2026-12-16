@@ -145,6 +145,8 @@ test("read-timeline, apply-ops and read-changes need a project and pass their op
 test("mixes lists a project's Mixes, and export takes the one to render", () => {
 	expect(parseArgs(["mixes", "--project-id", "p"])).toMatchObject({ command: "mixes", projectId: "p" });
 	expect(() => parseArgs(["mixes"])).toThrow("Use mixes --project-id ID.");
+	expect(parseArgs(["angles", "--project-id", "p"])).toMatchObject({ command: "angles", projectId: "p" });
+	expect(() => parseArgs(["angles"])).toThrow("Use angles --project-id ID.");
 	expect(parseArgs(["export", "--project-id", "p", "--scene-id", "short-1", "--preview"])).toMatchObject({ command: "export", request: { sceneId: "short-1", size: 540 } });
 	expect(() => parseArgs(["export", "--scene-id", "a/b"])).toThrow("sceneId must be the id of one of the project's scenes");
 });

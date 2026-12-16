@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
 import type { AudioTrack, CompoundElement, TScene, VideoTrack } from "@/timeline/types";
-import { angleOf, angleTracks, hasNoPicture } from "../angles";
+import { angleOf, angleTracks, hasNoPicture, heardTracks, trackHasSound } from "../angles";
 import { heardTrack, movedAngle, renamedTrack } from "../edit";
 import { angleColor } from "./piece-marks";
 
@@ -19,7 +19,8 @@ export function MulticamSettings({ scene, piece, trackId }: { scene: TScene; pie
 	const { t } = useI18n();
 	const angles = angleTracks(scene);
 	const change = (apply: (scene: TScene) => TScene) => editor.timeline.changeMulticam({ sceneId: scene.id, change: apply });
-	const hasSound = ({ elements }: VideoTrack | AudioTrack) => elements.some((element) => !("mediaId" in element) || editor.media.getAssets().find(({ id }) => id === element.mediaId)?.hasAudio !== false);
+	const hasAudio = (mediaId: string) => editor.media.getAssets().find(({ id }) => id === mediaId)?.hasAudio !== false;
+	const hasSound = (track: VideoTrack | AudioTrack) => trackHasSound(track, hasAudio);
 
 	const speaker = (track: VideoTrack | AudioTrack) => {
 		const heard = !track.muted && hasSound(track);
@@ -39,7 +40,7 @@ export function MulticamSettings({ scene, piece, trackId }: { scene: TScene; pie
 			</Button>
 		);
 	};
-	const heardSounds = [...angles, ...scene.tracks.audio].filter((track) => !track.muted && hasSound(track));
+	const heardSounds = heardTracks(scene, hasAudio);
 
 	const editSound = async () => {
 		await editor.scenes.enterCompound({ trackId, elementId: piece.id });
@@ -86,7 +87,7 @@ export function MulticamSettings({ scene, piece, trackId }: { scene: TScene; pie
 					</ul>
 				</SectionField>
 			)}
-			{angles.filter((track) => heardSounds.includes(track)).length > 1 && <p className="text-muted-foreground text-xs" data-multicam-echo="">{t("multicam.echo")}</p>}
+			{heardSounds.filter(({ type }) => type === "video").length > 1 && <p className="text-muted-foreground text-xs" data-multicam-echo="">{t("multicam.echo")}</p>}
 			{heardSounds.length > 0 && (
 				<Button size="sm" variant="outline" onClick={() => void editSound()}>{t("multicam.editSound")}</Button>
 			)}

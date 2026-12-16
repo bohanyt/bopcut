@@ -9,6 +9,7 @@ import type { ElementRef, SceneTracks } from "@/timeline";
 import { lockedRefs } from "@/timeline/lock";
 import { toastLockedClips } from "@/timeline/locked-toast";
 import { MAX_ANGLES } from "./angles";
+import { openAngles } from "./angles-store";
 import { chooseSound, multicamParts } from "./create";
 import { recordingsIn } from "./line-up-clips";
 import { canLineUp, compareRecordings, describeNotes, lineUpNotes, openLineUp, type OpenLineUp } from "./line-up-selected";
@@ -28,9 +29,10 @@ function build({ open, tracks, refs, ranges, notes, toastId }: {
 	try {
 		const { compound, angles, sound } = editor.timeline.createMulticam({ tracks, refs, sound: chooseSound(multicamParts(tracks, refs), { hasSound, ranges }) });
 		editor.selection.setSelectedElements({ elements: [compound] });
+		if (angles.length > 1) openAngles();
 		const title = sound.length === 0 ? t("multicam.readySilent", { count: angles.length })
 			: angles.length === 1 ? t("multicam.readyOne", { name: sound.join(", ") }) : t("multicam.ready", { count: angles.length, name: sound.join(", ") });
-		toast.success(title, { id: toastId, duration: 12_000, action: undefined, description: describeNotes([...notes, t("multicam.readyHint")]) });
+		toast.success(title, { id: toastId, duration: 12_000, action: undefined, description: describeNotes([...notes, ...(angles.length > 1 ? [t("multicam.readyHint")] : [])]) });
 	} catch (error) {
 		toast.error(t("multicam.failed"), { id: toastId, duration: 10_000, action: undefined, description: localizeErrorDetail(error instanceof Error ? error.message : String(error), t) });
 	}

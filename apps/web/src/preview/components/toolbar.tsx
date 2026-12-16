@@ -26,6 +26,7 @@ import { PREVIEW_ZOOM_PRESETS } from "@/preview/zoom";
 import { usePreviewViewport } from "./preview-viewport";
 import { GridPopover } from "./guide-popover";
 import { BookmarkAreaButton } from "./bookmark-area";
+import { AnglesButton } from "@/multicam/components/angles-panel";
 import { usePreviewStore } from "@/preview/preview-store";
 import { isPreviewQuality } from "@/preview/quality";
 import { formatMediaTimecode, type MediaTime } from "@/wasm";
@@ -85,6 +86,7 @@ export function PreviewToolbar({
 				<ZoomSelect />
 				<HandToolToggle />
 				<BookmarkAreaButton />
+				<AnglesButton className={TOUCH_TARGET} />
 				<PreviewMoreMenu overlayControls={overlayControls} onOverlayVisibilityChange={onOverlayVisibilityChange} />
 				<Separator orientation="vertical" className="h-4" />
 				{/* v0.4.0 */}
