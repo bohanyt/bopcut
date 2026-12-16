@@ -1243,7 +1243,7 @@ export const id = {
 	"params.motionBlur": "Motion blur",
 	"motionBlur.clips": "Motion blur {count} klip",
 	"motionBlur.help": "Memburamkan gerakan klipnya, bukan gerakan di dalam rekaman.",
-	"motionBlur.not3d": "Belum berfungsi di 3D.",
+	"motionBlur.camera": "Memburamkan seluruh gambar saat kameranya bergerak.",
 	"motionBlur.shutterAngle": "Sudut shutter",
 	"motionBlur.short": "Pendek",
 	"motionBlur.normal": "Normal",

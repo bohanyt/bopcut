@@ -5,6 +5,7 @@ import type { Root } from "react-dom/client";
 import type { ElementRef, GraphicElement, TextElement, TimelineElement } from "@/timeline";
 import { fixture, rect, scene } from "@/timeline/__tests__/compound-fixtures";
 import { CONTROLLER_ID } from "@/attach/controller";
+import { CAMERA_3D_ID } from "@/space3d/camera";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false }));
@@ -92,27 +93,35 @@ test("an angle an agent set that is not one of the choices is shown as it is", a
 	expect(angle()).toBe("120°");
 });
 
-test("where it does not work yet the switch is off limits and says why; a controller has none", async () => {
-	setup();
+test("3D text and the clips of a 3D scene have it too; a controller has none", async () => {
+	const editor = setup({ space: "3d" });
 	await show(SOLID);
-	expect([toggle()?.disabled, text()]).toEqual([true, "Motion blurDoesn't work in 3D yet."]);
+	await press();
+	expect(clip(editor, SOLID).params.motionBlur).toBe(true);
 	await act(async () => { root?.unmount(); });
 	await show(CTRL);
 	expect(text()).toBe("");
-	await act(async () => { root?.unmount(); });
-	EditorCore.reset();
+});
+
+test("a camera's says that it blurs the whole picture", async () => {
+	const { getPropertiesConfig } = await import("../registry");
 	setup({ space: "3d" });
-	await show(BOXES[0]);
-	expect(toggle()?.disabled).toBe(true);
+	const camera = { ...rect("cam", 0, 4), definitionId: CAMERA_3D_ID, params: { motionBlur: true } } as GraphicElement;
+	const [tab] = getPropertiesConfig({ element: camera, mediaAssets: [], in3dScene: true } as never).tabs;
+	const { createRoot } = await import("react-dom/client");
+	root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as never);
+	await act(async () => { root?.render(<LocaleProvider initialLocale="en">{tab.content({ trackId: "t-cam" })}</LocaleProvider>); });
+	expect(toggle()?.getAttribute("aria-checked")).toBe("true");
+	expect(text()).toContain("Blurs everything in the picture while the camera moves.");
 });
 
 test("several clips: the ones that can have it, in one Undo step, and Mixed while only some have it", async () => {
 	const editor = setup();
 	editor.timeline.updateElements({ updates: [{ ...BOXES[1], patch: { params: { motionBlur: true } } }] });
 	await show(...BOXES, CTRL, SOLID);
-	expect([toggle()?.getAttribute("aria-checked"), text()]).toEqual(["false", "Motion blur of 2 clipsMixed"]);
+	expect([toggle()?.getAttribute("aria-checked"), text()]).toEqual(["false", "Motion blur of 3 clipsMixed"]);
 	await press();
-	expect<unknown[]>([toggle()?.getAttribute("aria-checked"), blurred(editor), clip(editor, SOLID).params.motionBlur]).toEqual(["true", [true, true, undefined], undefined]);
+	expect<unknown[]>([toggle()?.getAttribute("aria-checked"), blurred(editor), clip(editor, SOLID).params.motionBlur]).toEqual(["true", [true, true, undefined], true]);
 	await act(async () => { editor.command.undo(); });
 	expect(blurred(editor)).toEqual([undefined, true, undefined]);
 	await press();

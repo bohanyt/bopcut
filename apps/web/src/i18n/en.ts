@@ -1240,7 +1240,7 @@ export const en = {
 	"params.motionBlur": "Motion blur",
 	"motionBlur.clips": "Motion blur of {count} clips",
 	"motionBlur.help": "Blurs the clip's own movement, not movement inside the footage.",
-	"motionBlur.not3d": "Doesn't work in 3D yet.",
+	"motionBlur.camera": "Blurs everything in the picture while the camera moves.",
 	"motionBlur.shutterAngle": "Shutter angle",
 	"motionBlur.short": "Short",
 	"motionBlur.normal": "Normal",

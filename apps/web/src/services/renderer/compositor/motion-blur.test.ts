@@ -9,6 +9,7 @@ import { CanvasRenderer } from "../canvas-renderer";
 import { PROBE_SHARES, shutterTime } from "../motion-moments";
 import { resolveRenderTree } from "../resolve";
 import { buildScene } from "../scene-builder";
+import * as modelCode from "@/model3d/graphics";
 import * as pictures from "./compound-pictures";
 import { buildFrameDescriptor } from "./frame-descriptor";
 import type { FrameItemDescriptor, LayerMoment, QuadTransformDescriptor, TextureUploadDescriptor } from "./types";
@@ -294,6 +295,31 @@ describe("motion blur", () => {
 		} finally {
 			spy.mockRestore();
 			draw.mockRestore();
+		}
+	});
+
+	test("a 3D text is averaged by the 3D code as it moves and turns, and its layer stays where it is", async () => {
+		type Drawn = Parameters<Awaited<ReturnType<typeof modelCode.loadModelTools>>["renderText3d"]>[0];
+		const drawn: Drawn[] = [];
+		const tools = { renderText3d: (options: Drawn) => { drawn.push(options); return createCanvas(WIDTH, HEIGHT); } } as never;
+		const spies = [spyOn(modelCode, "loadModelTools").mockResolvedValue(tools), spyOn(modelCode, "loadedModelTools").mockReturnValue(tools)];
+		const solid = (animations: object) => title({ params: { "text3d.enabled": true }, animations: animations as never });
+		try {
+			const { layers: [layer] } = await frameOf(solid(lines(0.2, { ...flying, rotationY: [0, 90] })), 0.1 * second);
+			expect(layer.motion).toBeUndefined();
+			const { moments, transform } = drawn[0];
+			expect(moments!.length).toBeGreaterThan(10);
+			expect(moments!.length).toBeLessThanOrEqual(32);
+			const middle = (value: (moment: NonNullable<typeof moments>[number]) => number) => moments!.reduce((sum, moment) => sum + value(moment), 0) / moments!.length;
+			expect(middle((moment) => moment.transform.position.x)).toBeCloseTo(transform.position.x, 1);
+			expect(middle((moment) => moment.state.rotation[1])).toBeCloseTo(drawn[0].state.rotation[1], 3);
+			expect(moments![0].state.rotation[1]).toBeLessThan(moments!.at(-1)!.state.rotation[1]);
+			// One that only turns is, too, and one that stands still is drawn once.
+			await frameOf(solid(lines(0.2, { rotationY: [0, 90] })), 0.1 * second);
+			await frameOf(solid({}), 0.1 * second);
+			expect(drawn.slice(1).map(({ moments }) => (moments?.length ?? 0) > 1)).toEqual([true, false]);
+		} finally {
+			for (const spy of spies) spy.mockRestore();
 		}
 	});
 
