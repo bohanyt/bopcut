@@ -2,6 +2,7 @@ mod blend_mode;
 mod compositor;
 mod feathered_masks;
 mod frame;
+mod motion;
 mod texture_pool;
 mod texture_store;
 mod transitions;

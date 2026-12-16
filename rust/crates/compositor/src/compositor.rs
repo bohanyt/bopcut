@@ -14,6 +14,7 @@ use crate::{
         LayerDescriptor, LayerMaskDescriptor, MaskMode, QuadTransformDescriptor,
         TransitionDescriptor,
     },
+    motion::{MotionUniformBuffer, same_picture},
     texture_pool::TexturePool,
     texture_store::{StoredTexture, TextureStore},
     transitions::{
@@ -26,6 +27,23 @@ const LAYER_SHADER_SOURCE: &str = include_str!("shaders/layer.wgsl");
 const BLEND_SHADER_SOURCE: &str = include_str!("shaders/blend.wgsl");
 const MASK_SHADER_SOURCE: &str = include_str!("shaders/mask.wgsl");
 const MATTE_SHADER_SOURCE: &str = include_str!("shaders/matte.wgsl");
+const MOTION_SHADER_SOURCE: &str = include_str!("shaders/motion.wgsl");
+const AVERAGE_SHADER_SOURCE: &str = include_str!("shaders/average.wgsl");
+
+/// `blend.wgsl` in normal mode, done by the blend unit: color `a * layer + (1 - a) * frame` and alpha
+/// `a + (1 - a) * frame`, where `a` is the layer's alpha.
+const NORMAL_BLEND: wgpu::BlendState = wgpu::BlendState {
+    color: wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::SrcAlpha,
+        dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+        operation: wgpu::BlendOperation::Add,
+    },
+    alpha: wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::One,
+        dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+        operation: wgpu::BlendOperation::Add,
+    },
+};
 
 pub struct RenderFrameOptions<'a, 'surface> {
     pub frame: &'a FrameDescriptor,
@@ -48,6 +66,10 @@ pub struct Compositor {
     mask_pipeline: wgpu::RenderPipeline,
     mask_combine_pipeline: wgpu::RenderPipeline,
     matte_pipeline: wgpu::RenderPipeline,
+    blend_pipeline_layout: wgpu::PipelineLayout,
+    layer_pipeline_layout: wgpu::PipelineLayout,
+    /// Made the first time a frame has a moving layer with motion blur.
+    motion_pipelines: Option<MotionPipelines>,
     /// The vertex shader of every full-frame pass, kept for transition pipelines made on first use.
     fullscreen_shader: wgpu::ShaderModule,
     transition_uniform_bind_group_layout: wgpu::BindGroupLayout,
@@ -94,6 +116,23 @@ struct MaskUniformBuffer {
     base_inverted: f32,
     adds: f32,
     _padding: f32,
+}
+
+/// The passes of motion blur (motion.rs).
+#[derive(Clone)]
+struct MotionPipelines {
+    /// All moments of one picture into a layer texture, or over the frame with the blend unit.
+    layer: wgpu::RenderPipeline,
+    layer_over: wgpu::RenderPipeline,
+    /// Two layers into one.
+    average: wgpu::RenderPipeline,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct AverageUniformBuffer {
+    share: f32,
+    _padding: [f32; 3],
 }
 
 /// What a pass that reads a mask makes (`shaders/mask.wgsl`).
@@ -280,23 +319,8 @@ impl Compositor {
             })
         };
         let layer_pipeline = layer_pipeline_with("compositor-layer-pipeline", None);
-        // `blend.wgsl` in normal mode, done by the blend unit: color `a * layer + (1 - a) * frame`
-        // and alpha `a + (1 - a) * frame`, where `a` is the layer's alpha.
-        let layer_over_pipeline = layer_pipeline_with(
-            "compositor-layer-over-pipeline",
-            Some(wgpu::BlendState {
-                color: wgpu::BlendComponent {
-                    src_factor: wgpu::BlendFactor::SrcAlpha,
-                    dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-                    operation: wgpu::BlendOperation::Add,
-                },
-                alpha: wgpu::BlendComponent {
-                    src_factor: wgpu::BlendFactor::One,
-                    dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-                    operation: wgpu::BlendOperation::Add,
-                },
-            }),
-        );
+        let layer_over_pipeline =
+            layer_pipeline_with("compositor-layer-over-pipeline", Some(NORMAL_BLEND));
         let blend_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("compositor-blend-pipeline"),
             layout: Some(&blend_pipeline_layout),
@@ -418,6 +442,9 @@ impl Compositor {
             mask_pipeline,
             mask_combine_pipeline,
             matte_pipeline,
+            blend_pipeline_layout,
+            layer_pipeline_layout,
+            motion_pipelines: None,
             fullscreen_shader,
             transition_uniform_bind_group_layout,
             transition_pipeline_layout,
@@ -689,6 +716,9 @@ impl Compositor {
         frame: &FrameDescriptor,
         layer: &LayerDescriptor,
     ) -> Result<wgpu::Texture, CompositorError> {
+        if !layer.motion.is_empty() {
+            return self.render_moments(context, encoder, frame, layer);
+        }
         let source = self.textures.get(&layer.texture_id).ok_or_else(|| {
             CompositorError::MissingTexture {
                 texture_id: layer.texture_id.clone(),
@@ -746,6 +776,100 @@ impl Compositor {
         }
 
         Ok(current)
+    }
+
+    /// The layer at each of its moments, averaged, as a layer texture.
+    fn render_moments(
+        &mut self,
+        context: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: &FrameDescriptor,
+        layer: &LayerDescriptor,
+    ) -> Result<wgpu::Texture, CompositorError> {
+        let pipelines = self.motion_pipelines(context);
+        if same_picture(layer) && layer.effect_pass_groups.is_empty() && layer.masks.is_empty() {
+            let source = self.textures.get(&layer.texture_id).ok_or_else(|| {
+                CompositorError::MissingTexture {
+                    texture_id: layer.texture_id.clone(),
+                }
+            })?;
+            let target =
+                self.texture_pool
+                    .acquire(context, frame.width, frame.height, "compositor-layer")?;
+            self.draw_source(
+                context,
+                encoder,
+                source.texture(),
+                &target,
+                &pipelines.layer,
+                "compositor-motion-uniform-buffer",
+                bytemuck::bytes_of(&MotionUniformBuffer::new(
+                    &layer.motion,
+                    frame.width,
+                    frame.height,
+                    alpha_scale(source.texture()),
+                )),
+                None,
+            );
+            return Ok(target);
+        }
+        // Neighbours of the same weight are averaged first: only a few textures are held at a time, and
+        // a moment is rounded to 8 bits once per doubling instead of once per moment.
+        let mut averaged: Vec<(u32, wgpu::Texture)> = Vec::new();
+        for moment in &layer.motion {
+            // A moment has no moments of its own.
+            if !moment.motion.is_empty() {
+                continue;
+            }
+            let drawn = self.render_layer(context, encoder, frame, moment)?;
+            let mut next = (1, drawn);
+            while let Some((weight, earlier)) = averaged.pop_if(|(weight, _)| *weight == next.0) {
+                next = self.average(context, encoder, frame, (weight, earlier), next, &pipelines)?;
+            }
+            averaged.push(next);
+        }
+        let Some(mut whole) = averaged.pop() else {
+            return Ok(self.create_cleared_texture(
+                context,
+                encoder,
+                frame.width,
+                frame.height,
+                [0.0; 4],
+            )?);
+        };
+        while let Some(earlier) = averaged.pop() {
+            whole = self.average(context, encoder, frame, earlier, whole, &pipelines)?;
+        }
+        Ok(whole.1)
+    }
+
+    /// Two layers, each the average of so many moments, as one; both are handed back to the pool.
+    fn average(
+        &mut self,
+        context: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: &FrameDescriptor,
+        (first_weight, first): (u32, wgpu::Texture),
+        (second_weight, second): (u32, wgpu::Texture),
+        pipelines: &MotionPipelines,
+    ) -> Result<(u32, wgpu::Texture), CompositorError> {
+        let weight = first_weight + second_weight;
+        let target = self.two_layer_pass(
+            context,
+            encoder,
+            &pipelines.average,
+            &first,
+            &second,
+            bytemuck::bytes_of(&AverageUniformBuffer {
+                share: second_weight as f32 / weight as f32,
+                _padding: [0.0; 3],
+            }),
+            frame.width,
+            frame.height,
+        )?;
+        self.texture_pool.release(&first);
+        self.texture_pool.release(&second);
+        Ok((weight, target))
     }
 
     /// What `masks` leave of a layer, as a frame-sized mask, and whether it stands for what lies
@@ -1110,21 +1234,53 @@ impl Compositor {
     /// result of `blend.wgsl` in normal mode, without a frame-sized layer texture, and without a
     /// layer pass and a blend pass over every pixel of the frame.
     fn draw_layer_over(
-        &self,
+        &mut self,
         context: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
         frame: &FrameDescriptor,
         scene: &wgpu::Texture,
         layer: &LayerDescriptor,
     ) -> Result<(), CompositorError> {
+        if !layer.motion.is_empty() {
+            let scissor = layer
+                .motion
+                .iter()
+                .filter_map(|moment| quad_scissor(&moment.transform, frame.width, frame.height))
+                .reduce(Scissor::around);
+            let Some(scissor) = scissor else {
+                return Ok(());
+            };
+            let pipelines = self.motion_pipelines(context);
+            let source = self.textures.get(&layer.texture_id).ok_or_else(|| {
+                CompositorError::MissingTexture {
+                    texture_id: layer.texture_id.clone(),
+                }
+            })?;
+            self.draw_source(
+                context,
+                encoder,
+                source.texture(),
+                scene,
+                &pipelines.layer_over,
+                "compositor-motion-uniform-buffer",
+                bytemuck::bytes_of(&MotionUniformBuffer::new(
+                    &layer.motion,
+                    frame.width,
+                    frame.height,
+                    alpha_scale(source.texture()),
+                )),
+                Some(scissor),
+            );
+            return Ok(());
+        }
+        let Some(scissor) = quad_scissor(&layer.transform, frame.width, frame.height) else {
+            return Ok(());
+        };
         let source = self.textures.get(&layer.texture_id).ok_or_else(|| {
             CompositorError::MissingTexture {
                 texture_id: layer.texture_id.clone(),
             }
         })?;
-        let Some(scissor) = quad_scissor(&layer.transform, frame.width, frame.height) else {
-            return Ok(());
-        };
         self.render_source_to_texture(
             context,
             encoder,
@@ -1154,6 +1310,46 @@ impl Compositor {
         opacity: f32,
         blend_into: Option<Scissor>,
     ) {
+        let pipeline = match blend_into {
+            Some(_) => &self.layer_over_pipeline,
+            None => &self.layer_pipeline,
+        };
+        self.draw_source(
+            context,
+            encoder,
+            source,
+            target,
+            pipeline,
+            "compositor-layer-uniform-buffer",
+            bytemuck::bytes_of(&LayerUniformBuffer {
+                resolution: [width as f32, height as f32],
+                center: [transform.center_x, transform.center_y],
+                size: [transform.width, transform.height],
+                rotation_radians: transform.rotation_degrees.to_radians(),
+                opacity,
+                flip_x: if transform.flip_x { 1.0 } else { 0.0 },
+                flip_y: if transform.flip_y { 1.0 } else { 0.0 },
+                alpha_scale: alpha_scale(source),
+                _padding: 0.0,
+            }),
+            blend_into,
+        );
+    }
+
+    /// One pass that reads `source` as `pipeline` and `uniforms` say, into `target` (see
+    /// `render_source_to_texture`).
+    #[allow(clippy::too_many_arguments)]
+    fn draw_source(
+        &self,
+        context: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        source: &wgpu::Texture,
+        target: &wgpu::Texture,
+        pipeline: &wgpu::RenderPipeline,
+        uniform_label: &'static str,
+        uniforms: &[u8],
+        blend_into: Option<Scissor>,
+    ) {
         let source_view = source.create_view(&wgpu::TextureViewDescriptor::default());
         let target_view = target.create_view(&wgpu::TextureViewDescriptor::default());
         let source_bind_group = context
@@ -1172,25 +1368,7 @@ impl Compositor {
                     },
                 ],
             });
-        let uniform_buffer =
-            context.uniform_buffer(
-                "compositor-layer-uniform-buffer",
-                bytemuck::bytes_of(&LayerUniformBuffer {
-                    resolution: [width as f32, height as f32],
-                    center: [transform.center_x, transform.center_y],
-                    size: [transform.width, transform.height],
-                    rotation_radians: transform.rotation_degrees.to_radians(),
-                    opacity,
-                    flip_x: if transform.flip_x { 1.0 } else { 0.0 },
-                    flip_y: if transform.flip_y { 1.0 } else { 0.0 },
-                    alpha_scale: if source.format() == wgpu::TextureFormat::Rgba16Float {
-                        1.0 / 255.0
-                    } else {
-                        1.0
-                    },
-                    _padding: 0.0,
-                }),
-            );
+        let uniform_buffer = context.uniform_buffer(uniform_label, uniforms);
         let uniform_bind_group = context
             .device()
             .create_bind_group(&wgpu::BindGroupDescriptor {
@@ -1223,17 +1401,15 @@ impl Compositor {
                 timestamp_writes: None,
                 multiview_mask: None,
             });
-            match blend_into {
-                Some(Scissor {
-                    x,
-                    y,
-                    width,
-                    height,
-                }) => {
-                    render_pass.set_pipeline(&self.layer_over_pipeline);
-                    render_pass.set_scissor_rect(x, y, width, height);
-                }
-                None => render_pass.set_pipeline(&self.layer_pipeline),
+            render_pass.set_pipeline(pipeline);
+            if let Some(Scissor {
+                x,
+                y,
+                width,
+                height,
+            }) = blend_into
+            {
+                render_pass.set_scissor_rect(x, y, width, height);
             }
             render_pass.set_vertex_buffer(0, context.fullscreen_quad().slice(..));
             render_pass.set_bind_group(0, &source_bind_group, &[]);
@@ -1381,15 +1557,66 @@ impl Compositor {
         Ok(mixed?)
     }
 
-    fn transition_pipeline(&self, context: &GpuContext, kind: &TransitionKind) -> wgpu::RenderPipeline {
+    fn transition_pipeline(
+        &self,
+        context: &GpuContext,
+        kind: &TransitionKind,
+    ) -> wgpu::RenderPipeline {
+        self.full_frame_pipeline(
+            context,
+            "compositor-transition-pipeline",
+            &self.transition_pipeline_layout,
+            transition_shader_source(kind).into(),
+            None,
+        )
+    }
+
+    /// The pipelines of motion blur; made once, the first time they are needed.
+    fn motion_pipelines(&mut self, context: &GpuContext) -> MotionPipelines {
+        if let Some(pipelines) = &self.motion_pipelines {
+            return pipelines.clone();
+        }
+        let moments = |label: &'static str, blend: Option<wgpu::BlendState>| {
+            self.full_frame_pipeline(
+                context,
+                label,
+                &self.layer_pipeline_layout,
+                MOTION_SHADER_SOURCE.into(),
+                blend,
+            )
+        };
+        let pipelines = MotionPipelines {
+            layer: moments("compositor-motion-pipeline", None),
+            layer_over: moments("compositor-motion-over-pipeline", Some(NORMAL_BLEND)),
+            average: self.full_frame_pipeline(
+                context,
+                "compositor-average-pipeline",
+                &self.blend_pipeline_layout,
+                AVERAGE_SHADER_SOURCE.into(),
+                None,
+            ),
+        };
+        self.motion_pipelines = Some(pipelines.clone());
+        pipelines
+    }
+
+    /// A pipeline that runs `source` over the whole frame, for one made on first use.
+    fn full_frame_pipeline(
+        &self,
+        context: &GpuContext,
+        label: &'static str,
+        layout: &wgpu::PipelineLayout,
+        source: std::borrow::Cow<'_, str>,
+        blend: Option<wgpu::BlendState>,
+    ) -> wgpu::RenderPipeline {
         let device = context.device();
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("compositor-transition-shader"),
-            source: wgpu::ShaderSource::Wgsl(transition_shader_source(kind).into()),
+            label: Some(label),
+            source: wgpu::ShaderSource::Wgsl(source),
         });
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("compositor-transition-pipeline"),
-            layout: Some(&self.transition_pipeline_layout),
+            label: Some(label),
+            layout: Some(layout),
             vertex: wgpu::VertexState {
                 module: &self.fullscreen_shader,
                 entry_point: Some("vertex_main"),
@@ -1409,7 +1636,7 @@ impl Compositor {
                 entry_point: Some("fragment_main"),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: context.texture_format(),
-                    blend: None,
+                    blend,
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
@@ -1516,6 +1743,35 @@ impl Compositor {
         width: u32,
         height: u32,
     ) -> Result<wgpu::Texture, CompositorError> {
+        let pipeline = self.blend_pipeline.clone();
+        self.two_layer_pass(
+            context,
+            encoder,
+            &pipeline,
+            base,
+            layer,
+            bytemuck::bytes_of(&BlendUniformBuffer {
+                blend_mode: blend_mode.shader_code(),
+                _padding: [0; 3],
+            }),
+            width,
+            height,
+        )
+    }
+
+    /// A pass over the frame that makes one texture of two (`blend_pipeline_layout`).
+    #[allow(clippy::too_many_arguments)]
+    fn two_layer_pass(
+        &mut self,
+        context: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        pipeline: &wgpu::RenderPipeline,
+        base: &wgpu::Texture,
+        layer: &wgpu::Texture,
+        uniforms: &[u8],
+        width: u32,
+        height: u32,
+    ) -> Result<wgpu::Texture, CompositorError> {
         let target =
             self.texture_pool
                 .acquire(context, width, height, "compositor-blended-texture")?;
@@ -1554,14 +1810,7 @@ impl Compositor {
                     },
                 ],
             });
-        let uniform_buffer =
-            context.uniform_buffer(
-                "compositor-blend-uniform-buffer",
-                bytemuck::bytes_of(&BlendUniformBuffer {
-                    blend_mode: blend_mode.shader_code(),
-                    _padding: [0; 3],
-                }),
-            );
+        let uniform_buffer = context.uniform_buffer("compositor-blend-uniform-buffer", uniforms);
         let uniform_bind_group = context
             .device()
             .create_bind_group(&wgpu::BindGroupDescriptor {
@@ -1590,7 +1839,7 @@ impl Compositor {
                 timestamp_writes: None,
                 multiview_mask: None,
             });
-            render_pass.set_pipeline(&self.blend_pipeline);
+            render_pass.set_pipeline(pipeline);
             render_pass.set_vertex_buffer(0, context.fullscreen_quad().slice(..));
             render_pass.set_bind_group(0, &base_bind_group, &[]);
             render_pass.set_bind_group(1, &layer_bind_group, &[]);
@@ -1640,6 +1889,16 @@ fn draws_over_frame(layer: &LayerDescriptor) -> bool {
     layer.blend_mode == BlendMode::Normal
         && layer.effect_pass_groups.is_empty()
         && layer.masks.is_empty()
+        && same_picture(layer)
+}
+
+/// What a texture's alpha is multiplied with to lie between 0 and 1.
+fn alpha_scale(texture: &wgpu::Texture) -> f32 {
+    if texture.format() == wgpu::TextureFormat::Rgba16Float {
+        1.0 / 255.0
+    } else {
+        1.0
+    }
 }
 
 /// A rectangle of frame pixels.
@@ -1649,6 +1908,19 @@ struct Scissor {
     y: u32,
     width: u32,
     height: u32,
+}
+
+impl Scissor {
+    /// The smallest one around both.
+    fn around(self, other: Self) -> Self {
+        let (x, y) = (self.x.min(other.x), self.y.min(other.y));
+        Self {
+            x,
+            y,
+            width: (self.x + self.width).max(other.x + other.width) - x,
+            height: (self.y + self.height).max(other.y + other.height) - y,
+        }
+    }
 }
 
 /// The frame pixels a quad can cover, with a pixel to spare on each side, or `None` when it covers
@@ -1737,6 +2009,17 @@ mod tests {
         let Scissor { width, height, .. } =
             quad_scissor(&quad((960.0, 540.0), (100.0, 100.0), 45.0), 1920, 1080).unwrap();
         assert_eq!((width, height), (144, 144));
+    }
+
+    #[test]
+    fn two_boxes_are_taken_as_one_around_both() {
+        let (left, right) = (
+            Scissor { x: 2, y: 10, width: 5, height: 5 },
+            Scissor { x: 20, y: 4, width: 10, height: 7 },
+        );
+        let both = Scissor { x: 2, y: 4, width: 28, height: 11 };
+        assert_eq!(left.around(right), both);
+        assert_eq!(right.around(left), both);
     }
 
     #[test]
