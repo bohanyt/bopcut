@@ -26,7 +26,7 @@ export async function applyRestoreVersion({ draft, ops }: { draft: Draft; ops: D
 			return { ok: true, applied: true, saved: true, unchanged: true, results: [{ op: op.op, id: op.id, ok: true }] };
 		}
 		if (saveError) toast.error(t("agentToast.notSaved", { name }), { description: localizeErrorDetail(saveError, t) });
-		else toast(t("agentToast.applied", { name }), { description: t("versions.restored") });
+		else toast(t("agentToast.applied", { name }), { description: `${t("versions.restored")}. ${t("versions.restoredUndo")}` });
 		return {
 			applied: true, saved: !saveError, ...(saveError && { saveError }), ...(before && { versionBefore: before.id }),
 			results: [{ op: op.op, id: op.id, ok: true, ...(missing.length && { missingMedia: missing }) }],

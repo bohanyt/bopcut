@@ -17,6 +17,7 @@ const { EditorCore } = await import("@/core");
 const { LocaleProvider } = await import("@/i18n/provider");
 const { AgentDraftCommand } = await import("./draft-command");
 const { changedClips, dismissAppliedDraft, keepSessionOf, placesOn, SESSION_DRAFTS, showAppliedDraft, useAppliedDraft } = await import("./applied-draft");
+const { useVersionsDialog } = await import("@/project/versions-dialog-state");
 const { SessionDrafts } = await import("./components/session-drafts");
 const { aiDialogView } = await import("./components/ai-indicator");
 const { playChanges, playStretches } = await import("./play-changes");
@@ -268,8 +269,13 @@ describe("the draft card", () => {
 		expect(editor.command.stepState(command)).toBe("earlier");
 		expect(button("data-draft-card-undo")?.disabled).toBe(true);
 		expect(dom.document.querySelector("[data-draft-card-why]")?.textContent).toBe("The timeline changed after this draft, so it can't be undone in one step.");
+		// The timeline from before it is still in Earlier versions.
+		await act(async () => { button("data-draft-card-versions")!.click(); });
+		expect(useVersionsDialog.getState()).toMatchObject({ open: true, opener: button("data-draft-card-versions") });
+		useVersionsDialog.setState({ open: false, opener: null });
 		await act(async () => { editor.command.undo(); });
 		expect(button("data-draft-card-undo")?.disabled).toBe(false);
+		expect(button("data-draft-card-versions")).toBeNull();
 		// Undone with Ctrl+Z, the card goes; Redo brings it back.
 		await act(async () => { editor.command.undo(); });
 		expect(editor.command.stepState(command)).toBe("undone");

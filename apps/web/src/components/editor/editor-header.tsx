@@ -16,6 +16,7 @@ import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTi
 import { RenameProjectDialog } from "@/project/components/rename-project-dialog";
 import { DeleteProjectDialog } from "@/project/components/delete-project-dialog";
 import { VersionsDialog } from "@/project/components/versions-dialog";
+import { openVersions } from "@/project/versions-dialog-state";
 import { useRouter } from "next/navigation";
 import { ExportButton } from "./export-button";
 import { MixSwitcher } from "./mix-switcher";
@@ -119,7 +120,7 @@ export function LeaveWhileExporting({ onStay, onLeave }: { onStay: () => void; o
 export function ProjectDropdown() {
 	const { t } = useI18n();
 	const [openDialog, setOpenDialog] = useState<
-		"delete" | "rename" | "shortcuts" | "versions" | "leave-export" | null
+		"delete" | "rename" | "shortcuts" | "leave-export" | null
 	>(null);
 	const [isExiting, setIsExiting] = useState(false);
 	const router = useRouter();
@@ -224,7 +225,7 @@ export function ProjectDropdown() {
 					</DropdownMenuItem>
 
 					<DropdownMenuItem
-						onClick={() => setOpenDialog("versions")}
+						onClick={() => openVersions()}
 						icon={<HugeiconsIcon icon={WorkHistoryIcon} />}
 					>
 						{t("versions.open")}
@@ -261,11 +262,7 @@ export function ProjectDropdown() {
 					/>
 				</DialogContent>
 			</Dialog>
-			<VersionsDialog
-				isOpen={openDialog === "versions"}
-				returnFocusTo={menuTriggerRef}
-				onOpenChange={(isOpen) => setOpenDialog(isOpen ? "versions" : null)}
-			/>
+			<VersionsDialog menu={menuTriggerRef} />
 			<ShortcutsDialog
 				isOpen={openDialog === "shortcuts"}
 				returnFocusTo={menuTriggerRef}

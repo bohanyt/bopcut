@@ -13,6 +13,7 @@ import { localizeErrorDetail } from "@/i18n/error-details";
 import { useI18n } from "@/i18n/provider";
 import { formatProjectDuration } from "@/project/duration-label";
 import { keepVersion, restoreVersion } from "@/project/versions";
+import { useVersionsDialog } from "@/project/versions-dialog-state";
 import { storageService } from "@/services/storage/service";
 import type { ProjectVersion } from "@/services/storage/types";
 import { formatDateTime } from "@/utils/date";
@@ -23,24 +24,31 @@ import { cn } from "@/utils/ui";
  * saved, with going back to one. No question is asked first: the project as it is now is kept as a
  * version too, and Undo brings it back.
  */
-export function VersionsDialog({ isOpen, onOpenChange, returnFocusTo }: { isOpen: boolean; onOpenChange: (open: boolean) => void; returnFocusTo?: RefObject<HTMLElement | null> }) {
+export function VersionsDialog({ menu }: { menu: RefObject<HTMLElement | null> }) {
 	const { t } = useI18n();
+	const open = useVersionsDialog((state) => state.open);
+	const setOpen = (open: boolean) => useVersionsDialog.setState({ open });
 	const content = useRef<HTMLDivElement>(null);
 	return (
-		<Dialog open={isOpen} onOpenChange={onOpenChange}>
+		<Dialog open={open} onOpenChange={setOpen}>
 			<DialogContent
 				ref={content}
-				className="max-w-xl"
+				className="max-h-[calc(100dvh-2rem)] max-w-xl grid-rows-[auto_minmax(0,1fr)]"
 				// The dialog, not its name field: on a phone the keyboard would cover the list.
 				onOpenAutoFocus={(event) => { event.preventDefault(); content.current?.focus(); }}
-				onCloseAutoFocus={(event) => { event.preventDefault(); returnFocusTo?.current?.focus(); }}
+				onCloseAutoFocus={(event) => {
+					event.preventDefault();
+					const { opener } = useVersionsDialog.getState();
+					// The draft card that opened it is gone after a restore.
+					(opener?.isConnected ? opener : menu.current)?.focus();
+				}}
 			>
 				<DialogHeader>
 					<DialogTitle>{t("versions.title")}</DialogTitle>
 					<DialogDescription>{t("versions.description")}</DialogDescription>
 				</DialogHeader>
-				<DialogBody className="min-w-0">
-					<Versions onRestored={() => onOpenChange(false)} />
+				<DialogBody className="min-w-0 overflow-y-auto">
+					<Versions onRestored={() => setOpen(false)} />
 				</DialogBody>
 			</DialogContent>
 		</Dialog>
@@ -64,7 +72,7 @@ export function Versions({ onRestored }: { onRestored: () => void }) {
 	/** What the last action did or why it failed, read out where it happened. */
 	const [note, setNote] = useState<{ text: string; failed?: boolean } | null>(null);
 	const nameId = useId();
-	const nameInput = useRef<HTMLInputElement>(null);
+	const listArea = useRef<HTMLDivElement>(null);
 
 	const explain = useCallback((error: unknown) => (error instanceof Error ? localizeErrorDetail(error.message, t) : t("common.tryAgain")), [t]);
 	const load = useCallback(async (signal?: AbortSignal) => {
@@ -95,9 +103,9 @@ export function Versions({ onRestored }: { onRestored: () => void }) {
 		}
 	};
 	const save = () => run("save", t("versions.saveFailed"), async () => {
-		const { made } = await keepVersion({ editor, kind: "saved", label: name.trim() || undefined });
+		const { made, version } = await keepVersion({ editor, kind: "saved", label: name.trim() || undefined });
 		setName("");
-		setNote({ text: t(made ? "versions.saved" : "versions.savedSame") });
+		setNote({ text: made ? t("versions.saved") : t("versions.savedSame", { name: versionTitle(version, t) }) });
 		await load();
 	});
 	const restore = (version: ProjectVersion) => run(version.id, t("versions.restoreFailed"), async () => {
@@ -106,7 +114,7 @@ export function Versions({ onRestored }: { onRestored: () => void }) {
 			setNote({ text: t("versions.same") });
 			return;
 		}
-		if (saveError) toast.error(t("versions.restored"), { description: localizeErrorDetail(saveError, t) });
+		if (saveError) toast.error(t("versions.restoredUnsaved"), { description: localizeErrorDetail(saveError, t) });
 		else toast.success(t("versions.restored"), { description: t("versions.restoredUndo") });
 		onRestored();
 	});
@@ -115,8 +123,8 @@ export function Versions({ onRestored }: { onRestored: () => void }) {
 		await storageService.deleteProjectVersion({ projectId, versionId: version.id });
 		setNote({ text: t("versions.deleted") });
 		await load();
-		// Its button is gone with its row.
-		nameInput.current?.focus();
+		// Its button is gone with its row. Not the name field: on a phone the keyboard would cover the list.
+		listArea.current?.focus();
 	});
 
 	return (
@@ -124,33 +132,39 @@ export function Versions({ onRestored }: { onRestored: () => void }) {
 			<form className="flex flex-col gap-2" onSubmit={(event) => { event.preventDefault(); void save(); }}>
 				<Label htmlFor={nameId}>{t("versions.name")}</Label>
 				<div className="flex gap-2">
-					<Input id={nameId} ref={nameInput} value={name} maxLength={200} onChange={(event) => setName(event.target.value)} placeholder={t("versions.namePlaceholder")} containerClassName="min-w-0 flex-1" />
+					<Input id={nameId} value={name} maxLength={200} onChange={(event) => setName(event.target.value)} placeholder={t("versions.namePlaceholder")} containerClassName="min-w-0 flex-1" />
 					<Button type="submit" variant="outline" className={WAITING} aria-disabled={busy !== null || undefined}>{t(busy === "save" ? "versions.saving" : "versions.save")}</Button>
 				</div>
 			</form>
-			<p role={note?.failed ? "alert" : "status"} className={note?.failed ? "text-destructive text-sm" : "text-muted-foreground text-sm empty:hidden"}>{note?.text}</p>
-			{list === null ? (
-				<p className="text-muted-foreground text-sm">{t("versions.loading")}</p>
-			) : "error" in list ? (
-				<div className="flex flex-wrap items-center gap-2 text-sm">
-					<p role="alert" className="text-destructive min-w-0 flex-1">{t("versions.loadFailed")} {list.error}</p>
-					<Button size="sm" variant="outline" onClick={() => { setList(null); void load(); }}>{t("common.retry")}</Button>
-				</div>
-			) : list.versions.length === 0 ? (
-				<p className="text-muted-foreground text-sm">{t("versions.empty")}</p>
-			) : (
-				<ul className="flex max-h-[min(24rem,45vh)] flex-col divide-y overflow-y-auto rounded-md border" aria-label={t("versions.title")}>
-					{list.versions.map((version) => (
-						<VersionRow key={version.id} version={version} busy={busy} onRestore={() => void restore(version)} onDelete={() => void remove(version)} />
-					))}
-				</ul>
-			)}
+			{/* Always there: a live region that comes with its text is often not read out, and the list under it stays put. */}
+			<p role="status" className={cn("min-h-5 text-sm", note?.failed ? "text-destructive" : "text-muted-foreground")}>{note?.text}</p>
+			<div ref={listArea} tabIndex={-1} className="min-w-0 outline-none">
+				{list === null ? (
+					<p className="text-muted-foreground text-sm">{t("versions.loading")}</p>
+				) : "error" in list ? (
+					<div className="flex flex-wrap items-center gap-2 text-sm">
+						<p role="alert" className="text-destructive min-w-0 flex-1">{t("versions.loadFailed")} {list.error}</p>
+						<Button size="sm" variant="outline" onClick={() => { setList(null); void load(); }}>{t("common.retry")}</Button>
+					</div>
+				) : list.versions.length === 0 ? (
+					<p className="text-muted-foreground text-sm">{t("versions.empty")}</p>
+				) : (
+					<ul className="flex max-h-[max(10rem,min(24rem,45dvh))] flex-col divide-y overflow-y-auto rounded-md border" aria-label={t("versions.title")}>
+						{list.versions.map((version) => (
+							<VersionRow key={version.id} version={version} busy={busy} onRestore={() => void restore(version)} onDelete={() => void remove(version)} />
+						))}
+					</ul>
+				)}
+			</div>
 		</>
 	);
 }
 
 function VersionRow({ version, busy, onRestore, onDelete }: { version: ProjectVersion; busy: string | null; onRestore: () => void; onDelete: () => void }) {
 	const { t, locale } = useI18n();
+	/** Deleting cannot be undone, so the row asks first. */
+	const [asking, setAsking] = useState<boolean | "cancelled">(false);
+	const askId = useId();
 	const title = versionTitle(version, t);
 	const at = formatDateTime({ date: new Date(version.at), locale });
 	const size = [
@@ -161,18 +175,30 @@ function VersionRow({ version, busy, onRestore, onDelete }: { version: ProjectVe
 		<li className="flex min-w-0 items-center gap-2 px-3 py-2 text-sm" data-version={version.id} data-version-kind={version.kind}>
 			<div className="flex min-w-0 flex-1 flex-col">
 				<span className="line-clamp-2 break-words" title={title}>{title}</span>
-				<span className="text-muted-foreground text-xs tabular-nums"><time dateTime={version.at}>{at}</time> · {size}</span>
+				{asking === true ? (
+					<span id={askId} className="text-xs">{t("versions.deleteAsk")}</span>
+				) : (
+					<span className="text-muted-foreground text-xs tabular-nums"><time dateTime={version.at}>{at}</time> · {size}</span>
+				)}
 			</div>
-			{version.kind === "saved" && (
+			{asking === true ? (
+				<>
+					{/* Cancel first, where the trash button was: a double click deletes nothing. */}
+					<Button type="button" variant="outline" size="sm" className={cn("shrink-0", WAITING)} autoFocus aria-disabled={busy !== null || undefined} aria-describedby={askId} onClick={() => { if (!busy) setAsking("cancelled"); }}>{t("common.cancel")}</Button>
+					<Button type="button" variant="destructive" size="sm" className={cn("shrink-0", WAITING)} aria-disabled={busy !== null || undefined} aria-label={t("versions.deleteNamed", { name: title })} onClick={onDelete}>{t("common.delete")}</Button>
+				</>
+			) : version.kind === "saved" && (
 				<IconTooltip label={t("versions.delete")}>
-					<Button type="button" variant="ghost" size="icon" className={cn("size-8 shrink-0", WAITING)} aria-disabled={busy !== null || undefined} aria-label={t("versions.deleteNamed", { name: title })} onClick={onDelete}>
+					<Button type="button" autoFocus={asking === "cancelled"} variant="ghost" size="icon" className={cn("size-8 shrink-0", WAITING)} aria-disabled={busy !== null || undefined} aria-label={t("versions.deleteNamed", { name: title })} onClick={() => { if (!busy) setAsking(true); }}>
 						<Trash2 className="size-4" aria-hidden="true" />
 					</Button>
 				</IconTooltip>
 			)}
-			<Button type="button" variant="outline" size="sm" className={cn("shrink-0", WAITING)} aria-disabled={busy !== null || undefined} aria-label={t("versions.restoreNamed", { name: title, time: at })} onClick={onRestore}>
-				{t(busy === version.id ? "versions.restoring" : "versions.restore")}
-			</Button>
+			{asking !== true && (
+				<Button type="button" variant="outline" size="sm" className={cn("shrink-0", WAITING)} aria-disabled={busy !== null || undefined} aria-label={t("versions.restoreNamed", { name: title, time: at })} onClick={onRestore}>
+					{t(busy === version.id ? "versions.restoring" : "versions.restore")}
+				</Button>
+			)}
 		</li>
 	);
 }

@@ -16,7 +16,7 @@ const { storageService } = await import("@/services/storage/service");
 const { Versions, versionTitle } = await import("./versions-dialog");
 
 const dom = new Window({ url: "http://127.0.0.1:3000/" });
-const globals = { window: dom, document: dom.document, navigator: dom.navigator, Node: dom.Node, HTMLElement: dom.HTMLElement, HTMLInputElement: dom.HTMLInputElement, IS_REACT_ACT_ENVIRONMENT: true };
+const globals = { window: dom, document: dom.document, navigator: dom.navigator, Node: dom.Node, HTMLElement: dom.HTMLElement, HTMLInputElement: dom.HTMLInputElement, Event: dom.Event, CustomEvent: dom.CustomEvent, IS_REACT_ACT_ENVIRONMENT: true };
 const originals = Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
 let root: Root | null = null;
 const spies: { mockRestore: () => void }[] = [];
@@ -67,6 +67,15 @@ test("lists why and when each version was kept, with its length and clips; only 
 
 	const removed = spyOn(storageService, "deleteProjectVersion").mockResolvedValue(undefined);
 	spies.push(removed);
+	// The row asks first, with Cancel under the finger, and Cancel goes back to the trash button.
+	await act(async () => { button("Delete version: Before the intro").click(); });
+	expect(text()).toContain("It will be gone for good.");
+	expect(dom.document.activeElement?.textContent).toBe("Cancel");
+	await act(async () => { button("Cancel").click(); });
+	expect(dom.document.activeElement?.getAttribute("aria-label")).toBe("Delete version: Before the intro");
+	expect(removed).not.toHaveBeenCalled();
+
+	await act(async () => { button("Delete version: Before the intro").click(); });
 	versions.splice(1, 1);
 	await act(async () => { button("Delete version: Before the intro").click(); });
 	expect(removed).toHaveBeenCalledWith({ projectId: "p", versionId: "2" });
@@ -96,12 +105,25 @@ test("a failed restore keeps the dialog open and says why; nothing is asked firs
 	await act(async () => { button("Restore: ").click(); });
 	expect(load).toHaveBeenCalledWith({ projectId: "p", versionId: "1" });
 	expect(closed).toBe(0);
-	expect(dom.document.querySelector("[role=alert]")?.textContent).toBe("The version was not restored. It is no longer kept. Newer versions took its place, or it was deleted.");
+	expect(dom.document.querySelector("[role=status]")?.textContent).toBe("The version was not restored. It is no longer kept. Newer versions took its place, or it was deleted.");
 	expect(button("Restore: ").getAttribute("aria-disabled")).toBeNull();
+});
+
+test("saving names the version it kept, also when nothing changed since the latest one", async () => {
+	await render(<Versions onRestored={() => {}} />, async () => []);
+	const keep = spyOn(storageService, "keepProjectVersion").mockResolvedValueOnce({ version: version("1", "saved"), made: true });
+	spies.push(keep);
+	const said = () => dom.document.querySelector("[role=status]")?.textContent;
+	await act(async () => { button("Save version").click(); });
+	expect(keep).toHaveBeenCalledWith({ projectId: "p", kind: "saved", label: undefined });
+	expect(said()).toBe("Version saved.");
+	keep.mockResolvedValueOnce({ version: version("1", "saved", "Before the intro"), made: false });
+	await act(async () => { button("Save version").click(); });
+	expect(said()).toBe("Nothing changed since the latest version, so no second copy was made. It is in the list as “Before the intro”.");
 });
 
 test("a version without a name still says what it is, in both languages", () => {
 	const en = createTranslator("en"), id = createTranslator("id");
-	expect((["draft", "export", "restore", "saved"] as const).map((kind) => versionTitle({ kind }, en))).toEqual(["Before an agent draft", "Exported", "Before another version was restored", "Saved by you"]);
+	expect((["draft", "export", "restore", "saved"] as const).map((kind) => versionTitle({ kind }, en))).toEqual(["Before an agent draft", "Exported", "Before restoring a version", "Saved by you"]);
 	expect(versionTitle({ kind: "draft", label: "Potong jeda" }, id)).toBe("Sebelum draf agen: Potong jeda");
 });
