@@ -180,7 +180,7 @@ export function useMaskHandles({
 						const inFrame = (sizeMode === "width-height" || sizeMode === "height-only") && !frame.upright;
 						return { mask, storedMask, frame: inFrame ? frame : null, handleBounds: inFrame ? uprightBounds(entry.bounds) : entry.bounds };
 					};
-					// One that is Off leaves no trace in the picture, so it shows only while it is worked on.
+					// One that is Off or has no shape yet leaves no trace in the picture, so it shows only while it is worked on.
 					const others = drawnMasks(masks).filter(({ mask }) => mask !== active).map(({ mask }) => shown(mask));
 					return { ...entry, element, localTime, ...shown(active), others };
 				})()

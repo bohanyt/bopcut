@@ -115,7 +115,6 @@ function drawMask({ stored, mode, id: textureId, animations, localTime, renderer
 		canvas: { width: renderer.outputWidth, height: renderer.outputHeight },
 	});
 	const definition = getMaskDefinition(mask.type);
-	if (definition.isActive?.(mask.params) === false) return;
 
 	const { body, stroke } = definition.renderer;
 	const { params } = mask;

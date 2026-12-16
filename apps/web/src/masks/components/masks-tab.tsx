@@ -31,7 +31,7 @@ import { addMask, previewNewMask } from "@/masks/add-mask";
 import { isMaskKeyed, maskAt, maskKeyParams } from "@/masks/at-time";
 import { maskInElementSpace, paramsLockedToCanvas } from "@/masks/canvas-lock";
 import { isRectangleMaskParams } from "@/masks/geometry";
-import { MASK_MODE_HINTS, MASK_MODE_NAMES, MASK_MODES, maskMode, moveMask } from "@/masks/modes";
+import { MASK_MODE_HINTS, MASK_MODE_NAMES, MASK_MODES, maskMode, maskNumber, moveMask } from "@/masks/modes";
 import type { RectangleMaskParams } from "@/masks/types";
 import type { ElementBounds } from "@/preview/element-bounds";
 import { useContext, useEffect, useRef, useState } from "react";
@@ -271,7 +271,7 @@ export function MasksTab({ element, trackId }: MasksTabProps) {
 			) : (
 				<ul className="flex flex-col" aria-label={t("properties.masks")}>
 					{masks.map((mask, index) => {
-						const sameShape = masks.filter(({ type }) => type === mask.type);
+						const number = maskNumber(masks, mask);
 						const shape = t(getMaskDefinition(mask.type).nameKey);
 						const active = mask.id === activeId;
 						return (
@@ -284,7 +284,7 @@ export function MasksTab({ element, trackId }: MasksTabProps) {
 									trackId={trackId}
 									element={renderElement}
 									mask={renderMasks[index] ?? mask}
-									name={sameShape.length > 1 ? `${shape} ${sameShape.indexOf(mask) + 1}` : shape}
+									name={number ? `${shape} ${number}` : shape}
 									mode={maskMode(mask, index)}
 									several={several}
 									canMove={{ up: index > 0, down: index < masks.length - 1 }}

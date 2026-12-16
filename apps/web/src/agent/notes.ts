@@ -29,10 +29,9 @@ export function elementsInNoteBox(box: BookmarkBox, time: number, tracks: SceneT
 			const localTime = getElementLocalTime({ timelineTime: time, elementStartTime: element.startTime, elementDuration: element.duration });
 			const opacity = resolveOpacityAtTime({ baseOpacity: readOpacityFromParams({ params: element.params }), animations: element.animations, localTime });
 			if (opacity <= 0 || presetLayerAt(readPresetSettings(element.params), localTime, element.duration, height).opacity <= 0) return false;
-			const masks = drawnMasks("masks" in element ? element.masks : undefined).flatMap(({ mask: stored, mode }) => {
+			const masks = drawnMasks("masks" in element ? element.masks : undefined).map(({ mask: stored, mode }) => {
 				const mask = maskInElementSpace({ mask: maskAt(stored, element.animations, localTime), frame: bounds, canvas: canvasSize });
-				const definition = getMaskDefinition(mask.type);
-				return definition.isActive?.(mask.params) === false ? [] : [{ mask, mode, body: definition.renderer.body }];
+				return { mask, mode, body: getMaskDefinition(mask.type).renderer.body };
 			});
 			if (!masks.length) return true;
 			const surfaces = [document.createElement("canvas"), document.createElement("canvas")];
