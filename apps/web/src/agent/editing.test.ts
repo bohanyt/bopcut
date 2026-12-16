@@ -7,7 +7,7 @@ import { useOpenTabs } from "./open-tabs";
 import { isProjectOpen } from "./render-server";
 import { tabStreamMessage } from "./tab-stream";
 import { startAgentWake } from "./wake-client";
-import { editingReleased, editingTab, handleEditing, handleWake, resetWake, takeEditing } from "./wake-server";
+import { editingReleased, editingTab, handleEditing, handleWake, isTabOpening, OPENING_MS, resetWake, takeEditing } from "./wake-server";
 
 afterEach(() => {
 	resetWake();
@@ -175,6 +175,26 @@ describe("one editor per project: the server", () => {
 		const foreign = await handleEditing(new Request("http://127.0.0.1:3000/api/agent/editing?projectId=p1", { headers: { origin: "https://example.com" } }));
 		expect(foreign.status).toBe(403);
 		await first.close();
+	});
+
+	test("a tab that just opened the project counts as open before its stream does, so a draft waits for it", async () => {
+		const ask = (projectId: string) => handleEditing(new Request(`http://127.0.0.1:3000/api/agent/editing?projectId=${projectId}`));
+		expect(isProjectOpen("p1")).toBe(false);
+		await ask("p1");
+		expect(isProjectOpen("p1")).toBe(true);
+		expect(isProjectOpen("p2")).toBe(false);
+		// A tab that never opens its stream (it was closed while loading) is forgotten.
+		expect(isTabOpening("p1", Date.now() + OPENING_MS)).toBe(false);
+		// Once its stream is open, only the stream says so: closed right after, nothing has it open.
+		const tab = openTab("p1", "a1", "editor");
+		expect(isProjectOpen("p1")).toBe(true);
+		await tab.close();
+		expect(await until(() => !isProjectOpen("p1"))).toBe(true);
+		// The hidden editor's stream says nothing about the person's tab.
+		await ask("p2");
+		const agent = openTab("p2", "g1", "agent");
+		await agent.close();
+		expect(isTabOpening("p2")).toBe(true);
 	});
 });
 

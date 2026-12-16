@@ -13,7 +13,7 @@ import { isForeignOrigin } from "./origin";
 import { profileDirectory, recordOutput, recoverRenderJobs, removeRenderJob, renderJobDir, rollbackOutput } from "./render-output";
 import { enterForeground } from "@/services/jobs/job-gate";
 import { trimAgentOutputsLater } from "./output-budget";
-import { hasWakeStream, wakeTabs } from "./wake-server";
+import { hasWakeStream, isTabOpening, wakeTabs } from "./wake-server";
 import { MAX_FRAME_UPLOAD_BYTES } from "./frames-server";
 import { TOO_LARGE, tooLargeResponse } from "./request-body";
 
@@ -111,18 +111,18 @@ async function readBody<T>(req: Request, signal: AbortSignal, max: number, read:
 class BodyTooLarge extends Error {}
 
 /**
- * Whether an editor tab of the project is open: it holds its wake stream open, or asked for agent
- * requests in the last few seconds (a tab without the stream asks every 2 s).
- */
-/**
  * How long after the editor's server starts a tab may still be connecting again (a restart drops every
  * stream; browsers retry after a few seconds). Until then, "no tab has it open" is not known yet.
  */
 export const PRESENCE_SETTLE_MS = 15_000;
 export const isPresenceSettled = (uptimeMs = process.uptime() * 1000) => uptimeMs >= PRESENCE_SETTLE_MS;
 
+/**
+ * Whether an editor tab of the project is open: it holds its wake stream open, has just opened the
+ * project, or asked for agent requests in the last few seconds (a tab without the stream asks every 2 s).
+ */
 export const isProjectOpen = (projectId: string) =>
-	hasWakeStream(projectId) || Date.now() - (presence.get(projectId) ?? -Infinity) < presenceMs;
+	hasWakeStream(projectId) || isTabOpening(projectId) || Date.now() - (presence.get(projectId) ?? -Infinity) < presenceMs;
 
 export function renderPresence(req: Request) {
 	const job = active;
