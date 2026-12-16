@@ -8,11 +8,11 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
+import { angleColor } from "@/timeline/components/theme";
 import type { AudioTrack, CompoundElement, TScene, VideoTrack } from "@/timeline/types";
 import { angleOf, angleTracks, hasNoPicture, heardTracks, trackHasSound } from "../angles";
 import { heardTrack, movedAngle, renamedTrack } from "../edit";
 import { anglesCanFill, inFrameOf, sizeAngles } from "../framing";
-import { angleColor } from "./piece-marks";
 
 /** The angles and the sounds of a multicam clip, the same under every piece of it, and the angle that this piece shows. */
 export function MulticamSettings({ scene, piece, trackId }: { scene: TScene; piece: CompoundElement; trackId: string }) {

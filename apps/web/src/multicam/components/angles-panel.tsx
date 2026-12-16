@@ -22,7 +22,7 @@ import { angleOf, angleTracks, heardTracks } from "../angles";
 import { closeAngles, openAngles, useAngles } from "../angles-store";
 import { chooseAngle, pieceForAngles, shownTime } from "../choose-angle";
 import { hasPictureAt, nearestPiece } from "../switch";
-import { angleColor } from "./piece-marks";
+import { angleColor } from "@/timeline/components/theme";
 
 type Place = "below" | "beside" | "strip";
 

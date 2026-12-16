@@ -1,11 +1,9 @@
 "use client";
 
 import { useI18n } from "@/i18n/provider";
-import { MULTICAM_ANGLE_COLORS } from "@/timeline/components/theme";
+import { angleColor } from "@/timeline/components/theme";
 import type { CompoundElement, TScene } from "@/timeline/types";
 import { angleOf, partsWithoutPicture } from "../angles";
-
-export const angleColor = (number: number): string => MULTICAM_ANGLE_COLORS[(number - 1) % MULTICAM_ANGLE_COLORS.length];
 
 const EMPTY_STRIPES = "repeating-linear-gradient(135deg, rgba(0,0,0,0.75) 0 6px, rgba(60,60,60,0.75) 6px 12px)";
 
