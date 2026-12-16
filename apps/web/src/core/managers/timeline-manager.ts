@@ -31,6 +31,9 @@ import { into3dScene, outOf3dScene } from "@/space3d/into-scene";
 import { type LightPreset, presetLights } from "@/space3d/light-presets";
 import { addSceneClip, type SceneClip, withLights } from "@/space3d/scene-clips";
 import { getBrowserTranslator } from "@/i18n/browser";
+import { ChangeMulticamCommand, CreateMulticamCommand } from "@/commands/timeline/element/multicam";
+import type { BuiltMulticam } from "@/multicam/create";
+import { withAngle } from "@/multicam/edit";
 import { generateUUID } from "@/utils/id";
 import { lastFrameMediaTime, type MediaTime, ZERO_MEDIA_TIME } from "@/wasm";
 import {
@@ -297,11 +300,11 @@ export class TimelineManager {
 	}
 
 	/** Starts a roll, slip or slide (see timeline/fine-trim), or says why it cannot; a locked clip is told to the person. */
-	startFineTrim(request: Omit<Parameters<typeof startFineTrim>[0], "tracks" | "fps">): FineTrim | FineTrimRefusal {
+	startFineTrim(request: Omit<Parameters<typeof startFineTrim>[0], "tracks" | "scenes" | "fps">): FineTrim | FineTrimRefusal {
 		const tracks = this.editor.scenes.getActiveSceneOrNull()?.tracks;
 		const fps = this.editor.project.getActiveOrNull()?.settings.fps;
 		if (!tracks || !fps) return { refused: "missing", elementId: request.ref.elementId };
-		const trim = startFineTrim({ ...request, tracks, fps });
+		const trim = startFineTrim({ ...request, tracks, scenes: this.editor.scenes.getScenes(), fps });
 		if ("refused" in trim && trim.refused === "locked") toastLockedClips(1);
 		return trim;
 	}
@@ -525,9 +528,39 @@ export class TimelineManager {
 
 	/** Puts the visible part of a compound clip's content back on this timeline (one undo step). */
 	ungroupCompound({ trackId, elementId }: ElementRef): ElementRef[] {
-		const command = new UngroupCompoundCommand({ trackId, elementId });
+		return this.ungroupCompounds([{ trackId, elementId }]);
+	}
+
+	/** The same for several pieces of multicam clips at once. */
+	ungroupCompounds(refs: readonly ElementRef[]): ElementRef[] {
+		const command = new UngroupCompoundCommand(refs);
 		this.editor.command.execute({ command });
 		return command.getElements();
+	}
+
+	/** Puts recordings in one multicam clip (one undo step). `tracks`: this timeline with them lined up; `sound`: the media that are heard. */
+	createMulticam(params: { tracks: SceneTracks; refs: ElementRef[]; sound: string[] }): BuiltMulticam {
+		const command = new CreateMulticamCommand(params);
+		this.editor.command.execute({ command });
+		const built = command.getBuilt();
+		if (!built) throw new Error("Multicam clip was not created");
+		return built;
+	}
+
+	/** Makes pieces of multicam clips show angle `number` (one undo step); false when they all do already. */
+	setAngle({ elements, number }: { elements: readonly ElementRef[]; number: number }): boolean {
+		const before = this.editor.scenes.getActiveScene().tracks;
+		const after = withAngle({ tracks: before, scenes: this.editor.scenes.getScenes(), refs: this.withoutLocked([...elements]), number });
+		if (after === before) return false;
+		this.editor.command.named("history.changeAngle", () => this.editor.command.execute({ command: new TracksSnapshotCommand({ before, after, ripples: false }) }));
+		return true;
+	}
+
+	/** Changes the angles or sounds inside a multicam clip, for every piece of it (one undo step). */
+	changeMulticam({ sceneId, change }: { sceneId: string; change: (scene: TScene) => TScene }): void {
+		const scene = this.editor.scenes.getScenes().find(({ id }) => id === sceneId);
+		if (!scene || change(scene) === scene) return;
+		this.editor.command.execute({ command: new ChangeMulticamCommand({ sceneId, change }) });
 	}
 
 	/** Renames a compound clip's nested scene and every clip showing it (one undo step). */

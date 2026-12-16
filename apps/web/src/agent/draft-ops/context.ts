@@ -34,8 +34,10 @@ export type DraftContext = {
 	readonly followOf: ((op: DraftOp) => FollowPlan | string | undefined) | undefined;
 	/** Where a `split-shots` op's clip changes shot, found before the draft ran (why not, as a message). */
 	readonly shotsOf: ((op: DraftOp) => ShotPlan | string | undefined) | undefined;
-	/** How the recordings of a `line-up` op line up, compared before the draft ran (why not, as a message). */
+	/** How the recordings of a `line-up` or `multicam` op line up, compared before the draft ran (why not, as a message). */
 	readonly lineUpOf: ((op: DraftOp) => LinedRecording[] | string | undefined) | undefined;
+	/** Whether a project media file has sound. */
+	readonly hasSound: (mediaId: string) => boolean;
 	/** The scenes as the draft has changed them so far. */
 	list: TScene[];
 	/** The current op keeps what the person changed (`onConflict: "keep"`). */

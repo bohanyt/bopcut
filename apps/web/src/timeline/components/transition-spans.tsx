@@ -60,7 +60,7 @@ export const TransitionSpans = memo(function TransitionSpans({
 	const longest = (span: TransitionSpan) => {
 		const tracks = editor.scenes.getActiveSceneOrNull()?.tracks;
 		const fps = editor.project.getActiveOrNull()?.settings.fps;
-		const room = tracks && fps ? transitionRoom({ tracks, elementId: span.clipId, fps }) : null;
+		const room = tracks && fps ? transitionRoom({ tracks, scenes: editor.scenes.getScenes(), elementId: span.clipId, fps }) : null;
 		const limit = room && (centred(span) ? room.any : room.continuation);
 		return limit || MAX_TRANSITION_SECONDS;
 	};

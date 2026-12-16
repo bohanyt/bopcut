@@ -27,6 +27,8 @@ export function getRootScene(scenes: TScene[], activeSceneId: string | null): TS
 
 /** Most paths reported per scene. Shared nesting (split halves of split halves) multiplies paths, so they are capped. */
 export const MAX_INSTANCES_PER_SCENE = 32;
+/** A multicam clip has a piece, and so a path, for every time the camera changes: all of them are read. */
+const MAX_MULTICAM_PIECES = 4096;
 
 /** Scenes reachable from the root, each once, in depth-first discovery order (root first). */
 export function getReachableScenes(scenes: TScene[], rootSceneId: string): TScene[] {
@@ -80,12 +82,14 @@ export function getSceneInstances(scenes: TScene[], rootSceneId: string, limit =
 		visiting.add(sceneId);
 		const instances: SceneInstance[] = [];
 		let truncated = false;
-		outer: for (const { sceneId: parentId, clip } of parents.get(sceneId) ?? []) {
+		const clips = parents.get(sceneId) ?? [];
+		const most = limit > 1 && clips.some(({ clip }) => clip.angle) ? Math.max(limit, MAX_MULTICAM_PIECES) : limit;
+		outer: for (const { sceneId: parentId, clip } of clips) {
 			if (visiting.has(parentId)) continue; // a cycle; the scenes manager rejects these anyway
 			const parent = compute(parentId, visiting);
 			truncated ||= parent.truncated;
 			for (const instance of parent.instances) {
-				if (instances.length >= limit) { truncated = true; break outer; }
+				if (instances.length >= most) { truncated = true; break outer; }
 				instances.push({ sceneId, path: [...instance.path, clip.id], chain: [...instance.chain, clip] });
 			}
 		}

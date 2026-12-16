@@ -1,10 +1,7 @@
 "use client";
 
 import { useI18n } from "@/i18n/provider";
-import { useEffect, useRef, useState } from "react";
-import { useCommittedRef } from "@/hooks/use-committed-ref";
 import { useEditor } from "@/editor/use-editor";
-import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import {
 	Section,
@@ -14,7 +11,10 @@ import {
 	SectionHeader,
 	SectionTitle,
 } from "@/components/section";
+import { MulticamSettings } from "@/multicam/components/multicam-settings";
+import { useMulticamScene } from "@/multicam/components/use-multicam-scene";
 import type { CompoundElement } from "@/timeline";
+import { NameField } from "./name-field";
 
 export function CompoundTab({
 	element,
@@ -25,46 +25,26 @@ export function CompoundTab({
 }) {
 	const { t } = useI18n();
 	const editor = useEditor();
-	const [draft, setDraft] = useState<string | null>(null);
-	const pending = useRef<string | null>(null);
-	const session = useRef(editor.project.getSession());
+	const multicam = useMulticamScene(element.sceneId);
 
-	const commitName = useCommittedRef(() => {
-		const name = pending.current?.trim();
-		pending.current = null;
-		if (!name || editor.project.getSession() !== session.current) return;
+	const rename = (name: string) => {
 		const scene = editor.scenes.getScenes().find(({ id }) => id === element.sceneId);
 		if (scene?.kind === "compound" && scene.name !== name) {
 			editor.timeline.renameCompound({ sceneId: scene.id, name });
 		}
-	});
-	useEffect(() => () => commitName.current(), [commitName]);
+	};
 
 	return (
 		<Section sectionKey={`${element.id}:compound`}>
 			<SectionHeader>
-				<SectionTitle>{t("properties.compound")}</SectionTitle>
+				<SectionTitle>{t(multicam ? "multicam.clip" : "properties.compound")}</SectionTitle>
 			</SectionHeader>
 			<SectionContent>
 				<SectionFields>
 					<SectionField label={t("common.name")}>
-						<Input
-							size="sm"
-							aria-label={t("properties.compoundName")}
-							value={draft ?? element.name}
-							onChange={(event) => {
-								pending.current = event.currentTarget.value;
-								setDraft(pending.current);
-							}}
-							onBlur={() => {
-								commitName.current();
-								setDraft(null);
-							}}
-							onKeyDown={(event) => {
-								if (event.key === "Enter" && !event.nativeEvent.isComposing) event.currentTarget.blur();
-							}}
-						/>
+						<NameField label={t(multicam ? "multicam.clipName" : "properties.compoundName")} value={element.name} onRename={rename} />
 					</SectionField>
+					{multicam && <MulticamSettings scene={multicam} piece={element} trackId={trackId} />}
 					<div className="flex gap-2">
 						<Button
 							size="sm"
@@ -83,6 +63,7 @@ export function CompoundTab({
 							size="sm"
 							variant="secondary"
 							className="flex-1"
+							title={multicam && t("multicam.makeNormalHint")}
 							onClick={() =>
 								editor.timeline.ungroupCompound({
 									trackId,
@@ -90,11 +71,11 @@ export function CompoundTab({
 								})
 							}
 						>
-							{t("timeline.breakApart")}
+							{t(multicam ? "multicam.makeNormal" : "timeline.breakApart")}
 						</Button>
 					</div>
 					<p className="text-muted-foreground text-xs">
-						{t("properties.compoundHint")}
+						{t(multicam ? "multicam.clipHint" : "properties.compoundHint")}
 					</p>
 				</SectionFields>
 			</SectionContent>

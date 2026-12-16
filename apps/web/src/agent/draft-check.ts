@@ -7,6 +7,7 @@ import { orderedTracks, toRootInterval } from "./scene-graph";
 import type { GapPlan } from "./close-gaps";
 import type { PictureFinding, PictureReport } from "./draft-check-pictures";
 import { PART_TYPE_SUFFIX, SLIDE_IN } from "@/timeline/transition-types";
+import { sceneShownBy } from "@/multicam/angles";
 
 export const draftThresholds = { position: 0.04, scale: 0.06, rotation: 10, opacity: 0.15 };
 export type DraftThresholds = typeof draftThresholds;
@@ -76,7 +77,7 @@ export function* timelineItems(root: TScene, scenes: TScene[], signal: AbortSign
 				yield { element, origin: shift + element.startTime, lane, slideIns, clip: { from: interval[0], to: interval[1], address } };
 				if (element.type === "compound") {
 					const child = byId.get(element.sceneId);
-					if (child) yield* walk(child, [...chain, element], seen, lane);
+					if (child) yield* walk(sceneShownBy(child, element), [...chain, element], seen, lane);
 				}
 				if (count > maxItems) return;
 			}

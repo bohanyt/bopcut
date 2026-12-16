@@ -928,6 +928,17 @@ test("cutting a compound clip while it plays does not touch the sound, nor does 
 	expect(stops.mock.calls.length).toBeGreaterThan(0);
 });
 
+test("another angle of a multicam clip changes the picture only; the sound plays on", async () => {
+	const { editor, compounds, restarts, stops } = await playCompound();
+	const angle = (id: string) => ({ id, name: id, type: "video" as const, muted: true, hidden: false, elements: [] });
+	const content = editor.scenes.getScenes().find(({ kind }) => kind === "compound")!;
+	editor.timeline.changeMulticam({ sceneId: content.id, change: (scene) => ({ ...scene, multicam: { angles: ["one", "two"] }, tracks: { ...scene.tracks, overlay: [angle("one"), angle("two")] } }) });
+	editor.timeline.splitElements({ elements: compounds(), splitTime: t(3) });
+	expect(editor.timeline.setAngle({ elements: [compounds()[1]], number: 2 })).toBe(true);
+	await flush();
+	expect([restarts(), stops.mock.calls.length]).toEqual([0, 0]);
+});
+
 test("a picture moved or put on the timeline while it plays leaves the sound alone; a volume does not", async () => {
 	const { editor, compounds, restarts } = await playCompound();
 	const [ref] = compounds();

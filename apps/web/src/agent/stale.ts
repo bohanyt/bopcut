@@ -13,7 +13,7 @@ import { TICKS_PER_SECOND } from "@/wasm";
 import { orderedTracks } from "./scene-graph";
 
 /** The comparable state of one element: timing in seconds, each param and the keyframes as JSON. */
-export type ElementFields = { start: number; duration: number; trimStart: number; params: Record<string, string>; animations: string; caption: string; retime?: string; masks?: string; effects?: string; name?: string; attachTo?: string; unmanaged?: string; whole: string };
+export type ElementFields = { start: number; duration: number; trimStart: number; params: Record<string, string>; animations: string; caption: string; retime?: string; angle?: string; masks?: string; effects?: string; name?: string; attachTo?: string; unmanaged?: string; whole: string };
 
 /**
  * One element in a snapshot: its fields, the scene and track it is on and that track's own settings (name,
@@ -99,6 +99,7 @@ export function fieldsOf(element: TimelineElement): ElementFields {
 		animations: animations.json,
 		caption: caption.digest,
 		retime: stableJson("retime" in element ? element.retime : undefined),
+		angle: element.type === "compound" ? element.angle : undefined,
 		// With the keyframes on them: a mask or an effect that goes takes its own.
 		masks: stableJson(["masks" in element && element.masks?.length ? element.masks : [], channels.filter(([propertyPath]) => isMaskParamPath(propertyPath))]),
 		effects: stableJson([
@@ -108,7 +109,7 @@ export function fieldsOf(element: TimelineElement): ElementFields {
 		name: element.name,
 		attachTo: stableJson(element.attachedTo ?? null),
 		unmanaged: (() => {
-			const { startTime, duration, trimStart, trimEnd, retime, ...unmanaged } = rest as typeof rest & { retime?: unknown };
+			const { startTime, duration, trimStart, trimEnd, retime, angle, ...unmanaged } = rest as typeof rest & { retime?: unknown; angle?: unknown };
 			const untouchedChannels = Object.fromEntries(
 				Object.entries(rawAnimations && typeof rawAnimations === "object" ? rawAnimations : {})
 					.filter(([path]) => !isHumanFieldPath(`keyframes.${path}`)),
@@ -236,7 +237,7 @@ export class StaleError extends Error {
  * Fields a set op touches: timing it sets, each param key, and keyframes. A caption update rewrites the
  * text, its words and timings and its style, so it counts as touching the whole element.
  */
-export function touchedFields(op: { start?: unknown; duration?: unknown; trimStart?: unknown; params?: Record<string, unknown>; keyframes?: unknown; keyframesMode?: unknown; caption?: unknown; cut?: unknown; startAtWord?: unknown; endAfterWord?: unknown; speed?: unknown; maintainPitch?: unknown; muteRamp?: unknown; masks?: unknown; effects?: unknown; effectsMode?: unknown; name?: unknown; attachTo?: unknown }): string[] {
+export function touchedFields(op: { start?: unknown; duration?: unknown; trimStart?: unknown; params?: Record<string, unknown>; keyframes?: unknown; keyframesMode?: unknown; caption?: unknown; cut?: unknown; startAtWord?: unknown; endAfterWord?: unknown; speed?: unknown; maintainPitch?: unknown; muteRamp?: unknown; angle?: unknown; masks?: unknown; effects?: unknown; effectsMode?: unknown; name?: unknown; attachTo?: unknown }): string[] {
 	const fields: string[] = [];
 	// Snapping cuts to words, or cutting at named words, can move the start and change the length.
 	if (op.cut !== undefined || op.startAtWord !== undefined || op.endAfterWord !== undefined) fields.push("trimStart", "duration");
@@ -247,6 +248,7 @@ export function touchedFields(op: { start?: unknown; duration?: unknown; trimSta
 	for (const key of Object.keys(op.params ?? {})) fields.push(`params.${key}`);
 	if (op.keyframes !== undefined || op.keyframesMode !== undefined) fields.push("keyframes");
 	if (op.speed !== undefined || op.maintainPitch !== undefined || op.muteRamp !== undefined) fields.push("retime");
+	if (op.angle !== undefined) fields.push("angle");
 	if (op.masks !== undefined) fields.push("masks");
 	if (op.effects !== undefined || op.effectsMode !== undefined) fields.push("effects");
 	if (op.name !== undefined) fields.push("name");
@@ -257,7 +259,7 @@ export function touchedFields(op: { start?: unknown; duration?: unknown; trimSta
 function differs(field: string, then: ElementRecord, now: ElementRecord): boolean {
 	if (field === "keyframes") return then.fields.animations !== now.fields.animations;
 	if (field === "caption") return then.fields.caption !== now.fields.caption;
-	if (field === "retime" || field === "masks" || field === "effects" || field === "name" || field === "attachTo" || field === "unmanaged") return then.fields[field] !== now.fields[field];
+	if (field === "retime" || field === "angle" || field === "masks" || field === "effects" || field === "name" || field === "attachTo" || field === "unmanaged") return then.fields[field] !== now.fields[field];
 	// Grouped or ungrouped since the snapshot: the same start is another time on the timeline.
 	const moved = then.sceneId !== now.sceneId;
 	if (field === "start") return moved || then.fields.start !== now.fields.start;
@@ -274,7 +276,7 @@ function currentValues(fields: string[], element: TimelineElement, record: Eleme
 	for (const field of fields) {
 		if (field === "keyframes") out.keyframes = (element as { animations?: unknown }).animations ?? null;
 		else if (field === "caption") out.caption = (element as { caption?: unknown }).caption ?? null;
-		else if (field === "retime" || field === "masks" || field === "effects") out[field] = (element as { retime?: unknown; masks?: unknown; effects?: unknown })[field] ?? null;
+		else if (field === "retime" || field === "angle" || field === "masks" || field === "effects") out[field] = (element as { retime?: unknown; angle?: unknown; masks?: unknown; effects?: unknown })[field] ?? null;
 		else if (field === "name") out.name = element.name;
 		else if (field === "attachTo") out.attachedTo = element.attachedTo ?? null;
 		else if (field === "element" || field === "unmanaged") out.element = element;
@@ -342,7 +344,7 @@ export function humanFieldsSince(
 	if (!current) return [];
 	const then = recordOf(base, sceneId, element.id);
 	if (!then) throw new StaleError(["the element (added after basedOn)"], { id: element.id });
-	const fields = ["start", "duration", "trimStart", "caption", "retime"].filter((field) => differs(field, then, current));
+	const fields = ["start", "duration", "trimStart", "caption", "retime", "angle"].filter((field) => differs(field, then, current));
 	if (then.sceneId !== current.sceneId || then.trackId !== current.trackId) fields.push("track");
 	for (const key of new Set([...Object.keys(then.fields.params), ...Object.keys(current.fields.params)])) {
 		if (!differs(`params.${key}`, then, current)) continue;

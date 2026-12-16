@@ -1,5 +1,6 @@
 import { collectAudibleCandidates } from "@/media/audio";
 import type { MediaAsset } from "@/media/types";
+import { sceneShownBy } from "@/multicam/angles";
 import { getFontsForElements } from "@/timeline/element-utils";
 import { isElementMuted } from "@/timeline/audio-state";
 import type { CompoundElement, TimelineElement, TimelineTrack, TScene } from "@/timeline";
@@ -28,7 +29,7 @@ export function* visibleRangeElements(root: TScene, scenes: TScene[], { from, to
 				yield { element, start, end, chain, track, scenes: within };
 				if (element.type === "compound") {
 					const nested = byId.get(element.sceneId);
-					if (nested) yield* visit(nested, [...chain, element], ancestors, within);
+					if (nested) yield* visit(sceneShownBy(nested, element), [...chain, element], ancestors, within);
 				}
 			}
 		}

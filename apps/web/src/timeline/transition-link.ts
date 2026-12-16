@@ -6,9 +6,10 @@
 // A continuation also stores the clip before the cut whose footage it goes on showing
 // (`transitionFrom`): deleting that clip, or moving its end off the cut, removes the part, and
 // trimming its end or changing its speed makes the part go on from its new end.
-import type { ElementRef, RetimeConfig, SceneTracks, TimelineElement, TimelineTrack } from "@/timeline";
+import type { ElementRef, RetimeConfig, SceneTracks, TScene, TimelineElement, TimelineTrack } from "@/timeline";
 import type { CurveHandle, ScalarAnimationKey, ScalarChannel } from "@/animation/types";
 import { scaleAnimationTimes } from "@/animation/keyframes";
+import { shownSpan } from "@/multicam/angles";
 import { hasMotionBlur } from "@/rendering/motion-blur";
 import { clipSourceEnd, clipSpeed, sameSpeed, speedCurve } from "@/retime";
 import { resolveAnimationPathValueAtTime } from "@/animation/resolve";
@@ -291,10 +292,10 @@ export function clipBeforeCut({ track, element, frameTicks }: { track: TimelineT
 }
 
 /** The footage a clip has past its end, in timeline ticks at its speed. A picture or a shape never runs out. */
-export function footageAfterEnd(element: TimelineElement): number {
+export function footageAfterEnd(element: TimelineElement, scenes?: readonly TScene[]): number {
 	const end = clipSourceEnd(element);
 	const after = element.sourceDuration !== undefined
-		? element.sourceDuration - end
+		? (shownSpan(element, scenes)?.to ?? element.sourceDuration) - end
 		: element.type === "video" || element.type === "audio" ? element.trimEnd : Number.POSITIVE_INFINITY;
 	return speedCurve({ retime: retimeOf(element), trimStart: end }).clipAt(Math.max(0, after));
 }
@@ -306,8 +307,10 @@ export function footageAfterEnd(element: TimelineElement): number {
  * null with no clip before. Either is 0 when it is under two frames (no transition fits). Null for a clip
  * not in `tracks`.
  */
-export function transitionRoom({ tracks, elementId, fps }: {
+export function transitionRoom({ tracks, scenes, elementId, fps }: {
 	tracks: SceneTracks;
+	/** All scenes of the project, for how much recording a multicam clip's angle has left. */
+	scenes?: readonly TScene[];
 	elementId: string;
 	fps: { numerator: number; denominator: number };
 }): { any: number; continuation: number | null } | null {
@@ -319,7 +322,7 @@ export function transitionRoom({ tracks, elementId, fps }: {
 		if (!element) continue;
 		const any = Math.min(wholeFrames(MAX_TRANSITION_SECONDS * TICKS_PER_SECOND), wholeFrames(element.duration));
 		const before = clipBeforeCut({ track, element, frameTicks });
-		return { any: seconds(any), continuation: before ? seconds(Math.min(any, wholeFrames(footageAfterEnd(before)))) : null };
+		return { any: seconds(any), continuation: before ? seconds(Math.min(any, wholeFrames(footageAfterEnd(before, scenes)))) : null };
 	}
 	return null;
 }
@@ -334,6 +337,9 @@ const shownBy = (element: TimelineElement) => [
 	"sceneId" in element ? element.sceneId : undefined,
 	"effectType" in element ? element.effectType : undefined,
 ].join("|");
+
+/** The angle a piece of a multicam clip shows: a transition goes on showing that of the clip before. */
+const angleIdOf = (element: TimelineElement) => (element.type === "compound" ? element.angle : undefined);
 
 /** Whether two elements show the same thing (a clip and a copy or piece of it). */
 export const showsSameContent = (a: TimelineElement, b: TimelineElement) => shownBy(a) === shownBy(b);
@@ -413,7 +419,7 @@ export function followTransitionSources({ before, after }: { before: SceneTracks
 			&& Math.abs(offset(candidate, clip) - offset(from.element, source.element)) <= 1;
 		const fromNow = from && (candidates.find(atCut) ?? candidates[0]);
 		const sameClip = fromNow !== undefined && from !== undefined && fromNow.id === from.element.id
-			&& sameSpan(fromNow, from.element) && showsSameContent(fromNow, part);
+			&& sameSpan(fromNow, from.element) && showsSameContent(fromNow, part) && angleIdOf(fromNow) === angleIdOf(part);
 		if (from && !sameClip) {
 			// The clip (or piece) the part now goes on from, when there is one.
 			const next = fromNow !== undefined && showsSameContent(fromNow, part) && atCut(fromNow) ? fromNow : undefined;
@@ -565,13 +571,15 @@ function continued({ part, clip, before, partBefore }: GoOn & { part: TimelineEl
 	const trimEnd = total === undefined ? part.trimEnd : Math.max(0, Math.round(total - trimStart - speed.sourceAt(duration)));
 	const started = startedFromClipEnd({ part, clip, before, partBefore });
 	if (trimStart === part.trimStart && duration === part.duration && trimEnd === part.trimEnd && sameSpeed(retime, retimeOf(part))
-		&& part.transitionFrom === clip.id && started.params === part.params && started.animations === part.animations) return part;
-	const { retime: _retime, ...rest } = part as TimelineElement & { retime?: RetimeConfig };
+		&& part.transitionFrom === clip.id && angleIdOf(part) === angleIdOf(clip) && started.params === part.params && started.animations === part.animations) return part;
+	const { retime: _retime, angle: _angle, ...rest } = part as TimelineElement & { retime?: RetimeConfig; angle?: string };
+	const angle = angleIdOf(clip);
 	const factor = duration / part.duration;
 	const fadeOut = started.params?.fadeOut;
 	return {
 		...rest,
 		...(retime && { retime }),
+		...(angle && { angle }),
 		params: factor < 1 && typeof fadeOut === "number" && fadeOut > 0 ? { ...started.params, fadeOut: fadeOut * factor } : started.params,
 		animations: factor < 1 ? scaleAnimationTimes({ animations: started.animations, factor }) : started.animations,
 		trimStart: mediaTime({ ticks: trimStart }),

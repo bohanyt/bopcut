@@ -82,8 +82,11 @@ describe("a project's recordings", () => {
 
 test("one recording that cannot be read ends the reading of the others", async () => {
 	const ended: string[] = [];
-	const read = (file: string, signal: AbortSignal) => path.basename(file) === "bad-1.wav" ? Promise.reject(new Error("broken"))
-		: new Promise<SoundPrint>((_, reject) => signal.addEventListener("abort", () => { ended.push(path.basename(file)); reject(signal.reason); }));
+	// The bad one fails once the slow one is being read: they are opened one after the other.
+	let started = () => {};
+	const slow = new Promise<void>((resolve) => { started = resolve; });
+	const read = (file: string, signal: AbortSignal) => path.basename(file) === "bad-1.wav" ? slow.then(() => { throw new Error("broken"); })
+		: new Promise<SoundPrint>((_, reject) => { signal.addEventListener("abort", () => { ended.push(path.basename(file)); reject(signal.reason); }); started(); });
 	await expect(lineUpMedia("demo", ["slow-1", "bad-1"], AbortSignal.timeout(30_000), { read })).rejects.toThrow("broken");
 	expect(ended).toEqual(["slow-1.wav"]);
 	// A file that is gone is named before any is read.

@@ -12,6 +12,8 @@ export type LinedRecording = {
 	drift?: number;
 	/** 0 to 1: how many of the places compared agree. */
 	agreement?: number;
+	/** How far its loud moments are above its quiet ones, in dB. */
+	range?: number;
 };
 
 /** At most this many recordings at once. */

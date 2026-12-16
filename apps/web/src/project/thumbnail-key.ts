@@ -1,4 +1,5 @@
 import type { MediaAsset } from "@/media/types";
+import { tracksShownBy } from "@/multicam/angles";
 import { scenesToStored } from "@/sync/stored-scenes";
 import type { SceneTracks, TScene, TimelineElement } from "@/timeline/types";
 import { getVisualTracksBottomToTop } from "@/timeline/visual-tracks";
@@ -49,7 +50,7 @@ export function firstFrameElements(scenes: readonly TScene[], activeSceneId: str
 				const scene = byId.get(element.sceneId);
 				if (!scene || stack.includes(scene.id)) continue;
 				shown.push(element);
-				visit(scene.tracks, time - element.startTime + element.trimStart, [...stack, scene.id]);
+				visit(tracksShownBy(scene, element), time - element.startTime + element.trimStart, [...stack, scene.id]);
 			}
 		}
 	};

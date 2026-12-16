@@ -123,6 +123,7 @@ Two cameras, or a camera and a separate microphone, that recorded the same momen
 - **`why`** names a clip that stayed: `weak` (its sound has no clear match), `no-sound`, `cut` (its pieces no longer lie as they were recorded: line up first, then cut), `speed` (it plays at another speed), `locked`, `outside` (it would end before the timeline starts), or `kept` (the person placed it, under `onConflict:"keep"`; `take:["start"]` moves it all the same). Never guess a place for a `weak` one: show it to the person.
 - **`move:false`** only measures: nothing changes, and `by` says how far each clip is from its place.
 - A clip with no room left on its track goes to a new track beside it. Captions and transitions follow their clips.
+- To cut between the cameras of one moment, make a multicam clip of them: the op `multicam` lines them up the same way (see [Multicam clips](compounds.md#multicam-clips)).
 - Very loud room echo can shift a result by up to a frame. Check a cut between cameras with `get_frames` when lips are in view.
 
 ## Ducking (music under voices)

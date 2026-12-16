@@ -1,8 +1,9 @@
 // Text styles from a finished render become presets: a style that made it into a final video is one the
 // person uses. New text keeps the default style; the presets are there to apply.
 import type { ParamValues } from "@/params";
-import type { TextElement, TScene } from "@/timeline";
+import type { CompoundElement, TextElement, TScene } from "@/timeline";
 import { DEFAULTS } from "@/timeline/defaults";
+import { tracksShownBy } from "@/multicam/angles";
 import { createTextPreset, loadTextPresets, saveTextPreset, type TextStylePreset } from "./presets";
 
 /** The most styles one render saves, the most used first. */
@@ -31,16 +32,18 @@ export function renderedTextStyles({ scenes, sceneId }: { scenes: readonly TScen
 	const byId = new Map(scenes.map((scene) => [scene.id, scene]));
 	const found = new Map<string, { style: ParamValues; count: number }>();
 	const visited = new Set<string>();
-	const visit = (id: string) => {
+	const visit = (id: string, piece: Pick<CompoundElement, "angle"> = {}) => {
 		const scene = byId.get(id);
-		if (!scene || visited.has(id)) return;
-		visited.add(id);
-		for (const track of [...scene.tracks.overlay, scene.tracks.main]) {
+		const key = `${id} ${piece.angle ?? ""}`;
+		if (!scene || visited.has(key)) return;
+		visited.add(key);
+		const tracks = tracksShownBy(scene, piece);
+		for (const track of [...tracks.overlay, tracks.main]) {
 			if ("hidden" in track && track.hidden) continue;
 			for (const element of track.elements) {
 				if ("hidden" in element && element.hidden) continue;
 				if (element.type === "compound") {
-					visit(element.sceneId);
+					visit(element.sceneId, element);
 					continue;
 				}
 				if (element.type !== "text" || element.transitionOf !== undefined || !String(element.params.content ?? "").trim()) continue;

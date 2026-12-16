@@ -11,6 +11,8 @@ import { IndexedDBAdapter } from "../indexeddb-adapter";
 import { EditorCore } from "@/core";
 import type { TProject } from "@/project/types";
 import { CURRENT_PROJECT_VERSION } from "@/services/storage/migrations";
+import { MULTICAM_PROJECT_VERSION } from "@/services/storage/migrations/version";
+import { multicam } from "@/multicam/__tests__/multicam-fixtures";
 import { audio, scene, t, text } from "@/timeline/__tests__/compound-fixtures";
 
 let root: string;
@@ -252,7 +254,7 @@ test("direct loads migrate only the requested version and the listing makes one 
 });
 
 test("refuses unsupported project versions without writing and still lists their metadata", async () => {
-	const versions = [["future", CURRENT_PROJECT_VERSION + 1], ["future-string", String(CURRENT_PROJECT_VERSION + 1)],
+	const versions = [["future", MULTICAM_PROJECT_VERSION + 1], ["future-string", String(MULTICAM_PROJECT_VERSION + 1)],
 		["missing-version", undefined], ["bad-version", "unknown"], ["numeric-version", String(CURRENT_PROJECT_VERSION - 1)]] as const;
 	const projects = versions.map(([id, version]) => ({ ...fixture(id), version }));
 	for (const project of projects) await writeLegacy(project);
@@ -327,6 +329,35 @@ test("saved human fields survive a reload and project duplication", async () => 
 		}
 	} finally {
 		EditorCore.reset();
+		fetchSpy.mockRestore();
+	}
+});
+
+test("a project is stored for a bopcut that knows multicam clips only while it has one", async () => {
+	const id = "multicam-version";
+	const { scenes } = multicam();
+	const project: TProject = {
+		metadata: { id, name: id, duration: t(60), createdAt: new Date(0), updatedAt: new Date(0) },
+		scenes, currentSceneId: "main", version: CURRENT_PROJECT_VERSION,
+		settings: { fps: { numerator: 30, denominator: 1 }, canvasSize: { width: 1920, height: 1080 }, background: { type: "color", color: "#000000" } },
+	};
+	const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (url: RequestInfo | URL, init?: RequestInit) => {
+		const relative = String(url);
+		const req = new Request(`http://localhost${relative}`, init);
+		return (req.method === "PUT" ? PUT : GET)(req, { params: Promise.resolve({ slug: relative.split("/").slice(3) }) });
+	}, { preconnect: fetch.preconnect }));
+	const stored = async () => JSON.parse(await fs.readFile(projectPath(id), "utf8")).version;
+	try {
+		const storage = new StorageService();
+		await storage.saveProject({ project });
+		expect(await stored()).toBe(MULTICAM_PROJECT_VERSION);
+		const loaded = (await storage.loadProject({ id }))!.project;
+		// In the editor it is a project like any other.
+		expect(loaded.version).toBe(CURRENT_PROJECT_VERSION);
+		expect(loaded.scenes.find((each) => each.multicam)?.multicam).toEqual({ angles: ["angle-1", "angle-2"] });
+		await storage.saveProject({ project: { ...loaded, scenes: loaded.scenes.filter((each) => !each.multicam) } });
+		expect(await stored()).toBe(CURRENT_PROJECT_VERSION);
+	} finally {
 		fetchSpy.mockRestore();
 	}
 });

@@ -1,6 +1,6 @@
 # Agent guide: Compound clips
 
-Part of the [bopcut agent guide](../../AGENT.md): compound clips in the editor and for agents.
+Part of the [bopcut agent guide](../../AGENT.md): compound clips in the editor and for agents, and multicam clips.
 
 ## Compound clips
 A compound clip is an element `{type:"compound", sceneId, startTime, duration, trimStart, trimEnd, sourceDuration, params}` that points at a nested scene with `kind:"compound"` (hidden from the scene picker; regular scenes have no `kind`). The nested scene's tracks render as one layer: nested time = `t - startTime + trimStart`. `params` are the video ones: `transform.*`, `opacity`, and `blendMode` act on the whole group; `volume` (dB) and `muted` act on all nested audio (audio clips and video source audio). Nested gains add up exactly; only the final gain is clamped. Compound `volume` is a single gain for now: it cannot be keyframed (`keyframable: false`) until automation is composed into the nested mix. A compound on the main track keeps the blurred background, taken from its nested main-track media.
@@ -33,6 +33,35 @@ Timeline UI:
 - Look: amber clip with a layers label. Video compounds show a strip of five low-res frames of the visible window, rendered off the playback path (only while paused, after edits settle; a strip that playback interrupts stops between frames and finishes later) and cached by content and project background, so an edit at any depth refreshes it and Undo reuses the old strip. Samples in an empty tail show the empty tail. Audio-only compounds show their nested clips as bars.
 - Properties: a *Compound clip* tab (name, Open, Break apart), Transform, Audio (volume in dB and mute for all nested audio; volume can be keyframed, and the keys shape all nested audio, nested compounds' curves adding up; fades and audio effects are not offered on a compound), Blending.
 - Pieces of one compound clip that touch, go on in its scene and have the same steady volume play as one sound: a cut between them does not restart the gate, compressor or echo of the clips inside, in preview or export, and cutting it during playback does not interrupt the sound.
+
+## Multicam clips
+
+Recordings of one moment, from several cameras and a separate microphone, in one clip: the timeline is cut between the cameras while the sound plays on underneath. It is a compound clip whose scene has `multicam: {angles: [track ids]}`. Each angle is a video track of that scene. Angle 1 is the first, and at most nine fit. A clip on the timeline is a *piece* of it, and its `angle` (a track id) says which camera it shows. Split, trim, cut and ripple work on pieces as on any compound clip.
+
+- **What shows.** Of the angle tracks only the chosen one is drawn. Every other track of the scene is drawn under all pieces, so a logo put inside shows at every angle. A missing or unknown `angle` shows angle 1. Hiding an angle's track while the clip is open is for seeing the one below it: the pieces go on showing and playing it. Where a camera was not recording, the piece shows nothing there, and the timeline marks that part.
+- **What is heard** is the same whatever shows: the tracks of the scene that are not muted. Pieces that go on from each other play as one sound.
+- **In the editor:** select the recordings, right-click, **Create multicam clip**. They are lined up by their sound first (see [Line up by sound](audio.md#line-up-by-sound)), and recordings it is not sure of are asked about. Split the clip where the camera should change, then choose the **Angle** in the clip menu or in the *Multicam clip* tab, which also has the names, the order and who is heard. Those are the same for every piece. **Open multicam clip** shows the recordings, to move, crop or color one. **Make normal clips** puts the recording a piece shows and its sound back on the timeline.
+- A copied piece gets its own copy of the recordings, as with any compound clip. The parts of a split share theirs.
+- A project with a multicam clip needs a bopcut that knows them: an older one says to update instead of showing the wrong camera. Other projects still open there.
+
+**Make one:** `{op:"multicam", agent_id?, name?, match:[<clip>, <clip>, …], sound?, names?, lineUp?}` takes two or more recordings of one scene (at most 12 to line up, and 9 cameras): video clips and sounds from Media, at least one of them a video.
+- They are lined up by their sound first, as `line-up` does. If one is not sure (`weak`, `no-sound`, `cut`, …) the op fails, names it, and changes nothing: put it in place with `set` `start`, then send `lineUp:false`, which keeps the places the clips have.
+- `sound` lists the recordings that are heard (an agentId, an id or a match). Without it the separate sounds are heard, or, when there are none, the camera nearest to the voices (with `lineUp:false`, which compares nothing, the first camera that has sound). `sound:[]` is silent.
+- `names` are the names of the angles in order, from the main track upward; without them the file names are used.
+- The result has `lineUp` (the rows of `line-up`), `angles` and `sound` by name, `sceneId`, and the clip's address.
+
+**Change it:**
+- `{op:"set", match:<piece>, angle:2}` shows angle 2 in that whole piece. It is refused when that camera recorded nothing in all of the piece (a part without picture is in `noPicture`), and as stale (`angle`) when the person chose another angle since `basedOn`; with `onConflict:"keep"` theirs stays.
+- `start`, `duration`, `trimStart`, `cut`, `roll` and the rest work on a piece as on any compound clip. A `roll` between two pieces moves only the change of camera.
+- A clip inside is reached by its `agentId` like any content of a compound clip, for example to crop or color one camera.
+- `{op:"ungroup", match:<piece>}` is *Make normal clips*.
+
+**Read it** from the snapshot's `compounds` entry, which has `multicam` next to its `tracks`. Pieces that touch are one entry in `instances`, and a camera's clip is `visible` only where its angle shows. A piece has its number in `compound.angle`.
+
+```json
+"multicam":{"angles":["Host","Guest"], "sound":["Mic"], "cuts":[[0,1],[12.4,2],[18,1]], "noPicture":{"2":[[0,4.5]]}}
+```
+`cuts` is `[time, angle]` on the root timeline: the angle shows from there until the next one, where the clip plays at all (`visible` in `instances`). `noPicture` says where an angle was not recorded.
 
 ## Compound clips for agents
 

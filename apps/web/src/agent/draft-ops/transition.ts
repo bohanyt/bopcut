@@ -113,7 +113,7 @@ export function transitionOp(ctx: DraftContext, op: OpOf<"transition">, result: 
 		if (!previous) throw new Error("transition: no clip ends where this one starts on its track");
 		const speed = clipSpeed(previous);
 		const playedSource = speed.sourceAt(previous.duration);
-		duration = Math.min(duration, wholeFrames(footageAfterEnd(previous)));
+		duration = Math.min(duration, wholeFrames(footageAfterEnd(previous, ctx.list)));
 		if (duration < 2 * frameTicks) throw new Error(`transition: ${previous.name} has no footage after its end to continue (use flash or dip)`);
 		shortened = duration < asked;
 		// The continuation starts as the clip ended: its animated values at its last frame become the

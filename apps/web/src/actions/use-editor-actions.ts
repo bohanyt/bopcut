@@ -40,6 +40,7 @@ import {
 } from "@/selection/scope";
 import { useCommittedRef } from "@/hooks/use-committed-ref";
 import { toggleSelectedKeyframeLanes } from "@/timeline/keyframe-lanes";
+import { isMulticamScene } from "@/multicam/angles";
 import { isCompoundElement } from "@/timeline/compound";
 import { putClipsIn3dScene } from "@/timeline/scene3d-actions";
 import { endFreeView } from "@/preview/free-view-store";
@@ -614,16 +615,19 @@ export function useEditorActions() {
 			const compounds = editor.timeline
 				.getElementsWithTracks({ elements: selectedElements })
 				.filter(({ element }) => isCompoundElement(element));
-			if (compounds.length !== 1) {
+			const scenes = editor.scenes.getScenes();
+			const pieces = compounds.filter(({ element }) => isCompoundElement(element) && isMulticamScene(scenes.find(({ id }) => id === element.sceneId)));
+			if (compounds.length !== 1 && pieces.length !== compounds.length) {
 				if (compounds.length > 1) toast.error(getBrowserTranslator()("timeline.selectOneCompound"));
 				return;
 			}
-			const [{ track, element }] = compounds;
-			if (lockedRefs(editor.scenes.getActiveScene().tracks, [{ trackId: track.id, elementId: element.id }]).length) {
-				toastLockedClips(1);
+			const refs = compounds.map(({ track, element }) => ({ trackId: track.id, elementId: element.id }));
+			const locked = lockedRefs(editor.scenes.getActiveScene().tracks, refs).length;
+			if (locked) {
+				toastLockedClips(locked);
 				return;
 			}
-			editor.timeline.ungroupCompound({ trackId: track.id, elementId: element.id });
+			if (refs.length) editor.timeline.ungroupCompounds(refs);
 		},
 		undefined,
 	);

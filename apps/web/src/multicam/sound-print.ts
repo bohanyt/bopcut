@@ -23,6 +23,8 @@ export type SoundPrint = {
 	/** How long the sound is. */
 	seconds: number;
 	frames: number;
+	/** How far its loud moments are above its quiet ones, in dB: more for a microphone close to who speaks. */
+	range: number;
 	/** For each band its changes, frame by frame: -127 to 127 stands for `MOST` usual changes; 0 where it is silent. */
 	bands: Int8Array[];
 };
@@ -40,6 +42,9 @@ export function soundPrinter(): { push: (samples: Int16Array) => void; finish: (
 	const levels: Float32Array[] = Array.from({ length: PRINT_BANDS }, () => new Float32Array(PRINT_RATE * 60));
 	let frames = 0;
 	let total = 0;
+	/** How many frames are that many dB below the loudest there can be. */
+	const loudness = new Float64Array(-10 * Math.log10(SILENCE) + 1);
+	const count = (energy: number) => { loudness[Math.max(0, Math.min(loudness.length - 1, Math.round(-10 * Math.log10(Math.max(SILENCE, energy)))))]++; };
 	// The last samples that are not done yet. A frame looks at the window around its time, so the sound starts after half an empty one.
 	let rest = new Int16Array(WINDOW / 2);
 
@@ -73,6 +78,8 @@ export function soundPrinter(): { push: (samples: Int16Array) => void; finish: (
 			keep(band, frames, first[band] / WINDOW);
 			keep(band, frames + 1, second[band] / WINDOW);
 		}
+		count(first.reduce((sum, energy) => sum + energy, 0) / WINDOW);
+		count(second.reduce((sum, energy) => sum + energy, 0) / WINDOW);
 		frames += 2;
 	};
 	const take = (samples: Int16Array) => {
@@ -91,9 +98,16 @@ export function soundPrinter(): { push: (samples: Int16Array) => void; finish: (
 		finish() {
 			take(new Int16Array(WINDOW / 2 + 2 * HOP));
 			const length = Math.min(frames, Math.ceil(total / HOP));
-			return { seconds: total / PRINT_SAMPLE_RATE, frames: length, bands: levels.map((band) => changesOf(band.subarray(0, length))) };
+			return { seconds: total / PRINT_SAMPLE_RATE, frames: length, range: below(loudness, 0.9) - below(loudness, 0.1), bands: levels.map((band) => changesOf(band.subarray(0, length))) };
 		},
 	};
+}
+
+/** How many dB below the loudest there can be this share of the frames reaches, counted from the loud end. */
+function below(loudness: Float64Array, share: number): number {
+	let left = loudness.reduce((sum, count) => sum + count, 0) * share;
+	const at = loudness.findIndex((count) => (left -= count) <= 0);
+	return Math.max(0, at);
 }
 
 /** A band's level without its slow part, in units of how much it usually changes. */

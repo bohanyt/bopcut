@@ -9,6 +9,7 @@ import {
 	CompoundCycleError,
 	expandCompoundMainTrackMedia,
 } from "@/timeline/compound";
+import { tracksShownBy } from "@/multicam/angles";
 import { transitionPartType } from "@/timeline/transition-link";
 import { drawsMedia, getVisualTracksBottomToTop } from "@/timeline/visual-tracks";
 import { CompoundNode } from "./nodes/compound-node";
@@ -123,7 +124,7 @@ function collectVisibleElements({ tracks, scenes, duration }: ExportWindow): Tim
 					if (!nested || stack.has(nested.id)) continue;
 					const offset = element.trimStart - element.startTime;
 					stack.add(nested.id);
-					visit(nested.tracks, from + offset, to + offset);
+					visit(tracksShownBy(nested, element), from + offset, to + offset);
 					stack.delete(nested.id);
 				}
 			}
@@ -162,7 +163,7 @@ export function pictureSpans({ tracks, scenes, duration }: {
 					if (!nested || stack.has(nested.id)) continue;
 					const offset = element.trimStart - element.startTime;
 					stack.add(nested.id);
-					visit(nested.tracks, from + offset, to + offset, shift + offset);
+					visit(tracksShownBy(nested, element), from + offset, to + offset, shift + offset);
 					stack.delete(nested.id);
 				}
 			}
@@ -189,7 +190,7 @@ function buildCompoundNode({
 
 	const content = new RootNode({ duration: element.sourceDuration ?? element.duration });
 	for (const node of buildTrackNodes({
-		tracks: getVisualTracksBottomToTop(scene.tracks),
+		tracks: getVisualTracksBottomToTop(tracksShownBy(scene, element)),
 		context: { ...context, sceneStack: [...context.sceneStack, scene.id], space: scene.space, view: undefined, scene: scene.tracks },
 	})) {
 		content.add(node);
