@@ -19,7 +19,7 @@ import { buildDefaultScene } from "@/timeline/scenes";
 import { buildEmptyTrack } from "@/timeline/placement/track-factory";
 import { canPlaceTimeSpansOnTrack } from "@/timeline/placement/overlap";
 import { canElementHaveAudio, isRetimableElement } from "@/timeline/element-utils";
-import { angleOf, tracksHeard } from "@/multicam/angles";
+import { angleOf, isMulticamScene, tracksHeard } from "@/multicam/angles";
 import { contentOfPiece } from "@/multicam/flatten";
 import { canTrackHaveAudio, isTrackSilent } from "@/timeline/track-capabilities";
 import { keepAudioFadeTiming, withCompoundVolume } from "@/timeline/audio-state";
@@ -1295,14 +1295,25 @@ function withoutAgentId<E extends TimelineElement>(element: E): E {
  * shared a scene keep sharing its one copy. A top-level copied scene takes its clip's name.
  * Copies never keep an agentId (top-level elements included). Ids of `elements` themselves are
  * left to the caller. `sourceScenes` must hold every reached scene.
+ *
+ * `into`: the timeline the copies go to. A copied piece of a multicam clip that is on it stays a piece of that
+ * clip, as the parts of a split do: a moment shown again follows a later repair of a camera. On another timeline
+ * (a vertical Mix, with crops of its own) it gets its own copy, as any compound clip.
  */
 export function deepCopyCompoundElements<T extends TimelineElement>({
 	elements,
 	sourceScenes,
+	into,
 }: {
 	elements: T[];
 	sourceScenes: TScene[];
+	into?: { tracks: SceneTracks; scenes: TScene[] };
 }): { elements: T[]; scenes: TScene[] } {
+	const there = new Set(into && getReferencedSceneIds(into.tracks));
+	const staysPiece = ({ sceneId, angle }: CompoundElement): boolean => {
+		const content = there.has(sceneId) ? into?.scenes.find(({ id }) => id === sceneId) : undefined;
+		return isMulticamScene(content) && (angle === undefined || content!.multicam!.angles.includes(angle));
+	};
 	const byId = new Map(sourceScenes.map((scene) => [scene.id, scene]));
 	const copies = new Map<string, TScene>();
 	// Old -> new track ids of every copied scene; origins are remapped once the graph is copied.
@@ -1381,7 +1392,7 @@ export function deepCopyCompoundElements<T extends TimelineElement>({
 
 	const copiedElements = elements.map((element) => {
 		const copy = withoutAgentId(element);
-		if (!isCompoundElement(copy)) return copy;
+		if (!isCompoundElement(copy) || staysPiece(copy)) return copy;
 		const scene = copyScene(copy.sceneId);
 		copies.set(copy.sceneId, { ...scene, name: copy.name });
 		return withContent(copy, scene);

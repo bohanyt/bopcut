@@ -66,6 +66,7 @@ export class DuplicateElementsCommand extends Command {
 				}),
 			),
 			sourceScenes: editor.scenes.getScenes(),
+			into: { tracks: this.savedState, scenes: editor.scenes.getScenes() },
 		});
 		// A transition part or caption duplicated with its clip belongs to the clip's copy, as with
 		// Paste; one duplicated without its clip is a plain element.
@@ -76,7 +77,12 @@ export class DuplicateElementsCommand extends Command {
 		const duplicateOf = new Map(
 			sources.map((element, index) => [
 				element,
-				{ ...deepCopy.elements[index], ...linksOf({ element, copyOf: (id) => copyId.get(id) }) },
+				{
+					...deepCopy.elements[index],
+					// Another piece of the same multicam clip has the clip's name.
+					...(isSamePiece(element, deepCopy.elements[index]) && { name: element.name }),
+					...linksOf({ element, copyOf: (id) => copyId.get(id) }),
+				},
 			]),
 		);
 		const placed: TimelineElement[] = [];
@@ -149,6 +155,9 @@ export class DuplicateElementsCommand extends Command {
 		return this.duplicatedElements;
 	}
 }
+
+const isSamePiece = (element: TimelineElement, copy: TimelineElement) =>
+	element.type === "compound" && copy.type === "compound" && copy.sceneId === element.sceneId;
 
 function buildDuplicateElement({
 	element,
