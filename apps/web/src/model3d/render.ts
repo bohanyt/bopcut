@@ -16,6 +16,7 @@ import { drawOutlines } from "./outline";
 import { softenEdges } from "./soft-edge";
 import { applyTextureSampling } from "./pixel-textures";
 import { animationClock, animationTimeAt } from "./animation-time";
+import { releaseLetterShapes } from "@/text3d/shapes";
 import { isTextModel, releaseTextModels, setLetters, textModel } from "./text-model";
 import type { Transform } from "@/rendering";
 import { addStageLight, ambientLight, drawSky, fillBackground, releaseStage, removeStage, restShape, standingBox, type RestShape } from "./stage";
@@ -178,6 +179,7 @@ function retireModel(entry: CachedModel): void {
 export function releaseModels(): void {
 	retireModels();
 	releaseTextModels();
+	releaseLetterShapes();
 	releaseStage();
 	releaseSpaceLights();
 	releaseCards();

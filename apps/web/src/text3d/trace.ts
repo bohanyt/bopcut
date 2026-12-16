@@ -110,22 +110,27 @@ function cornersOf(edge: readonly Point[]): { index: number; at: Point }[] {
 	const around = far[n];
 	// Smaller letters' lines have shorter sides.
 	const ahead = Math.min(AHEAD, around / 8);
-	const side = (index: number, way: 1 | -1): Point[] => {
+	const side = (index: number, way: 1 | -1, reach: number): Point[] => {
 		const found: Point[] = [];
 		for (let step = 1; step < n; step++) {
 			const i = index + way * step;
 			const wrapped = ((i % n) + n) % n;
 			const away = Math.abs(far[wrapped] + (Math.floor(i / n)) * around - far[index]);
-			if (away > ahead) break;
+			if (away > reach) break;
 			if (away >= ROUNDED) found.push(edge[wrapped]);
 		}
 		return way === 1 ? found : found.reverse();
 	};
 	const turns = edge.map((_, index) => {
-		const [before, after] = [side(index, -1), side(index, 1)];
+		const [before, after] = [side(index, -1, ahead), side(index, 1, ahead)];
 		if (before.length < 3 || after.length < 3) return { turn: 0, at: edge[index] };
 		const [one, other] = [lineOf(before), lineOf(after)];
-		const turn = Math.abs(Math.atan2(cross(one.way, other.way), dot(one.way, other.way)));
+		const angle = (from: Point, to: Point) => Math.atan2(cross(from, to), dot(from, to));
+		const wide = angle(one.way, other.way);
+		// A tight curve turns less the nearer its sides are looked at, a corner does not: what is left right at the point counts.
+		const [close, closer] = [side(index, -1, ahead / 2), side(index, 1, ahead / 2)];
+		const narrow = close.length < 2 || closer.length < 2 ? wide : angle(lineOf(close).way, lineOf(closer).way);
+		const turn = Math.max(0, Math.sign(wide) * (wide - (wide - narrow) * ((ROUNDED + ahead) / (ahead / 2))));
 		const slant = cross(one.way, other.way);
 		const along = Math.abs(slant) < 1e-6 ? 0 : cross(minus(other.at, one.at), other.way) / slant;
 		return { turn, at: { x: one.at.x + one.way.x * along, y: one.at.y + one.way.y * along } };

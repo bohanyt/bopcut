@@ -9,16 +9,17 @@ import type { ChannelData, ElementAnimations } from "@/animation/types";
 import { modelParamsAt } from "@/model3d/params-at-time";
 import { model3dState } from "@/model3d/state";
 import type { ParamValue, ParamValues } from "@/params";
+import { is3dText, TEXT_3D_LIGHT } from "@/text3d/params";
 import { calculateTotalDuration, type ElementRef, type GraphicElement, type ImageElement, type OverlayTrack, type TimelineElement, type TimelineTrack, type TScene } from "@/timeline";
 import { buildCompoundFromElements, sceneHasVisualContent } from "@/timeline/compound";
 import { viewAt } from "@/timeline/scene3d";
-import { CAMERA_3D_ID, type SceneCamera, nearness, sceneCamera, viewDepth } from "./camera";
+import { CAMERA_3D_ID, type SceneCamera, nearness, sceneCamera, START_CAMERA, viewDepth } from "./camera";
 import { mapped, type Part, scalarOf, sumOf } from "./channels";
 import { GROUND_3D_ID, LIGHT_3D_ID, startPlace } from "./lights";
-import { PLACE_3D_PARAMS } from "./place";
+import { PLACE_3D_PARAMS, readPlace3d } from "./place";
 import { type Clip3dNames, scene3dTrack } from "./scene-clips";
 import { isSceneClip } from "./scene-roles";
-import { along, axesOf, targetOf, type Vec } from "./sight";
+import { along, axesOf, dot, targetOf, turned, type Vec } from "./sight";
 import { fittedModelScale, unitsPerPixel } from "./units";
 
 type Size = { width: number; height: number };
@@ -27,6 +28,7 @@ type ModelClip = ImageElement;
 
 const DEGREES = 180 / Math.PI;
 const CAMERA_KEYS = ["cameraOrbit", "cameraElevation", "cameraRoll", "cameraDistance", "cameraFov"] as const;
+const TARGET_KEYS = ["cameraTargetX", "cameraTargetY", "cameraTargetZ"] as const;
 /** How far from the middle of a model fitted to the frame the clips behind and in front of it are: it is 1 unit to its sides, and √3 to its corners. */
 const CLEAR = 1.75;
 /** A 3D clip's own shadow is softened in points of its map: how large those are, in units of a model fitted to the frame. */
@@ -45,11 +47,11 @@ const atStart = (clip: TimelineElement, path: string, fallback: number): number 
 	resolveAnimationPathValueAtTime({ animations: clip.animations, propertyPath: path, localTime: 0, fallbackValue: numberAt(clip.params, path, fallback) });
 
 /** How many canvas pixels of the scene one unit of the model's own measures is. */
-const modelPixels = (clip: ModelClip, canvas: Size): number =>
-	(clip.params.modelPlacement === "file" ? 1 : fittedModelScale(canvas)) / unitsPerPixel(canvas.height);
+const modelPixels = (clip: TimelineElement, canvas: Size): number =>
+	(clip.params.modelPlacement === "file" || is3dText(clip) ? 1 : fittedModelScale(canvas)) / unitsPerPixel(canvas.height);
 
 /** The camera a 3D clip is seen with at its start, as the scene's. */
-function cameraOf(clip: ModelClip, canvas: Size): SceneCamera {
+function cameraOf(clip: TimelineElement, canvas: Size): SceneCamera {
 	const { camera, distance, fov } = model3dState(modelParamsAt({ params: clip.params, animations: clip.animations, localTime: 0 }));
 	const [x, y, z] = camera.target;
 	const pixels = modelPixels(clip, canvas);
@@ -112,17 +114,57 @@ function besideOf(clip: TimelineElement, own: SceneCamera, canvas: Size, times =
 	return [scaled(x * cos, -y * sin), scaled(x * sin, y * cos)];
 }
 
+/** How a clip is turned to face the camera, as degrees of its setting; text in 3D has a camera of its own for the same. */
+const facing = (camera: SceneCamera) => [
+	["transform.rotateX", "cameraElevation", camera.elevation * DEGREES], ["transform.rotateY", "cameraOrbit", camera.orbit * DEGREES],
+] as const;
+/** The turns of something in the scene from where its right, its bottom and its front point. */
+const turnsTo = ([right, down, toward]: Vec[]) => ({ x: Math.asin(Math.max(-1, Math.min(1, -toward[1]))) * DEGREES, y: Math.atan2(toward[0], toward[2]) * DEGREES, z: Math.atan2(right[1], down[1]) * DEGREES });
+const waysOf = (camera: SceneCamera): Vec[] => { const { right, down, toward } = axesOf(camera); return [right, down, toward]; };
+const XYZ = [0, 1, 2];
+
+/**
+ * What one of text in 3D's two kinds of turns becomes as the other: the clip's own in a 3D scene (`paths` 0), or where
+ * its own camera sees it from on the flat canvas (1). `turn` is how much it is turned in the picture then. Keyframes
+ * turn the other way around, each direction by itself.
+ */
+function turnedAs(clip: TimelineElement, paths: 0 | 1, camera: SceneCamera, exact: () => Vec[]): { changes: Parameters<typeof changed>[1]; turn: number | null } {
+	const both: readonly (readonly [string, string, number])[] = facing(camera);
+	if (!both.some((pair) => scalarOf(clip.animations, pair[paths === 0 ? 1 : 0]))) {
+		const { x, y, z } = turnsTo(exact());
+		// What a camera is rolled by turns its picture the other way.
+		return { changes: { [both[0][paths]]: { value: rounded(x) || undefined }, [both[1][paths]]: { value: rounded(y) || undefined } }, turn: paths === 0 ? z : -z };
+	}
+	return { turn: null, changes: Object.fromEntries(both.map((pair) => {
+		const [from, whole] = [pair[paths === 0 ? 1 : 0], pair[2]];
+		const channel = scalarOf(clip.animations, from);
+		return [pair[paths], { value: rounded(whole - numberAt(clip.params, from, 0)) || undefined, channel: channel && mapped(channel, -1, whole) }];
+	})) };
+}
+/** The turn of a clip in the picture set to `to` degrees at its start, its keyframes as far apart as they were. */
+const turnBy = (clip: TimelineElement, to: number | null, otherwise: number): number => (to === null ? otherwise : to - atStart(clip, "transform.rotate", 0));
+
 /**
  * A flat clip that lay on the canvas, `depth` canvas pixels behind what the camera looks at (negative: in
- * front of it): in the same spot of its picture, as large there as it was, and flat to the camera.
+ * front of it): in the same spot of its picture, as large there as it was, and flat to the camera. Text in 3D
+ * that its own camera saw from the side is turned as far itself.
  */
 function stands<T extends TimelineElement>(clip: T, camera: SceneCamera, canvas: Size, depth: number): T {
 	const grows = 1 / nearness(camera, camera.distance + depth * unitsPerPixel(canvas.height));
 	const { toward } = axesOf(camera);
-	const changes = { ...withoutPlace(), ...across(clip, camera, grows, [[], []], along(targetOf(camera), toward, -depth)) };
-	const turns = [["transform.rotateX", camera.elevation], ["transform.rotateY", camera.orbit]] as const;
-	for (const [path, angle] of turns) changes[path] = { value: rounded(angle * DEGREES) || undefined };
-	return changed(clip, { ...changes, ...resized(clip, grows, -camera.roll * DEGREES) });
+	const own = is3dText(clip) ? cameraOf(clip, canvas) : null;
+	const changes = { ...withoutPlace(), ...across(clip, camera, grows, own ? besideOf(clip, own, canvas) : [[], []], along(targetOf(camera), toward, -depth)) };
+	if (!own) {
+		for (const [path, , angle] of facing(camera)) changes[path] = { value: rounded(angle) || undefined };
+		return changed(clip, { ...changes, ...resized(clip, grows, -camera.roll * DEGREES) });
+	}
+	// Each of its directions as its own camera had it in the picture, for the camera of the scene.
+	const { changes: turns, turn } = turnedAs(clip, 0, camera, () => {
+		const [ways, seen] = [waysOf(camera), waysOf({ ...own, roll: own.roll + atStart(clip, "transform.rotate", 0) / DEGREES })];
+		return XYZ.map((axis) => ways.reduce<Vec>((sum, way, i) => along(sum, way, seen[i][axis]), [0, 0, 0]));
+	});
+	for (const key of [...CAMERA_KEYS, ...TARGET_KEYS]) changes[key] = {};
+	return changed(clip, { ...changes, ...turns, ...resized(clip, grows * sightOf(own, MIDDLE, canvas).near, turnBy(clip, turn, (own.roll - camera.roll) * DEGREES)) });
 }
 
 /**
@@ -152,7 +194,7 @@ function across(clip: TimelineElement, camera: SceneCamera, grows: number, besid
 
 /**
  * The other way: a clip of the scene flat on the canvas, in the spot and as large as the camera saw it when
- * the clip started. A 3D model has a camera of its own again, which may show it smaller or beside the middle.
+ * the clip started; text in 3D also from the side it saw. A 3D model has a camera of its own again, which may show it smaller or beside the middle.
  */
 function lies<T extends TimelineElement>(clip: T, { camera, own, canvas }: { camera: SceneCamera; own?: SceneCamera; canvas: Size }): T {
 	const [x, y, z] = POSITION.map((path) => atStart(clip, path, 0));
@@ -165,14 +207,24 @@ function lies<T extends TimelineElement>(clip: T, { camera, own, canvas }: { cam
 		changes[POSITION[i]] = { value: rounded(value), channel };
 	}
 	// One that always lies flat to the camera is not turned by its roll, and a model's own camera has its own.
-	const roll = own || clip.params["transform.faceCamera"] === true ? 0 : camera.roll * DEGREES;
+	const faces = clip.params["transform.faceCamera"] === true;
+	let roll = own || faces ? 0 : camera.roll * DEGREES;
+	if (is3dText(clip) && !faces) {
+		const { changes: turns, turn } = turnedAs(clip, 1, camera, () => {
+			const { rotateX, rotateY } = readPlace3d(clip.params);
+			const own = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map((way) => turned(way, { rotate: atStart(clip, "transform.rotate", 0), rotateX, rotateY }));
+			return waysOf(camera).map((way) => own.map((each) => dot(way, each)));
+		});
+		Object.assign(changes, turns);
+		roll = turnBy(clip, turn, roll);
+	}
 	return changed(clip, { ...changes, ...resized(clip, grows, roll) });
 }
 
 const rounded = (value: number, parts = 100): number => Math.round(value * parts) / parts + 0;
 
 /** Settings of a 3D clip, and their keyframes, as a clip of the scene has them. */
-function settingsOf(clip: ModelClip, taken: readonly { from: string; to: string; times?: number }[]): { params: ParamValues; animations?: ElementAnimations } {
+function settingsOf(clip: TimelineElement, taken: readonly { from: string; to: string; times?: number }[]): { params: ParamValues; animations?: ElementAnimations } {
 	const params: ParamValues = {};
 	const animations: ElementAnimations = {};
 	for (const { from, to, times = 1 } of taken) {
@@ -188,7 +240,7 @@ function settingsOf(clip: ModelClip, taken: readonly { from: string; to: string;
 }
 
 /** The camera, the lights and, for a clip with a shadow, the ground that a 3D clip has within itself; `ground` is how high that is in the model's units. */
-function clipsFrom(clip: ModelClip, canvas: Size, names: Clip3dNames, ground: number | undefined): Pick<GraphicElement, "definitionId" | "name" | "params" | "animations">[] {
+function clipsFrom(clip: TimelineElement, canvas: Size, names: Clip3dNames, ground: number | undefined): Pick<GraphicElement, "definitionId" | "name" | "params" | "animations">[] {
 	const target = modelPixels(clip, canvas);
 	const light = 1 / unitsPerPixel(canvas.height);
 	const { light: from, shadow, ambient, placement, scale } = model3dState(clip.params);
@@ -225,6 +277,9 @@ function clipsFrom(clip: ModelClip, canvas: Size, names: Clip3dNames, ground: nu
 	];
 }
 
+/** Text in 3D with the settings that a model does not start with the same. */
+const asModel = (clip: TimelineElement): TimelineElement => ({ ...clip, params: { ...TEXT_3D_LIGHT, modelPlacement: "file", ...clip.params } }) as TimelineElement;
+
 export type SceneOptions = {
 	canvas: Size;
 	/** Whether a media file is a 3D model. */
@@ -237,8 +292,8 @@ export type SceneOptions = {
 const modelsOnly = (isModel: SceneOptions["isModel"]) => (clip: TimelineElement): clip is ModelClip => clip.type === "image" && isModel(clip.mediaId);
 
 /**
- * The scene with its clips standing in one 3D space. Without a 3D model that shows it only gets a camera. One
- * that has a camera, a light or a ground already was a 3D scene before, and is that again.
+ * The scene with its clips standing in one 3D space. Without a 3D model that shows it gets the light of its first
+ * text in 3D; without that too, only a camera. One that has a camera, a light or a ground already was a 3D scene before, and is that again.
  */
 export function into3dScene(scene: TScene, { canvas, isModel, groundUnder, names }: SceneOptions): TScene {
 	const { overlay, main } = scene.tracks;
@@ -249,6 +304,9 @@ export function into3dScene(scene: TScene, { canvas, isModel, groundUnder, names
 	const models = shown.flat();
 	// The first one that shows, the topmost of those.
 	const first = models.reduce<ModelClip | undefined>((before, clip) => (before && before.startTime <= clip.startTime ? before : clip), undefined);
+
+	const solid = first ? undefined : tracks.flatMap((track) => ("hidden" in track && track.hidden ? [] : (track.elements as TimelineElement[]).filter((clip) => is3dText(clip) && !("hidden" in clip && clip.hidden))))
+		.reduce<TimelineElement | undefined>((before, clip) => (before && before.startTime <= clip.startTime ? before : clip), undefined);
 
 	const camera: SceneCamera | null = first ? cameraOf(first, canvas) : null;
 	const clear = camera ? Math.max(...models.map((clip) => reach(clip, canvas, camera))) : 0;
@@ -261,11 +319,13 @@ export function into3dScene(scene: TScene, { canvas, isModel, groundUnder, names
 		const depth = !camera ? 0 : (index > lowest ? clear : index < highest ? -Math.min(clear, camera.distance * 0.75) : 0) / unitsPerPixel(canvas.height);
 		return { ...track, elements: (track.elements as TimelineElement[]).map((clip) => {
 			if (clip.type === "effect" || clip.type === "audio") return clip;
-			if (!camera) return changed(clip, withoutPlace());
+			if (!camera) return is3dText(clip) ? stands(clip, START_CAMERA, canvas, 0) : changed(clip, withoutPlace());
 			return lit(modelOf(clip) ? modelStands(clip, camera, canvas) : stands(clip, camera, canvas, depth));
 		}) } as T;
 	};
-	const own = first && camera ? clipsFrom(modelStands(first, camera, canvas), canvas, names, groundUnder?.(first.mediaId, modelParamsAt({ params: first.params, animations: first.animations, localTime: 0 }))) : [{ definitionId: CAMERA_3D_ID, name: names.camera, params: {} }];
+	const own = first && camera ? clipsFrom(modelStands(first, camera, canvas), canvas, names, groundUnder?.(first.mediaId, modelParamsAt({ params: first.params, animations: first.animations, localTime: 0 })))
+		: solid ? clipsFrom(asModel(stands(solid, START_CAMERA, canvas, 0)), canvas, names, undefined)
+			: [{ definitionId: CAMERA_3D_ID, name: names.camera, params: {} }];
 	const length = calculateTotalDuration({ tracks: scene.tracks });
 	return {
 		...scene, space: "3d",

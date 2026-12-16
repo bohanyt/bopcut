@@ -210,3 +210,16 @@ test("a preset's animation must name a preset of that side and a length in range
 	expect(validateTextPreset({ name: "A", style: {}, animation: { in: null, out: "fade" } }).animation).toEqual({ out: { type: "fade", duration: 0.3 } });
 	expect(validateTextPreset({ name: "A", style: {} })).toEqual({ name: "A", style: {} });
 });
+
+test("a style saved from text in 3D carries its 3D look, and one from flat text nothing of it", () => {
+	const clip = (params: Record<string, string | number | boolean>) => ({ ...buildTextElement({ raw: { params: { content: "Judul", ...params } }, startTime: ZERO_MEDIA_TIME }), id: "text" });
+	const flat = createTextPreset("Flat", clip({ "text3d.depth": 60 }));
+	expect(Object.keys(flat.style).filter((key) => key.startsWith("text3d."))).toEqual([]);
+	const solid = createTextPreset("Solid", clip({ "text3d.enabled": true, "text3d.depth": 60, cameraOrbit: 25, "part.letter_1.positionY": 40 }));
+	expect(solid.style).toMatchObject({ "text3d.enabled": true, "text3d.depth": 60, cameraOrbit: 25, lightIntensity: 3.5 });
+	// What moves one letter belongs to the words of that clip.
+	expect(Object.keys(solid.style).filter((key) => key.startsWith("part."))).toEqual([]);
+	expect(validateTextPreset(JSON.parse(JSON.stringify(solid)))).toEqual(solid);
+	expect(applyTextPreset(clip({}), solid).params).toMatchObject({ content: "Judul", "text3d.enabled": true, "text3d.depth": 60 });
+	expect(() => validateTextPreset({ name: "x", style: { "text3d.edgeShape": "wavy" } })).toThrow("text3d.edgeShape");
+});

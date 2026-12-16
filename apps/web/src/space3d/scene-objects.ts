@@ -4,18 +4,22 @@ import { modelSourceSeconds } from "@/model3d/animation-time";
 import { resolveGraphicParamsAtTime } from "@/animation";
 import { modelParamsAt } from "@/model3d/params-at-time";
 import type { ModelFrame } from "@/model3d/space-pick";
+import { model3dState } from "@/model3d/state";
 import type { ParamValues } from "@/params";
+import { text3dParams } from "@/params/registry";
 import { getVisibleElementsWithBounds } from "@/preview/element-bounds";
 import type { MediaAsset } from "@/media/types";
 import { buildTransformFromParams } from "@/rendering";
 import { resolveTransformAtTime } from "@/rendering/animation-values";
+import { FONT_SIZE_SCALE_REFERENCE } from "@/text/typography";
+import { is3dText } from "@/text3d/params";
 import type { ElementRef, SceneTracks, TimelineElement } from "@/timeline";
 import { viewAt } from "@/timeline/scene3d";
 import { CAMERA_3D_ID, type SceneCamera, sceneCamera } from "./camera";
 import { GROUND_3D_ID, LIGHT_3D_ID, LIGHT_3D_PARAMS, sceneLight } from "./lights";
 import { type Place3d, readPlace3d } from "./place";
 import { place3dAt } from "./place-at-time";
-import { along, type Axes, axesOf, depthOf, dot, lengthOf, meets, minus, type Point, project, rayAt, type Sight, type Vec } from "./sight";
+import { along, type Axes, axesOf, depthOf, dot, lengthOf, meets, minus, type Point, project, rayAt, type Sight, turned, type Vec } from "./sight";
 import { fittedModelScale, unitsPerPixel } from "./units";
 
 const RADIANS = Math.PI / 180;
@@ -37,16 +41,16 @@ export type SceneObject = ElementRef & {
 	/** A model's own turn about x, y and z (degrees), and where those pointed before it (y up). */
 	rotation?: Vec;
 	turnsAbout?: readonly Vec[];
-	/** A card's corners from its top left one around, or a model's box; none for the others. */
+	/** A card's corners from its top left one around (of text in 3D its front's, then its back's), or a model's box; none for the others. */
 	corners: readonly Vec[];
 };
 
-/** A direction in the scene, turned as a card is: as CSS turns an element, its own turn first. */
-export function turned([x, y, z]: Vec, { rotate, rotateX, rotateY }: { rotate: number; rotateX: number; rotateY: number }): Vec {
-	const [sz, cz, sx, cx, sy, cy] = [rotate, rotateX, rotateY].flatMap((degrees) => [Math.sin(degrees * RADIANS), Math.cos(degrees * RADIANS)]);
-	const [across, downward] = [x * cz - y * sz, x * sz + y * cz];
-	const [tipped, deep] = [downward * cx - z * sx, z * cx + downward * sx];
-	return [across * cy + deep * sy, tipped, deep * cy - across * sy];
+/** A point turned about x, y and z as three.js turns an object (radians, y up). */
+function spun([x, y, z]: Vec, [a, b, c]: readonly number[]): Vec {
+	[x, y] = [x * Math.cos(c) - y * Math.sin(c), x * Math.sin(c) + y * Math.cos(c)];
+	[x, z] = [x * Math.cos(b) + z * Math.sin(b), z * Math.cos(b) - x * Math.sin(b)];
+	[y, z] = [y * Math.cos(a) - z * Math.sin(a), y * Math.sin(a) + z * Math.cos(a)];
+	return [x, y, z];
 }
 
 function cardAxes({ rotate, rotateX, rotateY, faceCamera }: SceneObject["place"], camera: SceneCamera): Axes {
@@ -104,6 +108,17 @@ export function sceneObjects({ tracks, time, sight, mediaAssets, isModel, modelF
 		const at = [position.x, position.y, place.z];
 		const axes = cardAxes(kind === "card" ? place : { ...place, rotateX: 0, rotateY: 0, faceCamera: false }, camera);
 		const corner = (x: number, y: number, z = 0) => along(along(along(at, axes.right, x), axes.down, y), axes.toward, z);
+		/** Around the letters of text in 3D, which its own settings turn and scale where it stands. */
+		const solidCorners = (around: number[][]) => {
+			const now = modelParamsAt({ params, animations, localTime, definitions: text3dParams });
+			const { rotation, scale } = model3dState(now);
+			const deep = Math.sqrt(Math.abs(scaleX * scaleY));
+			const half = (Number(now["text3d.depth"]) / 200) * Number(params.fontSize ?? 0) * (canvas.height / FONT_SIZE_SCALE_REFERENCE);
+			return [half, -half].flatMap((z) => around.map(([x, y]) => {
+				const [a, b, c] = spun([x / (scaleX || 1), -y / (scaleY || 1), z], rotation);
+				return [a * scale * scaleX, -b * scale * scaleY, c * scale * deep];
+			}));
+		};
 		const object: SceneObject = { trackId: track.id, elementId: element.id, element, kind, at, pivot: at, axes, place, scale: { x: scaleX, y: scaleY }, sizes: [], corners: [] };
 		if (kind === "card" || kind === "model") object.sizes = [{ path: "transform.scaleX", value: scaleX }, { path: "transform.scaleY", value: scaleY }];
 		if (kind === "card" && bounds) {
@@ -111,7 +126,8 @@ export function sceneObjects({ tracks, time, sight, mediaAssets, isModel, modelF
 			const [dx, dy] = [bounds.cx - canvas.width / 2 - position.x, bounds.cy - canvas.height / 2 - position.y];
 			const [sin, cos] = [Math.sin(rotate * RADIANS), Math.cos(rotate * RADIANS)];
 			const [x, y, w, h] = [dx * cos + dy * sin, dy * cos - dx * sin, bounds.width / 2, bounds.height / 2];
-			object.corners = [corner(x - w, y - h), corner(x + w, y - h), corner(x + w, y + h), corner(x - w, y + h)];
+			const around = [[x - w, y - h], [x + w, y - h], [x + w, y + h], [x - w, y + h]];
+			object.corners = is3dText(element) ? solidCorners(around).map(([a, b, c]) => corner(a, b, c)) : around.map(([a, b]) => corner(a, b));
 		}
 		if (kind === "model" && element.type === "image") {
 			const now = modelParamsAt({ params, animations, localTime });
@@ -168,7 +184,7 @@ const inside = (outline: readonly Point[], point: Point): boolean =>
 export function objectsAt(sight: Sight, objects: readonly SceneObject[], point: Point, hitModel?: (object: SceneObject, ray: { from: Vec; toward: Vec }) => number | null | undefined): SceneObject[] {
 	const ray = rayAt(sight, point);
 	return objects.flatMap((object, order) => {
-		if (object.kind === "card") {
+		if (object.kind === "card" && object.corners.length === 4) {
 			const [corner, right, , down] = object.corners;
 			const far = meets(ray, corner, object.axes.toward);
 			if (far === null) return [];
@@ -176,8 +192,9 @@ export function objectsAt(sight: Sight, objects: readonly SceneObject[], point: 
 			const on = (end: Vec) => { const edge = minus(end, corner); const share = dot(from, edge) / (lengthOf(edge) ** 2 || 1); return share >= 0 && share <= 1; };
 			return on(right) && on(down) ? [{ object, far, order }] : [];
 		}
-		if (object.kind !== "model" || !inside(outlineOf(sight, object.corners), point)) return [];
-		const far = hitModel?.(object, ray);
+		if (!object.corners.length || !inside(outlineOf(sight, object.corners), point)) return [];
+		// Text in 3D is taken anywhere in its box, as flat text is.
+		const far = object.kind === "model" ? hitModel?.(object, ray) : undefined;
 		if (far === null) return [];
 		return [{ object, far: far ?? lengthOf(minus(object.at, ray.from)), order }];
 	}).sort((one, other) => one.far - other.far || other.order - one.order).map(({ object }) => object);

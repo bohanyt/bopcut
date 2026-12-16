@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { Euler, Matrix4, Quaternion, Vector3 } from "three";
+import { Canvas, GlobalFonts } from "@napi-rs/canvas";
+import { Euler, Group, Matrix4, Quaternion, Vector3 } from "three";
 import { registerDefaultGraphics } from "@/graphics/definitions";
 import { orbitCamera } from "@/model3d/render";
+import { standModel } from "@/model3d/space";
+import { model3dState } from "@/model3d/state";
 import type { SceneTracks, TimelineElement, TimelineTrack } from "@/timeline";
 import { rect, t } from "@/timeline/__tests__/compound-fixtures";
 import { CANVAS_UNITS } from "./units";
@@ -9,8 +12,8 @@ import { CAMERA_3D_ID, type SceneCamera, sceneCamera, START_CAMERA } from "./cam
 import { arrowOf, asideDrag, AXES, endOn, moveDrag, ringOf, scaleDrag, sizeFor, turnDrag, turnsOf } from "./drags";
 import { aimedAt, cameraShape, framed, nearestTurn, orbited, panned, viewValues, zoomed, zoomedAt } from "./free-view";
 import { snapPlace } from "./snap";
-import { cameraOf, lightOf, objectsAt, outlineOf, sceneCameraAt, sceneObjects, turned } from "./scene-objects";
-import { axesOf, eyeOf, lengthOf, minus, project, rayAt, type Sight, type Vec } from "./sight";
+import { cameraOf, lightOf, objectsAt, outlineOf, sceneCameraAt, sceneObjects } from "./scene-objects";
+import { axesOf, eyeOf, lengthOf, minus, project, rayAt, type Sight, turned, type Vec } from "./sight";
 import { GROUND_3D_ID, LIGHT_3D_ID } from "./lights";
 
 registerDefaultGraphics();
@@ -113,6 +116,38 @@ describe("what stands in the scene", () => {
 		expect(at(middle, () => 10)).toEqual(["robot", "near", "far"]);
 		expect(at({ x: middle.x + 200, y: middle.y })).toEqual(["robot", "far"]);
 		expect(at({ x: 5, y: 5 })).toEqual([]);
+	});
+
+	test("text in 3D has a box around its letters, thick and turned as they are drawn, and is picked anywhere in it", () => {
+		const before = Object.getOwnPropertyDescriptor(globalThis, "OffscreenCanvas");
+		Object.defineProperty(globalThis, "OffscreenCanvas", { configurable: true, writable: true, value: Canvas });
+		try {
+			const place = { "transform.positionX": 100, "transform.positionY": -50, "transform.positionZ": 80, "transform.rotateY": 30, "transform.rotate": 10, "transform.scaleX": 1.5, "transform.scaleY": 2 };
+			const title = (more: object) => clip("title", { content: "HALO", fontFamily: GlobalFonts.families[0]?.family ?? "sans-serif", fontSize: 10, ...place, ...more }, { type: "text" });
+			const [flat] = objects(look(), title({}));
+			const [solid] = objects(look(), title({ "text3d.enabled": true, "text3d.depth": 50, rotationX: 25, rotationY: -40, rotationZ: 15, modelScale: 1.2 }));
+			expect([flat.corners.length, solid.corners.length, solid.kind]).toEqual([4, 8, "card"]);
+			// A point of the letters, as the 3D code places it.
+			const posed = new Group();
+			posed.rotation.set(radians(25), radians(-40), radians(15));
+			posed.scale.setScalar(1.2);
+			const holder = standModel(posed, { state: model3dState({ modelPlacement: "file" }), turns: true, place: { ...solid.place, x: 100, y: -50, z: 80 }, scale: solid.scale }, canvas, orbitCamera({ orbit: 0, elevation: 0, roll: 0, distance: 3.5, fov: 45, target: [0, 0, 0] }, 1));
+			holder.updateMatrixWorld(true);
+			const back = new Matrix4().compose(new Vector3(100 * pixel, 50 * pixel, 80 * pixel), holder.quaternion, new Vector3(1.5, 2, Math.sqrt(3))).invert();
+			for (const [i, corner] of solid.corners.entries()) {
+				// The flat clip's corner as a spot of the text itself.
+				const own = new Vector3(flat.corners[i % 4][0] * pixel, -flat.corners[i % 4][1] * pixel, flat.corners[i % 4][2] * pixel).applyMatrix4(back);
+				const there = posed.localToWorld(own.setZ((i < 4 ? 1 : -1) * 30 * pixel));
+				near(corner, [there.x / pixel, -there.y / pixel, there.z / pixel], 0.05);
+			}
+			const middle = project(look(), solid.at)!;
+			expect(objectsAt(look(), [solid], middle).map(({ elementId }) => elementId)).toEqual(["title"]);
+			expect(objectsAt(look(), [solid], { x: 20, y: 20 })).toEqual([]);
+			expect(turnsOf(solid).map(({ path }) => path)).toEqual(["transform.rotateX", "transform.rotateY", "transform.rotate"]);
+		} finally {
+			if (before) Object.defineProperty(globalThis, "OffscreenCanvas", before);
+			else Reflect.deleteProperty(globalThis, "OffscreenCanvas");
+		}
 	});
 
 	test("of two clips in the same spot the one on the higher track is picked", () => {
