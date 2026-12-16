@@ -33,7 +33,7 @@ export function next3dSceneName(scenes: readonly TScene[], base: string): string
 }
 
 /** The cameras, lights or grounds of a scene, from the top track down. */
-export function sceneClipsOf(scene: TScene, definitionId: string): (ElementRef & { element: GraphicElement; shown: boolean })[] {
+export function sceneClipsOf(scene: Pick<TScene, "tracks">, definitionId: string): (ElementRef & { element: GraphicElement; shown: boolean })[] {
 	return scene.tracks.overlay.flatMap((track) => track.type !== "graphic" ? [] : track.elements.flatMap((element) =>
 		element.type === "graphic" && element.definitionId === definitionId
 			? [{ trackId: track.id, elementId: element.id, element, shown: !track.hidden && !element.hidden }] : []));
@@ -43,7 +43,7 @@ const LOOKS_AT = ["transform.positionX", "transform.positionY", "transform.posit
 const rounded = (value: ParamValue) => (typeof value === "number" ? Math.round(value * 100) / 100 : value);
 
 /** What the scene is seen with at a moment, as the settings of a camera that stays there; none without a camera. */
-export function viewAt(scene: TScene, time: number): ParamValues {
+export function viewAt(scene: Pick<TScene, "tracks">, time: number): ParamValues {
 	const camera = sceneClipsOf(scene, CAMERA_3D_ID)
 		.find(({ element, shown }) => shown && time >= element.startTime && time < element.startTime + element.duration)?.element;
 	if (!camera) return {};

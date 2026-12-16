@@ -454,13 +454,13 @@ export class TimelineManager {
 		return { compound, sceneId: command.getSceneId() };
 	}
 
-	/** Adds a camera, a light or a ground to a 3D scene, from `startTime` to its end; it is selected when that scene is open. */
-	addToScene3d({ sceneId, clip, startTime }: { sceneId: string; clip: SceneClip; startTime?: MediaTime }): void {
+	/** Adds a camera, a light or a ground to a 3D scene, from `startTime` to its end (or `endTime`); it is selected when that scene is open. */
+	addToScene3d({ sceneId, clip, startTime, endTime }: { sceneId: string; clip: SceneClip; startTime?: MediaTime; endTime?: MediaTime }): void {
 		const canvas = this.editor.project.getCanvasSize();
 		this.editor.command.execute({ command: new Change3dSceneCommand({
 			sceneId,
 			change: (before) => {
-				const { scene, added } = addSceneClip(before, clip, canvas, startTime);
+				const { scene, added } = addSceneClip(before, clip, canvas, startTime, endTime);
 				return { scene, added: [added] };
 			},
 		}) });

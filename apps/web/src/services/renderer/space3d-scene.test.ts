@@ -12,6 +12,8 @@ import { CanvasRenderer } from "./canvas-renderer";
 import { buildFrameDescriptor } from "./compositor/frame-descriptor";
 import { drawnLarger, largerFrame, transitionInto } from "./compositor/space3d";
 import type { FrameItemDescriptor } from "./compositor/types";
+import type { AnyBaseNode } from "./nodes/base-node";
+import { CompoundNode } from "./nodes/compound-node";
 import type { GraphicNode } from "./nodes/graphic-node";
 import { Space3dNode, SpaceModelNode } from "./nodes/space3d-node";
 import * as stickers from "./nodes/sticker-node";
@@ -152,6 +154,23 @@ describe("drawing a 3D scene", () => {
 		expect(drawn[1].objects).toHaveLength(1);
 		await draw(build([sticker("a")]));
 		expect(drawn[2].camera).toEqual(START_CAMERA);
+	});
+
+	test("looking around shows the open scene from there, and not the 3D scenes inside it", async () => {
+		const view = { ...START_CAMERA, orbit: 1, target: { x: 30, y: 0, z: 0 } };
+		const nested = { id: "s", name: "s", isMain: false, kind: "compound", space: "3d", tracks: tracksOf([sticker("b")]), bookmarks: [], createdAt: new Date(0), updatedAt: new Date(0) } as unknown as TScene;
+		const params = { canvasSize, tracks: tracksOf([sticker("a"), camera("c", { cameraOrbit: 10 }), clip("compound", "n", { sceneId: "s", sourceDuration: 2 * second })]), mediaAssets, duration: 2 * second, background: { type: "color" as const, color: "#000000" }, space: "3d" as const, scenes: [nested] };
+		const views: (Space3dNode["view"])[] = [];
+		const look = (node: AnyBaseNode) => {
+			if (node instanceof Space3dNode) views.push(node.view);
+			for (const child of [...node.children, ...(node instanceof CompoundNode ? [node.params.content] : [])]) look(child);
+		};
+		look(buildScene({ ...params, view }));
+		expect(views).toEqual([view, undefined]);
+		await draw(buildScene({ ...params, tracks: tracksOf([sticker("a"), camera("c", { cameraOrbit: 10 })]), view }));
+		expect(drawn[0].camera).toEqual(view);
+		// A flat scene has no view to look from.
+		expect(buildScene({ ...params, view, space: undefined }).children.some((node) => node instanceof Space3dNode)).toBe(false);
 	});
 
 	test("its lights are the light clips shown then, from the top one down, where their clips are", async () => {

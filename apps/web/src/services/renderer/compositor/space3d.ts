@@ -238,7 +238,7 @@ function cardObject(card: Card, uploads: Map<string, TextureUploadDescriptor>): 
  */
 export async function collectSpace3d({ node, renderer, path, items, textures, signal, collect }: Parameters<Collect>[0] & { node: Space3dNode; collect: Collect }): Promise<void> {
 	nextPictures();
-	const camera = cameraNow(node.children);
+	const camera = node.view ?? cameraNow(node.children);
 	const unit = unitsPerPixel(renderer.height);
 	const size: FrameSize = {
 		width: renderer.width, height: renderer.height,

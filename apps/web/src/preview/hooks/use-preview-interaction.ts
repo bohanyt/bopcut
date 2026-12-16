@@ -88,6 +88,7 @@ export function usePreviewInteraction({
 		onPointerUp: controller.onPointerUp,
 		onDoubleClick: controller.onDoubleClick,
 		editingText: controller.editingText,
+		editText: controller.editText,
 		commitTextEdit: controller.commitTextEdit,
 		cancelTextEdit: controller.cancelTextEdit,
 		previewTextEdit: controller.previewTextEdit,

@@ -1,4 +1,5 @@
 import { getChannel, getElementLocalTime, hasKeyframesForPath, setChannel, upsertPathKeyframe } from "@/animation";
+import { parseGraphicParamPath } from "@/animation/graphic-param-channel";
 import { isScalarChannel } from "@/animation/interpolation";
 import { MIN_TRANSFORM_SCALE } from "@/animation/transform";
 import type { AnimationPath, CurveHandle, ElementAnimations } from "@/animation/types";
@@ -20,12 +21,33 @@ export function transformValues(transform: Transform) {
 
 type TransformValues = ReturnType<typeof transformValues>;
 
-export interface TransformGestureTarget {
-	transform: Transform;
-	values: TransformValues;
+/** A clip when a drag starts: some of its numbers at that moment, by the paths their keyframes have. */
+export interface GestureTarget<Values extends Record<string, number>> {
+	values: Values;
 	animations: VisualElement["animations"];
 	localTime: MediaTime;
 	isWithinRange: boolean;
+}
+export interface TransformGestureTarget extends GestureTarget<TransformValues> {
+	transform: Transform;
+}
+
+/** The moment a drag of this clip changes, and whether the clip shows then. */
+function momentOf(element: VisualElement, timelineTime: number): Pick<TransformGestureTarget, "animations" | "localTime" | "isWithinRange"> {
+	return {
+		animations: element.animations,
+		localTime: mediaTime({ ticks: getElementLocalTime({ timelineTime, elementStartTime: element.startTime, elementDuration: element.duration }) }),
+		// As the canvas shows it: from its start up to, not at, its end (the next clip shows there).
+		isWithinRange: timelineTime >= element.startTime &&
+			timelineTime < element.startTime + element.duration,
+	};
+}
+
+/** The same for any of its numbers: `values` is what they are at that moment. */
+export function captureGestureTarget<Values extends Record<string, number>>({ element, timelineTime, values }: {
+	element: VisualElement; timelineTime: number; values: Values;
+}): GestureTarget<Values> {
+	return { ...momentOf(element, timelineTime), values };
 }
 
 export function captureTransformGestureTarget({
@@ -35,27 +57,13 @@ export function captureTransformGestureTarget({
 	element: VisualElement;
 	timelineTime: number;
 }): TransformGestureTarget {
-	const localTime = mediaTime({
-		ticks: getElementLocalTime({
-			timelineTime,
-			elementStartTime: element.startTime,
-			elementDuration: element.duration,
-		}),
-	});
+	const moment = momentOf(element, timelineTime);
 	const transform = resolveTransformAtTime({
 		baseTransform: buildTransformFromParams({ params: element.params }),
 		animations: element.animations,
-		localTime,
+		localTime: moment.localTime,
 	});
-	return {
-		transform,
-		values: transformValues(transform),
-		animations: element.animations,
-		localTime,
-		// As the canvas shows it: from its start up to, not at, its end (the next clip shows there).
-		isWithinRange: timelineTime >= element.startTime &&
-			timelineTime < element.startTime + element.duration,
-	};
+	return { ...moment, transform, values: transformValues(transform) };
 }
 
 /**
@@ -103,7 +111,7 @@ const SCALE_PATHS: readonly string[] = ["transform.scaleX", "transform.scaleY"];
  */
 function shiftAllKeys({ animations, propertyPath, from, to }: {
 	animations: ElementAnimations | undefined;
-	propertyPath: keyof TransformValues;
+	propertyPath: string;
 	from: number;
 	to: number;
 }): ElementAnimations | undefined {
@@ -122,22 +130,24 @@ function shiftAllKeys({ animations, propertyPath, from, to }: {
 	});
 }
 
-export function buildTransformGesturePatch({
+/** The update that gives a clip these numbers: as settings, or as keyframes at the playhead where it has some. */
+export function buildTransformGesturePatch<Values extends Record<string, number>>({
 	target,
 	values,
 }: {
-	target: TransformGestureTarget;
-	values: Partial<TransformValues>;
+	target: GestureTarget<Values>;
+	values: Partial<Values>;
 }): Partial<TimelineElement> {
 	const params: ParamValues = {};
 	let animations = target.animations;
-	for (const propertyPath of Object.keys(values) as (keyof TransformValues)[]) {
+	for (const propertyPath of Object.keys(values)) {
 		const value = values[propertyPath];
 		// A shared-pivot rotation can leave tiny floating-point residues on an unchanged axis.
 		if (value === undefined || !Number.isFinite(value) ||
 			Math.abs(value - target.values[propertyPath]) < 1e-9) continue;
 		if (!hasKeyframesForPath({ animations, propertyPath })) {
-			params[propertyPath] = value;
+			// The keyframes of a graphic's own setting have a path of their own.
+			params[parseGraphicParamPath({ propertyPath })?.paramKey ?? propertyPath] = value;
 		} else if (target.isWithinRange) {
 			animations = upsertPathKeyframe({
 				animations,

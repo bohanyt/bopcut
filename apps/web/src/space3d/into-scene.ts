@@ -18,6 +18,7 @@ import { GROUND_3D_ID, LIGHT_3D_ID, startPlace } from "./lights";
 import { PLACE_3D_PARAMS } from "./place";
 import { type Clip3dNames, scene3dTrack } from "./scene-clips";
 import { isSceneClip } from "./scene-roles";
+import { along, axesOf, targetOf, type Vec } from "./sight";
 import { fittedModelScale, unitsPerPixel } from "./units";
 
 type Size = { width: number; height: number };
@@ -53,19 +54,6 @@ function cameraOf(clip: ModelClip, canvas: Size): SceneCamera {
 	const [x, y, z] = camera.target;
 	const pixels = modelPixels(clip, canvas);
 	return { orbit: camera.orbit, elevation: camera.elevation, roll: camera.roll, distance, fov, target: { x: x * pixels, y: -y * pixels, z: z * pixels } };
-}
-
-/** Which way the camera's picture goes in the scene: its right, its bottom, and from what it looks at to the camera (canvas pixels, y down). */
-function axesOf({ orbit, elevation, roll }: SceneCamera): { right: number[]; down: number[]; toward: number[] } {
-	const [so, co, se, ce, sr, cr] = [Math.sin(orbit), Math.cos(orbit), Math.sin(elevation), Math.cos(elevation), Math.sin(roll), Math.cos(roll)];
-	// Without its roll; y up in the first part of each line, so y is turned around.
-	const right = [co, 0, -so];
-	const up = [-so * se, -ce, -co * se];
-	return {
-		right: right.map((value, i) => value * cr + up[i] * sr),
-		down: right.map((value, i) => value * sr - up[i] * cr),
-		toward: [so * ce, -se, co * ce],
-	};
 }
 
 const POSITION = ["transform.positionX", "transform.positionY", "transform.positionZ"] as const;
@@ -105,8 +93,8 @@ function sightOf(camera: SceneCamera, point: SceneCamera["target"], canvas: Size
 	// Behind the camera it is not seen: it keeps its size.
 	const near = nearness(camera, viewDepth(camera, point, unitsPerPixel(canvas.height))) || 1;
 	const { right, down } = axesOf(camera);
-	const from = [camera.target.x, camera.target.y, camera.target.z];
-	const axis = (way: number[]) => ({ times: way.map((value) => value * near), plus: -near * from.reduce((sum, at, i) => sum + at * way[i], 0) });
+	const from = targetOf(camera);
+	const axis = (way: Vec) => ({ times: way.map((value) => value * near), plus: -near * from.reduce((sum, at, i) => sum + at * way[i], 0) });
 	return { near, axes: [axis(right), axis(down)] };
 }
 
@@ -131,8 +119,7 @@ function besideOf(clip: TimelineElement, own: SceneCamera, canvas: Size, times =
 function stands<T extends TimelineElement>(clip: T, camera: SceneCamera, canvas: Size, depth: number): T {
 	const grows = 1 / nearness(camera, camera.distance + depth * unitsPerPixel(canvas.height));
 	const { toward } = axesOf(camera);
-	const { x, y, z } = camera.target;
-	const changes = { ...withoutPlace(), ...across(clip, camera, grows, [[], []], [x, y, z].map((at, i) => at - toward[i] * depth)) };
+	const changes = { ...withoutPlace(), ...across(clip, camera, grows, [[], []], along(targetOf(camera), toward, -depth)) };
 	const turns = [["transform.rotateX", camera.elevation], ["transform.rotateY", camera.orbit]] as const;
 	for (const [path, angle] of turns) changes[path] = { value: rounded(angle * DEGREES) || undefined };
 	return changed(clip, { ...changes, ...resized(clip, grows, -camera.roll * DEGREES) });
@@ -154,7 +141,7 @@ function modelStands(clip: ModelClip, camera: SceneCamera, canvas: Size): ModelC
 }
 
 /** The place in the scene of what was at the clip's position on the canvas, and `beside` it, when that is `grows` times as large there; from the point `from`. */
-function across(clip: TimelineElement, camera: SceneCamera, grows: number, beside: Part[][], from: number[]): Parameters<typeof changed>[1] {
+function across(clip: TimelineElement, camera: SceneCamera, grows: number, beside: Part[][], from: Vec): Parameters<typeof changed>[1] {
 	const { right, down } = axesOf(camera);
 	const ways = [[partOf(clip, POSITION[0], 1), ...beside[0]], [partOf(clip, POSITION[1], 1), ...beside[1]]];
 	return Object.fromEntries(POSITION.map((path, i) => {

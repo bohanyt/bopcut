@@ -116,7 +116,7 @@ export interface InputAdapter {
 }
 
 export interface SceneReader {
-	/** Whether the open scene is a 3D one: what is shown is not where a flat canvas has it, so nothing is picked there. */
+	/** Whether the open scene is a 3D one: what is shown is not where a flat canvas has it, so the Scene3dController picks there. */
 	isSpace?: () => boolean;
 	getTracks: () => SceneTracks;
 	getCurrentTime: () => number;
@@ -267,6 +267,7 @@ export class PreviewInteractionController {
 		this.onPointerUp = this.onPointerUp.bind(this);
 		this.commitTextEdit = this.commitTextEdit.bind(this);
 		this.cancelTextEdit = this.cancelTextEdit.bind(this);
+		this.editText = this.editText.bind(this);
 		this.previewTextEdit = this.previewTextEdit.bind(this);
 		this.handlePlaybackChange = this.handlePlaybackChange.bind(this);
 
@@ -378,13 +379,13 @@ export class PreviewInteractionController {
 			return;
 		}
 		if (hit.element.type !== "text") return;
+		this.editText({ trackId: hit.trackId, elementId: hit.elementId, element: hit.element });
+	}
 
+	/** Starts typing in a text clip on the canvas. */
+	editText(text: EditingTextState): void {
 		this.startGesture();
-		this.editingTextState = {
-			trackId: hit.trackId,
-			elementId: hit.elementId,
-			element: hit.element,
-		};
+		this.editingTextState = text;
 		this.notify();
 	}
 

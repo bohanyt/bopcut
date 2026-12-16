@@ -76,6 +76,19 @@ export function loadModelTools(): Promise<ModelTools> {
 /** The model code if it is loaded already: no model can be loaded, drawn or posed before it is. */
 export const loadedModelTools = (): ModelTools | undefined => tools;
 
+type Loaded = { id: string; file: MediaFile | undefined };
+/** Where a model is around its clip's place (see modelFrame), if the model is loaded (see loadedGroundHeight). */
+export function loadedModelFrame({ id, file, params, seconds }: Loaded & { params: ParamValues; seconds: number }) {
+	const model = file && tools?.cachedModel(id, file);
+	return model ? tools!.modelFrame(model, params, seconds) : undefined;
+}
+
+/** How far along a line of a 3D scene it meets a loaded model (see modelDistance); undefined if it is not loaded. */
+export function loadedModelDistance({ id, file, ...where }: Loaded & Omit<Parameters<ModelTools["modelDistance"]>[0], "model">): number | null | undefined {
+	const model = file && tools?.cachedModel(id, file);
+	return model ? tools!.modelDistance({ model, ...where }) : undefined;
+}
+
 /** How high the ground under a model is (see groundHeight), if the model is loaded: a clip of it was drawn. */
 export function loadedGroundHeight(id: string, file: MediaFile | undefined, params: ParamValues): number | undefined {
 	const model = file && tools?.cachedModel(id, file);

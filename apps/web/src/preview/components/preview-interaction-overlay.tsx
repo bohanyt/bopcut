@@ -1,12 +1,14 @@
 import { useI18n } from "@/i18n/provider";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { usePreviewCaptureTarget, usePreviewViewport } from "@/preview/components/preview-viewport";
 import { usePreviewInteraction } from "@/preview/hooks/use-preview-interaction";
 import type { SnapLine } from "@/preview/preview-snap";
 import { TransformHandles } from "./transform-handles";
 import { MaskHandles } from "./mask-handles";
 import { SnapGuides } from "./snap-guides";
-import { TextEditOverlay } from "./text-edit-overlay";
+import { Scene3dLayer } from "./scene3d-layer";
+import { endFreeViewElsewhere } from "@/preview/free-view-actions";
+import { TextEditOverlay, type TextPlace } from "./text-edit-overlay";
 import { usePropertiesStore } from "@/components/editor/panels/properties/stores/properties-store";
 import { useEditor } from "@/editor/use-editor";
 import { useBookmarkArea } from "@/timeline/bookmarks/area-state";
@@ -32,6 +34,8 @@ export function PreviewInteractionOverlay() {
 		) ?? null;
 	// In a 3D scene a clip is not where its flat frame has it: no mask handles there.
 	const inSpace = useEditor((e) => e.scenes.getActiveScene().space === "3d");
+	const openSceneId = useEditor((e) => e.scenes.getActiveScene().id);
+	useEffect(() => endFreeViewElsewhere(editor), [editor, openSceneId, inSpace]);
 	const isMaskMode = activeElement && !inSpace
 		? activeTabPerType[activeElement.type] === "masks"
 		: false;
@@ -41,6 +45,7 @@ export function PreviewInteractionOverlay() {
 		onPointerMove,
 		onPointerUp,
 		onDoubleClick,
+		editText,
 		editingText,
 		commitTextEdit,
 		cancelTextEdit,
@@ -57,6 +62,26 @@ export function PreviewInteractionOverlay() {
 
 		onPointerDown(event);
 	};
+
+	const textEditor = editingText
+		? (place?: TextPlace | null) => (
+			<TextEditOverlay
+				element={editingText.element}
+				place={place}
+				onPreview={previewTextEdit}
+				onCommit={commitTextEdit}
+				onCancel={cancelTextEdit}
+			/>
+		)
+		: null;
+
+	if (inSpace) {
+		return (
+			<div className={areaEditing ? "invisible absolute inset-0" : "absolute inset-0"}>
+				<Scene3dLayer key={openSceneId} editText={editText} textEditor={textEditor} />
+			</div>
+		);
+	}
 
 	return (
 		<div className={areaEditing ? "invisible absolute inset-0" : "absolute inset-0"}>
@@ -80,13 +105,8 @@ export function PreviewInteractionOverlay() {
 				onDoubleClick={onDoubleClick}
 				onDragStart={(e) => e.preventDefault()}
 			/>
-			{editingText ? (
-				<TextEditOverlay
-					element={editingText.element}
-					onPreview={previewTextEdit}
-					onCommit={commitTextEdit}
-					onCancel={cancelTextEdit}
-				/>
+			{textEditor ? (
+				textEditor()
 			) : isMaskMode ? (
 				<MaskHandles onSnapLinesChange={setSnapLines} />
 			) : (

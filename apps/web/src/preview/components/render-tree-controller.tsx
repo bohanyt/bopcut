@@ -3,6 +3,7 @@
 import useDeepCompareEffect from "use-deep-compare-effect";
 import { previewCanvasSize } from "@/canvas/sizes";
 import { useEditor } from "@/editor/use-editor";
+import { useFreeView } from "@/preview/free-view-store";
 import { buildScene } from "@/services/renderer/scene-builder";
 
 /** The size the preview renders at: the open Mix's canvas size, limited for the preview. */
@@ -23,7 +24,8 @@ export function RenderTreeController() {
 	const tracks = useEditor(
 		(e) => e.timeline.getPreviewTracks() ?? e.scenes.getActiveScene().tracks,
 	);
-	const space = useEditor((e) => e.scenes.getActiveScene().space);
+	const { id: sceneId, space } = useEditor((e) => e.scenes.getActiveScene());
+	const view = useFreeView((state) => (space === "3d" && state.view?.sceneId === sceneId ? state.view.camera : undefined));
 	const mediaAssets = useEditor((e) => e.media.getAssets());
 	const scenes = useEditor((e) => e.scenes.getScenes());
 	const activeProject = useEditor((e) => e.project.getActive());
@@ -43,10 +45,11 @@ export function RenderTreeController() {
 			isPreview: true,
 			scenes,
 			space,
+			view,
 		});
 
 		editor.renderer.setRenderTree({ renderTree });
-	}, [tracks, space, mediaAssets, scenes, activeProject?.settings.background, width, height]);
+	}, [tracks, space, view, mediaAssets, scenes, activeProject?.settings.background, width, height]);
 
 	return null;
 }

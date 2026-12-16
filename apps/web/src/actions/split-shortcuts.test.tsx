@@ -169,10 +169,10 @@ describe("shortcut recording", () => {
 			if (!chip) throw new Error("Expected the Not set chip on the freeze frame row");
 			await act(async () => { (chip as unknown as HTMLButtonElement).click(); });
 			expect(useKeybindingsStore.getState().isRecording).toBe(true);
-			await press("f");
+			await press("g");
 			expect(useKeybindingsStore.getState().isRecording).toBe(false);
-			expect(useKeybindingsStore.getState().keybindings.get("f")).toBe("freeze-frame");
-			expect([...(row?.querySelectorAll("button") ?? [])].map((button) => button.textContent)).toEqual(["F"]);
+			expect(useKeybindingsStore.getState().keybindings.get("g")).toBe("freeze-frame");
+			expect([...(row?.querySelectorAll("button") ?? [])].map((button) => button.textContent)).toEqual(["G"]);
 		} finally {
 			await act(async () => { dialogRoot.unmount(); });
 			mock.module("@/components/ui/dialog", () => realDialog);

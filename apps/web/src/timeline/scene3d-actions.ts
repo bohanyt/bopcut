@@ -8,7 +8,9 @@ import { localizeErrorDetail } from "@/i18n/error-details";
 import type { LightPreset } from "@/space3d/light-presets";
 import { LIGHT_3D_ID } from "@/space3d/lights";
 import { isSceneClip } from "@/space3d/scene-roles";
+import type { ParamValues } from "@/params";
 import type { CompoundElement, ElementRef } from "@/timeline";
+import type { MediaTime } from "@/wasm";
 import { getNestedTimeAtParentTime } from "@/timeline/compound-navigation";
 import { lockedElementIds, lockedRefs } from "@/timeline/lock";
 import { toastLockedClips } from "@/timeline/locked-toast";
@@ -46,7 +48,11 @@ export type SceneHost = { trackId: string; element: CompoundElement };
  * Adds a camera, a light or a ground to a 3D scene (see newSceneClip). In the open scene it is selected;
  * in one behind a compound clip a message leads to it, as nothing on the timeline shows it.
  */
-export function addTo3dScene(editor: EditorCore, { sceneId, definitionId, host }: { sceneId: string; definitionId: string; host?: SceneHost }): void {
+export function addTo3dScene(editor: EditorCore, { sceneId, definitionId, host, as }: {
+	sceneId: string; definitionId: string; host?: SceneHost;
+	/** When and with which settings, in place of how one added by hand starts. */
+	as?: { startTime: MediaTime; endTime?: MediaTime; params: ParamValues };
+}): void {
 	const scene = sceneOf(editor, sceneId);
 	if (!scene) return;
 	const t = getBrowserTranslator();
@@ -55,8 +61,8 @@ export function addTo3dScene(editor: EditorCore, { sceneId, definitionId, host }
 	const playhead = host ? (getNestedTimeAtParentTime({ element: host.element, parentTime: now }) ?? host.element.trimStart) : now;
 	const before = sceneClipsOf(scene, definitionId).length;
 	const label = t(getGraphicDefinition({ definitionId }).nameKey);
-	const { startTime, params } = newSceneClip(scene, definitionId, playhead);
-	editor.timeline.addToScene3d({ sceneId, clip: { definitionId, name: before ? `${label} ${before + 1}` : label, params }, startTime });
+	const { startTime, params } = as ?? newSceneClip(scene, definitionId, playhead);
+	editor.timeline.addToScene3d({ sceneId, clip: { definitionId, name: before ? `${label} ${before + 1}` : label, params }, startTime, endTime: as?.endTime });
 	if (!host) return;
 	const [added] = sceneClipsOf(sceneOf(editor, sceneId) ?? scene, definitionId);
 	toast.success(t("scene3d.added", { name: label }), {

@@ -26,7 +26,7 @@ const ONE_SHOT_ACTIONS: ReadonlySet<string> = new Set([
 	"cancel-interaction",
 	// No key in bopcut's own style (some editor styles give one), or a person gives them one in Shortcuts.
 	"toggle-bookmark", "toggle-elements-muted-selected", "toggle-elements-visibility-selected", "toggle-source-audio", "toggle-ripple-editing",
-	"exit-compound", "put-in-3d-scene",
+	"exit-compound", "put-in-3d-scene", "scene3d-free-view",
 ]);
 
 /**
