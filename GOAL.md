@@ -2,6 +2,8 @@
 
 **From sources to finished video, with an agent doing most of the work and a human in full control on one shared timeline.**
 
+bopcut brings the everyday tools of Premiere Pro, After Effects and CapCut together in one editor in the browser: cutting, motion graphics, 3D with a camera and lights, and quick short videos. People work in the layout they know, and they or their agent can make every edit. Today the editor runs from a server on the person's own computer.
+
 ## Workflow
 
 ```
@@ -25,6 +27,8 @@ These are private and are not stored in this public repository. The repository c
 
 New features are implemented only if they make one of the steps above **faster or better**. If it is unclear which step benefits, the feature is deferred.
 
+- **Everyday tools come first.** The tools those three editors use every day and bopcut still lacks are listed in order in [#1805](https://github.com/bohanyt/bopcut/issues/1805). They come before new kinds of features. The aim is not to copy everything those programs do.
+- **A tool is finished when a person can use it in the editor and an agent can use it in a draft**, and the export matches the preview.
 - Project-specific details (a particular scene or channel style) do not belong in this repository. bopcut contains only general capabilities: primitives, presets, and agent workflows.
 - Real scenes may be used for testing, but they are test material, not features.
 
@@ -42,7 +46,7 @@ A stage is complete when its **Done when** criteria are met and tested directly 
 | 3 | **Lively motion + transitions:** easing, bounce, stagger, appear/move/disappear presets, transitions between clips | 1, 3 | Partly done: transitions between clips (flash, dip, crossfade, blur, slides, whip, zoom, spin) and in/out animation presets; stagger not yet | The stage 2 scene moves without looking stiff; the human can change presets per element |
 | 4 | **Before/after:** ghost of another state + path in preview | 2 | Planned | Animation start and end positions are visible and can be dragged directly |
 | 5 | **Depth:** shadows, gradients, parallax, camera (zoom/pan) | 1 | Planned | The scene has depth without rendering outside the editor |
-| 6 | **3D:** 3D model and text elements (Three.js), rendered per frame | 1 | Done (#5); 3D text, material color, and loading placeholder later | 3D models look identical in preview and export; position/rotation can be keyframed |
+| 6 | **3D:** 3D model and text elements (Three.js), rendered per frame | 1 | Done (#5); one scene for several models (#1811), lights (#1812) and 3D text (#1817) next; material color and loading placeholder later | 3D models look identical in preview and export; position/rotation can be keyframed |
 | 7 | **Script → generic draft:** draft format from script + voice-over independent of a specific project | 1 | Planned | A new script becomes a draft in the editor without project-specific code |
 | 8 | **Ready for local agents:** one-command setup and loopback server (#223, done), a source-first playbook, and agent CLI commands for status, selection, notes, frames, and export. Tracked in #4. | 1, 3, 4 | In progress | From a fresh clone, run the one-command setup (#223) and point an agent at `AGENTS.md`. Given sources, it summarizes them, asks what to make, creates an editable draft, checks the hook, and exports an MP4. |
 | — | **Preview quality:** Full / ½ / ¼ | 2 | Done (#8) | Preview quality is selectable without reducing export or agent frame quality |
