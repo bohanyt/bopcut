@@ -1,6 +1,6 @@
 // Multicam clips (#1816): a compound clip whose scene has a track per angle. Each piece of it on the timeline
 // says which angle shows; the sound, and every track that is no angle, is the same under all of them (pure).
-import type { CompoundElement, SceneTracks, TimelineElement, TScene, VideoTrack } from "@/timeline/types";
+import type { AudioTrack, CompoundElement, SceneTracks, TimelineElement, TScene, VideoTrack } from "@/timeline/types";
 
 /** At most this many angles in one multicam clip. */
 export const MAX_ANGLES = 9;
@@ -56,6 +56,14 @@ export function tracksHeard(scene: AngleScene): SceneTracks {
 	if (!scene.tracks.overlay.some((track) => angles.has(track.id) && track.hidden)) return scene.tracks;
 	return { ...scene.tracks, overlay: scene.tracks.overlay.map((track) => angles.get(track.id) ?? track) };
 }
+
+/** The angles and sounds that are heard under every piece. `hasAudio`: whether a medium has sound. */
+export const heardTracks = (scene: AngleScene, hasAudio: (mediaId: string) => boolean): (VideoTrack | AudioTrack)[] =>
+	[...angleTracks(scene), ...scene.tracks.audio].filter((track) => !track.muted && trackHasSound(track, hasAudio));
+
+/** Whether anything on an angle or a sound track can be heard. */
+export const trackHasSound = ({ elements }: VideoTrack | AudioTrack, hasAudio: (mediaId: string) => boolean): boolean =>
+	elements.some((element) => !("mediaId" in element) || hasAudio(element.mediaId));
 
 /** The scene as a piece shows it (see tracksShownBy). */
 export function sceneShownBy<TAngleScene extends AngleScene>(scene: TAngleScene, piece: Piece): TAngleScene {

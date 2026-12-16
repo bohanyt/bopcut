@@ -21,6 +21,7 @@ bun run agent read-timeline --project-id ID --element-ids ID,ID
 bun run agent apply-ops --project-id ID --file ops.json
 bun run agent read-changes --project-id ID --after SEQ
 bun run agent mixes --project-id ID
+bun run agent angles --project-id ID
 bun run agent versions --project-id ID --save "Before the new intro"
 bun run agent packs
 bun run agent export --project-id ID --scene-id SCENE --preview

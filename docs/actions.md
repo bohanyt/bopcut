@@ -39,6 +39,8 @@ A style can also bring that app's tools. Premiere Pro's ripple trims (Q, W) and 
 
 Roll, Slip and Slide are tools (`roll-tool`, `slip-tool`, `slide-tool`; `pointer-tool` or Escape leaves them). In Premiere Pro's style they are on N, Y and U as there, which moves the keyframe lanes from U to Shift+U. In the other styles N and U keep snapping and the keyframe lanes, so Roll is Shift+N and Slide Shift+U. With one on and a clip selected, or with a cut picked, the arrows move that instead of the playhead (`timeline/fine-trim-nudge.ts`, asked before the bindings in `use-keybindings.ts`).
 
+While the angles of a multicam clip are open by the preview, 1 to 9 choose an angle, with Alt for the whole piece (`multicam/choose-angle.ts`, asked before the bindings in `use-keybindings.ts` too). They are no actions: one key has one action, and 1, 2 and 3 are those of an open 3D scene. The Shortcuts dialog lists them as fixed.
+
 The keys for an open 3D scene (`scene3d-move`, `scene3d-turn`, `scene3d-scale`, `scene3d-frame`, `scene3d-free-view`) have their handlers in `preview/components/scene3d-bar.tsx`, which is there only while such a scene is open: anywhere else they do nothing.
 
 A keybindings migration (`apps/web/src/actions/keybindings/migrations/`) is only for changing what people saved. Never change `V18_DEFAULTS`, which version 19's migration compares saved sets with. A new default key goes into `ADDED_AFTER_18` in `apps/web/src/actions/keybindings/__tests__/overrides.test.ts` and `persistence.test.ts`: the test "the defaults are version 18's and the keys added since" checks the defaults against them, and the read-back tests expect the new keys on top of every saved set that has them free.

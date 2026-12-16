@@ -11,11 +11,13 @@ const { EditorCore } = await import("@/core");
 const { getBrowserTranslator } = await import("@/i18n/browser");
 const { canCreateMulticam, createMulticamSelected, useNotLinedUp } = await import("./create-selected");
 const { useLiningUp } = await import("./line-up-selected");
+const { closeAngles, useAngles } = await import("./angles-store");
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
 	for (const cleanup of cleanups.splice(0).reverse()) cleanup();
 	useNotLinedUp.setState({ question: null });
+	closeAngles();
 	useLiningUp.setState({ running: false });
 	EditorCore.reset();
 });
@@ -58,6 +60,7 @@ describe("making the clip", () => {
 		const before = contents(editor.scenes.getScenes());
 		await createMulticamSelected({ editor, clips: CLIPS, fetchImpl: server(FOUND) });
 		expect(told.at(-1)).toEqual({ kind: "success", title: t("multicam.ready", { count: 2, name: "Mic" }), description: t("multicam.readyHint") });
+		expect(useAngles.getState().open).toBe(true);
 		// The second camera was moved from 4.5 s to where its sound matches.
 		expect(content()!.tracks.overlay.map(({ name, elements }) => [name, elements[0].startTime / ticks(1)])).toEqual([["Host", 0], ["Guest", 6]]);
 		const piece = pieceOf(editor.scenes.getScenes());

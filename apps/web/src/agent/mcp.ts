@@ -25,6 +25,7 @@ import { proposeCandidates, readCandidates } from "@/candidates/candidates-serve
 import { findMedia, MAX_RESULTS } from "@/candidates/find-media";
 import { MAX_SCRIPT_BYTES, readProjectScript, writeProjectScript } from "./script-server";
 import { duplicateCodesError, scriptLines } from "./script-lines";
+import { readAngles } from "./angles-server";
 import { listMixes } from "./mixes-server";
 import { projectVersions, saveProjectVersion } from "./versions-server";
 import { glossarySummary, readGlossary, writeGlossary } from "@/transcription/glossary-server";
@@ -342,6 +343,13 @@ export const MCP_TOOLS = [
 		description: "The Mixes of a project: its scenes, each one cut of the same media (a 16:9 main cut, a 9:16 Short, another hook), " +
 			"with its sceneId, name, frame (canvas, aspect, ownFrame), length in seconds and whether it is open in the editor. " +
 			"Make one with the draft op mix; pass a sceneId to submit_draft or export_video to edit or export that Mix.",
+		inputSchema: { type: "object", properties: { projectId }, required: ["projectId"], additionalProperties: false },
+		annotations: readOnly,
+	},
+	{
+		name: "get_angles", title: "Read the multicam clips",
+		description: "The multicam clips of a project, in few tokens: per clip match (for the op), angles (names, angle 1 first), sound, cuts [[time, angle], ...] in timeline seconds, and noPicture where an angle was not recorded. " +
+			"To change which camera shows, send submit_draft with {op: \"angles\", match, cuts}: the changed list, or the part of it from a time on, with to where it stops.",
 		inputSchema: { type: "object", properties: { projectId }, required: ["projectId"], additionalProperties: false },
 		annotations: readOnly,
 	},
@@ -865,6 +873,10 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 		case "list_mixes": {
 			const mixes = await listMixes(requireProject(args), signal);
 			return mixes ? structured({ value: mixes }) : failure("No such project.");
+		}
+		case "get_angles": {
+			const angles = await readAngles(requireProject(args));
+			return angles ? structured({ value: angles }) : failure("No such project.");
 		}
 		case "list_versions": {
 			const versions = await projectVersions(requireProject(args));

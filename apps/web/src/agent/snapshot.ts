@@ -13,7 +13,7 @@ import { cutWarnings } from "@/timeline/word-cuts";
 import type { EditItem } from "./edit-log";
 import { speedForAgent } from "./speed";
 import { angleOf, isMulticamScene, showsTrack } from "@/multicam/angles";
-import { multicamFacts } from "./multicam-facts";
+import { multicamFacts, rowsOf } from "./multicam-facts";
 import { getSceneInstances, orderedTracks, type SceneInstance, toRootInterval } from "./scene-graph";
 
 /** Ticks → seconds (3 decimals); other values pass through. */
@@ -130,6 +130,8 @@ export function buildSceneSnapshot({ scenes, rootSceneId, mediaName, wordsOf }: 
 		const scene = scenes.find((s) => s.id === sceneId);
 		if (!scene || !instances[0]) return [];
 		const multicam = multicamFacts(scene, instances);
+		// No one list says what two tracks show: get_angles has one for each.
+		if (multicam && root && rowsOf(root, instances).length > 1) delete multicam.cuts;
 		return [{
 			sceneId, name: scene.name, kind: scene.kind ?? null, ...(scene.space && { space: scene.space }), duration: sec(calculateTotalDuration({ tracks: scene.tracks })), path: instances[0].path, truncated,
 			// Each clip that shows this content: root time = nested time + offset, inside `visible`.

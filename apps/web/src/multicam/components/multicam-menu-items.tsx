@@ -2,11 +2,12 @@
 
 import { CameraVideoIcon, Unlink01Icon, VideoReplayIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { ContextMenuItem, ContextMenuRadioGroup, ContextMenuRadioItem, ContextMenuSub, ContextMenuSubContent, ContextMenuSubTrigger } from "@/components/ui/context-menu";
+import { ContextMenuItem, ContextMenuRadioGroup, ContextMenuRadioItem, ContextMenuSeparator, ContextMenuSub, ContextMenuSubContent, ContextMenuSubTrigger } from "@/components/ui/context-menu";
 import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
 import type { CompoundElement, ElementRef, TScene } from "@/timeline/types";
 import { angleOf, angleTracks, hasNoPicture } from "../angles";
+import { openAngles } from "../angles-store";
 import { createMulticamSelected } from "../create-selected";
 import { useLiningUp } from "../line-up-selected";
 
@@ -50,6 +51,8 @@ export function AngleMenu({ scene, piece, clips, disabled }: { scene: TScene; pi
 						);
 					})}
 				</ContextMenuRadioGroup>
+				<ContextMenuSeparator />
+				<ContextMenuItem data-show-angles="" onSelect={openAngles}>{t("multicam.showAngles")}</ContextMenuItem>
 			</ContextMenuSubContent>
 		</ContextMenuSub>
 	);

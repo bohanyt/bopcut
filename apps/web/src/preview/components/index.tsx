@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n/provider";
 import { useContainerSize } from "@/hooks/use-container-size";
 import { useFullscreen } from "@/hooks/use-fullscreen";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { CanvasRenderer } from "@/services/renderer/canvas-renderer";
 import { preparePreviewOriginals, visibleVideoNodes } from "@/services/renderer/resolve";
 import { subscribeFontLoads } from "@/fonts/google-fonts";
@@ -38,6 +39,7 @@ import { BookmarkAreaLayer } from "./bookmark-area";
 import { KeyColorPickLayer } from "@/effects/green-screen/pick-color";
 import { FacePickLayer } from "@/reframe/components/face-pick";
 import { AttachPickLayer } from "@/attach/components/pick-layer";
+import { AnglesPanel } from "@/multicam/components/angles-panel";
 import { LandscapeClipBar } from "@/reframe/components/landscape-clip-bar";
 import { SourceView } from "@/media/components/source-view";
 import { useBookmarkArea } from "@/timeline/bookmarks/area-state";
@@ -46,6 +48,9 @@ import {
 	PreviewFramingProvider,
 	usePreviewViewportState,
 } from "./preview-viewport";
+
+/** From this preview width on, the angles of a multicam clip have room beside a vertical picture. */
+const ANGLES_BESIDE_WIDTH = 420;
 
 export function EditorPreviewFraming({ children }: { children: React.ReactNode }) {
 	const { width, height } = usePreviewSize();
@@ -156,6 +161,11 @@ function PreviewCanvas({
 	const { t } = useI18n();
 	const { width: nativeWidth, height: nativeHeight } = usePreviewSize();
 	const viewportSize = useContainerSize({ containerRef: viewportRef });
+	const panelRef = useRef<HTMLDivElement>(null);
+	const panelSize = useContainerSize({ containerRef: panelRef });
+	// On a phone the angles have a place of their own, below the preview.
+	const isPhone = useIsMobile();
+	const anglesPlace = isPhone && !isFullscreen ? null : nativeHeight > nativeWidth && panelSize.width >= ANGLES_BESIDE_WIDTH ? "beside" : "below";
 	const editor = useEditor();
 	const activeProject = useEditor((e) => e.project.getActive());
 	useProxySession(editor, activeProject.metadata.id);
@@ -471,7 +481,7 @@ function PreviewCanvas({
 
 	return (
 		<PreviewViewportProvider value={viewport}>
-			<div className="flex size-full min-h-0 min-w-0 flex-col">
+			<div ref={panelRef} className="flex size-full min-h-0 min-w-0 flex-col">
 				<div className="flex min-h-0 min-w-0 flex-1 p-2 pb-0">
 					<ContextMenu>
 						<ContextMenuTrigger asChild>
@@ -534,7 +544,9 @@ function PreviewCanvas({
 							onOverlayVisibilityChange={onOverlayVisibilityChange}
 						/>
 					</ContextMenu>
+					{anglesPlace === "beside" && <AnglesPanel place="beside" room={panelSize} />}
 				</div>
+				{anglesPlace === "below" && <AnglesPanel place="below" room={panelSize} />}
 				<div ref={setAreaFormHost} className={areaEditing ? "min-h-14 shrink-0 px-2 pt-1" : undefined} />
 				{!isNarrowPreview(viewportSize.width) && <Scene3dBar />}
 				<PreviewToolbar

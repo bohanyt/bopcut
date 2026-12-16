@@ -34,6 +34,7 @@ import { ChangelogNotification } from "@/changelog/components/changelog-notifica
 import { TightenPausesHost } from "@/editing/components/tighten-pauses-dialog";
 import { PreviewWithScript } from "@/recording/script-panel";
 import { SplitLayoutHost } from "@/reframe/components/split-layout-dialog";
+import { PhoneAngles } from "@/multicam/components/angles-panel";
 import { NotLinedUpHost } from "@/multicam/components/not-lined-up-dialog";
 import { ShotSplitHost } from "@/timeline/components/shot-split-dialog";
 import {
@@ -218,10 +219,10 @@ function PhoneLayout({ preview }: { preview: ReactNode }) {
 	return (
 		<div className="flex size-full flex-col gap-1.5 px-2 pb-2">
 			<div className="min-h-0 shrink-0 basis-[36%]" data-phone-preview="">{preview}</div>
-			<div className="flex shrink-0 gap-2">
+			<PhoneAngles>
 				<Button variant="outline" size="sm" className="flex-1" onClick={() => setSheet("assets")}>{t("editor.phone.assets")}</Button>
 				<Button variant="outline" size="sm" className="flex-1" onClick={() => setSheet("properties")}>{t("editor.phone.properties")}</Button>
-			</div>
+			</PhoneAngles>
 			<div className="min-h-0 flex-1">
 				<Timeline />
 			</div>
