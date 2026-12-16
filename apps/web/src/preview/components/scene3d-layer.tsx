@@ -6,7 +6,7 @@ import { Crosshair } from "lucide-react";
 import { useEditor } from "@/editor/use-editor";
 import { useContainerSize } from "@/hooks/use-container-size";
 import { useI18n } from "@/i18n/provider";
-import { aimOf, type DragState, type Grab, handlePoint, hasPlace, type Scene3dDeps } from "@/preview/controllers/scene3d-controller";
+import { aimOf, type DragState, handlePoint, hasPlace, type Scene3dDeps } from "@/preview/controllers/scene3d-controller";
 import { frameInFreeView } from "@/preview/free-view-actions";
 import { useFreeView } from "@/preview/free-view-store";
 import { useOpenScene3d, useReadModels, useScene3dController } from "@/preview/hooks/use-scene3d";
@@ -349,6 +349,9 @@ export function Scene3dLayer({ editText, textEditor }: { editText: Scene3dDeps["
 			onDoubleClick={controller.onDoubleClick}
 			onDragStart={(event) => event.preventDefault()}
 		>
+			{scene && view && !textEditor && room.width > 0 && (
+				<Handles scene={scene} view={view} room={room} sizes={sizes} drag={drag} onFrame={() => frameInFreeView(editor)} />
+			)}
 			{isFree && (
 				<>
 					<div className="pointer-events-none absolute inset-0 border-2 border-amber-500" />
@@ -356,9 +359,6 @@ export function Scene3dLayer({ editText, textEditor }: { editText: Scene3dDeps["
 						{t("scene3d.freeViewNote")}
 					</div>
 				</>
-			)}
-			{scene && view && !textEditor && room.width > 0 && (
-				<Handles scene={scene} view={view} room={room} sizes={sizes} drag={drag} onFrame={() => frameInFreeView(editor)} />
 			)}
 			{textEditor?.(view && typed ? textPlace(view, typed) : null)}
 		</div>
