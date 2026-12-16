@@ -112,8 +112,8 @@ export function sceneObjects({ tracks, time, sight, mediaAssets, isModel, modelF
 		const own = place3dAt(readPlace3d(params), animations, localTime);
 		const shown = carryTransform({
 			transform: resolveTransformAtTime({ baseTransform: buildTransformFromParams({ params }), animations, localTime }),
-			// Only a card has a turn to the side and back of its own.
-			place: kind === "card" ? own : { ...own, rotateX: 0, rotateY: 0, faceCamera: false }, follow, time,
+			// A camera, a light and the ground have no turn to the side and back; only a card can face the camera.
+			place: kind === "card" ? own : { ...own, faceCamera: false, ...(kind !== "model" && { rotateX: 0, rotateY: 0 }) }, follow, time,
 		});
 		const { position, rotate, scaleX, scaleY } = shown.transform;
 		const place = { ...shown.place, rotate };

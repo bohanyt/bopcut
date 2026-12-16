@@ -1,5 +1,7 @@
 // The settings a clip shows because it stands in a 3D scene, and those of the scene's own camera, lights
 // and ground.
+import { hasKeyframesForPath } from "@/animation/keyframe-query";
+import type { ElementAnimations } from "@/animation/types";
 import type { ParamValues } from "@/params";
 import type { ElementParamDefinition } from "@/params/registry";
 import { CAMERA_3D_ID } from "@/space3d/camera";
@@ -14,16 +16,17 @@ export type Stands = "model" | "solidText" | "flat";
 export const isShadedByOneLight = ({ modelShading }: ParamValues): boolean => modelShading === "flat" || modelShading === "toon";
 
 /**
- * A clip's place settings as they are in use. A model turns with its own 3D rotation, and never lies flat to
- * the camera; text in 3D does both as flat text. Until it is set, a model and text in 3D cast a shadow and a flat
+ * A clip's place settings as they are in use. A model turns with its own 3D rotation, so its turns to the side and
+ * back are there only once it has one (from a clip it was attached to), and never lies flat to the camera; text in 3D does both as flat text. Until it is set, a model and text in 3D cast a shadow and a flat
  * clip does not.
  */
-export function placeParams(stands: Stands, params: ParamValues): ElementParamDefinition[] {
+export function placeParams(stands: Stands, params: ParamValues, animations?: ElementAnimations): ElementParamDefinition[] {
 	return PLACE_3D_PARAMS.flatMap((param): ElementParamDefinition[] => {
 		switch (param.key) {
 			case "transform.rotateX":
 			case "transform.rotateY":
-				return stands === "model" ? [] : [{ ...param, dependencies: [{ param: "transform.faceCamera", notEquals: true }] }];
+				if (stands === "model") return params[param.key] || hasKeyframesForPath({ animations, propertyPath: param.key }) ? [param] : [];
+				return [{ ...param, dependencies: [{ param: "transform.faceCamera", notEquals: true }] }];
 			case "transform.faceCamera":
 				return stands === "model" ? [] : [param];
 			case "transform.castShadow":

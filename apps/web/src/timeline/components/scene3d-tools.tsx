@@ -2,7 +2,7 @@
 
 import { useCallback, useSyncExternalStore } from "react";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
-import { BulbIcon, CameraVideoIcon, PerspectiveIcon, PlusSignIcon } from "@hugeicons/core-free-icons";
+import { AnchorPointIcon, BulbIcon, CameraVideoIcon, PerspectiveIcon, PlusSignIcon } from "@hugeicons/core-free-icons";
 import { Section, SectionContent, SectionField, SectionFields, SectionHeader, SectionTitle } from "@/components/section";
 import { Button, TOUCH_HIT_AREA } from "@/components/ui/button";
 import {
@@ -17,6 +17,7 @@ import { Switch } from "@/components/ui/switch";
 import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
 import type { StaticMessageKey } from "@/i18n/translate";
+import { CONTROLLER_ID } from "@/attach/controller";
 import { CAMERA_3D_ID } from "@/space3d/camera";
 import { LIGHT_PRESETS, type LightPreset } from "@/space3d/light-presets";
 import { GROUND_3D_ID, LIGHT_3D_ID } from "@/space3d/lights";
@@ -25,11 +26,12 @@ import { is3dScene, sceneClipsOf } from "@/timeline/scene3d";
 import { addTo3dScene, type SceneHost, set3dScene, setLightLook } from "@/timeline/scene3d-actions";
 import { cn } from "@/utils/ui";
 
-/** The icon of a 3D scene's camera, lights and ground: on the timeline, in Properties and in the menus that add one. */
+/** The icon of a 3D scene's camera, lights and ground, and of a controller, which show no picture: on the timeline, in Properties and in the menus that add one. */
 export const SCENE_CLIP_ICONS: Readonly<Record<string, IconSvgElement>> = {
 	[CAMERA_3D_ID]: CameraVideoIcon,
 	[LIGHT_3D_ID]: BulbIcon,
 	[GROUND_3D_ID]: PerspectiveIcon,
+	[CONTROLLER_ID]: AnchorPointIcon,
 };
 
 const ADDS: readonly { definitionId: string; labelKey: StaticMessageKey }[] = [

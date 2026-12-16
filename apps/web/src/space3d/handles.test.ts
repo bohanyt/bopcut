@@ -134,7 +134,7 @@ describe("what stands in the scene", () => {
 			const posed = new Group();
 			posed.rotation.set(radians(25), radians(-40), radians(15));
 			posed.scale.setScalar(1.2);
-			const holder = standModel(posed, { state: model3dState({ modelPlacement: "file" }), turns: true, place: { ...solid.place, x: 100, y: -50, z: 80 }, scale: solid.scale }, canvas, orbitCamera({ orbit: 0, elevation: 0, roll: 0, distance: 3.5, fov: 45, target: [0, 0, 0] }, 1));
+			const holder = standModel(posed, { state: model3dState({ modelPlacement: "file" }), place: { ...solid.place, x: 100, y: -50, z: 80 }, scale: solid.scale }, canvas, orbitCamera({ orbit: 0, elevation: 0, roll: 0, distance: 3.5, fov: 45, target: [0, 0, 0] }, 1));
 			holder.updateMatrixWorld(true);
 			const back = new Matrix4().compose(new Vector3(100 * pixel, 50 * pixel, 80 * pixel), holder.quaternion, new Vector3(1.5, 2, Math.sqrt(3))).invert();
 			for (const [i, corner] of solid.corners.entries()) {

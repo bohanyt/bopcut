@@ -22,7 +22,8 @@ import type { StaticMessageKey } from "@/i18n/translate";
 import { coerceParamValue, getParamChannelLayout } from "@/params";
 import { writeElementParamValue, type ElementParamDefinition } from "@/params/registry";
 import { getCornerPosition, getElementBounds, type ElementBounds } from "@/preview/element-bounds";
-import type { TimelineElement } from "@/timeline";
+import { buildTransformGesturePatch, captureTransformGestureTarget } from "@/preview/transform-gesture";
+import type { TimelineElement, VisualElement } from "@/timeline";
 import { mediaTime } from "@/wasm";
 
 export type FrameAlign = "left" | "center" | "right" | "top" | "middle" | "bottom";
@@ -86,9 +87,19 @@ export function FrameAlignButtons({ element, trackId, xParam, yParam, baseX, bas
 			ticks: getElementLocalTime({ timelineTime: time, elementStartTime: element.startTime, elementDuration: element.duration }),
 		});
 		const mediaAsset = "mediaId" in element ? editor.media.getAssets().find((asset) => asset.id === element.mediaId) : null;
-		const bounds = getElementBounds({ element, canvasSize, mediaAsset, localTime, includeCompound: true });
+		const { tracks, space: kind } = editor.scenes.getActiveScene();
+		const space = kind === "3d";
+		const bounds = getElementBounds({ element, canvasSize, mediaAsset, localTime, includeCompound: true, tracks, space });
 		if (!bounds) return;
 		const shift = frameAlignShift({ bounds, canvasSize, align });
+		if (element.attachedTo) {
+			// What it follows can turn and size its own numbers: the same step as a drag on the canvas.
+			const target = captureTransformGestureTarget({ element: element as VisualElement, timelineTime: time, tracks, space });
+			const { x, y } = target.transform.position;
+			const patch = buildTransformGesturePatch({ target, values: { "transform.positionX": x + shift.x, "transform.positionY": y + shift.y } });
+			if (Object.keys(patch.params ?? {}).length > 0 || patch.animations) editor.timeline.updateElements({ updates: [{ trackId, elementId: element.id, patch }] });
+			return;
+		}
 		const withinClip = time >= element.startTime && time <= element.startTime + element.duration;
 
 		let updated = element;

@@ -1,6 +1,7 @@
 // Where a clip is, as another clip it is attached to carries it: the arithmetic (pure).
 // A pose is in canvas pixels from the middle of the canvas (y down, z toward the viewer) and degrees, as
 // a clip's own settings are. z, rotateX and rotateY count only inside a 3D scene.
+import { MIN_TRANSFORM_SCALE } from "@/animation/transform";
 import type { Transform } from "@/rendering";
 
 export interface Pose {
@@ -24,10 +25,13 @@ export const POSE_KEYS = Object.keys(POSE_PATHS) as (keyof Pose)[];
 
 export const transformOf = ({ x, y, rotate, scaleX, scaleY }: Pose): Transform => ({ position: { x, y }, rotate, scaleX, scaleY });
 
-/** The smallest size something can be attached to: below it there is no telling where on it a clip is. */
-export const SMALLEST_HOLDER = 0.001;
-/** Whether a clip can be attached to another with this pose: it must not be shrunk to nothing. */
-export const canHold = ({ scaleX, scaleY }: Pose): boolean => Math.min(Math.abs(scaleX), Math.abs(scaleY)) >= SMALLEST_HOLDER;
+/** Below this size there is no telling where on it a clip is. */
+const SMALLEST_HOLDER = 0.001;
+/**
+ * Whether a clip can be attached to another with this pose: it must not be shrunk to nothing, which settings and
+ * keyframes stop short of, at the smallest scale.
+ */
+export const canHold = ({ scaleX, scaleY }: Pose): boolean => Math.min(Math.abs(scaleX), Math.abs(scaleY)) > MIN_TRANSFORM_SCALE;
 
 const radians = (degrees: number) => (degrees * Math.PI) / 180;
 const degrees = (radians: number) => (radians * 180) / Math.PI;

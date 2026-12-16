@@ -300,7 +300,7 @@ export async function collectSpace3d({ node, renderer, path, items, textures, si
 			if (!tools) throw new Error("The 3D code is not loaded");
 			const { model, state, seconds } = solid ? { model: tools.textModel(child.params.id), state: solid, seconds: 0 } : (child as SpaceModelNode).resolved!;
 			layers.push({
-				kind: "model", turns: !!solid || !!child.params.follow, id, model, state, seconds, place: placeOf(place), ...shadowOf(place, true), blend: blendOf(child.params.blendMode),
+				kind: "model", id, model, state, seconds, place: placeOf(place), ...shadowOf(place, true), blend: blendOf(child.params.blendMode),
 				scale: { x: transform.scaleX * place.grow, y: transform.scaleY * place.grow },
 				// A model goes into what comes next by fading: a transition's shader mixes flat pictures.
 				opacity: opacity * (mix ? 1 - nodeMixProgress(child) : 1),

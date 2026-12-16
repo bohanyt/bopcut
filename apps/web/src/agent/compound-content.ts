@@ -13,12 +13,13 @@ import { setSegmentEasing, upsertPathKeyframe } from "@/animation";
 import { bounceSegment } from "@/animation/bounce";
 import { type MediaTime, maxMediaTime, minMediaTime, ZERO_MEDIA_TIME } from "@/wasm";
 import { generateUUID } from "@/utils/id";
+import type { PendingAttachment } from "./attach";
 import { agentMaskPath, buildAgentMasks, maskedSize } from "./masks";
 import { findTrackByName } from "./track-names";
 import { orderedTracks } from "./scene-graph";
 import {
 	type AgentCompoundContent, type AgentElement, type AgentTrackRef, type AgentTrackType, type LoadedMedia, type PendingKeyframe,
-	agentEasingCurve, agentSpace, buildAgentElement, checkAgentDuration, createAgentTrack, inferTrackType, secs,
+	agentEasingCurve, agentSpace, buildAgentElement, checkAgentDuration, createAgentTrack, inferTrackType, pushAttachment, secs,
 } from "./elements";
 
 export type BuildContext = {
@@ -29,6 +30,8 @@ export type BuildContext = {
 	existing: TScene[];
 	/** Nested scenes created while building; the caller adds them to the project. */
 	created: TScene[];
+	/** Clips to attach to others once all are placed (see agent/attach). */
+	attachments: PendingAttachment[];
 };
 
 export function compoundContentElements(content: AgentCompoundContent): AgentElement[] {
@@ -96,7 +99,7 @@ export function placeAgentElement({ tracks, sceneId, e, ref, ctx, prepare }: {
 	if (isNew) track = createAgentTrack(type, ref.name, { muted: !e.compound });
 	// Whatever name, alias or id reached it: a clip put there would be stuck under the lock.
 	else if (track.locked) throw new Error(`locked: track ${track.name} is locked in the editor; ask the person to unlock it`);
-	element ??= buildAgentElement({ e, media: ctx.mediaFor(e), trackId: track.id, sceneId, canvas: ctx.canvas, keyframes: ctx.keyframes, trackType: type });
+	element ??= buildAgentElement({ e, media: ctx.mediaFor(e), trackId: track.id, sceneId, canvas: ctx.canvas, keyframes: ctx.keyframes, trackType: type, attachments: ctx.attachments });
 	if (prepare) element = prepare(element, track);
 	if (isNew) {
 		if (type === "audio") tracks.audio.push(track);
@@ -129,7 +132,7 @@ export function buildAgentCompound({ e, hostSceneId, ctx }: { e: AgentElement; h
 				trackTypeForCompound(ctx, nested, def.type);
 				track.elements.push(nested);
 			} else {
-				track.elements.push(buildAgentElement({ e: el, media: ctx.mediaFor(el), trackId: track.id, sceneId: scene.id, canvas: ctx.canvas, keyframes: ctx.keyframes, trackType: def.type }));
+				track.elements.push(buildAgentElement({ e: el, media: ctx.mediaFor(el), trackId: track.id, sceneId: scene.id, canvas: ctx.canvas, keyframes: ctx.keyframes, trackType: def.type, attachments: ctx.attachments }));
 			}
 		}
 	}
@@ -151,6 +154,7 @@ export function buildAgentCompound({ e, hostSceneId, ctx }: { e: AgentElement; h
 		params: { ...buildDefaultParamValues(getBuiltInElementParams({ type: "compound" })), ...(e.params ?? {}) },
 	} as CompoundElement;
 	if (e.masks !== undefined) element.masks = buildAgentMasks(e, element, maskedSize(element, ctx.canvas));
+	pushAttachment(ctx.attachments, e, element, hostSceneId);
 	for (const k of e.keyframes ?? []) {
 		const paths = k.path === "scale" ? ["transform.scaleX", "transform.scaleY"] : [agentMaskPath(element, k.path)];
 		for (const propertyPath of paths) ctx.keyframes.push({ sceneId: hostSceneId, trackId: "", elementId: element.id, propertyPath, time: k.time, interpolation: k.interpolation, easing: k.easing, value: agentKeyframeValue({ params: element.params as Record<string, unknown>, propertyPath, keyframe: k }) });

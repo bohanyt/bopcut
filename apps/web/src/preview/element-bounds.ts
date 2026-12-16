@@ -7,6 +7,7 @@ import { textBox } from "@/text/text-box";
 import {
 	getElementLocalTime,
 } from "@/animation";
+import { CONTROLLER_PART, isController } from "@/attach/controller";
 import { carryTransform, elementsById, followOf } from "@/attach/follow";
 import { resolveTransformAtTime } from "@/rendering/animation-values";
 import { buildTransformFromParams, type Transform } from "@/rendering";
@@ -144,6 +145,12 @@ export function getElementBounds({
 			sourceHeight: element.intrinsicHeight ?? STICKER_INTRINSIC_SIZE_FALLBACK,
 			transform,
 		});
+	}
+
+	if (isController(element)) {
+		// It shows nothing: a small square to take hold of.
+		const side = Math.min(canvasWidth, canvasHeight) * CONTROLLER_PART;
+		return { cx: canvasWidth / 2 + transform.position.x, cy: canvasHeight / 2 + transform.position.y, width: side * transform.scaleX, height: side * transform.scaleY, rotation: transform.rotate };
 	}
 
 	if (element.type === "graphic") {

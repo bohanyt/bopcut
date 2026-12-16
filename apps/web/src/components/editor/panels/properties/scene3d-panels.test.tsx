@@ -103,6 +103,8 @@ describe("which settings show in a 3D scene", () => {
 		]);
 		expect(placeParams("model", {}).map(({ key }) => key)).toEqual(["transform.positionZ", "transform.castShadow", "transform.receiveShadow"]);
 		// No shadow falls on flat and toon shading.
+		// A turn it got from a clip it was attached to can be taken out again.
+		expect(placeParams("model", { "transform.rotateX": 20 }).map(({ key }) => key)).toContain("transform.rotateX");
 		expect(placeParams("model", { modelShading: "toon" }).map(({ key }) => key)).toEqual(["transform.positionZ", "transform.castShadow"]);
 		// Text in 3D has the turns of a flat clip and the shadows of a model.
 		expect(placeParams("solidText", {}).map(({ key }) => key)).toEqual(placeParams("flat", {}).map(({ key }) => key));

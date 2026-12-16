@@ -125,7 +125,7 @@ export function replacedTransformKeys(current: VideoElement): number {
 }
 
 /** The clip with the plan's zoom and position keys; its other transform keyframes go, the rest stay. */
-export function followedElement(current: VideoElement, plan: FollowPlan): VideoElement {
+export function followedElement({ attachedTo: _, ...current }: VideoElement, plan: FollowPlan): VideoElement {
 	const kept = Object.fromEntries(Object.entries(current.animations ?? {}).filter(([path]) => !TRANSFORM_KEYS.includes(path)));
 	let followed: VideoElement = {
 		...current,

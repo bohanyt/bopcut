@@ -1,4 +1,5 @@
 import { readPresetSettings } from "@/animation/presets";
+import { isController } from "@/attach/controller";
 import { elementsById, followOf } from "@/attach/follow";
 import type { CompoundElement, ImageElement, SceneTracks, TScene, TimelineElement, TimelineTrack, VideoElement } from "@/timeline";
 import { drawnLutIds } from "@/timeline/element-media";
@@ -207,10 +208,10 @@ function buildCompoundNode({
 	});
 }
 
-/** Only a card has a turn to the side and back of its own: a model has settings for that. */
+/** A model is not turned to the camera: only a card lies flat to it. */
 function placeIn3d(node: VisualNode | TextNode, { params }: TimelineElement): Place3d {
 	const place = readPlace3d(params);
-	return node instanceof SpaceModelNode ? { ...place, rotateX: 0, rotateY: 0, faceCamera: false } : place;
+	return node instanceof SpaceModelNode ? { ...place, faceCamera: false } : place;
 }
 
 function buildTrackNodes({
@@ -382,7 +383,7 @@ function buildTrackNodes({
 			);
 		}
 
-		if (element.type === "graphic") {
+		if (element.type === "graphic" && !isController(element)) {
 			nodes.push(
 				new GraphicNode({
 					definitionId: element.definitionId,

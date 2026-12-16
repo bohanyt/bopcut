@@ -1,6 +1,7 @@
 // What the editor offers for 3D scenes: which clips can be put in one, and where a camera, a light or a
 // ground added by hand starts (pure).
 import { resolveGraphicParamsAtTime } from "@/animation";
+import { isController } from "@/attach/controller";
 import { carried, elementsById, type Follow, followOf, ownPoseAt } from "@/attach/follow";
 import type { ParamValue, ParamValues } from "@/params";
 import { CAMERA_3D_ID, CAMERA_3D_PARAMS } from "@/space3d/camera";
@@ -20,7 +21,7 @@ export const is3dScene = (scene: TScene | null | undefined): boolean => scene?.s
 export function canPutIn3dScene({ scenes, open, elements }: { scenes: TScene[]; open: TScene | null; elements: readonly TimelineElement[] }): boolean {
 	if (!open || is3dScene(open)) return false;
 	const shown = elements.filter((element) => {
-		if (element.type === "audio" || element.type === "effect" || isTransitionPart(element) || isSceneClip(element)) return false;
+		if (element.type === "audio" || element.type === "effect" || isTransitionPart(element) || isSceneClip(element) || isController(element)) return false;
 		return !isCompoundElement(element) || sceneHasVisualContent({ scenes, sceneId: element.sceneId });
 	});
 	const [only] = shown;

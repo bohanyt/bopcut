@@ -8,9 +8,8 @@ import { collectAudibleCandidates } from "@/media/audio";
 import { SUPPORTS_AUDIO } from "@/media/media-utils";
 import type { MediaType } from "@/media/types";
 import { parseSourceWords } from "@/media/words";
-import { getElementBounds, type ElementBounds } from "@/preview/element-bounds";
-import { buildTransformFromParams, readOpacityFromParams } from "@/rendering";
-import { resolveTransformAtTime } from "@/rendering/animation-values";
+import { getElementBounds, shownTransform, type ElementBounds } from "@/preview/element-bounds";
+import { readOpacityFromParams } from "@/rendering";
 import { clipSpeed } from "@/retime/curve";
 import { textNumber } from "@/text/style";
 import { FONT_SIZE_SCALE_REFERENCE } from "@/text/typography";
@@ -30,8 +29,9 @@ export type Rect = { x: number; y: number; w: number; h: number };
 export const geometry = (b: Rect, canvas: Canvas, sampledAt: number) => ({
 	boundsX: b.x, boundsY: b.y, boundsWidth: b.w, boundsHeight: b.h, canvasWidth: canvas.width, canvasHeight: canvas.height, sampledAt,
 });
-export const transformAt = (element: TimelineElement, localTime: number) =>
-	resolveTransformAtTime({ baseTransform: buildTransformFromParams({ params: element.params }), animations: element.animations, localTime });
+/** Where a clip of `scene` is shown at a moment of it, with what it is attached to. */
+const transformAt = (element: TimelineElement, localTime: number, { tracks, space }: TScene) =>
+	shownTransform({ element, localTime, tracks, space: space === "3d" });
 export const opacityAt = (element: TimelineElement, localTime: number, height: number) =>
 	resolveOpacityAtTime({ baseOpacity: readOpacityFromParams({ params: element.params }), animations: element.animations, localTime }) *
 	presetLayerAt(readPresetSettings(element.params), localTime, element.duration, height).opacity;
@@ -98,18 +98,19 @@ export function placeInstances(canvas: Canvas, assets: Map<string, { width?: num
 		let ticks = at * TICKS_PER_SECOND;
 		const levels: ReturnType<typeof transformAt>[] = [];
 		let opacity = 1;
-		for (const parent of item.chain) {
+		for (const [i, parent] of item.chain.entries()) {
 			const local = ticks - parent.startTime;
 			opacity *= opacityAt(parent, local, canvas.height);
-			levels.unshift(transformAt(parent, local));
+			levels.unshift(transformAt(parent, local, item.scenes[i]));
 			ticks = local + parent.trimStart;
 		}
 		const element = item.element;
+		const scene = item.scenes.at(-1)!;
 		const localTime = ticks - element.startTime;
 		opacity *= opacityAt(element, localTime, canvas.height);
-		const bounds = getElementBounds({ element, canvasSize: canvas, localTime, textContext: measure,
+		const bounds = getElementBounds({ element, canvasSize: canvas, localTime, textContext: measure, tracks: scene.tracks, space: scene.space === "3d",
 			mediaAsset: "mediaId" in element ? assets.get(element.mediaId) : undefined });
-		const own = transformAt(element, localTime);
+		const own = transformAt(element, localTime, scene);
 		return bounds && { at, opacity, bounds: projectBounds(bounds, canvas, levels), rotated: bounds.rotation !== 0 || levels.some((level) => level.rotate !== 0),
 			mirrored: [own, ...levels].some((level) => level.scaleX < 0 || level.scaleY < 0),
 			fontPx: element.type === "text" ? textNumber(element, "fontSize", 15, localTime) * canvas.height / FONT_SIZE_SCALE_REFERENCE *

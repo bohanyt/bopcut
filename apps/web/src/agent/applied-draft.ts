@@ -3,8 +3,9 @@
 // are worked out from them when asked, against the timeline as it is then.
 import { create } from "zustand";
 import type { Command } from "@/commands/base-command";
-import type { TScene } from "@/timeline";
+import type { TimelineElement, TScene } from "@/timeline";
 import { diffEdits, type EditItem, type EditLine } from "./edit-log";
+import { orderedTracks } from "./scene-graph";
 import { buildAllEditItems, buildEditItems } from "./snapshot";
 
 export type AppliedDraft = {
@@ -84,6 +85,10 @@ export function changedClips({ before, after, mediaName }: Pick<AppliedDraft, "b
 		"", { structural: true },
 	);
 	const clips = new Map<string, ChangedClip>();
+	/** The clips a clip is attached to, by name. */
+	const namesIn = (scenes: TScene[], ids: unknown) => (Array.isArray(ids)
+		? [...new Set(scenes.flatMap(({ tracks }) => orderedTracks(tracks)).flatMap((track): TimelineElement[] => track.elements).flatMap(({ id, name }) => (ids.includes(id) ? [name] : [])))].join(", ")
+		: ids);
 	for (const line of lines) {
 		const key = keyOf(line);
 		let clip = clips.get(key);
@@ -93,7 +98,8 @@ export function changedClips({ before, after, mediaName }: Pick<AppliedDraft, "b
 		}
 		// An added or deleted clip is one row: the whole of it.
 		if (line.kind !== "set") clip.kind = line.kind;
-		clip.rows.push({ field: line.field, from: line.from, to: line.to });
+		const { field, from, to } = line;
+		clip.rows.push(field === "attachedTo" ? { field, from: namesIn(before, from), to: namesIn(after, to) } : { field, from, to });
 	}
 	return [...clips.values()];
 }

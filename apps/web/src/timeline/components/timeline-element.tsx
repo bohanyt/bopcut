@@ -1968,7 +1968,7 @@ function GraphicElementContent({
 }: {
 	element: Extract<TimelineElementType, { type: "graphic" }>;
 }) {
-	// A 3D scene's camera, light or ground has no picture of its own.
+	// A 3D scene's camera, light or ground, or a controller, has no picture of its own.
 	const sceneIcon = SCENE_CLIP_ICONS[element.definitionId];
 	if (sceneIcon) {
 		return (
