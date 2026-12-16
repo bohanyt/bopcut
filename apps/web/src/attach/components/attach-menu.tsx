@@ -53,7 +53,8 @@ export function AttachChoices({ clips, kit }: { clips: readonly ElementRef[]; ki
 				))}
 			</RadioGroup>
 			<Separator />
-			<Item inset data-attach-pick-item onSelect={() => startAttachPick(editor, clips)}>{t("attach.pick")}</Item>
+			{/* A dropdown keeps the icon's place by itself. */}
+			<Item inset={kit === CONTEXT_KIT} data-attach-pick-item onSelect={() => startAttachPick(editor, clips)}>{t("attach.pick")}</Item>
 		</>
 	);
 }
