@@ -165,7 +165,7 @@ test("a scene from Blender goes to the project that was opened last, once every 
 	const send = (more: object = {}) => post({ session: given.session, token: given.token, objects: ["Floor", "Hero"], camera: { cameraFov: 23, cameraRoll: null, title: "x" }, seconds: 2.5, ...more }, "send");
 	await fs.writeFile(path.join(given.folder, "save-1.glb"), glb({ nodes: [{ name: "Floor" }] }));
 	await fs.writeFile(path.join(given.folder, "save-2.glb"), glb().subarray(0, 24));
-	expect(await (await send()).json()).toEqual({ error: "The 3D model file is incomplete or damaged" });
+	expect(await (await send()).json()).toEqual({ error: "Hero: The 3D model file is incomplete or damaged" });
 	await fs.writeFile(path.join(given.folder, "save-2.glb"), glb());
 	expect((await send({ token: "guess" })).status).toBe(403);
 	expect((await send({ objects: [] })).status).toBe(400);
@@ -185,6 +185,12 @@ test("a scene from Blender goes to the project that was opened last, once every 
 	// A scene is not a clip's model: its session takes no saves.
 	expect((await post({ session: given.session, token: given.token }, "save")).status).toBe(404);
 	expect((await post({ session: given.session, mediaId: "hero" }, "replaced")).status).toBe(404);
+	// Its files go once the tab has them; a clip's model session stays.
+	expect((await post({ session: given.session }, "taken")).status).toBe(200);
+	expect(await fs.stat(given.folder).catch(() => null)).toBeNull();
+	const model = await opened();
+	expect((await post({ session: model.id }, "taken")).status).toBe(404);
+	expect((await fs.stat(model.folder)).isDirectory()).toBe(true);
 });
 
 test("a scene needs a project that is open for editing, and a session of its own", async () => {

@@ -163,7 +163,7 @@ test("saves that come on the tab's stream are taken one after another, only for 
 const camera = { cameraOrbit: 46.7, cameraDistance: 11, cameraFov: 22.9 };
 
 test("a scene from Blender: every object on a track of its own at the playhead, the last on top, seen by its camera, as one Undo step", async () => {
-	const { editor, imported, fetchImpl } = setup();
+	const { editor, imported, posted, fetchImpl } = setup();
 	// The clips above have room there: the scene still goes over them, in its own order.
 	editor.playback.seek({ time: t(5) });
 	await takeBlenderScene({ editor, fetchImpl, scene: { scene: "s9", objects: ["Floor", "Hero: left/right"], camera: { ...camera, opacity: 0 }, seconds: 3 } });
@@ -178,6 +178,7 @@ test("a scene from Blender: every object on a track of its own at the playhead, 
 		expect(clip.params.opacity).not.toBe(0);
 	}
 	expect(said).toEqual(["2 clips from Blender are at the playhead"]);
+	expect(posted).toEqual([["/api/agent/blender/taken", { session: "s9" }]]);
 	editor.command.undo();
 	expect([shown(), bin()]).toEqual([["hero", "hero", "cup"], ["hero", "cup"]]);
 });

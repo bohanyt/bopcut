@@ -8,7 +8,7 @@ import path from "node:path";
 import { modelFormat } from "@/media/media-utils";
 import { commandFromSetting } from "@/retrieval/server";
 import { renameWithRetry, storedMediaFile, streamMediaFile } from "@/services/storage/server/files";
-import { openScene, takeScene } from "./blender-scene-server";
+import { openScene, sceneTaken, takeScene } from "./blender-scene-server";
 import { BLENDER_SCRIPT } from "./blender-script";
 import { answer, type ModelSession, readSession, saveFile, sessionsRoot, startSession, writeSession } from "./blender-sessions";
 import { readMadeModel } from "./model-tool";
@@ -66,7 +66,7 @@ type Options = { root?: string; blender?: string[] | null; start?: typeof startP
  * `GET /api/agent/blender` says whether a 3D clip can be opened in Blender here, and `GET …/file` reads a save.
  * `POST` opens a project's media (`{projectId, mediaId}`); Blender's script posts `…/save`, and the tab
  * `…/replaced` once its clips show the save (so the next one replaces that). Blender's add-on posts `…/scene`
- * and `…/send` (agent/blender-scene-server.ts).
+ * and `…/send`, and the tab `…/taken` (agent/blender-scene-server.ts).
  */
 export async function handleBlender(req: Request, action: string | undefined, { root = sessionsRoot(), blender = findBlender(), start = startProgram }: Options = {}): Promise<Response> {
 	if (isForeignOrigin(req)) return answer({ error: "Requests must come from the editor itself" }, 403);
@@ -86,6 +86,7 @@ export async function handleBlender(req: Request, action: string | undefined, { 
 	if (!action) return open(req, body, { root, blender, start });
 	if (action === "scene") return openScene(root);
 	if (action === "send") return takeScene(root, body);
+	if (action === "taken") return sceneTaken(root, body);
 	const found = await readSession(root, body.session);
 	if (!found || "scene" in found.session) return answer({ error: "bopcut no longer knows this model. Open the clip in Blender again." }, 404);
 	const { folder, session } = found;

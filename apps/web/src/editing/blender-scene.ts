@@ -58,5 +58,8 @@ export async function takeBlenderScene({ editor, scene: { scene, objects, camera
 	} catch (error) {
 		for (const { id } of assets) editor.media.discardUnusedAsset({ projectId, id });
 		toast.error(t("blender.sceneFailed"), { id: loading, description: error instanceof Error ? error.message : String(error), duration: 10_000 });
+	} finally {
+		// Its files are not needed any more; without an answer they go later, with old sessions.
+		await fetchImpl("/api/agent/blender/taken", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ session: scene }) }).catch(() => {});
 	}
 }

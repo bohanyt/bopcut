@@ -1,6 +1,7 @@
 // A scene sent from Blender (blender/send_to_bopcut.py). The add-on first asks which project is being edited and
 // where to put the objects, then writes one GLB per clip there and says they are ready; each is checked as an
 // import is, and the project's tab puts them on the timeline (editing/blender-scene.ts).
+import { promises as fs } from "node:fs";
 import { readJson } from "@/services/storage/server/files";
 import { projectFile } from "@/services/storage/server/projects";
 import { answer, readSession, saveFile, startSession, writeSession } from "./blender-sessions";
@@ -35,9 +36,9 @@ export async function takeScene(root: string, body: Record<string, unknown>): Pr
 	}
 	for (const [index, name] of objects.entries()) {
 		try {
-			await readMadeModel(saveFile(folder, index + 1), name);
+			await readMadeModel(saveFile(folder, index + 1), "export");
 		} catch (error) {
-			return answer({ error: error instanceof Error ? error.message : String(error) }, 400);
+			return answer({ error: `${name}: ${error instanceof Error ? error.message : String(error)}` }, 400);
 		}
 	}
 	const told = tellOneTab({ projectId, event: "blender", data: {
@@ -46,4 +47,12 @@ export async function takeScene(root: string, body: Record<string, unknown>): Pr
 		seconds: typeof seconds === "number" && seconds > 0 && Number.isFinite(seconds) ? seconds : null,
 	} satisfies BlenderScene });
 	return told ? answer({ ok: true }) : answer({ error: NO_PROJECT }, 409);
+}
+
+/** The tab has read the scene: its folder goes, as the models are in the project now. */
+export async function sceneTaken(root: string, body: Record<string, unknown>): Promise<Response> {
+	const found = await readSession(root, body.session);
+	if (!found || !("scene" in found.session)) return answer({ error: "Not found" }, 404);
+	await fs.rm(found.folder, { recursive: true, force: true });
+	return answer({ ok: true });
 }

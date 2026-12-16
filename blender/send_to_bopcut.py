@@ -21,7 +21,9 @@ bl_info = {
 }
 
 ADDRESS = "http://127.0.0.1:3000"
+# What a GLB can hold, and the narrowest angle bopcut's camera takes.
 DRAWN = {"MESH", "CURVE", "SURFACE", "META", "FONT"}
+NARROWEST = radians(5)
 
 
 def instanced(thing):
@@ -29,9 +31,24 @@ def instanced(thing):
     return thing.instance_collection if thing.type == "EMPTY" and thing.instance_type == "COLLECTION" else None
 
 
+def parents(thing):
+    while thing.parent:
+        thing = thing.parent
+        yield thing
+
+
 def above(thing):
-    """What the object moves with: its parent, or the armature that bends it."""
-    return thing.parent or next((part.object for part in thing.modifiers if part.type == "ARMATURE" and part.object), None)
+    """All the object moves with, nearest first: the armature that bends it, or else its parent, and so on."""
+    seen = {thing}
+    while thing:
+        bones = next((part.object for part in thing.modifiers if part.type == "ARMATURE" and part.object), None)
+        # An armature can also hang from the very mesh it bends.
+        thing = bones if bones and thing not in parents(bones) else thing.parent
+        if thing in seen:
+            return
+        seen.add(thing)
+        if thing:
+            yield thing
 
 
 def picked(context):
@@ -46,10 +63,7 @@ def families(context):
     chosen = [thing for thing in selected or context.view_layer.objects if thing.visible_get()]
     known, groups = set(chosen), {}
     for thing in chosen:
-        top, parent = thing, above(thing)
-        while parent:
-            top = parent if parent in known else top
-            parent = above(parent)
+        top = next((each for each in reversed(list(above(thing))) if each in known), thing)
         groups.setdefault(top, [top])
         if thing != top:
             groups[top].append(thing)
@@ -87,11 +101,14 @@ def view(context, points):
     target = matrix.translation - back * distance
     frame = camera.data.view_frame(scene=context.scene)
     half = (max(corner.y for corner in frame) - min(corner.y for corner in frame)) / 2
-    if camera.data.type == "ORTHO":
-        # bopcut has no orthographic camera: from far away with a narrow angle the picture is nearly the same.
-        angle = radians(5)
-        return back, up, target, half / tan(angle / 2), angle
-    return back, up, target, distance, 2 * atan(half / -frame[0].z)
+    if camera.data.type != "ORTHO":
+        angle = 2 * atan(half / -frame[0].z)
+        if angle >= NARROWEST:
+            return back, up, target, distance, angle
+        half = distance * tan(angle / 2)
+    # bopcut has no orthographic camera, nor a longer lens: at its narrowest angle, from where the objects are as
+    # large, the picture is nearly the same.
+    return back, up, target, half / tan(NARROWEST / 2), NARROWEST
 
 
 def y_up(point):
@@ -121,11 +138,7 @@ def settings(back, up, target, distance, angle):
 
 def moves(group):
     """Whether the objects, or what they hang from, may change over the scene's frames."""
-    things, parent = list(group), above(group[0])
-    while parent:
-        things.append(parent)
-        parent = above(parent)
-    for thing in things:
+    for thing in {each for member in group for each in (member, *above(member))}:
         bones = thing.pose.bones if thing.pose else ()
         if thing.constraints or thing.rigid_body or any(bone.constraints for bone in bones):
             return True
