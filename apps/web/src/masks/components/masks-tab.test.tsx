@@ -341,6 +341,25 @@ test("a mask's mode is chosen in its settings, as one Undo step", async () => {
 	expect(editor.command.canUndo()).toBe(false);
 });
 
+test("a mask moves up and down among the others, and each keeps its mode and stays the one worked on", async () => {
+	// The last one is from before modes, when only the first mask was drawn.
+	await several({ type: "rectangle" }, { type: "ellipse", mode: "subtract" }, { type: "star" });
+	const button = (label: string) => dom.document.querySelector(`button[aria-label='${label}']`) as unknown as HTMLButtonElement;
+	const order = () => masks().map(({ type, mode }) => `${type} ${mode}`);
+	expect(button("Move Rectangle mask up").disabled).toBe(true);
+	await act(async () => { button("Move Rectangle mask down").click(); });
+	expect(order()).toEqual(["ellipse subtract", "rectangle add", "star none"]);
+	expect(currentRow()).toBe(1);
+	await act(async () => { button("Move Rectangle mask down").click(); });
+	expect(order()).toEqual(["ellipse subtract", "star none", "rectangle add"]);
+	expect(button("Move Rectangle mask down").disabled).toBe(true);
+	await act(async () => { button("Move Rectangle mask up").click(); });
+	expect(order()).toEqual(["ellipse subtract", "rectangle add", "star none"]);
+	for (let step = 0; step < 3; step++) await act(async () => { editor.command.undo(); });
+	expect(order()).toEqual(["rectangle undefined", "ellipse subtract", "star undefined"]);
+	expect(editor.command.canUndo()).toBe(false);
+});
+
 test("a mask turned Off stays open, though another one is drawn", async () => {
 	await several({ type: "rectangle" }, { type: "ellipse", mode: "add" });
 	expect(openRows()).toEqual([true, false]);
@@ -356,6 +375,8 @@ test("a lone mask has a mode control only when it does something else than Add",
 	await act(async () => { root.unmount(); });
 	await several({ type: "rectangle", mode: "subtract" });
 	expect(chosenMode()).toBe("Subtract");
+	// Nothing to move past.
+	expect(dom.document.querySelectorAll("button[aria-label^='Move ']")).toHaveLength(0);
 	await act(async () => { modes()[0].click(); });
 	expect(modes()).toEqual([]);
 });

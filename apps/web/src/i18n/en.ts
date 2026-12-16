@@ -1447,6 +1447,8 @@ export const en = {
 	"properties.pushIn": "Push in",
 	"properties.moveEffectDown": "Move {name} down",
 	"properties.moveEffectUp": "Move {name} up",
+	"properties.moveMaskDown": "Move {name} mask down",
+	"properties.moveMaskUp": "Move {name} mask up",
 	"properties.removeEffect": "Remove {name}",
 	"properties.removeMask": "Remove {name} mask",
 	"properties.removeMaskPoints": "Delete selected points",

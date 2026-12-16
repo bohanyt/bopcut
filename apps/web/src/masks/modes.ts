@@ -22,6 +22,15 @@ export const MASK_MODE_HINTS: Record<MaskMode, StaticMessageKey> = {
  */
 export const maskMode = (mask: Pick<Mask, "mode">, index: number): MaskMode => mask.mode ?? (index === 0 ? "add" : "none");
 
+/** The masks with the one at `index` a place earlier (`by` -1) or later (1). Each keeps what it does, wherever it ends up. */
+export function moveMask({ masks, index, by }: { masks: readonly Mask[]; index: number; by: -1 | 1 }): Mask[] {
+	// One stored without a mode is read by its place, so it gets the mode it had there.
+	const moved = masks.map((mask, at): Mask => (mask.mode ? mask : { ...mask, mode: maskMode(mask, at) }));
+	if (!moved[index] || !moved[index + by]) return [...masks];
+	[moved[index], moved[index + by]] = [moved[index + by], moved[index]];
+	return moved;
+}
+
 /** The masks that cut a clip, in order, each with its mode and its place in the clip's list. */
 export function drawnMasks(masks: readonly Mask[] | undefined): { mask: Mask; mode: Exclude<MaskMode, "none">; index: number }[] {
 	return (masks ?? []).flatMap((mask, index) => {

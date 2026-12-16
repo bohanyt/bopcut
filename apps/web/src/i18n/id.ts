@@ -1450,6 +1450,8 @@ export const id = {
 	"properties.pushIn": "Zoom pelan",
 	"properties.moveEffectDown": "Turunkan {name}",
 	"properties.moveEffectUp": "Naikkan {name}",
+	"properties.moveMaskDown": "Turunkan mask {name}",
+	"properties.moveMaskUp": "Naikkan mask {name}",
 	"properties.removeEffect": "Hapus {name}",
 	"properties.removeMask": "Hapus mask {name}",
 	"properties.removeMaskPoints": "Hapus titik yang dipilih",

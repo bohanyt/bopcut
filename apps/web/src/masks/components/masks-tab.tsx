@@ -14,7 +14,9 @@ import { useMenuPreview } from "@/editor/use-menu-preview";
 import { getVisibleElementsWithBounds } from "@/preview/element-bounds";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
+	ArrowDown01Icon,
 	ArrowExpandIcon,
+	ArrowUp01Icon,
 	Delete02Icon,
 	FeatherIcon,
 	NodeRemoveIcon,
@@ -29,7 +31,7 @@ import { addMask, previewNewMask } from "@/masks/add-mask";
 import { isMaskKeyed, maskAt, maskKeyParams } from "@/masks/at-time";
 import { maskInElementSpace, paramsLockedToCanvas } from "@/masks/canvas-lock";
 import { isRectangleMaskParams } from "@/masks/geometry";
-import { MASK_MODE_HINTS, MASK_MODE_NAMES, MASK_MODES, maskMode } from "@/masks/modes";
+import { MASK_MODE_HINTS, MASK_MODE_NAMES, MASK_MODES, maskMode, moveMask } from "@/masks/modes";
 import type { RectangleMaskParams } from "@/masks/types";
 import type { ElementBounds } from "@/preview/element-bounds";
 import { useContext, useEffect, useRef, useState } from "react";
@@ -102,6 +104,8 @@ type MaskItemProps = {
 	mode: MaskMode;
 	/** One of several: it folds, and its mode can be chosen. */
 	several: boolean;
+	/** Whether a mask comes before it, and after it. */
+	canMove: { up: boolean; down: boolean };
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 	/** Where the element is drawn at the playhead (within the clip), for locking a box to the canvas there. */
@@ -283,6 +287,7 @@ export function MasksTab({ element, trackId }: MasksTabProps) {
 									name={sameShape.length > 1 ? `${shape} ${sameShape.indexOf(mask) + 1}` : shape}
 									mode={maskMode(mask, index)}
 									several={several}
+									canMove={{ up: index > 0, down: index < masks.length - 1 }}
 									open={!several || (active && foldedId !== mask.id)}
 									onOpenChange={(open) => {
 										setFoldedId(open ? null : mask.id);
@@ -310,6 +315,7 @@ function MaskItem({
 	name,
 	mode,
 	several,
+	canMove,
 	open,
 	onOpenChange,
 	getBounds,
@@ -332,12 +338,17 @@ function MaskItem({
 	const locked = canLock && mask.params.canvasLocked === true;
 	// Keyframes of the box are in the space it has now, so it changes space only without them.
 	const boxKeyed = BOX_SETTINGS.some((paramKey) => element.animations?.[buildMaskParamPath({ maskId: mask.id, paramKey })]);
-	const changeMask = (change: Partial<Pick<Mask, "mode" | "params">>) => {
+	const changeMasks = (change: (masks: Mask[]) => Mask[]) => {
 		const clip = editor.timeline.getElementsWithTracks({ elements: [{ trackId, elementId }] })[0]?.element;
 		const masks = clip && "masks" in clip ? clip.masks ?? [] : [];
-		editor.timeline.updateElements({
-			updates: [{ trackId, elementId, patch: { masks: masks.map((entry) => (entry.id === mask.id ? { ...entry, ...change } as Mask : entry)) } }],
-		});
+		editor.timeline.updateElements({ updates: [{ trackId, elementId, patch: { masks: change(masks) } }] });
+	};
+	const changeMask = (change: Partial<Pick<Mask, "mode" | "params">>) =>
+		changeMasks((masks) => masks.map((entry) => (entry.id === mask.id ? { ...entry, ...change } as Mask : entry)));
+	/** Each mask works on what those before it leave, so their order changes the result. */
+	const move = (by: -1 | 1) => {
+		editor.selection.setActiveMask({ elementId, maskId: mask.id });
+		changeMasks((masks) => moveMask({ masks, index: masks.findIndex(({ id }) => id === mask.id), by }));
 	};
 	const changeMode = (next: string) => {
 		const chosen = MASK_MODES.find((option) => option === next);
@@ -450,7 +461,19 @@ function MaskItem({
 				{open && (
 					<SectionFields>
 						{(several || mode !== "add") && (
-							<SectionField label={t("properties.maskMode")}>
+							<SectionField
+								label={t("properties.maskMode")}
+								afterLabel={several && (
+									<>
+										<Button variant="ghost" size="icon" className="-my-1.5" aria-label={t("properties.moveMaskUp", { name })} title={t("properties.moveMaskUp", { name })} disabled={!canMove.up} onClick={() => move(-1)}>
+											<HugeiconsIcon icon={ArrowUp01Icon} />
+										</Button>
+										<Button variant="ghost" size="icon" className="-my-1.5" aria-label={t("properties.moveMaskDown", { name })} title={t("properties.moveMaskDown", { name })} disabled={!canMove.down} onClick={() => move(1)}>
+											<HugeiconsIcon icon={ArrowDown01Icon} />
+										</Button>
+									</>
+								)}
+							>
 								<ToggleGroup
 									type="single"
 									variant="outline"

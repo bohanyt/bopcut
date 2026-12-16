@@ -45,14 +45,16 @@ describe("grouped settings", () => {
 		expect(without).toEqual([]);
 	});
 
-	test("every clip that can have a mask shows it in a Masks tab, and each tab of a text has its own icon", () => {
+	test("every clip that can have a mask shows it in a Masks tab, and each tab of a text and of a graphic has its own icon", () => {
 		const tabsOf = (type: string, params: object = {}) => getPropertiesConfig({ element: { id: type, type, name: type, params } as never, mediaAssets: [] }).tabs;
 		expect(MASKABLE_ELEMENT_TYPES.filter((type) => !tabsOf(type).some((tab) => tab.id === "masks"))).toEqual([]);
-		const icons = tabsOf("text", { "text3d.enabled": true }).map(({ icon }) => {
-			const { type, props } = icon as { type: unknown; props: { icon?: unknown } };
-			return props.icon ?? type;
-		});
-		expect(new Set(icons).size).toBe(icons.length);
+		for (const [type, params] of [["text", { "text3d.enabled": true }], ["graphic", {}]] as const) {
+			const icons = tabsOf(type, params).map(({ icon }) => {
+				const { type: component, props } = icon as { type: unknown; props: { icon?: unknown } };
+				return props.icon ?? component;
+			});
+			expect(new Set(icons).size).toBe(icons.length);
+		}
 	});
 
 	test("a setting with a slider has a row of its own, so the slider is wide enough to drag", () => {
