@@ -1,5 +1,5 @@
-# Send to bopcut: a Blender add-on that puts a scene on the timeline of the project open in bopcut, each object
-# as its own 3D clip, seen through the scene's camera. See docs/agent/models.md, "Sending a scene from Blender".
+# Send to bopcut: a Blender add-on that puts a scene on the timeline of the project open in bopcut, as a 3D scene with
+# each object as its own clip, seen through the scene's camera. See docs/agent/models.md, "Sending a scene from Blender".
 # SPDX-License-Identifier: MIT
 import json
 import os
@@ -13,7 +13,7 @@ from mathutils import Vector
 bl_info = {
     "name": "Send to bopcut",
     "author": "bopcut",
-    "version": (1, 0, 0),
+    "version": (1, 1, 0),
     "blender": (4, 2, 0),
     "location": "3D View > Sidebar > bopcut, File > Export",
     "description": "Put the scene's objects on the timeline of the project open in bopcut",
@@ -93,7 +93,9 @@ def view(context, points):
         angle, tilt = radians(45), radians(10)
         size = max((point - middle).length for point in points) or 1
         return Vector((0, -cos(tilt), sin(tilt))), Vector((0, sin(tilt), cos(tilt))), middle, size / sin(angle / 2), angle
-    matrix = camera.evaluated_get(context.evaluated_depsgraph_get()).matrix_world
+    # As it is at this frame, its lens too.
+    camera = camera.evaluated_get(context.evaluated_depsgraph_get())
+    matrix = camera.matrix_world
     turn = matrix.to_quaternion()
     back, up = turn @ Vector((0, 0, 1)), turn @ Vector((0, 1, 0))
     # It looks at a point as far away as the objects are, so turning the camera in bopcut goes around them.
@@ -133,7 +135,7 @@ def settings(back, up, target, distance, angle):
         "cameraTargetX": target.x, "cameraTargetY": target.y, "cameraTargetZ": target.z,
         "cameraDistance": distance, "cameraFov": degrees(angle),
     }
-    return {key: round(value, 4) for key, value in values.items()}
+    return {key: round(value, 6) for key, value in values.items()}
 
 
 def moves(group):
@@ -142,11 +144,28 @@ def moves(group):
         bones = thing.pose.bones if thing.pose else ()
         if thing.constraints or thing.rigid_body or any(bone.constraints for bone in bones):
             return True
-        for owner in (thing, getattr(thing.data, "shape_keys", None)):
+        for owner in (thing, getattr(thing.data, "shape_keys", None), thing.data if thing.type == "CAMERA" else None):
             data = owner and owner.animation_data
             if data and (data.action or data.nla_tracks or data.drivers):
                 return True
     return False
+
+
+def flight(context, points):
+    """The view at each of the scene's frames, when its camera moves or markers hand over to another one; else None."""
+    scene = context.scene
+    cameras = {marker.camera for marker in scene.timeline_markers if marker.camera} | ({scene.camera} if scene.camera else set())
+    if len(cameras) < 2 and not moves(cameras):
+        return None
+    values, cuts, before = {}, [], None
+    for index, frame in enumerate(range(scene.frame_start, scene.frame_end + 1)):
+        scene.frame_set(frame)
+        for key, value in settings(*view(context, points)).items():
+            values.setdefault(key, []).append(value)
+        if index and scene.camera != before:
+            cuts.append(index)
+        before = scene.camera
+    return {"step": scene.render.fps_base / scene.render.fps, "values": values, "cuts": cuts}
 
 
 def export(group, path, moving):
@@ -191,7 +210,7 @@ def ask(context, action, body):
 class BOPCUT_OT_send_scene(bpy.types.Operator):
     bl_idname = "bopcut.send_scene"
     bl_label = "Send to bopcut"
-    bl_description = "Put the selected objects (or all visible ones) on the timeline of the project open in bopcut, each as its own 3D clip"
+    bl_description = "Put the selected objects (or all visible ones) on the timeline of the project open in bopcut, as one 3D scene"
 
     def execute(self, context):
         active = context.view_layer.objects.active
@@ -223,9 +242,10 @@ class BOPCUT_OT_send_scene(bpy.types.Operator):
 
     def send(self, context, groups, locked):
         boxes = [corners(context, group) for group in groups]
-        back, up, target, distance, angle = view(context, [point for box in boxes for point in box])
-        # Clips cover one another whole: what reaches farthest away (a floor, a wall) goes to the bottom, and of
-        # two that reach equally far (a box on a floor, seen from above) the flatter one.
+        points = [point for box in boxes for point in box]
+        back, up, target, distance, angle = view(context, points)
+        # What reaches farthest away (a floor, a wall) goes to the bottom, and of two that reach equally far (a box on a
+        # floor, seen from above) the flatter one: laid flat again in bopcut, clips cover one another whole.
         near = [[point.dot(back) for point in box] for box in boxes]
         depth = [(round(min(each), 3), max(each)) for each in near]
         groups = [groups[index] for index in sorted(range(len(groups)), key=depth.__getitem__)]
@@ -245,11 +265,13 @@ class BOPCUT_OT_send_scene(bpy.types.Operator):
             context.window_manager.progress_update(index + 1)
         scene = context.scene
         seconds = (scene.frame_end - scene.frame_start + 1) / (scene.render.fps / scene.render.fps_base)
+        flown = flight(context, points)
         ask(context, "send", {
             "session": opened["session"], "token": opened["token"], "objects": [group[0].name for group in groups],
-            "camera": settings(back, up, target, distance, angle), "seconds": seconds if any(moving) else None,
+            "camera": {key: each[0] for key, each in flown["values"].items()} if flown else settings(back, up, target, distance, angle),
+            "move": flown, "seconds": seconds if flown or any(moving) else None,
         })
-        self.report({"INFO"}, "Sent to “" + opened["project"] + "”: " + str(len(groups)) + (" clip" if len(groups) == 1 else " clips"))
+        self.report({"INFO"}, "Sent to “" + opened["project"] + "”: " + ("1 clip" if len(groups) == 1 else "a 3D scene with " + str(len(groups)) + " objects"))
         return {"FINISHED"}
 
 

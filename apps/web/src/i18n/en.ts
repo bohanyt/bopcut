@@ -302,7 +302,7 @@ export const en = {
 	"blender.noAnswer": "The editor's server did not answer. Check that it is still running.",
 	"blender.sceneTaking": "Bringing in the scene from Blender…",
 	"blender.scenePlacedOne": "1 clip from Blender is at the playhead",
-	"blender.scenePlaced": "{count} clips from Blender are at the playhead",
+	"blender.scenePlaced": "A 3D scene with {count} objects from Blender is at the playhead",
 	"blender.sceneFailed": "The scene from Blender could not be brought in",
 	"blender.lostParts": "The model from Blender no longer has these parts, so their movement on the clip does nothing: {parts}. Give them their old names in Blender, or undo.",
 	"rigTool.menu": "Add a skeleton",

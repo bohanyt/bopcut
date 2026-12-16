@@ -14,6 +14,7 @@ const realFetch = globalThis.fetch;
 const say = ((text: unknown, options?: { description?: string }) => { said.push(options?.description ? `${text} | ${options.description}` : String(text)); return said.length; }) as typeof toast.success;
 const toasts = (["success", "error", "warning", "loading", "dismiss"] as const).map((kind) => spyOn(toast, kind));
 const { EditorCore } = await import("@/core");
+const { unitsPerPixel } = await import("@/space3d/units");
 const { tabStreamMessage } = await import("@/agent/tab-stream");
 const { readScene, takeBlenderScene } = await import("./blender-scene");
 const { loadBlender, openInBlender, resetBlender, startBlenderSaves, takeBlenderSave, useBlender } = await import("./open-in-blender");
@@ -162,25 +163,53 @@ test("saves that come on the tab's stream are taken one after another, only for 
 
 const camera = { cameraOrbit: 46.7, cameraDistance: 11, cameraFov: 22.9 };
 
-test("a scene from Blender: every object on a track of its own at the playhead, the last on top, seen by its camera, as one Undo step", async () => {
+const nested = () => {
+	const compounds = EditorCore.getInstance().scenes.getActiveScene().tracks.overlay.flatMap((track): TimelineElement[] => track.elements).filter((element) => element.type === "compound");
+	return compounds.map((clip) => ({ clip, scene: EditorCore.getInstance().scenes.getScenes().find(({ id }) => id === (clip as { sceneId?: string }).sceneId)! }));
+};
+
+test("a scene from Blender: one 3D scene at the playhead, every object at its place in it, seen by its camera, as one Undo step", async () => {
 	const { editor, imported, posted, fetchImpl } = setup();
 	// The clips above have room there: the scene still goes over them, in its own order.
 	editor.playback.seek({ time: t(5) });
-	await takeBlenderScene({ editor, fetchImpl, scene: { scene: "s9", objects: ["Floor", "Hero: left/right"], camera: { ...camera, opacity: 0 }, seconds: 3 } });
+	await takeBlenderScene({ editor, fetchImpl, scene: { scene: "s9", objects: ["Floor", "Hero: left/right"], camera: { ...camera, opacity: 0, cameraTargetX: 1 }, move: null, seconds: 3 } });
 	expect(imported).toEqual([
 		"Floor.glb | model/gltf-binary | bytes of ?session=s9&save=1", expect.stringMatching(/^Hero.*\.glb \| model\/gltf-binary \| bytes of \?session=s9&save=2$/),
 	]);
-	const tracks = EditorCore.getInstance().scenes.getActiveScene().tracks.overlay;
-	expect(tracks.slice(0, 2).map(({ elements }) => elements.map(({ name, startTime, duration }) => [name, startTime, duration]))).toEqual([[["Hero: left/right", t(5), t(3)]], [["Floor", t(5), t(3)]]]);
-	for (const { elements: [clip] } of tracks.slice(0, 2)) {
-		expect(clip.params).toMatchObject({ modelPlacement: "file", ...camera });
+	const [{ clip, scene }, ...more] = nested();
+	expect([more, scene.space, clip.name, clip.startTime, clip.duration]).toEqual([[], "3d", "3D scene 1", t(5), t(3)]);
+	const inside = scene.tracks.overlay.flatMap((track): TimelineElement[] => track.elements);
+	expect(inside.map(({ name, startTime, duration }): [string, number, number] => [name, startTime, duration])).toEqual([["Camera", 0, t(3)], ["Light", 0, t(3)], ["Hero: left/right", 0, t(3)], ["Floor", 0, t(3)]]);
+	const pixels = 1 / unitsPerPixel(1080);
+	expect(inside[0].params).toMatchObject({ ...camera, "transform.positionX": Math.round(pixels * 100) / 100 });
+	expect(inside[0].animations).toBeUndefined();
+	for (const object of inside.slice(2)) {
+		// Where it is in its file is where it is in the scene.
+		expect(object.params).toMatchObject({ modelPlacement: "file", "transform.positionX": 0, "transform.positionY": 0 });
+		expect(object.params["transform.positionZ"]).toBeUndefined();
 		// Only the camera comes from outside.
-		expect(clip.params.opacity).not.toBe(0);
+		expect(object.params.opacity).not.toBe(0);
 	}
-	expect(said).toEqual(["2 clips from Blender are at the playhead"]);
+	expect(said).toEqual(["A 3D scene with 2 objects from Blender is at the playhead"]);
 	expect(posted).toEqual([["/api/agent/blender/taken", { session: "s9" }]]);
 	editor.command.undo();
-	expect([shown(), bin()]).toEqual([["hero", "hero", "cup"], ["hero", "cup"]]);
+	expect([shown(), bin(), nested()]).toEqual([["hero", "hero", "cup"], ["hero", "cup"], []]);
+	editor.command.redo();
+	expect(nested()).toHaveLength(1);
+});
+
+test("a camera that moves in Blender moves in the 3D scene, and on the clip of a single object", async () => {
+	const { editor, fetchImpl } = setup();
+	const move = { cameraOrbit: [{ time: 0, value: 0 }, { time: 1, value: 90, cut: true as const }, { time: 1.5, value: 10 }], cameraTargetY: [{ time: 0, value: 0 }, { time: 1.5, value: 2 }] };
+	const keys = (clip: TimelineElement | undefined, path: string) => (clip?.animations?.[path] as { keys: { time: number; value: number; segmentToNext: string }[] } | undefined)?.keys.map(({ time, value, segmentToNext }) => [time, Math.round(value) + 0, segmentToNext]);
+	const orbit = [[0, 0, "linear"], [t(1), 90, "step"], [t(1.5), 10, "linear"]];
+	await takeBlenderScene({ editor, fetchImpl, scene: { scene: "s9", objects: ["Floor", "Hero"], camera, move, seconds: 1.5 } });
+	const inside = nested()[0].scene.tracks.overlay.flatMap((track): TimelineElement[] => track.elements);
+	expect([keys(inside[0], "params.cameraOrbit"), keys(inside[0], "transform.positionY")]).toEqual([orbit, [[0, 0, "linear"], [t(1.5), Math.round(-2 / unitsPerPixel(1080)), "linear"]]]);
+	expect(inside.slice(1).map(({ animations }) => animations)).toEqual([undefined, undefined, undefined]);
+	await takeBlenderScene({ editor, fetchImpl, scene: { scene: "s9", objects: ["Hero"], camera, move, seconds: 1.5 } });
+	const single = clips().find(({ name }) => name === "Hero");
+	expect([nested().length, keys(single, "cameraOrbit"), keys(single, "cameraTargetY")]).toEqual([1, orbit, [[0, 0, "linear"], [t(1.5), 2, "linear"]]]);
 });
 
 test("a scene whose second object cannot be imported leaves nothing behind and says which one", async () => {
@@ -195,7 +224,7 @@ test("a scene whose second object cannot be imported leaves nothing behind and s
 		editor.media.setAssets({ assets: editor.media.getAssets().filter((asset) => asset.id !== id) });
 		return true;
 	}) as typeof editor.media.discardUnusedAsset;
-	await takeBlenderScene({ editor, fetchImpl, scene: { scene: "s9", objects: ["Floor", "Broken"], camera, seconds: null } });
+	await takeBlenderScene({ editor, fetchImpl, scene: { scene: "s9", objects: ["Floor", "Broken"], camera, move: null, seconds: null } });
 	expect(said).toEqual(["The scene from Blender could not be brought in | Broken: The 3D model file is incomplete or damaged"]);
 	expect([shown(), bin()]).toEqual([["hero", "hero", "cup"], ["hero", "cup"]]);
 });
