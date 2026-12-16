@@ -1,0 +1,280 @@
+# Send to bopcut: a Blender add-on that puts a scene on the timeline of the project open in bopcut, each object
+# as its own 3D clip, seen through the scene's camera. See docs/agent/models.md, "Sending a scene from Blender".
+# SPDX-License-Identifier: MIT
+import json
+import os
+import urllib.error
+import urllib.request
+from math import asin, atan, atan2, cos, degrees, radians, sin, tan
+
+import bpy
+from mathutils import Vector
+
+bl_info = {
+    "name": "Send to bopcut",
+    "author": "bopcut",
+    "version": (1, 0, 0),
+    "blender": (4, 2, 0),
+    "location": "3D View > Sidebar > bopcut, File > Export",
+    "description": "Put the scene's objects on the timeline of the project open in bopcut",
+    "category": "Import-Export",
+}
+
+ADDRESS = "http://127.0.0.1:3000"
+DRAWN = {"MESH", "CURVE", "SURFACE", "META", "FONT"}
+
+
+def instanced(thing):
+    """The collection an empty stands for, or None."""
+    return thing.instance_collection if thing.type == "EMPTY" and thing.instance_type == "COLLECTION" else None
+
+
+def above(thing):
+    """What the object moves with: its parent, or the armature that bends it."""
+    return thing.parent or next((part.object for part in thing.modifiers if part.type == "ARMATURE" and part.object), None)
+
+
+def picked(context):
+    """The selected objects that count: a selected camera or light does not mean "only this"."""
+    return [thing for thing in context.selected_objects if thing.type not in {"CAMERA", "LIGHT", "LIGHT_PROBE", "SPEAKER"}]
+
+
+def families(context):
+    """The objects to send: the selected ones with all that is parented to them, or else every visible one.
+    An object goes with the topmost chosen object above it, as one clip: [[top, member, ...], ...]."""
+    selected = dict.fromkeys(thing for top in picked(context) for thing in (top, *top.children_recursive))
+    chosen = [thing for thing in selected or context.view_layer.objects if thing.visible_get()]
+    known, groups = set(chosen), {}
+    for thing in chosen:
+        top, parent = thing, above(thing)
+        while parent:
+            top = parent if parent in known else top
+            parent = above(parent)
+        groups.setdefault(top, [top])
+        if thing != top:
+            groups[top].append(thing)
+    return [group for group in groups.values() if any(thing.type in DRAWN or instanced(thing) for thing in group)]
+
+
+def corners(context, group):
+    """The corners of the objects' boxes, in the scene."""
+    graph = context.evaluated_depsgraph_get()
+    points = []
+    for thing in group:
+        thing = thing.evaluated_get(graph)
+        if thing.type in DRAWN:
+            points += [thing.matrix_world @ Vector(corner) for corner in thing.bound_box]
+        elif instanced(thing):
+            collection = instanced(thing)
+            points += [thing.matrix_world @ (part.matrix_world @ Vector(corner) - collection.instance_offset)
+                       for part in collection.all_objects if part.type in DRAWN for corner in part.bound_box]
+    return points or [group[0].matrix_world.translation.copy()]
+
+
+def view(context, points):
+    """The scene camera as (back, up, look-at point, distance, vertical angle); without one, a view from the front."""
+    middle = sum(points, Vector()) / len(points)
+    camera = context.scene.camera
+    if camera is None or camera.type != "CAMERA":
+        angle, tilt = radians(45), radians(10)
+        size = max((point - middle).length for point in points) or 1
+        return Vector((0, -cos(tilt), sin(tilt))), Vector((0, sin(tilt), cos(tilt))), middle, size / sin(angle / 2), angle
+    matrix = camera.evaluated_get(context.evaluated_depsgraph_get()).matrix_world
+    turn = matrix.to_quaternion()
+    back, up = turn @ Vector((0, 0, 1)), turn @ Vector((0, 1, 0))
+    # It looks at a point as far away as the objects are, so turning the camera in bopcut goes around them.
+    distance = max(0.1, (matrix.translation - middle).dot(back))
+    target = matrix.translation - back * distance
+    frame = camera.data.view_frame(scene=context.scene)
+    half = (max(corner.y for corner in frame) - min(corner.y for corner in frame)) / 2
+    if camera.data.type == "ORTHO":
+        # bopcut has no orthographic camera: from far away with a narrow angle the picture is nearly the same.
+        angle = radians(5)
+        return back, up, target, half / tan(angle / 2), angle
+    return back, up, target, distance, 2 * atan(half / -frame[0].z)
+
+
+def y_up(point):
+    """Blender's Z points up, glTF's and bopcut's Y."""
+    return Vector((point.x, point.z, -point.y))
+
+
+def settings(back, up, target, distance, angle):
+    """The view as bopcut's camera params: around the look-at point, above it, and rolled."""
+    back, up, target = y_up(back), y_up(up), y_up(target)
+    if abs(back.y) > sin(radians(89)):
+        # Straight down or up: only the top of the picture says which way it is turned.
+        flat = -up if back.y > 0 else up
+        orbit = atan2(flat.x, flat.z)
+    else:
+        orbit = atan2(back.x, back.z)
+    right = Vector((cos(orbit), 0, -sin(orbit)))
+    values = {
+        "cameraOrbit": degrees(orbit),
+        "cameraElevation": degrees(asin(max(-1, min(1, back.y)))),
+        "cameraRoll": degrees(atan2(-up.dot(right), up.dot(back.cross(right)))),
+        "cameraTargetX": target.x, "cameraTargetY": target.y, "cameraTargetZ": target.z,
+        "cameraDistance": distance, "cameraFov": degrees(angle),
+    }
+    return {key: round(value, 4) for key, value in values.items()}
+
+
+def moves(group):
+    """Whether the objects, or what they hang from, may change over the scene's frames."""
+    things, parent = list(group), above(group[0])
+    while parent:
+        things.append(parent)
+        parent = above(parent)
+    for thing in things:
+        bones = thing.pose.bones if thing.pose else ()
+        if thing.constraints or thing.rigid_body or any(bone.constraints for bone in bones):
+            return True
+        for owner in (thing, getattr(thing.data, "shape_keys", None)):
+            data = owner and owner.animation_data
+            if data and (data.action or data.nla_tracks or data.drivers):
+                return True
+    return False
+
+
+def export(group, path, moving):
+    """Writes the objects as one GLB, at their place in the scene."""
+    bpy.ops.object.select_all(action="DESELECT")
+    for thing in group:
+        thing.select_set(True)
+        if not thing.select_get():
+            raise RuntimeError("“" + thing.name + "” cannot be selected. Allow it for its collection, then send again.")
+    # Modifiers are part of how the model looks, but applying them would drop shape keys.
+    keys = any(thing.type == "MESH" and thing.data.shape_keys for thing in group)
+    # The scene's frames as they play, from 0, so clips that start together move together.
+    bpy.ops.export_scene.gltf(
+        filepath=path, export_format="GLB", use_selection=True, export_extras=True, export_apply=not keys,
+        export_animations=moving, export_animation_mode="SCENE", export_anim_slide_to_zero=True)
+
+
+def address(context):
+    addon = context.preferences.addons.get(__name__)
+    return (addon.preferences.address if addon else ADDRESS).rstrip("/")
+
+
+def ask(context, action, body):
+    request = urllib.request.Request(
+        address(context) + "/api/agent/blender/" + action, data=json.dumps(body).encode("utf-8"),
+        headers={"Content-Type": "application/json"})
+    # bopcut runs on this computer: never through a proxy.
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(request, timeout=120) as answer:
+            return json.load(answer)
+    except urllib.error.HTTPError as error:
+        try:
+            reason = json.loads(error.read())["error"]
+        except (ValueError, KeyError, TypeError):
+            reason = "bopcut answered " + str(error.code) + "."
+        raise RuntimeError("Update bopcut to send it a scene." if reason == "Not found" else reason) from None
+    except (OSError, ValueError):
+        raise RuntimeError("bopcut does not answer at " + address(context) + ". Start it and open a project, then send again.") from None
+
+
+class BOPCUT_OT_send_scene(bpy.types.Operator):
+    bl_idname = "bopcut.send_scene"
+    bl_label = "Send to bopcut"
+    bl_description = "Put the selected objects (or all visible ones) on the timeline of the project open in bopcut, each as its own 3D clip"
+
+    def execute(self, context):
+        active = context.view_layer.objects.active
+        mode = active.mode if active else "OBJECT"
+        if mode != "OBJECT":
+            bpy.ops.object.mode_set(mode="OBJECT")
+        selected, frame = list(context.selected_objects), context.scene.frame_current
+        groups = families(context)
+        # What is sent is selected for the export, also what is kept from being selected.
+        locked = [thing for group in groups for thing in group if thing.hide_select]
+        try:
+            if not groups:
+                raise RuntimeError("There is no object to send" + (" among the selected ones." if picked(context) else "."))
+            return self.send(context, groups, locked)
+        except (RuntimeError, OSError) as error:
+            self.report({"ERROR"}, str(error).strip())
+            return {"CANCELLED"}
+        finally:
+            context.window_manager.progress_end()
+            if context.scene.frame_current != frame:
+                context.scene.frame_set(frame)
+            bpy.ops.object.select_all(action="DESELECT")
+            for thing in selected:
+                thing.select_set(True)
+            for thing in locked:
+                thing.hide_select = True
+            if mode != "OBJECT":
+                bpy.ops.object.mode_set(mode=mode)
+
+    def send(self, context, groups, locked):
+        boxes = [corners(context, group) for group in groups]
+        back, up, target, distance, angle = view(context, [point for box in boxes for point in box])
+        # Clips cover one another whole: what reaches farthest away (a floor, a wall) goes to the bottom, and of
+        # two that reach equally far (a box on a floor, seen from above) the flatter one.
+        near = [[point.dot(back) for point in box] for box in boxes]
+        depth = [(round(min(each), 3), max(each)) for each in near]
+        groups = [groups[index] for index in sorted(range(len(groups)), key=depth.__getitem__)]
+        # Asked first: with no project open, nothing is exported in vain.
+        opened = ask(context, "scene", {})
+        if not os.path.isdir(opened["folder"]):
+            raise RuntimeError("bopcut has to run on this computer.")
+        if len(groups) > opened["most"]:
+            raise RuntimeError("bopcut takes at most " + str(opened["most"]) + " clips at once, and these are " + str(len(groups)) + ". Select fewer objects, or parent the ones that belong together.")
+        context.window_manager.progress_begin(0, len(groups))
+        moving = [moves(group) for group in groups]
+        for thing in locked:
+            thing.hide_select = False
+        context.view_layer.update()
+        for index, group in enumerate(groups):
+            export(group, os.path.join(opened["folder"], "save-" + str(index + 1) + ".glb"), moving[index])
+            context.window_manager.progress_update(index + 1)
+        scene = context.scene
+        seconds = (scene.frame_end - scene.frame_start + 1) / (scene.render.fps / scene.render.fps_base)
+        ask(context, "send", {
+            "session": opened["session"], "token": opened["token"], "objects": [group[0].name for group in groups],
+            "camera": settings(back, up, target, distance, angle), "seconds": seconds if any(moving) else None,
+        })
+        self.report({"INFO"}, "Sent to “" + opened["project"] + "”: " + str(len(groups)) + (" clip" if len(groups) == 1 else " clips"))
+        return {"FINISHED"}
+
+
+class BOPCUT_PT_scene(bpy.types.Panel):
+    bl_label = "bopcut"
+    bl_space_type = "VIEW_3D"
+    bl_region_type = "UI"
+    bl_category = "bopcut"
+
+    def draw(self, context):
+        self.layout.label(text="Selected objects" if picked(context) else "All visible objects")
+        self.layout.operator(BOPCUT_OT_send_scene.bl_idname, icon="EXPORT")
+        if not context.scene.camera:
+            self.layout.label(text="No camera: seen from the front")
+
+
+class BOPCUT_Preferences(bpy.types.AddonPreferences):
+    bl_idname = __name__
+    address: bpy.props.StringProperty(name="bopcut's address", default=ADDRESS)
+
+    def draw(self, _context):
+        self.layout.prop(self, "address")
+
+
+def menu(self, _context):
+    self.layout.operator(BOPCUT_OT_send_scene.bl_idname)
+
+
+CLASSES = (BOPCUT_OT_send_scene, BOPCUT_PT_scene, BOPCUT_Preferences)
+
+
+def register():
+    for each in CLASSES:
+        bpy.utils.register_class(each)
+    bpy.types.TOPBAR_MT_file_export.append(menu)
+
+
+def unregister():
+    bpy.types.TOPBAR_MT_file_export.remove(menu)
+    for each in reversed(CLASSES):
+        bpy.utils.unregister_class(each)

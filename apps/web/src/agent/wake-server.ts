@@ -136,11 +136,8 @@ export function tellProjectTabs(projectId: string, event: string, data: unknown)
 	for (const tab of state.tabs) if (tab.projectId === projectId) tab.send?.(event, data);
 }
 
-/**
- * Sends a named event to one tab of the project that can change it: the one that edits it, else (with live
- * sync, where every tab edits) the newest. False when no such tab is open.
- */
-export function tellOneTab({ projectId, event, data }: { projectId: string; event: string; data: unknown }): boolean {
+/** The open tab that can change the project: the one that edits it, else (with live sync, where every tab edits) the newest. */
+function tabThatEdits(projectId: string): Tab | undefined {
 	const editor = state.editors?.get(projectId);
 	let chosen: Tab | undefined;
 	for (const tab of state.tabs) {
@@ -148,8 +145,19 @@ export function tellOneTab({ projectId, event, data }: { projectId: string; even
 		chosen = tab;
 		if (tab.id && tab.id === editor) break;
 	}
-	chosen?.send?.(event, data);
-	return !!chosen;
+	return chosen;
+}
+
+/** Sends a named event to one tab of the project that can change it. False when no such tab is open. */
+export function tellOneTab({ projectId, event, data }: { projectId: string; event: string; data: unknown }): boolean {
+	const tab = tabThatEdits(projectId);
+	tab?.send?.(event, data);
+	return !!tab;
+}
+
+/** The project a tab edits now (with several, the one whose tab opened last), or null. */
+export function editedProject(): string | null {
+	return [...state.tabs].findLast(({ projectId }) => tabThatEdits(projectId))?.projectId ?? null;
 }
 
 /**

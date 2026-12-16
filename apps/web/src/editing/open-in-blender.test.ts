@@ -15,6 +15,7 @@ const say = ((text: unknown, options?: { description?: string }) => { said.push(
 const toasts = (["success", "error", "warning", "loading", "dismiss"] as const).map((kind) => spyOn(toast, kind));
 const { EditorCore } = await import("@/core");
 const { tabStreamMessage } = await import("@/agent/tab-stream");
+const { readScene, takeBlenderScene } = await import("./blender-scene");
 const { loadBlender, openInBlender, resetBlender, startBlenderSaves, takeBlenderSave, useBlender } = await import("./open-in-blender");
 
 beforeEach(() => {
@@ -157,6 +158,56 @@ test("saves that come on the tab's stream are taken one after another, only for 
 	tabStreamMessage("p", "blender", save(5));
 	await settled();
 	expect(imported).toHaveLength(2);
+});
+
+const camera = { cameraOrbit: 46.7, cameraDistance: 11, cameraFov: 22.9 };
+
+test("a scene from Blender: every object on a track of its own at the playhead, the last on top, seen by its camera, as one Undo step", async () => {
+	const { editor, imported, fetchImpl } = setup();
+	// The clips above have room there: the scene still goes over them, in its own order.
+	editor.playback.seek({ time: t(5) });
+	await takeBlenderScene({ editor, fetchImpl, scene: { scene: "s9", objects: ["Floor", "Hero: left/right"], camera: { ...camera, opacity: 0 }, seconds: 3 } });
+	expect(imported).toEqual([
+		"Floor.glb | model/gltf-binary | bytes of ?session=s9&save=1", expect.stringMatching(/^Hero.*\.glb \| model\/gltf-binary \| bytes of \?session=s9&save=2$/),
+	]);
+	const tracks = EditorCore.getInstance().scenes.getActiveScene().tracks.overlay;
+	expect(tracks.slice(0, 2).map(({ elements }) => elements.map(({ name, startTime, duration }) => [name, startTime, duration]))).toEqual([[["Hero: left/right", t(5), t(3)]], [["Floor", t(5), t(3)]]]);
+	for (const { elements: [clip] } of tracks.slice(0, 2)) {
+		expect(clip.params).toMatchObject({ modelPlacement: "file", ...camera });
+		// Only the camera comes from outside.
+		expect(clip.params.opacity).not.toBe(0);
+	}
+	expect(said).toEqual(["2 clips from Blender are at the playhead"]);
+	editor.command.undo();
+	expect([shown(), bin()]).toEqual([["hero", "hero", "cup"], ["hero", "cup"]]);
+});
+
+test("a scene whose second object cannot be imported leaves nothing behind and says which one", async () => {
+	const { editor, fetchImpl } = setup();
+	const read = editor.media.importFile;
+	editor.media.importFile = (async (options: { file: File; onFailure: (reason: string) => void }) => {
+		if (options.file.name !== "Broken.glb") return read(options as never);
+		options.onFailure("The 3D model file is incomplete or damaged");
+		return null;
+	}) as unknown as typeof editor.media.importFile;
+	editor.media.discardUnusedAsset = (({ id }: { id: string }) => {
+		editor.media.setAssets({ assets: editor.media.getAssets().filter((asset) => asset.id !== id) });
+		return true;
+	}) as typeof editor.media.discardUnusedAsset;
+	await takeBlenderScene({ editor, fetchImpl, scene: { scene: "s9", objects: ["Floor", "Broken"], camera, seconds: null } });
+	expect(said).toEqual(["The scene from Blender could not be brought in | Broken: The 3D model file is incomplete or damaged"]);
+	expect([shown(), bin()]).toEqual([["hero", "hero", "cup"], ["hero", "cup"]]);
+});
+
+test("a scene comes on the tab's stream like a save; anything else is left out", async () => {
+	const { editor, fetchImpl } = setup();
+	globalThis.fetch = fetchImpl;
+	expect([readScene(null), readScene({ scene: "s9", objects: [], camera }), readScene({ session: "s1", save: 1, mediaIds: ["cup"] })]).toEqual([null, null, null]);
+	const stop = startBlenderSaves({ editor, projectId: "p" });
+	tabStreamMessage("p", "blender", { scene: "s9", objects: ["Floor"], camera, seconds: null });
+	await new Promise((resolve) => setTimeout(resolve, 50));
+	stop();
+	expect(said).toEqual(["1 clip from Blender is at the playhead"]);
 });
 
 test("the buttons ask the server once, and opening says what to do in Blender or why it failed", async () => {
