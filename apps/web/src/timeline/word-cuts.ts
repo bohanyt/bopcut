@@ -145,6 +145,9 @@ const normalized = (text: string) => {
 	return lower.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "") || lower;
 };
 
+/** Whether two words are the same, case and the punctuation around them aside. */
+export const sameWord = (a: string, b: string) => normalized(a) === normalized(b);
+
 /**
  * The word a reference names: matching text (case and punctuation aside), the `occurrence`-th that starts
  * at or after `after` (source seconds). An error message when there is none.

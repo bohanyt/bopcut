@@ -22,6 +22,7 @@ import { findTrackInSceneTracks } from "@/timeline/track-element-update";
 import { applyElementRetime, applyElementUpdates, type ElementUpdate } from "@/timeline/update-pipeline";
 import { applyRippleAdjustments, computeRippleAdjustments } from "@/ripple";
 import { followClipLinks } from "@/timeline/caption-link";
+import { type FineTrim, type FineTrimRefusal, type FineTrimResult, startFineTrim } from "@/timeline/fine-trim";
 import { generateUUID } from "@/utils/id";
 import { lastFrameMediaTime, type MediaTime, ZERO_MEDIA_TIME } from "@/wasm";
 import {
@@ -84,6 +85,8 @@ export interface PreviewGesture {
 	finish(): void;
 	cancel(): void;
 }
+
+const FINE_TRIM_STEPS = { roll: "history.roll", slip: "history.slip", slide: "history.slide" } as const;
 
 /** What a speed change on several clips did: how many changed, and how many kept theirs because they would overlap the next clip or are locked. */
 export type RetimeCounts = { changed: number; overlap: number; locked: number };
@@ -281,6 +284,39 @@ export class TimelineManager {
 		}
 		this.retimePreviewTargets = new Set([elementId]);
 		this.previewTrackChanges(tracks, next);
+	}
+
+	/** Starts a roll, slip or slide (see timeline/fine-trim), or says why it cannot; a locked clip is told to the person. */
+	startFineTrim(request: Omit<Parameters<typeof startFineTrim>[0], "tracks" | "fps">): FineTrim | FineTrimRefusal {
+		const tracks = this.editor.scenes.getActiveSceneOrNull()?.tracks;
+		const fps = this.editor.project.getActiveOrNull()?.settings.fps;
+		if (!tracks || !fps) return { refused: "missing", elementId: request.ref.elementId };
+		const trim = startFineTrim({ ...request, tracks, fps });
+		if ("refused" in trim && trim.refused === "locked") toastLockedClips(1);
+		return trim;
+	}
+
+	/** The edit moved by `frames`, shown without an Undo step. */
+	previewFineTrim({ trim, frames }: { trim: FineTrim; frames: number }): FineTrimResult {
+		const result = trim.at(frames);
+		const before = this.editor.scenes.getActiveSceneOrNull()?.tracks;
+		if (before && before === trim.from) this.previewTrackChanges(before, result.tracks);
+		return result;
+	}
+
+	/** The edit moved by `frames` as one Undo step (none when it does not move); nothing after it ripples. */
+	commitFineTrim({ trim, frames }: { trim: FineTrim; frames: number }): FineTrimResult & { command: Command | null } {
+		this.discardPreview();
+		const before = this.editor.scenes.getActiveSceneOrNull()?.tracks;
+		const result = trim.at(frames);
+		// The timeline changed since the edit started: what it read then is no longer there.
+		if (!before || before !== trim.from) return { frames: 0, tracks: before ?? trim.from, limit: null, command: null };
+		if (result.frames === 0) return { ...result, command: null };
+		const after = this.editor.command.isAgent ? result.tracks : recordHumanTrackEdit(before, result.tracks, undefined,
+			(id, field) => trim.elementIds.has(id) && (field === "start" || field === "duration" || field === "trimStart"));
+		const command = new TracksSnapshotCommand({ before, after, ripples: false });
+		this.editor.command.named(FINE_TRIM_STEPS[trim.kind], () => this.editor.command.execute({ command }));
+		return { ...result, command };
 	}
 
 	/** Previewed edits (preview handles, keyframe lanes, property scrubs) skip locked clips; told once per gesture. */

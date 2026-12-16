@@ -75,6 +75,7 @@ describe("drafts the server applies when no tab has the project open", () => {
 		expect(serverDraftable([{ op: "words", mediaId: "media-voice", words: [] }])).toBe(false);
 		expect(serverDraftable([{ op: "face-follow", match: { id: "bg" }, point: { x: 0.5, y: 0.5 } }])).toBe(true);
 		expect(serverDraftable([{ op: "split-shots", match: { id: "bg" } }])).toBe(true);
+		expect(serverDraftable(["roll", "slip", "slide"].map((op) => ({ op, match: { id: "bg" }, by: 0.5 })))).toBe(true);
 		expect(serverDraftable([{ op: "split-layout", match: { id: "bg" }, facecam: { x: 0.7, y: 0.6, width: 0.25, height: 0.35 } }])).toBe(true);
 		const title = { name: "Title", text: "Hi", start: 0, duration: 2, track: { name: "Text" } };
 		expect(serverDraftable([{ op: "compound", name: "Intro", start: 0, elements: [title] }])).toBe(true);

@@ -44,6 +44,7 @@ import { TRANSITION_TYPES, type TransitionType, transitionOp } from "./draft-ops
 import { splitLayoutOp } from "./draft-ops/split-layout";
 import { faceFollowOp } from "./draft-ops/face-follow";
 import { splitShotsOp } from "./draft-ops/split-shots";
+import { fineTrimOp, type FineTrimOp } from "./draft-ops/fine-trim";
 import type { ShotPlan } from "./split-shots-prep";
 import type { FollowPlan } from "@/reframe/follow-trace";
 import { deleteNoteOp, noteOp, replyNoteOp, resolveNoteOp } from "./draft-ops/notes";
@@ -128,6 +129,8 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[]; force?: bo
 	 * The frames are read before the draft runs: by the editor, or by the server with ffmpeg.
 	 */
 	| { op: "split-shots"; match: AgentMatch; sensitivity?: number; shortest?: number; skip?: number[] }
+	/** Moves the cut at a clip, the recording inside it, or the clip between its neighbours; the timeline stays as long (see draft-ops/fine-trim). */
+	| FineTrimOp
 	/** In and out animation presets on the matched clip (see agent/animate). */
 	| { op: "animate"; match: AgentMatch; in?: AgentAnimateSide; out?: AgentAnimateSide }
 	| ({ op: "compound"; track?: DraftTrackRef; agent_id?: string; name: string; start: number; duration?: number; trimStart?: number }
@@ -779,6 +782,10 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				return faceFollowOp(ctx, op, result);
 			case "split-shots":
 				return splitShotsOp(ctx, op, result);
+			case "roll":
+			case "slip":
+			case "slide":
+				return fineTrimOp(ctx, op, result);
 			case "transition":
 				return transitionOp(ctx, op, result);
 			case "cut":
