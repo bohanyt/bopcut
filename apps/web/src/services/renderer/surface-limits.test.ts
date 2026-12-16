@@ -1,6 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
 import { Path2D } from "@napi-rs/canvas";
-import { buildDefaultMaskInstance, registerDefaultMasks } from "@/masks";
+import { buildDefaultMaskInstance, getMaskDefinition, registerDefaultMasks } from "@/masks";
 import { CanvasRenderer } from "./canvas-renderer";
 import { buildFrameDescriptor } from "./compositor/frame-descriptor";
 import type { TextureCanvasDrawFn } from "./compositor/types";
@@ -194,6 +194,19 @@ test("a mask with keyframes is drawn as it is at each time, and only again when 
 		// A box closed to nothing has no outline left either.
 		expect(closed.outline).toBeUndefined();
 		expect(quarter.outline).toBeString();
+	}));
+
+test("bars opened by keyframes start from nothing, not from a line", () =>
+	withSurfaces(async () => {
+		registerDefaultMasks();
+		const { body } = getMaskDefinition("cinematic-bars").renderer;
+		if (body.kind !== "fillPath") throw new Error("Expected a path");
+		const { params } = buildDefaultMaskInstance({ maskType: "cinematic-bars" });
+		const heightAt = (height: number) => {
+			const [, top, , bottom] = (body.buildPath({ resolvedParams: { ...params, height } as never, width: 400, height: 200 }) as Path2D).computeTightBounds();
+			return bottom - top;
+		};
+		expect([heightAt(0), heightAt(0.004), heightAt(0.5)].map((height) => Math.round(height * 10) / 10)).toEqual([0, 0.8, 100]);
 	}));
 
 test("an enlarged icon keeps its full raster resolution when it fits the device", () =>
