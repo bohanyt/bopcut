@@ -115,6 +115,47 @@ export function visibleVideoNodes(root: AnyBaseNode, time: number): Set<AnyBaseN
 	return result;
 }
 
+/** A video that shows, with the moment of its file (seconds) it shows at `time`, or `later` (ticks) on. */
+export type ShownVideo = { mediaId: string; file: MediaFile; seconds: number; secondsAt: (later: number) => number };
+
+export function shownVideos(root: AnyBaseNode, time: number): ShownVideo[] {
+	const result: ShownVideo[] = [];
+	visitVisibleVideos(root, time, ({ params }, at) => {
+		if (!("file" in params)) return;
+		const secondsAt = (later: number) => videoSourceSeconds(params, at - params.timeOffset + later);
+		result.push({ mediaId: params.mediaId, file: params.file, seconds: secondsAt(0), secondsAt });
+	});
+	return result;
+}
+
+/**
+ * The videos that start to show after `time` and up to `until`, in order: when (ticks of the root's time) and
+ * from which moment of their file. A clip that goes on where one that shows before it ends (a split) is left
+ * out: the same decoder plays on.
+ */
+export function startingVideos(root: AnyBaseNode, time: number, until: number): { at: number; file: MediaFile; seconds: number }[] {
+	const spans: { start: number; end: number; file: MediaFile; from: number; to: number }[] = [];
+	/** `shift`: the node's time minus the root's. */
+	function visit(node: AnyBaseNode, shift: number, from: number, to: number) {
+		if (node instanceof CompoundNode || node instanceof VideoNode || (node instanceof BlurBackgroundNode && node.params.mediaType === "video")) {
+			const { params } = node;
+			const start = Math.max(from, params.timeOffset - shift);
+			const end = Math.min(to, params.timeOffset + params.duration - shift);
+			if (end <= start || end < time || start > until) return;
+			if (node instanceof CompoundNode) return visit(node.params.content, shift - params.timeOffset + params.trimStart, start, end);
+			if ("file" in params) {
+				const secondsAt = (at: number) => videoSourceSeconds(params, at + shift - params.timeOffset);
+				spans.push({ start, end, file: params.file, from: secondsAt(start), to: secondsAt(end) });
+			}
+		}
+		for (const child of node.children) visit(child, shift, from, to);
+	}
+	visit(root, 0, -Infinity, Infinity);
+	return spans.filter(({ start, file, from }) => start > time && !spans.some((other) => other.file === file && other.end === start && Math.abs(other.to - from) < 1e-3))
+		.map(({ start, file, from }) => ({ at: start, file, seconds: from }))
+		.sort((a, b) => a.at - b.at);
+}
+
 export async function preparePreviewOriginals(
 	node: AnyBaseNode, time: number, cache: VideoCache, signal: AbortSignal, proxies: NonNullable<ResolveContext["proxies"]>,
 ) {

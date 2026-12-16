@@ -29,9 +29,13 @@ type VideoSource = {
 	cursors: VideoCursor[];
 	requests: Map<number, VideoRequest>;
 	used: Set<VideoCursor>;
+	/** Opened before a frame needs them, by the time (seconds) they start at (see `readAhead`). */
+	ahead: Map<number, AheadRead>;
 	lastPacketTime?: Promise<number | undefined>;
 	softwareTrack?: InputVideoTrack;
 };
+/** `cursor`: once the file is open. `done`: its first frame is decoded (`ready`), or it could not be. */
+type AheadRead = { cursor?: VideoCursor; ready: boolean; done: Promise<void> };
 
 /**
  * How far past the frame shown a target's key frame may be (seconds) for decoding on to the target to
@@ -43,6 +47,10 @@ const RESTART_COST = 0.1;
 const STEP_WITHOUT_KEYS = 2;
 /** Failed key frame lookups after which a cursor stops asking, and STEP_WITHOUT_KEYS decides. */
 const KEY_LOOKUP_FAILURES = 3;
+/** How far behind the time asked for (seconds) an open decoder may be to count as the one that plays there. */
+const PLAYS_ON_WITHIN = 1;
+/** Times of one frame that were computed in two ways differ by less. */
+const SAME_TIME = 1e-3;
 
 class VideoCursor {
 	private iterator: AsyncGenerator<VideoSample, void, unknown> | null = null;
@@ -84,6 +92,11 @@ class VideoCursor {
 
 	distanceFrom(time: number): number {
 		return Math.abs(time - this.currentStart);
+	}
+
+	/** Whether its frame at `time` comes from decoding on a little, as while a clip plays. */
+	playsAt(time: number, within = PLAYS_ON_WITHIN): boolean {
+		return this.iterator !== null && time >= this.currentStart - SAME_TIME && time <= this.currentStart + within;
 	}
 
 	async readAt(time: number): Promise<VideoSample | null> {
@@ -258,6 +271,79 @@ export class VideoCache {
 	private failedSources = new WeakMap<MediaFile, { error: unknown }>();
 	/** Files whose hardware decoding failed in this cache: they are decoded in software from then on. */
 	private softwareFiles = new Set<MediaFile | string>();
+	/** Files `readAhead` got no frame of. After a second one it is the device (a phone may have one decoder): none is opened ahead any more. */
+	private aheadRefused = new Set<MediaFile>();
+
+	/**
+	 * Opens these moments before a frame needs them, each with a decoder of its own, so that a cut does not
+	 * wait for one. They stay until a frame at or after their time uses them, or until a later call leaves
+	 * them out. Files that `opensAhead` is false for are passed over.
+	 */
+	readAhead(wanted: readonly { file: MediaFile; time: number }[]): void {
+		this.closeAhead((file, time) => !wanted.some((seek) => seek.file === file && seek.time === time));
+		for (const { file, time } of wanted) {
+			if (!this.opensAhead(file)) continue;
+			const source = this.getSource(file);
+			if (source.ahead.has(time)) continue;
+			const ahead: AheadRead = { ready: false, done: Promise.resolve() };
+			source.ahead.set(time, ahead);
+			ahead.done = source.track.then(async (track) => {
+				if (source.ahead.get(time) !== ahead) return;
+				ahead.cursor = new VideoCursor(track);
+				await ahead.cursor.readAt(time);
+				ahead.ready = true;
+			}).catch(() => {
+				if (!ahead.cursor) return void (source.ahead.get(time) === ahead && source.ahead.delete(time));
+				ahead.cursor.dispose();
+				// Closed while it opened, with its file or because it was left out: that says nothing about the device.
+				if (this.sources.get(file) !== source) return;
+				if (source.ahead.get(time) === ahead) source.ahead.delete(time);
+				else if (!source.cursors.includes(ahead.cursor)) return;
+				// Not marked for software: the frame itself still tries the hardware, with none but the decoders in use open.
+				this.aheadRefused.add(file);
+				this.closeAhead(() => true);
+			});
+		}
+	}
+
+	private closeAhead(which: (file: MediaFile | string, time: number) => boolean): void {
+		for (const [file, source] of this.sources) {
+			for (const [time, { cursor }] of source.ahead) {
+				if (!which(file, time)) continue;
+				source.ahead.delete(time);
+				cursor?.dispose();
+			}
+		}
+	}
+
+	/** Whether `readAhead` opens this file: not when the device has no decoder to spare, or for one decoded in software. */
+	opensAhead(file: MediaFile): boolean {
+		return this.aheadRefused.size < 2 && !this.aheadRefused.has(file) && !this.softwareFiles.has(file) && !this.failedSources.has(file);
+	}
+
+	/** Whether a frame at `time` needs no new decoder and no seek. */
+	isOpenAt(file: MediaFile, time: number): boolean {
+		const source = this.sources.get(file);
+		return !!source && (source.cursors.some((cursor) => cursor.playsAt(time)) ||
+			[...source.ahead].some(([start, { cursor, ready }]) => ready && start <= time + SAME_TIME && cursor?.playsAt(time)));
+	}
+
+	/** The decoder opened ahead for a frame at `time`, unless `playing`, the one in use that is nearest, is as near: it plays on from there. */
+	private takeAhead(source: VideoSource, time: number, playing: VideoCursor | undefined): { cursor: VideoCursor; done: Promise<void> } | null {
+		// A clip that plays past the moment the next one starts from leaves that one's decoder alone.
+		if (playing?.playsAt(time, RESTART_COST)) return null;
+		const nearest = playing?.playsAt(time) ? playing.distanceFrom(time) : Infinity;
+		let found: { start: number; cursor: VideoCursor; done: Promise<void> } | null = null;
+		for (const [start, { cursor, done }] of source.ahead) {
+			if (!cursor || start > time + SAME_TIME || time - start >= nearest) continue;
+			if (!found || start > found.start) found = { start, cursor, done };
+		}
+		if (found) {
+			source.ahead.delete(found.start);
+			source.cursors.push(found.cursor);
+		}
+		return found;
+	}
 
 	async getFrameAt({
 		getScale,
@@ -298,8 +384,7 @@ export class VideoCache {
 		for (const [file, source] of cache.sources) {
 			const previous = this.sources.get(file);
 			if (previous) {
-				for (const cursor of previous.cursors) cursor.dispose();
-				previous.input.dispose();
+				this.closeSource(previous);
 			}
 			this.sources.set(file, source);
 		}
@@ -337,13 +422,16 @@ export class VideoCache {
 					cursor = candidate;
 				}
 			}
+			const ahead = software ? null : this.takeAhead(source, time, cursor);
+			if (ahead) cursor = ahead.cursor;
 			if (!cursor) {
 				cursor = software
 					? new VideoCursor(source.softwareTrack ??= softwareVideoTrack(track), true)
 					: new VideoCursor(track);
 				source.cursors.push(cursor);
 			}
-			request = { cursor, sample: cursor.readAt(time) };
+			// A cursor reads one time after the other: the first frame of one opened ahead may still be on its way.
+			request = { cursor, sample: ahead ? ahead.done.then(() => this.sources.get(file) === source ? ahead.cursor.readAt(time) : null) : cursor.readAt(time) };
 			source.requests.set(time, request);
 			source.used.add(cursor);
 		}
@@ -400,9 +488,16 @@ export class VideoCache {
 			}
 			throw error;
 		});
-		const source: VideoSource = { input, track, cursors: [], requests: new Map(), used: new Set() };
+		const source: VideoSource = { input, track, cursors: [], requests: new Map(), used: new Set(), ahead: new Map() };
 		this.sources.set(file, source);
 		return source;
+	}
+
+	private closeSource({ cursors, ahead, input }: VideoSource): void {
+		for (const cursor of cursors) cursor.dispose();
+		for (const { cursor } of ahead.values()) cursor?.dispose();
+		ahead.clear();
+		input.dispose();
 	}
 
 	private dropCursor(source: VideoSource, cursor: VideoCursor) {
@@ -416,8 +511,7 @@ export class VideoCache {
 		const source = this.sources.get(file);
 		if (!source) return;
 		this.sources.delete(file);
-		for (const cursor of source.cursors) cursor.dispose();
-		source.input.dispose();
+		this.closeSource(source);
 	}
 
 	finishFrame(): void {
@@ -429,7 +523,7 @@ export class VideoCache {
 			source.cursors = source.cursors.filter((cursor) => source.used.has(cursor));
 			source.requests.clear();
 			source.used.clear();
-			if (!source.cursors.length) {
+			if (!source.cursors.length && !source.ahead.size) {
 				source.input.dispose();
 				this.sources.delete(file);
 			}
@@ -438,12 +532,11 @@ export class VideoCache {
 
 	/** Closes every decoder. With keepSoftwareFiles, files that needed software decoding skip the hardware try next time. */
 	clear({ keepSoftwareFiles = false }: { keepSoftwareFiles?: boolean } = {}): void {
-		for (const source of this.sources.values()) {
-			for (const cursor of source.cursors) cursor.dispose();
-			source.input.dispose();
-		}
+		for (const source of this.sources.values()) this.closeSource(source);
 		this.sources.clear();
 		this.failedSources = new WeakMap();
-		if (!keepSoftwareFiles) this.softwareFiles.clear();
+		if (keepSoftwareFiles) return;
+		this.softwareFiles.clear();
+		this.aheadRefused.clear();
 	}
 }

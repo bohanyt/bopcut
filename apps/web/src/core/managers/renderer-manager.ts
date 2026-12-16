@@ -201,16 +201,16 @@ export class RendererManager {
 		time,
 		signal,
 		quick,
-	}: {
+		preview,
+	}: Pick<Parameters<CanvasRenderer["render"]>[0], "quick" | "preview"> & {
 		renderer: CanvasRenderer;
 		node: RootNode;
 		time: number;
 		signal: AbortSignal;
-		quick?: boolean;
 	}): Promise<void> | undefined {
 		// An export owns the shared compositor until it finishes. The next preview tick can catch up.
 		if (this.exportRunning || signal.aborted) return;
-		return renderer.render({ node, time, signal, quick });
+		return renderer.render({ node, time, signal, quick, preview });
 	}
 
 	/** Checks a loaded scene before mixdown or rendering. */

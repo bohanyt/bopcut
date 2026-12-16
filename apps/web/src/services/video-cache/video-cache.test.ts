@@ -36,7 +36,7 @@ async function withVideo(
 		/** With `gop`: every frame the decoder works through, the ones from the key frame up to a seek's time too. */
 		work: number[];
 	}) => Promise<void>,
-	{ width = 3840, height = 2160, rotation = 0, seekError, hardwareError, softwareError, draw, transparent = false, gop }: {
+	{ width = 3840, height = 2160, rotation = 0, seekError, hardwareError, softwareError, draw, transparent = false, gop, hardwareDecoders = Infinity }: {
 		width?: number; height?: number; rotation?: number; seekError?: Error;
 		/** Frames from one key frame to the next: the packets say where key frames are, and a seek decodes from one. */
 		gop?: number;
@@ -44,6 +44,8 @@ async function withVideo(
 		transparent?: boolean;
 		/** Thrown by a decoder the browser picks itself, as a phone does once its hardware decoders are in use. */
 		hardwareError?: Error;
+		/** How many of those the device has: one more is refused while they are open. */
+		hardwareDecoders?: number;
 		/** Thrown by a decoder asked for software. */
 		softwareError?: Error;
 		draw?: (ctx: OffscreenCanvasRenderingContext2D, frame: TestFrame) => void;
@@ -71,6 +73,7 @@ async function withVideo(
 	const pixels = new Map<OffscreenCanvas, TestFrame>();
 	const decoders: string[] = [];
 	const work: number[] = [];
+	let hardwareOpen = 0;
 	const trackSpy = spyOn(Input.prototype, "getPrimaryVideoTrack").mockResolvedValue(track);
 	const keyAt = (index: number) => frames[Math.floor(index / gop!) * gop!];
 	const indexAt = (time: number) => Math.max(0, frames.findLastIndex((frame) => frame.timestamp <= time));
@@ -91,25 +94,32 @@ async function withVideo(
 			if (seekError) throw seekError;
 			if (hardwareError && decoder !== "prefer-software") throw hardwareError;
 			if (softwareError && decoder === "prefer-software") throw softwareError;
-			const after = frames.findIndex((frame) => frame.timestamp > start);
-			const first = after < 0 ? frames.length - 1 : Math.max(0, after - 1);
-			if (gop !== undefined) work.push(...frames.slice(frames.indexOf(keyAt(first)), first).map(({ timestamp }) => timestamp));
-			for (const frame of frames.slice(first)) {
-				decoded.push(frame.timestamp);
-				work.push(frame.timestamp);
-				const sample: VideoSample = Object.create(VideoSample.prototype, {
-					timestamp: { value: frame.timestamp },
-					duration: { value: frame.duration },
-					drawWithFit: {
-						value: (ctx: OffscreenCanvasRenderingContext2D, options: { fit: string; rotation: number }) => {
-							expect(options).toEqual({ fit: "fill", rotation });
-							draw?.(ctx, frame);
-							pixels.set(ctx.canvas, frame);
+			const hardware = decoder !== "prefer-software";
+			if (hardware && hardwareOpen >= hardwareDecoders) throw new Error("No decoder left");
+			if (hardware) hardwareOpen++;
+			try {
+				const after = frames.findIndex((frame) => frame.timestamp > start);
+				const first = after < 0 ? frames.length - 1 : Math.max(0, after - 1);
+				if (gop !== undefined) work.push(...frames.slice(frames.indexOf(keyAt(first)), first).map(({ timestamp }) => timestamp));
+				for (const frame of frames.slice(first)) {
+					decoded.push(frame.timestamp);
+					work.push(frame.timestamp);
+					const sample: VideoSample = Object.create(VideoSample.prototype, {
+						timestamp: { value: frame.timestamp },
+						duration: { value: frame.duration },
+						drawWithFit: {
+							value: (ctx: OffscreenCanvasRenderingContext2D, options: { fit: string; rotation: number }) => {
+								expect(options).toEqual({ fit: "fill", rotation });
+								draw?.(ctx, frame);
+								pixels.set(ctx.canvas, frame);
+							},
 						},
-					},
-					close: { value: () => closed.push(frame.timestamp) },
-				});
-				yield sample;
+						close: { value: () => closed.push(frame.timestamp) },
+					});
+					yield sample;
+				}
+			} finally {
+				if (hardware) hardwareOpen--;
 			}
 		},
 	);
@@ -674,3 +684,136 @@ test("two seconds of playback read on with one samples() call, across key frames
 			lookups.mockRestore();
 		}
 	}, { gop: 12 }));
+
+const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+test("a moment opened ahead waits while the clip before it plays, and plays on from there", () =>
+	withVideo(constantRate(5), async ({ file, starts, decoded, closed }) => {
+		const cache = new VideoCache();
+		const frame = async (time: number) => {
+			const { timestamp } = (await cache.getFrameAt({ file, time }))!;
+			cache.finishFrame();
+			return timestamp;
+		};
+		try {
+			await frame(0);
+			cache.readAhead([{ file, time: 3 }]);
+			await settled();
+			expect([cache.isOpenAt(file, 1 / 30), cache.isOpenAt(file, 3), cache.isOpenAt(file, 2)]).toEqual([true, true, false]);
+			// The same again keeps it; the clip that plays does not use it.
+			cache.readAhead([{ file, time: 3 }]);
+			expect(await frame(1 / 30)).toBe(1 / 30);
+			expect(await frame(3)).toBe(3);
+			expect(await frame(3 + 1 / 30)).toBe(3 + 1 / 30);
+			expect(starts).toEqual([0, 3]);
+			cache.clear();
+			await settled();
+			expect(closed.toSorted()).toEqual(decoded.toSorted());
+		} finally {
+			cache.clear();
+		}
+	}));
+
+test("a cut back to a moment just before keeps each clip on its own decoder", () =>
+	withVideo(constantRate(5), async ({ file, starts }) => {
+		const cache = new VideoCache();
+		const frame = async (time: number) => {
+			const { timestamp } = (await cache.getFrameAt({ file, time }))!;
+			cache.finishFrame();
+			return timestamp;
+		};
+		try {
+			// The clip that plays goes past the moment the next one starts from.
+			await frame(59 / 30);
+			cache.readAhead([{ file, time: 2 }]);
+			await settled();
+			expect([await frame(2), await frame(61 / 30), await frame(62 / 30)]).toEqual([2, 61 / 30, 62 / 30]);
+			expect([await frame(2), await frame(61 / 30)]).toEqual([2, 61 / 30]);
+			expect(starts).toEqual([59 / 30, 2]);
+		} finally {
+			cache.clear();
+		}
+	}));
+
+test("a frame that comes before its moment is decoded waits for it, and one that is left out is closed", () =>
+	withVideo(constantRate(5), async ({ file, starts, decoded, closed }) => {
+		const cache = new VideoCache();
+		try {
+			await cache.getFrameAt({ file, time: 0 });
+			cache.finishFrame();
+			cache.readAhead([{ file, time: 2 }, { file, time: 4 }]);
+			await Promise.resolve();
+			await Promise.resolve();
+			expect((await cache.getFrameAt({ file, time: 2 + 1 / 30 }))?.timestamp).toBe(2 + 1 / 30);
+			cache.finishFrame();
+			await settled();
+			cache.readAhead([]);
+			expect(cache.isOpenAt(file, 4)).toBe(false);
+			expect(starts).toEqual([0, 2, 4]);
+			cache.clear();
+			await settled();
+			expect(closed.toSorted()).toEqual(decoded.toSorted());
+		} finally {
+			cache.clear();
+		}
+	}));
+
+test("a file that gets no decoder ahead is not opened ahead any more, and its frame still tries the hardware first", () =>
+	withVideo(constantRate(5), async ({ file, decoders }) => {
+		const cache = new VideoCache();
+		try {
+			expect(cache.opensAhead(file)).toBe(true);
+			cache.readAhead([{ file, time: 2 }]);
+			await settled();
+			expect([cache.isOpenAt(file, 2), cache.opensAhead(file)]).toEqual([false, false]);
+			cache.readAhead([{ file, time: 2 }]);
+			expect(decoders).toEqual(["browser's choice"]);
+			expect((await cache.getFrameAt({ file, time: 2 }))?.timestamp).toBe(2);
+			expect(decoders).toEqual(["browser's choice", "browser's choice", "prefer-software"]);
+		} finally {
+			cache.clear();
+		}
+	}, { hardwareError: new Error("Decoding error") }));
+
+test("closing a file while it opens ahead says nothing about the device", () =>
+	withVideo(constantRate(5), async ({ file }) => {
+		const cache = new VideoCache();
+		try {
+			cache.readAhead([{ file, time: 2 }]);
+			await settled();
+			cache.readAhead([{ file, time: 3 }]);
+			cache.readAhead([]);
+			await settled();
+			cache.readAhead([{ file, time: 4 }]);
+			cache.clear();
+			await settled();
+			expect(cache.opensAhead(file)).toBe(true);
+		} finally {
+			cache.clear();
+		}
+	}));
+
+test("a device with one decoder: what was opened ahead makes room for the frame, and nothing is after two refusals", () =>
+	withVideo(constantRate(5), async ({ file, decoders }) => {
+		const [second, third] = [new File([], "second.webm"), new File([], "third.webm")];
+		const cache = new VideoCache();
+		try {
+			// One more than there are: the refused one closes the other too.
+			cache.readAhead([{ file, time: 2 }, { file: second, time: 1 }]);
+			await settled();
+			expect([cache.isOpenAt(file, 2), cache.opensAhead(file), cache.opensAhead(second)]).toEqual([false, true, false]);
+			expect((await cache.getFrameAt({ file: second, time: 1 }))?.timestamp).toBe(1);
+			cache.finishFrame();
+			expect(decoders).toEqual(Array(3).fill("browser's choice"));
+			cache.readAhead([{ file, time: 2 }]);
+			await settled();
+			expect([file, second, third].map((each) => cache.opensAhead(each))).toEqual([false, false, false]);
+			expect((await cache.getFrameAt({ file: second, time: 1 + 1 / 30 }))?.timestamp).toBe(1 + 1 / 30);
+			cache.clear({ keepSoftwareFiles: true });
+			expect(cache.opensAhead(third)).toBe(false);
+			cache.clear();
+			expect(cache.opensAhead(file)).toBe(true);
+		} finally {
+			cache.clear();
+		}
+	}, { hardwareDecoders: 1 }));
