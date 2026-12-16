@@ -1,6 +1,8 @@
 // What stands in the open 3D scene at a moment, for the preview: where each clip is, its outline in the
 // picture, and which one is under the pointer.
+import { modelSourceSeconds } from "@/model3d/animation-time";
 import { modelParamsAt } from "@/model3d/params-at-time";
+import type { ModelFrame } from "@/model3d/space-pick";
 import type { ParamValues } from "@/params";
 import { getVisibleElementsWithBounds } from "@/preview/element-bounds";
 import type { MediaAsset } from "@/media/types";
@@ -21,14 +23,19 @@ export type SceneObject = ElementRef & {
 	element: TimelineElement;
 	/** A card is any flat clip. A camera's place is the point it looks at; of the ground only its height counts. */
 	kind: "card" | "model" | "camera" | "light" | "ground";
-	/** Its place: what it is moved by, and turns about. */
+	/** Its clip's place. */
 	at: Vec;
+	/** The point it turns and grows about, for its handles: its place, but a model placed as in its file has its own. As far as this moves, its place does. */
+	pivot: Vec;
 	axes: Axes;
 	/** The numbers behind it, at this moment. */
 	place: Place3d & { rotate: number };
 	scale: { x: number; y: number };
-	/** A model's own turn about x, y and z (degrees). */
+	/** The numbers that make it larger about its pivot, all by the same share; none for a camera, a light or the ground. */
+	sizes: { path: string; value: number }[];
+	/** A model's own turn about x, y and z (degrees), and where those pointed before it (y up). */
 	rotation?: Vec;
+	turnsAbout?: readonly Vec[];
 	/** A card's corners from its top left one around, or a model's box; none for the others. */
 	corners: readonly Vec[];
 };
@@ -60,15 +67,15 @@ export function sceneCameraAt(tracks: SceneTracks, time: number): SceneCamera {
 
 const KINDS: Readonly<Record<string, SceneObject["kind"]>> = { [CAMERA_3D_ID]: "camera", [LIGHT_3D_ID]: "light", [GROUND_3D_ID]: "ground" };
 
-/** A model's box as long as its file is not read: what a model fitted to the frame fits in. */
-const UNREAD: readonly Vec[] = [-1, 1].flatMap((x) => [-1, 1].flatMap((y) => [-1, 1].map((z) => [x, y, z])));
+/** A model as long as its file is not read: what one fitted to the frame fits in. */
+const UNREAD: ModelFrame = { corners: [-1, 1].flatMap((x) => [-1, 1].flatMap((y) => [-1, 1].map((z) => [x, y, z]))), origin: [0, 0, 0], axes: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] };
 
 /** The clips shown at a moment, from the bottom track up. */
-export function sceneObjects({ tracks, time, sight, mediaAssets, isModel, modelCorners }: {
+export function sceneObjects({ tracks, time, sight, mediaAssets, isModel, modelFrame }: {
 	tracks: SceneTracks; time: number; sight: Sight; mediaAssets: MediaAsset[];
 	isModel: (mediaId: string) => boolean;
-	/** The corners of a model's box as these settings turn it, in its own units (y up); undefined while it is not read. */
-	modelCorners?: (mediaId: string, params: ParamValues) => readonly Vec[] | undefined;
+	/** Where a model is around its clip's place with these settings (see modelFrame); undefined while it is not read. */
+	modelFrame?: (mediaId: string, params: ParamValues, seconds: number) => ModelFrame | undefined;
 }): SceneObject[] {
 	const { camera, canvas } = sight;
 	const flat = new Map(getVisibleElementsWithBounds({ tracks, currentTime: time, canvasSize: canvas, mediaAssets, includeCompound: true }).map(({ elementId, bounds }) => [elementId, bounds]));
@@ -85,7 +92,8 @@ export function sceneObjects({ tracks, time, sight, mediaAssets, isModel, modelC
 		const at = [position.x, position.y, place.z];
 		const axes = cardAxes(kind === "card" ? place : { ...place, rotateX: 0, rotateY: 0, faceCamera: false }, camera);
 		const corner = (x: number, y: number, z = 0) => along(along(along(at, axes.right, x), axes.down, y), axes.toward, z);
-		const object: SceneObject = { trackId: track.id, elementId: element.id, element, kind, at, axes, place, scale: { x: scaleX, y: scaleY }, corners: [] };
+		const object: SceneObject = { trackId: track.id, elementId: element.id, element, kind, at, pivot: at, axes, place, scale: { x: scaleX, y: scaleY }, sizes: [], corners: [] };
+		if (kind === "card" || kind === "model") object.sizes = [{ path: "transform.scaleX", value: scaleX }, { path: "transform.scaleY", value: scaleY }];
 		if (kind === "card" && bounds) {
 			// The flat canvas turns the middle of its picture about its position: text is not in the middle of its own.
 			const [dx, dy] = [bounds.cx - canvas.width / 2 - position.x, bounds.cy - canvas.height / 2 - position.y];
@@ -96,9 +104,14 @@ export function sceneObjects({ tracks, time, sight, mediaAssets, isModel, modelC
 		if (kind === "model" && element.type === "image") {
 			const now = modelParamsAt({ params, animations, localTime });
 			const size = (now.modelPlacement === "file" ? 1 : fittedModelScale(canvas)) / unitsPerPixel(canvas.height);
-			const own = modelCorners?.(element.mediaId, now) ?? UNREAD;
+			const own = modelFrame?.(element.mediaId, now, modelSourceSeconds(localTime, element.trimStart)) ?? UNREAD;
+			const there = ([x, y, z]: Vec) => corner(x * scaleX * size, -y * scaleY * size, z * Math.sqrt(Math.abs(scaleX * scaleY)) * size);
 			object.rotation = ["rotationX", "rotationY", "rotationZ"].map((key) => Number(now[key] ?? 0));
-			object.corners = own.map(([x, y, z]) => corner(x * scaleX * size, -y * scaleY * size, z * Math.sqrt(Math.abs(scaleX * scaleY)) * size));
+			object.turnsAbout = own.axes;
+			object.pivot = there(own.origin);
+			// Its clip's scale makes it larger about the clip's place, which may be far from it.
+			if (now.modelPlacement === "file") object.sizes = [{ path: "modelScale", value: Number(now.modelScale ?? 1) }];
+			object.corners = own.corners.map(there);
 		}
 		return [object];
 	})));

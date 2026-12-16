@@ -45,7 +45,7 @@ export type Turn = { path: string; value: number; axis: Vec };
  * The turns of a card or a model, each about the axis that its number turns it about as it stands: a drag of one
  * changes one number, so it makes one keyframe. A card that faces the camera only turns in the picture.
  */
-export function turnsOf({ kind, place, axes, rotation, scale }: SceneObject): Turn[] {
+export function turnsOf({ kind, place, axes, rotation, turnsAbout, scale }: SceneObject): Turn[] {
 	if (kind === "card") {
 		const own = { path: "transform.rotate", value: place.rotate, axis: axes.toward };
 		if (place.faceCamera) return [own];
@@ -55,18 +55,18 @@ export function turnsOf({ kind, place, axes, rotation, scale }: SceneObject): Tu
 			own,
 		];
 	}
-	if (kind !== "model" || !rotation) return [];
-	const [x, y, z] = rotation;
+	if (kind !== "model" || !rotation || !turnsAbout) return [];
+	const [x, y] = rotation;
 	// A model turns in its file's directions (y up), x last; a mirrored one the other way around.
 	const mirror = [Math.sign(scale.x) || 1, Math.sign(scale.y) || 1, 1];
 	const way = mirror[0] * mirror[1];
-	const about = (axis: Vec, times: number) => turned(axis.map((value, i) => value * mirror[i] * way * times), { rotate: place.rotate, rotateX: 0, rotateY: 0 });
-	const tipped = (axis: Vec) => turned(axis, { rotate: 0, rotateX: -x, rotateY: 0 });
-	return [
-		{ path: "rotationX", value: x, axis: about([1, 0, 0], -1) },
-		{ path: "rotationY", value: y, axis: about(tipped([0, 1, 0]), 1) },
-		{ path: "rotationZ", value: z, axis: about(tipped(turned([0, 0, 1], { rotate: 0, rotateX: 0, rotateY: y })), -1) },
-	];
+	const [sx, cx, sy, cy] = [x, y].flatMap((degrees) => [Math.sin((degrees * Math.PI) / 180), Math.cos((degrees * Math.PI) / 180)]);
+	// Each in the model's own directions (y up): y is tipped by the turn about x, and z by both.
+	const own: Vec[] = [[1, 0, 0], [0, cx, sx], [sy, -sx * cy, cx * cy]];
+	return ["rotationX", "rotationY", "rotationZ"].map((path, i) => {
+		const [right, up, toward] = own[i].reduce<Vec>((sum, value, j) => along(sum, turnsAbout[j], value), [0, 0, 0]);
+		return { path, value: rotation[i], axis: turned([-right, up, -toward].map((value, j) => value * mirror[j] * way), { rotate: place.rotate, rotateX: 0, rotateY: 0 }) };
+	});
 }
 
 /** Two directions square to an axis and each other: from the first to the second is a quarter turn, clockwise as seen along the axis. */

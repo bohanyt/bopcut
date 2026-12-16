@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { Bone, BoxGeometry, BufferGeometry, Float32BufferAttribute, Group, Line, LineBasicMaterial, Mesh, MeshStandardMaterial, Skeleton, SkinnedMesh, Uint16BufferAttribute, Vector3 } from "three";
+import { AnimationClip, Bone, BoxGeometry, BufferGeometry, Float32BufferAttribute, Group, Line, LineBasicMaterial, Mesh, MeshStandardMaterial, Skeleton, SkinnedMesh, Uint16BufferAttribute, Vector3, VectorKeyframeTrack } from "three";
 import { unitsPerPixel } from "@/space3d/units";
 import { prepareModel } from "./render";
-import { modelBoxCorners, modelDistance } from "./space-pick";
+import { modelDistance, modelFrame } from "./space-pick";
 import { model3dState } from "./state";
 
 /** Two posts with a gap between them, 4 wide and 1 high and deep in all. */
@@ -67,9 +67,26 @@ describe("a model under the pointer", () => {
 	});
 
 	test("has a box that turns with it", () => {
-		const size = (params = {}) => { const corners = modelBoxCorners(gate(), params)!; return [0, 1, 2].map((i) => Math.max(...corners.map((corner) => corner[i])) - Math.min(...corners.map((corner) => corner[i]))); };
+		const size = (params = {}) => { const { corners } = modelFrame(gate(), params)!; return [0, 1, 2].map((i) => Math.max(...corners.map((corner) => corner[i])) - Math.min(...corners.map((corner) => corner[i]))); };
 		expect(size().map((value) => Math.round(value * 1e6) / 1e6)).toEqual([2, 0.5, 0.5]);
 		expect(size({ rotationY: 90, modelScale: 2 }).map((value) => Math.round(value * 1e6) / 1e6)).toEqual([1, 1, 4]);
 		expect(size({ modelPlacement: "file" }).map((value) => Math.round(value * 1e6) / 1e6)).toEqual([4, 1, 1]);
+	});
+
+	test("placed as in its file, turns about its own node there, in the directions that has", () => {
+		const root = new Group();
+		const post = new Mesh(new BoxGeometry(1, 2, 1), new MeshStandardMaterial());
+		post.name = "post";
+		post.position.set(5, 1, -3);
+		post.rotation.y = Math.PI / 2;
+		root.add(post);
+		const model = prepareModel(root, [new AnimationClip("slide", 2, [new VectorKeyframeTrack("post.position", [0, 2], [5, 1, -3, 9, 1, -3])])]);
+		const round = (values: number[]) => values.map((value) => Math.round(value * 1e6) / 1e6 + 0);
+		const turned = { modelPlacement: "file", rotationX: 30, rotationY: 40, modelScale: 2 };
+		const { origin, axes } = modelFrame(model, turned)!;
+		expect([round(origin), axes.map(round)]).toEqual([[5, 1, -3], [[0, 0, -1], [0, 1, 0], [1, 0, 0]]]);
+		expect(round(modelFrame(model, { ...turned, modelAnimation: "play" }, 1)!.origin)).toEqual([7, 1, -3]);
+		// Fitted to the frame it turns about its middle.
+		expect(modelFrame(model, { rotationY: 40 })).toMatchObject({ origin: [0, 0, 0], axes: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] });
 	});
 });

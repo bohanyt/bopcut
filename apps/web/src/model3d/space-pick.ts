@@ -6,16 +6,34 @@ import { modelCopy, poseModel, type PreparedModel } from "./render";
 import { type SpaceModelObject, type SpaceScene, standModel } from "./space";
 import { model3dState } from "./state";
 
-/** The corners of the box around a model at rest, turned and scaled by its settings, in its own units (y up). */
-export function modelBoxCorners(model: PreparedModel, params: ParamValues): number[][] | undefined {
+/** Where a model is around its clip's place, in its own units (y up). */
+export type ModelFrame = {
+	/** The corners of the box around it at rest, as its settings turn and scale it. */
+	corners: number[][];
+	/** The point those settings turn and scale it about: its middle, or placed as in its file, where that has its top node. */
+	origin: number[];
+	/** The directions they turn it about, before they do: its x, y and z. */
+	axes: number[][];
+};
+
+/** A model's frame with these settings, this far into its animation (see animation-time); undefined when it has no size. */
+export function modelFrame(model: PreparedModel, params: ParamValues, seconds = 0): ModelFrame | undefined {
 	const { min, max } = model.rest.box;
 	if (model.rest.box.isEmpty()) return undefined;
+	const state = model3dState(params);
 	// Not in a scene now: its place there is the clip's.
-	poseModel(model, model3dState(params));
+	poseModel(model, state, seconds);
 	const { node } = model.fileNode;
 	node.updateWorldMatrix(true, false);
 	const point = new THREE.Vector3();
-	return [min.x, max.x].flatMap((x) => [min.y, max.y].flatMap((y) => [min.z, max.z].map((z) => point.set(x, y, z).applyMatrix4(node.matrixWorld).toArray())));
+	const corners = [min.x, max.x].flatMap((x) => [min.y, max.y].flatMap((y) => [min.z, max.z].map((z) => point.set(x, y, z).applyMatrix4(node.matrixWorld).toArray())));
+	const file = state.placement === "file";
+	const unturned = new THREE.Quaternion();
+	if (file) node.getWorldQuaternion(unturned).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(...state.rotation)).invert());
+	return {
+		corners, origin: file ? point.setFromMatrixPosition(node.matrixWorld).toArray() : [0, 0, 0],
+		axes: [0, 1, 2].map((i) => point.set(0, 0, 0).setComponent(i, 1).applyQuaternion(unturned).toArray()),
+	};
 }
 
 /** How far next to a line or a point of a model still counts as on it, in canvas pixels. */

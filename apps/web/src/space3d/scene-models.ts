@@ -1,7 +1,7 @@
 import { isModelFile } from "@/media/media-utils";
 import type { MediaAsset } from "@/media/types";
 import { modelSourceSeconds } from "@/model3d/animation-time";
-import { loadedModelCorners, loadedModelDistance } from "@/model3d/graphics";
+import { loadedModelDistance, loadedModelFrame } from "@/model3d/graphics";
 import { modelParamsAt } from "@/model3d/params-at-time";
 import { model3dState } from "@/model3d/state";
 import type { ParamValues } from "@/params";
@@ -15,7 +15,7 @@ export function sceneModels(mediaAssets: MediaAsset[], canvas: Sight["canvas"], 
 		mediaAssets,
 		time,
 		isModel: (mediaId: string) => files.has(mediaId),
-		modelCorners: (mediaId: string, params: ParamValues): readonly Vec[] | undefined => loadedModelCorners({ id: mediaId, file: files.get(mediaId), params }),
+		modelFrame: (mediaId: string, params: ParamValues, seconds: number) => loadedModelFrame({ id: mediaId, file: files.get(mediaId), params, seconds }),
 		hitModel: ({ element, at: [x, y], place, scale }: SceneObject, ray: { from: Vec; toward: Vec }): number | null | undefined => {
 			if (element.type !== "image") return null;
 			const { mediaId: id, params, animations, startTime, trimStart } = element;

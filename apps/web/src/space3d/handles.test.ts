@@ -175,6 +175,22 @@ describe("dragging", () => {
 		}
 	});
 
+	test("a model placed as in its file has its handles at its own point, and turns about its own directions there", () => {
+		// The node is stored a quarter turn about y around, 2 units to the right and 1 up.
+		const stored = new Matrix4().makeRotationY(radians(90)).setPosition(2, 1, 0);
+		const frame = { corners: [[2, 1, 0]], origin: [2, 1, 0], axes: [[0, 0, -1], [0, 1, 0], [1, 0, 0]] };
+		const own = { rotationX: 30, rotationY: -50, rotationZ: 70 };
+		const at = (params: typeof own) => sceneObjects({ tracks: tracksOf(model("robot", { ...params, modelPlacement: "file", modelScale: 3, "transform.positionX": 100 })), time: t(1), sight: look(), mediaAssets: [], isModel: () => true, modelFrame: () => frame })[0];
+		const robot = at(own);
+		near(robot.pivot, [100 + 2 / pixel, -1 / pixel, 0]);
+		expect([robot.at, robot.sizes]).toEqual([[100, 0, 0], [{ path: "modelScale", value: 3 }]]);
+		const to = (params: typeof own, way: Vec) => {
+			const there = new Vector3(way[0], way[1], way[2]).applyMatrix4(new Matrix4().makeRotationFromEuler(new Euler(radians(params.rotationX), radians(params.rotationY), radians(params.rotationZ)))).transformDirection(stored);
+			return [there.x, -there.y, there.z];
+		};
+		for (const { path, value, axis } of turnsOf(robot)) for (const way of ways) near(spin(axis, 12)(to(own, way)), to({ ...own, [path]: value + 12 }, way), 1e-6);
+	});
+
 	for (const [name, sight] of sights) test(`a ring turns by as much as the pointer goes along it, with ${name}`, () => {
 		const at = [40, 20, 0];
 		const radius = sizeFor(sight, at, 90);

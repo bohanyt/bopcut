@@ -77,10 +77,10 @@ export function loadModelTools(): Promise<ModelTools> {
 export const loadedModelTools = (): ModelTools | undefined => tools;
 
 type Loaded = { id: string; file: MediaFile | undefined };
-/** The corners of a model's box as its settings turn it, in its own units (y up), if the model is loaded (see loadedGroundHeight). */
-export function loadedModelCorners({ id, file, params }: Loaded & { params: ParamValues }): number[][] | undefined {
+/** Where a model is around its clip's place (see modelFrame), if the model is loaded (see loadedGroundHeight). */
+export function loadedModelFrame({ id, file, params, seconds }: Loaded & { params: ParamValues; seconds: number }) {
 	const model = file && tools?.cachedModel(id, file);
-	return model ? tools!.modelBoxCorners(model, params) : undefined;
+	return model ? tools!.modelFrame(model, params, seconds) : undefined;
 }
 
 /** How far along a line of a 3D scene it meets a loaded model (see modelDistance); undefined if it is not loaded. */
