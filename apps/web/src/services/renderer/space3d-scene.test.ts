@@ -8,6 +8,7 @@ import { CAMERA_3D_ID, START_CAMERA } from "@/space3d/camera";
 import { GROUND_3D_ID, LIGHT_3D_ID, lightsOf } from "@/space3d/lights";
 import { releaseSpacePictures } from "@/space3d/pictures";
 import type { ParamValues } from "@/params";
+import { unitsPerPixel } from "@/space3d/units";
 import type { SceneTracks, TScene, TimelineElement } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { CanvasRenderer } from "./canvas-renderer";
@@ -284,8 +285,8 @@ describe("motion blur in a 3D scene", () => {
 	});
 
 	test("one that is past the camera right after the frame starts is drawn at as many moments as can be", async () => {
-		const { distance } = START_CAMERA;
-		await draw(build([moving(sticker("a"), { "transform.positionZ": linear(distance - 1e6, distance + 1e6) })]), half - second / 1200);
+		const there = START_CAMERA.distance / unitsPerPixel(canvasSize.height) - 100;
+		await draw(build([moving(sticker("a"), { "transform.positionZ": linear(there - 1e6, there + 1e6) })]), half);
 		expect(averaged).toEqual([32]);
 	});
 
