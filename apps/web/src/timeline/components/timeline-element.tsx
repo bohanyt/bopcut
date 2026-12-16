@@ -152,6 +152,7 @@ import { type TakeWordsStatus, useTakeWordsStatus } from "@/recording/take-words
 import { useFacePick } from "@/reframe/components/face-pick";
 import { canFollowFace } from "@/reframe/apply-face-follow";
 import { canHaveTransition, TransitionMenu } from "./transition-menu";
+import { ClipFineTrimMenu } from "./fine-trim-tools";
 import { isCompoundScene } from "@/timeline/compound";
 import { canReplaceSubtitles, ReplaceSubtitlesMenuItem } from "@/subtitles/components/replace-subtitles-menu-item";
 import { RechunkCaptionsMenu } from "@/subtitles/components/rechunk-captions-menu";
@@ -860,6 +861,7 @@ function TimelineElementMenu({
 							{t("timeline.slowDownHere")}
 						</ActionMenuItem>
 					),
+					!isTransitionPart(element) && <ClipFineTrimMenu key="fine-trim" element={element} disabled={locked} />,
 					// Cut and Copy: with a mouse only, or on a phone, Ctrl+X is not there.
 					<ActionMenuItem key="cut" action="cut-selected" icon={<HugeiconsIcon icon={ClipboardIcon} />}>
 						{t("common.cut")}
@@ -1373,6 +1375,8 @@ export function ResizeHandle({
 			className={cn(
 				// Wider for a finger, and it trims instead of panning the timeline.
 				"pointer-events-auto absolute top-0 w-2 touch-none pointer-coarse:w-5",
+				// With Roll, Slip or Slide on, a press anywhere on the clip is the tool's.
+				"group-data-[fine-trim-tool]/tracks:hidden",
 				isLeft ? "-left-1 cursor-w-resize pointer-coarse:-left-2.5" : "-right-1 cursor-e-resize pointer-coarse:-right-2.5",
 			)}
 			style={{ height: `${height}px` }}
@@ -1436,7 +1440,7 @@ export function EdgeTrimZone({ side, element, height, onResizeStart, onElementCl
 			aria-hidden="true"
 			data-edge-trim={side}
 			// A pen or finger trims too, as on the selected clip's handle, instead of panning the timeline.
-			className={cn("pointer-events-auto absolute top-0 w-2 touch-none", isLeft ? "left-0 cursor-w-resize" : "right-0 cursor-e-resize")}
+			className={cn("pointer-events-auto absolute top-0 w-2 touch-none group-data-[fine-trim-tool]/tracks:hidden", isLeft ? "left-0 cursor-w-resize" : "right-0 cursor-e-resize")}
 			style={{ height: `${height}px` }}
 			onPointerDown={(event) => { if (event.pointerType !== "mouse") onResizeStart({ event, element, side }); }}
 			onMouseDown={(event) => {

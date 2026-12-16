@@ -54,6 +54,11 @@ export function findTimelineFocusTarget({
 const ROW = "[data-timeline-track-id]";
 const CLIP = "[data-timeline-element-id]";
 const BUTTON = 'button:not([disabled]):not([tabindex="-1"])';
+/** The cuts beside a selected clip: they come after its own buttons, though they are drawn over the row. */
+const cutsOf = (row: Element | null | undefined, elementId: string | undefined) =>
+	row && elementId
+		? Array.from(row.querySelectorAll<HTMLButtonElement>(`[data-cut-owner="${CSS.escape(elementId)}"]`)).filter((cut) => cut.matches(BUTTON))
+		: [];
 
 export function useTimelineKeyboard(
 	tracks: readonly TimelineTrack[],
@@ -103,7 +108,7 @@ export function useTimelineKeyboard(
 			? clip.querySelectorAll<HTMLButtonElement>(BUTTON)
 			: undefined;
 		const button = destination.elementId
-			? buttons?.[direction === 1 ? 0 : buttons.length - 1]
+			? (direction === -1 && cutsOf(row, destination.elementId).at(-1)) || buttons?.[direction === 1 ? 0 : buttons.length - 1]
 			: row?.querySelector<HTMLButtonElement>("[data-timeline-track-button]");
 		if (!button) return false;
 		button.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -143,14 +148,27 @@ export function useTimelineKeyboard(
 					!target.matches(BUTTON)
 				)
 					return;
-				const trackId =
-					target.closest<HTMLElement>(ROW)?.dataset.timelineTrackId;
+				const row = target.closest<HTMLElement>(ROW);
+				const trackId = row?.dataset.timelineTrackId;
 				if (!trackId) return;
-				const clip = target.closest<HTMLElement>(CLIP);
 				const direction = event.shiftKey ? -1 : 1;
-				const buttons = clip?.querySelectorAll(BUTTON);
+				const owner = target.dataset.cutOwner;
+				const clip = owner
+					? row.querySelector<HTMLElement>(`[data-timeline-element-id="${CSS.escape(owner)}"]`)
+					: target.closest<HTMLElement>(CLIP);
+				const buttons = clip?.querySelectorAll<HTMLButtonElement>(BUTTON);
+				// From a clip's last button to its cuts, along them, and back.
+				const cuts = cutsOf(row, clip?.dataset.timelineElementId);
+				const stops = [...(buttons ?? []), ...cuts];
+				const next = stops[stops.indexOf(target) + direction];
+				if (next && (owner || cuts.includes(next))) {
+					event.preventDefault();
+					next.focus();
+					return;
+				}
 				if (
 					buttons &&
+					!owner &&
 					target !== buttons[direction === 1 ? buttons.length - 1 : 0]
 				)
 					return;

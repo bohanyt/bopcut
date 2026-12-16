@@ -62,6 +62,8 @@ import { useGraphEditorController } from "./graph-editor/use-controller";
 import { ScriptToggle, VoiceOverControl } from "@/recording/voice-over-control";
 import { ClipToolStrip } from "@/editing/components/quick-tools";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useFineTrimStore } from "@/timeline/fine-trim-store";
+import { FINE_TRIM_TOOLS, FineTrimIcon, FineTrimToolItem } from "./fine-trim-tools";
 
 export function TimelineToolbar({
 	zoomLevel,
@@ -233,6 +235,8 @@ function ToolbarLeftSection() {
 						/>
 					</>
 				)}
+
+				<FineTrimMenu />
 
 				<ToolbarButton
 					icon={<HugeiconsIcon icon={Copy01Icon} />}
@@ -408,6 +412,25 @@ function SplitMenuItem({ action, icon, label, disabled }: {
 			{label}
 			{shortcut ? <DropdownMenuShortcut>{shortcut}</DropdownMenuShortcut> : null}
 		</DropdownMenuItem>
+	);
+}
+
+/** Roll, Slip and Slide, behind one button: it shows the tool that is on. */
+function FineTrimMenu() {
+	const { t } = useI18n();
+	const tool = useFineTrimStore((state) => state.tool);
+	return (
+		<DropdownMenu modal={false}>
+			<ToolbarButton
+				icon={<FineTrimIcon kind={tool ?? "roll"} />}
+				isActive={tool !== null}
+				tooltip={t("fineTrim.menu")}
+				buttonWrapper={(button) => <DropdownMenuTrigger asChild data-fine-trim-menu>{button}</DropdownMenuTrigger>}
+			/>
+			<DropdownMenuContent align="start" className="w-80 max-w-[calc(100vw-1rem)]">
+				{FINE_TRIM_TOOLS.map((entry) => <FineTrimToolItem key={entry.action} entry={entry} />)}
+			</DropdownMenuContent>
+		</DropdownMenu>
 	);
 }
 
