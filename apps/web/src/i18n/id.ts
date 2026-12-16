@@ -2178,6 +2178,7 @@ export const id = {
 	"agentToast.applied": "Draf agen diterapkan: {name}",
 	"agentToast.exporting": "Mengekspor video untuk agen",
 	"agentToast.exportWait": "Tombol ekspor dapat digunakan lagi setelah proses selesai",
+	"agentToast.finishing": "AI sedang menyelesaikan editan di proyek ini. Hasilnya muncul sebentar lagi.",
 	"agentToast.noProject": "Tidak ada proyek yang terbuka saat draf masuk antrean",
 	"agentToast.assetsFailed": "Aset untuk {count} operasi gagal dimuat. Lihat draft-result.json untuk detailnya.",
 	"agentToast.noScene": "Tidak ada scene yang terbuka",

@@ -40,6 +40,9 @@ type SaveHost = {
 	discardConflict(session: SaveSession, canDiscard: () => boolean): Promise<void>;
 };
 
+/** See SaveManager.storedCopy. */
+export type StoredCopy = { session: SaveSession; revision: string };
+
 const errorToastId = (projectId: string) => `project-save-error:${projectId}`;
 
 /**
@@ -107,6 +110,11 @@ export class SaveSession {
 	/** Some edit is not on disk yet (also while it is being written). */
 	isDirty(): boolean {
 		return this.revision > this.savedRevision;
+	}
+
+	/** As isDirty, for the timeline and settings only: not where the person looks (its own small record). */
+	hasUnsavedContent(): boolean {
+		return this.contentRevision > this.savedContentRevision;
 	}
 
 	isLoading(): boolean {
@@ -571,6 +579,35 @@ export class SaveManager {
 		} finally {
 			this.applyingStored = was;
 		}
+	}
+
+	/** The copy on disk the open project was read from or last saved as, to say later whether it changed (see readAgain). */
+	storedCopy(projectId: string): StoredCopy | null {
+		const session = this.current;
+		return session?.projectId === projectId && session.storageRevision.value ? { session, revision: session.storageRevision.value } : null;
+	}
+
+	/**
+	 * The project on disk was `revision` after this tab had `had`: a draft was saved without this tab. It is
+	 * read again when nothing happened here meanwhile (nor does now: a drag). Edits made here are kept
+	 * instead: their save asks the person which copy to keep.
+	 */
+	async readAgain({ had, revision }: { had: StoredCopy; revision: string }): Promise<boolean> {
+		const { session } = had;
+		const untouched = () => this.current === session && !session.hasUnsavedContent() && session.lastError === null &&
+			!this.editor.timeline.isPreviewActive() && !isTimelineGestureActive() &&
+			// A timeline saved from here has a revision of its own (a saved view does not, and changes nothing).
+			session.storageRevision.value === had.revision;
+		// Moving the view while the project is read stops that read (as an edit would): it is read again.
+		for (let attempt = 1; revision !== had.revision && untouched(); attempt++) {
+			try {
+				await this.host.discardConflict(session, untouched);
+				return true;
+			} catch (error) {
+				if (attempt === 3) throw error;
+			}
+		}
+		return false;
 	}
 
 	start(): void {

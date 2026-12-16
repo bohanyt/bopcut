@@ -2175,6 +2175,7 @@ export const en = {
 	"agentToast.applied": "Agent draft applied: {name}",
 	"agentToast.exporting": "Exporting a video for the agent",
 	"agentToast.exportWait": "The export button waits until it is done",
+	"agentToast.finishing": "AI is finishing an edit in this project. It shows here in a moment.",
 	"agentToast.noProject": "No project was open when the draft was queued",
 	"agentToast.assetsFailed": "Assets for {count} operations failed to load. See draft-result.json for details.",
 	"agentToast.noScene": "No scene is open",

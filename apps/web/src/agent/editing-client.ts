@@ -10,7 +10,9 @@
 // done in that moment in a tab that turns out not to edit is dropped, not saved over the other tab.
 import type { EditorCore } from "@/core";
 import { useOpenTabs } from "./open-tabs";
-import { onTabStreamMessage } from "./tab-stream";
+import { onTabStream, onTabStreamMessage } from "./tab-stream";
+import { toast } from "sonner";
+import { getBrowserTranslator } from "@/i18n/browser";
 
 export type EditingMode = "editor" | "viewer" | "agent";
 
@@ -23,7 +25,7 @@ type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 let ownTab: string | null = null;
 
 /** The hidden editor that applies drafts while no tab is open: it never holds a project and is never held off. */
-const isAgentPage = () =>
+export const isAgentPage = () =>
 	typeof window !== "undefined" && typeof window.location?.search === "string" &&
 	new URLSearchParams(window.location.search).get("as") === "agent";
 
@@ -54,6 +56,33 @@ export function startEditingTab({ editor, streamTab, fetchImpl = pageFetch, agen
 		if (activeId() === projectId && useOpenTabs.getState().viewOnly !== projectId) showOnly(projectId);
 	};
 
+	/**
+	 * Asks who edits the project. A hidden editor that has it finishes its draft first and closes: then
+	 * the saved project is newer than the one this tab read, and it is read again.
+	 */
+	const ask = async (id: string): Promise<void> => {
+		const working = `agent-working:${id}`;
+		try {
+			for (let again = false; ; again = true) {
+				const had = editor.save.storedCopy(id);
+				const res = await fetchImpl(`/api/agent/editing?projectId=${encodeURIComponent(id)}${again ? "&again=1" : ""}`);
+				const body = (res.ok ? await res.json() : null) as { editor?: unknown; agentWorking?: unknown; revision?: unknown } | null;
+				heldBy({ projectId: id, editingTab: body?.editor });
+				if (activeId() !== id) return;
+				if (body?.agentWorking === true) {
+					toast.loading(getBrowserTranslator()("agentToast.finishing"), { id: working, duration: Number.POSITIVE_INFINITY });
+					continue;
+				}
+				if (had && typeof body?.revision === "string") await editor.save.readAgain({ had, revision: body.revision });
+				return;
+			}
+		} catch (error) {
+			console.warn("Could not ask who edits the project:", error);
+		} finally {
+			toast.dismiss(working);
+		}
+	};
+
 	/** The project whose editing tab was asked for as it opened. */
 	let asked: string | null = null;
 	const onProject = () => {
@@ -66,10 +95,7 @@ export function startEditingTab({ editor, streamTab, fetchImpl = pageFetch, agen
 		if (!id || agentPage) return;
 		// The stream says who edits a moment after the project opens; this says it at once, so the dialog
 		// is there before the person starts editing.
-		fetchImpl(`/api/agent/editing?projectId=${encodeURIComponent(id)}`)
-			.then((res) => res.ok ? res.json() : null)
-			.then((body: { editor?: unknown } | null) => heldBy({ projectId: id, editingTab: body?.editor }))
-			.catch(() => {});
+		void ask(id);
 	};
 	const offProject = editor.project.subscribe(onProject);
 	onProject();
@@ -93,6 +119,17 @@ export function startEditingTab({ editor, streamTab, fetchImpl = pageFetch, agen
 		}
 		await post({ fetchImpl, body: { action: "released", projectId, tab: streamTab } }).catch(() => {});
 	};
+	// While the stream was gone (a phone put the tab aside) the project counted as closed, so a draft may
+	// have been applied without this tab.
+	let lost: string | null = null;
+	const offReconnect = agentPage ? () => {} : onTabStream((stream) => {
+		const id = activeId();
+		if (!stream) lost = id;
+		else if (lost !== null && lost === stream.projectId && lost === id) {
+			lost = null;
+			void ask(id);
+		}
+	});
 	const offStream = agentPage ? () => {} : onTabStreamMessage((projectId, event) => {
 		if (event === "release") void release(projectId);
 	});
@@ -112,6 +149,7 @@ export function startEditingTab({ editor, streamTab, fetchImpl = pageFetch, agen
 		stop: () => {
 			offProject();
 			offStream();
+			offReconnect();
 			if (ownTab === streamTab) ownTab = null;
 		},
 	};

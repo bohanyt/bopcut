@@ -2552,6 +2552,41 @@ describe("the open project changed elsewhere", () => {
 		return { editor, attempts };
 	}
 
+	/** `p` as a draft applied by another editor left it on disk, at revision "renamed". */
+	const stored = () => stub({ loadProject: async () => ({ project: { ...project("p", new Date(0)), metadata: { ...project("p", new Date(0)).metadata, name: "From a draft" } }, storageRevision: "renamed" }) });
+
+	test("a copy saved without this tab is read again, and the next save goes on from it", async () => {
+		const { editor, attempts } = await open();
+		const had = editor.save.storedCopy("p")!;
+		expect(had.revision).toBe("first");
+		expect(editor.save.storedCopy("other")).toBeNull();
+		// Where the person looks is saved on its own: it is no edit of the timeline.
+		editor.save.markNavigationDirty();
+		stored();
+		// The very copy this tab has: nothing to read.
+		expect(await editor.save.readAgain({ had, revision: "first" })).toBe(false);
+		expect(editor.project.getActive().metadata.name).toBe("p");
+		expect(await editor.save.readAgain({ had, revision: "renamed" })).toBe(true);
+		expect(editor.project.getActive().metadata.name).toBe("From a draft");
+		// What it had before says nothing about the copy it has now.
+		expect(await editor.save.readAgain({ had, revision: "later" })).toBe(false);
+		edit(editor, "after the draft");
+		expect(await editor.save.flush()).toBe(true);
+		expect(attempts).toEqual([{ revision: "renamed", name: "From a draft", main: "after the draft" }]);
+	});
+
+	test("edits made here, or a drag, keep this tab's copy", async () => {
+		const { editor } = await open();
+		const had = editor.save.storedCopy("p")!;
+		stored();
+		const end = beginTimelineGesture();
+		expect(await editor.save.readAgain({ had, revision: "renamed" })).toBe(false);
+		end();
+		edit(editor, "mine");
+		expect(await editor.save.readAgain({ had, revision: "renamed" })).toBe(false);
+		expect(mainName(editor.project.snapshotActive()!)).toBe("mine");
+	});
+
 	test("a rename of the copy this tab saved shows here, and the next save goes on from the renamed copy", async () => {
 		const { editor, attempts } = await open();
 		editor.project.renamedElsewhere({ id: "p", name: "Renamed", was: "p", revision: "renamed", previous: "first", nameOnly: true });

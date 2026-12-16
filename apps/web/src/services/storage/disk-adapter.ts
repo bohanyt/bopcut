@@ -1,6 +1,7 @@
 import { recordMediaFileVersion } from "./media-file-version";
 import { syncSaveHook } from "@/sync/save-hook";
 import { claimKeepalive } from "@/utils/keepalive";
+import { PROJECT_SAVE_CONFLICT } from "./save-conflict";
 import type { SerializedProject, MediaAssetData, ProjectNavigation, ProjectSummary, ProjectVersion, VersionKind } from "./types";
 
 const base = "/api/storage/projects";
@@ -43,7 +44,6 @@ export function putWithProgress(url: string, headers: Record<string, string>, bo
 
 /** Error of a project read or write that got no answer at all. */
 export const SERVER_AWAY = "The editor's server does not answer";
-export const PROJECT_SAVE_CONFLICT = "Another tab changed the saved project";
 /** The stored copies kept to send only a save's changes as the page closes (see DiskAdapter.changesSince). */
 const KEPT_COPIES = 3;
 export class ProjectSaveConflict extends Error {
