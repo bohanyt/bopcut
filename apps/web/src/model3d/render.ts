@@ -377,6 +377,13 @@ async function loadModel(id: string, file: MediaFile): Promise<PreparedModel> {
 	return promise;
 }
 
+/** How high the ground of a 3D clip on its own is, in the model's units: level with the model's lowest point, raised by the ground setting. */
+export function groundHeight(model: PreparedModel, params: ParamValues): number {
+	const state = model3dState(params);
+	poseModel(model, state);
+	return standingBox(model.rest, model.fileNode.node).min.y + state.shadow.ground;
+}
+
 /** A model read from its file, for a 3D scene to draw (model3d/space). */
 export async function preparedModel(id: string, file: MediaFile): Promise<PreparedModel> {
 	checkModelContext(renderer);

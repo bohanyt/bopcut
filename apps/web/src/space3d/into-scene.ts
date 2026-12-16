@@ -155,11 +155,12 @@ function settingsOf(clip: ModelClip, taken: readonly { from: string; to: string;
 	return { params, ...(moved && { animations: moved }) };
 }
 
-/** The camera, the lights and, for a clip with a shadow, the ground that a 3D clip has within itself. */
-function clipsFrom(clip: ModelClip, canvas: Size, names: Clip3dNames): Pick<GraphicElement, "definitionId" | "name" | "params" | "animations">[] {
+/** The camera, the lights and, for a clip with a shadow, the ground that a 3D clip has within itself; `ground` is how high that is in the model's units. */
+function clipsFrom(clip: ModelClip, canvas: Size, names: Clip3dNames, ground: number | undefined): Pick<GraphicElement, "definitionId" | "name" | "params" | "animations">[] {
 	const target = modelPixels(clip, canvas);
 	const light = 1 / unitsPerPixel(canvas.height);
-	const { light: from, shadow, ambient } = model3dState(clip.params);
+	const { light: from, shadow, ambient, placement, scale } = model3dState(clip.params);
+	const under = ground ?? (placement === "fit" ? shadow.ground - scale : undefined);
 	const shines = settingsOf(clip, [
 		{ from: "lightColor", to: "lightColor" }, { from: "lightIntensity", to: "lightIntensity" },
 		{ from: "lightX", to: "transform.positionX", times: light }, { from: "lightY", to: "transform.positionY", times: -light }, { from: "lightZ", to: "transform.positionZ", times: light },
@@ -184,7 +185,11 @@ function clipsFrom(clip: ModelClip, canvas: Size, names: Clip3dNames): Pick<Grap
 		},
 		...(everywhere.animations || ambient.intensity !== 0.5 || ambient.color.toLowerCase() !== "#ffffff"
 			? [{ definitionId: LIGHT_3D_ID, name: names.ambient, animations: everywhere.animations, params: { lightKind: "ambient", lightColor: ambient.color, lightIntensity: ambient.intensity } }] : []),
-		...(shadow.mode === "off" ? [] : [{ definitionId: GROUND_3D_ID, name: names.ground, params: { ...startPlace(GROUND_3D_ID, canvas), groundShadowColor: shadow.color } }]),
+		...(shadow.mode === "off" ? [] : [{ definitionId: GROUND_3D_ID, name: names.ground, params: {
+			...startPlace(GROUND_3D_ID, canvas),
+			...(under !== undefined && { "transform.positionY": rounded(numberAt(clip.params, "transform.positionY", 0) - under * target * Math.abs(numberAt(clip.params, "transform.scaleY", 1))) }),
+			groundShadowColor: shadow.color,
+		} }]),
 	];
 }
 
@@ -194,10 +199,12 @@ const overlaysAndMain = (scene: TScene): TimelineTrack[] => [...scene.tracks.ove
  * Moves the clips into a 3D scene of their own, a compound clip where they were (see
  * buildCompoundFromElements). Without a 3D model among them the scene only gets a camera.
  */
-export function putIn3dScene({ scenes, hostSceneId, elements, name, canvas, isModel, names }: {
+export function putIn3dScene({ scenes, hostSceneId, elements, name, canvas, isModel, groundUnder, names }: {
 	scenes: TScene[]; hostSceneId: string; elements: ElementRef[]; name?: string; canvas: Size;
 	/** Whether a media file is a 3D model. */
 	isModel: (mediaId: string) => boolean;
+	/** How high the ground under a model with these settings is, in its units, if known (see loadedGroundHeight). */
+	groundUnder?: (mediaId: string, params: ParamValues) => number | undefined;
 	names: Clip3dNames;
 }): { scenes: TScene[]; compound: ElementRef; sceneId: string } {
 	const built = buildCompoundFromElements({ scenes, hostSceneId, elements, name, space: "3d" });
@@ -224,7 +231,7 @@ export function putIn3dScene({ scenes, hostSceneId, elements, name, canvas, isMo
 				: stands(clip, { camera, origin: camera.target, depth: depth / unit, canvas, flat: true });
 		}) } as T;
 	};
-	const own = first ? clipsFrom(first, canvas, names) : [{ definitionId: CAMERA_3D_ID, name: names.camera, params: {} }];
+	const own = first && camera ? clipsFrom(stands(first, { camera, origin: { x: 0, y: 0, z: 0 }, depth: 0, canvas, flat: false }), canvas, names, groundUnder?.(first.mediaId, first.params)) : [{ definitionId: CAMERA_3D_ID, name: names.camera, params: {} }];
 	const length = built.scenes.flatMap((each) => overlaysAndMain(each)).flatMap((track) => track.elements as TimelineElement[]).find(({ id }) => id === built.compound.elementId)!.duration as MediaTime;
 	const next: TScene = {
 		...scene,

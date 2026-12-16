@@ -24,6 +24,7 @@ import { EditorCore } from "@/core";
 import { storageService } from "@/services/storage/service";
 import { isModelFile } from "@/media/media-utils";
 import { type SourceWord, parseSourceWords } from "@/media/words";
+import { loadedGroundHeight } from "@/model3d/graphics";
 import { audioTrackOf } from "@/media/audio-track";
 import { countAudioTracks } from "@/media/audio-track-choice";
 import { isAudioTrackIndex } from "./draft-ops/media";
@@ -711,6 +712,7 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 			return asset?.width && asset.height ? { width: asset.width, height: asset.height } : undefined;
 		},
 		isModel: (mediaId) => [...media.values()].some(({ id, type }) => id === mediaId && type === "model") || editor.media.getAssets().some(({ id, file }) => id === mediaId && isModelFile(file)),
+		groundUnder: (mediaId, params) => loadedGroundHeight(mediaId, editor.media.getAssets().find(({ id }) => id === mediaId)?.file, params),
 		canvas: mixCanvas(root, project.settings.canvasSize), fps: project.settings.fps, ripple: editor.command.isRippleEnabled, base,
 		// Also the words of media this draft imports (a later set can cut by them).
 		wordsOf: ((project) => (id: string) => loadedWords.get(id) ?? project(id))(mediaWords()),

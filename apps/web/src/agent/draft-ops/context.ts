@@ -8,6 +8,7 @@ import type { DraftOp, DraftTrackRef, Piece, Touched } from "../draft";
 import type { AgentElement, LoadedMedia } from "../elements";
 import type { ElementHit } from "../scene-graph";
 import type { ElementRecord } from "../stale";
+import type { ParamValues } from "@/params";
 import type { FollowPlan } from "@/reframe/follow-trace";
 import type { ShotPlan } from "../split-shots-prep";
 
@@ -26,6 +27,8 @@ export type DraftContext = {
 	readonly sizeOf: ((mediaId: string) => { width: number; height: number } | undefined) | undefined;
 	/** Whether a project media file is a 3D model. */
 	readonly isModel: (mediaId: string) => boolean;
+	/** How high the ground under a model with these settings is, in its units, where the model is loaded (the editor). */
+	readonly groundUnder: ((mediaId: string, params: ParamValues) => number | undefined) | undefined;
 	/** What following the face of a `face-follow` op found before the draft ran (why not, as a message). */
 	readonly followOf: ((op: DraftOp) => FollowPlan | string | undefined) | undefined;
 	/** Where a `split-shots` op's clip changes shot, found before the draft ran (why not, as a message). */

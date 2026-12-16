@@ -38,9 +38,9 @@ function project(overlay: TimelineTrack[], main: TimelineElement[] = [], sound: 
 const clipsOf = ({ tracks }: TScene): TimelineElement[] => [...tracks.overlay, tracks.main, ...tracks.audio].flatMap((each) => each.elements as TimelineElement[]);
 
 /** Puts every clip of the main scene in a 3D scene. */
-function into(scenes: TScene[], size = canvas) {
+function into(scenes: TScene[], size = canvas, groundUnder?: () => number) {
 	const elements = [...scenes[0].tracks.overlay, scenes[0].tracks.main, ...scenes[0].tracks.audio].flatMap((each) => each.elements.map(({ id }) => ({ trackId: each.id, elementId: id })));
-	const built = putIn3dScene({ scenes, hostSceneId: "main", elements, canvas: size, isModel: (id) => id.startsWith("model-"), names: SCENE_CLIP_NAMES });
+	const built = putIn3dScene({ scenes, hostSceneId: "main", elements, canvas: size, isModel: (id) => id.startsWith("model-"), groundUnder, names: SCENE_CLIP_NAMES });
 	const made = built.scenes.find(({ id }) => id === built.sceneId)!;
 	const clip = <T extends TimelineElement = TimelineElement>(id: string) => clipsOf(made).find((each) => each.id === id) as T;
 	const own = (name: string) => clipsOf(made).find((each) => each.name === name) as GraphicElement | undefined;
@@ -165,8 +165,17 @@ describe("clips put in a 3D scene", () => {
 		const { own, made } = into(project([track("video", "a", model("hero", 0, 4, { ambientColor: "#203050", ambientIntensity: 0.2, modelShadow: "ground", modelShadowOpacity: 0.7, modelShadowColor: "#101010" }))]));
 		expect(own("Ambient light")?.params).toMatchObject({ lightKind: "ambient", lightColor: "#203050", lightIntensity: 0.2 });
 		expect(own("Light")?.params).toMatchObject({ lightShadow: true, shadowOpacity: 0.7 });
-		expect(own("Ground")?.params).toMatchObject({ groundShow: "shadow", groundShadowColor: "#101010", ...startPlace(GROUND_3D_ID, canvas) });
+		expect(own("Ground")?.params).toMatchObject({ groundShow: "shadow", groundShadowColor: "#101010" });
+		// Under a model fitted to the frame, as a new ground is.
+		expect(Math.ceil(Number(own("Ground")?.params["transform.positionY"]))).toBe(Number(startPlace(GROUND_3D_ID, canvas)["transform.positionY"]));
 		expect(made.tracks.overlay.map(({ name }) => name)).toEqual(["Camera", "Light", "Ambient light", "Ground", "a"]);
+	});
+
+	test("the ground is as high as it was under the model, where that is known", () => {
+		const hero = model("hero", 0, 4, { modelShadow: "ground", "transform.positionY": 100, "transform.scaleY": 0.5 });
+		const { own } = into(project([track("video", "a", hero)]), canvas, () => -0.6);
+		// 0.6 units under the middle of a model drawn half as large, which is 100 pixels below the middle of the canvas.
+		expect(own("Ground")?.params["transform.positionY"]).toBeCloseTo(100 + (0.6 * 0.5) / unit, 1);
 	});
 
 	test("without a model they stay as they are, with a camera that sees the canvas", () => {

@@ -1,6 +1,7 @@
 import { EditorCore } from "@/core";
 import { getBrowserTranslator } from "@/i18n/browser";
 import { isModelFile } from "@/media/media-utils";
+import { loadedGroundHeight } from "@/model3d/graphics";
 import { putIn3dScene } from "@/space3d/into-scene";
 import type { ElementRef, TScene } from "@/timeline";
 import { ScenesChangeCommand } from "./compound";
@@ -16,11 +17,12 @@ export class PutIn3dSceneCommand extends ScenesChangeCommand {
 
 	protected compute({ scenes, hostSceneId }: { scenes: TScene[]; hostSceneId: string }): TScene[] {
 		const editor = EditorCore.getInstance();
-		const models = new Set(editor.media.getAssets().flatMap(({ id, type, file }) => (type === "image" && isModelFile(file) ? [id] : [])));
+		const models = new Map(editor.media.getAssets().flatMap(({ id, type, file }) => (type === "image" && isModelFile(file) ? [[id, file] as const] : [])));
 		const t = getBrowserTranslator();
 		const result = putIn3dScene({
 			scenes, hostSceneId, elements: this.params.elements, name: this.params.name,
 			canvas: editor.project.getCanvasSize(), isModel: (mediaId) => models.has(mediaId),
+			groundUnder: (mediaId, params) => loadedGroundHeight(mediaId, models.get(mediaId), params),
 			names: { camera: t("shapes.camera3d"), light: t("shapes.light3d"), ambient: t("params.ambientIntensity"), ground: t("shapes.ground3d") },
 		});
 		this.selection = [result.compound];

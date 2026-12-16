@@ -31,7 +31,7 @@ export function groupOp(ctx: DraftContext, op: OpOf<"group">, result: any): void
 	for (const hit of hits) assertNotStale({ base, now, sceneId: hit.sceneId, element: hit.element, fields: ["track"], scenes: ctx.list });
 	const group = { scenes: ctx.list, hostSceneId, name: op.name, elements: hits.map((hit) => ({ trackId: hit.track.id, elementId: hit.element.id })) };
 	const built = agentSpace(op.space, op.agent_id ?? op.name ?? "group")
-		? putIn3dScene({ ...group, canvas: ctx.canvas, isModel: ctx.isModel, names: SCENE_CLIP_NAMES })
+		? putIn3dScene({ ...group, canvas: ctx.canvas, isModel: ctx.isModel, groundUnder: ctx.groundUnder, names: SCENE_CLIP_NAMES })
 		: buildCompoundFromElements(group);
 	ctx.list = built.scenes;
 	if (op.agent_id) {
