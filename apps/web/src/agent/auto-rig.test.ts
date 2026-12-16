@@ -94,6 +94,15 @@ test("a model that has a skeleton, and a file that is not a model, are refused b
 	expect(await fs.stat(log).catch(() => null)).toBeNull();
 });
 
+test("--replace never puts the result over the model it is made from", async () => {
+	await fs.mkdir(path.join(root, "models"), { recursive: true });
+	const own = path.join(root, "models", "own.glb");
+	await fs.writeFile(own, glb(bare));
+	await expect(rig({ file: "models/own.glb", name: "own" })).rejects.toThrow("models/own.glb is the model to give a skeleton: choose another --name");
+	expect(await fs.readFile(own)).toEqual(glb(bare));
+	expect(await rig({ file: "models/own.glb", name: "own-rigged" })).toMatchObject({ model: "models/own-rigged.glb", bones: 2 });
+});
+
 test("bones no mesh hangs on, or no readable model, leave the earlier file as it was", async () => {
 	const keep = { file: "hero.glb", name: "keep" };
 	await rig(keep);
@@ -122,6 +131,8 @@ test("what to pass: a command, a name, a source, and --replace for an existing n
 test("bones are counted once, also when two meshes share them, and odd JSON counts as none", () => {
 	const count = (json: object) => modelBones(glb(json), "glb");
 	expect(count({ ...rigged, nodes: [...rigged.nodes, { mesh: 0, skin: 0 }] })).toEqual({ count: 2, names: ["hips", "upper_armL"] });
+	// A name that a mesh or another node has too is numbered by the loader, so it would point at the wrong part.
+	expect(count({ ...rigged, meshes: [{ name: "hips" }] })).toEqual({ count: 2, names: ["upper_armL"] });
 	// Unnamed bones count, but are not parts that can be named.
 	expect(count({ nodes: [{ mesh: 0, skin: 0 }, {}, { name: ".." }], skins: [{ joints: [1, 2] }] })).toEqual({ count: 2, names: [] });
 	expect(count({ nodes: [{ mesh: 0, skin: 4 }, null], skins: [{ joints: "all" }] })).toEqual({ count: 0, names: [] });

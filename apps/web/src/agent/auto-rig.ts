@@ -4,7 +4,7 @@
 // 3D clip (model3d/parts.ts), to pose and keyframe like any other. The source model is never changed.
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { MODEL_EXTENSIONS, modelFormat } from "@/media/media-utils";
+import { MODEL_EXTENSIONS, modelFormat, type ModelFormat } from "@/media/media-utils";
 import { MODEL_HAS_BONES, modelBones } from "@/model3d/bones";
 import { checkModelFile } from "@/model3d/check-file";
 import { Cancelled } from "@/retrieval/jobs";
@@ -20,6 +20,13 @@ export type AutoRigInput = ToolSource & {
 	name: string;
 	replace: boolean;
 };
+
+/** Refuses a model that would not load, and a glTF one that has a skeleton. */
+async function checkSource(file: string, format: ModelFormat) {
+	const bytes = await fs.readFile(file);
+	await checkModelFile(new File([bytes], path.basename(file)));
+	if ((format === "glb" || format === "gltf") && modelBones(bytes, format).count > 0) throw new Error(MODEL_HAS_BONES);
+}
 
 /**
  * Gives a 3D model a skeleton with the configured command (BOPENCUT_AUTO_RIG), called as
@@ -41,14 +48,16 @@ export async function autoRigCommand(input: AutoRigInput, filesRoot: string, sig
 	const { size } = await fs.stat(source.file);
 	if (size > MAX_MODEL_BYTES) throw new Error(`${source.label} has ${Math.round(size / 1024 / 1024)} MB, more than ${MAX_MODEL_BYTES / 1024 / 1024} MB.`);
 	const target = await modelTarget({ name: input.name, replace: input.replace, filesRoot });
-	const bytes = await fs.readFile(source.file);
-	await checkModelFile(new File([bytes], path.basename(source.file)));
-	if ((format === "glb" || format === "gltf") && modelBones(bytes, format).count > 0) throw new Error(MODEL_HAS_BONES);
+	// --replace makes an earlier result again; it never puts one over the model it is made from.
+	if (await fs.realpath(target.file).catch(() => null) === await fs.realpath(source.file)) {
+		throw new Error(`${target.relative} is the model to give a skeleton: choose another --name, so it is kept.`);
+	}
+	await checkSource(source.file, format);
 
 	return withToolScratch(signal, filesRoot, async (scratch, active) => {
 		// A copy, so the tool never writes beside (or into) the person's file.
 		const model = path.join(scratch, `in${path.extname(source.file).toLowerCase()}`), made = path.join(scratch, "rigged.glb");
-		await fs.writeFile(model, bytes);
+		await fs.copyFile(source.file, model);
 		try {
 			await runner(tool[0], [...tool.slice(1), "--in", model, "--out", made], active, filesRoot);
 		} catch (error) {

@@ -5,9 +5,14 @@ import type { ModelFormat } from "@/media/media-utils";
 /** Stable message: error-details.ts translates it where people see it. */
 export const MODEL_HAS_BONES = "The 3D model already has a skeleton";
 
-/** The bones a model's meshes hang on: how many, and the named ones' names as `part.<name>.*` takes them. */
+/**
+ * The bones a model's meshes hang on: how many, and their names as `part.<name>.*` takes them. A bone without
+ * a name, or with one that something else in the file has too (three.js numbers those as it loads them), is
+ * counted but not named.
+ */
 export type ModelBones = { count: number; names: string[] };
 
+type Named = { name?: unknown } | null;
 type Node = { name?: unknown; skin?: unknown; mesh?: unknown } | null;
 type Skin = { joints?: unknown } | null;
 const list = <T>(value: unknown): T[] => (Array.isArray(value) ? value : []);
@@ -25,16 +30,15 @@ export function modelBones(bytes: Uint8Array, format: Extract<ModelFormat, "glb"
 		const length = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(12, true);
 		text = bytes.subarray(20, 20 + length);
 	}
-	const json = JSON.parse(new TextDecoder().decode(text)) as { nodes?: unknown; skins?: unknown };
+	const json = JSON.parse(new TextDecoder().decode(text)) as Record<string, unknown>;
 	const nodes = list<Node>(json.nodes), skins = list<Skin>(json.skins);
 	const bones = new Set<number>();
 	for (const node of nodes) {
 		if (typeof node?.mesh !== "number" || typeof node.skin !== "number") continue;
 		for (const joint of list<unknown>(skins[node.skin]?.joints)) if (typeof joint === "number" && nodes[joint]) bones.add(joint);
 	}
-	const names = [...bones].flatMap((index) => {
-		const name = nodes[index]?.name;
-		return typeof name === "string" && partName(name) ? [partName(name)] : [];
-	});
-	return { count: bones.size, names: [...new Set(names)] };
+	const nameOf = (named: Named) => (typeof named?.name === "string" ? partName(named.name) : "");
+	const used = new Map<string, number>();
+	for (const named of ["nodes", "meshes", "cameras", "scenes"].flatMap((kind) => list<Named>(json[kind]))) used.set(nameOf(named), (used.get(nameOf(named)) ?? 0) + 1);
+	return { count: bones.size, names: [...bones].map((index) => nameOf(nodes[index])).filter((name) => name && used.get(name) === 1) };
 }
