@@ -3,6 +3,7 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { CURRENT_PROJECT_VERSION } from "@/services/storage/migrations";
+import { MULTICAM_PROJECT_VERSION } from "@/services/storage/migrations/version";
 import { audio, fixture } from "@/timeline/__tests__/compound-fixtures";
 import { handleCli } from "./cli-api";
 import { readSilencePlan } from "./transcript-view-server";
@@ -100,7 +101,11 @@ test("transcript view reads the saved root and media without a workspace snapsho
 		expect(await (await call()).text()).toContain("4-5 |1-2 +4 #1 hello");
 		expect(await fs.readFile(projectFile, "utf8")).toBe(legacy);
 
-		await fs.writeFile(projectFile, JSON.stringify({ ...current, version: CURRENT_PROJECT_VERSION + 1 }));
+		// A project with a multicam clip has a version of its own.
+		await fs.writeFile(projectFile, JSON.stringify({ ...current, version: MULTICAM_PROJECT_VERSION }));
+		expect(await (await call()).text()).toContain("4-5 |1-2 +4 #1 hello");
+
+		await fs.writeFile(projectFile, JSON.stringify({ ...current, version: MULTICAM_PROJECT_VERSION + 1 }));
 		expect(await (await call()).json()).toMatchObject({ error: expect.stringContaining("unsupported version") });
 		const invalid = { ...tracks, audio: [{ ...tracks.audio[0], elements: [{ ...clip, duration: null }] }] };
 		await fs.writeFile(projectFile, JSON.stringify({ ...current, scenes: [{ ...root, tracks: invalid }] }));

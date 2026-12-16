@@ -1,8 +1,11 @@
 import { CURRENT_PROJECT_VERSION, migrations } from "./migrations";
+import { MULTICAM_PROJECT_VERSION } from "./migrations/version";
 import type { ProjectRecord } from "./migrations/transformers/types";
 import type { SerializedProject } from "./types";
 
 export async function migrateProject(project: ProjectRecord, id: string, version: number) {
+	// A project with a multicam clip is in the current format, stored under a number of its own.
+	if (version === MULTICAM_PROJECT_VERSION) version = CURRENT_PROJECT_VERSION;
 	if (!Number.isInteger(version) || version < 0 || version > CURRENT_PROJECT_VERSION) {
 		throw new Error("The saved project has an unsupported version. Open it with a compatible editor and save it again.");
 	}
