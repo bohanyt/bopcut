@@ -124,7 +124,7 @@ export function Versions({ onRestored }: { onRestored: () => void }) {
 			<form className="flex flex-col gap-2" onSubmit={(event) => { event.preventDefault(); void save(); }}>
 				<Label htmlFor={nameId}>{t("versions.name")}</Label>
 				<div className="flex gap-2">
-					<Input id={nameId} ref={nameInput} value={name} maxLength={200} onChange={(event) => setName(event.target.value)} placeholder={t("versions.namePlaceholder")} className="min-w-0 flex-1" />
+					<Input id={nameId} ref={nameInput} value={name} maxLength={200} onChange={(event) => setName(event.target.value)} placeholder={t("versions.namePlaceholder")} containerClassName="min-w-0 flex-1" />
 					<Button type="submit" variant="outline" className={WAITING} aria-disabled={busy !== null || undefined}>{t(busy === "save" ? "versions.saving" : "versions.save")}</Button>
 				</div>
 			</form>
@@ -160,8 +160,8 @@ function VersionRow({ version, busy, onRestore, onDelete }: { version: ProjectVe
 	return (
 		<li className="flex min-w-0 items-center gap-2 px-3 py-2 text-sm" data-version={version.id} data-version-kind={version.kind}>
 			<div className="flex min-w-0 flex-1 flex-col">
-				<span className="truncate" title={title}>{title}</span>
-				<span className="text-muted-foreground truncate text-xs tabular-nums"><time dateTime={version.at}>{at}</time> · {size}</span>
+				<span className="line-clamp-2 break-words" title={title}>{title}</span>
+				<span className="text-muted-foreground text-xs tabular-nums"><time dateTime={version.at}>{at}</time> · {size}</span>
 			</div>
 			{version.kind === "saved" && (
 				<IconTooltip label={t("versions.delete")}>
