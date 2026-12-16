@@ -12,8 +12,9 @@ import type { MediaAsset } from "@/media/types";
 import { buildTransformFromParams } from "@/rendering";
 import { resolveTransformAtTime } from "@/rendering/animation-values";
 import { FONT_SIZE_SCALE_REFERENCE } from "@/text/typography";
+import { textNumber } from "@/text/style";
 import { is3dText } from "@/text3d/params";
-import type { ElementRef, SceneTracks, TimelineElement } from "@/timeline";
+import type { ElementRef, SceneTracks, TextElement, TimelineElement } from "@/timeline";
 import { viewAt } from "@/timeline/scene3d";
 import { CAMERA_3D_ID, type SceneCamera, sceneCamera } from "./camera";
 import { GROUND_3D_ID, LIGHT_3D_ID, LIGHT_3D_PARAMS, sceneLight } from "./lights";
@@ -109,11 +110,11 @@ export function sceneObjects({ tracks, time, sight, mediaAssets, isModel, modelF
 		const axes = cardAxes(kind === "card" ? place : { ...place, rotateX: 0, rotateY: 0, faceCamera: false }, camera);
 		const corner = (x: number, y: number, z = 0) => along(along(along(at, axes.right, x), axes.down, y), axes.toward, z);
 		/** Around the letters of text in 3D, which its own settings turn and scale where it stands. */
-		const solidCorners = (around: number[][]) => {
+		const solidCorners = (text: TextElement, around: number[][]) => {
 			const now = modelParamsAt({ params, animations, localTime, definitions: text3dParams });
 			const { rotation, scale } = model3dState(now);
 			const deep = Math.sqrt(Math.abs(scaleX * scaleY));
-			const half = (Number(now["text3d.depth"]) / 200) * Number(params.fontSize ?? 0) * (canvas.height / FONT_SIZE_SCALE_REFERENCE);
+			const half = (Number(now["text3d.depth"]) / 200) * textNumber(text, "fontSize", 0, localTime) * (canvas.height / FONT_SIZE_SCALE_REFERENCE);
 			return [half, -half].flatMap((z) => around.map(([x, y]) => {
 				const [a, b, c] = spun([x / (scaleX || 1), -y / (scaleY || 1), z], rotation);
 				return [a * scale * scaleX, -b * scale * scaleY, c * scale * deep];
@@ -127,7 +128,7 @@ export function sceneObjects({ tracks, time, sight, mediaAssets, isModel, modelF
 			const [sin, cos] = [Math.sin(rotate * RADIANS), Math.cos(rotate * RADIANS)];
 			const [x, y, w, h] = [dx * cos + dy * sin, dy * cos - dx * sin, bounds.width / 2, bounds.height / 2];
 			const around = [[x - w, y - h], [x + w, y - h], [x + w, y + h], [x - w, y + h]];
-			object.corners = is3dText(element) ? solidCorners(around).map(([a, b, c]) => corner(a, b, c)) : around.map(([a, b]) => corner(a, b));
+			object.corners = element.type === "text" && is3dText(element) ? solidCorners(element, around).map(([a, b, c]) => corner(a, b, c)) : around.map(([a, b]) => corner(a, b));
 		}
 		if (kind === "model" && element.type === "image") {
 			const now = modelParamsAt({ params, animations, localTime });

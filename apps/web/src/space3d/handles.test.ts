@@ -1,10 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { Canvas, GlobalFonts } from "@napi-rs/canvas";
 import { Euler, Group, Matrix4, Quaternion, Vector3 } from "three";
+import { upsertPathKeyframe } from "@/animation/keyframes";
 import { registerDefaultGraphics } from "@/graphics/definitions";
 import { orbitCamera } from "@/model3d/render";
 import { standModel } from "@/model3d/space";
 import { model3dState } from "@/model3d/state";
+import { coerceParamValue, getParamChannelLayout } from "@/params";
+import { getElementParam } from "@/params/registry";
 import type { SceneTracks, TimelineElement, TimelineTrack } from "@/timeline";
 import { rect, t } from "@/timeline/__tests__/compound-fixtures";
 import { CANVAS_UNITS } from "./units";
@@ -144,6 +147,14 @@ describe("what stands in the scene", () => {
 			expect(objectsAt(look(), [solid], middle).map(({ elementId }) => elementId)).toEqual(["title"]);
 			expect(objectsAt(look(), [solid], { x: 20, y: 20 })).toEqual([]);
 			expect(turnsOf(solid).map(({ path }) => path)).toEqual(["transform.rotateX", "transform.rotateY", "transform.rotate"]);
+			// As thick as the letters are at this moment, when their size has keyframes.
+			const thick = (one: Pick<typeof solid, "corners">) => Math.hypot(...one.corners[0].map((value, i) => value - one.corners[4][i]));
+			const settings = { content: "HALO", fontFamily: GlobalFonts.families[0]?.family ?? "sans-serif", fontSize: 10, "text3d.enabled": true, "text3d.depth": 50 };
+			const param = getElementParam({ element: title({}), key: "fontSize" })!;
+			const keys = upsertPathKeyframe({ animations: undefined, propertyPath: "fontSize", time: t(0), value: 20, channelLayout: getParamChannelLayout({ param }), coerceValue: ({ value }) => coerceParamValue({ param, value }) });
+			const [still] = objects(look(), clip("title", settings, { type: "text" }));
+			const [grown] = objects(look(), clip("title", settings, { type: "text", animations: keys }));
+			expect(thick(grown)).toBeCloseTo(thick(still) * 2, 3);
 		} finally {
 			if (before) Object.defineProperty(globalThis, "OffscreenCanvas", before);
 			else Reflect.deleteProperty(globalThis, "OffscreenCanvas");

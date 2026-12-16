@@ -9,6 +9,8 @@ const DRAWN = 480;
 const LONGEST = 4096;
 const MARGIN = 3;
 const KEPT = 600;
+/** Of letters with colors of their own, whose drawings are about a megabyte each. */
+const KEPT_PICTURES = 40;
 
 export type LetterOutlines = {
 	/** In pixels of the drawing, from where the letter's pen starts, at the middle of its line (y down). */
@@ -21,11 +23,13 @@ export type LetterOutlines = {
 /** A letter to draw: `font` a canvas font of any size, `spacing` between the letters of a longer piece in font sizes. */
 export type LetterToTrace = { font: string; text: string; spacing: number; kerning: boolean };
 
-type Known = LetterToTrace & { box: { left: number; right: number; top: number; bottom: number }; shape?: LetterOutlines };
-const known = new Map<string, Known>();
+/** Everything a letter's shape comes from, as `letterShape` names it: how far it is drawn is in tenths of a pixel. */
+type Named = [text: string, font: string, spacing: number, kerning: boolean, left: number, right: number, top: number, bottom: number, width: number];
+const outlined = new Map<string, LetterOutlines>();
+const pictured = new Map<string, LetterOutlines>();
 
 const sized = (font: string, pixels: number) => font.replace(/[\d.]+(?:e[+-]?\d+)?px/i, `${pixels}px`);
-function prepare(ctx: TextCanvasContext, { font, spacing, kerning }: LetterToTrace, pixels: number): void {
+function prepare(ctx: TextCanvasContext, { font, spacing, kerning }: Omit<LetterToTrace, "text">, pixels: number): void {
 	ctx.font = sized(font, pixels);
 	ctx.textBaseline = "middle";
 	ctx.textAlign = "left";
@@ -37,28 +41,28 @@ function prepare(ctx: TextCanvasContext, { font, spacing, kerning }: LetterToTra
 export function letterShape(ctx: TextCanvasContext, letter: LetterToTrace): string {
 	prepare(ctx, letter, DRAWN);
 	const { width, actualBoundingBoxLeft: left, actualBoundingBoxRight: right, actualBoundingBoxAscent: top, actualBoundingBoxDescent: bottom } = ctx.measureText(letter.text);
-	const key = JSON.stringify([letter.text, ctx.font, letter.spacing, letter.kerning, ...[width, left, right, top, bottom].map((size) => Math.round(size * 10))]);
-	const one = known.get(key) ?? { ...letter, box: { left, right, top, bottom } };
-	// The last ones used are kept.
-	known.delete(key);
-	known.set(key, one);
-	for (const old of known.keys()) {
-		if (known.size <= KEPT) break;
-		known.delete(old);
-	}
-	return key;
+	const named: Named = [letter.text, ctx.font, letter.spacing, letter.kerning, tenths(left), tenths(right), tenths(top), tenths(bottom), tenths(width)];
+	return JSON.stringify(named);
 }
+const tenths = (pixels: number) => Math.round(pixels * 10);
 
 /** The outlines of a letter named by `letterShape`; undefined when it draws nothing. */
 export function letterOutlines(key: string): LetterOutlines | undefined {
-	const letter = known.get(key);
-	if (!letter) return undefined;
-	letter.shape ??= drawn(letter);
-	return letter.shape.outlines.length ? letter.shape : undefined;
+	const shape = outlined.get(key) ?? pictured.get(key) ?? drawn(JSON.parse(key) as Named);
+	const [known, most] = shape.picture ? [pictured, KEPT_PICTURES] : [outlined, KEPT];
+	// The last ones asked for are kept. One let go of is drawn again from its name.
+	known.delete(key);
+	known.set(key, shape);
+	for (const old of known.keys()) {
+		if (known.size <= most) break;
+		known.delete(old);
+	}
+	return shape.outlines.length ? shape : undefined;
 }
 
-function drawn(letter: Known): LetterOutlines {
-	const { box, text } = letter;
+function drawn([text, font, spacing, kerning, ...sides]: Named): LetterOutlines {
+	const [left, right, top, bottom] = sides.map((tenth) => tenth / 10);
+	const box = { left, right, top, bottom };
 	const em = Math.min(DRAWN, (DRAWN * LONGEST) / Math.max(1, box.left + box.right, box.top + box.bottom));
 	const part = em / DRAWN;
 	const [x, y] = [Math.ceil(box.left * part) + MARGIN, Math.ceil(box.top * part) + MARGIN];
@@ -67,7 +71,7 @@ function drawn(letter: Known): LetterOutlines {
 	const canvas = new OffscreenCanvas(width, height);
 	const ctx = canvas.getContext("2d", { willReadFrequently: true });
 	if (!ctx) throw new Error("Could not create a canvas for a letter");
-	prepare(ctx, letter, em);
+	prepare(ctx, { font, spacing, kerning }, em);
 	ctx.fillStyle = "#000000";
 	ctx.fillText(text, x, y);
 	const { data } = ctx.getImageData(0, 0, width, height);
@@ -83,4 +87,7 @@ function drawn(letter: Known): LetterOutlines {
 }
 
 /** Lets go of every letter kept (for a closed project). */
-export const releaseLetterShapes = (): void => known.clear();
+export function releaseLetterShapes(): void {
+	outlined.clear();
+	pictured.clear();
+}

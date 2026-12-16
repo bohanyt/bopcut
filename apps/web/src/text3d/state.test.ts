@@ -95,6 +95,15 @@ describe("the shapes of letters", () => {
 		expect(key(12)).toBe(key(300));
 		expect(letterOutlines(key(12))).toBe(letterOutlines(key(300))!);
 	});
+	test("are there for every letter of a text with more different ones than are kept", () => {
+		const keys = Array.from({ length: 700 }, (_, i) => letterShape(canvas(), { font: `40px "${FONT}"`, text: "L", spacing: i / 1000, kerning: true }));
+		expect(new Set(keys).size).toBe(700);
+		const first = letterOutlines(keys[0])!;
+		for (const key of keys) expect(letterOutlines(key)!.outlines).toHaveLength(1);
+		// Let go of since, and the same again.
+		expect(letterOutlines(keys[0])).not.toBe(first);
+		expect(letterOutlines(keys[0])).toEqual(first);
+	});
 });
 
 describe("the model of text in 3D", () => {
