@@ -26,6 +26,8 @@ const cases: [string, AudioCapableElement, boolean?][] = [
 	["bezier keys with fades", clip({ fadeIn: 0.1, fadeOut: 0.3 }, { volume: { keys: [key(0, -40, "bezier"), key(0.8, 0, "bezier"), key(1.6, -12)] } })],
 	["linear extrapolation", clip({}, { volume: { keys: [key(1, -10), key(2, -20)], extrapolation: { before: "linear", after: "linear" } } })],
 	["sixteen keys", clip({}, { volume: { keys: Array.from({ length: 16 }, (_, i) => key(i * 0.125, i % 2 ? -18 : 0)) } })],
+	["a wiggle without keys", clip({ volume: -8 }, { volume: { keys: [], rule: { kind: "wiggle", amount: 6, perSecond: 3, seed: 2 } } })],
+	["keys that loop", clip({}, { volume: { keys: [key(0, -20), key(0.5, 0)], rule: { kind: "loop", mode: "repeat" } } })],
 	["an empty channel", clip({ volume: -4 }, { volume: { keys: [] } })],
 	["a muted clip", clip({ muted: true }, { volume: { keys: [key(0, 0), key(1, -10)] } })],
 	["a muted track", clip({}, { volume: { keys: [key(0, 0), key(1, -10)] } }), true],

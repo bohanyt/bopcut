@@ -3,7 +3,7 @@
 // clock hand around the pivot; with Shift it turns like a trackball (a drag across the clip's height is
 // half a turn). The part's rotation channels change by parameter, or by keyframe at the playhead when
 // that channel already has keyframes, as the other preview drags do.
-import { getElementLocalTime, hasKeyframesForPath, upsertPathKeyframe } from "@/animation";
+import { atRest, getElementLocalTime, hasKeyframesForPath, keyTime, upsertPathKeyframe } from "@/animation";
 import type { MediaAsset } from "@/media/types";
 import { isModelFile } from "@/media/media-utils";
 import { NUMBER_CHANNEL_LAYOUT, type ParamValues } from "@/params";
@@ -72,7 +72,7 @@ export function startPoseSession({ trackId, element, bounds, point, timelineTime
 	if (!tools || !model) return null;
 	const { pickPart, partPivot } = tools;
 	const localTime = mediaTime({ ticks: getElementLocalTime({ timelineTime, elementStartTime: element.startTime, elementDuration: element.duration }) });
-	const params = modelParamsAt({ params: element.params, animations: element.animations, localTime });
+	const params = modelParamsAt({ params: element.params, animations: atRest(element.animations), localTime });
 	const state = model3dState(params);
 	const seconds = modelSourceSeconds(localTime, element.trimStart);
 	const aspect = state.placement === "file" ? canvasSize.width / canvasSize.height : 1;
@@ -123,7 +123,7 @@ export function poseGesturePatch(session: PoseSession, current: Point, { trackba
 		const value = rotation[index];
 		if (Math.abs(value - session.baseline[key]) < 1e-6) return;
 		if (session.isWithinRange && hasKeyframesForPath({ animations, propertyPath: key })) {
-			animations = upsertPathKeyframe({ animations, propertyPath: key, time: session.localTime, value, channelLayout: NUMBER_CHANNEL_LAYOUT, coerceValue: ({ value }) => value });
+			animations = upsertPathKeyframe({ animations, propertyPath: key, time: keyTime({ animations, propertyPath: key, time: session.localTime }), value, channelLayout: NUMBER_CHANNEL_LAYOUT, coerceValue: ({ value }) => value });
 		} else {
 			params[key] = value;
 		}

@@ -1,16 +1,17 @@
 // A clip let go by what it follows: its settings and keyframes put it where it was seen.
 import {
-	getChannel, hasKeyframesForPath, resolveAnimationPathValueAtTime, setChannel, shiftAnimationTimes, splitAnimationsAtTime,
+	bakeRules, getChannel, hasKeyframesForPath, resolveAnimationPathValueAtTime, setChannel, shiftAnimationTimes, splitAnimationsAtTime,
 } from "@/animation";
 import { isScalarChannel } from "@/animation/interpolation";
 import { mapKeyValues } from "@/animation/map-key-values";
 import type { ElementAnimations, ScalarAnimationKey } from "@/animation/types";
+import { buildTransformFromParams } from "@/rendering";
 import { readPlace3d } from "@/space3d/place";
 import { isSceneClip } from "@/space3d/scene-roles";
 import type { TimelineElement } from "@/timeline";
 import { generateUUID } from "@/utils/id";
 import { type MediaTime, mediaTime, TICKS_PER_SECOND } from "@/wasm";
-import { type Follow, ownPoseAt, shownPose } from "./follow";
+import { type Follow, ownPoseAt, poseOf, shownPose } from "./follow";
 import { type Pose, POSE_KEYS, POSE_PATHS } from "./pose";
 
 /** How often a movement without keyframes of its own (round a turning clip) is looked at. */
@@ -26,15 +27,35 @@ const rounded = (key: keyof Pose, value: number) => {
 	return Math.round(value * by) / by + 0;
 };
 
+const PATHS = POSE_KEYS.map((key) => POSE_PATHS[key]);
+
+/** The keyframes of a clip's place, with what its rules do as keyframes too. `still`: its place without any. */
+const played = (animations: ElementAnimations | undefined, still: Pose, duration: number) =>
+	bakeRules({ animations, paths: PATHS, duration, valueOf: (path) => still[POSE_KEYS[PATHS.findIndex((known) => known === path)]] });
+
+const stillPose = ({ params }: TimelineElement): Pose => poseOf(buildTransformFromParams({ params }), readPlace3d(params));
+const ownMoves = (element: TimelineElement): ElementAnimations[] => {
+	const own = played(element.animations, stillPose(element), element.duration);
+	return own ? [own] : [];
+};
+
+/** The clip's keyframes, where a rule without any gets its value as one: that goes along when it moves. */
+const withRuleKeys = (element: TimelineElement) => POSE_KEYS.reduce((animations, key) => {
+	const propertyPath = POSE_PATHS[key];
+	const channel = getChannel({ animations, propertyPath });
+	if (!channel || !isScalarChannel(channel) || channel.keys.length > 0) return animations;
+	return setChannel({ animations, propertyPath, channel: { ...channel, keys: [{ id: generateUUID(), time: mediaTime({ ticks: 0 }), value: stillPose(element)[key], segmentToNext: "linear", tangentMode: "flat" }] } });
+}, element.animations);
+
 /** All that has keyframes and moves the clip, with its keyframes at the clip's own times. */
 function movers(element: TimelineElement, follow: Follow): ElementAnimations[] {
-	const through = ({ holders }: Follow): ElementAnimations[] => holders.flatMap(({ startTime, duration, animations, follow: above }) => {
+	const through = ({ holders }: Follow): ElementAnimations[] => holders.flatMap(({ startTime, duration, transform, place, animations, follow: above }) => {
 		// What is followed stays as it ended after its end, and is as it starts before its start.
-		const shifted = shiftAnimationTimes({ animations: within(animations, duration), offset: (startTime - element.startTime) as MediaTime });
+		const shifted = shiftAnimationTimes({ animations: within(played(animations, poseOf(transform, place), duration), duration), offset: (startTime - element.startTime) as MediaTime });
 		const here = within(shifted, element.duration);
 		return [...(here ? [here] : []), ...(above ? through(above) : [])];
 	});
-	return [...(element.animations ? [element.animations] : []), ...through(follow)];
+	return [...ownMoves(element), ...through(follow)];
 }
 
 /** The keyframes of its place from a clip's start to its end, with one at each where they go on past it. */
@@ -112,7 +133,8 @@ export function settled<E extends TimelineElement>(element: E, { follow, space, 
 	const { attachedTo: _, ...rest } = element;
 	const free = rest as E;
 	if (!follow) return free;
-	const moving = heldAt === undefined ? movers(element, follow) : element.animations ? [element.animations] : [];
+	const moving = heldAt === undefined ? movers(element, follow) : ownMoves(element);
+	const whole = withRuleKeys(element);
 	const times = momentsOf(element, moving, heldAt === undefined ? follow : { holders: [], rest: follow.rest });
 	const faceCamera = readPlace3d(element.params).faceCamera;
 	const own = times.map((time) => ownPoseAt(element, time));
@@ -131,7 +153,13 @@ export function settled<E extends TimelineElement>(element: E, { follow, space, 
 			animations = setChannel({ animations, propertyPath, channel: undefined });
 			continue;
 		}
-		animations = keysLike({ animations, moving, propertyPath, times, values, close, key });
+		animations = keysLike({ animations, moving: whole ? [whole, ...moving] : moving, propertyPath, times, values, close, key });
+		const channel = getChannel({ animations, propertyPath });
+		// And is its value again.
+		if (channel && isScalarChannel(channel) && channel.rule && channel.keys.length === 1 && !hasKeyframesForPath({ animations: element.animations, propertyPath })) {
+			params[propertyPath] = channel.keys[0].value;
+			animations = setChannel({ animations, propertyPath, channel: { ...channel, keys: [] } });
+		}
 	}
 	return { ...free, params, animations };
 }

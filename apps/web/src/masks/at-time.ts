@@ -3,6 +3,7 @@
 import { buildMaskParamPath, parseMaskParamPath } from "@/animation/mask-param-channel";
 import { upsertPathKeyframe } from "@/animation/keyframes";
 import { resolveAnimationPathValueAtTime } from "@/animation/resolve";
+import { keyTime } from "@/animation/rule-edits";
 import type { ElementAnimations } from "@/animation/types";
 import { getMaskDefinition, registerDefaultMasks } from "@/masks";
 import { pathAboutCenter } from "@/masks/freeform/path";
@@ -123,8 +124,9 @@ export function maskPatch({ masks, animations, maskId, from, to: wanted, localTi
 			changed[paramKey] = value;
 			continue;
 		}
+		const propertyPath = buildMaskParamPath({ maskId, paramKey });
 		keys = upsertPathKeyframe({
-			animations: keys, propertyPath: buildMaskParamPath({ maskId, paramKey }), time: localTime,
+			animations: keys, propertyPath, time: keyTime({ animations: keys, propertyPath, time: localTime }),
 			value: paramKey === "rotation" && typeof value === "number" && typeof before === "number" ? nearestTurn(value, before) : value as ParamValue,
 			channelLayout: getParamChannelLayout({ param }), coerceValue: ({ value }) => coerceParamValue({ param, value }),
 		});

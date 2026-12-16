@@ -1,4 +1,4 @@
-import { getElementLocalTime, hasKeyframesForPath, upsertPathKeyframe } from "@/animation";
+import { atRest, getElementLocalTime, hasKeyframesForPath, keyTime, upsertPathKeyframe } from "@/animation";
 import { parseGraphicParamPath } from "@/animation/graphic-param-channel";
 import { mapKeyValues } from "@/animation/map-key-values";
 import { MIN_TRANSFORM_SCALE } from "@/animation/transform";
@@ -37,11 +37,14 @@ export interface TransformGestureTarget extends GestureTarget<TransformValues> {
 	transform: Transform;
 }
 
+/** The pose a drag starts from: as set, without what a wiggle or a spring adds at this moment. */
+const setPoseAt = ({ params, animations }: VisualElement, localTime: MediaTime) => ownPoseAt({ params, animations: atRest(animations) }, localTime);
+
 /** The moment a drag of this clip changes, and whether the clip shows then. */
 function momentOf(element: VisualElement, timelineTime: number, { tracks, space = false }: Around): Pick<TransformGestureTarget, "animations" | "localTime" | "isWithinRange" | "attached"> {
 	const localTime = mediaTime({ ticks: getElementLocalTime({ timelineTime, elementStartTime: element.startTime, elementDuration: element.duration }) });
 	const follow = tracks && followOf(element, () => elementsById(tracks));
-	const own = ownPoseAt(element, localTime);
+	const own = setPoseAt(element, localTime);
 	const time = element.startTime + localTime;
 	return {
 		animations: element.animations,
@@ -69,7 +72,7 @@ export function captureTransformGestureTarget({
 	timelineTime: number;
 }): TransformGestureTarget {
 	const moment = momentOf(element, timelineTime, around);
-	const transform = transformOf(moment.attached?.there ?? ownPoseAt(element, moment.localTime));
+	const transform = transformOf(moment.attached?.there ?? setPoseAt(element, moment.localTime));
 	return { ...moment, transform, values: transformValues(transform) };
 }
 
@@ -151,7 +154,7 @@ export function buildTransformGesturePatch<Values extends Record<string, number>
 			animations = upsertPathKeyframe({
 				animations,
 				propertyPath,
-				time: target.localTime,
+				time: keyTime({ animations, propertyPath, time: target.localTime }),
 				value,
 				channelLayout: NUMBER_CHANNEL_LAYOUT,
 				coerceValue: ({ value }) => value,

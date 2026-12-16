@@ -1,5 +1,6 @@
 // Agent elements (bundle/draft) -> native OpenCut timeline elements.
 import type { AgentAttachTo, PendingAttachment } from "./attach";
+import { type AgentRules, type PendingRules, pushRules } from "./rules";
 import { agentKeyframeValue } from "./keyframe-value";
 import { checkPresetParams } from "@/animation/presets";
 import { animateAgentElement } from "./animate";
@@ -79,6 +80,8 @@ export type AgentElement = {
 	params?: ParamValues; size?: [number, number];
 	caption?: AgentCaption;
 	keyframes?: AgentKeyframe[];
+	/** What its properties do by themselves, by path: loop, wiggle or spring (see agent/rules). */
+	rules?: AgentRules;
 	/** In and out animation presets (see agent/animate). */
 	animate?: import("./animate").AgentAnimate;
 	/**
@@ -170,10 +173,13 @@ export function buildAgentElement(args: {
 	trackType?: AgentTrackType;
 	/** Takes the `attachTo`s, which wait until every clip they can name is placed. */
 	attachments: PendingAttachment[];
+	/** Takes the `rules`, which wait until the keyframes are in. */
+	rules: PendingRules[];
 }): any {
 	const firstKey = args.keyframes.length;
 	let element = buildAgentElementOnly(args);
 	pushAttachment(args.attachments, args.e, element, args.sceneId);
+	pushRules(args.rules, args.e, element, args.sceneId);
 	// Animation presets written as raw params are checked like `animate`.
 	checkPresetParams(element, args.e.params);
 	checkNoEffectParams(args.e.params, args.e.agent_id ?? args.e.name);

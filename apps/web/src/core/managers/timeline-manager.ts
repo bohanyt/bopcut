@@ -52,6 +52,7 @@ import type {
 import type { ParamValue } from "@/params";
 import {
 	getElementLocalTime,
+	atRest,
 	resolveAnimationPathValueAtTime,
 } from "@/animation";
 import { resolveAnimationTarget } from "@/timeline/animation-targets";
@@ -1014,7 +1015,7 @@ export class TimelineManager {
 			}
 
 			const value = resolveAnimationPathValueAtTime({
-				animations: element.animations,
+				animations: atRest(element.animations),
 				propertyPath,
 				localTime,
 				fallbackValue: baseValue,

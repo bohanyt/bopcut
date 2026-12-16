@@ -14,6 +14,7 @@ import { bounceSegment } from "@/animation/bounce";
 import { type MediaTime, maxMediaTime, minMediaTime, ZERO_MEDIA_TIME } from "@/wasm";
 import { generateUUID } from "@/utils/id";
 import type { PendingAttachment } from "./attach";
+import { type PendingRules, pushRules } from "./rules";
 import { agentMaskPath, buildAgentMasks, maskedSize } from "./masks";
 import { findTrackByName } from "./track-names";
 import { orderedTracks } from "./scene-graph";
@@ -32,6 +33,7 @@ export type BuildContext = {
 	created: TScene[];
 	/** Clips to attach to others once all are placed (see agent/attach). */
 	attachments: PendingAttachment[];
+	rules: PendingRules[];
 };
 
 export function compoundContentElements(content: AgentCompoundContent): AgentElement[] {
@@ -99,7 +101,7 @@ export function placeAgentElement({ tracks, sceneId, e, ref, ctx, prepare }: {
 	if (isNew) track = createAgentTrack(type, ref.name, { muted: !e.compound });
 	// Whatever name, alias or id reached it: a clip put there would be stuck under the lock.
 	else if (track.locked) throw new Error(`locked: track ${track.name} is locked in the editor; ask the person to unlock it`);
-	element ??= buildAgentElement({ e, media: ctx.mediaFor(e), trackId: track.id, sceneId, canvas: ctx.canvas, keyframes: ctx.keyframes, trackType: type, attachments: ctx.attachments });
+	element ??= buildAgentElement({ e, media: ctx.mediaFor(e), trackId: track.id, sceneId, canvas: ctx.canvas, keyframes: ctx.keyframes, trackType: type, attachments: ctx.attachments, rules: ctx.rules });
 	if (prepare) element = prepare(element, track);
 	if (isNew) {
 		if (type === "audio") tracks.audio.push(track);
@@ -132,7 +134,7 @@ export function buildAgentCompound({ e, hostSceneId, ctx }: { e: AgentElement; h
 				trackTypeForCompound(ctx, nested, def.type);
 				track.elements.push(nested);
 			} else {
-				track.elements.push(buildAgentElement({ e: el, media: ctx.mediaFor(el), trackId: track.id, sceneId: scene.id, canvas: ctx.canvas, keyframes: ctx.keyframes, trackType: def.type, attachments: ctx.attachments }));
+				track.elements.push(buildAgentElement({ e: el, media: ctx.mediaFor(el), trackId: track.id, sceneId: scene.id, canvas: ctx.canvas, keyframes: ctx.keyframes, trackType: def.type, attachments: ctx.attachments, rules: ctx.rules }));
 			}
 		}
 	}
@@ -155,6 +157,7 @@ export function buildAgentCompound({ e, hostSceneId, ctx }: { e: AgentElement; h
 	} as CompoundElement;
 	if (e.masks !== undefined) element.masks = buildAgentMasks(e, element, maskedSize(element, ctx.canvas));
 	pushAttachment(ctx.attachments, e, element, hostSceneId);
+	pushRules(ctx.rules, e, element, hostSceneId);
 	for (const k of e.keyframes ?? []) {
 		const paths = k.path === "scale" ? ["transform.scaleX", "transform.scaleY"] : [agentMaskPath(element, k.path)];
 		for (const propertyPath of paths) ctx.keyframes.push({ sceneId: hostSceneId, trackId: "", elementId: element.id, propertyPath, time: k.time, interpolation: k.interpolation, easing: k.easing, value: agentKeyframeValue({ params: element.params as Record<string, unknown>, propertyPath, keyframe: k }) });

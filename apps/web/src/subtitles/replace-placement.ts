@@ -1,4 +1,4 @@
-import { hasKeyframesForPath } from "@/animation/keyframe-query";
+import { isPathAnimated } from "@/animation/rule-edits";
 import { getTextVisualRect } from "@/text/layout";
 import { measureTextElement } from "@/text/measure-element";
 import type { TextElement } from "@/timeline";
@@ -63,7 +63,7 @@ export function replacedSubtitlePlacements({
 }): { moves: Array<{ elementId: string; positionY: number }>; kept: number } {
 	const animated = (element: TextElement) =>
 		["transform.positionX", "transform.positionY", "transform.scaleY", "fontSize", "lineHeight"].some((propertyPath) =>
-			hasKeyframesForPath({ animations: element.animations, propertyPath }),
+			isPathAnimated({ animations: element.animations, propertyPath }),
 		);
 	const placed: Placed[] = [];
 	let kept = 0;

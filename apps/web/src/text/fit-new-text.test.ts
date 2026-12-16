@@ -55,7 +55,7 @@ test("a scaled-up text is fitted with its scale", () => {
 
 test("an agent's text left at the default size starts inside the frame; one it sized keeps its size", () => {
 	const build = (params: Record<string, string | number>) =>
-		buildAgentElement({ e: { name: "Title", start: 0, duration: 2, text: "Teks bawaan", params: { fontFamily: FONT, ...params } }, trackId: "t", canvas: VERTICAL, keyframes: [], attachments: [] });
+		buildAgentElement({ e: { name: "Title", start: 0, duration: 2, text: "Teks bawaan", params: { fontFamily: FONT, ...params } }, trackId: "t", canvas: VERTICAL, keyframes: [], attachments: [], rules: [] });
 	const plain = build({});
 	expect(plain.params.fontSize).toBeLessThan(15);
 	expect(widthOf(plain, VERTICAL)).toBeLessThanOrEqual(VERTICAL.width * NEW_TEXT_MAX_SHARE);

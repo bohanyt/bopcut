@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { resolveAnimationPathValueAtTime } from "@/animation";
+import { getRule, resolveAnimationPathValueAtTime, setRule } from "@/animation";
 import { registerDefaultGraphics } from "@/graphics/definitions";
 import { buildTransformFromParams } from "@/rendering";
 import { resolveTransformAtTime } from "@/rendering/animation-values";
@@ -121,6 +121,22 @@ describe("clips put in a 3D scene", () => {
 		["one from the side, above, rolled, nearer and wider", { cameraOrbit: 35, cameraElevation: 20, cameraRoll: 12, cameraDistance: 2.8, cameraFov: 60 }],
 		["one that looks beside the model", { cameraOrbit: -60, cameraElevation: -15, cameraTargetX: 0.4, cameraTargetY: -0.2, cameraTargetZ: 0.3, cameraDistance: 6 }],
 	];
+	test("a clip that wiggles and loops stays where it was too, and gets keyframes for that", () => {
+		const still = withParams(video("bg", 0, 4), { "transform.positionY": 40 }, { "transform.positionX": keys([0, -100], [1, 100]), opacity: keys([0, 0.5], [1, 1]) });
+		const ruled = [["transform.positionX", { kind: "loop", mode: "mirror" }], ["transform.positionY", { kind: "wiggle", amount: 60, perSecond: 2, seed: 3 }], ["opacity", { kind: "loop", mode: "mirror" }]] as const;
+		const moving = { ...still, animations: ruled.reduce((animations, [propertyPath, rule]) => setRule({ animations, propertyPath, rule })!, still.animations as NonNullable<TimelineElement["animations"]>) };
+		const { clip, own } = into(project([track("video", "b", model("hero", 0, 4, SIDE))], [moving]));
+		const camera = cameraAt(own("Camera")!, 0);
+		for (let seconds = 0; seconds <= 4; seconds += 0.1) {
+			const [x, y] = seen(camera, onCard(clip("bg"), seconds, [0, 0]));
+			const [flatX, flatY] = onCanvas(moving, seconds, [0, 0]);
+			expect(Math.hypot(x - flatX, y - flatY)).toBeLessThan(1);
+		}
+		expect(getRule({ animations: clip("bg").animations, propertyPath: "transform.positionY" })).toBeUndefined();
+		// What has nothing to do with its place keeps its rule.
+		expect(getRule({ animations: clip("bg").animations, propertyPath: "opacity" })).toEqual({ kind: "loop", mode: "mirror" });
+	});
+
 	for (const [name, view] of views) test(`stay where they were in the picture, with ${name}`, () => {
 		const title = withParams(text("title", 0, 4), { "transform.positionX": 300, "transform.positionY": -200, "transform.scaleX": 0.8, "transform.scaleY": 1.2, "transform.rotate": 25 });
 		const moving = withParams(video("bg", 0, 4), { "transform.positionY": 40 }, {
@@ -151,9 +167,20 @@ describe("clips put in a 3D scene", () => {
 			const [x, y] = seen(camera, onCard(clip("same"), seconds, [0, 0]));
 			expect(Math.hypot(x - onCanvas(same, seconds, [0, 0])[0], y - onCanvas(same, seconds, [0, 0])[1])).toBeLessThan(1);
 		}
-		for (const seconds of [0, 1, 3, 4]) {
+		for (const seconds of [0, 0.5, 1, 1.4, 2, 2.7, 3, 3.5, 4]) {
 			const [x, y] = seen(camera, onCard(clip("apart"), seconds, [0, 0]));
 			expect(Math.hypot(x - onCanvas(apart, seconds, [0, 0])[0], y - onCanvas(apart, seconds, [0, 0])[1])).toBeLessThan(1);
+		}
+	});
+
+	test("a place that is held until it jumps does so while the other direction moves", () => {
+		const held = keys([0, -200], [1, 100], [3, 300]);
+		const moving = withParams(rect("held", 0, 4), {}, { "transform.positionX": { keys: held.keys.map((key) => ({ ...key, segmentToNext: "step" as never })) }, "transform.positionY": keys([0.5, 100], [3.4, -300]) });
+		const { clip, own } = into(project([track("graphic", "a", moving), track("video", "c", model("hero", 0, 4, SIDE))]));
+		const camera = cameraAt(own("Camera")!, 0);
+		for (const seconds of [0, 0.4, 0.9, 0.99, 1, 1.7, 2.95, 3, 3.2, 4]) {
+			const [x, y] = seen(camera, onCard(clip("held"), seconds, [0, 0]));
+			expect(Math.hypot(x - onCanvas(moving, seconds, [0, 0])[0], y - onCanvas(moving, seconds, [0, 0])[1])).toBeLessThan(1);
 		}
 	});
 

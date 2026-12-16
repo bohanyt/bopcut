@@ -237,7 +237,7 @@ export class StaleError extends Error {
  * Fields a set op touches: timing it sets, each param key, and keyframes. A caption update rewrites the
  * text, its words and timings and its style, so it counts as touching the whole element.
  */
-export function touchedFields(op: { start?: unknown; duration?: unknown; trimStart?: unknown; params?: Record<string, unknown>; keyframes?: unknown; keyframesMode?: unknown; caption?: unknown; cut?: unknown; startAtWord?: unknown; endAfterWord?: unknown; speed?: unknown; maintainPitch?: unknown; muteRamp?: unknown; angle?: unknown; masks?: unknown; effects?: unknown; effectsMode?: unknown; name?: unknown; attachTo?: unknown }): string[] {
+export function touchedFields(op: { start?: unknown; duration?: unknown; trimStart?: unknown; params?: Record<string, unknown>; keyframes?: unknown; keyframesMode?: unknown; rules?: unknown; caption?: unknown; cut?: unknown; startAtWord?: unknown; endAfterWord?: unknown; speed?: unknown; maintainPitch?: unknown; muteRamp?: unknown; angle?: unknown; masks?: unknown; effects?: unknown; effectsMode?: unknown; name?: unknown; attachTo?: unknown }): string[] {
 	const fields: string[] = [];
 	// Snapping cuts to words, or cutting at named words, can move the start and change the length.
 	if (op.cut !== undefined || op.startAtWord !== undefined || op.endAfterWord !== undefined) fields.push("trimStart", "duration");
@@ -246,7 +246,7 @@ export function touchedFields(op: { start?: unknown; duration?: unknown; trimSta
 	if (op.duration !== undefined) fields.push("duration");
 	if (op.trimStart !== undefined) fields.push("trimStart");
 	for (const key of Object.keys(op.params ?? {})) fields.push(`params.${key}`);
-	if (op.keyframes !== undefined || op.keyframesMode !== undefined) fields.push("keyframes");
+	if (op.keyframes !== undefined || op.keyframesMode !== undefined || op.rules !== undefined) fields.push("keyframes");
 	if (op.speed !== undefined || op.maintainPitch !== undefined || op.muteRamp !== undefined) fields.push("retime");
 	if (op.angle !== undefined) fields.push("angle");
 	if (op.masks !== undefined) fields.push("masks");

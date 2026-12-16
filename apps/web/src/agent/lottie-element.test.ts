@@ -13,7 +13,7 @@ const canvas = { width: 1920, height: 1080 };
 const lottie = { id: "m", type: "image" as const, width: 512, height: 512, duration: 2 };
 const build = (e: Partial<AgentElement>, media: object = lottie) => {
 	const keyframes: PendingKeyframe[] = [];
-	return buildAgentElement({ e: { name: "Confetti", start: 3, asset: "a", ...e } as AgentElement, media: media as never, trackId: "t", canvas, keyframes, attachments: [] });
+	return buildAgentElement({ e: { name: "Confetti", start: 3, asset: "a", ...e } as AgentElement, media: media as never, trackId: "t", canvas, keyframes, attachments: [], rules: [] });
 };
 
 test("a Lottie clip is as long as its animation and starts trimStart into it", () => {

@@ -62,6 +62,23 @@ In the editor: right-click a clip and choose **Replace media** (that clip only),
 
 The same `easing` works on the keyframes of `add` elements. An unknown easing fails the op. A key with no next key, or a segment whose value does not change, keeps its curve. `merge` (default) adds keys and overwrites a key already at the same time; `replace` first removes every keyframe of the element (all paths), so `keyframes:[]` with `replace` clears them. Paths are as in `add`: `opacity`, `transform.positionX`/`Y`, `transform.scaleX`/`Y`, `transform.rotate`, a graphic's own parameter by name (e.g. `drawProgress`), an effect layer's own setting by name (e.g. `intensity` of `blur`, `temperature` of `color-adjust`), a setting of one of the clip's own effects (`effects.blur.params.intensity`, see below), a setting of its mask (`masks.rectangle.params.centerX`, see *A mask that moves*), and `scale` for both axes, as a multiple of the element's current static scale. A path the element cannot animate, or a value that path cannot use, fails the op; the same holds for the keyframes of `add` and `replace` elements, nested ones included. The whole draft stays one Undo.
 
+**Rules: a property that moves by itself.** `rules:{<path>: rule}` in `add`, `set`, `replace`, compound content and bundles says once what would take many keyframes. The paths are those of keyframes, so also effects, masks, `volume`, a graphic's own settings and `scale`; one path has one rule.
+- `{"kind":"loop", "mode"?:"repeat"|"mirror"}` plays the property's keyframes again and again until the clip ends: `repeat` (default) starts over, `mirror` goes back and forth. It needs at least two keyframes, and also works on colors.
+- `{"kind":"wiggle", "amount":12, "perSecond"?:2, "seed"?}` drifts around the property's value, or around its keyframes when it has any: smoothly, up to `amount` to each side (in the property's own unit: pixels, degrees, dB, 0.05 of a scale of 1) to a new random place `perSecond` times a second (0.1 to 30). The same `seed` (a whole number) always moves the same way; without one, every clip and path gets its own.
+- `{"kind":"spring", "past"?:0.4, "settle"?:0.45}` goes past each keyframe where the movement stops, swings back and rests. `past` is how far, as a share of the way it came (0 to 2), `settle` how many seconds it takes (0.05 to 10). It needs at least two keyframes.
+
+A picture that floats for a whole scene takes two keyframes, and a hand-held feeling none:
+```json
+{"op":"set", "match":{"agentId":"logo"},
+ "keyframes":[{"path":"transform.positionY", "time":0, "value":-10, "easing":"ease-in-out"}, {"path":"transform.positionY", "time":1.5, "value":10}],
+ "rules":{"transform.positionY":{"kind":"loop", "mode":"mirror"}, "transform.rotate":{"kind":"wiggle", "amount":1.5, "perSecond":0.5}}}
+```
+- **With keyframes.** `keyframes` of the same op come first. The keys stay as they are and can still be changed. `keyframesMode: "replace"` removes the rules too, so give those that should stay again.
+- **`null`** takes a rule off, and the keys play as before. **`"keyframes"`** turns it into ordinary keyframes that play the same up to the clip's end, for when single ones need changing.
+- **Cuts and copies** keep the rule: after a split, both parts go on as if there were no cut.
+- **The snapshot** lists `rules` on the clip, in this form. Keyframes and `params` are listed without what the rules do.
+- **Refusals.** An unknown path, rule or field, a number out of its range, or a property that cannot have the rule fails the op. With `basedOn`, a rule counts as a change of the property's keyframes.
+
 **Effects on one clip.** `effects:[{type, params?, enabled?}]` puts effects on a video, image, text or graphic clip itself; the clips under it stay as they are (an element with `effect` is an adjustment layer instead, which changes everything under it). It works in `set` and wherever an element is built (`add`, `replace`, compound content, bundles), with the same types and settings as `effectParams` in [bundle.json](workspace.md): `blur`, `color-adjust`, `curves`, `lut`, `sharpen`, `grain` and `glow`, and one only for clips, `green-screen`. The first in the list is applied first.
 ```json
 {"op":"set", "match":{"agentId":"scene-5"},

@@ -1,7 +1,8 @@
 import { hasKeyframesForPath } from "@/animation/keyframe-query";
+import { isPathAnimated } from "@/animation/rule-edits";
 import { resolveNumberAtTime } from "@/animation/values";
 import { isLeafChannelData } from "@/animation/channel-data";
-import { getNormalizedScalarValueAtTime, isScalarChannel, normalizeScalarChannel } from "@/animation/interpolation";
+import { channelActs, getNormalizedScalarValueAtTime, isScalarChannel, normalizeScalarChannel } from "@/animation/interpolation";
 import type { ScalarAnimationChannel } from "@/animation/types";
 import { hasSpeedRamp } from "@/retime/curve";
 import { mutedRampGain } from "@/retime/ramp";
@@ -161,7 +162,7 @@ export function hasAnimatedVolume({
 		fadeOut > 0 ||
 		(element[compoundVolumes]?.length ?? 0) > 0 ||
 		(hasSpeedRamp(element.retime) && element.retime.muteRamp === true) ||
-		hasKeyframesForPath({
+		isPathAnimated({
 			animations: element.animations,
 			propertyPath: "volume",
 		})
@@ -207,9 +208,9 @@ export function createAudioGainResolver({
 }): (localTime: number) => number {
 	if (trackMuted || isElementMuted({ element })) return () => 0;
 	const baseValue = getElementVolume({ element });
-	// As `resolveNumberAtTime` reads "volume": only a scalar channel with keys changes the value.
+	// As `resolveNumberAtTime` reads "volume": only a scalar channel with keys or a rule changes the value.
 	const data = element.animations?.volume;
-	const channel = data && isLeafChannelData(data) && isScalarChannel(data) && data.keys.length > 0
+	const channel = data && isLeafChannelData(data) && isScalarChannel(data) && channelActs(data)
 		? normalizeScalarChannel({ channel: data })
 		: undefined;
 	const aroundDb = element[compoundVolumes]?.length ? (ticks: number) => compoundVolumeDbAt(element, ticks) : () => 0;

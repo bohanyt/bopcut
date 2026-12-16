@@ -6,6 +6,7 @@ import { resolveAnimationPathValueAtTime } from "@/animation";
 import { buildGraphicParamPath } from "@/animation/graphic-param-channel";
 import { letGo } from "@/attach/links";
 import { shiftAnimationTimes } from "@/animation/keyframes";
+import { bakeRules } from "@/animation/rule-edits";
 import type { ChannelData, ElementAnimations } from "@/animation/types";
 import { modelParamsAt } from "@/model3d/params-at-time";
 import { model3dState } from "@/model3d/state";
@@ -290,6 +291,21 @@ export type SceneOptions = {
 	names: Clip3dNames;
 };
 
+const PLACED = /^(transform\.|camera|light|ambient|modelScale|modelShadow)/;
+
+/** The scene's clips with what rules do to their place, camera and light as keyframes: those can be worked out for another place. */
+function withRulesAsKeys(scene: TScene): TScene {
+	const played = (clip: TimelineElement): TimelineElement => {
+		const paths = Object.keys(clip.animations ?? {}).filter((path) => PLACED.test(path));
+		const still = modelParamsAt({ params: clip.params, animations: undefined, localTime: 0 });
+		const animations = bakeRules({ animations: clip.animations, paths, duration: clip.duration, valueOf: (path) => still[path] ?? (path.startsWith("transform.scale") ? 1 : 0) });
+		return animations === clip.animations ? clip : { ...clip, animations };
+	};
+	const { overlay, main } = scene.tracks;
+	const of = <T extends TimelineTrack>(track: T): T => ({ ...track, elements: (track.elements as TimelineElement[]).map(played) }) as T;
+	return { ...scene, tracks: { ...scene.tracks, overlay: overlay.map(of), main: of(main) } };
+}
+
 const modelsOnly = (isModel: SceneOptions["isModel"]) => (clip: TimelineElement): clip is ModelClip => clip.type === "image" && isModel(clip.mediaId);
 
 /**
@@ -301,7 +317,7 @@ export function into3dScene(given: TScene, options: SceneOptions): TScene {
 	if (clips.some(isSceneClip)) return { ...given, space: "3d" };
 	const modelOf = modelsOnly(options.isModel);
 	// With something solid in it, clips go to other places and sizes to look the same: each by itself.
-	return standing(clips.some((clip) => modelOf(clip) || is3dText(clip)) ? { ...given, tracks: letGo({ tracks: given.tracks }) } : given, options);
+	return standing(clips.some((clip) => modelOf(clip) || is3dText(clip)) ? withRulesAsKeys({ ...given, tracks: letGo({ tracks: given.tracks }) }) : given, options);
 }
 
 function standing(scene: TScene, { canvas, isModel, groundUnder, names }: SceneOptions): TScene {
@@ -350,7 +366,7 @@ function standing(scene: TScene, { canvas, isModel, groundUnder, names }: SceneO
  * lights and the ground go. A 3D model is seen by its own camera and light again.
  */
 export function outOf3dScene(given: TScene, { canvas, isModel }: Pick<SceneOptions, "canvas" | "isModel">): TScene {
-	const scene = { ...given, tracks: letGo({ tracks: given.tracks, space: true }) };
+	const scene = withRulesAsKeys({ ...given, tracks: letGo({ tracks: given.tracks, space: true }) });
 	const modelOf = modelsOnly(isModel);
 	const flattened = <T extends TimelineTrack>(track: T): T => ({ ...track, elements: (track.elements as TimelineElement[]).flatMap((clip): TimelineElement[] => {
 		if (clip.type === "effect" || clip.type === "audio") return [clip];

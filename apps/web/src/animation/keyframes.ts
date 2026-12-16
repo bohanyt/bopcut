@@ -29,6 +29,7 @@ import {
 	solveBezierProgressForTime,
 } from "./bezier";
 import {
+	channelActs,
 	getChannelValueAtTime,
 	getScalarSegmentInterpolation,
 	isScalarChannel,
@@ -56,18 +57,8 @@ function isNearlySameTime({
 	return leftTime === rightTime;
 }
 
-function hasChannelKeys({
-	channel,
-}: {
-	channel: AnimationChannel | undefined;
-}): boolean {
-	return Boolean(channel && channel.keys.length > 0);
-}
-
 function hasChannelData({ data }: { data: ChannelData | undefined }): boolean {
-	return getChannelsFromData({ data }).some((channel) =>
-		hasChannelKeys({ channel }),
-	);
+	return getChannelsFromData({ data }).some(channelActs);
 }
 
 function toAnimation({
@@ -157,7 +148,7 @@ function setChannelInData({
 		return channel;
 	}
 	const components = isCompositeChannelData(data) ? { ...data } : {};
-	if (channel && hasChannelKeys({ channel })) {
+	if (channelActs(channel)) {
 		components[componentKey] = channel;
 	} else {
 		delete components[componentKey];
@@ -415,8 +406,8 @@ function upsertScalarChannelKey({
 			});
 			return normalizeScalarChannel({
 				channel: {
+					...normalizedChannel,
 					keys,
-					extrapolation: normalizedChannel.extrapolation,
 				},
 			});
 		}
@@ -441,8 +432,8 @@ function upsertScalarChannelKey({
 		});
 		return normalizeScalarChannel({
 			channel: {
+				...normalizedChannel,
 				keys,
-				extrapolation: normalizedChannel.extrapolation,
 			},
 		});
 	}
@@ -457,8 +448,8 @@ function upsertScalarChannelKey({
 	);
 	return normalizeScalarChannel({
 		channel: {
+			...normalizedChannel,
 			keys,
-			extrapolation: normalizedChannel.extrapolation,
 		},
 	});
 }
@@ -631,17 +622,13 @@ export function removeKeyframe({
 	}
 
 	if (isScalarChannel(channel)) {
-		const nextKeys = channel.keys.filter((keyframe) => keyframe.id !== keyframeId);
-		if (nextKeys.length === 0) {
-			return undefined;
-		}
-
-		return normalizeScalarChannel({
-			channel: {
-				...channel,
-				keys: nextKeys,
-			},
-		});
+		const left = {
+			...channel,
+			keys: channel.keys.filter((keyframe) => keyframe.id !== keyframeId),
+		};
+		return channelActs(left)
+			? normalizeScalarChannel({ channel: left })
+			: undefined;
 	}
 
 	const nextKeys = channel.keys.filter((keyframe) => keyframe.id !== keyframeId);
@@ -709,10 +696,9 @@ export function setBindingComponentChannel({
 	nextAnimations[propertyPath] = setChannelInData({
 		data: nextAnimations[propertyPath],
 		componentKey,
-		channel:
-			channel && hasChannelKeys({ channel })
-				? normalizeChannel({ channel })
-				: undefined,
+		channel: channelActs(channel)
+			? normalizeChannel({ channel })
+			: undefined,
 	});
 	return toAnimation({
 		animations: nextAnimations,
@@ -765,10 +751,7 @@ export function updateScalarKeyframeCurve({
 		animations,
 		propertyPath,
 		componentKey,
-		channel: {
-			keys: nextKeys,
-			extrapolation: channel.extrapolation,
-		},
+		channel: { ...channel, keys: nextKeys },
 	});
 }
 
@@ -800,7 +783,7 @@ export function setSegmentEasing({
 		const keys = [...channel.keys];
 		keys[index] = { ...left, segmentToNext: "bezier", rightHandle: handles.rightHandle };
 		keys[index + 1] = { ...right, leftHandle: handles.leftHandle };
-		next = setBindingComponentChannel({ animations: next, propertyPath, componentKey, channel: { keys, extrapolation: channel.extrapolation } });
+		next = setBindingComponentChannel({ animations: next, propertyPath, componentKey, channel: { ...channel, keys } });
 	}
 	return next;
 }
@@ -828,7 +811,7 @@ export function setSegmentKind({
 		const keys = [...channel.keys];
 		keys[index] = { ...keys[index], segmentToNext: kind, rightHandle: undefined };
 		keys[index + 1] = { ...keys[index + 1], leftHandle: undefined };
-		next = setBindingComponentChannel({ animations: next, propertyPath, componentKey, channel: { keys, extrapolation: channel.extrapolation } });
+		next = setBindingComponentChannel({ animations: next, propertyPath, componentKey, channel: { ...channel, keys } });
 	}
 	return next;
 }
@@ -1038,10 +1021,17 @@ function splitScalarChannelAtTime({
 	rightBoundaryId: string;
 	shouldIncludeSplitBoundary: boolean;
 }) {
-	if (!channel || channel.keys.length === 0) {
+	if (!channel || !channelActs(channel)) {
 		return {
 			leftChannel: undefined,
 			rightChannel: undefined,
+		};
+	}
+	if (channel.rule) {
+		// Both parts keep all keys, out of sight where they are not theirs: a rule reads those too.
+		return {
+			leftChannel: channel,
+			rightChannel: mapChannelTimes({ channel, time: (time) => subMediaTime({ a: time, b: splitTime }), handle: (dt) => dt }),
 		};
 	}
 
@@ -1430,26 +1420,38 @@ export function mapAnimationTimes({
 	});
 }
 
+interface TimeMap {
+	time: (time: MediaTime) => MediaTime;
+	/** A curve handle's length, at a key's time. */
+	handle: (dt: MediaTime, time: MediaTime) => MediaTime;
+}
+
+function mapChannelTimes({
+	channel: { rule, ...channel },
+	time: mapTime,
+	handle: mapHandle,
+}: { channel: ScalarAnimationChannel } & TimeMap): ScalarAnimationChannel {
+	return normalizeScalarChannel({ channel: {
+		...channel,
+		// A wiggle runs from the clip's start: where that goes, it is as far along as it was there.
+		...(rule && { rule: rule.kind === "wiggle" ? { ...rule, shift: (rule.shift ?? 0) - mapTime(ZERO_MEDIA_TIME) } : rule }),
+		keys: channel.keys.map((key) => ({
+			...key,
+			time: mapTime(key.time),
+			...(key.leftHandle && { leftHandle: { ...key.leftHandle, dt: mapHandle(key.leftHandle.dt, key.time) } }),
+			...(key.rightHandle && { rightHandle: { ...key.rightHandle, dt: mapHandle(key.rightHandle.dt, key.time) } }),
+		})),
+	} });
+}
+
 function mapKeyTimes({
 	animations,
 	time: mapTime,
 	handle: mapHandle,
-}: {
-	animations: ElementAnimations;
-	time: (time: MediaTime) => MediaTime;
-	/** A curve handle's length, at a key's time. */
-	handle: (dt: MediaTime, time: MediaTime) => MediaTime;
-}): ElementAnimations | undefined {
+}: { animations: ElementAnimations } & TimeMap): ElementAnimations | undefined {
 	const mapChannel = (channel: AnimationChannel | undefined): AnimationChannel | undefined => {
 		if (!channel) return channel;
-		if (isScalarChannel(channel)) {
-			return normalizeScalarChannel({ channel: { ...channel, keys: channel.keys.map((key) => ({
-				...key,
-				time: mapTime(key.time),
-				...(key.leftHandle && { leftHandle: { ...key.leftHandle, dt: mapHandle(key.leftHandle.dt, key.time) } }),
-				...(key.rightHandle && { rightHandle: { ...key.rightHandle, dt: mapHandle(key.rightHandle.dt, key.time) } }),
-			})) } });
-		}
+		if (isScalarChannel(channel)) return mapChannelTimes({ channel, time: mapTime, handle: mapHandle });
 		return normalizeDiscreteChannel({ channel: { ...channel, keys: channel.keys.map((key) => ({ ...key, time: mapTime(key.time) })) } });
 	};
 	const nextAnimations = cloneAnimationsState({ animations });

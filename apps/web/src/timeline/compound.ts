@@ -26,7 +26,8 @@ import { keepAudioFadeTiming, withCompoundVolume } from "@/timeline/audio-state"
 import { heardCompounds } from "@/timeline/compound-sound";
 import { cloneAnimations, splitAnimationsAtTime } from "@/animation";
 import { isLeafChannelData } from "@/animation/channel-data";
-import { getNormalizedScalarValueAtTime, isScalarChannel, normalizeScalarChannel } from "@/animation/interpolation";
+import { channelActs, getNormalizedScalarValueAtTime, isScalarChannel, normalizeScalarChannel } from "@/animation/interpolation";
+import { bakeRule } from "@/animation/rule-edits";
 import type { ElementAnimations, ScalarAnimationChannel, ScalarChannel } from "@/animation/types";
 import { getSourceSpanAtClipTime } from "@/retime";
 import {
@@ -684,7 +685,7 @@ export function ungroupCompoundElement({
 	const nested = { ...opened, tracks: letGo({ tracks: opened.tracks, staysWith: (_, holder) => staying.has(holder) }) };
 	const offset = compound.startTime - compound.trimStart;
 	// Volume keys on the compound are baked into each clip's volume keys; otherwise one gain is added.
-	const volumeKeys = compoundVolumeKeys(compound);
+	const volumeKeys = compoundVolumeKeys(withVolumeRuleAsKeys(compound));
 	const gainDb = volumeKeys ? 0 : readVolumeDb(compound);
 	const muted = compound.params.muted === true;
 
@@ -1001,12 +1002,16 @@ export function assertTracksAcyclic({
 
 // --- audio ---
 
-/** The volume keys of a compound clip (normalized), with its volume as the fallback; null without keys. */
+/** The volume keys (and rule) of a compound clip (normalized), with its volume as the fallback; null without. */
 function compoundVolumeKeys(compound: TimelineElement): { base: number; channel: ScalarAnimationChannel } | null {
 	const data = compound.animations?.volume;
-	if (!data || !isLeafChannelData(data) || !isScalarChannel(data) || data.keys.length === 0) return null;
+	if (!data || !isLeafChannelData(data) || !isScalarChannel(data) || !channelActs(data)) return null;
 	return { base: readVolumeDb(compound), channel: normalizeScalarChannel({ channel: data }) };
 }
+
+/** The clip with what a rule does to its volume as keys, where the keys themselves are needed. */
+const withVolumeRuleAsKeys = <T extends TimelineElement>(element: T): T =>
+	({ ...element, animations: bakeRule({ animations: element.animations, propertyPath: "volume", value: readVolumeDb(element), duration: element.duration }) });
 
 /** Samples per second where a baked volume curve follows a bent or held segment. */
 const BAKE_SAMPLES_PER_SECOND = 30;
@@ -1021,7 +1026,7 @@ function bakeCompoundVolume<T extends TimelineElement>(
 	{ base, channel, offsetTicks }: { base: number; channel: ScalarAnimationChannel; offsetTicks: number },
 ): T {
 	if (!canElementHaveAudio(element) && !isCompoundElement(element)) return element;
-	const own = element.animations?.volume;
+	const own = withVolumeRuleAsKeys(element).animations?.volume;
 	const ownChannel = own && isLeafChannelData(own) && isScalarChannel(own) && own.keys.length > 0
 		? normalizeScalarChannel({ channel: own })
 		: undefined;

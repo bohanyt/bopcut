@@ -2,7 +2,7 @@
 
 import { useI18n } from "@/i18n/provider";
 import { useRef } from "react";
-import { buildGraphicParamPath, hasKeyframesForPath, resolveAnimationPathValueAtTime } from "@/animation";
+import { atRest, buildGraphicParamPath, hasKeyframesForPath, resolveAnimationPathValueAtTime } from "@/animation";
 import { useElementPlayhead } from "@/components/editor/panels/properties/hooks/use-element-playhead";
 import {
 	useKeyframedParamProperty,
@@ -199,7 +199,7 @@ function AnimatedGraphicParamField({
 		hasKeyframes: hasKeyframesForPath({ animations: element.animations, propertyPath }),
 	});
 	const resolvedValue = resolveAnimationPathValueAtTime({
-		animations: element.animations,
+		animations: atRest(element.animations),
 		propertyPath,
 		localTime,
 		fallbackValue: element.params[param.key] ?? param.default,

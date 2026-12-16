@@ -39,7 +39,7 @@ describe("bundle asset keys", () => {
 
 describe("media trimStart", () => {
 	const media = { id: "m", type: "video" as const, width: 1920, height: 1080, duration: 10 };
-	const base = { e: { name: "clip", start: 0, duration: 2, asset: "a" }, media, trackId: "t", canvas: { width: 1920, height: 1080 }, keyframes: [] as never[], attachments: [] };
+	const base = { e: { name: "clip", start: 0, duration: 2, asset: "a" }, media, trackId: "t", canvas: { width: 1920, height: 1080 }, keyframes: [] as never[], attachments: [], rules: [] };
 
 	test("negative trimStart is refused", () => {
 		expect(() => buildAgentElement({ ...base, e: { ...base.e, trimStart: -3 } })).toThrow("trimStart must be 0 or more for clip");
