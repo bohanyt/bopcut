@@ -9,7 +9,7 @@ export const id = {
 	"proxies.empty": "Tidak ada proksi yang tersedia",
 	"proxies.missing": "Nonaktif · FFmpeg tidak ditemukan",
 	"proxies.failed": "Berhenti · FFmpeg gagal",
-	"proxies.disk": "Ruang penyimpanan tidak cukup",
+	"proxies.disk": "Ruangnya tidak cukup untuk salinan semua video",
 	"proxies.off": "Nonaktif",
 	"proxies.software": "Nonaktif · Pengode perangkat keras tidak tersedia",
 	"proxies.readonly": "Hanya baca · Server lain sedang menyiapkan proksi",

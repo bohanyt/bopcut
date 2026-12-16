@@ -158,7 +158,11 @@ async function cleanInterruptedJobs(dir: string) {
 		}
 	}
 }
-export async function ensureProxySpace(bytes: number, alreadyWritten = 0, dir?: string): Promise<number> {
+/**
+ * Makes room for a proxy of this size: the ones used least lately go first, and those an open project uses
+ * last. `keep`: proxies that stay even when there is no room then.
+ */
+export async function ensureProxySpace(bytes: number, alreadyWritten = 0, dir?: string, keep?: ReadonlySet<string>): Promise<number> {
 	dir ??= await proxyDirectory();
 	if (!dir) throw new LowDisk();
 	const available = await fs.statfs(dir);
@@ -166,8 +170,12 @@ export async function ensureProxySpace(bytes: number, alreadyWritten = 0, dir?: 
 	const required = reserve() + Math.max(0, bytes - alreadyWritten);
 	const entries = await files(dir);
 	let used = entries.reduce((n, f) => n + f.stat.size, 0);
-	if (bytes > limit() || free + used < required) throw new LowDisk();
-	for (const entry of entries.sort((a, b) => a.stat.mtimeMs - b.stat.mtimeMs)) {
+	const open = new Set([...sessions.values()].flatMap(({ written }) => [...written.values()]));
+	const evictable = entries.map(({ name, stat }) => ({ name, stat, key: name.replace(PROXY_VIDEO, "") })).filter(({ key }) => !keep?.has(key));
+	const kept = used - evictable.reduce((n, { stat }) => n + stat.size, 0);
+	// None goes when that does not make enough room.
+	if (kept + bytes > limit() || free + used - kept < required) throw new LowDisk();
+	for (const entry of evictable.sort((a, b) => Number(open.has(a.key)) - Number(open.has(b.key)) || a.stat.mtimeMs - b.stat.mtimeMs)) {
 		if (used + bytes <= limit() && free >= required) break;
 		const video = path.join(dir, entry.name);
 		if (!await proxyFile(video)) continue;
@@ -181,7 +189,7 @@ export async function ensureProxySpace(bytes: number, alreadyWritten = 0, dir?: 
 		}
 		used -= entry.stat.size;
 		free += entry.stat.size;
-		notifyEvicted(entry.name.replace(PROXY_VIDEO, ""));
+		notifyEvicted(entry.key);
 	}
 	const remaining = await fs.statfs(dir);
 	if (used + bytes > limit() || remaining.bavail * remaining.bsize < required) throw new LowDisk();
@@ -219,7 +227,7 @@ function quarterTurn(stream: Probe["streams"][number]) {
 	return a === 0 ? 90 : a < 0 ? 180 : 0;
 }
 
-async function prepare(dir: string, identity: Source, software: boolean, encoders: string[], cuda: CudaSupport | undefined, signal: AbortSignal): Promise<ProxyInfo | undefined> {
+async function prepare(dir: string, identity: Source, software: boolean, encoders: string[], cuda: CudaSupport | undefined, signal: AbortSignal, keep: () => ReadonlySet<string>): Promise<ProxyInfo | undefined> {
 	const { file, key, size } = identity;
 	const metadata = path.join(dir, key + ".json");
 	for (const candidate of [...PROXY_EXTENSIONS.map(extension => path.join(dir, key + extension)), metadata]) {
@@ -265,7 +273,7 @@ async function prepare(dir: string, identity: Source, software: boolean, encoder
 	const sidecar = temp + ".json";
 	// Every frame of the VP9 proxy is a key frame: about 2.2 MB/s at 540p in a busy test picture.
 	const estimate = Math.ceil(duration * (alpha ? 2_500_000 : 650_000) + pts.length * 48 + 4096);
-	const used = await ensureProxySpace(estimate, 0, dir);
+	const used = await ensureProxySpace(estimate, 0, dir, keep());
 	const free = await fs.statfs(dir);
 	const maxBytes = Math.floor(Math.min(limit() - used, free.bavail * free.bsize - reserve()));
 	if (maxBytes < 1024) throw new LowDisk();
@@ -361,7 +369,7 @@ async function prepare(dir: string, identity: Source, software: boolean, encoder
 		if (!await sameSource(identity) || (await fingerprint(file)).key !== key) return;
 		const info = { key, width, height, source: pts, proxy, size, duration, frameCount: pts.length, encoding };
 		const serialized = JSON.stringify(info);
-		await ensureProxySpace(stat.size + Buffer.byteLength(serialized), stat.size, dir);
+		await ensureProxySpace(stat.size + Buffer.byteLength(serialized), stat.size, dir, keep());
 		await requireProxyWriter(dir);
 		await fs.writeFile(sidecar, serialized);
 		signal.throwIfAborted();
@@ -433,6 +441,14 @@ function notifyEvicted(key: string) {
 function usesJob(session: Session, job: Job) {
 	return session === job.session && session.ids.includes(job.id) &&
 		(session.revisions.get(job.id) ?? 0) === job.revision;
+}
+/**
+ * The proxies a job does not push out: those of every open project, but for the ones its own project needs
+ * later (its queue starts at the playhead).
+ */
+function neededBefore({ session, id }: Job): Set<string> {
+	const later = new Set(session.ids.slice(session.ids.indexOf(id) + 1));
+	return new Set([...sessions.values()].flatMap((other) => [...other.written].filter(([each]) => other !== session || !later.has(each)).map(([, key]) => key)));
 }
 async function keepNeededJob() {
 	const job = active;
@@ -619,7 +635,7 @@ async function pump() {
 					}
 					if (!failures.has(failureKey(source.key, session.software))) {
 						send(session, "preparing");
-						info = await prepare(dir, source, session.software, encoders, cuda, signal);
+						info = await prepare(dir, source, session.software, encoders, cuda, signal, () => neededBefore(job));
 						session.failedInRow = 0;
 					}
 				}

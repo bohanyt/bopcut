@@ -508,6 +508,66 @@ test("an oversized estimate preserves the cache and yields to the next source", 
 	} finally { await f.dispose(); run.mockRestore(); }
 });
 
+/** Tools that make a proxy of 1 MB from each source of 2 seconds. */
+function megabyteProxies() {
+	const encoded: string[] = [];
+	const run = spyOn(processes, "runBackgroundProcess").mockImplementation(async (_command, args) => {
+		if (args.includes("-encoders")) return toolResult("h264_nvenc");
+		if (args.includes("-show_frames")) return videoProbe(2, path.basename(args.at(-1)!).startsWith(".job-"));
+		if (args.includes("-fs")) {
+			encoded.push(path.basename(args[args.indexOf("-i") + 1], ".mp4"));
+			await fs.writeFile(args.at(-1)!, Buffer.alloc(1_000_000));
+		}
+		return toolResult();
+	});
+	return { encoded, run };
+}
+
+test("a project larger than the store keeps the previews nearest to the playhead, and pushes out other projects' first", async () => {
+	// Room for three of them.
+	const f = await fixture(["near", "second", "third", "far"], "3500000", { other: ["old"] });
+	const { run } = megabyteProxies();
+	const has = (tab: { events: ProxyUpdate[] }) => {
+		const ids = new Set<string>();
+		const keys = new Map<string, string>();
+		for (const { media, evicted } of tab.events) {
+			if (media) { ids.add(media.id); keys.set(media.info.key, media.id); }
+			if (evicted) ids.delete(keys.get(evicted)!);
+		}
+		return [...ids];
+	};
+	try {
+		const other = f.tab("other", ["old"], false, true, { project: "other" });
+		await other.wait(event => event.state === "ready");
+		other.end();
+		const tab = f.tab("long", ["near", "second", "third", "far"]);
+		await tab.wait(event => event.state === "disk" && event.done === 4);
+		expect(has(tab)).toEqual(["near", "second", "third"]);
+		expect(tab.events.some(({ evicted }) => evicted)).toBe(false);
+		expect((await fs.readdir(f.cache)).filter(name => name.endsWith(".mp4"))).toHaveLength(3);
+		// The playhead is at a new recording: it takes the place of one that is needed later.
+		await fs.writeFile(path.join(f.media, "new.mp4"), "new");
+		await fs.writeFile(path.join(f.media, "_metadata", "new.json"), JSON.stringify({ type: "video", diskFile: "new.mp4" }));
+		const before = tab.events.length;
+		updateSession("long", { ids: ["near", "new", "second", "third", "far"] }, 1);
+		await tab.wait(event => event.done === 5, before);
+		expect(has(tab)).toHaveLength(3);
+		expect(has(tab)).toEqual(expect.arrayContaining(["near", "new"]));
+	} finally { await f.dispose(); run.mockRestore(); }
+});
+
+test("a project does not push out the previews of one that is open in another tab", async () => {
+	const f = await fixture(["first", "second"], "2500000", { other: ["elsewhere-1", "elsewhere-2"] });
+	const { run } = megabyteProxies();
+	try {
+		const mine = f.tab("mine", ["first", "second"]);
+		await mine.wait(event => event.state === "ready" && event.done === 2);
+		const other = f.tab("other", ["elsewhere-1", "elsewhere-2"], false, true, { project: "other" });
+		await other.wait(event => event.state === "disk" && event.done === 2);
+		expect(mine.events.some(({ evicted }) => evicted)).toBe(false);
+	} finally { await f.dispose(); run.mockRestore(); }
+});
+
 test.each(["live writer", "permission denied"])("a reader rediscovers copies and claims a free lock on an update (%s)", async (mode) => {
 	const f = await fixture(["source"]);
 	const lock = path.join(f.cache, "writer-1.lock");
