@@ -65,7 +65,7 @@ import type {
 	ResolvedVisualSourceNodeState,
 	VisualNodeParams,
 } from "./nodes/visual-node";
-import { type ResolvedSpaceModelState, SpaceModelNode } from "./nodes/space3d-node";
+import { type ResolvedSpaceModelState, Space3dNode, SpaceModelNode } from "./nodes/space3d-node";
 import type { Place3d } from "@/space3d/place";
 import { place3dAt } from "@/space3d/place-at-time";
 import { model3dState } from "@/model3d/state";
@@ -197,6 +197,8 @@ async function resolveNode({
 		pending.push(resolveNode({ node: child, context }));
 	}
 	if (!pending.length) return;
+	// The 3D code draws a 3D scene, also one with only flat clips in it.
+	if (node instanceof Space3dNode) pending.push(waitWithAbort(loadModelTools(), context.signal).then(() => undefined));
 	// Finish all reads before the renderer can recycle frame surfaces, even when one fails.
 	const results = await Promise.allSettled(pending);
 	for (const result of results) {
