@@ -30,7 +30,9 @@ export function PreviewInteractionOverlay() {
 		activeTrack?.elements.find(
 			(element) => element.id === selectedRef?.elementId,
 		) ?? null;
-	const isMaskMode = activeElement
+	// In a 3D scene a clip is not where its flat frame has it: no mask handles there.
+	const inSpace = useEditor((e) => e.scenes.getActiveScene().space === "3d");
+	const isMaskMode = activeElement && !inSpace
 		? activeTabPerType[activeElement.type] === "masks"
 		: false;
 

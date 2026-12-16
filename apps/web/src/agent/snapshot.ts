@@ -83,7 +83,7 @@ export function buildSceneSnapshot({ scenes, rootSceneId, mediaName, wordsOf }: 
 		const scene = scenes.find((s) => s.id === sceneId);
 		if (!scene || !instances[0]) return [];
 		return [{
-			sceneId, name: scene.name, kind: scene.kind ?? null, duration: sec(calculateTotalDuration({ tracks: scene.tracks })), path: instances[0].path, truncated,
+			sceneId, name: scene.name, kind: scene.kind ?? null, ...(scene.space && { space: scene.space }), duration: sec(calculateTotalDuration({ tracks: scene.tracks })), path: instances[0].path, truncated,
 			// Each clip that shows this content: root time = nested time + offset, inside `visible`.
 			instances: instances.map((instance) => {
 				const clip = instance.chain[instance.chain.length - 1];

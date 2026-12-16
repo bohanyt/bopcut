@@ -12,6 +12,9 @@ import type { MediaAsset } from "@/media/types";
 import { RootNode } from "./nodes/root-node";
 import { VideoNode } from "./nodes/video-node";
 import { Model3dNode } from "./nodes/model3d-node";
+import { Space3dNode, SpaceModelNode } from "./nodes/space3d-node";
+import { VisualNode } from "./nodes/visual-node";
+import { readPlace3d } from "@/space3d/place";
 import { LottieNode } from "./nodes/lottie-node";
 import { isDrawnFile, isLottieFile, isModelFile } from "@/media/media-utils";
 import { ImageNode } from "./nodes/image-node";
@@ -70,6 +73,8 @@ type BuildContext = {
 	scenes: TScene[];
 	/** Compound scenes being built above this level; guards against cycles. */
 	sceneStack: string[];
+	/** The scene being built: "3d" puts its clips in one space. */
+	space?: TScene["space"];
 };
 
 type ExportWindow = { tracks: SceneTracks; scenes: TScene[]; duration: number };
@@ -168,7 +173,7 @@ function buildCompoundNode({
 	const content = new RootNode({ duration: element.sourceDuration ?? element.duration });
 	for (const node of buildTrackNodes({
 		tracks: getVisualTracksBottomToTop(scene.tracks),
-		context: { ...context, sceneStack: [...context.sceneStack, scene.id] },
+		context: { ...context, sceneStack: [...context.sceneStack, scene.id], space: scene.space },
 	})) {
 		content.add(node);
 	}
@@ -195,7 +200,7 @@ function buildTrackNodes({
 	tracks: TimelineTrack[];
 	context: BuildContext;
 }): AnyBaseNode[] {
-	const { mediaMap, canvasSize, isPreview } = context;
+	const { mediaMap, canvasSize, isPreview, space } = context;
 	const nodes: AnyBaseNode[] = [];
 
 	for (const track of tracks) {
@@ -205,11 +210,19 @@ function buildTrackNodes({
 			const first = nodes.length;
 			buildElementNodes(element);
 			// Every node of the clip knows its id, and a mixed transition part what it mixes into.
-			markElementNodes(nodes.slice(first), element);
+			const made = nodes.slice(first);
+			markElementNodes(made, element);
+			if (space !== "3d") continue;
+			for (const node of made) {
+				if (node instanceof VisualNode || node instanceof TextNode) node.params.place3d = readPlace3d(element.params);
+			}
 		}
 	}
 
-	return nodes;
+	if (space !== "3d" || nodes.length === 0) return nodes;
+	const scene = new Space3dNode();
+	for (const node of nodes) scene.add(node);
+	return [scene];
 
 	function buildElementNodes(element: TimelineTrack["elements"][number]): void {
 		if (element.type === "compound") {
@@ -261,7 +274,7 @@ function buildTrackNodes({
 				);
 			}
 			if (element.type === "image" && mediaAsset.type === "image" && isModelFile(mediaAsset.file)) {
-				nodes.push(new Model3dNode({
+				nodes.push(new (space === "3d" ? SpaceModelNode : Model3dNode)({
 					mediaId: mediaAsset.id, file: mediaAsset.file, params: element.params,
 					duration: element.duration, timeOffset: element.startTime,
 					trimStart: element.trimStart, trimEnd: element.trimEnd,
@@ -434,6 +447,8 @@ export type BuildSceneParams = {
 	isPreview?: boolean;
 	/** All project scenes, so compound clips can find their nested scene. */
 	scenes?: TScene[];
+	/** `space` of the scene the tracks are from: a 3D scene draws the same opened as inside its compound clip. */
+	space?: TScene["space"];
 };
 
 export function buildScene({
@@ -444,6 +459,7 @@ export function buildScene({
 	background,
 	isPreview,
 	scenes = [],
+	space,
 }: BuildSceneParams) {
 	const rootNode = new RootNode({ duration });
 	const mediaMap = new Map(mediaAssets.map((m) => [m.id, m]));
@@ -451,7 +467,7 @@ export function buildScene({
 
 	const allNodes = buildTrackNodes({
 		tracks: getVisualTracksBottomToTop(tracks),
-		context: { mediaMap, canvasSize, isPreview, scenes, sceneStack: [] },
+		context: { mediaMap, canvasSize, isPreview, scenes, sceneStack: [], space },
 	});
 
 	if (background.type === "blur") {

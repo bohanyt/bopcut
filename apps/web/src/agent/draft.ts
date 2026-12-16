@@ -17,7 +17,7 @@ import { applyRippleAdjustments, computeRippleAdjustments } from "@/ripple";
 import { followClipLinks } from "@/timeline/caption-link";
 import type { FrameRate } from "opencut-wasm";
 import { noteId } from "./notes";
-import { type AgentEasing, type AgentElement, type AgentKeyframe, type AgentMask, type AgentTrackRef, type LoadedMedia, buildAgentMasks, checkAgentDuration, checkAgentTrim, secs } from "./elements";
+import { type AgentEasing, type AgentElement, type AgentKeyframe, type AgentMask, type AgentSpace, type AgentTrackRef, type LoadedMedia, agentSpace, buildAgentMasks, checkAgentDuration, checkAgentTrim, secs } from "./elements";
 import { applyElementUpdate } from "@/timeline/update-pipeline";
 import { isRetimableElement } from "@/timeline/element-utils";
 import { getSourceSpanAtClipTime, getTimelineDurationForSourceSpan } from "@/retime";
@@ -74,6 +74,8 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[]; force?: bo
 		effects?: AgentEffect[]; effectsMode?: AgentEffectsMode;
 		/** The clip's new name, as the timeline shows it. */
 		name?: string;
+		/** Compound clips: its content becomes a 3D scene ("3d") or flat layers again ("flat"). */
+		space?: AgentSpace;
 	}
 	| { op: "delete"; match: AgentMatch }
 	/** Deletes the matched element and puts `element` in its place, as one op (all or nothing). */
@@ -92,7 +94,8 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[]; force?: bo
 	| { op: "restore-version"; id: string }
 	| { op: "reply-note"; id: string; sceneId?: string; text: string }
 	| { op: "add"; track: DraftTrackRef; element: AgentElement }
-	| { op: "group"; agent_id?: string; name?: string; match: AgentMatch[] }
+	/** `space: "3d"`: the clips become one 3D scene (see AgentCompoundContent). */
+	| { op: "group"; agent_id?: string; name?: string; space?: AgentSpace; match: AgentMatch[] }
 	| { op: "ungroup"; match: AgentMatch }
 	/** Spoken words of a project media file (source seconds), kept with it; later ops of the draft use them. */
 	| { op: "words"; mediaId: string; words: SourceWord[] }
@@ -163,6 +166,7 @@ type SetOp = Extract<DraftOp, { op: "set" }>;
 const SET_FIELDS: Record<keyof SetOp, true> = {
 	op: true, match: true, onConflict: true, take: true, force: true, start: true, duration: true, trimStart: true, name: true, params: true, caption: true,
 	keyframes: true, keyframesMode: true, speed: true, maintainPitch: true, muteRamp: true, masks: true, effects: true, effectsMode: true, cut: true, startAtWord: true, endAfterWord: true,
+	space: true,
 };
 /** What to send instead, for snapshot fields that a `set` does not change. */
 const SET_INSTEAD: Record<string, string> = {
@@ -583,10 +587,10 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				add(op.track, op.element, result);
 				return;
 			case "compound": {
-				const { op: _op, track, agent_id, name, start, duration, trimStart, params, keyframes, group, main, overlay, audio, elements } = op;
+				const { op: _op, track, agent_id, name, start, duration, trimStart, params, keyframes, group, space, main, overlay, audio, elements } = op;
 				checkAgentDuration({ agent_id, name, duration });
 				result.agentId = agent_id;
-				add(track ?? { name: "Compound clips" }, { agent_id, name, start, duration: duration as number, trimStart, params, keyframes, group, compound: { main, overlay, audio, elements }, ...("effects" in op ? { effects: op.effects as AgentEffect[] } : {}) }, result);
+				add(track ?? { name: "Compound clips" }, { agent_id, name, start, duration: duration as number, trimStart, params, keyframes, group, compound: { space, main, overlay, audio, elements }, ...("effects" in op ? { effects: op.effects as AgentEffect[] } : {}) }, result);
 				finish.push(() => { result.compound = result.element; });
 				return;
 			}
@@ -607,6 +611,8 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				const masks = op.masks === undefined ? undefined
 					: buildAgentMasks({ ...target, masks: op.masks }, hit.element.type, typeof mediaSize === "string" ? sizeOf?.(mediaSize) : undefined);
 				if (op.name !== undefined && (typeof op.name !== "string" || !op.name.trim())) throw new Error(`set: name must be text that is not empty (${hit.element.agentId ?? hit.element.name})`);
+				const space = op.space === undefined ? undefined : { is: agentSpace(op.space, hit.element.agentId ?? hit.element.name) };
+				if (space && !isCompoundElement(hit.element)) throw new Error(`set: space is for compound clips (${hit.element.agentId ?? hit.element.name})`);
 				checkDraftStart({ ...target, start: op.start });
 				checkAgentTrim({ ...target, trimStart: op.trimStart });
 				checkAgentDuration({ ...target, duration: op.duration });
@@ -626,6 +632,10 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 					? fields.filter((field) => field === "masks" || field === "effects" || field === "name" || (field.startsWith("params.") && (hit.element.type === "effect" || !isHumanFieldPath(field))))
 					: fields;
 				if (checked.length || !keep || !hit.element.agentId) assertNotStale({ base, now, sceneId: hit.sceneId, element: hit.element, fields: checked, scenes: list });
+				if (space && isCompoundElement(hit.element)) {
+					const { space: _before, ...nested } = sceneOf(hit.element.sceneId);
+					replace({ ...nested, ...(space.is && { space: space.is }), updatedAt: new Date() });
+				}
 				editTracks(hit.sceneId, (tracks) => {
 					const track = orderedTracks(tracks).find((t) => t.id === hit.track.id) as any;
 					const el = track.elements[hit.index];

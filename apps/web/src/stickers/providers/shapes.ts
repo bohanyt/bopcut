@@ -48,7 +48,7 @@ const LEGACY_SHAPE_PRESETS: Record<string, ShapeGraphicPreset> = {
 
 function getShapePresets(): ShapeGraphicPreset[] {
 	registerDefaultGraphics();
-	return graphicsRegistry.getAll().filter((definition) => definition.id !== "icon").map((definition) => ({
+	return graphicsRegistry.getAll().filter((definition) => definition.id !== "icon" && !definition.role).map((definition) => ({
 		shapeKey: definition.id,
 		name: definition.name,
 		nameKey: definition.nameKey,

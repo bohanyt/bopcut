@@ -203,6 +203,7 @@ export const loadCanvasThumbnailRenderer: LoadThumbnailRenderer = async ({
 		canvasSize,
 		background,
 		scenes,
+		space: nested.space,
 	});
 	const renderer = new CanvasRenderer({
 		width: canvasSize.width,

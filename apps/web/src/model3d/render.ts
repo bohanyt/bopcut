@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { clone as cloneWithBones } from "three/examples/jsm/utils/SkeletonUtils.js";
 import type { ParamValues } from "@/params";
 import { model3dState, type Model3dState } from "./state";
 import { checkModelData } from "./check-file";
@@ -8,7 +9,8 @@ import { wholeMediaFile, type MediaFile } from "@/media/media-file";
 import {
 	ModelGraphicsError, isModelContextLost, modelGraphicsGeneration, onModelGraphicsRetry, setModelContextLost,
 } from "./graphics";
-import { applyShading, releaseShading } from "./flat-light";
+import { applyShading, ownMaterials, releaseShading } from "./flat-light";
+import { releaseCards } from "./space-cards";
 import { drawOutlines } from "./outline";
 import { softenEdges } from "./soft-edge";
 import { applyTextureSampling } from "./pixel-textures";
@@ -40,6 +42,8 @@ export type PreparedModel = {
 	parts: Map<string, { node: THREE.Object3D; position: THREE.Vector3; quaternion: THREE.Quaternion; scale: THREE.Vector3 }>;
 	/** Nodes the last pose moved as parts, put back as stored before the next one. */
 	moved: Set<string>;
+	/** Copies for the other clips that show this model in one 3D scene (see `modelCopy`). */
+	copies: PreparedModel[];
 };
 type ModelAnimation = { name: string; duration: number; action: THREE.AnimationAction };
 type CachedModel = { file: MediaFile; promise: Promise<PreparedModel>; model?: PreparedModel };
@@ -58,14 +62,18 @@ const FRAME_LIMIT = 6;
 export function frameKey({ id, model, state, width, height, time, pixelScale }: {
 	id: string; model: PreparedModel; state: Model3dState; width: number; height: number; time: number; pixelScale: number;
 }): string {
-	// Held still, or played once and past its end, an animation is the same picture whatever the time.
-	let at = 0;
-	if (model.mixer) {
-		const clock = animationClock(state, time);
-		const end = Math.max(0, ...shownAnimations(model, state.animationName).map((animation) => animation.duration));
-		at = state.loop === "once" ? Math.min(Math.max(0, clock), end) : clock;
-	}
-	return JSON.stringify([id, width, height, pixelScale, at, state], (_key, value: unknown) => (value instanceof Map ? [...value] : value));
+	return JSON.stringify([id, width, height, pixelScale, animationMoment(model, state, time), state], (_key, value: unknown) => (value instanceof Map ? [...value] : value));
+}
+
+/**
+ * Where the animation a clip shows is at `time`. Held still, or played once and past its end, it is the
+ * same moment whatever the time.
+ */
+export function animationMoment(model: PreparedModel, state: Model3dState, time: number): number {
+	if (!model.mixer) return 0;
+	const clock = animationClock(state, time);
+	const end = Math.max(0, ...shownAnimations(model, state.animationName).map((animation) => animation.duration));
+	return state.loop === "once" ? Math.min(Math.max(0, clock), end) : clock;
 }
 
 /** The animations a clip plays: the one named, or all of them (also when none has that name). */
@@ -106,7 +114,12 @@ function setAnimations(model: PreparedModel, state: Model3dState, seconds: numbe
 export { ModelGraphicsError, fileRenderSize, modelGraphics, retryModelGraphics } from "./graphics";
 const setContextLost = setModelContextLost;
 
-function disposeModel({ root: model }: PreparedModel): void {
+function disposeModel({ root: model, copies }: PreparedModel): void {
+	// A copy has its own nodes, bones and flat- or toon-light materials; the rest it shares with the model.
+	for (const { root } of copies) {
+		for (const material of releaseShading(root)) material.dispose();
+		root.traverse((object) => { if (object instanceof THREE.SkinnedMesh) object.skeleton.dispose(); });
+	}
 	const geometries = new Set<THREE.BufferGeometry>();
 	// The model's own materials go back on its meshes first; the flat-light copies are disposed with them.
 	const materials = new Set<THREE.Material>(releaseShading(model));
@@ -162,6 +175,7 @@ function retireModel(entry: CachedModel): void {
 export function releaseModels(): void {
 	retireModels();
 	releaseStage();
+	releaseCards();
 	releaseDecoders();
 	const released = renderer;
 	renderer = undefined;
@@ -172,11 +186,12 @@ export function releaseModels(): void {
 onModelGraphicsRetry(() => {
 	retireModels();
 	releaseStage();
+	releaseCards();
 	renderer?.dispose();
 	renderer = undefined;
 });
 
-function checkModelContext(renderer?: THREE.WebGLRenderer) {
+export function checkModelContext(renderer?: THREE.WebGLRenderer) {
 	if (renderer?.getContext().isContextLost()) setContextLost(true);
 	if (isModelContextLost()) {
 		throw new ModelGraphicsError("The 3D model graphics context was lost. Try again after it is restored.");
@@ -213,7 +228,39 @@ export function prepareModel(root: THREE.Object3D, animations: THREE.AnimationCl
 		}
 	});
 	const animationEnd = Math.max(0, ...animations.map((clip) => clip.duration));
-	return { root, fit, fitInner, asFile: new THREE.Group(), fileNode: { node, quaternion: node.quaternion.clone(), scale: node.scale.clone() }, rest, mixer, animations: actions, playing: new Set(), animationEnd, parts, moved: new Set() };
+	return { root, fit, fitInner, asFile: new THREE.Group(), fileNode: { node, quaternion: node.quaternion.clone(), scale: node.scale.clone() }, rest, mixer, animations: actions, playing: new Set(), animationEnd, parts, moved: new Set(), copies: [] };
+}
+
+/**
+ * The model for the `nth` clip that shows it in one 3D scene: itself for the first, else a copy with nodes
+ * and bones of its own, so each clip has its pose. Copies share the model's shapes, textures and own
+ * materials, and are kept with it.
+ */
+export function modelCopy(model: PreparedModel, nth: number): PreparedModel {
+	while (model.copies.length < nth) {
+		// Copied as stored in the file, not as the last clip posed it.
+		for (const animation of model.playing) animation.action.stop();
+		model.playing.clear();
+		putPartsBack(model);
+		const { node, quaternion, scale } = model.fileNode;
+		node.quaternion.copy(quaternion);
+		node.scale.copy(scale);
+		ownMaterials(model.root);
+		const root = cloneWithBones(model.root);
+		const originals: THREE.Object3D[] = [];
+		model.root.traverse((object) => { originals.push(object); });
+		const parts = new Set([...model.parts.values()].map((part) => part.node));
+		const isPart = new Set<THREE.Object3D>();
+		let index = 0;
+		root.traverse((object) => {
+			const original = originals[index++];
+			if (parts.has(original)) isPart.add(object);
+			// An animation names a node without a name by its id.
+			if (!object.name) object.uuid = original.uuid;
+		});
+		model.copies.push(prepareModel(root, model.animations.map((animation) => animation.action.getClip()), (object) => isPart.has(object)));
+	}
+	return nth === 0 ? model : model.copies[nth - 1];
 }
 
 /** The names of a model's own animations, in the file's order, each once. */
@@ -237,15 +284,31 @@ export function cachedModel(id: string, file: MediaFile): PreparedModel | undefi
  * point it looks at, turned around it and raised above it, then rolled (a positive roll turns the picture
  * clockwise). The lights stay where they are in the scene, so every angle of it is lit alike.
  */
-export function modelCamera(state: Model3dState, aspect: number): THREE.PerspectiveCamera {
-	const camera = new THREE.PerspectiveCamera(state.fov, aspect, 0.01, 1000);
-	const { orbit, elevation, roll, target } = state.camera;
-	const across = Math.cos(elevation) * state.distance;
-	camera.position.set(target[0] + Math.sin(orbit) * across, target[1] + Math.sin(elevation) * state.distance, target[2] + Math.cos(orbit) * across);
+export function modelCamera({ camera, distance, fov }: Model3dState, aspect: number): THREE.PerspectiveCamera {
+	return orbitCamera({ ...camera, distance, fov }, aspect);
+}
+
+/** That camera, from its own numbers: angles in radians, except `fov` (degrees, top to bottom). */
+export function orbitCamera({ orbit, elevation, roll, target, distance, fov }: Model3dState["camera"] & { distance: number; fov: number }, aspect: number): THREE.PerspectiveCamera {
+	const camera = new THREE.PerspectiveCamera(fov, aspect, 0.01, 1000);
+	const across = Math.cos(elevation) * distance;
+	camera.position.set(target[0] + Math.sin(orbit) * across, target[1] + Math.sin(elevation) * distance, target[2] + Math.cos(orbit) * across);
 	camera.lookAt(...target);
 	if (roll) camera.rotateZ(roll);
 	camera.updateMatrixWorld();
 	return camera;
+}
+
+/** Parts the last pose moved, back as stored. */
+function putPartsBack(model: PreparedModel): void {
+	for (const name of model.moved) {
+		const part = model.parts.get(name);
+		if (!part) continue;
+		part.node.position.copy(part.position);
+		part.node.quaternion.copy(part.quaternion);
+		part.node.scale.copy(part.scale);
+	}
+	model.moved.clear();
 }
 
 /**
@@ -257,14 +320,7 @@ export function modelCamera(state: Model3dState, aspect: number): THREE.Perspect
 export function poseModel(model: PreparedModel, state: Model3dState, time = 0): THREE.Object3D {
 	const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(...state.rotation));
 	// Parts the last pose moved go back as stored; the file's animation then sets the nodes it animates.
-	for (const name of model.moved) {
-		const part = model.parts.get(name);
-		if (!part) continue;
-		part.node.position.copy(part.position);
-		part.node.quaternion.copy(part.quaternion);
-		part.node.scale.copy(part.scale);
-	}
-	model.moved.clear();
+	putPartsBack(model);
 	const { node, quaternion, scale } = model.fileNode;
 	node.quaternion.copy(quaternion);
 	node.scale.copy(scale);
@@ -318,8 +374,20 @@ async function loadModel(id: string, file: MediaFile): Promise<PreparedModel> {
 	return promise;
 }
 
+/** A model read from its file, for a 3D scene to draw (model3d/space). */
+export async function preparedModel(id: string, file: MediaFile): Promise<PreparedModel> {
+	checkModelContext(renderer);
+	return loadModel(id, file);
+}
+
+/** Whether a model read earlier still is the one of its file: its project is open and its graphics are there. */
+export function isModelLoaded(model: PreparedModel): boolean {
+	for (const entry of models.values()) if (entry.model === model) return true;
+	return false;
+}
+
 /** The one renderer that draws every model, started with the first model drawn (or read with KTX2 textures). */
-function modelRenderer(): THREE.WebGLRenderer {
+export function modelRenderer(): THREE.WebGLRenderer {
 	if (renderer) return renderer;
 	let started: THREE.WebGLRenderer;
 	try {

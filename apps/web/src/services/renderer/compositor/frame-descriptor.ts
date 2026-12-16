@@ -3,7 +3,6 @@ import { getMaskDefinition } from "@/masks";
 import { maskInElementSpace } from "@/masks/canvas-lock";
 import { incrementCounter } from "@/diagnostics/render-perf";
 import type { AnyBaseNode } from "../nodes/base-node";
-import type { CanvasRenderer } from "../canvas-renderer";
 import { fitSurfaceSize, scaleQuad } from "../scale";
 import { BlurBackgroundNode } from "../nodes/blur-background-node";
 import { ColorNode } from "../nodes/color-node";
@@ -15,10 +14,12 @@ import {
 import { Model3dNode } from "../nodes/model3d-node";
 import { LottieNode } from "../nodes/lottie-node";
 import { CompoundNode } from "../nodes/compound-node";
+import { Space3dNode } from "../nodes/space3d-node";
 import { wasmCompositor } from "./wasm-compositor";
 import { compoundPicture, compoundPictureKey, identityKey } from "./compound-pictures";
 import { textOutputBounds } from "./text-bounds";
 import { mixTransitionItems } from "./transition-items";
+import { collectSpace3d } from "./space3d";
 import { nodeElementId, nodeMixProgress, nodeTransitionMix } from "../transition-mix";
 import { ImageNode } from "../nodes/image-node";
 import { RootNode } from "../nodes/root-node";
@@ -35,6 +36,7 @@ import type {
 	FrameDescriptor,
 	FrameItemDescriptor,
 	FramePass,
+	FrameSize,
 	LayerMaskDescriptor,
 	QuadTransformDescriptor,
 	TextureCanvasDrawFn,
@@ -51,7 +53,7 @@ export async function buildFrameDescriptor({
 	signal,
 }: {
 	node: AnyBaseNode;
-	renderer: CanvasRenderer;
+	renderer: FrameSize;
 	path?: string;
 	signal?: AbortSignal;
 }): Promise<{
@@ -105,7 +107,7 @@ async function collectNode({
 	signal,
 }: {
 	node: AnyBaseNode;
-	renderer: CanvasRenderer;
+	renderer: FrameSize;
 	path: string;
 	items: FrameItemDescriptor[];
 	textures: Map<string, TextureUploadDescriptor>;
@@ -252,6 +254,11 @@ async function collectNode({
 		return;
 	}
 
+	if (node instanceof Space3dNode) {
+		await collectSpace3d({ node, renderer, path, items, textures, signal, collect: collectNode });
+		return;
+	}
+
 	if (node instanceof CompoundNode) {
 		await collectCompoundNode({
 			node,
@@ -283,7 +290,7 @@ async function collectVisualSourceNode({
 	textures,
 }: {
 	node: VideoNode | ImageNode | Model3dNode | LottieNode | StickerNode | GraphicNode;
-	renderer: CanvasRenderer;
+	renderer: FrameSize;
 	path: string;
 	items: FrameItemDescriptor[];
 	textures: Map<string, TextureUploadDescriptor>;
@@ -384,7 +391,7 @@ async function collectCompoundNode({
 	signal,
 }: {
 	node: CompoundNode;
-	renderer: CanvasRenderer;
+	renderer: FrameSize;
 	path: string;
 	items: FrameItemDescriptor[];
 	textures: Map<string, TextureUploadDescriptor>;
@@ -459,7 +466,7 @@ function collectTextNode({
 	textures,
 }: {
 	node: TextNode;
-	renderer: CanvasRenderer;
+	renderer: FrameSize;
 	path: string;
 	items: FrameItemDescriptor[];
 	textures: Map<string, TextureUploadDescriptor>;
@@ -533,7 +540,7 @@ function computeVisualTransform({
 	sourceWidth,
 	sourceHeight,
 }: {
-	renderer: CanvasRenderer;
+	renderer: FrameSize;
 	resolved: ResolvedVisualNodeState;
 	sourceWidth: number;
 	sourceHeight: number;
@@ -565,7 +572,7 @@ function computeVisualTransform({
 }
 
 function fullCanvasTransform(
-	renderer: CanvasRenderer,
+	renderer: FrameSize,
 ): QuadTransformDescriptor {
 	return {
 		centerX: renderer.outputWidth / 2,
@@ -586,7 +593,7 @@ function buildMaskArtifacts({
 	textures,
 }: {
 	node: VideoNode | ImageNode | Model3dNode | LottieNode | StickerNode | GraphicNode;
-	renderer: CanvasRenderer;
+	renderer: FrameSize;
 	path: string;
 	transform: QuadTransformDescriptor;
 	textures: Map<string, TextureUploadDescriptor>;

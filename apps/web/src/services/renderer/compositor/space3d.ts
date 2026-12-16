@@ -1,0 +1,298 @@
+// A 3D scene in a frame: its clips are collected one by one, each as a flat picture in the middle of the
+// canvas (or as a 3D model), and the scene is drawn as its camera sees them (model3d/space.ts) into one
+// picture that covers the canvas, as a compound clip's contents do.
+import { getGraphicDefinition } from "@/graphics";
+import { loadedModelTools } from "@/model3d/graphics";
+import type { SpaceBlend, SpaceModelObject, SpaceObject, SpacePicture, SpacePlace } from "@/model3d/space";
+import { nearness, type SceneCamera, sceneCamera, START_CAMERA, viewDepth } from "@/space3d/camera";
+import { keptPicture, nextPictures } from "@/space3d/pictures";
+import { unitsPerPixel } from "@/space3d/units";
+import type { BlendMode } from "@/rendering";
+import type { AnyBaseNode } from "../nodes/base-node";
+import { EffectLayerNode } from "../nodes/effect-layer-node";
+import { GraphicNode } from "../nodes/graphic-node";
+import { Model3dNode } from "../nodes/model3d-node";
+import { type Space3dNode, SpaceModelNode } from "../nodes/space3d-node";
+import { TextNode } from "../nodes/text-node";
+import { VisualNode, type ResolvedPlace3d } from "../nodes/visual-node";
+import { getRendererLimits } from "../renderer-device";
+import { nodeElementId, nodeMixProgress, nodeTransitionMix } from "../transition-mix";
+import { compoundPictureKey, identityKey } from "./compound-pictures";
+import { drawRenderedTexture } from "./draw-rendered-texture";
+import { mixTransitionItems } from "./transition-items";
+import type { FrameDescriptor, FrameItemDescriptor, FrameSize, QuadTransformDescriptor, TextureUploadDescriptor } from "./types";
+import { wasmCompositor } from "./wasm-compositor";
+
+type Collect = (options: {
+	node: AnyBaseNode; renderer: FrameSize; path: string;
+	items: FrameItemDescriptor[]; textures: Map<string, TextureUploadDescriptor>; signal?: AbortSignal;
+}) => Promise<void>;
+
+/** A shape, or what a 3D scene is seen and lit with. */
+const roleOf = (node: GraphicNode) => getGraphicDefinition({ definitionId: node.params.definitionId }).role;
+
+/** The camera clip that looks at this moment: the topmost one shown. */
+export function cameraNow(children: readonly AnyBaseNode[]): SceneCamera {
+	for (let index = children.length - 1; index >= 0; index--) {
+		const node = children[index];
+		if (!(node instanceof GraphicNode) || !node.resolved?.place3d) continue;
+		if (roleOf(node) !== "camera3d") continue;
+		const { place3d, resolvedParams } = node.resolved;
+		return sceneCamera(resolvedParams, { position: { x: place3d.x, y: place3d.y }, rotate: place3d.rotate }, place3d.z);
+	}
+	return START_CAMERA;
+}
+
+/** A text or shape is drawn larger the nearer it is, in whole steps, so it stays sharp in front of the camera. */
+export function drawnLarger(near: number): number {
+	return Math.max(1, Math.min(4, Math.ceil(near / 1.2)));
+}
+
+/** The frame a clip is drawn at `times` its size in, within what the graphics device can hold. */
+export function largerFrame(renderer: FrameSize, times: number, limit = 8192): FrameSize {
+	const fits = Math.max(1, Math.min(times, Math.floor(limit / Math.max(renderer.outputWidth, renderer.outputHeight))));
+	if (fits === 1) return renderer;
+	const { width, height, outputWidth, outputHeight, renderScale } = renderer;
+	return { width, height, outputWidth: outputWidth * fits, outputHeight: outputHeight * fits, renderScale: renderScale * fits };
+}
+
+const BLENDS: ReadonlySet<BlendMode> = new Set<BlendMode>(["normal", "plus-lighter", "screen", "multiply"]);
+const blendOf = (mode: BlendMode | undefined): SpaceBlend => (mode && BLENDS.has(mode) ? (mode as SpaceBlend) : "normal");
+
+const placeOf = ({ x, y, z, rotate, rotateX, rotateY, faceCamera }: ResolvedPlace3d): SpacePlace => ({ x, y, z, rotate, rotateX, rotateY, faceCamera });
+
+/** What a clip drew, on its own flat canvas. */
+type Card = {
+	id: string;
+	elementId: string | undefined;
+	items: FrameItemDescriptor[];
+	textures: Map<string, TextureUploadDescriptor>;
+	renderer: FrameSize;
+	place: ResolvedPlace3d;
+	blend: SpaceBlend;
+	/** How much of it shows, next to its own opacity (a transition that fades it). */
+	fade: number;
+};
+
+function surface(before: OffscreenCanvas | undefined, width: number, height: number): OffscreenCanvas {
+	return before?.width === width && before.height === height ? before : new OffscreenCanvas(width, height);
+}
+
+function contextOf(canvas: OffscreenCanvas): OffscreenCanvasRenderingContext2D {
+	const context = canvas.getContext("2d");
+	if (!context) throw new Error("Failed to get a 2D context for a 3D scene");
+	return context;
+}
+
+/** One texture as a picture: a video frame or a photo as it is, a text or shape drawn once for each change. */
+function plainPicture(id: string, texture: TextureUploadDescriptor): SpacePicture | null {
+	if (texture.kind === "external") {
+		const version = `${identityKey(texture.source)}:${texture.version ?? ""}`;
+		if (texture.source instanceof OffscreenCanvas) return { id, version, canvas: texture.source };
+		return keptPicture(id, version, () => {
+			const canvas = new OffscreenCanvas(texture.width, texture.height);
+			contextOf(canvas).drawImage(texture.source, 0, 0, texture.width, texture.height);
+			return { canvas };
+		});
+	}
+	if (texture.kind !== "rendered") return null;
+	return keptPicture(id, texture.contentHash, (before) => {
+		const canvas = surface(before?.overWhite ? undefined : before?.canvas, texture.width, texture.height);
+		drawRenderedTexture(contextOf(canvas), texture);
+		return { canvas };
+	});
+}
+
+/**
+ * Layers with effects, masks or a transition, drawn together by the compositor as on a flat canvas. The
+ * compositor's canvas has no transparency, so they are drawn over black and over white, and how
+ * see-through each pixel is comes from the difference.
+ */
+function composedPicture(id: string, items: FrameItemDescriptor[], textures: Map<string, TextureUploadDescriptor>, size: FrameSize): SpacePicture {
+	const { outputWidth: width, outputHeight: height } = size;
+	const over = (value: number): FrameDescriptor => ({ width, height, clear: { color: [value, value, value, 1] }, items });
+	const uploads = [...textures.values()];
+	return keptPicture(id, compoundPictureKey(over(0), uploads), (before) => {
+		wasmCompositor.ensureInitialized({ width, height });
+		wasmCompositor.syncTextures(uploads, { releaseUnused: false, maxTextureDimension: getRendererLimits().maxTextureDimension });
+		const draw = (value: number, canvas: OffscreenCanvas) => {
+			wasmCompositor.render(over(value));
+			contextOf(canvas).drawImage(wasmCompositor.getCanvas(), 0, 0, width, height);
+			return canvas;
+		};
+		return {
+			canvas: draw(0, surface(before?.overWhite && before.canvas, width, height)),
+			overWhite: draw(1, surface(before?.overWhite, width, height)),
+		};
+	});
+}
+
+/** The item blended normally: what its blend mode works on is the scene, not the empty canvas around it. */
+const unblended = (item: FrameItemDescriptor): FrameItemDescriptor => (item.type === "layer" ? { ...item, blendMode: "normal" } : item);
+
+/** A quad drawn at `times` the size, about the middle of the canvas. */
+function resized(quad: QuadTransformDescriptor, times: number, { outputWidth, outputHeight }: FrameSize): QuadTransformDescriptor {
+	return {
+		...quad,
+		centerX: outputWidth / 2 + (quad.centerX - outputWidth / 2) * times, centerY: outputHeight / 2 + (quad.centerY - outputHeight / 2) * times,
+		width: quad.width * times, height: quad.height * times,
+	};
+}
+
+/** Stands for the picture of a model until it is drawn. */
+const NOT_DRAWN = {} as CanvasImageSource;
+
+/**
+ * The effects and masks of a model in a 3D scene, put on the picture of the model alone as the camera sees
+ * it: a mask there is as large as the canvas. Undefined without any.
+ */
+async function modelFinish({ node, id, size, uploads, collect }: {
+	node: SpaceModelNode; id: string; size: FrameSize; uploads: Map<string, TextureUploadDescriptor>; collect: Collect;
+}): Promise<SpaceModelObject["finish"]> {
+	const resolved = node.resolved;
+	if (!resolved || (resolved.effectPasses.length === 0 && !node.params.masks?.length)) return undefined;
+	const flat = new Model3dNode({ ...node.params, blendMode: "normal" });
+	flat.resolved = {
+		localTime: resolved.localTime, opacity: 1, effectPasses: resolved.effectPasses,
+		transform: { position: { x: 0, y: 0 }, rotate: 0, scaleX: 1, scaleY: 1 },
+		source: NOT_DRAWN, sourceWidth: size.width, sourceHeight: size.height,
+	};
+	const items: FrameItemDescriptor[] = [];
+	const textures = new Map<string, TextureUploadDescriptor>();
+	await collect({ node: flat, renderer: size, path: id, items, textures });
+	const model = [...textures.values()].find((texture) => texture.kind === "external" && texture.source === NOT_DRAWN);
+	if (!model) return undefined;
+	for (const texture of textures.values()) if (texture !== model) uploads.set(texture.id, texture);
+	return {
+		key: compoundPictureKey({ width: size.outputWidth, height: size.outputHeight, clear: { color: [0, 0, 0, 1] }, items }, [...textures.values()]),
+		draw: (picture) => composedPicture(id, items, new Map(textures).set(model.id, {
+			kind: "external", id: model.id, source: picture, width: picture.width, height: picture.height,
+		}), size),
+	};
+}
+
+function cardObject(card: Card, uploads: Map<string, TextureUploadDescriptor>): SpaceObject {
+	const { id, items, textures, renderer, place, blend, fade } = card;
+	const [item] = items;
+	const base = { kind: "card" as const, place: placeOf(place), blend };
+	// Canvas pixels for one pixel it was drawn at, where a card larger than the canvas is back at its size.
+	const across = (renderer.width / renderer.outputWidth) * place.grow;
+	const down = (renderer.height / renderer.outputHeight) * place.grow;
+	if (items.length === 1 && item.type === "layer" && item.effectPassGroups.length === 0 && !item.mask) {
+		const texture = textures.get(item.textureId);
+		const picture = texture && plainPicture(id, texture);
+		if (picture) {
+			const { centerX, centerY, width, height, flipX, flipY } = item.transform;
+			return {
+				...base, picture, opacity: item.opacity * fade,
+				rect: {
+					x: (centerX - renderer.outputWidth / 2) * across, y: (centerY - renderer.outputHeight / 2) * down,
+					width: width * across * (flipX ? -1 : 1), height: height * down * (flipY ? -1 : 1),
+				},
+			};
+		}
+	}
+	// These textures are the compositor's: in the frame's list they stay with it while the scene is shown.
+	for (const texture of textures.values()) uploads.set(texture.id, texture);
+	return {
+		...base, opacity: fade,
+		picture: composedPicture(id, items.map(unblended), textures, renderer),
+		rect: { x: 0, y: 0, width: renderer.width * place.grow, height: renderer.height * place.grow },
+	};
+}
+
+/**
+ * The 3D scene `node` in a frame: its picture, as one layer the size of the canvas, and after it the
+ * effects of its adjustment layers, which work on the whole picture.
+ */
+export async function collectSpace3d({ node, renderer, path, items, textures, signal, collect }: Parameters<Collect>[0] & { node: Space3dNode; collect: Collect }): Promise<void> {
+	nextPictures();
+	const camera = cameraNow(node.children);
+	const unit = unitsPerPixel(renderer.height);
+	const size: FrameSize = {
+		width: renderer.width, height: renderer.height,
+		outputWidth: renderer.outputWidth, outputHeight: renderer.outputHeight, renderScale: renderer.renderScale,
+	};
+	const layers: (Card | SpaceModelObject)[] = [];
+	const effects: FrameItemDescriptor[] = [];
+	const mixedInto = new Set(node.children.map((child) => (child.resolved ? nodeTransitionMix(child)?.into : undefined)));
+
+	for (const [index, child] of node.children.entries()) {
+		if (!child.resolved) continue;
+		const id = `${path}:${index}`;
+		if (child instanceof EffectLayerNode) {
+			await collect({ node: child, renderer, path: id, items: effects, textures, signal });
+			continue;
+		}
+		const place = child instanceof VisualNode || child instanceof TextNode ? child.resolved?.place3d : undefined;
+		if (!place) continue;
+		const mix = nodeTransitionMix(child);
+		const into = mix && layers.find((layer): layer is Card => "items" in layer && layer.elementId === mix.into);
+		if (child instanceof SpaceModelNode) {
+			const { model, state, seconds, opacity, transform } = child.resolved!;
+			layers.push({
+				kind: "model", id, model, state, seconds, place: placeOf(place), blend: blendOf(child.params.blendMode),
+				scale: { x: transform.scaleX * place.grow, y: transform.scaleY * place.grow },
+				// A model goes into what comes next by fading: a transition's shader mixes flat pictures.
+				opacity: opacity * (mix ? 1 - nodeMixProgress(child) : 1),
+				finish: await modelFinish({ node: child, id, size, uploads: textures, collect }),
+			});
+			continue;
+		}
+		if (child instanceof GraphicNode && roleOf(child)) continue;
+		const elementId = nodeElementId(child);
+		// Effects, masks and transitions are worked out at the frame's own size.
+		const plain = (child instanceof GraphicNode || child instanceof TextNode) && !mix && !mixedInto.has(elementId) &&
+			child.resolved!.effectPasses.length === 0 && !(child instanceof GraphicNode && child.params.masks?.length);
+		const limit = Math.min(8192, getRendererLimits().maxTextureDimension ?? 8192);
+		const own = plain ? largerFrame(size, drawnLarger(nearness(camera, viewDepth(camera, place, unit)) * place.grow), limit) : size;
+		const card: Card = {
+			id, elementId, items: [], textures: new Map(), renderer: own, place, fade: 1,
+			blend: blendOf((child as VisualNode | TextNode).params.blendMode),
+		};
+		await collect({ node: child, renderer: own, path: id, items: card.items, textures: card.textures, signal });
+		if (card.items.length === 0) continue;
+		if (!mix) {
+			layers.push(card);
+			continue;
+		}
+		// Two flat clips at a cut: the transition plays where the clip after the cut is.
+		const from = card.items[0];
+		if (into?.items[0]?.type === "layer" && from.type === "layer" && into.renderer === size) {
+			const times = place.grow / into.place.grow;
+			into.items.push({
+				...from, transform: resized(from.transform, times, size),
+				mask: from.mask && { ...from.mask, transform: resized(from.mask.transform, times, size) },
+			});
+			for (const texture of card.textures.values()) into.textures.set(texture.id, texture);
+			mixTransitionItems({ items: into.items, start: into.items.length - 1, into: 0, kind: mix.kind, params: mix.params, progress: nodeMixProgress(child) });
+			continue;
+		}
+		layers.push({ ...card, fade: 1 - nodeMixProgress(child) });
+	}
+
+	const tools = loadedModelTools();
+	if (layers.length > 0) {
+		if (!tools) throw new Error("The 3D code is not loaded");
+		signal?.throwIfAborted();
+		const objects = layers.map((layer): SpaceObject => ("items" in layer ? cardObject(layer, textures) : layer));
+		const scene = { objects, camera, canvas: { width: size.width, height: size.height }, width: size.outputWidth, height: size.outputHeight };
+		const key = tools.spaceKey(scene);
+		if (node.drawn?.key !== key) {
+			const before = node.drawn;
+			const canvas = surface(before?.canvas, scene.width, scene.height);
+			// Not taken for drawn if it fails half way.
+			node.drawn = null;
+			tools.drawSpace3d(scene, canvas);
+			node.drawn = { key, canvas, version: (before?.version ?? 0) + 1 };
+		}
+		const textureId = `${path}:space`;
+		textures.set(textureId, { kind: "external", id: textureId, source: node.drawn!.canvas, width: scene.width, height: scene.height, version: node.drawn!.version });
+		items.push({ type: "layer", textureId, transform: wholeFrame(size), opacity: 1, blendMode: "normal", effectPassGroups: [], mask: null });
+		items.push(...effects);
+	}
+}
+
+const wholeFrame = ({ outputWidth, outputHeight }: FrameSize): QuadTransformDescriptor => ({
+	centerX: outputWidth / 2, centerY: outputHeight / 2, width: outputWidth, height: outputHeight, rotationDegrees: 0, flipX: false, flipY: false,
+});

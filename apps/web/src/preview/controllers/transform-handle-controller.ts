@@ -129,6 +129,8 @@ export interface InputAdapter {
 }
 
 export interface SceneReader {
+	/** Whether the open scene is a 3D one, whose clips are not where a flat canvas has them. */
+	isSpace?: () => boolean;
 	getSelectedElements: () => readonly ElementRef[];
 	getTracks: () => SceneTracks;
 	getCurrentTime: () => number;
@@ -493,6 +495,7 @@ export class TransformHandleController {
 	}
 
 	private getVisibleElementsWithBounds(onlyElements?: readonly ElementRef[]): ElementWithBounds[] {
+		if (this.deps.scene.isSpace?.()) return [];
 		return getVisibleElementsWithBounds({
 			tracks: this.deps.scene.getTracks(),
 			currentTime: this.deps.scene.getCurrentTime(),
