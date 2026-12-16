@@ -173,9 +173,12 @@ describe("clips put in a 3D scene", () => {
 
 	test("the ground is as high as it was under the model, where that is known", () => {
 		const hero = model("hero", 0, 4, { modelShadow: "ground", "transform.positionY": 100, "transform.scaleY": 0.5 });
-		const { own } = into(project([track("video", "a", hero)]), canvas, () => -0.6);
+		const { own, clip } = into(project([track("video", "a", hero)], [video("bg", 0, 4)]), canvas, () => -0.6);
 		// 0.6 units under the middle of a model drawn half as large, which is 100 pixels below the middle of the canvas.
 		expect(own("Ground")?.params["transform.positionY"]).toBeCloseTo(100 + (0.6 * 0.5) / unit, 1);
+		// The shadow stays off what is behind, as before.
+		expect([clip("bg"), clip("hero")].map(({ params }) => params["transform.receiveShadow"])).toEqual([false, undefined]);
+		expect(into(project([track("video", "a", model("hero", 0, 4))], [video("bg", 0, 4)])).clip("bg").params["transform.receiveShadow"]).toBeUndefined();
 	});
 
 	test("without a model they stay as they are, with a camera that sees the canvas", () => {

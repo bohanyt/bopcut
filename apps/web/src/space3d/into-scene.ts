@@ -221,6 +221,8 @@ export function putIn3dScene({ scenes, hostSceneId, elements, name, canvas, isMo
 	const clear = camera ? Math.max(...models.map((clip) => reach(clip, canvas, camera))) : 0;
 	const lowest = tracks.findLastIndex((track) => (track.elements as TimelineElement[]).some(modelOf));
 	const highest = tracks.findIndex((track) => (track.elements as TimelineElement[]).some(modelOf));
+	// The shadow of a 3D clip fell on its own ground only.
+	const shadeless = first && model3dState(first.params).shadow.mode !== "off" ? { "transform.receiveShadow": false } : {};
 	const placed = <T extends TimelineTrack>(track: T, index: number): T => {
 		if (!camera) return track;
 		const depth = index > lowest ? clear : index < highest ? -Math.min(clear, camera.distance * 0.75) : 0;
@@ -228,7 +230,7 @@ export function putIn3dScene({ scenes, hostSceneId, elements, name, canvas, isMo
 			if (clip.type === "effect" || clip.type === "audio") return clip;
 			return modelOf(clip)
 				? stands(clip, { camera, origin: { x: 0, y: 0, z: 0 }, depth: 0, canvas, flat: false })
-				: stands(clip, { camera, origin: camera.target, depth: depth / unit, canvas, flat: true });
+				: stands({ ...clip, params: { ...clip.params, ...shadeless } }, { camera, origin: camera.target, depth: depth / unit, canvas, flat: true });
 		}) } as T;
 	};
 	const own = first && camera ? clipsFrom(stands(first, { camera, origin: { x: 0, y: 0, z: 0 }, depth: 0, canvas, flat: false }), canvas, names, groundUnder?.(first.mediaId, first.params)) : [{ definitionId: CAMERA_3D_ID, name: names.camera, params: {} }];
