@@ -25,8 +25,11 @@ const originals = Object.keys(globals).map((key) => [key, Object.getOwnPropertyD
 const realFetch = globalThis.fetch;
 let root: Root | null = null;
 beforeAll(() => {
-	// No saved styles, and no default one.
-	globalThis.fetch = (async (url: string) => Response.json(String(url).endsWith("/default") ? { preset: null } : [])) as unknown as typeof fetch;
+	// No saved styles and no default one. The font list is not found: one loaded here would stay for the tests after this file.
+	globalThis.fetch = (async (url: string) => {
+		const path = String(url);
+		return path.includes("font-atlas") ? new Response(null, { status: 404 }) : Response.json(path.endsWith("/default") ? { preset: null } : []);
+	}) as unknown as typeof fetch;
 	for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
 	resetTextMeasurementContext();
 });
