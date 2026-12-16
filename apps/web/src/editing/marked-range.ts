@@ -42,7 +42,7 @@ export function cutMarkedRange({ scene, inTime, outTime, fps, newId, takenAgentI
 	if (!out.removed.length && !out.trimmed.length && !out.shifted.length && !notesMoved) return { error: "empty" };
 	return {
 		// A transition goes with the clip it leads into: cut away with it, or cut to its end.
-		scene: { ...scene, tracks: followClipLinks({ before: scene.tracks, after: out.tracks }), bookmarks },
+		scene: { ...scene, tracks: followClipLinks({ before: scene.tracks, after: out.tracks, space: scene.space === "3d" }), bookmarks },
 		start,
 		end,
 		removed: out.removed.length,

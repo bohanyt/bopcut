@@ -2,6 +2,7 @@
 // An edit to that clip carries over to its captions in the same step, as for transition parts: a
 // moved clip takes them along, a trimmed one drops the words it no longer plays, a split one splits
 // them between its pieces, and a deleted one takes them with it (pure).
+import { followAttached } from "@/attach/links";
 import { clipSourceEnd, clipSpeed, sameSpeed } from "@/retime";
 import type { CaptionWord } from "@/text/caption";
 import type { SceneTracks, TextElement, TimelineElement, TimelineTrack } from "@/timeline";
@@ -157,7 +158,10 @@ function follow({ caption, clip, successors }: { caption: TextElement & { captio
 	});
 }
 
-/** Transition parts and captions follow the clips they belong to (see followTransitionSources and followCaptionSources). */
-export function followClipLinks({ before, after }: { before: SceneTracks; after: SceneTracks }): SceneTracks {
-	return followCaptionSources({ before, after: followTransitionSources({ before, after }) });
+/**
+ * Transition parts and captions follow the clips they belong to (see followTransitionSources and
+ * followCaptionSources), and attached clips what they are attached to (see followAttached). `space`: in a 3D scene.
+ */
+export function followClipLinks({ before, after, space }: { before: SceneTracks; after: SceneTracks; space?: boolean }): SceneTracks {
+	return followAttached({ before, after: followCaptionSources({ before, after: followTransitionSources({ before, after }) }), space });
 }

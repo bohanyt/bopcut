@@ -739,6 +739,8 @@ export const en = {
 	"history.addSticker": "Add sticker",
 	"history.addGraphic": "Add graphic",
 	"history.createCompound": "Create compound clip",
+	"history.attach": "Attach",
+	"history.detach": "Detach",
 	"history.putIn3dScene": "Put in a 3D scene",
 	"history.change3dScene": "Change 3D scene",
 	"history.breakApart": "Break apart",

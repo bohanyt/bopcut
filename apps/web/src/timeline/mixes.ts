@@ -6,6 +6,7 @@ import { getRootScene } from "@/agent/scene-graph";
 import { cloneAnimations } from "@/animation";
 import { deepCopyCompoundElements, isCompoundElement } from "@/timeline/compound";
 import { buildDefaultScene } from "@/timeline/scenes";
+import { linksBetweenCopies } from "@/timeline/transition-link";
 import { generateUUID } from "@/utils/id";
 
 /** The frame a Mix renders in: its own canvas, or the project's (always the project's for the main Mix). */
@@ -51,10 +52,14 @@ export function copyMix({ scenes, source, name, canvasSize, empty = false }: {
 	const copied = deepCopyCompoundElements({ elements: compounds, sourceScenes: scenes });
 	const sceneOf = new Map(compounds.map((element, index) => [element.id, copied.elements[index].sceneId]));
 	const trackIds = new Map<string, string>();
+	const copyIds = new Map(all.map(({ id }) => [id, generateUUID()]));
+	const linksOf = linksBetweenCopies(source.tracks);
 	const copyElement = <E extends TimelineElement>(element: E): E => {
+		// A transition part, a caption and an attached clip belong to this Mix's copies.
 		const copy = {
 			...element,
-			id: generateUUID(),
+			...linksOf({ element, copyOf: (id) => copyIds.get(id) }),
+			id: copyIds.get(element.id)!,
 			animations: cloneAnimations({ animations: element.animations, shouldRegenerateKeyframeIds: true }),
 		};
 		return isCompoundElement(copy) ? { ...copy, sceneId: sceneOf.get(element.id) ?? copy.sceneId } : copy;

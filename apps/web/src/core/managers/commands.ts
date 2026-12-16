@@ -497,7 +497,7 @@ export class CommandManager {
 	}
 
 	/**
-	 * Carries a change to a clip over to its transition parts and captions (see followClipLinks), in the
+	 * Carries a change to a clip over to its transition parts, captions and what is attached to it (see followClipLinks), in the
 	 * active scene, when the caller captured its tracks before the edit. Like ripple, it is part of
 	 * the step: the command's undo restores the tracks from before both.
 	 */
@@ -507,9 +507,10 @@ export class CommandManager {
 		beforeTracks: SceneTracks | null;
 	}): void {
 		if (!beforeTracks) return;
-		const afterTracks = this.editor.scenes.getActiveSceneOrNull()?.tracks;
-		if (!afterTracks) return;
-		const followed = followClipLinks({ before: beforeTracks, after: afterTracks });
+		const scene = this.editor.scenes.getActiveSceneOrNull();
+		if (!scene) return;
+		const { tracks: afterTracks, space } = scene;
+		const followed = followClipLinks({ before: beforeTracks, after: afterTracks, space: space === "3d" });
 		if (followed !== afterTracks) this.editor.timeline.updateTracks(followed);
 	}
 }

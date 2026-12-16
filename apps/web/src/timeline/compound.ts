@@ -1,4 +1,5 @@
 import { withoutPresetSide } from "@/animation/presets";
+import { followAttached, hasPlace, letGo, withClips } from "@/attach/links";
 import type { FrameRate } from "opencut-wasm";
 import { DEFAULT_FPS } from "@/fps/defaults";
 import type {
@@ -407,7 +408,9 @@ export function buildCompoundFromElements({
 }): { scenes: TScene[]; compound: ElementRef; sceneId: string } {
 	const host = findScene(scenes, hostSceneId);
 	if (!host) throw new Error(`Scene not found: ${hostSceneId}`);
-	const tracks = host.tracks;
+	const inside = new Set(elements.map(({ elementId }) => elementId));
+	// Clips can only follow one another within a scene: what is parted stays where it is seen.
+	const tracks = letGo({ tracks: host.tracks, space: host.space === "3d", staysWith: (element, holder) => inside.has(element.id) === inside.has(holder) });
 
 	const selected = new Set(elements.map((ref) => `${ref.trackId}\u0000${ref.elementId}`));
 	const isSelected = (track: TimelineTrack, element: TimelineElement) =>
@@ -667,10 +670,14 @@ export function ungroupCompoundElement({
 	}
 	const content = findScene(scenes, compound.sceneId);
 	if (!content) throw new Error(`Compound scene not found: ${compound.sceneId}`);
-	const nested = content.space === "3d" && flat ? flat(content) : content;
+	const opened = content.space === "3d" && flat ? flat(content) : content;
 
 	const rangeStart = compound.trimStart;
 	const rangeEnd = (compound.trimStart + compound.duration) as MediaTime;
+	// A 3D scene's camera, lights and ground do nothing outside it.
+	const comesOut = (element: TimelineElement) => !isSceneClip(element) && clipElementToRange({ element, rangeStart, rangeEnd }) !== null;
+	const staying = new Set(getOrderedTracks(opened.tracks).flatMap((track) => (track.elements as TimelineElement[]).filter(comesOut).map(({ id }) => id)));
+	const nested = { ...opened, tracks: letGo({ tracks: opened.tracks, staysWith: (_, holder) => staying.has(holder) }) };
 	const offset = compound.startTime - compound.trimStart;
 	// Volume keys on the compound are baked into each clip's volume keys; otherwise one gain is added.
 	const volumeKeys = compoundVolumeKeys(compound);
@@ -717,8 +724,7 @@ export function ungroupCompoundElement({
 
 	const prepareElements = (track: TimelineTrack): TimelineElement[] =>
 		track.elements.flatMap((element) => {
-			// A 3D scene's camera, lights and ground do nothing outside it.
-			if (isSceneClip(element)) return [];
+			if (!staying.has(element.id)) return [];
 			const clipped = clipElementToRange({ element, rangeStart, rangeEnd });
 			if (!clipped) return [];
 			// Shared content (or an id clash) gets fresh ids so no scene ends up with duplicates.
@@ -792,6 +798,16 @@ export function ungroupCompoundElement({
 		section.splice(at, 0, track);
 	}
 
+	// What follows a clip of the compound follows it here, and what the compound clip itself followed, its
+	// clips do now. What followed the compound clip stays where it is seen.
+	const came = new Set(restored.map(({ elementId }) => elementId));
+	const linked = followAttached({ before: tracks, space: host.space === "3d", after: withClips(nextTracks, (element) => {
+		if (!came.has(element.id) || !hasPlace(element)) return element;
+		const { attachedTo } = element;
+		if (attachedTo) return { ...element, attachedTo: { ...attachedTo, to: attachedTo.to.map((id) => restoredIds.get(id) ?? id) } };
+		return compound.attachedTo ? { ...element, attachedTo: compound.attachedTo } : element;
+	}) });
+
 	const bookmarks = [...host.bookmarks];
 	const remainingNotes: Bookmark[] = [];
 	if (nested.bookmarks.length) {
@@ -836,7 +852,7 @@ export function ungroupCompoundElement({
 	const nextScenes = scenes
 		.filter((scene) => keepNested || scene.id !== nested.id)
 		.map((scene) => {
-			if (scene.id === hostSceneId) return { ...scene, tracks: nextTracks, bookmarks, updatedAt: new Date() };
+			if (scene.id === hostSceneId) return { ...scene, tracks: linked, bookmarks, updatedAt: new Date() };
 			if (scene.id === nested.id && remainingNotes.length !== nested.bookmarks.length) {
 				return { ...scene, bookmarks: remainingNotes, updatedAt: new Date() };
 			}
@@ -1249,15 +1265,17 @@ type WithAgentId = { agentId?: unknown };
 /**
  * Copy identity policy: duplicates and pastes never inherit the agent's id, so an agentId always
  * names one element (the agent addresses copies by element id). A copied transition part or caption
- * is a plain clip: it does not follow the original's clip.
+ * is a plain clip: it does not follow the original's clip. What it belongs to among the copies, and what
+ * it is attached to, is for the caller (linksBetweenCopies).
  */
 function withoutAgentId<E extends TimelineElement>(element: E): E {
-	if (!("agentId" in element) && element.transitionOf === undefined && element.transitionFrom === undefined && element.captionOf === undefined) return element;
+	if (!("agentId" in element) && element.transitionOf === undefined && element.transitionFrom === undefined && element.captionOf === undefined && element.attachedTo === undefined) return element;
 	const copy: E & WithAgentId = { ...element };
 	delete copy.agentId;
 	delete copy.transitionOf;
 	delete copy.transitionFrom;
 	delete copy.captionOf;
+	delete copy.attachedTo;
 	delete (copy as WithAgentId & { humanFields?: string[] }).humanFields;
 	return copy;
 }

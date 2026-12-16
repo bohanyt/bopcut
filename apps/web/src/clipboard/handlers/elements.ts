@@ -1,3 +1,5 @@
+import { elementsById, followOf } from "@/attach/follow";
+import { settled } from "@/attach/settle";
 import { getBrowserTranslator } from "@/i18n/browser";
 import { toast } from "sonner";
 import { PasteCommand } from "@/commands/timeline";
@@ -74,8 +76,12 @@ export const ElementsClipboardHandler = {
 		const linksOf = transitionLinksIn(tracks);
 		const { overlay, main, audio } = tracks;
 		const trackIds = [...overlay, main, ...audio].map((track) => track.id);
+		const copied = new Set(results.map(({ element }) => element.id));
+		const space = editor.scenes.getActiveScene().space === "3d";
 		const items = results.map(({ track, element }) => {
 			const { id: copiedId, ...elementWithoutId } = element;
+			const alone = element.attachedTo && !element.attachedTo.to.some((id) => copied.has(id));
+			const free = alone && settled(element, { follow: followOf(element, () => elementsById(tracks)), space });
 			// A transition part is copied with the ids of its clips (also one named before the links
 			// existed), so a paste of them all links the copies.
 			return {
@@ -84,6 +90,7 @@ export const ElementsClipboardHandler = {
 				layer: overlay.length - trackIds.indexOf(track.id),
 				element: { ...elementWithoutId, ...linksOf(element) },
 				copiedId,
+				...(free && { free: { params: free.params, animations: free.animations } }),
 			};
 		});
 

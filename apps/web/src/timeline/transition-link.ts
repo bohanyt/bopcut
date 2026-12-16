@@ -11,6 +11,7 @@ import type { CurveHandle, ScalarAnimationKey, ScalarChannel } from "@/animation
 import { scaleAnimationTimes } from "@/animation/keyframes";
 import { clipSourceEnd, clipSpeed, sameSpeed, speedCurve } from "@/retime";
 import { resolveAnimationPathValueAtTime } from "@/animation/resolve";
+import { type Attachment, attachmentOfCopy } from "@/attach/follow";
 import { getNormalizedCubicBezierForScalarSegment } from "@/animation/curve-bridge";
 import { applyElementUpdates, type ElementUpdate } from "@/timeline/update-pipeline";
 import { mediaTime, TICKS_PER_SECOND } from "@/wasm";
@@ -128,7 +129,8 @@ export function partsCarriedWith({ tracks, selected }: { tracks: SceneTracks; se
  * to (`copyOf` gives a copy's id, or undefined when that clip is not copied). That is the clip a
  * transition part leads into and the clip before the cut a crossfade or slide goes on showing (also
  * for a part named before the links existed), and the voice clip a caption follows; a link to a clip
- * that is not copied is left out, so the copy is a plain element.
+ * that is not copied is left out, so the copy is a plain element. Only what a clip is attached to stays
+ * the same clip then.
  */
 export function linksBetweenCopies(tracks: SceneTracks) {
 	let byId: Map<string, Located> | undefined;
@@ -136,6 +138,7 @@ export function linksBetweenCopies(tracks: SceneTracks) {
 		transitionOf?: string;
 		transitionFrom?: string;
 		captionOf?: string;
+		attachedTo?: Attachment;
 	} => {
 		const into = isPart(element) ? sourceOf({ part: element, byId: (byId ??= indexById(tracks)) }) : undefined;
 		const transitionOf = into !== undefined ? copyOf(into.element.id) : undefined;
@@ -146,6 +149,7 @@ export function linksBetweenCopies(tracks: SceneTracks) {
 			...(transitionOf !== undefined && { transitionOf }),
 			...(transitionFrom !== undefined && { transitionFrom }),
 			...(captionOf !== undefined && { captionOf }),
+			...attachmentOfCopy(element, copyOf),
 		};
 	};
 }
@@ -334,7 +338,7 @@ const shownBy = (element: TimelineElement) => [
 export const showsSameContent = (a: TimelineElement, b: TimelineElement) => shownBy(a) === shownBy(b);
 
 /** Whether `piece` is a part of `source` cut off by this edit (a split, or a trim to the playhead). */
-function continues({ source, piece }: { source: TimelineElement; piece: TimelineElement }): boolean {
+export function continues({ source, piece }: { source: TimelineElement; piece: TimelineElement }): boolean {
 	if (shownBy(source) !== shownBy(piece)) return false;
 	const from = source.trimStart;
 	const to = clipSourceEnd(source);

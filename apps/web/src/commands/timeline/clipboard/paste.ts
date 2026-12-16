@@ -3,6 +3,7 @@ import {
 	createElementSelectionResult,
 	type CommandResult,
 } from "@/commands/base-command";
+import { attachmentOfCopy, elementsById } from "@/attach/follow";
 import { EditorCore } from "@/core";
 import type { SceneTracks, TScene, TimelineElement, TimelineTrack, TrackType } from "@/timeline";
 import type { ElementClipboardItem } from "@/clipboard";
@@ -97,7 +98,7 @@ export class PasteCommand extends Command {
 			// The copy-time snapshot wins over the current scenes.
 			sourceScenes: [...editor.scenes.getScenes(), ...this.scenes],
 		});
-		const pastedElements = linkPastedTransitions({ items: this.clipboardItems, pasted: deepCopy.elements });
+		const pastedElements = linkPastedTransitions({ items: this.clipboardItems, pasted: deepCopy.elements, there: elementsById(this.savedState) });
 		const pastedByItem = new Map(
 			this.clipboardItems.map((item, index) => [item, pastedElements[index]]),
 		);
@@ -320,11 +321,14 @@ function leadsIntoCopiedClip(item: ElementClipboardItem, items: ElementClipboard
  * A transition part or caption copied with its clip belongs to the clip's pasted copy (`pasted` are
  * the copies of `items`, in order), and a crossfade or slide copied with the clip before it too goes
  * on showing that clip's copy. A copy never keeps the link to the original clip, so a part or
- * caption copied without its clip pastes as a plain element.
+ * caption copied without its clip pastes as a plain element. An attached clip copied without the clip it
+ * follows goes on following that one where it is (`there`: the clips it is pasted among), and elsewhere is
+ * where it was seen.
  */
-function linkPastedTransitions<T extends TimelineElement>({ items, pasted }: {
+function linkPastedTransitions<T extends TimelineElement>({ items, pasted, there }: {
 	items: ElementClipboardItem[];
 	pasted: T[];
+	there: ReadonlyMap<string, TimelineElement>;
 }): T[] {
 	const copyOf = new Map(items.flatMap((item, index) => (item.copiedId !== undefined ? [[item.copiedId, pasted[index]?.id] as const] : [])));
 	const copied = (id: string | undefined) => (id !== undefined ? copyOf.get(id) : undefined);
@@ -336,6 +340,13 @@ function linkPastedTransitions<T extends TimelineElement>({ items, pasted }: {
 			...(copied(transitionOf) && copied(transitionFrom) && { transitionFrom: copied(transitionFrom) }),
 			...(copied(captionOf) && { captionOf: copied(captionOf) }),
 		};
+		const { attachedTo } = attachmentOfCopy(items[index].element, copied);
+		if (attachedTo) {
+			const followed = attachedTo.to.filter((id) => there.has(id) || pasted.some((copy) => copy.id === id));
+			const { free } = items[index];
+			if (followed.length > 0) return { ...element, ...links, attachedTo: { ...attachedTo, to: followed } };
+			return free ? { ...element, ...links, params: free.params, animations: cloneAnimations({ animations: free.animations, shouldRegenerateKeyframeIds: true }) } : { ...element, ...links };
+		}
 		return Object.keys(links).length > 0 ? { ...element, ...links } : element;
 	});
 }

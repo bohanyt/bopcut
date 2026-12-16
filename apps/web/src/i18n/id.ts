@@ -742,6 +742,8 @@ export const id = {
 	"history.addSticker": "Tambah stiker",
 	"history.addGraphic": "Tambah grafis",
 	"history.createCompound": "Buat klip gabungan",
+	"history.attach": "Tempelkan",
+	"history.detach": "Lepas",
 	"history.putIn3dScene": "Gabungkan ke adegan 3D",
 	"history.change3dScene": "Ubah adegan 3D",
 	"history.breakApart": "Pisahkan",

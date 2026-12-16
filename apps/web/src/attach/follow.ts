@@ -120,6 +120,13 @@ export function carryTransform<P extends Place3d | undefined>({ transform, place
 }
 const FLAT: Place3d = { z: 0, rotateX: 0, rotateY: 0, faceCamera: false };
 
+/** What a copy of an attached clip follows: the copies of what it followed, or the same clip where that is not copied. */
+export function attachmentOfCopy({ attachedTo }: Pick<TimelineElement, "attachedTo">, copyOf: (id: string) => string | undefined): { attachedTo?: Attachment } {
+	if (!attachedTo) return {};
+	const copied = attachedTo.to.flatMap((id) => copyOf(id) ?? []);
+	return { attachedTo: copied.length > 0 ? { ...attachedTo, to: copied } : attachedTo };
+}
+
 /** Every clip `id` follows, near and far. */
 export function holdersAbove(id: string, clips: ById): Set<string> {
 	const above = new Set<string>();

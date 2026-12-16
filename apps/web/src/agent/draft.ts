@@ -438,7 +438,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				startReleased: operation.keep ? (id) => !!released.get(id)?.has("start") || operation.releases.some((release) => release.id === id && release.fields.has("start")) : undefined });
 		}
 		// Transition parts and captions follow the clips they belong to (deleted, trimmed or moved with them).
-		next = followClipLinks({ before: scene.tracks, after: next });
+		next = followClipLinks({ before: scene.tracks, after: next, space: scene.space === "3d" });
 		replace({ ...scene, tracks: next, updatedAt: new Date() });
 		return out;
 	};
