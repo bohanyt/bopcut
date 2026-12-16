@@ -8,6 +8,7 @@
 // applies drafts (one Undo step).
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { isModelFile } from "@/media/media-utils";
 import { parseSourceWords } from "@/media/words";
 import { diffScenes } from "@/sync/ops";
 import { liveSyncEnabled, postOps, syncScenesAt, syncSnapshot } from "@/sync/op-log-server";
@@ -259,6 +260,7 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 			const asset = assets.get(id);
 			return asset?.width && asset.height ? { width: asset.width, height: asset.height } : undefined;
 		},
+		isModel: (id) => isModelFile({ name: assets.get(id)?.diskFile ?? "" }),
 		// A freshly opened editor has ripple off: so does the server.
 		canvas, fps: project.settings.fps, ripple: false, followOf: (op) => follows.get(op), shotsOf: (op) => shots.get(op),
 		wordsOf: (id) => parseSourceWords(assets.get(id)?.words) ?? undefined,

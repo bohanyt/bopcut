@@ -4,6 +4,10 @@ import { cloneTracks } from "../compound-content";
 import { agentSpace } from "../elements";
 import { orderedTracks } from "../scene-graph";
 import { assertNotStale } from "../stale";
+import { putIn3dScene } from "@/space3d/into-scene";
+import { SCENE_CLIP_NAMES } from "@/space3d/scene-clips";
+import { isSceneClip } from "@/space3d/scene-roles";
+import type { TimelineElement } from "@/timeline";
 import { buildCompoundFromElements, isCompoundElement, ungroupCompoundElement } from "@/timeline/compound";
 
 export function deleteOp(ctx: DraftContext, op: OpOf<"delete">, result: any): void {
@@ -25,10 +29,10 @@ export function groupOp(ctx: DraftContext, op: OpOf<"group">, result: any): void
 	// Grouping moves clips off their tracks: not ones the user moved to another track (or whose track
 	// they changed) since basedOn.
 	for (const hit of hits) assertNotStale({ base, now, sceneId: hit.sceneId, element: hit.element, fields: ["track"], scenes: ctx.list });
-	const built = buildCompoundFromElements({
-		scenes: ctx.list, hostSceneId, name: op.name, space: agentSpace(op.space, op.agent_id ?? op.name ?? "group"),
-		elements: hits.map((hit) => ({ trackId: hit.track.id, elementId: hit.element.id })),
-	});
+	const group = { scenes: ctx.list, hostSceneId, name: op.name, elements: hits.map((hit) => ({ trackId: hit.track.id, elementId: hit.element.id })) };
+	const built = agentSpace(op.space, op.agent_id ?? op.name ?? "group")
+		? putIn3dScene({ ...group, canvas: ctx.canvas, isModel: ctx.isModel, names: SCENE_CLIP_NAMES })
+		: buildCompoundFromElements(group);
 	ctx.list = built.scenes;
 	if (op.agent_id) {
 		const host = sceneOf(hostSceneId);
@@ -42,6 +46,8 @@ export function groupOp(ctx: DraftContext, op: OpOf<"group">, result: any): void
 	touched.push({ sceneId: hostSceneId, elementId: built.compound.elementId });
 	address(result, "compound", hostSceneId, built.compound.elementId);
 	addresses(result, "elements", hits.map((hit) => ({ sceneId: built.sceneId, elementId: hit.element.id })));
+	const added = orderedTracks(sceneOf(built.sceneId).tracks).flatMap((track) => track.elements as TimelineElement[]).filter((element) => isSceneClip(element) && !hits.some((hit) => hit.element.id === element.id));
+	if (added.length > 0) addresses(result, "added", added.map((element) => ({ sceneId: built.sceneId, elementId: element.id })));
 }
 
 export function ungroupOp(ctx: DraftContext, op: OpOf<"ungroup">, result: any): void {

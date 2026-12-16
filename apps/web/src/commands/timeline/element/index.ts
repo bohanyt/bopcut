@@ -14,6 +14,7 @@ export {
 	RenameCompoundCommand,
 	UngroupCompoundCommand,
 } from "./compound";
+export { Change3dSceneCommand, PutIn3dSceneCommand } from "./scene3d";
 
 export * from "./keyframes";
 export * from "./effects";

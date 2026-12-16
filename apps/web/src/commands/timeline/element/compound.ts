@@ -8,7 +8,7 @@ import {
 } from "@/timeline/compound";
 
 // Both commands swap the whole scene list (host tracks + nested scene) in one undo step.
-abstract class ScenesChangeCommand extends Command {
+export abstract class ScenesChangeCommand extends Command {
 	override readonly ripples = false;
 	private before: TScene[] | null = null;
 	private after: TScene[] | null = null;

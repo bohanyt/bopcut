@@ -15,6 +15,7 @@ import type {
 	TimelineElement,
 	RetimeConfig,
 	ElementRef,
+	TScene,
 } from "@/timeline";
 import { calculateTotalDuration } from "@/timeline";
 import { TimelineDragSource } from "@/timeline/drag-source";
@@ -23,6 +24,9 @@ import { applyElementRetime, applyElementUpdates, type ElementUpdate } from "@/t
 import { applyRippleAdjustments, computeRippleAdjustments } from "@/ripple";
 import { followClipLinks } from "@/timeline/caption-link";
 import { type FineTrim, type FineTrimRefusal, type FineTrimResult, startFineTrim } from "@/timeline/fine-trim";
+import { type LightPreset, presetLights } from "@/space3d/light-presets";
+import { addSceneClip, type SceneClip, withLights } from "@/space3d/scene-clips";
+import { getBrowserTranslator } from "@/i18n/browser";
 import { generateUUID } from "@/utils/id";
 import { lastFrameMediaTime, type MediaTime, ZERO_MEDIA_TIME } from "@/wasm";
 import {
@@ -70,7 +74,9 @@ import {
 	UpsertEffectParamKeyframeCommand,
 	RemoveEffectParamKeyframeCommand,
 	ToggleSourceAudioSeparationCommand,
+	Change3dSceneCommand,
 	CreateCompoundCommand,
+	PutIn3dSceneCommand,
 	RenameCompoundCommand,
 	UngroupCompoundCommand,
 } from "@/commands/timeline";
@@ -435,6 +441,40 @@ export class TimelineManager {
 		const compound = command.getCompound();
 		if (!compound) throw new Error("Compound clip was not created");
 		return { compound, sceneId: command.getSceneId() };
+	}
+
+	/** Moves the elements into a 3D scene that looks as they did, with its camera and light as clips (one undo step). */
+	putIn3dScene({ elements, name }: { elements: ElementRef[]; name?: string }): { compound: ElementRef; sceneId: string } {
+		const command = new PutIn3dSceneCommand({ elements, name });
+		this.editor.command.execute({ command });
+		const compound = command.getCompound();
+		if (!compound) throw new Error("Compound clip was not created");
+		return { compound, sceneId: command.getSceneId() };
+	}
+
+	/** Adds a camera, a light or a ground to a 3D scene, from `startTime` to its end; it is selected when that scene is open. */
+	addToScene3d({ sceneId, clip, startTime }: { sceneId: string; clip: SceneClip; startTime?: MediaTime }): void {
+		const canvas = this.editor.project.getCanvasSize();
+		this.editor.command.execute({ command: new Change3dSceneCommand({
+			sceneId,
+			change: (before) => {
+				const { scene, added } = addSceneClip(before, clip, canvas, startTime);
+				return { scene, added: [added] };
+			},
+		}) });
+	}
+
+	/** Gives a 3D scene the lights of a preset in place of its own. */
+	setScene3dLights({ sceneId, preset }: { sceneId: string; preset: LightPreset }): void {
+		const lights = presetLights(preset, this.editor.project.getCanvasSize(), getBrowserTranslator());
+		this.editor.command.execute({ command: new Change3dSceneCommand({ sceneId, change: (scene) => ({ scene: withLights(scene, lights) }) }) });
+	}
+
+	/** Makes the clips of a scene stand in one 3D space, or lie flat on top of each other again. */
+	setSceneSpace({ sceneId, space }: { sceneId: string; space: TScene["space"] }): void {
+		this.editor.command.execute({ command: new Change3dSceneCommand({
+			sceneId, change: ({ space: _before, ...scene }) => ({ scene: { ...scene, ...(space && { space }), updatedAt: new Date() } }),
+		}) });
 	}
 
 	/** Puts the visible part of a compound clip's content back on this timeline (one undo step). */

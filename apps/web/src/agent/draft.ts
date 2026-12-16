@@ -281,7 +281,7 @@ function keepUntouchedElements(before: SceneTracks, tracks: SceneTracks): void {
 	}
 }
 
-export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, fps, ripple, atomic = false, results: initial = [], base, wordsOf, onConflict, sizeOf, bannedOf, followOf, shotsOf }: {
+export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, fps, ripple, atomic = false, results: initial = [], base, wordsOf, onConflict, sizeOf, isModel = () => false, bannedOf, followOf, shotsOf }: {
 	scenes: TScene[]; rootSceneId: string; ops: DraftOp[]; mediaFor: (e: AgentElement) => LoadedMedia | undefined;
 	/** What following the face of each `face-follow` op found (the editor reads the frames first), or why it could not. */
 	followOf?: (op: DraftOp) => FollowPlan | string | undefined;
@@ -289,6 +289,8 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 	shotsOf?: (op: DraftOp) => ShotPlan | string | undefined;
 	/** The picture size of a project media file, if known. */
 	sizeOf?: (mediaId: string) => { width: number; height: number } | undefined;
+	/** Whether a project media file is a 3D model. */
+	isModel?: (mediaId: string) => boolean;
 	canvas: { width: number; height: number }; fps: FrameRate; ripple: boolean; atomic?: boolean; results?: any[];
 	/** Element state at the draft's `basedOn` snapshot: set/replace/delete on fields changed since then are stale. */
 	base?: ReadonlyMap<string, ElementRecord>;
@@ -538,7 +540,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 	let operation: { keep: boolean; hit?: ElementHit; fixedStartId?: string; releases: { id: string; fields: ReadonlySet<string> }[] };
 	// What the op handlers in draft-ops read and change.
 	const ctx: DraftContext = {
-		rootSceneId, canvas, fps, ripple, base, now, mediaFor, sizeOf, followOf, shotsOf, touched, pieces, finish, draftWords,
+		rootSceneId, canvas, fps, ripple, base, now, mediaFor, sizeOf, isModel, followOf, shotsOf, touched, pieces, finish, draftWords,
 		get list() { return list; },
 		set list(next) { list = next; },
 		get keep() { return operation.keep; },

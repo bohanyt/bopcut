@@ -29,6 +29,7 @@ import {
 	buildDefaultParamValues,
 	getBuiltInElementParams,
 } from "@/params/registry";
+import { isSceneClip } from "@/space3d/scene-roles";
 import { generateUUID } from "@/utils/id";
 import { linksBetweenCopies } from "@/timeline/transition-link";
 import { type MediaTime, roundFrameTime, roundMediaTime, TICKS_PER_SECOND, ZERO_MEDIA_TIME } from "@/wasm";
@@ -712,6 +713,8 @@ export function ungroupCompoundElement({
 
 	const prepareElements = (track: TimelineTrack): TimelineElement[] =>
 		track.elements.flatMap((element) => {
+			// A 3D scene's camera, lights and ground do nothing outside it.
+			if (isSceneClip(element)) return [];
 			const clipped = clipElementToRange({ element, rangeStart, rangeEnd });
 			if (!clipped) return [];
 			// Shared content (or an id clash) gets fresh ids so no scene ends up with duplicates.

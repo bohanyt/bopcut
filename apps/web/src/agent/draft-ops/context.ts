@@ -24,6 +24,8 @@ export type DraftContext = {
 	readonly now: ReadonlyMap<string, ElementRecord> | undefined;
 	readonly mediaFor: (e: AgentElement) => LoadedMedia | undefined;
 	readonly sizeOf: ((mediaId: string) => { width: number; height: number } | undefined) | undefined;
+	/** Whether a project media file is a 3D model. */
+	readonly isModel: (mediaId: string) => boolean;
 	/** What following the face of a `face-follow` op found before the draft ran (why not, as a message). */
 	readonly followOf: ((op: DraftOp) => FollowPlan | string | undefined) | undefined;
 	/** Where a `split-shots` op's clip changes shot, found before the draft ran (why not, as a message). */

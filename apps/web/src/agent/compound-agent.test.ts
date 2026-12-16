@@ -1,3 +1,4 @@
+import { isSceneClip } from "@/space3d/scene-roles";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import type { CompoundElement, GraphicElement, SceneTracks, TScene, TextElement, TimelineElement, VideoElement } from "@/timeline";
 import type { TProject } from "@/project/types";
@@ -275,6 +276,9 @@ describe("draft ops inside compounds", () => {
 
 		await applyDraft(draft([{ op: "group", agent_id: "g3", name: "Group", space: "3d", match: [{ id: "bg" }, { id: "c1" }] }]));
 		expect(space("g3")).toBe("3d");
+		// Its clips look as before, seen by a camera of their own, which the result names.
+		const grouped = elementsOf(sceneOf(editor, (find(editor, "main", "g3") as CompoundElement).sceneId));
+		expect(grouped.filter(isSceneClip).map((e) => [e.name, e.definitionId])).toEqual([["Camera", "camera3d"]]);
 
 		await applyDraft(draft([{ op: "set", match: { agentId: "deep" }, space: "flat" }]));
 		expect(space("deep")).toBeUndefined();
@@ -295,8 +299,27 @@ describe("draft ops inside compounds", () => {
 		const title = { agent_id: "t", name: "t", text: "x", start: 0, duration: 1 };
 		expect(run([{ op: "compound", agent_id: "x", name: "x", start: 0, space: "4d", elements: [title] }])).toEqual([false, expect.stringContaining('space must be "3d" or "flat" (x)')]);
 		expect(run([{ op: "group", name: "x", space: true, match: [{ id: "bg" }, { id: "c1" }] }])).toEqual([false, expect.stringContaining('space must be "3d" or "flat"')]);
+		expect(run([{ op: "group", name: "x", space: "flat", match: [{ id: "bg" }, { id: "c1" }] }])[0]).toBe(true);
 		expect(run([{ op: "set", match: { id: "bg" }, space: "3d" }])).toEqual([false, expect.stringContaining("space is for compound clips")]);
 		expect(run([{ op: "compound", agent_id: "x", name: "x", start: 0, space: "3d", elements: [{ ...title, keyframes: [{ path: "transform.faceCamera", time: 0, value: 1 }] }] }])[0]).toBe(false);
+	});
+
+	test("clips grouped as a 3D scene keep their look: the model's camera and light come along, what is under it goes behind it", () => {
+		const scenes = nested();
+		const out = computeAgentDraft({
+			scenes, rootSceneId: "main", canvas: { width: 1920, height: 1080 }, fps: { numerator: 30, denominator: 1 }, ripple: false, isModel: (id) => id === "robot-file",
+			ops: [
+				{ op: "add", track: { name: "Robot" }, element: { agent_id: "robot", name: "Robot", mediaId: "robot-file", start: 0, duration: 3, params: { cameraOrbit: 20 } } },
+				{ op: "group", agent_id: "g", space: "3d", match: [{ agentId: "robot" }, { id: "bg" }] },
+			] as never,
+			mediaFor: () => ({ id: "robot-file", type: "image", width: 100, height: 100, duration: 5 }) as never,
+		});
+		expect(out.results.map((result) => [result.ok, result.error])).toEqual([[true, undefined], [true, undefined]]);
+		const [, group] = out.results;
+		const made = elementsOf(out.scenes.find(({ id }) => id === group.sceneId)!);
+		expect(group.added.map((a: { id: string }) => made.find(({ id }) => id === a.id)?.name)).toEqual(["Camera", "Light"]);
+		expect(made.find(({ name }) => name === "Camera")?.params.cameraOrbit).toBe(20);
+		expect(made.find(({ id }) => id === "bg")?.params["transform.rotateY"]).toBe(20);
 	});
 
 	test("failed ops change nothing and old drafts keep working", async () => {

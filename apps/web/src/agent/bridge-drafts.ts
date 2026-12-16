@@ -22,6 +22,7 @@ import { shotsForDraft, type ShotPlan } from "./split-shots-prep";
 import { readSceneSignal } from "@/timeline/scene-cut-frames";
 import { EditorCore } from "@/core";
 import { storageService } from "@/services/storage/service";
+import { isModelFile } from "@/media/media-utils";
 import { type SourceWord, parseSourceWords } from "@/media/words";
 import { audioTrackOf } from "@/media/audio-track";
 import { countAudioTracks } from "@/media/audio-track-choice";
@@ -709,6 +710,7 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 			const asset = editor.media.getAssets().find(({ id }) => id === mediaId);
 			return asset?.width && asset.height ? { width: asset.width, height: asset.height } : undefined;
 		},
+		isModel: (mediaId) => [...media.values()].some(({ id, type }) => id === mediaId && type === "model") || editor.media.getAssets().some(({ id, file }) => id === mediaId && isModelFile(file)),
 		canvas: mixCanvas(root, project.settings.canvasSize), fps: project.settings.fps, ripple: editor.command.isRippleEnabled, base,
 		// Also the words of media this draft imports (a later set can cut by them).
 		wordsOf: ((project) => (id: string) => loadedWords.get(id) ?? project(id))(mediaWords()),
