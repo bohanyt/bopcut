@@ -21,11 +21,14 @@ import {
 } from "@/text/measure-element";
 import { resolveColorAtTime, resolveOpacityAtTime } from "@/animation/values";
 import { carryTransform } from "@/attach/follow";
+import { drawnMasks } from "@/masks/modes";
 import { resolveTransformAtTime } from "@/rendering/animation-values";
 import type { Transform } from "@/rendering";
 import { applyShake, readShakeSettings } from "@/rendering/shake";
 import { waitWithAbort } from "@/utils/abort";
 import type { CanvasRenderer } from "./canvas-renderer";
+import { hasChangingMasks, masksChange } from "./compositor/clip-mask";
+import { type ClipMoment, momentShares, placeOnOutput, PROBE_SHARES, shutterTime, travel } from "./motion-moments";
 import { proxyTime, type ProxyInfo } from "@/services/proxies/mapping";
 import type { VideoCache } from "@/services/video-cache/service";
 import type { AnyBaseNode } from "./nodes/base-node";
@@ -80,6 +83,10 @@ type ResolveContext = {
 	signal?: AbortSignal;
 	proxies?: ReadonlyMap<string, { info: ProxyInfo; file: MediaFile }>;
 	onProxyUnavailable?: (key: string) => void;
+	/** Playing or scrubbing: a moving clip with motion blur is drawn at fewer moments. */
+	quick?: boolean;
+	/** One of them would be drawn at more moments when not `quick`. */
+	onReduced?: () => void;
 };
 
 function visitVisibleVideos(root: AnyBaseNode, time: number, onVideo: (node: VideoNode | BlurBackgroundNode, time: number) => void) {
@@ -137,17 +144,14 @@ export async function resolveRenderTree({
 	renderer,
 	time,
 	signal,
-	proxies,
-	onProxyUnavailable,
+	...options
 }: {
 	node: AnyBaseNode;
 	renderer: CanvasRenderer;
 	time: number;
 	signal?: AbortSignal;
-	proxies?: ResolveContext["proxies"];
-	onProxyUnavailable?: ResolveContext["onProxyUnavailable"];
-}): Promise<void> {
-	await resolveNode({ node, context: { renderer, time, signal, proxies, onProxyUnavailable } });
+} & Pick<ResolveContext, "proxies" | "onProxyUnavailable" | "quick" | "onReduced">): Promise<void> {
+	await resolveNode({ node, context: { renderer, time, signal, ...options } });
 }
 
 async function resolveNode({
@@ -223,12 +227,15 @@ function resolveEffectPassGroups({
 	effects,
 	animations,
 	localTime,
+	clock = localTime,
 	width,
 	height,
 }: {
 	effects: DrawnEffect[] | undefined;
 	animations: VisualNodeParams["animations"];
 	localTime: number;
+	/** The clip's time for what moves by itself (grain, a glitch): the frame's at all of its moments, else it would average out. */
+	clock?: number;
 	width: number;
 	height: number;
 }): EffectPass[][] {
@@ -247,7 +254,7 @@ function resolveEffectPassGroups({
 				effectParams: resolvedParams,
 				width,
 				height,
-				time: localTime / TICKS_PER_SECOND,
+				time: clock / TICKS_PER_SECOND,
 				lut: effect.lut?.cube,
 			});
 		})
@@ -256,19 +263,71 @@ function resolveEffectPassGroups({
 		.filter((passes) => passes.length > 0);
 }
 
-function resolveVisualState({
-	params,
-	context,
-	sourceWidth,
-	sourceHeight,
-	placement = resolveVisualPlacement(params, context),
-}: {
+type VisualStateOptions = {
 	params: VisualNodeParams;
 	context: ResolveContext;
 	sourceWidth: number;
 	sourceHeight: number;
 	placement?: ReturnType<typeof resolveVisualPlacement>;
-}): ResolvedVisualNodeState | null {
+};
+
+function resolveVisualState(options: VisualStateOptions): ResolvedVisualNodeState | null {
+	const state = visualStateAt(options);
+	const { params, context, sourceWidth, sourceHeight } = options;
+	if (!state || !params.shutterAngle || params.place3d) return state;
+	const { width: canvasWidth, height: canvasHeight } = context.renderer;
+	const contain = Math.min(canvasWidth / sourceWidth, canvasHeight / sourceHeight);
+	const [width, height] = [sourceWidth * contain, sourceHeight * contain];
+	const moments = resolveMoments({
+		clip: { ...params, start: params.timeOffset, shutterAngle: params.shutterAngle }, filtered: state.effectPasses.length > 0, context, kind: "picture",
+		box: { left: -width / 2, top: -height / 2, width, height },
+		transformAt: (time) => resolveVisualPlacement(params, { ...context, time })?.transform,
+		momentAt: (time) => visualStateAt({ params, context: { ...context, time }, sourceWidth, sourceHeight, clock: state.localTime }),
+	});
+	return moments ? { ...state, moments } : state;
+}
+
+/**
+ * A clip with motion blur at the moments of this frame it is drawn at; undefined when it stands still in it.
+ * Looking whether it moves only takes its transform; the rest is worked out for a moment that is drawn.
+ */
+function resolveMoments({ clip, filtered, context, kind, box, transformAt, momentAt }: {
+	clip: { shutterAngle: number; start: number; duration: number } & Pick<VisualNodeParams, "masks" | "animations" | "effects">;
+	/** It has effects at the frame's time, its own or the blur of an animation preset. */
+	filtered: boolean;
+	context: ResolveContext;
+	kind: Parameters<typeof placeOnOutput>[1];
+	box: Parameters<typeof travel>[0];
+	transformAt: (time: number) => Transform | undefined;
+	momentAt: (time: number) => ClipMoment | null;
+}): ClipMoment[] | undefined {
+	const { renderer, time, quick = false, onReduced } = context;
+	const { masks, animations, effects, start, duration, shutterAngle: angle } = clip;
+	const ticksPerFrame = (TICKS_PER_SECOND * renderer.fps.denominator) / renderer.fps.numerator;
+	const timeAt = shutterTime({ time, ticksPerFrame, angle, start, end: start + duration });
+	const places = PROBE_SHARES.flatMap((share) => {
+		const transform = transformAt(timeAt(share));
+		return transform ? [placeOnOutput(transform, kind, renderer)] : [];
+	});
+	const { shares, reduced } = momentShares({
+		travelled: travel(box, places), quick,
+		reshaped: masksChange(masks, animations, timeAt(0) - start, timeAt(1) - start),
+		cost: hasChangingMasks(masks, animations) ? "masked" : filtered || drawnMasks(masks).length > 0 || effects?.some(({ enabled }) => enabled) ? "layered" : "placed",
+	});
+	if (shares.length === 0) return undefined;
+	if (reduced) onReduced?.();
+	return shares.flatMap((share) => momentAt(timeAt(share)) ?? []);
+}
+
+/** A clip's place, opacity and effects at the time of `context`. */
+function visualStateAt({
+	params,
+	context,
+	sourceWidth,
+	sourceHeight,
+	placement = resolveVisualPlacement(params, context),
+	clock,
+}: VisualStateOptions & { clock?: number }): ResolvedVisualNodeState | null {
 	if (!placement) return null;
 	const { localTime, preset } = placement;
 	const opacity =
@@ -303,6 +362,7 @@ function resolveVisualState({
 				effects: params.effects,
 				animations: params.animations,
 				localTime,
+				clock,
 				width: passWidth,
 				height: passHeight,
 			}),
@@ -685,6 +745,12 @@ function resolveGraphicNode({
 	};
 }
 
+/** Where a text is, with its shake and its in or out animation. */
+function placeTextAt(params: TextNode["params"], localTime: number, time: number, preset: PresetLayer): ReturnType<typeof placeAt> {
+	const { transform, place } = placeAt(params, localTime, time);
+	return { transform: withPresetLayer(applyShake({ transform, settings: readShakeSettings(params.params), animations: params.animations, localTime, ticksPerSecond: TICKS_PER_SECOND }), preset), place };
+}
+
 function resolveTextNode({
 	node,
 	context,
@@ -714,17 +780,7 @@ function resolveTextNode({
 		presetTyped: preset.typed,
 		presetLetters: preset.letters,
 	});
-	const { transform: carried, place } = placeAt(node.params, localTime, context.time);
-	const placed = withPresetLayer(
-		applyShake({
-			transform: carried,
-			settings: readShakeSettings(node.params.params),
-			animations: node.params.animations,
-			localTime,
-			ticksPerSecond: TICKS_PER_SECOND,
-		}),
-		preset,
-	);
+	const { transform: placed, place } = placeTextAt(node.params, localTime, context.time, preset);
 	// The text is drawn about its anchor, in the middle of the canvas: both sides of it must fit.
 	const { transform, place3d } = inSpace(placed, place, () => {
 		const { left, top, width, height } = measuredText.visualRect;
@@ -745,22 +801,43 @@ function resolveTextNode({
 		localTime,
 	});
 
+	const opacityAt = (localTime: number, preset: PresetLayer) => resolveOpacityAtTime({ baseOpacity: node.params.opacity, animations: node.params.animations, localTime }) * preset.opacity;
+	const passesAt = (at: number, preset: PresetLayer) => {
+		const { outputWidth: width, outputHeight: height } = context.renderer;
+		return withPresetBlur(resolveEffectPassGroups({ effects: node.params.effects, animations: node.params.animations, localTime: at, clock: localTime, width, height }), preset, width, height);
+	};
+	const effectPasses = passesAt(localTime, preset);
+	const presets = readPresetSettings(node.params.params);
+	const solid = is3dText(node.params);
+	// The letters stay as they are at the frame's own time: only what the clip as a whole does is blurred.
+	const stateAt = (time: number) => {
+		const at = getElementLocalTime({ timelineTime: time, elementStartTime: node.params.startTime, elementDuration: node.params.duration });
+		const then = presetLayerAt(presets, at, node.params.duration, context.renderer.height);
+		return { at, then, transform: placeTextAt(node.params, at, time, then).transform };
+	};
+	const moments = node.params.shutterAngle && !place && !solid
+		? resolveMoments({
+			clip: { ...node.params, start: node.params.startTime, shutterAngle: node.params.shutterAngle }, filtered: effectPasses.length > 0, context, kind: "text", box: measuredText.visualRect,
+			transformAt: (time) => stateAt(time).transform,
+			momentAt: (time) => {
+				const { at, then, transform } = stateAt(time);
+				return { localTime: at, transform, opacity: opacityAt(at, then), effectPasses: passesAt(at, then) };
+			},
+		})
+		: undefined;
+
 	return {
 		localTime,
 		transform,
+		...(moments && { moments }),
 		...(place3d && { place3d }),
-		...(is3dText(node.params) && {
+		...(solid && {
 			solid: text3dState({
 				params: node.params.params, animations: node.params.animations, localTime, layout: measuredText,
 				color: textColor, canvasHeight: node.params.canvasHeight, ctx: getTextMeasurementContext(),
 			}),
 		}),
-		opacity:
-			resolveOpacityAtTime({
-				baseOpacity: node.params.opacity,
-				animations: node.params.animations,
-				localTime,
-			}) * preset.opacity,
+		opacity: opacityAt(localTime, preset),
 		textColor,
 		backgroundColor: resolveColorAtTime({
 			baseColor: background.color,
@@ -768,18 +845,7 @@ function resolveTextNode({
 			propertyPath: "background.color",
 			localTime,
 		}),
-		effectPasses: withPresetBlur(
-			resolveEffectPassGroups({
-				effects: node.params.effects,
-				animations: node.params.animations,
-				localTime,
-				width: context.renderer.outputWidth,
-				height: context.renderer.outputHeight,
-			}),
-			preset,
-			context.renderer.outputWidth,
-			context.renderer.outputHeight,
-		),
+		effectPasses,
 		measuredText,
 	};
 }

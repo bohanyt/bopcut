@@ -48,7 +48,12 @@ export interface TProjectSettings {
 	 */
 	canvasSizeChosen?: boolean;
 	background: TBackground;
+	/** Motion blur of the clips that have it on: how long the shutter is open, in degrees of the frame (rendering/motion-blur.ts); 180 when unset. */
+	shutterAngle?: number;
 }
+
+/** What a timeline is drawn with, besides its scenes. */
+export type FrameSettings = Pick<TProjectSettings, "canvasSize" | "background" | "fps" | "shutterAngle">;
 
 export interface TTimelineViewState {
 	zoomLevel: number;

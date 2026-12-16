@@ -3,6 +3,7 @@ import type { Follow } from "@/attach/follow";
 import type { TextElement } from "@/timeline";
 import type { EffectPass } from "@/effects/types";
 import type { DrawnEffect, ResolvedPlace3d } from "./visual-node";
+import type { ClipMoment } from "../motion-moments";
 import type { Place3d } from "@/space3d/place";
 import type { Model3dState } from "@/model3d/state";
 import type { BlendMode, Transform } from "@/rendering";
@@ -20,6 +21,7 @@ export type TextNodeParams = Omit<TextElement, "effects"> & {
 	/** As for a visual node: set in a 3D scene only. */
 	place3d?: Place3d;
 	follow?: Follow;
+	shutterAngle?: number;
 };
 
 export interface ResolvedTextNodeState {
@@ -30,6 +32,7 @@ export interface ResolvedTextNodeState {
 	backgroundColor: string;
 	effectPasses: EffectPass[][];
 	measuredText: MeasuredTextElement;
+	moments?: ClipMoment[];
 	place3d?: ResolvedPlace3d;
 	/** The letters and the look of text in 3D (text3d/); unset for flat text. */
 	solid?: Model3dState;

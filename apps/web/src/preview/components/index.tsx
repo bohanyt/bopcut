@@ -275,7 +275,9 @@ function PreviewCanvas({
 		const proxy = ready.size > 0 && scrubbing && !settled;
 		if (!scrubbing && !playing && settle.isPending(renderTree, renderTime)) return;
 
-		if (shown.isShown(frame, renderTree, proxy)) {
+		// With less motion blur than a frame that stays on screen gets: drawn again once it does.
+		const quick = playing || (scrubbing && !settled);
+		if (shown.isShown(frame, renderTree, proxy) || (quick && shown.isShown(frame, renderTree, true))) {
 			// This frame rendered before and is the one on screen, so a failure of another frame no longer applies.
 			markRenderFailed(false);
 			return;
@@ -291,7 +293,7 @@ function PreviewCanvas({
 		const originals = settled ? settle.take(renderTree, renderTime) : undefined;
 		const started = shown.begin();
 		const visible = proxy ? visibleVideoNodes(renderTree, renderTime) : undefined;
-		const task = visible ? renderer.render({ node: renderTree, time: renderTime, signal, preview: {
+		const task = visible ? renderer.render({ node: renderTree, time: renderTime, signal, quick, preview: {
 			proxies: ready,
 			onProxyUnavailable: key => useProxyStore.getState().invalidate(key),
 			valid() {
@@ -306,7 +308,7 @@ function PreviewCanvas({
 			originals,
 			valid: () => !editor.playback.getIsPlaying() && !editor.renderer.isExportRunning() &&
 				editor.renderer.getRenderTree() === renderTree && getRenderTime() === renderTime,
-		} }) : editor.renderer.renderPreview({ renderer, node: renderTree, time: renderTime, signal });
+		} }) : editor.renderer.renderPreview({ renderer, node: renderTree, time: renderTime, signal, quick });
 		if (!task) return;
 		return task
 			.then(() => {
@@ -315,7 +317,7 @@ function PreviewCanvas({
 				if (signal.aborted || graphics.aborted || !mount) return;
 				const outputCanvas = renderer.getOutputCanvas();
 				if (outputCanvas.parentElement !== mount) mount.replaceChildren(outputCanvas);
-				shown.presented(started, frame, renderTree, proxy);
+				shown.presented(started, frame, renderTree, proxy || renderer.reducedMotion);
 				markRenderFailed(false);
 			})
 			.catch((error) => {

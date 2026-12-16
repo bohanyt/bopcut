@@ -6,7 +6,7 @@ export type PixelBounds = { x: number; y: number; width: number; height: number 
  * The part of the output, in whole output pixels, that a text can draw on. It is the text's measured box
  * (glyphs, strokes, shadow and background), with a margin of one font size for glyphs drawn past it
  * (italic and swash overhangs, accents, a line height under 1), placed, scaled and rotated like the text,
- * and cut to the output. `null` when none of it is on the output. A layer this size draws the same
+ * and cut to the output (or to `within`). `null` when none of it is there. A layer this size draws the same
  * pixels as one the size of the output, with far fewer pixels to draw, upload and blend.
  */
 export function textOutputBounds({
@@ -16,6 +16,7 @@ export function textOutputBounds({
 	center,
 	canvas,
 	output,
+	within = { left: 0, top: 0, ...output },
 }: {
 	/** The measured box, around the text's anchor, in canvas pixels before the text's transform. */
 	rect: { left: number; top: number; width: number; height: number };
@@ -25,8 +26,10 @@ export function textOutputBounds({
 	center: { x: number; y: number };
 	canvas: { width: number; height: number };
 	output: { width: number; height: number };
+	/** The part of the output (or around it) it is needed on, when that is not just the output. */
+	within?: { left: number; top: number; width: number; height: number };
 }): PixelBounds | null {
-	const whole = { x: 0, y: 0, width: output.width, height: output.height };
+	const whole = { x: within.left, y: within.top, width: within.width, height: within.height };
 	const margin = Math.max(0, fontSize) + 2;
 	const left = rect.left - margin;
 	const top = rect.top - margin;
@@ -48,10 +51,10 @@ export function textOutputBounds({
 		y: (center.y + transform.position.y + transform.scaleY * (sin * x + cos * y)) * toOutputY,
 	}));
 	if (corners.some(({ x, y }) => !Number.isFinite(x) || !Number.isFinite(y))) return whole;
-	const x0 = Math.max(0, Math.floor(Math.min(...corners.map(({ x }) => x))));
-	const y0 = Math.max(0, Math.floor(Math.min(...corners.map(({ y }) => y))));
-	const x1 = Math.min(output.width, Math.ceil(Math.max(...corners.map(({ x }) => x))));
-	const y1 = Math.min(output.height, Math.ceil(Math.max(...corners.map(({ y }) => y))));
+	const x0 = Math.max(whole.x, Math.floor(Math.min(...corners.map(({ x }) => x))));
+	const y0 = Math.max(whole.y, Math.floor(Math.min(...corners.map(({ y }) => y))));
+	const x1 = Math.min(whole.x + whole.width, Math.ceil(Math.max(...corners.map(({ x }) => x))));
+	const y1 = Math.min(whole.y + whole.height, Math.ceil(Math.max(...corners.map(({ y }) => y))));
 	if (x1 <= x0 || y1 <= y0) return null;
 	return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
 }

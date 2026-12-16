@@ -24,5 +24,6 @@ export function mixTransitionItems({ items, start, into, kind, params, progress 
 		items.splice(start, 1);
 		return;
 	}
-	items[start] = { ...from, opacity: from.opacity * (1 - progress) };
+	const faded = <T extends { opacity: number }>(layer: T): T => ({ ...layer, opacity: layer.opacity * (1 - progress) });
+	items[start] = { ...faded(from), ...(from.motion && { motion: from.motion.map(faded) }) };
 }

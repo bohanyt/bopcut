@@ -107,7 +107,7 @@ export class RendererManager {
 	/** Renders the open scene at `time` (default: playhead), or another scene's timeline when `sceneId` is given. */
 	/** `scenes`: render that timeline state instead of the editor's (for example a past one). */
 	/** `strictVideoDecoding`: a video that cannot be decoded fails the snapshot (as in an export), instead of a picture without it. */
-	async createSnapshot({ time, sceneId, scenes: given, settings, strictVideoDecoding = false }: { time?: import("@/wasm").MediaTime; sceneId?: string; scenes?: import("@/timeline").TScene[]; settings?: Pick<import("@/project/types").TProjectSettings, "canvasSize" | "background" | "fps">; strictVideoDecoding?: boolean } = {}): Promise<SnapshotResult> {
+	async createSnapshot({ time, sceneId, scenes: given, settings, strictVideoDecoding = false }: { time?: import("@/wasm").MediaTime; sceneId?: string; scenes?: import("@/timeline").TScene[]; settings?: import("@/project/types").FrameSettings; strictVideoDecoding?: boolean } = {}): Promise<SnapshotResult> {
 		try {
 			const activeProject = this.editor.project.getActive();
 
@@ -129,7 +129,7 @@ export class RendererManager {
 				return { success: false, error: "Project is empty" };
 			}
 
-			const { canvasSize, fps, background } = settings ?? {
+			const { canvasSize, fps, background, shutterAngle } = settings ?? {
 				...activeProject.settings,
 				canvasSize: sceneCanvas({ scenes, sceneId: scene.id, projectCanvas: activeProject.settings.canvasSize }),
 			};
@@ -139,6 +139,7 @@ export class RendererManager {
 				duration,
 				canvasSize,
 				background,
+				shutterAngle,
 				scenes,
 				space: scene.space,
 			});
@@ -199,15 +200,17 @@ export class RendererManager {
 		node,
 		time,
 		signal,
+		quick,
 	}: {
 		renderer: CanvasRenderer;
 		node: RootNode;
 		time: number;
 		signal: AbortSignal;
+		quick?: boolean;
 	}): Promise<void> | undefined {
 		// An export owns the shared compositor until it finishes. The next preview tick can catch up.
 		if (this.exportRunning || signal.aborted) return;
-		return renderer.render({ node, time, signal });
+		return renderer.render({ node, time, signal, quick });
 	}
 
 	/** Checks a loaded scene before mixdown or rendering. */
@@ -352,7 +355,7 @@ export class RendererManager {
 			await waitWithAbort(waitAtMost(this.editor.project.loadSceneFonts(), FONT_WAIT_MS), signal);
 
 			const exportFps = fps ?? activeProject.settings.fps;
-			const { background } = activeProject.settings;
+			const { background, shutterAngle } = activeProject.settings;
 			const canvasSize = sceneCanvas({ scenes, sceneId: exported.id, projectCanvas: activeProject.settings.canvasSize });
 			const size = gif ? gifSourceSize(canvasSize, gif.width) : options.size;
 			const format: VideoExportFormat = options.format === "gif" ? gifVideoFormat(exportOutputSize({ canvas: canvasSize, size })) : options.format;
@@ -460,6 +463,7 @@ export class RendererManager {
 				duration,
 				canvasSize,
 				background,
+				shutterAngle,
 				scenes,
 				space: exported.space,
 			});

@@ -198,6 +198,7 @@ const visualElementParams: ElementParamDefinition[] = [
 		step: 1,
 		keyframable: false,
 	},
+	{ key: "motionBlur", labelKey: "params.motionBlur", type: "boolean", default: false, keyframable: false },
 	{
 		key: "opacity",
 		labelKey: "params.opacity",

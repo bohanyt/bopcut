@@ -2,8 +2,8 @@
 // texture of its own when it changes, and placed on the frame with the clip.
 import type { ElementAnimations } from "@/animation/types";
 import { getMaskDefinition } from "@/masks";
-import { maskAt } from "@/masks/at-time";
-import { maskInElementSpace } from "@/masks/canvas-lock";
+import { isMaskKeyed, maskAt } from "@/masks/at-time";
+import { isCanvasLocked, maskInElementSpace } from "@/masks/canvas-lock";
 import { drawnMasks } from "@/masks/modes";
 import type { Mask } from "@/masks/types";
 import type { ElementBounds } from "@/preview/element-bounds";
@@ -28,11 +28,24 @@ export const areaQuad = ({ x, y, width, height }: PixelBounds): QuadTransformDes
 
 const wholeOutput = ({ outputWidth: width, outputHeight: height }: FrameSize): PixelBounds => ({ x: 0, y: 0, width, height });
 
-/** The area with `by` pixels more on each side, within the output. */
+/** The area with `by` pixels more on each side, within the output, or within the area itself where that reaches out of it. */
 function grown({ x, y, width, height }: PixelBounds, by: number, renderer: FrameSize): PixelBounds {
-	const [left, top] = [Math.max(0, x - by), Math.max(0, y - by)];
-	return { x: left, y: top, width: Math.min(renderer.outputWidth, x + width + by) - left, height: Math.min(renderer.outputHeight, y + height + by) - top };
+	const [left, top] = [Math.max(Math.min(0, x), x - by), Math.max(Math.min(0, y), y - by)];
+	const [right, bottom] = [Math.min(Math.max(renderer.outputWidth, x + width), x + width + by), Math.min(Math.max(renderer.outputHeight, y + height), y + height + by)];
+	return { x: left, y: top, width: right - left, height: bottom - top };
 }
+
+/** What a mask does while its clip moves: it is another at each moment (it has keyframes), stays in its place on the canvas, or goes with the clip. */
+export const maskMotion = (mask: Mask, animations: ElementAnimations | undefined): "changes" | "stays" | "goes" =>
+	isMaskKeyed(mask, animations) ? "changes" : isCanvasLocked(mask) ? "stays" : "goes";
+
+/** Whether a mask of the clip has to be drawn at each moment of it. */
+export const hasChangingMasks = (masks: Mask[] | undefined, animations: ElementAnimations | undefined): boolean =>
+	drawnMasks(masks).some(({ mask }) => maskMotion(mask, animations) === "changes");
+
+/** Whether a mask of the clip is another shape at one time of it than at the other. */
+export const masksChange = (masks: Mask[] | undefined, animations: ElementAnimations | undefined, from: number, to: number): boolean =>
+	drawnMasks(masks).some(({ mask }) => isMaskKeyed(mask, animations) && maskParamsKey(maskAt(mask, animations, from).params) !== maskParamsKey(maskAt(mask, animations, to).params));
 
 /** A texture something of a clip's box is drawn on: from the box's own pixels, at the canvas's size, to the texture's. */
 type Surface = { width: number; height: number; transform: QuadTransformDescriptor; key: string; enter: TextureCanvasDrawFn };
@@ -90,30 +103,49 @@ function reaching(mask: Mask, times: number, box: { width: number; height: numbe
 type ClipOnOutput = {
 	animations: ElementAnimations | undefined; localTime: number; renderer: FrameSize;
 	frame: QuadTransformDescriptor; area?: PixelBounds; textures: Map<string, TextureUploadDescriptor>;
+	/** The clip is drawn at several moments of the frame: a mask that stays is drawn on the whole output, where it is left. */
+	moving?: boolean;
 };
+
+const maskTextureId = (path: string, index: number) => (index === 0 ? `${path}:mask` : `${path}:mask-${index}`);
+
+/** What each mask of a clip does while it moves, by the id of its texture; its outline does the same. */
+export const maskMotions = (masks: Mask[] | undefined, animations: ElementAnimations | undefined, path: string) =>
+	new Map(drawnMasks(masks).flatMap(({ mask, index }) => {
+		const id = maskTextureId(path, index);
+		return [id, outlineIdOf(id)].map((of) => [of, maskMotion(mask, animations)] as const);
+	}));
+
+const outlineIdOf = (textureId: string) => `${textureId}-stroke`;
 
 /**
  * The masks of a clip whose box is at `frame` on the output, at `localTime` of it, with their textures put in
  * `textures`. `area`: the part of the output the clip is drawn on, for one that reaches out of its box (the
- * letters and glow of a text); without it the clip ends at its box.
+ * letters and glow of a text); without it the clip ends at its box. `changing`: only those drawn at each moment.
  */
-export function clipMasks({ masks, path, ...clip }: ClipOnOutput & { masks: Mask[] | undefined; path: string }): ClipMasks {
+export function clipMasks({ masks, path, changing, ...clip }: ClipOnOutput & { masks: Mask[] | undefined; path: string; changing?: boolean }): ClipMasks {
 	const result: ClipMasks = { masks: [], outlines: [] };
 	if (clip.area && !(clip.frame.width > 0 && clip.frame.height > 0)) return result;
-	for (const { mask, mode, index } of drawnMasks(masks)) drawMask({ ...clip, stored: mask, mode, id: index === 0 ? `${path}:mask` : `${path}:mask-${index}`, result });
+	for (const { mask, mode, index } of drawnMasks(masks)) {
+		if (changing && maskMotion(mask, clip.animations) !== "changes") continue;
+		drawMask({ ...clip, stored: mask, mode, id: maskTextureId(path, index), result });
+	}
 	return result;
 }
 
 /** Adds one mask to `result`, and its outline if it has one. */
-function drawMask({ stored, mode, id: textureId, animations, localTime, renderer, frame, area, textures, result }: ClipOnOutput & {
+function drawMask({ stored, mode, id: textureId, animations, localTime, renderer, frame: clipFrame, area: clipArea, moving, textures, result }: ClipOnOutput & {
 	stored: Mask; mode: LayerMaskDescriptor["mode"]; id: string; result: ClipMasks;
 }): void {
+	const stays = !!moving && maskMotion(stored, animations) === "stays";
+	const [frame, area] = stays ? [areaQuad(wholeOutput(renderer)), undefined] : [clipFrame, clipArea];
 	// A canvas-locked box stays where it is on the canvas, whatever this frame's element transform.
-	const mask = maskInElementSpace({
+	const maskOn = (frame: QuadTransformDescriptor) => maskInElementSpace({
 		mask: maskAt(stored, animations, localTime),
 		frame: { cx: frame.centerX, cy: frame.centerY, width: frame.width, height: frame.height, rotation: frame.rotationDegrees, flipX: frame.flipX, flipY: frame.flipY },
 		canvas: { width: renderer.outputWidth, height: renderer.outputHeight },
 	});
+	const mask = maskOn(frame);
 	const definition = getMaskDefinition(mask.type);
 
 	const { body, stroke } = definition.renderer;
@@ -157,21 +189,29 @@ function drawMask({ stored, mode, id: textureId, animations, localTime, renderer
 	// with a glow would cross the whole picture. A box that keyframes closed has no outline either.
 	const closed = "width" in params && (params.width <= 0 || params.height <= 0);
 	if (!stroke || closed || !(params.strokeWidth > 0)) return;
-	const line = area ? areaSurface(frame, box, renderer, wholeOutput(renderer)) : surface;
+	// One that stays is cut off at the clip's box too, where that is at the frame's time.
+	const lined = stays ? maskOn(clipFrame).params : params;
+	const within = stays ? { width: clipFrame.width / renderer.renderScale, height: clipFrame.height / renderer.renderScale } : box;
+	const line = area || stays ? areaSurface(clipFrame, within, renderer, wholeOutput(renderer)) : surface;
 	const drawOutline: TextureCanvasDrawFn = (ctx) => {
 		line.enter(ctx);
+		if (stays && !clipArea) {
+			ctx.beginPath();
+			ctx.rect(0, 0, within.width, within.height);
+			ctx.clip();
+		}
 		if (stroke.kind === "renderStroke") {
-			stroke.renderStroke({ resolvedParams: params, ctx, ...box });
+			stroke.renderStroke({ resolvedParams: lined, ctx, ...within });
 			return;
 		}
-		ctx.strokeStyle = params.strokeColor;
-		ctx.lineWidth = params.strokeWidth;
-		ctx.stroke(stroke.buildStrokePath({ resolvedParams: params, ...box }));
+		ctx.strokeStyle = lined.strokeColor;
+		ctx.lineWidth = lined.strokeWidth;
+		ctx.stroke(stroke.buildStrokePath({ resolvedParams: lined, ...within }));
 	};
-	const outlineId = `${textureId}-stroke`;
+	const outlineId = outlineIdOf(textureId);
 	textures.set(outlineId, {
 		kind: "rendered", id: outlineId, width: line.width, height: line.height, draw: drawOutline,
-		contentHash: `stroke:${mask.type}:${maskParamsKey(params)}:${line.key}:stroke=${stroke.kind}`,
+		contentHash: `stroke:${mask.type}:${maskParamsKey(lined)}:${line.key}:stroke=${stroke.kind}`,
 	});
 	result.outlines.push({ type: "layer", textureId: outlineId, transform: line.transform, opacity: 1, blendMode: "normal", effectPassGroups: [], masks: [] });
 }

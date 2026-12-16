@@ -542,6 +542,21 @@ describe("the clip before the cut, after other edits", () => {
 		expect(partIn(tracksNow())?.params["transform.scaleX"]).toBe(3);
 	});
 
+	test("motion blur turned on or off for the clip before goes on in its continuation, unless the edit sets that itself", () => {
+		const editor = load(withTransition("crossfade"));
+		const blur = () => partIn(tracksNow())?.params.motionBlur;
+		const turn = (motionBlur: boolean) => editor.command.execute({ command: new UpdateElementsCommand({ updates: [{ ...A, patch: { params: { motionBlur } } }] }) });
+		turn(true);
+		expect(blur()).toBe(true);
+		turn(false);
+		expect(blur()).toBe(false);
+		const part = partIn(tracksNow())!;
+		const track = tracksNow().overlay.find(({ elements }) => elements.some(({ id }) => id === part.id))!;
+		editor.command.execute({ command: new UpdateElementsCommand({ updates: [{ trackId: track.id, elementId: part.id, patch: { params: { motionBlur: true } } }] }) });
+		editor.command.execute({ command: new UpdateElementsCommand({ updates: [{ ...A, patch: { params: { opacity: 0.5 } } }] }) });
+		expect(blur()).toBe(true);
+	});
+
 	test("a range cut that links the crossfade to another clip of the same footage keeps it", () => {
 		const main = [
 			{ ...video({ id: "Z", start: 0, duration: 1 }), mediaId: "m-A", trimStart: T(1), trimEnd: T(8) },

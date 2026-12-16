@@ -58,6 +58,10 @@ pub struct LayerDescriptor {
     /// The masks that cut the layer, in order.
     #[serde(default)]
     pub masks: Vec<LayerMaskDescriptor>,
+    /// Motion blur: the layer at each moment its frame is open, drawn averaged instead of as it is
+    /// here. Their blend modes and moments are not read. None for a layer that stands still.
+    #[serde(default)]
+    pub motion: Vec<LayerDescriptor>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

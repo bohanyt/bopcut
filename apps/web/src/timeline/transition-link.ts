@@ -9,6 +9,7 @@
 import type { ElementRef, RetimeConfig, SceneTracks, TimelineElement, TimelineTrack } from "@/timeline";
 import type { CurveHandle, ScalarAnimationKey, ScalarChannel } from "@/animation/types";
 import { scaleAnimationTimes } from "@/animation/keyframes";
+import { hasMotionBlur } from "@/rendering/motion-blur";
 import { clipSourceEnd, clipSpeed, sameSpeed, speedCurve } from "@/retime";
 import { resolveAnimationPathValueAtTime } from "@/animation/resolve";
 import { type Attachment, attachmentOfCopy } from "@/attach/follow";
@@ -502,6 +503,7 @@ function valueAtEnd(element: TimelineElement, path: string): number {
 /** Whether the clip's values on its last frame differ from those of `before` (the same clip before an edit). */
 function endLooksChanged({ before, clip }: { before: TimelineElement; clip: TimelineElement }): boolean {
 	if (clip.params === before.params && clip.animations === before.animations && clip.duration === before.duration) return false;
+	if (hasMotionBlur(clip.params) !== hasMotionBlur(before.params)) return true;
 	return Object.keys(ENDED).some((path) => Math.abs(valueAtEnd(clip, path) - valueAtEnd(before, path)) >= 1e-9);
 }
 
@@ -519,6 +521,8 @@ function startedFromClipEnd({ part, clip, before, partBefore }: {
 }): Pick<TimelineElement, "params" | "animations"> {
 	let params = part.params;
 	let animations = part.animations;
+	const blur = hasMotionBlur(clip.params);
+	if (blur !== hasMotionBlur(before.params) && part.params?.motionBlur === partBefore.params?.motionBlur) params = { ...params, motionBlur: blur };
 	for (const [path, { added }] of Object.entries(ENDED)) {
 		if (part.params?.[path] !== partBefore.params?.[path] || !sameChannel(part.animations?.[path], partBefore.animations?.[path])) continue;
 		const was = valueAtEnd(before, path);

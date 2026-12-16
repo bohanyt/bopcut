@@ -102,9 +102,9 @@ export const errorText = (error: unknown) => (error instanceof Error ? error.mes
 export function stateMeta(rootSceneId: string) {
 	const editor = EditorCore.getInstance();
 	const project = editor.project.getActive();
-	const { background, fps } = project.settings;
+	const { background, fps, shutterAngle } = project.settings;
 	const canvasSize = sceneCanvas({ scenes: editor.scenes.getScenes(), sceneId: rootSceneId, projectCanvas: project.settings.canvasSize });
-	return { projectId: project.metadata.id, rootSceneId, settings: { canvasSize, background, fps }, media: mediaNames() };
+	return { projectId: project.metadata.id, rootSceneId, settings: { canvasSize, background, fps, shutterAngle }, media: mediaNames() };
 }
 
 let editLogger: ReturnType<typeof createEditLogger> | undefined;

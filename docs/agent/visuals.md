@@ -1,6 +1,6 @@
 # Agent guide: Visual tools
 
-Part of the [bopcut agent guide](../../AGENT.md): subject cutout, upscaling, removing a logo or timestamp, camera shake, split layout, face following, transitions, freeze frames, quote cards and Lottie animations.
+Part of the [bopcut agent guide](../../AGENT.md): subject cutout, upscaling, removing a logo or timestamp, camera shake, motion blur, split layout, face following, transitions, freeze frames, quote cards and Lottie animations.
 
 ## Subject cutout
 
@@ -78,6 +78,16 @@ Typical settings:
 - **Hand-held:** intensity 3, frequency 1.5, rotation 0.3 over a whole shot.
 
 The settings are in the Transform tab of the properties panel. Preview and export render the shake the same way.
+
+## Motion blur
+
+`params: {"motionBlur": true}` on a video, image, text, sticker, graphic or compound clip blurs its fast movement as a camera does, so a title that flies in leaves a smooth trail instead of jumping from frame to frame. It works in `add`, `set`, `replace`, bundles and compound content; `false` turns it off. It takes no keyframes.
+
+- **What is blurred:** everything that moves the clip itself within a frame: keyframes, in and out animations, shake, its masks and opacity, and a clip it is attached to. Movement inside the footage (a person walking by) stays as it was filmed.
+- **How strong:** the project's shutter angle, the same for every clip: 180 (the default) smears over half the way to the next frame, 360 over all of it, 90 over a quarter. A bundle sets it with `shutterAngle` (1 to 360). For an existing project the person picks it under the switch in the Transform tab; drafts do not change it.
+- **Where it helps:** movement of about 20 pixels a frame or more, such as fly-ins, whips, fast zooms and spins. On slow movement it is hardly seen, and a clip that stands still is drawn once, as without it (unless keyframes change its mask at that moment).
+- **Preview and export:** a paused frame, `get_frames` and the export are drawn the same way. While playing, the preview uses fewer steps, so a very fast clip can show faint bands there. In the export, only thin lines can, on a clip that goes more than about 250 pixels a frame.
+- **Not yet:** clips in a 3D scene and solid 3D text stay sharp, and a 3D model is blurred where it moves and grows on the canvas, not where it turns in space or plays its own animation.
 
 ## Split layout (game on top, facecam below)
 
