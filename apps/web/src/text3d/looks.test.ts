@@ -30,6 +30,7 @@ test("a look leaves nothing of another behind, keeps the turn and the words, and
 	}
 	expect(clip.params).toMatchObject({ modelShading: "toon", "text3d.metal": 0, color: "#ffffff" });
 	expect(withLook(text({ color: "#33aaff" }), "toon").params.color).toBe("#33aaff");
+	expect(withLook(withLook(text({ color: "#33aaff" }), "gold"), "clean", "#33aaff").params).toMatchObject({ color: "#33aaff", "text3d.sideColor": sideColorFor("#33aaff") });
 	expect(currentLook({ ...clip.params, "text3d.depth": 41 })).toBeNull();
 });
 

@@ -36,24 +36,26 @@ export function sideColorFor(front: unknown): string {
 
 const lookOf = (id: Text3dLookId) => TEXT_3D_LOOKS.find((look) => look.id === id)!;
 
-/** The settings of a look for a text that has `color`. */
-export function lookStyle(id: Text3dLookId, color: unknown): ParamValues {
+/** Whether a look painted the front, so it is not the person's own color. */
+export const isLookColor = (color: unknown): boolean => TEXT_3D_LOOKS.some((look) => look.color !== undefined && look.color === color);
+
+/** The settings of a look for a text that has `color`. A look without a color of its own takes `before`, the text's color before another look painted it. */
+export function lookStyle(id: Text3dLookId, color: unknown, before: unknown = "#ffffff"): ParamValues {
 	const look = lookOf(id);
-	// A front that another look painted is not the person's own color: a look without one starts from white.
-	const own = TEXT_3D_LOOKS.some((other) => other.color === color) ? "#ffffff" : color;
+	const own = isLookColor(color) ? before : color;
 	const front = look.color ?? (typeof own === "string" ? own : "#ffffff");
 	return { ...PLAIN, color: front, "text3d.sideColor": sideColorFor(front), ...look.style };
 }
 
 /** The text in a look: what it changes takes the place of keyframes, and the turn, light and camera stay. */
-export const withLook = <T extends CreateTextElement>(element: T, id: Text3dLookId): T =>
-	applyTextPreset(element, { name: id, style: lookStyle(id, element.params.color) });
+export const withLook = <T extends CreateTextElement>(element: T, id: Text3dLookId, before?: unknown): T =>
+	applyTextPreset(element, { name: id, style: lookStyle(id, element.params.color, before) });
 
 /** The look a text has, as long as nothing of it was changed since. */
 export function currentLook(params: ParamValues): Text3dLookId | null {
 	const defaults = new Map(text3dParams.map(({ key, default: value }) => [key, value]));
 	return TEXT_3D_LOOKS.find(({ id, color }) =>
-		(color === undefined) !== TEXT_3D_LOOKS.some((other) => other.color === params.color) &&
+		(color === undefined) !== isLookColor(params.color) &&
 		Object.entries(lookStyle(id, params.color)).every(([key, value]) => (params[key] ?? defaults.get(key)) === value))?.id ?? null;
 }
 

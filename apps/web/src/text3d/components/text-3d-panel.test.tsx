@@ -106,6 +106,21 @@ describe("the switch", () => {
 		expect(stored().params).toEqual(gold);
 	});
 
+	test("trying a look that paints the text, then one that does not, brings its own color back", async () => {
+		const { stored } = await open({ color: "#33aaff" });
+		await click(SWITCH);
+		for (const id of ["gold", "chrome"]) {
+			await click(`[data-text-3d-look=${id}]`);
+			expect(stored().params.color).not.toBe("#33aaff");
+		}
+		// Also after a look at the 3D tab.
+		await click("[data-text-3d-settings]");
+		await act(async () => usePropertiesStore.getState().openTab({ elementType: "text", tabId: "text" }));
+		await click("[data-text-3d-look=toon]");
+		expect(stored().params.color).toBe("#33aaff");
+		expect(find("[data-text-3d-look=toon]")?.getAttribute("aria-pressed")).toBe("true");
+	});
+
 	test("is not there for a caption", async () => {
 		await open({ "text3d.enabled": true }, { more: { caption: { approximate: true, words: [{ text: "GAME", start: 0, end: 1 }, { text: "OVER", start: 1, end: 2 }] } } });
 		expect(find(SWITCH)).toBeNull();

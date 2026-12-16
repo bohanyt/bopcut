@@ -13,7 +13,7 @@ import type { StaticMessageKey } from "@/i18n/translate";
 import { drawnThickness } from "@/text/preset-card-style";
 import type { TextElement } from "@/timeline";
 import { cn } from "@/utils/ui";
-import { currentLook, lookStyle, type Text3dLookId, TEXT_3D_LOOKS, turnedOn, withLook } from "../looks";
+import { currentLook, isLookColor, lookStyle, type Text3dLookId, TEXT_3D_LOOKS, turnedOn, withLook } from "../looks";
 import { is3dText, TEXT_3D } from "../params";
 
 export const TEXT_3D_TAB = "text3d";
@@ -27,6 +27,9 @@ const SHEEN: Partial<Record<Text3dLookId, string>> = {
 	chrome: "linear-gradient(170deg, #ffffff 10%, #cfd6e2 40%, #5f6a7d 58%, #f2f5fa 80%)",
 };
 
+/** Each text's own color from before a look painted it, so Clean and Toon bring it back while looks are tried. */
+const ownColors = new Map<string, unknown>();
+
 export function Text3dSection({ element, trackId }: { element: TextElement; trackId: string }) {
 	const { t } = useI18n();
 	const editor = useEditor();
@@ -34,8 +37,10 @@ export function Text3dSection({ element, trackId }: { element: TextElement; trac
 	const on = is3dText(element);
 	const chosen = on ? currentLook(element.params) : null;
 	const change = (patch: Partial<TextElement>) => editor.timeline.updateElements({ updates: [{ trackId, elementId: element.id, patch }] });
+	const before = ownColors.get(element.id);
 	const look = (id: Text3dLookId) => {
-		const { params, animations } = withLook(element, id);
+		if (!isLookColor(element.params.color)) ownColors.set(element.id, element.params.color);
+		const { params, animations } = withLook(element, id, before);
 		change({ params, ...(animations && { animations }) });
 	};
 
@@ -65,7 +70,7 @@ export function Text3dSection({ element, trackId }: { element: TextElement; trac
 									chosen === id ? "border-primary bg-accent" : "hover:bg-accent/60",
 								)}
 							>
-								<LookSample id={id} color={element.params.color} />
+								<LookSample id={id} color={element.params.color} before={before} />
 								<span className="max-w-full truncate">{t(LABELS[id])}</span>
 							</button>
 						))}
@@ -81,8 +86,8 @@ export function Text3dSection({ element, trackId }: { element: TextElement; trac
 }
 
 /** Two letters as the look has them, drawn with CSS. */
-function LookSample({ id, color }: { id: Text3dLookId; color: unknown }) {
-	const style = lookStyle(id, color);
+function LookSample({ id, color, before }: { id: Text3dLookId; color: unknown; before: unknown }) {
+	const style = lookStyle(id, color, before);
 	const sheen = SHEEN[id];
 	const front: CSSProperties = sheen
 		? { backgroundImage: sheen, backgroundClip: "text", WebkitBackgroundClip: "text", color: "transparent" }
