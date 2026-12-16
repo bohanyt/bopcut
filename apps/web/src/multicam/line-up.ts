@@ -161,28 +161,35 @@ export function isSure({ agreement, places, alike }: LineUp): boolean {
 }
 
 export type Lined = {
-	/** Where the recording starts, in seconds from the start of the first one; negative when it started earlier. */
+	/** Recordings with the same number line up with each other. */
+	group: number;
+	/** Where the recording starts, in seconds from the start of its group's first one; negative when it started earlier. */
 	at: number;
-	/** The recording it was lined up with (its place in the list), and how that went. */
-	with: number;
-	found: LineUp;
+	/** How it lined up with one of the group; none for its first one. */
+	found?: LineUp;
 };
 
 /**
- * Where each recording starts next to the first; null for those that line up with none. One that shares nothing
- * with the first is lined up with another that does: three parts of a long talk each overlap only the next.
+ * Which recordings line up with each other, and how. One that shares nothing with the first is lined up with
+ * another that does: three parts of a long talk each overlap only the next.
  */
-export function lineUpAll(prints: readonly SoundPrint[]): (Lined | null)[] {
-	const lined: (Lined | null)[] = prints.map(() => null);
-	const placed = [{ index: 0, at: 0 }];
-	for (const one of placed) {
-		for (const [index, print] of prints.entries()) {
-			if (index === 0 || lined[index]) continue;
-			const found = lineUp(prints[one.index], print);
-			if (!found || !isSure(found)) continue;
-			lined[index] = { at: one.at + found.offset, with: one.index, found };
-			placed.push({ index, at: one.at + found.offset });
+export function lineUpAll(prints: readonly SoundPrint[]): Lined[] {
+	const lined: (Lined | undefined)[] = prints.map(() => undefined);
+	for (let first = 0, group = 0; first < prints.length; first++) {
+		if (lined[first]) continue;
+		lined[first] = { group, at: 0 };
+		const placed = [{ index: first, at: 0 }];
+		for (const { index: one, at } of placed) {
+			// Those before `first` are in groups it does not line up with.
+			for (let other = first + 1; other < prints.length; other++) {
+				if (lined[other]) continue;
+				const found = lineUp(prints[one], prints[other]);
+				if (!found || !isSure(found)) continue;
+				lined[other] = { group, at: at + found.offset, found };
+				placed.push({ index: other, at: at + found.offset });
+			}
 		}
+		group++;
 	}
-	return lined;
+	return lined as Lined[];
 }

@@ -24,6 +24,8 @@ import { fillLuts, namesLutFile } from "./lut-prep";
 import { guessKeyColor } from "@/effects/green-screen/key-color";
 import { ffmpegPicture } from "@/effects/green-screen/picture-server";
 import { shotsForDraft, type ShotPlan } from "./split-shots-prep";
+import { addedMedia, lineUpsForDraft } from "./line-up-prep";
+import { lineUpMedia } from "@/multicam/line-up-server";
 import { ffmpegSceneSignal } from "@/timeline/scene-cut-frames-server";
 import { type BannedMedia, bannedMediaOf } from "./asset-facts-server";
 import { compoundContentElements, walkAgentElements } from "./compound-content";
@@ -40,7 +42,7 @@ import { mixCanvas } from "@/timeline/mixes";
 import { getUserScenes } from "@/timeline/compound";
 
 /** The ops the server applies by itself; any other op in a draft sends it to the hidden editor. */
-const SERVER_OPS = new Set(["set", "delete", "cut", "add", "replace", "group", "ungroup", "transition", "animate", "note", "resolve-note", "reply-note", "delete-note", "mix", "split-layout", "compound", "face-follow", "split-shots", "roll", "slip", "slide"]);
+const SERVER_OPS = new Set(["set", "delete", "cut", "add", "replace", "group", "ungroup", "transition", "animate", "note", "resolve-note", "reply-note", "delete-note", "mix", "split-layout", "compound", "face-follow", "split-shots", "line-up", "roll", "slip", "slide"]);
 
 /** The elements an add, replace or compound builds (compound contents included). */
 function elementsOf(op: DraftOp): AgentElement[] {
@@ -241,6 +243,10 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 			read: file && picture ? (times) => ffmpegSceneSignal({ file: file.file, media: picture, times, signal }) : null,
 		}));
 	}
+	const lineUps = await lineUpsForDraft({
+		ops, scenes: before, rootSceneId: scene.id, added: addedMedia(ops, (element) => loaded.get(element)?.id),
+		hasSound: (id) => assets.get(id)?.hasAudio !== false, compare: (ids) => lineUpMedia(projectId, ids, signal),
+	});
 	// A green screen without a color takes the one in the clip's own picture, as in the editor.
 	for (const op of ops) {
 		await fillScreenColors({
@@ -262,7 +268,7 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 		},
 		isModel: (id) => isModelFile({ name: assets.get(id)?.diskFile ?? "" }),
 		// A freshly opened editor has ripple off: so does the server.
-		canvas, fps: project.settings.fps, ripple: false, followOf: (op) => follows.get(op), shotsOf: (op) => shots.get(op),
+		canvas, fps: project.settings.fps, ripple: false, followOf: (op) => follows.get(op), shotsOf: (op) => shots.get(op), lineUpOf: (op) => lineUps.get(op),
 		wordsOf: (id) => parseSourceWords(assets.get(id)?.words) ?? undefined,
 		bannedOf: (id) => banned[id],
 	});

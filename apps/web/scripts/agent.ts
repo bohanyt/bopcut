@@ -15,7 +15,7 @@ import { isHttpUrl, parseTime } from "../src/retrieval/time";
 import { joinNegativeValues } from "./cli-args";
 import { loadEnvLocal } from "./retrieval-cli";
 
-const commands = ["status", "selection", "notes", "export", "frames", "transcript", "transcript-view", "narration-plan", "view", "review", "draft-check", "scorecard", "voice", "separate", "denoise", "cutout", "upscale", "remove-area", "image-to-3d", "auto-rig", "convert-video", "join-recording", "candidates", "find-media", "silence-plan", "beats", "line-up", "clean-takes", "read-timeline", "apply-ops", "read-changes", "mixes", "versions", "assemble", "import", "packs"] as const;
+const commands = ["status", "selection", "notes", "export", "frames", "transcript", "transcript-view", "narration-plan", "view", "review", "draft-check", "scorecard", "voice", "separate", "denoise", "cutout", "upscale", "remove-area", "image-to-3d", "auto-rig", "convert-video", "join-recording", "candidates", "find-media", "silence-plan", "beats", "clean-takes", "read-timeline", "apply-ops", "read-changes", "mixes", "versions", "assemble", "import", "packs"] as const;
 type Command = typeof commands[number];
 const usage = `Use: bun run agent <${commands.join("|")}> [--project-id ID] [--timeout SECONDS]`;
 const transcriptUsage = "Use: bun run agent transcript <url> [--lang CODE] [--range START-END] [--timeout S] [--project-id ID]";
@@ -85,7 +85,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 				"keep-lead": { type: "boolean" }, tail: { type: "boolean" }, "ignore-media": { type: "string" }, "no-audio-check": { type: "boolean" },
 				// The answer is always JSON; the flag is accepted like on the commands that also print text.
 				json: { type: "boolean" } }),
-			...((command === "beats" || command === "line-up") && { media: { type: "string" }, json: { type: "boolean" } }),
+			...(command === "beats" && { media: { type: "string" }, json: { type: "boolean" } }),
 			...(command === "read-timeline" && { "scene-id": { type: "string" }, "track-ids": { type: "string" }, "element-ids": { type: "string" }, json: { type: "boolean" } }),
 			...(command === "apply-ops" && { file: { type: "string" }, force: { type: "boolean" }, json: { type: "boolean" } }),
 			...(command === "read-changes" && { after: { type: "string" }, json: { type: "boolean" } }),
@@ -100,7 +100,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 		},
 	});
 	// A conversion stops itself after BOPENCUT_CONVERT_MAX_MINUTES of encoding, counted once it has its turn.
-	const seconds = Number(values.timeout ?? (command === "convert-video" || command === "join-recording" ? 86400 : command === "upscale" || command === "remove-area" ? 3600 : command === "import" || command === "separate" || command === "denoise" || command === "cutout" || command === "image-to-3d" || command === "auto-rig" ? 1800 : render || command === "voice" ? 600 : command === "review" ? 180 : command === "silence-plan" || command === "beats" ? 120 : command === "line-up" ? 600 : command === "draft-check" && (values.pictures === true || values["close-gaps"] === true) ? 55 :
+	const seconds = Number(values.timeout ?? (command === "convert-video" || command === "join-recording" ? 86400 : command === "upscale" || command === "remove-area" ? 3600 : command === "import" || command === "separate" || command === "denoise" || command === "cutout" || command === "image-to-3d" || command === "auto-rig" ? 1800 : render || command === "voice" ? 600 : command === "review" ? 180 : command === "silence-plan" || command === "beats" ? 120 : command === "draft-check" && (values.pictures === true || values["close-gaps"] === true) ? 55 :
 		command === "scorecard" && values.pictures === true ? 300 : 30));
 	if (!Number.isFinite(seconds) || seconds < 0.001 || seconds > 86400) throw new Error("Set --timeout to a positive number of seconds, up to 86400.");
 	if (render && !values.file && seconds < minRenderSeconds) throw new Error(`Set --timeout to at least ${minRenderSeconds} seconds for a render.`);
@@ -313,9 +313,6 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 	}
 	if (command === "beats" && (!projectId || (media !== undefined && !media.split(",").some((name) => name.trim())))) {
 		throw new Error("Use beats --project-id ID [--media NAME,...]: beats, bars and energy sections of the music on the timeline, or of the named files.");
-	}
-	if (command === "line-up" && (!projectId || (media ?? "").split(",").filter((name) => name.trim()).length < 2)) {
-		throw new Error("Use line-up --project-id ID --media NAME,NAME,...: where recordings of the same moment start next to the first one, by their sound.");
 	}
 	if (command === "silence-plan" && !projectId) {
 		throw new Error("Use silence-plan --project-id ID [--min-gap SECONDS] [--pad SECONDS] [--keep-fillers] [--keep-lead] [--tail] [--ignore-media NAME,...] [--no-audio-check].");

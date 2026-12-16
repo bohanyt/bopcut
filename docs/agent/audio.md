@@ -1,6 +1,6 @@
 # Agent guide: Audio and takes
 
-Part of the [bopcut agent guide](../../AGENT.md): fades, ducking, voice isolation, take words, voice-over cuts and cuts that never chop a word.
+Part of the [bopcut agent guide](../../AGENT.md): fades, ducking, voice isolation, take words, voice-over cuts, cuts that never chop a word, and lining up recordings by their sound.
 
 ## Audio fades
 
@@ -111,6 +111,19 @@ People can set clips to a loudness target with Normalize loudness, in the clip m
 ### Clean voice
 
 Clean voice, in the Audio tab and the clip menu of an audio clip (not a library sound) or a video clip with its own sound, sets a voice chain in one step: the noise gate's Soften the room settings (`gateThreshold` -50, `gateReduction` -12), the equalizer's Clear voice settings, the compressor's Podcast voice settings and the de-esser's Gentle settings, each on. Effects the clip already has stay (the four it sets take these settings), one already in `audioChain` keeps its place, and a new one takes its usual place. The clip is then measured with that chain and its volume set as Normalize loudness sets it for Voice (-16 LUFS). The chain and the volume change in one Undo step, and each effect stays in the Audio effects tab to change. A silent clip, or one whose file cannot be read, gets the chain and keeps its volume; a locked clip, or one changed while it was measured, is left as it is. The noise gate only lowers the room between words; Reduce noise (below) takes noise out under the words too and stays its own tool, since it makes a new clip. Agents set the same parameters directly.
+
+## Line up by sound
+
+Two cameras, or a camera and a separate microphone, that recorded the same moment can be put in place by what they heard. In the editor the person selects the clips and picks **Line up by sound** in the clip menu. An agent does the same with one op:
+
+`{op:"line-up", match:[<clip>, <clip>, …], move?}` takes 2 to 12 recordings of one scene: video clips and sounds from Media. The server compares the sound of their whole files with ffmpeg, so a trimmed clip lines up too, and the op moves the clips to whole frames.
+
+- **What stays.** The recording the main track starts with; else a locked one, else one on the main track, else the longest. The others are measured from it.
+- **The result** has `stays` (the clip that stayed) and `clips:[{agentId|id, by, why?, trimmed?, drift?, confidence?}]`. `by` is how many seconds it moved. `confidence` (0 to 1) is how much of the sound both share agrees on the place. `drift` is how many seconds the two clocks run apart over the part they share: the clip is in place in the middle of it, so half of `drift` shows at each end. `trimmed` says the clip started before the timeline does, so its start was trimmed there.
+- **`why`** names a clip that stayed: `weak` (its sound has no clear match), `no-sound`, `cut` (its pieces no longer lie as they were recorded: line up first, then cut), `speed` (it plays at another speed), `locked`, `outside` (it would end before the timeline starts), or `kept` (the person placed it, under `onConflict:"keep"`; `take:["start"]` moves it all the same). Never guess a place for a `weak` one: show it to the person.
+- **`move:false`** only measures: nothing changes, and `by` says how far each clip is from its place.
+- A clip with no room left on its track goes to a new track beside it. Captions and transitions follow their clips.
+- Very loud room echo can shift a result by up to a frame. Check a cut between cameras with `get_frames` when lips are in view.
 
 ## Ducking (music under voices)
 

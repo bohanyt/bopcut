@@ -81,13 +81,15 @@ describe("lining recordings up by their sound", () => {
 		expect(found && isSure(found)).toBe(true);
 		expect(Math.abs((found?.offset ?? 0) - 35)).toBeLessThan(FRAME / 2);
 	});
-	test("several at once: one that only shares a moment with another follows that one, a stranger stays out", () => {
+	test("several at once: one that only shares a moment with another follows that one, a stranger is on its own", () => {
 		const parts = [print(heard(sound, { seconds: 35 })), print(heard(talk(40, 99))), print(heard(sound, { from: 55.5, seed: 3 })), print(heard(sound, { from: 25.25, seconds: 45, seed: 4 }))];
 		const lined = lineUpAll(parts);
-		expect(lined.slice(0, 2)).toEqual([null, null]);
-		expect([lined[2]?.with, lined[3]?.with]).toEqual([3, 0]);
-		expect(Math.abs((lined[3]?.at ?? 0) - 25.25)).toBeLessThan(FRAME / 2);
-		expect(Math.abs((lined[2]?.at ?? 0) - 55.5)).toBeLessThan(FRAME / 2);
+		expect(lined.map(({ group }) => group)).toEqual([0, 1, 0, 0]);
+		expect(Math.abs(lined[3].at - 25.25)).toBeLessThan(FRAME / 2);
+		expect(Math.abs(lined[2].at - 55.5)).toBeLessThan(FRAME / 2);
+		// The last one has its sound in common with the one it was lined up with, 14.75 s.
+		expect(lined[2].found?.overlap).toBeCloseTo(14.75, 0);
+		expect(lined[0]).toEqual({ group: 0, at: 0 });
 	});
 	test("has nothing to say about silence or a moment too short", () => {
 		expect(lineUp(camera, print(new Int16Array(400000)))).toBeNull();

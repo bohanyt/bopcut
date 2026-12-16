@@ -11,6 +11,7 @@ import type { ElementRecord } from "../stale";
 import type { ParamValues } from "@/params";
 import type { FollowPlan } from "@/reframe/follow-trace";
 import type { ShotPlan } from "../split-shots-prep";
+import type { LinedRecording } from "@/multicam/line-up-answer";
 
 /** The draft op with this `op` name. */
 export type OpOf<K extends DraftOp["op"]> = Extract<DraftOp, { op: K }>;
@@ -33,6 +34,8 @@ export type DraftContext = {
 	readonly followOf: ((op: DraftOp) => FollowPlan | string | undefined) | undefined;
 	/** Where a `split-shots` op's clip changes shot, found before the draft ran (why not, as a message). */
 	readonly shotsOf: ((op: DraftOp) => ShotPlan | string | undefined) | undefined;
+	/** How the recordings of a `line-up` op line up, compared before the draft ran (why not, as a message). */
+	readonly lineUpOf: ((op: DraftOp) => LinedRecording[] | string | undefined) | undefined;
 	/** The scenes as the draft has changed them so far. */
 	list: TScene[];
 	/** The current op keeps what the person changed (`onConflict: "keep"`). */

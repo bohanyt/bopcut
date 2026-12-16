@@ -5,7 +5,8 @@ import path from "node:path";
 import { CURRENT_PROJECT_VERSION } from "@/services/storage/migrations";
 import { fixture } from "@/timeline/__tests__/compound-fixtures";
 import { heard, print, talk } from "./__tests__/recordings";
-import { readLineUp } from "./line-up-server";
+import { placesNextTo } from "./line-up-answer";
+import { handleLineUp, lineUpMedia } from "./line-up-server";
 import { PRINT_SAMPLE_RATE, type SoundPrint } from "./sound-print";
 import { ffmpegPrint } from "./sound-print-server";
 
@@ -28,7 +29,6 @@ beforeAll(async () => {
 		["cam-1", { name: "Camera", type: "video", hasAudio: true, diskFile: "cam-1.mp4" }],
 		["mic-1", { name: "Mic", type: "audio", hasAudio: true, diskFile: "mic-1.wav" }],
 		["other-1", { name: "Other", type: "audio", diskFile: "other-1.wav" }],
-		["mute-1", { name: "Mute", type: "video", hasAudio: false, diskFile: "mute-1.mp4" }],
 		["gone-1", { name: "Gone", type: "audio", diskFile: "gone-1.wav" }],
 	] as const) {
 		await fs.writeFile(path.join(media, "_metadata", `${id}.json`), JSON.stringify(record));
@@ -53,23 +53,27 @@ describe("a project's recordings", () => {
 	} };
 	const signal = AbortSignal.timeout(30_000);
 
-	test("start where their sound says, next to the first one named; each file is read once", async () => {
-		const { recordings } = await readLineUp("demo", ["mic", "cam-1", "Other"], signal, reader);
-		expect(recordings.map(({ media, duration }) => [media.name, duration])).toEqual([["Mic", 55], ["Camera", 50], ["Other", 40]]);
-		expect(recordings[0].at).toBe(0);
+	test("start where their sound says, next to the one that stays; each file is read once", async () => {
+		const recordings = await lineUpMedia("demo", ["mic-1", "cam-1", "other-1"], signal, reader);
+		expect(recordings.map(({ id, group }) => [id, group])).toEqual([["mic-1", 0], ["cam-1", 0], ["other-1", 1]]);
 		expect(recordings[1].at).toBeCloseTo(4, 2);
-		expect(recordings[1].overlap).toBeCloseTo(50, 1);
-		expect(recordings[2]).toMatchObject({ at: null, note: "Its sound does not match the others clearly." });
-		const turned = await readLineUp("demo", ["Camera", "Mic"], signal, reader);
-		expect(turned.recordings[1].at).toBeCloseTo(-4, 2);
+		expect(recordings[1].agreement).toBeGreaterThan(0.9);
+		const places = placesNextTo(recordings, "cam-1");
+		expect(places.get("mic-1")?.at).toBeCloseTo(-4, 2);
+		expect(places.get("other-1")).toBeNull();
+		await lineUpMedia("demo", ["cam-1", "mic-1"], signal, reader);
 		expect(read.toSorted()).toEqual(["cam-1.mp4", "mic-1.wav", "other-1.wav"]);
 	});
 
-	test("says what is missing", async () => {
-		await expect(readLineUp("demo", ["Mic"], signal, reader)).rejects.toThrow("Name at least two recordings to line up.");
-		await expect(readLineUp("demo", ["Mic", "mic-1"], signal, reader)).rejects.toThrow("Name at least two");
-		await expect(readLineUp("demo", ["Mic", "Mute"], signal, reader)).rejects.toThrow("No recording with sound is called Mute.");
-		await expect(readLineUp("demo", ["Mic", "Gone"], signal, reader)).rejects.toThrow("The file of Gone is not stored with the project.");
+	test("the editor asks for them by id, and hears what is missing", async () => {
+		const ask = async (body: unknown) => {
+			const response = await handleLineUp(new Request("http://localhost:3000/api/agent/line-up", { method: "POST", body: JSON.stringify(body) }), reader);
+			return [response.status, await response.json()];
+		};
+		expect(await ask({ projectId: "demo", media: ["mic-1", "cam-1"] })).toMatchObject([200, { recordings: [{ id: "mic-1", group: 0, at: 0 }, { id: "cam-1", group: 0 }] }]);
+		expect(await ask({ projectId: "demo", media: ["mic-1", "mic-1"] })).toEqual([400, { error: "Line up 2 to 12 recordings." }]);
+		expect(await ask({ projectId: "demo", media: ["mic-1", "gone-1"] })).toEqual([400, { error: "The file of Gone is not stored with the project." }]);
+		for (const body of [null, { projectId: "../demo", media: ["mic-1", "cam-1"] }, { projectId: "demo", media: ["../mic", "cam-1"] }]) expect((await ask(body))[0]).toBe(400);
 	});
 });
 
@@ -87,8 +91,8 @@ test.skipIf(!ffmpeg)("a camera's AAC, whose sound starts after its picture, agai
 	// The camera's picture runs for 1.5 s before its sound does: it started 2.5 s after the microphone.
 	run("-f", "lavfi", "-i", "color=s=64x64:r=10:d=52", ...pcm, "-i", raw, "-map", "0:v", "-map", "1:a", "-af", "asetpts=PTS+1.5/TB", "-ar", "48000", "-c:a", "aac", "-b:a", "48k", path.join(media, "cam-1.mp4"));
 	run(...pcm, "-i", path.join(workspace, "voice.raw"), "-ar", "44100", path.join(media, "mic-1.wav"));
-	const { recordings } = await readLineUp("demo", ["Mic", "Camera"], AbortSignal.timeout(60_000));
-	expect(Math.abs((recordings[1].at ?? 0) - 2.5)).toBeLessThan(1 / 60);
+	const recordings = await lineUpMedia("demo", ["mic-1", "cam-1"], AbortSignal.timeout(60_000));
+	expect(Math.abs(recordings[1].at - 2.5)).toBeLessThan(1 / 60);
 	expect(recordings[1].agreement).toBeGreaterThan(0.9);
 	await expect(ffmpegPrint()(path.join(workspace, "missing.wav"), AbortSignal.timeout(30_000))).rejects.toThrow("ffmpeg could not read the sound");
 	const stopped = new AbortController();

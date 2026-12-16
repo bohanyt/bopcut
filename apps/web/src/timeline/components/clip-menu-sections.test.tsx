@@ -59,13 +59,15 @@ test("the clip menu keeps scissors for Split only (Cut shows a clipboard) and of
 	const items = [...menu.matchAll(/key="([a-z-]+)"/g)].map(([, key]) => key);
 	expect(items).toEqual([
 		"split", "split-shots", "slow-down", "fine-trim", "cut", "copy", "duplicate",
-		"group", "ungroup", "compound", "open-compound", "break-apart",
+		"group", "ungroup", "compound", "line-up", "open-compound", "break-apart",
 		"mute", "source-audio", "read-aloud", "pauses", "normalize", "denoise", "clean-voice", "duck-music", "separate",
 		"transition", "visibility", "split-layout", "follow-face", "cutout", "upscale", "make-model", "rig", "subtitles", "words-per-caption", "keyframes",
 		"reveal", "relink", "replace", "blender", "lock", "human-fields", "agent-check",
 		"delete",
 	]);
 	expect(menu).toContain('transitionable && <TransitionMenu key="transition"');
+	// Line up by sound only for two or more selected recordings, this clip among them (#1816).
+	expect(menu).toContain('isCurrentElementSelected && !!scene && canLineUp(scene.tracks, selectedElements) && (');
 	// Read aloud only on text, for the selected texts when this one is among them (#1716).
 	// Placed only when the server can read aloud: it is a text's only sound item, so its part would be empty.
 	expect(menu).toContain('element.type === "text" && canReadAloud && (');

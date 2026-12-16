@@ -42,6 +42,7 @@ import { claimDraftRev } from "@/agent/draft-claims";
 import { writeSyncSnapshot } from "@/agent/sync-write";
 import { handleToolGet, handleToolPost } from "@/agent/tool-route";
 import { handleBlender } from "@/agent/blender-server";
+import { handleLineUp } from "@/multicam/line-up-server";
 import { handleVoiceGet, handleVoicePost } from "@/agent/voice-route";
 
 const WORKSPACE = path.resolve(process.env.AGENT_WORKSPACE ?? path.join(process.cwd(), "..", "..", "workspace"));
@@ -207,6 +208,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 	if (slug[0] === "glossary" && slug.length === 1) return handleGlossaryPost(req, WORKSPACE);
 	// Separate voice, cut out the subject, upscale a clip, make a 3D model of a picture or give a model a skeleton through the tool (agent/tool-route.ts).
 	if ((slug[0] === "separate" || slug[0] === "cutout" || slug[0] === "upscale" || slug[0] === "model3d" || slug[0] === "rig" || slug[0] === "denoise") && slug.length === 1) return handleToolPost(req, slug[0], { filesRoot: FILES_ROOT });
+	// Line up by sound: which recordings match, and where each one starts.
+	if (slug[0] === "line-up" && slug.length === 1) return handleLineUp(req);
 	// Open in Blender: a 3D clip's model, its saves from Blender, and the tab's answer.
 	if (slug[0] === "blender" && slug.length <= 2) return handleBlender(req, slug[1]);
 	// Read aloud: a text clip's words through BOPENCUT_TTS into voice/speech-<hash>.wav.

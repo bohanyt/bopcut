@@ -208,18 +208,6 @@ export const MCP_TOOLS = [
 		annotations: readOnly,
 	},
 	{
-		name: "line_up_recordings", title: "Line recordings up by their sound",
-		description: "Where recordings of the same moment (several cameras, a separate microphone) start next to the first one named, in seconds, found by comparing their sound. at is null when a recording matches none of the others clearly: leave that one where it is. drift is how far it runs ahead over the part they share: above a frame it shows near the ends. Nothing is moved.",
-		inputSchema: {
-			type: "object", additionalProperties: false, required: ["projectId", "media"],
-			properties: {
-				projectId,
-				media: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 12, description: "Media names or IDs; the first is the one the others are measured from." },
-			},
-		},
-		annotations: readOnly,
-	},
-	{
 		name: "plan_silence_cuts", title: "Plan dead-air cuts",
 		description: "Frame-exact cut ops for pauses and filler sounds, from the stored words. Each source's sound is read for its pauses: they refine the words' edges, and voice no word covers stays out of the cuts (listed under onVoice). Clips with sound but no words block cuts unless their media is ignored. The ops run from the last cut to the first and go into one draft as they are.",
 		inputSchema: {
@@ -808,12 +796,6 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 				query.media = args.media.join(",");
 			}
 			return cli("beats", query, workspace, signal);
-		}
-		case "line_up_recordings": {
-			if (!Array.isArray(args.media) || args.media.length < 2 || args.media.some((entry) => typeof entry !== "string" || !entry.trim() || entry.includes(","))) {
-				throw new Error("Pass media as a list of at least two media names or IDs without commas.");
-			}
-			return cli("line-up", { projectId: requireProject(args), media: args.media.join(",") }, workspace, signal);
 		}
 		case "plan_silence_cuts": {
 			const query: Record<string, string> = { projectId: requireProject(args) };
