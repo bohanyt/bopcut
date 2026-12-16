@@ -124,13 +124,13 @@ export function TextEditOverlay({
 	const bg = buildTextBackgroundFromElement({ element });
 	// Text in 3D has no background box and no underline.
 	const solid = is3dText(element);
-	const shouldShowBackground =
+	const hasBackground =
 		!solid && bg.enabled && bg.color && bg.color !== "transparent";
 	const fontSizeRatio = resolvedTextLayout.fontSizeRatio;
-	const canvasPaddingX = shouldShowBackground
+	const canvasPaddingX = hasBackground
 		? (bg.paddingX ?? DEFAULTS.text.background.paddingX) * fontSizeRatio
 		: 0;
-	const canvasPaddingY = shouldShowBackground
+	const canvasPaddingY = hasBackground
 		? (bg.paddingY ?? DEFAULTS.text.background.paddingY) * fontSizeRatio
 		: 0;
 
@@ -163,15 +163,15 @@ export function TextEditOverlay({
 					letterSpacing: `${canvasLetterSpacing}px`,
 					textTransform: textCase,
 					lineHeight,
+					// The canvas draws the text and its background as they are typed: the field over it shows neither.
 					color: "transparent",
 					caretColor:
 						typeof element.params.color === "string"
 							? element.params.color
 							: "#ffffff",
-					backgroundColor: shouldShowBackground ? bg.color : "transparent",
 					minHeight: lineHeightPx,
 					textDecoration: (!solid && textParams.textDecoration) || "none",
-					padding: shouldShowBackground
+					padding: hasBackground
 						? `${canvasPaddingY}px ${canvasPaddingX}px`
 						: 0,
 					minWidth: 1,

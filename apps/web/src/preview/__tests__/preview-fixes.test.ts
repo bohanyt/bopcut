@@ -3,7 +3,7 @@ import { CONTROLLER_ID } from "@/attach/controller";
 import { EditorCore } from "@/core";
 import { PreviewInteractionController } from "@/preview/controllers/preview-interaction-controller";
 import { snapPosition, snapScale, snapScaleAxes, type SnapLine } from "@/preview/preview-snap";
-import { text } from "@/timeline/__tests__/compound-fixtures";
+import { t, text } from "@/timeline/__tests__/compound-fixtures";
 import { graphic, pointer, previewDeps, previewEditor } from "./controller-harness";
 
 afterEach(() => EditorCore.reset());
@@ -140,6 +140,38 @@ test("Escape while editing text on the canvas discards the typed text and leaves
 		// The blur that follows the Escape commits nothing.
 		controller.commitTextEdit();
 		expect(editor.command.canUndo()).toBe(false);
+	} finally {
+		controller.destroy();
+	}
+});
+
+test("moving the playhead keeps the text typed on the canvas, in one Undo step, and closes its field", () => {
+	const { editor, scenes, setTracks } = previewEditor();
+	const title = text("title", 0, 10);
+	title.params.content = "before";
+	setTracks({ ...scenes[0].tracks, overlay: [{ id: "t-text", name: "Text", type: "text", hidden: false, elements: [title] }] });
+	const base = previewDeps(editor);
+	const deps = {
+		...base,
+		scene: { ...base.scene, getCurrentTime: () => editor.playback.getCurrentTime() },
+		playback: { getIsPlaying: () => editor.playback.getIsPlaying(), subscribe: (listener: () => void) => editor.playback.subscribe(listener) },
+	};
+	const controller = new PreviewInteractionController({ depsRef: { current: deps } });
+	const content = () => editor.scenes.getActiveScene().tracks.overlay[0].elements[0].params.content;
+	try {
+		editor.playback.seek({ time: t(1) });
+		controller.editText({ trackId: "t-text", elementId: "title", element: title });
+		controller.previewTextEdit("after edit");
+		// Something else about playback changing leaves the field open.
+		editor.playback.setVolume({ volume: 0.5 });
+		expect(controller.editingText).not.toBeNull();
+		// A click on the timeline moves the playhead and does not take the focus from the field.
+		editor.playback.seek({ time: t(4) });
+		expect(controller.editingText).toBeNull();
+		expect(content()).toBe("after edit");
+		expect(editor.timeline.isPreviewActive()).toBe(false);
+		editor.command.undo();
+		expect([content(), editor.command.canUndo()]).toEqual(["before", false]);
 	} finally {
 		controller.destroy();
 	}

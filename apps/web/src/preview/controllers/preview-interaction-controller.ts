@@ -263,6 +263,8 @@ export class PreviewInteractionController {
 	private gesture: GestureSession = IDLE_GESTURE;
 	private gestureOwner: PreviewGesture | null = null;
 	private editingTextState: EditingTextState | null = null;
+	/** Where the playhead was when the typing began. */
+	private editingTextAt: number | null = null;
 	private memberId: string | null = null;
 	private wasPlaying: boolean;
 	private unsubscribePlayback: (() => void) | null = null;
@@ -397,6 +399,7 @@ export class PreviewInteractionController {
 	editText(text: EditingTextState): void {
 		this.startGesture();
 		this.editingTextState = text;
+		this.editingTextAt = this.deps.scene.getCurrentTime();
 		this.notify();
 	}
 
@@ -580,7 +583,9 @@ export class PreviewInteractionController {
 
 	private handlePlaybackChange(): void {
 		const isPlaying = this.deps.playback.getIsPlaying();
-		if (isPlaying && !this.wasPlaying && this.editingTextState) {
+		// A click on the timeline moves the playhead and leaves the focus where it was: the field would stay open over another moment.
+		const moved = this.editingTextAt !== null && this.deps.scene.getCurrentTime() !== this.editingTextAt;
+		if (((isPlaying && !this.wasPlaying) || moved) && this.editingTextState) {
 			this.commitTextEdit();
 		}
 		this.wasPlaying = isPlaying;
