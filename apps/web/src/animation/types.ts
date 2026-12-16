@@ -7,6 +7,10 @@ export const ANIMATION_PROPERTY_PATHS = [
 	"transform.scaleX",
 	"transform.scaleY",
 	"transform.rotate",
+	// In a 3D scene (space3d/place.ts).
+	"transform.positionZ",
+	"transform.rotateX",
+	"transform.rotateY",
 	"opacity",
 	"volume",
 	"color",

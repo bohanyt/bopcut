@@ -116,6 +116,8 @@ export interface InputAdapter {
 }
 
 export interface SceneReader {
+	/** Whether the open scene is a 3D one: what is shown is not where a flat canvas has it, so nothing is picked there. */
+	isSpace?: () => boolean;
 	getTracks: () => SceneTracks;
 	getCurrentTime: () => number;
 	getMediaAssets: () => MediaAsset[];
@@ -545,6 +547,7 @@ export class PreviewInteractionController {
 	}
 
 	private getVisibleElementsWithBounds(): ElementWithBounds[] {
+		if (this.deps.scene.isSpace?.()) return [];
 		return getVisibleElementsWithBounds({
 			tracks: this.deps.scene.getTracks(),
 			currentTime: this.deps.scene.getCurrentTime(),

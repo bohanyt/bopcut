@@ -6,6 +6,7 @@ import type { Mask } from "@/masks/types";
 import type { BlendMode, Transform } from "@/rendering";
 import type { RetimeConfig, VisualElement } from "@/timeline";
 import type { ShakeSettings } from "@/rendering/shake";
+import type { Place3d } from "@/space3d/place";
 
 /** An effect as it is drawn: one that uses a LUT comes with the LUT's file. */
 export type DrawnEffect = Effect & { lut?: LutFile };
@@ -26,6 +27,19 @@ export interface VisualNodeParams {
 	shake?: ShakeSettings;
 	/** In and out animation presets drawn on top (see animation/presets.ts). */
 	presets?: PresetSettings;
+	/** Where the clip is in its 3D scene, beyond its transform; unset in a flat scene. */
+	place3d?: Place3d;
+}
+
+/**
+ * A clip's place in its 3D scene at a moment: in canvas pixels from the middle (y down), turned in degrees.
+ * `grow`: how much larger than its resolved (flat) picture the card is, for one larger than the canvas.
+ */
+export interface ResolvedPlace3d extends Place3d {
+	x: number;
+	y: number;
+	rotate: number;
+	grow: number;
 }
 
 export interface ResolvedVisualNodeState {
@@ -33,6 +47,8 @@ export interface ResolvedVisualNodeState {
 	transform: Transform;
 	opacity: number;
 	effectPasses: EffectPass[][];
+	/** In a 3D scene: where the clip is. Its `transform` is then flat, in the middle of the canvas. */
+	place3d?: ResolvedPlace3d;
 }
 
 export interface ResolvedVisualSourceNodeState extends ResolvedVisualNodeState {

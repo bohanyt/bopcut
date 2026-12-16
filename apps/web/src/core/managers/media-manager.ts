@@ -19,6 +19,7 @@ import { parseMediaThumbnailReference } from "@/services/storage/media-thumbnail
 import { generateUUID } from "@/utils/id";
 import { waveformCache } from "@/services/waveform-cache/service";
 import { loadedModelTools } from "@/model3d/graphics";
+import { releaseSpacePictures } from "@/space3d/pictures";
 import { loadedLottieTools } from "@/lottie/lottie-tools";
 import { BatchCommand, RemoveMediaAssetCommand } from "@/commands";
 import { isSameImportedFile } from "@/media/imported-file";
@@ -1049,6 +1050,7 @@ export class MediaManager {
 		// Parsed 3D models keep their geometry and textures until released, and Lottie players their animation;
 		// none loads before its tools do.
 		loadedModelTools()?.releaseModels();
+		releaseSpacePictures();
 		loadedLottieTools()?.releaseLotties();
 
 		this.assets.forEach(releaseMediaAssetUrls);

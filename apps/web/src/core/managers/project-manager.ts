@@ -26,6 +26,7 @@ import { buildScene } from "@/services/renderer/scene-builder";
 import { CanvasRenderer } from "@/services/renderer/canvas-renderer";
 import { holdMediaUrls } from "@/media/url-release";
 import { loadedModelTools } from "@/model3d/graphics";
+import { releaseSpacePictures } from "@/space3d/pictures";
 import { loadedLottieTools } from "@/lottie/lottie-tools";
 import { FONT_WAIT_MS, loadFonts, loadFontsChecked } from "@/fonts/google-fonts";
 import { DEFAULTS } from "@/timeline/defaults";
@@ -1161,7 +1162,7 @@ export class ProjectManager {
 		const generation = (this.thumbnailGenerations.get(id) ?? 0) + 1;
 		this.thumbnailGenerations.set(id, generation);
 		const signal = afterClose ? AbortSignal.timeout(THUMBNAIL_AFTER_CLOSE_MS) : this.getSessionSignal();
-		const { tracks } = activeScene;
+		const { tracks, space } = activeScene;
 		const mediaAssets = this.editor.media.getAssets();
 		const duration = this.editor.timeline.getTotalDuration();
 		const { background } = this.active.settings;
@@ -1174,6 +1175,7 @@ export class ProjectManager {
 			canvasSize,
 			background,
 			scenes,
+			space,
 		});
 
 		const shown = firstFrameElements(scenes, activeScene.id);
@@ -1218,6 +1220,7 @@ export class ProjectManager {
 			if (afterClose && !this.active) {
 				loadedModelTools()?.releaseModels();
 				loadedLottieTools()?.releaseLotties();
+				releaseSpacePictures();
 			}
 		}
 		const thumbnail = await new Promise<Blob | null>((resolve) =>

@@ -1,7 +1,8 @@
 import { BaseNode } from "./base-node";
 import type { TextElement } from "@/timeline";
 import type { EffectPass } from "@/effects/types";
-import type { DrawnEffect } from "./visual-node";
+import type { DrawnEffect, ResolvedPlace3d } from "./visual-node";
+import type { Place3d } from "@/space3d/place";
 import type { BlendMode, Transform } from "@/rendering";
 import { drawStyledText } from "@/text/draw-styled";
 import type { MeasuredTextElement } from "@/text/measure-element";
@@ -14,6 +15,8 @@ export type TextNodeParams = Omit<TextElement, "effects"> & {
 	canvasCenter: { x: number; y: number };
 	canvasHeight: number;
 	textBaseline?: CanvasTextBaseline;
+	/** As for a visual node: set in a 3D scene only. */
+	place3d?: Place3d;
 };
 
 export interface ResolvedTextNodeState {
@@ -23,6 +26,7 @@ export interface ResolvedTextNodeState {
 	backgroundColor: string;
 	effectPasses: EffectPass[][];
 	measuredText: MeasuredTextElement;
+	place3d?: ResolvedPlace3d;
 }
 
 export class TextNode extends BaseNode<TextNodeParams, ResolvedTextNodeState> {}

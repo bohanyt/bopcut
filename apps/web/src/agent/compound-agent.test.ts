@@ -244,6 +244,52 @@ describe("draft ops inside compounds", () => {
 		expect(out.touched).toEqual([{ sceneId: "main", elementId: mg.id }]);
 	});
 
+	test("a compound made, grouped or set as a 3D scene is one, and flat again on request", async () => {
+		const editor = setup();
+		const space = (agentId: string) => sceneOf(editor, (elementsOf(sceneOf(editor, "main")).find((e) => e.agentId === agentId) as CompoundElement).sceneId).space;
+		await applyDraft(draft([{
+			op: "compound", agent_id: "deep", name: "Deep", start: 20, track: { name: "Deep" }, space: "3d",
+			elements: [
+				{ agent_id: "card", name: "Card", graphic: { definitionId: "rectangle" }, start: 0, duration: 3, track: { name: "Card" }, params: { "transform.rotateY": 40, "transform.faceCamera": false }, keyframes: [{ path: "transform.positionZ", time: 0, value: -300 }, { path: "transform.positionZ", time: 3, value: 100 }] },
+				{ agent_id: "cam", name: "Cam", graphic: { definitionId: "camera3d", params: { cameraDistance: 5 } }, start: 0, duration: 3, track: { name: "Camera" }, keyframes: [{ path: "cameraOrbit", time: 0, value: -30 }, { path: "cameraOrbit", time: 3, value: 30 }] },
+			],
+		}]));
+		expect(space("deep")).toBe("3d");
+		const inside = elementsOf(sceneOf(editor, (find(editor, "main", "deep") as CompoundElement).sceneId));
+		const card = inside.find((e) => e.agentId === "card");
+		expect(card?.params).toMatchObject({ "transform.rotateY": 40, "transform.faceCamera": false });
+		expect(Object.keys(card?.animations ?? {})).toEqual(["transform.positionZ"]);
+		const cam = inside.find((e) => e.agentId === "cam");
+		expect(cam).toMatchObject({ definitionId: "camera3d", params: { cameraDistance: 5 } });
+		expect(Object.keys(cam?.animations ?? {})).toEqual(["params.cameraOrbit"]);
+		expect(buildSceneSnapshot({ scenes: editor.scenes.getScenes(), rootSceneId: "main", mediaName: new Map() }).compounds.filter((c) => c.space).map((c) => [c.name, c.space])).toEqual([["Deep", "3d"]]);
+
+		await applyDraft(draft([{ op: "group", agent_id: "g3", name: "Group", space: "3d", match: [{ id: "bg" }, { id: "c1" }] }]));
+		expect(space("g3")).toBe("3d");
+
+		await applyDraft(draft([{ op: "set", match: { agentId: "deep" }, space: "flat" }]));
+		expect(space("deep")).toBeUndefined();
+		// The places in the scene stay, for when it is a 3D scene again.
+		expect(elementsOf(sceneOf(editor, (find(editor, "main", "deep") as CompoundElement).sceneId)).find((e) => e.agentId === "card")?.params["transform.rotateY"]).toBe(40);
+		editor.command.undo();
+		expect(space("deep")).toBe("3d");
+		editor.command.redo();
+		expect(space("deep")).toBeUndefined();
+	});
+
+	test("an unknown kind of space, or one on a clip that is not a compound, fails the op", () => {
+		const run = (ops: unknown[]) => {
+			const scenes = nested();
+			const out = computeAgentDraft({ scenes, rootSceneId: "main", ops: ops as never, canvas: { width: 1920, height: 1080 }, fps: { numerator: 30, denominator: 1 }, ripple: false, mediaFor: () => undefined });
+			return [out.results[0].ok, out.results[0].error];
+		};
+		const title = { agent_id: "t", name: "t", text: "x", start: 0, duration: 1 };
+		expect(run([{ op: "compound", agent_id: "x", name: "x", start: 0, space: "4d", elements: [title] }])).toEqual([false, expect.stringContaining('space must be "3d" or "flat" (x)')]);
+		expect(run([{ op: "group", name: "x", space: true, match: [{ id: "bg" }, { id: "c1" }] }])).toEqual([false, expect.stringContaining('space must be "3d" or "flat"')]);
+		expect(run([{ op: "set", match: { id: "bg" }, space: "3d" }])).toEqual([false, expect.stringContaining("space is for compound clips")]);
+		expect(run([{ op: "compound", agent_id: "x", name: "x", start: 0, space: "3d", elements: [{ ...title, keyframes: [{ path: "transform.faceCamera", time: 0, value: 1 }] }] }])[0]).toBe(false);
+	});
+
 	test("failed ops change nothing and old drafts keep working", async () => {
 		const editor = setup();
 		const original = state(editor);

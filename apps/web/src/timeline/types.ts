@@ -36,6 +36,8 @@ export interface TScene {
 	isMain: boolean;
 	/** "compound" = content of a compound clip; hidden from the scene list. Unset = regular user scene. */
 	kind?: "compound";
+	/** "3d" = a 3D scene: its clips stand in one space, seen by its camera (see space3d/). Unset = flat layers. */
+	space?: "3d";
 	/** Compound content only: where its tracks came from in the host, so ungroup can put them back. */
 	compoundOrigin?: CompoundOrigin;
 	/** A Mix's own frame (a user scene that is not the main one). Unset = the project's canvas. */

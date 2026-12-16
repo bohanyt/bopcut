@@ -2,6 +2,9 @@ import type { BlendMode } from "@/rendering";
 import type { EffectPass } from "@/effects/types";
 import type { EffectTable } from "@/effects/table";
 
+/** The canvas a frame shows, in its own pixels, and the size it is drawn at. */
+export type FrameSize = { width: number; height: number; outputWidth: number; outputHeight: number; renderScale: number };
+
 /** An effect pass as a frame holds it: a table of colors is uploaded once (`TableDescriptor`) and named here. */
 export type FramePass = Omit<EffectPass, "table"> & { table?: string };
 

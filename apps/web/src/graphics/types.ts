@@ -23,6 +23,8 @@ export interface GraphicDefinition {
 	 * Its picture in the shapes list is the moment `previewAt` (0 to 1) of a one-second clip.
 	 */
 	animated?: { previewAt: number };
+	/** Not a shape: what it is in a 3D scene (space3d/). It draws nothing itself and is not in the shapes list. */
+	role?: "camera3d";
 	render(context: GraphicRenderContext): void;
 }
 

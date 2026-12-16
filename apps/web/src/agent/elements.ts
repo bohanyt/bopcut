@@ -103,11 +103,19 @@ export type AgentTrackType = "video" | "audio" | "effect" | "graphic" | "text";
 export type AgentMask = { type: MaskType; params?: Record<string, unknown> };
 /** Where an element goes: a track by name (Main/Utama alias), created at `index` (0 = topmost overlay) if missing. */
 export type AgentTrackRef = { name: string; type?: AgentTrackType; index?: number; id?: string };
+export type AgentSpace = "3d" | "flat";
+/** Whether a compound's content is a 3D scene, as the scene stores it. */
+export function agentSpace(space: unknown, label: string): "3d" | undefined {
+	if (space !== undefined && space !== "3d" && space !== "flat") throw new Error(`space must be "3d" or "flat" (${label})`);
+	return space === "3d" ? "3d" : undefined;
+}
 /**
  * Nested tracks of a compound clip, bundle style (`main`, `overlay` with index 0 = topmost, `audio`)
  * and/or draft style (`elements`, each with its own `track`, placed like a draft `add`).
  */
 export type AgentCompoundContent = {
+	/** "3d" makes it a 3D scene: its clips stand in one space, seen by its camera (see space3d/). Unset: flat layers. */
+	space?: AgentSpace;
 	main?: AgentElement[];
 	overlay?: { name: string; type: "video" | "effect" | "graphic" | "text"; elements: AgentElement[] }[];
 	audio?: AgentElement[];

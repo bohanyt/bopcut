@@ -14,6 +14,7 @@ import { DEFAULTS, DEFAULT_TEXT_CONTENT } from "@/timeline/defaults";
 import { textStyleParams } from "@/text/style";
 import { VOLUME_DB_MAX, VOLUME_DB_MIN } from "@/timeline/audio-constants";
 import { parsePartKey, partParamDefinition } from "@/model3d/parts";
+import { place3dParamDefinition } from "@/space3d/place";
 import { eqParamDefinition } from "@/media/audio-eq";
 import { compParamDefinition } from "@/media/audio-compressor";
 import { dynamicsParamDefinition } from "@/media/audio-dynamics";
@@ -714,6 +715,8 @@ export function getBuiltInElementParams({
 	return elementParamRegistry.has(type) ? elementParamRegistry.get(type) : [];
 }
 
+const VISUAL_TYPES: ReadonlySet<ElementType> = new Set<ElementType>(["video", "image", "text", "sticker", "graphic", "compound"]);
+
 export function getElementParam({
 	element,
 	key,
@@ -728,6 +731,11 @@ export function getElementParam({
 	if (element.type === "audio" || element.type === "video") {
 		const sound = eqParamDefinition(key) ?? compParamDefinition(key) ?? satParamDefinition(key) ?? dynamicsParamDefinition(key) ?? audioChainParamDefinition(key);
 		if (sound) return sound;
+	}
+	// A clip's place in a 3D scene (space3d/place): stored only once set.
+	if (VISUAL_TYPES.has(element.type)) {
+		const place = place3dParamDefinition(key);
+		if (place) return place;
 	}
 	// A part of a 3D model (shown by an image clip): `part.<node>.<channel>`.
 	const part = element.type === "image" ? parsePartKey(key) : null;

@@ -32,6 +32,7 @@ export function usePreviewInteraction({
 			isShiftHeld: () => isShiftHeldRef.current,
 		},
 		scene: {
+			isSpace: () => editor.scenes.getActiveScene().space === "3d",
 			getTracks: () => editor.scenes.getActiveScene().tracks,
 			getCurrentTime: () => editor.playback.getCurrentTime(),
 			getMediaAssets: () => editor.media.getAssets(),

@@ -140,6 +140,7 @@ export class RendererManager {
 				canvasSize,
 				background,
 				scenes,
+				space: scene.space,
 			});
 			const renderTime = Math.min(
 				time ?? this.editor.playback.getCurrentTime(),
@@ -460,6 +461,7 @@ export class RendererManager {
 				canvasSize,
 				background,
 				scenes,
+				space: exported.space,
 			});
 
 			const { SceneExporter } = await waitWithAbort(import("@/services/renderer/scene-exporter"), signal);

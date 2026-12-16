@@ -23,6 +23,7 @@ export function RenderTreeController() {
 	const tracks = useEditor(
 		(e) => e.timeline.getPreviewTracks() ?? e.scenes.getActiveScene().tracks,
 	);
+	const space = useEditor((e) => e.scenes.getActiveScene().space);
 	const mediaAssets = useEditor((e) => e.media.getAssets());
 	const scenes = useEditor((e) => e.scenes.getScenes());
 	const activeProject = useEditor((e) => e.project.getActive());
@@ -41,10 +42,11 @@ export function RenderTreeController() {
 			background: activeProject.settings.background,
 			isPreview: true,
 			scenes,
+			space,
 		});
 
 		editor.renderer.setRenderTree({ renderTree });
-	}, [tracks, mediaAssets, scenes, activeProject?.settings.background, width, height]);
+	}, [tracks, space, mediaAssets, scenes, activeProject?.settings.background, width, height]);
 
 	return null;
 }

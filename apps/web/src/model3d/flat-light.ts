@@ -111,14 +111,15 @@ function flatCopy(source: THREE.Material, uniforms: FlatUniforms): THREE.MeshBas
 	return material;
 }
 
+/** Puts a model's own materials back on its meshes, keeping the copies made for flat and toon light. */
+export function ownMaterials(root: THREE.Object3D): void {
+	for (const [mesh, material] of prepared.get(root)?.original ?? []) mesh.material = material;
+}
+
 /** Puts the model's meshes on flat or toon light, or back on their own materials, for `state`. */
 export function applyShading(root: THREE.Object3D, state: Model3dState): void {
+	if (state.shading === "file") return ownMaterials(root);
 	let made = prepared.get(root);
-	if (state.shading === "file") {
-		if (!made) return;
-		for (const [mesh, material] of made.original) mesh.material = material;
-		return;
-	}
 	if (!made) prepared.set(root, made = { original: new Map() });
 	let copies: Map<THREE.Material, THREE.MeshBasicMaterial>;
 	let copyOf: (material: THREE.Material) => THREE.MeshBasicMaterial;
@@ -170,7 +171,7 @@ export function applyShading(root: THREE.Object3D, state: Model3dState): void {
 export function releaseShading(root: THREE.Object3D): THREE.Material[] {
 	const made = prepared.get(root);
 	if (!made) return [];
-	for (const [mesh, material] of made.original) mesh.material = material;
+	ownMaterials(root);
 	prepared.delete(root);
 	return [...(made.flat?.byMaterial.values() ?? []), ...(made.toon?.byMaterial.values() ?? [])];
 }

@@ -24,6 +24,7 @@ export function useTransformHandles({
 			isShiftHeld: () => isShiftHeldRef.current,
 		},
 		scene: {
+			isSpace: () => editor.scenes.getActiveScene().space === "3d",
 			getSelectedElements: () => editor.selection.getSelectedElements(),
 			getTracks: () => editor.timeline.getPreviewTracks() ?? editor.scenes.getActiveScene().tracks,
 			getCurrentTime: () => editor.playback.getCurrentTime(),

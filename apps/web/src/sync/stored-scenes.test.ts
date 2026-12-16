@@ -17,6 +17,18 @@ test("a stored scene without overlay or audio lists reads as empty lists", () =>
 	}
 });
 
+test("a 3D scene is stored as one; any other kind of space reads as flat", () => {
+	const stored = scene({ main, overlay: [], audio: [] });
+	const [deep] = scenesFromStored([{ ...stored, space: "3d" }]);
+	expect(deep.space).toBe("3d");
+	expect(scenesToStored([deep])[0].space).toBe("3d");
+	for (const space of [undefined, "flat", "4d", true]) {
+		const [flat] = scenesFromStored([{ ...stored, space: space as never }]);
+		expect("space" in flat).toBe(false);
+		expect("space" in scenesToStored([flat])[0]).toBe(false);
+	}
+});
+
 test("complete tracks keep their identity", () => {
 	const tracks = { main, overlay: [], audio: [] };
 	expect(scenesFromStored([scene(tracks)])[0].tracks).toBe(tracks as never);

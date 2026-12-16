@@ -17,7 +17,7 @@ import { findTrackByName } from "./track-names";
 import { orderedTracks } from "./scene-graph";
 import {
 	type AgentCompoundContent, type AgentElement, type AgentTrackRef, type AgentTrackType, type LoadedMedia, type PendingKeyframe,
-	agentEasingCurve, buildAgentElement, checkAgentDuration, createAgentTrack, inferTrackType, secs,
+	agentEasingCurve, agentSpace, buildAgentElement, checkAgentDuration, createAgentTrack, inferTrackType, secs,
 } from "./elements";
 
 export type BuildContext = {
@@ -111,7 +111,8 @@ export function buildAgentCompound({ e, hostSceneId, ctx }: { e: AgentElement; h
 	if (e.effects !== undefined) throw new Error(`effects are for video, image, text and graphic clips, not compound: give them to the clips inside (${e.agent_id ?? e.name})`);
 	// Unnamed content gets the editor's next "Compound clip N", like a compound made in the UI.
 	const name = e.name || getNextCompoundName({ scenes: [...ctx.existing, ...ctx.created] });
-	const scene: TScene = { ...buildDefaultScene({ name, isMain: false }), kind: "compound" };
+	const space = agentSpace(content.space, e.agent_id ?? name);
+	const scene: TScene = { ...buildDefaultScene({ name, isMain: false }), kind: "compound", ...(space && { space }) };
 	// Registered before its content is built, so unnamed nested compounds get the next numbers.
 	ctx.created.push(scene);
 	// The main track keeps the editor's default name (same as compounds made in the UI); "Main" reaches it by alias.

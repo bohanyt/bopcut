@@ -60,10 +60,15 @@ import { resolveMixProgress } from "./transition-mix";
 import { VisualNode } from "./nodes/visual-node";
 import type {
 	DrawnEffect,
+	ResolvedPlace3d,
 	ResolvedVisualNodeState,
 	ResolvedVisualSourceNodeState,
 	VisualNodeParams,
 } from "./nodes/visual-node";
+import { type ResolvedSpaceModelState, Space3dNode, SpaceModelNode } from "./nodes/space3d-node";
+import type { Place3d } from "@/space3d/place";
+import { place3dAt } from "@/space3d/place-at-time";
+import { model3dState } from "@/model3d/state";
 import type { MediaFile } from "@/media/media-file";
 
 type ResolveContext = {
@@ -160,6 +165,8 @@ async function resolveNode({
 		node.resolved = await resolveVideoNode({ node, context });
 	} else if (node instanceof Model3dNode) {
 		node.resolved = await resolveModel3dNode({ node, context });
+	} else if (node instanceof SpaceModelNode) {
+		node.resolved = await resolveSpaceModelNode({ node, context });
 	} else if (node instanceof LottieNode) {
 		node.resolved = await resolveLottieNode({ node, context });
 	} else if (node instanceof ImageNode) {
@@ -190,6 +197,8 @@ async function resolveNode({
 		pending.push(resolveNode({ node: child, context }));
 	}
 	if (!pending.length) return;
+	// The 3D code draws a 3D scene, also one with only flat clips in it.
+	if (node instanceof Space3dNode) pending.push(waitWithAbort(loadModelTools(), context.signal).then(() => undefined));
 	// Finish all reads before the renderer can recycle frame surfaces, even when one fails.
 	const results = await Promise.allSettled(pending);
 	for (const result of results) {
@@ -256,7 +265,7 @@ function resolveVisualState({
 	placement?: ReturnType<typeof resolveVisualPlacement>;
 }): ResolvedVisualNodeState | null {
 	if (!placement) return null;
-	const { localTime, preset, transform } = placement;
+	const { localTime, preset } = placement;
 	const opacity =
 		resolveOpacityAtTime({
 			baseOpacity: params.opacity,
@@ -267,6 +276,9 @@ function resolveVisualState({
 		context.renderer.width / sourceWidth,
 		context.renderer.height / sourceHeight,
 	);
+	const { transform, place3d } = inSpace(placement.transform, params, localTime, () => ({
+		width: sourceWidth * containScale, height: sourceHeight * containScale, canvas: context.renderer,
+	}));
 	const effectWidth = Math.round(
 		Math.abs(sourceWidth * containScale * transform.scaleX),
 	);
@@ -280,6 +292,7 @@ function resolveVisualState({
 		localTime,
 		transform,
 		opacity,
+		...(place3d && { place3d }),
 		effectPasses: withPresetBlur(
 			resolveEffectPassGroups({
 				effects: params.effects,
@@ -292,6 +305,27 @@ function resolveVisualState({
 			passWidth,
 			passHeight,
 		),
+	};
+}
+
+/**
+ * In a 3D scene the clip's picture is drawn flat, in the middle of the canvas and not turned, and its
+ * place goes with it; a picture larger than the canvas is drawn to fit, to `grow` back in the scene.
+ * In a flat scene the transform is the one given.
+ */
+function inSpace(
+	transform: Transform,
+	{ place3d: place, animations }: { place3d?: Place3d; animations?: VisualNodeParams["animations"] },
+	localTime: number,
+	/** The picture's size at scale 1, in canvas pixels. */
+	size: () => { width: number; height: number; canvas: { width: number; height: number } },
+): { transform: Transform; place3d?: ResolvedPlace3d } {
+	if (!place) return { transform };
+	const { width, height, canvas } = size();
+	const grow = Math.max(1, (width * Math.abs(transform.scaleX)) / canvas.width, (height * Math.abs(transform.scaleY)) / canvas.height);
+	return {
+		transform: { position: { x: 0, y: 0 }, rotate: 0, scaleX: transform.scaleX / grow, scaleY: transform.scaleY / grow },
+		place3d: { ...place3dAt(place, animations, localTime), x: transform.position.x, y: transform.position.y, rotate: transform.rotate, grow },
 	};
 }
 
@@ -508,6 +542,18 @@ async function resolveModel3dNode({ node, context }: { node: Model3dNode; contex
 	return { ...visualState, source, sourceWidth: width, sourceHeight: height };
 }
 
+/** A 3D model in a 3D scene: what it shows now. The scene is drawn whole (compositor/space3d.ts). */
+async function resolveSpaceModelNode({ node, context }: { node: SpaceModelNode; context: ResolveContext }): Promise<ResolvedSpaceModelState | null> {
+	// Its effects and masks work on the whole picture: a source the size of the canvas.
+	const visualState = resolveVisualState({ params: node.params, context, sourceWidth: context.renderer.width, sourceHeight: context.renderer.height });
+	if (!visualState) return null;
+	const { mediaId, file, params, animations, trimStart } = node.params;
+	const state = model3dState(modelParamsAt({ params, animations, localTime: visualState.localTime }));
+	const { preparedModel } = await waitWithAbort(loadModelTools(), context.signal);
+	const model = await waitWithAbort(preparedModel(mediaId, file), context.signal);
+	return { ...visualState, model, state, seconds: modelSourceSeconds(visualState.localTime, trimStart) };
+}
+
 /**
  * A Lottie clip's frame for this time. The animation starts with the clip (a split's later part goes
  * on where the first stopped) and plays again from its start when the clip is longer. It is drawn at the
@@ -646,22 +692,41 @@ function resolveTextNode({
 	});
 	const background = buildTextBackgroundFromElement({ element: node.params });
 	const preset = presetLayerAt(readPresetSettings(node.params.params), localTime, node.params.duration, context.renderer.height);
-
-	return {
-		transform: withPresetLayer(
-			applyShake({
-				transform: resolveTransformAtTime({
-					baseTransform: node.params.transform,
-					animations: node.params.animations,
-					localTime,
-				}),
-				settings: readShakeSettings(node.params.params),
+	const measuredText = measureTextElement({
+		element: node.params,
+		canvasHeight: node.params.canvasHeight,
+		localTime,
+		ctx: getTextMeasurementContext(),
+		presetTyped: preset.typed,
+		presetLetters: preset.letters,
+	});
+	const placed = withPresetLayer(
+		applyShake({
+			transform: resolveTransformAtTime({
+				baseTransform: node.params.transform,
 				animations: node.params.animations,
 				localTime,
-				ticksPerSecond: TICKS_PER_SECOND,
 			}),
-			preset,
-		),
+			settings: readShakeSettings(node.params.params),
+			animations: node.params.animations,
+			localTime,
+			ticksPerSecond: TICKS_PER_SECOND,
+		}),
+		preset,
+	);
+	// The text is drawn about its anchor, in the middle of the canvas: both sides of it must fit.
+	const { transform, place3d } = inSpace(placed, node.params, localTime, () => {
+		const { left, top, width, height } = measuredText.visualRect;
+		return {
+			width: 2 * Math.max(Math.abs(left), Math.abs(left + width)),
+			height: 2 * Math.max(Math.abs(top), Math.abs(top + height)),
+			canvas: context.renderer,
+		};
+	});
+
+	return {
+		transform,
+		...(place3d && { place3d }),
 		opacity:
 			resolveOpacityAtTime({
 				baseOpacity: node.params.opacity,
@@ -695,14 +760,7 @@ function resolveTextNode({
 			context.renderer.outputWidth,
 			context.renderer.outputHeight,
 		),
-		measuredText: measureTextElement({
-			element: node.params,
-			canvasHeight: node.params.canvasHeight,
-			localTime,
-			ctx: getTextMeasurementContext(),
-			presetTyped: preset.typed,
-			presetLetters: preset.letters,
-		}),
+		measuredText,
 	};
 }
 

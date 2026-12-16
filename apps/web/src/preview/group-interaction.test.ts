@@ -185,6 +185,29 @@ describe("preview canvas pointer ownership", () => {
 		}
 	});
 
+	test("in a 3D scene nothing is picked or held where a flat canvas would have it", () => {
+		for (const space of [false, true]) {
+			const f = fixture();
+			const scene = { ...f.scene, isSpace: () => space };
+			const canvas = createCanvasController({ ...f, scene });
+			const handle = createTransformController({ ...f, scene });
+			try {
+				f.selection.setSelected([{ trackId: "t", elementId: "a" }]);
+				expect(handle.selectedWithBounds === null).toBe(space);
+				handle.onCornerPointerDown({ event: f.event(450, 550, 2), corner: "bottom-right" });
+				expect(handle.activeHandle).toBe(space ? null : "bottom-right");
+				handle.onPointerUp(f.event(450, 550, 2));
+				f.selection.clearSelection();
+				canvas.onPointerDown(f.event(400, 500));
+				canvas.onPointerUp(f.event(400, 500));
+				expect(f.selection.getSelected().length > 0).toBe(!space);
+			} finally {
+				canvas.destroy();
+				handle.destroy();
+			}
+		}
+	});
+
 	test("document-level loss ends a pan if the viewport is removed", () => {
 		const f = fixture();
 		const pan = new PreviewPan(f.viewport.pointerCapture);

@@ -395,11 +395,14 @@ export function buildCompoundFromElements({
 	hostSceneId,
 	elements,
 	name = getNextCompoundName({ scenes }),
+	space,
 }: {
 	scenes: TScene[];
 	hostSceneId: string;
 	elements: ElementRef[];
 	name?: string;
+	/** "3d": the elements stand in one 3D scene. */
+	space?: TScene["space"];
 }): { scenes: TScene[]; compound: ElementRef; sceneId: string } {
 	const host = findScene(scenes, hostSceneId);
 	if (!host) throw new Error(`Scene not found: ${hostSceneId}`);
@@ -448,6 +451,7 @@ export function buildCompoundFromElements({
 	const nestedScene: TScene = {
 		...buildDefaultScene({ name, isMain: false }),
 		kind: "compound",
+		...(space && { space }),
 	};
 	nestedScene.tracks = {
 		overlay: tracks.overlay.filter(hasPicked).map((track) => nestedCopy(track)),
