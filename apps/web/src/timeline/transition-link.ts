@@ -9,7 +9,7 @@
 import type { ElementRef, RetimeConfig, SceneTracks, TimelineElement, TimelineTrack } from "@/timeline";
 import type { CurveHandle, ScalarAnimationKey, ScalarChannel } from "@/animation/types";
 import { scaleAnimationTimes } from "@/animation/keyframes";
-import { clipSourceEnd, clipSpeed, sameRetime, speedCurve } from "@/retime";
+import { clipSourceEnd, clipSpeed, sameSpeed, speedCurve } from "@/retime";
 import { resolveAnimationPathValueAtTime } from "@/animation/resolve";
 import { getNormalizedCubicBezierForScalarSegment } from "@/animation/curve-bridge";
 import { applyElementUpdates, type ElementUpdate } from "@/timeline/update-pipeline";
@@ -168,7 +168,7 @@ const retimeOf = (element: TimelineElement) => ("retime" in element ? element.re
 const endOf = (element: TimelineElement) => element.startTime + element.duration;
 /** Whether an edit left the element's place, length, trim and speed as they were. */
 const sameSpan = (a: TimelineElement, b: TimelineElement) => a.startTime === b.startTime && a.duration === b.duration
-	&& a.trimStart === b.trimStart && a.trimEnd === b.trimEnd && sameRetime(retimeOf(a), retimeOf(b));
+	&& a.trimStart === b.trimStart && a.trimEnd === b.trimEnd && sameSpeed(retimeOf(a), retimeOf(b));
 
 /**
  * How a transition moves: evenly, slow at both ends (the editor's Even and Smooth), or another curve
@@ -556,7 +556,7 @@ function continued({ part, clip, before, partBefore }: GoOn & { part: TimelineEl
 	if (duration <= 0) return null;
 	const trimEnd = total === undefined ? part.trimEnd : Math.max(0, Math.round(total - trimStart - speed.sourceAt(duration)));
 	const started = startedFromClipEnd({ part, clip, before, partBefore });
-	if (trimStart === part.trimStart && duration === part.duration && trimEnd === part.trimEnd && sameRetime(retime, retimeOf(part))
+	if (trimStart === part.trimStart && duration === part.duration && trimEnd === part.trimEnd && sameSpeed(retime, retimeOf(part))
 		&& part.transitionFrom === clip.id && started.params === part.params && started.animations === part.animations) return part;
 	const { retime: _retime, ...rest } = part as TimelineElement & { retime?: RetimeConfig };
 	const factor = duration / part.duration;

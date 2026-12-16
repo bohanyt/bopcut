@@ -2,7 +2,7 @@
 // An edit to that clip carries over to its captions in the same step, as for transition parts: a
 // moved clip takes them along, a trimmed one drops the words it no longer plays, a split one splits
 // them between its pieces, and a deleted one takes them with it (pure).
-import { clipSourceEnd, clipSpeed, sameRetime } from "@/retime";
+import { clipSourceEnd, clipSpeed, sameSpeed } from "@/retime";
 import type { CaptionWord } from "@/text/caption";
 import type { SceneTracks, TextElement, TimelineElement, TimelineTrack } from "@/timeline";
 import { followTransitionSources } from "@/timeline/transition-link";
@@ -87,7 +87,7 @@ export function followCaptionSources({ before, after }: { before: SceneTracks; a
 			continue;
 		}
 		const unchanged = successors.length === 1 && successors[0].id === clip.id && successors[0].startTime === clip.startTime
-			&& successors[0].duration === clip.duration && successors[0].trimStart === clip.trimStart && sameRetime(retimeOf(successors[0]), retimeOf(clip));
+			&& successors[0].duration === clip.duration && successors[0].trimStart === clip.trimStart && sameSpeed(retimeOf(successors[0]), retimeOf(clip));
 		if (unchanged) continue;
 		replaced.set(caption.id, follow({ caption, clip, successors }));
 	}
@@ -119,7 +119,7 @@ function follow({ caption, clip, successors }: { caption: TextElement & { captio
 
 	// The clip only moved (or opened up): the caption moves by as much and keeps its keys.
 	const only = successors.length === 1 ? successors[0] : undefined;
-	if (only && sameRetime(retimeOf(only), retimeOf(clip)) && sourceSpan(only).from <= sourceSpan(clip).from && sourceSpan(only).to >= sourceSpan(clip).to) {
+	if (only && sameSpeed(retimeOf(only), retimeOf(clip)) && sourceSpan(only).from <= sourceSpan(clip).from && sourceSpan(only).to >= sourceSpan(clip).to) {
 		const shift = toTimeline(only, toSource(caption.startTime)) - caption.startTime;
 		return [{ ...caption, startTime: ticks(caption.startTime + shift), captionOf: only.id }];
 	}

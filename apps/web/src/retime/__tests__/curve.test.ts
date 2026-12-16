@@ -72,6 +72,14 @@ describe("a speed ramp", () => {
 		expect(speedCurve({ retime: ramp([2, 2]), trimStart: 0 }).sourceAt(10)).toBeCloseTo(20, 9);
 	});
 
+	test("points that cannot be played, or are out of order, do not break a clip", () => {
+		const points = [{ time: s(4), rate: 3 }, { rate: 2 }, { time: NaN, rate: 2 }, { time: s(2), rate: 0 }, null, { time: s(0), rate: 1 }] as never;
+		const speed = speedCurve({ retime: { rate: 1, points }, trimStart: 0, unit: TICKS_PER_SECOND });
+		expect(speed.sourceAt(2)).toBeCloseTo(4, 9);
+		expect(speed.clipAt(4)).toBeCloseTo(2, 9);
+		expect(speedCurve({ retime: { rate: 2, points: [{ rate: 1 }] as never }, trimStart: 0 }).sourceAt(3)).toBe(6);
+	});
+
 	test("counts as another speed than normal", () => {
 		expect(isRetimed(undefined)).toBe(false);
 		expect(isRetimed({ rate: 1, maintainPitch: true })).toBe(false);

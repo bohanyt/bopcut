@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import {
 	addSpeedPoint, changeSpeedPoint, clipSpeed, mutedRampGain, mutedStretches, normalizeRetime, playedSource, rampPreset, rateAtSource,
-	removeSpeedPoint, sameRetime, shiftRetime, slowDownAt, withoutRamp, type RampClip,
+	removeSpeedPoint, sameRetime, sameSpeed, shiftRetime, slowDownAt, withoutRamp, type RampClip,
 } from "@/retime";
 import type { RetimeConfig } from "@/timeline";
 import { type MediaTime, TICKS_PER_SECOND } from "@/wasm/ticks";
@@ -24,6 +24,9 @@ test("two speeds are the same when they play the same", () => {
 	expect(sameRetime(ramp, { rate: 1 })).toBe(false);
 	expect(sameRetime(ramp, { ...ramp, points: [ramp.points![0], { ...ramp.points![1], rate: 3 }] })).toBe(false);
 	expect(sameRetime(ramp, { ...ramp, muteRamp: true })).toBe(false);
+	// What they show is the same when only the sound differs.
+	expect(sameSpeed(ramp, { ...ramp, muteRamp: true, maintainPitch: true })).toBe(true);
+	expect(sameSpeed(ramp, { rate: 1 })).toBe(false);
 	expect(shiftRetime(ramp, s(3))).toMatchObject({ points: [{ time: s(4) }, { time: s(5) }] });
 });
 

@@ -37,11 +37,22 @@ interface Stretch {
 interface Ramp { stretches: Stretch[]; first: number; last: number; firstRate: number; lastRate: number; length: number; maxRate: number; minRate: number }
 
 /** The ramps of the points seen so far: a frame, a pixel of a waveform and a block of sound each ask again. */
-const ramps = new WeakMap<readonly SpeedPoint[], Ramp>();
+const ramps = new WeakMap<readonly SpeedPoint[], Ramp | null>();
 
-function rampOf(points: readonly SpeedPoint[]): Ramp {
-	const known = ramps.get(points);
-	if (known) return known;
+/** The points that can be played, in time order: one without a moment or a speed is left out. */
+export function playablePoints(points: readonly SpeedPoint[]): SpeedPoint[] {
+	return points.filter((point) => Number.isFinite(point?.time) && Number.isFinite(point.rate) && point.rate > 0).sort((a, b) => a.time - b.time);
+}
+
+/** Null when none of the points can be played. */
+function rampOf(stored: readonly SpeedPoint[]): Ramp | null {
+	const known = ramps.get(stored);
+	if (known !== undefined) return known;
+	const points = playablePoints(stored);
+	if (!points.length) {
+		ramps.set(stored, null);
+		return null;
+	}
 	const rates = points.map(({ rate }) => clampRetimeRate({ rate }));
 	const stretches: Stretch[] = [];
 	let clip = 0;
@@ -59,7 +70,7 @@ function rampOf(points: readonly SpeedPoint[]): Ramp {
 		stretches, first: points[0].time, last: points[points.length - 1].time, firstRate: rates[0], lastRate: rates[rates.length - 1],
 		length: clip, maxRate: Math.max(...rates), minRate: Math.min(...rates),
 	};
-	ramps.set(points, ramp);
+	ramps.set(stored, ramp);
 	return ramp;
 }
 
@@ -161,11 +172,11 @@ export function speedCurve({ retime, trimStart, unit = 1 }: {
 	/** How many ticks one unit of its times has (TICKS_PER_SECOND for seconds). */
 	unit?: number;
 }): SpeedCurve {
-	if (!hasSpeedRamp(retime)) {
+	const ramp = hasSpeedRamp(retime) ? rampOf(retime.points) : null;
+	if (!ramp) {
 		const rate = clampRetimeRate({ rate: retime?.rate ?? 1 });
 		return { sourceAt: (clipTime) => clipTime * rate, clipAt: (sourceTime) => sourceTime / rate, rateAt: () => rate, maxRate: rate, minRate: rate, constant: rate };
 	}
-	const ramp = rampOf(retime.points);
 	const from = trimStart * unit;
 	const start = clockOnRamp(ramp, from);
 	return {

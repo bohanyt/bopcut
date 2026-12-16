@@ -1,7 +1,7 @@
 // Making and changing a speed ramp: its points, the ready-made ramps and "Slow down here" (pure).
 import type { RetimeConfig, SpeedEasing, SpeedPoint } from "@/timeline/types";
 import { type MediaTime, TICKS_PER_SECOND } from "@/wasm/ticks";
-import { hasSpeedRamp, speedCurve } from "./curve";
+import { hasSpeedRamp, playablePoints, speedCurve } from "./curve";
 import { clampRetimeRate, MAX_RETIME_RATE, MIN_RETIME_RATE } from "./rate";
 
 export const SPEED_EASINGS: readonly SpeedEasing[] = ["smooth", "linear", "hold"];
@@ -19,22 +19,24 @@ export function normalizeRetime(retime: RetimeConfig): RetimeConfig {
 	const { points, muteRamp, ...rest } = retime;
 	const base = { ...rest, rate: clampRetimeRate({ rate: retime.rate }) };
 	const byTime = new Map<number, SpeedPoint>();
-	for (const { time, rate, easing } of points ?? []) {
-		if (!Number.isFinite(time) || !Number.isFinite(rate) || rate <= 0) continue;
+	for (const { time, rate, easing } of playablePoints(points ?? [])) {
 		byTime.set(ticks(time), { time: ticks(time), rate: clampRetimeRate({ rate }), ...(easing && SPEED_EASINGS.includes(easing) && { easing }) });
 	}
 	if (byTime.size < 2) return base;
-	const sorted = [...byTime.values()].sort((a, b) => a.time - b.time).slice(0, MAX_SPEED_POINTS);
-	return { ...base, points: sorted, ...(muteRamp && { muteRamp: true }) };
+	return { ...base, points: [...byTime.values()].slice(0, MAX_SPEED_POINTS), ...(muteRamp && { muteRamp: true }) };
 }
 
 /** Whether two clips play at the same speed everywhere, with the same pitch and silence. */
 export function sameRetime(a: RetimeConfig | undefined, b: RetimeConfig | undefined): boolean {
+	return sameSpeed(a, b) && !!a?.maintainPitch === !!b?.maintainPitch && (!a?.points?.length || !!a.muteRamp === !!b?.muteRamp);
+}
+
+/** Whether two clips show the same moments at the same times, whatever they do with the sound. */
+export function sameSpeed(a: RetimeConfig | undefined, b: RetimeConfig | undefined): boolean {
 	if (a === b) return true;
-	if ((a?.rate ?? 1) !== (b?.rate ?? 1) || !!a?.maintainPitch !== !!b?.maintainPitch) return false;
 	const from = a?.points ?? [];
 	const to = b?.points ?? [];
-	return from.length === to.length && (from.length === 0 || !!a?.muteRamp === !!b?.muteRamp)
+	return (a?.rate ?? 1) === (b?.rate ?? 1) && from.length === to.length
 		&& from.every((point, index) => point.time === to[index].time && point.rate === to[index].rate && (point.easing ?? "smooth") === (to[index].easing ?? "smooth"));
 }
 
