@@ -13,7 +13,7 @@ import { toastLockedClips } from "@/timeline/locked-toast";
 import { is3dScene, sceneClipsOf } from "@/timeline/scene3d";
 import { addTo3dScene } from "@/timeline/scene3d-actions";
 import { type MediaTime, ZERO_MEDIA_TIME } from "@/wasm";
-import { aimOf } from "./controllers/scene3d-controller";
+import { aimOf, handlePoint } from "./controllers/scene3d-controller";
 import { endFreeView, useFreeView } from "./free-view-store";
 import { readScene3d } from "./scene3d-reader";
 import { buildTransformGesturePatch, captureGestureTarget } from "./transform-gesture";
@@ -46,7 +46,7 @@ function pointsOf(object: SceneObject, canvas: Sight["canvas"], time: number): V
 		return [...around(eye), ...corners];
 	}
 	const aim = aimOf(object, time);
-	return [...around(object.at), ...(aim ? [aim] : [])];
+	return [...around(handlePoint(object, canvas, time, null)), ...(aim ? [aim] : [])];
 }
 
 /** Looks at the selected clips from as near as they fit, or at everything with a picture when nothing is selected. */

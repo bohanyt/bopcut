@@ -10,7 +10,7 @@ import { aimOf, type DragState, type Grab, handlePoint, hasPlace, type Scene3dDe
 import { frameInFreeView } from "@/preview/free-view-actions";
 import { useFreeView } from "@/preview/free-view-store";
 import { useOpenScene3d, useReadModels, useScene3dController } from "@/preview/hooks/use-scene3d";
-import { arrowsAt, cornersOf, edgeToward, type HandleSizes, handleSizes, lineBetween, ringsAt, spotOf, type View } from "@/preview/scene3d-handles";
+import { arrowsAt, cornersOf, type HandleSizes, handleSizes, lineBetween, ringsAt, spotOf, type View } from "@/preview/scene3d-handles";
 import type { OpenScene3d } from "@/preview/scene3d-reader";
 import { useSceneTools } from "@/preview/scene3d-tools-store";
 import { CAMERA_3D_ID, type SceneCamera } from "@/space3d/camera";
@@ -18,9 +18,11 @@ import { type Axis, ringOf, turnsOf } from "@/space3d/drags";
 import { cameraShape, zoomedAt } from "@/space3d/free-view";
 import { GROUND_3D_ID, LIGHT_3D_ID } from "@/space3d/lights";
 import { cameraOf, lightOf, outlineOf, type SceneObject } from "@/space3d/scene-objects";
-import { along, lengthOf, minus, type Point, type Vec } from "@/space3d/sight";
+import { along, eyeOf, lengthOf, minus, type Point, targetOf, type Vec } from "@/space3d/sight";
 import { lockedRefs } from "@/timeline/lock";
 import { SCENE_CLIP_ICONS } from "@/timeline/components/scene3d-tools";
+import { isNarrowPreview } from "@/preview/toolbar-layout";
+import { clamp } from "@/utils/math";
 import { isCoarsePointer } from "@/utils/platform";
 import { cn } from "@/utils/ui";
 import { usePreviewCaptureTarget, usePreviewViewport } from "./preview-viewport";
@@ -106,13 +108,15 @@ function Rings({ view, object, sizes, drag }: { view: View; object: SceneObject;
 }
 
 /** A camera as what it takes: its place, the picture, and which side of that is up. */
-function CameraShape({ view, camera, opacity }: { view: View; camera: SceneCamera; opacity?: number }) {
-	const { eye, corners } = cameraShape({ camera, canvas: view.sight.canvas });
+function CameraShape({ view, camera, selected }: { view: View; camera: SceneCamera; selected: boolean }) {
+	const { eye, corners: far } = cameraShape({ camera, canvas: view.sight.canvas });
+	// Selected, all the way to what it looks at; else no larger than it takes to see which way it points.
+	const corners = selected ? far : far.map((corner) => along(eye, minus(corner, eye), 0.3));
 	const [left, right, , down] = corners;
 	const up = along([0, 1, 2].map((i) => (left[i] + right[i]) / 2), minus(left, down), 0.08);
 	const inset = (from: Vec, to: Vec) => along(from, minus(to, from), 0.45);
 	return (
-		<g opacity={opacity} data-camera-shape>
+		<g data-camera-shape>
 			{corners.map((corner, i) => <Line key={i} ends={lineBetween(view, eye, corner)} width={1} opacity={0.7} />)}
 			{corners.map((corner, i) => <Line key={i} ends={lineBetween(view, corner, corners[(i + 1) % 4])} />)}
 			<Line ends={lineBetween(view, inset(left, right), up)} />
@@ -186,10 +190,13 @@ function Handles({ scene, view, room, sizes, drag, onFrame }: { scene: OpenScene
 	const isSelected = ({ elementId }: SceneObject) => selectedRefs.some((ref) => ref.elementId === elementId);
 	const selected = objects.filter(isSelected);
 	const looking = objects.filter(({ kind }) => kind === "camera").at(-1);
-	// Seen through the camera the picture stays as it will be, but for what is being worked on. Through its own
-	// lens the camera cannot be seen at all.
-	const marked = objects.filter((object) => object.kind in ICONS && hasPlace(object) && (isFree || (isSelected(object) && object !== looking)));
-	const only = selectedRefs.length === 1 && selected.length === 1 && hasPlace(selected[0]) && (isFree || selected[0] !== looking) ? selected[0] : null;
+	const spotAt = (object: SceneObject) => handlePoint(object, sight.canvas, time, null);
+	// From its own place (as the free view starts) a camera cannot be seen: it is all around.
+	const isHere = (eye: Vec) => lengthOf(minus(eye, eyeOf(sight))) < lengthOf(minus(eyeOf(sight), targetOf(sight.camera))) * 0.05;
+	const canSee = (object: SceneObject) => hasPlace(object) && !(object.kind === "camera" && isHere(spotAt(object)));
+	// Seen through the camera the picture stays as it will be, but for what is being worked on.
+	const marked = objects.filter((object) => object.kind in ICONS && canSee(object) && (isFree || isSelected(object)));
+	const only = selectedRefs.length === 1 && selected.length === 1 && canSee(selected[0]) ? selected[0] : null;
 	const isLocked = !!only && lockedRefs(scene.tracks, [only]).length > 0;
 	const aim = only && aimOf(only, time);
 	const at = only && handlePoint(only, sight.canvas, time, aim ? aiming : null);
@@ -200,18 +207,22 @@ function Handles({ scene, view, room, sizes, drag, onFrame }: { scene: OpenScene
 	const grabbed = drag?.grab ?? null;
 	const held = drag?.kind === "move" || drag?.kind === "turn" || drag?.kind === "scale";
 	const corners = only && middle && shownTool === "scale" && !isLocked ? cornersOf(outline(only), middle, room, sizes.hit * 2 + 4) : [];
-	const edge = only && !held ? edgeToward(middle, room, 24) : null;
-	const readoutAt = (): Point => {
+	const isOutside = only && !held && !(middle && middle.x >= 0 && middle.y >= 0 && middle.x <= room.width && middle.y <= room.height);
+	const readoutSpot = (): Point => {
 		if (!middle || !at) return { x: room.width / 2, y: 8 };
 		if (grabbed?.kind !== "arrow") return { x: middle.x, y: middle.y + (shownTool === "turn" ? sizes.ring + 12 : 14) };
 		const [arrow] = arrowsAt(view, at, [grabbed.axis], sizes, 0);
 		return arrow ? { x: arrow.to.x + arrow.way.x * 40, y: arrow.to.y + arrow.way.y * 30 - 10 } : middle;
 	};
+	const readoutAt = (): Point => {
+		const { x, y } = readoutSpot();
+		return { x: clamp({ value: x, min: 28, max: room.width - 28 }), y: clamp({ value: y, min: 4, max: room.height - 28 }) };
+	};
 	return (
-		<div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
-			<svg className="pointer-events-none absolute inset-0 size-full" focusable="false">
-				{isFree && <CameraShape view={view} camera={scene.camera} opacity={looking && isSelected(looking) ? 1 : 0.6} />}
-				{marked.map((object) => object.kind === "camera" && object !== looking && isSelected(object) && <CameraShape key={object.elementId} view={view} camera={cameraOf(object.element, time)} />)}
+		<div className="pointer-events-none absolute inset-0 overflow-hidden">
+			<svg className="pointer-events-none absolute inset-0 size-full" focusable="false" aria-hidden>
+				{isFree && !isHere(eyeOf({ camera: scene.camera, canvas: sight.canvas })) && <CameraShape view={view} camera={scene.camera} selected={!!looking && isSelected(looking)} />}
+				{marked.map((object) => object.kind === "camera" && object !== looking && <CameraShape key={object.elementId} view={view} camera={cameraOf(object.element, time)} selected={isSelected(object)} />)}
 				{selected.map((object) => (
 					object.corners.length > 0 ? <g key={object.elementId} data-outline={object.elementId}><Line ends={closed(outline(object))} width={1.25} /></g>
 						: object.kind === "light" ? <LightShape key={object.elementId} view={view} object={object} time={time} aim={aimOf(object, time)} />
@@ -220,7 +231,7 @@ function Handles({ scene, view, room, sizes, drag, onFrame }: { scene: OpenScene
 				{drag?.lines.map(([from, to], i) => <Line key={i} ends={lineBetween(view, from, to)} color="#ffd54a" width={1.25} />)}
 			</svg>
 			{marked.map((object) => {
-				const spot = spotOf(view, object.kind === "camera" ? handlePoint(object, sight.canvas, time, null) : object.at);
+				const spot = spotOf(view, spotAt(object));
 				const light = lightOf(object, time);
 				return spot && object.kind in ICONS && (
 					<Mark key={object.elementId} at={spot} grab={`icon:${object.elementId}`} selected={isSelected(object)} color={light?.color}>
@@ -233,7 +244,7 @@ function Handles({ scene, view, room, sizes, drag, onFrame }: { scene: OpenScene
 				return spot && <Mark at={spot} grab={isLocked ? undefined : `aim:${only.elementId}`} selected={aiming === only.elementId}><Crosshair /></Mark>;
 			})()}
 			{only && at && middle && !isLocked && (!held || grabbed) && (
-				<svg className="pointer-events-none absolute inset-0 size-full" focusable="false" data-scene3d-handles={shownTool}>
+				<svg className="pointer-events-none absolute inset-0 size-full" focusable="false" aria-hidden data-scene3d-handles={shownTool}>
 					{shownTool === "move" && (
 						<>
 							<Arrows view={view} at={at} axes={only.kind === "ground" ? ["y"] : ["x", "y", "z"]} sizes={sizes} gap={picture ? 10 : 18} drag={drag} />
@@ -250,12 +261,11 @@ function Handles({ scene, view, room, sizes, drag, onFrame }: { scene: OpenScene
 				</svg>
 			)}
 			{drag?.readout && <Readout at={readoutAt()}>{drag.readout}</Readout>}
-			{edge && (
+			{isOutside && (
 				<button
 					type="button"
-					className="pointer-events-auto absolute flex h-8 -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 rounded-full border border-white/80 bg-black/75 px-3 text-xs font-medium whitespace-nowrap text-white pointer-coarse:h-10"
-					style={{ left: clampToRoom(edge.x, room.width), top: edge.y }}
-					tabIndex={-1}
+					// Over the button that gives the camera this view, where that floats here too (see Scene3dBar).
+					className={cn(isFree && isNarrowPreview(room.width) ? "bottom-13" : "bottom-2", "pointer-events-auto absolute left-1/2 flex h-8 -translate-x-1/2 items-center gap-1.5 rounded-full border border-white/80 bg-black/75 px-3 text-xs font-medium whitespace-nowrap text-white pointer-coarse:h-10")}
 					data-scene3d-outside
 					onPointerDown={(event) => event.stopPropagation()}
 					onClick={onFrame}
@@ -266,8 +276,6 @@ function Handles({ scene, view, room, sizes, drag, onFrame }: { scene: OpenScene
 		</div>
 	);
 }
-/** The middle of the note about a clip outside the picture, so that all of the note is in it. */
-const clampToRoom = (x: number, width: number) => Math.max(Math.min(width / 2, 76), Math.min(Math.max(width / 2, width - 76), x));
 
 /** How high the ground is: a circle on it. */
 function GroundShape({ view, object }: { view: View; object: SceneObject }) {

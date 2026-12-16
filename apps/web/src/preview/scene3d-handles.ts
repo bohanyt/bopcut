@@ -40,16 +40,20 @@ export const spotOf = ({ sight, toScreen }: View, at: Vec): Point | null => {
 
 export type Arrow = { axis: Axis; from: Point; to: Point; way: Point; aside: boolean };
 
-/** The arrows at a place, each from `gap` pixels off its middle. */
-export function arrowsAt(view: View, at: Vec, axes: readonly Axis[], { arrow }: HandleSizes, gap: number): Arrow[] {
+/** The arrows at a place, each from `gap` pixels off its middle. Where one covers another, the shorter one is half as long and comes last, on top. */
+export function arrowsAt(view: View, at: Vec, axes: readonly Axis[], { arrow, badge }: HandleSizes, gap: number): Arrow[] {
 	const middle = spotOf(view, at);
 	if (!middle) return [];
-	return axes.flatMap((axis) => {
+	const arrows = axes.flatMap((axis) => {
 		const end = arrowOf(view.sight, at, ARROWS[axis], arrow / view.scale);
 		if (!end) return [];
 		const to = view.toScreen(end.tip);
 		const way = toward(middle, to);
 		return [{ axis, from: moved(middle, way, gap), to, way, aside: end.aside !== undefined }];
+	}).sort((one, other) => apart(middle, other.to) - apart(middle, one.to));
+	return arrows.map((each, i) => {
+		const covers = arrows.slice(0, i).some(({ to }) => apart(to, each.to) < badge * 2 + 4);
+		return covers ? { ...each, to: moved(middle, each.way, Math.max(gap + badge, apart(middle, each.to) - badge * 2 - 8)) } : each;
 	});
 }
 
@@ -109,11 +113,4 @@ export function cornersOf(outline: readonly Point[], middle: Point, room: { widt
 		const reach = (from: number, by: number, size: number) => (by > 0 ? (size - margin - from) / by : by < 0 ? (margin - from) / by : Infinity);
 		return moved(middle, way, Math.max(least, Math.min(far, reach(middle.x, way.x, room.width), reach(middle.y, way.y, room.height))));
 	});
-}
-
-/** Where the edge of the preview is toward something that is not in it; null when it is. */
-export function edgeToward(spot: Point | null, room: { width: number; height: number }, margin: number): Point | null {
-	if (spot && spot.x >= 0 && spot.y >= 0 && spot.x <= room.width && spot.y <= room.height) return null;
-	const { x, y } = spot ?? { x: room.width / 2, y: room.height };
-	return { x: clamp({ value: x, min: margin, max: room.width - margin }), y: clamp({ value: y, min: margin, max: room.height - margin }) };
 }

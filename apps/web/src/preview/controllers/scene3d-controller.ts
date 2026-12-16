@@ -51,9 +51,13 @@ export function aimOf(object: SceneObject, time: number): Vec | null {
 	return [light.target.x, light.target.y, light.target.z];
 }
 
-/** Where a clip's handles are: a camera's on its body, not on the point it looks at. */
+/**
+ * Where a clip's handles are: a camera's on its body, not on the point it looks at. The ground's are to the
+ * left, as its middle is under what stands on it.
+ */
 export function handlePoint(object: SceneObject, canvas: Sight["canvas"], time: number, aiming: string | null): Vec {
 	if (aiming === object.elementId) return aimOf(object, time) ?? object.pivot;
+	if (object.kind === "ground") return minus(object.pivot, [Math.min(canvas.width, canvas.height) * 0.4, 0, 0]);
 	return object.kind === "camera" ? cameraShape({ camera: cameraOf(object.element, time), canvas }).eye : object.pivot;
 }
 

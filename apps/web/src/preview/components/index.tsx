@@ -498,6 +498,7 @@ function PreviewCanvas({
 									plane="under-interaction"
 								/>
 								<PreviewInteractionOverlay />
+								{isNarrowPreview(viewportSize.width) && <Scene3dBar floating />}
 								<PreviewOverlayLayer
 									instances={overlayInstances}
 									plane="over-interaction"
@@ -531,7 +532,7 @@ function PreviewCanvas({
 					</ContextMenu>
 				</div>
 				<div ref={setAreaFormHost} className={areaEditing ? "min-h-14 shrink-0 px-2 pt-1" : undefined} />
-				<Scene3dBar />
+				{!isNarrowPreview(viewportSize.width) && <Scene3dBar />}
 				<PreviewToolbar
 					compact={fitRenderToViewport || isNarrowPreview(viewportSize.width)}
 					isFullscreen={isFullscreen}
