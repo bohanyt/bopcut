@@ -6,10 +6,12 @@ import { useEditor } from "@/editor/use-editor";
 import { useShiftKey } from "@/hooks/use-shift-key";
 import { getMaskDefinition } from "@/masks";
 import { getElementLocalTime } from "@/animation";
+import { activeMaskOf } from "@/masks/active-mask";
 import { maskAt, maskPatch } from "@/masks/at-time";
 import { appendPointToFreeformPathMask } from "@/masks/freeform/definition";
 import { isCanvasLocked, maskInElementSpace, paramsLockedToCanvas } from "@/masks/canvas-lock";
 import { canvasToFrame, elementFrame, handleToCanvas, overlayToCanvas, uprightBounds } from "@/masks/element-frame";
+import { drawnMasks } from "@/masks/modes";
 import type { RectangleMaskParams } from "@/masks/types";
 import {
 	getVisibleElementsWithBounds,
@@ -20,7 +22,7 @@ import {
 	type SnapLine,
 } from "@/preview/preview-snap";
 import type { SelectedMaskPointSelection } from "@/selection/editor-selection";
-import type { Mask, MaskHandleId, MaskInteractionResult } from "@/masks/types";
+import type { Mask, MaskHandleId, MaskInteractionResult, MaskOverlay } from "@/masks/types";
 import type { ElementRef, MaskableElement, SceneTracks } from "@/timeline";
 import { isMaskableElement } from "@/timeline/element-utils";
 import { lockedRefs } from "@/timeline/lock";
@@ -31,6 +33,8 @@ interface DragState {
 	trackId: string;
 	elementId: string;
 	handleId: MaskHandleId;
+	startClientX: number;
+	startClientY: number;
 	startCanvasX: number;
 	startCanvasY: number;
 	startParams: Mask["params"];
@@ -49,7 +53,8 @@ interface PendingSegmentInsertState {
 	bounds: ElementBounds;
 }
 
-const SEGMENT_CLICK_DRAG_THRESHOLD_PX = 4;
+/** A press that moves less than this is a click. */
+const CLICK_DRAG_THRESHOLD_PX = 4;
 
 function isMaskSelectionForElement({
 	trackId,
@@ -70,6 +75,19 @@ function isMaskSelectionForElement({
 		selection.elementId === elementId &&
 		selection.maskId === maskId
 	);
+}
+
+/** A mask's shape alone, without what only serves its handles: a dashed box around it, a path's segments. */
+const shapeOnly = (overlays: readonly MaskOverlay[]): MaskOverlay[] =>
+	overlays.filter((overlay) => overlay.handleId?.kind !== "segment" && !(overlay.type === "rect" && overlay.dashed));
+
+/** The mask, other than the active one, whose shape in the preview lies under the pointer. */
+function otherMaskUnder(event: React.PointerEvent): string | null {
+	for (const element of event.currentTarget.ownerDocument.elementsFromPoint(event.clientX, event.clientY)) {
+		const id = element.closest("[data-other-mask]")?.getAttribute("data-other-mask");
+		if (id) return id;
+	}
+	return null;
 }
 
 /** The clip's update when its mask, shown as `storedMask` at `localTime`, gets these settings there. */
@@ -131,6 +149,7 @@ export function useMaskHandles({
 	const selectedMaskPointSelection = useEditor((e) =>
 		e.selection.getSelectedMaskPointSelection(),
 	);
+	const recentMasks = useEditor((e) => e.selection.getRecentMasks());
 
 	const selectedWithMask =
 		selected && currentTime !== null
@@ -147,53 +166,41 @@ export function useMaskHandles({
 					if (!isMaskableElement(entry.element)) return null;
 					const element = entry.element;
 					const masks = element.masks ?? [];
-					if (masks.length === 0) return null;
-					const activeMaskId = masks.some((mask) =>
-						isMaskSelectionForElement({
-							trackId: entry.trackId,
-							elementId: entry.elementId,
-							maskId: mask.id,
-							selection: selectedMaskPointSelection,
-						}),
-					)
-						? selectedMaskPointSelection?.maskId
-						: masks[0].id;
+					const active = activeMaskOf({ elementId: element.id, masks, recent: recentMasks });
+					if (!active) return null;
 					const localTime = mediaTime({ ticks: getElementLocalTime({ timelineTime: currentTime, elementStartTime: element.startTime, elementDuration: element.duration }) });
-					// As its keyframes make it at the playhead.
-					const storedMask = maskAt(
-						masks.find((candidate) => candidate.id === activeMaskId) ?? masks[0],
-						element.animations,
-						localTime,
-					);
-					// Handles work in the element's space: a canvas-locked box is shown there and stored back in canvas fractions.
-					const mask = maskInElementSpace({ mask: storedMask, frame: entry.bounds, canvas: canvasSize });
-					// A box mask turns and flips with its clip: its handles are worked out upright, then mapped like the render.
-					const sizeMode = getMaskDefinition(mask.type).features.sizeMode;
 					const frame = elementFrame(entry.bounds);
-					const inFrame = (sizeMode === "width-height" || sizeMode === "height-only") && !frame.upright;
-					return { ...entry, element, localTime, mask, storedMask, frame: inFrame ? frame : null, handleBounds: inFrame ? uprightBounds(entry.bounds) : entry.bounds };
+					const shown = (candidate: Mask) => {
+						// As its keyframes make it at the playhead.
+						const storedMask = maskAt(candidate, element.animations, localTime);
+						// Handles work in the element's space: a canvas-locked box is shown there and stored back in canvas fractions.
+						const mask = maskInElementSpace({ mask: storedMask, frame: entry.bounds, canvas: canvasSize });
+						// A box mask turns and flips with its clip: its handles are worked out upright, then mapped like the render.
+						const sizeMode = getMaskDefinition(mask.type).features.sizeMode;
+						const inFrame = (sizeMode === "width-height" || sizeMode === "height-only") && !frame.upright;
+						return { mask, storedMask, frame: inFrame ? frame : null, handleBounds: inFrame ? uprightBounds(entry.bounds) : entry.bounds };
+					};
+					// One that is Off or has no shape yet leaves no trace in the picture, so it shows only while it is worked on.
+					const others = drawnMasks(masks).filter(({ mask }) => mask !== active).map(({ mask }) => shown(mask));
+					return { ...entry, element, localTime, ...shown(active), others };
 				})()
 			: null;
 
-	const { handles: baseHandlePositions, overlays }: MaskInteractionResult =
-		selectedWithMask
-			? (() => {
-					const def = getMaskDefinition(selectedWithMask.mask.type);
-					const { x: scaleX, y: scaleY } = viewport.getDisplayScale();
-					const displayScale = (scaleX + scaleY) / 2;
-					const result = def.interaction.getInteraction({
-						params: selectedWithMask.mask.params,
-						bounds: selectedWithMask.handleBounds,
-						displayScale,
-						scaleX,
-						scaleY,
-					});
-					const { frame } = selectedWithMask;
-					return frame
-						? { handles: result.handles.map((handle) => handleToCanvas(frame, handle)), overlays: result.overlays.map((overlay) => overlayToCanvas(frame, overlay)) }
-						: result;
-				})()
-			: { handles: [], overlays: [] };
+	const interactionOf = ({ mask, frame, handleBounds }: Pick<NonNullable<typeof selectedWithMask>, "mask" | "frame" | "handleBounds">): MaskInteractionResult => {
+		const { x: scaleX, y: scaleY } = viewport.getDisplayScale();
+		const result = getMaskDefinition(mask.type).interaction.getInteraction({
+			params: mask.params,
+			bounds: handleBounds,
+			displayScale: (scaleX + scaleY) / 2,
+			scaleX,
+			scaleY,
+		});
+		return frame
+			? { handles: result.handles.map((handle) => handleToCanvas(frame, handle)), overlays: result.overlays.map((overlay) => overlayToCanvas(frame, overlay)) }
+			: result;
+	};
+	const { handles: baseHandlePositions, overlays }: MaskInteractionResult = selectedWithMask ? interactionOf(selectedWithMask) : { handles: [], overlays: [] };
+	const otherMasks = (selectedWithMask?.others ?? []).map((other) => ({ id: other.mask.id, overlays: shapeOnly(interactionOf(other).overlays) }));
 
 	const selectedPointIds = new Set(
 		selectedWithMask &&
@@ -439,6 +446,8 @@ export function useMaskHandles({
 				trackId: selectedWithMask.trackId,
 				elementId: selectedWithMask.elementId,
 				handleId,
+				startClientX: event.clientX,
+				startClientY: event.clientY,
 				startCanvasX: pos.x,
 				startCanvasY: pos.y,
 				startParams: { ...selectedWithMask.mask.params },
@@ -512,11 +521,13 @@ export function useMaskHandles({
 					event.clientX - pendingSegmentInsert.startClientX,
 					event.clientY - pendingSegmentInsert.startClientY,
 				);
-				if (distance >= SEGMENT_CLICK_DRAG_THRESHOLD_PX) {
+				if (distance >= CLICK_DRAG_THRESHOLD_PX) {
 					dragStateRef.current = {
 						trackId: pendingSegmentInsert.trackId,
 						elementId: pendingSegmentInsert.elementId,
 						handleId: { kind: "position" },
+						startClientX: pendingSegmentInsert.startClientX,
+						startClientY: pendingSegmentInsert.startClientY,
 						startCanvasX: pendingSegmentInsert.startCanvasX,
 						startCanvasY: pendingSegmentInsert.startCanvasY,
 						startParams: pendingSegmentInsert.startParams,
@@ -595,11 +606,32 @@ export function useMaskHandles({
 		],
 	);
 
+	const activateMask = useCallback((maskId: string) => {
+		if (selectedWithMask) editor.selection.setActiveMask({ elementId: selectedWithMask.elementId, maskId });
+	}, [editor.selection, selectedWithMask]);
+
+	const handleOtherMaskPointerDown = useCallback(({ event, maskId }: { event: React.PointerEvent; maskId: string }) => {
+		if (event.button !== 0 || pointerCapture.isActive) return;
+		event.stopPropagation();
+		finishFocusedField(event.currentTarget);
+		activateMask(maskId);
+	}, [activateMask, pointerCapture]);
+
 	const handlePointerUp = useCallback((event: React.PointerEvent) => {
 		if (captureRef.current?.pointerId !== event.pointerId) return;
 		if (event.type === "pointercancel" || event.type === "lostpointercapture") {
 			gestureOwner.current?.cancel();
 			return;
+		}
+		// The active mask lies over the others: a drag there moves it, a click picks the mask under it.
+		const drag = dragStateRef.current;
+		if (drag?.handleId.kind === "position" && Math.hypot(event.clientX - drag.startClientX, event.clientY - drag.startClientY) < CLICK_DRAG_THRESHOLD_PX) {
+			const under = otherMaskUnder(event);
+			if (under) {
+				gestureOwner.current?.cancel();
+				activateMask(under);
+				return;
+			}
 		}
 		const pendingSegmentInsert = pendingSegmentInsertRef.current;
 		const wasDragging = dragStateRef.current !== null;
@@ -622,14 +654,16 @@ export function useMaskHandles({
 		} else if (wasDragging) {
 			editor.timeline.commitPreview();
 		}
-	}, [clearMaskHandleState, editor, releaseCapturedPointer]);
+	}, [activateMask, clearMaskHandleState, editor, releaseCapturedPointer]);
 
 	return {
 		selectedWithMask,
 		handlePositions,
 		overlays,
+		otherMasks,
 		isCreatingFreeformPathMask,
 		handleCanvasPointerDown,
+		handleOtherMaskPointerDown,
 		activeHandleId,
 		handlePointerDown,
 		handlePointerMove,

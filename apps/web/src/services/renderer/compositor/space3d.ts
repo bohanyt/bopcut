@@ -19,7 +19,7 @@ import { TextNode } from "../nodes/text-node";
 import { VisualNode, type ResolvedPlace3d } from "../nodes/visual-node";
 import { getRendererLimits } from "../renderer-device";
 import { nodeElementId, nodeMixProgress, nodeTransitionMix, type TransitionMix } from "../transition-mix";
-import { boxQuad, clipMask } from "./clip-mask";
+import { boxQuad, clipMasks } from "./clip-mask";
 import { compoundPictureKey, identityKey } from "./compound-pictures";
 import { drawRenderedTexture } from "./draw-rendered-texture";
 import { mixTransitionItems } from "./transition-items";
@@ -156,7 +156,7 @@ function resized(quad: QuadTransformDescriptor, times: number, { outputWidth, ou
 
 /**
  * The items of the clip after a cut with the transition from `part`, the clip before it, whose picture is
- * `times` as large for its size as that clip's. The outline of a mask, an item of its own, comes along.
+ * `times` as large for its size as that clip's. The outlines of its masks, items of their own, come along.
  */
 export function transitionInto({ items, part, times, size, mix, progress }: {
 	items: FrameItemDescriptor[]; part: FrameItemDescriptor[]; times: number; size: FrameSize; mix: Pick<TransitionMix, "kind" | "params">; progress: number;
@@ -166,7 +166,7 @@ export function transitionInto({ items, part, times, size, mix, progress }: {
 		if (item.type !== "layer") continue;
 		mixed.push({
 			...item, transform: resized(item.transform, times, size),
-			mask: item.mask && { ...item.mask, transform: resized(item.mask.transform, times, size) },
+			masks: item.masks.map((mask) => ({ ...mask, transform: resized(mask.transform, times, size) })),
 		});
 	}
 	mixTransitionItems({ items: mixed, start: items.length, into: 0, kind: mix.kind, params: mix.params, progress });
@@ -222,12 +222,12 @@ async function modelFinish({ node, id, size, camera, uploads, collect }: {
 	if (!model) return undefined;
 	const text = node instanceof TextNode;
 	const frame = text ? textInScene(node, camera, size) : wholeFrame(size);
-	const masked = frame && clipMask({
+	const masked = frame && clipMasks({
 		masks, animations, localTime: resolved.localTime, renderer: size, path: id, frame, textures,
 		...(text && { area: { x: 0, y: 0, width: size.outputWidth, height: size.outputHeight } }),
 	});
-	for (const item of items) if (item.type === "layer") item.mask = masked?.mask ?? null;
-	if (masked?.outline) items.push(masked.outline);
+	for (const item of items) if (item.type === "layer") item.masks = masked?.masks ?? [];
+	if (masked) items.push(...masked.outlines);
 	for (const texture of textures.values()) if (texture !== model) uploads.set(texture.id, texture);
 	return {
 		key: compoundPictureKey({ width: size.outputWidth, height: size.outputHeight, clear: { color: [0, 0, 0, 1] }, items }, [...textures.values()]),
@@ -244,7 +244,7 @@ function cardObject(card: Card, uploads: Map<string, TextureUploadDescriptor>): 
 	// Canvas pixels for one pixel it was drawn at, where a card larger than the canvas is back at its size.
 	const across = (renderer.width / renderer.outputWidth) * place.grow;
 	const down = (renderer.height / renderer.outputHeight) * place.grow;
-	if (items.length === 1 && item.type === "layer" && item.effectPassGroups.length === 0 && !item.mask) {
+	if (items.length === 1 && item.type === "layer" && item.effectPassGroups.length === 0 && item.masks.length === 0) {
 		const texture = textures.get(item.textureId);
 		const picture = texture && plainPicture(id, texture);
 		if (picture) {
@@ -351,7 +351,7 @@ export async function collectSpace3d({ node, renderer, path, items, textures, si
 		}
 		const textureId = `${path}:space`;
 		textures.set(textureId, { kind: "external", id: textureId, source: node.drawn!.canvas, width: scene.width, height: scene.height, version: node.drawn!.version });
-		items.push({ type: "layer", textureId, transform: wholeFrame(size), opacity: 1, blendMode: "normal", effectPassGroups: [], mask: null });
+		items.push({ type: "layer", textureId, transform: wholeFrame(size), opacity: 1, blendMode: "normal", effectPassGroups: [], masks: [] });
 	}
 	items.push(...after);
 }

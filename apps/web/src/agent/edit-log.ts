@@ -1,4 +1,5 @@
 import type { Effect } from "@/effects/types";
+import { maskMode } from "@/masks/modes";
 import type { Mask } from "@/masks/types";
 import { type EffectPair, nameEffectChannels, type NamedPair, pairNamed } from "./effects";
 import { nameMaskChannels } from "./masks";
@@ -83,11 +84,13 @@ export function diffEdits(before: EditSnapshot | null, after: EditSnapshot, t = 
 	// A mask that came or went is one line with its settings; one that stayed has a line per setting.
 	const addMasks = (prev: EditItem, item: EditItem, pairs: readonly NamedPair<Mask>[]) => {
 		if (prev.masks === item.masks) return;
+		const modeOf = (masks: readonly Mask[] = [], mask: Mask) => maskMode(mask, masks.indexOf(mask));
 		for (const { name, from, to } of pairs) {
 			if (!from || !to) {
-				add(item, "set", `masks.${name}`, from && { params: from.params }, to && { params: to.params });
+				add(item, "set", `masks.${name}`, from && { mode: modeOf(prev.masks, from), params: from.params }, to && { mode: modeOf(item.masks, to), params: to.params });
 				continue;
 			}
+			add(item, "set", `masks.${name}.mode`, modeOf(prev.masks, from), modeOf(item.masks, to));
 			const [was, now] = [from.params, to.params] as object[] as Record<string, unknown>[];
 			for (const key of new Set([...Object.keys(was), ...Object.keys(now)])) add(item, "set", `masks.${name}.params.${key}`, was[key], now[key]);
 		}

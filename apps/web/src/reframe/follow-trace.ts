@@ -5,6 +5,7 @@
 import { upsertAgentKeyframe } from "@/agent/compound-content";
 import { maskAt } from "@/masks/at-time";
 import { isCanvasLocked } from "@/masks/canvas-lock";
+import { drawnMasks } from "@/masks/modes";
 import { clipSpeed } from "@/retime/curve";
 import type { VideoElement } from "@/timeline/types";
 import { TICKS_PER_SECOND } from "@/wasm";
@@ -36,10 +37,13 @@ export function canFollowFace(element: { type: string } | undefined): element is
 	return element?.type === "video";
 }
 
-/** Whether the clip is seen through a canvas-locked window, which a face follow keeps still. */
-export function behindWindow(element: VideoElement): boolean {
-	return isCanvasLocked(element.masks?.[0]);
+/** The canvas-locked window the clip is seen through, among its masks. A face follow keeps it still. */
+function windowOf(element: VideoElement) {
+	return drawnMasks(element.masks).find(({ mask, mode }) => mode !== "subtract" && isCanvasLocked(mask))?.mask;
 }
+
+/** Whether the clip is seen through a canvas-locked window. */
+export const behindWindow = (element: VideoElement): boolean => !!windowOf(element);
 
 /**
  * The clip's window on the canvas (as it is at `localTime` of the clip, when it has keyframes), the picture as
@@ -48,11 +52,12 @@ export function behindWindow(element: VideoElement): boolean {
 export function followFrame({ element, media, canvas, localTime }: { element: VideoElement; media: { width: number; height: number }; canvas: { width: number; height: number }; localTime: number }) {
 	const fit = Math.min(canvas.width / media.width, canvas.height / media.height);
 	const shown = { width: media.width * fit, height: media.height * fit };
-	if (!behindWindow(element)) {
+	const locked = windowOf(element);
+	if (!locked) {
 		const window: CanvasWindow = { cx: canvas.width / 2, cy: canvas.height / 2, width: canvas.width, height: canvas.height };
 		return { window, shown, allowed: { x: 0, y: 0, width: 1, height: 1 } };
 	}
-	const mask = maskAt(element.masks![0], element.animations, localTime).params as { centerX: number; centerY: number; width: number; height: number };
+	const mask = maskAt(locked, element.animations, localTime).params as { centerX: number; centerY: number; width: number; height: number };
 	const window: CanvasWindow = {
 		cx: canvas.width / 2 + mask.centerX * canvas.width, cy: canvas.height / 2 + mask.centerY * canvas.height,
 		width: mask.width * canvas.width, height: mask.height * canvas.height,

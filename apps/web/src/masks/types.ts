@@ -21,6 +21,15 @@ export type BuiltinMaskType =
 
 export type MaskType = BuiltinMaskType | "freeform";
 
+/** What a mask does to what the masks before it leave of the clip (masks/modes.ts). */
+export type MaskMode = "add" | "subtract" | "intersect" | "none";
+
+interface StoredMask {
+	id: string;
+	/** Not there on a mask from when a clip had only one that was drawn: see `maskMode`. */
+	mode?: MaskMode;
+}
+
 export interface BaseMaskParams {
 	feather: number;
 	inverted: boolean;
@@ -70,50 +79,42 @@ export interface FreeformPathMaskParams extends BaseMaskParams {
 	scale: number;
 }
 
-export interface SplitMask {
-	id: string;
+export interface SplitMask extends StoredMask {
 	type: "split";
 	params: SplitMaskParams;
 }
 
-export interface CinematicBarsMask {
-	id: string;
+export interface CinematicBarsMask extends StoredMask {
 	type: "cinematic-bars";
 	params: RectangleMaskParams;
 }
 
-export interface RectangleMask {
-	id: string;
+export interface RectangleMask extends StoredMask {
 	type: "rectangle";
 	params: RectangleMaskParams;
 }
 
-export interface EllipseMask {
-	id: string;
+export interface EllipseMask extends StoredMask {
 	type: "ellipse";
 	params: RectangleMaskParams;
 }
 
-export interface HeartMask {
-	id: string;
+export interface HeartMask extends StoredMask {
 	type: "heart";
 	params: RectangleMaskParams;
 }
 
-export interface DiamondMask {
-	id: string;
+export interface DiamondMask extends StoredMask {
 	type: "diamond";
 	params: RectangleMaskParams;
 }
 
-export interface StarMask {
-	id: string;
+export interface StarMask extends StoredMask {
 	type: "star";
 	params: RectangleMaskParams;
 }
 
-export interface TextMask {
-	id: string;
+export interface TextMask extends StoredMask {
 	type: "text";
 	params: TextMaskParams;
 }
@@ -128,8 +129,7 @@ export type BuiltinShapeMask =
 	| StarMask
 	| TextMask;
 
-export interface FreeformPathMask {
-	id: string;
+export interface FreeformPathMask extends StoredMask {
 	type: "freeform";
 	params: FreeformPathMaskParams;
 }

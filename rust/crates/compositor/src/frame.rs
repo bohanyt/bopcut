@@ -55,7 +55,9 @@ pub struct LayerDescriptor {
     pub blend_mode: BlendMode,
     #[serde(default)]
     pub effect_pass_groups: Vec<Vec<EffectPassDescriptor>>,
-    pub mask: Option<LayerMaskDescriptor>,
+    /// The masks that cut the layer, in order.
+    #[serde(default)]
+    pub masks: Vec<LayerMaskDescriptor>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -80,6 +82,30 @@ pub struct LayerMaskDescriptor {
     pub transform: Option<QuadTransformDescriptor>,
     pub feather: f32,
     pub inverted: bool,
+    #[serde(default)]
+    pub mode: MaskMode,
+}
+
+/// What a mask does to what the masks before it leave of the layer. The first one has none before it:
+/// it leaves its own shape, or with `Subtract` all but its shape.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MaskMode {
+    /// Its shape shows as well.
+    #[default]
+    Add,
+    /// Its shape is cut out.
+    Subtract,
+    /// Only what lies in its shape too stays.
+    Intersect,
+}
+
+impl LayerMaskDescriptor {
+    /// Whether the mask stands for what lies outside its shape: cutting a shape out leaves the same as
+    /// keeping only what is outside it.
+    pub(crate) fn outside(&self) -> bool {
+        self.inverted != (self.mode == MaskMode::Subtract)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -105,4 +131,29 @@ pub struct CanvasTextureDescriptor {
     pub id: String,
     pub width: u32,
     pub height: u32,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn outside(mode: MaskMode, inverted: bool) -> bool {
+        LayerMaskDescriptor {
+            texture_id: "mask".to_string(),
+            transform: None,
+            feather: 0.0,
+            inverted,
+            mode,
+        }
+        .outside()
+    }
+
+    #[test]
+    fn cutting_a_shape_out_keeps_what_is_outside_it() {
+        assert!(!outside(MaskMode::default(), false));
+        assert!(outside(MaskMode::Subtract, false));
+        assert!(!outside(MaskMode::Subtract, true));
+        assert!(!outside(MaskMode::Intersect, false));
+        assert!(outside(MaskMode::Intersect, true));
+    }
 }

@@ -11,7 +11,8 @@ use crate::{
     feathered_masks::{FeatheredMask, FeatheredMasks},
     frame::{
         EffectPassDescriptor, EffectUniformValueDescriptor, FrameDescriptor, FrameItemDescriptor,
-        LayerDescriptor, QuadTransformDescriptor, TransitionDescriptor,
+        LayerDescriptor, LayerMaskDescriptor, MaskMode, QuadTransformDescriptor,
+        TransitionDescriptor,
     },
     texture_pool::TexturePool,
     texture_store::{StoredTexture, TextureStore},
@@ -45,6 +46,7 @@ pub struct Compositor {
     blend_pipeline: wgpu::RenderPipeline,
     mask_uniform_bind_group_layout: wgpu::BindGroupLayout,
     mask_pipeline: wgpu::RenderPipeline,
+    mask_combine_pipeline: wgpu::RenderPipeline,
     matte_pipeline: wgpu::RenderPipeline,
     /// The vertex shader of every full-frame pass, kept for transition pipelines made on first use.
     fullscreen_shader: wgpu::ShaderModule,
@@ -89,7 +91,18 @@ struct BlendUniformBuffer {
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct MaskUniformBuffer {
     inverted: f32,
-    _padding: [f32; 3],
+    base_inverted: f32,
+    adds: f32,
+    _padding: f32,
+}
+
+/// What a pass that reads a mask makes (`shaders/mask.wgsl`).
+#[derive(Clone, Copy)]
+enum MaskPass {
+    /// The layer, cut by the mask.
+    Cut,
+    /// One mask of two.
+    Combine,
 }
 
 /// `TransitionUniforms` in `shaders/transitions/common.wgsl`.
@@ -317,39 +330,44 @@ impl Compositor {
             multiview_mask: None,
             cache: None,
         });
-        let mask_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("compositor-mask-pipeline"),
-            layout: Some(&mask_pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &fullscreen_shader,
-                entry_point: Some("vertex_main"),
-                buffers: &[wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<[f32; 2]>() as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &[wgpu::VertexAttribute {
-                        format: wgpu::VertexFormat::Float32x2,
-                        offset: 0,
-                        shader_location: 0,
+        let create_mask_pipeline = |label, entry_point| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&mask_pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &fullscreen_shader,
+                    entry_point: Some("vertex_main"),
+                    buffers: &[wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<[f32; 2]>() as u64,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &[wgpu::VertexAttribute {
+                            format: wgpu::VertexFormat::Float32x2,
+                            offset: 0,
+                            shader_location: 0,
+                        }],
                     }],
-                }],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &mask_shader,
-                entry_point: Some("fragment_main"),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: context.texture_format(),
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            }),
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &mask_shader,
+                    entry_point: Some(entry_point),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: context.texture_format(),
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                }),
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let mask_pipeline = create_mask_pipeline("compositor-mask-pipeline", "fragment_main");
+        let mask_combine_pipeline =
+            create_mask_pipeline("compositor-mask-combine-pipeline", "combine_main");
 
         let matte_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("compositor-matte-pipeline"),
@@ -398,6 +416,7 @@ impl Compositor {
             blend_pipeline,
             mask_uniform_bind_group_layout,
             mask_pipeline,
+            mask_combine_pipeline,
             matte_pipeline,
             fullscreen_shader,
             transition_uniform_bind_group_layout,
@@ -704,73 +723,22 @@ impl Compositor {
             current = applied;
         }
 
-        if let Some(mask) = &layer.mask {
-            let mask_source = self.textures.get(&mask.texture_id).ok_or_else(|| {
-                CompositorError::MissingTexture {
-                    texture_id: mask.texture_id.clone(),
-                }
-            })?;
-            let mask_source_texture = mask_source.texture().clone();
-            let mask_version = mask_source.version();
-            // A mask drawn in the clip's own frame is placed on the frame with the clip's transform;
-            // moving or turning the clip then only changes that pass, not the mask texture.
-            let mask_texture = match &mask.transform {
-                Some(transform) if mask.feather > 0.0 => {
-                    let kept = self.feathered_mask(
-                        context,
-                        encoder,
-                        &mask.texture_id,
-                        &mask_source_texture,
-                        mask_version,
-                        transform,
-                        frame,
-                        mask.feather,
-                    )?;
-                    match kept {
-                        Some((feathered, placement)) => {
-                            self.place_mask(context, encoder, &feathered, frame, &placement)?
-                        }
-                        None => {
-                            let placed = self.place_mask(
-                                context,
-                                encoder,
-                                &mask_source_texture,
-                                frame,
-                                transform,
-                            )?;
-                            let feathered = self
-                                .feather_on_frame(context, encoder, &placed, frame, mask.feather)?;
-                            self.texture_pool.release(&placed);
-                            feathered
-                        }
-                    }
-                }
-                Some(transform) => {
-                    self.place_mask(context, encoder, &mask_source_texture, frame, transform)?
-                }
-                None if mask.feather > 0.0 => self.feather_on_frame(
-                    context,
-                    encoder,
-                    &mask_source_texture,
-                    frame,
-                    mask.feather,
-                )?,
-                None => self.copy_texture(
-                    context,
-                    encoder,
-                    &mask_source_texture,
-                    frame.width,
-                    frame.height,
-                )?,
-            };
-            let masked = self.apply_mask(
+        if let Some((mask_texture, inverted)) =
+            self.mask_coverage(context, encoder, &layer.masks, frame)?
+        {
+            let masked = self.mask_pass(
                 context,
                 encoder,
+                MaskPass::Cut,
                 &current,
                 &mask_texture,
-                mask.inverted,
-                frame.width,
-                frame.height,
+                MaskUniformBuffer {
+                    inverted: if inverted { 1.0 } else { 0.0 },
+                    base_inverted: 0.0,
+                    adds: 0.0,
+                    _padding: 0.0,
+                },
+                frame,
             )?;
             self.texture_pool.release(&current);
             self.texture_pool.release(&mask_texture);
@@ -778,6 +746,112 @@ impl Compositor {
         }
 
         Ok(current)
+    }
+
+    /// What `masks` leave of a layer, as a frame-sized mask, and whether it stands for what lies
+    /// outside its shape. One mask takes no pass more than placing it; each further one takes one.
+    fn mask_coverage(
+        &mut self,
+        context: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        masks: &[LayerMaskDescriptor],
+        frame: &FrameDescriptor,
+    ) -> Result<Option<(wgpu::Texture, bool)>, CompositorError> {
+        let mut coverage: Option<(wgpu::Texture, bool)> = None;
+        for mask in masks {
+            let shape = self.mask_on_frame(context, encoder, mask, frame)?;
+            coverage = Some(match coverage {
+                None => (shape, mask.outside()),
+                Some((base, base_outside)) => {
+                    let combined = self.mask_pass(
+                        context,
+                        encoder,
+                        MaskPass::Combine,
+                        &base,
+                        &shape,
+                        MaskUniformBuffer {
+                            inverted: if mask.outside() { 1.0 } else { 0.0 },
+                            base_inverted: if base_outside { 1.0 } else { 0.0 },
+                            adds: if mask.mode == MaskMode::Add { 1.0 } else { 0.0 },
+                            _padding: 0.0,
+                        },
+                        frame,
+                    )?;
+                    self.texture_pool.release(&base);
+                    self.texture_pool.release(&shape);
+                    (combined, false)
+                }
+            });
+        }
+        Ok(coverage)
+    }
+
+    /// One mask as a frame-sized texture: placed on the frame and feathered.
+    fn mask_on_frame(
+        &mut self,
+        context: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        mask: &LayerMaskDescriptor,
+        frame: &FrameDescriptor,
+    ) -> Result<wgpu::Texture, CompositorError> {
+        let mask_source = self.textures.get(&mask.texture_id).ok_or_else(|| {
+            CompositorError::MissingTexture {
+                texture_id: mask.texture_id.clone(),
+            }
+        })?;
+        let mask_source_texture = mask_source.texture().clone();
+        let mask_version = mask_source.version();
+        // A mask drawn in the clip's own frame is placed on the frame with the clip's transform;
+        // moving or turning the clip then only changes that pass, not the mask texture.
+        Ok(match &mask.transform {
+            Some(transform) if mask.feather > 0.0 => {
+                let kept = self.feathered_mask(
+                    context,
+                    encoder,
+                    &mask.texture_id,
+                    &mask_source_texture,
+                    mask_version,
+                    transform,
+                    frame,
+                    mask.feather,
+                )?;
+                match kept {
+                    Some((feathered, placement)) => {
+                        self.place_mask(context, encoder, &feathered, frame, &placement)?
+                    }
+                    None => {
+                        let placed = self.place_mask(
+                            context,
+                            encoder,
+                            &mask_source_texture,
+                            frame,
+                            transform,
+                        )?;
+                        let feathered = self
+                            .feather_on_frame(context, encoder, &placed, frame, mask.feather)?;
+                        self.texture_pool.release(&placed);
+                        feathered
+                    }
+                }
+            }
+            Some(transform) => {
+                self.place_mask(context, encoder, &mask_source_texture, frame, transform)?
+            }
+            None if mask.feather > 0.0 => self.feather_on_frame(
+                context,
+                encoder,
+                &mask_source_texture,
+                frame,
+                mask.feather,
+            )?,
+            None => self.copy_texture(
+                context,
+                encoder,
+                &mask_source_texture,
+                frame.width,
+                frame.height,
+            )?,
+        })
     }
 
     /// Draws a mask texture onto a frame-sized texture with `transform`.
@@ -1168,20 +1242,29 @@ impl Compositor {
         }
     }
 
-    fn apply_mask(
+    /// Draws `base` (a layer, or the masks before this one) with a mask, into a frame-sized texture.
+    #[allow(clippy::too_many_arguments)]
+    fn mask_pass(
         &mut self,
         context: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
-        layer_texture: &wgpu::Texture,
+        pass: MaskPass,
+        base: &wgpu::Texture,
         mask_texture: &wgpu::Texture,
-        inverted: bool,
-        width: u32,
-        height: u32,
+        uniforms: MaskUniformBuffer,
+        frame: &FrameDescriptor,
     ) -> Result<wgpu::Texture, gpu::GpuError> {
-        let target = self
-            .texture_pool
-            .acquire(context, width, height, "compositor-masked-texture")?;
-        let layer_view = layer_texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let target = self.texture_pool.acquire(
+            context,
+            frame.width,
+            frame.height,
+            "compositor-masked-texture",
+        )?;
+        let pipeline = match pass {
+            MaskPass::Cut => &self.mask_pipeline,
+            MaskPass::Combine => &self.mask_combine_pipeline,
+        };
+        let layer_view = base.create_view(&wgpu::TextureViewDescriptor::default());
         let mask_view = mask_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let target_view = target.create_view(&wgpu::TextureViewDescriptor::default());
 
@@ -1220,10 +1303,7 @@ impl Compositor {
         let uniform_buffer =
             context.uniform_buffer(
                 "compositor-mask-uniform-buffer",
-                bytemuck::bytes_of(&MaskUniformBuffer {
-                    inverted: if inverted { 1.0 } else { 0.0 },
-                    _padding: [0.0; 3],
-                }),
+                bytemuck::bytes_of(&uniforms),
             );
         let uniform_bind_group = context
             .device()
@@ -1253,7 +1333,7 @@ impl Compositor {
                 timestamp_writes: None,
                 multiview_mask: None,
             });
-            render_pass.set_pipeline(&self.mask_pipeline);
+            render_pass.set_pipeline(pipeline);
             render_pass.set_vertex_buffer(0, context.fullscreen_quad().slice(..));
             render_pass.set_bind_group(0, &layer_bind_group, &[]);
             render_pass.set_bind_group(1, &mask_bind_group, &[]);
@@ -1559,7 +1639,7 @@ fn map_effect_passes(passes: &[EffectPassDescriptor]) -> Vec<EffectPass> {
 fn draws_over_frame(layer: &LayerDescriptor) -> bool {
     layer.blend_mode == BlendMode::Normal
         && layer.effect_pass_groups.is_empty()
-        && layer.mask.is_none()
+        && layer.masks.is_empty()
 }
 
 /// A rectangle of frame pixels.

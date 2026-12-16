@@ -24,6 +24,7 @@ import {
 	MusicNote03Icon,
 	MagicWand05Icon,
 	DashboardSpeed02Icon,
+	LayerMask01Icon,
 	Layers01Icon,
 	KeyframeAddIcon,
 	SlidersVerticalIcon,
@@ -338,7 +339,7 @@ function buildMasksTab({
 	return {
 		id: "masks",
 		labelKey: "properties.masks",
-		icon: <OcShapesIcon size={16} />,
+		icon: <HugeiconsIcon icon={LayerMask01Icon} size={16} />,
 		titled: true,
 		changesCanvas: true,
 		content: ({ trackId }) => <MasksTab element={element} trackId={trackId} />,

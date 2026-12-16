@@ -25,20 +25,17 @@ export function PreviewInteractionOverlay() {
 
 	const selectedRef =
 		selectedElements.length === 1 ? selectedElements[0] : null;
-	const activeTrack = selectedRef
-		? editor.timeline.getTrackById({ trackId: selectedRef.trackId })
-		: null;
-	const activeElement =
-		activeTrack?.elements.find(
-			(element) => element.id === selectedRef?.elementId,
-		) ?? null;
+	// The selected clip's kind, when it has a mask to work on: one without keeps its own handles, also with
+	// its Masks chosen.
+	const maskedType = useEditor((e) => {
+		const element = selectedRef && e.timeline.getTrackById({ trackId: selectedRef.trackId })?.elements.find(({ id }) => id === selectedRef.elementId);
+		return element && "masks" in element && element.masks?.length ? element.type : null;
+	});
 	// In a 3D scene a clip is not where its flat frame has it: no mask handles there.
 	const inSpace = useEditor((e) => e.scenes.getActiveScene().space === "3d");
 	const openSceneId = useEditor((e) => e.scenes.getActiveScene().id);
 	useEffect(() => endFreeViewElsewhere(editor), [editor, openSceneId, inSpace]);
-	const isMaskMode = activeElement && !inSpace
-		? activeTabPerType[activeElement.type] === "masks"
-		: false;
+	const isMaskMode = maskedType !== null && !inSpace && activeTabPerType[maskedType] === "masks";
 
 	const {
 		onPointerDown,

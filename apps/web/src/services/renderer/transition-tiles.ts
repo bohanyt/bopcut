@@ -50,7 +50,7 @@ const fullTile = (textureId: string): LayerDescriptor => ({
 	opacity: 1,
 	blendMode: "normal",
 	effectPassGroups: [],
-	mask: null,
+	masks: [],
 });
 
 /**

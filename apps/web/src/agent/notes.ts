@@ -4,6 +4,7 @@ import { getVisibleElementsWithBounds, type ElementBounds } from "@/preview/elem
 import { getMaskDefinition } from "@/masks";
 import { maskAt } from "@/masks/at-time";
 import { maskInElementSpace } from "@/masks/canvas-lock";
+import { drawnMasks } from "@/masks/modes";
 import type { BookmarkBox } from "@/timeline/bookmarks/area";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { getReachableScenes } from "./scene-graph";
@@ -28,40 +29,48 @@ export function elementsInNoteBox(box: BookmarkBox, time: number, tracks: SceneT
 			const localTime = getElementLocalTime({ timelineTime: time, elementStartTime: element.startTime, elementDuration: element.duration });
 			const opacity = resolveOpacityAtTime({ baseOpacity: readOpacityFromParams({ params: element.params }), animations: element.animations, localTime });
 			if (opacity <= 0 || presetLayerAt(readPresetSettings(element.params), localTime, element.duration, height).opacity <= 0) return false;
-			const stored = "masks" in element ? element.masks?.[0] : undefined;
-			if (!stored) return true;
-			const mask = maskInElementSpace({ mask: maskAt(stored, element.animations, localTime), frame: bounds, canvas: canvasSize });
-			const definition = getMaskDefinition(mask.type);
-			if (definition.isActive?.(mask.params) === false) return true;
-			const surface = document.createElement("canvas");
-			surface.width = surface.height = 96;
-			const ctx = surface.getContext("2d", { willReadFrequently: true });
-			if (!ctx) return true;
-			const { body } = definition.renderer;
+			const masks = drawnMasks("masks" in element ? element.masks : undefined).map(({ mask: stored, mode }) => {
+				const mask = maskInElementSpace({ mask: maskAt(stored, element.animations, localTime), frame: bounds, canvas: canvasSize });
+				return { mask, mode, body: getMaskDefinition(mask.type).renderer.body };
+			});
+			if (!masks.length) return true;
+			const surfaces = [document.createElement("canvas"), document.createElement("canvas")];
+			for (const surface of surfaces) surface.width = surface.height = 96;
+			// What the masks leave of the clip, and one mask on its way there.
+			const [left, ctx] = surfaces.map((surface) => surface.getContext("2d", { willReadFrequently: true }));
+			if (!left || !ctx) return true;
 			// Analytic masks already apply feather. The renderer's distance pass extends
 			// coverage for the other masks by half the feather distance past the edge.
-			const feather = body.kind === "drawWithFeather" ? 0 : mask.params.feather / 2;
+			const feather = Math.max(...masks.map(({ mask, body }) => (body.kind === "drawWithFeather" ? 0 : mask.params.feather / 2)));
 			const halfW = target.width / 2, halfH = target.height / 2;
 			const stepX = (target.width + 2 * feather) / 96, stepY = (target.height + 2 * feather) / 96;
-			ctx.scale(1 / stepX, 1 / stepY);
-			ctx.translate(bounds.cx - target.cx + halfW + feather, bounds.cy - target.cy + halfH + feather);
-			ctx.rotate(bounds.rotation * Math.PI / 180);
 			const w = Math.abs(bounds.width), h = Math.abs(bounds.height);
-			ctx.translate(-w / 2, -h / 2);
-			ctx.beginPath();
-			ctx.rect(0, 0, w, h);
-			ctx.clip();
-			const args = { ctx, width: w, height: h, resolvedParams: mask.params };
-			ctx.fillStyle = "white";
-			if (body.kind === "fillPath") ctx.fill(body.buildPath(args));
-			else if (body.kind === "drawOpaque") body.drawOpaque(args);
-			else body.drawWithFeather({ ...args, feather: mask.params.feather });
-			if (mask.params.inverted) {
-				ctx.globalCompositeOperation = "source-out";
+			for (const [index, { mask, mode, body }] of masks.entries()) {
+				ctx.clearRect(0, 0, 96, 96);
+				ctx.save();
+				ctx.scale(1 / stepX, 1 / stepY);
+				ctx.translate(bounds.cx - target.cx + halfW + feather, bounds.cy - target.cy + halfH + feather);
+				ctx.rotate(bounds.rotation * Math.PI / 180);
+				ctx.translate(-w / 2, -h / 2);
+				ctx.beginPath();
+				ctx.rect(0, 0, w, h);
+				ctx.clip();
+				const args = { ctx, width: w, height: h, resolvedParams: mask.params };
 				ctx.fillStyle = "white";
-				ctx.fillRect(0, 0, w, h);
+				if (body.kind === "fillPath") ctx.fill(body.buildPath(args));
+				else if (body.kind === "drawOpaque") body.drawOpaque(args);
+				else body.drawWithFeather({ ...args, feather: mask.params.feather });
+				// Cutting a shape out keeps what is outside it, as the renderer has it.
+				if (mask.params.inverted !== (mode === "subtract")) {
+					ctx.globalCompositeOperation = "source-out";
+					ctx.fillStyle = "white";
+					ctx.fillRect(0, 0, w, h);
+				}
+				ctx.restore();
+				left.globalCompositeOperation = index === 0 || mode === "add" ? "source-over" : "destination-in";
+				left.drawImage(surfaces[1], 0, 0);
 			}
-			const { data } = ctx.getImageData(0, 0, 96, 96);
+			const { data } = left.getImageData(0, 0, 96, 96);
 			for (let i = 0; i < 96 * 96; i++) {
 				if (data[i * 4 + 3] === 0) continue;
 				const dx = Math.max(0, Math.abs((i % 96 + 0.5) * stepX - halfW - feather) - halfW);
