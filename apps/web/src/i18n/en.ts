@@ -1235,6 +1235,7 @@ export const en = {
 	"params.screen": "Screen",
 	"params.shake": "Shake (px)",
 	"params.shakePattern": "Shake pattern",
+	"params.motionBlur": "Motion blur",
 	"params.shakeRotation": "Shake rotation (°)",
 	"params.shakeSpeed": "Shake speed (per s)",
 	"params.sides": "Sides",

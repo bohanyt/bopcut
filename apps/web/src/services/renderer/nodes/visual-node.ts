@@ -8,6 +8,7 @@ import type { BlendMode, Transform } from "@/rendering";
 import type { RetimeConfig, VisualElement } from "@/timeline";
 import type { ShakeSettings } from "@/rendering/shake";
 import type { Place3d } from "@/space3d/place";
+import type { ClipMoment } from "../motion-moments";
 
 /** An effect as it is drawn: one that uses a LUT comes with the LUT's file. */
 export type DrawnEffect = Effect & { lut?: LutFile };
@@ -32,6 +33,8 @@ export interface VisualNodeParams {
 	place3d?: Place3d;
 	/** What the clip is attached to: that moves, turns and scales it too. */
 	follow?: Follow;
+	/** Motion blur: how much of a frame the shutter is open, in degrees (360 is all of it); unset when off. */
+	shutterAngle?: number;
 }
 
 /**
@@ -50,6 +53,8 @@ export interface ResolvedVisualNodeState {
 	transform: Transform;
 	opacity: number;
 	effectPasses: EffectPass[][];
+	/** Motion blur: the clip at each moment it is drawn at, for one that moves in this frame. */
+	moments?: ClipMoment[];
 	/** In a 3D scene: where the clip is. Its `transform` is then flat, in the middle of the canvas. */
 	place3d?: ResolvedPlace3d;
 }

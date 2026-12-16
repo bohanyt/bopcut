@@ -194,7 +194,7 @@ export const loadCanvasThumbnailRenderer: LoadThumbnailRenderer = async ({
 		import("@/services/renderer/scene-builder"),
 		import("@/services/renderer/canvas-renderer"),
 	]);
-	const { canvasSize: savedCanvasSize, fps, background } = editor.project.getActive().settings;
+	const { canvasSize: savedCanvasSize, fps, background, shutterAngle } = editor.project.getActive().settings;
 	const canvasSize = previewCanvasSize(savedCanvasSize);
 	const tree = buildScene({
 		tracks: nested.tracks,
@@ -202,6 +202,7 @@ export const loadCanvasThumbnailRenderer: LoadThumbnailRenderer = async ({
 		duration,
 		canvasSize,
 		background,
+		shutterAngle,
 		scenes,
 		space: nested.space,
 	});

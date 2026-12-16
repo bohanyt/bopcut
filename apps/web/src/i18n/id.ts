@@ -1238,6 +1238,7 @@ export const id = {
 	"params.screen": "Layar",
 	"params.shake": "Guncangan (px)",
 	"params.shakePattern": "Pola guncangan",
+	"params.motionBlur": "Motion blur",
 	"params.shakeRotation": "Rotasi guncangan (°)",
 	"params.shakeSpeed": "Kecepatan guncangan (per dtk)",
 	"params.sides": "Sisi",

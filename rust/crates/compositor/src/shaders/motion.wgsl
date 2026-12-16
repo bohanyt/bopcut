@@ -39,7 +39,8 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4f {
             offset.y * moment.cos_rotation - offset.x * moment.sin_rotation,
         );
         let uv = local / moment.size + vec2f(0.5, 0.5);
-        if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+        // Written so that a picture shrunk to nothing, whose uv is no number, is left out too.
+        if (!(uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0)) {
             continue;
         }
         // Premultiplied as the texture holds it, so that a clear part adds no color.

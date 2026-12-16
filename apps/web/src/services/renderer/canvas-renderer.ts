@@ -43,6 +43,12 @@ type PreviewRender = {
 	originals?: VideoCache;
 	valid: () => boolean;
 };
+type RenderOptions = {
+	signal?: AbortSignal;
+	preview?: PreviewRender;
+	/** Playing or scrubbing: motion blur is drawn from fewer moments (see `reducedMotion`). */
+	quick?: boolean;
+};
 
 function checkPreviewTarget(preview?: PreviewRender) {
 	if (preview && !preview.valid()) throw new DOMException("Scrub target changed", "AbortError");
@@ -64,6 +70,8 @@ export class CanvasRenderer {
 	readonly onMediaFailure?: CanvasRendererParams["onMediaFailure"];
 	readonly failedMediaIds = new Set<string>();
 	readonly videoCache = new VideoCache();
+	/** Whether the last frame was drawn `quick` with fewer moments than it gets otherwise. */
+	reducedMotion = false;
 
 	constructor({ width, height, fps, renderScale = 1, exactFrames = false, requireFullSize = false, strictVideoDecoding = false, onMediaFailure }: CanvasRendererParams) {
 		this.exactFrames = exactFrames;
@@ -118,9 +126,9 @@ export class CanvasRenderer {
 		return this.outputCanvas;
 	}
 
-	async render({ node, time, signal, preview }: { node: AnyBaseNode; time: number; signal?: AbortSignal; preview?: PreviewRender }) {
+	async render({ node, time, signal, preview, quick }: { node: AnyBaseNode; time: number } & RenderOptions) {
 		try {
-			return await this.renderToCanvas({ node, time, signal, preview, targetCanvas: this.outputCanvas });
+			return await this.renderToCanvas({ node, time, signal, preview, quick, targetCanvas: this.outputCanvas });
 		} finally {
 			preview?.originals?.clear();
 		}
@@ -132,13 +140,13 @@ export class CanvasRenderer {
 		signal,
 		targetCanvas,
 		preview,
+		quick,
 	}: {
 		node: AnyBaseNode;
 		time: number;
 		signal: AbortSignal;
 		targetCanvas: HTMLCanvasElement;
-		preview?: PreviewRender;
-	}) {
+	} & Omit<RenderOptions, "signal">) {
 		checkPreviewTarget(preview);
 		if (preview?.originals) this.videoCache.takePreparedSources(preview.originals);
 		const { maxSurfaceDimension, maxTextureDimension } = getRendererLimits();
@@ -147,11 +155,13 @@ export class CanvasRenderer {
 			const error = canvasSizeError(targetCanvas, maxSurfaceDimension);
 			if (error) throw new Error(error);
 		}
+		let reduced = false;
 		await measureSpanAsync({
 			name: "resolve",
 			fn: () => resolveRenderTree({ node, renderer: this, time, signal, proxies: preview?.proxies,
-				onProxyUnavailable: preview?.onProxyUnavailable }),
+				onProxyUnavailable: preview?.onProxyUnavailable, quick, onReduced: () => { reduced = true; } }),
 		});
+		this.reducedMotion = reduced;
 		signal.throwIfAborted();
 		checkPreviewTarget(preview);
 		checkGraphicsContext();
@@ -193,14 +203,13 @@ export class CanvasRenderer {
 		time,
 		targetCanvas,
 		preview,
+		quick,
 		signal,
 	}: {
 		node: AnyBaseNode;
 		time: number;
 		targetCanvas: HTMLCanvasElement;
-		preview?: PreviewRender;
-		signal?: AbortSignal;
-	}) {
+	} & RenderOptions) {
 		signal?.throwIfAborted();
 		const generation = rendererDevice.requireReady();
 		const deadline = frameDeadline(signal);
@@ -211,7 +220,7 @@ export class CanvasRenderer {
 			this.drawing = frame;
 			frameSignal.throwIfAborted();
 			checkGraphicsContext();
-			await this.renderFrame({ node, time, signal: frameSignal, targetCanvas, preview });
+			await this.renderFrame({ node, time, signal: frameSignal, targetCanvas, preview, quick });
 		})().catch((error: unknown) => {
 			frameSignal.throwIfAborted();
 			rethrowGraphicsFailure(error);

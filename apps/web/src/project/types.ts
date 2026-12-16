@@ -48,6 +48,8 @@ export interface TProjectSettings {
 	 */
 	canvasSizeChosen?: boolean;
 	background: TBackground;
+	/** Motion blur of the clips that have it on: how long the shutter is open, in degrees of the frame (rendering/motion-blur.ts); 180 when unset. */
+	shutterAngle?: number;
 }
 
 export interface TTimelineViewState {

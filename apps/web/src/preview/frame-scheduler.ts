@@ -123,15 +123,16 @@ export function createPreviewFrameScheduler({
  * started before the change, so it does not count as the current one when it lands.
  */
 export function createPresentedFrame<Scene>() {
-	let shown: { frame: number; scene: Scene; proxy: boolean } | null = null;
+	let shown: { frame: number; scene: Scene; draft: boolean } | null = null;
 	let generation = 0;
 	return {
-		isShown: (frame: number, scene: Scene, proxy: boolean) =>
-			shown !== null && shown.frame === frame && shown.scene === scene && shown.proxy === proxy,
+		/** `draft`: drawn from proxies, or with less motion blur, as while scrubbing and playing. One is as good as another then, not afterwards. */
+		isShown: (frame: number, scene: Scene, draft: boolean) =>
+			shown !== null && shown.frame === frame && shown.scene === scene && shown.draft === draft,
 		/** Call when a draw starts; pass the result to `presented` when it lands. */
 		begin: () => generation,
-		presented: (started: number, frame: number, scene: Scene, proxy: boolean) => {
-			shown = started === generation ? { frame, scene, proxy } : null;
+		presented: (started: number, frame: number, scene: Scene, draft: boolean) => {
+			shown = started === generation ? { frame, scene, draft } : null;
 		},
 		/** The frame on screen is out of date: the next draw draws it again. */
 		invalidate: () => {

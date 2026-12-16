@@ -42,6 +42,7 @@ export function RenderTreeController() {
 			duration,
 			canvasSize: { width, height },
 			background: activeProject.settings.background,
+			shutterAngle: activeProject.settings.shutterAngle,
 			isPreview: true,
 			scenes,
 			space,
@@ -49,7 +50,7 @@ export function RenderTreeController() {
 		});
 
 		editor.renderer.setRenderTree({ renderTree });
-	}, [tracks, space, view, mediaAssets, scenes, activeProject?.settings.background, width, height]);
+	}, [tracks, space, view, mediaAssets, scenes, activeProject?.settings.background, activeProject?.settings.shutterAngle, width, height]);
 
 	return null;
 }

@@ -28,6 +28,8 @@ export type FrameItemDescriptor =
 			effectPassGroups: FramePass[][];
 			/** What cuts the layer, in order. */
 			masks: LayerMaskDescriptor[];
+			/** Motion blur: the layer at each moment of the frame, drawn averaged in place of the layer as it is here. */
+			motion?: LayerMoment[];
 	  }
 	| {
 			type: "sceneEffect";
@@ -48,6 +50,9 @@ export type FrameItemDescriptor =
 
 /** A layer as a transition item holds it. */
 export type LayerDescriptor = Omit<Extract<FrameItemDescriptor, { type: "layer" }>, "type">;
+
+/** A layer at one of the moments it is averaged over. */
+export type LayerMoment = Omit<LayerDescriptor, "motion">;
 
 export type QuadTransformDescriptor = {
 	centerX: number;

@@ -1165,7 +1165,7 @@ export class ProjectManager {
 		const { tracks, space } = activeScene;
 		const mediaAssets = this.editor.media.getAssets();
 		const duration = this.editor.timeline.getTotalDuration();
-		const { background } = this.active.settings;
+		const { background, shutterAngle } = this.active.settings;
 		const canvasSize = previewCanvasSize(mixCanvas(mixOf(this.editor.scenes.getScenes(), activeScene.id), this.active.settings.canvasSize));
 
 		const scene = buildScene({
@@ -1174,6 +1174,7 @@ export class ProjectManager {
 			duration: duration || 1,
 			canvasSize,
 			background,
+			shutterAngle,
 			scenes,
 			space,
 		});

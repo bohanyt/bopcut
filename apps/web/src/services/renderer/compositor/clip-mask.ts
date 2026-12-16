@@ -2,8 +2,8 @@
 // texture of its own when it changes, and placed on the frame with the clip.
 import type { ElementAnimations } from "@/animation/types";
 import { getMaskDefinition } from "@/masks";
-import { maskAt } from "@/masks/at-time";
-import { maskInElementSpace } from "@/masks/canvas-lock";
+import { isMaskKeyed, maskAt } from "@/masks/at-time";
+import { isCanvasLocked, maskInElementSpace } from "@/masks/canvas-lock";
 import { drawnMasks } from "@/masks/modes";
 import type { Mask } from "@/masks/types";
 import type { ElementBounds } from "@/preview/element-bounds";
@@ -28,11 +28,20 @@ export const areaQuad = ({ x, y, width, height }: PixelBounds): QuadTransformDes
 
 const wholeOutput = ({ outputWidth: width, outputHeight: height }: FrameSize): PixelBounds => ({ x: 0, y: 0, width, height });
 
-/** The area with `by` pixels more on each side, within the output. */
+/** The area with `by` pixels more on each side, within the output, or within the area itself where that reaches out of it. */
 function grown({ x, y, width, height }: PixelBounds, by: number, renderer: FrameSize): PixelBounds {
-	const [left, top] = [Math.max(0, x - by), Math.max(0, y - by)];
-	return { x: left, y: top, width: Math.min(renderer.outputWidth, x + width + by) - left, height: Math.min(renderer.outputHeight, y + height + by) - top };
+	const [left, top] = [Math.max(Math.min(0, x), x - by), Math.max(Math.min(0, y), y - by)];
+	const [right, bottom] = [Math.min(Math.max(renderer.outputWidth, x + width), x + width + by), Math.min(Math.max(renderer.outputHeight, y + height), y + height + by)];
+	return { x: left, y: top, width: right - left, height: bottom - top };
 }
+
+/** Whether a mask of the clip does not simply go with it: one with keyframes, or one that stays in its place on the canvas. */
+export const hasMasksOfTheirOwn = (masks: Mask[] | undefined, animations: ElementAnimations | undefined): boolean =>
+	drawnMasks(masks).some(({ mask }) => isMaskKeyed(mask, animations) || isCanvasLocked(mask));
+
+/** Whether a mask of the clip is another shape at one time of it than at the other. */
+export const masksChange = (masks: Mask[] | undefined, animations: ElementAnimations | undefined, from: number, to: number): boolean =>
+	drawnMasks(masks).some(({ mask }) => isMaskKeyed(mask, animations) && maskParamsKey(maskAt(mask, animations, from).params) !== maskParamsKey(maskAt(mask, animations, to).params));
 
 /** A texture something of a clip's box is drawn on: from the box's own pixels, at the canvas's size, to the texture's. */
 type Surface = { width: number; height: number; transform: QuadTransformDescriptor; key: string; enter: TextureCanvasDrawFn };

@@ -3,6 +3,7 @@ import { isController } from "@/attach/controller";
 import { elementsById, followOf } from "@/attach/follow";
 import type { CompoundElement, ImageElement, SceneTracks, TScene, TimelineElement, TimelineTrack, VideoElement } from "@/timeline";
 import { drawnLutIds } from "@/timeline/element-media";
+import { hasMotionBlur, shutterAngleOf } from "@/rendering/motion-blur";
 import { readShakeSettings } from "@/rendering/shake";
 import {
 	CompoundCycleError,
@@ -81,6 +82,8 @@ type BuildContext = {
 	canvasSize: TCanvasSize;
 	isPreview?: boolean;
 	scenes: TScene[];
+	/** How long the shutter is open for the clips with motion blur. */
+	shutterAngle: number;
 	/** Compound scenes being built above this level; guards against cycles. */
 	sceneStack: string[];
 	/** The scene being built: "3d" puts its clips in one space. */
@@ -235,6 +238,7 @@ function buildTrackNodes({
 			markElementNodes(made, element);
 			const follow = followOf(element, () => elementsById(context.scene));
 			if (follow) for (const node of made) if (node instanceof VisualNode || node instanceof TextNode) node.params.follow = follow;
+			if (hasMotionBlur(element.params)) for (const node of made) if (node instanceof VisualNode || node instanceof TextNode) node.params.shutterAngle = context.shutterAngle;
 			// A flash or dip of a transition stays flat: it covers the whole picture, wherever the camera is.
 			if (space !== "3d" || coversPicture(element)) continue;
 			for (const node of made) {
@@ -476,6 +480,8 @@ export type BuildSceneParams = {
 	space?: TScene["space"];
 	/** The open 3D scene seen from elsewhere than its camera: for the preview only. */
 	view?: SceneCamera;
+	/** The project's setting (rendering/motion-blur.ts). */
+	shutterAngle?: number;
 };
 
 export function buildScene({
@@ -488,6 +494,7 @@ export function buildScene({
 	scenes = [],
 	space,
 	view,
+	shutterAngle,
 }: BuildSceneParams) {
 	const rootNode = new RootNode({ duration });
 	const mediaMap = new Map(mediaAssets.map((m) => [m.id, m]));
@@ -495,7 +502,7 @@ export function buildScene({
 
 	const allNodes = buildTrackNodes({
 		tracks: getVisualTracksBottomToTop(tracks),
-		context: { mediaMap, canvasSize, isPreview, scenes, sceneStack: [], space, view, scene: tracks },
+		context: { mediaMap, canvasSize, isPreview, scenes, sceneStack: [], space, view, scene: tracks, shutterAngle: shutterAngleOf({ shutterAngle }) },
 	});
 
 	if (background.type === "blur") {

@@ -14,9 +14,10 @@ import { LottieNode } from "../nodes/lottie-node";
 import { CompoundNode } from "../nodes/compound-node";
 import { Space3dNode } from "../nodes/space3d-node";
 import { wasmCompositor } from "./wasm-compositor";
-import { areaQuad, boxQuad, clipMasks, type ClipMasks } from "./clip-mask";
+import { areaQuad, boxQuad, clipMasks, type ClipMasks, hasMasksOfTheirOwn } from "./clip-mask";
 import { compoundPicture, compoundPictureKey, identityKey } from "./compound-pictures";
 import { textOutputBounds, type PixelBounds } from "./text-bounds";
+import { carry, carryQuad, type ClipMoment, type Matrix, neededArea, placeOnOutput } from "../motion-moments";
 import { mixTransitionItems } from "./transition-items";
 import { collectSpace3d } from "./space3d";
 import { nodeElementId, nodeMixProgress, nodeTransitionMix } from "../transition-mix";
@@ -29,6 +30,7 @@ import { textBox } from "@/text/text-box";
 import { VideoNode } from "../nodes/video-node";
 import { isTimedNode } from "../nodes/timed";
 import type { EffectPass } from "@/effects/types";
+import type { Transform } from "@/rendering";
 import type {
 	ResolvedVisualNodeState,
 	ResolvedVisualSourceNodeState,
@@ -38,6 +40,7 @@ import type {
 	FrameItemDescriptor,
 	FramePass,
 	FrameSize,
+	LayerMoment,
 	QuadTransformDescriptor,
 	TextureUploadDescriptor,
 } from "./types";
@@ -352,7 +355,9 @@ async function collectVisualSourceNode({
 		version: node instanceof GraphicNode ? node.sourceVersion : (node.resolved as ResolvedVisualSourceNodeState).sourceVersion,
 	});
 	const { masks, animations } = node.params;
-	const masked = clipMasks({ masks, animations, localTime: node.resolved.localTime, renderer, path, frame: transform, textures });
+	const clip = { masks, animations, localTime: node.resolved.localTime, renderer, path, frame: transform, textures };
+	const masked = clipMasks(clip);
+	const start = items.length;
 
 	items.push({
 		type: "layer",
@@ -364,6 +369,63 @@ async function collectVisualSourceNode({
 		masks: masked.masks,
 	});
 	pushOutlines(items, masked, node.resolved.opacity);
+	blurMotion({ items, start, moves: movesOf(node.resolved, "picture", renderer), clip });
+}
+
+type Moves = { moment: ClipMoment; move: Matrix }[];
+
+/** How the clip's picture is moved at each moment of its motion blur, from where it is at the frame's time; undefined when it is drawn once. */
+function movesOf({ transform, moments }: { transform: Transform; moments?: ClipMoment[] }, kind: "picture" | "text", renderer: FrameSize): Moves | undefined {
+	if (!moments?.length) return undefined;
+	const from = placeOnOutput(transform, kind, renderer);
+	const moves = moments.flatMap((moment) => {
+		const move = carry(from, placeOnOutput(moment.transform, kind, renderer));
+		return move ? [{ moment, move }] : [];
+	});
+	return moves.length === moments.length ? moves : undefined;
+}
+
+/**
+ * Gives the layers of a clip, from `items[start]` on (its picture, then the outlines of its masks), the moments
+ * they are averaged over. `clip` is what its masks were drawn from: one that does not go with the clip is drawn
+ * for each moment, the others are placed like the picture.
+ */
+function blurMotion({ items, start, moves, clip }: { items: FrameItemDescriptor[]; start: number; moves: Moves | undefined; clip: Parameters<typeof clipMasks>[0] }): void {
+	if (!moves) return;
+	const own = hasMasksOfTheirOwn(clip.masks, clip.animations)
+		? moves.map(({ moment, move }, index) => clipMasks({
+			...clip, path: `${clip.path}~${index}`, localTime: moment.localTime, frame: carryQuad(clip.frame, move),
+			...(clip.area && { area: areaAround(carryQuad(areaQuad(clip.area), move)) }),
+		}))
+		: undefined;
+	for (let index = start; index < items.length; index++) {
+		const item = items[index];
+		if (item.type !== "layer") continue;
+		const { type: _type, motion: _motion, ...layer } = item;
+		const outline = index - start - 1;
+		const motion = moves.map(({ moment, move }, at): LayerMoment => {
+			const masks = own?.[at];
+			if (outline >= 0) {
+				const { textureId, transform } = masks?.outlines[outline] ?? { textureId: layer.textureId, transform: carryQuad(layer.transform, move) };
+				return { ...layer, textureId, transform, opacity: moment.opacity };
+			}
+			return {
+				...layer, transform: carryQuad(layer.transform, move), opacity: moment.opacity,
+				effectPassGroups: framePasses(moment.effectPasses, clip.textures),
+				masks: masks?.masks ?? layer.masks.map((mask) => ({ ...mask, transform: carryQuad(mask.transform, move) })),
+			};
+		});
+		items[index] = { ...item, motion };
+	}
+}
+
+/** The whole pixels around a quad. */
+function areaAround({ centerX, centerY, width, height, rotationDegrees }: QuadTransformDescriptor): PixelBounds {
+	const radians = (rotationDegrees * Math.PI) / 180;
+	const [cos, sin] = [Math.abs(Math.cos(radians)), Math.abs(Math.sin(radians))];
+	const [halfWidth, halfHeight] = [(width * cos + height * sin) / 2, (width * sin + height * cos) / 2];
+	const [x, y] = [Math.floor(centerX - halfWidth), Math.floor(centerY - halfHeight)];
+	return { x, y, width: Math.ceil(centerX + halfWidth) - x, height: Math.ceil(centerY + halfHeight) - y };
 }
 
 /** The outlines of a clip's masks fade with it (its own opacity keyframes and animation presets). */
@@ -443,7 +505,9 @@ async function collectCompoundNode({
 		sourceHeight: renderer.height,
 	});
 	const { masks, animations } = node.params;
-	const masked = clipMasks({ masks, animations, localTime: node.resolved.localTime, renderer, path, frame: transform, textures });
+	const clip = { masks, animations, localTime: node.resolved.localTime, renderer, path, frame: transform, textures };
+	const masked = clipMasks(clip);
+	const start = items.length;
 	items.push({
 		type: "layer",
 		textureId,
@@ -454,6 +518,7 @@ async function collectCompoundNode({
 		masks: masked.masks,
 	});
 	pushOutlines(items, masked, node.resolved.opacity);
+	blurMotion({ items, start, moves: movesOf(node.resolved, "picture", renderer), clip });
 }
 
 function collectTextNode({
@@ -477,11 +542,10 @@ function collectTextNode({
 	const { outputWidth: width, outputHeight: height } = renderer;
 	const { solid, localTime, opacity, measuredText } = node.resolved;
 	/** The text's masks, over the part of the output it is drawn on: they are placed on its box, which it can reach out of. */
-	const maskOver = (area: PixelBounds) =>
-		clipMasks({
-			masks: node.params.masks, animations: node.params.animations, localTime, renderer, path, area, textures,
-			frame: boxQuad(textBox({ rect: measuredText.visualRect, transform: node.resolved!.transform, canvas: renderer }), renderer),
-		});
+	const clipOver = (area: PixelBounds) => ({
+		masks: node.params.masks, animations: node.params.animations, localTime, renderer, path, area, textures,
+		frame: boxQuad(textBox({ rect: measuredText.visualRect, transform: node.resolved!.transform, canvas: renderer }), renderer),
+	});
 	if (solid) {
 		// Text in 3D: as large as the canvas, as its letters can turn and come near.
 		const tools = loadedModelTools();
@@ -492,7 +556,7 @@ function collectTextNode({
 			node.drawn = { key, canvas, version: (node.drawn?.version ?? 0) + 1 };
 		}
 		textures.set(textureId, { kind: "external", id: textureId, source: node.drawn.canvas, width, height, version: node.drawn.version });
-		const masked = maskOver({ x: 0, y: 0, width, height });
+		const masked = clipMasks(clipOver({ x: 0, y: 0, width, height }));
 		items.push({
 			type: "layer", textureId, opacity, blendMode: node.params.blendMode ?? "normal", masks: masked.masks,
 			transform: fullCanvasTransform(renderer),
@@ -504,8 +568,11 @@ function collectTextNode({
 	// The texture covers only the part of the output the text can draw on. An effect pass (a blur, a
 	// glow) can reach past the text, so a text with effects keeps a texture the size of the output.
 	const hasEffects = node.resolved.effectPasses.some((group) => group.length > 0);
+	const moves = movesOf(node.resolved, "text", renderer);
+	// Moving text is drawn as far as it is seen at any moment of the frame.
+	const within = neededArea({ width, height }, moves?.map(({ move }) => move) ?? [], getRendererLimits().maxTextureDimension);
 	const bounds = hasEffects
-		? { x: 0, y: 0, width, height }
+		? { x: within.left, y: within.top, width: within.width, height: within.height }
 		: textOutputBounds({
 				rect: measuredText.visualRect,
 				fontSize: measuredText.scaledFontSize,
@@ -513,6 +580,7 @@ function collectTextNode({
 				center: node.params.canvasCenter,
 				canvas: renderer,
 				output: { width, height },
+				within,
 			});
 	if (!bounds) return;
 	// The text's pixels are fully determined by node.params and the resolved state the drawing reads.
@@ -520,7 +588,7 @@ function collectTextNode({
 	// of text setup, so stringifying it here is orders of magnitude cheaper than re-rasterizing when
 	// nothing changed. Opacity, effect passes and masks are left out: the compositor applies them to the
 	// layer, so a fade, an animated effect or a moving mask reuses the drawn text.
-	const { opacity: _opacity, effectPasses: _effectPasses, localTime: _localTime, ...drawn } = node.resolved;
+	const { opacity: _opacity, effectPasses: _effectPasses, localTime: _localTime, moments: _moments, ...drawn } = node.resolved;
 	const { masks: _masks, ...params } = node.params;
 	const contentHash = `text:${width}x${height}:${bounds.x},${bounds.y},${bounds.width}x${bounds.height}:${JSON.stringify({
 		params,
@@ -540,7 +608,9 @@ function collectTextNode({
 			ctx.restore();
 		},
 	});
-	const masked = maskOver(bounds);
+	const clip = clipOver(bounds);
+	const masked = clipMasks(clip);
+	const start = items.length;
 	items.push({
 		type: "layer",
 		textureId,
@@ -551,6 +621,7 @@ function collectTextNode({
 		masks: masked.masks,
 	});
 	pushOutlines(items, masked, opacity);
+	blurMotion({ items, start, moves, clip });
 }
 
 function computeVisualTransform({
