@@ -69,6 +69,20 @@ describe("flat light", () => {
 		expect(mesh.material).toBe(own);
 	});
 
+	test("a light of another strength changes how much its color counts, for flat and toon light", () => {
+		for (const [shading, uniform] of [["flat", "flatLightColor"], ["toon", "toonLightColor"]]) {
+			const mesh = new Mesh(new BoxGeometry(), new MeshStandardMaterial());
+			const root = new Group().add(mesh);
+			const colorAt = (strength?: number) => {
+				applyShading(root, model3dState({ modelShading: shading, lightColor: "#ff0000" }), strength);
+				const shader = { ...ShaderLib.basic, uniforms: {} as Record<string, { value: { x: number } }> };
+				(mesh.material as Material).onBeforeCompile(shader as never, undefined as never);
+				return shader.uniforms[uniform].value.x;
+			};
+			expect([colorAt(), colorAt(0.25), colorAt(0)]).toEqual([1, 0.25, 0]);
+		}
+	});
+
 	test("a material marked flatLight: false (glTF extras) keeps its own colors under flat light", () => {
 		const baked = new MeshBasicMaterial({ color: new Color(0.9, 0.7, 0.2) });
 		baked.userData.flatLight = false;

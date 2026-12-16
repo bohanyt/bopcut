@@ -5,6 +5,7 @@ import { type MediaTime, TICKS_PER_SECOND } from "@/wasm";
 import { resolveMatch, toRootInterval } from "./scene-graph";
 import { buildEditItems, buildSceneSnapshot } from "./snapshot";
 import { createEditLogger, diffEdits, type EditItem } from "./edit-log";
+import { GROUND_3D_ID, startPlace } from "@/space3d/lights";
 
 // Stub the GPU modules (unused here) before EditorCore pulls them in; see scene-history.test.ts.
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
@@ -252,6 +253,8 @@ describe("draft ops inside compounds", () => {
 			elements: [
 				{ agent_id: "card", name: "Card", graphic: { definitionId: "rectangle" }, start: 0, duration: 3, track: { name: "Card" }, params: { "transform.rotateY": 40, "transform.faceCamera": false }, keyframes: [{ path: "transform.positionZ", time: 0, value: -300 }, { path: "transform.positionZ", time: 3, value: 100 }] },
 				{ agent_id: "cam", name: "Cam", graphic: { definitionId: "camera3d", params: { cameraDistance: 5 } }, start: 0, duration: 3, track: { name: "Camera" }, keyframes: [{ path: "cameraOrbit", time: 0, value: -30 }, { path: "cameraOrbit", time: 3, value: 30 }] },
+				{ agent_id: "lamp", name: "Lamp", graphic: { definitionId: "light3d", params: { lightKind: "spot", lightShadow: true } }, start: 0, duration: 3, track: { name: "Lamp" }, params: { "transform.positionX": -50 }, keyframes: [{ path: "lightColor", time: 0, value: "#ff0000" }, { path: "lightColor", time: 3, value: "#0000ff" }] },
+				{ agent_id: "floor", name: "Floor", graphic: { definitionId: "ground3d" }, start: 0, duration: 3, track: { name: "Floor" } },
 			],
 		}]));
 		expect(space("deep")).toBe("3d");
@@ -262,6 +265,12 @@ describe("draft ops inside compounds", () => {
 		const cam = inside.find((e) => e.agentId === "cam");
 		expect(cam).toMatchObject({ definitionId: "camera3d", params: { cameraDistance: 5 } });
 		expect(Object.keys(cam?.animations ?? {})).toEqual(["params.cameraOrbit"]);
+		// A light and the ground start where they are of use, not in the middle of the scene.
+		const { width, height } = editor.project.getActive().settings.canvasSize;
+		const lamp = inside.find((e) => e.agentId === "lamp");
+		expect(lamp).toMatchObject({ definitionId: "light3d", params: { lightKind: "spot", lightShadow: true, "transform.positionX": -50, "transform.positionY": Math.round(height * -0.8), "transform.positionZ": height } });
+		expect(Object.keys(lamp?.animations ?? {})).toEqual(["params.lightColor"]);
+		expect(inside.find((e) => e.agentId === "floor")?.params).toMatchObject({ groundShow: "shadow", ...startPlace(GROUND_3D_ID, { width, height }) });
 		expect(buildSceneSnapshot({ scenes: editor.scenes.getScenes(), rootSceneId: "main", mediaName: new Map() }).compounds.filter((c) => c.space).map((c) => [c.name, c.space])).toEqual([["Deep", "3d"]]);
 
 		await applyDraft(draft([{ op: "group", agent_id: "g3", name: "Group", space: "3d", match: [{ id: "bg" }, { id: "c1" }] }]));

@@ -10,7 +10,7 @@ import { CANVAS_UNITS } from "@/space3d/units";
  * Texels a side of a shadow map. three.js blurs an edge with a few samples, which over many texels show as
  * grain: a softer shadow takes a smaller map, whose larger texels are blurred as wide.
  */
-const MAP_SIZES = [2048, 1024, 512, 256, 128, 64];
+const MAP_SIZES = [2048, 1024, 512, 256, 128, 64, 32];
 /** A point light draws six, one for each way. */
 const POINT_MAP_SIZES = MAP_SIZES.slice(1);
 /** How far an edge is blurred to each side before a smaller map is taken, and at most, in texels. */
