@@ -44,6 +44,8 @@ export function buildSceneSnapshot({ scenes, rootSceneId, mediaName, wordsOf }: 
 			...(e.transitionOf ? { transitionOf: e.transitionOf } : {}),
 			...(e.transitionFrom ? { transitionFrom: e.transitionFrom } : {}),
 			...(e.captionOf ? { captionOf: e.captionOf } : {}),
+			// What it follows: that clip's id (several once it was split), and where that was when they were attached.
+			...(e.attachedTo ? { attachedTo: e.attachedTo } : {}),
 			...(e.type === "text" && e.caption ? { caption: { text: e.params.content, ...e.caption } } : {}),
 			// Whether a video clip plays its file's own sound (false once separated, or added without `sourceAudio: true`).
 			...(e.type === "video" ? { sourceAudio: isSourceAudioEnabled({ element: e }) } : {}),
@@ -140,6 +142,7 @@ export function buildEditItems({ scenes, rootSceneId, mediaName }: { scenes: TSc
 					params: structuredClone(e.params ?? {}), animations: animationSeconds(e.animations ?? {}),
 					...("effects" in e && e.effects?.length ? { effects: e.effects } : {}),
 					...("masks" in e && e.masks?.length ? { masks: e.masks } : {}),
+					...(e.attachedTo ? { attachedTo: e.attachedTo.to } : {}),
 				});
 			}
 		}

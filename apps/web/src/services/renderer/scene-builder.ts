@@ -1,4 +1,6 @@
 import { readPresetSettings } from "@/animation/presets";
+import { isController } from "@/attach/controller";
+import { elementsById, followOf } from "@/attach/follow";
 import type { CompoundElement, ImageElement, SceneTracks, TScene, TimelineElement, TimelineTrack, VideoElement } from "@/timeline";
 import { drawnLutIds } from "@/timeline/element-media";
 import { readShakeSettings } from "@/rendering/shake";
@@ -16,7 +18,7 @@ import { Model3dNode } from "./nodes/model3d-node";
 import { Space3dNode, SpaceModelNode } from "./nodes/space3d-node";
 import { VisualNode } from "./nodes/visual-node";
 import type { SceneCamera } from "@/space3d/camera";
-import { readPlace3d } from "@/space3d/place";
+import { type Place3d, readPlace3d } from "@/space3d/place";
 import { LottieNode } from "./nodes/lottie-node";
 import { isDrawnFile, isLottieFile, isModelFile } from "@/media/media-utils";
 import { ImageNode } from "./nodes/image-node";
@@ -85,6 +87,8 @@ type BuildContext = {
 	space?: TScene["space"];
 	/** Where that is seen from, if not from its camera. */
 	view?: SceneCamera;
+	/** All of the scene being built, hidden tracks too: a clip may be attached to one that is not shown. */
+	scene: SceneTracks;
 };
 
 type ExportWindow = { tracks: SceneTracks; scenes: TScene[]; duration: number };
@@ -183,7 +187,7 @@ function buildCompoundNode({
 	const content = new RootNode({ duration: element.sourceDuration ?? element.duration });
 	for (const node of buildTrackNodes({
 		tracks: getVisualTracksBottomToTop(scene.tracks),
-		context: { ...context, sceneStack: [...context.sceneStack, scene.id], space: scene.space, view: undefined },
+		context: { ...context, sceneStack: [...context.sceneStack, scene.id], space: scene.space, view: undefined, scene: scene.tracks },
 	})) {
 		content.add(node);
 	}
@@ -202,6 +206,12 @@ function buildCompoundNode({
 		blendMode: readBlendModeFromParams({ params: element.params }),
 		masks: element.masks ?? [],
 	});
+}
+
+/** A model is not turned to the camera: only a card lies flat to it. */
+function placeIn3d(node: VisualNode | TextNode, { params }: TimelineElement): Place3d {
+	const place = readPlace3d(params);
+	return node instanceof SpaceModelNode ? { ...place, faceCamera: false } : place;
 }
 
 function buildTrackNodes({
@@ -223,10 +233,12 @@ function buildTrackNodes({
 			// Every node of the clip knows its id, and a mixed transition part what it mixes into.
 			const made = nodes.slice(first);
 			markElementNodes(made, element);
+			const follow = followOf(element, () => elementsById(context.scene));
+			if (follow) for (const node of made) if (node instanceof VisualNode || node instanceof TextNode) node.params.follow = follow;
 			// A flash or dip of a transition stays flat: it covers the whole picture, wherever the camera is.
 			if (space !== "3d" || coversPicture(element)) continue;
 			for (const node of made) {
-				if (node instanceof VisualNode || node instanceof TextNode) node.params.place3d = readPlace3d(element.params);
+				if (node instanceof VisualNode || node instanceof TextNode) node.params.place3d = placeIn3d(node, element);
 			}
 		}
 	}
@@ -371,7 +383,7 @@ function buildTrackNodes({
 			);
 		}
 
-		if (element.type === "graphic") {
+		if (element.type === "graphic" && !isController(element)) {
 			nodes.push(
 				new GraphicNode({
 					definitionId: element.definitionId,
@@ -483,7 +495,7 @@ export function buildScene({
 
 	const allNodes = buildTrackNodes({
 		tracks: getVisualTracksBottomToTop(tracks),
-		context: { mediaMap, canvasSize, isPreview, scenes, sceneStack: [], space, view },
+		context: { mediaMap, canvasSize, isPreview, scenes, sceneStack: [], space, view, scene: tracks },
 	});
 
 	if (background.type === "blur") {

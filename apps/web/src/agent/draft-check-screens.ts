@@ -1,3 +1,4 @@
+import { isController } from "@/attach/controller";
 import type { TScene } from "@/timeline";
 import { transitionPart } from "./draft-check";
 import { visibleRangeElements } from "./range-view-project";
@@ -36,7 +37,7 @@ export function screenChecks({ root, scenes, from, to, canvas, media, options }:
 		const covers: (Cover & { address: Address })[] = [];
 		for (let j = 0; j < i; j++) {
 			const other = instances[j];
-			if (!coverTypes.has(other.element.type) || ancestors.has(other.element.id) || transitionPart(other.element)) continue;
+			if (!coverTypes.has(other.element.type) || isController(other.element) || ancestors.has(other.element.id) || transitionPart(other.element)) continue;
 			if (at < other.start || at >= other.end) continue;
 			const placed = place(other, at);
 			if (!placed || placed.opacity < 0.9 || placed.rotated) continue;

@@ -29,6 +29,8 @@ import {
 	captureTransformGestureTarget,
 	type TransformGestureTarget,
 } from "@/preview/transform-gesture";
+import { isController } from "@/attach/controller";
+import { withoutCarried } from "@/attach/follow";
 import { isVisualElement } from "@/timeline/element-utils";
 import type {
 	ElementRef,
@@ -62,6 +64,8 @@ interface DragElementSnapshot {
 	readonly trackId: string;
 	readonly elementId: string;
 	readonly target: TransformGestureTarget;
+	/** It is attached to another clip of the drag, and moves along with that one. */
+	readonly isCarried: boolean;
 }
 
 interface DraggingGesture extends CapturedPointerState {
@@ -226,9 +230,11 @@ function movedPastDragThreshold({
 function toDragElementSnapshots({
 	elementsWithTracks,
 	timelineTime,
+	tracks,
 }: {
 	elementsWithTracks: Array<{ track: TimelineTrack; element: TimelineElement }>;
 	timelineTime: number;
+	tracks: SceneTracks;
 }): DragElementSnapshot[] {
 	const isVisibleVisualElement = (value: {
 		track: TimelineTrack;
@@ -237,13 +243,15 @@ function toDragElementSnapshots({
 		isVisualElement(value.element) && !value.element.hidden &&
 		!("hidden" in value.track && value.track.hidden);
 
-	return elementsWithTracks
-		.filter(isVisibleVisualElement)
-		.map(({ track, element }) => ({
-			trackId: track.id,
-			elementId: element.id,
-			target: captureTransformGestureTarget({ element, timelineTime }),
-		}));
+	const shown = elementsWithTracks.filter(isVisibleVisualElement)
+		.map(({ track, element }) => ({ trackId: track.id, elementId: element.id, element }));
+	const moved = new Set(withoutCarried(shown, tracks));
+	return shown.map((entry) => ({
+		trackId: entry.trackId,
+		elementId: entry.elementId,
+		target: captureTransformGestureTarget({ element: entry.element, timelineTime, tracks }),
+		isCarried: !moved.has(entry),
+	}));
 }
 
 export class PreviewInteractionController {
@@ -554,7 +562,8 @@ export class PreviewInteractionController {
 			currentTime: this.deps.scene.getCurrentTime(),
 			canvasSize: this.deps.scene.getCanvasSize(),
 			mediaAssets: this.deps.scene.getMediaAssets(),
-		});
+			// A controller shows nothing: until it is selected, a click goes to what is under it.
+		}).filter(({ element, elementId }) => !isController(element) || this.deps.selection.getSelected().some((ref) => ref.elementId === elementId));
 	}
 
 	private handlePlaybackChange(): void {
@@ -580,6 +589,7 @@ export class PreviewInteractionController {
 			: this.groupSelection(dragTarget);
 		const draggableElements = toDragElementSnapshots({
 			timelineTime: pending.timelineTime,
+			tracks: this.deps.scene.getTracks(),
 			elementsWithTracks: this.deps.timeline.getElementsWithTracks({
 				elements: dragSelection,
 			}),
@@ -655,7 +665,7 @@ export class PreviewInteractionController {
 		const deltaSnappedY = snappedPosition.y - position.y;
 
 		this.deps.timeline.previewElements(
-			drag.elements.map(({ trackId, elementId, target }) => ({
+			drag.elements.filter(({ isCarried }) => !isCarried).map(({ trackId, elementId, target }) => ({
 				trackId,
 				elementId,
 				updates: buildTransformGesturePatch({

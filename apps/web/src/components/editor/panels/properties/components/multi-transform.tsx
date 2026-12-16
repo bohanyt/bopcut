@@ -1,13 +1,15 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { withoutCarried } from "@/attach/follow";
 import { NumberField } from "@/components/ui/number-field";
 import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
 import { hasKeyframesForPath } from "@/animation/keyframe-query";
 import { getBuiltInElementParams } from "@/params/registry";
-import { buildTransformGesturePatch, captureTransformGestureTarget, floorScale, mapKeyValues, type TransformGestureTarget } from "@/preview/transform-gesture";
-import type { ElementRef, TimelineElement, VisualElement } from "@/timeline/types";
+import { mapKeyValues } from "@/animation/map-key-values";
+import { buildTransformGesturePatch, captureTransformGestureTarget, floorScale, type TransformGestureTarget } from "@/preview/transform-gesture";
+import type { ElementRef, SceneTracks, TimelineElement, VisualElement } from "@/timeline/types";
 import type { ElementUpdate } from "@/timeline/update-pipeline";
 import { isLockedElement } from "@/timeline/lock";
 import { isTransitionPart } from "@/timeline/transition-link";
@@ -27,10 +29,10 @@ const keyframed = (element: TimelineElement) =>
 	TRANSFORM_KEYS.some((propertyPath) => hasKeyframesForPath({ animations: element.animations, propertyPath }));
 
 /** Each clip's transform at the playhead as the drag starts. */
-export function transformStart(clips: readonly { trackId: string; element: TimelineElement }[], timelineTime: number): Map<string, Start> {
+export function transformStart(clips: readonly { trackId: string; element: TimelineElement }[], timelineTime: number, scene: { tracks?: SceneTracks; space?: boolean } = {}): Map<string, Start> {
 	return new Map(clips.map(({ trackId, element }) => [element.id, {
 		trackId,
-		target: captureTransformGestureTarget({ element: element as VisualElement, timelineTime }),
+		target: captureTransformGestureTarget({ element: element as VisualElement, timelineTime, ...scene }),
 	}]));
 }
 
@@ -55,7 +57,7 @@ export function relativeTransformUpdates({ start, change, clips }: {
 		const values: Partial<Record<(typeof TRANSFORM_KEYS)[number], number>> = {};
 		let animations = from.target.animations;
 		const set = (propertyPath: (typeof TRANSFORM_KEYS)[number], map: (value: number) => number, slope?: (value: number, mapped: number) => number) => {
-			if (!from.target.isWithinRange && hasKeyframesForPath({ animations: from.target.animations, propertyPath })) {
+			if (!from.target.isWithinRange && !from.target.attached && hasKeyframesForPath({ animations: from.target.animations, propertyPath })) {
 				animations = mapKeyValues({ animations, propertyPath, map, slope });
 			} else values[propertyPath] = map(now[propertyPath]);
 		};
@@ -98,6 +100,12 @@ export function MultiTransformControl({ refs }: { refs: readonly ElementRef[] })
 		.map(({ track, element }) => ({ trackId: track.id, element }));
 	if (clips.length < 2) return null;
 	const keyed = clips.filter(({ element }) => keyframed(element)).length;
+	/** A clip attached to another of these goes along with it, so only the one it follows is changed. */
+	const startNow = () => {
+		const { tracks, space } = editor.scenes.getActiveScene();
+		const free = new Set(withoutCarried(clips.map(({ element }) => ({ elementId: element.id })), tracks).map(({ elementId }) => elementId));
+		return transformStart(clips.filter(({ element }) => free.has(element.id)), editor.playback.getCurrentTime(), { tracks, space: space === "3d" });
+	};
 
 	const reset = () => {
 		start.current = null;
@@ -105,7 +113,7 @@ export function MultiTransformControl({ refs }: { refs: readonly ElementRef[] })
 		setChange(latest.current);
 	};
 	const scrub = (part: keyof TransformChange) => (value: number) => {
-		start.current ??= transformStart(clips, editor.playback.getCurrentTime());
+		start.current ??= startNow();
 		// Scaling down stops at nothing: the smallest size is the floor anyway.
 		latest.current = { ...latest.current, [part]: part === "zoom" ? Math.max(-100, Math.round(value)) : Math.round(value) };
 		setChange(latest.current);
@@ -119,7 +127,7 @@ export function MultiTransformControl({ refs }: { refs: readonly ElementRef[] })
 		if (!direction || start.current) return;
 		event.preventDefault();
 		const change = { zoom: 0, dx: 0, dy: 0, [part]: direction * KEY_STEP * (event.shiftKey ? 10 : 1) };
-		const updates = relativeTransformUpdates({ start: transformStart(clips, editor.playback.getCurrentTime()), change, clips });
+		const updates = relativeTransformUpdates({ start: startNow(), change, clips });
 		if (updates.length) editor.timeline.updateElements({ updates });
 	};
 	const commit = () => {

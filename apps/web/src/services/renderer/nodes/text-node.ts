@@ -1,4 +1,5 @@
 import { BaseNode } from "./base-node";
+import type { Follow } from "@/attach/follow";
 import type { TextElement } from "@/timeline";
 import type { EffectPass } from "@/effects/types";
 import type { DrawnEffect, ResolvedPlace3d } from "./visual-node";
@@ -18,6 +19,7 @@ export type TextNodeParams = Omit<TextElement, "effects"> & {
 	textBaseline?: CanvasTextBaseline;
 	/** As for a visual node: set in a 3D scene only. */
 	place3d?: Place3d;
+	follow?: Follow;
 };
 
 export interface ResolvedTextNodeState {

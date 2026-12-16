@@ -20,6 +20,7 @@ import {
 	type ScaleEdgePreference,
 	type SnapLine,
 } from "@/preview/preview-snap";
+import { withoutCarried } from "@/attach/follow";
 import { isVisualElement } from "@/timeline/element-utils";
 import {
 	buildTransformGesturePatch,
@@ -533,14 +534,14 @@ export class TransformHandleController {
 						element,
 					})),
 		);
-		const members = entries
-			.filter((entry) => isVisualElement(entry.element) && !entry.element.hidden)
+		// A clip attached to another one of them moves along with that one.
+		const members = withoutCarried(entries.filter((entry) => isVisualElement(entry.element) && !entry.element.hidden), tracks)
 			.map((entry) => {
 				const element = entry.element as VisualElement;
 				return {
 					trackId: entry.trackId,
 					elementId: entry.elementId,
-					target: captureTransformGestureTarget({ element, timelineTime }),
+					target: captureTransformGestureTarget({ element, timelineTime, tracks }),
 				};
 			});
 		event.stopPropagation();
@@ -618,6 +619,7 @@ export class TransformHandleController {
 			target: captureTransformGestureTarget({
 				element: selectedWithBounds.element,
 				timelineTime: this.deps.scene.getCurrentTime(),
+				tracks: this.deps.scene.getTracks(),
 			}),
 		};
 	}

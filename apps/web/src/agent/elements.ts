@@ -1,4 +1,5 @@
 // Agent elements (bundle/draft) -> native OpenCut timeline elements.
+import type { AgentAttachTo, PendingAttachment } from "./attach";
 import { agentKeyframeValue } from "./keyframe-value";
 import { checkPresetParams } from "@/animation/presets";
 import { animateAgentElement } from "./animate";
@@ -98,6 +99,8 @@ export type AgentElement = {
 	compound?: AgentCompoundContent;
 	/** A draft `add` of a caption or text: the agent_id or id of the voice clip whose words it shows, which it then follows. */
 	captionOf?: string;
+	/** Clips with a place in the picture: the clip of the same timeline this one goes, turns and grows with (see agent/attach). */
+	attachTo?: AgentAttachTo;
 };
 export type AgentTrackType = "video" | "audio" | "effect" | "graphic" | "text";
 /** Where an element goes: a track by name (Main/Utama alias), created at `index` (0 = topmost overlay) if missing. */
@@ -151,6 +154,12 @@ export function createAgentTrack(type: AgentTrackType, name: string, { muted = t
 	return { id: generateUUID(), name, type, muted, hidden: false, elements: [] };
 }
 
+/** Keeps the `attachTo` of a clip just built, for attachAgentClips. */
+export function pushAttachment(attachments: PendingAttachment[], e: AgentElement, { id }: { id: string }, sceneId = ""): void {
+	// A clip that is new follows nothing yet.
+	if (e.attachTo !== undefined && e.attachTo !== null) attachments.push({ sceneId, elementId: id, attachTo: e.attachTo, label: e.agent_id ?? e.name });
+}
+
 /**
  * Build an OpenCut element (not a compound clip; see buildAgentNode). Keyframes are collected in
  * `keyframes`, tagged with `sceneId` when given.
@@ -159,9 +168,12 @@ export function buildAgentElement(args: {
 	e: AgentElement; media?: LoadedMedia; trackId: string; sceneId?: string; canvas: { width: number; height: number }; keyframes: PendingKeyframe[];
 	/** The type of the track it goes on: a video file on an audio track becomes that file's sound (#1153). */
 	trackType?: AgentTrackType;
+	/** Takes the `attachTo`s, which wait until every clip they can name is placed. */
+	attachments: PendingAttachment[];
 }): any {
 	const firstKey = args.keyframes.length;
 	let element = buildAgentElementOnly(args);
+	pushAttachment(args.attachments, args.e, element, args.sceneId);
 	// Animation presets written as raw params are checked like `animate`.
 	checkPresetParams(element, args.e.params);
 	checkNoEffectParams(args.e.params, args.e.agent_id ?? args.e.name);

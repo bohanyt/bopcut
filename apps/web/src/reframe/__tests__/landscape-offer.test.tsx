@@ -56,6 +56,7 @@ describe("which clip to offer a vertical layout for (#1727)", () => {
 		// A transform animation or a mask is a choice too.
 		expect(offer({ tracks: main({ ...cam, animations: { "transform.positionX": {} } } as never) })).toBeNull();
 		expect(offer({ tracks: main({ ...cam, masks: [{ id: "m" }] } as never) })).toBeNull();
+		expect(offer({ tracks: main({ ...cam, attachedTo: { to: ["x"] } } as never) })).toBeNull();
 	});
 
 	test("the offer stands while the clip is there as it landed", () => {

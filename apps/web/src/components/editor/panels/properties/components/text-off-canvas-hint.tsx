@@ -13,8 +13,9 @@ import type { TextElement } from "@/timeline";
  */
 export function TextOffCanvasHint({ element }: { element: TextElement }) {
 	const { t } = useI18n();
-	// Bounds change over time only through keyframes; a still text needs no playhead updates.
-	const animated = Object.values(element.animations ?? {}).some(Boolean);
+	// Bounds change over time only through keyframes, its own or of what it is attached to; a still text needs no playhead updates.
+	const tracks = useEditor((editor) => (element.attachedTo ? editor.scenes.getActiveScene().tracks : undefined));
+	const animated = !!tracks || Object.values(element.animations ?? {}).some(Boolean);
 	const localTime = useEditor((editor) =>
 		animated
 			? getElementLocalTime({
@@ -26,7 +27,7 @@ export function TextOffCanvasHint({ element }: { element: TextElement }) {
 	);
 	const canvasSize = useEditor((editor) => editor.project.getCanvasSizeOrNull() ?? null);
 	if (!canvasSize) return null;
-	const bounds = getElementBounds({ element, canvasSize, localTime });
+	const bounds = getElementBounds({ element, canvasSize, localTime, tracks });
 	if (!bounds || !boundsLeaveCanvas({ bounds, canvasSize })) return null;
 	return (
 		<p role="status" className="px-4 pb-2 text-xs text-amber-700 dark:text-amber-400">

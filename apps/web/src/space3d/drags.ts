@@ -92,7 +92,7 @@ export function turnsOf({ kind, place, axes, rotation, turnsAbout, scale }: Scen
 	const own: Vec[] = [[1, 0, 0], [0, cx, sx], [sy, -sx * cy, cx * cy]];
 	return ["rotationX", "rotationY", "rotationZ"].map((path, i) => {
 		const [right, up, toward] = own[i].reduce<Vec>((sum, value, j) => along(sum, turnsAbout[j], value), [0, 0, 0]);
-		return { path, value: rotation[i], axis: turned([-right, up, -toward].map((value, j) => value * mirror[j] * way), { rotate: place.rotate, rotateX: 0, rotateY: 0 }) };
+		return { path, value: rotation[i], axis: turned([-right, up, -toward].map((value, j) => value * mirror[j] * way), place) };
 	});
 }
 

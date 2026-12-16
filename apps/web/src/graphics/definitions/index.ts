@@ -7,6 +7,7 @@ import { iconGraphicDefinition } from "./icon";
 import { lineGraphicDefinition, arrowGraphicDefinition, pathGraphicDefinition } from "./strokes";
 import { hitEffectGraphicDefinitions } from "./hit-effects";
 import { handDrawnGraphicDefinitions } from "./hand-drawn";
+import { controllerGraphicDefinition } from "./controller";
 import { camera3dGraphicDefinition, ground3dGraphicDefinition, light3dGraphicDefinition } from "./space3d";
 
 const defaultGraphicDefinitions = [
@@ -23,6 +24,7 @@ const defaultGraphicDefinitions = [
 	camera3dGraphicDefinition,
 	light3dGraphicDefinition,
 	ground3dGraphicDefinition,
+	controllerGraphicDefinition,
 ];
 
 export function registerDefaultGraphics(): void {

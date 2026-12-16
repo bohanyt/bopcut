@@ -142,7 +142,7 @@ function withoutTransformKeys(element: VideoElement): VideoElement["animations"]
 	return Object.keys(kept).length ? (kept as VideoElement["animations"]) : undefined;
 }
 
-function placed(element: VideoElement, frame: ReturnType<typeof framePart>, mask: RectangleMask): VideoElement {
+function placed({ attachedTo: _, ...element }: VideoElement, frame: ReturnType<typeof framePart>, mask: RectangleMask): VideoElement {
 	return {
 		...element,
 		params: {

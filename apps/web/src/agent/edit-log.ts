@@ -18,6 +18,8 @@ export type EditItem = {
 	effects?: readonly Effect[];
 	/** The clip's masks (by reference). */
 	masks?: readonly Mask[];
+	/** The clips it is attached to, by id. */
+	attachedTo?: readonly string[];
 };
 export type EditSnapshot = { projectId: string; items: EditItem[] };
 /** `agentMade`: the item was made by an agent (it has an agentId); every element is logged either way. */
@@ -62,6 +64,7 @@ export function diffEdits(before: EditSnapshot | null, after: EditSnapshot, t = 
 		...(item.caption !== undefined ? { caption: item.caption } : {}),
 		...(item.effects ? { effects: item.effects } : {}),
 		...(item.masks ? { masks: item.masks } : {}),
+		...(item.attachedTo ? { attachedTo: item.attachedTo } : {}),
 	});
 	// An effect that came or went is one line with its settings; one that stayed has a line per setting.
 	const addEffects = (prev: EditItem, item: EditItem, pairs: readonly EffectPair[]) => {
@@ -122,6 +125,7 @@ export function diffEdits(before: EditSnapshot | null, after: EditSnapshot, t = 
 		}
 		for (const key of new Set([...Object.keys(prev.params), ...Object.keys(item.params)])) add(item, "set", key, prev.params[key], item.params[key]);
 		add(item, "set", "caption", prev.caption, item.caption);
+		add(item, "set", "attachedTo", prev.attachedTo, item.attachedTo);
 		const effects = prev.effects || item.effects ? pairNamed(prev.effects ?? [], item.effects ?? []) : [];
 		addEffects(prev, item, effects);
 		const masks = prev.masks || item.masks ? pairNamed(prev.masks ?? [], item.masks ?? []) : [];

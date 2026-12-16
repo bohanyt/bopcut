@@ -30,6 +30,7 @@ const FIELD_NAMES: Record<string, StaticMessageKey> = {
 	track: "draftCard.field.track",
 	name: "draftCard.field.name",
 	caption: "draftCard.field.caption",
+	attachedTo: "draftCard.field.attachedTo",
 };
 /** Rows shown per clip; the rest is counted. */
 const ROWS_SHOWN = 6;

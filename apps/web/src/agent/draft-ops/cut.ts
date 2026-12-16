@@ -36,7 +36,7 @@ export function cutOp(ctx: DraftContext, op: OpOf<"cut">, result: any): void {
 		for (const element of out.trimmed) assertNotStale({ base, now, sceneId: rootSceneId, element, fields: "all", scenes: ctx.list });
 		// A transition goes with the clip it leads into, here and not only at the end of the draft: a
 		// transition added earlier in the same draft follows its clip too.
-		const followed = followClipLinks({ before: { ...tracks }, after: out.tracks });
+		const followed = followClipLinks({ before: { ...tracks }, after: out.tracks, space: ctx.sceneOf(rootSceneId).space === "3d" });
 		tracks.overlay = followed.overlay;
 		tracks.main = followed.main;
 		tracks.audio = followed.audio;

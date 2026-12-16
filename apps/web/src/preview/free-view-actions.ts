@@ -42,7 +42,7 @@ function pointsOf(object: SceneObject, canvas: Sight["canvas"], time: number): V
 	const room = canvas.height / 4;
 	const around = (at: Vec) => [[room, 0, 0], [0, room, 0], [0, 0, room]].flatMap((way) => [along(at, way, 1), along(at, way, -1)]);
 	if (object.kind === "camera") {
-		const { eye, corners } = cameraShape({ camera: cameraOf(object.element, time), canvas });
+		const { eye, corners } = cameraShape({ camera: cameraOf(object, time), canvas });
 		return [...around(eye), ...corners];
 	}
 	const aim = aimOf(object, time);
@@ -77,11 +77,12 @@ export function giveCameraFreeView(editor: EditorCore): void {
 			toastLockedClips(1);
 			return;
 		}
-		const rotate = scene.objects.find(({ elementId }) => elementId === ref.elementId)?.place.rotate ?? 0;
-		const before = viewValues(cameraOf(looking.element, time), rotate);
+		const object = scene.objects.find(({ elementId }) => elementId === ref.elementId);
+		const rotate = object?.place.rotate ?? 0;
+		const before = viewValues(cameraOf(object ?? looking, time), rotate);
 		const values = viewValues(view, rotate);
 		for (const turn of ["params.cameraOrbit", "params.cameraRoll"]) values[turn] = nearestTurn(values[turn], before[turn]);
-		const target = captureGestureTarget({ element: looking.element, timelineTime: time, values: before });
+		const target = captureGestureTarget({ element: looking.element, timelineTime: time, values: before, tracks, space: true });
 		editor.timeline.previewElements({ updates: [{ ...ref, updates: buildTransformGesturePatch({ target, values }) }], replace: true });
 		editor.timeline.commitPreview();
 	} else {

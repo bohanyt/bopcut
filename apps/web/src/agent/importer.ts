@@ -18,6 +18,7 @@ import { type AgentAsset, type AgentElement, type AgentTrackType, type LoadedMed
 import { FONT_WAIT_MS, loadFonts } from "@/fonts/google-fonts";
 import { waitAtMost, waitWithAbort } from "@/utils/abort";
 import { prepareBundleAsset } from "./asset-loading";
+import { attachAgentClips } from "./attach";
 import { type BuildContext, applyAgentKeyframes, buildAgentCompound, walkAgentElements } from "./compound-content";
 import { loadTextPresets } from "@/text/presets";
 import { checkAgentCaption, resolveCaptionPreset } from "./captions";
@@ -65,11 +66,11 @@ export function checkBundleAssetKeys(bundle: Pick<Bundle, "assets">): void {
 /** Root tracks and nested compound scenes of a bundle (pure, given its loaded media). */
 export function buildBundleScenes({ bundle, media, sceneId }: { bundle: Bundle; media: Map<string, LoadedMedia>; sceneId: string }): { tracks: SceneTracks; scenes: TScene[] } {
 	const ctx: BuildContext = {
-		canvas: { width: bundle.width, height: bundle.height }, keyframes: [], created: [], existing: [],
+		canvas: { width: bundle.width, height: bundle.height }, keyframes: [], created: [], existing: [], attachments: [],
 		mediaFor: (e) => (typeof e.asset === "string" ? media.get(e.asset) : undefined),
 	};
 	const build = (e: AgentElement, trackId: string, allowed: "video" | "audio" | null, trackType: AgentTrackType) => {
-		if (!e.compound) return buildAgentElement({ e, media: ctx.mediaFor(e), trackId, sceneId, canvas: ctx.canvas, keyframes: ctx.keyframes, trackType });
+		if (!e.compound) return buildAgentElement({ e, media: ctx.mediaFor(e), trackId, sceneId, canvas: ctx.canvas, keyframes: ctx.keyframes, trackType, attachments: ctx.attachments });
 		if (!allowed) throw new Error(`compound clip ${e.name} must be on the main, a video overlay, or the audio track`);
 		return buildAgentCompound({ e, hostSceneId: sceneId, ctx });
 	};
@@ -88,7 +89,8 @@ export function buildBundleScenes({ bundle, media, sceneId }: { bundle: Bundle; 
 	};
 	const scenes = applyAgentKeyframes({ scenes: ctx.created, keyframes: ctx.keyframes, defaultSceneId: sceneId });
 	const [host] = applyAgentKeyframes({ scenes: [{ id: sceneId, tracks } as TScene], keyframes: ctx.keyframes, defaultSceneId: sceneId });
-	return { tracks: host.tracks, scenes };
+	const [{ tracks: attached }, ...nested] = attachAgentClips([host, ...scenes], ctx.attachments);
+	return { tracks: attached, scenes: nested };
 }
 
 /** The project exists either way: if the record fails, the home page only keeps offering the bundle. */

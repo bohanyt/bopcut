@@ -1,6 +1,7 @@
 import type { Bookmark, SceneTracks, TScene } from "@/timeline";
 import type { MediaAsset } from "@/media/types";
 import { getVisibleElementsWithBounds, type ElementBounds } from "@/preview/element-bounds";
+import { isController } from "@/attach/controller";
 import { getMaskDefinition } from "@/masks";
 import { maskAt } from "@/masks/at-time";
 import { maskInElementSpace } from "@/masks/canvas-lock";
@@ -25,7 +26,7 @@ export function elementsInNoteBox(box: BookmarkBox, time: number, tracks: SceneT
 	const target = { cx: (box.x + box.width / 2) * width, cy: (box.y + box.height / 2) * height, width: box.width * width, height: box.height * height };
 	return getVisibleElementsWithBounds({ tracks, currentTime: time, canvasSize, mediaAssets, includeCompound: true })
 		.reverse().filter(({ bounds, element }) => {
-			if (!rectanglesOverlap(bounds, target)) return false;
+			if (isController(element) || !rectanglesOverlap(bounds, target)) return false;
 			const localTime = getElementLocalTime({ timelineTime: time, elementStartTime: element.startTime, elementDuration: element.duration });
 			const opacity = resolveOpacityAtTime({ baseOpacity: readOpacityFromParams({ params: element.params }), animations: element.animations, localTime });
 			if (opacity <= 0 || presetLayerAt(readPresetSettings(element.params), localTime, element.duration, height).opacity <= 0) return false;

@@ -14,6 +14,8 @@ import { TICKS_PER_SECOND } from "@/wasm";
 import { getGraphicDefinition } from "@/graphics";
 import { isCompoundElement, relocateVisualCompounds, sceneHasVisualContent, syncCompoundDurations } from "@/timeline/compound";
 import { applyRippleAdjustments, computeRippleAdjustments } from "@/ripple";
+import { hasPlace } from "@/attach/links";
+import { type AgentAttachTo, attachAgentClips, parseAttachTo } from "./attach";
 import { followClipLinks } from "@/timeline/caption-link";
 import type { FrameRate } from "opencut-wasm";
 import { noteId } from "./notes";
@@ -78,6 +80,8 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[]; force?: bo
 		name?: string;
 		/** Compound clips: its content becomes a 3D scene ("3d") or flat layers again ("flat"). */
 		space?: AgentSpace;
+		/** The clip of the same timeline it follows from now on; null lets it go. It stays where it is seen at `at` (see agent/attach). */
+		attachTo?: AgentAttachTo;
 	}
 	| { op: "delete"; match: AgentMatch }
 	/** Deletes the matched element and puts `element` in its place, as one op (all or nothing). */
@@ -139,7 +143,7 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[]; force?: bo
 	/** In and out animation presets on the matched clip (see agent/animate). */
 	| { op: "animate"; match: AgentMatch; in?: AgentAnimateSide; out?: AgentAnimateSide }
 	| ({ op: "compound"; track?: DraftTrackRef; agent_id?: string; name: string; start: number; duration?: number; trimStart?: number }
-		& Pick<AgentElement, "params" | "keyframes" | "masks" | "group"> & NonNullable<AgentElement["compound"]>));
+		& Pick<AgentElement, "params" | "keyframes" | "masks" | "group" | "attachTo"> & NonNullable<AgentElement["compound"]>));
 export { TRANSITION_TYPES, type TransitionType };
 /** `atomic: true`: if any op fails, the draft changes nothing. */
 /** `sceneId`: the Mix (user scene) whose timeline the draft edits, instead of the one open in the editor. */
@@ -168,7 +172,7 @@ type SetOp = Extract<DraftOp, { op: "set" }>;
 const SET_FIELDS: Record<keyof SetOp, true> = {
 	op: true, match: true, onConflict: true, take: true, force: true, start: true, duration: true, trimStart: true, name: true, params: true, caption: true,
 	keyframes: true, keyframesMode: true, speed: true, maintainPitch: true, muteRamp: true, masks: true, effects: true, effectsMode: true, cut: true, startAtWord: true, endAfterWord: true,
-	space: true,
+	space: true, attachTo: true,
 };
 /** What to send instead, for snapshot fields that a `set` does not change. */
 const SET_INSTEAD: Record<string, string> = {
@@ -438,7 +442,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				startReleased: operation.keep ? (id) => !!released.get(id)?.has("start") || operation.releases.some((release) => release.id === id && release.fields.has("start")) : undefined });
 		}
 		// Transition parts and captions follow the clips they belong to (deleted, trimmed or moved with them).
-		next = followClipLinks({ before: scene.tracks, after: next });
+		next = followClipLinks({ before: scene.tracks, after: next, space: scene.space === "3d" });
 		replace({ ...scene, tracks: next, updatedAt: new Date() });
 		return out;
 	};
@@ -507,7 +511,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 			if (!voice || (voice.type !== "audio" && voice.type !== "video")) throw new Error(`captionOf: no audio or video clip ${element.captionOf} on this timeline (${addTag})`);
 			voiceId = voice.id;
 		}
-		const ctx: BuildContext = { canvas, keyframes: [], mediaFor, existing: list, created: [] };
+		const ctx: BuildContext = { canvas, keyframes: [], mediaFor, existing: list, created: [], attachments: [] };
 		// Placed as usual first (defaults, track, place), then its cuts move out of words.
 		const placed = editTracks(sceneId, (tracks) => placeAgentElement({
 			tracks, sceneId, e: element, ref: track, ctx,
@@ -524,11 +528,12 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 		placedElement(sceneId, track.name, placed, ctx, result);
 	};
 	/**
-	 * Keyframes, nested scenes, selection, and result addresses of an element just placed. A key the
+	 * Keyframes, nested scenes, what it is attached to, selection, and result addresses of an element just placed. A key the
 	 * element cannot take fails the op, as it does for `set`.
 	 */
 	const placedElement = (sceneId: string, trackName: string, placed: { element: any }, ctx: BuildContext, result: any) => {
 		list = applyAgentKeyframes({ scenes: [...list, ...ctx.created], keyframes: ctx.keyframes, defaultSceneId: sceneId, strict: true });
+		list = attachAgentClips(list, ctx.attachments);
 		touched.push({ sceneId, elementId: placed.element.id });
 		result.track = trackName;
 		address(result, "element", sceneId, placed.element.id);
@@ -593,10 +598,10 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				add(op.track, op.element, result);
 				return;
 			case "compound": {
-				const { op: _op, track, agent_id, name, start, duration, trimStart, params, keyframes, masks, group, space, main, overlay, audio, elements } = op;
+				const { op: _op, track, agent_id, name, start, duration, trimStart, params, keyframes, masks, group, attachTo, space, main, overlay, audio, elements } = op;
 				checkAgentDuration({ agent_id, name, duration });
 				result.agentId = agent_id;
-				add(track ?? { name: "Compound clips" }, { agent_id, name, start, duration: duration as number, trimStart, params, keyframes, masks, group, compound: { space, main, overlay, audio, elements }, ...("effects" in op ? { effects: op.effects as AgentEffect[] } : {}) }, result);
+				add(track ?? { name: "Compound clips" }, { agent_id, name, start, duration: duration as number, trimStart, params, keyframes, masks, group, attachTo, compound: { space, main, overlay, audio, elements }, ...("effects" in op ? { effects: op.effects as AgentEffect[] } : {}) }, result);
 				finish.push(() => { result.compound = result.element; });
 				return;
 			}
@@ -618,6 +623,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 					: buildAgentMasks({ ...target, masks: op.masks }, hit.element, maskedSize(hit.element, canvas, typeof mediaSize === "string" ? sizeOf?.(mediaSize) : undefined));
 				if (op.name !== undefined && (typeof op.name !== "string" || !op.name.trim())) throw new Error(`set: name must be text that is not empty (${hit.element.agentId ?? hit.element.name})`);
 				const space = op.space === undefined ? undefined : { is: agentSpace(op.space, hit.element.agentId ?? hit.element.name) };
+				if (op.attachTo !== undefined) parseAttachTo(op.attachTo, hit.element.agentId ?? hit.element.name);
 				if (space && !isCompoundElement(hit.element)) throw new Error(`set: space is for compound clips (${hit.element.agentId ?? hit.element.name})`);
 				checkDraftStart({ ...target, start: op.start });
 				checkAgentTrim({ ...target, trimStart: op.trimStart });
@@ -635,7 +641,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				}
 				const fields = touchedFields(op);
 				const checked = keep && hit.element.agentId
-					? fields.filter((field) => field === "masks" || field === "effects" || field === "name" || (field.startsWith("params.") && (hit.element.type === "effect" || !isHumanFieldPath(field))))
+					? fields.filter((field) => field === "masks" || field === "effects" || field === "name" || field === "attachTo" || (field.startsWith("params.") && (hit.element.type === "effect" || !isHumanFieldPath(field))))
 					: fields;
 				if (checked.length || !keep || !hit.element.agentId) assertNotStale({ base, now, sceneId: hit.sceneId, element: hit.element, fields: checked, scenes: list });
 				if (space && isCompoundElement(hit.element)) {
@@ -777,6 +783,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 					if (keep && equalHumanValue(el, merged)) return false;
 					track.elements[hit.index] = merged;
 				});
+				if (op.attachTo !== undefined) list = attachAgentClips(list, [{ sceneId: hit.sceneId, elementId: hit.element.id, attachTo: op.attachTo, label: hit.element.agentId ?? hit.element.name }]);
 				touched.push({ sceneId: hit.sceneId, elementId: hit.element.id });
 				address(result, "element", hit.sceneId, hit.element.id);
 				return;
@@ -866,7 +873,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				result.agentId = element.agent_id;
 				const ref = keptTrack ? { name: hit.track.name, id: hit.track.id, type: hit.track.type } : op.track ?? { name: hit.track.name, id: hit.track.id };
 				// Media were loaded for the element as given; `element` is a new object built from it.
-				const ctx: BuildContext = { canvas, keyframes: [], mediaFor: (e) => mediaFor(e === element ? given as AgentElement : e), existing: list, created: [] };
+				const ctx: BuildContext = { canvas, keyframes: [], mediaFor: (e) => mediaFor(e === element ? given as AgentElement : e), existing: list, created: [], attachments: [] };
 				// One edit: ripple editing sees a replacement, not a removal followed by an insertion.
 				const placed = editTracks(hit.sceneId, (tracks) => {
 					(orderedTracks(tracks).find((t) => t.id === hit.track.id) as any).elements.splice(hit.index, 1);
@@ -885,6 +892,13 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 					} : undefined });
 				});
 				result.replaced = { sceneId: hit.sceneId, id: old.id };
+				// What the old one was attached to, the new one is, unless it says otherwise.
+				const { attachedTo } = old;
+				if (attachedTo && given.attachTo === undefined) editTracks(hit.sceneId, (tracks) => {
+					const { elements } = orderedTracks(tracks).find((track) => track.id === placed.trackId) as { elements: TimelineElement[] };
+					const index = elements.findIndex(({ id }) => id === placed.element.id);
+					if (hasPlace(elements[index])) elements[index] = { ...elements[index], attachedTo };
+				}, { noRipple: true });
 				placedElement(hit.sceneId, ref.name, placed, ctx, result);
 				if (!keep && sameIdentity && old.humanFields?.length) {
 					editTracks(hit.sceneId, (tracks) => {

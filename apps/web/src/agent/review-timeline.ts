@@ -44,6 +44,7 @@ export function reviewSourceCrop(item: Instance, canvas: Canvas, media: ReviewMe
 		return rotate || scaleX !== 1 || scaleY !== 1 || position.x || position.y;
 	})) return null;
 	if ([...chain, element].some((part) => {
+		if (part.attachedTo) return true;
 		const shake = readShakeSettings(part.params);
 		return (shake && (peakShakeIntensity(shake, part.animations) || shake.rotation)) ||
 			Object.keys(part.animations ?? {}).some((key) => key.startsWith("transform")) ||

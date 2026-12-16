@@ -16,6 +16,7 @@ import type {
 	TimelineElement,
 } from "@/timeline";
 import type { MediaAsset } from "@/media/types";
+import { isController } from "@/attach/controller";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
 	TextFontIcon,
@@ -81,6 +82,9 @@ export const TRANSFORM_GROUPS: ParamGroup[] = [
 ];
 /** The same for a clip in a 3D scene: its place there too. */
 export const TRANSFORM_3D_GROUPS: ParamGroup[] = withPlace(TRANSFORM_GROUPS);
+/** A controller shows nothing: only what moves the clips attached to it. */
+const CONTROLLER_GROUPS: ParamGroup[] = [{ rows: TRANSFORM_GROUPS[0].rows.filter((row) => row !== "opacity" && row !== "blendMode") }];
+const CONTROLLER_3D_GROUPS: ParamGroup[] = [{ rows: withPlace(CONTROLLER_GROUPS)[0].rows.filter((row) => row !== "transform.faceCamera") }];
 // The 3D tab: the model's look and turn, then the camera and the light, each a section that folds.
 export const MODEL3D_GROUPS: ParamGroup[] = [
 	{
@@ -211,9 +215,11 @@ export type ElementPropertiesConfig = {
 function buildTransformTab({
 	element,
 	stands,
+	groups = stands ? TRANSFORM_3D_GROUPS : TRANSFORM_GROUPS,
 }: {
 	element: VisualElement | CompoundElement;
 	stands?: Stands;
+	groups?: ParamGroup[];
 }): PropertiesTabDef {
 	return {
 		id: "transform",
@@ -223,8 +229,8 @@ function buildTransformTab({
 			<ElementParamsTab
 				element={element}
 				trackId={trackId}
-				groups={stands ? TRANSFORM_3D_GROUPS : TRANSFORM_GROUPS}
-				extraParams={stands && placeParams(stands, element.params)}
+				groups={groups}
+				extraParams={stands && placeParams(stands, element.params, element.animations)}
 				sectionKey="transform"
 			/>
 		),
@@ -566,6 +572,10 @@ function getGraphicConfig({
 	in3dScene?: boolean;
 }): ElementPropertiesConfig {
 	if (isSceneClip(element)) return getSceneClipConfig({ element, in3dScene });
+	if (isController(element)) {
+		const groups = in3dScene ? CONTROLLER_3D_GROUPS : CONTROLLER_GROUPS;
+		return { defaultTab: "transform", tabs: [buildTransformTab({ element, stands: in3dScene ? "flat" : undefined, groups })] };
+	}
 	return {
 		defaultTab: "graphic",
 		tabs: [

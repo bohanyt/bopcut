@@ -11,6 +11,7 @@ import type { Command } from "@/commands/base-command";
 import type {
 	CreateTimelineElement,
 	ElementRef,
+	TimelineElement,
 	TScene,
 	TrackType,
 } from "@/timeline";
@@ -25,6 +26,8 @@ export interface ElementClipboardItem {
 	element: CreateTimelineElement;
 	/** The copied element's id: a transition part copied with its clip leads into the clip's pasted copy. */
 	copiedId?: string;
+	/** For a clip attached to one that was not copied with it: its settings where that is not there to follow. */
+	free?: Pick<TimelineElement, "params" | "animations">;
 }
 
 export interface KeyframeClipboardCurvePatch {

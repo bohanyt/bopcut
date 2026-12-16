@@ -4,6 +4,7 @@
 // a 3D scene whose clips lie flat where its camera saw them.
 import { resolveAnimationPathValueAtTime } from "@/animation";
 import { buildGraphicParamPath } from "@/animation/graphic-param-channel";
+import { letGo } from "@/attach/links";
 import { shiftAnimationTimes } from "@/animation/keyframes";
 import type { ChannelData, ElementAnimations } from "@/animation/types";
 import { modelParamsAt } from "@/model3d/params-at-time";
@@ -295,10 +296,17 @@ const modelsOnly = (isModel: SceneOptions["isModel"]) => (clip: TimelineElement)
  * The scene with its clips standing in one 3D space. Without a 3D model that shows it gets the light of its first
  * text in 3D; without that too, only a camera. One that has a camera, a light or a ground already was a 3D scene before, and is that again.
  */
-export function into3dScene(scene: TScene, { canvas, isModel, groundUnder, names }: SceneOptions): TScene {
+export function into3dScene(given: TScene, options: SceneOptions): TScene {
+	const clips = [...given.tracks.overlay, given.tracks.main].flatMap((track): TimelineElement[] => track.elements);
+	if (clips.some(isSceneClip)) return { ...given, space: "3d" };
+	const modelOf = modelsOnly(options.isModel);
+	// With something solid in it, clips go to other places and sizes to look the same: each by itself.
+	return standing(clips.some((clip) => modelOf(clip) || is3dText(clip)) ? { ...given, tracks: letGo({ tracks: given.tracks }) } : given, options);
+}
+
+function standing(scene: TScene, { canvas, isModel, groundUnder, names }: SceneOptions): TScene {
 	const { overlay, main } = scene.tracks;
 	const tracks: TimelineTrack[] = [...overlay, main];
-	if (tracks.some((track) => (track.elements as TimelineElement[]).some(isSceneClip))) return { ...scene, space: "3d" };
 	const modelOf = modelsOnly(isModel);
 	const shown = tracks.map((track) => ("hidden" in track && track.hidden ? [] : (track.elements as TimelineElement[]).filter((clip): clip is ModelClip => modelOf(clip) && !clip.hidden)));
 	const models = shown.flat();
@@ -341,7 +349,8 @@ export function into3dScene(scene: TScene, { canvas, isModel, groundUnder, names
  * The scene as flat layers again, each clip where the camera saw it when the clip started; the camera, the
  * lights and the ground go. A 3D model is seen by its own camera and light again.
  */
-export function outOf3dScene(scene: TScene, { canvas, isModel }: Pick<SceneOptions, "canvas" | "isModel">): TScene {
+export function outOf3dScene(given: TScene, { canvas, isModel }: Pick<SceneOptions, "canvas" | "isModel">): TScene {
+	const scene = { ...given, tracks: letGo({ tracks: given.tracks, space: true }) };
 	const modelOf = modelsOnly(isModel);
 	const flattened = <T extends TimelineTrack>(track: T): T => ({ ...track, elements: (track.elements as TimelineElement[]).flatMap((clip): TimelineElement[] => {
 		if (clip.type === "effect" || clip.type === "audio") return [clip];

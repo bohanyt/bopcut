@@ -1,6 +1,8 @@
 // What the editor offers for 3D scenes: which clips can be put in one, and where a camera, a light or a
 // ground added by hand starts (pure).
-import { resolveAnimationPathValueAtTime, resolveGraphicParamsAtTime } from "@/animation";
+import { resolveGraphicParamsAtTime } from "@/animation";
+import { isController } from "@/attach/controller";
+import { carried, elementsById, type Follow, followOf, ownPoseAt } from "@/attach/follow";
 import type { ParamValue, ParamValues } from "@/params";
 import { CAMERA_3D_ID, CAMERA_3D_PARAMS } from "@/space3d/camera";
 import { GROUND_3D_ID, LIGHT_3D_ID } from "@/space3d/lights";
@@ -19,7 +21,7 @@ export const is3dScene = (scene: TScene | null | undefined): boolean => scene?.s
 export function canPutIn3dScene({ scenes, open, elements }: { scenes: TScene[]; open: TScene | null; elements: readonly TimelineElement[] }): boolean {
 	if (!open || is3dScene(open)) return false;
 	const shown = elements.filter((element) => {
-		if (element.type === "audio" || element.type === "effect" || isTransitionPart(element) || isSceneClip(element)) return false;
+		if (element.type === "audio" || element.type === "effect" || isTransitionPart(element) || isSceneClip(element) || isController(element)) return false;
 		return !isCompoundElement(element) || sceneHasVisualContent({ scenes, sceneId: element.sceneId });
 	});
 	const [only] = shown;
@@ -46,17 +48,17 @@ const rounded = (value: ParamValue) => (typeof value === "number" ? Math.round(v
 export function viewAt(scene: Pick<TScene, "tracks">, time: number): ParamValues {
 	const camera = sceneClipsOf(scene, CAMERA_3D_ID)
 		.find(({ element, shown }) => shown && time >= element.startTime && time < element.startTime + element.duration)?.element;
-	if (!camera) return {};
+	return camera ? cameraViewAt(camera, followOf(camera, () => elementsById(scene.tracks)), time) : {};
+}
+
+/** One camera's view at a moment, carried by what it is attached to: that moves the point it looks at and rolls it. */
+export function cameraViewAt(camera: GraphicElement, follow: Follow | undefined, time: number): ParamValues {
 	const { params, animations } = camera;
 	const localTime = time - camera.startTime;
-	const numberAt = (propertyPath: string) => {
-		const value = params[propertyPath];
-		return resolveAnimationPathValueAtTime({ animations, propertyPath, localTime, fallbackValue: typeof value === "number" ? value : 0 });
-	};
 	const seen = resolveGraphicParamsAtTime({ params, definitions: CAMERA_3D_PARAMS, animations, localTime });
-	for (const key of LOOKS_AT) seen[key] = numberAt(key);
+	const { x, y, z, rotate: turn } = carried({ ...ownPoseAt(camera, localTime), rotateX: 0, rotateY: 0 }, follow, time, true);
+	for (const [i, key] of LOOKS_AT.entries()) seen[key] = [x, y, z][i];
 	// The clip's own turn rolls the picture too.
-	const turn = numberAt("transform.rotate");
 	if (turn) seen.cameraRoll = Number(seen.cameraRoll ?? 0) + turn;
 	return Object.fromEntries([...CAMERA_3D_PARAMS.map(({ key }) => key), ...LOOKS_AT].flatMap((key) => (key in seen ? [[key, rounded(seen[key])]] : [])));
 }

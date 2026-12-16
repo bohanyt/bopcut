@@ -222,7 +222,7 @@ function Handles({ scene, view, room, sizes, drag, onFrame }: { scene: OpenScene
 		<div className="pointer-events-none absolute inset-0 overflow-hidden">
 			<svg className="pointer-events-none absolute inset-0 size-full" focusable="false" aria-hidden>
 				{isFree && !isHere(eyeOf({ camera: scene.camera, canvas: sight.canvas })) && <CameraShape view={view} camera={scene.camera} selected={!!looking && isSelected(looking)} />}
-				{marked.map((object) => object.kind === "camera" && object !== looking && <CameraShape key={object.elementId} view={view} camera={cameraOf(object.element, time)} selected={isSelected(object)} />)}
+				{marked.map((object) => object.kind === "camera" && object !== looking && <CameraShape key={object.elementId} view={view} camera={cameraOf(object, time)} selected={isSelected(object)} />)}
 				{selected.map((object) => (
 					object.corners.length > 0 ? <g key={object.elementId} data-outline={object.elementId}><Line ends={closed(outline(object))} width={1.25} /></g>
 						: object.kind === "light" ? <LightShape key={object.elementId} view={view} object={object} time={time} aim={aimOf(object, time)} />

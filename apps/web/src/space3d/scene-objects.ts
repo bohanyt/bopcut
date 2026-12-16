@@ -9,13 +9,15 @@ import type { ParamValues } from "@/params";
 import { text3dParams } from "@/params/registry";
 import { getVisibleElementsWithBounds } from "@/preview/element-bounds";
 import type { MediaAsset } from "@/media/types";
+import { isController } from "@/attach/controller";
+import { carryTransform, elementsById, type Follow, followOf } from "@/attach/follow";
 import { buildTransformFromParams } from "@/rendering";
 import { resolveTransformAtTime } from "@/rendering/animation-values";
 import { FONT_SIZE_SCALE_REFERENCE } from "@/text/typography";
 import { textNumber } from "@/text/style";
 import { is3dText } from "@/text3d/params";
 import type { ElementRef, SceneTracks, TextElement, TimelineElement } from "@/timeline";
-import { viewAt } from "@/timeline/scene3d";
+import { cameraViewAt, viewAt } from "@/timeline/scene3d";
 import { CAMERA_3D_ID, type SceneCamera, sceneCamera } from "./camera";
 import { GROUND_3D_ID, LIGHT_3D_ID, LIGHT_3D_PARAMS, sceneLight } from "./lights";
 import { type Place3d, readPlace3d } from "./place";
@@ -27,6 +29,8 @@ const RADIANS = Math.PI / 180;
 
 export type SceneObject = ElementRef & {
 	element: TimelineElement;
+	/** What its clip is attached to. */
+	follow?: Follow;
 	/** A card is any flat clip. A camera's place is the point it looks at; of the ground only its height counts. */
 	kind: "card" | "model" | "camera" | "light" | "ground";
 	/** Its clip's place. */
@@ -65,15 +69,16 @@ function cardAxes({ rotate, rotateX, rotateY, faceCamera }: SceneObject["place"]
 }
 
 /** The camera a 3D scene is seen with at a moment: that of its topmost camera clip, or the starting one. */
-export function sceneCameraAt(tracks: SceneTracks, time: number): SceneCamera {
-	const view = viewAt({ tracks }, time);
+export const sceneCameraAt = (tracks: SceneTracks, time: number): SceneCamera => cameraOfView(viewAt({ tracks }, time));
+
+function cameraOfView(view: ParamValues): SceneCamera {
 	const at = (key: string) => Number(view[key] ?? 0);
 	return sceneCamera(view, { position: { x: at("transform.positionX"), y: at("transform.positionY") }, rotate: 0 }, at("transform.positionZ"));
 }
 
 /** One camera clip's view at a moment, whether or not the scene is seen with it then. */
-export const cameraOf = (element: TimelineElement, time: number): SceneCamera =>
-	sceneCameraAt({ overlay: [{ id: "", name: "", type: "graphic", hidden: false, elements: [element] }] } as unknown as SceneTracks, time);
+export const cameraOf = ({ element, follow }: Pick<SceneObject, "element" | "follow">, time: number): SceneCamera =>
+	cameraOfView(element.type === "graphic" ? cameraViewAt(element, follow, time) : {});
 
 /** A light clip's settings at a moment; null for anything else. */
 export function lightOf({ element, kind, at: [x, y, z] }: SceneObject, time: number): ReturnType<typeof sceneLight> | null {
@@ -95,7 +100,7 @@ export function sceneObjects({ tracks, time, sight, mediaAssets, isModel, modelF
 	modelFrame?: (mediaId: string, params: ParamValues, seconds: number) => ModelFrame | undefined;
 }): SceneObject[] {
 	const { camera, canvas } = sight;
-	const flat = new Map(getVisibleElementsWithBounds({ tracks, currentTime: time, canvasSize: canvas, mediaAssets, includeCompound: true }).map(({ elementId, bounds }) => [elementId, bounds]));
+	const flat = new Map(getVisibleElementsWithBounds({ tracks, currentTime: time, canvasSize: canvas, mediaAssets, includeCompound: true, space: true }).map(({ elementId, bounds }) => [elementId, bounds]));
 	return [tracks.main, ...[...tracks.overlay].reverse()].flatMap((track) => ("hidden" in track && track.hidden ? [] : (track.elements as TimelineElement[]).flatMap((element): SceneObject[] => {
 		if (element.type === "audio" || element.type === "effect" || ("hidden" in element && element.hidden)) return [];
 		if (time < element.startTime || time >= element.startTime + element.duration) return [];
@@ -104,10 +109,17 @@ export function sceneObjects({ tracks, time, sight, mediaAssets, isModel, modelF
 		if (!bounds && kind === "card") return [];
 		const { params, animations } = element;
 		const localTime = time - element.startTime;
-		const { position, rotate, scaleX, scaleY } = resolveTransformAtTime({ baseTransform: buildTransformFromParams({ params }), animations, localTime });
-		const place = { ...place3dAt(readPlace3d(params), animations, localTime), rotate };
+		const follow = followOf(element, () => elementsById(tracks));
+		const own = place3dAt(readPlace3d(params), animations, localTime);
+		const shown = carryTransform({
+			transform: resolveTransformAtTime({ baseTransform: buildTransformFromParams({ params }), animations, localTime }),
+			// A camera, a light and the ground have no turn to the side and back; only a card can face the camera.
+			place: kind === "card" ? own : { ...own, faceCamera: false, ...(kind !== "model" && { rotateX: 0, rotateY: 0 }) }, follow, time,
+		});
+		const { position, rotate, scaleX, scaleY } = shown.transform;
+		const place = { ...shown.place, rotate };
 		const at = [position.x, position.y, place.z];
-		const axes = cardAxes(kind === "card" ? place : { ...place, rotateX: 0, rotateY: 0, faceCamera: false }, camera);
+		const axes = cardAxes(kind === "card" || kind === "model" ? place : { ...place, rotateX: 0, rotateY: 0 }, camera);
 		const corner = (x: number, y: number, z = 0) => along(along(along(at, axes.right, x), axes.down, y), axes.toward, z);
 		/** Around the letters of text in 3D, which its own settings turn and scale where it stands. */
 		const solidCorners = (text: TextElement, around: number[][]) => {
@@ -120,7 +132,7 @@ export function sceneObjects({ tracks, time, sight, mediaAssets, isModel, modelF
 				return [a * scale * scaleX, -b * scale * scaleY, c * scale * deep];
 			}));
 		};
-		const object: SceneObject = { trackId: track.id, elementId: element.id, element, kind, at, pivot: at, axes, place, scale: { x: scaleX, y: scaleY }, sizes: [], corners: [] };
+		const object: SceneObject = { trackId: track.id, elementId: element.id, element, ...(follow && { follow }), kind, at, pivot: at, axes, place, scale: { x: scaleX, y: scaleY }, sizes: [], corners: [] };
 		if (kind === "card" || kind === "model") object.sizes = [{ path: "transform.scaleX", value: scaleX }, { path: "transform.scaleY", value: scaleY }];
 		if (kind === "card" && bounds) {
 			// The flat canvas turns the middle of its picture about its position: text is not in the middle of its own.
@@ -185,6 +197,8 @@ const inside = (outline: readonly Point[], point: Point): boolean =>
 export function objectsAt(sight: Sight, objects: readonly SceneObject[], point: Point, hitModel?: (object: SceneObject, ray: { from: Vec; toward: Vec }) => number | null | undefined): SceneObject[] {
 	const ray = rayAt(sight, point);
 	return objects.flatMap((object, order) => {
+		// A controller shows nothing: a click goes to what is behind it.
+		if (isController(object.element)) return [];
 		if (object.kind === "card" && object.corners.length === 4) {
 			const [corner, right, , down] = object.corners;
 			const far = meets(ray, corner, object.axes.toward);

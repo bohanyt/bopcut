@@ -33,8 +33,6 @@ export type SpaceCardObject = Placed & {
 };
 export type SpaceModelObject = Placed & {
 	kind: "model";
-	/** Turned with its place as a flat card is (text in 3D); a model from a file is turned by its own settings alone. */
-	turns?: boolean;
 	id: string;
 	model: PreparedModel;
 	state: Model3dState;
@@ -112,9 +110,9 @@ function setPlace(object: THREE.Object3D, place: SpacePlace, unit: number, camer
 }
 
 /** A posed model where its clip is in the scene, as large as that makes it. */
-export function standModel(posed: THREE.Object3D, { state, place, turns, scale: { x, y } }: Pick<SpaceModelObject, "state" | "place" | "turns" | "scale">, canvas: SpaceScene["canvas"], camera: THREE.Camera): THREE.Group {
+export function standModel(posed: THREE.Object3D, { state, place, scale: { x, y } }: Pick<SpaceModelObject, "state" | "place" | "scale">, canvas: SpaceScene["canvas"], camera: THREE.Camera): THREE.Group {
 	const holder = new THREE.Group();
-	setPlace(holder, turns ? place : { ...place, rotateX: 0, rotateY: 0, faceCamera: false }, unitsPerPixel(canvas.height), camera);
+	setPlace(holder, place, unitsPerPixel(canvas.height), camera);
 	const size = state.placement === "fit" ? fittedModelScale(canvas) : 1;
 	holder.scale.set(x * size, y * size, Math.sqrt(Math.abs(x * y)) * size);
 	holder.add(posed);

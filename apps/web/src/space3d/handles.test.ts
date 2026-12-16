@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { Canvas, GlobalFonts } from "@napi-rs/canvas";
 import { Euler, Group, Matrix4, Quaternion, Vector3 } from "three";
 import { upsertPathKeyframe } from "@/animation/keyframes";
+import { CONTROLLER_ID } from "@/attach/controller";
 import { registerDefaultGraphics } from "@/graphics/definitions";
 import { orbitCamera } from "@/model3d/render";
 import { standModel } from "@/model3d/space";
@@ -119,6 +120,8 @@ describe("what stands in the scene", () => {
 		expect(at(middle, () => 10)).toEqual(["robot", "near", "far"]);
 		expect(at({ x: middle.x + 200, y: middle.y })).toEqual(["robot", "far"]);
 		expect(at({ x: 5, y: 5 })).toEqual([]);
+		// A controller in front of them all shows nothing.
+		expect(objectsAt(sight, objects(sight, clip("ctrl", { "transform.positionZ": 400 }, { definitionId: CONTROLLER_ID }), clip("far")), middle).map(({ elementId }) => elementId)).toEqual(["far"]);
 	});
 
 	test("text in 3D has a box around its letters, thick and turned as they are drawn, and is picked anywhere in it", () => {
@@ -134,7 +137,7 @@ describe("what stands in the scene", () => {
 			const posed = new Group();
 			posed.rotation.set(radians(25), radians(-40), radians(15));
 			posed.scale.setScalar(1.2);
-			const holder = standModel(posed, { state: model3dState({ modelPlacement: "file" }), turns: true, place: { ...solid.place, x: 100, y: -50, z: 80 }, scale: solid.scale }, canvas, orbitCamera({ orbit: 0, elevation: 0, roll: 0, distance: 3.5, fov: 45, target: [0, 0, 0] }, 1));
+			const holder = standModel(posed, { state: model3dState({ modelPlacement: "file" }), place: { ...solid.place, x: 100, y: -50, z: 80 }, scale: solid.scale }, canvas, orbitCamera({ orbit: 0, elevation: 0, roll: 0, distance: 3.5, fov: 45, target: [0, 0, 0] }, 1));
 			holder.updateMatrixWorld(true);
 			const back = new Matrix4().compose(new Vector3(100 * pixel, 50 * pixel, 80 * pixel), holder.quaternion, new Vector3(1.5, 2, Math.sqrt(3))).invert();
 			for (const [i, corner] of solid.corners.entries()) {
@@ -381,7 +384,7 @@ describe("the free view's own moves", () => {
 
 	test("a camera and a light are read by themselves", () => {
 		const cam = clip("cam", { cameraOrbit: 30 }, { definitionId: CAMERA_3D_ID });
-		expect(cameraOf(cam, t(1)).orbit).toBeCloseTo(radians(30), 6);
+		expect(cameraOf({ element: cam }, t(1)).orbit).toBeCloseTo(radians(30), 6);
 		const [light] = objects(look(), clip("lamp", { lightKind: "spot", lightTargetX: 40 }, { definitionId: LIGHT_3D_ID }));
 		expect(lightOf(light, t(1))).toMatchObject({ kind: "spot", target: { x: 40 } });
 		expect(lightOf({ ...light, kind: "card" }, t(1))).toBeNull();

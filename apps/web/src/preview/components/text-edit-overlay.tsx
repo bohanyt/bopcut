@@ -9,8 +9,7 @@ import { DEFAULTS } from "@/timeline/defaults";
 import {
 	getElementLocalTime,
 } from "@/animation";
-import { resolveTransformAtTime } from "@/rendering/animation-values";
-import { buildTransformFromParams } from "@/rendering";
+import { shownTransform } from "@/preview/element-bounds";
 import { resolveTextLayout } from "@/text/primitives";
 import { is3dText } from "@/text3d/params";
 import {
@@ -60,8 +59,9 @@ export function TextEditOverlay({
 	const { t } = useI18n();
 	const canvasSize = useEditor((editor) => editor.project.getCanvasSize());
 	const currentTime = useEditor((editor) =>
-		element.animations ? editor.playback.getCurrentTime() : element.startTime,
+		element.animations || element.attachedTo ? editor.playback.getCurrentTime() : element.startTime,
 	);
+	const tracks = useEditor((editor) => (element.attachedTo ? editor.scenes.getActiveScene().tracks : undefined));
 	const viewport = usePreviewViewport();
 	const divRef = useRef<HTMLDivElement>(null);
 
@@ -101,11 +101,7 @@ export function TextEditOverlay({
 		elementStartTime: element.startTime,
 		elementDuration: element.duration,
 	});
-	const transform = resolveTransformAtTime({
-		baseTransform: buildTransformFromParams({ params: element.params }),
-		animations: element.animations,
-		localTime,
-	});
+	const transform = shownTransform({ element, localTime, tracks });
 
 	const { x: posX, y: posY } = viewport.positionToOverlay({
 		positionX: transform.position.x,

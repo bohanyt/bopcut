@@ -7,8 +7,12 @@ import { textBox } from "@/text/text-box";
 import {
 	getElementLocalTime,
 } from "@/animation";
+import { CONTROLLER_PART, isController } from "@/attach/controller";
+import { carryTransform, elementsById, followOf } from "@/attach/follow";
 import { resolveTransformAtTime } from "@/rendering/animation-values";
-import { buildTransformFromParams } from "@/rendering";
+import { buildTransformFromParams, type Transform } from "@/rendering";
+import { readPlace3d } from "@/space3d/place";
+import { place3dAt } from "@/space3d/place-at-time";
 import { isSceneClip } from "@/space3d/scene-roles";
 import { partsHiddenWithTheirClip } from "@/timeline/transition-link";
 
@@ -71,6 +75,18 @@ function getVisualElementBounds({
 	};
 }
 
+/** A clip's place, turn and size on the canvas at a moment of it, with what it is attached to. */
+export function shownTransform({ element, localTime, tracks, space = false }: {
+	element: TimelineElement; localTime: number; tracks: SceneTracks | undefined; space?: boolean;
+}): Transform {
+	const transform = resolveTransformAtTime({ baseTransform: buildTransformFromParams({ params: element.params }), animations: element.animations, localTime });
+	if (!tracks || !element.attachedTo) return transform;
+	return carryTransform({
+		transform, place: space ? place3dAt(readPlace3d(element.params), element.animations, localTime) : undefined,
+		follow: followOf(element, () => elementsById(tracks)), time: element.startTime + localTime,
+	}).transform;
+}
+
 /**
  * Bounds policy: bounds reflect base content geometry (text glyphs + background,
  * sticker/image/video content area) and base transform. Post-effect spill (blur,
@@ -84,6 +100,8 @@ export function getElementBounds({
 	localTime,
 	includeCompound,
 	textContext,
+	tracks,
+	space,
 }: {
 	element: TimelineElement;
 	canvasSize: { width: number; height: number };
@@ -91,6 +109,10 @@ export function getElementBounds({
 	localTime: number;
 	includeCompound?: boolean;
 	textContext?: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+	/** The tracks of its scene, for a clip attached to another: without them it is where its own settings put it. */
+	tracks?: SceneTracks;
+	/** In a 3D scene, where what it is attached to can also turn it to the side and back. */
+	space?: boolean;
 }): ElementBounds | null {
 	if (element.type === "audio" || element.type === "effect") return null;
 	if ("hidden" in element && element.hidden) return null;
@@ -98,19 +120,12 @@ export function getElementBounds({
 	if (isSceneClip(element)) return null;
 
 	const { width: canvasWidth, height: canvasHeight } = canvasSize;
+	const transform = shownTransform({ element, localTime, tracks, space });
 
 	if (includeCompound && element.type === "compound") {
-		const transform = resolveTransformAtTime({
-			baseTransform: buildTransformFromParams({ params: element.params }), animations: element.animations, localTime,
-		});
 		return getVisualElementBounds({ canvasWidth, canvasHeight, sourceWidth: canvasWidth, sourceHeight: canvasHeight, transform });
 	}
 	if (element.type === "video" || element.type === "image") {
-		const transform = resolveTransformAtTime({
-			baseTransform: buildTransformFromParams({ params: element.params }),
-			animations: element.animations,
-			localTime,
-		});
 		const sourceWidth = mediaAsset?.width ?? canvasWidth;
 		const sourceHeight = mediaAsset?.height ?? canvasHeight;
 		return getVisualElementBounds({
@@ -123,11 +138,6 @@ export function getElementBounds({
 	}
 
 	if (element.type === "sticker") {
-		const transform = resolveTransformAtTime({
-			baseTransform: buildTransformFromParams({ params: element.params }),
-			animations: element.animations,
-			localTime,
-		});
 		return getVisualElementBounds({
 			canvasWidth,
 			canvasHeight,
@@ -137,12 +147,13 @@ export function getElementBounds({
 		});
 	}
 
+	if (isController(element)) {
+		// It shows nothing: a small square to take hold of.
+		const side = Math.min(canvasWidth, canvasHeight) * CONTROLLER_PART;
+		return { cx: canvasWidth / 2 + transform.position.x, cy: canvasHeight / 2 + transform.position.y, width: side * transform.scaleX, height: side * transform.scaleY, rotation: transform.rotate };
+	}
+
 	if (element.type === "graphic") {
-		const transform = resolveTransformAtTime({
-			baseTransform: buildTransformFromParams({ params: element.params }),
-			animations: element.animations,
-			localTime,
-		});
 		return getVisualElementBounds({
 			canvasWidth,
 			canvasHeight,
@@ -153,11 +164,6 @@ export function getElementBounds({
 	}
 
 	if (element.type === "text") {
-		const transform = resolveTransformAtTime({
-			baseTransform: buildTransformFromParams({ params: element.params }),
-			animations: element.animations,
-			localTime,
-		});
 
 		// The shared measuring context: bounds are read on every playback tick and drag move.
 		const ctx = textContext ?? sharedTextContext();
@@ -250,6 +256,7 @@ export function getVisibleElementsWithBounds({
 	mediaAssets,
 	onlyElements,
 	includeCompound,
+	space,
 }: {
 	tracks: SceneTracks;
 	currentTime: number;
@@ -257,6 +264,8 @@ export function getVisibleElementsWithBounds({
 	mediaAssets: MediaAsset[];
 	onlyElements?: readonly ElementRef[];
 	includeCompound?: boolean;
+	/** In a 3D scene (see getElementBounds). */
+	space?: boolean;
 }): ElementWithBounds[] {
 	const mediaMap = onlyElements ? null : new Map(mediaAssets.map((m) => [m.id, m]));
 	const orderedTracks = [
@@ -309,6 +318,8 @@ export function getVisibleElementsWithBounds({
 				mediaAsset,
 				localTime,
 				includeCompound,
+				tracks,
+				space,
 			});
 			if (bounds) {
 				result.push({

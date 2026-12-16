@@ -10,6 +10,7 @@ import { buildTransformGesturePatch, captureGestureTarget, type GestureTarget } 
 import type { SceneCamera } from "@/space3d/camera";
 import { arrowOf, asideDrag, AXES, type Axis, moveDrag, scaleDrag, sizeFor, turnDrag, turnsOf } from "@/space3d/drags";
 import { aimedAt, cameraShape, orbited, panned, viewValues, zoomedAt } from "@/space3d/free-view";
+import { withoutCarried } from "@/attach/follow";
 import { cameraOf, lightOf, objectsAt, type SceneObject } from "@/space3d/scene-objects";
 import type { Point, Sight, Vec } from "@/space3d/sight";
 import { minus } from "@/space3d/sight";
@@ -58,7 +59,7 @@ export function aimOf(object: SceneObject, time: number): Vec | null {
 export function handlePoint(object: SceneObject, canvas: Sight["canvas"], time: number, aiming: string | null): Vec {
 	if (aiming === object.elementId) return aimOf(object, time) ?? object.pivot;
 	if (object.kind === "ground") return minus(object.pivot, [Math.min(canvas.width, canvas.height) * 0.4, 0, 0]);
-	return object.kind === "camera" ? cameraShape({ camera: cameraOf(object.element, time), canvas }).eye : object.pivot;
+	return object.kind === "camera" ? cameraShape({ camera: cameraOf(object, time), canvas }).eye : object.pivot;
 }
 
 /** Whether a clip has a place of its own: ambient light comes from everywhere. */
@@ -244,7 +245,9 @@ export class Scene3dController {
 	}
 
 	private captured(object: SceneObject, values: Numbers): Moved {
-		return { object, target: captureGestureTarget({ element: object.element as VisualElement, timelineTime: this.deps.scene.getTime(), values }) };
+		return { object, target: captureGestureTarget({
+			element: object.element as VisualElement, timelineTime: this.deps.scene.getTime(), values, tracks: this.deps.scene.getTracks(), space: true,
+		}) };
 	}
 
 	/** Moves these clips together; the first is the one that follows the pointer and catches. */
@@ -259,14 +262,15 @@ export class Scene3dController {
 		const ref = refOf(leader);
 		let patch: (by: Vec, place: Vec) => Change[];
 		if (aiming && leader.kind === "camera") {
-			const camera = cameraOf(leader.element, time);
+			const camera = cameraOf(leader, time);
 			const { target } = this.captured(leader, viewValues(camera, leader.place.rotate));
 			patch = (_, to) => [{ ...ref, updates: buildTransformGesturePatch({ target, values: viewValues(aimedAt({ camera, canvas: sight.canvas }, to), leader.place.rotate) }) }];
 		} else if (aiming) {
 			const { target } = this.captured(leader, numbersAt(AIM, place));
 			patch = (by) => [{ ...ref, updates: buildTransformGesturePatch({ target, values: placed(AIM, place, by) }) }];
 		} else {
-			const all = objects.map((object) => this.captured(object, numbersAt(POSITION, object.at)));
+			// A clip attached to another one of them moves along with that one.
+			const all = withoutCarried(objects, scene.getTracks()).map((object) => this.captured(object, numbersAt(POSITION, object.at)));
 			patch = (by) => all.map(({ object, target }) => ({
 				...refOf(object),
 				// The ground has no sides to move to: it only goes up and down.
