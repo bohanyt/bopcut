@@ -13,7 +13,7 @@ import { drawOutlines } from "./outline";
 import { softenEdges } from "./soft-edge";
 import { applyTextureSampling } from "./pixel-textures";
 import { animationClock, animationTimeAt } from "./animation-time";
-import { addStageLight, drawSky, fillBackground, releaseStage, removeStage, restShape, standingBox, type RestShape } from "./stage";
+import { addStageLight, ambientLight, drawSky, fillBackground, releaseStage, removeStage, restShape, standingBox, type RestShape } from "./stage";
 
 /**
  * A loaded model, ready for either placement. The file's scene (`root`) moves between the two: under
@@ -380,7 +380,7 @@ export async function renderModel3d({ id, file, params, width, height, time = 0,
 	applyTextureSampling(model.root, state.pixelTextures);
 	scene.add(posed);
 	const camera = modelCamera(state, width / height);
-	scene.add(new THREE.AmbientLight(0xffffff, 0.5));
+	scene.add(ambientLight(state));
 	const ground = addStageLight({ scene, root: posed, state, box: standingBox(model.rest, model.fileNode.node) });
 	const background = state.background.mode;
 	try {

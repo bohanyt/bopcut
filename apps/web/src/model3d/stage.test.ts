@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import type { ParamValues } from "@/params";
 import { AnimationClip, BoxGeometry, DirectionalLight, Group, Mesh, MeshBasicMaterial, Scene, Sphere, Vector3, VectorKeyframeTrack } from "three";
 import { poseModel, prepareModel } from "./render";
-import { addStageLight, fillBackground, lightDirection, releaseStage, removeStage, restShape, skyUniforms, standingBox } from "./stage";
+import { addStageLight, ambientLight, fillBackground, lightDirection, releaseStage, removeStage, restShape, skyUniforms, standingBox } from "./stage";
 import { model3dState } from "./state";
 
 /** A box 1 wide and 2 tall standing on y = 0, under a node turned and moved as a file stores it. */
@@ -145,6 +146,23 @@ describe("the stage light", () => {
 		root.add(glass, leaves);
 		addStageLight({ scene, root, state, box: stood });
 		expect([glass.castShadow, leaves.castShadow]).toEqual([false, true]);
+		releaseStage();
+	});
+
+	test("takes the clip's colors, and goes back to white for the next clip", () => {
+		const { root } = standingModel();
+		const shine = (params: ParamValues) => {
+			const scene = new Scene();
+			const state = model3dState(params);
+			addStageLight({ scene, root, state, box: restShape(root, root).box });
+			const light = scene.children.find((child) => child.type === "DirectionalLight") as DirectionalLight;
+			const ambient = ambientLight(state);
+			const seen = [light.color.getHexString(), ambient.color.getHexString(), ambient.intensity];
+			removeStage(scene);
+			return seen;
+		};
+		expect(shine({ lightColor: "#ff8a3d", ambientColor: "#3350a0", ambientIntensity: 0.8 })).toEqual(["ff8a3d", "3350a0", 0.8]);
+		expect(shine({})).toEqual(["ffffff", "ffffff", 0.5]);
 		releaseStage();
 	});
 

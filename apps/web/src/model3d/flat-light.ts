@@ -1,7 +1,7 @@
 // "Flat light" for 3D models: each face one color from a single light, worked out in sRGB as a flat
 // motion-graphics look does it (no tone mapping, no physically based lighting):
-//   lum = ambient + diffuse × max(0, n·l)
-//   color = clamp(base × lum × gain + tint × (1 − lum) × tintAmount)
+//   lit = diffuse × max(0, n·l), lum = ambient + lit
+//   color = clamp(base × (ambient × ambient color + lit × light color) × gain + tint × (1 − lum) × tintAmount)
 // n is the face's own normal (from screen-space derivatives, so every triangle is flat and no normals are
 // needed), facing the camera; l points at the light (the model's light X/Y/Z). Turning the model relights it.
 import * as THREE from "three";
@@ -15,15 +15,25 @@ type FlatUniforms = {
 	flatGain: { value: number };
 	flatTint: { value: THREE.Vector3 };
 	flatTintAmount: { value: number };
+	flatLightColor: { value: THREE.Vector3 };
+	flatAmbientColor: { value: THREE.Vector3 };
 };
 
 /** The color flat light gives a face (sRGB 0..1 in and out), as the shader computes it. */
-export function flatShade(base: readonly [number, number, number], normal: readonly [number, number, number], light: readonly [number, number, number], flat: Model3dState["flat"]): [number, number, number] {
+export function flatShade(
+	base: readonly [number, number, number],
+	normal: readonly [number, number, number],
+	light: readonly [number, number, number],
+	flat: Model3dState["flat"],
+	colors: { light: string; ambient: string } = { light: "#ffffff", ambient: "#ffffff" },
+): [number, number, number] {
 	const n = new THREE.Vector3(...normal).normalize();
 	const l = new THREE.Vector3(...light).normalize();
-	const lum = flat.ambient + flat.diffuse * Math.max(0, n.dot(l));
+	const lit = flat.diffuse * Math.max(0, n.dot(l));
+	const lum = flat.ambient + lit;
 	const tint = srgbOf(flat.tint);
-	return base.map((c, i) => Math.min(1, Math.max(0, c * lum * flat.gain + tint[i] * (1 - lum) * flat.tintAmount))) as [number, number, number];
+	const [lightColor, ambientColor] = [srgbOf(colors.light), srgbOf(colors.ambient)];
+	return base.map((c, i) => Math.min(1, Math.max(0, c * (flat.ambient * ambientColor[i] + lit * lightColor[i]) * flat.gain + tint[i] * (1 - lum) * flat.tintAmount))) as [number, number, number];
 }
 
 /** A hex color's sRGB values (0..1), without conversion to linear. */
@@ -58,14 +68,17 @@ uniform float flatAmbient;
 uniform float flatDiffuse;
 uniform float flatGain;
 uniform vec3 flatTint;
-uniform float flatTintAmount;`)
+uniform float flatTintAmount;
+uniform vec3 flatLightColor;
+uniform vec3 flatAmbientColor;`)
 		.replace("#include <color_fragment>", `#include <color_fragment>
 	{
 		vec3 flatNormal = normalize( cross( dFdx( vFlatWorld ), dFdy( vFlatWorld ) ) );
 		if ( dot( flatNormal, cameraPosition - vFlatWorld ) < 0.0 ) flatNormal = -flatNormal;
-		float flatLum = flatAmbient + flatDiffuse * max( 0.0, dot( flatNormal, flatLightDir ) );
+		float flatLit = flatDiffuse * max( 0.0, dot( flatNormal, flatLightDir ) );
+		float flatLum = flatAmbient + flatLit;
 		vec3 flatBase = sRGBTransferOETF( vec4( diffuseColor.rgb, 1.0 ) ).rgb;
-		vec3 flatColor = clamp( flatBase * flatLum * flatGain + flatTint * ( 1.0 - flatLum ) * flatTintAmount, 0.0, 1.0 );
+		vec3 flatColor = clamp( flatBase * ( flatAmbient * flatAmbientColor + flatLit * flatLightColor ) * flatGain + flatTint * ( 1.0 - flatLum ) * flatTintAmount, 0.0, 1.0 );
 		diffuseColor.rgb = sRGBTransferEOTF( vec4( flatColor, 1.0 ) ).rgb;
 	}`);
 }
@@ -119,6 +132,7 @@ export function applyShading(root: THREE.Object3D, state: Model3dState): void {
 			uniforms: {
 				flatLightDir: { value: new THREE.Vector3() }, flatAmbient: { value: 0 }, flatDiffuse: { value: 0 }, flatGain: { value: 0 },
 				flatTint: { value: new THREE.Vector3() }, flatTintAmount: { value: 0 },
+				flatLightColor: { value: new THREE.Vector3() }, flatAmbientColor: { value: new THREE.Vector3() },
 			},
 			byMaterial: new Map(),
 		};
@@ -127,9 +141,11 @@ export function applyShading(root: THREE.Object3D, state: Model3dState): void {
 		uniforms.flatAmbient.value = state.flat.ambient;
 		uniforms.flatDiffuse.value = state.flat.diffuse;
 		uniforms.flatGain.value = state.flat.gain;
-		// The tint is an sRGB value used as it is (the shader works in sRGB).
+		// The tint and the lights' colors are sRGB values used as they are (the shader works in sRGB).
 		uniforms.flatTint.value.set(...srgbOf(state.flat.tint));
 		uniforms.flatTintAmount.value = state.flat.tintAmount;
+		uniforms.flatLightColor.value.set(...srgbOf(state.lightColor));
+		uniforms.flatAmbientColor.value.set(...srgbOf(state.ambient.color));
 		copies = flat.byMaterial;
 		copyOf = (material) => flatCopy(material, uniforms);
 	}

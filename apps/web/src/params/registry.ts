@@ -307,10 +307,14 @@ export const model3dParams: ElementParamDefinition[] = [
 	{ key: "cameraTargetX", labelKey: "params.cameraTargetX", type: "number", default: 0, min: -1000, max: 1000, step: 0.01, slider: { min: -10, max: 10, detent: 0 } },
 	{ key: "cameraTargetY", labelKey: "params.cameraTargetY", type: "number", default: 0, min: -1000, max: 1000, step: 0.01, slider: { min: -10, max: 10, detent: 0 } },
 	{ key: "cameraTargetZ", labelKey: "params.cameraTargetZ", type: "number", default: 0, min: -1000, max: 1000, step: 0.01, slider: { min: -10, max: 10, detent: 0 } },
-	{ key: "lightIntensity", labelKey: "params.lightIntensity", type: "number", default: 2, min: 0, max: 10, step: 0.1, slider: { detent: 2 } },
+	{ key: "lightIntensity", labelKey: "params.lightIntensity", type: "number", default: 2, min: 0, max: 10, step: 0.1, slider: { detent: 2 }, dependencies: [{ param: "modelShading", equals: "file" }] },
+	{ key: "lightColor", labelKey: "params.lightColor", type: "color", default: "#ffffff" },
 	{ key: "lightX", labelKey: "params.lightX", type: "number", default: 3, min: -20, max: 20, step: 0.1, slider: { min: -10, max: 10, detent: 0 } },
 	{ key: "lightY", labelKey: "params.lightY", type: "number", default: 4, min: -20, max: 20, step: 0.1, slider: { min: -10, max: 10, detent: 0 } },
 	{ key: "lightZ", labelKey: "params.lightZ", type: "number", default: 5, min: -20, max: 20, step: 0.1, slider: { min: -10, max: 10, detent: 0 } },
+	// The light that reaches every side. Flat light has its own strength for it (flatAmbient), toon light its shade color.
+	{ key: "ambientIntensity", labelKey: "params.ambientIntensity", type: "number", default: 0.5, min: 0, max: 10, step: 0.05, slider: { max: 3, detent: 0.5 }, dependencies: [{ param: "modelShading", equals: "file" }] },
+	{ key: "ambientColor", labelKey: "params.ambientColor", type: "color", default: "#ffffff", dependencies: [{ param: "modelShading", notEquals: "toon" }] },
 	// The light's shadow on a ground under the model (and on the model itself), and what is drawn behind it.
 	{
 		key: "modelShadow",

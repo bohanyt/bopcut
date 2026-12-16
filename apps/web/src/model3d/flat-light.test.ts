@@ -19,6 +19,17 @@ describe("flat light", () => {
 		expect(lum([1, 0, 0])).toBe(0.5);
 	});
 
+	test("the light's color falls on what it reaches, the ambient color everywhere; both white change nothing", () => {
+		const plain = { ...flat, gain: 1, tintAmount: 0 };
+		const colors = { light: "#ff0000", ambient: "#0000ff" };
+		// Facing the light: ambient 0.5 in blue, diffuse 0.62 in red. Turned away: the ambient light alone.
+		const [r, g, b] = flatShade([1, 1, 1], [0, 0, 1], [0, 0, 1], plain, colors);
+		expect([r, g, b].map((c) => Number(c.toFixed(6)))).toEqual([0.62, 0, 0.5]);
+		expect(flatShade([1, 1, 1], [0, 0, -1], [0, 0, 1], plain, colors)).toEqual([0, 0, 0.5]);
+		const lit = [[0.3, 0.6, 0.9], [0.2, 0.5, 0.7], [1, 2, 3], flat] as const;
+		expect(flatShade(...lit, { light: "#ffffff", ambient: "#ffffff" })).toEqual(flatShade(...lit));
+	});
+
 	test("the shadow tint shows where the light does not reach, in sRGB as given", () => {
 		const away = flatShade([0, 0, 0], [0, 0, -1], [0, 0, 1], flat);
 		// tint #1a0f42 × (1 − 0.5) × 0.55
@@ -28,7 +39,7 @@ describe("flat light", () => {
 
 	test("the shader patch finds its places in three.js's basic material and declares what it uses", () => {
 		const shader = { vertexShader: ShaderLib.basic.vertexShader, fragmentShader: ShaderLib.basic.fragmentShader, uniforms: {} as Record<string, unknown> };
-		const uniforms = { flatLightDir: { value: 1 }, flatAmbient: { value: 1 }, flatDiffuse: { value: 1 }, flatGain: { value: 1 }, flatTint: { value: 1 }, flatTintAmount: { value: 1 } };
+		const uniforms = { flatLightDir: { value: 1 }, flatAmbient: { value: 1 }, flatDiffuse: { value: 1 }, flatGain: { value: 1 }, flatTint: { value: 1 }, flatTintAmount: { value: 1 }, flatLightColor: { value: 1 }, flatAmbientColor: { value: 1 } };
 		patchFlatShader(shader, uniforms as never);
 		expect(shader.vertexShader).toContain("vFlatWorld = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;");
 		expect(shader.fragmentShader).toContain("uniform vec3 flatLightDir;");

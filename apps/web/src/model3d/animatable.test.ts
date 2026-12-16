@@ -4,8 +4,8 @@ import { model3dParams } from "@/params/registry";
 import { MODEL_KEYFRAME_KEYS, isModelAnimationPath } from "./animatable";
 import { mediaTime } from "@/wasm";
 
-test("the timeline knows every keyframable numeric 3D setting, and parts", () => {
-	const keyframable = model3dParams.filter((param) => param.type === "number" && param.keyframable !== false).map((param) => param.key).sort();
+test("the timeline knows every keyframable 3D number and color, and parts", () => {
+	const keyframable = model3dParams.filter((param) => (param.type === "number" || param.type === "color") && param.keyframable !== false).map((param) => param.key).sort();
 	expect([...MODEL_KEYFRAME_KEYS].sort()).toEqual(keyframable);
 	expect(isModelAnimationPath("part.ArmR.rotationZ")).toBe(true);
 	expect(isModelAnimationPath("part.ArmR.spin")).toBe(false);
