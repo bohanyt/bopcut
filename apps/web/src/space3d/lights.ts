@@ -35,7 +35,7 @@ export const LIGHT_3D_PARAMS: ParamDefinition[] = [
 	{ key: "lightEdge", labelKey: "params.lightEdge", type: "number", default: 0.3, min: 0, max: 1, step: 0.01, slider: {}, dependencies: SPOT },
 	{ key: "lightShadow", labelKey: "params.lightShadow", type: "boolean", default: false, keyframable: false, dependencies: [{ param: "lightKind", notEquals: "ambient" }] },
 	{ key: "shadowOpacity", labelKey: "params.modelShadowOpacity", type: "number", default: 0.5, min: 0, max: 1, step: 0.01, slider: {}, dependencies: SHADOW },
-	{ key: "shadowSoftness", labelKey: "params.modelShadowSoftness", type: "number", default: 6, min: 0, max: 200, step: 1, slider: { max: 60 }, dependencies: SHADOW },
+	{ key: "shadowSoftness", labelKey: "params.modelShadowSoftness", type: "number", default: 10, min: 0, max: 200, step: 1, slider: { max: 100 }, dependencies: SHADOW },
 ];
 
 export const GROUND_3D_PARAMS: ParamDefinition[] = [
@@ -72,7 +72,7 @@ export type SceneLight = {
 	/** A spot light's cone from side to side, in degrees, and how much of it is a soft edge (0 to 1). */
 	angle: number;
 	edge: number;
-	/** How dark its shadows are (0 to 1) and how soft, in canvas pixels; null when it casts none. */
+	/** How dark its shadows are (0 to 1) and how wide their soft edge is, in canvas pixels; null when it casts none. */
 	shadow: { opacity: number; softness: number } | null;
 };
 /** Light that reaches every side alike. */
@@ -120,7 +120,7 @@ export function sceneLight(params: ParamValues, from: ScenePoint, opacity: numbe
 		kind: kind === "point" || kind === "spot" ? kind : "directional", ...shared, from,
 		target: { x: number("lightTargetX", 0), y: number("lightTargetY", 0), z: number("lightTargetZ", 0) },
 		angle: number("lightAngle", 45, 1, 160), edge: number("lightEdge", 0.3, 0, 1),
-		shadow: params.lightShadow === true ? { opacity: number("shadowOpacity", 0.5, 0, 1), softness: number("shadowSoftness", 6, 0, 200) } : null,
+		shadow: params.lightShadow === true ? { opacity: number("shadowOpacity", 0.5, 0, 1), softness: number("shadowSoftness", 10, 0, 200) } : null,
 	};
 }
 
@@ -149,7 +149,7 @@ export function lightsOf(clips: readonly ReturnType<typeof sceneLight>[], ground
 	let shadows = 0;
 	return {
 		lights: lights.length === 0
-			? [ground ? { ...START_LIGHT, shadow: { opacity: 0.5, softness: 6 } } : START_LIGHT]
+			? [ground ? { ...START_LIGHT, shadow: { opacity: 0.5, softness: 10 } } : START_LIGHT]
 			: lights.map((light) => (light.shadow && ++shadows > MOST_SHADOWS ? { ...light, shadow: null } : light)),
 		ambient: ambient.length ? ambient : [START_AMBIENT],
 	};

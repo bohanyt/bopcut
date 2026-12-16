@@ -6,13 +6,16 @@ import * as THREE from "three";
 import { MOST_SHADOWS, type SceneGround, type SceneLight, type SceneLights, towardLight } from "@/space3d/lights";
 import { CANVAS_UNITS } from "@/space3d/units";
 
-/** Texels a side of a shadow map: a softer shadow takes a smaller one, whose texels are blurred over a wider edge. */
-const MAP_SIZES = [2048, 1024, 512, 256];
+/**
+ * Texels a side of a shadow map. three.js blurs an edge with a few samples, which over many texels show as
+ * grain: a softer shadow takes a smaller map, whose larger texels are blurred as wide.
+ */
+const MAP_SIZES = [2048, 1024, 512, 256, 128, 64];
 /** A point light draws six, one for each way. */
-const POINT_MAP_SIZES = [1024, 512, 256];
-/** The softest edge a map is asked for before a smaller one is taken, and at most, in texels. */
-const SOFT_TEXELS = 4;
-const MOST_TEXELS = 16;
+const POINT_MAP_SIZES = MAP_SIZES.slice(1);
+/** How far an edge is blurred to each side before a smaller map is taken, and at most, in texels. */
+const SOFT_TEXELS = 2.5;
+const MOST_TEXELS = 8;
 /** Nothing further from what casts a shadow than this (in the 3D code's units) takes it. */
 const REACH = 400;
 /** Renders a shadow map may go unused before it is let go: the preview, an export and thumbnails take turns. */
@@ -47,9 +50,9 @@ export function meshExtents(mesh: THREE.Object3D): Extent[] {
 	return mesh.skeleton.bones.map((bone) => ({ center: new THREE.Vector3().setFromMatrixPosition(bone.matrixWorld), radius }));
 }
 
-/** The size of a light's shadow map and how far its edge is blurred, both in texels, for an edge `softness` wide where the map is `across` wide. */
+/** The size of a light's shadow map and how far its edge is blurred to each side, both in texels, for an edge `softness` wide where the map is `across` wide. */
 export function softEdge(softness: number, across: number, sizes: readonly number[]): { size: number; radius: number } {
-	const texels = (size: number) => (softness * size) / across;
+	const texels = (size: number) => (softness * size) / (2 * across);
 	const size = sizes.find((size) => texels(size) <= SOFT_TEXELS) ?? sizes[sizes.length - 1];
 	return { size, radius: Math.min(MOST_TEXELS, texels(size)) };
 }
@@ -228,11 +231,17 @@ export function drawShadows(renderer: THREE.WebGLRenderer, scene: THREE.Scene, l
 	renderer.render(scene, away);
 }
 
-/** Cast by something that fades: as many texels of its shadow are left out as it is see-through. */
-const FADE = `
-	if ( opacity <= 0.01 + 0.98 * fract( 52.9829189 * fract( dot( floor( gl_FragCoord.xy ), vec2( 0.06711056, 0.00583715 ) ) ) ) ) discard;`;
-/** The same for a shader whose alpha is in `name`. */
-export const fadedShadow = (name: string) => FADE.replace("opacity", name);
+/**
+ * The shadow of something whose `alpha` is see-through in part: as many of every 4 × 4 texels are left out, in
+ * an order in which each few beside each other are as see-through as all of them, so the blur evens them out.
+ */
+export const fadedShadow = (alpha: string) => `
+	{
+		vec2 texel = mod( floor( gl_FragCoord.xy ), 4.0 );
+		vec2 pair = floor( texel * 0.5 );
+		float order = fract( pair.x * 0.5 + pair.y * pair.y * 0.75 ) * 0.25 + fract( texel.x * 0.5 + texel.y * texel.y * 0.75 );
+		if ( ${alpha} <= order + 0.03125 ) discard;
+	}`;
 
 const faded = new WeakMap<THREE.Material, THREE.MeshDepthMaterial[]>();
 
@@ -253,7 +262,7 @@ function fadedDepth(): THREE.MeshDepthMaterial {
 	const depth = new THREE.MeshDepthMaterial();
 	depth.onBeforeCompile = (shader) => {
 		if (!shader.fragmentShader.includes("#include <alphahash_fragment>")) throw new Error("faded shadow: three.js shader has no #include <alphahash_fragment>");
-		shader.fragmentShader = shader.fragmentShader.replace("#include <alphahash_fragment>", FADE);
+		shader.fragmentShader = shader.fragmentShader.replace("#include <alphahash_fragment>", fadedShadow("opacity"));
 	};
 	depth.customProgramCacheKey = () => "bopcut-faded-shadow";
 	return depth;
