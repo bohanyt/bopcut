@@ -19,7 +19,7 @@ import { buildElementFromMedia } from "@/timeline/element-utils";
 import { next3dSceneName } from "@/timeline/scene3d";
 import { generateUUID } from "@/utils/id";
 import { dismissToast } from "@/utils/toast";
-import { type MediaTime, mediaTimeFromSeconds, TICKS_PER_SECOND } from "@/wasm";
+import { mediaTimeFromSeconds, roundMediaTime, TICKS_PER_SECOND } from "@/wasm";
 import { safeFileName } from "./clip-tool";
 
 /** A camera's movement as a clip's keyframes; `to` says where a setting is there, and how many of it make one. */
@@ -30,8 +30,9 @@ function keyframes(move: CameraMove, to: (key: string) => [path: string, times: 
 		return [path, { keys: keys.map(({ value, curve, cut }, i): ScalarAnimationKey => {
 			// A third of the way to the key beside it, where a curve's handles are.
 			const handle = (slope: number | undefined, to: number) => {
-				const dt = (ticks[to] - ticks[i]) / 3;
-				return slope === undefined ? undefined : { dt: dt as MediaTime, dv: ((slope * dt) / TICKS_PER_SECOND) * times };
+				if (slope === undefined) return undefined;
+				const dt = roundMediaTime({ time: (ticks[to] - ticks[i]) / 3 });
+				return { dt, dv: ((slope * dt) / TICKS_PER_SECOND) * times };
 			};
 			const [leftHandle, rightHandle] = [handle(keys[i - 1]?.curve?.arrives, i - 1), handle(curve?.leaves, i + 1)];
 			return {

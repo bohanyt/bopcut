@@ -212,6 +212,17 @@ test("a camera that moves in Blender moves in the 3D scene, and on the clip of a
 	expect([nested().length, keys(single, "cameraOrbit"), keys(single, "cameraTargetY")]).toEqual([1, orbit, [[0, 0, "linear"], [t(1.5), 2, "linear"]]]);
 });
 
+test("a camera's curve has its handles on whole ticks, a third of the way, at any frame rate", async () => {
+	const { editor, fetchImpl } = setup();
+	// 7 frames of 24 a second are 35,000 ticks: not to be divided by three.
+	const move = { cameraOrbit: [{ time: 0, value: 0, curve: { leaves: 12, arrives: 24 } }, { time: 7 / 24, value: 6 }] };
+	await takeBlenderScene({ editor, fetchImpl, scene: { scene: "s9", objects: ["Floor", "Hero"], camera, move, seconds: 1 } });
+	const eye = nested()[0].scene.tracks.overlay.flatMap((track): TimelineElement[] => track.elements)[0];
+	const [first, second] = (eye.animations?.["params.cameraOrbit"] as { keys: { rightHandle?: { dt: number; dv: number }; leftHandle?: { dt: number; dv: number } }[] }).keys;
+	expect([first.rightHandle?.dt, second.leftHandle?.dt, second.rightHandle]).toEqual([11_667, -11_667, undefined]);
+	expect([first.rightHandle!.dv, second.leftHandle!.dv].map((value) => Math.round(value * 1e4) / 1e4)).toEqual([1.1667, -2.3334]);
+});
+
 test("a scene whose second object cannot be imported leaves nothing behind and says which one", async () => {
 	const { editor, fetchImpl } = setup();
 	const read = editor.media.importFile;
