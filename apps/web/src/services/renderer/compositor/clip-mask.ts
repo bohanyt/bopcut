@@ -154,7 +154,8 @@ function drawMask({ stored, mode, id: textureId, animations, localTime, renderer
 	});
 	result.masks.push({ textureId, transform: surface.transform, feather, inverted: params.inverted, mode });
 
-	// A box that keyframes closed has no outline either.
+	// An outline keeps to the clip's box, also where the shape goes on past it: the line of a split on a text
+	// with a glow would cross the whole picture. A box that keyframes closed has no outline either.
 	const closed = "width" in params && (params.width <= 0 || params.height <= 0);
 	if (!stroke || closed || !(params.strokeWidth > 0)) return;
 	const line = area ? areaSurface(frame, box, renderer, wholeOutput(renderer)) : surface;
