@@ -246,7 +246,7 @@ class FakeSource {
 	emit(type: string, data: string) { for (const listener of this.listenersByType.get(type) ?? []) listener(new MessageEvent(type, { data })); }
 }
 
-function harness({ busy = (): boolean => false, liveSync = "off", onTabs }: { busy?: () => boolean; liveSync?: "off" | "unknown"; onTabs?: (count: number) => void } = {}) {
+function harness({ busy = (): boolean => false, held, liveSync = "off", onTabs }: { busy?: () => boolean; held?: () => boolean; liveSync?: "off" | "unknown"; onTabs?: (count: number) => void } = {}) {
 	FakeSource.last = null;
 	FakeSource.opened = [];
 	const reads: WakeKind[] = [];
@@ -260,6 +260,7 @@ function harness({ busy = (): boolean => false, liveSync = "off", onTabs }: { bu
 		projectId: () => project,
 		onProjectChange: (listener) => { projectListener = listener; return () => {}; },
 		busy,
+		held,
 		onTabs,
 		now: () => clock,
 		streamTab: "t1",
@@ -321,7 +322,41 @@ describe("when the editor reads for agent work", () => {
 		FakeSource.last!.open();
 		expect(h.pass(6000)).toBe(3);
 		busy = false;
+		// Once more for what came meanwhile, then only when woken.
+		expect(h.pass(2000)).toBe(1);
 		expect(h.pass(8000)).toBe(0);
+		h.stop();
+	});
+
+	test("what came while the editor could not take it is read on the first tick after, not at the safety read", () => {
+		let held = false;
+		const h = harness({ held: () => held });
+		FakeSource.last!.open();
+		expect(h.pass(2000)).toBe(0);
+		// A save under way (over before the next tick) or a drag: the read leaves the draft where it is.
+		held = true;
+		FakeSource.last!.wake("draft");
+		h.reads.length = 0;
+		expect(h.pass(4000)).toBe(0);
+		held = false;
+		expect(h.pass(2000)).toBe(1);
+		// Once: then the safety read only.
+		expect(h.pass(12_000)).toBe(0);
+		// A wake-up it could take is not read twice.
+		FakeSource.last!.wake("draft");
+		h.reads.length = 0;
+		expect(h.pass(2000)).toBe(0);
+		h.stop();
+	});
+
+	test("a stream that came up while the project was loading is read again once it is ready", () => {
+		let held = true;
+		const h = harness({ held: () => held });
+		FakeSource.last!.open();
+		held = false;
+		h.reads.length = 0;
+		expect(h.pass(2000)).toBe(1);
+		expect(h.pass(12_000)).toBe(0);
 		h.stop();
 	});
 

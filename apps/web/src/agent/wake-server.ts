@@ -40,6 +40,11 @@ type Tab = {
 export type TabMode = "editor" | "viewer" | "agent";
 /** How long **Edit here** waits for the editing tab to save and let go. */
 const RELEASE_WAIT_MS = 8000;
+/**
+ * How long a tab that asked who edits its project counts as opening it: it asks at once, and opens its
+ * stream only a few seconds later (it first waits to see whether live sync gives it one).
+ */
+export const OPENING_MS = 10_000;
 type WakeState = {
 	tabs: Set<Tab>;
 	/** What runs when a tab's stream goes away, for what rides on it (see `tabChannel`). */
@@ -52,6 +57,8 @@ type WakeState = {
 	editors?: Map<string, string>;
 	/** What waits for the editing tab of a project to say it saved and let go. */
 	releases?: Map<string, Set<(tab: string) => void>>;
+	/** When a tab last said it is opening each project, until its stream opens. */
+	opening?: Map<string, number>;
 };
 
 const state: WakeState = ((globalThis as { __bopcutWake?: WakeState }).__bopcutWake ??= {
@@ -69,6 +76,8 @@ export function wakeTabs(kind: WakeKind, projectId?: string): void {
  */
 export function addWakeTab(workspace: string, tab: Tab): () => void {
 	state.tabs.add(tab);
+	// From here its stream says whether the project is open.
+	if (tab.mode !== "agent") state.opening?.delete(tab.projectId);
 	// The first person's tab edits the project; a later one finds it taken (and says so to the person).
 	if (tab.mode === "editor" && tab.id) {
 		const editors = (state.editors ??= new Map());
@@ -199,6 +208,10 @@ export async function handleEditing(req: Request): Promise<Response> {
 	if (req.method === "GET") {
 		const projectId = new URL(req.url).searchParams.get("projectId");
 		if (!projectId || !PROJECT_ID.test(projectId)) return Response.json({ error: "Pass a valid projectId" }, { status: 400 });
+		const now = Date.now();
+		const opening = (state.opening ??= new Map());
+		for (const [id, at] of opening) if (now - at >= OPENING_MS) opening.delete(id);
+		opening.set(projectId, now);
 		return Response.json({ editor: editingTab(projectId) }, { headers });
 	}
 	// Three short fields.
@@ -265,6 +278,13 @@ export function hasWakeStream(projectId: string): boolean {
 	for (const tab of state.tabs) if (tab.projectId === projectId && tab.mode !== "viewer") return true;
 	return false;
 }
+
+/**
+ * Whether a tab has just opened the project and will open its stream in a moment. Agent work sent now is
+ * for that tab: applied without it, the tab would keep showing the timeline from before.
+ */
+export const isTabOpening = (projectId: string, now = Date.now()): boolean =>
+	now - (state.opening?.get(projectId) ?? -Infinity) < OPENING_MS;
 
 /** A file in the workspace changed: a request file wakes the tabs, once per kind after a short pause. Exported for tests. */
 export function workspaceFileChanged(name: string | null) {
@@ -369,4 +389,5 @@ export function resetWake(): void {
 	state.closing?.clear();
 	state.editors?.clear();
 	state.releases?.clear();
+	state.opening?.clear();
 }
