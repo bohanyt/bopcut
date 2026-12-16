@@ -3,6 +3,9 @@ import type { MediaAsset } from "@/media/types";
 import type { TProject } from "@/project/types";
 import type { AudioElement, ImageElement, TScene, TimelineElement, UploadAudioElement, VideoElement } from "@/timeline";
 import { audio, fixture, getHost, t, video } from "@/timeline/__tests__/compound-fixtures";
+import { localizeErrorDetail } from "@/i18n/error-details";
+import { createTranslator } from "@/i18n/translate";
+import { MODEL_HAS_BONES } from "@/model3d/bones";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({
@@ -16,6 +19,7 @@ const { cutOutClipSubject } = await import("@/editing/cut-out-subject");
 const { denoiseClip, loadDenoiseAi, resetDenoiseAi, useDenoiseAi } = await import("@/editing/denoise-clip");
 const { upscaleClip } = await import("@/editing/upscale-clip");
 const { makeModelFromPicture } = await import("@/editing/make-model");
+const { addSkeletonToModel } = await import("@/editing/rig-model");
 const { loadClipTool, resetClipTools, useClipToolRuns, useClipTools } = await import("@/editing/clip-tool");
 const { updateElementInSceneTracks } = await import("@/timeline/track-element-update");
 
@@ -100,11 +104,11 @@ describe("Separate voice from the editor", () => {
 		await Promise.all([loadClipTool("separate", answering), loadClipTool("separate", answering)]);
 		await loadClipTool("separate", answering);
 		expect(calls).toEqual(["/api/agent/separate"]);
-		expect(useClipTools.getState()).toEqual({ separate: true, cutout: null, upscale: null, model3d: null });
+		expect(useClipTools.getState()).toEqual({ separate: true, cutout: null, upscale: null, model3d: null, rig: null });
 		await loadClipTool("cutout", (async () => {
 			throw new Error("offline");
 		}) as unknown as typeof fetch);
-		expect(useClipTools.getState()).toEqual({ separate: true, cutout: false, upscale: null, model3d: null });
+		expect(useClipTools.getState()).toEqual({ separate: true, cutout: false, upscale: null, model3d: null, rig: null });
 	});
 
 	/** An editor with the clip on an audio track, a stand-in Media import and a server that `answer`s the separation. */
@@ -419,5 +423,39 @@ describe("Make 3D model from the editor", () => {
 		expect(tracks().overlay[0].elements[0]).toMatchObject({ id: "hero", type: "image", mediaId: "hero-model", startTime: t(1), duration: t(3), params: { scale: 0.5 } });
 		editor.command.undo();
 		expect((tracks().overlay[0].elements[0] as ImageElement).mediaId).toBe("media-hero");
+	});
+});
+
+describe("Add a skeleton from the editor", () => {
+	const model = { ...video("hero", 1, 3), type: "image", mediaId: "media-hero", params: { "model.rotationY": 30 } } as unknown as TimelineElement;
+	const clip = { trackId: "t-hero", elementId: "hero" };
+
+	test("sends the model whole, and its clip shows the model with bones, with its params; one Undo brings the earlier model back", async () => {
+		const editor = setup(audio("music", 0, 4), false, undefined, [model]);
+		const imported: string[] = [];
+		editor.media.importFile = (async ({ file, name }: { file: File; name?: string }) => {
+			imported.push(`${file.name} | ${file.type} | ${name}`);
+			return { id: "hero-rigged" } as MediaAsset;
+		}) as unknown as typeof editor.media.importFile;
+		const sent: unknown[] = [];
+		const fetchImpl = (async (url: string, init?: RequestInit) => {
+			if (url !== "/api/agent/rig") return new Response(new Uint8Array(8));
+			sent.push(JSON.parse(String(init?.body)));
+			return Response.json({ model: "models/clip-2.glb", bones: 24, boneNames: ["hips"], bytes: 2048 });
+		}) as unknown as typeof fetch;
+		await addSkeletonToModel({ editor, clip, fetchImpl });
+		expect(sent).toEqual([{ projectId: "p", mediaId: "media-hero" }]);
+		expect(imported).toEqual(["hero with bones.glb | model/gltf-binary | hero · with bones"]);
+		expect(tracks().overlay[0].elements[0]).toMatchObject({ id: "hero", mediaId: "hero-rigged", startTime: t(1), duration: t(3), params: { "model.rotationY": 30 } });
+		editor.command.undo();
+		expect((tracks().overlay[0].elements[0] as ImageElement).mediaId).toBe("media-hero");
+	});
+
+	test("a model that has a skeleton already leaves the clip as it is", async () => {
+		const editor = setup(audio("music", 0, 4), false, undefined, [model]);
+		const refuse = (async () => Response.json({ error: "The 3D model already has a skeleton" }, { status: 400 })) as unknown as typeof fetch;
+		await addSkeletonToModel({ editor, clip, fetchImpl: refuse });
+		expect((tracks().overlay[0].elements[0] as ImageElement).mediaId).toBe("media-hero");
+		expect(localizeErrorDetail(MODEL_HAS_BONES, createTranslator("id"))).toBe("Model 3D ini sudah punya tulang. Atur posenya di tab 3D.");
 	});
 });

@@ -1,6 +1,6 @@
 # Agent guide: 3D models
 
-Part of the [bopcut agent guide](../../AGENT.md): 3D models (GLB/glTF, VRM, FBX, OBJ, COLLADA, STL, PLY), their parts and their animation, and models made from a picture.
+Part of the [bopcut agent guide](../../AGENT.md): 3D models (GLB/glTF, VRM, FBX, OBJ, COLLADA, STL, PLY), their parts and their animation, models made from a picture, and skeletons for models without bones.
 
 ## 3D models
 Assets with `type:"model"` accept GLB or glTF with embedded resources, and the formats under **Model files from other programs** below. A file that is cut off or damaged, is not glTF 2.0, or points to separate files is refused at import with that reason (`The 3D model file is incomplete or damaged`, `This is not a glTF 2.0 model`, or the embedded-resources message), so it never reaches the timeline. An embedded picture (texture) the browser cannot decode does not stop the import: the editor warns, and the model is drawn without it. On an element, use `model3d:{params:{rotationY:0,modelScale:1,cameraDistance:3.5,cameraFov:45,lightIntensity:2,lightX:3,lightY:4,lightZ:5}}`; `rotationX/Y/Z` are in degrees. Numeric parameters can be animated through `keyframes` (e.g. `path:"rotationY"`). Transform and opacity work as for image elements. `modelPlacement` says where the model sits:
@@ -166,3 +166,31 @@ Add text with `text:"Text"` on a `text` track; text attributes can be set throug
 - **What it writes:** `AGENT_FILES_ROOT/models/NAME.glb`, after the checks an imported model gets: a model that is cut off or damaged, is not glTF 2.0, points to separate files, or declares more geometry than can be drawn fails the run with that reason. The JSON has `model`, `source`, `at` (for a frame), `bytes` and `asset` (`type:"model"`), which goes into a draft `add` element as it is.
 - **In the editor:** when the server has `BOPENCUT_IMAGE_TO_3D`, right-clicking a picture clip offers **Make 3D model**. The model comes into Media, and the clip shows it in place of the picture, in the same place and time, with the 3D tab to turn and keyframe it. A model is drawn in a square in the middle of the clip's frame (`modelPlacement:"fit"`), so a wide picture's clip covers less of the frame as a model: scale it up if needed. One Undo brings the picture back; the model stays in Media. Editing goes on meanwhile, and the notice can cancel the run. A clip moved to other media, locked or deleted meanwhile stays as it is.
 - **Safety:** an existing name is kept unless you pass `--replace`. A failed, cancelled or timed-out run (default 1800 s, `--timeout SECONDS`), or a model that would not load, leaves the earlier file unchanged.
+
+## A skeleton for a 3D model
+
+`auto-rig` gives a 3D model without bones (a character from an image to 3D tool, a scan, a sculpt) a skeleton and skin weights with a model you install. Its arms, legs and head can then be posed and keyframed like the parts of any rigged model.
+
+- **The command:** bopcut ships no rigging model. Set `BOPENCUT_AUTO_RIG` to a command you install, for example in `apps/web/.env.local`. Without it, `auto-rig` says what to set and MCP does not offer `rig_model`. The command is called as `<BOPENCUT_AUTO_RIG> --in IN.<extension> --out OUT.glb`, where IN is a copy of the model with its own extension (`glb`, `gltf`, `vrm`, `fbx`, `obj`, `dae`, `stl` or `ply`). It must write a GLB with its resources embedded, at most 256 MB, whose meshes are bound to the bones. The setting is one executable path or a command line with quoted parts, as for `BOPENCUT_TTS`.
+- **A wrapper:** around UniRig, with the three steps of its README (adjust it to your install), saved as `auto_rig.py` and set as `BOPENCUT_AUTO_RIG="python /path/to/auto_rig.py"`. UniRig's code and weights are MIT. It needs an NVIDIA GPU with at least 8 GB of memory, and reads GLB, VRM, FBX and OBJ. Check the licences of what it installs (Blender's `bpy` is GPL). bopcut does not bundle or download any of it.
+  ```python
+  import argparse, pathlib, subprocess
+  parser = argparse.ArgumentParser()
+  for name in ("--in", "--out"): parser.add_argument(name, required=True)
+  args = vars(parser.parse_args())
+  model, out = pathlib.Path(args["in"]), pathlib.Path(args["out"])
+  bones, skin = model.with_name("bones.fbx"), model.with_name("skin.fbx")
+  def step(name, **paths):
+      options = [part for key, path in paths.items() for part in (f"--{key}", path.as_posix())]
+      subprocess.run(["bash", f"launch/inference/{name}.sh", *options], cwd="/path/to/UniRig", check=True)
+  step("generate_skeleton", input=model, output=bones)
+  step("generate_skin", input=bones, output=skin)
+  step("merge", source=skin, target=model, output=out)
+  ```
+  Merge the skin, not the skeleton: a skeleton no mesh is bound to moves nothing, so such a result is refused. SkinTokens (MIT, 14 GB of GPU memory) does it in one step: `python demo.py --input IN --output OUT --use_transfer`.
+- **A hosted service:** the command may also send the model to a service and save its answer. The model then leaves your computer, so check the service's terms first. bopcut itself sends it nowhere.
+- **What it reads:** `bun run agent auto-rig --name NAME --file PATH` reads a 3D model under `AGENT_FILES_ROOT`. `--project-id ID --media NAME` reads a project's stored media (by name or ID). The server can be closed. The source model is never changed, also with `--replace`. A GLB, glTF or VRM that has a skeleton already is refused (`The 3D model already has a skeleton`): pose its bones instead. An FBX or COLLADA file goes to the command as it is, also when it has bones.
+- **What it writes:** `AGENT_FILES_ROOT/models/NAME.glb`, after the checks an imported model gets. The JSON has `model`, `source`, `bones` (how many), `boneNames` (those with a name nothing else in the file has), `bytes` and `asset` (`type:"model"`), which goes into a draft `add` element as it is.
+- **Moving the bones:** each name in `boneNames` is a part, so `part.<bone>.rotationX` and the other channels under *Parts* turn it. Rigging tools often number the bones (`bone_12`) and each bone has its own axes, so look at a frame after the first turns, or use **Pose in the preview** to pick a bone by clicking the mesh. The ready-made motions are written for the blocky character's axes: map them with `parts`, then check the frames. A clip that already moved parts or played an animation of the old model keeps doing so only where the tool kept those names and animations.
+- **In the editor:** when the server has `BOPENCUT_AUTO_RIG`, right-clicking a 3D clip offers **Add a skeleton**. The model with bones comes into Media, and the clip shows it in place of the old one, in the same place and time, with its bones in the 3D tab's Parts section. One Undo brings the earlier model back; the one with bones stays in Media. Editing goes on meanwhile, and the notice can cancel the run. A clip moved to other media, locked or deleted meanwhile stays as it is.
+- **Safety:** an existing name is kept unless you pass `--replace`. A failed, cancelled or timed-out run (default 1800 s, `--timeout SECONDS`), or a result without bones, leaves the earlier file unchanged.

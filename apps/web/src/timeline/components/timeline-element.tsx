@@ -68,7 +68,7 @@ import type {
 	TScene,
 } from "@/timeline";
 import type { ElementRef } from "@/timeline/types";
-import { isDrawnFile, mediaSupportsAudio } from "@/media/media-utils";
+import { isDrawnFile, isModelFile, mediaSupportsAudio } from "@/media/media-utils";
 import { pickReplacementMedia } from "@/media/replace-media-picker";
 import { relinkKind } from "@/timeline/replace-media";
 import type { MediaAsset } from "@/media/types";
@@ -120,6 +120,7 @@ import {
 	VoiceIcon,
 	UserSquareIcon,
 	CubeIcon,
+	Bone01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Fragment, useMemo, type ComponentProps, type ReactNode } from "react";
@@ -140,6 +141,7 @@ import { canDuckMusic } from "@/editing/duck-music";
 import { hasNormalizableSound } from "@/media/clip-loudness";
 import { cutOutClipSubject } from "@/editing/cut-out-subject";
 import { makeModelFromPicture } from "@/editing/make-model";
+import { addSkeletonToModel } from "@/editing/rig-model";
 import { type ClipTool, loadClipTool, useClipTools } from "@/editing/clip-tool";
 import { loadReadAloud, readAloud, useReadAloud } from "@/editing/read-aloud";
 import { type TakeWordsStatus, useTakeWordsStatus } from "@/recording/take-words";
@@ -785,6 +787,7 @@ function TimelineElementMenu({
 	const hasAudio = mediaSupportsAudio({ media: mediaAsset });
 	// An image clip of a picture, not of a 3D model or a Lottie the editor draws itself.
 	const isPicture = element.type === "image" && !!mediaAsset?.file && !isDrawnFile(mediaAsset.file);
+	const isModel = element.type === "image" && !!mediaAsset?.file && isModelFile(mediaAsset.file);
 	// Read aloud is placed only when the server can read aloud, so a text's menu has no empty part without it.
 	const canReadAloud = useReadAloud((state) => state.available) === true;
 	useEffect(() => {
@@ -1027,6 +1030,16 @@ function TimelineElementMenu({
 							label={t("model3dTool.menu")}
 							disabled={locked}
 							onSelect={() => void makeModelFromPicture({ editor, clip: thisClip })}
+						/>
+					),
+					selectedElements.length <= 1 && isModel && (
+						<ClipToolMenuItem
+							key="rig"
+							tool="rig"
+							icon={Bone01Icon}
+							label={t("rigTool.menu")}
+							disabled={locked}
+							onSelect={() => void addSkeletonToModel({ editor, clip: thisClip })}
 						/>
 					),
 					canReplaceSubtitles(element, track) && <ReplaceSubtitlesMenuItem key="subtitles" element={element} track={track} />,

@@ -1,5 +1,5 @@
 // The tools the server can run on a clip's source range (or a picture): the optional voice separation,
-// subject cutout, upscaling and image to 3D (whether the server has each one, asked once per page) and FFmpeg's noise reduction, which it always has;
+// subject cutout, upscaling, image to 3D and rigging (whether the server has each one, asked once per page) and FFmpeg's noise reduction, which it always has;
 // and a run that brings the tool's files into Media and changes the timeline in one Undo step if the clip is
 // still the same. The person keeps editing meanwhile; the notice can cancel the run. One tool runs on a clip
 // at a time, so its sound is never laid under the clip twice.
@@ -15,12 +15,12 @@ import type { createTranslator } from "@/i18n/translate";
 import type { ElementRef, ImageElement, TimelineElement } from "@/timeline/types";
 import { type MediaTime, mediaTimeFromSeconds, mediaTimeToSeconds } from "@/wasm";
 
-export type ClipTool = "separate" | "cutout" | "upscale" | "model3d";
+export type ClipTool = "separate" | "cutout" | "upscale" | "model3d" | "rig";
 /** The server routes a clip tool runs on: the optional tools, and noise reduction. */
 export type ClipToolRoute = ClipTool | "denoise";
 
 /** Whether the server has each tool's command: null until asked (once per page). */
-export const useClipTools = create<Record<ClipTool, boolean | null>>(() => ({ separate: null, cutout: null, upscale: null, model3d: null }));
+export const useClipTools = create<Record<ClipTool, boolean | null>>(() => ({ separate: null, cutout: null, upscale: null, model3d: null, rig: null }));
 const asked = new Map<ClipTool, Promise<void>>();
 
 /** Asks the server once whether it has the tool; the menu shows the tool's item only then. */
@@ -45,7 +45,7 @@ const markRunning = (elementId: string, on: boolean) => useClipToolRuns.setState
 /** For tests: ask again. */
 export function resetClipTools() {
 	asked.clear();
-	useClipTools.setState({ separate: null, cutout: null, upscale: null, model3d: null });
+	useClipTools.setState({ separate: null, cutout: null, upscale: null, model3d: null, rig: null });
 	useClipToolRuns.setState({ running: [] });
 }
 
