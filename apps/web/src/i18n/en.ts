@@ -6,7 +6,7 @@ export const en = {
 	"proxies.empty": "No proxies available",
 	"proxies.missing": "Off · FFmpeg was not found",
 	"proxies.failed": "Stopped · FFmpeg failed",
-	"proxies.disk": "Not enough disk space",
+	"proxies.disk": "No room for copies of every video",
 	"proxies.off": "Off",
 	"proxies.software": "Off · Hardware encoder unavailable",
 	"proxies.readonly": "Read-only · Another server owns proxy preparation",
