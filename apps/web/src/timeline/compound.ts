@@ -21,6 +21,7 @@ import { canPlaceTimeSpansOnTrack } from "@/timeline/placement/overlap";
 import { canElementHaveAudio, isRetimableElement } from "@/timeline/element-utils";
 import { canTrackHaveAudio, isTrackSilent } from "@/timeline/track-capabilities";
 import { keepAudioFadeTiming, withCompoundVolume } from "@/timeline/audio-state";
+import { heardCompounds } from "@/timeline/compound-sound";
 import { cloneAnimations, splitAnimationsAtTime } from "@/animation";
 import { isLeafChannelData } from "@/animation/channel-data";
 import { getNormalizedScalarValueAtTime, isScalarChannel, normalizeScalarChannel } from "@/animation/interpolation";
@@ -1078,7 +1079,8 @@ function shiftVolumeAnimation(
  * Returns `tracks` plus virtual tracks holding the audio of every compound clip (recursively):
  * nested audio/video elements cut to the compound's trim window, moved to parent time, with the
  * compound's volume added (dB, unclamped so nested gains add up; the final gain is clamped once
- * when converted to linear) and its mute applied. Only the audio mixers read these tracks.
+ * when converted to linear) and its mute applied. Pieces of one compound clip that go on from each
+ * other are opened as one (heardCompounds). Only the audio mixers read these tracks.
  */
 export function expandCompoundAudioTracks({
 	tracks,
@@ -1094,8 +1096,7 @@ export function expandCompoundAudioTracks({
 
 	for (const track of getOrderedTracks(tracks)) {
 		if (isTrackSilent(track)) continue;
-		for (const compound of track.elements) {
-			if (!isCompoundElement(compound) || compound.params.muted === true) continue;
+		for (const compound of heardCompounds(track.elements)) {
 			const nested = findScene(scenes, compound.sceneId);
 			if (!nested) continue;
 			if (stack.includes(nested.id)) {

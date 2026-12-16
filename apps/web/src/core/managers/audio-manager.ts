@@ -12,7 +12,7 @@ import { readEq } from "@/media/audio-eq";
 import { compressorWorkletSource, readCompressor } from "@/media/audio-compressor";
 import { DYNAMICS_FX, dynamicsWorkletSource, readDynamics, type DynamicsFx } from "@/media/audio-dynamics";
 import { readSaturation, saturationWorkletSource } from "@/media/audio-saturation";
-import { collectElementsById, scenesDifferOnlyLive, tracksDifferOnlyLive } from "@/media/live-audio";
+import { collectElementsById, type GatheredSound, playedElementId, scenesDifferOnlyLive, soundsTheSame, tracksDifferOnlyLive } from "@/media/live-audio";
 import type { SceneTracks, TimelineElement, TScene } from "@/timeline/types";
 import { createSpeedReader, needsSpeedReader } from "@/retime";
 import { decodeAudioWindow, downmixToStereo, openAudioInput } from "@/media/audio-window";
@@ -85,6 +85,8 @@ export class AudioManager {
 	private nextScheduleTime = Infinity;
 	private backgroundWake: { source: ConstantSourceNode; deadline: number } | null = null;
 	private clips: AudioClipSource[] = [];
+	/** What the playing sound was gathered from; null until it is, and when nothing plays. */
+	private gathered: GatheredSound | null = null;
 	private sinks = new Map<string, Promise<AudioBufferSink | null>>();
 	private inputs = new Map<string, Input>();
 	private activeClipIds = new Set<string>();
@@ -181,8 +183,9 @@ export class AudioManager {
 	/**
 	 * Playback reads the saved scene tracks, not the preview overlay. A preview change (a drag in
 	 * progress) leaves them as they are, so the sound has nothing to restart for; only the settings it
-	 * can change while it plays (the equalizer's) follow the drag. A saved change to only those keeps
-	 * the sound playing too.
+	 * can change while it plays (the equalizer's) follow the drag. A saved change to only those, or one
+	 * after which the timeline sounds the same (a title, a cut in a compound clip), keeps the sound
+	 * playing too.
 	 */
 	private handleTimelineChange = (): void => {
 		const tracks = this.editor.scenes.getActiveSceneOrNull()?.tracks ?? null;
@@ -195,7 +198,7 @@ export class AudioManager {
 			&& tracksDifferOnlyLive(this.heardTracks, tracks) && scenesDifferOnlyLive(this.heardScenes, scenes);
 		this.heardTracks = tracks;
 		this.heardScenes = scenes;
-		if (onlyLive) {
+		if (onlyLive || this.stillSoundsTheSame()) {
 			this.followLiveSettings();
 			return;
 		}
@@ -214,11 +217,6 @@ export class AudioManager {
 		return elements;
 	}
 
-	/** A clip inside a compound plays as `<compound id>/<clip id>`. */
-	private static elementIdOf(clipId: string): string {
-		return clipId.slice(clipId.lastIndexOf("/") + 1);
-	}
-
 	/**
 	 * Gives the playing clips' equalizers, compressors, saturation, gates, de-essers and limiters their live settings. The clips playback holds keep theirs: a
 	 * compound's clip there carries the compound's volume, and nothing else of it changed.
@@ -226,7 +224,7 @@ export class AudioManager {
 	private followLiveSettings(): void {
 		if (this.clipChains.size === 0) return;
 		const elements = this.liveElements();
-		for (const [clipId, entry] of this.clipChains) this.followElement(entry, elements.get(AudioManager.elementIdOf(clipId)));
+		for (const [clipId, entry] of this.clipChains) this.followElement(entry, elements.get(playedElementId(clipId)));
 	}
 
 	private followElement(entry: { chain: ClipAudioChain; heard: unknown }, element: TimelineElement | undefined): void {
@@ -261,7 +259,7 @@ export class AudioManager {
 		if (bypassed) this.bypassedClips.add(elementId);
 		else this.bypassedClips.delete(elementId);
 		for (const [clipId, entry] of this.clipChains) {
-			if (AudioManager.elementIdOf(clipId) === elementId) entry.chain.setBypass(bypassed);
+			if (playedElementId(clipId) === elementId) entry.chain.setBypass(bypassed);
 		}
 	}
 
@@ -277,7 +275,7 @@ export class AudioManager {
 	private chainOf(elementId: string): ClipAudioChain | null {
 		const direct = this.clipChains.get(elementId);
 		if (direct) return direct.chain;
-		for (const [clipId, entry] of this.clipChains) if (AudioManager.elementIdOf(clipId) === elementId) return entry.chain;
+		for (const [clipId, entry] of this.clipChains) if (playedElementId(clipId) === elementId) return entry.chain;
 		return null;
 	}
 
@@ -287,6 +285,21 @@ export class AudioManager {
 	 */
 	clipAnalyser(elementId: string): AnalyserNode | null {
 		return this.chainOf(elementId)?.analyser() ?? null;
+	}
+
+	/** The sound of the timeline as it is saved now. */
+	private gatherSound(tracks: SceneTracks): GatheredSound {
+		return gatherAudioClips({ tracks, mediaAssets: this.editor.media.getAssets(), scenes: this.editor.scenes.getScenes() });
+	}
+
+	/** Whether what plays now is still the timeline's sound, after a change to it. */
+	private stillSoundsTheSame(): boolean {
+		const scene = this.editor.scenes.getActiveSceneOrNull();
+		if (!this.gathered || !scene) return false;
+		const now = this.gatherSound(scene.tracks);
+		if (!soundsTheSame(this.gathered, now)) return false;
+		this.gathered = now;
+		return true;
 	}
 
 	private handleMediaChange = (): void => {
@@ -405,11 +418,8 @@ export class AudioManager {
 			await Promise.all([audioContext.resume(), this.workletModule]);
 			if (signal.aborted) return;
 
-			const { clips, library } = gatherAudioClips({
-				tracks: scene.tracks,
-				mediaAssets: this.editor.media.getAssets(),
-				scenes: this.editor.scenes.getScenes(),
-			});
+			this.gathered = this.gatherSound(scene.tracks);
+			const { clips, library } = this.gathered;
 			this.clips = clips.filter((clip) => !clip.muted);
 			// A muted library sound is not fetched; the others join when they arrive.
 			const pending = library.filter((request) => !request.muted);
@@ -491,6 +501,7 @@ export class AudioManager {
 		this.clipIterators.clear();
 		this.activeClipIds.clear();
 		this.clips = [];
+		this.gathered = null;
 
 		for (const [source, gain] of this.queuedSources) {
 			source.stop();
@@ -654,10 +665,10 @@ export class AudioManager {
 			worklets: this.hasWorklets,
 		});
 		chain.end(clipEnd);
-		if (this.bypassedClips.has(AudioManager.elementIdOf(clip.id))) chain.setBypass(true);
+		if (this.bypassedClips.has(playedElementId(clip.id))) chain.setBypass(true);
 		const entry = { chain, heard: clip.timelineElement.params as unknown };
 		// An equalizer saved or being dragged since playback began is heard from the clip's start.
-		this.followElement(entry, this.liveElements().get(AudioManager.elementIdOf(clip.id)));
+		this.followElement(entry, this.liveElements().get(playedElementId(clip.id)));
 		this.clipChains.set(clip.id, entry);
 		return chain.input;
 	}
