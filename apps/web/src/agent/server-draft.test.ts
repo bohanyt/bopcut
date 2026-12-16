@@ -13,6 +13,7 @@ import { makePatchVideo } from "@/reframe/__tests__/patch-video";
 import { applyPendingDraftOnServer, serverDraftable } from "./server-draft";
 import { localizeErrorDetail } from "@/i18n/error-details";
 import { createTranslator } from "@/i18n/translate";
+import { listVersions, openVersion } from "@/services/storage/server/versions";
 
 const ID = "p1";
 let data: string;
@@ -95,6 +96,21 @@ describe("drafts the server applies when no tab has the project open", () => {
 		const snapshot = await readJson("sync", `${ID}.json`);
 		expect(snapshot).toMatchObject({ projectId: ID, editor: "server", seq: result!.seq, pendingSave: false, sceneId: "main" });
 		expect(await readJson("project.json")).toEqual(snapshot);
+	});
+
+	test("keeps the project as it was before a draft, and nothing for one that changes nothing", async () => {
+		await submit([{ op: "set", match: { id: "nope" }, params: { opacity: 0.5 } }], { label: "Wrong clip" });
+		expect(await listVersions(ID)).toEqual([]);
+		const result = await submit([{ op: "set", match: { id: "bg" }, params: { opacity: 0.5 } }], { label: "Fade the background" });
+		const versions = await listVersions(ID);
+		expect(versions).toMatchObject([{ id: result!.versionBefore, kind: "draft", label: "Fade the background" }]);
+		const before = await openVersion(ID, versions[0].id);
+		expect(bg(scenesFromStored(before!.scenes)).params.opacity).not.toBe(0.5);
+		expect(bg(await stored()).params.opacity).toBe(0.5);
+	});
+
+	test("going back to a version is left to an editor", () => {
+		expect(serverDraftable([{ op: "restore-version", id: "1" }])).toBe(false);
 	});
 
 	test("a clip staged for review moves with its note under an earlier cut, but is not changed", async () => {

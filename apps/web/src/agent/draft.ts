@@ -83,6 +83,8 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[]; force?: bo
 	/** A new Mix (user scene) copied from `from` (default the root), with its own frame when width and height are given (see draft-ops/mix). */
 	| { op: "mix"; name: string; from?: string; width?: number; height?: number; empty?: boolean }
 	| { op: "delete-note"; id: string; sceneId?: string }
+	/** Goes back to an earlier version of the project (`list_versions`), as the draft's only op (see agent/restore-version-draft). */
+	| { op: "restore-version"; id: string }
 	| { op: "reply-note"; id: string; sceneId?: string; text: string }
 	| { op: "add"; track: DraftTrackRef; element: AgentElement }
 	| { op: "group"; agent_id?: string; name?: string; match: AgentMatch[] }
@@ -885,6 +887,9 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				return deleteNoteOp(ctx, op, result);
 			case "mix":
 				return mixOp(ctx, op, result);
+			case "restore-version":
+				// An editor puts the whole project back (agent/restore-version-draft); no other op can go with it.
+				throw new Error("restore-version must be the only op of its draft");
 			default:
 				throw new Error(`unknown op: ${(op as { op?: unknown })?.op}`);
 		}

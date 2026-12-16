@@ -115,6 +115,13 @@ test("clean-takes needs a project and passes its options to the server", () => {
 	expect(() => parseArgs(["clean-takes"])).toThrow("Use clean-takes --project-id ID");
 });
 
+test("versions lists a project's earlier versions, and --save keeps it as it is now", () => {
+	expect(parseArgs(["versions", "--project-id", "p"])).toMatchObject({ command: "versions", projectId: "p" });
+	expect(parseArgs(["versions", "--project-id", "p"])).not.toHaveProperty("post");
+	expect(parseArgs(["versions", "--project-id", "p", "--save", "Before the intro"])).toMatchObject({ command: "versions", post: { name: "Before the intro" } });
+	expect(() => parseArgs(["versions"])).toThrow("Use versions --project-id ID [--save NAME]");
+});
+
 test("read-timeline, apply-ops and read-changes need a project and pass their options", async () => {
 	expect(parseArgs(["read-timeline", "--project-id", "p", "--element-ids", "a,b"])).toMatchObject({ command: "read-timeline", projectId: "p", silence: { elementIds: "a,b" } });
 	expect(parseArgs(["read-changes", "--project-id", "p", "--after", "12"])).toMatchObject({ command: "read-changes", silence: { after: "12" } });

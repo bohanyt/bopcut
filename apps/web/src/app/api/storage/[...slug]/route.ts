@@ -53,6 +53,7 @@ import {
 	setProjectsArchived,
 } from "@/services/storage/server/archive";
 import { deleteProjectFiles, projectMarker } from "@/services/storage/server/project-delete";
+import { versionsResponse } from "@/services/storage/server/versions-route";
 import { tellProjectTabs } from "@/agent/wake-server";
 
 /** The largest project (or sound list) saved: generous, but a body is never held in memory without end. */
@@ -298,6 +299,7 @@ async function handle(
 						: new Response(null, { status: 404 }),
 				);
 			}
+			if (s[2] === "versions" && s.length <= 4) return await versionsResponse(req, id, s[3]);
 			if (s[2] === "thumbnail" && s.length === 3) {
 				if (method === "GET") return await readProjectThumbnail(id, req.headers.get("if-none-match"));
 				if (method === "PUT") {

@@ -42,6 +42,7 @@ Dua hal selalu berlaku: setiap perubahan agen bisa di-Undo, dan editanmu tidak d
 **Ngedit bareng agen**
 - Agen menyusun draf dari bahanmu, dan perubahannya muncul di editor dalam beberapa detik sebagai satu langkah Undo.
 - Bagian klip yang sudah kamu edit dipertahankan saat agen menulis ulang. Kalau mau agen mengubahnya lagi, izinkan dari menu klip.
+- **Versi sebelumnya** di menu proyek: timeline disimpan sebelum setiap draf agen dan saat kamu mengekspor, dan kamu bisa menyimpan versimu sendiri. Memulihkan satu versi adalah satu langkah Undo. Filenya kecil karena media tidak ikut disalin.
 - Beri catatan pada rentang waktu, pada satu klip, atau pada kotak yang kamu gambar di pratinjau. Agen membaca, membalas, dan menandainya selesai.
 - Kalau agen ragu dengan sebuah suntingan, ia menandainya **Perlu dicek**. Putar dari sedikit sebelumnya, lalu **Terima** atau **Tolak** di daftar catatan. Selama belum kamu jawab, tidak ada agen yang mengubah klip itu. Setelah kamu Tolak, agen membatalkan suntingannya; sebelum itu, **Tetap terima** membatalkan penolakanmu.
 - Agen bisa melihat frame videonya, jadi ia memeriksa hasil kerjanya sendiri sebelum melapor.

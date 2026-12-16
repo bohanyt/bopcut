@@ -15,6 +15,7 @@ import {
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog";
 import { RenameProjectDialog } from "@/project/components/rename-project-dialog";
 import { DeleteProjectDialog } from "@/project/components/delete-project-dialog";
+import { VersionsDialog } from "@/project/components/versions-dialog";
 import { useRouter } from "next/navigation";
 import { ExportButton } from "./export-button";
 import { MixSwitcher } from "./mix-switcher";
@@ -23,7 +24,7 @@ import { AiIndicator } from "@/agent/components/ai-indicator";
 import { DEFAULT_LOGO_URL } from "@/site/brand";
 import { toast } from "sonner";
 import { useEditor } from "@/editor/use-editor";
-import { CommandIcon, Logout05Icon } from "@hugeicons/core-free-icons";
+import { CommandIcon, Logout05Icon, WorkHistoryIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { ShortcutsDialog } from "@/actions/components/shortcuts-dialog";
 import Image from "next/image";
@@ -118,7 +119,7 @@ export function LeaveWhileExporting({ onStay, onLeave }: { onStay: () => void; o
 export function ProjectDropdown() {
 	const { t } = useI18n();
 	const [openDialog, setOpenDialog] = useState<
-		"delete" | "rename" | "shortcuts" | "leave-export" | null
+		"delete" | "rename" | "shortcuts" | "versions" | "leave-export" | null
 	>(null);
 	const [isExiting, setIsExiting] = useState(false);
 	const router = useRouter();
@@ -223,6 +224,13 @@ export function ProjectDropdown() {
 					</DropdownMenuItem>
 
 					<DropdownMenuItem
+						onClick={() => setOpenDialog("versions")}
+						icon={<HugeiconsIcon icon={WorkHistoryIcon} />}
+					>
+						{t("versions.open")}
+					</DropdownMenuItem>
+
+					<DropdownMenuItem
 						onClick={() => setOpenDialog("shortcuts")}
 						icon={<HugeiconsIcon icon={CommandIcon} />}
 					>
@@ -253,6 +261,11 @@ export function ProjectDropdown() {
 					/>
 				</DialogContent>
 			</Dialog>
+			<VersionsDialog
+				isOpen={openDialog === "versions"}
+				returnFocusTo={menuTriggerRef}
+				onOpenChange={(isOpen) => setOpenDialog(isOpen ? "versions" : null)}
+			/>
 			<ShortcutsDialog
 				isOpen={openDialog === "shortcuts"}
 				returnFocusTo={menuTriggerRef}

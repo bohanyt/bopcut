@@ -14,6 +14,7 @@ import { liveSyncEnabled, postOps, syncScenesAt, syncSnapshot } from "@/sync/op-
 import type { TScene } from "@/timeline";
 import { getRootScene, resolveMatch } from "./scene-graph";
 import { atomicWrite, statFile, storedMediaFile } from "@/services/storage/server/files";
+import { deleteVersion, keepVersionQuietly } from "@/services/storage/server/versions";
 import { canFollowFace, type FollowPlan } from "@/reframe/follow-trace";
 import { ffmpegGrayFrames } from "@/reframe/read-frames-server";
 import { followForDraft } from "./face-follow-prep";
@@ -238,14 +239,17 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 
 	// The change goes in as the agent's ops, with the same guard as apply_ops (the person's fields stay theirs).
 	const change = diffScenes(before, outcome.scenes);
+	// The timeline as it was can be gone back to, as with a draft an editor tab applies.
+	const kept = change.length ? await keepVersionQuietly(projectId, { kind: "draft", label: draft.label }) : null;
 	const posted = change.length ? await postOps(projectId, { tab: `draft-${rev}`.slice(0, 64), ops: change, actor: "agent", reviewed: true }) : { seq: stored.seq, refused: [] };
 	if (!posted) return notApplied("the project is gone");
 	if (posted.refused.length === change.length && change.length) {
+		if (kept?.made) await deleteVersion(projectId, kept.version.id).catch((error) => console.error(`Could not delete the version kept for a draft (${projectId}):`, error));
 		return finish({ ok: false, applied: false, error: "the timeline changed while the draft applied; nothing was applied (re-read the snapshot and resend)", stale: true, results: outcome.results });
 	}
 	await writeServerSnapshot(workspace, projectId, signal);
 	return finish({
-		ok: true, applied: true, saved: true, savedAt: new Date().toISOString(), seq: posted.seq,
+		ok: true, applied: true, saved: true, savedAt: new Date().toISOString(), seq: posted.seq, ...(kept && { versionBefore: kept.version.id }),
 		...(posted.refused.length && { refused: posted.refused }), results: outcome.results,
 	});
 }

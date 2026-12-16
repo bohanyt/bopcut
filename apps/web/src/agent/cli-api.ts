@@ -13,6 +13,7 @@ import { readMusicBeats } from "./music-beats-server";
 import { applyTimelineOps, readChanges, readTimeline } from "./mcp-ops";
 import { importRequestResponse } from "./bundle-import-server";
 import { listMixes } from "./mixes-server";
+import { projectVersions, saveProjectVersion } from "./versions-server";
 import { listPacks } from "@/packs/packs";
 
 type Snapshot = { projectId?: string; notes?: unknown; syncedAt?: string };
@@ -120,6 +121,15 @@ export async function handleCli(req: Request, action: string, workspace: string)
 			if (!requested) return json({ error: "Use mixes --project-id ID." }, 400);
 			const mixes = await listMixes(requested, req.signal);
 			return mixes ? json(mixes) : json({ error: "No such project." }, 404);
+		}
+		if (action === "versions" && (req.method === "GET" || req.method === "POST")) {
+			if (!requested) return json({ error: "Use versions --project-id ID [--save NAME]." }, 400);
+			const body = req.method === "POST" ? await readJsonLimited(req, 16 * 1024) : null;
+			if (body === TOO_LARGE) return tooLargeResponse();
+			const answer = req.method === "POST"
+				? await saveProjectVersion(requested, (body as { name?: unknown } | null)?.name)
+				: await projectVersions(requested);
+			return answer ? json(answer) : json({ error: "No such project." }, 404);
 		}
 		// The timeline's small ops, as MCP read_timeline, apply_ops and read_changes (see mcp-ops.ts).
 		if (action === "read-timeline" || action === "read-changes" || action === "apply-ops") {

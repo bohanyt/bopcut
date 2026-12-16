@@ -30,6 +30,8 @@ import { assetFailureReport, type UndecodableVideo } from "./asset-failures";
 import { walkAgentElements } from "./compound-content";
 import { type Draft, type DraftOp, computeAgentDraft } from "./draft";
 import { AgentDraftCommand } from "./draft-command";
+import { applyRestoreVersion, restoresVersion } from "./restore-version-draft";
+import { keepVersion } from "@/project/versions";
 import { getReachableScenes, resolveMatch, selectionInScene } from "./scene-graph";
 import { mediaIdsInScenes } from "@/core/managers/media-manager";
 import type { SaveSession } from "@/core/managers/save-manager";
@@ -354,6 +356,10 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 		return;
 	}
 
+	if (restoresVersion(ops)) {
+		return report({ sceneId: rootBefore, ...(await applyRestoreVersion({ draft, ops })) });
+	}
+
 	// Load icons and assets first (async), then change the timeline at once.
 	const media = new Map<AgentElement, LoadedMedia>();
 	const byPath = new Map<string, Promise<LoadedMedia>>();
@@ -606,34 +612,61 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	if (switched()) return stopSwitched();
 	// Media whose files have banned spans (asset facts), read once the draft's own imports are stored.
 	const bannedMedia = await loadBannedMedia(projectId);
-	if (switched()) return stopSwitched();
-	// The user started dragging while assets loaded: committing now would cancel the drag, so the draft
-	// waits for the release (at most a minute).
-	if (timelineBusy() && !(await whenPreviewEnds({ timeoutMs: 60000 }))) {
-		if (switched()) return stopSwitched();
-		const cleanup = await discard();
-		await report({ ok: false, applied: false, error: "the user kept dragging on the timeline; nothing was applied, resend" + cleanupNote(cleanup), rolledBack: !cleanup?.failed.length, ...(cleanup ? { cleanup } : {}), results: ops.map((op) => ({ op: op?.op, ...opLabel(op), ok: false, skipped: true })) });
-		return;
-	}
-	if (switched()) return stopSwitched();
-	const root = draftRoot(draft);
-	// Another root scene was opened while the draft loaded or waited: its ops were meant for the first one.
-	if (root && root.id !== rootBefore) {
-		const cleanup = await discard();
-		await report({ ok: false, applied: false, error: "another scene was opened before the draft applied; nothing was applied, resend" + cleanupNote(cleanup), rolledBack: !cleanup?.failed.length, ...(cleanup ? { cleanup } : {}), results: ops.map((op) => ({ op: op?.op, ...opLabel(op), ok: false, skipped: true })) });
-		return;
-	}
-	if (failures.some(Boolean) || !root) {
+	/** The scene the draft edits, once nothing is being dragged; "stopped" when the draft can no longer apply (reported). */
+	const rootNow = async (): Promise<ReturnType<typeof draftRoot> | "stopped"> => {
+		const stop = async (error: string) => {
+			const cleanup = await discard();
+			await report({ ok: false, applied: false, error: error + cleanupNote(cleanup), rolledBack: !cleanup?.failed.length, ...(cleanup ? { cleanup } : {}), results: ops.map((op) => ({ op: op?.op, ...opLabel(op), ok: false, skipped: true })) });
+			return "stopped" as const;
+		};
+		const left = async () => {
+			await stopSwitched();
+			return "stopped" as const;
+		};
+		if (switched()) return left();
+		// The user started dragging while assets loaded: committing now would cancel the drag, so the draft
+		// waits for the release (at most a minute).
+		if (timelineBusy() && !(await whenPreviewEnds({ timeoutMs: 60000 }))) {
+			return switched() ? left() : stop("the user kept dragging on the timeline; nothing was applied, resend");
+		}
+		if (switched()) return left();
+		const scene = draftRoot(draft);
+		// Another root scene was opened while the draft loaded or waited: its ops were meant for the first one.
+		if (scene && scene.id !== rootBefore) return stop("another scene was opened before the draft applied; nothing was applied, resend");
+		return scene;
+	};
+	const ready = await rootNow();
+	if (ready === "stopped") return;
+	if (failures.some(Boolean) || !ready) {
 		const cleanup = await discard();
 		// The ops whose assets failed come first in the error, so the cause is the first thing an agent reads.
 		const failedAssets = assetFailureReport(ops.map((op) => ({ op: op?.op, ...opLabel(op) })), failures, undecodable.map((videos) => videos && [...videos.values()]));
 		const count = failedAssets.failed;
 		const results = failedAssets.results;
-		const error = (root ? failedAssets.error : "no scene") + cleanupNote(cleanup);
+		const error = (ready ? failedAssets.error : "no scene") + cleanupNote(cleanup);
 		toast.error(getBrowserTranslator()("agentToast.notApplied", { name: draft.label ?? draft.rev }), {
-			description: [root ? getBrowserTranslator()("agentToast.assetsFailed", { count }) : getBrowserTranslator()("agentToast.noScene"), cleanup?.failed.length ? getBrowserTranslator()("agentToast.cleanupFailed") : null].filter(Boolean).join(" "),
+			description: [ready ? getBrowserTranslator()("agentToast.assetsFailed", { count }) : getBrowserTranslator()("agentToast.noScene"), cleanup?.failed.length ? getBrowserTranslator()("agentToast.cleanupFailed") : null].filter(Boolean).join(" "),
 		});
-		await report({ ...(root ? { sceneId: root.id } : {}), ok: false, applied: false, error, rolledBack: !cleanup?.failed.length, ...(cleanup ? { cleanup } : {}), results });
+		await report({ ...(ready ? { sceneId: ready.id } : {}), ok: false, applied: false, error, rolledBack: !cleanup?.failed.length, ...(cleanup ? { cleanup } : {}), results });
+		return;
+	}
+
+	// The project as it was can be gone back to once Undo no longer reaches it (the tab was closed). A copy
+	// that could not be kept never stops the draft.
+	const kept = await keepVersion({ editor, kind: "draft", label: draft.label }).catch((error) => {
+		console.warn("No earlier version was kept before the draft:", error);
+		return null;
+	});
+	/** The draft changed nothing: the copy made for it goes. */
+	const dropKept = async () => {
+		if (kept?.made) await storageService.deleteProjectVersion({ projectId, versionId: kept.version.id }).catch((error) => console.warn("The version kept for the draft could not be deleted:", error));
+	};
+	const root = await rootNow();
+	if (root === "stopped") return dropKept();
+	if (!root) {
+		const cleanup = await discard();
+		await dropKept();
+		await report({ ok: false, applied: false, error: "no scene" + cleanupNote(cleanup), rolledBack: !cleanup?.failed.length, ...(cleanup ? { cleanup } : {}), results: ops.map((op) => ({ op: op?.op, ...opLabel(op), ok: false, skipped: true })) });
 		return;
 	}
 
@@ -714,12 +747,15 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	}
 	if (error) {
 		const cleanup = await discard();
+		await dropKept();
 		const t = getBrowserTranslator();
 		const description = getDraftRejectionDescription({ error, stale, cleanupFailed: Boolean(cleanup?.failed.length) }, t);
 		toast.error(t("agentToast.notApplied", { name: draft.label ?? draft.rev }), { description });
 		await report({ sceneId: root.id, ok: false, applied: false, ...(stale ? { stale: true } : {}), error: error + cleanupNote(cleanup), rolledBack: !cleanup?.failed.length, ...(cleanup ? { cleanup } : {}), results: outcome.results });
 		return;
 	}
+	if (!changedSceneIds.length) await dropKept();
+	const versionBefore = kept && changedSceneIds.length ? { versionBefore: kept.version.id } : {};
 	// Tracks and words the draft set (already stored) are the media's in the editor from now on.
 	for (const [id, { track, tracks }] of chosenTracks) editor.media.setMediaAudioTrack({ id, track, tracks });
 	for (const [i, op] of ops.entries()) {
@@ -743,7 +779,7 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	// session) that contains the commit. A session is per opened project, so a project opened meanwhile
 	// can neither make this look saved nor take its write.
 	if (!saveSession) {
-		await report({ sceneId: root.id, applied: true, saved: false, saveError: "no save session for the project", ...(cleanup ? { cleanup } : {}), results: outcome.results });
+		await report({ sceneId: root.id, applied: true, saved: false, saveError: "no save session for the project", ...versionBefore, ...(cleanup ? { cleanup } : {}), results: outcome.results });
 		return;
 	}
 	const ownSession: SaveSession = saveSession;
@@ -780,7 +816,7 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 		if (failed) toast.warning(getBrowserTranslator()("agentToast.partlyApplied", { name: draft.label ?? draft.rev }), { description });
 		else toast(getBrowserTranslator()("agentToast.applied", { name: draft.label ?? draft.rev }), { description });
 	}
-	await report({ sceneId: root.id, applied: true, saved, savedAt: ownSession.savedAt?.toISOString() ?? null, ...(saved ? {} : { saveError }), ...(cleanup ? { cleanup } : {}), results: outcome.results });
+	await report({ sceneId: root.id, applied: true, saved, savedAt: ownSession.savedAt?.toISOString() ?? null, ...(saved ? {} : { saveError }), ...versionBefore, ...(cleanup ? { cleanup } : {}), results: outcome.results });
 }
 
 /** A draft is being applied, or results wait to be posted. */

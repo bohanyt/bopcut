@@ -72,6 +72,7 @@ import { isCoarsePointer } from "@/utils/platform";
 import { secondsLeftAtPace, timeLeftMessage } from "@/utils/time-left";
 import { toast } from "sonner";
 import { saveRenderPresets } from "@/text/render-presets";
+import { keepVersion } from "@/project/versions";
 
 const FORMAT_NAMES: Record<ExportFormat, string> = { mp4: "MP4", webm: "WebM", gif: "GIF" };
 const GIF_COLOR_NAMES: Record<GifColors, StaticMessageKey> = { smaller: "export.gifColorsSmaller", better: "export.gifColorsBetter" };
@@ -510,6 +511,11 @@ function ExportPopover({
 			const exported = result.file;
 			const release = () => releaseExportFile({ file: exported, afterMs: DOWNLOAD_HOLD_MS });
 			if (!shown) release();
+			// The timeline of a finished video can be gone back to; one edited meanwhile is no longer that video's.
+			if (rendered.scenes === editor.scenes.getScenes()) {
+				void keepVersion({ editor, kind: "export", label: filename })
+					.catch((error) => console.warn("No earlier version was kept of the export:", error));
+			}
 			if (rendered.sceneId) {
 				saveRenderPresets({ scenes: rendered.scenes, sceneId: rendered.sceneId, base: rendered.base })
 					.then((count) => count > 0 && toast.success(t("export.renderPresetsSaved", { count })))
