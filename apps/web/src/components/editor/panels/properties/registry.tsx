@@ -80,7 +80,7 @@ export const MODEL3D_GROUPS: ParamGroup[] = [
 		titleKey: "properties.modelCamera",
 		rows: ["cameraOrbit", "cameraElevation", "cameraDistance", "cameraFov", "cameraTargetX", "cameraTargetY", "cameraTargetZ", "cameraRoll"],
 	},
-	{ titleKey: "properties.modelLight", rows: ["lightIntensity", "lightX", "lightY", "lightZ"] },
+	{ titleKey: "properties.modelLight", rows: ["lightColor", "lightIntensity", "lightX", "lightY", "lightZ", "ambientColor", "ambientIntensity"] },
 	{
 		titleKey: "properties.modelStage",
 		rows: [

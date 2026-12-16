@@ -116,6 +116,11 @@ export function standingBox(rest: RestShape, node: THREE.Object3D): THREE.Box3 {
 	return box;
 }
 
+/** The light that reaches every side of the model, from no direction. */
+export function ambientLight({ ambient }: Model3dState): THREE.AmbientLight {
+	return new THREE.AmbientLight(ambient.color, ambient.intensity);
+}
+
 /** See-through (blended) materials cast no shadow, as glass or a painted shadow under a model should not. */
 function castsShadow(material: THREE.Material | THREE.Material[]): boolean {
 	return (Array.isArray(material) ? material : [material]).some((m) => m.visible && (!m.transparent || m.alphaTest > 0));
@@ -132,6 +137,7 @@ export function addStageLight({ scene, root, state, box }: {
 }): THREE.Mesh | null {
 	const { light, ground } = theStage();
 	light.intensity = state.intensity;
+	light.color.set(state.lightColor);
 	const shadows = state.shadow.mode !== "off" && !box.isEmpty();
 	light.castShadow = shadows;
 	root.traverse((object) => {

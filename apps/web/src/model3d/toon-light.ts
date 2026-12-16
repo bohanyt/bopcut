@@ -1,8 +1,8 @@
 // "Toon light" (cel shading) for 3D models: the light cut into a few bands, worked out in sRGB like flat
 // light. With d = max(0, n·l) for the smooth normal n and the direction l to the light (lightX/Y/Z):
 //   level = Σ smoothstep(k/steps ± soft/2, d) for k = 1 … steps − 1, lit = level / (steps − 1)
-//   color = base × mix(shade, 1, lit) + highlight × spot
-// so the darkest band is the base color times `shade` and the brightest the base color itself. `spot` is a
+//   color = base × mix(shade, light color, lit) + highlight × spot × light color
+// so the darkest band is the base color times `shade` and the brightest, in white light, the base color itself. `spot` is a
 // hard-edged reflection of the light toward the camera. The outline is drawn separately (see outline).
 import * as THREE from "three";
 import type { Model3dState } from "./state";
@@ -13,12 +13,14 @@ export type ToonUniforms = {
 	toonHalfSoft: { value: number };
 	toonShade: { value: THREE.Vector3 };
 	toonHighlight: { value: number };
+	toonLightColor: { value: THREE.Vector3 };
 };
 
 export function toonUniforms(): ToonUniforms {
 	return {
 		toonLightDir: { value: new THREE.Vector3() }, toonSteps: { value: 3 }, toonHalfSoft: { value: 0 },
 		toonShade: { value: new THREE.Vector3(1, 1, 1) }, toonHighlight: { value: 0 },
+		toonLightColor: { value: new THREE.Vector3(1, 1, 1) },
 	};
 }
 
@@ -31,6 +33,7 @@ export function setToonUniforms(uniforms: ToonUniforms, state: Model3dState): vo
 	uniforms.toonHalfSoft.value = halfSoft(state.toon);
 	uniforms.toonShade.value.set(...srgbOf(state.toon.shade));
 	uniforms.toonHighlight.value = state.toon.highlight;
+	uniforms.toonLightColor.value.set(...srgbOf(state.lightColor));
 }
 
 const smoothstep = (edge0: number, edge1: number, x: number) => {
@@ -48,6 +51,7 @@ export function toonShade(
 	light: readonly [number, number, number],
 	view: readonly [number, number, number],
 	toon: Model3dState["toon"],
+	lightColor = "#ffffff",
 ): [number, number, number] {
 	const n = new THREE.Vector3(...normal).normalize();
 	const l = new THREE.Vector3(...light).normalize();
@@ -59,7 +63,8 @@ export function toonShade(
 	const h = l.clone().add(new THREE.Vector3(...view).normalize()).normalize();
 	const spot = smoothstep(0.5 - soft, 0.5 + soft, Math.max(0, n.dot(h)) ** 32);
 	const shade = srgbOf(toon.shade);
-	return base.map((c, i) => Math.min(1, Math.max(0, c * (shade[i] + (1 - shade[i]) * lit) + spot * toon.highlight))) as [number, number, number];
+	const bright = srgbOf(lightColor);
+	return base.map((c, i) => Math.min(1, Math.max(0, c * (shade[i] + (bright[i] - shade[i]) * lit) + spot * toon.highlight * bright[i]))) as [number, number, number];
 }
 
 /** A hex color's sRGB values (0..1), without conversion to linear. */
@@ -98,7 +103,8 @@ uniform vec3 toonLightDir;
 uniform float toonSteps;
 uniform float toonHalfSoft;
 uniform vec3 toonShade;
-uniform float toonHighlight;`)
+uniform float toonHighlight;
+uniform vec3 toonLightColor;`)
 		.replace("#include <color_fragment>", `#include <color_fragment>
 	{
 		vec3 toonN = normalize( vToonNormal );
@@ -117,7 +123,7 @@ uniform float toonHighlight;`)
 		vec3 toonH = normalize( toonL + normalize( vToonView ) );
 		float toonSpot = smoothstep( 0.5 - toonHalfSoft, 0.5 + toonHalfSoft, pow( max( 0.0, dot( toonN, toonH ) ), 32.0 ) );
 		vec3 toonBase = sRGBTransferOETF( vec4( diffuseColor.rgb, 1.0 ) ).rgb;
-		vec3 toonColor = clamp( toonBase * mix( toonShade, vec3( 1.0 ), toonLit ) + toonSpot * toonHighlight, 0.0, 1.0 );
+		vec3 toonColor = clamp( toonBase * mix( toonShade, toonLightColor, toonLit ) + toonSpot * toonHighlight * toonLightColor, 0.0, 1.0 );
 		diffuseColor.rgb = sRGBTransferEOTF( vec4( toonColor, 1.0 ) ).rgb;
 	}`);
 }

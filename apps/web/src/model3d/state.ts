@@ -35,8 +35,9 @@ export function model3dState(params: ParamValues) {
 	};
 	const radians = (degrees: number) => degrees * Math.PI / 180;
 	const color = (key: string, fallback: string) => {
+		// With an alpha (the color picker's opacity) the color counts without it.
 		const hex = params[key];
-		return typeof hex === "string" && /^#[0-9a-f]{6}$/i.test(hex) ? hex : fallback;
+		return typeof hex === "string" && /^#(?:[0-9a-f]{6}|[0-9a-f]{8})$/i.test(hex) ? hex.slice(0, 7) : fallback;
 	};
 	return {
 		placement: (params.modelPlacement === "file" ? "file" : "fit") as Model3dPlacement,
@@ -114,5 +115,8 @@ export function model3dState(params: ParamValues) {
 		},
 		intensity: Math.max(0, value("lightIntensity", 2)),
 		light: [value("lightX", 3), value("lightY", 4), value("lightZ", 5)] as const,
+		lightColor: color("lightColor", "#ffffff"),
+		/** The light that reaches every side alike. */
+		ambient: { intensity: Math.max(0, value("ambientIntensity", 0.5)), color: color("ambientColor", "#ffffff") },
 	};
 }

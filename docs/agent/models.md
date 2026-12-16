@@ -3,7 +3,7 @@
 Part of the [bopcut agent guide](../../AGENT.md): 3D models (GLB/glTF, VRM, FBX, OBJ, COLLADA, STL, PLY), their parts and their animation, models made from a picture, skeletons for models without bones, editing a model in Blender, and sending a scene from Blender.
 
 ## 3D models
-Assets with `type:"model"` accept GLB or glTF with embedded resources, and the formats under **Model files from other programs** below. A file that is cut off or damaged, is not glTF 2.0, or points to separate files is refused at import with that reason (`The 3D model file is incomplete or damaged`, `This is not a glTF 2.0 model`, or the embedded-resources message), so it never reaches the timeline. An embedded picture (texture) the browser cannot decode does not stop the import: the editor warns, and the model is drawn without it. On an element, use `model3d:{params:{rotationY:0,modelScale:1,cameraDistance:3.5,cameraFov:45,lightIntensity:2,lightX:3,lightY:4,lightZ:5}}`; `rotationX/Y/Z` are in degrees. Numeric parameters can be animated through `keyframes` (e.g. `path:"rotationY"`). Transform and opacity work as for image elements. `modelPlacement` says where the model sits:
+Assets with `type:"model"` accept GLB or glTF with embedded resources, and the formats under **Model files from other programs** below. A file that is cut off or damaged, is not glTF 2.0, or points to separate files is refused at import with that reason (`The 3D model file is incomplete or damaged`, `This is not a glTF 2.0 model`, or the embedded-resources message), so it never reaches the timeline. An embedded picture (texture) the browser cannot decode does not stop the import: the editor warns, and the model is drawn without it. On an element, use `model3d:{params:{rotationY:0,modelScale:1,cameraDistance:3.5,cameraFov:45,lightIntensity:2,lightX:3,lightY:4,lightZ:5}}`; `rotationX/Y/Z` are in degrees. Numbers and colors can be animated through `keyframes` (e.g. `path:"rotationY"`). Transform and opacity work as for image elements. `modelPlacement` says where the model sits:
 - `"fit"` (default): centred on its bounding box and scaled to fill a square in the middle, turning around its middle.
 - `"file"`: as stored in the file, with its own units, position and origin, drawn over the whole canvas. Models placed this way with the same camera settings line up as in the scene they came from. `rotationX/Y/Z` and `modelScale` turn and scale the file's single top node around that node's own origin (with several top nodes, around the scene's origin). Export each object of a scene as its own GLB, its top node at the object's place and its origin at the object's pivot, so every object is its own clip that can be moved, turned and keyframed. The Blender add-on does this for a whole scene (**Sending a scene from Blender** below).
 
@@ -53,24 +53,35 @@ These do not take keyframes. In the editor they are in the 3D tab's Animation se
                {"path":"part.Head.rotationY","time":0,"value":-15},{"path":"part.Head.rotationY","time":1,"value":15,"easing":"ease-in-out"}]}}
 ```
 
+**Light.** A model stands in one light from a direction and an even light around it:
+- `lightX/Y/Z`: where the light shines from (x right, y up, z toward the camera), with its strength `lightIntensity` (0–10, default 2) and `lightColor` (default `#ffffff`).
+- `ambientIntensity` (0–10, default 0.5) and `ambientColor` (default `#ffffff`): the light that reaches every side. At 0, a side turned away from the light is black.
+
+Colors are `#rrggbb`. All of them take keyframes, so a light can go from noon to sunset. For a night scene, try `ambientColor:"#3350a0"`, `ambientIntensity:0.6` and a dim `lightColor:"#9db8ff"`. A light's color does not change the color of a sky or background behind the model. In the editor these settings are in the 3D tab's Light section.
+
+```json
+{"op":"set","match":{"agentId":"hero"},"params":{"lightX":-5,"lightY":1.5,"lightZ":2,"ambientColor":"#5a4a8a"},
+  "keyframes":[{"path":"lightColor","time":0,"value":"#ffffff"},{"path":"lightColor","time":3,"value":"#ff8a3d"}]}
+```
+
 **Flat light (a flat motion-graphics look).** `modelShading:"flat"` gives each face one color from a single light. It is computed in sRGB like a 2D painter, with no tone mapping and no physically based lighting:
-- `lum = flatAmbient + flatDiffuse × max(0, n·l)`;
-- `color = clamp(base × lum × flatGain + flatTint × (1 − lum) × flatTintAmount)`.
+- `lit = flatDiffuse × max(0, n·l)`, `lum = flatAmbient + lit`;
+- `color = clamp(base × (flatAmbient × ambientColor + lit × lightColor) × flatGain + flatTint × (1 − lum) × flatTintAmount)`.
 
 What goes into it:
-- **The light:** `l` points from the model toward `lightX/Y/Z` (x right, y up, z toward the camera). `lightIntensity` does not apply.
+- **The light:** `l` points from the model toward `lightX/Y/Z` (x right, y up, z toward the camera). `lightIntensity` and `ambientIntensity` do not apply: `flatDiffuse` and `flatAmbient` are the strengths.
 - **The face:** `n` is the face's own normal facing the camera, so every triangle is flat and the file needs no normals.
 - **The base color:** the material's color, texture and vertex colors, read as sRGB.
 
 The defaults are a common flat look: `flatAmbient` 0.5, `flatDiffuse` 0.62, `flatGain` 1.06, `flatTint` `#1a0f42` (purple in the shade), `flatTintAmount` 0.55. Turning the model relights it, so put plain, unshaded base colors in the GLB (unlit materials are fine). Colors already shaded per face would be shaded twice. `"file"` (default) keeps the file's own materials and lights.
 
 **Toon light (cel shading).** `modelShading:"toon"` cuts the light into a few bands, for a clean cartoon look that suits simple, low-poly models:
-- `toonSteps` (2–5, default 3): the bands. The brightest shows the base color as it is, the darkest the base color times `toonShade` (default `#7d82c4`, a cool blue-violet), the ones between in even steps.
+- `toonSteps` (2–5, default 3): the bands. The brightest shows the base color in the light's color (as it is in white light), the darkest the base color times `toonShade` (default `#7d82c4`, a cool blue-violet), the ones between in even steps.
 - `toonSoftness` (0–1, default 0.1): how soft the edge between two bands is; 0 is a hard edge.
 - `toonHighlight` (0–1, default 0): a hard-edged bright spot where the light reflects toward the camera.
 - `toonOutline` (canvas pixels, default 3; 0 = none) and `toonOutlineColor` (default `#1f1a2e`): a line around the model's silhouette and folds, the same width at any distance, in the preview and the export.
 
-It follows the surface (smooth normals; a mesh stored without normals gets them worked out) and uses the light `lightX/Y/Z` in sRGB, like flat light; the file's own lights do not apply. Transparent (`BLEND`) and cut-out (`MASK`) materials get no outline, nor does a material whose glTF `extras` has `"outline": false` (a thin cable whose line would be too heavy). `"flatLight": false` keeps a material's baked colors under toon light too. `toonSoftness`, `toonHighlight` and `toonOutline` take keyframes.
+It follows the surface (smooth normals; a mesh stored without normals gets them worked out) and uses the light `lightX/Y/Z` and its `lightColor` in sRGB, like flat light. The file's own lights and the other light settings do not apply: `toonShade` is the color of the dark side. Transparent (`BLEND`) and cut-out (`MASK`) materials get no outline, nor does a material whose glTF `extras` has `"outline": false` (a thin cable whose line would be too heavy). `"flatLight": false` keeps a material's baked colors under toon light too. `toonSoftness`, `toonHighlight`, `toonOutline` and the two colors take keyframes.
 
 **Shadow and background.** `modelShadow` makes the light (`lightX/Y/Z`) cast a real shadow, so a model stands on the ground instead of floating:
 - `"ground"`: on a ground under the model. The ground itself is invisible; only the shadow on it is drawn, so it falls on the clips below (a floor in footage, a color).
@@ -78,7 +89,7 @@ It follows the surface (smooth normals; a mesh stored without normals gets them 
 - `modelShadowOpacity` (0–1, default 0.45), `modelShadowSoftness` (0–20, default 2; 0 is a hard edge) and `modelShadowColor` (default black) set its look. See-through (`BLEND`) materials cast none, as glass or a painted shadow should not; cut-outs (`MASK`) cast their shape.
 - The ground is level with the model's lowest point as stored, so an animation or parts moving a character (a jump) move it away from its shadow. `modelGround` raises it (negative lowers it), in the model's units, for a model standing on something in its own file or one turned on its side.
 
-`modelBackground` draws behind the model: `"none"` (default; the model sits on the clips below), `"color"` (`modelBackgroundColor`), `"gradient"` (top `modelBackgroundColor`, bottom `modelBackgroundBottom`, over the clip's picture) or `"sky"`: a daylight sky whose sun is where the light comes from, so a light low in the sky gives a sunset, with `skyClouds` (0–1, default 0.3) and `skyHaze` (0–1, default 0: clear). The sky turns with the camera, its horizon at the camera's height: it is bluest high up, pale near the horizon and below it, so look level or up at a model to show it. Under `"fit"` placement the background fills the model's square; under `"file"` the whole canvas. A background leaves no edge, so `modelSoftEdge` does nothing with one. The opacities, softness, ground, clouds and haze take keyframes. In the editor these settings are in the 3D tab's Shadow & background section.
+`modelBackground` draws behind the model: `"none"` (default; the model sits on the clips below), `"color"` (`modelBackgroundColor`), `"gradient"` (top `modelBackgroundColor`, bottom `modelBackgroundBottom`, over the clip's picture) or `"sky"`: a daylight sky whose sun is where the light comes from, so a light low in the sky gives a sunset, with `skyClouds` (0–1, default 0.3) and `skyHaze` (0–1, default 0: clear). The sky turns with the camera, its horizon at the camera's height: it is bluest high up, pale near the horizon and below it, so look level or up at a model to show it. Under `"fit"` placement the background fills the model's square; under `"file"` the whole canvas. A background leaves no edge, so `modelSoftEdge` does nothing with one. The opacities, softness, ground, colors, clouds and haze take keyframes. In the editor these settings are in the 3D tab's Shadow & background section.
 
 ```json
 {"op":"set","match":{"agentId":"hero"},"params":{"modelShadow":"ground","modelShadowOpacity":0.5,"modelBackground":"sky","lightX":-4,"lightY":2,"lightZ":3}}

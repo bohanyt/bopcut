@@ -40,6 +40,13 @@ describe("toon light", () => {
 		expect(toonShade([0.5, 0.5, 0.5], [0, 0, 1], [0.6, 0, 0.8], [0.6, 0, 0.8], shiny)[0]).toBeCloseTo(0.5, 6);
 	});
 
+	test("the light's color is in its bands and its highlight, not in the shade", () => {
+		const hard = toon({ toonSoftness: 0, toonHighlight: 0.3 });
+		const at = (d: number) => toonShade([0.5, 0.5, 0.5], [0, 0, 1], [Math.sqrt(1 - d * d), 0, d], [0, 0, 1], hard, "#ff0000");
+		expect(at(1)).toEqual([0.8, 0, 0]);
+		expect(at(0.1)).toEqual(toonShade([0.5, 0.5, 0.5], [0, 0, 1], [Math.sqrt(0.99), 0, 0.1], [0, 0, 1], hard));
+	});
+
 	test("its settings are kept in range", () => {
 		expect(toon({ toonSteps: 9, toonSoftness: 3, toonHighlight: -1, toonOutline: -2, toonShade: "red" })).toMatchObject({ steps: 5, softness: 1, highlight: 0, outline: 0, shade: "#7d82c4" });
 		expect(toon({ toonSteps: 1.6 }).steps).toBe(2);
@@ -49,7 +56,7 @@ describe("toon light", () => {
 
 	test("the shader patch finds its places in three.js's basic material and declares what it uses", () => {
 		const shader = { vertexShader: ShaderLib.basic.vertexShader, fragmentShader: ShaderLib.basic.fragmentShader, uniforms: {} as Record<string, unknown> };
-		const uniforms = { toonLightDir: { value: 1 }, toonSteps: { value: 1 }, toonHalfSoft: { value: 1 }, toonShade: { value: 1 }, toonHighlight: { value: 1 } };
+		const uniforms = { toonLightDir: { value: 1 }, toonSteps: { value: 1 }, toonHalfSoft: { value: 1 }, toonShade: { value: 1 }, toonHighlight: { value: 1 }, toonLightColor: { value: 1 } };
 		patchToonShader(shader, uniforms as never);
 		expect(shader.vertexShader).toContain("vToonNormal = transformedNormal;");
 		expect(shader.vertexShader.indexOf("#include <defaultnormal_vertex>")).toBeLessThan(shader.vertexShader.indexOf("vToonNormal = transformedNormal;"));
