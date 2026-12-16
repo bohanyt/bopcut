@@ -3,7 +3,9 @@
 import { useState } from "react";
 import {
 	getKeyframeAtTime,
+	atRest,
 	hasKeyframesForPath,
+	keyTime,
 	resolveAnimationPathValueAtTime,
 	upsertPathKeyframe,
 } from "@/animation";
@@ -70,7 +72,7 @@ export function ScaleFields({
 		hasKeyframes: hasX || hasY,
 	});
 	const valueOf = ({ param, base }: { param: ElementParamDefinition; base: number }) => Number(resolveAnimationPathValueAtTime({
-		animations: element.animations,
+		animations: atRest(element.animations),
 		propertyPath: param.key,
 		localTime,
 		fallbackValue: base,
@@ -106,7 +108,7 @@ export function ScaleFields({
 				animations = upsertPathKeyframe({
 					animations,
 					propertyPath: param.key,
-					time: localTime,
+					time: keyTime({ animations, propertyPath: param.key, time: localTime }),
 					value,
 					channelLayout: getParamChannelLayout({ param }),
 					coerceValue: ({ value: raw }) => coerceParamValue({ param, value: raw }),
@@ -119,7 +121,7 @@ export function ScaleFields({
 	};
 
 	const keyframeAt = (param: ElementParamDefinition) => isPlayheadWithinElementRange
-		? getKeyframeAtTime({ animations: element.animations, propertyPath: param.key, time: localTime })
+		? getKeyframeAtTime({ animations: element.animations, propertyPath: param.key, time: keyTime({ animations: element.animations, propertyPath: param.key, time: localTime }) })
 		: null;
 	const xKey = keyframeAt(xParam);
 	const yKey = keyframeAt(yParam);

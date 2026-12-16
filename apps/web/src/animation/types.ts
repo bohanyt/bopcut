@@ -90,8 +90,39 @@ export type Keyframe<TValue extends ParamValue = ParamValue> =
 			? DiscreteAnimationKey
 			: never;
 
+/** The keys play again and again after the last one: from the first (`repeat`), or back and forth (`mirror`). */
+export interface LoopRule {
+	kind: "loop";
+	mode: "repeat" | "mirror";
+}
+
+/** A smooth, random movement on top of the value; the same seed always moves the same way. */
+export interface WiggleRule {
+	kind: "wiggle";
+	/** How far from the value, in the property's own unit. */
+	amount: number;
+	/** New random points per second. */
+	perSecond: number;
+	seed: number;
+	/** Ticks of the movement before the clip's start: a split or a trim cut them off. */
+	shift?: number;
+}
+
+/** Where a change of the keys stops, the value goes past its target and swings until it rests. */
+export interface SpringRule {
+	kind: "spring";
+	/** How far past the target, as a share of the change (0.4 = 40%). */
+	past: number;
+	/** Seconds until it rests. */
+	settle: number;
+}
+
+/** What a property does by itself, with or on top of its keys (animation/rules.ts). */
+export type PropertyRule = LoopRule | WiggleRule | SpringRule;
+
 export interface ScalarChannel {
 	keys: ScalarAnimationKey[];
+	rule?: PropertyRule;
 	extrapolation?: {
 		before: ChannelExtrapolationMode;
 		after: ChannelExtrapolationMode;

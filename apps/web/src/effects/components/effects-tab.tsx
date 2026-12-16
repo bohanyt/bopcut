@@ -10,6 +10,7 @@ import type { AnimationPath } from "@/animation/types";
 import {
 	buildEffectParamPath,
 	buildGraphicParamPath,
+	atRest,
 	hasKeyframesForPath,
 	resolveAnimationPathValueAtTime,
 } from "@/animation";
@@ -447,7 +448,7 @@ function EffectParamField({
 		keyframable: param.keyframable,
 	});
 	const resolvedValue = resolveAnimationPathValueAtTime({
-		animations: element.animations,
+		animations: atRest(element.animations),
 		propertyPath,
 		localTime,
 		fallbackValue: baseValue,

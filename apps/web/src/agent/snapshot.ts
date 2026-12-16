@@ -15,6 +15,8 @@ import { speedForAgent } from "./speed";
 import { angleOf, isMulticamScene, showsTrack } from "@/multicam/angles";
 import { multicamFacts, rowsOf } from "./multicam-facts";
 import { getSceneInstances, orderedTracks, type SceneInstance, toRootInterval } from "./scene-graph";
+import { hasKeyframesForPath } from "@/animation/keyframe-query";
+import { rulesOf } from "./rules";
 
 /** Ticks → seconds (3 decimals); other values pass through. */
 export const s = (ticks: unknown) => (typeof ticks === "number" ? Math.round((ticks / TICKS_PER_SECOND) * 1000) / 1000 : ticks);
@@ -23,7 +25,7 @@ const sec = (ticks: number) => s(ticks) as number;
 export function animationSeconds(value: any): any {
 	if (Array.isArray(value)) return value.map(animationSeconds);
 	if (!value || typeof value !== "object") return value;
-	return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, key === "time" || key === "dt" ? s(entry) : animationSeconds(entry)]));
+	return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, key === "time" || key === "dt" || key === "shift" ? s(entry) : animationSeconds(entry)]));
 }
 
 const offsetOf = (chain: CompoundElement[]) => chain.reduce((sum, clip) => sum + clip.startTime - clip.trimStart, 0);
@@ -71,7 +73,8 @@ export function buildSceneSnapshot({ scenes, rootSceneId, mediaName, wordsOf }: 
 		return {
 			id: e.id, agentId: e.agentId ?? null, type: e.type, name: e.name, media: x.mediaId ? mediaName.get(x.mediaId) ?? null : null, mediaId: x.mediaId ?? null,
 			start: sec(e.startTime), duration: sec(e.duration), end: sec(e.startTime + e.duration), trimStart: sec(e.trimStart), trimEnd: sec(e.trimEnd),
-			effectType: x.effectType ?? null, graphic: x.definitionId ? { definitionId: x.definitionId } : null, icon: x.definitionId === "icon" ? { name: e.params.iconName, color: e.params.color } : null, groupId: e.groupId ?? null, params: e.params, hasKeyframes: !!e.animations && Object.keys(e.animations).length > 0,
+			effectType: x.effectType ?? null, graphic: x.definitionId ? { definitionId: x.definitionId } : null, icon: x.definitionId === "icon" ? { name: e.params.iconName, color: e.params.color } : null, groupId: e.groupId ?? null, params: e.params, hasKeyframes: Object.keys(e.animations ?? {}).some((propertyPath) => hasKeyframesForPath({ animations: e.animations, propertyPath })),
+			...rulesOf(e),
 			sceneId, path: own[0]?.path ?? null,
 			...(e.agentId && e.humanFields?.length ? { humanFields: e.humanFields } : {}),
 			...(e.locked ? { locked: true } : {}),

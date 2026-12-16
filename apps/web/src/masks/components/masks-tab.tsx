@@ -26,6 +26,7 @@ import {
 	TextFontIcon,
 } from "@hugeicons/core-free-icons";
 import { buildMaskParamPath } from "@/animation/mask-param-channel";
+import { atRest } from "@/animation/rule-edits";
 import { activeMaskOf } from "@/masks/active-mask";
 import { addMask, previewNewMask } from "@/masks/add-mask";
 import { isMaskKeyed, maskAt, maskKeyParams } from "@/masks/at-time";
@@ -333,7 +334,7 @@ function MaskItem({
 		hasKeyframes: open && isMaskKeyed(mask, element.animations),
 		keyframable: open,
 	});
-	const now = maskAt(mask, element.animations, playhead.localTime);
+	const now = maskAt(mask, atRest(element.animations), playhead.localTime);
 	const canLock = isRectangleMaskParams(mask.params as RectangleMaskParams);
 	const locked = canLock && mask.params.canvasLocked === true;
 	// Keyframes of the box are in the space it has now, so it changes space only without them.

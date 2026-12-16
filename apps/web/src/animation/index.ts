@@ -81,3 +81,5 @@ export {
 } from "./path";
 
 export type { NumericSpec } from "./types";
+
+export { atRest, bakeRule, bakeRules, getRule, isPathAnimated, keyTime, ruleRefusal, setRule } from "./rule-edits";

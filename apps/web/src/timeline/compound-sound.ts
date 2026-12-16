@@ -2,14 +2,12 @@
 // same scene, so its pieces are one sound (#1816). Opened one by one, a gate, compressor or echo inside would
 // start again at every cut.
 import type { CompoundElement, TimelineElement } from "./types";
+import { isPathAnimated } from "@/animation/rule-edits";
 import { addMediaTime } from "@/wasm";
 
 const volumeOf = ({ params }: CompoundElement) => (typeof params.volume === "number" ? params.volume : 0);
 /** One volume throughout: keys belong to their own piece, from its start. */
-const isSteady = ({ animations }: CompoundElement) => {
-	const volume = animations?.volume;
-	return !volume || !("keys" in volume) || !Array.isArray(volume.keys) || volume.keys.length === 0;
-};
+const isSteady = ({ animations }: CompoundElement) => !isPathAnimated({ animations, propertyPath: "volume" });
 
 /** Whether `next` goes on where `piece` ends: the same scene, in its time, as loud. */
 const goesOn = (piece: CompoundElement, next: CompoundElement) =>

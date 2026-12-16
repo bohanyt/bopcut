@@ -58,7 +58,7 @@ export function followOf(element: TimelineElement, clips: ById | (() => ById), a
 	return holders.length > 0 ? { holders: holders.sort((one, other) => one.startTime - other.startTime), rest: attachment.rest } : undefined;
 }
 
-const poseOf = ({ position, rotate, scaleX, scaleY }: Transform, { z, rotateX, rotateY, faceCamera }: Place3d): Pose =>
+export const poseOf = ({ position, rotate, scaleX, scaleY }: Transform, { z, rotateX, rotateY, faceCamera }: Place3d): Pose =>
 	({ x: position.x, y: position.y, z, rotate, rotateX: faceCamera ? 0 : rotateX, rotateY: faceCamera ? 0 : rotateY, scaleX, scaleY });
 
 /** A clip's own pose at a moment of it (ticks from its start): its settings and keyframes, without what it follows. */

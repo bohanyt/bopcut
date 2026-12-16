@@ -8,7 +8,8 @@ import { PreviewPointerCapture } from "@/preview/pointer-capture";
 import { getCornerPosition } from "@/preview/element-bounds";
 import { resolveTransformAtTime } from "@/rendering/animation-values";
 import { buildTransformFromParams } from "@/rendering";
-import { getChannel, getElementKeyframes, setChannel, upsertPathKeyframe } from "@/animation";
+import { getChannel, getElementKeyframes, setChannel, setRule, upsertPathKeyframe } from "@/animation";
+import type { ElementAnimations } from "@/animation/types";
 import { NUMBER_CHANNEL_LAYOUT } from "@/params";
 import { buildTransformGesturePatch, captureGestureTarget, captureTransformGestureTarget } from "@/preview/transform-gesture";
 import type { VisualElement } from "@/timeline";
@@ -288,4 +289,20 @@ test("any number of a clip is dragged the same way, a graphic's own setting too"
 	expect(keysOf(inside.animations)).toEqual([10, 25, 30]);
 	const past = buildTransformGesturePatch({ target: captureGestureTarget({ element, timelineTime: 120_000, values: start }), values: moved });
 	expect(keysOf(past.animations)).toEqual([15, 35]);
+});
+
+test("a clip that wiggles is dragged by its own value, and one that loops in the round it shows", () => {
+	const wiggle = { kind: "wiggle", amount: 40, perSecond: 2, seed: 3 } as const;
+	const wiggling = { ...keyedClip(setRule({ animations: undefined, propertyPath: "transform.positionX", rule: wiggle }) as never), params: { "transform.positionX": 100 } } as unknown as VisualElement;
+	const target = captureTransformGestureTarget({ element: wiggling, timelineTime: 30_000 });
+	expect(target.values["transform.positionX"]).toBe(100);
+	const moved = buildTransformGesturePatch({ target, values: { "transform.positionX": 105 } });
+	expect(moved).toEqual({ params: { "transform.positionX": 105 } });
+
+	const two = [[0, 0], [12_000, 60]].reduce<ElementAnimations | undefined>((animations, [time, value]) => upsertPathKeyframe({ animations, propertyPath: "transform.positionX", time: mediaTime({ ticks: time }), value, channelLayout: NUMBER_CHANNEL_LAYOUT, coerceValue: ({ value: given }) => given }), undefined);
+	const looping = { ...keyedClip(setRule({ animations: two, propertyPath: "transform.positionX", rule: { kind: "loop", mode: "repeat" } }) as never), params: {} } as unknown as VisualElement;
+	const second = captureTransformGestureTarget({ element: looping, timelineTime: 15_000 });
+	expect(second.values["transform.positionX"]).toBe(15);
+	const { animations } = buildTransformGesturePatch({ target: second, values: { "transform.positionX": 50 } });
+	expect((getChannel({ animations, propertyPath: "transform.positionX" }) as { keys: { time: number; value: number }[] }).keys.map(({ time, value }) => [time, value])).toEqual([[0, 0], [3000, 50], [12_000, 60]]);
 });

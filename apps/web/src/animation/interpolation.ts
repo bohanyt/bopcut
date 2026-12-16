@@ -17,6 +17,7 @@ import {
 	solveBezierProgressForTime,
 } from "./bezier";
 import { clamp } from "@/utils/math";
+import { ruledValueAt, standsAlone } from "./rules";
 
 function byTimeAscending({
 	leftTime,
@@ -174,6 +175,7 @@ export function normalizeDiscreteChannel({
 export function isScalarChannel(channel: AnimationChannel): channel is ScalarAnimationChannel {
 	return (
 		"extrapolation" in channel ||
+		"rule" in channel ||
 		channel.keys.some((keyframe) => "segmentToNext" in keyframe)
 	);
 }
@@ -202,6 +204,10 @@ export function normalizeChannel({
 		? normalizeScalarChannel({ channel })
 		: normalizeDiscreteChannel({ channel });
 }
+
+/** Whether the channel says anything: it has keys, or a rule that moves the property without them. */
+export const channelActs = (channel: AnimationChannel | undefined): channel is AnimationChannel =>
+	!!channel && (channel.keys.length > 0 || ("rule" in channel && standsAlone(channel.rule)));
 
 function extrapolateScalarEdge({
 	mode,
@@ -247,7 +253,7 @@ export function getScalarChannelValueAtTime({
 	time: number;
 	fallbackValue: number;
 }): number {
-	if (!channel || channel.keys.length === 0) {
+	if (!channel || !channelActs(channel)) {
 		return fallbackValue;
 	}
 
@@ -259,6 +265,21 @@ export function getScalarChannelValueAtTime({
  * that reads one channel at many times (the audio mix, once per sample) normalizes and sorts it once.
  */
 export function getNormalizedScalarValueAtTime({
+	channel,
+	time,
+	fallbackValue,
+}: {
+	channel: ScalarAnimationChannel;
+	time: number;
+	fallbackValue: number;
+}): number {
+	const { rule, keys } = channel;
+	const keyed = (at: number) => keyedValueAt({ channel, time: at, fallbackValue });
+	return rule ? ruledValueAt({ rule, keys, time, keyed }) : keyed(time);
+}
+
+/** The value of a normalized channel's keys alone, without its rule. */
+function keyedValueAt({
 	channel: normalizedChannel,
 	time,
 	fallbackValue,
@@ -423,7 +444,7 @@ export function getChannelValueAtTime({
 	time: number;
 	fallbackValue: ParamValue;
 }): ParamValue {
-	if (!channel || channel.keys.length === 0) {
+	if (!channelActs(channel)) {
 		return fallbackValue;
 	}
 

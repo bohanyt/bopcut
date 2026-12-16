@@ -1,6 +1,6 @@
 // "Words per caption" on captions already on the timeline: the words keep their times, and the captions
 // around them are made again with another count, as the Captions panel would have made them.
-import { getElementKeyframes } from "@/animation/keyframe-query";
+import { isPathAnimated } from "@/animation/rule-edits";
 import type { SourceWord } from "@/media/words";
 import { captionTokens, fittedCaption } from "@/text/caption";
 import type { TextElement, TimelineElement } from "@/timeline";
@@ -13,7 +13,7 @@ import { subtitleEdges } from "./replace-placement";
 /** Whether a caption can be made again from its words: its word times are real (not even guesses) and it has no keyframes. */
 export function canRechunkCaption(element: TimelineElement): element is TextElement {
 	return element.type === "text" && !!element.caption?.words.length && !element.caption.approximate
-		&& getElementKeyframes({ animations: element.animations }).length === 0;
+		&& !Object.keys(element.animations ?? {}).some((propertyPath) => isPathAnimated({ animations: element.animations, propertyPath }));
 }
 
 type Word = SourceWord & { highlight?: boolean; from: TextElement };

@@ -5,6 +5,7 @@ import {
 	buildGraphicParamPath,
 	getKeyframeAtTime,
 	hasKeyframesForPath,
+	keyTime,
 	upsertPathKeyframe,
 } from "@/animation";
 import type {
@@ -34,7 +35,7 @@ export function useKeyframedParamProperty({
 	elementId,
 	animations,
 	propertyPath,
-	localTime,
+	localTime: playheadTime,
 	getLocalTime,
 	isPlayheadWithinElementRange,
 	resolvedValue,
@@ -58,6 +59,8 @@ export function useKeyframedParamProperty({
 	const editor = useEditor();
 	const resolvedPropertyPath =
 		propertyPath ?? buildGraphicParamPath({ paramKey: param.key });
+	// In a later round of a loop, the keyframes of that moment change.
+	const localTime = keyTime({ animations, propertyPath: resolvedPropertyPath, time: playheadTime });
 	const hasAnimatedKeyframes = hasKeyframesForPath({
 		animations,
 		propertyPath: resolvedPropertyPath,

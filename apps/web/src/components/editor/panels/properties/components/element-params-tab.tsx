@@ -1,6 +1,6 @@
 "use client";
 
-import { hasKeyframesForPath, resolveAnimationPathValueAtTime } from "@/animation";
+import { atRest, hasKeyframesForPath, resolveAnimationPathValueAtTime } from "@/animation";
 import { Section, SectionContent, SectionFields, SectionHeader, SectionTitle } from "@/components/section";
 import { useI18n } from "@/i18n/provider";
 import type { StaticMessageKey } from "@/i18n/translate";
@@ -180,7 +180,7 @@ export function ElementParamField({
 		keyframable: param.keyframable,
 	});
 	const resolvedValue = resolveAnimationPathValueAtTime({
-		animations: element.animations,
+		animations: atRest(element.animations),
 		propertyPath: param.key,
 		localTime,
 		fallbackValue: baseValue,

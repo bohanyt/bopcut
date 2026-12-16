@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { upsertPathKeyframe } from "@/animation";
+import { getRule, setRule, upsertPathKeyframe } from "@/animation";
 import type { ElementAnimations } from "@/animation/types";
 import { NUMBER_CHANNEL_LAYOUT } from "@/params";
 import { video } from "@/timeline/__tests__/compound-fixtures";
@@ -111,5 +111,35 @@ describe("a clip let go", () => {
 		expect(keyCount(free)).toEqual({ "transform.positionX": 2 });
 		expect(ownPoseAt(free, T(1))).toMatchObject({ x: 25, y: 100 });
 		expect(ownPoseAt(free, T(3))).toMatchObject({ x: 75, y: 100 });
+	});
+
+	describe("with rules", () => {
+		const wiggle = { kind: "wiggle", amount: 30, perSecond: 2, seed: 4 } as const;
+		const ruleOf = (element: TimelineElement, path: string) => getRule({ animations: element.animations, propertyPath: path });
+
+		test("its own goes on the same way around its new place, also without keyframes", () => {
+			for (const animations of [setRule({ animations: undefined, propertyPath: "transform.positionX", rule: wiggle }), setRule({ animations: keys("transform.positionX", [[0, 0], [3, 100]]), propertyPath: "transform.positionX", rule: wiggle })]) {
+				const child = clip("c", 0, 4, { "transform.positionX": 100 }, animations);
+				const follow = followed(child, clip("h", 0, 4, { "transform.positionX": 40, "transform.scaleX": 2, "transform.scaleY": 2 }));
+				const free = settled(child, { follow, space: false });
+				expect(ruleOf(free, "transform.positionX")).toEqual({ ...wiggle, amount: 60 });
+				expect(keyCount(free)["transform.positionX"]).toBe(keyCount(child)["transform.positionX"]);
+				staysPut(child, follow, free, { close: 0.001 });
+			}
+		});
+
+		test("what it followed by one goes on as keyframes", () => {
+			const child = clip("c", 1, 3, { "transform.positionX": 100 });
+			for (const holder of [
+				clip("h", 0, 6, { "transform.positionX": 20 }, setRule({ animations: undefined, propertyPath: "transform.positionX", rule: wiggle })),
+				clip("h", 0, 6, {}, setRule({ animations: keys("transform.positionY", [[0, 0], [0.8, 200]]), propertyPath: "transform.positionY", rule: { kind: "loop", mode: "mirror" } })),
+				clip("h", 0, 6, {}, setRule({ animations: keys("transform.rotate", [[0, 0], [0.6, 40], [2, 40], [2.5, 0]]), propertyPath: "transform.rotate", rule: { kind: "spring", past: 0.4, settle: 0.8 } })),
+			]) {
+				const follow = followed(child, holder);
+				const free = settled(child, { follow, space: false });
+				for (const path of Object.values(POSE_PATHS)) expect(ruleOf(free, path)).toBeUndefined();
+				staysPut(child, follow, free, { close: 0.4 });
+			}
+		});
 	});
 });

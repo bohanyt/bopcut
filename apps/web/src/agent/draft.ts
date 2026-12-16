@@ -11,7 +11,6 @@ import type { ParamValues } from "@/params";
 import { type ElementRecord, StaleError, assertNotStale, assertRippleNotStale, fieldsMapOf, humanFieldsSince, touchedFields } from "./stale";
 import { calculateTotalDuration, type Bookmark, type SceneTracks, type TScene, type TimelineElement } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
-import { getGraphicDefinition } from "@/graphics";
 import { isCompoundElement, relocateVisualCompounds, sceneHasVisualContent, syncCompoundDurations } from "@/timeline/compound";
 import { applyRippleAdjustments, computeRippleAdjustments } from "@/ripple";
 import { hasPlace } from "@/attach/links";
@@ -28,9 +27,11 @@ import { agentRetime } from "./speed";
 import { type BuildContext, applyAgentKeyframes, cloneTracks, easeAgentKeyframe, placeAgentElement, upsertAgentKeyframe } from "./compound-content";
 import { type AgentMatch, type ElementHit, addressOf, getReachableScenes, getScenePaths, orderedTracks, resolveCompoundTarget, resolveMatch } from "./scene-graph";
 import { updateAgentCaption, type AgentCaption } from "./captions";
-import { type AgentMask, agentMaskPath, buildAgentMasks, maskedSize } from "./masks";
+import { type AgentRules, agentPaths, applyAgentRules, applyPendingRules } from "./rules";
+import { agentKeyframeValue } from "./keyframe-value";
+import { type AgentMask, buildAgentMasks, maskedSize } from "./masks";
 import { keysOfMasks } from "@/masks/at-time";
-import { type AgentEffect, type AgentEffectsMode, agentEffectPath, applyAgentEffects, checkNoEffectParams, layerSettings } from "./effects";
+import { type AgentEffect, type AgentEffectsMode, applyAgentEffects, checkNoEffectParams, layerSettings } from "./effects";
 import { reconcileCaptionEdit } from "@/text/caption";
 import { type SourceWord } from "@/media/words";
 import { reviewConflict } from "@/timeline/bookmarks/review";
@@ -74,6 +75,8 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[]; force?: bo
 		startAtWord?: WordRef; endAfterWord?: WordRef;
 		/** `merge` (default) upserts these keys; `replace` first drops every keyframe of the element. */
 		keyframes?: AgentKeyframe[]; keyframesMode?: "merge" | "replace";
+		/** What its properties do by themselves, after `keyframes`: each path given gets its rule, or loses it with null (see agent/rules). */
+		rules?: AgentRules;
 		/** Video and audio: plays at this rate, or on this speed ramp, keeping the source span (the clip gets longer or shorter), like the editor's speed. */
 		speed?: AgentElement["speed"]; maintainPitch?: boolean; muteRamp?: boolean;
 		/** Replaces the clip's masks (`[]` removes them); see AgentElement.masks. */
@@ -164,7 +167,7 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[]; force?: bo
 	/** In and out animation presets on the matched clip (see agent/animate). */
 	| { op: "animate"; match: AgentMatch; in?: AgentAnimateSide; out?: AgentAnimateSide }
 	| ({ op: "compound"; track?: DraftTrackRef; agent_id?: string; name: string; start: number; duration?: number; trimStart?: number }
-		& Pick<AgentElement, "params" | "keyframes" | "masks" | "group" | "attachTo"> & NonNullable<AgentElement["compound"]>));
+		& Pick<AgentElement, "params" | "keyframes" | "rules" | "masks" | "group" | "attachTo"> & NonNullable<AgentElement["compound"]>));
 export { TRANSITION_TYPES, type TransitionType };
 /** `atomic: true`: if any op fails, the draft changes nothing. */
 /** `sceneId`: the Mix (user scene) whose timeline the draft edits, instead of the one open in the editor. */
@@ -192,7 +195,7 @@ type SetOp = Extract<DraftOp, { op: "set" }>;
 /** Every field a `set` op reads (the type keeps this list complete). */
 const SET_FIELDS: Record<keyof SetOp, true> = {
 	op: true, match: true, onConflict: true, take: true, force: true, start: true, duration: true, trimStart: true, name: true, params: true, caption: true,
-	keyframes: true, keyframesMode: true, speed: true, maintainPitch: true, muteRamp: true, masks: true, effects: true, effectsMode: true, cut: true, startAtWord: true, endAfterWord: true,
+	keyframes: true, keyframesMode: true, rules: true, speed: true, maintainPitch: true, muteRamp: true, masks: true, effects: true, effectsMode: true, cut: true, startAtWord: true, endAfterWord: true,
 	space: true, angle: true, attachTo: true,
 };
 /** What to send instead, for snapshot fields that a `set` does not change. */
@@ -286,13 +289,7 @@ function keyframeTargets(el: any, k: AgentKeyframe): { propertyPath: string; val
 		|| (k.interpolation !== undefined && !INTERPOLATIONS.includes(k.interpolation))) {
 		throw new Error(`invalid keyframe: ${JSON.stringify(k)} (${el.agentId ?? el.name})`);
 	}
-	if (k.path === "scale") {
-		return ["transform.scaleX", "transform.scaleY"].map((propertyPath) => ({ propertyPath, value: Number(k.value) * (typeof el.params?.[propertyPath] === "number" ? el.params[propertyPath] : 1) }));
-	}
-	if (el.type === "graphic" && el.definitionId && getGraphicDefinition({ definitionId: el.definitionId }).params.some((p) => p.key === k.path)) {
-		return [{ propertyPath: `params.${k.path}`, value: k.value }];
-	}
-	return [{ propertyPath: agentMaskPath(el, agentEffectPath(el, k.path)), value: k.value }];
+	return agentPaths(el, k.path).map((propertyPath) => ({ propertyPath, value: agentKeyframeValue({ params: el.params, propertyPath, keyframe: k }) }));
 }
 
 /**
@@ -535,7 +532,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 			if (!voice || (voice.type !== "audio" && voice.type !== "video")) throw new Error(`captionOf: no audio or video clip ${element.captionOf} on this timeline (${addTag})`);
 			voiceId = voice.id;
 		}
-		const ctx: BuildContext = { canvas, keyframes: [], mediaFor, existing: list, created: [], attachments: [] };
+		const ctx: BuildContext = { canvas, keyframes: [], mediaFor, existing: list, created: [], attachments: [], rules: [] };
 		// Placed as usual first (defaults, track, place), then its cuts move out of words.
 		const placed = editTracks(sceneId, (tracks) => placeAgentElement({
 			tracks, sceneId, e: element, ref: track, ctx,
@@ -557,6 +554,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 	 */
 	const placedElement = (sceneId: string, trackName: string, placed: { element: any }, ctx: BuildContext, result: any) => {
 		list = applyAgentKeyframes({ scenes: [...list, ...ctx.created], keyframes: ctx.keyframes, defaultSceneId: sceneId, strict: true });
+		list = applyPendingRules({ scenes: list, rules: ctx.rules, defaultSceneId: sceneId });
 		list = attachAgentClips(list, ctx.attachments);
 		touched.push({ sceneId, elementId: placed.element.id });
 		result.track = trackName;
@@ -622,10 +620,10 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				add(op.track, op.element, result);
 				return;
 			case "compound": {
-				const { op: _op, track, agent_id, name, start, duration, trimStart, params, keyframes, masks, group, attachTo, space, main, overlay, audio, elements } = op;
+				const { op: _op, track, agent_id, name, start, duration, trimStart, params, keyframes, rules, masks, group, attachTo, space, main, overlay, audio, elements } = op;
 				checkAgentDuration({ agent_id, name, duration });
 				result.agentId = agent_id;
-				add(track ?? { name: "Compound clips" }, { agent_id, name, start, duration: duration as number, trimStart, params, keyframes, masks, group, attachTo, compound: { space, main, overlay, audio, elements }, ...("effects" in op ? { effects: op.effects as AgentEffect[] } : {}) }, result);
+				add(track ?? { name: "Compound clips" }, { agent_id, name, start, duration: duration as number, trimStart, params, keyframes, ...(rules !== undefined && { rules }), masks, group, attachTo, compound: { space, main, overlay, audio, elements }, ...("effects" in op ? { effects: op.effects as AgentEffect[] } : {}) }, result);
 				finish.push(() => { result.compound = result.element; });
 				return;
 			}
@@ -783,6 +781,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 							}
 						}
 					}
+					if (op.rules !== undefined) next = applyAgentRules(next, op.rules, el.agentId ?? el.name);
 					if (!keepSet) applyWords();
 					let captionEdit = op.caption;
 					if (captionEdit && el.caption && protectedFields.has("caption")) {
@@ -905,7 +904,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				result.agentId = element.agent_id;
 				const ref = keptTrack ? { name: hit.track.name, id: hit.track.id, type: hit.track.type } : op.track ?? { name: hit.track.name, id: hit.track.id };
 				// Media were loaded for the element as given; `element` is a new object built from it.
-				const ctx: BuildContext = { canvas, keyframes: [], mediaFor: (e) => mediaFor(e === element ? given as AgentElement : e), existing: list, created: [], attachments: [] };
+				const ctx: BuildContext = { canvas, keyframes: [], mediaFor: (e) => mediaFor(e === element ? given as AgentElement : e), existing: list, created: [], attachments: [], rules: [] };
 				// One edit: ripple editing sees a replacement, not a removal followed by an insertion.
 				const placed = editTracks(hit.sceneId, (tracks) => {
 					(orderedTracks(tracks).find((t) => t.id === hit.track.id) as any).elements.splice(hit.index, 1);
@@ -916,7 +915,10 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 						if (!compatibility.isValid) throw new Error(compatibility.errorMessage ?? "the merged clip is incompatible with its track");
 						const ownKeys = ctx.keyframes.filter((key) => key.elementId === candidate.id);
 						ctx.keyframes = ctx.keyframes.filter((key) => key.elementId !== candidate.id);
-						const animated = ownKeys.reduce((clip, key) => upsertAgentKeyframe(clip, key, { strict: true }), candidate);
+						const keyed = ownKeys.reduce((clip, key) => upsertAgentKeyframe(clip, key, { strict: true }), candidate);
+						const ownRules = ctx.rules.filter(({ elementId }) => elementId === candidate.id);
+						ctx.rules = ctx.rules.filter(({ elementId }) => elementId !== candidate.id);
+						const animated = ownRules.reduce((clip, { rules, label }) => applyAgentRules(clip, rules, label), keyed);
 						const next = merge(hit, animated, stale);
 						if (next === old) throw new Error("the merged clip type cannot preserve the protected fields");
 						const fitted = validateKeptFit({ before: old, element: next, track, originalTrack: hit.track, source: next.sourceDuration });

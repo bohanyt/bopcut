@@ -366,6 +366,19 @@ describe("compound clip rules", () => {
 			const ratio = gainAfter(s) / gainBefore(s);
 			expect(Math.abs(20 * Math.log10(ratio))).toBeLessThan(0.1);
 		}
+		// A loop on the volume goes along as keys too.
+		const looped = withCompound(created.scenes, "main", (e) => ({ ...e, animations: { volume: {
+			keys: [
+				{ id: "k0", time: t(0), value: 0, segmentToNext: "linear" as const, tangentMode: "auto" as const },
+				{ id: "k1", time: t(0.5), value: -12, segmentToNext: "linear" as const, tangentMode: "auto" as const },
+			],
+			rule: { kind: "loop" as const, mode: "mirror" as const },
+		} } }));
+		const heard = createAudioGainResolver({ element: allElements(expandCompoundAudioTracks({ tracks: getHost(looped).tracks, scenes: looped }).audio).find((e) => e.id.endsWith("/music")) as AudioElement });
+		const apart = ungroupCompoundElement({ scenes: looped, hostSceneId: "main", ref: created.compound });
+		const own = createAudioGainResolver({ element: allElements(allTracks(getHost(apart.scenes).tracks)).find((e) => e.id === "music") as AudioElement });
+		for (let s = 0; s <= music.duration / t(1); s += 0.05) expect(Math.abs(20 * Math.log10(own(s) / heard(s)))).toBeLessThan(0.1);
+		expect(new Set(Array.from({ length: 10 }, (_, index) => heard(index / 10).toFixed(3))).size).toBeGreaterThan(3);
 		// Clips that make no sound are untouched.
 		const title = allElements(allTracks(getHost(ungrouped.scenes).tracks)).find((e) => e.id === "title");
 		expect(title?.animations?.volume).toBeUndefined();

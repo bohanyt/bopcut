@@ -11,7 +11,9 @@ import {
 } from "@hugeicons/core-free-icons";
 import {
 	getElementLocalTime,
+	atRest,
 	hasKeyframesForPath,
+	keyTime,
 	resolveAnimationPathValueAtTime,
 	upsertPathKeyframe,
 } from "@/animation";
@@ -107,7 +109,7 @@ export function FrameAlignButtons({ element, trackId, xParam, yParam, baseX, bas
 		for (const [param, base, delta] of [[xParam, baseX, shift.x], [yParam, baseY, shift.y]] as const) {
 			if (Math.abs(delta) < 1e-6) continue;
 			const current = Number(resolveAnimationPathValueAtTime({
-				animations: element.animations,
+				animations: atRest(element.animations),
 				propertyPath: param.key,
 				localTime,
 				fallbackValue: base,
@@ -117,7 +119,7 @@ export function FrameAlignButtons({ element, trackId, xParam, yParam, baseX, bas
 				animations = upsertPathKeyframe({
 					animations,
 					propertyPath: param.key,
-					time: localTime,
+					time: keyTime({ animations, propertyPath: param.key, time: localTime }),
 					value,
 					channelLayout: getParamChannelLayout({ param }),
 					coerceValue: ({ value: raw }) => coerceParamValue({ param, value: raw }),
