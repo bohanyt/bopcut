@@ -164,7 +164,7 @@ Add text with `text:"Text"` on a `text` track; text attributes can be set throug
 ```
 
 - **Its shape:** `text3d.depth` (how thick, in percent of the text's size, default 25; keyframable), `text3d.edge` (how much of the front's and back's edge is cut off, 0–20 % of the size, default 2; a thin stroke loses less) and `text3d.edgeShape` (`"round"`, default, or `"straight"`).
-- **Its colors:** `color` is the front, `text3d.sideColor` (default `#8f96a8`) the sides. `text3d.shine` (0–100, default 30) makes it glossier, `text3d.metal` (0–100, default 0) mirrors a plain room as metal does: 100 with a warm color is gold. All four take keyframes.
+- **Its colors:** `color` is the front, `text3d.sideColor` (default `#8f96a8`) the sides. `text3d.shine` (0–100, default 30) makes it glossier, `text3d.metal` (0–100, default 0) mirrors a plain room as metal does: 100 with a warm color is gold. All four take keyframes. Flat and toon shading have neither shine nor metal.
 - **The rest is as on a 3D model** (above), with the same names and keyframes: `rotationX/Y/Z`, `modelScale`, the camera (`cameraOrbit` …), the light, `modelShading:"flat"` or `"toon"` with its outline, the shadow and the background. The light starts brighter than a model's (`lightIntensity` 3.5, `ambientIntensity` 1.2), so a front that faces the camera has about the color you gave it. The clip's own place, size and turn (`transform.*`) move the finished picture, so it looks the same anywhere on the canvas; in a 3D scene they place it in that space.
 - **Letters and words are parts**, as a model's parts are: `part.letter_3.rotationY`, `part.word_2.positionY` and so on, counted from 1 in reading order without the spaces. Positions are canvas pixels, y up. A part's keyframes belong to its number: after a change of words, the third letter still drops in third.
 
@@ -175,7 +175,7 @@ Add text with `text:"Text"` on a `text` track; text attributes can be set throug
 ```
 
 - **Not drawn in 3D:** outlines, glow and shadow of flat text (use `modelShading:"toon"` for an outline, `modelShadow` for a shadow), a gradient color, the background box, underline and strikethrough, the typing cursor, and the color's transparency. Presets that bring letters in make them grow in place of fading. Captions stay flat.
-- **Saved text styles** made from 3D text carry its 3D look (not the keyframes or moved letters).
+- **Saved text styles** made from 3D text carry its 3D look (not the keyframes or moved letters). On a caption such a style gives only its flat part.
 - **The first frame of new letters** takes up to a few tenths of a second, as their shape is worked out from the font once.
 
 ## 3D scenes

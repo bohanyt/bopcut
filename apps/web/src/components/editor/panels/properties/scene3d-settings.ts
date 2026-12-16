@@ -7,15 +7,16 @@ import { GROUND_3D_ID, LIGHT_3D_ID } from "@/space3d/lights";
 import { PLACE_3D_PARAMS } from "@/space3d/place";
 import type { ParamGroup, ParamRow } from "./components/element-params-tab";
 
-/** A clip that stands in a 3D scene: a 3D model, or a flat one (a video, a picture, text, a shape). */
-export type Stands = "model" | "flat";
+/** A clip that stands in a 3D scene: a 3D model, text in 3D, or a flat one (a video, a picture, plain text, a shape). */
+export type Stands = "model" | "solidText" | "flat";
 
 /** Flat and toon shading work from one light of the scene, and take no shadows. */
 export const isShadedByOneLight = ({ modelShading }: ParamValues): boolean => modelShading === "flat" || modelShading === "toon";
 
 /**
  * A clip's place settings as they are in use. A model turns with its own 3D rotation, and never lies flat to
- * the camera. Until it is set, a model casts a shadow and a flat clip does not.
+ * the camera; text in 3D does both as flat text. Until it is set, a model and text in 3D cast a shadow and a flat
+ * clip does not.
  */
 export function placeParams(stands: Stands, params: ParamValues): ElementParamDefinition[] {
 	return PLACE_3D_PARAMS.flatMap((param): ElementParamDefinition[] => {
@@ -26,9 +27,9 @@ export function placeParams(stands: Stands, params: ParamValues): ElementParamDe
 			case "transform.faceCamera":
 				return stands === "model" ? [] : [param];
 			case "transform.castShadow":
-				return param.type === "boolean" ? [{ ...param, default: stands === "model" }] : [];
+				return param.type === "boolean" ? [{ ...param, default: stands !== "flat" }] : [];
 			case "transform.receiveShadow":
-				return stands === "model" && isShadedByOneLight(params) ? [] : [param];
+				return stands !== "flat" && isShadedByOneLight(params) ? [] : [param];
 			default:
 				return [param];
 		}

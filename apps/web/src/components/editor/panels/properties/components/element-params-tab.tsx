@@ -63,10 +63,10 @@ export function ElementParamsTab({
 }) {
 	const { t } = useI18n();
 	const keys = groups ? groups.flatMap((group) => group.rows.flatMap(rowKeys)) : paramKeys;
-	const params = [...getElementParams({ element }), ...extraParams].filter(
-		(param) => !keys || keys.includes(param.key),
-	);
-	const baseValues = buildValues({ element, params });
+	const every = [...getElementParams({ element }), ...extraParams];
+	const params = every.filter((param) => !keys || keys.includes(param.key));
+	// A setting may depend on one that is shown elsewhere.
+	const baseValues = buildValues({ element, params: every });
 	const shown = new Map(
 		params.filter((param) => isVisible({ param, values: baseValues })).map((param) => [param.key, param]),
 	);

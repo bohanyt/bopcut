@@ -12,6 +12,7 @@ import {
 import { resolveTransformAtTime } from "@/rendering/animation-values";
 import { buildTransformFromParams } from "@/rendering";
 import { resolveTextLayout } from "@/text/primitives";
+import { is3dText } from "@/text3d/params";
 import {
 	buildTextBackgroundFromElement,
 	buildTextLayoutParamsFromElement,
@@ -125,8 +126,10 @@ export function TextEditOverlay({
 	const lineHeightPx = resolvedTextLayout.lineHeightPx;
 
 	const bg = buildTextBackgroundFromElement({ element });
+	// Text in 3D has no background box and no underline.
+	const solid = is3dText(element);
 	const shouldShowBackground =
-		bg.enabled && bg.color && bg.color !== "transparent";
+		!solid && bg.enabled && bg.color && bg.color !== "transparent";
 	const fontSizeRatio = resolvedTextLayout.fontSizeRatio;
 	const canvasPaddingX = shouldShowBackground
 		? (bg.paddingX ?? DEFAULTS.text.background.paddingX) * fontSizeRatio
@@ -171,7 +174,7 @@ export function TextEditOverlay({
 							: "#ffffff",
 					backgroundColor: shouldShowBackground ? bg.color : "transparent",
 					minHeight: lineHeightPx,
-					textDecoration: textParams.textDecoration ?? "none",
+					textDecoration: (!solid && textParams.textDecoration) || "none",
 					padding: shouldShowBackground
 						? `${canvasPaddingY}px ${canvasPaddingX}px`
 						: 0,

@@ -221,5 +221,8 @@ test("a style saved from text in 3D carries its 3D look, and one from flat text 
 	expect(Object.keys(solid.style).filter((key) => key.startsWith("part."))).toEqual([]);
 	expect(validateTextPreset(JSON.parse(JSON.stringify(solid)))).toEqual(solid);
 	expect(applyTextPreset(clip({}), solid).params).toMatchObject({ content: "Judul", "text3d.enabled": true, "text3d.depth": 60 });
+	// A caption takes its font and colors, and stores nothing of the 3D look.
+	const caption = applyTextPreset({ ...clip({}), caption: { words: [] } } as never as ReturnType<typeof clip>, solid);
+	expect(Object.keys(caption.params).filter((key) => key.startsWith("text3d.") || key.startsWith("camera"))).toEqual([]);
 	expect(() => validateTextPreset({ name: "x", style: { "text3d.edgeShape": "wavy" } })).toThrow("text3d.edgeShape");
 });

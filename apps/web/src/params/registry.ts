@@ -15,7 +15,7 @@ import { textStyleParams } from "@/text/style";
 import { VOLUME_DB_MAX, VOLUME_DB_MIN } from "@/timeline/audio-constants";
 import { parsePartKey, partParamDefinition } from "@/model3d/parts";
 import { place3dParamDefinition } from "@/space3d/place";
-import { NOT_FOR_TEXT, TEXT_3D, TEXT_3D_LIGHT, TEXT_3D_OWN_PARAMS } from "@/text3d/params";
+import { NOT_FOR_TEXT, TEXT_3D, TEXT_3D_LABELS, TEXT_3D_LIGHT, TEXT_3D_OWN_PARAMS } from "@/text3d/params";
 import { eqParamDefinition } from "@/media/audio-eq";
 import { compParamDefinition } from "@/media/audio-compressor";
 import { dynamicsParamDefinition } from "@/media/audio-dynamics";
@@ -361,7 +361,9 @@ export const text3dParams: readonly ElementParamDefinition[] = [
 	...TEXT_3D_OWN_PARAMS,
 	...model3dParams.filter(({ key }) => !NOT_FOR_TEXT.has(key)).map((param): ElementParamDefinition => ({
 		...param,
+		labelKey: TEXT_3D_LABELS[param.key]?.label ?? param.labelKey,
 		...(param.type === "number" && { default: TEXT_3D_LIGHT[param.key] ?? param.default }),
+		...(param.type === "select" && { options: param.options.map((option) => ({ ...option, labelKey: TEXT_3D_LABELS[param.key]?.options?.[option.value] ?? option.labelKey })) }),
 		dependencies: [{ param: TEXT_3D, equals: true }, ...(param.dependencies ?? [])],
 	} as ElementParamDefinition)),
 ];

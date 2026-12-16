@@ -37,6 +37,7 @@ import {
 	TEXT_ONLY_PRESETS,
 } from "@/animation/presets";
 import { getPresetDurationRange } from "@/animation/duration-control";
+import { is3dText } from "@/text3d/params";
 import type { TimelineElement } from "@/timeline";
 import { useElementPreview } from "@/timeline/hooks/use-element-preview";
 
@@ -300,7 +301,7 @@ export function AnimationTab({
 				<SectionFields>
 					<PresetSide side="in" element={renderElement} trackId={trackId} current={presets.in} onApply={onApply} />
 					<PresetSide side="out" element={renderElement} trackId={trackId} current={presets.out} onApply={onApply} />
-					{typing && (
+					{typing && !is3dText(element) && (
 						<SectionField label={t("params.typewriterCaret")}>
 							<Switch
 								checked={renderElement.params?.typewriterCaret === true}

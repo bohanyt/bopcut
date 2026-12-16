@@ -2,7 +2,8 @@ import { describe, expect, mock, test } from "bun:test";
 import { AnimationClip, Group, Mesh, BoxGeometry, MeshBasicMaterial, VectorKeyframeTrack } from "three";
 import type { SceneTracks, TScene, TimelineElement } from "@/timeline";
 import { getElementParam } from "@/params/registry";
-import { parsePartKey, partOffsets, partParamDefinition, partParamKey } from "./parts";
+import { coerceParamValue } from "@/params";
+import { movedParts, parsePartKey, partOffsets, partParamDefinition, partParamKey } from "./parts";
 import { poseModel, prepareModel } from "./render";
 import { model3dState } from "./state";
 
@@ -25,6 +26,12 @@ describe("model parts", () => {
 		expect(parts.get("ArmL")!.rotation[2]).toBeCloseTo(Math.PI / 2, 9);
 		expect(parts.get("ArmL")!.position).toEqual([0, 0.5, 0]);
 		expect(parts.get("Tail")!.scale).toBe(2);
+	});
+
+	test("moved parts: those away from rest or with keyframes, however far; one back at rest is not", () => {
+		const params = { "part.ArmL.positionY": 1800, "part.Head.scale": 1, "part.Leg.rotationX": 0 };
+		expect([...movedParts({ params, animations: { "part.Tail.scale": {}, rotationY: {} } })]).toEqual(["ArmL", "Tail"]);
+		expect(coerceParamValue({ param: partParamDefinition("ArmL", "positionY"), value: 1800 })).toBe(1800);
 	});
 
 	test("a part moves on top of the file's animation and goes back as stored when the clip stops moving it", () => {

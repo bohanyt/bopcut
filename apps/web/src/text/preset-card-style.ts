@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
-import type { TextStylePreset } from "./presets";
+import { sideColorFor } from "@/text3d/looks";
+import { is3dPreset, type TextStylePreset } from "./presets";
 
 /** A card's look from a preset: its font, colours and weight, on its background when it has one. */
 export function presetCardStyle(preset: TextStylePreset): CSSProperties {
@@ -13,4 +14,17 @@ export function presetCardStyle(preset: TextStylePreset): CSSProperties {
 		fontStyle: text("fontStyle"),
 		backgroundColor: style["background.enabled"] === true ? text("background.color") : undefined,
 	};
+}
+
+/** A thickness to the lower right, for a picture of 3D text. */
+export const drawnThickness = (side: string, steps = 4): CSSProperties => ({
+	textShadow: Array.from({ length: steps }, (_, i) => `${(i + 1) * 0.75}px ${(i + 1) * 0.75}px 0 ${side}`).join(", "),
+});
+
+/** The card of a text style: one in 3D shows a thickness, and has no background, as the text it makes. */
+export function textCardStyle(preset: TextStylePreset): CSSProperties {
+	const card = presetCardStyle(preset);
+	if (!is3dPreset(preset)) return card;
+	const side = preset.style["text3d.sideColor"];
+	return { ...card, backgroundColor: undefined, ...drawnThickness(typeof side === "string" ? side : sideColorFor(card.color)) };
 }

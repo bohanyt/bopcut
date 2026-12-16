@@ -1,7 +1,7 @@
 import type { FontUse } from "@/fonts/types";
 import type { ParamValues } from "@/params";
 import type { CreateTextElement, TextElement } from "@/timeline";
-import { is3dText } from "@/text3d/params";
+import { is3dText, TEXT_3D } from "@/text3d/params";
 import { TEXT_STYLE_KEYS } from "./style";
 import { resolveAnimationPathValueAtTime } from "@/animation";
 import { getBuiltInElementParams, text3dParams } from "@/params/registry";
@@ -71,6 +71,11 @@ const styleParams = () => [...getBuiltInElementParams({ type: "text" }), ...text
 const IN_3D: ReadonlySet<string> = new Set(text3dParams.map(({ key }) => key));
 /** Only typography and appearance belong to a style, never text, timing, or placement; the 3D look only of text in 3D (`solid`). */
 const isStyleKey = (key: string, solid: boolean): boolean => TEXT_STYLE_KEYS.includes(key) || (solid && IN_3D.has(key));
+
+/** Whether a style is one of text in 3D. */
+export const is3dPreset = ({ style }: Pick<TextStylePreset, "style">): boolean => style[TEXT_3D] === true;
+/** A style as a caption takes it: captions are never in 3D, so they do not store its settings. */
+export const flatStyle = (style: ParamValues): ParamValues => Object.fromEntries(Object.entries(style).filter(([key]) => !IN_3D.has(key)));
 
 export function validateTextPreset(value: unknown): TextStylePreset {
 	if (
@@ -168,7 +173,8 @@ export function applyTextPreset<T extends CreateTextElement>(
 	element: T,
 	preset: TextStylePreset,
 ): T {
-	const { style, animation } = validateTextPreset(preset);
+	const { style: whole, animation } = validateTextPreset(preset);
+	const style = element.caption ? flatStyle(whole) : whole;
 	// A saved base style replaces animation for the properties it changes. A preset carries every style key,
 	// so one it leaves at the clip's own base value keeps its keyframes (a keyframed colour survives a font
 	// change); the animation then still plays over that base, as it did before the chip.
