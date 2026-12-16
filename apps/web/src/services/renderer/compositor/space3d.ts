@@ -15,7 +15,7 @@ import { type Space3dNode, SpaceModelNode } from "../nodes/space3d-node";
 import { TextNode } from "../nodes/text-node";
 import { VisualNode, type ResolvedPlace3d } from "../nodes/visual-node";
 import { getRendererLimits } from "../renderer-device";
-import { nodeElementId, nodeMixProgress, nodeTransitionMix } from "../transition-mix";
+import { nodeElementId, nodeMixProgress, nodeTransitionMix, type TransitionMix } from "../transition-mix";
 import { compoundPictureKey, identityKey } from "./compound-pictures";
 import { drawRenderedTexture } from "./draw-rendered-texture";
 import { mixTransitionItems } from "./transition-items";
@@ -138,6 +138,25 @@ function resized(quad: QuadTransformDescriptor, times: number, { outputWidth, ou
 	};
 }
 
+/**
+ * The items of the clip after a cut with the transition from `part`, the clip before it, whose picture is
+ * `times` as large for its size as that clip's. The outline of a mask, an item of its own, comes along.
+ */
+export function transitionInto({ items, part, times, size, mix, progress }: {
+	items: FrameItemDescriptor[]; part: FrameItemDescriptor[]; times: number; size: FrameSize; mix: Pick<TransitionMix, "kind" | "params">; progress: number;
+}): FrameItemDescriptor[] {
+	const mixed = [...items];
+	for (const item of part) {
+		if (item.type !== "layer") continue;
+		mixed.push({
+			...item, transform: resized(item.transform, times, size),
+			mask: item.mask && { ...item.mask, transform: resized(item.mask.transform, times, size) },
+		});
+	}
+	mixTransitionItems({ items: mixed, start: items.length, into: 0, kind: mix.kind, params: mix.params, progress });
+	return mixed;
+}
+
 /** Stands for the picture of a model until it is drawn. */
 const NOT_DRAWN = {} as CanvasImageSource;
 
@@ -255,15 +274,9 @@ export async function collectSpace3d({ node, renderer, path, items, textures, si
 			continue;
 		}
 		// Two flat clips at a cut: the transition plays where the clip after the cut is.
-		const from = card.items[0];
-		if (into?.items[0]?.type === "layer" && from.type === "layer" && into.renderer === size) {
-			const times = place.grow / into.place.grow;
-			into.items.push({
-				...from, transform: resized(from.transform, times, size),
-				mask: from.mask && { ...from.mask, transform: resized(from.mask.transform, times, size) },
-			});
+		if (into?.items[0]?.type === "layer" && into.renderer === size) {
+			into.items = transitionInto({ items: into.items, part: card.items, times: place.grow / into.place.grow, size, mix, progress: nodeMixProgress(child) });
 			for (const texture of card.textures.values()) into.textures.set(texture.id, texture);
-			mixTransitionItems({ items: into.items, start: into.items.length - 1, into: 0, kind: mix.kind, params: mix.params, progress: nodeMixProgress(child) });
 			continue;
 		}
 		layers.push({ ...card, fade: 1 - nodeMixProgress(child) });

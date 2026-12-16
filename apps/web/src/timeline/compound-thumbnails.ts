@@ -43,8 +43,8 @@ function tokenOf(value: object): number {
 /**
  * Cache key of a clip's strip. Tracks are immutable, so the identity of the nested scene's tracks
  * and of every scene it reaches changes exactly when the content does (edits at any depth
- * invalidate, unrelated scenes do not, and an undo brings the old strip back). The visible
- * window, canvas, project background, and media list are part of it too.
+ * invalidate, unrelated scenes do not, and an undo brings the old strip back). Whether a scene is a
+ * 3D one, the visible window, canvas, project background, and media list are part of it too.
  */
 export function getCompoundThumbnailKey({
 	scenes,
@@ -60,8 +60,8 @@ export function getCompoundThumbnailKey({
 	mediaAssets: object;
 }): string {
 	const reached = collectCompoundScenes({ scenes, elements: [element] })
-		.map((scene) => tokenOf(scene.tracks))
-		.sort((a, b) => a - b);
+		.sort((a, b) => tokenOf(a.tracks) - tokenOf(b.tracks))
+		.map((scene) => `${tokenOf(scene.tracks)}${scene.space ?? ""}`);
 	return [
 		element.sceneId,
 		reached.join("."),

@@ -171,6 +171,8 @@ export function drawSpace3d({ objects, camera: look, canvas, width, height }: Sp
 		for (const [model, count] of clips) modelCopy(model, count - 1);
 
 		const pictured: { object: SpaceModelObject; standing: Standing }[] = [];
+		/** How the models drawn together sample their textures: clips of one model share them. */
+		const sampling = new Map<PreparedModel, boolean>();
 		for (const [order, object] of objects.entries()) {
 			if (object.opacity <= 0) continue;
 			const depth = viewDepth(look, object.place, unit);
@@ -191,7 +193,6 @@ export function drawSpace3d({ objects, camera: look, canvas, width, height }: Sp
 			const state = inScene(object.state);
 			const posed = poseModel(model, state, object.seconds);
 			applyShading(model.root, state);
-			applyTextureSampling(model.root, state.pixelTextures);
 			const holder = new THREE.Group();
 			setPlace(holder, { ...object.place, rotateX: 0, rotateY: 0, faceCamera: false }, unit, camera);
 			const size = state.placement === "fit" ? fittedModelScale(canvas) : 1;
@@ -209,12 +210,15 @@ export function drawSpace3d({ objects, camera: look, canvas, width, height }: Sp
 					mesh.renderOrder = 0;
 				}
 			});
-			// Faded, softened, blended or with effects: drawn on its own, and its picture put in as deep as it is.
-			if (object.finish || object.opacity < 1 || object.blend !== "normal" || state.softEdge > 0) {
+			// Faded, softened, blended or with effects, or with other textures than the model's clip before:
+			// drawn on its own, and its picture put in as deep as it is.
+			const otherTextures = (sampling.get(object.model) ?? state.pixelTextures) !== state.pixelTextures;
+			if (object.finish || object.opacity < 1 || object.blend !== "normal" || state.softEdge > 0 || otherTextures) {
 				for (const mesh of meshes) mesh.layers.disableAll();
 				pictured.push({ object, standing: placed });
 				continue;
 			}
+			sampling.set(object.model, state.pixelTextures);
 			standing.push(placed);
 			const last = meshes.filter(isSeeThrough);
 			for (const mesh of meshes) mesh.layers.set(SOLID);
@@ -224,6 +228,7 @@ export function drawSpace3d({ objects, camera: look, canvas, width, height }: Sp
 
 		for (const { object, standing: model } of pictured) {
 			for (const mesh of model.meshes) mesh.layers.set(ALONE);
+			applyTextureSampling(model.root, model.state.pixelTextures);
 			render(ALONE);
 			outline(model);
 			const drawn = new OffscreenCanvas(width, height);
@@ -247,6 +252,7 @@ export function drawSpace3d({ objects, camera: look, canvas, width, height }: Sp
 		seeThrough.sort((a, b) => Math.round(b.depth / step) - Math.round(a.depth / step) || a.order - b.order);
 		for (const [rank, { objects: parts }] of seeThrough.entries()) for (const part of parts) part.renderOrder = rank;
 
+		for (const { root, state } of standing) applyTextureSampling(root, state.pixelTextures);
 		render(SOLID);
 		gl.autoClear = false;
 		for (const model of standing) outline(model);

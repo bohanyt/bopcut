@@ -389,6 +389,10 @@ describe("compound clip UI: thumbnail cache", () => {
 		// Undo brings the old tracks back, so the old strip is reused.
 		editor.command.undo();
 		expect(keyOf()).toBe(initial);
+
+		// The same clips as a 3D scene are another picture.
+		editor.scenes.setScenes({ scenes: editor.scenes.getScenes().map((scene) => (scene.id === inner.sceneId ? { ...scene, space: "3d" as const } : scene)) });
+		expect(keyOf()).not.toBe(initial);
 	});
 
 	test("renders each key once, only when not busy, and drops the least recently used", async () => {

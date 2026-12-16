@@ -9,7 +9,8 @@ import type { SceneTracks, TScene, TimelineElement } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { CanvasRenderer } from "./canvas-renderer";
 import { buildFrameDescriptor } from "./compositor/frame-descriptor";
-import { drawnLarger, largerFrame } from "./compositor/space3d";
+import { drawnLarger, largerFrame, transitionInto } from "./compositor/space3d";
+import type { FrameItemDescriptor } from "./compositor/types";
 import type { GraphicNode } from "./nodes/graphic-node";
 import { Space3dNode, SpaceModelNode } from "./nodes/space3d-node";
 import * as stickers from "./nodes/sticker-node";
@@ -167,6 +168,23 @@ describe("drawing a 3D scene", () => {
 		expect(space).toBeGreaterThan(-1);
 		expect(items.length - space - 1).toBe(2);
 	});
+});
+
+test("a transition between flat clips mixes their pictures at their own sizes, with the outlines of both masks", () => {
+	const size = { width: 1000, height: 500, outputWidth: 1000, outputHeight: 500, renderScale: 1 };
+	const quad = { centerX: 500, centerY: 250, width: 500, height: 500, rotationDegrees: 0, flipX: false, flipY: false };
+	const layer = (textureId: string, more: object = {}) => ({ type: "layer", textureId, transform: quad, opacity: 1, blendMode: "normal", effectPassGroups: [], mask: null, ...more }) as FrameItemDescriptor;
+	const items = [layer("b"), layer("b-outline")];
+	// The clip before the cut is larger than the canvas: it was drawn to fit, at a quarter of its size.
+	const part = [layer("a", { transform: { ...quad, centerX: 600 }, mask: { textureId: "m", feather: 0, inverted: false, transform: quad } }), layer("a-outline")];
+	const mixed = transitionInto({ items, part, times: 4, size, mix: { kind: "circle", params: [1, 0.3] }, progress: 0.5 });
+	expect(mixed).toHaveLength(3);
+	expect(mixed[0]).toMatchObject({
+		type: "transition", kind: "circle", progress: 0.5, to: { textureId: "b", transform: quad },
+		from: { textureId: "a", transform: { centerX: 900, centerY: 250, width: 2000, height: 2000 }, mask: { transform: { width: 2000 } } },
+	});
+	expect(mixed.slice(1)).toMatchObject([{ textureId: "b-outline" }, { textureId: "a-outline", transform: { width: 2000 } }]);
+	expect(items).toHaveLength(2);
 });
 
 describe("how large a text or shape is drawn", () => {
