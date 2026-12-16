@@ -1,8 +1,9 @@
 "use client";
 
-import { getSourceTimeAtClipTime } from "@/retime";
+import { speedCurve } from "@/retime/curve";
 import { audioTrackKey } from "@/media/audio-track";
 import type { RetimeConfig } from "@/timeline";
+import { TICKS_PER_SECOND } from "@/wasm/ticks";
 
 const RMS_ANALYSIS_WINDOW_SECONDS = 0.02;
 const DEFAULT_SOURCE_WAVEFORM_BUCKET_SIZE = 128;
@@ -112,6 +113,7 @@ export function buildWaveformSampleBuckets({
 	maxSampleExclusive: number;
 	barStepPx: number;
 }): SampleBucket[] {
+	const speed = speedCurve({ retime, trimStart: sourceStartSec, unit: TICKS_PER_SECOND });
 	return Array.from({ length: barCount }, (_, index) => {
 		const bucketLeftPx = clipLeftPx + index * barStepPx;
 		const bucketRightPx = Math.min(clipRightPx, bucketLeftPx + barStepPx);
@@ -124,17 +126,9 @@ export function buildWaveformSampleBuckets({
 			Math.min(clipDurationSec, bucketRightPx / pixelsPerSecond),
 		);
 		const sourceBucketStartSec =
-			sourceStartSec +
-			getSourceTimeAtClipTime({
-				clipTime: clipStartSec,
-				retime,
-			});
+			sourceStartSec + speed.sourceAt(clipStartSec);
 		const sourceBucketEndSec =
-			sourceStartSec +
-			getSourceTimeAtClipTime({
-				clipTime: clipEndSec,
-				retime,
-			});
+			sourceStartSec + speed.sourceAt(clipEndSec);
 
 		return {
 			bucketStart: Math.max(0, Math.floor(sourceBucketStartSec * sampleRate)),

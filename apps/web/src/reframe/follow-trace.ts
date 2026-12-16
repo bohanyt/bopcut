@@ -4,7 +4,7 @@
 // face-follow) and the agent's `face-follow` draft op both use it; the frames are read by the caller's reader.
 import { upsertAgentKeyframe } from "@/agent/compound-content";
 import { isCanvasLocked } from "@/masks/canvas-lock";
-import { clampRetimeRate } from "@/retime/rate";
+import { clipSpeed } from "@/retime/curve";
 import type { VideoElement } from "@/timeline/types";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { FOLLOW_ZOOM, planFaceFollow, sourceInWindow, type CanvasWindow, type FollowSample } from "./face-follow";
@@ -79,10 +79,10 @@ export async function traceFace({ element, media, canvas, seed, seedLocal, readF
 	const base = { shown, ...framePart({ part: allowed, window: { top: window.cy - window.height / 2, height: window.height }, media, canvas }) };
 
 	const duration = element.duration / TICKS_PER_SECOND;
-	const rate = clampRetimeRate({ rate: element.retime?.rate ?? 1 });
+	const speed = clipSpeed(element, TICKS_PER_SECOND);
 	const trim = element.trimStart / TICKS_PER_SECOND;
 	const localTimes = Array.from({ length: Math.floor(duration * FOLLOW_FPS) + 1 }, (_, index) => Math.min(duration, index / FOLLOW_FPS));
-	const frames = await readFrames({ crop: allowed, times: localTimes.map((local) => trim + local * rate), signal, onProgress });
+	const frames = await readFrames({ crop: allowed, times: localTimes.map((local) => trim + speed.sourceAt(local)), signal, onProgress });
 	if (!frames.length) return "no-media";
 	const { width: frameWidth, height: frameHeight } = frames[0];
 	const seedIndex = Math.max(0, Math.min(frames.length - 1, Math.round(seedLocal * FOLLOW_FPS)));

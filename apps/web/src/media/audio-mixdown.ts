@@ -8,7 +8,7 @@ import { createAudioCheckpoint, decodeAudioWindow, openAudioInput, sliceAudioWin
 import { mediaSupportsAudio } from "@/media/media-utils";
 import type { MediaAsset, MediaLoadFailure } from "@/media/types";
 import type { MediaFile } from "@/media/media-file";
-import { createPitchReader, shouldMaintainPitch, clampRetimeRate, MAX_RETIME_RATE } from "@/retime";
+import { createSpeedReader, clampRetimeRate, MAX_RETIME_RATE, needsSpeedReader } from "@/retime";
 import type { AudioCapableElement } from "@/timeline/audio-state";
 import { createAudioGainResolver, hasAnimatedVolume, isElementMuted, resolveEffectiveAudioGain } from "@/timeline/audio-state";
 import type { SceneTracks, TScene } from "@/timeline";
@@ -32,8 +32,10 @@ interface MixClip {
 	startSeconds: number;
 	duration: number;
 	trim: number;
+	/** The clip's one speed. */
 	rate: number;
-	preservePitch: boolean;
+	/** A ramp, or a kept pitch: its sound comes from a speed reader, already at its speed. */
+	stretched: boolean;
 	gain: number;
 	animated: boolean;
 	/** The clip's gain at a time from its start, with its volume keys prepared once. */
@@ -177,7 +179,7 @@ export async function* mixTimelineAudio({
 			start: Math.round(startSeconds * sampleRate),
 			end: Math.round((startSeconds + seconds) * sampleRate),
 			startSeconds, duration: seconds, trim: element.trimStart / TICKS_PER_SECOND,
-			preservePitch: rate !== 1 && shouldMaintainPitch({ rate, maintainPitch: element.retime?.maintainPitch }),
+			stretched: needsSpeedReader(element.retime),
 			gain: resolveEffectiveAudioGain({ element, localTime: 0 }),
 			animated: hasAnimatedVolume({ element }),
 			gainAt: createAudioGainResolver({ element }),
@@ -190,7 +192,7 @@ export async function* mixTimelineAudio({
 	const inputs = new Map<MixSource, Input>();
 	const unavailable = new Set<MixSource>();
 	const decoded = new AudioBufferCache<WindowRequest, DecodedAudioWindow & { source: MixSource }>(MAX_CACHED_BYTES);
-	const pitchReaders = new Map<MixClip, ReturnType<typeof createPitchReader>>();
+	const speedReaders = new Map<MixClip, ReturnType<typeof createSpeedReader>>();
 	// Closing an input the block still mixes would reopen it (and rebuild its seek index) on every block
 	// when more sources than MAX_OPEN_INPUTS overlap; only inputs the block does not use are closed.
 	let blockSources = new Set<MixSource>();
@@ -270,7 +272,7 @@ export async function* mixTimelineAudio({
 			const end = Math.min(length, start + BLOCK_SECONDS * sampleRate);
 			active = active.filter((clip) => {
 				if (clip.end > start) return true;
-				pitchReaders.delete(clip);
+				speedReaders.delete(clip);
 				return false;
 			});
 			while (nextClip < clips.length && clips[nextClip].start < end) {
@@ -294,7 +296,7 @@ export async function* mixTimelineAudio({
 			const requests = new Map<MixSource, WindowRequest[]>();
 			for (const clip of active) {
 				if (unavailable.has(clip.source)) continue;
-				if (clip.preservePitch) continue;
+				if (clip.stretched) continue;
 				let windows = requests.get(clip.source);
 				if (!windows) requests.set(clip.source, windows = []);
 				// Block boundaries are in output samples; the decode window remains in source seconds.
@@ -308,31 +310,29 @@ export async function* mixTimelineAudio({
 					const window = await decode(source, request);
 					if (!window) break;
 					for (const clip of request.clips) {
-						await mixClip({ clip, window, output, start, end, checkpoint, stretched: false });
+						await mixClip({ clip, window, output, start, end, checkpoint });
 					}
 				}
 			}
 
 			for (const clip of active) {
-				if (!clip.preservePitch || unavailable.has(clip.source)) continue;
+				if (!clip.stretched || unavailable.has(clip.source)) continue;
 				const from = Math.max(clip.start, start);
-				let read = pitchReaders.get(clip);
+				let read = speedReaders.get(clip);
 				if (!read) {
-					read = createPitchReader({
+					read = createSpeedReader({
+						clip: clip.element,
 						readWindow: (sourceStart, sourceEnd) => decode(clip.source, {
 							start: sourceStart, end: sourceEnd, clips: [],
 						}),
-						sourceStart: clip.trim,
-						...resolvePitchSourceEnd(clip.element, clip.rate),
-						readStart: clip.trim + (from - clip.start) / sampleRate * clip.rate,
-						outputFrames: clip.end - from,
-						rate: clip.rate, sampleRate, signal,
+						...resolvePitchSourceEnd(clip.element),
+						firstFrame: from - clip.start, endFrame: clip.end - clip.start, sampleRate, signal,
 					});
-					pitchReaders.set(clip, read);
+					speedReaders.set(clip, read);
 				}
 				const buffer = await read(Math.min(clip.end, end) - from);
 				const window = { buffer, start: 0 };
-				await mixClip({ clip, window, output, start, end, checkpoint, stretched: true });
+				await mixClip({ clip, window, output, start, end, checkpoint });
 			}
 
 			onMixed?.(output);
@@ -352,7 +352,7 @@ export async function* mixTimelineAudio({
 }
 
 async function mixClip({
-	clip, window, output, start, end, checkpoint, stretched,
+	clip, window, output, start, end, checkpoint,
 }: {
 	clip: MixClip;
 	window: DecodedAudioWindow;
@@ -360,16 +360,16 @@ async function mixClip({
 	start: number;
 	end: number;
 	checkpoint: ReturnType<typeof createAudioCheckpoint>;
-	stretched: boolean;
 }): Promise<void> {
 	const { buffer } = window;
+	const { stretched } = clip;
 	const outputLeft = output.getChannelData(0);
 	const outputRight = output.getChannelData(1);
 	const from = Math.max(start, clip.start);
 	const to = Math.min(end, clip.end);
 	const rate = stretched ? 1 : clip.rate;
 	const { sampleRate: nativeRate } = buffer;
-	const { sourceEnd } = resolvePitchSourceEnd(clip.element, clip.rate);
+	const { sourceEnd } = resolvePitchSourceEnd(clip.element);
 	const sample = createStereoSampler(buffer, rate * nativeRate / output.sampleRate, stretched ? undefined : {
 		end: Math.ceil(sourceEnd * nativeRate - 1e-7) - Math.round(window.start * nativeRate),
 	});

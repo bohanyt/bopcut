@@ -1,4 +1,6 @@
+import { speedCurve } from "@/retime/curve";
 import type { Silence } from "@/transcription/hosted-words";
+import { TICKS_PER_SECOND } from "@/wasm/ticks";
 import type { TranscriptClip } from "./packed-transcript";
 
 export type SilenceOptions = {
@@ -128,21 +130,21 @@ export function planSilenceCuts({ clips, duration, fps, options = DEFAULT_SILENC
 	// Clips whose sound was heard: their media's pauses, mapped onto the timeline through the clip's trim and speed.
 	const heard = clips.filter((clip) => clip.known && !isIgnored(clip) && clip.mediaId && pauses?.has(clip.mediaId) && clip.end > clip.start)
 		.map((clip) => {
-			const rate = (clip.sourceEnd - clip.sourceStart) / (clip.end - clip.start) || 1;
-			const toTimeline = (seconds: number) => clip.start + (seconds - clip.sourceStart) / rate;
+			const speed = speedCurve({ retime: clip.retime ?? { rate: (clip.sourceEnd - clip.sourceStart) / (clip.end - clip.start) }, trimStart: clip.sourceStart, unit: TICKS_PER_SECOND });
+			const toTimeline = (seconds: number) => clip.start + speed.clipAt(seconds - clip.sourceStart);
 			const quiet: Span[] = pauses!.get(clip.mediaId!)!.map(([from, to]) => {
 				const [a, b] = [toTimeline(from), toTimeline(to)];
 				return { start: Math.min(a, b), end: Math.max(a, b) };
 			});
 			const fillers: Span[] = options.fillers ? clip.phrases.flatMap((phrase) => phrase.words ?? [phrase])
 				.filter((word) => isFiller(word.text)).map((word) => ({ start: word.start, end: word.end })) : [];
-			return { start: clip.start, end: clip.end, rate, allowed: [...quiet, ...fillers] };
+			return { start: clip.start, end: clip.end, speed, allowed: [...quiet, ...fillers] };
 		});
 	/** Voice in [from, to) that no pause and no filler word covers, earliest first. A click is short in the source, whatever the speed. */
 	const voiceIn = (from: number, to: number): Span[] => heard
 		.filter((clip) => clip.start < to && clip.end > from)
 		.flatMap((clip) => subtract({ start: Math.max(from, clip.start), end: Math.min(to, clip.end) }, clip.allowed)
-			.filter((voice) => (voice.end - voice.start) * Math.abs(clip.rate) >= MIN_VOICE || voice.start <= from + 1e-6 || voice.end >= to - 1e-6))
+			.filter((voice) => clip.speed.sourceAt(voice.end - clip.start) - clip.speed.sourceAt(voice.start - clip.start) >= MIN_VOICE || voice.start <= from + 1e-6 || voice.end >= to - 1e-6))
 		.sort((a, b) => a.start - b.start);
 
 	const blocks = unknown.map((clip) => ({ start: clip.start, end: clip.end, name: clip.name }));

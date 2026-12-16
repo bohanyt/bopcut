@@ -33,6 +33,7 @@ import {
 	canElementBeHidden,
 	hasElementEffects,
 	hasMediaId,
+	isRetimableElement,
 	timelineTimeToPixels,
 	timelineTimeToSnappedPixels,
 } from "@/timeline";
@@ -90,6 +91,7 @@ import Image from "next/image";
 import {
 	ScissorIcon,
 	ScissorRectangleIcon,
+	DashboardSpeed02Icon,
 	ClipboardIcon,
 	Delete02Icon,
 	Copy01Icon,
@@ -851,6 +853,12 @@ function TimelineElementMenu({
 						>
 							{t("shots.menu")}
 						</ContextMenuItem>
+					),
+					// Around the playhead: its ramp is in the Speed tab.
+					isRetimableElement(element) && !isTransitionPart(element) && (
+						<ActionMenuItem key="slow-down" action="slow-down-here" icon={<HugeiconsIcon icon={DashboardSpeed02Icon} />} disabled={locked}>
+							{t("timeline.slowDownHere")}
+						</ActionMenuItem>
 					),
 					// Cut and Copy: with a mouse only, or on a phone, Ctrl+X is not there.
 					<ActionMenuItem key="cut" action="cut-selected" icon={<HugeiconsIcon icon={ClipboardIcon} />}>

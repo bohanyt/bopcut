@@ -33,7 +33,7 @@ function scenes(): TScene[] {
 const clipOf = (list: TScene[]) => getHost(list).tracks.main.elements[0] as VideoElement;
 const planFor = (clip: VideoElement, cuts: number[]): ShotPlan => ({
 	cuts: cuts.map(at), found: cuts.length,
-	read: { mediaId: clip.mediaId, startTime: clip.startTime, duration: clip.duration, trimStart: clip.trimStart, rate: 1 },
+	read: { mediaId: clip.mediaId, startTime: clip.startTime, duration: clip.duration, trimStart: clip.trimStart },
 });
 const run = (list: TScene[], op: Record<string, unknown>, shotsOf?: () => ShotPlan | string | undefined, more: Record<string, unknown>[] = []) => computeAgentDraft({
 	scenes: list, rootSceneId: "main", ops: [...more, { op: "split-shots", ...op }] as never, mediaFor: () => undefined,

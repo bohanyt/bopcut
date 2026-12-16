@@ -174,7 +174,7 @@ export function clipFrames(element: { startTime: number; duration: number; trimS
 	const count = Math.max(0, Math.ceil(end / frameTicks - 1e-6) - first);
 	const times = Array.from({ length: count }, (_, index) => {
 		const clipTime = Math.min(element.duration - 1, (first + index + 0.5) * frameTicks - element.startTime);
-		return (element.trimStart + getSourceTimeAtClipTime({ clipTime: Math.max(0, clipTime), retime: element.retime })) / TICKS_PER_SECOND;
+		return (element.trimStart + getSourceTimeAtClipTime({ clipTime: Math.max(0, clipTime), trimStart: element.trimStart, retime: element.retime })) / TICKS_PER_SECOND;
 	});
 	return { first, frameTicks, times };
 }

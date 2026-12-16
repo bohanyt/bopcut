@@ -3,6 +3,9 @@
 // imported into several projects of a series shares them, and they are checked against where the
 // series' timelines use each file (pure helpers; scripts/assets.ts does the reading and writing).
 
+import { clipSourceEnd } from "@/retime/curve";
+import type { RetimeConfig } from "@/timeline/types";
+
 /** A span of the file that must not be shown, in seconds of the file; without start and end, the whole file. */
 export type BannedSpan = { start?: number; end?: number; reason: string };
 export type AssetFacts = { name?: string; tags?: string[]; note?: string; banned?: BannedSpan[]; updatedAt?: string };
@@ -13,7 +16,7 @@ export type MediaUse = { projectId: string; sceneId: string; elementId: string; 
 
 export type StoredElement = {
 	id?: string; type?: string; name?: string; agentId?: string; mediaId?: string; startTime?: number; duration?: number;
-	trimStart?: number; retime?: { rate?: number };
+	trimStart?: number; retime?: RetimeConfig;
 };
 export type StoredProject = { scenes?: { id?: string; tracks?: { main?: { elements?: StoredElement[] }; overlay?: { elements?: StoredElement[] }[]; audio?: { elements?: StoredElement[] }[] } }[] };
 
@@ -37,12 +40,12 @@ export function mediaUses(projectId: string, project: StoredProject, ticksPerSec
 		for (const track of [tracks.main, ...(tracks.overlay ?? []), ...(tracks.audio ?? [])]) {
 			for (const element of track?.elements ?? []) {
 				if (typeof element.mediaId !== "string" || typeof element.duration !== "number") continue;
-				const rate = typeof element.retime?.rate === "number" && element.retime.rate > 0 ? element.retime.rate : 1;
-				const start = (element.trimStart ?? 0) / ticksPerSecond;
+				const trimStart = element.trimStart ?? 0;
+				const end = clipSourceEnd({ trimStart, duration: element.duration, retime: element.retime });
 				const list = uses.get(element.mediaId) ?? [];
 				list.push({
 					projectId, sceneId: scene.id ?? "", elementId: element.id ?? "", name: element.name ?? "", ...(element.agentId ? { agentId: element.agentId } : {}),
-					at: round((element.startTime ?? 0) / ticksPerSecond), start: round(start), end: round(start + (element.duration / ticksPerSecond) * rate),
+					at: round((element.startTime ?? 0) / ticksPerSecond), start: round(trimStart / ticksPerSecond), end: round(end / ticksPerSecond),
 				});
 				uses.set(element.mediaId, list);
 			}

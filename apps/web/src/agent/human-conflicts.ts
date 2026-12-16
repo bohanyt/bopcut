@@ -43,7 +43,7 @@ export function validateKeptFit({
 		throw new Error("the merged clip needs a nonnegative start and trim and a positive duration");
 	}
 	if (source !== undefined) {
-		const span = getSourceSpanAtClipTime({ clipTime: duration, retime: "retime" in element ? element.retime : undefined });
+		const span = getSourceSpanAtClipTime({ clipTime: duration, trimStart, retime: "retime" in element ? element.retime : undefined });
 		const remaining = source - trimStart - roundMediaTime({ time: span });
 		if (remaining < 0) throw new Error("the merged clip runs past the end of its source");
 		element = { ...element, trimEnd: roundMediaTime({ time: remaining }) };

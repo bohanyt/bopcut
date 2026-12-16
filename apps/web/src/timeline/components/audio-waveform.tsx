@@ -11,12 +11,13 @@ import {
 } from "@/media/waveform-summary";
 import type { RetimeConfig } from "@/timeline";
 import type { SourceWord } from "@/media/words";
-import { getClipTimeAtSourceTime, getSourceTimeAtClipTime } from "@/retime/resolve";
+import { speedCurve } from "@/retime/curve";
 import { getBarFractionFromOutputAmplitude } from "@/timeline/audio-display";
 import { waveformCache } from "@/services/waveform-cache/service";
 import type { MediaFile } from "@/media/media-file";
 import { findScrollParent } from "@/utils/browser";
 import { cn } from "@/utils/ui";
+import { TICKS_PER_SECOND } from "@/wasm/ticks";
 
 const BAR_WIDTH = 1;
 const BAR_GAP = 1;
@@ -55,8 +56,9 @@ export function visibleWordMarks({ words, fromPx, toPx, pixelsPerSecond, sourceS
 }): WordMark[] {
 	if (!words.length || pixelsPerSecond <= 0 || toPx <= fromPx) return [];
 	const clipEndPx = clipDurationSec * pixelsPerSecond;
-	const xOf = (sourceTime: number) => getClipTimeAtSourceTime({ sourceTime: sourceTime - sourceStartSec, retime }) * pixelsPerSecond;
-	const sourceAt = (px: number) => sourceStartSec + getSourceTimeAtClipTime({ clipTime: Math.max(0, px) / pixelsPerSecond, retime });
+	const speed = speedCurve({ retime, trimStart: sourceStartSec, unit: TICKS_PER_SECOND });
+	const xOf = (sourceTime: number) => speed.clipAt(sourceTime - sourceStartSec) * pixelsPerSecond;
+	const sourceAt = (px: number) => sourceStartSec + speed.sourceAt(Math.max(0, px) / pixelsPerSecond);
 	const marks: WordMark[] = [];
 	for (let i = firstWordFrom(words, Math.max(sourceStartSec, sourceAt(fromPx))); i < words.length; i++) {
 		const x = xOf(words[i].start);

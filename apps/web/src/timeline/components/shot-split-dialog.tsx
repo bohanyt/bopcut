@@ -18,6 +18,7 @@ import { followClipLinks } from "@/timeline/caption-link";
 import { changedHumanFields, withHumanFields } from "@/timeline/human-fields";
 import type { ElementRef, TimelineElement, VideoElement } from "@/timeline/types";
 import { generateUUID } from "@/utils/id";
+import { sameRetime } from "@/retime/ramp";
 import { TICKS_PER_SECOND, type MediaTime } from "@/wasm";
 import { readSceneSignal } from "../scene-cut-frames";
 import { clipFrames, sceneCutsOfClip, SCENE_SENSITIVITY, SCENE_SHORTEST, splitClipAtTimes, type ClipFrames, type SceneSignal } from "../scene-cuts";
@@ -35,7 +36,7 @@ export function applyShotSplit(editor: EditorCore, { clip, read, times }: { clip
 	const now = editor.timeline.getElementsWithTracks({ elements: [clip] })[0]?.element;
 	// The cuts are where the picture changed when its frames were read: a clip moved, trimmed or sped up since is left alone.
 	if (now?.type !== "video" || now.mediaId !== read.mediaId || now.startTime !== read.startTime || now.duration !== read.duration
-		|| now.trimStart !== read.trimStart || (now.retime?.rate ?? 1) !== (read.retime?.rate ?? 1)) return false;
+		|| now.trimStart !== read.trimStart || !sameRetime(now.retime, read.retime)) return false;
 	const human = !editor.command.isAgent;
 	const result = splitClipAtTimes({
 		tracks: before, trackId: clip.trackId, elementId: clip.elementId, times, newId: generateUUID,

@@ -9,6 +9,7 @@ import type { SourceWord } from "@/media/words";
 import type { Effect } from "@/effects/types";
 import { cutWarnings } from "@/timeline/word-cuts";
 import type { EditItem } from "./edit-log";
+import { speedForAgent } from "./speed";
 import { getSceneInstances, toRootInterval } from "./scene-graph";
 
 /** Ticks → seconds (3 decimals); other values pass through. */
@@ -44,8 +45,8 @@ export function buildSceneSnapshot({ scenes, rootSceneId, mediaName, wordsOf }: 
 			...(e.type === "text" && e.caption ? { caption: { text: e.params.content, ...e.caption } } : {}),
 			// Whether a video clip plays its file's own sound (false once separated, or added without `sourceAudio: true`).
 			...(e.type === "video" ? { sourceAudio: isSourceAudioEnabled({ element: e }) } : {}),
-			// A clip's speed (`duration` is what plays on the timeline: it plays `duration × speed` of its source).
-			...(x.retime && x.retime.rate !== 1 ? { speed: x.retime.rate, ...(x.retime.maintainPitch ? { maintainPitch: true } : {}) } : {}),
+			// A clip's speed (`duration` is what plays on the timeline: it plays `duration × speed` of its source), or the points of its speed ramp.
+			...speedForAgent(x.retime),
 			...(Array.isArray(x.masks) && x.masks.length ? { masks: x.masks.map(({ type, params }: { type: string; params: unknown }) => ({ type, params })) } : {}),
 			// The clip's own effects, the first applied first. One turned off says so.
 			...(Array.isArray(x.effects) && x.effects.length ? { effects: x.effects.map(({ id, type, params, enabled }: Effect) => ({ id, type, params, ...(enabled ? {} : { enabled }) })) } : {}),

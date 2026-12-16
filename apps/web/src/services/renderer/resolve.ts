@@ -117,7 +117,7 @@ function videoSourceSeconds(
 	{ trimStart, retime }: Pick<VideoNode["params"], "trimStart" | "retime">,
 	clipTime: number,
 ) {
-	const time = trimStart + getSourceTimeAtClipTime({ clipTime, retime });
+	const time = trimStart + getSourceTimeAtClipTime({ clipTime, trimStart, retime });
 	return mediaTimeToSeconds({ time: roundMediaTime({ time }) });
 }
 

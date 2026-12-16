@@ -1,8 +1,14 @@
-import { scaleAnimationTimes, shiftAnimationTimes } from "@/animation";
+import { mapAnimationTimes, scaleAnimationTimes, shiftAnimationTimes } from "@/animation";
 import {
 	clampRetimeRate,
+	getClipTimeAtSourceTime,
 	getSourceSpanAtClipTime,
 	getTimelineDurationForSourceSpan,
+	normalizeRetime,
+	sameRetime,
+	speedCurve,
+	withoutRamp,
+	type SpeedCurve,
 } from "@/retime";
 import type { ElementRef, RetimeConfig, SceneTracks, TimelineElement, TimelineTrack } from "@/timeline";
 import { isRetimableElement } from "@/timeline";
@@ -81,8 +87,7 @@ export function applyElementRetime({
 	});
 	if (!isRetimableElement(next)) return tracks;
 	const delta = next.duration - element.duration;
-	if (delta === 0 && next.retime?.rate === element.retime?.rate &&
-		!!next.retime?.maintainPitch === !!element.retime?.maintainPitch) return tracks;
+	if (delta === 0 && sameRetime(next.retime, element.retime)) return tracks;
 
 	const end = element.startTime + element.duration;
 	let shiftFrom = end;
@@ -156,8 +161,8 @@ function followSeparatedAudio({ tracks, video, next, rippleEnabled, boundaryIdPr
 				patch: { retime: next.retime },
 				context: { tracks: result, trackId: track.id, boundaryIdPrefix: `${boundaryIdPrefix}:audio:${audio.id}`, fps },
 			});
-			const startTime = mediaTime({ ticks: Math.round(next.startTime + getTimelineDurationForSourceSpan({
-				sourceSpan: audio.trimStart - video.trimStart, retime: next.retime,
+			const startTime = mediaTime({ ticks: Math.round(next.startTime + getClipTimeAtSourceTime({
+				sourceTime: Math.max(0, audio.trimStart - video.trimStart), trimStart: next.trimStart, retime: next.retime,
 			})) });
 			const moved = { ...retimed, startTime } as TimelineElement;
 			const oldEnd = audio.startTime + audio.duration;
@@ -221,12 +226,7 @@ const deriveRules: ElementUpdateRule[] = [
 				return { element };
 			}
 
-			let nextRetime = patch.retime
-				? {
-						...patch.retime,
-						rate: clampRetimeRate({ rate: patch.retime.rate }),
-					}
-				: undefined;
+			let nextRetime = patch.retime ? normalizeRetime(patch.retime) : undefined;
 
 			const sourceDuration = getSourceDuration({
 				trimStart: originalElement.trimStart,
@@ -246,6 +246,7 @@ const deriveRules: ElementUpdateRule[] = [
 			let nextDuration = roundMediaTime({
 				time: getTimelineDurationForSourceSpan({
 					sourceSpan: visibleSourceSpan,
+					trimStart: element.trimStart,
 					retime: nextRetime,
 				}),
 			});
@@ -254,22 +255,24 @@ const deriveRules: ElementUpdateRule[] = [
 				const onGrid = speedOnFrameGrid({
 					fps: context.fps,
 					duration: nextDuration,
-					rate: nextRetime?.rate ?? 1,
+					speed: speedCurve({ retime: nextRetime, trimStart: element.trimStart }),
 					// The source after the clip's start that it may show: its trimmed tail too.
 					availableSource: sourceDuration - element.trimStart,
 				});
 				nextDuration = mediaTime({ ticks: onGrid.duration });
 				trimEnd = mediaTime({ ticks: onGrid.trimEnd });
-				if (onGrid.rate !== (nextRetime?.rate ?? 1)) {
-					nextRetime = { ...(nextRetime ?? { rate: 1 }), rate: onGrid.rate };
+				if (onGrid.fittedRate !== undefined) {
+					nextRetime = { ...withoutRamp(nextRetime ?? { rate: 1 }), rate: onGrid.fittedRate };
 				}
 			}
 
-			// Keys stay on the same footage: from rate r1 to r2 each key time scales by r1 / r2.
-			const previousRate = isRetimableElement(originalElement) ? originalElement.retime?.rate ?? 1 : 1;
 			const animations = Object.hasOwn(patch, "animations")
 				? element.animations
-				: scaleAnimationTimes({ animations: element.animations, factor: previousRate / (nextRetime?.rate ?? 1) });
+				: animationsAtSpeed({
+						animations: element.animations,
+						from: speedCurve({ retime: isRetimableElement(originalElement) ? originalElement.retime : undefined, trimStart: element.trimStart }),
+						to: speedCurve({ retime: nextRetime, trimStart: element.trimStart }),
+					});
 
 			return {
 				element: {
@@ -286,6 +289,17 @@ const deriveRules: ElementUpdateRule[] = [
 		},
 	},
 ];
+
+/** The clip's keys after its speed changed: they stay on the same footage. */
+function animationsAtSpeed({ animations, from, to }: {
+	animations: TimelineElement["animations"];
+	from: SpeedCurve;
+	to: SpeedCurve;
+}): TimelineElement["animations"] {
+	// From rate r1 to r2 each key time scales by r1 / r2.
+	if (from.constant !== undefined && to.constant !== undefined) return scaleAnimationTimes({ animations, factor: from.constant / to.constant });
+	return mapAnimationTimes({ animations, map: (time) => to.clipAt(from.sourceAt(time)) });
+}
 
 /**
  * Keys after a left-edge trim or extension (the patch keeps the right edge): they stay with the footage,
@@ -431,26 +445,26 @@ function shouldApplyRule({
  * A speed change keeps the clip on the project's frame grid and at least one frame long. The rate
  * stays as asked: the duration goes to the nearest frame the source can fill, and the source left
  * over after it (a part of a frame) goes into the end trim. When even one frame needs more source
- * than there is, the rate is lowered until one frame fits.
+ * than there is, the clip plays that frame at the one speed that fits (`fittedRate`).
  */
-export function speedOnFrameGrid({ fps, duration, rate, availableSource }: {
+export function speedOnFrameGrid({ fps, duration, speed, availableSource }: {
 	fps: FrameRate;
-	/** The exact duration at the rate, in ticks. */
+	/** The exact duration at the speed, in ticks. */
 	duration: number;
-	rate: number;
+	speed: SpeedCurve;
 	/** The source after the clip's trimmed start, in ticks. */
 	availableSource: number;
-}): { duration: number; rate: number; trimEnd: number } {
+}): { duration: number; fittedRate?: number; trimEnd: number } {
 	const frame = (TICKS_PER_SECOND * fps.denominator) / fps.numerator;
-	const maxFrames = Math.floor(availableSource / rate / frame + 1e-9);
+	const maxFrames = Math.floor(speed.clipAt(availableSource) / frame + 1e-9);
 	if (maxFrames < 1) {
 		const oneFrame = roundFrameTicks({ ticks: frame, fps });
 		const fitted = clampRetimeRate({ rate: availableSource / oneFrame });
-		return { duration: oneFrame, rate: fitted, trimEnd: Math.max(0, Math.round(availableSource - oneFrame * fitted)) };
+		return { duration: oneFrame, fittedRate: fitted, trimEnd: Math.max(0, Math.round(availableSource - oneFrame * fitted)) };
 	}
 	const frames = Math.min(maxFrames, Math.max(1, Math.round(duration / frame)));
 	const onGrid = roundFrameTicks({ ticks: frames * frame, fps });
-	return { duration: onGrid, rate, trimEnd: Math.max(0, Math.round(availableSource - onGrid * rate)) };
+	return { duration: onGrid, trimEnd: Math.max(0, Math.round(availableSource - speed.sourceAt(onGrid))) };
 }
 
 function getSourceDuration({
@@ -474,6 +488,7 @@ function getSourceDuration({
 		trimStart +
 		getSourceSpanAtClipTime({
 			clipTime: duration,
+			trimStart,
 			retime,
 		}) +
 		trimEnd

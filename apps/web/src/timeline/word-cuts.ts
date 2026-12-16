@@ -3,7 +3,7 @@
 import type { FrameRate } from "opencut-wasm";
 import type { SourceWord } from "@/media/words";
 import type { RetimeConfig } from "@/timeline";
-import { getClipTimeAtSourceTime, getSourceTimeAtClipTime } from "@/retime/resolve";
+import { clipSpeed, speedCurve } from "@/retime/curve";
 import { type MediaTime, TICKS_PER_SECOND } from "@/wasm";
 
 /** A cut inside a word by less than this (seconds) does not count: word timings are not that exact. */
@@ -27,11 +27,11 @@ const sec = (ticks: number) => ticks / TICKS_PER_SECOND;
 
 /**
  * The part of the source a clip plays, in source seconds. Trims are in source time; the duration is in
- * timeline time, so a retimed clip plays `duration × rate` of its source.
+ * timeline time, so a retimed clip plays more or less of its source than that.
  */
 export function playedSpan(clip: Clip): { from: number; to: number } {
 	const from = sec(clip.trimStart);
-	return { from, to: from + getSourceTimeAtClipTime({ clipTime: sec(clip.duration), retime: clip.retime }) };
+	return { from, to: from + clipSpeed(clip, TICKS_PER_SECOND).sourceAt(sec(clip.duration)) };
 }
 
 /** Where the clip's source ends, in source seconds (its source duration, else what its trims leave). */
@@ -116,8 +116,9 @@ export function snapCutsToWords(clip: Clip, words: SourceWord[], fps: FrameRate,
 function fitSpan(clip: Clip, words: SourceWord[], fps: FrameRate, newFrom: number, target: number, limit: number): Pick<Clip, "trimStart" | "duration" | "trimEnd"> {
 	const frame = fps.denominator / fps.numerator;
 	// Timeline length of the source span, then whole frames of it.
-	const exact = getClipTimeAtSourceTime({ sourceTime: target - newFrom, retime: clip.retime });
-	const sourceAt = (clipSeconds: number) => newFrom + getSourceTimeAtClipTime({ clipTime: clipSeconds, retime: clip.retime });
+	const speed = speedCurve({ retime: clip.retime, trimStart: newFrom, unit: TICKS_PER_SECOND });
+	const exact = speed.clipAt(target - newFrom);
+	const sourceAt = (clipSeconds: number) => newFrom + speed.sourceAt(clipSeconds);
 	const within = (seconds: number) => sourceAt(seconds) <= limit + 1e-9;
 	const up = Math.ceil(exact / frame - 1e-9) * frame;
 	const down = Math.floor(exact / frame + 1e-9) * frame;
@@ -130,7 +131,7 @@ function fitSpan(clip: Clip, words: SourceWord[], fps: FrameRate, newFrom: numbe
 	const atLeastFrame = seconds >= frame || (within(frame) && !wordInside(words, sourceAt(frame))) ? Math.max(frame, seconds) : seconds;
 	const trimStart = Math.round(newFrom * TICKS_PER_SECOND) as MediaTime;
 	const duration = Math.round(atLeastFrame * TICKS_PER_SECOND) as MediaTime;
-	const played = Math.round(getSourceTimeAtClipTime({ clipTime: sec(duration), retime: clip.retime }) * TICKS_PER_SECOND);
+	const played = Math.round(speed.sourceAt(sec(duration)) * TICKS_PER_SECOND);
 	const trimEnd = Math.max(0, Math.round(limit * TICKS_PER_SECOND) - trimStart - played) as MediaTime;
 	return { trimStart, duration, trimEnd };
 }
@@ -199,13 +200,14 @@ export function wordEdgeTimes({ clip, startTime, words, side, fps, window = 60 }
 	const frameTicks = (TICKS_PER_SECOND * fps.denominator) / fps.numerator;
 	const { from, to } = playedSpan(clip);
 	const edgeTicks = side === "left" ? startTime : startTime + clip.duration;
-	const sourceAtTicks = (ticks: number) => from + getSourceTimeAtClipTime({ clipTime: (ticks - startTime) / TICKS_PER_SECOND, retime: clip.retime });
+	const speed = clipSpeed(clip, TICKS_PER_SECOND);
+	const sourceAtTicks = (ticks: number) => from + speed.sourceAt((ticks - startTime) / TICKS_PER_SECOND);
 	const edgeSource = side === "left" ? from : to;
 	const times: MediaTime[] = [];
 	for (const word of words) {
 		const at = side === "left" ? word.start : word.end;
-		if (Math.abs(at - edgeSource) > window * Math.max(1, clip.retime?.rate ?? 1)) continue;
-		const ticks = startTime + getClipTimeAtSourceTime({ sourceTime: at - from, retime: clip.retime }) * TICKS_PER_SECOND;
+		if (Math.abs(at - edgeSource) > window * Math.max(1, speed.maxRate)) continue;
+		const ticks = startTime + speed.clipAt(at - from) * TICKS_PER_SECOND;
 		const steps = (ticks - edgeTicks) / frameTicks;
 		const frames = side === "left" ? Math.floor(steps + 1e-9) : Math.ceil(steps - 1e-9);
 		const mark = Math.round(edgeTicks + frames * frameTicks);

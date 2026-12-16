@@ -11,7 +11,7 @@ import { parseSourceWords } from "@/media/words";
 import { getElementBounds, type ElementBounds } from "@/preview/element-bounds";
 import { buildTransformFromParams, readOpacityFromParams } from "@/rendering";
 import { resolveTransformAtTime } from "@/rendering/animation-values";
-import { getEffectiveRateAt } from "@/retime/resolve";
+import { clipSpeed } from "@/retime/curve";
 import { textNumber } from "@/text/style";
 import { FONT_SIZE_SCALE_REFERENCE } from "@/text/typography";
 import { createAudioGainResolver, getElementFades, isElementMuted } from "@/timeline/audio-state";
@@ -127,7 +127,7 @@ export function audibleSounds(root: TScene, scenes: TScene[], media: ReviewMedia
 			if (isElementMuted({ element })) return [];
 			if (!(element.type === "audio" && element.sourceType === "library") && (!mediaAsset || !SUPPORTS_AUDIO.includes(mediaAsset.type))) return [];
 			const mediaId = "mediaId" in element ? element.mediaId : element.sourceUrl;
-			const rate = getEffectiveRateAt({ retime: element.retime });
+			const speed = clipSpeed(element, TICKS_PER_SECOND);
 			const from = element.startTime / TICKS_PER_SECOND, length = element.duration / TICKS_PER_SECOND;
 			if (length <= 0) return [];
 			const src = element.trimStart / TICKS_PER_SECOND;
@@ -152,8 +152,8 @@ export function audibleSounds(root: TScene, scenes: TScene[], media: ReviewMedia
 				}
 				return minimum;
 			};
-			return [{ element, mediaId, from, to: from + length, src, srcEnd: src + length * rate,
-				rate, minimumGain,
+			return [{ element, mediaId, from, to: from + length, src, srcEnd: src + speed.sourceAt(length),
+				speed, minimumGain,
 				audible: (time: number) => time >= from && time <= from + length && gain(time - from) > 0.001 }];
 	});
 }

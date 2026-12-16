@@ -9,12 +9,14 @@ import * as audioWindow from "@/media/audio-window";
 import { createBlockMastering } from "@/media/audio-mastering";
 import { createStereoSampler } from "@/media/audio-resample";
 import { createPitchReader } from "@/retime/audio-stretch";
+import { speedCurve } from "@/retime/curve";
 import { buildAudioGainAutomation } from "@/timeline/audio-state";
 import { buildCompoundFromElements } from "@/timeline/compound";
 import { findCompound, getHost, scene, t } from "@/timeline/__tests__/compound-fixtures";
 import type { SceneTracks, UploadAudioElement } from "@/timeline";
 import type { MediaAsset } from "@/media/types";
-import { subMediaTime } from "@/wasm";
+import { splitElementAt } from "@/timeline/split";
+import { subMediaTime, TICKS_PER_SECOND } from "@/wasm";
 
 const sampleRate = 8_000;
 const second = (samples: number) => samples / sampleRate;
@@ -381,7 +383,7 @@ test("pitch processing keeps the same samples across block boundaries and reads 
 		expect(end - start).toBeLessThan(1.01);
 		return sliceAudioWindow(source, start, end);
 	};
-	const options = { readWindow, sourceStart: 0, sourceEnd: 2, rate: 1.5, sampleRate };
+	const options = { readWindow, sourceStart: 0, sourceEnd: 2, speed: speedCurve({ retime: { rate: 1.5 }, trimStart: 0 }), sampleRate };
 	const split = createPitchReader(options);
 	const before = await split(4999);
 	const after = await split(3001);
@@ -455,7 +457,7 @@ test.each([44_100, 48_000])("pitch retiming ignores loud samples outside a fract
 	data.fill(-1, Math.ceil(end * nativeRate));
 	const read = createPitchReader({
 		readWindow: async (from, to) => sliceAudioWindow(source, from, to),
-		sourceStart: start, sourceEnd: end, rate: 2, sampleRate: targetRate,
+		sourceStart: start, sourceEnd: end, speed: speedCurve({ retime: { rate: 2 }, trimStart: 0 }), sampleRate: targetRate,
 	});
 	const result = await read(targetRate / 4);
 	expect(result.getChannelData(0).every((sample) => sample === 0)).toBe(true);
@@ -503,4 +505,85 @@ test("a clip's echo carries across mix blocks and ends with the clip", async () 
 	expect(samples[5 * sampleRate]).toBeCloseTo(settled, 6);
 	// No tail past the clip's end.
 	expect(samples[6 * sampleRate + 10]).toBe(0);
+});
+
+/** 1x, 2x, 0.5x and back to 1x, over 6 s of the file. */
+const speedRamp = { rate: 1, points: [[1, 1], [2, 2], [3, 2], [4, 0.5], [4.5, 0.5], [5, 1]].map(([at, rate]) => ({ time: t(at), rate })) };
+const rampSpeed = speedCurve({ retime: speedRamp, trimStart: 0, unit: TICKS_PER_SECOND });
+/** The whole of a 6 s file along the ramp, on a sample. */
+const rampLength = Math.floor(rampSpeed.clipAt(6) * sampleRate) / sampleRate;
+
+function stubSource(valueAt: (seconds: number) => number) {
+	const source = new AudioBuffer({ numberOfChannels: 1, length: 6 * sampleRate, sampleRate });
+	const samples = source.getChannelData(0);
+	for (let i = 0; i < samples.length; i++) samples[i] = valueAt(i / sampleRate);
+	stubPackets(async function* (start, end) {
+		const from = Math.max(0, Math.floor(start * sampleRate));
+		const part = samples.slice(from, Math.min(samples.length, Math.ceil(end * sampleRate) + 1));
+		if (part.length === 0) return;
+		const buffer = new AudioBuffer({ numberOfChannels: 1, length: part.length, sampleRate });
+		buffer.getChannelData(0).set(part);
+		yield { buffer, timestamp: from / sampleRate, duration: buffer.duration };
+	});
+}
+
+async function mixed(...elements: UploadAudioElement[]): Promise<number[]> {
+	const end = Math.max(...elements.map((element) => element.startTime + element.duration));
+	const blocks = await Array.fromAsync(mixTimelineAudio({ tracks: timeline(...elements), mediaAssets: [asset], duration: t(end / TICKS_PER_SECOND), sampleRate }));
+	return blocks.flatMap((block) => Array.from(block.getChannelData(0)));
+}
+const ramped = (retime: object = {}): UploadAudioElement => ({ ...clip("ramped", 0, 0, rampLength), retime: { ...speedRamp, ...retime } });
+
+test("a speed ramp plays the sound of the moment the picture shows, to its last sample", async () => {
+	installBuffer();
+	// The sound says where in the file it is.
+	stubSource((seconds) => seconds / 10);
+	const samples = await mixed(ramped());
+	expect(samples.length).toBe(Math.round(rampLength * sampleRate));
+	for (let i = 100; i < samples.length - 100; i += 37) expect(samples[i] * 10).toBeCloseTo(rampSpeed.sourceAt(i / sampleRate), 2);
+
+	// Split in the middle of the ramp, the pieces play the same sound.
+	const at = t(Math.round(rampSpeed.clipAt(3.4) * 30) / 30);
+	const parts = splitElementAt({ element: ramped(), splitTime: at, rightId: "rest" })!;
+	const pieces = await mixed(parts.left as UploadAudioElement, parts.right as UploadAudioElement);
+	const cut = Math.round(at / TICKS_PER_SECOND * sampleRate);
+	for (let i = 100; i < samples.length - 100; i += 37) if (Math.abs(i - cut) > 40) expect(pieces[i]).toBeCloseTo(samples[i], 3);
+});
+
+test("with its pitch kept, a speed ramp changes when a sound comes and not how high it is", async () => {
+	installBuffer();
+	// A 440 Hz tone with a gap in it, in the slow part of the file.
+	stubSource((seconds) => (seconds > 4.1 && seconds < 4.4 ? 0 : 0.5 * Math.sin(seconds * 2 * Math.PI * 440)));
+	const samples = await mixed(ramped({ maintainPitch: true }));
+	expect(samples.length).toBe(Math.round(rampLength * sampleRate));
+	const pitch = (from: number, seconds = 0.4) => {
+		let crossings = 0;
+		const start = Math.round(from * sampleRate);
+		for (let i = start; i < start + seconds * sampleRate; i++) if (samples[i] < 0 && samples[i + 1] >= 0) crossings++;
+		return crossings / seconds;
+	};
+	for (const source of [0.2, 2.1, 5.2]) expect(Math.abs(pitch(rampSpeed.clipAt(source)) - 440)).toBeLessThan(15);
+	const loudness = (from: number, to: number) => Math.max(...samples.slice(Math.round(from * sampleRate), Math.round(to * sampleRate)).map(Math.abs));
+	// 0.3 s of silence at half speed lasts 0.6 s.
+	const [from, to] = [rampSpeed.clipAt(4.1), rampSpeed.clipAt(4.4)];
+	expect(to - from).toBeCloseTo(0.6, 2);
+	expect(loudness(from + 0.06, to - 0.06)).toBeLessThan(0.02);
+	expect(loudness(from - 0.15, from - 0.05)).toBeGreaterThan(0.4);
+	expect(loudness(to + 0.05, to + 0.15)).toBeGreaterThan(0.4);
+	// And the last of the file is the last of the clip.
+	expect(loudness(rampLength - 0.1, rampLength)).toBeGreaterThan(0.3);
+
+	// The pitch follows the speed when it is not kept.
+	const tape = await mixed(ramped());
+	samples.splice(0, samples.length, ...tape);
+	expect(Math.abs(pitch(rampSpeed.clipAt(2.1)) - 880)).toBeLessThan(15);
+});
+
+test("a muted ramp is silent where the speed changes and plays at the clip's own speed", async () => {
+	installBuffer();
+	stubSource(() => 0.5);
+	const samples = await mixed(ramped({ muteRamp: true }));
+	const at = (source: number) => samples[Math.round(rampSpeed.clipAt(source) * sampleRate)];
+	expect([0.5, 0.95, 5.1, 5.8].map(at)).toEqual(Array(4).fill(expect.closeTo(0.5, 3)));
+	expect([1.2, 2.5, 3.5, 4.2, 4.9].map(at)).toEqual(Array(5).fill(0));
 });

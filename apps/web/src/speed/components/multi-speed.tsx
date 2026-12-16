@@ -9,13 +9,14 @@ import { usePropertyDraft } from "@/components/editor/panels/properties/hooks/us
 import type { RetimeCounts } from "@/core/managers/timeline-manager";
 import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
+import { hasSpeedRamp } from "@/retime/curve";
 import { clampRetimeRate, DEFAULT_RETIME_RATE, MAX_RETIME_RATE, MIN_RETIME_RATE } from "@/retime/rate";
 import type { ElementRef, RetimeConfig, TimelineElement, TimelineTrack } from "@/timeline/types";
 import { isSeparatedAudioOf, isSourceAudioSeparated } from "@/timeline/audio-separation";
 import { isRetimableElement } from "@/timeline/element-utils";
 import { isLockedElement } from "@/timeline/lock";
 import { isTransitionPart } from "@/timeline/transition-link";
-import { buildRetime, parseSpeedInput, rateToDisplay, SPEED_SCRUB_RANGES } from "./speed-tab";
+import { buildRetime, parseSpeedInput, rateToDisplay, SPEED_SCRUB_RANGES } from "./speed-input";
 
 /**
  * The selected clips one speed changes: video and audio, not transition parts or locked clips. The
@@ -30,13 +31,14 @@ export function speedClips(selected: readonly { track: TimelineTrack; element: T
 		.map(({ track, element }) => ({ trackId: track.id, element }));
 }
 
-/** The speed all `clips` share, or null when they differ. */
+/** The speed all `clips` share, or null when they differ (a speed ramp has no one speed to share). */
 export function sharedRate(clips: readonly { element: TimelineElement }[]): number | null {
+	if (clips.some(({ element }) => isRetimableElement(element) && hasSpeedRamp(element.retime))) return null;
 	const rates = clips.map(({ element }) => clampRetimeRate({ rate: (isRetimableElement(element) && element.retime?.rate) || DEFAULT_RETIME_RATE }));
 	return rates.every((rate) => rate === rates[0]) ? (rates[0] ?? null) : null;
 }
 
-/** Every clip at `rate`, each keeping its own Pitch follows speed choice. */
+/** Every clip at `rate` in place of its speed or its ramp, each keeping its own Pitch follows speed choice. */
 export function speedUpdates({ clips, rate }: { clips: readonly { trackId: string; element: TimelineElement }[]; rate: number }): (ElementRef & { retime?: RetimeConfig })[] {
 	return clips.map(({ trackId, element }) => ({
 		trackId, elementId: element.id,

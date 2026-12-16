@@ -5,7 +5,7 @@ import path from "node:path";
 import { withToolScratch } from "@/retrieval/process";
 import { atomicWrite, readJson } from "@/services/storage/server/files";
 import { calculateTotalDuration } from "@/timeline";
-import { getEffectiveRateAt } from "@/retime/resolve";
+import { clipSpeed } from "@/retime/curve";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { libraryPreviewFile } from "@/sounds/sfx-server";
 import { MUSIC_LIBRARY } from "@/sounds/music-server";
@@ -162,12 +162,16 @@ export async function writeReview({
 						url.pathname.endsWith("/music-file") ? MUSIC_LIBRARY : undefined) ?? undefined;
 				}
 				if (!filename) continue;
-				const sourceStep = step * sound.rate;
-				const at = sound.src + (origin + first * step - sound.from) * sound.rate;
-				const peaks = await sourcePeaks(filename, at, at + (last - first) * sourceStep, sourceStep, cancellation, filesRoot)
+				// On a speed ramp the source is read in steps as short as its slowest part needs (down to a tenth of its speed).
+				const sourceStep = step * (sound.speed.constant ?? Math.max(0.1, sound.speed.minRate));
+				const heardFrom = origin + first * step - sound.from;
+				const at = sound.src + sound.speed.sourceAt(heardFrom);
+				const until = sound.src + sound.speed.sourceAt(heardFrom + (last - first) * step);
+				const peaks = await sourcePeaks(filename, at, until, sourceStep, cancellation, filesRoot)
 					.catch(() => { cancellation.throwIfAborted(); return []; });
 				for (const entry of peaks) {
-					const index = first + Math.round(entry.at / sourceStep);
+					const index = first + (sound.speed.constant !== undefined ? Math.round(entry.at / sourceStep)
+						: Math.floor((sound.speed.clipAt(at + entry.at - sound.src) - heardFrom) / step + 1e-6));
 					if (index < first || index >= last) continue;
 					const local = origin - sound.from + index * step;
 					const gain = sound.minimumGain(Math.max(0, local), Math.min(sound.to - sound.from, local + step));
@@ -192,9 +196,8 @@ export async function writeReview({
 		const visual = timeline.instances.filter(({ element }) => element.type !== "audio" && element.type !== "compound");
 		const sourceTime = (item: typeof visual[number], time: number) => {
 			const element = item.element;
-			const rate = getEffectiveRateAt({ retime: "retime" in element ? element.retime : undefined });
 			const shift = item.chain.reduce((sum, parent) => sum + (parent.startTime - parent.trimStart) / TICKS_PER_SECOND, 0);
-			return element.trimStart / TICKS_PER_SECOND + Math.max(0, time + timelineStart - shift - element.startTime / TICKS_PER_SECOND) * rate;
+			return element.trimStart / TICKS_PER_SECOND + clipSpeed(element, TICKS_PER_SECOND).sourceAt(Math.max(0, time + timelineStart - shift - element.startTime / TICKS_PER_SECOND));
 		};
 		for (const [index, interval] of scan.black.entries()) {
 			const edge = interval.from <= (scan.stamps[0]?.at ?? 0) + 1e-6 || interval.to >= scan.videoEnd - 1e-6;

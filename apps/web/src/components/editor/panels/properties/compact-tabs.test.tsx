@@ -170,7 +170,7 @@ describe("the tab strip", () => {
 		const before = (a: ReturnType<typeof at>, b: ReturnType<typeof at>) => (a.compareDocumentPosition(b) & dom.Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 		const titles = [...dom.document.querySelectorAll("span.text-sm.font-medium")].map((node) => node.textContent);
 		// The sound's own title names its part: no second one above it.
-		expect(titles).toEqual(["Audio", "Speed", "Audio effects"]);
+		expect(titles).toEqual(["Audio", "Speed", "Speed ramp", "Audio effects"]);
 		expect(before(at('input[aria-label="Volume"]'), at("[data-audio-effects-summary]"))).toBe(true);
 		expect(before(at("[data-audio-effects-summary]"), at('[role=slider][aria-label="Speed"]'))).toBe(true);
 		expect(before(at('[role=slider][aria-label="Speed"]'), at("[data-tighten-pauses]"))).toBe(true);
@@ -201,7 +201,7 @@ describe("one list", () => {
 		// Parts without a title of their own get one; the others keep theirs (no title twice).
 		const titleOf = (id: string) => dom.document.querySelector(`[data-properties-part='${id}'] span.text-sm.font-medium`)?.textContent;
 		expect([titleOf("transform"), titleOf("audio"), titleOf("speed"), titleOf("masks")]).toEqual(["Transform", "Audio", "Speed", "Masks"]);
-		expect(dom.document.querySelectorAll("[data-properties-part='speed'] span.text-sm.font-medium")).toHaveLength(1);
+		expect([...dom.document.querySelectorAll("[data-properties-part='speed'] span.text-sm.font-medium")].map((title) => title.textContent)).toEqual(["Speed", "Speed ramp"]);
 		// An empty part is one row in the list, not a page of its own.
 		expect([...dom.document.querySelectorAll("[data-empty-part]")].map((row) => row.closest("[data-properties-part]")?.getAttribute("data-properties-part"))).toEqual(["audioEffects", "masks", "effects"]);
 		expect(current()).toBe("transform");

@@ -71,6 +71,8 @@ const MOVING_ROLES: ReadonlySet<string> = new Set(["tab", "tablist", "radio", "r
  * Controls whose value the arrows change. Space does nothing there, so it plays; Enter stays with them, as
  * before (it would jump to the start). Shift+arrows stay the editor's 5-second jumps. One marked
  * `data-control-keys="arrows"` (a clip's trim edge) takes only the arrows: Home and End stay the editor's.
+ * With "arrows delete" (a speed ramp's point) Delete and Backspace are its own too, also after a click: they
+ * remove the point, where the editor would delete the clip.
  */
 const VALUE_ROLES: ReadonlySet<string> = new Set(["slider", "spinbutton"]);
 const PRESSED_ROLES: ReadonlySet<string> = new Set(["button", "link", "checkbox", "switch"]);
@@ -148,6 +150,8 @@ export function followFocusOrigin(doc: Document): void {
  * click or a drag, the editor's keys work (Space plays, the arrows step frames).
  */
 export function isKeyForFocusedControl({ element, key }: { element: Element; key: string }): boolean {
+	const ownKeys = element.getAttribute("data-control-keys")?.split(" ") ?? [];
+	if (ownKeys.includes("delete") && (key === "delete" || key === "backspace")) return true;
 	let byKeyboard = false;
 	if (followedDocuments.has(element.ownerDocument)) byKeyboard = focusedByKey.has(element);
 	else try { byKeyboard = element.matches(":focus-visible"); } catch { return false; }
@@ -156,7 +160,7 @@ export function isKeyForFocusedControl({ element, key }: { element: Element; key
 	const role = roleOf(element);
 	if (CHOOSING_ROLES.has(role)) return ACTIVATE_KEYS.has(key) || MOVE_KEYS.has(key) || /^[a-z0-9]$/.test(key);
 	if (MOVING_ROLES.has(role)) return ACTIVATE_KEYS.has(key) || MOVE_KEYS.has(key);
-	if (VALUE_ROLES.has(role)) return key === "enter" || (element.getAttribute("data-control-keys") === "arrows" ? ARROW_KEYS : MOVE_KEYS).has(key);
+	if (VALUE_ROLES.has(role)) return key === "enter" || (ownKeys.includes("arrows") ? ARROW_KEYS : MOVE_KEYS).has(key);
 	// A button in a toolbar (the quick tools): Left, Right, Home and End move along it.
 	if (PRESSED_ROLES.has(role) && element.closest("[role='toolbar']")) return ACTIVATE_KEYS.has(key) || TOOLBAR_KEYS.has(key);
 	return PRESSED_ROLES.has(role) && ACTIVATE_KEYS.has(key);

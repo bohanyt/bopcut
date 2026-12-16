@@ -1,5 +1,7 @@
 import {
+	getClipTimeAtSourceTime,
 	getSourceSpanAtClipTime,
+	getSourceTimeAtClipTime,
 	getTimelineDurationForSourceSpan,
 } from "@/retime";
 import {
@@ -133,6 +135,7 @@ function buildResizeUpdate({
 }): GroupResizeUpdate {
 	const sourceDelta = getSourceDeltaForClipDelta({
 		member,
+		side,
 		clipDelta: deltaTime,
 	});
 
@@ -189,22 +192,10 @@ function getMinimumAllowedDeltaTime({
 		return leftNeighborFloor;
 	}
 
-	const maximumSourceExtension = subMediaTime({
-		a: getDurationForVisibleSourceSpan({
-			member,
-			sourceSpan: addMediaTime({
-				a: getVisibleSourceSpanForDuration({
-					member,
-					duration: member.duration,
-				}),
-				b: member.trimStart,
-			}),
-		}),
-		b: member.duration,
-	});
+	// Back to the start of the source.
 	return maxMediaTime({
 		a: leftNeighborFloor,
-		b: subMediaTime({ a: ZERO_MEDIA_TIME, b: maximumSourceExtension }),
+		b: roundMediaTime({ time: getClipTimeAtSourceTime({ sourceTime: -member.trimStart, trimStart: member.trimStart, retime: member.retime }) }),
 	});
 }
 
@@ -249,28 +240,23 @@ function getMaximumAllowedDeltaTime({
 		: minMediaTime({ a: rightNeighborCeiling, b: sourceDurationCeiling });
 }
 
+/** How far the edge moves in the source when it moves by `clipDelta` on the timeline. */
 function getSourceDeltaForClipDelta({
 	member,
+	side,
 	clipDelta,
 }: {
 	member: GroupResizeMember;
+	side: ResizeSide;
 	clipDelta: MediaTime;
 }): MediaTime {
 	if (!member.retime) {
 		return clipDelta;
 	}
 
-	const sourceDelta =
-		clipDelta >= 0
-			? getSourceSpanAtClipTime({
-					clipTime: clipDelta,
-					retime: member.retime,
-				})
-			: -getSourceSpanAtClipTime({
-					clipTime: Math.abs(clipDelta),
-					retime: member.retime,
-				});
-	return roundMediaTime({ time: sourceDelta });
+	const { retime, trimStart } = member;
+	const edge = side === "left" ? trimStart : trimStart + getSourceTimeAtClipTime({ clipTime: member.duration, trimStart, retime });
+	return roundMediaTime({ time: getSourceTimeAtClipTime({ clipTime: clipDelta, trimStart: edge, retime }) });
 }
 
 function getVisibleSourceSpanForDuration({
@@ -287,6 +273,7 @@ function getVisibleSourceSpanForDuration({
 	return roundMediaTime({
 		time: getSourceSpanAtClipTime({
 			clipTime: duration,
+			trimStart: member.trimStart,
 			retime: member.retime,
 		}),
 	});
@@ -306,6 +293,7 @@ function getDurationForVisibleSourceSpan({
 	return roundMediaTime({
 		time: getTimelineDurationForSourceSpan({
 			sourceSpan,
+			trimStart: member.trimStart,
 			retime: member.retime,
 		}),
 	});

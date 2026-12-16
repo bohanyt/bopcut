@@ -31,6 +31,17 @@ test("a snapshot shows a clip's speed and masks, and nothing for a clip at norma
 	for (const key of ["speed", "maintainPitch", "masks"]) expect(plain).not.toHaveProperty(key);
 });
 
+test("a snapshot shows a speed ramp as the points a draft writes", () => {
+	const points = [{ time: T(1.5), rate: 1 }, { time: T(2), rate: 3, easing: "hold" }];
+	const view = buildSceneSnapshot({
+		rootSceneId: "main", mediaName: new Map([["m", "stream.mp4"]]),
+		scenes: [rootScene([clip("ramp", 0, { retime: { rate: 1, maintainPitch: true, muteRamp: true, points } })])],
+	});
+	expect(view.tracks[0].elements[0]).toMatchObject({
+		speed: [{ at: 1.5, rate: 1 }, { at: 2, rate: 3, easing: "hold" }], maintainPitch: true, muteRamp: true,
+	});
+});
+
 test("a snapshot says whether each video clip plays its own sound", () => {
 	const view = buildSceneSnapshot({
 		rootSceneId: "main", mediaName: new Map([["m", "stream.mp4"]]),

@@ -123,3 +123,12 @@ test("the field shows the shared speed, else Mixed, and says which clips kept th
 	expect(section).toContain('placeholder={shared === null ? t("properties.animationMixed") : undefined}');
 	expect(section).toContain("scrubStart={DEFAULT_RETIME_RATE}");
 });
+
+test("a clip with a speed ramp has no shared speed, and one speed for all replaces the ramp", () => {
+	const points = [{ time: t(0), rate: 1 }, { time: t(1), rate: 1 }];
+	const ramped = { ...video("a", 0, 2), retime: { rate: 1, points, muteRamp: true, maintainPitch: true } } as VideoElement;
+	const picked = [ref("t-main", ramped), ref("t-main", video("b", 2, 2))];
+	expect(sharedRate(picked)).toBeNull();
+	expect(sharedRate([picked[1]])).toBe(1);
+	expect(speedUpdates({ clips: picked, rate: 2 }).map(({ retime }) => retime)).toEqual([{ rate: 2, maintainPitch: true }, { rate: 2, maintainPitch: false }]);
+});

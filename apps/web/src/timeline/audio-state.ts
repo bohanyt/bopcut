@@ -3,6 +3,8 @@ import { resolveNumberAtTime } from "@/animation/values";
 import { isLeafChannelData } from "@/animation/channel-data";
 import { getNormalizedScalarValueAtTime, isScalarChannel, normalizeScalarChannel } from "@/animation/interpolation";
 import type { ScalarAnimationChannel } from "@/animation/types";
+import { hasSpeedRamp } from "@/retime/curve";
+import { mutedRampGain } from "@/retime/ramp";
 import { TICKS_PER_SECOND, type MediaTime } from "@/wasm";
 import { VOLUME_DB_MAX, VOLUME_DB_MIN } from "./audio-constants";
 import type { TimelineElement } from "./types";
@@ -144,7 +146,7 @@ export function hasVolumeKeyframes({
 	});
 }
 
-/** True when the clip's gain changes over time: volume keyframes, fades, or a compound's volume keyframes. */
+/** True when the clip's gain changes over time: volume keyframes, fades, a compound's volume keyframes, or a muted speed ramp. */
 export function hasAnimatedVolume({
 	element,
 }: {
@@ -155,6 +157,7 @@ export function hasAnimatedVolume({
 		fadeIn > 0 ||
 		fadeOut > 0 ||
 		(element[compoundVolumes]?.length ?? 0) > 0 ||
+		(hasSpeedRamp(element.retime) && element.retime.muteRamp === true) ||
 		hasKeyframesForPath({
 			animations: element.animations,
 			propertyPath: "volume",
@@ -184,7 +187,7 @@ export function resolveEffectiveAudioGain({
 	});
 
 	// dB add up, and the total is clamped once (as nested compound volumes are).
-	return dBToLinear(resolvedDb + compoundVolumeDbAt(element, ticks)) * fadeGainAt({ element, localTime });
+	return dBToLinear(resolvedDb + compoundVolumeDbAt(element, ticks)) * fadeGainAt({ element, localTime }) * (mutedRampGain(element)?.gainAt(localTime) ?? 1);
 }
 
 /**
@@ -207,6 +210,7 @@ export function createAudioGainResolver({
 		? normalizeScalarChannel({ channel: data })
 		: undefined;
 	const aroundDb = element[compoundVolumes]?.length ? (ticks: number) => compoundVolumeDbAt(element, ticks) : () => 0;
+	const ramp = mutedRampGain(element);
 	return (localTime) => {
 		const ticks = Math.max(0, Math.round(localTime * TICKS_PER_SECOND));
 		const resolvedDb = channel
@@ -216,7 +220,7 @@ export function createAudioGainResolver({
 				fallbackValue: baseValue,
 			})
 			: baseValue;
-		return dBToLinear(resolvedDb + aroundDb(ticks)) * fadeGainAt({ element, localTime });
+		return dBToLinear(resolvedDb + aroundDb(ticks)) * fadeGainAt({ element, localTime }) * (ramp ? ramp.gainAt(localTime) : 1);
 	};
 }
 
@@ -257,7 +261,7 @@ export function buildAudioGainAutomation({
 	for (let localTime = startTime; localTime < endTime; localTime += safeStep) {
 		points.push({ localTime, gain: gainAt(localTime) });
 	}
-	// Exact points where fades start and end, so a fade shorter than a step still lands on time.
+	// Exact points where fades (and a muted speed ramp) start and end, so a fade shorter than a step still lands on time.
 	const { fadeIn, fadeOut } = getElementFades({ element });
 	const fadeWindow = element[audioFadeWindow];
 	const duration = (fadeWindow?.duration ?? element.duration) / TICKS_PER_SECOND;
@@ -265,6 +269,7 @@ export function buildAudioGainAutomation({
 	const fadeEdges = [
 		fadeIn > 0 ? fadeIn - offset : undefined,
 		fadeOut > 0 ? duration - fadeOut - offset : undefined,
+		...(mutedRampGain(element)?.bends ?? []),
 	];
 	for (const edge of fadeEdges) {
 		if (edge !== undefined && edge > startTime && edge < endTime && !points.some((p) => Math.abs(p.localTime - edge) < 1e-6)) {

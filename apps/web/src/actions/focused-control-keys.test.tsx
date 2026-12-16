@@ -181,6 +181,18 @@ describe("keys of a control reached with the keyboard", () => {
 		expect(toggles).toBe(0);
 	});
 
+	test("a point that Delete removes keeps Delete and Backspace, also after a click; its arrows only with the keyboard", async () => {
+		const editor = EditorCore.getInstance();
+		const point = '<div role="slider" tabindex="0" data-control-keys="arrows delete">point</div>';
+		editor.selection.setSelectedElements({ elements: [{ trackId: "t-main", elementId: "bg" }] });
+		const reached = focused(point, { byKeyboard: true });
+		for (const key of ["Delete", "Backspace", "ArrowUp"]) expect(await press(key, reached)).toBe(false);
+		const clicked = focused(point, { byKeyboard: false });
+		for (const key of ["Delete", "Backspace"]) expect(await press(key, clicked)).toBe(false);
+		expect(await press("ArrowRight", clicked)).toBe(true);
+		expect(editor.scenes.getActiveScene().tracks.main.elements.map(({ id }) => id)).toEqual(["bg"]);
+	});
+
 	test("a clip reached with the keyboard, then clicked, plays on Space", async () => {
 		const clip = focused('<button tabindex="-1">clip</button>', { byKeyboard: true });
 		// The click moves no focus: the clip has it already.

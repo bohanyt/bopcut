@@ -131,6 +131,10 @@ export const ACTIONS = {
 		description: en["shortcuts.action.freeze-frame"],
 		category: "editing",
 	},
+	"slow-down-here": {
+		description: en["shortcuts.action.slow-down-here"],
+		category: "editing",
+	},
 	"close-gap": {
 		description: en["shortcuts.action.close-gap"],
 		category: "editing",

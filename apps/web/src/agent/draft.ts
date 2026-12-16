@@ -17,11 +17,12 @@ import { applyRippleAdjustments, computeRippleAdjustments } from "@/ripple";
 import { followClipLinks } from "@/timeline/caption-link";
 import type { FrameRate } from "opencut-wasm";
 import { noteId } from "./notes";
-import { type AgentEasing, type AgentElement, type AgentKeyframe, type AgentMask, type AgentTrackRef, type LoadedMedia, agentSpeed, buildAgentMasks, checkAgentDuration, checkAgentTrim, secs } from "./elements";
+import { type AgentEasing, type AgentElement, type AgentKeyframe, type AgentMask, type AgentTrackRef, type LoadedMedia, buildAgentMasks, checkAgentDuration, checkAgentTrim, secs } from "./elements";
 import { applyElementUpdate } from "@/timeline/update-pipeline";
 import { isRetimableElement } from "@/timeline/element-utils";
 import { getSourceSpanAtClipTime, getTimelineDurationForSourceSpan } from "@/retime";
-import { buildConstantRetime } from "@/retime/presets";
+import { clipSourceEnd, isRetimed } from "@/retime/curve";
+import { agentRetime } from "./speed";
 import { type BuildContext, applyAgentKeyframes, cloneTracks, easeAgentKeyframe, placeAgentElement, upsertAgentKeyframe } from "./compound-content";
 import { type AgentMatch, type ElementHit, addressOf, getReachableScenes, getScenePaths, orderedTracks, resolveCompoundTarget, resolveMatch } from "./scene-graph";
 import { updateAgentCaption, type AgentCaption } from "./captions";
@@ -64,8 +65,8 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[]; force?: bo
 		startAtWord?: WordRef; endAfterWord?: WordRef;
 		/** `merge` (default) upserts these keys; `replace` first drops every keyframe of the element. */
 		keyframes?: AgentKeyframe[]; keyframesMode?: "merge" | "replace";
-		/** Video and audio: plays at this rate, keeping the source span (the clip gets longer or shorter), like the editor's speed. */
-		speed?: number; maintainPitch?: boolean;
+		/** Video and audio: plays at this rate, or on this speed ramp, keeping the source span (the clip gets longer or shorter), like the editor's speed. */
+		speed?: AgentElement["speed"]; maintainPitch?: boolean; muteRamp?: boolean;
 		/** Replaces the clip's masks (`[]` removes them); see AgentElement.masks. */
 		masks?: AgentMask[];
 		/** The clip's own effects: `merge` (default) changes the effect named or adds it, `replace` makes this the whole list (`[]` removes them). */
@@ -158,7 +159,7 @@ type SetOp = Extract<DraftOp, { op: "set" }>;
 /** Every field a `set` op reads (the type keeps this list complete). */
 const SET_FIELDS: Record<keyof SetOp, true> = {
 	op: true, match: true, onConflict: true, take: true, force: true, start: true, duration: true, trimStart: true, name: true, params: true, caption: true,
-	keyframes: true, keyframesMode: true, speed: true, maintainPitch: true, masks: true, effects: true, effectsMode: true, cut: true, startAtWord: true, endAfterWord: true,
+	keyframes: true, keyframesMode: true, speed: true, maintainPitch: true, muteRamp: true, masks: true, effects: true, effectsMode: true, cut: true, startAtWord: true, endAfterWord: true,
 };
 /** What to send instead, for snapshot fields that a `set` does not change. */
 const SET_INSTEAD: Record<string, string> = {
@@ -307,9 +308,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 	const bannedPlacement = (before: TScene[], refs: Touched[]): string | null => {
 		if (!bannedOf) return null;
 		const span = (element: TimelineElement) => {
-			const { trimStart = 0, duration, retime } = element as { trimStart?: number; duration: number; retime?: { rate?: number } };
-			const rate = typeof retime?.rate === "number" && retime.rate > 0 ? retime.rate : 1;
-			return { start: trimStart / TICKS_PER_SECOND, end: (trimStart + duration * rate) / TICKS_PER_SECOND };
+			return { start: element.trimStart / TICKS_PER_SECOND, end: clipSourceEnd(element) / TICKS_PER_SECOND };
 		};
 		const earlier = (sceneId: string, elementId: string) => {
 			const scene = before.find(({ id }) => id === sceneId);
@@ -597,8 +596,8 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				const atWords = op.startAtWord !== undefined || op.endAfterWord !== undefined;
 				if (atWords && (op.trimStart !== undefined || op.duration !== undefined || cutWords)) throw new Error(`startAtWord/endAfterWord replace trimStart, duration and cut (${hit.element.agentId ?? hit.element.name})`);
 				const target = { agent_id: hit.element.agentId, name: hit.element.name };
-				const speedEdit = op.speed !== undefined || op.maintainPitch !== undefined;
-				const rate = speedEdit ? agentSpeed({ ...target, speed: op.speed, maintainPitch: op.maintainPitch }, hit.element.type) : 1;
+				const speedEdit = op.speed !== undefined || op.maintainPitch !== undefined || op.muteRamp !== undefined;
+				const asked = speedEdit ? agentRetime({ ...target, speed: op.speed, maintainPitch: op.maintainPitch, muteRamp: op.muteRamp }, hit.element.type) : undefined;
 				const mediaSize = (hit.element as { mediaId?: unknown }).mediaId;
 				const masks = op.masks === undefined ? undefined
 					: buildAgentMasks({ ...target, masks: op.masks }, hit.element.type, typeof mediaSize === "string" ? sizeOf?.(mediaSize) : undefined);
@@ -629,7 +628,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 					// a speed the person set stays theirs under keep.
 					let from = el;
 					if (speedEdit && isRetimableElement(el)) {
-						const retime = rate === 1 && op.maintainPitch !== true ? undefined : buildConstantRetime({ rate, maintainPitch: op.maintainPitch === true });
+						const retime = isRetimed(asked) || op.maintainPitch === true ? asked : undefined;
 						if (protectedFields.has("retime")) {
 							if (!equalHumanValue(retime ?? null, el.retime ?? null)) kept.add("retime");
 						} else {
@@ -644,15 +643,15 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 					if (timing.duration !== undefined) patch.duration = secs(timing.duration);
 					if (timing.trimStart !== undefined) patch.trimStart = secs(timing.trimStart);
 					if (!keepSet && from.sourceDuration !== undefined && (patch.duration !== undefined || patch.trimStart !== undefined)) {
-						// A clip at another speed shows `duration * speed` of its source.
+						// A clip at another speed shows more or less of its source than its duration.
 						const retime = "retime" in from ? from.retime : undefined;
 						const trimStart = patch.trimStart ?? from.trimStart;
-						const span = getSourceSpanAtClipTime({ clipTime: patch.duration ?? from.duration, retime });
+						const span = getSourceSpanAtClipTime({ clipTime: patch.duration ?? from.duration, trimStart, retime });
 						const remaining = from.sourceDuration - trimStart - span;
 						// A clip cannot play past the end of its file (the editor's handles stop there too).
 						// Rounding from splits and speed (up to 1 ms, as preview and export allow) still fits.
 						if ((el.type === "video" || el.type === "audio") && remaining < -SOURCE_DRIFT) {
-							const fits = getTimelineDurationForSourceSpan({ sourceSpan: from.sourceDuration - trimStart, retime });
+							const fits = getTimelineDurationForSourceSpan({ sourceSpan: from.sourceDuration - trimStart, trimStart, retime });
 							throw new Error(`set: ${round3(seconds(patch.duration ?? from.duration))} s from trimStart ${round3(seconds(trimStart))} s plays ${round3(seconds(-remaining))} s past the end of the media; at most ${Math.floor(seconds(fits) * 1000) / 1000} s fits (${hit.element.agentId ?? hit.element.name})`);
 						}
 						patch.trimEnd = Math.max(0, Math.round(remaining));
@@ -678,7 +677,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 						const end = next.startTime + next.duration;
 						const blocked = track.elements.find((other: TimelineElement, j: number) => j !== hit.index &&
 							other.startTime >= el.startTime + el.duration && other.startTime < end);
-						if (blocked) throw new Error(`at speed ${rate} ${el.agentId ?? el.name} would overlap ${blocked.name || blocked.id}; make room first`);
+						if (blocked) throw new Error(`at ${asked?.points ? "this speed ramp" : `speed ${asked?.rate ?? 1}`} ${el.agentId ?? el.name} would overlap ${blocked.name || blocked.id}; make room first`);
 					}
 					const applyWordCut = (wordPatch: Pick<TimelineElement, "duration" | "trimStart" | "trimEnd">) => {
 						if (!keepSet) assertRoomForEnd(track.elements, hit.index, next.startTime + next.duration, next.startTime + wordPatch.duration);

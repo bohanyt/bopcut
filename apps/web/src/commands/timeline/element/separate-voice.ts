@@ -1,6 +1,6 @@
 import { EditorCore } from "@/core";
 import { Command, type CommandResult } from "@/commands/base-command";
-import { getSourceSpanAtClipTime } from "@/retime";
+import { getSourceSpanAtClipTime, shiftRetime } from "@/retime";
 import { buildSeparatedAudioElement } from "@/timeline/audio-separation";
 import { applyPlacement, resolveTrackPlacement } from "@/timeline/placement";
 import { updateElementInSceneTracks } from "@/timeline/track-element-update";
@@ -15,7 +15,7 @@ export type SeparableClip = UploadAudioElement | VideoElement;
 export function clipSourceRange(element: SeparableClip): { start: MediaTime; span: MediaTime } {
 	const span = element.sourceDuration !== undefined
 		? subMediaTime({ a: subMediaTime({ a: element.sourceDuration, b: element.trimEnd }), b: element.trimStart })
-		: roundMediaTime({ time: getSourceSpanAtClipTime({ clipTime: element.duration, retime: element.retime }) });
+		: roundMediaTime({ time: getSourceSpanAtClipTime({ clipTime: element.duration, trimStart: element.trimStart, retime: element.retime }) });
 	return { start: element.trimStart, span };
 }
 
@@ -53,6 +53,8 @@ export class SeparateVoiceCommand extends Command {
 				...buildSeparatedAudioElement({ sourceElement: element, keyframeIdPrefix: this.ids[index] }),
 				id: this.ids[index], mediaId: part.mediaId, name: part.name,
 				trimStart: ZERO_MEDIA_TIME, sourceDuration: part.duration, trimEnd: maxMediaTime({ a: ZERO_MEDIA_TIME, b: subMediaTime({ a: part.duration, b: span }) }),
+				// The new file starts where the clip does: a speed ramp moves with it.
+				retime: shiftRetime(element.retime, -element.trimStart),
 			};
 			placed.params = { ...placed.params, muted: false };
 			const trackIndex = [...tracks.overlay, tracks.main, ...tracks.audio].findIndex((each) => each.id === above);

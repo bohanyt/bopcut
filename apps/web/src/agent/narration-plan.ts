@@ -1,6 +1,7 @@
 import type { SourceWord } from "@/media/words";
 import { cutWarnings, playedSpan, sourceEnd, WORD_TOLERANCE } from "@/timeline/word-cuts";
 import type { TimelineElement, TScene } from "@/timeline";
+import { clipSpeed, isRetimed } from "@/retime/curve";
 import { TICKS_PER_SECOND } from "@/wasm";
 import type { FrameRate } from "opencut-wasm";
 import { alignNarration, MAX_NARRATION_WORDS, narrationToken, narrationWords } from "./narration-alignment";
@@ -80,7 +81,7 @@ export function planNarration({
 	const selected = all.filter(({ element }) => element.id === clipId);
 	const narration = selected[0]?.element;
 	if (selected.length !== 1 || narration?.type !== "audio" || narration.sourceType !== "upload" ||
-		(narration.retime?.rate ?? 1) !== 1 || narration.startTime < 0 || narration.duration <= 0) {
+		isRetimed(narration.retime) || narration.startTime < 0 || narration.duration <= 0) {
 		throw new Error("Select one unretimed, uploaded audio clip in the saved root scene.");
 	}
 	if (all.some(({ element }) => element !== narration && element.type === "audio" &&
@@ -252,9 +253,8 @@ export function planNarration({
 			field === "duration" || field === "trimStart" || field === "retime" || field.startsWith("keyframes.") ||
 			field === "caption" || field === "params.content");
 		const media = element.type === "video" || element.type === "audio" || element.type === "compound";
-		const speed = "retime" in element ? element.retime?.rate ?? 1 : 1;
 		const kind = unchanged ? "unchanged" : !valid ? "crossesUnresolvedChange" : protectedTiming ? "shorterThanProtectedContent"
-			: !followStart && media && proposedDuration * speed + seconds(element.trimStart) > sourceEnd(element) + 1e-9 ? "needsMoreSource"
+			: !followStart && media && clipSpeed(element, TICKS_PER_SECOND).sourceAt(proposedDuration) + seconds(element.trimStart) > sourceEnd(element) + 1e-9 ? "needsMoreSource"
 			: endFrame - startFrame === oldFrames ? "move" : "trim";
 		const shown = inRange({ start, end }) || (valid && inRange({ start: startFrame / rate, end: endFrame / rate }));
 		const protectedChanges = !valid ? [] : fields.filter((field) =>

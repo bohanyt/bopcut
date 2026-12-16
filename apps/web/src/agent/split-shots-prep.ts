@@ -3,6 +3,7 @@
 // alone with the reason.
 import type { FrameRate } from "opencut-wasm";
 import { clipFrames, sceneCutsOfClip, SCENE_SENSITIVITY, SCENE_SHORTEST, type SceneSignal } from "@/timeline/scene-cuts";
+import { sameRetime } from "@/retime/ramp";
 import type { VideoElement } from "@/timeline/types";
 import { TICKS_PER_SECOND, type MediaTime } from "@/wasm";
 
@@ -11,7 +12,7 @@ export type ShotPlan = {
 	cuts: MediaTime[];
 	/** Cuts found before `skip` took some out. */
 	found: number;
-	read: Pick<VideoElement, "mediaId" | "startTime" | "duration" | "trimStart"> & { rate: number };
+	read: Pick<VideoElement, "mediaId" | "startTime" | "duration" | "trimStart" | "retime">;
 };
 /** Reads what the detector needs of the clip's media at these source times (seconds). */
 export type ShotReader = (times: number[]) => Promise<SceneSignal>;
@@ -22,7 +23,7 @@ const inRange = (value: unknown, { min, max }: { min: number; max: number }): va
 /** Whether the clip is now as it was when its frames were read, so the cuts are still where the shots change. */
 export function sameAsRead(clip: VideoElement, read: ShotPlan["read"]): boolean {
 	return clip.mediaId === read.mediaId && clip.startTime === read.startTime && clip.duration === read.duration
-		&& clip.trimStart === read.trimStart && (clip.retime?.rate ?? 1) === read.rate;
+		&& clip.trimStart === read.trimStart && sameRetime(clip.retime, read.retime);
 }
 
 /**
@@ -51,7 +52,7 @@ export async function shotsForDraft({ op, clip, fps, read }: {
 		const cuts = found.filter((at) => !skip.some((second: number) => Math.abs(at / TICKS_PER_SECOND - second) < near));
 		return {
 			cuts, found: found.length,
-			read: { mediaId: clip.mediaId, startTime: clip.startTime, duration: clip.duration, trimStart: clip.trimStart, rate: clip.retime?.rate ?? 1 },
+			read: { mediaId: clip.mediaId, startTime: clip.startTime, duration: clip.duration, trimStart: clip.trimStart, ...(clip.retime && { retime: clip.retime }) },
 		};
 	} catch (error) {
 		return `the clip's frames could not be read: ${error instanceof Error ? error.message : String(error)}`;
