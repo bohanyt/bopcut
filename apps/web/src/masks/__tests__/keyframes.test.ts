@@ -124,7 +124,8 @@ describe("the settings of a mask as keyframe targets", () => {
 
 	test("take the values the mask stores, not those its fields show", () => {
 		expect(target("centerX")!.coerceValue({ value: 0.123 })).toBeCloseTo(0.123, 9);
-		expect(target("centerX")!.coerceValue({ value: 7 })).toBe(1);
+		// Two clips to the side: far enough for a box larger than the clip to leave it.
+		expect(target("centerX")!.coerceValue({ value: 7 })).toBe(2);
 		expect(target("width")!.coerceValue({ value: 0 })).toBe(0);
 		expect(target("width")!.coerceValue({ value: 3 })).toBe(3);
 		expect(target("rotation")!.coerceValue({ value: 720 })).toBe(720);
