@@ -22,7 +22,7 @@ import { TimelineDragSource } from "@/timeline/drag-source";
 import { findTrackInSceneTracks } from "@/timeline/track-element-update";
 import { applyElementRetime, applyElementUpdates, type ElementUpdate } from "@/timeline/update-pipeline";
 import { applyRippleAdjustments, computeRippleAdjustments } from "@/ripple";
-import { type AttachFailure, attachFailure, reattached } from "@/attach/links";
+import { type AttachFailure, attachFailure, attachMoment, reattached } from "@/attach/links";
 import { followClipLinks } from "@/timeline/caption-link";
 import { type FineTrim, type FineTrimRefusal, type FineTrimResult, startFineTrim } from "@/timeline/fine-trim";
 import { scene3dOptions } from "@/commands/timeline/element/scene3d-options";
@@ -433,10 +433,10 @@ export class TimelineManager {
 
 	/**
 	 * Attaches clips to another: from here on they go, turn and grow with it, on top of what they do
-	 * themselves. Each stays where it is at `time` (the playhead). Those that cannot be are left as they are
-	 * and come back with the reason. One undo step.
+	 * themselves. Each stays where it is at `time` (by default the playhead, see attachMoment). Those that cannot
+	 * be are left as they are and come back with the reason. One undo step.
 	 */
-	attachElements({ elements, to, time = this.editor.playback.getCurrentTime() }: { elements: ElementRef[]; to: string; time?: MediaTime }): { attached: ElementRef[]; failed: (ElementRef & { why: AttachFailure })[] } {
+	attachElements({ elements, to, time = this.attachMomentOf(elements) }: { elements: ElementRef[]; to: string; time?: MediaTime }): { attached: ElementRef[]; failed: (ElementRef & { why: AttachFailure })[] } {
 		const scene = this.editor.scenes.getActiveScene();
 		const around = { tracks: scene.tracks, to, time, space: scene.space === "3d" };
 		const tried = this.withoutLocked(elements).map((ref) => ({ ...ref, why: attachFailure({ ...around, id: ref.elementId }) }));
@@ -445,11 +445,15 @@ export class TimelineManager {
 		return { attached, failed: tried.flatMap(({ why, ...ref }) => (why ? [{ ...ref, why }] : [])) };
 	}
 
-	/** Lets attached clips go: each stays where it is at `time` (the playhead) and follows nothing (one undo step). */
-	detachElements({ elements, time = this.editor.playback.getCurrentTime() }: { elements: ElementRef[]; time?: MediaTime }): void {
+	/** Lets attached clips go: each stays where it is at `time` (as for attachElements) and follows nothing (one undo step). */
+	detachElements({ elements, time = this.attachMomentOf(elements) }: { elements: ElementRef[]; time?: MediaTime }): void {
 		const { tracks, space } = this.editor.scenes.getActiveScene();
 		const ids = this.withoutLocked(elements).map(({ elementId }) => elementId);
 		this.relinkElements("history.detach", tracks, reattached({ tracks, ids, time, space: space === "3d" }));
+	}
+
+	private attachMomentOf(elements: readonly ElementRef[]): MediaTime {
+		return attachMoment({ tracks: this.editor.scenes.getActiveScene().tracks, ids: elements.map(({ elementId }) => elementId), playhead: this.editor.playback.getCurrentTime() });
 	}
 
 	private relinkElements(label: "history.attach" | "history.detach", before: SceneTracks, after: SceneTracks): void {

@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
-import { upsertPathKeyframe } from "@/animation";
+import { splitAnimationsAtTime, upsertPathKeyframe } from "@/animation";
 import type { ElementAnimations } from "@/animation/types";
 import { NUMBER_CHANNEL_LAYOUT } from "@/params";
 import type { SceneTracks, TimelineElement } from "@/timeline";
 import { allElements, allTracks, fixture, rect, scene, t, text, video } from "@/timeline/__tests__/compound-fixtures";
 import { copyMix } from "@/timeline/mixes";
 import { poseAt } from "./follow";
+import { followAttached } from "./links";
 import { POSE_KEYS } from "./pose";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
@@ -127,6 +128,47 @@ describe("when what they follow", () => {
 		const { startTime } = clip(tracksOf(editor), "title");
 		near(seen(tracksOf(editor), "title", [startTime / t(1), startTime / t(1) + 1]), was);
 	});
+});
+
+describe("in one edit of several clips alike", () => {
+	const spread = (id: string, letter: string, x: number, attached: boolean) => ({ ...rect(id, 0, 8), name: id, params: { "transform.positionX": x }, ...(attached && { attachedTo: { to: ["box"], rest: { x: 0, y: 0, z: 0, rotate: 0, rotateX: 0, rotateY: 0, scaleX: 1, scaleY: 1 } } }), track: `t-${letter}` });
+	/** The moving box on the last track, with clips of the same kind on tracks over it. */
+	const stack = (...clips: (ReturnType<typeof spread> & { animations?: ElementAnimations })[]): SceneTracks => ({
+		...fixture()[0].tracks,
+		overlay: clips.map(({ track, ...element }) => ({ id: track, name: track, type: "graphic", hidden: false, elements: [element] })) as never,
+	});
+	const box = { ...spread("box", "box", 0, false), animations: keys("transform.positionX", [[0, 0], [8, 800]]) };
+	/** Both parts of a clip cut in two at `at` seconds. */
+	const cut = (tracks: SceneTracks, ids: string[], at: number): SceneTracks => ({ ...tracks, overlay: tracks.overlay.map((track) => ({ ...track, elements: (track.elements as TimelineElement[]).flatMap((element) => {
+		if (!ids.includes(element.id)) return [element];
+		const parts = splitAnimationsAtTime({ animations: element.animations, splitTime: t(at) });
+		return [{ ...element, duration: t(at), trimEnd: t(8 - at), animations: parts.leftAnimations }, { ...element, id: `${element.id}-2`, startTime: t(at), duration: t(8 - at), trimStart: t(at), animations: parts.rightAnimations }];
+	}) })) as never });
+
+	test("a piece is followed by what followed its own clip, not by what followed another", () => {
+		const before = stack(spread("pic", "pic", 20, true), spread("other", "other", 300, false), box);
+		const after = followAttached({ before, after: cut(before, ["box", "other"], 5) });
+		expect(clip(after, "pic").attachedTo?.to).toEqual(["box", "box-2"]);
+	});
+
+	test("a piece whose clip to follow went keeps its own way, not that of another clip attached to the same", () => {
+		const before = stack({ ...spread("other", "other", -400, true), startTime: t(1), duration: t(7) }, spread("pic", "pic", 20, true), box);
+		const split = cut(before, ["pic"], 5);
+		const after = followAttached({ before, after: { ...split, overlay: split.overlay.filter(({ id }) => id !== "t-box") } });
+		expect([5.2, 7].map((at) => Math.round(poseAt(clip(after, "pic-2"), after, t(at), false).x))).toEqual([540, 720]);
+	});
+});
+
+test("attached or let go with the playhead elsewhere, a clip is where it was when it starts", () => {
+	const editor = setup({ attach: false });
+	editor.timeline.updateElements({ updates: [{ ...TITLE, patch: { startTime: t(3), duration: t(2) } }] });
+	const was = seen(tracksOf(editor), "title", [3]);
+	editor.playback.seek({ time: t(0) });
+	editor.timeline.attachElements({ elements: [TITLE], to: "box" });
+	near(seen(tracksOf(editor), "title", [3]), was);
+	const end = seen(tracksOf(editor), "title", [3]);
+	editor.timeline.detachElements({ elements: [TITLE] });
+	near(seen(tracksOf(editor), "title", [3]), end);
 });
 
 describe("copies", () => {

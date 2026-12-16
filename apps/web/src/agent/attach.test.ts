@@ -158,4 +158,11 @@ describe("attachTo in a draft", () => {
 		expect(last.bounds.w / first.bounds.w).toBeCloseTo(2, 1);
 		expect(last.bounds.y + last.bounds.h / 2).toBeCloseTo(740, 0);
 	});
+
+	test("a replacement kept out by what the person set does not attach the clip that stays", () => {
+		const before = ok(empty(), controller(), box(1)).map((scene) => ({ ...scene, tracks: { ...scene.tracks, overlay: scene.tracks.overlay.map((track) => ({ ...track, elements: (track.elements as TimelineElement[]).map((element) => (element.agentId === "box1" ? { ...element, humanFields: ["params.transform.positionX"] } : element)) })) as never } }));
+		const { scenes: after, results: [{ error }] } = run(before, { op: "replace", onConflict: "keep", match: { agentId: "box1" }, element: { agent_id: "box1", name: "Text", text: "hi", params: { "transform.positionX": 5 }, attachTo: "ctrl" } });
+		expect(String(error)).toContain("cannot preserve the protected fields");
+		expect(named(after, "box1").attachedTo).toBeUndefined();
+	});
 });

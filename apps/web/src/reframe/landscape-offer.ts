@@ -15,12 +15,12 @@ export function recordingsOn(tracks: SceneTracks): Set<string> {
 	return new Set(visualTracks(tracks).flatMap((track) => track.elements.flatMap((element) => (element.type === "video" ? [element.mediaId] : []))));
 }
 
-/** A clip still as it lands: the whole picture fit in the frame, not moved, sized, animated or masked. */
+/** A clip still as it lands: the whole picture fit in the frame, not moved, sized, animated, masked or attached to another. */
 function asLanded(element: TimelineElement): boolean {
 	const { scaleX, scaleY, position, rotate } = buildTransformFromParams({ params: element.params });
 	const animated = Object.keys(element.animations ?? {}).some((path) => path.startsWith("transform"));
 	const masked = "masks" in element && !!element.masks?.length;
-	return scaleX === 1 && scaleY === 1 && position.x === 0 && position.y === 0 && rotate === 0 && !animated && !masked;
+	return scaleX === 1 && scaleY === 1 && position.x === 0 && position.y === 0 && rotate === 0 && !animated && !masked && !element.attachedTo;
 }
 
 const isLandscape = (size: Partial<Size> | null | undefined) => !!size?.width && !!size.height && size.width > size.height;
