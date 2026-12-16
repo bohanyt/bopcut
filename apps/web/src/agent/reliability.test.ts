@@ -499,6 +499,36 @@ describe("speed and masks on added clips", () => {
 		expect([slow.duration, slow.trimEnd]).toEqual([T(4), T(4)]);
 	});
 
+	test("a clip added with a speed ramp plays the file along it, shows it back, and takes it in a set", async () => {
+		const editor = setup();
+		const before = state(editor);
+		// From 1 s of the 6 s file: 1 s at 1x, evenly to 3x over 2 s of the file (1 s of the clip), and on at 3x.
+		const speed = [{ at: 2, rate: 1, easing: "linear" as const }, { at: 4, rate: 3 }];
+		const result = await withAgentApi(() => applyDraft(draft([{ op: "add", track: { name: "Footage" }, element: {
+			agent_id: "ramp", name: "Ramp", mediaId: "clip-b", start: 10, trimStart: 1, speed, muteRamp: true,
+		} as any }])));
+		expect(result.results[0]).toMatchObject({ ok: true });
+		const clip = () => find(editor, "ramp") as VideoElement;
+		expect(clip().retime).toEqual({ rate: 1, maintainPitch: false, muteRamp: true, points: [{ time: T(2), rate: 1, easing: "linear" }, { time: T(4), rate: 3 }] });
+		// To the end of the file: the last 2 s at 3x.
+		expect(clip().duration / TICKS_PER_SECOND).toBeCloseTo(1 + 1 + 2 / 3, 1);
+		expect(clip().trimEnd).toBeLessThan(T(0.1));
+		const view = buildSceneSnapshot({ scenes: editor.scenes.getScenes(), rootSceneId: "main", mediaName: new Map() });
+		expect(view.tracks.flatMap((track) => track.elements).find((element) => element.agentId === "ramp")).toMatchObject({ speed, muteRamp: true });
+
+		const set = (fields: Record<string, unknown>) => withAgentApi(() => applyDraft(draft([{ op: "set", match: { agentId: "ramp" }, ...fields }])));
+		// The same part of the file at one speed, and back along a ramp.
+		expect((await set({ speed: 2 })).results[0]).toMatchObject({ ok: true });
+		expect(clip().retime).toEqual({ rate: 2, maintainPitch: false });
+		expect(clip().duration / TICKS_PER_SECOND).toBeCloseTo(2.5, 1);
+		expect((await set({ speed })).results[0]).toMatchObject({ ok: true });
+		expect(clip().duration / TICKS_PER_SECOND).toBeCloseTo(1 + 1 + 2 / 3, 1);
+		const longer = await set({ duration: 5 });
+		expect(longer.results[0]).toMatchObject({ ok: false, error: expect.stringContaining("past the end of the media") });
+		for (let undone = 0; undone < 3; undone++) editor.command.undo();
+		expect(state(editor)).toBe(before);
+	});
+
 	test("a set cannot make a sped-up clip play past the end of its file", async () => {
 		const editor = setup();
 		await withAgentApi(() => applyDraft(draft([{ op: "add", track: { name: "Footage" }, element: {
@@ -532,6 +562,12 @@ describe("speed and masks on added clips", () => {
 			[{ speed: 0 }, "speed must be within 0.01..5"],
 			[{ speed: 6 }, "speed must be within 0.01..5"],
 			[{ maintainPitch: true }, "maintainPitch goes with speed"],
+			[{ speed: 2, muteRamp: true }, "muteRamp goes with a speed ramp"],
+			[{ speed: [{ at: 1, rate: 2 }] }, "a speed ramp needs 2 to 64 points (x)"],
+			[{ speed: [{ at: 1, rate: 2 }, { at: 1, rate: 1 }] }, "speed point 2 must come after the one before it"],
+			[{ speed: [{ at: -1, rate: 2 }, { at: 1, rate: 1 }] }, "speed point 1: at is seconds of the media"],
+			[{ speed: [{ at: 0, rate: 2 }, { at: 1, rate: 9 }] }, "speed point 2: rate must be within 0.01..5"],
+			[{ speed: [{ at: 0, rate: 2, easing: "bounce" }, { at: 1, rate: 1 }] }, "speed point 1: easing must be smooth, linear, hold"],
 			[{ mediaId: "song", masks: [{ type: "rectangle" }] }, "masks are for video, image and graphic clips"],
 			[{ masks: { type: "rectangle" } }, "masks must be a list"],
 			// Only the first would show in the preview and export.

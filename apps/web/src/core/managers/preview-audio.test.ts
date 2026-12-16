@@ -487,6 +487,39 @@ test.each(roundedCutCases)(
 	expect(blocks[0].getChannelData(1)).toEqual(buffers[0].getChannelData(1));
 });
 
+test.each([false, true])("a speed ramp sounds the same in the preview as in the export, also from the middle (pitch kept: %s)", async (maintainPitch) => {
+	const sampleRate = 8_000;
+	const retime = { rate: 1, maintainPitch, points: [{ time: t(0.2), rate: 1 }, { time: t(0.6), rate: 3 }, { time: t(1.2), rate: 0.5 }] };
+	const element = uploadedClip({ duration: t(0.9), trimStart: t(0.1), retime });
+	const buffer = new TestAudioBuffer({ length: 2 * sampleRate, sampleRate });
+	const samples = buffer.getChannelData(0);
+	for (let i = 0; i < samples.length; i++) samples[i] = 0.5 * Math.sin(i / sampleRate * 2 * Math.PI * 300);
+	const { editor, tracks } = setup(element);
+	const { buffers, waitForStarts } = fakeAudio({ sampleRate });
+	stubDecoder(async function* () { yield { buffer, timestamp: 0, duration: buffer.duration }; });
+
+	editor.playback.play();
+	await waitForStarts();
+	editor.playback.pause();
+	const [block] = await Array.fromAsync(mixTimelineAudio({ tracks, mediaAssets: editor.media.getAssets(), duration: element.duration, sampleRate }));
+	expect(buffers).toHaveLength(1);
+	const [played, exported] = [buffers[0].getChannelData(0), block.getChannelData(0)];
+	expect(played.length).toBe(exported.length);
+	expect(played).toEqual(exported);
+	expect(Math.max(...played.slice(-400).map(Math.abs))).toBeGreaterThan(0.3);
+
+	if (maintainPitch) return;
+	// Half a second in, on the ramp: the same sound from there.
+	editor.playback.seek({ time: t(0.5) });
+	editor.playback.play();
+	await waitForStarts(2);
+	const rest = buffers[1].getChannelData(0);
+	expect(rest.length).toBe(exported.length - sampleRate / 2);
+	let worst = 0;
+	for (let i = 0; i < rest.length; i++) worst = Math.max(worst, Math.abs(rest[i] - exported[i + sampleRate / 2]));
+	expect(worst).toBeLessThan(0.01);
+});
+
 test("right extension applies its delta to the stored cut after repeated 1.15x frame splits", () => {
 	const fps = { numerator: 30_000, denominator: 1001 };
 	const { updates: [{ patch }] } = computeGroupResize({
