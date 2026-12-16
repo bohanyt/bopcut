@@ -129,7 +129,7 @@ export function CurvesField({ curves, onPreview, onCommit }: {
 	const straight = curveText(points) === STRAIGHT_CURVE;
 
 	return (
-		<div ref={rootRef} className="flex flex-col gap-2" data-curves-field={curve.key}>
+		<div ref={rootRef} className="@container flex flex-col gap-2" data-curves-field={curve.key}>
 			<ToggleGroup
 				type="single"
 				size="sm"
@@ -150,7 +150,8 @@ export function CurvesField({ curves, onPreview, onCommit }: {
 							key={key}
 							value={key}
 							aria-label={bent ? t("properties.curveBent", { curve: name }) : name}
-							className="h-7 min-w-0 flex-1 gap-1.5 px-1 text-xs pointer-coarse:h-9"
+							// In a narrow panel the color goes above the name, so the name still fits.
+							className="h-7 min-w-0 flex-1 gap-1.5 px-1 text-xs @max-[16rem]:h-9 @max-[16rem]:flex-col @max-[16rem]:gap-0.5 pointer-coarse:h-9"
 							data-curve-channel={key}
 							data-bent={bent || undefined}
 						>
