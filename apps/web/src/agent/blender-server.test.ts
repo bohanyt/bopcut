@@ -174,9 +174,14 @@ test("a scene from Blender goes to the project that was opened last, once every 
 	expect(await (await send()).json()).toEqual({ ok: true });
 	await send({ camera: null, seconds: -1 });
 	expect(heard).toEqual([
-		["blender", { scene: given.session, objects: ["Floor", "Hero"], camera: { cameraFov: 23 }, seconds: 2.5 }],
-		["blender", { scene: given.session, objects: ["Floor", "Hero"], camera: {}, seconds: null }],
+		["blender", { scene: given.session, objects: ["Floor", "Hero"], camera: { cameraFov: 23 }, move: null, seconds: 2.5 }],
+		["blender", { scene: given.session, objects: ["Floor", "Hero"], camera: {}, move: null, seconds: null }],
 	]);
+	// A camera that moves for minutes is sent frame by frame, and arrives as a few keyframes.
+	const frames = 20_000, same = Array(frames).fill(1.2345);
+	const values = { cameraOrbit: same.map((_, frame) => frame / 100), cameraElevation: same, cameraRoll: same, cameraTargetX: same, cameraTargetY: same, cameraTargetZ: same, cameraDistance: same, cameraFov: same };
+	expect(await (await send({ move: { step: 1 / 24, values, cuts: [] } })).json()).toEqual({ ok: true });
+	expect(heard.pop()).toMatchObject(["blender", { move: { cameraOrbit: [{ time: 0, value: 0 }, { value: 199.99 }] } }]);
 	expect(other.heard).toEqual([]);
 	// Closed while Blender was exporting.
 	close();

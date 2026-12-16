@@ -80,8 +80,8 @@ export async function handleBlender(req: Request, action: string | undefined, { 
 		if (!found || !Number.isInteger(save) || save < 1) return answer({ error: "No such save." }, 404);
 		return streamMediaFile(saveFile(found.folder, save), "model/gltf-binary", req.headers.get("range"), req.signal);
 	}
-	// A few short fields.
-	const read = await readJsonLimited(req, 64 * 1024);
+	// A few short fields, but a camera that moves is sent frame by frame.
+	const read = await readJsonLimited(req, action === "send" ? 16 * 1024 ** 2 : 64 * 1024);
 	const body = (read !== TOO_LARGE && read && typeof read === "object" ? read : {}) as Record<string, unknown>;
 	if (!action) return open(req, body, { root, blender, start });
 	if (action === "scene") return openScene(root);

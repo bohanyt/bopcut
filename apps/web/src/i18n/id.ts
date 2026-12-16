@@ -305,7 +305,7 @@ export const id = {
 	"blender.noAnswer": "Server editor tidak menjawab. Periksa apakah masih berjalan.",
 	"blender.sceneTaking": "Memasukkan adegan dari Blender…",
 	"blender.scenePlacedOne": "1 klip dari Blender ada di playhead",
-	"blender.scenePlaced": "{count} klip dari Blender ada di playhead",
+	"blender.scenePlaced": "Adegan 3D berisi {count} objek dari Blender ada di playhead",
 	"blender.sceneFailed": "Adegan dari Blender tidak bisa dimasukkan",
 	"blender.lostParts": "Model dari Blender tidak lagi punya bagian ini, jadi gerakannya di klip tidak berpengaruh: {parts}. Beri nama lamanya di Blender, atau Undo.",
 	"rigTool.menu": "Pasang tulang",

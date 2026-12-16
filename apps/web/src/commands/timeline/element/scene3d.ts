@@ -1,5 +1,5 @@
 import { EditorCore } from "@/core";
-import { putIn3dScene } from "@/space3d/into-scene";
+import { putIn3dScene, type SceneOptions } from "@/space3d/into-scene";
 import type { ElementRef, TScene } from "@/timeline";
 import { ScenesChangeCommand } from "./compound";
 import { scene3dOptions } from "./scene3d-options";
@@ -9,16 +9,18 @@ export class PutIn3dSceneCommand extends ScenesChangeCommand {
 	override readonly label = "history.putIn3dScene" as const;
 	private sceneId = "";
 
-	constructor(private params: { elements: ElementRef[]; name?: string }) {
+	/** `elements` may be asked for when the command runs, after ones that add them; `finish` gives the new scene more. */
+	constructor(private params: { elements: ElementRef[] | (() => ElementRef[]); name?: string; finish?: (scene: TScene, canvas: SceneOptions["canvas"]) => TScene }) {
 		super();
 	}
 
 	protected compute({ scenes, hostSceneId }: { scenes: TScene[]; hostSceneId: string }): TScene[] {
-		const editor = EditorCore.getInstance();
-		const result = putIn3dScene({ scenes, hostSceneId, ...this.params, ...scene3dOptions(editor) });
+		const { elements, name, finish } = this.params;
+		const options = scene3dOptions(EditorCore.getInstance());
+		const result = putIn3dScene({ scenes, hostSceneId, elements: typeof elements === "function" ? elements() : elements, name, ...options });
 		this.selection = [result.compound];
 		this.sceneId = result.sceneId;
-		return result.scenes;
+		return finish ? result.scenes.map((scene) => (scene.id === result.sceneId ? finish(scene, options.canvas) : scene)) : result.scenes;
 	}
 
 	getCompound(): ElementRef | null {

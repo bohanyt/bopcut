@@ -10,6 +10,7 @@ import type {
 } from "@/timeline";
 import { generateUUID } from "@/utils/id";
 import { requiresMediaId } from "@/timeline/element-utils";
+import { isModelFile } from "@/media/media-utils";
 import type { MediaAsset } from "@/media/types";
 import type { TCanvasSize, TProjectSettings } from "@/project/types";
 import { DEFAULT_NEW_ELEMENT_DURATION } from "@/timeline/creation";
@@ -148,7 +149,8 @@ export class InsertElementCommand extends Command {
 			// the frame rate below.
 			const mix = editor.project.getActiveMix();
 			const ownFrame = !!mix && !mix.isMain && !!mix.canvasSize;
-			if (asset?.width && asset?.height && !ownFrame && !canvasSizeChosen) {
+			// A 3D model has no frame of its own: its size is only the square it is drawn in.
+			if (asset?.width && asset?.height && !ownFrame && !canvasSizeChosen && !isModelFile(asset.file)) {
 				const source = { width: asset.width, height: asset.height };
 				const { maxSurfaceDimension } = getRendererLimits();
 				if (isValidCanvasSize(source)) {

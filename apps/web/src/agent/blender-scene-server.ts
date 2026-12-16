@@ -4,14 +4,15 @@
 import { promises as fs } from "node:fs";
 import { readJson } from "@/services/storage/server/files";
 import { projectFile } from "@/services/storage/server/projects";
+import { cameraMove, type CameraMove } from "./blender-camera";
 import { answer, readSession, saveFile, startSession, writeSession } from "./blender-sessions";
 import { readMadeModel } from "./model-tool";
 import { editedProject, tellOneTab } from "./wake-server";
 
-/** The event a sent scene gives the project's tab: the clips' names, the last one on top, and the camera's params. */
-export type BlenderScene = { scene: string; objects: string[]; camera: Record<string, number>; seconds: number | null };
+/** The event a sent scene gives the project's tab: the objects' names, the last one on top, and the camera's params, with its keyframes when it moves. */
+export type BlenderScene = { scene: string; objects: string[]; camera: Record<string, number>; move: CameraMove | null; seconds: number | null };
 
-/** Each is a track of its own and a model drawn on its own. */
+/** Each is a track and a model of its own in the 3D scene. */
 const MOST_CLIPS = 100;
 const NO_PROJECT = "Open a project in bopcut to edit it, then send again.";
 
@@ -30,7 +31,7 @@ export async function takeScene(root: string, body: Record<string, unknown>): Pr
 	const found = await readSession(root, body.session);
 	if (!found || !("scene" in found.session) || body.token !== found.session.token) return answer({ error: "bopcut did not ask for this scene. Send it again." }, 403);
 	const { folder, session: { id, projectId } } = found;
-	const { objects, camera, seconds } = body;
+	const { objects, camera, move, seconds } = body;
 	if (!Array.isArray(objects) || !objects.length || objects.length > MOST_CLIPS || !objects.every((name) => typeof name === "string")) {
 		return answer({ error: `Send 1 to ${MOST_CLIPS} objects.` }, 400);
 	}
@@ -44,6 +45,7 @@ export async function takeScene(root: string, body: Record<string, unknown>): Pr
 	const told = tellOneTab({ projectId, event: "blender", data: {
 		scene: id, objects,
 		camera: Object.fromEntries(Object.entries(camera && typeof camera === "object" ? camera : {}).filter(([, value]) => Number.isFinite(value))),
+		move: cameraMove(move),
 		seconds: typeof seconds === "number" && seconds > 0 && Number.isFinite(seconds) ? seconds : null,
 	} satisfies BlenderScene });
 	return told ? answer({ ok: true }) : answer({ error: NO_PROJECT }, 409);
