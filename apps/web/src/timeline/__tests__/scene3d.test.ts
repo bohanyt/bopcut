@@ -3,6 +3,7 @@ import { CAMERA_3D_ID } from "@/space3d/camera";
 import { GROUND_3D_ID, LIGHT_3D_ID } from "@/space3d/lights";
 import type { CompoundElement, GraphicElement, OverlayTrack, TScene } from "@/timeline";
 import { canPutIn3dScene, newSceneClip, next3dSceneName, sceneClipsOf, viewAt } from "@/timeline/scene3d";
+import { getElementBounds } from "@/preview/element-bounds";
 import { audio, rect, scene, t, text, video } from "./compound-fixtures";
 
 const graphic = (id: string, definitionId: string, start: number, duration: number, extra: Partial<GraphicElement> = {}): GraphicElement =>
@@ -12,6 +13,12 @@ const track = (element: GraphicElement, hidden = false): OverlayTrack => ({ id: 
 const tracks = (overlay: OverlayTrack[] = [], elements = [video("bg", 0, 10)]): TScene["tracks"] =>
 	({ overlay, main: { id: "t-main", name: "Main", type: "video", muted: false, hidden: false, elements }, audio: [] });
 const room = (...overlay: OverlayTrack[]) => scene("room", tracks(overlay), { kind: "compound", space: "3d" });
+
+test("a click in the preview does not land on a camera, a light or the ground", () => {
+	const bounds = (id: string) => getElementBounds({ element: graphic("clip", id, 0, 5), canvasSize: { width: 1920, height: 1080 }, localTime: 0 });
+	expect([CAMERA_3D_ID, LIGHT_3D_ID, GROUND_3D_ID].map(bounds)).toEqual([null, null, null]);
+	expect(bounds("rectangle")).not.toBeNull();
+});
 
 describe("what can be put in a 3D scene", () => {
 	const flat = scene("flat", tracks(), { kind: "compound" });

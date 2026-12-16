@@ -1629,7 +1629,7 @@ export const id = {
 	"scene3d.editing": "Sedang mengedit di dalam adegan 3D",
 	"scene3d.add": "Tambah ke adegan",
 	"scene3d.added": "{name} ditambahkan ke adegan 3D",
-	"scene3d.flatAgain": "Klipnya datar lagi di tempat yang tadi terlihat. Kamera, lampu, dan lantai adegan 3D hilang; Undo mengembalikannya.",
+	"scene3d.flatAgain": "Klipnya datar lagi di tempat yang tadi terlihat. Kamera, lampu, dan tanah adegan 3D hilang; Undo mengembalikannya.",
 	"scene3d.lighting": "Pencahayaan",
 	"scene3d.lightingHint": "Menggantikan semua lampu di adegan ini. Setelah itu tiap lampu tetap bisa diubah.",
 	"scene3d.nothingToPut": "Pilih klip video, gambar, teks, atau 3D yang belum ada di adegan 3D.",

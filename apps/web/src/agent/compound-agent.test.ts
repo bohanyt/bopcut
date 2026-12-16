@@ -278,7 +278,7 @@ describe("draft ops inside compounds", () => {
 		expect(space("g3")).toBe("3d");
 		// Its clips look as before, seen by a camera of their own, which the result names.
 		const grouped = elementsOf(sceneOf(editor, (find(editor, "main", "g3") as CompoundElement).sceneId));
-		expect(grouped.filter(isSceneClip).map((e) => [e.name, e.definitionId])).toEqual([["Camera", "camera3d"]]);
+		expect(grouped.filter(isSceneClip).map((e) => [e.name, (e as GraphicElement).definitionId])).toEqual([["Camera", "camera3d"]]);
 
 		await applyDraft(draft([{ op: "set", match: { agentId: "deep" }, space: "flat" }]));
 		expect(space("deep")).toBeUndefined();
