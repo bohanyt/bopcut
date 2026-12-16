@@ -37,6 +37,22 @@ test("the canvas ends up with the average of the pictures, each drawn into the c
 	}
 });
 
+test("two sizes in turn keep their pictures, a third takes the place of the one used longest ago", () => {
+	const { gl } = fakeRenderer();
+	const sums = new Set<unknown>();
+	const target = gl.setRenderTarget.bind(gl);
+	gl.setRenderTarget = (next) => {
+		if (next) sums.add(next);
+		target(next);
+	};
+	const at = (width: number) => {
+		const before = sums.size;
+		drawAverage({ gl, width, height: 2, count: 2, draw: () => {} });
+		return sums.size - before;
+	};
+	expect([4, 6, 4, 6, 4, 8, 4, 6].map(at)).toEqual([1, 1, 0, 0, 0, 1, 0, 1]);
+});
+
 test("one picture is drawn as it is, and so is the middle one where the device cannot add them up", () => {
 	const drawn: number[] = [];
 	const draw = (index: number) => { drawn.push(index); };

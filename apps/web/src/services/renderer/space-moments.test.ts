@@ -18,6 +18,8 @@ test("the same pose, in whatever object, goes nowhere", () => {
 
 test("one that changes otherwise (its animation, a part, its zoom) counts as going some way", () => {
 	for (const then of [pose({}, 0.1), pose({ "part.Arm.rotationX": 3 }), pose({ cameraDistance: 5 })]) expect(poseTravel([pose({}), then], 100)).toBe(32);
+	// A new color or light smears nothing.
+	for (const then of [pose({ flatTint: "#ff0000" }), pose({ lightColor: "#ff0000", lightIntensity: 4 })]) expect(poseTravel([pose({}), then], 100)).toBe(0);
 	// And as its turn, where that is farther.
 	expect(poseTravel([pose({}), pose({ rotationY: 180 }, 0.1)], 100)).toBeCloseTo(100 * Math.PI, 6);
 });

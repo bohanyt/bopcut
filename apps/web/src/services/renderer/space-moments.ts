@@ -23,8 +23,10 @@ const POSED = 32;
 const FARTHEST = 1e6;
 
 const turnsOf = ({ rotation, camera: { orbit, elevation, roll } }: Model3dState) => [...rotation, orbit, elevation, roll];
-const shapeOf = ({ rotation: _rotation, camera: { orbit: _orbit, elevation: _elevation, roll: _roll, ...camera }, ...state }: Model3dState) =>
-	JSON.stringify([state, camera], (_key, value: unknown) => (value instanceof Map ? [...value] : value));
+/** What else moves its outline: a new color or light smears nothing. */
+const shapeOf = ({ parts, scale, distance, fov, camera: { target }, letters }: Model3dState) => JSON.stringify([
+	[...parts], scale, distance, fov, target, letters && [letters.letters, letters.words, letters.size, letters.depth, letters.edge],
+]);
 
 /** How far what is `radius` pixels from the middle of it goes, over all these poses. */
 export function poseTravel(poses: readonly Pose[], radius: number): number {
@@ -87,6 +89,7 @@ export function sceneShares(node: Space3dNode, renderer: FrameSize, quick = fals
 			for (const [index, sight] of sights.entries()) {
 				const now = project(sight, points[index][corner]);
 				if (now && before) gone += Math.hypot(now.x - before.x, now.y - before.y) * scale;
+				else if (index > 0 && (now || before)) gone = FARTHEST;
 				before = now;
 			}
 			furthest = Math.max(furthest, Number.isFinite(gone) ? Math.min(gone, FARTHEST) : FARTHEST);

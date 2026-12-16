@@ -283,6 +283,12 @@ describe("motion blur in a 3D scene", () => {
 		expect(drawn[0].objects[0].place.z).toBeGreaterThan(drawn.at(-1)!.objects[0].place.z);
 	});
 
+	test("one that is past the camera right after the frame starts is drawn at as many moments as can be", async () => {
+		const { distance } = START_CAMERA;
+		await draw(build([moving(sticker("a"), { "transform.positionZ": linear(distance - 1e6, distance + 1e6) })]), half - second / 1200);
+		expect(averaged).toEqual([32]);
+	});
+
 	test("a card that grows and fades does so at each moment, also one larger than the canvas", async () => {
 		const grows = { "transform.scaleX": linear(1, 9), "transform.scaleY": linear(1, 9), opacity: linear(1, 0) };
 		await draw(build([moving(sticker("a"), grows)]), half);
