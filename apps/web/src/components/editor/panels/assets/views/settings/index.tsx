@@ -127,6 +127,11 @@ export function ProjectSettings() {
 		};
 	});
 
+	// A frame picked here for the project, not for a Mix's own frame, stays when the first clip lands on an
+	// empty timeline (see TProjectSettings.canvasSizeChosen).
+	const marksChosen = !sceneName && !activeProject.settings.canvasSizeChosen;
+	const chosenMark = marksChosen ? { canvasSizeChosen: true } : {};
+
 	const selectedPresetId = canvasSizeMode === "preset"
 		? (presetItems.find((preset) =>
 				areCanvasSizesEqual({
@@ -156,7 +161,8 @@ export function ProjectSettings() {
 		if (
 			!shouldUpdateCanvasSize &&
 			!shouldUpdateLastCustomCanvasSize &&
-			!shouldUpdateCanvasSizeMode
+			!shouldUpdateCanvasSizeMode &&
+			!marksChosen
 		) {
 			return;
 		}
@@ -168,6 +174,7 @@ export function ProjectSettings() {
 					? { canvasSizeMode: "custom" as const }
 					: {}),
 				lastCustomCanvasSize: canvasSize,
+				...chosenMark,
 			},
 		});
 	};
@@ -183,7 +190,7 @@ export function ProjectSettings() {
 		});
 		const shouldUpdateCanvasSizeMode = canvasSizeMode !== "preset";
 
-		if (!shouldUpdateCanvasSize && !shouldUpdateCanvasSizeMode) return;
+		if (!shouldUpdateCanvasSize && !shouldUpdateCanvasSizeMode && !marksChosen) return;
 
 		editor.project.updateSettings({
 			settings: {
@@ -191,6 +198,7 @@ export function ProjectSettings() {
 				...(shouldUpdateCanvasSizeMode
 					? { canvasSizeMode: "preset" as const }
 					: {}),
+				...chosenMark,
 			},
 		});
 	};

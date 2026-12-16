@@ -1,15 +1,18 @@
 "use client";
 
 // The transitions into the clips of a track, drawn over the cut on the clip's row: a flash or dip
-// centred on it, a crossfade or slide from it into the clip. The strip along its top opens its picker
-// (the rest leaves the clips under it to select, drag and trim); its edges drag to change the length,
-// applied with the transition op when the drag ends (one Undo step).
+// centred on it, a crossfade or slide from it into the clip, with its kind's icon and name when it is
+// wide enough. The strip along its top opens its picker (the rest leaves the clips under it to select,
+// drag and trim); its edges drag to change the length, up to what fits there, applied with the
+// transition op when the drag ends (one Undo step).
 import { memo, useState } from "react";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { Exchange01Icon } from "@hugeicons/core-free-icons";
 import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
 import { cn } from "@/utils/ui";
 import { getTimelinePixelsPerSecond } from "@/timeline";
-import { MAX_TRANSITION_SECONDS, type TransitionSpan } from "@/timeline/transition-link";
+import { clipTransitionOf, MAX_TRANSITION_SECONDS, transitionRoom, type TransitionSpan } from "@/timeline/transition-link";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { TIMELINE_LAYERS } from "./layers";
 import { applyClipTransition, TRANSITION_MENU_GROUPS } from "./transition-menu";
@@ -17,6 +20,9 @@ import { TransitionPickerPopover } from "./transition-picker";
 
 /** Narrower than this (px), a span has no handles: they would cover the clips' trim handles at the cut. */
 const MIN_HANDLE_SPAN_PX = 14;
+/** From this wide (px), a span shows its kind's icon; from the second, its name too. */
+const LABEL_ICON_PX = 28;
+const LABEL_NAME_PX = 56;
 
 type Side = "left" | "right";
 
@@ -50,15 +56,29 @@ export const TransitionSpans = memo(function TransitionSpans({
 		const fps = editor.project.getActiveOrNull()?.settings.fps;
 		return fps ? fps.denominator / fps.numerator : 1 / 30;
 	};
-	// A length in seconds on whole frames, at least two and at most the op's longest.
-	const snapped = (seconds: number) => {
-		const frame = frameSeconds();
-		return Math.min(Math.floor(MAX_TRANSITION_SECONDS / frame + 1e-9) * frame, Math.max(2 * frame, Math.round(seconds / frame) * frame));
+	/** The longest the transition can be here (seconds): the clip's length, and for a continuation the footage left. */
+	const longest = (span: TransitionSpan) => {
+		const tracks = editor.scenes.getActiveSceneOrNull()?.tracks;
+		const fps = editor.project.getActiveOrNull()?.settings.fps;
+		const room = tracks && fps ? transitionRoom({ tracks, elementId: span.clipId, fps }) : null;
+		const limit = room && (centred(span) ? room.any : room.continuation);
+		return limit || MAX_TRANSITION_SECONDS;
 	};
-	const apply = (span: TransitionSpan, seconds: number) =>
+	// A length in seconds on whole frames, at least two and at most `max` (the op's longest).
+	const snapped = (seconds: number, max = MAX_TRANSITION_SECONDS) => {
+		const frame = frameSeconds();
+		return Math.min(Math.floor(max / frame + 1e-9) * frame, Math.max(2 * frame, Math.round(seconds / frame) * frame));
+	};
+	// A new length keeps the transition's other settings (a wipe's direction, a dip's colour).
+	const apply = (span: TransitionSpan, seconds: number) => {
+		const tracks = editor.scenes.getActiveSceneOrNull()?.tracks;
+		const own = tracks ? clipTransitionOf({ tracks, elementId: span.clipId }) : null;
 		void applyClipTransition({
 			editor, t, elementId: span.clipId, trackId: span.trackId, type: span.type, duration: seconds, easing: span.easing,
+			...(own?.type === span.type && own.params && { params: own.params }),
+			...(own?.type === span.type && own.color && { color: own.color }),
 		});
+	};
 
 	const startDrag = (event: React.PointerEvent<HTMLDivElement>, span: TransitionSpan, side: Side) => {
 		if (event.button !== 0) return;
@@ -68,12 +88,13 @@ export const TransitionSpans = memo(function TransitionSpans({
 		handle.setPointerCapture(event.pointerId);
 		const startX = event.clientX;
 		const from = span.duration / TICKS_PER_SECOND;
+		const max = longest(span);
 		let seconds = from;
 		const move = (moveEvent: PointerEvent) => {
 			const dx = (moveEvent.clientX - startX) / pixelsPerSecond;
 			// A centred transition grows on both sides: an edge moved by dx changes it by twice that.
 			const change = centred(span) ? (side === "right" ? 2 * dx : -2 * dx) : dx;
-			seconds = snapped(from + change);
+			seconds = snapped(from + change, Math.max(from, max));
 			setDragging({ clipId: span.clipId, seconds });
 		};
 		const end = (endEvent: PointerEvent) => {
@@ -95,7 +116,7 @@ export const TransitionSpans = memo(function TransitionSpans({
 		event.preventDefault();
 		event.stopPropagation();
 		const from = span.duration / TICKS_PER_SECOND;
-		const seconds = snapped(from + grow * frameSeconds() * (centred(span) ? 2 : 1));
+		const seconds = snapped(from + grow * frameSeconds() * (centred(span) ? 2 : 1), Math.max(from, longest(span)));
 		if (Math.abs(seconds - from) > frameSeconds() / 2) apply(span, seconds);
 	};
 
@@ -135,6 +156,16 @@ export const TransitionSpans = memo(function TransitionSpans({
 									/>
 								}
 							/>
+						)}
+						{width >= LABEL_ICON_PX && (
+							<span
+								aria-hidden
+								data-transition-label={width >= LABEL_NAME_PX ? "name" : "icon"}
+								className="pointer-events-none absolute inset-x-1 top-3.5 bottom-0 flex items-center justify-center gap-0.5 overflow-hidden text-[10px] leading-3 text-white [text-shadow:0_1px_2px_rgb(0_0_0/0.8)] pointer-coarse:top-6"
+							>
+								<HugeiconsIcon icon={Exchange01Icon} className="size-3 shrink-0 drop-shadow" />
+								{width >= LABEL_NAME_PX && <span className="truncate">{kindLabel(span)}</span>}
+							</span>
 						)}
 						{active && (
 							<span className="bg-background/90 text-foreground absolute -top-0.5 left-1/2 -translate-x-1/2 rounded px-1 text-[10px] leading-4 whitespace-nowrap shadow">

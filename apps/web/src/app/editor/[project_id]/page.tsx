@@ -21,10 +21,10 @@ import { rememberPlayhead } from "@/project/playhead-memory";
 import { EDITING_TIMELINE_SIZE, usePanelStore, useStyleLayout } from "@/editor/panel-store";
 import { useStyleShortcuts } from "@/actions/keybindings-store";
 import { usePasteMedia } from "@/media/use-paste-media";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
-import { keepsPhoneSheetOpen, useBackClosesSheet } from "@/components/editor/phone-sheet";
+import { keepsPhoneSheetOpen, useBackClosesSheet, usePhoneSheet } from "@/components/editor/phone-sheet";
 import { installAgentBridge } from "@/agent/bridge";
 import { useEditor } from "@/editor/use-editor";
 import { Button } from "@/components/ui/button";
@@ -34,6 +34,7 @@ import { ChangelogNotification } from "@/changelog/components/changelog-notifica
 import { TightenPausesHost } from "@/editing/components/tighten-pauses-dialog";
 import { PreviewWithScript } from "@/recording/script-panel";
 import { SplitLayoutHost } from "@/reframe/components/split-layout-dialog";
+import { ShotSplitHost } from "@/timeline/components/shot-split-dialog";
 import {
 	createPreviewOverlayControl,
 	isPreviewOverlayVisible,
@@ -67,6 +68,7 @@ export default function Editor() {
 					<ChangelogNotification />
 					<SplitLayoutHost />
 					<TightenPausesHost />
+					<ShotSplitHost />
 				</div>
 			</EditorProvider>
 	);
@@ -202,7 +204,11 @@ function EditorLayout() {
  */
 function PhoneLayout({ preview }: { preview: ReactNode }) {
 	const { t } = useI18n();
-	const [sheet, setSheet] = useState<"assets" | "properties" | null>(null);
+	// In a store: a quick tool on the timeline's strip opens the panel it leads to.
+	const sheet = usePhoneSheet((state) => state.sheet);
+	const setSheet = usePhoneSheet((state) => state.setSheet);
+	// Closed when the layout goes (a wider window, another page), as a state of its own would be.
+	useEffect(() => () => usePhoneSheet.getState().setSheet(null), []);
 	const sheetSwitch = useRef<HTMLDivElement>(null);
 	const sheetContent = useRef<HTMLDivElement>(null);
 	// Android's Back closes the sheet (or a menu open above it), as in other apps, instead of leaving the editor.

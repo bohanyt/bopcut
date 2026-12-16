@@ -11,10 +11,16 @@ import { waitingForRender } from "./render-timeout";
 import { MAX_VOICE_TEXT, voiceCommand, voiceName } from "./voice";
 import { importRequested, requestedBundle } from "./bundle-import-server";
 import { separateCommand, separateName } from "./separate";
+import { denoiseCommand, isDenoiseChoice } from "./denoise";
 import { cutoutCommand } from "./cutout";
+import { isUpscaleFactor, upscaleCommand } from "./upscale";
+import { imageTo3dCommand } from "./image-to-3d";
+import { isRemoveFill, removeAreaCommand } from "./remove-area";
+import { convertVideoCommand } from "./convert-video";
+import { type JoinedRecording, joinRecordingCommand, PLANNED } from "./join-recording";
 
 /**
- * Exports, frames, voices, voice separations, subject cutouts and bundle imports of the MCP server run as jobs of this server. A tool starts one and answers
+ * Exports, frames, voices, voice separations, subject cutouts, upscales, removed areas, 3D models, video conversions and bundle imports of the MCP server run as jobs of this server. A tool starts one and answers
  * after a short wait, with the result or the job's ID, and get_job reads it later, so no call blocks for
  * minutes. Renders use the render route as the CLI does: an open editor tab renders, or a hidden browser
  * this server starts.
@@ -32,12 +38,16 @@ export type JobContext = {
 	separate: string | undefined;
 	/** The subject cutout command (BOPENCUT_CUTOUT). */
 	cutout: string | undefined;
+	/** The upscaling command (BOPENCUT_UPSCALE). */
+	upscale: string | undefined;
+	/** The image to 3D command (BOPENCUT_IMAGE_TO_3D). */
+	imageTo3d: string | undefined;
 	signal: AbortSignal;
 	launch: typeof launchBrowser;
 	/** How long export_video, get_frames and make_voice wait before they answer with the job's ID. */
 	jobWaitMs: number;
 };
-type Kind = "export" | "frames" | "voice" | "separate" | "cutout" | "import";
+type Kind = "export" | "frames" | "voice" | "separate" | "denoise" | "cutout" | "upscale" | "remove" | "model" | "convert" | "join" | "import";
 type Job = {
 	id: string; kind: Kind; projectId: string | null; startedAt: number; finishedAt?: number; stage: string;
 	status: "running" | "done" | "failed" | "cancelled"; result?: Record<string, unknown>; error?: string;
@@ -154,10 +164,72 @@ async function describe(job: Job, { workspace, filesRoot }: JobContext): Promise
 			"Their assets go into submit_draft add ops as they are.";
 		return { value };
 	}
+	if (job.kind === "denoise") {
+		value.path = absolute(filesRoot, result.denoised);
+		const noise = result.noise as { start: number; end: number } | null;
+		const delay = result.delay as number | null | undefined;
+		value.message = `Saved ${String(result.start)}-${String(result.end)} s of ${String(result.source)} with less noise (${String(result.strength)}; second 0 is ${String(result.start)} s of the source), ` +
+			(result.strength === "ai"
+				? (typeof delay === "number"
+					? `with the voice model; its sound came ${Math.abs(delay)} s ${delay < 0 ? "early" : "late"} and was lined up. `
+					: "with the voice model; its sound did not match the range clearly enough to line up, so it is kept as it came: listen for an echo. ")
+				: noise ? `learning the noise from ${noise.start}-${noise.end} s of the range. ` : "with no pause to learn the noise from, so it followed the noise as it went (pass noiseStart and noiseEnd for a stretch with only noise). ") +
+			"Its asset goes into a submit_draft add op as it is, in place of the clip's own sound.";
+		return { value };
+	}
 	if (job.kind === "cutout") {
 		value.path = absolute(filesRoot, result.cutout);
 		value.message = `Saved the cutout of ${String(result.start)}-${String(result.end)} s of ${String(result.source)} (second 0 is ${String(result.start)} s of the source). ` +
 			"Its asset goes into a submit_draft add op as it is, on a track above the clip it was cut from.";
+		return { value };
+	}
+	if (job.kind === "upscale") {
+		value.path = absolute(filesRoot, result.upscaled);
+		const size = `${String(result.width)}x${String(result.height)}`;
+		value.message = (typeof result.start === "number"
+			? `Saved ${String(result.start)}-${String(result.end)} s of ${String(result.source)} ${String(result.scale)}x as large, at ${size} (second 0 is ${String(result.start)} s of the source). ` +
+				`Its asset goes into a submit_draft add op as it is: a clip that played the source from trimStart T plays it from T minus ${String(result.start)}.`
+			: `Saved ${String(result.source)} ${String(result.scale)}x as large, at ${size}. Its asset goes into a submit_draft add op as it is.`);
+		return { value };
+	}
+	if (job.kind === "remove") {
+		value.path = absolute(filesRoot, result.cleaned);
+		const area = result.area as { x: number; y: number; width: number; height: number };
+		const where = `${area.width}x${area.height} at ${area.x},${area.y} (${String(result.fill)})`;
+		value.message = (typeof result.start === "number"
+			? `Saved ${String(result.start)}-${String(result.end)} s of ${String(result.source)} with the area ${where} removed (second 0 is ${String(result.start)} s of the source). ` +
+				`Its asset goes into a submit_draft add op as it is: a clip that played the source from trimStart T plays it from T minus ${String(result.start)}.`
+			: `Saved ${String(result.source)} with the area ${where} removed. Its asset goes into a submit_draft add op as it is.`);
+		return { value };
+	}
+	if (job.kind === "model") {
+		value.path = absolute(filesRoot, result.model);
+		value.message = `Saved a 3D model of ${String(result.source)}${typeof result.at === "number" ? ` (its frame at ${result.at} s)` : ""}. ` +
+			"Its asset (type model) goes into a submit_draft add op as it is, with model3d params to turn, light and place it.";
+		return { value };
+	}
+	if (job.kind === "convert") {
+		value.path = absolute(filesRoot, result.path);
+		const codec = result.codec ? ` (${String(result.codec)})` : "";
+		value.message = (result.converted
+			? `Converted ${String(result.source)}${codec} to ${String(result.path)}${result.hadAlpha ? ", keeping its transparency" : ""}. `
+			: `${String(result.path)} is a conversion of ${String(result.source)} newer than it, so nothing was converted (pass replace: true to convert again). `) +
+			"Its asset goes into a submit_draft add op as it is, in place of the source.";
+		return { value };
+	}
+	if (job.kind === "join") {
+		const recordings = (Array.isArray(result.recordings) ? result.recordings : []) as JoinedRecording[];
+		const joined = recordings.filter((recording) => recording.joined);
+		value.paths = joined.map((recording) => absolute(filesRoot, recording.path));
+		const said = recordings.map((recording) => recording.joined
+			? `${recording.parts[0]} and ${recording.parts.length - 1} more ${recording.converted ? "joined" : "were already joined"} as ${String(recording.path)}` +
+				`${recording.realTime ? ` in real time (${recording.gaps} gaps filled)` : " back to back"}`
+			: `${recording.parts[0]} and ${recording.parts.length - 1} more not joined: ${String(recording.reason)}`);
+		const found = recordings.map((recording) => `${recording.parts[0]} and ${recording.parts.length - 1} more by ${recording.timing}, ` +
+			(recording.reason === PLANNED ? `${recording.realTime ? "in real time" : "back to back"} (${recording.gaps} gaps)` : `not joined: ${String(recording.reason)}`));
+		value.message = (!recordings.length ? "No files form a split recording, so nothing was joined. "
+			: result.plan ? `Found ${recordings.length} recording(s): ${found.join("; ")}. Nothing was written. ` : `${said.join(". ")}. `) +
+			(joined.length ? "Each joined asset goes into a submit_draft add op as it is, in place of its parts." : "");
 		return { value };
 	}
 	const files = Array.isArray(result.files) ? result.files.filter((file): file is string => typeof file === "string") : [];
@@ -193,7 +265,7 @@ function refuseEarlierStates(tool: "get_frames" | "export_video", args: Args): v
 export async function exportVideo(args: Args, projectId: string, context: JobContext): Promise<JobAnswer> {
 	refuseEarlierStates("export_video", args);
 	const parsed = parseExportRequest({ rev: "mcp", name: args.name, format: args.format, quality: args.quality, fps: args.fps, allowMissing: args.allowMissing,
-		size: args.size, bitrate: args.bitrate, loudness: args.loudness, preview: args.preview, sceneId: args.sceneId });
+		size: args.size, bitrate: args.bitrate, loudness: args.loudness, preview: args.preview, sceneId: args.sceneId, gif: args.gif });
 	if (!parsed || typeof parsed === "string") throw new Error(parsed ?? "Invalid export.");
 	const { rev: _rev, ...request } = parsed;
 	const job = await startRender("export", projectId, request, context);
@@ -238,43 +310,162 @@ export async function makeVoice(args: Args, context: JobContext): Promise<JobAns
 	return describe(job, context);
 }
 
-/** A separation or a cutout that takes longer than the CLI's default --timeout is stopped; earlier files stay. */
+/** A separation, a noise reduction, a cutout or a 3D model that takes longer than the CLI's default --timeout is stopped; earlier files stay. */
 const RANGE_TOOL_TIMEOUT_MS = 1_800_000;
+/** An upscale runs a model on every frame, so the CLI gives it an hour. */
+const UPSCALE_TIMEOUT_MS = 3_600_000;
+/** Removing an area encodes every frame again, so the CLI gives it an hour too. */
+const REMOVE_TIMEOUT_MS = 3_600_000;
 const RANGE_TOOLS = {
 	separate: { stage: "separating", doing: "separating the voice", missing: "Set BOPENCUT_SEPARATE to a voice separation command first (see AGENT.md, voice isolation).", run: separateCommand },
 	cutout: { stage: "cutting out", doing: "cutting out the subject", missing: "Set BOPENCUT_CUTOUT to a subject cutout command first (see AGENT.md, subject cutout).", run: cutoutCommand },
 };
 
-export const separateVoice = (args: Args, context: JobContext) => rangeToolJob("separate", args, context);
-export const cutOutSubject = (args: Args, context: JobContext) => rangeToolJob("cutout", args, context);
+export const separateVoice = (args: Args, context: JobContext) => {
+	const input = rangeInput(args);
+	const tool = RANGE_TOOLS.separate;
+	const setting = context.separate;
+	if (!setting?.trim()) throw new Error(tool.missing);
+	return rangeJob("separate", input, tool.stage, tool.doing, (signal) => tool.run(input, context.filesRoot, signal, { setting }), context);
+};
+export const cutOutSubject = (args: Args, context: JobContext) => {
+	const input = rangeInput(args);
+	const tool = RANGE_TOOLS.cutout;
+	const setting = context.cutout;
+	if (!setting?.trim()) throw new Error(tool.missing);
+	return rangeJob("cutout", input, tool.stage, tool.doing, (signal) => tool.run(input, context.filesRoot, signal, { setting }), context);
+};
 
-/** A tool the person installs that reads a range of a file or a project's media (separate_voice, cut_out_subject). */
-async function rangeToolJob(kind: keyof typeof RANGE_TOOLS, args: Args, context: JobContext): Promise<JobAnswer> {
-	const { name, path: file, projectId, media, start, end, replace } = args;
+export const upscaleClip = (args: Args, context: JobContext) => {
+	const input = rangeInput(args);
+	const { scale } = args;
+	if (scale !== undefined && !isUpscaleFactor(scale)) throw new Error("Pass scale as 2 or 4.");
+	const setting = context.upscale;
+	if (!setting?.trim()) throw new Error("Set BOPENCUT_UPSCALE to an upscaling command first (see AGENT.md, upscaling).");
+	return rangeJob("upscale", input, "upscaling", "upscaling",
+		(signal) => upscaleCommand({ ...input, ...(scale !== undefined && { scale }) }, context.filesRoot, signal, { setting }), context, UPSCALE_TIMEOUT_MS);
+};
+
+/** remove_area: FFmpeg's own filters, so it needs no setting. */
+export const removeArea = (args: Args, context: JobContext) => {
+	const input = rangeInput(args);
+	const { x, y, width, height, fill } = args;
+	const area = { x, y, width, height };
+	for (const [key, value] of Object.entries(area)) {
+		if (typeof value !== "number" || !Number.isFinite(value)) throw new Error(`Pass ${key} in pixels of the picture as it shows.`);
+	}
+	if (fill !== undefined && !isRemoveFill(fill)) throw new Error("Pass fill as delogo, blur or pixelate.");
+	return rangeJob("remove", input, "removing the area", "removing the area",
+		(signal) => removeAreaCommand({ ...input, area: area as { x: number; y: number; width: number; height: number }, ...(fill !== undefined && { fill }) }, context.filesRoot, signal),
+		context, REMOVE_TIMEOUT_MS);
+};
+
+/** image_to_3d: a picture, or a video's frame (`at`), to a GLB. */
+export const imageTo3d = (args: Args, context: JobContext) => {
+	const input = sourceInput(args);
+	const { at } = args;
+	if (at !== undefined && (typeof at !== "number" || !Number.isFinite(at) || at < 0)) throw new Error("Pass at in seconds of the video, from 0.");
+	const setting = context.imageTo3d;
+	if (!setting?.trim()) throw new Error("Set BOPENCUT_IMAGE_TO_3D to an image to 3D command first (see AGENT.md, 3D models from a picture).");
+	return rangeJob("model", input, "making the model", "making the model",
+		(signal) => imageTo3dCommand({ ...input, ...(typeof at === "number" && { at }) }, context.filesRoot, signal, { setting }), context);
+};
+
+/** reduce_noise: FFmpeg's own noise reduction, so it needs no setting; the "ai" strength runs BOPENCUT_DENOISE_AI. */
+export const reduceNoise = (args: Args, context: JobContext) => {
+	const input = rangeInput(args);
+	const { strength, noiseStart, noiseEnd } = args;
+	if (strength !== undefined && !isDenoiseChoice(strength)) throw new Error("Pass strength as light, medium, strong or ai.");
+	for (const [key, value] of [["noiseStart", noiseStart], ["noiseEnd", noiseEnd]] as const) {
+		if (value !== undefined && (typeof value !== "number" || !Number.isFinite(value))) throw new Error(`Pass ${key} in seconds from the range's start.`);
+	}
+	const full = { ...input, ...(strength !== undefined && { strength }), ...(typeof noiseStart === "number" && { noiseStart }), ...(typeof noiseEnd === "number" && { noiseEnd }) };
+	return rangeJob("denoise", input, "reducing noise", "reducing the noise", (signal) => denoiseCommand(full, context.filesRoot, signal), context);
+};
+
+type SourceInput = { name: string; file?: string; projectId?: string; media?: string; replace: boolean };
+type RangeInput = SourceInput & { start?: number; end?: number };
+
+/** The name, the file or project media, and replace of a tool that makes a file from a source (all but the range). */
+function sourceInput(args: Args): SourceInput {
+	const { name, path: file, projectId, media, replace } = args;
 	if (typeof name !== "string" || !separateName.test(name)) throw new Error("Pass a name of 1 to 64 letters, digits, - or _.");
 	if ((file === undefined) === (media === undefined) || (file !== undefined && typeof file !== "string") ||
 		(media !== undefined && (typeof media !== "string" || typeof projectId !== "string"))) {
 		throw new Error("Pass a path under the agent files folder, or a projectId with media (a media name or ID).");
 	}
+	if (replace !== undefined && typeof replace !== "boolean") throw new Error("Pass replace as true or false.");
+	return { name, ...(typeof file === "string" && { file }), ...(typeof media === "string" && { projectId: projectId as string, media }), replace: replace === true };
+}
+
+/** The arguments of a tool that reads a range of a file or a project's media (separate_voice, reduce_noise, cut_out_subject, upscale_clip). */
+function rangeInput(args: Args): RangeInput {
+	const input = sourceInput(args);
+	const { start, end } = args;
 	for (const [key, value] of [["start", start], ["end", end]] as const) {
 		if (value !== undefined && (typeof value !== "number" || !Number.isFinite(value))) throw new Error(`Pass ${key} in seconds of the source.`);
 	}
-	if (replace !== undefined && typeof replace !== "boolean") throw new Error("Pass replace as true or false.");
-	const tool = RANGE_TOOLS[kind];
-	const setting = context[kind];
-	if (!setting?.trim()) throw new Error(tool.missing);
+	return { ...input, ...(typeof start === "number" && { start }), ...(typeof end === "number" && { end }) };
+}
+
+/** Runs a tool on a source as a job; one that takes longer than the CLI's default --timeout is stopped, and earlier files stay. */
+async function rangeJob(kind: "separate" | "denoise" | "cutout" | "upscale" | "remove" | "model", input: SourceInput, stage: string, doing: string,
+	run: (signal: AbortSignal) => Promise<Record<string, unknown>>, context: JobContext, timeoutMs = RANGE_TOOL_TIMEOUT_MS): Promise<JobAnswer> {
 	const controller = new AbortController();
-	const deadline = AbortSignal.timeout(RANGE_TOOL_TIMEOUT_MS);
-	const job = track(kind, typeof media === "string" ? projectId as string : null, controller, tool.stage, async () => {
+	const deadline = AbortSignal.timeout(timeoutMs);
+	const job = track(kind, input.media !== undefined ? input.projectId ?? null : null, controller, stage, async () => {
 		try {
-			return await tool.run({ name, ...(typeof file === "string" && { file }), ...(typeof media === "string" && { projectId: projectId as string, media }),
-				...(typeof start === "number" && { start }), ...(typeof end === "number" && { end }), replace: replace === true },
-			context.filesRoot, AbortSignal.any([controller.signal, deadline]), { setting });
+			return await run(AbortSignal.any([controller.signal, deadline]));
 		} catch (error) {
-			if (deadline.aborted) throw new Error(`Timed out after ${RANGE_TOOL_TIMEOUT_MS / 1000} s while ${tool.doing}; earlier files are unchanged.`);
+			if (deadline.aborted) throw new Error(`Timed out after ${timeoutMs / 1000} s while ${doing}; earlier files are unchanged.`);
 			throw error;
 		}
 	});
+	await waitFor(job, context.jobWaitMs, context.signal);
+	return describe(job, context);
+}
+
+/**
+ * Converts a video under AGENT_FILES_ROOT that the browser cannot decode into one it can, next to it (see
+ * convert-video). Its stage gives the share encoded; the encode stops after BOPENCUT_CONVERT_MAX_MINUTES.
+ */
+export async function convertVideoJob(args: Args, context: JobContext): Promise<JobAnswer> {
+	const { path: file, replace } = args;
+	if (typeof file !== "string" || !file.trim()) throw new Error("Pass the path of a video under the agent files folder.");
+	if (replace !== undefined && typeof replace !== "boolean") throw new Error("Pass replace as true or false.");
+	const controller = new AbortController();
+	const job = track("convert", null, controller, "converting", (running) => convertVideoCommand({ file, replace: replace === true }, context.filesRoot, controller.signal, {
+		onProgress: (fraction) => { running.stage = `converting (${Math.floor(fraction * 100)}%)`; },
+		onStage: (stage) => { running.stage = stage === "waiting" ? "waiting for another conversion" : "converting"; },
+	}));
+	await waitFor(job, context.jobWaitMs, context.signal);
+	return describe(job, context);
+}
+
+/**
+ * Finds the split recordings among videos under AGENT_FILES_ROOT and joins each one into a video the browser
+ * plays, beside its first part (see join-recording); with plan, only says what it would join. Its stage gives
+ * the recording being joined and the share encoded; each encode stops after BOPENCUT_CONVERT_MAX_MINUTES.
+ */
+export async function joinRecordingJob(args: Args, context: JobContext): Promise<JobAnswer> {
+	const { folder, paths, inOrder, plan, replace } = args;
+	if (folder !== undefined && typeof folder !== "string") throw new Error("Pass folder as a path under the agent files folder.");
+	if (paths !== undefined && (!Array.isArray(paths) || paths.some((file) => typeof file !== "string"))) throw new Error("Pass paths as a list of paths under the agent files folder.");
+	for (const [name, flag] of Object.entries({ inOrder, plan, replace })) {
+		if (flag !== undefined && typeof flag !== "boolean") throw new Error(`Pass ${name} as true or false.`);
+	}
+	const controller = new AbortController();
+	let doing = "reading the videos";
+	const job = track("join", null, controller, doing, (running) => joinRecordingCommand({
+		...(typeof folder === "string" && { folder }), ...(Array.isArray(paths) && { files: paths as string[] }),
+		inOrder: inOrder === true, plan: plan === true, replace: replace === true,
+	}, context.filesRoot, controller.signal, {
+		onProgress: (fraction) => { running.stage = `${doing} (${Math.floor(fraction * 100)}%)`; },
+		onStage: (stage) => {
+			doing = stage.doing === "joining" ? `joining recording ${stage.index} of ${stage.count}` : stage.doing === "waiting" ? "waiting for another conversion" : "reading the videos";
+			running.stage = doing;
+		},
+	}));
 	await waitFor(job, context.jobWaitMs, context.signal);
 	return describe(job, context);
 }

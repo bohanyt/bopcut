@@ -153,9 +153,9 @@ test("the toolbar's Undo and Redo say the step, in the style's words", async () 
 			}
 		}
 		// What the arrow's menu holds: CapCut's has no second Delete left and right.
-		expect(splitMenuActions("bopcut")).toEqual(["split-left", "split-right", "split-left-close", "freeze-frame"]);
-		expect(splitMenuActions("premiere")).toEqual(["split-left", "split-right", "split-left-close", "freeze-frame"]);
-		expect(splitMenuActions("capcut")).toEqual(["split-left-close", "freeze-frame"]);
+		expect(splitMenuActions("bopcut")).toEqual(["split-left", "split-right", "split-left-close", "close-gap", "freeze-frame"]);
+		expect(splitMenuActions("premiere")).toEqual(["split-left", "split-right", "split-left-close", "close-gap", "freeze-frame"]);
+		expect(splitMenuActions("capcut")).toEqual(["split-left-close", "close-gap", "freeze-frame"]);
 
 		// With nothing to undo Undo is off, unless older steps were let go: then it says so (#1438).
 		await labels("bopcut");

@@ -38,3 +38,13 @@ test("the length handles of a transition keep a finger's drag from scrolling the
 
 	expect(render({ spans: [span({})], editable: false })).not.toContain("data-transition-handle");
 });
+
+test("a block shows its kind's icon from 28 px wide, and its name from 56 px", () => {
+	// 50 px a second at zoom 1.
+	const at = (seconds: number) => render({ spans: [span({ end: (2 + seconds) * TICKS_PER_SECOND, duration: seconds * TICKS_PER_SECOND })] });
+	expect(at(1.2)).toContain('data-transition-label="name"');
+	expect(at(1.2)).toContain(">Crossfade</span>");
+	expect(at(0.8)).toContain('data-transition-label="icon"');
+	expect(at(0.8)).not.toContain(">Crossfade</span>");
+	expect(at(0.4)).not.toContain("data-transition-label");
+});

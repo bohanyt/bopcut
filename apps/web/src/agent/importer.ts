@@ -34,13 +34,15 @@ export type Bundle = {
 	overlay: { name: string; type: "video" | "effect" | "graphic" | "text"; elements: AgentElement[] }[];
 };
 
-/** Project settings a bundle asks for: its canvas size (custom) and, when given, its frame rate. */
+/** Project settings a bundle asks for: its canvas size (custom, and chosen) and, when given, its frame rate. */
 export function bundleProjectSettings(bundle: Pick<Bundle, "width" | "height" | "fps">): Partial<TProjectSettings> | null {
 	const settings: Partial<TProjectSettings> = {};
 	const size = (n: unknown) => typeof n === "number" && Number.isInteger(n) && n >= 16 && n <= 8192;
 	if (size(bundle.width) && size(bundle.height)) {
 		settings.canvasSize = { width: bundle.width, height: bundle.height };
 		settings.canvasSizeMode = "custom";
+		// The bundle asked for this frame: its first clip does not size the canvas to itself.
+		settings.canvasSizeChosen = true;
 	}
 	if (typeof bundle.fps === "number" && Number.isFinite(bundle.fps) && bundle.fps >= 1 && bundle.fps <= 240) {
 		const rate = floatToFrameRate(bundle.fps);

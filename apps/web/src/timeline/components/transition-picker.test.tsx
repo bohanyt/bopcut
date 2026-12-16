@@ -3,6 +3,7 @@ import { Window } from "happy-dom";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
+import { toast } from "sonner";
 import type { TimelineTrack } from "@/timeline";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
@@ -14,10 +15,10 @@ const { EditorCore } = await import("@/core");
 const { LocaleProvider } = await import("@/i18n/provider");
 const { buildNewProject } = await import("@/project/create");
 const { scene, t: ticks, video, text } = await import("@/timeline/__tests__/compound-fixtures");
-const { transitionSpansByTrack } = await import("@/timeline/transition-link");
-const { CutTransitionButtons, cutsWithoutTransition, TransitionPicker } = await import("./transition-picker");
+const { clipTransitionOf, transitionSpansByTrack } = await import("@/timeline/transition-link");
+const { CutTransitionButtons, cutsWithoutTransition, RequestedTransitionPicker, TransitionPicker } = await import("./transition-picker");
 const { TransitionSpans } = await import("./transition-spans");
-const { canHaveTransition, resetTransitionChoice } = await import("./transition-menu");
+const { canHaveTransition, resetTransitionChoice, useTransitionPickerRequest } = await import("./transition-menu");
 // The op the picker loads on first use, loaded now so a pick applies within one tick.
 await import("@/agent/clip-transition");
 
@@ -53,6 +54,7 @@ afterEach(async () => {
 	dom.document.body.innerHTML = "";
 	EditorCore.reset();
 	resetTransitionChoice();
+	useTransitionPickerRequest.setState({ clip: null });
 });
 
 const FRAME = ticks(1 / 30);
@@ -238,4 +240,67 @@ test("a transition's block opens its picker where the track can be edited and th
 	expect(render(false)).not.toContain("data-transition-open");
 	// A locked clip, or one on a hidden track: its block opens nothing.
 	expect(render(true, [])).not.toContain("data-transition-open");
+});
+
+test("kinds that continue the clip before are off when it has no footage past its end, and the picker says why", async () => {
+	// The clips here end where their footage ends.
+	await openTimeline();
+	const kind = (type: string) => dom.document.querySelector(`[data-transition-kind='${type}']`) as unknown as HTMLButtonElement;
+	expect(kind("crossfade").disabled).toBe(true);
+	expect(kind("wipe").disabled).toBe(true);
+	expect(kind("flash").disabled).toBe(false);
+	expect(dom.document.querySelector("[data-transition-off-reason]")?.textContent).toBe("The clip before has no footage past its end to continue. Use a flash or dip.");
+});
+
+test("the length stops at the footage the clip before has left, and a longer pick is shortened with a note", async () => {
+	const info = spyOn(toast, "info").mockImplementation(() => 0);
+	restore.push(() => info.mockRestore());
+	const editor = await openTimeline([{ ...video("a", 0, 2), trimEnd: ticks(0.3) }, video("b", 2, 2)]);
+	await press("[data-transition-kind='crossfade']");
+	expect(spanOf(editor)).toMatchObject({ type: "crossfade", duration: ticks(0.3) });
+	expect(info).toHaveBeenCalledTimes(1);
+	expect(info.mock.calls[0][0]).toBe("Shortened to 0.3 s");
+	expect(info.mock.calls[0][1]).toMatchObject({ description: "The clip before has no more footage past its end." });
+	expect(dom.document.querySelector("[role='slider'][aria-label='Length']")?.getAttribute("aria-valuemax")).toBe("0.3");
+	expect(dom.document.querySelector("[data-transition-footage-limit]")?.textContent).toBe("Up to 0.3 s: the clip before has no more footage");
+	// A flash needs no footage.
+	await press("[data-transition-kind='flash']");
+	expect(dom.document.querySelector("[data-transition-footage-limit]")).toBeNull();
+	expect(info).toHaveBeenCalledTimes(1);
+});
+
+test("a block's new length keeps the transition's settings", async () => {
+	const editor = await openTimeline([{ ...video("a", 0, 2), trimEnd: ticks(1) }, video("b", 2, 2)]);
+	await press("[data-transition-kind='wipe']");
+	await press("[data-transition-setting-value='direction:right']");
+	const own = () => clipTransitionOf({ tracks: editor.scenes.getActiveScene().tracks, elementId: "b" });
+	expect(own()).toMatchObject({ type: "wipe", duration: 0.5, params: { direction: "right", feather: 20 } });
+	await act(async () => {
+		root?.render(<LocaleProvider initialLocale="en" initialStyle="premiere"><TransitionSpans spans={spansOf(editor)} zoomLevel={1} editable pickable={new Set(["b"])} /></LocaleProvider>);
+	});
+	await key("[data-transition-handle='right']", "ArrowRight");
+	expect(own()?.duration).toBeCloseTo(0.5 + 1 / 30, 5);
+	expect(own()).toMatchObject({ type: "wipe", params: { direction: "right", feather: 20 } });
+});
+
+test("More transitions… opens the picker at the clip's start, also with no cut to open it from", async () => {
+	const track = lane([video("a", 0, 2), video("b", 3, 2)]);
+	const { createRoot } = await import("react-dom/client");
+	root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as never);
+	const draw = (shown: TimelineTrack) => act(async () => {
+		root?.render(<LocaleProvider initialLocale="en"><RequestedTransitionPicker track={shown} zoomLevel={1} /></LocaleProvider>);
+	});
+	const anchor = () => dom.document.querySelector("[data-transition-picker-anchor]") as unknown as HTMLElement | null;
+	await draw(track);
+	expect(anchor()).toBeNull();
+	// Asked for a clip on another track: not this row's.
+	await act(async () => { useTransitionPickerRequest.setState({ clip: { trackId: "elsewhere", elementId: "b" } }); });
+	expect(anchor()).toBeNull();
+	await act(async () => { useTransitionPickerRequest.setState({ clip: { trackId: "track-main", elementId: "b" } }); });
+	expect(anchor()?.getAttribute("data-transition-picker-anchor")).toBe("b");
+	expect(anchor()?.style.left).toBe("150px");
+	// Its clip gone (undone, deleted): the request goes too.
+	await draw(lane([video("a", 0, 2)]));
+	expect(anchor()).toBeNull();
+	expect(useTransitionPickerRequest.getState().clip).toBeNull();
 });

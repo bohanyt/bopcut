@@ -6,14 +6,29 @@ import type { ParamValues } from "@/params";
 import type { TimelineElement } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
 
-export const ANIMATION_IN_TYPES = ["fade", "pop", "impact", "push", "blur", "typewriter"] as const;
-export const ANIMATION_OUT_TYPES = ["fade", "fall", "dissolve"] as const;
+export const ANIMATION_IN_TYPES = [
+	"fade", "pop", "impact", "push", "blur", "typewriter", "letters", "letters-pop", "letters-blur", "words", "words-pop", "words-blur", "scramble", "write-on",
+] as const;
+export const ANIMATION_OUT_TYPES = [
+	"fade", "fall", "dissolve", "typewriter", "letters", "letters-pop", "letters-blur", "words", "words-pop", "words-blur", "scramble", "write-on",
+] as const;
 export type AnimationInType = (typeof ANIMATION_IN_TYPES)[number];
 export type AnimationOutType = (typeof ANIMATION_OUT_TYPES)[number];
 
+/** Presets drawn letter by letter or word by word (in and out): for text only. */
+export const TEXT_ONLY_PRESETS: ReadonlySet<string> = new Set<AnimationInType & AnimationOutType>([
+	"typewriter", "letters", "letters-pop", "letters-blur", "words", "words-pop", "words-blur", "scramble", "write-on",
+]);
+
 /** Seconds each preset takes when no duration is given. */
-export const DEFAULT_IN_SECONDS: Record<AnimationInType, number> = { fade: 0.3, pop: 0.35, impact: 0.25, push: 1, blur: 0.4, typewriter: 1 };
-export const DEFAULT_OUT_SECONDS: Record<AnimationOutType, number> = { fade: 0.3, fall: 0.5, dissolve: 0.5 };
+export const DEFAULT_IN_SECONDS: Record<AnimationInType, number> = {
+	fade: 0.3, pop: 0.35, impact: 0.25, push: 1, blur: 0.4, typewriter: 1, letters: 1, "letters-pop": 1, "letters-blur": 1,
+	words: 0.8, "words-pop": 0.8, "words-blur": 0.8, scramble: 1, "write-on": 2,
+};
+export const DEFAULT_OUT_SECONDS: Record<AnimationOutType, number> = {
+	fade: 0.3, fall: 0.5, dissolve: 0.5, typewriter: 0.6, letters: 0.8, "letters-pop": 0.8, "letters-blur": 0.8,
+	words: 0.6, "words-pop": 0.6, "words-blur": 0.6, scramble: 0.8, "write-on": 1.5,
+};
 export const MIN_PRESET_SECONDS = 0.05;
 export const MAX_PRESET_SECONDS = 10;
 
@@ -62,7 +77,8 @@ export function readAnimationPresets(element: TimelineElement): { in: { type: st
 
 /**
  * The clip with these presets (pure; the sides not asked about stay). Throws a message for a request the
- * clip cannot take: an unknown preset, a length out of range, typewriter on something other than text.
+ * clip cannot take: an unknown preset, a length out of range, a text preset (`TEXT_ONLY_PRESETS`: typewriter,
+ * letters and words with their pop and blur kinds, scramble, write-on) on something other than text.
  */
 export function applyAnimationPresets<T extends TimelineElement>(element: T, request: AnimationPresetRequest): T {
 	const params: ParamValues = { ...element.params };
@@ -72,7 +88,7 @@ export function applyAnimationPresets<T extends TimelineElement>(element: T, req
 		const types: readonly string[] = side === "in" ? ANIMATION_IN_TYPES : ANIMATION_OUT_TYPES;
 		if (spec.type !== "none" && !types.includes(spec.type)) throw new Error(`${side} animation must be one of ${types.join(", ")} or none`);
 		if (spec.type !== "none" && (element.type === "audio" || element.type === "effect")) throw new Error(`animations are for visual clips, not ${element.type}`);
-		if (spec.type === "typewriter" && element.type !== "text") throw new Error("typewriter is for text");
+		if (TEXT_ONLY_PRESETS.has(spec.type) && element.type !== "text") throw new Error(`${spec.type} is for text`);
 		if (spec.duration !== undefined && (typeof spec.duration !== "number" || !Number.isFinite(spec.duration) || spec.duration < MIN_PRESET_SECONDS || spec.duration > MAX_PRESET_SECONDS)) {
 			throw new Error(`${side} animation duration must be ${MIN_PRESET_SECONDS} to ${MAX_PRESET_SECONDS} seconds`);
 		}
@@ -119,9 +135,61 @@ export function withoutPresetSide(params: ParamValues, side: "in" | "out"): Para
 	return typeof params[key] === "string" && params[key] !== "none" ? { ...params, [key]: "none" } : params;
 }
 
-/** What the presets add at a moment: factors for opacity and scale, offsets for position and rotation, a blur and the share of letters typed. */
-export type PresetLayer = { opacity: number; scale: number; offsetY: number; rotate: number; blur: number; typed: number };
-export const NO_PRESET_LAYER: PresetLayer = { opacity: 1, scale: 1, offsetY: 0, rotate: 0, blur: 0, typed: 1 };
+/**
+ * Text coming in a letter or a word at a time while `progress` runs from 0 to 1: `letters` and `words` rise
+ * (or, with a `motion`, pop or come into focus) and fade in one after another; `scramble` shows random letters that settle into the text in reading order,
+ * changing at each `step`; `write-on` draws each letter's outline, then fills it, one letter after another.
+ * `leaving` (an out preset): the text goes while `progress` runs from 1 to 0, again first letter first: each
+ * letter or word sinks and fades, a scrambled one turns into random letters and fades, a written one loses
+ * its fill and then its outline.
+ */
+export type LetterReveal = {
+	kind: "letters" | "words" | "scramble" | "write-on";
+	progress: number;
+	step: number;
+	leaving?: true;
+	/**
+	 * How a letter or word of `letters` and `words` moves instead of rising: `pop` grows from small past its
+	 * size and settles, `blur` comes into focus. Either fades in too (and the other way as it leaves).
+	 */
+	motion?: LetterMotion;
+};
+export type LetterMotion = "pop" | "blur";
+
+/** The presets that split the text: how each cuts it, and how its pieces move. */
+const LETTER_PRESETS: Record<string, { kind: LetterReveal["kind"]; motion?: LetterMotion }> = {
+	letters: { kind: "letters" },
+	"letters-pop": { kind: "letters", motion: "pop" },
+	"letters-blur": { kind: "letters", motion: "blur" },
+	words: { kind: "words" },
+	"words-pop": { kind: "words", motion: "pop" },
+	"words-blur": { kind: "words", motion: "blur" },
+	scramble: { kind: "scramble" },
+	"write-on": { kind: "write-on" },
+};
+
+/** A split preset's reveal at `progress` (how far the text is in), at `localTime` ticks into the clip. */
+function letterReveal(type: string, progress: number, localTime: number, leaving: boolean): LetterReveal {
+	const { kind, motion } = LETTER_PRESETS[type];
+	return {
+		kind,
+		progress,
+		// Counted from the clip's start, so a frame looks the same in the preview and in an export.
+		step: Math.floor((localTime * SCRAMBLE_STEPS_PER_SECOND) / TICKS_PER_SECOND),
+		...(leaving && { leaving: true as const }),
+		...(motion && { motion }),
+	};
+}
+
+/** How often scrambled letters change, per second. */
+export const SCRAMBLE_STEPS_PER_SECOND = 20;
+
+/**
+ * What the presets add at a moment: factors for opacity and scale, offsets for position and rotation, a blur,
+ * the share of letters typed and the letters' reveal (null when none runs).
+ */
+export type PresetLayer = { opacity: number; scale: number; offsetY: number; rotate: number; blur: number; typed: number; letters: LetterReveal | null };
+export const NO_PRESET_LAYER: PresetLayer = { opacity: 1, scale: 1, offsetY: 0, rotate: 0, blur: 0, typed: 1, letters: null };
 
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
 const easeOut = (t: number) => 1 - (1 - t) ** 3;
@@ -180,6 +248,9 @@ export function presetLayerAt(settings: PresetSettings, localTime: number, durat
 			case "typewriter":
 				layer.typed = p;
 				break;
+			default:
+				if (Object.hasOwn(LETTER_PRESETS, settings.in.type)) layer.letters = letterReveal(settings.in.type, p, localTime, false);
+				break;
 		}
 	}
 	const outStart = duration - outTicks;
@@ -199,6 +270,13 @@ export function presetLayerAt(settings: PresetSettings, localTime: number, durat
 				layer.blur += BLUR_AMOUNT * easeIn(q);
 				layer.scale *= 1 + 0.05 * easeOut(q);
 				layer.opacity *= 1 - easeIn(q);
+				break;
+			case "typewriter":
+				// Deleted from the end, like a backspace held down.
+				layer.typed = Math.min(layer.typed, 1 - q);
+				break;
+			default:
+				if (Object.hasOwn(LETTER_PRESETS, settings.out.type)) layer.letters = letterReveal(settings.out.type, 1 - q, localTime, true);
 				break;
 		}
 	}

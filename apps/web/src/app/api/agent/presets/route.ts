@@ -14,7 +14,8 @@ export async function GET(request: Request) {
 	if (refused) return refused;
 	const presets: ListedTextPreset[] = [];
 	const seen = new Set<string>();
-	for (const { preset, pack } of await readPresets()) {
+	// Only the editor's own requests make the folder with the starters (another site's page only reads).
+	for (const { preset, pack } of await readPresets({ seed: !isForeignOrigin(request) })) {
 		if (seen.has(preset.name)) continue;
 		seen.add(preset.name);
 		// A pack's preset says which pack it is from: the editor offers no Delete for it.
@@ -40,6 +41,8 @@ export async function POST(request: Request) {
 		// A file that already declares this exact name is replaced, whatever its file name is. A pack's preset is
 		// never written: saving its name makes the workspace's own copy, which is listed in its place.
 		const existing = (await readPresets()).find((entry) => !entry.pack && entry.preset.name === preset.name);
+		// Made already with the starters, unless they could not be written.
+		await fs.mkdir(presetsDirectory(), { recursive: true });
 		await writeWhole(path.join(presetsDirectory(), existing?.file ?? presetFileName(preset.name)), JSON.stringify(preset, null, 2));
 		return Response.json(preset);
 	} catch (error) {

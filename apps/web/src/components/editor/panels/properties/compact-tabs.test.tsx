@@ -14,10 +14,11 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 const { EditorCore } = await import("@/core");
 const { useEditor } = await import("@/editor/use-editor");
 const { LocaleProvider } = await import("@/i18n/provider");
-const { TEXT_GROUPS, TRANSFORM_GROUPS, getPropertiesConfig } = await import("./registry");
+const { MODEL3D_GROUPS, TEXT_GROUPS, TRANSFORM_GROUPS, getPropertiesConfig } = await import("./registry");
 const { rowKeys } = await import("./components/element-params-tab");
 const { frameAlignShift } = await import("./components/frame-align");
-const { getBuiltInElementParams } = await import("@/params/registry");
+const { getBuiltInElementParams, model3dParams } = await import("@/params/registry");
+const { MODEL3D_ANIMATION_KEYS } = await import("./components/model-animation-section");
 const { PropertiesPanel } = await import("./index");
 
 const keysOf = (groups: typeof TEXT_GROUPS) => groups.flatMap((group) => group.rows.flatMap(rowKeys));
@@ -29,6 +30,9 @@ describe("grouped settings", () => {
 			"transform.positionX", "transform.positionY", "transform.scaleX", "transform.scaleY", "transform.rotate",
 			"opacity", "blendMode", "shake.intensity", "shake.frequency", "shake.rotation", "shake.seed",
 		]));
+		// The 3D tab shows every 3D setting once: the model, the Camera, Light and Shadow sections, and the
+		// file's Animation section.
+		expect([...keysOf(MODEL3D_GROUPS), ...MODEL3D_ANIMATION_KEYS].sort()).toEqual(model3dParams.map((param) => param.key).sort());
 	});
 
 	test("a setting with a slider has a row of its own, so the slider is wide enough to drag", () => {
@@ -136,20 +140,21 @@ const inputs = () => [...dom.document.querySelectorAll("input, textarea, [role=c
 	.map((node) => node.getAttribute("aria-label")).filter(Boolean);
 
 describe("the tab strip", () => {
-	test("an audio clip's sound and speed are one list with no strip; a video clip keeps its strip", async () => {
+	test("an audio clip's sound and speed are one tab, its effects another; a video clip keeps its strip", async () => {
 		const editor = await show("t-music", "music", "audio");
 		const music = editor.scenes.getActiveScene().tracks.audio[0].elements[0];
-		expect(getPropertiesConfig({ element: music, mediaAssets: [] }).tabs.map((tab) => tab.id)).toEqual(["audio"]);
+		expect(getPropertiesConfig({ element: music, mediaAssets: [] }).tabs.map((tab) => tab.id)).toEqual(["audio", "audioEffects"]);
 		const panel = (trackId: string, elementId: string) => act(async () => {
 			editor.selection.setSelectedElements({ elements: [{ trackId, elementId }] });
 			root?.render(<LocaleProvider initialLocale="en"><PropertiesPanel /></LocaleProvider>);
 		});
-		// A Speed tab chosen before the two were one: the list opens anyway.
+		// A Speed tab chosen before sound and speed were one: the Audio tab opens.
 		const { usePropertiesStore } = await import("./stores/properties-store");
 		usePropertiesStore.setState({ activeTabPerType: { audio: "speed" } });
 		await panel("t-music", "music");
-		expect(dom.document.querySelector("[data-properties-tabs]")).toBeNull();
-		// In order: the sound, titled now that no tab names it, then Speed, then Tighten pauses.
+		expect([...dom.document.querySelectorAll("[data-properties-tabs] button")].map((button) => button.getAttribute("aria-label")))
+			.toEqual(["Audio", "Audio effects"]);
+		// In order: the sound, titled, a line naming its effects (they have their own tab), then Speed, then Tighten pauses.
 		const at = (selector: string) => {
 			const node = dom.document.querySelector(selector);
 			if (!node) throw new Error(`no ${selector}`);
@@ -157,13 +162,15 @@ describe("the tab strip", () => {
 		};
 		const before = (a: ReturnType<typeof at>, b: ReturnType<typeof at>) => (a.compareDocumentPosition(b) & dom.Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 		const titles = [...dom.document.querySelectorAll("span.text-sm.font-medium")].map((node) => node.textContent);
-		expect(titles.slice(0, 2)).toEqual(["Audio", "Speed"]);
-		expect(before(at('input[aria-label="Volume"]'), at('[role=slider][aria-label="Speed"]'))).toBe(true);
+		// The sound's own title names its part: no second one above it.
+		expect(titles).toEqual(["Audio", "Speed", "Audio effects"]);
+		expect(before(at('input[aria-label="Volume"]'), at("[data-audio-effects-summary]"))).toBe(true);
+		expect(before(at("[data-audio-effects-summary]"), at('[role=slider][aria-label="Speed"]'))).toBe(true);
 		expect(before(at('[role=slider][aria-label="Speed"]'), at("[data-tighten-pauses]"))).toBe(true);
 		usePropertiesStore.setState({ activeTabPerType: {} });
 		await panel("t-main", "bg");
 		expect([...dom.document.querySelectorAll("[data-properties-tabs] button")].map((button) => button.getAttribute("aria-label")))
-			.toEqual(["Transform", "Animation", "Audio", "Speed", "Masks", "Effects"]);
+			.toEqual(["Transform", "Animation", "Audio", "Audio effects", "Speed", "Masks", "Effects"]);
 	});
 });
 
@@ -183,13 +190,13 @@ describe("one list", () => {
 
 	test("a video clip's parts are one list; the icons jump in it and the part reached is remembered", async () => {
 		const store = await panelIn("bopcut");
-		expect(parts()).toEqual(["transform", "animation", "audio", "speed", "masks", "effects"]);
+		expect(parts()).toEqual(["transform", "animation", "audio", "audioEffects", "speed", "masks", "effects"]);
 		// Parts without a title of their own get one; the others keep theirs (no title twice).
 		const titleOf = (id: string) => dom.document.querySelector(`[data-properties-part='${id}'] span.text-sm.font-medium`)?.textContent;
 		expect([titleOf("transform"), titleOf("audio"), titleOf("speed"), titleOf("masks")]).toEqual(["Transform", "Audio", "Speed", "Masks"]);
 		expect(dom.document.querySelectorAll("[data-properties-part='speed'] span.text-sm.font-medium")).toHaveLength(1);
 		// An empty part is one row in the list, not a page of its own.
-		expect([...dom.document.querySelectorAll("[data-empty-part]")].map((row) => row.closest("[data-properties-part]")?.getAttribute("data-properties-part"))).toEqual(["masks", "effects"]);
+		expect([...dom.document.querySelectorAll("[data-empty-part]")].map((row) => row.closest("[data-properties-part]")?.getAttribute("data-properties-part"))).toEqual(["audioEffects", "masks", "effects"]);
 		expect(current()).toBe("transform");
 		await act(async () => { (dom.document.querySelector("[data-properties-jump='masks']") as unknown as HTMLElement).click(); });
 		expect(current()).toBe("masks");
@@ -207,9 +214,9 @@ describe("one list", () => {
 			Object.defineProperty(part, "offsetTop", { configurable: true, get: () => index * 300 });
 		});
 		let top = 0;
-		Object.defineProperty(box, "scrollHeight", { configurable: true, get: () => 2400 });
+		Object.defineProperty(box, "scrollHeight", { configurable: true, get: () => 2700 });
 		Object.defineProperty(box, "clientHeight", { configurable: true, get: () => 600 });
-		Object.defineProperty(box, "scrollTop", { configurable: true, get: () => top, set: (value: number) => { top = Math.max(0, Math.min(value, 1800)); } });
+		Object.defineProperty(box, "scrollTop", { configurable: true, get: () => top, set: (value: number) => { top = Math.max(0, Math.min(value, 2100)); } });
 		box.scrollTo = ((options: ScrollToOptions) => { box.scrollTop = options.top ?? 0; }) as typeof box.scrollTo;
 		return {
 			box,
@@ -230,22 +237,22 @@ describe("one list", () => {
 		expect(store.getState().activeTabPerType.video).toBe("audio");
 		await view.ended();
 		// Scrolled by hand to Speed: marked and remembered.
-		await view.scroll(900);
+		await view.scroll(1200);
 		expect([current(), store.getState().activeTabPerType.video]).toEqual(["speed", "speed"]);
 		// On to Masks: marked, but not chosen, so the preview keeps moving the clip rather than a mask.
-		await view.scroll(1250);
+		await view.scroll(1550);
 		expect([current(), store.getState().activeTabPerType.video]).toEqual(["masks", "speed"]);
 		// A click in Masks chooses it, as its tab did.
 		await act(async () => { dom.document.querySelector("[data-properties-part='masks'] [data-empty-part]")?.dispatchEvent(new dom.PointerEvent("pointerdown", { bubbles: true })); });
 		expect(store.getState().activeTabPerType.video).toBe("masks");
 		// The effects badge asked for twice: the second time it is already stored, and the list still goes there.
 		await act(async () => { store.getState().openTab({ elementType: "video", tabId: "effects" }); });
-		expect([view.box.scrollTop, current()]).toEqual([1500, "effects"]);
+		expect([view.box.scrollTop, current()]).toEqual([1800, "effects"]);
 		await view.ended();
-		await view.scroll(1250);
+		await view.scroll(1550);
 		expect([current(), store.getState().activeTabPerType.video]).toEqual(["masks", "effects"]);
 		await act(async () => { store.getState().openTab({ elementType: "video", tabId: "effects" }); });
-		expect([view.box.scrollTop, current()]).toEqual([1500, "effects"]);
+		expect([view.box.scrollTop, current()]).toEqual([1800, "effects"]);
 		await view.ended();
 		store.setState({ activeTabPerType: {}, request: null });
 	});
@@ -255,7 +262,7 @@ describe("one list", () => {
 		const view = laidOut();
 		await click("[data-properties-jump='transform']");
 		// Wheeled down to Speed before the smooth scroll ended: not read while it runs...
-		await view.scroll(900);
+		await view.scroll(1200);
 		expect(current()).toBe("transform");
 		// ...but once it ends, the view decides.
 		await view.ended();

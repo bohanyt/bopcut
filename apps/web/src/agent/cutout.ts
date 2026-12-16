@@ -9,7 +9,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { Cancelled } from "@/retrieval/jobs";
 import { runProcess, withToolScratch } from "@/retrieval/process";
-import { commandFromSetting, fileProbeCommand, type Runner, toolsFromEnv } from "@/retrieval/server";
+import { commandFromSetting, fileProbeCommand, type Runner, toolsFromEnv, vp9Args } from "@/retrieval/server";
 import { renameWithRetry } from "@/services/storage/server/files";
 import { exists, hasOneSource, type ToolSource, toolFailure, toolSourceFile } from "./tool-source";
 import { agentFilesFolder, relativeOut } from "./voice";
@@ -92,7 +92,10 @@ export async function cutoutCommand(input: CutoutInput, filesRoot: string, signa
 				throw toolFailure(command[0], error, what, settingName);
 			}
 		};
-		if (!await probePicture(ffprobe, source.file, runner, active, filesRoot)) throw new Error(`No picture in ${source.label}.`);
+		const original = await probePicture(ffprobe, source.file, runner, active, filesRoot);
+		if (!original) throw new Error(`No picture in ${source.label}.`);
+		// A whole file longer than one run is refused before anything is encoded.
+		if (input.end === undefined && original.seconds - start > MAX_CUTOUT_SECONDS) throw new Error(tooLong);
 		const range = path.join(scratch, "in.mp4"), matte = path.join(scratch, "matte.mp4"), out = path.join(scratch, "cutout.webm");
 		const length = input.end === undefined ? MAX_CUTOUT_SECONDS : input.end - start;
 		// Even sizes for H.264; the tool and the cutout get the same picture.
@@ -101,7 +104,6 @@ export async function cutoutCommand(input: CutoutInput, filesRoot: string, signa
 			"-pix_fmt", "yuv420p", "-y", range], "ffmpeg run that reads the range", "BOPENCUT_FFMPEG");
 		const picture = await probePicture(ffprobe, range, runner, active, filesRoot);
 		if (!picture) throw new Error(`No picture in ${source.label}${input.start !== undefined || input.end !== undefined ? " in that range" : ""}.`);
-		if (input.end === undefined && picture.seconds >= MAX_CUTOUT_SECONDS - 1) throw new Error(tooLong);
 		await run(tool, ["--in", range, "--matte", matte], "subject cutout command", "BOPENCUT_CUTOUT");
 		const made = await probePicture(ffprobe, matte, runner, active, filesRoot);
 		if (!made) throw new Error("The subject cutout command finished without writing a video to --matte.");
@@ -112,7 +114,7 @@ export async function cutoutCommand(input: CutoutInput, filesRoot: string, signa
 		// The matte's brightness becomes the picture's opacity, kept in a VP9 WebM with transparency.
 		await run(ffmpeg, ["-nostdin", "-hide_banner", "-loglevel", "error", "-i", range, "-i", matte, "-filter_complex",
 			`[1:v]scale=${picture.width}:${picture.height},format=gray[matte];[0:v][matte]alphamerge,format=yuva420p[cutout]`, "-map", "[cutout]", "-an",
-			"-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-b:v", "0", "-crf", "24", "-deadline", "good", "-cpu-used", "5", "-row-mt", "1", "-y", out],
+			...vp9Args("cutout"), "-y", out],
 		"ffmpeg run that makes the cutout", "BOPENCUT_FFMPEG");
 		if (!await probePicture(ffprobe, out, runner, active, filesRoot)) throw new Error("ffmpeg finished without writing the cutout.");
 		// Into the files root only now, so a failed or cancelled run leaves the earlier file in place.

@@ -39,7 +39,7 @@ describe("animate for agents", () => {
 	});
 
 	test("animate on an added element and in bundles", () => {
-		const bad = run(scenesWith([]), [{ op: "add", track: { name: "Titles", type: "text" }, element: { agent_id: "T", name: "Title", text: "Hi", start: 0, duration: 2, animate: { out: "typewriter" } } }]);
+		const bad = run(scenesWith([]), [{ op: "add", track: { name: "Titles", type: "text" }, element: { agent_id: "T", name: "Title", text: "Hi", start: 0, duration: 2, animate: { out: "pop" } } }]);
 		expect(bad.results[0]).toMatchObject({ ok: false, error: expect.stringContaining("animate.out must be one of") });
 		const ok = run(scenesWith([]), [{ op: "add", track: { name: "Titles", type: "text" }, element: { agent_id: "T", name: "Title", text: "Hi", start: 0, duration: 2, keyframes: [{ path: "opacity", time: 1, value: 0.5 }], animate: { in: { type: "typewriter", duration: 1 }, out: "fade" } } }]);
 		expect(ok.results[0]).toMatchObject({ ok: true });
@@ -85,6 +85,31 @@ describe("animate for agents", () => {
 		const keys = ((tail.animations?.opacity as { keys?: { value: number }[] } | undefined)?.keys ?? []).map((k) => k.value);
 		// On its last drawn frame (2 s - 1/30 s) the 0.3 s fade out is 89% through: 1 - 0.889^3 of the clip shows.
 		expect(keys[0]).toBeCloseTo(1 - ((2 - 1 / 30 - 1.7) / 0.3) ** 3, 2); // opacity keys keep two decimals
+	});
+
+	test("text that went out a letter at a time stays gone in the continuation; a typewriter's share carries over", () => {
+		for (const out of ["letters", "write-on", "typewriter"] as const) {
+			const titles = run(scenesWith([]), [
+				{ op: "add", track: { name: "Titles", type: "text" }, element: { agent_id: "A", name: "A", text: "Hello world", start: 0, duration: 2, animate: { out } } },
+				{ op: "add", track: { name: "Titles", type: "text" }, element: { agent_id: "B", name: "B", text: "Next", start: 2, duration: 2 } },
+				{ op: "set", match: { agentId: "A" }, params: { typewriterCaret: true } },
+			]);
+			expect(titles.results.every((result) => result.ok)).toBe(true);
+			const done = run(titles.scenes, [{ op: "transition", match: { agentId: "B" }, type: "crossfade", duration: 0.5 }]);
+			expect(done.results[0]).toMatchObject({ ok: true });
+			const tail = done.scenes[0].tracks.overlay.flatMap((track): TimelineElement[] => track.elements).find((element) => element.transitionFrom)!;
+			const opacity = ((tail.animations?.opacity as { keys?: { value: number }[] } | undefined)?.keys ?? [])[0]?.value ?? tail.params?.opacity;
+			if (out === "typewriter") {
+				expect(opacity).toBe(1);
+				// 0.6 s out, its last frame (1/30 s before the end) shows a eighteenth of the letters.
+				expect(tail.params?.typewriter).toBeCloseTo(1 / 18, 2);
+			} else {
+				expect(opacity).toBe(0);
+				expect(tail.params?.typewriter ?? 1).toBe(1);
+			}
+			// Nothing is typed in the continuation: no typing cursor.
+			expect(tail.params?.typewriterCaret).toBe(false);
+		}
 	});
 
 	test("a transition's continuation samples the clip's last drawn frame", () => {

@@ -53,6 +53,8 @@ export class CommandManager {
 	/** Older steps were let go (MAX_UNDO_STEPS): an Undo with none left says so. */
 	private droppedSteps = false;
 	private reactors: Array<() => void> = [];
+	/** Told when the steps change: one kept, undone, redone or let go (see `subscribe`). */
+	private historyListeners = new Set<() => void>();
 
 	private agent = false;
 	private stepName: StaticMessageKey | null = null;
@@ -144,6 +146,7 @@ export class CommandManager {
 			own: { before: scenesBefore, after: this.editor.scenes.getScenes(), external: this.external, settings: this.externalSettings },
 		});
 		this.redoStack = [];
+		this.notifyHistory();
 		return result;
 	}
 
@@ -169,6 +172,7 @@ export class CommandManager {
 		this.redoStack = [];
 		apply();
 		entry.own = { before: scenesBefore, after: this.editor.scenes.getScenes(), external, settings };
+		this.notifyHistory();
 	}
 
 	registerReactor(reactor: () => void): void {
@@ -178,12 +182,14 @@ export class CommandManager {
 	/** Another tab's change was put on the timeline: later undo and redo use the steps' own changes. */
 	noteExternalChange(): void {
 		this.external++;
+		this.notifyHistory();
 	}
 
 	/** Another tab's project settings were shown here: later undo and redo of a step that changes settings too
 	 * take back or set again only that step's own (the timeline's other steps undo as before). */
 	noteExternalSettingsChange(): void {
 		this.externalSettings++;
+		this.notifyHistory();
 	}
 
 	/** Whether other tabs' changes came in since `entry`, so that it moves only its own changes. */
@@ -224,12 +230,35 @@ export class CommandManager {
 		return this.history.length < steps;
 	}
 
+	/**
+	 * Where `command`'s step is now: the last step and undoable whole (what `undoIfLast` takes), an
+	 * earlier one, undone (Redo would bring it back), or gone from both.
+	 */
+	stepState(command: Command): "last" | "earlier" | "undone" | "gone" {
+		const last = this.history.at(-1);
+		if (last?.command === command) return this.movesOwnOnly(last) ? "earlier" : "last";
+		if (this.history.some((entry) => entry.command === command)) return "earlier";
+		return this.redoStack.some((entry) => entry.command === command) ? "undone" : "gone";
+	}
+
 	/** Adds a step to Undo, letting the oldest go past MAX_UNDO_STEPS. */
 	private keep(entry: CommandHistoryEntry): void {
 		this.history.push(entry);
-		if (this.history.length <= MAX_UNDO_STEPS) return;
-		this.history.splice(0, this.history.length - MAX_UNDO_STEPS);
-		this.droppedSteps = true;
+		if (this.history.length > MAX_UNDO_STEPS) {
+			this.history.splice(0, this.history.length - MAX_UNDO_STEPS);
+			this.droppedSteps = true;
+		}
+		this.notifyHistory();
+	}
+
+	/** Listens for changes to the steps (Undo and Redo): what `stepState`, `canUndo` and `canRedo` say. */
+	subscribe(listener: () => void): () => void {
+		this.historyListeners.add(listener);
+		return () => this.historyListeners.delete(listener);
+	}
+
+	private notifyHistory(): void {
+		for (const listener of this.historyListeners) listener();
 	}
 
 	undo(): void {
@@ -247,6 +276,7 @@ export class CommandManager {
 			if (entry.selectionOverride !== undefined) this.restoreOwnSelection(entry, entry.previousSelection);
 			// From now on this step only ever moves its own changes.
 			this.redoStack.push({ ...entry, own: { ...entry.own, external: -1, settings: -1 } });
+			this.notifyHistory();
 			return;
 		}
 		if (!entry || !this.showSceneOf({ entry, direction: "undo" })) return;
@@ -267,6 +297,7 @@ export class CommandManager {
 		if (entry.projectSession === this.editor.project.getSession()) {
 			this.redoStack.push(entry);
 		}
+		this.notifyHistory();
 	}
 
 	redo(): void {
@@ -292,13 +323,20 @@ export class CommandManager {
 		const previousSelection = this.getSelectionSnapshot();
 		const redo = () => this.run(entry.command, () => entry.command.redo({ rippleEnabled: entry.rippleEnabled }));
 		const result = this.withOrigin(entry.agent, redo);
-		if (result?.changed === false) return;
+		// Off the Redo list and not kept: the step is gone, which a draft's card hears.
+		if (result?.changed === false) {
+			this.notifyHistory();
+			return;
+		}
 		this.applyRipple({ beforeTracks });
 		this.followTransitions({ beforeTracks: sceneTracks });
 		this.editor.scenes.applyDerivedChanges({ changes: entry.derived, side: "after" });
 		const selectionOverride = this.applySelectionOverride(result);
 		this.runReactors();
-		if (entry.projectSession !== this.editor.project.getSession()) return;
+		if (entry.projectSession !== this.editor.project.getSession()) {
+			this.notifyHistory();
+			return;
+		}
 
 		this.keep({
 			...entry,
@@ -369,6 +407,7 @@ export class CommandManager {
 		this.history = [];
 		this.redoStack = [];
 		this.droppedSteps = false;
+		this.notifyHistory();
 	}
 
 	private getActiveSceneId(): string | null {

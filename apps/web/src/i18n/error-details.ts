@@ -25,15 +25,21 @@ const messageKeys = new Map<string, StaticMessageKey>([
 	["yt-dlp did not read any cookies from this browser.", "accounts.noCookiesRead"],
 	["the fetched file could not be read", "retrieval.unreadable"],
 	["the saved file could not be read", "sounds.unreadable"],
+	["Openverse is busy (too many searches from this computer); try again in a minute", "sounds.openverseBusy"],
 	["Failed to load sounds", "sounds.loadFailed"],
 	["Failed to load saved sounds", "sounds.savedLoadFailed"],
 	["Failed to submit", "feedback.submitFailed"],
 	["No audio track found", "media.noAudioTrack"],
 	["No video track found in the file", "media.noVideoTrack"],
+	["The file has no video to convert", "media.convertNoVideo"],
+	["The conversion was cancelled", "media.convertCancelled"],
+	["The upload stopped before it finished. Check the connection, then import the file again.", "media.uploadStalled"],
+	["Converting this video needs FFmpeg, which was not found. Install it, restart the editor, then import the file again.", "media.convertNeedsFfmpeg"],
 	["This video's file format (AVI, FLV, WMV or MPG) is not supported; convert it to MP4", "media.videoContainerUnsupported"],
 	["Could not load image", "media.imageUnreadable"],
 	["The file does not have a finite audio duration", "media.invalidAudioDuration"],
 	["The track has missing packet data", "media.incompleteTrack"],
+	["This recording did not finish: the file has no index at its end, so its length and tracks cannot be read. Import a finished recording, or repair a copy with a recovery tool.", "media.unfinishedRecording"],
 	["This sound cannot be decoded here. Convert it to WAV, MP3, M4A or FLAC.", "media.undecodableAudio"],
 	["No video frames could be decoded", "media.noDecodedFrames"],
 	["The file does not have a finite video duration", "media.invalidVideoDuration"],
@@ -41,9 +47,21 @@ const messageKeys = new Map<string, StaticMessageKey>([
 	["The file type is not supported", "media.reasonUnsupportedType"],
 	["The 3D model file is incomplete or damaged", "media.modelDamaged"],
 	["This is not a glTF 2.0 model", "media.modelNotGltf2"],
+	["This FBX is older than FBX 7 (2011)", "media.modelOldFbx"],
 	["glTF resources must be embedded; use GLB or a self-contained glTF", "media.modelExternal"],
 	["The 3D model declares more geometry than can be drawn", "media.modelTooLarge"],
+	["This file is not a Lottie animation", "media.lottieNotLottie"],
+	["The Lottie animation could not be read", "media.lottieUnreadable"],
+	["The Lottie animation is larger than 64 MB", "media.lottieTooLarge"],
 	["Not enough browser storage for the file", "media.reasonStorageFull"],
+	["Could not process the file", "media.reasonProcessFailed"],
+	["Could not process video", "media.videoProcessFailed"],
+	["The file is not a GIF", "media.gifNotGif"],
+	["The GIF has no frames to convert", "media.gifNoFrames"],
+	["The GIF is missing frame timing", "media.gifNoTiming"],
+	// A request the editor's server refused (agent/origin): opened under another name, or from another site.
+	["This server only answers to requests addressed to this machine (localhost).", "server.notLocalhost"],
+	["Requests from other sites are refused.", "server.crossSite"],
 	["media could not be imported", "media.reasonNotImported"],
 	["Could not load text presets", "text.presetsLoadFailed"],
 	["Invalid preset list", "text.invalidPresetList"],
@@ -147,6 +165,12 @@ export function localizeErrorDetail(detail: string, t: ReturnType<typeof createT
 			? t("retrieval.toolMissingExample", { tool: match[1], setting: match[2], example: match[3] })
 			: t("retrieval.toolMissing", { tool: match[1], setting: match[2] });
 	}
+	if ((match = /^FFmpeg on this computer has no (.+) encoder\. Install an FFmpeg build that includes it, then import again\.$/.exec(detail))) {
+		return t("media.ffmpegNoEncoder", { encoder: match[1] });
+	}
+	if ((match = /^(FFmpeg|FFprobe) could not start on this computer \(exit code (-?\d+)\)\. Reinstall FFmpeg, or set (BOPENCUT_FFMPEG|BOPENCUT_FFPROBE) to a working copy\.$/.exec(detail))) {
+		return t("media.ffmpegCannotStart", { tool: match[1], code: match[2], setting: match[3] });
+	}
 	if ((match = /^(yt-dlp|ffmpeg) failed: (.+)$/.exec(detail))) {
 		return t("retrieval.toolFailed", { tool: match[1], detail: match[2] });
 	}
@@ -184,6 +208,36 @@ export function localizeErrorDetail(detail: string, t: ReturnType<typeof createT
 			? t("media.codecUnsupportedSafari", { codec })
 			: t("media.codecUnsupported", { codec });
 	}
+	if ((match = /^(.+) cannot be decoded in this browser\. Convert it to VP9 WebM with alpha to keep its transparency, or to H\.264 MP4 if it has none\.$/.exec(detail))) {
+		return t("media.codecUnsupportedAlpha", { codec: match[1] === "The video codec" ? t("media.videoCodec") : match[1] });
+	}
+	if ((match = /^The video could not be converted: ([\s\S]+)$/.exec(detail))) return t("media.convertFailed", { detail: match[1] });
+	if ((match = /^The video was not converted within (\d+(?:\.\d+)?) minutes$/.exec(detail))) return t("media.convertTimedOut", { minutes: match[1] });
+	if ((match = /^Videos larger than (\d+) MB are not converted$/.exec(detail))) return t("media.convertTooLarge", { size: match[1] });
+	if ((match = /^The converted video would be larger than (\d+) MB$/.exec(detail))) return t("media.convertOutputTooLarge", { size: match[1] });
+	// A full disk on the editor's server (convert-disk), for videos and GIFs alike.
+	if ((match = /^Not enough free disk space to convert this file: (\d+) MB needed, (\d+) MB free\. Free some space, then import again\.$/.exec(detail))) {
+		return t("media.convertNoSpace", { needed: match[1], free: match[2] });
+	}
+	if ((match = /^The disk filled up while the file was converted(?: \((\d+) MB free\))?\. Free some space, then import again\.$/.exec(detail))) {
+		return match[1] === undefined ? t("media.convertDiskFilledNoCount") : t("media.convertDiskFilled", { free: match[1] });
+	}
+	// A GIF export (export/gif-export-server).
+	if (detail === "The editor's server could not be reached to make the GIF") return t("export.gifServerUnreachable");
+	if (detail === "Not enough free disk space to make the GIF. Free some space, then export again.") return t("export.gifNoSpace");
+	if (detail === "The disk filled up while the GIF was made. Free some space, then export again.") return t("export.gifDiskFilled");
+	if (detail === "The video stopped arriving at the editor's server before the GIF was made. Export again.") return t("export.gifUploadStalled");
+	if ((match = /^Videos larger than (\d+) MB are not made into a GIF$/.exec(detail))) return t("export.gifSourceTooLarge", { size: match[1] });
+	if ((match = /^The GIF would be larger than (\d+) MB\. Choose a smaller width, a lower frame rate or a shorter timeline\.$/.exec(detail))) return t("export.gifTooLarge", { size: match[1] });
+	if ((match = /^The GIF was not made within (\d+(?:\.\d+)?) minutes$/.exec(detail))) return t("export.gifTimedOut", { minutes: match[1] });
+	if ((match = /^The GIF could not be made: ([\s\S]+)$/.exec(detail))) return t("export.gifFailed", { detail: match[1] });
+	if ((match = /^The GIF could not be made \((\d+)\)$/.exec(detail))) return t("export.gifFailed", { detail: `HTTP ${match[1]}` });
+	// The GIF route (gif-server), whose failures leave the GIF a still picture.
+	if ((match = /^GIFs larger than (\d+(?:\.\d+)?) MB are not converted$/.exec(detail))) return t("media.gifTooLarge", { size: match[1] });
+	if ((match = /^The GIF has too many pixels to convert \((\d+x\d+), (\d+) frames\)$/.exec(detail))) return t("media.gifTooManyPixels", { size: match[1], frames: match[2] });
+	if ((match = /^The GIF would become a video larger than (\d+) MB$/.exec(detail))) return t("media.gifOutputTooLarge", { size: match[1] });
+	if ((match = /^The GIF was not converted within (\d+(?:\.\d+)?) minutes$/.exec(detail))) return t("media.gifTimedOut", { minutes: match[1] });
+	if ((match = /^The GIF could not be converted: ([\s\S]+)$/.exec(detail))) return t("media.gifConvertFailed", { detail: match[1] });
 
 	if ((match = /^media no longer in the project: (.+); nothing was applied$/.exec(detail))) {
 		return t("agentToast.mediaGone", { ids: match[1] });

@@ -1,8 +1,10 @@
 import { promises as fs } from "node:fs";
-import os from "node:os";
 import path from "node:path";
+import {
+	convertScratch, convertSpaceProblem, defaultConvertScratchRoot, diskFilled, type FreeSpace, freeSpace, isDiskFull, recoverConvertScratch, removeFolder,
+} from "@/media/convert-disk";
 import { Cancelled } from "@/retrieval/jobs";
-import { defaultRunner, runTool, toolsFromEnv } from "@/retrieval/server";
+import { defaultRunner, runTool, toolsFromEnv, vp9Args } from "@/retrieval/server";
 import { RetrievalError, ToolNotFound } from "@/retrieval/server-errors";
 import { GIF_SOURCE_FPS_HEADER, GIF_VARIABLE_DELAY_HEADER } from "@/media/media-utils";
 
@@ -12,27 +14,80 @@ export const MAX_GIF_BYTES = 256 * 1024 * 1024;
 export const MAX_GIF_PIXELS = 4_000_000_000;
 /**
  * A converted video this large is refused: ffmpeg stops writing there, so a GIF that compresses badly
- * cannot fill the disk, and the answer (read into memory to send) stays bounded.
+ * cannot fill the disk.
  */
 export const MAX_GIF_OUTPUT_BYTES = 256 * 1024 * 1024;
-/** A conversion still running after this is stopped. */
+/** A conversion still running this long after its GIF arrived is stopped. */
 export const GIF_DEADLINE_MS = 10 * 60_000;
+/**
+ * An upload that sends nothing for this long is given up: the connection stalled. Generous, since the browser
+ * reads the file as it sends it, and a file a cloud drive streams in can pause that long while it is fetched.
+ */
+export const UPLOAD_IDLE_MS = 180_000;
+export const UPLOAD_STALLED = "The upload stopped before it finished. Check the connection, then import the file again.";
+
+/** An upload that stalled (see saveLimited): answered 408 with UPLOAD_STALLED. */
+export class UploadStalled extends Error {
+	constructor() {
+		super(UPLOAD_STALLED);
+	}
+}
+
+/** The file as a response body; `done` runs once it is sent or the reader stops. */
+export async function streamFile(file: string, done: () => Promise<void>): Promise<ReadableStream<Uint8Array>> {
+	const handle = await fs.open(file, "r");
+	let closed = false;
+	const close = async () => {
+		if (closed) return;
+		closed = true;
+		await handle.close().catch(() => {});
+		await done().catch(() => {});
+	};
+	return new ReadableStream<Uint8Array>({
+		async pull(controller) {
+			try {
+				const chunk = Buffer.alloc(1024 * 1024);
+				const { bytesRead } = await handle.read(chunk, 0, chunk.length, null);
+				if (!bytesRead) {
+					await close();
+					controller.close();
+					return;
+				}
+				controller.enqueue(new Uint8Array(chunk.buffer, chunk.byteOffset, bytesRead));
+			} catch (error) {
+				await close();
+				controller.error(error);
+			}
+		},
+		cancel: close,
+	});
+}
 
 function gcd(left: number, right: number): number {
 	while (right) [left, right] = [right, left % right];
 	return left;
 }
 
-/** Writes the request's body to `file`; false (and the read stopped) once it passes `max` bytes. */
-async function saveLimited({ request, file, max }: { request: Request; file: string; max: number }): Promise<boolean> {
+/**
+ * Writes the request's body to `file`; false (and the read stopped) once it passes `max` bytes. A body that
+ * sends nothing for `idleMs` throws UploadStalled, with the read stopped.
+ */
+export async function saveLimited({ request, file, max, idleMs = UPLOAD_IDLE_MS }: { request: Request; file: string; max: number; idleMs?: number }): Promise<boolean> {
 	if (Number(request.headers.get("content-length") ?? 0) > max) return false;
 	const handle = await fs.open(file, "wx");
 	try {
 		if (!request.body) return true;
 		const reader = request.body.getReader();
+		const read = () => new Promise<Awaited<ReturnType<typeof reader.read>>>((resolve, reject) => {
+			const idle = setTimeout(() => {
+				void reader.cancel().catch(() => {});
+				reject(new UploadStalled());
+			}, idleMs);
+			reader.read().then(resolve, reject).finally(() => clearTimeout(idle));
+		});
 		let size = 0;
 		for (;;) {
-			const { done, value } = await reader.read();
+			const { done, value } = await read();
 			if (done) return true;
 			size += value.byteLength;
 			if (size > max) {
@@ -62,16 +117,36 @@ async function gifScreen(file: string): Promise<{ width: number; height: number 
 /**
  * `POST /api/agent/gif`: an imported GIF as a looping video. The file and its decoded size are limited
  * before ffmpeg decodes anything, the converted video's size while it is written, and ffmpeg is stopped
- * when the tab cancels or the deadline passes.
+ * when the tab cancels or the deadline passes. A disk without room is said before the file is taken in,
+ * and a disk that fills while it converts is said as such (507), not as a bad GIF.
  */
-export async function handleGif(request: Request, { maxOutputBytes = MAX_GIF_OUTPUT_BYTES }: { maxOutputBytes?: number } = {}): Promise<Response> {
-	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "oc-gif-"));
-	const deadline = AbortSignal.timeout(GIF_DEADLINE_MS);
+export async function handleGif(request: Request, {
+	maxOutputBytes = MAX_GIF_OUTPUT_BYTES, deadlineMs = GIF_DEADLINE_MS, uploadIdleMs = UPLOAD_IDLE_MS,
+	scratchRoot = defaultConvertScratchRoot(), measure = freeSpace,
+}: {
+	maxOutputBytes?: number;
+	deadlineMs?: number;
+	uploadIdleMs?: number;
+	/** Where the conversion's files go while it runs (see convertScratch). */
+	scratchRoot?: string;
+	measure?: FreeSpace;
+} = {}): Promise<Response> {
+	const tooLarge = () => Response.json({ error: `GIFs larger than ${MAX_GIF_BYTES / 1024 / 1024} MB are not converted` }, { status: 413 });
+	const declared = Number(request.headers.get("content-length")) || 0;
+	if (declared > MAX_GIF_BYTES) return tooLarge();
+	await recoverConvertScratch(scratchRoot);
+	const short = await convertSpaceProblem({ size: declared, scratchRoot, measure });
+	if (short) return Response.json({ error: short }, { status: 507 });
+	let dir: string | undefined;
+	let deadline: AbortSignal | undefined;
+	let streaming = false;
 	try {
+		dir = await convertScratch("gif", scratchRoot);
+		const scratch = dir;
 		const input = path.join(dir, "in.gif");
-		if (!(await saveLimited({ request, file: input, max: MAX_GIF_BYTES }))) {
-			return Response.json({ error: `GIFs larger than ${MAX_GIF_BYTES / 1024 / 1024} MB are not converted` }, { status: 413 });
-		}
+		if (!(await saveLimited({ request, file: input, max: MAX_GIF_BYTES, idleMs: uploadIdleMs }))) return tooLarge();
+		// Counted from here: a slow upload leaves FFmpeg its whole time.
+		deadline = AbortSignal.timeout(deadlineMs);
 		const screen = await gifScreen(input);
 		if (!screen) return Response.json({ error: "The file is not a GIF" }, { status: 400 });
 		const { ffmpeg } = toolsFromEnv();
@@ -132,7 +207,7 @@ export async function handleGif(request: Request, { maxOutputBytes = MAX_GIF_OUT
 			}
 		}
 		const encoding = alpha
-			? ["-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-b:v", "0", "-crf", "18", "-deadline", "good", "-cpu-used", "4"]
+			? vp9Args("gif")
 			: ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-bf", "0", "-movflags", "+faststart"];
 		const output = path.join(dir, alpha ? "out.webm" : "out.mp4");
 		await run([
@@ -142,19 +217,32 @@ export async function handleGif(request: Request, { maxOutputBytes = MAX_GIF_OUT
 		if ((await fs.stat(output)).size >= maxOutputBytes) {
 			return Response.json({ error: `The GIF would become a video larger than ${Math.round(maxOutputBytes / 1024 / 1024)} MB` }, { status: 413 });
 		}
-		return new Response(new Uint8Array(await fs.readFile(output)), { headers });
+		// Sent as it is read, not held in memory; the folder goes once it is sent or the reader stops.
+		await fs.rm(input, { force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {});
+		const body = await streamFile(output, () => fs.rm(scratch, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).then(() => {}, () => {}));
+		streaming = true;
+		return new Response(body, { headers });
 	} catch (error) {
+		if (error instanceof UploadStalled) return Response.json({ error: error.message }, { status: 408 });
 		if (error instanceof Cancelled) {
-			if (deadline.aborted && !request.signal.aborted) {
-				return Response.json({ error: `The GIF was not converted within ${GIF_DEADLINE_MS / 60_000} minutes` }, { status: 504 });
+			if (deadline?.aborted && !request.signal.aborted) {
+				return Response.json({ error: `The GIF was not converted within ${Math.round(deadlineMs / 6_000) / 10} minutes` }, { status: 504 });
 			}
 			throw error;
+		}
+		// Checked before FFmpeg's failures: one that could not write its output is not the GIF's fault.
+		if (isDiskFull(error)) {
+			// The space told is the space there is once the part written is gone.
+			if (dir) await removeFolder(dir).catch(() => {});
+			return Response.json({ error: diskFilled((await measure(scratchRoot))?.free ?? null) }, { status: 507 });
 		}
 		// No FFmpeg is the setup's fault. FFmpeg failing on the file (a damaged GIF, a canvas it refuses) is the file's.
 		if (error instanceof ToolNotFound) return Response.json({ error: error.message }, { status: 503 });
 		if (error instanceof RetrievalError) return Response.json({ error: `The GIF could not be converted: ${error.message}` }, { status: 422 });
 		throw error;
 	} finally {
-		await fs.rm(dir, { recursive: true, force: true });
+		// A folder held by another program (a virus scan) is left behind rather than turning the answer into an
+		// error; the next conversion after this server is gone removes it (see convertScratch).
+		if (dir && !streaming) await fs.rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {});
 	}
 }

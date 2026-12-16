@@ -7,9 +7,11 @@ Part of the [bopcut agent guide](../../AGENT.md): `.env.local`, the workspace fo
 BOPENCUT_DATA=/path/to/data-folder      # Default: <repo>/workspace
 AGENT_WORKSPACE=/path/to/workspace      # Default: <repo>/workspace
 AGENT_FILES_ROOT=/path/to/asset-root    # Default: AGENT_WORKSPACE
-BOPENCUT_TTS="/path/to/tts-command"     # Optional, for `agent voice`
+BOPENCUT_TTS="/path/to/tts-command"     # Optional, for `agent voice` and Read aloud
 BOPENCUT_SEPARATE="/path/to/separate"   # Optional, for `agent separate` (voice isolation)
 BOPENCUT_CUTOUT="/path/to/cutout"       # Optional, for `agent cutout` (subject cutout)
+BOPENCUT_UPSCALE="/path/to/upscale"     # Optional, for `agent upscale` (upscaling)
+BOPENCUT_IMAGE_TO_3D="/path/to/model"   # Optional, for `agent image-to-3d` (3D models from a picture)
 GROQ_API_KEY=...                        # Optional, word timings for recorded takes (or BOPENCUT_GROQ_KEY_FILE)
 BOPENCUT_LIVE_SYNC=1                    # Experimental: tabs of one project show each other's changes live
 BOPENCUT_ALLOWED_HOSTS=studio.lan       # Optional: names besides localhost the server answers to

@@ -86,7 +86,7 @@ test("New project on that page makes one and opens it in place of the missing ad
 	await render(<EditorProvider projectId="gone"><p>editor</p></EditorProvider>);
 	await settle();
 	await act(async () => { button("New project").click(); });
-	expect(create).toHaveBeenCalledWith({ name: "Untitled Project" });
+	expect(create).toHaveBeenCalledWith({ name: "Untitled Project", autoNamed: true });
 	expect(replaced).toEqual(["/editor/fresh"]);
 });
 

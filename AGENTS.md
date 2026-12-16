@@ -8,7 +8,7 @@ What you can build with:
 
 - **Shared timeline:** voice-over, footage, captions, motion graphics and transitions as editable elements. Every change can be undone, and none overwrites the human's edits.
 - **Editable motion graphics:** icons, shapes, lines, arrows and paths with a draw effect, groups, and keyframes. Each part can be moved and resized in the preview.
-- **3D models** (GLB/glTF) that rotate and animate with keyframes.
+- **3D models** (GLB/glTF, VRM, FBX, OBJ, COLLADA, STL, PLY) that rotate and animate with keyframes.
 - **Eyes for you:** frame images at any time, so you check your work before reporting.
 - **Notes and preferences:** the human's timeline notes and `PREFERENCES.md` files.
 

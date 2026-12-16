@@ -5,7 +5,7 @@ import { isScalarChannel } from "@/animation/interpolation";
 import type { FrameRate } from "opencut-wasm";
 import type { SceneTracks, TScene, TimelineElement, TimelineTrack } from "@/timeline";
 import { isLockedElement } from "@/timeline/lock";
-import { transitionPartType, transitionPartsOf } from "@/timeline/transition-link";
+import { type TransitionExtras, transitionPartType, transitionPartsOf } from "@/timeline/transition-link";
 import { SLIDE_IN } from "@/timeline/transition-types";
 import { computeAgentDraft } from "./draft";
 import type { TransitionType } from "./draft-ops/transition";
@@ -99,7 +99,9 @@ export function withoutClipTransition({ tracks, elementId, canvas }: { tracks: S
 
 /**
  * The root scene's tracks with the transition into the clip `elementId` set to `type` (replacing one it
- * had), or the op's error. `duration` is in seconds.
+ * had), with the length it got and whether that is shorter than asked (the footage left, or the clip's
+ * own length), or the op's error. Lengths are in seconds. A mixed kind's `params` and a flash's or dip's
+ * `color` go to the op as given (the transition the clip had keeps its own when the caller passes them).
  */
 export function setClipTransition({
 	scenes,
@@ -108,9 +110,11 @@ export function setClipTransition({
 	type,
 	duration,
 	easing,
+	params,
+	color,
 	canvas,
 	fps,
-}: {
+}: TransitionExtras & {
 	scenes: TScene[];
 	sceneId: string;
 	elementId: string;
@@ -120,7 +124,7 @@ export function setClipTransition({
 	easing: TransitionEasing | [number, number, number, number];
 	canvas: { width: number; height: number };
 	fps: FrameRate;
-}): { tracks: SceneTracks } | { error: string } {
+}): { tracks: SceneTracks; duration: number; shortened: boolean } | { error: string } {
 	const scene = scenes.find(({ id }) => id === sceneId);
 	if (!scene) return { error: "scene not found" };
 	if (lockedTransitionParts({ tracks: scene.tracks, elementId }) > 0) return { error: LOCKED_TRANSITION_ERROR };
@@ -129,7 +133,7 @@ export function setClipTransition({
 	const outcome = computeAgentDraft({
 		scenes: start,
 		rootSceneId: sceneId,
-		ops: [{ op: "transition", match: { id: elementId }, type, duration, easing }],
+		ops: [{ op: "transition", match: { id: elementId }, type, duration, easing, ...(params && { params }), ...(color && { color }) }],
 		mediaFor: () => undefined,
 		canvas,
 		fps,
@@ -139,5 +143,5 @@ export function setClipTransition({
 	const result = outcome.results[0];
 	if (!outcome.applied || !result?.ok) return { error: typeof result?.error === "string" ? result.error : "the transition could not be added" };
 	const tracks = outcome.scenes.find(({ id }) => id === sceneId)?.tracks;
-	return tracks ? { tracks } : { error: "scene not found" };
+	return tracks ? { tracks, duration: Number(result.duration), shortened: result.shortened === true } : { error: "scene not found" };
 }

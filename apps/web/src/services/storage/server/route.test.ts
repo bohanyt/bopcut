@@ -3,13 +3,20 @@ import { spyOn } from "bun:test";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { GET, HEAD, PUT, POST, DELETE } from "../../../app/api/storage/[...slug]/route";
+import { GET, HEAD, PUT, POST, DELETE, PATCH } from "../../../app/api/storage/[...slug]/route";
 import { MediaThumbnailCache, mediaThumbnailReference } from "./media-thumbnails";
 import { KEEP_REMOVED_MEDIA_MS, SWEEP_REMOVED_MEDIA_MS, atomicWrite, purgeRemovedMedia, repairedThumbnailFile, resetRemovedMediaSweep, sweepRemovedMedia, withProjectLock } from "./files";
 import { StorageService } from "../service";
 import { RemovedMediaGone } from "../removed-media-gone";
 import { RemoteMediaFile, wholeMediaFile } from "@/media/media-file";
 import { addWakeTab } from "@/agent/wake-server";
+import { DiskAdapter, type ProjectSaveRevision } from "../disk-adapter";
+import type { SerializedProject } from "../types";
+import { projectFile, readStoredProject } from "./projects";
+import { fixture, t, text } from "@/timeline/__tests__/compound-fixtures";
+import type { TScene } from "@/timeline/types";
+import { scenesToStored } from "@/sync/stored-scenes";
+import { encodeSyncJson, type TimelineOp } from "@/sync/ops";
 
 let root: string;
 let previous: string | undefined;
@@ -189,6 +196,20 @@ describe("project adapter", () => {
 		}
 	});
 
+	test("a rename that clears the placeholder mark of a new project is still only a rename", async () => {
+		const id = "auto-named";
+		const heard: unknown[] = [];
+		const removeTab = addWakeTab(path.join(root, "no-workspace"), { projectId: id, wake: () => {}, send: (_event, data) => heard.push(data) });
+		try {
+			const stored = { metadata: { id, name: "New project", autoNamed: true }, currentSceneId: "main", scenes: [{ id: "main" }] };
+			const first = (await PUT(request(id, "PUT", { "if-match": "new" }, stored), ctx(id))).headers.get("etag")!;
+			const second = (await PUT(request(id, "PUT", { "if-match": first }, { ...stored, metadata: { id, name: "Trip" } }), ctx(id))).headers.get("etag")!;
+			expect(heard).toEqual([{ name: "Trip", was: "New project", revision: second, previous: first, nameOnly: true }]);
+		} finally {
+			removeTab();
+		}
+	});
+
 	test("rejects foreign origins and traversal IDs", async () => {
 		expect(
 			(
@@ -215,6 +236,98 @@ describe("project adapter", () => {
 		expect((await GET(own, ctx("valid"))).status).not.toBe(403);
 		const ipv6 = new Request("http://[::1]:3021/api/storage/projects/valid", { headers: { host: "[::1]:3021", origin: "http://[::1]:3021" } });
 		expect((await GET(ipv6, ctx("valid"))).status).not.toBe(403);
+	});
+});
+
+describe("a save as the page closes (#1456)", () => {
+	const settings = { fps: { numerator: 30, denominator: 1 }, canvasSize: { width: 1920, height: 1080 }, background: { type: "color", color: "#000000" } } as SerializedProject["settings"];
+	const project = (id: string, name: string, scenes: TScene[]): SerializedProject => ({
+		metadata: { id, name, duration: t(90), createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-02T00:00:00.000Z" },
+		scenes: scenesToStored(scenes), currentSceneId: "main", settings, version: 1,
+	});
+	/** A timeline with many captions: far more than a request that outlives the page may carry. */
+	const captioned = () => {
+		const scenes = fixture();
+		scenes[0].tracks.overlay[0].elements = Array.from({ length: 800 }, (_, i) => text(`caption-${i}`, i / 10, 0.1));
+		return scenes;
+	};
+	const stored = async (id: string) => JSON.parse(await fs.readFile(projectFile(id), "utf8")) as SerializedProject;
+	/** The page's requests, answered by the route. */
+	function serve() {
+		const sent: { method: string; keepalive: boolean; bytes: number }[] = [];
+		const spy = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url = new URL(String(input), "http://127.0.0.1:3021");
+			sent.push({ method: init?.method ?? "GET", keepalive: init?.keepalive === true, bytes: new TextEncoder().encode(typeof init?.body === "string" ? init.body : "").byteLength });
+			const slug = url.pathname.slice("/api/storage/".length).split("/").map(decodeURIComponent);
+			const { keepalive: _keepalive, ...rest } = init ?? {};
+			return GET(new Request(url, rest), { params: Promise.resolve({ slug }) });
+		}, { preconnect: fetch.preconnect }));
+		return { sent, restore: () => spy.mockRestore() };
+	}
+
+	test("a project too big to outlive the page sends only its changes, and is stored as the whole of it would be", async () => {
+		const { sent, restore } = serve();
+		try {
+			const adapter = new DiskAdapter();
+			const saveRevision: ProjectSaveRevision = { value: "new" };
+			await adapter.set({ key: "leave-big", value: project("leave-big", "Before", captioned()), saveRevision });
+			// The last edits: a clip moved, a caption deleted, one added, and the project renamed.
+			const scenes = captioned();
+			scenes[0].tracks.main.elements[0] = { ...scenes[0].tracks.main.elements[0], startTime: t(1) } as never;
+			scenes[0].tracks.overlay[0].elements = [...scenes[0].tracks.overlay[0].elements.filter((element) => element.id !== "caption-5"), text("late", 85, 1)] as never;
+			const after = project("leave-big", "After", scenes);
+			expect(JSON.stringify(after).length).toBeGreaterThan(64 * 1024);
+			await adapter.set({ key: "leave-big", value: after, saveRevision, keepalive: true });
+			expect(sent.map((request) => [request.method, request.keepalive])).toEqual([["PUT", false], ["PATCH", true]]);
+			expect(sent[1].bytes).toBeLessThan(4 * 1024);
+			// The same project saved whole, for comparison.
+			const whole = { ...after, metadata: { ...after.metadata, id: "leave-big-whole" } };
+			expect((await PUT(request("leave-big-whole", "PUT", { "if-match": "new" }, whole), ctx("leave-big-whole"))).status).toBe(200);
+			const [patched, put] = [await stored("leave-big"), await stored("leave-big-whole")];
+			expect({ ...patched, metadata: { ...patched.metadata, id: "" } }).toEqual({ ...put, metadata: { ...put.metadata, id: "" } });
+			// The revision it answered is the stored one: the next save goes on from it, again as its changes.
+			expect(saveRevision.value).toBe((await readStoredProject("leave-big"))!.revision);
+			await adapter.set({ key: "leave-big", value: project("leave-big", "Again", scenes), saveRevision, keepalive: true });
+			expect(sent.at(-1)).toMatchObject({ method: "PATCH", keepalive: true });
+			expect((await stored("leave-big")).metadata.name).toBe("Again");
+		} finally {
+			restore();
+		}
+	});
+
+	test("changes from another copy than the stored one are refused whole", async () => {
+		const id = "leave-refused";
+		const before = project(id, "Before", fixture());
+		const put = await PUT(request(id, "PUT", { "if-match": "new" }, before), ctx(id));
+		const revision = put.headers.get("etag")!;
+		const patch = (ifMatch: string, ops: TimelineOp[]) => PATCH(new Request(`http://127.0.0.1:3021/api/storage/projects/${id}`, {
+			method: "PATCH",
+			headers: { "content-type": "application/json", "if-match": ifMatch },
+			body: encodeSyncJson({ ops, project: { ...before, scenes: undefined, metadata: { ...before.metadata, name: "After" } } }),
+		}), ctx(id));
+		const move = (from: number, to: number): TimelineOp => ({ op: "element.set", sceneId: "main", trackId: "t-main", elementId: "bg", field: "startTime", from, to });
+		// Saved since: the revision moved.
+		const stale = await patch("older", [move(0, t(1))]);
+		expect([stale.status, stale.headers.get("etag"), stale.headers.get("x-patch-conflict")]).toEqual([409, revision, null]);
+		// The same revision, but a change whose old value is not the stored one: nothing of it is written.
+		const misfit = await patch(revision, [move(t(1), t(2)), { op: "element.set", sceneId: "main", trackId: "t-main", elementId: "bg", field: "name", from: "bg", to: "Kept?" }]);
+		expect([misfit.status, misfit.headers.get("x-patch-conflict")]).toEqual([409, "1"]);
+		expect((await readStoredProject(id))!.revision).toBe(revision);
+		// A kind of op the server does not know is refused, not passed over.
+		const unknown = await patch(revision, [{ op: "element.nudge", sceneId: "main" } as never]);
+		expect(unknown.status).toBe(400);
+		// Another project's id in the body is refused.
+		const other = await PATCH(new Request(`http://127.0.0.1:3021/api/storage/projects/${id}`, {
+			method: "PATCH", headers: { "if-match": revision }, body: encodeSyncJson({ ops: [], project: { metadata: { id: "else" } } }),
+		}), ctx(id));
+		expect(other.status).toBe(400);
+		const fits = await patch(revision, [move(0, t(1))]);
+		expect(fits.status).toBe(200);
+		expect((await stored(id)).metadata.name).toBe("After");
+		// Deleted meanwhile: refused as a PUT based on a copy is, with no revision to go on from.
+		expect((await DELETE(request(id, "DELETE"), ctx(id))).status).toBe(200);
+		const gone = await patch(fits.headers.get("etag")!, [move(t(1), t(2))]);
+		expect([gone.status, gone.headers.get("etag")]).toEqual([409, null]);
 	});
 });
 
@@ -1076,10 +1189,11 @@ describe("media waveforms", () => {
 		await fs.utimes(path.join(dir, "_removed", "m.json"), dayAgo, dayAgo);
 		resetRemovedMediaSweep();
 		expect((await call("/api/storage/projects")).ok).toBe(true);
-		// Not waited for by the list.
+		// Not waited for by the list: the sweep deletes the kept file, then its record.
 		const deadline = Date.now() + 2000;
-		while (await fs.stat(path.join(dir, "m.mp4")).catch(() => null)) {
-			if (Date.now() > deadline) throw new Error("the sweep did not delete the kept file");
+		const swept = async () => !(await fs.stat(path.join(dir, "m.mp4")).catch(() => null)) && (await fs.readdir(path.join(dir, "_removed"))).length === 0;
+		while (!(await swept())) {
+			if (Date.now() > deadline) throw new Error("the sweep did not delete the kept file and its record");
 			await new Promise((resolve) => setTimeout(resolve, 5));
 		}
 		expect(await fs.readdir(path.join(dir, "_removed"))).toEqual([]);

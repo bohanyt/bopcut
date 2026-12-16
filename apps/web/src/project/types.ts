@@ -28,6 +28,8 @@ export interface TProjectMetadata {
 	name: string;
 	/** Unset on projects made before modes, and when the person leaves it open. */
 	mode?: ProjectMode;
+	/** Still has the name it was given when made: its first media names it (#1736). A rename clears it. */
+	autoNamed?: true;
 	thumbnail?: string;
 	duration: MediaTime;
 	createdAt: Date;
@@ -40,6 +42,11 @@ export interface TProjectSettings {
 	canvasSizeMode?: "preset" | "custom";
 	lastCustomCanvasSize?: TCanvasSize | null;
 	originalCanvasSize?: TCanvasSize | null;
+	/**
+	 * The person (or a bundle) picked the project's frame. The first clip on an empty timeline then keeps
+	 * it instead of sizing the canvas to itself (commands/timeline/element/insert-element.ts).
+	 */
+	canvasSizeChosen?: boolean;
 	background: TBackground;
 }
 

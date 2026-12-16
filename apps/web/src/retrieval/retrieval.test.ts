@@ -2,12 +2,14 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { type Probe, type Runner, downloadArgs, encoderArgs, fetchFrame, fetchSection, formatSelector, handleRetrieve, splitCommand, toolsFromEnv } from "./server";
+import { type Probe, type Runner, downloadArgs, encoderArgs, fetchFrame, fetchProgressReader, fetchSection, formatSelector, handleRetrieve, splitCommand, toolsFromEnv, vp9Args } from "./server";
+import { type FetchProgress, handleConvertProgress } from "@/media/convert-progress";
 import { formatTime, linkAt, normalizeFrameRequest, normalizeSectionRequest, parseTime, timeFromUrl } from "./time";
 import { assertPublicUrl, fetchPublic, isPrivateAddress, pinnedFetch, publicLookup } from "./net";
 import http from "node:http";
 import type { lookup } from "node:dns/promises";
-import { commandFromSetting, isPlaylistOnly } from "./server";
+import { commandFromSetting, isPlaylistOnly, runTool } from "./server";
+import { RetrievalError, ToolCannotRun } from "./server-errors";
 
 /** Tests below fetch nothing real; skip the DNS check for their example links. */
 const LAN = { BOPENCUT_ALLOW_PRIVATE_URLS: "1" };
@@ -93,10 +95,56 @@ describe("tools", () => {
 		expect(toolsFromEnv({})).toMatchObject({ ytdlp: ["yt-dlp"], ffmpeg: ["ffmpeg"], videoEncoder: "libx264", defaultHeight: 1080, maxSectionSeconds: 1800 });
 		expect(splitCommand("a 'b c' d")).toEqual(["a", "b c", "d"]);
 	});
+	test("an FFmpeg that cannot start or lacks an encoder is the setup's fault; its complaints about a file are not (#1607)", async () => {
+		const failing = (stderr: string, exitCode: number | null = 1): Runner => async () => {
+			throw Object.assign(new Error(`tool exited with code ${exitCode}`), { stderr, exitCode });
+		};
+		const caught = (runner: Runner, label = "ffmpeg") => runTool(runner, ["ffmpeg"], ["-i", "in"], label).then(() => null, (error: unknown) => error as Error);
+		// A missing DLL: the copy exits at once without a word.
+		const noStart = await caught(failing("", 3221225781));
+		expect([noStart instanceof ToolCannotRun, noStart?.message]).toEqual([true, "FFmpeg could not start on this computer (exit code 3221225781). Reinstall FFmpeg, or set BOPENCUT_FFMPEG to a working copy."]);
+		// Linux: the loader says why, with the exit code a missing program gets.
+		const probe = await caught(failing("ffprobe: error while loading shared libraries: libavdevice.so.61: cannot open shared object file", 127), "ffprobe");
+		expect([probe instanceof ToolCannotRun, probe?.message]).toEqual([true, "FFprobe could not start on this computer (exit code 127). Reinstall FFmpeg, or set BOPENCUT_FFPROBE to a working copy."]);
+		const noVp9 = await caught(failing("Unknown encoder 'libvpx-vp9'\n"));
+		expect([noVp9 instanceof ToolCannotRun, noVp9?.message]).toEqual([true, "FFmpeg on this computer has no VP9 (libvpx-vp9) encoder. Install an FFmpeg build that includes it, then import again."]);
+		const other = await caught(failing("Unknown encoder 'h264_nvenc'"));
+		expect(other?.message).toBe("FFmpeg on this computer has no h264_nvenc encoder. Install an FFmpeg build that includes it, then import again.");
+		// FFmpeg's word about the input stays a failure with that file.
+		const damaged = await caught(failing("in: Invalid data found when processing input"));
+		expect([damaged instanceof RetrievalError, damaged instanceof ToolCannotRun, damaged?.message]).toEqual([true, false, "ffmpeg failed: in: Invalid data found when processing input"]);
+		// Killed or crashed while it ran (the supervisor gives a killed tool exit code 1; a crash on Windows is
+		// 0xC0000005): silent too, but not a broken setup. Nor is another tool's silent exit.
+		for (const exitCode of [1, 137, 3221225477, null]) {
+			const stopped = await caught(failing("", exitCode));
+			expect([stopped instanceof ToolCannotRun, stopped?.message]).toEqual([false, `ffmpeg failed: tool exited with code ${exitCode}`]);
+		}
+		expect((await caught(failing("", 3221225781), "yt-dlp")) instanceof ToolCannotRun).toBe(false);
+		// A missing program is still "not found".
+		const missing = await caught(async () => { throw Object.assign(new Error("tool exited with code 127"), { stderr: "", exitCode: 127, code: "ENOENT" }); });
+		expect([missing instanceof ToolCannotRun, missing?.message]).toEqual([false, "ffmpeg was not found. Install it or set BOPENCUT_FFMPEG."]);
+	});
 	test("encoder settings", () => {
 		expect(encoderArgs("libx264")).toContain("-crf");
 		expect(encoderArgs("h264_nvenc")).toEqual(["-c:v", "h264_nvenc", "-preset", "p5", "-cq", "21"]);
 		expect(encoderArgs("h264_qsv")).toEqual(["-c:v", "h264_qsv", "-b:v", "12M"]);
+	});
+	test("VP9 settings thread by rows and tiles for every purpose, and BOPENCUT_VP9_CPU_USED sets the speed (#1611)", () => {
+		const at = (args: string[], flag: string) => args[args.indexOf(flag) + 1];
+		for (const purpose of ["import", "gif", "cutout"] as const) {
+			const args = vp9Args(purpose, { env: {} });
+			expect(args.join(" ")).toContain("-row-mt 1 -tile-columns 2");
+			expect(at(args, "-c:v")).toBe("libvpx-vp9");
+			expect(at(args, "-pix_fmt")).toBe("yuva420p");
+			expect(at(vp9Args(purpose, { alpha: false, env: {} }), "-pix_fmt")).toBe("yuv420p");
+		}
+		expect([at(vp9Args("import", { env: {} }), "-deadline"), at(vp9Args("import", { env: {} }), "-cpu-used")]).toEqual(["realtime", "8"]);
+		expect(at(vp9Args("gif", { env: {} }), "-crf")).toBe("18");
+		expect(at(vp9Args("cutout", { env: { BOPENCUT_VP9_CPU_USED: " 2 " } }), "-cpu-used")).toBe("2");
+		expect(at(vp9Args("gif", { env: { BOPENCUT_VP9_CPU_USED: "0" } }), "-cpu-used")).toBe("0");
+		for (const ignored of ["", "9", "-1", "2.5", "fast"]) {
+			expect(at(vp9Args("gif", { env: { BOPENCUT_VP9_CPU_USED: ignored } }), "-cpu-used")).toBe("4");
+		}
 	});
 });
 
@@ -112,13 +160,14 @@ describe("yt-dlp arguments", () => {
 		expect(downloadArgs({ url, start: 10, end: 30.5, height: 1080, tools, output })).toEqual([
 			...common, "--cookies-from-browser", "firefox", "--ffmpeg-location", "/opt/ffmpeg/bin/ffmpeg",
 			"-f", videoFormat, "--download-sections", "*10.000-30.500", "--force-keyframes-at-cuts",
-			"--downloader-args", "ffmpeg_o:-c:v h264_nvenc -preset p5 -cq 21 -pix_fmt yuv420p -c:a aac -b:a 192k -f mp4",
+			"--downloader-args", "ffmpeg_o:-c:v h264_nvenc -preset p5 -cq 21 -pix_fmt yuv420p -c:a aac -b:a 192k -f mp4 -progress pipe:2 -nostats",
 			"--merge-output-format", "mp4", ...target,
 		]);
 	});
 	test("audio keeps the existing section download and m4a extraction arguments", () => {
 		expect(downloadArgs({ url, start: 1, end: 2, height: 1080, audioOnly: true, tools: { ...tools, ffmpeg: ["ffmpeg"], cookiesFromBrowser: undefined }, output })).toEqual([
-			...common, "-f", "ba[ext=m4a]/ba/b", "--download-sections", "*1.000-2.000", "-x", "--audio-format", "m4a", ...target,
+			...common, "-f", "ba[ext=m4a]/ba/b", "--download-sections", "*1.000-2.000", "-x", "--audio-format", "m4a",
+			"--downloader-args", "ffmpeg_o:-progress pipe:2 -nostats", ...target,
 		]);
 	});
 });
@@ -244,15 +293,86 @@ describe("fetching", () => {
 			// yt-dlp writes into the job scratch named by -o; a failed download leaves a part file there.
 			partial = path.join(path.dirname(args[args.indexOf("-o") + 1]), "section.mp4.part");
 			await fs.writeFile(partial, "half");
-			throw Object.assign(new Error("exit 1"), { stderr: "size=  1KiB time=00:00:01\nERROR: Server returned 403 Forbidden" });
+			// FFmpeg's progress comes on stderr too, also after the error.
+			const progress = "frame=30\nbitrate= 883.3kbits/s\ntotal_size=662500\nout_time_us=1000000\nprogress=continue\n";
+			throw Object.assign(new Error("exit 1"), { stderr: `size=  1KiB time=00:00:01\n${progress}ERROR: Server returned 403 Forbidden\n${progress}progress=end` });
 		};
 		const r2 = await handleRetrieve({ kind: "section", url: "https://example.com/v", start: 0, end: 5 }, { filesRoot: root, tools, env: LAN, runner: failing });
 		expect(r2.status).toBe(502);
-		expect(JSON.stringify(r2.body)).toContain("403");
-		expect(JSON.stringify(r2.body)).not.toContain("size=");
+		expect(r2.body).toEqual({ error: "yt-dlp failed: ERROR: Server returned 403 Forbidden" });
+		// Nothing but progress: the run's own message says why.
+		const stopped: Runner = async () => { throw Object.assign(new Error("tool exited with code 1"), { stderr: "out_time_us=1000000\nprogress=continue\n" }); };
+		const r3 = await handleRetrieve({ kind: "section", url: "https://example.com/v2", start: 0, end: 5 }, { filesRoot: root, tools, env: LAN, runner: stopped });
+		expect(r3.body).toEqual({ error: "yt-dlp failed: tool exited with code 1" });
 		expect(path.relative(path.join(root, "retrieved", ".retrieval-jobs"), partial)).not.toMatch(/^\.\./);
 		await expect(fs.access(partial)).rejects.toMatchObject({ code: "ENOENT" });
 		expect((await fs.readdir(path.join(root, "retrieved", ".retrieval-jobs"))).length).toBe(0);
+	});
+
+	test("a section's fetch reports how far FFmpeg got to whoever listens, then done; a cached one only done", async () => {
+		const reporting: Runner = async (command, args, signal, filesRoot, output) => {
+			// FFmpeg's reports, in pieces that split a line: 5 s of a 20 s section, then all of it.
+			for (const piece of ["frame=1\nout_time_us=N/A\ntotal_size=48\nprogress=continue\nout_ti", "me_us=5000000\ntotal_size=1048576\nprogress=continue\n", "out_time_us=20000000\nprogress=end\n"]) {
+				output?.onStderr?.(piece);
+			}
+			return runner(command, args, signal, filesRoot);
+		};
+		const listen = (id: string) => {
+			const response = handleConvertProgress(new Request(`http://localhost/api/agent/retrieve?progress=${id}`), { pingMs: 60_000 });
+			return new Response(response.body).text().then((text) => [...text.matchAll(/event: (\w+)\ndata: (.*)\n\n/g)].map(([, name, data]) => [name, JSON.parse(data)]));
+		};
+		const request = { kind: "section", url: "https://www.youtube.com/watch?v=abc", start: 754, end: 774 };
+		const events = listen("fetch-progress-1");
+		expect((await handleRetrieve(request, { filesRoot: root, tools, env: LAN, runner: reporting, progressId: "fetch-progress-1" })).status).toBe(200);
+		expect(await events).toEqual([
+			["progress", { stage: "fetching", fraction: null, secondsLeft: null, bytes: 48 }],
+			// Changes closer than half a second are sent as the last one.
+			["progress", { stage: "fetching", fraction: 1, secondsLeft: null, bytes: null }],
+			["done", {}],
+		]);
+		const cached = listen("fetch-progress-2");
+		expect((await handleRetrieve(request, { filesRoot: root, tools, env: LAN, runner: reporting, progressId: "fetch-progress-2" })).status).toBe(200);
+		expect(await cached).toEqual([["done", {}]]);
+	});
+
+	test("a request that joins a fetch already running hears its progress, also once the first one is cancelled", async () => {
+		let release = () => {};
+		const gate = new Promise<void>((resolve) => { release = resolve; });
+		const slow: Runner = async (command, args, signal, filesRoot, output) => {
+			await gate;
+			output?.onStderr?.("out_time_us=10000000\nprogress=continue\n");
+			return runner(command, args, signal, filesRoot);
+		};
+		const request = { url: "https://www.youtube.com/watch?v=abc", start: 754, end: 774 };
+		const first: FetchProgress[] = [], second: FetchProgress[] = [];
+		const cancel = new AbortController();
+		const started = fetchSection(request, { filesRoot: root, tools, env: LAN, runner: slow, signal: cancel.signal, onFetchProgress: (p) => first.push(p) });
+		const joined = fetchSection(request, { filesRoot: root, tools, env: LAN, runner: slow, onFetchProgress: (p) => second.push(p) });
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		cancel.abort();
+		await expect(started).rejects.toThrow();
+		release();
+		expect((await joined).cached).toBe(false);
+		expect(first).toEqual([]);
+		expect(second).toEqual([{ stage: "fetching", fraction: 0.5, secondsLeft: null, bytes: null }]);
+	});
+
+	test("FFmpeg's reports become the share of the section written, the time left at the pace since the first one, and the bytes", () => {
+		let clock = 0;
+		const seen: FetchProgress[] = [];
+		const read = fetchProgressReader(100, (progress) => seen.push(progress), () => clock);
+		read("out_time_us=N/A\ntotal_size=0\nprogress=continue\n");
+		read("out_time_us=0\ntotal_size=1000\nprogress=continue\n");
+		clock = 10_000;
+		read("out_time_ms=25000000\ntotal_size=2000\nprogress=continue\n");
+		// A section longer than the video: the share stops at all of it.
+		read("out_time_us=150000000\nprogress=end\n");
+		expect(seen).toEqual([
+			{ stage: "fetching", fraction: null, secondsLeft: null, bytes: 0 },
+			{ stage: "fetching", fraction: 0, secondsLeft: null, bytes: 1000 },
+			{ stage: "fetching", fraction: 0.25, secondsLeft: 30, bytes: 2000 },
+			{ stage: "fetching", fraction: 1, secondsLeft: null, bytes: null },
+		]);
 	});
 
 	test("bad requests are 400 and run nothing", async () => {

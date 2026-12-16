@@ -41,9 +41,13 @@ import {
 	type ResolvedGraphicNodeState,
 } from "./nodes/graphic-node";
 import { Model3dNode } from "./nodes/model3d-node";
+import { LottieNode } from "./nodes/lottie-node";
+import { loadLottieTools } from "@/lottie/lottie-tools";
+import { LOTTIE_MAX_RENDER_SIZE, lottieRenderSize } from "@/lottie/lottie-file";
 import { CompoundNode } from "./nodes/compound-node";
 import { fileRenderSize, loadModelTools } from "@/model3d/graphics";
 import { modelParamsAt } from "@/model3d/params-at-time";
+import { modelSourceSeconds } from "@/model3d/animation-time";
 import { resolveAnimationPathValueAtTime, resolveGraphicParamsAtTime } from "@/animation";
 import { ImageNode, loadImageSource } from "./nodes/image-node";
 import { getRendererLimits } from "./renderer-device";
@@ -51,6 +55,7 @@ import { StickerNode, loadStickerSource } from "./nodes/sticker-node";
 import { TextNode, type ResolvedTextNodeState } from "./nodes/text-node";
 import { VideoNode } from "./nodes/video-node";
 import { isOffTime } from "./nodes/timed";
+import { resolveMixProgress } from "./transition-mix";
 import type {
 	ResolvedVisualNodeState,
 	ResolvedVisualSourceNodeState,
@@ -151,6 +156,8 @@ async function resolveNode({
 		node.resolved = await resolveVideoNode({ node, context });
 	} else if (node instanceof Model3dNode) {
 		node.resolved = await resolveModel3dNode({ node, context });
+	} else if (node instanceof LottieNode) {
+		node.resolved = await resolveLottieNode({ node, context });
 	} else if (node instanceof ImageNode) {
 		node.resolved = await resolveImageNode({ node, context });
 	} else if (node instanceof StickerNode) {
@@ -164,6 +171,7 @@ async function resolveNode({
 	} else if (node instanceof EffectLayerNode) {
 		node.resolved = resolveEffectLayerNode({ node, context });
 	}
+	resolveMixProgress(node, context.time, context.renderer.fps);
 
 	const pending: Promise<void>[] = [];
 	for (const child of node.children) {
@@ -474,7 +482,9 @@ async function resolveModel3dNode({ node, context }: { node: Model3dNode; contex
 	const { renderModel3d } = await waitWithAbort(loadModelTools(), context.signal);
 	const source = await waitWithAbort(
 		renderModel3d({
-			id: node.params.mediaId, file: node.params.file, params, width, height, time: visualState.localTime / TICKS_PER_SECOND, signal: context.signal,
+			id: node.params.mediaId, file: node.params.file, params, width, height, signal: context.signal,
+			// The file's animation goes on through a split, as a video's frames do.
+			time: modelSourceSeconds(visualState.localTime, node.params.trimStart),
 			// Rendered pixels per canvas pixel: a file placement covers the canvas, a fitted square its shorter side.
 			pixelScale: node.params.params.modelPlacement === "file"
 				? width / Math.max(1, context.renderer.width)
@@ -482,6 +492,34 @@ async function resolveModel3dNode({ node, context }: { node: Model3dNode; contex
 		}),
 		context.signal,
 	);
+	return { ...visualState, source, sourceWidth: width, sourceHeight: height };
+}
+
+/**
+ * A Lottie clip's frame for this time. The animation starts with the clip (a split's later part goes
+ * on where the first stopped) and plays again from its start when the clip is longer. It is drawn at the
+ * size it is shown, larger where the clip is scaled up, so its shapes stay sharp.
+ */
+async function resolveLottieNode({ node, context }: { node: LottieNode; context: ResolveContext }): Promise<ResolvedVisualSourceNodeState | null> {
+	const placement = resolveVisualPlacement(node.params, context);
+	if (!placement) return null;
+	const deviceLimit = getRendererLimits().maxTextureDimension;
+	const { width, height } = lottieRenderSize({
+		width: node.params.width, height: node.params.height,
+		canvasWidth: context.renderer.width, canvasHeight: context.renderer.height,
+		renderScale: context.renderer.renderScale,
+		scale: Math.max(Math.abs(placement.transform.scaleX), Math.abs(placement.transform.scaleY)),
+		maxSize: Math.min(LOTTIE_MAX_RENDER_SIZE, deviceLimit ?? LOTTIE_MAX_RENDER_SIZE),
+	});
+	const visualState = resolveVisualState({ params: node.params, context, sourceWidth: width, sourceHeight: height, placement });
+	if (!visualState) return null;
+	const { mediaId, file, trimStart } = node.params;
+	const seconds = (visualState.localTime + trimStart) / TICKS_PER_SECOND;
+	// The player code is loaded first, as for 3D models: a chunk that fails to load is not the file's fault.
+	const { renderLottieFrame } = await waitWithAbort(loadLottieTools(), context.signal);
+	const source = await readMediaSource(mediaId, context, () =>
+		renderLottieFrame({ id: mediaId, file, width, height, seconds, signal: context.signal }));
+	if (!source) return null;
 	return { ...visualState, source, sourceWidth: width, sourceHeight: height };
 }
 
@@ -570,6 +608,7 @@ function resolveGraphicNode({
 			element: node.params,
 			localTime: visualState.localTime,
 		}),
+		duration: node.params.duration,
 	};
 }
 
@@ -649,6 +688,7 @@ function resolveTextNode({
 			localTime,
 			ctx: getTextMeasurementContext(),
 			presetTyped: preset.typed,
+			presetLetters: preset.letters,
 		}),
 	};
 }

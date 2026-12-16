@@ -1,6 +1,7 @@
 import { parseArgs as parse } from "node:util";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import type { DenoiseChoice } from "../src/agent/denoise";
 import type { DraftThresholds } from "../src/agent/draft-check";
 import type { PictureOptions } from "../src/agent/draft-check-pictures";
 import { parseExportRequest } from "../src/agent/export";
@@ -14,12 +15,23 @@ import { isHttpUrl, parseTime } from "../src/retrieval/time";
 import { joinNegativeValues } from "./cli-args";
 import { loadEnvLocal } from "./retrieval-cli";
 
-const commands = ["status", "selection", "notes", "export", "frames", "transcript", "transcript-view", "narration-plan", "view", "review", "draft-check", "scorecard", "voice", "separate", "cutout", "candidates", "find-media", "silence-plan", "beats", "clean-takes", "read-timeline", "apply-ops", "read-changes", "mixes", "assemble", "import", "packs"] as const;
+const commands = ["status", "selection", "notes", "export", "frames", "transcript", "transcript-view", "narration-plan", "view", "review", "draft-check", "scorecard", "voice", "separate", "denoise", "cutout", "upscale", "remove-area", "image-to-3d", "convert-video", "join-recording", "candidates", "find-media", "silence-plan", "beats", "clean-takes", "read-timeline", "apply-ops", "read-changes", "mixes", "assemble", "import", "packs"] as const;
 type Command = typeof commands[number];
 const usage = `Use: bun run agent <${commands.join("|")}> [--project-id ID] [--timeout SECONDS]`;
 const transcriptUsage = "Use: bun run agent transcript <url> [--lang CODE] [--range START-END] [--timeout S] [--project-id ID]";
 
 /** No command, `--help` or `-h` anywhere, or `help` as the command: the usage is the answer, not an error. */
+/** The GIF options of `export --format gif`: only the flags given (the others are the defaults). */
+function gifFlags(values: Record<string, unknown>): Record<string, unknown> | undefined {
+	const gif = {
+		...(typeof values["gif-width"] === "string" && { width: Number(values["gif-width"]) }),
+		...(typeof values["gif-fps"] === "string" && { fps: Number(values["gif-fps"]) }),
+		...(typeof values["gif-colors"] === "string" && { colors: values["gif-colors"] }),
+		...(values["gif-once"] === true && { loop: false }),
+	};
+	return Object.keys(gif).length ? gif : undefined;
+}
+
 export function helpText(args: string[]): string | null {
 	if (args.length > 0 && args[0] !== "help" && !args.some((arg) => arg === "--help" || arg === "-h")) return null;
 	return `${args[0] === "transcript" ? transcriptUsage : usage}\n`;
@@ -41,9 +53,15 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 		options: {
 			"project-id": { type: "string" }, timeout: { type: "string" },
 			...(transcript && { lang: { type: "string" }, range: { type: "string" } }),
-			...(!transcript && command !== "draft-check" && command !== "scorecard" && command !== "voice" && command !== "separate" && command !== "cutout" && command !== "candidates" && command !== "find-media" && { url: { type: "string" } }),
+			...(!transcript && command !== "draft-check" && command !== "scorecard" && command !== "voice" && command !== "separate" && command !== "denoise" && command !== "cutout" && command !== "upscale" && command !== "remove-area" && command !== "image-to-3d" && command !== "convert-video" && command !== "join-recording" && command !== "candidates" && command !== "find-media" && { url: { type: "string" } }),
 			...(command === "voice" && { name: { type: "string" }, text: { type: "string" }, "text-file": { type: "string" }, replace: { type: "boolean" } }),
-			...((command === "separate" || command === "cutout") && { name: { type: "string" }, file: { type: "string" }, media: { type: "string" }, start: { type: "string" }, end: { type: "string" }, replace: { type: "boolean" } }),
+			...((command === "separate" || command === "denoise" || command === "cutout" || command === "upscale" || command === "remove-area") && { name: { type: "string" }, file: { type: "string" }, media: { type: "string" }, start: { type: "string" }, end: { type: "string" }, replace: { type: "boolean" } }),
+			...(command === "denoise" && { strength: { type: "string" }, "noise-start": { type: "string" }, "noise-end": { type: "string" } }),
+			...(command === "upscale" && { scale: { type: "string" } }),
+			...(command === "remove-area" && { area: { type: "string" }, fill: { type: "string" } }),
+			...(command === "image-to-3d" && { name: { type: "string" }, file: { type: "string" }, media: { type: "string" }, at: { type: "string" }, replace: { type: "boolean" } }),
+			...(command === "convert-video" && { file: { type: "string" }, replace: { type: "boolean" } }),
+			...(command === "join-recording" && { folder: { type: "string" }, file: { type: "string", multiple: true }, "in-order": { type: "boolean" }, plan: { type: "boolean" }, replace: { type: "boolean" } }),
 			...(command === "candidates" && { propose: { type: "string" } }),
 			...(command === "find-media" && { query: { type: "string" }, type: { type: "string" }, folder: { type: "string" }, limit: { type: "string" } }),
 			...(command === "assemble" && { script: { type: "string" }, plan: { type: "string" }, voices: { type: "string" }, gap: { type: "string" },
@@ -74,11 +92,13 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			...(command === "narration-plan" && { clip: { type: "string" }, "new-media": { type: "string" },
 				json: { type: "boolean" }, from: { type: "string" }, to: { type: "string" }, all: { type: "boolean" } }),
 			...(command === "export" && { name: { type: "string" }, format: { type: "string" }, quality: { type: "string" }, fps: { type: "string" },
-				size: { type: "string" }, bitrate: { type: "string" }, loudness: { type: "string" }, preview: { type: "boolean" }, "no-audio": { type: "boolean" }, "scene-id": { type: "string" } }),
+				size: { type: "string" }, bitrate: { type: "string" }, loudness: { type: "string" }, preview: { type: "boolean" }, "no-audio": { type: "boolean" }, "scene-id": { type: "string" },
+				"gif-width": { type: "string" }, "gif-fps": { type: "string" }, "gif-colors": { type: "string" }, "gif-once": { type: "boolean" } }),
 			...(command === "frames" && { times: { type: "string" }, width: { type: "string" }, element: { type: "string", multiple: true }, elements: { type: "string" }, note: { type: "string" }, "scene-id": { type: "string" } }),
 		},
 	});
-	const seconds = Number(values.timeout ?? (command === "import" || command === "separate" || command === "cutout" ? 1800 : render || command === "voice" ? 600 : command === "review" ? 180 : command === "silence-plan" || command === "beats" ? 120 : command === "draft-check" && (values.pictures === true || values["close-gaps"] === true) ? 55 :
+	// A conversion stops itself after BOPENCUT_CONVERT_MAX_MINUTES of encoding, counted once it has its turn.
+	const seconds = Number(values.timeout ?? (command === "convert-video" || command === "join-recording" ? 86400 : command === "upscale" || command === "remove-area" ? 3600 : command === "import" || command === "separate" || command === "denoise" || command === "cutout" || command === "image-to-3d" ? 1800 : render || command === "voice" ? 600 : command === "review" ? 180 : command === "silence-plan" || command === "beats" ? 120 : command === "draft-check" && (values.pictures === true || values["close-gaps"] === true) ? 55 :
 		command === "scorecard" && values.pictures === true ? 300 : 30));
 	if (!Number.isFinite(seconds) || seconds < 0.001 || seconds > 86400) throw new Error("Set --timeout to a positive number of seconds, up to 86400.");
 	if (render && !values.file && seconds < minRenderSeconds) throw new Error(`Set --timeout to at least ${minRenderSeconds} seconds for a render.`);
@@ -104,17 +124,61 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 		}
 		return { command: "voice" as const, input: { name: values.name, text, textFile, replace: values.replace === true }, timeoutMs };
 	}
-	if (command === "separate" || command === "cutout") {
+	if (command === "image-to-3d") {
 		const file = typeof values.file === "string" ? values.file : undefined;
 		const media = typeof values.media === "string" ? values.media : undefined;
-		const time = (key: "start" | "end") => typeof values[key] === "string" ? Number(values[key]) : undefined;
+		const at = typeof values.at === "string" ? Number(values.at) : undefined;
+		if (typeof values.name !== "string" || (file === undefined) === (media === undefined) || (media !== undefined && projectId === undefined) || (at !== undefined && !(at >= 0))) {
+			throw new Error("Use image-to-3d --name NAME (--file PATH | --project-id ID --media NAME) [--at SECONDS] [--replace] [--timeout SECONDS].");
+		}
+		return { command: "image-to-3d" as const, input: { name: values.name, file, projectId, media, at, replace: values.replace === true }, timeoutMs };
+	}
+	if (command === "separate" || command === "denoise" || command === "cutout" || command === "upscale" || command === "remove-area") {
+		const file = typeof values.file === "string" ? values.file : undefined;
+		const media = typeof values.media === "string" ? values.media : undefined;
+		const time = (key: "start" | "end" | "noise-start" | "noise-end") => typeof values[key] === "string" ? Number(values[key]) : undefined;
 		const start = time("start"), end = time("end");
+		const area = typeof values.area === "string" ? values.area.split(",").map((part) => part.trim() === "" ? NaN : Number(part)) : [];
 		if (typeof values.name !== "string" || (file === undefined) === (media === undefined) || (media !== undefined && projectId === undefined) ||
-			(start !== undefined && !(start >= 0)) || (end !== undefined && !(end > (start ?? 0)))) {
-			throw new Error(`Use ${command} --name NAME (--file PATH | --project-id ID --media NAME) [--start SECONDS] [--end SECONDS] [--replace] [--timeout SECONDS].`);
+			(start !== undefined && !(start >= 0)) || (end !== undefined && !(end > (start ?? 0))) ||
+			(command === "remove-area" && !(area.length === 4 && area.every(Number.isFinite)))) {
+			throw new Error(`Use ${command} --name NAME (--file PATH | --project-id ID --media NAME)${command === "remove-area" ? " --area X,Y,WIDTH,HEIGHT" : ""} [--start SECONDS] [--end SECONDS]` +
+				`${command === "denoise" ? " [--strength light|medium|strong|ai] [--noise-start SECONDS --noise-end SECONDS]" : command === "upscale" ? " [--scale 2|4]" : command === "remove-area" ? " [--fill delogo|blur|pixelate]" : ""} [--replace] [--timeout SECONDS].`);
 		}
 		const input = { name: values.name, file, projectId, media, start, end, replace: values.replace === true };
+		if (command === "denoise") {
+			// The strength and the noise sample are checked by the command itself, with the rest of the input.
+			const strength = typeof values.strength === "string" ? values.strength as DenoiseChoice : undefined;
+			const noiseStart = time("noise-start"), noiseEnd = time("noise-end");
+			return { command: "denoise" as const, input: { ...input, strength, noiseStart, noiseEnd }, timeoutMs };
+		}
+		// The scale is checked by the command itself.
+		if (command === "upscale") return { command: "upscale" as const, input: { ...input, scale: typeof values.scale === "string" ? Number(values.scale) : undefined }, timeoutMs };
+		// The area in pixels of the shown picture; the fill is checked by the command itself.
+		if (command === "remove-area") {
+			const [x, y, width, height] = area;
+			return { command: "remove-area" as const, input: { ...input, area: { x, y, width, height }, fill: typeof values.fill === "string" ? values.fill : undefined }, timeoutMs };
+		}
 		return command === "separate" ? { command: "separate" as const, input, timeoutMs } : { command: "cutout" as const, input, timeoutMs };
+	}
+	if (command === "convert-video") {
+		if (typeof values.file !== "string" || !values.file.trim()) {
+			throw new Error("Use convert-video --file PATH [--replace] [--timeout SECONDS]: PATH is a video under AGENT_FILES_ROOT.");
+		}
+		return { command: "convert-video" as const, input: { file: values.file, replace: values.replace === true }, timeoutMs };
+	}
+	if (command === "join-recording") {
+		const folder = typeof values.folder === "string" && values.folder.trim() ? values.folder : undefined;
+		const files = Array.isArray(values.file) ? values.file.filter((file): file is string => typeof file === "string") : [];
+		if (!folder === !files.length || (values["in-order"] === true && !files.length)) {
+			throw new Error("Use join-recording --folder DIR | --file PATH --file PATH... [--in-order] [--plan] [--replace] [--timeout SECONDS]: " +
+				"videos under AGENT_FILES_ROOT; --in-order joins the files given, in that order.");
+		}
+		return {
+			command: "join-recording" as const,
+			input: { ...(folder ? { folder } : { files }), inOrder: values["in-order"] === true, plan: values.plan === true, replace: values.replace === true },
+			timeoutMs,
+		};
 	}
 	if (command === "candidates") {
 		if (!projectId) throw new Error("Use candidates --project-id ID [--propose FILE|-]: without --propose, the candidates and the person's choices.");
@@ -315,7 +379,9 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			// --no-audio: a video-only file, like the export panel's audio switch and includeAudio:false.
 			includeAudio: values["no-audio"] === true ? false : undefined,
 			// --scene-id: another Mix than the one open in the editor (list it with mixes).
-			sceneId: values["scene-id"] });
+			sceneId: values["scene-id"],
+			// --format gif: --gif-width, --gif-fps, --gif-colors smaller|better and --gif-once (plays once).
+			gif: gifFlags(values) });
 		if (!parsed || typeof parsed === "string") throw new Error(parsed ?? "Invalid export.");
 		const { rev: _rev, ...options } = parsed;
 		request = options;
@@ -326,7 +392,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			? [...(Array.isArray(values.element) ? values.element : []), ...(typeof values.elements === "string" ? values.elements.split(",") : [])] : undefined;
 		request = parseFrameInput({ times, elements, noteId: values.note, sceneId: values["scene-id"], width: values.width === undefined ? undefined : Number(values.width), allowMissing });
 	}
-	return { command: command as Exclude<Command, "transcript" | "review" | "draft-check" | "scorecard" | "voice" | "separate" | "cutout" | "candidates" | "find-media">, projectId, timeoutMs, origin: url.origin,
+	return { command: command as Exclude<Command, "transcript" | "review" | "draft-check" | "scorecard" | "voice" | "separate" | "denoise" | "cutout" | "upscale" | "remove-area" | "image-to-3d" | "convert-video" | "join-recording" | "candidates" | "find-media">, projectId, timeoutMs, origin: url.origin,
 		...(media !== undefined && { media }), ...(request && { request }), ...(narration && { narration }), ...(silence && { silence }), ...(cleanTakes && { silence: cleanTakes }), ...(timelineQuery && { silence: timelineQuery }), ...(post && { post }) }; // silence: query parameters
 }
 
@@ -442,7 +508,7 @@ export async function main(args: string[], minRenderSeconds = minRenderTimeout) 
 			process.removeListener("SIGTERM", stop);
 		}
 	}
-	if (options.command === "separate" || options.command === "cutout") {
+	if (options.command === "separate" || options.command === "denoise" || options.command === "cutout" || options.command === "upscale" || options.command === "remove-area" || options.command === "image-to-3d") {
 		const webDir = path.resolve(import.meta.dir, "..");
 		loadEnvLocal(path.join(webDir, ".env.local"));
 		const workspace = path.resolve(process.env.AGENT_WORKSPACE ?? path.join(webDir, "..", "..", "workspace"));
@@ -455,13 +521,64 @@ export async function main(args: string[], minRenderSeconds = minRenderTimeout) 
 		process.on("SIGTERM", stop);
 		try {
 			const filesRoot = path.resolve(process.env.AGENT_FILES_ROOT ?? workspace), signal = AbortSignal.any([interrupt.signal, deadline]);
+			if (options.command === "denoise") return await (await import("../src/agent/denoise")).denoiseCommand(options.input, filesRoot, signal);
+			if (options.command === "upscale") return await (await import("../src/agent/upscale")).upscaleCommand(options.input, filesRoot, signal);
+			if (options.command === "remove-area") return await (await import("../src/agent/remove-area")).removeAreaCommand(options.input, filesRoot, signal);
+			if (options.command === "image-to-3d") return await (await import("../src/agent/image-to-3d")).imageTo3dCommand(options.input, filesRoot, signal);
 			return options.command === "separate"
 				? await (await import("../src/agent/separate")).separateCommand(options.input, filesRoot, signal)
 				: await (await import("../src/agent/cutout")).cutoutCommand(options.input, filesRoot, signal);
 		} catch (error) {
-			const doing = options.command === "separate" ? "separating the voice" : "cutting out the subject";
+			const doing = options.command === "separate" ? "separating the voice" : options.command === "denoise" ? "reducing the noise"
+				: options.command === "upscale" ? "upscaling" : options.command === "remove-area" ? "removing the area" : options.command === "image-to-3d" ? "making the 3D model" : "cutting out the subject";
 			if (deadline.aborted) throw new Error(`Timed out while ${doing}. Increase --timeout and retry; earlier files are unchanged.`);
 			if (interrupt.signal.aborted) throw new Error(`Interrupted while ${doing}; earlier files are unchanged.`);
+			throw error;
+		} finally {
+			process.removeListener("SIGINT", stop);
+			process.removeListener("SIGTERM", stop);
+		}
+	}
+	if (options.command === "convert-video") {
+		const webDir = path.resolve(import.meta.dir, "..");
+		loadEnvLocal(path.join(webDir, ".env.local"));
+		const workspace = path.resolve(process.env.AGENT_WORKSPACE ?? path.join(webDir, "..", "..", "workspace"));
+		const interrupt = new AbortController();
+		const deadline = AbortSignal.timeout(options.timeoutMs);
+		const stop = () => interrupt.abort(new Error("Interrupted by Ctrl+C."));
+		process.on("SIGINT", stop);
+		process.on("SIGTERM", stop);
+		try {
+			const { convertVideoCommand } = await import("../src/agent/convert-video");
+			return await convertVideoCommand(options.input, path.resolve(process.env.AGENT_FILES_ROOT ?? workspace), AbortSignal.any([interrupt.signal, deadline]));
+		} catch (error) {
+			if (deadline.aborted) throw new Error("Timed out while converting the video. Increase --timeout and retry; an earlier conversion is unchanged.");
+			if (interrupt.signal.aborted) throw new Error("Interrupted while converting the video; an earlier conversion is unchanged.");
+			throw error;
+		} finally {
+			process.removeListener("SIGINT", stop);
+			process.removeListener("SIGTERM", stop);
+		}
+	}
+	if (options.command === "join-recording") {
+		const webDir = path.resolve(import.meta.dir, "..");
+		loadEnvLocal(path.join(webDir, ".env.local"));
+		const workspace = path.resolve(process.env.AGENT_WORKSPACE ?? path.join(webDir, "..", "..", "workspace"));
+		const interrupt = new AbortController();
+		const deadline = AbortSignal.timeout(options.timeoutMs);
+		const stop = () => interrupt.abort(new Error("Interrupted by Ctrl+C."));
+		process.on("SIGINT", stop);
+		process.on("SIGTERM", stop);
+		try {
+			const { joinRecordingCommand } = await import("../src/agent/join-recording");
+			return await joinRecordingCommand(options.input, path.resolve(process.env.AGENT_FILES_ROOT ?? workspace), AbortSignal.any([interrupt.signal, deadline]), {
+				onStage: (next) => console.error(JSON.stringify({
+					stage: next.doing === "joining" ? `joining recording ${next.index} of ${next.count}` : next.doing === "waiting" ? "waiting for another conversion" : "reading the videos",
+				})),
+			});
+		} catch (error) {
+			if (deadline.aborted) throw new Error("Timed out while joining. Recordings joined before it are saved, and an earlier join of the one in progress is unchanged; increase --timeout and retry.");
+			if (interrupt.signal.aborted) throw new Error("Interrupted while joining. Recordings joined before it are saved, and an earlier join of the one in progress is unchanged.");
 			throw error;
 		} finally {
 			process.removeListener("SIGINT", stop);

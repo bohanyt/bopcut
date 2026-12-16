@@ -1,9 +1,14 @@
 import { expect, spyOn, test } from "bun:test";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { existsSync, promises as fsPromises, readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import os from "node:os";
+import path, { dirname } from "node:path";
+import { ownedJobName } from "@/agent/job-scratch";
 import { POST } from "@/app/api/agent/[...slug]/route";
 import * as retrieval from "@/retrieval/server";
-import { handleGif, MAX_GIF_BYTES, MAX_GIF_OUTPUT_BYTES } from "./gif-server";
+import { diskFilled, notEnoughSpace, CONVERT_RESERVE_BYTES } from "./convert-disk";
+import { handleGif, MAX_GIF_BYTES, MAX_GIF_OUTPUT_BYTES, UPLOAD_STALLED } from "./gif-server";
 
 // A GIF header (a 4x2 canvas) and some bytes: the tools are stand-ins, so only the header is read.
 const gif = ({ width = 4, height = 2 }: { width?: number; height?: number } = {}) => {
@@ -38,6 +43,7 @@ test.each([
 		}
 		expect(args).toContain(codec);
 		expect(args).toContain(pixelFormat);
+		if (mime === "video/webm") expect(args.join(" ")).toContain("-row-mt 1 -tile-columns 2");
 		if (mime === "video/mp4") expect(args[args.indexOf("-bf") + 1]).toBe("0");
 		expect(args[args.indexOf("-stream_loop") + 1]).toBe("2");
 		expect(args[args.indexOf("-fps_mode") + 1]).toBe("passthrough");
@@ -48,6 +54,8 @@ test.each([
 	});
 	try {
 		const response = await post({ body: gif() });
+		// The answer is sent as it is read (#1610): until then its folder holds it, and the GIF is already gone.
+		expect(await fsPromises.readdir(directory!)).toEqual([mime === "video/webm" ? "out.webm" : "out.mp4"]);
 		expect(response.headers.get("Content-Type")).toBe(mime);
 		expect(await response.text()).toBe("converted");
 		expect(response.headers.get("X-Bopencut-GIF-Variable-Delay")).toBeNull();
@@ -181,6 +189,108 @@ test("a GIF ffmpeg cannot read is refused with ffmpeg's reason, not a server err
 	}
 });
 
+/** A body that sends `chunks` one by one, `everyMs` apart, then ends, or sends nothing more when it `stalls`. */
+function trickle({ chunks, everyMs, stalls = false }: { chunks: Uint8Array[]; everyMs: number; stalls?: boolean }) {
+	let sent = 0;
+	const body = new ReadableStream<Uint8Array>({
+		async pull(controller) {
+			if (sent < chunks.length) {
+				if (sent) await new Promise((resolve) => setTimeout(resolve, everyMs));
+				controller.enqueue(chunks[sent++]);
+			} else if (!stalls) controller.close();
+			else await new Promise(() => {});
+		},
+	});
+	return new Request("http://localhost/api/agent/gif", { method: "POST", body, duplex: "half" } as RequestInit);
+}
+const pieces = (bytes: Uint8Array, count: number) => Array.from({ length: count }, (_, index) =>
+	bytes.subarray(Math.floor((index * bytes.length) / count), Math.floor(((index + 1) * bytes.length) / count)));
+/** Stand-in tools for an opaque GIF that converts at once. */
+const converting = () => spyOn(retrieval, "defaultRunner").mockImplementation(async (_command, args) => {
+	if (args.includes("copy")) return { stdout: "0, 0, 0, 10, 20, 0x00000000\n", stderr: "" };
+	if (args.includes("rawvideo")) return { stdout: "#software: Lavf61.1.100\n", stderr: "" };
+	writeFileSync(args.at(-1)!, "converted");
+	return { stdout: "", stderr: "" };
+});
+
+test("a GIF upload that stalls is answered 408 and leaves no temp folder; a slow but steady one keeps its conversion time (#1608)", async () => {
+	const scratchRoot = await fsPromises.mkdtemp(path.join(os.tmpdir(), "gif-scratch-test-"));
+	const runner = converting();
+	try {
+		const stalled = await handleGif(trickle({ chunks: [gif()], everyMs: 0, stalls: true }), { uploadIdleMs: 40, scratchRoot });
+		expect(stalled.status).toBe(408);
+		expect((await stalled.json()).error).toBe(UPLOAD_STALLED);
+		expect(UPLOAD_STALLED).toBe("The upload stopped before it finished. Check the connection, then import the file again.");
+		expect(runner).not.toHaveBeenCalled();
+		// Four pieces 80 ms apart (240 ms in all), against a 200 ms limit counted from the end of the upload.
+		const slow = await handleGif(trickle({ chunks: pieces(gif(), 4), everyMs: 80 }), { deadlineMs: 200, uploadIdleMs: 1_000, scratchRoot });
+		expect(slow.status).toBe(200);
+		expect(await slow.text()).toBe("converted");
+		// Both conversions had a folder there, and neither is left.
+		expect(await fsPromises.readdir(scratchRoot)).toEqual([]);
+	} finally {
+		runner.mockRestore();
+		await fsPromises.rm(scratchRoot, { recursive: true, force: true });
+	}
+});
+
+test("a disk without room is said before the GIF is taken in, and a disk that fills while it converts is said as such (#1609)", async () => {
+	const MIB = 1024 * 1024;
+	const scratchRoot = path.join(os.tmpdir(), `gif-scratch-test-${process.pid}-${Date.now()}`);
+	// A crash left a conversion's folder: it goes even when the answer is that there is no room.
+	const ended = spawnSync(process.execPath, ["-e", ""]).pid!;
+	const crashed = path.join(scratchRoot, ownedJobName(`gif-${randomUUID()}`).replace(/\.\d+$/, `.${ended}`));
+	await fsPromises.mkdir(crashed, { recursive: true });
+	const body = gif();
+	const full = async () => ({ drive: "C", free: 300 * MIB });
+	const runner = converting();
+	try {
+		const refused = await handleGif(new Request("http://localhost/api/agent/gif", {
+			method: "POST", body, headers: { "content-length": String(body.length) },
+		}), { scratchRoot, measure: full });
+		expect(refused.status).toBe(507);
+		expect((await refused.json()).error).toBe(notEnoughSpace(300 * MIB, body.length + CONVERT_RESERVE_BYTES));
+		expect(runner).not.toHaveBeenCalled();
+		// Nothing was written, and the crash's folder is gone.
+		expect(await fsPromises.readdir(scratchRoot)).toEqual([]);
+	} finally {
+		runner.mockRestore();
+	}
+
+	const filling = spyOn(retrieval, "defaultRunner").mockImplementation(async (_command, args) => {
+		if (args.includes("copy")) return { stdout: "0, 0, 0, 10, 20, 0x00000000\n", stderr: "" };
+		if (args.includes("rawvideo")) return { stdout: "#software: Lavf61.1.100\n", stderr: "" };
+		throw Object.assign(new Error("exit 1"), { stderr: "[out#0/mp4] Error writing trailer: No space left on device", exitCode: 1 });
+	});
+	let calls = 0;
+	const roomThenNone = async () => ({ drive: "C", free: calls++ === 0 ? 50_000 * MIB : 12 * MIB });
+	try {
+		const filled = await handleGif(new Request("http://localhost/api/agent/gif", { method: "POST", body }), { scratchRoot, measure: roomThenNone });
+		expect(filled.status).toBe(507);
+		expect((await filled.json()).error).toBe(diskFilled(12 * MIB));
+		expect(await fsPromises.readdir(scratchRoot)).toEqual([]);
+	} finally {
+		filling.mockRestore();
+		await fsPromises.rm(scratchRoot, { recursive: true, force: true });
+	}
+});
+
+test("FFmpeg still running at the GIF's deadline is stopped and answered 504 (#1608)", async () => {
+	const runner = spyOn(retrieval, "defaultRunner").mockImplementation(async (_command, args, signal) => {
+		if (args.includes("copy")) return { stdout: "0, 0, 0, 10, 20, 0x00000000\n", stderr: "" };
+		if (args.includes("rawvideo")) return { stdout: "#software: Lavf61.1.100\n", stderr: "" };
+		await new Promise((resolve) => signal?.addEventListener("abort", resolve, { once: true }));
+		throw new Error("stopped");
+	});
+	try {
+		const response = await handleGif(new Request("http://localhost/api/agent/gif", { method: "POST", body: gif() }), { deadlineMs: 30 });
+		expect(response.status).toBe(504);
+		expect((await response.json()).error).toMatch(/^The GIF was not converted within \d+(\.\d+)? minutes$/);
+	} finally {
+		runner.mockRestore();
+	}
+});
+
 test("a GIF sent while FFmpeg is not installed is answered as the setup's fault", async () => {
 	const runner = spyOn(retrieval, "defaultRunner").mockImplementation(async () => {
 		throw Object.assign(new Error("spawn ffmpeg ENOENT"), { code: "ENOENT" });
@@ -189,6 +299,21 @@ test("a GIF sent while FFmpeg is not installed is answered as the setup's fault"
 		const response = await post({ body: gif() });
 		expect(response.status).toBe(503);
 		expect((await response.json()).error).toBe("ffmpeg was not found. Install it or set BOPENCUT_FFMPEG.");
+	} finally {
+		runner.mockRestore();
+	}
+});
+
+test("a GIF with transparency, sent to an FFmpeg without VP9, is answered as the setup's fault (#1607)", async () => {
+	const runner = spyOn(retrieval, "defaultRunner").mockImplementation(async (_command, args) => {
+		if (args.includes("copy")) return { stdout: "0, 0, 0, 10, 20, 0x00000000\n", stderr: "" };
+		if (args.includes("rawvideo")) return { stdout: "#software: Lavf61.1.100\n0, 0, 0, 1, 1, 0x00000000\n", stderr: "" };
+		throw Object.assign(new Error("tool exited with code 8"), { stderr: "Unknown encoder 'libvpx-vp9'\n", exitCode: 8 });
+	});
+	try {
+		const response = await post({ body: gif() });
+		expect(response.status).toBe(503);
+		expect((await response.json()).error).toBe("FFmpeg on this computer has no VP9 (libvpx-vp9) encoder. Install an FFmpeg build that includes it, then import again.");
 	} finally {
 		runner.mockRestore();
 	}

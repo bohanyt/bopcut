@@ -16,11 +16,19 @@ async function checked(response: Response): Promise<Response> {
 /** Error of a project read or write that got no answer at all. */
 export const SERVER_AWAY = "The editor's server does not answer";
 export const PROJECT_SAVE_CONFLICT = "Another tab changed the saved project";
+/** The stored copies kept to send only a save's changes as the page closes (see DiskAdapter.changesSince). */
+const KEPT_COPIES = 3;
 export class ProjectSaveConflict extends Error {
 	constructor(readonly diskRevision: string | null) {
 		super(PROJECT_SAVE_CONFLICT);
 	}
 }
+
+/**
+ * Error of a live-sync save whose base the server no longer knows: the tab reads the stored timeline
+ * again, with its unsaved edits back on top, and writes them after that. Not a conflict.
+ */
+export const SYNC_RELOAD = "The project is read again before this save";
 
 /** Updated only on a successful write by the save session that owns it. */
 export type ProjectSaveRevision = { value?: string };
@@ -35,6 +43,15 @@ export async function fetchProjectSummaries(): Promise<ProjectSummary[]> {
 
 export class DiskAdapter {
 	private revisions = new Map<string, string>();
+	/**
+	 * The text of the copy of each project last read or written here, with its revision: as the page
+	 * closes, a save too big to outlive it sends only its changes since that copy. Text, so no edit can
+	 * change it.
+	 */
+	private copies = new Map<string, { revision: string; text: string }>();
+	/** Lists a save's changes (project-changes.ts): loaded with the first save, so a page that only lists projects never loads it. */
+	private changes: ((baseText: string, value: SerializedProject) => string) | null = null;
+	private changesLoad: Promise<void> | null = null;
 	private loadedRevisions = new WeakMap<SerializedProject, string>();
 	private writes = new Map<string, Promise<void>>();
 	/**
@@ -54,13 +71,16 @@ export class DiskAdapter {
 		if (response.status === 404) {
 			if (this.revisions.has(id)) this.gone.add(id);
 			this.revisions.delete(id);
+			this.copies.delete(id);
 			return null;
 		}
 		await checked(response);
 		const revision = response.headers.get("etag") ?? "new";
 		this.revisions.set(id, revision);
-		const value: SerializedProject = await response.json();
+		const text = await response.text();
+		const value: SerializedProject = JSON.parse(text);
 		if (value && typeof value === "object") this.loadedRevisions.set(value, revision);
+		this.keepCopy(id, revision, text);
 		return { value, revision };
 	}
 	summaries(): Promise<ProjectSummary[]> {
@@ -109,6 +129,10 @@ export class DiskAdapter {
 		// The live-sync base goes with the project as it was taken now, not as it is when an earlier write
 		// of it is done: a change applied meanwhile is not in `value`, and the server would take it back.
 		const sync = syncSaveHook()?.headers(key) ?? null;
+		this.changesLoad ??= import("./project-changes").then((module) => { this.changes = module.projectChanges; }, (error) => {
+			this.changesLoad = null;
+			console.warn("Could not load the save's change list:", error);
+		});
 		await this.queued(key, () => this.writeProject({ key, value, saveRevision, keepalive, sync }));
 	}
 	/**
@@ -132,16 +156,18 @@ export class DiskAdapter {
 				}
 				// The revision of the copy that was changed, not the shared cache: another read may have moved
 				// that on (to a newer copy, or to "gone"), and the write must not pass on its strength.
+				const body = JSON.stringify(next);
 				const response = await fetch(projectUrl(key), {
 					method: "PUT",
 					headers: { "Content-Type": "application/json", "If-Match": current.revision },
-					body: JSON.stringify(next),
+					body,
 				});
 				if (response.status === 409) continue;
 				await checked(response);
 				const revision = response.headers.get("etag") ?? "new";
 				this.revisions.set(key, revision);
 				this.loadedRevisions.set(next, revision);
+				this.keepCopy(key, revision, body);
 				result = next;
 				return;
 			}
@@ -175,21 +201,44 @@ export class DiskAdapter {
 			expected = this.revisions.get(key) ?? "new";
 		}
 		const body = JSON.stringify(value);
+		const put = (version: string, release: (() => void) | null) =>
+			fetch(projectUrl(key), {
+				method: "PUT",
+				headers: { "Content-Type": "application/json", "If-Match": version, ...sync },
+				body,
+				keepalive: release !== null,
+			}).catch(serverAway);
 		const write = async (version: string) => {
-			const release = keepalive ? claimKeepalive(body) : null;
+			let release = keepalive ? claimKeepalive(body) : null;
+			// Too big to outlive the page: only its changes, when they fit (a live-synced save merges instead).
+			// Their lister is loaded with the first save (in the editor, at once: its modules are there).
+			const listChanges = keepalive && !release && !sync;
+			if (listChanges) await this.changesLoad;
+			const changes = listChanges ? this.changesSince(key, version, value) : null;
+			const patch = changes === null ? null : claimKeepalive(changes);
 			try {
-				return await fetch(projectUrl(key), {
-					method: "PUT",
-					headers: { "Content-Type": "application/json", "If-Match": version, ...sync },
-					body,
-					keepalive: release !== null,
+				if (changes === null || !patch) return await put(version, release);
+				release = patch;
+				const response = await fetch(projectUrl(key), {
+					method: "PATCH",
+					headers: { "Content-Type": "application/json", "If-Match": version },
+					body: changes,
+					keepalive: true,
 				}).catch(serverAway);
+				if (response.status !== 409 || !response.headers.get("x-patch-conflict")) return response;
+				// The changes did not fit the stored copy after all: the whole project, as before, and their room
+				// goes back first.
+				release();
+				return await put(version, null);
 			} finally {
 				release?.();
 			}
 		};
 		const response = await write(expected);
-		if (response.status === 409 && sync && response.headers.get("x-sync-reload")) syncSaveHook()?.reload(key);
+		if (response.status === 409 && sync && response.headers.get("x-sync-reload")) {
+			syncSaveHook()?.reload(key);
+			throw new Error(SYNC_RELOAD);
+		}
 		if (response.status === 409) {
 			const diskRevision = response.headers.get("etag");
 			if (!diskRevision && !(await this.get(key))) throw new Error("The project was deleted; not saved");
@@ -199,7 +248,29 @@ export class DiskAdapter {
 		const revision = response.headers.get("etag") ?? "new";
 		this.revisions.set(key, revision);
 		if (saveRevision) saveRevision.value = revision;
+		// A live-synced save is merged with other tabs' changes: the stored copy is not this one.
+		if (sync) this.copies.delete(key);
+		else this.keepCopy(key, revision, body);
 		if (sync) syncSaveHook()?.saved(key, await response.text());
+	}
+	private keepCopy(key: string, revision: string, text: string): void {
+		this.copies.delete(key);
+		this.copies.set(key, { revision, text });
+		if (this.copies.size > KEPT_COPIES) this.copies.delete(this.copies.keys().next().value as string);
+	}
+	/**
+	 * The changes from the stored copy `revision` of the project to `value`, as a PATCH body: its timeline
+	 * as ops, the rest whole. Null when this adapter does not hold that copy, or cannot list changes yet.
+	 */
+	private changesSince(key: string, revision: string, value: SerializedProject): string | null {
+		const copy = this.copies.get(key);
+		if (copy?.revision !== revision || !this.changes) return null;
+		try {
+			return this.changes(copy.text, value);
+		} catch (error) {
+			console.warn("Could not list the changes of a save:", error);
+			return null;
+		}
 	}
 	async migrate(value: SerializedProject): Promise<boolean> {
 		const response = await checked(
@@ -223,6 +294,7 @@ export class DiskAdapter {
 	async remove(id: string): Promise<void> {
 		await checked(await fetch(projectUrl(id), { method: "DELETE" }));
 		this.revisions.delete(id);
+		this.copies.delete(id);
 		this.gone.add(id);
 	}
 	async clear(): Promise<void> {

@@ -2,6 +2,7 @@
 // workspace's `exports/` folder; progress and the result go to `export-result.json`.
 import { EXPORT_BITRATE_MAX, EXPORT_BITRATE_MIN, EXPORT_FORMAT_VALUES, EXPORT_QUALITY_VALUES, EXPORT_SIZE_MAX, EXPORT_SIZE_MIN, type ExportFormat, type ExportQuality } from "@/export";
 import { DEFAULT_EXPORT_OPTIONS } from "@/export/defaults";
+import { gifOptionsProblem, readGifOptions, type GifOptions } from "@/export/gif";
 import { EXPORT_LOUDNESS_MAX, EXPORT_LOUDNESS_MIN } from "@/media/loudness-meter";
 
 export type ExportRequest = {
@@ -24,6 +25,8 @@ export type ExportRequest = {
 	loudness?: number;
 	/** The Mix (user scene) to export (unset: the root timeline of the editor). */
 	sceneId?: string;
+	/** With format `gif`: its width, frame rate, loop and colors (each unset one: the default). */
+	gif?: GifOptions;
 };
 
 /** What `preview` means: a 540-pixel shorter side at low quality, unless they are given. */
@@ -58,6 +61,15 @@ export function parseExportRequest(value: unknown): ExportRequest | string | nul
 	}
 	if (loudness !== undefined && raw.includeAudio === false) return "loudness needs the audio (includeAudio is false)";
 	if (raw.sceneId !== undefined && (typeof raw.sceneId !== "string" || !/^[\w-]{1,128}$/.test(raw.sceneId))) return "sceneId must be the id of one of the project's scenes (list_mixes)";
+	const gifProblem = gifOptionsProblem(raw.gif);
+	if (gifProblem) return gifProblem;
+	if (raw.gif !== undefined && format !== "gif") return "gif needs format gif";
+	if (format === "gif") {
+		// A GIF's size and frame rate are gif.width and gif.fps; it has no sound.
+		const video = (["size", "fps", "quality", "bitrate", "loudness", "preview"] as const).filter((key) => raw[key] !== undefined);
+		if (video.length) return `with format gif, set gif.width, gif.fps and gif.colors instead of ${video.join(", ")}`;
+		if (raw.includeAudio === true) return "a GIF has no sound: leave includeAudio out";
+	}
 	return {
 		rev: raw.rev,
 		...(typeof raw.projectId === "string" ? { projectId: raw.projectId } : {}),
@@ -71,6 +83,7 @@ export function parseExportRequest(value: unknown): ExportRequest | string | nul
 		...(typeof bitrate === "number" ? { bitrate } : {}),
 		...(typeof loudness === "number" ? { loudness } : {}),
 		...(typeof raw.sceneId === "string" ? { sceneId: raw.sceneId } : {}),
+		...(format === "gif" ? { includeAudio: false, gif: readGifOptions(raw.gif) } : {}),
 	};
 }
 

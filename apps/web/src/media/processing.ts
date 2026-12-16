@@ -1,19 +1,24 @@
 import { localizeErrorDetail } from "@/i18n/error-details";
 import { getBrowserTranslator } from "@/i18n/browser";
 import { toast } from "sonner";
-import { GIF_SOURCE_FPS_HEADER, GIF_VARIABLE_DELAY_HEADER, getMediaTypeFromFile, hasGenericMediaMimeType, isModelFile } from "@/media/media-utils";
+import { GIF_SOURCE_FPS_HEADER, GIF_VARIABLE_DELAY_HEADER, VIDEO_TARGET_HEADER, getMediaTypeFromFile, hasGenericMediaMimeType, isLottieFile, isModelFile } from "@/media/media-utils";
+import { CONVERT_ID_HEADER, type ConvertProgress } from "@/media/convert-progress";
 import { formatStorageBytes } from "@/services/storage/quota";
 import { storageService } from "@/services/storage/service";
 import type { MediaAsset } from "@/media/types";
-import { audioFileProblem, readAudioDuration, readVideoFile } from "./mediabunny";
+import { type VideoFileData, audioFileProblem, readAudioDuration, readVideoFile } from "./mediabunny";
+import { beginPageWork } from "@/core/page-work";
+import { NO_VIDEO_TRACK, UndecodableVideo, type UndecodableVideoDetails } from "./video-probe";
 import { openAudioInput } from "./audio-window";
 import { renderThumbnailDataUrl, thumbnailSize } from "./thumbnail";
 import { waitWithAbort } from "@/utils/abort";
+import { timeLeftMessage } from "@/utils/time-left";
 import { releaseMediaAssetUrls } from "./url-release";
 import { unreadableFormatReason } from "./file-format";
 import { importedFileOf } from "./imported-file";
 import type { ImportedFile } from "@/services/storage/types";
 import { checkModelFile, type ModelFileReport } from "@/model3d/check-file";
+import { loadLottieTools } from "@/lottie/lottie-tools";
 
 export interface ProcessedMediaAsset extends Omit<MediaAsset, "id"> {}
 
@@ -124,28 +129,97 @@ export async function generateImageThumbnail({
 /** Reasons `processMediaFile` gives a caller (see onFailure); the editor shows them translated. */
 export const UNSUPPORTED_TYPE = "The file type is not supported";
 export const STORAGE_FULL = "Not enough browser storage for the file";
+export const CONVERSION_CANCELLED = "The conversion was cancelled";
+export const FFMPEG_NEEDED = "Converting this video needs FFmpeg, which was not found. Install it, restart the editor, then import the file again.";
 
-export async function processMediaFile({
+/** The server's words for an FFmpeg that is there but cannot convert (retrieval/server: cannotStartMessage, missingEncoderMessage). */
+const FFMPEG_BROKEN = /^FF(?:mpeg|probe) (?:could not start|on this computer has no) /;
+
+/** The editor's server cannot convert until its FFmpeg is installed or fixed. */
+export function isFfmpegSetupProblem(reason: string): boolean {
+	return reason === FFMPEG_NEEDED || FFMPEG_BROKEN.test(reason);
+}
+
+/** The toast button that opens Setup in a new tab, for a file refused because FFmpeg is missing. */
+export function setupAction() {
+	return { label: getBrowserTranslator()("media.openSetup"), onClick: () => window.open("/?tab=setup", "_blank", "noopener") };
+}
+
+/** GIFs converted at once on the local server: reading ahead starts several, each an FFmpeg job. */
+const GIF_CONVERSIONS_AT_ONCE = 2;
+let gifConversions = 0;
+let gifWaiting: (() => void)[] = [];
+
+/** Waits for a GIF conversion turn; gives the function that ends it, or null when cancelled first. */
+async function gifTurn(signal: AbortSignal): Promise<(() => void) | null> {
+	while (gifConversions >= GIF_CONVERSIONS_AT_ONCE && !signal.aborted) {
+		await new Promise<void>((resolve) => {
+			gifWaiting.push(resolve);
+			signal.addEventListener("abort", () => resolve(), { once: true });
+		});
+	}
+	if (signal.aborted) return null;
+	gifConversions++;
+	let ended = false;
+	return () => {
+		if (ended) return;
+		ended = true;
+		gifConversions--;
+		// Every waiter looks again: one takes the turn, the others wait on.
+		const waiting = gifWaiting;
+		gifWaiting = [];
+		for (const wake of waiting) wake();
+	};
+}
+
+/**
+ * `file` read for Media: probed, converted when the browser cannot use it as it is, with its thumbnail.
+ * While one is read, closing the tab asks first (see core/page-work and save-manager).
+ */
+export async function processMediaFile(options: Parameters<typeof readMediaFile>[0]): Promise<ProcessedMediaAsset | null> {
+	const done = beginPageWork();
+	try {
+		return await readMediaFile(options);
+	} finally {
+		done();
+	}
+}
+
+async function readMediaFile({
 	file: original,
 	signal,
 	onFailure,
+	quiet = false,
 }: {
 	file: File;
 	signal: AbortSignal;
-	/** Why the file was not imported (an English detail, as agents read it), besides the toast. Not called when cancelled. */
-	onFailure?: (reason: string) => void;
+	/**
+	 * Why the file was not imported (an English detail, as agents read it), besides the toast. Not called when
+	 * cancelled. `video` tells more of a video the browser cannot decode, when that is why.
+	 */
+	onFailure?: (reason: string, video?: UndecodableVideoDetails) => void;
+	/** No error toast of its own: the caller sums a batch's failures up in one (see upload-toast). onFailure still says why. */
+	quiet?: boolean;
 }): Promise<ProcessedMediaAsset | null> {
 	if (signal.aborted) return null;
+	const refuse: typeof toast.error = (...args) => (quiet ? "" : toast.error(...args));
 	// Convert GIF to video on the local server to preserve animation and transparency.
 	let file = original;
 	let gifSourceFps: number | undefined;
 	let hasVariableGifDelay = false;
 	let stillGif = false;
+	// Why the GIF stayed a still picture, from the server's answer (none when no server answered).
+	let gifReason: string | null = null;
 	let importedFrom: ImportedFile | undefined;
 	if (original.type === "image/gif" || (hasGenericMediaMimeType(original) && /\.gif$/i.test(original.name))) {
+		const endGifTurn = await gifTurn(signal);
+		if (!endGifTurn) return null;
 		try {
 			const res = await fetch("/api/agent/gif", { method: "POST", body: original, signal });
-			if (!res.ok) throw new Error(await res.text());
+			if (!res.ok) {
+				gifReason = await answerReason(res);
+				throw new Error(gifReason);
+			}
 			const converted = await res.blob();
 			const type = converted.type;
 			if (type !== "video/mp4" && type !== "video/webm") throw new Error("Unexpected GIF conversion format");
@@ -161,6 +235,8 @@ export async function processMediaFile({
 			if (signal.aborted) return null;
 			// Said once the still picture is read: a GIF that cannot be read at all gets only the failure.
 			stillGif = true;
+		} finally {
+			endGifTurn();
 		}
 	}
 	let fileType = getMediaTypeFromFile({ file });
@@ -169,7 +245,7 @@ export async function processMediaFile({
 		// A HEIC photo or an AVI the system gave no type says what it is and what to convert it to.
 		const formatReason = await unreadableFormatReason(file);
 		if (signal.aborted) return null;
-		toast.error(getBrowserTranslator()("media.unsupportedType", { name: file.name }), formatReason ? { description: localizeErrorDetail(formatReason, getBrowserTranslator()) } : undefined);
+		refuse(getBrowserTranslator()("media.unsupportedType", { name: file.name }), formatReason ? { description: localizeErrorDetail(formatReason, getBrowserTranslator()) } : undefined);
 		onFailure?.(formatReason ?? UNSUPPORTED_TYPE);
 		return null;
 	}
@@ -180,7 +256,7 @@ export async function processMediaFile({
 	if (signal.aborted) return null;
 
 	if (!storageCheck.canStore) {
-		toast.error(getBrowserTranslator()("media.fileStorageFull", { name: file.name }), {
+		refuse(getBrowserTranslator()("media.fileStorageFull", { name: file.name }), {
 			description: getStorageLimitDescription({
 				fileSize: file.size,
 				availableBytes: storageCheck.availableBytes,
@@ -200,14 +276,23 @@ export async function processMediaFile({
 	let audioTracks: number | undefined;
 
 	try {
-		if (isModelFile(file)) {
+		if (isLottieFile(file)) {
+			// The player comes with the first Lottie. It checks the file, reads its size and length (a new clip
+			// of it is as long as the animation) and draws the thumbnail, which keeps its transparency.
+			const { probeLottie } = await waitWithAbort(loadLottieTools(), signal);
+			const probe = await probeLottie(file, signal);
+			width = probe.width;
+			height = probe.height;
+			duration = probe.duration;
+			thumbnailUrl = probe.thumbnailUrl;
+		} else if (isModelFile(file)) {
 			let report: ModelFileReport;
 			try {
 				report = await checkModelFile(file);
 			} catch (error) {
 				if (signal.aborted) return null;
 				const message = error instanceof Error ? error.message : "Could not process the file";
-				toast.error(getBrowserTranslator()("media.processFileFailed", { name: file.name }), { description: localizeErrorDetail(message, getBrowserTranslator()) });
+				refuse(getBrowserTranslator()("media.processFileFailed", { name: file.name }), { description: localizeErrorDetail(message, getBrowserTranslator()) });
 				onFailure?.(message);
 				return null;
 			}
@@ -230,8 +315,37 @@ export async function processMediaFile({
 			width = result.width;
 			height = result.height;
 		} else if (fileType === "video") {
+			// A codec the browser cannot decode, and whether the editor's server could convert it (null: not asked,
+			// or no answer). A GIF it converted already says its FFmpeg is there.
+			let undecodable: UndecodableVideo | undefined;
+			let ffmpegAvailable: boolean | null = file !== original ? true : null;
+			let conversionFailed = false;
 			try {
-				const videoData = await readVideoFile({ file, signal });
+				let videoData: VideoFileData;
+				try {
+					videoData = await readVideoFile({ file, signal });
+				} catch (error) {
+					if (error instanceof UndecodableVideo) undecodable = error;
+					// A codec the browser has no decoder for (SpeedHQ, ProRes, HEVC in some browsers) is converted
+					// on the editor's server; without FFmpeg there, the file is refused with the codec's reason.
+					// Without WebCodecs no video decodes at all, converted or not.
+					if (!(error instanceof UndecodableVideo) || file !== original || signal.aborted || typeof VideoDecoder === "undefined") throw error;
+					const converted = await convertVideo({ file, signal }).catch((failed: unknown) => {
+						// No FFmpeg there, or one that cannot convert, is said before anything is sent.
+						ffmpegAvailable = !(failed instanceof Error && isFfmpegSetupProblem(failed.message));
+						conversionFailed = true;
+						throw failed;
+					});
+					if (!converted) throw error;
+					ffmpegAvailable = true;
+					// A converted file this browser still cannot decode is refused with the original's reason.
+					videoData = await readVideoFile({ file: converted, signal }).catch((again: unknown) => {
+						throw again instanceof UndecodableVideo ? error : again;
+					});
+					file = converted;
+					// Choosing the same file again reuses this asset instead of converting it again.
+					importedFrom = importedFileOf(original);
+				}
 				if (signal.aborted) return null;
 				duration = videoData.duration;
 				width = videoData.width;
@@ -254,19 +368,35 @@ export async function processMediaFile({
 				}
 			} catch (error) {
 				// The system names a WebM, MKV or MP4 file video by its extension, also when it holds only sound.
-				if (!signal.aborted && (await isSoundOnly({ file, signal }))) {
+				// Only a file without a picture track can be that: after any other failure the track was there
+				// (a codec without a decoder, a cut-off tail) or the file did not open, so it is not opened again.
+				const noPictureTrack = error instanceof Error && error.message === NO_VIDEO_TRACK;
+				if (!signal.aborted && noPictureTrack && (await isSoundOnly({ file, signal }))) {
 					fileType = "audio";
 				} else {
+					// A conversion cancelled from its toast closes that toast and says no more; the caller still learns why.
+					const cancelled = error instanceof Error && error.message === CONVERSION_CANCELLED;
 					// A container the reader does not open (AVI, FLV, WMV, MPG) says so, instead of "no video track".
-					const formatReason = signal.aborted ? null : await unreadableFormatReason(file);
+					const formatReason = signal.aborted || cancelled ? null : await unreadableFormatReason(file);
 					const message = formatReason ?? (
 						error instanceof Error
 							? error.message
 							: getBrowserTranslator()("media.videoProcessFailed"));
 
 					if (!signal.aborted) {
-						toast.error(getBrowserTranslator()("media.processFileFailed", { name: file.name }), { description: localizeErrorDetail(message, getBrowserTranslator()) });
-						onFailure?.(formatReason ?? (error instanceof Error ? error.message : "Could not process video"));
+						if (!cancelled) {
+							const t = getBrowserTranslator();
+							refuse(t("media.processFileFailed", { name: file.name }), {
+								description: localizeErrorDetail(message, t),
+								// FFmpeg missing or broken: Setup says how to install it.
+								...(isFfmpegSetupProblem(message) && { action: setupAction() }),
+							});
+						}
+						// More of the codec when it is why: the browser had no decoder, and no conversion made one it has.
+						const video = undecodable && !formatReason && (error === undecodable || conversionFailed)
+							? { codec: undecodable.codec, hasAlpha: undecodable.hasAlpha, target: undecodable.target, ffmpegAvailable }
+							: undefined;
+						onFailure?.(formatReason ?? (error instanceof Error ? error.message : "Could not process video"), video);
 					}
 					return null;
 				}
@@ -279,7 +409,7 @@ export async function processMediaFile({
 			if (problem) {
 				releaseMediaAssetUrls({ url, thumbnailUrl });
 				if (!signal.aborted) {
-					toast.error(getBrowserTranslator()("media.processFileFailed", { name: file.name }), { description: localizeErrorDetail(problem, getBrowserTranslator()) });
+					refuse(getBrowserTranslator()("media.processFileFailed", { name: file.name }), { description: localizeErrorDetail(problem, getBrowserTranslator()) });
 					onFailure?.(problem);
 				}
 				return null;
@@ -303,7 +433,10 @@ export async function processMediaFile({
 			return null;
 		}
 		url ??= URL.createObjectURL(file);
-		if (stillGif) toast.error(getBrowserTranslator()("media.gifFallback", { name: original.name }));
+		if (stillGif) {
+			const t = getBrowserTranslator();
+			toast.error(t("media.gifFallback", { name: original.name }), gifReason ? { description: localizeErrorDetail(gifReason, t) } : undefined);
+		}
 		return {
 			name: file.name, type: fileType, file, url, thumbnailUrl, duration, width, height, fps, hasAudio,
 			...(hasVariableGifDelay && { hasVariableGifDelay }),
@@ -316,10 +449,169 @@ export async function processMediaFile({
 			console.error("Error processing file:", file.name, error);
 			const reason = error instanceof Error && error.message ? error.message : null;
 			// Why it failed, under the name: a HEIC photo, a damaged picture.
-			toast.error(getBrowserTranslator()("media.processFailed", { name: file.name }), reason ? { description: localizeErrorDetail(reason, getBrowserTranslator()) } : undefined);
+			refuse(getBrowserTranslator()("media.processFailed", { name: file.name }), reason ? { description: localizeErrorDetail(reason, getBrowserTranslator()) } : undefined);
 			onFailure?.(reason ?? "Could not process the file");
 		}
 		return null;
+	}
+}
+
+/**
+ * The reason in a failed answer from the editor's server: the `error` of a JSON body, else its text (a
+ * refused request answers in plain text), else its status.
+ */
+async function answerReason(res: Response): Promise<string> {
+	const text = (await res.text().catch(() => "")).trim();
+	try {
+		const body: unknown = JSON.parse(text);
+		if (body && typeof body === "object" && "error" in body && typeof body.error === "string") return body.error;
+	} catch {
+		// Not JSON: the text itself, unless it is a page.
+	}
+	return text && !text.startsWith("<") && text.length <= 300 ? text : `HTTP ${res.status}`;
+}
+
+/** Whether the browser decodes ordinary 8-bit H.264: some Chromium builds have no H.264 decoder at all. */
+async function decodesH264(): Promise<boolean> {
+	try {
+		return (await VideoDecoder.isConfigSupported({ codec: "avc1.640028", codedWidth: 1920, codedHeight: 1080 })).supported === true;
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * The toast's text for a conversion's progress: its stage, percent, and time left once it is known. `ahead`: the
+ * videos of this page before it in line, while it waits for them; unknown when the server makes it wait.
+ */
+export function conversionMessage(name: string, progress: ConvertProgress | null, ahead?: number): { title: string; description?: string } {
+	const t = getBrowserTranslator();
+	if (progress?.stage === "waiting") return { title: ahead ? t("media.convertWaitingAhead", { name, count: ahead }) : t("media.convertWaiting", { name }) };
+	if (progress?.stage !== "converting" || progress.fraction === null) return { title: t("media.converting", { name }) };
+	const title = t("media.convertingPercent", { name, percent: Math.floor(progress.fraction * 100) });
+	const left = progress.secondsLeft;
+	if (left === null) return { title };
+	return { title, description: timeLeftMessage(t, left) };
+}
+
+// One conversion is sent at a time: each holds a connection to the server while it runs, and a page
+// gets only a few connections to it (the editor's saves and media reads need theirs).
+let lastConversion: Promise<unknown> = Promise.resolve();
+/** This page's conversions in line, the one being sent first; each that waits says how many are ahead of it. */
+const inLine: { refresh: () => void }[] = [];
+
+/**
+ * Why the editor's server cannot convert, when it says so: its FFmpeg cannot start, or FFMPEG_NEEDED. Null
+ * when it can, or cannot tell (no editor server, a network error). The server remembers a yes, so asking costs little.
+ */
+async function ffmpegProblem(signal: AbortSignal): Promise<string | null> {
+	const res = await fetch("/api/agent/video-convert", { cache: "no-store", signal }).catch((error: unknown) => {
+		signal.throwIfAborted();
+		console.warn("Could not ask the editor's server for FFmpeg:", error);
+		return null;
+	});
+	return res?.status === 503 ? setupReason(res) : null;
+}
+
+/** A 503 from the editor's server: its FFmpeg's own problem (no VP9 encoder, cannot start), else FFMPEG_NEEDED. */
+async function setupReason(res: Response): Promise<string> {
+	const reason = await answerReason(res);
+	return FFMPEG_BROKEN.test(reason) ? reason : FFMPEG_NEEDED;
+}
+
+/**
+ * `file` converted on the editor's server into a video this browser decodes (see video-convert-server):
+ * VP9 WebM when it has transparent pixels, H.264 MP4 otherwise. Null when there is no editor server to
+ * convert on; without FFmpeg there it throws FFMPEG_NEEDED (or why its FFmpeg cannot convert), a conversion
+ * that fails throws its reason, and
+ * one cancelled from its toast CONVERSION_CANCELLED. The toast follows the server's progress events while it runs.
+ */
+async function convertVideo({ file, signal }: { file: File; signal: AbortSignal }): Promise<File | null> {
+	// Nothing is sent, and no conversion toast shown, when the server has no FFmpeg to convert with.
+	const problem = await ffmpegProblem(signal);
+	if (problem) throw new Error(problem);
+	const t = getBrowserTranslator();
+	const cancel = new AbortController();
+	const both = AbortSignal.any([signal, cancel.signal]);
+	const id = `convert-${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
+	// A toast swiped away stays away: showing the next progress under its id would bring it back.
+	let hidden = false;
+	const turn = { refresh: () => {} };
+	const show = (progress: ConvertProgress | null, ahead?: number) => {
+		if (hidden || both.aborted) return;
+		const { title, description } = conversionMessage(file.name, progress, ahead);
+		toast.loading(title, {
+			id, description,
+			action: { label: t("common.cancel"), onClick: () => cancel.abort() },
+			onDismiss: () => { hidden = true; },
+		});
+	};
+	const stopped = (error: unknown): never => {
+		signal.throwIfAborted();
+		if (cancel.signal.aborted) throw new Error(CONVERSION_CANCELLED);
+		throw error;
+	};
+	const previous = lastConversion;
+	let endTurn = () => {};
+	const ended = new Promise<void>((resolve) => { endTurn = resolve; });
+	// The next conversion waits for this one and every one before it, even when this one is cancelled
+	// while it still waits its turn.
+	lastConversion = previous.then(() => ended);
+	let events: EventSource | null = null;
+	inLine.push(turn);
+	let waiting = true;
+	// Said again each time one before it leaves the line.
+	turn.refresh = () => {
+		const ahead = inLine.indexOf(turn);
+		if (waiting && ahead > 0) show({ stage: "waiting" }, ahead);
+	};
+	try {
+		if (inLine.length > 1) turn.refresh();
+		else show(null);
+		await waitWithAbort(previous, both).catch(stopped);
+		waiting = false;
+		show(null);
+		events = typeof EventSource === "function" ? new EventSource(`/api/agent/video-convert?progress=${id}`) : null;
+		events?.addEventListener("progress", (event) => {
+			try {
+				show(JSON.parse((event as MessageEvent<string>).data) as ConvertProgress);
+			} catch {
+				// A malformed event leaves the toast as it was.
+			}
+		});
+		events?.addEventListener("done", () => events?.close());
+		let res: Response;
+		try {
+			res = await fetch("/api/agent/video-convert", {
+				method: "POST", body: file, signal: both,
+				headers: { [CONVERT_ID_HEADER]: id, ...((await decodesH264()) ? {} : { [VIDEO_TARGET_HEADER]: "vp9" }) },
+			});
+		} catch (error) {
+			signal.throwIfAborted();
+			if (cancel.signal.aborted) throw new Error(CONVERSION_CANCELLED);
+			console.warn("The video could not be sent for conversion:", error);
+			return null;
+		}
+		if (res.status === 503) throw new Error(await setupReason(res));
+		if (res.status === 404) return null;
+		if (!res.ok) {
+			const body: unknown = await res.json().catch(() => null);
+			if (both.aborted) stopped(null);
+			const reason = body && typeof body === "object" && "error" in body && typeof body.error === "string" ? body.error : null;
+			throw new Error(reason ?? `The video could not be converted: HTTP ${res.status}`);
+		}
+		const type = res.headers.get("Content-Type");
+		if (type !== "video/webm" && type !== "video/mp4") throw new Error("The video could not be converted: unexpected format");
+		const converted = await res.blob().catch(stopped);
+		const base = file.name.replace(/\.[^./\\]+$/, "") || file.name;
+		return new File([converted], `${base}.${type === "video/webm" ? "webm" : "mp4"}`, { type });
+	} finally {
+		events?.close();
+		toast.dismiss(id);
+		waiting = false;
+		inLine.splice(inLine.indexOf(turn), 1);
+		for (const other of inLine) other.refresh();
+		endTurn();
 	}
 }
 

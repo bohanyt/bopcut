@@ -36,7 +36,9 @@ afterAll(async () => {
 	await fs.rm(workspace, { recursive: true, force: true });
 });
 
-const closedEditor: McpOptions = { editorOpen: async () => false, openHidden: null, waitMs: 0 };
+// No optional command, whatever this machine has set.
+const closedEditor: McpOptions = { editorOpen: async () => false, openHidden: null, waitMs: 0,
+	tts: undefined, separate: undefined, cutout: undefined, upscale: undefined, imageTo3d: undefined };
 let options = closedEditor;
 afterEach(async () => {
 	options = closedEditor;
@@ -64,24 +66,32 @@ test("initialize negotiates the protocol version and lists the tools, marking th
 	expect((await rpc("initialize", { protocolVersion: "1999-01-01" })).result.protocolVersion).toBe("2025-11-25");
 	expect((await rpc("ping")).result).toEqual({});
 	const { tools } = (await rpc("tools/list")).result;
-	// Narration needs a text-to-speech command, voice isolation a separation command and subject cutout a
-	// matting command: without BOPENCUT_TTS, BOPENCUT_SEPARATE or BOPENCUT_CUTOUT the tool is not offered.
-	const optional = ["make_voice", "separate_voice", "cut_out_subject"];
-	expect(tools.map(({ name }: { name: string }) => name)).toEqual(MCP_TOOLS.map(({ name }) => name).filter((name) => !optional.includes(name)));
+	// Narration, voice isolation, subject cutout, upscaling and 3D models each need their command: without
+	// BOPENCUT_TTS, BOPENCUT_SEPARATE, BOPENCUT_CUTOUT, BOPENCUT_UPSCALE or BOPENCUT_IMAGE_TO_3D the tool is not offered.
+	const optional = ["make_voice", "separate_voice", "cut_out_subject", "upscale_clip", "image_to_3d"];
+	const all = MCP_TOOLS.map(({ name }) => name);
+	const offered = async () => (await rpc("tools/list")).result.tools.map(({ name }: { name: string }) => name);
+	const plus = (...names: string[]) => all.filter((name) => names.includes(name) || !optional.includes(name));
+	expect(tools.map(({ name }: { name: string }) => name)).toEqual(plus());
 	options = { ...closedEditor, tts: "speak" };
-	expect((await rpc("tools/list")).result.tools.map(({ name }: { name: string }) => name)).toEqual(MCP_TOOLS.map(({ name }) => name).filter((name) => name !== "separate_voice" && name !== "cut_out_subject"));
+	expect(await offered()).toEqual(plus("make_voice"));
 	options = { ...closedEditor, cutout: "matte" };
-	expect((await rpc("tools/list")).result.tools.map(({ name }: { name: string }) => name)).toEqual(MCP_TOOLS.map(({ name }) => name).filter((name) => name !== "make_voice" && name !== "separate_voice"));
-	options = { ...closedEditor, tts: "speak", separate: "split", cutout: "matte" };
-	expect((await rpc("tools/list")).result.tools.map(({ name }: { name: string }) => name)).toEqual(MCP_TOOLS.map(({ name }) => name));
+	expect(await offered()).toEqual(plus("cut_out_subject"));
+	options = { ...closedEditor, upscale: "esrgan" };
+	expect(await offered()).toEqual(plus("upscale_clip"));
+	options = { ...closedEditor, imageTo3d: "trellis", upscale: " " };
+	expect(await offered()).toEqual(plus("image_to_3d"));
+	options = { ...closedEditor, tts: "speak", separate: "split", cutout: "matte", upscale: "esrgan", imageTo3d: "trellis" };
+	expect(await offered()).toEqual(all);
 	for (const name of optional) expect(MCP_TOOLS.find((tool) => tool.name === name)?.annotations.destructiveHint).toBe(true);
 	options = closedEditor;
-	const writers = ["add_to_brief", "propose_candidates", "set_script", "set_glossary", "plan_clean_takes", "submit_draft", "export_video", "get_frames", "apply_ops", "import_bundle", "cancel_job"];
+	const writers = ["add_to_brief", "propose_candidates", "set_script", "set_glossary", "plan_clean_takes", "submit_draft", "export_video", "get_frames", "reduce_noise", "remove_area", "convert_video", "join_recording", "apply_ops", "import_bundle", "cancel_job"];
 	for (const tool of tools) {
 		expect(tool).toMatchObject({ inputSchema: { type: "object" }, annotations: { readOnlyHint: !writers.includes(tool.name) } });
 	}
 	const destructive = tools.filter(({ annotations }: { annotations: { destructiveHint: boolean } }) => annotations.destructiveHint);
-	expect(destructive.map(({ name }: { name: string }) => name)).toEqual(["set_script", "set_glossary", "submit_draft", "apply_ops", "cancel_job"]);
+	// reduce_noise and remove_area need nothing installed, and replace overwrites an earlier file, as separate_voice does.
+	expect(destructive.map(({ name }: { name: string }) => name)).toEqual(["set_script", "set_glossary", "submit_draft", "apply_ops", "reduce_noise", "remove_area", "cancel_job"]);
 	const notified = await post({ jsonrpc: "2.0", method: "notifications/initialized" });
 	expect(notified.status).toBe(202);
 	const batch = await (await post([{ jsonrpc: "2.0", id: "a", method: "ping" }, { jsonrpc: "2.0", method: "notifications/initialized" }])).json();

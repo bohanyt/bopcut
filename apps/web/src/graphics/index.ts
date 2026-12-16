@@ -132,6 +132,7 @@ export function buildGraphicPreviewUrl({
 		params: resolvedParams,
 		width: size,
 		height: size,
+		...(definition.animated && { time: { seconds: definition.animated.previewAt, duration: 1 } }),
 	});
 
 	const previewUrl = canvas.toDataURL("image/png");

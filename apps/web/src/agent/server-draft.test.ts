@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -72,6 +73,7 @@ describe("drafts the server applies when no tab has the project open", () => {
 		expect(serverDraftable([{ op: "freeze", match: { id: "bg" }, at: 1, duration: 1 }])).toBe(false);
 		expect(serverDraftable([{ op: "words", mediaId: "media-voice", words: [] }])).toBe(false);
 		expect(serverDraftable([{ op: "face-follow", match: { id: "bg" }, point: { x: 0.5, y: 0.5 } }])).toBe(true);
+		expect(serverDraftable([{ op: "split-shots", match: { id: "bg" } }])).toBe(true);
 		expect(serverDraftable([{ op: "split-layout", match: { id: "bg" }, facecam: { x: 0.7, y: 0.6, width: 0.25, height: 0.35 } }])).toBe(true);
 		const title = { name: "Title", text: "Hi", start: 0, duration: 2, track: { name: "Text" } };
 		expect(serverDraftable([{ op: "compound", name: "Intro", start: 0, elements: [title] }])).toBe(true);
@@ -282,5 +284,32 @@ describe.skipIf(!ffmpeg)("face follows on the server, frames read with ffmpeg (#
 		// A flat spot fails that op alone, and says why.
 		const flat = await submit([{ op: "face-follow", match: { id: copy.id }, point: { x: 0.05, y: 0.1 } }], { sceneId: shortId });
 		expect(flat).toMatchObject({ ok: false, applied: false, results: [{ ok: false, error: "face-follow: too little detail at point to follow; point at the nose or an eye" }] });
+	});
+});
+
+describe.skipIf(!ffmpeg)("shot splits on the server, frames read with ffmpeg (#1711)", () => {
+	const env = process.env.BOPENCUT_FFMPEG;
+	afterAll(() => {
+		if (env === undefined) delete process.env.BOPENCUT_FFMPEG;
+		else process.env.BOPENCUT_FFMPEG = env;
+	});
+
+	test("the stored clip is split where its picture changes shot, without the editor", async () => {
+		process.env.BOPENCUT_FFMPEG = ffmpeg!;
+		// The stored clip: 4 s of test pattern, then 6 s of colour bars, at 30 fps.
+		const made = spawnSync(ffmpeg!, [
+			"-hide_banner", "-loglevel", "error", "-y",
+			"-f", "lavfi", "-i", "testsrc2=s=160x90:r=30:d=4", "-f", "lavfi", "-i", "smptebars=s=160x90:r=30:d=6",
+			"-filter_complex", "[0:v]format=yuv420p,setsar=1[a];[1:v]format=yuv420p,setsar=1[b];[a][b]concat=n=2:v=1:a=0",
+			"-c:v", "libx264", "-g", "15", path.join(dir(), "media", "media-bg.mp4"),
+		], { windowsHide: true });
+		expect(made.status).toBe(0);
+		await writeFile(path.join(dir(), "media", "_metadata", "media-bg.json"), JSON.stringify({
+			name: "Stream", type: "video", duration: 10, width: 160, height: 90, diskFile: "media-bg.mp4", fileType: "video/mp4",
+		}));
+		const split = await submit([{ op: "split-shots", match: { id: "bg" } }]);
+		expect(split).toMatchObject({ ok: true, applied: true, appliedOn: "server", results: [{ op: "split-shots", ok: true, found: 1, cuts: [4] }] });
+		const parts = (await stored())[0].tracks.main.elements;
+		expect(parts.map(({ startTime, duration, trimStart }) => [startTime / t(1), duration / t(1), trimStart / t(1)])).toEqual([[0, 4, 0], [4, 6, 4]]);
 	});
 });

@@ -67,7 +67,8 @@ import type {
 	CompoundElement,
 	TScene,
 } from "@/timeline";
-import { mediaSupportsAudio } from "@/media/media-utils";
+import type { ElementRef } from "@/timeline/types";
+import { isDrawnFile, mediaSupportsAudio } from "@/media/media-utils";
 import { pickReplacementMedia } from "@/media/replace-media-picker";
 import { relinkKind } from "@/timeline/replace-media";
 import type { MediaAsset } from "@/media/types";
@@ -88,6 +89,7 @@ import { buildGraphicPreviewUrl } from "@/graphics";
 import Image from "next/image";
 import {
 	ScissorIcon,
+	ScissorRectangleIcon,
 	ClipboardIcon,
 	Delete02Icon,
 	Copy01Icon,
@@ -117,6 +119,7 @@ import {
 	ArrowShrinkIcon,
 	VoiceIcon,
 	UserSquareIcon,
+	CubeIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Fragment, useMemo, type ComponentProps, type ReactNode } from "react";
@@ -125,10 +128,20 @@ import type { SourceWord } from "@/media/words";
 import { requestAgentCheck } from "@/timeline/bookmarks/agent-check";
 import { reviewHeldIds } from "@/timeline/bookmarks/review";
 import { useSplitLayoutRequest } from "@/reframe/components/split-layout-dialog";
+import { useShotSplitPreview, useShotSplitRequest, type ShotCutMark } from "./shot-split-dialog";
 import { useTightenPausesPreview, useTightenPausesRequest } from "@/editing/components/tighten-pauses-dialog";
 import { isSeparableClip, separateClipVoice } from "@/editing/separate-voice";
+import { DenoiseMenu } from "@/editing/components/denoise-section";
+import { UpscaleMenu } from "@/editing/components/upscale-menu";
+import { NormalizeLoudnessMenu } from "@/editing/components/normalize-loudness-section";
+import { CleanVoiceMenuItem, DuckMusicMenuItem } from "@/editing/components/voice-tools-section";
+import { canCleanVoice } from "@/editing/clean-voice";
+import { canDuckMusic } from "@/editing/duck-music";
+import { hasNormalizableSound } from "@/media/clip-loudness";
 import { cutOutClipSubject } from "@/editing/cut-out-subject";
+import { makeModelFromPicture } from "@/editing/make-model";
 import { type ClipTool, loadClipTool, useClipTools } from "@/editing/clip-tool";
+import { loadReadAloud, readAloud, useReadAloud } from "@/editing/read-aloud";
 import { type TakeWordsStatus, useTakeWordsStatus } from "@/recording/take-words";
 import { useFacePick } from "@/reframe/components/face-pick";
 import { canFollowFace } from "@/reframe/apply-face-follow";
@@ -175,6 +188,10 @@ const TRANSITION_PART_LABELS = {
 	"zoom-in": "transitionMenu.zoomIn",
 	"zoom-out": "transitionMenu.zoomOut",
 	spin: "transitionMenu.spin",
+	wipe: "transitionMenu.wipe",
+	circle: "transitionMenu.circle",
+	"cross-zoom": "transitionMenu.crossZoom",
+	glitch: "transitionMenu.glitch",
 } as const;
 
 /** A transition part's name on the timeline: "Transition · Crossfade", or just "Transition" when its kind is unknown. */
@@ -602,7 +619,7 @@ export const TimelineElement = memo(function TimelineElement({
 								hasKeyframes={elementKeyframes.length > 0}
 								isExpanded={isExpanded}
 								offline={offline}
-								onAskAgent={() => { keepFocusOnClose.current = true; }}
+								onFocusElsewhere={() => { keepFocusOnClose.current = true; }}
 							/>
 						)}
 					</ContextMenuContent>
@@ -745,7 +762,7 @@ function TimelineElementMenu({
 	hasKeyframes,
 	isExpanded,
 	offline,
-	onAskAgent,
+	onFocusElsewhere,
 }: {
 	element: TimelineElementType;
 	track: ClipTrack;
@@ -753,7 +770,8 @@ function TimelineElementMenu({
 	isExpanded: boolean;
 	/** Its media file could not be loaded (the clip shows Media offline). */
 	offline: boolean;
-	onAskAgent: () => void;
+	/** An item moves focus elsewhere (the agent panel, the transition picker): the menu gives none back to the clip. */
+	onFocusElsewhere: () => void;
 }) {
 	const { t } = useI18n();
 	const editor = useEditor();
@@ -765,6 +783,13 @@ function TimelineElementMenu({
 		(s) => s.toggleElementExpanded,
 	);
 	const hasAudio = mediaSupportsAudio({ media: mediaAsset });
+	// An image clip of a picture, not of a 3D model or a Lottie the editor draws itself.
+	const isPicture = element.type === "image" && !!mediaAsset?.file && !isDrawnFile(mediaAsset.file);
+	// Read aloud is placed only when the server can read aloud, so a text's menu has no empty part without it.
+	const canReadAloud = useReadAloud((state) => state.available) === true;
+	useEffect(() => {
+		if (element.type === "text") void loadReadAloud();
+	}, [element.type]);
 	const isCurrentElementSelected = isElementSelected({
 		trackId: track.id,
 		elementId: element.id,
@@ -802,6 +827,21 @@ function TimelineElementMenu({
 					<ActionMenuItem key="split" action="split-selected" icon={<HugeiconsIcon icon={ScissorIcon} />}>
 						{t("timeline.split")}
 					</ActionMenuItem>,
+					// A transition part is the end of the clip before a crossfade: it is not split on its own.
+					element.type === "video" && !isTransitionPart(element) && (
+						<ContextMenuItem
+							key="split-shots"
+							icon={<HugeiconsIcon icon={ScissorRectangleIcon} />}
+							disabled={locked}
+							data-split-shots
+							onClick={(event: React.MouseEvent) => {
+								stop(event);
+								useShotSplitRequest.setState({ clip: thisClip });
+							}}
+						>
+							{t("shots.menu")}
+						</ContextMenuItem>
+					),
 					// Cut and Copy: with a mouse only, or on a phone, Ctrl+X is not there.
 					<ActionMenuItem key="cut" action="cut-selected" icon={<HugeiconsIcon icon={ClipboardIcon} />}>
 						{t("common.cut")}
@@ -887,6 +927,9 @@ function TimelineElementMenu({
 							{t(isElementSourceAudioSeparated ? "timeline.recoverAudio" : "timeline.extractAudio")}
 						</ContextMenuItem>
 					),
+					element.type === "text" && canReadAloud && (
+						<ReadAloudMenuItem key="read-aloud" clips={isCurrentElementSelected ? selectedElements : [thisClip]} disabled={locked} />
+					),
 					element.type === "audio" && (
 						<ContextMenuItem
 							key="pauses"
@@ -903,6 +946,18 @@ function TimelineElementMenu({
 							{t("pauses.menu")}
 						</ContextMenuItem>
 					),
+					hasNormalizableSound(element, hasAudio && mediaAsset?.hasAudio !== false) && (
+						<NormalizeLoudnessMenu key="normalize" clip={thisClip} selected={selectedElements} disabled={locked} />
+					),
+					selectedElements.length <= 1 && isSeparableClip(element, hasAudio && mediaAsset?.hasAudio !== false) && (
+						<DenoiseMenu key="denoise" clip={thisClip} disabled={locked} />
+					),
+					selectedElements.length <= 1 && canCleanVoice(element) && hasNormalizableSound(element, hasAudio && mediaAsset?.hasAudio !== false) && (
+						<CleanVoiceMenuItem key="clean-voice" clip={thisClip} disabled={locked} />
+					),
+					selectedElements.length <= 1 && canDuckMusic(element) && (
+						<DuckMusicMenuItem key="duck-music" clip={thisClip} disabled={locked} />
+					),
 					selectedElements.length <= 1 && isSeparableClip(element, hasAudio) && (
 						<ClipToolMenuItem
 							key="separate"
@@ -916,7 +971,7 @@ function TimelineElementMenu({
 				],
 				// How the clip looks on screen.
 				[
-					transitionable && <TransitionMenu key="transition" element={element} track={track} />,
+					transitionable && <TransitionMenu key="transition" element={element} track={track} onMore={onFocusElsewhere} />,
 					canElementBeHidden(element) && (
 						<VisibilityMenuItem
 							key="visibility"
@@ -959,6 +1014,19 @@ function TimelineElementMenu({
 							label={t("cutout.menu")}
 							disabled={locked}
 							onSelect={() => void cutOutClipSubject({ editor, clip: thisClip })}
+						/>
+					),
+					selectedElements.length <= 1 && (element.type === "video" || isPicture) && (
+						<UpscaleMenu key="upscale" clip={thisClip} disabled={locked} />
+					),
+					selectedElements.length <= 1 && isPicture && (
+						<ClipToolMenuItem
+							key="make-model"
+							tool="model3d"
+							icon={CubeIcon}
+							label={t("model3dTool.menu")}
+							disabled={locked}
+							onSelect={() => void makeModelFromPicture({ editor, clip: thisClip })}
 						/>
 					),
 					canReplaceSubtitles(element, track) && <ReplaceSubtitlesMenuItem key="subtitles" element={element} track={track} />,
@@ -1047,7 +1115,7 @@ function TimelineElementMenu({
 						icon={<HugeiconsIcon icon={AiSearchIcon} />}
 						onClick={(event: React.MouseEvent) => {
 							stop(event);
-							onAskAgent();
+							onFocusElsewhere();
 							requestAgentCheck({
 								editor,
 								time: element.startTime,
@@ -2027,6 +2095,7 @@ function TiledMediaContent({
 		return (
 			<div ref={ref} className="flex size-full min-w-0 items-center">
 				<span className="text-foreground/80 truncate text-xs">{part ? name : element.name}</span>
+				<ShotCutMarks element={element} />
 			</div>
 		);
 	}
@@ -2064,8 +2133,29 @@ function TiledMediaContent({
 				hasFade={true}
 			/>
 			<CutWarningEdges warnings={warnings} />
+			<ShotCutMarks element={element} />
 		</div>
 	);
+}
+
+const NO_SHOT_CUTS: ShotCutMark[] = [];
+
+/** Where the open Split into shots dialog would cut this clip: a line per cut, faint where it is unticked. */
+export function ShotCutMarks({ element }: { element: VideoElement | ImageElement }) {
+	const cuts = useShotSplitPreview((state) => (state.elementId === element.id ? state.cuts : NO_SHOT_CUTS));
+	if (!cuts.length || element.duration <= 0) return null;
+	return cuts.map(({ at, skipped }) => (
+		<span
+			key={at}
+			data-shot-cut={skipped ? "skipped" : "split"}
+			aria-hidden="true"
+			className={cn(
+				"pointer-events-none absolute inset-y-0 w-0.5 -translate-x-1/2",
+				skipped ? "bg-white/35" : "bg-cyan-300 shadow-[0_0_0_1px_rgba(0,0,0,0.6)]",
+			)}
+			style={{ left: `${((at - element.startTime) / element.duration) * 100}%` }}
+		/>
+	));
 }
 
 /** The sound of a video clip, as in the audio rows: dimmed while the clip is muted. */
@@ -2463,6 +2553,32 @@ function ActionMenuItem({
 			{...props}
 		>
 			{children}
+		</ContextMenuItem>
+	);
+}
+
+/**
+ * Read aloud, on a text clip: the selected text clips (or this one) spoken by the server's text-to-speech
+ * command, shown only when it has one (asked once per page).
+ */
+/** Read aloud on the selected text clips (placed only when the server has a text-to-speech command). */
+function ReadAloudMenuItem({ clips, disabled }: { clips: ElementRef[]; disabled: boolean }) {
+	const { t } = useI18n();
+	const editor = useEditor();
+	// The texts that have words to read.
+	const texts = editor.timeline.getElementsWithTracks({ elements: clips })
+		.filter(({ element }) => element.type === "text" && String(element.params.content ?? "").trim()).length;
+	return (
+		<ContextMenuItem
+			icon={<HugeiconsIcon icon={VolumeHighIcon} />}
+			disabled={disabled}
+			data-read-aloud
+			onClick={(event: React.MouseEvent) => {
+				event.stopPropagation();
+				void readAloud({ editor, clips });
+			}}
+		>
+			{texts > 1 ? t("readAloud.menuCount", { count: texts }) : t("readAloud.menu")}
 		</ContextMenuItem>
 	);
 }

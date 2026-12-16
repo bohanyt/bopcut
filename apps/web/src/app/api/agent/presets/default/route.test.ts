@@ -14,6 +14,8 @@ test("the default preset is set by name, follows its preset's saves, and can be 
 	const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "default-preset-"));
 	const previous = process.env.AGENT_WORKSPACE;
 	process.env.AGENT_WORKSPACE = workspace;
+	// A workspace set up before the starter styles: this one lists only its own.
+	await fs.mkdir(path.join(workspace, "presets"));
 	try {
 		const save = (fontSize: number) => POST(new Request("http://localhost:3000/api/agent/presets", {
 			method: "POST",

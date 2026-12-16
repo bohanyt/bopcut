@@ -12,7 +12,7 @@ import { ImportRuns, leftFilesOut } from "@/components/editor/panels/assets/impo
 import { FromUrlDialog } from "@/components/editor/panels/assets/from-url-dialog";
 import { OfflineMedia } from "@/media/offline-media";
 import { WebImageSearch } from "@/media/web-image-search";
-import { canGetWords, getMediaWords, useWordsAvailable, WordsHint } from "@/media/media-words";
+import { canGetWords, getMediaWords, useWordsAvailable, WordsHint, WordsProgress } from "@/media/media-words";
 import { useTakeWordsStatus } from "@/recording/take-words";
 import { DraggableItem } from "@/components/editor/panels/assets/draggable-item";
 import { Button } from "@/components/ui/button";
@@ -21,8 +21,10 @@ import {
 	ContextMenu,
 	ContextMenuContent,
 	ContextMenuItem,
+	ContextMenuLabel,
 	ContextMenuRadioGroup,
 	ContextMenuRadioItem,
+	ContextMenuSeparator,
 	ContextMenuSub,
 	ContextMenuSubContent,
 	ContextMenuSubTrigger,
@@ -48,10 +50,11 @@ import { useEditor } from "@/editor/use-editor";
 import { useVisibleThumbnail } from "@/media/use-visible-thumbnail";
 import { useFileUpload } from "@/media/use-file-upload";
 import { invokeAction } from "@/actions";
-import { isModelFile } from "@/media/media-utils";
+import { MODEL_ACCEPT, isDrawnFile } from "@/media/media-utils";
 import { clipsUsingMedia, lockedClipsUsingMedia, mediaIdsInScenes, type MediaImportSession } from "@/core/managers/media-manager";
 import { pickReplacementMedia } from "@/media/replace-media-picker";
-import { showMediaUploadToast } from "@/media/upload-toast";
+import { opensSourceFirst, useSourceView } from "@/media/source-view";
+import { type ImportFailure, showMediaUploadToast } from "@/media/upload-toast";
 import {
 	SelectableItem,
 	SelectableSurface,
@@ -119,12 +122,14 @@ export function MediaView() {
 	const importActivity = useMemo(() => importing && { ...importing, onCancel: cancelImport }, [importing, cancelImport]);
 	const [fromUrlOpen, setFromUrlOpen] = useState(false);
 
-	const processFiles = async (files: File[], session: MediaImportSession | null) => {
-		if (!files || files.length === 0) return;
+	/** Imports the files; gives back the assets made or reused for them, in the files' order. */
+	const processFiles = async (files: File[], session: MediaImportSession | null): Promise<MediaAsset[]> => {
+		if (!files || files.length === 0) return [];
 		if (!session) {
 			toast.error(getBrowserTranslator()("projects.noneActive"));
-			return;
+			return [];
 		}
+		const added: (MediaAsset | null)[] = [];
 
 		const controller = importRuns.start();
 		// New files show, whatever the bin was filtered to.
@@ -137,6 +142,7 @@ export function MediaView() {
 				promise: async () => {
 					const assetNames: string[] = [];
 					const reusedNames: string[] = [];
+					const failed: ImportFailure[] = [];
 					let reported = 0;
 					await editor.media.importFiles({
 						session,
@@ -145,8 +151,10 @@ export function MediaView() {
 						onFileStart: ({ index, name }) => setImporting(({
 							name, position: index + 1, total: files.length, stopping: controller.signal.aborted,
 						})),
-						onFile: ({ index, asset, reused }) => {
+						onFile: ({ index, asset, reused, reason }) => {
 							reported += 1;
+							added[index] = asset;
+							if (!asset && reason !== undefined) failed.push({ name: files[index].name, reason });
 							if (reused) {
 								if (asset) reusedNames.push(asset.name);
 								return;
@@ -157,7 +165,7 @@ export function MediaView() {
 					});
 					// Cancel pressed while the last file was saved left nothing out: that import just finished.
 					const cancelled = leftFilesOut({ cancelled: controller.signal.aborted, reported, total: files.length });
-					return { uploadedCount: assetNames.length, assetNames, reusedNames, cancelled };
+					return { uploadedCount: assetNames.length, assetNames, reusedNames, failed, cancelled };
 				},
 			});
 		} catch (error) {
@@ -170,11 +178,13 @@ export function MediaView() {
 				setImporting(null);
 			}
 		}
+		// A cancelled import goes on no timeline: what it added stays in Media.
+		return controller.signal.aborted ? [] : added.filter((asset): asset is MediaAsset => !!asset);
 	};
 
 	const { isDragOver, dragProps, openFilePicker, fileInputProps } =
 		useFileUpload({
-			accept: "image/*,video/*,audio/*,.m4v,.mkv,.ts,.m2ts,.mov,.flac,.glb,.gltf",
+			accept: `image/*,video/*,audio/*,.m4v,.mkv,.ts,.m2ts,.mov,.flac,${MODEL_ACCEPT},.json,.lottie`,
 			multiple: true,
 			onFilesSelected: processFiles,
 		});
@@ -286,6 +296,7 @@ export function MediaView() {
 				{...dragProps}
 			>
 				<OfflineMedia />
+				<WordsProgress />
 				<WordsHint />
 				<WebImageSearch />
 				{view.filterBar && (
@@ -362,6 +373,11 @@ function MediaAssetDraggable({
 		asset: MediaAsset;
 		startTime: MediaTime;
 	}) => {
+		// A long recording opens first, to choose the part that is needed; Add there can still add all of it.
+		if (opensSourceFirst(asset)) {
+			useSourceView.getState().open(asset.id);
+			return false;
+		}
 		const duration =
 			asset.duration != null
 				? mediaTimeFromSeconds({ seconds: asset.duration })
@@ -447,9 +463,15 @@ function MediaItemMenu({ item, onRemove }: { item: MediaAsset; onRemove: RemoveM
 
 	return (
 		<>
+			{idsToDelete.length === 1 && (item.type === "video" || item.type === "audio") && (
+				<ContextMenuItem data-choose-part onClick={() => useSourceView.getState().open(item.id)}>
+					{t("assets.choosePart")}
+				</ContextMenuItem>
+			)}
 			<GetWordsItem ids={idsToDelete} />
 			{idsToDelete.length === 1 && <ReplaceFileItem item={item} />}
 			{idsToDelete.length === 1 && <AudioTrackItem item={item} />}
+			{idsToDelete.length === 1 && <CreditItems item={item} />}
 			<ContextMenuItem
 				variant="destructive"
 				disabled={lockedBy > 0}
@@ -528,6 +550,38 @@ function AudioTrackItem({ item }: { item: MediaAsset }) {
 				</ContextMenuRadioGroup>
 			</ContextMenuSubContent>
 		</ContextMenuSub>
+	);
+}
+
+/**
+ * A sound found online keeps its licence and credit (#1712): the licence and creator, Copy credit, and its
+ * page. Rendered while the menu is open.
+ */
+function CreditItems({ item }: { item: MediaAsset }) {
+	const { t } = useI18n();
+	const credit = item.credit;
+	if (!credit) return null;
+	const pageUrl = credit.pageUrl;
+	return (
+		<>
+			<ContextMenuSeparator />
+			<ContextMenuLabel data-media-credit className="text-muted-foreground text-xs font-normal">
+				{[credit.license, credit.creator].filter(Boolean).join(" · ")}
+				{credit.shareAlike && ` · ${t("sounds.shareAlike")}`}
+			</ContextMenuLabel>
+			<ContextMenuItem
+				data-copy-credit
+				onClick={() => void navigator.clipboard?.writeText(credit.credit).then(() => toast(t("assets.creditCopied")), () => undefined)}
+			>
+				{t("sounds.copyCredit")}
+			</ContextMenuItem>
+			{pageUrl && (
+				<ContextMenuItem data-open-source-page onClick={() => window.open(pageUrl, "_blank", "noopener,noreferrer")}>
+					{t("assets.openSourcePage")}
+				</ContextMenuItem>
+			)}
+			<ContextMenuSeparator />
+		</>
 	);
 }
 
@@ -613,7 +667,14 @@ const MediaListItem = memo(function MediaListItem({ item, isGrid, onRemove, posi
 }) {
 	return (
 		<MediaItemWithContextMenu item={item} onRemove={onRemove}>
-			<SelectableItem className={cn(!isGrid && "w-full")} id={item.id} aria-posinset={position} aria-setsize={setSize}>
+			<SelectableItem
+				className={cn(!isGrid && "w-full")}
+				id={item.id}
+				aria-posinset={position}
+				aria-setsize={setSize}
+				// A double click opens a recording in the preview, to choose a part (#1726).
+				onDoubleClick={item.type === "video" || item.type === "audio" ? () => useSourceView.getState().open(item.id) : undefined}
+			>
 				<MediaAssetDraggable
 					item={item}
 					preview={
@@ -746,7 +807,7 @@ function MediaPreviewContent({ item, thumbnailUrl, variant }: {
 	const shouldShowDurationBadge = variant === "grid";
 
 	if (item.type === "image") {
-		const src = isModelFile(item.file) ? thumbnailUrl :
+		const src = isDrawnFile(item.file) ? thumbnailUrl :
 			item.file.type === "image/gif" ? item.url : thumbnailUrl ?? item.url;
 		return (
 			<div className="relative flex size-full items-center justify-center bg-muted">

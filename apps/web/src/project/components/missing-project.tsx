@@ -28,7 +28,7 @@ export function MissingProject() {
 		setCreating(true);
 		try {
 			const name = t("editor.untitled");
-			const id = await EditorCore.getInstance().project.createNewProject({ name });
+			const id = await EditorCore.getInstance().project.createNewProject({ name, autoNamed: true });
 			revealNewProject({ name });
 			if (shown.current) router.replace(`/editor/${id}`);
 		} catch (error) {

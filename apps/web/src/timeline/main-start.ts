@@ -25,8 +25,14 @@ export function isHeldAtMainStart({
 	return tracks.main.elements.every((element) => element.id === elementId || startTime <= element.startTime);
 }
 
-/** A trim of the clip's start leaves a gap after it (Ripple editing closes it); a drag leaves it where it was. */
-export function showMainStartHint(kind: "trim" | "move"): void {
+/**
+ * A trim of the clip's start leaves a gap after it, which `closeGap` closes from the hint's Close the gap
+ * button (#1722); a drag leaves it where it was.
+ */
+export function showMainStartHint(kind: "trim" | "move", closeGap?: () => void): void {
 	const t = getBrowserTranslator();
-	toast.info(t(kind === "trim" ? "timeline.mainStartTrim" : "timeline.mainStartMove"), { id: "main-start" });
+	toast.info(t(kind === "trim" ? "timeline.mainStartTrim" : "timeline.mainStartMove"), {
+		id: "main-start",
+		...(kind === "trim" && closeGap && { action: { label: t("timeline.closeTheGap"), onClick: closeGap } }),
+	});
 }

@@ -7,7 +7,13 @@ import type { AudioClipSource, LibraryAudioRequest } from "@/media/audio";
 import { createAudioContext, fetchLibraryAudioClip, gatherAudioClips, resolvePitchSourceEnd } from "@/media/audio";
 import { buildAudioGainAutomation, hasAnimatedVolume } from "@/timeline/audio-state";
 import { createAudioMasteringChain } from "@/media/audio-mastering";
-import { connectAudioEffect, designAudioEffect, readAudioEffect } from "@/media/audio-effects";
+import { connectClipAudio, type ClipAudioChain, type CompressorReading, type DynamicsReading, type SaturationReading } from "@/media/clip-audio-chain";
+import { readEq } from "@/media/audio-eq";
+import { compressorWorkletSource, readCompressor } from "@/media/audio-compressor";
+import { DYNAMICS_FX, dynamicsWorkletSource, readDynamics, type DynamicsFx } from "@/media/audio-dynamics";
+import { readSaturation, saturationWorkletSource } from "@/media/audio-saturation";
+import { collectElementsById, scenesDifferOnlyLive, tracksDifferOnlyLive } from "@/media/live-audio";
+import type { SceneTracks, TimelineElement, TScene } from "@/timeline/types";
 import { createPitchReader } from "@/retime";
 import { decodeAudioWindow, downmixToStereo, openAudioInput } from "@/media/audio-window";
 import { TICKS_PER_SECOND } from "@/wasm";
@@ -52,6 +58,25 @@ export function placeBuffer({ anchor, speed, now, clipStart, clipDuration, buffe
 	};
 }
 
+/**
+ * Registers the compressor's processor (media/audio-compressor), the saturation's
+ * (media/audio-saturation) and the gate's, de-esser's and limiter's (media/audio-dynamics) on the context, from the same code the export runs. False where the
+ * browser has no AudioWorklet: the clip then plays without them.
+ */
+async function loadWorkletModule(context: AudioContext): Promise<boolean> {
+	if (!context.audioWorklet || typeof AudioWorkletNode === "undefined") return false;
+	const url = URL.createObjectURL(new Blob([compressorWorkletSource(), saturationWorkletSource(), dynamicsWorkletSource()], { type: "text/javascript" }));
+	try {
+		await context.audioWorklet.addModule(url);
+		return true;
+	} catch (error) {
+		console.warn("Compressor, saturation, gate, de-esser and limiter preview unavailable", error);
+		return false;
+	} finally {
+		URL.revokeObjectURL(url);
+	}
+}
+
 export class AudioManager {
 	private audioContext: AudioContext | null = null;
 	private masterGain: GainNode | null = null;
@@ -69,16 +94,24 @@ export class AudioManager {
 	>();
 	private streamWaiters = new Set<{ resumeAt: number; resolve: () => void }>();
 	private queuedSources = new Map<AudioBufferSourceNode, GainNode>();
-	/** The audio effect of each playing clip that has one, by clip id, until playback stops. */
-	private clipEffects = new Map<string, ReturnType<typeof connectAudioEffect>>();
+	/**
+	 * Each playing clip's sound after its volume (its chain of effects), by clip id, with the clip
+	 * settings its equalizer last followed.
+	 */
+	private clipChains = new Map<string, { chain: ClipAudioChain; heard: unknown }>();
+	/** Clips (by their own id) heard without their effects, to compare; preview only, never saved. */
+	private bypassedClips = new Set<string>();
+	/** Whether the context has the worklet module (compressor, gate, de-esser, limiter); loaded once with the context. */
+	private workletModule: Promise<boolean> | null = null;
+	private hasWorklets = false;
 	private pitchRead = Promise.resolve();
 	private playbackSession: AbortController | null = null;
 	private lastIsPlaying = false;
 	private lastSpeed = 1;
 	private lastVolume = 1;
 	private unsubscribers: Array<() => void> = [];
-	private heardTracks: unknown = null;
-	private heardScenes: unknown = null;
+	private heardTracks: SceneTracks | null = null;
+	private heardScenes: readonly TScene[] | null = null;
 
 	constructor(private editor: EditorCore) {
 		this.lastVolume = this.editor.playback.getOutputVolume();
@@ -104,6 +137,8 @@ export class AudioManager {
 				console.warn("Failed to close preview audio:", error);
 			});
 			this.audioContext = null;
+			this.workletModule = null;
+			this.hasWorklets = false;
 			this.masterGain = null;
 		}
 	}
@@ -145,16 +180,114 @@ export class AudioManager {
 
 	/**
 	 * Playback reads the saved scene tracks, not the preview overlay. A preview change (a drag in
-	 * progress) leaves them as they are, so the sound has nothing to restart for.
+	 * progress) leaves them as they are, so the sound has nothing to restart for; only the settings it
+	 * can change while it plays (the equalizer's) follow the drag. A saved change to only those keeps
+	 * the sound playing too.
 	 */
 	private handleTimelineChange = (): void => {
 		const tracks = this.editor.scenes.getActiveSceneOrNull()?.tracks ?? null;
 		const scenes = this.editor.scenes.getScenes();
-		if (tracks !== null && tracks === this.heardTracks && scenes === this.heardScenes) return;
+		if (tracks !== null && tracks === this.heardTracks && scenes === this.heardScenes) {
+			this.followLiveSettings();
+			return;
+		}
+		const onlyLive = tracks !== null && this.heardTracks !== null && this.heardScenes !== null
+			&& tracksDifferOnlyLive(this.heardTracks, tracks) && scenesDifferOnlyLive(this.heardScenes, scenes);
 		this.heardTracks = tracks;
 		this.heardScenes = scenes;
+		if (onlyLive) {
+			this.followLiveSettings();
+			return;
+		}
 		this.handleMediaChange();
 	};
+
+	/**
+	 * Every clip as preview shows it now, by its own id: the saved scenes (a compound's clips as stored
+	 * in its scene), with the active one's change in progress.
+	 */
+	private liveElements(): Map<string, TimelineElement> {
+		const elements = new Map<string, TimelineElement>();
+		for (const scene of this.editor.scenes.getScenes()) collectElementsById(scene.tracks, elements);
+		const preview = this.editor.timeline.getPreviewTracks();
+		if (preview) collectElementsById(preview, elements);
+		return elements;
+	}
+
+	/** A clip inside a compound plays as `<compound id>/<clip id>`. */
+	private static elementIdOf(clipId: string): string {
+		return clipId.slice(clipId.lastIndexOf("/") + 1);
+	}
+
+	/**
+	 * Gives the playing clips' equalizers, compressors, saturation, gates, de-essers and limiters their live settings. The clips playback holds keep theirs: a
+	 * compound's clip there carries the compound's volume, and nothing else of it changed.
+	 */
+	private followLiveSettings(): void {
+		if (this.clipChains.size === 0) return;
+		const elements = this.liveElements();
+		for (const [clipId, entry] of this.clipChains) this.followElement(entry, elements.get(AudioManager.elementIdOf(clipId)));
+	}
+
+	private followElement(entry: { chain: ClipAudioChain; heard: unknown }, element: TimelineElement | undefined): void {
+		if (!element || !("params" in element) || element.params === entry.heard) return;
+		entry.heard = element.params;
+		entry.chain.setEq(readEq(element.params));
+		entry.chain.setCompressor(readCompressor(element.params));
+		entry.chain.setSaturation(readSaturation(element.params));
+		for (const fx of DYNAMICS_FX) entry.chain.setDynamics(fx, readDynamics(fx, element.params));
+	}
+
+	/** What the clip's compressor did just now, for its meter; null when it is not playing or not on. */
+	clipCompressorReading(elementId: string): CompressorReading | null {
+		return this.chainOf(elementId)?.compressorReading() ?? null;
+	}
+
+	/** The loudest in and out of the clip's saturation just now, for its meter; null when it is not playing or not on. */
+	clipSaturationReading(elementId: string): SaturationReading | null {
+		return this.chainOf(elementId)?.saturationReading() ?? null;
+	}
+
+	/** What the clip's gate, de-esser or limiter did just now, for its meter; null when it is not playing or not on. */
+	clipDynamicsReading(elementId: string, fx: DynamicsFx): DynamicsReading | null {
+		return this.chainOf(elementId)?.dynamicsReading(fx) ?? null;
+	}
+
+	/**
+	 * Hears a clip without its effects (true) or with them again, at once while it plays: a comparison
+	 * in preview only, which the export and the saved project never see.
+	 */
+	setClipEffectsBypassed(elementId: string, bypassed: boolean): void {
+		if (bypassed) this.bypassedClips.add(elementId);
+		else this.bypassedClips.delete(elementId);
+		for (const [clipId, entry] of this.clipChains) {
+			if (AudioManager.elementIdOf(clipId) === elementId) entry.chain.setBypass(bypassed);
+		}
+	}
+
+	/**
+	 * Whether preview can play compressors (gates, de-essers, limiters) here: AudioWorklet needs a
+	 * secure page (https or localhost).
+	 */
+	canPreviewCompressor(): boolean {
+		return typeof window !== "undefined" && window.isSecureContext !== false && typeof AudioWorkletNode !== "undefined";
+	}
+
+	/** The playing chain of a clip, also when it plays inside a compound (`<compound id>/<clip id>`). */
+	private chainOf(elementId: string): ClipAudioChain | null {
+		const direct = this.clipChains.get(elementId);
+		if (direct) return direct.chain;
+		for (const [clipId, entry] of this.clipChains) if (AudioManager.elementIdOf(clipId) === elementId) return entry.chain;
+		return null;
+	}
+
+	/**
+	 * What the clip with this id sounds like right now, after its equalizer and effect, while it plays;
+	 * null when it is not playing.
+	 */
+	clipAnalyser(elementId: string): AnalyserNode | null {
+		return this.chainOf(elementId)?.analyser() ?? null;
+	}
 
 	private handleMediaChange = (): void => {
 		this.disposeSinks();
@@ -237,6 +370,11 @@ export class AudioManager {
 		});
 		this.masterGain = input;
 		this.masterGain.gain.value = this.lastVolume;
+		const context = this.audioContext;
+		this.workletModule = loadWorkletModule(context).then((loaded) => {
+			if (this.audioContext === context) this.hasWorklets = loaded;
+			return loaded;
+		});
 		return this.audioContext;
 	}
 
@@ -264,7 +402,7 @@ export class AudioManager {
 			if (!audioContext) return;
 
 			// Resume even if a pending suspend has not changed the reported state yet.
-			await audioContext.resume();
+			await Promise.all([audioContext.resume(), this.workletModule]);
 			if (signal.aborted) return;
 
 			const { clips, library } = gatherAudioClips({
@@ -360,8 +498,8 @@ export class AudioManager {
 			gain.disconnect();
 		}
 		this.queuedSources.clear();
-		for (const effect of this.clipEffects.values()) effect.dispose();
-		this.clipEffects.clear();
+		for (const { chain } of this.clipChains.values()) chain.dispose();
+		this.clipChains.clear();
 		if (suspend && hadSession) this.suspendAudioContext();
 	}
 
@@ -491,7 +629,7 @@ export class AudioManager {
 
 		node.connect(clipGain);
 		const clipEnd = startTimestamp + (clip.duration - startLocalTime) / anchor.speed;
-		clipGain.connect(this.clipEffectInput({ clip, clipEnd }) ?? this.masterGain ?? audioContext.destination);
+		clipGain.connect(this.clipChainInput({ clip, clipEnd }) ?? this.masterGain ?? audioContext.destination);
 		node.start(startTimestamp, offset, duration);
 		this.queuedSources.set(node, clipGain);
 		node.addEventListener("ended", () => {
@@ -502,23 +640,27 @@ export class AudioManager {
 	}
 
 	/**
-	 * The input of the clip's audio effect, built on its first buffer and silenced at the clip's end
-	 * (`clipEnd`, in context time) as the export cuts it there; null when the clip has none.
+	 * The input of the clip's sound chain (its equalizer and audio effect), built on its first buffer;
+	 * the effect's tail is silenced at the clip's end (`clipEnd`, in context time) as the export cuts it
+	 * there. Every clip has one, so an equalizer turned on while it plays is heard at once.
 	 */
-	private clipEffectInput({ clip, clipEnd }: { clip: AudioClipSource; clipEnd: number }): AudioNode | null {
+	private clipChainInput({ clip, clipEnd }: { clip: AudioClipSource; clipEnd: number }): AudioNode | null {
 		const audioContext = this.audioContext;
 		if (!audioContext) return null;
-		const existing = this.clipEffects.get(clip.id);
-		if (existing) return existing.input;
-		const effect = readAudioEffect({ params: clip.timelineElement.params });
-		if (!effect) return null;
-		const chain = connectAudioEffect({
+		const existing = this.clipChains.get(clip.id);
+		if (existing) return existing.chain.input;
+		const chain = connectClipAudio({
 			context: audioContext,
-			design: designAudioEffect({ ...effect, sampleRate: audioContext.sampleRate }),
+			params: clip.timelineElement.params,
 			destination: this.masterGain ?? audioContext.destination,
+			worklets: this.hasWorklets,
 		});
 		chain.end(clipEnd);
-		this.clipEffects.set(clip.id, chain);
+		if (this.bypassedClips.has(AudioManager.elementIdOf(clip.id))) chain.setBypass(true);
+		const entry = { chain, heard: clip.timelineElement.params as unknown };
+		// An equalizer saved or being dragged since playback began is heard from the clip's start.
+		this.followElement(entry, this.liveElements().get(AudioManager.elementIdOf(clip.id)));
+		this.clipChains.set(clip.id, entry);
 		return chain.input;
 	}
 

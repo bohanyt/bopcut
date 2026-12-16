@@ -34,6 +34,8 @@ import { PreviewToolbar } from "./toolbar";
 import { isNarrowPreview } from "@/preview/toolbar-layout";
 import { BookmarkAreaLayer } from "./bookmark-area";
 import { FacePickLayer } from "@/reframe/components/face-pick";
+import { LandscapeClipBar } from "@/reframe/components/landscape-clip-bar";
+import { SourceView } from "@/media/components/source-view";
 import { useBookmarkArea } from "@/timeline/bookmarks/area-state";
 import {
 	PreviewViewportProvider,
@@ -102,6 +104,10 @@ export function PreviewPanel({
 				overlayInstances={overlayInstances}
 				onOverlayVisibilityChange={onOverlayVisibilityChange}
 			/>
+			{/* A landscape clip just put in a vertical frame: how to fill it (#1727). Mounted also in fullscreen, so an offer waits. */}
+			<LandscapeClipBar hidden={isFullscreen} />
+			{/* A recording from Media, to choose the part that goes on the timeline (#1726). */}
+			<SourceView />
 			<RenderTreeController />
 		</div>
 	);

@@ -10,8 +10,8 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
-import { useEffect, useId, useReducer, useRef, useState } from "react";
-import { loadDefaultTextPreset } from "@/text/default-preset";
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { refreshDefaultTextPreset } from "@/text/default-preset";
 import type { TextStylePreset } from "@/text/presets";
 import { extractTimelineAudio } from "@/media/mediabunny";
 import { useEditor } from "@/editor/use-editor";
@@ -29,11 +29,15 @@ import {
 import { decodeAudioToFloat32 } from "@/media/audio";
 import { buildCaptionChunks } from "@/transcription/caption";
 import { useCaptionChoicesStore, WORDS_PER_CAPTION_CHOICES } from "@/subtitles/caption-choices-store";
-import { fixText } from "@/transcription/glossary";
+import { fixText, fixWords } from "@/transcription/glossary";
 import { encodeWav16, requestTimelineWords, serviceAvailable, wordsToCues } from "@/transcription/service-captions";
 import { WORDS_LANGUAGES, wordsLanguageName } from "@/accounts/types";
 import { GlossaryField, loadGlossary } from "./glossary-field";
+import { CaptionStyleTiles, chosenCaptionPreset } from "./caption-style-tiles";
+import { useTextPresets } from "@/text/use-text-presets";
 import { highlightCueKeywords } from "../glossary-captions";
+import { storedTimelineWords, storedWordsCover } from "../stored-words";
+import type { SourceWord } from "@/media/words";
 import { captionsAlreadyOnTimeline, insertCaptionChunksAsTextTrack, loadSubtitleFonts } from "@/subtitles/insert";
 import { linkCuesToSpeakers, speakerAt } from "@/subtitles/voice-link";
 import type { SubtitleCue } from "@/subtitles/types";
@@ -63,7 +67,7 @@ const DIAGNOSTIC_BUTTON_VARIANT: Record<
 	error: "destructive-foreground",
 };
 
-type ProcessingStep = StaticMessageKey | { modelProgress: number };
+type ProcessingStep = StaticMessageKey | { modelProgress: number } | { transcribeProgress: number };
 
 // Keep message data so an in-flight operation can render in the current language.
 type PanelMessage = string | ((t: ReturnType<typeof useI18n>["t"]) => string);
@@ -111,6 +115,28 @@ function processingReducer(
 }
 /* eslint-enable opencut/prefer-object-params */
 
+/**
+ * The panel's state, kept outside it: switching tabs unmounts the panel while Generate runs. The run reports
+ * here, and the panel shown again shows the run, with its Cancel.
+ */
+const processingStore = {
+	state: IDLE_STATE as ProcessingState,
+	listeners: new Set<() => void>(),
+	get: () => processingStore.state,
+	subscribe: (listener: () => void) => {
+		processingStore.listeners.add(listener);
+		return () => {
+			processingStore.listeners.delete(listener);
+		};
+	},
+	dispatch: (action: ProcessingAction) => {
+		processingStore.state = processingReducer(processingStore.state, action);
+		for (const listener of processingStore.listeners) listener();
+	},
+};
+/** Stops the Generate that runs: the model in this browser or the request to the service. */
+let generateCancel: AbortController | null = null;
+
 /** The language chosen in Accounts (or the server's), for captions made with the service. */
 const ACCOUNTS_LANGUAGE = "accounts";
 
@@ -131,17 +157,30 @@ export function Captions() {
 	const useService = service && (recognizer ?? "service") === "service";
 	const wordsPerCaption = useCaptionChoicesStore((state) => state.wordsPerCaption);
 	const setWordsPerCaption = useCaptionChoicesStore((state) => state.setWordsPerCaption);
-	const [processing, dispatch] = useReducer(processingReducer, IDLE_STATE);
+	// The saved text presets, as the Caption style tiles (#1723).
+	const textPresets = useTextPresets();
+	const processing = useSyncExternalStore(processingStore.subscribe, processingStore.get, processingStore.get);
+	const dispatch = processingStore.dispatch;
+	// Shown again, the panel starts clean (a message may be about another project), unless a run goes on.
+	useEffect(() => {
+		if (processingStore.get().status === "idle") processingStore.dispatch({ type: "cancel" });
+	}, []);
 	const diagnosticsId = useId();
 	const containerRef = useRef<HTMLDivElement>(null);
 	const fileInputRef = useRef<HTMLInputElement>(null);
 	const editor = useEditor();
 	const projectId = useEditor((e) => e.project.getActiveOrNull()?.metadata.id ?? null);
+	// Every clip heard has its words stored: the captions come from them, with no listening.
+	const activeScene = useEditor((e) => e.scenes.getActiveSceneOrNull());
+	const scenes = useEditor((e) => e.scenes.getScenes());
+	const mediaAssets = useEditor((e) => e.media.getAssets());
+	const usesStoredWords = useMemo(() => !!activeScene && storedWordsCover(activeScene, scenes, mediaAssets), [activeScene, scenes, mediaAssets]);
 
 	const isProcessing = processing.status === "processing";
-	// Read early: subtitles without a style of their own take it (#6).
+	// Read as the panel opens: subtitles without a style of their own take it (#6), and the Caption style
+	// tiles show it first, so one changed or deleted elsewhere shows as it is (#1167).
 	useEffect(() => {
-		void loadDefaultTextPreset();
+		void refreshDefaultTextPreset();
 	}, []);
 
 	const activeDiagnostics = useEditor((e) =>
@@ -155,7 +194,7 @@ export function Captions() {
 				step: { modelProgress: Math.round(progress.progress) },
 			});
 		} else if (progress.status === "transcribing") {
-			dispatch({ type: "update_step", step: "captions.transcribing" });
+			dispatch({ type: "update_step", step: { transcribeProgress: Math.round(progress.progress) } });
 		}
 	};
 
@@ -194,29 +233,49 @@ export function Captions() {
 	const handleGenerateTranscript = async () => {
 		const sceneId = editor.scenes.getActiveScene().id;
 		const session = editor.project.getSessionSignal();
-		dispatch({ type: "start", step: "captions.extractingAudio" });
+		const cancel = new AbortController();
+		generateCancel = cancel;
+		const signal = AbortSignal.any([session, cancel.signal]);
+		// Cancel already brought the panel back to the start (see cancelGenerate): what still finishes is dropped.
+		const cancelled = () => cancel.signal.aborted && !session.aborted;
+		const heard = { tracks: editor.scenes.getActiveScene().tracks, mediaAssets: editor.media.getAssets(), scenes: editor.scenes.getScenes() };
+		// The timeline's sound as samples for listening; null once cancelled.
+		const heardSamples = async (): Promise<Float32Array | null> => {
+			const audioBlob = await extractTimelineAudio({ ...heard, totalDuration: editor.timeline.getTotalDuration() });
+			if (cancelled()) return null;
+			dispatch({ type: "update_step", step: "captions.preparingAudio" });
+			const { samples } = await decodeAudioToFloat32({ audioBlob, sampleRate: DEFAULT_TRANSCRIPTION_SAMPLE_RATE });
+			return cancelled() ? null : samples;
+		};
+		// The words the clips heard already have, when each has them: nothing to listen to.
+		let stored: SourceWord[] | null = null;
+		try {
+			stored = storedTimelineWords(editor.scenes.getActiveScene(), heard.scenes, heard.mediaAssets);
+		} catch (error) {
+			// Words that cannot be read are not a reason to stop: the sound is listened to instead.
+			console.warn("Stored words could not be used for captions", error);
+		}
+		dispatch({ type: "start", step: stored ? "captions.generating" : "captions.extractingAudio" });
 		// The glossary, read while the audio is prepared: a misheard name is written as it says, and its keywords are highlighted.
 		const glossaryRead = loadGlossary(projectId);
 		try {
-			const heard = { tracks: editor.scenes.getActiveScene().tracks, mediaAssets: editor.media.getAssets(), scenes: editor.scenes.getScenes() };
-			const audioBlob = await extractTimelineAudio({ ...heard, totalDuration: editor.timeline.getTotalDuration() });
-
-			dispatch({ type: "update_step", step: "captions.preparingAudio" });
-			const { samples } = await decodeAudioToFloat32({
-				audioBlob,
-				sampleRate: DEFAULT_TRANSCRIPTION_SAMPLE_RATE,
-			});
-
 			let captionChunks: SubtitleCue[];
-			if (useService && projectId) {
+			if (stored) {
+				const { fixes } = await glossaryRead;
+				if (cancelled()) return;
+				captionChunks = wordsToCues(fixes.length ? fixWords(stored, fixes).words : stored, { wordsPerCue: useCaptionChoicesStore.getState().wordsPerCaption });
+			} else if (useService && projectId) {
+				const samples = await heardSamples();
+				if (!samples) return;
 				// The server applies the glossary and leaves out words made up on silence.
 				dispatch({ type: "update_step", step: "captions.serviceListening" });
 				const words = await requestTimelineWords({
 					projectId,
 					audio: encodeWav16(samples, DEFAULT_TRANSCRIPTION_SAMPLE_RATE),
 					language: serviceLanguage === ACCOUNTS_LANGUAGE ? undefined : serviceLanguage,
-					signal: session,
+					signal,
 				});
+				if (cancelled()) return;
 				if (session.aborted || editor.scenes.getActiveSceneOrNull()?.id !== sceneId) {
 					dispatch({ type: "fail", error: (t) => t("captions.importTargetChanged") });
 					return;
@@ -224,11 +283,15 @@ export function Captions() {
 				dispatch({ type: "update_step", step: "captions.generating" });
 				captionChunks = wordsToCues(words, { wordsPerCue: useCaptionChoicesStore.getState().wordsPerCaption });
 			} else {
+				const samples = await heardSamples();
+				if (!samples) return;
 				const result = await transcriptionService.transcribe({
 					audioData: samples,
 					language: selectedLanguage === "auto" ? undefined : selectedLanguage,
 					onProgress: handleProgress,
+					signal,
 				});
+				if (cancelled()) return;
 
 				if (session.aborted || editor.scenes.getActiveSceneOrNull()?.id !== sceneId) {
 					dispatch({ type: "fail", error: (t) => t("captions.importTargetChanged") });
@@ -243,8 +306,9 @@ export function Captions() {
 			if (editor.scenes.getActiveScene().tracks === heard.tracks) captionChunks = linkCuesToSpeakers(captionChunks, speakerAt(heard));
 			// Then the emphasis words: the even word times they give a caption must not split it between speakers.
 			captionChunks = highlightCueKeywords({ cues: captionChunks, keywords: (await glossaryRead).keywords });
-			// The default text preset's font, when one is set: the captions are placed by measuring their lines in it.
-			const preset = await loadSubtitleFonts(captionChunks);
+			// The chosen caption style's font (else the default text preset's): the captions are placed by measuring their lines in it.
+			const preset = await loadSubtitleFonts(captionChunks, await chosenCaptionPreset(textPresets));
+			if (cancelled()) return;
 			if (session.aborted || editor.scenes.getActiveSceneOrNull()?.id !== sceneId) {
 				dispatch({ type: "fail", error: (t) => t("captions.importTargetChanged") });
 				return;
@@ -255,6 +319,7 @@ export function Captions() {
 			}
 			placeCaptions({ captions: captionChunks, warnings: [], preset });
 		} catch (error) {
+			if (cancelled()) return;
 			if (session.aborted) {
 				dispatch({ type: "fail", error: (t) => t("captions.importTargetChanged") });
 				return;
@@ -267,7 +332,17 @@ export function Captions() {
 						? error.message
 						: (t) => t("captions.unexpectedError"),
 			});
+		} finally {
+			if (generateCancel === cancel) generateCancel = null;
 		}
+	};
+
+	// At once, also while the timeline's sound is still read (that cannot be stopped): the rest is dropped.
+	const cancelGenerate = () => {
+		if (!generateCancel) return;
+		generateCancel.abort();
+		generateCancel = null;
+		dispatch({ type: "cancel" });
 	};
 
 	const handleImportClick = () => {
@@ -301,7 +376,7 @@ export function Captions() {
 
 			dispatch({ type: "update_step", step: "captions.importing" });
 			const captions = highlightCueKeywords({ cues: result.captions, keywords: (await glossaryRead).keywords });
-			const preset = await loadSubtitleFonts(captions);
+			const preset = await loadSubtitleFonts(captions, await chosenCaptionPreset(textPresets));
 			if (session.aborted || editor.scenes.getActiveSceneOrNull()?.id !== sceneId) {
 				dispatch({ type: "fail", error: (t) => t("captions.importTargetChanged") });
 				return;
@@ -363,6 +438,7 @@ export function Captions() {
 	const diagnosticMessages = activeDiagnostics.map(diagnosticMessage);
 	const processingLabel = processing.status !== "processing" ? ""
 		: typeof processing.step === "string" ? t(processing.step)
+		: "transcribeProgress" in processing.step ? t("captions.transcribingProgress", { progress: processing.step.transcribeProgress })
 		: t("captions.loadingModel", { progress: processing.step.modelProgress });
 	const localizeMessage = (message: PanelMessage) => {
 		if (typeof message !== "string") return message(t);
@@ -486,6 +562,7 @@ export function Captions() {
 								</SelectContent>
 							</Select>
 						</SectionField>
+						<CaptionStyleTiles presets={textPresets} />
 					</SectionFields>
 					{projectId && <GlossaryField key={projectId} projectId={projectId} />}
 
@@ -497,8 +574,14 @@ export function Captions() {
 						aria-describedby={!isProcessing && activeDiagnostics.length > 0 ? diagnosticsId : undefined}
 					>
 						{isProcessing && <Spinner className="mr-1" />}
-						{!isProcessing ? t("captions.generateTranscript") : processingLabel}
+						{!isProcessing ? t("captions.make") : processingLabel}
 					</Button>
+					{!isProcessing && usesStoredWords && <p className="text-muted-foreground text-xs">{t("captions.usesStoredWords")}</p>}
+					{isProcessing && generateCancel && (
+						<Button type="button" variant="outline" className="w-full" onClick={cancelGenerate}>
+							{t("common.cancel")}
+						</Button>
+					)}
 					{/* Why Generate is unavailable, and each step while it runs, for screen readers. */}
 					<p id={diagnosticsId} className="sr-only">{diagnosticMessages.join(" ")}</p>
 					<p role="status" className="sr-only">{isProcessing ? processingLabel : ""}</p>

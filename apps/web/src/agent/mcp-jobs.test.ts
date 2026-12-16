@@ -124,7 +124,7 @@ test("a busy render route, a failed render and invalid input come back as tool e
 	respond = () => Response.json({ error: "A CLI render is already running." }, { status: 409 });
 	expect(await call("export_video", { projectId: "demo" })).toMatchObject({ isError: true, content: [{ text: "A CLI render is already running." }] });
 	const count = posted.length;
-	expect(await call("export_video", { projectId: "demo", format: "avi" })).toMatchObject({ isError: true, content: [{ text: "format must be one of mp4, webm" }] });
+	expect(await call("export_video", { projectId: "demo", format: "avi" })).toMatchObject({ isError: true, content: [{ text: "format must be one of mp4, webm, gif" }] });
 	expect(await call("get_frames", { projectId: "demo" })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining("Use one of") }] });
 	expect(await call("get_frames", { projectId: "demo", times: [-1] })).toMatchObject({ isError: true });
 	expect(await call("export_video", { projectId: "../demo" })).toMatchObject({ isError: true });
@@ -243,6 +243,110 @@ test("separate_voice splits a range of a recording into a voice and a background
 	}
 });
 
+test("reduce_noise cleans a range of a recording as a job, with no setting to make", async () => {
+	const filesRoot = path.join(workspace, "denoise-files");
+	await fs.mkdir(filesRoot, { recursive: true });
+	// Two seconds of 8 kHz mono: a tone with a quiet pause, and a stand-in for ffmpeg (CI has none) that makes
+	// the filter delay measurement's tone, cuts -ss/-t of it and copies the input through the noise filter.
+	const count = 16_000;
+	const clip = Buffer.alloc(44 + count * 2);
+	clip.write("RIFF", 0); clip.writeUInt32LE(36 + count * 2, 4); clip.write("WAVE", 8); clip.write("fmt ", 12);
+	clip.writeUInt32LE(16, 16); clip.writeUInt16LE(1, 20); clip.writeUInt16LE(1, 22); clip.writeUInt32LE(8000, 24);
+	clip.writeUInt32LE(16000, 28); clip.writeUInt16LE(2, 32); clip.writeUInt16LE(16, 34); clip.write("data", 36); clip.writeUInt32LE(count * 2, 40);
+	for (let i = 0; i < count; i++) {
+		const pause = i >= 8000 && i < 10_400;
+		clip.writeInt16LE(Math.round((pause ? 0 : Math.sin(i / 3) * 8000) + ((i * 7919) % 401) - 200), 44 + i * 2);
+	}
+	await fs.writeFile(path.join(filesRoot, "clip.wav"), clip);
+	const ffmpeg = path.join(workspace, "denoise-ffmpeg.js");
+	await fs.writeFile(ffmpeg, `
+		const fs = require("node:fs");
+		const argv = process.argv.slice(2);
+		const value = (flag) => argv[argv.indexOf(flag) + 1];
+		if (argv.includes("lavfi")) {
+			const rate = Number(/:s=(\\d+)/.exec(value("-i"))[1]);
+			const out = Buffer.alloc(44 + rate * 2);
+			out.write("RIFF", 0); out.writeUInt32LE(36 + rate * 2, 4); out.write("WAVE", 8); out.write("fmt ", 12); out.writeUInt32LE(16, 16);
+			out.writeUInt16LE(1, 20); out.writeUInt16LE(1, 22); out.writeUInt32LE(rate, 24); out.writeUInt32LE(rate * 2, 28); out.writeUInt16LE(2, 32);
+			out.writeUInt16LE(16, 34); out.write("data", 36); out.writeUInt32LE(rate * 2, 40);
+			for (let n = Math.ceil(rate / 2); n < rate; n++) out.writeInt16LE(Math.round(16384 * Math.sin((2 * Math.PI * 1000 * n) / rate)), 44 + n * 2);
+			fs.writeFileSync(argv.at(-1), out);
+			process.exit(0);
+		}
+		const source = fs.readFileSync(value("-i"));
+		if (argv.includes("-filter_complex")) { fs.writeFileSync(argv.at(-1), source); process.exit(0); }
+		const data = source.subarray(44);
+		const from = Math.min(data.length, Math.round(Number(value("-ss")) * 8000) * 2);
+		const bytes = Math.min(data.length - from, Math.round(Number(value("-t")) * 8000) * 2);
+		const out = Buffer.concat([source.subarray(0, 44), data.subarray(from, from + bytes)]);
+		out.writeUInt32LE(36 + bytes, 4); out.writeUInt32LE(bytes, 40);
+		fs.writeFileSync(argv.at(-1), out);
+	`);
+	const configured = process.env.BOPENCUT_FFMPEG;
+	const configuredAi = process.env.BOPENCUT_DENOISE_AI;
+	process.env.BOPENCUT_FFMPEG = `"${process.execPath}" "${ffmpeg}"`;
+	try {
+		const options = { filesRoot, jobWaitMs: 20_000 };
+		const made = await call("reduce_noise", { name: "talk", path: "clip.wav", start: 0.5, end: 1.5, strength: "light" }, options);
+		// The pause starts 0.5 s into the range; a 1 s range learns from a quarter of itself.
+		expect(made.isError).toBeUndefined();
+		expect(made.structuredContent).toMatchObject({ kind: "denoise", projectId: null, status: "done", path: path.join(filesRoot, "denoised", "talk.wav"),
+			message: expect.stringMatching(/^Saved 0\.5-1\.5 s of clip\.wav with less noise \(light; second 0 is 0\.5 s of the source\), learning the noise from 0\.5-0\.75 s of the range\. /),
+			result: { duration: 1, strength: "light", noise: { start: 0.5, end: 0.75 }, assets: { denoised: { path: "denoised/talk.wav", type: "audio" } } } });
+		expect(await call("reduce_noise", { name: "talk", path: "clip.wav" }, options))
+			.toMatchObject({ isError: true, structuredContent: { status: "failed", message: expect.stringContaining("denoised/talk.wav already exists") } });
+		expect(await call("reduce_noise", { name: "talk", path: "clip.wav", strength: "max" }, options)).toMatchObject({ isError: true, content: [{ text: "Pass strength as light, medium, strong or ai." }] });
+		expect(await call("reduce_noise", { name: "talk", path: "clip.wav", noiseStart: "1" }, options)).toMatchObject({ isError: true, content: [{ text: "Pass noiseStart in seconds from the range's start." }] });
+		expect(await call("reduce_noise", { name: "talk" }, options)).toMatchObject({ isError: true, content: [{ text: expect.stringContaining("Pass a path") }] });
+		// "ai" runs the voice model in BOPENCUT_DENOISE_AI (here one that copies its input), and says what to set without it.
+		delete process.env.BOPENCUT_DENOISE_AI;
+		expect(JSON.stringify(await call("reduce_noise", { name: "ai", path: "clip.wav", strength: "ai" }, options))).toContain("Set BOPENCUT_DENOISE_AI");
+		const model = path.join(workspace, "denoise-model.js");
+		await fs.writeFile(model, `const fs = require("node:fs"); const a = process.argv; fs.copyFileSync(a[a.indexOf("--in") + 1], a[a.indexOf("--out") + 1]);`);
+		process.env.BOPENCUT_DENOISE_AI = `"${process.execPath}" "${model}"`;
+		const ai = await call("reduce_noise", { name: "ai", path: "clip.wav", strength: "ai" }, options);
+		expect(ai.structuredContent).toMatchObject({ status: "done", message: expect.stringContaining("with the voice model; its sound came 0 s late and was lined up."),
+			result: { duration: 2, strength: "ai", noise: null, delay: 0 } });
+	} finally {
+		if (configured === undefined) delete process.env.BOPENCUT_FFMPEG;
+		else process.env.BOPENCUT_FFMPEG = configured;
+		if (configuredAi === undefined) delete process.env.BOPENCUT_DENOISE_AI;
+		else process.env.BOPENCUT_DENOISE_AI = configuredAi;
+	}
+});
+
+test("convert_video converts a video next to it as a job, and answers a newer conversion as it is (#1644)", async () => {
+	const filesRoot = path.join(workspace, "convert-files");
+	await fs.mkdir(filesRoot, { recursive: true });
+	await fs.writeFile(path.join(filesRoot, "rec.mov"), JSON.stringify({ seconds: 3, width: 64, height: 36, codec: "prores", pixelFormat: "yuv422p10le" }));
+	const tools = await writeFakeVideoTools(workspace);
+	const configured = { ffmpeg: process.env.BOPENCUT_FFMPEG, ffprobe: process.env.BOPENCUT_FFPROBE };
+	process.env.BOPENCUT_FFMPEG = tools.ffmpeg.map((part) => `"${part}"`).join(" ");
+	process.env.BOPENCUT_FFPROBE = tools.ffprobe.map((part) => `"${part}"`).join(" ");
+	try {
+		const options = { filesRoot, jobWaitMs: 20_000 };
+		const made = await call("convert_video", { path: "rec.mov" }, options);
+		expect(made.isError).toBeUndefined();
+		expect(made.structuredContent).toMatchObject({ kind: "convert", projectId: null, status: "done", path: path.join(filesRoot, "rec.mov.mp4"),
+			message: "Converted rec.mov (prores) to rec.mov.mp4. Its asset goes into a submit_draft add op as it is, in place of the source.",
+			result: { converted: true, hadAlpha: false, target: "h264-mp4", encoder: "libx264", asset: { path: "rec.mov.mp4", type: "video", name: "rec" } } });
+		expect(JSON.parse(await fs.readFile(path.join(filesRoot, "rec.mov.mp4"), "utf8"))).toMatchObject({ codec: "h264" });
+		const again = await call("convert_video", { path: "rec.mov" }, options);
+		expect(again.structuredContent).toMatchObject({ status: "done", result: { converted: false, encoder: null },
+			message: "rec.mov.mp4 is a conversion of rec.mov newer than it, so nothing was converted (pass replace: true to convert again). " +
+				"Its asset goes into a submit_draft add op as it is, in place of the source." });
+		expect(await call("convert_video", {}, options)).toMatchObject({ isError: true, content: [{ text: "Pass the path of a video under the agent files folder." }] });
+		expect(await call("convert_video", { path: "rec.mov", replace: "yes" }, options)).toMatchObject({ isError: true, content: [{ text: "Pass replace as true or false." }] });
+		expect(await call("convert_video", { path: "gone.mov" }, options))
+			.toMatchObject({ isError: true, structuredContent: { status: "failed", message: "The job failed: No file at gone.mov under AGENT_FILES_ROOT." } });
+	} finally {
+		for (const [key, value] of [["BOPENCUT_FFMPEG", configured.ffmpeg], ["BOPENCUT_FFPROBE", configured.ffprobe]] as const) {
+			if (value === undefined) delete process.env[key];
+			else process.env[key] = value;
+		}
+	}
+});
+
 test("cut_out_subject cuts the subject out of a range of a video as a job", async () => {
 	const filesRoot = path.join(workspace, "cutout-files");
 	await fs.mkdir(filesRoot, { recursive: true });
@@ -268,4 +372,105 @@ test("cut_out_subject cuts the subject out of a range of a video as a job", asyn
 			else process.env[key] = value;
 		}
 	}
+});
+
+/** Points BOPENCUT_FFMPEG and BOPENCUT_FFPROBE at the stand-ins while `run` runs. */
+async function withFakeTools(run: (tools: Awaited<ReturnType<typeof writeFakeVideoTools>>) => Promise<void>) {
+	const tools = await writeFakeVideoTools(workspace);
+	const configured = { ffmpeg: process.env.BOPENCUT_FFMPEG, ffprobe: process.env.BOPENCUT_FFPROBE };
+	process.env.BOPENCUT_FFMPEG = tools.ffmpeg.map((part) => `"${part}"`).join(" ");
+	process.env.BOPENCUT_FFPROBE = tools.ffprobe.map((part) => `"${part}"`).join(" ");
+	try {
+		await run(tools);
+	} finally {
+		for (const [key, value] of [["BOPENCUT_FFMPEG", configured.ffmpeg], ["BOPENCUT_FFPROBE", configured.ffprobe]] as const) {
+			if (value === undefined) delete process.env[key];
+			else process.env[key] = value;
+		}
+	}
+}
+
+test("upscale_clip makes a video's range or a picture larger as a job", async () => {
+	const filesRoot = path.join(workspace, "upscale-files");
+	await fs.mkdir(filesRoot, { recursive: true });
+	await fs.writeFile(path.join(filesRoot, "old.mp4"), fakeVideo(3, { width: 640, height: 360 }));
+	await fs.writeFile(path.join(filesRoot, "meme.png"), JSON.stringify({ still: true, width: 300, height: 200 }));
+	await withFakeTools(async (tools) => {
+		const options = { filesRoot, upscale: tools.upscaler(), jobWaitMs: 20_000 };
+		const video = await call("upscale_clip", { name: "old", path: "old.mp4", start: 0.5, end: 1.5, scale: 4 }, options);
+		expect(video.isError).toBeUndefined();
+		expect(video.structuredContent).toMatchObject({ kind: "upscale", projectId: null, status: "done", path: path.join(filesRoot, "upscaled", "old.mp4"),
+			message: "Saved 0.5-1.5 s of old.mp4 4x as large, at 2560x1440 (second 0 is 0.5 s of the source). " +
+				"Its asset goes into a submit_draft add op as it is: a clip that played the source from trimStart T plays it from T minus 0.5.",
+			result: { scale: 4, width: 2560, height: 1440, start: 0.5, end: 1.5, duration: 1, asset: { path: "upscaled/old.mp4", type: "video" } } });
+		const picture = await call("upscale_clip", { name: "meme", path: "meme.png" }, options);
+		expect(picture.structuredContent).toMatchObject({ status: "done", path: path.join(filesRoot, "upscaled", "meme.png"),
+			message: "Saved meme.png 2x as large, at 600x400. Its asset goes into a submit_draft add op as it is.",
+			result: { scale: 2, width: 600, height: 400, asset: { path: "upscaled/meme.png", type: "image" } } });
+		expect(picture.structuredContent.result.start).toBeUndefined();
+		expect(await call("upscale_clip", { name: "meme", path: "meme.png" }, options))
+			.toMatchObject({ isError: true, structuredContent: { status: "failed", message: expect.stringContaining("upscaled/meme.png already exists") } });
+		expect(await call("upscale_clip", { name: "meme", path: "meme.png", scale: 3 }, options)).toMatchObject({ isError: true, content: [{ text: "Pass scale as 2 or 4." }] });
+		expect(await call("upscale_clip", { name: "meme", path: "meme.png" }, { ...options, upscale: undefined }))
+			.toMatchObject({ isError: true, content: [{ text: expect.stringContaining("Set BOPENCUT_UPSCALE") }] });
+	});
+});
+
+test("image_to_3d makes a checked 3D model of a picture, or of a video's frame, as a job", async () => {
+	const filesRoot = path.join(workspace, "model-files");
+	await fs.mkdir(filesRoot, { recursive: true });
+	await fs.writeFile(path.join(filesRoot, "hero.png"), JSON.stringify({ still: true, width: 300, height: 200 }));
+	await fs.writeFile(path.join(filesRoot, "walk.mp4"), fakeVideo(3, { width: 64, height: 36 }));
+	// Writes the smallest glTF 2.0 GLB: a header and a JSON chunk.
+	const maker = path.join(workspace, "fake-maker.js");
+	await fs.writeFile(maker, `
+		const fs = require("node:fs");
+		let json = Buffer.from(JSON.stringify({ asset: { version: "2.0" } }));
+		json = Buffer.concat([json, Buffer.alloc((4 - json.length % 4) % 4, 0x20)]);
+		const glb = Buffer.alloc(20 + json.length);
+		glb.writeUInt32LE(0x46546c67, 0); glb.writeUInt32LE(2, 4); glb.writeUInt32LE(glb.length, 8);
+		glb.writeUInt32LE(json.length, 12); glb.writeUInt32LE(0x4e4f534a, 16); json.copy(glb, 20);
+		fs.writeFileSync(process.argv[process.argv.indexOf("--out") + 1], glb);
+	`);
+	await withFakeTools(async () => {
+		const options = { filesRoot, imageTo3d: `"${process.execPath}" "${maker}"`, jobWaitMs: 20_000 };
+		const made = await call("image_to_3d", { name: "hero", path: "hero.png" }, options);
+		expect(made.isError).toBeUndefined();
+		expect(made.structuredContent).toMatchObject({ kind: "model", projectId: null, status: "done", path: path.join(filesRoot, "models", "hero.glb"),
+			message: "Saved a 3D model of hero.png. Its asset (type model) goes into a submit_draft add op as it is, with model3d params to turn, light and place it.",
+			result: { model: "models/hero.glb", source: "hero.png", asset: { path: "models/hero.glb", type: "model", name: "hero" } } });
+		const frame = await call("image_to_3d", { name: "walk", path: "walk.mp4", at: 1 }, options);
+		expect(frame.structuredContent).toMatchObject({ status: "done", message: expect.stringContaining("Saved a 3D model of walk.mp4 (its frame at 1 s)."), result: { at: 1 } });
+		expect(await call("image_to_3d", { name: "hero", path: "hero.png" }, options))
+			.toMatchObject({ isError: true, structuredContent: { status: "failed", message: expect.stringContaining("models/hero.glb already exists") } });
+		expect(await call("image_to_3d", { name: "hero", path: "hero.png", at: -1 }, options)).toMatchObject({ isError: true, content: [{ text: "Pass at in seconds of the video, from 0." }] });
+		expect(await call("image_to_3d", { name: "hero", path: "hero.png" }, { ...options, imageTo3d: undefined }))
+			.toMatchObject({ isError: true, content: [{ text: expect.stringContaining("Set BOPENCUT_IMAGE_TO_3D") }] });
+	});
+});
+
+test("remove_area takes a still area out of a video's range or a picture as a job, with no setting", async () => {
+	const filesRoot = path.join(workspace, "remove-files");
+	await fs.mkdir(filesRoot, { recursive: true });
+	await fs.writeFile(path.join(filesRoot, "stream.mp4"), fakeVideo(3, { width: 640, height: 360 }));
+	await fs.writeFile(path.join(filesRoot, "meme.png"), JSON.stringify({ still: true, width: 300, height: 200 }));
+	await withFakeTools(async () => {
+		const options = { filesRoot, jobWaitMs: 20_000 };
+		const video = await call("remove_area", { name: "stream", path: "stream.mp4", x: 11, y: 10, width: 60, height: 30, start: 0.5, end: 1.5 }, options);
+		expect(video.isError).toBeUndefined();
+		expect(video.structuredContent).toMatchObject({ kind: "remove", projectId: null, status: "done", path: path.join(filesRoot, "cleaned", "stream.mp4"),
+			message: "Saved 0.5-1.5 s of stream.mp4 with the area 62x30 at 10,10 (delogo) removed (second 0 is 0.5 s of the source). " +
+				"Its asset goes into a submit_draft add op as it is: a clip that played the source from trimStart T plays it from T minus 0.5.",
+			result: { fill: "delogo", start: 0.5, end: 1.5, duration: 1, asset: { path: "cleaned/stream.mp4", type: "video" } } });
+		const picture = await call("remove_area", { name: "meme", path: "meme.png", x: 0, y: 0, width: 40, height: 20, fill: "pixelate" }, options);
+		expect(picture.structuredContent).toMatchObject({ status: "done", path: path.join(filesRoot, "cleaned", "meme.png"),
+			message: "Saved meme.png with the area 40x20 at 0,0 (pixelate) removed. Its asset goes into a submit_draft add op as it is.",
+			result: { asset: { path: "cleaned/meme.png", type: "image" } } });
+		expect(await call("remove_area", { name: "meme", path: "meme.png", x: 0, y: 0, width: 40 }, options))
+			.toMatchObject({ isError: true, content: [{ text: "Pass height in pixels of the picture as it shows." }] });
+		expect(await call("remove_area", { name: "meme", path: "meme.png", x: 0, y: 0, width: 40, height: 20, fill: "smudge" }, options))
+			.toMatchObject({ isError: true, content: [{ text: "Pass fill as delogo, blur or pixelate." }] });
+		expect(await call("remove_area", { name: "meme", path: "meme.png", x: 900, y: 0, width: 40, height: 20 }, options))
+			.toMatchObject({ isError: true, structuredContent: { status: "failed", message: expect.stringContaining("is not inside the 300x200 picture") } });
+	});
 });

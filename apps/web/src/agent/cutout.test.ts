@@ -55,6 +55,7 @@ test("cuts the subject out of a range of a video into a transparent WebM that li
 	// The matte, scaled to the picture, becomes its transparency in VP9.
 	expect(join).toEqual(expect.arrayContaining(["-filter_complex", expect.stringContaining("[1:v]scale=64:36,format=gray[matte];[0:v][matte]alphamerge"),
 		"-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-an"]));
+	expect(join.join(" ")).toContain("-row-mt 1 -tile-columns 2");
 	// The whole file by default.
 	expect(await cutout({ file: "talk.mp4", replace: true })).toMatchObject({ start: 0, end: 3, duration: 3 });
 });
@@ -80,6 +81,20 @@ test("refuses without a command, a bad name or range, a file outside the agent f
 	await expect(cutout({})).rejects.toThrow("Pass a file under AGENT_FILES_ROOT (--file), or a project's media");
 	await expect(cutout({ file: "song.mp3" })).rejects.toThrow("No picture in song.mp3.");
 	await expect(cutout({ file: "talk.mp4", start: 5 })).rejects.toThrow("No picture in talk.mp4 in that range.");
+});
+
+test("a whole video longer than one run is refused before anything is encoded; one just under it is cut out", async () => {
+	await fs.writeFile(path.join(root, "long.mp4"), fakeVideo(40 * 60, { width: 64, height: 36 }));
+	await fs.writeFile(path.join(root, "under.mp4"), fakeVideo(30 * 60 - 0.5, { width: 64, height: 36 }));
+	const encodes: string[][] = [];
+	const runner: Runner = (command, args, signal, filesRoot) => {
+		if (args.includes("-i")) encodes.push(args);
+		return runProcess(command, args, signal, filesRoot);
+	};
+	await expect(cutout({ file: "long.mp4" }, { runner })).rejects.toThrow("Cut out at most 30 minutes at a time: pass --start and --end.");
+	expect(encodes).toEqual([]);
+	expect(await cutout({ file: "under.mp4" })).toMatchObject({ start: 0, end: 1799.5, duration: 1799.5 });
+	expect(await cutout({ file: "long.mp4", start: 15 * 60, replace: true })).toMatchObject({ start: 900, end: 2400, duration: 1500 });
 });
 
 test("a project's stored media, by name", async () => {
@@ -139,7 +154,7 @@ test("the editor's route: whether a matting command is set, and a clip's range o
 	expect((await post(clip)).status).toBe(200);
 	const tooLong = await post({ ...clip, end: 31 * 60 });
 	expect(tooLong.status).toBe(400);
-	expect(await tooLong.json()).toEqual({ error: "Pass projectId, mediaId, and start and end in seconds of the source." });
+	expect(await tooLong.json()).toEqual({ error: "This runs on at most 30 minutes at a time: split the clip first." });
 	const failed = await post(clip, tools.matting("fail"));
 	expect(await failed.json()).toEqual({ error: "The subject cutout command failed: matting model missing" });
 });

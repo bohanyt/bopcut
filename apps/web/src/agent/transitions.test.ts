@@ -218,7 +218,7 @@ describe("transitions", () => {
 	test("no clip before, a bad type or duration, or a clip that already animates its position: refused", () => {
 		const alone = scenesWith([video("B", 2, 2)]);
 		expect(run(alone, [{ op: "transition", match: { agentId: "B" }, type: "crossfade" }]).results[0]).toMatchObject({ ok: false, error: expect.stringContaining("no clip ends") });
-		expect(run(pair(), [{ op: "transition", match: { agentId: "B" }, type: "wipe" }]).results[0]).toMatchObject({ ok: false });
+		expect(run(pair(), [{ op: "transition", match: { agentId: "B" }, type: "iris" }]).results[0]).toMatchObject({ ok: false });
 		expect(run(pair(), [{ op: "transition", match: { agentId: "B" }, type: "flash", duration: 9 }]).results[0]).toMatchObject({ ok: false });
 		expect(run(pair(), [{ op: "transition", match: { agentId: "B" }, type: "flash", duration: 0 }]).results[0]).toMatchObject({
 			ok: false,

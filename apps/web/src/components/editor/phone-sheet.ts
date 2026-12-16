@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
+import { create } from "zustand";
 import { useCommittedRef } from "@/hooks/use-committed-ref";
 
 /**
@@ -129,3 +130,14 @@ export function useBackClosesSheet({ open, close, sheetRef }: {
 export async function leaveSheetEntry(): Promise<void> {
 	if (onPushedEntry()) await takeSheetEntryOff();
 }
+
+export type PhoneSheet = "assets" | "properties";
+
+/**
+ * The phone layout's sheet: the panel it shows, or null when closed. A store, so a tool outside the
+ * sheet (a quick tool on the timeline's strip) can open the panel it leads to.
+ */
+export const usePhoneSheet = create<{ sheet: PhoneSheet | null; setSheet: (sheet: PhoneSheet | null) => void }>()((set) => ({
+	sheet: null,
+	setSheet: (sheet) => set({ sheet }),
+}));

@@ -1,5 +1,10 @@
 import { getBrowserTranslator } from "@/i18n/browser";
+import { localizeErrorDetail } from "@/i18n/error-details";
+import { CONVERSION_CANCELLED, isFfmpegSetupProblem, setupAction } from "@/media/processing";
 import { toast } from "sonner";
+
+/** A file a batch could not import, and why (an English detail; see processMediaFile). */
+export type ImportFailure = { name: string; reason: string };
 
 export interface MediaUploadToastResult {
 	uploadedCount: number;
@@ -8,6 +13,29 @@ export interface MediaUploadToastResult {
 	reusedNames?: string[];
 	/** The person cancelled the import: the files added before it stopped stay. */
 	cancelled?: boolean;
+	/**
+	 * Files that could not be imported. With two files or more they showed no toast of their own, so the
+	 * finished toast sums them up; a single file already showed its own error.
+	 */
+	failed?: ImportFailure[];
+}
+
+/**
+ * One line for a batch's failures: the most common reason with the files it hit (at most three named),
+ * then how many failed for other reasons. The Setup button comes along when that reason is missing FFmpeg.
+ */
+export function failureSummary(failed: ImportFailure[]): { description: string; action?: ReturnType<typeof setupAction> } {
+	const t = getBrowserTranslator();
+	const groups = new Map<string, string[]>();
+	for (const { name, reason } of failed) groups.set(reason, [...(groups.get(reason) ?? []), name]);
+	const [[reason, names], ...others] = [...groups].sort((a, b) => b[1].length - a[1].length);
+	const named = names.length > 3 ? t("media.importMoreNames", { names: names.slice(0, 2).join(", "), count: names.length - 2 }) : names.join(", ");
+	const line = t("media.importFailedNames", { names: named, reason: localizeErrorDetail(reason, t) });
+	const rest = others.reduce((count, [, more]) => count + more.length, 0);
+	return {
+		description: rest ? `${line} ${t("media.importOtherReasons", { count: rest })}` : line,
+		...(isFfmpegSetupProblem(reason) && { action: setupAction() }),
+	};
 }
 
 function reusedMessage(names: string[]): string {
@@ -50,16 +78,26 @@ export async function showMediaUploadToast<T extends MediaUploadToastResult>({
 		toast.error(filesCount === 1 ? t("media.uploadOneFailed") : t("media.uploadManyFailed"), { id });
 		throw error;
 	}
+	// One file showed its own error; a batch's failures are summed up here.
+	// A conversion the person cancelled from its toast is no failure to report back.
+	const refused = result.failed?.filter(({ reason }) => reason !== CONVERSION_CANCELLED) ?? [];
+	const failed = filesCount > 1 && refused.length ? refused : null;
 	if (result.cancelled) {
 		toast.info(result.uploadedCount > 0
 			? t("media.importCancelledAdded", { count: result.uploadedCount, total: filesCount })
-			: t("media.importCancelled"), { id });
+			: t("media.importCancelled"), { id, ...(failed && failureSummary(failed)) });
 		if (result.reusedNames?.length) toast.info(reusedMessage(result.reusedNames));
 		return result;
 	}
 	const message = doneMessage(result);
-	if (message) toast.success(message, { id });
+	if (failed) {
+		const summary = failureSummary(failed);
+		if (result.uploadedCount > 0 || result.reusedNames?.length) {
+			toast.warning(t("media.importSomeFailed", { added: result.uploadedCount, total: filesCount, failed: failed.length }), { id, ...summary });
+		} else toast.error(t("media.importAllFailed", { total: filesCount }), { id, ...summary });
+	} else if (message) toast.success(message, { id });
 	else toast.dismiss(id);
-	if (result.uploadedCount > 0 && result.reusedNames?.length) toast.info(reusedMessage(result.reusedNames));
+	// The summary above replaced the toast that would have said so.
+	if ((result.uploadedCount > 0 || failed) && result.reusedNames?.length) toast.info(reusedMessage(result.reusedNames));
 	return result;
 }

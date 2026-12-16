@@ -1,6 +1,7 @@
 import { useEffect, useReducer, useState, type RefObject } from "react";
 import { useEditor } from "@/editor/use-editor";
 import { useCommittedRef } from "@/hooks/use-committed-ref";
+import { processMediaFile } from "@/media/processing";
 import {
 	DragDropController,
 	type DragDropConfig,
@@ -38,7 +39,9 @@ export function useTimelineDragDrop({
 		getMediaAssets: () => editor.media.getAssets(),
 		dragSource: editor.timeline.dragSource,
 		importMediaFile: (args) => editor.media.importFile(args),
+		readMediaFile: (args) => processMediaFile(args),
 		findImportedMedia: (file, session) => editor.media.reuseImportedFile({ session, file }),
+		isImportedMedia: (file) => editor.media.findImportedFile(file) !== undefined,
 		executeCommand: (command) => editor.command.execute({ command }),
 		insertElement: (args) => editor.timeline.insertElement(args),
 		addClipEffect: (args) => editor.timeline.addClipEffect(args),
@@ -52,6 +55,7 @@ export function useTimelineDragDrop({
 
 	return {
 		isDragOver: controller.isDragOver,
+		isDropping: controller.isDropping,
 		dropTarget: controller.dropTarget,
 		dragElementType: controller.dragElementType,
 		dragProps: {

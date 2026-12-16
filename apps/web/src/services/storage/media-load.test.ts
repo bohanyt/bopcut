@@ -1,3 +1,4 @@
+import { isPageWorkActive } from "@/core/page-work";
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import type { TProject } from "@/project/types";
 import type { MediaAsset } from "@/media/types";
@@ -418,10 +419,15 @@ describe("media manager loads", () => {
 });
 
 describe("importing several files into Media", () => {
-	const setup = () => {
+	/** Large files unless `small`: few are read ahead near a large one (see readAheadFor). */
+	const setup = ({ small = false, count = 4 }: { small?: boolean; count?: number } = {}) => {
 		const editor = EditorCore.getInstance();
 		editor.project.setActiveProject({ project: { metadata: { id: "p", name: "p" }, scenes: [], settings: { fps: { numerator: 30, denominator: 1 } } } as unknown as TProject });
-		const files = ["a", "b", "c", "d"].map((name, index) => new File([name], `${name}.png`, { type: "image/png", lastModified: 1_700_000_000_000 + index }));
+		const files = "abcdefghij".slice(0, count).split("").map((name, index) => {
+			const file = new File([name], `${name}.png`, { type: "image/png", lastModified: 1_700_000_000_000 + index });
+			if (!small) Object.defineProperty(file, "size", { value: 300 * 1024 * 1024 });
+			return file;
+		});
 		const reads: string[] = [];
 		const process = spyOn(mediaProcessing, "processMediaFile").mockImplementation(async ({ file }) => {
 			reads.push(file.name);
@@ -460,6 +466,50 @@ describe("importing several files into Media", () => {
 		expect(editor.media.getAssets().map((asset) => asset.name)).toEqual(["a.png", "b.png", "c.png", "d.png"]);
 		// The same file chosen twice is added once.
 		expect(reported).toEqual([[0, "a.png", false], [1, "b.png", false], [2, "c.png", false], [3, "d.png", false], [4, "b.png", true]]);
+	});
+
+	test("a batch reads its files quietly and reports why each failed one was refused (#1630)", async () => {
+		const { editor, files, saving, session, process } = setup();
+		saving.resolve();
+		process.mockImplementation(async ({ file, onFailure }) => {
+			if (file.name !== "b.png") return { name: file.name, type: "image", file, url: `blob:${file.name}`, width: 1, height: 1 };
+			onFailure?.("The file type is not supported");
+			return null;
+		});
+		const reported: { index: number; name?: string; reason?: string }[] = [];
+		await editor.media.importFiles({ session, files: files.slice(0, 3), onFile: ({ index, asset, reason }) => reported.push({ index, name: asset?.name, reason }) });
+		expect(reported).toEqual([
+			{ index: 0, name: "a.png", reason: undefined },
+			{ index: 1, name: undefined, reason: "The file type is not supported" },
+			{ index: 2, name: "c.png", reason: undefined },
+		]);
+		// No toast per file: the batch's toast sums the failures up.
+		expect(process.mock.calls.every(([options]) => options.quiet === true)).toBe(true);
+		// One file shows its own error, as before.
+		await editor.media.importFiles({ session, files: [new File(["e"], "e.png", { type: "image/png" })] });
+		expect(process.mock.calls.at(-1)?.[0].quiet).toBe(false);
+	});
+
+	test("while a file is still saved into Media, closing the tab asks first (#1629)", async () => {
+		const { editor, files, saves, saving, session } = setup();
+		const importing = editor.media.importFiles({ session, files: files.slice(0, 1) });
+		await until(() => saves.length === 1);
+		// The file is read (processMediaFile is stubbed here); its save, an upload of the whole file, still runs.
+		expect(isPageWorkActive()).toBe(true);
+		saving.resolve();
+		await importing;
+		expect(isPageWorkActive()).toBe(false);
+	});
+
+	test("a batch of small files reads six ahead while one is saved (#1637)", async () => {
+		const { editor, files, reads, saves, saving, session } = setup({ small: true, count: 9 });
+		const importing = editor.media.importFiles({ session, files });
+		await until(() => saves.length === 1);
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		expect(reads).toEqual(["a.png", "b.png", "c.png", "d.png", "e.png", "f.png", "g.png"]);
+		saving.resolve();
+		await importing;
+		expect(saves).toEqual(files.map(({ name }) => name));
 	});
 
 	test("Cancel during a save finishes that file, leaves the rest out and gives back what was read ahead (#1431)", async () => {

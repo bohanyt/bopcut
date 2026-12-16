@@ -18,6 +18,7 @@ const { useEditorActions } = await import("./use-editor-actions");
 const { useKeybindingsListener } = await import("./use-keybindings");
 const { useKeybindingsStore } = await import("./keybindings-store");
 const { useRangeMarksStore } = await import("@/editing/range-marks-store");
+const { registerSourceControls, useSourceView } = await import("@/media/source-view");
 
 const dom = new Window();
 const globals = {
@@ -853,5 +854,45 @@ describe("grouping keys (#1466)", () => {
 		} finally {
 			useKeybindingsStore.getState().resetToDefaults();
 		}
+	});
+});
+
+describe("an open source view", () => {
+	afterEach(() => {
+		useSourceView.getState().close();
+		registerSourceControls(null);
+	});
+
+	test("takes Esc, J, K, L and the jumps; the timeline's playhead and selection stay (#1726)", async () => {
+		const source = { at: 60, playing: false };
+		registerSourceControls({
+			toggle: () => { source.playing = !source.playing; },
+			play: () => { source.playing = true; },
+			pause: () => { source.playing = false; },
+			time: () => source.at,
+			seek: (seconds) => { source.at = seconds; },
+			step: (seconds) => { source.at += seconds; },
+			frame: () => 1 / 30,
+		});
+		await select(title);
+		await act(async () => { useSourceView.getState().open("talk"); });
+		const playhead = editor.playback.getCurrentTime();
+
+		await press("l");
+		expect([source.playing, editor.playback.getIsPlaying()]).toEqual([true, false]);
+		await press("k");
+		expect(source.playing).toBe(false);
+		await pressKey("ArrowRight", "ArrowRight", { shiftKey: true });
+		await pressKey("ArrowLeft", "ArrowLeft", { shiftKey: true });
+		await pressKey("ArrowRight", "ArrowRight", { shiftKey: true });
+		expect(source.at).toBe(65);
+		expect(editor.playback.getCurrentTime()).toBe(playhead);
+
+		await press("Escape");
+		expect(useSourceView.getState().mediaId).toBeNull();
+		expect(selectedNames()).toEqual(["title@0"]);
+		// Closed: Esc is the timeline's again.
+		await press("Escape");
+		expect(selectedNames()).toEqual([]);
 	});
 });

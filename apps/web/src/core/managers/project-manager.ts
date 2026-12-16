@@ -15,7 +15,7 @@ import type { ExportOptions, ExportResult, ExportState } from "@/export";
 import { getExportFailure } from "@/export/failure";
 import { releaseExportFile } from "@/export/output-file";
 import { storageService } from "@/services/storage/service";
-import { ProjectSaveConflict, type ProjectSaveRevision } from "@/services/storage/disk-adapter";
+import { ProjectSaveConflict, SYNC_RELOAD, type ProjectSaveRevision } from "@/services/storage/disk-adapter";
 import { toast } from "sonner";
 import { generateUUID } from "@/utils/id";
 import { UpdateProjectSettingsCommand } from "@/commands/project";
@@ -26,6 +26,7 @@ import { buildScene } from "@/services/renderer/scene-builder";
 import { CanvasRenderer } from "@/services/renderer/canvas-renderer";
 import { holdMediaUrls } from "@/media/url-release";
 import { loadedModelTools } from "@/model3d/graphics";
+import { loadedLottieTools } from "@/lottie/lottie-tools";
 import { FONT_WAIT_MS, loadFonts, loadFontsChecked } from "@/fonts/google-fonts";
 import { DEFAULTS } from "@/timeline/defaults";
 import { getElementFonts, getFontsForElements } from "@/timeline/element-utils";
@@ -41,6 +42,8 @@ import { projectList } from "@/project/project-list";
 import { releaseTextScratch } from "@/text/draw-styled";
 import { firstFrameElements, rememberThumbnailKey, savedThumbnailKey, thumbnailKey } from "@/project/thumbnail-key";
 
+/** The longest name a project takes from its first media (a file name can be much longer). */
+const MAX_AUTO_NAME = 80;
 /** How long a thumbnail drawn after Exit may take before it is given up. */
 const THUMBNAIL_AFTER_CLOSE_MS = 30_000;
 /**
@@ -130,10 +133,11 @@ export class ProjectManager {
 		await this.storageMigrationPromise;
 	}
 
-	async createNewProject({ name, mode }: { name: string; mode?: ProjectMode }): Promise<string> {
+	/** `autoNamed`: `name` is the placeholder a new project gets, and its first media renames it (nameAfterMedia). */
+	async createNewProject({ name, mode, autoNamed }: { name: string; mode?: ProjectMode; autoNamed?: boolean }): Promise<string> {
 		const take = this.editor.voiceOver.finishForNavigation();
 		if (take) await take;
-		const newProject = buildNewProject({ name, mode });
+		const newProject = buildNewProject({ name, mode, autoNamed });
 
 		this.advanceSession();
 		this.supersedeLoads();
@@ -381,7 +385,8 @@ export class ProjectManager {
 			if (this.active?.metadata.id !== project.metadata.id) this.notify();
 			return null;
 		} catch (error) {
-			console.error("Failed to save project:", error);
+			// Live sync reads the project again first: not a failure (see SaveSession).
+			if (!(error instanceof Error && error.message === SYNC_RELOAD)) console.error("Failed to save project:", error);
 			if (error instanceof ProjectSaveConflict) return error;
 			return error instanceof Error ? error.message : String(error);
 		}
@@ -1086,7 +1091,8 @@ export class ProjectManager {
 	 */
 	showStoredName({ id, name, was }: { id: string; name: string; was: unknown }): void {
 		if (this.active?.metadata.id !== id || this.active.metadata.name !== was || name === was) return;
-		this.active = { ...this.active, metadata: { ...this.active.metadata, name } };
+		const { autoNamed: _named, ...metadata } = this.active.metadata;
+		this.active = { ...this.active, metadata: { ...metadata, name } };
 		this.updateMetadata(this.active);
 		this.notify();
 	}
@@ -1106,7 +1112,18 @@ export class ProjectManager {
 
 	/** Renames the open project in the editor (saved by its session); false when `id` is not open. */
 	private renameActive({ id, name }: { id: string; name: string }): boolean {
-		return this.changeActiveMetadata({ id, change: (metadata) => ({ ...metadata, name }) });
+		return this.changeActiveMetadata({ id, change: ({ autoNamed: _named, ...metadata }) => ({ ...metadata, name }) });
+	}
+
+	/**
+	 * A new project still named "New project" takes the name of the first media added to it, without its
+	 * extension, so the project list does not fill up with the same name (#1736). Once only: a project the
+	 * person renamed, or one named so already, keeps its name.
+	 */
+	nameAfterMedia({ projectId, name }: { projectId: string; name: string }): void {
+		if (this.active?.metadata.id !== projectId || !this.active.metadata.autoNamed) return;
+		const named = name.replace(/\.[A-Za-z0-9]{1,8}$/, "").trim().slice(0, MAX_AUTO_NAME);
+		if (named) this.renameActive({ id: projectId, name: named });
 	}
 
 	/** Changes the open project's metadata, which its session then saves (its timeline is newer than the stored one). */
@@ -1196,7 +1213,10 @@ export class ProjectManager {
 			releaseUrls?.();
 			// A 3D model loaded again for the closed project's card is let go once more, unless a project
 			// opened meanwhile (its own close releases what is left).
-			if (afterClose && !this.active) loadedModelTools()?.releaseModels();
+			if (afterClose && !this.active) {
+				loadedModelTools()?.releaseModels();
+				loadedLottieTools()?.releaseLotties();
+			}
 		}
 		const thumbnail = await new Promise<Blob | null>((resolve) =>
 			renderer.getOutputCanvas().toBlob(resolve, "image/webp", 0.78),

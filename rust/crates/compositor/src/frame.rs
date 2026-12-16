@@ -26,6 +26,24 @@ pub enum FrameItemDescriptor {
     SceneEffect {
         effect_pass_groups: Vec<Vec<EffectPassDescriptor>>,
     },
+    /// Two clips mixed by a transition shader, drawn where `to` would be drawn (transitions.rs).
+    Transition(TransitionDescriptor),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransitionDescriptor {
+    /// The clip before the cut, as it would be drawn alone at this time.
+    pub from: LayerDescriptor,
+    /// The clip after the cut, as it would be drawn alone; the result is blended with its blend mode.
+    pub to: LayerDescriptor,
+    /// The kind (transitions.rs); one this version does not know is drawn as a crossfade.
+    pub kind: String,
+    /// 0 at the start of the transition, 1 at its end, eased.
+    pub progress: f32,
+    /// The kind's settings in its order; missing ones take the kind's defaults.
+    #[serde(default)]
+    pub params: Vec<f32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

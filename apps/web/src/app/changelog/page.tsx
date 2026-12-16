@@ -24,7 +24,7 @@ const metadata: Metadata = {
 		type: "website",
 		images: [
 			{
-				url: "/open-graph/changlog.jpg",
+				url: "/open-graph/changelog.jpg",
 				width: 1200,
 				height: 630,
 				alt: "OpenCut Changelog",
@@ -35,7 +35,7 @@ const metadata: Metadata = {
 		card: "summary_large_image",
 		title: "Changelog - OpenCut",
 		description: "What's new in OpenCut",
-		images: ["/open-graph/changlog.jpg"],
+		images: ["/open-graph/changelog.jpg"],
 	},
 };
 

@@ -2,8 +2,9 @@ import { localizeErrorDetail } from "@/i18n/error-details";
 import { getBrowserTranslator } from "@/i18n/browser";
 import type { EditorCore } from "@/core";
 import type { TProject } from "@/project/types";
-import { ProjectSaveConflict, SERVER_AWAY, type ProjectSaveRevision } from "@/services/storage/disk-adapter";
+import { ProjectSaveConflict, SERVER_AWAY, SYNC_RELOAD, type ProjectSaveRevision } from "@/services/storage/disk-adapter";
 import { isTimelineGestureActive, subscribeTimelineGestures } from "@/timeline/gesture-state";
+import { isPageWorkActive, subscribePageWork } from "@/core/page-work";
 import { toast } from "sonner";
 import { createElement } from "react";
 import { syncSaveHook } from "@/sync/save-hook";
@@ -24,8 +25,8 @@ type SaveHost = {
 	outageDelayMs(): number;
 	/** False once the manager is stopped (editor reset): nothing is written. */
 	isRunning(): boolean;
-	/** False while storage migrates: writes wait. */
-	canWrite(): boolean;
+	/** False while storage migrates, or live sync reads the project's stored timeline again: writes wait. */
+	canWrite(session: SaveSession): boolean;
 	/** The project of an open session as it is in the editor now, or null when it is not the editor's. */
 	snapshotOf(session: SaveSession, content: boolean): TProject | null;
 	/** Writes a project to storage: null on success, else the error. `keepalive`: the page is closing. */
@@ -304,7 +305,7 @@ export class SaveSession {
 
 	private async write({ keepalive = false }: { keepalive?: boolean } = {}): Promise<void> {
 		if (this.writing || this.detached || this.loading || this.held || this.conflict || !this.host.isRunning() || !this.isDirty()) return;
-		if (!this.host.canWrite()) {
+		if (!this.host.canWrite(this)) {
 			this.writeBy = null;
 			this.schedule(this.host.debounceMs());
 			return;
@@ -345,6 +346,11 @@ export class SaveSession {
 				const due = this.savedWaiters.filter((waiter) => waiter.revision <= this.savedRevision);
 				this.savedWaiters = this.savedWaiters.filter((waiter) => waiter.revision > this.savedRevision);
 				for (const waiter of due) waiter.resolve(project);
+			} else if (error === SYNC_RELOAD) {
+				// Live sync reads the stored timeline again and puts these edits back on top: they are written
+				// once that is done (canWrite waits for it). Nothing failed, so nothing is shown.
+				this.writeBy = null;
+				retryIn = this.host.debounceMs();
 			} else if (error instanceof ProjectSaveConflict) {
 				const { diskRevision } = error;
 				this.conflict = error;
@@ -503,7 +509,7 @@ export class SaveManager {
 			retryDelaysMs: () => this.retryDelaysMs,
 			outageDelayMs: () => this.outageDelayMs,
 			isRunning: () => this.running,
-			canWrite: () => !this.editor.project.getMigrationState().isMigrating,
+			canWrite: (session) => !this.editor.project.getMigrationState().isMigrating && !syncSaveHook()?.reloading?.(session.projectId),
 			snapshotOf: (session, content) => {
 				const project = this.editor.project;
 				if (session !== this.current || project.getActiveOrNull()?.metadata.id !== session.projectId || project.getSession() !== session.session) {
@@ -580,6 +586,9 @@ export class SaveManager {
 			}),
 			this.editor.timeline.subscribe(() => this.updateUnloadGuard()),
 			subscribeTimelineGestures(() => this.updateUnloadGuard()),
+			// An export or an import that runs is lost with the page as well.
+			this.editor.project.subscribe(() => this.updateUnloadGuard()),
+			subscribePageWork(() => this.updateUnloadGuard()),
 			...(typeof window !== "undefined" && typeof window.addEventListener === "function" ? [(() => {
 				// The page is going away without a prompt (bfcache, or nothing was unsaved when it was asked).
 				const page = window;
@@ -782,11 +791,16 @@ export class SaveManager {
 		for (const listener of this.listeners) listener();
 	}
 
-	/** Also covers a project closed a moment ago, after the editor page itself is gone. */
+	/**
+	 * Also covers a project closed a moment ago, after the editor page itself is gone, an export that runs
+	 * and other work the page does (a file read, converted or saved for Media; see page-work): leaving
+	 * would lose them.
+	 */
 	private updateUnloadGuard(): void {
 		if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
 		const needed = this.running && (
-			this.hasUnsavedChanges() || this.editor.timeline.isPreviewActive() || isTimelineGestureActive()
+			this.hasUnsavedChanges() || this.editor.timeline.isPreviewActive() || isTimelineGestureActive() ||
+			this.editor.project.getExportState().isExporting || isPageWorkActive()
 		);
 		if (needed && !this.unloadGuard) {
 			this.unloadGuard = (event) => {

@@ -3,6 +3,11 @@ import type { ElementAnimations } from "@/animation/types";
 import type { MediaAsset } from "@/media/types";
 import { getSourceSpanAtClipTime } from "@/retime";
 import { DEFAULTS } from "@/timeline/defaults";
+import { EQ_PARAM_KEYS } from "@/media/audio-eq";
+import { AUDIO_CHAIN_PARAM_KEYS } from "@/media/audio-chain";
+import { COMP_PARAM_KEYS } from "@/media/audio-compressor";
+import { DYNAMICS_PARAM_KEYS } from "@/media/audio-dynamics";
+import { SAT_PARAM_KEYS } from "@/media/audio-saturation";
 import type {
 	CreateUploadAudioElement,
 	TimelineElement,
@@ -94,7 +99,13 @@ export function doesElementHaveEnabledAudio({
 	);
 }
 
-/** An audio clip that plays a clip's sound as it plays (its timing, speed, volume, fades and volume keys). */
+/** What shapes a clip's sound after its volume: its chain of effects (gate, equalizer, compressor, de-esser, audio effect, limiter). */
+const SOUND_SHAPING = new Set([...EQ_PARAM_KEYS, ...COMP_PARAM_KEYS, ...SAT_PARAM_KEYS, ...DYNAMICS_PARAM_KEYS, ...AUDIO_CHAIN_PARAM_KEYS, "audioEffect", "audioEffectAmount"]);
+
+/**
+ * An audio clip that plays a clip's sound as it plays (its timing, speed, volume, fades, volume keys,
+ * equalizer and audio effect).
+ */
 export function buildSeparatedAudioElement({
 	sourceElement,
 	keyframeIdPrefix,
@@ -120,6 +131,7 @@ export function buildSeparatedAudioElement({
 			muted: sourceElement.params.muted === true,
 			...(typeof sourceElement.params.fadeIn === "number" ? { fadeIn: sourceElement.params.fadeIn } : {}),
 			...(typeof sourceElement.params.fadeOut === "number" ? { fadeOut: sourceElement.params.fadeOut } : {}),
+			...Object.fromEntries(Object.entries(sourceElement.params).filter(([key, value]) => SOUND_SHAPING.has(key) && value !== undefined)),
 		},
 		retime: sourceElement.retime
 			? {

@@ -1,13 +1,37 @@
 # Agent guide: 3D models
 
-Part of the [bopcut agent guide](../../AGENT.md): GLB/glTF models, their parts and their animation.
+Part of the [bopcut agent guide](../../AGENT.md): 3D models (GLB/glTF, VRM, FBX, OBJ, COLLADA, STL, PLY), their parts and their animation, and models made from a picture.
 
 ## 3D models
-Assets with `type:"model"` accept GLB or glTF with embedded resources. A file that is cut off or damaged, is not glTF 2.0, or points to separate files is refused at import with that reason (`The 3D model file is incomplete or damaged`, `This is not a glTF 2.0 model`, or the embedded-resources message), so it never reaches the timeline. An embedded picture (texture) the browser cannot decode does not stop the import: the editor warns, and the model is drawn without it. On an element, use `model3d:{params:{rotationY:0,modelScale:1,cameraDistance:3.5,cameraFov:45,lightIntensity:2,lightX:3,lightY:4,lightZ:5}}`; `rotationX/Y/Z` are in degrees. Numeric parameters can be animated through `keyframes` (e.g. `path:"rotationY"`). Transform and opacity work as for image elements. `modelPlacement` says where the model sits:
+Assets with `type:"model"` accept GLB or glTF with embedded resources, and the formats under **Model files from other programs** below. A file that is cut off or damaged, is not glTF 2.0, or points to separate files is refused at import with that reason (`The 3D model file is incomplete or damaged`, `This is not a glTF 2.0 model`, or the embedded-resources message), so it never reaches the timeline. An embedded picture (texture) the browser cannot decode does not stop the import: the editor warns, and the model is drawn without it. On an element, use `model3d:{params:{rotationY:0,modelScale:1,cameraDistance:3.5,cameraFov:45,lightIntensity:2,lightX:3,lightY:4,lightZ:5}}`; `rotationX/Y/Z` are in degrees. Numeric parameters can be animated through `keyframes` (e.g. `path:"rotationY"`). Transform and opacity work as for image elements. `modelPlacement` says where the model sits:
 - `"fit"` (default): centred on its bounding box and scaled to fill a square in the middle, turning around its middle.
-- `"file"`: as stored in the file, with its own units, position and origin, drawn over the whole canvas. Models placed this way with the same `cameraDistance` and `cameraFov` line up as in the scene they came from. `rotationX/Y/Z` and `modelScale` turn and scale the file's single top node around that node's own origin (with several top nodes, around the scene's origin). Export each object of a scene as its own GLB, its top node at the object's place and its origin at the object's pivot, so every object is its own clip that can be moved, turned and keyframed.
+- `"file"`: as stored in the file, with its own units, position and origin, drawn over the whole canvas. Models placed this way with the same camera settings line up as in the scene they came from. `rotationX/Y/Z` and `modelScale` turn and scale the file's single top node around that node's own origin (with several top nodes, around the scene's origin). Export each object of a scene as its own GLB, its top node at the object's place and its origin at the object's pivot, so every object is its own clip that can be moved, turned and keyframed.
 
-A model's own glTF animations play with the clip: second 0 of the animation at the clip's start, each animation once, holding its last frame. `modelAnimation: "still"` holds the first frame instead. The params apply on top of the animation, so an animated object can still be turned and scaled. Bake moving parts (a character's arms, a shaking lock) into the GLB's animation, or move them on the clip as parts (below).
+**Camera.** The camera looks at a point, `cameraTargetX/Y/Z` (default 0: the origin), from `cameraDistance` away. The point is in the model's units: the file's own under `"file"`; under `"fit"` the model is 2 units across, centred on the origin.
+- `cameraOrbit` (degrees) takes the camera around that point: positive to the right (toward +x), so 90 looks from the right side and 180 from behind.
+- `cameraElevation` (−89 to 89 degrees) raises it above the point to look down; negative looks up from below.
+- `cameraRoll` (degrees) turns it about the line it looks along; positive turns the picture clockwise.
+- All 0 is the camera on +z looking at the origin, where it was before these settings existed.
+
+They and `cameraFov` take keyframes, so a camera can circle (`cameraOrbit` from 0 to 360), rise, push in (`cameraDistance`) or pan by moving its look-at point. The light (`lightX/Y/Z`) stays where it is in the scene when the camera moves, so every angle of a scene is lit alike; turning the model (`rotationX/Y/Z`) still relights it. Several clips of the same model, each with its own camera, are several angles of one scene: cut between them on one track. In the editor these settings are in the 3D tab's Camera section.
+
+```json
+{"op":"set","match":{"agentId":"scene"},"keyframes":[{"path":"cameraOrbit","time":0,"value":-30},{"path":"cameraOrbit","time":3,"value":30,"easing":"ease-in-out"},
+  {"path":"cameraElevation","time":0,"value":10},{"path":"cameraElevation","time":3,"value":25,"easing":"ease-in-out"}]}
+```
+
+**The file's own animations.** A model's glTF animations play with the clip: second 0 of the animation at the clip's start, all of them together, each once, holding its last frame. The clip's time counts from the start of its source, like a video's: the second part of a split goes on where the first stopped, and trimming the clip's start skips that much of the animation.
+- `modelAnimationName`: play only the animation with this name (the glTF animation's `name`; an unnamed one is `animation_<index>`). `""` (default), or a name the file does not have, plays them all.
+- `modelAnimationLoop`: past its end an animation `"once"` holds its last frame (default), `"loop"` starts again, `"pingpong"` plays back and forth. With all of them playing, each loops on its own length.
+- `modelAnimationSpeed` (0–10, default 1): 2 plays twice as fast, 0.5 half as fast, 0 holds the start frame.
+- `modelAnimationStart` (seconds, default 0): where in the animation the clip's source starts. A walk cycle can start mid-stride.
+- `modelAnimation: "still"` holds the frame at `modelAnimationStart` for the whole clip: a pose picked from an animation.
+
+These do not take keyframes. In the editor they are in the 3D tab's Animation section, shown for a model that has animations. The params apply on top of the animation, so an animated object can still be turned and scaled. Bake moving parts (a character's arms, a shaking lock) into the GLB's animation, or move them on the clip as parts (below).
+
+```json
+{"op":"set","match":{"agentId":"runner"},"params":{"modelAnimationName":"Run","modelAnimationLoop":"loop","modelAnimationSpeed":1.2,"modelAnimationStart":0.3}}
+```
 
 **Parts.** Every named node of the file (a character's arm, a lock's shackle, a fan's blades) can be moved on its own with clip params `part.<node>.<channel>`. They take keyframes like any other param.
 - **Channels:**
@@ -19,7 +43,7 @@ A model's own glTF animations play with the clip: second 0 of the animation at t
 - **In the editor:** the 3D tab has a Parts section. Pick a part (parts that move are marked •), then use Move, Rotation and Scale.
 - **Posing in the preview:** the Parts section's **Pose in the preview** turns on pose mode for that clip.
   - Clicking the model picks the part under the pointer. On a rigged mesh it picks the bone that moves that spot most.
-  - Dragging turns the part about its pivot: like a clock hand in the screen's plane, or with Shift like a trackball (a drag across the clip's height is half a turn).
+  - Dragging turns the part about its pivot, as the camera sees it: like a clock hand in the screen's plane, or with Shift like a trackball (a drag across the clip's height is half a turn).
   - The drag writes the part's `rotationX/Y/Z`: as values, or as keyframes at the playhead when that channel already has keyframes. Each drag is one Undo step.
 
 ```json
@@ -40,7 +64,35 @@ What goes into it:
 
 The defaults are a common flat look: `flatAmbient` 0.5, `flatDiffuse` 0.62, `flatGain` 1.06, `flatTint` `#1a0f42` (purple in the shade), `flatTintAmount` 0.55. Turning the model relights it, so put plain, unshaded base colors in the GLB (unlit materials are fine). Colors already shaded per face would be shaded twice. `"file"` (default) keeps the file's own materials and lights.
 
+**Toon light (cel shading).** `modelShading:"toon"` cuts the light into a few bands, for a clean cartoon look that suits simple, low-poly models:
+- `toonSteps` (2–5, default 3): the bands. The brightest shows the base color as it is, the darkest the base color times `toonShade` (default `#7d82c4`, a cool blue-violet), the ones between in even steps.
+- `toonSoftness` (0–1, default 0.1): how soft the edge between two bands is; 0 is a hard edge.
+- `toonHighlight` (0–1, default 0): a hard-edged bright spot where the light reflects toward the camera.
+- `toonOutline` (canvas pixels, default 3; 0 = none) and `toonOutlineColor` (default `#1f1a2e`): a line around the model's silhouette and folds, the same width at any distance, in the preview and the export.
+
+It follows the surface (smooth normals; a mesh stored without normals gets them worked out) and uses the light `lightX/Y/Z` in sRGB, like flat light; the file's own lights do not apply. Transparent (`BLEND`) and cut-out (`MASK`) materials get no outline, nor does a material whose glTF `extras` has `"outline": false` (a thin cable whose line would be too heavy). `"flatLight": false` keeps a material's baked colors under toon light too. `toonSoftness`, `toonHighlight` and `toonOutline` take keyframes.
+
+**Shadow and background.** `modelShadow` makes the light (`lightX/Y/Z`) cast a real shadow, so a model stands on the ground instead of floating:
+- `"ground"`: on a ground under the model. The ground itself is invisible; only the shadow on it is drawn, so it falls on the clips below (a floor in footage, a color).
+- `"all"`: on the model too (an arm's shadow on the body), with the file's own shading. Flat and toon light still draw the ground shadow but none on the model.
+- `modelShadowOpacity` (0–1, default 0.45), `modelShadowSoftness` (0–20, default 2; 0 is a hard edge) and `modelShadowColor` (default black) set its look. See-through (`BLEND`) materials cast none, as glass or a painted shadow should not; cut-outs (`MASK`) cast their shape.
+- The ground is level with the model's lowest point as stored, so an animation or parts moving a character (a jump) move it away from its shadow. `modelGround` raises it (negative lowers it), in the model's units, for a model standing on something in its own file or one turned on its side.
+
+`modelBackground` draws behind the model: `"none"` (default; the model sits on the clips below), `"color"` (`modelBackgroundColor`), `"gradient"` (top `modelBackgroundColor`, bottom `modelBackgroundBottom`, over the clip's picture) or `"sky"`: a daylight sky whose sun is where the light comes from, so a light low in the sky gives a sunset, with `skyClouds` (0–1, default 0.3) and `skyHaze` (0–1, default 0: clear). The sky turns with the camera, its horizon at the camera's height: it is bluest high up, pale near the horizon and below it, so look level or up at a model to show it. Under `"fit"` placement the background fills the model's square; under `"file"` the whole canvas. A background leaves no edge, so `modelSoftEdge` does nothing with one. The opacities, softness, ground, clouds and haze take keyframes. In the editor these settings are in the 3D tab's Shadow & background section.
+
+```json
+{"op":"set","match":{"agentId":"hero"},"params":{"modelShadow":"ground","modelShadowOpacity":0.5,"modelBackground":"sky","lightX":-4,"lightY":2,"lightZ":3}}
+```
+
 **Pixel textures.** `modelTexture:"pixel"` samples every texture of the model at its nearest texel, with no blending and no mipmaps, so small pixel-art textures (a 16 × 16 block face, a 64 × 64 character skin) keep hard pixel edges at any size. `"smooth"` (default) keeps the file's own filtering. Blockbench exports blocky models with their pixel textures and pivots as GLB.
+
+**Model files from other programs.** Besides GLB and glTF, a model can be a VRM avatar (read as the GLB it is), FBX 7 or newer, OBJ, COLLADA (`.dae`), STL or PLY. Each is read directly as one file, without converting it. A file whose start does not match its extension is refused at import as damaged, and an FBX older than FBX 7 (2011) is refused with that reason.
+- **Pictures:** only pictures inside the file are used, such as an FBX exported with its media embedded. A picture the file only names (an OBJ's `.mtl` and its textures, a texture path in an FBX or COLLADA file) is never fetched: those faces are drawn in their material's color. For a textured model, export a GLB, or an FBX with embedded media.
+- **Parts:** named objects become parts as in a GLB: OBJ objects and groups, FBX models and bones, COLLADA nodes. An STL or PLY holds one mesh, the part `Model`.
+- **Animation:** FBX and COLLADA animations play like a GLB's (see **The file's own animations** above). OBJ, STL and PLY have none.
+- **Colors:** an STL is drawn light grey; a PLY in its vertex colors when it has them. A PLY without faces (a scanned point cloud) is drawn as points.
+- **Units and up axis:** the file's own. Many programs write FBX in centimetres, and CAD programs often write STL with Z up. `"fit"` placement sizes any of them; turn a Z-up model upright with `rotationX:-90`.
+- **Compressed glTF:** geometry compressed with Meshopt (`EXT_meshopt_compression`, as gltfpack writes) or Draco (`KHR_draco_mesh_compression`, as Blender's glTF export can), and KTX2 textures (`KHR_texture_basisu`), are read. The editor serves the Draco and KTX2 decoders itself, from the installed three.js, so no model needs the internet. They start with the first model that uses them and stop when the project closes.
 
 **Blocky characters from a skin.** `bun apps/web/scripts/blocky-character.ts --skin skin.png --out character.glb [--slim]` builds a character GLB from a skin picture in the common 64 × 64 box layout (or the older 64 × 32 one, whose left limbs reuse the right ones). A skin PNG that is cut off or has no picture data is refused.
 - **Size:** in skin pixels, the head is 8 × 8 × 8, the body 8 × 12 × 4, the arms 4 × 12 × 4 (3 wide with `--slim`) and the legs 4 × 12 × 4. One pixel is 1/16 unit, the feet stand at 0, and the character faces the camera.
@@ -86,7 +138,31 @@ The defaults are a common flat look: `flatAmbient` 0.5, `flatDiffuse` 0.62, `fla
 Lines, arrows and paths take `lineCap` (`round`, `butt`, `square`) and `lineJoin` (`round` by default, `miter` for sharp corners, `bevel`). Shapes that should add up like light (a neon line drawn as many overlapping strokes, stacked glows) go on separate elements with `blendMode:"plus-lighter"`: each adds its light to what is under it, as additive painters do.
 Text takes `fontKerning:"none"` to turn the font's kerning off, so every letter keeps its own advance plus `letterSpacing`: for matching typesetting that uses fixed spacing.
 
-Graphic elements can use `graphic:{definitionId:"line"|"arrow"|"path"|"rectangle"|"ellipse"|"polygon"|"star",params:{...}}` on a `graphic` track. `path.params.d` accepts an SVG path; `path.params.viewBox` is an optional `"minX minY width height"` string, otherwise path bounds are calculated automatically. `drawProgress` (0–1) on lines, arrows, and paths can be animated through `keyframes` with `path:"drawProgress"`. `size:[w,h]` sets display size in pixels.
+Graphic elements can use `graphic:{definitionId:"line"|"arrow"|"path"|"rectangle"|"ellipse"|"polygon"|"star"|"hit-burst"|"speed-lines"|"sparkles"|"slash"|"smoke-puff"|"smoke-ring"|"splash"|"hand-circle"|"hand-arrow"|"hand-underline"|"hand-box"|"hand-brackets",params:{...}}` on a `graphic` track. The seven from `hit-burst` to `splash` are hit effects that play once over their clip's length (a shorter clip plays them faster) on a transparent background: `hit-burst` (a spiky burst that flickers and fades, with streaks; `color`, `accent`, `count` 4–40 spikes, `seed`), `speed-lines` (`kind:"focus"` wedges toward the middle with `opening` 0–90 % of it clear, or `kind:"straight"` lines along `angle` degrees; `color`, `count` 8–200, `seed`), `sparkles` (four-pointed stars popping in and out at their own places; `color`, `accent`, `count` 1–40, `seed`), `slash` (a crescent swipe turned by `angle`; `color`, `accent`), `smoke-puff` (round two-tone clouds that burst out of the middle, drift up and shrink away; `color` the light part, `accent` the shade, `count` 3–30 clouds, `seed`), `smoke-ring` (a dust ring seen from the side, for a landing or a stomp: clouds on a flat ellipse rush out of the middle, shrink and fade; `color`, `accent`, `count` 6–48, `seed`) and `splash` (a crown of spray and drops that fly up from below the middle, turn and fall back, turned by `angle`; `color` the water, `accent` the shine, `count` 4–40 drops, `seed`). The burst's and the speed lines' random parts, and the smoke's and the dust ring's wobble, change 12 times a second; sparkles and splash drops keep their places for the whole clip; `seed` (0–999) picks another variation; a frame looks the same in the preview and in an export. Size them with `size`, like other graphics: speed lines are usually the canvas's size. The five `hand-*` graphics are hand-drawn annotations in a sketchy marker look that draw themselves on from their clip's start over `drawTime` seconds (default 0.8; over the clip's length if that is shorter; 0 shows them at once) and then stay: `hand-circle` (a loop round its box from the top left, going round `passes` times; with some roughness it ends a bit past its start), `hand-arrow` (from the box's left to its right, bowed by `bend` -1 to 1 toward the top, then its head as one more stroke, `headSize` 4–40 % of its length), `hand-underline` (a line along the middle of its box from left to right; give it a wide, low box), `hand-box` (four sides from the top left; with some roughness each runs a little past its corner) and `hand-brackets` (square brackets at the box's sides, `sides:"both"|"left"|"right"`). All five take `color` (default `#ff3b30`), `strokeWidth` in pixels, `roughness` 0–3 (0 is clean lines, 1 a steady hand), `passes` 1–3 (how many times each line is traced), `seed` (0–999, another wobble) and `drawProgress` 0–1 (keyframable: a still or the drawing holds at that share). Turn or mirror one with the clip's transform. `path.params.d` accepts an SVG path; `path.params.viewBox` is an optional `"minX minY width height"` string, otherwise path bounds are calculated automatically. `drawProgress` (0–1) on lines, arrows, and paths can be animated through `keyframes` with `path:"drawProgress"`. `size:[w,h]` sets display size in pixels.
 
 Add icons with `icon:{name:"lucide:server",color:"#ffffff"}` on a `graphic` track; icon data is fetched during import and its color can be changed in the editor.
 Add text with `text:"Text"` on a `text` track; text attributes can be set through `params`.
+
+## 3D models from a picture
+
+`image-to-3d` turns one picture (a character, a prop, a logo), or a video's frame, into a GLB model with a model you install. The model then goes on the timeline as a 3D clip like any other, to turn, light and keyframe.
+
+- **The command:** bopcut ships no image to 3D model. Set `BOPENCUT_IMAGE_TO_3D` to a command you install, for example in `apps/web/.env.local`. Without it, `image-to-3d` says what to set and MCP does not offer `image_to_3d`. The command is called as `<BOPENCUT_IMAGE_TO_3D> --in IN.png --out OUT.glb`. It must write a GLB with its resources embedded, at most 256 MB. The setting is one executable path or a command line with quoted parts, as for `BOPENCUT_TTS`.
+- **A wrapper:** around TRELLIS (adjust it to your install), saved as `image_to_3d.py` and set as `BOPENCUT_IMAGE_TO_3D="python /path/to/image_to_3d.py"`. TRELLIS's code and weights are MIT, but not everything it installs is: nvdiffrast, which it uses to bake textures, is for non-commercial use. Check that what you install fits your use. bopcut does not bundle or download any of it.
+  ```python
+  import argparse
+  from PIL import Image
+  from trellis.pipelines import TrellisImageTo3DPipeline
+  from trellis.utils import postprocessing_utils
+  parser = argparse.ArgumentParser()
+  for name in ("--in", "--out"): parser.add_argument(name, required=True)
+  args = vars(parser.parse_args())
+  pipeline = TrellisImageTo3DPipeline.from_pretrained("microsoft/TRELLIS-image-large")
+  pipeline.cuda()
+  outputs = pipeline.run(Image.open(args["in"]), seed=1)
+  postprocessing_utils.to_glb(outputs["gaussian"][0], outputs["mesh"][0], simplify=0.95, texture_size=1024).export(args["out"])
+  ```
+- **What it reads:** `bun run agent image-to-3d --name NAME --file PATH` reads a picture or a video under `AGENT_FILES_ROOT`. `--project-id ID --media NAME` reads a project's stored media (by name or ID). For a video, `--at SECONDS` picks the frame (default 0); a picture has only second 0. The server can be closed. ffmpeg gives the command a PNG with square pixels at the shape the picture shows.
+- **What it writes:** `AGENT_FILES_ROOT/models/NAME.glb`, after the checks an imported model gets: a model that is cut off or damaged, is not glTF 2.0, points to separate files, or declares more geometry than can be drawn fails the run with that reason. The JSON has `model`, `source`, `at` (for a frame), `bytes` and `asset` (`type:"model"`), which goes into a draft `add` element as it is.
+- **In the editor:** when the server has `BOPENCUT_IMAGE_TO_3D`, right-clicking a picture clip offers **Make 3D model**. The model comes into Media, and the clip shows it in place of the picture, in the same place and time, with the 3D tab to turn and keyframe it. A model is drawn in a square in the middle of the clip's frame (`modelPlacement:"fit"`), so a wide picture's clip covers less of the frame as a model: scale it up if needed. One Undo brings the picture back; the model stays in Media. Editing goes on meanwhile, and the notice can cancel the run. A clip moved to other media, locked or deleted meanwhile stays as it is.
+- **Safety:** an existing name is kept unless you pass `--replace`. A failed, cancelled or timed-out run (default 1800 s, `--timeout SECONDS`), or a model that would not load, leaves the earlier file unchanged.

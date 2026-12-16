@@ -106,6 +106,8 @@ test("Cancel stops a fetch that is running, closes the dialog and leaves the for
 	expect(signals).toHaveLength(1);
 	expect(button("Fetching…")).toBeDefined();
 	expect(button("Cancel")!.disabled).toBe(false);
+	// The fields and Add are off while it runs: focus waits on Cancel.
+	expect(dom.document.activeElement?.textContent).toBe("Cancel");
 	// A click beside the dialog does not throw the fetch away.
 	const preventDefault = mock(() => {});
 	interactOutside?.({ preventDefault });
@@ -160,4 +162,174 @@ test("the fetched file goes to the Assets panel's import as the dialog closes; o
 	expect(done.onFiles).toHaveBeenCalledTimes(1);
 	expect(done.onFiles.mock.calls[0][0][0].name).toBe("clip.mp4");
 	expect(button("Add")!.disabled).toBe(true); // the form is cleared
+});
+
+/** An event stream the test sends events on, standing in for the browser's. */
+class FakeEvents {
+	static made: FakeEvents[] = [];
+	readonly listeners = new Map<string, ((event: { data: string }) => void)[]>();
+	closed = false;
+	constructor(readonly url: string) { FakeEvents.made.push(this); }
+	addEventListener(type: string, listener: (event: { data: string }) => void) {
+		this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
+	}
+	close() { this.closed = true; }
+	send(type: string, data: unknown) {
+		for (const listener of this.listeners.get(type) ?? []) listener({ data: typeof data === "string" ? data : JSON.stringify(data) });
+	}
+}
+
+test("while a section is fetched, the dialog says how far it got and the time left, or the bytes when there is no time yet", async () => {
+	FakeEvents.made = [];
+	const original = Object.getOwnPropertyDescriptor(globalThis, "EventSource");
+	Object.defineProperty(globalThis, "EventSource", { configurable: true, writable: true, value: FakeEvents });
+	cleanups.push(() => {
+		if (original) Object.defineProperty(globalThis, "EventSource", original);
+		else delete (globalThis as Record<string, unknown>).EventSource;
+	});
+	const headers: Record<string, string>[] = [];
+	const spy = spyOn(globalThis, "fetch").mockImplementation(((_url: string, init?: RequestInit) => {
+		headers.push(init?.headers as Record<string, string>);
+		return new Promise((_resolve, reject) => (init?.signal as AbortSignal).addEventListener("abort", () => reject(aborted())));
+	}) as never);
+	cleanups.push(() => spy.mockRestore());
+	await openDialog();
+	const status = () => dom.document.querySelector('[role="status"]')?.textContent;
+	expect(status()).toBe("Fetching the section…");
+	const [events] = FakeEvents.made;
+	// The stream is named as the request is.
+	const id = new URL(events.url, "http://127.0.0.1").searchParams.get("progress");
+	expect(id).toBeTruthy();
+	expect(headers[0]["X-Bopencut-Fetch-Id"]).toBe(id!);
+	await act(async () => { events.send("progress", { stage: "fetching", fraction: null, secondsLeft: null, bytes: 1_572_864 }); });
+	expect(status()).toBe("Fetching: 1.5 MB so far");
+	await act(async () => { events.send("progress", { stage: "fetching", fraction: 0.425, secondsLeft: 170, bytes: 3_000_000 }); });
+	expect(status()).toBe("Fetching: 42% · About 3 min left");
+	await act(async () => { events.send("progress", "{not json"); });
+	await act(async () => { events.send("progress", { stage: "converting", fraction: 0.9, secondsLeft: 1 }); });
+	expect(status()).toBe("Fetching: 42% · About 3 min left");
+	await act(async () => { button("Cancel")!.click(); });
+	expect(events.closed).toBe(true);
+});
+
+/** The server, standing in: a section's file is named after its start; `fail` answers that start with an error. */
+function fakeServer({ fail }: { fail?: number } = {}) {
+	const calls: string[] = [];
+	const spy = spyOn(globalThis, "fetch").mockImplementation((async (url: string, init?: RequestInit) => {
+		if (url === "/api/agent/retrieve") {
+			const body = JSON.parse(String(init?.body));
+			calls.push(`${body.kind} ${body.start ?? body.url}`);
+			if (body.kind === "info") return Response.json({ title: "A long stream", channel: "Ann", duration: 7384, thumbnail: "https://i.example/t.jpg" });
+			if (body.start === fail) return Response.json({ error: "yt-dlp failed: no such section" }, { status: 502 });
+			return Response.json({ path: `retrieved/part-${body.start}.mp4`, name: `part ${body.start}` });
+		}
+		calls.push(`file ${url}`);
+		return new Response(new Blob(["x"], { type: "video/mp4" }));
+	}) as never);
+	cleanups.push(() => spy.mockRestore());
+	return calls;
+}
+
+/** The dialog, open and empty; the import gives back an asset per file. */
+async function mountDialog() {
+	const editor = EditorCore.getInstance();
+	editor.save.stop();
+	const session = spyOn(editor.media, "startImport").mockReturnValue({ projectId: "p", signal: new AbortController().signal });
+	cleanups.push(() => session.mockRestore());
+	const closed: boolean[] = [];
+	const onFiles = mock(async (files: File[]) => files.map((file, index) => ({ id: `m${index}`, name: file.name, type: "video", duration: 10 }) as never));
+	const { createRoot } = await import("react-dom/client");
+	const root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as never);
+	cleanups.push(async () => { await act(async () => { root.unmount(); }); });
+	await act(async () => {
+		root.render(<LocaleProvider initialLocale="en"><FromUrlDialog open onOpenChange={(open) => closed.push(open)} onFiles={onFiles} /></LocaleProvider>);
+	});
+	return { editor, closed, onFiles };
+}
+const ranges = () => dom.document.querySelectorAll("[data-range]").length;
+const alertText = () => dom.document.querySelector('[role="alert"] p')?.textContent;
+
+test("several ranges are fetched one after another and imported in order; Put on the timeline places what the import gave back", async () => {
+	const calls = fakeServer();
+	const { editor, closed, onFiles } = await mountDialog();
+	const execute = spyOn(editor.command, "execute").mockImplementation(() => undefined);
+	const open = spyOn(editor.scenes, "getActiveSceneOrNull").mockReturnValue({ id: "main", tracks: { overlay: [], main: { id: "t-main", elements: [] }, audio: [] } } as never);
+	cleanups.push(() => { execute.mockRestore(); open.mockRestore(); });
+	await act(async () => {
+		type("from-url-link", "https://example.com/video");
+		type("from-url-start", "0");
+		type("from-url-end", "10");
+	});
+	await act(async () => { (dom.document.querySelector("[data-add-range]") as unknown as HTMLButtonElement).click(); });
+	expect(ranges()).toBe(2);
+	// The new range takes focus, and its fields say which range they are.
+	expect(dom.document.activeElement?.id).toBe("from-url-start-2");
+	expect(dom.document.getElementById("from-url-end-2")?.getAttribute("aria-label")).toBe("Range 2 end");
+	await act(async () => {
+		type("from-url-start-2", "1:00");
+		type("from-url-end-2", "1:20");
+	});
+	// The checkbox tells its hidden input with the page's own Event.
+	const realEvent = Object.getOwnPropertyDescriptor(globalThis, "Event");
+	Object.defineProperty(globalThis, "Event", { configurable: true, writable: true, value: dom.Event });
+	cleanups.push(() => { if (realEvent) Object.defineProperty(globalThis, "Event", realEvent); });
+	await act(async () => { (dom.document.getElementById("from-url-timeline") as unknown as HTMLButtonElement).click(); });
+	expect(dom.document.getElementById("from-url-timeline")?.getAttribute("aria-checked")).toBe("true");
+	await act(async () => { button("Add")!.click(); });
+	expect(calls).toEqual(["section 0", "file /api/agent/file?p=retrieved%2Fpart-0.mp4", "section 60", "file /api/agent/file?p=retrieved%2Fpart-60.mp4"]);
+	expect(closed).toEqual([false]);
+	expect(onFiles).toHaveBeenCalledTimes(1);
+	expect(onFiles.mock.calls[0][0].map((file: File) => file.name)).toEqual(["part 0.mp4", "part 60.mp4"]);
+	// Both, in one Undo step.
+	expect(execute).toHaveBeenCalledTimes(1);
+	// The form is ready for another link, with one range.
+	expect(ranges()).toBe(1);
+});
+
+test("a range that fails: those before it are added, the rest stay with the reason; a wrong time names its range", async () => {
+	const calls = fakeServer({ fail: 20 });
+	const { closed, onFiles } = await mountDialog();
+	await act(async () => {
+		type("from-url-link", "https://example.com/video");
+		type("from-url-start", "0");
+		type("from-url-end", "10");
+	});
+	for (let i = 0; i < 2; i++) await act(async () => { (dom.document.querySelector("[data-add-range]") as unknown as HTMLButtonElement).click(); });
+	await act(async () => {
+		type("from-url-start-2", "20");
+		type("from-url-end-2", "5");
+		type("from-url-start-3", "40");
+		type("from-url-end-3", "50");
+	});
+	await act(async () => { button("Add")!.click(); });
+	expect(alertText()).toStartWith("Range 2: ");
+	expect(calls).toEqual([]);
+	await act(async () => { type("from-url-end-2", "30"); });
+	await act(async () => { button("Add")!.click(); });
+	expect(calls.filter((call) => call.startsWith("section"))).toEqual(["section 0", "section 20"]);
+	expect(onFiles.mock.calls[0][0].map((file: File) => file.name)).toEqual(["part 0.mp4"]);
+	expect(closed).toEqual([]);
+	expect(ranges()).toBe(2);
+	expect((dom.document.getElementById("from-url-start") as unknown as HTMLInputElement).value).toBe("20");
+	expect(alertText()).toBe("Range 1: yt-dlp failed: no such section");
+	// Removing a range gives focus to Add another range.
+	await act(async () => { (dom.document.querySelector('[aria-label="Remove range 1"]') as unknown as HTMLButtonElement).click(); });
+	expect(ranges()).toBe(1);
+	expect(dom.document.activeElement?.hasAttribute("data-add-range")).toBe(true);
+});
+
+test("once typing rests, the link is read for its title and thumbnail", async () => {
+	const calls = fakeServer();
+	await mountDialog();
+	await act(async () => { type("from-url-link", "https://example.com/video"); });
+	expect(dom.document.querySelector("[data-link-info]")).toBeNull();
+	await act(async () => { await new Promise((resolve) => setTimeout(resolve, 700)); });
+	expect(calls).toEqual(["info https://example.com/video"]);
+	const card = dom.document.querySelector("[data-link-info]")!;
+	expect(card.textContent).toBe("A long streamAnn · 2:03:04");
+	expect(card.querySelector("img")?.getAttribute("src")).toBe("https://i.example/t.jpg");
+	expect(card.querySelector("img")?.getAttribute("referrerpolicy")).toBe("no-referrer");
+	// Another link: the card goes until that one is read.
+	await act(async () => { type("from-url-link", "https://example.com/other"); });
+	expect(dom.document.querySelector("[data-link-info]")).toBeNull();
 });

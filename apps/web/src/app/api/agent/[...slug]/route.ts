@@ -7,6 +7,9 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { handleRetrieve } from "@/retrieval/server";
 import { handleGif } from "@/media/gif-server";
+import { handleGifExport } from "@/export/gif-export-server";
+import { handleConvertCheck, handleVideoConvert } from "@/media/video-convert-server";
+import { FETCH_ID_HEADER, handleConvertProgress } from "@/media/convert-progress";
 import { handleSfx, libraryPreviewFile } from "@/sounds/sfx-server";
 import { handleImages } from "@/retrieval/commons";
 import { MUSIC_LIBRARY, handleMusic } from "@/sounds/music-server";
@@ -36,10 +39,11 @@ import { servedFile } from "@/retrieval/tool-scratch";
 import { claimDraftRev } from "@/agent/draft-claims";
 import { writeSyncSnapshot } from "@/agent/sync-write";
 import { handleToolGet, handleToolPost } from "@/agent/tool-route";
+import { handleVoiceGet, handleVoicePost } from "@/agent/voice-route";
 
 const WORKSPACE = path.resolve(process.env.AGENT_WORKSPACE ?? path.join(process.cwd(), "..", "..", "workspace"));
 const FILES_ROOT = path.resolve(process.env.AGENT_FILES_ROOT ?? WORKSPACE);
-const TYPES: Record<string, string> = { ".mp4": "video/mp4", ".m4v": "video/mp4", ".mkv": "video/x-matroska", ".ts": "video/mp2t", ".m2ts": "video/mp2t", ".webm": "video/webm", ".mov": "video/quicktime", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".avif": "image/avif", ".wav": "audio/wav", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".ogg": "audio/ogg", ".oga": "audio/ogg", ".opus": "audio/ogg", ".flac": "audio/flac", ".aac": "audio/aac", ".glb": "model/gltf-binary", ".gltf": "model/gltf+json", ".json": "application/json" };
+const TYPES: Record<string, string> = { ".mp4": "video/mp4", ".m4v": "video/mp4", ".mkv": "video/x-matroska", ".ts": "video/mp2t", ".m2ts": "video/mp2t", ".webm": "video/webm", ".mov": "video/quicktime", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".avif": "image/avif", ".wav": "audio/wav", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".ogg": "audio/ogg", ".oga": "audio/ogg", ".opus": "audio/ogg", ".flac": "audio/flac", ".aac": "audio/aac", ".glb": "model/gltf-binary", ".gltf": "model/gltf+json", ".vrm": "model/gltf-binary", ".obj": "model/obj", ".stl": "model/stl", ".dae": "model/vnd.collada+xml", ".json": "application/json", ".lottie": "application/zip" };
 /**
  * A file from the files root or a library folder, streamed from disk: media files can be gigabytes.
  * Links are followed, except into the private tool scratch, and the resolved file is the one read.
@@ -89,6 +93,13 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
 	if (slug[0] === "accounts" && slug.length <= 2) return handleAccounts(req, slug[1], FILES_ROOT);
 	// What bopcut needs on this computer and whether it is there (the home page's Setup checklist).
 	if (slug[0] === "setup" && slug.length === 1) return handleSetup(req);
+	// How a video conversion an import started is getting on (an event stream; see convert-progress), or
+	// without `progress` whether FFmpeg is there, asked before a file is sent for conversion.
+	if (slug[0] === "video-convert" && slug.length === 1) {
+		return new URL(req.url).searchParams.has("progress") ? handleConvertProgress(req) : handleConvertCheck(req);
+	}
+	// How a section the Add from link dialog asked for is getting on (an event stream, as for a conversion).
+	if (slug[0] === "retrieve" && slug.length === 1 && new URL(req.url).searchParams.has("progress")) return handleConvertProgress(req);
 	// A project's Brief (what to make, and its sources), for the editor's Brief tab.
 	if (slug[0] === "brief" && slug.length === 1) return handleBriefGet(req, WORKSPACE);
 	// The agent's footage candidates per goal and the person's choices, for the editor's Candidates tab.
@@ -106,8 +117,10 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
 	if (slug[0] === "words" && slug.length === 1) return handleWords(req, { workspace: WORKSPACE });
 	// The project's glossary (names and spellings for speech-to-text): glossary/<projectId>.txt.
 	if (slug[0] === "glossary" && slug.length === 1) return handleGlossaryGet(req, WORKSPACE);
-	// Whether Separate voice and Cut out subject can run (BOPENCUT_SEPARATE, BOPENCUT_CUTOUT are set).
-	if ((slug[0] === "separate" || slug[0] === "cutout") && slug.length === 1) return handleToolGet(slug[0]);
+	// Whether Separate voice, Cut out subject, Upscale and Make 3D model can run (their commands are set).
+	if ((slug[0] === "separate" || slug[0] === "cutout" || slug[0] === "upscale" || slug[0] === "model3d" || slug[0] === "denoise") && slug.length === 1) return handleToolGet(slug[0]);
+	// Whether Read aloud can run (BOPENCUT_TTS is set).
+	if (slug[0] === "voice" && slug.length === 1) return handleVoiceGet();
 	// A bundle an agent sent, for the hidden browser that imports it (key: its import).
 	if (slug[0] === "import" && slug.length === 2) return importedBundleResponse(slug[1]);
 	try {
@@ -178,8 +191,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 	// The timeline's sound (WAV) from the Captions panel, for captions made with the service.
 	if (slug[0] === "words" && slug[1] === "timeline" && slug.length === 2) return handleTimelineWords(req, { workspace: WORKSPACE });
 	if (slug[0] === "glossary" && slug.length === 1) return handleGlossaryPost(req, WORKSPACE);
-	// Separate voice or cut out the subject of a clip: its source range through the tool (agent/tool-route.ts).
-	if ((slug[0] === "separate" || slug[0] === "cutout") && slug.length === 1) return handleToolPost(req, slug[0], { filesRoot: FILES_ROOT });
+	// Separate voice, cut out the subject, upscale a clip or make a 3D model of a picture through the tool (agent/tool-route.ts).
+	if ((slug[0] === "separate" || slug[0] === "cutout" || slug[0] === "upscale" || slug[0] === "model3d" || slug[0] === "denoise") && slug.length === 1) return handleToolPost(req, slug[0], { filesRoot: FILES_ROOT });
+	// Read aloud: a text clip's words through BOPENCUT_TTS into voice/speech-<hash>.wav.
+	if (slug[0] === "voice" && slug.length === 1) return handleVoicePost(req, { filesRoot: FILES_ROOT });
 	// Frames for frames-request.json: each picture, then the answer (agent/frames-server.ts).
 	if (slug[0] === "frame") return handleFrameUpload(req, WORKSPACE);
 	if (slug[0] === "frames-result") return handleFramesResult(req, WORKSPACE);
@@ -257,7 +272,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 		return Response.json(result.body, { status: result.status });
 	}
 	if (slug[0] === "sfx") {
-		// Sound effects from the library folders and myinstants.com; see AGENT.md.
+		// Sound effects from the library folders, myinstants.com and openverse.org; see AGENT.md.
 		const result = await handleSfx(await smallBody(req), { filesRoot: FILES_ROOT, signal: req.signal });
 		return Response.json(result.body, { status: result.status });
 	}
@@ -268,9 +283,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 	}
 	if (slug[0] === "retrieve") {
 		// A section of an online video (or one frame of it) into AGENT_FILES_ROOT/retrieved/; see AGENT.md.
-		const result = await handleRetrieve(await smallBody(req), { filesRoot: FILES_ROOT, signal: req.signal });
+		const result = await handleRetrieve(await smallBody(req), { filesRoot: FILES_ROOT, signal: req.signal, progressId: req.headers.get(FETCH_ID_HEADER) });
 		return Response.json(result.body, { status: result.status });
 	}
 	if (slug[0] === "gif") return handleGif(req);
+	// An exported video made into a GIF (see export/gif.ts).
+	if (slug[0] === "gif-export") return handleGifExport(req);
+	if (slug[0] === "video-convert") return handleVideoConvert(req);
 	return Response.json({ error: "Not found" }, { status: 404 });
 }

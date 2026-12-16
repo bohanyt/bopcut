@@ -1,15 +1,19 @@
 import * as THREE from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { ParamValues } from "@/params";
 import { model3dState, type Model3dState } from "./state";
 import { checkModelData } from "./check-file";
+import { parseModel, releaseDecoders } from "./formats";
+import { modelFormat } from "@/media/media-utils";
 import { wholeMediaFile, type MediaFile } from "@/media/media-file";
 import {
 	ModelGraphicsError, isModelContextLost, modelGraphicsGeneration, onModelGraphicsRetry, setModelContextLost,
 } from "./graphics";
 import { applyShading, releaseShading } from "./flat-light";
+import { drawOutlines } from "./outline";
 import { softenEdges } from "./soft-edge";
 import { applyTextureSampling } from "./pixel-textures";
+import { animationClock, animationTimeAt } from "./animation-time";
+import { addStageLight, drawSky, fillBackground, releaseStage, removeStage, restShape, standingBox, type RestShape } from "./stage";
 
 /**
  * A loaded model, ready for either placement. The file's scene (`root`) moves between the two: under
@@ -22,15 +26,22 @@ export type PreparedModel = {
 	asFile: THREE.Group;
 	/** As stored, the params turn and scale this node around its own origin: the scene's single top node, else the scene. */
 	fileNode: { node: THREE.Object3D; quaternion: THREE.Quaternion; scale: THREE.Vector3 };
-	/** The file's own animations, each played once and held on its last frame; null when it has none. */
+	/** What the model shows as stored, in that node's space: the ground goes under its lowest point. */
+	rest: RestShape;
+	/** Plays the file's own animations; null when it has none. */
 	mixer: THREE.AnimationMixer | null;
-	/** Seconds until the last of those animations holds its last frame (0 without any). */
+	/** Those animations, in the file's order, each set to its own time on every pose (see animation-time). */
+	animations: ModelAnimation[];
+	/** The animations the last pose played; the others hold the nodes as stored. */
+	playing: Set<ModelAnimation>;
+	/** Seconds until the longest of them ends (0 without any). */
 	animationEnd: number;
 	/** Every named node and its pose as stored, for parts moved on their own (see parts). */
 	parts: Map<string, { node: THREE.Object3D; position: THREE.Vector3; quaternion: THREE.Quaternion; scale: THREE.Vector3 }>;
 	/** Nodes the last pose moved as parts, put back as stored before the next one. */
 	moved: Set<string>;
 };
+type ModelAnimation = { name: string; duration: number; action: THREE.AnimationAction };
 type CachedModel = { file: MediaFile; promise: Promise<PreparedModel>; model?: PreparedModel };
 const models = new Map<string, CachedModel>();
 let renderer: THREE.WebGLRenderer | undefined;
@@ -47,9 +58,48 @@ const FRAME_LIMIT = 6;
 export function frameKey({ id, model, state, width, height, time, pixelScale }: {
 	id: string; model: PreparedModel; state: Model3dState; width: number; height: number; time: number; pixelScale: number;
 }): string {
-	// The file's animation plays once and holds its last frame: held still, or past its end, time changes nothing.
-	const at = model.mixer && state.animation === "play" ? Math.min(Math.max(0, time), model.animationEnd) : 0;
+	// Held still, or played once and past its end, an animation is the same picture whatever the time.
+	let at = 0;
+	if (model.mixer) {
+		const clock = animationClock(state, time);
+		const end = Math.max(0, ...shownAnimations(model, state.animationName).map((animation) => animation.duration));
+		at = state.loop === "once" ? Math.min(Math.max(0, clock), end) : clock;
+	}
 	return JSON.stringify([id, width, height, pixelScale, at, state], (_key, value: unknown) => (value instanceof Map ? [...value] : value));
+}
+
+/** The animations a clip plays: the one named, or all of them (also when none has that name). */
+export function shownAnimations(model: PreparedModel, name: string): ModelAnimation[] {
+	const named = name ? model.animations.filter((animation) => animation.name === name) : [];
+	return named.length ? named.slice(0, 1) : model.animations;
+}
+
+/**
+ * Sets every shown animation to where it is at `seconds` into the clip's source. Each is put at its own
+ * time and drawn without stepping the mixer, so a pose depends on the time alone, never on the poses
+ * drawn before it (stepping past a held end would leave the animation stuck there).
+ */
+function setAnimations(model: PreparedModel, state: Model3dState, seconds: number): void {
+	if (!model.mixer) return;
+	const shown = new Set(shownAnimations(model, state.animationName));
+	for (const animation of model.animations) {
+		if (shown.has(animation) === model.playing.has(animation)) continue;
+		// A stopped animation gives the nodes it moved back as stored.
+		if (shown.has(animation)) {
+			animation.action.play();
+			model.playing.add(animation);
+		} else {
+			animation.action.stop();
+			model.playing.delete(animation);
+		}
+	}
+	const clock = animationClock(state, seconds);
+	for (const animation of shown) {
+		animation.action.enabled = true;
+		animation.action.paused = false;
+		animation.action.time = animationTimeAt(clock, animation.duration, state.loop);
+	}
+	model.mixer.update(0);
 }
 
 // The graphics state lives in graphics.ts, which the editor loads without three.js.
@@ -111,6 +161,8 @@ function retireModel(entry: CachedModel): void {
  */
 export function releaseModels(): void {
 	retireModels();
+	releaseStage();
+	releaseDecoders();
 	const released = renderer;
 	renderer = undefined;
 	released?.dispose();
@@ -119,6 +171,7 @@ export function releaseModels(): void {
 
 onModelGraphicsRetry(() => {
 	retireModels();
+	releaseStage();
 	renderer?.dispose();
 	renderer = undefined;
 });
@@ -150,13 +203,9 @@ export function prepareModel(root: THREE.Object3D, animations: THREE.AnimationCl
 	fit.add(normalized);
 	fitInner.add(root);
 	const node = root.children.length === 1 ? root.children[0] : root;
+	const rest = restShape(root, node);
 	const mixer = animations.length ? new THREE.AnimationMixer(root) : null;
-	for (const clip of animations) {
-		const action = mixer!.clipAction(clip);
-		action.setLoop(THREE.LoopOnce, 1);
-		action.clampWhenFinished = true;
-		action.play();
-	}
+	const actions: ModelAnimation[] = animations.map((clip, index) => ({ name: clip.name || `animation_${index}`, duration: clip.duration, action: mixer!.clipAction(clip) }));
 	const parts: PreparedModel["parts"] = new Map();
 	root.traverse((object) => {
 		if (object !== root && object.name && !parts.has(object.name) && isNode(object)) {
@@ -164,7 +213,12 @@ export function prepareModel(root: THREE.Object3D, animations: THREE.AnimationCl
 		}
 	});
 	const animationEnd = Math.max(0, ...animations.map((clip) => clip.duration));
-	return { root, fit, fitInner, asFile: new THREE.Group(), fileNode: { node, quaternion: node.quaternion.clone(), scale: node.scale.clone() }, mixer, animationEnd, parts, moved: new Set() };
+	return { root, fit, fitInner, asFile: new THREE.Group(), fileNode: { node, quaternion: node.quaternion.clone(), scale: node.scale.clone() }, rest, mixer, animations: actions, playing: new Set(), animationEnd, parts, moved: new Set() };
+}
+
+/** The names of a model's own animations, in the file's order, each once. */
+export async function modelAnimationNames(id: string, file: MediaFile): Promise<string[]> {
+	return [...new Set((await loadModel(id, file)).animations.map((animation) => animation.name))];
 }
 
 /** The names of a model's parts (its named nodes), in the file's order. */
@@ -178,17 +232,25 @@ export function cachedModel(id: string, file: MediaFile): PreparedModel | undefi
 	return entry?.file === file ? entry.model : undefined;
 }
 
-/** The camera a model is drawn with, for a picture of this shape (width / height). */
+/**
+ * The camera a model is drawn with, for a picture of this shape (width / height): `distance` from the
+ * point it looks at, turned around it and raised above it, then rolled (a positive roll turns the picture
+ * clockwise). The lights stay where they are in the scene, so every angle of it is lit alike.
+ */
 export function modelCamera(state: Model3dState, aspect: number): THREE.PerspectiveCamera {
 	const camera = new THREE.PerspectiveCamera(state.fov, aspect, 0.01, 1000);
-	camera.position.set(0, 0, state.distance);
-	camera.lookAt(0, 0, 0);
+	const { orbit, elevation, roll, target } = state.camera;
+	const across = Math.cos(elevation) * state.distance;
+	camera.position.set(target[0] + Math.sin(orbit) * across, target[1] + Math.sin(elevation) * state.distance, target[2] + Math.cos(orbit) * across);
+	camera.lookAt(...target);
+	if (roll) camera.rotateZ(roll);
 	camera.updateMatrixWorld();
 	return camera;
 }
 
 /**
- * Puts the model in the placement and pose of `state` at `time` (seconds into the clip), and answers the
+ * Puts the model in the placement and pose of `state` at `time` (seconds into the clip's source: its trim
+ * start plus its local time, see animation-time), and answers the
  * object to add to the scene. The stored pose first, then the file's own animation at that time, then the
  * params on top: an animated object can still be turned and scaled.
  */
@@ -206,7 +268,7 @@ export function poseModel(model: PreparedModel, state: Model3dState, time = 0): 
 	const { node, quaternion, scale } = model.fileNode;
 	node.quaternion.copy(quaternion);
 	node.scale.copy(scale);
-	model.mixer?.setTime(state.animation === "play" ? Math.max(0, time) : 0);
+	setAnimations(model, state, time);
 	// Parts move on top of the animation: an offset in the parent's space, a turn about the node's own axes, a scale.
 	for (const [name, offset] of state.parts) {
 		const part = model.parts.get(name);
@@ -237,10 +299,15 @@ async function loadModel(id: string, file: MediaFile): Promise<PreparedModel> {
 		// A model is parsed whole.
 		const data = await (await wholeMediaFile(file)).arrayBuffer();
 		// External resources cannot be read from a single file, and declared geometry is bounded first.
-		checkModelData(data, file.name);
-		const gltf = await new GLTFLoader().parseAsync(data, "");
-		const associations = gltf.parser?.associations;
-		return prepareModel(gltf.scene, gltf.animations, associations && ((object) => associations.get(object)?.nodes !== undefined));
+		const extensions = checkModelData(data, file.name);
+		// A file without a model's extension (from elsewhere) is read as a GLB, as before other formats.
+		// KTX2 textures need the renderer: not started again for a model let go while it loaded (a project that closed).
+		const current = () => {
+			if (models.get(id) !== entry) throw new ModelGraphicsError("The 3D model changed during rendering. Try again.");
+			return modelRenderer();
+		};
+		const { scene, animations, isNode } = await parseModel(data, modelFormat(file.name) ?? "glb", { extensions, renderer: current });
+		return prepareModel(scene, animations, isNode);
 	})();
 	const entry: CachedModel = { file, promise };
 	models.set(id, entry);
@@ -251,9 +318,38 @@ async function loadModel(id: string, file: MediaFile): Promise<PreparedModel> {
 	return promise;
 }
 
+/** The one renderer that draws every model, started with the first model drawn (or read with KTX2 textures). */
+function modelRenderer(): THREE.WebGLRenderer {
+	if (renderer) return renderer;
+	let started: THREE.WebGLRenderer;
+	try {
+		started = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
+	} catch (error) {
+		setContextLost(true);
+		throw new ModelGraphicsError("The 3D model graphics context could not start. Retry 3D graphics.", { cause: error });
+	}
+	started.setPixelRatio(1);
+	started.setClearColor(0x000000, 0);
+	// Only a light that casts a shadow (shadows on) makes materials draw one.
+	started.shadowMap.enabled = true;
+	started.shadowMap.type = THREE.PCFShadowMap;
+	// Three.js registers its own loss and restoration handlers during construction.
+	// Its restoration handler rebuilds GL resources before this listener runs.
+	started.domElement.addEventListener("webglcontextlost", () => {
+		if (renderer === started) setContextLost(true);
+	});
+	started.domElement.addEventListener("webglcontextrestored", () => {
+		if (renderer !== started) return;
+		retireModels();
+		setContextLost(false);
+	});
+	renderer = started;
+	return started;
+}
+
 export async function renderModel3d({ id, file, params, width, height, time = 0, pixelScale = 1, signal }: {
 	id: string; file: MediaFile; params: ParamValues; width: number; height: number;
-	/** Seconds into the clip, for the file's own animation. */
+	/** Seconds into the clip's source (its trim start plus its local time), for the file's own animation. */
 	time?: number;
 	/** Rendered pixels per canvas pixel, for widths given in canvas pixels (the soft edge). */
 	pixelScale?: number;
@@ -275,29 +371,9 @@ export async function renderModel3d({ id, file, params, width, height, time = 0,
 		frames.set(key, drawn);
 		return drawn.canvas;
 	}
-	if (!renderer) {
-		try {
-			renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
-		} catch (error) {
-			setContextLost(true);
-			throw new ModelGraphicsError("The 3D model graphics context could not start. Retry 3D graphics.", { cause: error });
-		}
-		renderer.setPixelRatio(1);
-		renderer.setClearColor(0x000000, 0);
-		// Three.js registers its own loss and restoration handlers during construction.
-		// Its restoration handler rebuilds GL resources before this listener runs.
-		const current = renderer;
-		renderer.domElement.addEventListener("webglcontextlost", () => {
-			if (renderer === current) setContextLost(true);
-		});
-		renderer.domElement.addEventListener("webglcontextrestored", () => {
-			if (renderer !== current) return;
-			retireModels();
-			setContextLost(false);
-		});
-	}
-	checkModelContext(renderer);
-	renderer.setSize(width, height, false);
+	const gl = modelRenderer();
+	checkModelContext(gl);
+	gl.setSize(width, height, false);
 	const scene = new THREE.Scene();
 	const posed = poseModel(model, state, time);
 	applyShading(model.root, state);
@@ -305,18 +381,35 @@ export async function renderModel3d({ id, file, params, width, height, time = 0,
 	scene.add(posed);
 	const camera = modelCamera(state, width / height);
 	scene.add(new THREE.AmbientLight(0xffffff, 0.5));
-	const light = new THREE.DirectionalLight(0xffffff, state.intensity);
-	light.position.set(...state.light);
-	scene.add(light);
+	const ground = addStageLight({ scene, root: posed, state, box: standingBox(model.rest, model.fileNode.node) });
+	const background = state.background.mode;
 	try {
-		renderer.render(scene, camera);
-		checkModelContext(renderer);
+		if (background === "sky") drawSky(gl, camera, state);
+		// Over the sky, without clearing it.
+		gl.autoClear = background !== "sky";
+		gl.render(scene, camera);
+		gl.autoClear = true;
+		if (state.shading === "toon") {
+			// The outline goes round the model alone: the ground is not drawn again, nor its shadow worked out.
+			const shadowUpdate = gl.shadowMap.autoUpdate;
+			if (ground) ground.visible = false;
+			gl.shadowMap.autoUpdate = false;
+			try {
+				drawOutlines({ renderer: gl, scene, camera, root: posed, width: state.toon.outline * pixelScale, color: state.toon.outlineColor, size: [width, height] });
+			} finally {
+				gl.shadowMap.autoUpdate = shadowUpdate;
+				if (ground) ground.visible = true;
+			}
+		}
+		checkModelContext(gl);
 		const canvas = new OffscreenCanvas(width, height);
 		const ctx = canvas.getContext("2d");
 		if (!ctx) throw new Error("Could not create model canvas");
-		ctx.drawImage(renderer.domElement, 0, 0);
-		checkModelContext(renderer);
-		const picture = softenEdges(canvas, (state.softEdge / 2) * pixelScale);
+		fillBackground(ctx, state, width, height);
+		ctx.drawImage(gl.domElement, 0, 0);
+		checkModelContext(gl);
+		// Behind a background the picture has no edge to soften.
+		const picture = background === "none" ? softenEdges(canvas, (state.softEdge / 2) * pixelScale) : canvas;
 		// A model released while this render loaded it is not kept: its picture would outlive it.
 		if (models.get(id)?.model === model) {
 			frames.delete(key);
@@ -325,6 +418,8 @@ export async function renderModel3d({ id, file, params, width, height, time = 0,
 		}
 		return picture;
 	} finally {
+		gl.autoClear = true;
+		removeStage(scene);
 		scene.remove(posed);
 	}
 }

@@ -1,6 +1,7 @@
 "use client";
 
-import { useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { create } from "zustand";
 import { Check, ChevronDown, CopyPlus, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -26,6 +27,24 @@ import { canDeleteScene } from "@/timeline/scenes";
 import type { TScene } from "@/timeline/types";
 import { dimensionToAspectRatio } from "@/utils/geometry";
 import { cn } from "@/utils/ui";
+
+/**
+ * Whether the frame menu beside the project name is open: empty Properties opens it with Change frame (#1737).
+ * `returnTo`: where focus goes when it closes, for a menu opened from somewhere else than its own button.
+ */
+export const useMixMenu = create<{ open: boolean; returnTo: HTMLElement | null }>(() => ({ open: false, returnTo: null }));
+
+/**
+ * The menu's close: opened by Change frame, focus goes back there, not to the header. On a phone that
+ * button is in the Properties sheet, which focus outside it would close.
+ */
+export function returnMixMenuFocus(event: Event): void {
+	const { returnTo } = useMixMenu.getState();
+	if (!returnTo) return;
+	event.preventDefault();
+	useMixMenu.setState({ returnTo: null });
+	if (returnTo.isConnected) returnTo.focus();
+}
 
 /** "16:9", or the size itself when the ratio has no short form (1279 × 720). */
 export function aspectLabel(canvas: TCanvasSize): string {
@@ -68,7 +87,11 @@ export function MixSwitcher() {
 	const open = useEditor((e) => e.project.getActiveMix());
 	const projectCanvas = useEditor((e) => e.project.getActiveOrNull()?.settings.canvasSize ?? null);
 	const mixes = useMemo(() => getUserScenes({ scenes }), [scenes]);
-	const [menuOpen, setMenuOpen] = useState(false);
+	const menuOpen = useMixMenu((state) => state.open);
+	// Opened from its own button, it gives focus back to that button.
+	const setMenuOpen = (open: boolean) => useMixMenu.setState(open ? { open, returnTo: null } : { open });
+	// Closed with the editor: the next one starts with it shut.
+	useEffect(() => () => useMixMenu.setState({ open: false, returnTo: null }), []);
 	const activeSceneId = useEditor((e) => e.scenes.getActiveSceneOrNull()?.id ?? null);
 	const [renaming, setRenaming] = useState<string | null>(null);
 	// The first of Enter, Escape or leaving the field ends a rename; the others do nothing.
@@ -161,6 +184,7 @@ export function MixSwitcher() {
 					align="start"
 					className="flex max-h-(--radix-popover-content-available-height) w-80 max-w-[calc(100vw-1rem)] flex-col overflow-y-auto p-0"
 					data-mix-menu
+					onCloseAutoFocus={returnMixMenuFocus}
 					// Escape while renaming leaves the name as it was and keeps the menu open.
 					onEscapeKeyDown={(event) => {
 						if (renaming === null) return;

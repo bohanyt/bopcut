@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import { BoxGeometry, Group, Mesh, MeshBasicMaterial, Quaternion } from "three";
 import { canvasToNdc, ndcToCanvas, poseGesturePatch, type PoseSession } from "@/preview/pose-gesture";
 import { partPivot, pickPart, screenTurn, turnedPartRotation } from "./pose";
-import { poseModel, prepareModel } from "./render";
+import { modelCamera, poseModel, prepareModel } from "./render";
 import { model3dState } from "./state";
 import { loadModelTools } from "./graphics";
 import { mediaTime } from "@/wasm";
@@ -54,6 +54,24 @@ describe("posing parts", () => {
 		}
 		// Unturned, a counterclockwise screen turn is the arm's own Z.
 		close(turnedPartRotation({ model: robot(), state: model3dState({}), time: 0, part: "ArmL", turn: screenTurn(Math.PI / 2) })!, [0, 0, 90], 1);
+	});
+
+	test("with the camera moved, a turn on screen is still a turn in the picture", () => {
+		const params: ParamValues = { cameraOrbit: 90, cameraElevation: 20, cameraRoll: 10 };
+		const model = robot();
+		const state = model3dState(params);
+		const turn = screenTurn(Math.PI / 3);
+		poseModel(model, state, 0).updateMatrixWorld(true);
+		const before = model.parts.get("ArmL")!.node.getWorldQuaternion(new Quaternion());
+		const channels = turnedPartRotation({ model, state, time: 0, part: "ArmL", turn })!;
+		poseModel(model, model3dState({ ...params, "part.ArmL.rotationX": channels[0], "part.ArmL.rotationY": channels[1], "part.ArmL.rotationZ": channels[2] }), 0).updateMatrixWorld(true);
+		const after = model.parts.get("ArmL")!.node.getWorldQuaternion(new Quaternion());
+		// The camera's turn C carries the screen's turn into the scene: C × turn × C⁻¹.
+		const view = modelCamera(state, 1).quaternion;
+		const expected = view.clone().multiply(turn).multiply(view.clone().invert()).multiply(before);
+		expect(Math.abs(after.dot(expected))).toBeCloseTo(1, 4);
+		// Seen from the right side, a counterclockwise screen turn is about the scene's x axis: the arm's own X.
+		close(turnedPartRotation({ model: robot(), state: model3dState({ cameraOrbit: 90 }), time: 0, part: "ArmL", turn: screenTurn(Math.PI / 2) })!, [90, 0, 0], 1);
 	});
 
 	test("canvas and picture points map both ways, through the clip's rotation", () => {

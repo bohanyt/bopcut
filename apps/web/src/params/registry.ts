@@ -14,6 +14,11 @@ import { DEFAULTS, DEFAULT_TEXT_CONTENT } from "@/timeline/defaults";
 import { textStyleParams } from "@/text/style";
 import { VOLUME_DB_MAX, VOLUME_DB_MIN } from "@/timeline/audio-constants";
 import { parsePartKey, partParamDefinition } from "@/model3d/parts";
+import { eqParamDefinition } from "@/media/audio-eq";
+import { compParamDefinition } from "@/media/audio-compressor";
+import { dynamicsParamDefinition } from "@/media/audio-dynamics";
+import { satParamDefinition } from "@/media/audio-saturation";
+import { audioChainParamDefinition } from "@/media/audio-chain";
 import {
 	CORNER_RADIUS_MAX,
 	CORNER_RADIUS_MIN,
@@ -235,6 +240,24 @@ export const model3dParams: ElementParamDefinition[] = [
 			{ value: "still", labelKey: "params.modelAnimationStill" },
 		],
 	},
+	// Which of the file's animations, and how it plays (see model3d/animation-time). The name is picked
+	// from the file's own in the 3D tab's Animation section.
+	{ key: "modelAnimationName", labelKey: "params.modelAnimationName", type: "text", default: "", keyframable: false },
+	{
+		key: "modelAnimationLoop",
+		labelKey: "params.modelAnimationLoop",
+		type: "select",
+		default: "once",
+		keyframable: false,
+		options: [
+			{ value: "once", labelKey: "params.modelAnimationLoopOnce" },
+			{ value: "loop", labelKey: "params.modelAnimationLoopLoop" },
+			{ value: "pingpong", labelKey: "params.modelAnimationLoopPingpong" },
+		],
+		dependencies: [{ param: "modelAnimation", equals: "play" }],
+	},
+	{ key: "modelAnimationSpeed", labelKey: "params.modelAnimationSpeed", type: "number", default: 1, min: 0, max: 10, step: 0.05, keyframable: false, slider: { max: 3, detent: 1 }, dependencies: [{ param: "modelAnimation", equals: "play" }] },
+	{ key: "modelAnimationStart", labelKey: "params.modelAnimationStart", type: "number", default: 0, min: 0, max: 3600, step: 0.01, keyframable: false, slider: { max: 10 } },
 	{
 		key: "modelTexture",
 		labelKey: "params.modelTexture",
@@ -255,6 +278,7 @@ export const model3dParams: ElementParamDefinition[] = [
 		options: [
 			{ value: "file", labelKey: "params.modelShadingFile" },
 			{ value: "flat", labelKey: "params.modelShadingFlat" },
+			{ value: "toon", labelKey: "params.modelShadingToon" },
 		],
 	},
 	{ key: "flatAmbient", labelKey: "params.flatAmbient", type: "number", default: 0.5, min: 0, max: 2, step: 0.01, slider: {}, dependencies: [{ param: "modelShading", equals: "flat" }] },
@@ -262,6 +286,13 @@ export const model3dParams: ElementParamDefinition[] = [
 	{ key: "flatGain", labelKey: "params.flatGain", type: "number", default: 1.06, min: 0, max: 3, step: 0.01, slider: {}, dependencies: [{ param: "modelShading", equals: "flat" }] },
 	{ key: "flatTint", labelKey: "params.flatTint", type: "color", default: "#1a0f42", dependencies: [{ param: "modelShading", equals: "flat" }] },
 	{ key: "flatTintAmount", labelKey: "params.flatTintAmount", type: "number", default: 0.55, min: 0, max: 2, step: 0.01, slider: {}, dependencies: [{ param: "modelShading", equals: "flat" }] },
+	// Toon light (cel shading): bands of light, a shade color in the darkest, a highlight and an outline.
+	{ key: "toonSteps", labelKey: "params.toonSteps", type: "number", default: 3, min: 2, max: 5, step: 1, keyframable: false, slider: {}, dependencies: [{ param: "modelShading", equals: "toon" }] },
+	{ key: "toonSoftness", labelKey: "params.toonSoftness", type: "number", default: 0.1, min: 0, max: 1, step: 0.01, slider: {}, dependencies: [{ param: "modelShading", equals: "toon" }] },
+	{ key: "toonShade", labelKey: "params.toonShade", type: "color", default: "#7d82c4", dependencies: [{ param: "modelShading", equals: "toon" }] },
+	{ key: "toonHighlight", labelKey: "params.toonHighlight", type: "number", default: 0, min: 0, max: 1, step: 0.01, slider: {}, dependencies: [{ param: "modelShading", equals: "toon" }] },
+	{ key: "toonOutline", labelKey: "params.toonOutline", type: "number", default: 3, min: 0, max: 40, step: 0.1, slider: { max: 12 }, dependencies: [{ param: "modelShading", equals: "toon" }] },
+	{ key: "toonOutlineColor", labelKey: "params.toonOutlineColor", type: "color", default: "#1f1a2e", dependencies: [{ param: "modelShading", equals: "toon" }] },
 	{ key: "modelSoftEdge", labelKey: "params.modelSoftEdge", type: "number", default: 0, min: 0, max: 60, step: 0.1, slider: { max: 20 } },
 	{ key: "rotationX", labelKey: "params.rotationX", type: "number", default: 0, min: -3600, max: 3600, step: 1, slider: { min: -180, max: 180, detent: 0 } },
 	{ key: "rotationY", labelKey: "params.rotationY", type: "number", default: 0, min: -3600, max: 3600, step: 1, slider: { min: -180, max: 180, detent: 0 } },
@@ -269,10 +300,51 @@ export const model3dParams: ElementParamDefinition[] = [
 	{ key: "modelScale", labelKey: "params.modelScale", type: "number", default: 1, min: 0.01, max: 10, step: 0.01, slider: { min: 0.1, max: 5, detent: 1, curve: "quadratic" } },
 	{ key: "cameraDistance", labelKey: "params.cameraDistance", type: "number", default: 3.5, min: 0.1, max: 50, step: 0.1, slider: { max: 20, curve: "quadratic" } },
 	{ key: "cameraFov", labelKey: "params.cameraFov", type: "number", default: 45, min: 5, max: 150, step: 1, slider: { min: 15, max: 120, detent: 45 } },
+	// The camera goes around the point it looks at (orbit), above it (elevation) and turns about its view (roll).
+	{ key: "cameraOrbit", labelKey: "params.cameraOrbit", type: "number", default: 0, min: -3600, max: 3600, step: 1, slider: { min: -180, max: 180, detent: 0 } },
+	{ key: "cameraElevation", labelKey: "params.cameraElevation", type: "number", default: 0, min: -89, max: 89, step: 1, slider: { detent: 0 } },
+	{ key: "cameraRoll", labelKey: "params.cameraRoll", type: "number", default: 0, min: -3600, max: 3600, step: 1, slider: { min: -180, max: 180, detent: 0 } },
+	{ key: "cameraTargetX", labelKey: "params.cameraTargetX", type: "number", default: 0, min: -1000, max: 1000, step: 0.01, slider: { min: -10, max: 10, detent: 0 } },
+	{ key: "cameraTargetY", labelKey: "params.cameraTargetY", type: "number", default: 0, min: -1000, max: 1000, step: 0.01, slider: { min: -10, max: 10, detent: 0 } },
+	{ key: "cameraTargetZ", labelKey: "params.cameraTargetZ", type: "number", default: 0, min: -1000, max: 1000, step: 0.01, slider: { min: -10, max: 10, detent: 0 } },
 	{ key: "lightIntensity", labelKey: "params.lightIntensity", type: "number", default: 2, min: 0, max: 10, step: 0.1, slider: { detent: 2 } },
 	{ key: "lightX", labelKey: "params.lightX", type: "number", default: 3, min: -20, max: 20, step: 0.1, slider: { min: -10, max: 10, detent: 0 } },
 	{ key: "lightY", labelKey: "params.lightY", type: "number", default: 4, min: -20, max: 20, step: 0.1, slider: { min: -10, max: 10, detent: 0 } },
 	{ key: "lightZ", labelKey: "params.lightZ", type: "number", default: 5, min: -20, max: 20, step: 0.1, slider: { min: -10, max: 10, detent: 0 } },
+	// The light's shadow on a ground under the model (and on the model itself), and what is drawn behind it.
+	{
+		key: "modelShadow",
+		labelKey: "params.modelShadow",
+		type: "select",
+		default: "off",
+		keyframable: false,
+		options: [
+			{ value: "off", labelKey: "params.modelShadowOff" },
+			{ value: "ground", labelKey: "params.modelShadowGround" },
+			{ value: "all", labelKey: "params.modelShadowAll" },
+		],
+	},
+	{ key: "modelShadowOpacity", labelKey: "params.modelShadowOpacity", type: "number", default: 0.45, min: 0, max: 1, step: 0.01, slider: {}, dependencies: [{ param: "modelShadow", notEquals: "off" }] },
+	{ key: "modelShadowSoftness", labelKey: "params.modelShadowSoftness", type: "number", default: 2, min: 0, max: 20, step: 0.1, slider: { max: 10 }, dependencies: [{ param: "modelShadow", notEquals: "off" }] },
+	{ key: "modelShadowColor", labelKey: "params.modelShadowColor", type: "color", default: "#000000", dependencies: [{ param: "modelShadow", notEquals: "off" }] },
+	{ key: "modelGround", labelKey: "params.modelGround", type: "number", default: 0, min: -1000, max: 1000, step: 0.01, slider: { min: -2, max: 2, detent: 0 }, dependencies: [{ param: "modelShadow", notEquals: "off" }] },
+	{
+		key: "modelBackground",
+		labelKey: "params.modelBackground",
+		type: "select",
+		default: "none",
+		keyframable: false,
+		options: [
+			{ value: "none", labelKey: "params.modelBackgroundNone" },
+			{ value: "color", labelKey: "params.modelBackgroundColorMode" },
+			{ value: "gradient", labelKey: "params.modelBackgroundGradient" },
+			{ value: "sky", labelKey: "params.modelBackgroundSky" },
+		],
+	},
+	{ key: "modelBackgroundColor", labelKey: "params.modelBackgroundColor", type: "color", default: "#8ec5ff", dependencies: [{ param: "modelBackground", notEquals: "none" }, { param: "modelBackground", notEquals: "sky" }] },
+	{ key: "modelBackgroundBottom", labelKey: "params.modelBackgroundBottom", type: "color", default: "#f2f6fb", dependencies: [{ param: "modelBackground", equals: "gradient" }] },
+	{ key: "skyClouds", labelKey: "params.skyClouds", type: "number", default: 0.3, min: 0, max: 1, step: 0.01, slider: {}, dependencies: [{ param: "modelBackground", equals: "sky" }] },
+	{ key: "skyHaze", labelKey: "params.skyHaze", type: "number", default: 0, min: 0, max: 1, step: 0.01, slider: {}, dependencies: [{ param: "modelBackground", equals: "sky" }] },
 ];
 
 const audioElementParams: ElementParamDefinition[] = [
@@ -480,6 +552,15 @@ const textElementParams: ElementParamDefinition[] = [
 		slider: {},
 	},
 	{
+		// A cursor after the last letter typed, while the text is typed or deleted (the param above or the
+		// typewriter animation preset).
+		key: "typewriterCaret",
+		labelKey: "params.typewriterCaret",
+		type: "boolean",
+		default: false,
+		keyframable: false,
+	},
+	{
 		key: "background.enabled",
 		labelKey: "params.backgroundEnabled",
 		type: "boolean",
@@ -638,6 +719,12 @@ export function getElementParam({
 }): ElementParamDefinition | null {
 	const found = getElementParams({ element }).find((param) => param.key === key);
 	if (found) return found;
+	// The equalizer, compressor and effect chain of a clip with sound (media/audio-eq,
+	// media/audio-compressor, media/audio-chain): stored only once set, shown by the Audio effects tab.
+	if (element.type === "audio" || element.type === "video") {
+		const sound = eqParamDefinition(key) ?? compParamDefinition(key) ?? satParamDefinition(key) ?? dynamicsParamDefinition(key) ?? audioChainParamDefinition(key);
+		if (sound) return sound;
+	}
 	// A part of a 3D model (shown by an image clip): `part.<node>.<channel>`.
 	const part = element.type === "image" ? parsePartKey(key) : null;
 	return part ? partParamDefinition(part.name, part.channel) : null;

@@ -13,6 +13,7 @@ import type { ResizeSide } from "@/timeline/group-resize";
 import type { SnapPoint } from "@/timeline/snapping";
 import type { ElementRef } from "@/timeline";
 import { showMainStartHint } from "@/timeline/main-start";
+import { closeMainStartGap } from "@/timeline/close-gaps";
 import { buildWaveformSourceKey } from "@/media/waveform-summary";
 import { audioTrackOf } from "@/media/audio-track";
 import { waveformCache } from "@/services/waveform-cache/service";
@@ -58,7 +59,7 @@ export function useTimelineResize({
 		previewElements: (updates) => editor.timeline.previewElementUpdates({ updates }),
 		commitElements: (updates) => editor.timeline.updateElements({ updates }),
 		// With Ripple editing the clips after it follow, so no gap opens and nothing needs saying.
-		onHeldAtMainStart: () => { if (!editor.command.isRippleEnabled) showMainStartHint("trim"); },
+		onHeldAtMainStart: () => { if (!editor.command.isRippleEnabled) showMainStartHint("trim", () => closeMainStartGap(editor)); },
 		onSnapPointChange,
 		getWords: (ref) => {
 			const mediaId = (findElement(ref) as { mediaId?: unknown } | undefined)?.mediaId;

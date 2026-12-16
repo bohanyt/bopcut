@@ -2,12 +2,13 @@
 
 // The transition into a clip, picked at its cut on the timeline: a click on a transition's block, or on the
 // ⇄ button at a cut without one, opens this beside it. The same choices as the clip's "Transition in" menu,
-// as tiles that play the handover, with a length slider and a way to give every cut on the track the same.
-import { memo, type ReactElement, useEffect, useMemo, useRef, useState } from "react";
+// as tiles that play the handover (simple kinds, then stylised ones), and below them, kept in view, the
+// length, the easing, a stylised kind's settings and a way to give every cut on the track the same.
+import { memo, type ReactElement, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Exchange01Icon } from "@hugeicons/core-free-icons";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Slider } from "@/components/ui/slider";
 import { Button } from "@/components/ui/button";
 import { TracksSnapshotCommand } from "@/commands/timeline/tracks-snapshot";
@@ -17,7 +18,10 @@ import type { TransitionType } from "@/agent/clip-transition";
 import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
 import type { TimelineElement, TimelineTrack } from "@/timeline";
-import { isTransitionPart, MAX_TRANSITION_SECONDS, type TransitionCurve } from "@/timeline/transition-link";
+import { isTransitionPart, MAX_TRANSITION_SECONDS, type TransitionCurve, type TransitionExtras } from "@/timeline/transition-link";
+import { isContinuationType, isMixType, MIX_SETTINGS, mixShaderParams, type MixSetting, type MixType, readMixSettings } from "@/timeline/transition-types";
+import { rendererDevice } from "@/services/renderer/renderer-device";
+import type { StaticMessageKey } from "@/i18n/translate";
 import { getTimelinePixelsPerSecond } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { cn } from "@/utils/ui";
@@ -25,12 +29,16 @@ import { TIMELINE_LAYERS } from "./layers";
 import {
 	canHaveTransition,
 	type ClipLane,
+	SIMPLE_TRANSITION_GROUPS,
+	STYLISED_TRANSITIONS,
 	TRANSITION_EASINGS,
 	TRANSITION_MENU_GROUPS,
 	useTransitionChoices,
+	useTransitionPickerRequest,
 } from "./transition-menu";
 
 const KINDS = TRANSITION_MENU_GROUPS.flat();
+const SIMPLE_KINDS = SIMPLE_TRANSITION_GROUPS.flat();
 /** The slider's longest (seconds) and its step, about a tenth of a second on whole frames. */
 const SLIDER_MAX = 2;
 const SLIDER_STEP = 0.1;
@@ -63,6 +71,16 @@ const HANDOVERS: Record<TransitionType | "none", { a?: string; b?: string; fx?: 
 	"zoom-in": { a: frames("transform: scale(1); opacity: 1;", "transform: scale(1.6); opacity: 0;") },
 	"zoom-out": { a: frames("transform: scale(1); opacity: 1;", "transform: scale(0.5); opacity: 0;") },
 	spin: { a: frames("transform: rotate(0) scale(1); opacity: 1;", "transform: rotate(180deg) scale(0.4); opacity: 0;") },
+	// The stylised kinds as CSS can draw them (the compositor draws the real ones).
+	wipe: { a: frames("clip-path: inset(0 0 0 0);", "clip-path: inset(0 100% 0 0);") },
+	circle: { b: frames("clip-path: circle(0% at 50% 50%);", "clip-path: circle(75% at 50% 50%);") },
+	"cross-zoom": {
+		a: frames("transform: scale(1); filter: blur(0); opacity: 1;", "transform: scale(1.5); filter: blur(4px); opacity: 0;"),
+		b: frames("transform: scale(1.5); filter: blur(4px);", "transform: scale(1); filter: blur(0);"),
+	},
+	glitch: {
+		a: "0%, 30% { opacity: 1; transform: translateX(0); } 38% { opacity: 1; transform: translateX(-8%); } 44% { opacity: 0.7; transform: translateX(6%); } 50% { opacity: 0.4; transform: translateX(-4%); } 57% { opacity: 0.15; transform: translateX(3%); } 65%, 100% { opacity: 0; transform: translateX(0); }",
+	},
 };
 
 /**
@@ -78,6 +96,8 @@ const TILE_CSS = [
 	".tx-fx { opacity: 0; }",
 	'[data-tx="flash"] .tx-fx { background: #fff; }',
 	'[data-tx="dip"] .tx-fx { background: #000; }',
+	// The circle opens the clip after the cut over the clip before.
+	'[data-tx="circle"] .tx-b { z-index: 1; }',
 	...Object.entries(HANDOVERS).flatMap(([kind, layers]) => (["a", "b", "fx"] as const).flatMap((layer) => {
 		const keyframes = layers[layer];
 		if (!keyframes) return [];
@@ -92,20 +112,88 @@ const TILE_CSS = [
 	})),
 ].join("\n");
 
-/** A kind as a tile that shows its handover (TILE_CSS). */
-function KindTile({ kind, label, pressed, disabled, onClick }: {
+/**
+ * A stylised kind's tile drawn by its own shader (services/renderer/transition-tiles.ts): a still at the
+ * middle of the handover and, while `playing`, the handover at most 30 times a second. Until it draws
+ * (no GPU yet), the CSS stand-in under it shows.
+ */
+function ShaderStage({ kind, params, playing }: { kind: MixType; params: number[]; playing: boolean }) {
+	const canvas = useRef<HTMLCanvasElement>(null);
+	const [drawn, setDrawn] = useState(false);
+	const ready = useSyncExternalStore(rendererDevice.subscribe, () => rendererDevice.status.state === "ready", () => false);
+	const paramsKey = params.join(",");
+	useEffect(() => {
+		if (!ready) return;
+		let stopped = false;
+		let request = 0;
+		const shown = paramsKey === "" ? [] : paramsKey.split(",").map(Number);
+		import("@/services/renderer/transition-tiles").then(({ drawTransitionTile, tileProgress, TILE_REST_MS }) => {
+			const draw = (elapsed: number) => !!canvas.current && drawTransitionTile({ target: canvas.current, kind, progress: tileProgress(elapsed), params: shown });
+			if (stopped) return;
+			if (!playing) {
+				setDrawn(draw(TILE_REST_MS));
+				return;
+			}
+			const start = performance.now() - TILE_REST_MS;
+			let last = -Infinity;
+			const tick = (now: number) => {
+				if (stopped) return;
+				if (now - last >= 1000 / 30 - 1) {
+					last = now;
+					const ok = draw(now - start);
+					setDrawn(ok);
+					if (!ok) return;
+				}
+				request = requestAnimationFrame(tick);
+			};
+			request = requestAnimationFrame(tick);
+		}, () => setDrawn(false));
+		return () => {
+			stopped = true;
+			cancelAnimationFrame(request);
+		};
+	}, [ready, kind, paramsKey, playing]);
+	return <canvas ref={canvas} aria-hidden className={cn("z-[2] size-full", !drawn && "invisible")} data-transition-shader-tile={drawn ? "drawn" : "waiting"} />;
+}
+
+/** Whether tiles may play: not when the person asked for less motion. */
+const motionAllowed = () => typeof window === "undefined" || !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
+/** Focus from the keyboard (a click's focus does not play the tile). */
+function focusVisible(element: Element): boolean {
+	try {
+		return element.matches(":focus-visible");
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * A kind as a tile that shows its handover (TILE_CSS; a stylised kind's by its shader when the GPU is
+ * ready, with `params`). It plays while a mouse is over it or it has keyboard focus; a finger gets the still.
+ */
+function KindTile({ kind, label, pressed, disabled, params, onClick }: {
 	kind: TransitionType | "none";
 	label: string;
 	pressed: boolean;
 	disabled?: boolean;
+	/** A stylised kind's shader params (its settings, or its defaults). */
+	params?: number[];
 	onClick: () => void;
 }) {
+	const [hovered, setHovered] = useState(false);
+	const [focused, setFocused] = useState(false);
+	const playing = (hovered || focused) && !disabled && motionAllowed();
 	return (
 		<button
 			type="button"
 			aria-pressed={pressed}
 			disabled={disabled}
 			onClick={onClick}
+			onPointerEnter={(event) => setHovered(event.pointerType !== "touch")}
+			onPointerLeave={() => setHovered(false)}
+			onFocus={(event) => setFocused(focusVisible(event.currentTarget))}
+			onBlur={() => setFocused(false)}
 			data-transition-kind={kind}
 			className={cn(
 				"tx-tile focus-visible:ring-ring flex min-w-0 flex-col gap-1 rounded-md border p-1 text-xs outline-none focus-visible:ring-1 disabled:cursor-not-allowed disabled:opacity-40",
@@ -116,6 +204,7 @@ function KindTile({ kind, label, pressed, disabled, onClick }: {
 				<span className="tx-b" />
 				<span className="tx-a" />
 				<span className="tx-fx" />
+				{isMixType(kind) && params && <ShaderStage kind={kind} params={params} playing={playing} />}
 			</span>
 			<span className="truncate px-0.5">{label}</span>
 		</button>
@@ -126,7 +215,7 @@ function KindTile({ kind, label, pressed, disabled, onClick }: {
  * The transition `type` (length in seconds, easing) into every clip at a cut on `trackId`, replacing one a
  * clip had: one Undo step. Clips the op refuses (no footage to continue, can't blur) keep what they had.
  */
-export async function applyTransitionAtEveryCut({ editor, t, trackId, clipId, type, label, duration, easing }: {
+export async function applyTransitionAtEveryCut({ editor, t, trackId, clipId, type, label, duration, easing, params, color }: TransitionExtras & {
 	editor: EditorCore;
 	t: ReturnType<typeof useI18n>["t"];
 	trackId: string;
@@ -161,7 +250,7 @@ export async function applyTransitionAtEveryCut({ editor, t, trackId, clipId, ty
 			locked += lockedParts;
 			continue;
 		}
-		const result = setClipTransition({ scenes, sceneId: open.id, elementId: clip.id, type, duration, easing, canvas, fps });
+		const result = setClipTransition({ scenes, sceneId: open.id, elementId: clip.id, type, duration, easing, params, color, canvas, fps });
 		if ("error" in result) {
 			skipped += 1;
 			continue;
@@ -209,6 +298,56 @@ function Choice({ pressed, disabled, onClick, children, ...rest }: {
 	);
 }
 
+/** A range setting of a stylised kind: applied when the thumb is let go, or a key released (one Undo step). */
+function SettingSlider({ setting, label, value, onCommit }: {
+	setting: Extract<MixSetting, { kind: "range" }>;
+	label: string;
+	value: number;
+	onCommit: (value: number) => void;
+}) {
+	const [sliding, setSliding] = useState<number | null>(null);
+	const byKeyboard = useRef(false);
+	const pending = useRef<number | null>(null);
+	const commit = (next: number) => {
+		pending.current = null;
+		setSliding(null);
+		if (next !== value) onCommit(next);
+	};
+	const flush = () => {
+		if (pending.current !== null) commit(pending.current);
+	};
+	const shown = sliding ?? value;
+	return (
+		<div className="flex items-center gap-2">
+			<span className="text-muted-foreground w-24 shrink-0 truncate text-xs">{label}</span>
+			<Slider
+				min={setting.min}
+				max={setting.max}
+				step={1}
+				value={[shown]}
+				onValueChange={([next]) => setSliding(Math.round(next))}
+				onPointerDown={() => {
+					byKeyboard.current = false;
+				}}
+				onKeyDown={() => {
+					byKeyboard.current = true;
+				}}
+				onValueCommit={([next]) => {
+					if (byKeyboard.current) pending.current = Math.round(next);
+					else commit(Math.round(next));
+				}}
+				onKeyUp={flush}
+				onBlur={flush}
+				aria-label={label}
+				valueText={String(shown)}
+				data-transition-setting={setting.key}
+				className="pointer-coarse:py-2"
+			/>
+			<span className="w-8 shrink-0 text-right text-xs tabular-nums">{shown}</span>
+		</div>
+	);
+}
+
 function PickerBody({ element, track }: { element: TimelineElement; track: ClipLane }) {
 	const { t } = useI18n();
 	const editor = useEditor();
@@ -224,7 +363,7 @@ function PickerBody({ element, track }: { element: TimelineElement; track: ClipL
 		void import("@/agent/clip-transition");
 	}, []);
 	if (!choices) return null;
-	const { current, next, shownEasing, hasClipBefore, isOff, pickType, pickDuration, pickEasing } = choices;
+	const { current, next, extras, shownEasing, hasClipBefore, noFootage, tooShort, limitOf, isOff, pickType, pickDuration, pickEasing, pickSetting } = choices;
 	// The op keeps whole frames: the slider moves on them too, so what it shows is what is applied.
 	const frame = fps ? fps.denominator / fps.numerator : 1 / 30;
 	const step = Math.max(1, Math.round(SLIDER_STEP / frame)) * frame;
@@ -238,67 +377,123 @@ function PickerBody({ element, track }: { element: TimelineElement; track: ClipL
 		if (pending.current !== null) commit(pending.current);
 	};
 	const seconds = Math.round((sliding ?? next.duration) * 100) / 100;
+	// The transition the clip has stops at what fits here: the clip's length, or the footage the clip before has left.
+	const limit = current === "none" ? null : limitOf(current);
+	const sliderMax = Math.max(step, Math.min(Math.max(SLIDER_MAX, Math.min(MAX_TRANSITION_SECONDS, next.duration)), limit || Infinity));
+	// Shorter than the clip itself allows: the footage is what stops it (said under the slider).
+	const footageLimit = current !== "none" && isContinuationType(current) && limit && limit < (limitOf("flash") ?? Infinity) ? limit : null;
+	// Why some kinds are off: a disabled button shows no tooltip.
+	const offReason = tooShort ? "transitionMenu.tooShort" : !hasClipBefore ? "transitionMenu.needsClipBefore" : noFootage ? "transitionMenu.noFootage" : null;
 	const kindLabel = (type: TransitionType) => t(KINDS.find((kind) => kind.type === type)?.labelKey ?? "transitionMenu.none");
+	// A stylised tile shows the kind as it would be picked: the clip's own settings for the kind it has.
+	const shaderParams = (type: TransitionType) =>
+		isMixType(type) ? mixShaderParams(type, type === current && extras.params ? extras.params : readMixSettings(type, undefined)) : undefined;
+	const tiles = (kinds: Array<{ type: TransitionType; labelKey: StaticMessageKey }>) =>
+		kinds.map(({ type, labelKey }) => (
+			<KindTile
+				key={type}
+				kind={type}
+				label={t(labelKey)}
+				pressed={current === type}
+				disabled={isOff(type)}
+				params={shaderParams(type)}
+				onClick={() => void pickType(type)}
+			/>
+		));
+	const settings = isMixType(current) ? MIX_SETTINGS[current] : [];
 	return (
-		<div className="flex max-h-[min(80dvh,34rem)] w-96 max-w-[calc(100vw-1rem)] flex-col gap-3 overflow-y-auto p-3" data-transition-picker={element.id}>
+		<div className="flex max-h-[min(80dvh,34rem)] w-96 max-w-[calc(100vw-1rem)] flex-col" data-transition-picker={element.id}>
 			<style href="transition-tiles" precedence="default">{TILE_CSS}</style>
-			<p className="text-sm font-medium">{t("transitionMenu.title")}</p>
-			<div role="group" aria-label={t("transitionMenu.title")} className="grid grid-cols-4 gap-1.5">
-				<KindTile kind="none" label={t("transitionMenu.none")} pressed={current === "none"} onClick={() => void pickType("none")} />
-				{KINDS.map(({ type, labelKey }) => (
-					<KindTile key={type} kind={type} label={t(labelKey)} pressed={current === type} disabled={isOff(type)} onClick={() => void pickType(type)} />
-				))}
-			</div>
-			{/* Why the kinds that continue the clip before are off: a disabled button shows no tooltip. */}
-			{!hasClipBefore && <p className="text-muted-foreground text-xs">{t("transitionMenu.needsClipBefore")}</p>}
-			<div className="flex flex-col gap-1.5">
-				<p className="text-muted-foreground text-xs">{t(current === "none" ? "transitionMenu.lengthNext" : "transitionMenu.length")}</p>
-				<div className="flex items-center gap-2">
-					<Slider
-						min={step}
-						max={Math.max(SLIDER_MAX, Math.min(MAX_TRANSITION_SECONDS, next.duration))}
-						step={step}
-						value={[sliding ?? next.duration]}
-						onValueChange={([value]) => setSliding(snap(value))}
-						onPointerDown={() => {
-							byKeyboard.current = false;
-						}}
-						onKeyDown={() => {
-							byKeyboard.current = true;
-						}}
-						onValueCommit={([value]) => {
-							if (byKeyboard.current) pending.current = value;
-							else commit(value);
-						}}
-						onKeyUp={flush}
-						onBlur={flush}
-						aria-label={t("transitionMenu.length")}
-						valueText={t("transitionMenu.seconds", { seconds })}
-						data-transition-length-slider
-						className="pointer-coarse:py-2"
-					/>
-					<span className="w-12 shrink-0 text-right text-xs tabular-nums">{t("transitionMenu.seconds", { seconds })}</span>
+			<div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3">
+				<p className="text-sm font-medium">{t("transitionMenu.title")}</p>
+				<p className="text-muted-foreground text-xs" id={`${element.id}-simple`}>{t("transitionMenu.simple")}</p>
+				<div role="group" aria-labelledby={`${element.id}-simple`} className="grid grid-cols-4 gap-1.5">
+					<KindTile kind="none" label={t("transitionMenu.none")} pressed={current === "none"} onClick={() => void pickType("none")} />
+					{tiles(SIMPLE_KINDS)}
 				</div>
-				<div role="group" aria-label={t("transitionMenu.easing")} className="grid grid-cols-2 gap-1.5">
-					{TRANSITION_EASINGS.map(({ easing, labelKey }) => (
-						<Choice key={easing} pressed={shownEasing === easing} onClick={() => pickEasing(easing)} data-transition-easing={easing}>
-							{t(labelKey)}
-						</Choice>
-					))}
+				<p className="text-muted-foreground mt-1 text-xs" id={`${element.id}-stylised`}>{t("transitionMenu.stylised")}</p>
+				<div role="group" aria-labelledby={`${element.id}-stylised`} className="grid grid-cols-4 gap-1.5" data-transition-stylised>
+					{tiles(STYLISED_TRANSITIONS)}
 				</div>
+				{offReason && <p className="text-muted-foreground text-xs" data-transition-off-reason>{t(offReason)}</p>}
 			</div>
-			{current !== "none" && (
-				<Button
-					variant="outline"
-					size="sm"
-					data-transition-apply-all
-					onClick={() => void applyTransitionAtEveryCut({
-						editor, t, trackId: track.id, clipId: element.id, type: current, label: kindLabel(current), ...next,
-					})}
-				>
-					{t("transitionMenu.applyAll", { kind: kindLabel(current) })}
-				</Button>
-			)}
+			<div className="flex shrink-0 flex-col gap-3 border-t p-3" data-transition-picker-footer>
+				<div className="flex flex-col gap-1.5">
+					<p className="text-muted-foreground text-xs">{t(current === "none" ? "transitionMenu.lengthNext" : "transitionMenu.length")}</p>
+					<div className="flex items-center gap-2">
+						<Slider
+							min={step}
+							max={sliderMax}
+							step={step}
+							value={[sliding ?? next.duration]}
+							onValueChange={([value]) => setSliding(snap(value))}
+							onPointerDown={() => {
+								byKeyboard.current = false;
+							}}
+							onKeyDown={() => {
+								byKeyboard.current = true;
+							}}
+							onValueCommit={([value]) => {
+								if (byKeyboard.current) pending.current = value;
+								else commit(value);
+							}}
+							onKeyUp={flush}
+							onBlur={flush}
+							aria-label={t("transitionMenu.length")}
+							valueText={t("transitionMenu.seconds", { seconds })}
+							data-transition-length-slider
+							className="pointer-coarse:py-2"
+						/>
+						<span className="w-12 shrink-0 text-right text-xs tabular-nums">{t("transitionMenu.seconds", { seconds })}</span>
+					</div>
+					{footageLimit !== null && (
+						<p className="text-muted-foreground text-xs" data-transition-footage-limit>
+							{t("transitionMenu.footageLimit", { seconds: Math.round(footageLimit * 100) / 100 })}
+						</p>
+					)}
+					<div role="group" aria-label={t("transitionMenu.easing")} className="grid grid-cols-2 gap-1.5">
+						{TRANSITION_EASINGS.map(({ easing, labelKey }) => (
+							<Choice key={easing} pressed={shownEasing === easing} onClick={() => pickEasing(easing)} data-transition-easing={easing}>
+								{t(labelKey)}
+							</Choice>
+						))}
+					</div>
+				</div>
+				{settings.length > 0 && (
+					<div role="group" aria-label={t("transitionMenu.settings", { kind: kindLabel(current as TransitionType) })} className="flex flex-col gap-1.5" data-transition-settings>
+						{settings.map((setting) => {
+							const label = t(`transitionMenu.setting.${setting.key}` as StaticMessageKey);
+							const value = extras.params?.[setting.key] ?? setting.default;
+							return setting.kind === "range" ? (
+								<SettingSlider key={setting.key} setting={setting} label={label} value={Number(value)} onCommit={(next) => pickSetting(setting.key, next)} />
+							) : (
+								<div key={setting.key} className="flex items-center gap-2">
+									<span className="text-muted-foreground w-24 shrink-0 truncate text-xs">{label}</span>
+									<div role="group" aria-label={label} className="grid flex-1 gap-1" style={{ gridTemplateColumns: `repeat(${setting.values.length}, minmax(0, 1fr))` }}>
+										{setting.values.map((choice) => (
+											<Choice key={choice} pressed={value === choice} onClick={() => pickSetting(setting.key, choice)} data-transition-setting-value={`${setting.key}:${choice}`}>
+												{t(`transitionMenu.value.${choice}` as StaticMessageKey)}
+											</Choice>
+										))}
+									</div>
+								</div>
+							);
+						})}
+					</div>
+				)}
+				{current !== "none" && (
+					<Button
+						variant="outline"
+						size="sm"
+						data-transition-apply-all
+						onClick={() => void applyTransitionAtEveryCut({
+							editor, t, trackId: track.id, clipId: element.id, type: current, label: kindLabel(current), ...next, ...extras,
+						})}
+					>
+						{t("transitionMenu.applyAll", { kind: kindLabel(current) })}
+					</Button>
+				)}
+			</div>
 		</div>
 	);
 }
@@ -323,7 +518,6 @@ export function TransitionPickerPopover({ clipId, trackId, trigger, onOpenChange
 	trigger: ReactElement;
 	onOpenChange?: (open: boolean) => void;
 }) {
-	const { t } = useI18n();
 	const [open, setOpenState] = useState(false);
 	const setOpen = (next: boolean) => {
 		setOpenState(next);
@@ -337,7 +531,6 @@ export function TransitionPickerPopover({ clipId, trackId, trigger, onOpenChange
 	useEffect(() => () => {
 		if (last.current.open) last.current.onOpenChange?.(false);
 	}, []);
-	const stop = (event: React.SyntheticEvent) => event.stopPropagation();
 	return (
 		<Popover open={open} onOpenChange={setOpen}>
 			<PopoverTrigger
@@ -352,18 +545,56 @@ export function TransitionPickerPopover({ clipId, trackId, trigger, onOpenChange
 			>
 				{trigger}
 			</PopoverTrigger>
-			<PopoverContent
-				side="top"
-				align="center"
-				className="w-auto p-0"
-				data-transition-popover
-				aria-label={t("transitionMenu.title")}
-				onContextMenu={stop}
-				onMouseDown={stop}
-				onPointerDown={stop}
-			>
-				<TransitionPicker clipId={clipId} trackId={trackId} />
-			</PopoverContent>
+			<PickerPopoverContent clipId={clipId} trackId={trackId} />
+		</Popover>
+	);
+}
+
+/** The picker as a popover's content, above its anchor. */
+function PickerPopoverContent({ clipId, trackId }: { clipId: string; trackId: string }) {
+	const { t } = useI18n();
+	const stop = (event: React.SyntheticEvent) => event.stopPropagation();
+	return (
+		<PopoverContent
+			side="top"
+			align="center"
+			className="w-auto p-0"
+			data-transition-popover
+			aria-label={t("transitionMenu.title")}
+			onContextMenu={stop}
+			onMouseDown={stop}
+			onPointerDown={stop}
+		>
+			<TransitionPicker clipId={clipId} trackId={trackId} />
+		</PopoverContent>
+	);
+}
+
+/**
+ * The picker "More transitions…" in a clip's menu asked for, when that clip is on `track`: opened at the
+ * clip's start on the row, also for a clip with no cut or transition block to open it from.
+ */
+export function RequestedTransitionPicker({ track, zoomLevel }: { track: TimelineTrack; zoomLevel: number }) {
+	const clip = useTransitionPickerRequest((state) => (state.clip?.trackId === track.id ? state.clip : null));
+	const element = clip ? (track.elements as TimelineElement[]).find(({ id }) => id === clip.elementId) : undefined;
+	const gone = !!clip && !element;
+	// Its clip removed (undone, deleted): the request goes too.
+	useEffect(() => {
+		if (gone) useTransitionPickerRequest.setState({ clip: null });
+	}, [gone]);
+	if (!clip || !element) return null;
+	const left = (element.startTime / TICKS_PER_SECOND) * getTimelinePixelsPerSecond({ zoomLevel });
+	return (
+		<Popover
+			open
+			onOpenChange={(open) => {
+				if (!open) useTransitionPickerRequest.setState({ clip: null });
+			}}
+		>
+			<PopoverAnchor asChild>
+				<span aria-hidden data-transition-picker-anchor={clip.elementId} className="pointer-events-none absolute inset-y-0 w-px" style={{ left }} />
+			</PopoverAnchor>
+			<PickerPopoverContent clipId={clip.elementId} trackId={track.id} />
 		</Popover>
 	);
 }

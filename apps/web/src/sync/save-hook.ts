@@ -8,6 +8,8 @@ export type SyncSaveHook = {
 	saved(projectId: string, body: string): void;
 	/** The server no longer knows the save's base: the tab reloads the project's timeline. */
 	reload(projectId: string): void;
+	/** The tab is reading the project's stored timeline again: its saves wait (they would be based on a timeline the server no longer knows). */
+	reloading?(projectId: string): boolean;
 };
 
 let hook: SyncSaveHook | null = null;

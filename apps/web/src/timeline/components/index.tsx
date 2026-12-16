@@ -4,6 +4,7 @@ import { useI18n } from "@/i18n/provider";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
 	AiSearchIcon,
+	ArrowShrinkIcon,
 	Delete02Icon,
 	MagicWand05Icon,
 	MusicNote03Icon,
@@ -45,6 +46,8 @@ import { useBoxSelect } from "@/selection/hooks/use-box-select";
 import { SnapIndicator } from "./snap-indicator";
 import { sameSnapPoint, type SnapPoint } from "@/timeline/snapping";
 import { lockedClipCount } from "@/timeline/lock";
+import { closeAllGaps, closeGapAt } from "@/timeline/close-gaps";
+import { trackGaps } from "@/timeline/track-gaps";
 import type { TimelineTrack } from "@/timeline";
 import { OffscreenJumps } from "./offscreen-jumps";
 import {
@@ -78,6 +81,7 @@ import {
 import { getWheelScroll } from "./interaction";
 import { useExpandedIdsByTrack } from "@/timeline/hooks/use-expanded-ids";
 import { TimelineToolbar } from "./timeline-toolbar";
+import { AppliedDraftCard } from "@/agent/components/applied-draft-card";
 import { CompoundBreadcrumb } from "./compound-breadcrumb";
 import { useElementSelection } from "@/timeline/hooks/element/use-element-selection";
 import { useTimelineSeek } from "@/timeline/hooks/use-timeline-seek";
@@ -109,7 +113,7 @@ import { shownTrackName } from "@/timeline/placement/main-track";
 import { isCompoundScene } from "@/timeline/compound";
 import { transitionSpansByTrack } from "@/timeline/transition-link";
 import { TransitionSpans } from "./transition-spans";
-import { CutTransitionButtons } from "./transition-picker";
+import { CutTransitionButtons, RequestedTransitionPicker } from "./transition-picker";
 import { canHaveTransition } from "./transition-menu";
 
 const EMPTY_IDS: ReadonlySet<string> = new Set();
@@ -397,7 +401,7 @@ export function Timeline() {
 			playheadRef,
 		});
 
-	const { isDragOver, dropTarget, dragProps } = useTimelineDragDrop({
+	const { isDragOver, isDropping, dropTarget, dragProps } = useTimelineDragDrop({
 		containerRef: tracksContainerRef,
 		tracksScrollRef,
 		zoomLevel,
@@ -536,6 +540,8 @@ export function Timeline() {
 				minZoom={minZoomLevel}
 				setZoomLevel={({ zoom }) => setZoomLevel(zoom)}
 			/>
+			{/* The last agent draft applied, until it is dismissed (#1724). */}
+			<AppliedDraftCard />
 			<CompoundBreadcrumb />
 
 			{/* One finger scrolls; two fingers zoom the timeline (see listenForPinchZoom), not the page. */}
@@ -568,6 +574,7 @@ export function Timeline() {
 						headerHeight={timelineHeaderHeight}
 						getTrackExtraHeight={getTrackExpansionHeight}
 					/>
+					<EmptyTimelineHint tracks={tracks} hidden={isDragOver || isDropping} top={timelineHeaderHeight + 24} />
 
 					<div ref={rulerScrollRef} className="shrink-0 overflow-hidden">
 						<div
@@ -950,6 +957,10 @@ function TimelineTrackRows({
 							onContextMenu={(event) => {
 								menuTime.current = timeAtClientX({ clientX: event.clientX, element: event.currentTarget, zoomLevel });
 							}}
+							// A long press opens the menu without a contextmenu event on some phones.
+							onPointerDown={(event) => {
+								if (event.pointerType !== "mouse") menuTime.current = timeAtClientX({ clientX: event.clientX, element: event.currentTarget, zoomLevel });
+							}}
 							className={cn(
 								"group/row absolute right-0 left-0 transition-colors",
 								selectedByTrack.has(track.id) && SELECTED_TRACK_ROW_CLASS,
@@ -1004,6 +1015,7 @@ function TimelineTrackRows({
 									windowEnd={windowEnd}
 								/>
 							)}
+							{transitionSpans && <RequestedTransitionPicker track={track} zoomLevel={zoomLevel} />}
 						</div>
 					</TrackRowMenuTrigger>
 					<ContextMenuContent
@@ -1023,6 +1035,7 @@ function TimelineTrackRows({
 						>
 							{t("timeline.pasteElements")}
 						</ContextMenuItem>
+						<GapMenuItems track={track} menuTime={menuTime} />
 						<ContextMenuItem
 							icon={<HugeiconsIcon icon={AiSearchIcon} />}
 							onClick={(event: React.MouseEvent) => {
@@ -1084,6 +1097,66 @@ function TimelineTrackRows({
 				</ContextMenu>
 			))}
 		</div>
+	);
+}
+
+/**
+ * Nothing on the timeline yet: what to do next (#1737). Hidden while something is dragged over it or a
+ * dropped file is still importing, and drops and clicks go through to the tracks below.
+ */
+export function EmptyTimelineHint({ tracks, hidden, top }: { tracks: TimelineTrack[]; hidden: boolean; top: number }) {
+	const { t } = useI18n();
+	if (hidden || tracks.some((track) => track.elements.length > 0)) return null;
+	return (
+		<p
+			data-timeline-empty
+			className="text-muted-foreground pointer-events-none absolute inset-x-0 z-10 px-4 text-center text-sm text-balance"
+			style={{ top }}
+		>
+			{t("timeline.emptyHint")}
+		</p>
+	);
+}
+
+/**
+ * Close gap, for the gap where the row's menu was opened, and Close all gaps on the row (#1722). Mounted as
+ * the menu opens, so it reads where that was.
+ */
+export function GapMenuItems({ track, menuTime }: { track: TimelineTrack; menuTime: { readonly current: MediaTime } }) {
+	const { t } = useI18n();
+	const editor = useEditor();
+	const [time] = useState(() => menuTime.current);
+	const gaps = useMemo(() => trackGaps(track), [track]);
+	if (gaps.length === 0) return null;
+	const here = gaps.find((gap) => gap.from <= time && time < gap.to);
+	return (
+		<>
+			{here && (
+				<ContextMenuItem
+					data-close-gap
+					disabled={track.locked}
+					icon={<HugeiconsIcon icon={ArrowShrinkIcon} />}
+					onClick={(event: React.MouseEvent) => {
+						event.stopPropagation();
+						// Read again as it is clicked: the track may have changed since the menu opened.
+						closeGapAt(editor, { trackId: track.id, time });
+					}}
+				>
+					{t("timeline.closeGap")}
+				</ContextMenuItem>
+			)}
+			<ContextMenuItem
+				data-close-all-gaps
+				disabled={track.locked}
+				icon={<HugeiconsIcon icon={ArrowShrinkIcon} />}
+				onClick={(event: React.MouseEvent) => {
+					event.stopPropagation();
+					closeAllGaps(editor, { trackId: track.id });
+				}}
+			>
+				{t("timeline.closeAllGaps")}
+			</ContextMenuItem>
+		</>
 	);
 }
 

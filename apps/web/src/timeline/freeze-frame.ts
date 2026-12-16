@@ -7,6 +7,11 @@ import type { ImageElement, SceneTracks, TimelineElement, VideoElement } from "@
 import { splitElementAt } from "@/timeline/split";
 import { followTransitionSources } from "@/timeline/transition-link";
 import { isLockedElement } from "@/timeline/lock";
+import { EQ_PARAM_KEYS } from "@/media/audio-eq";
+import { AUDIO_CHAIN_PARAM_KEYS } from "@/media/audio-chain";
+import { COMP_PARAM_KEYS } from "@/media/audio-compressor";
+import { DYNAMICS_PARAM_KEYS } from "@/media/audio-dynamics";
+import { SAT_PARAM_KEYS } from "@/media/audio-saturation";
 import type { MediaTime } from "@/wasm";
 
 /** The still's file name: the clip's name without the parts that splits add, and the moment frozen. */
@@ -19,7 +24,7 @@ export function stillFileName(clipName: string, sourceSeconds: number): string {
 export const DEFAULT_FREEZE_SECONDS = 2;
 
 /** Params of a video that only concern its sound: a still has none. */
-const SOUND_PARAMS = ["volume", "fadeIn", "fadeOut", "muted"];
+const SOUND_PARAMS = ["volume", "fadeIn", "fadeOut", "muted", "audioEffect", "audioEffectAmount", ...EQ_PARAM_KEYS, ...COMP_PARAM_KEYS, ...SAT_PARAM_KEYS, ...DYNAMICS_PARAM_KEYS, ...AUDIO_CHAIN_PARAM_KEYS];
 
 type ClipTrack = { id: string; elements: TimelineElement[] };
 

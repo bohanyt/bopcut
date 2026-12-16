@@ -1,5 +1,6 @@
 // The transition op: a transition into a clip made of editable parts (a flash or dip shape, or the
-// clip before continued on a track above, leaving as its kind says: timeline/transition-types.ts).
+// clip before continued on a track above, leaving as its kind says or mixed with the clip by the
+// compositor: timeline/transition-types.ts).
 import type { DraftContext, OpOf } from "./context";
 import { easeAgentKeyframe, upsertAgentKeyframe } from "../compound-content";
 import { agentEasingCurve, createAgentTrack, secs } from "../elements";
@@ -9,9 +10,12 @@ import { resolveAnimationPathValueAtTime } from "@/animation";
 import { PRESET_PARAM, presetLayerAt, readPresetSettings } from "@/animation/presets";
 import type { SceneTracks, TimelineElement, TimelineTrack } from "@/timeline";
 import { buildGraphicElement, isVisualElement } from "@/timeline/element-utils";
-import { transitionPartType } from "@/timeline/transition-link";
+import { clipBeforeCut, footageAfterEnd, transitionPartType } from "@/timeline/transition-link";
 import { buildEffectParamPath } from "@/animation/effect-param-channel";
-import { isContinuationType, LEAVING, SLIDE_IN, TRANSITION_TYPES, type TransitionType } from "@/timeline/transition-types";
+import {
+	isContinuationType, isMixType, LEAVING, MIX_CURVE_PARAM, MIX_SETTINGS, MIX_TYPES, mixSettingError, mixSettingParam,
+	type MixSettings, type MixType, SLIDE_IN, TRANSITION_TYPES, type TransitionType, writeMixCurve,
+} from "@/timeline/transition-types";
 import { generateUUID } from "@/utils/id";
 import { TICKS_PER_SECOND, type MediaTime } from "@/wasm";
 
@@ -26,7 +30,9 @@ export function transitionOp(ctx: DraftContext, op: OpOf<"transition">, result: 
 	const wanted = op.duration ?? 0.5;
 	if (typeof wanted !== "number" || !Number.isFinite(wanted) || wanted <= 0 || wanted > 5) throw new Error("transition duration must be above 0 and at most 5 seconds");
 	// Checked before anything changes (an unknown easing fails the op).
-	agentEasingCurve(op.easing);
+	const curve = agentEasingCurve(op.easing);
+	const mixSettings = isMixType(type) ? checkMixSettings(type, op.params) : undefined;
+	if (!isMixType(type) && op.params !== undefined) throw new Error(`transition params are for ${MIX_TYPES.join(", ")} (use color for flash and dip)`);
 	/** The fade, slide or other move that starts at `time` (seconds from the element's start) takes the op's easing. */
 	const ease = <T extends TimelineElement>(element: T, propertyPath: string, time: number): T =>
 		op.easing === undefined ? element : easeAgentKeyframe(element, { propertyPath, time, easing: op.easing });
@@ -54,8 +60,11 @@ export function transitionOp(ctx: DraftContext, op: OpOf<"transition">, result: 
 	const laneIndex = lane.id === tracksNow.main.id ? tracksNow.overlay.length : tracksNow.overlay.findIndex((t) => t.id === lane.id);
 	if (laneIndex < 0) throw new Error("transitions are for clips on video and overlay tracks");
 	// Never longer than the clip it leads into (it would cover the next edit).
-	let duration = Math.round(Math.min(Math.max(2 * frameTicks, Math.round(secs(wanted) / frameTicks) * frameTicks), wholeFrames(incoming.duration)));
+	const asked = Math.round(Math.max(2 * frameTicks, Math.round(secs(wanted) / frameTicks) * frameTicks));
+	let duration = Math.round(Math.min(asked, wholeFrames(incoming.duration)));
 	if (duration < 2 * frameTicks) throw new Error(`transition: ${incoming.name} is shorter than two frames`);
+	// Shorter than asked: the clip it leads into, or the footage the clip before has left, was shorter.
+	let shortened = duration < asked;
 	const seconds = (ticks: number) => ticks / TICKS_PER_SECOND;
 	/**
 	 * Puts a generated part on a track of `type` named `name` just above the clip's track: the track
@@ -98,20 +107,13 @@ export function transitionOp(ctx: DraftContext, op: OpOf<"transition">, result: 
 	} else {
 		// The clip that shows at the cut and ends there (of overlapping ones, the one drawn on top), and
 		// its footage after its end.
-		const previous = lane.elements
-			.filter((e) =>
-				e.id !== incoming.id &&
-				!("hidden" in e && e.hidden) &&
-				Math.abs(e.startTime + e.duration - cut) <= frameTicks / 2
-			)
-			.sort((a, b) => a.startTime - b.startTime || a.id.localeCompare(b.id))
-			.at(-1);
+		const previous = clipBeforeCut({ track: lane, element: incoming, frameTicks });
 		if (!previous) throw new Error("transition: no clip ends where this one starts on its track");
 		const rate = (previous as { retime?: { rate?: number } }).retime?.rate ?? 1;
 		const playedSource = previous.duration * rate;
-		const after = previous.sourceDuration !== undefined ? previous.sourceDuration - previous.trimStart - playedSource : previous.type === "video" || previous.type === "audio" ? previous.trimEnd : Number.POSITIVE_INFINITY;
-		duration = Math.min(duration, wholeFrames(Math.max(0, after) / rate));
+		duration = Math.min(duration, wholeFrames(footageAfterEnd(previous)));
 		if (duration < 2 * frameTicks) throw new Error(`transition: ${previous.name} has no footage after its end to continue (use flash or dip)`);
+		shortened = duration < asked;
 		// The continuation starts as the clip ended: its animated values at its last frame become the
 		// copy's own (no jump at the cut); its keyframes stay with the clip.
 		// The clip's last drawn frame.
@@ -125,8 +127,11 @@ export function transitionOp(ctx: DraftContext, op: OpOf<"transition">, result: 
 		const sound = previous.type === "video" && (previous as { isSourceAudioEnabled?: boolean }).isSourceAudioEnabled !== false
 			&& previous.params?.muted !== true && (lane as { muted?: boolean }).muted !== true
 			&& !(typeof previous.params?.fadeOut === "number" && previous.params.fadeOut > 0);
+		// Text going out a letter or word at a time has (all but) gone at the cut: its continuation stays
+		// hidden. A typewriter going out carries its typed share over, in the text's own param.
 		const ended: Record<string, number> = {
-			opacity: at("opacity", param("opacity", 1)) * shown.opacity,
+			opacity: shown.letters?.leaving ? 0 : at("opacity", param("opacity", 1)) * shown.opacity,
+			...(shown.typed < 1 ? { typewriter: Math.min(at("typewriter", param("typewriter", 1)), shown.typed) } : {}),
 			"transform.positionX": at("transform.positionX", param("transform.positionX", 0)),
 			"transform.positionY": at("transform.positionY", param("transform.positionY", 0)) + shown.offsetY,
 			"transform.scaleX": at("transform.scaleX", param("transform.scaleX", 1)) * shown.scale,
@@ -146,11 +151,15 @@ export function transitionOp(ctx: DraftContext, op: OpOf<"transition">, result: 
 			trimStart: Math.round(previous.trimStart + playedSource) as MediaTime,
 			trimEnd: Math.max(0, Math.round(previous.trimEnd - duration * rate)) as MediaTime,
 			params: {
-				...previous.params, ...ended,
+				// A setting of a mixed kind the clip before carried (copied from a part) is not this part's.
+				...withoutMixParams(previous.params), ...ended,
+				...(mixSettings ? mixParams(mixSettings, curve) : {}),
 				// Its volume as it ended (keyframes stay with the clip), fading out over the whole part.
 				...(sound ? { volume: at("volume", param("volume", 0)) } : {}),
 				fadeIn: 0, fadeOut: sound ? duration / TICKS_PER_SECOND : 0,
 				[PRESET_PARAM.in]: "none", [PRESET_PARAM.out]: "none",
+				// Nothing is typed in it: no typing cursor.
+				...(previous.params?.typewriterCaret === true ? { typewriterCaret: false } : {}),
 			},
 			animations: undefined,
 			...(previous.type === "video" ? { isSourceAudioEnabled: sound } : {}),
@@ -204,4 +213,38 @@ export function transitionOp(ctx: DraftContext, op: OpOf<"transition">, result: 
 	}
 	result.type = type;
 	result.duration = duration / TICKS_PER_SECOND;
+	if (shortened) result.shortened = true;
+	if (mixSettings) result.params = mixSettings;
 }
+
+/** The op's `params` for a mixed kind with the defaults filled in, or the error naming what is wrong. */
+function checkMixSettings(type: MixType, given: unknown): MixSettings {
+	const settings = MIX_SETTINGS[type];
+	if (given !== undefined && (typeof given !== "object" || given === null || Array.isArray(given))) throw new Error("transition params must be an object");
+	const values = (given ?? {}) as Record<string, unknown>;
+	for (const key of Object.keys(values)) {
+		if (!settings.some((setting) => setting.key === key)) {
+			throw new Error(settings.length === 0 ? `${type} has no settings` : `${type} has no setting ${key} (its settings: ${settings.map((setting) => setting.key).join(", ")})`);
+		}
+	}
+	const checked: MixSettings = {};
+	for (const setting of settings) {
+		const value = values[setting.key] ?? setting.default;
+		const error = mixSettingError(type, setting, value);
+		if (error) throw new Error(`transition: ${error}`);
+		checked[setting.key] = value as string | number;
+	}
+	return checked;
+}
+
+/** A mixed part's params for its settings and curve. */
+const mixParams = (settings: MixSettings, curve: [number, number, number, number] | null) => ({
+	...Object.fromEntries(Object.entries(settings).map(([key, value]) => [mixSettingParam(key), value])),
+	[MIX_CURVE_PARAM]: writeMixCurve(curve),
+});
+
+/** The params without those of a mixed part (`transition.<key>`). */
+const withoutMixParams = (params: TimelineElement["params"] | undefined) =>
+	params && Object.keys(params).some((key) => key.startsWith("transition."))
+		? Object.fromEntries(Object.entries(params).filter(([key]) => !key.startsWith("transition.")))
+		: params;

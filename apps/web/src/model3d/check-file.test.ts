@@ -97,6 +97,36 @@ test("embedded pictures the browser cannot decode are counted, not refused: the 
 	}
 });
 
+test("a KTX2 texture is checked by its header: the model's own transcoder reads it when it is drawn", async () => {
+	const magic = [0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a];
+	const bin = new Uint8Array(32);
+	bin.set(magic, 0);
+	bin.set([0xab, 0x4b, 0x54, 0x58], 16);
+	const json = {
+		asset: { version: "2.0" },
+		extensionsUsed: ["KHR_texture_basisu"],
+		buffers: [{ byteLength: 32 }],
+		bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: 16 }, { buffer: 0, byteOffset: 16, byteLength: 16 }],
+		images: [{ bufferView: 0, mimeType: "image/ktx2" }, { bufferView: 1, mimeType: "image/ktx2" }],
+	};
+	const original = globalThis.createImageBitmap;
+	globalThis.createImageBitmap = (async () => { throw new Error("The source image could not be decoded."); }) as never;
+	try {
+		// The browser cannot decode either; the second is cut off inside its header.
+		expect(await checkModelFile(file(glb({ json, bin })))).toEqual({ unreadableImages: 1 });
+	} finally {
+		globalThis.createImageBitmap = original;
+	}
+});
+
+test("the check before drawing answers the glTF extensions the model uses", () => {
+	const json = { asset: { version: "2.0" }, extensionsUsed: ["KHR_draco_mesh_compression", 7, "KHR_texture_basisu"] };
+	expect(checkModelData(glb({ json, bin: null }).buffer, "model.glb")).toEqual(["KHR_draco_mesh_compression", "KHR_texture_basisu"]);
+	expect(checkModelData(new TextEncoder().encode(JSON.stringify(json)).buffer as ArrayBuffer, "model.gltf")).toEqual(["KHR_draco_mesh_compression", "KHR_texture_basisu"]);
+	expect(checkModelData(glb({ json: asset }).buffer, "model.glb")).toEqual([]);
+	expect(checkModelData(new ArrayBuffer(8), "model.glb")).toEqual([]);
+});
+
 test("a model that declares more geometry than can be drawn is refused before it is loaded", async () => {
 	// 100 million VEC3 floats with no bytes behind them: a few hundred bytes of JSON asking for 1.2 GB.
 	const huge = { asset: { version: "2.0" }, accessors: [{ count: 100_000_000, type: "VEC3", componentType: 5126 }] };

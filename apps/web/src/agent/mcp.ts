@@ -2,13 +2,14 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { EXPORT_BITRATE_MAX, EXPORT_BITRATE_MIN, EXPORT_FORMAT_VALUES, EXPORT_QUALITY_VALUES, EXPORT_SIZE_MAX, EXPORT_SIZE_MIN } from "@/export";
 import { EXPORT_LOUDNESS_MAX, EXPORT_LOUDNESS_MIN } from "@/media/loudness-meter";
+import { DEFAULT_GIF_OPTIONS, GIF_COLOR_MODES, GIF_FPS_MAX, GIF_FPS_MIN, GIF_WIDTH_MAX, GIF_WIDTH_MIN } from "@/export/gif";
 import { dataRoot } from "@/services/storage/server/files";
 import { readProjectSummary } from "@/services/storage/server/projects";
 import { readArchivedProjectIds } from "@/services/storage/server/archive";
 import { handleCli } from "./cli-api";
 import { launchBrowser } from "./hidden-browser";
 import { type DraftContext, draftResult, MAX_DRAFT_OPS, MAX_DRAFT_WAIT_SECONDS, submitDraft } from "./mcp-drafts";
-import { cancelJob, exportVideo, importBundleJob, type JobAnswer, type JobContext, jobStatus, makeVoice, MAX_JOB_WAIT_SECONDS, renderFrames, separateVoice, cutOutSubject } from "./mcp-jobs";
+import { cancelJob, exportVideo, importBundleJob, type JobAnswer, type JobContext, jobStatus, makeVoice, MAX_JOB_WAIT_SECONDS, renderFrames, separateVoice, reduceNoise, cutOutSubject, upscaleClip, removeArea, imageTo3d, convertVideoJob, joinRecordingJob } from "./mcp-jobs";
 import { openHiddenEditor } from "./hidden-editor";
 import { applyPendingDraftOnServer } from "./server-draft";
 import { isForeignOrigin } from "./origin";
@@ -42,7 +43,12 @@ const INSTRUCTIONS = "Tools for a local bopcut editor. Start a project's work wi
 	"Put the snapshot's syncedAt from get_status in basedOn, so ops on clips the person changed since are refused. " +
 	"Look at the result with get_frames and export it with export_video; both run as jobs that get_job follows. " +
 	"make_voice, when the editor has a text-to-speech command, speaks narration for a draft, separate_voice, when it has a voice separation command, splits a recording's voice from its background, " +
-	"and cut_out_subject, when it has a subject cutout command, cuts a person out of a video so text can go behind them. " +
+	"reduce_noise takes steady noise (hiss, hum, fans, room tone) out of a recording, " +
+	"cut_out_subject, when it has a subject cutout command, cuts a person out of a video so text can go behind them, " +
+	"upscale_clip, when it has an upscaling command, makes a low-resolution video or picture larger, " +
+	"remove_area takes a still logo or timestamp out of a video or picture, " +
+	"and image_to_3d, when it has an image to 3D command, makes a 3D model of a picture to go on the timeline as a 3D clip. " +
+	"convert_video converts a video the browser cannot play (an NDI recording, ProRes, HEVC) before a draft adds it, and join_recording joins a recording split into many files. " +
 	"With live sync on the server, apply_ops changes the stored timeline with small ops (each carries the value it replaces, from read_timeline); " +
 	"they reach every open tab at once, and read_changes says what changed since a seq.";
 
@@ -58,7 +64,7 @@ const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: t
 const changesProject = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true };
 /** Renders write new files into the workspace and leave the project as it is. */
 const writesFiles = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
-const jobId = { type: "string", description: "The jobId that export_video, get_frames, make_voice, separate_voice or cut_out_subject returned." };
+const jobId = { type: "string", description: "The jobId that export_video, get_frames, make_voice, separate_voice, reduce_noise, cut_out_subject, upscale_clip, remove_area, image_to_3d, convert_video or join_recording returned." };
 /** Pictures for a client to look at: smaller than a full frame unless asked for. */
 const MCP_FRAME_WIDTH = 960;
 
@@ -288,7 +294,7 @@ export const MCP_TOOLS = [
 			properties: {
 				projectId,
 				name: { type: "string", maxLength: 80, description: "File name without extension (default: the project name). A name in use gets a number." },
-				format: { type: "string", enum: [...EXPORT_FORMAT_VALUES], description: "Default mp4." },
+				format: { type: "string", enum: [...EXPORT_FORMAT_VALUES], description: "Default mp4. gif: a looping GIF without sound, made with the editor's FFmpeg; set it with gif, not size, fps, quality, bitrate or loudness." },
 				quality: { type: "string", enum: [...EXPORT_QUALITY_VALUES], description: "Default very_high." },
 				fps: { type: "number", minimum: 1, maximum: 240, description: "Frame rate (default: the project's)." },
 				allowMissing: { type: "boolean", description: "Export even when media files are missing." },
@@ -297,6 +303,16 @@ export const MCP_TOOLS = [
 				loudness: { type: "number", minimum: EXPORT_LOUDNESS_MIN, maximum: EXPORT_LOUDNESS_MAX, description: "Bring the audio to this integrated loudness in LUFS, for example -14 for YouTube and TikTok: measured first (ITU BS.1770), then one gain before the peak limiter. The result's loudness has before, gainDb and after (default: as mixed)." },
 				preview: { type: "boolean", description: "A quick review copy: size 540 and quality low, unless they are given." },
 				sceneId: { type: "string", description: "The Mix (scene from list_mixes) to export, at its own frame (default: the root timeline of the editor)." },
+				gif: {
+					type: "object", additionalProperties: false,
+					description: "With format gif. GIFs grow fast with length: keep them short (a few seconds) and small.",
+					properties: {
+						width: { type: "integer", minimum: GIF_WIDTH_MIN, maximum: GIF_WIDTH_MAX, description: `Width in pixels, at most the canvas's; the height follows the canvas, and the shorter side is at least 144 (default ${DEFAULT_GIF_OPTIONS.width}).` },
+						fps: { type: "integer", minimum: GIF_FPS_MIN, maximum: GIF_FPS_MAX, description: `Frames per second (default ${DEFAULT_GIF_OPTIONS.fps}).` },
+						loop: { type: "boolean", description: "Plays again and again (default true), or once." },
+						colors: { type: "string", enum: [...GIF_COLOR_MODES], description: "smaller: one palette for the whole GIF, only changed pixels stored (default). better: a palette per frame, for clips whose shots look very different; larger file." },
+					},
+				},
 			},
 		},
 		annotations: writesFiles,
@@ -389,6 +405,33 @@ export const MCP_TOOLS = [
 		annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
 	},
 	{
+		name: "reduce_noise", title: "Reduce noise",
+		description: "Takes steady noise (hiss, hum, fans, room tone) out of a recording, or a range of it, with FFmpeg's own noise reduction, " +
+			"and saves denoised/<name>.wav under the agent files folder, as long as the range. Second 0 is `start` of the source, " +
+			"so a clip that plays the source from trimStart T lines up when start is T. The noise is learned from the range's quietest half second " +
+			"(a pause between words), or from noiseStart-noiseEnd; the answer's `noise` says which stretch, or null when the range had no pause. " +
+			"It does not take out music, voices or sudden sounds. strength \"ai\" runs the voice noise reduction command set in " +
+			"BOPENCUT_DENOISE_AI instead (a speech model such as DeepFilterNet): it also takes out changing noise, but only keeps voices; " +
+			"its answer has noise null and `delay`, the seconds its sound came late (cut off again). The result's asset goes into a submit_draft add op as it is, " +
+			"in place of the clip's own sound (turn the clip's volume down or off). Runs as a job like export_video.",
+		inputSchema: {
+			type: "object", additionalProperties: false, required: ["name"],
+			properties: {
+				name: { type: "string", pattern: "^[\\w-]{1,64}$", description: "Names the file: 1 to 64 letters, digits, - or _." },
+				path: { type: "string", description: "A file under the agent files folder (or pass projectId and media)." },
+				projectId: { type: "string", description: "The project whose stored media to clean, with media." },
+				media: { type: "string", description: "A media name or ID of the project." },
+				start: { type: "number", minimum: 0, description: "Source seconds where the range starts (default 0)." },
+				end: { type: "number", minimum: 0, description: "Source seconds where it ends (default: the end of the file, at most 3 hours)." },
+				strength: { type: "string", enum: ["light", "medium", "strong", "ai"], description: "How far the noise goes down: light 6 dB, medium 12 dB (default), strong 20 dB. Strong can make a voice sound thin. ai: the voice model in BOPENCUT_DENOISE_AI, when it is set." },
+				noiseStart: { type: "number", minimum: 0, description: "Seconds from the range's start where a stretch of only noise starts, at least 0.1 s long, with noiseEnd." },
+				noiseEnd: { type: "number", minimum: 0, description: "Seconds from the range's start where that stretch ends." },
+				replace: { type: "boolean", description: "Make a name that exists again. The old file stays until the new one is done." },
+			},
+		},
+		annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+	},
+	{
 		name: "cut_out_subject", title: "Cut out the subject",
 		description: "Cuts the subject (a person) out of a video, or a range of it, with the editor's subject cutout command (BOPENCUT_CUTOUT), " +
 			"and saves cutouts/<name>.webm, a video with a transparent background, under the agent files folder. Second 0 is `start` of the source. " +
@@ -407,6 +450,108 @@ export const MCP_TOOLS = [
 			},
 		},
 		annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+	},
+	{
+		name: "upscale_clip", title: "Upscale a video or a picture",
+		description: "Makes a low-resolution video, a range of it, or a picture 2 or 4 times as large with the editor's upscaling command (BOPENCUT_UPSCALE), " +
+			"and saves upscaled/<name>.mp4 (with the range's sound) or upscaled/<name>.png under the agent files folder. Results past 3840x2160 (a picture: 8192 a side) are scaled down to fit, " +
+			"and a video that is already 4K is refused. Second 0 is `start` of the source, so a clip that played the source from trimStart T plays the result from T minus start. " +
+			"The result's asset goes into a submit_draft add op as it is. Runs as a job like export_video.",
+		inputSchema: {
+			type: "object", additionalProperties: false, required: ["name"],
+			properties: {
+				name: { type: "string", pattern: "^[\\w-]{1,64}$", description: "Names the file: 1 to 64 letters, digits, - or _." },
+				path: { type: "string", description: "A video or picture under the agent files folder (or pass projectId and media)." },
+				projectId: { type: "string", description: "The project whose stored media to upscale, with media." },
+				media: { type: "string", description: "A media name or ID of the project." },
+				start: { type: "number", minimum: 0, description: "Source seconds where a video's range starts (default 0). A picture takes no range." },
+				end: { type: "number", minimum: 0, description: "Source seconds where it ends (default: the end of the file, at most 10 minutes)." },
+				scale: { type: "number", enum: [2, 4], description: "How many times as large (default 2)." },
+				replace: { type: "boolean", description: "Make a name that exists again. The old file stays until the new one is done." },
+			},
+		},
+		annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+	},
+	{
+		name: "remove_area", title: "Remove a logo or timestamp",
+		description: "Takes a still rectangle (a logo, a timestamp, a channel bug) out of a video, a range of it, or a picture with FFmpeg's own filters: " +
+			"fill \"delogo\" (default) fills it from the pixels around it, \"blur\" blurs it and \"pixelate\" turns it into large squares. " +
+			"The area is in pixels of the picture as it shows (square pixels; a part outside it is left out). It saves cleaned/<name>.mp4 (with the range's sound) " +
+			"or cleaned/<name>.png under the agent files folder. Second 0 is `start` of the source, so a clip that played the source from trimStart T plays the result from T minus start. " +
+			"The result's asset goes into a submit_draft add op as it is. Meant for the person's own footage. Runs as a job like export_video.",
+		inputSchema: {
+			type: "object", additionalProperties: false, required: ["name", "x", "y", "width", "height"],
+			properties: {
+				name: { type: "string", pattern: "^[\\w-]{1,64}$", description: "Names the file: 1 to 64 letters, digits, - or _." },
+				path: { type: "string", description: "A video or picture under the agent files folder (or pass projectId and media)." },
+				projectId: { type: "string", description: "The project whose stored media to clean, with media." },
+				media: { type: "string", description: "A media name or ID of the project." },
+				x: { type: "number", description: "Pixels from the picture's left edge to the area." },
+				y: { type: "number", description: "Pixels from the picture's top edge to the area." },
+				width: { type: "number", exclusiveMinimum: 0, description: "The area's width in pixels." },
+				height: { type: "number", exclusiveMinimum: 0, description: "The area's height in pixels." },
+				fill: { type: "string", enum: ["delogo", "blur", "pixelate"], description: "How the area is filled (default delogo)." },
+				start: { type: "number", minimum: 0, description: "Source seconds where a video's range starts (default 0). A picture takes no range." },
+				end: { type: "number", minimum: 0, description: "Source seconds where it ends (default: the end of the file, at most 60 minutes)." },
+				replace: { type: "boolean", description: "Make a name that exists again. The old file stays until the new one is done." },
+			},
+		},
+		annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+	},
+	{
+		name: "image_to_3d", title: "Make a 3D model of a picture",
+		description: "Makes a 3D model of a picture (a character, a prop, a logo), or of a video's frame, with the editor's image to 3D command (BOPENCUT_IMAGE_TO_3D), " +
+			"and saves models/<name>.glb under the agent files folder, checked as an imported model is. The result's asset (type model) goes into a submit_draft add op as it is, " +
+			"with model3d params to turn, light and place it as a 3D clip. Runs as a job like export_video.",
+		inputSchema: {
+			type: "object", additionalProperties: false, required: ["name"],
+			properties: {
+				name: { type: "string", pattern: "^[\\w-]{1,64}$", description: "Names the file: 1 to 64 letters, digits, - or _." },
+				path: { type: "string", description: "A picture or video under the agent files folder (or pass projectId and media)." },
+				projectId: { type: "string", description: "The project whose stored media to use, with media." },
+				media: { type: "string", description: "A media name or ID of the project." },
+				at: { type: "number", minimum: 0, description: "For a video: the second of the frame to use (default 0). A picture has only second 0." },
+				replace: { type: "boolean", description: "Make a name that exists again. The old file stays until the new one is done." },
+			},
+		},
+		annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+	},
+	{
+		name: "convert_video", title: "Convert a video the browser cannot play",
+		description: "Converts a video under the agent files folder that the browser cannot decode (SpeedHQ from NDI recordings, ProRes, DNxHD, " +
+			"QuickTime Animation, HEVC) to one it can, saved next to it, as the editor's import does: PATH.webm (VP9 with transparency) when a frame " +
+			"has transparent pixels, else PATH.mp4 (H.264), every audio track kept. Call it when submit_draft or import_bundle cannot save a video asset. " +
+			"A conversion newer than the file is answered as it is (converted: false). The result's asset goes into a submit_draft add op as it is. " +
+			"Runs as a job like export_video; its stage gives the share encoded.",
+		inputSchema: {
+			type: "object", additionalProperties: false, required: ["path"],
+			properties: {
+				path: { type: "string", description: "A video under the agent files folder." },
+				replace: { type: "boolean", description: "Convert again even when a newer conversion is there. The old one stays until the new one is done." },
+			},
+		},
+		annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+	},
+	{
+		name: "join_recording", title: "Join a recording split into many files",
+		description: "Finds the recordings among videos under the agent files folder that a recorder split into parts (a new file every few minutes, " +
+			"or after a dropped NDI connection) and joins each into one video the browser plays, beside its first part: \"NAME joined.webm\" (VP9 with " +
+			"transparency) when its frames have transparent pixels, else \"NAME joined.mp4\" (H.264). Parts with a start timecode are joined in real time, " +
+			"each where it started and the gaps transparent or black and silent, so the join stays in sync with a separate audio recording; others back to back. " +
+			"Call it with plan: true first to see the recordings found. A recording ordered only by when its files were last written is not joined: pass its " +
+			"paths in order with inOrder. A join newer than every part is answered as it is. Each joined asset goes into a submit_draft add op as it is. " +
+			"Runs as a job like export_video; its stage gives the recording being joined and the share encoded.",
+		inputSchema: {
+			type: "object", additionalProperties: false,
+			properties: {
+				folder: { type: "string", description: "A folder under the agent files folder: its videos, not those in subfolders." },
+				paths: { type: "array", items: { type: "string" }, description: "Or the videos themselves, under the agent files folder." },
+				inOrder: { type: "boolean", description: "The paths are one recording in the order given: joined back to back without grouping." },
+				plan: { type: "boolean", description: "Only say which recordings would be joined, and how; nothing is written." },
+				replace: { type: "boolean", description: "Join again even when a newer join is there. The old one stays until the new one is done." },
+			},
+		},
+		annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 	},
 	{
 		name: "import_bundle", title: "Make a project from a bundle",
@@ -458,7 +603,7 @@ const DRAFT_WAIT_MS = 15_000;
 /** How long a render tool waits before it answers with its job: a short one is done by then. */
 const JOB_WAIT_MS = 20_000;
 type ToolContext = DraftContext & JobContext;
-export type McpOptions = Partial<Pick<ToolContext, "editorOpen" | "openHidden" | "applyOnServer" | "waitMs" | "launch" | "jobWaitMs" | "filesRoot" | "tts" | "separate" | "cutout">>;
+export type McpOptions = Partial<Pick<ToolContext, "editorOpen" | "openHidden" | "applyOnServer" | "waitMs" | "launch" | "jobWaitMs" | "filesRoot" | "tts" | "separate" | "cutout" | "upscale" | "imageTo3d">>;
 
 /**
  * The open tabs are known to the agent routes, so they are asked over HTTP, as the CLI asks them,
@@ -671,7 +816,13 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 		case "cancel_job": return structured(await cancelJob(args, context));
 		case "make_voice": return structured(await makeVoice(args, context));
 		case "separate_voice": return structured(await separateVoice(args, context));
+		case "reduce_noise": return structured(await reduceNoise(args, context));
 		case "cut_out_subject": return structured(await cutOutSubject(args, context));
+		case "upscale_clip": return structured(await upscaleClip(args, context));
+		case "remove_area": return structured(await removeArea(args, context));
+		case "image_to_3d": return structured(await imageTo3d(args, context));
+		case "convert_video": return structured(await convertVideoJob(args, context));
+		case "join_recording": return structured(await joinRecordingJob(args, context));
 		case "import_bundle": return structured(await importBundleJob(args, context));
 		case "read_timeline": return structured(await readTimeline(args, requireProject(args)));
 		case "list_mixes": {
@@ -685,6 +836,11 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 }
 
 class UnknownTool extends Error {}
+
+/** The tools offered only when the server has their command, and the setting each one needs. */
+const OPTIONAL_TOOLS: Partial<Record<string, "tts" | "separate" | "cutout" | "upscale" | "imageTo3d">> = {
+	make_voice: "tts", separate_voice: "separate", cut_out_subject: "cutout", upscale_clip: "upscale", image_to_3d: "imageTo3d",
+};
 
 function rpcError(id: JsonRpcId, code: number, message: string) {
 	return { jsonrpc: "2.0", id, error: { code, message } };
@@ -705,10 +861,11 @@ async function answer(message: JsonRpcMessage, context: ToolContext) {
 			} };
 		}
 		case "ping": return { jsonrpc: "2.0", id, result: {} };
-		// Narration needs a text-to-speech command and voice isolation a separation command; without one the tool is not offered.
-		case "tools/list": return { jsonrpc: "2.0", id, result: { tools: MCP_TOOLS.filter((tool) =>
-			(tool.name !== "make_voice" || context.tts?.trim()) && (tool.name !== "separate_voice" || context.separate?.trim()) &&
-			(tool.name !== "cut_out_subject" || context.cutout?.trim())) } };
+		// Narration, voice isolation, cutout, upscaling and 3D models each need their command; without it the tool is not offered.
+		case "tools/list": return { jsonrpc: "2.0", id, result: { tools: MCP_TOOLS.filter((tool) => {
+			const setting = OPTIONAL_TOOLS[tool.name];
+			return !setting || !!context[setting]?.trim();
+		}) } };
 		case "tools/call": {
 			const name = params.name;
 			const args = (params.arguments && typeof params.arguments === "object" ? params.arguments : {}) as Args;
@@ -761,6 +918,8 @@ export async function handleMcp(req: Request, workspace: string, options: McpOpt
 		tts: "tts" in options ? options.tts : process.env.BOPENCUT_TTS,
 		separate: "separate" in options ? options.separate : process.env.BOPENCUT_SEPARATE,
 		cutout: "cutout" in options ? options.cutout : process.env.BOPENCUT_CUTOUT,
+		upscale: "upscale" in options ? options.upscale : process.env.BOPENCUT_UPSCALE,
+		imageTo3d: "imageTo3d" in options ? options.imageTo3d : process.env.BOPENCUT_IMAGE_TO_3D,
 	};
 	const answers = [];
 	for (const message of requests) answers.push(await answer(message, context));

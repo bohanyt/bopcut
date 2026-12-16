@@ -57,7 +57,7 @@ test("a new project is made with the mode chosen for it, or none; generating can
 		expect(button("Generating").disabled).toBe(true);
 		expect(button("Generating").textContent).toContain("Coming soon");
 		await act(async () => { button("Editing").click(); });
-		expect(create).toHaveBeenCalledWith({ name: "New project", mode: "editing" });
+		expect(create).toHaveBeenCalledWith({ name: "New project", mode: "editing", autoNamed: true });
 		expect(pushed.at(-1)).toBe("/editor/new-id");
 		// Back on the list it shows: nothing left from before hides it.
 		expect(useProjectsStore.getState()).toMatchObject({ searchQuery: "", modeFilter: "all", showArchived: false });
@@ -71,7 +71,7 @@ test("a new project is made with the mode chosen for it, or none; generating can
 
 		await act(async () => { button("New project").click(); });
 		await act(async () => { button("Start without a mode").click(); });
-		expect(create).toHaveBeenLastCalledWith({ name: "New project", mode: undefined });
+		expect(create).toHaveBeenLastCalledWith({ name: "New project", mode: undefined, autoNamed: true });
 	} finally {
 		await act(async () => { root.unmount(); });
 		create.mockRestore();

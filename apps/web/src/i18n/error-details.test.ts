@@ -3,6 +3,8 @@ import { normalizeSectionRequest } from "@/retrieval/time";
 import { frameTookTooLong } from "@/services/renderer/render-queue";
 import { getDraftRejectionDescription, localizeErrorDetail } from "./error-details";
 import { createTranslator } from "./translate";
+import { GIF_SERVER_UNREACHABLE } from "@/export/gif";
+import { GIF_DISK_FILLED, GIF_NO_SPACE, GIF_UPLOAD_STALLED } from "@/export/gif-export-server";
 
 const t = createTranslator("id");
 
@@ -11,6 +13,15 @@ test("localizes retrieval validation at the display boundary", () => {
 	if (request.ok) throw new Error("Invalid link was accepted");
 	expect(request.error).toBe("url must be an http(s) link");
 	expect(localizeErrorDetail(request.error, t)).toBe("Gunakan tautan HTTP atau HTTPS.");
+});
+
+test("an FFmpeg without an encoder, or one that cannot start, is said in Indonesian (#1607)", () => {
+	expect(localizeErrorDetail("FFmpeg on this computer has no VP9 (libvpx-vp9) encoder. Install an FFmpeg build that includes it, then import again.", t))
+		.toBe("FFmpeg di komputer ini tidak punya encoder VP9 (libvpx-vp9). Instal versi FFmpeg yang menyertakannya, lalu impor lagi.");
+	expect(localizeErrorDetail("FFmpeg could not start on this computer (exit code 3221225781). Reinstall FFmpeg, or set BOPENCUT_FFMPEG to a working copy.", t))
+		.toBe("FFmpeg tidak bisa berjalan di komputer ini (kode keluar 3221225781). Instal ulang FFmpeg, atau atur BOPENCUT_FFMPEG ke salinan yang berfungsi.");
+	expect(localizeErrorDetail("FFprobe could not start on this computer (exit code 1). Reinstall FFmpeg, or set BOPENCUT_FFPROBE to a working copy.", t))
+		.toBe("FFprobe tidak bisa berjalan di komputer ini (kode keluar 1). Instal ulang FFmpeg, atau atur BOPENCUT_FFPROBE ke salinan yang berfungsi.");
 });
 
 test("preserves interpolation values and unknown diagnostics", () => {
@@ -62,4 +73,62 @@ test("keeps a stale atomic draft reason, recovery instructions, result file and 
 	].join(" "));
 	expect(getDraftRejectionDescription({ error, stale: false, cleanupFailed: false }, t))
 		.toBe([t("agentToast.atomicFailed"), t("agentToast.draftDetails")].join(" "));
+});
+
+test("localizes why a GIF stayed a still picture, and a request the editor's server refused (#1606)", () => {
+	expect(localizeErrorDetail("GIFs larger than 256 MB are not converted", t)).toBe("GIF lebih besar dari 256 MB tidak diubah.");
+	expect(localizeErrorDetail("The GIF has too many pixels to convert (8000x8000, 900 frames)", t)).toBe("Piksel GIF ini terlalu banyak untuk diubah (8000x8000, 900 frame).");
+	expect(localizeErrorDetail("The GIF would become a video larger than 512 MB", t)).toBe("GIF ini akan menjadi video lebih besar dari 512 MB.");
+	expect(localizeErrorDetail("The GIF was not converted within 10 minutes", t)).toBe("GIF tidak selesai diubah dalam 10 menit.");
+	expect(localizeErrorDetail("The upload stopped before it finished. Check the connection, then import the file again.", t)).toBe("Pengunggahan berhenti sebelum selesai. Periksa koneksi, lalu impor file ini lagi.");
+	expect(localizeErrorDetail("The GIF could not be converted: ffmpeg failed: x", t)).toBe("GIF gagal diubah: ffmpeg failed: x");
+	// A full disk on the editor's server (#1609).
+	expect(localizeErrorDetail("Not enough free disk space to convert this file: 7048 MB needed, 3000 MB free. Free some space, then import again.", t))
+		.toBe("Ruang disk tidak cukup untuk mengubah file ini: perlu 7048 MB, tersisa 3000 MB. Kosongkan ruang disk, lalu impor lagi.");
+	expect(localizeErrorDetail("The disk filled up while the file was converted (12 MB free). Free some space, then import again.", t))
+		.toBe("Disk penuh saat file ini diubah (tersisa 12 MB). Kosongkan ruang disk, lalu impor lagi.");
+	expect(localizeErrorDetail("The disk filled up while the file was converted. Free some space, then import again.", t))
+		.toBe("Disk penuh saat file ini diubah. Kosongkan ruang disk, lalu impor lagi.");
+	expect(localizeErrorDetail("The file is not a GIF", t)).toBe("File ini bukan GIF.");
+	expect(localizeErrorDetail("The GIF has no frames to convert", t)).toBe("GIF ini tidak punya frame untuk diubah.");
+	expect(localizeErrorDetail("The GIF is missing frame timing", t)).toBe("GIF ini tidak punya waktu frame.");
+	expect(localizeErrorDetail("This server only answers to requests addressed to this machine (localhost).", t))
+		.toBe("Server ini hanya menjawab permintaan ke komputer ini (localhost). Buka editor di komputer yang menjalankan bopcut.");
+	expect(localizeErrorDetail("Requests from other sites are refused.", t)).toBe("Permintaan dari situs lain ditolak.");
+});
+
+test("a GIF export the editor's server could not make is said in Indonesian, with what to change (#1710)", () => {
+	expect(localizeErrorDetail(GIF_SERVER_UNREACHABLE, t)).toBe("Server editor tidak bisa dihubungi untuk membuat GIF. Pastikan server berjalan, lalu ekspor lagi.");
+	expect(localizeErrorDetail(GIF_NO_SPACE, t)).toBe("Ruang disk tidak cukup untuk membuat GIF. Kosongkan ruang disk, lalu ekspor lagi.");
+	expect(localizeErrorDetail(GIF_DISK_FILLED, t)).toBe("Disk penuh saat GIF dibuat. Kosongkan ruang disk, lalu ekspor lagi.");
+	expect(localizeErrorDetail("Videos larger than 1024 MB are not made into a GIF", t))
+		.toBe("Video lebih besar dari 1024 MB tidak dibuat menjadi GIF. Pilih ukuran lebih kecil atau timeline lebih pendek.");
+	expect(localizeErrorDetail("The GIF would be larger than 256 MB. Choose a smaller width, a lower frame rate or a shorter timeline.", t))
+		.toBe("GIF akan lebih besar dari 256 MB. Pilih ukuran lebih kecil, frame rate lebih rendah, atau timeline lebih pendek.");
+	expect(localizeErrorDetail("The GIF was not made within 10 minutes", t)).toBe("GIF tidak selesai dibuat dalam 10 menit.");
+	expect(localizeErrorDetail("The GIF could not be made: ffmpeg failed: Invalid data", t)).toBe("GIF gagal dibuat: ffmpeg failed: Invalid data");
+	expect(localizeErrorDetail("The GIF could not be made (500)", t)).toBe("GIF gagal dibuat: HTTP 500");
+	expect(localizeErrorDetail(GIF_UPLOAD_STALLED, t)).toBe("Video berhenti terkirim ke server editor sebelum GIF dibuat. Ekspor lagi.");
+});
+
+test("localizes why a video was not converted on the editor's server (#1605)", () => {
+	expect(localizeErrorDetail("The video could not be converted: ffmpeg failed: Invalid data found", t))
+		.toBe("Video gagal diubah: ffmpeg failed: Invalid data found");
+	expect(localizeErrorDetail("The video was not converted within 180 minutes", t)).toBe("Video tidak selesai diubah dalam 180 menit.");
+	expect(localizeErrorDetail("Videos larger than 16384 MB are not converted", t)).toBe("Video lebih besar dari 16384 MB tidak diubah.");
+	expect(localizeErrorDetail("The converted video would be larger than 16384 MB", t)).toBe("Hasil ubahan video akan lebih besar dari 16384 MB.");
+	expect(localizeErrorDetail("The file has no video to convert", t)).toBe("File ini tidak punya video untuk diubah.");
+	expect(localizeErrorDetail("Converting this video needs FFmpeg, which was not found. Install it, restart the editor, then import the file again.", t))
+		.toBe("Video ini perlu FFmpeg untuk diubah, tetapi FFmpeg tidak ditemukan. Instal FFmpeg, mulai ulang editor, lalu impor file ini lagi.");
+	expect(localizeErrorDetail("Failed to save asset: takes/cam.mov: The video could not be converted: ffprobe failed: x", t))
+		.toBe(t("agentImport.assetFailed", { path: "takes/cam.mov", detail: "Video gagal diubah: ffprobe failed: x" }));
+});
+
+test("advice for a codec that can be transparent names VP9 WebM with alpha, in both languages (#1643)", () => {
+	const detail = "SHQ7 cannot be decoded in this browser. Convert it to VP9 WebM with alpha to keep its transparency, or to H.264 MP4 if it has none.";
+	expect(localizeErrorDetail(detail, t)).toBe("SHQ7 tidak bisa didekode di browser ini. Ubah ke VP9 WebM dengan alpha agar latarnya tetap transparan, atau ke H.264 MP4 kalau tidak ada bagian transparan.");
+	expect(localizeErrorDetail(`Failed to save asset: takes/cam.mov: ${detail}`, t))
+		.toBe(t("agentImport.assetFailed", { path: "takes/cam.mov", detail: localizeErrorDetail(detail, t) }));
+	// Other codecs keep the H.264 advice.
+	expect(localizeErrorDetail("APCH cannot be decoded in this browser. Convert it to H.264 MP4.", t)).toBe("APCH tidak bisa didekode di browser ini. Ubah ke H.264 MP4.");
 });

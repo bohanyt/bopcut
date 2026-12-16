@@ -3,6 +3,7 @@ import type { GraphicsIssueKind } from "@/services/renderer/device-lifecycle";
 import type { CanvasSizeIssue } from "@/services/renderer/renderer-device";
 import type { MediaLoadFailure } from "@/media/types";
 import { EXPORT_MIME_TYPES } from "./mime-types";
+import type { GifOptions } from "./gif";
 
 export const EXPORT_QUALITY_VALUES = [
 	"low",
@@ -11,9 +12,11 @@ export const EXPORT_QUALITY_VALUES = [
 	"very_high",
 ] as const;
 
-export const EXPORT_FORMAT_VALUES = ["mp4", "webm"] as const;
+export const EXPORT_FORMAT_VALUES = ["mp4", "webm", "gif"] as const;
 
 export type ExportFormat = (typeof EXPORT_FORMAT_VALUES)[number];
+/** The formats the browser encodes itself; a GIF is made from an MP4 or WebM (see gif.ts). */
+export type VideoExportFormat = Exclude<ExportFormat, "gif">;
 export type ExportQuality = (typeof EXPORT_QUALITY_VALUES)[number];
 
 export interface ExportOptions {
@@ -37,6 +40,12 @@ export interface ExportOptions {
 	 * first (ITU BS.1770), then one gain goes on all of it, before the peak limiter. Unset: as mixed.
 	 */
 	loudness?: number;
+	/**
+	 * With format `gif`: its width, frame rate, loop and colours (unset: DEFAULT_GIF_OPTIONS). A GIF has no sound,
+	 * and its size and frame rate come from here: `quality`, `fps`, `size`, `bitrate`, `includeAudio` and
+	 * `loudness` are not used.
+	 */
+	gif?: GifOptions;
 }
 
 /** The smallest and largest `size` an export accepts. */
@@ -178,7 +187,7 @@ export type ExportIssue =
 	| CanvasSizeIssue
 	| { kind: "evenDimensions"; width: number; height: number }
 	| { kind: "sizeOverLimit"; width: number; height: number; max: number }
-	| { kind: "encoderUnsupported"; format: ExportFormat; width: number; height: number }
+	| { kind: "encoderUnsupported"; format: VideoExportFormat; width: number; height: number }
 	| { kind: "alreadyRunning" | "reviewRunning" | "empty" | "sceneNotFound" | "noProject" | "noBuffer" | "diskFull" | "pausedInBackground" | GraphicsIssueKind };
 
 export interface ExportResult {
@@ -205,7 +214,9 @@ export type ExportStep =
 	| { kind: "measuring-loudness"; pass?: number; percent?: number }
 	| { kind: "mixing-audio" }
 	| { kind: "starting-encoding" }
-	| { kind: "finalizing" };
+	| { kind: "finalizing" }
+	/** The frames are drawn: the editor's server makes them into the GIF. */
+	| { kind: "making-gif" };
 
 /**
  * The loudness passes' progress (measureLoudnessGain) as export stages. Each pass reads the whole mix, which
@@ -235,6 +246,7 @@ export function exportStageText(stage: ExportStep): string {
 		case "mixing-audio": return "mixing audio";
 		case "starting-encoding": return "starting encoding";
 		case "finalizing": return "finalizing video";
+		case "making-gif": return "making the GIF";
 	}
 }
 

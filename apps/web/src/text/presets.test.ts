@@ -17,6 +17,8 @@ test("workspace preset API saves, reloads, replaces and applies a named style", 
 	);
 	const previous = process.env.AGENT_WORKSPACE;
 	process.env.AGENT_WORKSPACE = workspace;
+	// A workspace set up before the starter styles: this one lists only its own.
+	await fs.mkdir(path.join(workspace, "presets"));
 	try {
 		const save = (style: Record<string, string | number>) =>
 			POST(

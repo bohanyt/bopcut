@@ -1,4 +1,4 @@
-import { Fragment, useRef } from "react";
+import { Fragment, useEffect, useRef } from "react";
 import { useHiddenEdges } from "@/hooks/use-hidden-edges";
 import { useI18n } from "@/i18n/provider";
 import { useEditor } from "@/editor/use-editor";
@@ -43,6 +43,7 @@ import {
 	Undo02Icon,
 	Redo02Icon,
 	ArrowLeftDoubleIcon,
+	ArrowShrinkIcon,
 	ArrowDown01Icon,
 	Note01Icon,
 	ArrowLeft01Icon,
@@ -59,6 +60,8 @@ import { noteBookmarks } from "@/timeline/bookmarks/open-notes";
 import { reviewCounts } from "@/timeline/bookmarks/review";
 import { useGraphEditorController } from "./graph-editor/use-controller";
 import { ScriptToggle, VoiceOverControl } from "@/recording/voice-over-control";
+import { ClipToolStrip } from "@/editing/components/quick-tools";
+import { useIsMobile } from "@/hooks/use-mobile";
 
 export function TimelineToolbar({
 	zoomLevel,
@@ -81,6 +84,14 @@ export function TimelineToolbar({
 	const scrollRef = useRef<HTMLDivElement>(null);
 	const contentRef = useRef<HTMLDivElement>(null);
 	const hidden = useHiddenEdges({ scrollRef, contentRef });
+	// On a phone, selected clips get their own strip of tools in the toolbar's place (#1728).
+	const phone = useIsMobile();
+	const selecting = useEditor((e) => e.selection.getSelectedElements().length > 0);
+	const strip = phone && selecting;
+	// The other row starts at its own start: Split and Delete are not left scrolled out of view.
+	useEffect(() => {
+		if (scrollRef.current) scrollRef.current.scrollLeft = 0;
+	}, [strip]);
 	const scrollTools = (direction: 1 | -1) => {
 		const scroller = scrollRef.current;
 		scroller?.scrollBy({ left: direction * scroller.clientWidth * 0.8, behavior: "smooth" });
@@ -90,16 +101,20 @@ export function TimelineToolbar({
 	return (
 		<div className="relative border-b">
 			<ScrollArea ref={scrollRef} className="scrollbar-hidden">
-				<div ref={contentRef} className="flex h-10 pointer-coarse:h-12 w-max min-w-full items-center justify-between gap-2 px-2 py-1">
-					<ToolbarLeftSection />
-
-
-					<ToolbarRightSection
-						zoomLevel={zoomLevel}
-						minZoom={minZoom}
-						onZoomChange={(zoom) => setZoomLevel({ zoom })}
-						onZoom={handleZoom}
-					/>
+				<div ref={contentRef} className={cn("flex h-10 pointer-coarse:h-12 w-max min-w-full", strip ? "items-stretch px-1" : "items-center justify-between gap-2 px-2 py-1")}>
+					{strip ? (
+						<ClipToolStrip />
+					) : (
+						<>
+							<ToolbarLeftSection />
+							<ToolbarRightSection
+								zoomLevel={zoomLevel}
+								minZoom={minZoom}
+								onZoomChange={(zoom) => setZoomLevel({ zoom })}
+								onZoom={handleZoom}
+							/>
+						</>
+					)}
 				</div>
 			</ScrollArea>
 			{hidden.start && (
@@ -371,15 +386,16 @@ const SPLIT_MENU_ITEMS = {
 	"split-left": { icon: AlignLeftIcon, labelKey: "timeline.splitLeft", needsSelection: true },
 	"split-right": { icon: AlignRightIcon, labelKey: "timeline.splitRight", needsSelection: true },
 	"split-left-close": { icon: ArrowLeftDoubleIcon, labelKey: "timeline.splitLeftClose", needsSelection: true },
+	"close-gap": { icon: ArrowShrinkIcon, labelKey: "timeline.closeGapAtPlayhead", needsSelection: false },
 	"freeze-frame": { icon: SnowIcon, labelKey: "timeline.freezeFrame", needsSelection: false },
 } as const satisfies Record<string, { icon: IconSvgElement; labelKey: StaticMessageKey; needsSelection: boolean }>;
 
 /**
- * What the arrow beside Split offers: the other cuts at the playhead, then Freeze frame. CapCut shows
- * Delete left and Delete right as buttons of their own, so its menu leaves them out.
+ * What the arrow beside Split offers: the other cuts at the playhead, Close gap, then Freeze frame. CapCut
+ * shows Delete left and Delete right as buttons of their own, so its menu leaves them out.
  */
 export function splitMenuActions(style: EditorStyle): Array<keyof typeof SPLIT_MENU_ITEMS> {
-	return [...(style === "capcut" ? [] : (["split-left", "split-right"] as const)), "split-left-close", "freeze-frame"];
+	return [...(style === "capcut" ? [] : (["split-left", "split-right"] as const)), "split-left-close", "close-gap", "freeze-frame"];
 }
 
 /** A cut in the Split menu, with the key set for it. */

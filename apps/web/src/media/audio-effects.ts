@@ -1,7 +1,25 @@
 // Per-clip audio effects (muffled, echo, radio): one design, run by the export mixdown sample by
 // sample (createAudioEffectProcessor) and by preview as Web Audio nodes (connectAudioEffect). Both
 // use the same filter coefficients and structure, so a clip sounds the same in preview and export.
-// An effect works on the clip's sound after its volume and ends with the clip (no tail past its end).
+// An effect works on the clip's sound after its volume, with its equalizer (media/audio-eq),
+// compressor (media/audio-compressor), saturation (media/audio-saturation), gate, de-esser and limiter
+// (media/audio-dynamics) in the clip's
+// chain order (media/audio-chain), and ends with the clip (no tail past its end).
+
+import { designEqFilters, readEq } from "./audio-eq";
+import { compressorIsActive, compressorKernel, readCompressor, setKernel, type CompressorSettings } from "./audio-compressor";
+import { AUDIO_FX, readAudioChain, type AudioFx } from "./audio-chain";
+import {
+	DYNAMICS_FX,
+	createDynamicsKernel,
+	dynamicsIsActive,
+	isDynamicsFx,
+	readDynamics,
+	type DynamicsFx,
+	type DynamicsKernel,
+	type DynamicsSettings,
+} from "./audio-dynamics";
+import { createSaturationKernel, readSaturation, saturationIsActive, type SaturationSettings } from "./audio-saturation";
 
 export const AUDIO_EFFECTS = ["none", "muffled", "echo", "radio"] as const;
 /** Echo repeats stop once they are this quiet (-60 dB). */
@@ -16,7 +34,17 @@ export interface Biquad {
 }
 
 export interface AudioEffectDesign {
-	/** Filters in series. */
+	/** The order its parts run in (the clip's chain); the recommended order when not given. */
+	order?: readonly AudioFx[];
+	/** The clip's equalizer: filters in series. */
+	eq?: Biquad[];
+	/** The clip's compressor (on). */
+	compressor?: CompressorSettings;
+	/** The clip's saturation (on). */
+	saturation?: SaturationSettings;
+	/** The clip's gate, de-esser and limiter, each only when it works. */
+	dynamics?: Partial<Record<DynamicsFx, DynamicsSettings>>;
+	/** The effect's filters in series. */
 	filters: Biquad[];
 	/**
 	 * Soft clipping after the filters: tanh(drive * x) / drive, input held to -1..1. A quiet sound
@@ -45,6 +73,8 @@ function biquad({ kind, frequency, sampleRate }: { kind: "lowpass" | "highpass";
 export function readAudioEffect({ params }: { params: Record<string, unknown> }): { type: Exclude<AudioEffectType, "none">; amount: number } | null {
 	const type = params.audioEffect;
 	if (type !== "muffled" && type !== "echo" && type !== "radio") return null;
+	// Switched off in the clip's chain: it keeps its settings but does nothing.
+	if (params.audioEffectOff === true) return null;
 	const raw = Number(params.audioEffectAmount ?? 50);
 	return { type, amount: Number.isFinite(raw) ? Math.max(0, Math.min(1, raw / 100)) : 0.5 };
 }
@@ -68,14 +98,60 @@ export function designAudioEffect({ type, amount, sampleRate }: { type: Exclude<
 	return { filters: [highpass, highpass, lowpass, lowpass], drive: 1 + 3 * amount };
 }
 
+/**
+ * Everything on a clip's sound after its volume, for the export: its equalizer, compressor, saturation,
+ * gate, de-esser, limiter and effect, in its chain's order. Null when it has none of them.
+ */
+export function designClipAudio({ params, sampleRate }: { params: Record<string, unknown>; sampleRate: number }): AudioEffectDesign | null {
+	const eq = designEqFilters(readEq(params), sampleRate);
+	const compressor = readCompressor(params);
+	const effect = readAudioEffect({ params });
+	const dynamics: Partial<Record<DynamicsFx, DynamicsSettings>> = {};
+	for (const fx of DYNAMICS_FX) {
+		const settings = readDynamics(fx, params);
+		if (dynamicsIsActive(fx, settings)) dynamics[fx] = settings;
+	}
+	const hasDynamics = Object.keys(dynamics).length > 0;
+	const saturation = readSaturation(params);
+	if (!effect && eq.length === 0 && !compressorIsActive(compressor) && !saturationIsActive(saturation) && !hasDynamics) return null;
+	return {
+		order: readAudioChain(params),
+		...(effect ? designAudioEffect({ ...effect, sampleRate }) : { filters: [] }),
+		...(eq.length > 0 && { eq }),
+		...(compressorIsActive(compressor) && { compressor }),
+		...(saturationIsActive(saturation) && { saturation }),
+		...(hasDynamics && { dynamics }),
+	};
+}
+
+/** Direct form I state per filter and channel: x1, x2, y1, y2. */
+function filterStates(filters: readonly Biquad[]): Float64Array[][] {
+	return filters.map(() => [new Float64Array(4), new Float64Array(4)]);
+}
+
+function runFilters(filters: readonly Biquad[], states: Float64Array[][], channel: number, input: number): number {
+	let x = input;
+	for (let index = 0; index < filters.length; index++) {
+		const { b, a } = filters[index];
+		const s = states[index][channel];
+		const y = b[0] * x + b[1] * s[0] + b[2] * s[1] - a[0] * s[2] - a[1] * s[3];
+		s[1] = s[0]; s[0] = x; s[3] = s[2]; s[2] = y;
+		x = y;
+	}
+	return x;
+}
+
 function shape({ x, drive }: { x: number; drive: number }): number {
 	return Math.tanh(drive * Math.max(-1, Math.min(1, x))) / drive;
 }
 
 /** The effect for the export mixdown: processes one stereo sample in place, in time order. */
 export function createAudioEffectProcessor({ design, sampleRate }: { design: AudioEffectDesign; sampleRate: number }): (stereo: Float64Array) => void {
-	// Direct form I state per filter and channel: x1, x2, y1, y2.
-	const states = design.filters.map(() => [new Float64Array(4), new Float64Array(4)]);
+	const eq = design.eq ?? [];
+	const eqStates = filterStates(eq);
+	const states = filterStates(design.filters);
+	const compressor = design.compressor && compressorIsActive(design.compressor) ? compressorKernel(sampleRate) : null;
+	if (compressor && design.compressor) setKernel(compressor, design.compressor);
 	const echo = design.echo;
 	const delay = echo ? Math.max(1, Math.round(echo.delaySeconds * sampleRate)) : 0;
 	// The last `repeats * delay` samples (after the filters) of each channel; the next one goes at `position`.
@@ -83,16 +159,19 @@ export function createAudioEffectProcessor({ design, sampleRate }: { design: Aud
 	const lines = echo ? [new Float64Array(span), new Float64Array(span)] : [];
 	const tapGains = echo ? Array.from({ length: echo.repeats }, (_, k) => echo.wet * echo.feedback ** k) : [];
 	let position = 0;
-	return (stereo) => {
+	const runEq = (stereo: Float64Array) => {
+		stereo[0] = runFilters(eq, eqStates, 0, stereo[0]);
+		stereo[1] = runFilters(eq, eqStates, 1, stereo[1]);
+	};
+	const runCompressor = (stereo: Float64Array) => {
+		// One gain for both channels, from the louder one, then its style's colour.
+		const gain = compressor!.gain(stereo[0], stereo[1]);
+		stereo[0] = compressor!.color(stereo[0] * gain);
+		stereo[1] = compressor!.color(stereo[1] * gain);
+	};
+	const runEffect = (stereo: Float64Array) => {
 		for (let channel = 0; channel < 2; channel++) {
-			let x = stereo[channel];
-			for (let index = 0; index < design.filters.length; index++) {
-				const { b, a } = design.filters[index];
-				const s = states[index][channel];
-				const y = b[0] * x + b[1] * s[0] + b[2] * s[1] - a[0] * s[2] - a[1] * s[3];
-				s[1] = s[0]; s[0] = x; s[3] = s[2]; s[2] = y;
-				x = y;
-			}
+			let x = runFilters(design.filters, states, channel, stereo[channel]);
 			if (design.drive !== undefined) x = shape({ x, drive: design.drive });
 			if (echo) {
 				const line = lines[channel];
@@ -107,6 +186,28 @@ export function createAudioEffectProcessor({ design, sampleRate }: { design: Aud
 			stereo[channel] = x;
 		}
 		if (echo) position = (position + 1) % span;
+	};
+	const hasEffect = design.filters.length > 0 || design.drive !== undefined || echo !== undefined;
+	const kernels: Partial<Record<DynamicsFx, DynamicsKernel>> = {};
+	for (const fx of DYNAMICS_FX) {
+		const settings = design.dynamics?.[fx];
+		if (settings && dynamicsIsActive(fx, settings)) kernels[fx] = createDynamicsKernel(fx, settings, sampleRate);
+	}
+	const saturation = design.saturation && saturationIsActive(design.saturation) ? createSaturationKernel(design.saturation, sampleRate) : null;
+	// The parts this clip has, in its chain's order (a design without one: the recommended order).
+	const order = [...(design.order ?? []), ...AUDIO_FX.filter((fx) => !design.order?.includes(fx))];
+	const stages = order.flatMap((fx): ((stereo: Float64Array) => void)[] => {
+		if (isDynamicsFx(fx)) {
+			const kernel = kernels[fx];
+			return kernel ? [(stereo) => kernel.run(stereo)] : [];
+		}
+		if (fx === "eq") return eq.length > 0 ? [runEq] : [];
+		if (fx === "comp") return compressor ? [runCompressor] : [];
+		if (fx === "sat") return saturation ? [(stereo) => saturation.run(stereo)] : [];
+		return hasEffect ? [runEffect] : [];
+	});
+	return (stereo) => {
+		for (let index = 0; index < stages.length; index++) stages[index](stereo);
 	};
 }
 

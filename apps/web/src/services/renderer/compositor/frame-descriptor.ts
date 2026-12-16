@@ -13,10 +13,13 @@ import {
 	type ResolvedGraphicNodeState,
 } from "../nodes/graphic-node";
 import { Model3dNode } from "../nodes/model3d-node";
+import { LottieNode } from "../nodes/lottie-node";
 import { CompoundNode } from "../nodes/compound-node";
 import { wasmCompositor } from "./wasm-compositor";
 import { compoundPicture, compoundPictureKey, identityKey } from "./compound-pictures";
 import { textOutputBounds } from "./text-bounds";
+import { mixTransitionItems } from "./transition-items";
+import { nodeElementId, nodeMixProgress, nodeTransitionMix } from "../transition-mix";
 import { ImageNode } from "../nodes/image-node";
 import { RootNode } from "../nodes/root-node";
 import { StickerNode } from "../nodes/sticker-node";
@@ -36,6 +39,7 @@ import type {
 	TextureUploadDescriptor,
 } from "./types";
 import { DEFAULT_GRAPHIC_SOURCE_SIZE } from "@/graphics";
+import { TICKS_PER_SECOND } from "@/wasm";
 import { checkGraphicsContext, getRendererLimits } from "../renderer-device";
 
 export async function buildFrameDescriptor({
@@ -97,11 +101,14 @@ async function collectNode({
 }): Promise<void> {
 	signal?.throwIfAborted();
 	if (node instanceof RootNode) {
+		// Where each clip's first item is, for a mixed transition part drawn with the clip after its cut.
+		const firstItemOf = new Map<string, number>();
 		for (let index = 0; index < node.children.length; index++) {
 			const child = node.children[index];
 			// A clip with nothing to show now (off-time, or a frame that did not load) draws nothing:
 			// skip it here instead of awaiting each of thousands of clips on a long timeline.
 			if (isTimedNode(child) && !child.resolved) continue;
+			const start = items.length;
 			await collectNode({
 				node: child,
 				renderer,
@@ -110,6 +117,15 @@ async function collectNode({
 				textures,
 				signal,
 			});
+			if (items.length === start) continue;
+			const mix = nodeTransitionMix(child);
+			if (mix) {
+				// The part is on a track above the clip, so the clip's items came first.
+				mixTransitionItems({ items, start, into: firstItemOf.get(mix.into), kind: mix.kind, params: mix.params, progress: nodeMixProgress(child) });
+				continue;
+			}
+			const id = nodeElementId(child);
+			if (id !== undefined && !firstItemOf.has(id)) firstItemOf.set(id, start);
 		}
 		return;
 	}
@@ -209,6 +225,7 @@ async function collectNode({
 		node instanceof VideoNode ||
 		node instanceof ImageNode ||
 		node instanceof Model3dNode ||
+		node instanceof LottieNode ||
 		node instanceof StickerNode ||
 		node instanceof GraphicNode
 	) {
@@ -252,7 +269,7 @@ async function collectVisualSourceNode({
 	items,
 	textures,
 }: {
-	node: VideoNode | ImageNode | Model3dNode | StickerNode | GraphicNode;
+	node: VideoNode | ImageNode | Model3dNode | LottieNode | StickerNode | GraphicNode;
 	renderer: CanvasRenderer;
 	path: string;
 	items: FrameItemDescriptor[];
@@ -299,6 +316,10 @@ async function collectVisualSourceNode({
 					height,
 					logicalWidth,
 					logicalHeight,
+					time: {
+						seconds: node.resolved.localTime / TICKS_PER_SECOND,
+						duration: node.resolved.duration / TICKS_PER_SECOND,
+					},
 				})
 			: node.resolved.source;
 	if (!source) return;
@@ -309,7 +330,7 @@ async function collectVisualSourceNode({
 		source,
 		width,
 		height,
-		version: node instanceof GraphicNode ? undefined : (node.resolved as ResolvedVisualSourceNodeState).sourceVersion,
+		version: node instanceof GraphicNode ? node.sourceVersion : (node.resolved as ResolvedVisualSourceNodeState).sourceVersion,
 	});
 	const { mask, strokeLayer } = buildMaskArtifacts({
 		node,
@@ -551,7 +572,7 @@ function buildMaskArtifacts({
 	transform,
 	textures,
 }: {
-	node: VideoNode | ImageNode | Model3dNode | StickerNode | GraphicNode;
+	node: VideoNode | ImageNode | Model3dNode | LottieNode | StickerNode | GraphicNode;
 	renderer: CanvasRenderer;
 	path: string;
 	transform: QuadTransformDescriptor;

@@ -214,11 +214,14 @@ test("the editor's route: whether a command is set, and a clip's range of stored
 	expect((await post(clip)).status).toBe(200);
 	expect(clipOutputName("editor", "media-take", 0.5, 2.5)).not.toBe(name);
 
-	for (const body of [null, { ...clip, mediaId: "../media-take" }, { ...clip, end: 0.5 }, { ...clip, start: -1 }, { ...clip, end: 4 * 60 * 60 }]) {
+	for (const body of [null, { ...clip, mediaId: "../media-take" }, { ...clip, end: 0.5 }, { ...clip, start: -1 }]) {
 		const refused = await post(body);
 		expect(refused.status).toBe(400);
 		expect(await refused.json()).toEqual({ error: "Pass projectId, mediaId, and start and end in seconds of the source." });
 	}
+	const tooLong = await post({ ...clip, end: 4 * 60 * 60 });
+	expect(tooLong.status).toBe(400);
+	expect((await tooLong.json()).error).toContain("split the clip first");
 	const failed = await post(clip, { setting: setting("fail") });
 	expect(failed.status).toBe(400);
 	expect(await failed.json()).toEqual({ error: "The voice separation command failed: model weights missing" });

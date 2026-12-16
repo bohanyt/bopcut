@@ -14,9 +14,11 @@ import { useElementSelection } from "@/timeline/hooks/element/use-element-select
 import { usePropertiesStore } from "./stores/properties-store";
 import { getPropertiesConfig } from "./registry";
 import { cn } from "@/utils/ui";
-import { EmptyView } from "./empty-view";
+import { EmptyView, ProjectFrameSummary } from "./empty-view";
 import { CaptionProperties } from "@/text/components/caption-properties";
 import { MultiVolumeControl } from "./components/multi-volume";
+import { NormalizeLoudnessSection } from "@/editing/components/normalize-loudness-section";
+import { normalizableClips } from "@/editing/normalize-loudness";
 import { MultiTransformControl } from "./components/multi-transform";
 import { MultiSpeedControl } from "@/speed/components/multi-speed";
 import { MultiAnimationSection } from "@/animation/components/multi-animation";
@@ -25,6 +27,7 @@ import { TightenPausesSection } from "@/editing/components/tighten-pauses-dialog
 import { propertiesAsList } from "@/editor/editor-style";
 import { PropertiesList } from "./components/properties-list";
 import type { ReactNode } from "react";
+import { QuickToolsBar } from "@/editing/components/quick-tools";
 
 export function PropertiesPanel() {
 	const editor = useEditor();
@@ -37,7 +40,9 @@ export function PropertiesPanel() {
 	if (selectedElements.length === 0) {
 		return (
 			<div className="panel bg-background flex h-full flex-col items-center justify-center overflow-hidden rounded-sm border">
-				<EmptyView />
+				<EmptyView>
+					<ProjectFrameSummary />
+				</EmptyView>
 			</div>
 		);
 	}
@@ -47,6 +52,7 @@ export function PropertiesPanel() {
 		const text = selected.find(({ element }) => element.type === "text");
 		// The selected audio takes, as the clip menu's Tighten pauses takes them.
 		const takes = selected.filter(({ element }) => element.type === "audio").map(({ track, element }) => ({ trackId: track.id, elementId: element.id }));
+		const loud = normalizableClips(editor, selectedElements);
 		return (
 			<div className="panel bg-background flex h-full flex-col overflow-auto rounded-sm border">
 				{text?.element.type === "text" && <CaptionProperties element={text.element} trackId={text.track.id} presetsOnly />}
@@ -54,6 +60,7 @@ export function PropertiesPanel() {
 				<MultiTransformControl refs={selectedElements} />
 				<MultiSpeedControl refs={selectedElements} />
 				<MultiVolumeControl refs={selectedElements} />
+				{loud.length > 0 && <NormalizeLoudnessSection clips={loud} />}
 				{takes.length > 0 && <TightenPausesSection takes={takes} />}
 				<p className="text-muted-foreground text-sm">
 					{t("properties.selected", { count: selectedElements.length })}
@@ -100,9 +107,14 @@ export function PropertiesPanel() {
 		</>
 	) : content;
 
+	// One-click tools that fit the clip, above its properties (#1728); none for a locked clip.
+	const quickTools = !locked && <QuickToolsBar clip={{ trackId: track.id, elementId: element.id }} />;
+
 	if (propertiesAsList(style) && visibleTabs.length > 1) {
 		return (
-			<div className="panel bg-background flex h-full overflow-hidden rounded-sm border">
+			<div className="panel bg-background flex h-full flex-col overflow-hidden rounded-sm border">
+				{quickTools}
+				<div className="flex min-h-0 flex-1">
 				<PropertiesList
 					parts={visibleTabs}
 					elementId={element.id}
@@ -113,12 +125,15 @@ export function PropertiesPanel() {
 					onInView={(tabId) => setActiveTab({ elementType: element.type, tabId })}
 					wrap={shown}
 				/>
+				</div>
 			</div>
 		);
 	}
 
 	return (
-		<div className="panel bg-background flex h-full overflow-hidden rounded-sm border">
+		<div className="panel bg-background flex h-full flex-col overflow-hidden rounded-sm border">
+			{quickTools}
+			<div className="flex min-h-0 flex-1">
 			{/* One tab needs no strip: its sections carry their own titles. */}
 			{visibleTabs.length > 1 && (<TooltipProvider delayDuration={0}>
 				<div data-properties-tabs className="flex shrink-0 flex-col gap-0.5 border-r p-1 scrollbar-hidden overflow-y-auto">
@@ -152,6 +167,7 @@ export function PropertiesPanel() {
 			<ScrollArea className="flex-1 scrollbar-hidden">
 				{shown(activeTab.content({ trackId: track.id }))}
 			</ScrollArea>
+			</div>
 		</div>
 	);
 }

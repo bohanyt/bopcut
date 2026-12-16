@@ -1,4 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
+import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { addWakeTab, resetWake } from "@/agent/wake-server";
@@ -27,6 +28,25 @@ test("cross-site and foreign browser requests are rejected on loopback", async (
 	expect((await GET(new Request("http://localhost/api/proxies", {
 		headers: { Host: "127.0.0.1:3456", Origin: "http://127.0.0.1:3456" },
 	}))).status).toBe(404);
+});
+
+test("a proxy is served as MP4, or as WebM when it keeps a transparent source's alpha (#1639)", async () => {
+	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "proxy-route-"));
+	const found = spyOn(proxyServer, "proxyPath");
+	try {
+		for (const [name, type] of [["a.webm", "video/webm"], ["b.mp4", "video/mp4"]]) {
+			const file = path.join(dir, name);
+			await fs.writeFile(file, "proxy");
+			found.mockResolvedValueOnce(file);
+			const response = await GET(new Request("http://localhost/api/proxies?key=k", { headers: { Host: "localhost:3000" } }));
+			expect(response.status).toBe(200);
+			expect(response.headers.get("content-type")).toBe(type);
+			expect(await response.text()).toBe("proxy");
+		}
+	} finally {
+		found.mockRestore();
+		await fs.rm(dir, { recursive: true, force: true });
+	}
 });
 
 test("an editor tab's session rides on the stream the tab already holds and ends with it", async () => {

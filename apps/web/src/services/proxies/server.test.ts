@@ -3,7 +3,7 @@ import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { clearProxies, ensureProxySpace, fingerprint, openSession, updateSession } from "./server";
+import { clearProxies, ensureProxySpace, fingerprint, openSession, proxyPath, updateSession } from "./server";
 import { acquireProxyWriter } from "./cache-files";
 import * as processes from "@/retrieval/process";
 import type { ProxyUpdate } from "./mapping";
@@ -820,4 +820,77 @@ test("CUDA is left alone after two sources failed for an unknown reason", async 
 		await tab.wait(event => event.state === "ready" && event.done === 4);
 		expect(attempts).toEqual(["unknown-a:cuda", "unknown-a:current", "unknown-b:cuda", "unknown-b:current", "unknown-c:current", "unknown-d:current"]);
 	} finally { await f.dispose(); clock.mockRestore(); run.mockRestore(); }
+});
+
+/** Tools for a transparent VP9 source (`overlay…`) next to an H.264 one: its probe, and every encode, recorded. */
+function alphaTools(failAlpha = false, sourceTag = "alpha_mode") {
+	const encodes: string[][] = [];
+	const run = spyOn(processes, "runBackgroundProcess").mockImplementation(async (_command, args) => {
+		if (args.includes("-encoders")) return toolResult("h264_nvenc");
+		if (args.includes("-show_frames")) {
+			const name = path.basename(args.at(-1)!);
+			const encoded = name.startsWith(".job-");
+			const transparent = name.startsWith("overlay") || name.endsWith(".webm");
+			// A camera file given an alpha tag by a tool that copied it: H.264 has no alpha plane, so it is still opaque.
+			const tagged = name.startsWith("tagged");
+			return toolResult(JSON.stringify({
+				streams: [{ codec_name: transparent ? "vp9" : "h264", ...(tagged && { tags: { ALPHA_MODE: "1" } }), width: encoded ? 960 : 1920, height: encoded ? 540 : 1080, pix_fmt: "yuv420p", time_base: "1/1", duration: 3,
+					// Matroska's AlphaMode reads as alpha_mode; a tag copied from the source as ALPHA_MODE.
+					...(transparent && { tags: { [encoded ? "ALPHA_MODE" : sourceTag]: "1" } }) }],
+				frames: [0, 1, 2].map(best_effort_timestamp => ({ best_effort_timestamp, key_frame: 1, pict_type: "I" })),
+			}));
+		}
+		if (args.includes("-fs")) {
+			encodes.push(args);
+			if (failAlpha && args.includes("libvpx-vp9")) throw Object.assign(new Error("tool exited with code 1"), { stderr: "Unknown decoder 'libvpx-vp9'" });
+			await fs.writeFile(args.at(-1)!, "proxy");
+		}
+		return toolResult();
+	});
+	return { run, encodes };
+}
+
+test("a transparent VP9 source gets a VP9 proxy that keeps its alpha, when software encoding is allowed (#1639)", async () => {
+	const f = await fixture(["overlay", "camera"]);
+	// The source's tag copied from another file, as FFmpeg writes it then.
+	const { run, encodes } = alphaTools(false, "ALPHA_MODE");
+	try {
+		const tab = f.tab("alpha", ["overlay", "camera"], false, true, { software: true });
+		await tab.wait(event => event.done === 2 && event.state === "ready");
+		const [overlay, camera] = await Promise.all(["overlay", "camera"].map(id => fingerprint(path.join(f.media, id + ".mp4"))));
+		const vp9 = encodes.find(args => args.at(-1)!.endsWith(".webm"))!;
+		// libvpx decodes the source (FFmpeg's own decoder drops the alpha plane) and encodes every frame as a key frame.
+		expect(vp9.indexOf("libvpx-vp9")).toBeLessThan(vp9.indexOf("-i"));
+		expect(vp9.slice(vp9.lastIndexOf("-c:v"))).toEqual(expect.arrayContaining(["libvpx-vp9", "-g", "1", "-auto-alt-ref", "0"]));
+		expect(vp9[vp9.indexOf("-pix_fmt") + 1]).toBe("yuva420p");
+		expect(encodes.find(args => args.at(-1)!.endsWith(".mp4"))).toContain("h264_nvenc");
+		expect((await fs.readdir(f.cache)).filter(name => !name.endsWith(".lock")).sort())
+			.toEqual([camera.key + ".json", camera.key + ".mp4", overlay.key + ".json", overlay.key + ".webm"].sort());
+		expect(tab.events.find(event => event.media?.id === "overlay")?.media?.info).toMatchObject({ key: overlay.key, width: 1920, height: 1080, encoding: "libvpx-vp9" });
+		expect(await proxyPath(overlay.key)).toBe(path.join(f.cache, overlay.key + ".webm"));
+		expect(await proxyPath(camera.key)).toBe(path.join(f.cache, camera.key + ".mp4"));
+	} finally { await f.dispose(); run.mockRestore(); }
+});
+
+test("without software encoding a transparent source has no proxy; a failed VP9 proxy does not stop the others (#1639)", async () => {
+	const f = await fixture(["overlay-a", "camera", "tagged"]);
+	const { run, encodes } = alphaTools();
+	try {
+		const tab = f.tab("hardware-only", ["overlay-a", "camera", "tagged"]);
+		await tab.wait(event => event.done === 3 && event.state === "ready");
+		expect(encodes).toHaveLength(2);
+		expect(encodes.every(args => args.at(-1)!.endsWith(".mp4"))).toBe(true);
+		expect(tab.events.flatMap(event => event.media ?? []).map(({ id }) => id)).toEqual(["camera", "tagged"]);
+	} finally { await f.dispose(); run.mockRestore(); }
+
+	const g = await fixture(["overlay-a", "overlay-b", "overlay-c", "overlay-d", "camera"]);
+	const failing = alphaTools(true);
+	try {
+		const tab = g.tab("no-libvpx", ["overlay-a", "overlay-b", "overlay-c", "overlay-d", "camera"], false, true, { software: true });
+		await tab.wait(event => event.done === 5 && event.state !== "preparing");
+		expect(tab.events.some(event => event.state === "failed")).toBe(false);
+		expect(tab.events.flatMap(event => event.media ?? []).map(({ id }) => id)).toEqual(["camera"]);
+		// Nothing staged is left behind.
+		expect((await fs.readdir(g.cache)).filter(name => name.startsWith(".job-"))).toEqual([]);
+	} finally { await g.dispose(); failing.run.mockRestore(); }
 });

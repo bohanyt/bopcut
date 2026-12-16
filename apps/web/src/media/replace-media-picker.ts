@@ -6,14 +6,14 @@ import { dismissToast } from "@/utils/toast";
 import { AddMediaAssetCommand, BatchCommand, ReplaceClipMediaCommand } from "@/commands";
 import type { EditorCore } from "@/core";
 import { getBrowserTranslator } from "@/i18n/browser";
-import { isModelFile } from "@/media/media-utils";
+import { MODEL_ACCEPT, isModelFile } from "@/media/media-utils";
 import { type ReplacementMedia, replaceMediaInScenes } from "@/timeline/replace-media";
 
 /** Files the picker offers for clips of this kind (what replaceMediaMismatch accepts). */
 export function replacementAccept(kind: "video" | "audio" | "image"): string {
 	if (kind === "video") return "video/*,.m4v,.mkv,.ts,.m2ts,.mov";
 	if (kind === "audio") return "audio/*,video/*,.flac,.m4v,.mkv,.mov";
-	return "image/*,.glb,.gltf";
+	return `image/*,${MODEL_ACCEPT},.json,.lottie`;
 }
 
 /**

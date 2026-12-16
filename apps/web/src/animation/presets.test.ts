@@ -125,6 +125,58 @@ describe("animation presets", () => {
 		expect(layer(el, 2).typed).toBe(1);
 	});
 
+	test("letters, words and scramble run over their length, for text only (#1703)", () => {
+		const video = { ...text(), type: "video" } as unknown as TextElement;
+		const lengths = { letters: 1, words: 0.8, scramble: 1, "write-on": 2 };
+		for (const type of ["letters", "words", "scramble", "write-on"] as const) {
+			expect(() => applyAnimationPresets(video, { in: { type } })).toThrow(`${type} is for text`);
+			expect(readAnimationPresets(applyAnimationPresets(text(3), { in: { type } })).in).toEqual({ type, duration: lengths[type] });
+		}
+		expect(layer(applyAnimationPresets(text(3), { in: { type: "write-on" } }), 1).letters).toMatchObject({ kind: "write-on", progress: 0.5 });
+		const el = applyAnimationPresets(text(3), { in: { type: "scramble", duration: 2 } });
+		expect(layer(el, 0).letters).toEqual({ kind: "scramble", progress: 0, step: 0 });
+		// The random letters change 20 times a second, counted from the clip's start.
+		expect(layer(el, 1.01).letters).toEqual({ kind: "scramble", progress: expect.closeTo(0.505, 6), step: 20 });
+		expect(layer(el, 2).letters).toBeNull();
+		// Nothing else of the clip moves: the letters do it themselves.
+		expect({ ...layer(el, 1), letters: null }).toEqual({ opacity: 1, scale: 1, offsetY: 0, rotate: 0, blur: 0, typed: 1, letters: null });
+		expect(layer(applyAnimationPresets(text(3), { in: { type: "words" } }), 0.4).letters).toMatchObject({ kind: "words", progress: 0.5 });
+	});
+
+	test("the text presets also go out: typewriter deletes from the end, the others leave first letter first, for text only", () => {
+		const video = { ...text(), type: "video" } as unknown as TextElement;
+		const lengths = { typewriter: 0.6, letters: 0.8, words: 0.6, scramble: 0.8, "write-on": 1.5 };
+		for (const type of ["typewriter", "letters", "words", "scramble", "write-on"] as const) {
+			expect(() => applyAnimationPresets(video, { out: { type } })).toThrow(`${type} is for text`);
+			expect(readAnimationPresets(applyAnimationPresets(text(3), { out: { type } })).out).toEqual({ type, duration: lengths[type] });
+		}
+		const typing = applyAnimationPresets(text(3), { out: { type: "typewriter", duration: 2 } });
+		expect(layer(typing, 0.5).typed).toBe(1);
+		expect(layer(typing, 2).typed).toBeCloseTo(0.5, 6);
+		const el = applyAnimationPresets(text(3), { out: { type: "scramble", duration: 2 } });
+		expect(layer(el, 0.5).letters).toBeNull();
+		expect(layer(el, 2).letters).toEqual({ kind: "scramble", progress: expect.closeTo(0.5, 6), step: 40, leaving: true });
+		// In and out on one clip: each runs on its own side.
+		const both = applyAnimationPresets(text(3), { in: { type: "letters" }, out: { type: "write-on" } });
+		expect(layer(both, 0.5).letters).toMatchObject({ kind: "letters", progress: 0.5 });
+		expect(layer(both, 0.5).letters?.leaving).toBeUndefined();
+		expect(layer(both, 1.5).letters).toBeNull();
+		expect(layer(both, 2.25).letters).toMatchObject({ kind: "write-on", progress: 0.5, leaving: true });
+	});
+
+	test("letters and words also pop or blur, in and out, for text only", () => {
+		const video = { ...text(), type: "video" } as unknown as TextElement;
+		const lengths = { "letters-pop": [1, 0.8], "letters-blur": [1, 0.8], "words-pop": [0.8, 0.6], "words-blur": [0.8, 0.6] } as const;
+		for (const [type, [inLength, outLength]] of Object.entries(lengths) as [keyof typeof lengths, readonly [number, number]][]) {
+			expect(() => applyAnimationPresets(video, { in: { type } })).toThrow(`${type} is for text`);
+			const el = applyAnimationPresets(text(3), { in: { type }, out: { type } });
+			expect(readAnimationPresets(el)).toEqual({ in: { type, duration: inLength }, out: { type, duration: outLength } });
+			const [kind, motion] = type.split("-") as ["letters" | "words", "pop" | "blur"];
+			expect(layer(el, inLength / 2).letters).toEqual({ kind, motion, progress: expect.closeTo(0.5, 6), step: Math.floor((inLength / 2) * 20) });
+			expect(layer(el, 3 - outLength / 2).letters).toMatchObject({ kind, motion, progress: expect.closeTo(0.5, 6), leaving: true });
+		}
+	});
+
 	test("on a short clip both sides are shortened alike; a longer clip keeps the out preset at its end", () => {
 		const short = applyAnimationPresets(text(0.4), { in: { type: "fade", duration: 0.3 }, out: { type: "fade", duration: 0.3 } });
 		expect(layer(short, 0.1).opacity).toBeLessThan(1); // the in side runs to 0.2 s

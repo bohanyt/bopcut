@@ -3,6 +3,10 @@ import type { MediaAsset, MediaType } from "@/media/types";
 export const SUPPORTS_AUDIO: readonly MediaType[] = ["audio", "video"];
 export const GIF_SOURCE_FPS_HEADER = "X-Bopencut-GIF-FPS";
 export const GIF_VARIABLE_DELAY_HEADER = "X-Bopencut-GIF-Variable-Delay";
+/** Sent to the video conversion: "vp9" when the browser cannot decode H.264 either. */
+export const VIDEO_TARGET_HEADER = "X-Bopencut-Video-Target";
+/** Answered by the video conversion when the video kept its transparency. */
+export const VIDEO_ALPHA_HEADER = "X-Bopencut-Video-Alpha";
 
 export function mediaSupportsAudio({
 	media,
@@ -13,7 +17,34 @@ export function mediaSupportsAudio({
 	return SUPPORTS_AUDIO.includes(media.type);
 }
 
-export const isModelFile = (file: { name: string }): boolean => /\.(glb|gltf)$/i.test(file.name);
+/**
+ * 3D model files the editor draws: glTF (GLB, a self-contained glTF, and VRM avatars, which are GLB),
+ * FBX, OBJ, COLLADA (DAE), STL and PLY, each read as one file.
+ */
+export const MODEL_EXTENSIONS = ["glb", "gltf", "vrm", "fbx", "obj", "dae", "stl", "ply"] as const;
+/** How a model file is read: a VRM is a GLB. */
+export type ModelFormat = "glb" | "gltf" | "fbx" | "obj" | "dae" | "stl" | "ply";
+/** The model extensions for a file picker. */
+export const MODEL_ACCEPT = MODEL_EXTENSIONS.map((extension) => `.${extension}`).join(",");
+const MODEL_FILE = new RegExp(`\\.(${MODEL_EXTENSIONS.join("|")})$`, "i");
+
+export const isModelFile = (file: { name: string }): boolean => MODEL_FILE.test(file.name);
+
+/** How a model file is read, by its name; null for a file that is not a model. */
+export function modelFormat(name: string): ModelFormat | null {
+	const extension = MODEL_FILE.exec(name)?.[1]?.toLowerCase();
+	if (!extension) return null;
+	return extension === "vrm" ? "glb" : (extension as ModelFormat);
+}
+
+/** A Lottie animation: Lottie JSON (from After Effects through Bodymovin) or a dotLottie (`.lottie`). */
+export const isLottieFile = (file: { name: string }): boolean => /\.(json|lottie)$/i.test(file.name);
+
+/**
+ * Media kept as an "image" that the editor draws itself, frame by frame: a 3D model or a Lottie. The
+ * browser cannot decode it as a picture, so its thumbnail is made when it is imported.
+ */
+export const isDrawnFile = (file: { name: string }): boolean => isModelFile(file) || isLottieFile(file);
 
 const MEDIA_EXTENSIONS: Record<MediaType, RegExp> = {
 	video: /\.(mp4|m4v|mov|webm|mkv|ts|m2ts)$/i,
@@ -32,7 +63,7 @@ export const getMediaTypeFromFile = ({
 }): MediaType | null => {
 	const { type } = file;
 
-	if (isModelFile(file)) return "image";
+	if (isDrawnFile(file)) return "image";
 
 	if (type.startsWith("image/")) {
 		return "image";

@@ -2,6 +2,7 @@
 import { getDraftRejectionDescription, localizeErrorDetail } from "@/i18n/error-details";
 import { getBrowserTranslator } from "@/i18n/browser";
 import { appliedSummary, changedOutOfView } from "./applied-summary";
+import { showAppliedDraft } from "./applied-draft";
 import { draftHistory, snapshotHistory } from "./history";
 import { markAnswered, wasAnswered } from "./answered";
 import { evidenceImage } from "./evidence";
@@ -13,6 +14,8 @@ import { stillFileName } from "@/timeline/freeze-frame";
 import { canFollowFace, type FollowPlan } from "@/reframe/follow-trace";
 import { readGrayFrames } from "@/reframe/read-frames";
 import { followForDraft } from "./face-follow-prep";
+import { shotsForDraft, type ShotPlan } from "./split-shots-prep";
+import { readSceneSignal } from "@/timeline/scene-cut-frames";
 import { EditorCore } from "@/core";
 import { storageService } from "@/services/storage/service";
 import { type SourceWord, parseSourceWords } from "@/media/words";
@@ -22,8 +25,8 @@ import { isAudioTrackIndex } from "./draft-ops/media";
 import { toast } from "sonner";
 import { loadIcon } from "@/stickers/providers/iconify";
 import { type AgentElement, type LoadedMedia, assetKey, fittedTextFamily } from "./elements";
-import { checkExistingMediaReadable, existingAgentMedia, loadAgentAsset } from "./asset-loading";
-import { assetFailureReport } from "./asset-failures";
+import { AssetLoadError, checkExistingMediaReadable, existingAgentMedia, loadAgentAsset } from "./asset-loading";
+import { assetFailureReport, type UndecodableVideo } from "./asset-failures";
 import { walkAgentElements } from "./compound-content";
 import { type Draft, type DraftOp, computeAgentDraft } from "./draft";
 import { AgentDraftCommand } from "./draft-command";
@@ -37,7 +40,7 @@ import { waitAtMost, waitWithAbort } from "@/utils/abort";
 import { resolveCaptionPreset } from "./captions";
 import { mixCanvas, sceneCanvas } from "@/timeline/mixes";
 import { getUserScenes } from "@/timeline/compound";
-import { REQUEST_WAIT_MS, agentReadiness, agentRootScene, errorText, mediaWords, stateMeta, timelineBusy, whenPreviewEnds, withoutEditLog } from "./bridge-core";
+import { REQUEST_WAIT_MS, agentReadiness, agentRootScene, errorText, mediaNames, mediaWords, stateMeta, timelineBusy, whenPreviewEnds, withoutEditLog } from "./bridge-core";
 
 // An agent draft is a list of per-item operations, protecting human edits (see AGENT.md and draft.ts).
 // Times are in seconds; inside a compound clip they are relative to its content. The whole draft is one Undo step.
@@ -360,8 +363,12 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	// Every import attempted, recorded before anything is written (also those whose save failed).
 	const staged: string[] = [];
 	const failures: (string | undefined)[] = [];
+	// Each op's videos the browser could not decode, by path: the codec, alpha and target as data.
+	const undecodable: Map<string, UndecodableVideo>[] = [];
 	// What following the face of each face-follow op found, or why not (the op then fails alone).
 	const follows = new Map<DraftOp, FollowPlan | string>();
+	// Where each split-shots op's clip changes shot, or why not (the op then fails alone).
+	const shots = new Map<DraftOp, ShotPlan | string>();
 	// Element trees are walked once, before anything is imported: a malformed tree (e.g. a null element
 	// inside a compound) fails its op instead of throwing after assets were staged.
 	const opElements = ops.map((op): AgentElement[] | Error => {
@@ -482,6 +489,16 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 			}));
 			continue;
 		}
+		if (op.op === "split-shots") {
+			// The clip's frames are read and its shot changes found now; a match that is not a root video
+			// clip is left to the op itself, which then fails alone.
+			const found = resolveMatch(editor.scenes.getScenes(), rootBefore, op.match);
+			const clip = "hit" in found && found.hit.sceneId === rootBefore && found.hit.element.type === "video" ? found.hit.element : null;
+			if (!clip) continue;
+			const file = editor.media.getAssets().find(({ id }) => id === clip.mediaId)?.file;
+			shots.set(op, await shotsForDraft({ op, clip, fps: project.settings.fps, read: file ? (times) => readSceneSignal({ file, times }) : null }));
+			continue;
+		}
 		if (op.op === "freeze") {
 			// The frame at `at` is read and imported (staged) like an asset. A match or moment that does not
 			// work is left to the op itself, which then fails alone (unless the draft is atomic).
@@ -537,6 +554,7 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 				}
 			} catch (error) {
 				errors.push(`${e.agent_id ?? e.name}: ${errorText(error)}`);
+				if (error instanceof AssetLoadError && error.video) (undecodable[i] ??= new Map()).set(error.path, { path: error.path, ...error.video });
 			}
 		}
 		if (errors.length) failures[i] = errors.join("; ");
@@ -608,7 +626,7 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	if (failures.some(Boolean) || !root) {
 		const cleanup = await discard();
 		// The ops whose assets failed come first in the error, so the cause is the first thing an agent reads.
-		const failedAssets = assetFailureReport(ops.map((op) => ({ op: op?.op, ...opLabel(op) })), failures);
+		const failedAssets = assetFailureReport(ops.map((op) => ({ op: op?.op, ...opLabel(op) })), failures, undecodable.map((videos) => videos && [...videos.values()]));
 		const count = failedAssets.failed;
 		const results = failedAssets.results;
 		const error = (root ? failedAssets.error : "no scene") + cleanupNote(cleanup);
@@ -635,6 +653,7 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 		wordsOf: ((project) => (id: string) => loadedWords.get(id) ?? project(id))(mediaWords()),
 		bannedOf: bannedMedia ? (id) => bannedMedia[id] : undefined,
 		followOf: (op) => follows.get(op),
+		shotsOf: (op) => shots.get(op),
 	});
 	// The open scene stays open unless the draft removed the compound being edited: then the root opens.
 	// A draft for another Mix than the open one leaves the editor where it is.
@@ -662,6 +681,8 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	let revision = 0;
 	let written: Promise<TProject | null> = Promise.resolve(null);
 	let changedSceneIds: string[] = [];
+	// The draft's step in Undo, once it is on the timeline: the card above the timeline undoes it.
+	let draftStep: AgentDraftCommand | null = null;
 	if (!error) {
 		try {
 			const command = new AgentDraftCommand({ before, after: outcome.scenes, selection, openBefore: openScene.id, openAfter, wrap: withoutEditLog });
@@ -670,7 +691,10 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 			editor.media.publishStagedMediaAssets({ ids: publish });
 			try {
 				changedSceneIds = command.getChangedSceneIds();
-				if (changedSceneIds.length) editor.command.asAgent(() => editor.command.execute({ command }));
+				if (changedSceneIds.length) {
+					editor.command.asAgent(() => editor.command.execute({ command }));
+					draftStep = command;
+				}
 				// What the draft changed, for changes and before/after frames (`{draft: rev}`).
 				draftHistory.record(draft.rev, { ...stateMeta(root.id), scenes: before }, { ...stateMeta(root.id), scenes: editor.scenes.getScenes() });
 			} catch (e) {
@@ -744,8 +768,18 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	}, getBrowserTranslator());
 	const saveError = saved ? null : (ownSession.lastError ?? (!editor.save.isRunning() ? "saving is off" : ownSession.isLoading() ? "the project is still loading" : editor.save.getCurrent() === ownSession ? "save did not finish" : "save did not finish; it is retried in the background"));
 	if (!saved) toast.error(getBrowserTranslator()("agentToast.notSaved", { name: draft.label ?? draft.rev }), { description: saveError ? localizeErrorDetail(saveError, getBrowserTranslator()) : undefined });
-	else if (failed) toast.warning(getBrowserTranslator()("agentToast.partlyApplied", { name: draft.label ?? draft.rev }), { description });
-	else toast(getBrowserTranslator()("agentToast.applied", { name: draft.label ?? draft.rev }), { description });
+	// Another project opened while the save settled: the card is about the open one, so the toast says it.
+	if (draftStep && editor.project.getActiveOrNull()?.metadata.id === projectId) {
+		// A card above the timeline that stays (#1724): what changed, Play changes and Undo, instead of a toast that passes.
+		showAppliedDraft({
+			projectId, label: draft.label?.trim() || null, applied: outcome.results.length - failed, failed,
+			rootSceneId: root.id, elsewhere: elsewhere ? root.name : null,
+			before, after: outcome.scenes, mediaName: mediaNames(), command: draftStep,
+		});
+	} else if (saved) {
+		if (failed) toast.warning(getBrowserTranslator()("agentToast.partlyApplied", { name: draft.label ?? draft.rev }), { description });
+		else toast(getBrowserTranslator()("agentToast.applied", { name: draft.label ?? draft.rev }), { description });
+	}
 	await report({ sceneId: root.id, applied: true, saved, savedAt: ownSession.savedAt?.toISOString() ?? null, ...(saved ? {} : { saveError }), ...(cleanup ? { cleanup } : {}), results: outcome.results });
 }
 

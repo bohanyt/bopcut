@@ -1,9 +1,11 @@
 import { localizeErrorDetail } from "@/i18n/error-details";
+import { beginPageWork } from "@/core/page-work";
+import { readAheadFor } from "@/media/read-ahead";
 import { getBrowserTranslator } from "@/i18n/browser";
 import { releaseMediaAssetUrls } from "@/media/url-release";
 import { generateImageThumbnail, processMediaFile, type ProcessedMediaAsset } from "@/media/processing";
 import { readVideoThumbnail } from "@/media/mediabunny";
-import { isModelFile } from "@/media/media-utils";
+import { isDrawnFile } from "@/media/media-utils";
 import { forgetSharedReads, mediaFileUrl, wholeMediaFile, type MediaFile } from "@/media/media-file";
 import { thumbnailActivity } from "@/media/thumbnail-activity";
 import { ThumbnailQueue } from "@/media/thumbnail-queue";
@@ -11,16 +13,19 @@ import type { EditorCore } from "@/core";
 import { toast } from "sonner";
 import { dismissToast } from "@/utils/toast";
 import type { MediaAsset, MediaLoadFailure, MediaType } from "@/media/types";
+import type { UndecodableVideoDetails } from "@/media/video-probe";
 import { storageService } from "@/services/storage/service";
 import { parseMediaThumbnailReference } from "@/services/storage/media-thumbnail-reference";
 import { generateUUID } from "@/utils/id";
 import { waveformCache } from "@/services/waveform-cache/service";
 import { loadedModelTools } from "@/model3d/graphics";
+import { loadedLottieTools } from "@/lottie/lottie-tools";
 import { BatchCommand, RemoveMediaAssetCommand } from "@/commands";
 import { isSameImportedFile } from "@/media/imported-file";
 import { isLockedElement } from "@/timeline/lock";
 import { LOCKED_CLIPS_TOAST_ID } from "@/timeline/locked-toast";
 import type { ImportedFile } from "@/services/storage/types";
+import { readMediaCredit } from "@/sounds/sound-credit";
 
 /** Media ids used by elements anywhere in these scenes. */
 /** A missing media forgetMissing dropped, for restoreMissing on Undo. */
@@ -74,8 +79,6 @@ function usedMediaNames(scenes: readonly { tracks: { main: { elements: readonly 
 /** Outcome of discarding staged imports: ids removed from storage, and those that could not be. */
 export type DiscardResult = { removed: string[]; failed: { id: string; error: string }[] };
 export type MediaImportSession = { projectId: string; signal: AbortSignal };
-/** Files read ahead of the one being saved when several are imported into Media at once. */
-const IMPORT_READ_AHEAD = 2;
 
 type MediaRetry = {
 	original: MediaAsset | undefined;
@@ -151,7 +154,7 @@ export class MediaManager {
 	requestThumbnail(asset: MediaAsset): () => void {
 		const session = this.startImport();
 		if (this.editor.renderOnly || !session || asset.thumbnailUrl || this.failedThumbnails.has(asset.file) ||
-			(asset.type !== "video" && (asset.type !== "image" || isModelFile(asset.file)))) return () => {};
+			(asset.type !== "video" && (asset.type !== "image" || isDrawnFile(asset.file)))) return () => {};
 		this.thumbnails ??= new ThumbnailQueue(thumbnailActivity(this.editor));
 		return this.thumbnails.request(asset, async (jobSignal) => {
 			const signal = AbortSignal.any([jobSignal, session.signal]);
@@ -307,29 +310,33 @@ export class MediaManager {
 
 	/**
 	 * Imports `files` into Media in their order: each is saved and added before the next, while the next
-	 * few are already read (probes and thumbnails, most of an import's time). A file already in Media is
-	 * not imported again. `onFile` reports each file: the asset it added or reused, or null on failure.
+	 * few are already read (probes and thumbnails, most of an import's time; see readAheadFor). A file already in Media is
+	 * not imported again. `onFile` reports each file: the asset it added or reused, or null on failure,
+	 * with the reason when one was given. With two files or more, a failed one shows no toast of its own:
+	 * the caller sums the batch's failures up (see upload-toast).
 	 * `onFileStart` tells which file the import is on. `cancel` stops it: a file still being read and the
 	 * files after it are left out, while one already being saved is finished (and reported).
 	 */
 	async importFiles({ session, files, onFile, onFileStart, cancel }: {
 		session: MediaImportSession;
 		files: File[];
-		onFile?: (result: { index: number; asset: MediaAsset | null; reused: boolean }) => void;
+		onFile?: (result: { index: number; asset: MediaAsset | null; reused: boolean; reason?: string }) => void;
 		onFileStart?: (file: { index: number; name: string }) => void;
 		cancel?: AbortSignal;
 	}): Promise<void> {
 		const signal = cancel ? AbortSignal.any([session.signal, cancel]) : session.signal;
 		const reading = new Map<number, Promise<ProcessedMediaAsset | null>>();
+		const reasons = new Map<number, string>();
+		const quiet = files.length > 1;
 		const read = (index: number) => {
 			if (reading.has(index) || this.findImportedFile(files[index])) return;
-			reading.set(index, processMediaFile({ file: files[index], signal }));
+			reading.set(index, processMediaFile({ file: files[index], signal, quiet, onFailure: (why) => reasons.set(index, why) }));
 		};
 		try {
 			for (const [index, file] of files.entries()) {
 				if (!this.isCurrentImport(session) || cancel?.aborted) break;
 				onFileStart?.({ index, name: file.name });
-				for (let next = index; next < Math.min(files.length, index + 1 + IMPORT_READ_AHEAD); next++) read(next);
+				for (let next = index; next < Math.min(files.length, index + 1 + readAheadFor(files, index)); next++) read(next);
 				const existing = this.reuseImportedFile({ session, file });
 				if (existing) {
 					onFile?.({ index, asset: existing, reused: true });
@@ -338,11 +345,12 @@ export class MediaManager {
 				const processed = reading.get(index);
 				reading.delete(index);
 				const before = new Set(this.assets.map(({ id }) => id));
-				const asset = await this.importFile({ session, file, processed, reuseConversion: true });
+				const asset = await this.importFile({ session, file, processed, reuseConversion: true, quiet, onFailure: (why) => reasons.set(index, why) });
 				if (!this.isCurrentImport(session)) break;
 				// Cancelled while it was read: it was left out, not refused.
 				if (!asset && cancel?.aborted) break;
-				onFile?.({ index, asset, reused: !!asset && before.has(asset.id) });
+				const reason = asset ? undefined : reasons.get(index);
+				onFile?.({ index, asset, reused: !!asset && before.has(asset.id), ...(reason !== undefined && { reason }) });
 			}
 		} finally {
 			// Read ahead but not imported (cancelled, or the same file was added meanwhile): give back their URLs.
@@ -352,13 +360,28 @@ export class MediaManager {
 		}
 	}
 
-	async importFile({ session, file, processed: reading, name, words, ratchetFps = true, stagedIds, importedFrom, reuseConversion = false, onFailure }: {
+	/**
+	 * `file` read (see processMediaFile) and saved into Media. Saving sends the whole file to the editor's
+	 * server, which can take minutes for a large one: until it is done, closing the tab asks first (see page-work).
+	 */
+	async importFile(options: Parameters<MediaManager["readAndSave"]>[0]): Promise<MediaAsset | null> {
+		const done = beginPageWork();
+		try {
+			return await this.readAndSave(options);
+		} finally {
+			done();
+		}
+	}
+
+	private async readAndSave({ session, file, processed: reading, name, words, credit, ratchetFps = true, stagedIds, importedFrom, reuseConversion = false, onFailure, quiet }: {
 		session: MediaImportSession;
 		file: File;
 		/** `file` already being read (see importFiles). */
 		processed?: Promise<ProcessedMediaAsset | null>;
 		name?: string;
 		words?: MediaAsset["words"];
+		/** The licence and credit of a sound found online, kept with the media item. */
+		credit?: MediaAsset["credit"];
 		ratchetFps?: boolean;
 		stagedIds?: string[];
 		/** The file the asset comes from, when the caller knows it better than `file` (an agent's path). */
@@ -370,14 +393,16 @@ export class MediaManager {
 		 */
 		reuseConversion?: boolean;
 		/** Why `file` was not imported (see processMediaFile); only when it is read here, not with `processed`. */
-		onFailure?: (reason: string) => void;
+		onFailure?: (reason: string, video?: UndecodableVideoDetails) => void;
+		/** No error toast for a failure read here: the caller sums its batch up (see processMediaFile). */
+		quiet?: boolean;
 	}): Promise<MediaAsset | null> {
 		const { projectId, signal } = session;
 		if (!this.isCurrentImport(session)) {
 			void reading?.then((processed) => processed && releaseMediaAssetUrls(processed), () => {});
 			return null;
 		}
-		const processed = await (reading ?? processMediaFile({ file, signal, onFailure }));
+		const processed = await (reading ?? processMediaFile({ file, signal, onFailure, quiet }));
 		if (!processed) return null;
 		if (!this.isCurrentImport(session)) {
 			releaseMediaAssetUrls(processed);
@@ -390,7 +415,9 @@ export class MediaManager {
 				return earlier ?? null;
 			}
 		}
-		const asset = { ...processed, name: name ?? processed.name, words, ...(importedFrom && { importedFrom }) };
+		// Read like a stored one, so its page is a web link and its texts are not too long.
+		const kept = readMediaCredit(credit);
+		const asset = { ...processed, name: name ?? processed.name, words, ...(importedFrom && { importedFrom }), ...(kept && { credit: kept }) };
 		if (!stagedIds) return this.addMediaAsset({ projectId, asset, ratchetFps, session });
 		const saved = await this.stageMediaAsset({ projectId, asset, onId: (id) => stagedIds.push(id) });
 		return this.isCurrentImport(session) ? saved : null;
@@ -491,6 +518,7 @@ export class MediaManager {
 		// Stored now: a file removed from the project folder later is missing, as for media read at open.
 		this.readFromDisk.add(published.id);
 		if (ratchetFps) this.editor.project.ratchetFpsForImportedMedia({ importedAssets: [published] });
+		if (!published.ephemeral) this.editor.project.nameAfterMedia({ projectId, name: published.name });
 		if (!loaded) this.notify();
 		return published;
 	}
@@ -897,16 +925,19 @@ export class MediaManager {
 
 	/** Publishes staged imports (the draft that imported them committed). */
 	publishStagedMediaAssets({ ids }: { ids: string[] }): void {
-		const assets = ids.flatMap((id) => {
+		const entries = ids.flatMap((id) => {
 			const entry = this.staged.get(id);
 			this.staged.delete(id);
 			if (!entry?.asset) return [];
-			return [entry.asset];
+			return [{ projectId: entry.projectId, asset: entry.asset }];
 		});
-		if (assets.length === 0) return;
+		if (entries.length === 0) return;
+		const assets = entries.map((entry) => entry.asset);
 		const incoming = new Set(assets.map((asset) => asset.id));
 		this.assets = [...this.assets.filter((asset) => !incoming.has(asset.id)), ...assets];
 		for (const id of incoming) this.readFromDisk.add(id);
+		const first = entries.find((entry) => !entry.asset.ephemeral);
+		if (first) this.editor.project.nameAfterMedia({ projectId: first.projectId, name: first.asset.name });
 		this.notify();
 	}
 
@@ -1002,8 +1033,10 @@ export class MediaManager {
 		this.isLoading = false;
 		waveformCache.clearAll();
 		forgetSharedReads();
-		// Parsed 3D models keep their geometry and textures until released; none loads before the tools do.
+		// Parsed 3D models keep their geometry and textures until released, and Lottie players their animation;
+		// none loads before its tools do.
 		loadedModelTools()?.releaseModels();
+		loadedLottieTools()?.releaseLotties();
 
 		this.assets.forEach(releaseMediaAssetUrls);
 		for (const entry of this.staged.values()) this.releaseStagedUrls(entry);

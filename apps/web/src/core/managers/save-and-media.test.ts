@@ -8,6 +8,7 @@ import { roundMediaTime } from "@/wasm";
 import { projectList } from "@/project/project-list";
 import { toast } from "sonner";
 import { isValidElement } from "react";
+import { beginPageWork } from "@/core/page-work";
 
 // Stub the GPU modules (unused here) before EditorCore pulls them in; see scene-history.test.ts.
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
@@ -2001,6 +2002,43 @@ describe("save sessions: reads, renames, deletes and the page guard", () => {
 			else (globalThis as any).window = previous;
 		}
 	});
+
+	test("the page also asks while an export runs or a file is still read for Media (#1629)", async () => {
+		const listeners = new Set<(event: any) => void>();
+		const previous = (globalThis as any).window;
+		(globalThis as any).window = {
+			addEventListener: (type: string, listener: (event: any) => void) => type === "beforeunload" && listeners.add(listener),
+			removeEventListener: (type: string, listener: (event: any) => void) => type === "beforeunload" && listeners.delete(listener),
+		};
+		try {
+			const editor = await load(project("a", new Date(0)));
+			memoryDisk([project("a", new Date(0))]);
+			expect(listeners.size).toBe(0);
+			// A file being read, converted or saved (a long conversion or upload is lost with the page).
+			const done = beginPageWork();
+			try {
+				expect(listeners.size).toBe(1);
+				let prevented = false;
+				for (const listener of listeners) listener({ preventDefault: () => { prevented = true; } });
+				expect(prevented).toBe(true);
+			} finally {
+				done();
+			}
+			expect(listeners.size).toBe(0);
+			// An export at 40 %.
+			const project_ = editor.project as unknown as { exportState: unknown; notify: () => void };
+			project_.exportState = { isExporting: true, progress: 0.4, result: null };
+			project_.notify();
+			expect(listeners.size).toBe(1);
+			project_.exportState = { isExporting: false, progress: 0, result: null };
+			project_.notify();
+			expect(listeners.size).toBe(0);
+		} finally {
+			EditorCore.reset();
+			if (previous === undefined) delete (globalThis as any).window;
+			else (globalThis as any).window = previous;
+		}
+	});
 });
 
 describe("save sessions: leaving the page", () => {
@@ -2622,7 +2660,7 @@ describe("changes the stored project already has (#1459)", () => {
 		await wait(30);
 		expect(disk.writes).toEqual([]);
 		const source = await Bun.file(new URL("../../sync/use-project-sync.ts", import.meta.url)).text();
-		expect(source.match(/showStoredScenes\(\{ editor, scenes(: loaded\.project\.scenes)? \}\);/g)).toHaveLength(2);
+		expect(source.match(/showStoredScenes\(\{ editor, scenes(: stored)? \}\);/g)).toHaveLength(2);
 	});
 
 	test("an edit made while a write runs goes out within the longest wait of it, not after the full delay", async () => {
@@ -2759,6 +2797,58 @@ describe("changes the stored project already has (#1459)", () => {
 			setSyncSaveHook(null);
 		}
 		expect(bases).toEqual(["4", "4"]);
+	});
+
+	test("a live-sync save whose base the server no longer knows reads the project again, not a conflict (#1457)", async () => {
+		const { DiskAdapter, SYNC_RELOAD } = await import("@/services/storage/disk-adapter");
+		const { setSyncSaveHook } = await import("@/sync/save-hook");
+		const adapter = new DiskAdapter();
+		(adapter as any).revisions.set("s", "r1");
+		const reloads: string[] = [];
+		setSyncSaveHook({ headers: () => ({ "x-sync-base": "4", "x-sync-tab": "t" }), saved: () => {}, reload: (id) => { reloads.push(id); } });
+		const realFetch = globalThis.fetch;
+		globalThis.fetch = (async () => Response.json({ error: "Project changed" }, { status: 409, headers: { "x-sync-reload": "1", etag: "r2" } })) as unknown as typeof fetch;
+		try {
+			await expect(adapter.set({ key: "s", value: project("s", new Date(0)) as any })).rejects.toThrow(SYNC_RELOAD);
+		} finally {
+			globalThis.fetch = realFetch;
+			setSyncSaveHook(null);
+		}
+		expect(reloads).toEqual(["s"]);
+	});
+
+	test("edits whose save waits for live sync to read the project again are written after that, with no error shown (#1457)", async () => {
+		const { SYNC_RELOAD } = await import("@/services/storage/disk-adapter");
+		const { setSyncSaveHook } = await import("@/sync/save-hook");
+		const editor = await load(project("p", new Date(0)));
+		(editor.save as any).debounceMs = 5;
+		const disk = memoryDisk([project("p", new Date(0))]);
+		let reloading = false;
+		setSyncSaveHook({ headers: () => null, saved: () => {}, reload: () => {}, reloading: (id) => id === "p" && reloading });
+		// The first save is answered "read again", and live sync starts reading the project.
+		disk.hooks.write = () => {
+			if (disk.writes.length > 1) return;
+			reloading = true;
+			throw new Error(SYNC_RELOAD);
+		};
+		const notify = spyOn(toast, "error");
+		try {
+			edit(editor, "unsaved");
+			await until(() => disk.writes.length === 1);
+			// The next one waits while the project is read.
+			await wait(30);
+			expect(disk.writes).toHaveLength(1);
+			expect(editor.save.getIsDirty()).toBe(true);
+			reloading = false;
+			await until(() => !editor.save.getIsDirty());
+			expect(disk.writes.map(({ main }) => main)).toEqual(["unsaved", "unsaved"]);
+			expect(mainName(disk.files.get("p")!)).toBe("unsaved");
+			expect(notify).not.toHaveBeenCalled();
+			expect(editor.save.getLastError()).toBeNull();
+		} finally {
+			notify.mockRestore();
+			setSyncSaveHook(null);
+		}
 	});
 
 	test("edits that keep coming still save within the longest wait of the first; the next ones wait from scratch", async () => {

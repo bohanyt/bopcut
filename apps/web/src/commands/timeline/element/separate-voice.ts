@@ -23,17 +23,20 @@ export function clipSourceRange(element: SeparableClip): { start: MediaTime; spa
 export type SeparatedPart = { mediaId: string; name: string; duration: MediaTime };
 
 /**
- * Lays the separated voice and background of a clip on new tracks right under the clip's, lined up
- * with it (each part starts at the clip's source start, so it plays from its own start with the clip's
- * timing, speed, volume and fades), and mutes the clip so the voice does not play twice. One Undo step.
+ * Lays sound made from a clip's range (its separated voice and background, or its denoised sound) on new
+ * tracks right under the clip's, lined up with it (each part starts at the clip's source start, so it plays
+ * from its own start with the clip's timing, speed, volume, fades and audio effects), and mutes the clip so
+ * the sound does not play twice. One Undo step.
  */
 export class SeparateVoiceCommand extends Command {
 	private savedState: SceneTracks | null = null;
-	private readonly ids = [generateUUID(), generateUUID()];
-	private readonly trackIds = [generateUUID(), generateUUID()];
+	private readonly ids: string[];
+	private readonly trackIds: string[];
 
-	constructor(private readonly params: { trackId: string; elementId: string; parts: [SeparatedPart, SeparatedPart] }) {
+	constructor(private readonly params: { trackId: string; elementId: string; parts: readonly SeparatedPart[] }) {
 		super();
+		this.ids = params.parts.map(() => generateUUID());
+		this.trackIds = params.parts.map(() => generateUUID());
 	}
 
 	execute(): CommandResult | undefined {

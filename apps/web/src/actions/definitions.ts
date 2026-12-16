@@ -131,6 +131,10 @@ export const ACTIONS = {
 		description: en["shortcuts.action.freeze-frame"],
 		category: "editing",
 	},
+	"close-gap": {
+		description: en["shortcuts.action.close-gap"],
+		category: "editing",
+	},
 	"delete-selected": {
 		description: en["shortcuts.action.delete-selected"],
 		category: "editing",

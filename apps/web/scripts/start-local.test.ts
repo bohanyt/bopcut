@@ -14,6 +14,17 @@ const git = (cwd: string, ...args: string[]) => execFileSync("git", args, {
 	cwd, encoding: "utf8", windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
 }).trim();
 
+// The launcher runs the editor's server under a Node from 20.9 on when the computer has one, else under Bun.
+function expectedRuntime(): "bun" | "node" {
+	try {
+		const [major, minor] = execFileSync("node", ["--version"], { encoding: "utf8", windowsHide: true, stdio: ["ignore", "pipe", "ignore"] })
+			.trim().replace(/^v/, "").split(".").map(Number);
+		return major > 20 || (major === 20 && minor >= 9) ? "node" : "bun";
+	} catch {
+		return "bun";
+	}
+}
+
 async function freePort(): Promise<number> {
 	const socket = net.createServer();
 	await new Promise<void>((resolve) => socket.listen(0, "127.0.0.1", resolve));
@@ -32,6 +43,12 @@ test("startup updates a temporary clone and falls back after a failed build", as
 	const build = `import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 const label = (await readFile("VERSION", "utf8")).trim();
 if (label === "broken") process.exit(1);
+// What next build leaves beside the standalone server.
+await mkdir(".next/static", { recursive: true });
+await writeFile(".next/static/chunk.js", label);
+await mkdir(".next/server", { recursive: true });
+await mkdir(".next/cache", { recursive: true });
+await writeFile(".next/cache/entry", label);
 const out = ".next/standalone/apps/web";
 await mkdir(out, { recursive: true });
 await mkdir(".next/standalone/node_modules/next", { recursive: true });
@@ -49,7 +66,7 @@ const server = http.createServer((req, res) => {
   res.writeHead(307, { Location: "/" });
   return res.end();
  }
- res.end(JSON.stringify({ label: \${JSON.stringify(label)}, data: process.env.BOPENCUT_DATA }));
+ res.end(JSON.stringify({ label: \${JSON.stringify(label)}, data: process.env.BOPENCUT_DATA, runtime: process.versions.bun ? "bun" : "node" }));
  if (req.url === "/stop") server.close();
 });
 server.listen(Number(process.env.PORT), process.env.HOSTNAME);\`);`;
@@ -79,10 +96,12 @@ server.listen(Number(process.env.PORT), process.env.HOSTNAME);\`);`;
 	const cached = async () => (await fs.readdir(path.join(state, "builds"))).sort();
 	const port = await freePort();
 	const url = `http://127.0.0.1:${port}`;
+	const runtime = expectedRuntime();
 	const start = (label: string, ...flags: string[]) => startWith(label, flags, { BOPENCUT_DATA: data }, data);
-	async function startWith(label: string, flags: string[], folders: Record<string, string>, served: string) {
+	async function startWith(label: string, flags: string[], folders: Record<string, string>, served: string, serverRuntime = runtime) {
 		const processEnv: NodeJS.ProcessEnv = { ...process.env, BOPENCUT_AUTO_UPDATE: "1", TEST_NEXT_ENV: nextEnv };
 		delete processEnv.BOPENCUT_DATA;
+		delete processEnv.BOPENCUT_SERVER_RUNTIME;
 		Object.assign(processEnv, folders);
 		const launch = spawn(process.execPath, ["--no-env-file", "script/start-local.mjs", `--port=${port}`, ...flags], {
 			cwd: clone, env: processEnv, windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
@@ -100,7 +119,7 @@ server.listen(Number(process.env.PORT), process.env.HOSTNAME);\`);`;
 				throw new Error(`Editor startup failed (exit ${launch.exitCode}).\n${log}`);
 			}
 			const response = await fetch(url);
-			expect(await response.json()).toEqual({ label, data: served });
+			expect(await response.json()).toEqual({ label, data: served, runtime: serverRuntime });
 		} finally {
 			await fetch(`${url}/stop`, { signal: AbortSignal.timeout(1000) }).catch(() => launch.kill());
 			await exit;
@@ -119,8 +138,27 @@ server.listen(Number(process.env.PORT), process.env.HOSTNAME);\`);`;
 			holder.kill("SIGKILL");
 			await holder.exited;
 		}
-		await start("first", "--no-update");
+		expect(await start("first", "--no-update")).toContain(`Starting the editor with ${runtime === "node" ? "Node v" : "Bun"}`);
 		expect(await cached()).toEqual([first]);
+		// The static files moved into the build; the source checkout keeps only Next's cache (#1594).
+		const sourceNext = path.join(state, "source", "apps", "web", ".next");
+		expect(await fs.readdir(sourceNext)).toEqual(["cache"]);
+		expect(await fs.readFile(path.join(state, "builds", first, "apps", "web", ".next", "static", "chunk.js"), "utf8")).toBe("first");
+		// What an earlier launcher left goes at the next start, also when the build is already there.
+		await fs.mkdir(path.join(sourceNext, "server"));
+		// BOPENCUT_SERVER_RUNTIME=bun keeps the server on Bun even when Node is there.
+		await startWith("first", ["--no-update"], { BOPENCUT_DATA: data, BOPENCUT_SERVER_RUNTIME: "bun" }, data, "bun");
+		expect(await fs.readdir(sourceNext)).toEqual(["cache"]);
+		if (process.platform !== "win32") {
+			// A Node that cannot run the server: the launcher starts it with Bun instead.
+			const brokenNode = path.join(root, "broken-node");
+			await fs.mkdir(brokenNode);
+			await fs.writeFile(path.join(brokenNode, "node"), '#!/bin/sh\n[ "$1" = "--version" ] && echo v22.0.0 && exit 0\nexit 1\n', { mode: 0o755 });
+			const fallback = await startWith("first", ["--no-update"], {
+				BOPENCUT_DATA: data, PATH: `${brokenNode}${path.delimiter}${process.env.PATH}`,
+			}, data, "bun");
+			expect(fallback).toContain("The editor did not start with Node v22.0.0. Trying Bun.");
+		}
 		await fs.writeFile(path.join(web, "VERSION"), "next");
 		const next = commit("Editor update");
 		expect(await start("first", "--no-update")).not.toContain("Updated bopencut");
@@ -191,7 +229,7 @@ server.listen(Number(process.env.PORT), process.env.HOSTNAME);\`);`;
 		// Only this test's temporary repositories are removed.
 		await fs.rm(root, { recursive: true, force: true });
 	}
-}, 60_000);
+}, 120_000);
 
 test("--open shows an editor that is already running in the browser", async () => {
 	const root = await fs.mkdtemp(path.join(os.tmpdir(), "bopencut-open-test-"));

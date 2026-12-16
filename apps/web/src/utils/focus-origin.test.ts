@@ -46,6 +46,23 @@ test("after Escape only Space changes: a clicked button handed back still opens 
 	expect(isKeyForFocusedControl({ element: inside, key: "space" })).toBe(true);
 });
 
+test("in a toolbar, Left, Right, Home and End move between its buttons instead of the playhead", () => {
+	const doc = dom.document as unknown as Document;
+	followFocusOrigin(doc);
+	const toolbar = doc.body.appendChild(doc.createElement("div"));
+	toolbar.setAttribute("role", "toolbar");
+	const tool = toolbar.appendChild(doc.createElement("button"));
+	const plain = doc.body.appendChild(doc.createElement("button"));
+	doc.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Tab", bubbles: true }) as unknown as Event);
+	tool.focus();
+	for (const key of ["left", "right", "home", "end", "space", "enter"]) expect(isKeyForFocusedControl({ element: tool, key })).toBe(true);
+	// Up and Down stay the editor's, as on any button.
+	expect(isKeyForFocusedControl({ element: tool, key: "up" })).toBe(false);
+	doc.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Tab", bubbles: true }) as unknown as Event);
+	plain.focus();
+	expect(isKeyForFocusedControl({ element: plain, key: "left" })).toBe(false);
+});
+
 test("a focus long after an Escape that moved none is not taken for a handed-back one", () => {
 	const doc = dom.document as unknown as Document;
 	followFocusOrigin(doc);

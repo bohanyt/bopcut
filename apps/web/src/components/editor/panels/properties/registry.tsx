@@ -25,10 +25,12 @@ import {
 	DashboardSpeed02Icon,
 	Layers01Icon,
 	KeyframeAddIcon,
+	SlidersVerticalIcon,
 } from "@hugeicons/core-free-icons";
 import { ElementParamsTab, type ParamGroup } from "./components/element-params-tab";
 import { TextOffCanvasHint } from "./components/text-off-canvas-hint";
 import { ExtractAudioButton, SourceAudioOffHint } from "./components/source-audio-off-hint";
+import { AudioEffectsSummary, AudioEffectsTab } from "./components/audio-effects-tab";
 import { isSourceAudioEnabled } from "@/timeline/audio-separation";
 import { CompoundTab } from "./components/compound-tab";
 import { ClipEffectsTab, StandaloneEffectTab } from "@/effects/components/effects-tab";
@@ -36,12 +38,15 @@ import { MasksTab } from "@/masks/components/masks-tab";
 import { SpeedTab } from "@/speed/components/speed-tab";
 import { GraphicTab } from "@/graphics/components/graphic-tab";
 import { isModelFile } from "@/media/media-utils";
-import { model3dParams } from "@/params/registry";
+import { ModelAnimationSection } from "./components/model-animation-section";
 import { ModelPartsSection } from "./components/model-parts-section";
 import { OcShapesIcon } from "@/components/icons";
 import { CaptionProperties } from "@/text/components/caption-properties";
 import { AnimationTab } from "@/animation/components/animation-tab";
 import { VideoLayoutRow } from "./components/video-layout-row";
+import { NormalizeLoudnessSection } from "@/editing/components/normalize-loudness-section";
+import { DenoiseSection } from "@/editing/components/denoise-section";
+import { VoiceToolsSection } from "@/editing/components/voice-tools-section";
 
 // Position in a pair with buttons that line the clip up with the frame, scale as one percent slider (or one per side), rotate and opacity in view without scrolling; camera shake folds while off.
 export const TRANSFORM_GROUPS: ParamGroup[] = [
@@ -60,7 +65,31 @@ export const TRANSFORM_GROUPS: ParamGroup[] = [
 		closedWhen: (values) => !values["shake.intensity"],
 	},
 ];
-const AUDIO_PARAM_KEYS = ["volume", "fadeIn", "fadeOut", "muted", "audioEffect", "audioEffectAmount"] as const;
+// The 3D tab: the model's look and turn, then the camera and the light, each a section that folds.
+export const MODEL3D_GROUPS: ParamGroup[] = [
+	{
+		rows: [
+			"modelPlacement", "modelTexture", "modelShading",
+			"flatAmbient", "flatDiffuse", "flatGain", "flatTint", "flatTintAmount",
+			"toonSteps", "toonSoftness", "toonShade", "toonHighlight", "toonOutline", "toonOutlineColor", "modelSoftEdge",
+			"rotationX", "rotationY", "rotationZ", "modelScale",
+		],
+	},
+	{
+		titleKey: "properties.modelCamera",
+		rows: ["cameraOrbit", "cameraElevation", "cameraDistance", "cameraFov", "cameraTargetX", "cameraTargetY", "cameraTargetZ", "cameraRoll"],
+	},
+	{ titleKey: "properties.modelLight", rows: ["lightIntensity", "lightX", "lightY", "lightZ"] },
+	{
+		titleKey: "properties.modelStage",
+		rows: [
+			"modelShadow", "modelShadowOpacity", "modelShadowSoftness", "modelShadowColor", "modelGround",
+			"modelBackground", "modelBackgroundColor", "modelBackgroundBottom", "skyClouds", "skyHaze",
+		],
+	},
+];
+// Muffled, echo and radio are in the Audio effects tab, with the equalizer and compressor.
+const AUDIO_PARAM_KEYS = ["volume", "fadeIn", "fadeOut", "muted"] as const;
 const strokeWidths = (values: Record<string, unknown>) =>
 	["outer", "inner"].some((layer) => Number(values[`stroke.${layer}.width`] ?? 0) > 0 || Number(values[`stroke.${layer}.widthPx`] ?? 0) > 0);
 // A setting with a slider takes a whole row, so the slider has room; colors and lists share rows.
@@ -188,12 +217,13 @@ function buildAudioTab({
 }: {
 	element: AudioElement | VideoElement | CompoundElement;
 }): PropertiesTabDef {
-	// An audio clip's only tab, with no strip to name it: its sound and its speed are one list, each titled.
+	// An audio clip's sound and its speed are one tab, each titled; its effects are the next tab.
 	const audioClip = element.type === "audio";
 	return {
 		id: "audio",
 		labelKey: "common.audio",
 		icon: <HugeiconsIcon icon={MusicNote03Icon} size={16} />,
+		titled: audioClip,
 		content: ({ trackId }) => (
 			<>
 				{element.type === "video" && !isSourceAudioEnabled({ element }) && <SourceAudioOffHint trackId={trackId} elementId={element.id} />}
@@ -208,10 +238,32 @@ function buildAudioTab({
 						sectionKey="audio"
 					/>
 				)}
+				{hasOwnSound(element) && <VoiceToolsSection clip={{ trackId, elementId: element.id }} element={element} />}
+				{(hasOwnSound(element) || element.type === "compound") && <NormalizeLoudnessSection clips={[{ trackId, elementId: element.id }]} />}
+				{(element.type === "video" || (element.type === "audio" && element.sourceType === "upload")) && hasOwnSound(element) && (
+					<DenoiseSection clip={{ trackId, elementId: element.id }} disabled={!!element.locked} />
+				)}
+				{hasOwnSound(element) && <AudioEffectsSummary element={element} />}
 				{element.type === "audio" && <SpeedTab element={element} trackId={trackId} />}
 				{element.type === "audio" && <TightenPausesSection takes={[{ trackId, elementId: element.id }]} />}
 			</>
 		),
+	};
+}
+
+/** Whether the clip plays its own sound: an audio clip, or a video clip whose sound is not split off. */
+function hasOwnSound(element: TimelineElement): element is AudioElement | VideoElement {
+	return element.type === "audio" || (element.type === "video" && isSourceAudioEnabled({ element }));
+}
+
+/** The chain of effects on a clip's sound: equalizer, compressor, muffled/echo/radio, in their order. */
+function buildAudioEffectsTab({ element }: { element: AudioElement | VideoElement }): PropertiesTabDef {
+	return {
+		id: "audioEffects",
+		labelKey: "properties.audioEffects",
+		icon: <HugeiconsIcon icon={SlidersVerticalIcon} size={16} />,
+		titled: true,
+		content: ({ trackId }) => <AudioEffectsTab key={element.id} element={element} trackId={trackId} />,
 	};
 }
 
@@ -336,6 +388,7 @@ function getVideoConfig({
 			buildVideoTransformTab({ element }),
 			buildAnimationTab({ element }),
 			...(showAudioTab ? [buildAudioTab({ element })] : []),
+			...(showAudioTab && hasOwnSound(element) ? [buildAudioEffectsTab({ element })] : []),
 			buildSpeedTab({ element }),
 			buildMasksTab({ element }),
 			buildClipEffectsTab({ element }),
@@ -355,7 +408,8 @@ function getImageConfig({
 				id: "model3d", labelKey: "properties.model" as const, icon: <OcShapesIcon size={16} />,
 				content: ({ trackId }: TabContentProps) => (
 					<>
-						<ElementParamsTab element={element} trackId={trackId} paramKeys={model3dParams.map((p) => p.key)} sectionKey="model3d" />
+						<ElementParamsTab element={element} trackId={trackId} groups={MODEL3D_GROUPS} sectionKey="model3d" />
+						<ModelAnimationSection element={element} trackId={trackId} mediaAsset={mediaAsset} />
 						<ModelPartsSection element={element} trackId={trackId} mediaAsset={mediaAsset} />
 					</>
 				),
@@ -407,7 +461,7 @@ function getAudioConfig({
 }): ElementPropertiesConfig {
 	return {
 		defaultTab: "audio",
-		tabs: [buildAudioTab({ element })],
+		tabs: [buildAudioTab({ element }), buildAudioEffectsTab({ element })],
 	};
 }
 

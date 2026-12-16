@@ -36,6 +36,7 @@ function setup() {
 		selection: store,
 		clipboard: store,
 		diagnostics: store,
+		command: store,
 	} as unknown as EditorCore;
 	const playback = new PlaybackManager(editor);
 	Object.assign(editor, { playback });

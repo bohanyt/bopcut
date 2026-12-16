@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import type { MediaAsset } from "@/media/types";
 import type { TProject } from "@/project/types";
-import type { AudioElement, TScene, TimelineElement, UploadAudioElement, VideoElement } from "@/timeline";
+import type { AudioElement, ImageElement, TScene, TimelineElement, UploadAudioElement, VideoElement } from "@/timeline";
 import { audio, fixture, getHost, t, video } from "@/timeline/__tests__/compound-fixtures";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
@@ -13,7 +13,10 @@ const { CutOutSubjectCommand, SeparateVoiceCommand } = await import("@/commands/
 const { clipSourceRange } = await import("./separate-voice");
 const { separateClipVoice } = await import("@/editing/separate-voice");
 const { cutOutClipSubject } = await import("@/editing/cut-out-subject");
-const { loadClipTool, resetClipTools, useClipTools } = await import("@/editing/clip-tool");
+const { denoiseClip, loadDenoiseAi, resetDenoiseAi, useDenoiseAi } = await import("@/editing/denoise-clip");
+const { upscaleClip } = await import("@/editing/upscale-clip");
+const { makeModelFromPicture } = await import("@/editing/make-model");
+const { loadClipTool, resetClipTools, useClipToolRuns, useClipTools } = await import("@/editing/clip-tool");
 const { updateElementInSceneTracks } = await import("@/timeline/track-element-update");
 
 function setup(clip: TimelineElement, onMain: boolean, music?: TimelineElement, overlay: TimelineElement[] = []) {
@@ -97,11 +100,11 @@ describe("Separate voice from the editor", () => {
 		await Promise.all([loadClipTool("separate", answering), loadClipTool("separate", answering)]);
 		await loadClipTool("separate", answering);
 		expect(calls).toEqual(["/api/agent/separate"]);
-		expect(useClipTools.getState()).toEqual({ separate: true, cutout: null });
+		expect(useClipTools.getState()).toEqual({ separate: true, cutout: null, upscale: null, model3d: null });
 		await loadClipTool("cutout", (async () => {
 			throw new Error("offline");
 		}) as unknown as typeof fetch);
-		expect(useClipTools.getState()).toEqual({ separate: true, cutout: false });
+		expect(useClipTools.getState()).toEqual({ separate: true, cutout: false, upscale: null, model3d: null });
 	});
 
 	/** An editor with the clip on an audio track, a stand-in Media import and a server that `answer`s the separation. */
@@ -149,6 +152,99 @@ describe("Separate voice from the editor", () => {
 		await failed.run();
 		expect(failed.imported).toEqual([]);
 		expect(names()).toEqual([["take"]]);
+	});
+});
+
+describe("Reduce noise from the editor", () => {
+	test("sends the clip's source range and the strength, brings the clean sound into Media and lays it under the muted clip", async () => {
+		const clip = { ...audio("take", 5, 10, -3), trimStart: t(2), trimEnd: t(8), sourceDuration: t(20), params: { volume: -3, compOn: true } } as UploadAudioElement;
+		const editor = setup(clip, false);
+		const imported: string[] = [];
+		editor.media.importFile = (async ({ file, name }: { file: File; name?: string }) => {
+			imported.push(`${file.name} | ${file.type} | ${name}`);
+			return { id: "imported-clean", duration: 10 } as MediaAsset;
+		}) as unknown as typeof editor.media.importFile;
+		const sent: unknown[] = [];
+		const fetched: string[] = [];
+		const fetchImpl = (async (url: string, init?: RequestInit) => {
+			fetched.push(url);
+			if (url !== "/api/agent/denoise") return new Response(new Uint8Array(8));
+			sent.push(JSON.parse(String(init?.body)));
+			return Response.json({ denoised: "denoised/clip-1-strong.wav", duration: 10, noise: { start: 3, end: 3.5, level: -52 } });
+		}) as unknown as typeof fetch;
+		await denoiseClip({ editor, clip: { trackId: "t-voice", elementId: "take" }, strength: "strong", fetchImpl });
+		expect(sent).toEqual([{ projectId: "p", mediaId: "media-take", start: 2, end: 12, strength: "strong" }]);
+		expect(fetched[1]).toBe("/api/agent/file?p=denoised%2Fclip-1-strong.wav");
+		expect(imported).toEqual(["take less noise (Strong).wav | audio/wav | take · less noise (Strong)"]);
+		// One track under the clip, with its timing, volume and audio effects; the clip is muted.
+		expect(tracks().audio.map((track) => track.elements.map((element) => element.name))).toEqual([["take"], ["take · less noise (Strong)"]]);
+		const [original, clean] = all() as UploadAudioElement[];
+		expect(original.params.muted).toBe(true);
+		expect(clean).toMatchObject({ mediaId: "imported-clean", startTime: t(5), duration: t(10), trimStart: t(0), params: { volume: -3, compOn: true, muted: false } });
+		editor.command.undo();
+		expect(all().map((element) => element.id)).toEqual(["take"]);
+		expect(all()[0].params.muted).toBeUndefined();
+	});
+
+	test("one tool at a time per clip: a second click while one runs starts nothing", async () => {
+		const clip = { ...audio("take", 5, 10), trimStart: t(2), trimEnd: t(8), sourceDuration: t(20) } as UploadAudioElement;
+		const editor = setup(clip, false);
+		editor.media.importFile = (async () => ({ id: "imported-clean", duration: 10 }) as MediaAsset) as unknown as typeof editor.media.importFile;
+		let answer!: () => void;
+		const answered = new Promise<void>((resolve) => { answer = resolve; });
+		const posted: string[] = [];
+		const fetchImpl = (async (url: string) => {
+			if (!url.startsWith("/api/agent/denoise") && !url.startsWith("/api/agent/separate")) return new Response(new Uint8Array(8));
+			posted.push(url);
+			await answered;
+			return Response.json({ denoised: "denoised/clip-1-light.wav", duration: 10, noise: null });
+		}) as unknown as typeof fetch;
+		const ref = { trackId: "t-voice", elementId: "take" };
+		const first = denoiseClip({ editor, clip: ref, strength: "light", fetchImpl });
+		expect(useClipToolRuns.getState().running).toEqual(["take"]);
+		await denoiseClip({ editor, clip: ref, strength: "strong", fetchImpl });
+		await separateClipVoice({ editor, clip: ref, fetchImpl });
+		answer();
+		await first;
+		expect(posted).toEqual(["/api/agent/denoise"]);
+		expect(tracks().audio.map((track) => track.elements.length)).toEqual([1, 1]);
+		expect(useClipToolRuns.getState().running).toEqual([]);
+	});
+
+	test("AI (voice): offered only when the server says it has a voice model (asked once), and sent as the strength", async () => {
+		resetDenoiseAi();
+		const asked: string[] = [];
+		const answering = (ai: unknown) => (async (url: string) => {
+			asked.push(url);
+			return Response.json({ available: true, ai });
+		}) as unknown as typeof fetch;
+		await Promise.all([loadDenoiseAi(answering(true)), loadDenoiseAi(answering(true))]);
+		expect(asked).toEqual(["/api/agent/denoise"]);
+		expect(useDenoiseAi.getState().available).toBe(true);
+		resetDenoiseAi();
+		await loadDenoiseAi(answering(false));
+		expect(useDenoiseAi.getState().available).toBe(false);
+		resetDenoiseAi();
+		await loadDenoiseAi((async () => new Response("down", { status: 503 })) as unknown as typeof fetch);
+		expect(useDenoiseAi.getState().available).toBe(false);
+		resetDenoiseAi();
+
+		const clip = { ...audio("take", 5, 10), trimStart: t(2), trimEnd: t(8), sourceDuration: t(20) } as UploadAudioElement;
+		const editor = setup(clip, false);
+		const imported: string[] = [];
+		editor.media.importFile = (async ({ file, name }: { file: File; name?: string }) => {
+			imported.push(`${file.name} | ${name}`);
+			return { id: "imported-clean", duration: 10 } as MediaAsset;
+		}) as unknown as typeof editor.media.importFile;
+		const sent: unknown[] = [];
+		const fetchImpl = (async (url: string, init?: RequestInit) => {
+			if (url !== "/api/agent/denoise") return new Response(new Uint8Array(8));
+			sent.push(JSON.parse(String(init?.body)));
+			return Response.json({ denoised: "denoised/clip-1-ai.wav", duration: 10, noise: null, delay: 0.02 });
+		}) as unknown as typeof fetch;
+		await denoiseClip({ editor, clip: { trackId: "t-voice", elementId: "take" }, strength: "ai", fetchImpl });
+		expect(sent).toEqual([{ projectId: "p", mediaId: "media-take", start: 2, end: 12, strength: "ai" }]);
+		expect(imported).toEqual(["take less noise (AI).wav | take · less noise (AI)"]);
 	});
 });
 
@@ -221,5 +317,107 @@ describe("Cut out subject", () => {
 		expect(fetched[1]).toBe("/api/agent/file?p=cutouts%2Fclip-1.webm");
 		expect(imported).toEqual(["cam cutout.webm | video/webm | cam · cutout"]);
 		expect(tracks().overlay.map((track) => track.elements.map((element) => (element as VideoElement).mediaId))).toEqual([["imported-cut"]]);
+	});
+});
+
+describe("Upscale from the editor", () => {
+	/** A server that upscales whatever it is sent, recording what it was sent. */
+	function upscaler(answer: Record<string, unknown>) {
+		const sent: unknown[] = [];
+		const fetched: string[] = [];
+		const fetchImpl = (async (url: string, init?: RequestInit) => {
+			fetched.push(url);
+			if (url !== "/api/agent/upscale") return new Response(new Uint8Array(8));
+			sent.push(JSON.parse(String(init?.body)));
+			return Response.json(answer);
+		}) as unknown as typeof fetch;
+		return { sent, fetched, fetchImpl };
+	}
+	const importing = (editor: ReturnType<typeof EditorCore.getInstance>, duration?: number) => {
+		const imported: string[] = [];
+		editor.media.importFile = (async ({ file, name }: { file: File; name?: string }) => {
+			imported.push(`${file.name} | ${file.type} | ${name}`);
+			return { id: "sharp", ...(duration !== undefined && { duration }) } as MediaAsset;
+		}) as unknown as typeof editor.media.importFile;
+		return imported;
+	};
+
+	test("sends the clip's range with a second on each side, and the clip plays the same range of the upscaled file; one Undo takes it back", async () => {
+		const clip = { ...video("cam", 5, 4), trimStart: t(3), trimEnd: t(13), sourceDuration: t(20), params: { opacity: 0.5 } } as unknown as VideoElement;
+		const editor = setup(clip, true);
+		const imported = importing(editor, 6);
+		const { sent, fetched, fetchImpl } = upscaler({ upscaled: "upscaled/clip-1-x4.mp4", duration: 6 });
+		await upscaleClip({ editor, clip: { trackId: tracks().main.id, elementId: "cam" }, scale: 4, fetchImpl });
+		expect(sent).toEqual([{ scale: 4, projectId: "p", mediaId: "media-cam", start: 2, end: 8 }]);
+		expect(fetched[1]).toBe("/api/agent/file?p=upscaled%2Fclip-1-x4.mp4");
+		expect(imported).toEqual(["cam upscaled 4×.mp4 | video/mp4 | cam · upscaled 4×"]);
+		expect(all()).toHaveLength(1);
+		expect(all()[0]).toMatchObject({ id: "cam", mediaId: "sharp", startTime: t(5), duration: t(4), trimStart: t(1), trimEnd: t(1), sourceDuration: t(6), params: { opacity: 0.5 } });
+		editor.command.undo();
+		expect(all()[0]).toMatchObject({ mediaId: "media-cam", trimStart: t(3), trimEnd: t(13), sourceDuration: t(20) });
+	});
+
+	test("near the start of its file, the clip keeps what the file has before it", async () => {
+		const clip = { ...video("cam", 0, 2), trimStart: t(0.5), trimEnd: t(7.5), sourceDuration: t(10) } as unknown as VideoElement;
+		const editor = setup(clip, true);
+		importing(editor, 3.5);
+		const { sent, fetchImpl } = upscaler({ upscaled: "upscaled/clip-2-x2.mp4", duration: 3.5 });
+		await upscaleClip({ editor, clip: { trackId: tracks().main.id, elementId: "cam" }, scale: 2, fetchImpl });
+		expect(sent).toEqual([{ scale: 2, projectId: "p", mediaId: "media-cam", start: 0, end: 3.5 }]);
+		expect(all()[0]).toMatchObject({ mediaId: "sharp", trimStart: t(0.5), trimEnd: t(1), sourceDuration: t(3.5) });
+	});
+
+	test("a picture is sent whole and the clip shows the upscaled PNG", async () => {
+		const picture = { ...video("logo", 1, 3), type: "image", mediaId: "media-logo" } as unknown as TimelineElement;
+		const editor = setup(audio("music", 0, 4), false, undefined, [picture]);
+		const imported = importing(editor);
+		const { sent, fetchImpl } = upscaler({ upscaled: "upscaled/clip-3-x2.png", width: 400, height: 400 });
+		await upscaleClip({ editor, clip: { trackId: "t-logo", elementId: "logo" }, scale: 2, fetchImpl });
+		expect(sent).toEqual([{ scale: 2, projectId: "p", mediaId: "media-logo" }]);
+		expect(imported).toEqual(["logo upscaled 2×.png | image/png | logo · upscaled 2×"]);
+		expect(tracks().overlay[0].elements[0]).toMatchObject({ id: "logo", mediaId: "sharp", startTime: t(1), duration: t(3) });
+		editor.command.undo();
+		expect((tracks().overlay[0].elements[0] as ImageElement).mediaId).toBe("media-logo");
+	});
+
+	test("a clip trimmed while it is upscaled keeps its source; the file stays in Media", async () => {
+		const clip = { ...video("cam", 0, 4), trimStart: t(2), trimEnd: t(4), sourceDuration: t(10) } as unknown as VideoElement;
+		const editor = setup(clip, true);
+		const imported = importing(editor, 8);
+		const fetchImpl = (async (url: string) => {
+			if (url !== "/api/agent/upscale") return new Response(new Uint8Array(8));
+			editor.timeline.updateTracks(updateElementInSceneTracks({
+				tracks: tracks(), trackId: tracks().main.id, elementId: "cam", update: (element) => ({ ...element, trimStart: t(2.5) }) as TimelineElement,
+			}));
+			return Response.json({ upscaled: "upscaled/clip-4-x2.mp4", duration: 8 });
+		}) as unknown as typeof fetch;
+		await upscaleClip({ editor, clip: { trackId: tracks().main.id, elementId: "cam" }, scale: 2, fetchImpl });
+		expect(imported).toHaveLength(1);
+		expect(all()[0]).toMatchObject({ mediaId: "media-cam", trimStart: t(2.5) });
+	});
+});
+
+describe("Make 3D model from the editor", () => {
+	test("sends the picture whole, and its clip shows the model in the same place and time; one Undo brings the picture back", async () => {
+		const picture = { ...video("hero", 1, 3), type: "image", mediaId: "media-hero", params: { scale: 0.5 } } as unknown as TimelineElement;
+		const editor = setup(audio("music", 0, 4), false, undefined, [picture]);
+		const imported: string[] = [];
+		editor.media.importFile = (async ({ file, name }: { file: File; name?: string }) => {
+			imported.push(`${file.name} | ${file.type} | ${name}`);
+			return { id: "hero-model" } as MediaAsset;
+		}) as unknown as typeof editor.media.importFile;
+		const sent: unknown[] = [];
+		const fetchImpl = (async (url: string, init?: RequestInit) => {
+			if (url !== "/api/agent/model3d") return new Response(new Uint8Array(8));
+			sent.push(JSON.parse(String(init?.body)));
+			return Response.json({ model: "models/clip-1.glb", bytes: 2048 });
+		}) as unknown as typeof fetch;
+		await makeModelFromPicture({ editor, clip: { trackId: "t-hero", elementId: "hero" }, fetchImpl });
+		expect(sent).toEqual([{ projectId: "p", mediaId: "media-hero" }]);
+		expect(imported).toEqual(["hero 3D.glb | model/gltf-binary | hero · 3D"]);
+		expect(tracks().overlay[0].elements).toHaveLength(1);
+		expect(tracks().overlay[0].elements[0]).toMatchObject({ id: "hero", type: "image", mediaId: "hero-model", startTime: t(1), duration: t(3), params: { scale: 0.5 } });
+		editor.command.undo();
+		expect((tracks().overlay[0].elements[0] as ImageElement).mediaId).toBe("media-hero");
 	});
 });

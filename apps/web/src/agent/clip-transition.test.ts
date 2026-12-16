@@ -11,7 +11,7 @@ const { clipTransitionOf, nextTransition, transitionSpansByTrack } = await impor
 const { applyClipTransition, transitionErrorMessage } = await import("@/timeline/components/transition-menu");
 const { applyTransitionAtEveryCut } = await import("@/timeline/components/transition-picker");
 const { createTranslator } = await import("@/i18n/translate");
-const { TRANSITION_TYPES } = await import("@/timeline/transition-types");
+const { isMixType, readMixSettings, TRANSITION_TYPES } = await import("@/timeline/transition-types");
 type TransitionType = (typeof TRANSITION_TYPES)[number];
 
 const T = (seconds: number) => Math.round(seconds * TICKS_PER_SECOND) as MediaTime;
@@ -167,10 +167,30 @@ describe("transitions from the editor", () => {
 		for (const type of TRANSITION_TYPES) {
 			for (const easing of ["linear", "ease-in-out"] as const) {
 				const tracks = tracksOf(set(scenesWith([video("A", 0, 2), video("B", 2, 2)]), type, 0.5, easing));
-				expect(clipTransitionOf({ tracks, elementId: "B" })).toEqual({ type, duration: 0.5, easing });
+				// A mixed kind also reads back its settings (here the defaults).
+				expect(clipTransitionOf({ tracks, elementId: "B" })).toEqual({ type, duration: 0.5, easing, ...(isMixType(type) && { params: readMixSettings(type, {}) }) });
 			}
 		}
 		expect(clipTransitionOf({ tracks: scenesWith([video("A", 0, 2), video("B", 2, 2)])[0].tracks, elementId: "B" })).toBeNull();
+	});
+
+	test("a new length keeps a wipe's settings and a dip's own colour", () => {
+		const wiped = tracksOf(setClipTransition({
+			scenes: scenesWith([video("A", 0, 2), video("B", 2, 2)]), sceneId: "main", elementId: "B", type: "wipe", duration: 0.5, easing: "ease-in-out",
+			params: { direction: "up", feather: 55 }, canvas, fps,
+		}));
+		const own = clipTransitionOf({ tracks: wiped, elementId: "B" })!;
+		expect(own).toEqual({ type: "wipe", duration: 0.5, easing: "ease-in-out", params: { direction: "up", feather: 55 } });
+		const longer = tracksOf(setClipTransition({ scenes: withTracks(wiped), sceneId: "main", elementId: "B", type: "wipe", duration: 1, easing: own.easing, params: own.params, canvas, fps }));
+		expect(clipTransitionOf({ tracks: longer, elementId: "B" })).toEqual({ ...own, duration: 1 });
+
+		const dipped = tracksOf(setClipTransition({
+			scenes: scenesWith([video("A", 0, 2), video("B", 2, 2)]), sceneId: "main", elementId: "B", type: "dip", duration: 0.5, easing: "linear", color: "#ff0000", canvas, fps,
+		}));
+		const dip = clipTransitionOf({ tracks: dipped, elementId: "B" })!;
+		expect(dip.color).toBe("#ff0000");
+		const again = tracksOf(setClipTransition({ scenes: withTracks(dipped), sceneId: "main", elementId: "B", type: "dip", duration: 1, easing: "linear", color: dip.color, canvas, fps }));
+		expect(readClipTransition({ tracks: again, elementId: "B" })!.parts[0].element.params.fill).toBe("#ff0000");
 	});
 
 	test("an agent's other curve reads back as that curve, and another kind keeps it", () => {

@@ -1,10 +1,13 @@
 // Agent exports: answers `export-request.json` from the open editor (or a hidden render tab) and
 // posts progress, errors and the file.
 import { getBrowserTranslator } from "@/i18n/browser";
+import { beginPageWork } from "@/core/page-work";
 import { markAnswered, wasAnswered } from "./answered";
 import { defaultExportName, parseExportRequest } from "./export";
 import { type ExportResult, exportOutputSize, exportStageText } from "@/export";
 import { releaseExportFile } from "@/export/output-file";
+import { gifSourceSize } from "@/export/gif";
+import type { TCanvasSize } from "@/project/types";
 import type { MediaLoadFailure } from "@/media/types";
 import { EditorCore } from "@/core";
 import { calculateTotalDuration } from "@/timeline";
@@ -188,8 +191,10 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 		: getUserScenes({ scenes: editor.scenes.getScenes() }).find(({ id }) => id === request.sceneId) ?? null;
 	const first = target(before.root);
 	if (!first) return await answer({ status: "error", ...(!jobSignal && { preflight: true }), error: `no scene ${request.sceneId} in this project (list_mixes lists them)` });
-	// The size the export writes, also in an error: what was asked for, resolved against the canvas.
-	const requested = exportOutputSize({ canvas: mixCanvas(first, before.project.settings.canvasSize), size: request.size });
+	// The size the export writes, also in an error: what was asked for, resolved against the canvas (a GIF's from its width).
+	const sizeFor = (canvas: TCanvasSize) => request.gif ? gifSourceSize(canvas, request.gif.width) : request.size;
+	const firstCanvas = mixCanvas(first, before.project.settings.canvasSize);
+	const requested = exportOutputSize({ canvas: firstCanvas, size: sizeFor(firstCanvas) });
 	const answerSize = { width: requested.width, height: requested.height };
 	const reportFailure = ({ cancelled, error, missingMedia, issue }: ExportResult, preflight = false) => {
 		if (missingMedia?.length) {
@@ -210,7 +215,7 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 	// the canvas must fit the device before the export is claimed.
 	const preflight = editor.renderer.checkExport({
 		format: request.format, allowMissing: request.allowMissing, includeAudio: request.includeAudio, scene: first,
-		scenes: editor.scenes.getScenes(), canvasSize: mixCanvas(first, before.project.settings.canvasSize), size: request.size,
+		scenes: editor.scenes.getScenes(), canvasSize: firstCanvas, size: sizeFor(firstCanvas),
 	});
 	if (preflight) return await reportFailure(preflight, true);
 	// The request is taken first (another tab may be exporting it, or it may be answered already, for example
@@ -231,7 +236,7 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 	}
 	const settings = project.settings;
 	// The same frame grid a project with that rate uses (29.97 is 30000/1001, not 29970/1000).
-	const fps = request.fps ? floatToFrameRate(request.fps) : settings.fps;
+	const fps = request.gif ? { numerator: request.gif.fps, denominator: 1 } : request.fps ? floatToFrameRate(request.fps) : settings.fps;
 	const name = request.name ?? defaultExportName(project.metadata.name);
 	const duration = calculateTotalDuration({ tracks: root.tracks }) / TICKS_PER_SECOND;
 	const started = Date.now();
@@ -262,10 +267,12 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 	try {
 		const toastId = toast.loading(getBrowserTranslator()("agentToast.exporting"), { description: getBrowserTranslator()("agentToast.exportWait") });
 		let result: ExportResult;
+		// Closing the tab asks first while this renders (see page-work); a hidden renderer has no one to ask.
+		const endWork = editor.renderOnly ? () => {} : beginPageWork();
 		try {
 			// The export takes the timeline as it is now and stops when the project closes.
 			result = await editor.renderer.exportProject({
-				options: { format: request.format, quality: request.quality, fps, includeAudio: request.includeAudio, allowMissing: request.allowMissing, sceneId: root.id, size: request.size, bitrate: request.bitrate, loudness: request.loudness },
+				options: { format: request.format, quality: request.quality, fps, includeAudio: request.includeAudio, allowMissing: request.allowMissing, sceneId: root.id, size: request.size, bitrate: request.bitrate, loudness: request.loudness, ...(request.gif && { gif: request.gif }) },
 				onProgress: ({ progress: value, frame }) => progress(value, frame),
 				onStage: reportStage && ((stage) => reportStage(exportStageText(stage))),
 				signal,
@@ -273,6 +280,7 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 		} catch (error) {
 			result = { success: false, error: errorText(error) };
 		} finally {
+			endWork();
 			// An export already running answers at once, before the loading toast is even added.
 			dismissToast(toastId);
 		}
@@ -287,13 +295,15 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 		}
 		if (!result.success || !exported) return await reportFailure(result);
 		// The server writes the final answer together with the file.
-		const output = exportOutputSize({ canvas: mixCanvas(root, settings.canvasSize), size: request.size });
+		const rootCanvas = mixCanvas(root, settings.canvasSize);
+		const output = exportOutputSize({ canvas: rootCanvas, size: sizeFor(rootCanvas) });
 		const done = {
 			format: request.format, quality: request.quality, width: output.width, height: output.height,
 			sceneId: root.id, includeAudio: request.includeAudio,
 			fps: fps.numerator / fps.denominator, duration: Math.round(duration * 1000) / 1000, seconds: Math.round((Date.now() - started) / 100) / 10,
 			...(result.video && { video: result.video }),
 			...(result.loudness && { loudness: result.loudness }),
+			...(request.gif && { gif: request.gif }),
 		};
 		try {
 			const query = new URLSearchParams({ ...identity, name, format: request.format, result: JSON.stringify(done) });

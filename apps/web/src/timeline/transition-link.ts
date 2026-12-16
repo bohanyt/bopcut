@@ -13,7 +13,10 @@ import { resolveAnimationPathValueAtTime } from "@/animation/resolve";
 import { getNormalizedCubicBezierForScalarSegment } from "@/animation/curve-bridge";
 import { applyElementUpdates, type ElementUpdate } from "@/timeline/update-pipeline";
 import { mediaTime, TICKS_PER_SECOND } from "@/wasm";
-import { isContinuationType, PART_TYPE_SUFFIX, TRANSITION_TYPES, type TransitionType } from "@/timeline/transition-types";
+import {
+	isContinuationType, isMixType, MIX_CURVE_PARAM, type MixSettings, PART_TYPE_SUFFIX, readMixCurve, readMixSettings,
+	TRANSITION_TYPES, type TransitionType,
+} from "@/timeline/transition-types";
 
 const LEGACY_PART = new RegExp(`^(.+)~(?:${TRANSITION_TYPES.join("|")})$`);
 /** How far from the cut the clip before may end, to be found for a part made before the link. */
@@ -182,8 +185,22 @@ const EASE_IN_OUT = [0.42, 0, 0.58, 1];
 /** The values a transition op's part (or a slide-in) moves: every move of one part takes the same curve. */
 const MOVED = ["opacity", "transform.positionX", "transform.positionY", "transform.scaleX", "transform.rotate"];
 
-/** How a part's own fade, slide or other move goes: the segment from its first key of a value it moves. */
+/** A curve read back: Smooth when it is that one, else rounded so applying it again keeps it. */
+function namedCurve(curve: readonly number[]): TransitionCurve {
+	if (curve.every((value, index) => Math.abs(value - EASE_IN_OUT[index]) < 0.01)) return "ease-in-out";
+	return curve.map((value) => Math.round(value * 10_000) / 10_000) as [number, number, number, number];
+}
+
+/**
+ * How a part's own fade, slide or other move goes: the segment from its first key of a value it moves.
+ * A mixed part (a wipe, ...) keeps its curve in a param instead.
+ */
 function curveOf(part: TimelineElement): TransitionCurve | null {
+	const mixed = part.params?.[MIX_CURVE_PARAM];
+	if (mixed !== undefined) {
+		const curve = readMixCurve(mixed);
+		return curve ? namedCurve(curve) : "linear";
+	}
 	const animations = part.animations as Record<string, { keys?: ScalarAnimationKey[] }> | undefined;
 	// A blur's intensity counts too, for a part whose other moves were taken off.
 	const effectPaths = Object.keys(animations ?? {}).filter((path) => path.startsWith("effects."));
@@ -193,9 +210,7 @@ function curveOf(part: TimelineElement): TransitionCurve | null {
 		const [left, right] = [...keys].sort((a, b) => a.time - b.time);
 		const curve = left.segmentToNext === "bezier" && getNormalizedCubicBezierForScalarSegment({ leftKey: left, rightKey: right });
 		if (!curve) return "linear";
-		if (curve.every((value, index) => Math.abs(value - EASE_IN_OUT[index]) < 0.01)) return "ease-in-out";
-		// Rounded, so a curve read back and applied again stays the same.
-		return curve.map((value) => Math.round(value * 10_000) / 10_000) as [number, number, number, number];
+		return namedCurve(curve);
 	}
 	return null;
 }
@@ -215,17 +230,35 @@ function settingsOfParts({ type, cut, parts }: { type: string | undefined; cut: 
 	return { duration, easing: parts.map(curveOf).find((curve): curve is TransitionCurve => curve !== null) ?? "linear" };
 }
 
+/** What the transition op is given for a transition beside its kind, length and curve. */
+export type TransitionExtras = {
+	/** A mixed kind's settings (a wipe's direction, ...). */
+	params?: MixSettings;
+	/** A flash's or dip's colour. */
+	color?: string;
+};
+
 /**
- * The transition into the clip `elementId` as the op would set it again: its kind, length (in seconds)
- * and curve; null when the clip has none. A kind the parts do not say is read as a flash.
+ * The transition into the clip `elementId` as the op would set it again: its kind, length (in seconds),
+ * curve and, for a mixed kind, its settings, or for a flash or dip, a colour other than its own (white,
+ * black); null when the clip has none. A kind the parts do not say is read as a flash.
  */
-export function clipTransitionOf({ tracks, elementId }: { tracks: SceneTracks; elementId: string }): { type: TransitionType; duration: number; easing: TransitionCurve } | null {
+export function clipTransitionOf({ tracks, elementId }: { tracks: SceneTracks; elementId: string }): ({ type: TransitionType; duration: number; easing: TransitionCurve } & TransitionExtras) | null {
 	const parts = transitionPartsOf({ tracks, elementId });
 	if (parts.length === 0) return null;
 	const clip = tracksOf(tracks).flatMap<TimelineElement>((track) => track.elements).find((element) => element.id === elementId);
 	const type = parts.map(({ element }) => transitionPartType(element)).find(Boolean) ?? "flash";
 	const { duration, easing } = settingsOfParts({ type, cut: clip?.startTime ?? 0, parts: parts.map(({ element }) => element) });
-	return { type, duration: duration / TICKS_PER_SECOND, easing };
+	const part = parts.find(({ element }) => transitionPartType(element) === type)?.element;
+	const fill = part?.params?.fill;
+	const ownColor = type === "flash" ? "#ffffff" : "#000000";
+	const color = (type === "flash" || type === "dip") && typeof fill === "string" && /^#[0-9a-fA-F]{6}$/.test(fill)
+		&& fill.toLowerCase() !== ownColor ? fill : undefined;
+	return {
+		type, duration: duration / TICKS_PER_SECOND, easing,
+		...(isMixType(type) && { params: readMixSettings(type, part?.params) }),
+		...(color && { color }),
+	};
 }
 
 /**
@@ -240,6 +273,51 @@ export function nextTransition({ own, last, pick = {} }: {
 }): { duration: number; easing: TransitionCurve } {
 	const duration = pick.duration ?? own?.duration ?? last.duration;
 	return { duration: Math.min(MAX_TRANSITION_SECONDS, duration), easing: pick.easing ?? own?.easing ?? last.easing };
+}
+
+/**
+ * The clip a transition into `element` continues: the one on `track` that ends where it starts (within
+ * half a frame) and is shown; of several, the last to start (the one drawn on top).
+ */
+export function clipBeforeCut({ track, element, frameTicks }: { track: TimelineTrack; element: TimelineElement; frameTicks: number }): TimelineElement | undefined {
+	return (track.elements as TimelineElement[])
+		.filter((other) => other.id !== element.id && !("hidden" in other && other.hidden) && Math.abs(other.startTime + other.duration - element.startTime) <= frameTicks / 2)
+		.sort((a, b) => a.startTime - b.startTime || a.id.localeCompare(b.id))
+		.at(-1);
+}
+
+/** The footage a clip has past its end, in timeline ticks at its speed. A picture or a shape never runs out. */
+export function footageAfterEnd(element: TimelineElement): number {
+	const rate = rateOf(element);
+	const after = element.sourceDuration !== undefined
+		? element.sourceDuration - element.trimStart - element.duration * rate
+		: element.type === "video" || element.type === "audio" ? element.trimEnd : Number.POSITIVE_INFINITY;
+	return Math.max(0, after) / rate;
+}
+
+/**
+ * How long a transition into the clip `elementId` can be, in seconds on whole frames, as the transition op
+ * would make it. `any`: at most the op's longest and the clip's own length. `continuation`: for a kind that
+ * continues the clip before (all but a flash or dip), also no longer than that clip's footage past its end;
+ * null with no clip before. Either is 0 when it is under two frames (no transition fits). Null for a clip
+ * not in `tracks`.
+ */
+export function transitionRoom({ tracks, elementId, fps }: {
+	tracks: SceneTracks;
+	elementId: string;
+	fps: { numerator: number; denominator: number };
+}): { any: number; continuation: number | null } | null {
+	const frameTicks = (TICKS_PER_SECOND * fps.denominator) / fps.numerator;
+	const wholeFrames = (ticks: number) => Math.floor(ticks / frameTicks + 1e-9) * frameTicks;
+	const seconds = (ticks: number) => (ticks < 2 * frameTicks ? 0 : ticks / TICKS_PER_SECOND);
+	for (const track of tracksOf(tracks)) {
+		const element = (track.elements as TimelineElement[]).find(({ id }) => id === elementId);
+		if (!element) continue;
+		const any = Math.min(wholeFrames(MAX_TRANSITION_SECONDS * TICKS_PER_SECOND), wholeFrames(element.duration));
+		const before = clipBeforeCut({ track, element, frameTicks });
+		return { any: seconds(any), continuation: before ? seconds(Math.min(any, wholeFrames(footageAfterEnd(before)))) : null };
+	}
+	return null;
 }
 
 

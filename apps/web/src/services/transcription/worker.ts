@@ -2,12 +2,14 @@ import {
 	pipeline,
 	type AutomaticSpeechRecognitionPipeline,
 	type AutomaticSpeechRecognitionOutput,
+	type TextStreamer,
 } from "@huggingface/transformers";
 import type { TranscriptionSegment } from "@/transcription/types";
 import {
 	DEFAULT_CHUNK_LENGTH_SECONDS,
 	DEFAULT_STRIDE_SECONDS,
 } from "@/transcription/audio";
+import { chunkProgressStreamer, transcriptionChunkCount } from "@/transcription/progress";
 
 export type WorkerMessage =
 	| { type: "init"; modelId: string }
@@ -134,11 +136,25 @@ async function handleTranscribe({
 	cancelled = false;
 
 	try {
+		// The model hears the audio in overlapping windows, one after another: each one heard is a share done.
+		const streamer = chunkProgressStreamer({
+			total: transcriptionChunkCount({
+				samples: audio.length,
+				chunkSeconds: DEFAULT_CHUNK_LENGTH_SECONDS,
+				strideSeconds: DEFAULT_STRIDE_SECONDS,
+			}),
+			onProgress: (progress) => {
+				if (!cancelled) self.postMessage({ type: "transcribe-progress", progress } satisfies WorkerResponse);
+			},
+		});
 		const rawResult = await transcriber(audio, {
 			chunk_length_s: DEFAULT_CHUNK_LENGTH_SECONDS,
 			stride_length_s: DEFAULT_STRIDE_SECONDS,
 			language: language === "auto" ? undefined : language,
 			return_timestamps: true,
+			// Passed on to each window's generation, which calls only `put` and `end` (when the window is done);
+			// the type asks for a whole TextStreamer.
+			streamer: streamer as unknown as TextStreamer,
 		});
 
 		if (cancelled) return;

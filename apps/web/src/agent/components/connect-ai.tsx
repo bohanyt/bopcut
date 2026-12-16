@@ -22,8 +22,8 @@ export const AI_APPS: AppSetup[] = [
 	{ id: "any", nameKey: "connectAi.anyApp", where: "connectAi.anyWhere", code: (url) => url },
 ];
 
-/** A button that copies `text` and says "Copied" for a moment. */
-export function CopyButton({ text, label, className }: { text: string; label?: string; className?: string }) {
+/** A button that copies `text` and says "Copied" (or `copiedLabel`) for a moment. */
+export function CopyButton({ text, label, copiedLabel, className }: { text: string; label?: string; copiedLabel?: string; className?: string }) {
 	const { t } = useI18n();
 	const [copied, setCopied] = useState(false);
 	// The "Copied" label goes back after a moment, but never on a closed dialog.
@@ -38,11 +38,11 @@ export function CopyButton({ text, label, className }: { text: string; label?: s
 				void navigator.clipboard.writeText(text).then(() => {
 					setCopied(true);
 					clearTimeout(timer.current);
-					timer.current = setTimeout(() => setCopied(false), 1500);
+					timer.current = setTimeout(() => setCopied(false), copiedLabel ? 2500 : 1500);
 				}, () => {});
 			}}
 		>
-			{copied ? t("setup.copied") : label ?? t("setup.copy")}
+			{copied ? copiedLabel ?? t("setup.copied") : label ?? t("setup.copy")}
 		</Button>
 	);
 }

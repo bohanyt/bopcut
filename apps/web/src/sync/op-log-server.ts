@@ -1,8 +1,11 @@
 // The server's side of live sync: per project, a numbered log of the timeline ops it accepted, the
 // project file kept as their result, and the tabs listening for new ones. Ops are checked against
 // the stored timeline (`applyOps`): one whose `from` value changed meanwhile is refused, the rest of
-// its batch still applies. A whole-project save from elsewhere (an older tab, a bundle import) starts
-// the numbering over with a reset, so listeners reload instead of applying ops to the wrong base.
+// its batch still applies. A whole-project save from elsewhere (a rename in the project list, an older
+// tab, a bundle import) becomes the ops between the timeline the server held and the new one, or nothing
+// when only other fields changed. Only when the server did not hold the old timeline (after a restart)
+// does it start the numbering over with a reset, so listeners reload instead of applying ops to the
+// wrong base.
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { projectDir, readJson, revision, statFile, withProjectLock } from "@/services/storage/server/files";
@@ -62,6 +65,9 @@ function mergeFields(base: Fields, value: Fields, current: Fields, nested = fals
 }
 /** Tabs whose last saved fields are kept; a tab not among them merges from the fields of its base number. */
 const MAX_TABS = 64;
+
+/** The writer of the ops a project file replaced from elsewhere comes down to (see load). */
+export const FILE_WRITER = "file";
 
 /** At most this many events are kept; a tab behind the oldest one reloads the project. */
 export const MAX_LOG_EVENTS = 2000;
@@ -141,6 +147,8 @@ async function load(id: string, read?: SerializedProject | null, { light = false
 	}
 	const stored = fromFile?.revision ?? readRevision ?? revision(project);
 	let state = states.get(id);
+	// The timeline the server held before this read; not when it kept only the numbering.
+	const held = state && !state.light ? state.scenes : null;
 	if (state?.light && !light) {
 		state.light = false;
 		state.recent = (await readLog(id)).slice(-MAX_HISTORY);
@@ -167,6 +175,25 @@ async function load(id: string, read?: SerializedProject | null, { light = false
 			await fs.writeFile(headFile(id), JSON.stringify({ seq: state.seq, revision: stored }));
 		}
 		if (!state.light) remember(state);
+	} else if (state.revision !== stored && held && !state.light) {
+		// Replaced from elsewhere while the server held the old timeline: tabs and agents apply the
+		// difference as another writer's ops, so their own unsaved changes and Undo stay, and saves based
+		// on an earlier number still merge. Only other fields changed (a rename): nothing to apply.
+		const scenes = scenesFromStored(project.scenes);
+		const ops = diffScenes(held, scenes).filter(isSyncedOp);
+		const fields = state.fields;
+		state.revision = stored;
+		state.scenes = scenes;
+		state.fields = fieldsOf(project);
+		if (ops.length) {
+			state.seq += 1;
+			remember(state);
+			// The event carries only the timeline: tabs that take it in still hold the other fields as they
+			// were, so a save based on it changes only what that tab changed (a new setting stays).
+			state.fieldsAt.set(state.seq, fields);
+			await appendEvent(id, state, { seq: state.seq, at: now(), tab: FILE_WRITER, ops });
+		}
+		await fs.writeFile(headFile(id), JSON.stringify({ seq: state.seq, revision: stored }));
 	} else if (state.revision !== stored) {
 		state.seq += 1;
 		state.revision = stored;

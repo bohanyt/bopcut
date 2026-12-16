@@ -1,6 +1,6 @@
 # Agent guide: Media
 
-Part of the [bopcut agent guide](../../AGENT.md): footage candidates, sections from links, images, sound effects, music, moments in long footage and scrub proxies.
+Part of the [bopcut agent guide](../../AGENT.md): footage candidates, sections from links, images, sound effects, music, moments in long footage, videos the browser cannot decode and scrub proxies.
 
 ## Footage candidates
 
@@ -29,8 +29,8 @@ The `retrieve.ts`, `sfx.ts` and `music.ts` commands accept `--timeout SECONDS`. 
 - **In a draft or bundle:** use an asset with `url` instead of `path`: `{url, start, end | duration, type, name, height?, audioOnly?}`. Times are seconds, `1:02:03` or `1h2m3s`, and `start` defaults to the link's own `t=`. The editor fetches it before applying the draft. `draft-result.json` reports `retrieved: [{path, name, source}]` for that op, so later drafts can reuse the `path`. Element times (`trimStart`) are relative to the section: 0 is `start`.
 - **Without the editor:** `bun apps/web/scripts/retrieve.ts section <url> [--start T] (--end T | --duration T) [--height N] [--audio-only]` prints the same result as JSON. `bun apps/web/scripts/retrieve.ts frame <url> [--at T] [--width N]` saves one frame (JPEG) under `retrieved/frames/`, so you can look before fetching a section.
 - **Finding videos by keyword:** `bun apps/web/scripts/retrieve.ts search <query> [--limit N]` lists YouTube videos for a query (default 10, up to 30) through yt-dlp, without downloading anything. It prints `{results:[{url, id, title, channel?, duration?, views?, wasLive?, thumbnail?}], skippedLive}`. `duration` is in seconds. Running and upcoming live streams are left out and counted in `skippedLive`; `wasLive` marks a replay of a past stream. Look at a frame or fetch a section of a result with its `url`.
-- **HTTP:** `POST /api/agent/retrieve` with `{kind:"section", url, start, end|duration, height?, audioOnly?}`, `{kind:"frame", url, time, width?}` or `{kind:"search", query, limit?}`. Errors are `400` (bad request) or `502` (the tool failed), with `{error}`.
-- **In the UI:** the link button in the Assets panel ("Add from a link").
+- **HTTP:** `POST /api/agent/retrieve` with `{kind:"section", url, start, end|duration, height?, audioOnly?}`, `{kind:"frame", url, time, width?}`, `{kind:"info", url}` or `{kind:"search", query, limit?}`. `info` reads what the link is without downloading or writing anything: `{title?, channel?, duration?, thumbnail?, live?}` (`duration` in seconds, `thumbnail` an https picture from the video's site, `live:true` for a stream that is still running). Errors are `400` (bad request) or `502` (the tool failed), with `{error}`. A section request with `X-Bopencut-Fetch-Id: <id>` (8–64 letters, digits, `-` or `_`) reports on `GET /api/agent/retrieve?progress=<id>`, an event stream like a conversion's: `progress` events with `{"stage":"fetching","fraction":0.42,"secondsLeft":31,"bytes":7864368}` (each may be `null` while unknown; `fraction` is the share of the section FFmpeg has written), then one `done` event.
+- **In the UI:** the link button in the Assets panel ("Add from a link"). Once the link is read it shows the video's title and thumbnail. **Add another range** takes up to 10 ranges of the same link, fetched one after another; if one fails, those before it are added and the rest stay in the form with the reason. **Put on the timeline** places the imported parts in order: videos after the last clip on Main, sounds from the playhead, in one Undo step.
 - **Files from web pages:** dropping an image, video or sound dragged from another web page (an image search result, any `<img>`), or pasting an image link, saves it to `retrieved/web/` and adds it. Search-result links (`imgurl=`) resolve to the full image. `POST /api/agent/retrieve` `{kind:"file", url}` does the same for agents; its result has `mime`, the type read from the file's own bytes. Only images (PNG, JPEG, GIF, WebP, AVIF), videos (MP4, MOV, WebM) and sounds (MP3, WAV, Ogg, FLAC, M4A) up to 100 MB are accepted, whatever the server's Content-Type says. SVG is refused. Links and every redirect must point at public addresses (see the network policy below). A drop holding several images adds up to 10 of them. Copying clips in the editor puts a marker on the system clipboard, so pasting gives back the clips, not an image copied earlier.
 
 Settings, in `apps/web/.env.local` or the environment:
@@ -38,7 +38,7 @@ Settings, in `apps/web/.env.local` or the environment:
 BOPENCUT_YTDLP=yt-dlp                       # or a command, e.g. "python -m yt_dlp"
 BOPENCUT_FFMPEG=ffmpeg                      # or a full path to ffmpeg
 BOPENCUT_YTDLP_COOKIES_FROM_BROWSER=        # e.g. firefox, for sites that need a login (a browser chosen in the home page's Accounts tab comes first)
-BOPENCUT_VIDEO_ENCODER=libx264              # h264_nvenc, h264_qsv, h264_amf, h264_videotoolbox use the GPU
+BOPENCUT_VIDEO_ENCODER=libx264              # h264_nvenc, h264_qsv, h264_amf, h264_videotoolbox use the GPU (see conversions for the default there)
 BOPENCUT_RETRIEVE_HEIGHT=1080               # maximum video height
 BOPENCUT_RETRIEVE_MAX_SECONDS=1800          # longest section allowed
 BOPENCUT_RETRIEVE_MAX_MB=4096               # data one yt-dlp run may receive from the sites
@@ -59,40 +59,44 @@ Freely licensed pictures (photos, scans, paintings, maps; no SVG) come from Wiki
 
 ## Sound effects
 
-Sounds come from two sources:
+Sounds come from three sources:
 - **`library`:** the user's own sound folders, in this order:
   - `AGENT_FILES_ROOT/sfx/`, where fetched sounds are saved
   - every folder in `BOPENCUT_SFX_DIRS`, separated by `;` on Windows and `:` elsewhere
   Matching uses the file name and its folder names. Every word of the query must match.
 - **`myinstants`:** myinstants.com, with no account or key. A downloaded sound is peak-normalized to -1 dBFS into `AGENT_FILES_ROOT/sfx/myinstants/` (`BOPENCUT_SFX_NORMALIZE=off` keeps it as downloaded). From then on it is part of the library.
+- **`openverse`:** openverse.org, with no account or key (100 searches a minute and 1000 a day from one computer). Only sounds whose licence allows a monetised, edited video are listed: CC0, the public domain mark, CC BY and CC BY-SA, never NC or ND, and no mature results. Each result has a `credit`: `{license, licenseUrl?, creator?, attributionRequired, shareAlike, credit}`. `credit.credit` is the line to put in the video's description when `attributionRequired` is true (CC BY, CC BY-SA). `shareAlike` (CC BY-SA) asks that the video be shared under the same licence: tell the person before using one. A downloaded sound is peak-normalized like a myinstants one into `AGENT_FILES_ROOT/sfx/openverse/`, and keeps its credit in the library: library results and `get` return it too.
 
 How to use them:
-- **In a draft or bundle:** an asset `{sfx:"vine boom", type:"audio", name, sfxSources?:["library"|"myinstants"]}` uses the best match. The library is searched before myinstants. Leave out the element `duration` to play the whole sound. `draft-result.json` reports `sfx: [{path, name, source, pageUrl?}]`, so later drafts can reuse the `path`.
+- **In a draft or bundle:** an asset `{sfx:"vine boom", type:"audio", name, sfxSources?:["library"|"myinstants"|"openverse"]}` uses the best match. The sources are asked in that order, and the first one with a match wins. Leave out the element `duration` to play the whole sound. `draft-result.json` reports `sfx: [{path, name, source, pageUrl?, credit?, cached}]`, so later drafts can reuse the `path`, and an Openverse sound's credit is there to copy.
 - **Without the editor:**
-  - `bun apps/web/scripts/sfx.ts search <query> [--source library|myinstants] [--limit N]` lists matches.
+  - `bun apps/web/scripts/sfx.ts search <query> [--source library|myinstants|openverse] [--limit N]` lists matches.
   - `find <query>` saves the best match.
   - `get <source> <ref>` saves one result.
   All print JSON with the asset `path`.
 - **HTTP:** `POST /api/agent/sfx` with:
-  - `{kind:"search", query, sources?, limit?}`, which returns `{results:[{source, ref, name, tags, previewUrl, pageUrl?}], errors}`. A failing source is listed in `errors`, and the others still answer.
-  - `{kind:"get", source, ref}` or `{kind:"find", query, sources?}`, which return `{path, name, source, pageUrl?, cached}`.
+  - `{kind:"search", query, sources?, limit?}`, which returns `{results:[{source, ref, name, tags, previewUrl, pageUrl?, duration?, credit?}], errors}`. A failing source is listed in `errors`, and the others still answer.
+  - `{kind:"get", source, ref}` or `{kind:"find", query, sources?}`, which return `{path, name, source, pageUrl?, credit?, cached}`.
   `GET /api/agent/sfx-file?ref=` streams a library sound for previews.
 - **In the UI:** the Library tab of the Sounds panel. The plus button adds the sound at the playhead.
 
 ## Music
 
-A query must include at least one letter or digit. Songs come from two sources:
+A query must include at least one letter or digit. Songs come from three sources:
 - **`library`:** the user's music folders. These are `AGENT_FILES_ROOT/music/` plus `BOPENCUT_MUSIC_DIRS`, and matching works the same way as for sound effects.
 - **`online`:** a yt-dlp search, or any song link as the `ref`. Only the sound is fetched. Live streams and anything longer than `BOPENCUT_MUSIC_MAX_SECONDS` (default 900) are left out.
+- **`openverse`:** songs (Openverse's music category) from openverse.org, with the same licences, limits and `credit` as for sound effects. Songs longer than `BOPENCUT_MUSIC_MAX_SECONDS` are left out of the search, and `get` refuses them. A fetched song is saved under `music/openverse/` with its credit, and `uploader` is its creator.
 
 A fetched song is loudness-normalized (`BOPENCUT_MUSIC_LOUDNESS`, default -16 LUFS; `off` keeps it as fetched). It is saved with its title, uploader and page under `music/online/`, and from then on it is part of the library.
 
-- **In a draft or bundle:** use an asset `{music:"nocturne op 9", type:"audio", name, musicSources?:["library"|"online"]}`. The library is searched before online. `draft-result.json` reports `music: [{path, name, source, pageUrl, uploader}]`.
-- **Without the editor:** `bun apps/web/scripts/music.ts search|find <query> [--source library|online]`, or `music.ts get <source> <ref or link>`.
+- **In a draft or bundle:** use an asset `{music:"nocturne op 9", type:"audio", name, musicSources?:["library"|"online"|"openverse"]}`. The library is searched first, then online, then Openverse. `draft-result.json` reports `music: [{path, name, source, pageUrl, uploader}]`.
+- **Without the editor:** `bun apps/web/scripts/music.ts search|find <query> [--source library|online|openverse]`, or `music.ts get <source> <ref or link>`.
 - **HTTP:** `POST /api/agent/music` with `search`, `get` or `find`, shaped like the sfx kinds. `GET /api/agent/music-file?ref=` streams a library song.
-- **In the UI:** the Music tab of the Sounds panel.
+- **In the UI:** the Music tab of the Sounds panel. Openverse results show their licence and creator, and a ShareAlike mark for CC BY-SA. Adding one whose licence asks for a credit shows the credit line with a Copy credit button.
 
-Users are responsible for having the rights to the music they use.
+**Credits stay with the media.** A sound or song from Openverse, added in the Sounds panel or by a draft's `sfx` or `music` asset, keeps its `credit` in its media item, with its `title` and `pageUrl`: the media's `credit` in the project. In the Media panel, its menu shows the licence and creator, **Copy credit** and **Open its page**. When an export finishes, the Export panel lists the credit lines that the exported timeline's sounds ask for (CC BY and CC BY-SA, each line once, in the order they first play, inside compound clips too), with **Copy credits**, and says when one is CC BY-SA. A panel closed during the export says so in a message with **Copy credits**. Sounds that are not heard in the export (on a muted or hidden track, muted, or in an export without sound) are not listed. Credits are not drawn into the video.
+
+Users are responsible for having the rights to the music they use. Openverse results come with their licence, but only `credit` tells what each asks for.
 
 ## Finding moments in long footage
 
@@ -108,8 +112,51 @@ A payoff often has no words: a reaction, a jump, a crash, a cut to something une
 2. The person plays each note, keeps it to use that window, moves it or changes its duration in the note's popover for more setup or a later end, or deletes it to skip. Their own notes are left alone.
 3. `bun apps/web/scripts/highlights.ts cut --project-id ID --clip AGENT_ID_OR_ID [--track Highlights]` turns the highlight notes left over the clip into a rough cut: the parts of the recording, in timeline order (notes that overlap or touch become one part, so nothing plays twice), back to back on a new track after everything on the timeline, each with the recording's sound and source handles to trim longer or shorter. AgentIds are `<clip>~highlight-N`. It is one draft and one Undo; the answer has the `cuts` (seconds of the file) and the draft result.
 
+## Videos the browser cannot decode
+
+The editor decodes video in the browser, so some files a tool such as ffprobe reads (and `find-media` lists) still cannot be imported as they are: SpeedHQ (NDI recordings), ProRes, DNxHD, QuickTime Animation, and HEVC in a browser without it. Draft and bundle paths go through the same decoder. When the editor's server has FFmpeg, such a file is converted on import, also when it comes from a draft or bundle:
+- **Transparent pixels** (an alpha plane that is not fully opaque in the frames sampled at 0, ¼, ½ and ¾ of the length): VP9 WebM with alpha (`yuva420p`).
+- **Otherwise:** H.264 MP4, or VP9 WebM when the browser has no H.264 decoder either. The H.264 encoder is `BOPENCUT_VIDEO_ENCODER` when FFmpeg lists it. Unset, it is the first GPU encoder (`h264_nvenc`, `h264_qsv`, `h264_amf`; `h264_videotoolbox` on macOS) that encodes a test frame, found once while the server runs. `libx264` is used when there is none, when the setting is `libx264`, and for any file the GPU's encoder fails on; an encoder that failed is skipped for five minutes.
+- **Sound:** every audio track is kept (Opus in WebM, AAC in MP4).
+- **Name:** the asset is named after the file with the new extension (`take.mov` becomes `take.webm`). Importing the same file again reuses the converted asset.
+- **One at a time:** conversions run one after another, at low priority, behind the job gate (`BOPENCUT_CONVERT_NORMAL_PRIORITY=1` runs them at normal priority without a job slot: faster where the system keeps a low-priority job at base clock, with a slower editor meanwhile). The editor sends one at a time too; its toast says how many of its files are ahead of one that waits (or only that it waits, when the server holds it behind another conversion), shows the percent done and about how long is left once FFmpeg reports it, and has Cancel.
+- **FFmpeg check:** before a file is sent, the editor asks `GET /api/agent/video-convert` (no `progress`): `503` with `{error}` when FFmpeg or ffprobe is missing or fails to start, `200` otherwise (also when they are too slow to answer, which the conversion then reports). Nothing is uploaded after a `503`. The server remembers found tools until it restarts.
+- **Progress:** a request with `X-Bopencut-Convert-Id: <id>` (8–64 letters, digits, `-` or `_`) reports on `GET /api/agent/video-convert?progress=<id>`, a server-sent event stream: `progress` events with `{"stage":"waiting"}` or `{"stage":"converting","fraction":0.42,"secondsLeft":31}` (either may be `null` while unknown), at most twice a second, then one `done` event.
+- **Stuck encodes:** once FFmpeg starts reporting, an encode whose written time stops growing for five minutes (or that writes no first frame in that time) is stopped, instead of running until the time limit. A GPU's H.264 encoder then gives way to the next encoder, as when it fails; otherwise the conversion fails with `422` and that reason. From 99% on, while FFmpeg finishes the file, it is not watched, and time the computer sleeps is not counted. `convert-video` and `join-recording` stop stuck encodes the same way.
+- **HTTP:** `POST /api/agent/video-convert` with the file as the body answers the converted file. `X-Bopencut-Video-Target: vp9` asks for VP9 instead of H.264; the answer has `X-Bopencut-Video-Alpha: 1` when transparency was kept. Errors, with `{error}`: `400` (empty file), `413` (too large), `422` (no video, or FFmpeg failed or got stuck on the file), `503` (no FFmpeg, an FFmpeg that cannot start, or one without the encoder the file needs, such as `libvpx-vp9` for transparency; the import then says which, with a button to Setup), `504` (over the time limit). The GIF route answers these `503`s the same way.
+- **When it fails:** without FFmpeg, or when the conversion fails, a draft op that adds the file fails with `Failed to save asset: <path>: <reason>` (a bundle import fails with the same text). The op's result in `draft-result.json` (and in the MCP answers) keeps that text and adds `undecodable: [{path, codec, hasAlpha, target, ffmpegAvailable}]`, one entry per video of the op:
+  - `codec`: as the reason names it (`SHQ7`, `HEVC`, `H.264`), or `null` when the file does not say.
+  - `hasAlpha`: `true` for a codec that can carry transparency (SpeedHQ with alpha, ProRes 4444, QuickTime Animation, PNG, HAP Alpha); the conversion keeps it when a frame uses it.
+  - `target`: what a conversion would likely make: `vp9-webm-alpha` for a codec that can carry transparency (an opaque file of that codec still becomes H.264 MP4; `convert-video` answers the real one), else `h264-mp4`, or `vp9-webm` (H.264 in a browser without an H.264 decoder).
+  - `ffmpegAvailable`: `false` when the editor's server has no FFmpeg that can convert (set `BOPENCUT_FFMPEG`, or run Setup), `true` when it has one and the conversion failed, `null` when it was not asked or did not answer (a browser without WebCodecs, no editor server, or the file could not be sent).
+  - Then convert the file ahead of time (below) and add the new path, or choose another file.
+- **Ahead of time (agents):** `bun run agent convert-video --file PATH [--replace]` (MCP `convert_video`, with `path` and `replace`) converts a file under `AGENT_FILES_ROOT` by the same rules and saves it next to the file, as `PATH.webm` (transparency) or `PATH.mp4`. A draft or bundle that adds the new path then imports it as it is, with no conversion in each project. Without `--replace`, a conversion of either name that is newer than the file and holds the codec this command writes is answered as it is.
+  - **Answer:** `{path, source, codec, hadAlpha, target, encoder, converted, asset}`. `codec` is the source's, `target` is `vp9-webm-alpha` or `h264-mp4`, `encoder` is the one that converted it (`null` when nothing was converted), and `asset` goes into a draft's add op as it is.
+  - **Limits:** it runs at low priority, behind the job gate; in the editor's server (MCP), also one at a time with the imports' conversions. The encode stops after `BOPENCUT_CONVERT_MAX_MINUTES`, and a converted file of `BOPENCUT_CONVERT_MAX_MB` or more is not saved. The CLI's `--timeout` has no default limit of its own.
+  - **Failures:** a failed, cancelled or timed-out run leaves an earlier conversion as it was. Without FFmpeg it says to install it or set `BOPENCUT_FFMPEG`.
+- **Split recordings (agents):** a recorder that starts a new file every few minutes, or after a dropped NDI connection, leaves one recording in many files. `bun run agent join-recording --folder DIR [--plan] [--replace]` (MCP `join_recording`, with `folder`, `plan` and `replace`) finds them among the folder's videos (not its subfolders) and joins each recording into one video the browser plays, beside its first part.
+  - **Finding them:** ffprobe reads each file's format, start timecode, creation time and length. Parts share one format, and each starts where the one before ended or after a gap of up to 60 s. The order comes from the start timecode, else the creation time, else when each file was last written.
+  - **Joining:** parts with a start timecode are joined in real time: each where it started, with the gaps transparent (or black) and silent, so the join stays in sync with a separate audio recording. Other parts are joined back to back: the gaps their creation times show (to a few seconds) are not filled, and `gaps` and `longestGap` say how many and how long. The join is `NAME joined.webm` (VP9 with transparency) when the first part's frames have transparent pixels, else `NAME joined.mp4` (H.264), NAME being the first part's name. It is encoded once, by the rules of a single conversion.
+  - **Check first:** `--plan` says which recordings it found and how it would join them, and writes nothing.
+  - **A guess is not joined:** a recording ordered only by last-written times is answered with `joined:false` and a reason. Pass its files in order with `--file PATH --file PATH... --in-order` (MCP `paths` and `inOrder`) to join them back to back.
+  - **Answer:** `{plan, recordings, separate, unreadable}`.
+    - Each recording has `{parts, timing, realTime, duration, gaps, longestGap, joined, reason?, path?, hadAlpha?, encoder?, converted?, asset?}`. `timing` is `timecode`, `created`, `modified` or `given`, and `asset` goes into a draft's add op in place of the parts.
+    - `separate` and `unreadable` list the files in no recording and the files ffprobe could not read as video.
+  - **Limits:**
+    - A join newer than every part is answered as it is (`converted:false`) unless `--replace` is given.
+    - Limits and failures are as for `convert-video`, per recording: a recording that fails (FFmpeg, the time limit, the size limit, a target in use) is answered with its reason, and the next one is still joined. A stop, a full disk or a missing FFmpeg ends the call. The CLI's `--timeout` covers the whole call.
+    - At most 500 gaps are filled in one join, and at most 2000 files are read in one call.
+
+Settings:
+```
+BOPENCUT_CONVERT_MAX_MB=16384               # largest file converted, and largest converted file
+BOPENCUT_CONVERT_MAX_MINUTES=180            # time one conversion may take once the file is in
+BOPENCUT_CONVERT_NORMAL_PRIORITY=           # 1: conversions at normal priority, without a job slot
+BOPENCUT_VP9_CPU_USED=                      # 0-8, VP9 speed for conversions, GIFs and cutouts; higher is faster at some quality
+```
+
 ## Local scrub proxies
 
-Optional FFmpeg and its accompanying ffprobe create disposable 540p all-intra video under `BOPENCUT_DATA/proxies`. Keep this derived directory out of project copies and external project-writing scripts. Assets keep their original IDs and files. Agent captures and exports always use originals. `BOPENCUT_PROXY_LIMIT_BYTES` and `BOPENCUT_PROXY_FREE_BYTES` override the default cache budget and free-space reserve. With `BOPENCUT_PROXIES=manual`, opening a project starts no tool: existing proxies are used, and new ones are made only after the person turns on Smooth scrubbing in the editor's app menu (⚙). Preparation stops when FFmpeg is not found, its check fails or takes over a minute, or it fails on three videos in a row. The menu shows the reason under Smooth scrubbing, with Retry (and Allow software encoding when no hardware encoder was found) right below it; the software choice, disk usage and Delete are in its Encoder and copies submenu. It is tried again when a project is opened, with Retry, or when the setting is changed, not on its own.
+Optional FFmpeg and its accompanying ffprobe create disposable 540p all-intra video under `BOPENCUT_DATA/proxies`: H.264 MP4, or VP9 WebM that keeps the alpha for a transparent VP9 WebM (what transparent videos are converted to). VP9 with alpha has no hardware encoder, so those proxies are made only with Allow software encoding on. Keep this derived directory out of project copies and external project-writing scripts. Assets keep their original IDs and files. Agent captures and exports always use originals. `BOPENCUT_PROXY_LIMIT_BYTES` and `BOPENCUT_PROXY_FREE_BYTES` override the default cache budget and free-space reserve. With `BOPENCUT_PROXIES=manual`, opening a project starts no tool: existing proxies are used, and new ones are made only after the person turns on Smooth scrubbing in the editor's app menu (⚙). Preparation stops when FFmpeg is not found, its check fails or takes over a minute, or it fails on three videos in a row. The menu shows the reason under Smooth scrubbing, with Retry (and Allow software encoding when no hardware encoder was found) right below it; the software choice, disk usage and Delete are in its Encoder and copies submenu. It is tried again when a project is opened, with Retry, or when the setting is changed, not on its own.
 
 **Background work waits its turn.** Some FFmpeg work runs in the background on the server: proxies, pause and loudness scans (`clean-takes`, `silence-plan`), music beats, export reviews, and the audio sent for words. Each run takes a job slot first. There are as many slots as half the cores; `BOPENCUT_JOB_SLOTS` overrides that. An export the server renders holds a slot while it runs, so the editor comes first. While free memory is low, a run starts only when nothing else runs. Low means under `BOPENCUT_JOB_MIN_FREE_BYTES`, by default the larger of 1 GiB and a tenth of the memory. Waiting runs start in order as others finish, and a cancelled one leaves the queue. A tool can therefore take longer when the machine is busy: give it a longer `--timeout` rather than starting it again.

@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spy
 import { Window } from "happy-dom";
 import { act, type ReactNode } from "react";
 import type { Root } from "react-dom/client";
-import { fixture } from "@/timeline/__tests__/compound-fixtures";
+import { audio, fixture, scene, video } from "@/timeline/__tests__/compound-fixtures";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({
@@ -14,10 +14,11 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 const { EditorCore } = await import("@/core");
 const { LocaleProvider } = await import("@/i18n/provider");
 const { exportStageText, loudnessStages } = await import("@/export");
-const { ExportButton, exportSavedMessage, exportSecondsLeft, exportSettingsSummary, exportStageMessage, exportTimeLeftMessage, keepsExportPanelOpen, nextExportPace } = await import("./export-button");
+const { ExportButton, exportCheckMessage, exportSavedMessage, exportSecondsLeft, exportSettingsSummary, exportStageMessage, exportTimeLeftMessage, gifSettingsSummary, keepsExportPanelOpen, nextExportPace } = await import("./export-button");
 const { PopoverContent } = await import("@/components/ui/popover");
 const { createTranslator } = await import("@/i18n/translate");
 const { useExportChoicesStore } = await import("@/export/choices-store");
+const { toast } = await import("sonner");
 
 const dom = new Window();
 const globals = {
@@ -143,10 +144,16 @@ describe("a finished export", () => {
 		expect(exportSavedMessage({ t: createTranslator("id"), filename: "Trip.webm", skipped: 1 })).toBe("Video terunduh tanpa 1 media yang hilang: Trip.webm");
 	});
 
-	test("shows it when the download starts, before the panel closes", async () => {
+	test("a GIF says it is a GIF", () => {
+		expect(exportSavedMessage({ t: createTranslator("en"), filename: "Trip 270p.gif", skipped: 0, gif: true })).toBe("GIF downloaded: Trip 270p.gif");
+		expect(exportSavedMessage({ t: createTranslator("id"), filename: "Trip 270p.gif", skipped: 2, gif: true })).toBe("GIF terunduh tanpa 2 media yang hilang: Trip 270p.gif");
+	});
+
+	test("says it as the download starts: in the open panel, or in a message once the panel was closed", async () => {
 		const source = await Bun.file(new URL("./export-button.tsx", import.meta.url)).text();
-		const success = source.slice(source.indexOf("if (result.success && result.file)"), source.indexOf("onOpenChange(false);"));
-		expect(success).toContain("toast.success(exportSavedMessage({ t, filename, skipped }))");
+		const success = source.slice(source.indexOf("if (result.success && result.file)"), source.indexOf("// Go there:"));
+		expect(success).toContain("const saved = exportSavedMessage({ t, filename, skipped, gif: format === \"gif\" });");
+		expect(success).toContain("if (!shown) {\n\t\t\t\ttoast.success(saved);");
 		expect(success).toContain("downloadBlob(");
 		expect(success).toContain("exportFileName({");
 		expect(success).toContain("const skipped = allowMissing ? retryResult?.missingMedia?.length ?? 0 : 0;");
@@ -204,6 +211,10 @@ describe("a running export's time left", () => {
 		expect(exportStageMessage({ t: id, stage: { kind: "checking-videos", checked: 3, total: 10 }, encoding: false })).toBe("Memeriksa video (3 dari 10)…");
 		expect(exportStageMessage({ t: en, stage: { kind: "measuring-loudness" }, encoding: false })).toBe("Measuring loudness…");
 		expect(exportStageMessage({ t: id, stage: { kind: "measuring-loudness" }, encoding: false })).toBe("Mengukur kenyaringan…");
+		// After its frames, a GIF is made on the editor's server.
+		expect(exportStageMessage({ t: en, stage: { kind: "making-gif" }, encoding: true })).toBe("Making the GIF…");
+		expect(exportStageMessage({ t: id, stage: { kind: "making-gif" }, encoding: true })).toBe("Membuat GIF…");
+		expect(exportStageText({ kind: "making-gif" })).toBe("making the GIF");
 		// Each pass over the mix shows its percent; the passes after the first check it after the limiter.
 		expect(exportStageMessage({ t: en, stage: { kind: "measuring-loudness", pass: 1, percent: 40 }, encoding: false })).toBe("Measuring loudness… 40%");
 		expect(exportStageMessage({ t: id, stage: { kind: "measuring-loudness", pass: 1, percent: 40 }, encoding: false })).toBe("Mengukur kenyaringan… 40%");
@@ -383,6 +394,59 @@ describe("the person's export choices", () => {
 	});
 });
 
+describe("a GIF export", () => {
+	test("shows its own settings instead of quality, resolution and audio, and Export writes them", async () => {
+		setup({ isExporting: false });
+		const editor = EditorCore.getInstance();
+		const exported: unknown[] = [];
+		editor.project.export = (async ({ options }: { options: unknown }) => {
+			exported.push(options);
+			return { success: false, cancelled: true };
+		}) as never;
+		const portal = spyOn(
+			PopoverContent as unknown as { render: (props: { children?: ReactNode }) => ReactNode },
+			"render",
+		).mockImplementation(({ children }) => <div>{children}</div>);
+		const computedStyle = Object.getOwnPropertyDescriptor(globalThis, "getComputedStyle");
+		Object.defineProperty(globalThis, "getComputedStyle", { configurable: true, writable: true, value: dom.getComputedStyle.bind(dom) });
+		try {
+			useExportChoicesStore.getState().choose({ format: "gif", gif: { width: 480, fps: 15, loop: true, colors: "smaller" } });
+			await render();
+			await act(async () => { trigger().click(); });
+			const text = dom.document.body.textContent ?? "";
+			expect(text).toContain("A GIF has no sound.");
+			expect(text).not.toContain("Quality");
+			expect(text).not.toContain("Include audio in export");
+			// The 1920 × 1080 canvas at 480 wide.
+			expect(dom.document.querySelector("[data-export-summary]")?.textContent).toMatch(/^480×270 · 15 fps · GIF · about [\d.]+ MB$/);
+			const radio = (value: string) => dom.document.querySelector(`button[role="radio"][value="${value}"]`) as unknown as HTMLButtonElement;
+			await act(async () => { radio("320").click(); });
+			await act(async () => { radio("10").click(); });
+			await act(async () => { radio("better").click(); });
+			expect(useExportChoicesStore.getState().gif).toEqual({ width: 320, fps: 10, loop: true, colors: "better" });
+			expect(dom.document.querySelector("[data-export-summary]")?.textContent).toMatch(/^320×180 · 10 fps · GIF · about [\d.]+ MB$/);
+			const exportButton = [...dom.document.querySelectorAll("button")].find((button) => button.textContent === "Export" && button !== trigger());
+			await act(async () => { (exportButton as unknown as HTMLButtonElement).click(); });
+			expect(exported).toEqual([{ format: "gif", quality: "very_high", includeAudio: false, allowMissing: false, gif: { width: 320, fps: 10, loop: true, colors: "better" } }]);
+		} finally {
+			await act(async () => {
+				useExportChoicesStore.getState().choose({ format: "mp4", gif: { width: 480, fps: 15, loop: true, colors: "smaller" } });
+			});
+			portal.mockRestore();
+			if (computedStyle) Object.defineProperty(globalThis, "getComputedStyle", computedStyle);
+			else Reflect.deleteProperty(globalThis, "getComputedStyle");
+		}
+	});
+
+	test("its summary says about how large it gets, in both languages", () => {
+		const gif = { width: 480, fps: 15, loop: true, colors: "smaller" } as const;
+		const summary = gifSettingsSummary(createTranslator("en"), { canvas: { width: 1920, height: 1080 }, gif, seconds: 10 });
+		// 480 × 270 × 150 frames × 0.3 bytes ≈ 5.6 MB.
+		expect(summary.line).toBe("480×270 · 15 fps · GIF · about 5.6 MB");
+		expect(gifSettingsSummary(createTranslator("id"), { canvas: { width: 1920, height: 1080 }, gif, seconds: 60 }).line).toBe("480×270 · 15 fps · GIF · sekitar 33 MB");
+	});
+});
+
 describe("the Export panel's summary", () => {
 	const portrait = { width: 1080, height: 1920 };
 	const fps = { numerator: 30, denominator: 1 };
@@ -405,6 +469,117 @@ describe("the Export panel's summary", () => {
 		for (const title of ["export.format", "export.quality", "export.resolution", "export.audio"]) {
 			expect(source).toContain(`<TitleWithValue title={t("${title}")}`);
 		}
-		expect(source.indexOf("data-export-summary")).toBeLessThan(source.lastIndexOf('{t("export.action")}'));
+		expect(source.indexOf("data-export-summary")).toBeLessThan(source.lastIndexOf('"export.anyway" : "export.action"'));
+	});
+});
+
+describe("the check before export and the Done view (#1732)", () => {
+	/** Renders the open panel without its portal (happy-dom never mounts one), then runs `body`. */
+	async function withPanel(body: () => Promise<void>) {
+		const portal = spyOn(
+			PopoverContent as unknown as { render: (props: { children?: ReactNode }) => ReactNode },
+			"render",
+		).mockImplementation(({ children }) => <div>{children}</div>);
+		const computedStyle = Object.getOwnPropertyDescriptor(globalThis, "getComputedStyle");
+		Object.defineProperty(globalThis, "getComputedStyle", { configurable: true, writable: true, value: dom.getComputedStyle.bind(dom) });
+		try {
+			await render();
+			await act(async () => { trigger().click(); });
+			// The check is worked out once the panel shows.
+			await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+			await body();
+		} finally {
+			portal.mockRestore();
+			if (computedStyle) Object.defineProperty(globalThis, "getComputedStyle", computedStyle);
+			else Reflect.deleteProperty(globalThis, "getComputedStyle");
+		}
+	}
+	const buttonNamed = (name: string) =>
+		[...dom.document.querySelectorAll("button")].find((button) => button.textContent === name && button !== trigger()) as unknown as HTMLButtonElement | undefined;
+	/** Main with a gap from 4 s to 5 s, and nothing else. */
+	function withGap() {
+		const main = fixture()[0].tracks.main;
+		const root = scene("main", { overlay: [], main: { ...main, elements: [video("a", 0, 4), video("b", 5, 3)] }, audio: [] });
+		EditorCore.getInstance().scenes.setScenes({ scenes: [root], activeSceneId: "main" });
+	}
+
+	test("lists a gap on Main; Export says Export anyway, and Go there closes the panel on the gap", async () => {
+		setup({ isExporting: false });
+		withGap();
+		await withPanel(async () => {
+			const found = dom.document.querySelector('[data-export-check="gap"]');
+			expect(found?.textContent).toContain("Gap at 0:04");
+			expect(buttonNamed("Export anyway")).toBeDefined();
+			await act(async () => { buttonNamed("Go there")!.click(); });
+			expect(panelOpen()).toBe(false);
+			expect(EditorCore.getInstance().playback.getCurrentTime()).toBe(480_000 as never);
+		});
+	});
+
+	test("a clean timeline says so and keeps Export; a finished export shows the Done view, not a message", async () => {
+		setup({ isExporting: false });
+		const editor = EditorCore.getInstance();
+		const main = fixture()[0].tracks.main;
+		const root = scene("main", { overlay: [], main: { ...main, elements: [video("a", 0, 4)] }, audio: [] });
+		editor.scenes.setScenes({ scenes: [root], activeSceneId: "main" });
+		editor.project.export = (async () => ({ success: true, file: new Blob(["video"]) })) as never;
+		const success = spyOn(toast, "success");
+		try {
+			await withPanel(async () => {
+				expect(dom.document.querySelector("[data-export-checks]")?.textContent).toContain("No offline media");
+				await act(async () => { buttonNamed("Export")!.click(); });
+				await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+				const done = dom.document.querySelector("[data-export-done]");
+				expect(done?.querySelector("h3")?.textContent).toBe("Your video is ready");
+				expect(done?.textContent).toContain("Video downloaded: ");
+				expect(success).not.toHaveBeenCalled();
+				expect(dom.document.activeElement?.textContent).toBe("Play");
+				// Export again goes back to the settings, checked again.
+				await act(async () => { buttonNamed("Export again")!.click(); });
+				await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+				expect(dom.document.querySelector("[data-export-done]")).toBeNull();
+				expect(buttonNamed("Export")).toBeDefined();
+				expect(dom.document.activeElement).toBe(buttonNamed("Export") as never);
+			});
+		} finally {
+			success.mockRestore();
+		}
+	});
+
+	test("the Done view lists the credits the video's sounds ask for, ready to copy (#1712)", async () => {
+		setup({ isExporting: false });
+		const editor = EditorCore.getInstance();
+		const main = fixture()[0].tracks.main;
+		const root = scene("main", { overlay: [], main: { ...main, elements: [video("a", 0, 4)] }, audio: [
+			{ id: "t-sfx", name: "Sounds", type: "audio", muted: false, elements: [audio("whoosh", 1, 1)] },
+		] });
+		editor.scenes.setScenes({ scenes: [root], activeSceneId: "main" });
+		const line = '"Whoosh" by Kinoton, CC BY-SA 4.0';
+		const assets = spyOn(editor.media, "getAssets").mockReturnValue([
+			{ id: "media-whoosh", name: "Whoosh", type: "audio", credit: { license: "CC BY-SA 4.0", attributionRequired: true, shareAlike: true, credit: line } },
+		] as never);
+		editor.project.export = (async () => ({ success: true, file: new Blob(["video"]) })) as never;
+		let copied = "";
+		Object.defineProperty(dom.navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => { copied = text; } } });
+		try {
+			await withPanel(async () => {
+				await act(async () => { buttonNamed("Export")!.click(); });
+				await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+				const credits = dom.document.querySelector("[data-export-credits]");
+				expect((credits?.querySelector("textarea") as unknown as HTMLTextAreaElement | null)?.value).toBe(line);
+				expect(credits?.textContent).toContain("share the video under the same licence");
+				await act(async () => { buttonNamed("Copy credits")!.click(); });
+				expect(copied).toBe(line);
+				expect(buttonNamed("Copied")).toBeDefined();
+			});
+		} finally {
+			assets.mockRestore();
+		}
+	});
+
+	test("the findings read in both languages", () => {
+		const check = { kind: "text-outside", at: 65.5, elementId: "x" } as const;
+		expect(exportCheckMessage(createTranslator("en"), check)).toBe("Text is outside the frame at 1:05.5");
+		expect(exportCheckMessage(createTranslator("id"), { kind: "cut-word", at: 3, elementId: "x", word: "kata" })).toBe("Ada kata terpotong di 0:03");
 	});
 });

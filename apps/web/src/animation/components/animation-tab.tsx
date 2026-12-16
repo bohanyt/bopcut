@@ -8,6 +8,7 @@ import type { PreviewGesture } from "@/core/managers/timeline-manager";
 import { toast } from "sonner";
 import { useEditor } from "@/editor/use-editor";
 import { NumberField } from "@/components/ui/number-field";
+import { Switch } from "@/components/ui/switch";
 import {
 	Select,
 	SelectContent,
@@ -33,6 +34,7 @@ import {
 	applyAnimationPresets,
 	readAnimationPresets,
 	readPresetSettings,
+	TEXT_ONLY_PRESETS,
 } from "@/animation/presets";
 import { getPresetDurationRange } from "@/animation/duration-control";
 import type { TimelineElement } from "@/timeline";
@@ -46,6 +48,14 @@ export const PRESET_LABELS: Partial<Record<string, StaticMessageKey>> = {
 	push: "properties.pushIn",
 	blur: "settings.blur",
 	typewriter: "properties.typewriter",
+	letters: "properties.letterByLetter",
+	"letters-pop": "properties.letterByLetterPop",
+	"letters-blur": "properties.letterByLetterBlur",
+	words: "properties.wordByWord",
+	"words-pop": "properties.wordByWordPop",
+	"words-blur": "properties.wordByWordBlur",
+	scramble: "properties.scramble",
+	"write-on": "properties.writeOn",
 	fall: "properties.fall",
 	dissolve: "properties.dissolve",
 };
@@ -69,7 +79,7 @@ function PresetSide({
 }) {
 	const { t } = useI18n();
 	const types = (side === "in" ? ANIMATION_IN_TYPES : ANIMATION_OUT_TYPES).filter(
-		(type) => type !== "typewriter" || element.type === "text",
+		(type) => !TEXT_ONLY_PRESETS.has(type) || element.type === "text",
 	);
 	const type = current?.type ?? "none";
 	const apply = (nextType: string, seconds?: number) =>
@@ -262,6 +272,12 @@ export function AnimationTab({
 	const editor = useEditor();
 	const { renderElement } = useElementPreview({ trackId, elementId: element.id, fallback: element });
 	const presets = readAnimationPresets(renderElement);
+	// A typing cursor for text typed by the typewriter preset (either side) or its param (keyframed or below 1).
+	const typed = renderElement.params?.typewriter;
+	const typing = renderElement.type === "text" && (
+		presets.in?.type === "typewriter" || presets.out?.type === "typewriter" || !!renderElement.animations?.typewriter
+		|| (typeof typed === "number" && typed < 1)
+	);
 	const onApply = (request: AnimationPresetRequest) => {
 		let next: TimelineElement;
 		try {
@@ -284,6 +300,18 @@ export function AnimationTab({
 				<SectionFields>
 					<PresetSide side="in" element={renderElement} trackId={trackId} current={presets.in} onApply={onApply} />
 					<PresetSide side="out" element={renderElement} trackId={trackId} current={presets.out} onApply={onApply} />
+					{typing && (
+						<SectionField label={t("params.typewriterCaret")}>
+							<Switch
+								checked={renderElement.params?.typewriterCaret === true}
+								aria-label={t("params.typewriterCaret")}
+								onCheckedChange={(checked) =>
+									editor.timeline.updateElements({
+										updates: [{ trackId, elementId: element.id, patch: { params: { ...element.params, typewriterCaret: checked } } }],
+									})}
+							/>
+						</SectionField>
+					)}
 					<p className="text-muted-foreground text-xs">
 						{t("properties.animationHint")}
 					</p>

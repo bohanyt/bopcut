@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, mock, spyOn, test } from "bun:t
 import { Window } from "happy-dom";
 import { act } from "react";
 import type { Root } from "react-dom/client";
+import { toast } from "sonner";
 import type { TScene } from "@/timeline";
 import { type MediaTime, TICKS_PER_SECOND } from "@/wasm";
 
@@ -51,7 +52,9 @@ afterEach(async () => {
 const seconds = (value: number) => Math.round(value * TICKS_PER_SECOND) as MediaTime;
 const sounds = (scene: TScene | undefined) => (scene?.tracks.audio ?? []).flatMap(({ elements }) => elements);
 
-async function setup() {
+const MYINSTANTS_BRUH = { result: { source: "myinstants", ref: "bruh", name: "Bruh", tags: [] as string[] }, saved: { path: "sfx/bruh.mp3", name: "Bruh" } };
+
+async function setup({ result, saved }: { result: Record<string, unknown>; saved: Record<string, unknown> } = MYINSTANTS_BRUH) {
 	EditorCore.reset();
 	const editor = EditorCore.getInstance();
 	editor.save.stop();
@@ -74,9 +77,9 @@ async function setup() {
 	globalThis.fetch = (async (url: string, init?: RequestInit) => {
 		if (String(url).startsWith("/api/agent/file")) return new Response(new Blob([new Uint8Array(4)], { type: "audio/mpeg" }));
 		const body = JSON.parse(String(init?.body ?? "{}"));
-		if (body.kind === "search") return Response.json({ results: [{ source: "myinstants", ref: "bruh", name: "Bruh", tags: [] }], errors: [] });
+		if (body.kind === "search") return Response.json({ results: [result], errors: [] });
 		await gate;
-		return Response.json({ path: "sfx/bruh.mp3", name: "Bruh" });
+		return Response.json(saved);
 	}) as typeof fetch;
 
 	const { createRoot } = await import("react-dom/client");
@@ -120,4 +123,32 @@ test("without a switch it lands where the playhead was when + was pressed", asyn
 	const added = sounds(editor.scenes.getActiveScene());
 	expect(added).toHaveLength(1);
 	expect(added[0].startTime).toBe(seconds(2));
+});
+
+test("an Openverse sound shows its licence and creator, a ShareAlike mark, and a credit ready to copy once added", async () => {
+	const credit = { license: "CC BY-SA 4.0", creator: "Ann", attributionRequired: true, shareAlike: true, credit: '"Bruh" by Ann is licensed under CC BY-SA 4.0.' };
+	const { editor, add, release } = await setup({
+		result: { source: "openverse", ref: "eab8a6e2-0ac8-4615-9e0d-ebde30523783", name: "Bruh", tags: [], duration: 3, credit },
+		saved: { path: "sfx/openverse/bruh.m4a", name: "Bruh", source: "openverse", pageUrl: "https://freesound.org/s/1", credit },
+	});
+	const row = add.parentElement?.textContent ?? "";
+	expect(row).toContain("Openverse · 0:03 · CC BY-SA 4.0 · Ann");
+	const mark = [...dom.document.querySelectorAll("span[title]")].find((span) => span.textContent === "ShareAlike");
+	expect(mark?.getAttribute("title")).toContain("same licence");
+	let copied = "";
+	Object.defineProperty(dom.navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => { copied = text; } } });
+	const before = toast.getHistory().length;
+	await act(async () => { add.click(); });
+	release();
+	await settle();
+	const shown = toast.getHistory().slice(before).find((item) => "description" in item && String(item.description).includes(credit.credit));
+	expect(shown).toBeDefined();
+	const action = (shown as { action?: { label: string; onClick: () => void } }).action;
+	expect(action?.label).toBe("Copy credit");
+	action?.onClick();
+	await settle();
+	expect(copied).toBe(credit.credit);
+	// The media item keeps the licence and credit, with the title and page, for the Export panel's credit list.
+	expect((editor.media.importFile as unknown as { mock: { calls: [{ credit?: unknown }][] } }).mock.calls[0][0].credit)
+		.toEqual({ ...credit, title: "Bruh", pageUrl: "https://freesound.org/s/1" });
 });

@@ -23,7 +23,22 @@ export type FrameItemDescriptor =
 	| {
 			type: "sceneEffect";
 			effectPassGroups: EffectPass[][];
+	  }
+	| {
+			/** Two clips mixed by a transition's shader, drawn where `to` would be drawn (services/renderer/transition-mix.ts). */
+			type: "transition";
+			/** The clip before the cut (a mixed transition part), as it would be drawn alone. */
+			from: LayerDescriptor;
+			/** The clip after the cut, as it would be drawn alone. */
+			to: LayerDescriptor;
+			kind: string;
+			/** 0 on the transition's first frame, 1 on its last, eased. */
+			progress: number;
+			params: number[];
 	  };
+
+/** A layer as a transition item holds it. */
+export type LayerDescriptor = Omit<Extract<FrameItemDescriptor, { type: "layer" }>, "type">;
 
 export type QuadTransformDescriptor = {
 	centerX: number;

@@ -11,6 +11,7 @@ import { getDecodableVideoTrack, softwareVideoTrack } from "@/media/video-probe"
 import { mediaSource, type MediaFile } from "@/media/media-file";
 import { fitSurfaceSize } from "@/services/renderer/scale";
 import { waitWithAbort } from "@/utils/abort";
+import { incrementCounter, isRenderPerfEnabled } from "@/diagnostics/render-perf";
 
 type VideoSize = { width: number; height: number };
 type VideoFrame = {
@@ -32,6 +33,17 @@ type VideoSource = {
 	softwareTrack?: InputVideoTrack;
 };
 
+/**
+ * How far past the frame shown a target's key frame may be (seconds) for decoding on to the target to
+ * cost no more than restarting from that key frame: a restart flushes the decoder and starts a new read,
+ * worth a few frames (#1641).
+ */
+const RESTART_COST = 0.1;
+/** Without the key frames' times (packets that cannot say), how far ahead (seconds) is decoded on to. */
+const STEP_WITHOUT_KEYS = 2;
+/** Failed key frame lookups after which a cursor stops asking, and STEP_WITHOUT_KEYS decides. */
+const KEY_LOOKUP_FAILURES = 3;
+
 class VideoCursor {
 	private iterator: AsyncGenerator<VideoSample, void, unknown> | null = null;
 	private currentStart = 0;
@@ -41,10 +53,33 @@ class VideoCursor {
 	private sink: VideoSampleSink;
 	private surfaces: { canvas: OffscreenCanvas; timestamp: number }[] = [];
 	private frames = new Map<string, VideoFrame>();
+	/** null until a key frame is looked up. */
+	private packets: EncodedPacketSink | null = null;
+	/** Key frame lookups that failed (a read error); see KEY_LOOKUP_FAILURES. */
+	private keyLookupFailures = 0;
+	/** The key frame interval looked up last: its key frame's time and the next one's (Infinity after the last). */
+	private keyRange: { key: number; next: number } | null = null;
+	/**
+	 * Render diagnostics count this cursor's work under names ending in ".alpha" when its video can be
+	 * transparent; asked once they are on.
+	 */
+	private counterSuffix: string | undefined;
 
 	/** software: decodes with softwareVideoTrack, after a hardware decoder failed for its file. */
-	constructor(track: InputVideoTrack, readonly software = false) {
+	constructor(private readonly track: InputVideoTrack, readonly software = false) {
 		this.sink = new VideoSampleSink(track);
+	}
+
+	/** Counts for the render diagnostics (window.__renderPerf): seeks, restarts, key frame lookups, frames and redraws. */
+	private count(name: string): void {
+		if (!isRenderPerfEnabled()) return;
+		if (this.counterSuffix === undefined) {
+			this.counterSuffix = "";
+			void Promise.resolve().then(() => this.track.canBeTransparent()).then((alpha) => {
+				if (alpha) this.counterSuffix = ".alpha";
+			}, () => {});
+		}
+		incrementCounter({ name: name + this.counterSuffix });
 	}
 
 	distanceFrom(time: number): number {
@@ -57,7 +92,13 @@ class VideoCursor {
 		if (iterator && time >= start) {
 			if (this.current && time < this.current.timestamp) return this.current;
 			try {
-				if (time < start + 2) return await this.advanceTo(time);
+				// From the frame shown: after a seek before the first frame, that is later than the seek's time.
+				const steps = await this.stepsTo(time, Math.max(start, this.current?.timestamp ?? start));
+				if (iterator !== this.iterator) return null;
+				if (steps) {
+					this.count("videoSeekStep");
+					return await this.advanceTo(time);
+				}
 				const next = await this.next;
 				if (iterator !== this.iterator) return null;
 				// A known gap or end of stream is cheaper to hold than to seek again.
@@ -69,10 +110,44 @@ class VideoCursor {
 		}
 
 		this.reset();
+		this.count("videoSeekRestart");
 		this.currentStart = time;
 		this.iterator = this.sink.samples(time);
 		this.prefetch(this.iterator);
 		return this.advanceTo(time);
+	}
+
+	/**
+	 * Whether decoding on from the frame shown at `from` to `time` costs no more than restarting at `time`,
+	 * which decodes from its key frame: so when that key frame is not past the frame shown (by more than a
+	 * restart's own cost). Sequential playback never looks a key frame up.
+	 */
+	private async stepsTo(time: number, from: number): Promise<boolean> {
+		if (time < from + RESTART_COST) return true;
+		const key = await this.keyFrameBefore(time);
+		return key === null ? time < from + STEP_WITHOUT_KEYS : key < from + RESTART_COST;
+	}
+
+	/** The time of the key frame a decode of `time` starts from, kept per key frame interval; null when the file cannot say. */
+	private async keyFrameBefore(time: number): Promise<number | null> {
+		const known = this.keyRange;
+		if (known && time >= known.key && time < known.next) return known.key;
+		if (this.keyLookupFailures >= KEY_LOOKUP_FAILURES) return null;
+		this.count("videoKeyLookup");
+		try {
+			this.packets ??= new EncodedPacketSink(this.track);
+			const key = await this.packets.getKeyPacket(time, { verifyKeyPackets: true });
+			if (!key) return null;
+			// Only the next key frame's time is needed, so its data is not read. Not verified, it can be a
+			// packet only marked as a key frame: the interval kept is then shorter, never wrong.
+			const next = await this.packets.getNextKeyPacket(key, { metadataOnly: true });
+			this.keyRange = { key: key.timestamp, next: next?.timestamp ?? Infinity };
+			return key.timestamp;
+		} catch {
+			// A read failed: the 2 s rule decides this time, and the next lookup tries again.
+			this.keyLookupFailures++;
+			return null;
+		}
 	}
 
 	private async advanceTo(time: number): Promise<VideoSample | null> {
@@ -88,6 +163,7 @@ class VideoCursor {
 
 			this.current?.close();
 			this.current = next;
+			this.count("videoFrameAdvanced");
 			// A seek before the first presentation timestamp displays the first sample immediately.
 			this.currentStart = Math.min(next.timestamp, time);
 			this.prefetch(iterator);
@@ -143,6 +219,7 @@ class VideoCursor {
 			if (!ctx) throw new Error("Failed to get 2d context for video frame");
 			ctx.clearRect(0, 0, width, height);
 			sample.drawWithFit(ctx, { fit: "fill", rotation: track.rotation });
+			this.count("videoRasterize");
 			surface.timestamp = sample.timestamp;
 		}
 		this.surfaces[index] = surface;
