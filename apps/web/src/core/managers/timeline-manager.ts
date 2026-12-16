@@ -554,13 +554,13 @@ export class TimelineManager {
 	 * Puts recordings from Media in one multicam clip at `startTime` (one undo step), on the first track with room.
 	 * `tracks`: the recordings lined up on tracks of their own; `sizeFrom`: the media that sets up a still empty project.
 	 */
-	addMulticam({ startTime, sizeFrom, ...params }: { tracks: SceneTracks; refs: ElementRef[]; sound: string[]; fps: FrameRate; startTime: MediaTime; sizeFrom?: string }): Pick<BuiltMulticam, "compound" | "angles" | "sound"> {
+	addMulticam({ startTime, sizeFrom, ...params }: { tracks: SceneTracks; refs: ElementRef[]; sound: string[]; fps: FrameRate; startTime: MediaTime; sizeFrom?: string }): Pick<BuiltMulticam, "compound" | "sceneId" | "angles" | "sound"> {
 		const { scene, piece, angles, sound } = multicamFromMedia({ ...params, scenes: this.editor.scenes.getScenes(), newId: generateUUID });
 		const insert = new InsertElementCommand({ element: { ...piece, startTime }, placement: { mode: "auto" }, sizeFrom });
 		this.editor.command.execute({ command: new BatchCommand([new AddMulticamContentCommand(scene), insert], undefined, "history.createMulticam") });
 		const trackId = insert.getTrackId();
 		if (!trackId) throw new Error("Multicam clip was not created");
-		return { compound: { trackId, elementId: insert.getElementId() }, angles, sound };
+		return { compound: { trackId, elementId: insert.getElementId() }, sceneId: scene.id, angles, sound };
 	}
 
 	/** Makes pieces of multicam clips show angle `number` (one undo step); false when they all do already. */

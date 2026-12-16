@@ -11,6 +11,7 @@ import { useI18n } from "@/i18n/provider";
 import type { AudioTrack, CompoundElement, TScene, VideoTrack } from "@/timeline/types";
 import { angleOf, angleTracks, hasNoPicture, heardTracks, trackHasSound } from "../angles";
 import { heardTrack, movedAngle, renamedTrack } from "../edit";
+import { anglesCanFill, inFrameOf, sizeAngles } from "../framing";
 import { angleColor } from "./piece-marks";
 
 /** The angles and the sounds of a multicam clip, the same under every piece of it, and the angle that this piece shows. */
@@ -41,6 +42,20 @@ export function MulticamSettings({ scene, piece, trackId }: { scene: TScene; pie
 		);
 	};
 	const heardSounds = heardTracks(scene, hasAudio);
+	const sizes = useEditor((e) => anglesCanFill(scene, inFrameOf(e))) && ([["properties.fit", "multicam.fitHint", false], ["properties.fill", "multicam.fillHint", true]] as const).map(([label, hint, fill]) => (
+		<Button
+			key={label}
+			variant="text"
+			size="text"
+			className="text-muted-foreground hover:text-foreground text-xs"
+			title={t(hint)}
+			aria-label={`${t(label)}: ${t(hint)}`}
+			data-size-angles={fill ? "fill" : "fit"}
+			onClick={() => sizeAngles(editor, scene.id, fill)}
+		>
+			{t(label)}
+		</Button>
+	));
 
 	const editSound = async () => {
 		await editor.scenes.enterCompound({ trackId, elementId: piece.id });
@@ -50,7 +65,7 @@ export function MulticamSettings({ scene, piece, trackId }: { scene: TScene; pie
 
 	return (
 		<>
-			<SectionField label={t("multicam.angles")}>
+			<SectionField label={t("multicam.angles")} afterLabel={sizes}>
 				<ul className="flex flex-col gap-1" data-multicam-angles="">
 					{angles.map((track, index) => (
 						<li key={track.id} className="flex items-center gap-1">

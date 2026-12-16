@@ -352,6 +352,8 @@ export const en = {
 	"multicam.angleMenu": "Angle",
 	"multicam.angle": "Angle {number}: {name}",
 	"multicam.angleName": "Name of angle {number}",
+	"multicam.fitHint": "Show every camera whole inside the frame",
+	"multicam.fillHint": "Every camera covers the whole frame; the edges that stick out are cropped",
 	"multicam.moveUp": "Move {name} up",
 	"multicam.moveDown": "Move {name} down",
 	"multicam.sounds": "Sound",

@@ -14,6 +14,7 @@ import { MAX_ANGLES } from "./angles";
 import { openAngles } from "./angles-store";
 import { type BuiltMulticam, chooseSound, multicamParts } from "./create";
 import { type MediaRecording, recordingTracks } from "./from-media";
+import { anglesCanFill, inFrameOf, sizeAngles } from "./framing";
 import { recordingsIn } from "./line-up-clips";
 import { canLineUp, compareRecordings, describeNotes, lineUpNotes, openLineUp, type OpenLineUp } from "./line-up-selected";
 
@@ -35,7 +36,7 @@ export function mediaForMulticam(editor: EditorCore, ids: readonly string[]): Me
 }
 
 /** Puts the clip on the timeline: the recordings are on `tracks`. */
-type Create = (made: { tracks: SceneTracks; refs: ElementRef[]; sound: string[] }) => Pick<BuiltMulticam, "compound" | "angles" | "sound">;
+type Create = (made: { tracks: SceneTracks; refs: ElementRef[]; sound: string[] }) => Pick<BuiltMulticam, "compound" | "sceneId" | "angles" | "sound">;
 
 /** Makes the clip of the recordings where `tracks` has them. `notes`: what else the notice says. */
 function build({ open, create, tracks, refs, ranges, notes, toastId }: {
@@ -43,12 +44,16 @@ function build({ open, create, tracks, refs, ranges, notes, toastId }: {
 }): void {
 	const { editor, t, hasSound } = open;
 	try {
-		const { compound, angles, sound } = create({ tracks, refs, sound: chooseSound(multicamParts(tracks, refs), { hasSound, ranges }) });
+		const { compound, sceneId, angles, sound } = create({ tracks, refs, sound: chooseSound(multicamParts(tracks, refs), { hasSound, ranges }) });
 		editor.selection.setSelectedElements({ elements: [compound] });
 		if (angles.length > 1) openAngles();
 		const title = sound.length === 0 ? t("multicam.readySilent", { count: angles.length })
 			: angles.length === 1 ? t("multicam.readyOne", { name: sound.join(", ") }) : t("multicam.ready", { count: angles.length, name: sound.join(", ") });
-		toast.success(title, { id: toastId, duration: 12_000, action: undefined, description: describeNotes([...notes, ...(angles.length > 1 ? [t("multicam.readyHint")] : [])]) });
+		// Horizontal cameras in a vertical frame have bars above and below: one press fills it for all of them.
+		const inFrame = inFrameOf(editor);
+		const content = inFrame.canvas && inFrame.canvas.height > inFrame.canvas.width ? editor.scenes.getScenes().find((scene) => scene.id === sceneId) : undefined;
+		const action = content && anglesCanFill(content, inFrame) ? { label: t("landscapeBar.fill"), onClick: () => sizeAngles(editor, sceneId, true) } : undefined;
+		toast.success(title, { id: toastId, duration: 12_000, action, description: describeNotes([...notes, ...(angles.length > 1 ? [t("multicam.readyHint")] : [])]) });
 	} catch (error) {
 		toast.error(t("multicam.failed"), { id: toastId, duration: 10_000, action: undefined, description: localizeErrorDetail(error instanceof Error ? error.message : String(error), t) });
 	}

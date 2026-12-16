@@ -157,6 +157,67 @@ describe("the multicam op with media", () => {
 	});
 });
 
+describe("the size of every angle", () => {
+	const VERTICAL = { canvas: { width: 1080, height: 1920 }, sizeOf: () => ({ width: 1920, height: 1080 }) };
+	const FILL = { op: "angles", match: { agentId: "pod" }, fill: true };
+	const sizes = (scenes: TScene[]) => contentOf(scenes).tracks.overlay.map(({ elements }) => Number(((elements[0].params["transform.scaleX"] as number) ?? 1).toFixed(2)));
+	const made = (more: object = {}) => run(recordings(), { op: "multicam", agent_id: "pod", match: MATCH, lineUp: false, ...more }, VERTICAL);
+
+	test("is set as the clip is made, or later with or without cuts", () => {
+		expect(sizes(made({ fill: true }).scenes)).toEqual([3.16, 3.16]);
+		const { scenes } = made();
+		const out = run(scenes, FILL, VERTICAL);
+		expect(out.results[0].ok).toBe(true);
+		expect(sizes(out.scenes)).toEqual([3.16, 3.16]);
+		expect(getHost(out.scenes).tracks).toEqual(getHost(scenes).tracks);
+		const back = run(out.scenes, { ...FILL, fill: false, cuts: [[0, 1], [10, 2], [20, 1]] }, VERTICAL);
+		expect(back.results[0].ok).toBe(true);
+		expect(sizes(back.scenes)).toEqual([1, 1]);
+		expect(getHost(back.scenes).tracks.main.elements).toHaveLength(3);
+	});
+
+	test("of new files is known from loading them", () => {
+		const mediaFor = ({ mediaId }: AgentElement): LoadedMedia => ({ id: mediaId!, type: "video", name: mediaId!, duration: 20, width: 1920, height: 1080 });
+		const scenes = recordings();
+		getHost(scenes).tracks = { ...getHost(scenes).tracks, overlay: [], audio: [], main: { ...getHost(scenes).tracks.main, elements: [] } };
+		const op = { op: "multicam", agent_id: "pod", media: ["a", "b"], lineUp: false, fill: true };
+		// Each camera has an address, so the same draft can bring its speaker into view.
+		const out = run(scenes, [op, { op: "set", match: { agentId: "pod-angle-2" }, params: { "transform.positionX": 300 } }], { ...VERTICAL, sizeOf: () => undefined, mediaFor });
+		expect(out.results.map(({ ok }) => ok)).toEqual([true, true]);
+		expect(sizes(out.scenes)).toEqual([3.16, 3.16]);
+		expect(contentOf(out.scenes).tracks.overlay.map(({ elements: [clip] }) => [(clip as VideoElement).mediaId, clip.agentId, clip.params["transform.positionX"]])).toEqual([["a", "pod-angle-1", 0], ["b", "pod-angle-2", 300]]);
+	});
+
+	test("that the person chose since is refused as stale, or kept with onConflict keep", () => {
+		const { scenes } = made();
+		const theirs = scenes.map((scene) => {
+			if (!scene.multicam) return scene;
+			const [first, ...rest] = scene.tracks.overlay as VideoTrack[];
+			const elements = first.elements.map((clip) => ({ ...clip, params: { ...clip.params, "transform.scaleX": 2, "transform.scaleY": 2 } }));
+			return { ...scene, tracks: { ...scene.tracks, overlay: [{ ...first, elements }, ...rest] } };
+		});
+		const more = { ...VERTICAL, base: fieldsMapOf(scenes) };
+		expect(run(theirs, FILL, more).results[0]).toMatchObject({ ok: false, error: expect.stringContaining("the user changed") });
+		// What is as asked already is nobody's conflict.
+		expect(run(theirs, FILL, { ...more, canvas: { width: 1920, height: 2160 } }).results[0].ok).toBe(true);
+		const kept = run(theirs, FILL, { ...more, onConflict: "keep" });
+		expect(kept.results[0]).toMatchObject({ ok: true, keptSize: ["cam-1"] });
+		expect(sizes(kept.scenes)).toEqual([2, 3.16]);
+	});
+
+	test("is refused when a picture's size is not known, or is animated", () => {
+		const { scenes } = made();
+		const error = (op: object, more: object = VERTICAL) => run(scenes, op, more).results[0].error;
+		expect(error(FILL, { ...VERTICAL, sizeOf: () => undefined })).toContain("the picture size of Host.mp4 is not known yet");
+		expect(error({ ...FILL, fill: 1 })).toContain("fill must be true");
+		expect(error({ ...FILL, to: 4 })).toContain("to goes with cuts");
+		expect(error({ op: "multicam", match: MATCH, fill: "yes" })).toContain("fill must be true");
+		const clip = contentOf(scenes).tracks.overlay[1].elements[0] as VideoElement;
+		clip.animations = { "transform.scaleX": { keys: [{ id: "k", time: 0, value: 2, segmentToNext: "linear", tangentMode: "auto" }] } } as never;
+		expect(error(FILL)).toContain("cam-2 has keyframes for its size");
+	});
+});
+
 describe("the angle of a piece", () => {
 	const cut = () => cutInto(run(recordings(), { op: "multicam", agent_id: "pod", match: MATCH, lineUp: false }).scenes, [[0, 10, 1], [10, 58, 2]]);
 	const shown = (scenes: TScene[]) => getHost(scenes).tracks.main.elements.map((element) => contentOf(scenes).multicam!.angles.indexOf((element as CompoundElement).angle!) + 1);

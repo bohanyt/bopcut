@@ -117,6 +117,21 @@ describe("a multicam clip straight from Media", () => {
 		expect(editor.project.getActive().settings).toMatchObject({ fps: FPS, canvasSize: { width: 1080, height: 1080 } });
 	});
 
+	test("in a vertical frame the notice fills it with every camera in one press; in a fitting one it has no button", async () => {
+		const { editor, content } = open([video("bg", 0, 5)]);
+		editor.project.updateSettings({ settings: { canvasSize: { width: 1080, height: 1920 } }, pushHistory: false });
+		const action = () => (toast.success as unknown as { mock: { calls: [string, { action?: { label: string; onClick: () => void } }][] } }).mock.calls.at(-1)![1].action;
+		await createMulticamFromMedia({ editor, mediaIds: IDS, fetchImpl: server(FOUND) });
+		expect(action()!.label).toBe(getBrowserTranslator()("landscapeBar.fill"));
+		action()!.onClick();
+		expect(content()!.tracks.overlay.map(({ elements }) => Number((elements[0].params["transform.scaleX"] as number).toFixed(2)))).toEqual([3.16, 3.16]);
+		expect(editor.command.getUndoLabel()).toBe("history.changeMulticam");
+
+		editor.project.updateSettings({ settings: { canvasSize: { width: 1280, height: 720 } }, pushHistory: false });
+		await createMulticamFromMedia({ editor, mediaIds: IDS, fetchImpl: server(FOUND) });
+		expect(action()).toBeUndefined();
+	});
+
 	test("Make normal clips puts the recordings on the timeline", async () => {
 		const { editor, content, clips } = open();
 		await createMulticamFromMedia({ editor, mediaIds: IDS, fetchImpl: server(FOUND) });
