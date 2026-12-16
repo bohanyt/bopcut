@@ -97,3 +97,35 @@ test("a single effect has no move buttons", async () => {
 	expect(buttons("Move Blur up").length + buttons("Move Blur down").length).toBe(0);
 	expect(buttons("Remove Blur").length).toBe(1);
 });
+
+const effects = () => (editor.scenes.getActiveScene().tracks.main.elements[0] as VideoElement).effects ?? [];
+const pressed = (label: string) => buttons(label)[0].getAttribute("aria-pressed");
+const addGreenScreen = () => act(async () => {
+	editor.timeline.addClipEffects({ elements: [{ trackId: "t-main", elementId: "clip" }], effectType: "green-screen" });
+});
+
+test("a green screen has green and blue to choose and a button to pick its color, the others do not", async () => {
+	await show(["a"]);
+	expect(buttons("Blue").length).toBe(0);
+	await addGreenScreen();
+	expect([pressed("Green"), pressed("Blue")]).toEqual(["true", "false"]);
+	await click(buttons("Blue")[0]);
+	expect(effects()[0]).toMatchObject({ type: "green-screen", params: { color: "#0047bb" } });
+	expect(pressed("Blue")).toBe("true");
+	await act(async () => { editor.command.undo(); });
+	expect(effects()[0].params.color).toBe("#00b140");
+	// The color it already has is no new step.
+	await click(buttons("Green")[0]);
+	await act(async () => { editor.command.undo(); });
+	expect(effects().map(({ type }) => type)).toEqual(["blur"]);
+	expect([...dom.document.querySelectorAll("button")].filter((button) => button.textContent === "Pick color").length).toBe(0);
+});
+
+test("a green screen stays first: neither it nor the one below can be moved past each other", async () => {
+	await show(["a", "b"]);
+	await addGreenScreen();
+	expect(effects().map(({ type }) => type)).toEqual(["green-screen", "blur", "blur"]);
+	expect(buttons("Move Green screen down")[0].disabled).toBe(true);
+	expect(buttons("Move Blur up").map(({ disabled }) => disabled)).toEqual([true, false]);
+	expect(buttons("Move Blur down").map(({ disabled }) => disabled)).toEqual([false, true]);
+});

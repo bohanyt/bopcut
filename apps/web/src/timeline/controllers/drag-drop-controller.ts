@@ -263,6 +263,12 @@ export class DragDropController {
 			frameRate: this.config.getActiveProjectFps(),
 		});
 
+		if (dragData.type === "effect" && dragData.clipsOnly && !target?.targetElement) {
+			// Only a clip can take it: off a clip there is nowhere to drop it.
+			this.setOver({ dropTarget: null, elementType });
+			event.dataTransfer.dropEffect = "none";
+			return;
+		}
 		this.setOver({ dropTarget: target, elementType });
 		event.dataTransfer.dropEffect = "copy";
 	}

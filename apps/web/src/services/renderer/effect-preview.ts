@@ -1,5 +1,6 @@
 import { createCanvasSurface } from "./canvas-utils";
 import { effectsRegistry, resolveEffectPasses } from "@/effects";
+import { GREEN_SCREEN_EFFECT, SCREEN_GREEN } from "@/effects/definitions/green-screen";
 import { buildDefaultParamValues } from "@/params/registry";
 import type { ParamValues } from "@/params";
 import { gpuRenderer } from "./gpu-renderer";
@@ -7,6 +8,24 @@ import { rendererDevice } from "./renderer-device";
 
 const PREVIEW_SIZE = 160;
 const PREVIEW_IMAGE_PATH = "/effects/preview.jpg";
+
+/** The preview photo with its white background painted as a green screen. */
+function onGreenScreen(photo: OffscreenCanvas): OffscreenCanvas {
+	const { width, height } = photo;
+	const { canvas, context } = createCanvasSurface({ width, height });
+	context.drawImage(photo, 0, 0);
+	const picture = context.getImageData(0, 0, width, height);
+	const green = [1, 3, 5].map((at) => Number.parseInt(SCREEN_GREEN.slice(at, at + 2), 16));
+	for (let at = 0; at < picture.data.length; at += 4) {
+		const low = Math.min(picture.data[at], picture.data[at + 1], picture.data[at + 2]);
+		const high = Math.max(picture.data[at], picture.data[at + 1], picture.data[at + 2]);
+		// Bright and without color: the background.
+		const background = Math.max(0, Math.min(1, (low - 150) / 60)) * Math.max(0, Math.min(1, (40 - (high - low)) / 20));
+		for (let channel = 0; channel < 3; channel++) picture.data[at + channel] += (green[channel] - picture.data[at + channel]) * background;
+	}
+	context.putImageData(picture, 0, 0);
+	return canvas;
+}
 
 class EffectPreviewService {
 	private testSourceCanvas: OffscreenCanvas | null = null;
@@ -52,11 +71,13 @@ class EffectPreviewService {
 		targetCanvas.width = size;
 		targetCanvas.height = size;
 
-		const source = this.getTestSource({ width: size, height: size });
-		if (!source) {
+		const photo = this.getTestSource({ width: size, height: size });
+		if (!photo) {
 			targetCtx.clearRect(0, 0, size, size);
 			return;
 		}
+		const keyed = effectType === GREEN_SCREEN_EFFECT;
+		const source = keyed ? onGreenScreen(photo) : photo;
 
 		try {
 			const definition = effectsRegistry.get(effectType);
@@ -78,7 +99,16 @@ class EffectPreviewService {
 				passes,
 			});
 
+			if (keyed) {
+				// The left half as it was shot, the right half on another background.
+				const sky = targetCtx.createLinearGradient(0, 0, 0, size);
+				sky.addColorStop(0, "#5b7fd6");
+				sky.addColorStop(1, "#f6b48a");
+				targetCtx.fillStyle = sky;
+				targetCtx.fillRect(0, 0, size, size);
+			}
 			targetCtx.drawImage(result, 0, 0, size, size);
+			if (keyed) targetCtx.drawImage(source, 0, 0, size / 2, size, 0, 0, size / 2, size);
 		} catch (error) {
 			console.warn("Failed to render effect preview", { effectType, error });
 			targetCtx.clearRect(0, 0, size, size);

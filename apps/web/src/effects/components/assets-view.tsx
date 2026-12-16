@@ -4,18 +4,20 @@ import { useI18n } from "@/i18n/provider";
 import { useEffect, useRef, useCallback } from "react";
 import { PanelView } from "@/components/editor/panels/assets/views/base-panel";
 import { DraggableItem } from "@/components/editor/panels/assets/draggable-item";
-import { effectsRegistry, EFFECT_TARGET_ELEMENT_TYPES } from "@/effects";
+import { effectClipTypes, effectsRegistry } from "@/effects";
+import { addEffectFromEditor } from "@/effects/add-to-clips";
 import { effectPreviewService } from "@/services/renderer/effect-preview";
 import { useEditor } from "@/editor/use-editor";
-import { buildEffectElement, isVisualElement } from "@/timeline/element-utils";
+import { buildEffectElement } from "@/timeline/element-utils";
 import type { EffectDefinition } from "@/effects/types";
 import type { EditorCore } from "@/core";
 
-/** Selected clips that can take a clip effect. */
-function clipEffectTargets({ editor }: { editor: EditorCore }) {
+/** Selected clips that can take the effect. */
+function clipEffectTargets({ editor, effect }: { editor: EditorCore; effect: EffectDefinition }) {
+	const types: readonly string[] = effectClipTypes(effect.type);
 	return editor.timeline
 		.getElementsWithTracks({ elements: editor.selection.getSelectedElements() })
-		.filter(({ element }) => isVisualElement(element))
+		.filter(({ element }) => types.includes(element.type))
 		.map(({ track, element }) => ({ trackId: track.id, elementId: element.id }));
 }
 
@@ -68,13 +70,14 @@ function EffectItem({ effect }: { effect: EffectDefinition }) {
 	const { t } = useI18n();
 	const editor = useEditor();
 
-	const selectedClips = useEditor((e) => clipEffectTargets({ editor: e }).length);
+	const selectedClips = useEditor((e) => clipEffectTargets({ editor: e, effect }).length);
 
 	const handleAddToTimeline = useCallback(() => {
 		// With clips selected the effect goes on them, as when it is dropped onto a clip.
-		const targets = clipEffectTargets({ editor });
-		if (targets.length > 0) {
-			editor.timeline.addClipEffects({ elements: targets, effectType: effect.type });
+		const targets = clipEffectTargets({ editor, effect });
+		// One that needs a clip's own picture is no adjustment layer: without a clip, the person is told so.
+		if (targets.length > 0 || effect.clipTypes) {
+			void addEffectFromEditor({ editor, elements: targets, effectType: effect.type });
 			return;
 		}
 		const currentTime = editor.playback.getCurrentTime();
@@ -87,7 +90,7 @@ function EffectItem({ effect }: { effect: EffectDefinition }) {
 			placement: { mode: "auto", trackType: "effect" },
 			element,
 		});
-	}, [editor, effect.type]);
+	}, [editor, effect]);
 
 	const preview = <EffectPreviewCanvas effectType={effect.type} />;
 
@@ -100,7 +103,8 @@ function EffectItem({ effect }: { effect: EffectDefinition }) {
 				name: effect.name,
 				type: "effect",
 				effectType: effect.type,
-				targetElementTypes: EFFECT_TARGET_ELEMENT_TYPES,
+				targetElementTypes: [...effectClipTypes(effect.type)],
+				clipsOnly: effect.clipTypes !== undefined,
 			}}
 			onAddToTimeline={handleAddToTimeline}
 			addLabel={selectedClips === 0 ? undefined

@@ -1,9 +1,13 @@
 import { Command, type CommandResult } from "@/commands/base-command";
 import { EditorCore } from "@/core";
+import { inRunOrder } from "@/effects";
 import { isVisualElement, updateElementInSceneTracks } from "@/timeline";
 import type { SceneTracks, VisualElement } from "@/timeline";
 
-/** The element with one effect moved; unchanged when either index is not one of its effects. */
+/**
+ * The element with one effect moved; unchanged when either index is not one of its effects. An effect
+ * that runs before the others (a green screen) stays before them.
+ */
 export function reorderEffectsOnElement({
 	element,
 	fromIndex,
@@ -19,7 +23,9 @@ export function reorderEffectsOnElement({
 	const effects = [...(element.effects ?? [])];
 	const [moved] = effects.splice(fromIndex, 1);
 	effects.splice(toIndex, 0, moved);
-	return { ...element, effects };
+	const ordered = inRunOrder(effects);
+	if (ordered.every((effect, index) => effect === element.effects?.[index])) return element;
+	return { ...element, effects: [...ordered] };
 }
 
 export class ReorderClipEffectsCommand extends Command {

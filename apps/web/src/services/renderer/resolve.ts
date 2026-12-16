@@ -6,7 +6,7 @@ import {
 	buildGaussianBlurPasses,
 	intensityToSigma,
 } from "@/effects/definitions/blur";
-import { effectsRegistry, resolveEffectPasses } from "@/effects";
+import { effectsRegistry, inRunOrder, resolveEffectPasses } from "@/effects";
 import type { Effect, EffectPass } from "@/effects/types";
 import { getSourceTimeAtClipTime } from "@/retime";
 import {
@@ -206,7 +206,7 @@ function resolveEffectPassGroups({
 	width: number;
 	height: number;
 }): EffectPass[][] {
-	return (effects ?? [])
+	return inRunOrder(effects ?? [])
 		.filter((effect) => effect.enabled)
 		.map((effect) => {
 			const resolvedParams = resolveEffectParamsAtTime({

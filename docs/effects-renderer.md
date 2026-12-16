@@ -13,6 +13,8 @@ An effect definition has:
 - `keywords` — for search
 - `params` — user-facing controls (sliders, toggles, etc.)
 - `renderer` — GPU pass templates resolved into shader identifiers + uniforms
+- `clipTypes` — only for an effect that needs a clip's own picture (`green-screen.ts`): the clip types it goes on. It is then never an adjustment layer
+- `runsFirst` — only for an effect that must see the clip as it was shot: it stays before the clip's other effects
 
 All effects use the shared GPU renderer. TypeScript decides which shader identifiers to run and which uniforms to pass. Rust/wgpu owns device creation, textures, and pass execution.
 

@@ -14,7 +14,7 @@ import { buildAgentCaption, type AgentCaption } from "./captions";
 import { type SourceWord } from "@/media/words";
 import { buildDefaultMaskInstance, getMaskDefinition, registerDefaultMasks } from "@/masks";
 import type { Mask, MaskType } from "@/masks/types";
-import { type AgentEffect, agentEffectPath, applyAgentEffects, checkNoEffectParams } from "./effects";
+import { type AgentEffect, agentEffectPath, applyAgentEffects, checkAdjustmentLayer, checkNoEffectParams } from "./effects";
 import { buildConstantRetime } from "@/retime/presets";
 import { MAX_RETIME_RATE, MIN_RETIME_RATE } from "@/retime/rate";
 
@@ -266,6 +266,7 @@ function buildAgentElementOnly({ e, media, trackId, sceneId, canvas, keyframes: 
 	const keyframes = { push: (k: PendingKeyframe) => collected.push(sceneId ? { ...k, sceneId } : k) };
 	if (e.caption) return buildAgentCaption({ e, trackId, sceneId, canvas, keyframes: collected });
 	if (e.effect) {
+		checkAdjustmentLayer(e.effect, e.agent_id ?? e.name);
 		const el: any = { ...buildEffectElement({ effectType: e.effect, startTime: secs(e.start), duration: secs(e.duration) }), id: generateUUID(), agentId: e.agent_id };
 		el.name = e.name;
 		const settings = Object.keys(el.params);

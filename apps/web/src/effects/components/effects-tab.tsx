@@ -16,7 +16,9 @@ import {
 import { useElementPlayhead } from "@/components/editor/panels/properties/hooks/use-element-playhead";
 import { useKeyframedParamProperty } from "@/components/editor/panels/properties/hooks/use-keyframed-param-property";
 import { TICKS_PER_SECOND } from "@/wasm";
-import { effectsRegistry } from "@/effects";
+import { effectsRegistry, runsFirst } from "@/effects";
+import { GREEN_SCREEN_EFFECT } from "@/effects/definitions/green-screen";
+import { KeyColorTools } from "@/effects/green-screen/pick-color";
 import { useEditor } from "@/editor/use-editor";
 import { useElementPreview } from "@/timeline/hooks/use-element-preview";
 import {
@@ -221,9 +223,12 @@ export function ClipEffectsTab({
 									move={
 										effects.length > 1
 											? {
-													up: index > 0 ? () => move({ fromIndex: index, toIndex: index - 1 }) : undefined,
+													// An effect that runs before the others stays before them.
+													up: index > 0 && runsFirst(effects[index - 1].type) === runsFirst(effect.type)
+														? () => move({ fromIndex: index, toIndex: index - 1 })
+														: undefined,
 													down:
-														index < effects.length - 1
+														index < effects.length - 1 && runsFirst(effects[index + 1].type) === runsFirst(effect.type)
 															? () => move({ fromIndex: index, toIndex: index + 1 })
 															: undefined,
 												}
@@ -378,6 +383,11 @@ function EffectSection({
 									baseValue={renderParams[param.key] ?? param.default}
 									buildBaseUpdates={(value) => baseUpdates({ key: param.key, value })}
 								/>
+								{onToggle && effect.type === GREEN_SCREEN_EFFECT && param.key === "color" && (
+									<div className="mt-2">
+										<KeyColorTools clip={{ trackId, elementId: element.id }} effectId={effect.id} color={String(renderParams.color ?? param.default)} />
+									</div>
+								)}
 							</div>
 							<Separator />
 						</div>
