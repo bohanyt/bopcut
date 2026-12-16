@@ -11,7 +11,8 @@ import { PRESET_PARAM, presetLayerAt, readPresetSettings } from "@/animation/pre
 import type { SceneTracks, TimelineElement, TimelineTrack } from "@/timeline";
 import { buildGraphicElement, isVisualElement } from "@/timeline/element-utils";
 import { clipBeforeCut, footageAfterEnd, transitionPartType } from "@/timeline/transition-link";
-import { buildEffectParamPath } from "@/animation/effect-param-channel";
+import { buildEffectParamPath, effectsAt } from "@/animation/effect-param-channel";
+import { masksAt } from "@/masks/at-time";
 import {
 	isContinuationType, isMixType, LEAVING, MIX_CURVE_PARAM, MIX_SETTINGS, MIX_TYPES, mixSettingError, mixSettingParam,
 	type MixSettings, type MixType, SLIDE_IN, TRANSITION_TYPES, type TransitionType, writeMixCurve,
@@ -163,6 +164,9 @@ export function transitionOp(ctx: DraftContext, op: OpOf<"transition">, result: 
 				...(previous.params?.typewriterCaret === true ? { typewriterCaret: false } : {}),
 			},
 			animations: undefined,
+			// Its own effects and mask as they were on that frame too.
+			...("effects" in previous && previous.effects ? { effects: effectsAt(previous.effects, previous.animations, lastFrame) } : {}),
+			...("masks" in previous && previous.masks ? { masks: masksAt(previous.masks, previous.animations, lastFrame) } : {}),
 			...(previous.type === "video" ? { isSourceAudioEnabled: sound } : {}),
 		} as TimelineElement;
 		const length = seconds(duration);

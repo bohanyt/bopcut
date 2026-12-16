@@ -1,6 +1,6 @@
 // Freeze frame: a video clip is split at a time and a still of that frame is held there for a while,
 // as an image clip that looks the same as the frame (pure).
-import { resolveEffectParamsAtTime } from "@/animation/effect-param-channel";
+import { effectsAt } from "@/animation/effect-param-channel";
 import { resolveAnimationPathValueAtTime } from "@/animation/resolve";
 import { withoutPresetSide } from "@/animation/presets";
 import type { AnimationPath } from "@/animation/types";
@@ -94,9 +94,7 @@ export function freezeFrameTracks({ tracks, trackId, elementId, at, duration, me
 		params: stillParams(right),
 		...(clip.hidden ? { hidden: true } : {}),
 		// Effects and masks too as they are at the frozen moment.
-		...(clip.effects?.length ? {
-			effects: structuredClone(clip.effects).map((effect) => ({ ...effect, params: resolveEffectParamsAtTime({ effectId: effect.id, params: effect.params, animations: right.animations, localTime: 0 }) })),
-		} : {}),
+		...(clip.effects?.length ? { effects: structuredClone(effectsAt(clip.effects, right.animations, 0)) } : {}),
 		...(clip.masks?.length ? { masks: structuredClone(masksAt(right.masks, right.animations, 0)) } : {}),
 	};
 	const later = (element: TimelineElement) => ({ ...element, startTime: (element.startTime + duration) as MediaTime });

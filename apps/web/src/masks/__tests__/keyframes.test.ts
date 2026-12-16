@@ -145,3 +145,11 @@ describe("the settings of a mask as keyframe targets", () => {
 		expect(getElementExpandedRows({ element }).map((row) => rowLabel(row, t))).toEqual(["Rectangle · X", "Rectangle · Width"]);
 	});
 });
+
+test("a face is followed behind the window as it is at that moment", async () => {
+	const { followFrame } = await import("@/reframe/follow-trace");
+	const clip = { ...video("clip", 0, 4), masks: [box({ canvasLocked: true, centerX: 0, centerY: 0.25, width: 1, height: 0.5 })], animations: keys("height", [[0, 0.5], [2, 0.3]]) } as VideoElement;
+	const frame = (seconds: number) => followFrame({ element: clip, media: { width: 1920, height: 1080 }, canvas: { width: 1000, height: 2000 }, localTime: T(seconds) }).window;
+	expect(frame(0)).toEqual({ cx: 500, cy: 1500, width: 1000, height: 1000 });
+	expect(frame(2).height).toBeCloseTo(600, 6);
+});

@@ -83,6 +83,10 @@ export function resolveEffectParamsAtTime({
 	return resolved;
 }
 
+/** A clip's effects with their settings as they are at `localTime` of it. */
+export const effectsAt = <T extends { id: string; params: ParamValues }>(effects: readonly T[], animations: ElementAnimations | undefined, localTime: number): T[] =>
+	effects.map((effect) => ({ ...effect, params: resolveEffectParamsAtTime({ effectId: effect.id, params: effect.params, animations, localTime }) }));
+
 export function removeEffectParamKeyframe({
 	animations,
 	effectId,

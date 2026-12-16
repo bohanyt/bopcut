@@ -48,7 +48,9 @@ describe("keyframes on a mask in a draft", () => {
 
 	test.each([
 		["masks.ellipse.params.centerX", "the clip has no mask ellipse; its masks: rectangle "],
-		["masks.rectangle.params.inverted", "rectangle keeps one inverted for the whole clip; keyframes work on centerX, centerY, width, height, rotation, scale, feather, strokeWidth, strokeColor"],
+		["masks.rectangle.params.inverted", "rectangle keeps one inverted for the whole clip; keyframes work on centerX, centerY, width, height, rotation, feather, strokeWidth, strokeColor"],
+		// Every box stores one, and none is drawn with it.
+		["masks.rectangle.params.scale", "rectangle keeps one scale for the whole clip"],
 		["masks.rectangle.params.radius", "rectangle has no param radius"],
 	])("%s fails with the reason", (path, reason) => {
 		const { results } = run(run(scenes(), add()).scenes, set({ keyframes: [{ path, time: 0, value: 1 }] }));

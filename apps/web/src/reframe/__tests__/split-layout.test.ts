@@ -37,7 +37,9 @@ test("the clip becomes the game on top and a silent copy on a new top track show
 	const tracks = getHost(scenes).tracks;
 	const clip: VideoElement = {
 		...video("stream", 0, 30), agentId: "stream",
-		animations: { "transform.positionX": { keys: [] }, opacity: { keys: [] } } as never,
+		masks: [{ id: "old", type: "rectangle", params: {} }] as never,
+		// The keyframes of the mask that the windows replace go with it.
+		animations: { "transform.positionX": { keys: [] }, opacity: { keys: [] }, "masks.old.params.centerX": { keys: [] } } as never,
 	};
 	tracks.main.elements = [clip];
 	tracks.overlay = [{ id: "titles", name: "Titles", type: "text", hidden: false, elements: [text("title", 0, 2)] }];

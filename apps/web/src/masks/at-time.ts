@@ -26,7 +26,10 @@ export function maskKeyParams(type: MaskType): ParamDefinition[] {
 	let params = keyParams.get(type);
 	if (!params) {
 		registerDefaultMasks();
-		params = getMaskDefinition(type).params.flatMap((param): ParamDefinition[] => {
+		const { features, params: all } = getMaskDefinition(type);
+		// Settings every box stores, though this shape is not drawn with them.
+		const unused = new Set([...(features.sizeMode === "uniform" ? [] : ["scale"]), ...(features.sizeMode === "height-only" ? ["width"] : [])]);
+		params = all.filter(({ key }) => !unused.has(key)).flatMap((param): ParamDefinition[] => {
 			if (param.type === "color") return [param];
 			if (param.type !== "number") return [];
 			const { displayMultiplier: shown = 1, slider: _slider, min, max, step, ...rest } = param;
