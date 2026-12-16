@@ -6,6 +6,7 @@ import { getBrowserTranslator } from "@/i18n/browser";
 
 import { useEffect, useState } from "react";
 import { useTimelineStore } from "@/timeline/timeline-store";
+import { leaveFineTrim, setFineTrimTool } from "@/timeline/fine-trim-store";
 import { useActionHandler } from "@/actions/use-action-handler";
 import { lockedRefs } from "@/timeline/lock";
 import { toastLockedClips } from "@/timeline/locked-toast";
@@ -550,6 +551,8 @@ export function useEditorActions() {
 		"cancel-interaction",
 		() => {
 			if (cancelInteraction()) return;
+			// Roll, Slip or Slide: back to the normal pointer, the selection kept.
+			if (leaveFineTrim()) return;
 			// A recording open in the source view closes before the timeline's selection clears.
 			if (sourceViewTakes("close")) return;
 			// Esc clears the selection first; with nothing left to clear it leaves a compound clip.
@@ -767,6 +770,11 @@ export function useEditorActions() {
 		},
 		undefined,
 	);
+
+	useActionHandler("roll-tool", () => setFineTrimTool("roll"), undefined);
+	useActionHandler("slip-tool", () => setFineTrimTool("slip"), undefined);
+	useActionHandler("slide-tool", () => setFineTrimTool("slide"), undefined);
+	useActionHandler("pointer-tool", () => { leaveFineTrim(); }, undefined);
 
 	useActionHandler(
 		"toggle-ripple-editing",

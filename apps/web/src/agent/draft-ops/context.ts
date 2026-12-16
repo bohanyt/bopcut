@@ -32,6 +32,10 @@ export type DraftContext = {
 	list: TScene[];
 	/** The current op keeps what the person changed (`onConflict: "keep"`). */
 	readonly keep: boolean;
+	/** The fields the person changed on an element since `basedOn`, without those an earlier op took back. */
+	readonly changedByPerson: (hit: Pick<ElementHit, "sceneId" | "element">) => string[];
+	/** The op took these fields of an element back from the person (`take`): later ops can change them. */
+	readonly release: (elementId: string, fields: readonly string[]) => void;
 	/** Elements the draft changed, for the selection and the checks after each op. */
 	readonly touched: Touched[];
 	/** Clips an op cut beyond `touched`, and where a new piece was split off: for its cut warnings only. */

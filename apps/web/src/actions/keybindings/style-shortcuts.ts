@@ -26,6 +26,11 @@ export const STYLE_SHORTCUTS: Record<EditorStyle, StyleKeys> = {
 		// Ripple Delete, from the Edit menu and the Timeline panel.
 		["ripple-delete-selected", ["shift+delete", "alt+backspace"]],
 		["toggle-snapping", ["s"]],
+		// Rolling Edit, Slip and Slide. U showed bopcut's keyframe lanes: they move to Shift+U.
+		["roll-tool", ["n"]],
+		["slip-tool", ["y"]],
+		["slide-tool", ["u"]],
+		["toggle-keyframe-lanes", ["shift+u"]],
 		["toggle-bookmark", ["m"]],
 		// Clear In and Out, and Extract: the marked range out of every track, closing the gap.
 		["clear-range-marks", ["ctrl+shift+x"]],

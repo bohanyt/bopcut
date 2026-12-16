@@ -10,7 +10,7 @@ export const TOUCH_TRACK_HEIGHTS_PX: Record<TrackType, number> = { video: 52, te
 
 let coarsePointer: MediaQueryList | null | undefined;
 /** Whether the main pointer is a finger (the query follows changes, such as a tablet's keyboard detached). */
-function isCoarsePointer(): boolean {
+export function isCoarsePointer(): boolean {
 	coarsePointer ??= typeof window !== "undefined" && typeof window.matchMedia === "function" ? window.matchMedia("(pointer: coarse)") : null;
 	return coarsePointer?.matches ?? false;
 }

@@ -184,7 +184,7 @@ export type LoadThumbnailRenderer = (params: {
 	duration: MediaTime;
 }) => Promise<ThumbnailFrameRenderer>;
 
-const loadCanvasThumbnailRenderer: LoadThumbnailRenderer = async ({
+export const loadCanvasThumbnailRenderer: LoadThumbnailRenderer = async ({
 	editor,
 	nested,
 	scenes,

@@ -114,6 +114,11 @@ import { isCompoundScene } from "@/timeline/compound";
 import { transitionSpansByTrack } from "@/timeline/transition-link";
 import { TransitionSpans } from "./transition-spans";
 import { CutTransitionButtons, RequestedTransitionPicker } from "./transition-picker";
+import { CutZones, FineTrimMarks } from "./cut-zones";
+import { FineTrimPanel } from "./fine-trim-panel";
+import { FineTrimToolMark } from "./fine-trim-tools";
+import { useFineTrim } from "@/timeline/hooks/use-fine-trim";
+import { useFineTrimStore } from "@/timeline/fine-trim-store";
 import { canHaveTransition } from "./transition-menu";
 
 const EMPTY_IDS: ReadonlySet<string> = new Set();
@@ -132,7 +137,16 @@ function groupElementIds(refs: readonly ElementRef[]) {
 }
 
 const TRACKS_CONTAINER_MAX_HEIGHT = 800;
+const FINE_TRIM_EDGE_SCROLL_PX = 24;
 const noPointerX = () => null;
+/** Below this the track names' column has no room for the icon of the tool that is on. */
+const NARROW_LABELS_PX = 120;
+/** The cursor over clips with a tool on; their own trim handles and volume line give way to it. */
+const TOOL_CURSORS = cn(
+	"[&[data-fine-trim-tool=roll]_[data-timeline-element-id]_*]:cursor-col-resize!",
+	"[&[data-fine-trim-tool=slip]_[data-timeline-element-id]_*]:cursor-ew-resize!",
+	"[&[data-fine-trim-tool=slide]_[data-timeline-element-id]_*]:cursor-grab!",
+);
 const FALLBACK_CONTAINER_WIDTH = 1000;
 const TRACKS_CONTAINER_HEIGHT = { min: 0, max: TRACKS_CONTAINER_MAX_HEIGHT };
 const TRACK_ICONS: Record<TimelineTrack["type"], ReactNode> = {
@@ -380,6 +394,12 @@ export function Timeline() {
 		getTrackExpansionHeight,
 	});
 	const getDragPointerX = useCallback(() => elementDrag.getPointerX(), [elementDrag]);
+	const { isFineTrimming, scrollsAtEdges, getFineTrimPointerX, onCutPress, onClipPress } = useFineTrim({
+		zoomLevel,
+		tracksScrollRef,
+		onSnapPointChange: handleSnapPointChange,
+		onElementMouseDown: handleElementMouseDown,
+	});
 
 	const {
 		dragState: bookmarkDragState,
@@ -485,6 +505,16 @@ export function Timeline() {
 		contentWidth: dynamicTimelineWidth,
 	});
 
+	// A roll and a slide too, only at the very edge: they are for small moves, often made close to it.
+	useEdgeAutoScroll({
+		isActive: scrollsAtEdges,
+		getMouseClientX: getFineTrimPointerX,
+		rulerScrollRef,
+		tracksScrollRef,
+		contentWidth: dynamicTimelineWidth,
+		edgeThreshold: FINE_TRIM_EDGE_SCROLL_PX,
+	});
+
 	// So does a keyframe dragged inside a clip wider than the view.
 	const clipDragPointerX = useEdgeScrollDrag();
 	useEdgeAutoScroll({
@@ -498,7 +528,7 @@ export function Timeline() {
 	const showSnapIndicator =
 		snappingEnabled &&
 		currentSnapPoint !== null &&
-		(isElementDragging || bookmarkDragState.isDragging || isResizing);
+		(isElementDragging || bookmarkDragState.isDragging || isResizing || isFineTrimming);
 
 	const {
 		handleTracksMouseDown,
@@ -663,7 +693,9 @@ export function Timeline() {
 										zoomLevel={zoomLevel}
 										elementDrag={elementDrag}
 										onResizeStart={handleResizeStart}
-										onElementMouseDown={handleElementMouseDown}
+										onElementMouseDown={onClipPress}
+										onCutPress={onCutPress}
+										isFineTrimming={isFineTrimming}
 										onElementClick={handleElementClick}
 										onTrackMouseDown={onTrackMouseDown}
 										onTrackMouseUp={handleTracksClick}
@@ -703,6 +735,7 @@ export function Timeline() {
 						}
 					/>
 				</div>
+				<FineTrimPanel />
 				<SnapIndicator
 					snapPoint={currentSnapPoint}
 					zoomLevel={zoomLevel}
@@ -761,7 +794,9 @@ function TrackLabelsPanel({
 			<div
 				className="shrink-0"
 				style={{ height: timelineHeaderHeight || 48 }}
-			/>
+			>
+				<FineTrimToolMark narrow={trackLabelsColumnWidth() < NARROW_LABELS_PX} />
+			</div>
 			<div ref={trackLabelsRef} className="flex-1 overflow-hidden">
 				<div ref={trackLabelsScrollRef} className="size-full overflow-hidden">
 					{tracks.length > 0 && (
@@ -872,6 +907,8 @@ function TimelineTrackRows({
 	onResizeStart,
 	onElementMouseDown,
 	onElementClick,
+	onCutPress,
+	isFineTrimming,
 	onTrackMouseDown,
 	onTrackMouseUp,
 	shouldIgnoreClick,
@@ -898,6 +935,8 @@ function TimelineTrackRows({
 	onElementClick: React.ComponentProps<
 		typeof TimelineTrackContent
 	>["onElementClick"];
+	onCutPress: React.ComponentProps<typeof CutZones>["onPress"];
+	isFineTrimming: boolean;
 	onTrackMouseDown: (event: React.MouseEvent) => void;
 	onTrackMouseUp: (event: React.MouseEvent) => void;
 	shouldIgnoreClick: () => boolean;
@@ -946,9 +985,15 @@ function TimelineTrackRows({
 	const expandedByTrack = useExpandedIdsByTrack({ tracks, expandedElementIds });
 	const dragView = useElementDragView(elementDrag);
 	const dragged = dragView.kind === "dragging" ? dragView : undefined;
+	const fineTrimTool = useFineTrimStore((state) => state.tool);
 
 	return (
-		<div {...keyboard.bindings}>
+		<div
+			{...keyboard.bindings}
+			className={cn("group/tracks", TOOL_CURSORS)}
+			data-fine-trim-tool={fineTrimTool ?? undefined}
+			data-fine-trim-drag={isFineTrimming || undefined}
+		>
 			{tracks.map((track, index) => (
 				<ContextMenu key={track.id}>
 					<TrackRowMenuTrigger>
@@ -1002,6 +1047,16 @@ function TimelineTrackRows({
 										: null
 								}
 							/>
+							<CutZones
+								track={track}
+								zoomLevel={zoomLevel}
+								selectedIds={selectedByTrack.get(track.id)}
+								windowStart={windowStart}
+								windowEnd={windowEnd}
+								onPress={onCutPress}
+								onClipPress={onElementMouseDown}
+							/>
+							<FineTrimMarks trackId={track.id} zoomLevel={zoomLevel} height={getTrackHeight({ type: track.type })} />
 							{transitionSpans?.get(track.id) && (
 								<TransitionSpans spans={transitionSpans.get(track.id)!} zoomLevel={zoomLevel} editable={!track.locked} pickable={pickable} />
 							)}

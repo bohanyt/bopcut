@@ -17,11 +17,12 @@ test("the initial render uses the request locale", () => {
 test("switching language applies once its texts are loaded, and resolves whether it switched", async () => {
 	const { Window } = await import("happy-dom");
 	const { act } = await import("react");
-	const { createRoot } = await import("react-dom/client");
 	const win = new Window({ url: "http://localhost:3000/" });
 	const globals = { window: win, document: win.document, IS_REACT_ACT_ENVIRONMENT: true };
 	const originals = new Map(Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
 	for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { configurable: true, value });
+	// With the document there: React looks once, on load, whether typing can be heard, for every test that comes after.
+	const { createRoot } = await import("react-dom/client");
 	let root: ReturnType<typeof createRoot> | undefined;
 	try {
 		root = createRoot(document.body.appendChild(document.createElement("div")));

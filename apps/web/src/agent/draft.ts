@@ -44,6 +44,7 @@ import { TRANSITION_TYPES, type TransitionType, transitionOp } from "./draft-ops
 import { splitLayoutOp } from "./draft-ops/split-layout";
 import { faceFollowOp } from "./draft-ops/face-follow";
 import { splitShotsOp } from "./draft-ops/split-shots";
+import { fineTrimOp, type FineTrimOp } from "./draft-ops/fine-trim";
 import type { ShotPlan } from "./split-shots-prep";
 import type { FollowPlan } from "@/reframe/follow-trace";
 import { deleteNoteOp, noteOp, replyNoteOp, resolveNoteOp } from "./draft-ops/notes";
@@ -128,6 +129,8 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[]; force?: bo
 	 * The frames are read before the draft runs: by the editor, or by the server with ffmpeg.
 	 */
 	| { op: "split-shots"; match: AgentMatch; sensitivity?: number; shortest?: number; skip?: number[] }
+	/** Moves the cut at a clip, the recording inside it, or the clip between its neighbours; the timeline stays as long (see draft-ops/fine-trim). */
+	| FineTrimOp
 	/** In and out animation presets on the matched clip (see agent/animate). */
 	| { op: "animate"; match: AgentMatch; in?: AgentAnimateSide; out?: AgentAnimateSide }
 	| ({ op: "compound"; track?: DraftTrackRef; agent_id?: string; name: string; start: number; duration?: number; trimStart?: number }
@@ -422,7 +425,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 		// A clip this edit moves (explicitly or by ripple) must not be one the user moved after basedOn.
 		if (!activeKeep || next !== tracks) {
 			assertRippleNotStale({ base, now, sceneId, before: activeKeep ? tracks : scene.tracks, after: next,
-				startReleased: activeKeep ? (id) => !!released.get(id)?.has("start") : undefined });
+				startReleased: operation.keep ? (id) => !!released.get(id)?.has("start") || operation.releases.some((release) => release.id === id && release.fields.has("start")) : undefined });
 		}
 		// Transition parts and captions follow the clips they belong to (deleted, trimmed or moved with them).
 		next = followClipLinks({ before: scene.tracks, after: next });
@@ -528,13 +531,15 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 
 	let activeKeep = false;
 	const released = new Map<string, Set<string>>();
-	let operation: { keep: boolean; hit?: ElementHit; fixedStartId?: string; release?: { id: string; fields: ReadonlySet<string> } };
+	let operation: { keep: boolean; hit?: ElementHit; fixedStartId?: string; releases: { id: string; fields: ReadonlySet<string> }[] };
 	// What the op handlers in draft-ops read and change.
 	const ctx: DraftContext = {
 		rootSceneId, canvas, fps, ripple, base, now, mediaFor, sizeOf, followOf, shotsOf, touched, pieces, finish, draftWords,
 		get list() { return list; },
 		set list(next) { list = next; },
 		get keep() { return operation.keep; },
+		changedByPerson: (hit) => humanFieldsSince(base, now, hit.sceneId, hit.element).filter((field) => !released.get(hit.element.id)?.has(field)),
+		release: (id, fields) => operation.releases.push({ id, fields: new Set(fields) }),
 		sceneOf, replace, editTracks, find, address, addresses, bookmarksOfRoot, setRootBookmarks, findNote, add, wordsFor,
 		run: (op, result) => run(op, result),
 	};
@@ -545,7 +550,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 		const kept = new Set<string>();
 		const reportKept = () => { if (kept.size) result.kept = [...kept].sort(); };
 		const staleFor = (hit: ElementHit) => keep && hit.element.agentId
-			? humanFieldsSince(base, now, hit.sceneId, hit.element).filter((field) => !released.get(hit.element.id)?.has(field))
+			? ctx.changedByPerson(hit)
 			: [];
 		const protection = (hit: ElementHit, stale: readonly string[]) => new Set(
 			keep && hit.element.agentId
@@ -565,7 +570,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 			for (const field of outcome.kept) kept.add(field);
 			reportKept();
 			if (keep && hit.element.agentId) {
-				operation.release = { id: hit.element.id, fields: take };
+				operation.releases.push({ id: hit.element.id, fields: take });
 				if (protection(hit, staleFields).has("start")) operation.fixedStartId = outcome.element.id;
 			}
 			return kept.size && outcome.element !== hit.element
@@ -779,6 +784,10 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				return faceFollowOp(ctx, op, result);
 			case "split-shots":
 				return splitShotsOp(ctx, op, result);
+			case "roll":
+			case "slip":
+			case "slide":
+				return fineTrimOp(ctx, op, result);
 			case "transition":
 				return transitionOp(ctx, op, result);
 			case "cut":
@@ -906,7 +915,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 		const result: any = { op: op?.op };
 		if (op && "match" in op && op.match !== undefined) result.match = op.match;
 		const saved = { list, touched: touched.length, pieces: pieces.length, finish: finish.length, words: new Map(draftWords) };
-		operation = { keep: (op?.onConflict ?? onConflict) === "keep" };
+		operation = { keep: (op?.onConflict ?? onConflict) === "keep", releases: [] };
 		try {
 			run(op, result);
 			// What a note staged for review holds stays as it is until the person answers it (#1243).
@@ -986,8 +995,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				});
 			})();
 			if (fresh.length) result.cutWarnings = fresh.map(({ sceneId: _scene, mediaId: _media, exact: _exact, ...warning }) => warning);
-			const release = operation.release;
-			if (release?.fields.size) released.set(release.id, new Set([...(released.get(release.id) ?? []), ...release.fields]));
+			for (const { id, fields } of operation.releases) if (fields.size) released.set(id, new Set([...(released.get(id) ?? []), ...fields]));
 		} catch (error) {
 			// An op that fails changes nothing; the rest of the draft still applies.
 			list = saved.list;

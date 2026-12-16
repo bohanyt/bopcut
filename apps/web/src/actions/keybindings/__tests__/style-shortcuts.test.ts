@@ -45,7 +45,10 @@ describe("each editor style's keys", () => {
 		expect(premiere.get("ctrl+shift+k")).toBe("split");
 		// S snaps in Premiere, so bopcut's split on S and snapping on N give way.
 		expect(premiere.get("s")).toBe("toggle-snapping");
-		expect(premiere.has("n")).toBe(false);
+		// N, Y and U are its Rolling Edit, Slip and Slide tools: the keyframe lanes on U move to Shift+U.
+		expect([premiere.get("n"), premiere.get("y"), premiere.get("u"), premiere.get("v")]).toEqual(["roll-tool", "slip-tool", "slide-tool", "pointer-tool"]);
+		expect(premiere.get("shift+u")).toBe("toggle-keyframe-lanes");
+		expect(premiere.has("shift+n")).toBe(false);
 		// Q and W ripple trim, Alt+Q and Ctrl+Alt+W trim without ripple, Shift+Delete is Ripple Delete.
 		expect(premiere.get("q")).toBe("ripple-trim-left");
 		expect(premiere.get("w")).toBe("ripple-trim-right");
@@ -61,6 +64,12 @@ describe("each editor style's keys", () => {
 		// Tools the style does not list keep bopcut's keys.
 		expect(premiere.get("i")).toBe("mark-in");
 		expect(premiere.get("space")).toBe("toggle-play");
+
+		// The other styles take no key from snapping or the keyframe lanes for them.
+		for (const style of ["bopcut", "after-effects", "filmora", "capcut"] as const) {
+			const keys = styleDefaultShortcuts(style);
+			expect(["n", "u", "shift+n", "y", "shift+u", "v"].map((key) => keys.get(key as never))).toEqual(["toggle-snapping", "toggle-keyframe-lanes", "roll-tool", "slip-tool", "slide-tool", "pointer-tool"]);
+		}
 
 		const capcut = styleDefaultShortcuts("capcut");
 		expect(capcut.get("ctrl+b")).toBe("split-selected");

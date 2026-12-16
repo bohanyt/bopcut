@@ -64,7 +64,7 @@ export function transitionSourceId({ tracks, part }: { tracks: SceneTracks; part
 }
 
 /** Whether the part goes on showing the clip before the cut (a crossfade, slide, ...), not a flash or dip. */
-const isContinuation = (part: TimelineElement) =>
+export const isContinuationPart = (part: TimelineElement) =>
 	part.transitionFrom !== undefined || isContinuationType(transitionPartType(part));
 
 /**
@@ -75,7 +75,7 @@ const isContinuation = (part: TimelineElement) =>
  */
 function outgoingOf({ part, into, byId }: { part: TimelineElement; into: Located; byId: Map<string, Located> }): Located | undefined {
 	if (part.transitionFrom !== undefined) return byId.get(part.transitionFrom);
-	if (!isContinuation(part)) return undefined;
+	if (!isContinuationPart(part)) return undefined;
 	const cut = into.element.startTime;
 	const atCut = part.trimStart + clipSpeed(part).sourceAt(cut - part.startTime);
 	const element = into.track.elements.find((candidate) => candidate.id !== part.id && candidate.id !== into.element.id
@@ -116,7 +116,7 @@ export function partsCarriedWith({ tracks, selected }: { tracks: SceneTracks; se
 			byId ??= indexById(tracks);
 			const into = sourceOf({ part: element, byId });
 			if (!into || into.element.id === element.id || !ids.has(into.element.id)) continue;
-			if (isContinuation(element) && !ids.has(outgoingOf({ part: element, into, byId })?.element.id ?? "")) continue;
+			if (isContinuationPart(element) && !ids.has(outgoingOf({ part: element, into, byId })?.element.id ?? "")) continue;
 			carried.push({ trackId: track.id, elementId: element.id });
 		}
 	}

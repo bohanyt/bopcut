@@ -145,6 +145,29 @@ A preset is a setting of the clip (the params `animation.in`, `animation.inDurat
 - It works on a video clip that is on the timeline before the draft, not one an earlier op of the same draft moved, trimmed or sped up (the op fails: split it in a draft of its own). A locked clip is refused; with `basedOn`, a clip the user changed since the snapshot is left alone. Settings out of range, or frames that cannot be read, fail the op alone and say why.
 - The result has `found` (cuts found before `skip`), `cuts` (the root-timeline seconds it split at) and `parts` (each part's address, in order). With no cut found, the clip stays whole and `parts` is the clip.
 
+## Fine trims: roll, slip and slide
+
+Three ops fine-tune a cut without changing how long the timeline is: nothing after the clips moves, also with ripple editing on.
+
+- **`roll`** moves the cut between two clips that touch: one gets longer as the other gets shorter. `match` is the clip after the cut; `edge:"end"` means the cut at the matched clip's end instead.
+- **`slip`** shows another part of the recording in a clip that keeps its place and length.
+- **`slide`** moves a clip between the two that touch it: the one before ends later or earlier, and the one after starts with it.
+
+```json
+{"op":"roll", "match":{"agentId":"scene-5"}, "by":-0.2}
+{"op":"slip", "match":{"agentId":"scene-5"}, "toWord":"jadi"}
+{"op":"slide", "match":{"agentId":"b-roll-2"}, "toWord":{"text":"lihat", "occurrence":2}, "of":{"agentId":"voice"}}
+```
+
+- **How far:** give exactly one of these.
+  - `by` is in seconds, rounded to whole frames; less than 0 is earlier. A slip counts seconds of the recording: `by:1` starts the clip 1 s later in it, at any speed.
+  - `toWord` puts the cut (or the slipped or slid clip's start) where that word starts, `afterWord` the cut or the clip's end where it ends, on a frame that leaves the word whole. A word is named as for `startAtWord` ([Audio](audio.md#cuts-that-never-chop-a-word)). Without `occurrence` it is the nearest one within reach; with it, the count is over those within reach, in the order they are said.
+- **Whose words:** a roll takes the clip after the cut for `toWord` and the one before it for `afterWord`; a slip takes its own. `of` names another clip on the same timeline instead, such as a voice-over (a locked one too). Such a clip counts only for the words it plays. A slide always needs `of`, because its own words move with it.
+- **What follows:** the video's separated sound, when it is in sync (`sound:false` leaves it, so the sound changes before or after the picture); captions and transitions linked to the clips; and keyframes, which stay on their footage. A `roll` of a sound clip moves only the sound.
+- **Where it stops:** at the end of a recording, at a clip one frame long, at another clip on the track, and where a transition needs the footage. The op then goes as far as it can, and its result says so: `limit` (why) and `room:{earlier, later}` (the seconds it could go each way). Already at the end, it fails.
+- **Refusals:** a locked clip (`locked:`), a roll without two clips that touch, a slide without a clip touching on both sides, a slip of a picture or other clip without a recording, and, with `basedOn`, a clip whose timing the person changed since (or whose keyframes, when the edit moves them with the footage). Under `keep`, the op is refused only when it would change timing the person set: `kept` lists the fields, and `take` gives them back to the agent.
+- **The result** has `by` (seconds moved on the timeline), `frames`, `elements` (every clip changed) and, for a word, `word`.
+
 ## Quote cards (native, editable)
 
 A quote card is a rounded box with a frame, a small source label, and two or three bold lines in different colors. Build it from native text so the person can edit it. Never draw it as a PNG.
