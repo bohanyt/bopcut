@@ -48,6 +48,9 @@ describe("a curve as it is stored", () => {
 
 	test("points at one place become one, and a stored text nobody can read draws a straight line", () => {
 		expect(tidyPoints([{ x: 0, y: 0 }, { x: 0.5, y: 0.2 }, { x: 0.501, y: 0.9 }, { x: 1, y: 1 }])).toEqual([{ x: 0, y: 0 }, { x: 0.5, y: 0.2 }, { x: 1, y: 1 }]);
+		// Beside an end, the end stays: white must not become what the point next to it is.
+		expect(tidyPoints([{ x: 0, y: 0 }, { x: 0.999, y: 0.5 }, { x: 1, y: 1 }])).toEqual([{ x: 0, y: 0 }, { x: 1, y: 1 }]);
+		expect(tidyPoints([{ x: 0, y: 0 }, { x: 0.001, y: 0.5 }, { x: 1, y: 1 }])).toEqual([{ x: 0, y: 0 }, { x: 1, y: 1 }]);
 		expect(curvePoints("nonsense")).toEqual([{ x: 0, y: 0 }, { x: 1, y: 1 }]);
 	});
 

@@ -16,13 +16,18 @@ const CURVE_STEPS = 256;
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
 const round = (value: number) => Math.round(value * 1e4) / 1e4;
 
-/** The points sorted, inside 0 to 1, without any too close to the one before; null when fewer than two are left. */
+/** The points sorted, inside 0 to 1, one for each place (the two ends of the curve always stay); null when fewer than two are left. */
 export function tidyPoints(points: readonly CurvePoint[]): CurvePoint[] | null {
 	const sorted = points.filter(({ x, y }) => Number.isFinite(x) && Number.isFinite(y))
 		.map(({ x, y }) => ({ x: round(clamp01(x)), y: round(clamp01(y)) }))
 		.sort((a, b) => a.x - b.x);
 	const kept: CurvePoint[] = [];
-	for (const point of sorted) if (!kept.length || point.x - kept[kept.length - 1].x >= MIN_POINT_GAP) kept.push(point);
+	const last = sorted[sorted.length - 1];
+	for (const point of sorted) {
+		if (!kept.length || point.x - kept[kept.length - 1].x >= MIN_POINT_GAP) kept.push(point);
+		// Too close to the last point: that one says what white becomes, so the other goes.
+		else if (point === last && kept.length > 1) kept[kept.length - 1] = point;
+	}
 	return kept.length >= 2 && kept.length <= MAX_CURVE_POINTS ? kept : null;
 }
 

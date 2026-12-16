@@ -264,7 +264,7 @@ function buildAgentElementOnly({ e, media, trackId, sceneId, canvas, keyframes: 
 		if (e.effect === LUT_EFFECT && media) {
 			if (media.type !== "lut") throw new Error(`the lut effect needs a .cube file, not ${media.type} media (${e.agent_id ?? e.name})`);
 			el.params.mediaId = media.id;
-		}
+		} else if (media?.type === "lut") throw new Error(`${e.agent_id ?? e.name}: only the ${LUT_EFFECT} effect takes a LUT file, not ${e.effect}`);
 		// A setting of the effect animates as `params.<key>`, like a graphic's.
 		for (const k of e.keyframes ?? []) {
 			const propertyPath = settings.includes(k.path) ? `params.${k.path}` : k.path;

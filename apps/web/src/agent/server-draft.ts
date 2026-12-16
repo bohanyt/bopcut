@@ -169,6 +169,14 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 	// Whether each media's file is in the project folder, asked once per draft: a clip of a file that is
 	// gone would show and play nothing.
 	const onDisk = new Map<string, boolean>();
+	const isOnDisk = async (id: string) => {
+		if (!onDisk.has(id)) {
+			const file = await storedMediaFile(projectId, id);
+			onDisk.set(id, !!file && !!(await statFile(file.file).catch(() => null)));
+		}
+		return onDisk.get(id) === true;
+	};
+	const noFile = ({ id, name }: { id: string; name: string }) => notApplied(`Media ${name} (${id}) has no file in the project folder; nothing was applied`);
 	for (const op of ops) {
 		for (const element of elementsOf(op)) {
 			if (element.mediaId === undefined) continue;
@@ -176,11 +184,7 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 			if (!asset || (asset.type !== "video" && asset.type !== "audio" && asset.type !== "image" && asset.type !== "lut")) {
 				return notApplied(`Media not in project: ${String(element.mediaId)}; nothing was applied`);
 			}
-			if (!onDisk.has(asset.id)) {
-				const file = await storedMediaFile(projectId, asset.id);
-				onDisk.set(asset.id, !!file && !!(await statFile(file.file).catch(() => null)));
-			}
-			if (!onDisk.get(asset.id)) return notApplied(`Media ${asset.name} (${asset.id}) has no file in the project folder; nothing was applied`);
+			if (!(await isOnDisk(asset.id))) return noFile(asset);
 			const words = parseSourceWords(asset.words);
 			loaded.set(element, {
 				id: asset.id, type: asset.type, width: asset.width, height: asset.height, duration: asset.duration,
@@ -189,8 +193,17 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 		}
 	}
 	for (const op of ops) {
-		const problem = await fillLuts({ op, elements: elementsOf(op), typeOf: (id) => assets.get(id)?.type }).then(() => null, (error) => (error instanceof Error ? error.message : String(error)));
+		const luts = new Set<string>();
+		const typeOf = (id: string) => {
+			luts.add(id);
+			return assets.get(id)?.type;
+		};
+		const problem = await fillLuts({ op, elements: elementsOf(op), typeOf }).then(() => null, (error) => (error instanceof Error ? error.message : String(error)));
 		if (problem) return notApplied(`${problem}; nothing was applied`);
+		for (const id of luts) {
+			const asset = assets.get(id);
+			if (asset && !(await isOnDisk(id))) return noFile(asset);
+		}
 	}
 	const banned: BannedMedia = await bannedMediaOf({ workspace, projectId }).catch(() => ({}));
 	const before: TScene[] = stored.scenes;

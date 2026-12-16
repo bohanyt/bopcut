@@ -118,9 +118,10 @@ describe("a LUT in a draft", () => {
 		expect(await problem(set({ effects: [{ type: "blur", asset: file() }] }))).toContain("only the lut effect takes an asset");
 		expect(await problem(set({ effects: [{ type: "lut", params: { mediaId: 5 } }] }))).toContain("mediaId must be the id of a LUT of the project");
 		expect(await problem({ op: "add", track: { name: "Over" }, element: { agent_id: "clip", name: "Clip", asset: file(), start: 0, duration: 1 } })).toContain("a LUT is no clip");
+		expect(await problem({ op: "add", track: { name: "Fx", type: "effect" }, element: { agent_id: "fx", name: "Fx", effect: "blur", asset: file(), start: 0, duration: 1 } })).toContain("only the lut effect takes a LUT file, not blur");
 		expect(talk().effects ?? []).toEqual([]);
 		expect(editor.media.getAssets()).toHaveLength(2);
-		expect(deleted).toHaveLength(2);
+		expect(deleted).toHaveLength(3);
 	});
 });
 

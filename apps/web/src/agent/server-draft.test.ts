@@ -149,6 +149,8 @@ describe("drafts the server applies when no tab has the project open", () => {
 		expect((bg(await stored()) as VideoElement).effects).toMatchObject([{ type: "lut", params: { mediaId: "media-lut", strength: 60 } }]);
 		expect(await look("media-voice")).toMatchObject({ ok: false, applied: false, error: expect.stringContaining("mediaId media-voice is audio media, not a LUT") });
 		expect(await look("media-gone")).toMatchObject({ ok: false, applied: false });
+		await rm(path.join(dir(), "media", "media-lut.cube"));
+		expect(await look("media-lut")).toMatchObject({ ok: false, applied: false, error: "Media Film (media-lut) has no file in the project folder; nothing was applied" });
 		expect((bg(await stored()) as VideoElement).effects).toMatchObject([{ params: { mediaId: "media-lut" } }]);
 	});
 
