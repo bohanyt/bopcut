@@ -341,7 +341,7 @@ export const en = {
 	"lineUp.done": "{count} recordings are lined up with {anchor}",
 	"lineUp.already": "They are lined up already",
 	"lineUp.none": "None of the sounds match. Nothing was moved.",
-	"lineUp.tooFew": "Select two or more recordings that have sound.",
+	"lineUp.tooFew": "These recordings cannot be lined up yet",
 	"lineUp.tooMany": "{count} recordings are too many at once. Select up to {max}.",
 	"lineUp.notStored": "The file of {name} is not stored with the project, so its sound could not be read.",
 	"lineUp.unreadable": "FFmpeg could not read the sound: {detail}",

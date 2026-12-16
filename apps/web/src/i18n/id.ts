@@ -344,7 +344,7 @@ export const id = {
 	"lineUp.done": "{count} rekaman sudah pas dengan {anchor}",
 	"lineUp.already": "Semuanya sudah pas",
 	"lineUp.none": "Tidak ada suara yang cocok. Tidak ada yang dipindah.",
-	"lineUp.tooFew": "Pilih dua rekaman atau lebih yang punya suara.",
+	"lineUp.tooFew": "Rekaman ini belum bisa disamakan",
 	"lineUp.tooMany": "{count} rekaman terlalu banyak sekaligus. Pilih paling banyak {max}.",
 	"lineUp.notStored": "File {name} tidak tersimpan bersama proyek, jadi suaranya tidak bisa dibaca.",
 	"lineUp.unreadable": "FFmpeg tidak bisa membaca suaranya: {detail}",
