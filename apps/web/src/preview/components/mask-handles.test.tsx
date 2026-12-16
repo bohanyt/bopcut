@@ -14,6 +14,8 @@ const { activeMaskOf } = await import("@/masks/active-mask");
 const { PreviewPointerCapture } = await import("@/preview/pointer-capture");
 const { PreviewViewportProvider } = await import("./preview-viewport");
 const { MaskHandles } = await import("./mask-handles");
+const { PreviewInteractionOverlay } = await import("./preview-interaction-overlay");
+const { usePropertiesStore } = await import("@/components/editor/panels/properties/stores/properties-store");
 
 const dom = new Window();
 const globals = { window: dom, document: dom.document, navigator: dom.navigator, Node: dom.Node, HTMLElement: dom.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true };
@@ -154,4 +156,22 @@ test("selected points are always of the active mask", async () => {
 	await act(async () => { editor.selection.setActiveMask({ elementId: "clip", maskId: "m1" }); });
 	expect(editor.selection.getSelectedMaskPointSelection()).toBeNull();
 	expect(active()).toBe("m1");
+});
+
+test("with Masks chosen, a clip that has a mask shows the mask's handles and one without keeps its own", async () => {
+	await show({ type: "rectangle" });
+	usePropertiesStore.setState({ activeTabPerType: { video: "masks" } });
+	const viewport = {
+		pointerCapture: new PreviewPointerCapture(),
+		canvasToOverlay: ({ canvasX, canvasY }: { canvasX: number; canvasY: number }) => ({ x: canvasX, y: canvasY }),
+		getDisplayScale: () => ({ x: 1, y: 1 }),
+	};
+	await act(async () => { root.render(<PreviewViewportProvider value={viewport as never}><PreviewInteractionOverlay /></PreviewViewportProvider>); });
+	const shown = () => [...dom.document.querySelectorAll("button")].map((button) => (button.closest("[data-mask-handles]") ? "mask" : "clip"));
+	expect(new Set(shown())).toEqual(new Set(["mask"]));
+	await act(async () => { editor.timeline.removeMask({ trackId: "t-main", elementId: "clip", maskId: "m1" }); });
+	expect(new Set(shown())).toEqual(new Set(["clip"]));
+	await act(async () => { editor.command.undo(); });
+	expect(new Set(shown())).toEqual(new Set(["mask"]));
+	usePropertiesStore.setState({ activeTabPerType: {} });
 });

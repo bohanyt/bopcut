@@ -232,6 +232,7 @@ describe("one list", () => {
 		const box = dom.document.querySelector("[data-properties-list]") as unknown as HTMLElement;
 		[...dom.document.querySelectorAll("[data-properties-part]")].forEach((part, index) => {
 			Object.defineProperty(part, "offsetTop", { configurable: true, get: () => index * 300 });
+			Object.defineProperty(part, "offsetHeight", { configurable: true, get: () => 300 });
 		});
 		let top = 0;
 		Object.defineProperty(box, "scrollHeight", { configurable: true, get: () => 2700 });
@@ -274,6 +275,30 @@ describe("one list", () => {
 		await act(async () => { store.getState().openTab({ elementType: "video", tabId: "effects" }); });
 		expect([view.box.scrollTop, current()]).toEqual([1800, "effects"]);
 		await view.ended();
+		store.setState({ activeTabPerType: {}, request: null });
+	});
+
+	test("Masks, once chosen, keeps the mask's handles while any of it is in view", async () => {
+		const store = await panelIn("bopcut");
+		const view = laidOut();
+		const stored = () => [current(), store.getState().activeTabPerType.video];
+		await click("[data-properties-jump='masks']");
+		await view.ended();
+		expect(stored()).toEqual(["masks", "masks"]);
+		// Its rows grew, or the person scrolled to them: Speed is at the top, with Masks under it.
+		await view.scroll(1250);
+		expect(stored()).toEqual(["masks", "masks"]);
+		// All of it is out of view: the part at the top is the one worked on again.
+		await view.scroll(850);
+		expect(stored()).toEqual(["audio", "audio"]);
+		// In view again by a scroll only: not chosen.
+		await view.scroll(1250);
+		expect(stored()).toEqual(["speed", "speed"]);
+		// Chosen, and then a click in another part: that one.
+		await click("[data-properties-jump='masks']");
+		await view.ended();
+		await act(async () => { dom.document.querySelector("[data-properties-part='speed']")?.dispatchEvent(new dom.PointerEvent("pointerdown", { bubbles: true })); });
+		expect(stored()).toEqual(["speed", "speed"]);
 		store.setState({ activeTabPerType: {}, request: null });
 	});
 

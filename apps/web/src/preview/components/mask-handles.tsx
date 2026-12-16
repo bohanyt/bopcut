@@ -163,6 +163,7 @@ export function MaskHandles({
 	return (
 		<div
 			className="pointer-events-none absolute inset-0 touch-none overflow-hidden"
+			data-mask-handles
 			aria-hidden
 		>
 			{/* Under the rest: the pen draws over them, and the active mask stays draggable where they cross. */}
