@@ -143,6 +143,8 @@ import { DenoiseMenu } from "@/editing/components/denoise-section";
 import { UpscaleMenu } from "@/editing/components/upscale-menu";
 import { NormalizeLoudnessMenu } from "@/editing/components/normalize-loudness-section";
 import { CleanVoiceMenuItem, DuckMusicMenuItem } from "@/editing/components/voice-tools-section";
+import { LineUpMenuItem } from "@/multicam/components/line-up-menu-item";
+import { canLineUp } from "@/multicam/line-up-selected";
 import { canCleanVoice } from "@/editing/clean-voice";
 import { canDuckMusic } from "@/editing/duck-music";
 import { hasNormalizableSound } from "@/media/clip-loudness";
@@ -922,6 +924,9 @@ function TimelineElementMenu({
 						<ActionMenuItem key="compound" action="create-compound" icon={<HugeiconsIcon icon={LayerAddIcon} />}>
 							{t("timeline.createCompound")}
 						</ActionMenuItem>
+					),
+					isCurrentElementSelected && !!scene && canLineUp(scene.tracks, selectedElements) && (
+						<LineUpMenuItem key="line-up" clips={selectedElements} />
 					),
 					canPut3d && (
 						<ActionMenuItem key="put-in-3d-scene" action="put-in-3d-scene" icon={<HugeiconsIcon icon={ThreeDViewIcon} />}>

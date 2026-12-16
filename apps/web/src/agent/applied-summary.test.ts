@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createTranslator } from "@/i18n/translate";
 import type { CompoundElement, SceneTracks } from "@/timeline";
 import { scene, t } from "@/timeline/__tests__/compound-fixtures";
-import { appliedSummary, changedOutOfView } from "./applied-summary";
+import { appliedSummary, changedOutOfView, unchangedSummary } from "./applied-summary";
 
 const en = createTranslator("en");
 const id = createTranslator("id");
@@ -33,6 +33,11 @@ describe("the line under an applied draft's toast", () => {
 		expect(appliedSummary({ count: 2, failed: 0, selected: true, scene: "Intro" }, en)).toBe("2 changes applied · changed items selected · Ctrl+Z to undo");
 		expect(appliedSummary({ count: 1, failed: 0, selected: false, scene: null }, id)).toBe("1 perubahan diterapkan · Ctrl+Z untuk Undo");
 	});
+});
+
+test("a draft that left the timeline as it was does not offer Undo: that would take back the person's own step", () => {
+	expect(unchangedSummary(0, en)).toBe("Nothing on the timeline changed");
+	expect(unchangedSummary(1, id)).toBe("Timeline tidak berubah · 1 gagal");
 });
 
 describe("whether a draft's changes are out of view", () => {

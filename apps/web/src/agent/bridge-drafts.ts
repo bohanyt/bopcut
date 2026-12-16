@@ -1,7 +1,7 @@
 // Agent drafts: reads `draft.json`, loads its assets, applies it as one Undo step and reports the result.
 import { getDraftRejectionDescription, localizeErrorDetail } from "@/i18n/error-details";
 import { getBrowserTranslator } from "@/i18n/browser";
-import { appliedSummary, changedOutOfView } from "./applied-summary";
+import { appliedSummary, changedOutOfView, unchangedSummary } from "./applied-summary";
 import { showAppliedDraft } from "./applied-draft";
 import { draftHistory, snapshotHistory } from "./history";
 import { markAnswered, wasAnswered } from "./answered";
@@ -19,6 +19,8 @@ import { fillLuts } from "./lut-prep";
 import { screenColorOf } from "@/effects/green-screen/clip-picture";
 import { isAgentPage } from "./editing-client";
 import { shotsForDraft, type ShotPlan } from "./split-shots-prep";
+import { addedMedia, lineUpsForDraft } from "./line-up-prep";
+import { requestLineUp } from "@/multicam/line-up-request";
 import { readSceneSignal } from "@/timeline/scene-cut-frames";
 import { EditorCore } from "@/core";
 import { storageService } from "@/services/storage/service";
@@ -640,6 +642,13 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 		await waitWithAbort(waitAtMost(loadFonts({ families: [...textFamilies] }), FONT_WAIT_MS), importSession.signal).catch(() => {});
 	}
 	if (switched()) return stopSwitched();
+	// The recordings of each line-up op, compared once the draft's own imports are stored.
+	const lineUps = failures.some(Boolean) ? new Map() : await lineUpsForDraft({
+		ops, scenes: editor.scenes.getScenes(), rootSceneId: rootBefore, added: addedMedia(ops, (element) => media.get(element)?.id),
+		hasSound: (id) => editor.media.getAssets().find((asset) => asset.id === id)?.hasAudio !== false,
+		compare: (ids) => requestLineUp({ projectId, media: ids, signal: importSession.signal }),
+	});
+	if (switched()) return stopSwitched();
 	// Media whose files have banned spans (asset facts), read once the draft's own imports are stored.
 	const bannedMedia = await loadBannedMedia(projectId);
 	/** The scene the draft edits, once nothing is being dragged; "stopped" when the draft can no longer apply (reported). */
@@ -719,6 +728,7 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 		bannedOf: bannedMedia ? (id) => bannedMedia[id] : undefined,
 		followOf: (op) => follows.get(op),
 		shotsOf: (op) => shots.get(op),
+		lineUpOf: (op) => lineUps.get(op),
 	});
 	// The open scene stays open unless the draft removed the compound being edited: then the root opens.
 	// A draft for another Mix than the open one leaves the editor where it is.
@@ -787,7 +797,8 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 		return;
 	}
 	if (!changedSceneIds.length) await dropKept();
-	const versionBefore = kept && changedSceneIds.length ? { versionBefore: kept.version.id } : {};
+	// `timelineChanged: false`: there is no Undo step either.
+	const versionBefore = !changedSceneIds.length ? { timelineChanged: false } : kept ? { versionBefore: kept.version.id } : {};
 	// Tracks and words the draft set (already stored) are the media's in the editor from now on.
 	for (const [id, { track, tracks }] of chosenTracks) editor.media.setMediaAudioTrack({ id, track, tracks });
 	for (const [i, op] of ops.entries()) {
@@ -831,7 +842,7 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	const failed = outcome.results.filter((r) => !r?.ok).length;
 	// Changes that are not on the open timeline (another Mix, or the Mix around an open compound clip): the toast names where they went.
 	const elsewhere = changedOutOfView({ scenes: outcome.scenes, openSceneId: openAfter, changedSceneIds });
-	const description = appliedSummary({
+	const description = !changedSceneIds.length ? unchangedSummary(failed, getBrowserTranslator()) : appliedSummary({
 		count: outcome.results.length - failed, failed, selected: selection.length > 0, scene: elsewhere ? root.name : null,
 	}, getBrowserTranslator());
 	const saveError = saved ? null : (ownSession.lastError ?? (!editor.save.isRunning() ? "saving is off" : ownSession.isLoading() ? "the project is still loading" : editor.save.getCurrent() === ownSession ? "save did not finish" : "save did not finish; it is retried in the background"));

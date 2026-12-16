@@ -1,0 +1,67 @@
+// The line-up op: recordings of the same moment are moved to where their sound matches, as Line up by sound
+// in the editor does. Their sound is compared before the draft runs (line-up-prep).
+import type { DraftContext, OpOf } from "./context";
+import { type ElementHit, orderedTracks, resolveMatch } from "../scene-graph";
+import { assertNotStale } from "../stale";
+import { placesNextTo } from "@/multicam/line-up-answer";
+import { chooseLineUp, type LineUpRow, placeLinedUp } from "@/multicam/line-up-clips";
+import type { TimelineElement } from "@/timeline";
+import { generateUUID } from "@/utils/id";
+
+const FIELDS = new Set(["op", "match", "move", "onConflict", "take", "force"]);
+const round3 = (value: number) => Math.round(value * 1000) / 1000 + 0;
+
+export function lineUpOp(ctx: DraftContext, op: OpOf<"line-up">, result: any): void {
+	const { fps, rootSceneId, base, now, touched, editTracks, sceneOf, addresses } = ctx;
+	for (const key of Object.keys(op)) if (!FIELDS.has(key)) throw new Error(`line-up: unknown field ${key}`);
+	if (!Array.isArray(op.match) || op.match.length < 2) throw new Error("line-up needs match:[...] with two or more clips");
+	if (op.move !== undefined && typeof op.move !== "boolean") throw new Error("line-up: move must be true or false");
+	// A locked clip can be the one that stays, so it is not refused here.
+	const hits = op.match.map((match): ElementHit => {
+		const found = resolveMatch(ctx.list, rootSceneId, match);
+		if ("error" in found) throw new Error(found.error);
+		return found.hit;
+	});
+	const [{ sceneId }] = hits;
+	if (hits.some((hit) => hit.sceneId !== sceneId)) throw new Error("line-up: all clips must be in the same scene");
+	const answer = ctx.lineUpOf?.(op);
+	if (typeof answer === "string") throw new Error(`line-up: ${answer}`);
+	const { tracks } = sceneOf(sceneId);
+	const elements = new Map(orderedTracks(tracks).flatMap((track): TimelineElement[] => track.elements).map((element) => [element.id, element] as const));
+	const compared = new Set(answer?.map(({ id }) => id));
+	const choice = chooseLineUp({ tracks, refs: hits.map(({ track, element }) => ({ trackId: track.id, elementId: element.id })), fps, hasSound: (id) => compared.has(id) });
+	const nameOf = (clips: readonly { elementId: string }[]) => {
+		const named = clips.map(({ elementId }) => elements.get(elementId)).find((element) => element?.agentId);
+		return named ? { agentId: named.agentId } : { id: clips[0].elementId };
+	};
+	const rowOf = ({ clips, by, why, trimmed, drift, agreement }: Omit<LineUpRow, "why"> & { why?: string }) => ({
+		...nameOf(clips), by: round3(by), ...(why && { why }), ...(trimmed && { trimmed }), ...(drift !== undefined && { drift: round3(drift) }), ...(agreement !== undefined && { confidence: agreement }),
+	});
+	if (!choice.anchor) {
+		const why = choice.left.map(({ clips, why }) => `${Object.values(nameOf(clips.map(({ clip }) => ({ elementId: clip.id }))))[0]}: ${why}`);
+		throw new Error(`line-up needs two recordings with sound that can be compared${why.length ? ` (${why.join(", ")})` : ""}`);
+	}
+	// Where the person put a clip stays, unless the op takes it back.
+	const start = (element: TimelineElement) => [...(element.humanFields ?? []), ...ctx.changedByPerson({ sceneId, element })].includes("start");
+	const theirs = ctx.keep && !op.take?.includes("start") ? choice.others.filter(({ clips }) => clips.some(({ clip }) => clip.agentId && start(clip))) : [];
+	const lined = placeLinedUp({
+		tracks, choice: { ...choice, anchor: choice.anchor, others: choice.others.filter((one) => !theirs.includes(one)) },
+		places: placesNextTo(answer ?? [], choice.anchor.mediaId), fps, newId: generateUUID,
+	});
+	result.stays = Object.values(nameOf(lined.anchor.clips))[0];
+	result.clips = [...lined.rows.map(rowOf), ...theirs.map(({ mediaId, name, clips }) => rowOf({ mediaId, name, clips: clips.map(({ clip, track }) => ({ trackId: track.id, elementId: clip.id })), by: 0, why: "kept" }))];
+	if (op.move === false || lined.moved === 0) return;
+	const refs = lined.rows.filter(({ by }) => by !== 0).flatMap(({ clips }) => clips.map(({ elementId }) => ({ sceneId, elementId })));
+	for (const { elementId } of refs) {
+		const element = elements.get(elementId)!;
+		if (!ctx.keep || !element.agentId) assertNotStale({ base, now, sceneId, element, fields: ["start", "duration", "trimStart"], scenes: ctx.list });
+		else if (op.take?.includes("start")) ctx.release(elementId, ["start"]);
+	}
+	editTracks(sceneId, (draft) => {
+		draft.overlay = lined.tracks.overlay;
+		draft.main = lined.tracks.main;
+		draft.audio = lined.tracks.audio;
+	}, { noRipple: true });
+	touched.push(...refs);
+	addresses(result, "elements", refs);
+}

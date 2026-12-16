@@ -87,6 +87,8 @@ const messageKeys = new Map<string, StaticMessageKey>([
 	["The editor's server does not answer", "storage.serverAway"],
 	["This project is being deleted", "projects.deleting"],
 	["the project is still loading", "projects.stillLoading"],
+	// Line up by sound (multicam/line-up-server).
+	["The sound comparison did not answer.", "lineUp.noAnswer"],
 	["saving is off", "storage.saveOff"],
 	["save did not finish", "storage.saveIncomplete"],
 	["save did not finish; it is retried in the background", "storage.saveRetryBackground"],
@@ -192,6 +194,8 @@ export function localizeErrorDetail(detail: string, t: ReturnType<typeof createT
 	if ((match = /^Could not download the link: (.+)$/i.exec(detail))) {
 		return t("retrieval.downloadFailed", { detail: localizeErrorDetail(match[1], t) });
 	}
+	if ((match = /^The file of ([\s\S]+) is not stored with the project\.$/.exec(detail))) return t("lineUp.notStored", { name: match[1] });
+	if ((match = /^ffmpeg could not read the sound: ([\s\S]+)$/.exec(detail))) return t("lineUp.unreadable", { detail: match[1] });
 	if ((match = /^Project with id (.+) not found$/.exec(detail))) {
 		return t("projects.idNotFound", { id: match[1] });
 	}

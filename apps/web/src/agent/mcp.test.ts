@@ -208,6 +208,13 @@ test("with the project open, submit_draft returns the editor's result, and a ref
 	expect((await call("get_draft_result", { projectId: "demo", rev: draft.rev })).structuredContent).toMatchObject({ answered: true, applied: true });
 
 	options = { waitMs: 5000, editorOpen: async () => {
+		draft = await editorAnswers({ applied: true, saved: true, timelineChanged: false, results: [{ op: "line-up", ok: true }] });
+		return true;
+	} };
+	expect((await call("submit_draft", { projectId: "demo", ops: [{ op: "line-up", match: [{ agentId: "a" }, { agentId: "b" }], move: false }] })).structuredContent)
+		.toMatchObject({ applied: true, message: `Draft ${draft.rev} is done; it changed nothing on the timeline, so there is no Undo step.` });
+
+	options = { waitMs: 5000, editorOpen: async () => {
 		await editorAnswers({ applied: false, stale: true, error: "every op was stale; nothing was applied (re-read the snapshot and resend)" });
 		return true;
 	} };

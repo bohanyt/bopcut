@@ -48,6 +48,8 @@ import { TRANSITION_TYPES, type TransitionType, transitionOp } from "./draft-ops
 import { splitLayoutOp } from "./draft-ops/split-layout";
 import { faceFollowOp } from "./draft-ops/face-follow";
 import { splitShotsOp } from "./draft-ops/split-shots";
+import { lineUpOp } from "./draft-ops/line-up";
+import type { LinedRecording } from "@/multicam/line-up-answer";
 import { fineTrimOp, type FineTrimOp } from "./draft-ops/fine-trim";
 import type { ShotPlan } from "./split-shots-prep";
 import type { FollowPlan } from "@/reframe/follow-trace";
@@ -138,6 +140,11 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[]; force?: bo
 	 * The frames are read before the draft runs: by the editor, or by the server with ffmpeg.
 	 */
 	| { op: "split-shots"; match: AgentMatch; sensitivity?: number; shortest?: number; skip?: number[] }
+	/**
+	 * Moves recordings of the same moment to where their sound matches; `move: false` only says where that is.
+	 * The server compares the sound before the draft runs.
+	 */
+	| { op: "line-up"; match: AgentMatch[]; move?: boolean }
 	/** Moves the cut at a clip, the recording inside it, or the clip between its neighbours; the timeline stays as long (see draft-ops/fine-trim). */
 	| FineTrimOp
 	/** In and out animation presets on the matched clip (see agent/animate). */
@@ -287,12 +294,14 @@ function keepUntouchedElements(before: SceneTracks, tracks: SceneTracks): void {
 	}
 }
 
-export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, fps, ripple, atomic = false, results: initial = [], base, wordsOf, onConflict, sizeOf, isModel = () => false, groundUnder, bannedOf, followOf, shotsOf }: {
+export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, fps, ripple, atomic = false, results: initial = [], base, wordsOf, onConflict, sizeOf, isModel = () => false, groundUnder, bannedOf, followOf, shotsOf, lineUpOf }: {
 	scenes: TScene[]; rootSceneId: string; ops: DraftOp[]; mediaFor: (e: AgentElement) => LoadedMedia | undefined;
 	/** What following the face of each `face-follow` op found (the editor reads the frames first), or why it could not. */
 	followOf?: (op: DraftOp) => FollowPlan | string | undefined;
 	/** Where each `split-shots` op's clip changes shot (the editor reads the frames first), or why it could not be found. */
 	shotsOf?: (op: DraftOp) => ShotPlan | string | undefined;
+	/** How the recordings of each `line-up` op line up (the server compares their sound first), or why it could not be found. */
+	lineUpOf?: (op: DraftOp) => LinedRecording[] | string | undefined;
 	/** The picture size of a project media file, if known. */
 	sizeOf?: (mediaId: string) => { width: number; height: number } | undefined;
 	/** Whether a project media file is a 3D model. */
@@ -549,7 +558,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 	let operation: { keep: boolean; hit?: ElementHit; fixedStartId?: string; releases: { id: string; fields: ReadonlySet<string> }[] };
 	// What the op handlers in draft-ops read and change.
 	const ctx: DraftContext = {
-		rootSceneId, canvas, fps, ripple, base, now, mediaFor, sizeOf, isModel, groundUnder, followOf, shotsOf, touched, pieces, finish, draftWords,
+		rootSceneId, canvas, fps, ripple, base, now, mediaFor, sizeOf, isModel, groundUnder, followOf, shotsOf, lineUpOf, touched, pieces, finish, draftWords,
 		get list() { return list; },
 		set list(next) { list = next; },
 		get keep() { return operation.keep; },
@@ -809,6 +818,8 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				return faceFollowOp(ctx, op, result);
 			case "split-shots":
 				return splitShotsOp(ctx, op, result);
+			case "line-up":
+				return lineUpOp(ctx, op, result);
 			case "roll":
 			case "slip":
 			case "slide":

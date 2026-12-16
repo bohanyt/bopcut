@@ -192,7 +192,9 @@ async function draftStatus({ rev, projectId, waitMs, replaced }: { rev: string; 
 function answered(rev: string, projectId: string, result: Record<string, unknown>, extra: Args): Outcome {
 	const applied = result.applied === true;
 	const saved = result.saved === true;
-	const message = applied && result.appliedOn === "server"
+	const message = applied && result.timelineChanged === false
+		? `Draft ${rev} is done; it changed nothing on the timeline, so there is no Undo step.`
+		: applied && result.appliedOn === "server"
 		? `Draft ${rev} applied by the server (no editor tab had the project open) and saved; a new snapshot is in get_status.`
 		: applied
 		? `Draft ${rev} applied as one Undo step${saved ? " and was saved" : `; the project is not saved yet${result.saveError ? `: ${String(result.saveError)}` : ""}`}.`
