@@ -78,6 +78,9 @@ describe("roll, slip and slide in a draft", () => {
 			const out = run(locked, [{ op: kind, match: B, toWord: "halo", of: { agentId: "voice" } }]);
 			expect([kind, out.results[0].ok, spans(out.scenes).B[0]]).toEqual([kind, true, 2.5]);
 		}
+		// It says only the words it plays.
+		const short = scenes({}, [{ ...voice, duration: T(2.2), trimEnd: T(3.8) }]);
+		expect(errorOf(short, { op: "slide", match: B, toWord: "halo", of: { agentId: "voice" } })).toBe('slide: no "halo" in the clip\'s words (voice)');
 	});
 
 	test("the separated sound goes along unless sound is false", () => {
@@ -134,9 +137,26 @@ describe("roll, slip and slide in a draft", () => {
 		expect(errorOf(moved, { op: "roll", match: B, by: 0.5 }, { base })).toContain("trimStart");
 		// A clip the edit leaves alone does not count.
 		expect(run(moved, [{ op: "roll", match: B, edge: "end", by: 0.5 }], { base }).results[0]).toMatchObject({ ok: true });
-		const byHand = scenes({ A: { humanFields: ["duration"] } as Partial<VideoElement> });
-		const kept = run(byHand, [{ op: "roll", match: B, by: 0.5 }], { onConflict: "keep" });
-		expect(kept.results[0]).toMatchObject({ ok: false, kept: ["duration"] });
-		expect(run(byHand, [{ op: "roll", match: B, by: 0.5, take: ["duration"] }], { onConflict: "keep" }).results[0]).toMatchObject({ ok: true });
+		// Nor do keyframes on a clip whose footage stays where it is: the one before the cut.
+		const keys = { opacity: { keys: [{ id: "k", time: T(1), value: 0.5, segmentToNext: "linear", tangentMode: "auto" }] } } as never;
+		expect(run(scenes({ A: { animations: keys } }), [{ op: "roll", match: B, by: 0.5 }], { base }).results[0]).toMatchObject({ ok: true });
+		expect(errorOf(scenes({ B: { animations: keys } }), { op: "roll", match: B, by: 0.5 }, { base })).toContain("keyframes");
+	});
+
+	test("under keep, the timing the person set stays theirs until the op takes it", () => {
+		const keep = { onConflict: "keep" } as const;
+		const byHand = scenes({ A: { humanFields: ["duration", "params.opacity"] } as Partial<VideoElement> });
+		expect(run(byHand, [{ op: "roll", match: B, by: 0.5 }], keep).results[0]).toMatchObject({ ok: false, kept: ["duration"] });
+		const taken = run(byHand, [{ op: "roll", match: B, by: 0.5, take: ["duration"] }, { op: "roll", match: B, by: 0.1 }], keep);
+		expect(taken.results.map(({ ok }) => ok)).toEqual([true, true]);
+		expect(taken.scenes[0].tracks.main.elements[0].humanFields).toEqual(["params.opacity"]);
+		// Changed since the snapshot counts as set by hand, and a field the edit leaves alone does not.
+		const base = fieldsMapOf(scenes());
+		const shorter = scenes({ A: { duration: T(1.9), trimEnd: T(5.1) }, B: { startTime: T(1.9), duration: T(2.1), trimStart: T(2.9) } });
+		expect(run(shorter, [{ op: "roll", match: B, by: 0.5 }], { ...keep, base }).results[0]).toMatchObject({ ok: false, kept: ["duration", "start", "trimStart"] });
+		const both = run(shorter, [{ op: "roll", match: B, by: 0.5, take: ["start", "duration", "trimStart"] }, { op: "roll", match: B, by: -0.1 }], { ...keep, base });
+		expect(both.results.map(({ ok }) => ok)).toEqual([true, true]);
+		const slipped = scenes({ A: { trimStart: T(2), trimEnd: T(6) } });
+		expect(run(slipped, [{ op: "roll", match: B, by: 0.5 }], { ...keep, base }).results[0]).toMatchObject({ ok: true });
 	});
 });

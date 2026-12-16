@@ -297,7 +297,13 @@ export function framesToWord({ trim, of, words, word, at, fps }: {
 	const frameTicks = frameTicksOf(fps);
 	const speed = clipSpeed(of);
 	const now = at === "starts" || trim.kind === "roll" ? clip.startTime : endOf(clip);
-	const same = words.filter((candidate) => sameWord(candidate.text, text)).map((candidate) => {
+	// A clip that stays as it is has only the words it plays.
+	const [from, until] = trim.elementIds.has(of.id) ? [-Infinity, Infinity] : [of.trimStart, clipSourceEnd(of)];
+	const played = words.filter((candidate) => {
+		const moment = (at === "starts" ? candidate.start : candidate.end) * TICKS_PER_SECOND;
+		return moment >= from - 1 && moment <= until + 1;
+	});
+	const same = played.filter((candidate) => sameWord(candidate.text, text)).map((candidate) => {
 		const moment = of.startTime + speed.clipAt((at === "starts" ? candidate.start : candidate.end) * TICKS_PER_SECOND - of.trimStart);
 		const steps = (moment - now) / frameTicks;
 		return { word: candidate, frames: (at === "starts" ? Math.floor(steps + 1e-6) : Math.ceil(steps - 1e-6)) + 0 };

@@ -6,6 +6,7 @@ import { assertNotStale } from "../stale";
 import { clipSpeed } from "@/retime/curve";
 import type { TimelineElement } from "@/timeline";
 import { type FineTrim, type FineTrimKind, type FineTrimLimit, framesToWord, startFineTrim } from "@/timeline/fine-trim";
+import { withHumanFields } from "@/timeline/human-fields";
 import { lockedClipError } from "@/timeline/lock";
 import { isTransitionPart } from "@/timeline/transition-link";
 import type { WordRef } from "@/timeline/word-cuts";
@@ -71,21 +72,39 @@ export function fineTrimOp(ctx: DraftContext, op: OpOf<FineTrimKind>, result: an
 	};
 	if (edited.frames === 0) throw new Error(`${kind}: it cannot move ${frames < 0 ? "earlier" : "later"}: ${why(edited.limit)}`);
 	const ids = [...trim.elementIds];
+	const changedBy = new Map(orderedTracks(edited.tracks).flatMap((track): TimelineElement[] => track.elements).map((element) => [element.id, element] as const));
+	/** Timing the person set that the op takes back, per clip, and what it does not (with whose it is). */
+	const taken = new Map<string, string[]>();
+	const left: [field: string, clip: string][] = [];
 	for (const id of ids) {
 		const element = elementOf(id);
-		if (!element) continue;
-		// Its keyframes move with its recording: what the person changed in either since basedOn stays.
-		assertNotStale({ base, now, sceneId: hit.sceneId, element, fields: [...TIMING, "keyframes"], scenes: ctx.list });
-		const theirs = ctx.keep && element.agentId ? (element.humanFields ?? []).filter((field) => TIMING.includes(field) && !op.take?.includes(field)) : [];
-		if (theirs.length) {
-			result.kept = theirs;
-			throw new Error(`${kind}: the person set the timing of ${name(element)} (${theirs.join(", ")}); take it, or leave the cut as it is`);
-		}
+		const after = changedBy.get(id);
+		if (!element || !after) continue;
+		// Keyframes stay on their footage: they move where the recording does.
+		const keys = after.trimStart !== element.trimStart ? ["keyframes"] : [];
+		const keep = ctx.keep && element.agentId;
+		assertNotStale({ base, now, sceneId: hit.sceneId, element, fields: keep ? keys : [...TIMING, ...keys], scenes: ctx.list });
+		if (!keep) continue;
+		const writes = [after.startTime !== element.startTime && "start", after.duration !== element.duration && "duration", after.trimStart !== element.trimStart && "trimStart"];
+		const theirs = [...new Set([...(element.humanFields ?? []), ...ctx.changedByPerson({ sceneId: hit.sceneId, element })])].filter((field) => writes.includes(field as never));
+		left.push(...theirs.filter((field) => !op.take?.includes(field)).map((field): [string, string] => [field, name(element)]));
+		if (theirs.length) taken.set(id, theirs);
 	}
+	if (left.length) {
+		result.kept = [...new Set(left.map(([field]) => field))].sort();
+		throw new Error(`${kind}: the person set ${left.map(([field, clip]) => `${field} of ${clip}`).join(", ")}; take it, or leave the cut as it is`);
+	}
+	for (const [id, fields] of taken) ctx.release(id, fields);
 	editTracks(hit.sceneId, (draft) => {
 		draft.overlay = edited.tracks.overlay;
 		draft.main = edited.tracks.main;
 		draft.audio = edited.tracks.audio;
+		for (const track of orderedTracks(draft)) {
+			track.elements = (track.elements as TimelineElement[]).map((element) => {
+				const fields = taken.get(element.id);
+				return fields ? withHumanFields(element, (element.humanFields ?? []).filter((field) => !fields.includes(field))) : element;
+			}) as typeof track.elements;
+		}
 	}, { noRipple: true });
 	const seconds = (count: number) => round3(count * frameSeconds);
 	result.by = seconds(edited.frames);
