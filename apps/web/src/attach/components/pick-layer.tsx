@@ -45,6 +45,8 @@ function clipsUnder(editor: EditorCore, viewport: Viewport, event: { clientX: nu
 /** Over the preview while the clip to attach to is picked: a click there or on the timeline picks it, Escape cancels. */
 export function AttachPickLayer() {
 	const waiting = useAttachPick((state) => state.waiting);
+	// Nothing goes on waiting without a preview to pick in (another layout, the editor closed).
+	useEffect(() => stopAttachPick, []);
 	return waiting && <PickLayer waiting={waiting} />;
 }
 
@@ -97,6 +99,11 @@ function PickLayer({ waiting }: { waiting: NonNullable<ReturnType<typeof useAtta
 			}}
 			onPointerMove={(event) => pointAt(under(event) ?? null)}
 			onPointerLeave={() => pointAt(null)}
+			// No menu of the clip under it meanwhile.
+			onContextMenu={(event) => {
+				event.preventDefault();
+				event.stopPropagation();
+			}}
 			onClick={(event) => {
 				event.stopPropagation();
 				const id = under(event);

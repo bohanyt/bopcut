@@ -193,7 +193,7 @@ describe("picking the clip to attach to", () => {
 		expect(pressed).toEqual(["click b"]);
 	});
 
-	test("ends with Escape, with Cancel, and when the clips are gone", async () => {
+	test("ends with Escape, with Cancel, without a preview, and when the clips are gone", async () => {
 		const editor = setup();
 		await showLayer();
 		const start = () => act(async () => startAttachPick(editor, [A]));
@@ -203,6 +203,11 @@ describe("picking the clip to attach to", () => {
 		expect(isOpen()).toBe(false);
 		await start();
 		await press(query("[data-attach-pick] button")!);
+		expect(isOpen()).toBe(false);
+		await start();
+		await act(async () => root?.unmount());
+		expect(useAttachPick.getState().waiting).toBeNull();
+		await showLayer();
 		expect(isOpen()).toBe(false);
 		await start();
 		expect(isOpen()).toBe(true);

@@ -47,7 +47,7 @@ const MAX_TARGETS = 8;
 
 /**
  * The clips to choose from for attaching `ids`, at a moment: the one they are attached to already (also when it
- * is not shown then), the controllers, then what is shown, from the top. `current`: the clip all of them follow.
+ * is not shown then), what is shown, controllers first and each from the top, then the other controllers. `current`: the clip all of them follow.
  */
 export function attachTargets({ tracks, ids, time }: { tracks: SceneTracks; ids: readonly string[]; time: number }): { targets: TimelineElement[]; current?: string } {
 	const clips = elementsById(tracks);
@@ -60,7 +60,7 @@ export function attachTargets({ tracks, ids, time }: { tracks: SceneTracks; ids:
 	const controllers = free.filter(isController);
 	const here = (element: TimelineElement) => shows(element, time);
 	const holder = current === undefined ? undefined : clips.get(current);
-	const targets = [...(holder ? [holder] : []), ...controllers.filter(here), ...controllers.filter((element) => !here(element)), ...free.filter((element) => !isController(element) && here(element))];
+	const targets = [...(holder ? [holder] : []), ...controllers.filter(here), ...free.filter((element) => !isController(element) && here(element)), ...controllers.filter((element) => !here(element))];
 	return { targets: targets.slice(0, MAX_TARGETS), ...(holder && { current }) };
 }
 

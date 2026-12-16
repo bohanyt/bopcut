@@ -36,7 +36,7 @@ test("a text is called by its first line, another clip by its name", () => {
 });
 
 describe("what a clip can be attached to", () => {
-	test("is what shows then, from the top, after the controllers; never itself, what follows it, what is hidden or has no place", () => {
+	test("is what shows then, from the top, controllers first; then the other controllers; never itself, what follows it, what is hidden or has no place", () => {
 		const tracks = stack(
 			rect("chosen", 0, 8), rect("top", 0, 4), on(rect("follower", 0, 8), "chosen"), on(rect("further", 0, 8), "follower"),
 			{ ...rect("hidden", 0, 8), hidden: true }, rect("later", 5, 2), { ...video("part", 0, 2), transitionOf: "top" },
@@ -45,7 +45,7 @@ describe("what a clip can be attached to", () => {
 		tracks.audio = [{ id: "t-a", name: "Audio", type: "audio", muted: false, elements: [audio("song", 0, 8)] }];
 		const main = tracks.main.elements.filter(({ startTime, duration }) => startTime <= t(1) && startTime + duration > t(1)).map(({ id }) => id);
 		const choices = attachTargets({ tracks, ids: ["chosen"], time: t(1) });
-		expect(ids(choices)).toEqual(["ctrl", "late-ctrl", "top", "low", ...main]);
+		expect(ids(choices)).toEqual(["ctrl", "top", "low", ...main, "late-ctrl"]);
 		expect(choices.current).toBeUndefined();
 	});
 

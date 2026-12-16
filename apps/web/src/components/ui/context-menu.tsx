@@ -89,7 +89,7 @@ const ContextMenuSubTrigger = React.forwardRef<
 ContextMenuSubTrigger.displayName = ContextMenuPrimitive.SubTrigger.displayName;
 
 // A phone has room for a whole menu on neither side of a finger: the menu takes the room there is.
-const WITHIN_SCREEN = "max-sm:min-w-0 max-sm:max-w-(--radix-context-menu-content-available-width)";
+const WITHIN_SCREEN = "max-sm:min-w-[min(12rem,var(--radix-context-menu-content-available-width))] max-sm:max-w-(--radix-context-menu-content-available-width)";
 
 const ContextMenuSubContent = React.forwardRef<
 	React.ElementRef<typeof ContextMenuPrimitive.SubContent>,

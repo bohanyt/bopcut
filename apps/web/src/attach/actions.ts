@@ -20,7 +20,7 @@ export function ready(editor: EditorCore, elements: readonly ElementRef[]): Elem
 	return clips.filter(({ elementId }) => !locked.has(elementId));
 }
 
-/** Attaches the clips to another one, as they are seen at the playhead, and says so; false when nothing was attached. */
+/** Attaches the clips to another one, as they are seen at the playhead (or at their start, when none shows there), and says so; false when nothing was attached. */
 export function attachClips(editor: EditorCore, { elements, to }: { elements: readonly ElementRef[]; to: string }): boolean {
 	const t = getBrowserTranslator();
 	const holder = elementsById(editor.scenes.getActiveScene().tracks).get(to);
@@ -49,7 +49,7 @@ export function attachToNewController(editor: EditorCore, elements: readonly Ele
 	if (clips.length > 0) editor.timeline.attachToNewController({ elements: clips });
 }
 
-/** Lets the attached ones of these clips go, each where it is seen at the playhead. */
+/** Lets the attached ones of these clips go, each where it is seen at the playhead (or at their start, when none shows there). */
 export function detachClips(editor: EditorCore, elements: readonly ElementRef[]): void {
 	const byId = elementsById(editor.scenes.getActiveScene().tracks);
 	const clips = ready(editor, elements.filter(({ elementId }) => byId.get(elementId)?.attachedTo));
