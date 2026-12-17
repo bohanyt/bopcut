@@ -89,10 +89,10 @@ function Panel({ paramKeys }: { paramKeys: string[] }) {
 	useEditor((e) => e.scenes.getActiveSceneOrNull());
 	const elements = useEditor((e) => e.selection.getSelectedElements());
 	const [selected] = editor.timeline.getElementsWithTracks({ elements });
-	return selected && <ElementParamsTab element={selected.element} trackId="t-main" paramKeys={paramKeys as never} sectionKey="transform" />;
+	return selected && <ElementParamsTab element={selected.element} trackId={elements[0].trackId} paramKeys={paramKeys as never} sectionKey="transform" />;
 }
 
-async function show(paramKeys: string[]) {
+async function show(paramKeys: string[], clip = { trackId: "t-main", elementId: "bg" }) {
 	EditorCore.reset();
 	const editor = EditorCore.getInstance();
 	editor.save.stop();
@@ -106,7 +106,7 @@ async function show(paramKeys: string[]) {
 		} as never,
 	});
 	editor.scenes.setScenes({ scenes, activeSceneId: "main" });
-	editor.selection.setSelectedElements({ elements: [{ trackId: "t-main", elementId: "bg" }] });
+	editor.selection.setSelectedElements({ elements: [clip] });
 	const { createRoot } = await import("react-dom/client");
 	root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as never);
 	await act(async () => { root?.render(<LocaleProvider initialLocale="en"><Panel paramKeys={paramKeys} /></LocaleProvider>); });
@@ -216,6 +216,27 @@ describe("a video clip's settings", () => {
 		expect(value).toBe(17);
 		// Each press is saved by itself.
 		expect(commits).toBe(4);
+	});
+
+	test("a text's numbers take what is typed to the hundredth (the size to the tenth); their sliders keep coarser stops", async () => {
+		await show(["fontSize", "letterSpacing", "lineHeight"], { trackId: "t-text", elementId: "title" });
+		const saved = () => EditorCore.getInstance().scenes.getActiveScene().tracks.overlay[0].elements[0].params;
+		const inputs = [...dom.document.querySelectorAll("input")] as unknown as HTMLInputElement[];
+		const type = (input: HTMLInputElement, value: string) => act(async () => {
+			input.focus();
+			Object.getOwnPropertyDescriptor(dom.HTMLInputElement.prototype, "value")!.set!.call(input, value);
+			input.dispatchEvent(new dom.Event("input", { bubbles: true }) as never);
+			input.blur();
+		});
+		expect(inputs).toHaveLength(3);
+		for (const [index, value] of ["4.4", "-0.34", "1.08"].entries()) await type(inputs[index], value);
+		expect(saved()).toMatchObject({ fontSize: 4.4, lineHeight: 1.08, letterSpacing: -0.34 });
+		const sliders = [...dom.document.querySelectorAll("[role=slider]")] as unknown as HTMLElement[];
+		for (const slider of sliders) await act(async () => {
+			slider.focus();
+			slider.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }) as never);
+		});
+		expect(saved()).toMatchObject({ fontSize: 4.5, lineHeight: 1.15, letterSpacing: -0.2 });
 	});
 
 	test("arrow keys and Home on a slider save the value, one Undo step per press, and leave the detent", async () => {
