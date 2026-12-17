@@ -113,7 +113,8 @@ const SCALE_PATHS: readonly string[] = ["transform.scaleX", "transform.scaleY"];
  * shows it: every key moves by the difference, or for a scale, scales by the ratio (never below the
  * smallest size, a flip kept), as Properties does for several clips. A scale shown below the smallest size
  * (or at none) gives no true ratio: there its keys move by the difference, still kept above it. A rotation
- * about a shared point moves the position keys by the clip's own move; they are not turned with it.
+ * about a shared point moves the position keys by the clip's own move; they are not turned with it. Without
+ * keys only how far a size wiggles or sways changes, which grows with the size.
  */
 function shiftAllKeys({ animations, propertyPath, from, to }: {
 	animations: ElementAnimations | undefined;
@@ -133,6 +134,7 @@ function shiftAllKeys({ animations, propertyPath, from, to }: {
 		// Scaled to nothing, a key keeps its side (mirrored or not) at the smallest size.
 		map: (value) => floorScale(value * ratio, value),
 		slope: (value, mapped) => value === 0 ? ratio : mapped / value,
+		value: from,
 	});
 }
 
@@ -155,6 +157,7 @@ export function buildTransformGesturePatch<Values extends Record<string, number>
 		if (!hasKeyframesForPath({ animations, propertyPath })) {
 			// The keyframes of a graphic's own setting have a path of their own.
 			params[parseGraphicParamPath({ propertyPath })?.paramKey ?? propertyPath] = value;
+			if (SCALE_PATHS.includes(propertyPath)) animations = shiftAllKeys({ animations, propertyPath, from: from[propertyPath], to: value });
 		} else if (target.isWithinRange) {
 			animations = upsertPathKeyframe({
 				animations,

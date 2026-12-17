@@ -132,6 +132,15 @@ describe("a file", () => {
 		expect((box.animations!.opacity as { keys: { value: number }[] }).keys[0].value).toBe(1);
 	});
 
+	test("what its clips do by themselves is kept, and a rule this bopcut does not know is refused", () => {
+		const rules = [{ kind: "sway", amount: 20, seconds: 3 }, { kind: "wiggle", amount: 4, perSecond: 2, seed: 9, shift: 1200 }, { kind: "spring", past: 0.4, settle: 0.5 }, { kind: "loop", mode: "mirror" }];
+		const given = (rule: unknown) => check(({ box }) => { box.animations = { "transform.positionY": { ...keys([0, 0], [1, 5]) as object, rule } }; });
+		for (const rule of rules) expect((clipList(given(rule).tracks)[1].animations!["transform.positionY"] as { rule?: unknown }).rule).toEqual(rule);
+		expect(() => given({ kind: "sway", amount: 20 })).toThrow("seconds");
+		expect(() => given({ kind: "sway", amount: -1, seconds: 3 })).toThrow("amount");
+		expect(() => given({ kind: "run", code: "x" })).toThrow("not a rule this bopcut knows");
+	});
+
 	test("clips attached to one another keep it, and one attached to itself is refused", () => {
 		const rest = { x: 1, y: 2, z: 0, rotate: 0, rotateX: 0, rotateY: 0, scaleX: 1, scaleY: 1 };
 		const file = save(scene(text("a", "Hi", {}, { attachedTo: { to: ["b"], rest } }), shape("b")));

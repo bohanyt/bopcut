@@ -3,6 +3,7 @@ import { cloneAnimations, hasKeyframesForPath, removeElementKeyframe, resolveAni
 import { getParamChannelLayout, NUMBER_CHANNEL_LAYOUT } from "@/params";
 import { type MediaTime, mediaTime, TICKS_PER_SECOND } from "@/wasm";
 import { isScalarChannel } from "./interpolation";
+import { mapKeyValues } from "./map-key-values";
 import { bakeRule, getRule, isPathAnimated, ruleRefusal, setRule } from "./rule-edits";
 import type { ElementAnimations, PropertyRule, ScalarAnimationKey, ScalarSegmentType } from "./types";
 
@@ -23,6 +24,7 @@ const channelOf = (animations: ElementAnimations | undefined, path = PATH) => {
 const REPEAT: PropertyRule = { kind: "loop", mode: "repeat" };
 const MIRROR: PropertyRule = { kind: "loop", mode: "mirror" };
 const WIGGLE: PropertyRule = { kind: "wiggle", amount: 20, perSecond: 2, seed: 7 };
+const SWAY: PropertyRule = { kind: "sway", amount: 20, seconds: 2 };
 const SPRING: PropertyRule = { kind: "spring", past: 0.4, settle: 0.44 };
 
 describe("a loop", () => {
@@ -90,6 +92,15 @@ describe("a wiggle", () => {
 	});
 });
 
+describe("a sway", () => {
+	test("swings evenly around the value, or around its keyframes", () => {
+		const animations = setRule({ animations: undefined, propertyPath: PATH, rule: SWAY });
+		expect(isPathAnimated({ animations, propertyPath: PATH })).toBe(true);
+		for (const [time, value] of [[0, 500], [0.25, 500 + 20 * Math.SQRT1_2], [0.5, 520], [1, 500], [1.5, 480], [2, 500], [8.5, 520]]) expect(read(animations, time, 500)).toBeCloseTo(value, 9);
+		expect(read(withRule([[0, 0], [2, 100]], SWAY), 0.5)).toBeCloseTo(45, 9);
+	});
+});
+
 describe("a spring", () => {
 	test("goes past the target, swings and rests", () => {
 		const animations = withRule([[0, 0], [0.1, 100]], SPRING);
@@ -121,6 +132,8 @@ describe("a clip with a rule", () => {
 		["mirror", withRule([[0.2, 0], [0.7, 60], [1.3, 100]], MIRROR)],
 		["wiggle", withRule([[0.5, 0], [3, 100]], WIGGLE)],
 		["wiggle alone", { [PATH]: { keys: [], rule: WIGGLE } }],
+		["sway", withRule([[0.5, 0], [3, 100]], SWAY)],
+		["sway alone", { [PATH]: { keys: [], rule: SWAY } }],
 		["spring", withRule([[0.5, 0], [2.4, 100]], { ...SPRING, settle: 1 })],
 	];
 
@@ -150,10 +163,36 @@ describe("a clip with a rule", () => {
 		}
 	});
 
-	test("at another speed its keys go along, and a wiggle stays as fast as it was", () => {
+	test("at another speed its keys go along, and a wiggle or a sway stays as fast as it was", () => {
 		expect(read(scaleAnimationTimes({ animations: withRule([[0, 0], [1, 100]], REPEAT), factor: 0.5 }), 1.75)).toBe(50);
-		const wiggle = setRule({ animations: undefined, propertyPath: PATH, rule: WIGGLE });
-		expect(read(scaleAnimationTimes({ animations: wiggle, factor: 0.5 }), 1.3)).toBe(read(wiggle, 1.3));
+		for (const rule of [WIGGLE, SWAY]) {
+			const alone = setRule({ animations: undefined, propertyPath: PATH, rule });
+			expect(read(scaleAnimationTimes({ animations: alone, factor: 0.5 }), 1.3)).toBe(read(alone, 1.3));
+		}
+	});
+
+	test("made larger, it wiggles and sways as much larger, with keyframes or without", () => {
+		const scaled = (animations: ElementAnimations, value?: number) => mapKeyValues({ animations, propertyPath: PATH, map: (number) => number * 3, slope: (from, to) => to / from, value });
+		for (const rule of [WIGGLE, SWAY]) {
+			expect(getRule({ animations: scaled(withRule([[0, 10], [1, 20]], rule)), propertyPath: PATH })).toEqual({ ...rule, amount: 60 });
+			expect(getRule({ animations: scaled({ [PATH]: { keys: [], rule } }, 2), propertyPath: PATH })).toEqual({ ...rule, amount: 60 });
+		}
+		const spring = withRule([[0, 10], [1, 20]], SPRING);
+		expect(getRule({ animations: scaled(spring), propertyPath: PATH })).toEqual(SPRING);
+	});
+
+	test("mirrored, a sway goes the other way at every moment, also after a cut, and back again", () => {
+		const mirrored = (animations: ElementAnimations) => mapKeyValues({ animations, propertyPath: PATH, map: (number) => -number, slope: () => -1, value: 3 })!;
+		const alone: ElementAnimations = { [PATH]: { keys: [], rule: SWAY } };
+		for (const animations of [alone, withRule([[0, 10], [1, 20]], SWAY), splitAnimationsAtTime({ animations: alone, splitTime: at(1.3) }).rightAnimations!]) {
+			const other = mirrored(animations);
+			for (const time of [0, 0.3, 0.5, 1.2, 4.7]) {
+				expect(read(other, time, -3)).toBeCloseTo(-read(animations, time, 3), 3);
+				expect(read(mirrored(other), time, 3)).toBeCloseTo(read(animations, time, 3), 3);
+			}
+			expect(getRule({ animations: other, propertyPath: PATH })).toMatchObject({ amount: SWAY.amount });
+		}
+		expect(getRule({ animations: mirrored({ [PATH]: { keys: [], rule: WIGGLE } }), propertyPath: PATH })).toEqual(WIGGLE);
 	});
 });
 
@@ -171,6 +210,10 @@ describe("turned into keyframes", () => {
 		["wiggle", { [PATH]: { keys: [], rule: WIGGLE } }, 300],
 		["wiggle on keyframes", eased(withRule([[0.5, 0], [3, 100]], WIGGLE), 0.5), 0],
 		["wiggle on held values", withRule([[0, 0, "step"], [1.25, 50, "step"], [2.5, 100]], WIGGLE), 0],
+		["sway", { [PATH]: { keys: [], rule: SWAY } }, 300],
+		["a sway cut off at the front", splitAnimationsAtTime({ animations: { [PATH]: { keys: [], rule: SWAY } }, splitTime: at(2.3) }).rightAnimations!, 300],
+		["a sway longer than the clip", { [PATH]: { keys: [], rule: { ...SWAY, seconds: 40 } } }, 300],
+		["sway on keyframes", eased(withRule([[0.5, 0], [3, 100]], SWAY), 0.5), 0],
 		["spring", withRule([[0, 0], [0.1, 100], [1, 100], [1.2, 20]], SPRING), 0],
 		["spring on a jump", withRule([[0, 0, "step"], [1, 50, "step"], [2, 100]], SPRING), 0],
 	];
@@ -196,6 +239,16 @@ describe("turned into keyframes", () => {
 		expect(channelOf(bakeRule({ animations: tiny, propertyPath: PATH, value: 0, duration: at(3600) })).keys.length).toBeLessThan(60_000);
 	});
 
+	test("the fastest sway goes on to the end of an hour", () => {
+		const baked = bakeRule({ animations: { [PATH]: { keys: [], rule: { ...SWAY, seconds: 0.1 } } }, propertyPath: PATH, value: 0, duration: at(3600) });
+		expect(channelOf(baked).keys.at(-1)!.time).toBeGreaterThanOrEqual(at(3600));
+	});
+
+	test("a sway is a key at each end of its swing, from before the clip to after it", () => {
+		const baked = bakeRule({ animations: { [PATH]: { keys: [], rule: SWAY } }, propertyPath: PATH, value: 100, duration: at(4) });
+		expect(channelOf(baked).keys.map(({ time, value }) => [time / TICKS_PER_SECOND, value])).toEqual([[-0.5, 80], [0.5, 120], [1.5, 80], [2.5, 120], [3.5, 80], [4.5, 120]]);
+	});
+
 	test("a wiggle is one curve between its random points", () => {
 		const baked = bakeRule({ animations: { [PATH]: { keys: [], rule: WIGGLE } }, propertyPath: PATH, value: 0, duration: at(4) });
 		expect(channelOf(baked).keys.map(({ time }) => time / TICKS_PER_SECOND)).toEqual([0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4]);
@@ -213,6 +266,8 @@ describe("giving a rule", () => {
 		expect(ruleRefusal({ animations: undefined, propertyPath: PATH, rule: REPEAT, value: 0 })).toBe("keys");
 		expect(ruleRefusal({ animations: one, propertyPath: PATH, rule: SPRING, value: 0 })).toBe("keys");
 		expect(ruleRefusal({ animations: one, propertyPath: PATH, rule: WIGGLE, value: 0 })).toBeUndefined();
+		expect(ruleRefusal({ animations: undefined, propertyPath: PATH, rule: SWAY, value: 0 })).toBeUndefined();
+		expect(ruleRefusal({ animations: undefined, propertyPath: "color", rule: SWAY, value: "#ffffff" })).toBe("color");
 		expect(ruleRefusal({ animations: undefined, propertyPath: "color", rule: WIGGLE, value: "#ffffff" })).toBe("color");
 		expect(ruleRefusal({ animations: undefined, propertyPath: "color", rule: REPEAT, value: "#ffffff" })).toBe("keys");
 		expect(ruleRefusal({ animations: undefined, propertyPath: "params.shape", rule: REPEAT, value: "round" })).toBe("choice");

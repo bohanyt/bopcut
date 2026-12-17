@@ -64,15 +64,17 @@ The same `easing` works on the keyframes of `add` elements. An unknown easing fa
 
 **Rules: a property that moves by itself.** `rules:{<path>: rule}` in `add`, `set`, `replace`, compound content and bundles says once what would take many keyframes. The paths are those of keyframes, so also effects, masks, `volume`, a graphic's own settings and `scale`; one path has one rule.
 - `{"kind":"loop", "mode"?:"repeat"|"mirror"}` plays the property's keyframes again and again until the clip ends: `repeat` (default) starts over, `mirror` goes back and forth. It needs at least two keyframes, and also works on colors.
-- `{"kind":"wiggle", "amount":12, "perSecond"?:2, "seed"?}` drifts around the property's value, or around its keyframes when it has any: smoothly, up to `amount` to each side (in the property's own unit: pixels, degrees, dB, 0.05 of a scale of 1) to a new random place `perSecond` times a second (0.1 to 30). The same `seed` (a whole number) always moves the same way; without one, every clip and path gets its own.
+- `{"kind":"sway", "amount":20, "seconds"?:3}` swings evenly around the property's value, or around its keyframes when it has any: up to `amount` to each side (in the property's own unit: pixels, degrees, dB, 0.05 of a scale of 1), one round there and back in `seconds` (0.1 to 600). It starts at the value, and the number grows first. Float a picture with `transform.positionY`, rock it with `transform.rotate`, let it breathe with `scale`.
+- `{"kind":"wiggle", "amount":12, "perSecond"?:2, "seed"?}` drifts around the property's value, or around its keyframes when it has any: smoothly, up to `amount` to each side to a new random place `perSecond` times a second (0.1 to 30). The same `seed` (a whole number) always moves the same way; without one, every clip and path gets its own.
 - `{"kind":"spring", "past"?:0.4, "settle"?:0.45}` goes past each keyframe where the movement stops, swings back and rests. `past` is how far, as a share of the way it came (0 to 2), `settle` how many seconds it takes (0.05 to 10). It needs at least two keyframes.
 
-A picture that floats for a whole scene takes two keyframes, and a hand-held feeling none:
+A picture that floats for a whole scene takes no keyframes, nor does a hand-held feeling, and a light that blinks on and off takes three:
 ```json
 {"op":"set", "match":{"agentId":"logo"},
- "keyframes":[{"path":"transform.positionY", "time":0, "value":-10, "easing":"ease-in-out"}, {"path":"transform.positionY", "time":1.5, "value":10}],
- "rules":{"transform.positionY":{"kind":"loop", "mode":"mirror"}, "transform.rotate":{"kind":"wiggle", "amount":1.5, "perSecond":0.5}}}
+ "keyframes":[{"path":"opacity", "time":0, "value":1, "interpolation":"hold"}, {"path":"opacity", "time":0.5, "value":0.3, "interpolation":"hold"}, {"path":"opacity", "time":1, "value":1}],
+ "rules":{"transform.positionY":{"kind":"sway", "amount":10}, "transform.rotate":{"kind":"wiggle", "amount":1.5, "perSecond":0.5}, "opacity":{"kind":"loop"}}}
 ```
+- **Within the property's range.** What a rule adds stops at the property's limits: opacity at 0 and 1, an effect's setting at its smallest and largest, and a size never turns over. So a wiggle on an opacity of 1 only goes down.
 - **With keyframes.** `keyframes` of the same op come first. The keys stay as they are and can still be changed. `keyframesMode: "replace"` removes the rules too, so give those that should stay again.
 - **`null`** takes a rule off, and the keys play as before. **`"keyframes"`** turns it into ordinary keyframes that play the same up to the clip's end, for when single ones need changing.
 - **Cuts and copies** keep the rule: after a split, both parts go on as if there were no cut.

@@ -81,7 +81,7 @@ export type AgentElement = {
 	params?: ParamValues; size?: [number, number];
 	caption?: AgentCaption;
 	keyframes?: AgentKeyframe[];
-	/** What its properties do by themselves, by path: loop, wiggle or spring (see agent/rules). */
+	/** What its properties do by themselves, by path: loop, sway, wiggle or spring (see agent/rules). */
 	rules?: AgentRules;
 	/** In and out animation presets (see agent/animate). */
 	animate?: import("./animate").AgentAnimate;

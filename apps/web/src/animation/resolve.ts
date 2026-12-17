@@ -5,6 +5,7 @@ import type {
 import { formatLinearRgba, parseColorToLinearRgba } from "@/params";
 import type { ParamValue } from "@/params";
 import { isCompositeChannelData, isLeafChannelData } from "./channel-data";
+import { limitsOf, type ValueLimits } from "./limits";
 import {
 	getChannelValueAtTime,
 	isScalarChannel,
@@ -41,6 +42,7 @@ export function resolveAnimationPathValueAtTime({
 	propertyPath: AnimationPath;
 	localTime: number;
 	fallbackValue: number;
+	limits?: ValueLimits;
 }): number;
 export function resolveAnimationPathValueAtTime({
 	animations,
@@ -74,17 +76,21 @@ export function resolveAnimationPathValueAtTime({
 	propertyPath: AnimationPath;
 	localTime: number;
 	fallbackValue: ParamValue;
+	limits?: ValueLimits;
 }): ParamValue;
 export function resolveAnimationPathValueAtTime({
 	animations,
 	propertyPath,
 	localTime,
 	fallbackValue,
+	limits = limitsOf(propertyPath),
 }: {
 	animations: ElementAnimations | undefined;
 	propertyPath: AnimationPath;
 	localTime: number;
 	fallbackValue: ParamValue;
+	/** How far the property goes, for what a rule adds to it: those of the clip's own setting, if it is one. */
+	limits?: ValueLimits;
 }): ParamValue {
 	const data = animations?.[propertyPath];
 	if (!data) {
@@ -96,6 +102,7 @@ export function resolveAnimationPathValueAtTime({
 				channel: isScalarChannel(data) ? data : undefined,
 				time: localTime,
 				fallbackValue,
+				limits,
 			});
 		}
 		if (typeof fallbackValue === "string" || typeof fallbackValue === "boolean") {

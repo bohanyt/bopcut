@@ -1,6 +1,7 @@
-// What a property of a clip does by itself (a loop, a wiggle, a spring), in a draft: `rules` on an element
+// What a property of a clip does by itself (a loop, a sway, a wiggle, a spring), in a draft: `rules` on an element
 // or a `set`, by the path its keyframes have. The snapshot lists them the same way.
 import { bakeRule, getRule, ruleRefusal, setRule } from "@/animation/rule-edits";
+import { standsAlone } from "@/animation/rules";
 import type { ElementAnimations, PropertyRule } from "@/animation/types";
 import { getGraphicDefinition } from "@/graphics";
 import { type SceneTracks, type TimelineElement, type TScene, updateElementInSceneTracks } from "@/timeline";
@@ -9,7 +10,7 @@ import { agentEffectPath } from "./effects";
 import { agentMaskPath } from "./masks";
 import { orderedTracks } from "./scene-graph";
 
-type Given<T> = T extends PropertyRule ? Pick<T, "kind"> & Partial<Omit<T, "kind">> : never;
+type Given<T> = T extends PropertyRule ? Pick<T, "kind"> & Partial<Omit<T, "kind" | "shift">> : never;
 /** `null` takes the rule off; `"keyframes"` writes what it does as keyframes, which play the same. */
 export type AgentRules = Record<string, Given<PropertyRule> | "keyframes" | null>;
 export type PendingRules = { sceneId: string; elementId: string; rules: AgentRules; label: string };
@@ -18,6 +19,7 @@ type Setting = { start: number; min: number; max: number; whole?: boolean };
 /** Each rule's numbers: what they start from, and how far they go. `amount` has no start, as its unit is the property's. */
 const SETTINGS: { [Kind in PropertyRule["kind"]]: Record<string, Setting | undefined> } = {
 	loop: {},
+	sway: { amount: undefined, seconds: { start: 3, min: 0.1, max: 600 } },
 	wiggle: { amount: undefined, perSecond: { start: 2, min: 0.1, max: 30 }, seed: { start: 1, min: 0, max: 1e9, whole: true } },
 	spring: { past: { start: 0.4, min: 0, max: 2 }, settle: { start: 0.45, min: 0.05, max: 10 } },
 };
@@ -51,9 +53,12 @@ function checkedRule(given: unknown, seed: number): PropertyRule {
 
 /** A clip's rules as a draft takes them, for the snapshot; nothing for a clip without. */
 export function rulesOf({ animations }: TimelineElement): { rules?: AgentRules } {
-	const rules = Object.keys(animations ?? {}).flatMap((propertyPath): [string, PropertyRule][] => {
+	const rules = Object.keys(animations ?? {}).flatMap((propertyPath): [string, Given<PropertyRule>][] => {
 		const rule = getRule({ animations, propertyPath });
-		return rule ? [[propertyPath, rule.kind === "wiggle" ? { kind: rule.kind, amount: rule.amount, perSecond: rule.perSecond, seed: rule.seed } : rule]] : [];
+		if (!rule) return [];
+		// Where a cut left it is the editor's own business.
+		const { shift: _, ...shown } = { shift: undefined, ...rule };
+		return [[propertyPath, shown]];
 	});
 	return rules.length > 0 ? { rules: Object.fromEntries(rules) } : {};
 }
@@ -84,7 +89,7 @@ export function applyAgentRules<T extends TimelineElement>(element: T, rules: un
 			if (!target || value === null || value === undefined) throw failed(`cannot animate it on a ${element.type} clip`);
 			if (given === "keyframes") {
 				if (!getRule({ animations, propertyPath })) throw failed("it has no rule to turn into keyframes");
-				animations = bakeRule({ animations, propertyPath, value, duration: element.duration });
+				animations = bakeRule({ animations, propertyPath, value, limits: target.limits, duration: element.duration });
 				continue;
 			}
 			if (given === null) {
@@ -101,7 +106,8 @@ export function applyAgentRules<T extends TimelineElement>(element: T, rules: un
 			const refusal = ruleRefusal({ animations, propertyPath, rule, value });
 			if (refusal) throw failed(`a ${rule.kind} ${REFUSALS[refusal]}`);
 			// The same movement, stronger or faster: it goes on from where a cut left it.
-			if (rule.kind === "wiggle" && before?.kind === "wiggle" && before.shift !== undefined && before.seed === rule.seed) rule = { ...rule, shift: before.shift };
+			const same = rule.kind === "wiggle" ? before?.kind === "wiggle" && before.seed === rule.seed : before?.kind === rule.kind;
+			if (standsAlone(rule) && standsAlone(before) && same && before.shift !== undefined) rule = { ...rule, shift: before.shift };
 			animations = setRule({ animations, propertyPath, rule });
 		}
 	}

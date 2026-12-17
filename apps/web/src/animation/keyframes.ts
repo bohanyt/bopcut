@@ -37,6 +37,7 @@ import {
 	normalizeDiscreteChannel,
 	normalizeScalarChannel,
 } from "./interpolation";
+import { standsAlone } from "./rules";
 import {
 	type MediaTime,
 	mediaTime,
@@ -1433,8 +1434,8 @@ function mapChannelTimes({
 }: { channel: ScalarAnimationChannel } & TimeMap): ScalarAnimationChannel {
 	return normalizeScalarChannel({ channel: {
 		...channel,
-		// A wiggle runs from the clip's start: where that goes, it is as far along as it was there.
-		...(rule && { rule: rule.kind === "wiggle" ? { ...rule, shift: (rule.shift ?? 0) - mapTime(ZERO_MEDIA_TIME) } : rule }),
+		// A wiggle or a sway runs from the clip's start: where that goes, it is as far along as it was there.
+		...(rule && { rule: standsAlone(rule) ? { ...rule, shift: (rule.shift ?? 0) - mapTime(ZERO_MEDIA_TIME) } : rule }),
 		keys: channel.keys.map((key) => ({
 			...key,
 			time: mapTime(key.time),

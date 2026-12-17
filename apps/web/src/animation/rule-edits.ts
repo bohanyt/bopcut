@@ -6,6 +6,7 @@ import { generateUUID } from "@/utils/id";
 import { getChannelEntriesFromData } from "./channel-data";
 import { channelActs, isScalarChannel, normalizeScalarChannel } from "./interpolation";
 import { setBindingComponentChannel } from "./keyframes";
+import { limitsOf, type ValueLimits } from "./limits";
 import { jumpsBack, ruleAsKeys } from "./rule-keys";
 import { loopedTime, standsAlone } from "./rules";
 
@@ -44,16 +45,16 @@ export function setRule({ animations, propertyPath, rule }: Of & { rule: Propert
 
 /**
  * The animations with the property's rule as keyframes that play the same, from the clip's start to its end
- * (`duration`, ticks). `value`: the property's own value.
+ * (`duration`, ticks). `value`: the property's own value, and `limits` how far it goes.
  */
-export function bakeRule({ animations, propertyPath, value, duration, idPrefix }: Of & { value: ParamValue; duration: number; idPrefix?: string }): ElementAnimations | undefined {
+export function bakeRule({ animations, propertyPath, value, limits = limitsOf(propertyPath), duration, idPrefix }: Of & { value: ParamValue; limits?: ValueLimits; duration: number; idPrefix?: string }): ElementAnimations | undefined {
 	const channels = scalarChannels({ animations, propertyPath });
 	if (!channels[0]?.[1].rule) return animations;
 	const ids: string[] = [];
 	const idOf = (index: number) => (ids[index] ??= idPrefix ? `${idPrefix}:${propertyPath}:${index}` : generateUUID());
 	const jumps = channels.some(([, channel]) => jumpsBack(normalizeScalarChannel({ channel })));
 	return channels.reduce<ElementAnimations | undefined>((next, [componentKey, channel]) => setBindingComponentChannel({
-		animations: next, propertyPath, componentKey, channel: ruleAsKeys({ channel, value: typeof value === "number" ? value : 0, duration, jumps, idOf }),
+		animations: next, propertyPath, componentKey, channel: ruleAsKeys({ channel, value: typeof value === "number" ? value : 0, limits, duration, jumps, idOf }),
 	}), animations);
 }
 
@@ -69,7 +70,7 @@ export function bakeRules({ animations, paths = Object.keys(animations ?? {}), v
 const resting = new WeakMap<ElementAnimations, ElementAnimations>();
 
 /**
- * What the person set: the values without what a wiggle or a spring adds, so that a field or a drag changes
+ * What the person set: the values without what a rule adds, so that a field or a drag changes
  * those and not the value of one moment. A loop stays, as it shows the keys themselves.
  */
 export function atRest(animations: ElementAnimations | undefined): ElementAnimations | undefined {

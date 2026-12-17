@@ -11,7 +11,8 @@ import { PRESET_PARAM, presetLayerAt, readPresetSettings } from "@/animation/pre
 import type { SceneTracks, TimelineElement, TimelineTrack } from "@/timeline";
 import { buildGraphicElement, isVisualElement } from "@/timeline/element-utils";
 import { clipBeforeCut, footageAfterEnd, transitionPartType } from "@/timeline/transition-link";
-import { buildEffectParamPath, effectsAt } from "@/animation/effect-param-channel";
+import { buildEffectParamPath } from "@/animation/effect-param-channel";
+import { effectsAt } from "@/effects/at-time";
 import { masksAt } from "@/masks/at-time";
 import {
 	isContinuationType, isMixType, LEAVING, MIX_CURVE_PARAM, MIX_SETTINGS, MIX_TYPES, mixSettingError, mixSettingParam,

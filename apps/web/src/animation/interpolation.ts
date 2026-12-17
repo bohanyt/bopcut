@@ -17,6 +17,7 @@ import {
 	solveBezierProgressForTime,
 } from "./bezier";
 import { clamp } from "@/utils/math";
+import type { ValueLimits } from "./limits";
 import { ruledValueAt, standsAlone } from "./rules";
 
 function byTimeAscending({
@@ -248,16 +249,19 @@ export function getScalarChannelValueAtTime({
 	channel,
 	time,
 	fallbackValue,
+	limits,
 }: {
 	channel: Channel<number> | undefined;
 	time: number;
 	fallbackValue: number;
+	/** How far the property goes, for what a rule adds to it. */
+	limits?: ValueLimits;
 }): number {
 	if (!channel || !channelActs(channel)) {
 		return fallbackValue;
 	}
 
-	return getNormalizedScalarValueAtTime({ channel: normalizeScalarChannel({ channel }), time, fallbackValue });
+	return getNormalizedScalarValueAtTime({ channel: normalizeScalarChannel({ channel }), time, fallbackValue, limits });
 }
 
 /**
@@ -268,14 +272,16 @@ export function getNormalizedScalarValueAtTime({
 	channel,
 	time,
 	fallbackValue,
+	limits,
 }: {
 	channel: ScalarAnimationChannel;
 	time: number;
 	fallbackValue: number;
+	limits?: ValueLimits;
 }): number {
 	const { rule, keys } = channel;
 	const keyed = (at: number) => keyedValueAt({ channel, time: at, fallbackValue });
-	return rule ? ruledValueAt({ rule, keys, time, keyed }) : keyed(time);
+	return rule ? ruledValueAt({ rule, keys, time, keyed, limits }) : keyed(time);
 }
 
 /** The value of a normalized channel's keys alone, without its rule. */
@@ -425,6 +431,7 @@ export function getChannelValueAtTime({
 	channel: Channel<number> | undefined;
 	time: number;
 	fallbackValue: number;
+	limits?: ValueLimits;
 }): number;
 export function getChannelValueAtTime<TValue extends DiscreteValue>({
 	channel,
@@ -439,10 +446,12 @@ export function getChannelValueAtTime({
 	channel,
 	time,
 	fallbackValue,
+	limits,
 }: {
 	channel: AnimationChannel | undefined;
 	time: number;
 	fallbackValue: ParamValue;
+	limits?: ValueLimits;
 }): ParamValue {
 	if (!channelActs(channel)) {
 		return fallbackValue;
@@ -454,6 +463,7 @@ export function getChannelValueAtTime({
 					channel,
 					time,
 					fallbackValue,
+					limits,
 				})
 			: fallbackValue;
 	}

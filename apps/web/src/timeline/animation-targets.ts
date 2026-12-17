@@ -3,6 +3,7 @@ import type {
 	AnimationPath,
 	NumericSpec,
 } from "@/animation/types";
+import { limitsOf, limitsOfParam, type ValueLimits } from "@/animation/limits";
 import {
 	parseEffectParamPath,
 } from "@/animation/effect-param-channel";
@@ -34,6 +35,8 @@ export interface AnimationPathDescriptor {
 	channelLayout: ParamChannelLayout;
 	defaultInterpolation: AnimationInterpolation;
 	numericRanges?: Partial<Record<string, NumericSpec>>;
+	/** How far what a rule adds to it goes. */
+	limits?: ValueLimits;
 	coerceValue: ({ value }: { value: ParamValue }) => ParamValue | null;
 	getBaseValue: () => ParamValue | null;
 	setBaseValue: ({ value }: { value: ParamValue }) => TimelineElement;
@@ -67,6 +70,7 @@ function buildParamDescriptor({
 		channelLayout: getParamChannelLayout({ param }),
 		defaultInterpolation: getParamDefaultInterpolation({ param }),
 		numericRanges: paramNumericRanges({ param }),
+		limits: limitsOfParam(param),
 		coerceValue: ({ value }) => coerceParamValue({ param, value }),
 		getBaseValue: () => baseParams[param.key] ?? param.default,
 		setBaseValue: ({ value }) => {
@@ -95,7 +99,7 @@ function buildElementParamDescriptor({
 		return null;
 	}
 
-	return buildParamDescriptor({
+	const descriptor = buildParamDescriptor({
 		param,
 		baseParams: element.params,
 		setParams: (params) => ({
@@ -103,6 +107,7 @@ function buildElementParamDescriptor({
 			params,
 		}),
 	});
+	return descriptor && { ...descriptor, limits: limitsOf(paramKey) };
 }
 
 function buildGraphicParamDescriptor({

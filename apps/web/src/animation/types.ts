@@ -108,6 +108,17 @@ export interface WiggleRule {
 	shift?: number;
 }
 
+/** An even swing around the value, like a pendulum: the clip starts at the value, and the number grows first. */
+export interface SwayRule {
+	kind: "sway";
+	/** How far to each side of the value, in the property's own unit. */
+	amount: number;
+	/** Seconds of one round, there and back. */
+	seconds: number;
+	/** As a wiggle's. */
+	shift?: number;
+}
+
 /** Where a change of the keys stops, the value goes past its target and swings until it rests. */
 export interface SpringRule {
 	kind: "spring";
@@ -118,7 +129,7 @@ export interface SpringRule {
 }
 
 /** What a property does by itself, with or on top of its keys (animation/rules.ts). */
-export type PropertyRule = LoopRule | WiggleRule | SpringRule;
+export type PropertyRule = LoopRule | WiggleRule | SwayRule | SpringRule;
 
 export interface ScalarChannel {
 	keys: ScalarAnimationKey[];

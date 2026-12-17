@@ -27,14 +27,17 @@ export type ElementRecord = {
 
 const sec = (t: number) => Math.round((t / TICKS_PER_SECOND) * 1e6) / 1e6;
 
-/** JSON with object keys sorted (array order kept), so equal values always give equal text. */
-export function stableJson(value: unknown): string {
+/** JSON with object keys sorted (array order kept), so equal values always give equal text; `without` leaves out fields of that name. */
+export function stableJson(value: unknown, without?: string): string {
 	return JSON.stringify(value, (_key, v) =>
 		v && typeof v === "object" && !Array.isArray(v) && !(v instanceof Date)
-			? Object.fromEntries(Object.keys(v).sort().map((k) => [k, (v as Record<string, unknown>)[k]]))
+			? Object.fromEntries(Object.keys(v).sort().filter((k) => k !== without).map((k) => [k, (v as Record<string, unknown>)[k]]))
 			: v,
 	) ?? "null";
 }
+
+/** Where a cut or a trim left a wiggle or a sway: the snapshot does not show it, so it is no change of the keyframes. */
+const UNSHOWN = "shift";
 
 /** A 53-bit digest of a string (cyrb53), to keep large compound contents out of the history. */
 function digest(text: string): string {
@@ -69,14 +72,14 @@ function paramsOf(value: unknown): { params: Record<string, string>; digest: str
 	return out;
 }
 
-function jsonOf(value: unknown): { json: string; digest: string } {
+function jsonOf(value: unknown, without?: string): { json: string; digest: string } {
 	if (!value || typeof value !== "object") {
 		const json = stableJson(value ?? null);
 		return { json, digest: digest(json) };
 	}
 	const cached = jsonCache.get(value);
 	if (cached) return cached;
-	const json = stableJson(value);
+	const json = stableJson(value, without);
 	const out = { json, digest: digest(json) };
 	jsonCache.set(value, out);
 	return out;
@@ -87,7 +90,7 @@ export function fieldsOf(element: TimelineElement): ElementFields {
 	if (cached) return cached;
 	const { humanFields: _ownership, params: rawParams, animations: rawAnimations, caption: rawCaption, ...rest } = element as TimelineElement & { animations?: unknown; caption?: unknown };
 	const params = paramsOf(rawParams);
-	const animations = jsonOf(rawAnimations ?? null);
+	const animations = jsonOf(rawAnimations ?? null, UNSHOWN);
 	const channels = Object.entries(rawAnimations && typeof rawAnimations === "object" ? rawAnimations : {}).sort(([a], [b]) => (a < b ? -1 : 1));
 	// A caption's words, timings and highlights (kept beside the text).
 	const caption = jsonOf(rawCaption ?? null);
@@ -101,11 +104,8 @@ export function fieldsOf(element: TimelineElement): ElementFields {
 		retime: stableJson("retime" in element ? element.retime : undefined),
 		angle: element.type === "compound" ? element.angle : undefined,
 		// With the keyframes on them: a mask or an effect that goes takes its own.
-		masks: stableJson(["masks" in element && element.masks?.length ? element.masks : [], channels.filter(([propertyPath]) => isMaskParamPath(propertyPath))]),
-		effects: stableJson([
-			"effects" in element && element.effects?.length ? element.effects : [],
-			channels.filter(([propertyPath]) => isEffectParamPath(propertyPath)),
-		]),
+		masks: stableJson("masks" in element && element.masks?.length ? element.masks : []) + stableJson(channels.filter(([propertyPath]) => isMaskParamPath(propertyPath)), UNSHOWN),
+		effects: stableJson("effects" in element && element.effects?.length ? element.effects : []) + stableJson(channels.filter(([propertyPath]) => isEffectParamPath(propertyPath)), UNSHOWN),
 		name: element.name,
 		attachTo: stableJson(element.attachedTo ?? null),
 		unmanaged: (() => {
@@ -117,7 +117,7 @@ export function fieldsOf(element: TimelineElement): ElementFields {
 			const untouchedParams = element.type === "effect" ? params.params : Object.fromEntries(
 				Object.entries(params.params).filter(([key]) => !isHumanFieldPath(`params.${key}`)),
 			);
-			return digest(stableJson({ unmanaged, untouchedChannels, untouchedParams }));
+			return digest(`${stableJson({ unmanaged, untouchedParams })}${stableJson(untouchedChannels, UNSHOWN)}`);
 		})(),
 		whole: digest(`${stableJson(rest)}|${params.digest}|${animations.digest}|${caption.digest}`),
 	};

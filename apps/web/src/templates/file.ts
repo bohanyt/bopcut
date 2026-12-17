@@ -160,6 +160,13 @@ function ruleOf(given: unknown, what: string): PropertyRule {
 				seed: Math.round(numberOf(given.seed, `${what}: seed`, 0, 1e9)),
 				...(given.shift !== undefined && { shift: Math.round(numberOf(given.shift, `${what}: shift`, -1e12, 1e12)) }),
 			};
+		case "sway":
+			return {
+				kind: "sway",
+				amount: numberOf(given.amount, `${what}: amount`, 0, 1e6),
+				seconds: numberOf(given.seconds, `${what}: seconds`, 0.1, 600),
+				...(given.shift !== undefined && { shift: Math.round(numberOf(given.shift, `${what}: shift`, -1e12, 1e12)) }),
+			};
 		case "spring":
 			return { kind: "spring", past: numberOf(given.past, `${what}: past`, 0, 2), settle: numberOf(given.settle, `${what}: settle`, 0.05, 10) };
 		default:

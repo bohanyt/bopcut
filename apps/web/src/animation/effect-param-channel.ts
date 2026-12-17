@@ -2,8 +2,9 @@ import type {
 	ElementAnimations,
 	EffectParamPath,
 } from "@/animation/types";
-import type { ParamValues } from "@/params";
+import type { ParamDefinition, ParamValues } from "@/params";
 import { removeElementKeyframe } from "./keyframes";
+import { limitsOfParam } from "./limits";
 import { resolveAnimationPathValueAtTime } from "./resolve";
 
 export const EFFECT_PARAM_PATH_PREFIX = "effects.";
@@ -57,11 +58,14 @@ export function parseEffectParamPath({
 export function resolveEffectParamsAtTime({
 	effectId,
 	params,
+	definitions,
 	animations,
 	localTime,
 }: {
 	effectId: string;
 	params: ParamValues;
+	/** The settings of the effect's type. */
+	definitions: readonly ParamDefinition[];
 	animations: ElementAnimations | undefined;
 	localTime: number;
 }): ParamValues {
@@ -76,16 +80,13 @@ export function resolveEffectParamsAtTime({
 					propertyPath: path,
 					localTime: safeLocalTime,
 					fallbackValue: staticValue,
+					limits: limitsOfParam(definitions.find(({ key }) => key === paramKey)),
 				})
 			: staticValue;
 	}
 
 	return resolved;
 }
-
-/** A clip's effects with their settings as they are at `localTime` of it. */
-export const effectsAt = <T extends { id: string; params: ParamValues }>(effects: readonly T[], animations: ElementAnimations | undefined, localTime: number): T[] =>
-	effects.map((effect) => ({ ...effect, params: resolveEffectParamsAtTime({ effectId: effect.id, params: effect.params, animations, localTime }) }));
 
 export function removeEffectParamKeyframe({
 	animations,
