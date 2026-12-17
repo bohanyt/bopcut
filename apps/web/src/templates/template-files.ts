@@ -6,15 +6,15 @@ import { workspaceDirectory } from "@/packs/folders";
 import { writeWhole } from "@/text/preset-files";
 import { nameOrder } from "@/utils/string";
 import { mediaTimeFromSeconds } from "@/wasm";
+import type { OwnTemplate } from "./build-own";
 import { BUILT_IN_TEMPLATES } from "./built-in";
 import { readTemplateFields } from "./fields";
 import { openTemplateFile, TEMPLATE_EXTENSION, TEMPLATE_ID, TEMPLATE_LIMITS, type TemplateFile } from "./file";
 import type { TemplateHead } from "./own-types";
 
-export const templatesDirectory = () => path.join(workspaceDirectory(), "templates");
-const fileOf = (id: string) => path.join(templatesDirectory(), `${id}${TEMPLATE_EXTENSION}`);
+export const templatesDirectory = (workspace = workspaceDirectory()) => path.join(workspace, "templates");
+const fileOf = (id: string, workspace?: string) => path.join(templatesDirectory(workspace), `${id}${TEMPLATE_EXTENSION}`);
 
-type Stored = { file: TemplateFile; hash: string };
 type Entry = { head: TemplateHead } | { problem: string };
 
 /**
@@ -26,16 +26,16 @@ function hashOf(raw: unknown): string {
 	return createHash("sha256").update(JSON.stringify([frame, duration, start, out, fields, space, tracks, clip])).digest("hex").slice(0, 16);
 }
 
-async function readFile(id: string): Promise<Stored & { raw: Record<string, unknown> }> {
-	const stat = await fs.lstat(fileOf(id));
+async function readFile(id: string, workspace?: string): Promise<OwnTemplate & { raw: Record<string, unknown> }> {
+	const stat = await fs.lstat(fileOf(id, workspace));
 	if (!stat.isFile()) throw new Error("not a file");
 	if (stat.size > TEMPLATE_LIMITS.bytes) throw new Error("larger than 8 MB");
-	const raw: unknown = JSON.parse((await fs.readFile(fileOf(id), "utf8")).replace(/^﻿/, ""));
+	const raw: unknown = JSON.parse((await fs.readFile(fileOf(id, workspace), "utf8")).replace(/^﻿/, ""));
 	const file = await openTemplateFile(raw && typeof raw === "object" ? { ...raw, id } : raw);
 	return { file, hash: hashOf(raw), raw: raw as Record<string, unknown> };
 }
 
-function headOf({ file, hash }: Stored, changed: number): TemplateHead {
+function headOf({ file, hash }: OwnTemplate, changed: number): TemplateHead {
 	const { id, name, group, about, frame, duration, fonts, space, tracks, strip } = file;
 	const times = { in: mediaTimeFromSeconds({ seconds: file.in }), out: mediaTimeFromSeconds({ seconds: file.out }) };
 	return {
@@ -48,21 +48,21 @@ function headOf({ file, hash }: Stored, changed: number): TemplateHead {
 /** What was read of each file, for as long as the file stays the same. */
 const known = new Map<string, { size: number; changed: number; entry: Entry }>();
 
-async function entryOf(id: string): Promise<Entry | null> {
-	const name = fileOf(id);
+async function entryOf(id: string, workspace?: string): Promise<Entry | null> {
+	const name = fileOf(id, workspace);
 	const stat = await fs.lstat(name).catch(() => null);
 	if (!stat) return null;
 	const before = known.get(name);
 	if (before && before.size === stat.size && before.changed === stat.mtimeMs) return before.entry;
-	const entry = await readFile(id).then((stored): Entry => ({ head: headOf(stored, stat.mtimeMs) }), (error: unknown): Entry => ({ problem: error instanceof Error ? error.message : "cannot be read" }));
+	const entry = await readFile(id, workspace).then((stored): Entry => ({ head: headOf(stored, stat.mtimeMs) }), (error: unknown): Entry => ({ problem: error instanceof Error ? error.message : "cannot be read" }));
 	known.set(name, { size: stat.size, changed: stat.mtimeMs, entry });
 	return entry;
 }
 
 const isBuiltIn = (id: string) => BUILT_IN_TEMPLATES.some((definition) => definition.id === id.toLowerCase());
 
-async function storedIds(): Promise<string[]> {
-	const names = await fs.readdir(templatesDirectory()).catch((error: NodeJS.ErrnoException) => {
+async function storedIds(workspace?: string): Promise<string[]> {
+	const names = await fs.readdir(templatesDirectory(workspace)).catch((error: NodeJS.ErrnoException) => {
 		if (error.code === "ENOENT") return [];
 		throw error;
 	});
@@ -70,17 +70,17 @@ async function storedIds(): Promise<string[]> {
 }
 
 /** The person's own templates by name, without their content, and the files that are none with the reason. */
-export async function listOwnTemplates(): Promise<{ templates: TemplateHead[]; problems: { file: string; problem: string }[] }> {
+export async function listOwnTemplates(workspace?: string): Promise<{ templates: TemplateHead[]; problems: { file: string; problem: string }[] }> {
 	const templates: TemplateHead[] = [];
 	const problems: { file: string; problem: string }[] = [];
-	const ids = await storedIds();
+	const ids = await storedIds(workspace);
 	for (const id of ids) {
 		const entry = !TEMPLATE_ID.test(id) ? { problem: "the file's name can have letters, numbers, - and _" }
-			: isBuiltIn(id) ? { problem: "bopcut has a template of this name; rename the file" } : await entryOf(id);
+			: isBuiltIn(id) ? { problem: "bopcut has a template of this name; rename the file" } : await entryOf(id, workspace);
 		if (entry && "head" in entry) templates.push(entry.head);
 		else if (entry) problems.push({ file: `${id}${TEMPLATE_EXTENSION}`, problem: entry.problem });
 	}
-	for (const name of known.keys()) if (!ids.some((id) => fileOf(id) === name)) known.delete(name);
+	for (const name of known.keys()) if (!ids.some((id) => fileOf(id, workspace) === name)) known.delete(name);
 	templates.sort((a, b) => nameOrder.compare(a.name, b.name) || nameOrder.compare(a.id, b.id));
 	return { templates, problems };
 }
@@ -88,9 +88,9 @@ export async function listOwnTemplates(): Promise<{ templates: TemplateHead[]; p
 const isOwnId = (id: unknown): id is string => typeof id === "string" && TEMPLATE_ID.test(id) && !isBuiltIn(id) && !DEVICE.test(id);
 
 /** One of them, checked; null when there is none with this id. Throws when its file is no template. */
-export async function readOwnTemplate(id: string): Promise<Stored | null> {
+export async function readOwnTemplate(id: string, workspace?: string): Promise<OwnTemplate | null> {
 	if (!isOwnId(id)) return null;
-	return readFile(id).then(({ file, hash }) => ({ file, hash }), (error: NodeJS.ErrnoException) => {
+	return readFile(id, workspace).then(({ file, hash }) => ({ file, hash }), (error: NodeJS.ErrnoException) => {
 		if (error.code === "ENOENT") return null;
 		throw error;
 	});

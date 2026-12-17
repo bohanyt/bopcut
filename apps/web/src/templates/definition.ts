@@ -25,6 +25,7 @@ export type TemplateDefinition = {
 		name: Words;
 		/** The text it starts with; the content has the values of the others. */
 		text?: Words;
+		/** In a 16:9 frame: about how many characters fit at full size, all of its lines together. */
 		fits?: number;
 		/** `element`: the `agent_id` of a clip in the content. */
 		set: TemplateTarget[];

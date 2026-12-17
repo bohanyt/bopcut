@@ -17,7 +17,7 @@ export type TemplateField = {
 	id: string;
 	name: string;
 	set: TemplateTarget[];
-	/** Text only: about how many characters fit at full size. */
+	/** Text only: about how many characters fit at full size, all of its lines together. */
 	fits?: number;
 };
 

@@ -10,6 +10,7 @@ import type { ElementHit } from "../scene-graph";
 import type { ElementRecord } from "../stale";
 import type { ParamValues } from "@/params";
 import type { FollowPlan } from "@/reframe/follow-trace";
+import type { OwnTemplateOf } from "../own-templates";
 import type { ShotPlan } from "../split-shots-prep";
 import type { LinedRecording } from "@/multicam/line-up-answer";
 
@@ -36,6 +37,8 @@ export type DraftContext = {
 	readonly shotsOf: ((op: DraftOp) => ShotPlan | string | undefined) | undefined;
 	/** How the recordings of a `line-up` or `multicam` op line up, compared before the draft ran (why not, as a message). */
 	readonly lineUpOf: ((op: DraftOp) => LinedRecording[] | string | undefined) | undefined;
+	/** One of the person's own templates, read before the draft ran. */
+	readonly templateOf: OwnTemplateOf | undefined;
 	/** Whether a project media file has sound. */
 	readonly hasSound: (mediaId: string) => boolean;
 	/** The scenes as the draft has changed them so far. */

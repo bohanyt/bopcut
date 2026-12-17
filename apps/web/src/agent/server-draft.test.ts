@@ -10,6 +10,9 @@ import type { CompoundElement, TScene, TimelineElement, VideoElement } from "@/t
 import { fixture, t } from "@/timeline/__tests__/compound-fixtures";
 import { getVisibleElementsWithBounds } from "@/preview/element-bounds";
 import { makePatchVideo } from "@/reframe/__tests__/patch-video";
+import { BUILT_IN_TEMPLATES } from "@/templates/built-in";
+import { buildTemplate } from "@/templates/build";
+import { fieldChoices, toTemplateFile } from "@/templates/save";
 import { applyPendingDraftOnServer, serverDraftable } from "./server-draft";
 import { localizeErrorDetail } from "@/i18n/error-details";
 import { createTranslator } from "@/i18n/translate";
@@ -284,6 +287,22 @@ describe("split layouts and compound clips on the server (#799)", () => {
 		expect(after.find((scene) => scene.id === guest.sceneId)!.template).toMatchObject({ from: { id: "margin-name" }, name: "Margin name" });
 		const { compounds } = await readJson("project.json");
 		expect(compounds.find((entry: { sceneId: string }) => entry.sceneId === guest.sceneId)).toMatchObject({ duration: 8, template: { id: "margin-name", fields: { title: "Budi Santoso", subtitle: "Chef" } } });
+	});
+
+	test("one of the person's own templates is read from the draft's workspace", async () => {
+		const frame = { width: 1920, height: 1080 };
+		const { scene } = buildTemplate({ definition: BUILT_IN_TEMPLATES[0], frame, locale: "en" });
+		const file = toTemplateFile({ content: scene, id: "my-host", name: "My host", group: "names", frame, timing: { in: 0.7, out: 0.4 }, fields: fieldChoices(scene).filter(({ on }) => on).map(({ id, name = id, set }) => ({ id, name, set })) });
+		await mkdir(path.join(workspace, "templates"));
+		await writeFile(path.join(workspace, "templates", "my-host.bopcut-template.json"), JSON.stringify(file));
+		await writeFile(path.join(workspace, "templates", "broken.bopcut-template.json"), "{}");
+		const op = { op: "template", template: "my-host", agent_id: "guest", start: 1, duration: 4, fields: { title: "Budi Santoso", subtitle: "Chef" } };
+		expect(await submit([op])).toMatchObject({ ok: true, appliedOn: "server", results: [{ ok: true, agentId: "guest", track: "Templates" }] });
+		const placed = (await stored()).find(({ template }) => template?.from?.id === "my-host")!;
+		expect(placed.template).toMatchObject({ name: "My host", from: { hash: expect.stringMatching(/^[0-9a-f]{16}$/) } });
+		expect(JSON.stringify(placed.tracks)).toContain("Budi Santoso");
+		const refused = await submit([{ ...op, template: "broken" }, { ...op, template: "gone" }]) as { ok: boolean; results: { error: string }[] };
+		expect([refused.ok, refused.results.map(({ error }) => error.split(":")[0])]).toEqual([false, ["template broken cannot be used", 'no template "gone"; there are margin-name, ticket-follow, slab-title and the person\'s own (list_templates)']]);
 	});
 });
 

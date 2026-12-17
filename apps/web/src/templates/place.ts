@@ -13,7 +13,8 @@ import { type BuiltTemplate, buildTemplate } from "./build";
 import { BUILT_IN_TEMPLATES } from "./built-in";
 import type { Frame } from "./definition";
 import { useTemplateFocus } from "./focus";
-import { buildOwnTemplate, ownTemplate } from "./own";
+import { buildOwnTemplate } from "./build-own";
+import { ownTemplate } from "./own";
 
 /** One bopcut comes with, or else one of the person's own. */
 async function builtFor(id: string, frame: Frame, locale: Locale): Promise<BuiltTemplate> {

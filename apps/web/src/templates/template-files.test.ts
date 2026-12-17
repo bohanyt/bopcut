@@ -10,7 +10,7 @@ import { buildTemplate } from "./build";
 import { BUILT_IN_TEMPLATES } from "./built-in";
 import { readTemplateFields } from "./fields";
 import { checkTemplateFile, type TemplateFile } from "./file";
-import { buildOwnTemplate } from "./own";
+import { buildOwnTemplate } from "./build-own";
 import type { TemplateHead } from "./own-types";
 import { fieldChoices, toTemplateFile } from "./save";
 import { clipList } from "./tracks";

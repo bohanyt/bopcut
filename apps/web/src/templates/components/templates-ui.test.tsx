@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
+import { Canvas } from "@napi-rs/canvas";
 import { Window } from "happy-dom";
 import { act, type ReactNode } from "react";
 import type { Root } from "react-dom/client";
-import type { CompoundElement, SceneTracks, TimelineElement } from "@/timeline";
+import { getTextMeasurementContext, measureTextElement, resetTextMeasurementContext } from "@/text/measure-element";
+import type { CompoundElement, SceneTracks, TextElement, TimelineElement } from "@/timeline";
 import type { TemplateFile } from "../file";
 import type { TemplateHead } from "../own-types";
 
@@ -313,6 +315,33 @@ test("clips saved as a template become one compound clip that is it, in one Undo
 	act(() => { editor.command.undo(); editor.command.undo(); });
 	expect(editor.scenes.getScenes().map(({ id }) => id)).toEqual(before.map(({ id }) => id));
 	expect(editor.scenes.getActiveScene().tracks.overlay.some(({ elements }) => elements.some(({ id }) => id === clips[0].elementId))).toBe(true);
+});
+
+test("a text that can be changed gets the width there is for it, in the file and on the timeline, and looks the same", async () => {
+	const canvas = Object.getOwnPropertyDescriptor(globalThis, "OffscreenCanvas");
+	Object.defineProperty(globalThis, "OffscreenCanvas", { configurable: true, writable: true, value: Canvas });
+	resetTextMeasurementContext();
+	try {
+		const { editor } = previewEditor();
+		editor.timeline.insertElement({ element: { type: "text", name: "Text", startTime: t(0), duration: t(4), trimStart: t(0), trimEnd: t(0), params: { content: "Episode 12", fontSize: 8 } } as never, placement: { mode: "newTrack" } } as never);
+		const { overlay } = editor.scenes.getActiveScene().tracks;
+		const track = overlay.find(({ elements }) => elements.some(({ type }) => type === "text"))!;
+		const typed = track.elements[0] as TextElement;
+		const boundsOf = (element: TextElement) => measureTextElement({ element, canvasHeight: 1080, localTime: 0, ctx: getTextMeasurementContext() }).visualRect;
+		await act(async () => saveAs(editor, [{ trackId: track.id, elementId: typed.id }], "Episode opener"));
+		const { template, tracks } = editor.scenes.getScenes().find(({ template }) => template)!;
+		const now = every(tracks)[0] as TextElement;
+		expect(Number(now.params["fit.width"])).toBeGreaterThan(1500);
+		expect(now.params["fit.lines"]).toBe(2);
+		expect(boundsOf(now)).toEqual(boundsOf(typed));
+		expect(template!.fields[0].fits).toBeGreaterThan(15);
+		const file = server.get("episode-opener")!;
+		expect([every(file.tracks)[0].params["fit.width"], file.fields[0].fits]).toEqual([now.params["fit.width"], template!.fields[0].fits]);
+	} finally {
+		if (canvas) Object.defineProperty(globalThis, "OffscreenCanvas", canvas);
+		else Reflect.deleteProperty(globalThis, "OffscreenCanvas");
+		resetTextMeasurementContext();
+	}
 });
 
 test("changed and saved over the one it came from, it keeps its id; Reset then brings that version", async () => {

@@ -13,6 +13,7 @@ import { STICKER_INTRINSIC_SIZE_FALLBACK } from "@/stickers/intrinsic-size";
 import { FONT_SIZE_SCALE_REFERENCE } from "@/text/typography";
 import type { CompoundElement, TimelineElement, TScene } from "@/timeline";
 import type { Frame } from "./definition";
+import { refitLetters } from "./letters";
 import { clipList, mapClips } from "./tracks";
 
 /** A part this close to a frame's whole width or height fills it, and goes on doing so. */
@@ -136,8 +137,6 @@ type Fit = {
 	place: (element: TimelineElement, axis: Axis) => (value: number) => number;
 	/** What a part that fills the frame is stretched by on top of `scale`, to go on filling it. */
 	fill: (element: TimelineElement) => Record<Axis, number>;
-	/** What stays free beside a text, up to the edge it has to keep clear of. */
-	room: (element: TimelineElement, x: number) => number;
 };
 
 function fitOf(scene: TScene, from: Frame, to: Frame): Fit {
@@ -190,14 +189,21 @@ function fitOf(scene: TScene, from: Frame, to: Frame): Fit {
 			// Anything else keeps its proportions, and covers the frame.
 			return { x: Math.max(by.x, by.y), y: Math.max(by.x, by.y) };
 		},
-		room: (element, x) => {
-			const free = to.width * (1 - 2 * CLEAR);
-			const start = x + to.width / 2 - to.width * CLEAR;
-			if (element.params.textAlign === "left") return Math.max(free / 4, free - Math.max(0, start));
-			if (element.params.textAlign === "right") return Math.max(free / 4, Math.min(free, start));
-			return Math.max(free / 4, free - 2 * Math.abs(x));
-		},
 	};
+}
+
+/** How far a text's box reaches beside its letters, in pixels before its scale. */
+export const boxPadding = (params: ParamValues): number =>
+	params["background.enabled"] === true ? (numberOf(params, "background.paddingX", 0) * numberOf(params, "fontSize", 15)) / 15 : 0;
+
+/** The width there is for a text where it stands in a frame this wide, up to the edge it has to keep clear of: in pixels before its scale, its box included. */
+export function textRoom(params: ParamValues, width: number): number {
+	const free = width * (1 - 2 * CLEAR);
+	const side = params.textAlign === "left" ? -1 : params.textAlign === "right" ? 1 : 0;
+	const x = numberOf(params, "transform.positionX", 0) + side * boxPadding(params);
+	const start = x + width / 2 - width * CLEAR;
+	const room = side < 0 ? free - Math.max(0, start) : side > 0 ? Math.min(free, start) : free - 2 * Math.abs(x);
+	return Math.max(free / 4, room) / Math.max(0.01, Math.abs(numberOf(params, "transform.scaleX", 1)));
 }
 
 /** The template in a frame of another size or shape. Placing one always starts from the frame it was made for. */
@@ -244,9 +250,7 @@ export function fitToFrame(scene: TScene, to: Frame): TScene {
 		if (element.type === "text") {
 			const key = element.caption ? "caption.maxWidth" : "fit.width";
 			const was = numberOf(params, key, 0);
-			const padding = params["background.enabled"] === true ? (numberOf(params, "background.paddingX", 0) * numberOf(params, "fontSize", 15)) / 15 : 0;
-			const side = params.textAlign === "left" ? -1 : params.textAlign === "right" ? 1 : 0;
-			const room = fit.room(element, numberOf(params, "transform.positionX", 0) + side * padding) / Math.max(0.01, Math.abs(numberOf(params, "transform.scaleX", 1)));
+			const room = textRoom(params, to.width);
 			// Its lines had room before: in a narrower frame they wrap instead of running out of it.
 			const width = was > 0 ? Math.min(was * scale, room) : narrower ? room : 0;
 			if (width !== was) params[key] = Math.round(width);
@@ -267,7 +271,10 @@ export function fitToFrame(scene: TScene, to: Frame): TScene {
 		} : undefined;
 		return { ...element, params, ...(animations && { animations }), ...(masks && { masks }), ...(attached && { attachedTo: attached }) };
 	};
-	return { ...scene, tracks: mapClips(scene.tracks, change), template: { ...template, frame: { width: to.width, height: to.height } } };
+	const tracks = mapClips(scene.tracks, change);
+	const [before, after] = ([[scene.tracks, from], [tracks, to]] as const).map(([of, { height }]) => ({ params: new Map(clipList(of).map(({ id, params }) => [id, params])), height }));
+	const fields = template.fields.map((field) => refitLetters(field, before, after));
+	return { ...scene, tracks, template: { ...template, fields, frame: { width: to.width, height: to.height } } };
 }
 
 /** The clip that shows a template, placed in another frame as it was in its own: as far across, and as large a part of it. */
