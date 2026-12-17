@@ -8,17 +8,21 @@ import type { Bookmark, TScene, TimelineElement } from "@/timeline/types";
 export type ReviewState = "open" | "kept" | "rejected";
 export const reviewStates: readonly ReviewState[] = ["open", "kept", "rejected"];
 
-/** Staged for review and not yet answered: Keep resolves it, Reject leaves it open for the agent to undo. */
+/** Staged for review and not yet answered: Keep resolves it; Reject takes the edit back, or leaves the note open for the agent to undo it. */
 export const awaitingReview = (bookmark: Bookmark) => bookmark.review === "open" && !bookmark.resolved;
 
 /**
- * Rejected and not yet undone: the agent undoes the edit in its next draft and then resolves the note.
+ * Rejected and not yet undone (agent/reject-review.ts could not do it): the agent undoes the edit in its next draft and then resolves the note.
  * Resolving it by hand would hide the rejection from the agent and leave the edit in place.
  */
 export const awaitingUndo = (bookmark: Bookmark) => bookmark.review === "rejected" && !bookmark.resolved;
 
 /** Waits for the person's answer or the agent's undo: removing it by hand would lose that, so it stays. */
 export const awaitingAnswer = (bookmark: Bookmark) => awaitingReview(bookmark) || awaitingUndo(bookmark);
+
+/** The person's answers: what Keep stores, and what Reject does while the edit waits to be undone. */
+export const keepReview = { review: "kept", resolved: true } as const satisfies Partial<Bookmark>;
+export const rejectReview = { review: "rejected" } as const satisfies Partial<Bookmark>;
 
 /** What Reopen (or Resolve) changes: a reopened rejected note is an ordinary note again, not a new rejection. */
 export const resolvedToggle = (bookmark: Bookmark): Partial<Bookmark> =>

@@ -1,8 +1,8 @@
 "use client";
 
 // The notes on this scene in one list, for coming back from the AI app: each with its time and the
-// latest reply, a jump to it, and resolve; a note the AI staged for review has Play, Keep and Reject, and one the
-// person rejected waits for the AI to undo it (Keep it after all, no Resolve). Inside a compound clip the notes of the root timeline follow
+// latest reply, a jump to it, and resolve; a note the AI staged for review has Play, Keep and Reject, and a rejected
+// one whose edit could not be undone here waits for the AI to do it (Keep it after all, no Resolve). Inside a compound clip the notes of the root timeline follow
 // under its name, so they stay in reach. Its notes go to the AI app from here too (the Brief's notes prompt).
 // Read from the editor's own state (nothing is polled).
 import { useId, useMemo, useState } from "react";
@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { CopyButton, notesPrompt } from "@/agent/components/connect-ai";
+import { rejectEdit } from "@/agent/reject-review";
 import { DEFAULT_FPS } from "@/fps/defaults";
 import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
@@ -109,7 +110,7 @@ export function NotesList() {
 					return (
 						<li key={bookmark.id ?? String(bookmark.time)} data-note-time={seconds} className="hover:bg-accent/60 flex flex-col items-stretch gap-1 rounded px-1 py-1.5">
 							{body}
-							<ReviewAnswer compact bookmark={bookmark} onAnswer={(updates) => update(bookmark, updates, sceneId)} onPlay={() => void play(bookmark, sceneId)} />
+							<ReviewAnswer compact bookmark={bookmark} onAnswer={(updates) => update(bookmark, updates, sceneId)} onReject={() => rejectEdit(editor, bookmark, sceneId)} onPlay={() => void play(bookmark, sceneId)} />
 						</li>
 					);
 				}

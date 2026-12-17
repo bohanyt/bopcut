@@ -44,6 +44,7 @@ import { assetFailureReport, type UndecodableVideo } from "./asset-failures";
 import { walkAgentElements } from "./compound-content";
 import { type Draft, type DraftOp, computeAgentDraft } from "./draft";
 import { AgentDraftCommand } from "./draft-command";
+import { cutsIn } from "./draft-cuts";
 import { applyRestoreVersion, restoresVersion } from "./restore-version-draft";
 import { keepVersion } from "@/project/versions";
 import { getReachableScenes, resolveMatch, selectionInScene } from "./scene-graph";
@@ -742,7 +743,7 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	for (const loaded of media.values()) if (loaded.words) loadedWords.set(loaded.id, loaded.words);
 	// Read the scenes after loading: the human may have edited meanwhile.
 	const before = editor.scenes.getScenes();
-	const openScene = editor.scenes.getActiveScene();
+	const openScene = editor.scenes.getActiveScene(), ripple = editor.command.isRippleEnabled;
 	const outcome = computeAgentDraft({
 		scenes: before, rootSceneId: root.id, ops, mediaFor: (e) => media.get(e), atomic: draft.atomic === true, onConflict: draft.onConflict,
 		sizeOf: (mediaId) => {
@@ -755,7 +756,7 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 			return asset ? templateMediaType({ type: asset.type, name: asset.file.name }) : staged.includes(mediaId) ? pictures.get(mediaId) : undefined;
 		},
 		groundUnder: (mediaId, params) => loadedGroundHeight(mediaId, editor.media.getAssets().find(({ id }) => id === mediaId)?.file, params),
-		canvas: mixCanvas(root, project.settings.canvasSize), fps: project.settings.fps, ripple: editor.command.isRippleEnabled, base,
+		canvas: mixCanvas(root, project.settings.canvasSize), fps: project.settings.fps, ripple, base,
 		// Also the words of media this draft imports (a later set can cut by them).
 		wordsOf: ((project) => (id: string) => loadedWords.get(id) ?? project(id))(mediaWords()),
 		bannedOf: bannedMedia ? (id) => bannedMedia[id] : undefined,
@@ -886,7 +887,7 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 		showAppliedDraft({
 			projectId, label: draft.label?.trim() || null, applied: outcome.results.length - failed, failed,
 			rootSceneId: root.id, elsewhere: elsewhere ? root.name : null,
-			before, after: outcome.scenes, mediaName: mediaNames(), command: draftStep,
+			before, after: outcome.scenes, cuts: cutsIn(outcome.results), ripple, mediaName: mediaNames(), command: draftStep,
 		});
 	} else if (saved) {
 		if (failed) toast.warning(getBrowserTranslator()("agentToast.partlyApplied", { name: draft.label ?? draft.rev }), { description });

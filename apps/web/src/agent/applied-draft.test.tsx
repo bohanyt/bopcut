@@ -43,7 +43,7 @@ function drafted(before: TScene[]): TScene[] {
 
 const draftOf = (before: TScene[], after: TScene[], command = new AgentDraftCommand({ before, after, selection: [] })) => ({
 	projectId: "p1", label: "Tighter intro", applied: 3, failed: 0, rootSceneId: "main", elsewhere: null,
-	before, after, mediaName: new Map<string, string>(), command,
+	before, after, cuts: [], ripple: false, mediaName: new Map<string, string>(), command,
 });
 
 describe("what a draft changed", () => {
