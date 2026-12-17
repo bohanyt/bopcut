@@ -65,6 +65,7 @@ export function PreviewInteractionOverlay() {
 		? (place?: TextPlace | null) => (
 			<TextEditOverlay
 				element={editingText.element}
+				inside={editingText.field?.inside}
 				place={place}
 				onPreview={previewTextEdit}
 				onCommit={commitTextEdit}

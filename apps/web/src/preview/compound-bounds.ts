@@ -15,18 +15,24 @@ import { getHitElements } from "./hit-test";
 
 type Size = { width: number; height: number };
 type Point = { x: number; y: number };
-type Project = { canvasSize: Size; mediaAssets: MediaAsset[]; scenes: readonly TScene[] };
+export type ShownProject = { canvasSize: Size; mediaAssets: MediaAsset[]; scenes: readonly TScene[] };
 /** The sides of a box on a canvas. */
 type Box = { left: number; top: number; right: number; bottom: number };
 
 const CORNERS: Corner[] = ["top-left", "top-right", "bottom-left", "bottom-right"];
 
 /** A point of a compound clip's own canvas, on the canvas the clip is on. `frame` is where that shows all of it. */
-function outward({ x, y }: Point, frame: ElementBounds, canvas: Size): Point {
+export function outward({ x, y }: Point, frame: ElementBounds, canvas: Size): Point {
 	const radians = (frame.rotation * Math.PI) / 180;
 	const [cos, sin] = [Math.cos(radians), Math.sin(radians)];
 	const [dx, dy] = [(x - canvas.width / 2) * (frame.width / canvas.width), (y - canvas.height / 2) * (frame.height / canvas.height)];
 	return { x: frame.cx + dx * cos - dy * sin, y: frame.cy + dx * sin + dy * cos };
+}
+
+/** The same for a direction and how far it goes. */
+export function outwardWay({ x, y }: Point, frame: ElementBounds, canvas: Size): Point {
+	const [from, to] = [outward({ x: 0, y: 0 }, frame, canvas), outward({ x, y }, frame, canvas)];
+	return { x: to.x - from.x, y: to.y - from.y };
 }
 
 /** The other way round: null for a clip with no size. */
@@ -62,7 +68,7 @@ subscribeFontLoads(() => { fontLoads++; });
  * nothing. Each clip inside counts where it is halfway, when what brings it in and out does not move it: the
  * box stays the same while the clip plays.
  */
-function contentBox(element: CompoundElement, project: Project, inside: readonly string[]): Box | null {
+function contentBox(element: CompoundElement, project: ShownProject, inside: readonly string[]): Box | null {
 	const { canvasSize: canvas, mediaAssets, scenes } = project;
 	const scene = sceneOf(element, scenes, inside);
 	if (!scene) return null;
@@ -110,19 +116,27 @@ function contentBox(element: CompoundElement, project: Project, inside: readonly
 }
 
 /** The box around what a compound clip shows; null when it shows nothing. `frame` is where its whole canvas is. */
-export function compoundBounds({ element, frame, ...project }: Project & { element: CompoundElement; frame: ElementBounds }, inside: readonly string[] = []): ElementBounds | null {
+export function compoundBounds({ element, frame, ...project }: ShownProject & { element: CompoundElement; frame: ElementBounds }, inside: readonly string[] = []): ElementBounds | null {
 	const box = contentBox(element, project, inside);
 	return box && boxOf(box, frame, project.canvasSize);
 }
 
-/** Whether a compound clip draws something at a point of the canvas it is on. */
-function drawsAt({ element, frame, time, ...project }: Project & { element: CompoundElement; frame: ElementBounds; time: number }, at: Point, inside: readonly string[]): boolean {
-	const { canvasSize: canvas, mediaAssets, scenes } = project;
+/** The scene a compound clip shows at a moment, and where a point of the canvas it is on is in there; null where it shows none. */
+export function insideAt({ element, frame, time, ...project }: ShownProject & { element: CompoundElement; frame: ElementBounds; time: number }, at: Point, inside: readonly string[] = []) {
+	const { canvasSize: canvas, scenes } = project;
 	const scene = sceneOf(element, scenes, inside);
 	const point = scene && inward(at, frame, canvas);
-	if (!scene || !point || point.x < 0 || point.y < 0 || point.x > canvas.width || point.y > canvas.height) return false;
-	const tracks = tracksShownBy(scene, element);
-	const currentTime = time - element.startTime + element.trimStart;
+	if (!scene || !point || point.x < 0 || point.y < 0 || point.x > canvas.width || point.y > canvas.height) return null;
+	return { scene, point, tracks: tracksShownBy(scene, element), currentTime: time - element.startTime + element.trimStart };
+}
+
+/** Whether a compound clip draws something at a point of the canvas it is on. */
+function drawsAt(clip: Parameters<typeof insideAt>[0], at: Point, inside: readonly string[]): boolean {
+	const { element: _, frame: _frame, time: _time, ...project } = clip;
+	const { canvasSize: canvas, mediaAssets } = project;
+	const content = insideAt(clip, at, inside);
+	if (!content) return false;
+	const { scene, point, tracks, currentTime } = content;
 	if (is3dScene(scene)) {
 		const sight = { canvas, camera: sceneCameraAt(tracks, currentTime) };
 		const models = sceneModels(mediaAssets, canvas, currentTime);
@@ -133,7 +147,7 @@ function drawsAt({ element, frame, time, ...project }: Project & { element: Comp
 }
 
 /** The clips of a flat canvas at a moment, from the bottom up, with compound clips by what they show. */
-export function getShownElements({ tracks, currentTime, onlyElements, ...project }: Project & {
+export function getShownElements({ tracks, currentTime, onlyElements, ...project }: ShownProject & {
 	tracks: SceneTracks; currentTime: number; onlyElements?: readonly ElementRef[];
 }, inside: readonly string[] = []): ElementWithBounds[] {
 	const { canvasSize, mediaAssets } = project;

@@ -20,6 +20,9 @@ const { usePropertiesStore } = await import("@/components/editor/panels/properti
 const { usePhoneSheet } = await import("@/components/editor/phone-sheet");
 const { useTightenPausesRequest } = await import("./components/tighten-pauses-dialog");
 const { useNormalizing } = await import("./normalize-loudness");
+const { buildTemplate } = await import("@/templates/build");
+const { BUILT_IN_TEMPLATES } = await import("@/templates/built-in");
+const { useTemplateFocus } = await import("@/templates/focus");
 // The panels' stores as the editor starts, put back after each test: the tools change their tabs.
 const startingAssets = useAssetsPanelStore.getState();
 const startingProperties = usePropertiesStore.getState();
@@ -52,6 +55,8 @@ describe("which quick tools a clip gets (#1728)", () => {
 		expect(quickToolsFor({ element: cam, asset: footage({ hasAudio: false }), locked: false })).toEqual(["followFace", "animation"]);
 		expect(quickToolsFor({ element: text("title", 0, 2), asset: null, locked: false })).toEqual(["style", "animation"]);
 		expect(quickToolsFor({ element: rect("box", 0, 2), asset: null, locked: false })).toEqual([]);
+		// A template with words to fill in.
+		expect(quickToolsFor({ element: rect("box", 0, 2), asset: null, locked: false, fillsIn: true })).toEqual(["editText"]);
 		// A locked clip: none, as each would change it.
 		expect(quickToolsFor({ element: cam, asset: footage(), locked: true })).toEqual([]);
 	});
@@ -220,5 +225,27 @@ describe("quick tools in Properties and on the phone's strip (#1728)", () => {
 			editor.selection.setSelectedElements({ elements: [{ trackId: "t-main", elementId: "bg" }, { trackId: "t-text", elementId: "title" }] });
 		});
 		expect(names()).toEqual(["split", "delete", "undo", "redo"]);
+	});
+
+	test("on a phone a template has Edit text: its words open in the sheet with the first one ready to type over", async () => {
+		phone = true;
+		const editor = openEditor();
+		const built = buildTemplate({ definition: BUILT_IN_TEMPLATES[0], frame: { width: 1080, height: 1920 }, locale: "en" });
+		let placed!: ReturnType<typeof editor.timeline.addTemplate>;
+		await act(async () => {
+			placed = editor.timeline.addTemplate({ ...built, startTime: 0 as never });
+			editor.selection.setSelectedElements({ elements: [placed] });
+		});
+		await render(<ClipToolStrip />);
+		expect(names()).toEqual(["split", "delete", "editText", "undo", "redo"]);
+		expect(tools()[2].textContent).toBe("Edit text");
+		await act(async () => tools()[2].click());
+		expect(usePropertiesStore.getState().request).toMatchObject({ elementType: "compound", tabId: "compound" });
+		expect([usePhoneSheet.getState().sheet, useTemplateFocus.getState().elementId]).toEqual(["properties", placed.elementId]);
+		useTemplateFocus.setState({ elementId: null });
+		// In Properties the words are in front of the person already; a plain compound clip has none.
+		await act(async () => { root?.unmount(); });
+		await render(<QuickToolsBar clip={placed} />);
+		expect(names()).toEqual([]);
 	});
 });

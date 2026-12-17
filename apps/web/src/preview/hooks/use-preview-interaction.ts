@@ -51,11 +51,13 @@ export function usePreviewInteraction({
 				editor.timeline.getElementsWithTracks({ elements: [...elements] }),
 			previewElements: (updates, options) =>
 				editor.timeline.previewElements({ updates, ...options }),
+			previewTemplates: (change) => editor.timeline.previewTemplates(change),
 			commitPreview: () => editor.timeline.commitPreview(),
 			beginPreviewGesture: editor.timeline.beginPreviewGesture,
 		},
 		playback: {
 			getIsPlaying: () => editor.playback.getIsPlaying(),
+			pause: () => editor.playback.pause(),
 			subscribe: (listener) => editor.playback.subscribe(listener),
 		},
 		preview: {

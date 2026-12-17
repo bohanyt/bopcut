@@ -154,7 +154,7 @@ test("moving the playhead keeps the text typed on the canvas, in one Undo step, 
 	const deps = {
 		...base,
 		scene: { ...base.scene, getCurrentTime: () => editor.playback.getCurrentTime() },
-		playback: { getIsPlaying: () => editor.playback.getIsPlaying(), subscribe: (listener: () => void) => editor.playback.subscribe(listener) },
+		playback: { getIsPlaying: () => editor.playback.getIsPlaying(), pause: () => editor.playback.pause(), subscribe: (listener: () => void) => editor.playback.subscribe(listener) },
 	};
 	const controller = new PreviewInteractionController({ depsRef: { current: deps } });
 	const content = () => editor.scenes.getActiveScene().tracks.overlay[0].elements[0].params.content;
