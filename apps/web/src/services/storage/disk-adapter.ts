@@ -148,6 +148,11 @@ export class DiskAdapter {
 		if (response.status === 404) throw new Error(VERSION_GONE);
 		return (await checked(response)).json();
 	}
+	/** The project as a version holds it, only to look at; null when that version is gone. */
+	async readVersion(id: string, versionId: string): Promise<SerializedProject | null> {
+		const response = await fetch(`${projectUrl(id)}/versions/${encodeURIComponent(versionId)}`, { cache: "no-store" }).catch(serverAway);
+		return response.status === 404 ? null : (await checked(response)).json();
+	}
 	/** The project from before the draft that staged this note's edit, and the draft's changes; null when not kept (any more). */
 	async stagedDraft(id: string, noteId: string): Promise<{ project: SerializedProject; changes: string } | null> {
 		const response = await fetch(`${projectUrl(id)}/versions?staged=${encodeURIComponent(noteId)}`, { cache: "no-store", signal: AbortSignal.timeout(STAGED_DRAFT_WAIT_MS) }).catch(serverAway);

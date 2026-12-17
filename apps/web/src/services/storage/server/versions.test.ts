@@ -4,7 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import { DELETE, GET, POST, PUT } from "../../../app/api/storage/[...slug]/route";
 import type { ProjectVersion, VersionKind } from "../types";
-import { EARLIER_DAYS, LATEST_VERSIONS, deleteVersion, keepStagedDraft, keepVersion, listVersions, openVersion, versionsToKeep } from "./versions";
+import { EARLIER_DAYS, LATEST_VERSIONS } from "../version-limits";
+import { deleteVersion, keepVersion, listVersions, noteDraft, openVersion, versionsToKeep } from "./versions";
 
 let root: string;
 const previous = process.env.BOPENCUT_DATA;
@@ -66,6 +67,19 @@ describe("earlier versions of a project", () => {
 		expect(await listVersions("same")).toMatchObject([{ id: saved.id, kind: "saved" }]);
 	});
 
+	test("an applied draft is noted on the copy it started from, also one that was there already", async () => {
+		const draft = { at: "2026-12-01T12:00:00.000Z", changes: 3 };
+		await store("noted", 1);
+		const exported = (await keepVersion("noted", { kind: "export", label: "out.mp4" }))!.version;
+		const started = (await keepVersion("noted", { kind: "draft", label: "Cut" }))!;
+		expect(started).toEqual({ made: false, version: exported });
+		expect(await noteDraft("noted", started.version.id, draft)).toBe(true);
+		expect(await listVersions("noted")).toEqual([{ ...exported, draft }]);
+		expect(await noteDraft("noted", "1796119200000-draft", draft)).toBe(false);
+		// That draft was undone and the project saved as it was: it left nothing.
+		expect((await keepVersion("noted", { kind: "saved" }))!.version).not.toHaveProperty("draft");
+	});
+
 	test("kept in one millisecond, or after the clock was set back, versions still sort and keep their own files", async () => {
 		const ids: string[] = [];
 		for (const [i, at] of [5_000_000_000_000, 5_000_000_000_000, 4_000_000_000_000].entries()) {
@@ -124,6 +138,8 @@ describe("earlier versions of a project", () => {
 		await store("media", 0);
 		expect((await DELETE(new Request(`http://127.0.0.1:3021/api/storage/${media}`, { method: "DELETE", headers: { "X-Media-Preserve-For-Undo": "1" } }), { params: Promise.resolve({ slug: media.split("/") }) })).ok).toBe(true);
 		const listed = async () => (await (await call("projects/media/media")).json()) as { id: string }[];
+		// Only looked at, it puts nothing back.
+		expect((await (await call(`projects/media/versions/${version.id}`)).json()).scenes[0].tracks.main.elements).toHaveLength(1);
 		expect(JSON.stringify(await listed())).not.toContain("m1");
 		await openVersion("media", version.id);
 		expect(JSON.stringify(await listed())).toContain("m1");
@@ -131,10 +147,11 @@ describe("earlier versions of a project", () => {
 
 	test("the changes of a draft that staged edits for review are kept as long as the version from before it", async () => {
 		const ask = (note: string) => call(`projects/staged/versions?staged=${note}`);
+		const note = (versionId: string, notes: string[], changes: string) => noteDraft("staged", versionId, { at: new Date(0).toISOString(), changes: 1, staged: { notes, changes } });
 		await store("staged", 1);
 		const { version } = (await keepVersion("staged", { kind: "draft" }))!;
-		expect(await keepStagedDraft("staged", "1796119200000-draft", { notes: ["n1"], changes: "{}" })).toBe(false);
-		expect(await keepStagedDraft("staged", version.id, { notes: ["n1", "n2"], changes: "{\"ops\":[]}" })).toBe(true);
+		expect(await note("1796119200000-draft", ["n1"], "{}")).toBe(false);
+		expect(await note(version.id, ["n1", "n2"], "{\"ops\":[]}")).toBe(true);
 		expect(await (await ask("n2")).json()).toMatchObject({ project: { metadata: { id: "staged" } }, changes: "{\"ops\":[]}" });
 		expect((await ask("n3")).status).toBe(404);
 		expect(await copies("staged")).toEqual([`${version.id}.changes.gz`, `${version.id}.json.gz`]);
@@ -143,12 +160,12 @@ describe("earlier versions of a project", () => {
 		expect(saved).not.toHaveProperty("staged");
 		expect([await copies("staged"), (await ask("n1")).status]).toEqual([[`${saved.id}.json.gz`], 404]);
 		// So do those of a draft that started from the saved copy, once it is saved again.
-		await keepStagedDraft("staged", saved.id, { notes: ["n3"], changes: "{}" });
+		await note(saved.id, ["n3"], "{}");
 		expect((await keepVersion("staged", { kind: "saved" }))!.version).toEqual(saved);
 		expect(await copies("staged")).toEqual([`${saved.id}.json.gz`]);
 		await store("staged", 2);
 		const next = (await keepVersion("staged", { kind: "draft" }))!.version;
-		await keepStagedDraft("staged", next.id, { notes: ["n4"], changes: "{}" });
+		await note(next.id, ["n4"], "{}");
 		await deleteVersion("staged", next.id);
 		expect(await copies("staged")).toEqual([`${saved.id}.json.gz`]);
 	});
@@ -162,6 +179,7 @@ describe("earlier versions of a project", () => {
 		expect(await (await call("projects/http/versions")).json()).toEqual({ versions: [kept.version] });
 		expect((await (await call(url, "POST")).json()).metadata.id).toBe("http");
 		expect((await call("projects/http/versions", "POST", { kind: "other" })).status).toBe(400);
+		expect((await call("projects/http/versions/1796119200001-draft")).status).toBe(404);
 		expect((await call("projects/none/versions", "POST", { kind: "draft" })).status).toBe(404);
 		expect((await call("projects/http/versions/..%2F..%2Fproject", "POST")).status).toBe(404);
 		expect((await call(url, "DELETE")).status).toBe(200);

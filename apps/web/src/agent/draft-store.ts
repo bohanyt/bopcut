@@ -4,7 +4,8 @@ import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { atomicWrite } from "@/services/storage/server/files";
-import { isVersionId, keepStagedDraft } from "@/services/storage/server/versions";
+import { isVersionId, noteDraft } from "@/services/storage/server/versions";
+import type { StagedDraft } from "./staged-draft";
 
 /** Test seams: run between the steps, to simulate an agent writing a new draft at that moment. */
 export type ConsumeHooks = { beforeClaim?: () => Promise<void>; afterClaim?: () => Promise<void> };
@@ -52,16 +53,25 @@ export async function consumeAppliedDraft(workspace: string, rev: unknown, hooks
 }
 
 /**
- * Keeps what Reject needs of a draft that staged edits for review (`staged`, as the editor sent it with the
- * result) with the project. When it cannot be kept the draft is applied all the same: a rejected edit of it then
- * waits for the agent.
+ * Notes an applied draft on the version kept before it: how many changes it made, and what Reject needs when it
+ * staged edits for review (`staged`, as the editor sent it with the result). When that cannot be kept the draft is
+ * applied all the same: a rejected edit of it then waits for the agent.
  */
-export async function keepStagedChanges({ projectId, versionBefore }: Record<string, unknown>, staged: unknown): Promise<void> {
-	const { notes, changes } = (staged ?? {}) as { notes?: unknown; changes?: unknown };
-	if (typeof projectId !== "string" || !/^[\w-]{1,128}$/.test(projectId) || typeof versionBefore !== "string" || !isVersionId(versionBefore)) return;
-	if (!Array.isArray(notes) || !notes.every((id) => typeof id === "string") || typeof changes !== "string") return;
-	await keepStagedDraft(projectId, versionBefore, { notes, changes }).catch((error) => console.error(`Could not keep a draft's changes (${projectId}):`, error));
+export async function noteAppliedDraft({ applied, projectId, versionBefore, appliedAt, results, resultsTooLarge }: Record<string, unknown>, staged: unknown): Promise<void> {
+	if (applied !== true || typeof projectId !== "string" || !/^[\w-]{1,128}$/.test(projectId) || typeof versionBefore !== "string" || !isVersionId(versionBefore)) return;
+	const time = typeof appliedAt === "string" ? Date.parse(appliedAt) : Number.NaN;
+	await noteDraft(projectId, versionBefore, {
+		at: new Date(Number.isNaN(time) ? Date.now() : time).toISOString(),
+		// A result too large to store comes without them, only with how many there were.
+		changes: typeof resultsTooLarge === "number" ? resultsTooLarge : Array.isArray(results) ? results.filter((result) => result?.ok === true).length : 0,
+		staged: isStagedDraft(staged) ? staged : undefined,
+	}).catch((error) => console.error(`Could not note a draft with its version (${projectId}):`, error));
 }
+
+const isStagedDraft = (value: unknown): value is StagedDraft => {
+	const { notes, changes } = (value ?? {}) as { notes?: unknown; changes?: unknown };
+	return Array.isArray(notes) && notes.every((id) => typeof id === "string") && typeof changes === "string";
+};
 
 /** Where a draft's own result is kept, relative to the workspace (`draft-result.json` holds the latest one). */
 export function draftResultFile(rev: string): string {

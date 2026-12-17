@@ -1,4 +1,6 @@
 import type { EditorCore } from "@/core";
+import { useOpenTabs } from "@/agent/open-tabs";
+import { rememberVisit } from "./last-visits";
 
 /**
  * Restores the playhead of the project that was opened and stores its place when the editor is left:
@@ -16,6 +18,7 @@ export function rememberPlayhead(editor: EditorCore): () => void {
 	const remember = () => {
 		const projectId = editor.project.getActiveOrNull()?.metadata.id;
 		if (!projectId || editor.project.getSession() !== session) return;
+		if (useOpenTabs.getState().viewOnly === null) rememberVisit(projectId);
 		// A failed save keeps its own retries.
 		if (editor.save.getLastError(projectId)) return;
 		editor.project.storePlayhead();

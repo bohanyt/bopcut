@@ -110,6 +110,8 @@ export type ProjectVersion = {
 	clips: number;
 	/** The stored project it is a copy of. */
 	revision: string;
+	/** The last agent's draft that started from this copy: when it was applied, and how many changes it made. */
+	draft?: { at: string; changes: number };
 	/** Before an agent's draft: the notes of the edits the draft staged for the person's review, when its changes are kept too. */
 	staged?: string[];
 };

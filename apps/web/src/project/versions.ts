@@ -1,6 +1,7 @@
 // Earlier versions of the open project, from the editor: keeping the project as it is now, and going back
 // to a version as one Undo step. The copies themselves are the server's (services/storage/server/versions.ts).
 import { dismissAppliedDraft } from "@/agent/applied-draft";
+import { dismissWhileAway } from "@/agent/while-away";
 import { AgentDraftCommand } from "@/agent/draft-command";
 import { whenPreviewEnds, withoutEditLog } from "@/agent/bridge-core";
 import { BatchCommand } from "@/commands";
@@ -101,8 +102,9 @@ export async function restoreVersion({ editor, versionId, asAgent = false }: { e
 	if (asAgent) editor.command.asAgent(run);
 	else run();
 	editor.save.markDirty({ force: true });
-	// The card of the last draft is about a timeline that is no longer there.
+	// The card of the last draft, or of those applied meanwhile, is about a timeline that is no longer there.
 	dismissAppliedDraft();
+	dismissWhileAway();
 
 	const missing = await readVersionMedia({ editor, projectId, scenes: after });
 	const saveError = editor.project.getSession() === session ? await editor.save.settleProject(projectId) : null;

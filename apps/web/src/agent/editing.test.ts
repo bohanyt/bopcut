@@ -1,14 +1,19 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { toast } from "sonner";
 import os from "node:os";
 import path from "node:path";
 import type { EditorCore } from "@/core";
+import { lastVisit } from "@/project/last-visits";
 import { editHere, isViewOnly, startEditingTab } from "./editing-client";
 import { useOpenTabs } from "./open-tabs";
 import { isProjectOpen } from "./render-server";
 import { tabStreamClosed, tabStreamMessage, tabStreamOpened } from "./tab-stream";
 import { startAgentWake } from "./wake-client";
 import { editingReleased, editingTab, handleEditing, handleWake, isPersonsTabOpen, isTabOpening, OPENING_MS, resetWake, takeEditing } from "./wake-server";
+
+mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
+mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false }));
+const whileAway = await import("./while-away");
 
 afterEach(() => {
 	resetWake();
@@ -321,6 +326,48 @@ describe("one editor per project: the tab", () => {
 		} finally {
 			loading.mockRestore();
 			dismiss.mockRestore();
+		}
+	});
+
+	test("says what changed since the last visit, in a tab that edits the project", async () => {
+		const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+		const kept = new Map<string, string>();
+		Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => { kept.set(key, value); } } });
+		const show = spyOn(whileAway, "showWhileAway").mockImplementation(async () => {});
+		try {
+			const visit = async (editingTab: string | null) => {
+				const fake = fakeEditor(null);
+				const tab = startEditingTab({ editor: fake.editor, streamTab: "b1", agentPage: false, fetchImpl: async () => Response.json({ editor: editingTab, revision: "r1" }) });
+				fake.open("p1");
+				expect(await until(() => fake.calls.includes("read p1 r1"))).toBe(true);
+				await new Promise((resolve) => setTimeout(resolve, 20));
+				tab.stop();
+				useOpenTabs.setState({ viewOnly: null });
+				return fake.editor;
+			};
+			// The first visit has nothing to catch up on; another tab edits it in the second.
+			await visit(null);
+			const first = lastVisit("p1");
+			expect(first).not.toBeNull();
+			await visit("a1");
+			expect([lastVisit("p1"), show.mock.calls.length]).toEqual([first, 0]);
+			const editor = await visit(null);
+			expect(show.mock.calls).toEqual([[{ editor, projectId: "p1", left: first! }]]);
+			const last = lastVisit("p1");
+			expect(last).toBeGreaterThan(first!);
+			// Left for another project while what was saved since is read: the next visit tells of it.
+			const fake = fakeEditor(null);
+			const tab = startEditingTab({ editor: fake.editor, streamTab: "b1", agentPage: false, fetchImpl: async () => Response.json({ editor: null, revision: "r2" }) });
+			fake.editor.save.readAgain = async ({ had }) => { if ((had as unknown as { id: string }).id === "p1") fake.open("p2"); return true; };
+			fake.open("p1");
+			expect(await until(() => lastVisit("p2") !== null)).toBe(true);
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			tab.stop();
+			expect([lastVisit("p1"), show.mock.calls.length]).toEqual([last, 1]);
+		} finally {
+			show.mockRestore();
+			if (original) Object.defineProperty(globalThis, "localStorage", original);
+			else delete (globalThis as { localStorage?: unknown }).localStorage;
 		}
 	});
 

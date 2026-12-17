@@ -345,6 +345,12 @@ class StorageService {
 		return version < CURRENT_PROJECT_VERSION ? migrateProject({ ...stored, version }, projectId, version) : stored;
 	}
 
+	/** The timelines an earlier version holds, to compare with; null when it is gone. */
+	async readVersionScenes({ projectId, versionId }: { projectId: string; versionId: string }): Promise<TScene[] | null> {
+		const stored = await this.projectsAdapter.readVersion(projectId, versionId);
+		return stored && scenesFromStored((await this.inThisFormat(projectId, stored)).scenes);
+	}
+
 	/** The timelines from before the draft that staged this note's edit for review, and the draft's changes (agent/staged-draft.ts). */
 	async loadStagedDraft({ projectId, noteId }: { projectId: string; noteId: string }): Promise<{ scenes: TScene[]; changes: string } | null> {
 		const kept = await this.projectsAdapter.stagedDraft(projectId, noteId);

@@ -9,6 +9,7 @@ import { promisify } from "node:util";
 import { gunzip, gzip } from "node:zlib";
 import type { StagedDraft } from "@/agent/staged-draft";
 import type { ProjectVersion, SerializedProject, VersionKind } from "../types";
+import { EARLIER_DAYS, LATEST_VERSIONS } from "../version-limits";
 import { isRecord } from "../migrations/transformers/utils";
 import { atomicWrite, projectDir, readJson, restoreKeptMedia, retryTransient, statFile, textRevision, withProjectLock } from "./files";
 import { mediaRefsOf, projectFile } from "./projects";
@@ -22,9 +23,6 @@ export const isVersionKind = (value: unknown): value is VersionKind => VERSION_K
 const VERSION_ID = /^(\d{13,})-(draft|export|saved|restore)$/;
 export const isVersionId = (value: string) => VERSION_ID.test(value);
 
-/** The versions bopcut keeps by itself: the latest ones, and the last one of each of some days before them. */
-export const LATEST_VERSIONS = 12;
-export const EARLIER_DAYS = 8;
 const MAX_LABEL = 200;
 
 const versionsDir = (id: string) => path.join(projectDir(id), "versions");
@@ -138,7 +136,7 @@ export async function keepVersion(id: string, { kind, label, now = Date.now }: {
 		if (latest?.revision === revision && (await statFile(versionFile(id, latest.id)))) {
 			if (REASON_RANK[kind] === 0 || REASON_RANK[kind] < REASON_RANK[latest.kind]) return { version: latest, made: false };
 			// The draft it was kept for is undone, so its changes go.
-			const { label: old, staged, ...same } = latest;
+			const { label: old, staged, draft: _draft, ...same } = latest;
 			const shown = name ?? (latest.kind === kind ? old : undefined);
 			// A new kind is a new id and file name: an index made again from the names still says it was saved,
 			// and a draft that then drops the copy it made no longer drops this one.
@@ -190,15 +188,16 @@ export async function openVersion(id: string, versionId: string): Promise<Serial
 }
 
 /**
- * Keeps the changes of a draft that staged edits for review (`notes`: their ids) beside the version kept before
- * it, for as long as that version stays. False when that is gone already.
+ * Notes on the version kept before an agent's draft that the draft was applied, `at` then, with `changes` changes.
+ * `staged`: what it changed, when it staged edits for review (`notes`: their ids); kept as long as the version is.
+ * False when that version is gone.
  */
-export async function keepStagedDraft(id: string, versionId: string, { notes, changes }: StagedDraft): Promise<boolean> {
+export async function noteDraft(id: string, versionId: string, { at, changes, staged }: { at: string; changes: number; staged?: StagedDraft }): Promise<boolean> {
 	return withProjectLock(id, async () => {
 		const versions = await listVersions(id);
 		if (!versions.some((version) => version.id === versionId)) return false;
-		await atomicWrite(changesFile(id, versionId), await pack(Buffer.from(changes)));
-		await writeIndex(id, versions.map((version) => (version.id === versionId ? { ...version, staged: notes } : version)));
+		if (staged) await atomicWrite(changesFile(id, versionId), await pack(Buffer.from(staged.changes)));
+		await writeIndex(id, versions.map((version) => (version.id === versionId ? { ...version, draft: { at, changes }, ...(staged && { staged: staged.notes }) } : version)));
 		return true;
 	});
 }
@@ -211,6 +210,12 @@ export async function openStagedDraft(id: string, noteId: string): Promise<{ pro
 		const [project, changes] = [await readCopy(id, version.id), await readPacked(changesFile(id, version.id))];
 		return project === null || changes === null ? null : { project: JSON.parse(project), changes };
 	});
+}
+
+/** The project as a version holds it, only to look at: nothing of the project changes (see `openVersion`). */
+export async function readVersion(id: string, versionId: string): Promise<SerializedProject | null> {
+	const text = await withProjectLock(id, () => readCopy(id, versionId));
+	return text === null ? null : JSON.parse(text);
 }
 
 /** Deletes a version; false when it is gone already. */
