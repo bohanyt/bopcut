@@ -36,6 +36,7 @@ import { AddMulticamContentCommand, ChangeMulticamCommand, CreateMulticamCommand
 import type { BuiltMulticam } from "@/multicam/create";
 import { AddTemplateContentCommand, ChangeTemplateCommand, SaveTemplateCommand } from "@/commands/timeline/element/template";
 import type { BuiltTemplate } from "@/templates/build";
+import type { ClipParams } from "@/templates/tracks";
 import type { SceneTemplate } from "@/templates/types";
 import { settleTemplates } from "@/templates/stretch";
 import { freeLayerOnTop } from "@/templates/track";
@@ -1248,7 +1249,7 @@ export class TimelineManager {
 	}
 
 	/** Makes the compound clip that was saved as a template one here too, or the clips it was made of (one undo step). */
-	saveTemplate(params: { clips: ElementRef[]; template: SceneTemplate }): void {
+	saveTemplate(params: { clips: ElementRef[]; template: SceneTemplate; room?: ClipParams }): void {
 		this.editor.command.execute({ command: new SaveTemplateCommand(params) });
 	}
 

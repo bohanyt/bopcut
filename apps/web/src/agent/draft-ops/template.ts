@@ -6,8 +6,10 @@ import { type ElementHit, orderedTracks, resolveCompoundTarget } from "../scene-
 import { assertNotStale, StaleError } from "../stale";
 import { findTrackByName } from "../track-names";
 import { buildTemplate } from "@/templates/build";
+import { buildOwnTemplate } from "@/templates/build-own";
 import { templateDefinition } from "@/templates/catalog";
-import { fillTemplate, templateFacts } from "@/templates/fields";
+import { fillTemplate, readTemplateFields, templateFacts } from "@/templates/fields";
+import { MOST_LETTERS } from "@/templates/letters";
 import { freeLayerOnTop } from "@/templates/track";
 import type { TemplateField } from "@/templates/types";
 import type { SceneTracks, TimelineElement, TimelineTrack } from "@/timeline";
@@ -24,11 +26,13 @@ function valuesOf(fields: unknown): Record<string, unknown> {
 	return fields as Record<string, unknown>;
 }
 
-/** Said, not refused: a long text still shows, over more lines or smaller. */
+/** Said, not refused: a long text still shows, over more lines or smaller, and one that is too long past the edge. */
 function longTexts(fields: readonly TemplateField[], values: Record<string, unknown>): string[] {
 	return fields.flatMap(({ id, fits }) => {
 		const length = typeof values[id] === "string" ? [...values[id]].length : 0;
-		return fits && length > fits ? [`${id} is ${length} characters, about ${fits} fit at full size: it will wrap or shrink`] : [];
+		if (!fits || length <= fits) return [];
+		const most = fits * MOST_LETTERS;
+		return [length > most ? `${id} is ${length} characters, too long: it gets very small or runs out of the frame; keep it under about ${most}, or ${fits} for full size` : `${id} is ${length} characters, about ${fits} fit at full size: it will wrap or shrink`];
 	});
 }
 
@@ -47,9 +51,11 @@ function trackFor(tracks: SceneTracks, track: OpOf<"template">["track"], clip: T
 
 export function templateOp(ctx: DraftContext, op: OpOf<"template">, result: any): void {
 	const unknown = Object.keys(op).filter((key) => !FIELDS.includes(key) && !ANY_OP.includes(key));
-	const definition = templateDefinition(op.template);
+	const own = typeof op.template === "string" ? ctx.templateOf?.(op.template) : undefined;
+	if (typeof own === "string") throw new Error(own);
+	const definition = own ? undefined : templateDefinition(op.template);
 	if (unknown.length) {
-		const meant = unknown.filter((key) => definition.fields.some(({ id }) => id === key));
+		const meant = unknown.filter((key) => (own?.file ?? definition)!.fields.some(({ id }) => id === key));
 		throw new Error(`template: unknown field${unknown.length > 1 ? "s" : ""} ${unknown.join(", ")}${meant.length ? ` (what is filled in goes in fields: {"${meant[0]}": …})` : ""}; template takes ${FIELDS.join(", ")}`);
 	}
 	if (typeof op.start !== "number" || !(op.start >= 0 && Number.isFinite(op.start))) throw new Error("template: start must be 0 or more");
@@ -60,7 +66,8 @@ export function templateOp(ctx: DraftContext, op: OpOf<"template">, result: any)
 	if ("error" in target) throw new Error(target.error);
 
 	const values = valuesOf(op.fields);
-	const { scene, element } = buildTemplate({ definition, frame: ctx.canvas, locale: "en", values, duration: op.duration, agentId: op.agent_id });
+	const given = { frame: ctx.canvas, values, duration: op.duration, agentId: op.agent_id };
+	const { scene, element } = definition ? buildTemplate({ definition, locale: "en", ...given }) : buildOwnTemplate({ ...own!, ...given });
 	const name = op.name?.trim() ?? element.name;
 	const clip = { ...element, id: generateUUID(), name, startTime: secs(op.start), ...(op.agent_id && { agentId: op.agent_id }) };
 	ctx.list = [...ctx.list, { ...scene, name }];
@@ -71,8 +78,8 @@ export function templateOp(ctx: DraftContext, op: OpOf<"template">, result: any)
 	});
 	result.agentId = op.agent_id;
 	result.sceneId = scene.id;
-	const warnings = [...longTexts(scene.template?.fields ?? [], values), ...definition.fields.filter(({ id, text }) => text && values[id] === undefined)
-		.map(({ id, name: called, text }) => `${id} (${called.en}) is not filled in: the video shows ${JSON.stringify(text?.en)}; give it a text, or "" to leave it out`)];
+	const warnings = [...longTexts(scene.template?.fields ?? [], values), ...readTemplateFields(scene).filter(({ field, kind, value }) => kind === "text" && value && values[field.id] === undefined)
+		.map(({ field, value }) => `${field.id} (${field.name}) is not filled in: the video shows ${JSON.stringify(value)}; give it a text, or "" to leave it out`)];
 	if (warnings.length) result.warnings = warnings;
 	ctx.touched.push({ sceneId: target.sceneId, elementId: clip.id });
 	ctx.address(result, "element", target.sceneId, clip.id);

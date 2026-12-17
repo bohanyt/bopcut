@@ -507,4 +507,12 @@ test("list_templates and the CLI list the designs, without a project", async () 
 	const cli = (query: string) => handleCli(new Request(`http://127.0.0.1:3000/api/agent/cli/templates${query}`), "templates", workspace);
 	expect(await (await cli("?group=names")).json()).toEqual(structuredContent);
 	expect((await cli("?group=intros")).status).toBe(400);
+
+	// The person's own, from the workspace: a file that is none is named with the reason.
+	await fs.mkdir(path.join(workspace, "templates"));
+	await fs.writeFile(path.join(workspace, "templates", "mine.bopcut-template.json"), "{}");
+	const own = (await call("list_templates", { group: "own" })).structuredContent;
+	expect(own).toEqual({ templates: [], problems: [{ file: "mine.bopcut-template.json", problem: expect.any(String) }] });
+	expect(await (await cli("?group=own")).json()).toEqual(own);
+	await fs.rm(path.join(workspace, "templates"), { recursive: true });
 });

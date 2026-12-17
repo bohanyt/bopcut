@@ -1,6 +1,6 @@
 import type { ElementRef, TScene } from "@/timeline";
 import { buildCompoundFromElements } from "@/timeline/compound";
-import { clipList } from "@/templates/tracks";
+import { type ClipParams, clipList, withClipParams } from "@/templates/tracks";
 import type { SceneTemplate } from "@/templates/types";
 import { ScenesChangeCommand } from "./compound";
 
@@ -36,13 +36,13 @@ export class ChangeTemplateCommand extends ScenesChangeCommand {
 export class SaveTemplateCommand extends ScenesChangeCommand {
 	override readonly label = "history.saveTemplate" as const;
 
-	constructor(private params: { clips: ElementRef[]; template: SceneTemplate }) {
+	constructor(private params: { clips: ElementRef[]; template: SceneTemplate; /** What its texts get, as in the file (`templates/text-room`). */ room?: ClipParams }) {
 		super();
 		this.selection = params.clips;
 	}
 
 	protected compute({ scenes, hostSceneId }: { scenes: TScene[]; hostSceneId: string }): TScene[] {
-		const { clips, template } = this.params;
+		const { clips, template, room = {} } = this.params;
 		const host = scenes.find(({ id }) => id === hostSceneId);
 		const only = clips.length === 1 && host ? clipList(host.tracks).find(({ id }) => id === clips[0].elementId) : undefined;
 		let sceneId = only?.type === "compound" ? only.sceneId : undefined;
@@ -52,6 +52,6 @@ export class SaveTemplateCommand extends ScenesChangeCommand {
 			sceneId = made.sceneId;
 			scenes = made.scenes;
 		}
-		return scenes.map((scene) => (scene.id === sceneId ? { ...scene, template, updatedAt: new Date() } : scene));
+		return scenes.map((scene) => (scene.id === sceneId ? { ...scene, template, tracks: withClipParams(scene.tracks, room), updatedAt: new Date() } : scene));
 	}
 }

@@ -25,6 +25,8 @@ import { guessKeyColor } from "@/effects/green-screen/key-color";
 import { ffmpegPicture } from "@/effects/green-screen/picture-server";
 import { shotsForDraft, type ShotPlan } from "./split-shots-prep";
 import { lineUpsForDraft } from "./line-up-prep";
+import { ownTemplatesForDraft } from "./own-templates";
+import { readOwnTemplate } from "@/templates/template-files";
 import { recordingElements } from "./multicam-media";
 import { lineUpMedia } from "@/multicam/line-up-server";
 import { ffmpegSceneSignal } from "@/timeline/scene-cut-frames-server";
@@ -272,6 +274,7 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 		isModel: (id) => isModelFile({ name: assets.get(id)?.diskFile ?? "" }),
 		// A freshly opened editor has ripple off: so does the server.
 		canvas, fps: project.settings.fps, ripple: false, followOf: (op) => follows.get(op), shotsOf: (op) => shots.get(op), lineUpOf: (op) => lineUps.get(op), hasSound,
+		templateOf: await ownTemplatesForDraft(ops, (id) => readOwnTemplate(id, workspace)),
 		wordsOf: (id) => parseSourceWords(assets.get(id)?.words) ?? undefined,
 		bannedOf: (id) => banned[id],
 	});

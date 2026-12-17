@@ -20,6 +20,9 @@ import { screenColorOf } from "@/effects/green-screen/clip-picture";
 import { isAgentPage } from "./editing-client";
 import { shotsForDraft, type ShotPlan } from "./split-shots-prep";
 import { lineUpsForDraft } from "./line-up-prep";
+import { ownTemplatesForDraft } from "./own-templates";
+import { ownTemplate } from "@/templates/own";
+import { TemplateGone } from "@/templates/own-types";
 import { recordingElements } from "./multicam-media";
 import { requestLineUp } from "@/multicam/line-up-request";
 import { readSceneSignal } from "@/timeline/scene-cut-frames";
@@ -653,6 +656,10 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	if (switched()) return stopSwitched();
 	// Media whose files have banned spans (asset facts), read once the draft's own imports are stored.
 	const bannedMedia = await loadBannedMedia(projectId);
+	const templateOf = await ownTemplatesForDraft(ops, (id) => ownTemplate(id).catch((error: unknown) => {
+		if (error instanceof TemplateGone) return null;
+		throw error;
+	}));
 	/** The scene the draft edits, once nothing is being dragged; "stopped" when the draft can no longer apply (reported). */
 	const rootNow = async (): Promise<ReturnType<typeof draftRoot> | "stopped"> => {
 		const stop = async (error: string) => {
@@ -730,7 +737,7 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 		bannedOf: bannedMedia ? (id) => bannedMedia[id] : undefined,
 		followOf: (op) => follows.get(op),
 		shotsOf: (op) => shots.get(op),
-		lineUpOf: (op) => lineUps.get(op), hasSound,
+		lineUpOf: (op) => lineUps.get(op), templateOf, hasSound,
 	});
 	// The open scene stays open unless the draft removed the compound being edited: then the root opens.
 	// A draft for another Mix than the open one leaves the editor where it is.

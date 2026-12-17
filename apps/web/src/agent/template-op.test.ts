@@ -1,7 +1,10 @@
 import { describe, expect, mock, test } from "bun:test";
 import { BUILT_IN_TEMPLATES } from "@/templates/built-in";
 import { listTemplates } from "@/templates/catalog";
+import type { OwnTemplate } from "@/templates/build-own";
 import { fillByPerson, readTemplateFields } from "@/templates/fields";
+import { fieldChoices, toTemplateFile } from "@/templates/save";
+import { buildTemplate } from "@/templates/build";
 import { getChannelKeys } from "@/templates/test-keys";
 import { calculateTotalDuration, type CompoundElement, type TimelineElement, type TScene } from "@/timeline";
 import { fixture, getHost, t } from "@/timeline/__tests__/compound-fixtures";
@@ -10,6 +13,7 @@ import { TICKS_PER_SECOND } from "@/wasm";
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false }));
 const { computeAgentDraft } = await import("./draft");
+const { ownTemplatesForDraft } = await import("./own-templates");
 const { buildSceneSnapshot } = await import("./snapshot");
 const { fieldsMapOf } = await import("./stale");
 
@@ -86,6 +90,17 @@ describe("the template op", () => {
 		const out = run(fixture(), { ...GUEST, fields: { title, subtitle: "" } });
 		expect(out.results[0]).toMatchObject({ ok: true, warnings: [`title is ${title.length} characters, about 30 fit at full size: it will wrap or shrink`] });
 		expect(filled(out.scenes).title).toBe(title);
+	});
+
+	test("one that runs out of the frame even at its smallest is said with how long it can be, which is less in a narrow frame", () => {
+		const TALL = { canvas: { width: 1080, height: 1920 } };
+		const warned = (length: number, more = {}) => run(fixture(), { ...GUEST, fields: { title: "x".repeat(length), subtitle: "" } }, more).results[0].warnings;
+		expect(warned(61)).toEqual(["title is 61 characters, too long: it gets very small or runs out of the frame; keep it under about 60, or 30 for full size"]);
+		expect([warned(30), warned(22, TALL)]).toEqual([undefined, undefined]);
+		expect(warned(23, TALL)).toEqual(["title is 23 characters, about 22 fit at full size: it will wrap or shrink"]);
+		expect(warned(61, TALL)).toEqual(["title is 61 characters, too long: it gets very small or runs out of the frame; keep it under about 44, or 22 for full size"]);
+		const later = run(placed(), { op: "set", match: MATCH, fields: { title: "x".repeat(80) } }).results[0];
+		expect(later.warnings).toEqual(["title is 80 characters, too long: it gets very small or runs out of the frame; keep it under about 60, or 30 for full size"]);
 	});
 
 	test("a text that was not filled in is said, as the design's own would be in the video", () => {
@@ -185,4 +200,71 @@ test("the list says in few tokens what each design is for and what fits", () => 
 	for (const template of templates) expect(JSON.stringify(template).length).toBeLessThan(330);
 	expect(listTemplates("titles").templates.map(({ id }) => id)).toEqual(["slab-title"]);
 	expect(() => listTemplates("intros")).toThrow("group is one of names, titles, cards");
+});
+
+describe("a template of the person's own", () => {
+	const { scene } = buildTemplate({ definition: BUILT_IN_TEMPLATES[0], frame: { width: 1920, height: 1080 }, locale: "en", values: { title: "Rani Utami", subtitle: "Host" } });
+	const own: OwnTemplate = {
+		hash: "abc",
+		file: toTemplateFile({
+			content: scene, id: "my-host", name: "My host", group: "names", about: "Each guest", frame: { width: 1920, height: 1080 }, timing: { in: 0.7, out: 0.4 },
+			fields: fieldChoices(scene).filter(({ id }) => id === "title" || id === "subtitle").map(({ id, set }) => ({ id, name: id === "title" ? "Who" : "Role", set, ...(id === "title" && { fits: 20 }) })),
+		}),
+	};
+	const MINE = { ...GUEST, template: "my-host" };
+	const templateOf = (id: string) => (id === "my-host" ? own : id === "broken" ? "template broken cannot be used: larger than 8 MB" : undefined);
+
+	test("is placed and changed like any other, its clips named after the agent's", () => {
+		const out = run(fixture(), { ...MINE, fields: { title: "Budi Santoso" } }, { templateOf });
+		expect(out.results[0]).toMatchObject({ ok: true, agentId: "guest", track: "Templates", warnings: ['subtitle (Role) is not filled in: the video shows "Host"; give it a text, or "" to leave it out'] });
+		expect(clipOf(out.scenes)).toMatchObject({ name: "My host", startTime: t(2), duration: t(4), trimEnd: 0 });
+		expect(contentOf(out.scenes).template).toMatchObject({ from: { id: "my-host", hash: "abc" }, name: "My host" });
+		expect(filled(out.scenes)).toEqual({ title: "Budi Santoso", subtitle: "Host" });
+		const inside = all(contentOf(out.scenes)).map(({ agentId }) => agentId);
+		expect(inside.every((id) => id?.startsWith("guest."))).toBe(true);
+		expect(new Set(inside).size).toBe(inside.length);
+		const later = run(out.scenes, { op: "set", match: MATCH, duration: 9, fields: { subtitle: "Chef" } });
+		expect(later.results[0]).toMatchObject({ ok: true });
+		expect(clipOf(later.scenes)).toMatchObject({ duration: t(9), sourceDuration: t(9) });
+		expect(filled(later.scenes).subtitle).toBe("Chef");
+		// Two of one design are apart.
+		const two = run(out.scenes, { ...MINE, agent_id: "second", start: 8, fields: { title: "Sari", subtitle: "" } }, { templateOf });
+		expect([filled(two.scenes).title, filled(two.scenes, "second").title, two.results[0].warnings]).toEqual(["Budi Santoso", "Sari", undefined]);
+	});
+
+	test.each([
+		[{ template: "broken" }, "template broken cannot be used: larger than 8 MB"],
+		[{ template: "gone" }, "slab-title and the person's own (list_templates)"],
+		[{ fields: { accent: "#ffffff" } }, 'no field "accent" (it has title, subtitle)'],
+		[{ fields: undefined, title: "Budi" }, 'unknown field title (what is filled in goes in fields: {"title": …})'],
+	])("refuses %j", (wrong, why) => {
+		const out = run(fixture(), { ...MINE, ...wrong }, { templateOf });
+		expect(out.results[0].ok).toBe(false);
+		expect(out.results[0].error).toContain(why);
+	});
+
+	test("is read once for a draft, and only when an op names it", async () => {
+		const asked: string[] = [];
+		const ops = [MINE, { ...MINE, start: 9 }, GUEST, { ...GUEST, template: "bad" }, { ...GUEST, template: "gone" }, { op: "delete", match: MATCH }, { op: "template" }];
+		const find = await ownTemplatesForDraft(ops as never, async (id) => {
+			asked.push(id);
+			if (id === "bad") throw new Error("not a file");
+			return id === "my-host" ? own : null;
+		});
+		expect(asked).toEqual(["my-host", "bad", "gone"]);
+		expect([find("my-host"), find("bad"), find("gone"), find("margin-name")]).toEqual([own, "template bad cannot be used: not a file", undefined, undefined]);
+	});
+
+	test("comes first in the list, under its kind and under own, with the files that cannot be read", () => {
+		const head = { id: "my-host", name: "My host", group: "names" as const, about: "Each guest", frame: own.file.frame, duration: 5, in: 0.7, out: 0.4, fonts: [], hash: "abc", fields: [{ id: "title", name: "Who", kind: "text" as const, fits: 20 }] };
+		const given = { templates: [head], problems: [{ file: "x.bopcut-template.json", problem: "larger than 8 MB" }] };
+		const ids = (group?: string) => listTemplates(group, given).templates.map(({ id }) => id);
+		expect(listTemplates("own", given)).toEqual({
+			templates: [{ id: "my-host", own: true, name: "My host", group: "names", about: "Each guest", len: 5, min: 1.3, fields: { title: "text 20: Who" } }],
+			problems: given.problems,
+		} as never);
+		expect([ids()[0], ids("names"), ids("titles")]).toEqual(["my-host", ["my-host", "margin-name"], ["slab-title"]]);
+		expect(listTemplates("names", given)).not.toHaveProperty("problems");
+		expect(listTemplates()).not.toHaveProperty("problems");
+	});
 });

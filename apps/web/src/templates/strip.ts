@@ -7,7 +7,7 @@ import { DEFAULT_FPS } from "@/fps/defaults";
 import { mediaTimeFromSeconds } from "@/wasm";
 import type { Frame } from "./definition";
 import { TEMPLATE_LIMITS, type TemplateFile } from "./file";
-import { buildOwnTemplate } from "./own";
+import { buildOwnTemplate } from "./build-own";
 import { STRIP_BACKGROUND, STRIP_FRAMES, stripMoments } from "./strip-look";
 
 /** The longest side of one picture. */

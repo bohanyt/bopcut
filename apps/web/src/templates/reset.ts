@@ -3,7 +3,8 @@ import { calculateTotalDuration, type TScene } from "@/timeline";
 import { mediaTimeToSeconds } from "@/wasm";
 import { buildTemplate } from "./build";
 import { BUILT_IN_TEMPLATES } from "./built-in";
-import { buildOwnTemplate, ownTemplate } from "./own";
+import { buildOwnTemplate } from "./build-own";
+import { ownTemplate } from "./own";
 
 /**
  * The content as its design has it, at the length it has now; null when it came from none. Throws when it came
