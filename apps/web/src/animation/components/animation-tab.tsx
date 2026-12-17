@@ -38,6 +38,7 @@ import {
 } from "@/animation/presets";
 import { getPresetDurationRange } from "@/animation/duration-control";
 import { is3dText } from "@/text3d/params";
+import { WhileShownField } from "@/components/editor/panels/properties/rules/while-shown-field";
 import type { TimelineElement } from "@/timeline";
 import { useElementPreview } from "@/timeline/hooks/use-element-preview";
 
@@ -300,6 +301,7 @@ export function AnimationTab({
 			<SectionContent>
 				<SectionFields>
 					<PresetSide side="in" element={renderElement} trackId={trackId} current={presets.in} onApply={onApply} />
+					<WhileShownField element={renderElement} trackId={trackId} />
 					<PresetSide side="out" element={renderElement} trackId={trackId} current={presets.out} onApply={onApply} />
 					{typing && !is3dText(element) && (
 						<SectionField label={t("params.typewriterCaret")}>
