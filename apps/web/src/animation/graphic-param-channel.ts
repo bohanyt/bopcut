@@ -3,6 +3,7 @@ import type {
 	GraphicParamPath,
 } from "@/animation/types";
 import type { ParamDefinition, ParamValues } from "@/params";
+import { limitsOfParam } from "./limits";
 import { resolveAnimationPathValueAtTime } from "./resolve";
 
 export const GRAPHIC_PARAM_PATH_PREFIX = "params.";
@@ -58,6 +59,7 @@ export function resolveGraphicParamsAtTime({
 			propertyPath: path,
 			localTime: Math.max(0, localTime),
 			fallbackValue: params[param.key] ?? param.default,
+			limits: limitsOfParam(param),
 		});
 	}
 

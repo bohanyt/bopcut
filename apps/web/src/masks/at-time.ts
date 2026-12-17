@@ -1,5 +1,6 @@
 // A mask over time: its settings at a moment of the clip, and a change to them, written to the mask or,
 // where a setting has keyframes, to those.
+import { limitsOfParam } from "@/animation/limits";
 import { buildMaskParamPath, parseMaskParamPath } from "@/animation/mask-param-channel";
 import { upsertPathKeyframe } from "@/animation/keyframes";
 import { resolveAnimationPathValueAtTime } from "@/animation/resolve";
@@ -69,6 +70,7 @@ export function maskAt<T extends Mask>(mask: T, animations: ElementAnimations | 
 		if (typeof value !== "number" && typeof value !== "string") continue;
 		params[paramKey] = resolveAnimationPathValueAtTime({
 			animations, propertyPath: buildMaskParamPath({ maskId: mask.id, paramKey }), localTime: Math.max(0, localTime), fallbackValue: value,
+			limits: limitsOfParam(maskKeyParams(mask.type).find(({ key }) => key === paramKey)),
 		});
 	}
 	return { ...mask, params } as T;

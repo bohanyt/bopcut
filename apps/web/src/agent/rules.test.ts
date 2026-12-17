@@ -1,4 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
+import { splitAnimationsAtTime } from "@/animation";
 import { resolveAnimationPathValueAtTime } from "@/animation/resolve";
 import type { ScalarChannel } from "@/animation/types";
 import type { SceneTracks, TimelineElement, TScene } from "@/timeline";
@@ -45,10 +46,11 @@ describe("rules in a draft", () => {
 	});
 
 	test("numbers left out get their usual values, and each clip and property its own wiggle", () => {
-		const scenes = ok(empty(), box({ rules: { [X]: { kind: "wiggle", amount: 10 }, [Y]: { kind: "wiggle", amount: 10 }, scale: { kind: "wiggle", amount: 0.05, perSecond: 1 } } }),
+		const scenes = ok(empty(), box({ rules: { [X]: { kind: "wiggle", amount: 10 }, [Y]: { kind: "wiggle", amount: 10 }, scale: { kind: "wiggle", amount: 0.05, perSecond: 1 }, opacity: { kind: "sway", amount: 0.1 } } }),
 			set({ keyframes: [{ path: "transform.rotate", time: 0, value: 0 }, { path: "transform.rotate", time: 0.2, value: 30 }], rules: { "transform.rotate": { kind: "spring" } } }));
 		expect(channel(scenes, X)).toEqual({ keys: [], rule: { kind: "wiggle", amount: 10, perSecond: 2, seed: expect.any(Number) } });
 		expect(channel(scenes, "transform.rotate")?.rule).toEqual({ kind: "spring", past: 0.4, settle: 0.45 });
+		expect(channel(scenes, "opacity")?.rule).toEqual({ kind: "sway", amount: 0.1, seconds: 3 });
 		const seed = (path: string) => (channel(scenes, path)!.rule as { seed: number }).seed;
 		expect(seed(X)).not.toBe(seed(Y));
 		// Both sides of a size wiggle as one.
@@ -63,13 +65,17 @@ describe("rules in a draft", () => {
 		expect(channel(after, Y)?.rule).toBeUndefined();
 	});
 
-	test("a wiggle made stronger keeps its way and where a cut left it", () => {
-		const scenes = ok(empty(), box({ rules: { [X]: { kind: "wiggle", amount: 10, seed: 5 } } }), { op: "cut", start: 2, end: 3 });
+	test("a wiggle or a sway made stronger keeps its way and where a cut left it", () => {
+		const scenes = ok(empty(), box({ rules: { [X]: { kind: "wiggle", amount: 10, seed: 5 }, [Y]: { kind: "sway", amount: 10 } } }), { op: "cut", start: 2, end: 3 });
 		const [, right] = clips(scenes).filter((clip) => clip.name === "Box").sort((one, other) => one.startTime - other.startTime);
 		const shift = ((right.animations?.[X] as ScalarChannel).rule as { shift: number }).shift;
 		expect(shift).toBe(T(3));
-		const after = run(scenes, [{ op: "set", match: { id: right.id }, rules: { [X]: { kind: "wiggle", amount: 20 } } }]).scenes;
-		expect((clips(after).find(({ id }) => id === right.id)!.animations?.[X] as ScalarChannel).rule).toEqual({ kind: "wiggle", amount: 20, perSecond: 2, seed: 5, shift });
+		const ruleAfter = (path: string, rule: object) => (clips(run(scenes, [{ op: "set", match: { id: right.id }, rules: { [path]: rule } }]).scenes).find(({ id }) => id === right.id)!.animations?.[path] as ScalarChannel).rule;
+		expect(ruleAfter(X, { kind: "wiggle", amount: 20 })).toEqual({ kind: "wiggle", amount: 20, perSecond: 2, seed: 5, shift });
+		expect(ruleAfter(Y, { kind: "sway", amount: 20 })).toEqual({ kind: "sway", amount: 20, seconds: 3, shift });
+		// Another movement starts where the clip does.
+		expect(ruleAfter(X, { kind: "wiggle", amount: 20, seed: 6 })).toEqual({ kind: "wiggle", amount: 20, perSecond: 2, seed: 6 });
+		expect(ruleAfter(X, { kind: "sway", amount: 20 })).toEqual({ kind: "sway", amount: 20, seconds: 3 });
 	});
 
 	test("settings of graphics, effects and layers, and clips inside a compound clip", () => {
@@ -87,8 +93,10 @@ describe("rules in a draft", () => {
 	test("what cannot be is refused, and says why", () => {
 		const scenes = ok(empty(), box());
 		expect(refused(scenes, set({ rules: { [Y]: { kind: "loop" } } }))).toContain(`rules.${Y}: a loop needs at least two keyframes (box)`);
-		expect(refused(scenes, set({ rules: { [Y]: { kind: "bounce" } } }))).toContain("unknown rule \"bounce\": use loop, wiggle, spring");
+		expect(refused(scenes, set({ rules: { [Y]: { kind: "bounce" } } }))).toContain("unknown rule \"bounce\": use loop, sway, wiggle, spring");
 		expect(refused(scenes, set({ rules: { [Y]: { kind: "wiggle" } } }))).toContain("a wiggle needs amount");
+		expect(refused(scenes, set({ rules: { [Y]: { kind: "sway", seconds: 2 } } }))).toContain("a sway needs amount");
+		expect(refused(scenes, set({ rules: { [Y]: { kind: "sway", amount: 5, seconds: 0 } } }))).toContain("a sway needs seconds from 0.1 to 600");
 		expect(refused(scenes, set({ rules: { [Y]: { kind: "wiggle", amount: 5, speed: 2 } } }))).toContain("a wiggle has no speed; it takes amount, perSecond, seed");
 		expect(refused(scenes, set({ rules: { [Y]: { kind: "loop", mode: "back" } } }))).toContain("a loop's mode is repeat or mirror");
 		expect(refused(scenes, set({ rules: { fill: { kind: "wiggle", amount: 1 } } }))).toContain("a color can only loop");
@@ -103,6 +111,9 @@ describe("rules in a draft", () => {
 		const listed = (scenes: TScene[]) => buildSceneSnapshot({ scenes, rootSceneId: "main", mediaName: new Map() }).tracks.flatMap(({ elements }) => elements).find(({ agentId }) => agentId === "box")!;
 		expect(listed(before)).toMatchObject({ hasKeyframes: false, rules: { [X]: { kind: "wiggle", amount: 10, perSecond: 2, seed: 3 } } });
 		expect(listed(ok(empty(), box()))).not.toHaveProperty("rules");
+		// Where a cut left it is not shown.
+		const cut = ok(empty(), box({ rules: { [X]: { kind: "sway", amount: 10 } } }), { op: "cut", start: 2, end: 3 });
+		for (const { rules } of buildSceneSnapshot({ scenes: cut, rootSceneId: "main", mediaName: new Map() }).tracks.flatMap(({ elements }) => elements)) expect(rules).toEqual({ [X]: { kind: "sway", amount: 10, seconds: 3 } });
 		const after = ok(before, set({ rules: { [X]: { ...listed(before).rules![X] as object, amount: 12 } } }));
 		expect(channel(after, X)?.rule).toEqual({ kind: "wiggle", amount: 12, perSecond: 2, seed: 3 });
 		const edits = (scenes: TScene[]) => ({ projectId: "p", items: buildEditItems({ scenes, rootSceneId: "main", mediaName: new Map() } as never) }) as never;
@@ -114,6 +125,22 @@ describe("rules in a draft", () => {
 		const base = fieldsMapOf(scenes);
 		const edited = ok(scenes, set({ keyframes: [{ path: Y, time: 2, value: 50 }] }));
 		expect(String(run(edited, [set({ rules: { [Y]: { kind: "loop" } } })], base).results[0].error)).toContain("keyframes");
+	});
+
+	test("a start trimmed by a person since the snapshot is no change of a rule without keyframes", () => {
+		const scenes = ok(empty(), box({ rules: { [Y]: { kind: "sway", amount: 10 } } }));
+		const base = fieldsMapOf(scenes);
+		const [{ id }] = clips(scenes);
+		const trimmed = scenes.map((scene) => ({ ...scene, tracks: { ...scene.tracks, overlay: scene.tracks.overlay.map((track) => ({ ...track, elements: track.elements.map((clip) => {
+			const { rightAnimations } = splitAnimationsAtTime({ animations: clip.animations, splitTime: T(1) });
+			return { ...clip, startTime: T(1), trimStart: T(1), duration: T(7), animations: rightAnimations };
+		}) })) } })) as TScene[];
+		expect((channel(trimmed, Y)!.rule as { shift: number }).shift).toBe(T(1));
+		const { scenes: after, results } = run(trimmed, [{ op: "set", match: { id }, rules: { [Y]: { kind: "sway", amount: 20 } } }], base);
+		expect(results[0].error).toBeUndefined();
+		expect(channel(after, Y)?.rule).toEqual({ kind: "sway", amount: 20, seconds: 3, shift: T(1) });
+		const edits = (from: TScene[]) => ({ projectId: "p", items: buildEditItems({ scenes: from, rootSceneId: "main", mediaName: new Map() } as never) }) as never;
+		expect(JSON.stringify(diffEdits(edits(scenes), edits(trimmed)))).not.toContain("keyframes");
 	});
 
 	test("a bundle takes them too", () => {

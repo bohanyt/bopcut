@@ -27,6 +27,7 @@ import { heardCompounds } from "@/timeline/compound-sound";
 import { cloneAnimations, splitAnimationsAtTime } from "@/animation";
 import { isLeafChannelData } from "@/animation/channel-data";
 import { channelActs, getNormalizedScalarValueAtTime, isScalarChannel, normalizeScalarChannel } from "@/animation/interpolation";
+import { limitsOf } from "@/animation/limits";
 import { bakeRule } from "@/animation/rule-edits";
 import type { ElementAnimations, ScalarAnimationChannel, ScalarChannel } from "@/animation/types";
 import { getSourceSpanAtClipTime } from "@/retime";
@@ -1036,7 +1037,7 @@ function bakeCompoundVolume<T extends TimelineElement>(
 	const ownBase = readVolumeDb(element);
 	const dbAt = (ticks: number) =>
 		(ownChannel ? getNormalizedScalarValueAtTime({ channel: ownChannel, time: ticks, fallbackValue: ownBase }) : ownBase) +
-		getNormalizedScalarValueAtTime({ channel, time: Math.max(0, ticks + offsetTicks), fallbackValue: base });
+		getNormalizedScalarValueAtTime({ channel, time: Math.max(0, ticks + offsetTicks), fallbackValue: base, limits: limitsOf("volume") });
 	const end = element.duration;
 	const times = new Set<number>([0, end]);
 	const step = TICKS_PER_SECOND / BAKE_SAMPLES_PER_SECOND;

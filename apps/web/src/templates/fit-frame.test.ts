@@ -5,6 +5,8 @@ import { resolveAnimationPathValueAtTime } from "@/animation";
 import { buildAgentCompound, applyAgentKeyframes, type BuildContext } from "@/agent/compound-content";
 import type { AgentElement } from "@/agent/elements";
 import { attachAgentClips } from "@/agent/attach";
+import { applyAgentRules } from "@/agent/rules";
+import { getRule } from "@/animation/rule-edits";
 import type { ParamValues } from "@/params";
 import { getElementBounds, type ElementBounds } from "@/preview/element-bounds";
 import { getTextMeasurementContext, resetTextMeasurementContext } from "@/text/measure-element";
@@ -12,7 +14,7 @@ import type { TextElement, TimelineElement, TScene } from "@/timeline";
 import { buildTemplate } from "./build";
 import { BUILT_IN_TEMPLATES } from "./built-in";
 import type { Frame } from "./definition";
-import { fitToFrame } from "./fit-frame";
+import { fitClip, fitToFrame } from "./fit-frame";
 import { clipList } from "./tracks";
 
 const installed = new Set(GlobalFonts.families.map(({ family }) => family));
@@ -120,6 +122,18 @@ test("shapes, stickers, the shake and a place in depth grow with the short side"
 	// A sticker is drawn as wide as fits: in a tall frame that is another size, which its scale makes up for.
 	expect([now.width / was.width, now.height / was.height].map((ratio) => Math.round((ratio - now.width / was.width) * 1000))).toEqual([0, 0]);
 	expect(now.width).toBeLessThanOrEqual(1080);
+});
+
+test("what moves by itself goes as much further as the frame is larger, with keyframes or without", () => {
+	const keyframes = [{ path: "transform.positionY", time: 0, value: 0 }, { path: "transform.positionY", time: 1, value: 50 }];
+	const scene = made([{ agent_id: "shape", graphic: { definitionId: "ellipse" }, size: [300, 120], keyframes }]);
+	const rules = { "transform.positionX": { kind: "sway", amount: 12, seconds: 3 }, "transform.positionY": { kind: "wiggle", amount: 8, perSecond: 2, seed: 1 }, "transform.rotate": { kind: "sway", amount: 3, seconds: 2 } };
+	const given = applyAgentRules(clip(scene, "shape"), rules, "shape");
+	const { animations } = clip(fitToFrame({ ...scene, tracks: { ...scene.tracks, overlay: [{ ...scene.tracks.overlay[0], elements: [given] }] as never } }, LARGE), "shape");
+	const amountOf = (path: string) => (getRule({ animations, propertyPath: path }) as { amount: number }).amount;
+	expect(Object.keys(rules).map(amountOf)).toEqual([24, 16, 3]);
+	const placed = fitClip({ params: {}, animations: { "transform.positionX": { keys: [], rule: { kind: "sway", amount: 12, seconds: 3 } } } }, WIDE, LARGE);
+	expect(getRule({ animations: placed.animations, propertyPath: "transform.positionX" })).toEqual({ kind: "sway", amount: 24, seconds: 3 });
 });
 
 test("a mask locked to the frame stays around the same part, and soft edges keep their width", () => {

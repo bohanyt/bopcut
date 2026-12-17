@@ -26,7 +26,8 @@ const sec = (ticks: number) => s(ticks) as number;
 export function animationSeconds(value: any): any {
 	if (Array.isArray(value)) return value.map(animationSeconds);
 	if (!value || typeof value !== "object") return value;
-	return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, key === "time" || key === "dt" || key === "shift" ? s(entry) : animationSeconds(entry)]));
+	// Where a cut or a trim left a rule (`shift`) is no change of it.
+	return Object.fromEntries(Object.entries(value).flatMap(([key, entry]) => (key === "shift" ? [] : [[key, key === "time" || key === "dt" ? s(entry) : animationSeconds(entry)]])));
 }
 
 const offsetOf = (chain: CompoundElement[]) => chain.reduce((sum, clip) => sum + clip.startTime - clip.trimStart, 0);

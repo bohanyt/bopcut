@@ -1,5 +1,6 @@
 import { hasKeyframesForPath } from "@/animation/keyframe-query";
 import { isPathAnimated } from "@/animation/rule-edits";
+import { limitsOf } from "@/animation/limits";
 import { resolveNumberAtTime } from "@/animation/values";
 import { isLeafChannelData } from "@/animation/channel-data";
 import { channelActs, getNormalizedScalarValueAtTime, isScalarChannel, normalizeScalarChannel } from "@/animation/interpolation";
@@ -65,7 +66,7 @@ export function withCompoundVolume<T extends AudioCapableElement>(element: T, cu
 function compoundVolumeDbAt(element: AudioCapableElement, ticks: number): number {
 	let db = 0;
 	for (const { offsetTicks, base, channel } of element[compoundVolumes] ?? []) {
-		db += getNormalizedScalarValueAtTime({ channel, time: Math.max(0, ticks + offsetTicks), fallbackValue: base });
+		db += getNormalizedScalarValueAtTime({ channel, time: Math.max(0, ticks + offsetTicks), fallbackValue: base, limits: limitsOf("volume") });
 	}
 	return db;
 }
@@ -213,6 +214,7 @@ export function createAudioGainResolver({
 	const channel = data && isLeafChannelData(data) && isScalarChannel(data) && channelActs(data)
 		? normalizeScalarChannel({ channel: data })
 		: undefined;
+	const limits = limitsOf("volume");
 	const aroundDb = element[compoundVolumes]?.length ? (ticks: number) => compoundVolumeDbAt(element, ticks) : () => 0;
 	const ramp = mutedRampGain(element);
 	return (localTime) => {
@@ -222,6 +224,7 @@ export function createAudioGainResolver({
 				channel,
 				time: ticks,
 				fallbackValue: baseValue,
+				limits,
 			})
 			: baseValue;
 		return dBToLinear(resolvedDb + aroundDb(ticks)) * fadeGainAt({ element, localTime }) * (ramp ? ramp.gainAt(localTime) : 1);

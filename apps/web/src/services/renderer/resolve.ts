@@ -292,13 +292,14 @@ function resolveEffectPassGroups({
 	return inRunOrder(effects ?? [])
 		.filter((effect) => effect.enabled)
 		.map((effect) => {
+			const definition = effectsRegistry.get(effect.type);
 			const resolvedParams = resolveEffectParamsAtTime({
 				effectId: effect.id,
 				params: effect.params,
+				definitions: definition.params,
 				animations,
 				localTime,
 			});
-			const definition = effectsRegistry.get(effect.type);
 			return resolveEffectPasses({
 				definition,
 				effectParams: resolvedParams,

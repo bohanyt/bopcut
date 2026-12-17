@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { TICKS_PER_SECOND, type MediaTime } from "@/wasm";
-import { createAudioGainResolver, resolveEffectiveAudioGain, type AudioCapableElement } from "../audio-state";
+import { createAudioGainResolver, dBToLinear, resolveEffectiveAudioGain, withCompoundVolume, type AudioCapableElement } from "../audio-state";
 
 const t = (seconds: number) => Math.round(seconds * TICKS_PER_SECOND);
 const clip = (params: Record<string, unknown>, animations?: unknown, seconds = 4): AudioCapableElement =>
@@ -27,6 +27,7 @@ const cases: [string, AudioCapableElement, boolean?][] = [
 	["linear extrapolation", clip({}, { volume: { keys: [key(1, -10), key(2, -20)], extrapolation: { before: "linear", after: "linear" } } })],
 	["sixteen keys", clip({}, { volume: { keys: Array.from({ length: 16 }, (_, i) => key(i * 0.125, i % 2 ? -18 : 0)) } })],
 	["a wiggle without keys", clip({ volume: -8 }, { volume: { keys: [], rule: { kind: "wiggle", amount: 6, perSecond: 3, seed: 2 } } })],
+	["a sway that meets the loudest there is", clip({ volume: 18 }, { volume: { keys: [], rule: { kind: "sway", amount: 12, seconds: 1 } } })],
 	["keys that loop", clip({}, { volume: { keys: [key(0, -20), key(0.5, 0)], rule: { kind: "loop", mode: "repeat" } } })],
 	["an empty channel", clip({ volume: -4 }, { volume: { keys: [] } })],
 	["a muted clip", clip({ muted: true }, { volume: { keys: [key(0, 0), key(1, -10)] } })],
@@ -42,6 +43,13 @@ describe("prepared audio gain", () => {
 			}
 		});
 	}
+
+	test("a sway stops at the loudest a clip can be before the compound clip around it turns it down", () => {
+		const loud = clip({ volume: 18 }, { volume: { keys: [], rule: { kind: "sway", amount: 12, seconds: 1 } } });
+		const inside = withCompoundVolume(loud, { offsetTicks: 0, base: -5, channel: { keys: [] } });
+		expect(createAudioGainResolver({ element: inside })(0.25)).toBeCloseTo(dBToLinear(15), 9);
+		expect(createAudioGainResolver({ element: inside })(0.75)).toBeCloseTo(dBToLinear(1), 9);
+	});
 
 	test("a gain read many times does not copy or sort the keys again", () => {
 		const keys = Array.from({ length: 16 }, (_, i) => key(i * 0.125, i % 2 ? -18 : 0));

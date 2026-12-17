@@ -1,29 +1,47 @@
-// What a property does by itself: its keys loop, it wiggles, or it springs past where they stop. A rule is
+// What a property does by itself: its keys loop, it wiggles or sways, or it springs past where they stop. A rule is
 // stored on the property's channel, next to the keys, so all that carries keyframes (a copy, a split, a
 // preset) carries it. The keys stay as they are; only what is read from them changes.
-import type { ScalarAnimationKey, PropertyRule, SpringRule, WiggleRule } from "@/animation/types";
+import type { ScalarAnimationKey, PropertyRule, SpringRule, SwayRule, WiggleRule } from "@/animation/types";
 import { TICKS_PER_SECOND } from "@/wasm";
+import { type ValueLimits, withinLimits } from "./limits";
 
 /** The value of the keys alone at a moment of the clip (ticks). */
 type Keyed = (time: number) => number;
 
-/** Whether the rule moves a property that has no keys. A loop or a spring has nothing to do without them. */
-export const standsAlone = (rule: PropertyRule | undefined): boolean => rule?.kind === "wiggle";
+/**
+ * Whether the rule moves a property that has no keys: by its `amount`, from the clip's start on. A loop or a
+ * spring has nothing to do without them.
+ */
+export const standsAlone = (rule: PropertyRule | undefined): rule is WiggleRule | SwayRule => rule?.kind === "wiggle" || rule?.kind === "sway";
 
-/** The value at `time` (ticks, clip-relative) of `keys` (in order) with their rule. */
-export function ruledValueAt({ rule, keys, time, keyed }: { rule: PropertyRule; keys: readonly ScalarAnimationKey[]; time: number; keyed: Keyed }): number {
+/**
+ * The value at `time` (ticks, clip-relative) of `keys` (in order) with their rule. What it adds never takes the
+ * property past its `limits`: a wiggling size does not turn the picture over.
+ */
+export function ruledValueAt({ rule, keys, time, keyed, limits }: { rule: PropertyRule; keys: readonly ScalarAnimationKey[]; time: number; keyed: Keyed; limits?: ValueLimits }): number {
+	if (rule.kind === "loop") return keyed(loopedTime({ keys, time, mirror: rule.mode === "mirror" }));
+	const rest = keyed(time);
+	const value = rest + addedAt(rule, keys, time);
+	return limits ? withinLimits(value, rest, limits) : value;
+}
+
+/** What the rule adds to the value of the keys. */
+function addedAt(rule: Exclude<PropertyRule, { kind: "loop" }>, keys: readonly ScalarAnimationKey[], time: number): number {
 	switch (rule.kind) {
-		case "loop":
-			return keyed(loopedTime({ keys, time, mirror: rule.mode === "mirror" }));
 		case "wiggle":
-			return keyed(time) + wiggleAt(rule, time);
+			return wiggleAt(rule, time);
+		case "sway":
+			return rule.amount * Math.sin((2 * Math.PI * (time + (rule.shift ?? 0))) / swayRound(rule));
 		case "spring":
-			return keyed(time) + springAt(rule, keys, time);
+			return springAt(rule, keys, time);
 		default:
 			// A rule of a later version: the keys alone.
-			return keyed(time);
+			return 0;
 	}
 }
+
+/** Ticks of one round of a sway. */
+export const swayRound = ({ seconds }: SwayRule): number => seconds * TICKS_PER_SECOND;
 
 // --- loop ---
 

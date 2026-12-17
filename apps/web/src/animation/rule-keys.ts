@@ -1,15 +1,18 @@
-// A rule turned into keyframes that play the same: a loop becomes its keys again and again, a wiggle or a
-// spring as few curves as stay on it.
-import type { CurveHandle, PropertyRule, ScalarAnimationChannel, ScalarAnimationKey } from "@/animation/types";
+// A rule turned into keyframes that play the same: a loop becomes its keys again and again, a sway a key at
+// each end of its swing, and the others as few curves as stay on them.
+import type { CurveHandle, PropertyRule, ScalarAnimationChannel, ScalarAnimationKey, SwayRule } from "@/animation/types";
 import { mediaTime, TICKS_PER_SECOND } from "@/wasm";
 import { getNormalizedScalarValueAtTime, normalizeScalarChannel } from "./interpolation";
-import { springLength, wiggleStep } from "./rules";
+import { type ValueLimits, withinLimits } from "./limits";
+import { springLength, swayRound, wiggleStep } from "./rules";
 
 /** How far a curve may be from the rule, as a share of how far the property moves. */
 const CLOSE = 1 / 1000;
 /** Ticks between the moments that are compared: no film shows more pictures a second. */
 const LOOK = TICKS_PER_SECOND / 60;
-/** A loop of a few ticks on a long clip would get more keys than the editor can hold: it stops there. */
+/** The handles of a curve between two ends of a swing, as a share of the way: within 1/4000 of a sine. */
+const SINE_HANDLE = 0.3645;
+/** A loop of a few ticks on a long clip would get more keys than the editor can hold: it stops there. A sway has no round that short. */
 const MOST_KEYS = 50_000;
 
 type Key = Omit<ScalarAnimationKey, "id">;
@@ -17,15 +20,18 @@ const ticks = (time: number) => mediaTime({ ticks: Math.round(time) });
 
 /**
  * The channel without its rule, with keys from the clip's start to its end (`duration`, ticks) that play as
- * the rule did. `value`: the property's own value, which a rule without keys moves around. The channels of one color get the same keys, with the
- * same names (`idOf` a key's number): where one of them jumps back as it loops (`jumps`), all do.
+ * the rule did. `value`: the property's own value, which a rule without keys moves around, and `limits` how far
+ * it goes. The channels of one color get the same keys, with the same names (`idOf` a key's number): where one
+ * of them jumps back as it loops (`jumps`), all do.
  */
-export function ruleAsKeys({ channel, value, duration, jumps, idOf }: {
-	channel: ScalarAnimationChannel; value: number; duration: number; jumps: boolean; idOf: (index: number) => string;
+export function ruleAsKeys({ channel, value, limits, duration, jumps, idOf }: {
+	channel: ScalarAnimationChannel; value: number; limits: ValueLimits | undefined; duration: number; jumps: boolean; idOf: (index: number) => string;
 }): ScalarAnimationChannel {
 	const { rule, ...rest } = normalizeScalarChannel({ channel });
 	if (!rule) return rest;
-	const keys = rule.kind === "loop" ? loopedKeys({ keys: rest.keys, mirror: rule.mode === "mirror", jumps, duration }) : curvesOn({ channel: { ...rest, rule }, rule, value, duration });
+	const keys = rule.kind === "loop" ? loopedKeys({ keys: rest.keys, mirror: rule.mode === "mirror", jumps, duration })
+		: rule.kind === "sway" && rest.keys.length === 0 && !meets(limits, value, rule.amount) ? swingsOf({ rule, value, duration })
+		: curvesOn({ channel: { ...rest, rule }, rule, value, limits, duration });
 	return normalizeScalarChannel({ channel: { ...rest, keys: keys.map((key, index) => ({ ...key, id: idOf(index) })) } });
 }
 
@@ -79,20 +85,58 @@ function loopedKeys({ keys, mirror, jumps, duration }: { keys: readonly Key[]; m
 	return played;
 }
 
-// --- wiggle and spring ---
+// --- sway ---
 
-function curvesOn({ channel, rule, value, duration }: { channel: ScalarAnimationChannel; rule: PropertyRule; value: number; duration: number }): Key[] {
-	const valueAt = (time: number) => getNormalizedScalarValueAtTime({ channel, time, fallbackValue: value });
+/** Whether a movement `by` to both sides of the value meets a limit. */
+const meets = (limits: ValueLimits | undefined, value: number, by: number): boolean => !!limits && [value - by, value + by].some((end) => withinLimits(end, value, limits) !== end);
+
+/** A sway around one value, as a person would key it: both ends of the swing, from the last one before the clip to the first one after it. */
+function swingsOf({ rule, value, duration }: { rule: SwayRule; value: number; duration: number }): Key[] {
+	const half = swayRound(rule) / 2;
+	const shift = rule.shift ?? 0;
+	// The number is highest a quarter of a round after the value itself, and lowest half a round later.
+	const endAt = (index: number) => ticks((index + 0.5) * half - shift);
+	const first = Math.floor(shift / half - 0.5);
+	const keys: Key[] = [];
+	for (let index = first; keys.length < 2 || endAt(index - 1) < duration; index++) {
+		keys.push({
+			time: endAt(index), value: value + (index % 2 === 0 ? rule.amount : -rule.amount), segmentToNext: "bezier", tangentMode: "flat",
+			leftHandle: { dt: ticks(-SINE_HANDLE * half), dv: 0 }, rightHandle: { dt: ticks(SINE_HANDLE * half), dv: 0 },
+		});
+	}
+	return keys;
+}
+
+// --- wiggle and spring, and a sway on keys ---
+
+function curvesOn({ channel, rule, value, limits, duration }: { channel: ScalarAnimationChannel; rule: PropertyRule; value: number; limits: ValueLimits | undefined; duration: number }): Key[] {
+	const valueAt = (time: number) => getNormalizedScalarValueAtTime({ channel, time, fallbackValue: value, limits });
 	// Where its course changes: between these it is smooth.
 	const bends = new Set<number>();
 	for (const key of channel.keys) {
 		bends.add(key.time);
 		if (rule.kind === "spring") bends.add(Math.round(key.time + springLength(rule)));
 	}
-	if (rule.kind === "wiggle") {
-		const step = wiggleStep(rule);
+	if (rule.kind === "wiggle" || rule.kind === "sway") {
+		const step = rule.kind === "wiggle" ? wiggleStep(rule) : swayRound(rule) / 4;
 		const shift = rule.shift ?? 0;
 		for (let index = Math.ceil(shift / step); index * step - shift < duration; index++) bends.add(Math.round(index * step - shift));
+	}
+	// Where a limit stops it, and where it comes back.
+	if (limits) {
+		const isFree = (time: number) => valueAt(time) === getNormalizedScalarValueAtTime({ channel, time, fallbackValue: value });
+		for (let time = 0, free = isFree(0); time < duration; time += LOOK) {
+			const next = Math.min(duration, time + LOOK);
+			if (isFree(next) === free) continue;
+			let [before, after] = [time, next];
+			while (after - before > 1) {
+				const middle = Math.floor((before + after) / 2);
+				if (isFree(middle) === free) before = middle;
+				else after = middle;
+			}
+			bends.add(after);
+			free = !free;
+		}
 	}
 	const stops = [0, ...[...bends].filter((time) => time > 0 && time < duration).sort((one, other) => one - other), Math.max(1, duration)];
 

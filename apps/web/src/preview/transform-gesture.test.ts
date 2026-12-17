@@ -301,6 +301,10 @@ test("a clip that wiggles is dragged by its own value, and one that loops in the
 	expect(target.values["transform.positionX"]).toBe(100);
 	const moved = buildTransformGesturePatch({ target, values: { "transform.positionX": 105 } });
 	expect(moved).toEqual({ params: { "transform.positionX": 105 } });
+	// Made twice as large, a size sways twice as far.
+	const breathing = { ...keyedClip({ "transform.scaleX": { keys: [], rule: { kind: "sway", amount: 0.04, seconds: 2 } } } as never), params: { "transform.scaleX": 1 } } as unknown as VisualElement;
+	const resized = buildTransformGesturePatch({ target: captureTransformGestureTarget({ element: breathing, timelineTime: 30_000 }), values: { "transform.scaleX": 2 } });
+	expect(resized).toEqual({ params: { "transform.scaleX": 2 }, animations: { "transform.scaleX": { keys: [], rule: { kind: "sway", amount: 0.08, seconds: 2 } } } });
 
 	const two = [[0, 0], [12_000, 60]].reduce<ElementAnimations | undefined>((animations, [time, value]) => upsertPathKeyframe({ animations, propertyPath: "transform.positionX", time: mediaTime({ ticks: time }), value, channelLayout: NUMBER_CHANNEL_LAYOUT, coerceValue: ({ value: given }) => given }), undefined);
 	const looping = { ...keyedClip(setRule({ animations: two, propertyPath: "transform.positionX", rule: { kind: "loop", mode: "repeat" } }) as never), params: {} } as unknown as VisualElement;

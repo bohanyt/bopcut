@@ -1,17 +1,29 @@
 import { isScalarChannel } from "./interpolation";
 import { getChannel, setChannel } from "./keyframes";
-import type { AnimationPath, CurveHandle, ElementAnimations } from "./types";
+import { standsAlone, swayRound } from "./rules";
+import type { AnimationPath, CurveHandle, ElementAnimations, SwayRule, WiggleRule } from "./types";
+
+/** A wiggle or a sway that goes `by` times as far: an amount is never below 0, so below 0 a sway goes on half a round later. */
+function widened<T extends WiggleRule | SwayRule>(rule: T, by: number): T {
+	const wider = { ...rule, amount: rule.amount * Math.abs(by) };
+	if (by >= 0 || wider.kind !== "sway") return wider;
+	const round = swayRound(wider);
+	return { ...wider, shift: Math.round(((wider.shift ?? 0) + round / 2) % round) };
+}
 
 /**
  * Every key of a property with its value mapped: on a clip the playhead is not in, a keyframe at the
  * playhead would not show, so its whole animation moves (or scales: with `slope`, each key's curve
- * handles scale by what that key's value was scaled by, and a wiggle by what the first one was).
+ * handles scale by what that key's value was scaled by, and how far a wiggle or a sway goes by what the first
+ * one was, or without keys `value`, the property's own). Mirrored, a sway starts to the other side; a wiggle
+ * is at random to both anyway.
  */
-export function mapKeyValues({ animations, propertyPath, map, slope }: {
+export function mapKeyValues({ animations, propertyPath, map, slope, value: own = 1 }: {
 	animations: ElementAnimations | undefined;
 	propertyPath: AnimationPath;
 	map: (value: number) => number;
 	slope?: (value: number, mapped: number) => number;
+	value?: number;
 }): ElementAnimations | undefined {
 	const channel = getChannel({ animations, propertyPath });
 	if (!channel || !isScalarChannel(channel)) return animations;
@@ -27,8 +39,9 @@ export function mapKeyValues({ animations, propertyPath, map, slope }: {
 		};
 	});
 	const { rule } = channel;
-	const wider = slope && rule?.kind === "wiggle" && keys[0] ? slope(channel.keys[0].value, keys[0].value) : 1;
+	const first = channel.keys[0]?.value ?? own;
+	const wider = slope && standsAlone(rule) ? slope(first, map(first)) : 1;
 	// Nothing changed (a key already at the smallest size scaled down): no update, so no Undo step.
 	if (wider === 1 && keys.every((key, index) => key.value === channel.keys[index].value)) return animations;
-	return setChannel({ animations, propertyPath, channel: { ...channel, keys, ...(rule?.kind === "wiggle" && { rule: { ...rule, amount: rule.amount * wider } }) } });
+	return setChannel({ animations, propertyPath, channel: { ...channel, keys, ...(standsAlone(rule) && { rule: widened(rule, wider) }) } });
 }

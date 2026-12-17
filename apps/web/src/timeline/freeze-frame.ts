@@ -1,6 +1,6 @@
 // Freeze frame: a video clip is split at a time and a still of that frame is held there for a while,
 // as an image clip that looks the same as the frame (pure).
-import { effectsAt } from "@/animation/effect-param-channel";
+import { effectsAt } from "@/effects/at-time";
 import { resolveAnimationPathValueAtTime } from "@/animation/resolve";
 import { withoutPresetSide } from "@/animation/presets";
 import type { AnimationPath } from "@/animation/types";
