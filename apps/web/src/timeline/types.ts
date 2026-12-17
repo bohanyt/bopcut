@@ -43,6 +43,8 @@ export interface TScene {
 	compoundOrigin?: CompoundOrigin;
 	/** Content of a multicam clip: the ids of its angles' tracks, in number order (see multicam/angles.ts). */
 	multicam?: { angles: string[] };
+	/** Content of a graphics template: what can be filled in, and which parts keep their length (see templates/). */
+	template?: import("@/templates/types").SceneTemplate;
 	/** A Mix's own frame (a user scene that is not the main one). Unset = the project's canvas. */
 	canvasSize?: { width: number; height: number };
 	tracks: SceneTracks;

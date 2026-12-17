@@ -140,7 +140,7 @@ export class RendererManager {
 				canvasSize,
 				background,
 				shutterAngle,
-				scenes,
+				scenes: isOpen ? this.editor.timeline.getPreviewScenes() : scenes,
 				space: scene.space,
 			});
 			const renderTime = Math.min(

@@ -1378,6 +1378,10 @@ export function deepCopyCompoundElements<T extends TimelineElement>({
 			isMain: false,
 			tracks,
 			...(source.multicam && { multicam: { angles: source.multicam.angles.map((id) => trackIds.get(id) ?? id) } }),
+			...(source.template && { template: {
+				...source.template,
+				fields: source.template.fields.map((field) => ({ ...field, set: field.set.map((target) => ({ ...target, element: elementIds.get(target.element) ?? target.element })) })),
+			} }),
 			bookmarks: source.bookmarks.map((bookmark) => ({
 				...bookmark,
 				...(bookmark.elementIds

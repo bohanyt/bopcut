@@ -1,0 +1,160 @@
+// The fields of a template: each shows and writes properties of the clips inside, so a field and the picture
+// cannot disagree (pure).
+import { hasKeyframesForPath } from "@/animation";
+import { buildGraphicParamPath } from "@/animation/graphic-param-channel";
+import { getGraphicDefinition } from "@/graphics";
+import { coerceParamValue, parseColorToLinearRgba, type ParamDefinition, type ParamValue } from "@/params";
+import { getElementParam, readElementParamValue, writeElementParamValue, type ElementParamDefinition } from "@/params/registry";
+import { reconcileCaptionEdit } from "@/text/caption";
+import type { SceneTracks, TimelineElement, TimelineTrack, TScene } from "@/timeline";
+import { canElementBeHidden } from "@/timeline/element-utils";
+import { recordHumanTrackEdit } from "@/timeline/human-fields";
+import type { TemplateField, TemplateTarget } from "./types";
+
+export type TemplateFieldKind = "text" | "color" | "number" | "choice" | "switch" | "font";
+
+export type TemplateFieldState = {
+	field: TemplateField;
+	kind: TemplateFieldKind;
+	/** The property behind it: its limits and options. */
+	param: ParamDefinition;
+	/** null: its properties differ. */
+	value: ParamValue | null;
+	/** One of its properties has keyframes inside the clip: they decide, so it is not set here. */
+	animated: boolean;
+};
+
+const KINDS: Partial<Record<ParamDefinition["type"], TemplateFieldKind>> = {
+	text: "text", color: "color", number: "number", select: "choice", boolean: "switch", font: "font",
+};
+
+/** A part that can be left out: on shows it. */
+const SHOWN: ElementParamDefinition = { key: "hidden", labelKey: "template.shown", type: "boolean", default: true, keyframable: false };
+
+type Property = { param: ParamDefinition; path: string | null; read: (element: TimelineElement) => ParamValue | null; write: (element: TimelineElement, value: ParamValue) => TimelineElement };
+
+function propertyOf(element: TimelineElement, key: string): Property | null {
+	if (key === "hidden") {
+		return canElementBeHidden(element) ? {
+			param: SHOWN, path: null,
+			read: (clip) => !(clip as { hidden?: boolean }).hidden,
+			write: (clip, shown) => ({ ...clip, hidden: !shown }) as TimelineElement,
+		} : null;
+	}
+	const param = getElementParam({ element, key });
+	if (param) {
+		return {
+			param, path: param.keyframable === false ? null : key,
+			read: (clip) => readElementParamValue({ element: clip, param }),
+			write: (clip, value) => writeElementParamValue({ element: clip, param, value }),
+		};
+	}
+	if (element.type !== "graphic") return null;
+	const own = getGraphicDefinition({ definitionId: element.definitionId }).params.find((candidate) => candidate.key === key);
+	return own ? {
+		param: own, path: own.keyframable === false ? null : buildGraphicParamPath({ paramKey: key }),
+		read: (clip) => clip.params[key] ?? own.default,
+		write: (clip, value) => ({ ...clip, params: { ...clip.params, [key]: value } }) as TimelineElement,
+	} : null;
+}
+
+const trackList = ({ overlay, main, audio }: SceneTracks): TimelineTrack[] => [...overlay, main, ...audio];
+const elementsById = (tracks: SceneTracks) =>
+	new Map(trackList(tracks).flatMap(({ elements }) => (elements as TimelineElement[]).map((element) => [element.id, element] as const)));
+
+type Target = { target: TemplateTarget; element: TimelineElement; property: Property };
+
+function targetsOf(field: TemplateField, elements: Map<string, TimelineElement>): Target[] {
+	return field.set.flatMap((target) => {
+		const element = elements.get(target.element);
+		const property = element && propertyOf(element, target.param);
+		return property ? [{ target, element, property }] : [];
+	});
+}
+
+const same = (a: ParamValue | null, b: ParamValue | null) =>
+	a === b || (typeof a === "string" && typeof b === "string" && a.startsWith("#") && a.toLowerCase() === b.toLowerCase());
+
+/** The fields of a template as they are now. One whose clips are all gone is left out. */
+export function readTemplateFields({ template, tracks }: Pick<TScene, "template" | "tracks">): TemplateFieldState[] {
+	if (!template) return [];
+	const elements = elementsById(tracks);
+	return template.fields.flatMap((field): TemplateFieldState[] => {
+		const targets = targetsOf(field, elements);
+		const [first, ...others] = targets.filter(({ target }) => !target.as);
+		const kind = first && KINDS[first.property.param.type];
+		if (!first || !kind) return [];
+		const value = first.property.read(first.element);
+		return [{
+			field, kind, param: first.property.param,
+			value: others.every(({ element, property }) => same(property.read(element), value)) ? value : null,
+			animated: targets.some(({ element, property: { path } }) => !!path && hasKeyframesForPath({ animations: element.animations, propertyPath: path })),
+		}];
+	});
+}
+
+/** The fields all of these templates have, by id and kind: `value` is null when they differ. */
+export function sharedTemplateFields(contents: readonly TScene[]): TemplateFieldState[] {
+	const [first = [], ...others] = contents.map(readTemplateFields);
+	return first.flatMap((state) => {
+		const theirs = others.map((states) => states.find(({ field, kind }) => field.id === state.field.id && kind === state.kind));
+		if (theirs.some((other) => !other)) return [];
+		return [{
+			...state,
+			value: theirs.every((other) => other!.value !== null && same(other!.value, state.value)) ? state.value : null,
+			animated: state.animated || theirs.some((other) => other!.animated),
+		}];
+	});
+}
+
+const DARK_INK = "#111111", LIGHT_INK = "#FFFFFF";
+const luminance = (color: string): number | null => {
+	const rgb = parseColorToLinearRgba({ color });
+	return rgb && 0.2126 * rgb.r + 0.7152 * rgb.g + 0.0722 * rgb.b;
+};
+
+/** The text color that reads best on `color`: near black or white. */
+export function inkOn(color: string): string {
+	const [on, dark] = [luminance(color), luminance(DARK_INK)!];
+	if (on === null) return DARK_INK;
+	return 1.05 / (on + 0.05) > (on + 0.05) / (dark + 0.05) ? LIGHT_INK : DARK_INK;
+}
+
+/**
+ * The content with these fields filled in, by field id. Throws for a field it does not have, for a value the
+ * property cannot take, and for one whose property is animated.
+ */
+export function fillTemplate(scene: TScene, values: Record<string, unknown>): TScene {
+	const { template } = scene;
+	if (!template) throw new Error("not a template");
+	const elements = elementsById(scene.tracks);
+	const changed = new Set<string>();
+	const states = new Map(readTemplateFields(scene).map((state) => [state.field.id, state]));
+	for (const [id, given] of Object.entries(values)) {
+		const state = states.get(id);
+		if (!state) throw new Error(`no field "${id}" (it has ${[...states.keys()].join(", ") || "none"})`);
+		if (state.animated) throw new Error(`field "${id}" is animated inside the clip`);
+		const value = coerceParamValue({ param: state.param, value: given });
+		if (value === null || (state.kind === "color" && luminance(String(value)) === null)) throw new Error(`field "${id}" cannot be ${JSON.stringify(given)}`);
+		// Read again for each: an earlier field can have changed the same clip.
+		for (const { target, property } of targetsOf(state.field, elements)) {
+			const element = elements.get(target.element)!;
+			const next = target.as === "ink" ? inkOn(String(value)) : coerceParamValue({ param: property.param, value });
+			if (next === null || same(property.read(element), next)) continue;
+			const written = property.write(element, next);
+			elements.set(element.id, element.type === "text" && written.type === "text" && target.param === "content" ? reconcileCaptionEdit(element, written) : written);
+			changed.add(element.id);
+		}
+	}
+	if (changed.size === 0) return scene;
+	const change = <T extends TimelineTrack>(track: T): T => (track.elements.some(({ id }) => changed.has(id))
+		? { ...track, elements: track.elements.map((element) => elements.get(element.id) ?? element) } as T : track);
+	const { overlay, main, audio } = scene.tracks;
+	return { ...scene, tracks: { overlay: overlay.map(change), main: change(main), audio: audio.map(change) }, updatedAt: new Date() };
+}
+
+/** The same filled in by the person: an agent's later draft leaves it as it is. */
+export function fillByPerson(scene: TScene, values: Record<string, unknown>): TScene {
+	const after = fillTemplate(scene, values);
+	return after === scene ? scene : { ...after, tracks: recordHumanTrackEdit(scene.tracks, after.tracks) };
+}

@@ -1,0 +1,36 @@
+import type { MediaTime } from "@/wasm";
+
+/** A property a field sets: `param` is a key of the element's params, or `hidden`. */
+export type TemplateTarget = {
+	element: string;
+	param: string;
+	/** Takes black or white instead, whichever reads best on the field's color. */
+	as?: "ink";
+};
+
+/**
+ * Something to fill in. It stores no value: it shows the first target's and writes all of them, so it always
+ * agrees with the picture.
+ */
+export type TemplateField = {
+	/** Stable, for agents and updates: "title". */
+	id: string;
+	name: string;
+	set: TemplateTarget[];
+	/** Text only: about how many characters fit at full size. */
+	fits?: number;
+};
+
+/** What makes a compound clip's content a template (`TScene.template`). */
+export type SceneTemplate = {
+	/** Where it came from, and which version of it. */
+	from?: { id: string; hash: string };
+	name: string;
+	/** The frame its layout is made for now. */
+	frame: { width: number; height: number };
+	/** The wanted lengths of the start and the end: they keep them when the clip is made longer or shorter. */
+	in: MediaTime;
+	out: MediaTime;
+	/** In the order shown. */
+	fields: TemplateField[];
+};

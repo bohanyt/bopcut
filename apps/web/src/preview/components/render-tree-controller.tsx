@@ -27,7 +27,7 @@ export function RenderTreeController() {
 	const { id: sceneId, space } = useEditor((e) => e.scenes.getActiveScene());
 	const view = useFreeView((state) => (space === "3d" && state.view?.sceneId === sceneId ? state.view.camera : undefined));
 	const mediaAssets = useEditor((e) => e.media.getAssets());
-	const scenes = useEditor((e) => e.scenes.getScenes());
+	const scenes = useEditor((e) => e.timeline.getPreviewScenes());
 	const activeProject = useEditor((e) => e.project.getActive());
 
 	const { width, height } = usePreviewSize();

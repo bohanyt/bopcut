@@ -28,6 +28,7 @@ import {
 	DashboardSpeed02Icon,
 	LayerMask01Icon,
 	Layers01Icon,
+	LayoutTopIcon,
 	KeyframeAddIcon,
 	SlidersVerticalIcon,
 } from "@hugeicons/core-free-icons";
@@ -37,6 +38,7 @@ import { ExtractAudioButton, SourceAudioOffHint } from "./components/source-audi
 import { AudioEffectsSummary, AudioEffectsTab } from "./components/audio-effects-tab";
 import { isSourceAudioEnabled } from "@/timeline/audio-separation";
 import { CompoundTab } from "./components/compound-tab";
+import { TemplateTab } from "@/templates/components/template-tab";
 import { ClipEffectsTab, StandaloneEffectTab } from "@/effects/components/effects-tab";
 import { MasksTab } from "@/masks/components/masks-tab";
 import { SpeedTab } from "@/speed/components/speed-tab";
@@ -623,18 +625,26 @@ function getEffectConfig({
 	};
 }
 
-// Compound clip: name and actions (a multicam clip's angles and sounds), transform + blending like video, nested audio volume/mute.
+// Compound clip: name and actions (a multicam clip's angles and sounds; a template's fields), transform + blending like video, nested audio volume/mute.
 function getCompoundConfig({
 	element,
 	stands,
+	isTemplate,
 }: {
 	element: CompoundElement;
 	stands?: Stands;
+	isTemplate?: boolean;
 }): ElementPropertiesConfig {
 	return {
 		defaultTab: "compound",
 		tabs: [
-			{
+			isTemplate ? {
+				id: "compound",
+				labelKey: "template.tab",
+				icon: <HugeiconsIcon icon={LayoutTopIcon} size={16} />,
+				titled: true,
+				content: ({ trackId }) => <TemplateTab key={element.id} element={element} trackId={trackId} />,
+			} : {
 				id: "compound",
 				labelKey: element.angle ? "multicam.clip" : "properties.compound",
 				icon: <HugeiconsIcon icon={Layers01Icon} size={16} />,
@@ -658,11 +668,14 @@ export function getPropertiesConfig({
 	element,
 	mediaAssets,
 	in3dScene,
+	isTemplate,
 }: {
 	element: TimelineElement;
 	mediaAssets: MediaAsset[];
 	/** The open scene is a 3D one. */
 	in3dScene?: boolean;
+	/** The compound clip's content is a template. */
+	isTemplate?: boolean;
 }): ElementPropertiesConfig {
 	// What is not a 3D model stands in the scene as a flat clip.
 	const stands = in3dScene ? "flat" : undefined;
@@ -684,6 +697,6 @@ export function getPropertiesConfig({
 		case "effect":
 			return getEffectConfig({ element });
 		case "compound":
-			return getCompoundConfig({ element, stands });
+			return getCompoundConfig({ element, stands, isTemplate });
 	}
 }

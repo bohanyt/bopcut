@@ -54,7 +54,7 @@ export function nudgeTrimEdge({ editor, elementId, side, frames, repeat = false 
 	// Locked clips elsewhere in the selection keep their edges while the others trim, as in a drag.
 	const locked = withSelection ? lockedRefs(tracks, refs).length : 0;
 	if (locked > 0) toastLockedClips(locked);
-	const members = buildResizeMembers({ tracks, selectedElements: refs });
+	const members = buildResizeMembers({ tracks, selectedElements: refs, scenes: editor.scenes.getScenes() });
 	const frame = Math.round((TICKS_PER_SECOND * fps.denominator) / fps.numerator);
 	const result = computeGroupResize({ members, side, deltaTime: mediaTime({ ticks: frame * frames }), fps });
 	holding = { elementId, side, frames, command: null };

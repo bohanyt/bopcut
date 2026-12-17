@@ -50,6 +50,7 @@ export function useTimelineResize({
 		snappingEnabled,
 		isShiftHeld: () => isShiftHeldRef.current,
 		getSceneTracks: () => editor.scenes.getActiveScene().tracks,
+		getScenes: () => editor.scenes.getScenes(),
 		getCurrentPlayheadTime: () => editor.playback.getCurrentTime(),
 		getActiveProjectFps: () => editor.project.getActiveOrNull()?.settings.fps ?? null,
 		selectedElements,

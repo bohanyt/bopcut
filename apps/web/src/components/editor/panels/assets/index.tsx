@@ -16,6 +16,7 @@ const deferPanel = (load: () => Promise<ComponentType>) =>
 
 const SoundsView = deferPanel(() => import("@/sounds/components/assets-view").then((m) => m.SoundsView));
 const TextView = deferPanel(() => import("@/text/components/assets-view").then((m) => m.TextView));
+const TemplatesView = deferPanel(() => import("@/templates/components/templates-view").then((m) => m.TemplatesView));
 const StickersView = deferPanel(() => import("@/stickers/components/assets-view").then((m) => m.StickersView));
 const EffectsView = deferPanel(() => import("@/effects/components/assets-view").then((m) => m.EffectsView));
 const Captions = deferPanel(() => import("@/subtitles/components/assets-view").then((m) => m.Captions));
@@ -35,6 +36,7 @@ export function AssetsPanel() {
 		media: () => <MediaView />,
 		sounds: () => <SoundsView />,
 		text: () => <TextView />,
+		templates: () => <TemplatesView />,
 		stickers: () => <StickersView />,
 		effects: () => <EffectsView />,
 		captions: () => <Captions />,

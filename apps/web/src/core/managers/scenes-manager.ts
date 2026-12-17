@@ -35,6 +35,7 @@ import {
 	getCompoundPath,
 	getNestedTimeAtParentTime,
 } from "@/timeline/compound-navigation";
+import { settleTemplates } from "@/templates/stretch";
 
 /** Tracks of another scene that the scenes manager changed itself while a command ran. */
 export interface DerivedSceneChange {
@@ -465,15 +466,16 @@ export class ScenesManager {
 
 	/**
 	 * Derived compound state: clips that gained visuals leave audio tracks, then every
-	 * sourceDuration follows its nested scene. Relocations of scenes other than the active one
-	 * are logged so the running command can undo and redo them.
+	 * sourceDuration follows its nested scene; the content of a template follows the length of its
+	 * clip. Changes of scenes other than the active one are logged so the running command can undo
+	 * and redo them.
 	 */
 	private normalize(scenes: TScene[]): TScene[] {
-		const relocated = relocateVisualCompounds(scenes);
-		const synced = syncCompoundDurations(relocated);
-		if (this.derivedLog && relocated !== scenes) {
+		const settled = settleTemplates(this.list, relocateVisualCompounds(scenes));
+		const synced = syncCompoundDurations(settled);
+		if (this.derivedLog && settled !== scenes) {
 			for (const [index, scene] of scenes.entries()) {
-				if (relocated[index] === scene || scene.id === this.active?.id) continue;
+				if (settled[index] === scene || scene.id === this.active?.id) continue;
 				const logged = this.derivedLog.get(scene.id);
 				this.derivedLog.set(scene.id, {
 					before: logged?.before ?? scene.tracks,

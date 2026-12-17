@@ -34,7 +34,9 @@ import {
 	type SceneTracks,
 	type TimelineElement,
 	type TimelineTrack,
+	type TScene,
 } from "@/timeline";
+import { stretchedContent } from "@/templates/stretch";
 import type { ElementRef } from "@/timeline/types";
 import type { FrameRate } from "opencut-wasm";
 import type { SourceWord } from "@/media/words";
@@ -76,6 +78,7 @@ export interface ResizeConfig {
 	snappingEnabled: boolean;
 	isShiftHeld: () => boolean;
 	getSceneTracks: () => SceneTracks;
+	getScenes?: () => readonly TScene[];
 	getCurrentPlayheadTime: () => MediaTime;
 	getActiveProjectFps: () => FrameRate | null;
 	selectedElements: ElementRef[];
@@ -106,9 +109,12 @@ export interface ResizeConfigRef {
 export function buildResizeMembers({
 	tracks,
 	selectedElements,
+	scenes = [],
 }: {
 	tracks: SceneTracks;
 	selectedElements: ElementRef[];
+	/** The project's scenes: the content of a whole template stretches with its clip. */
+	scenes?: readonly TScene[];
 }): GroupResizeMember[] {
 	const trackMap = new Map(
 		[...tracks.overlay, tracks.main, ...tracks.audio].map((track) => [
@@ -152,6 +158,7 @@ export function buildResizeMembers({
 						: minMediaTime({ a: bound, b: el.startTime }),
 				null,
 			);
+		const stretches = stretchedContent(scenes, element) !== null;
 
 		return [
 			{
@@ -161,7 +168,7 @@ export function buildResizeMembers({
 				duration: element.duration,
 				trimStart: element.trimStart,
 				trimEnd: element.trimEnd,
-				sourceDuration: element.sourceDuration,
+				...(stretches ? { stretches } : { sourceDuration: element.sourceDuration }),
 				retime: isRetimableElement(element) ? element.retime : undefined,
 				leftNeighborBound,
 				rightNeighborBound,
@@ -258,6 +265,7 @@ export class ResizeController {
 		const members = buildResizeMembers({
 			tracks: this.config.getSceneTracks(),
 			selectedElements: activeSelection,
+			scenes: this.config.getScenes?.(),
 		});
 		if (members.length === 0) return;
 

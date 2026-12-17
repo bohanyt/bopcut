@@ -10,6 +10,8 @@ export interface GroupResizeMember extends ElementRef {
 	trimStart: MediaTime;
 	trimEnd: MediaTime;
 	sourceDuration?: MediaTime;
+	/** A whole template: its content gets longer or shorter with it (see templates/stretch). */
+	stretches?: boolean;
 	retime?: RetimeConfig;
 	leftNeighborBound: MediaTime | null;
 	rightNeighborBound: MediaTime | null;
@@ -21,6 +23,7 @@ export interface GroupResizeUpdate extends ElementRef {
 		trimEnd: MediaTime;
 		startTime: MediaTime;
 		duration: MediaTime;
+		sourceDuration?: MediaTime;
 	};
 }
 
