@@ -4,7 +4,7 @@ import type { TCanvasSize } from "@/project/types";
 import type { SceneTracks, TScene, TimelineElement, TimelineTrack } from "@/timeline/types";
 import { getRootScene } from "@/agent/scene-graph";
 import { cloneAnimations } from "@/animation";
-import { deepCopyCompoundElements, isCompoundElement } from "@/timeline/compound";
+import { deepCopyCompoundElements, getUserScenes, isCompoundElement } from "@/timeline/compound";
 import { buildDefaultScene } from "@/timeline/scenes";
 import { animationsOfCopy } from "@/timeline/property-follow";
 import { linksBetweenCopies } from "@/timeline/transition-link";
@@ -23,6 +23,14 @@ export function mixOf(scenes: TScene[], sceneId: string | null | undefined): TSc
 /** The frame a scene renders in: its Mix's canvas. */
 export function sceneCanvas({ scenes, sceneId, projectCanvas }: { scenes: TScene[]; sceneId: string | null | undefined; projectCanvas: TCanvasSize }): TCanvasSize {
 	return mixCanvas(mixOf(scenes, sceneId), projectCanvas);
+}
+
+/** The name of another clip of the same recording: "Clip 2" in a project with one scene, then the next free number. */
+export function nextClipName(name: (number: number) => string, scenes: TScene[]): string {
+	const taken = new Set(scenes.map((scene) => scene.name));
+	let number = getUserScenes({ scenes }).length + 1;
+	while (taken.has(name(number))) number += 1;
+	return name(number);
 }
 
 /** Largest side of a Mix's own frame, in pixels. */

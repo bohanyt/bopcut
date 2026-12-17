@@ -48,6 +48,15 @@ test("on a tall frame, text where an app's buttons sit is named; an empty timeli
 	expect(checkBeforeExport({ root: empty, scenes: [empty], assets: [], missing: new Set(), canvas, measure })).toEqual([]);
 });
 
+test("an agent's edit the person has not answered, or rejected without it being undone yet, is a finding; an answered one is not", () => {
+	const root = scene("main", { overlay: [], main: { id: "t-main", name: "Main", type: "video", muted: false, hidden: false, elements: [video("a", 0, 4)] }, audio: [] });
+	const at = (seconds: number, more: object) => ({ time: seconds * 120_000, note: `note ${seconds}`, author: "agent", ...more });
+	root.bookmarks = [at(1, { review: "open" }), at(2, { review: "rejected" }), at(3, { review: "kept", resolved: true }), at(3.5, {}), at(9, { review: "open" })] as never;
+	expect(checkBeforeExport({ root, scenes: [root], assets: [asset("media-a")], missing: new Set(), canvas: { width: 640, height: 360 }, measure })).toEqual([
+		{ kind: "review", at: 1, note: "note 1" }, { kind: "rejected", at: 2, note: "note 2" }, { kind: "review", at: 4, note: "note 9" },
+	]);
+});
+
 test("a finding inside a compound clip names the compound clip, which Go there selects", () => {
 	const [root] = fixture();
 	root.tracks.overlay = [];

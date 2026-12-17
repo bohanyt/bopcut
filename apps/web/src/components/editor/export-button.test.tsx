@@ -546,6 +546,32 @@ describe("the check before export and the Done view (#1732)", () => {
 		}
 	});
 
+	test("Make another clip starts an empty scene with the exported one's frame; one Undo takes it away", async () => {
+		setup({ isExporting: false });
+		const editor = EditorCore.getInstance();
+		const main = fixture()[0].tracks.main;
+		const root = scene("main", { overlay: [], main: { ...main, elements: [video("a", 0, 4)] }, audio: [] });
+		editor.scenes.setScenes({ scenes: [root, scene("taken", root.tracks, { name: "Clip 3", isMain: false, canvasSize: { width: 1080, height: 1920 } } as never)], activeSceneId: "taken" });
+		editor.project.export = (async () => ({ success: true, file: new Blob(["video"]) })) as never;
+		const success = spyOn(toast, "success").mockImplementation((() => "") as never);
+		try {
+			await withPanel(async () => {
+				await act(async () => { buttonNamed("Export")!.click(); });
+				await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+				await act(async () => { buttonNamed("Make another clip")!.click(); });
+				expect(panelOpen()).toBe(false);
+				const made = editor.scenes.getActiveSceneOrNull()!;
+				expect(made).toMatchObject({ name: "Clip 4", isMain: false, canvasSize: { width: 1080, height: 1920 } });
+				expect([made.tracks.overlay, made.tracks.main.elements, made.tracks.audio]).toEqual([[], [], []]);
+				expect(success.mock.calls[0][0]).toBe("Now editing “Clip 4”");
+				await act(async () => { editor.command.undo(); });
+				expect(editor.scenes.getScenes().map(({ id }) => id)).toEqual(["main", "taken"]);
+			});
+		} finally {
+			success.mockRestore();
+		}
+	});
+
 	test("the Done view lists the credits the video's sounds ask for, ready to copy (#1712)", async () => {
 		setup({ isExporting: false });
 		const editor = EditorCore.getInstance();

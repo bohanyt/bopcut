@@ -13,6 +13,7 @@ import {
 	type ReviewMedia,
 } from "@/agent/review-checks";
 import type { MediaAsset } from "@/media/types";
+import { awaitingAnswer, awaitingUndo } from "@/timeline/bookmarks/review";
 import { calculateTotalDuration, type TScene } from "@/timeline";
 import { trackGaps } from "@/timeline/track-gaps";
 import { TICKS_PER_SECOND } from "@/wasm";
@@ -25,6 +26,7 @@ export type ExportCheck =
 	| { kind: "offline"; at: number; elementId: string; name: string }
 	| { kind: "gap"; at: number; to: number }
 	| { kind: "cut-word"; at: number; elementId: string; word: string }
+	| { kind: "review" | "rejected"; at: number; note: string }
 	| { kind: "text-outside" | "text-at-edge" | "text-under-buttons"; at: number; elementId: string };
 
 export type ExportCheckKind = ExportCheck["kind"];
@@ -34,7 +36,8 @@ const TEXT_SAMPLES = [0.1, 0.5, 0.9];
 
 /**
  * What to look at in `root` (the scene the export renders) before exporting it: clips whose media is offline,
- * gaps on Main, words cut at an edit, and text outside the frame, at its edge, or (on a tall frame) where an
+ * gaps on Main, words cut at an edit, an agent's edits the person has not answered or rejected without them being
+ * undone yet, and text outside the frame, at its edge, or (on a tall frame) where an
  * app's buttons sit. Offline media first, then by time.
  */
 export function checkBeforeExport({
@@ -70,6 +73,10 @@ export function checkBeforeExport({
 
 	const found: ExportCheck[] = trackGaps(root.tracks.main).map(({ from, to }) =>
 		({ kind: "gap", at: from / TICKS_PER_SECOND, to: to / TICKS_PER_SECOND }));
+
+	for (const note of root.bookmarks) {
+		if (awaitingAnswer(note)) found.push({ kind: awaitingUndo(note) ? "rejected" : "review", at: Math.min(note.time / TICKS_PER_SECOND, duration), note: note.note ?? "" });
+	}
 
 	const sounds = audibleSounds(root, scenes, media, 0, duration);
 	const byKey = new Map(instances.map((item) => [instanceKey(item), item]));

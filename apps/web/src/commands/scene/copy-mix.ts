@@ -5,7 +5,8 @@ import { copyMix, mixCanvas } from "@/timeline/mixes";
 
 /**
  * Copies a Mix (a user scene) into a new one with the same clips and its own frame: the frame the
- * source shows now, so changing either one's aspect ratio later leaves the other as it is.
+ * source shows now, so changing either one's aspect ratio later leaves the other as it is. `empty`: the new
+ * one has the frame and no clips (Make another clip).
  */
 export class CopyMixCommand extends Command {
 	private savedScenes: TScene[] | null = null;
@@ -14,6 +15,7 @@ export class CopyMixCommand extends Command {
 	constructor(
 		private readonly sourceId: string,
 		private readonly name: string,
+		private readonly empty = false,
 	) {
 		super();
 	}
@@ -27,7 +29,7 @@ export class CopyMixCommand extends Command {
 			const source = this.savedScenes.find(({ id }) => id === this.sourceId);
 			if (!source || !project) return { changed: false };
 			const canvasSize = mixCanvas(source, project.settings.canvasSize);
-			const { mix, nested } = copyMix({ scenes: this.savedScenes, source, name: this.name, canvasSize });
+			const { mix, nested } = copyMix({ scenes: this.savedScenes, source, name: this.name, canvasSize, empty: this.empty });
 			this.created = [mix, ...nested];
 		}
 		editor.scenes.setScenes({ scenes: [...this.savedScenes, ...this.created] });

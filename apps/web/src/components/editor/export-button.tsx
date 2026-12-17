@@ -28,7 +28,7 @@ import {
 	type ExportStep,
 } from "@/export";
 import type { StaticMessageKey } from "@/i18n/translate";
-import { Check, Copy, Download, Play, RotateCcw } from "lucide-react";
+import { Check, Copy, Download, Play, Plus, RotateCcw } from "lucide-react";
 import {
 	EXPORT_FORMAT_VALUES,
 	EXPORT_QUALITY_VALUES,
@@ -55,7 +55,9 @@ import {
 	type GifOptions,
 } from "@/export/gif";
 import { mediaTimeFromSeconds, TICKS_PER_SECOND } from "@/wasm";
+import { CopyMixCommand } from "@/commands/scene";
 import { checkBeforeExport, type ExportCheck } from "@/export/check-before-export";
+import { nextClipName } from "@/timeline/mixes";
 import { exportCredits, type ExportCredits } from "@/export/export-credits";
 import type { MediaAsset } from "@/media/types";
 import type { TScene } from "@/timeline";
@@ -546,6 +548,19 @@ function ExportPopover({
 		editor.playback.revealPlayhead();
 	};
 
+	// Make another clip: a new empty scene with the exported one's frame, so the recording and its words are already there.
+	const makeAnother = async () => {
+		const sceneId = exportSceneId(editor), scenes = editor.scenes.getScenes();
+		if (!sceneId) return;
+		onOpenChange(false);
+		const command = new CopyMixCommand(sceneId, nextClipName((number) => t("mixes.clipName", { number }), scenes), true);
+		editor.command.execute({ command });
+		const id = command.getMixId();
+		if (!id) return;
+		await editor.scenes.switchToScene({ sceneId: id }).catch((error) => console.error("Failed to switch scene:", error));
+		toast.success(t("mixes.copied", { name: editor.scenes.getActiveSceneOrNull()?.name ?? "" }), { description: t("mixes.clipDetail") });
+	};
+
 	const handleRetry = async () => {
 		if (!exportResult) return;
 		setIsRetrying(true);
@@ -580,7 +595,7 @@ function ExportPopover({
 					onAllowMissing={() => handleExport({ allowMissing: true, retryResult: exportResult })}
 				/>
 			) : finished ? (
-				<ExportDone finished={finished} onAgain={() => { focusExport.current = true; setFinished(null); }} />
+				<ExportDone finished={finished} onAgain={() => { focusExport.current = true; setFinished(null); }} onAnother={() => void makeAnother()} />
 			) : (
 				<>
 					<div className="flex shrink-0 items-center justify-between p-3 border-b">
@@ -868,6 +883,8 @@ export function exportCheckMessage(t: ReturnType<typeof useI18n>["t"], check: Ex
 		case "offline": return t("export.check.offline", { time });
 		case "gap": return t("export.check.gap", { time });
 		case "cut-word": return t("export.check.cutWord", { time });
+		case "review": return t("export.check.review", { time });
+		case "rejected": return t("export.check.rejected", { time });
 		case "text-outside": return t("export.check.textOutside", { time });
 		case "text-at-edge": return t("export.check.textAtEdge", { time });
 		case "text-under-buttons": return t("export.check.textUnderButtons", { time });
@@ -878,6 +895,9 @@ export function exportCheckMessage(t: ReturnType<typeof useI18n>["t"], check: Ex
 export function ExportChecks({ checks, onGoThere }: { checks: ExportCheck[]; onGoThere: (check: ExportCheck) => void }) {
 	const { t } = useI18n();
 	const listId = useId();
+	/** The media, word or note a finding is about. */
+	const about = (check: ExportCheck) =>
+		check.kind === "offline" ? check.name : check.kind === "cut-word" ? `“${check.word}”` : check.kind === "review" || check.kind === "rejected" ? check.note : "";
 	return (
 		<Section collapsible defaultOpen={checks.length > 0} showTopBorder={false}>
 			<SectionHeader>
@@ -892,11 +912,7 @@ export function ExportChecks({ checks, onGoThere }: { checks: ExportCheck[]; onG
 							<li key={`${check.kind}-${check.at}-${"elementId" in check ? check.elementId : ""}`} data-export-check={check.kind} className="flex items-center gap-2 px-1 py-1">
 								<span id={`${listId}-${index}`} className="flex min-w-0 flex-1 flex-col text-xs">
 									<span>{exportCheckMessage(t, check)}</span>
-									{(check.kind === "offline" || check.kind === "cut-word") && (
-										<span className="text-muted-foreground truncate">
-											{check.kind === "offline" ? check.name : `“${check.word}”`}
-										</span>
-									)}
+									{about(check) && <span className="text-muted-foreground truncate">{about(check)}</span>}
 								</span>
 								<Button variant="outline" size="sm" className="h-7 shrink-0 px-2 text-xs" aria-describedby={`${listId}-${index}`} onClick={() => onGoThere(check)}>
 									{t("export.check.goThere")}
@@ -910,8 +926,8 @@ export function ExportChecks({ checks, onGoThere }: { checks: ExportCheck[]; onG
 	);
 }
 
-/** The Done view: the video is ready, Play shows the file just made, and Export again goes back to the settings. */
-export function ExportDone({ finished, onAgain }: { finished: FinishedExport; onAgain: () => void }) {
+/** The Done view: the video is ready, Play shows the file just made, Export again goes back to the settings, and Make another clip starts an empty one. */
+export function ExportDone({ finished, onAgain, onAnother }: { finished: FinishedExport; onAgain: () => void; onAnother: () => void }) {
 	const { t } = useI18n();
 	const [url, setUrl] = useState<string | null>(null);
 	const play = useRef<HTMLButtonElement>(null);
@@ -951,11 +967,15 @@ export function ExportDone({ finished, onAgain }: { finished: FinishedExport; on
 					<Play className="size-4" />
 					{t("export.play")}
 				</Button>
-				<Button className="flex-1 gap-2" onClick={onAgain}>
+				<Button variant="outline" className="flex-1 gap-2" onClick={onAgain}>
 					<RotateCcw className="size-4" />
 					{t("export.again")}
 				</Button>
 			</div>
+			<Button className="gap-2" title={t("export.anotherHint")} onClick={onAnother} data-export-another="">
+				<Plus className="size-4" />
+				{t("export.another")}
+			</Button>
 		</div>
 	);
 }
