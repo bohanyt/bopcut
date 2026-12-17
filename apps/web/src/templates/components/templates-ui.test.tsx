@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
-import { Canvas } from "@napi-rs/canvas";
+import { Canvas, createCanvas, loadImage } from "@napi-rs/canvas";
 import { Window } from "happy-dom";
 import { act, type ReactNode } from "react";
 import type { Root } from "react-dom/client";
 import { getTextMeasurementContext, measureTextElement, resetTextMeasurementContext } from "@/text/measure-element";
-import type { CompoundElement, SceneTracks, TextElement, TimelineElement } from "@/timeline";
+import type { MediaAsset } from "@/media/types";
+import type { CompoundElement, ImageElement, SceneTracks, TextElement, TimelineElement } from "@/timeline";
 import type { TemplateFile } from "../file";
 import type { TemplateHead } from "../own-types";
 
@@ -24,12 +25,14 @@ const { usePropertiesStore } = await import("@/components/editor/panels/properti
 const { getPropertiesConfig } = await import("@/components/editor/panels/properties/registry");
 const { buildTemplate } = await import("../build");
 const { BUILT_IN_TEMPLATES } = await import("../built-in");
+const { fillByPerson } = await import("../fields");
 const { checkTemplateFile } = await import("../file");
 const { useTemplateFocus } = await import("../focus");
 const { useOwnTemplates } = await import("../own");
 const { saveDraft, freeName, isCopyOf } = await import("../save-draft");
 const { requestSaveTemplate, saveFromDraft } = await import("./save-template-dialog");
 const { useSaveTemplateRequest } = await import("./save-template-host");
+const { readPictures } = await import("../picture-reading");
 const { deleteTemplate } = await import("./own-template-card");
 const { createTranslator } = await import("@/i18n/translate");
 const { toast } = await import("sonner");
@@ -284,11 +287,16 @@ test("a design dropped on Main gets a new track right above it; dropped on a vid
 
 const en = createTranslator("en");
 type Editor = ReturnType<typeof previewEditor>["editor"];
-/** Saved as it is offered, without pictures. */
-const saveAs = (editor: Editor, clips: { trackId: string; elementId: string }[], name: string, replace?: string) => {
+/** Its pictures as they are, read without a browser. */
+const pictures = (draft: ReturnType<typeof saveDraft>) => readPictures({
+	tracks: draft.content.tracks, assets: EditorCore.getInstance().media.getAssets(),
+	load: async (file) => { const image = await loadImage(Buffer.from(await file.arrayBuffer())); return { image: image as never, width: image.width, height: image.height }; },
+});
+/** Saved as it is offered, without pictures on its card. */
+const saveAs = async (editor: Editor, clips: { trackId: string; elementId: string }[], name: string, replace?: string) => {
 	const draft = saveDraft(editor, clips, useOwnTemplates.getState().templates ?? []);
 	return saveFromDraft({
-		editor, draft, name, group: draft.group, timing: draft.timing, replace, strip: async () => undefined,
+		editor, draft, name, group: draft.group, timing: draft.timing, pictures: await pictures(draft), replace, strip: async () => undefined,
 		rows: draft.choices.map((choice) => ({ ...choice, name: choice.name ?? choice.id })),
 	});
 };
@@ -381,7 +389,7 @@ test("what keeps clips from being a template is said by name, and the dialog sta
 	if (!video) throw new Error("the fixture has a video");
 	const track = [...editor.scenes.getActiveScene().tracks.overlay, editor.scenes.getActiveScene().tracks.main].find(({ elements }) => elements.some(({ id }) => id === video.id))!;
 	await requestSaveTemplate({ editor, clips: [{ trackId: track.id, elementId: video.id }], t: en });
-	expect(String(said.mock.calls[0][0])).toContain(`“${video.name}” is a video, a sound or a picture.`);
+	expect(String(said.mock.calls[0][0])).toContain(`“${video.name}” is a video, a sound, a 3D model or an animation file.`);
 	expect(useSaveTemplateRequest.getState().draft).toBeNull();
 	expect(clip().type).toBe("compound");
 });
@@ -406,4 +414,116 @@ test("the person's own come first in the panel, under their kind and Mine; a del
 	const { action } = told.mock.calls[0][1] as unknown as { action: { onClick: () => void } };
 	await act(async () => { action.onClick(); await new Promise((resolve) => setTimeout(resolve, 5)); });
 	expect(cards()).toEqual(["opener"]);
+});
+
+/** A picture in Media, left half clear or not, drawn as a PNG. */
+const mediaPicture = (id: string, width: number, height: number, clear = false): MediaAsset => {
+	const canvas = createCanvas(width, height), context = canvas.getContext("2d");
+	context.fillStyle = "#C81D34";
+	context.fillRect(0, 0, clear ? width / 2 : width, height);
+	return { id, name: `${id}.png`, type: "image", file: new File([new Uint8Array(canvas.toBuffer("image/png"))], `${id}.png`, { type: "image/png" }), url: `blob:${id}`, width, height };
+};
+/** A project with a logo and a photo in Media, and a template on the timeline that was made with the logo. */
+async function withLogo() {
+	const { editor } = previewEditor();
+	const canvas = Object.getOwnPropertyDescriptor(globalThis, "OffscreenCanvas");
+	Object.defineProperty(globalThis, "OffscreenCanvas", { configurable: true, writable: true, value: Canvas });
+	editor.media.setAssets({ assets: [mediaPicture("logo", 40, 20, true), mediaPicture("photo", 30, 40), { ...mediaPicture("hat", 4, 4), file: new File([], "hat.glb") }] });
+	editor.media.markProjectMediaLoaded({ projectId: editor.project.getActive().metadata.id });
+	editor.timeline.insertElement({ element: { type: "image", name: "logo.png", mediaId: "logo", startTime: t(20), duration: t(4), trimStart: t(0), trimEnd: t(0), params: {} } as never, placement: { mode: "newTrack" } } as never);
+	const track = editor.scenes.getActiveScene().tracks.overlay.find(({ elements }) => elements.some(({ name }) => name === "logo.png"))!;
+	await act(async () => saveAs(editor, [{ trackId: track.id, elementId: track.elements[0].id }], "Logo"));
+	if (canvas) Object.defineProperty(globalThis, "OffscreenCanvas", canvas);
+	else Reflect.deleteProperty(globalThis, "OffscreenCanvas");
+	const contents = () => editor.scenes.getScenes().filter(({ template }) => template);
+	const picture = (index = 0, scenes = contents()) => every(scenes[index].tracks)[0] as ImageElement;
+	const clips = () => [...editor.scenes.getActiveScene().tracks.overlay].flatMap((layer) => (layer.elements as TimelineElement[]).flatMap((element) => (element.type === "compound" ? [{ trackId: layer.id, elementId: element.id, element }] : [])));
+	return { editor, contents, picture, clips };
+}
+
+test("a design with a logo is saved with it, in a box of its shape, and looks the same", async () => {
+	const { picture, contents } = await withLogo();
+	const file = server.get("logo")!;
+	expect([file.fields, Object.values(file.pictures!).map(({ name, type }) => [name, type])]).toEqual([[{ id: "picture", name: "picture", set: [{ element: "picture", param: "mediaId" }] }], [["logo.png", "image/png"]]]);
+	// The clip on the timeline shows the project's own picture still.
+	expect([picture().mediaId, picture().params["box.shape"], picture().params["box.fit"], contents()[0].template!.fields[0].id]).toEqual(["logo", 2, "contain", "picture"]);
+});
+
+test("the Template tab: another picture is imported into the field, shown whole or covering its box, and taken off", async () => {
+	const { editor, picture, clips } = await withLogo();
+	const [{ trackId, element }] = clips();
+	await show(<TemplateTab element={element as CompoundElement} trackId={trackId} />);
+	const trigger = () => all("[data-asset-trigger]")[0];
+	expect([trigger().getAttribute("aria-label"), trigger().querySelector("img")?.getAttribute("src")]).toEqual(["picture: logo.png", "blob:logo"]);
+	const option = (name: string) => all("[data-template-fields] [role='radio']").find(({ textContent }) => textContent === name)!;
+	expect([option("Fit").getAttribute("aria-checked"), option("Fill").getAttribute("aria-checked")]).toEqual(["true", "false"]);
+	await fire(option("Fill"), "click");
+	expect(picture().params["box.fit"]).toBe("cover");
+	// Pressed again it stays: one of the two is always on.
+	await fire(option("Fill"), "click");
+	expect([picture().params["box.fit"], option("Fill").getAttribute("aria-checked")]).toEqual(["cover", "true"]);
+
+	const session = { projectId: editor.project.getActive().metadata.id, signal: new AbortController().signal };
+	spyOn(editor.media, "startImport").mockReturnValue(session);
+	spyOn(editor.media, "persistBinChange").mockResolvedValue(undefined);
+	const imported = spyOn(editor.media, "importFile").mockImplementation(async ({ file, namesProject }) => {
+		expect(namesProject).toBe(false);
+		const added = { ...mediaPicture("new", 50, 10), name: file.name };
+		editor.media.setAssets({ assets: [...editor.media.getAssets(), added] });
+		return added;
+	});
+	const pick = async (file: File) => {
+		const input = all("[data-asset-field] input[type=file]")[0] as HTMLInputElement;
+		Object.defineProperty(input, "files", { configurable: true, value: [file] });
+		await act(async () => { input.dispatchEvent(new dom.Event("change", { bubbles: true }) as never); await new Promise((resolve) => setTimeout(resolve, 5)); });
+	};
+	const said = spyOn(toast, "error").mockReturnValue("");
+	// None of these is a still picture.
+	await pick(new File(["x"], "hat.glb"));
+	await pick(new File(["x"], "dance.gif", { type: "image/gif" }));
+	await pick(new File(["x"], "mark.svg", { type: "image/svg+xml" }));
+	expect([said.mock.calls.map(([text]) => text), imported.mock.calls.length, picture().mediaId]).toEqual([["hat.glb is not a still picture (PNG, JPEG, WebP or AVIF).", "dance.gif is not a still picture (PNG, JPEG, WebP or AVIF).", "mark.svg is not a still picture (PNG, JPEG, WebP or AVIF)."], 0, "logo"]);
+	await pick(new File(["x"], "wide.png", { type: "image/png" }));
+	expect([picture().mediaId, trigger().getAttribute("aria-label"), picture().params["box.shape"]]).toEqual(["new", "picture: wide.png", 2]);
+	// The picture and its import are one step.
+	await act(async () => editor.command.undo());
+	expect([picture().mediaId, editor.media.getAssets().some(({ id }) => id === "new")]).toEqual(["logo", false]);
+
+	await fire(all("[aria-label='Take the picture off']")[0], "click");
+	expect([picture().mediaId, picture().hidden, trigger().textContent, option("Fit")]).toEqual(["", true, "Choose a picture", undefined] as never);
+	await act(async () => editor.command.undo());
+	expect([picture().mediaId, !!picture().hidden]).toEqual(["logo", false]);
+});
+
+test("a picture that is not in the project any more is said to be missing; a 3D model is not one to choose", async () => {
+	const { editor, clips } = await withLogo();
+	const [{ trackId, element }] = clips();
+	await act(async () => editor.media.setAssets({ assets: editor.media.getAssets().filter(({ id }) => id !== "logo") }));
+	await show(<TemplateTab element={element as CompoundElement} trackId={trackId} />);
+	expect(all("[data-asset-problem]")[0].textContent).toContain("The chosen picture is missing from the project.");
+	// Saved meanwhile: it can also be one that is still loading.
+	const [missing, waiting] = [spyOn(toast, "error").mockReturnValue(""), spyOn(toast, "info").mockReturnValue("")];
+	const loaded = spyOn(editor.media, "isProjectMediaLoaded").mockReturnValue(false);
+	const save = () => act(async () => requestSaveTemplate({ editor, clips: [{ trackId, elementId: element.id }], t: createTranslator("en") }));
+	await save();
+	expect([waiting.mock.calls, missing.mock.calls]).toEqual([[["The project's media is still loading. Try again in a moment."]], []]);
+	loaded.mockReturnValue(true);
+	await save();
+	expect(missing.mock.calls[0][0]).toContain("is missing");
+	await act(async () => editor.media.setAssets({ assets: editor.media.getAssets().filter(({ id }) => id === "hat") }));
+	expect(all("[data-asset-trigger]")).toHaveLength(0);
+});
+
+test("several templates with another picture each: Mixed, and what is chosen or taken off goes for all of them", async () => {
+	const { editor, picture, clips, contents } = await withLogo();
+	await act(async () => { await placeTemplate({ editor, id: "logo", locale: "en", startTime: t(30) }); });
+	expect(contents()).toHaveLength(2);
+	const second = contents()[1];
+	await act(async () => editor.timeline.changeTemplates({ sceneIds: [second.id], change: (content) => fillByPerson(content, { picture: "photo" }) }));
+	await show(<MultiTemplateSection refs={clips()} />);
+	expect(all("[data-asset-trigger]")[0].textContent).toBe("Mixed");
+	await fire(all("[aria-label='Take the picture off']")[0], "click");
+	expect([picture(0).mediaId, picture(1).mediaId]).toEqual(["", ""]);
+	await act(async () => editor.command.undo());
+	expect([picture(0).mediaId, picture(1).mediaId]).toEqual(["logo", "photo"]);
 });

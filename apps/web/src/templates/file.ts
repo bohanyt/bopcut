@@ -22,7 +22,7 @@ import type { CompoundElement, SceneTracks, TimelineElement, TimelineTrack, TSce
 import { resolveAnimationTarget } from "@/timeline/animation-targets";
 import { mediaTimeFromSeconds, mediaTimeToSeconds, TICKS_PER_SECOND } from "@/wasm";
 import type { Frame } from "./definition";
-import { readTemplateFields } from "./fields";
+import { asPicture, readTemplateFields } from "./fields";
 import { checkPicture, PICTURE_LIMITS, type TemplatePicture } from "./picture-data";
 import { clipList } from "./tracks";
 import type { TemplateField, TemplateTarget } from "./types";
@@ -125,8 +125,7 @@ const PRESETS: Record<string, readonly string[] | "seconds"> = {
 /** The setting `key` of a clip; undefined for one its kind does not have. */
 function settingOf(element: TimelineElement, key: string): ParamDefinition | undefined {
 	if (element.type === "effect") return effectsRegistry.get(element.effectType).params.find((param) => param.key === key);
-	// Its clip also has the settings of a 3D model, which a picture does nothing with.
-	if (element.type === "image") return boxParamDefinition(key) ?? getElementParam({ element: { ...element, type: "sticker", stickerId: "" }, key }) ?? undefined;
+	if (element.type === "image") return boxParamDefinition(key) ?? getElementParam({ element: asPicture(element), key }) ?? undefined;
 	const own = getElementParam({ element, key });
 	if (own || element.type !== "graphic") return own ?? undefined;
 	return getGraphicDefinition({ definitionId: element.definitionId }).params.find((param) => param.key === key);

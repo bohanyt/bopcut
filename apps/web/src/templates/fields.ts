@@ -3,13 +3,14 @@
 import { hasKeyframesForPath } from "@/animation";
 import { buildGraphicParamPath } from "@/animation/graphic-param-channel";
 import { getGraphicDefinition } from "@/graphics";
+import { BOX_FIT, type PictureBox, readPictureBox } from "@/media/picture-box";
 import { coerceParamValue, parseColorToLinearRgba, type ParamDefinition, type ParamValue } from "@/params";
 import { getElementParam, getElementParams, readElementParamValue, writeElementParamValue, type ElementParamDefinition } from "@/params/registry";
 import { reconcileCaptionEdit } from "@/text/caption";
 import type { SceneTracks, TimelineElement, TimelineTrack, TScene } from "@/timeline";
 import { canElementBeHidden } from "@/timeline/element-utils";
 import { recordHumanTrackEdit } from "@/timeline/human-fields";
-import { clipList, mapTracks } from "./tracks";
+import { clipList, mapClips, mapTracks } from "./tracks";
 import type { TemplateField, TemplateTarget } from "./types";
 
 export type TemplateFieldKind = "text" | "color" | "number" | "choice" | "switch" | "font" | "picture";
@@ -35,6 +36,9 @@ const SHOWN: ElementParamDefinition = { key: "hidden", labelKey: "template.shown
 /** The picture of a clip. Without one the clip is hidden: an empty field shows nothing, also in an older bopcut. */
 const PICTURE: ElementParamDefinition = { key: "mediaId", labelKey: "template.picture", type: "picture", default: "", keyframable: false };
 
+/** The clip to ask for the settings it has: those of an image are also a 3D model's, which a picture does nothing with. */
+export const asPicture = (element: TimelineElement): TimelineElement => (element.type === "image" ? { ...element, type: "sticker", stickerId: "" } : element);
+
 type Property = { param: ParamDefinition; path: string | null; read: (element: TimelineElement) => ParamValue | null; write: (element: TimelineElement, value: ParamValue) => TimelineElement };
 
 function propertyOf(element: TimelineElement, key: string): Property | null {
@@ -56,7 +60,7 @@ function propertyOf(element: TimelineElement, key: string): Property | null {
 			},
 		} : null;
 	}
-	const param = getElementParam({ element, key });
+	const param = getElementParam({ element: asPicture(element), key });
 	if (param) {
 		return {
 			param, path: param.keyframable === false ? null : key,
@@ -78,7 +82,7 @@ export const fieldKindOf = ({ type }: ParamDefinition): TemplateFieldKind | unde
 /** Every property of a clip that a field could set, as it is now. */
 export function templateProperties(element: TimelineElement): { param: ParamDefinition; value: ParamValue | null; animated: boolean }[] {
 	const keys = [
-		"mediaId", "hidden", ...getElementParams({ element }).map(({ key }) => key),
+		"mediaId", "hidden", ...getElementParams({ element: asPicture(element) }).map(({ key }) => key),
 		...(element.type === "graphic" ? getGraphicDefinition({ definitionId: element.definitionId }).params.map(({ key }) => key) : []),
 	];
 	return [...new Set(keys)].flatMap((key) => {
@@ -188,6 +192,26 @@ export function fillTemplate(scene: TScene, values: Record<string, unknown>): TS
 export function fillByPerson(scene: TScene, values: Record<string, unknown>): TScene {
 	const after = fillTemplate(scene, values);
 	return after === scene ? scene : { ...after, tracks: recordHumanTrackEdit(scene.tracks, after.tracks) };
+}
+
+/** The clips a field shows its picture in, those that have a box. */
+const boxedClips = ({ template, tracks }: Pick<TScene, "template" | "tracks">, fieldId: string) => {
+	const set = new Set(template?.fields.find(({ id }) => id === fieldId)?.set.flatMap(({ element, param }) => (param === "mediaId" ? [element] : [])));
+	return clipList(tracks).filter((element) => element.type === "image" && set.has(element.id) && readPictureBox(element.params));
+};
+
+/** How the picture of a field lies in its box: null when that differs, undefined when there is no box. */
+export function pictureFit(scenes: readonly TScene[], fieldId: string): PictureBox["fit"] | null | undefined {
+	const [first, ...others] = scenes.flatMap((scene) => boxedClips(scene, fieldId)).map(({ params }) => readPictureBox(params)!.fit);
+	return others.every((fit) => fit === first) ? first : null;
+}
+
+/** The picture of a field whole in its box, or covering it, as the person chose. */
+export function fitByPerson(scene: TScene, fieldId: string, fit: PictureBox["fit"]): TScene {
+	const clips = new Set(boxedClips(scene, fieldId).filter(({ params }) => readPictureBox(params)!.fit !== fit).map(({ id }) => id));
+	if (clips.size === 0) return scene;
+	const tracks = mapClips(scene.tracks, (element) => (clips.has(element.id) ? { ...element, params: { ...element.params, [BOX_FIT]: fit } } : element));
+	return { ...scene, tracks: recordHumanTrackEdit(scene.tracks, tracks), updatedAt: new Date() };
 }
 
 /** A template on the timeline as `set` takes it: what its fields have now (null: their clips differ). Animated ones are left out. */

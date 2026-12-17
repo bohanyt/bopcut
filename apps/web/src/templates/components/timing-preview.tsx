@@ -19,7 +19,7 @@ export function previewLengths({ duration, in: start, out: end }: Pick<TemplateF
 }
 
 /** Plays it short and long, to see whether the start and the end are measured right. Drawn when asked for. */
-export function TimingPreview({ make, start, end, disabled }: { make: () => TemplateFile; start: number; end: number; disabled: boolean }) {
+export function TimingPreview({ make, start, end, disabled }: { make: () => Promise<TemplateFile>; start: number; end: number; disabled: boolean }) {
 	const { t } = useI18n();
 	const [drawn, setDrawn] = useState<Drawn | null>(null);
 	const [state, setState] = useState<"rest" | "drawing" | "failed">("rest");
@@ -32,7 +32,7 @@ export function TimingPreview({ make, start, end, disabled }: { make: () => Temp
 	const draw = async () => {
 		setState("drawing");
 		try {
-			const file = make();
+			const file = await make();
 			const { drawStrip } = await import("../strip");
 			const pictures: Drawn["pictures"] = [];
 			for (const duration of previewLengths(file)) {

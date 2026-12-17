@@ -20,7 +20,8 @@ const { LocaleProvider } = await import("@/i18n/provider");
 const { buildDefaultEffectInstance } = await import("@/effects");
 const { storageService } = await import("@/services/storage/service");
 const { ClipEffectsTab } = await import("./effects-tab");
-const { LutChoices } = await import("./lut-field");
+const { AssetChoices } = await import("@/media/components/asset-field");
+const { useLutKind, useLutRemoval } = await import("./lut-field");
 
 const dom = new Window({ url: "http://localhost:3000/" });
 const globals = {
@@ -107,7 +108,7 @@ async function showChoices(options: Parameters<typeof openProject>[0], chosen: s
 	function List() {
 		const luts = useEditor((e) => e.media.getAssets());
 		const value = useEditor(() => used().mediaId);
-		return <LutChoices luts={luts} value={String(value)} onChoose={(id) => chosen.push(id)} onImport={() => {}} importing={false} />;
+		return <AssetChoices assets={luts} kind={useLutKind()} removal={useLutRemoval()} value={String(value)} onChoose={(id) => chosen.push(id)} onImport={() => {}} importing={false} />;
 	}
 	await render(<List />);
 }
@@ -129,7 +130,7 @@ async function pick(...files: File[]) {
 	const input = one("input[type=file]") as HTMLInputElement;
 	Object.defineProperty(input, "files", { configurable: true, value: files });
 	await act(async () => { input.dispatchEvent(new dom.Event("change", { bubbles: true }) as never); });
-	for (let waited = 0; one("[data-lut-field]")?.getAttribute("aria-busy") && waited < 100; waited++) {
+	for (let waited = 0; one("[data-asset-field]")?.getAttribute("aria-busy") && waited < 100; waited++) {
 		await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
 	}
 }
@@ -139,8 +140,8 @@ const press = (target: HTMLElement, key: string) => act(async () => {
 
 test("a project without LUTs asks for a file first, with nothing to choose or take off", async () => {
 	await show();
-	expect(one("[data-lut-field]").textContent).toBe("Import a LUT, a .cube file, to give the picture its look.Import .cube file");
-	expect([one("[data-lut-trigger]"), named("Take the LUT off"), one("[data-lut-problem]")]).toEqual([undefined, undefined, undefined] as never);
+	expect(one("[data-asset-field]").textContent).toBe("Import a LUT, a .cube file, to give the picture its look.Import .cube file");
+	expect([one("[data-asset-trigger]"), named("Take the LUT off"), one("[data-asset-problem]")]).toEqual([undefined, undefined, undefined] as never);
 	// Counted here and not by a spy: one another test left on every input would add its own calls.
 	let opened = 0;
 	one("input[type=file]").click = () => { opened++; };
@@ -153,8 +154,8 @@ test("an imported LUT is used at once, in one Undo step with its import", async 
 	await pick(new File([CUBE], "Film Warm.cube"));
 	expect(inProject()).toEqual(["Film Warm.cube"]);
 	expect(used()).toEqual({ mediaId: editor.media.getAssets()[0].id, strength: 100 });
-	expect(one("[data-lut-trigger]").getAttribute("aria-label")).toBe("LUT: Film Warm");
-	expect(one("[data-lut-import]")).toBeUndefined();
+	expect(one("[data-asset-trigger]").getAttribute("aria-label")).toBe("LUT: Film Warm");
+	expect(one("[data-asset-import]")).toBeUndefined();
 	await undo();
 	expect([inProject(), used().mediaId, editor.command.canUndo()]).toEqual([[], "", false]);
 	await redo();
@@ -209,14 +210,14 @@ test("a file that is in the project already is used again, not stored twice, and
 
 test("with LUTs to choose from, none is in use until one is chosen; the one in use can be taken off", async () => {
 	await show({ luts: [lut("film")] });
-	expect(one("[data-lut-trigger]").textContent).toBe("Choose a LUT");
+	expect(one("[data-asset-trigger]").textContent).toBe("Choose a LUT");
 	expect(named("Import .cube file")).toBeDefined();
 	expect(named("Take the LUT off")).toBeUndefined();
 
 	await act(async () => { root?.unmount(); });
 	dom.document.body.innerHTML = "";
 	await show({ luts: [lut("film")], mediaId: "film" });
-	expect(one("[data-lut-trigger]").textContent).toBe("film");
+	expect(one("[data-asset-trigger]").textContent).toBe("film");
 	await click(named("Take the LUT off"));
 	expect(used().mediaId).toBe("");
 	await undo();
@@ -225,15 +226,15 @@ test("with LUTs to choose from, none is in use until one is chosen; the one in u
 
 test("a LUT missing from the project says so, and can be taken off or replaced", async () => {
 	await show({ mediaId: "gone" });
-	expect(one("[data-lut-problem]").textContent).toContain("The chosen LUT is missing from the project.");
-	expect(one("[data-lut-problem]").getAttribute("role")).toBe("status");
+	expect(one("[data-asset-problem]").textContent).toContain("The chosen LUT is missing from the project.");
+	expect(one("[data-asset-problem]").getAttribute("role")).toBe("status");
 	await pick(new File([CUBE], "again.cube"));
-	expect(one("[data-lut-problem]")).toBeUndefined();
+	expect(one("[data-asset-problem]")).toBeUndefined();
 	await undo();
 	expect(used().mediaId).toBe("gone");
 	await click(named("Take the LUT off"));
 	expect(used().mediaId).toBe("");
-	expect(one("[data-lut-problem]")).toBeUndefined();
+	expect(one("[data-asset-problem]")).toBeUndefined();
 });
 
 test("a LUT whose file is gone is named, and Retry reads it again", async () => {
@@ -244,38 +245,38 @@ test("a LUT whose file is gone is named, and Retry reads it again", async () => 
 		return <ClipEffectsTab element={useEditor((e) => e.scenes.getActiveScene().tracks.main.elements[0]) as VideoElement} trackId="t-main" />;
 	}
 	await render(<Panel />);
-	expect(one("[data-lut-problem]").textContent).toContain("Film is missing from the project.");
+	expect(one("[data-asset-problem]").textContent).toContain("Film is missing from the project.");
 	await click(named("Retry"));
 	expect(retried.mock.calls[0][0]).toMatchObject({ projectId: "p", failures: [{ id: "gone" }] });
 });
 
 test("while the project's files still load, a LUT is not called missing", async () => {
 	await show({ mediaId: "later", loaded: false });
-	expect([one("[data-lut-problem]"), one("[data-lut-import]")?.textContent]).toEqual([undefined, "Import .cube file"] as never);
-	expect(one("[data-lut-field]").textContent).toContain("Loading");
+	expect([one("[data-asset-problem]"), one("[data-asset-import]")?.textContent]).toEqual([undefined, "Import .cube file"] as never);
+	expect(one("[data-asset-field]").textContent).toContain("Loading");
 });
 
 test("a LUT that cannot be read says why, with the others still to choose", async () => {
 	await show({ luts: [lut("bad", "LUT_1D_SIZE 2\n0 0 0\n"), lut("good")], mediaId: "bad" });
 	await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
-	expect(one("[data-lut-problem]").textContent).toContain("bad cannot be read.The LUT is damaged: it has 1 colors instead of 2.");
-	expect(one("[data-lut-trigger]")).toBeDefined();
+	expect(one("[data-asset-problem]").textContent).toContain("bad cannot be read.The LUT is damaged: it has 1 colors instead of 2.");
+	expect(one("[data-asset-trigger]")).toBeDefined();
 	expect(all("button").filter(({ textContent }) => textContent === "Take the LUT off")).toHaveLength(1);
 });
 
 test("the list shows each LUT by picture and name; a click uses one, arrows move over them", async () => {
 	const chosen: string[] = [];
 	await showChoices({ luts: ["a", "b", "c", "d", "e"].map((id) => lut(id)), mediaId: "b" }, chosen);
-	expect(all("[data-lut]").map(({ textContent }) => textContent)).toEqual(["a", "b", "c", "d", "e"]);
-	expect(all("[data-lut] img")).toHaveLength(5);
-	expect(all("[data-lut][aria-pressed=true]").map(({ dataset }) => dataset.lut)).toEqual(["b"]);
-	expect(all("[data-lut][tabindex='0']").map(({ dataset }) => dataset.lut)).toEqual(["b"]);
+	expect(all("[data-asset]").map(({ textContent }) => textContent)).toEqual(["a", "b", "c", "d", "e"]);
+	expect(all("[data-asset] img")).toHaveLength(5);
+	expect(all("[data-asset][aria-pressed=true]").map(({ dataset }) => dataset.asset)).toEqual(["b"]);
+	expect(all("[data-asset][tabindex='0']").map(({ dataset }) => dataset.asset)).toEqual(["b"]);
 	expect(all("input")).toHaveLength(0);
-	const tile = (id: string) => one(`[data-lut="${id}"]`);
+	const tile = (id: string) => one(`[data-asset="${id}"]`);
 	await press(tile("b"), "ArrowDown");
-	expect(dom.document.activeElement?.getAttribute("data-lut")).toBe("e");
+	expect(dom.document.activeElement?.getAttribute("data-asset")).toBe("e");
 	await press(tile("e"), "ArrowLeft");
-	expect(dom.document.activeElement?.getAttribute("data-lut")).toBe("d");
+	expect(dom.document.activeElement?.getAttribute("data-asset")).toBe("d");
 	await click(tile("d"));
 	expect(chosen).toEqual(["d"]);
 });
@@ -287,22 +288,22 @@ test("a long list can be searched", async () => {
 		Object.getOwnPropertyDescriptor(dom.HTMLInputElement.prototype, "value")?.set?.call(search, text);
 		search.dispatchEvent(new dom.Event("input", { bubbles: true }) as never);
 	});
-	expect(all("[data-lut]")).toHaveLength(30);
+	expect(all("[data-asset]")).toHaveLength(30);
 	await type("LOOK 3");
-	expect(all("[data-lut]").map(({ dataset }) => dataset.lut)).toEqual(["look 3", "look 30"]);
+	expect(all("[data-asset]").map(({ dataset }) => dataset.asset)).toEqual(["look 3", "look 30"]);
 	await type("sepia");
 	expect(one("[role=status]").textContent).toBe("No LUT has that name.");
 });
 
 test("only a LUT nothing uses can be removed, by its button or Delete, and Undo brings it back", async () => {
 	await showChoices({ luts: ["a", "b", "c"].map((id) => lut(id)), mediaId: "a" });
-	expect(all("[data-lut-remove]").map((button) => button.getAttribute("aria-label"))).toEqual(["Remove b from the project", "Remove c from the project"]);
-	await press(one('[data-lut="a"]'), "Delete");
+	expect(all("[data-asset-remove]").map((button) => button.getAttribute("aria-label"))).toEqual(["Remove b from the project", "Remove c from the project"]);
+	await press(one('[data-asset="a"]'), "Delete");
 	expect(inProject()).toHaveLength(3);
-	await click(one('[data-lut-remove="b"]'));
+	await click(one('[data-asset-remove="b"]'));
 	expect(inProject()).toEqual(["a.cube", "c.cube"]);
-	expect(dom.document.activeElement?.getAttribute("data-lut")).toBe("c");
-	await press(one('[data-lut="c"]'), "Delete");
+	expect(dom.document.activeElement?.getAttribute("data-asset")).toBe("c");
+	await press(one('[data-asset="c"]'), "Delete");
 	expect(inProject()).toEqual(["a.cube"]);
 	await undo();
 	await undo();

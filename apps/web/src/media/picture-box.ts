@@ -11,7 +11,7 @@ type Size = { width: number; height: number };
 const FLATTEST = 20;
 
 /** Settings of an image clip, stored only once set. */
-const PARAMS: readonly ParamDefinition[] = [
+export const BOX_PARAMS: readonly ParamDefinition[] = [
 	{ key: BOX_SHAPE, labelKey: "params.boxShape", type: "number", default: 0, min: 0, max: FLATTEST, step: 0.0001, keyframable: false, slider: { max: 4, detent: 1 } },
 	{
 		key: BOX_FIT, labelKey: "params.boxFit", type: "select", default: "contain", keyframable: false,
@@ -19,7 +19,9 @@ const PARAMS: readonly ParamDefinition[] = [
 		dependencies: [{ param: BOX_SHAPE, notEquals: 0 }],
 	},
 ];
-export const boxParamDefinition = (key: string): ParamDefinition | undefined => PARAMS.find((param) => param.key === key);
+/** A picture longer or taller than a box can be. */
+export const isBeyondBox = ({ width, height }: Size): boolean => Math.max(width / height, height / width) > FLATTEST;
+export const boxParamDefinition = (key: string): ParamDefinition | undefined => BOX_PARAMS.find((param) => param.key === key);
 
 /** The shape of a box for a picture of this size, as it is stored. */
 export const shapeOf = ({ width, height }: Size): number => Math.round(Math.min(FLATTEST, Math.max(1 / FLATTEST, width / height)) * 1e4) / 1e4;

@@ -44,6 +44,7 @@ import { MasksTab } from "@/masks/components/masks-tab";
 import { SpeedTab } from "@/speed/components/speed-tab";
 import { GraphicTab } from "@/graphics/components/graphic-tab";
 import { isModelFile } from "@/media/media-utils";
+import { BOX_FIT, BOX_PARAMS } from "@/media/picture-box";
 import { ModelAnimationSection } from "./components/model-animation-section";
 import { ModelPartsSection } from "./components/model-parts-section";
 import { OcShapesIcon } from "@/components/icons";
@@ -78,6 +79,7 @@ export const TRANSFORM_GROUPS: ParamGroup[] = [
 		rows: [
 			{ position: ["transform.positionX", "transform.positionY"] },
 			{ scale: ["transform.scaleX", "transform.scaleY"] },
+			BOX_FIT,
 			"transform.rotate",
 			"opacity",
 			"blendMode",
@@ -241,7 +243,7 @@ function buildTransformTab({
 					element={element}
 					trackId={trackId}
 					groups={groups}
-					extraParams={stands && placeParams(stands, element.params, element.animations)}
+					extraParams={[...(stands ? placeParams(stands, element.params, element.animations) : []), ...(element.type === "image" ? BOX_PARAMS : [])]}
 					sectionKey="transform"
 				/>
 				<MotionBlurSection element={element} trackId={trackId} />

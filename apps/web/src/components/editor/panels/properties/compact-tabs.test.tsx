@@ -542,3 +542,17 @@ describe("a video clip's Audio tab", () => {
 		expect(note()).not.toBeNull();
 	});
 });
+
+test("a picture in a box can be shown whole in it or cover it; one without a box has no such setting", async () => {
+	const picture = (params: object) => (made: ReturnType<typeof fixture>) => {
+		const { tracks } = made.find(({ id }) => id === "main")!;
+		tracks.main.elements = [{ ...rect("logo", 0, 4), type: "image", mediaId: "m", params } as never];
+		return made;
+	};
+	const setting = () => dom.document.querySelectorAll("button[role='combobox'][aria-label='In its box']").length;
+	await show("t-main", "logo", "transform", picture({ "box.shape": 2, "box.fit": "cover" }));
+	expect(setting()).toBe(1);
+	await act(async () => { root?.unmount(); });
+	await show("t-main", "logo", "transform", picture({}));
+	expect([setting(), dom.document.body.textContent?.includes("Opacity")]).toEqual([0, true]);
+});

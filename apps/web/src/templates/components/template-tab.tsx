@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Section, SectionContent, SectionField, SectionFields, SectionHeader, SectionTitle } from "@/components/section";
 import { PropertyParamField } from "@/components/editor/panels/properties/components/property-param-field";
 import { Button } from "@/components/ui/button";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
 import type { NumberParamDefinition, ParamValue } from "@/params";
@@ -12,7 +13,7 @@ import { calculateTotalDuration } from "@/timeline";
 import { isLockedElement } from "@/timeline/lock";
 import type { CompoundElement, ElementRef, TScene } from "@/timeline/types";
 import { mediaTimeFromSeconds, mediaTimeToSeconds } from "@/wasm";
-import { fillByPerson, sharedTemplateFields } from "../fields";
+import { fillByPerson, fitByPerson, pictureFit, sharedTemplateFields } from "../fields";
 import { TemplateGone } from "../own-types";
 import { isWholeTemplate, stretchedContent, stretchTemplate } from "../stretch";
 import { useTemplateFocus } from "../focus";
@@ -33,6 +34,31 @@ function useTemplates(sceneIds: readonly string[]): TScene[] {
 	return names ? found.map((content) => names.localizeTemplate(content, locale)) : found;
 }
 
+const FITS = [["contain", "properties.fit", "template.pictureFit"], ["cover", "properties.fill", "template.pictureFill"]] as const;
+
+/** Whether the picture of a field is whole in its box or covers it. */
+function PictureFit({ contents, fieldId }: { contents: readonly TScene[]; fieldId: string }) {
+	const { t } = useI18n();
+	const { timeline } = useEditor();
+	const now = pictureFit(contents, fieldId);
+	if (now === undefined) return null;
+	return (
+		<ToggleGroup
+			type="single"
+			size="sm"
+			value={now ?? ""}
+			aria-label={t("params.boxFit")}
+			className="gap-0.5"
+			onValueChange={(chosen) => {
+				const fit = FITS.find(([value]) => value === chosen)?.[0];
+				if (fit) timeline.changeTemplates({ sceneIds: contents.map(({ id }) => id), change: (content) => fitByPerson(content, fieldId, fit) });
+			}}
+		>
+			{FITS.map(([value, label, hint]) => <ToggleGroupItem key={value} value={value} title={t(hint)} className="h-6 px-2 text-xs">{t(label)}</ToggleGroupItem>)}
+		</ToggleGroup>
+	);
+}
+
 /** What can be filled in: one field for each that all of these templates have, and it fills in all of them. */
 function TemplateFields({ contents }: { contents: readonly TScene[] }) {
 	const { t } = useI18n();
@@ -50,7 +76,10 @@ function TemplateFields({ contents }: { contents: readonly TScene[] }) {
 				name={field.name}
 				value={value ?? (kind === "text" ? "" : param.default)}
 				placeholder={value === null ? t("template.mixed") : undefined}
-				afterLabel={value === null && kind !== "text" && <span className="text-muted-foreground text-xs">{t("template.mixed")}</span>}
+				afterLabel={
+					kind === "picture" ? value !== "" && <PictureFit contents={contents} fieldId={field.id} />
+						: value === null && kind !== "text" && <span className="text-muted-foreground text-xs">{t("template.mixed")}</span>
+				}
 				shortText
 				onPreview={(next: ParamValue) => timeline.previewTemplates({ sceneIds, change: (content) => fillByPerson(content, { [field.id]: next }) })}
 				onCommit={() => timeline.commitPreview()}

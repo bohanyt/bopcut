@@ -17,6 +17,9 @@ import { useEditor } from "@/editor/use-editor";
 import { localizeErrorDetail } from "@/i18n/error-details";
 import { useI18n } from "@/i18n/provider";
 import type { createTranslator, StaticMessageKey } from "@/i18n/translate";
+import { AssetPicture } from "@/media/components/asset-field";
+import { pictureOf } from "@/media/components/picture-field";
+import type { MediaAsset } from "@/media/types";
 import { lockedRefs } from "@/timeline/lock";
 import { toastLockedClips } from "@/timeline/locked-toast";
 import { getTextMeasurementContext, measureTextElement } from "@/text/measure-element";
@@ -25,7 +28,9 @@ import type { Frame } from "../definition";
 import { fieldKindOf } from "../fields";
 import { FILE_GROUPS, type FileGroup, TEMPLATE_LIMITS } from "../file";
 import { loadOwnTemplates, saveOwn, useOwnTemplates } from "../own";
-import { type FieldChoice, otherProperties, type SaveProblem, saveProblem, toTemplateFile } from "../save";
+import { PICTURE_LIMITS } from "../picture-data";
+import { PictureUnreadable, readPictures } from "../picture-reading";
+import { type FieldChoice, otherProperties, pictureBoxes, type SavedPictures, type SaveProblem, saveProblem, toTemplateFile } from "../save";
 import { freeName, isCopyOf, namedLike, type SaveDraft, saveDraft, savedTemplate } from "../save-draft";
 import { findTextRoom } from "../text-room";
 import { clipList, withClipParams } from "../tracks";
@@ -36,6 +41,8 @@ type Translate = ReturnType<typeof createTranslator>;
 
 export function saveProblemText(t: Translate, { why, name = "" }: SaveProblem): string {
 	switch (why) {
+		case "missing": return t("template.hasMissing", { name });
+		case "pictures": return t("template.tooManyPictures", { count: PICTURE_LIMITS.count });
 		case "compound": return t("template.hasCompound", { name });
 		case "lut": return t("template.hasLut", { name });
 		case "transition": return t("template.hasTransition", { name });
@@ -57,8 +64,10 @@ export async function requestSaveTemplate({ editor, clips, t }: { editor: Editor
 	await loadOwnTemplates();
 	try {
 		const draft = saveDraft(editor, clips, useOwnTemplates.getState().templates ?? []);
-		const problem = saveProblem(draft.content);
-		if (problem) toast.error(saveProblemText(t, problem));
+		const problem = saveProblem(draft.content, editor.media.getAssets());
+		const projectId = editor.project.getActiveOrNull()?.metadata.id;
+		if (problem?.why === "missing" && projectId && !editor.media.isProjectMediaLoaded({ projectId })) toast.info(t("template.mediaLoading"));
+		else if (problem) toast.error(saveProblemText(t, problem));
 		else useSaveTemplateRequest.setState({ draft });
 	} catch (error) {
 		toast.error(error instanceof Error ? localizeErrorDetail(error.message, t) : t("timeline.createCompoundFailed"));
@@ -69,14 +78,20 @@ const GROUP_LABELS: Record<FileGroup, StaticMessageKey> = { names: "template.nam
 
 type Row = FieldChoice & { name: string; /** The property it sets, when it is not a text or a color that was found. */ label?: string };
 
-const rowOf = (t: Translate, choice: FieldChoice): Row => ({
-	...choice,
-	name: choice.name ?? (choice.as === "title" ? t("template.fieldTitle") : choice.as === "subtitle" ? t("template.fieldSubtitle") : t(choice.as === "color" ? "template.color" : "template.fieldText", { number: choice.number })),
-});
+function fieldName(t: Translate, { as, number }: FieldChoice): string {
+	switch (as) {
+		case "title": return t("template.fieldTitle");
+		case "subtitle": return t("template.fieldSubtitle");
+		case "picture": return number === 1 ? t("template.picture") : t("template.fieldPicture", { number });
+		case "color": return t("template.color", { number });
+		default: return t("template.fieldText", { number });
+	}
+}
+const rowOf = (t: Translate, choice: FieldChoice): Row => ({ ...choice, name: choice.name ?? fieldName(t, choice) });
 
 const secondsOf = (text: string) => (text.trim() === "" ? Number.NaN : Number(text));
 
-type Filled = { draft: SaveDraft; name: string; group: FileGroup; rows: readonly Row[]; timing: { in: number; out: number } };
+type Filled = { draft: SaveDraft; name: string; group: FileGroup; rows: readonly Row[]; timing: { in: number; out: number }; pictures: SavedPictures };
 
 /** How wide a text is drawn halfway through, before its scale; null when it cannot be measured here. */
 function drawnWidth(element: TextElement, { height }: Frame): number | null {
@@ -87,11 +102,12 @@ function drawnWidth(element: TextElement, { height }: Frame): number | null {
 	}
 }
 
-/** The file as it is filled in, with room for other words in its texts. Throws with the reason when it cannot be one. */
-function fileFrom({ draft: { content, clip, frame }, name, group, rows, timing }: Filled, id = "new") {
+/** The file as it is filled in, with room for other words in its texts and a box around its pictures. Throws with the reason when it cannot be one. */
+function fileFrom({ draft: { content, clip, frame }, name, group, rows, timing, pictures }: Filled, id = "new") {
 	const ticked = rows.filter(({ on }) => on).map(({ id: field, name: called, set, fits }) => ({ id: field, name: called.trim(), set, ...(fits && { fits }) }));
-	const { room, fields } = findTextRoom({ content, fields: ticked, frame, widthOf: (element) => drawnWidth(element, frame) });
-	return { file: toTemplateFile({ content: { ...content, tracks: withClipParams(content.tracks, room) }, clip, id, name: name.trim(), group, fields, timing, frame }), room, fields };
+	const { room: forText, fields } = findTextRoom({ content, fields: ticked, frame, widthOf: (element) => drawnWidth(element, frame) });
+	const room = { ...forText, ...pictureBoxes(content.tracks, pictures) };
+	return { file: toTemplateFile({ content: { ...content, tracks: withClipParams(content.tracks, room) }, clip, id, name: name.trim(), group, fields, timing, frame, pictures }), room, fields };
 }
 
 /** Saves it as it is filled in, and makes the clips on the timeline a copy of it. */
@@ -103,12 +119,12 @@ export async function saveFromDraft({ editor, replace, strip, ...filled }: Fille
 }): Promise<void> {
 	const { draft, timing } = filled;
 	const { file: { id, ...file }, room, fields } = fileFrom(filled, replace);
-	// Without pictures it is still a template.
-	const pictures = await strip({ id, ...file }).catch((error: unknown) => {
+	// Without the pictures on its card it is still a template.
+	const drawn = await strip({ id, ...file }).catch((error: unknown) => {
 		console.warn("Could not draw the template's pictures:", error);
 		return undefined;
 	});
-	const head = await saveOwn({ ...file, ...(replace && { id }), ...(pictures && { strip: pictures }) }, replace !== undefined);
+	const head = await saveOwn({ ...file, ...(replace && { id }), ...(drawn && { strip: drawn }) }, replace !== undefined);
 	if (!draft.whole) return;
 	try {
 		editor.timeline.saveTemplate({ clips: draft.clips, room, template: savedTemplate({ head, fields, timing, frame: draft.frame }) });
@@ -132,6 +148,13 @@ export function SaveTemplateDialog({ draft, onClose }: { draft: SaveDraft; onClo
 	const [saving, setSaving] = useState(false);
 	const nameField = useRef<HTMLInputElement>(null);
 	const open = useRef(true);
+	// Read when they are first needed, and again after one could not be.
+	const read = useRef<Promise<SavedPictures> | null>(null);
+	const pictures = () => {
+		const reading = read.current ??= readPictures({ tracks: draft.content.tracks, assets: editor.media.getAssets() });
+		reading.catch(() => { read.current = null; });
+		return reading;
+	};
 	useEffect(() => {
 		open.current = true;
 		nameField.current?.select();
@@ -151,13 +174,15 @@ export function SaveTemplateDialog({ draft, onClose }: { draft: SaveDraft; onClo
 		setSaving(true);
 		try {
 			await saveFromDraft({
-				editor, draft, name: replace ? name : freeName(own, name), group, rows, timing, replace: replace ? taken?.id : undefined,
+				editor, draft, name: replace ? name : freeName(own, name), group, rows, timing, pictures: await pictures(), replace: replace ? taken?.id : undefined,
 				strip: async (file) => (await import("../strip")).drawStrip(file),
 			});
 			toast.success(t("template.saved"));
 			if (open.current) onClose();
 		} catch (error) {
-			toast.error(t("template.saveFailed"), { description: error instanceof Error ? localizeErrorDetail(error.message, t) : undefined });
+			toast.error(t("template.saveFailed"), {
+				description: error instanceof PictureUnreadable ? t("properties.fileUnreadable", { name: error.message }) : error instanceof Error ? localizeErrorDetail(error.message, t) : undefined,
+			});
 			if (open.current) setSaving(false);
 		}
 	};
@@ -217,7 +242,7 @@ export function SaveTemplateDialog({ draft, onClose }: { draft: SaveDraft; onClo
 								))}
 							</div>
 							<p className="text-muted-foreground text-xs">{t("template.timingHint")}</p>
-							<TimingPreview make={() => fileFrom({ draft, name: "Preview", group, rows: [], timing }).file} start={timing.in} end={timing.out} disabled={!inRange(timing.in) || !inRange(timing.out) || saving} />
+							<TimingPreview make={async () => fileFrom({ draft, name: "Preview", group, rows: [], timing, pictures: await pictures() }).file} start={timing.in} end={timing.out} disabled={!inRange(timing.in) || !inRange(timing.out) || saving} />
 						</div>
 					</DialogBody>
 					<DialogFooter className="sm:flex-wrap">
@@ -238,15 +263,29 @@ export function SaveTemplateDialog({ draft, onClose }: { draft: SaveDraft; onClo
 	);
 }
 
+const PICTURES = { pictureOf };
+
+/** What a field has now, as it is listed. */
+function shownValue({ kind, value, label = "" }: Row, picture: MediaAsset | undefined): string {
+	switch (kind) {
+		case "text": return `“${String(value ?? "")}”`;
+		case "color": return String(value ?? "");
+		case "picture": return picture?.name ?? label;
+		default: return label;
+	}
+}
+
 /** One thing that can be changed: ticked or not, what it is now, and the name it gets. */
 function FieldRow({ row, onChange }: { row: Row; onChange: (next: Partial<Row>) => void }) {
 	const { t } = useI18n();
-	const shown = row.kind === "text" ? `“${String(row.value ?? "")}”` : row.kind === "color" ? String(row.value ?? "") : (row.label ?? "");
+	const picture = useEditor((e) => (row.kind === "picture" ? e.media.getAssets().find(({ id }) => id === row.value) : undefined));
+	const shown = shownValue(row, picture);
 	const places = row.set.filter(({ as }) => !as).length;
 	return (
 		<div className="flex items-center gap-2" data-field-choice={row.id}>
 			<Checkbox checked={row.on} onCheckedChange={(checked) => onChange({ on: checked === true })} aria-label={row.name || shown} />
 			<div className="flex min-w-0 flex-1 items-center gap-1.5 text-sm" title={shown}>
+				{picture && <AssetPicture asset={picture} kind={PICTURES} className="size-6 rounded-sm" />}
 				{row.kind === "color" && <span aria-hidden className="size-4 shrink-0 rounded-full border" style={{ backgroundColor: String(row.value ?? "transparent") }} />}
 				<span className="truncate">{shown}</span>
 				{places > 1 && <span className="text-muted-foreground shrink-0 text-xs">{t("template.places", { count: places })}</span>}

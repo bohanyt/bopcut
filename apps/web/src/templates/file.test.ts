@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { createCanvas } from "@napi-rs/canvas";
 import type { ParamValues } from "@/params";
 import { CURRENT_PROJECT_VERSION } from "@/services/storage/migrations/version";
 import type { CompoundElement, TimelineElement, TScene } from "@/timeline";
@@ -8,8 +9,9 @@ import { buildTemplate } from "./build";
 import { BUILT_IN_TEMPLATES } from "./built-in";
 import { readTemplateFields } from "./fields";
 import { checkTemplateFile, openTemplateFile, sceneOfFile, type TemplateFile } from "./file";
-import { fieldChoices, guessTiming, otherProperties, saveProblem, shownContent, toTemplateFile } from "./save";
-import { clipList } from "./tracks";
+import { PICTURE_LIMITS, toPictureData } from "./picture-data";
+import { fieldChoices, guessTiming, otherProperties, pictureBoxes, type SavedPictures, saveProblem, shownContent, toTemplateFile } from "./save";
+import { clipList, withClipParams } from "./tracks";
 
 const WIDE = { width: 1920, height: 1080 };
 type Json = Record<string, unknown>;
@@ -18,6 +20,8 @@ const text = (id: string, content: string, params: ParamValues = {}, more: Parti
 	({ id, type: "text", name: id, startTime: t(0), duration: t(4), trimStart: t(0), trimEnd: t(0), params: { content, fontSize: 5, color: "#FFFFFF", ...params }, ...more }) as TimelineElement;
 const shape = (id: string, params: ParamValues = {}, more: Partial<TimelineElement> = {}) =>
 	({ id, type: "graphic", definitionId: "rectangle", name: id, startTime: t(0), duration: t(4), trimStart: t(0), trimEnd: t(0), params: { fill: "#C81D34", strokeWidth: 0, ...params }, ...more }) as TimelineElement;
+const image = (id: string, mediaId: string, params: ParamValues = {}, more: Partial<TimelineElement> = {}) =>
+	({ id, type: "image", mediaId, name: id, startTime: t(0), duration: t(4), trimStart: t(0), trimEnd: t(0), params: { opacity: 0.9, ...params }, ...more }) as TimelineElement;
 const LAYER: Record<string, string> = { text: "text", graphic: "graphic", sticker: "graphic", effect: "effect" };
 const scene = (...elements: TimelineElement[]): TScene => ({
 	id: "content", name: "Mine", isMain: false, kind: "compound", bookmarks: [], createdAt: new Date(), updatedAt: new Date(),
@@ -143,6 +147,27 @@ describe("a file", () => {
 		await expect(openTemplateFile({ ...file, project: CURRENT_PROJECT_VERSION + 1 })).rejects.toThrow("newer bopcut");
 	});
 
+	test("its pictures go along under short names, each in a box of its own shape", () => {
+		const png = toPictureData(new Uint8Array(createCanvas(40, 20).toBuffer("image/png")));
+		const pictures: SavedPictures = new Map([
+			["media-1", { picture: { type: "image/png", data: png, name: "logo.png" }, shape: 2, whole: true }],
+			["media-2", { picture: { type: "image/png", data: png, name: "photo.png" }, shape: 1.5, whole: false }],
+		]);
+		const content = scene(text("a", "Hi"), image("b", "media-2"), image("c", "media-1"), image("d", "media-1", { "box.shape": 1, "box.fit": "cover" }), image("e", "", { "box.shape": 3 }, { hidden: true }));
+		const boxes = pictureBoxes(content.tracks, pictures);
+		// One that has a box keeps it.
+		expect(boxes).toEqual({ b: { "box.shape": 1.5, "box.fit": "cover" }, c: { "box.shape": 2, "box.fit": "contain" } });
+		const boxed = { ...content, tracks: withClipParams(content.tracks, boxes) };
+		const file = save(boxed, { pictures });
+		expect(Object.entries(file.pictures!).map(([key, { name }]) => [key, name])).toEqual([["picture1", "photo.png"], ["picture2", "logo.png"]]);
+		expect(clipList(file.tracks).flatMap((clip) => (clip.type === "image" ? [[clip.id, clip.mediaId, clip.params["box.shape"], clip.params["box.fit"] ?? "none"]] : []))).toEqual([
+			["picture", "picture1", 1.5, "cover"], ["picture2", "picture2", 2, "contain"], ["picture3", "picture2", 1, "cover"], ["picture4", "", 3, "none"],
+		]);
+		expect(JSON.stringify(file)).not.toContain("media-");
+		expect(checkTemplateFile(json(file))).toEqual(file);
+		expect(() => save(boxed)).toThrow();
+	});
+
 	test("the clip that shows it brings its place and its moves, when it has any", () => {
 		const clip = { id: "c", type: "compound", name: "Mine", sceneId: "content", startTime: t(9), duration: t(4), trimStart: t(0), trimEnd: t(0), params: { "transform.positionX": 0, opacity: 1, "animation.in": "none" } } as unknown as CompoundElement;
 		const content = scene(text("a", "Hi"));
@@ -197,6 +222,15 @@ describe("what can be filled in", () => {
 		expect(new Set(found.map(({ id }) => id)).size).toBe(found.length);
 	});
 
+	test("every picture is ticked, one field for each, as they are read", () => {
+		const content = scene(image("later", "photo", {}, { startTime: t(2) }), image("a", "logo"), image("b", "logo", { "transform.positionY": 300 }), image("empty", ""));
+		expect(choices(content)).toEqual([["picture", "picture", "logo", ["a.mediaId", "b.mediaId"], true], ["picture2", "picture", "photo", ["later.mediaId"], true]]);
+		expect(fieldChoices(content).map(({ as, number }) => [as, number])).toEqual([["picture", 1], ["picture", 2]]);
+		// One that has fields keeps them as they are: a picture added since is offered, not ticked.
+		const had = { ...content, template: { name: "Mine", frame: WIDE, in: t(0), out: t(0), fields: [{ id: "logo", name: "Logo", set: [{ element: "a", param: "mediaId" }, { element: "b", param: "mediaId" }] }] } };
+		expect(choices(had)).toEqual([["logo", "picture", "logo", ["a.mediaId", "b.mediaId"], true], ["picture", "picture", "photo", ["later.mediaId"], false]]);
+	});
+
 	test("a field keeps only the clips that are still there", () => {
 		const both = { ...scene(text("a", "Follow"), text("b", "Follow", {}, { duration: t(1) })), template: { name: "Mine", frame: WIDE, in: t(0), out: t(0), fields: [{ id: "title", name: "Title", set: [{ element: "a", param: "content" }, { element: "b", param: "content" }] }] } };
 		const piece = shownContent(both, { trimStart: t(2), duration: t(2) });
@@ -224,7 +258,11 @@ test("what is in the way is named", () => {
 	const clip = (type: string, name: string, more: object = {}) => ({ id: name, type, name, startTime: t(0), duration: t(2), trimStart: t(0), trimEnd: t(0), params: {}, ...more }) as unknown as TimelineElement;
 	expect(saveProblem(scene(text("a", "Hi")))).toBeNull();
 	expect(saveProblem(scene(text("a", "Hi"), clip("video", "beach.mp4")))).toEqual({ why: "video", name: "beach.mp4" });
-	expect(saveProblem(scene(clip("image", "logo.png")))).toEqual({ why: "picture", name: "logo.png" });
+	const media = [...Array.from({ length: 9 }, (_, index) => `p${index}.png`), "hat.glb", "wave.json"].map((name) => ({ id: name, file: new File([], name) }));
+	const shows = (...ids: string[]) => saveProblem(scene(...ids.map((mediaId) => clip("image", `the ${mediaId}`, { mediaId }))), media);
+	expect([shows("p0.png", ""), shows("gone"), shows("p0.png", "hat.glb"), shows("wave.json")]).toEqual([null, { why: "missing", name: "the gone" }, { why: "drawn", name: "the hat.glb" }, { why: "drawn", name: "the wave.json" }]);
+	const all = media.slice(0, 9).map(({ id }) => id);
+	expect([shows(...all.slice(0, PICTURE_LIMITS.count), all[0]), shows(...all)]).toEqual([null, { why: "pictures" }]);
 	expect(saveProblem(scene(clip("compound", "Group 1")))).toEqual({ why: "compound", name: "Group 1" });
 	expect(saveProblem(scene(clip("audio", "ding.mp3")))).toEqual({ why: "sound", name: "ding.mp3" });
 	expect(saveProblem(scene(shape("b", {}, { effects: [{ id: "e", type: "lut", params: { mediaId: "m" }, enabled: true }] })))).toEqual({ why: "lut", name: "b" });
