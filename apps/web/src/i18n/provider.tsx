@@ -28,20 +28,23 @@ function rememberInCookie(name: string, value: string) {
 	document.cookie = `${name}=${value}; Path=/; Max-Age=31536000; SameSite=Lax${secure}`;
 }
 
-export function LocaleProvider({
-	initialLocale,
-	initialStyle = "bopcut",
-	children,
-}: {
-	initialLocale: Locale;
-	initialStyle?: EditorStyle;
-	children: ReactNode;
-}) {
+type LocaleProviderProps = { initialLocale: Locale; initialStyle?: EditorStyle; children: ReactNode };
+
+/**
+ * The page renders (and hydrates) in its language once that language's texts are loaded. If they cannot be loaded
+ * it renders anyway, with those texts in English. This component has no other hooks: once the texts are there it
+ * skips `use`, and React goes on where it had stopped, which breaks any hook after it.
+ */
+export function LocaleProvider(props: LocaleProviderProps) {
+	const { initialLocale } = props;
+	if (!hasDictionary(initialLocale) && !dictionaryFailed(initialLocale)) use(loadDictionary(initialLocale));
+	return <LoadedLocaleProvider {...props} />;
+}
+
+/** A switch to another language loads its texts first (createLocaleSwitch). */
+function LoadedLocaleProvider({ initialLocale, initialStyle = "bopcut", children }: LocaleProviderProps) {
 	const [locale, setCurrentLocale] = useState(initialLocale);
 	const [style, setCurrentStyle] = useState(initialStyle);
-	// The page renders (and hydrates) in its language once that language's texts are loaded. If they
-	// cannot be loaded it renders anyway, with those texts in English.
-	if (!hasDictionary(locale) && !dictionaryFailed(locale)) use(loadDictionary(locale));
 	const [switchLocale] = useState(() =>
 		createLocaleSwitch((nextLocale) => {
 			rememberInCookie(LOCALE_COOKIE, nextLocale);
