@@ -88,10 +88,11 @@ export function previewDeps(editor: EditorCore, snapLines: { current: SnapLine[]
 				editor.timeline.getElementsWithTracks({ elements: [...elements] }),
 			previewElements: (updates: Parameters<EditorCore["timeline"]["previewElements"]>[0]["updates"]) =>
 				editor.timeline.previewElements({ updates }),
+			previewTemplates: (change: Parameters<EditorCore["timeline"]["previewTemplates"]>[0]) => editor.timeline.previewTemplates(change),
 			commitPreview: () => editor.timeline.commitPreview(),
 			beginPreviewGesture: editor.timeline.beginPreviewGesture,
 		},
 		preview: { isMaskMode: () => false, onSnapLinesChange: (lines: SnapLine[]) => { snapLines.current = lines; } },
-		playback: { getIsPlaying: () => false, subscribe: () => () => {} },
+		playback: { getIsPlaying: () => false, pause: () => {}, subscribe: () => () => {} },
 	};
 }

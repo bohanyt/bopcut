@@ -87,6 +87,7 @@ function setup(subject: ReturnType<typeof clip> & Partial<Pick<ReturnType<typeof
 			getElementsWithTracks: ({ elements }: { elements: readonly typeof ref[] }) => editor.timeline.getElementsWithTracks({ elements: [...elements] }),
 			previewElements: (updates: Parameters<typeof editor.timeline.previewElements>[0]["updates"], options = { replace: true }) =>
 				editor.timeline.previewElements({ updates, ...options }),
+			previewTemplates: () => {},
 			commitPreview: () => editor.timeline.commitPreview(),
 			beginPreviewGesture: editor.timeline.beginPreviewGesture,
 		},
@@ -97,7 +98,7 @@ function setup(subject: ReturnType<typeof clip> & Partial<Pick<ReturnType<typeof
 			setSelected: (elements: readonly typeof ref[]) => editor.selection.setSelectedElements({ elements: [...elements] }),
 			clearSelection: () => editor.selection.clearSelection(),
 		},
-		playback: { getIsPlaying: () => false, subscribe: () => () => {} },
+		playback: { getIsPlaying: () => false, pause: () => {}, subscribe: () => () => {} },
 	};
 	const body = new PreviewInteractionController({ depsRef: { current: deps } });
 	const handles = new TransformHandleController({ depsRef: { current: { ...deps, preview: {} } } });

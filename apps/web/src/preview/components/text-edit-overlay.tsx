@@ -10,6 +10,7 @@ import {
 	getElementLocalTime,
 } from "@/animation";
 import { shownTransform } from "@/preview/element-bounds";
+import { placeInside, type TextInside } from "@/preview/template-text";
 import { readTextFit } from "@/text/fit";
 import { is3dText } from "@/text3d/params";
 import {
@@ -42,18 +43,21 @@ export function typedFieldText(field: HTMLElement): string {
 	}
 }
 
-/** Where the field is in a 3D scene: its middle, and where a pixel to its right and one down go in the preview. */
+/** Where the field is in a 3D scene or inside a compound clip: its middle, and where a pixel to its right and one down go in the preview. */
 export type TextPlace = { x: number; y: number; right: { x: number; y: number }; down: { x: number; y: number } };
 
 export function TextEditOverlay({
 	element,
-	place,
+	place: placeGiven,
+	inside,
 	onPreview,
 	onCommit,
 	onCancel,
 }: {
 	element: TextElement;
 	place?: TextPlace | null;
+	/** It is a text inside a compound clip. */
+	inside?: TextInside;
 	onPreview: (text: string) => void;
 	onCommit: () => void;
 	onCancel: () => void;
@@ -61,9 +65,9 @@ export function TextEditOverlay({
 	const { t } = useI18n();
 	const canvasSize = useEditor((editor) => editor.project.getCanvasSize());
 	const currentTime = useEditor((editor) =>
-		element.animations || element.attachedTo ? editor.playback.getCurrentTime() : element.startTime,
+		inside ? inside.time : element.animations || element.attachedTo ? editor.playback.getCurrentTime() : element.startTime,
 	);
-	const tracks = useEditor((editor) => (element.attachedTo ? editor.scenes.getActiveScene().tracks : undefined));
+	const tracks = useEditor((editor) => (inside ? inside.tracks : element.attachedTo ? editor.scenes.getActiveScene().tracks : undefined));
 	const viewport = usePreviewViewport();
 	const divRef = useRef<HTMLDivElement>(null);
 	// `element` is the text as it was before typing.
@@ -109,7 +113,7 @@ export function TextEditOverlay({
 	});
 	const transform = shownTransform({ element, localTime, tracks });
 
-	const { x: displayScaleX } = viewport.getDisplayScale();
+	const { x: displayScaleX, y: displayScaleY } = viewport.getDisplayScale();
 	// The field edits the typed text; CSS shows it in the clip's case, as the canvas draws it.
 	const textParams = buildTextLayoutParamsFromElement({ element, asTyped: true });
 	const textCase = element.params.textCase === "upper" ? "uppercase" : element.params.textCase === "lower" ? "lowercase" : undefined;
@@ -121,10 +125,19 @@ export function TextEditOverlay({
 	const toSide = { left: maxWidth / 2, center: 0, right: -maxWidth / 2 }[measured.textAlign];
 	// Turned and then scaled, as the canvas draws a text.
 	const angle = (transform.rotate * Math.PI) / 180;
-	const { x: posX, y: posY } = viewport.positionToOverlay({
-		positionX: transform.position.x + (toSide * Math.cos(angle) - offsetY * Math.sin(angle)) * transform.scaleX,
-		positionY: transform.position.y + (toSide * Math.sin(angle) + offsetY * Math.cos(angle)) * transform.scaleY,
-	});
+	const position = {
+		x: transform.position.x + (toSide * Math.cos(angle) - offsetY * Math.sin(angle)) * transform.scaleX,
+		y: transform.position.y + (toSide * Math.sin(angle) + offsetY * Math.cos(angle)) * transform.scaleY,
+	};
+	const { x: posX, y: posY } = viewport.positionToOverlay({ positionX: position.x, positionY: position.y });
+
+	/** Through the clips it is in, each with a place, size and turn of its own. */
+	const through = (frames: TextInside["frames"]): TextPlace => {
+		const { middle, right, down } = placeInside(frames, canvasSize, position, transform);
+		const shown = (way: { x: number; y: number }) => ({ x: way.x * displayScaleX, y: way.y * displayScaleY });
+		return { ...viewport.canvasToOverlay({ canvasX: middle.x, canvasY: middle.y }), right: shown(right), down: shown(down) };
+	};
+	const place = inside ? through(inside.frames) : placeGiven;
 
 	const lineHeight = textParams.lineHeight ?? DEFAULTS.text.lineHeight;
 	const { lineHeightPx, fontSizeRatio } = measured;

@@ -34,6 +34,9 @@ import { isController } from "@/attach/controller";
 import { withoutCarried } from "@/attach/follow";
 import { markedControllers } from "@/attach/targets";
 import { asMark } from "@/preview/controller-marks";
+import { templateTextAt, type TextInside } from "@/preview/template-text";
+import { fillByPerson } from "@/templates/fields";
+import { isLockedElement } from "@/timeline/lock";
 import type {
 	ElementRef,
 	SceneTracks,
@@ -101,6 +104,8 @@ export interface EditingTextState {
 	readonly trackId: string;
 	readonly elementId: string;
 	readonly element: TextElement;
+	/** It is inside that clip, a field of a template: what is typed fills that in. */
+	readonly field?: { readonly sceneId: string; readonly id: string; readonly inside: TextInside };
 }
 
 export interface PreviewViewportAdapter {
@@ -155,12 +160,14 @@ export interface TimelineOps {
 		elements: readonly ElementRef[];
 	}) => Array<{ track: TimelineTrack; element: TimelineElement }>;
 	previewElements: (updates: readonly TimelinePreviewUpdate[], options?: { replace: boolean }) => void;
+	previewTemplates: TimelineManager["previewTemplates"];
 	commitPreview: () => void;
 	beginPreviewGesture: TimelineManager["beginPreviewGesture"];
 }
 
 export interface PlaybackApi {
 	getIsPlaying: () => boolean;
+	pause: () => void;
 	subscribe: (listener: () => void) => () => void;
 }
 
@@ -344,7 +351,11 @@ export class PreviewInteractionController {
 
 	previewTextEdit(content: string): void {
 		if (!this.editingTextState) return;
-		const { trackId, elementId } = this.editingTextState;
+		const { trackId, elementId, field } = this.editingTextState;
+		if (field) {
+			this.deps.timeline.previewTemplates({ sceneIds: [field.sceneId], change: (scene) => fillByPerson(scene, { [field.id]: content }) });
+			return;
+		}
 		this.deps.timeline.previewElements([
 			{ trackId, elementId, updates: { params: { content } } },
 		]);
@@ -397,12 +408,33 @@ export class PreviewInteractionController {
 			]);
 			return;
 		}
-		if (hit.element.type === "compound") this.deps.scene.openCompound({ trackId: hit.trackId, elementId: hit.elementId });
+		if (hit.element.type === "compound") {
+			const clip = { trackId: hit.trackId, elementId: hit.elementId };
+			const text = this.templateText(clip, startPos);
+			// The field stays over the letters of this moment.
+			if (text && this.deps.playback.getIsPlaying()) this.deps.playback.pause();
+			if (text) this.editText({ ...clip, element: text.element, field: { sceneId: text.sceneId, id: text.fieldId, inside: text.inside } });
+			else this.deps.scene.openCompound(clip);
+			return;
+		}
 		if (hit.element.type !== "text") return;
 		this.editText({ trackId: hit.trackId, elementId: hit.elementId, element: hit.element });
 	}
 
-	/** Starts typing in a text clip on the canvas. */
+	/** The text of a template at a point, when it can be typed in. */
+	private templateText(clip: ElementRef, at: Point) {
+		const { scene } = this.deps;
+		const tracks = scene.getTracks();
+		const track = [...tracks.overlay, tracks.main].find(({ id }) => id === clip.trackId);
+		const element = track?.elements.find(({ id }) => id === clip.elementId);
+		if (!track || !element || isLockedElement(track, element)) return null;
+		return templateTextAt({
+			clip, at, tracks, currentTime: scene.getCurrentTime(),
+			canvasSize: scene.getCanvasSize(), mediaAssets: scene.getMediaAssets(), scenes: scene.getScenes(),
+		});
+	}
+
+	/** Starts typing in a text clip on the canvas, or in a text of a template. */
 	editText(text: EditingTextState): void {
 		this.startGesture();
 		this.editingTextState = text;

@@ -7,7 +7,7 @@ import { canCleanVoice } from "./clean-voice";
 import { canDuckMusic } from "./duck-music";
 
 /** A one-click tool for the selected clip (#1728), as Properties and the phone's strip show it. */
-export type QuickToolId = "tightenPauses" | "followFace" | "cleanVoice" | "makeCaptions" | "lowerMusic" | "fade" | "style" | "animation";
+export type QuickToolId = "tightenPauses" | "followFace" | "cleanVoice" | "makeCaptions" | "lowerMusic" | "fade" | "style" | "animation" | "editText";
 
 /**
  * What the clip is, for the tools that fit it:
@@ -40,8 +40,9 @@ export const MAX_QUICK_TOOLS = 6;
 /**
  * The tools that fit the clip, in order: none for a locked clip (its tools would change it). Each is one
  * the clip menu or a Properties tab already has; Tighten pauses reads recordings only (audio clips).
+ * `fillsIn`: it is a template with words to fill in.
  */
-export function quickToolsFor({ element, asset, locked }: { element: TimelineElement; asset: MediaAsset | null; locked: boolean }): QuickToolId[] {
+export function quickToolsFor({ element, asset, locked, fillsIn }: { element: TimelineElement; asset: MediaAsset | null; locked: boolean; fillsIn?: boolean }): QuickToolId[] {
 	if (locked) return [];
 	const sound = hasNormalizableSound(element, element.type === "video" ? mediaSupportsAudio({ media: asset }) && asset?.hasAudio !== false : true);
 	const kind = clipKind(element, asset);
@@ -56,6 +57,6 @@ export function quickToolsFor({ element, asset, locked }: { element: TimelineEle
 		: kind === "music" ? [canDuckMusic(element) && "lowerMusic", "fade"]
 		: kind === "sound" ? ["tightenPauses", canCleanVoice(element) && sound && "cleanVoice", canDuckMusic(element) && "lowerMusic", "fade", "makeCaptions"]
 		: kind === "picture" ? [canFollowFace(element) && "followFace", "animation"]
-		: [];
+		: [!!fillsIn && "editText"];
 	return tools.filter((tool): tool is QuickToolId => tool !== false).slice(0, MAX_QUICK_TOOLS);
 }

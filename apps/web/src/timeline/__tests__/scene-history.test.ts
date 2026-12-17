@@ -571,10 +571,11 @@ describe("preview gesture history boundaries", () => {
 						timeline: {
 							getElementsWithTracks: ({ elements }) => editor.timeline.getElementsWithTracks({ elements: [...elements] }),
 							previewElements: (updates) => editor.timeline.previewElements({ updates }),
+							previewTemplates: () => {},
 							commitPreview: () => editor.timeline.commitPreview(),
 							beginPreviewGesture: editor.timeline.beginPreviewGesture,
 						},
-						playback: { getIsPlaying: () => false, subscribe: () => () => {} },
+						playback: { getIsPlaying: () => false, pause: () => {}, subscribe: () => () => {} },
 						preview: { isMaskMode: () => false },
 					},
 				},

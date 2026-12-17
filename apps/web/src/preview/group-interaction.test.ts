@@ -54,6 +54,7 @@ function fixture() {
 		previewElements: (v: any[]) => {
 			updates = v;
 		},
+		previewTemplates: () => {},
 		commitPreview: () => {
 			commits++;
 		},

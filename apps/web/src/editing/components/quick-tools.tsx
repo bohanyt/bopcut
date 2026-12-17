@@ -15,6 +15,7 @@ import {
 	PaintBrush01Icon,
 	Redo02Icon,
 	ScissorIcon,
+	TextIcon,
 	Undo02Icon,
 	VolumeLowIcon,
 } from "@hugeicons/core-free-icons";
@@ -28,6 +29,8 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { useI18n } from "@/i18n/provider";
 import type { StaticMessageKey } from "@/i18n/translate";
 import { startFacePick } from "@/reframe/components/face-pick";
+import { useTemplateFocus } from "@/templates/focus";
+import { hasTextField } from "@/templates/fields";
 import type { ElementRef } from "@/timeline/types";
 import { useElementSelection } from "@/timeline/hooks/element/use-element-selection";
 import { isLockedElement } from "@/timeline/lock";
@@ -57,6 +60,7 @@ const LABELS: Record<QuickToolId, StaticMessageKey> = {
 	fade: "properties.fade",
 	style: "quickTools.style",
 	animation: "properties.animation",
+	editText: "text.edit",
 };
 const ICONS: Record<QuickToolId, IconSvgElement> = {
 	tightenPauses: ArrowShrinkIcon,
@@ -67,6 +71,7 @@ const ICONS: Record<QuickToolId, IconSvgElement> = {
 	fade: AudioWave01Icon,
 	style: PaintBrush01Icon,
 	animation: KeyframeAddIcon,
+	editText: TextIcon,
 };
 
 /** Shows a Properties part for the clip; on a phone, in the sheet. */
@@ -77,9 +82,10 @@ function openProperties(elementType: string, tabId: string, phone: boolean) {
 
 /**
  * The quick tools for one selected clip (#1728), each run as the clip menu runs it. A tool that leads to
- * a panel (Make captions, Fade, Style, Animation) opens it; on a phone, in the sheet.
+ * a panel (Make captions, Fade, Style, Animation) opens it; on a phone, in the sheet. `strip`: shown away from
+ * Properties, where the words of a template are not already in front of the person.
  */
-export function useQuickTools(clip: ElementRef | null, { phone }: { phone: boolean }): Tool[] {
+export function useQuickTools(clip: ElementRef | null, { phone, strip }: { phone: boolean; strip?: boolean }): Tool[] {
 	const editor = useEditor();
 	const { t } = useI18n();
 	// Read again when the timeline or the media change: a tool comes and goes with what the clip is.
@@ -105,8 +111,13 @@ export function useQuickTools(clip: ElementRef | null, { phone }: { phone: boole
 		fade: () => openProperties(element.type, "audio", phone),
 		style: () => openProperties(element.type, "text", phone),
 		animation: () => openProperties(element.type, "animation", phone),
+		editText: () => {
+			useTemplateFocus.setState({ elementId: clip.elementId });
+			openProperties(element.type, "compound", phone);
+		},
 	};
-	return quickToolsFor({ element, asset, locked: isLockedElement(track, element) }).map((id) => ({
+	const content = strip && element.type === "compound" ? editor.scenes.getScenes().find(({ id }) => id === element.sceneId) : undefined;
+	return quickToolsFor({ element, asset, locked: isLockedElement(track, element), fillsIn: !!content && hasTextField(content) }).map((id) => ({
 		id,
 		label: t(LABELS[id]),
 		icon: ICONS[id],
@@ -205,7 +216,7 @@ export function ClipToolStrip() {
 	const { selectedElements } = useElementSelection();
 	const editor = useEditor();
 	const clip = selectedElements.length === 1 ? selectedElements[0] : null;
-	const tools = useQuickTools(clip, { phone: true });
+	const tools = useQuickTools(clip, { phone: true, strip: true });
 	const canUndo = useEditor((e) => e.command.canUndo() || e.command.hasDroppedSteps());
 	const canRedo = useEditor((e) => e.command.canRedo());
 	const found = clip ? editor.timeline.getElementsWithTracks({ elements: [clip] })[0] : undefined;

@@ -108,6 +108,9 @@ export function readTemplateFields({ template, tracks }: Pick<TScene, "template"
 	});
 }
 
+/** Whether it is a template with words to fill in. */
+export const hasTextField = (scene: TScene): boolean => readTemplateFields(scene).some(({ kind, animated }) => kind === "text" && !animated);
+
 /** The fields all of these templates have, by id and kind: `value` is null when they differ. */
 export function sharedTemplateFields(contents: readonly TScene[]): TemplateFieldState[] {
 	const [first = [], ...others] = contents.map(readTemplateFields);
