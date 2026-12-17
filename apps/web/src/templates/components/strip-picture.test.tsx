@@ -108,7 +108,7 @@ test("the dialog shows the design as short as its start and end allow and twice 
 	expect(previewLengths({ duration: 1, in: 0.9, out: 0.5 })).toEqual([1, 2]);
 	const drawn = spyOn(drawing, "drawStrip").mockImplementation(async (_file, { duration } = {}) => `strip of ${duration}`);
 	const preview = (end: number) => act(async () => root.render(
-		<LocaleProvider initialLocale="en"><TimingPreview make={() => ({ duration: 5, in: 0.7, out: end, frame: { width: 1920, height: 1080 } }) as TemplateFile} start={0.7} end={end} disabled={false} /></LocaleProvider>,
+		<LocaleProvider initialLocale="en"><TimingPreview make={async () => ({ duration: 5, in: 0.7, out: end, frame: { width: 1920, height: 1080 } }) as TemplateFile} start={0.7} end={end} disabled={false} /></LocaleProvider>,
 	));
 	const texts = () => [...dom.document.querySelectorAll("figcaption, button, [role='status']")].map(({ textContent }) => textContent);
 	await preview(0.4);

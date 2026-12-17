@@ -34,6 +34,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useEditor } from "@/editor/use-editor";
 import { useCommittedRef } from "@/hooks/use-committed-ref";
 import { LutField } from "@/effects/components/lut-field";
+import { PictureField } from "@/media/components/picture-field";
 
 export function PropertyParamField({
 	param,
@@ -52,7 +53,7 @@ export function PropertyParamField({
 	value: ParamValue;
 	/** The field's name, when it is not the setting's. */
 	name?: string;
-	/** Of a text field that is empty. */
+	/** Of a text field that is empty, and of a picture when those it sets differ. */
 	placeholder?: string;
 	/** A text of one line: the field starts that high, and Enter leaves it (Shift+Enter starts a line). */
 	shortText?: boolean;
@@ -245,6 +246,10 @@ function ParamInput({
 
 	if (param.type === "lut") {
 		return <LutField label={label} value={String(value)} onPreview={onPreview} onCommit={onCommit} />;
+	}
+
+	if (param.type === "picture") {
+		return <PictureField label={label} value={String(value)} placeholder={placeholder} onPreview={onPreview} onCommit={onCommit} />;
 	}
 
 	// A curve has no field of its own: the effect draws all of its curves in one graph (see CurvesField).

@@ -1,10 +1,13 @@
 // A compound clip saved as a template: what is in the way, what can be filled in each time, how long its start
-// and end are, and the file it becomes (pure).
+// and end are, and the file it becomes (pure). Its pictures are read before (picture-reading.ts).
 import { hasKeyframesForPath } from "@/animation";
 import { getChannelsFromData } from "@/animation/channel-data";
 import { readPresetSettings } from "@/animation/presets";
 import { letGo } from "@/attach/links";
-import { parseColorToLinearRgba, type ParamValue } from "@/params";
+import { isDrawnFile } from "@/media/media-utils";
+import { BOX_FIT, BOX_SHAPE, readPictureBox } from "@/media/picture-box";
+import type { MediaAsset } from "@/media/types";
+import { parseColorToLinearRgba, type ParamValue, type ParamValues } from "@/params";
 import { buildDefaultParamValues, getBuiltInElementParams } from "@/params/registry";
 import { CURRENT_PROJECT_VERSION } from "@/services/storage/migrations/version";
 import { calculateTotalDuration } from "@/timeline";
@@ -16,7 +19,8 @@ import { type MediaTime, mediaTimeToSeconds, TICKS_PER_SECOND } from "@/wasm";
 import type { Frame } from "./definition";
 import { fieldKindOf, inkOn, readTemplateFields, type TemplateFieldKind, templateProperties } from "./fields";
 import { checkTemplateFile, type FileGroup, storableClip, TEMPLATE_FORMAT, TEMPLATE_LIMITS, type TemplateFile } from "./file";
-import { clipList, mapClips, mapTracks } from "./tracks";
+import { PICTURE_LIMITS, type TemplatePicture } from "./picture-data";
+import { type ClipParams, clipList, mapClips, mapTracks } from "./tracks";
 import type { TemplateField, TemplateTarget } from "./types";
 
 /** What the clip shows of its content, from its start: a clip that was cut keeps only its piece. */
@@ -42,25 +46,33 @@ export function shownContent(scene: TScene, clip: Pick<CompoundElement, "trimSta
 	};
 }
 
-export type SaveProblem = { why: "video" | "sound" | "picture" | "compound" | "lut" | "transition" | "empty" | "long" | "many" | "keys"; /** The clip in the way. */ name?: string };
+export type SaveProblem = { why: "video" | "sound" | "drawn" | "missing" | "pictures" | "compound" | "lut" | "transition" | "empty" | "long" | "many" | "keys"; /** The clip in the way. */ name?: string };
 
 const hasLut = (element: TimelineElement) => [
 	...(element.type === "effect" ? [element.params] : []), ...(("effects" in element && element.effects) || []).map(({ params }) => params),
 ].some(({ mediaId }) => typeof mediaId === "string" && mediaId !== "");
 
-/** The first thing that keeps this from being a template; null when nothing does. */
-export function saveProblem({ tracks }: Pick<TScene, "tracks">): SaveProblem | null {
+/** The first thing that keeps this from being a template; null when nothing does. `media` are the files its pictures are among. */
+export function saveProblem({ tracks }: Pick<TScene, "tracks">, media: readonly Pick<MediaAsset, "id" | "file">[] = []): SaveProblem | null {
 	const clips = clipList(tracks);
+	const pictures = new Set<string>();
 	for (const element of clips) {
 		const { type, name } = element;
 		if (type === "video" || type === "compound") return { why: type, name };
 		if (type === "audio") return { why: "sound", name };
-		if (type === "image") return { why: "picture", name };
+		// A picture goes along in the file. One without a picture is an empty field.
+		if (type === "image" && element.mediaId) {
+			const asset = media.find(({ id }) => id === element.mediaId);
+			if (!asset) return { why: "missing", name };
+			if (isDrawnFile(asset.file)) return { why: "drawn", name };
+			pictures.add(asset.id);
+		}
 		if (hasLut(element)) return { why: "lut", name };
 		if (isTransitionPart(element) && isMixType(transitionPartType(element))) return { why: "transition", name };
 	}
 	const keys = clips.reduce((sum, { animations }) => sum + Object.values(animations ?? {}).reduce((count, data) => count + getChannelsFromData({ data }).reduce((all, channel) => all + channel.keys.length, 0), 0), 0);
 	if (clips.length === 0) return { why: "empty" };
+	if (pictures.size > PICTURE_LIMITS.count) return { why: "pictures" };
 	if (clips.length > TEMPLATE_LIMITS.clips) return { why: "many" };
 	if (keys > TEMPLATE_LIMITS.keyframes) return { why: "keys" };
 	return calculateTotalDuration({ tracks }) > TEMPLATE_LIMITS.seconds * TICKS_PER_SECOND ? { why: "long" } : null;
@@ -96,7 +108,7 @@ export type FieldChoice = {
 	on: boolean;
 	/** The name it has already; without one it is named after `as` and `number`. */
 	name?: string;
-	as: "title" | "subtitle" | "text" | "color" | "other";
+	as: "title" | "subtitle" | "text" | "picture" | "color" | "other";
 	number: number;
 };
 
@@ -129,8 +141,8 @@ const upper = (value: ParamValue | null) => (typeof value === "string" ? value.t
 const targetKey = ({ element, param }: TemplateTarget) => `${element} ${param}`;
 
 /**
- * What can be filled in: the fields it has, then its texts and its colors, those of one value as one field. Ticked
- * are the fields it has, or on a first save every text and each color that is not white, black or grey.
+ * What can be filled in: the fields it has, then its texts, its pictures and its colors, those of one value as one
+ * field. Ticked are the fields it has, or on a first save every text and picture and each color that is not white, black or grey.
  */
 export function fieldChoices(scene: Pick<TScene, "template" | "tracks">): FieldChoice[] {
 	const clips = clipList(scene.tracks);
@@ -155,15 +167,24 @@ export function fieldChoices(scene: Pick<TScene, "template" | "tracks">): FieldC
 	}
 	const size = ([first]: TimelineElement[]) => Number(first.params.fontSize ?? 0) * Math.abs(Number(first.params["transform.scaleY"] ?? 1));
 	const at = ([{ startTime, params }]: TimelineElement[]) => [startTime, Number(params["transform.positionY"] ?? 0), Number(params["transform.positionX"] ?? 0)];
+	const inOrder = (a: TimelineElement[], b: TimelineElement[]) => at(a).map((value, index) => value - at(b)[index]).find((by) => by !== 0) ?? 0;
 	// The largest text is the title and the next one the subtitle; listed as they are read.
 	const bySize = [...texts.values()].sort((a, b) => size(b) - size(a));
-	const read = [...texts.entries()].sort(([, a], [, b]) => at(a).map((value, index) => value - at(b)[index]).find((by) => by !== 0) ?? 0);
+	const read = [...texts.entries()].sort(([, a], [, b]) => inOrder(a, b));
 	let unnamed = had.length ? 0 : 2;
 	for (const [value, elements] of read) {
 		const as = (had.length ? undefined : (["title", "subtitle"] as const)[bySize.indexOf(elements)]) ?? "text";
 		const number = as === "text" ? ++unnamed : 1;
 		add({ kind: "text", value, set: elements.map(({ id }) => ({ element: id, param: "content" })), as, number }, as === "text" ? `text${number}` : as, true);
 	}
+
+	const pictures = new Map<string, TimelineElement[]>();
+	for (const element of clips) {
+		if (element.type !== "image" || !element.mediaId || taken.has(targetKey({ element: element.id, param: "mediaId" }))) continue;
+		pictures.set(element.mediaId, [...(pictures.get(element.mediaId) ?? []), element]);
+	}
+	const hung = [...pictures.entries()].sort(([, a], [, b]) => inOrder(a, b));
+	for (const [index, [value, elements]] of hung.entries()) add({ kind: "picture", value, set: elements.map(({ id }) => ({ element: id, param: "mediaId" })), as: "picture", number: index + 1 }, "picture", true);
 
 	const colors = new Map<string, TemplateTarget[]>();
 	for (const element of clips) {
@@ -189,15 +210,32 @@ export function otherProperties(element: TimelineElement, choices: readonly Fiel
 	return templateProperties(element).filter(({ param, animated }) => !animated && fieldKindOf(param) && !taken.has(targetKey({ element: element.id, param: param.key })));
 }
 
-const KINDS: Partial<Record<TimelineElement["type"], string>> = { text: "text", graphic: "shape", sticker: "sticker", effect: "look" };
+const KINDS: Partial<Record<TimelineElement["type"], string>> = { text: "text", graphic: "shape", sticker: "sticker", effect: "look", image: "picture" };
+
+/** A picture as the file holds it, the shape of its box, and whether it is shown whole in there: one that is clear in places, or longer than a box can be. */
+export type SavedPicture = { picture: TemplatePicture; shape: number; whole: boolean };
+/** By their media id. */
+export type SavedPictures = ReadonlyMap<string, SavedPicture>;
+
+/**
+ * The box of every picture that has none yet: of its own shape, so it looks the same, and another one put in its
+ * place keeps to it. A logo is then shown whole, and a photo covers the box.
+ */
+export function pictureBoxes(tracks: SceneTracks, pictures: SavedPictures): ClipParams {
+	return Object.fromEntries(clipList(tracks).flatMap((element): [string, ParamValues][] => {
+		const found = element.type === "image" && !readPictureBox(element.params) ? pictures.get(element.mediaId) : undefined;
+		return found ? [[element.id, { [BOX_SHAPE]: found.shape, [BOX_FIT]: found.whole ? "contain" : "cover" }]] : [];
+	}));
+}
 
 /**
  * The file this content becomes, checked. `content` is what the clip shows (`shownContent`) and `clip` the clip
- * itself, whose place and moves go along. Throws with the reason when it cannot be one.
+ * itself, whose place and moves go along. `pictures` are those its clips show, each of which has its box
+ * (`pictureBoxes`). Throws with the reason when it cannot be one.
  */
-export function toTemplateFile({ content, clip, id, name, group, about, fields, timing, frame, strip }: {
+export function toTemplateFile({ content, clip, id, name, group, about, fields, timing, frame, pictures, strip }: {
 	content: TScene; clip?: CompoundElement; id: string; name: string; group: FileGroup; about?: string;
-	fields: readonly (Pick<TemplateField, "id" | "name" | "set" | "fits">)[]; timing: { in: number; out: number }; frame: Frame; strip?: string;
+	fields: readonly (Pick<TemplateField, "id" | "name" | "set" | "fits">)[]; timing: { in: number; out: number }; frame: Frame; pictures?: SavedPictures; strip?: string;
 }): TemplateFile {
 	const keys = new Map<string, string>();
 	const used = new Set<string>();
@@ -213,8 +251,20 @@ export function toTemplateFile({ content, clip, id, name, group, about, fields, 
 	for (const element of clipList(content.tracks)) call(element.id, KINDS[element.type] ?? element.type);
 	const groups = new Map<string, string>();
 	const shortGroup = (groupId: string) => groups.get(groupId) ?? groups.set(groupId, `group${groups.size + 1}`).get(groupId)!;
+	// Called by a short name in the file, and not by its id in the project.
+	const shown: Record<string, TemplatePicture> = {}, shownAs = new Map<string, string>();
+	const shortPicture = (mediaId: string) => {
+		const known = shownAs.get(mediaId), found = pictures?.get(mediaId);
+		if (known || !mediaId) return known ?? "";
+		if (!found) throw new Error("a picture of the template was not read");
+		const key = `picture${shownAs.size + 1}`;
+		shownAs.set(mediaId, key);
+		shown[key] = found.picture;
+		return key;
+	};
 	const short = <E extends TimelineElement>(element: E): E => ({
 		...storableClip(element), id: keys.get(element.id)!,
+		...(element.type === "image" && { mediaId: shortPicture(element.mediaId) }),
 		...(element.groupId && { groupId: shortGroup(element.groupId) }),
 		...(element.attachedTo && { attachedTo: { ...element.attachedTo, to: element.attachedTo.to.map((holder) => keys.get(holder) ?? holder) } }),
 	});
@@ -229,6 +279,7 @@ export function toTemplateFile({ content, clip, id, name, group, about, fields, 
 		fields: fields.map(({ set, ...field }) => ({ ...field, set: set.map((target) => ({ ...target, element: keys.get(target.element) ?? target.element })) })),
 		space: content.space,
 		tracks: { ...tracks, overlay: tracks.overlay.filter(({ elements }) => elements.length > 0), audio: [] } satisfies SceneTracks,
+		pictures: shownAs.size > 0 ? shown : undefined,
 		clip: moved ? { params, animations: own.animations, masks: own.masks } : undefined,
 		strip,
 	})));
