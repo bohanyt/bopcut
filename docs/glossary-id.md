@@ -38,6 +38,11 @@ Effects "composition").
 | Playhead | Playhead |
 | Bookmark | Penanda |
 | Keyframe | Keyframe |
+| Moves by itself (a property) | Gerak sendiri |
+| Sway | Ayun |
+| Loop (a property's keyframes) | Ulang |
+| Wiggle | Goyang |
+| Spring | Pegas |
 | Preset | Preset |
 | Caption | Caption |
 | Snapping | Snapping |

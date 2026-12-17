@@ -193,6 +193,18 @@ describe("keys of a control reached with the keyboard", () => {
 		expect(editor.scenes.getActiveScene().tracks.main.elements.map(({ id }) => id)).toEqual(["bg"]);
 	});
 
+	test("Escape is left to a panel that it closes, also after a click in it, and elsewhere it is the editor's", async () => {
+		const editor = EditorCore.getInstance();
+		const selected = [{ trackId: "t-main", elementId: "bg" }];
+		editor.selection.setSelectedElements({ elements: selected });
+		for (const byKeyboard of [true, false]) {
+			expect(await press("Escape", focused('<div data-control-keys="escape"><button type="button">Sway</button></div>', { byKeyboard }))).toBe(false);
+			expect(editor.selection.getSelectedElements()).toEqual(selected);
+		}
+		expect(await press("Escape", focused('<button type="button">Sway</button>', { byKeyboard: false }))).toBe(true);
+		expect(editor.selection.getSelectedElements()).toEqual([]);
+	});
+
 	test("Shift+arrows stay the editor's jumps on a point, except one that takes them, reached with the keyboard", async () => {
 		const point = (keys: string) => `<div role="slider" tabindex="0" data-control-keys="${keys}">point</div>`;
 		const shift = { shiftKey: true };

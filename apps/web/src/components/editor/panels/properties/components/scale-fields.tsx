@@ -21,6 +21,7 @@ import { useElementPlayhead } from "../hooks/use-element-playhead";
 import { PropertyParamField } from "./property-param-field";
 import { ElementParamField } from "./element-params-tab";
 import { fillScale, resizeUniformly } from "@/media/fill-scale";
+import { shiftAllKeys } from "@/preview/transform-gesture";
 import { shownMediaSize } from "@/media/picture-box";
 
 /** Scale's slider reaches from a tenth to four times the size; typing goes further. 100% sits near its middle. */
@@ -104,7 +105,7 @@ export function ScaleFields({
 	const updatesFor = (next: { x: number; y: number }): TimelineElement => {
 		let updated = element;
 		let animations = element.animations;
-		for (const [param, value, keyed] of [[xParam, next.x, hasX], [yParam, next.y, hasY]] as const) {
+		for (const [param, value, keyed, was] of [[xParam, next.x, hasX, x], [yParam, next.y, hasY, y]] as const) {
 			if (keyed && isPlayheadWithinElementRange) {
 				animations = upsertPathKeyframe({
 					animations,
@@ -116,6 +117,8 @@ export function ScaleFields({
 				});
 			} else {
 				updated = writeElementParamValue({ element: updated, param, value });
+				// How far the size wiggles or sways grows with it, as when it is dragged in the preview.
+				if (!keyed) animations = shiftAllKeys({ animations, propertyPath: param.key, from: was, to: value });
 			}
 		}
 		return { ...updated, animations };
@@ -166,6 +169,7 @@ export function ScaleFields({
 				});
 			}}
 			onCommit={() => editor.timeline.commitPreview()}
+			rule={{ element, trackId, paths: [xParam.key, yParam.key] }}
 			keyframe={{
 				isActive: xKey !== null || yKey !== null,
 				isDisabled: !isPlayheadWithinElementRange,

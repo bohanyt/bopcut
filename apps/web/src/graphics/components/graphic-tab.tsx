@@ -229,6 +229,7 @@ function AnimatedGraphicParamField({
 			value={resolvedValue}
 			onPreview={animatedParam.onPreview}
 			onCommit={animatedParam.onCommit}
+			rule={{ element, trackId, paths: [propertyPath] }}
 			keyframe={{
 				isActive: animatedParam.isKeyframedAtTime,
 				isDisabled: !isPlayheadWithinElementRange,
