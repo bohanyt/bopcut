@@ -110,6 +110,8 @@ export type ProjectVersion = {
 	clips: number;
 	/** The stored project it is a copy of. */
 	revision: string;
+	/** Before an agent's draft: the notes of the edits the draft staged for the person's review, when its changes are kept too. */
+	staged?: string[];
 };
 
 export interface StorageConfig {

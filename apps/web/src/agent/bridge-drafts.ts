@@ -45,6 +45,7 @@ import { walkAgentElements } from "./compound-content";
 import { type Draft, type DraftOp, computeAgentDraft } from "./draft";
 import { AgentDraftCommand } from "./draft-command";
 import { cutsIn } from "./draft-cuts";
+import { stagedDraft } from "./staged-draft";
 import { applyRestoreVersion, restoresVersion } from "./restore-version-draft";
 import { keepVersion } from "@/project/versions";
 import { getReachableScenes, resolveMatch, selectionInScene } from "./scene-graph";
@@ -80,8 +81,11 @@ async function postDraftResult(body: Record<string, unknown>): Promise<boolean> 
 		signal: AbortSignal.timeout(REQUEST_WAIT_MS),
 	}).then((response) => response.status, () => 0);
 	let status = await post(body);
-	// Refused as too large: posting it again would be refused again, so its outcome goes without the op results.
-	if (status === 413) status = await post(withoutOpResults(body));
+	// Refused as too large: posting it again would be refused again, so it goes without what Reject needs of the
+	// draft, then also without the op results.
+	const { staged, ...result } = body;
+	if (status === 413 && staged) status = await post(result);
+	if (status === 413) status = await post(withoutOpResults(result));
 	return status > 0 && status < 500;
 }
 
@@ -873,7 +877,7 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	});
 	const saved = await ownSession.settle(revision);
 	if (saved) await promotion;
-	const failed = outcome.results.filter((r) => !r?.ok).length;
+	const failed = outcome.results.filter((r) => !r?.ok).length, cuts = cutsIn(outcome.results);
 	// Changes that are not on the open timeline (another Mix, or the Mix around an open compound clip): the toast names where they went.
 	const elsewhere = changedOutOfView({ scenes: outcome.scenes, openSceneId: openAfter, changedSceneIds });
 	const description = !changedSceneIds.length ? unchangedSummary(failed, getBrowserTranslator()) : appliedSummary({
@@ -887,13 +891,15 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 		showAppliedDraft({
 			projectId, label: draft.label?.trim() || null, applied: outcome.results.length - failed, failed,
 			rootSceneId: root.id, elsewhere: elsewhere ? root.name : null,
-			before, after: outcome.scenes, cuts: cutsIn(outcome.results), ripple, mediaName: mediaNames(), command: draftStep,
+			before, after: outcome.scenes, cuts, ripple, mediaName: mediaNames(), command: draftStep,
 		});
 	} else if (saved) {
 		if (failed) toast.warning(getBrowserTranslator()("agentToast.partlyApplied", { name: draft.label ?? draft.rev }), { description });
 		else toast(getBrowserTranslator()("agentToast.applied", { name: draft.label ?? draft.rev }), { description });
 	}
-	await report({ sceneId: root.id, applied: true, saved, savedAt: ownSession.savedAt?.toISOString() ?? null, ...(saved ? {} : { saveError }), ...versionBefore, ...(cleanup ? { cleanup } : {}), results: outcome.results });
+	// The server keeps what Reject needs of a draft that staged edits for review beside the version from before it.
+	const forReview = draftStep && kept ? stagedDraft({ before, after: outcome.scenes, rootSceneId: root.id, cuts, ripple, applied: outcome.results.length - failed }) : undefined;
+	await report({ sceneId: root.id, applied: true, saved, savedAt: ownSession.savedAt?.toISOString() ?? null, ...(saved ? {} : { saveError }), ...versionBefore, ...(cleanup ? { cleanup } : {}), ...(forReview && { staged: forReview }), results: outcome.results });
 }
 
 /** A draft is being applied, or results wait to be posted. */

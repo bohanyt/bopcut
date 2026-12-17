@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { DELETE, GET, POST, PUT } from "../../../app/api/storage/[...slug]/route";
 import type { ProjectVersion, VersionKind } from "../types";
-import { EARLIER_DAYS, LATEST_VERSIONS, deleteVersion, keepVersion, listVersions, openVersion, versionsToKeep } from "./versions";
+import { EARLIER_DAYS, LATEST_VERSIONS, deleteVersion, keepStagedDraft, keepVersion, listVersions, openVersion, versionsToKeep } from "./versions";
 
 let root: string;
 const previous = process.env.BOPENCUT_DATA;
@@ -29,7 +29,7 @@ async function store(id: string, clips: number, mediaId?: string) {
 	}));
 }
 const call = (url: string, method = "GET", body?: unknown) => {
-	const slug = url.split("/").map(decodeURIComponent);
+	const slug = url.split("?")[0].split("/").map(decodeURIComponent);
 	const run = { GET, POST, DELETE, PUT }[method]!;
 	return run(new Request(`http://127.0.0.1:3021/api/storage/${url}`, { method, ...(body !== undefined && { body: JSON.stringify(body), headers: { "Content-Type": "application/json" } }) }), { params: Promise.resolve({ slug }) });
 };
@@ -127,6 +127,30 @@ describe("earlier versions of a project", () => {
 		expect(JSON.stringify(await listed())).not.toContain("m1");
 		await openVersion("media", version.id);
 		expect(JSON.stringify(await listed())).toContain("m1");
+	});
+
+	test("the changes of a draft that staged edits for review are kept as long as the version from before it", async () => {
+		const ask = (note: string) => call(`projects/staged/versions?staged=${note}`);
+		await store("staged", 1);
+		const { version } = (await keepVersion("staged", { kind: "draft" }))!;
+		expect(await keepStagedDraft("staged", "1796119200000-draft", { notes: ["n1"], changes: "{}" })).toBe(false);
+		expect(await keepStagedDraft("staged", version.id, { notes: ["n1", "n2"], changes: "{\"ops\":[]}" })).toBe(true);
+		expect(await (await ask("n2")).json()).toMatchObject({ project: { metadata: { id: "staged" } }, changes: "{\"ops\":[]}" });
+		expect((await ask("n3")).status).toBe(404);
+		expect(await copies("staged")).toEqual([`${version.id}.changes.gz`, `${version.id}.json.gz`]);
+		// The draft was undone and the project saved as it was: its changes go, the copy stays.
+		const saved = (await keepVersion("staged", { kind: "saved" }))!.version;
+		expect(saved).not.toHaveProperty("staged");
+		expect([await copies("staged"), (await ask("n1")).status]).toEqual([[`${saved.id}.json.gz`], 404]);
+		// So do those of a draft that started from the saved copy, once it is saved again.
+		await keepStagedDraft("staged", saved.id, { notes: ["n3"], changes: "{}" });
+		expect((await keepVersion("staged", { kind: "saved" }))!.version).toEqual(saved);
+		expect(await copies("staged")).toEqual([`${saved.id}.json.gz`]);
+		await store("staged", 2);
+		const next = (await keepVersion("staged", { kind: "draft" }))!.version;
+		await keepStagedDraft("staged", next.id, { notes: ["n4"], changes: "{}" });
+		await deleteVersion("staged", next.id);
+		expect(await copies("staged")).toEqual([`${saved.id}.json.gz`]);
 	});
 
 	test("over HTTP: list, keep, open and delete, and what is refused", async () => {

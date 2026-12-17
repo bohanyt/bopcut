@@ -20,7 +20,8 @@ import { fieldChoices, toTemplateFile } from "@/templates/save";
 import { applyPendingDraftOnServer, serverDraftable } from "./server-draft";
 import { localizeErrorDetail } from "@/i18n/error-details";
 import { createTranslator } from "@/i18n/translate";
-import { listVersions, openVersion } from "@/services/storage/server/versions";
+import { listVersions, openStagedDraft, openVersion } from "@/services/storage/server/versions";
+import { reviewableDraft } from "./staged-draft";
 
 const ID = "p1";
 let data: string;
@@ -125,6 +126,20 @@ describe("drafts the server applies when no tab has the project open", () => {
 		const before = await openVersion(ID, versions[0].id);
 		expect(bg(scenesFromStored(before!.scenes)).params.opacity).not.toBe(0.5);
 		expect(bg(await stored()).params.opacity).toBe(0.5);
+	});
+
+	test("keeps what Reject needs of a draft that staged an edit for review", async () => {
+		const fade = { op: "set", match: { id: "bg" }, params: { opacity: 0.5 } };
+		await submit([fade, { op: "note", text: "Faded", start: 4 }]);
+		expect((await listVersions(ID))[0]).not.toHaveProperty("staged");
+		const result = await submit([{ op: "cut", start: 1, end: 2 }, { op: "note", text: "Cut here?", start: 1, review: true }]) as { versionBefore: string; results: { id?: string }[] };
+		const noteId = result.results[1].id!;
+		expect((await listVersions(ID))[0]).toMatchObject({ id: result.versionBefore, staged: [noteId] });
+		expect(await openStagedDraft(ID, "another")).toBeNull();
+		const { project, changes } = (await openStagedDraft(ID, noteId))!;
+		const draft = reviewableDraft({ scenes: scenesFromStored(project.scenes), changes })!;
+		expect(scenesToStored(draft.after)).toEqual(scenesToStored(await stored()));
+		expect(draft).toMatchObject({ rootSceneId: "main", applied: 2, cuts: [{ start: t(1), end: t(2) }] });
 	});
 
 	test("going back to a version is left to an editor", () => {

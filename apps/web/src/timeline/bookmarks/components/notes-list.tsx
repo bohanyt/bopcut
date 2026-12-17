@@ -110,7 +110,7 @@ export function NotesList() {
 					return (
 						<li key={bookmark.id ?? String(bookmark.time)} data-note-time={seconds} className="hover:bg-accent/60 flex flex-col items-stretch gap-1 rounded px-1 py-1.5">
 							{body}
-							<ReviewAnswer compact bookmark={bookmark} onAnswer={(updates) => update(bookmark, updates, sceneId)} onReject={() => rejectEdit(editor, bookmark, sceneId)} onPlay={() => void play(bookmark, sceneId)} />
+							<ReviewAnswer compact bookmark={bookmark} onAnswer={(updates) => update(bookmark, updates, sceneId)} onReject={() => void rejectEdit(editor, bookmark, sceneId)} onPlay={() => void play(bookmark, sceneId)} />
 						</li>
 					);
 				}

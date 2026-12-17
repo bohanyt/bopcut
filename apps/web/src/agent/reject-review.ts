@@ -1,42 +1,78 @@
-// Reject on an edit an agent staged for review: the edit is taken back right away (taken-back.ts) when this tab
-// still has the draft that made it and nothing hangs on it. Otherwise the note waits for the agent to undo it.
+// Reject on an edit an agent staged for review: the edit is taken back right away (taken-back.ts) when nothing
+// hangs on it. The draft that made it is this tab's, or the one the server kept (staged-draft.ts). Otherwise the
+// note waits for the agent to undo it.
 import { toast } from "sonner";
 import type { EditorCore } from "@/core";
+import { mediaIdsInScenes } from "@/core/managers/media-manager";
 import { DEFAULT_FPS } from "@/fps/defaults";
 import { getBrowserTranslator } from "@/i18n/browser";
-import { rejectReview } from "@/timeline/bookmarks/review";
+import { storageService } from "@/services/storage/service";
+import { awaitingReview, rejectReview } from "@/timeline/bookmarks/review";
 import type { Bookmark, TScene } from "@/timeline/types";
 import { TICKS_PER_SECOND } from "@/wasm";
-import { type AppliedDraft, useAppliedDraft } from "./applied-draft";
+import { useAppliedDraft } from "./applied-draft";
+import { whenPreviewEnds } from "./bridge-core";
 import { AgentDraftCommand } from "./draft-command";
+import { notesMadeBy, type ReviewableDraft, reviewableDraft } from "./staged-draft";
 import { type TakenBack, takenBack } from "./taken-back";
 
 /** One message at a time: the next answer replaces it. */
 const TOAST_ID = "review-rejected";
+/** The notes whose draft the server is asked for now. */
+const asked = new Set<string>();
 
-const noteIds = (scenes: readonly TScene[]) => new Set(scenes.flatMap(({ bookmarks }) => bookmarks.flatMap(({ id }) => id ?? [])));
+/** The draft of this tab that made the note. */
+const ownDraft = (noteId: string, projectId: string): ReviewableDraft | undefined =>
+	useAppliedDraft.getState().session.find((draft) => draft.projectId === projectId && notesMadeBy(draft).some(({ id }) => id === noteId));
 
-/** The draft of this session that made the note, and whether it did only one thing beside that. */
-function draftOf(noteId: string, projectId: string): (AppliedDraft & { isOnlyEdit: boolean }) | undefined {
-	for (const draft of useAppliedDraft.getState().session) {
-		if (draft.projectId !== projectId) continue;
-		const old = noteIds(draft.before), added = [...noteIds(draft.after)].filter((id) => !old.has(id));
-		if (added.includes(noteId)) return { ...draft, isOnlyEdit: added.length === 1 && draft.applied === 2 };
+/** The draft that made the note as the server kept it. */
+async function keptDraft(noteId: string, projectId: string): Promise<ReviewableDraft | undefined> {
+	try {
+		const kept = await storageService.loadStagedDraft({ projectId, noteId });
+		return kept ? reviewableDraft(kept) : undefined;
+	} catch (error) {
+		console.warn("The draft behind a rejected edit could not be read:", error);
+		return undefined;
 	}
-	return undefined;
+}
+
+/** Whether it shows media the project no longer has. */
+function lacksMedia(editor: EditorCore, after: TScene[], before: TScene[]): boolean {
+	const known = new Set([...mediaIdsInScenes(before), ...editor.media.getAssets().map(({ id }) => id)]);
+	return [...mediaIdsInScenes(after)].some((id) => !known.has(id));
 }
 
 /** The person's Reject. `sceneId`: the scene the note is in, when that is not the open one. */
-export function rejectEdit(editor: EditorCore, bookmark: Bookmark, sceneId?: string): void {
+export async function rejectEdit(editor: EditorCore, bookmark: Bookmark, sceneId?: string): Promise<void> {
+	const projectId = editor.project.getActiveOrNull()?.metadata.id, noteId = bookmark.id, inScene = sceneId ?? editor.scenes.getActiveSceneOrNull()?.id;
+	let note = bookmark, draft = projectId && noteId ? ownDraft(noteId, projectId) : undefined;
+	if (!draft && projectId && noteId) {
+		if (asked.has(noteId)) return;
+		const session = editor.project.getSession();
+		asked.add(noteId);
+		try {
+			draft = await keptDraft(noteId, projectId);
+			// Changing the timeline now would cancel a drag.
+			await whenPreviewEnds({ timeoutMs: 60_000 });
+		} finally {
+			asked.delete(noteId);
+		}
+		if (editor.project.getSession() !== session) return;
+		// Meanwhile the note may have moved, gone, or been answered in another way.
+		const now = editor.scenes.getScenes().find(({ id }) => id === inScene)?.bookmarks.find(({ id }) => id === noteId);
+		if (!now || !awaitingReview(now)) return;
+		note = now;
+		sceneId = inScene;
+	}
 	const t = getBrowserTranslator();
-	const projectId = editor.project.getActiveOrNull()?.metadata.id, noteId = bookmark.id;
-	const draft = projectId && noteId ? draftOf(noteId, projectId) : undefined;
 	const before = editor.scenes.getScenes();
 	const { numerator, denominator } = editor.project.getActiveOrNull()?.settings.fps ?? DEFAULT_FPS;
-	const inScene = sceneId ?? editor.scenes.getActiveSceneOrNull()?.id;
-	const result: TakenBack = draft && noteId && inScene ? takenBack({ draft, now: before, noteId, sceneId: inScene, frame: Math.round((TICKS_PER_SECOND * denominator) / numerator) }) : { waits: "unknown" };
+	let result: TakenBack = draft && noteId && inScene ? takenBack({
+		draft: { ...draft, isOnlyEdit: notesMadeBy(draft).length === 1 && draft.applied === 2 }, now: before, noteId, sceneId: inScene, frame: Math.round((TICKS_PER_SECOND * denominator) / numerator),
+	}) : { waits: "unknown" };
+	if ("scenes" in result && lacksMedia(editor, result.scenes, before)) result = { waits: "changed" };
 	if ("waits" in result) {
-		void editor.scenes.updateBookmark({ time: bookmark.time, bookmark, updates: rejectReview, sceneId });
+		void editor.scenes.updateBookmark({ time: note.time, bookmark: note, updates: rejectReview, sceneId });
 		toast.info(t("review.notUndone"), { id: TOAST_ID, description: `${t(`review.waits.${result.waits}`)} ${t("review.sendNotes")}` });
 		return;
 	}

@@ -71,6 +71,8 @@ const serverAwayUnless = (signal?: AbortSignal) => (error: unknown) => {
 /** Error of going back to a version that was deleted or made room for newer ones. */
 export const VERSION_GONE = "This version is no longer kept";
 const KEEP_VERSION_WAIT_MS = 15_000;
+/** The person waits for this one. */
+const STAGED_DRAFT_WAIT_MS = 10_000;
 
 /** The stored projects' metadata and versions, without their timelines. */
 export async function fetchProjectSummaries(): Promise<ProjectSummary[]> {
@@ -145,6 +147,11 @@ export class DiskAdapter {
 		const response = await fetch(`${projectUrl(id)}/versions/${encodeURIComponent(versionId)}`, { method: "POST" }).catch(serverAway);
 		if (response.status === 404) throw new Error(VERSION_GONE);
 		return (await checked(response)).json();
+	}
+	/** The project from before the draft that staged this note's edit, and the draft's changes; null when not kept (any more). */
+	async stagedDraft(id: string, noteId: string): Promise<{ project: SerializedProject; changes: string } | null> {
+		const response = await fetch(`${projectUrl(id)}/versions?staged=${encodeURIComponent(noteId)}`, { cache: "no-store", signal: AbortSignal.timeout(STAGED_DRAFT_WAIT_MS) }).catch(serverAway);
+		return response.status === 404 ? null : (await checked(response)).json();
 	}
 	async deleteVersion(id: string, versionId: string): Promise<void> {
 		const response = await fetch(`${projectUrl(id)}/versions/${encodeURIComponent(versionId)}`, { method: "DELETE" }).catch(serverAway);

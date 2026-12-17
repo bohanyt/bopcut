@@ -58,6 +58,14 @@ describe("a draft an editor applies", () => {
 		expect(drop).not.toHaveBeenCalled();
 	});
 
+	test("sends what Reject needs of it along when it staged an edit for review", async () => {
+		const { results } = open();
+		await send([fade, { op: "note", text: "Faded", start: 1 }]);
+		expect(results[0]).not.toHaveProperty("staged");
+		await send([{ ...fade, params: { opacity: 0.7 } }, { op: "note", text: "Too much?", start: 2, review: true }]);
+		expect(results[1]).toMatchObject({ versionBefore: version.id, staged: { notes: [results[1].results[1].id], changes: expect.stringContaining("params.opacity") } });
+	});
+
 	test("that does not apply leaves no version behind, unless it was there already", async () => {
 		const { results, keep, drop } = open();
 		await send([{ ...fade, match: { id: "nope" } }]);

@@ -1,15 +1,21 @@
 import { readJsonLimited, TOO_LARGE, tooLargeResponse } from "@/agent/request-body";
-import { deleteVersion, isVersionId, isVersionKind, keepVersion, listVersions, openVersion } from "./versions";
+import { deleteVersion, isVersionId, isVersionKind, keepVersion, listVersions, openStagedDraft, openVersion } from "./versions";
 
 const gone = () => Response.json({ error: "This version is no longer kept" }, { status: 404 });
 
 /**
- * `/api/storage/projects/<id>/versions`: GET lists the earlier versions, POST `{kind, label?}` keeps the
- * stored project as one. `versions/<version>`: POST answers the project as that version holds it, to go
+ * `/api/storage/projects/<id>/versions`: GET lists the earlier versions, or with `?staged=<note>` answers
+ * `{project, changes}`: the project from before the draft that staged that note's edit for review, and what the
+ * draft changed. POST `{kind, label?}` keeps the stored project as one. `versions/<version>`: POST answers the project as that version holds it, to go
  * back to (media kept for Undo are put back), and DELETE deletes it.
  */
 export async function versionsResponse(req: Request, id: string, versionId?: string): Promise<Response> {
 	if (versionId === undefined) {
+		const noteId = req.method === "GET" ? new URL(req.url).searchParams.get("staged") : null;
+		if (noteId !== null) {
+			const draft = await openStagedDraft(id, noteId);
+			return draft ? Response.json(draft, { headers: { "Cache-Control": "no-store" } }) : gone();
+		}
 		if (req.method === "GET") return Response.json({ versions: await listVersions(id) }, { headers: { "Cache-Control": "no-store" } });
 		if (req.method === "POST") {
 			const read = await readJsonLimited(req, 16 * 1024);
