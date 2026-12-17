@@ -48,6 +48,17 @@ test("the list has the numbers all the clips have and show, those of the place f
 	expect(property([clip("a"), clip("b")], SX)).toMatchObject({ labelKey: "params.scale", suffix: "%", shown: { displayMultiplier: 100 } });
 });
 
+test("in a 3D scene it has the depth and the turns there too, of a model only what it has", () => {
+	const inScene = (clips: Clip[], parts = PARTS) => sharedProperties(clips, () => parts, true).map(({ paths: [path] }) => path);
+	const there = ["transform.positionZ", "transform.rotateX", "transform.rotateY"];
+	expect(inScene([clip("a"), clip("b", { type: "text" })])).toEqual(expect.arrayContaining(there));
+	expect(paths([clip("a"), clip("b", { type: "text" })])).not.toContain("transform.positionZ");
+	// Lying flat to the camera it has no turns of its own.
+	expect(inScene([clip("a", { params: { "transform.faceCamera": true } })])).not.toContain("transform.rotateX");
+	const model = inScene([clip("a")], new Set(["transform", "model3d"]));
+	expect([model.includes("transform.positionZ"), model.includes("transform.rotateX")]).toEqual([true, false]);
+});
+
 test("it opens with a property that moves by itself already, else with the height", () => {
 	const still = [clip("a"), clip("b")];
 	expect(firstProperty(still, shared(still))?.paths).toEqual([Y]);

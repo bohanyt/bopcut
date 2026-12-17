@@ -3,6 +3,7 @@
 import { HugeiconsIcon } from "@hugeicons/react";
 import { AnchorPointIcon, ArrowDown01Icon, Target02Icon, Unlink04Icon } from "@hugeicons/core-free-icons";
 import { Section, SectionContent, SectionField, SectionFields } from "@/components/section";
+import { FollowersLine } from "@/components/editor/panels/properties/rules/follow-controls";
 import { Button, TOUCH_HIT_AREA } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useEditor } from "@/editor/use-editor";
@@ -85,6 +86,7 @@ export function AttachedSection({ element, trackId }: { element: TimelineElement
 						</SectionField>
 					)}
 					{count === 0 && isController(element) && <p role="note" className="text-muted-foreground text-xs">{t("attach.controllerEmpty")}</p>}
+					<FollowersLine id={element.id} />
 				</SectionFields>
 			</SectionContent>
 		</Section>

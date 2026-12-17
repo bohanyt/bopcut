@@ -32,12 +32,15 @@ export function clipLabel(element: TimelineElement): string {
 	return line?.trim() || element.name;
 }
 
-/** The clip an attached one goes with at a moment; of one that was split, the piece shown then. Undefined when not attached. */
-export function followedClip(element: TimelineElement, tracks: SceneTracks, time: number): TimelineElement | undefined {
+/** Of the pieces of one clip, the one shown at a moment, or the last before it. Undefined when they are gone. */
+export function pieceAt(ids: readonly string[], tracks: SceneTracks, time: number): TimelineElement | undefined {
 	const clips = elementsById(tracks);
-	const pieces = (element.attachedTo?.to ?? []).flatMap((id) => clips.get(id) ?? []).sort((one, other) => one.startTime - other.startTime);
+	const pieces = ids.flatMap((id) => clips.get(id) ?? []).sort((one, other) => one.startTime - other.startTime);
 	return pieces.findLast(({ startTime }) => startTime <= time) ?? pieces[0];
 }
+
+/** The clip an attached one goes with at a moment; of one that was split, the piece shown then. Undefined when not attached. */
+export const followedClip = (element: TimelineElement, tracks: SceneTracks, time: number): TimelineElement | undefined => pieceAt(element.attachedTo?.to ?? [], tracks, time);
 
 /** The clips attached to this one itself, not those attached to them in turn. */
 export const followersOf = (id: string, tracks: SceneTracks): ElementRef[] =>

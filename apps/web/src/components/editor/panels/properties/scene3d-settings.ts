@@ -3,10 +3,13 @@
 import { hasKeyframesForPath } from "@/animation/keyframe-query";
 import type { ElementAnimations } from "@/animation/types";
 import type { ParamValues } from "@/params";
-import type { ElementParamDefinition } from "@/params/registry";
+import { type ElementParamDefinition, text3dParams } from "@/params/registry";
 import { CAMERA_3D_ID } from "@/space3d/camera";
 import { GROUND_3D_ID, LIGHT_3D_ID } from "@/space3d/lights";
 import { PLACE_3D_PARAMS } from "@/space3d/place";
+import { isSceneClip } from "@/space3d/scene-roles";
+import { is3dText } from "@/text3d/params";
+import type { TimelineElement } from "@/timeline";
 import type { ParamGroup, ParamRow } from "./components/element-params-tab";
 
 /** A clip that stands in a 3D scene: a 3D model, text in 3D, or a flat one (a video, a picture, plain text, a shape). */
@@ -66,3 +69,11 @@ export function sceneClipGroups({ definitionId, params }: { definitionId: string
 
 /** The Z of a camera, light or ground clip. */
 export const SCENE_CLIP_PARAMS: ElementParamDefinition[] = PLACE_3D_PARAMS.filter(({ key }) => key === "transform.positionZ");
+
+/** The settings a clip has besides those of its kind: its place in a 3D scene, and those of text in 3D. */
+export function moreParams(element: TimelineElement, { in3dScene, isModel }: { in3dScene: boolean; isModel: boolean }): readonly ElementParamDefinition[] {
+	if (element.type === "audio" || element.type === "effect") return [];
+	const solid = is3dText(element);
+	const place = isSceneClip(element) ? SCENE_CLIP_PARAMS : placeParams(isModel ? "model" : solid ? "solidText" : "flat", element.params, element.animations);
+	return [...(in3dScene ? place : []), ...(solid ? text3dParams : [])];
+}

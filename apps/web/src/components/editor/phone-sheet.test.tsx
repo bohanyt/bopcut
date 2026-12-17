@@ -68,6 +68,10 @@ test("a tap in the preview, or in a menu the preview opened, leaves the phone's 
 	expect(keepsPhoneSheetOpen(at("play"))).toBe(true);
 	expect(keepsPhoneSheetOpen(at("fit"))).toBe(true);
 	expect(keepsPhoneSheetOpen(at("export"))).toBe(false);
+	// What was pressed went with the press: the layer a clip is picked on.
+	const layer = at("canvas");
+	layer.remove();
+	expect(keepsPhoneSheetOpen(layer)).toBe(true);
 	expect(keepsPhoneSheetOpen(null)).toBe(false);
 });
 

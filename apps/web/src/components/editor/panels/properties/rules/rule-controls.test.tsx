@@ -1,8 +1,9 @@
-import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { Window } from "happy-dom";
 import { act } from "react";
 import type { Root } from "react-dom/client";
-import { getRule } from "@/animation/rule-edits";
+import { toast } from "sonner";
+import { getFollow, getRule, setRule } from "@/animation/rule-edits";
 import type { ElementAnimations, PropertyRule, ScalarAnimationKey } from "@/animation/types";
 import type { TimelineElement } from "@/timeline";
 import { fixture } from "@/timeline/__tests__/compound-fixtures";
@@ -13,6 +14,8 @@ import type { ParamGroup } from "../components/element-params-tab";
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false }));
 const { EditorCore } = await import("@/core");
+const { pickClip, stopClipPick, useClipPick } = await import("@/attach/pick");
+const { withFollow } = await import("@/timeline/property-follow");
 const { useEditor } = await import("@/editor/use-editor");
 const { LocaleProvider } = await import("@/i18n/provider");
 const { ElementParamsTab } = await import("../components/element-params-tab");
@@ -95,6 +98,7 @@ beforeEach(() => {
 afterEach(async () => {
 	if (root) await act(async () => { root?.unmount(); });
 	root = null;
+	stopClipPick();
 	EditorCore.reset();
 });
 
@@ -318,4 +322,162 @@ test("a keyframe's menu opens the panel of its property, also in a part that is 
 	expect(header().getAttribute("aria-expanded")).toBe("true");
 	expect(panel().getAttribute("aria-label")).toContain("moves by itself");
 	expect(panel().id).toBe("rules:bg:shake.intensity");
+});
+
+const followOf = (propertyPath: string) => getFollow({ animations: clip().animations, propertyPath });
+const listed = () => [...panel().querySelectorAll("[data-follow-target]")].map((item) => item.textContent);
+/** With the box moving from 0 to 400 in its four seconds, and the playhead where the box, the title and the music show. */
+async function showOthers(change: Partial<TimelineElement> = {}, seconds = 2.5) {
+	await show(change);
+	const editor = EditorCore.getInstance();
+	await act(async () => {
+		editor.timeline.updateElements({ updates: [{ trackId: "t-gfx", elementId: "box", patch: { name: "Box", animations: { [X]: keysAt([0, 0], [4, 400]) } } }], pushHistory: false });
+		editor.playback.seek({ time: at(seconds) });
+	});
+	return editor;
+}
+
+test("Follow waits for a clip: one from the list is followed from how the property is now, in one Undo step", async () => {
+	const editor = await showOthers({ params: { [X]: 30 }, animations: { [X]: keysAt([0, 30], [1, 30], [2, 30]) } });
+	await press(wave("Position X"));
+	await press(button("Follow"));
+	expect(followOf(X)).toBeUndefined();
+	expect(panel().textContent).toContain("Click the clip to follow, here or on the timeline.");
+	expect(panel().querySelector("[data-state=on]")?.textContent).toBe("Follow");
+	expect(listed()).toEqual(["title", "Box", "music"]);
+	// The clip a key is on is outlined in the preview.
+	await act(async () => { button("Box").focus(); });
+	expect(useClipPick.getState().pointed).toBe("box");
+	await press(button("Box"));
+	expect(useClipPick.getState().waiting).toBeNull();
+	// 1.5 s into the box it is at 150.
+	expect(followOf(X)).toEqual({ to: ["box"], path: X, amount: 1, offset: -120, delay: 0 });
+	expect(panel().querySelector("[data-follow-source]")?.textContent).toBe("Box · Position X");
+	expect(panel().textContent).toContain("Its own 3 keyframes were replaced.");
+	expect(wave("Position X").getAttribute("aria-label")).toBe("Position X moves by itself: Follow");
+	expect(dom.document.activeElement?.textContent).toBe("Follow");
+	// Its keyframes come from the box: the button says so.
+	expect(all("button").find((each) => each.getAttribute("aria-label") === "The keyframes come from Box")?.getAttribute("aria-disabled")).toBe("true");
+	await type("How much", "50");
+	await type("Later by", "0.5");
+	expect(followOf(X)).toEqual({ to: ["box"], path: X, amount: 0.5, offset: -45, delay: 0.5 });
+	await undo();
+	await undo();
+	expect(followOf(X)).toMatchObject({ amount: 1, offset: -120, delay: 0 });
+	await undo();
+	expect([followOf(X), clip().animations?.[X]]).toEqual([undefined, keysAt([0, 30], [1, 30], [2, 30])]);
+	expect(editor.command.canUndo()).toBe(false);
+});
+
+test("cancelled, or with the panel closed, everything is as it was", async () => {
+	const editor = await showOthers();
+	await press(wave("Position X"));
+	for (const end of [() => press(button("Cancel")), () => press(button("None")), () => press(panel().querySelector("[aria-label=Close]") as HTMLElement)]) {
+		await press(button("Follow"));
+		expect(useClipPick.getState().waiting?.property).toBeDefined();
+		await end();
+		expect(useClipPick.getState().waiting).toBeNull();
+		expect(clip().animations?.[X]).toBeUndefined();
+	}
+	expect(panel()).toBeUndefined();
+	expect(editor.command.canUndo()).toBe(false);
+	// Where nothing else shows, it says so.
+	await act(async () => { editor.playback.seek({ time: at(8) }); });
+	await press(wave("Position X"));
+	await press(button("Follow"));
+	expect(listed()).toEqual([]);
+	expect(panel().textContent).toContain("No other clip shows here. Move the playhead.");
+});
+
+test("what stands still there is said, and a movement there is drawn, also one without keyframes", async () => {
+	const editor = await showOthers();
+	const drawn = () => panel().querySelector("svg[viewBox] path, canvas") !== null && !panel().textContent?.includes("It stands still there for now.");
+	await press(wave("Rotate"));
+	await press(button("Follow"));
+	await press(button("Box"));
+	expect(followOf("transform.rotate")).toMatchObject({ to: ["box"], amount: 1, offset: 0 });
+	expect(panel().textContent).toContain("It stands still there for now.");
+	const wiggle = { kind: "wiggle", amount: 10, perSecond: 2, seed: 1 } as const;
+	await act(async () => {
+		const box = editor.scenes.getActiveScene().tracks.overlay[1].elements[0] as TimelineElement;
+		editor.timeline.updateElements({ updates: [{ trackId: "t-gfx", elementId: "box", patch: { animations: setRule({ animations: box.animations, propertyPath: "transform.rotate", rule: wiggle }) } }] });
+	});
+	expect(getRule({ animations: clip().animations, propertyPath: "transform.rotate" })?.kind).toBe("wiggle");
+	expect(drawn()).toBe(true);
+});
+
+test("a clip that follows this one already, and one without a number for it, are said and not taken", async () => {
+	const said: unknown[] = [];
+	const spies = (["info", "success"] as const).map((kind) => spyOn(toast, kind).mockImplementation(((text: string) => { said.push(text); return 0; }) as never));
+	try {
+		const editor = await showOthers();
+		const tracks = editor.scenes.getActiveScene().tracks;
+		const box = tracks.overlay[1].elements[0] as TimelineElement;
+		const follow = { to: ["bg"], path: X, amount: 1, offset: 0, delay: 0 };
+		await act(async () => { editor.timeline.updateElements({ updates: [{ trackId: "t-gfx", elementId: "box", patch: { animations: withFollow({ tracks, element: box, path: X, follow }) } }] }); });
+		await press(wave("Position X"));
+		// This clip is followed: the panel of that property says by how many, and selects them.
+		expect(panel().textContent).toContain("Follow this: 1");
+		await press(button("Follow"));
+		expect(listed()).toEqual(["title", "music"]);
+		await act(async () => { pickClip("box"); });
+		expect(said).toEqual(["Box already follows this clip. Choose another one."]);
+		expect(useClipPick.getState().waiting).not.toBeNull();
+		await act(async () => { pickClip("title"); });
+		expect(said[1]).toBe("Position X follows title");
+		expect(followOf(X)?.to).toEqual(["title"]);
+		await press(button("Select them"));
+		expect(editor.selection.getSelectedElements()).toEqual([{ trackId: "t-gfx", elementId: "box" }]);
+	} finally {
+		for (const spy of spies) spy.mockRestore();
+	}
+});
+
+test("from Follow to another movement: what it got stays as its own, and None leaves it where it is seen", async () => {
+	const editor = await showOthers();
+	await press(wave("Position X"));
+	const pick = async () => {
+		await press(button("Follow"));
+		await press(button("Box"));
+	};
+	await pick();
+	await press(button("Loop"));
+	expect(followOf(X)).toBeUndefined();
+	expect(ruleOf(X)).toEqual({ kind: "loop", mode: "mirror" });
+	expect((clip().animations?.[X] as { keys: unknown[] }).keys).toHaveLength(2);
+	await pick();
+	expect(followOf(X)).toBeDefined();
+	await act(async () => { editor.playback.seek({ time: at(4) }); });
+	await press(button("None"));
+	expect([followOf(X), clip().animations?.[X], clip().params[X]]).toEqual([undefined, undefined, 150]);
+	// From a clip that stands still there is no movement to repeat.
+	await press(button("Follow"));
+	await press(button("title"));
+	await press(button("Loop"));
+	expect(followOf(X)?.to).toEqual(["title"]);
+	expect(panel().textContent).toContain("Loop needs a movement, and Position X has none yet.");
+	await press(button("Use Sway instead"));
+	expect([followOf(X), ruleOf(X)?.kind]).toEqual([undefined, "sway"]);
+	expect((clip().animations?.[X] as { keys: unknown[] }).keys).toEqual([]);
+});
+
+test("the other direction follows along, and the switch for now takes it as it is", async () => {
+	await showOthers({ params: { [X]: 30, [Y]: 12 } });
+	await press(wave("Position X"));
+	await press(button("Follow"));
+	await press(button("Box"));
+	const flip = (label: string) => press(panel().querySelector(`[role=switch][aria-label="${label}"]`) as HTMLElement);
+	await flip("Same for Position Y");
+	expect(followOf(Y)).toEqual({ to: ["box"], path: Y, amount: 1, offset: 12, delay: 0 });
+	await type("Later by", "1");
+	expect([followOf(X)?.delay, followOf(Y)?.delay]).toEqual([1, 1]);
+	await flip("Start from how it is now");
+	expect([followOf(X)?.offset, followOf(Y)?.offset]).toEqual([0, 0]);
+	await flip("Start from how it is now");
+	expect([followOf(X)?.offset, followOf(Y)?.offset]).toEqual([-120, 12]);
+	await flip("Same for Position Y");
+	expect([followOf(Y), clip().params[Y]]).toEqual([undefined, 12]);
+	await press(button("Turn into keyframes"));
+	expect([followOf(X), (clip().animations?.[X] as { keys: unknown[] }).keys.length]).toEqual([undefined, 2]);
+	expect(panel().querySelector("[role=status]")?.textContent).toBe("Position X now has 2 keyframes");
 });

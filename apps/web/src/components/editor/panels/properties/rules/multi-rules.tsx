@@ -35,7 +35,7 @@ export function MultiRulesSection({ refs }: { refs: readonly ElementRef[] }) {
 	const mediaAssets = editor.media.getAssets();
 	const in3dScene = is3dScene(editor.scenes.getActiveSceneOrNull());
 	const partsOf = (element: TimelineElement) => new Set(getPropertiesConfig({ element, mediaAssets, in3dScene }).tabs.map(({ id }) => id));
-	const properties = sharedProperties(clips, partsOf);
+	const properties = sharedProperties(clips, partsOf, in3dScene);
 	return properties.length === 0 ? null : <SeveralClips clips={clips} properties={properties} locked={selected.length - clips.length} />;
 }
 

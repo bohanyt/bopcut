@@ -4,22 +4,28 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Cancel01Icon } from "@hugeicons/core-free-icons";
 import { atRest, resolveAnimationPathValueAtTime, upsertPathKeyframe } from "@/animation";
-import { setRule } from "@/animation/rule-edits";
+import { getRule, setRule } from "@/animation/rule-edits";
 import { standsAlone } from "@/animation/rules";
 import type { ElementAnimations, PropertyRule } from "@/animation/types";
 import { valueCurveOf } from "@/animation/value-curve";
+import { pickClip, stopClipPick, useClipPick } from "@/attach/pick";
 import { SECTION_OPENS_MS, useRevealSection } from "@/components/section";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useEditor } from "@/editor/use-editor";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { useI18n } from "@/i18n/provider";
 import type { NumberParamDefinition, ParamDefinition } from "@/params";
+import type { TimelineElement } from "@/timeline";
 import { resolveAnimationTarget } from "@/timeline/animation-targets";
 import { cn } from "@/utils/ui";
 import { PropertyParamField, shownNumberParam } from "../components/property-param-field";
 import { useElementPlayhead } from "../hooks/use-element-playhead";
 import { useRulesPanelStore } from "../stores/rules-panel-store";
+import { startFollowPick } from "./follow-actions";
+import { FollowersLine, FollowSettings, FollowTargets } from "./follow-controls";
+import { followIn, letGo, patchOf } from "./follow-settings";
 import { MovementView } from "./movement-view";
 import {
 	amountParam, amountSuffix, anySeed, asKeyframes, canHaveRule, endsElsewhere, firstRule, isRuleKind, keysOf, otherDirection, PAST, PER_SECOND,
@@ -57,7 +63,7 @@ export function RuleButton({ of, name, param }: { of: RuleOf; name: string; para
 	useEffect(() => openWanted(), [wanted]);
 	if (!canHaveRule(param, of.element.animations, of.paths[0])) return null;
 	const rule = ruleIn(of);
-	const kind = rule && isRuleKind(rule.kind) ? rule.kind : undefined;
+	const kind = followIn(of) ? "follow" : rule && isRuleKind(rule.kind) ? rule.kind : undefined;
 	const title = kind ? t("rules.buttonOn", { property: name, rule: t(`rules.${kind}`) }) : t("rules.button", { property: name });
 	const asleep = ruleNote(rule, keysOf(of.element.animations, of.paths[0]), of.element.duration) === "rules.waiting";
 	return (
@@ -71,7 +77,7 @@ export function RuleButton({ of, name, param }: { of: RuleOf; name: string; para
 			onClick={() => toggle(key)}
 			className="relative mb-0.5 [&_svg]:size-3.5"
 		>
-			<RuleSign kind={kind ?? "sway"} className={rule ? "text-primary" : cn("text-muted-foreground", !open && "opacity-70")} />
+			<RuleSign kind={kind ?? "sway"} className={kind ? "text-primary" : cn("text-muted-foreground", !open && "opacity-70")} />
 			{asleep && <span aria-hidden="true" className="bg-primary absolute -top-0.5 -right-0.5 size-1 rounded-full" />}
 		</Button>
 	);
@@ -97,6 +103,10 @@ function OpenPanel({ of, name, shown, suffix }: { of: RuleOf; name: string; show
 	const panel = useRef<HTMLDivElement>(null);
 	/** A movement that needs keyframes, chosen while there are none. */
 	const [asked, setAsked] = useState<RuleKind | null>(null);
+	/** How many keyframes of its own the property had before it followed a clip. */
+	const [replaced, setReplaced] = useState(0);
+	const picking = useClipPick(({ waiting }) => (waiting?.property === key ? waiting.hint : null));
+	const phone = useIsMobile();
 	const [said, setSaid] = useState("");
 	const { isPlayheadWithinElementRange, getLocalTime } = useElementPlayhead({ startTime: element.startTime, duration: element.duration, hasKeyframes: false });
 
@@ -108,14 +118,16 @@ function OpenPanel({ of, name, shown, suffix }: { of: RuleOf; name: string; show
 	}, [fresh, settle]);
 
 	const { animations } = element;
+	const follow = followIn(of);
 	const rule = ruleIn(of);
 	const keys = keysOf(animations, path);
 	const target = resolveAnimationTarget({ element, path });
 	const isColor = shown.type === "color";
-	const kinds = isColor ? (["loop"] as const) : RULE_KINDS;
-	const chosen = asked ?? (rule && isRuleKind(rule.kind) ? rule.kind : "none");
+	const kinds = isColor ? (["loop"] as const) : ([...RULE_KINDS, "follow"] as const);
+	const chosen = picking ? "follow" : asked ?? (follow ? "follow" : rule && isRuleKind(rule.kind) ? rule.kind : "none");
 	const note = ruleNote(rule, keys, element.duration);
-	const curve = rule && !asked && shown.type === "number" ? valueCurveOf({ animations, propertyPath: path, value: Number(target?.getBaseValue() ?? 0), limits: target?.limits, duration: element.duration }) : null;
+	const moves = rule || (follow && (keys.length > 1 || getRule({ animations, propertyPath: path })));
+	const curve = moves && !asked && shown.type === "number" ? valueCurveOf({ animations, propertyPath: path, value: Number(target?.getBaseValue() ?? 0), limits: target?.limits, duration: element.duration }) : null;
 
 	// A movement just chosen has settings the panel did not have: they come into view with it.
 	const grownFor = useRef(chosen);
@@ -125,26 +137,47 @@ function OpenPanel({ of, name, shown, suffix }: { of: RuleOf; name: string; show
 		panel.current?.scrollIntoView?.({ block: "nearest" });
 	}, [chosen]);
 
+	// The list of clips goes once one is picked, and the focus with it: it goes on at the movement that is on.
+	const wasPicking = useRef(picking);
+	useEffect(() => {
+		if (wasPicking.current && !picking && document.activeElement === document.body) panel.current?.querySelector<HTMLElement>("[data-state=on]")?.focus({ preventScroll: true });
+		wasPicking.current = picking;
+	}, [picking]);
+
 	const other = otherDirection(of);
 
-	const save = (next: ElementAnimations | undefined) => editor.timeline.updateElements({ updates: [{ trackId, elementId: element.id, patch: { animations: next } }] });
+	const saveClip = (next: TimelineElement) => editor.timeline.updateElements({ updates: [{ trackId, elementId: element.id, patch: patchOf(element, next) }] });
+	const save = (next: ElementAnimations | undefined) => saveClip({ ...element, animations: next });
 	const start = startOf(of, frameHeight);
+	const released = () => letGo({ tracks: editor.scenes.getActiveScene().tracks, of, time: editor.playback.getCurrentTime() });
+	const pick = () => {
+		if (shown.type !== "number") return;
+		startFollowPick(editor, { ...of, name, shown: shownNumberParam(shown), suffix: unit }, { key, phone, done: setReplaced });
+		if (phone) setSaid(t("follow.pickHintPhone"));
+	};
 
-	const choose = (kind: RuleKind | "none") => {
+	const choose = (kind: RuleKind | "none" | "follow") => {
 		setAsked(null);
+		if (picking) stopClipPick();
+		if (kind === "follow") {
+			if (!follow) pick();
+			return;
+		}
 		if (kind === "none") {
-			if (!rule) return;
-			save(withChosen(of, undefined));
+			if (!rule && !follow) return;
+			saveClip(follow ? released() : { ...element, animations: withChosen(of, undefined) });
 			setSaid(t("rules.nowOff", { property: name }));
 			return;
 		}
 		if (kind === rule?.kind) return;
 		const next = firstRule(kind, { amount: start, elsewhere: endsElsewhere(animations, path), before: rule });
-		if (refusalOf(element, path, next) === "keys" && keys.length === 0) {
+		// What it got from the clip it followed stays, as its own, unless that stands still.
+		const own = follow && keys.length < 2 ? released() : element;
+		if (refusalOf(own, path, next) === "keys" && keysOf(own.animations, path).length === 0) {
 			setAsked(kind);
 			return;
 		}
-		save(withChosen(of, next));
+		saveClip({ ...own, animations: withChosen({ element: own, paths }, next) });
 		setSaid(t("rules.nowOn", { property: name, rule: t(`rules.${kind}`) }));
 	};
 	/** A setting of the rule, as it is dragged or typed; committed as one Undo step. */
@@ -162,16 +195,17 @@ function OpenPanel({ of, name, shown, suffix }: { of: RuleOf; name: string; show
 	const addKeyframe = () => {
 		if (!asked) return;
 		const time = getLocalTime();
+		const own = follow ? released() : element;
 		const next = paths.reduce<ElementAnimations | undefined>((result, propertyPath) => {
-			const of = resolveAnimationTarget({ element, path: propertyPath });
+			const of = resolveAnimationTarget({ element: own, path: propertyPath });
 			const base = of?.getBaseValue();
 			if (!of || base === null || base === undefined) return result;
-			const value = resolveAnimationPathValueAtTime({ animations: atRest(animations), propertyPath, localTime: time, fallbackValue: base });
+			const value = resolveAnimationPathValueAtTime({ animations: atRest(own.animations), propertyPath, localTime: time, fallbackValue: base });
 			const keyed = upsertPathKeyframe({ animations: result, propertyPath, time, value, channelLayout: of.channelLayout, coerceValue: of.coerceValue });
 			return setRule({ animations: keyed, propertyPath, rule: firstRule(asked, { amount: start }) });
-		}, animations);
+		}, own.animations);
 		setAsked(null);
-		save(next);
+		saveClip({ ...own, animations: next });
 		setSaid(t("rules.waiting"));
 	};
 	const toKeyframes = () => {
@@ -180,11 +214,14 @@ function OpenPanel({ of, name, shown, suffix }: { of: RuleOf; name: string; show
 		setSaid(t("rules.nowKeyframes", { property: name, count: keysOf(next, path).length }));
 	};
 	const close = () => {
+		if (picking) stopClipPick();
 		toggle(key);
 		document.querySelector<HTMLElement>(`[aria-controls="${CSS.escape(panelId(key))}"]`)?.focus();
 	};
 
 	const title = t("rules.button", { property: name });
+	const unit = suffix ?? (shown.type === "number" && shown.unit === "percent" ? "%" : undefined);
+	const movement = curve && shown.type === "number" ? <MovementView curve={curve} element={element} path={path} shown={shownNumberParam(shown)} suffix={unit} /> : null;
 	const field = (param: NumberParamDefinition, value: number, unit: string | undefined, setting: string) => (
 		<PropertyParamField key={param.key} param={param} value={value} suffix={unit} onPreview={(next) => change({ [setting]: Number(next) })} onCommit={commit} />
 	);
@@ -199,8 +236,8 @@ function OpenPanel({ of, name, shown, suffix }: { of: RuleOf; name: string; show
 			data-control-keys="escape"
 			className="bg-accent/40 flex flex-col gap-3 rounded-md border p-3"
 			onKeyDown={(event) => {
-				// In a field, the first Escape leaves the field.
-				if (event.key !== "Escape" || event.target instanceof HTMLInputElement) return;
+				// In a field, the first Escape leaves the field; in an open menu it closes the menu.
+				if (event.key !== "Escape" || event.target instanceof HTMLInputElement || !event.currentTarget.contains(event.target as Node)) return;
 				event.stopPropagation();
 				close();
 			}}
@@ -215,7 +252,7 @@ function OpenPanel({ of, name, shown, suffix }: { of: RuleOf; name: string; show
 				type="single"
 				value={chosen}
 				// Pressing the one that is on again keeps it.
-				onValueChange={(value) => { if (value) choose(value as RuleKind | "none"); }}
+				onValueChange={(value) => { if (value) choose(value as RuleKind | "none" | "follow"); }}
 				aria-label={title}
 				className="grid grid-cols-3 gap-1.5"
 			>
@@ -232,7 +269,8 @@ function OpenPanel({ of, name, shown, suffix }: { of: RuleOf; name: string; show
 			</ToggleGroup>
 			{isColor && <p className="text-muted-foreground text-xs">{t("rules.colorOnlyLoops")}</p>}
 			{chosen !== "none" && <p className="text-muted-foreground text-xs text-pretty">{t(`rules.${chosen}Hint`)}</p>}
-			{asked && (
+			{picking && shown.type === "number" && <FollowTargets of={{ ...of, name, shown }} hint={t(picking)} onPick={pickClip} />}
+			{asked && !picking && (
 				<>
 					<p className="text-xs text-pretty">{t("rules.noMovement", { rule: t(`rules.${asked}`), property: name })}</p>
 					<div className="flex flex-wrap gap-1.5">
@@ -241,10 +279,20 @@ function OpenPanel({ of, name, shown, suffix }: { of: RuleOf; name: string; show
 					</div>
 				</>
 			)}
-			{curve && shown.type === "number" && <MovementView curve={curve} element={element} path={path} shown={shownNumberParam(shown)} suffix={suffix ?? (shown.unit === "percent" ? "%" : undefined)} />}
-			{rule && !asked && (
+			{follow && !picking && !asked && shown.type === "number" && (
+				<FollowSettings
+					of={{ ...of, name, shown: shownNumberParam(shown), suffix: unit }}
+					curve={movement}
+					replaced={replaced}
+					onAnotherClip={pick}
+					onReplaced={setReplaced}
+					onSaid={setSaid}
+				/>
+			)}
+			{rule && !asked && !picking && movement}
+			{rule && !asked && !picking && (
 				<>
-					{shown.type === "number" && standsAlone(rule) && field(amountParam({ shown: shownNumberParam(shown), start }), rule.amount, amountSuffix(path, suffix ?? (shown.unit === "percent" ? "%" : undefined)), "amount")}
+					{shown.type === "number" && standsAlone(rule) && field(amountParam({ shown: shownNumberParam(shown), start }), rule.amount, amountSuffix(path, unit), "amount")}
 					{rule.kind === "sway" && field(SECONDS, rule.seconds, seconds, "seconds")}
 					{rule.kind === "wiggle" && field(PER_SECOND, rule.perSecond, undefined, "perSecond")}
 					{rule.kind === "wiggle" && <Button variant="outline" size="sm" className="self-start text-xs" onClick={() => changeNow({ seed: anySeed() })}>{t("rules.again")}</Button>}
@@ -275,6 +323,7 @@ function OpenPanel({ of, name, shown, suffix }: { of: RuleOf; name: string; show
 					)}
 				</>
 			)}
+			<FollowersLine id={element.id} paths={paths} />
 			<span role="status" className="sr-only">{said}</span>
 		</div>
 	);

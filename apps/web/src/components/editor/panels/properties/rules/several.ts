@@ -1,5 +1,6 @@
 // *Moves by itself* for several selected clips: the properties all of them have, what they do together, and the
 // change each clip gets. Every function gives the updates of one edit, so a change is one Undo step.
+import { getFollow } from "@/animation/rule-edits";
 import type { ElementAnimations, PropertyRule } from "@/animation/types";
 import { getGraphicDefinition } from "@/graphics";
 import type { StaticMessageKey } from "@/i18n/translate";
@@ -10,6 +11,7 @@ import type { ElementUpdate } from "@/timeline/update-pipeline";
 import { isVisible } from "../components/element-params-tab";
 import { shownNumberParam } from "../components/property-param-field";
 import { scaleInPercent } from "../components/scale-fields";
+import { moreParams } from "../scene3d-settings";
 import { partWith } from "./open-rules";
 import {
 	anySeed, endsElsewhere, firstRule, isRuleKind, otherDirection, refusalOf, type RuledProperty, type RuleKind, ruleIn, startOf, withChosen, withOther, withSettings,
@@ -30,20 +32,20 @@ const [SCALE_X, SCALE_Y] = ["transform.scaleX", "transform.scaleY"];
 /** The one a person most often wants, when no clip moves by itself yet. */
 const USUAL = "transform.positionY";
 
-/** The settings of the clip itself, and those of its shape. */
-const settingsOf = (element: TimelineElement): { path: string; param: ParamDefinition }[] => {
+/** The settings of the clip itself with those it has `more`, and those of its shape. */
+const settingsOf = (element: TimelineElement, more: readonly ParamDefinition[]): { path: string; param: ParamDefinition }[] => {
 	const of = (params: readonly ParamDefinition[], prefix = "") => {
 		const values = { ...buildDefaultParamValues(params), ...element.params };
 		return params.filter((param) => isVisible({ param, values })).map((param) => ({ path: `${prefix}${param.key}`, param }));
 	};
-	return [...of(getElementParams({ element })), ...(element.type === "graphic" ? of(getGraphicDefinition({ definitionId: element.definitionId }).params, "params.") : [])];
+	return [...of([...getElementParams({ element }), ...more]), ...(element.type === "graphic" ? of(getGraphicDefinition({ definitionId: element.definitionId }).params, "params.") : [])];
 };
 
-/** The properties all these clips have, those of the place first. `partsOf`: the tabs a clip has in Properties. */
-export function sharedProperties(clips: readonly Clip[], partsOf: (element: TimelineElement) => ReadonlySet<string>): SharedProperty[] {
+/** The properties all these clips have, those of the place first. `partsOf`: the tabs a clip has in Properties. `in3dScene`: they stand in a 3D scene. */
+export function sharedProperties(clips: readonly Clip[], partsOf: (element: TimelineElement) => Pick<ReadonlySet<string>, "has">, in3dScene = false): SharedProperty[] {
 	const lists = clips.map(({ element }) => {
 		const parts = partsOf(element);
-		return new Map(settingsOf(element).flatMap(({ path, param }) => {
+		return new Map(settingsOf(element, moreParams(element, { in3dScene, isModel: parts.has("model3d") })).flatMap(({ path, param }) => {
 			const part = partWith(element, path);
 			return param.type === "number" && param.keyframable !== false && part && parts.has(part) ? [[path, { param, part }] as const] : [];
 		}));
@@ -81,9 +83,10 @@ export function severalRules(clips: readonly Clip[], property: SharedProperty): 
 	const own = clips.map((clip) => ({ of: on(clip, property), rule: ruleIn(on(clip, property)) }));
 	const rules = own.flatMap(({ rule }) => (rule ? [rule] : []));
 	const [first] = rules;
-	if (!first) return { kind: "none", rules, still: 0 };
+	const isFollower = clips.some(({ element: { animations } }) => property.paths.some((propertyPath) => getFollow({ animations, propertyPath })));
+	if (!first) return { kind: isFollower ? "mixed" : "none", rules, still: 0 };
 	const without = own.filter(({ rule }) => !rule);
-	const same = isRuleKind(first.kind) && rules.every(({ kind }) => kind === first.kind) && without.every(({ of }) => refusalOf(of.element, of.paths[0], first));
+	const same = !isFollower && isRuleKind(first.kind) && rules.every(({ kind }) => kind === first.kind) && without.every(({ of }) => refusalOf(of.element, of.paths[0], first));
 	return same ? { kind: first.kind as RuleKind, rules, still: without.length } : { kind: "mixed", rules, still: 0 };
 }
 

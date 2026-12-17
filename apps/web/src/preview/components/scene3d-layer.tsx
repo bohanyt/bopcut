@@ -20,7 +20,7 @@ import { GROUND_3D_ID, LIGHT_3D_ID } from "@/space3d/lights";
 import { cameraOf, lightOf, outlineOf, type SceneObject } from "@/space3d/scene-objects";
 import { along, eyeOf, lengthOf, minus, type Point, targetOf, type Vec } from "@/space3d/sight";
 import { CONTROLLER_ID, isController } from "@/attach/controller";
-import { useAttachPick } from "@/attach/pick";
+import { useClipPick } from "@/attach/pick";
 import { markedControllers } from "@/attach/targets";
 import { lockedRefs } from "@/timeline/lock";
 import { SCENE_CLIP_ICONS } from "@/timeline/components/scene3d-tools";
@@ -198,7 +198,8 @@ function Handles({ scene, view, room, sizes, drag, onFrame }: { scene: OpenScene
 	const isHere = (eye: Vec) => lengthOf(minus(eye, eyeOf(sight))) < lengthOf(minus(eyeOf(sight), targetOf(sight.camera))) * 0.05;
 	const canSee = (object: SceneObject) => hasPlace(object) && !(object.kind === "camera" && isHere(spotAt(object)));
 	// Seen through the camera the picture stays as it will be, but for what is being worked on.
-	const picking = useAttachPick((state) => state.waiting !== null);
+	const picking = useClipPick((state) => state.waiting !== null);
+	const pointed = useClipPick((state) => state.pointed);
 	const controllers = new Set(markedControllers({ tracks: scene.tracks, time, all: isFree || picking, selected: selectedRefs.map(({ elementId }) => elementId) }).map(({ elementId }) => elementId));
 	const iconOf = (object: SceneObject) => (isController(object.element) ? CONTROLLER_ID : object.kind in ICONS ? ICONS[object.kind as keyof typeof ICONS] : null);
 	const marked = objects.filter((object) => (isController(object.element) ? controllers.has(object.elementId) : object.kind in ICONS && canSee(object) && (isFree || isSelected(object))));
@@ -229,7 +230,8 @@ function Handles({ scene, view, room, sizes, drag, onFrame }: { scene: OpenScene
 			<svg className="pointer-events-none absolute inset-0 size-full" focusable="false" aria-hidden>
 				{isFree && !isHere(eyeOf({ camera: scene.camera, canvas: sight.canvas })) && <CameraShape view={view} camera={scene.camera} selected={!!looking && isSelected(looking)} />}
 				{marked.map((object) => object.kind === "camera" && object !== looking && <CameraShape key={object.elementId} view={view} camera={cameraOf(object, time)} selected={isSelected(object)} />)}
-				{selected.map((object) => (
+				{/* The selected ones, and the one a click would pick while a clip is picked. */}
+				{objects.filter((object) => isSelected(object) || object.elementId === pointed).map((object) => (
 					object.corners.length > 0 ? <g key={object.elementId} data-outline={object.elementId}><Line ends={closed(outline(object))} width={1.25} /></g>
 						: object.kind === "light" ? <LightShape key={object.elementId} view={view} object={object} time={time} aim={aimOf(object, time)} />
 							: object.kind === "ground" ? <GroundShape key={object.elementId} view={view} object={object} /> : null

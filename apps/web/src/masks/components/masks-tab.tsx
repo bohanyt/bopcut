@@ -75,7 +75,7 @@ import {
 	SectionHeader,
 	SectionTitle,
 } from "@/components/section";
-import { KeyframeToggle } from "@/components/editor/panels/properties/components/keyframe-toggle";
+import { PropertyKeyframeToggle } from "@/components/editor/panels/properties/rules/follow-controls";
 import { RuleButton, type RuleOf, RulePanel } from "@/components/editor/panels/properties/rules/rule-controls";
 import { useElementPlayhead } from "@/components/editor/panels/properties/hooks/use-element-playhead";
 import { useKeyframedParamProperty } from "@/components/editor/panels/properties/hooks/use-keyframed-param-property";
@@ -602,15 +602,16 @@ function useMaskSetting({ shown, paramKey, label }: { shown: ShownMask; paramKey
 			masks: (element.masks ?? []).map((entry) => (entry.id === mask.id ? withPreviewedMaskParam({ mask: entry, key: paramKey, value }) : entry)),
 		}),
 	});
+	const of: RuleOf = { element, trackId, paths: [buildMaskParamPath({ maskId: mask.id, paramKey })] };
 	const toggle = (
-		<KeyframeToggle
+		<PropertyKeyframeToggle
+			of={of}
 			isActive={keyed.isKeyframedAtTime}
 			isDisabled={!playhead.isPlayheadWithinElementRange}
 			title={t("properties.toggleKeyframe", { property: name.toLocaleLowerCase(locale) })}
 			onToggle={keyed.toggleKeyframe}
 		/>
 	);
-	const of: RuleOf = { element, trackId, paths: [buildMaskParamPath({ maskId: mask.id, paramKey })] };
 	const buttons = <>{toggle}<RuleButton of={of} name={name} param={param} /></>;
 	return { param, name, value, buttons, panel: <RulePanel of={of} name={name} shown={param} />, onPreview: keyed.onPreview, onCommit: keyed.onCommit };
 }
