@@ -2,6 +2,7 @@ import { getBrowserTranslator } from "@/i18n/browser";
 import { completeProjectSettings } from "@/project/settings-defaults";
 import type { ProjectMode, TProject, TProjectMetadata } from "@/project/types";
 import { getProjectDurationFromScenes } from "@/timeline/scenes";
+import type { TScene } from "@/timeline/types";
 import type { MediaAsset, MediaLoadFailure } from "@/media/types";
 import { isRemoteMediaFile, openSavedMedia, RemoteMediaFile, wholeMediaFile, type MediaFile } from "@/media/media-file";
 import { scenesFromStored, scenesToStored } from "@/sync/stored-scenes";
@@ -333,12 +334,21 @@ class StorageService {
 	 * puts back media the version uses that were removed less than a day ago.
 	 */
 	async loadProjectVersion({ projectId, versionId }: { projectId: string; versionId: string }): Promise<Pick<TProject, "scenes" | "settings" | "currentSceneId">> {
-		let stored = await this.projectsAdapter.openVersion(projectId, versionId);
-		const version = readProjectVersion(stored.version);
-		if (version < CURRENT_PROJECT_VERSION) stored = await migrateProject({ ...stored, version }, projectId, version);
+		const stored = await this.inThisFormat(projectId, await this.projectsAdapter.openVersion(projectId, versionId));
 		// Media put back on the server are in its list again.
 		this.forgetMediaManifest({ projectId });
 		return { scenes: scenesFromStored(stored.scenes), settings: completeProjectSettings(stored.settings), currentSceneId: stored.currentSceneId || "" };
+	}
+
+	private async inThisFormat(projectId: string, stored: SerializedProject): Promise<SerializedProject> {
+		const version = readProjectVersion(stored.version);
+		return version < CURRENT_PROJECT_VERSION ? migrateProject({ ...stored, version }, projectId, version) : stored;
+	}
+
+	/** The timelines from before the draft that staged this note's edit for review, and the draft's changes (agent/staged-draft.ts). */
+	async loadStagedDraft({ projectId, noteId }: { projectId: string; noteId: string }): Promise<{ scenes: TScene[]; changes: string } | null> {
+		const kept = await this.projectsAdapter.stagedDraft(projectId, noteId);
+		return kept && { scenes: scenesFromStored((await this.inThisFormat(projectId, kept.project)).scenes), changes: kept.changes };
 	}
 
 	async loadAllProjects(): Promise<TProject[]> {

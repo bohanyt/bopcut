@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { atomicWrite } from "@/services/storage/server/files";
+import { isVersionId, keepStagedDraft } from "@/services/storage/server/versions";
 
 /** Test seams: run between the steps, to simulate an agent writing a new draft at that moment. */
 export type ConsumeHooks = { beforeClaim?: () => Promise<void>; afterClaim?: () => Promise<void> };
@@ -48,6 +49,18 @@ export async function consumeAppliedDraft(workspace: string, rev: unknown, hooks
 	}
 	await putBack(claim, file, dir);
 	return null;
+}
+
+/**
+ * Keeps what Reject needs of a draft that staged edits for review (`staged`, as the editor sent it with the
+ * result) with the project. When it cannot be kept the draft is applied all the same: a rejected edit of it then
+ * waits for the agent.
+ */
+export async function keepStagedChanges({ projectId, versionBefore }: Record<string, unknown>, staged: unknown): Promise<void> {
+	const { notes, changes } = (staged ?? {}) as { notes?: unknown; changes?: unknown };
+	if (typeof projectId !== "string" || !/^[\w-]{1,128}$/.test(projectId) || typeof versionBefore !== "string" || !isVersionId(versionBefore)) return;
+	if (!Array.isArray(notes) || !notes.every((id) => typeof id === "string") || typeof changes !== "string") return;
+	await keepStagedDraft(projectId, versionBefore, { notes, changes }).catch((error) => console.error(`Could not keep a draft's changes (${projectId}):`, error));
 }
 
 /** Where a draft's own result is kept, relative to the workspace (`draft-result.json` holds the latest one). */

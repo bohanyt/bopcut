@@ -15,6 +15,9 @@ const { useAppliedDraft, showAppliedDraft } = await import("./applied-draft");
 const { computeAgentDraft } = await import("./draft");
 const { AgentDraftCommand } = await import("./draft-command");
 const { cutsIn } = await import("./draft-cuts");
+const { stagedDraft } = await import("./staged-draft");
+const { storageService } = await import("@/services/storage/service");
+const { scenesFromStored, scenesToStored } = await import("@/sync/stored-scenes");
 
 const dom = new Window({ url: "http://localhost:3000/" });
 const globals = {
@@ -51,6 +54,18 @@ const T = (seconds: number) => seconds * TICKS_PER_SECOND;
 const text = (id: string, start: number, duration: number) => ({
 	id, agentId: id, type: "text", name: id, startTime: T(start), duration: T(duration), trimStart: 0, trimEnd: 0, params: { content: id, color: "#ffffff" },
 }) as unknown as TimelineElement;
+
+const saved = (scenes: TScene[]) => scenesFromStored(JSON.parse(JSON.stringify(scenesToStored(scenes))));
+/** The page loaded again: the timeline as it was saved, and no draft known in this tab. Answers what the server kept of the draft. */
+function reload(editor: ReturnType<typeof EditorCore.getInstance>) {
+	const draft = useAppliedDraft.getState().session[0], kept = { scenes: saved(draft.before), changes: stagedDraft(draft)!.changes };
+	useAppliedDraft.setState({ draft: null, session: [] });
+	editor.command.clear();
+	editor.scenes.setScenes({ scenes: saved(editor.scenes.getScenes()), activeSceneId: "main" });
+	const load = spyOn(storageService, "loadStagedDraft").mockResolvedValue(kept);
+	spies.push(load);
+	return { load, kept };
+}
 
 /** An editor with three captions after this draft was applied to them, and the notes list open. */
 async function afterDraft(ops: object[]) {
@@ -108,9 +123,9 @@ test("where it cannot, the note waits for the agent, and says why", async () => 
 	expect(note()).toMatchObject({ review: "rejected", resolved: false });
 	expect(said.pop()).toBe("Rejected, not undone yet | Other edits of the same draft depend on it. Send your notes to your AI and it undoes the edit.");
 	expect(dom.document.querySelector("[data-review-keep-after-all]")).not.toBeNull();
-	// The page was loaded again since: the draft is not known any more.
+	// The draft is not known any more, in this tab or on the server.
 	await act(async () => { editor.command.undo(); });
-	useAppliedDraft.setState({ draft: null, session: [] });
+	await act(async () => { reload(editor).load.mockResolvedValue(null); });
 	await click("[data-review-reject]");
 	expect(clips()).toEqual(made);
 	expect(said.pop()).toStartWith("Rejected, not undone yet | The editor no longer has what this edit changed.");
@@ -121,4 +136,48 @@ test("all that a draft did goes back when it did one thing", async () => {
 	expect(clips()).toEqual(["a 0-4", "b 4-7"]);
 	await click("[data-review-reject]");
 	expect(clips()).toEqual(["a 0-4", "b 4-8", "c 8-10"]);
+});
+
+test("after a reload, the draft the server kept takes the edit back just the same", async () => {
+	const editor = await afterDraft([RED, CUT, SURE]);
+	await act(async () => { reload(editor); });
+	await click("[data-review-reject]");
+	expect(clips()).toEqual(["a 0-4", "b 4-8", "c 8-10 red"]);
+	expect(note()).toMatchObject({ review: "rejected", resolved: true });
+	expect(said).toEqual(["Edit undone | Undo brings it back."]);
+	await act(async () => { editor.command.undo(); });
+	expect(clips()).toEqual(["a 0-3", "b 3-6", "c 6-8 red"]);
+});
+
+test("what the person does while the server is asked counts", async () => {
+	const editor = await afterDraft([CUT, SURE]);
+	let answer = () => {};
+	await act(async () => {
+		const { load, kept } = reload(editor);
+		load.mockImplementation(() => new Promise((resolve) => { answer = () => resolve(kept); }));
+	});
+	await click("[data-review-reject]");
+	await click("[data-review-reject]");
+	expect(storageService.loadStagedDraft).toHaveBeenCalledTimes(1);
+	await click("[data-review-keep]");
+	await act(async () => { answer(); });
+	expect(clips()).toEqual(["a 0-3", "b 3-6", "c 6-8"]);
+	expect(note()).toMatchObject({ review: "kept", resolved: true });
+	expect(said).toEqual([]);
+});
+
+test("an edit whose media the project no longer has waits for the agent", async () => {
+	const editor = await afterDraft([CUT, SURE]);
+	await act(async () => {
+		const { load, kept } = reload(editor);
+		// The cut took away a clip of a file that was removed from the project since.
+		const gone = { ...text("gone", 3.5, 0.5), type: "video", mediaId: "gone" } as unknown as TimelineElement;
+		const scenes = kept.scenes.map((scene) => ({ ...scene, tracks: { ...scene.tracks, main: { ...scene.tracks.main, elements: [gone] } } })) as TScene[];
+		const { scenes: after, results } = computeAgentDraft({ scenes, rootSceneId: "main", ops: [CUT, SURE] as never, mediaFor: () => undefined, canvas: { width: 1080, height: 1920 }, fps: { numerator: 30, denominator: 1 }, ripple: false });
+		load.mockResolvedValue({ scenes, changes: stagedDraft({ before: scenes, after, rootSceneId: "main", cuts: cutsIn(results), ripple: false, applied: 2 })!.changes });
+		editor.scenes.setScenes({ scenes: saved(after), activeSceneId: "main" });
+	});
+	await click("[data-review-reject]");
+	expect(clips()).toEqual(["a 0-3", "b 3-6", "c 6-8"]);
+	expect(said.pop()).toStartWith("Rejected, not undone yet | What it changed was edited after it.");
 });

@@ -554,7 +554,7 @@ function BookmarkPopoverContent({
 			{bookmark.replies?.map((reply) => <div key={reply.id} className="text-xs"><strong>{t("bookmark.author", { author: t(reply.author === "agent" ? "bookmark.agent" : "bookmark.user") })}</strong> {reply.text}</div>)}
 			{reviewLabel(bookmark) && <p className="text-xs font-medium" data-review={bookmark.review}>{t(reviewLabel(bookmark)!)}</p>}
 			{awaitingReview(bookmark)
-				? <ReviewAnswer bookmark={bookmark} onAnswer={(updates) => editor.scenes.updateBookmark({ time, bookmark, updates })} onReject={() => rejectEdit(editor, bookmark)} onPlay={() => auditionNote(editor, bookmark)} />
+				? <ReviewAnswer bookmark={bookmark} onAnswer={(updates) => editor.scenes.updateBookmark({ time, bookmark, updates })} onReject={() => void rejectEdit(editor, bookmark)} onPlay={() => auditionNote(editor, bookmark)} />
 				: awaitingUndo(bookmark)
 				? <KeepAfterAll bookmark={bookmark} onAnswer={(updates) => editor.scenes.updateBookmark({ time, bookmark, updates })} />
 				: bookmark.note && <Button type="button" variant="outline" size="sm" onClick={() => editor.scenes.updateBookmark({ time, bookmark, updates: resolvedToggle(bookmark) })}>{bookmark.resolved ? t("bookmark.reopen") : t("bookmark.resolve")}</Button>}

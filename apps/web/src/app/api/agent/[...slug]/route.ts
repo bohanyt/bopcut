@@ -15,7 +15,7 @@ import { handleImages } from "@/retrieval/commons";
 import { MUSIC_LIBRARY, handleMusic } from "@/sounds/music-server";
 import { handleDuck } from "@/sounds/duck-server";
 import { MAX_SELECTION_BYTES, parseSelectionPayload } from "@/agent/selection-payload";
-import { consumeAppliedDraft, recordDraftResult } from "@/agent/draft-store";
+import { consumeAppliedDraft, keepStagedChanges, recordDraftResult } from "@/agent/draft-store";
 import { type HandOver, handleEditing, handleWake, isPersonsTabOpen } from "@/agent/wake-server";
 import { HAND_OVER_WAIT_MS, handOverToTab } from "@/agent/hidden-editor";
 import { isForeignOrigin, refusedResponse } from "@/agent/origin";
@@ -269,9 +269,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 	if (slug[0] === "import" && slug.length === 2) return importReportResponse(req, slug[1]);
 	if (slug[0] === "accounts" && slug.length <= 2) return handleAccounts(req, slug[1], FILES_ROOT);
 	if (slug[0] === "applied") {
-		const result = await jsonBody(req);
-		if (result === TOO_LARGE) return tooLargeResponse();
-		if (!isObject(result)) return Response.json({ error: "Invalid result" }, { status: 400 });
+		const body = await jsonBody(req);
+		if (body === TOO_LARGE) return tooLargeResponse();
+		if (!isObject(body)) return Response.json({ error: "Invalid result" }, { status: 400 });
+		// What Reject needs of a draft that staged edits for review is kept with the project, not in the result the agent reads.
+		const { staged, ...result } = body;
+		await keepStagedChanges(result, staged);
 		// A result that arrives late (posted again after a server restart, or from a project closed while its
 		// draft finished) does not replace the one of a later draft; it is kept under its rev.
 		await recordDraftResult(WORKSPACE, result);

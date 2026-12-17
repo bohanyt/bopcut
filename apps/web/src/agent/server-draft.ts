@@ -15,7 +15,7 @@ import { liveSyncEnabled, postOps, syncScenesAt, syncSnapshot } from "@/sync/op-
 import type { TScene } from "@/timeline";
 import { getRootScene, resolveMatch } from "./scene-graph";
 import { atomicWrite, statFile, storedMediaFile } from "@/services/storage/server/files";
-import { deleteVersion, keepVersionQuietly } from "@/services/storage/server/versions";
+import { deleteVersion, keepStagedDraft, keepVersionQuietly } from "@/services/storage/server/versions";
 import { canFollowFace, type FollowPlan } from "@/reframe/follow-trace";
 import { ffmpegGrayFrames } from "@/reframe/read-frames-server";
 import { followForDraft } from "./face-follow-prep";
@@ -34,11 +34,13 @@ import { ffmpegSceneSignal } from "@/timeline/scene-cut-frames-server";
 import { type BannedMedia, bannedMediaOf } from "./asset-facts-server";
 import { compoundContentElements, walkAgentElements } from "./compound-content";
 import { computeAgentDraft, type DraftOp } from "./draft";
+import { cutsIn } from "./draft-cuts";
 import { consumeAppliedDraft, recordDraftResult } from "./draft-store";
 import type { AgentElement, LoadedMedia } from "./elements";
 import { nextSnapshotTime } from "./history";
 import { fileInside } from "./inside";
 import { snapshotNotes } from "./notes";
+import { stagedDraft } from "./staged-draft";
 import { buildSceneSnapshot } from "./snapshot";
 import { fieldsMapOf } from "./stale";
 import { readReviewableProject } from "./transcript-view-server";
@@ -309,6 +311,9 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 		if (kept?.made) await deleteVersion(projectId, kept.version.id).catch((error) => console.error(`Could not delete the version kept for a draft (${projectId}):`, error));
 		return finish({ ok: false, applied: false, error: "the timeline changed while the draft applied; nothing was applied (re-read the snapshot and resend)", stale: true, results: outcome.results });
 	}
+	// What Reject needs of a draft that staged edits for review. With a change refused, what it did is not known as a whole.
+	const staged = kept && !posted.refused.length ? stagedDraft({ before, after: outcome.scenes, rootSceneId: scene.id, cuts: cutsIn(outcome.results), ripple: false, applied: outcome.results.filter((result) => result?.ok).length }) : undefined;
+	if (kept && staged) await keepStagedDraft(projectId, kept.version.id, staged).catch((error) => console.error(`Could not keep a draft's changes (${projectId}):`, error));
 	await writeServerSnapshot(workspace, projectId, signal);
 	return finish({
 		ok: true, applied: true, saved: true, savedAt: new Date().toISOString(), seq: posted.seq, ...(kept && { versionBefore: kept.version.id }), ...(!change.length && { timelineChanged: false }),
