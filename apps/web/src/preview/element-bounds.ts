@@ -11,9 +11,11 @@ import { CONTROLLER_PART, isController } from "@/attach/controller";
 import { carryTransform, elementsById, followOf } from "@/attach/follow";
 import { resolveTransformAtTime } from "@/rendering/animation-values";
 import { buildTransformFromParams, type Transform } from "@/rendering";
+import { shownMediaSize } from "@/media/picture-box";
 import { readPlace3d } from "@/space3d/place";
 import { place3dAt } from "@/space3d/place-at-time";
 import { isSceneClip } from "@/space3d/scene-roles";
+import { isEmptyPicture } from "@/timeline/element-media";
 import { partsHiddenWithTheirClip } from "@/timeline/transition-link";
 
 function sharedTextContext() {
@@ -109,7 +111,7 @@ export function getElementBounds({
 }: {
 	element: TimelineElement;
 	canvasSize: { width: number; height: number };
-	mediaAsset?: Pick<MediaAsset, "width" | "height"> | null;
+	mediaAsset?: (Pick<MediaAsset, "width" | "height"> & { file?: { name: string } }) | null;
 	localTime: number;
 	includeCompound?: boolean;
 	textContext?: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
@@ -119,7 +121,7 @@ export function getElementBounds({
 	space?: boolean;
 }): ElementBounds | null {
 	if (element.type === "audio" || element.type === "effect") return null;
-	if ("hidden" in element && element.hidden) return null;
+	if (("hidden" in element && element.hidden) || isEmptyPicture(element)) return null;
 	// The camera, the lights and the ground of a 3D scene draw nothing where they are: a click goes to what is under them.
 	if (isSceneClip(element)) return null;
 
@@ -130,8 +132,9 @@ export function getElementBounds({
 		return getVisualElementBounds({ canvasWidth, canvasHeight, sourceWidth: canvasWidth, sourceHeight: canvasHeight, transform });
 	}
 	if (element.type === "video" || element.type === "image") {
-		const sourceWidth = mediaAsset?.width ?? canvasWidth;
-		const sourceHeight = mediaAsset?.height ?? canvasHeight;
+		const shown = shownMediaSize(element, mediaAsset);
+		const sourceWidth = shown?.width ?? mediaAsset?.width ?? canvasWidth;
+		const sourceHeight = shown?.height ?? mediaAsset?.height ?? canvasHeight;
 		return getVisualElementBounds({
 			canvasWidth,
 			canvasHeight,

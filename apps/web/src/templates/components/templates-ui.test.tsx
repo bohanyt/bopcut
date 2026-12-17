@@ -358,10 +358,10 @@ test("changed and saved over the one it came from, it keeps its id; Reset then b
 	await act(async () => saveAs(editor, refs, "My strip", "my-strip"));
 	expect([[...server.keys()], JSON.stringify(server.get("my-strip")).includes("Rani")]).toEqual([["my-strip"], true]);
 	const { resetTemplate } = await import("../reset");
-	expect(JSON.stringify((await resetTemplate(content(), "en"))!.tracks)).toContain("Rani");
+	expect(JSON.stringify((await resetTemplate({ editor, scene: content(), locale: "en" }))!.scene.tracks)).toContain("Rani");
 	expect(title()).toBe("Rani");
 	server.clear();
-	await expect(resetTemplate(content(), "en")).rejects.toThrow("none");
+	await expect(resetTemplate({ editor, scene: content(), locale: "en" })).rejects.toThrow("none");
 	expect(freeName([headOf("a", checkTemplateFile({ ...(await fileWith("Opener")) })), headOf("b", await fileWith("opener 2"))], " Opener ")).toBe("Opener 3");
 });
 const fileWith = async (name: string): Promise<TemplateFile> => {

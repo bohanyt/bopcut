@@ -12,7 +12,7 @@ import { recordHumanTrackEdit } from "@/timeline/human-fields";
 import { clipList, mapTracks } from "./tracks";
 import type { TemplateField, TemplateTarget } from "./types";
 
-export type TemplateFieldKind = "text" | "color" | "number" | "choice" | "switch" | "font";
+export type TemplateFieldKind = "text" | "color" | "number" | "choice" | "switch" | "font" | "picture";
 
 export type TemplateFieldState = {
 	field: TemplateField;
@@ -26,11 +26,14 @@ export type TemplateFieldState = {
 };
 
 const KINDS: Partial<Record<ParamDefinition["type"], TemplateFieldKind>> = {
-	text: "text", color: "color", number: "number", select: "choice", boolean: "switch", font: "font",
+	text: "text", color: "color", number: "number", select: "choice", boolean: "switch", font: "font", picture: "picture",
 };
 
 /** A part that can be left out: on shows it. */
 const SHOWN: ElementParamDefinition = { key: "hidden", labelKey: "template.shown", type: "boolean", default: true, keyframable: false };
+
+/** The picture of a clip. Without one the clip is hidden: an empty field shows nothing, also in an older bopcut. */
+const PICTURE: ElementParamDefinition = { key: "mediaId", labelKey: "template.picture", type: "picture", default: "", keyframable: false };
 
 type Property = { param: ParamDefinition; path: string | null; read: (element: TimelineElement) => ParamValue | null; write: (element: TimelineElement, value: ParamValue) => TimelineElement };
 
@@ -40,6 +43,17 @@ function propertyOf(element: TimelineElement, key: string): Property | null {
 			param: SHOWN, path: null,
 			read: (clip) => !(clip as { hidden?: boolean }).hidden,
 			write: (clip, shown) => ({ ...clip, hidden: !shown }) as TimelineElement,
+		} : null;
+	}
+	if (key === "mediaId") {
+		return element.type === "image" ? {
+			param: PICTURE, path: null,
+			read: (clip) => (clip.type === "image" ? clip.mediaId : null),
+			write: (clip, picture) => {
+				if (clip.type !== "image") return clip;
+				const hidden = picture === "" || (clip.mediaId !== "" && clip.hidden);
+				return { ...clip, mediaId: String(picture), hidden };
+			},
 		} : null;
 	}
 	const param = getElementParam({ element, key });
@@ -64,7 +78,7 @@ export const fieldKindOf = ({ type }: ParamDefinition): TemplateFieldKind | unde
 /** Every property of a clip that a field could set, as it is now. */
 export function templateProperties(element: TimelineElement): { param: ParamDefinition; value: ParamValue | null; animated: boolean }[] {
 	const keys = [
-		"hidden", ...getElementParams({ element }).map(({ key }) => key),
+		"mediaId", "hidden", ...getElementParams({ element }).map(({ key }) => key),
 		...(element.type === "graphic" ? getGraphicDefinition({ definitionId: element.definitionId }).params.map(({ key }) => key) : []),
 	];
 	return [...new Set(keys)].flatMap((key) => {

@@ -6,6 +6,12 @@ type StoredClip = { mediaId?: unknown; params?: Settings; effects?: readonly { p
 
 const idOf = (holder: Settings): string | null => (typeof holder?.mediaId === "string" && holder.mediaId ? holder.mediaId : null);
 
+/** A picture clip that has no picture yet (a template's field that is left empty): it draws nothing, and no file of it is missing. */
+export const isEmptyPicture = (element: unknown): boolean => {
+	const { type, mediaId } = element as { type?: unknown; mediaId?: unknown };
+	return type === "image" && mediaId === "";
+};
+
 /** The LUTs an element's effects use, or the adjustment layer itself. */
 export function elementLutIds(element: unknown): string[] {
 	const { params, effects } = element as StoredClip;

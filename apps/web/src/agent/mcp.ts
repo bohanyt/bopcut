@@ -359,7 +359,7 @@ export const MCP_TOOLS = [
 	{
 		name: "list_templates", title: "List the ready-made designs",
 		description: "Designs to put in a video and fill in (names, titles, chapters, quotes, numbers, end cards), so titles need not be built by hand. The person's own come first (own: true): prefer those, they are the look they chose. Of the others keep to one family in a video: margin (calm), ticket (vlogs, lists) or slab (loud). " +
-			"Per design: id, about (when to use it), len (seconds), min (the shortest with its whole start and end) and fields: \"text 30: Name\" holds about 30 characters at full size. " +
+			"Per design: id, about (when to use it), len (seconds), min (the shortest with its whole start and end) and fields: \"text 30: Name\" holds about 30 characters at full size, \"picture: Logo\" takes a media id or {path, name}. " +
 			"Add one with submit_draft: {op: \"template\", template: id, agent_id, start, duration, fields: {title: \"…\"}}. Change it later with {op: \"set\", match, fields, duration}.",
 		inputSchema: { type: "object", properties: { group: { type: "string", enum: [...TEMPLATE_GROUPS], description: "Only this kind, or own: the person's own (default all)." } }, additionalProperties: false },
 		annotations: readOnly,

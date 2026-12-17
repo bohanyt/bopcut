@@ -5,6 +5,7 @@ import { buildDefaultMaskInstance, getMaskDefinition, registerDefaultMasks } fro
 import { maskKeyParams } from "@/masks/at-time";
 import { MASK_MODES, maskMode } from "@/masks/modes";
 import type { Mask, MaskMode, MaskType } from "@/masks/types";
+import { shownMediaSize } from "@/media/picture-box";
 import { getElementBounds } from "@/preview/element-bounds";
 import { MASKABLE_ELEMENT_TYPES, type TimelineElement } from "@/timeline";
 import { ZERO_MEDIA_TIME } from "@/wasm";
@@ -27,7 +28,7 @@ const MASK_TYPES: readonly MaskType[] = ["rectangle", "ellipse", "split", "cinem
  * text, a sticker, a compound clip) as it is drawn on the canvas.
  */
 export function maskedSize(element: TimelineElement, canvas: { width: number; height: number }, media?: { width?: number; height?: number }): { width: number; height: number } | undefined {
-	if (element.type === "video" || element.type === "image") return media?.width && media.height ? { width: media.width, height: media.height } : undefined;
+	if (element.type === "video" || element.type === "image") return shownMediaSize(element, media);
 	return getElementBounds({ element, canvasSize: canvas, localTime: ZERO_MEDIA_TIME, includeCompound: true }) ?? undefined;
 }
 

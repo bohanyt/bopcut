@@ -26,6 +26,7 @@ import { ffmpegPicture } from "@/effects/green-screen/picture-server";
 import { shotsForDraft, type ShotPlan } from "./split-shots-prep";
 import { lineUpsForDraft } from "./line-up-prep";
 import { ownTemplatesForDraft } from "./own-templates";
+import { namesPictureFile, templateMediaType } from "./picture-prep";
 import { readOwnTemplate } from "@/templates/template-files";
 import { recordingElements } from "./multicam-media";
 import { lineUpMedia } from "@/multicam/line-up-server";
@@ -61,12 +62,13 @@ function elementsOf(op: DraftOp): AgentElement[] {
 
 /**
  * Whether the server can apply these ops without a browser: only the ops above, and no element that
- * imports a file, loads an icon or a caption preset, or is a 3D model (those load in the editor).
+ * imports a file, loads an icon or a caption preset, or is a 3D model (those load in the editor). A template that
+ * brings pictures goes to the editor too (see applyDraftOnServer).
  */
 export function serverDraftable(ops: unknown): ops is DraftOp[] {
 	return Array.isArray(ops) && ops.length > 0 && ops.every((op) => {
 		if (!op || typeof op !== "object" || !SERVER_OPS.has(String((op as { op?: unknown }).op))) return false;
-		if (namesLutFile((op as { effects?: unknown }).effects)) return false;
+		if (namesLutFile((op as { effects?: unknown }).effects) || namesPictureFile(op as DraftOp)) return false;
 		return elementsOf(op as DraftOp).every((element) => element && typeof element === "object" && element.asset === undefined && !namesLutFile(element.effects) &&
 			element.icon === undefined && element.model3d === undefined && !(element.caption as { preset?: unknown } | undefined)?.preset);
 	});
@@ -130,6 +132,12 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 	const { rev, projectId, ops } = draft;
 	const stored = await syncSnapshot(projectId);
 	if (!stored) return null;
+	// Pictures are put in the project by the editor, which reads them first.
+	const templateOf = await ownTemplatesForDraft(ops, (id) => readOwnTemplate(id, workspace));
+	if (ops.some((op) => {
+		const own = op.op === "template" ? templateOf(op.template) : undefined;
+		return typeof own === "object" && own.file.pictures;
+	})) return null;
 	const { project, root, media } = await readReviewableProject(projectId, signal);
 	// The Mix the draft names, else the root timeline of the saved project.
 	const named = draft.sceneId === undefined ? null : getUserScenes({ scenes: stored.scenes }).find(({ id }) => id === draft.sceneId);
@@ -272,9 +280,13 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 			return asset?.width && asset.height ? { width: asset.width, height: asset.height } : undefined;
 		},
 		isModel: (id) => isModelFile({ name: assets.get(id)?.diskFile ?? "" }),
+		mediaType: (id) => {
+			const asset = assets.get(id);
+			return asset?.type ? templateMediaType({ type: asset.type, name: asset.diskFile ?? asset.name ?? "" }) : undefined;
+		},
 		// A freshly opened editor has ripple off: so does the server.
 		canvas, fps: project.settings.fps, ripple: false, followOf: (op) => follows.get(op), shotsOf: (op) => shots.get(op), lineUpOf: (op) => lineUps.get(op), hasSound,
-		templateOf: await ownTemplatesForDraft(ops, (id) => readOwnTemplate(id, workspace)),
+		templateOf,
 		wordsOf: (id) => parseSourceWords(assets.get(id)?.words) ?? undefined,
 		bannedOf: (id) => banned[id],
 	});

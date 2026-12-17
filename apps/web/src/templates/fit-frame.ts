@@ -8,6 +8,7 @@ import type { ElementAnimations } from "@/animation/types";
 import { isCanvasLocked } from "@/masks/canvas-lock";
 import type { Mask } from "@/masks/types";
 import type { ParamValues } from "@/params";
+import { readPictureBox } from "@/media/picture-box";
 import { isSceneClip } from "@/space3d/scene-roles";
 import { STICKER_INTRINSIC_SIZE_FALLBACK } from "@/stickers/intrinsic-size";
 import { FONT_SIZE_SCALE_REFERENCE } from "@/text/typography";
@@ -51,11 +52,17 @@ const numberOf = (params: ParamValues, key: string, fallback: number): number =>
 	return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 };
 
-/** How large a shape or a sticker is at its scale of 1: as large as fits in the frame. */
+/** A picture in a template has a box, which says its shape (templates/file). */
+const boxOf = ({ params }: TimelineElement) => {
+	const box = readPictureBox(params);
+	return box && { width: box.shape, height: 1 };
+};
+
+/** How large a shape, a sticker or a picture is at its scale of 1: as large as fits in the frame. */
 function drawnSize(element: TimelineElement, frame: Frame): Frame {
 	const source = element.type === "sticker"
 		? { width: element.intrinsicWidth ?? STICKER_INTRINSIC_SIZE_FALLBACK, height: element.intrinsicHeight ?? STICKER_INTRINSIC_SIZE_FALLBACK }
-		: element.type === "graphic" ? { width: 1, height: 1 } : frame;
+		: element.type === "graphic" ? { width: 1, height: 1 } : { width: frame.width, height: frame.height, ...(element.type === "image" && boxOf(element)) };
 	const contain = Math.min(frame.width / source.width, frame.height / source.height);
 	return { width: source.width * contain, height: source.height * contain };
 }
@@ -222,7 +229,7 @@ export function fitToFrame(scene: TScene, to: Frame): TScene {
 		const [x, y] = [fit.place(element, "x"), fit.place(element, "y")];
 		const fill = fit.fill(element);
 		// Its scale makes up for what it is drawn at in the new frame.
-		const own = element.type === "graphic" || element.type === "sticker" ? (scale * drawnSize(element, from).width) / drawnSize(element, to).width : 1;
+		const own = element.type === "graphic" || element.type === "sticker" || element.type === "image" ? (scale * drawnSize(element, from).width) / drawnSize(element, to).width : 1;
 		const maps = new Map<string, { map: (value: number) => number; by: number }>([
 			["transform.positionX", { map: x, by: scale }], ["transform.positionY", { map: y, by: scale }],
 		]);

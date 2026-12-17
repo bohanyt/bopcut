@@ -67,7 +67,7 @@ export async function writeReview({
 	for (const scene of scenes) {
 		for (const track of [...scene.tracks.overlay, scene.tracks.main, ...scene.tracks.audio]) for (const item of track.elements) {
 			item.params ??= {};
-			if ("mediaId" in item && !assets.some((asset) => asset.id === item.mediaId)) {
+			if ("mediaId" in item && item.mediaId && !assets.some((asset) => asset.id === item.mediaId)) {
 				assets.push({ id: item.mediaId, name: item.name, present: false });
 			}
 		}

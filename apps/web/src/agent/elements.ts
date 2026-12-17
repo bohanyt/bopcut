@@ -14,6 +14,7 @@ import { generateUUID } from "@/utils/id";
 import type { SfxFile, SfxSource } from "@/sounds/sfx-types";
 import type { MusicFile, MusicSource } from "@/sounds/music-types";
 import { buildAgentCaption, type AgentCaption } from "./captions";
+import { shownMediaSize } from "@/media/picture-box";
 import { type SourceWord } from "@/media/words";
 import { type AgentMask, agentMaskPath, buildAgentMasks, maskedSize } from "./masks";
 import { type AgentEffect, agentEffectPath, applyAgentEffects, checkAdjustmentLayer, checkNoEffectParams, layerSettings } from "./effects";
@@ -306,9 +307,10 @@ function buildAgentElementOnly({ e, media, trackId, sceneId, canvas, keyframes: 
 	if (retime) el.retime = retime;
 	// A video's own sound is off unless asked for: clips usually bring their sound as separate audio elements.
 	if (type === "video") el.isSourceAudioEnabled = e.sourceAudio === true;
-	if (!sound && e.size && media.width && media.height) {
-		const contain = Math.min(canvas.width / media.width, canvas.height / media.height);
-		const base = e.size[0] / (media.width * contain);
+	const picture = !sound && e.size ? shownMediaSize({ type, params: e.params ?? {} }, media) : undefined;
+	if (picture && e.size) {
+		const contain = Math.min(canvas.width / picture.width, canvas.height / picture.height);
+		const base = e.size[0] / (picture.width * contain);
 		el.params["transform.scaleX"] = base;
 		el.params["transform.scaleY"] = base;
 	}

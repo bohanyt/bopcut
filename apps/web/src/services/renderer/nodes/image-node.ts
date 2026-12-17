@@ -5,11 +5,14 @@ import {
 } from "./visual-node";
 import { fitSurfaceSize } from "../scale";
 import { onMediaUrlRevoked } from "@/media/url-release";
+import { boxedSize, type PictureBox } from "@/media/picture-box";
 
 export interface ImageNodeParams extends VisualNodeParams {
 	mediaId: string;
 	url: string;
 	maxSourceSize?: number;
+	/** The box it is shown in, when it has one. */
+	box?: PictureBox;
 }
 
 export interface CachedImageSource {
@@ -20,7 +23,7 @@ export interface CachedImageSource {
 	naturalHeight: number;
 }
 
-/** Decoded images by URL and size, least recently used first. */
+/** Decoded images by URL, size and box, least recently used first. */
 const imageSourceCache = new Map<string, Promise<CachedImageSource>>();
 /** The decoded size in bytes of each loaded entry (one still loading has none yet). */
 const imageSourceBytes = new Map<string, number>();
@@ -28,8 +31,10 @@ const imageSourceBytes = new Map<string, number>();
 const imageSourceUsed = new Map<string, number>();
 let cachedImageBytes = 0;
 let trimTimer: ReturnType<typeof setTimeout> | undefined;
-const cacheKeyOf = (url: string, maxSourceSize?: number) => `${url}::${maxSourceSize ?? "full"}`;
+const cacheKeyOf = (url: string, maxSourceSize?: number, box?: PictureBox) => `${url}::${maxSourceSize ?? "full"}${box ? `::${box.shape} ${box.fit}` : ""}`;
 const MIB = 1024 * 1024;
+/** The longest side of a drawn box, when its picture is no larger itself. */
+const LARGEST_BOX = 4096;
 /**
  * An image asked for this recently is in use (on screen, or in the frames an export is drawing) and is
  * never let go, so drawing more images than the budget holds does not decode them again every frame.
@@ -91,11 +96,13 @@ export const cachedImageSourceBytes = () => cachedImageBytes;
 export function loadImageSource({
 	url,
 	maxSourceSize,
+	box,
 }: {
 	url: string;
 	maxSourceSize?: number;
+	box?: PictureBox;
 }): Promise<CachedImageSource> {
-	const cacheKey = cacheKeyOf(url, maxSourceSize);
+	const cacheKey = cacheKeyOf(url, maxSourceSize, box);
 
 	const cached = imageSourceCache.get(cacheKey);
 	imageSourceUsed.set(cacheKey, performance.now());
@@ -115,15 +122,18 @@ export function loadImageSource({
 			image.src = url;
 		});
 
-		const naturalWidth = image.naturalWidth;
-		const naturalHeight = image.naturalHeight;
-		if (!naturalWidth || !naturalHeight) throw new Error("Image has no drawable dimensions");
-		const { width, height } = fitSurfaceSize(naturalWidth, naturalHeight, maxSourceSize ?? Infinity);
-		if (width !== naturalWidth || height !== naturalHeight) {
+		if (!image.naturalWidth || !image.naturalHeight) throw new Error("Image has no drawable dimensions");
+		// In a box, the box is what is drawn: the picture inside it, with nothing around it or with its edges off.
+		const { width: naturalWidth, height: naturalHeight } = boxedSize({ width: image.naturalWidth, height: image.naturalHeight }, box);
+		// A flat picture in a tall box would ask for a canvas many times its size.
+		const most = box ? Math.max(LARGEST_BOX, image.naturalWidth, image.naturalHeight) : Infinity;
+		const { width, height } = fitSurfaceSize(naturalWidth, naturalHeight, Math.min(most, maxSourceSize ?? Infinity));
+		if (box || width !== naturalWidth || height !== naturalHeight) {
 			const offscreen = new OffscreenCanvas(width, height);
 			const ctx = offscreen.getContext("2d");
 			if (!ctx) throw new Error("Failed to create a canvas for resizing the image");
-			ctx.drawImage(image, 0, 0, width, height);
+			const [wide, high] = [(image.naturalWidth * width) / naturalWidth, (image.naturalHeight * height) / naturalHeight];
+			ctx.drawImage(image, (width - wide) / 2, (height - high) / 2, wide, high);
 			return { source: offscreen, width, height, naturalWidth, naturalHeight };
 		}
 

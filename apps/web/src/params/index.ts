@@ -258,6 +258,14 @@ export interface LutParamDefinition<TKey extends string = string>
 	keyframable: false;
 }
 
+/** A picture of the project, by its media id; "" for none. Only a field of a template has it (templates/fields). */
+export interface PictureParamDefinition<TKey extends string = string>
+	extends BaseParamDefinition<TKey> {
+	type: "picture";
+	default: string;
+	keyframable: false;
+}
+
 /** A curve from black to white, stored as its points (`effects/curves/curve.ts`). */
 export interface CurveParamDefinition<TKey extends string = string>
 	extends BaseParamDefinition<TKey> {
@@ -274,6 +282,7 @@ export type ParamDefinition<TKey extends string = string> =
 	| TextParamDefinition<TKey>
 	| FontParamDefinition<TKey>
 	| LutParamDefinition<TKey>
+	| PictureParamDefinition<TKey>
 	| CurveParamDefinition<TKey>;
 
 export function getParamChannelLayout({
@@ -293,6 +302,7 @@ export function getParamChannelLayout({
 		case "font":
 			return param.channels ?? STRING_CHANNEL_LAYOUT;
 		case "lut":
+		case "picture":
 		case "curve":
 			return STRING_CHANNEL_LAYOUT;
 		default: {
@@ -399,6 +409,7 @@ export function coerceParamValue({
 		case "text":
 		case "font":
 		case "lut":
+		case "picture":
 			return typeof value === "string" ? value : null;
 		case "curve":
 			return readCurveInput(value);

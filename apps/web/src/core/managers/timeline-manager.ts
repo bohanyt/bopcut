@@ -1231,9 +1231,10 @@ export class TimelineManager {
 
 	/**
 	 * Puts a template on the timeline at `startTime` (one undo step): on the top video track with room, else a
-	 * new one, never on Main. `newTrackAt`: on a new track at this place in the list.
+	 * new one, never on Main. `newTrackAt`: on a new track at this place in the list. `along` are steps already
+	 * taken that belong to it: the import of its pictures.
 	 */
-	addTemplate({ scene, element, startTime, newTrackAt, trackId: wanted }: BuiltTemplate & { startTime: MediaTime; newTrackAt?: number; trackId?: string }): ElementRef {
+	addTemplate({ scene, element, startTime, newTrackAt, trackId: wanted, along = [] }: BuiltTemplate & { startTime: MediaTime; newTrackAt?: number; trackId?: string; along?: readonly Command[] }): ElementRef {
 		const { id: _id, ...clip } = element;
 		const span = { startTime, duration: element.duration };
 		const { overlay } = this.editor.scenes.getActiveScene().tracks;
@@ -1242,7 +1243,7 @@ export class TimelineManager {
 		const added = newTrackAt === undefined ? undefined : new AddTrackCommand({ type: "video", index: newTrackAt });
 		const trackTo = added?.getTrackId() ?? track?.id;
 		const insert = new InsertElementCommand({ element: { ...clip, startTime }, placement: trackTo ? { mode: "explicit", trackId: trackTo } : { mode: "newTrack" } });
-		this.editor.command.execute({ command: new BatchCommand([new AddTemplateContentCommand(scene), ...(added ? [added] : []), insert], undefined, "history.addTemplate") });
+		this.editor.command.execute({ command: new BatchCommand([...along, new AddTemplateContentCommand(scene), ...(added ? [added] : []), insert], undefined, "history.addTemplate") });
 		const trackId = insert.getTrackId();
 		if (!trackId) throw new Error("Template was not placed");
 		return { trackId, elementId: insert.getElementId() };
@@ -1253,13 +1254,15 @@ export class TimelineManager {
 		this.editor.command.execute({ command: new SaveTemplateCommand(params) });
 	}
 
-	/** Changes the content of these templates in one undo step; nothing when it stays the same. */
-	changeTemplates(change: TemplateChange): void {
+	/** Changes the content of these templates in one undo step, with the steps of `along` already taken for it; nothing when it stays the same. */
+	changeTemplates(change: TemplateChange, along: readonly Command[] = []): void {
 		const contents = this.editor.scenes.getScenes().flatMap((scene) => {
 			const next = changedContent(scene, change);
 			return next === scene ? [] : [next];
 		});
-		if (contents.length) this.editor.command.execute({ command: new ChangeTemplateCommand(contents) });
+		if (!contents.length) return;
+		const command = new ChangeTemplateCommand(contents);
+		this.editor.command.execute({ command: along.length ? new BatchCommand([...along, command]) : command });
 	}
 
 	previewElementUpdates({ updates }: { updates: readonly ElementUpdate[] }): void {
@@ -1351,9 +1354,10 @@ export class TimelineManager {
 		this.lockedPreviewNotified = false;
 		const content = this.previewContent;
 		this.previewContent = null;
+		const onTracks = this.previewOverlay.size > 0;
 		this.commitPreviewOverlay(along);
 		// After it: either one replaces the tracks, which drops what is still previewed.
-		if (content) this.changeTemplates(content);
+		if (content) this.changeTemplates(content, onTracks ? [] : along);
 	}
 
 	private commitPreviewOverlay(along: readonly Command[]): void {

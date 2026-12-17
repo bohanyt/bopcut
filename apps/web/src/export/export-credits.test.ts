@@ -46,6 +46,19 @@ test("the lines a video needs: CC BY and CC BY-SA, each once, in the order they 
 	expect(exportCredits({ root, scenes: [root, inner], assets: [{ id: "media-free", credit: assets[4].credit }] })).toEqual({ lines: [], shareAlike: false });
 });
 
+test("a picture is credited where it is seen, also in an export without sound and on a muted track", () => {
+	const [root] = fixture();
+	const still = (id: string) => ({ ...video(id, 0, 4), type: "image" });
+	root.tracks.main.elements = [];
+	root.tracks.audio = [];
+	root.tracks.overlay = [
+		{ id: "t-a", name: "A", type: "video", muted: true, hidden: false, elements: [still("logo")] } as never,
+		{ id: "t-b", name: "B", type: "video", muted: false, hidden: true, elements: [still("unseen")] } as never,
+	];
+	const assets = ["logo", "unseen"].map((id) => ({ id: `media-${id}`, credit: credit(`"${id}" by Ann, CC BY 4.0`) }));
+	for (const audio of [true, false]) expect(exportCredits({ root, scenes: [root], assets, audio }).lines).toEqual(['"logo" by Ann, CC BY 4.0']);
+});
+
 test("a stored credit is read only when it is one; its page only when it is a web link", () => {
 	const stored = { ...credit("line"), title: "  Deep Whoosh  ", pageUrl: "https://freesound.org/s/1", extra: "dropped" };
 	expect(readMediaCredit(stored)).toEqual({ ...credit("line"), title: "Deep Whoosh", pageUrl: "https://freesound.org/s/1" });
