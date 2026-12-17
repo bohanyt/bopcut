@@ -3,6 +3,8 @@ import { Window } from "happy-dom";
 import { act, type ReactNode } from "react";
 import type { Root } from "react-dom/client";
 import type { CompoundElement, SceneTracks, TimelineElement } from "@/timeline";
+import type { TemplateFile } from "../file";
+import type { TemplateHead } from "../own-types";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({
@@ -20,10 +22,24 @@ const { usePropertiesStore } = await import("@/components/editor/panels/properti
 const { getPropertiesConfig } = await import("@/components/editor/panels/properties/registry");
 const { buildTemplate } = await import("../build");
 const { BUILT_IN_TEMPLATES } = await import("../built-in");
+const { checkTemplateFile } = await import("../file");
 const { useTemplateFocus } = await import("../focus");
+const { useOwnTemplates } = await import("../own");
+const { saveDraft, freeName, isCopyOf } = await import("../save-draft");
+const { requestSaveTemplate, saveFromDraft } = await import("./save-template-dialog");
+const { useSaveTemplateRequest } = await import("./save-template-host");
+const { deleteTemplate } = await import("./own-template-card");
+const { createTranslator } = await import("@/i18n/translate");
+const { toast } = await import("sonner");
 const { placeTemplate } = await import("../place");
 const { matchesTemplate, TemplatesView } = await import("./templates-view");
 const { MultiTemplateSection, TemplateTab } = await import("./template-tab");
+
+/** The workspace's templates as the server has them, and what it was asked. */
+let server: Map<string, TemplateFile>;
+let asked: string[];
+const headOf = (id: string, { name, group, frame, duration, in: start, out, fonts }: TemplateFile): TemplateHead =>
+	({ id, name, group, frame, duration, in: start, out, fonts, fields: [], hash: `hash of ${name}` });
 
 let dom: Window;
 let root: Root;
@@ -49,6 +65,26 @@ beforeEach(async () => {
 	root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as unknown as HTMLElement);
 	spyOn(fonts, "loadFonts").mockResolvedValue(undefined);
 	useTemplateFocus.setState({ elementId: null });
+	useOwnTemplates.setState(useOwnTemplates.getInitialState());
+	server = new Map();
+	asked = [];
+	spyOn(globalThis, "fetch").mockImplementation((async (url: string, init?: RequestInit) => {
+		const id = new URL(url, "http://localhost").searchParams.get("id");
+		const method = init?.method ?? "GET";
+		asked.push(`${method} ${id ?? "all"}`);
+		const heads = () => [...server.entries()].map(([key, file]) => headOf(key, file));
+		if (method === "GET" && !id) return Response.json({ templates: heads(), problems: [] });
+		if (method === "POST") {
+			const { file, replace } = JSON.parse(String(init!.body)) as { file: TemplateFile; replace: boolean };
+			const key = replace ? file.id : (file.id ?? file.name.toLowerCase().replaceAll(" ", "-"));
+			server.set(key, checkTemplateFile({ ...file, id: key }));
+			return Response.json(headOf(key, server.get(key)!));
+		}
+		const file = id ? server.get(id) : undefined;
+		if (!file) return Response.json({ error: "none" }, { status: 404 });
+		if (method === "DELETE") server.delete(id!);
+		return Response.json({ file, hash: `hash of ${file.name}` });
+	}) as unknown as typeof fetch);
 });
 afterEach(async () => {
 	await act(async () => root.unmount());
@@ -113,8 +149,11 @@ test("a design is placed at the playhead above the video, its fields open and th
 test("a design is not placed in another project than the one it was added in", async () => {
 	const { editor } = previewEditor();
 	let loaded = () => {};
-	spyOn(fonts, "loadFonts").mockImplementation(() => new Promise((resolve) => { loaded = () => resolve(); }));
+	const asked = new Promise<void>((began) => {
+		spyOn(fonts, "loadFonts").mockImplementation(() => new Promise((resolve) => { loaded = () => resolve(); began(); }));
+	});
 	const placing = placeTemplate({ editor, id: "margin-name", locale: "en", startTime: t(0) });
+	await asked;
 	const project = editor.project.getActive();
 	editor.project.setActiveProject({ project: { ...project, metadata: { ...project.metadata, id: "other" } } });
 	loaded();
@@ -239,4 +278,103 @@ test("a design dropped on Main gets a new track right above it; dropped on a vid
 	const { main } = editor.scenes.getActiveScene().tracks;
 	const ref = editor.timeline.addTemplate({ ...buildTemplate({ definition: BUILT_IN_TEMPLATES[0], frame: { width: 1920, height: 1080 }, locale: "en" }), startTime: t(1), newTrackAt: overlay.length });
 	expect([editor.scenes.getActiveScene().tracks.overlay.at(-1)?.id, editor.scenes.getActiveScene().tracks.main]).toEqual([ref.trackId, main]);
+});
+
+const en = createTranslator("en");
+type Editor = ReturnType<typeof previewEditor>["editor"];
+/** Saved as it is offered, without pictures. */
+const saveAs = (editor: Editor, clips: { trackId: string; elementId: string }[], name: string, replace?: string) => {
+	const draft = saveDraft(editor, clips, useOwnTemplates.getState().templates ?? []);
+	return saveFromDraft({
+		editor, draft, name, group: draft.group, timing: draft.timing, replace, strip: async () => undefined,
+		rows: draft.choices.map((choice) => ({ ...choice, name: choice.name ?? choice.id })),
+	});
+};
+
+test("clips saved as a template become one compound clip that is it, in one Undo step; a placed one has the same fields", async () => {
+	const { editor } = previewEditor();
+	editor.timeline.insertElement({ element: { type: "text", name: "Text", startTime: t(0), duration: t(4), trimStart: t(0), trimEnd: t(0), params: { content: "Episode 12", color: "#C81D34" } } as never, placement: { mode: "newTrack" } } as never);
+	const { tracks } = editor.scenes.getActiveScene();
+	const track = tracks.overlay.find(({ elements }) => elements.some(({ type }) => type === "text"))!;
+	const clips = [{ trackId: track.id, elementId: track.elements[0].id }];
+	const before = editor.scenes.getScenes();
+	const draft = saveDraft(editor, clips);
+	// Its largest text is the name offered, and nothing on the timeline changed yet.
+	expect([draft.name, draft.group, draft.whole, editor.scenes.getScenes() === before]).toEqual(["Episode 12", "titles", true, true]);
+	await act(async () => saveAs(editor, clips, "Episode opener"));
+	expect([...server.keys()]).toEqual(["episode-opener"]);
+	const made = editor.scenes.getScenes().find(({ template }) => template)!;
+	expect([made.template!.from, made.template!.fields.map(({ id }) => id)]).toEqual([{ id: "episode-opener", hash: "hash of Episode opener" }, ["title", "color1"]]);
+	expect(every(editor.scenes.getActiveScene().tracks).some(({ type, name }) => type === "compound" && name === "Episode opener")).toBe(true);
+
+	await act(async () => { await placeTemplate({ editor, id: "episode-opener", locale: "en", startTime: t(10) }); });
+	const placed = editor.scenes.getScenes().filter(({ template }) => template);
+	expect(placed.map(({ template }) => template!.fields.map(({ id }) => id))).toEqual([["title", "color1"], ["title", "color1"]]);
+	act(() => { editor.command.undo(); editor.command.undo(); });
+	expect(editor.scenes.getScenes().map(({ id }) => id)).toEqual(before.map(({ id }) => id));
+	expect(editor.scenes.getActiveScene().tracks.overlay.some(({ elements }) => elements.some(({ id }) => id === clips[0].elementId))).toBe(true);
+});
+
+test("changed and saved over the one it came from, it keeps its id; Reset then brings that version", async () => {
+	const { editor, refs, title } = editorWith(0);
+	await act(async () => saveAs(editor, refs, "My strip"));
+	const content = () => editor.scenes.getScenes().find(({ template }) => template)!;
+	expect(content().template!.from!.id).toBe("my-strip");
+	act(() => editor.timeline.changeTemplates({ sceneIds: [content().id], change: (scene) => ({ ...scene, tracks: JSON.parse(JSON.stringify(scene.tracks).replace("Sari Wulandari", "Rani")) }) }));
+	await act(async () => { await useOwnTemplates.setState({ templates: [headOf("my-strip", server.get("my-strip")!)] }); });
+	const draft = saveDraft(editor, refs, useOwnTemplates.getState().templates!);
+	expect(draft.name).toBe("My strip");
+	// Only this version of it is what it replaces without a question.
+	expect([content().template!.from!, { id: "my-strip", hash: "of another one" }, { ...content().template!.from!, id: "other" }].map((head) => isCopyOf(draft, head))).toEqual([true, false, false]);
+	await act(async () => saveAs(editor, refs, "My strip", "my-strip"));
+	expect([[...server.keys()], JSON.stringify(server.get("my-strip")).includes("Rani")]).toEqual([["my-strip"], true]);
+	const { resetTemplate } = await import("../reset");
+	expect(JSON.stringify((await resetTemplate(content(), "en"))!.tracks)).toContain("Rani");
+	expect(title()).toBe("Rani");
+	server.clear();
+	await expect(resetTemplate(content(), "en")).rejects.toThrow("none");
+	expect(freeName([headOf("a", checkTemplateFile({ ...(await fileWith("Opener")) })), headOf("b", await fileWith("opener 2"))], " Opener ")).toBe("Opener 3");
+});
+const fileWith = async (name: string): Promise<TemplateFile> => {
+	const { editor, refs } = editorWith(0);
+	const draft = saveDraft(editor, refs);
+	const { toTemplateFile } = await import("../save");
+	return toTemplateFile({ content: draft.content, id: "x", name, group: "titles", fields: [], timing: draft.timing, frame: draft.frame });
+};
+
+test("what keeps clips from being a template is said by name, and the dialog stays closed", async () => {
+	const { editor, refs, clip } = editorWith(0);
+	const said = spyOn(toast, "error").mockReturnValue("");
+	const video = every(editor.scenes.getActiveScene().tracks).find(({ type }) => type === "video");
+	await requestSaveTemplate({ editor, clips: refs, t: en });
+	expect([said.mock.calls.length, useSaveTemplateRequest.getState().draft?.clips]).toEqual([0, refs]);
+	useSaveTemplateRequest.setState({ draft: null });
+	if (!video) throw new Error("the fixture has a video");
+	const track = [...editor.scenes.getActiveScene().tracks.overlay, editor.scenes.getActiveScene().tracks.main].find(({ elements }) => elements.some(({ id }) => id === video.id))!;
+	await requestSaveTemplate({ editor, clips: [{ trackId: track.id, elementId: video.id }], t: en });
+	expect(String(said.mock.calls[0][0])).toContain(`“${video.name}” is a video, a sound or a picture.`);
+	expect(useSaveTemplateRequest.getState().draft).toBeNull();
+	expect(clip().type).toBe("compound");
+});
+
+test("the person's own come first in the panel, under their kind and Mine; a deleted one can be brought back", async () => {
+	previewEditor();
+	server.set("opener", { ...(await fileWith("Opener")), id: "opener" });
+	await show(<TemplatesView />);
+	const cards = () => all("[data-template-card]").map((card) => card.dataset.templateCard);
+	const choose = async (label: string) => fire(all("[role='radio']").find((button) => button.textContent === label)!, "click");
+	expect(cards()).toEqual(["opener", ...BUILT_IN_TEMPLATES.map(({ id }) => id)]);
+	// Without pictures its card shows its name.
+	expect(all("[data-template-card='opener']")[0].textContent).toContain("Opener");
+	await choose("Mine");
+	expect(cards()).toEqual(["opener"]);
+	await choose("Cards");
+	expect(cards()).not.toContain("opener");
+	await choose("Mine");
+	const told = spyOn(toast, "success").mockReturnValue("");
+	await act(async () => { await deleteTemplate(useOwnTemplates.getState().templates![0], en); });
+	expect([cards(), all("[role='status']").map(({ textContent }) => textContent)]).toEqual([[], [en("template.mineEmpty")]]);
+	const { action } = told.mock.calls[0][1] as unknown as { action: { onClick: () => void } };
+	await act(async () => { action.onClick(); await new Promise((resolve) => setTimeout(resolve, 5)); });
+	expect(cards()).toEqual(["opener"]);
 });

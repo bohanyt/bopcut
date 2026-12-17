@@ -68,17 +68,20 @@ const COMPOUND_NAME_TRANSLATIONS = [
 export function getNextCompoundName({ scenes }: { scenes: TScene[] }): string {
 	// Named in the UI language and editor style; numbering continues across all their names.
 	const base = getBrowserTranslator()("properties.compound");
-	const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-	const names = [DEFAULT_COMPOUND_NAME, ...COMPOUND_NAME_TRANSLATIONS].map(escape);
-	const pattern = new RegExp(`^(?:${names.join("|")}) (\\d+)$`);
-	let highest = 0;
-	for (const scene of scenes) {
-		if (!isCompoundScene(scene)) continue;
-		const match = pattern.exec(scene.name);
-		if (match) highest = Math.max(highest, Number(match[1]));
-	}
+	const highest = Math.max(0, ...scenes.filter(isCompoundScene).map(({ name }) => compoundNumber(name) ?? 0));
 	return `${base} ${highest + 1}`;
 }
+
+/** N of "Compound clip N" in any language and editor style; undefined for another name. */
+function compoundNumber(name: string): number | undefined {
+	const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+	const names = [DEFAULT_COMPOUND_NAME, ...COMPOUND_NAME_TRANSLATIONS].map(escape);
+	const match = new RegExp(`^(?:${names.join("|")}) (\\d+)$`).exec(name);
+	return match ? Number(match[1]) : undefined;
+}
+
+/** Whether a compound clip has the name it was given when it was made, not one a person chose. */
+export const isAutoCompoundName = (name: string): boolean => name === DEFAULT_COMPOUND_NAME || compoundNumber(name) !== undefined;
 
 export function isCompoundScene(scene: TScene): boolean {
 	return scene.kind === "compound";

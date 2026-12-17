@@ -59,7 +59,7 @@ test("the clip menu keeps scissors for Split only (Cut shows a clipboard) and of
 	const items = [...menu.matchAll(/key="([a-z-]+)"/g)].map(([, key]) => key);
 	expect(items).toEqual([
 		"split", "split-shots", "slow-down", "fine-trim", "cut", "copy", "duplicate",
-		"group", "ungroup", "compound", "line-up", "create-multicam", "angle", "open-compound", "make-normal", "break-apart",
+		"group", "ungroup", "compound", "line-up", "create-multicam", "save-template", "angle", "open-compound", "make-normal", "break-apart",
 		"mute", "source-audio", "read-aloud", "pauses", "normalize", "denoise", "clean-voice", "duck-music", "separate",
 		"transition", "visibility", "split-layout", "follow-face", "cutout", "upscale", "make-model", "rig", "subtitles", "words-per-caption", "keyframes",
 		"reveal", "relink", "replace", "blender", "lock", "human-fields", "agent-check",

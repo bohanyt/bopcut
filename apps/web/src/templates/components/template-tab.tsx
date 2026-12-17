@@ -13,8 +13,10 @@ import { isLockedElement } from "@/timeline/lock";
 import type { CompoundElement, ElementRef, TScene } from "@/timeline/types";
 import { mediaTimeFromSeconds, mediaTimeToSeconds } from "@/wasm";
 import { fillByPerson, sharedTemplateFields } from "../fields";
+import { TemplateGone } from "../own-types";
 import { isWholeTemplate, stretchedContent, stretchTemplate } from "../stretch";
 import { useTemplateFocus } from "../focus";
+import { saveAsTemplate } from "./save-template-host";
 
 /** The templates these clips show, again when one changes, with the names of a design in the language of the interface. */
 function useTemplates(sceneIds: readonly string[]): TScene[] {
@@ -124,9 +126,11 @@ export function TemplateTab({ element, trackId }: { element: CompoundElement; tr
 
 	const reset = async () => {
 		const { resetTemplate } = await import("../reset");
-		const before = editor.scenes.getScenes().find(({ id }) => id === content.id);
-		const after = before && resetTemplate(before, locale);
-		if (after) editor.timeline.changeTemplates({ sceneIds: [content.id], change: () => after });
+		const now = () => editor.scenes.getScenes().find(({ id }) => id === content.id);
+		const before = now();
+		const after = before && await resetTemplate(before, locale);
+		// Changed meanwhile: the person went on with it.
+		if (after && now() === before) editor.timeline.changeTemplates({ sceneIds: [content.id], change: () => after });
 	};
 
 	return (
@@ -151,8 +155,11 @@ export function TemplateTab({ element, trackId }: { element: CompoundElement; tr
 				<Button size="sm" variant="secondary" className="flex-1" onClick={() => editor.timeline.ungroupCompound({ trackId, elementId: element.id })}>
 					{t("timeline.breakApart")}
 				</Button>
+				<Button size="sm" variant="secondary" className="flex-1" data-save-as-template onClick={() => saveAsTemplate({ editor, clips: [{ trackId, elementId: element.id }], t })}>
+					{t("template.save")}
+				</Button>
 				{template.from && (
-					<Button size="sm" variant="secondary" className="flex-1" onClick={() => void reset().catch(() => toast.error(t("template.loadFailed")))}>
+					<Button size="sm" variant="secondary" className="flex-1" onClick={() => void reset().catch((error: unknown) => toast.error(t(error instanceof TemplateGone ? "template.gone" : "template.loadFailed")))}>
 						{t("template.reset")}
 					</Button>
 				)}

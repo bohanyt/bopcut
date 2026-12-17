@@ -69,6 +69,8 @@ import type {
 	TScene,
 } from "@/timeline";
 import type { ElementRef } from "@/timeline/types";
+import { saveAsTemplate } from "@/templates/components/save-template-host";
+import { offersTemplate } from "@/templates/offered";
 import { isDrawnFile, isModelFile, mediaSupportsAudio } from "@/media/media-utils";
 import { pickReplacementMedia } from "@/media/replace-media-picker";
 import { relinkKind } from "@/timeline/replace-media";
@@ -107,6 +109,7 @@ import {
 	MagicWand05Icon,
 	Layers01Icon,
 	LayerAddIcon,
+	LayoutTopIcon,
 	Unlink01Icon,
 	FolderOpenIcon,
 	AiSearchIcon,
@@ -858,6 +861,11 @@ function TimelineElementMenu({
 	const pieces = !isPiece ? [] : !isCurrentElementSelected ? [thisClip] : editor.timeline.getElementsWithTracks({ elements: selectedElements })
 		.filter(({ element: selected }) => isCompoundElement(selected) && isMulticamScene(editor.scenes.getScenes().find(({ id }) => id === selected.sceneId)))
 		.map(({ track: owner, element: selected }) => ({ trackId: owner.id, elementId: selected.id }));
+	const templateClips = isCurrentElementSelected ? selectedElements : [thisClip];
+	const savesTemplate = offersTemplate(
+		editor.timeline.getElementsWithTracks({ elements: templateClips }).map(({ element: selected }) => selected),
+		(selected) => isCompoundElement(selected) && isMulticamScene(editor.scenes.getScenes().find(({ id }) => id === selected.sceneId)),
+	);
 	const groupKey = useActionShortcut("group-selected");
 	const ungroupKey = useActionShortcut("ungroup-selected");
 	const stop = (event: React.MouseEvent) => event.stopPropagation();
@@ -946,6 +954,19 @@ function TimelineElementMenu({
 						<ActionMenuItem key="put-in-3d-scene" action="put-in-3d-scene" icon={<HugeiconsIcon icon={ThreeDViewIcon} />}>
 							{t("timeline.putIn3dScene")}
 						</ActionMenuItem>
+					),
+					savesTemplate && (
+						<ContextMenuItem
+							key="save-template"
+							icon={<HugeiconsIcon icon={LayoutTopIcon} />}
+							disabled={locked}
+							onClick={(event: React.MouseEvent) => {
+								stop(event);
+								saveAsTemplate({ editor, clips: templateClips, t });
+							}}
+						>
+							{t("template.save")}
+						</ContextMenuItem>
 					),
 					isCompoundElement(element) && isPiece && !!content && (
 						<AngleMenu key="angle" scene={content} piece={element} clips={pieces} disabled={locked} />
