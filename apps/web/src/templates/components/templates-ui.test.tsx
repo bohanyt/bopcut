@@ -176,6 +176,18 @@ test("the Template tab says how its edges work, and Reset brings the design back
 	expect(dom.document.body.textContent).toContain("This clip shows only a part of the template, so its edges trim it instead of stretching it");
 });
 
+test("the fields of a design are named in the language of the interface, whoever placed it; a name somebody gave stays", async () => {
+	const { editor, refs: [ref] } = editorWith(0);
+	const element = every(editor.scenes.getActiveScene().tracks).find(({ id }) => id === ref.elementId) as CompoundElement;
+	editor.timeline.changeTemplates({ sceneIds: [element.sceneId], change: (scene) => ({
+		...scene, template: { ...scene.template!, fields: scene.template!.fields.map((field) => (field.id === "paper" ? { ...field, name: "Card" } : field)) },
+	}) });
+	await act(async () => root.render(<LocaleProvider initialLocale="id"><TooltipProvider><TemplateTab element={element} trackId={ref.trackId} /></TooltipProvider></LocaleProvider>));
+	const shown = dom.document.querySelector("[data-template-fields]")!.textContent;
+	for (const name of ["Nama", "Peran", "Aksen", "Card"]) expect(shown).toContain(name);
+	expect(shown).not.toContain("Role");
+});
+
 test("several templates selected: a field they share shows Mixed when they differ, and changes all of them in one step", async () => {
 	const { editor, refs, clip, title } = editorWith(0, 5);
 	const { fillByPerson } = await import("../fields");

@@ -16,6 +16,7 @@ import { readAngles } from "./angles-server";
 import { listMixes } from "./mixes-server";
 import { projectVersions, saveProjectVersion } from "./versions-server";
 import { listPacks } from "@/packs/packs";
+import { listTemplates } from "@/templates/catalog";
 
 type Snapshot = { projectId?: string; notes?: unknown; syncedAt?: string };
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
@@ -58,6 +59,13 @@ export async function handleCli(req: Request, action: string, workspace: string)
 	}
 	// The workspace's packs (#429): read fresh, so a pack dropped in counts at once.
 	if (action === "packs" && req.method === "GET") return json(await listPacks({ ...process.env, AGENT_WORKSPACE: workspace }));
+	if (action === "templates" && req.method === "GET") {
+		try {
+			return json(listTemplates(url.searchParams.get("group") ?? undefined));
+		} catch (error) {
+			return json({ error: error instanceof Error ? error.message : "Could not list the templates." }, 400);
+		}
+	}
 	try {
 		if (action === "review" && req.method === "POST") {
 			const read = await readJsonLimited(req, 64 * 1024);

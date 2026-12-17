@@ -1,0 +1,188 @@
+import { describe, expect, mock, test } from "bun:test";
+import { BUILT_IN_TEMPLATES } from "@/templates/built-in";
+import { listTemplates } from "@/templates/catalog";
+import { fillByPerson, readTemplateFields } from "@/templates/fields";
+import { getChannelKeys } from "@/templates/test-keys";
+import { calculateTotalDuration, type CompoundElement, type TimelineElement, type TScene } from "@/timeline";
+import { fixture, getHost, t } from "@/timeline/__tests__/compound-fixtures";
+import { TICKS_PER_SECOND } from "@/wasm";
+
+mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
+mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false }));
+const { computeAgentDraft } = await import("./draft");
+const { buildSceneSnapshot } = await import("./snapshot");
+const { fieldsMapOf } = await import("./stale");
+
+const run = (scenes: TScene[], ops: object | object[], more: Partial<Parameters<typeof computeAgentDraft>[0]> = {}) => computeAgentDraft({
+	scenes, rootSceneId: "main", ops: [ops].flat() as never, mediaFor: () => undefined, canvas: { width: 1920, height: 1080 }, fps: { numerator: 30, denominator: 1 }, ripple: false, ...more,
+});
+const GUEST = { op: "template", template: "margin-name", agent_id: "guest", start: 2, duration: 4, fields: { title: "Budi Santoso", subtitle: "Chef" } };
+const MATCH = { agentId: "guest" };
+const all = ({ tracks }: TScene) => [...tracks.overlay, tracks.main, ...tracks.audio].flatMap(({ elements }) => elements as TimelineElement[]);
+const clipOf = (scenes: TScene[], agentId = "guest") => all(getHost(scenes)).find((element) => element.agentId === agentId) as CompoundElement;
+const contentOf = (scenes: TScene[], agentId = "guest") => scenes.find(({ id }) => id === clipOf(scenes, agentId).sceneId)!;
+const filled = (scenes: TScene[], agentId = "guest") => Object.fromEntries(readTemplateFields(contentOf(scenes, agentId)).map(({ field, value }) => [field.id, value]));
+const trackOf = (scenes: TScene[], agentId = "guest") => getHost(scenes).tracks.overlay.findIndex(({ elements }) => elements.some((element) => element.agentId === agentId));
+const placed = () => run(fixture(), GUEST).scenes;
+/** The person types in the editor's field after the agent's snapshot. */
+const typed = (scenes: TScene[], values: Record<string, unknown>) => {
+	const { id } = contentOf(scenes);
+	return scenes.map((scene) => (scene.id === id ? fillByPerson(scene, values) : scene));
+};
+
+describe("the template op", () => {
+	test("puts a design on a layer above the pictures, filled in and as long as asked", () => {
+		const out = run(fixture(), GUEST);
+		expect(out.results[0]).toMatchObject({ ok: true, agentId: "guest", track: "Templates", element: { agentId: "guest" } });
+		expect(out.results[0].warnings).toBeUndefined();
+		const clip = clipOf(out.scenes);
+		expect(clip).toMatchObject({ type: "compound", startTime: t(2), duration: t(4), trimStart: 0, trimEnd: 0, sourceDuration: t(4) });
+		expect(trackOf(out.scenes)).toBe(0);
+		const content = contentOf(out.scenes);
+		expect(calculateTotalDuration({ tracks: content.tracks })).toBe(t(4));
+		expect(filled(out.scenes)).toMatchObject({ title: "Budi Santoso", subtitle: "Chef", accent: "#C81D34" });
+		expect(all(content).map(({ agentId }) => agentId).sort()).toEqual(["guest.subtitle", "guest.title"]);
+		expect(out.results[0].sceneId).toBe(content.id);
+	});
+
+	test("is laid out for the frame of the timeline, also inside another compound clip", () => {
+		const out = run(fixture(), [GUEST, { ...GUEST, agent_id: "nested", track: { name: "Names", compound: { agentId: "guest" } } }], { canvas: { width: 1080, height: 1920 } });
+		expect(out.results.map(({ ok }) => ok)).toEqual([true, true]);
+		expect(contentOf(out.scenes).template?.frame).toEqual({ width: 1080, height: 1920 });
+		expect(all(contentOf(out.scenes)).some(({ agentId }) => agentId === "nested")).toBe(true);
+	});
+
+	test("the next one shares the layer when it is free, and goes above it when it is not", () => {
+		const out = run(fixture(), [GUEST, { ...GUEST, agent_id: "later", start: 8 }, { ...GUEST, agent_id: "same-time", start: 3 }]);
+		expect(getHost(out.scenes).tracks.overlay.slice(0, 2).map(({ elements }) => elements.map(({ agentId }) => agentId))).toEqual([["same-time"], ["guest", "later"]]);
+		const layers = (more: object) => {
+			const { scenes } = run(out.scenes, { ...GUEST, agent_id: "fourth", ...more });
+			return [trackOf(scenes, "fourth"), getHost(scenes).tracks.overlay.length - getHost(out.scenes).tracks.overlay.length];
+		};
+		expect(layers({ start: 7, duration: 1 })).toEqual([0, 0]);
+		// Free in the layer below, but what is on top would cover it there.
+		expect(layers({ start: 6, duration: 2 })).toEqual([0, 1]);
+	});
+
+	test.each([
+		[{ template: "lower-third" }, 'no template "lower-third"; there are margin-name, ticket-follow, slab-title'],
+		[{ fields: { name: "Budi" } }, 'no field "name" (it has title, subtitle, accent, paper)'],
+		[{ fields: { accent: "reddish" } }, 'field "accent" cannot be "reddish"'],
+		[{ fields: "Budi" }, "fields is an object of values by field id"],
+		[{ title: "Budi" }, 'unknown field title (what is filled in goes in fields: {"title": …})'],
+		[{ start: undefined }, "start must be 0 or more"],
+		[{ duration: 0 }, "duration"],
+		[{ track: { name: "Main" }, start: 0 }, "would overlap another clip on"],
+	])("refuses %j and changes nothing", (wrong, why) => {
+		const before = fixture();
+		const out = run(before, { ...GUEST, ...wrong });
+		expect(out.results[0].ok).toBe(false);
+		expect(out.results[0].error).toContain(why);
+		expect(out.scenes.length).toBe(before.length);
+	});
+
+	test("a long text goes in, with a word about it", () => {
+		const title = "Professor Maria Wijayanti-Kusumaningrum, Head of Research";
+		const out = run(fixture(), { ...GUEST, fields: { title, subtitle: "" } });
+		expect(out.results[0]).toMatchObject({ ok: true, warnings: [`title is ${title.length} characters, about 30 fit at full size: it will wrap or shrink`] });
+		expect(filled(out.scenes).title).toBe(title);
+	});
+
+	test("a text that was not filled in is said, as the design's own would be in the video", () => {
+		const left = run(fixture(), { ...GUEST, template: "ticket-follow", fields: { title: "Follow" } });
+		expect(left.results[0].warnings).toEqual(['subtitle (Account) is not filled in: the video shows "@yourname"; give it a text, or "" to leave it out']);
+		expect(run(fixture(), { ...GUEST, template: "ticket-follow", fields: { title: "Follow", subtitle: "" } }).results[0].warnings).toBeUndefined();
+	});
+});
+
+describe("changing a template with set", () => {
+	test("fills in fields, and makes it longer in the middle", () => {
+		const out = run(placed(), { op: "set", match: MATCH, duration: 9, fields: { subtitle: "Head chef", accent: "#FFE14D" } });
+		expect(out.results[0]).toMatchObject({ ok: true, element: { agentId: "guest" } });
+		expect(clipOf(out.scenes)).toMatchObject({ duration: t(9), trimEnd: 0, sourceDuration: t(9) });
+		expect(filled(out.scenes)).toMatchObject({ title: "Budi Santoso", subtitle: "Head chef", accent: "#FFE14D" });
+		const subtitle = all(contentOf(out.scenes)).find(({ agentId }) => agentId === "guest.subtitle")!;
+		expect(subtitle.params.color).toBe("#111111");
+		expect(getChannelKeys(subtitle).map((time) => Math.round((time / TICKS_PER_SECOND) * 100) / 100)).toEqual([0, 0.3, 0.7, 8.6, 8.85]);
+	});
+
+	test("with keep it can get longer too, and shorter keeps the start and the end", () => {
+		for (const [duration, more] of [[9, {}], [2, {}], [9, { trimStart: 0 }], [2, { trimStart: 0, onConflict: "refuse" }]] as const) {
+			const out = run(placed(), { op: "set", match: MATCH, duration, onConflict: "keep", ...more });
+			expect(out.results[0]).toMatchObject({ ok: true });
+			expect(clipOf(out.scenes)).toMatchObject({ duration: t(duration), trimEnd: 0 });
+			expect(calculateTotalDuration({ tracks: contentOf(out.scenes).tracks })).toBe(t(duration));
+		}
+	});
+
+	test("a trim, and a template that was cut, are trimmed as any clip", () => {
+		const trimmed = run(placed(), { op: "set", match: MATCH, trimStart: 1, duration: 2 });
+		expect(clipOf(trimmed.scenes)).toMatchObject({ trimStart: t(1), duration: t(2), trimEnd: t(1) });
+		expect(calculateTotalDuration({ tracks: contentOf(trimmed.scenes).tracks })).toBe(t(4));
+		const again = run(trimmed.scenes, { op: "set", match: MATCH, duration: 1 });
+		expect(calculateTotalDuration({ tracks: contentOf(again.scenes).tracks })).toBe(t(4));
+	});
+
+	test.each([
+		[{ match: MATCH, fields: { role: "Chef" } }, 'set: no field "role" (it has title, subtitle, accent, paper) (guest)'],
+		[{ match: MATCH, params: { title: "Budi" } }, 'set: title is filled in with fields: {"title": …} (guest)'],
+		[{ match: { agentId: "title" }, fields: { title: "Budi" } }, "set: fields are for templates"],
+	])("refuses %j", (op, why) => {
+		const out = run(run(placed(), { op: "add", track: { name: "Text" }, element: { agent_id: "title", name: "Title", text: "Hi", start: 0, duration: 1 } }).scenes, { op: "set", ...op });
+		expect(out.results[0].ok).toBe(false);
+		expect(out.results[0].error).toContain(why);
+	});
+
+	test("what the person filled in since is refused as stale, or kept, or taken back", () => {
+		const before = placed();
+		const base = fieldsMapOf(before);
+		const now = typed(before, { title: "Budi S." });
+		const op = { op: "set", match: MATCH, fields: { title: "Mr Santoso", subtitle: "Head chef" } };
+		const stale = run(now, op, { base });
+		expect(stale.results[0]).toMatchObject({ ok: false, stale: true, fields: ["fields.title"], current: { "fields.title": "Budi S." } });
+		expect(filled(stale.scenes)).toMatchObject({ title: "Budi S.", subtitle: "Chef" });
+		const kept = run(now, op, { base, onConflict: "keep" });
+		expect(kept.results[0]).toMatchObject({ ok: true, kept: ["fields.title"] });
+		expect(filled(kept.scenes)).toMatchObject({ title: "Budi S.", subtitle: "Head chef" });
+		// Also in a later draft, based on a snapshot that has the person's text.
+		expect(run(now, op, { base: fieldsMapOf(now), onConflict: "keep" }).results[0].kept).toEqual(["fields.title"]);
+		const taken = run(now, [{ ...op, take: ["fields.title"] }, { ...op, fields: { title: "Budi Santoso" } }], { base, onConflict: "keep" });
+		expect(taken.results.map(({ ok, kept: theirs }) => [ok, theirs])).toEqual([[true, undefined], [true, undefined]]);
+		expect(filled(taken.scenes)).toMatchObject({ title: "Budi Santoso", subtitle: "Head chef" });
+		expect(all(contentOf(taken.scenes)).some(({ humanFields }) => humanFields?.length)).toBe(false);
+		// Taken back as it is: the next draft can change it.
+		const same = run(now, { ...op, fields: { title: "Budi S." }, take: ["fields.title"] }, { base, onConflict: "keep" });
+		expect(run(same.scenes, op, { onConflict: "keep" }).results[0]).toMatchObject({ ok: true });
+		expect(filled(run(same.scenes, op, { onConflict: "keep" }).scenes).title).toBe("Mr Santoso");
+	});
+
+	test("the same value again changes nothing and is not stale", () => {
+		const before = placed();
+		const now = typed(before, { title: "Budi S." });
+		const out = run(now, { op: "set", match: MATCH, fields: { title: "Budi S." } }, { base: fieldsMapOf(before) });
+		expect(out.results[0]).toMatchObject({ ok: true });
+		expect(contentOf(out.scenes)).toBe(contentOf(now));
+	});
+});
+
+test("the snapshot has the design and its fields as set takes them", () => {
+	const scenes = placed();
+	const { compounds } = buildSceneSnapshot({ scenes, rootSceneId: "main", mediaName: new Map() });
+	const entry = compounds.find(({ sceneId }) => sceneId === contentOf(scenes).id)!;
+	expect(entry).toMatchObject({ template: { id: "margin-name", fields: { title: "Budi Santoso", subtitle: "Chef", accent: "#C81D34", paper: "#F2F3EF" } } });
+	expect(compounds.filter((other) => other !== entry).some((other) => "template" in other)).toBe(false);
+	expect(run(scenes, { op: "set", match: MATCH, fields: (entry as { template?: { fields: object } }).template!.fields }).results[0].ok).toBe(true);
+});
+
+test("the list says in few tokens what each design is for and what fits", () => {
+	const { templates } = listTemplates();
+	expect(templates.map(({ id }) => id)).toEqual(BUILT_IN_TEMPLATES.map(({ id }) => id));
+	expect(templates[0]).toEqual({
+		id: "margin-name", group: "names", about: "A person's name and role, when they first appear", len: 5, min: 1.3,
+		fields: { title: "text 30: Name", subtitle: "text 48: Role", accent: "color: Accent", paper: "color: Plate" },
+	});
+	// About 4 characters per token: 80 tokens each.
+	for (const template of templates) expect(JSON.stringify(template).length).toBeLessThan(330);
+	expect(listTemplates("titles").templates.map(({ id }) => id)).toEqual(["slab-title"]);
+	expect(() => listTemplates("intros")).toThrow("group is one of names, titles, cards");
+});

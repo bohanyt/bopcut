@@ -24,6 +24,7 @@ bun run agent mixes --project-id ID
 bun run agent angles --project-id ID
 bun run agent versions --project-id ID --save "Before the new intro"
 bun run agent packs
+bun run agent templates --group names
 bun run agent export --project-id ID --scene-id SCENE --preview
 bun run agent view --project-id ID --from 12 --to 32 --rows 8
 bun run agent view --file media/take.mp4 --from 8 --to 16

@@ -37,6 +37,7 @@ import type { BuiltMulticam } from "@/multicam/create";
 import { AddTemplateContentCommand, ChangeTemplateCommand } from "@/commands/timeline/element/template";
 import type { BuiltTemplate } from "@/templates/build";
 import { settleTemplates } from "@/templates/stretch";
+import { freeLayerOnTop } from "@/templates/track";
 import { canPlaceTimeSpansOnTrack } from "@/timeline/placement/overlap";
 import { multicamFromMedia } from "@/multicam/from-media";
 import { withAngle } from "@/multicam/edit";
@@ -1232,10 +1233,10 @@ export class TimelineManager {
 	 */
 	addTemplate({ scene, element, startTime, newTrackAt, trackId: wanted }: BuiltTemplate & { startTime: MediaTime; newTrackAt?: number; trackId?: string }): ElementRef {
 		const { id: _id, ...clip } = element;
-		const timeSpans = [{ startTime, duration: element.duration }];
-		const free = this.editor.scenes.getActiveScene().tracks.overlay.filter((candidate) =>
-			candidate.type === "video" && !candidate.hidden && !candidate.locked && canPlaceTimeSpansOnTrack({ track: candidate, timeSpans }));
-		const track = newTrackAt === undefined ? (free.find(({ id }) => id === wanted) ?? free[0]) : undefined;
+		const span = { startTime, duration: element.duration };
+		const { overlay } = this.editor.scenes.getActiveScene().tracks;
+		const asked = overlay.find((candidate) => candidate.id === wanted && candidate.type === "video" && !candidate.hidden && !candidate.locked && canPlaceTimeSpansOnTrack({ track: candidate, timeSpans: [span] }));
+		const track = newTrackAt === undefined ? (asked ?? freeLayerOnTop(overlay, span)) : undefined;
 		const added = newTrackAt === undefined ? undefined : new AddTrackCommand({ type: "video", index: newTrackAt });
 		const trackTo = added?.getTrackId() ?? track?.id;
 		const insert = new InsertElementCommand({ element: { ...clip, startTime }, placement: trackTo ? { mode: "explicit", trackId: trackTo } : { mode: "newTrack" } });

@@ -12,10 +12,10 @@ export type BuiltTemplate = { scene: TScene; /** The clip that shows it; its sta
 
 /**
  * The design for a frame, filled in: `values` by field id, the design's own words in `locale` for the others.
- * `duration` in seconds. The clips inside are nobody's yet (no agent ids): whoever places it names them.
+ * `duration` in seconds. With an `agentId` the clips inside are the agent's, named `<agentId>.<part>`.
  */
-export function buildTemplate({ definition, frame, locale, values = {}, duration }: {
-	definition: TemplateDefinition; frame: Frame; locale: Locale; values?: Record<string, unknown>; duration?: number;
+export function buildTemplate({ definition, frame, locale, values = {}, duration, agentId: owner }: {
+	definition: TemplateDefinition; frame: Frame; locale: Locale; values?: Record<string, unknown>; duration?: number; agentId?: string;
 }): BuiltTemplate {
 	const words = Object.fromEntries(definition.fields.flatMap(({ id, text }) => (text ? [[id, text[locale]]] : [])));
 	const context: BuildContext = { canvas: frame, keyframes: [], mediaFor: () => undefined, existing: [], created: [], attachments: [], rules: [] };
@@ -29,7 +29,7 @@ export function buildTemplate({ definition, frame, locale, values = {}, duration
 	for (const track of [...tracks.overlay, tracks.main, ...tracks.audio]) {
 		track.elements = (track.elements as (TimelineElement & { agentId?: string })[]).map(({ agentId, ...element }) => {
 			if (agentId) ids.set(agentId, element.id);
-			return element;
+			return owner && agentId ? { ...element, agentId: `${owner}.${agentId}` } : element;
 		}) as typeof track.elements;
 	}
 	const seconds = (value: number) => mediaTimeFromSeconds({ seconds: value });

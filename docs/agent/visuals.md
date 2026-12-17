@@ -1,6 +1,16 @@
 # Agent guide: Visual tools
 
-Part of the [bopcut agent guide](../../AGENT.md): subject cutout, upscaling, removing a logo or timestamp, camera shake, motion blur, split layout, face following, transitions, freeze frames, quote cards and Lottie animations.
+Part of the [bopcut agent guide](../../AGENT.md): designed text in one op, subject cutout, upscaling, removing a logo or timestamp, camera shake, motion blur, split layout, face following, transitions, freeze frames, quote cards and Lottie animations.
+
+## Designed text in one op
+
+Before you build a title, a name tag or a call to follow out of text, shapes and keyframes, look at the [templates](compounds.md#templates): `list_templates` (CLI `templates`) lists ready-made designs, and one op places one, filled in and animated, for the frame of the timeline:
+
+```json
+{"op":"template","template":"margin-name","agent_id":"guest","start":12.4,"duration":4,"fields":{"title":"Sari Wulandari","subtitle":"Marine biologist"}}
+```
+
+The person fills them in and changes them in the editor too. Build by hand what none of them is for.
 
 ## Subject cutout
 

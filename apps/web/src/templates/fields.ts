@@ -158,3 +158,13 @@ export function fillByPerson(scene: TScene, values: Record<string, unknown>): TS
 	const after = fillTemplate(scene, values);
 	return after === scene ? scene : { ...after, tracks: recordHumanTrackEdit(scene.tracks, after.tracks) };
 }
+
+/** A template on the timeline as `set` takes it: what its fields have now (null: their clips differ). Animated ones are left out. */
+export function templateFacts(scene: TScene): { id?: string; fields: Record<string, ParamValue | null> } | undefined {
+	if (!scene.template) return undefined;
+	const { from } = scene.template;
+	return {
+		...(from && { id: from.id }),
+		fields: Object.fromEntries(readTemplateFields(scene).filter(({ animated }) => !animated).map(({ field, value }) => [field.id, value])),
+	};
+}

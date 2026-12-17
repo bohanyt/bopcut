@@ -17,6 +17,7 @@ import { multicamFacts, rowsOf } from "./multicam-facts";
 import { getSceneInstances, orderedTracks, type SceneInstance, toRootInterval } from "./scene-graph";
 import { hasKeyframesForPath } from "@/animation/keyframe-query";
 import { rulesOf } from "./rules";
+import { templateFacts } from "@/templates/fields";
 
 /** Ticks → seconds (3 decimals); other values pass through. */
 export const s = (ticks: unknown) => (typeof ticks === "number" ? Math.round((ticks / TICKS_PER_SECOND) * 1000) / 1000 : ticks);
@@ -141,6 +142,8 @@ export function buildSceneSnapshot({ scenes, rootSceneId, mediaName, wordsOf }: 
 			instances: placesOf(instances),
 			// A multicam clip: its angles and sounds by name, and which angle shows from when.
 			...(multicam && { multicam }),
+			// A template: which design, and what is filled in, as `fields` of a set op takes it.
+			...(scene.template && { template: templateFacts(scene) }),
 			tracks: lanes(scene),
 		}];
 	});

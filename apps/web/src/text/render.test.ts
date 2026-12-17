@@ -705,6 +705,18 @@ test("letters: right-to-left text comes in as one piece (its letters join), and 
 	expect(boxPixels(0.3)).toBeLessThan(boxPixels(1.5) * 0.75);
 });
 
+test("a text with nothing in it draws no box; a space still does", () => {
+	const inked = (content: string, shape: "block" | "line" | "word") => {
+		const ctx = createCanvas(640, 360).getContext("2d") as unknown as CanvasRenderingContext2D;
+		const layout = measureTextElement({ element: lettersText("letters", { content, "background.enabled": true, "background.shape": shape }), canvasHeight: 360, localTime: time(1.5), ctx });
+		ctx.translate(320, 180);
+		drawStyledText({ ctx, layout, textColor: "#ffffff", backgroundColor: "#0000ff" });
+		return ctx.getImageData(0, 0, 640, 360).data.some((value) => value > 0);
+	};
+	for (const shape of ["block", "line", "word"] as const) expect([shape, inked("", shape), inked("Hi", shape)]).toEqual([shape, false, true]);
+	expect(inked(" ", "block")).toBe(true);
+});
+
 /** Plain text going out with a text preset over its last second (the clip is 2 s long). */
 function leavingText(type: "typewriter" | SplitPreset, params: Record<string, unknown> = {}): TextElement {
 	const plain: TextElement = {

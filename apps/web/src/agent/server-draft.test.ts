@@ -273,6 +273,18 @@ describe("split layouts and compound clips on the server (#799)", () => {
 		expect(inside.map((element) => [element.agentId, element.type])).toEqual(expect.arrayContaining([["intro-bg", "video"], ["intro-title", "text"]]));
 		expect(inside.find((element) => element.agentId === "intro-bg")).toMatchObject({ mediaId: "media-bg", duration: t(3) });
 	});
+
+	test("a template is placed and changed on the stored timeline, and the new snapshot has its fields", async () => {
+		expect(await submit([{ op: "template", template: "margin-name", agent_id: "guest", start: 1, duration: 4, fields: { title: "Budi Santoso" } }]))
+			.toMatchObject({ ok: true, applied: true, appliedOn: "server", results: [{ op: "template", ok: true, agentId: "guest" }] });
+		expect(await submit([{ op: "set", match: { agentId: "guest" }, duration: 8, fields: { subtitle: "Chef" } }])).toMatchObject({ ok: true, appliedOn: "server" });
+		const after = await stored();
+		const guest = after[0].tracks.overlay.flatMap((track): TimelineElement[] => track.elements).find((element) => element.agentId === "guest") as CompoundElement;
+		expect(guest).toMatchObject({ startTime: t(1), duration: t(8), sourceDuration: t(8), trimEnd: 0 });
+		expect(after.find((scene) => scene.id === guest.sceneId)!.template).toMatchObject({ from: { id: "margin-name" }, name: "Margin name" });
+		const { compounds } = await readJson("project.json");
+		expect(compounds.find((entry: { sceneId: string }) => entry.sceneId === guest.sceneId)).toMatchObject({ duration: 8, template: { id: "margin-name", fields: { title: "Budi Santoso", subtitle: "Chef" } } });
+	});
 });
 
 const ffmpeg = Bun.which("ffmpeg");

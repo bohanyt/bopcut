@@ -682,7 +682,8 @@ export function drawStyledText({
 	textBaseline?: CanvasTextBaseline;
 }): void {
 	// The background is separate from the glyph silhouette.
-	const background = layout.resolvedBackground;
+	// A text with nothing in it has nothing for a box to be around.
+	const background = layout.lines.some((line) => line !== "") ? layout.resolvedBackground : { ...layout.resolvedBackground, enabled: false };
 	if ((background.shape ?? "block") === "block") {
 		drawMeasuredTextLayout({
 			ctx,
