@@ -150,3 +150,60 @@ describe("rules in a draft", () => {
 		expect((tracks.overlay[0].elements[0].animations?.[Y] as ScalarChannel).rule).toEqual({ kind: "loop", mode: "repeat" });
 	});
 });
+
+describe("the op `rules`, for many clips at once", () => {
+	const bars = (...extra: object[]) => ok(empty(), ...["bar-1", "bar-2", "bar-3"].map((agent_id, index) => box({ agent_id, name: "Bar", start: index, duration: 1, ...extra[index] })));
+	const op = (extra: object = {}) => ({ op: "rules", match: ["bar-1", "bar-2", "bar-3"], rules: { [Y]: { kind: "wiggle", amount: 6 } }, ...extra });
+	const ruleOf = (scenes: TScene[], path: string) => ["bar-1", "bar-2", "bar-3"].map((agentId) => channel(scenes, path, agentId)?.rule);
+
+	test("each clip gets the rule, with a wiggle of its own unless a seed is given", () => {
+		const { scenes, results } = run(bars(), [op({ match: ["bar-3", { agentId: "bar-1" }, { id: named(bars(), "bar-2").id, agentId: "bar-2" }] })]);
+		expect(results[0]).toMatchObject({ ok: true, elements: [{ agentId: "bar-3" }, { agentId: "bar-1" }, { agentId: "bar-2" }] });
+		expect(results[0].kept).toBeUndefined();
+		const rules = ruleOf(scenes, Y) as { seed: number }[];
+		expect(rules).toMatchObject([1, 2, 3].map(() => ({ kind: "wiggle", amount: 6, perSecond: 2 })));
+		expect(new Set(rules.map(({ seed }) => seed)).size).toBe(3);
+		// The same as a set of each.
+		expect(rules).toEqual(ruleOf(ok(bars(), ...["bar-1", "bar-2", "bar-3"].map((agentId) => ({ op: "set", match: { agentId }, rules: op().rules }))), Y) as never);
+		expect(ruleOf(ok(scenes, op({ rules: { [Y]: { kind: "wiggle", amount: 6, seed: 8 } } })), Y)).toEqual([1, 2, 3].map(() => ({ kind: "wiggle", amount: 6, perSecond: 2, seed: 8 })));
+		expect(ruleOf(ok(scenes, op({ rules: { [Y]: null } })), Y)).toEqual([undefined, undefined, undefined]);
+	});
+
+	test("clips without a name for agents wiggle apart too", () => {
+		const scenes = ok(empty(), ...[0, 1].map((start) => ({ op: "add", track: { name: "Shapes", type: "graphic" }, element: { name: "Bar", graphic: { definitionId: "rectangle" }, start, duration: 1 } })));
+		const after = ok(scenes, op({ match: clips(scenes).map(({ id }) => id) }));
+		const seeds = clips(after).map(({ animations }) => ((animations?.[Y] as ScalarChannel).rule as { seed: number }).seed);
+		expect(new Set(seeds).size).toBe(2);
+	});
+
+	test("if one clip cannot have it none gets it, and the error names the clip", () => {
+		const scenes = bars({ keyframes: floating }, { keyframes: floating });
+		const { scenes: after, results } = run(scenes, [op({ rules: { [Y]: { kind: "loop" } } })]);
+		expect(results[0].error).toBe(`rules.${Y}: a loop needs at least two keyframes (bar-3)`);
+		expect(ruleOf(after, Y)).toEqual([undefined, undefined, undefined]);
+		expect(refused(scenes, op({ match: ["bar-1", "bar-9"] }))).toContain("rules: bar-9: item not found");
+		expect(refused(scenes, op({ match: ["bar-1", { agentId: "bar-1" }] }))).toBe("rules: bar-1 is in match twice");
+		expect(refused(scenes, op({ match: { agentId: "bar-1" } }))).toContain("rules needs match:[...]");
+		expect(refused(scenes, op({ match: [] }))).toContain("rules needs match:[...]");
+		expect(refused(scenes, op({ rules: undefined }))).toContain("rules needs rules");
+		expect(refused(scenes, op({ keyframes: [] }))).toBe("rules: unknown field keyframes; rules takes match and rules");
+		const locked = scenes.map((scene) => ({ ...scene, tracks: { ...scene.tracks, overlay: scene.tracks.overlay.map((track) => ({ ...track, elements: track.elements.map((clip) => (clip.agentId === "bar-2" ? { ...clip, locked: true } : clip)) })) } })) as TScene[];
+		expect(refused(locked, op())).toContain("bar-2");
+	});
+
+	test("what a person changed since the snapshot stays: the op fails, or with keep goes on the others", () => {
+		const scenes = bars({ keyframes: floating }, { keyframes: floating }, { keyframes: floating });
+		const base = fieldsMapOf(scenes);
+		const edited = ok(scenes, { op: "set", match: { agentId: "bar-2" }, keyframes: [{ path: Y, time: 0.5, value: 50 }] });
+		const sway = op({ rules: { [Y]: { kind: "sway", amount: 5 } } });
+		const stale = run(edited, [sway], base);
+		expect(stale.results[0]).toMatchObject({ ok: false, stale: true });
+		expect(ruleOf(stale.scenes, Y)).toEqual([undefined, undefined, undefined]);
+		const keeping = run(edited, [{ ...sway, onConflict: "keep" }], base);
+		expect(keeping.results[0]).toMatchObject({ ok: true, kept: [`keyframes.${Y}`], keptOn: ["bar-2"] });
+		expect(ruleOf(keeping.scenes, Y)).toMatchObject([{ kind: "sway" }, undefined, { kind: "sway" }]);
+		const taking = run(edited, [{ ...sway, onConflict: "keep", take: [`keyframes.${Y}`] }], base);
+		expect(taking.results[0].kept).toBeUndefined();
+		expect(ruleOf(taking.scenes, Y)).toMatchObject([{ kind: "sway" }, { kind: "sway" }, { kind: "sway" }]);
+	});
+});

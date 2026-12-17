@@ -24,6 +24,7 @@ import { MultiMotionBlur } from "./components/motion-blur-section";
 import { MultiSpeedControl } from "@/speed/components/multi-speed";
 import { MultiTemplateSection } from "@/templates/components/template-tab";
 import { MultiAnimationSection } from "@/animation/components/multi-animation";
+import { MultiRulesSection } from "./rules/multi-rules";
 import { isLockedElement } from "@/timeline/lock";
 import { is3dScene } from "@/timeline/scene3d";
 import { Scene3dSection } from "@/timeline/components/scene3d-tools";
@@ -78,6 +79,7 @@ export function PropertiesPanel() {
 				{text?.element.type === "text" && <CaptionProperties element={text.element} trackId={text.track.id} presetsOnly />}
 				<MultiTemplateSection refs={selectedElements} />
 				<MultiAnimationSection refs={selectedElements} />
+				<MultiRulesSection key={selectedElements.map(({ elementId }) => elementId).join()} refs={selectedElements} />
 				<MultiTransformControl refs={selectedElements} />
 				<MultiMotionBlur refs={selectedElements} />
 				<MultiSpeedControl refs={selectedElements} />

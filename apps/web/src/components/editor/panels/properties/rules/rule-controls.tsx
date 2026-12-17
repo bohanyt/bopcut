@@ -4,9 +4,9 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Cancel01Icon } from "@hugeicons/core-free-icons";
 import { atRest, resolveAnimationPathValueAtTime, upsertPathKeyframe } from "@/animation";
-import { getRule, setRule } from "@/animation/rule-edits";
+import { setRule } from "@/animation/rule-edits";
 import { standsAlone } from "@/animation/rules";
-import type { AnimationPath, ElementAnimations, PropertyRule } from "@/animation/types";
+import type { ElementAnimations, PropertyRule } from "@/animation/types";
 import { valueCurveOf } from "@/animation/value-curve";
 import { SECTION_OPENS_MS, useRevealSection } from "@/components/section";
 import { Button } from "@/components/ui/button";
@@ -15,7 +15,6 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
 import type { NumberParamDefinition, ParamDefinition } from "@/params";
-import type { TimelineElement } from "@/timeline";
 import { resolveAnimationTarget } from "@/timeline/animation-targets";
 import { cn } from "@/utils/ui";
 import { PropertyParamField, shownNumberParam } from "../components/property-param-field";
@@ -23,16 +22,14 @@ import { useElementPlayhead } from "../hooks/use-element-playhead";
 import { useRulesPanelStore } from "../stores/rules-panel-store";
 import { MovementView } from "./movement-view";
 import {
-	amountParam, amountSuffix, anySeed, asKeyframes, canHaveRule, endsElsewhere, firstRule, isRuleKind, keysOf, partnerOf, PAST, PER_SECOND,
-	refusalOf, RULE_KINDS, type RuleKind, ruleNote, sameRule, SECONDS, SETTLE, startAmount, withRule,
+	amountParam, amountSuffix, anySeed, asKeyframes, canHaveRule, endsElsewhere, firstRule, isRuleKind, keysOf, otherDirection, PAST, PER_SECOND,
+	refusalOf, RULE_KINDS, type RuledProperty, type RuleKind, ruleIn, ruleNote, SECONDS, SETTLE, startOf, withChosen, withOther, withSettings,
 } from "./rule-settings";
 import { RuleSign } from "./rule-sign";
 
-/** The property of a clip that a field sets; a size has both its sides, which go as one. */
-export interface RuleOf {
-	element: TimelineElement;
+/** The property of a clip that a field sets. */
+export interface RuleOf extends RuledProperty {
 	trackId: string;
-	paths: readonly [AnimationPath, ...AnimationPath[]];
 }
 
 /** How long a panel that was asked for waits for its property to show (its tab opens first). */
@@ -40,7 +37,6 @@ const WAITS_MS = 2000;
 
 const keyOf = ({ element, paths }: RuleOf) => `${element.id}:${paths.join("+")}`;
 const panelId = (key: string) => `rules:${key}`;
-const ruleIn = ({ element, paths }: RuleOf): PropertyRule | undefined => paths.map((propertyPath) => getRule({ animations: element.animations, propertyPath })).find(Boolean);
 
 /** The small wave next to the keyframe button: it says whether the property moves by itself, and how. */
 export function RuleButton({ of, name, param }: { of: RuleOf; name: string; param: ParamDefinition }) {
@@ -129,19 +125,16 @@ function OpenPanel({ of, name, shown, suffix }: { of: RuleOf; name: string; show
 		panel.current?.scrollIntoView?.({ block: "nearest" });
 	}, [chosen]);
 
-	const partner = paths.length === 1 && !isColor ? partnerOf(element, path) : undefined;
-	const partnerRule = partner && getRule({ animations, propertyPath: partner.path });
-	const together = partner !== undefined && rule !== undefined && sameRule(rule, partnerRule);
-	const along = (next: PropertyRule) => (partner && !refusalOf(element, partner.path, next) ? partner.path : undefined);
+	const other = otherDirection(of);
 
 	const save = (next: ElementAnimations | undefined) => editor.timeline.updateElements({ updates: [{ trackId, elementId: element.id, patch: { animations: next } }] });
-	const start = target?.param.type === "number" ? startAmount({ path, param: target.param, value: keys[0]?.value ?? Number(target.getBaseValue()), frameHeight }) : 0;
+	const start = startOf(of, frameHeight);
 
 	const choose = (kind: RuleKind | "none") => {
 		setAsked(null);
 		if (kind === "none") {
 			if (!rule) return;
-			save(withRule({ animations, paths, along: together ? partner?.path : undefined, rule: undefined }));
+			save(withChosen(of, undefined));
 			setSaid(t("rules.nowOff", { property: name }));
 			return;
 		}
@@ -151,16 +144,13 @@ function OpenPanel({ of, name, shown, suffix }: { of: RuleOf; name: string; show
 			setAsked(kind);
 			return;
 		}
-		// Two directions that wiggle look alive, and one alone like a fault: the other goes along, unless it does something already.
-		const other = along(next);
-		save(withRule({ animations, paths, along: other && (together || (kind === "wiggle" && !partnerRule)) ? other : undefined, rule: next }));
+		save(withChosen(of, next));
 		setSaid(t("rules.nowOn", { property: name, rule: t(`rules.${kind}`) }));
 	};
 	/** A setting of the rule, as it is dragged or typed; committed as one Undo step. */
 	const change = (fields: Partial<PropertyRule>) => {
 		if (!rule) return;
-		const next = withRule({ animations, paths, along: together ? partner?.path : undefined, rule: { ...rule, ...fields } as PropertyRule });
-		editor.timeline.previewElements({ updates: [{ trackId, elementId: element.id, updates: { animations: next } }] });
+		editor.timeline.previewElements({ updates: [{ trackId, elementId: element.id, updates: { animations: withSettings(of, fields) } }] });
 	};
 	const commit = () => editor.timeline.commitPreview();
 	const changeNow = (fields: Partial<PropertyRule>) => {
@@ -185,7 +175,7 @@ function OpenPanel({ of, name, shown, suffix }: { of: RuleOf; name: string; show
 		setSaid(t("rules.waiting"));
 	};
 	const toKeyframes = () => {
-		const next = asKeyframes(element, together && partner ? [...paths, partner.path] : paths);
+		const next = asKeyframes(element, other?.together ? [...paths, other.path] : paths);
 		save(next);
 		setSaid(t("rules.nowKeyframes", { property: name, count: keysOf(next, path).length }));
 	};
@@ -267,15 +257,13 @@ function OpenPanel({ of, name, shown, suffix }: { of: RuleOf; name: string; show
 						</ToggleGroup>
 					)}
 					{note && <p className="text-caution text-xs text-pretty">{t(note)}</p>}
-					{partner && (together || along(rule)) && (
+					{other && (other.together || !refusalOf(element, other.path, rule)) && (
 						<div className="flex items-center justify-between gap-2 text-xs">
-							<span aria-hidden="true">{t("rules.sameFor", { property: t(partner.target.param.labelKey) })}</span>
+							<span aria-hidden="true">{t("rules.sameFor", { property: t(other.target.param.labelKey) })}</span>
 							<Switch
-								aria-label={t("rules.sameFor", { property: t(partner.target.param.labelKey) })}
-								checked={together}
-								onCheckedChange={(on) => save(on
-									? withRule({ animations, paths: [], along: partner.path, rule })
-									: withRule({ animations, paths: [partner.path], rule: undefined }))}
+								aria-label={t("rules.sameFor", { property: t(other.target.param.labelKey) })}
+								checked={other.together}
+								onCheckedChange={(on) => save(withOther(of, on))}
 							/>
 						</div>
 					)}
