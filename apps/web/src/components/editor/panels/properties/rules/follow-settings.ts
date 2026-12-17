@@ -99,9 +99,19 @@ export const usualOf = (list: readonly Followable[], element: TimelineElement, o
 /** The property there for each of the property's own paths: a side of a size takes the same side. */
 const pathFor = ({ paths }: Pick<Followable, "paths">, own: AnimationPath, index: number): AnimationPath => paths.find((path) => path === own) ?? paths[index] ?? paths[0];
 
-/** Whether following it would make a circle. */
-export const wouldCircle = (tracks: SceneTracks, of: RuledProperty, followed: TimelineElement, property: Followable): boolean =>
-	of.paths.some((own, index) => chainBetween({ tracks, from: { id: followed.id, path: pathFor(property, own, index) }, to: { id: of.element.id, path: own } }) !== undefined);
+/** What of the property would follow what there: each of its paths, and the other direction when it goes along. */
+function pairsOf(tracks: SceneTracks, of: RuledProperty, followed: TimelineElement, property: Followable): [own: AnimationPath, there: AnimationPath][] {
+	const other = otherFollower({ tracks, of });
+	const along = other?.together ? [[other.path, partnerOf(followed, property.paths[0])?.path ?? property.paths[0]] as [AnimationPath, AnimationPath]] : [];
+	return [...of.paths.map((own, index): [AnimationPath, AnimationPath] => [own, pathFor(property, own, index)]), ...along];
+}
+
+/** Whether following it would make a circle, also by way of the other direction or side. */
+export function wouldCircle(tracks: SceneTracks, of: RuledProperty, followed: TimelineElement, property: Followable): boolean {
+	const pairs = pairsOf(tracks, of, followed, property);
+	const reaches = (there: AnimationPath, own: AnimationPath) => chainBetween({ tracks, from: { id: followed.id, path: there }, to: { id: of.element.id, path: own } }) !== undefined;
+	return pairs.some(([own, there]) => reaches(there, own)) || (pairs.length === 2 && reaches(pairs[0][1], pairs[1][0]) && reaches(pairs[1][1], pairs[0][0]));
+}
 
 /** The clips there are to follow at a moment of the timeline, from the top track down, then the sounds. */
 export function clipsToFollow({ tracks, of, time, standing }: { tracks: SceneTracks; of: RuledProperty; time: number; standing: StandingOf }): TimelineElement[] {
@@ -112,13 +122,14 @@ export function clipsToFollow({ tracks, of, time, standing }: { tracks: SceneTra
 	})));
 }
 
-/** The clip that is followed, as it is called, with the property there; of one that was split, the piece at `time`. */
+/** The clip that is followed, as it is called, with the property there and the ones to choose from; of one that was split, the piece at `time`. */
 export function followedBy({ tracks, of, time, standing }: { tracks: SceneTracks; of: RuledProperty; time: number; standing: StandingOf }) {
 	const follow = followIn(of);
 	const element = follow && pieceAt(follow.to, tracks, time);
 	if (!element) return undefined;
-	const list = followables(element, of, standing(element));
-	const property = list.find(({ paths }) => paths.length === of.paths.length && paths[0] === follow.path) ?? list.find(({ paths }) => paths.includes(follow.path));
+	const all = followables(element, of, standing(element));
+	const property = all.find(({ paths }) => paths.length === of.paths.length && paths[0] === follow.path) ?? all.find(({ paths }) => paths.includes(follow.path));
+	const list = all.filter((each) => each === property || !wouldCircle(tracks, of, element, each));
 	return { follow, element, name: clipLabel(element), list, property, same: isSame(element, follow.path, of.element, of.paths[0]) };
 }
 export type FollowedClip = NonNullable<ReturnType<typeof followedBy>>;
@@ -219,11 +230,10 @@ export function isFromNow(of: RuledProperty): boolean {
 export function withFollowed({ tracks, of, followed, property, time, amount, delay = 0, fromNow = startsFromNow(of, followed, property) }: In & {
 	followed: TimelineElement; property: Followable; time: number; amount: number; delay?: number; fromNow?: boolean;
 }): TimelineElement {
-	const other = otherFollower({ tracks, of });
-	const own = of.paths.map((path, index): [AnimationPath, AnimationPath] => [path, pathFor(property, path, index)]);
-	if (other?.together) own.push([other.path, partnerOf(followed, property.paths[0])?.path ?? property.paths[0]]);
-	return linked(tracks, of.element, own.map(([path, followedPath]): Link => [path, {
-		to: [followed.id], path: followedPath, delay,
+	// Of a clip that was split, all its pieces are followed on.
+	const to = followIn(of)?.to ?? [];
+	return linked(tracks, of.element, pairsOf(tracks, of, followed, property).map(([path, followedPath]): Link => [path, {
+		to: to.includes(followed.id) ? to : [followed.id], path: followedPath, delay,
 		...(fromNow ? followFrom({ element: of.element, path, followed, followedPath, time, amount }) : { amount, offset: 0 }),
 	}]));
 }

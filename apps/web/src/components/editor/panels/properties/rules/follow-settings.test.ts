@@ -6,7 +6,7 @@ import { NUMBER_CHANNEL_LAYOUT, type NumberParamDefinition } from "@/params";
 import type { SceneTracks, TimelineElement } from "@/timeline";
 import { audio, fixture, rect, t, text } from "@/timeline/__tests__/compound-fixtures";
 import { resolveAnimationTarget } from "@/timeline/animation-targets";
-import { propertyValueAt } from "@/timeline/property-follow";
+import { propertyValueAt, withFollow } from "@/timeline/property-follow";
 import type { RuledProperty } from "./rule-settings";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
@@ -165,6 +165,38 @@ test("from how it is now can be turned off, and back on as it was", () => {
 	expect(isFromNow(turning)).toBe(true);
 	keepFromNow(of(withFollowNumbers({ tracks: tracksWith(turning.element, ball), of: turning, time: t(0), fields: { amount: 0.2 }, fromNow: true }), TURN), true, kept);
 	expect(isFromNow(turning)).toBe(false);
+});
+
+test("a circle by way of the other direction is one too, and what would make one is not in the list", () => {
+	const there = (element: TimelineElement, property: RuledProperty, path: string) => followables(element, property, FLAT).find(({ paths }) => paths[0] === path)!;
+	const dot = box("dot", 0), other = box("other", 0);
+	const alone = picked(box("tag", 0), [X], dot);
+	const tag = withOtherFollowing({ tracks: tracksWith(alone, dot), of: of(alone, X), time: t(1), on: true, fromNow: true });
+	// The other box takes its height from the tag, whose height would go along to it.
+	const behind = picked(other, [Y], tag);
+	const circle = (followed: TimelineElement, follower: TimelineElement) => wouldCircle(tracksWith(follower, dot, followed), of(follower, X), followed, there(followed, of(follower, X), X));
+	expect(circle(behind, tag)).toBe(true);
+	expect(circle(behind, alone)).toBe(false);
+	expect(circle(other, tag)).toBe(false);
+	// Place from height and height from place: across both.
+	const turned = picked(picked(other, [X], tag, { path: Y }), [Y], tag, { path: X });
+	expect(circle(turned, tag)).toBe(true);
+	// The dot's own height follows the tag's place: the tag's place cannot take it, and goes on with the dot's place.
+	const back = picked(dot, [Y], alone, { path: X });
+	const { property, list } = followedBy({ tracks: tracksWith(alone, back), of: of(alone, X), time: t(1), standing })!;
+	expect(property?.paths).toEqual([X]);
+	expect(list.map(({ paths }) => paths[0])).toContain(X);
+	expect(list.map(({ paths }) => paths[0])).not.toContain(Y);
+});
+
+test("another property of a clip that was split goes on with all its pieces", () => {
+	const one = box("one", 0, { duration: t(4) }), two = box("two", 4, { duration: t(4) });
+	const base = picked(box("tag", 0), [X], one);
+	const tag = { ...base, animations: withFollow({ tracks: tracksWith(base, one, two), element: base, path: X as never, follow: { ...follow(base, X)!, to: ["one", "two"] } }) } as TimelineElement;
+	const tracks = tracksWith(tag, one, two), { element, list } = followedBy({ tracks, of: of(tag, X), time: t(5), standing })!;
+	expect(element.id).toBe("two");
+	const property = list.find(({ paths }) => paths[0] === Y)!;
+	expect(follow(withFollowed({ tracks, of: of(tag, X), followed: element, property, time: t(5), amount: 1 }), X)).toMatchObject({ to: ["one", "two"], path: Y });
 });
 
 test("the other direction follows the same clip in the same way, and goes along with each change", () => {

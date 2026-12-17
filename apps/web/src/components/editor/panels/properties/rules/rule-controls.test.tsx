@@ -389,6 +389,16 @@ test("cancelled, or with the panel closed, everything is as it was", async () =>
 	expect(panel().textContent).toContain("No other clip shows here. Move the playhead.");
 });
 
+test("with the panel gone, no clip is waited for any more", async () => {
+	await showOthers();
+	await press(wave("Position X"));
+	await press(button("Follow"));
+	expect(useClipPick.getState().waiting?.property).toBeDefined();
+	await act(async () => { root?.unmount(); });
+	root = null;
+	expect(useClipPick.getState().waiting).toBeNull();
+});
+
 test("what stands still there is said, and a movement there is drawn, also one without keyframes", async () => {
 	const editor = await showOthers();
 	const drawn = () => panel().querySelector("svg[viewBox] path, canvas") !== null && !panel().textContent?.includes("It stands still there for now.");

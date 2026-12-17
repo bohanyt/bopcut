@@ -3,7 +3,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { ArrowDown01Icon, Target02Icon } from "@hugeicons/core-free-icons";
-import { pointAt, stopClipPick } from "@/attach/pick";
+import { pointAt, stopClipPick, useClipPick } from "@/attach/pick";
 import { clipLabel, followedClip, pieceAt } from "@/attach/targets";
 import { Button, TOUCH_HIT_AREA } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -28,9 +28,22 @@ import { asKeyframes, isPlace, isSize, isTurn, keysOf, type RuledProperty } from
 export function FollowTargets({ of, hint, onPick }: { of: FollowerOf; hint: string; onPick: (id: string) => void }) {
 	const { t } = useI18n();
 	const clips = useEditor((e) => clipsToFollow({ tracks: e.scenes.getActiveScene().tracks, of, time: e.playback.getCurrentTime(), standing: standingIn(e) }));
-	useEffect(() => () => pointAt(null), []);
+	// With the panel gone (another clip selected, the phone's sheet closed) nothing says any more that a click is
+	// waited for. Checked a moment later: in development an effect runs twice.
+	const isHere = useRef(true);
+	const list = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		const { waiting } = useClipPick.getState();
+		isHere.current = true;
+		// On a phone only this says what to do now.
+		list.current?.scrollIntoView?.({ block: "nearest" });
+		return () => {
+			isHere.current = false;
+			queueMicrotask(() => { if (!isHere.current && useClipPick.getState().waiting === waiting) stopClipPick(); });
+		};
+	}, []);
 	return (
-		<div className="flex flex-col gap-2" data-follow-targets>
+		<div ref={list} className="flex flex-col gap-2" data-follow-targets>
 			<p className="text-xs text-pretty">{hint}</p>
 			{clips.length === 0 ? <p className="text-muted-foreground text-xs text-pretty">{t("follow.noneHere")}</p> : (
 				<ul aria-label={t("follow.shownHere")} className="bg-background flex max-h-44 flex-col overflow-y-auto rounded-sm border p-1">
