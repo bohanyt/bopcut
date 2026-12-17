@@ -294,7 +294,7 @@ test("any number of a clip is dragged the same way, a graphic's own setting too"
 	expect(keysOf(past.animations)).toEqual([15, 35]);
 });
 
-test("a clip that wiggles is dragged by its own value, and one that loops in the round it shows", () => {
+test("a clip that wiggles is dragged by its own value, and one that loops as a whole, or by the keyframe it stands on", () => {
 	const wiggle = { kind: "wiggle", amount: 40, perSecond: 2, seed: 3 } as const;
 	const wiggling = { ...keyedClip(setRule({ animations: undefined, propertyPath: "transform.positionX", rule: wiggle }) as never), params: { "transform.positionX": 100 } } as unknown as VisualElement;
 	const target = captureTransformGestureTarget({ element: wiggling, timelineTime: 30_000 });
@@ -310,6 +310,14 @@ test("a clip that wiggles is dragged by its own value, and one that loops in the
 	const looping = { ...keyedClip(setRule({ animations: two, propertyPath: "transform.positionX", rule: { kind: "loop", mode: "repeat" } }) as never), params: {} } as unknown as VisualElement;
 	const second = captureTransformGestureTarget({ element: looping, timelineTime: 15_000 });
 	expect(second.values["transform.positionX"]).toBe(15);
-	const { animations } = buildTransformGesturePatch({ target: second, values: { "transform.positionX": 50 } });
-	expect((getChannel({ animations, propertyPath: "transform.positionX" }) as { keys: { time: number; value: number }[] }).keys.map(({ time, value }) => [time, value])).toEqual([[0, 0], [3000, 50], [12_000, 60]]);
+	const keysAfter = (from: typeof second) => {
+		const { animations } = buildTransformGesturePatch({ target: from, values: { "transform.positionX": from.values["transform.positionX"] + 35 } });
+		return (getChannel({ animations, propertyPath: "transform.positionX" }) as { keys: { time: number; value: number }[] }).keys.map(({ time, value }) => [time, value]);
+	};
+	// No keyframe is added to the round: the movement goes along, as under a clip the playhead is not in.
+	expect(keysAfter(second)).toEqual([[0, 35], [12_000, 95]]);
+	expect(keysAfter(captureTransformGestureTarget({ element: looping, timelineTime: 0 }))).toEqual([[0, 35], [12_000, 60]]);
+	// A movement that plays once still gets a keyframe where the playhead is.
+	const once = { ...looping, animations: two } as unknown as VisualElement;
+	expect(keysAfter(captureTransformGestureTarget({ element: once, timelineTime: 3000 }))).toEqual([[0, 0], [3000, 50], [12_000, 60]]);
 });

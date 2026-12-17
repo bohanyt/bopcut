@@ -3,7 +3,10 @@
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Chart03Icon, Delete02Icon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { ContextMenuItem, ContextMenuLabel, ContextMenuSeparator } from "@/components/ui/context-menu";
+import { openRules, ruledProperty } from "@/components/editor/panels/properties/rules/open-rules";
+import { RuleSign } from "@/components/editor/panels/properties/rules/rule-sign";
 import { useEditor } from "@/editor/use-editor";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { useI18n } from "@/i18n/provider";
 import { getBezierPoint } from "@/animation/bezier";
 import type { NormalizedCubicBezier, SelectedKeyframeRef } from "@/animation/types";
@@ -19,15 +22,18 @@ const MENU_PRESETS = KEYFRAME_MENU_PRESET_IDS.flatMap((id) => BUILTIN_PRESETS.fi
  */
 export function KeyframeMenuItems({
 	keyframes,
-	onOpenGraphEditor,
+	onFocusElsewhere,
 }: {
 	keyframes: SelectedKeyframeRef[];
-	/** The menu is closing to open the graph editor: it keeps the focus. */
-	onOpenGraphEditor: () => void;
+	/** The menu is closing to open something that takes the focus: the graph editor, a panel. */
+	onFocusElsewhere: () => void;
 }) {
 	const { t } = useI18n();
 	const editor = useEditor();
 	const tracks = useEditor((current) => current.scenes.getActiveScene().tracks);
+	const phone = useIsMobile();
+	const [clip] = keyframes.length > 0 ? editor.timeline.getElementsWithTracks({ elements: [keyframes[0]] }) : [];
+	const ruled = ruledProperty(clip?.element, keyframes);
 	const current = getSharedKeyframeCurve({ tracks, keyframes });
 	const canShape = buildKeyframeCurveUpdates({ tracks, keyframes, cubicBezier: [0, 0, 1, 1] }).length > 0;
 	const isCurrent = (value: NormalizedCubicBezier) =>
@@ -66,13 +72,26 @@ export function KeyframeMenuItems({
 				icon={<HugeiconsIcon icon={Chart03Icon} />}
 				onClick={(event) => {
 					event.stopPropagation();
-					onOpenGraphEditor();
+					onFocusElsewhere();
 					// After the menu has closed, or closing it would close the editor too.
 					setTimeout(() => useGraphEditorOpen.setState({ open: true }), 0);
 				}}
 			>
 				{t("graph.open")}
 			</ContextMenuItem>
+			{clip && ruled && (
+				<ContextMenuItem
+					icon={<RuleSign kind="sway" />}
+					onClick={(event) => {
+						event.stopPropagation();
+						onFocusElsewhere();
+						// After the menu has closed, so the panel can take the focus.
+						setTimeout(() => openRules({ editor, trackId: clip.track.id, element: clip.element, path: ruled, phone }), 0);
+					}}
+				>
+					{t("rules.menu")}
+				</ContextMenuItem>
+			)}
 			<ContextMenuItem
 				icon={<HugeiconsIcon icon={Delete02Icon} />}
 				variant="destructive"

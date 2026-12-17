@@ -59,6 +59,7 @@ import { NotesList, useRootBookmarks, useSceneBookmarks } from "@/timeline/bookm
 import { noteBookmarks } from "@/timeline/bookmarks/open-notes";
 import { reviewCounts } from "@/timeline/bookmarks/review";
 import { useGraphEditorController } from "./graph-editor/use-controller";
+import { WholeMovement } from "./graph-editor/whole-movement";
 import { ScriptToggle, VoiceOverControl } from "@/recording/voice-over-control";
 import { ClipToolStrip } from "@/editing/components/quick-tools";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -289,6 +290,7 @@ function ToolbarLeftSection() {
 					onCancelPreview={graphEditor.onCancelPreview}
 					canBounce={graphEditor.canBounce}
 					onBounce={graphEditor.onBounce}
+					overview={graphEditor.open && <WholeMovement state={graphEditor.state} />}
 				>
 					<ToolbarButton
 						icon={<HugeiconsIcon icon={Chart03Icon} />}

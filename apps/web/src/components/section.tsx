@@ -15,12 +15,22 @@ interface SectionContext {
 	collapsible: boolean;
 	/** The content's id, which the header toggle controls. */
 	contentId?: string;
+	/** Opens it, and those it is in; true when one was folded. */
+	reveal: () => boolean;
 }
 
 const SectionCtx = createContext<SectionContext | null>(null);
 
 function useSectionContext() {
 	return useContext(SectionCtx);
+}
+
+/** How long a section takes to open. */
+export const SECTION_OPENS_MS = 100;
+/** Opens the sections something is in, for one that is asked for from elsewhere; true when one was folded. */
+export function useRevealSection(): () => boolean {
+	const section = useSectionContext();
+	return () => section?.reveal() ?? false;
 }
 
 interface SectionProps {
@@ -58,6 +68,7 @@ export function Section({
 	});
 	const isOpen = open ?? ownOpen;
 	const contentId = useId();
+	const around = useSectionContext();
 
 	useEffect(() => {
 		if (!sectionKey) return;
@@ -82,9 +93,15 @@ export function Section({
 		setIsOpen(next);
 		if (sectionKey) sectionExpandedCache.set(sectionKey, next);
 	};
+	const reveal = () => {
+		const outside = around?.reveal() ?? false;
+		if (!collapsible || isOpen) return outside;
+		toggle();
+		return true;
+	};
 
 	return (
-		<SectionCtx.Provider value={{ isOpen, toggle, collapsible, contentId }}>
+		<SectionCtx.Provider value={{ isOpen, toggle, collapsible, contentId, reveal }}>
 			<div
 				className={cn(
 					"flex flex-col",
