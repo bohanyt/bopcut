@@ -132,12 +132,6 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 	const { rev, projectId, ops } = draft;
 	const stored = await syncSnapshot(projectId);
 	if (!stored) return null;
-	// Pictures are put in the project by the editor, which reads them first.
-	const templateOf = await ownTemplatesForDraft(ops, (id) => readOwnTemplate(id, workspace));
-	if (ops.some((op) => {
-		const own = op.op === "template" ? templateOf(op.template) : undefined;
-		return typeof own === "object" && own.file.pictures;
-	})) return null;
 	const { project, root, media } = await readReviewableProject(projectId, signal);
 	// The Mix the draft names, else the root timeline of the saved project.
 	const named = draft.sceneId === undefined ? null : getUserScenes({ scenes: stored.scenes }).find(({ id }) => id === draft.sceneId);
@@ -151,6 +145,14 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 		return answer;
 	}
 	if (!scene) return null;
+	let hasPictures = false;
+	const templateOf = await ownTemplatesForDraft(ops, { scenes: stored.scenes, rootSceneId: scene.id }, async (id) => {
+		const own = await readOwnTemplate(id, workspace);
+		hasPictures ||= !!own?.file.pictures;
+		return own;
+	});
+	// Those are put in the project by the editor, which reads them first.
+	if (hasPictures) return null;
 	const appliedAt = new Date().toISOString();
 	const finish = async (result: Record<string, unknown>) => {
 		const answer = { rev, label: draft.label, appliedAt, projectId, sceneId: scene.id, appliedOn: "server", ...result };

@@ -18,7 +18,7 @@ import * as own from "./own";
 import { PICTURE_LIMITS, readPicture, saysMore, toPictureData } from "./picture-data";
 import { addTemplatePictures } from "./pictures";
 import { placeTemplate } from "./place";
-import { resetTemplate } from "./reset";
+import { remakeTemplates } from "./remake";
 import { clipList } from "./tracks";
 
 const WIDE = { width: 1920, height: 1080 }, TALL = { width: 1080, height: 1920 };
@@ -305,8 +305,7 @@ describe("placing one", () => {
 		const { id } = content(editor);
 		editor.timeline.changeTemplates({ sceneIds: [id], change: (scene) => fillByPerson(scene, { logo: "" }) });
 		expect(editor.media.discardUnusedAsset({ projectId: editor.project.getActive().metadata.id, id: "new-0" })).toBe(true);
-		const { scene, added } = (await resetTemplate({ editor, scene: content(editor), locale: "en" }))!;
-		editor.timeline.changeTemplates({ sceneIds: [id], change: () => scene }, added);
+		await remakeTemplates({ editor, sceneIds: [id], locale: "en" });
 		expect([imageOf(content(editor)).mediaId, !!imageOf(content(editor)).hidden, editor.media.getAssets().length]).toEqual(["new-1", false, 1]);
 		editor.command.undo();
 		expect([imageOf(content(editor)).mediaId, editor.media.getAssets().length]).toEqual(["", 0]);

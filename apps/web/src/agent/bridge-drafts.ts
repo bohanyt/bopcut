@@ -673,7 +673,7 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	if (switched()) return stopSwitched();
 	// Media whose files have banned spans (asset facts), read once the draft's own imports are stored.
 	const bannedMedia = await loadBannedMedia(projectId);
-	const templateOf = failures.some(Boolean) ? undefined : await ownTemplatesForDraft(ops, async (id) => {
+	const templateOf = failures.some(Boolean) ? undefined : await ownTemplatesForDraft(ops, { scenes: editor.scenes.getScenes(), rootSceneId: rootBefore }, async (id) => {
 		const own = await ownTemplate(id).catch((error: unknown) => {
 			if (error instanceof TemplateGone) return null;
 			throw error;

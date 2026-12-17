@@ -1,5 +1,6 @@
 import type { ElementRef, TScene } from "@/timeline";
 import { buildCompoundFromElements } from "@/timeline/compound";
+import { asMade, type TemplateFieldState } from "@/templates/fields";
 import { type ClipParams, clipList, withClipParams } from "@/templates/tracks";
 import type { SceneTemplate } from "@/templates/types";
 import { ScenesChangeCommand } from "./compound";
@@ -52,6 +53,8 @@ export class SaveTemplateCommand extends ScenesChangeCommand {
 			sceneId = made.sceneId;
 			scenes = made.scenes;
 		}
-		return scenes.map((scene) => (scene.id === sceneId ? { ...scene, template, tracks: withClipParams(scene.tracks, room), updatedAt: new Date() } : scene));
+		// Its words and pictures are what this video says, though the design starts with them.
+		const isFilled = ({ kind }: TemplateFieldState) => kind === "text" || kind === "picture";
+		return scenes.map((scene) => (scene.id === sceneId ? asMade({ ...scene, template, tracks: withClipParams(scene.tracks, room), updatedAt: new Date() }, isFilled) : scene));
 	}
 }

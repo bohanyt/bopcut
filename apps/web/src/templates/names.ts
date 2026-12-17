@@ -6,6 +6,12 @@ import type { Words } from "./definition";
 const inLocale = (name: string, words: Words | undefined, locale: Locale) =>
 	words && Object.values(words).includes(name) ? words[locale] : name;
 
+/** Which version a design bopcut comes with has now; undefined for one of the person's own. */
+export const builtInVersion = (id: string): string | undefined => {
+	const definition = BUILT_IN_TEMPLATES.find((candidate) => candidate.id === id);
+	return definition && String(definition.version);
+};
+
 /**
  * The template with the names of a design bopcut comes with, and of its fields, in the language of the interface:
  * they are stored in the language it was placed in, and an agent places it in English. Other names stay.
