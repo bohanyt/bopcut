@@ -8,6 +8,7 @@ import {
 	Folder03Icon,
 	Happy01Icon,
 	HeadphonesIcon,
+	LayoutTopIcon,
 	MagicWand05Icon,
 	TextIcon,
 	ColorsIcon,
@@ -24,6 +25,7 @@ export const TAB_KEYS = [
 	"candidates",
 	"sounds",
 	"text",
+	"templates",
 	"stickers",
 	"effects",
 	"captions",
@@ -58,6 +60,10 @@ export const tabs = {
 		icon: createHugeiconsIcon({ icon: TextIcon }),
 		labelKey: "common.text",
 	},
+	templates: {
+		icon: createHugeiconsIcon({ icon: LayoutTopIcon }),
+		labelKey: "assets.templates",
+	},
 	stickers: {
 		icon: createHugeiconsIcon({ icon: Happy01Icon }),
 		labelKey: "assets.stickers",
@@ -88,7 +94,7 @@ const single = (tab: Tab): RailEntry => ({ key: tab, icon: tabs[tab].icon, label
 /** Five places: what is added (media, text, sound, effects), then the AI's brief and footage picks. */
 const GROUPED_RAIL: readonly RailEntry[] = [
 	{ key: "media", icon: tabs.media.icon, labelKey: "assets.media", tabs: ["media", "stickers"] },
-	{ key: "text", icon: tabs.text.icon, labelKey: "common.text", tabs: ["text", "captions"] },
+	{ key: "text", icon: tabs.text.icon, labelKey: "common.text", tabs: ["text", "templates", "captions"] },
 	single("sounds"),
 	single("effects"),
 	{ key: "ai", icon: createHugeiconsIcon({ icon: AiBrain01Icon }), labelKey: "assets.ai", tabs: ["brief", "candidates"] },
@@ -96,8 +102,8 @@ const GROUPED_RAIL: readonly RailEntry[] = [
 
 /** CapCut and Filmora keep a tab each, in their own order; bopcut's brief and picks come last. */
 const APP_RAILS: Partial<Record<EditorStyle, readonly RailEntry[]>> = {
-	capcut: (["media", "sounds", "text", "stickers", "effects", "captions", "brief", "candidates"] as const).map(single),
-	filmora: (["media", "sounds", "text", "effects", "stickers", "captions", "brief", "candidates"] as const).map(single),
+	capcut: (["media", "sounds", "text", "templates", "stickers", "effects", "captions", "brief", "candidates"] as const).map(single),
+	filmora: (["media", "sounds", "text", "templates", "effects", "stickers", "captions", "brief", "candidates"] as const).map(single),
 };
 
 /** The left rail in `style`. Every tab is on it once. */

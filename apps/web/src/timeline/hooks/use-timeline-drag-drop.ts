@@ -1,6 +1,7 @@
 import { useEffect, useReducer, useState, type RefObject } from "react";
 import { useEditor } from "@/editor/use-editor";
 import { addEffectFromEditor } from "@/effects/add-to-clips";
+import { useI18n } from "@/i18n/provider";
 import { useCommittedRef } from "@/hooks/use-committed-ref";
 import { processMediaFile } from "@/media/processing";
 import {
@@ -24,6 +25,7 @@ export function useTimelineDragDrop({
 	getTrackExpansionHeight,
 }: UseTimelineDragDropProps) {
 	const editor = useEditor();
+	const { locale } = useI18n();
 
 	const config: DragDropConfig = {
 		zoomLevel,
@@ -45,6 +47,8 @@ export function useTimelineDragDrop({
 		isImportedMedia: (file) => editor.media.findImportedFile(file) !== undefined,
 		executeCommand: (command) => editor.command.execute({ command }),
 		insertElement: (args) => editor.timeline.insertElement(args),
+		addTemplate: (args) => void import("@/templates/place").then(({ placeTemplate }) => placeTemplate({ editor, locale, ...args }))
+			.catch((error) => console.error("Failed to place the template:", error)),
 		addClipEffect: ({ trackId, elementId, effectType }) => void addEffectFromEditor({ editor, elements: [{ trackId, elementId }], effectType }),
 	};
 	const configRef = useCommittedRef(config);

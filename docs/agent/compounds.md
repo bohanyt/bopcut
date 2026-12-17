@@ -1,6 +1,6 @@
 # Agent guide: Compound clips
 
-Part of the [bopcut agent guide](../../AGENT.md): compound clips in the editor and for agents, and multicam clips.
+Part of the [bopcut agent guide](../../AGENT.md): compound clips in the editor and for agents, multicam clips, and templates.
 
 ## Compound clips
 A compound clip is an element `{type:"compound", sceneId, startTime, duration, trimStart, trimEnd, sourceDuration, params}` that points at a nested scene with `kind:"compound"` (hidden from the scene picker; regular scenes have no `kind`). The nested scene's tracks render as one layer: nested time = `t - startTime + trimStart`. `params` are the video ones: `transform.*`, `opacity`, and `blendMode` act on the whole group; `volume` (dB) and `muted` act on all nested audio (audio clips and video source audio). Nested gains add up exactly; only the final gain is clamped. Compound `volume` is a single gain for now: it cannot be keyframed (`keyframable: false`) until automation is composed into the nested mix. A compound on the main track keeps the blurred background, taken from its nested main-track media.
@@ -74,6 +74,23 @@ Recordings of one moment, from several cameras and a separate microphone, in one
 "multicam":{"angles":["Host","Guest"], "sound":["Mic"], "cuts":[[0,1],[12.4,2],[18,1]], "noPicture":{"2":[[0,4.5]]}}
 ```
 `cuts` is `[time, angle]` on the root timeline: the angle shows from there until the next one, where the clip plays at all (`visible` in `instances`). `noPicture` says where an angle was not recorded.
+
+## Templates
+A template is a ready-made design to fill in: a name with a role, a title over the whole picture, a call to follow. On the timeline it is an ordinary compound clip, so it moves, splits, copies and exports like one. Its nested scene has `template`:
+
+```json
+{ "from": { "id": "margin-name", "hash": "1" }, "name": "Margin name", "frame": { "width": 1920, "height": 1080 },
+  "in": 84000, "out": 48000,
+  "fields": [{ "id": "title", "name": "Name", "fits": 30, "set": [{ "element": "<clip id>", "param": "content" }] }] }
+```
+
+- A **field** stores no value. It shows what the first of its properties (`set`) has and writes all of them, so it always agrees with the picture. `param` is a key of the clip's params, or `hidden` (then on shows the clip). `as: "ink"` takes black or white instead, whichever reads best on the field's color. `fits` is about how many characters fit at full size; longer text wraps, then gets smaller ([Text that fits](visuals.md#text-that-fits)). A field whose clips are all deleted is gone; one whose property has keyframes inside the clip shows as animated and is not set there.
+- `in` and `out` (ticks) are the lengths of the start and the end animation. They keep them when an edge of the clip is dragged or nudged: the middle stretches, the keyframes and the in and out animations go along, and no part is trimmed away. Below about a tenth of a second for the middle, the start and the end get shorter together, and get their length back when the clip is made longer again. This is worked out when the clip changes, not while it plays.
+- A clip that shows only a part of its template (split, trimmed by a ripple trim, or shorter than what was added inside it) is trimmed as any compound clip, so a cut keeps the picture. So is one with a video, a sound or a compound clip inside, which have a length of their own.
+
+In the editor: **Text > Templates** (a tab of its own in the CapCut and Filmora styles). `+` or a double-click puts a design at the playhead on a layer above the video, laid out for the frame of the Mix; a drag puts it where it is dropped, never on Main. The **Template** tab in Properties then has its fields: what is typed shows at once and is saved as one Undo step with Enter or by leaving the field (Shift+Enter starts a line). **Timing** sets how long the start and the end are, **Open** shows the clips inside, **Break apart** makes them ordinary clips, and **Reset to template** brings back the design as it came. With several templates selected, the fields they share are changed in all of them at once. The designs are free to use in any work (CC0).
+
+For now an agent sees a template as the compound clip it is, and changes what is inside as in any other ([below](#compound-clips-for-agents)).
 
 ## Compound clips for agents
 

@@ -34,6 +34,10 @@ import { addSceneClip, type SceneClip, withLights } from "@/space3d/scene-clips"
 import { getBrowserTranslator } from "@/i18n/browser";
 import { AddMulticamContentCommand, ChangeMulticamCommand, CreateMulticamCommand } from "@/commands/timeline/element/multicam";
 import type { BuiltMulticam } from "@/multicam/create";
+import { AddTemplateContentCommand, ChangeTemplateCommand } from "@/commands/timeline/element/template";
+import type { BuiltTemplate } from "@/templates/build";
+import { settleTemplates } from "@/templates/stretch";
+import { canPlaceTimeSpansOnTrack } from "@/timeline/placement/overlap";
 import { multicamFromMedia } from "@/multicam/from-media";
 import { withAngle } from "@/multicam/edit";
 import { type EndedAngle, switchAngles } from "@/multicam/switch";
@@ -108,10 +112,26 @@ const FINE_TRIM_STEPS = { roll: "history.roll", slip: "history.slip", slide: "hi
 /** What a speed change on several clips did: how many changed, and how many kept theirs because they would overlap the next clip or are locked. */
 export type RetimeCounts = { changed: number; overlap: number; locked: number };
 
+/** A change to the content of some templates. */
+export type TemplateChange = { sceneIds: readonly string[]; change: (content: TScene) => TScene };
+
+/** `scene` with the change made, when it is one of those; as it is when it can no longer take it (a field an agent animated meanwhile). */
+function changedContent(scene: TScene, { sceneIds, change }: TemplateChange): TScene {
+	if (!sceneIds.includes(scene.id)) return scene;
+	try {
+		return change(scene);
+	} catch {
+		return scene;
+	}
+}
+
 export class TimelineManager {
 	private listeners = new Set<() => void>();
 	private previewOverlay = new Map<string, Partial<TimelineElement>>();
 	private previewTracks: SceneTracks | null = null;
+	/** What a field of a template does to the content of these while it is typed in or dragged. */
+	private previewContent: TemplateChange | null = null;
+	private shownScenes: { from: TScene[]; tracks: SceneTracks | null; content: TemplateChange | null; scenes: TScene[] } | null = null;
 	/** The clips a speed preview retimes: a commit of it records only their speed and length as the person's. */
 	private retimePreviewTargets?: ReadonlySet<string>;
 	private previewGesture: PreviewGesture | null = null;
@@ -1179,7 +1199,59 @@ export class TimelineManager {
 	}
 
 	isPreviewActive(): boolean {
-		return this.previewOverlay.size > 0;
+		return this.previewOverlay.size > 0 || this.previewContent !== null;
+	}
+
+	/**
+	 * Shows the content of these templates with a field changed, until commitPreview or discardPreview. The
+	 * change is made to the content as it is then, so one an agent makes meanwhile stays.
+	 */
+	previewTemplates(change: TemplateChange): void {
+		this.previewContent = change;
+		this.notify();
+	}
+
+	/** The project's scenes with what is previewed inside compound clips: a field of a template, or a template being stretched. */
+	getPreviewScenes(): TScene[] {
+		const from = this.editor.scenes.getScenes();
+		const { previewTracks: tracks, previewContent: content, shownScenes: shown } = this;
+		if (!content && (!tracks || !from.some(({ template }) => template))) return from;
+		if (shown?.from === from && shown.tracks === tracks && shown.content === content) return shown.scenes;
+		const filled = content ? from.map((scene) => changedContent(scene, content)) : from;
+		const openId = this.editor.scenes.getActiveSceneOrNull()?.id;
+		const open = tracks ? filled.map((scene) => (scene.id === openId ? { ...scene, tracks } : scene)) : filled;
+		const settled = settleTemplates(filled, open);
+		const scenes = settled === open ? filled : settled;
+		this.shownScenes = { from, tracks, content, scenes };
+		return scenes;
+	}
+
+	/**
+	 * Puts a template on the timeline at `startTime` (one undo step): on the top video track with room, else a
+	 * new one, never on Main. `newTrackAt`: on a new track at this place in the list.
+	 */
+	addTemplate({ scene, element, startTime, newTrackAt, trackId: wanted }: BuiltTemplate & { startTime: MediaTime; newTrackAt?: number; trackId?: string }): ElementRef {
+		const { id: _id, ...clip } = element;
+		const timeSpans = [{ startTime, duration: element.duration }];
+		const free = this.editor.scenes.getActiveScene().tracks.overlay.filter((candidate) =>
+			candidate.type === "video" && !candidate.hidden && !candidate.locked && canPlaceTimeSpansOnTrack({ track: candidate, timeSpans }));
+		const track = newTrackAt === undefined ? (free.find(({ id }) => id === wanted) ?? free[0]) : undefined;
+		const added = newTrackAt === undefined ? undefined : new AddTrackCommand({ type: "video", index: newTrackAt });
+		const trackTo = added?.getTrackId() ?? track?.id;
+		const insert = new InsertElementCommand({ element: { ...clip, startTime }, placement: trackTo ? { mode: "explicit", trackId: trackTo } : { mode: "newTrack" } });
+		this.editor.command.execute({ command: new BatchCommand([new AddTemplateContentCommand(scene), ...(added ? [added] : []), insert], undefined, "history.addTemplate") });
+		const trackId = insert.getTrackId();
+		if (!trackId) throw new Error("Template was not placed");
+		return { trackId, elementId: insert.getElementId() };
+	}
+
+	/** Changes the content of these templates in one undo step; nothing when it stays the same. */
+	changeTemplates(change: TemplateChange): void {
+		const contents = this.editor.scenes.getScenes().flatMap((scene) => {
+			const next = changedContent(scene, change);
+			return next === scene ? [] : [next];
+		});
+		if (contents.length) this.editor.command.execute({ command: new ChangeTemplateCommand(contents) });
 	}
 
 	previewElementUpdates({ updates }: { updates: readonly ElementUpdate[] }): void {
@@ -1269,6 +1341,14 @@ export class TimelineManager {
 	/** Saves what is previewed as one Undo step; `along` are steps already taken that belong to it (the import of a file it uses). */
 	commitPreview({ along = [] }: { along?: readonly Command[] } = {}): void {
 		this.lockedPreviewNotified = false;
+		const content = this.previewContent;
+		this.previewContent = null;
+		this.commitPreviewOverlay(along);
+		// After it: either one replaces the tracks, which drops what is still previewed.
+		if (content) this.changeTemplates(content);
+	}
+
+	private commitPreviewOverlay(along: readonly Command[]): void {
 		if (this.previewOverlay.size === 0) return;
 		const committedTracks = this.editor.scenes.getActiveSceneOrNull()?.tracks;
 		if (!committedTracks) {
@@ -1301,9 +1381,10 @@ export class TimelineManager {
 
 	discardPreview({ notify = true }: { notify?: boolean } = {}): void {
 		this.lockedPreviewNotified = false;
-		if (this.previewOverlay.size === 0) return;
+		if (!this.isPreviewActive()) return;
 		this.previewOverlay.clear();
 		this.previewTracks = null;
+		this.previewContent = null;
 		this.retimePreviewTargets = undefined;
 		if (notify) this.notify();
 	}
@@ -1487,6 +1568,7 @@ export class TimelineManager {
 		this.cancelPreviewGesture();
 		this.previewOverlay.clear();
 		this.previewTracks = null;
+		this.previewContent = null;
 		this.retimePreviewTargets = undefined;
 		const before = this.editor.scenes.getActiveSceneOrNull()?.tracks;
 		const tracks = before && this.editor.command.recordsHumanFields ? recordHumanTrackEdit(before, newTracks) : newTracks;

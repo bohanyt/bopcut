@@ -22,6 +22,7 @@ import { normalizableClips } from "@/editing/normalize-loudness";
 import { MultiTransformControl } from "./components/multi-transform";
 import { MultiMotionBlur } from "./components/motion-blur-section";
 import { MultiSpeedControl } from "@/speed/components/multi-speed";
+import { MultiTemplateSection } from "@/templates/components/template-tab";
 import { MultiAnimationSection } from "@/animation/components/multi-animation";
 import { isLockedElement } from "@/timeline/lock";
 import { is3dScene } from "@/timeline/scene3d";
@@ -75,6 +76,7 @@ export function PropertiesPanel() {
 		return (
 			<div className="panel bg-background flex h-full flex-col overflow-auto rounded-sm border">
 				{text?.element.type === "text" && <CaptionProperties element={text.element} trackId={text.track.id} presetsOnly />}
+				<MultiTemplateSection refs={selectedElements} />
 				<MultiAnimationSection refs={selectedElements} />
 				<MultiTransformControl refs={selectedElements} />
 				<MultiMotionBlur refs={selectedElements} />
@@ -99,7 +101,8 @@ export function PropertiesPanel() {
 	if (!elementWithTrack) return null;
 
 	const { element, track } = elementWithTrack;
-	const config = getPropertiesConfig({ element, mediaAssets, in3dScene });
+	const isTemplate = element.type === "compound" && editor.scenes.getScenes().some(({ id, template }) => id === element.sceneId && template);
+	const config = getPropertiesConfig({ element, mediaAssets, in3dScene, isTemplate });
 	const visibleTabs = config.tabs;
 
 	const storedTabId = activeTabPerType[element.type];

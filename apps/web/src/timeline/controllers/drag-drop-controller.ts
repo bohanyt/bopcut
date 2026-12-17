@@ -83,6 +83,8 @@ export interface DragDropConfig {
 		elementId: string;
 		effectType: string;
 	}) => void;
+	/** Puts a template on this track, or on a new one at a place in the list of tracks. */
+	addTemplate?: (args: { id: string; startTime: MediaTime; trackId?: string; newTrackAt?: number }) => void;
 }
 
 function sameDropTarget(a: DropTarget | null, b: DropTarget | null): boolean {
@@ -130,7 +132,14 @@ function elementTypeFromDrag({
 			return "effect";
 		case "media":
 			return dragData.mediaType;
+		case "template":
+			return "compound";
 	}
+}
+
+/** A template goes above the video: over Main it gets a new track right above it. */
+function aboveMain(target: DropTarget, { overlay }: SceneTracks): DropTarget {
+	return target.isNewTrack || target.trackIndex !== overlay.length ? target : { ...target, isNewTrack: true, insertPosition: "above" };
 }
 
 function getTargetElementTypesForDrag({
@@ -150,6 +159,7 @@ function getDurationForDrag({
 	dragData: TimelineDragData;
 	mediaAssets: MediaAsset[];
 }): MediaTime {
+	if (dragData.type === "template") return toElementDurationTicks({ seconds: dragData.duration });
 	if (dragData.type !== "media") return DEFAULT_NEW_ELEMENT_DURATION;
 	const media = mediaAssets.find((asset) => asset.id === dragData.id);
 	return toElementDurationTicks({ seconds: media?.duration });
@@ -250,7 +260,7 @@ export class DragDropController {
 		const targetElementTypes = getTargetElementTypesForDrag({ dragData });
 
 		const sceneTracks = this.config.getSceneTracks();
-		const target = computeDropTarget({
+		const found = computeDropTarget({
 			elementType,
 			mouseX: coords.mouseX,
 			mouseY: coords.mouseY,
@@ -264,6 +274,7 @@ export class DragDropController {
 			targetElementTypes,
 			frameRate: this.config.getActiveProjectFps(),
 		});
+		const target = dragData.type === "template" ? aboveMain(found, sceneTracks) : found;
 
 		if (dragData.type === "effect" && dragData.clipsOnly && !target?.targetElement) {
 			// Only a clip can take it: off a clip there is nowhere to drop it.
@@ -440,6 +451,14 @@ export class DragDropController {
 			case "media":
 				this.executeMediaDrop({ target, dragData });
 				return;
+			case "template": {
+				const track = orderedTracks({ sceneTracks: this.config.getSceneTracks() })[target.trackIndex];
+				this.config.addTemplate?.({
+					id: dragData.id, startTime: target.xPosition,
+					...(target.isNewTrack ? { newTrackAt: target.trackIndex } : { trackId: track?.id }),
+				});
+				return;
+			}
 		}
 	}
 

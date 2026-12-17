@@ -44,9 +44,18 @@ export function PropertyParamField({
 	keyframe,
 	afterLabel,
 	suffix,
+	name,
+	placeholder,
+	shortText,
 }: {
 	param: ParamDefinition;
 	value: ParamValue;
+	/** The field's name, when it is not the setting's. */
+	name?: string;
+	/** Of a text field that is empty. */
+	placeholder?: string;
+	/** A text of one line: the field starts that high, and Enter leaves it (Shift+Enter starts a line). */
+	shortText?: boolean;
 	onPreview: (value: ParamValue) => void;
 	onCommit: () => void;
 	keyframe?: {
@@ -62,7 +71,7 @@ export function PropertyParamField({
 	suffix?: string;
 }) {
 	const { locale, t } = useI18n();
-	const label = t(param.labelKey);
+	const label = name ?? t(param.labelKey);
 	return (
 		<SectionField
 			label={label}
@@ -80,6 +89,9 @@ export function PropertyParamField({
 		>
 			<ParamInput
 				param={param}
+				label={label}
+				placeholder={placeholder}
+				shortText={shortText}
 				value={value}
 				clipSeconds={clipSeconds}
 				suffix={suffix}
@@ -117,6 +129,9 @@ export function shownNumberParam(param: NumberParamDefinition): NumberParamDefin
 
 function ParamInput({
 	param,
+	label,
+	placeholder,
+	shortText,
 	value,
 	clipSeconds,
 	suffix,
@@ -124,6 +139,10 @@ function ParamInput({
 	onCommit,
 }: {
 	param: ParamDefinition;
+	/** The label beside a field is not tied to it: each control carries its own name. */
+	label: string;
+	placeholder?: string;
+	shortText?: boolean;
 	value: ParamValue;
 	clipSeconds?: number;
 	suffix?: string;
@@ -132,8 +151,6 @@ function ParamInput({
 }) {
 	const { t } = useI18n();
 	const { timeline } = useEditor();
-	// The label beside a field is not tied to it: each control carries its own name.
-	const label = t(param.labelKey);
 	if (param.type === "number") {
 		return (
 			<NumberParamField
@@ -217,6 +234,8 @@ function ParamInput({
 			<TextParamField
 				label={label}
 				multiline
+				placeholder={placeholder}
+				short={shortText}
 				value={String(value)}
 				onPreview={onPreview}
 				onCommit={onCommit}
@@ -236,12 +255,16 @@ function ParamInput({
 function TextParamField({
 	label,
 	multiline,
+	placeholder,
+	short,
 	value,
 	onPreview,
 	onCommit,
 }: {
 	label: string;
 	multiline: boolean;
+	placeholder?: string;
+	short?: boolean;
 	value: string;
 	onPreview: (value: string) => void;
 	onCommit: () => void;
@@ -257,14 +280,18 @@ function TextParamField({
 
 	const field = {
 		"aria-label": label,
+		placeholder,
 		value: draft ?? value,
 		onChange: ({ currentTarget }: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
 			setDraft(currentTarget.value);
 			onPreview(currentTarget.value);
 		},
 		/** Escape leaves the field without committing: the blur that follows drops the edit. */
-		onKeyDown: ({ key }: KeyboardEvent) => {
-			if (key === "Escape") cancelled.current = true;
+		onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+			if (event.key === "Escape") cancelled.current = true;
+			if (!short || event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+			event.preventDefault();
+			event.currentTarget.blur();
 		},
 		onBlur: () => {
 			if (cancelled.current) {
@@ -277,7 +304,7 @@ function TextParamField({
 		},
 	};
 	return multiline ? (
-		<Textarea {...field} />
+		<Textarea {...field} {...(short && { rows: 1, className: "min-h-9 field-sizing-content" })} />
 	) : (
 		<input
 			className="border-input bg-accent h-9 w-full rounded-md border px-3 text-sm outline-none"

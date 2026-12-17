@@ -41,9 +41,17 @@ export interface EffectDragData extends BaseDragData {
 	clipsOnly?: boolean;
 }
 
+/** A design from the Templates panel. */
+export interface TemplateDragData extends BaseDragData {
+	type: "template";
+	/** Seconds. */
+	duration: number;
+}
+
 export type TimelineDragData =
 	| MediaDragData
 	| TextDragData
 	| StickerDragData
 	| GraphicDragData
-	| EffectDragData;
+	| EffectDragData
+	| TemplateDragData;

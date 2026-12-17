@@ -33,6 +33,7 @@ Effects "composition").
 | Track | Trek |
 | Clip | Klip |
 | Compound clip | Klip gabungan |
+| Template | Template |
 | Scene | Scene |
 | Playhead | Playhead |
 | Bookmark | Penanda |

@@ -93,15 +93,15 @@ test("every style's rail holds every tab once; bopcut, Premiere Pro and After Ef
 	for (const style of ["bopcut", "premiere", "after-effects"] as const) {
 		expect(railFor(style).map((entry) => [entry.key, ...entry.tabs])).toEqual([
 			["media", "media", "stickers"],
-			["text", "text", "captions"],
+			["text", "text", "templates", "captions"],
 			["sounds", "sounds"],
 			["effects", "effects"],
 			["ai", "brief", "candidates"],
 		]);
 	}
 	// CapCut and Filmora keep a tab each, in their own order.
-	expect(railFor("capcut").map((entry) => entry.key)).toEqual(["media", "sounds", "text", "stickers", "effects", "captions", "brief", "candidates"]);
-	expect(railFor("filmora").map((entry) => entry.key)).toEqual(["media", "sounds", "text", "effects", "stickers", "captions", "brief", "candidates"]);
+	expect(railFor("capcut").map((entry) => entry.key)).toEqual(["media", "sounds", "text", "templates", "stickers", "effects", "captions", "brief", "candidates"]);
+	expect(railFor("filmora").map((entry) => entry.key)).toEqual(["media", "sounds", "text", "templates", "effects", "stickers", "captions", "brief", "candidates"]);
 	expect(railEntryOf(railFor("bopcut"), "captions").key).toBe("text");
 });
 
@@ -135,7 +135,8 @@ test("showing a file in Media counts as the last tab open there", async () => {
 
 test("the CapCut style keeps a tab per kind, named as there", async () => {
 	await mount(<TabBar />, "capcut");
-	expect(railLabels()).toHaveLength(8);
+	expect(railLabels()).toHaveLength(9);
+	expect(railLabels()).toContain("Text templates");
 	await click("[data-rail='captions']");
 	expect(useAssetsPanelStore.getState().activeTab).toBe("captions");
 });
@@ -146,11 +147,11 @@ test("a shared place's tabs sit side by side; arrows move between them", async (
 	const list = dom.document.querySelector("[role='tablist']")!;
 	expect(list.getAttribute("aria-label")).toBe("Text");
 	const tabs = () => [...dom.document.querySelectorAll("[data-place-tab]")] as unknown as HTMLElement[];
-	expect(tabs().map((tab) => [tab.textContent, tab.getAttribute("aria-selected")])).toEqual([["Text", "true"], ["Captions", "false"]]);
+	expect(tabs().map((tab) => [tab.textContent, tab.getAttribute("aria-selected")])).toEqual([["Text", "true"], ["Templates", "false"], ["Captions", "false"]]);
 	await click("[data-place-tab='captions']");
 	expect(useAssetsPanelStore.getState().activeTab).toBe("captions");
 	await act(async () => {
-		tabs()[1].dispatchEvent(new dom.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }) as never);
+		tabs()[2].dispatchEvent(new dom.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }) as never);
 	});
 	expect(useAssetsPanelStore.getState().activeTab).toBe("text");
 	expect(dom.document.activeElement as unknown).toBe(tabs()[0]);

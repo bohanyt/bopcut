@@ -17,6 +17,7 @@ import {
 	TICKS_PER_SECOND,
 	ZERO_MEDIA_TIME,
 } from "@/wasm";
+import { wholeTemplatePatch } from "@/templates/stretch";
 import type {
 	ComputeGroupResizeArgs,
 	GroupResizeMember,
@@ -133,6 +134,12 @@ function buildResizeUpdate({
 	side: ResizeSide;
 	deltaTime: MediaTime;
 }): GroupResizeUpdate {
+	if (member.stretches) {
+		const duration = side === "left" ? subMediaTime({ a: member.duration, b: deltaTime }) : addMediaTime({ a: member.duration, b: deltaTime });
+		const startTime = side === "left" ? addMediaTime({ a: member.startTime, b: deltaTime }) : member.startTime;
+		return { trackId: member.trackId, elementId: member.elementId, patch: { startTime, duration, ...wholeTemplatePatch(duration) } };
+	}
+
 	const sourceDelta = getSourceDeltaForClipDelta({
 		member,
 		side,
