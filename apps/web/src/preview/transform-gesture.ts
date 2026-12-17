@@ -116,7 +116,7 @@ const SCALE_PATHS: readonly string[] = ["transform.scaleX", "transform.scaleY"];
  * about a shared point moves the position keys by the clip's own move; they are not turned with it. Without
  * keys only how far a size wiggles or sways changes, which grows with the size.
  */
-function shiftAllKeys({ animations, propertyPath, from, to }: {
+export function shiftAllKeys({ animations, propertyPath, from, to }: {
 	animations: ElementAnimations | undefined;
 	propertyPath: string;
 	from: number;

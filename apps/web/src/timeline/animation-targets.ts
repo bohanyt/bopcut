@@ -32,6 +32,8 @@ import type { TimelineElement } from "@/timeline";
 import { isMaskableElement, isVisualElement } from "@/timeline/element-utils";
 
 export interface AnimationPathDescriptor {
+	/** The setting it is, as it is stored. */
+	param: ParamDefinition;
 	channelLayout: ParamChannelLayout;
 	defaultInterpolation: AnimationInterpolation;
 	numericRanges?: Partial<Record<string, NumericSpec>>;
@@ -67,6 +69,7 @@ function buildParamDescriptor({
 	}
 
 	return {
+		param,
 		channelLayout: getParamChannelLayout({ param }),
 		defaultInterpolation: getParamDefaultInterpolation({ param }),
 		numericRanges: paramNumericRanges({ param }),

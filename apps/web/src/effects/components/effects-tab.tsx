@@ -401,7 +401,7 @@ function EffectSection({
 					)}
 					{definition.params.filter((param) => param.type !== "curve").map((param) => (
 						<div key={`${effect.id}:${param.key}`} className="flex flex-col gap-3.5">
-							<div className="px-4">
+							<div className="flex flex-col gap-2 px-4">
 								<EffectParamField
 									element={element}
 									trackId={trackId}
@@ -411,9 +411,7 @@ function EffectSection({
 									buildBaseUpdates={(value) => baseUpdates({ key: param.key, value })}
 								/>
 								{onToggle && effect.type === GREEN_SCREEN_EFFECT && param.key === "color" && (
-									<div className="mt-2">
-										<KeyColorTools clip={{ trackId, elementId: element.id }} effectId={effect.id} color={String(renderParams.color ?? param.default)} />
-									</div>
+									<KeyColorTools clip={{ trackId, elementId: element.id }} effectId={effect.id} color={String(renderParams.color ?? param.default)} />
 								)}
 							</div>
 							<Separator />
@@ -473,6 +471,7 @@ function EffectParamField({
 			clipSeconds={element.duration / TICKS_PER_SECOND}
 			onPreview={animated.onPreview}
 			onCommit={animated.onCommit}
+			rule={{ element, trackId, paths: [propertyPath] }}
 			keyframe={
 				param.keyframable === false
 					? undefined

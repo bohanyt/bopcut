@@ -69,12 +69,14 @@ import {
 import {
 	Section,
 	SectionContent,
+	FieldPair,
 	SectionField,
 	SectionFields,
 	SectionHeader,
 	SectionTitle,
 } from "@/components/section";
 import { KeyframeToggle } from "@/components/editor/panels/properties/components/keyframe-toggle";
+import { RuleButton, type RuleOf, RulePanel } from "@/components/editor/panels/properties/rules/rule-controls";
 import { useElementPlayhead } from "@/components/editor/panels/properties/hooks/use-element-playhead";
 import { useKeyframedParamProperty } from "@/components/editor/panels/properties/hooks/use-keyframed-param-property";
 import { usePropertyDraft } from "@/components/editor/panels/properties/hooks/use-property-draft";
@@ -529,16 +531,16 @@ function MaskParamsFields({
 				<TextMaskFields mask={mask} shown={shown} previewParam={previewParam} onCommit={onCommit} />
 			) : null}
 			{features.hasPosition && "centerX" in mask.params && (
-				<div className="grid grid-cols-2 gap-2">
+				<FieldPair>
 					<MaskSetting shown={shown} paramKey="centerX" label={t("params.positionX")} icon="X" />
 					<MaskSetting shown={shown} paramKey="centerY" label={t("params.positionY")} icon="Y" />
-				</div>
+				</FieldPair>
 			)}
 			{features.sizeMode === "width-height" && "width" in mask.params && (
-				<div className="grid grid-cols-2 gap-2">
+				<FieldPair>
 					<MaskSetting shown={shown} paramKey="width" icon="W" />
 					<MaskSetting shown={shown} paramKey="height" icon="H" />
-				</div>
+				</FieldPair>
 			)}
 			{features.sizeMode === "height-only" && "height" in mask.params && <MaskSetting shown={shown} paramKey="height" icon="H" />}
 			{features.sizeMode === "width-only" && "width" in mask.params && <MaskSetting shown={shown} paramKey="width" icon="W" />}
@@ -549,10 +551,10 @@ function MaskParamsFields({
 				<MaskSetting shown={shown} paramKey="rotation" icon={<HugeiconsIcon icon={RotateClockwiseIcon} />} />
 			)}
 			<MaskSetting shown={shown} paramKey="feather" icon={<HugeiconsIcon icon={FeatherIcon} />} />
-			<div className="grid grid-cols-2 gap-2">
+			<FieldPair>
 				<MaskSetting shown={shown} paramKey="strokeWidth" icon="W" />
 				<MaskColor shown={shown} paramKey="strokeColor" />
-			</div>
+			</FieldPair>
 			{strokeAlignParam ? (
 				<Select
 					value={mask.params.strokeAlign}
@@ -608,35 +610,43 @@ function useMaskSetting({ shown, paramKey, label }: { shown: ShownMask; paramKey
 			onToggle={keyed.toggleKeyframe}
 		/>
 	);
-	return { param, name, value, toggle, onPreview: keyed.onPreview, onCommit: keyed.onCommit };
+	const of: RuleOf = { element, trackId, paths: [buildMaskParamPath({ maskId: mask.id, paramKey })] };
+	const buttons = <>{toggle}<RuleButton of={of} name={name} param={param} /></>;
+	return { param, name, value, buttons, panel: <RulePanel of={of} name={name} shown={param} />, onPreview: keyed.onPreview, onCommit: keyed.onCommit };
 }
 
 function MaskSetting({ shown, paramKey, label, icon }: { shown: ShownMask; paramKey: string; label?: string; icon?: React.ReactNode }) {
-	const { param, name, value, toggle, onPreview, onCommit } = useMaskSetting({ shown, paramKey, label });
+	const { param, name, value, buttons, panel, onPreview, onCommit } = useMaskSetting({ shown, paramKey, label });
 	if (param.type !== "number" || typeof value !== "number") return null;
 	return (
-		<SectionField label={name} beforeLabel={toggle}>
-			<MaskNumberField icon={icon} label={name} param={param} value={value} onPreview={onPreview} onCommit={onCommit} />
-		</SectionField>
+		<>
+			<SectionField label={name} beforeLabel={buttons}>
+				<MaskNumberField icon={icon} label={name} param={param} value={value} onPreview={onPreview} onCommit={onCommit} />
+			</SectionField>
+			{panel}
+		</>
 	);
 }
 
 function MaskColor({ shown, paramKey }: { shown: ShownMask; paramKey: string }) {
 	const { timeline } = useEditor();
-	const { name, value, toggle, onPreview, onCommit } = useMaskSetting({ shown, paramKey });
+	const { name, value, buttons, panel, onPreview, onCommit } = useMaskSetting({ shown, paramKey });
 	return (
-		<SectionField label={name} beforeLabel={toggle}>
-			<ColorPicker
-				beginDragGesture={timeline.beginPreviewGesture}
-				label={name}
-				value={String(value).replace(/^#/, "").toUpperCase()}
-				onChange={(color) => onPreview(`#${color}`)}
-				onChangeEnd={(color) => {
-					onPreview(`#${color}`);
-					onCommit();
-				}}
-			/>
-		</SectionField>
+		<>
+			<SectionField label={name} beforeLabel={buttons}>
+				<ColorPicker
+					beginDragGesture={timeline.beginPreviewGesture}
+					label={name}
+					value={String(value).replace(/^#/, "").toUpperCase()}
+					onChange={(color) => onPreview(`#${color}`)}
+					onChangeEnd={(color) => {
+						onPreview(`#${color}`);
+						onCommit();
+					}}
+				/>
+			</SectionField>
+			{panel}
+		</>
 	);
 }
 

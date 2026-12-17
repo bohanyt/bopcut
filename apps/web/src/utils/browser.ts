@@ -153,11 +153,13 @@ export function followFocusOrigin(doc: Document): void {
  * Whether a key belongs to the focused control, so an editor shortcut leaves it: Space and Enter press
  * a button, and open or choose in a list; arrows move in a list or tabs, and change a slider (Space
  * still plays there); a letter finds an option. Only for a control reached with the keyboard: after a
- * click or a drag, the editor's keys work (Space plays, the arrows step frames).
+ * click or a drag, the editor's keys work (Space plays, the arrows step frames). A panel that Escape
+ * closes keeps it (`data-control-keys="escape"` on the panel), however what is in it was reached.
  */
 export function isKeyForFocusedControl({ element, key }: { element: Element; key: string }): boolean {
 	const ownKeys = element.getAttribute("data-control-keys")?.split(" ") ?? [];
 	if (ownKeys.includes("delete") && (key === "delete" || key === "backspace")) return true;
+	if (key === "escape") return element.closest("[data-control-keys~='escape']") !== null;
 	let byKeyboard = false;
 	if (followedDocuments.has(element.ownerDocument)) byKeyboard = focusedByKey.has(element);
 	else try { byKeyboard = element.matches(":focus-visible"); } catch { return false; }

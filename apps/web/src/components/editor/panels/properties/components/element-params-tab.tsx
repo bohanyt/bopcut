@@ -1,13 +1,14 @@
 "use client";
 
 import { atRest, hasKeyframesForPath, resolveAnimationPathValueAtTime } from "@/animation";
-import { Section, SectionContent, SectionFields, SectionHeader, SectionTitle } from "@/components/section";
+import { FieldPair, Section, SectionContent, SectionFields, SectionHeader, SectionTitle } from "@/components/section";
 import { useI18n } from "@/i18n/provider";
 import type { StaticMessageKey } from "@/i18n/translate";
 import { useElementPlayhead } from "@/components/editor/panels/properties/hooks/use-element-playhead";
 import { useKeyframedParamProperty } from "@/components/editor/panels/properties/hooks/use-keyframed-param-property";
 import { PropertyParamField } from "@/components/editor/panels/properties/components/property-param-field";
 import type { ParamDefinition, ParamValue, ParamValues } from "@/params";
+import { shiftAllKeys } from "@/preview/transform-gesture";
 import type { ReactNode } from "react";
 import { FrameAlignButtons } from "./frame-align";
 import { ScaleFields } from "./scale-fields";
@@ -100,7 +101,7 @@ export function ElementParamsTab({
 			];
 		}
 		if (present.length === 1) return [field(present[0])];
-		const pair = <div key={present.map((param) => param.key).join("+")} className="grid grid-cols-2 gap-2">{present.map(field)}</div>;
+		const pair = <FieldPair key={present.map((param) => param.key).join("+")}>{present.map(field)}</FieldPair>;
 		if (typeof row !== "string" && "position" in row && present.length === 2) {
 			const [x, y] = present;
 			return [
@@ -173,10 +174,11 @@ export function ElementParamField({
 	suffix?: string;
 	afterLabel?: ReactNode;
 }) {
+	const keyed = hasKeyframesForPath({ animations: element.animations, propertyPath: param.key });
 	const { localTime, isPlayheadWithinElementRange, getLocalTime } = useElementPlayhead({
 		startTime: element.startTime,
 		duration: element.duration,
-		hasKeyframes: hasKeyframesForPath({ animations: element.animations, propertyPath: param.key }),
+		hasKeyframes: keyed,
 		keyframable: param.keyframable,
 	});
 	const resolvedValue = resolveAnimationPathValueAtTime({
@@ -195,8 +197,13 @@ export function ElementParamField({
 		getLocalTime,
 		isPlayheadWithinElementRange,
 		resolvedValue,
-		buildBaseUpdates: ({ value }) =>
-			writeElementParamValue({ element, param, value }),
+		buildBaseUpdates: ({ value }) => ({
+			...writeElementParamValue({ element, param, value }),
+			// How far a size wiggles or sways grows with it, as when it is dragged in the preview.
+			...(param.key.startsWith("transform.scale") && !keyed && {
+				animations: shiftAllKeys({ animations: element.animations, propertyPath: param.key, from: Number(resolvedValue), to: Number(value) }),
+			}),
+		}),
 	});
 
 	return (
@@ -208,6 +215,7 @@ export function ElementParamField({
 			afterLabel={afterLabel}
 			onPreview={animatedParam.onPreview}
 			onCommit={animatedParam.onCommit}
+			rule={{ element, trackId, paths: [param.key] }}
 			keyframe={
 				param.keyframable === false
 					? undefined

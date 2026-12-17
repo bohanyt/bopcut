@@ -30,6 +30,7 @@ import {
 import { usePropertyDraft } from "../hooks/use-property-draft";
 import { fromSliderPosition, keyedSliderValue, scrubPerPixel, settleOnDetent, SLIDER_POSITIONS, toSliderPosition, type SliderScale } from "@/params/slider-scale";
 import { KeyframeToggle } from "./keyframe-toggle";
+import { RuleButton, type RuleOf, RulePanel } from "../rules/rule-controls";
 import { Textarea } from "@/components/ui/textarea";
 import { useEditor } from "@/editor/use-editor";
 import { useCommittedRef } from "@/hooks/use-committed-ref";
@@ -43,6 +44,7 @@ export function PropertyParamField({
 	onPreview,
 	onCommit,
 	keyframe,
+	rule,
 	afterLabel,
 	suffix,
 	name,
@@ -64,6 +66,8 @@ export function PropertyParamField({
 		isDisabled: boolean;
 		onToggle: () => void;
 	};
+	/** The property itself, for a movement of its own (a sway, a loop): its button and, when open, its panel. */
+	rule?: RuleOf;
 	/** The clip's length in seconds, for sliders limited to half of it. */
 	clipSeconds?: number;
 	/** A control at the right end of the label's line. */
@@ -73,18 +77,21 @@ export function PropertyParamField({
 }) {
 	const { locale, t } = useI18n();
 	const label = name ?? t(param.labelKey);
-	return (
+	const field = (
 		<SectionField
 			label={label}
 			afterLabel={afterLabel}
 			beforeLabel={
 				keyframe && param.keyframable !== false ? (
-					<KeyframeToggle
-						isActive={keyframe.isActive}
-						isDisabled={keyframe.isDisabled}
-						title={t("properties.toggleKeyframe", { property: label.toLocaleLowerCase(locale) })}
-						onToggle={keyframe.onToggle}
-					/>
+					<>
+						<KeyframeToggle
+							isActive={keyframe.isActive}
+							isDisabled={keyframe.isDisabled}
+							title={t("properties.toggleKeyframe", { property: label.toLocaleLowerCase(locale) })}
+							onToggle={keyframe.onToggle}
+						/>
+						{rule && <RuleButton of={rule} name={label} param={param} />}
+					</>
 				) : undefined
 			}
 		>
@@ -101,6 +108,7 @@ export function PropertyParamField({
 			/>
 		</SectionField>
 	);
+	return rule ? <>{field}<RulePanel of={rule} name={label} shown={param} suffix={suffix} /></> : field;
 }
 
 /**
