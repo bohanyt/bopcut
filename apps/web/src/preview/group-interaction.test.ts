@@ -38,6 +38,8 @@ function fixture() {
 	};
 	const scene = {
 		getTracks: () => tracks,
+		getScenes: () => [],
+		openCompound: () => {},
 		getCurrentTime: () => 0,
 		getMediaAssets: () => [],
 		getCanvasSize: () => ({ width: 1000, height: 1000 }),

@@ -27,6 +27,7 @@ export function useTransformHandles({
 			isSpace: () => editor.scenes.getActiveScene().space === "3d",
 			getSelectedElements: () => editor.selection.getSelectedElements(),
 			getTracks: () => editor.timeline.getPreviewTracks() ?? editor.scenes.getActiveScene().tracks,
+			getScenes: () => editor.timeline.getPreviewScenes(),
 			getCurrentTime: () => editor.playback.getCurrentTime(),
 			getMediaAssets: () => editor.media.getAssets(),
 			getCanvasSize: () => editor.project.getCanvasSize(),

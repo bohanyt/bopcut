@@ -37,6 +37,10 @@ export interface ElementWithBounds {
 	elementId: string;
 	element: TimelineElement;
 	bounds: ElementBounds;
+	/** How far the middle of its box is from the clip's place, before its size and turn; left out for none. */
+	middle?: { x: number; y: number };
+	/** Whether it shows something at a point at this moment, for a clip that is not its whole box. */
+	draws?: (at: { x: number; y: number }) => boolean;
 }
 
 function getVisualElementBounds({

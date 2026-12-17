@@ -48,9 +48,9 @@ export function getHitElements({
 	const hits: ElementWithBounds[] = [];
 
 	for (let i = elementsWithBounds.length - 1; i >= 0; i--) {
-		const { bounds } = elementsWithBounds[i];
+		const { bounds, draws } = elementsWithBounds[i];
 		if (
-			pointInRotatedRect({
+			draws ? draws({ x: canvasX, y: canvasY }) : pointInRotatedRect({
 				px: canvasX,
 				py: canvasY,
 				cx: bounds.cx,

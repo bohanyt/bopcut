@@ -6,10 +6,8 @@ import type { MediaAsset } from "@/media/types";
 import { finishFocusedField } from "@/utils/browser";
 import type { PreviewPointerCapture } from "@/preview/pointer-capture";
 import type { PreviewGesture, TimelineManager } from "@/core/managers/timeline-manager";
-import {
-	getVisibleElementsWithBounds,
-	type ElementWithBounds,
-} from "@/preview/element-bounds";
+import { getShownElements } from "@/preview/compound-bounds";
+import type { ElementWithBounds } from "@/preview/element-bounds";
 import {
 	getHitElements,
 	hitTest,
@@ -27,20 +25,22 @@ import type { TCanvasSize } from "@/project/types";
 import {
 	buildTransformGesturePatch,
 	captureTransformGestureTarget,
+	isPlacedElement,
+	middleAt,
+	type PlacedElement,
 	type TransformGestureTarget,
 } from "@/preview/transform-gesture";
 import { isController } from "@/attach/controller";
 import { withoutCarried } from "@/attach/follow";
 import { markedControllers } from "@/attach/targets";
 import { asMark } from "@/preview/controller-marks";
-import { isVisualElement } from "@/timeline/element-utils";
 import type {
 	ElementRef,
 	SceneTracks,
 	TextElement,
 	TimelineElement,
 	TimelineTrack,
-	VisualElement,
+	TScene,
 } from "@/timeline";
 
 const MIN_DRAG_DISTANCE = 0.5;
@@ -78,6 +78,8 @@ interface DraggingGesture extends CapturedPointerState {
 		readonly height: number;
 		readonly rotation: number;
 	};
+	/** From the first element's place to the middle of that box. */
+	readonly middle: Point;
 	readonly elements: readonly DragElementSnapshot[];
 }
 
@@ -125,6 +127,10 @@ export interface SceneReader {
 	/** Whether the open scene is a 3D one: what is shown is not where a flat canvas has it, so the Scene3dController picks there. */
 	isSpace?: () => boolean;
 	getTracks: () => SceneTracks;
+	/** All of the project, for what compound clips show. */
+	getScenes: () => readonly TScene[];
+	/** Opens a compound clip. */
+	openCompound: (clip: ElementRef) => void;
 	getCurrentTime: () => number;
 	getMediaAssets: () => MediaAsset[];
 	getCanvasSize: () => TCanvasSize;
@@ -238,14 +244,14 @@ function toDragElementSnapshots({
 	timelineTime: number;
 	tracks: SceneTracks;
 }): DragElementSnapshot[] {
-	const isVisibleVisualElement = (value: {
+	const isShown = (value: {
 		track: TimelineTrack;
 		element: TimelineElement;
-	}): value is { track: TimelineTrack; element: VisualElement } =>
-		isVisualElement(value.element) && !value.element.hidden &&
+	}): value is { track: TimelineTrack; element: PlacedElement } =>
+		isPlacedElement(value.element) && !value.element.hidden &&
 		!("hidden" in value.track && value.track.hidden);
 
-	const shown = elementsWithTracks.filter(isVisibleVisualElement)
+	const shown = elementsWithTracks.filter(isShown)
 		.map(({ track, element }) => ({ trackId: track.id, elementId: element.id, element }));
 	const moved = new Set(withoutCarried(shown, tracks));
 	return shown.map((entry) => ({
@@ -391,6 +397,7 @@ export class PreviewInteractionController {
 			]);
 			return;
 		}
+		if (hit.element.type === "compound") this.deps.scene.openCompound({ trackId: hit.trackId, elementId: hit.elementId });
 		if (hit.element.type !== "text") return;
 		this.editText({ trackId: hit.trackId, elementId: hit.elementId, element: hit.element });
 	}
@@ -424,12 +431,12 @@ export class PreviewInteractionController {
 
 		if (this.beginPose({ currentTarget, pointerId, point: startPos })) return;
 
-		const hits = getHitElements({
-			canvasX: startPos.x,
-			canvasY: startPos.y,
-			elementsWithBounds: this.getVisibleElementsWithBounds(),
-		});
+		const at = { canvasX: startPos.x, canvasY: startPos.y };
+		const shown = this.getVisibleElementsWithBounds();
+		const hits = getHitElements({ ...at, elementsWithBounds: shown });
 		const selectedElements = this.deps.selection.getSelected();
+		// A selected clip with gaps is dragged by its whole box; a click in a gap goes to what is seen there.
+		const whole = shown.flatMap(({ draws, ...entry }) => (draws && selectedElements.some(({ elementId }) => elementId === entry.elementId) ? [entry] : []));
 
 		const releasePointer = this.deps.viewport.pointerCapture.tryCapture(
 			{ currentTarget, pointerId },
@@ -446,7 +453,7 @@ export class PreviewInteractionController {
 			topmostHit: hits[0] ?? null,
 			// A controller's mark is a handle: a drag from it moves that, not the selected clip under it.
 			selectedHit: hits[0] && isController(hits[0].element) && !selectedElements.some(({ elementId }) => elementId === hits[0].elementId) ? null : resolvePreferredHit({
-				hits,
+				hits: [...hits, ...getHitElements({ ...at, elementsWithBounds: whole })],
 				preferredElements: [...selectedElements],
 			}),
 			selectedElements,
@@ -566,11 +573,12 @@ export class PreviewInteractionController {
 		if (this.deps.scene.isSpace?.()) return [];
 		const tracks = this.deps.scene.getTracks();
 		const currentTime = this.deps.scene.getCurrentTime();
-		const shown = getVisibleElementsWithBounds({
+		const shown = getShownElements({
 			tracks,
 			currentTime,
 			canvasSize: this.deps.scene.getCanvasSize(),
 			mediaAssets: this.deps.scene.getMediaAssets(),
+			scenes: this.deps.scene.getScenes(),
 		});
 		if (!shown.some(({ element }) => isController(element))) return shown;
 		// A controller shows nothing: a selected one is taken by its box, one with a mark by that, and a click goes through the others.
@@ -635,6 +643,7 @@ export class PreviewInteractionController {
 				height: dragTarget.bounds.height,
 				rotation: dragTarget.bounds.rotation,
 			},
+			middle: dragTarget.middle ? middleAt(dragTarget.middle, draggableElements[0].target.transform) : { x: 0, y: 0 },
 			elements: draggableElements,
 		};
 		this.notify();
@@ -654,9 +663,10 @@ export class PreviewInteractionController {
 		const deltaX = currentPos.x - drag.origin.x;
 		const deltaY = currentPos.y - drag.origin.y;
 
+		// Where the middle of its box goes.
 		const proposedPosition = {
-			x: position.x + deltaX,
-			y: position.y + deltaY,
+			x: position.x + drag.middle.x + deltaX,
+			y: position.y + drag.middle.y + deltaY,
 		};
 
 		const shouldSnap = !this.deps.input.isShiftHeld();
@@ -678,8 +688,8 @@ export class PreviewInteractionController {
 
 		this.deps.preview.onSnapLinesChange?.(activeLines);
 
-		const deltaSnappedX = snappedPosition.x - position.x;
-		const deltaSnappedY = snappedPosition.y - position.y;
+		const deltaSnappedX = snappedPosition.x - drag.middle.x - position.x;
+		const deltaSnappedY = snappedPosition.y - drag.middle.y - position.y;
 
 		this.deps.timeline.previewElements(
 			drag.elements.filter(({ isCarried }) => !isCarried).map(({ trackId, elementId, target }) => ({

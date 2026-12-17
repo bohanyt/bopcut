@@ -70,6 +70,8 @@ export function previewDeps(editor: EditorCore, snapLines: { current: SnapLine[]
 		input: { isShiftHeld: () => false },
 		scene: {
 			getTracks,
+			getScenes: () => editor.timeline.getPreviewScenes(),
+			openCompound: () => {},
 			getCurrentTime: () => t(2),
 			getMediaAssets: () => [],
 			getCanvasSize: () => CANVAS,
