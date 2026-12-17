@@ -15,7 +15,7 @@ import { isHttpUrl, parseTime } from "../src/retrieval/time";
 import { joinNegativeValues } from "./cli-args";
 import { loadEnvLocal } from "./retrieval-cli";
 
-const commands = ["status", "selection", "notes", "export", "frames", "transcript", "transcript-view", "narration-plan", "view", "review", "draft-check", "scorecard", "voice", "separate", "denoise", "cutout", "upscale", "remove-area", "image-to-3d", "auto-rig", "convert-video", "join-recording", "candidates", "find-media", "silence-plan", "beats", "clean-takes", "read-timeline", "apply-ops", "read-changes", "mixes", "angles", "versions", "assemble", "import", "packs"] as const;
+const commands = ["status", "selection", "notes", "export", "frames", "transcript", "transcript-view", "narration-plan", "view", "review", "draft-check", "scorecard", "voice", "separate", "denoise", "cutout", "upscale", "remove-area", "image-to-3d", "auto-rig", "convert-video", "join-recording", "candidates", "find-media", "silence-plan", "beats", "clean-takes", "read-timeline", "apply-ops", "read-changes", "mixes", "angles", "versions", "assemble", "import", "packs", "templates"] as const;
 type Command = typeof commands[number];
 const usage = `Use: bun run agent <${commands.join("|")}> [--project-id ID] [--timeout SECONDS]`;
 const transcriptUsage = "Use: bun run agent transcript <url> [--lang CODE] [--range START-END] [--timeout S] [--project-id ID]";
@@ -90,6 +90,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			...(command === "apply-ops" && { file: { type: "string" }, force: { type: "boolean" }, json: { type: "boolean" } }),
 			...(command === "read-changes" && { after: { type: "string" }, json: { type: "boolean" } }),
 			...(command === "versions" && { save: { type: "string" }, json: { type: "boolean" } }),
+			...(command === "templates" && { group: { type: "string" }, json: { type: "boolean" } }),
 			...(command === "clean-takes" && { gap: { type: "string" }, track: { type: "string" }, media: { type: "string" }, take: { type: "string" }, "no-captions": { type: "boolean" }, loudness: { type: "string" }, breath: { type: "string" }, verify: { type: "boolean" }, "no-notes": { type: "boolean" }, json: { type: "boolean" } }),
 			...(command === "narration-plan" && { clip: { type: "string" }, "new-media": { type: "string" },
 				json: { type: "boolean" }, from: { type: "string" }, to: { type: "string" }, all: { type: "boolean" } }),
@@ -405,7 +406,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 		request = parseFrameInput({ times, elements, noteId: values.note, sceneId: values["scene-id"], width: values.width === undefined ? undefined : Number(values.width), angles: values.angles, allowMissing });
 	}
 	return { command: command as Exclude<Command, "transcript" | "review" | "draft-check" | "scorecard" | "voice" | "separate" | "denoise" | "cutout" | "upscale" | "remove-area" | "image-to-3d" | "auto-rig" | "convert-video" | "join-recording" | "candidates" | "find-media">, projectId, timeoutMs, origin: url.origin,
-		...(media !== undefined && { media }), ...(request && { request }), ...(narration && { narration }), ...(silence && { silence }), ...(cleanTakes && { silence: cleanTakes }), ...(timelineQuery && { silence: timelineQuery }), ...(post && { post }) }; // silence: query parameters
+		...(media !== undefined && { media }), ...(request && { request }), ...(narration && { narration }), ...(silence && { silence }), ...(cleanTakes && { silence: cleanTakes }), ...(timelineQuery && { silence: timelineQuery }), ...(command === "templates" && typeof values.group === "string" && { silence: { group: values.group } }), ...(post && { post }) }; // silence: query parameters
 }
 
 async function transcriptCommand(request: TranscriptRequest, timeoutMs: number) {

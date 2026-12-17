@@ -498,3 +498,13 @@ test("import_bundle makes a bundle a project in a hidden browser and answers wit
 	expect(await call("import_bundle", {})).toMatchObject({ isError: true });
 	expect(await call("import_bundle", { path: "missing/bundle.json" })).toMatchObject({ isError: true });
 });
+
+test("list_templates and the CLI list the designs, without a project", async () => {
+	const { structuredContent, isError } = await call("list_templates", { group: "names" });
+	expect(isError).toBeFalsy();
+	expect(structuredContent.templates[0]).toMatchObject({ id: "margin-name", fields: { title: "text 30: Name" } });
+	expect((await call("list_templates", { group: "intros" })).isError).toBe(true);
+	const cli = (query: string) => handleCli(new Request(`http://127.0.0.1:3000/api/agent/cli/templates${query}`), "templates", workspace);
+	expect(await (await cli("?group=names")).json()).toEqual(structuredContent);
+	expect((await cli("?group=intros")).status).toBe(400);
+});

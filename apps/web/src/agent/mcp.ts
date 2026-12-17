@@ -26,6 +26,7 @@ import { findMedia, MAX_RESULTS } from "@/candidates/find-media";
 import { MAX_SCRIPT_BYTES, readProjectScript, writeProjectScript } from "./script-server";
 import { duplicateCodesError, scriptLines } from "./script-lines";
 import { readAngles } from "./angles-server";
+import { listTemplates, TEMPLATE_GROUPS } from "@/templates/catalog";
 import { listMixes } from "./mixes-server";
 import { projectVersions, saveProjectVersion } from "./versions-server";
 import { glossarySummary, readGlossary, writeGlossary } from "@/transcription/glossary-server";
@@ -352,6 +353,14 @@ export const MCP_TOOLS = [
 		description: "The multicam clips of a project, in few tokens: per clip match (for the op), angles (names, angle 1 first), sound, cuts [[time, angle], ...] in timeline seconds, and noPicture where an angle was not recorded. " +
 			"To change which camera shows, send submit_draft with {op: \"angles\", match, cuts}: the changed list, or the part of it from a time on, with to where it stops.",
 		inputSchema: { type: "object", properties: { projectId }, required: ["projectId"], additionalProperties: false },
+		annotations: readOnly,
+	},
+	{
+		name: "list_templates", title: "List the ready-made designs",
+		description: "Designs to put in a video and fill in (a name with a role, a big title, a call to follow), so titles need not be built by hand. " +
+			"Per design: id, about (when to use it), len (seconds), min (the shortest with its whole start and end) and fields: \"text 30: Name\" holds about 30 characters at full size. " +
+			"Add one with submit_draft: {op: \"template\", template: id, agent_id, start, duration, fields: {title: \"…\"}}. Change it later with {op: \"set\", match, fields, duration}.",
+		inputSchema: { type: "object", properties: { group: { type: "string", enum: [...TEMPLATE_GROUPS], description: "Only this kind (default all)." } }, additionalProperties: false },
 		annotations: readOnly,
 	},
 	{
@@ -879,6 +888,7 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 			const angles = await readAngles(requireProject(args));
 			return angles ? structured({ value: angles }) : failure("No such project.");
 		}
+		case "list_templates": return structured({ value: listTemplates(args.group as string | undefined) });
 		case "list_versions": {
 			const versions = await projectVersions(requireProject(args));
 			return versions ? structured({ value: versions }) : failure("No such project.");

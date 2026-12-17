@@ -135,6 +135,17 @@ test("a template goes on a track above the video, and Undo takes the clip and it
 	expect([editor.scenes.getScenes().length, clips({ tracks: tracks() }).some(({ id }) => id === ref.elementId)]).toEqual([count - 1, false]);
 });
 
+test("a template does not go under a picture that would cover it", () => {
+	const { editor } = previewEditor();
+	const place = (start: number) => editor.timeline.addTemplate({ ...buildTemplate({ definition: margin, frame: WIDE, locale: "en" }), startTime: t(start) });
+	const first = place(0);
+	// Over the first one: a layer of its own on top. The layer below is free after it, but this one covers it there.
+	const second = place(3);
+	expect(second.trackId).not.toBe(first.trackId);
+	expect(place(6).trackId).not.toBe(first.trackId);
+	expect(place(20).trackId).toBe(editor.scenes.getActiveScene().tracks.overlay.find(({ type }) => type === "video")!.id);
+});
+
 test("pulling either edge stretches the content, shown while dragging, in one Undo step", () => {
 	const { editor, clip, content, resize } = placed();
 	const before = content();

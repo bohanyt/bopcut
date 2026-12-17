@@ -43,7 +43,7 @@ import { mixCanvas } from "@/timeline/mixes";
 import { getUserScenes } from "@/timeline/compound";
 
 /** The ops the server applies by itself; any other op in a draft sends it to the hidden editor. */
-const SERVER_OPS = new Set(["set", "delete", "cut", "add", "replace", "group", "ungroup", "transition", "animate", "note", "resolve-note", "reply-note", "delete-note", "mix", "split-layout", "compound", "face-follow", "split-shots", "line-up", "multicam", "angles", "roll", "slip", "slide"]);
+const SERVER_OPS = new Set(["set", "delete", "cut", "add", "replace", "group", "ungroup", "transition", "animate", "note", "resolve-note", "reply-note", "delete-note", "mix", "split-layout", "compound", "face-follow", "split-shots", "line-up", "multicam", "angles", "template", "roll", "slip", "slide"]);
 
 /** The elements an add, replace or compound builds (compound contents included), and the recordings of a multicam clip made from Media. */
 function elementsOf(op: DraftOp): AgentElement[] {

@@ -10,7 +10,7 @@ import { withHumanFields, isHumanFieldPath, equalHumanValue } from "@/timeline/h
 import type { ParamValues } from "@/params";
 import { type ElementRecord, StaleError, assertNotStale, assertRippleNotStale, fieldsMapOf, humanFieldsSince, touchedFields } from "./stale";
 import { calculateTotalDuration, type Bookmark, type SceneTracks, type TScene, type TimelineElement } from "@/timeline";
-import { TICKS_PER_SECOND } from "@/wasm";
+import { type MediaTime, TICKS_PER_SECOND } from "@/wasm";
 import { isCompoundElement, relocateVisualCompounds, sceneHasVisualContent, syncCompoundDurations } from "@/timeline/compound";
 import { applyRippleAdjustments, computeRippleAdjustments } from "@/ripple";
 import { hasPlace } from "@/attach/links";
@@ -61,6 +61,8 @@ import { mixOp } from "./draft-ops/mix";
 import { cutOp, freezeOp } from "./draft-ops/cut";
 import { deleteOp, groupOp, ungroupOp } from "./draft-ops/structure";
 import { audioTrackOp, evidenceOp, motionOp, replaceMediaOp, wordsOp } from "./draft-ops/media";
+import { fillTemplateFields, refuseFieldsAsParams, templateOp } from "./draft-ops/template";
+import { stretchedContent, stretchTemplate, wholeTemplatePatch } from "@/templates/stretch";
 
 /** `compound` = add into that compound clip's content (times relative to it). */
 export type DraftTrackRef = AgentTrackRef & { compound?: AgentMatch };
@@ -91,6 +93,8 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[]; force?: bo
 		angle?: number;
 		/** The clip of the same timeline it follows from now on; null lets it go. It stays where it is seen at `at` (see agent/attach). */
 		attachTo?: AgentAttachTo;
+		/** Templates: what is filled in, by field id, such as `{title: "Sari Wulandari"}` (see draft-ops/template). */
+		fields?: Record<string, unknown>;
 	}
 	| { op: "delete"; match: AgentMatch }
 	/** Deletes the matched element and puts `element` in its place, as one op (all or nothing). */
@@ -164,6 +168,11 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[]; force?: bo
 	| { op: "angles"; match: AgentMatch; cuts?: [number, number][]; to?: number; fill?: boolean }
 	/** Moves the cut at a clip, the recording inside it, or the clip between its neighbours; the timeline stays as long (see draft-ops/fine-trim). */
 	| FineTrimOp
+	/**
+	 * A ready-made design (`list_templates`) as a clip, with what is filled in by field id, on a free layer above the
+	 * pictures unless `track` names one. The clips inside are named `<agent_id>.<part>`, such as `guest.title`.
+	 */
+	| { op: "template"; template: string; agent_id?: string; name?: string; start: number; duration?: number; track?: DraftTrackRef; fields?: Record<string, unknown> }
 	/** In and out animation presets on the matched clip (see agent/animate). */
 	| { op: "animate"; match: AgentMatch; in?: AgentAnimateSide; out?: AgentAnimateSide }
 	| ({ op: "compound"; track?: DraftTrackRef; agent_id?: string; name: string; start: number; duration?: number; trimStart?: number }
@@ -196,7 +205,7 @@ type SetOp = Extract<DraftOp, { op: "set" }>;
 const SET_FIELDS: Record<keyof SetOp, true> = {
 	op: true, match: true, onConflict: true, take: true, force: true, start: true, duration: true, trimStart: true, name: true, params: true, caption: true,
 	keyframes: true, keyframesMode: true, rules: true, speed: true, maintainPitch: true, muteRamp: true, masks: true, effects: true, effectsMode: true, cut: true, startAtWord: true, endAfterWord: true,
-	space: true, angle: true, attachTo: true,
+	space: true, angle: true, attachTo: true, fields: true,
 };
 /** What to send instead, for snapshot fields that a `set` does not change. */
 const SET_INSTEAD: Record<string, string> = {
@@ -583,7 +592,9 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 	const run = (op: DraftOp, result: any) => {
 		const keep = operation.keep;
 		activeKeep = false;
-		const take = keep ? takeHumanFields(op.take) : new Set<string>();
+		// The fields of a template belong to the clips inside it: they go to whatever fills them in.
+		const takenFields = keep && op.op === "set" && Array.isArray(op.take) ? op.take.filter((field) => typeof field === "string" && field.startsWith("fields.")) : [];
+		const take = keep ? takeHumanFields(takenFields.length ? op.take?.filter((field) => !takenFields.includes(field)) : op.take) : new Set<string>();
 		const kept = new Set<string>();
 		const reportKept = () => { if (kept.size) result.kept = [...kept].sort(); };
 		const staleFor = (hit: ElementHit) => keep && hit.element.agentId
@@ -671,6 +682,11 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 					const { space: _before, ...nested } = sceneOf(hit.element.sceneId);
 					replace({ ...nested, ...(space.is && { space: space.is }), updatedAt: new Date() });
 				}
+				refuseFieldsAsParams(ctx, hit.element, op.params);
+				if (op.fields !== undefined) fillTemplateFields(ctx, hit, op.fields, { take: new Set(takenFields), kept }, result);
+				// A whole template gets longer or shorter in its middle; a trim, and one that was cut, works as on any clip.
+				const stretched = op.duration !== undefined && !op.trimStart ? stretchedContent(list, hit.element) : null;
+				let stretchedTo: MediaTime | undefined;
 				editTracks(hit.sceneId, (tracks) => {
 					const track = orderedTracks(tracks).find((t) => t.id === hit.track.id) as any;
 					const el = track.elements[hit.index];
@@ -705,6 +721,10 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 							throw new Error(`set: ${round3(seconds(patch.duration ?? from.duration))} s from trimStart ${round3(seconds(trimStart))} s plays ${round3(seconds(-remaining))} s past the end of the media; at most ${Math.floor(seconds(fits) * 1000) / 1000} s fits (${hit.element.agentId ?? hit.element.name})`);
 						}
 						patch.trimEnd = Math.max(0, Math.round(remaining));
+					}
+					if (stretched && patch.duration !== undefined && patch.duration !== el.duration) {
+						stretchedTo = patch.duration as MediaTime;
+						Object.assign(patch, wholeTemplatePatch(stretchedTo));
 					}
 					// Animation presets written as raw params are checked like an animate op.
 					try {
@@ -798,7 +818,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 						const trimChanged = merged.duration !== el.duration || merged.trimStart !== el.trimStart;
 						let source: number | undefined;
 						if (isCompoundElement(merged) && (op.duration !== undefined || op.trimStart !== undefined)) {
-							source = compoundSourceDuration(merged);
+							source = stretchedTo ?? compoundSourceDuration(merged);
 							if (source === undefined) throw new Error(`cannot check the compound's source range because its content is missing (${hit.element.agentId ?? hit.element.name})`);
 						} else if (trimChanged && (el.type === "video" || el.type === "audio")) {
 							source = el.sourceDuration ?? secs(sourceEnd(el));
@@ -808,6 +828,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 					if (keep && equalHumanValue(el, merged)) return false;
 					track.elements[hit.index] = merged;
 				});
+				if (stretched && stretchedTo !== undefined) replace(stretchTemplate(stretched, stretchedTo));
 				if (op.attachTo !== undefined) list = attachAgentClips(list, [{ sceneId: hit.sceneId, elementId: hit.element.id, attachTo: op.attachTo, label: hit.element.agentId ?? hit.element.name }]);
 				touched.push({ sceneId: hit.sceneId, elementId: hit.element.id });
 				address(result, "element", hit.sceneId, hit.element.id);
@@ -838,6 +859,8 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				return lineUpOp(ctx, op, result);
 			case "multicam":
 				return multicamOp(ctx, op, result);
+			case "template":
+				return templateOp(ctx, op, result);
 			case "angles":
 				return anglesOp(ctx, op, result);
 			case "roll":

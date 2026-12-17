@@ -85,12 +85,24 @@ A template is a ready-made design to fill in: a name with a role, a title over t
 ```
 
 - A **field** stores no value. It shows what the first of its properties (`set`) has and writes all of them, so it always agrees with the picture. `param` is a key of the clip's params, or `hidden` (then on shows the clip). `as: "ink"` takes black or white instead, whichever reads best on the field's color. `fits` is about how many characters fit at full size; longer text wraps, then gets smaller ([Text that fits](visuals.md#text-that-fits)). A field whose clips are all deleted is gone; one whose property has keyframes inside the clip shows as animated and is not set there.
-- `in` and `out` (ticks) are the lengths of the start and the end animation. They keep them when an edge of the clip is dragged or nudged: the middle stretches, the keyframes and the in and out animations go along, and no part is trimmed away. Below about a tenth of a second for the middle, the start and the end get shorter together, and get their length back when the clip is made longer again. This is worked out when the clip changes, not while it plays.
+- `in` and `out` (ticks) are the lengths of the start and the end animation. They keep them when an edge of the clip is dragged or nudged: the middle stretches, the keyframes and the in and out animations go along, and no part is trimmed away. When the middle would be less than a tenth of the clip, the start and the end get shorter together, and get their length back when the clip is made longer again. This is worked out when the clip changes, not while it plays.
 - A clip that shows only a part of its template (split, trimmed by a ripple trim, or shorter than what was added inside it) is trimmed as any compound clip, so a cut keeps the picture. So is one with a video, a sound or a compound clip inside, which have a length of their own.
 
 In the editor: **Text > Templates** (a tab of its own in the CapCut and Filmora styles). `+` or a double-click puts a design at the playhead on a layer above the video, laid out for the frame of the Mix; a drag puts it where it is dropped, never on Main. The **Template** tab in Properties then has its fields: what is typed shows at once and is saved as one Undo step with Enter or by leaving the field (Shift+Enter starts a line). **Timing** sets how long the start and the end are, **Open** shows the clips inside, **Break apart** makes them ordinary clips, and **Reset to template** brings back the design as it came. With several templates selected, the fields they share are changed in all of them at once. The designs are free to use in any work (CC0).
 
-For now an agent sees a template as the compound clip it is, and changes what is inside as in any other ([below](#compound-clips-for-agents)).
+**For agents:** a designed name, title or call to follow in one op, instead of text, plates and keyframes by hand.
+
+1. **Choose.** `list_templates` (CLI `templates`, optional `--group names|titles|cards`) lists the designs in few tokens:
+   ```json
+   {"id":"margin-name","group":"names","about":"A person's name and role, when they first appear","len":5,"min":1.3,
+    "fields":{"title":"text 30: Name","subtitle":"text 48: Role","accent":"color: Accent","paper":"color: Plate"}}
+   ```
+   `"text 30: Name"`: about 30 characters fit at full size. `len` is its length when no `duration` is given, and `min` the shortest that keeps its whole start and end, in seconds. The same field ids are used by all of them: `title`, `subtitle`, `label`, `number`, `accent`, `paper`.
+2. **Place it, filled in:** `{"op":"template","template":"margin-name","agent_id":"guest","start":12.4,"duration":4,"fields":{"title":"Sari Wulandari","subtitle":"Marine biologist"}}`. It is laid out for the frame of the timeline it goes on. A field left out keeps the design's own value, so fill in every text (`""` leaves one out). Without `track` it goes on the topmost layer for pictures that is free there, or on a new one above them; with `track:{name, index?, compound?}` on that one. The clips inside are named after it (`guest.title`, `guest.subtitle`), for an op on one of them. The result has the clip's address and `sceneId`, and `warnings` for a text that was not filled in, and for one longer than what fits: it still shows, over more lines or smaller. An unknown template or field is an error that names the ones there are.
+3. **Change it later** with `set`: `{"op":"set","match":{"agentId":"guest"},"duration":6,"fields":{"subtitle":"Reef researcher"}}`. A new `duration` stretches the middle, as dragging an edge does; with a `trimStart` above 0, or on a clip that was cut, it trims. Place and size of the whole are the clip's own `params` (`transform.positionX`).
+4. **Read it** in the snapshot: its `compounds` entry has `"template":{"id":"margin-name","fields":{"title":"Sari Wulandari",…}}`, in the form `set` takes. A field whose clips differ is `null`, and one animated inside is left out.
+
+What the person typed in a field stays theirs: a `set` of it is refused as stale (`fields.title`) when it changed since `basedOn`, and with `onConflict:"keep"` theirs stays and `kept` names it. `take:["fields.title"]` takes it back.
 
 ## Compound clips for agents
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { Section, SectionContent, SectionField, SectionFields, SectionHeader, SectionTitle } from "@/components/section";
 import { PropertyParamField } from "@/components/editor/panels/properties/components/property-param-field";
@@ -16,12 +16,19 @@ import { fillByPerson, sharedTemplateFields } from "../fields";
 import { isWholeTemplate, stretchedContent, stretchTemplate } from "../stretch";
 import { useTemplateFocus } from "../focus";
 
-/** The templates these clips show, again when one changes. */
+/** The templates these clips show, again when one changes, with the names of a design in the language of the interface. */
 function useTemplates(sceneIds: readonly string[]): TScene[] {
 	const { scenes } = useEditor();
+	const { locale } = useI18n();
+	const [names, setNames] = useState<typeof import("../names") | null>(null);
+	useEffect(() => {
+		// Without them the names stay as they were stored.
+		void import("../names").then(setNames, () => {});
+	}, []);
 	const subscribe = useCallback((listener: () => void) => scenes.subscribe(listener), [scenes]);
 	const all = useSyncExternalStore(subscribe, () => scenes.getScenes(), () => scenes.getScenes());
-	return all.filter(({ id, template }) => template && sceneIds.includes(id));
+	const found = all.filter(({ id, template }) => template && sceneIds.includes(id));
+	return names ? found.map((content) => names.localizeTemplate(content, locale)) : found;
 }
 
 /** What can be filled in: one field for each that all of these templates have, and it fills in all of them. */
