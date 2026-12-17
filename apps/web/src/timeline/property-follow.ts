@@ -200,6 +200,10 @@ export function animationsOfCopy(animations: ElementAnimations | undefined, copy
 	}, animations);
 }
 
+/** The clips with a property that follows one of this clip: any of its properties, or one of `paths`. */
+export const clipsFollowing = (tracks: SceneTracks, id: string, paths?: readonly AnimationPath[]): string[] =>
+	clipsOf(tracks).filter(({ animations }) => followingChannels(animations).some(([, { follow }]) => follow.to.includes(id) && (!paths || paths.includes(follow.path)))).map((clip) => clip.id);
+
 // --- giving a property something to follow, and taking it away ---
 
 /** The clips that follow each other from one property up to another, by id; nothing when the first does not follow the second in any way. */

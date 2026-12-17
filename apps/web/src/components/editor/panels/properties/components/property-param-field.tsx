@@ -29,7 +29,7 @@ import {
 } from "@/components/ui/select";
 import { usePropertyDraft } from "../hooks/use-property-draft";
 import { fromSliderPosition, keyedSliderValue, scrubPerPixel, settleOnDetent, SLIDER_POSITIONS, toSliderPosition, type SliderScale } from "@/params/slider-scale";
-import { KeyframeToggle } from "./keyframe-toggle";
+import { PropertyKeyframeToggle } from "../rules/follow-controls";
 import { RuleButton, type RuleOf, RulePanel } from "../rules/rule-controls";
 import { Textarea } from "@/components/ui/textarea";
 import { useEditor } from "@/editor/use-editor";
@@ -84,7 +84,8 @@ export function PropertyParamField({
 			beforeLabel={
 				keyframe && param.keyframable !== false ? (
 					<>
-						<KeyframeToggle
+						<PropertyKeyframeToggle
+							of={rule}
 							isActive={keyframe.isActive}
 							isDisabled={keyframe.isDisabled}
 							title={t("properties.toggleKeyframe", { property: label.toLocaleLowerCase(locale) })}

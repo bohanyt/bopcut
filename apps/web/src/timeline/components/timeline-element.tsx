@@ -25,6 +25,7 @@ import {
 import { getSelectedKeyframeId, useKeyframeSelection } from "@/timeline/hooks/element/use-keyframe-selection";
 import { KeyframeMenuItems } from "./keyframe-menu";
 import { useKeyframeBoxSelect } from "@/timeline/hooks/element/use-keyframe-box-select";
+import { ownKeyframes } from "@/timeline/follow-toast";
 import { SelectionBox } from "@/selection/selection-box";
 import { getElementKeyframes } from "@/animation";
 import { fitPresetSpans, readPresetSettings } from "@/animation/presets";
@@ -444,9 +445,10 @@ export const TimelineElement = memo(function TimelineElement({
 			setKeyframeMenu(selected);
 			return;
 		}
-		editor.selection.setSelectedKeyframes({ keyframes, anchorKeyframe: keyframes[0] ?? null });
+		const { own } = ownKeyframes(element, keyframes);
+		editor.selection.setSelectedKeyframes({ keyframes: own, anchorKeyframe: own[0] ?? null });
 		setKeyframeMenu(keyframes);
-	}, [editor]);
+	}, [editor, element]);
 	const displayedStartTime = draggedStartTime ?? displayElement.startTime;
 	const elementWidth = timelineTimeToPixels({
 		time: displayElement.duration,
@@ -718,6 +720,9 @@ function TimelineElementKeyframes({
 		[isExpanded, element],
 	);
 
+	// Those that come from a clip this one follows are not selected here.
+	const selectable = useMemo(() => ownKeyframes(element, elementKeyframes).own, [element, elementKeyframes]);
+
 	const {
 		containerRef: expandedLanesRef,
 		selectionBox: keyframeSelectionBox,
@@ -728,7 +733,7 @@ function TimelineElementKeyframes({
 		trackId: trackId,
 		elementId: element.id,
 		rows: expandedRows,
-		keyframes: elementKeyframes,
+		keyframes: selectable,
 		displayedStartTime,
 		zoomLevel,
 		elementLeft,

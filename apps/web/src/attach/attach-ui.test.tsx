@@ -18,9 +18,10 @@ const spies = (["success", "info"] as const).map((kind) => spyOn(toast, kind).mo
 const { EditorCore } = await import("@/core");
 const { LocaleProvider } = await import("@/i18n/provider");
 const { PreviewViewportProvider } = await import("@/preview/components/preview-viewport");
+const { withFollow } = await import("@/timeline/property-follow");
 const { attachClips, attachToNewController, detachClips } = await import("./actions");
-const { pickClip, startAttachPick, stopAttachPick, useAttachPick } = await import("./pick");
-const { AttachPickLayer } = await import("./components/pick-layer");
+const { pickClip, startAttachPick, startClipPick, stopClipPick, useClipPick } = await import("./pick");
+const { ClipPickLayer } = await import("./components/pick-layer");
 const { AttachChoices } = await import("./components/attach-menu");
 const { AttachedNote, AttachedSection } = await import("./components/attached-section");
 
@@ -39,7 +40,7 @@ afterAll(async () => {
 });
 beforeEach(() => { said.length = 0; });
 afterEach(async () => {
-	await act(async () => { root?.unmount(); stopAttachPick(); });
+	await act(async () => { root?.unmount(); stopClipPick(); });
 	root = null;
 	dom.document.body.innerHTML = "";
 	EditorCore.reset();
@@ -130,20 +131,20 @@ describe("picking the clip to attach to", () => {
 	test("goes on after a click that cannot be it, and ends with the one that can", () => {
 		const editor = setup();
 		startAttachPick(editor, [A, SONG]);
-		expect(useAttachPick.getState().waiting?.elements).toEqual([A]);
-		pickClip(editor, "a");
+		expect(useClipPick.getState().waiting?.elements).toEqual([A]);
+		pickClip("a");
 		expect(said).toEqual([]);
-		pickClip(editor, "song");
-		expect(useAttachPick.getState().waiting).not.toBeNull();
-		pickClip(editor, "b");
-		expect(useAttachPick.getState().waiting).toBeNull();
+		pickClip("song");
+		expect(useClipPick.getState().waiting).not.toBeNull();
+		pickClip("b");
+		expect(useClipPick.getState().waiting).toBeNull();
 		expect(followed(editor, A)).toEqual(["b"]);
 	});
 
 	test("of several clips, the others are attached to the clicked one", () => {
 		const editor = setup();
 		startAttachPick(editor, [A, B]);
-		pickClip(editor, "a");
+		pickClip("a");
 		expect([followed(editor, A), followed(editor, B)]).toEqual([undefined, ["a"]]);
 	});
 
@@ -156,7 +157,7 @@ describe("picking the clip to attach to", () => {
 		};
 		await show(
 			<PreviewViewportProvider value={viewport as never}>
-				<AttachPickLayer />
+				<ClipPickLayer />
 				{["a", "b"].map((id) => <div key={id} data-timeline-element-id={id}><button type="button" data-clip={id} onMouseDown={() => pressed.push(`down ${id}`)} onClick={() => pressed.push(`click ${id}`)} /></div>)}
 			</PreviewViewportProvider>,
 		);
@@ -171,13 +172,21 @@ describe("picking the clip to attach to", () => {
 		const layer = query("[data-attach-pick]")!;
 		expect(layer.querySelector('[role="status"]')?.textContent).toBe("Click the clip to attach to, here or on the timeline.");
 		// Beside the controller's mark and the boxes there is only the video behind them.
-		const under = async (clientX: number) => { await press(layer, "pointermove", { clientX, clientY: 540 }); return useAttachPick.getState().pointed; };
+		const under = async (clientX: number) => { await press(layer, "pointermove", { clientX, clientY: 540 }); return useClipPick.getState().pointed; };
 		const background = await under(700);
 		expect(background).toBe(editor.scenes.getActiveScene().tracks.main.elements[0].id);
 		expect([await under(560), await under(950), await under(1360)]).toEqual([background, "ctrl", "b"]);
 		await press(layer, "click", { clientX: 1360, clientY: 540 });
 		expect(followed(editor, A)).toEqual(["b"]);
 		expect(query("[data-attach-pick]")).toBeNull();
+	});
+
+	test("nothing covers the picture when a panel beside it says the same", async () => {
+		const editor = setup();
+		await showLayer();
+		await act(async () => startClipPick(editor, { elements: [A], hint: "follow.pickHintPhone", can: () => true, take: () => true, isSaidInPanel: true }));
+		expect(query("[data-attach-pick]")?.getAttribute("aria-label")).toBe("Tap the clip to follow, or choose it from the list.");
+		expect(query("[data-attach-pick]")?.textContent).toBe("");
 	});
 
 	test("a click on the timeline picks without selecting or dragging; afterwards the timeline is as before", async () => {
@@ -206,7 +215,7 @@ describe("picking the clip to attach to", () => {
 		expect(isOpen()).toBe(false);
 		await start();
 		await act(async () => root?.unmount());
-		expect(useAttachPick.getState().waiting).toBeNull();
+		expect(useClipPick.getState().waiting).toBeNull();
 		await showLayer();
 		expect(isOpen()).toBe(false);
 		await start();
@@ -239,7 +248,7 @@ describe("the choices in a menu", () => {
 		await act(async () => choose("b"));
 		expect(said).toHaveLength(steps);
 		await press(query("[data-attach-pick-item]")!);
-		expect(useAttachPick.getState().waiting?.elements).toEqual([A]);
+		expect(useClipPick.getState().waiting?.elements).toEqual([A]);
 		await press(query("[data-attach-new]")!);
 		expect(followed(editor, A)).toEqual([editor.selection.getSelectedElements()[0].elementId]);
 	});
@@ -273,6 +282,21 @@ describe("Transform", () => {
 		expect(query("[data-attached-note]")).toBeNull();
 		expect(query("[data-attached-to]")?.textContent).toBe("Nothing");
 		expect(query("#song")?.textContent).toBe("");
+	});
+
+	test("says how many follow a setting of the clip, and selects them", async () => {
+		const editor = setup();
+		await show(section(editor, A));
+		expect(query("[data-followers]")).toBeNull();
+		await act(async () => {
+			const { tracks } = editor.scenes.getActiveScene();
+			const element = tracks.overlay.flatMap((track) => track.elements as TimelineElement[]).find(({ id }) => id === B.elementId)!;
+			const animations = withFollow({ tracks, element, path: "opacity", follow: { to: [A.elementId], path: "opacity", amount: 1, offset: 0, delay: 0 } });
+			editor.timeline.updateElements({ updates: [{ ...B, patch: { animations } }] });
+		});
+		expect(query("[data-followers]")?.textContent).toContain("Follow this: 1");
+		await press(query("[data-followers] button")!);
+		expect(editor.selection.getSelectedElements()).toEqual([B]);
 	});
 
 	test("of a controller, selects what is attached to it, or says how to attach something", async () => {

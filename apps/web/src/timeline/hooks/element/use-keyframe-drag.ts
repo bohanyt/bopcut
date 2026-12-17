@@ -11,6 +11,7 @@ import type { TimelineElement } from "@/timeline";
 import type { MediaTime } from "@/wasm";
 import { lockedElementIds } from "@/timeline/lock";
 import { toastLockedClips } from "@/timeline/locked-toast";
+import { ownKeyframes, toastFollows } from "@/timeline/follow-toast";
 
 export type { KeyframeDragState };
 
@@ -74,10 +75,26 @@ export function useKeyframeDrag({
 
 	useEffect(() => () => controller.destroy(), [controller]);
 
+	// The keyframes of a property that follows another clip are that one's: a press says so, and a click only moves the playhead to them.
+	const handleKeyframeMouseDown: typeof controller.onKeyframeMouseDown = ({ event, keyframes }) => {
+		const { own, held } = ownKeyframes(element, keyframes);
+		if (own.length > 0 || !held) return controller.onKeyframeMouseDown({ event, keyframes: own });
+		if (event.button !== 0) return;
+		event.preventDefault();
+		event.stopPropagation();
+		toastFollows(editor, held);
+	};
+	const handleKeyframeClick: typeof controller.onKeyframeClick = ({ event, keyframes, orderedKeyframes, indicatorTime }) => {
+		const { own, held } = ownKeyframes(element, keyframes);
+		// Enter and Space click without a press.
+		if (own.length === 0 && held && event.detail === 0) toastFollows(editor, held);
+		controller.onKeyframeClick({ event, keyframes: own, orderedKeyframes: ownKeyframes(element, orderedKeyframes).own, indicatorTime });
+	};
+
 	return {
 		keyframeDragState: controller.keyframeDragState,
-		handleKeyframeMouseDown: controller.onKeyframeMouseDown,
-		handleKeyframeClick: controller.onKeyframeClick,
+		handleKeyframeMouseDown,
+		handleKeyframeClick,
 		getVisualOffsetPx: controller.getVisualOffsetPx,
 	};
 }

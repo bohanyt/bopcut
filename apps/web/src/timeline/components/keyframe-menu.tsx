@@ -1,7 +1,8 @@
 "use client";
 
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Chart03Icon, Delete02Icon, Tick02Icon } from "@hugeicons/core-free-icons";
+import { Chart03Icon, Delete02Icon, Target02Icon, Tick02Icon } from "@hugeicons/core-free-icons";
+import { clipLabel, pieceAt } from "@/attach/targets";
 import { ContextMenuItem, ContextMenuLabel, ContextMenuSeparator } from "@/components/ui/context-menu";
 import { openRules, ruledProperty } from "@/components/editor/panels/properties/rules/open-rules";
 import { RuleSign } from "@/components/editor/panels/properties/rules/rule-sign";
@@ -10,6 +11,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { useI18n } from "@/i18n/provider";
 import { getBezierPoint } from "@/animation/bezier";
 import type { NormalizedCubicBezier, SelectedKeyframeRef } from "@/animation/types";
+import { ownKeyframes, selectClips } from "../follow-toast";
 import { BUILTIN_PRESETS, KEYFRAME_MENU_PRESET_IDS, PRESET_MATCH_TOLERANCE } from "./graph-editor/easing-presets";
 import { buildKeyframeCurveUpdates, getSharedKeyframeCurve } from "./graph-editor/session";
 import { useGraphEditorOpen } from "./graph-editor/use-controller";
@@ -21,7 +23,7 @@ const MENU_PRESETS = KEYFRAME_MENU_PRESET_IDS.flatMap((id) => BUILTIN_PRESETS.fi
  * (from the one before, for a last keyframe), the graph editor, and Delete.
  */
 export function KeyframeMenuItems({
-	keyframes,
+	keyframes: all,
 	onFocusElsewhere,
 }: {
 	keyframes: SelectedKeyframeRef[];
@@ -32,12 +34,50 @@ export function KeyframeMenuItems({
 	const editor = useEditor();
 	const tracks = useEditor((current) => current.scenes.getActiveScene().tracks);
 	const phone = useIsMobile();
-	const [clip] = keyframes.length > 0 ? editor.timeline.getElementsWithTracks({ elements: [keyframes[0]] }) : [];
+	const [clip] = all.length > 0 ? editor.timeline.getElementsWithTracks({ elements: [all[0]] }) : [];
+	// Those of a property that follows another clip are changed there.
+	const { own, held } = clip ? ownKeyframes(clip.element, all) : { own: all, held: undefined };
+	const keyframes = own.length > 0 || !held ? own : all;
 	const ruled = ruledProperty(clip?.element, keyframes);
 	const current = getSharedKeyframeCurve({ tracks, keyframes });
 	const canShape = buildKeyframeCurveUpdates({ tracks, keyframes, cubicBezier: [0, 0, 1, 1] }).length > 0;
 	const isCurrent = (value: NormalizedCubicBezier) =>
 		current !== null && value.every((part, index) => Math.abs(part - current[index]) < PRESET_MATCH_TOLERANCE);
+
+	const rules = clip && ruled && (
+		<ContextMenuItem
+			icon={<RuleSign kind="sway" />}
+			onClick={(event) => {
+				event.stopPropagation();
+				onFocusElsewhere();
+				// After the menu has closed, so the panel can take the focus.
+				setTimeout(() => openRules({ editor, trackId: clip.track.id, element: clip.element, path: ruled, phone }), 0);
+			}}
+		>
+			{t("rules.menu")}
+		</ContextMenuItem>
+	);
+	if (held && own.length === 0) {
+		const followed = pieceAt(held.to, tracks, editor.playback.getCurrentTime());
+		const name = followed ? clipLabel(followed) : "";
+		return (
+			<>
+				<ContextMenuLabel className="text-muted-foreground max-w-60 text-xs font-medium whitespace-normal">{t("follow.changeThere", { name })}</ContextMenuLabel>
+				{followed && (
+					<ContextMenuItem
+						icon={<HugeiconsIcon icon={Target02Icon} />}
+						onClick={(event) => {
+							event.stopPropagation();
+							selectClips(editor, [followed.id]);
+						}}
+					>
+						{t("follow.select", { name })}
+					</ContextMenuItem>
+				)}
+				{rules}
+			</>
+		);
+	}
 
 	return (
 		<>
@@ -79,19 +119,7 @@ export function KeyframeMenuItems({
 			>
 				{t("graph.open")}
 			</ContextMenuItem>
-			{clip && ruled && (
-				<ContextMenuItem
-					icon={<RuleSign kind="sway" />}
-					onClick={(event) => {
-						event.stopPropagation();
-						onFocusElsewhere();
-						// After the menu has closed, so the panel can take the focus.
-						setTimeout(() => openRules({ editor, trackId: clip.track.id, element: clip.element, path: ruled, phone }), 0);
-					}}
-				>
-					{t("rules.menu")}
-				</ContextMenuItem>
-			)}
+			{rules}
 			<ContextMenuItem
 				icon={<HugeiconsIcon icon={Delete02Icon} />}
 				variant="destructive"

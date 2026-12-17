@@ -6,11 +6,14 @@ import { cn } from "@/utils/ui";
 export function KeyframeToggle({
 	isActive,
 	isDisabled = false,
+	isHeld = false,
 	title,
 	onToggle,
 }: {
 	isActive: boolean;
 	isDisabled?: boolean;
+	/** The keyframes come from elsewhere: pressing it only says so. */
+	isHeld?: boolean;
 	title: string;
 	onToggle: () => void;
 }) {
@@ -19,10 +22,11 @@ export function KeyframeToggle({
 			variant="text"
 			aria-pressed={isActive}
 			disabled={isDisabled}
+			aria-disabled={isHeld || undefined}
 			aria-label={title}
 			title={title}
 			onClick={onToggle}
-			className="[&>svg]:size-3.5 mb-0.5"
+			className={cn("[&>svg]:size-3.5 mb-0.5", isHeld && "opacity-50")}
 		>
 			<HugeiconsIcon
 				icon={KeyframeIcon}

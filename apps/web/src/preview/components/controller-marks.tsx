@@ -1,7 +1,7 @@
 "use client";
 
 import { markedControllers } from "@/attach/targets";
-import { useAttachPick } from "@/attach/pick";
+import { useClipPick } from "@/attach/pick";
 import { useEditor } from "@/editor/use-editor";
 import { CONTROLLER_MARK_PX } from "@/preview/controller-marks";
 import { getShownElements } from "@/preview/compound-bounds";
@@ -33,7 +33,7 @@ const CROSS = `M0 ${-R}V${-ARM}M0 ${R}V${ARM}M${-R} 0H${-ARM}M${R} 0H${ARM}`;
 /** The controllers that matter now, each a small cross: it shows nothing in the video, so this is how it is found and moved. */
 export function ControllerMarks() {
 	const viewport = usePreviewViewport();
-	const all = useAttachPick((state) => state.waiting !== null);
+	const all = useClipPick((state) => state.waiting !== null);
 	const places = useEditor((e) => placesOf(e, (tracks, time) => markedControllers({ tracks, time, all, selected: e.selection.getSelectedElements().map(({ elementId }) => elementId) })));
 	if (places.length === 0) return null;
 	return (
@@ -55,7 +55,7 @@ export function ControllerMarks() {
 /** An outline around the clip a menu item or the pointer is on while the clip to attach to is chosen. */
 export function PointedClip() {
 	const viewport = usePreviewViewport();
-	const pointed = useAttachPick((state) => state.pointed);
+	const pointed = useClipPick((state) => state.pointed);
 	const places = useEditor((e) => (pointed === null ? [] : placesOf(e, (tracks) => {
 		const track = [...tracks.overlay, tracks.main].find(({ elements }) => elements.some(({ id }) => id === pointed));
 		return track ? [{ trackId: track.id, elementId: pointed }] : [];

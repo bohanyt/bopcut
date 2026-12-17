@@ -1,7 +1,7 @@
 // What the *Moves by itself* panel of a property reads and writes: where a rule starts, how its numbers are
 // shown, and what the person should know about it.
 import { arrivalAt, springLength, standsAlone } from "@/animation/rules";
-import { bakeRule, getRule, ruleRefusal, setRule } from "@/animation/rule-edits";
+import { bakeRule, getFollow, getRule, ruleRefusal, setRule } from "@/animation/rule-edits";
 import { getChannelEntriesFromData } from "@/animation/channel-data";
 import { isScalarChannel, normalizeScalarChannel } from "@/animation/interpolation";
 import type { AnimationPath, ElementAnimations, PropertyRule, ScalarAnimationKey } from "@/animation/types";
@@ -26,15 +26,17 @@ export interface RuledProperty {
 	paths: readonly [AnimationPath, ...AnimationPath[]];
 }
 
-export const ruleIn = ({ element: { animations }, paths }: RuledProperty): PropertyRule | undefined => paths.map((propertyPath) => getRule({ animations, propertyPath })).find(Boolean);
+/** The rule of a property itself; what one that follows another clip does is that clip's. */
+export const ownRule = ({ animations }: Pick<TimelineElement, "animations">, propertyPath: AnimationPath): PropertyRule | undefined => (getFollow({ animations, propertyPath }) ? undefined : getRule({ animations, propertyPath }));
+export const ruleIn = ({ element, paths }: RuledProperty): PropertyRule | undefined => paths.map((path) => ownRule(element, path)).find(Boolean);
 
-/** The other direction of a property, what it does by itself, and whether that is the same (`together`). */
-export function otherDirection({ element, paths }: RuledProperty): { path: AnimationPath; target: AnimationPathDescriptor; rule: PropertyRule | undefined; together: boolean } | undefined {
+/** The other direction of a property, what it does by itself or that it follows another clip, and whether it does the same (`together`). */
+export function otherDirection({ element, paths }: RuledProperty): { path: AnimationPath; target: AnimationPathDescriptor; rule: PropertyRule | undefined; follows: boolean; together: boolean } | undefined {
 	if (paths.length > 1 || resolveAnimationTarget({ element, path: paths[0] })?.param.type !== "number") return undefined;
 	const other = partnerOf(element, paths[0]);
 	if (!other) return undefined;
-	const [own, rule] = [paths[0], other.path].map((propertyPath) => getRule({ animations: element.animations, propertyPath }));
-	return { ...other, rule, together: own !== undefined && sameRule(own, rule) };
+	const [own, rule] = [paths[0], other.path].map((path) => ownRule(element, path));
+	return { ...other, rule, follows: getFollow({ animations: element.animations, propertyPath: other.path }) !== undefined, together: own !== undefined && sameRule(own, rule) };
 }
 
 const keysOfParts = (animations: ElementAnimations | undefined, path: AnimationPath): ScalarAnimationKey[][] =>
@@ -47,11 +49,11 @@ export const keysOf = (animations: ElementAnimations | undefined, path: Animatio
 export const endsElsewhere = (animations: ElementAnimations | undefined, path: AnimationPath): boolean =>
 	keysOfParts(animations, path).some((keys) => keys.length > 1 && keys[0].value !== keys[keys.length - 1].value);
 
-const isTurn = (path: string) => /rotat|angle|orbit|roll/i.test(path);
-const isPlace = (path: string) => /\.position[XYZ]$/.test(path);
+export const isTurn = (path: string) => /rotat|angle|orbit|roll/i.test(path);
+export const isPlace = (path: string) => /\.position[XYZ]$/.test(path);
 /** The middle of a mask, as a share of the clip's picture. */
 const isMaskPlace = (path: string) => /^masks\..+\.center[XY]$/.test(path);
-const isSize = (path: string) => path.startsWith("transform.scale") || path === "fontSize" || /^masks\..+\.(width|height|scale)$/.test(path);
+export const isSize = (path: string) => path.startsWith("transform.scale") || path === "fontSize" || /^masks\..+\.(width|height|scale)$/.test(path);
 
 /** How far a setting reaches, as it is stored: that of its slider, or the whole of it. */
 function reachOf({ slider, min, max, displayMultiplier = 1 }: NumberParamDefinition): number | undefined {
@@ -91,7 +93,7 @@ export function amountParam({ shown, start }: { shown: NumberParamDefinition; st
 
 export const amountSuffix = (path: AnimationPath, suffix: string | undefined): string | undefined => suffix ?? (isPlace(path) ? "px" : isTurn(path) ? "°" : path === "volume" ? "dB" : undefined);
 
-const number = (key: string, labelKey: NumberParamDefinition["labelKey"], rest: Omit<NumberParamDefinition, "key" | "labelKey" | "type">): NumberParamDefinition => ({ key: `rule.${key}`, labelKey, type: "number", ...rest });
+export const number = (key: string, labelKey: NumberParamDefinition["labelKey"], rest: Omit<NumberParamDefinition, "key" | "labelKey" | "type">): NumberParamDefinition => ({ key: `rule.${key}`, labelKey, type: "number", ...rest });
 /** The fields of the other numbers; those of an agent have the same limits (agent/rules.ts). */
 export const SECONDS = number("seconds", "rules.seconds", { default: 3, min: 0.1, max: 600, step: 0.1, slider: { min: 0.2, max: 12, curve: "quadratic" } });
 export const PER_SECOND = number("perSecond", "rules.perSecond", { default: 2, min: 0.1, max: 30, step: 0.1, slider: { min: 0.1, max: 12, curve: "quadratic" } });
@@ -145,7 +147,7 @@ export function withRule({ animations, paths, along, rule }: { animations: Eleme
  */
 export function withChosen(of: RuledProperty, rule: PropertyRule | undefined): ElementAnimations | undefined {
 	const other = otherDirection(of);
-	const goes = other && (other.together || (rule?.kind === "wiggle" && !other.rule)) && !(rule && refusalOf(of.element, other.path, rule));
+	const goes = other && (other.together || (rule?.kind === "wiggle" && !other.rule && !other.follows)) && !(rule && refusalOf(of.element, other.path, rule));
 	return withRule({ animations: of.element.animations, paths: of.paths, along: goes ? other.path : undefined, rule });
 }
 

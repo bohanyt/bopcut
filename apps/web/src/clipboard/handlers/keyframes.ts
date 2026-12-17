@@ -12,6 +12,7 @@ import type {
 import { roundMediaTime, subMediaTime, type MediaTime } from "@/wasm";
 import { lockedRefs } from "@/timeline/lock";
 import { toastLockedClips } from "@/timeline/locked-toast";
+import { ownKeyframes, toastFollows } from "@/timeline/follow-toast";
 import { outgoingEasing } from "../paste-easing";
 
 function resolveSingleSourceElement({
@@ -176,12 +177,17 @@ export const KeyframesClipboardHandler = {
 			toastLockedClips(1);
 			return null;
 		}
+		// Nor does a property that follows another clip take any: they come from there.
+		const [target] = editor.timeline.getElementsWithTracks({ elements: [targetElement] });
+		const { own, held } = target ? ownKeyframes(target.element, entry.items) : { own: entry.items, held: undefined };
+		if (held) toastFollows(editor, held);
+		if (own.length === 0) return null;
 
 		return new PasteKeyframesCommand({
 			trackId: targetElement.trackId,
 			elementId: targetElement.elementId,
 			time,
-			clipboardItems: entry.items,
+			clipboardItems: own,
 		});
 	},
 } satisfies ClipboardHandler<"keyframes">;
