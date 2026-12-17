@@ -34,7 +34,7 @@ for (const definition of BUILT_IN_TEMPLATES) {
 			expect(definition.in + definition.out).toBeLessThan(definition.duration);
 			for (const { field, kind, value, animated } of readTemplateFields(scene)) {
 				expect([field.id, value !== null, animated]).toEqual([field.id, true, false]);
-				const other = kind === "text" ? "Something else" : "#00AA55";
+				const other = kind === "text" ? "Something else" : kind === "switch" ? !value : "#00AA55";
 				expect(values(fillTemplate(scene, { [field.id]: other }))).toEqual({ ...before, [field.id]: other });
 			}
 			// No clip inside belongs to an agent before one places it, and every target is a clip of this copy.

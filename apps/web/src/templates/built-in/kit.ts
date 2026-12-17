@@ -98,6 +98,12 @@ const hold = (path: string, time: number, value: number): AgentKeyframe => ({ pa
 /** Uncovered from its left edge between two moments. */
 export const wipeIn = (from: number, to: number, easing: AgentEasing = SETTLE): Move =>
 	({ masks: window(1.1, 1.4), keyframes: [...(from > 0 ? [hold(CENTER_X, 0, -1.15)] : []), key(CENTER_X, from, -1.15, easing), key(CENTER_X, to, 0)] });
+/** Uncovered from its top edge between two moments. */
+export const uncoverDown = (from: number, to: number, easing: AgentEasing = SETTLE): Move =>
+	({ masks: window(1.4, 1.1), keyframes: [...(from > 0 ? [hold(CENTER_Y, 0, -1.15)] : []), key(CENTER_Y, from, -1.15, easing), key(CENTER_Y, to, 0)] });
+/** Uncovered from its left edge in jumps, as a printer does: each a moment and where the window then is. */
+export const wipeSteps = (steps: readonly (readonly [time: number, at: number])[]): Move =>
+	({ masks: window(1.1, 1.4), keyframes: steps.map(([time, at], index) => (index < steps.length - 1 ? hold(CENTER_X, time, at) : key(CENTER_X, time, at))) });
 /** Covered again towards its right edge. */
 export const wipeOut = (from: number, to: number): Move =>
 	({ masks: window(1.1, 1.4), keyframes: [key(CENTER_X, from, 0, LEAVE), key(CENTER_X, to, 1.15)] });
