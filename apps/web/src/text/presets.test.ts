@@ -130,7 +130,18 @@ test("a preset keeps the keyframes of the properties it leaves as they are, and 
 	expect(Object.keys(styled.animations ?? {})).toEqual(["stroke.outer.widthPx"]);
 });
 
-test("the same colour in another spelling, or a size off the step, does not count as a change", () => {
+test("a preset keeps the numbers of the text it was saved from, and brings one out of range into it", () => {
+	const params = { content: "x", fontSize: 4.4, lineHeight: 1.08, letterSpacing: -0.35, "stroke.outer.width": 0.07 };
+	const plain = { ...buildTextElement({ raw: { params }, startTime: ZERO_MEDIA_TIME }), id: "text" };
+	const { content: _, ...look } = params;
+	const preset = createTextPreset("Fine", plain, 0);
+	expect(preset.style).toMatchObject(look);
+	const other = { ...buildTextElement({ raw: { params: { content: "y" } }, startTime: ZERO_MEDIA_TIME }), id: "other" };
+	expect(applyTextPreset(other, preset).params).toMatchObject({ ...look, content: "y" });
+	expect(validateTextPreset({ name: "Out", style: { fontSize: 0.2, "stroke.outer.width": 10 } }).style).toEqual({ fontSize: 1, "stroke.outer.width": 2 });
+});
+
+test("the same colour in another spelling does not count as a change, nor does the same size", () => {
 	const plain = { ...buildTextElement({ raw: { params: { content: "x", color: "#FFCC00", fontSize: 3.96 } }, startTime: ZERO_MEDIA_TIME }), id: "text" };
 	const keyframed = (path: string, value: number | string, animations?: Parameters<typeof upsertPathKeyframe>[0]["animations"]) => {
 		const target = resolveAnimationTarget({ element: plain, path });
@@ -139,7 +150,7 @@ test("the same colour in another spelling, or a size off the step, does not coun
 	};
 	const animations = keyframed("color", "#ff0000", keyframed("fontSize", 8));
 	const preset = createTextPreset("Same look", { ...plain, params: { ...plain.params, color: "#ffcc00" } }, 0);
-	expect(preset.style.fontSize).toBe(4);
+	expect(preset.style.fontSize).toBe(3.96);
 	const styled = applyTextPreset({ ...plain, animations }, preset);
 	expect(Object.keys(styled.animations ?? {}).sort()).toEqual(["color", "fontSize"]);
 });

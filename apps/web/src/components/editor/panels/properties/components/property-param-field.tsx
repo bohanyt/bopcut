@@ -132,6 +132,7 @@ export function shownNumberParam(param: NumberParamDefinition): NumberParamDefin
 			...param.slider,
 			min: scaled(param.slider.min),
 			max: scaled(param.slider.max),
+			step: scaled(param.slider.step),
 			detent: scaled(param.slider.detent),
 		},
 	};
@@ -418,7 +419,7 @@ function NumberParamField({
 			<ParamSlider
 				label={label}
 				scale={{ min: Math.max(min, slider.min ?? min), max: sliderMax, curve: slider.curve ?? "linear" }}
-				step={step}
+				step={slider.step ?? step}
 				value={sliding ?? displayValue}
 				detent={slider.detent}
 				format={(next) => formatNumberForDisplay({ value: next, maxFractionDigits })}

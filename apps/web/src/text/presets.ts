@@ -5,7 +5,7 @@ import { is3dText, TEXT_3D } from "@/text3d/params";
 import { TEXT_STYLE_KEYS } from "./style";
 import { resolveAnimationPathValueAtTime } from "@/animation";
 import { getBuiltInElementParams, text3dParams } from "@/params/registry";
-import { coerceParamValue, parseColorToLinearRgba } from "@/params";
+import { clampToNumberRange, type NumberParamDefinition, parseColorToLinearRgba } from "@/params";
 import { ANIMATION_IN_TYPES, ANIMATION_OUT_TYPES, type AnimationInType, type AnimationOutType, DEFAULT_IN_SECONDS, DEFAULT_OUT_SECONDS, MAX_PRESET_SECONDS, MIN_PRESET_SECONDS, PRESET_PARAM, readAnimationPresets } from "@/animation/presets";
 
 /** An in or out animation preset by name, and its length in seconds. */
@@ -77,6 +77,9 @@ export const is3dPreset = ({ style }: Pick<TextStylePreset, "style">): boolean =
 /** A style as a caption takes it: captions are never in 3D, so they do not store its settings. */
 export const flatStyle = (style: ParamValues): ParamValues => Object.fromEntries(Object.entries(style).filter(([key]) => !IN_3D.has(key)));
 
+/** A number within a setting's range, as it was written: not moved to the steps of its field. */
+const inRange = (value: number, { min, max, minMagnitude }: NumberParamDefinition): number => clampToNumberRange({ value, min, max, minMagnitude });
+
 export function validateTextPreset(value: unknown): TextStylePreset {
 	if (
 		!value ||
@@ -114,21 +117,21 @@ export function validateTextPreset(value: unknown): TextStylePreset {
 				!parseColorToLinearRgba({ color: String(entry) }))
 		)
 			throw new Error(`Invalid style value: ${key}`);
-		// Numbers keep to the same range and step as the properties panel (a 10em outline becomes 2em).
-		checked[key] = definition.type === "number" ? coerceParamValue({ param: definition, value: entry }) ?? definition.default : entry;
+		// Numbers keep to the same range as the properties panel (a 10em outline becomes 2em).
+		checked[key] = definition.type === "number" && typeof entry === "number" ? inRange(entry, definition) : entry;
 	}
 	const animation = checkPresetAnimation("animation" in value ? value.animation : undefined);
 	return { name: name.trim(), style: checked as ParamValues, ...(animation ? { animation } : {}) };
 }
 
-/** Whether two values of a property are the same to the eye: colours in any spelling, numbers on its step. */
+/** Whether two values of a property are the same to the eye: colours in any spelling, numbers within its range. */
 function sameParamValue(param: ReturnType<typeof getBuiltInElementParams>[number], preset: unknown, own: unknown): boolean {
 	if (param.type === "color") {
 		const [a, b] = [preset, own].map((color) => parseColorToLinearRgba({ color: String(color) }));
 		return !!a && !!b && (["r", "g", "b", "a"] as const).every((channel) => Math.abs(a[channel] - b[channel]) < 1e-4);
 	}
-	// The preset's numbers were snapped to the property's step when it was saved: the clip's are compared the same way.
-	if (param.type === "number") return preset === coerceParamValue({ param, value: own });
+	// The preset's numbers were brought into the property's range when it was read: the clip's are compared the same way.
+	if (param.type === "number") return typeof preset === "number" && typeof own === "number" && Math.abs(preset - inRange(own, param)) < 1e-6;
 	return preset === own;
 }
 

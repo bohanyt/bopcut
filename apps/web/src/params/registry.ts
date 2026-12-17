@@ -467,7 +467,9 @@ const textElementParams: ElementParamDefinition[] = [
 		type: "number",
 		default: 15,
 		min: 1,
-		step: 1,
+		// Captions of a vertical video are around 4: a whole step would be a quarter of their size.
+		step: 0.1,
+		scrubPerPixel: 0.2,
 		// Typing still goes past the slider's end.
 		slider: { max: 150, curve: "quadratic" },
 	},
@@ -542,8 +544,9 @@ const textElementParams: ElementParamDefinition[] = [
 		type: "number",
 		default: DEFAULTS.text.letterSpacing,
 		min: -100,
-		step: 0.1,
-		slider: { min: -20, max: 100, detent: 0 },
+		step: 0.01,
+		scrubPerPixel: 0.1,
+		slider: { min: -20, max: 100, step: 0.1, detent: 0 },
 	},
 	{
 		key: "fontKerning",
@@ -562,8 +565,8 @@ const textElementParams: ElementParamDefinition[] = [
 		type: "number",
 		default: DEFAULTS.text.lineHeight,
 		min: 0.1,
-		step: 0.1,
-		slider: { min: 0.5, max: 3, detent: DEFAULTS.text.lineHeight },
+		step: 0.01,
+		slider: { min: 0.5, max: 3, step: 0.05, detent: DEFAULTS.text.lineHeight },
 	},
 	{
 		// Share of the characters shown, in reading order (the typewriter animation animates it).
