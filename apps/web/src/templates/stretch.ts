@@ -10,6 +10,9 @@ import { clipList, mapClips } from "./tracks";
 /** The least of the clip that stays for the middle: below it the start and the end get shorter together. */
 export const MIN_MIDDLE = 0.1;
 
+/** The shortest clip that keeps its whole start and end, in seconds, to a tenth. */
+export const shortestWhole = ({ in: start, out: end }: { in: number; out: number }) => Math.ceil(((start + end) / (1 - MIN_MIDDLE)) * 10) / 10;
+
 /** The start and the end of a clip this long. */
 export function templateEdges({ in: start, out: end }: { in: number; out: number }, duration: number): { in: number; out: number } {
 	const room = duration * (1 - MIN_MIDDLE);

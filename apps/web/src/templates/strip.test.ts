@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { cropAround, drawnBox } from "./strip";
+import { STRIP_FRAMES, stillPicture, stripMoments, stripPlay } from "./strip-look";
 
 const GREY = [124, 128, 136] as const;
 
@@ -45,5 +46,42 @@ describe("what a template's picture shows", () => {
 		const whole = { x: 0, y: 0, width: 1080, height: 1920 };
 		expect(cropAround([{ left: 0, top: 0, right: 1080, bottom: 1920 }], whole)).toEqual(whole);
 		expect(cropAround([null, null], whole)).toEqual(whole);
+	});
+});
+
+describe("the moments of a strip", () => {
+	const timings = [
+		{ duration: 5, in: 0.7, out: 0.4 }, { duration: 5, in: 0, out: 0.4 }, { duration: 5, in: 0.7, out: 0 }, { duration: 3, in: 0, out: 0 },
+		// Longer together than the whole.
+		{ duration: 1, in: 1, out: 1 },
+	];
+
+	test("there is one for each picture, in order and inside the design; a resting card shows one from the middle", () => {
+		for (const timing of timings) {
+			const moments = stripMoments(timing);
+			expect(moments.length).toBe(STRIP_FRAMES);
+			expect([...moments].sort((a, b) => a - b)).toEqual(moments);
+			expect([moments[0] > 0, moments.at(-1)! < timing.duration]).toEqual([true, true]);
+			const still = moments[stillPicture(timing)];
+			const fit = Math.min(1, timing.duration / (timing.in + timing.out || 1));
+			expect(still).toBeGreaterThanOrEqual(timing.in * fit - 1e-9);
+			expect(still).toBeLessThanOrEqual(timing.duration - timing.out * fit + 1e-9);
+		}
+		// Most are where it moves.
+		expect(stripMoments(timings[0]).filter((moment) => moment < 0.7 || moment > 4.6).length).toBe(12);
+	});
+
+	test("the start and the end play as fast as in the video, and the rest is short however long the design is", () => {
+		const [short, long] = [5, 30].map((duration) => stripPlay({ duration, in: 0.7, out: 0.4 }));
+		expect(short.seconds).toBeCloseTo(0.7 + 1 + 0.4, 5);
+		expect(long.seconds).toBeCloseTo(short.seconds, 5);
+		// The seventh picture, the first of the middle, comes when the start is over.
+		expect(short.starts[6] * short.seconds).toBeCloseTo(0.7, 5);
+		expect((1 - short.starts[10]) * short.seconds).toBeCloseTo(0.4, 5);
+		for (const timing of timings) {
+			const { starts } = stripPlay(timing);
+			expect([starts.length, starts[0], Math.max(...starts) <= 1]).toEqual([STRIP_FRAMES, 0, true]);
+			expect([...starts].sort((a, b) => a - b)).toEqual(starts);
+		}
 	});
 });

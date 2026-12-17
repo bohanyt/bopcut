@@ -27,6 +27,7 @@ import { type FieldChoice, otherProperties, type SaveProblem, saveProblem, toTem
 import { freeName, isCopyOf, namedLike, type SaveDraft, saveDraft, savedTemplate } from "../save-draft";
 import { clipList } from "../tracks";
 import { useSaveTemplateRequest } from "./save-template-host";
+import { TimingPreview } from "./timing-preview";
 
 type Translate = ReturnType<typeof createTranslator>;
 
@@ -72,15 +73,22 @@ const rowOf = (t: Translate, choice: FieldChoice): Row => ({
 
 const secondsOf = (text: string) => (text.trim() === "" ? Number.NaN : Number(text));
 
-/** What saving puts in the file and on the timeline, from the rows as they are. Null while something is not filled in. */
-export async function saveFromDraft({ editor, draft, name, group, rows, timing, replace, strip }: {
-	editor: EditorCore; draft: SaveDraft; name: string; group: FileGroup; rows: readonly Row[]; timing: { in: number; out: number };
+type Filled = { draft: SaveDraft; name: string; group: FileGroup; rows: readonly Row[]; timing: { in: number; out: number } };
+
+const fieldsFrom = (rows: readonly Row[]) => rows.filter(({ on }) => on).map(({ id, name, set, fits }) => ({ id, name: name.trim(), set, ...(fits && { fits }) }));
+/** The file as it is filled in. Throws with the reason when it cannot be one. */
+const fileFrom = ({ draft: { content, clip, frame }, name, group, rows, timing }: Filled, id = "new") =>
+	toTemplateFile({ content, clip, id, name: name.trim(), group, fields: fieldsFrom(rows), timing, frame });
+
+/** Saves it as it is filled in, and makes the clips on the timeline a copy of it. */
+export async function saveFromDraft({ editor, replace, strip, ...filled }: Filled & {
+	editor: EditorCore;
 	/** The id of the one it takes the place of. */
 	replace?: string;
 	strip: (file: ReturnType<typeof toTemplateFile>) => Promise<string | undefined>;
 }): Promise<void> {
-	const fields = rows.filter(({ on }) => on).map(({ id, name: called, set, fits }) => ({ id, name: called.trim(), set, ...(fits && { fits }) }));
-	const { id, ...file } = toTemplateFile({ content: draft.content, clip: draft.clip, id: replace ?? "new", name: name.trim(), group, fields, timing, frame: draft.frame });
+	const { draft, rows, timing } = filled;
+	const { id, ...file } = fileFrom(filled, replace);
 	// Without pictures it is still a template.
 	const pictures = await strip({ id, ...file }).catch((error: unknown) => {
 		console.warn("Could not draw the template's pictures:", error);
@@ -89,7 +97,7 @@ export async function saveFromDraft({ editor, draft, name, group, rows, timing, 
 	const head = await saveOwn({ ...file, ...(replace && { id }), ...(pictures && { strip: pictures }) }, replace !== undefined);
 	if (!draft.whole) return;
 	try {
-		editor.timeline.saveTemplate({ clips: draft.clips, template: savedTemplate({ head, fields, timing, frame: draft.frame }) });
+		editor.timeline.saveTemplate({ clips: draft.clips, template: savedTemplate({ head, fields: fieldsFrom(rows), timing, frame: draft.frame }) });
 	} catch (error) {
 		// The clips went away while it was saved. The template is there all the same.
 		console.warn("Could not mark the clip as a copy of the template:", error);
@@ -195,6 +203,7 @@ export function SaveTemplateDialog({ draft, onClose }: { draft: SaveDraft; onClo
 								))}
 							</div>
 							<p className="text-muted-foreground text-xs">{t("template.timingHint")}</p>
+							<TimingPreview make={() => fileFrom({ draft, name: "Preview", group, rows: [], timing })} start={timing.in} end={timing.out} disabled={!inRange(timing.in) || !inRange(timing.out) || saving} />
 						</div>
 					</DialogBody>
 					<DialogFooter className="sm:flex-wrap">

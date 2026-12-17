@@ -10,11 +10,12 @@ import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
 import type { StaticMessageKey } from "@/i18n/translate";
 import { BUILT_IN_TEMPLATES } from "../built-in";
-import type { TemplateDefinition, TemplateGroup } from "../definition";
+import type { Frame, TemplateDefinition, TemplateGroup } from "../definition";
 import { loadOwnTemplates, useOwnTemplates } from "../own";
 import type { TemplateHead } from "../own-types";
 import { placeTemplate, prepareTemplate } from "../place";
 import { OwnTemplateMenu, OwnTemplatePicture } from "./own-template-card";
+import { besideButtons, type Playing, StripPicture, usePlayOnCard } from "./strip-picture";
 
 const GROUPS = [
 	{ group: "all", label: "common.all" },
@@ -24,6 +25,8 @@ const GROUPS = [
 	{ group: "mine", label: "template.mine" },
 ] as const satisfies readonly { group: TemplateGroup | "all" | "mine"; label: StaticMessageKey }[];
 type Shown = (typeof GROUPS)[number]["group"];
+
+const WIDE: Frame = { width: 16, height: 9 }, TALL: Frame = { width: 9, height: 16 };
 
 const hasWords = (texts: readonly string[], query: string) => {
 	const text = texts.join(" ").toLowerCase();
@@ -35,11 +38,11 @@ export const matchesTemplate = (definition: TemplateDefinition, query: string): 
 	hasWords([definition.name, definition.about, ...definition.fields.map(({ name }) => name)].flatMap((words) => Object.values(words)), query);
 const matchesOwn = ({ name, about = "", fields }: TemplateHead, query: string): boolean => hasWords([name, about, ...fields.map((field) => field.name)], query);
 
-/** A picture of the middle of the design, in a frame as wide or as tall as the Mix. */
-export const templateStill = (id: string, tall: boolean) => `/templates/${id}-${tall ? "tall" : "wide"}.webp`;
+/** The moments of a design bopcut comes with, in a frame as wide or as tall as the Mix. */
+export const templateStrip = (id: string, tall: boolean) => `/templates/${id}-${tall ? "tall" : "wide"}.webp`;
 
 /** What a card needs, of a design bopcut comes with or of one of the person's own. */
-type Card = { id: string; name: string; about?: string; duration: number; picture: ReactNode; menu?: ReactNode };
+type Card = { id: string; name: string; about?: string; duration: number; picture: (playing: Playing, onEnd: () => void) => ReactNode; menu?: ReactNode };
 
 /**
  * The Templates tab: designs to fill in, the person's own first. `+`, Enter on it or a double-click puts one at the playhead on a layer
@@ -57,11 +60,11 @@ export function TemplatesView() {
 	const tall = !!frame && frame.height > frame.width;
 	const shown = useMemo((): Card[] => [
 		...(own ?? []).filter((head) => (group === "all" || group === "mine" || head.group === group) && matchesOwn(head, query.trim())).map((head): Card => ({
-			id: head.id, name: head.name, about: head.about, duration: head.duration, picture: <OwnTemplatePicture head={head} />, menu: <OwnTemplateMenu head={head} />,
+			id: head.id, name: head.name, about: head.about, duration: head.duration, picture: (playing, onEnd) => <OwnTemplatePicture head={head} playing={playing} onEnd={onEnd} />, menu: <OwnTemplateMenu head={head} />,
 		})),
 		...BUILT_IN_TEMPLATES.filter((definition) => (group === "all" || definition.group === group) && matchesTemplate(definition, query.trim())).map((definition): Card => ({
 			id: definition.id, name: definition.name[locale], about: definition.about[locale], duration: definition.duration,
-			picture: <img src={templateStill(definition.id, tall)} alt="" loading="lazy" decoding="async" draggable={false} className="size-full object-cover" />,
+			picture: (playing, onEnd) => <StripPicture src={templateStrip(definition.id, tall)} frame={tall ? TALL : WIDE} timing={definition} playing={playing} onEnd={onEnd} />,
 		})),
 	], [group, query, own, locale, tall]);
 
@@ -103,39 +106,45 @@ export function TemplatesView() {
 				<p role="status" className="text-muted-foreground py-6 text-center text-sm text-balance">{t(group === "mine" && own?.length === 0 ? "template.mineEmpty" : "template.none")}</p>
 			) : (
 				<div className="grid gap-2" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${tall ? 84 : 120}px, 1fr))` }} data-template-cards>
-					{shown.map(({ id, name, about, duration, picture, menu }) => {
-						const add = (startTime = editor.playback.getCurrentTime()) => placeTemplate({ editor, id, locale, startTime }).catch((error: unknown) => {
-							console.error("Could not add the template:", error);
-							toast.error(t("template.loadFailed"));
-							return false;
-						});
-						return (
-							<div
-								key={id}
-								title={about}
-								data-template-card={id}
-								className="group/template relative"
-								onDoubleClick={(event: MouseEvent) => {
-									// Two quick clicks on the + are two clicks on the +.
-									if (!(event.target as Element).closest("button")) void add();
-								}}
-							>
-								<DraggableItem
-									name={name}
-									preview={picture}
-									dragData={{ type: "template", id, name, duration }}
-									onDragStart={() => { if (frame) prepareTemplate({ id, frame, locale }); }}
-									addLabel={t("template.add", { name })}
-									aspectRatio={tall ? 9 / 16 : 16 / 9}
-									onAddToTimeline={({ currentTime }) => add(currentTime)}
-									containerClassName="w-full"
-								/>
-								{menu}
-							</div>
-						);
-					})}
+					{shown.map((card) => <TemplateCard key={card.id} card={card} frame={frame} tall={tall} />)}
 				</div>
 			)}
 		</PanelView>
+	);
+}
+
+/** One design: it plays while it is pointed at, and is added by its +, a double-click or a drag. */
+function TemplateCard({ card: { id, name, about, duration, picture, menu }, frame, tall }: { card: Card; frame: Frame | null; tall: boolean }) {
+	const { t, locale } = useI18n();
+	const editor = useEditor();
+	const { playing, stop, handlers } = usePlayOnCard();
+	const add = (startTime = editor.playback.getCurrentTime()) => placeTemplate({ editor, id, locale, startTime }).catch((error: unknown) => {
+		console.error("Could not add the template:", error);
+		toast.error(t("template.loadFailed"));
+		return false;
+	});
+	return (
+		<div
+			title={about}
+			data-template-card={id}
+			className="group/template relative"
+			onDoubleClick={(event: MouseEvent) => {
+				// Two quick clicks on the + are two clicks on the +.
+				if (besideButtons(event)) void add();
+			}}
+			{...handlers}
+		>
+			<DraggableItem
+				name={name}
+				preview={picture(playing, stop)}
+				dragData={{ type: "template", id, name, duration }}
+				onDragStart={() => { if (frame) prepareTemplate({ id, frame, locale }); }}
+				addLabel={t("template.add", { name })}
+				aspectRatio={tall ? 9 / 16 : 16 / 9}
+				onAddToTimeline={({ currentTime }) => add(currentTime)}
+				containerClassName="w-full"
+			/>
+			{menu}
+		</div>
 	);
 }

@@ -24,6 +24,7 @@ import { rendererDevice } from "@/services/renderer/renderer-device";
 import type { StaticMessageKey } from "@/i18n/translate";
 import { getTimelinePixelsPerSecond } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
+import { focusVisible, motionAllowed } from "@/utils/motion";
 import { cn } from "@/utils/ui";
 import { TIMELINE_LAYERS } from "./layers";
 import {
@@ -154,18 +155,6 @@ function ShaderStage({ kind, params, playing }: { kind: MixType; params: number[
 		};
 	}, [ready, kind, paramsKey, playing]);
 	return <canvas ref={canvas} aria-hidden className={cn("z-[2] size-full", !drawn && "invisible")} data-transition-shader-tile={drawn ? "drawn" : "waiting"} />;
-}
-
-/** Whether tiles may play: not when the person asked for less motion. */
-const motionAllowed = () => typeof window === "undefined" || !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-
-/** Focus from the keyboard (a click's focus does not play the tile). */
-function focusVisible(element: Element): boolean {
-	try {
-		return element.matches(":focus-visible");
-	} catch {
-		return false;
-	}
 }
 
 /**
