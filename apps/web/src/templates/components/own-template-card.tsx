@@ -13,22 +13,15 @@ import type { createTranslator } from "@/i18n/translate";
 import { TEMPLATE_LIMITS } from "../file";
 import { deleteOwn, ownStrip, renameOwn, saveOwn } from "../own";
 import type { TemplateHead } from "../own-types";
-import { STRIP_BACKGROUND, STRIP_FRAMES } from "../strip-look";
+import { STRIP_BACKGROUND } from "../strip-look";
+import { type Playing, StripPicture } from "./strip-picture";
 
-/** The middle moment of its strip, whole, whatever the shape of the card; its name when it has none. */
-export function OwnTemplatePicture({ head }: { head: TemplateHead }) {
+/** Its strip, whole, whatever the shape of the card; its name when it has none. */
+export function OwnTemplatePicture({ head, playing, onEnd }: { head: TemplateHead; playing: Playing; onEnd: () => void }) {
 	const strip = ownStrip(head);
-	const { width, height } = head.frame;
 	return (
 		<div className="flex size-full items-center justify-center overflow-hidden" style={{ backgroundColor: STRIP_BACKGROUND }}>
-			{strip ? (
-				<div className="relative max-h-full max-w-full overflow-hidden" style={{ aspectRatio: `${width} / ${height}`, ...(width >= height ? { width: "100%" } : { height: "100%" }) }}>
-					<img
-						src={strip} alt="" loading="lazy" decoding="async" draggable={false} className="absolute inset-y-0 left-0 h-full max-w-none"
-						style={{ width: `${STRIP_FRAMES * 100}%`, transform: `translateX(-${((STRIP_FRAMES / 2) * 100) / STRIP_FRAMES}%)` }}
-					/>
-				</div>
-			) : <span className="line-clamp-3 px-2 text-center text-xs text-white">{head.name}</span>}
+			{strip ? <StripPicture src={strip} frame={head.frame} timing={head} playing={playing} onEnd={onEnd} /> : <span className="line-clamp-3 px-2 text-center text-xs text-white">{head.name}</span>}
 		</div>
 	);
 }

@@ -5,7 +5,7 @@ import { buildTemplate } from "./build";
 import { BUILT_IN_TEMPLATES } from "./built-in";
 import type { TemplateDefinition } from "./definition";
 import { readTemplateFields } from "./fields";
-import { MIN_MIDDLE } from "./stretch";
+import { shortestWhole } from "./stretch";
 
 export const TEMPLATE_GROUPS = ["names", "titles", "cards"] as const;
 
@@ -28,7 +28,7 @@ export function listTemplates(group?: string) {
 	return {
 		templates: BUILT_IN_TEMPLATES.filter((definition) => group === undefined || definition.group === group).map((definition) => ({
 			id: definition.id, group: definition.group, about: definition.about.en,
-			len: definition.duration, min: Math.ceil(((definition.in + definition.out) / (1 - MIN_MIDDLE)) * 10) / 10,
+			len: definition.duration, min: shortestWhole(definition),
 			fields: fieldsOf(definition),
 		})),
 	};

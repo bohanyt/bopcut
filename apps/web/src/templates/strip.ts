@@ -4,11 +4,11 @@ import { buildScene } from "@/services/renderer/scene-builder";
 import type { SceneTracks } from "@/timeline";
 import { buildEmptyTrack } from "@/timeline/placement/track-factory";
 import { DEFAULT_FPS } from "@/fps/defaults";
-import type { MediaTime } from "@/wasm";
+import { mediaTimeFromSeconds } from "@/wasm";
 import type { Frame } from "./definition";
 import { TEMPLATE_LIMITS, type TemplateFile } from "./file";
 import { buildOwnTemplate } from "./own";
-import { STRIP_BACKGROUND, STRIP_FRAMES } from "./strip-look";
+import { STRIP_BACKGROUND, STRIP_FRAMES, stripMoments } from "./strip-look";
 
 /** The longest side of one picture. */
 const LONGEST = 320;
@@ -48,10 +48,10 @@ export function cropAround(boxes: readonly (Box | null)[], { width, height }: Fr
 
 const hexChannels = (hex: string) => [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16)) as [number, number, number];
 
-/** The strip of a template file as a data URL; undefined when the browser cannot write WebP or it is too large. */
-export async function drawStrip(file: TemplateFile, shouldStop: () => boolean = () => false): Promise<string | undefined> {
+/** The strip of a template file as a data URL, `duration` seconds long or as long as it is; undefined when the browser cannot write WebP or it is too large. */
+export async function drawStrip(file: TemplateFile, { duration = file.duration, shouldStop = () => false }: { duration?: number; shouldStop?: () => boolean } = {}): Promise<string | undefined> {
 	const { frame } = file;
-	const { scene, element } = buildOwnTemplate({ file, hash: "", frame });
+	const { scene, element } = buildOwnTemplate({ file, hash: "", frame, duration });
 	const layer = { ...buildEmptyTrack({ id: "strip", type: "video" }), elements: [element] };
 	const tracks = { overlay: [layer], main: buildEmptyTrack({ id: "main", type: "video" }), audio: [] } as unknown as SceneTracks;
 	const tree = buildScene({ tracks, mediaAssets: [], duration: element.duration, canvasSize: frame, background: { type: "color", color: STRIP_BACKGROUND }, scenes: [scene] });
@@ -67,9 +67,9 @@ export async function drawStrip(file: TemplateFile, shouldStop: () => boolean = 
 	};
 	const pictures: ReturnType<typeof copy>[] = [];
 	try {
-		for (let index = 0; index < STRIP_FRAMES; index++) {
+		for (const seconds of stripMoments({ duration, in: file.in, out: file.out })) {
 			if (shouldStop()) return undefined;
-			await renderer.render({ node: tree, time: Math.round((element.duration * (index + 0.5)) / STRIP_FRAMES) as MediaTime });
+			await renderer.render({ node: tree, time: mediaTimeFromSeconds({ seconds }) });
 			pictures.push(copy(renderer.getOutputCanvas()));
 		}
 	} finally {
