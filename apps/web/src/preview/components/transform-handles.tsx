@@ -4,7 +4,7 @@ import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
 import { usePreviewViewport } from "@/preview/components/preview-viewport";
 import { useTransformHandles } from "@/preview/hooks/use-transform-handles";
-import { isVisualElement } from "@/timeline/element-utils";
+import { isPlacedElement } from "@/preview/transform-gesture";
 import {
 	boundsLeaveCanvas,
 	getCornerPosition,
@@ -52,7 +52,7 @@ export function TransformHandles({
 	if (!hasVisualSelection || !selectedWithBounds) return null;
 
 	const { bounds, element } = selectedWithBounds;
-	if (!isVisualElement(element)) return null;
+	if (!isPlacedElement(element)) return null;
 	// A title does not wrap unless it has a maximum line width: mark one that runs off the canvas.
 	const offCanvas = element.type === "text" && canvasSize !== null && boundsLeaveCanvas({ bounds, canvasSize });
 

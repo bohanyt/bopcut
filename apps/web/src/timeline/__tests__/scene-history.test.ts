@@ -557,6 +557,8 @@ describe("preview gesture history boundaries", () => {
 						input: { isShiftHeld: () => true },
 						scene: {
 							getTracks: tracks,
+							getScenes: () => editor.scenes.getScenes(),
+							openCompound: () => {},
 							getCurrentTime: () => 0,
 							getMediaAssets: () => [],
 							getCanvasSize: () => ({ width: 1920, height: 1080 }),

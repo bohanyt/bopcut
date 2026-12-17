@@ -34,6 +34,8 @@ export function usePreviewInteraction({
 		scene: {
 			isSpace: () => editor.scenes.getActiveScene().space === "3d",
 			getTracks: () => editor.scenes.getActiveScene().tracks,
+			getScenes: () => editor.timeline.getPreviewScenes(),
+			openCompound: (clip) => void editor.scenes.enterCompound(clip),
 			getCurrentTime: () => editor.playback.getCurrentTime(),
 			getMediaAssets: () => editor.media.getAssets(),
 			getCanvasSize: () => editor.project.getCanvasSize(),

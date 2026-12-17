@@ -4,7 +4,8 @@ import { markedControllers } from "@/attach/targets";
 import { useAttachPick } from "@/attach/pick";
 import { useEditor } from "@/editor/use-editor";
 import { CONTROLLER_MARK_PX } from "@/preview/controller-marks";
-import { type ElementWithBounds, getVisibleElementsWithBounds } from "@/preview/element-bounds";
+import { getShownElements } from "@/preview/compound-bounds";
+import type { ElementWithBounds } from "@/preview/element-bounds";
 import type { EditorCore } from "@/core";
 import type { ElementRef, SceneTracks } from "@/timeline";
 import { BoundingBoxOutline } from "./handle-primitives";
@@ -17,7 +18,7 @@ function placesOf(editor: EditorCore, pick: (tracks: SceneTracks, time: number) 
 	const currentTime = editor.playback.getCurrentTime();
 	const refs = pick(tracks, currentTime);
 	if (refs.length === 0) return [];
-	return getVisibleElementsWithBounds({ tracks, currentTime, canvasSize: editor.project.getCanvasSize(), mediaAssets: editor.media.getAssets(), onlyElements: refs, includeCompound: true })
+	return getShownElements({ tracks, currentTime, canvasSize: editor.project.getCanvasSize(), mediaAssets: editor.media.getAssets(), scenes: editor.scenes.getScenes(), onlyElements: refs })
 		.flatMap(({ elementId, bounds }) => [elementId, bounds.cx, bounds.cy, bounds.width, bounds.height, bounds.rotation]);
 }
 const boundsIn = (places: (string | number)[]): Pick<ElementWithBounds, "elementId" | "bounds">[] =>

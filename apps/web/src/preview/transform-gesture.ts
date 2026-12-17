@@ -7,8 +7,13 @@ import { carried, carriedBack, elementsById, type Follow, followOf, ownPoseAt } 
 import { type Pose, POSE_KEYS, POSE_PATHS, transformOf } from "@/attach/pose";
 import { NUMBER_CHANNEL_LAYOUT, type ParamValues } from "@/params";
 import type { Transform } from "@/rendering";
-import type { SceneTracks, TimelineElement, VisualElement } from "@/timeline";
+import type { CompoundElement, SceneTracks, TimelineElement, VisualElement } from "@/timeline";
+import { isVisualElement } from "@/timeline/element-utils";
 import { mediaTime, type MediaTime } from "@/wasm";
+
+/** A clip with a place, a size and a turn on the canvas. */
+export type PlacedElement = VisualElement | CompoundElement;
+export const isPlacedElement = (element: TimelineElement): element is PlacedElement => isVisualElement(element) || element.type === "compound";
 
 export function transformValues(transform: Transform) {
 	return {
@@ -25,7 +30,7 @@ type TransformValues = ReturnType<typeof transformValues>;
 /** A clip when a drag starts: some of its numbers at that moment, by the paths their keyframes have. */
 export interface GestureTarget<Values extends Record<string, number>> {
 	values: Values;
-	animations: VisualElement["animations"];
+	animations: PlacedElement["animations"];
 	localTime: MediaTime;
 	isWithinRange: boolean;
 	/** For a clip attached to another: `values` say where it is shown, these how its own numbers make that. */
@@ -38,10 +43,10 @@ export interface TransformGestureTarget extends GestureTarget<TransformValues> {
 }
 
 /** The pose a drag starts from: as set, without what a wiggle or a spring adds at this moment. */
-const setPoseAt = ({ params, animations }: VisualElement, localTime: MediaTime) => ownPoseAt({ params, animations: atRest(animations) }, localTime);
+const setPoseAt = ({ params, animations }: PlacedElement, localTime: MediaTime) => ownPoseAt({ params, animations: atRest(animations) }, localTime);
 
 /** The moment a drag of this clip changes, and whether the clip shows then. */
-function momentOf(element: VisualElement, timelineTime: number, { tracks, space = false }: Around): Pick<TransformGestureTarget, "animations" | "localTime" | "isWithinRange" | "attached"> {
+function momentOf(element: PlacedElement, timelineTime: number, { tracks, space = false }: Around): Pick<TransformGestureTarget, "animations" | "localTime" | "isWithinRange" | "attached"> {
 	const localTime = mediaTime({ ticks: getElementLocalTime({ timelineTime, elementStartTime: element.startTime, elementDuration: element.duration }) });
 	const follow = tracks && followOf(element, () => elementsById(tracks));
 	const own = setPoseAt(element, localTime);
@@ -58,7 +63,7 @@ function momentOf(element: VisualElement, timelineTime: number, { tracks, space 
 
 /** The same for any of its numbers: `values` is what they are at that moment. */
 export function captureGestureTarget<Values extends Record<string, number>>({ element, timelineTime, values, ...around }: Around & {
-	element: VisualElement; timelineTime: number; values: Values;
+	element: PlacedElement; timelineTime: number; values: Values;
 }): GestureTarget<Values> {
 	return { ...momentOf(element, timelineTime, around), values };
 }
@@ -68,7 +73,7 @@ export function captureTransformGestureTarget({
 	timelineTime,
 	...around
 }: Around & {
-	element: VisualElement;
+	element: PlacedElement;
 	timelineTime: number;
 }): TransformGestureTarget {
 	const moment = momentOf(element, timelineTime, around);
@@ -165,4 +170,18 @@ export function buildTransformGesturePatch<Values extends Record<string, number>
 		}
 	}
 	return { params, ...(animations !== target.animations && { animations }) };
+}
+
+/** From a clip's place to the middle of its box, as its size and turn leave it. */
+export function middleAt(middle: { x: number; y: number }, { scaleX, scaleY, rotate }: Pick<Transform, "scaleX" | "scaleY" | "rotate">): { x: number; y: number } {
+	const radians = (rotate * Math.PI) / 180;
+	const [x, y] = [middle.x * scaleX, middle.y * scaleY];
+	return { x: x * Math.cos(radians) - y * Math.sin(radians), y: x * Math.sin(radians) + y * Math.cos(radians) };
+}
+
+/** The place that leaves the middle of a clip's box where it is when its size or turn changes; nothing for one whose place is its middle. */
+export function placeAround(middle: { x: number; y: number } | undefined, from: Transform, change: Partial<Pick<Transform, "scaleX" | "scaleY" | "rotate">>): Partial<TransformValues> {
+	if (!middle) return {};
+	const [before, after] = [middleAt(middle, from), middleAt(middle, { ...from, ...change })];
+	return { "transform.positionX": from.position.x + before.x - after.x, "transform.positionY": from.position.y + before.y - after.y };
 }

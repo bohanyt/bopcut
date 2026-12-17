@@ -7,7 +7,7 @@ import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
 import { usePreviewViewport } from "@/preview/components/preview-viewport";
 import { asMark } from "@/preview/controller-marks";
-import { getVisibleElementsWithBounds } from "@/preview/element-bounds";
+import { getShownElements } from "@/preview/compound-bounds";
 import { getHitElements } from "@/preview/hit-test";
 import { readScene3d } from "@/preview/scene3d-reader";
 import { objectsAt } from "@/space3d/scene-objects";
@@ -33,9 +33,9 @@ function clipsUnder(editor: EditorCore, viewport: Viewport, event: { clientX: nu
 		const pressed = getHitElements({ canvasX: point.x, canvasY: point.y, elementsWithBounds: marks.map((mark) => asMark(mark, onCanvas)) });
 		return [...pressed, ...objectsAt(sight, objects, point, (object, ray) => models.hitModel(object, ray))].filter(({ element }) => canAttach(element)).map(({ elementId }) => elementId);
 	}
-	const shown = getVisibleElementsWithBounds({
+	const shown = getShownElements({
 		tracks: editor.scenes.getActiveScene().tracks, currentTime: editor.playback.getCurrentTime(),
-		canvasSize: editor.project.getCanvasSize(), mediaAssets: editor.media.getAssets(), includeCompound: true,
+		canvasSize: editor.project.getCanvasSize(), mediaAssets: editor.media.getAssets(), scenes: editor.scenes.getScenes(),
 	}).filter(({ element }) => canAttach(element));
 	const pictures = shown.filter(({ element }) => !isController(element));
 	const marks = shown.filter(({ element }) => isController(element)).map((entry) => asMark(entry, onCanvas));

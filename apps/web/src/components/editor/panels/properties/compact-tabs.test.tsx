@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bu
 import { Window } from "happy-dom";
 import { act } from "react";
 import type { Root } from "react-dom/client";
-import { fixture } from "@/timeline/__tests__/compound-fixtures";
+import { fixture, rect, scene } from "@/timeline/__tests__/compound-fixtures";
 import { TEXT_FIT_KEYS } from "@/text/fit";
 import { TEXT_STYLE_KEYS } from "@/text/style";
 
@@ -105,11 +105,11 @@ function Tab({ trackId, elementId, tabId }: { trackId: string; elementId: string
 	return tab ? <>{tab.content({ trackId })}</> : null;
 }
 
-async function show(trackId: string, elementId: string, tabId: string) {
+async function show(trackId: string, elementId: string, tabId: string, arrange = (made: ReturnType<typeof fixture>) => made) {
 	EditorCore.reset();
 	const editor = EditorCore.getInstance();
 	editor.save.stop();
-	const scenes = fixture();
+	const scenes = arrange(fixture());
 	editor.project.setActiveProject({
 		project: {
 			metadata: { id: "p", name: "p", createdAt: new Date(0), updatedAt: new Date(0) },
@@ -442,6 +442,25 @@ describe("a video clip's Transform tab", () => {
 		await act(async () => { editor.command.undo(); });
 		expect(position()).toEqual([-690, 270]);
 		expect(editor.timeline.isPreviewActive()).toBe(false);
+	});
+
+	test("the align buttons line up a compound clip by what it shows, not by its canvas", async () => {
+		const editor = await show("t-clip", "clip", "transform", ([main]) => {
+			// A square of 108 px, 200 px right of the middle.
+			const square = { ...rect("square", 0, 10), params: { "transform.positionX": 200, "transform.scaleX": 0.1, "transform.scaleY": 0.1 } };
+			const layer = { id: "t-square", name: "Layer", type: "graphic" as const, hidden: false, elements: [square] };
+			const { definitionId: _, ...base } = rect("clip", 0, 10);
+			const clip = { ...base, type: "compound", sceneId: "inside" };
+			const track = { id: "t-clip", name: "Clip", type: "video", hidden: false, muted: false, elements: [clip] } as never;
+			return [
+				{ ...main, tracks: { ...main.tracks, overlay: [track] } },
+				scene("inside", { overlay: [layer], main: { ...main.tracks.main, elements: [] }, audio: [] }),
+			];
+		});
+		await act(async () => {
+			dom.document.querySelector('button[aria-label="Align to the left of the frame"]')?.dispatchEvent(new dom.MouseEvent("click", { bubbles: true }));
+		});
+		expect(editor.scenes.getActiveScene().tracks.overlay[0].elements[0].params["transform.positionX"]).toBe(-(960 + 200 - 54));
 	});
 
 	test("a turned clip lines up by the box around it", () => {

@@ -57,6 +57,8 @@ function setup(subject: ReturnType<typeof clip> & Partial<Pick<ReturnType<typeof
 	const rendered = () => editor.timeline.getPreviewTracks() ?? tracks();
 	const scene = {
 		getTracks: rendered,
+		getScenes: () => editor.scenes.getScenes(),
+		openCompound: () => {},
 		getCurrentTime: () => editor.playback.getCurrentTime(),
 		getMediaAssets: () => [],
 		getCanvasSize: () => canvasSize,

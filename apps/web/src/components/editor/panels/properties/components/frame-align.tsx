@@ -23,6 +23,7 @@ import { useI18n } from "@/i18n/provider";
 import type { StaticMessageKey } from "@/i18n/translate";
 import { coerceParamValue, getParamChannelLayout } from "@/params";
 import { writeElementParamValue, type ElementParamDefinition } from "@/params/registry";
+import { compoundBounds } from "@/preview/compound-bounds";
 import { getCornerPosition, getElementBounds, type ElementBounds } from "@/preview/element-bounds";
 import { buildTransformGesturePatch, captureTransformGestureTarget } from "@/preview/transform-gesture";
 import type { TimelineElement, VisualElement } from "@/timeline";
@@ -91,8 +92,11 @@ export function FrameAlignButtons({ element, trackId, xParam, yParam, baseX, bas
 		const mediaAsset = "mediaId" in element ? editor.media.getAssets().find((asset) => asset.id === element.mediaId) : null;
 		const { tracks, space: kind } = editor.scenes.getActiveScene();
 		const space = kind === "3d";
-		const bounds = getElementBounds({ element, canvasSize, mediaAsset, localTime, includeCompound: true, tracks, space });
-		if (!bounds) return;
+		const frame = getElementBounds({ element, canvasSize, mediaAsset, localTime, includeCompound: true, tracks, space });
+		if (!frame) return;
+		const content = element.type === "compound" && !space
+			? compoundBounds({ element, frame, canvasSize, mediaAssets: editor.media.getAssets(), scenes: editor.scenes.getScenes() }) : null;
+		const bounds = content ?? frame;
 		const shift = frameAlignShift({ bounds, canvasSize, align });
 		if (element.attachedTo) {
 			// What it follows can turn and size its own numbers: the same step as a drag on the canvas.

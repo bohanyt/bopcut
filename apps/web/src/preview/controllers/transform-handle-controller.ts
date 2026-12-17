@@ -3,8 +3,8 @@ import { finishFocusedField } from "@/utils/browser";
 import type { PreviewGesture, TimelineManager } from "@/core/managers/timeline-manager";
 import type { MediaAsset } from "@/media/types";
 import type { PreviewPointerCapture } from "@/preview/pointer-capture";
+import { getShownElements } from "@/preview/compound-bounds";
 import {
-	getVisibleElementsWithBounds,
 	getCornerPosition,
 	type Corner,
 	type Edge,
@@ -21,10 +21,12 @@ import {
 	type SnapLine,
 } from "@/preview/preview-snap";
 import { withoutCarried } from "@/attach/follow";
-import { isVisualElement } from "@/timeline/element-utils";
 import {
 	buildTransformGesturePatch,
 	captureTransformGestureTarget,
+	isPlacedElement,
+	type PlacedElement,
+	placeAround,
 	transformValues,
 	type TransformGestureTarget,
 } from "@/preview/transform-gesture";
@@ -32,7 +34,7 @@ import type {
 	ElementRef,
 	SceneTracks,
 	TimelineElement,
-	VisualElement,
+	TScene,
 } from "@/timeline";
 
 type Point = { readonly x: number; readonly y: number };
@@ -44,7 +46,12 @@ interface CapturedPointerState {
 	readonly releasePointer: () => void;
 }
 
-interface CornerScaleSession extends CapturedPointerState {
+interface OneClipSession extends CapturedPointerState {
+	/** How far the middle of its box, which stays where it is, is from its place (see ElementWithBounds). */
+	readonly middle?: Point;
+}
+
+interface CornerScaleSession extends OneClipSession {
 	readonly kind: "corner-scale";
 	readonly corner: Corner;
 	readonly trackId: string;
@@ -57,7 +64,7 @@ interface CornerScaleSession extends CapturedPointerState {
 	readonly baseHeight: number;
 }
 
-interface EdgeScaleSession extends CapturedPointerState {
+interface EdgeScaleSession extends OneClipSession {
 	readonly kind: "edge-scale";
 	readonly edge: Edge;
 	readonly trackId: string;
@@ -70,7 +77,7 @@ interface EdgeScaleSession extends CapturedPointerState {
 	readonly rotationRad: number;
 }
 
-interface RotationSession extends CapturedPointerState {
+interface RotationSession extends OneClipSession {
 	readonly kind: "rotation";
 	readonly trackId: string;
 	readonly elementId: string;
@@ -106,6 +113,7 @@ interface VisualSelectionContext {
 	readonly trackId: string;
 	readonly elementId: string;
 	readonly bounds: ElementBounds;
+	readonly middle?: Point;
 	readonly target: TransformGestureTarget;
 }
 
@@ -134,6 +142,8 @@ export interface SceneReader {
 	isSpace?: () => boolean;
 	getSelectedElements: () => readonly ElementRef[];
 	getTracks: () => SceneTracks;
+	/** All of the project, for what compound clips show. */
+	getScenes: () => readonly TScene[];
 	getCurrentTime: () => number;
 	getMediaAssets: () => MediaAsset[];
 	getCanvasSize: () => CanvasSize;
@@ -360,6 +370,7 @@ export class TransformHandleController {
 			initialBoundsCy: context.bounds.cy,
 			baseWidth: context.bounds.width / context.target.transform.scaleX,
 			baseHeight: context.bounds.height / context.target.transform.scaleY,
+			middle: context.middle,
 			pointerId: event.pointerId,
 			releasePointer,
 		};
@@ -396,6 +407,7 @@ export class TransformHandleController {
 			initialAngle,
 			initialBoundsCx: context.bounds.cx,
 			initialBoundsCy: context.bounds.cy,
+			middle: context.middle,
 			pointerId: event.pointerId,
 			releasePointer,
 		};
@@ -431,6 +443,7 @@ export class TransformHandleController {
 			baseWidth: context.bounds.width / context.target.transform.scaleX,
 			baseHeight: context.bounds.height / context.target.transform.scaleY,
 			rotationRad: (context.bounds.rotation * Math.PI) / 180,
+			middle: context.middle,
 			pointerId: event.pointerId,
 			releasePointer,
 		};
@@ -497,8 +510,9 @@ export class TransformHandleController {
 
 	private getVisibleElementsWithBounds(onlyElements?: readonly ElementRef[]): ElementWithBounds[] {
 		if (this.deps.scene.isSpace?.()) return [];
-		return getVisibleElementsWithBounds({
+		return getShownElements({
 			tracks: this.deps.scene.getTracks(),
+			scenes: this.deps.scene.getScenes(),
 			currentTime: this.deps.scene.getCurrentTime(),
 			canvasSize: this.deps.scene.getCanvasSize(),
 			mediaAssets: this.deps.scene.getMediaAssets(),
@@ -535,9 +549,9 @@ export class TransformHandleController {
 					})),
 		);
 		// A clip attached to another one of them moves along with that one.
-		const members = withoutCarried(entries.filter((entry) => isVisualElement(entry.element) && !entry.element.hidden), tracks)
+		const members = withoutCarried(entries.filter((entry) => isPlacedElement(entry.element) && !entry.element.hidden), tracks)
 			.map((entry) => {
-				const element = entry.element as VisualElement;
+				const element = entry.element as PlacedElement;
 				return {
 					trackId: entry.trackId,
 					elementId: entry.elementId,
@@ -610,18 +624,26 @@ export class TransformHandleController {
 	private getSelectedVisualContext(): VisualSelectionContext | null {
 		const selectedWithBounds = this.selectedWithBounds;
 		if (!selectedWithBounds) return null;
-		if (!isVisualElement(selectedWithBounds.element)) return null;
+		if (!isPlacedElement(selectedWithBounds.element)) return null;
 
 		return {
 			trackId: selectedWithBounds.trackId,
 			elementId: selectedWithBounds.elementId,
 			bounds: selectedWithBounds.bounds,
+			middle: selectedWithBounds.middle,
 			target: captureTransformGestureTarget({
 				element: selectedWithBounds.element,
 				timelineTime: this.deps.scene.getCurrentTime(),
 				tracks: this.deps.scene.getTracks(),
 			}),
 		};
+	}
+
+	/** Where the middle of its box is, from the middle of the canvas. */
+	private boxPosition({ middle, target, initialBoundsCx, initialBoundsCy }: CornerScaleSession | EdgeScaleSession): Point {
+		if (!middle) return target.transform.position;
+		const { width, height } = this.deps.scene.getCanvasSize();
+		return { x: initialBoundsCx - width / 2, y: initialBoundsCy - height / 2 };
 	}
 
 	private previewCornerScale({
@@ -649,7 +671,7 @@ export class TransformHandleController {
 			? { snappedScale: scaleFactor, activeLines: [] as SnapLine[] }
 			: snapScale({
 					proposedScale: scaleFactor,
-					position: session.target.transform.position,
+					position: this.boxPosition(session),
 					baseWidth: effectiveWidth,
 					baseHeight: effectiveHeight,
 					rotation: session.target.transform.rotate,
@@ -659,20 +681,16 @@ export class TransformHandleController {
 
 		this.deps.preview.onSnapLinesChange?.(activeLines);
 
+		const { transform } = session.target;
+		const scaleX = clampScaleNonZero(transform.scaleX * snappedScale);
+		const scaleY = clampScaleNonZero(transform.scaleY * snappedScale);
 		this.deps.timeline.previewElements([
 			{
 				trackId: session.trackId,
 				elementId: session.elementId,
 				updates: buildTransformGesturePatch({
 					target: session.target,
-					values: {
-						"transform.scaleX": clampScaleNonZero(
-							session.target.transform.scaleX * snappedScale,
-						),
-						"transform.scaleY": clampScaleNonZero(
-							session.target.transform.scaleY * snappedScale,
-						),
-					},
+					values: { "transform.scaleX": scaleX, "transform.scaleY": scaleY, ...placeAround(session.middle, transform, { scaleX, scaleY }) },
 				}),
 			},
 		]);
@@ -734,7 +752,7 @@ export class TransformHandleController {
 			: snapScaleAxes({
 					proposedScaleX,
 					proposedScaleY,
-					position: session.target.transform.position,
+					position: this.boxPosition(session),
 					baseWidth: session.baseWidth,
 					baseHeight: session.baseHeight,
 					rotation: session.target.transform.rotate,
@@ -754,8 +772,8 @@ export class TransformHandleController {
 				updates: buildTransformGesturePatch({
 					target: session.target,
 					values: session.edge === "bottom"
-						? { "transform.scaleY": ySnap.snappedScale }
-						: { "transform.scaleX": xSnap.snappedScale },
+						? { "transform.scaleY": ySnap.snappedScale, ...placeAround(session.middle, session.target.transform, { scaleY: ySnap.snappedScale }) }
+						: { "transform.scaleX": xSnap.snappedScale, ...placeAround(session.middle, session.target.transform, { scaleX: xSnap.snappedScale }) },
 				}),
 			},
 		]);
@@ -786,7 +804,7 @@ export class TransformHandleController {
 				elementId: session.elementId,
 				updates: buildTransformGesturePatch({
 					target: session.target,
-					values: { "transform.rotate": snappedRotation },
+					values: { "transform.rotate": snappedRotation, ...placeAround(session.middle, session.target.transform, { rotate: snappedRotation }) },
 				}),
 			},
 		]);
