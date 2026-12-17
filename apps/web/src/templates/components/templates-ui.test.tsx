@@ -70,6 +70,7 @@ beforeEach(async () => {
 	const { createRoot } = await import("react-dom/client");
 	root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as unknown as HTMLElement);
 	spyOn(fonts, "loadFonts").mockResolvedValue(undefined);
+	spyOn(fonts, "unavailableFonts").mockResolvedValue([]);
 	useTemplateFocus.setState({ elementId: null });
 	useOwnTemplates.setState(useOwnTemplates.getInitialState());
 	server = new Map();
@@ -488,6 +489,66 @@ test("the person's own come first in the panel, under their kind and Mine; a del
 	const { action } = told.mock.calls[0][1] as unknown as { action: { onClick: () => void } };
 	await act(async () => { action.onClick(); await new Promise((resolve) => setTimeout(resolve, 5)); });
 	expect(cards()).toEqual(["opener"]);
+});
+
+test("template files are added by dropping them on the panel or choosing them: each is said, then Mine shows them", async () => {
+	const opener = { ...(await fileWith("Opener")), id: "opener" };
+	const { editor } = previewEditor();
+	const missing = spyOn(fonts, "unavailableFonts");
+	const [good, bad] = [spyOn(toast, "success").mockReturnValue(""), spyOn(toast, "error").mockReturnValue("")];
+	const given = (content: unknown, name: string) => new File([typeof content === "string" ? content : JSON.stringify(content)], name);
+	await show(<TemplatesView />);
+	const panel = all("[data-template-add-file]")[0].closest(".relative.h-full")!;
+	const drag = (type: string, files: File[], types = ["Files"]) => act(async () => {
+		const event = new dom.Event(type, { bubbles: true, cancelable: true });
+		Object.assign(event, { dataTransfer: { types, files } });
+		panel.dispatchEvent(event as never);
+		await new Promise((resolve) => setTimeout(resolve, 10));
+	});
+	// What is dragged inside the editor is no file.
+	await drag("dragover", [], ["text/plain"]);
+	expect(all("[data-template-drop]")).toHaveLength(0);
+	editor.timeline.dragSource.begin({ dataTransfer: { setData: () => {}, effectAllowed: "" } as never, dragData: { type: "template", id: "x", name: "x", duration: 1 } as never });
+	await drag("dragover", []);
+	expect(all("[data-template-drop]")).toHaveLength(0);
+	editor.timeline.dragSource.end();
+	await drag("dragover", []);
+	expect(all("[data-template-drop]")[0].textContent).toBe("Add template file");
+	missing.mockResolvedValue(["House Sans"]);
+	await drag("drop", [given("a photo", "photo.png"), given(opener, "opener.bopcut-template.json")]);
+	expect([all("[data-template-drop]").length, [...server.keys()]]).toEqual([0, ["opener"]]);
+	expect(bad.mock.calls.map(([text]) => text)).toEqual(["photo.png cannot be opened: it is not a bopcut template"]);
+	expect(good.mock.calls).toEqual([["“Opener” added. Find it under Mine.", { description: "The font House Sans is not available. Another font is used." }]]);
+	expect(all("[data-template-card]").map((card) => card.dataset.templateCard)).toEqual(["opener"]);
+
+	missing.mockResolvedValue([]);
+	const input = all("[data-template-files]")[0] as HTMLInputElement;
+	Object.defineProperty(input, "files", { configurable: true, value: [given(opener, "opener.json")] });
+	await act(async () => { input.dispatchEvent(new dom.Event("change", { bubbles: true }) as never); await new Promise((resolve) => setTimeout(resolve, 10)); });
+	expect(good.mock.calls[1]).toEqual(["You have “Opener” already", { description: undefined }]);
+	expect(server.size).toBe(1);
+	// Dropped while another one is being added: it waits for its turn.
+	const [second, third] = [await fileWith("Second"), await fileWith("Third")].map((file, index) => given({ ...file, id: `later-${index}` }, `later-${index}.json`));
+	panel.dispatchEvent(Object.assign(new dom.Event("drop", { bubbles: true, cancelable: true }), { dataTransfer: { types: ["Files"], files: [second] } }) as never);
+	await drag("drop", [third]);
+	await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+	expect([...server.keys()]).toEqual(["opener", "later-0", "later-1"]);
+});
+
+test("a template set in a font that is not here says so when it is placed", async () => {
+	server.set("opener", { ...(await fileWith("Opener")), id: "opener" });
+	const { editor } = previewEditor();
+	const said = spyOn(toast, "info").mockReturnValue("");
+	const missing = spyOn(fonts, "unavailableFonts").mockResolvedValue(["House Sans"]);
+	const place = async (start: number) => {
+		await placeTemplate({ editor, id: "opener", locale: "en", startTime: t(start) });
+		await new Promise((resolve) => setTimeout(resolve, 1));
+	};
+	await place(0);
+	expect(said.mock.calls).toEqual([["The font House Sans is not available. Another font is used."]]);
+	missing.mockResolvedValue([]);
+	await place(9);
+	expect(said.mock.calls).toHaveLength(1);
 });
 
 /** A picture in Media, left half clear or not, drawn as a PNG. */

@@ -1,9 +1,11 @@
 // A design from the Templates panel put on the timeline by the person.
+import { toast } from "sonner";
 import type { EditorCore } from "@/core";
 import { usePhoneSheet } from "@/components/editor/phone-sheet";
 import { usePropertiesStore } from "@/components/editor/panels/properties/stores/properties-store";
 import { FONT_WAIT_MS, loadFonts } from "@/fonts/google-fonts";
 import type { Locale } from "@/i18n/locale";
+import { createTranslator } from "@/i18n/translate";
 import { getElementFonts } from "@/timeline/element-utils";
 import { isPhoneLayout } from "@/timeline/components/layout";
 import { waitAtMost } from "@/utils/abort";
@@ -14,6 +16,7 @@ import { BUILT_IN_TEMPLATES } from "./built-in";
 import type { Frame } from "./definition";
 import { useTemplateFocus } from "./focus";
 import { buildOwnTemplate, type OwnTemplate, picturesAsNamed } from "./build-own";
+import { missingFontsText } from "./missing-fonts";
 import { ownTemplate } from "./own";
 import { addTemplatePictures } from "./pictures";
 
@@ -60,6 +63,7 @@ export async function placeTemplate({ editor, id, locale, startTime, newTrackAt,
 		return false;
 	}
 	const built = own && pictures ? buildOwnTemplate({ ...own, media: pictures.media, frame }) : first;
+	if (own) void missingFontsText(own.file.fonts, createTranslator(locale)).then((text) => { if (text) toast.info(text); });
 	const ref = editor.timeline.addTemplate({ ...built, startTime, newTrackAt, trackId, along: pictures?.added });
 	editor.selection.setSelectedElements({ elements: [ref] });
 	editor.playback.seek({ time: addMediaTime({ a: startTime, b: built.scene.template?.in ?? ZERO_MEDIA_TIME }) });

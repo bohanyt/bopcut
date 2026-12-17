@@ -1,6 +1,6 @@
 import type { FontAtlas, FontUse } from "@/fonts/types";
 import { SYSTEM_FONTS } from "@/fonts/system-fonts";
-import { loadCustomFamilies } from "@/fonts/custom-fonts";
+import { loadCustomFamilies, loadCustomFontList } from "@/fonts/custom-fonts";
 
 const GOOGLE_FONTS_CSS = "https://fonts.googleapis.com/css2";
 const FONT_ATLAS_PATH = "/fonts/font-atlas.json";
@@ -87,6 +87,16 @@ export function loadFontAtlas(): Promise<FontAtlas | null> {
 		});
 
 	return atlasFetchPromise;
+}
+
+/** Those of these families that text cannot be drawn in here: neither bopcut nor the workspace has them. None while the list of fonts cannot be read. */
+export async function unavailableFonts(families: readonly string[]): Promise<string[]> {
+	const system = new Set([...SYSTEM_FONTS].map(familyKey));
+	const others = families.filter((family) => !system.has(familyKey(family)));
+	if (others.length === 0) return [];
+	const [atlas, own] = await Promise.all([loadFontAtlas(), loadCustomFontList()]);
+	const custom = new Set(own.map(({ family }) => familyKey(family)));
+	return atlas ? others.filter((family) => !custom.has(familyKey(family)) && !atlasFamilyName(atlas, familyKey(family))) : [];
 }
 
 function atlasFamilyName(atlas: FontAtlas | null, key: string): string | undefined {

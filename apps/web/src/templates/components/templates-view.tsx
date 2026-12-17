@@ -1,12 +1,16 @@
 "use client";
 
 import { type MouseEvent, type ReactNode, useEffect, useMemo, useState } from "react";
+import { UploadIcon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { toast } from "sonner";
 import { DraggableItem } from "@/components/editor/panels/assets/draggable-item";
 import { PanelView } from "@/components/editor/panels/assets/views/base-panel";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useEditor } from "@/editor/use-editor";
+import { localizeErrorDetail } from "@/i18n/error-details";
 import { useI18n } from "@/i18n/provider";
 import type { StaticMessageKey } from "@/i18n/translate";
 import { BUILT_IN_TEMPLATES } from "../built-in";
@@ -16,6 +20,7 @@ import type { TemplateHead } from "../own-types";
 import { placeTemplate, prepareTemplate } from "../place";
 import { OwnTemplateMenu, OwnTemplatePicture } from "./own-template-card";
 import { besideButtons, type Playing, StripPicture, usePlayOnCard } from "./strip-picture";
+import { useTemplateFiles } from "./template-files";
 
 const GROUPS = [
 	{ group: "all", label: "common.all" },
@@ -55,6 +60,10 @@ export function TemplatesView() {
 	const [query, setQuery] = useState("");
 	const [group, setGroup] = useState<Shown>("all");
 	const { templates: own, problems, failed } = useOwnTemplates();
+	const files = useTemplateFiles(() => {
+		setQuery("");
+		setGroup("mine");
+	});
 	// Read each time the tab opens: a file can have been put in the folder, or an agent can have saved one.
 	useEffect(() => { void loadOwnTemplates(); }, []);
 	const tall = !!frame && frame.height > frame.width;
@@ -69,7 +78,8 @@ export function TemplatesView() {
 	], [group, query, own, locale, tall]);
 
 	return (
-		<PanelView title={t("assets.templates")}>
+		<PanelView title={t("assets.templates")} {...files.dropProps}>
+			{files.parts}
 			<div className="flex flex-wrap items-center gap-1.5 pb-3">
 				<Input
 					type="search"
@@ -83,6 +93,9 @@ export function TemplatesView() {
 					className="w-full"
 					containerClassName="min-w-32 flex-1"
 				/>
+				<Button variant="outline" size="icon" className="size-8 shrink-0" aria-label={t("template.addFile")} title={t("template.addFile")} data-template-add-file onClick={files.pick}>
+					<HugeiconsIcon icon={UploadIcon} className="size-4" />
+				</Button>
 				<ToggleGroup
 					type="single"
 					size="sm"
@@ -101,9 +114,12 @@ export function TemplatesView() {
 				</ToggleGroup>
 			</div>
 			{(group === "all" || group === "mine") && failed && !own && <p role="status" className="text-muted-foreground pb-2 text-xs">{t("template.loadFailed")}</p>}
-			{group === "mine" && problems.map(({ file, problem }) => <p key={file} className="text-muted-foreground pb-2 text-xs break-words">{t("template.badFile", { file, reason: problem })}</p>)}
+			{group === "mine" && problems.map(({ file, problem }) => <p key={file} className="text-muted-foreground pb-2 text-xs break-words">{t("template.badFile", { file, reason: localizeErrorDetail(problem, t) })}</p>)}
 			{shown.length === 0 ? (
-				<p role="status" className="text-muted-foreground py-6 text-center text-sm text-balance">{t(group === "mine" && own?.length === 0 ? "template.mineEmpty" : "template.none")}</p>
+				<div className="flex flex-col items-center gap-3 py-6">
+					<p role="status" className="text-muted-foreground text-center text-sm text-balance">{t(group === "mine" && own?.length === 0 ? "template.mineEmpty" : "template.none")}</p>
+					{group === "mine" && own?.length === 0 && <Button variant="outline" size="sm" onClick={files.pick}>{t("template.addFile")}</Button>}
+				</div>
 			) : (
 				<div className="grid gap-2" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${tall ? 84 : 120}px, 1fr))` }} data-template-cards>
 					{shown.map((card) => <TemplateCard key={card.id} card={card} frame={frame} tall={tall} />)}
