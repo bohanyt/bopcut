@@ -56,6 +56,42 @@ test("Indonesian texts load only when asked, and a page in Indonesian renders on
 	});
 });
 
+// The provider skipped its use() once the texts were there, and React, going on where it had stopped, then read its
+// later hooks wrong: it threw (its error 467) and built the whole page again in the browser.
+test("a page in Indonesian keeps what the server rendered when its texts arrive as React starts", () => {
+	const script = `
+		Bun.plugin({
+			name: "texts that arrive when asked",
+			setup(build) {
+				build.onLoad({ filter: /[\\\\/]i18n[\\\\/]id\\.ts$/ }, () => ({ loader: "ts", contents: 'await globalThis.arrived; export const id = { "export.copy": "Salin" };' }));
+			},
+		});
+		let arrive;
+		globalThis.arrived = new Promise((resolve) => { arrive = resolve; });
+		const { Window } = await import("happy-dom");
+		const dom = new Window({ url: "http://localhost" });
+		Object.assign(globalThis, { window: dom, document: dom.document, Node: dom.Node, Element: dom.Element, HTMLElement: dom.HTMLElement, HTMLIFrameElement: dom.HTMLIFrameElement });
+		const { createElement, startTransition, useEffect } = await import("react");
+		const { hydrateRoot } = await import("react-dom/client");
+		const { LocaleProvider, useI18n } = await import("@/i18n/provider");
+		dom.document.body.innerHTML = "<div id=root><p>Salin</p></div>";
+		const root = dom.document.getElementById("root"), served = root.querySelector("p"), errors = [];
+		let shown;
+		const ready = new Promise((resolve) => { shown = resolve; });
+		const Probe = () => { const text = useI18n().t("export.copy"); useEffect(() => { shown(text); }, [text]); return createElement("p", null, text); };
+		const Page = () => { setTimeout(arrive, 0); return createElement(LocaleProvider, { initialLocale: "id" }, createElement(Probe)); };
+		const onError = (error) => { errors.push(String(error?.message ?? error)); };
+		// In a transition, as Next does.
+		startTransition(() => { hydrateRoot(root, createElement(Page), { onRecoverableError: onError, onUncaughtError: onError }); });
+		const text = await Promise.race([ready, new Promise((resolve) => setTimeout(() => resolve("nothing"), 5000))]);
+		console.log(JSON.stringify({ text, kept: root.querySelector("p") === served, errors }));
+		process.exit(0);
+	`;
+	const { output, stderr } = runFresh(script);
+	expect(output).toEqual({ text: "Salin", kept: true, errors: [] });
+	expect(stderr).toBe("");
+});
+
 test("only the server imports the Indonesian texts, and translate.ts loads them on demand", async () => {
 	const importers: string[] = [];
 	for await (const file of new Bun.Glob("src/**/*.{ts,tsx}").scan({ cwd: web })) {
