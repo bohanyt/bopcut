@@ -1,12 +1,16 @@
 import { isScalarChannel } from "./interpolation";
 import { getChannel, setChannel } from "./keyframes";
+import { limitsOf } from "./limits";
 import { standsAlone, swayRound } from "./rules";
 import type { AnimationPath, CurveHandle, ElementAnimations, SwayRule, WiggleRule } from "./types";
 
-/** A wiggle or a sway that goes `by` times as far: an amount is never below 0, so below 0 a sway goes on half a round later. */
-function widened<T extends WiggleRule | SwayRule>(rule: T, by: number): T {
+/**
+ * A wiggle or a sway that goes `by` times as far: an amount is never below 0, so below 0 a sway goes on half a
+ * round later. A mirrored size needs no such thing: what moves it makes it larger on either side (`swingSign`).
+ */
+function widened<T extends WiggleRule | SwayRule>(rule: T, by: number, isSize: boolean): T {
 	const wider = { ...rule, amount: rule.amount * Math.abs(by) };
-	if (by >= 0 || wider.kind !== "sway") return wider;
+	if (by >= 0 || isSize || wider.kind !== "sway") return wider;
 	const round = swayRound(wider);
 	return { ...wider, shift: Math.round(((wider.shift ?? 0) + round / 2) % round) };
 }
@@ -43,5 +47,5 @@ export function mapKeyValues({ animations, propertyPath, map, slope, value: own 
 	const wider = slope && standsAlone(rule) ? slope(first, map(first)) : 1;
 	// Nothing changed (a key already at the smallest size scaled down): no update, so no Undo step.
 	if (wider === 1 && keys.every((key, index) => key.value === channel.keys[index].value)) return animations;
-	return setChannel({ animations, propertyPath, channel: { ...channel, keys, ...(standsAlone(rule) && { rule: widened(rule, wider) }) } });
+	return setChannel({ animations, propertyPath, channel: { ...channel, keys, ...(standsAlone(rule) && { rule: widened(rule, wider, limitsOf(propertyPath)?.minMagnitude !== undefined) }) } });
 }

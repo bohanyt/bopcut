@@ -181,6 +181,24 @@ describe("a clip with a rule", () => {
 		expect(getRule({ animations: scaled(spring), propertyPath: PATH })).toEqual(SPRING);
 	});
 
+	test("a mirrored size grows and shrinks as the one it mirrors, on its own, on keyframes, as keyframes and turned over", () => {
+		const SCALE = "transform.scaleX";
+		const size = (animations: ElementAnimations | undefined, seconds: number, value: number) => resolveAnimationPathValueAtTime({ animations, propertyPath: SCALE, localTime: at(seconds), fallbackValue: value });
+		const times = [0, 0.4, 0.5, 1.3, 1.5, 3.1];
+		for (const rule of [{ ...SWAY, amount: 0.2 }, { ...WIGGLE, amount: 0.2 }, { ...SWAY, amount: 3 }]) {
+			const alone: ElementAnimations = { [SCALE]: { keys: [], rule } };
+			const keyed = (sign: number): ElementAnimations => ({ [SCALE]: { keys: keysOf([[0, sign], [4, 2 * sign]]), rule } });
+			const turned = mapKeyValues({ animations: alone, propertyPath: SCALE, map: (number) => -number, slope: () => -1, value: 1 });
+			for (const time of times) {
+				const right = size(alone, time, 1);
+				expect(size(alone, time, -1)).toBeCloseTo(-right, 9);
+				expect(size(turned, time, -1)).toBeCloseTo(-right, 9);
+				expect(size(keyed(-1), time, 1)).toBeCloseTo(-size(keyed(1), time, 1), 9);
+				expect(Math.abs(size(bakeRule({ animations: alone, propertyPath: SCALE, value: -1, duration: at(4) }), time, -1) + right)).toBeLessThan(0.01);
+			}
+		}
+	});
+
 	test("mirrored, a sway goes the other way at every moment, also after a cut, and back again", () => {
 		const mirrored = (animations: ElementAnimations) => mapKeyValues({ animations, propertyPath: PATH, map: (number) => -number, slope: () => -1, value: 3 })!;
 		const alone: ElementAnimations = { [PATH]: { keys: [], rule: SWAY } };

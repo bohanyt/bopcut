@@ -43,6 +43,10 @@ Effects "composition").
 | Loop (a property's keyframes) | Ulang |
 | Wiggle | Goyang |
 | Spring | Pegas |
+| While it shows | Selama tampil |
+| Float | Mengambang |
+| Rock | Berayun |
+| Pulse | Berdenyut |
 | Preset | Preset |
 | Caption | Caption |
 | Snapping | Snapping |

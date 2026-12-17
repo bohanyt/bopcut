@@ -4,7 +4,7 @@ import type { CurveHandle, PropertyRule, ScalarAnimationChannel, ScalarAnimation
 import { mediaTime, TICKS_PER_SECOND } from "@/wasm";
 import { getNormalizedScalarValueAtTime, normalizeScalarChannel } from "./interpolation";
 import { type ValueLimits, withinLimits } from "./limits";
-import { springLength, swayRound, wiggleStep } from "./rules";
+import { springLength, swayRound, swingSign, wiggleStep } from "./rules";
 
 /** How far a curve may be from the rule, as a share of how far the property moves. */
 const CLOSE = 1 / 1000;
@@ -30,7 +30,7 @@ export function ruleAsKeys({ channel, value, limits, duration, jumps, idOf }: {
 	const { rule, ...rest } = normalizeScalarChannel({ channel });
 	if (!rule) return rest;
 	const keys = rule.kind === "loop" ? loopedKeys({ keys: rest.keys, mirror: rule.mode === "mirror", jumps, duration })
-		: rule.kind === "sway" && rest.keys.length === 0 && !meets(limits, value, rule.amount) ? swingsOf({ rule, value, duration })
+		: rule.kind === "sway" && rest.keys.length === 0 && !meets(limits, value, rule.amount) ? swingsOf({ rule, value, by: rule.amount * swingSign(value, limits), duration })
 		: curvesOn({ channel: { ...rest, rule }, rule, value, limits, duration });
 	return normalizeScalarChannel({ channel: { ...rest, keys: keys.map((key, index) => ({ ...key, id: idOf(index) })) } });
 }
@@ -91,16 +91,16 @@ function loopedKeys({ keys, mirror, jumps, duration }: { keys: readonly Key[]; m
 const meets = (limits: ValueLimits | undefined, value: number, by: number): boolean => !!limits && [value - by, value + by].some((end) => withinLimits(end, value, limits) !== end);
 
 /** A sway around one value, as a person would key it: both ends of the swing, from the last one before the clip to the first one after it. */
-function swingsOf({ rule, value, duration }: { rule: SwayRule; value: number; duration: number }): Key[] {
+function swingsOf({ rule, value, by, duration }: { rule: SwayRule; value: number; by: number; duration: number }): Key[] {
 	const half = swayRound(rule) / 2;
 	const shift = rule.shift ?? 0;
-	// The number is highest a quarter of a round after the value itself, and lowest half a round later.
+	// It is furthest, `by`, a quarter of a round after the value itself, and to the other side half a round later.
 	const endAt = (index: number) => ticks((index + 0.5) * half - shift);
 	const first = Math.floor(shift / half - 0.5);
 	const keys: Key[] = [];
 	for (let index = first; keys.length < 2 || endAt(index - 1) < duration; index++) {
 		keys.push({
-			time: endAt(index), value: value + (index % 2 === 0 ? rule.amount : -rule.amount), segmentToNext: "bezier", tangentMode: "flat",
+			time: endAt(index), value: value + (index % 2 === 0 ? by : -by), segmentToNext: "bezier", tangentMode: "flat",
 			leftHandle: { dt: ticks(-SINE_HANDLE * half), dv: 0 }, rightHandle: { dt: ticks(SINE_HANDLE * half), dv: 0 },
 		});
 	}
@@ -124,18 +124,19 @@ function curvesOn({ channel, rule, value, limits, duration }: { channel: ScalarA
 	}
 	// Where a limit stops it, and where it comes back.
 	if (limits) {
-		const isFree = (time: number) => valueAt(time) === getNormalizedScalarValueAtTime({ channel, time, fallbackValue: value });
-		for (let time = 0, free = isFree(0); time < duration; time += LOOK) {
+		const free: ValueLimits | undefined = limits.minMagnitude === undefined ? undefined : { minMagnitude: Number.NEGATIVE_INFINITY };
+		const isFree = (time: number) => valueAt(time) === getNormalizedScalarValueAtTime({ channel, time, fallbackValue: value, limits: free });
+		for (let time = 0, was = isFree(0); time < duration; time += LOOK) {
 			const next = Math.min(duration, time + LOOK);
-			if (isFree(next) === free) continue;
+			if (isFree(next) === was) continue;
 			let [before, after] = [time, next];
 			while (after - before > 1) {
 				const middle = Math.floor((before + after) / 2);
-				if (isFree(middle) === free) before = middle;
+				if (isFree(middle) === was) before = middle;
 				else after = middle;
 			}
 			bends.add(after);
-			free = !free;
+			was = !was;
 		}
 	}
 	const stops = [0, ...[...bends].filter((time) => time > 0 && time < duration).sort((one, other) => one - other), Math.max(1, duration)];

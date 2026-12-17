@@ -14,6 +14,9 @@ type Keyed = (time: number) => number;
  */
 export const standsAlone = (rule: PropertyRule | undefined): rule is WiggleRule | SwayRule => rule?.kind === "wiggle" || rule?.kind === "sway";
 
+/** Which way a wiggle or a sway goes: a size below 0 is mirrored, and larger is further from 0 there, so both sides of a mirrored picture grow at once. */
+export const swingSign = (rest: number, limits: ValueLimits | undefined): 1 | -1 => (limits?.minMagnitude !== undefined && rest < 0 ? -1 : 1);
+
 /**
  * The value at `time` (ticks, clip-relative) of `keys` (in order) with their rule. What it adds never takes the
  * property past its `limits`: a wiggling size does not turn the picture over.
@@ -21,7 +24,7 @@ export const standsAlone = (rule: PropertyRule | undefined): rule is WiggleRule 
 export function ruledValueAt({ rule, keys, time, keyed, limits }: { rule: PropertyRule; keys: readonly ScalarAnimationKey[]; time: number; keyed: Keyed; limits?: ValueLimits }): number {
 	if (rule.kind === "loop") return keyed(loopedTime({ keys, time, mirror: rule.mode === "mirror" }));
 	const rest = keyed(time);
-	const value = rest + addedAt(rule, keys, time);
+	const value = rest + addedAt(rule, keys, time) * (standsAlone(rule) ? swingSign(rest, limits) : 1);
 	return limits ? withinLimits(value, rest, limits) : value;
 }
 

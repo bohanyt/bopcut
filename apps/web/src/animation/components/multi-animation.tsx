@@ -6,6 +6,7 @@ import { SectionField } from "@/components/section";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ANIMATION_IN_TYPES, ANIMATION_OUT_TYPES, applyAnimationPresets, readAnimationPresets, TEXT_ONLY_PRESETS, type AnimationPresetRequest } from "@/animation/presets";
 import { PRESET_LABELS } from "@/animation/components/animation-tab";
+import { WhileShownSelect } from "@/components/editor/panels/properties/rules/while-shown-field";
 import type { ElementRef, TimelineElement } from "@/timeline/types";
 import type { ElementUpdate } from "@/timeline/update-pipeline";
 import { isLockedElement } from "@/timeline/lock";
@@ -61,7 +62,8 @@ export function presetUpdates({ clips, side, type }: {
 }
 
 /**
- * With several clips selected: one in and one out animation for all the visual ones, as one Undo step.
+ * With several clips selected: one in and one out animation for all the visual ones, and one movement while
+ * they show, each as one Undo step.
  * Locked clips keep theirs (the count says how many change). A side the clips do not share reads "Mixed".
  */
 export function MultiAnimationSection({ refs }: { refs: readonly ElementRef[] }) {
@@ -77,28 +79,31 @@ export function MultiAnimationSection({ refs }: { refs: readonly ElementRef[] })
 		const updates = presetUpdates({ clips, side, type });
 		if (updates.length) editor.timeline.updateElements({ updates });
 	};
+	const sideField = (side: Side) => {
+		const label = side === "in" ? t("properties.animationIn") : t("properties.animationOut");
+		return (
+			<SectionField label={label}>
+				<Select value={shared[side] === "mixed" ? "" : shared[side]} onValueChange={(next) => apply(side, next)}>
+					<SelectTrigger className="w-full" aria-label={label}>
+						<SelectValue placeholder={t("properties.animationMixed")} />
+					</SelectTrigger>
+					<SelectContent>
+						{offeredPresets({ side, elements }).map((option) => (
+							<SelectItem key={option} value={option}>
+								{t(PRESET_LABELS[option] ?? "params.none")}
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
+			</SectionField>
+		);
+	};
 	return (
 		<div className="flex flex-col gap-3 px-4 pt-4" data-multi-animation="">
 			<span className="text-muted-foreground text-xs">{t("properties.animationAll", { count: clips.length })}</span>
-			{(["in", "out"] as const).map((side) => {
-				const label = side === "in" ? t("properties.animationIn") : t("properties.animationOut");
-				return (
-					<SectionField key={side} label={label}>
-						<Select value={shared[side] === "mixed" ? "" : shared[side]} onValueChange={(next) => apply(side, next)}>
-							<SelectTrigger className="w-full" aria-label={label}>
-								<SelectValue placeholder={t("properties.animationMixed")} />
-							</SelectTrigger>
-							<SelectContent>
-								{offeredPresets({ side, elements }).map((option) => (
-									<SelectItem key={option} value={option}>
-										{t(PRESET_LABELS[option] ?? "params.none")}
-									</SelectItem>
-								))}
-							</SelectContent>
-						</Select>
-					</SectionField>
-				);
-			})}
+			{sideField("in")}
+			<WhileShownSelect clips={clips} />
+			{sideField("out")}
 		</div>
 	);
 }
