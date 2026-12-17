@@ -186,7 +186,7 @@ describe("the op `rules`, for many clips at once", () => {
 		expect(refused(scenes, op({ match: { agentId: "bar-1" } }))).toContain("rules needs match:[...]");
 		expect(refused(scenes, op({ match: [] }))).toContain("rules needs match:[...]");
 		expect(refused(scenes, op({ rules: undefined }))).toContain("rules needs rules");
-		expect(refused(scenes, op({ keyframes: [] }))).toBe("rules: unknown field keyframes; rules takes match and rules");
+		expect(refused(scenes, op({ keyframes: [] }))).toBe("rules: unknown field keyframes; rules takes match, rules and step");
 		const locked = scenes.map((scene) => ({ ...scene, tracks: { ...scene.tracks, overlay: scene.tracks.overlay.map((track) => ({ ...track, elements: track.elements.map((clip) => (clip.agentId === "bar-2" ? { ...clip, locked: true } : clip)) })) } })) as TScene[];
 		expect(refused(locked, op())).toContain("bar-2");
 	});

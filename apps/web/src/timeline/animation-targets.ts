@@ -165,6 +165,7 @@ function buildEffectParamDescriptor({
 	}
 
 	registerDefaultEffects();
+	if (!effectsRegistry.has(effect.type)) return null;
 	const definition = effectsRegistry.get(effect.type);
 	const param = definition.params.find((candidate) => candidate.key === paramKey);
 	if (!param) {

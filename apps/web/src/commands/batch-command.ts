@@ -65,12 +65,12 @@ export class BatchCommand extends Command {
 		const editor = EditorCore.getInstance();
 		try {
 			for (const command of this.commands) {
-				const sceneTracks = command.ripples ? (editor.scenes.getActiveSceneOrNull()?.tracks ?? null) : null;
+				const before = editor.scenes.getActiveSceneOrNull();
 				const result = editor.command.run(command, () => run(command));
 				if (result?.changed === false) continue;
 				done.push(command);
-				editor.command.applyRipple({ beforeTracks: context.rippleEnabled ? sceneTracks : null });
-				editor.command.followTransitions({ beforeTracks: sceneTracks });
+				editor.command.applyRipple({ beforeTracks: context.rippleEnabled && command.ripples ? (before?.tracks ?? null) : null });
+				editor.command.followLinks({ before, command });
 				if (result?.selection !== undefined) {
 					latestSelectionResult = result;
 				}

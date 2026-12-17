@@ -16,6 +16,7 @@ import { applyRippleAdjustments, computeRippleAdjustments } from "@/ripple";
 import { hasPlace } from "@/attach/links";
 import { type AgentAttachTo, attachAgentClips, parseAttachTo } from "./attach";
 import { followClipLinks } from "@/timeline/caption-link";
+import { scenesUpToDate } from "@/timeline/property-follow";
 import type { FrameRate } from "opencut-wasm";
 import { noteId } from "./notes";
 import { type AgentAsset, type AgentEasing, type AgentElement, type AgentKeyframe, type AgentSpace, type AgentTrackRef, type LoadedMedia, agentSpace, checkAgentDuration, checkAgentTrim, secs } from "./elements";
@@ -27,7 +28,8 @@ import { agentRetime } from "./speed";
 import { type BuildContext, applyAgentKeyframes, cloneTracks, easeAgentKeyframe, placeAgentElement, upsertAgentKeyframe } from "./compound-content";
 import { type AgentMatch, type ElementHit, addressOf, getReachableScenes, getScenePaths, orderedTracks, resolveCompoundTarget, resolveMatch } from "./scene-graph";
 import { updateAgentCaption, type AgentCaption } from "./captions";
-import { type AgentRules, agentPaths, applyAgentRules, applyPendingRules } from "./rules";
+import { calledIn, refuseOnFollower } from "./follow";
+import { type AgentRules, agentPaths, applyAgentRules, applyPendingRules, letGoByRules, refuseKeyedFollow } from "./rules";
 import { agentKeyframeValue } from "./keyframe-value";
 import { type AgentMask, buildAgentMasks, maskedSize } from "./masks";
 import { keysOfMasks } from "@/masks/at-time";
@@ -43,6 +45,7 @@ import { type MotionOp } from "./motions";
 import { type BannedSpan, bannedHits } from "./asset-facts";
 import { isLockedElement, lockedClipError } from "@/timeline/lock";
 import { type AgentAnimateSide, animateAgentElement, animateParams, parseAgentAnimate, readAnimationPresets } from "./animate";
+import { buildGraphicParamPath } from "@/animation/graphic-param-channel";
 import { checkPresetParams } from "@/animation/presets";
 import type { DraftContext } from "./draft-ops/context";
 import { TRANSITION_TYPES, type TransitionType, transitionOp } from "./draft-ops/transition";
@@ -178,7 +181,7 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[]; force?: bo
 	 */
 	| { op: "template"; template: string; agent_id?: string; name?: string; start: number; duration?: number; track?: DraftTrackRef; fields?: Record<string, unknown> }
 	/** The same rules (see agent/rules) for a list of clips, each by a match or only its agentId or id; a wiggle goes its own way on each. */
-	| { op: "rules"; match: (AgentMatch | string)[]; rules: AgentRules }
+	| { op: "rules"; match: (AgentMatch | string)[]; rules: AgentRules; /** Seconds that each next clip follows later than the one before. */ step?: number }
 	/** In and out animation presets on the matched clip (see agent/animate). */
 	| { op: "animate"; match: AgentMatch; in?: AgentAnimateSide; out?: AgentAnimateSide }
 	| ({ op: "compound"; track?: DraftTrackRef; agent_id?: string; name: string; start: number; duration?: number; trimStart?: number }
@@ -574,7 +577,8 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 	const placedElement = (sceneId: string, trackName: string, placed: { element: any }, ctx: BuildContext, result: any) => {
 		list = applyAgentKeyframes({ scenes: [...list, ...ctx.created], keyframes: ctx.keyframes, defaultSceneId: sceneId, strict: true });
 		list = applyPendingRules({ scenes: list, rules: ctx.rules, defaultSceneId: sceneId });
-		list = attachAgentClips(list, ctx.attachments);
+		// What followed a clip that this one replaces follows this one, with its keyframes and its place.
+		list = scenesUpToDate(attachAgentClips(list, ctx.attachments));
 		touched.push({ sceneId, elementId: placed.element.id });
 		result.track = trackName;
 		address(result, "element", sceneId, placed.element.id);
@@ -744,11 +748,16 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 						throw new Error(`${message(error)} (${el.agentId ?? el.name})`);
 					}
 					checkNoEffectParams(op.params, el.agentId ?? el.name);
-					if (op.params) patch.params = { ...el.params, ...(el.type === "effect" ? layerSettings(el.effectType, op.params, el.agentId ?? el.name) : op.params) };
+					const label = el.agentId ?? el.name;
+					const { tracks: around } = sceneOf(hit.sceneId);
+					// A property that stops following takes values and keyframes of its own in the same op.
+					const free = op.rules === undefined ? from : letGoByRules(from, op.rules, label);
+					for (const key of Object.keys(op.params ?? {})) refuseOnFollower({ element: free, paths: [key, buildGraphicParamPath({ paramKey: key })], given: "params", name: key, call: calledIn(around), label });
+					if (op.params) patch.params = { ...free.params, ...(el.type === "effect" ? layerSettings(el.effectType, op.params, el.agentId ?? el.name) : op.params) };
 					if (op.name !== undefined) patch.name = op.name.trim();
 					if (angle !== undefined) patch.angle = angle;
 					if (op.caption && el.type !== "text") throw new Error(`caption can only update a text element (${el.agentId ?? el.name})`);
-					let next = { ...from, ...patch };
+					let next = { ...free, ...patch };
 					if (masks?.length) next.masks = masks;
 					else if (masks) delete next.masks;
 					// A mask that goes takes its keyframes with it, as in the editor.
@@ -793,6 +802,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 						// one invalid key fails the op, so a `replace` never ends with keys dropped.
 						for (const k of op.keyframes) {
 							for (const target of keyframeTargets(next, k)) {
+								refuseOnFollower({ element: next, paths: [target.propertyPath], given: "keyframes", name: k.path, call: calledIn(around), label });
 								try {
 									next = upsertAgentKeyframe(next, { ...target, time: k.time, interpolation: k.interpolation }, { strict: true });
 								} catch (error) {
@@ -812,7 +822,10 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 							}
 						}
 					}
-					if (op.rules !== undefined) next = applyAgentRules(next, op.rules, el.agentId ?? el.name);
+					if (op.rules !== undefined) {
+						refuseKeyedFollow(next, op, label);
+						next = applyAgentRules(next, op.rules, label, { tracks: around, scenes: list });
+					}
 					if (!keepSet) applyWords();
 					let captionEdit = op.caption;
 					if (captionEdit && el.caption && protectedFields.has("caption")) {
@@ -840,7 +853,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 					track.elements[hit.index] = merged;
 				});
 				if (stretched && stretchedTo !== undefined) replace(stretchTemplate(stretched, stretchedTo));
-				if (op.attachTo !== undefined) list = attachAgentClips(list, [{ sceneId: hit.sceneId, elementId: hit.element.id, attachTo: op.attachTo, label: hit.element.agentId ?? hit.element.name }]);
+				if (op.attachTo !== undefined) list = scenesUpToDate(attachAgentClips(list, [{ sceneId: hit.sceneId, elementId: hit.element.id, attachTo: op.attachTo, label: hit.element.agentId ?? hit.element.name }]));
 				touched.push({ sceneId: hit.sceneId, elementId: hit.element.id });
 				address(result, "element", hit.sceneId, hit.element.id);
 				return;
@@ -954,7 +967,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 						const keyed = ownKeys.reduce((clip, key) => upsertAgentKeyframe(clip, key, { strict: true }), candidate);
 						const ownRules = ctx.rules.filter(({ elementId }) => elementId === candidate.id);
 						ctx.rules = ctx.rules.filter(({ elementId }) => elementId !== candidate.id);
-						const animated = ownRules.reduce((clip, { rules, label }) => applyAgentRules(clip, rules, label), keyed);
+						const animated = ownRules.reduce((clip, { rules, label }) => applyAgentRules(clip, rules, label, { tracks: sceneOf(hit.sceneId).tracks, scenes: list }), keyed);
 						const next = merge(hit, animated, stale);
 						if (next === old) throw new Error("the merged clip type cannot preserve the protected fields");
 						const fitted = validateKeptFit({ before: old, element: next, track, originalTrack: hit.track, source: next.sourceDuration });

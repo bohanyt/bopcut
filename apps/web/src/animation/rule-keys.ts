@@ -3,7 +3,7 @@
 import type { CurveHandle, PropertyRule, ScalarAnimationChannel, ScalarAnimationKey, SwayRule } from "@/animation/types";
 import { mediaTime, TICKS_PER_SECOND } from "@/wasm";
 import { getNormalizedScalarValueAtTime, normalizeScalarChannel } from "./interpolation";
-import { type ValueLimits, withinLimits } from "./limits";
+import { capped, type ValueLimits, withinLimits } from "./limits";
 import { springLength, swayRound, swingSign, wiggleStep } from "./rules";
 
 /** How far a curve may be from the rule, as a share of how far the property moves. */
@@ -27,13 +27,20 @@ const ticks = (time: number) => mediaTime({ ticks: Math.round(time) });
 export function ruleAsKeys({ channel, value, limits, duration, jumps, idOf }: {
 	channel: ScalarAnimationChannel; value: number; limits: ValueLimits | undefined; duration: number; jumps: boolean; idOf: (index: number) => string;
 }): ScalarAnimationChannel {
-	const { rule, ...rest } = normalizeScalarChannel({ channel });
-	if (!rule) return rest;
-	const keys = rule.kind === "loop" ? loopedKeys({ keys: rest.keys, mirror: rule.mode === "mirror", jumps, duration })
+	const { rule, follow, ...rest } = normalizeScalarChannel({ channel });
+	// What it follows can go further than it goes itself: where it stops is part of the curve then.
+	const stops = follow !== undefined && limits !== undefined && goesPast(rest.keys, limits);
+	if (!rule && !stops) return rest;
+	const keys = !rule || stops ? curvesOn({ channel: { ...rest, follow, ...(rule && { rule }) }, rule, value, limits, duration })
+		: rule.kind === "loop" ? loopedKeys({ keys: rest.keys, mirror: rule.mode === "mirror", jumps, duration })
 		: rule.kind === "sway" && rest.keys.length === 0 && !meets(limits, value, rule.amount) ? swingsOf({ rule, value, by: rule.amount * swingSign(value, limits), duration })
 		: curvesOn({ channel: { ...rest, rule }, rule, value, limits, duration });
 	return normalizeScalarChannel({ channel: { ...rest, keys: keys.map((key, index) => ({ ...key, id: idOf(index) })) } });
 }
+
+/** Whether a key, or the curve it leaves or arrives by, is past a limit. */
+const goesPast = (keys: readonly Key[], limits: ValueLimits): boolean => keys.some(({ value, leftHandle, rightHandle }) =>
+	[value, value + (leftHandle?.dv ?? 0), value + (rightHandle?.dv ?? 0)].some((number) => capped(number, limits) !== number));
 
 // --- loop ---
 
@@ -107,17 +114,17 @@ function swingsOf({ rule, value, by, duration }: { rule: SwayRule; value: number
 	return keys;
 }
 
-// --- wiggle and spring, and a sway on keys ---
+// --- wiggle and spring, a sway on keys, and what stops at a limit ---
 
-function curvesOn({ channel, rule, value, limits, duration }: { channel: ScalarAnimationChannel; rule: PropertyRule; value: number; limits: ValueLimits | undefined; duration: number }): Key[] {
+function curvesOn({ channel, rule, value, limits, duration }: { channel: ScalarAnimationChannel; rule: PropertyRule | undefined; value: number; limits: ValueLimits | undefined; duration: number }): Key[] {
 	const valueAt = (time: number) => getNormalizedScalarValueAtTime({ channel, time, fallbackValue: value, limits });
 	// Where its course changes: between these it is smooth.
 	const bends = new Set<number>();
 	for (const key of channel.keys) {
 		bends.add(key.time);
-		if (rule.kind === "spring") bends.add(Math.round(key.time + springLength(rule)));
+		if (rule?.kind === "spring") bends.add(Math.round(key.time + springLength(rule)));
 	}
-	if (rule.kind === "wiggle" || rule.kind === "sway") {
+	if (rule?.kind === "wiggle" || rule?.kind === "sway") {
 		const step = rule.kind === "wiggle" ? wiggleStep(rule) : swayRound(rule) / 4;
 		const shift = rule.shift ?? 0;
 		for (let index = Math.ceil(shift / step); index * step - shift < duration; index++) bends.add(Math.round(index * step - shift));

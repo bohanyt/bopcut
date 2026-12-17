@@ -67,6 +67,17 @@ function successors(clip: TimelineElement, now: ReadonlyMap<string, TimelineElem
 	return added.filter(({ agentId }) => agentId === clip.agentId).map(({ id }) => id);
 }
 
+/** What each clip of `before` goes on as in `after`, two states of one scene: the ids of what is left of it, none where it is gone. */
+export function wentOnAs({ before, after }: { before: SceneTracks; after: SceneTracks }): (id: string) => string[] {
+	const was = elementsById(before), now = elementsById(after);
+	const added = clipsOf(after).filter(({ id }) => !was.has(id));
+	const origins = originsOf(before, after);
+	return (id) => {
+		const clip = was.get(id);
+		return clip ? successors(clip, now, added, origins) : now.has(id) ? [id] : [];
+	};
+}
+
 /** The attached clips after an edit: `before` and `after` are one scene's tracks before and after it. */
 export function followAttached({ before, after, space = false }: { before: SceneTracks; after: SceneTracks; space?: boolean }): SceneTracks {
 	if (before === after || !clipsOf(after).some(({ attachedTo }) => attachedTo)) return after;

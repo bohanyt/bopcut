@@ -6,6 +6,7 @@ import { getRootScene } from "@/agent/scene-graph";
 import { cloneAnimations } from "@/animation";
 import { deepCopyCompoundElements, isCompoundElement } from "@/timeline/compound";
 import { buildDefaultScene } from "@/timeline/scenes";
+import { animationsOfCopy } from "@/timeline/property-follow";
 import { linksBetweenCopies } from "@/timeline/transition-link";
 import { generateUUID } from "@/utils/id";
 
@@ -60,7 +61,7 @@ export function copyMix({ scenes, source, name, canvasSize, empty = false }: {
 			...element,
 			...linksOf({ element, copyOf: (id) => copyIds.get(id) }),
 			id: copyIds.get(element.id)!,
-			animations: cloneAnimations({ animations: element.animations, shouldRegenerateKeyframeIds: true }),
+			animations: animationsOfCopy(cloneAnimations({ animations: element.animations, shouldRegenerateKeyframeIds: true }), (id) => copyIds.get(id)),
 		};
 		const content = contentOf.get(element.id);
 		return isCompoundElement(copy) && content ? { ...copy, sceneId: content.sceneId, ...(content.angle && { angle: content.angle }) } : copy;

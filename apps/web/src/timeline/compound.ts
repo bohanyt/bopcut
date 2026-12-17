@@ -28,8 +28,9 @@ import { cloneAnimations, splitAnimationsAtTime } from "@/animation";
 import { isLeafChannelData } from "@/animation/channel-data";
 import { channelActs, getNormalizedScalarValueAtTime, isScalarChannel, normalizeScalarChannel } from "@/animation/interpolation";
 import { limitsOf } from "@/animation/limits";
+import { mapKeyValues } from "@/animation/map-key-values";
 import { bakeRule } from "@/animation/rule-edits";
-import type { ElementAnimations, ScalarAnimationChannel, ScalarChannel } from "@/animation/types";
+import type { ElementAnimations, ScalarAnimationChannel } from "@/animation/types";
 import { getSourceSpanAtClipTime } from "@/retime";
 import {
 	buildDefaultParamValues,
@@ -37,6 +38,7 @@ import {
 } from "@/params/registry";
 import { isSceneClip } from "@/space3d/scene-roles";
 import { generateUUID } from "@/utils/id";
+import { animationsOfCopy, followProperties, letPropertiesGo } from "@/timeline/property-follow";
 import { linksBetweenCopies } from "@/timeline/transition-link";
 import { type MediaTime, roundFrameTime, roundMediaTime, TICKS_PER_SECOND, ZERO_MEDIA_TIME } from "@/wasm";
 import { getBrowserTranslator } from "@/i18n/browser";
@@ -418,7 +420,8 @@ export function buildCompoundFromElements({
 	if (!host) throw new Error(`Scene not found: ${hostSceneId}`);
 	const inside = new Set(elements.map(({ elementId }) => elementId));
 	// Clips can only follow one another within a scene: what is parted stays where it is seen.
-	const tracks = letGo({ tracks: host.tracks, space: host.space === "3d", staysWith: (element, holder) => inside.has(element.id) === inside.has(holder) });
+	const together = (element: TimelineElement, other: string) => inside.has(element.id) === inside.has(other);
+	const tracks = letPropertiesGo({ tracks: letGo({ tracks: host.tracks, space: host.space === "3d", staysWith: together }), staysWith: together });
 
 	const selected = new Set(elements.map((ref) => `${ref.trackId}\u0000${ref.elementId}`));
 	const isSelected = (track: TimelineTrack, element: TimelineElement) =>
@@ -686,7 +689,8 @@ export function ungroupCompoundElement({
 	// A 3D scene's camera, lights and ground do nothing outside it.
 	const comesOut = (element: TimelineElement) => !isSceneClip(element) && clipElementToRange({ element, rangeStart, rangeEnd }) !== null;
 	const staying = new Set(getOrderedTracks(opened.tracks).flatMap((track) => (track.elements as TimelineElement[]).filter(comesOut).map(({ id }) => id)));
-	const nested = { ...opened, tracks: letGo({ tracks: opened.tracks, staysWith: (_, holder) => staying.has(holder) }) };
+	const comesAlong = (_: TimelineElement, other: string) => staying.has(other);
+	const nested = { ...opened, tracks: letPropertiesGo({ tracks: letGo({ tracks: opened.tracks, staysWith: comesAlong }), staysWith: comesAlong }) };
 	const offset = compound.startTime - compound.trimStart;
 	// Volume keys on the compound are baked into each clip's volume keys; otherwise one gain is added.
 	const volumeKeys = compoundVolumeKeys(withVolumeRuleAsKeys(compound));
@@ -810,12 +814,16 @@ export function ungroupCompoundElement({
 	// What follows a clip of the compound follows it here, and what the compound clip itself followed, its
 	// clips do now. What followed the compound clip stays where it is seen.
 	const came = new Set(restored.map(({ elementId }) => elementId));
-	const linked = followAttached({ before: tracks, space: host.space === "3d", after: withClips(nextTracks, (element) => {
+	const links = withClips(nextTracks, (element) => {
+		const animations = came.has(element.id) ? animationsOfCopy(element.animations, (id) => restoredIds.get(id)) : element.animations;
+		return animations === element.animations ? element : { ...element, animations };
+	});
+	const linked = followProperties({ before: tracks, after: followAttached({ before: tracks, space: host.space === "3d", after: withClips(links, (element) => {
 		if (!came.has(element.id) || !hasPlace(element)) return element;
 		const { attachedTo } = element;
 		if (attachedTo) return { ...element, attachedTo: { ...attachedTo, to: attachedTo.to.map((id) => restoredIds.get(id) ?? id) } };
 		return compound.attachedTo ? { ...element, attachedTo: compound.attachedTo } : element;
-	}) });
+	}) }) });
 
 	const bookmarks = [...host.bookmarks];
 	const remainingNotes: Bookmark[] = [];
@@ -1076,15 +1084,7 @@ function shiftVolumeAnimation(
 	animations: ElementAnimations | undefined,
 	gainDb: number,
 ): ElementAnimations | undefined {
-	const channel = animations?.volume as ScalarChannel | undefined;
-	if (!animations || !channel?.keys || gainDb === 0) return animations;
-	return {
-		...animations,
-		volume: {
-			...channel,
-			keys: channel.keys.map((key) => ({ ...key, value: key.value + gainDb })),
-		},
-	};
+	return gainDb === 0 ? animations : mapKeyValues({ animations, propertyPath: "volume", map: (value) => value + gainDb });
 }
 
 /**
@@ -1369,6 +1369,7 @@ export function deepCopyCompoundElements<T extends TimelineElement>({
 				elements: track.elements.map((element, index) => ({
 					...element,
 					...linksOf({ element: sourceTrack.elements[index], copyOf: (id) => elementIds.get(id) }),
+					...(element.animations && { animations: animationsOfCopy(element.animations, (id) => elementIds.get(id)) }),
 				})),
 			}) as K;
 		const tracks: SceneTracks = {

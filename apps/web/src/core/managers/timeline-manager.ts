@@ -26,6 +26,7 @@ import { applyRippleAdjustments, computeRippleAdjustments } from "@/ripple";
 import { type AttachFailure, attachFailure, attachMoment, reattached } from "@/attach/links";
 import { withNewController } from "@/attach/targets";
 import { followClipLinks } from "@/timeline/caption-link";
+import { followProperties } from "@/timeline/property-follow";
 import { type FineTrim, type FineTrimRefusal, type FineTrimResult, startFineTrim } from "@/timeline/fine-trim";
 import { scene3dOptions } from "@/commands/timeline/element/scene3d-options";
 import { into3dScene, outOf3dScene } from "@/space3d/into-scene";
@@ -221,8 +222,9 @@ export class TimelineManager {
 		retime?: RetimeConfig;
 		pushHistory?: boolean;
 	}): "overlap" | "locked" | undefined {
-		const before = this.editor.scenes.getActiveSceneOrNull()?.tracks;
-		if (!before) return;
+		const scene = this.editor.scenes.getActiveSceneOrNull();
+		if (!scene) return;
+		const before = scene.tracks;
 		const after = applyElementRetime({
 			tracks: before,
 			trackId,
@@ -239,7 +241,7 @@ export class TimelineManager {
 		const recorded = pushHistory && !this.editor.command.isAgent
 			? recordHumanTrackEdit(before, after, elementId, (_, field) => field === "retime" || field === "duration") : after;
 		// Clips that ripple moved, and the retimed clip itself, take their transition parts along.
-		const followed = followClipLinks({ before, after: recorded });
+		const followed = followClipLinks({ before, after: recorded, space: scene.space === "3d" });
 		const command = new TracksSnapshotCommand({ before, after: followed, ripples: false });
 		if (pushHistory) this.editor.command.execute({ command });
 		else command.execute();
@@ -252,8 +254,9 @@ export class TimelineManager {
 	 * locked keeps its speed; the counts say how many changed and why the others did not.
 	 */
 	updateElementsRetime({ updates }: { updates: readonly (ElementRef & { retime?: RetimeConfig })[] }): RetimeCounts {
-		const before = this.editor.scenes.getActiveSceneOrNull()?.tracks;
-		if (!before) return { changed: 0, overlap: 0, locked: 0 };
+		const scene = this.editor.scenes.getActiveSceneOrNull();
+		if (!scene) return { changed: 0, overlap: 0, locked: 0 };
+		const before = scene.tracks;
 		const { tracks: after, counts } = this.applyRetimes({ tracks: before, updates, boundaryIdPrefix: generateUUID() });
 		if (after === before) {
 			this.discardPreview();
@@ -263,7 +266,7 @@ export class TimelineManager {
 		const recorded = this.editor.command.isAgent
 			? after : recordHumanTrackEdit(before, after, undefined, (id, field) => ids.has(id) && (field === "retime" || field === "duration"));
 		// Clips that ripple moved, and the retimed clips, take their transition parts along.
-		const followed = followClipLinks({ before, after: recorded });
+		const followed = followClipLinks({ before, after: recorded, space: scene.space === "3d" });
 		this.editor.command.execute({ command: new TracksSnapshotCommand({ before, after: followed, ripples: false }) });
 		return counts;
 	}
@@ -1296,7 +1299,7 @@ export class TimelineManager {
 				if (element !== original.elements[elementIndex]) this.previewOverlay.set(element.id, element);
 			});
 		});
-		this.previewTracks = this.isPreviewActive() ? after : null;
+		this.previewTracks = this.isPreviewActive() ? followProperties({ before, after }) : null;
 		if (wasActive || this.isPreviewActive()) this.notify();
 	}
 
@@ -1345,7 +1348,8 @@ export class TimelineManager {
 		if (changedOverlayCount === 0) {
 			return;
 		}
-		this.previewTracks = this.applyPreviewOverlay(committedTracks);
+		// What follows a clip that is dragged goes along, without being part of what is dragged.
+		this.previewTracks = followProperties({ before: committedTracks, after: this.applyPreviewOverlay(committedTracks) });
 		this.notify();
 	}
 
@@ -1362,10 +1366,11 @@ export class TimelineManager {
 
 	private commitPreviewOverlay(along: readonly Command[]): void {
 		if (this.previewOverlay.size === 0) return;
-		const committedTracks = this.editor.scenes.getActiveSceneOrNull()?.tracks;
-		if (!committedTracks) {
+		const scene = this.editor.scenes.getActiveSceneOrNull();
+		if (!scene) {
 			return;
 		}
+		const committedTracks = scene.tracks;
 		const preview = this.previewTracks ?? this.applyPreviewOverlay(committedTracks);
 		const edited = this.editor.command.isAgent ? preview : recordHumanTrackEdit(
 			committedTracks, preview, undefined,
@@ -1374,7 +1379,7 @@ export class TimelineManager {
 				: patchEditsHumanField(this.previewOverlay.get(id) ?? {}, field),
 		);
 		// A clip's transition parts follow it, in the same undo step.
-		const afterTracks = followClipLinks({ before: committedTracks, after: edited });
+		const afterTracks = followClipLinks({ before: committedTracks, after: edited, space: scene.space === "3d" });
 		const command = new TracksSnapshotCommand({
 			before: committedTracks,
 			after: afterTracks,

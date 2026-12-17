@@ -22,6 +22,7 @@ import { prepareBundleAsset } from "./asset-loading";
 import { attachAgentClips } from "./attach";
 import { type BuildContext, applyAgentKeyframes, buildAgentCompound, walkAgentElements } from "./compound-content";
 import { applyPendingRules } from "./rules";
+import { scenesUpToDate } from "@/timeline/property-follow";
 import { loadTextPresets } from "@/text/presets";
 import { checkAgentCaption, resolveCaptionPreset } from "./captions";
 import { BUNDLE_REV_HEADER } from "./inbox-types";
@@ -95,7 +96,7 @@ export function buildBundleScenes({ bundle, media, sceneId }: { bundle: Bundle; 
 	const scenes = applyAgentKeyframes({ scenes: ctx.created, keyframes: ctx.keyframes, defaultSceneId: sceneId });
 	const [host] = applyAgentKeyframes({ scenes: [{ id: sceneId, tracks } as TScene], keyframes: ctx.keyframes, defaultSceneId: sceneId });
 	const ruled = applyPendingRules({ scenes: [host, ...scenes], rules: ctx.rules, defaultSceneId: sceneId });
-	const [{ tracks: attached }, ...nested] = attachAgentClips(ruled, ctx.attachments);
+	const [{ tracks: attached }, ...nested] = scenesUpToDate(attachAgentClips(ruled, ctx.attachments));
 	return { tracks: attached, scenes: nested };
 }
 

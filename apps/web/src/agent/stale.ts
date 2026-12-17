@@ -5,6 +5,7 @@
 //
 // Every check compares the snapshot (`base`) with the timeline as it was before the draft (`now`), never
 // with the draft's own intermediate state, so two ops of one draft never trip over each other.
+import { madeAnimations } from "@/animation/follow";
 import type { TimelineElement, TScene } from "@/timeline";
 import { isHumanFieldPath } from "@/timeline/human-fields";
 import { isEffectParamPath } from "@/animation/effect-param-channel";
@@ -88,7 +89,9 @@ function jsonOf(value: unknown, without?: string): { json: string; digest: strin
 export function fieldsOf(element: TimelineElement): ElementFields {
 	const cached = fieldsCache.get(element);
 	if (cached) return cached;
-	const { humanFields: _ownership, params: rawParams, animations: rawAnimations, caption: rawCaption, ...rest } = element as TimelineElement & { animations?: unknown; caption?: unknown };
+	const { humanFields: _ownership, params: rawParams, animations: stored, caption: rawCaption, ...rest } = element as TimelineElement & { caption?: unknown };
+	// A property that follows another clip is as it was when only that one changed.
+	const rawAnimations = madeAnimations(stored);
 	const params = paramsOf(rawParams);
 	const animations = jsonOf(rawAnimations ?? null, UNSHOWN);
 	const channels = Object.entries(rawAnimations && typeof rawAnimations === "object" ? rawAnimations : {}).sort(([a], [b]) => (a < b ? -1 : 1));

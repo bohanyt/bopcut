@@ -1,3 +1,4 @@
+import { madeAnimations } from "@/animation/follow";
 import { getElementParam } from "@/params/registry";
 import { resolveAnimationTarget } from "./animation-targets";
 import type { SceneTracks, TimelineElement, TimelineTrack } from "./types";
@@ -102,7 +103,8 @@ export function changedHumanFields(
 	if (before.type !== "effect" && after.type !== "effect") {
 		changedKeys("params.", before.params, after.params, fields);
 	}
-	changedKeys("keyframes.", before.animations, after.animations, fields);
+	// What a property that follows another clip gets from it is no change of this one.
+	changedKeys("keyframes.", madeAnimations(before.animations), madeAnimations(after.animations), fields);
 	return fields.filter((field) => !(hasCaption && field === "params.content"));
 }
 

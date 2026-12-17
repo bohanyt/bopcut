@@ -6,7 +6,7 @@ import type { SerializedProject } from "@/services/storage/types";
 import type { Bookmark, TScene } from "@/timeline/types";
 import { fixture, t } from "@/timeline/__tests__/compound-fixtures";
 import { writeProject } from "@/services/storage/server/projects";
-import { encodeSyncJson, sameValue, type TimelineOp } from "./ops";
+import { diffScenes, encodeSyncJson, sameValue, type TimelineOp } from "./ops";
 import { eventsAfter, FILE_WRITER, listen, postOps, resetSyncStates, syncHead, syncSnapshot, syncStateIds, type SyncEvent } from "./op-log-server";
 import { scenesFromStored, scenesToStored } from "./stored-scenes";
 import { handleSync } from "./sync-route";
@@ -47,6 +47,23 @@ beforeEach(async () => {
 	await storeProject(fixture());
 });
 
+/** The box moves from 0 to 100, and the title (an agent's, on which the person changed keyframes) follows it, 5 further. */
+async function storeFollower() {
+	const { followersUpToDate } = await import("@/timeline/property-follow");
+	const [main] = fixture();
+	const [title, box] = main.tracks.overlay.map(({ elements }) => elements[0]);
+	Object.assign(box, { animations: boxKeys(100) });
+	Object.assign(title, {
+		agentId: "title", humanFields: ["keyframes.transform.positionX"],
+		animations: { "transform.positionX": { keys: [], follow: { to: ["box"], path: "transform.positionX", amount: 1, offset: 5, delay: 0 } } },
+	});
+	const scenes = [{ ...main, tracks: followersUpToDate(main.tracks) }];
+	await storeProject(scenes);
+	return scenes;
+}
+const boxKeys = (to: number) => ({ "transform.positionX": { keys: [0, to].map((value, index) => ({ id: `k${index}`, time: t(index), value, segmentToNext: "linear", tangentMode: "flat" })) } });
+const titleEnds = (scenes: TScene[]) => (scenes[0].tracks.overlay[0].elements[0].animations!["transform.positionX"] as { keys: { value: number }[] }).keys.map(({ value }) => value);
+
 describe("the server's op log", () => {
 	test("stored scenes read back as the editor holds them", () => {
 		const scenes = fixture();
@@ -67,6 +84,30 @@ describe("the server's op log", () => {
 		expect(heard[0]).toMatchObject({ seq: 1, tab: "a", ops: [moveBg(0, t(2))] });
 		expect(await eventsAfter(ID, 0)).toHaveLength(1);
 		expect(await syncHead(ID)).toBe(1);
+	});
+
+	test("what follows a property of a changed clip goes along, also on a clip the person changed, and is no refusal", async () => {
+		const scenes = await storeFollower();
+		expect(titleEnds(await storedScenes())).toEqual([5, 105]);
+		const heard: SyncEvent[] = [];
+		const stop = listen(ID, (event) => heard.push(event));
+		const moves = { op: "element.set", sceneId: "main", trackId: "t-gfx", elementId: "box", field: "animations", from: scenes[0].tracks.overlay[1].elements[0].animations, to: boxKeys(300) } as TimelineOp;
+		expect(await postOps(ID, { tab: "agent", actor: "agent", ops: [moves] })).toEqual({ seq: 1, refused: [] });
+		expect(titleEnds(await storedScenes())).toEqual([5, 305]);
+		expect((heard[0] as { ops: { elementId: string }[] }).ops.map(({ elementId }) => elementId)).toEqual(["box", "title"]);
+		// A draft works it out itself, and sends it: that is what the person's clip gets anyway.
+		const { followersUpToDate } = await import("@/timeline/property-follow");
+		const before = await storedScenes();
+		const after = structuredClone(before);
+		Object.assign(after[0].tracks.overlay[1].elements[0], { animations: boxKeys(50) });
+		const drafted = diffScenes(before, [{ ...after[0], tracks: followersUpToDate(after[0].tracks) }]);
+		expect(drafted).toHaveLength(2);
+		expect(await postOps(ID, { tab: "draft", actor: "agent", ops: drafted })).toEqual({ seq: 2, refused: [] });
+		expect(titleEnds(await storedScenes())).toEqual([5, 55]);
+		// Another link is the person's to change.
+		const other = { op: "element.set", sceneId: "main", trackId: "t-text", elementId: "title", field: "animations", from: (await storedScenes())[0].tracks.overlay[0].elements[0].animations, to: boxKeys(1) } as TimelineOp;
+		expect((await postOps(ID, { tab: "agent", actor: "agent", ops: [other] }))?.refused).toMatchObject([{ reason: expect.stringContaining("the person changed its keyframes") }]);
+		stop();
 	});
 
 	test("a stale op is refused with the stored value; the rest of its batch applies", async () => {

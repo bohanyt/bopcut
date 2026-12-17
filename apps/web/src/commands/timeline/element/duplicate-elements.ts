@@ -14,6 +14,7 @@ import {
 	collectCompoundScenes,
 	deepCopyCompoundElements,
 } from "@/timeline/compound";
+import { animationsOfCopy } from "@/timeline/property-follow";
 import { linksBetweenCopies, partsCarriedWith } from "@/timeline/transition-link";
 
 interface DuplicateElementsParams {
@@ -82,6 +83,7 @@ export class DuplicateElementsCommand extends Command {
 					// Another piece of the same multicam clip has the clip's name.
 					...(isSamePiece(element, deepCopy.elements[index]) && { name: element.name }),
 					...linksOf({ element, copyOf: (id) => copyId.get(id) }),
+					...(element.animations && { animations: animationsOfCopy(deepCopy.elements[index].animations, (id) => copyId.get(id)) }),
 				},
 			]),
 		);

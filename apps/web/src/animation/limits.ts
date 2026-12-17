@@ -62,3 +62,10 @@ export function withinLimits(value: number, rest: number, { min = Number.NEGATIV
 	const [least, most] = minMagnitude === undefined ? [min, max] : rest < 0 ? [min, Math.min(max, -minMagnitude)] : [Math.max(min, minMagnitude), max];
 	return Math.min(Math.max(most, rest), Math.max(Math.min(least, rest), value));
 }
+
+/** `value` brought within the limits, a size on the side it is on. */
+export const capped = (value: number, { min = Number.NEGATIVE_INFINITY, max = Number.POSITIVE_INFINITY, minMagnitude }: ValueLimits): number => {
+	const held = Math.min(max, Math.max(min, value));
+	if (minMagnitude === undefined || Math.abs(held) >= minMagnitude) return held;
+	return held < 0 ? -minMagnitude : minMagnitude;
+};

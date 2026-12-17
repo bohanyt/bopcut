@@ -4,6 +4,7 @@ import {
 } from "@/animation";
 import { isScalarChannel } from "@/animation/interpolation";
 import { mapKeyValues } from "@/animation/map-key-values";
+import { getFollow } from "@/animation/rule-edits";
 import type { ElementAnimations, ScalarAnimationKey } from "@/animation/types";
 import { buildTransformFromParams } from "@/rendering";
 import { readPlace3d } from "@/space3d/place";
@@ -149,6 +150,12 @@ export function settled<E extends TimelineElement>(element: E, { follow, space, 
 		const values = seen.map((pose) => pose[key]);
 		if (values.every((value, i) => Math.abs(value - own[i][key]) <= close / 100)) continue;
 		params[propertyPath] = rounded(key, values[0]);
+		const shift = values[0] - own[0][key];
+		if (getFollow({ animations, propertyPath }) && values.every((value, i) => Math.abs(value - own[i][key] - shift) <= close)) {
+			// Only moved: it goes on following the clip that gives it this number.
+			animations = mapKeyValues({ animations, propertyPath, map: (value) => rounded(key, value + shift) });
+			continue;
+		}
 		if (values.every((value) => Math.abs(value - values[0]) <= close)) {
 			animations = setChannel({ animations, propertyPath, channel: undefined });
 			continue;

@@ -6,6 +6,7 @@ import { followAttached } from "@/attach/links";
 import { clipSourceEnd, clipSpeed, sameSpeed } from "@/retime";
 import type { CaptionWord } from "@/text/caption";
 import type { SceneTracks, TextElement, TimelineElement, TimelineTrack } from "@/timeline";
+import { followProperties } from "@/timeline/property-follow";
 import { followTransitionSources } from "@/timeline/transition-link";
 import { generateUUID } from "@/utils/id";
 import { mediaTime, TICKS_PER_SECOND } from "@/wasm";
@@ -160,8 +161,10 @@ function follow({ caption, clip, successors }: { caption: TextElement & { captio
 
 /**
  * Transition parts and captions follow the clips they belong to (see followTransitionSources and
- * followCaptionSources), and attached clips what they are attached to (see followAttached). `space`: in a 3D scene.
+ * followCaptionSources), attached clips what they are attached to (see followAttached), and single properties the one of
+ * another clip they follow (see followProperties). `space`: in a 3D scene.
  */
 export function followClipLinks({ before, after, space }: { before: SceneTracks; after: SceneTracks; space?: boolean }): SceneTracks {
-	return followAttached({ before, after: followCaptionSources({ before, after: followTransitionSources({ before, after }) }), space });
+	const attached = followAttached({ before, after: followCaptionSources({ before, after: followTransitionSources({ before, after }) }), space });
+	return followProperties({ before, after: attached });
 }
