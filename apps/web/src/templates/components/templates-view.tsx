@@ -41,13 +41,13 @@ const hasWords = (texts: readonly string[], query: string) => {
 /** Whether each word of `query` is in its name, what it is for or its fields, in either language. */
 export const matchesTemplate = (definition: TemplateDefinition, query: string): boolean =>
 	hasWords([definition.name, definition.about, ...definition.fields.map(({ name }) => name)].flatMap((words) => Object.values(words)), query);
-const matchesOwn = ({ name, about = "", fields }: TemplateHead, query: string): boolean => hasWords([name, about, ...fields.map((field) => field.name)], query);
+const matchesOwn = ({ name, pack = "", about = "", fields }: TemplateHead, query: string): boolean => hasWords([name, pack, about, ...fields.map((field) => field.name)], query);
 
 /** The moments of a design bopcut comes with, in a frame as wide or as tall as the Mix. */
 export const templateStrip = (id: string, tall: boolean) => `/templates/${id}-${tall ? "tall" : "wide"}.webp`;
 
 /** What a card needs, of a design bopcut comes with or of one of the person's own. */
-type Card = { id: string; name: string; about?: string; duration: number; picture: (playing: Playing, onEnd: () => void) => ReactNode; menu?: ReactNode };
+type Card = { id: string; name: string; pack?: string; about?: string; duration: number; picture: (playing: Playing, onEnd: () => void) => ReactNode; menu?: ReactNode };
 
 /**
  * The Templates tab: designs to fill in, the person's own first. `+`, Enter on it or a double-click puts one at the playhead on a layer
@@ -66,10 +66,11 @@ export function TemplatesView() {
 	});
 	// Read each time the tab opens: a file can have been put in the folder, or an agent can have saved one.
 	useEffect(() => { void loadOwnTemplates(); }, []);
+	const noneMine = group === "mine" && !!own && own.every(({ pack }) => pack);
 	const tall = !!frame && frame.height > frame.width;
 	const shown = useMemo((): Card[] => [
-		...(own ?? []).filter((head) => (group === "all" || group === "mine" || head.group === group) && matchesOwn(head, query.trim())).map((head): Card => ({
-			id: head.id, name: head.name, about: head.about, duration: head.duration, picture: (playing, onEnd) => <OwnTemplatePicture head={head} playing={playing} onEnd={onEnd} />, menu: <OwnTemplateMenu head={head} />,
+		...(own ?? []).filter((head) => (group === "all" || (group === "mine" ? !head.pack : head.group === group)) && matchesOwn(head, query.trim())).map((head): Card => ({
+			id: head.id, name: head.name, pack: head.pack, about: head.about, duration: head.duration, picture: (playing, onEnd) => <OwnTemplatePicture head={head} playing={playing} onEnd={onEnd} />, menu: !head.pack && <OwnTemplateMenu head={head} />,
 		})),
 		...BUILT_IN_TEMPLATES.filter((definition) => (group === "all" || definition.group === group) && matchesTemplate(definition, query.trim())).map((definition): Card => ({
 			id: definition.id, name: definition.name[locale], about: definition.about[locale], duration: definition.duration,
@@ -117,8 +118,8 @@ export function TemplatesView() {
 			{group === "mine" && problems.map(({ file, problem }) => <p key={file} className="text-muted-foreground pb-2 text-xs break-words">{t("template.badFile", { file, reason: localizeErrorDetail(problem, t) })}</p>)}
 			{shown.length === 0 ? (
 				<div className="flex flex-col items-center gap-3 py-6">
-					<p role="status" className="text-muted-foreground text-center text-sm text-balance">{t(group === "mine" && own?.length === 0 ? "template.mineEmpty" : "template.none")}</p>
-					{group === "mine" && own?.length === 0 && <Button variant="outline" size="sm" onClick={files.pick}>{t("template.addFile")}</Button>}
+					<p role="status" className="text-muted-foreground text-center text-sm text-balance">{t(noneMine ? "template.mineEmpty" : "template.none")}</p>
+					{noneMine && <Button variant="outline" size="sm" onClick={files.pick}>{t("template.addFile")}</Button>}
 				</div>
 			) : (
 				<div className="grid gap-2" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${tall ? 84 : 120}px, 1fr))` }} data-template-cards>
@@ -130,7 +131,7 @@ export function TemplatesView() {
 }
 
 /** One design: it plays while it is pointed at, and is added by its +, a double-click or a drag. */
-function TemplateCard({ card: { id, name, about, duration, picture, menu }, frame, tall }: { card: Card; frame: Frame | null; tall: boolean }) {
+function TemplateCard({ card: { id, name, pack, about, duration, picture, menu }, frame, tall }: { card: Card; frame: Frame | null; tall: boolean }) {
 	const { t, locale } = useI18n();
 	const editor = useEditor();
 	const { playing, stop, handlers } = usePlayOnCard();
@@ -160,6 +161,7 @@ function TemplateCard({ card: { id, name, about, duration, picture, menu }, fram
 				onAddToTimeline={({ currentTime }) => add(currentTime)}
 				containerClassName="w-full"
 			/>
+			{pack && <p className="text-muted-foreground truncate text-[11px]" title={t("template.fromPack", { pack })}>{pack}</p>}
 			{menu}
 		</div>
 	);

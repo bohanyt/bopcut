@@ -71,6 +71,7 @@ describe("packs", () => {
 		expect(ignored["Stray.woff2"]).toBe("fonts are read from the pack's fonts/ folder only");
 		expect(ignored["presets/broken.json"]).toStartWith("not a text preset");
 		expect(ignored["presets/bad-motion.json"]).toStartWith("not a text preset");
+		expect(pack.templates).toEqual([]);
 		expect(ignored["README.md"]).toBeUndefined();
 		expect(ignored.LICENSE).toBeUndefined();
 	});

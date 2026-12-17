@@ -35,8 +35,8 @@ export function listTemplates(group?: string, own: Own = { templates: [], proble
 	if (group !== undefined && !TEMPLATE_GROUPS.some((known) => known === group)) throw new Error(`group is one of ${TEMPLATE_GROUPS.join(", ")}`);
 	return {
 		templates: [
-			...own.templates.filter((head) => group === undefined || group === "own" || head.group === group).map((head) => ({
-				id: head.id, own: true, name: head.name, group: head.group, ...(head.about && { about: head.about }),
+			...own.templates.filter((head) => group === undefined || (group === "own" ? !head.pack : head.group === group)).map((head) => ({
+				id: head.id, ...(head.pack ? { pack: head.pack } : { own: true }), name: head.name, group: head.group, ...(head.about && { about: head.about }),
 				len: head.duration, min: shortestWhole(head),
 				fields: Object.fromEntries(head.fields.map((field) => [field.id, written(field)])),
 			})),
