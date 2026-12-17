@@ -31,6 +31,7 @@ import {
 import {
 	channelActs,
 	getChannelValueAtTime,
+	getScalarChannelValueAtTime,
 	getScalarSegmentInterpolation,
 	isScalarChannel,
 	normalizeChannel,
@@ -469,6 +470,13 @@ export function getChannel({
 	return getChannelsFromData({ data })[0];
 }
 
+/** A property that follows another, `by` further from it everywhere. */
+export const movedFollower = (channel: ScalarAnimationChannel, by: number): ScalarAnimationChannel => ({
+	...channel,
+	...(channel.follow && { follow: { ...channel.follow, offset: channel.follow.offset + by } }),
+	keys: channel.keys.map((key) => ({ ...key, value: key.value + by })),
+});
+
 export function upsertPathKeyframe({
 	animations,
 	propertyPath,
@@ -495,6 +503,12 @@ export function upsertPathKeyframe({
 
 	const nextAnimations = cloneAnimationsState({ animations });
 	const currentData = getChannelData({ animations, propertyPath });
+	if (isLeafChannelData(currentData) && isScalarChannel(currentData) && currentData.follow && typeof coercedValue === "number") {
+		// Its keyframes are those of the clip it follows: it goes as that does, from where it is put now.
+		const { rule: _, follow: __, ...keyed } = currentData;
+		const by = coercedValue - getScalarChannelValueAtTime({ channel: keyed, time, fallbackValue: coercedValue });
+		return by === 0 ? animations : setChannel({ animations, propertyPath, channel: movedFollower(currentData, by) });
+	}
 	const primaryChannel = getPrimaryChannelFromData({
 		data: currentData,
 		channelLayout,
@@ -1028,8 +1042,8 @@ function splitScalarChannelAtTime({
 			rightChannel: undefined,
 		};
 	}
-	if (channel.rule) {
-		// Both parts keep all keys, out of sight where they are not theirs: a rule reads those too.
+	if (channel.rule || channel.follow) {
+		// Both parts keep all keys, out of sight where they are not theirs: a rule reads those too, and both follow the same clip.
 		return {
 			leftChannel: channel,
 			rightChannel: mapChannelTimes({ channel, time: (time) => subMediaTime({ a: time, b: splitTime }), handle: (dt) => dt }),

@@ -3,6 +3,7 @@
 import { mapAnimationTimes } from "@/animation";
 import { MIN_PRESET_SECONDS, PRESET_PARAM, readPresetSettings } from "@/animation/presets";
 import { calculateTotalDuration } from "@/timeline";
+import { followersUpToDate } from "@/timeline/property-follow";
 import type { CompoundElement, TimelineElement, TScene } from "@/timeline";
 import { type MediaTime, roundMediaTime, ZERO_MEDIA_TIME } from "@/wasm";
 import { clipList, mapClips } from "./tracks";
@@ -72,7 +73,7 @@ export function stretchTemplate(scene: TScene, duration: MediaTime, edges?: { in
 			...(element.animations && { animations: mapAnimationTimes({ animations: element.animations, map: (time) => at(element.startTime + time) - startTime }) }),
 		};
 	};
-	return { ...next, tracks: mapClips(scene.tracks, change) };
+	return { ...next, tracks: followersUpToDate(mapClips(scene.tracks, change)) };
 }
 
 const clipsOf = (scenes: readonly TScene[], sceneId: string): CompoundElement[] =>

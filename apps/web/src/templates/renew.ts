@@ -1,6 +1,7 @@
 // A clip made from a design, made again from the design as it is now: as it has it, or with what was filled in (pure).
 import type { Locale } from "@/i18n/locale";
 import { calculateTotalDuration, type TScene } from "@/timeline";
+import { animationsOfCopy } from "@/timeline/property-follow";
 import { linksBetweenCopies } from "@/timeline/transition-link";
 import { mediaTimeToSeconds } from "@/wasm";
 import { buildTemplate } from "./build";
@@ -58,7 +59,9 @@ function withKnownIds(before: TScene, fresh: TScene): TScene {
 	const linksOf = linksBetweenCopies(fresh.tracks);
 	return {
 		...fresh,
-		tracks: mapClips(fresh.tracks, (element) => ({ ...element, id: idOf(element.id), ...linksOf({ element, copyOf: idOf }) })),
+		tracks: mapClips(fresh.tracks, (element) => ({
+			...element, id: idOf(element.id), ...linksOf({ element, copyOf: idOf }), ...(element.animations && { animations: animationsOfCopy(element.animations, idOf) }),
+		})),
 		...(fresh.template && { template: { ...fresh.template, fields: fields.map((field) => ({ ...field, set: field.set.map((target) => ({ ...target, element: idOf(target.element) })) })) } }),
 	};
 }

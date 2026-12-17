@@ -10,6 +10,7 @@ import { reconcileCaptionEdit } from "@/text/caption";
 import type { SceneTracks, TimelineElement, TimelineTrack, TScene } from "@/timeline";
 import { canElementBeHidden } from "@/timeline/element-utils";
 import { recordHumanTrackEdit } from "@/timeline/human-fields";
+import { followersUpToDate } from "@/timeline/property-follow";
 import { clipList, mapClips, mapTracks } from "./tracks";
 import type { TemplateField, TemplateTarget } from "./types";
 
@@ -185,7 +186,7 @@ export function fillTemplate(scene: TScene, values: Record<string, unknown>): TS
 	if (changed.size === 0) return scene;
 	const change = <T extends TimelineTrack>(track: T): T => (track.elements.some(({ id }) => changed.has(id))
 		? { ...track, elements: track.elements.map((element) => elements.get(element.id) ?? element) } as T : track);
-	return { ...scene, tracks: mapTracks(scene.tracks, change), updatedAt: new Date() };
+	return { ...scene, tracks: followersUpToDate(mapTracks(scene.tracks, change)), updatedAt: new Date() };
 }
 
 /**

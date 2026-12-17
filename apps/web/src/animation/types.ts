@@ -131,9 +131,26 @@ export interface SpringRule {
 /** What a property does by itself, with or on top of its keys (animation/rules.ts). */
 export type PropertyRule = LoopRule | WiggleRule | SwayRule | SpringRule;
 
+/**
+ * The property goes as one of another clip does (timeline/property-follow.ts): the keys and the rule of its channel
+ * are that one's, its value times `amount` with `offset` added, and are worked out again whenever either clip changes.
+ */
+export interface PropertyFollow {
+	/** The clip followed, by id; its pieces once it was split. */
+	to: string[];
+	/** The property it follows there. */
+	path: AnimationPath;
+	amount: number;
+	offset: number;
+	/** Seconds later than there; below 0 earlier. */
+	delay: number;
+}
+
 export interface ScalarChannel {
 	keys: ScalarAnimationKey[];
 	rule?: PropertyRule;
+	/** What it follows: its keys and its rule are then not its own. */
+	follow?: PropertyFollow;
 	extrapolation?: {
 		before: ChannelExtrapolationMode;
 		after: ChannelExtrapolationMode;

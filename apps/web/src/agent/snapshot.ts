@@ -15,7 +15,9 @@ import { speedForAgent } from "./speed";
 import { angleOf, isMulticamScene, showsTrack } from "@/multicam/angles";
 import { multicamFacts, rowsOf } from "./multicam-facts";
 import { getSceneInstances, orderedTracks, type SceneInstance, toRootInterval } from "./scene-graph";
+import { madeAnimations } from "@/animation/follow";
 import { hasKeyframesForPath } from "@/animation/keyframe-query";
+import { calledIn } from "./follow";
 import { rulesOf } from "./rules";
 import { templateFacts } from "@/templates/fields";
 
@@ -75,8 +77,8 @@ export function buildSceneSnapshot({ scenes, rootSceneId, mediaName, wordsOf }: 
 		return {
 			id: e.id, agentId: e.agentId ?? null, type: e.type, name: e.name, media: x.mediaId ? mediaName.get(x.mediaId) ?? null : null, mediaId: x.mediaId ?? null,
 			start: sec(e.startTime), duration: sec(e.duration), end: sec(e.startTime + e.duration), trimStart: sec(e.trimStart), trimEnd: sec(e.trimEnd),
-			effectType: x.effectType ?? null, graphic: x.definitionId ? { definitionId: x.definitionId } : null, icon: x.definitionId === "icon" ? { name: e.params.iconName, color: e.params.color } : null, groupId: e.groupId ?? null, params: e.params, hasKeyframes: Object.keys(e.animations ?? {}).some((propertyPath) => hasKeyframesForPath({ animations: e.animations, propertyPath })),
-			...rulesOf(e),
+			effectType: x.effectType ?? null, graphic: x.definitionId ? { definitionId: x.definitionId } : null, icon: x.definitionId === "icon" ? { name: e.params.iconName, color: e.params.color } : null, groupId: e.groupId ?? null, params: e.params, hasKeyframes: Object.keys(e.animations ?? {}).some((propertyPath) => hasKeyframesForPath({ animations: madeAnimations(e.animations), propertyPath })),
+			...rulesOf(e, calledIn(sceneOf.get(sceneId)!.tracks)),
 			sceneId, path: own[0]?.path ?? null,
 			...(e.agentId && e.humanFields?.length ? { humanFields: e.humanFields } : {}),
 			...(e.locked ? { locked: true } : {}),
@@ -186,7 +188,7 @@ export function buildEditItems({ scenes, rootSceneId, mediaName }: { scenes: TSc
 					sceneId, path: first.path, ...(isCompoundElement(e) ? { contentSceneId: e.sceneId } : {}),
 					startTime: sec(e.startTime), duration: sec(e.duration), trimStart: sec(e.trimStart), trimEnd: sec(e.trimEnd),
 					rootStart: sec(visible ? visible[0] : e.startTime + offset), rootEnd: sec(visible ? visible[1] : end + offset),
-					params: structuredClone(e.params ?? {}), animations: animationSeconds(e.animations ?? {}),
+					params: structuredClone(e.params ?? {}), animations: animationSeconds(madeAnimations(e.animations ?? {})),
 					...("effects" in e && e.effects?.length ? { effects: e.effects } : {}),
 					...("masks" in e && e.masks?.length ? { masks: e.masks } : {}),
 					...(e.attachedTo ? { attachedTo: e.attachedTo.to } : {}),

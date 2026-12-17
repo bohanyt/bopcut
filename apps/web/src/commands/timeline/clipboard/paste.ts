@@ -4,6 +4,7 @@ import {
 	type CommandResult,
 } from "@/commands/base-command";
 import { attachmentOfCopy, elementsById } from "@/attach/follow";
+import { animationsOfCopy } from "@/timeline/property-follow";
 import { EditorCore } from "@/core";
 import type { SceneTracks, TScene, TimelineElement, TimelineTrack, TrackType } from "@/timeline";
 import type { ElementClipboardItem } from "@/clipboard";
@@ -333,7 +334,10 @@ function linkPastedTransitions<T extends TimelineElement>({ items, pasted, there
 }): T[] {
 	const copyOf = new Map(items.flatMap((item, index) => (item.copiedId !== undefined ? [[item.copiedId, pasted[index]?.id] as const] : [])));
 	const copied = (id: string | undefined) => (id !== undefined ? copyOf.get(id) : undefined);
-	return pasted.map((element, index) => {
+	return pasted.map((copy, index) => {
+		// A property that follows one of another clip follows that one's copy.
+		const animations = animationsOfCopy(copy.animations, copied);
+		const element = animations === copy.animations ? copy : { ...copy, animations };
 		const { transitionOf, transitionFrom, captionOf } = items[index].element;
 		const links = {
 			...(copied(transitionOf) && { transitionOf: copied(transitionOf) }),
@@ -343,10 +347,10 @@ function linkPastedTransitions<T extends TimelineElement>({ items, pasted, there
 		};
 		const { attachedTo } = attachmentOfCopy(items[index].element, copied);
 		if (attachedTo) {
-			const followed = attachedTo.to.filter((id) => there.has(id) || pasted.some((copy) => copy.id === id));
+			const followed = attachedTo.to.filter((id) => there.has(id) || pasted.some((other) => other.id === id));
 			const { free } = items[index];
 			if (followed.length > 0) return { ...element, ...links, attachedTo: { ...attachedTo, to: followed } };
-			return free ? { ...element, ...links, params: free.params, animations: cloneAnimations({ animations: free.animations, shouldRegenerateKeyframeIds: true }) } : { ...element, ...links };
+			return free ? { ...element, ...links, params: free.params, animations: animationsOfCopy(cloneAnimations({ animations: free.animations, shouldRegenerateKeyframeIds: true }), copied) } : { ...element, ...links };
 		}
 		return Object.keys(links).length > 0 ? { ...element, ...links } : element;
 	});

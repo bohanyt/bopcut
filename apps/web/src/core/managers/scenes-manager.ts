@@ -36,6 +36,7 @@ import {
 	getNestedTimeAtParentTime,
 } from "@/timeline/compound-navigation";
 import { settleTemplates } from "@/templates/stretch";
+import { scenesUpToDate } from "@/timeline/property-follow";
 
 /** Tracks of another scene that the scenes manager changed itself while a command ran. */
 export interface DerivedSceneChange {
@@ -339,7 +340,7 @@ export class ScenesManager {
 		currentSceneId?: string;
 	}): void {
 		const withMainScene = ensureMainScene({ scenes });
-		const ensuredScenes = this.normalize(withMainScene);
+		const ensuredScenes = scenesUpToDate(this.normalize(withMainScene));
 		const currentScene = currentSceneId
 			? ensuredScenes.find((s) => s.id === currentSceneId)
 			: null;

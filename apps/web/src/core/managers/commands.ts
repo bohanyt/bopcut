@@ -9,6 +9,7 @@ import { applyRippleAdjustments, computeRippleAdjustments } from "@/ripple";
 import { followClipLinks } from "@/timeline/caption-link";
 import type { SceneTracks, TScene } from "@/timeline/types";
 import { applyOps, diffScenes, invertOps } from "@/sync/ops";
+import { followProperties, scenesUpToDate } from "@/timeline/property-follow";
 import { getElementKeyframes } from "@/animation/keyframe-query";
 import type { DerivedSceneChange } from "./scenes-manager";
 import { toast } from "sonner";
@@ -108,8 +109,8 @@ export class CommandManager {
 		const projectSession = this.editor.project.getSession();
 		const sceneId = this.getActiveSceneId();
 		const rippleEnabled = this.isRippleEnabled;
-		const sceneTracks = command.ripples ? (this.editor.scenes.getActiveSceneOrNull()?.tracks ?? null) : null;
-		const beforeTracks = rippleEnabled ? sceneTracks : null;
+		const before = this.editor.scenes.getActiveSceneOrNull();
+		const beforeTracks = rippleEnabled && command.ripples ? (before?.tracks ?? null) : null;
 		const previousSelection = this.getSelectionSnapshot();
 		const scenesBefore = this.editor.scenes.getScenes();
 		this.editor.scenes.beginDerivedLog();
@@ -118,7 +119,7 @@ export class CommandManager {
 			result = this.run(command, () => command.execute({ rippleEnabled }));
 			if (result?.changed !== false) {
 				this.applyRipple({ beforeTracks });
-				this.followTransitions({ beforeTracks: sceneTracks });
+				this.followLinks({ before, command });
 			}
 		} catch (error) {
 			// The command left its own scene untouched; put side effects elsewhere back too.
@@ -210,7 +211,7 @@ export class CommandManager {
 		const forward = diffScenes(own.before, own.after).filter((op) => !(op.op === "scene.set" && op.field === "updatedAt"));
 		// Notes merge note by note: another writer's change to a different note stays (sync/ops.ts mergeNoteLists).
 		const { scenes, conflicts, notesLost } = applyOps(this.editor.scenes.getScenes(), direction === "undo" ? invertOps(forward) : forward, { notes: "keep-current" });
-		this.editor.scenes.setScenes({ scenes });
+		this.editor.scenes.setScenes({ scenes: scenesUpToDate(scenes) });
 		// On a note someone else changed since, the fields they changed stay as they left them, as any other item's do.
 		if (conflicts.length || notesLost) toast.info(getBrowserTranslator()(direction === "undo" ? "sync.undoPartial" : "sync.redoPartial"));
 		return true;
@@ -318,8 +319,8 @@ export class CommandManager {
 		this.cancelPreview();
 		this.redoStack.pop();
 
-		const sceneTracks = entry.command.ripples ? (this.editor.scenes.getActiveSceneOrNull()?.tracks ?? null) : null;
-		const beforeTracks = entry.rippleEnabled ? sceneTracks : null;
+		const before = this.editor.scenes.getActiveSceneOrNull();
+		const beforeTracks = entry.rippleEnabled && entry.command.ripples ? (before?.tracks ?? null) : null;
 		const previousSelection = this.getSelectionSnapshot();
 		const redo = () => this.run(entry.command, () => entry.command.redo({ rippleEnabled: entry.rippleEnabled }));
 		const result = this.withOrigin(entry.agent, redo);
@@ -329,7 +330,7 @@ export class CommandManager {
 			return;
 		}
 		this.applyRipple({ beforeTracks });
-		this.followTransitions({ beforeTracks: sceneTracks });
+		this.followLinks({ before, command: entry.command });
 		this.editor.scenes.applyDerivedChanges({ changes: entry.derived, side: "after" });
 		const selectionOverride = this.applySelectionOverride(result);
 		this.runReactors();
@@ -498,19 +499,16 @@ export class CommandManager {
 
 	/**
 	 * Carries a change to a clip over to its transition parts, captions and what is attached to it (see followClipLinks), in the
-	 * active scene, when the caller captured its tracks before the edit. Like ripple, it is part of
-	 * the step: the command's undo restores the tracks from before both.
+	 * active scene; `before` is that scene before the edit. A command that does not ripple has done that itself, all but
+	 * the properties that follow the clip. Like ripple, it is part of the step: the command's undo restores the tracks
+	 * from before both.
 	 */
-	followTransitions({
-		beforeTracks,
-	}: {
-		beforeTracks: SceneTracks | null;
-	}): void {
-		if (!beforeTracks) return;
+	followLinks({ before, command }: { before: TScene | null; command: Command }): void {
 		const scene = this.editor.scenes.getActiveSceneOrNull();
-		if (!scene) return;
-		const { tracks: afterTracks, space } = scene;
-		const followed = followClipLinks({ before: beforeTracks, after: afterTracks, space: space === "3d" });
-		if (followed !== afterTracks) this.editor.timeline.updateTracks(followed);
+		if (!before || !scene || scene.id !== before.id) return;
+		const { tracks, space } = scene;
+		const links = { before: before.tracks, after: tracks };
+		const followed = command.ripples ? followClipLinks({ ...links, space: space === "3d" }) : followProperties(links);
+		if (followed !== tracks) this.editor.timeline.updateTracks(followed);
 	}
 }

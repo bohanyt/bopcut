@@ -17,7 +17,7 @@ import {
 	solveBezierProgressForTime,
 } from "./bezier";
 import { clamp } from "@/utils/math";
-import type { ValueLimits } from "./limits";
+import { capped, type ValueLimits } from "./limits";
 import { ruledValueAt, standsAlone } from "./rules";
 
 function byTimeAscending({
@@ -177,6 +177,7 @@ export function isScalarChannel(channel: AnimationChannel): channel is ScalarAni
 	return (
 		"extrapolation" in channel ||
 		"rule" in channel ||
+		"follow" in channel ||
 		channel.keys.some((keyframe) => "segmentToNext" in keyframe)
 	);
 }
@@ -279,9 +280,11 @@ export function getNormalizedScalarValueAtTime({
 	fallbackValue: number;
 	limits?: ValueLimits;
 }): number {
-	const { rule, keys } = channel;
+	const { rule, keys, follow } = channel;
 	const keyed = (at: number) => keyedValueAt({ channel, time: at, fallbackValue });
-	return rule ? ruledValueAt({ rule, keys, time, keyed, limits }) : keyed(time);
+	const value = rule ? ruledValueAt({ rule, keys, time, keyed, limits }) : keyed(time);
+	// What it follows can be another property, which goes further than this one.
+	return follow && limits ? capped(value, limits) : value;
 }
 
 /** The value of a normalized channel's keys alone, without its rule. */

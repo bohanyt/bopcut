@@ -1,5 +1,5 @@
 // Giving a property a rule, taking it off, and turning it into keyframes.
-import type { AnimationPath, ElementAnimations, PropertyRule, ScalarAnimationChannel } from "@/animation/types";
+import type { AnimationPath, ElementAnimations, PropertyFollow, PropertyRule, ScalarAnimationChannel } from "@/animation/types";
 import type { MediaTime } from "@/wasm";
 import { parseColorToLinearRgba, type ParamValue } from "@/params";
 import { generateUUID } from "@/utils/id";
@@ -18,6 +18,9 @@ const scalarChannels = ({ animations, propertyPath }: Of): [string, ScalarAnimat
 /** The rule of a property; a color has one for all its channels. */
 export const getRule = (of: Of): PropertyRule | undefined => scalarChannels(of)[0]?.[1].rule;
 
+/** What a property follows; nothing for one with a movement of its own. */
+export const getFollow = (of: Of): PropertyFollow | undefined => scalarChannels(of)[0]?.[1].follow;
+
 /** Whether the property changes over time: it has keyframes, or a rule moves it without them. */
 export const isPathAnimated = ({ animations, propertyPath }: Of): boolean => getChannelEntriesFromData({ data: animations?.[propertyPath] }).some(([, channel]) => channelActs(channel));
 
@@ -32,24 +35,28 @@ export function ruleRefusal({ animations, propertyPath, rule, value }: Of & { ru
 	return standsAlone(rule) || (scalarChannels({ animations, propertyPath })[0]?.[1].keys.length ?? 0) > 1 ? undefined : "keys";
 }
 
-/** The animations with this rule on the property, or with its rule taken off (`undefined`). The keyframes stay. */
+/**
+ * The animations with this rule on the property, or with its rule taken off (`undefined`). The keyframes stay; those
+ * of a property that followed another are its own from then on.
+ */
 export function setRule({ animations, propertyPath, rule }: Of & { rule: PropertyRule | undefined }): ElementAnimations | undefined {
 	const channels = scalarChannels({ animations, propertyPath });
 	if (channels.length === 0) {
 		return rule && standsAlone(rule) && !animations?.[propertyPath] ? setBindingComponentChannel({ animations, propertyPath, componentKey: "value", channel: { keys: [], rule } }) : animations;
 	}
-	return channels.reduce<ElementAnimations | undefined>((next, [componentKey, { rule: _, ...channel }]) => setBindingComponentChannel({
+	return channels.reduce<ElementAnimations | undefined>((next, [componentKey, { rule: _, follow: __, ...channel }]) => setBindingComponentChannel({
 		animations: next, propertyPath, componentKey, channel: { ...channel, ...(rule && { rule }) },
 	}), animations);
 }
 
 /**
  * The animations with the property's rule as keyframes that play the same, from the clip's start to its end
- * (`duration`, ticks). `value`: the property's own value, and `limits` how far it goes.
+ * (`duration`, ticks); one that follows another keeps its movement and follows no more. `value`: the property's own
+ * value, and `limits` how far it goes.
  */
 export function bakeRule({ animations, propertyPath, value, limits = limitsOf(propertyPath), duration, idPrefix }: Of & { value: ParamValue; limits?: ValueLimits; duration: number; idPrefix?: string }): ElementAnimations | undefined {
 	const channels = scalarChannels({ animations, propertyPath });
-	if (!channels[0]?.[1].rule) return animations;
+	if (!channels[0]?.[1].rule && !channels[0]?.[1].follow) return animations;
 	const ids: string[] = [];
 	const idOf = (index: number) => (ids[index] ??= idPrefix ? `${idPrefix}:${propertyPath}:${index}` : generateUUID());
 	const jumps = channels.some(([, channel]) => jumpsBack(normalizeScalarChannel({ channel })));
@@ -79,7 +86,9 @@ export function atRest(animations: ElementAnimations | undefined): ElementAnimat
 	if (!rest) {
 		rest = Object.keys(animations).reduce((next, propertyPath) => {
 			const rule = getRule({ animations, propertyPath });
-			return !rule || rule.kind === "loop" ? next : (setRule({ animations: next, propertyPath, rule: undefined }) ?? {});
+			if (!rule || rule.kind === "loop") return next;
+			const [[, { rule: _, ...still }]] = scalarChannels({ animations, propertyPath });
+			return still.follow ? { ...next, [propertyPath]: still } : (setRule({ animations: next, propertyPath, rule: undefined }) ?? {});
 		}, animations);
 		resting.set(animations, rest);
 	}

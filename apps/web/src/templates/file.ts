@@ -3,7 +3,8 @@
 // also one from a stranger: only what is known here gets through, in its own limits (pure).
 import { getChannelEntriesFromData, isCompositeChannelData, isLeafChannelData } from "@/animation/channel-data";
 import { ANIMATION_IN_TYPES, ANIMATION_OUT_TYPES, checkPresetParams, MAX_PRESET_SECONDS, MIN_PRESET_SECONDS, PRESET_PARAM } from "@/animation/presets";
-import type { ElementAnimations, PropertyRule } from "@/animation/types";
+import { followingChannels, MOST_DELAY } from "@/animation/follow";
+import type { ElementAnimations, PropertyFollow, PropertyRule } from "@/animation/types";
 import { elementsById, holdersAbove } from "@/attach/follow";
 import { POSE_KEYS } from "@/attach/pose";
 import { effectClipTypes, effectsRegistry, registerDefaultEffects } from "@/effects";
@@ -20,6 +21,7 @@ import { CURRENT_PROJECT_VERSION } from "@/services/storage/migrations/version";
 import { calculateTotalDuration } from "@/timeline";
 import type { CompoundElement, SceneTracks, TimelineElement, TimelineTrack, TScene } from "@/timeline";
 import { resolveAnimationTarget } from "@/timeline/animation-targets";
+import { chainBetween, followersUpToDate, numberTarget } from "@/timeline/property-follow";
 import { mediaTimeFromSeconds, mediaTimeToSeconds, TICKS_PER_SECOND } from "@/wasm";
 import type { Frame } from "./definition";
 import { asPicture, readTemplateFields } from "./fields";
@@ -155,7 +157,8 @@ function ruleOf(given: unknown, what: string): PropertyRule {
 		case "wiggle":
 			return {
 				kind: "wiggle",
-				amount: numberOf(given.amount, `${what}: amount`, 0, 1e6),
+				// Below 0 on one that followed another clip the other way round.
+				amount: numberOf(given.amount, `${what}: amount`, -1e6, 1e6),
 				perSecond: numberOf(given.perSecond, `${what}: perSecond`, 0.1, 30),
 				seed: Math.round(numberOf(given.seed, `${what}: seed`, 0, 1e9)),
 				...(given.shift !== undefined && { shift: Math.round(numberOf(given.shift, `${what}: shift`, -1e12, 1e12)) }),
@@ -172,6 +175,14 @@ function ruleOf(given: unknown, what: string): PropertyRule {
 		default:
 			return fail(`${what}: not a rule this bopcut knows`);
 	}
+}
+
+function followOfFile(given: unknown, what: string): PropertyFollow {
+	if (!isObject(given) || !Array.isArray(given.to) || !given.to.length || !given.to.every((id) => typeof id === "string") || typeof given.path !== "string") return fail(`${what}: follows nothing`);
+	return {
+		to: given.to as string[], path: given.path,
+		amount: numberOf(given.amount, `${what}: amount`, -1e6, 1e6), offset: numberOf(given.offset, `${what}: offset`, -1e9, 1e9), delay: numberOf(given.delay, `${what}: delay`, -MOST_DELAY, MOST_DELAY),
+	};
 }
 
 /** The keyframes of a clip, whose settings, effects and masks are checked already. `count` counts those of the whole file. */
@@ -191,7 +202,9 @@ function animationsOf(element: TimelineElement, given: unknown, what: string, co
 		};
 		const channel = (value: unknown, scalar: boolean) => {
 			if (!isObject(value) || !Array.isArray(value.keys)) return fail(`${where}: not a list`);
-			onlyKnown(value, ["keys", "rule", "extrapolation"], where);
+			onlyKnown(value, ["keys", "rule", "extrapolation", "follow"], where);
+			// Its keyframes are worked out once all clips are there.
+			if (scalar && value.follow !== undefined) return { keys: [], follow: followOfFile(value.follow, where) };
 			count.keys += value.keys.length;
 			if (count.keys > TEMPLATE_LIMITS.keyframes) return fail(`a template has at most ${TEMPLATE_LIMITS.keyframes} keyframes`);
 			const keys = value.keys.map((key: unknown, index) => {
@@ -444,7 +457,16 @@ function tracksOf(given: unknown, count: Count): SceneTracks {
 	const tracks = { overlay: overlay.map(link), main: link(main), audio: [] } as unknown as SceneTracks;
 	const clips = elementsById(tracks);
 	const round = attached.size > 0 && clipList(tracks).find(({ id }) => holdersAbove(id, clips).has(id));
-	return round ? fail(`${shown(round.name)} is attached to itself`) : tracks;
+	if (round) return fail(`${shown(round.name)} is attached to itself`);
+	for (const clip of clipList(tracks)) for (const [path, { follow }] of followingChannels(clip.animations)) {
+		const what = `${shown(clip.name)}: ${path.slice(0, 80)}`;
+		for (const id of follow.to) {
+			const followed = clips.get(id);
+			if (!followed || !numberTarget(followed, follow.path)) return fail(`${what} follows something that is not there`);
+			if (id === clip.id || chainBetween({ tracks, from: { id, path: follow.path }, to: { id: clip.id, path } })) return fail(`${what} follows itself`);
+		}
+	}
+	return followersUpToDate(tracks);
 }
 
 function fieldsOf(given: unknown, tracks: SceneTracks): TemplateField[] {

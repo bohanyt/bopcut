@@ -381,8 +381,16 @@ export async function postOps(id: string, { tab, ops, actor = "person", force = 
 		const { project, state } = loaded;
 		const guard = actor === "agent" ? (current: TScene[], op: TimelineOp) =>
 			(reviewed ? null : reviewGuard(current, op)) ?? (force ? null : agentGuard(current, op)) : undefined;
-		const { scenes, accepted, refused } = applyEach(state.scenes, ops, { guard });
-		if (!accepted.length) return { seq: state.seq, refused };
+		const applied = applyEach(state.scenes, ops, { guard });
+		if (!applied.accepted.length) return { seq: state.seq, refused: applied.refused };
+		// What follows a property of a clip these ops changed goes along, whoever's clip it is.
+		const { scenesUpToDate } = await import("@/timeline/property-follow");
+		const scenes = scenesUpToDate(applied.scenes);
+		const accepted = [...applied.accepted, ...diffScenes(applied.scenes, scenes)];
+		const refused = scenes === applied.scenes ? applied.refused : applied.refused.filter(({ index }) => {
+			const op = ops[index];
+			return !("to" in op) || !sameValue(currentValue(scenes, op), op.to);
+		});
 		await commit(id, state, project, project, scenes, tab, accepted);
 		return { seq: state.seq, refused };
 	});

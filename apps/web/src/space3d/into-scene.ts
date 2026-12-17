@@ -6,6 +6,7 @@ import { resolveAnimationPathValueAtTime } from "@/animation";
 import { buildGraphicParamPath } from "@/animation/graphic-param-channel";
 import { letGo } from "@/attach/links";
 import { shiftAnimationTimes } from "@/animation/keyframes";
+import { followingChannels } from "@/animation/follow";
 import { bakeRules } from "@/animation/rule-edits";
 import type { ChannelData, ElementAnimations } from "@/animation/types";
 import { modelParamsAt } from "@/model3d/params-at-time";
@@ -296,7 +297,9 @@ const PLACED = /^(transform\.|camera|light|ambient|modelScale|modelShadow)/;
 /** The scene's clips with what rules do to their place, camera and light as keyframes: those can be worked out for another place. */
 function withRulesAsKeys(scene: TScene): TScene {
 	const played = (clip: TimelineElement): TimelineElement => {
-		const paths = Object.keys(clip.animations ?? {}).filter((path) => PLACED.test(path));
+		// What follows a place, a camera or a light does too, as that one gets other numbers.
+		const followed = new Map(followingChannels(clip.animations).map(([path, { follow }]) => [path, follow.path]));
+		const paths = Object.keys(clip.animations ?? {}).filter((path) => PLACED.test(path) || PLACED.test(followed.get(path) ?? ""));
 		const still = modelParamsAt({ params: clip.params, animations: undefined, localTime: 0 });
 		const animations = bakeRules({ animations: clip.animations, paths, duration: clip.duration, valueOf: (path) => still[path] ?? (path.startsWith("transform.scale") ? 1 : 0) });
 		return animations === clip.animations ? clip : { ...clip, animations };

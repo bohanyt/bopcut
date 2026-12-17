@@ -2,6 +2,7 @@
 // and end are, and the file it becomes (pure). Its pictures are read before (picture-reading.ts).
 import { hasKeyframesForPath } from "@/animation";
 import { getChannelsFromData } from "@/animation/channel-data";
+import { madeAnimations, withLinksAlone } from "@/animation/follow";
 import { readPresetSettings } from "@/animation/presets";
 import { letGo } from "@/attach/links";
 import { isDrawnFile } from "@/media/media-utils";
@@ -13,6 +14,7 @@ import { CURRENT_PROJECT_VERSION } from "@/services/storage/migrations/version";
 import { calculateTotalDuration } from "@/timeline";
 import type { CompoundElement, SceneTracks, TimelineElement, TScene } from "@/timeline";
 import { clipElementToRange } from "@/timeline/compound";
+import { animationsOfCopy, followingOnly, letPropertiesGo } from "@/timeline/property-follow";
 import { isTransitionPart, transitionPartType } from "@/timeline/transition-link";
 import { isMixType } from "@/timeline/transition-types";
 import { type MediaTime, mediaTimeToSeconds, TICKS_PER_SECOND } from "@/wasm";
@@ -29,7 +31,8 @@ export function shownContent(scene: TScene, clip: Pick<CompoundElement, "trimSta
 	if (clip.trimStart === 0 && calculateTotalDuration({ tracks: scene.tracks }) <= rangeEnd) return scene;
 	const cut = (element: TimelineElement) => clipElementToRange({ element, rangeStart: clip.trimStart, rangeEnd });
 	const staying = new Set(clipList(scene.tracks).filter(cut).map(({ id }) => id));
-	const apart = letGo({ tracks: scene.tracks, space: scene.space === "3d", staysWith: (_, holder) => staying.has(holder) });
+	const stays = (_: TimelineElement, other: string) => staying.has(other);
+	const apart = letPropertiesGo({ tracks: letGo({ tracks: scene.tracks, space: scene.space === "3d", staysWith: stays }), staysWith: stays });
 	const tracks = mapTracks(apart, (track) => ({
 		...track,
 		elements: (track.elements as TimelineElement[]).flatMap((element) => {
@@ -70,7 +73,7 @@ export function saveProblem({ tracks }: Pick<TScene, "tracks">, media: readonly 
 		if (hasLut(element)) return { why: "lut", name };
 		if (isTransitionPart(element) && isMixType(transitionPartType(element))) return { why: "transition", name };
 	}
-	const keys = clips.reduce((sum, { animations }) => sum + Object.values(animations ?? {}).reduce((count, data) => count + getChannelsFromData({ data }).reduce((all, channel) => all + channel.keys.length, 0), 0), 0);
+	const keys = clips.reduce((sum, { animations }) => sum + Object.values(madeAnimations(animations) ?? {}).reduce((count, data) => count + getChannelsFromData({ data }).reduce((all, channel) => all + channel.keys.length, 0), 0), 0);
 	if (clips.length === 0) return { why: "empty" };
 	if (pictures.size > PICTURE_LIMITS.count) return { why: "pictures" };
 	if (clips.length > TEMPLATE_LIMITS.clips) return { why: "many" };
@@ -91,7 +94,7 @@ export function guessTiming({ tracks }: Pick<TScene, "tracks">): { in: MediaTime
 			startTime, startTime + duration,
 			...(presets.in ? [startTime + Math.min(duration, presets.in.seconds * TICKS_PER_SECOND)] : []),
 			...(presets.out ? [startTime + duration - Math.min(duration, presets.out.seconds * TICKS_PER_SECOND)] : []),
-			...Object.values(animations ?? {}).flatMap((data) => getChannelsFromData({ data }).flatMap(({ keys }) => keys.map(({ time }) => startTime + time))),
+			...Object.values(madeAnimations(animations) ?? {}).flatMap((data) => getChannelsFromData({ data }).flatMap(({ keys }) => keys.map(({ time }) => startTime + time))),
 		];
 	}).filter((time) => time > 0 && time < whole);
 	const start = moments.filter((time) => time <= whole / 2), end = moments.filter((time) => time > whole / 2);
@@ -262,15 +265,21 @@ export function toTemplateFile({ content, clip, id, name, group, about, fields, 
 		shown[key] = found.picture;
 		return key;
 	};
+	/** What a property gets from the one it follows is worked out again where the file is read. */
+	const linked = (element: TimelineElement) => {
+		const animations = animationsOfCopy(storableClip(element).animations, (id) => keys.get(id));
+		return animations && { animations: withLinksAlone(animations) };
+	};
 	const short = <E extends TimelineElement>(element: E): E => ({
 		...storableClip(element), id: keys.get(element.id)!,
 		...(element.type === "image" && { mediaId: shortPicture(element.mediaId) }),
 		...(element.groupId && { groupId: shortGroup(element.groupId) }),
 		...(element.attachedTo && { attachedTo: { ...element.attachedTo, to: element.attachedTo.to.map((holder) => keys.get(holder) ?? holder) } }),
+		...linked(element),
 	});
 	const tracks = mapClips(content.tracks, short);
 	const usual = buildDefaultParamValues(getBuiltInElementParams({ type: "compound" }));
-	const own = clip && storableClip(clip);
+	const own = clip && storableClip(followingOnly(clip));
 	const params = Object.fromEntries(Object.entries(own?.params ?? {}).filter(([key, value]) => value !== usual[key] && value !== "none"));
 	const moved = own && (Object.keys(params).length > 0 || own.animations || own.masks?.length);
 	return checkTemplateFile(JSON.parse(JSON.stringify({

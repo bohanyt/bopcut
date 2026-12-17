@@ -20,7 +20,7 @@ function widened<T extends WiggleRule | SwayRule>(rule: T, by: number, isSize: b
  * playhead would not show, so its whole animation moves (or scales: with `slope`, each key's curve
  * handles scale by what that key's value was scaled by, and how far a wiggle or a sway goes by what the first
  * one was, or without keys `value`, the property's own). Mirrored, a sway starts to the other side; a wiggle
- * is at random to both anyway.
+ * is at random to both anyway. One that follows another clip goes on doing so, from there.
  */
 export function mapKeyValues({ animations, propertyPath, map, slope, value: own = 1 }: {
 	animations: ElementAnimations | undefined;
@@ -44,8 +44,14 @@ export function mapKeyValues({ animations, propertyPath, map, slope, value: own 
 	});
 	const { rule } = channel;
 	const first = channel.keys[0]?.value ?? own;
-	const wider = slope && standsAlone(rule) ? slope(first, map(first)) : 1;
+	const by = slope ? slope(first, map(first)) : 1;
+	const wider = standsAlone(rule) ? by : 1;
 	// Nothing changed (a key already at the smallest size scaled down): no update, so no Undo step.
 	if (wider === 1 && keys.every((key, index) => key.value === channel.keys[index].value)) return animations;
-	return setChannel({ animations, propertyPath, channel: { ...channel, keys, ...(standsAlone(rule) && { rule: widened(rule, wider, limitsOf(propertyPath)?.minMagnitude !== undefined) }) } });
+	const { follow } = channel;
+	return setChannel({ animations, propertyPath, channel: {
+		...channel, keys,
+		...(standsAlone(rule) && { rule: widened(rule, wider, limitsOf(propertyPath)?.minMagnitude !== undefined) }),
+		...(follow && { follow: { ...follow, amount: follow.amount * by, offset: follow.offset * by + map(first) - first * by } }),
+	} });
 }

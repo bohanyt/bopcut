@@ -13,6 +13,7 @@ import { isSceneClip } from "@/space3d/scene-roles";
 import { STICKER_INTRINSIC_SIZE_FALLBACK } from "@/stickers/intrinsic-size";
 import { FONT_SIZE_SCALE_REFERENCE } from "@/text/typography";
 import type { CompoundElement, TimelineElement, TScene } from "@/timeline";
+import { followersRefitted } from "@/timeline/property-follow";
 import type { Frame } from "./definition";
 import { refitLetters } from "./letters";
 import { clipList, mapClips } from "./tracks";
@@ -277,7 +278,7 @@ export function fitToFrame(scene: TScene, to: Frame): TScene {
 		} : undefined;
 		return { ...element, params, ...(animations && { animations }), ...(masks && { masks }), ...(attached && { attachedTo: attached }) };
 	};
-	const tracks = mapClips(scene.tracks, change);
+	const tracks = followersRefitted({ before: scene.tracks, after: mapClips(scene.tracks, change) });
 	const [before, after] = ([[scene.tracks, from], [tracks, to]] as const).map(([of, { height }]) => ({ params: new Map(clipList(of).map(({ id, params }) => [id, params])), height }));
 	const fields = template.fields.map((field) => refitLetters(field, before, after));
 	return { ...scene, tracks, template: { ...template, fields, frame: { width: to.width, height: to.height } } };
