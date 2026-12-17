@@ -69,11 +69,15 @@ async function show(clips: TimelineElement[]) {
 }
 const section = () => dom.document.querySelector("[data-multi-rules]") as unknown as HTMLElement | null;
 const rules = (path: string) => EditorCore.getInstance().scenes.getActiveScene().tracks.overlay.map(({ elements: [{ animations }] }) => getRule({ animations, propertyPath: path }));
-const type = (label: string, value: string) => act(async () => {
+/** Types these values one after another, and leaves the field; with `escape` by that key, which drops them. */
+const type = (label: string, values: string | string[], escape = false) => act(async () => {
 	const input = section()!.querySelector(`input[aria-label="${label}"]`) as HTMLInputElement;
 	input.focus();
-	Object.getOwnPropertyDescriptor(dom.HTMLInputElement.prototype, "value")!.set!.call(input, value);
-	input.dispatchEvent(new dom.Event("input", { bubbles: true }) as never);
+	for (const value of [values].flat()) {
+		Object.getOwnPropertyDescriptor(dom.HTMLInputElement.prototype, "value")!.set!.call(input, value);
+		input.dispatchEvent(new dom.Event("input", { bubbles: true }) as never);
+	}
+	if (escape) input.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Escape", bubbles: true }) as never);
 	input.blur();
 });
 const undo = () => act(async () => { EditorCore.getInstance().command.undo(); });
@@ -142,12 +146,23 @@ test("three texts follow one of them from the list, each a little later, and the
 	expect(delays()).toEqual(["a - -", "c a 0.2", "b a 0.1"]);
 	expect(section()?.getAttribute("data-multi-rules")).toBe("follow");
 	expect(section()?.querySelector("[data-follow-source]")?.textContent).toBe("a · Position Y");
+	// Back at the number they had, all are as they were, also one that was elsewhere meanwhile.
+	await type("First one later by", ["0.5", "0.1"]);
+	expect(delays()).toEqual(["a - -", "c a 0.2", "b a 0.1"]);
+	await type("Each next one later by", ["0", "0.1"]);
+	expect(delays()).toEqual(["a - -", "c a 0.2", "b a 0.1"]);
 	await type("Each next one later by", "0.5");
 	expect(delays()).toEqual(["a - -", "c a 0.6", "b a 0.1"]);
 	const press = (name: string) => act(async () => { ([...section()!.querySelectorAll("button")].find((button) => button.textContent === name) as HTMLElement).click(); });
 	expect(section()?.querySelector("[data-state=on]")?.textContent).toBe("Left to right");
+	await type("Each next one later by", "0.9", true);
+	expect(delays()).toEqual(["a - -", "c a 0.6", "b a 0.1"]);
 	await press("Right to left");
 	expect(delays()).toEqual(["a - -", "c a 0.1", "b a 0.6"]);
+	// A number typed and dropped before they turned round does not bring the old order back.
+	await type("Each next one later by", "0.7");
+	expect(delays()).toEqual(["a - -", "c a 0.1", "b a 0.8"]);
+	await undo();
 	expect(section()?.querySelector("[data-state=on]")?.textContent).toBe("Right to left");
 	await act(async () => { (section()!.querySelector('[role=switch][aria-label="Same for Position X"]') as HTMLElement).click(); });
 	expect(follows(X)).toMatchObject({ c: { to: ["a"], offset: 600, delay: 0.1 }, b: { to: ["a"], offset: 300, delay: 0.6 } });

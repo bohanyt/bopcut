@@ -1,6 +1,5 @@
 "use client";
 
-import { useRef } from "react";
 import { getRule } from "@/animation/rule-edits";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useEditor } from "@/editor/use-editor";
@@ -31,8 +30,6 @@ export function FollowTogether({ clips, followers, property, replaced, onAnother
 	const frameHeight = useEditor((e) => e.project.getCanvasSizeOrNull()?.height ?? 1080);
 	// Their places change as they move: only the way they go shows here.
 	useEditor((e) => { const { way, order } = stepsOf(followers, e.playback.getCurrentTime()); return `${way} ${order}`; });
-	/** The order when a number began to change: at no difference at all the delays do not tell it any more. */
-	const order = useRef<readonly string[] | null>(null);
 	const time = editor.playback.getCurrentTime();
 	const [of, ...others] = followers;
 	const followed = followedBy({ tracks, of, time, standing: standingIn(editor) });
@@ -53,18 +50,16 @@ export function FollowTogether({ clips, followers, property, replaced, onAnother
 		keep(updates, fromNow);
 		editor.timeline.updateElements({ updates });
 	};
+	/** As a number is dragged or typed, all from how they were then (`followers`): one that is back there shows that, not the last number it had. */
 	const change = (updates: ElementUpdate[]) => {
 		keep(updates);
-		editor.timeline.previewElements({ updates: updates.map(({ trackId, elementId, patch }) => ({ trackId, elementId, updates: patch })) });
+		if (updates.length === 0) return editor.timeline.discardPreview();
+		editor.timeline.previewElements({ updates: followers.map(({ trackId, element: { id, animations } }) => ({
+			trackId, elementId: id, updates: updates.find(({ elementId }) => elementId === id)?.patch ?? { animations },
+		})) });
 	};
-	const changeSteps = (fields: Partial<Steps>) => {
-		order.current ??= steps.ids;
-		change(withSteps(now(), order.current, { first: steps.first, each: steps.each, ...fields }));
-	};
-	const commit = () => {
-		order.current = null;
-		editor.timeline.commitPreview();
-	};
+	const changeSteps = (fields: Partial<Steps>) => change(withSteps(now(), steps.ids, { first: steps.first, each: steps.each, ...fields }));
+	const commit = () => editor.timeline.commitPreview();
 	const mixed = <span className="text-muted-foreground text-xs">{t("properties.animationMixed")}</span>;
 	const field = (param: NumberParamDefinition, value: number, suffix: string | undefined, differs: boolean, onPreview: (next: number) => void) => (
 		<PropertyParamField key={param.key} param={param} value={value} suffix={suffix} afterLabel={differs ? mixed : undefined} onPreview={(next) => onPreview(Number(next))} onCommit={commit} />
