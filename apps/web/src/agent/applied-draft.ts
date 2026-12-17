@@ -4,6 +4,7 @@
 import { create } from "zustand";
 import type { Command } from "@/commands/base-command";
 import type { TimelineElement, TScene } from "@/timeline";
+import type { DraftCut } from "./draft-cuts";
 import { diffEdits, type EditItem, type EditLine } from "./edit-log";
 import { orderedTracks } from "./scene-graph";
 import { buildAllEditItems, buildEditItems } from "./snapshot";
@@ -24,6 +25,10 @@ export type AppliedDraft = {
 	elsewhere: string | null;
 	before: TScene[];
 	after: TScene[];
+	/** What it cut out of that Mix, so that Reject can open one of the cuts again. */
+	cuts: DraftCut[];
+	/** Whether clips moved up behind what it made shorter. */
+	ripple: boolean;
 	mediaName: Map<string, string>;
 	/** The draft's step in Undo. */
 	command: Command;

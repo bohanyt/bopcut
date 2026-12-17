@@ -1,8 +1,9 @@
 "use client";
 
 // The person's answer to a note an agent staged for review (bookmarks/review.ts), in the notes list and
-// in the note's popover: Keep resolves it; Reject leaves it open for the agent to undo the edit. Until
-// one of them, the agent cannot change what the note covers. Play listens from just before the note.
+// in the note's popover: Keep resolves it; Reject takes the edit back, or leaves the note open for the agent to
+// undo it (agent/reject-review.ts). Until one of them, the agent cannot change what the note covers. Play listens
+// from just before the note.
 import { Cancel01Icon, PlayIcon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@/components/ui/button";
@@ -12,10 +13,8 @@ import { useI18n } from "@/i18n/provider";
 import type { Bookmark } from "@/timeline/types";
 import { cn } from "@/utils/ui";
 import { mediaTimeFromSeconds, snapSeekMediaTime } from "@/wasm";
-import { awaitingReview, awaitingUndo } from "../review";
+import { awaitingReview, awaitingUndo, keepReview } from "../review";
 
-export const keepReview = { review: "kept", resolved: true } as const satisfies Partial<Bookmark>;
-export const rejectReview = { review: "rejected" } as const satisfies Partial<Bookmark>;
 /** Seconds of lead-in before a review's start when it is played, so the edit is heard in context. */
 export const REVIEW_LEAD_IN = 1.5;
 
@@ -55,9 +54,10 @@ export function KeepAfterAll({ bookmark, onAnswer, compact = false }: {
 	);
 }
 
-export function ReviewAnswer({ bookmark, onAnswer, onPlay, compact = false }: {
+export function ReviewAnswer({ bookmark, onAnswer, onReject, onPlay, compact = false }: {
 	bookmark: Bookmark;
 	onAnswer: (updates: Partial<Bookmark>) => void;
+	onReject: () => void;
 	onPlay?: () => void;
 	compact?: boolean;
 }) {
@@ -75,7 +75,7 @@ export function ReviewAnswer({ bookmark, onAnswer, onPlay, compact = false }: {
 				<HugeiconsIcon icon={Tick02Icon} className="!size-3" />
 				{t("review.keep")}
 			</Button>
-			<Button type="button" variant="outline" size="sm" className={cn(size, "gap-1")} onClick={() => onAnswer(rejectReview)} data-review-reject>
+			<Button type="button" variant="outline" size="sm" className={cn(size, "gap-1")} onClick={onReject} data-review-reject>
 				<HugeiconsIcon icon={Cancel01Icon} className="!size-3" />
 				{t("review.reject")}
 			</Button>
