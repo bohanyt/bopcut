@@ -3,12 +3,14 @@
 import { useState } from "react";
 import type { PropertyRule } from "@/animation/types";
 import { standsAlone } from "@/animation/rules";
+import { pickClip, stopClipPick, useClipPick } from "@/attach/pick";
 import { SectionField } from "@/components/section";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useEditor } from "@/editor/use-editor";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { useI18n } from "@/i18n/provider";
 import type { NumberParamDefinition } from "@/params";
 import type { ElementRef, TimelineElement } from "@/timeline";
@@ -19,7 +21,11 @@ import type { ElementUpdate } from "@/timeline/update-pipeline";
 import { PropertyParamField } from "../components/property-param-field";
 import { getPropertiesConfig } from "../registry";
 import { amountParam, amountSuffix, PAST, PER_SECOND, RULE_KINDS, type RuleKind, SECONDS, SETTLE, startOf } from "./rule-settings";
-import { anotherForAll, chosenForAll, type Clip, firstProperty, nobodyCan, on, otherForAll, otherOfAll, settingForAll, severalRules, type SharedProperty, sharedProperties, sharedSetting } from "./several";
+import { FollowTargets } from "./follow-controls";
+import { startFollowPick } from "./follow-actions";
+import { chosenInstead } from "./follow-several";
+import { FollowTogether } from "./follow-several-controls";
+import { anotherForAll, type Clip, firstProperty, followersOf, nobodyCan, on, otherForAll, otherOfAll, settingForAll, severalRules, type SharedProperty, sharedProperties, sharedSetting } from "./several";
 
 const keyOf = ({ paths }: SharedProperty) => paths.join("+");
 
@@ -48,18 +54,34 @@ export function SeveralClips({ clips, properties, locked }: { clips: readonly Cl
 	/** The movement chosen last, and how many clips could not have it. */
 	const [leftOut, setLeftOut] = useState<{ kind: RuleKind | "none"; count: number }>({ kind: "none", count: 0 });
 	const [said, setSaid] = useState("");
+	/** How many keyframes of their own the clips had before they followed one. */
+	const [replaced, setReplaced] = useState(0);
+	const phone = useIsMobile();
 	const property = properties.find((candidate) => picked && keyOf(candidate) === keyOf(picked)) ?? properties[0];
-	if (!property) return null;
+	const pickKey = property && `several ${keyOf(property)}`;
+	const picking = useClipPick(({ waiting }) => (waiting && waiting.property === pickKey ? waiting.hint : null));
+	if (!property || !pickKey) return null;
 
 	const [path] = property.paths;
 	const name = t(property.labelKey);
 	const { kind, rules, still } = severalRules(clips, property);
 	const [rule] = rules;
-	const other = kind === "none" || kind === "mixed" ? undefined : otherOfAll(clips, property);
+	const other = kind === "none" || kind === "follow" || kind === "mixed" ? undefined : otherOfAll(clips, property);
 	const save = (updates: ElementUpdate[]) => { if (updates.length > 0) editor.timeline.updateElements({ updates }); };
+	const followers = kind === "follow" ? followersOf(clips, property) : undefined;
+	const pick = () => {
+		startFollowPick(editor, { refs: clips.map(({ trackId, element }) => ({ trackId, elementId: element.id })), paths: property.paths, name, shown: property.shown, suffix: property.suffix }, { key: pickKey, phone, done: setReplaced });
+		if (phone) setSaid(t("follow.pickHintPhone"));
+	};
 
-	const choose = (next: RuleKind | "none") => {
-		const chosen = chosenForAll(clips, property, next, frameHeight);
+	const choose = (next: RuleKind | "none" | "follow") => {
+		if (picking) stopClipPick();
+		if (next === "follow") {
+			setLeftOut({ kind: "none", count: 0 });
+			if (kind !== "follow") pick();
+			return;
+		}
+		const chosen = chosenInstead({ tracks: editor.scenes.getActiveScene().tracks, time: editor.playback.getCurrentTime(), clips, property, kind: next, frameHeight });
 		save(chosen.updates);
 		setLeftOut({ kind: next, count: chosen.leftOut });
 		setSaid(next === "none" ? t("rules.nowOff", { property: name }) : t("rules.nowOn", { property: name, rule: t(`rules.${next}`) }));
@@ -85,7 +107,9 @@ export function SeveralClips({ clips, properties, locked }: { clips: readonly Cl
 				<Select
 					value={keyOf(property)}
 					onValueChange={(key) => {
+						if (picking) stopClipPick();
 						setPicked(properties.find((candidate) => keyOf(candidate) === key));
+						setReplaced(0);
 						setLeftOut({ kind: "none", count: 0 });
 					}}
 				>
@@ -96,7 +120,7 @@ export function SeveralClips({ clips, properties, locked }: { clips: readonly Cl
 				</Select>
 			</SectionField>
 			<SectionField label={t("rules.movement")}>
-				<Select value={kind === "mixed" ? "" : kind} onValueChange={(next) => choose(next as RuleKind | "none")}>
+				<Select value={picking ? "follow" : kind === "mixed" ? "" : kind} onValueChange={(next) => choose(next as RuleKind | "none" | "follow")}>
 					<SelectTrigger className="w-full" aria-label={t("rules.movement")}><SelectValue placeholder={t("properties.animationMixed")} /></SelectTrigger>
 					<SelectContent>
 						<SelectItem value="none">{t("rules.none")}</SelectItem>
@@ -109,11 +133,15 @@ export function SeveralClips({ clips, properties, locked }: { clips: readonly Cl
 								</SelectItem>
 							);
 						})}
+						<SelectItem value="follow">{t("rules.follow")}</SelectItem>
 					</SelectContent>
 				</Select>
 			</SectionField>
+			{(picking || followers) && <p className="text-muted-foreground text-xs text-pretty">{t("rules.followHint")}</p>}
+			{picking && <FollowTargets all={clips.map((clip) => on(clip, property))} hint={t(picking)} onPick={pickClip} />}
+			{followers && !picking && <FollowTogether clips={clips} followers={followers} property={property} replaced={replaced} onAnotherClip={pick} />}
 			{missing > 0 && <p className="text-muted-foreground text-xs text-pretty">{t("rules.leftOutStill", { count: missing })}</p>}
-			{rule && kind !== "none" && kind !== "mixed" && (
+			{rule && !picking && kind !== "none" && kind !== "follow" && kind !== "mixed" && (
 				<>
 					<p className="text-muted-foreground text-xs text-pretty">{t(`rules.${kind}Hint`)}</p>
 					{standsAlone(rule) && field(amountParam({ shown: property.shown, start: startOf(on(clips[0], property), frameHeight) }), amountSuffix(path, property.suffix), "amount")}

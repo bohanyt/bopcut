@@ -152,7 +152,7 @@ function OpenPanel({ of, name, shown, suffix }: { of: RuleOf; name: string; show
 	const released = () => letGo({ tracks: editor.scenes.getActiveScene().tracks, of, time: editor.playback.getCurrentTime() });
 	const pick = () => {
 		if (shown.type !== "number") return;
-		startFollowPick(editor, { ...of, name, shown: shownNumberParam(shown), suffix: unit }, { key, phone, done: setReplaced });
+		startFollowPick(editor, { refs: [{ trackId, elementId: element.id }], paths, name, shown: shownNumberParam(shown), suffix: unit }, { key, phone, done: setReplaced });
 		if (phone) setSaid(t("follow.pickHintPhone"));
 	};
 
@@ -269,7 +269,7 @@ function OpenPanel({ of, name, shown, suffix }: { of: RuleOf; name: string; show
 			</ToggleGroup>
 			{isColor && <p className="text-muted-foreground text-xs">{t("rules.colorOnlyLoops")}</p>}
 			{chosen !== "none" && <p className="text-muted-foreground text-xs text-pretty">{t(`rules.${chosen}Hint`)}</p>}
-			{picking && shown.type === "number" && <FollowTargets of={{ ...of, name, shown }} hint={t(picking)} onPick={pickClip} />}
+			{picking && shown.type === "number" && <FollowTargets all={[of]} hint={t(picking)} onPick={pickClip} />}
 			{asked && !picking && (
 				<>
 					<p className="text-xs text-pretty">{t("rules.noMovement", { rule: t(`rules.${asked}`), property: name })}</p>
