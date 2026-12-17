@@ -25,7 +25,7 @@ const SETTINGS: { [Kind in PropertyRule["kind"]]: Record<string, Setting | undef
 };
 const LOOPS = ["repeat", "mirror"];
 
-/** A number from a name, so that each clip and property wiggles its own way, and always the same one. */
+/** A number from a clip's name for agents (or its id) and a path, so that each wiggles its own way, and always the same one. */
 const seedOf = (name: string): number => [...name].reduce((seed, letter) => (Math.imul(seed, 31) + letter.charCodeAt(0)) >>> 0, 7) % 100_000;
 
 /** The rule as it is stored. `seed`: the wiggle it gets without one of its own. Throws for one that is not valid. */
@@ -99,7 +99,7 @@ export function applyAgentRules<T extends TimelineElement>(element: T, rules: un
 			const before = getRule({ animations, propertyPath });
 			let rule: PropertyRule;
 			try {
-				rule = checkedRule(given, before?.kind === "wiggle" ? before.seed : seedOf(`${label}:${path}`));
+				rule = checkedRule(given, before?.kind === "wiggle" ? before.seed : seedOf(`${element.agentId ?? element.id}:${path}`));
 			} catch (error) {
 				throw failed(error instanceof Error ? error.message : String(error));
 			}

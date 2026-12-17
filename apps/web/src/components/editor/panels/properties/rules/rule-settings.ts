@@ -20,6 +20,23 @@ export function partnerOf(element: TimelineElement, path: AnimationPath): { path
 	return target && target.param.type === "number" ? { path: other, target } : undefined;
 }
 
+/** A property of a clip; a size has both its sides, which go as one. */
+export interface RuledProperty {
+	element: TimelineElement;
+	paths: readonly [AnimationPath, ...AnimationPath[]];
+}
+
+export const ruleIn = ({ element: { animations }, paths }: RuledProperty): PropertyRule | undefined => paths.map((propertyPath) => getRule({ animations, propertyPath })).find(Boolean);
+
+/** The other direction of a property, what it does by itself, and whether that is the same (`together`). */
+export function otherDirection({ element, paths }: RuledProperty): { path: AnimationPath; target: AnimationPathDescriptor; rule: PropertyRule | undefined; together: boolean } | undefined {
+	if (paths.length > 1 || resolveAnimationTarget({ element, path: paths[0] })?.param.type !== "number") return undefined;
+	const other = partnerOf(element, paths[0]);
+	if (!other) return undefined;
+	const [own, rule] = [paths[0], other.path].map((propertyPath) => getRule({ animations: element.animations, propertyPath }));
+	return { ...other, rule, together: own !== undefined && sameRule(own, rule) };
+}
+
 const keysOfParts = (animations: ElementAnimations | undefined, path: AnimationPath): ScalarAnimationKey[][] =>
 	getChannelEntriesFromData({ data: animations?.[path] }).map(([, channel]) => (isScalarChannel(channel) ? normalizeScalarChannel({ channel }).keys : []));
 
@@ -53,6 +70,12 @@ export function startAmount({ path, param, value, frameHeight }: { path: Animati
 		: path === "volume" ? 3
 		: (reachOf(param) ?? Math.abs(value)) * 0.1;
 	return Math.max(step, Number((Math.round(amount / step) * step).toFixed(6)));
+}
+
+/** The same for a property of a clip, as it is now. */
+export function startOf({ element, paths: [path] }: RuledProperty, frameHeight: number): number {
+	const target = resolveAnimationTarget({ element, path });
+	return target?.param.type === "number" ? startAmount({ path, param: target.param, value: keysOf(element.animations, path)[0]?.value ?? Number(target.getBaseValue()), frameHeight }) : 0;
 }
 
 /** The field of *How far*, in the unit the property's own field has (`shown`), with a slider up to ten times the start. */
@@ -113,6 +136,33 @@ export function withRule({ animations, paths, along, rule }: { animations: Eleme
 		}
 		return setRule({ animations: next, propertyPath, rule: given });
 	}, animations);
+}
+
+/**
+ * The animations with the movement a person chose, or without one. The other direction goes along when it did the
+ * same. Two directions that wiggle look alive, and one alone like a fault: there it goes along too, unless it does
+ * something already.
+ */
+export function withChosen(of: RuledProperty, rule: PropertyRule | undefined): ElementAnimations | undefined {
+	const other = otherDirection(of);
+	const goes = other && (other.together || (rule?.kind === "wiggle" && !other.rule)) && !(rule && refusalOf(of.element, other.path, rule));
+	return withRule({ animations: of.element.animations, paths: of.paths, along: goes ? other.path : undefined, rule });
+}
+
+/** The animations with other settings of the property's rule, and of the other direction when it does the same. */
+export function withSettings(of: RuledProperty, fields: Partial<PropertyRule>): ElementAnimations | undefined {
+	const rule = ruleIn(of);
+	if (!rule) return of.element.animations;
+	const other = otherDirection(of);
+	return withRule({ animations: of.element.animations, paths: of.paths, along: other?.together ? other.path : undefined, rule: { ...rule, ...fields } as PropertyRule });
+}
+
+/** The animations with the other direction doing the same as the property, or nothing by itself. */
+export function withOther(of: RuledProperty, on: boolean): ElementAnimations | undefined {
+	const { animations } = of.element;
+	const [other, rule] = [otherDirection(of), ruleIn(of)];
+	if (!other || !rule || other.together === on || (on && refusalOf(of.element, other.path, rule))) return animations;
+	return on ? withRule({ animations, paths: [], along: other.path, rule }) : withRule({ animations, paths: [other.path], rule: undefined });
 }
 
 /** The animations with what the properties do as keyframes. */

@@ -50,6 +50,7 @@ import { splitLayoutOp } from "./draft-ops/split-layout";
 import { faceFollowOp } from "./draft-ops/face-follow";
 import { splitShotsOp } from "./draft-ops/split-shots";
 import { lineUpOp } from "./draft-ops/line-up";
+import { rulesOp } from "./draft-ops/rules";
 import { anglesOp } from "./draft-ops/angles";
 import { askedAngle, multicamOp } from "./draft-ops/multicam";
 import type { LinedRecording } from "@/multicam/line-up-answer";
@@ -176,6 +177,8 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[]; force?: bo
 	 * pictures unless `track` names one. The clips inside are named `<agent_id>.<part>`, such as `guest.title`.
 	 */
 	| { op: "template"; template: string; agent_id?: string; name?: string; start: number; duration?: number; track?: DraftTrackRef; fields?: Record<string, unknown> }
+	/** The same rules (see agent/rules) for a list of clips, each by a match or only its agentId or id; a wiggle goes its own way on each. */
+	| { op: "rules"; match: (AgentMatch | string)[]; rules: AgentRules }
 	/** In and out animation presets on the matched clip (see agent/animate). */
 	| { op: "animate"; match: AgentMatch; in?: AgentAnimateSide; out?: AgentAnimateSide }
 	| ({ op: "compound"; track?: DraftTrackRef; agent_id?: string; name: string; start: number; duration?: number; trimStart?: number }
@@ -869,6 +872,8 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				return multicamOp(ctx, op, result);
 			case "template":
 				return templateOp(ctx, op, result);
+			case "rules":
+				return rulesOp(ctx, op, result);
 			case "angles":
 				return anglesOp(ctx, op, result);
 			case "roll":

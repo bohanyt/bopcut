@@ -1,0 +1,125 @@
+import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, test } from "bun:test";
+import { Window } from "happy-dom";
+import { act } from "react";
+import type { Root } from "react-dom/client";
+import { getRule, setRule } from "@/animation/rule-edits";
+import type { PropertyRule } from "@/animation/types";
+import type { TimelineElement } from "@/timeline";
+import { TICKS_PER_SECOND } from "@/wasm";
+
+mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
+mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false }));
+const { EditorCore } = await import("@/core");
+const { useEditor } = await import("@/editor/use-editor");
+const { LocaleProvider } = await import("@/i18n/provider");
+const { MultiRulesSection } = await import("./multi-rules");
+
+const dom = new Window();
+const globals = {
+	window: dom, document: dom.document, navigator: dom.navigator, Node: dom.Node, HTMLElement: dom.HTMLElement, HTMLInputElement: dom.HTMLInputElement, IS_REACT_ACT_ENVIRONMENT: true,
+};
+const originals = Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
+let root: Root | null = null;
+beforeAll(() => {
+	for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+});
+afterAll(async () => {
+	await dom.close();
+	for (const [key, descriptor] of originals) {
+		if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+		else delete (globalThis as Record<string, unknown>)[key];
+	}
+});
+beforeEach(() => { dom.document.body.innerHTML = ""; });
+afterEach(async () => {
+	if (root) await act(async () => { root?.unmount(); });
+	root = null;
+	EditorCore.reset();
+});
+
+const [X, Y] = ["transform.positionX", "transform.positionY"];
+const wiggle = (seed: number, amount = 10): PropertyRule => ({ kind: "wiggle", amount, perSecond: 2, seed });
+const text = (id: string, rule?: PropertyRule, extra: object = {}) => ({
+	id, type: "text", name: id, startTime: 0, duration: 4 * TICKS_PER_SECOND, trimStart: 0, trimEnd: 0, params: { content: id }, effects: [],
+	...(rule && { animations: setRule({ animations: undefined, propertyPath: Y, rule }) }), ...extra,
+}) as unknown as TimelineElement;
+
+async function show(clips: TimelineElement[]) {
+	if (root) await act(async () => { root?.unmount(); });
+	EditorCore.reset();
+	const editor = EditorCore.getInstance();
+	editor.save.stop();
+	const scenes = [{
+		id: "main", name: "main", isMain: true, bookmarks: [], createdAt: new Date(0), updatedAt: new Date(0),
+		tracks: { main: { id: "t-main", name: "Main", type: "video", muted: false, hidden: false, elements: [] }, overlay: clips.map((clip) => ({ id: `t-${clip.id}`, name: clip.id, type: "text", hidden: false, elements: [clip] })), audio: [] },
+	}] as never;
+	editor.project.setActiveProject({ project: { metadata: { id: "p", name: "p", createdAt: new Date(0), updatedAt: new Date(0) }, scenes, currentSceneId: "main", settings: { fps: { numerator: 30, denominator: 1 }, canvasSize: { width: 1920, height: 1080 } } } as never });
+	editor.scenes.setScenes({ scenes, activeSceneId: "main" });
+	const refs = clips.map(({ id }) => ({ trackId: `t-${id}`, elementId: id }));
+	function Panel() {
+		useEditor((e) => e.scenes.getActiveSceneOrNull());
+		return <MultiRulesSection refs={refs} />;
+	}
+	const { createRoot } = await import("react-dom/client");
+	root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as never);
+	await act(async () => { root?.render(<LocaleProvider initialLocale="en"><Panel /></LocaleProvider>); });
+	return editor;
+}
+const section = () => dom.document.querySelector("[data-multi-rules]") as unknown as HTMLElement | null;
+const rules = (path: string) => EditorCore.getInstance().scenes.getActiveScene().tracks.overlay.map(({ elements: [{ animations }] }) => getRule({ animations, propertyPath: path }));
+const type = (label: string, value: string) => act(async () => {
+	const input = section()!.querySelector(`input[aria-label="${label}"]`) as HTMLInputElement;
+	input.focus();
+	Object.getOwnPropertyDescriptor(dom.HTMLInputElement.prototype, "value")!.set!.call(input, value);
+	input.dispatchEvent(new dom.Event("input", { bubbles: true }) as never);
+	input.blur();
+});
+const undo = () => act(async () => { EditorCore.getInstance().command.undo(); });
+
+test("several clips take a setting together, each change one Undo step, and a locked one is left out", async () => {
+	const editor = await show([text("a", wiggle(1)), text("b", wiggle(2, 30)), text("c", wiggle(3), { locked: true })]);
+	expect(section()?.getAttribute("aria-label")).toBe("Moves by itself, 2 clips");
+	expect(section()?.getAttribute("data-multi-rules")).toBe("wiggle");
+	expect(section()?.textContent).toContain("Locked clips left out: 1");
+	// They go differently far, and equally often.
+	const label = (name: string) => [...section()!.querySelectorAll("label, span")].find((own) => own.textContent === name)?.parentElement?.parentElement?.textContent;
+	expect(label("How far")).toContain("Mixed");
+	expect(label("Times per second")).not.toContain("Mixed");
+	await type("How far", "18");
+	expect(rules(Y)).toEqual([wiggle(1, 18), wiggle(2, 18), wiggle(3)]);
+	expect(section()?.textContent).not.toContain("Mixed");
+	const sideways = section()!.querySelector("[role=switch]") as HTMLElement;
+	expect(sideways.getAttribute("aria-label")).toBe("Same for Position X");
+	await act(async () => { sideways.click(); });
+	expect(rules(X)).toEqual([expect.objectContaining({ amount: 18 }), expect.objectContaining({ amount: 18 }), undefined]);
+	const another = [...section()!.querySelectorAll("button")].find((button) => button.textContent === "Another movement") as HTMLElement;
+	await act(async () => { another.click(); });
+	expect(rules(Y)).not.toEqual([wiggle(1, 18), wiggle(2, 18), wiggle(3)]);
+	await undo();
+	expect(rules(Y)).toEqual([wiggle(1, 18), wiggle(2, 18), wiggle(3)]);
+	await undo();
+	expect(rules(X)).toEqual([undefined, undefined, undefined]);
+	await undo();
+	expect(rules(Y)).toEqual([wiggle(1), wiggle(2, 30), wiggle(3)]);
+	expect(editor.command.canUndo()).toBe(false);
+});
+
+test("clips that differ read Mixed and have no settings, and a loop says how many have no movement", async () => {
+	await show([text("a", wiggle(1)), text("b")]);
+	expect(section()?.getAttribute("data-multi-rules")).toBe("mixed");
+	expect(section()?.querySelector("[aria-label=Movement]")?.textContent).toContain("Mixed");
+	expect(section()?.querySelectorAll("input")).toHaveLength(0);
+	const keys = [0, 1].map((time) => ({ id: `${time}`, time: time * TICKS_PER_SECOND, value: time * 50, segmentToNext: "linear", tangentMode: "flat" }));
+	await show([text("a", undefined, { animations: { [Y]: { keys, rule: { kind: "loop", mode: "repeat" } } } }), text("b")]);
+	expect(section()?.textContent).toContain("Left out: 1. They need two keyframes first.");
+	const back = [...section()!.querySelectorAll("button")].find((button) => button.textContent === "Back and forth") as HTMLElement;
+	await act(async () => { back.click(); });
+	expect(rules(Y)).toEqual([{ kind: "loop", mode: "mirror" }, undefined]);
+});
+
+test("one clip that is not locked has its own panel, and clips with nothing in common have none", async () => {
+	await show([text("a", wiggle(1)), text("b", undefined, { locked: true })]);
+	expect(section()).toBeNull();
+	await show([text("a"), { ...text("b"), type: "audio" } as TimelineElement]);
+	expect(section()).toBeNull();
+});
