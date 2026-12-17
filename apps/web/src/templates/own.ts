@@ -43,4 +43,6 @@ export const saveOwn = (file: unknown, replace = false) => changed(ask<TemplateH
 export const renameOwn = (id: string, name: string) => changed(ask<TemplateHead>("", { method: "PATCH", body: { id, name } }));
 /** Deletes it; what it gives back brings it back through `saveOwn`. */
 export const deleteOwn = (id: string) => changed(ask<{ file: TemplateFile }>(`?id=${encodeURIComponent(id)}`, { method: "DELETE" }));
+/** The address of its file, whole, to keep or pass on. */
+export const ownFileUrl = (id: string) => `${PATH}?id=${encodeURIComponent(id)}&download`;
 export const ownStrip = ({ id, strip }: TemplateHead) => (strip ? `${PATH}?id=${encodeURIComponent(id)}&strip=${strip}` : undefined);

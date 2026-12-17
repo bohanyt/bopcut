@@ -19,6 +19,8 @@ export type TemplateHead = {
 	fields: { id: string; name: string; kind: TemplateFieldKind; fits?: number }[];
 	fonts: string[];
 	space?: "3d";
+	/** How many pictures its file holds. */
+	pictures?: number;
 	/** Which version of it this is: a copy on a timeline has the one it was made from. */
 	hash: string;
 	/** It has pictures of it playing; the number changes with them. */

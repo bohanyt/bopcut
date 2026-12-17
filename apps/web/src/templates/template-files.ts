@@ -37,10 +37,10 @@ async function readFile(id: string, workspace?: string): Promise<OwnTemplate & {
 }
 
 function headOf({ file, hash }: OwnTemplate, changed: number): TemplateHead {
-	const { id, name, group, about, frame, duration, fonts, space, tracks, strip } = file;
+	const { id, name, group, about, frame, duration, fonts, space, tracks, pictures, strip } = file;
 	const times = { in: mediaTimeFromSeconds({ seconds: file.in }), out: mediaTimeFromSeconds({ seconds: file.out }) };
 	return {
-		id, name, group, ...(about && { about }), frame, duration, in: file.in, out: file.out, fonts, ...(space && { space }), hash,
+		id, name, group, ...(about && { about }), frame, duration, in: file.in, out: file.out, fonts, ...(space && { space }), ...(pictures && { pictures: Object.keys(pictures).length }), hash,
 		fields: readTemplateFields({ template: { name, frame, ...times, fields: file.fields }, tracks }).map(({ field, kind }) => ({ id: field.id, name: field.name, kind, ...(field.fits && { fits: field.fits }) })),
 		...(strip && { strip: Math.round(changed) }),
 	};

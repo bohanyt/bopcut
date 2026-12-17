@@ -1,17 +1,19 @@
 "use client";
 
-import { Delete02Icon, Edit03Icon, MoreHorizontalIcon } from "@hugeicons/core-free-icons";
+import { Delete02Icon, Download01Icon, Edit03Icon, MoreHorizontalIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { useI18n } from "@/i18n/provider";
 import type { createTranslator } from "@/i18n/translate";
-import { TEMPLATE_LIMITS } from "../file";
-import { deleteOwn, ownStrip, renameOwn, saveOwn } from "../own";
+import { downloadUrl } from "@/utils/browser";
+import { TEMPLATE_EXTENSION, TEMPLATE_LIMITS } from "../file";
+import { deleteOwn, ownFileUrl, ownStrip, renameOwn, saveOwn } from "../own";
 import type { TemplateHead } from "../own-types";
 import { STRIP_BACKGROUND } from "../strip-look";
 import { type Playing, StripPicture } from "./strip-picture";
@@ -43,10 +45,12 @@ export async function deleteTemplate(head: TemplateHead, t: ReturnType<typeof cr
 	}
 }
 
-/** Rename and Delete, on the picture's corner: shown on hover and focus, always on touch. */
+/** Download, Rename and Delete, on the picture's corner: shown on hover and focus, always on touch. */
 export function OwnTemplateMenu({ head }: { head: TemplateHead }) {
 	const { t } = useI18n();
 	const [name, setName] = useState<string | null>(null);
+	const [sharing, setSharing] = useState(false);
+	const download = () => downloadUrl({ url: ownFileUrl(head.id), filename: `${head.id}${TEMPLATE_EXTENSION}` });
 	const rename = async (event: FormEvent) => {
 		event.preventDefault();
 		const wanted = name?.trim();
@@ -74,9 +78,11 @@ export function OwnTemplateMenu({ head }: { head: TemplateHead }) {
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="end">
 					<DropdownMenuItem icon={<HugeiconsIcon icon={Edit03Icon} />} onSelect={() => setName(head.name)}>{t("common.rename")}</DropdownMenuItem>
+					<DropdownMenuItem icon={<HugeiconsIcon icon={Download01Icon} />} onSelect={() => (head.pictures ? setSharing(true) : download())}>{t("template.download")}</DropdownMenuItem>
 					<DropdownMenuItem variant="destructive" icon={<HugeiconsIcon icon={Delete02Icon} />} onSelect={() => void deleteTemplate(head, t)}>{t("common.delete")}</DropdownMenuItem>
 				</DropdownMenuContent>
 			</DropdownMenu>
+			{sharing && <PicturesDialog onClose={() => setSharing(false)} onDownload={download} />}
 			{name !== null && (
 				<Dialog open onOpenChange={(open) => { if (!open) setName(null); }}>
 					<DialogContent className="sm:max-w-sm">
@@ -94,5 +100,31 @@ export function OwnTemplateMenu({ head }: { head: TemplateHead }) {
 				</Dialog>
 			)}
 		</>
+	);
+}
+
+/** Before a file with pictures leaves this computer: whether they may. */
+export function PicturesDialog({ onClose, onDownload }: { onClose: () => void; onDownload: () => void }) {
+	const { t } = useI18n();
+	const [ok, setOk] = useState(false);
+	return (
+		<Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+			<DialogContent className="sm:max-w-sm" data-template-pictures>
+				<DialogHeader>
+					<DialogTitle>{t("template.download")}</DialogTitle>
+					<DialogDescription>{t("template.picturesInside")}</DialogDescription>
+				</DialogHeader>
+				<DialogBody>
+					<label className="flex items-center gap-2 text-sm">
+						<Checkbox checked={ok} onCheckedChange={(checked) => setOk(checked === true)} />
+						{t("template.picturesOk")}
+					</label>
+				</DialogBody>
+				<DialogFooter>
+					<Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
+					<Button disabled={!ok} onClick={() => { onDownload(); onClose(); }}>{t("template.download")}</Button>
+				</DialogFooter>
+			</DialogContent>
+		</Dialog>
 	);
 }

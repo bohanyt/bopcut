@@ -1,6 +1,6 @@
 import { isForeignOrigin, refusedResponse } from "@/agent/origin";
 import { readJsonLimited, TOO_LARGE, tooLargeResponse } from "@/agent/request-body";
-import { TEMPLATE_LIMITS } from "@/templates/file";
+import { TEMPLATE_EXTENSION, TEMPLATE_LIMITS } from "@/templates/file";
 import { deleteOwnTemplate, listOwnTemplates, readOwnTemplate, renameOwnTemplate, saveOwnTemplate } from "@/templates/template-files";
 
 const answer = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
@@ -18,7 +18,7 @@ function refusedChange(request: Request, json = true): Response | null {
 
 /**
  * The person's own templates, without their content. `?id=` gives one whole, without its pictures; with `&strip=`
- * as well only those, as a WebP.
+ * as well only those, as a WebP, and with `&download` the file as it is, to pass on.
  */
 // Left out of the proxy with the other agent routes (proxy.ts): each handler makes its check first.
 export async function GET(request: Request) {
@@ -30,6 +30,12 @@ export async function GET(request: Request) {
 	try {
 		const found = await readOwnTemplate(id);
 		if (!found) return none();
+		if (searchParams.has("download")) {
+			return new Response(JSON.stringify(found.file), { headers: {
+				"Content-Type": "application/json", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+				"Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(`${id}${TEMPLATE_EXTENSION}`)}`,
+			} });
+		}
 		const { strip, ...file } = found.file;
 		if (!searchParams.has("strip")) return answer({ file, hash: found.hash });
 		if (!strip) return none();

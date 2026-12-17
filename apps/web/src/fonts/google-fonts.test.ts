@@ -1,5 +1,6 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
-import { clearFontAtlasCache, forgetLoadedFonts, loadFontAtlas } from "./google-fonts";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import * as customFonts from "./custom-fonts";
+import { clearFontAtlasCache, forgetLoadedFonts, loadFontAtlas, unavailableFonts } from "./google-fonts";
 
 const originals = {
 	fetch: Object.getOwnPropertyDescriptor(globalThis, "fetch"),
@@ -57,4 +58,17 @@ test.each(["status", "network"] as const)("a font atlas request that failed (%s)
 	respond = atlas;
 	expect(await loadFontAtlas()).not.toBeNull();
 	expect(requests).toBe(2);
+});
+
+test("a font text cannot be drawn in is one that neither the computer, bopcut nor the workspace has", async () => {
+	const own = spyOn(customFonts, "loadCustomFontList").mockResolvedValue([{ family: "House Sans" } as never]);
+	respond = atlas;
+	expect(await unavailableFonts(["Arial", "arial"])).toEqual([]);
+	expect(requests).toBe(0);
+	expect(await unavailableFonts(["Arial", "roboto", "House Sans", "Nowhere Serif"])).toEqual(["Nowhere Serif"]);
+	// Without the list nothing is known of any.
+	clearFontAtlasCache();
+	respond = () => new Response(null, { status: 500 });
+	expect(await unavailableFonts(["Nowhere Serif"])).toEqual([]);
+	own.mockRestore();
 });

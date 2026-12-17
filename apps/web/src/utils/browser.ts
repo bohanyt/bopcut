@@ -6,13 +6,18 @@ export function downloadBlob({
 	filename: string;
 }): void {
 	const url = URL.createObjectURL(blob);
+	downloadUrl({ url, filename });
+	URL.revokeObjectURL(url);
+}
+
+/** Saves what the editor's server has at this address as a file. */
+export function downloadUrl({ url, filename }: { url: string; filename: string }): void {
 	const anchor = document.createElement("a");
 	anchor.href = url;
 	anchor.download = filename;
 	document.body.appendChild(anchor);
 	anchor.click();
 	document.body.removeChild(anchor);
-	URL.revokeObjectURL(url);
 }
 
 export function findScrollParent({
