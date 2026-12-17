@@ -30,5 +30,7 @@ export type TemplateDefinition = {
 		/** `element`: the `agent_id` of a clip in the content. */
 		set: TemplateTarget[];
 	}[];
+	/** What the other fields start with, when that is not what the content has: a part that is off in this frame. */
+	start?: (frame: Frame) => Record<string, unknown>;
 	content: (frame: Frame, text: Record<string, string>) => AgentCompoundContent;
 };

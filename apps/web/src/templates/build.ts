@@ -56,7 +56,7 @@ export function buildTemplate({ definition, frame, locale, values = {}, duration
 			})),
 		},
 	};
-	const filled = fillTemplate(whole, values);
+	const filled = fillTemplate(whole, { ...definition.start?.(frame), ...values });
 	const length = (duration === undefined ? calculateTotalDuration({ tracks }) : seconds(duration)) as MediaTime;
 	const { agentId: _none, ...element } = built as CompoundElement & { agentId?: string };
 	return { scene: stretchTemplate(filled, length), element: { ...element, duration: length, ...wholeTemplatePatch(length) } };

@@ -130,15 +130,20 @@ test("a mask locked to the frame stays around the same part, and soft edges keep
 
 test("a group stays at the edge it is near, in the frame and in one piece", () => {
 	for (const [from, to] of [[WIDE, TALL], [TALL, WIDE]] as const) {
-		for (const id of ["margin-name", "ticket-follow", "slab-title"]) {
-			const { scene } = buildTemplate({ definition: BUILT_IN_TEMPLATES.find((candidate) => candidate.id === id)!, frame: from, locale: "en" });
+		for (const definition of BUILT_IN_TEMPLATES) {
+			const { id } = definition;
+			const { scene } = buildTemplate({ definition, frame: from, locale: "en" });
 			const fitted = fitToFrame(scene, to);
-			for (const { name } of clipList(scene.tracks)) {
-				const now = box(fitted, name);
+			for (const element of clipList(scene.tracks)) {
+				if ("hidden" in element && element.hidden) continue;
+				const { name } = element, now = box(fitted, name);
 				expect([id, to, name, Math.min(now.left, now.right, now.top, now.bottom) > -1]).toEqual([id, to, name, true]);
 			}
 		}
 	}
+	// Two shapes side by side, each narrower than the frame and together wider: they get smaller as one.
+	const ticket = fitToFrame(buildTemplate({ definition: BUILT_IN_TEMPLATES.find(({ id }) => id === "ticket-chapter")!, frame: WIDE, locale: "en" }).scene, TALL);
+	expect([box(ticket, "stub").width, box(ticket, "body").left - box(ticket, "stub").left - box(ticket, "stub").width, box(ticket, "body").width].map((size) => Math.round((size / (0.94 * 1080)) * 111))).toEqual([30, 1, 80]);
 	const { scene } = buildTemplate({ definition: BUILT_IN_TEMPLATES[0], frame: WIDE, locale: "en" });
 	const [was, now] = [box(scene, "title"), box(fitToFrame(scene, TALL), "title")];
 	expect([now.left - was.left, now.bottom - was.bottom].map(Math.round)).toEqual([0, 0]);

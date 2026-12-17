@@ -302,7 +302,7 @@ describe("split layouts and compound clips on the server (#799)", () => {
 		expect(placed.template).toMatchObject({ name: "My host", from: { hash: expect.stringMatching(/^[0-9a-f]{16}$/) } });
 		expect(JSON.stringify(placed.tracks)).toContain("Budi Santoso");
 		const refused = await submit([{ ...op, template: "broken" }, { ...op, template: "gone" }]) as { ok: boolean; results: { error: string }[] };
-		expect([refused.ok, refused.results.map(({ error }) => error.split(":")[0])]).toEqual([false, ["template broken cannot be used", 'no template "gone"; there are margin-name, ticket-follow, slab-title and the person\'s own (list_templates)']]);
+		expect([refused.ok, refused.results.map(({ error }) => error.split(/[:;]/)[0])]).toEqual([false, ["template broken cannot be used", 'no template "gone"']]);
 	});
 });
 

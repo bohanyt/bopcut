@@ -145,13 +145,12 @@ function fitOf(scene: TScene, from: Frame, to: Frame): Fit {
 	const parts = scene.space === "3d" ? [] : clipList(scene.tracks).filter((element) => element.type !== "effect" && !isSceneClip(element)).map((element) => partOf(element, from));
 	const byId = new Map(parts.map((part) => [part.element.id, part]));
 	const groups = { x: groupsOf(parts, "x", from), y: groupsOf(parts, "y", from) };
-	for (const { element, full, x, y } of parts) {
-		// Shapes and pictures have to fit as they are; a text is wrapped.
-		if (element.type === "text") continue;
-		for (const [axis, span] of [["x", x], ["y", y]] as const) {
-			if (full[axis]) continue;
-			const [old, now] = sides[axis];
-			const taken = Math.min(old / 2, span.to) - Math.max(-old / 2, span.from);
+	// Shapes and pictures have to fit as they are, those that touch together; a text is wrapped.
+	const shapes = parts.filter(({ element }) => element.type !== "text");
+	for (const axis of ["x", "y"] as const) {
+		const [old, now] = sides[axis];
+		for (const span of groupsOf(shapes, axis, from).values()) {
+			const taken = span.to - span.from;
 			if (taken > 0) scale = Math.min(scale, (Math.max(MOST, taken / old) * now) / taken);
 		}
 	}

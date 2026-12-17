@@ -125,7 +125,7 @@ test("the panel has every design with its name and picture; search finds one by 
 	expect(all("[data-template-card] img").map((image) => image.getAttribute("src"))).toEqual(BUILT_IN_TEMPLATES.map(({ id }) => `/templates/${id}-wide.webp`));
 	expect(all("[data-template-card] button").map((button) => button.getAttribute("aria-label"))).toEqual(BUILT_IN_TEMPLATES.map(({ name }) => `Add ${name.en} at the playhead`));
 	const found = (query: string) => BUILT_IN_TEMPLATES.filter((definition) => matchesTemplate(definition, query)).map(({ id }) => id);
-	expect([found("subscribe"), found("berlangganan"), found("NAME peran"), found("nothing like it")]).toEqual([["ticket-follow"], ["ticket-follow"], ["margin-name"], []]);
+	expect([found("subscribe"), found("berlangganan"), found("NAME peran"), found("nothing like it")]).toEqual([["ticket-follow"], ["ticket-follow"], ["margin-name", "ticket-name", "slab-name"], []]);
 	const titles = all("[role='radio']").find((button) => button.textContent === "Titles")!;
 	await fire(titles, "click");
 	expect(cards()).toEqual(BUILT_IN_TEMPLATES.filter(({ group }) => group === "titles").map(({ id }) => id));

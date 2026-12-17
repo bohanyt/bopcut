@@ -69,7 +69,7 @@ describe("the template op", () => {
 	});
 
 	test.each([
-		[{ template: "lower-third" }, 'no template "lower-third"; there are margin-name, ticket-follow, slab-title'],
+		[{ template: "lower-third" }, 'no template "lower-third"; there are margin-name, margin-place, '],
 		[{ fields: { name: "Budi" } }, 'no field "name" (it has title, subtitle, accent, paper)'],
 		[{ fields: { accent: "reddish" } }, 'field "accent" cannot be "reddish"'],
 		[{ fields: "Budi" }, "fields is an object of values by field id"],
@@ -198,7 +198,7 @@ test("the list says in few tokens what each design is for and what fits", () => 
 	});
 	// About 4 characters per token: 80 tokens each.
 	for (const template of templates) expect(JSON.stringify(template).length).toBeLessThan(330);
-	expect(listTemplates("titles").templates.map(({ id }) => id)).toEqual(["slab-title"]);
+	expect(listTemplates("titles").templates.map(({ id }) => id)).toEqual(["margin-title", "ticket-chapter", "slab-title"]);
 	expect(() => listTemplates("intros")).toThrow("group is one of names, titles, cards");
 });
 
@@ -234,7 +234,7 @@ describe("a template of the person's own", () => {
 
 	test.each([
 		[{ template: "broken" }, "template broken cannot be used: larger than 8 MB"],
-		[{ template: "gone" }, "slab-title and the person's own (list_templates)"],
+		[{ template: "gone" }, "slab-end and the person's own (list_templates)"],
 		[{ fields: { accent: "#ffffff" } }, 'no field "accent" (it has title, subtitle)'],
 		[{ fields: undefined, title: "Budi" }, 'unknown field title (what is filled in goes in fields: {"title": …})'],
 	])("refuses %j", (wrong, why) => {
@@ -263,7 +263,7 @@ describe("a template of the person's own", () => {
 			templates: [{ id: "my-host", own: true, name: "My host", group: "names", about: "Each guest", len: 5, min: 1.3, fields: { title: "text 20: Who" } }],
 			problems: given.problems,
 		} as never);
-		expect([ids()[0], ids("names"), ids("titles")]).toEqual(["my-host", ["my-host", "margin-name"], ["slab-title"]]);
+		expect([ids()[0], ids("names"), ids("titles")]).toEqual(["my-host", ["my-host", "margin-name", "margin-place", "ticket-name", "slab-name"], ["margin-title", "ticket-chapter", "slab-title"]]);
 		expect(listTemplates("names", given)).not.toHaveProperty("problems");
 		expect(listTemplates()).not.toHaveProperty("problems");
 	});
