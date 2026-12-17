@@ -1,6 +1,7 @@
 import { createCanvas } from "@napi-rs/canvas";
 import { readOpacityFromParams, buildTransformFromParams } from "@/rendering";
 import { getElementBounds } from "@/preview/element-bounds";
+import { readPictureBox } from "@/media/picture-box";
 import { peakShakeIntensity, readShakeSettings } from "@/rendering/shake";
 import { clipSpeed } from "@/retime/curve";
 import type { TimelineElement, TScene } from "@/timeline";
@@ -35,7 +36,7 @@ export function reviewOpacity(item: Instance, at: number, height: number) {
 /** Source rectangle visible through the canvas for a static axis-aligned placement. */
 export function reviewSourceCrop(item: Instance, canvas: Canvas, media: ReviewMedia) {
 	const { element, chain } = item;
-	if ((element.type !== "video" && element.type !== "image") || !media.width || !media.height) return null;
+	if ((element.type !== "video" && element.type !== "image") || !media.width || !media.height || readPictureBox(element.params)) return null;
 	const transform = buildTransformFromParams({ params: element.params });
 	if (!transform.scaleX || !transform.scaleY || transform.rotate) return null;
 	// A compound is rasterized to its parent canvas before its own transform is applied.

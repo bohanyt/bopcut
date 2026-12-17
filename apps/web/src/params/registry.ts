@@ -16,6 +16,7 @@ import { textStyleParams } from "@/text/style";
 import { VOLUME_DB_MAX, VOLUME_DB_MIN } from "@/timeline/audio-constants";
 import { parsePartKey, partParamDefinition } from "@/model3d/parts";
 import { place3dParamDefinition } from "@/space3d/place";
+import { boxParamDefinition } from "@/media/picture-box";
 import { NOT_FOR_TEXT, TEXT_3D, TEXT_3D_LABELS, TEXT_3D_LIGHT, TEXT_3D_OWN_PARAMS } from "@/text3d/params";
 import { eqParamDefinition } from "@/media/audio-eq";
 import { compParamDefinition } from "@/media/audio-compressor";
@@ -755,6 +756,10 @@ export function getElementParam({
 	if (VISUAL_TYPES.has(element.type)) {
 		const place = place3dParamDefinition(key);
 		if (place) return place;
+	}
+	if (element.type === "image") {
+		const box = boxParamDefinition(key);
+		if (box) return box;
 	}
 	if (element.type === "text" && !element.caption) {
 		const solid = TEXT_3D_BY_KEY.get(key);

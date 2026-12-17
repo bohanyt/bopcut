@@ -18,12 +18,13 @@ const fileOf = (id: string, workspace?: string) => path.join(templatesDirectory(
 type Entry = { head: TemplateHead } | { problem: string };
 
 /**
- * Which version of a template this is. Its name, group and pictures do not count, and it is taken from the file as
+ * Which version of a template this is. Its name, group and the pictures of it playing do not count, and it is taken from the file as
  * it is written: bringing an older one up to date does not make it a newer version.
  */
 function hashOf(raw: unknown): string {
-	const { frame, duration, in: start, out, fields, space, tracks, clip } = raw as Record<string, unknown>;
-	return createHash("sha256").update(JSON.stringify([frame, duration, start, out, fields, space, tracks, clip])).digest("hex").slice(0, 16);
+	const { frame, duration, in: start, out, fields, space, tracks, clip, pictures } = raw as Record<string, unknown>;
+	// One without pictures has the version it had before a template could hold them.
+	return createHash("sha256").update(JSON.stringify([frame, duration, start, out, fields, space, tracks, clip, ...(pictures ? [pictures] : [])])).digest("hex").slice(0, 16);
 }
 
 async function readFile(id: string, workspace?: string): Promise<OwnTemplate & { raw: Record<string, unknown> }> {

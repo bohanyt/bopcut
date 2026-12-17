@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { createCanvas } from "@napi-rs/canvas";
 import { DELETE, GET, PATCH, POST } from "@/app/api/agent/templates/route";
 import { calculateTotalDuration } from "@/timeline";
 import type { CompoundElement } from "@/timeline";
@@ -12,6 +14,7 @@ import { readTemplateFields } from "./fields";
 import { checkTemplateFile, type TemplateFile } from "./file";
 import { buildOwnTemplate } from "./build-own";
 import type { TemplateHead } from "./own-types";
+import { toPictureData } from "./picture-data";
 import { fieldChoices, toTemplateFile } from "./save";
 import { clipList } from "./tracks";
 
@@ -82,6 +85,27 @@ test("replaced it keeps its id, and only other content makes it a newer version"
 	expect((await PATCH(send("PATCH", { id: "gone", name: "X" }))).status).toBe(404);
 	expect((await PATCH(send("PATCH", { id, name: "" }))).status).toBe(400);
 	expect((await list()).templates[0].name).toBe("Opener");
+});
+
+test("its pictures are part of its version, and one without any keeps the version it had before there were any", async () => {
+	const { id, hash } = await save(fresh("Opener"));
+	const { frame, duration, in: start, out, fields, space, tracks, clip } = JSON.parse(await fs.readFile(path.join(folder, "templates", `${id}.bopcut-template.json`), "utf8"));
+	expect(hash).toBe(createHash("sha256").update(JSON.stringify([frame, duration, start, out, fields, space, tracks, clip])).digest("hex").slice(0, 16));
+	const withLogo = (color: string) => {
+		const canvas = createCanvas(8, 4);
+		canvas.getContext("2d").fillStyle = color;
+		canvas.getContext("2d").fillRect(0, 0, 8, 4);
+		const { tracks: layers, ...file } = fileOf("Logo");
+		const logo = { id: "logo", type: "image", name: "logo", mediaId: "a", startTime: 0, duration: t(5), trimStart: 0, trimEnd: 0, params: { "box.shape": 2 } };
+		return {
+			...file, id: undefined, tracks: { ...layers, overlay: [...layers.overlay, { id: "logos", name: "", type: "video", hidden: false, muted: false, elements: [logo] }] },
+			pictures: { a: { type: "image/png", data: toPictureData(new Uint8Array(canvas.toBuffer("image/png"))) } },
+		};
+	};
+	const [red, blue] = [await save(withLogo("#ff0000")), await save(withLogo("#0000ff"))];
+	expect(red.hash === blue.hash).toBe(false);
+	// The list says it has them without sending them.
+	expect(JSON.stringify(await list())).not.toContain(withLogo("#ff0000").pictures.a.data);
 });
 
 test("a deleted one comes back as it was, under its own id", async () => {

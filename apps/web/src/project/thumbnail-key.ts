@@ -1,6 +1,7 @@
 import type { MediaAsset } from "@/media/types";
 import { tracksShownBy } from "@/multicam/angles";
 import { scenesToStored } from "@/sync/stored-scenes";
+import { isEmptyPicture } from "@/timeline/element-media";
 import type { SceneTracks, TScene, TimelineElement } from "@/timeline/types";
 import { getVisualTracksBottomToTop } from "@/timeline/visual-tracks";
 import type { TProjectSettings } from "./types";
@@ -42,7 +43,7 @@ export function firstFrameElements(scenes: readonly TScene[], activeSceneId: str
 	const visit = (tracks: SceneTracks, time: number, stack: readonly string[]) => {
 		for (const track of getVisualTracksBottomToTop(tracks)) {
 			for (const element of track.elements) {
-				if (("hidden" in element && element.hidden) || element.startTime > time || element.startTime + element.duration <= time) continue;
+				if (("hidden" in element && element.hidden) || isEmptyPicture(element) || element.startTime > time || element.startTime + element.duration <= time) continue;
 				if (element.type !== "compound") {
 					shown.push(element);
 					continue;

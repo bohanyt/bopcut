@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Canvas, createCanvas, GlobalFonts } from "@napi-rs/canvas";
 import { EditorCore } from "@/core";
 import { resolveAnimationPathValueAtTime } from "@/animation";
@@ -7,7 +7,7 @@ import type { AgentElement } from "@/agent/elements";
 import { attachAgentClips } from "@/agent/attach";
 import type { ParamValues } from "@/params";
 import { getElementBounds, type ElementBounds } from "@/preview/element-bounds";
-import { resetTextMeasurementContext } from "@/text/measure-element";
+import { getTextMeasurementContext, resetTextMeasurementContext } from "@/text/measure-element";
 import type { TextElement, TimelineElement, TScene } from "@/timeline";
 import { buildTemplate } from "./build";
 import { BUILT_IN_TEMPLATES } from "./built-in";
@@ -18,10 +18,21 @@ import { clipList } from "./tracks";
 const installed = new Set(GlobalFonts.families.map(({ family }) => family));
 const FONT = ["Arial", "Liberation Sans", "DejaVu Sans"].find((family) => installed.has(family)) ?? GlobalFonts.families[0]?.family ?? "sans-serif";
 const previous = Object.getOwnPropertyDescriptor(globalThis, "OffscreenCanvas");
-beforeAll(() => {
-	Object.defineProperty(globalThis, "OffscreenCanvas", { configurable: true, writable: true, value: Canvas });
+const measureWith = (canvas: unknown) => {
+	Object.defineProperty(globalThis, "OffscreenCanvas", { configurable: true, writable: true, value: canvas });
 	resetTextMeasurementContext();
-});
+};
+/** A canvas whose letters are all as wide, in every font: the fonts of the designs are not on this computer, and what stands in for them differs. */
+function EvenLetters(width: number, height: number) {
+	const canvas = createCanvas(width, height), context = canvas.getContext("2d");
+	context.measureText = ((text: string) => {
+		const size = Number(/([\d.]+)px/.exec(context.font)?.[1] ?? 10), wide = [...text].length * (size * 0.45 + (Number.parseFloat(context.letterSpacing) || 0));
+		return { width: wide, actualBoundingBoxLeft: 0, actualBoundingBoxRight: wide, actualBoundingBoxAscent: size * 0.75, actualBoundingBoxDescent: size * 0.2, fontBoundingBoxAscent: size * 0.9, fontBoundingBoxDescent: size * 0.25 };
+	}) as never;
+	canvas.getContext = (() => context) as never;
+	return canvas;
+}
+beforeEach(() => measureWith(Canvas));
 afterAll(() => {
 	if (previous) Object.defineProperty(globalThis, "OffscreenCanvas", previous);
 	else Reflect.deleteProperty(globalThis, "OffscreenCanvas");
@@ -43,7 +54,7 @@ function made(elements: Partial<AgentElement>[], frame: Frame = WIDE): TScene {
 const clip = (scene: TScene, name: string | number) => (typeof name === "number" ? clipList(scene.tracks)[name] : clipList(scene.tracks).find((element) => element.name === name)!);
 const boundsOf = (scene: TScene, name: string | number, at = 0.5): ElementBounds => {
 	const element = clip(scene, name);
-	return getElementBounds({ element, canvasSize: scene.template!.frame, localTime: element.duration * at, textContext: createCanvas(1, 1).getContext("2d") as never, tracks: scene.tracks })!;
+	return getElementBounds({ element, canvasSize: scene.template!.frame, localTime: element.duration * at, textContext: getTextMeasurementContext(), tracks: scene.tracks })!;
 };
 const box = (scene: TScene, name: string | number) => {
 	const { cx, cy, width, height } = boundsOf(scene, name);
@@ -129,6 +140,7 @@ test("a mask locked to the frame stays around the same part, and soft edges keep
 });
 
 test("a group stays at the edge it is near, in the frame and in one piece", () => {
+	measureWith(EvenLetters);
 	for (const [from, to] of [[WIDE, TALL], [TALL, WIDE]] as const) {
 		for (const definition of BUILT_IN_TEMPLATES) {
 			const { id } = definition;

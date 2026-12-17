@@ -131,7 +131,7 @@ export class MediaManager {
 	 * Imports saved to storage but not published to `assets` yet (agent drafts before they commit).
 	 * Nothing can use them, so discarding them can never break a clip or a history entry.
 	 */
-	private staged = new Map<string, { projectId: string; asset: MediaAsset | null }>();
+	private staged = new Map<string, { projectId: string; asset: MediaAsset | null; namesProject?: boolean }>();
 	private pendingPublications = new Map<string, { binChanged: boolean }>();
 	private binWrites = new Map<string, Map<string, BinWrite>>();
 	private loadingBinChanges: { projectId: string; changes: Map<string, MediaAsset | null> } | null = null;
@@ -381,7 +381,7 @@ export class MediaManager {
 		}
 	}
 
-	private async readAndSave({ session, file, processed: reading, name, words, credit, ratchetFps = true, stagedIds, importedFrom, reuseConversion = false, onFailure, quiet, onUpload }: {
+	private async readAndSave({ session, file, processed: reading, name, words, credit, ratchetFps = true, stagedIds, importedFrom, reuseConversion = false, namesProject, onFailure, quiet, onUpload }: {
 		session: MediaImportSession;
 		file: File;
 		/** `file` already being read (see importFiles). */
@@ -400,6 +400,8 @@ export class MediaManager {
 		 * that was in Media before as reused: one that takes the answer for new would remove it on Undo.
 		 */
 		reuseConversion?: boolean;
+		/** See addMediaAsset. */
+		namesProject?: boolean;
 		/** Why `file` was not imported (see processMediaFile); only when it is read here, not with `processed`. */
 		onFailure?: (reason: string, video?: UndecodableVideoDetails) => void;
 		/** No error toast for a failure read here: the caller sums its batch up (see processMediaFile). */
@@ -428,8 +430,8 @@ export class MediaManager {
 		// Read like a stored one, so its page is a web link and its texts are not too long.
 		const kept = readMediaCredit(credit);
 		const asset = { ...processed, name: name ?? processed.name, words, ...(importedFrom && { importedFrom }), ...(kept && { credit: kept }) };
-		if (!stagedIds) return this.addMediaAsset({ projectId, asset, ratchetFps, session, onUpload });
-		const saved = await this.stageMediaAsset({ projectId, asset, onId: (id) => stagedIds.push(id) });
+		if (!stagedIds) return this.addMediaAsset({ projectId, asset, ratchetFps, namesProject, session, onUpload });
+		const saved = await this.stageMediaAsset({ projectId, asset, namesProject, onId: (id) => stagedIds.push(id) });
 		return this.isCurrentImport(session) ? saved : null;
 	}
 
@@ -472,12 +474,15 @@ export class MediaManager {
 		projectId,
 		asset,
 		ratchetFps = true,
+		namesProject = true,
 		session = { projectId, signal: this.editor.project.getSessionSignal() },
 		onUpload,
 	}: {
 		projectId: string;
 		asset: Omit<MediaAsset, "id">;
 		ratchetFps?: boolean;
+		/** Whether a project without a name takes that of this file (see nameAfterMedia); not for a picture a template brings. */
+		namesProject?: boolean;
 		session?: MediaImportSession;
 		/** Reports the file's bytes as they are uploaded. */
 		onUpload?: UploadProgress;
@@ -532,7 +537,7 @@ export class MediaManager {
 		// Stored now: a file removed from the project folder later is missing, as for media read at open.
 		this.readFromDisk.add(published.id);
 		if (ratchetFps) this.editor.project.ratchetFpsForImportedMedia({ importedAssets: [published] });
-		if (!published.ephemeral) this.editor.project.nameAfterMedia({ projectId, name: published.name });
+		if (namesProject && !published.ephemeral) this.editor.project.nameAfterMedia({ projectId, name: published.name });
 		if (!loaded) this.notify();
 		return published;
 	}
@@ -914,9 +919,9 @@ export class MediaManager {
 	 * file and metadata are removed; if that cleanup fails too, the asset stays staged for
 	 * discardStagedMediaAssets to retry, and the error says so.
 	 */
-	async stageMediaAsset({ projectId, asset, onId }: { projectId: string; asset: Omit<MediaAsset, "id">; onId?: (id: string) => void }): Promise<MediaAsset> {
+	async stageMediaAsset({ projectId, asset, namesProject, onId }: { projectId: string; asset: Omit<MediaAsset, "id">; namesProject?: boolean; onId?: (id: string) => void }): Promise<MediaAsset> {
 		const staged: MediaAsset = { ...asset, id: generateUUID() };
-		this.staged.set(staged.id, { projectId, asset: staged });
+		this.staged.set(staged.id, { projectId, asset: staged, namesProject });
 		onId?.(staged.id);
 		try {
 			await storageService.saveMediaAsset({
@@ -943,14 +948,14 @@ export class MediaManager {
 			const entry = this.staged.get(id);
 			this.staged.delete(id);
 			if (!entry?.asset) return [];
-			return [{ projectId: entry.projectId, asset: entry.asset }];
+			return [{ projectId: entry.projectId, asset: entry.asset, namesProject: entry.namesProject !== false }];
 		});
 		if (entries.length === 0) return;
 		const assets = entries.map((entry) => entry.asset);
 		const incoming = new Set(assets.map((asset) => asset.id));
 		this.assets = [...this.assets.filter((asset) => !incoming.has(asset.id)), ...assets];
 		for (const id of incoming) this.readFromDisk.add(id);
-		const first = entries.find((entry) => !entry.asset.ephemeral);
+		const first = entries.find((entry) => entry.namesProject && !entry.asset.ephemeral);
 		if (first) this.editor.project.nameAfterMedia({ projectId: first.projectId, name: first.asset.name });
 		this.notify();
 	}

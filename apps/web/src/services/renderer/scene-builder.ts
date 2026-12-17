@@ -2,7 +2,7 @@ import { readPresetSettings } from "@/animation/presets";
 import { isController } from "@/attach/controller";
 import { elementsById, followOf } from "@/attach/follow";
 import type { CompoundElement, ImageElement, SceneTracks, TScene, TimelineElement, TimelineTrack, VideoElement } from "@/timeline";
-import { drawnLutIds } from "@/timeline/element-media";
+import { drawnLutIds, isEmptyPicture } from "@/timeline/element-media";
 import { hasMotionBlur, shutterAngleOf } from "@/rendering/motion-blur";
 import { readShakeSettings } from "@/rendering/shake";
 import {
@@ -35,6 +35,7 @@ import type { DrawnEffect } from "./nodes/visual-node";
 import type { Effect } from "@/effects/types";
 import { type LutFile, lutFileOf } from "@/effects/lut/lut-file";
 import type { ParamValues } from "@/params";
+import { readPictureBox } from "@/media/picture-box";
 import { markElementNodes } from "./transition-mix";
 import type { TBackground, TCanvasSize } from "@/project/types";
 import { DEFAULT_BACKGROUND_BLUR_INTENSITY } from "@/background/blur";
@@ -47,7 +48,7 @@ import {
 const PREVIEW_MAX_IMAGE_SIZE = 2048;
 
 function getVisibleElements(track: TimelineTrack) {
-	return track.elements.filter((element) => !("hidden" in element && element.hidden));
+	return track.elements.filter((element) => !("hidden" in element && element.hidden) && !isEmptyPicture(element));
 }
 
 function getVisibleSortedElements({ track }: { track: TimelineTrack }) {
@@ -343,6 +344,7 @@ function buildTrackNodes({
 						blendMode: readBlendModeFromParams({ params: element.params }),
 						effects: effectsToDraw(element.effects, mediaMap),
 						masks: element.masks ?? [],
+						box: readPictureBox(element.params),
 						...(isPreview && {
 							maxSourceSize: PREVIEW_MAX_IMAGE_SIZE,
 						}),

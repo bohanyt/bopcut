@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { createCanvas } from "@napi-rs/canvas";
 import { CURRENT_PROJECT_VERSION } from "@/services/storage/migrations";
 import { eventsAfter, postOps, resetSyncStates } from "@/sync/op-log-server";
 import { scenesFromStored, scenesToStored } from "@/sync/stored-scenes";
@@ -12,6 +13,9 @@ import { getVisibleElementsWithBounds } from "@/preview/element-bounds";
 import { makePatchVideo } from "@/reframe/__tests__/patch-video";
 import { BUILT_IN_TEMPLATES } from "@/templates/built-in";
 import { buildTemplate } from "@/templates/build";
+import { buildOwnTemplate } from "@/templates/build-own";
+import { checkTemplateFile } from "@/templates/file";
+import { toPictureData } from "@/templates/picture-data";
 import { fieldChoices, toTemplateFile } from "@/templates/save";
 import { applyPendingDraftOnServer, serverDraftable } from "./server-draft";
 import { localizeErrorDetail } from "@/i18n/error-details";
@@ -90,6 +94,9 @@ describe("drafts the server applies when no tab has the project open", () => {
 		expect(serverDraftable([{ op: "set", match: { id: "bg" }, effects: [look] }])).toBe(false);
 		expect(serverDraftable([{ op: "add", track: { name: "Voice" }, element: { name: "v", mediaId: "media-bg", start: 0, duration: 2, effects: [look] } }])).toBe(false);
 		expect(serverDraftable([{ op: "set", match: { id: "bg" }, effects: [{ type: "lut", params: { mediaId: "media-lut" } }] }])).toBe(true);
+		const name = { op: "template", template: "my-host", agent_id: "guest", start: 0 };
+		expect([{ title: "Budi" }, { logo: "media-logo" }, { logo: { path: "logo.png" } }].map((fields) => serverDraftable([{ ...name, fields }]))).toEqual([true, true, false]);
+		expect(serverDraftable([{ op: "set", match: { agentId: "guest" }, fields: { logo: { path: "logo.png" } } }])).toBe(false);
 		expect(serverDraftable([])).toBe(false);
 	});
 
@@ -303,6 +310,37 @@ describe("split layouts and compound clips on the server (#799)", () => {
 		expect(JSON.stringify(placed.tracks)).toContain("Budi Santoso");
 		const refused = await submit([{ ...op, template: "broken" }, { ...op, template: "gone" }]) as { ok: boolean; results: { error: string }[] };
 		expect([refused.ok, refused.results.map(({ error }) => error.split(/[:;]/)[0])]).toEqual([false, ["template broken cannot be used", 'no template "gone"']]);
+	});
+
+	test("a template that brings pictures is left to the editor; its picture field is then changed here", async () => {
+		const frame = { width: 1920, height: 1080 };
+		const span = { startTime: 0, duration: t(4), trimStart: 0, trimEnd: 0 };
+		const file = checkTemplateFile({
+			format: "bopcut-template", v: 1, project: CURRENT_PROJECT_VERSION, id: "opener", name: "Opener", group: "titles", frame, duration: 4, in: 0.5, out: 0.5, fonts: [],
+			fields: [{ id: "logo", name: "Logo", set: [{ element: "logo", param: "mediaId" }] }],
+			tracks: {
+				overlay: [{ id: "a", name: "", type: "video", hidden: false, muted: false, elements: [{ ...span, id: "logo", type: "image", name: "logo", mediaId: "a", params: { "box.shape": 2 } }] }],
+				main: { id: "main", name: "Main", type: "video", hidden: false, muted: false, elements: [] }, audio: [],
+			},
+			pictures: { a: { type: "image/png", data: toPictureData(new Uint8Array(createCanvas(8, 4).toBuffer("image/png"))) } },
+		});
+		await mkdir(path.join(workspace, "templates"));
+		await writeFile(path.join(workspace, "templates", "opener.bopcut-template.json"), JSON.stringify(file));
+		expect(await submit([{ op: "template", template: "opener", agent_id: "intro", start: 0 }])).toBeNull();
+		expect(await readJson("draft.json")).toMatchObject({ ops: [{ template: "opener" }] });
+
+		const { scene, element } = buildOwnTemplate({ file, hash: "h", media: { a: "media-logo" }, frame, agentId: "intro" });
+		const scenes = fixture();
+		scenes[0].tracks.overlay.unshift({ id: "t-intro", name: "Templates", type: "video", muted: false, hidden: false, elements: [{ ...element, agentId: "intro" }] } as never);
+		await storeProject([...scenes, scene]);
+		await writeFile(path.join(dir(), "media", "_metadata", "media-face.json"), JSON.stringify({ name: "Face", type: "image", width: 400, height: 400, diskFile: "media-face.png" }));
+		await writeFile(path.join(dir(), "media", "media-face.png"), "face");
+		const shown = async () => Object.values((await stored()).find(({ template }) => template)!.tracks.overlay[0].elements)[0] as { mediaId?: string };
+		expect(await submit([{ op: "set", match: { agentId: "intro" }, fields: { logo: "media-face" } }])).toMatchObject({ ok: true, appliedOn: "server" });
+		expect((await shown()).mediaId).toBe("media-face");
+		const refused = await submit([{ op: "set", match: { agentId: "intro" }, fields: { logo: "media-bg" } }]) as { ok: boolean; results: { error: string }[] };
+		expect([refused.ok, refused.results[0].error]).toMatchObject([false, expect.stringContaining("media-bg is video media")]);
+		expect((await shown()).mediaId).toBe("media-face");
 	});
 });
 

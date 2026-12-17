@@ -128,9 +128,11 @@ export function TemplateTab({ element, trackId }: { element: CompoundElement; tr
 		const { resetTemplate } = await import("../reset");
 		const now = () => editor.scenes.getScenes().find(({ id }) => id === content.id);
 		const before = now();
-		const after = before && await resetTemplate(before, locale);
+		const after = before && await resetTemplate({ editor, scene: before, locale });
+		if (!after) return;
 		// Changed meanwhile: the person went on with it.
-		if (after && now() === before) editor.timeline.changeTemplates({ sceneIds: [content.id], change: () => after });
+		if (now() === before) editor.timeline.changeTemplates({ sceneIds: [content.id], change: () => after.scene }, after.added);
+		else after.drop();
 	};
 
 	return (

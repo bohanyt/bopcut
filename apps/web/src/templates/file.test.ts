@@ -96,7 +96,7 @@ describe("a file", () => {
 		expect(said((file) => { file.fields[0].set = [{ element: "title", param: "nothing" }]; })).toContain("not there");
 		expect(said((file) => { file.id = "../../etc"; })).toContain("id");
 		expect(said((file) => { file.name = ""; })).toContain("name");
-		expect(said((file) => { file.pictures = {}; })).toContain("pictures");
+		expect(said((file) => { file.sounds = {}; })).toContain("sounds");
 		expect(said((file) => { file.strip = "data:image/svg+xml;base64,PHN2Zz4="; })).toContain("WebP");
 		expect(said((file) => { file.strip = `data:image/webp;base64,${btoa("<svg onload=alert(1)>")}`; })).toContain("WebP");
 		expect(said((file) => { file.frame = { width: 1e9, height: 1080 }; })).toContain("frame");

@@ -765,12 +765,13 @@ async function resolveImageNode({
 	node: ImageNode;
 	context: ResolveContext;
 }): Promise<ImageNode["resolved"]> {
-	const { mediaId, url, maxSourceSize, timeOffset, duration } = node.params;
+	const { mediaId, url, maxSourceSize, box, timeOffset, duration } = node.params;
 	if (context.time < timeOffset || context.time >= timeOffset + duration) return null;
 
 	const deviceLimit = getRendererLimits().maxTextureDimension;
 	const source = await readMediaSource(mediaId, context, () => loadImageSource({
 		url,
+		box,
 		maxSourceSize: deviceLimit === undefined ? maxSourceSize : Math.min(maxSourceSize ?? Infinity, deviceLimit),
 	}));
 	if (!source) return null;

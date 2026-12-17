@@ -21,6 +21,7 @@ import { useElementPlayhead } from "../hooks/use-element-playhead";
 import { PropertyParamField } from "./property-param-field";
 import { ElementParamField } from "./element-params-tab";
 import { fillScale, resizeUniformly } from "@/media/fill-scale";
+import { shownMediaSize } from "@/media/picture-box";
 
 /** Scale's slider reaches from a tenth to four times the size; typing goes further. 100% sits near its middle. */
 const SCALE_SLIDER = { min: 10, max: 400, detent: 100, curve: "quadratic" as const };
@@ -61,7 +62,7 @@ export function ScaleFields({
 	const editor = useEditor();
 	// A video or photo can be sized to fit or to fill the frame in one click.
 	const fill = useEditor((e) => fillScale({
-		media: "mediaId" in element ? e.media.getAssets().find((asset) => asset.id === element.mediaId) : null,
+		media: "mediaId" in element ? shownMediaSize(element, e.media.getAssets().find((asset) => asset.id === element.mediaId)) : null,
 		canvas: e.project.getCanvasSizeOrNull(),
 	}));
 	const hasX = hasKeyframesForPath({ animations: element.animations, propertyPath: xParam.key });

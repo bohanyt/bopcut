@@ -1,4 +1,6 @@
 // The pictures of a template on its card: 16 moments of it side by side in one WebP, close around the design.
+import type { MediaAsset } from "@/media/types";
+import { releaseMediaAssetUrls } from "@/media/url-release";
 import { CanvasRenderer } from "@/services/renderer/canvas-renderer";
 import { buildScene } from "@/services/renderer/scene-builder";
 import type { SceneTracks } from "@/timeline";
@@ -7,7 +9,8 @@ import { DEFAULT_FPS } from "@/fps/defaults";
 import { mediaTimeFromSeconds } from "@/wasm";
 import type { Frame } from "./definition";
 import { TEMPLATE_LIMITS, type TemplateFile } from "./file";
-import { buildOwnTemplate } from "./build-own";
+import { buildOwnTemplate, picturesAsNamed } from "./build-own";
+import { pictureFile } from "./pictures";
 import { STRIP_BACKGROUND, STRIP_FRAMES, stripMoments } from "./strip-look";
 
 /** The longest side of one picture. */
@@ -51,10 +54,15 @@ const hexChannels = (hex: string) => [1, 3, 5].map((at) => Number.parseInt(hex.s
 /** The strip of a template file as a data URL, `duration` seconds long or as long as it is; undefined when the browser cannot write WebP or it is too large. */
 export async function drawStrip(file: TemplateFile, { duration = file.duration, shouldStop = () => false }: { duration?: number; shouldStop?: () => boolean } = {}): Promise<string | undefined> {
 	const { frame } = file;
-	const { scene, element } = buildOwnTemplate({ file, hash: "", frame, duration });
+	const { scene, element } = buildOwnTemplate({ file, hash: "", media: picturesAsNamed(file), frame, duration });
 	const layer = { ...buildEmptyTrack({ id: "strip", type: "video" }), elements: [element] };
 	const tracks = { overlay: [layer], main: buildEmptyTrack({ id: "main", type: "video" }), audio: [] } as unknown as SceneTracks;
-	const tree = buildScene({ tracks, mediaAssets: [], duration: element.duration, canvasSize: frame, background: { type: "color", color: STRIP_BACKGROUND }, scenes: [scene] });
+	// Its pictures as they are in the file: it is drawn without a project.
+	const mediaAssets = Object.entries(file.pictures ?? {}).map(([id, picture]): MediaAsset => {
+		const source = pictureFile(picture, id);
+		return { id, name: source.name, type: "image", file: source, url: URL.createObjectURL(source) };
+	});
+	const tree = buildScene({ tracks, mediaAssets, duration: element.duration, canvasSize: frame, background: { type: "color", color: STRIP_BACKGROUND }, scenes: [scene] });
 	const renderScale = Math.min(1, DRAWN / Math.max(frame.width, frame.height));
 	const renderer = new CanvasRenderer({ width: frame.width, height: frame.height, fps: DEFAULT_FPS, renderScale, exactFrames: true });
 	const copy = (source: CanvasImageSource & { width: number; height: number }) => {
@@ -74,6 +82,7 @@ export async function drawStrip(file: TemplateFile, { duration = file.duration, 
 		}
 	} finally {
 		renderer.videoCache.clear();
+		mediaAssets.forEach(releaseMediaAssetUrls);
 	}
 	const { width, height } = pictures[0].canvas;
 	const background = hexChannels(STRIP_BACKGROUND);

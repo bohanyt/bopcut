@@ -6,6 +6,7 @@ import { TICKS_PER_SECOND } from "@/wasm";
 import { orderedTracks, toRootInterval } from "./scene-graph";
 import type { GapPlan } from "./close-gaps";
 import type { PictureFinding, PictureReport } from "./draft-check-pictures";
+import { shownMediaSize } from "@/media/picture-box";
 import { PART_TYPE_SUFFIX, SLIDE_IN } from "@/timeline/transition-types";
 import { sceneShownBy } from "@/multicam/angles";
 
@@ -345,7 +346,7 @@ export function inspectDraft({ root, scenes, media, from, to, canvas, fps, thres
 		if (element.type === "video" || element.type === "image") pictures.push(clip);
 		if (clip.from >= end || clip.to <= start) continue;
 		const asset = "mediaId" in element ? assets.get(element.mediaId) : undefined;
-		const size = asset?.width && asset.height && asset.width > 0 && asset.height > 0 ? { width: asset.width, height: asset.height } : undefined;
+		const size = asset?.width && asset.height && asset.width > 0 && asset.height > 0 ? shownMediaSize(element, asset) : undefined;
 		if (element.type === "video" || element.type === "image") {
 			const shot = { mediaId: element.mediaId, clip: { ...clip, from: Math.max(start, clip.from), to: Math.min(end, clip.to) } };
 			add(sources, shot.mediaId, shot);

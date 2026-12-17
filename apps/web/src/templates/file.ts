@@ -14,6 +14,7 @@ import { parseFreeformPath } from "@/masks/freeform/path";
 import { MASK_MODES } from "@/masks/modes";
 import type { Mask, MaskType } from "@/masks/types";
 import { clampToNumberRange, coerceParamValue, parseColorToLinearRgba, type ParamDefinition, type ParamValue, type ParamValues } from "@/params";
+import { boxParamDefinition, readPictureBox } from "@/media/picture-box";
 import { getElementParam } from "@/params/registry";
 import { CURRENT_PROJECT_VERSION } from "@/services/storage/migrations/version";
 import { calculateTotalDuration } from "@/timeline";
@@ -22,6 +23,7 @@ import { resolveAnimationTarget } from "@/timeline/animation-targets";
 import { mediaTimeFromSeconds, mediaTimeToSeconds, TICKS_PER_SECOND } from "@/wasm";
 import type { Frame } from "./definition";
 import { readTemplateFields } from "./fields";
+import { checkPicture, PICTURE_LIMITS, type TemplatePicture } from "./picture-data";
 import { clipList } from "./tracks";
 import type { TemplateField, TemplateTarget } from "./types";
 
@@ -54,6 +56,8 @@ export type TemplateFile = {
 	fonts: string[];
 	space?: "3d";
 	tracks: SceneTracks;
+	/** Its pictures, by the name its picture clips have in place of a media id. */
+	pictures?: Record<string, TemplatePicture>;
 	/** How the clip that shows it was placed, turned and moved as a whole, when it was. */
 	clip?: Pick<CompoundElement, "params" | "animations" | "masks">;
 	/** 16 small pictures of it playing, as one WebP data URL. */
@@ -69,7 +73,7 @@ const shown = (value: unknown) => (typeof value === "string" ? `“${value.slice
 
 /** The file's own id, also the stem of its file name: it can never lead out of the folder. */
 export const TEMPLATE_ID = /^[\p{L}\p{N}][\p{L}\p{N}_-]{0,63}$/u;
-const KEY = /^[A-Za-z0-9_-]{1,64}$/;
+const KEY = /^(?!__proto__$)[A-Za-z0-9_-]{1,64}$/;
 const CONTROLS = /[\u0000-\u001f\u007f]/;
 
 /** A text as the name of a template: on one line, and not longer than a name can be. */
@@ -121,6 +125,8 @@ const PRESETS: Record<string, readonly string[] | "seconds"> = {
 /** The setting `key` of a clip; undefined for one its kind does not have. */
 function settingOf(element: TimelineElement, key: string): ParamDefinition | undefined {
 	if (element.type === "effect") return effectsRegistry.get(element.effectType).params.find((param) => param.key === key);
+	// Its clip also has the settings of a 3D model, which a picture does nothing with.
+	if (element.type === "image") return boxParamDefinition(key) ?? getElementParam({ element: { ...element, type: "sticker", stickerId: "" }, key }) ?? undefined;
 	const own = getElementParam({ element, key });
 	if (own || element.type !== "graphic") return own ?? undefined;
 	return getGraphicDefinition({ definitionId: element.definitionId }).params.find((param) => param.key === key);
@@ -294,10 +300,11 @@ const CLIP_KEYS = [
 	"id", "name", "type", "startTime", "duration", "trimStart", "trimEnd", "sourceDuration", "params", "animations", "hidden", "locked", "groupId",
 	"attachedTo", "effects", "masks", "caption", "definitionId", "stickerId", "intrinsicWidth", "intrinsicHeight", "effectType",
 ];
+const clipKeys = (type: unknown) => (type === "image" ? [...CLIP_KEYS, "mediaId"] : CLIP_KEYS);
 
 /** A clip with only what a file can hold: settings from an older or newer bopcut and what ties it to its project go. */
 export function storableClip<T extends TimelineElement>(element: T): T {
-	const kept = Object.fromEntries(CLIP_KEYS.flatMap((key) => {
+	const kept = Object.fromEntries(clipKeys(element.type).flatMap((key) => {
 		const value = (element as unknown as Json)[key];
 		return value === undefined || value === false ? [] : [[key, value]];
 	})) as unknown as T;
@@ -307,10 +314,13 @@ export function storableClip<T extends TimelineElement>(element: T): T {
 	return { ...kept, params, ...(animations.length > 0 && { animations: Object.fromEntries(animations) }) };
 }
 
-function clipOf(given: unknown, count: { keys: number }): TimelineElement {
+/** What is counted of the whole file while its clips are read, and the names of its pictures. */
+type Count = { keys: number; pictures: ReadonlySet<string> };
+
+function clipOf(given: unknown, count: Count): TimelineElement {
 	if (!isObject(given)) return fail("a template has something in it that is no clip");
 	const what = shown(typeof given.name === "string" ? given.name : "a clip");
-	onlyKnown(given, CLIP_KEYS, what);
+	onlyKnown(given, clipKeys(given.type), what);
 	const base = {
 		id: typeof given.id === "string" && KEY.test(given.id) ? given.id : fail(`${what} needs a name of its own`),
 		name: typeof given.name === "string" ? given.name.slice(0, 200) : "",
@@ -340,6 +350,13 @@ function clipOf(given: unknown, count: { keys: number }): TimelineElement {
 				...(intrinsicWidth !== undefined && { intrinsicWidth: numberOf(intrinsicWidth, what, 1, 10_000) }),
 				...(intrinsicHeight !== undefined && { intrinsicHeight: numberOf(intrinsicHeight, what, 1, 10_000) }),
 			} as TimelineElement, given, what, count);
+		}
+		case "image": {
+			const { mediaId } = given;
+			if (typeof mediaId !== "string" || (mediaId && !count.pictures.has(mediaId))) return fail(`${what} shows a picture that is not in the file`);
+			const clip = finished({ ...base, type: "image", mediaId, ...(!mediaId && { hidden: true }), params: {} } as TimelineElement, given, what, count);
+			// Without it nobody could lay the template out who has not opened the picture.
+			return readPictureBox(clip.params) ? clip : fail(`${what} does not say what shape its picture has (box.shape)`);
 		}
 		case "effect": {
 			const { effectType } = given;
@@ -384,9 +401,9 @@ function attachedOf(given: unknown, ids: ReadonlySet<string>, what: string) {
 	return { to: to as string[], rest: Object.fromEntries(POSE_KEYS.map((key) => [key, numberOf(rest[key], `${what}: ${key}`, -1e7, 1e7)])) };
 }
 
-const HOLDS: Record<string, readonly string[]> = { text: ["text"], graphic: ["graphic", "sticker"], effect: ["effect"], video: [] };
+const HOLDS: Record<string, readonly string[]> = { text: ["text"], graphic: ["graphic", "sticker"], effect: ["effect"], video: ["image"] };
 
-function tracksOf(given: unknown, count: { keys: number }): SceneTracks {
+function tracksOf(given: unknown, count: Count): SceneTracks {
 	if (!isObject(given) || !Array.isArray(given.overlay) || !isObject(given.main)) return fail("a template needs layers");
 	if (given.overlay.length > TEMPLATE_LIMITS.layers) return fail(`a template has at most ${TEMPLATE_LIMITS.layers} layers`);
 	if (Array.isArray(given.audio) && given.audio.length) return fail("a template cannot hold sound");
@@ -457,6 +474,13 @@ function stripOf(given: unknown): string {
 	return head.startsWith("RIFF") && head.slice(8, 12) === "WEBP" ? (given as string) : fail("its pictures are not a small WebP");
 }
 
+function picturesOf(given: unknown): Map<string, TemplatePicture> {
+	if (given === undefined) return new Map();
+	const listed = isObject(given) ? Object.entries(given) : fail("its pictures cannot be read");
+	if (listed.length > PICTURE_LIMITS.count) return fail(`a template has at most ${PICTURE_LIMITS.count} pictures`);
+	return new Map(listed.map(([key, picture]) => [KEY.test(key) ? key : fail(`a picture cannot be named ${shown(key)}`), checkPicture(picture, `the picture ${shown(key)}`)]));
+}
+
 const side = (value: unknown) => Math.round(numberOf(value, "a frame's side", 2, 8192));
 
 /** The clip that shows a template, as far as its placing: one to check `clip` against. */
@@ -470,11 +494,13 @@ export function checkTemplateFile(given: unknown): TemplateFile {
 	if (!isObject(given) || given.format !== TEMPLATE_FORMAT) return fail("this is not a bopcut template");
 	if (given.v !== 1 || (typeof given.project === "number" && given.project > CURRENT_PROJECT_VERSION)) return fail("this template was made with a newer bopcut");
 	if (given.project !== CURRENT_PROJECT_VERSION) return fail("this template is in a project format this bopcut cannot read");
-	onlyKnown(given, ["format", "v", "project", "id", "name", "group", "about", "frame", "duration", "in", "out", "fields", "fonts", "space", "tracks", "clip", "strip"], "the template");
+	onlyKnown(given, ["format", "v", "project", "id", "name", "group", "about", "frame", "duration", "in", "out", "fields", "fonts", "space", "tracks", "pictures", "clip", "strip"], "the template");
 	registerDefaultEffects();
 	registerDefaultMasks();
-	const count = { keys: 0 };
+	const pictures = picturesOf(given.pictures);
+	const count: Count = { keys: 0, pictures: new Set(pictures.keys()) };
 	const tracks = tracksOf(given.tracks, count);
+	const shows = new Set(clipList(tracks).flatMap((element) => (element.type === "image" && element.mediaId ? [element.mediaId] : [])));
 	const length = calculateTotalDuration({ tracks });
 	const duration = mediaTimeToSeconds({ time: length });
 	if (length <= 0) return fail("the template is empty");
@@ -501,6 +527,7 @@ export function checkTemplateFile(given: unknown): TemplateFile {
 		fonts: [...new Set(clipList(tracks).flatMap(({ params }) => (typeof params.fontFamily === "string" && params.fontFamily ? [params.fontFamily] : [])))],
 		...(given.space === "3d" && { space: "3d" as const }),
 		tracks,
+		...(shows.size > 0 && { pictures: Object.fromEntries([...pictures].filter(([key]) => shows.has(key))) }),
 		...(clip && { clip }),
 		...(given.strip !== undefined && { strip: stripOf(given.strip) }),
 	};

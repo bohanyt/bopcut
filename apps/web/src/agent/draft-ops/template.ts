@@ -12,7 +12,7 @@ import { fillTemplate, readTemplateFields, templateFacts } from "@/templates/fie
 import { MOST_LETTERS } from "@/templates/letters";
 import { freeLayerOnTop } from "@/templates/track";
 import type { TemplateField } from "@/templates/types";
-import type { SceneTracks, TimelineElement, TimelineTrack } from "@/timeline";
+import type { SceneTracks, TimelineElement, TimelineTrack, TScene } from "@/timeline";
 import { isLockedElement, lockedClipError } from "@/timeline/lock";
 import { canPlaceTimeSpansOnTrack } from "@/timeline/placement/overlap";
 import { generateUUID } from "@/utils/id";
@@ -34,6 +34,17 @@ function longTexts(fields: readonly TemplateField[], values: Record<string, unkn
 		const most = fits * MOST_LETTERS;
 		return [length > most ? `${id} is ${length} characters, too long: it gets very small or runs out of the frame; keep it under about ${most}, or ${fits} for full size` : `${id} is ${length} characters, about ${fits} fit at full size: it will wrap or shrink`];
 	});
+}
+
+/** A picture is a media file of the project, and its id is nothing else: as a text it would be shown to the viewer. */
+function checkPictures(ctx: DraftContext, scene: TScene, values: Record<string, unknown>): void {
+	for (const { field: { id }, kind } of readTemplateFields(scene)) {
+		const value = values[id];
+		if (typeof value !== "string" || !value) continue;
+		const type = ctx.mediaType(value);
+		if (kind !== "picture" && type) throw new Error(`field "${id}" is a ${kind}, not a picture`);
+		if (kind === "picture" && type !== "image") throw new Error(`field "${id}" takes a picture: ${type ? `${value} is ${type} media` : `no media of the project has the id ${JSON.stringify(value.slice(0, 80))}`}; give a file as {"path": …, "name": …}, or the media id of a picture`);
+	}
 }
 
 /** The track the op names, made when there is none; without a name a free layer on top of the pictures. */
@@ -68,6 +79,7 @@ export function templateOp(ctx: DraftContext, op: OpOf<"template">, result: any)
 	const values = valuesOf(op.fields);
 	const given = { frame: ctx.canvas, values, duration: op.duration, agentId: op.agent_id };
 	const { scene, element } = definition ? buildTemplate({ definition, locale: "en", ...given }) : buildOwnTemplate({ ...own!, ...given });
+	checkPictures(ctx, scene, values);
 	const name = op.name?.trim() ?? element.name;
 	const clip = { ...element, id: generateUUID(), name, startTime: secs(op.start), ...(op.agent_id && { agentId: op.agent_id }) };
 	ctx.list = [...ctx.list, { ...scene, name }];
@@ -102,6 +114,7 @@ export function fillTemplateFields(ctx: DraftContext, hit: ElementHit, fields: u
 	const scene = element.type === "compound" ? ctx.sceneOf(element.sceneId) : undefined;
 	if (!scene?.template) throw new Error(`set: fields are for templates (${label})`);
 	const values = valuesOf(fields);
+	checkPictures(ctx, scene, values);
 	const fill = (wanted: Record<string, unknown>) => {
 		try {
 			return fillTemplate(scene, wanted);
@@ -114,7 +127,7 @@ export function fillTemplateFields(ctx: DraftContext, hit: ElementHit, fields: u
 	const setBy = (id: string) => (scene.template?.fields.find((field) => field.id === id)?.set ?? []).flatMap(({ element: clipId, param }) => {
 		const found = clips.get(clipId);
 		if (!found) return [];
-		const path = param === "hidden" ? "unmanaged" : param === "content" && found.clip.type === "text" && found.clip.caption ? "caption" : `params.${param}`;
+		const path = param === "hidden" || param === "mediaId" ? "unmanaged" : param === "content" && found.clip.type === "text" && found.clip.caption ? "caption" : `params.${param}`;
 		return [{ ...found, path }];
 	});
 	/** Whether the person filled this in since: theirs to keep. Without `keep` the op is stale. */

@@ -233,6 +233,14 @@ A quote card is a rounded box with a frame, a small source label, and two or thr
     "background.borderColor":"#ffd400","background.borderWidth":6}}}
 ```
 
+## A picture in a box
+
+An image clip has the shape of its picture. With `params: {"box.shape": 1, "box.fit": "cover"}` it has a shape of its own, whatever picture it shows: `box.shape` is the width over the height (`1` a square, `0.8` a 4:5 portrait, `0` the picture's own again). `box.fit` is `cover` to fill the box, with what sticks out cut off evenly, or `contain` (the default) for the whole picture inside it with nothing around it, as for a logo. At a scale of 1 the box is as large as fits in the frame, and masks, effects and `get_frames` bounds go by the box. A 3D model and a Lottie have none.
+
+```json
+{"op":"set","match":{"agentId":"portrait"},"params":{"box.shape":1,"box.fit":"cover"}}
+```
+
 ## Lottie animations
 
 Lottie JSON (exported from After Effects with Bodymovin, or from LottieFiles) and dotLottie (`.lottie`) files import like pictures, from the Media panel, a drop or a draft asset with `type:"image"`. A clip of one is a picture clip: position, scale, rotation, opacity, keyframes, effects, masks and trims work as on any image.

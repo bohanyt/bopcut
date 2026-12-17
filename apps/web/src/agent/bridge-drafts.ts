@@ -21,8 +21,10 @@ import { isAgentPage } from "./editing-client";
 import { shotsForDraft, type ShotPlan } from "./split-shots-prep";
 import { lineUpsForDraft } from "./line-up-prep";
 import { ownTemplatesForDraft } from "./own-templates";
+import { fillPictureFields, templateMediaType } from "./picture-prep";
 import { ownTemplate } from "@/templates/own";
 import { TemplateGone } from "@/templates/own-types";
+import { addTemplatePictures } from "@/templates/pictures";
 import { recordingElements } from "./multicam-media";
 import { requestLineUp } from "@/multicam/line-up-request";
 import { readSceneSignal } from "@/timeline/scene-cut-frames";
@@ -383,6 +385,8 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	const staged: string[] = [];
 	/** The LUTs loaded for effects. */
 	const luts = new Set<string>();
+	/** What the files are that fill in templates, by their media id. */
+	const pictures = new Map<string, string>();
 	const failures: (string | undefined)[] = [];
 	// Each op's videos the browser could not decode, by path: the codec, alpha and target as data.
 	const undecodable: Map<string, UndecodableVideo>[] = [];
@@ -595,6 +599,19 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 				errors.push(errorText(error));
 			}
 		}
+		if (!errors.length) {
+			try {
+				await fillPictureFields(op, async (asset) => {
+					const key = assetKey(asset);
+					if (!byPath.has(key)) byPath.set(key, loadAgentAsset({ session: importSession, asset, stagedIds: staged }));
+					const loaded = await byPath.get(key)!;
+					pictures.set(loaded.id, templateMediaType({ type: loaded.type, name: loaded.retrieved?.path ?? asset.path ?? "" }));
+					return loaded;
+				});
+			} catch (error) {
+				errors.push(errorText(error));
+			}
+		}
 		// A green screen without a color takes the one in the clip's own picture.
 		if (!errors.length) await fillScreenColors({
 			op, elements: walked, mediaIdOf: (e) => media.get(e)?.id, scenes: editor.scenes.getScenes(), rootSceneId: rootBefore,
@@ -656,10 +673,13 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	if (switched()) return stopSwitched();
 	// Media whose files have banned spans (asset facts), read once the draft's own imports are stored.
 	const bannedMedia = await loadBannedMedia(projectId);
-	const templateOf = await ownTemplatesForDraft(ops, (id) => ownTemplate(id).catch((error: unknown) => {
-		if (error instanceof TemplateGone) return null;
-		throw error;
-	}));
+	const templateOf = failures.some(Boolean) ? undefined : await ownTemplatesForDraft(ops, async (id) => {
+		const own = await ownTemplate(id).catch((error: unknown) => {
+			if (error instanceof TemplateGone) return null;
+			throw error;
+		});
+		return own?.file.pictures ? { ...own, media: (await addTemplatePictures({ editor, file: own.file, stagedIds: staged })).media } : own;
+	});
 	/** The scene the draft edits, once nothing is being dragged; "stopped" when the draft can no longer apply (reported). */
 	const rootNow = async (): Promise<ReturnType<typeof draftRoot> | "stopped"> => {
 		const stop = async (error: string) => {
@@ -730,6 +750,10 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 			return asset?.width && asset.height ? { width: asset.width, height: asset.height } : undefined;
 		},
 		isModel: (mediaId) => [...media.values()].some(({ id, type }) => id === mediaId && type === "model") || editor.media.getAssets().some(({ id, file }) => id === mediaId && isModelFile(file)),
+		mediaType: (mediaId) => {
+			const asset = editor.media.getAssets().find(({ id }) => id === mediaId);
+			return asset ? templateMediaType({ type: asset.type, name: asset.file.name }) : staged.includes(mediaId) ? pictures.get(mediaId) : undefined;
+		},
 		groundUnder: (mediaId, params) => loadedGroundHeight(mediaId, editor.media.getAssets().find(({ id }) => id === mediaId)?.file, params),
 		canvas: mixCanvas(root, project.settings.canvasSize), fps: project.settings.fps, ripple: editor.command.isRippleEnabled, base,
 		// Also the words of media this draft imports (a later set can cut by them).
