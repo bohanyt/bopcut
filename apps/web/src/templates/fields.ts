@@ -4,11 +4,12 @@ import { hasKeyframesForPath } from "@/animation";
 import { buildGraphicParamPath } from "@/animation/graphic-param-channel";
 import { getGraphicDefinition } from "@/graphics";
 import { coerceParamValue, parseColorToLinearRgba, type ParamDefinition, type ParamValue } from "@/params";
-import { getElementParam, readElementParamValue, writeElementParamValue, type ElementParamDefinition } from "@/params/registry";
+import { getElementParam, getElementParams, readElementParamValue, writeElementParamValue, type ElementParamDefinition } from "@/params/registry";
 import { reconcileCaptionEdit } from "@/text/caption";
 import type { SceneTracks, TimelineElement, TimelineTrack, TScene } from "@/timeline";
 import { canElementBeHidden } from "@/timeline/element-utils";
 import { recordHumanTrackEdit } from "@/timeline/human-fields";
+import { clipList, mapTracks } from "./tracks";
 import type { TemplateField, TemplateTarget } from "./types";
 
 export type TemplateFieldKind = "text" | "color" | "number" | "choice" | "switch" | "font";
@@ -58,9 +59,23 @@ function propertyOf(element: TimelineElement, key: string): Property | null {
 	} : null;
 }
 
-const trackList = ({ overlay, main, audio }: SceneTracks): TimelineTrack[] => [...overlay, main, ...audio];
-const elementsById = (tracks: SceneTracks) =>
-	new Map(trackList(tracks).flatMap(({ elements }) => (elements as TimelineElement[]).map((element) => [element.id, element] as const)));
+export const fieldKindOf = ({ type }: ParamDefinition): TemplateFieldKind | undefined => KINDS[type];
+
+/** Every property of a clip that a field could set, as it is now. */
+export function templateProperties(element: TimelineElement): { param: ParamDefinition; value: ParamValue | null; animated: boolean }[] {
+	const keys = [
+		"hidden", ...getElementParams({ element }).map(({ key }) => key),
+		...(element.type === "graphic" ? getGraphicDefinition({ definitionId: element.definitionId }).params.map(({ key }) => key) : []),
+	];
+	return [...new Set(keys)].flatMap((key) => {
+		const property = propertyOf(element, key);
+		return property ? [{ param: property.param, value: property.read(element), animated: isAnimated(element, property) }] : [];
+	});
+}
+
+const isAnimated = ({ animations }: TimelineElement, { path }: Property) => !!path && hasKeyframesForPath({ animations, propertyPath: path });
+
+const elementsById = (tracks: SceneTracks) => new Map(clipList(tracks).map((element) => [element.id, element] as const));
 
 type Target = { target: TemplateTarget; element: TimelineElement; property: Property };
 
@@ -88,7 +103,7 @@ export function readTemplateFields({ template, tracks }: Pick<TScene, "template"
 		return [{
 			field, kind, param: first.property.param,
 			value: others.every(({ element, property }) => same(property.read(element), value)) ? value : null,
-			animated: targets.some(({ element, property: { path } }) => !!path && hasKeyframesForPath({ animations: element.animations, propertyPath: path })),
+			animated: targets.some(({ element, property }) => isAnimated(element, property)),
 		}];
 	});
 }
@@ -149,8 +164,7 @@ export function fillTemplate(scene: TScene, values: Record<string, unknown>): TS
 	if (changed.size === 0) return scene;
 	const change = <T extends TimelineTrack>(track: T): T => (track.elements.some(({ id }) => changed.has(id))
 		? { ...track, elements: track.elements.map((element) => elements.get(element.id) ?? element) } as T : track);
-	const { overlay, main, audio } = scene.tracks;
-	return { ...scene, tracks: { overlay: overlay.map(change), main: change(main), audio: audio.map(change) }, updatedAt: new Date() };
+	return { ...scene, tracks: mapTracks(scene.tracks, change), updatedAt: new Date() };
 }
 
 /** The same filled in by the person: an agent's later draft leaves it as it is. */

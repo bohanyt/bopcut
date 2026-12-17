@@ -13,7 +13,7 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 const { EditorCore } = await import("@/core");
 const commands = await import("@/commands/timeline");
 const { AddMulticamContentCommand, ChangeMulticamCommand, CreateMulticamCommand } = await import("@/commands/timeline/element/multicam");
-const { AddTemplateContentCommand, ChangeTemplateCommand } = await import("@/commands/timeline/element/template");
+const { AddTemplateContentCommand, ChangeTemplateCommand, SaveTemplateCommand } = await import("@/commands/timeline/element/template");
 const {
 	AddClipEffectCommand, CreateCompoundCommand, DeleteElementsCommand, DeleteFreeformPathMaskPointsCommand,
 	DuplicateElementsCommand, InsertElementCommand, InsertFreeformPathMaskPointCommand, MoveElementCommand,
@@ -124,6 +124,7 @@ export const TIMELINE_UNDO_TABLE: {
 	}) },
 	{ name: "AddTemplateContentCommand", command: (editor) => new AddTemplateContentCommand({ ...editor.scenes.getActiveScene(), id: "content", isMain: false, kind: "compound" }) },
 	{ name: "ChangeTemplateCommand", ready: withCompound, command: (editor) => new ChangeTemplateCommand([{ ...editor.scenes.getScenes().find((scene) => !scene.isMain)!, name: "Filled in" }]) },
+	{ name: "SaveTemplateCommand", command: () => new SaveTemplateCommand({ clips: refs, template: { name: "Mine", frame: { width: 1920, height: 1080 }, in: t(0), out: t(0), fields: [] } }) },
 	{ name: "UpsertKeyframeCommand", command: () => new UpsertKeyframeCommand({ ...MAIN, propertyPath: "opacity", time: t(1), value: 0.5 }) },
 	{ name: "RemoveKeyframeCommand", scenes: () => videoHost((clip) => {
 		clip.animations = { opacity: { keys: [linearKey("k0", 0, 1)] } };

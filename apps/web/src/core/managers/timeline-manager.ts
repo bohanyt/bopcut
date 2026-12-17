@@ -34,8 +34,9 @@ import { addSceneClip, type SceneClip, withLights } from "@/space3d/scene-clips"
 import { getBrowserTranslator } from "@/i18n/browser";
 import { AddMulticamContentCommand, ChangeMulticamCommand, CreateMulticamCommand } from "@/commands/timeline/element/multicam";
 import type { BuiltMulticam } from "@/multicam/create";
-import { AddTemplateContentCommand, ChangeTemplateCommand } from "@/commands/timeline/element/template";
+import { AddTemplateContentCommand, ChangeTemplateCommand, SaveTemplateCommand } from "@/commands/timeline/element/template";
 import type { BuiltTemplate } from "@/templates/build";
+import type { SceneTemplate } from "@/templates/types";
 import { settleTemplates } from "@/templates/stretch";
 import { freeLayerOnTop } from "@/templates/track";
 import { canPlaceTimeSpansOnTrack } from "@/timeline/placement/overlap";
@@ -1244,6 +1245,11 @@ export class TimelineManager {
 		const trackId = insert.getTrackId();
 		if (!trackId) throw new Error("Template was not placed");
 		return { trackId, elementId: insert.getElementId() };
+	}
+
+	/** Makes the compound clip that was saved as a template one here too, or the clips it was made of (one undo step). */
+	saveTemplate(params: { clips: ElementRef[]; template: SceneTemplate }): void {
+		this.editor.command.execute({ command: new SaveTemplateCommand(params) });
 	}
 
 	/** Changes the content of these templates in one undo step; nothing when it stays the same. */

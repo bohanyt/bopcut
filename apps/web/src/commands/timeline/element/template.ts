@@ -1,4 +1,7 @@
-import type { TScene } from "@/timeline";
+import type { ElementRef, TScene } from "@/timeline";
+import { buildCompoundFromElements } from "@/timeline/compound";
+import { clipList } from "@/templates/tracks";
+import type { SceneTemplate } from "@/templates/types";
 import { ScenesChangeCommand } from "./compound";
 
 /** Adds the content of a template to the project: the clip that shows it is placed right after, in the same step. */
@@ -26,5 +29,29 @@ export class ChangeTemplateCommand extends ScenesChangeCommand {
 
 	protected compute({ scenes }: { scenes: TScene[]; hostSceneId: string }): TScene[] {
 		return scenes.map((scene) => this.contents.find(({ id }) => id === scene.id) ?? scene);
+	}
+}
+
+/** Marks what was saved as a template: the compound clip it is, or a new one in place of the clips it was made of. */
+export class SaveTemplateCommand extends ScenesChangeCommand {
+	override readonly label = "history.saveTemplate" as const;
+
+	constructor(private params: { clips: ElementRef[]; template: SceneTemplate }) {
+		super();
+		this.selection = params.clips;
+	}
+
+	protected compute({ scenes, hostSceneId }: { scenes: TScene[]; hostSceneId: string }): TScene[] {
+		const { clips, template } = this.params;
+		const host = scenes.find(({ id }) => id === hostSceneId);
+		const only = clips.length === 1 && host ? clipList(host.tracks).find(({ id }) => id === clips[0].elementId) : undefined;
+		let sceneId = only?.type === "compound" ? only.sceneId : undefined;
+		if (sceneId === undefined) {
+			const made = buildCompoundFromElements({ scenes, hostSceneId, elements: clips, name: template.name });
+			this.selection = [made.compound];
+			sceneId = made.sceneId;
+			scenes = made.scenes;
+		}
+		return scenes.map((scene) => (scene.id === sceneId ? { ...scene, template, updatedAt: new Date() } : scene));
 	}
 }

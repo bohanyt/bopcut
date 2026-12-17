@@ -3,8 +3,9 @@
 import { mapAnimationTimes } from "@/animation";
 import { MIN_PRESET_SECONDS, PRESET_PARAM, readPresetSettings } from "@/animation/presets";
 import { calculateTotalDuration } from "@/timeline";
-import type { CompoundElement, SceneTracks, TimelineElement, TimelineTrack, TScene } from "@/timeline";
+import type { CompoundElement, TimelineElement, TScene } from "@/timeline";
 import { type MediaTime, roundMediaTime, ZERO_MEDIA_TIME } from "@/wasm";
+import { clipList, mapClips } from "./tracks";
 
 /** The least of the clip that stays for the middle: below it the start and the end get shorter together. */
 export const MIN_MIDDLE = 0.1;
@@ -16,13 +17,9 @@ export function templateEdges({ in: start, out: end }: { in: number; out: number
 	return { in: start * share, out: end * share };
 }
 
-const trackList = ({ overlay, main, audio }: SceneTracks): TimelineTrack[] => [...overlay, main, ...audio];
-const mapTracks = ({ overlay, main, audio }: SceneTracks, change: <T extends TimelineTrack>(track: T) => T): SceneTracks =>
-	({ overlay: overlay.map(change), main: change(main), audio: audio.map(change) });
-
 /** Everything in it can last as long as wanted: no video, sound or compound clip, which have a length of their own. */
 const stretches = ({ tracks }: TScene): boolean =>
-	trackList(tracks).every(({ elements }) => elements.every(({ type }) => type !== "video" && type !== "audio" && type !== "compound"));
+	clipList(tracks).every(({ type }) => type !== "video" && type !== "audio" && type !== "compound");
 
 function moment(from: number, to: number, before: { in: number; out: number }, after: { in: number; out: number }) {
 	const [lastIn, firstOut] = [before.in, from - before.out];
@@ -72,12 +69,11 @@ export function stretchTemplate(scene: TScene, duration: MediaTime, edges?: { in
 			...(element.animations && { animations: mapAnimationTimes({ animations: element.animations, map: (time) => at(element.startTime + time) - startTime }) }),
 		};
 	};
-	return { ...next, tracks: mapTracks(scene.tracks, (track) => ({ ...track, elements: track.elements.map(change) }) as typeof track) };
+	return { ...next, tracks: mapClips(scene.tracks, change) };
 }
 
 const clipsOf = (scenes: readonly TScene[], sceneId: string): CompoundElement[] =>
-	scenes.flatMap(({ tracks }) => trackList(tracks).flatMap(({ elements }) =>
-		(elements as TimelineElement[]).filter((element): element is CompoundElement => element.type === "compound" && element.sceneId === sceneId)));
+	scenes.flatMap(({ tracks }) => clipList(tracks).filter((element): element is CompoundElement => element.type === "compound" && element.sceneId === sceneId));
 
 /** The clip shows all of its template, and no other clip does: it was not cut. */
 export const isWholeTemplate = (scenes: readonly TScene[], element: TimelineElement): boolean =>
