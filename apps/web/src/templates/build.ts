@@ -6,7 +6,7 @@ import { calculateTotalDuration } from "@/timeline";
 import type { CompoundElement, TimelineElement, TScene } from "@/timeline";
 import { mediaTimeFromSeconds, type MediaTime } from "@/wasm";
 import type { Frame, TemplateDefinition } from "./definition";
-import { fillTemplate } from "./fields";
+import { asMade, fillTemplate } from "./fields";
 import { type Layout, refitLetters } from "./letters";
 import { stretchTemplate, wholeTemplatePatch } from "./stretch";
 
@@ -56,7 +56,7 @@ export function buildTemplate({ definition, frame, locale, values = {}, duration
 			})),
 		},
 	};
-	const filled = fillTemplate(whole, { ...definition.start?.(frame), ...values });
+	const filled = fillTemplate(asMade(fillTemplate(whole, definition.start?.(frame) ?? {}), ({ field }) => Object.hasOwn(values, field.id)), values);
 	const length = (duration === undefined ? calculateTotalDuration({ tracks }) : seconds(duration)) as MediaTime;
 	const { agentId: _none, ...element } = built as CompoundElement & { agentId?: string };
 	return { scene: stretchTemplate(filled, length), element: { ...element, duration: length, ...wholeTemplatePatch(length) } };

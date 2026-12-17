@@ -1,3 +1,4 @@
+import type { ParamValue } from "@/params";
 import type { MediaTime } from "@/wasm";
 
 /** A property a field sets: `param` is a key of the element's params, or `hidden`. */
@@ -23,8 +24,8 @@ export type TemplateField = {
 
 /** What makes a compound clip's content a template (`TScene.template`). */
 export type SceneTemplate = {
-	/** Where it came from, and which version of it. */
-	from?: { id: string; hash: string };
+	/** Where it came from, and which version of it. `made` is what that version has of its own, so an update knows what was filled in since. */
+	from?: { id: string; hash: string; made?: { in: MediaTime; out: MediaTime; values: Record<string, ParamValue> } };
 	name: string;
 	/** The frame its layout is made for now. */
 	frame: { width: number; height: number };

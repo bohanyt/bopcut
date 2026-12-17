@@ -25,7 +25,7 @@ const { usePropertiesStore } = await import("@/components/editor/panels/properti
 const { getPropertiesConfig } = await import("@/components/editor/panels/properties/registry");
 const { buildTemplate } = await import("../build");
 const { BUILT_IN_TEMPLATES } = await import("../built-in");
-const { fillByPerson } = await import("../fields");
+const { fillByPerson, readTemplateFields } = await import("../fields");
 const { checkTemplateFile } = await import("../file");
 const { useTemplateFocus } = await import("../focus");
 const { useOwnTemplates } = await import("../own");
@@ -37,6 +37,7 @@ const { deleteTemplate } = await import("./own-template-card");
 const { createTranslator } = await import("@/i18n/translate");
 const { toast } = await import("sonner");
 const { placeTemplate } = await import("../place");
+const { mapClips } = await import("../tracks");
 const { matchesTemplate, TemplatesView } = await import("./templates-view");
 const { MultiTemplateSection, TemplateTab } = await import("./template-tab");
 
@@ -220,6 +221,75 @@ test("the Template tab says how its edges work, and Reset brings the design back
 	expect(dom.document.body.textContent).toContain("This clip shows only a part of the template, so its edges trim it instead of stretching it");
 });
 
+test("a newer version of a design shows on its clips; this one or all of them take it in one step, with what was filled in", async () => {
+	const { editor, refs, clip, title } = editorWith(0, 5, 10);
+	await act(async () => saveAs(editor, [refs[0]], "My strip"));
+	for (const startTime of [t(5), t(10)]) await act(async () => { await placeTemplate({ editor, id: "my-strip", locale: "en", startTime }); });
+	const copies = () => editor.scenes.getScenes().filter(({ template }) => template?.from?.id === "my-strip");
+	const texts = () => copies().map(({ tracks }) => ["title", "subtitle"].map((name) => every(tracks).find((part) => part.name === name)!.params.content));
+	const [first, second] = copies();
+	const [nameField] = first.template!.fields;
+	editor.timeline.changeTemplates({ sceneIds: [first.id], change: (scene) => fillByPerson(scene, { [nameField.id]: "Rani" }) });
+	const tab = () => show(<TemplateTab element={clip()} trackId={refs[0].trackId} />);
+	await tab();
+	expect(all("[data-template-newer]")).toEqual([]);
+	const colors = () => copies().map((scene) => readTemplateFields(scene).find(({ kind }) => kind === "color")!.value);
+	// The design is saved again in another color, with other words of its own.
+	const file = server.get("my-strip")!;
+	const newer = JSON.parse(JSON.stringify(file).replaceAll("Sari Wulandari", "Full name").replaceAll("Marine biologist", "Role").replaceAll("#C81D34", "#00AA55")) as TemplateFile;
+	server.set("my-strip", { ...newer, name: "My strip 2" });
+	await act(async () => root.render(null));
+	await tab();
+	const button = (name: string) => all("[data-template-newer] button").find(({ textContent }) => textContent === name)!;
+	expect(all("[data-template-newer] button").map(({ textContent }) => textContent)).toEqual(["Update this", "Update all 3 in this project"]);
+	const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
+	await fire(button("Update this"), "click");
+	await settle();
+	// The words of the clip it was made from are this video's, also where nobody typed them again.
+	expect([texts(), colors()]).toEqual([[["Rani", "Marine biologist"], ["Sari Wulandari", "Marine biologist"], ["Sari Wulandari", "Marine biologist"]], ["#00AA55", "#C81D34", "#C81D34"]]);
+	expect(all("[data-template-newer]")).toEqual([]);
+	await act(async () => editor.command.undo());
+	expect(all("[data-template-newer]").length).toBe(1);
+	// A locked clip keeps the version it has.
+	const locked = every(editor.scenes.getActiveScene().tracks).find((element) => element.type === "compound" && element.sceneId === second.id)!;
+	const trackOf = [...editor.scenes.getActiveScene().tracks.overlay].find(({ elements }) => elements.some(({ id }) => id === locked.id))!;
+	await act(async () => editor.timeline.setElementsLocked({ elements: [{ trackId: trackOf.id, elementId: locked.id }], locked: true }));
+	await tab();
+	await fire(button("Update all 2 in this project"), "click");
+	await settle();
+	expect([texts(), colors()]).toEqual([[["Rani", "Marine biologist"], ["Sari Wulandari", "Marine biologist"], ["Full name", "Role"]], ["#00AA55", "#C81D34", "#00AA55"]]);
+	await act(async () => editor.command.undo());
+	expect(colors()).toEqual(["#C81D34", "#C81D34", "#C81D34"]);
+	expect(title()).toBe("Rani");
+});
+
+test("a template in a Mix of another shape can be laid out for it, with one click", async () => {
+	const { editor, refs, clip } = editorWith(0);
+	await show(<TemplateTab element={clip()} trackId={refs[0].trackId} />);
+	const button = () => all("[data-template-fit-frame]")[0];
+	expect(button()).toBeUndefined();
+	spyOn(editor.project, "getCanvasSizeOrNull").mockReturnValue({ width: 1080, height: 1920 });
+	await act(async () => editor.timeline.changeTemplates({ sceneIds: [clip().sceneId], change: (scene) => fillByPerson(scene, { title: "Rani" }) }));
+	await show(<TemplateTab key="again" element={clip()} trackId={refs[0].trackId} />);
+	await fire(button(), "click");
+	await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+	const content = editor.scenes.getScenes().find(({ id }) => id === clip().sceneId)!;
+	expect([content.template!.frame, button()]).toEqual([{ width: 1080, height: 1920 }, undefined] as never);
+	expect(every(content.tracks).find(({ name }) => name === "title")!.params.content).toBe("Rani");
+	await act(async () => editor.command.undo());
+	expect(button().textContent).toBe("Fit to this frame");
+	// Something locked inside keeps the whole as it is; the person is told.
+	const told = spyOn(toast, "info").mockReturnValue("");
+	editor.timeline.changeTemplates({ sceneIds: [clip().sceneId], change: (scene) => ({ ...scene, tracks: mapClips(scene.tracks, (part) => (part.name === "title" ? { ...part, locked: true } : part)) }) });
+	const now = () => editor.scenes.getScenes().find(({ id }) => id === clip().sceneId);
+	const before = now();
+	await fire(button(), "click");
+	await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+	await fire(all("button").find(({ textContent }) => textContent === "Reset to template")!, "click");
+	await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+	expect([now() === before, told.mock.calls.length]).toEqual([true, 2]);
+});
+
 test("the fields of a design are named in the language of the interface, whoever placed it; a name somebody gave stays", async () => {
 	const { editor, refs: [ref] } = editorWith(0);
 	const element = every(editor.scenes.getActiveScene().tracks).find(({ id }) => id === ref.elementId) as CompoundElement;
@@ -314,7 +384,9 @@ test("clips saved as a template become one compound clip that is it, in one Undo
 	await act(async () => saveAs(editor, clips, "Episode opener"));
 	expect([...server.keys()]).toEqual(["episode-opener"]);
 	const made = editor.scenes.getScenes().find(({ template }) => template)!;
-	expect([made.template!.from, made.template!.fields.map(({ id }) => id)]).toEqual([{ id: "episode-opener", hash: "hash of Episode opener" }, ["title", "color1"]]);
+	expect([made.template!.from, made.template!.fields.map(({ id }) => id)]).toEqual([
+		{ id: "episode-opener", hash: "hash of Episode opener", made: { in: t(0), out: t(0), values: { color1: "#C81D34" } } }, ["title", "color1"],
+	]);
 	expect(every(editor.scenes.getActiveScene().tracks).some(({ type, name }) => type === "compound" && name === "Episode opener")).toBe(true);
 
 	await act(async () => { await placeTemplate({ editor, id: "episode-opener", locale: "en", startTime: t(10) }); });
@@ -365,11 +437,13 @@ test("changed and saved over the one it came from, it keeps its id; Reset then b
 	expect([content().template!.from!, { id: "my-strip", hash: "of another one" }, { ...content().template!.from!, id: "other" }].map((head) => isCopyOf(draft, head))).toEqual([true, false, false]);
 	await act(async () => saveAs(editor, refs, "My strip", "my-strip"));
 	expect([[...server.keys()], JSON.stringify(server.get("my-strip")).includes("Rani")]).toEqual([["my-strip"], true]);
-	const { resetTemplate } = await import("../reset");
-	expect(JSON.stringify((await resetTemplate({ editor, scene: content(), locale: "en" }))!.scene.tracks)).toContain("Rani");
+	const { remakeTemplates } = await import("../remake");
+	editor.timeline.changeTemplates({ sceneIds: [content().id], change: (scene) => fillByPerson(scene, Object.fromEntries(scene.template!.fields.slice(0, 1).map(({ id }) => [id, "Ayu"]))) });
+	expect(title()).toBe("Ayu");
+	await remakeTemplates({ editor, sceneIds: [content().id], locale: "en" });
 	expect(title()).toBe("Rani");
 	server.clear();
-	await expect(resetTemplate({ editor, scene: content(), locale: "en" })).rejects.toThrow("none");
+	await expect(remakeTemplates({ editor, sceneIds: [content().id], locale: "en" })).rejects.toThrow("none");
 	expect(freeName([headOf("a", checkTemplateFile({ ...(await fileWith("Opener")) })), headOf("b", await fileWith("opener 2"))], " Opener ")).toBe("Opener 3");
 });
 const fileWith = async (name: string): Promise<TemplateFile> => {

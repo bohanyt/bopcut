@@ -62,7 +62,7 @@ import { mixOp } from "./draft-ops/mix";
 import { cutOp, freezeOp } from "./draft-ops/cut";
 import { deleteOp, groupOp, ungroupOp } from "./draft-ops/structure";
 import { audioTrackOp, evidenceOp, motionOp, replaceMediaOp, wordsOp } from "./draft-ops/media";
-import { fillTemplateFields, refuseFieldsAsParams, templateOp } from "./draft-ops/template";
+import { fillTemplateFields, refuseFieldsAsParams, renewTemplate, templateOp } from "./draft-ops/template";
 import { stretchedContent, stretchTemplate, wholeTemplatePatch } from "@/templates/stretch";
 
 /** `compound` = add into that compound clip's content (times relative to it). */
@@ -96,6 +96,8 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[]; force?: bo
 		attachTo?: AgentAttachTo;
 		/** Templates: what is filled in, by field id, such as `{title: "Sari Wulandari"}` (see draft-ops/template). */
 		fields?: Record<string, unknown>;
+		/** Templates, before `fields`: laid out for the frame of the timeline, or made again from the newest version of their design (see draft-ops/template). */
+		template?: "fit" | "update";
 	}
 	| { op: "delete"; match: AgentMatch }
 	/** Deletes the matched element and puts `element` in its place, as one op (all or nothing). */
@@ -206,7 +208,7 @@ type SetOp = Extract<DraftOp, { op: "set" }>;
 const SET_FIELDS: Record<keyof SetOp, true> = {
 	op: true, match: true, onConflict: true, take: true, force: true, start: true, duration: true, trimStart: true, name: true, params: true, caption: true,
 	keyframes: true, keyframesMode: true, rules: true, speed: true, maintainPitch: true, muteRamp: true, masks: true, effects: true, effectsMode: true, cut: true, startAtWord: true, endAfterWord: true,
-	space: true, angle: true, attachTo: true, fields: true,
+	space: true, angle: true, attachTo: true, fields: true, template: true,
 };
 /** What to send instead, for snapshot fields that a `set` does not change. */
 const SET_INSTEAD: Record<string, string> = {
@@ -688,6 +690,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 					replace({ ...nested, ...(space.is && { space: space.is }), updatedAt: new Date() });
 				}
 				refuseFieldsAsParams(ctx, hit.element, op.params);
+				if (op.template !== undefined) renewTemplate(ctx, hit, op.template, result);
 				if (op.fields !== undefined) fillTemplateFields(ctx, hit, op.fields, { take: new Set(takenFields), kept }, result);
 				// A whole template gets longer or shorter in its middle; a trim, and one that was cut, works as on any clip.
 				const stretched = op.duration !== undefined && !op.trimStart ? stretchedContent(list, hit.element) : null;

@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { toast } from "sonner";
 import { Section, SectionContent, SectionField, SectionFields, SectionHeader, SectionTitle } from "@/components/section";
 import { PropertyParamField } from "@/components/editor/panels/properties/components/property-param-field";
 import { Button } from "@/components/ui/button";
@@ -14,20 +13,22 @@ import { isLockedElement } from "@/timeline/lock";
 import type { CompoundElement, ElementRef, TScene } from "@/timeline/types";
 import { mediaTimeFromSeconds, mediaTimeToSeconds } from "@/wasm";
 import { fillByPerson, fitByPerson, pictureFit, sharedTemplateFields } from "../fields";
-import { TemplateGone } from "../own-types";
 import { isWholeTemplate, stretchedContent, stretchTemplate } from "../stretch";
 import { useTemplateFocus } from "../focus";
 import { saveAsTemplate } from "./save-template-host";
+import { FitToFrame, NewerVersion, remake } from "./template-updates";
+
+/** What is known of the designs bopcut comes with, once it is loaded; without it names stay as they were stored. */
+function useNames(): typeof import("../names") | null {
+	const [names, setNames] = useState<typeof import("../names") | null>(null);
+	useEffect(() => { void import("../names").then(setNames, () => {}); }, []);
+	return names;
+}
 
 /** The templates these clips show, again when one changes, with the names of a design in the language of the interface. */
-function useTemplates(sceneIds: readonly string[]): TScene[] {
+function useTemplates(sceneIds: readonly string[], names: ReturnType<typeof useNames>): TScene[] {
 	const { scenes } = useEditor();
 	const { locale } = useI18n();
-	const [names, setNames] = useState<typeof import("../names") | null>(null);
-	useEffect(() => {
-		// Without them the names stay as they were stored.
-		void import("../names").then(setNames, () => {});
-	}, []);
 	const subscribe = useCallback((listener: () => void) => scenes.subscribe(listener), [scenes]);
 	const all = useSyncExternalStore(subscribe, () => scenes.getScenes(), () => scenes.getScenes());
 	const found = all.filter(({ id, template }) => template && sceneIds.includes(id));
@@ -140,7 +141,8 @@ function TemplateTiming({ content, element }: { content: TScene; element: Compou
 export function TemplateTab({ element, trackId }: { element: CompoundElement; trackId: string }) {
 	const { t, locale } = useI18n();
 	const editor = useEditor();
-	const [content] = useTemplates([element.sceneId]);
+	const names = useNames();
+	const [content] = useTemplates([element.sceneId], names);
 	const fields = useRef<HTMLDivElement>(null);
 	const focusWanted = useTemplateFocus((state) => state.elementId === element.id);
 	useEffect(() => {
@@ -153,27 +155,18 @@ export function TemplateTab({ element, trackId }: { element: CompoundElement; tr
 	if (!content?.template) return null;
 	const { template } = content;
 
-	const reset = async () => {
-		const { resetTemplate } = await import("../reset");
-		const now = () => editor.scenes.getScenes().find(({ id }) => id === content.id);
-		const before = now();
-		const after = before && await resetTemplate({ editor, scene: before, locale });
-		if (!after) return;
-		// Changed meanwhile: the person went on with it.
-		if (now() === before) editor.timeline.changeTemplates({ sceneIds: [content.id], change: () => after.scene }, after.added);
-		else after.drop();
-	};
-
 	return (
 		<>
 			<Section sectionKey={`${element.id}:template`}>
 				<SectionHeader>
 					<SectionTitle>{template.name}</SectionTitle>
 				</SectionHeader>
+				{names && <NewerVersion content={content} builtInVersion={names.builtInVersion} />}
 				<SectionContent>
 					<div ref={fields} data-template-fields>
 						<SectionFields>
 							<TemplateFields contents={[content]} />
+							<FitToFrame contents={[content]} />
 						</SectionFields>
 					</div>
 				</SectionContent>
@@ -190,7 +183,7 @@ export function TemplateTab({ element, trackId }: { element: CompoundElement; tr
 					{t("template.save")}
 				</Button>
 				{template.from && (
-					<Button size="sm" variant="secondary" className="flex-1" onClick={() => void reset().catch((error: unknown) => toast.error(t(error instanceof TemplateGone ? "template.gone" : "template.loadFailed")))}>
+					<Button size="sm" variant="secondary" className="flex-1" onClick={() => void remake({ editor, sceneIds: [content.id], locale, t })}>
 						{t("template.reset")}
 					</Button>
 				)}
@@ -205,7 +198,7 @@ export function MultiTemplateSection({ refs }: { refs: readonly ElementRef[] }) 
 	const editor = useEditor();
 	const clips = editor.timeline.getElementsWithTracks({ elements: [...refs] })
 		.flatMap(({ track, element }) => (element.type === "compound" && !isLockedElement(track, element) ? [element.sceneId] : []));
-	const contents = useTemplates(clips);
+	const contents = useTemplates(clips, useNames());
 	if (contents.length < 2 || sharedTemplateFields(contents).length === 0) return null;
 	return (
 		<Section sectionKey="templates-selected">
@@ -215,6 +208,7 @@ export function MultiTemplateSection({ refs }: { refs: readonly ElementRef[] }) 
 			<SectionContent>
 				<SectionFields>
 					<TemplateFields key={contents.map(({ id }) => id).join()} contents={contents} />
+					<FitToFrame contents={contents} />
 				</SectionFields>
 			</SectionContent>
 		</Section>

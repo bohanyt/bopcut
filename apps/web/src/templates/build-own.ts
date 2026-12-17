@@ -6,7 +6,7 @@ import { buildDefaultParamValues, getBuiltInElementParams } from "@/params/regis
 import { mediaTimeFromSeconds, ZERO_MEDIA_TIME } from "@/wasm";
 import type { BuiltTemplate } from "./build";
 import type { Frame } from "./definition";
-import { fillTemplate } from "./fields";
+import { asMade, fillTemplate } from "./fields";
 import { sceneOfFile, type TemplateFile } from "./file";
 import { fitClip, fitToFrame } from "./fit-frame";
 import { stretchTemplate, wholeTemplatePatch } from "./stretch";
@@ -43,7 +43,7 @@ function withMedia(scene: TScene, media: Readonly<Record<string, string>>): TSce
 export function buildOwnTemplate({ file, hash, media = {}, frame, duration, values = {}, agentId }: OwnTemplate & { frame: Frame; duration?: number; values?: Record<string, unknown>; agentId?: string }): BuiltTemplate {
 	const whole = fitToFrame(withMedia(sceneOfFile(file, hash), media), frame);
 	const length = duration === undefined ? calculateTotalDuration({ tracks: whole.tracks }) : mediaTimeFromSeconds({ seconds: duration });
-	const content = stretchTemplate(fillTemplate(whole, values), length);
+	const content = stretchTemplate(fillTemplate(asMade(whole, ({ field }) => Object.hasOwn(values, field.id)), values), length);
 	const { params = {}, ...moves } = file.clip ? fitClip(file.clip, file.frame, frame) : {};
 	const clip: CompoundElement = {
 		id: "clip", type: "compound", name: file.name, sceneId: content.id, startTime: ZERO_MEDIA_TIME, duration: length, ...wholeTemplatePatch(length),

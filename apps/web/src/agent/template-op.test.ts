@@ -6,6 +6,8 @@ import { fillByPerson, readTemplateFields } from "@/templates/fields";
 import { fieldChoices, toTemplateFile } from "@/templates/save";
 import { buildTemplate } from "@/templates/build";
 import { getChannelKeys } from "@/templates/test-keys";
+import { mapClips } from "@/templates/tracks";
+import { recordHumanTrackEdit } from "@/timeline/human-fields";
 import { calculateTotalDuration, type CompoundElement, type TimelineElement, type TScene } from "@/timeline";
 import { fixture, getHost, t } from "@/timeline/__tests__/compound-fixtures";
 import { TICKS_PER_SECOND } from "@/wasm";
@@ -243,16 +245,87 @@ describe("a template of the person's own", () => {
 		expect(out.results[0].error).toContain(why);
 	});
 
+	test("update makes it again from the newest version, with what was filled in; nothing the person changed inside is undone", () => {
+		const newer = { hash: "def", file: JSON.parse(JSON.stringify(own.file).replace("Host", "Guest").replace("Rani Utami", "Full name")) as OwnTemplate["file"] };
+		const now = { templateOf: (id: string) => (id === "my-host" ? newer : undefined) };
+		const first = run(fixture(), { ...MINE, fields: { title: "Budi Santoso" } }, { templateOf }).scenes;
+		const update = (scenes: TScene[], more: object = {}, with_: object = now) => run(scenes, { op: "set", match: MATCH, template: "update", ...more }, with_);
+		const out = update(first);
+		expect([out.results[0].ok, filled(out.scenes), contentOf(out.scenes).template?.from?.hash]).toEqual([true, { title: "Budi Santoso", subtitle: "Guest" }, "def"]);
+		expect(all(contentOf(out.scenes)).map(({ agentId }) => agentId).sort()).toEqual(all(contentOf(first)).map(({ agentId }) => agentId).sort());
+		// Given in the op, though the design says it too: it stays.
+		expect(filled(update(run(fixture(), { ...MINE, fields: { title: "Rani Utami" } }, { templateOf }).scenes).scenes)).toEqual({ title: "Rani Utami", subtitle: "Guest" });
+		// In the same op it can be filled in and get another length.
+		const also = update(first, { duration: 8, fields: { subtitle: "Chef" } });
+		expect([filled(also.scenes), clipOf(also.scenes).duration, calculateTotalDuration({ tracks: contentOf(also.scenes).tracks })]).toEqual([{ title: "Budi Santoso", subtitle: "Chef" }, t(8), t(8)]);
+		expect(update(out.scenes).results[0].warnings).toEqual(["guest has the newest version of my-host already"]);
+		// Typed by the person: it stays, and stays theirs.
+		const theirs = update(typed(first, { title: "Rani" }));
+		expect([filled(theirs.scenes).title, all(contentOf(theirs.scenes)).find(({ agentId }) => agentId === "guest.title")!.humanFields]).toEqual(["Rani", ["params.content"]]);
+		const moved = first.map((scene) => (scene.id === contentOf(first).id ? { ...scene, tracks: recordHumanTrackEdit(scene.tracks, mapClips(scene.tracks, (clip) => (clip.agentId === "guest.title" ? { ...clip, params: { ...clip.params, "transform.positionX": 5 } } : clip))) } : scene));
+		expect(update(moved).results[0].error).toContain("the person changed params.transform.positionX of guest.title inside guest, which an update would undo");
+		expect(update(first, {}, { templateOf: () => undefined }).results[0].error).toContain("there is no template any more that guest could be updated from");
+		expect(update(first, { template: "newest" }).results[0].error).toContain('template is "fit" or "update" (guest)');
+		expect(run(fixture(), { op: "set", match: { agentId: all(getHost(fixture()))[0].agentId ?? "x", id: all(getHost(fixture()))[0].id }, template: "fit" }).results[0].error).toContain("template is for templates");
+	});
+
+	test("what the person typed since the snapshot is not written over in the draft that updates it", () => {
+		const newer = { ...own, hash: "def" };
+		const before = run(fixture(), { ...MINE, fields: { title: "Budi Santoso" } }, { templateOf }).scenes;
+		const now = typed(before, { title: "Rani" });
+		const more = { base: fieldsMapOf(before), templateOf: () => newer };
+		const update = { op: "set", match: MATCH, template: "update" };
+		expect(run(now, { ...update, fields: { title: "Sari" } }, more).results[0].error).toContain("stale: the user changed fields.title after basedOn");
+		const later = run(now, [update, { op: "set", match: { agentId: "guest.title" }, params: { content: "Sari" } }, { op: "set", match: MATCH, fields: { title: "Sari", subtitle: "Chef" } }], more);
+		expect(later.results.map(({ ok }) => ok)).toEqual([true, false, false]);
+		const kept = run(now, { ...update, fields: { title: "Sari", subtitle: "Chef" } }, { ...more, onConflict: "keep" });
+		expect([kept.results[0].kept, filled(kept.scenes)]).toEqual([["fields.title"], { title: "Rani", subtitle: "Chef" }]);
+		// The clips both versions have are the same clips still.
+		expect(all(contentOf(kept.scenes)).map(({ id }) => id)).toEqual(all(contentOf(now)).map(({ id }) => id));
+	});
+
+	test("an update does not bring back what was deleted inside, nor take out what the person added, and neither it nor fit goes past a lock", () => {
+		const first = run(fixture(), MINE, { templateOf }).scenes;
+		const inside = (change: (tracks: TScene["tracks"]) => TScene["tracks"]) => first.map((scene) => (scene.id === contentOf(first).id ? { ...scene, tracks: change(scene.tracks) } : scene));
+		const set = (scenes: TScene[], template: string, more: object = {}) => run(scenes, { op: "set", match: MATCH, template }, { templateOf: () => ({ ...own, hash: "def" }), ...more }).results[0].error;
+		const only = (keep: (clip: TimelineElement) => boolean) => inside(({ overlay, ...tracks }) => ({ ...tracks, overlay: overlay.map((track) => ({ ...track, elements: (track.elements as TimelineElement[]).filter(keep) }) as typeof track) }));
+		const without = only(({ agentId }) => agentId !== "guest.title");
+		const why = "a clip was deleted inside guest, which an update would undo";
+		// The title is a field: that it is gone shows without a snapshot.
+		expect(set(without, "update")).toContain(why);
+		const noField = without.map((scene) => (scene.template ? { ...scene, template: { ...scene.template, fields: [] } } : scene));
+		expect([set(noField, "update"), set(noField, "update", { base: fieldsMapOf(first), now: undefined })]).toEqual([undefined, expect.stringContaining(why)]);
+		const added = inside(({ overlay: [top, ...rest], ...tracks }) => ({ ...tracks, overlay: [{ ...top, elements: [...top.elements, { ...top.elements[0], id: "new", name: "Extra", agentId: undefined }] } as typeof top, ...rest] }));
+		expect(set(added, "update")).toContain("the person added Extra inside guest, which an update would undo");
+		const locked = inside((tracks) => mapClips(tracks, (clip) => (clip.agentId === "guest.title" ? { ...clip, locked: true } : clip)));
+		expect([set(locked, "update"), set(locked, "fit")]).toEqual([expect.stringContaining("locked: guest.title"), expect.stringContaining("locked: guest.title")]);
+	});
+
+	test("fit lays it out for the frame of the timeline, with what it has", () => {
+		const tall = { canvas: { width: 1080, height: 1920 } };
+		const out = run(placed(), { op: "set", match: MATCH, template: "fit" }, tall);
+		const direct = run(fixture(), GUEST, tall).scenes;
+		expect([out.results[0].ok, contentOf(out.scenes).template?.frame, filled(out.scenes).title]).toEqual([true, tall.canvas, "Budi Santoso"]);
+		const places = (scenes: TScene[]) => all(contentOf(scenes)).map(({ params }) => Math.round(Number(params["transform.positionY"] ?? 0)));
+		expect(places(out.scenes)).not.toEqual(places(placed()));
+		expect(places(direct).length).toBe(places(out.scenes).length);
+	});
+
 	test("is read once for a draft, and only when an op names it", async () => {
 		const asked: string[] = [];
 		const ops = [MINE, { ...MINE, start: 9 }, GUEST, { ...GUEST, template: "bad" }, { ...GUEST, template: "gone" }, { op: "delete", match: MATCH }, { op: "template" }];
-		const find = await ownTemplatesForDraft(ops as never, async (id) => {
+		const placedOwn = run(fixture(), { ...MINE, agent_id: "own" }, { templateOf }).scenes;
+		const find = await ownTemplatesForDraft(ops as never, { scenes: fixture(), rootSceneId: "main" }, async (id) => {
 			asked.push(id);
 			if (id === "bad") throw new Error("not a file");
 			return id === "my-host" ? own : null;
 		});
 		expect(asked).toEqual(["my-host", "bad", "gone"]);
 		expect([find("my-host"), find("bad"), find("gone"), find("margin-name")]).toEqual([own, "template bad cannot be used: not a file", undefined, undefined]);
+		asked.length = 0;
+		const updates = [{ op: "set", match: { agentId: "own" }, template: "fit" }, { op: "set", match: { agentId: "none" }, template: "update" }, { op: "set", match: { agentId: "own" }, template: "update" }];
+		await ownTemplatesForDraft(updates as never, { scenes: placedOwn, rootSceneId: "main" }, async (id) => { asked.push(id); return own; });
+		expect(asked).toEqual(["my-host"]);
 	});
 
 	test("comes first in the list, under its kind and under own, with the files that cannot be read", () => {

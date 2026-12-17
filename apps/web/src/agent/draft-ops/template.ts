@@ -1,4 +1,4 @@
-// The template op puts a ready-made design on the timeline, filled in; `fields` of a set op changes one later.
+// The template op puts a ready-made design on the timeline, filled in; `fields` and `template` of a set op change one later.
 import type { DraftContext, OpOf } from "./context";
 import { checkAgentDuration, createAgentTrack, secs } from "../elements";
 import { mergeHumanFields } from "../human-conflicts";
@@ -7,8 +7,11 @@ import { assertNotStale, StaleError } from "../stale";
 import { findTrackByName } from "../track-names";
 import { buildTemplate } from "@/templates/build";
 import { buildOwnTemplate } from "@/templates/build-own";
+import { BUILT_IN_TEMPLATES } from "@/templates/built-in";
 import { templateDefinition } from "@/templates/catalog";
-import { fillTemplate, readTemplateFields, templateFacts } from "@/templates/fields";
+import { fitToFrame } from "@/templates/fit-frame";
+import { renewedTemplate } from "@/templates/renew";
+import { fillTemplate, notedAs, readTemplateFields, templateFacts } from "@/templates/fields";
 import { MOST_LETTERS } from "@/templates/letters";
 import { freeLayerOnTop } from "@/templates/track";
 import type { TemplateField } from "@/templates/types";
@@ -97,6 +100,43 @@ export function templateOp(ctx: DraftContext, op: OpOf<"template">, result: any)
 	ctx.address(result, "element", target.sceneId, clip.id);
 }
 
+/**
+ * The `template` of a set op. "fit" lays it out for the frame of the timeline. "update" makes it again from its design
+ * as that is now, with what was filled in; not while the person changed something else inside, which that would undo.
+ * Neither is done with something locked inside.
+ */
+export function renewTemplate(ctx: DraftContext, { element }: ElementHit, how: unknown, result: any): void {
+	const label = element.agentId ?? element.name;
+	const scene = element.type === "compound" ? ctx.sceneOf(element.sceneId) : undefined;
+	if (!scene?.template) throw new Error(`set: template is for templates (${label})`);
+	const { template: { from, fields }, tracks } = scene;
+	if (how !== "fit" && how !== "update") throw new Error(`set: template is "fit" or "update" (${label})`);
+	const inside = orderedTracks(tracks).flatMap((track) => (track.elements as TimelineElement[]).map((clip) => ({ track, clip })));
+	const locked = inside.find(({ track, clip }) => isLockedElement(track, clip));
+	if (locked) throw lockedClipError(locked.clip);
+	if (how === "fit") return ctx.replace(fitToFrame(scene, ctx.canvas));
+	const own = from && ctx.templateOf?.(from.id);
+	if (typeof own === "string") throw new Error(own);
+	const design = own ?? BUILT_IN_TEMPLATES.find(({ id }) => id === from?.id);
+	if (!from || !design) throw new Error(`set: there is no template any more that ${label} could be updated from`);
+	if (from.hash === ("file" in design ? design.hash : String(design.version))) {
+		result.warnings = [`${label} has the newest version of ${from.id} already`];
+		return;
+	}
+	const undoes = (what: string) => new Error(`set: ${what} inside ${label}, which an update would undo; the person can update it in its Template tab`);
+	for (const { clip } of inside) {
+		const filled = new Set(fields.flatMap(({ set }) => set.filter((target) => target.element === clip.id).map(({ param }) => notedAs(clip, param))));
+		const theirs = [...(clip.humanFields ?? []), ...ctx.changedByPerson({ sceneId: scene.id, element: clip })].find((field) => !filled.has(field));
+		if (theirs) throw undoes(`the person changed ${theirs} of ${clip.agentId ?? clip.name}`);
+		// What the agent placed is named after its clip.
+		if (element.agentId && !clip.agentId) throw undoes(`the person added ${clip.name}`);
+	}
+	const left = new Set(inside.map(({ clip }) => clip.id));
+	const wasThere = [...(ctx.base?.keys() ?? [])].some((key) => key.startsWith(`${scene.id}:`) && !left.has(key.slice(scene.id.length + 1)));
+	if (wasThere || fields.some(({ set }) => set.some((target) => !left.has(target.element)))) throw undoes("a clip was deleted");
+	ctx.replace(renewedTemplate({ scene, design, locale: "en", agentId: element.agentId, keep: true }));
+}
+
 /** A field sent as a param would be stored on the clip and change nothing in the picture. */
 export function refuseFieldsAsParams(ctx: DraftContext, element: TimelineElement, params: unknown): void {
 	const scene = element.type === "compound" && params ? ctx.list.find(({ id }) => id === element.sceneId) : undefined;
@@ -127,8 +167,7 @@ export function fillTemplateFields(ctx: DraftContext, hit: ElementHit, fields: u
 	const setBy = (id: string) => (scene.template?.fields.find((field) => field.id === id)?.set ?? []).flatMap(({ element: clipId, param }) => {
 		const found = clips.get(clipId);
 		if (!found) return [];
-		const path = param === "hidden" || param === "mediaId" ? "unmanaged" : param === "content" && found.clip.type === "text" && found.clip.caption ? "caption" : `params.${param}`;
-		return [{ ...found, path }];
+		return [{ ...found, path: notedAs(found.clip, param) }];
 	});
 	/** Whether the person filled this in since: theirs to keep. Without `keep` the op is stale. */
 	const isTheirs = (id: string) => setBy(id).some(({ clip, track, path }) => {

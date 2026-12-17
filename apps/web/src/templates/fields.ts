@@ -105,7 +105,7 @@ function targetsOf(field: TemplateField, elements: Map<string, TimelineElement>)
 	});
 }
 
-const same = (a: ParamValue | null, b: ParamValue | null) =>
+export const sameValue = (a: ParamValue | null, b: ParamValue | null) =>
 	a === b || (typeof a === "string" && typeof b === "string" && a.startsWith("#") && a.toLowerCase() === b.toLowerCase());
 
 /** The fields of a template as they are now. One whose clips are all gone is left out. */
@@ -120,7 +120,7 @@ export function readTemplateFields({ template, tracks }: Pick<TScene, "template"
 		const value = first.property.read(first.element);
 		return [{
 			field, kind, param: first.property.param,
-			value: others.every(({ element, property }) => same(property.read(element), value)) ? value : null,
+			value: others.every(({ element, property }) => sameValue(property.read(element), value)) ? value : null,
 			animated: targets.some(({ element, property }) => isAnimated(element, property)),
 		}];
 	});
@@ -137,7 +137,7 @@ export function sharedTemplateFields(contents: readonly TScene[]): TemplateField
 		if (theirs.some((other) => !other)) return [];
 		return [{
 			...state,
-			value: theirs.every((other) => other!.value !== null && same(other!.value, state.value)) ? state.value : null,
+			value: theirs.every((other) => other!.value !== null && sameValue(other!.value, state.value)) ? state.value : null,
 			animated: state.animated || theirs.some((other) => other!.animated),
 		}];
 	});
@@ -176,7 +176,7 @@ export function fillTemplate(scene: TScene, values: Record<string, unknown>): TS
 		for (const { target, property } of targetsOf(state.field, elements)) {
 			const element = elements.get(target.element)!;
 			const next = target.as === "ink" ? inkOn(String(value)) : coerceParamValue({ param: property.param, value });
-			if (next === null || same(property.read(element), next)) continue;
+			if (next === null || sameValue(property.read(element), next)) continue;
 			const written = property.write(element, next);
 			elements.set(element.id, element.type === "text" && written.type === "text" && target.param === "content" ? reconcileCaptionEdit(element, written) : written);
 			changed.add(element.id);
@@ -188,11 +188,32 @@ export function fillTemplate(scene: TScene, values: Record<string, unknown>): TS
 	return { ...scene, tracks: mapTracks(scene.tracks, change), updatedAt: new Date() };
 }
 
-/** The same filled in by the person: an agent's later draft leaves it as it is. */
-export function fillByPerson(scene: TScene, values: Record<string, unknown>): TScene {
-	const after = fillTemplate(scene, values);
-	return after === scene ? scene : { ...after, tracks: recordHumanTrackEdit(scene.tracks, after.tracks) };
+/**
+ * The content as its design has it: what its fields have now is the design's own, and what is filled in from here on
+ * is not. Nor is what `isFilled` says: words given that are the design's too, and those of a clip that became one.
+ */
+export function asMade(scene: TScene, isFilled: (state: TemplateFieldState) => boolean): TScene {
+	const { template } = scene;
+	if (!template?.from) return scene;
+	const values = Object.fromEntries(readTemplateFields(scene).flatMap((state) => (state.value === null || state.animated || isFilled(state) ? [] : [[state.field.id, state.value]])));
+	return { ...scene, template: { ...template, from: { ...template.from, made: { in: template.in, out: template.out, values } } } };
 }
+
+/** The same filled in by the person: an agent's later draft leaves it as it is. */
+export const fillByPerson = (scene: TScene, values: Record<string, unknown>): TScene => byPerson(scene, fillTemplate(scene, values));
+
+/** `after`, with what differs from `before` noted as the person's. */
+export const byPerson = (before: TScene, after: TScene): TScene => (after === before ? before : { ...after, tracks: recordHumanTrackEdit(before.tracks, after.tracks) });
+
+/** What a field changes of a clip, by the name the person's changes are noted with (`humanFields`); "unmanaged": it has none. */
+export const notedAs = (clip: TimelineElement, param: string) =>
+	(param === "hidden" || param === "mediaId" ? "unmanaged" : param === "content" && clip.type === "text" && clip.caption ? "caption" : `params.${param}`);
+
+/** Whether the person filled this field in, of a template an agent placed. */
+export const isByPerson = ({ template, tracks }: TScene, fieldId: string): boolean => {
+	const set = template?.fields.find(({ id }) => id === fieldId)?.set ?? [];
+	return clipList(tracks).some((clip) => set.some(({ element, param }) => element === clip.id && clip.humanFields?.includes(notedAs(clip, param))));
+};
 
 /** The clips a field shows its picture in, those that have a box. */
 const boxedClips = ({ template, tracks }: Pick<TScene, "template" | "tracks">, fieldId: string) => {
@@ -206,13 +227,15 @@ export function pictureFit(scenes: readonly TScene[], fieldId: string): PictureB
 	return others.every((fit) => fit === first) ? first : null;
 }
 
-/** The picture of a field whole in its box, or covering it, as the person chose. */
-export function fitByPerson(scene: TScene, fieldId: string, fit: PictureBox["fit"]): TScene {
+/** The picture of a field whole in its box, or covering it. */
+export function fitPicture(scene: TScene, fieldId: string, fit: PictureBox["fit"]): TScene {
 	const clips = new Set(boxedClips(scene, fieldId).filter(({ params }) => readPictureBox(params)!.fit !== fit).map(({ id }) => id));
 	if (clips.size === 0) return scene;
-	const tracks = mapClips(scene.tracks, (element) => (clips.has(element.id) ? { ...element, params: { ...element.params, [BOX_FIT]: fit } } : element));
-	return { ...scene, tracks: recordHumanTrackEdit(scene.tracks, tracks), updatedAt: new Date() };
+	return { ...scene, tracks: mapClips(scene.tracks, (element) => (clips.has(element.id) ? { ...element, params: { ...element.params, [BOX_FIT]: fit } } : element)), updatedAt: new Date() };
 }
+
+/** The same as the person chose it. */
+export const fitByPerson: typeof fitPicture = (scene, fieldId, fit) => byPerson(scene, fitPicture(scene, fieldId, fit));
 
 /** A template on the timeline as `set` takes it: what its fields have now (null: their clips differ). Animated ones are left out. */
 export function templateFacts(scene: TScene): { id?: string; fields: Record<string, ParamValue | null> } | undefined {
