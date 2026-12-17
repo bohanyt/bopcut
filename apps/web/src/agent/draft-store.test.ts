@@ -2,21 +2,27 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { consumeAppliedDraft, draftResultFile, keepStagedChanges, projectResultFile, recordDraftResult } from "./draft-store";
+import { consumeAppliedDraft, draftResultFile, noteAppliedDraft, projectResultFile, recordDraftResult } from "./draft-store";
 
-test("what Reject needs of a draft is kept with its project, and anything else sent for it is passed over", async () => {
+test("an applied draft is noted with the version from before it, with what Reject needs, and anything else sent for that is passed over", async () => {
 	const data = await fs.mkdtemp(path.join(os.tmpdir(), "drafts-")), previous = process.env.BOPENCUT_DATA;
 	process.env.BOPENCUT_DATA = data;
-	const versions = path.join(data, "projects", "p", "versions"), result = { projectId: "p", versionBefore: "1796119200000-draft" };
+	const versions = path.join(data, "projects", "p", "versions"), result = { applied: true, projectId: "p", versionBefore: "1796119200000-draft", appliedAt: "2026-12-01T10:00:05.000Z", results: [{ ok: true }, { ok: false }, { ok: true }] };
 	const staged = { notes: ["n1"], changes: "{}" };
 	try {
 		await fs.mkdir(versions, { recursive: true });
 		await fs.writeFile(path.join(versions, "index.json"), JSON.stringify({ versions: [{ id: result.versionBefore, at: new Date(0).toISOString(), kind: "draft" }] }));
-		for (const [other, value] of [[result, undefined], [result, { notes: "n1", changes: "{}" }], [result, { notes: [1], changes: "{}" }], [result, { notes: ["n1"] }],
-			[{ ...result, projectId: "../p" }, staged], [{ ...result, versionBefore: "../1796119200000-draft" }, staged], [{ projectId: "p" }, staged]] as const) await keepStagedChanges(other, value);
+		const noted = async () => JSON.parse(await fs.readFile(path.join(versions, "index.json"), "utf8")).versions[0];
+		for (const other of [{ ...result, applied: false }, { ...result, projectId: "../p" }, { ...result, versionBefore: "../1796119200000-draft" }, { applied: true, projectId: "p" }]) await noteAppliedDraft(other, staged);
+		expect(await noted()).not.toHaveProperty("draft");
+		for (const value of [undefined, { notes: "n1", changes: "{}" }, { notes: [1], changes: "{}" }, { notes: ["n1"] }]) await noteAppliedDraft(result, value);
 		expect(await fs.readdir(versions)).toEqual(["index.json"]);
-		await keepStagedChanges(result, staged);
+		expect(await noted()).toMatchObject({ draft: { at: result.appliedAt, changes: 2 } });
+		await noteAppliedDraft(result, staged);
 		expect((await fs.readdir(versions)).sort()).toEqual([`${result.versionBefore}.changes.gz`, "index.json"]);
+		// Too large to be stored with what each op did: it comes with how many there were.
+		await noteAppliedDraft({ ...result, results: [], resultsTooLarge: 9000 }, undefined);
+		expect(await noted()).toMatchObject({ draft: { changes: 9000 } });
 	} finally {
 		if (previous === undefined) delete process.env.BOPENCUT_DATA;
 		else process.env.BOPENCUT_DATA = previous;

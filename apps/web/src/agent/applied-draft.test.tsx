@@ -21,6 +21,7 @@ const { useVersionsDialog } = await import("@/project/versions-dialog-state");
 const { SessionDrafts } = await import("./components/session-drafts");
 const { aiDialogView } = await import("./components/ai-indicator");
 const { playChanges, playStretches } = await import("./play-changes");
+const { dismissWhileAway, useWhileAway } = await import("./while-away");
 const { AppliedDraftCard, ChangeList, shownValue } = await import("./components/applied-draft-card");
 
 /** The fixture after a draft: the title moved from 2 s to 4 s, the box deleted, a caption added at 8 s. */
@@ -210,6 +211,7 @@ afterEach(async () => {
 	root = null;
 	dom.document.body.innerHTML = "";
 	useAppliedDraft.setState({ draft: null, session: [] });
+	dismissWhileAway();
 	EditorCore.reset();
 });
 
@@ -377,12 +379,33 @@ describe("this session's drafts, from the AI indicator (#1731)", () => {
 		const other = { ...main, id: "other", tracks: { overlay: [], main: { ...main.tracks.main, elements: [] }, audio: [] } } as TScene;
 		editor.scenes.setScenes({ scenes: [...editor.scenes.getScenes(), other], activeSceneId: "other" });
 		let chosen = 0;
-		await render(<ChangeList draft={{ ...draft, id: 0, at: 0 }} onChoose={() => chosen++} />);
+		await render(<ChangeList draft={draft} onChoose={() => chosen++} />);
 		const buttons = [...dom.document.querySelectorAll("[data-draft-card-list] button")] as unknown as HTMLButtonElement[];
 		expect(buttons).toHaveLength(3);
 		for (const row of buttons) await act(async () => { row.click(); });
 		expect(chosen).toBe(0);
 		expect(editor.selection.getSelectedElements()).toEqual([]);
+	});
+
+	test("one line says what changed while the project was closed, after the card of a draft applied here", async () => {
+		const { draft } = applyDraft();
+		const away = { projectId: "p1", before: draft.before, after: draft.after, mediaName: new Map<string, string>(), count: "7" };
+		useWhileAway.setState({ away });
+		await render(<AppliedDraftCard />);
+		expect([button("data-draft-card") !== null, button("data-away-card")]).toEqual([true, null]);
+		await act(async () => { button("data-draft-card-dismiss")!.click(); });
+		const line = "Your AI changed 7 things since you were last here.";
+		expect(dom.document.querySelector("[data-away-card] span")?.textContent).toBe(line);
+		expect(dom.document.querySelector("[data-draft-card-status]")?.textContent).toBe(line);
+		for (const marker of ["data-draft-card-play", "data-draft-card-changes", "data-draft-card-versions"]) expect(button(marker)).not.toBeNull();
+		expect(button("data-draft-card-undo")).toBeNull();
+		await act(async () => { button("data-draft-card-dismiss")!.click(); });
+		expect([button("data-away-card"), useWhileAway.getState().away]).toEqual([null, null]);
+		// Another project's line is not shown, and goes.
+		await act(async () => { useWhileAway.setState({ away: { ...away, count: "1" } }); });
+		expect(dom.document.querySelector("[data-away-card] span")?.textContent).toBe("Your AI changed 1 thing since you were last here.");
+		await act(async () => { useWhileAway.setState({ away: { ...away, projectId: "p2" } }); });
+		expect([button("data-away-card"), useWhileAway.getState().away]).toEqual([null, null]);
 	});
 
 	test("the card keeps only the open project's drafts for the list", async () => {

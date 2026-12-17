@@ -14,10 +14,16 @@ import { openVersions } from "@/project/versions-dialog-state";
 import { mediaTimeFromSeconds, mediaTimeToSeconds } from "@/wasm";
 import { changedClips, dismissAppliedDraft, keepSessionOf, placesOn, useAppliedDraft, type AppliedDraft, type ChangedClip, type ChangeRow } from "../applied-draft";
 import { playChanges, playStretches } from "../play-changes";
+import { dismissWhileAway, useWhileAway, type WhileAway } from "../while-away";
 import { effectChangeText, effectSettingName } from "./effect-change-text";
 import { maskChangeText, maskSettingName } from "./mask-change-text";
 
 type Translate = ReturnType<typeof useI18n>["t"];
+/** What the lists and Play changes need of a draft, or of several. */
+type Changes = Pick<AppliedDraft, "before" | "after" | "mediaName">;
+
+const draftTitle = ({ t, draft }: { t: Translate; draft: AppliedDraft }) => draft.applied === 1 ? t("draftCard.title.one") : t("draftCard.title", { count: draft.applied });
+const awayTitle = ({ t, away }: { t: Translate; away: WhileAway }) => away.count === "1" ? t("draftCard.away.one") : t("draftCard.away", { count: away.count });
 
 /** Rows that say nothing a person reads: the track's id beside its name, the scene a grouped clip moved to. */
 const HIDDEN_FIELDS = new Set(["trackId", "sceneId"]);
@@ -78,13 +84,19 @@ export function AppliedDraftCard() {
 		if (projectId) keepSessionOf(projectId);
 	}, [projectId]);
 	const shown = !!draft && !stale && step !== "undone";
+	// What was changed while the project was closed, as long as no later draft has something to say.
+	const away = useWhileAway((state) => state.away), isAway = !shown && !!away && away.projectId === projectId;
+	useEffect(() => {
+		if (away && projectId && away.projectId !== projectId) dismissWhileAway();
+	}, [away, projectId]);
 	return (
 		<>
 			{/* Always mounted: a live region that comes with its text is often not read out. */}
 			<span role="status" aria-live="polite" className="sr-only" data-draft-card-status="">
-				{shown ? t("draftCard.title", { count: draft.applied }) : ""}
+				{shown ? draftTitle({ t, draft }) : isAway ? awayTitle({ t, away }) : ""}
 			</span>
 			{shown && <DraftCard key={draft.id} draft={draft} undoable={step === "last"} />}
+			{isAway && <AwayCard away={away} />}
 		</>
 	);
 }
@@ -93,7 +105,7 @@ function DraftCard({ draft, undoable }: { draft: AppliedDraft; undoable: boolean
 	const { t } = useI18n();
 	const phone = useIsMobile();
 	const [open, setOpen] = useState(false);
-	const title = t("draftCard.title", { count: draft.applied });
+	const title = draftTitle({ t, draft });
 	const notes = [
 		draft.failed > 0 && t("draftCard.failed", { count: draft.failed }),
 		draft.elsewhere !== null && t("draftCard.elsewhere", { scene: draft.elsewhere }),
@@ -105,7 +117,7 @@ function DraftCard({ draft, undoable }: { draft: AppliedDraft; undoable: boolean
 				<button type="button" className="min-w-0 flex-1 truncate py-1 text-left" onClick={() => setOpen(true)} data-draft-card-open="">
 					{title}
 				</button>
-				<DismissButton draft={draft} />
+				<DismissButton onDismiss={() => dismissAppliedDraft(draft.id)} />
 				<Sheet modal={false} open={open} onOpenChange={setOpen}>
 					<SheetContent side="bottom" className="flex max-h-[70dvh] flex-col gap-3 p-4" onOpenAutoFocus={(event) => event.preventDefault()}>
 						<SheetTitle>{title}</SheetTitle>
@@ -132,16 +144,9 @@ function DraftCard({ draft, undoable }: { draft: AppliedDraft; undoable: boolean
 			{notes.length > 0 && <span className="text-muted-foreground text-xs">{notes.join(" · ")}</span>}
 			<div className="ml-auto flex items-center gap-1.5">
 				<PlayButton draft={draft} />
-				<Popover>
-					<PopoverTrigger asChild>
-						<Button variant="ghost" size="sm" className="h-7" data-draft-card-changes="">{t("draftCard.whatChanged")}</Button>
-					</PopoverTrigger>
-					<PopoverContent align="end" className="max-h-96 w-96 overflow-y-auto p-0">
-						<ChangeList draft={draft} />
-					</PopoverContent>
-				</Popover>
+				<ChangesButton draft={draft} />
 				<UndoButton draft={draft} undoable={undoable} />
-				<DismissButton draft={draft} />
+				<DismissButton onDismiss={() => dismissAppliedDraft(draft.id)} />
 			</div>
 			{!undoable && (
 				<div className="flex basis-full flex-wrap items-center gap-x-2 text-xs">
@@ -153,10 +158,63 @@ function DraftCard({ draft, undoable }: { draft: AppliedDraft; undoable: boolean
 	);
 }
 
-function DismissButton({ draft }: { draft: AppliedDraft }) {
+/** One line about the drafts applied while the project was closed. */
+function AwayCard({ away }: { away: WhileAway }) {
+	const { t } = useI18n();
+	const phone = useIsMobile();
+	const [open, setOpen] = useState(false);
+	const title = awayTitle({ t, away });
+	if (phone) {
+		return (
+			<div className="flex shrink-0 items-center gap-1 border-b px-2 py-1 text-sm" data-away-card="">
+				<button type="button" className="min-w-0 flex-1 py-1 text-left" onClick={() => setOpen(true)} data-away-card-open="">{title}</button>
+				<DismissButton onDismiss={dismissWhileAway} />
+				<Sheet modal={false} open={open} onOpenChange={setOpen}>
+					<SheetContent side="bottom" className="flex max-h-[70dvh] flex-col gap-3 p-4" onOpenAutoFocus={(event) => event.preventDefault()}>
+						<SheetTitle>{title}</SheetTitle>
+						<div className="flex flex-wrap gap-2">
+							<PlayButton draft={away} />
+							<VersionsButton onOpen={() => setOpen(false)} />
+						</div>
+						<div className="min-h-0 flex-1 overflow-y-auto">
+							<ChangeList draft={away} />
+						</div>
+					</SheetContent>
+				</Sheet>
+			</div>
+		);
+	}
+	return (
+		<div className="bg-muted/40 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-1.5 text-sm" data-away-card="">
+			<span className="font-medium">{title}</span>
+			<div className="ml-auto flex items-center gap-1.5">
+				<PlayButton draft={away} />
+				<ChangesButton draft={away} />
+				<VersionsButton variant="outline" />
+				<DismissButton onDismiss={dismissWhileAway} />
+			</div>
+		</div>
+	);
+}
+
+function ChangesButton({ draft }: { draft: Changes }) {
 	const { t } = useI18n();
 	return (
-		<Button variant="ghost" size="icon" className="size-7" aria-label={t("draftCard.dismiss")} title={t("draftCard.dismiss")} onClick={() => dismissAppliedDraft(draft.id)} data-draft-card-dismiss="">
+		<Popover>
+			<PopoverTrigger asChild>
+				<Button variant="ghost" size="sm" className="h-7" data-draft-card-changes="">{t("draftCard.whatChanged")}</Button>
+			</PopoverTrigger>
+			<PopoverContent align="end" className="max-h-96 w-96 overflow-y-auto p-0">
+				<ChangeList draft={draft} />
+			</PopoverContent>
+		</Popover>
+	);
+}
+
+function DismissButton({ onDismiss }: { onDismiss: () => void }) {
+	const { t } = useI18n();
+	return (
+		<Button variant="ghost" size="icon" className="size-7" aria-label={t("draftCard.dismiss")} title={t("draftCard.dismiss")} onClick={onDismiss} data-draft-card-dismiss="">
 			<HugeiconsIcon icon={Cancel01Icon} />
 		</Button>
 	);
@@ -187,13 +245,13 @@ function UndoButton({ draft, undoable, onUndone }: { draft: AppliedDraft; undoab
 }
 
 /** Where the timeline from before the draft still is, once the draft is no longer the last step. */
-function VersionsButton({ onOpen }: { onOpen?: () => void }) {
+function VersionsButton({ onOpen, variant = onOpen ? "outline" : "link" }: { onOpen?: () => void; variant?: "outline" | "link" }) {
 	const { t } = useI18n();
 	return (
 		<Button
-			variant={onOpen ? "outline" : "link"}
+			variant={variant}
 			size="sm"
-			className={onOpen ? "h-7" : "h-auto p-0 text-xs"}
+			className={variant === "outline" ? "h-7" : "h-auto p-0 text-xs"}
 			// On a phone its sheet closes, so the focus goes to the project menu afterwards.
 			onClick={(event) => { openVersions(onOpen ? null : event.currentTarget); onOpen?.(); }}
 			data-draft-card-versions=""
@@ -203,7 +261,7 @@ function VersionsButton({ onOpen }: { onOpen?: () => void }) {
 	);
 }
 
-function PlayButton({ draft }: { draft: AppliedDraft }) {
+function PlayButton({ draft }: { draft: Changes }) {
 	const editor = useEditor();
 	const { t } = useI18n();
 	const stopRef = useRef<(() => void) | null>(null);
@@ -253,7 +311,7 @@ function PlayButton({ draft }: { draft: AppliedDraft }) {
 }
 
 /** What the draft changed, clip by clip; choosing one selects it and moves the playhead to it (then `onChoose`). */
-export function ChangeList({ draft, onChoose }: { draft: AppliedDraft; onChoose?: () => void }) {
+export function ChangeList({ draft, onChoose }: { draft: Changes; onChoose?: () => void }) {
 	const editor = useEditor();
 	const { t } = useI18n();
 	const clips = useMemo(() => changedClips(draft), [draft]);

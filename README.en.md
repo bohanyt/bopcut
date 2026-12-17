@@ -42,6 +42,7 @@ Two things always hold: you can undo every agent change, and the agent does not 
 **Edit with an agent**
 - The agent drafts from your material, and its changes show up in the editor within a few seconds as one Undo step.
 - The parts of a clip you edited are kept when the agent rewrites. To let the agent change them again, allow it from the clip menu.
+- If the agent worked while you had the project closed, one line says so when you open it again: play the changes, or see them clip by clip.
 - **Earlier versions** in the project menu: the timeline is kept before each agent draft and when you export, and you can save your own. Restoring one is a single Undo step. The files are small, as media are not copied.
 - Leave a note on a time range, on a clip, or on a box you draw in the preview. The agent reads it, replies, and marks it done.
 - When the agent is unsure of an edit, it marks it **Needs review**. Play it from just before, then **Keep** or **Reject** it in the notes list. Until you answer, no agent changes those clips. A Reject undoes that edit right away and leaves the rest of the draft; one Undo brings it back. Where the editor cannot safely take it apart, it says why and the agent undoes it later; until then, **Keep it after all** withdraws the Reject.

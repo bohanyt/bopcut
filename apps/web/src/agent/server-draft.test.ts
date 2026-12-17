@@ -122,7 +122,7 @@ describe("drafts the server applies when no tab has the project open", () => {
 		expect(await listVersions(ID)).toEqual([]);
 		const result = await submit([{ op: "set", match: { id: "bg" }, params: { opacity: 0.5 } }], { label: "Fade the background" });
 		const versions = await listVersions(ID);
-		expect(versions).toMatchObject([{ id: result!.versionBefore, kind: "draft", label: "Fade the background" }]);
+		expect(versions).toMatchObject([{ id: result!.versionBefore, kind: "draft", label: "Fade the background", draft: { at: result!.appliedAt, changes: 1 } }]);
 		const before = await openVersion(ID, versions[0].id);
 		expect(bg(scenesFromStored(before!.scenes)).params.opacity).not.toBe(0.5);
 		expect(bg(await stored()).params.opacity).toBe(0.5);

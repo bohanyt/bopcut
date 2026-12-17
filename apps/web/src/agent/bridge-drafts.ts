@@ -48,6 +48,7 @@ import { cutsIn } from "./draft-cuts";
 import { stagedDraft } from "./staged-draft";
 import { applyRestoreVersion, restoresVersion } from "./restore-version-draft";
 import { keepVersion } from "@/project/versions";
+import { rememberVisit } from "@/project/last-visits";
 import { getReachableScenes, resolveMatch, selectionInScene } from "./scene-graph";
 import { mediaIdsInScenes } from "@/core/managers/media-manager";
 import type { SaveSession } from "@/core/managers/save-manager";
@@ -111,6 +112,9 @@ function releaseFinished() {
 }
 let flushing = false;
 async function reportResult(body: Record<string, unknown>): Promise<void> {
+	// It was shown here, so the next visit does not tell of it (while-away.ts). Not yet in a tab nobody is looking at:
+	// its card goes when the browser drops the tab, and leaving it once seen counts as the visit (playhead-memory.ts).
+	if (body.applied === true && !globalThis.document?.hidden && typeof body.projectId === "string" && !isAgentPage() && EditorCore.getInstance().project.getActiveOrNull()?.metadata.id === body.projectId) rememberVisit(body.projectId);
 	if (!(await postDraftResult(body)) && applyingIn.size) unpostedDrafts.push(body);
 }
 

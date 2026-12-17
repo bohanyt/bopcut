@@ -9,6 +9,7 @@
 // A tab is editable until the server has said who edits (a moment after the project opens): what is
 // done in that moment in a tab that turns out not to edit is dropped, not saved over the other tab.
 import type { EditorCore } from "@/core";
+import { lastVisit, rememberVisit } from "@/project/last-visits";
 import { useOpenTabs } from "./open-tabs";
 import { onTabStream, onTabStreamMessage } from "./tab-stream";
 import { toast } from "sonner";
@@ -61,7 +62,7 @@ export function startEditingTab({ editor, streamTab, fetchImpl = pageFetch, agen
 	 * the saved project is newer than the one this tab read, and it is read again.
 	 */
 	const ask = async (id: string): Promise<void> => {
-		const working = `agent-working:${id}`;
+		const working = `agent-working:${id}`, left = lastVisit(id);
 		try {
 			for (let again = false; ; again = true) {
 				const had = editor.save.storedCopy(id);
@@ -74,6 +75,14 @@ export function startEditingTab({ editor, streamTab, fetchImpl = pageFetch, agen
 					continue;
 				}
 				if (had && typeof body?.revision === "string") await editor.save.readAgain({ had, revision: body.revision });
+				// Another project was opened while this one was read again: what changed in it is told the next time.
+				if (activeId() !== id) return;
+				// A tab that only shows the project says nothing: the one that edits it, or this one after **Edit here**, does.
+				if (isViewOnly()) return;
+				rememberVisit(id);
+				// Only someone who had it open before has something to catch up on.
+				if (left !== null) void import("./while-away").then(({ showWhileAway }) => showWhileAway({ editor, projectId: id, left }))
+					.catch((error) => console.warn("What changed since the last visit could not be shown:", error));
 				return;
 			}
 		} catch (error) {
