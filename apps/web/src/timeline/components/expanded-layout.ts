@@ -11,7 +11,7 @@ import { getMaskDefinition } from "@/masks";
 import { maskKeyParams } from "@/masks/at-time";
 import { maskNumber } from "@/masks/modes";
 import { getElementParams } from "@/params/registry";
-import { getElementKeyframes } from "@/animation";
+import { isAnimationPath, isPathAnimated } from "@/animation";
 import { KEYFRAME_LANE_HEIGHT_PX } from "./layout";
 
 export interface ExpandedRow {
@@ -42,6 +42,8 @@ const PROPERTY_GROUPS: PropertyGroupDefinition[] = [
 	{ matchesPath: (path) => path.startsWith("effects.") },
 	{ matchesPath: (path) => path.startsWith("masks.") },
 ];
+/** Those of no group (a text's size, the turn of a 3D model, a shake), after the others. */
+const OTHERS: PropertyGroupDefinition = { matchesPath: (path) => !PROPERTY_GROUPS.some((group) => group.matchesPath(path)) };
 
 const PROPERTY_LABELS: Partial<Record<string, StaticMessageKey>> = {
 	"transform.positionX": "params.positionX",
@@ -94,13 +96,13 @@ export function getExpandedRows({
 }: {
 	animations: ElementAnimations | undefined;
 }): ExpandedRow[] {
-	const keyframes = getElementKeyframes({ animations });
-	const propertyPaths = [...new Set(keyframes.map((kf) => kf.propertyPath))];
+	// One that moves by itself has a lane without keyframes too: its curve.
+	const propertyPaths = Object.keys(animations ?? {}).filter((propertyPath) => isAnimationPath(propertyPath) && isPathAnimated({ animations, propertyPath }));
 	if (propertyPaths.length === 0) return [];
 
 	const rows: ExpandedRow[] = [];
 
-	for (const group of PROPERTY_GROUPS) {
+	for (const group of [...PROPERTY_GROUPS, OTHERS]) {
 		const groupPaths = propertyPaths.filter((path) =>
 			group.matchesPath(path),
 		);

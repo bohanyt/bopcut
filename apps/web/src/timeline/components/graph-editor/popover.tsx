@@ -50,6 +50,7 @@ export function GraphEditorPopover({
 	onCancelPreview,
 	canBounce = false,
 	onBounce,
+	overview,
 }: {
 	children: React.ReactNode;
 	side?: "top" | "bottom" | "left" | "right";
@@ -66,6 +67,8 @@ export function GraphEditorPopover({
 	/** The selection has a number to bounce: a bounce replaces its segment with keyframes (`onBounce`). */
 	canBounce?: boolean;
 	onBounce?: () => void;
+	/** The whole movement, above the piece of it that is shaped. */
+	overview?: React.ReactNode;
 }) {
 	const { t } = useI18n();
 	const [isExpanded, setIsExpanded] = useState(false);
@@ -120,7 +123,8 @@ export function GraphEditorPopover({
 					</div>
 				)}
 
-				<div className="px-3 py-3">
+				<div className="flex flex-col gap-3 px-3 py-3">
+					{overview}
 					{value ? (
 						<BezierGraph
 							value={value}

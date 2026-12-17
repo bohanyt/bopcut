@@ -181,9 +181,11 @@ import { useTimelineStore } from "@/timeline/timeline-store";
 import { selectClipOnMenuOpen } from "@/timeline/clip-menu-selection";
 import { isTransitionPart, transitionPartType } from "@/timeline/transition-link";
 import { KEYFRAME_LANE_HEIGHT_PX, VIDEO_WAVEFORM_STRIP_PX } from "./layout";
+import { LaneCurve } from "./lane-curve";
 import { showsVideoWaveform } from "./video-waveform";
 import {
 	getElementExpandedRows,
+	getExpandedRows,
 	getExpansionHeight,
 	type ExpandedRow,
 	rowLabel,
@@ -460,6 +462,7 @@ export const TimelineElement = memo(function TimelineElement({
 		() => getElementKeyframes({ animations: displayElement.animations, duration: displayElement.duration }),
 		[displayElement.animations, displayElement.duration],
 	);
+	const hasLanes = useMemo(() => getExpandedRows({ animations: displayElement.animations }).length > 0, [displayElement.animations]);
 
 	// A grouped clip says how to ungroup it with the key set now (only grouped clips read the keys).
 	const ungroupKey = useKeybindingsStore((state) =>
@@ -510,7 +513,7 @@ export const TimelineElement = memo(function TimelineElement({
 		>
 			{groupedLabel ? <GroupMark label={groupedLabel} locked={!!(element.locked || track.locked)} /> : null}
 			{attachedLabel ? <AttachedMark label={attachedLabel} locked={!!(element.locked || track.locked)} grouped={!!element.groupId} /> : null}
-			{elementKeyframes.length > 0 && elementWidth >= KEYFRAME_TOGGLE_MIN_WIDTH_PX ? (
+			{hasLanes && elementWidth >= KEYFRAME_TOGGLE_MIN_WIDTH_PX ? (
 				// The keyframe lanes for touch and keyboard too (the menu needs a right click, U a selection).
 				<button
 					type="button"
@@ -606,10 +609,10 @@ export const TimelineElement = memo(function TimelineElement({
 						onMenuChange(element.id, open);
 					}}
 				>
-					{elementKeyframes.length > 0 ? (
+					{hasLanes ? (
 						<TimelineElementKeyframes
 							element={element}
-							animations={displayElement.animations}
+							displayElement={displayElement}
 							elementKeyframes={elementKeyframes}
 							trackId={track.id}
 							zoomLevel={zoomLevel}
@@ -637,13 +640,13 @@ export const TimelineElement = memo(function TimelineElement({
 						{keyframeMenu ? (
 							<KeyframeMenuItems
 								keyframes={keyframeMenu}
-								onOpenGraphEditor={() => { keepFocusOnClose.current = true; }}
+								onFocusElsewhere={() => { keepFocusOnClose.current = true; }}
 							/>
 						) : (
 							<TimelineElementMenu
 								element={element}
 								track={track}
-								hasKeyframes={elementKeyframes.length > 0}
+								hasLanes={hasLanes}
 								isExpanded={isExpanded}
 								offline={offline}
 								onFocusElsewhere={() => { keepFocusOnClose.current = true; }}
@@ -658,7 +661,7 @@ export const TimelineElement = memo(function TimelineElement({
 
 function TimelineElementKeyframes({
 	element,
-	animations,
+	displayElement,
 	elementKeyframes,
 	trackId,
 	zoomLevel,
@@ -672,8 +675,8 @@ function TimelineElementKeyframes({
 	onKeyframeContextMenu,
 }: {
 	element: TimelineElementType;
-	/** The keys as shown now (a trim being dragged keeps them on the footage). */
-	animations: TimelineElementType["animations"];
+	/** The clip as shown now (a trim being dragged keeps the keys on the footage). */
+	displayElement: TimelineElementType;
 	onKeyframeContextMenu: KeyframeContextMenuHandler;
 	elementKeyframes: ElementKeyframe[];
 	trackId: string;
@@ -734,10 +737,11 @@ function TimelineElementKeyframes({
 	const expandedContent =
 		isExpanded && expandedRows.length > 0 ? (
 			<ExpandedKeyframeLanes
+				element={displayElement}
+				width={elementWidth}
 				rows={expandedRows}
 				keyframes={elementKeyframes}
 				trackId={trackId}
-				elementId={element.id}
 				displayedStartTime={displayedStartTime}
 				zoomLevel={zoomLevel}
 				elementLeft={elementLeft}
@@ -786,14 +790,14 @@ function TimelineElementKeyframes({
 function TimelineElementMenu({
 	element,
 	track,
-	hasKeyframes,
+	hasLanes,
 	isExpanded,
 	offline,
 	onFocusElsewhere,
 }: {
 	element: TimelineElementType;
 	track: ClipTrack;
-	hasKeyframes: boolean;
+	hasLanes: boolean;
 	isExpanded: boolean;
 	/** Its media file could not be loaded (the clip shows Media offline). */
 	offline: boolean;
@@ -1126,7 +1130,7 @@ function TimelineElementMenu({
 					),
 					canReplaceSubtitles(element, track) && <ReplaceSubtitlesMenuItem key="subtitles" element={element} track={track} />,
 					canReplaceSubtitles(element, track) && <RechunkCaptionsMenu key="words-per-caption" element={element} track={track} selected={selectedElements} />,
-					hasKeyframes && (
+					hasLanes && (
 						<ContextMenuItem
 							key="keyframes"
 							icon={<HugeiconsIcon icon={KeyframeIcon} />}
@@ -1814,10 +1818,11 @@ export function KeyframeIndicators({
 }
 
 function ExpandedKeyframeLanes({
+	element,
+	width,
 	rows,
 	keyframes,
 	trackId,
-	elementId,
 	displayedStartTime,
 	zoomLevel,
 	elementLeft,
@@ -1832,10 +1837,11 @@ function ExpandedKeyframeLanes({
 	selectionBox,
 	isBoxSelecting,
 }: {
+	element: TimelineElementType;
+	width: number;
 	rows: ExpandedRow[];
 	keyframes: ElementKeyframe[];
 	trackId: string;
-	elementId: string;
 	displayedStartTime: MediaTime;
 	zoomLevel: number;
 	elementLeft: number;
@@ -1868,6 +1874,7 @@ function ExpandedKeyframeLanes({
 }) {
 	const { t, locale } = useI18n();
 	const { isKeyframeSelected } = useKeyframeSelection();
+	const elementId = element.id;
 
 	const orderedKeyframes = useMemo(
 		() =>
@@ -1910,6 +1917,7 @@ function ExpandedKeyframeLanes({
 						className={cn("relative flex items-center bg-muted/50")}
 						style={{ height: `${KEYFRAME_LANE_HEIGHT_PX}px` }}
 					>
+						<LaneCurve element={element} path={row.propertyPath} width={width} dragged={keyframeDragState.draggingKeyframeIds} by={keyframeDragState.deltaTicks} />
 						{marks.map((mark) => {
 							const isBeingDragged = mark.keyframes.some((keyframe) =>
 								keyframeDragState.draggingKeyframeIds.has(keyframe.keyframeId),

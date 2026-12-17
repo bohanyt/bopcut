@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { expandedIdsByTrack } from "./expanded-layout";
+import { expandedIdsByTrack, getExpandedRows } from "./expanded-layout";
 
 const track = ({ id, clips }: { id: string; clips: string[] }) => ({ id, elements: clips.map((clip) => ({ id: clip })) });
 
@@ -40,4 +40,13 @@ test("the timeline's rows take their open lanes from the hook (#1479)", async ()
 	const source = await Bun.file(new URL("./index.tsx", import.meta.url)).text();
 	expect(source).toContain("const expandedByTrack = useExpandedIdsByTrack({ tracks, expandedElementIds });");
 	expect(source).toContain("expandedIds={expandedByTrack.get(track.id) ?? EMPTY_IDS}");
+});
+
+test("a property that moves by itself has a lane without keyframes, and so has one of no group, such as a text's size", () => {
+	const key = { id: "k", time: 0, value: 1, segmentToNext: "linear", tangentMode: "flat" };
+	const rows = (animations: object) => getExpandedRows({ animations: animations as never }).map(({ propertyPath }) => propertyPath);
+	const sway = { keys: [], rule: { kind: "sway", amount: 2, seconds: 3 } };
+	expect(rows({ fontSize: { keys: [key] }, opacity: sway, "shake.intensity": { keys: [key] }, "transform.rotate": { keys: [key] } })).toEqual(["opacity", "transform.rotate", "fontSize", "shake.intensity"]);
+	// A loop without a movement to repeat does nothing yet.
+	expect(rows({ opacity: { keys: [], rule: { kind: "loop", mode: "repeat" } } })).toEqual([]);
 });

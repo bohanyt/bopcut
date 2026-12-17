@@ -26,14 +26,15 @@ const originals = Object.keys(globals).map((key) => [key, Object.getOwnPropertyD
 let root: Root | null = null;
 
 const [X, Y, SX, SY] = ["transform.positionX", "transform.positionY", "transform.scaleX", "transform.scaleY"];
+const FOLDED: ParamGroup = { titleKey: "properties.cameraShake", rows: ["shake.intensity"], closedWhen: () => true };
 const GROUPS: ParamGroup[] = [{ rows: [{ position: [X, Y] }, { scale: [SX, SY] }, "transform.rotate", "opacity", "transform.unknown", "blendMode"] }];
 
-function Panel() {
+function Panel({ groups }: { groups: ParamGroup[] }) {
 	const editor = useEditor();
 	useEditor((e) => e.scenes.getActiveSceneOrNull());
 	const elements = useEditor((e) => e.selection.getSelectedElements());
 	const [selected] = editor.timeline.getElementsWithTracks({ elements });
-	return selected && <ElementParamsTab element={selected.element} trackId="t-main" groups={GROUPS} sectionKey="transform" />;
+	return selected && <ElementParamsTab element={selected.element} trackId="t-main" groups={groups} sectionKey="transform" />;
 }
 
 const at = (seconds: number) => mediaTime({ ticks: Math.round(seconds * TICKS_PER_SECOND) });
@@ -41,7 +42,7 @@ const keysAt = (...points: [seconds: number, value: number][]): ElementAnimation
 	keys: points.map(([seconds, value], index): ScalarAnimationKey => ({ id: `k${index}`, time: at(seconds), value, segmentToNext: "linear", tangentMode: "flat" })),
 });
 
-async function show(change: Partial<TimelineElement> = {}) {
+async function show(change: Partial<TimelineElement> = {}, groups = GROUPS) {
 	EditorCore.reset();
 	const editor = EditorCore.getInstance();
 	editor.save.stop();
@@ -57,7 +58,7 @@ async function show(change: Partial<TimelineElement> = {}) {
 	editor.selection.setSelectedElements({ elements: [{ trackId: "t-main", elementId: "bg" }] });
 	const { createRoot } = await import("react-dom/client");
 	root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as never);
-	await act(async () => { root?.render(<LocaleProvider initialLocale="en"><Panel /></LocaleProvider>); });
+	await act(async () => { root?.render(<LocaleProvider initialLocale="en"><Panel groups={groups} /></LocaleProvider>); });
 }
 
 const clip = () => EditorCore.getInstance().scenes.getActiveScene().tracks.main.elements[0];
@@ -89,7 +90,7 @@ afterAll(async () => {
 });
 beforeEach(() => {
 	dom.document.body.innerHTML = "";
-	useRulesPanelStore.setState({ open: null, fresh: false });
+	useRulesPanelStore.setState({ open: null, fresh: false, wanted: null });
 });
 afterEach(async () => {
 	if (root) await act(async () => { root?.unmount(); });
@@ -267,4 +268,54 @@ test("a size made larger in its field sways as much further", async () => {
 	expect([ruleOf(SX), ruleOf(SY)]).toMatchObject([{ amount: 0.04 }, { amount: 0.08 }]);
 	await undo();
 	expect(ruleOf(SX)).toMatchObject({ amount: 0.08 });
+});
+
+test("the panel draws what the property does over the clip, says it, and shows the playhead there", async () => {
+	await show({ animations: { [X]: keysAt([0, 0], [1, 100]) } });
+	const view = () => panel().querySelector("[data-movement-view]");
+	await press(wave("Opacity"));
+	expect(view()).toBeNull();
+	await press(button("Sway"));
+	expect(view()?.getAttribute("role")).toBe("img");
+	// An opacity of 100% cannot go higher.
+	expect(view()?.getAttribute("aria-label")).toBe("Repeats every 3 s, between 80% and 100%");
+	const line = view()!.querySelector("path")!.getAttribute("d");
+	const playhead = () => (panel().querySelector("[data-movement-playhead]") as unknown as HTMLElement | null)?.style.left;
+	expect(playhead()).toBe("0%");
+	const { startTime, duration } = clip();
+	await act(async () => { EditorCore.getInstance().playback.seek({ time: mediaTime({ ticks: startTime + duration / 2 }) }); });
+	expect(playhead()).toBe("50%");
+	expect(view()!.querySelector("path")!.getAttribute("d")).toBe(line);
+	await type("How far", "50");
+	expect(view()?.getAttribute("aria-label")).toBe("Repeats every 3 s, between 50% and 100%");
+	await press(wave("Position X"));
+	await press(button("Spring"));
+	expect(view()?.getAttribute("aria-label")).toMatch(/^Moves between 0px and 1\d\dpx$/);
+});
+
+test("a keyframe's menu opens the panel of its property, also in a part that is folded, and only while it is waited for", async () => {
+	const { ask } = useRulesPanelStore.getState();
+	await show({}, [...GROUPS, FOLDED]);
+	await act(async () => { ask({ elementId: "bg", path: SY }); });
+	expect(panel().getAttribute("aria-label")).toBe("Scale moves by itself");
+	expect(panel().contains(dom.document.activeElement as never)).toBe(true);
+	// Asked for again, it takes the focus back.
+	(dom.document.activeElement as unknown as HTMLElement).blur();
+	await act(async () => { ask({ elementId: "bg", path: SX }); });
+	expect(panel().contains(dom.document.activeElement as never)).toBe(true);
+	await act(async () => { ask({ elementId: "another", path: X }); });
+	expect(panel().getAttribute("aria-label")).toBe("Scale moves by itself");
+	await act(async () => { useRulesPanelStore.setState({ wanted: { elementId: "bg", path: X, at: Date.now() - 60_000 } }); });
+	expect(panel().getAttribute("aria-label")).toBe("Scale moves by itself");
+	expect(useRulesPanelStore.getState().wanted).toBeNull();
+
+	const header = () => all("button[aria-expanded][aria-controls]").find((candidate) => candidate.textContent === "Camera shake")!;
+	expect(header().getAttribute("aria-expanded")).toBe("false");
+	await act(async () => {
+		ask({ elementId: "bg", path: "shake.intensity" });
+		await new Promise((resolve) => setTimeout(resolve, 150));
+	});
+	expect(header().getAttribute("aria-expanded")).toBe("true");
+	expect(panel().getAttribute("aria-label")).toContain("moves by itself");
+	expect(panel().id).toBe("rules:bg:shake.intensity");
 });

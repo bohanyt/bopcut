@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Cancel01Icon } from "@hugeicons/core-free-icons";
 import { atRest, resolveAnimationPathValueAtTime, upsertPathKeyframe } from "@/animation";
 import { getRule, setRule } from "@/animation/rule-edits";
 import { standsAlone } from "@/animation/rules";
 import type { AnimationPath, ElementAnimations, PropertyRule } from "@/animation/types";
+import { valueCurveOf } from "@/animation/value-curve";
+import { SECTION_OPENS_MS, useRevealSection } from "@/components/section";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -19,6 +21,7 @@ import { cn } from "@/utils/ui";
 import { PropertyParamField, shownNumberParam } from "../components/property-param-field";
 import { useElementPlayhead } from "../hooks/use-element-playhead";
 import { useRulesPanelStore } from "../stores/rules-panel-store";
+import { MovementView } from "./movement-view";
 import {
 	amountParam, amountSuffix, anySeed, asKeyframes, canHaveRule, endsElsewhere, firstRule, isRuleKind, keysOf, partnerOf, PAST, PER_SECOND,
 	refusalOf, RULE_KINDS, type RuleKind, ruleNote, sameRule, SECONDS, SETTLE, startAmount, withRule,
@@ -32,6 +35,9 @@ export interface RuleOf {
 	paths: readonly [AnimationPath, ...AnimationPath[]];
 }
 
+/** How long a panel that was asked for waits for its property to show (its tab opens first). */
+const WAITS_MS = 2000;
+
 const keyOf = ({ element, paths }: RuleOf) => `${element.id}:${paths.join("+")}`;
 const panelId = (key: string) => `rules:${key}`;
 const ruleIn = ({ element, paths }: RuleOf): PropertyRule | undefined => paths.map((propertyPath) => getRule({ animations: element.animations, propertyPath })).find(Boolean);
@@ -42,6 +48,17 @@ export function RuleButton({ of, name, param }: { of: RuleOf; name: string; para
 	const key = keyOf(of);
 	const open = useRulesPanelStore((state) => state.open === key);
 	const toggle = useRulesPanelStore((state) => state.toggle);
+	const wanted = useRulesPanelStore(({ wanted: property }) => (property?.elementId === of.element.id && of.paths.includes(property.path) ? property.at : null));
+	const reveal = useRevealSection();
+	const openWanted = useEffectEvent(() => {
+		if (wanted === null) return;
+		const { show } = useRulesPanelStore.getState();
+		useRulesPanelStore.setState({ wanted: null });
+		if (Date.now() - wanted > WAITS_MS) return;
+		if (reveal()) setTimeout(() => show(key), SECTION_OPENS_MS);
+		else show(key);
+	});
+	useEffect(() => openWanted(), [wanted]);
 	if (!canHaveRule(param, of.element.animations, of.paths[0])) return null;
 	const rule = ruleIn(of);
 	const kind = rule && isRuleKind(rule.kind) ? rule.kind : undefined;
@@ -79,6 +96,7 @@ function OpenPanel({ of, name, shown, suffix }: { of: RuleOf; name: string; show
 	const key = keyOf(of);
 	const toggle = useRulesPanelStore((state) => state.toggle);
 	const settle = useRulesPanelStore((state) => state.settle);
+	const fresh = useRulesPanelStore((state) => state.fresh);
 	const frameHeight = useEditor((e) => e.project.getCanvasSizeOrNull()?.height ?? 1080);
 	const panel = useRef<HTMLDivElement>(null);
 	/** A movement that needs keyframes, chosen while there are none. */
@@ -87,11 +105,11 @@ function OpenPanel({ of, name, shown, suffix }: { of: RuleOf; name: string; show
 	const { isPlayheadWithinElementRange, getLocalTime } = useElementPlayhead({ startTime: element.startTime, duration: element.duration, hasKeyframes: false });
 
 	useEffect(() => {
-		if (!useRulesPanelStore.getState().fresh) return;
+		if (!fresh) return;
 		settle();
 		panel.current?.querySelector<HTMLElement>("[data-state=on]")?.focus({ preventScroll: true });
 		panel.current?.scrollIntoView?.({ block: "nearest" });
-	}, [settle]);
+	}, [fresh, settle]);
 
 	const { animations } = element;
 	const rule = ruleIn(of);
@@ -101,6 +119,7 @@ function OpenPanel({ of, name, shown, suffix }: { of: RuleOf; name: string; show
 	const kinds = isColor ? (["loop"] as const) : RULE_KINDS;
 	const chosen = asked ?? (rule && isRuleKind(rule.kind) ? rule.kind : "none");
 	const note = ruleNote(rule, keys, element.duration);
+	const curve = rule && !asked && shown.type === "number" ? valueCurveOf({ animations, propertyPath: path, value: Number(target?.getBaseValue() ?? 0), limits: target?.limits, duration: element.duration }) : null;
 
 	// A movement just chosen has settings the panel did not have: they come into view with it.
 	const grownFor = useRef(chosen);
@@ -232,6 +251,7 @@ function OpenPanel({ of, name, shown, suffix }: { of: RuleOf; name: string; show
 					</div>
 				</>
 			)}
+			{curve && shown.type === "number" && <MovementView curve={curve} element={element} path={path} shown={shownNumberParam(shown)} suffix={suffix ?? (shown.unit === "percent" ? "%" : undefined)} />}
 			{rule && !asked && (
 				<>
 					{shown.type === "number" && standsAlone(rule) && field(amountParam({ shown: shownNumberParam(shown), start }), rule.amount, amountSuffix(path, suffix ?? (shown.unit === "percent" ? "%" : undefined)), "amount")}

@@ -1,4 +1,4 @@
-import { atRest, getElementLocalTime, hasKeyframesForPath, keyTime, upsertPathKeyframe } from "@/animation";
+import { atRest, getElementLocalTime, getKeyframeAtTime, getRule, hasKeyframesForPath, keyTime, upsertPathKeyframe } from "@/animation";
 import { parseGraphicParamPath } from "@/animation/graphic-param-channel";
 import { mapKeyValues } from "@/animation/map-key-values";
 import { MIN_TRANSFORM_SCALE } from "@/animation/transform";
@@ -138,6 +138,11 @@ export function shiftAllKeys({ animations, propertyPath, from, to }: {
 	});
 }
 
+/** Whether a drag at this moment moves a whole movement that repeats, and not one moment of its round: it does, except on one of its keyframes. */
+function movesWhole({ animations, localTime }: Pick<GestureTarget<Record<string, number>>, "animations" | "localTime">, propertyPath: string): boolean {
+	return getRule({ animations, propertyPath })?.kind === "loop" && !getKeyframeAtTime({ animations, propertyPath, time: keyTime({ animations, propertyPath, time: localTime }) });
+}
+
 /** The update that gives a clip these numbers: as settings, or as keyframes at the playhead where it has some. */
 export function buildTransformGesturePatch<Values extends Record<string, number>>({
 	target,
@@ -158,7 +163,7 @@ export function buildTransformGesturePatch<Values extends Record<string, number>
 			// The keyframes of a graphic's own setting have a path of their own.
 			params[parseGraphicParamPath({ propertyPath })?.paramKey ?? propertyPath] = value;
 			if (SCALE_PATHS.includes(propertyPath)) animations = shiftAllKeys({ animations, propertyPath, from: from[propertyPath], to: value });
-		} else if (target.isWithinRange) {
+		} else if (target.isWithinRange && !movesWhole(target, propertyPath)) {
 			animations = upsertPathKeyframe({
 				animations,
 				propertyPath,
@@ -168,7 +173,7 @@ export function buildTransformGesturePatch<Values extends Record<string, number>
 				coerceValue: ({ value }) => value,
 			});
 		} else {
-			// A plain value would never show (the keys draw it), and a key at the playhead would not either.
+			// A plain value would never show (the keys draw it), and a key at the playhead would not either, or would bend every round.
 			animations = shiftAllKeys({ animations, propertyPath, from: from[propertyPath], to: value });
 		}
 	}
