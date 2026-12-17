@@ -1,5 +1,6 @@
 // What the *Moves by itself* panel of a property reads and writes: where a rule starts, how its numbers are
 // shown, and what the person should know about it.
+import { MOST_DELAY } from "@/animation/follow";
 import { arrivalAt, springLength, standsAlone } from "@/animation/rules";
 import { bakeRule, getFollow, getRule, ruleRefusal, setRule } from "@/animation/rule-edits";
 import { getChannelEntriesFromData } from "@/animation/channel-data";
@@ -99,6 +100,10 @@ export const SECONDS = number("seconds", "rules.seconds", { default: 3, min: 0.1
 export const PER_SECOND = number("perSecond", "rules.perSecond", { default: 2, min: 0.1, max: 30, step: 0.1, slider: { min: 0.1, max: 12, curve: "quadratic" } });
 export const PAST = number("past", "rules.past", { default: 0.4, min: 0, max: 200, step: 1, displayMultiplier: 100, slider: { min: 0, max: 100 } });
 export const SETTLE = number("settle", "rules.settle", { default: 0.45, min: 0.05, max: 10, step: 0.05, slider: { min: 0.1, max: 3, curve: "quadratic" } });
+/** How much later than the clip it follows, in seconds; typing goes further than the slider. Of several, the first one, and each next one than the one before it. */
+export const DELAY = number("delay", "follow.delay", { default: 0, min: -MOST_DELAY, max: MOST_DELAY, step: 0.05, slider: { min: -2, max: 2, detent: 0 } });
+export const DELAY_FIRST: NumberParamDefinition = { ...DELAY, key: "rule.delayFirst", labelKey: "follow.delayFirst" };
+export const DELAY_EACH = number("delayEach", "follow.delayEach", { default: 0.1, min: 0, max: MOST_DELAY, step: 0.05, slider: { min: 0, max: 1 } });
 
 export const anySeed = (): number => Math.floor(Math.random() * 100_000);
 

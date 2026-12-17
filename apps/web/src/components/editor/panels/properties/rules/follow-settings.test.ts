@@ -83,7 +83,7 @@ test("the clips to choose from show now, have a number and do not follow this on
 	const dot = box("dot", 0), late = box("late", 5), gone = box("gone", 0, { hidden: true } as never), song = audio("song", 0, 8) as TimelineElement;
 	const behind = picked(box("behind", 0), [X], title);
 	const tracks = tracksWith(title, dot, late, gone, behind, song);
-	const ids = (path: string, seconds = 1) => clipsToFollow({ tracks, of: of(title, path), time: t(seconds), standing }).map(({ id }) => id);
+	const ids = (path: string, seconds = 1) => clipsToFollow({ tracks, all: [of(title, path)], time: t(seconds), standing }).map(({ id }) => id);
 	expect(ids(X)).toEqual(["dot", "song"]);
 	// Another property of it makes no circle.
 	expect(ids(Y)).toEqual(["dot", "behind", "song"]);

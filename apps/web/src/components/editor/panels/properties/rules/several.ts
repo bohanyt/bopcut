@@ -1,7 +1,7 @@
 // *Moves by itself* for several selected clips: the properties all of them have, what they do together, and the
 // change each clip gets. Every function gives the updates of one edit, so a change is one Undo step.
 import { getFollow } from "@/animation/rule-edits";
-import type { ElementAnimations, PropertyRule } from "@/animation/types";
+import type { ElementAnimations, PropertyFollow, PropertyRule } from "@/animation/types";
 import { getGraphicDefinition } from "@/graphics";
 import type { StaticMessageKey } from "@/i18n/translate";
 import type { NumberParamDefinition, ParamDefinition } from "@/params";
@@ -65,13 +65,32 @@ export function sharedProperties(clips: readonly Clip[], partsOf: (element: Time
 
 export const on = ({ element }: Clip, { paths }: SharedProperty): RuledProperty => ({ element, paths });
 
+/** A clip of these whose property follows another clip, and how. */
+export interface Follower extends RuledProperty {
+	trackId: string;
+	follow: PropertyFollow;
+}
+const followersIn = (clips: readonly Clip[], { paths }: Pick<SharedProperty, "paths">): Follower[] => clips.flatMap(({ trackId, element }) => {
+	const follow = paths.map((propertyPath) => getFollow({ animations: element.animations, propertyPath })).find(Boolean);
+	return follow ? [{ trackId, element, paths, follow }] : [];
+});
+
+/** Those that follow, when that is what all of them do: the same of one clip, which can be one of these itself. */
+export function followersOf(clips: readonly Clip[], property: Pick<SharedProperty, "paths">): Follower[] | undefined {
+	const followers = followersIn(clips, property);
+	if (followers.length === 0) return undefined;
+	const [{ follow: { to, path } }] = followers;
+	const isSame = followers.every(({ follow }) => follow.to.join() === to.join() && follow.path === path);
+	return isSame && clips.every(({ element: { id } }) => to.includes(id) || followers.some(({ element }) => element.id === id)) ? followers : undefined;
+}
+
 /** The property the section opens with: one that moves by itself already, or the usual one. */
 export const firstProperty = (clips: readonly Clip[], properties: readonly SharedProperty[]): SharedProperty | undefined =>
-	properties.find((property) => clips.some((clip) => ruleIn(on(clip, property)))) ?? properties.find(({ paths: [path] }) => path === USUAL) ?? properties[0];
+	properties.find((property) => clips.some((clip) => ruleIn(on(clip, property))) || followersIn(clips, property).length > 0) ?? properties.find(({ paths: [path] }) => path === USUAL) ?? properties[0];
 
 export interface SeveralRules {
 	/** What they all do; "mixed" when they differ. */
-	kind: RuleKind | "none" | "mixed";
+	kind: RuleKind | "none" | "follow" | "mixed";
 	/** The rules of those that do it. */
 	rules: PropertyRule[];
 	/** How many do not, as they have no movement to repeat or to bounce. */
@@ -83,7 +102,8 @@ export function severalRules(clips: readonly Clip[], property: SharedProperty): 
 	const own = clips.map((clip) => ({ of: on(clip, property), rule: ruleIn(on(clip, property)) }));
 	const rules = own.flatMap(({ rule }) => (rule ? [rule] : []));
 	const [first] = rules;
-	const isFollower = clips.some(({ element: { animations } }) => property.paths.some((propertyPath) => getFollow({ animations, propertyPath })));
+	if (followersOf(clips, property)) return { kind: "follow", rules: [], still: 0 };
+	const isFollower = followersIn(clips, property).length > 0;
 	if (!first) return { kind: isFollower ? "mixed" : "none", rules, still: 0 };
 	const without = own.filter(({ rule }) => !rule);
 	const same = !isFollower && isRuleKind(first.kind) && rules.every(({ kind }) => kind === first.kind) && without.every(({ of }) => refusalOf(of.element, of.paths[0], first));

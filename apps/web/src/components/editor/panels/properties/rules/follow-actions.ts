@@ -7,13 +7,15 @@ import type { EditorCore } from "@/core";
 import { getBrowserTranslator } from "@/i18n/browser";
 import { isModelFile } from "@/media/media-utils";
 import type { NumberParamDefinition } from "@/params";
-import type { TimelineElement } from "@/timeline";
+import type { ElementRef, TimelineElement } from "@/timeline";
 import { lockedRefs } from "@/timeline/lock";
 import { toastLockedClips } from "@/timeline/locked-toast";
 import { is3dScene } from "@/timeline/scene3d";
 import { isTransitionPart } from "@/timeline/transition-link";
-import { firstAmount, followables, keepFromNow, ownKeyCount, patchOf, type Standing, startsFromNow, usualOf, withFollowed, wouldCircle } from "./follow-settings";
-import type { RuledProperty } from "./rule-settings";
+import { firstAmount, followables, keepFromNow, ownKeyCount, type Standing, startsFromNow, usualOf, wouldCircle } from "./follow-settings";
+import { followedByAll, stepsOf } from "./follow-several";
+import { DELAY_EACH, type RuledProperty } from "./rule-settings";
+import { followersOf } from "./several";
 
 /** A property of a clip, as its field shows it. */
 export interface FollowerOf extends RuledProperty {
@@ -36,37 +38,55 @@ export const standingIn = (editor: EditorCore) => {
 	};
 };
 
-/** Has the property follow the clip `id`, from how both are at the playhead. False when it cannot, and why is said. `done`: how many keyframes of its own that replaced. */
-function followClip(editor: EditorCore, of: FollowerOf, id: string, done: (replaced: number) => void): boolean {
+/** A property of one clip or of several, as its field shows it. */
+export interface FollowersOf extends Omit<FollowerOf, "element" | "trackId"> {
+	refs: readonly ElementRef[];
+}
+
+/**
+ * Has the property follow the clip `id`, from how both are at the playhead; of several clips, one a little later than
+ * the other, and `id` can be one of them. False when it cannot, and why is said. `done`: how many keyframes of their
+ * own that replaced.
+ */
+function followClip(editor: EditorCore, of: FollowersOf, id: string, done: (replaced: number) => void): boolean {
 	const t = getBrowserTranslator();
 	const { tracks } = editor.scenes.getActiveScene();
-	const ref = { trackId: of.trackId, elementId: of.element.id };
-	// As it is now: something else can have changed it while the person looked for the clip.
-	const [element, followed] = [of.element.id, id].map((one) => elementsById(tracks).get(one));
-	if (!element || !followed || followed.id === element.id) return false;
-	if (lockedRefs(tracks, [ref]).length > 0) {
-		toastLockedClips(1);
+	// As they are now: something else can have changed them while the person looked for the clip.
+	const byId = elementsById(tracks), followed = byId.get(id);
+	const locked = new Set(lockedRefs(tracks, [...of.refs]).map(({ elementId }) => elementId));
+	const clips = of.refs.flatMap(({ trackId, elementId }) => { const element = byId.get(elementId); return element && !locked.has(elementId) ? [{ trackId, element }] : []; });
+	const followers = clips.filter(({ element }) => element.id !== id);
+	if (!followed || followers.length === 0) {
+		if (locked.size > 0) toastLockedClips(locked.size);
 		return false;
 	}
-	const now = { ...of, element }, name = clipLabel(followed);
-	const property = usualOf(followables(followed, now, standingIn(editor)(followed)), followed, now);
-	if (!property || wouldCircle(tracks, now, followed, property)) {
+	const own = followers.map(({ element }): RuledProperty => ({ element, paths: of.paths })), [first] = own;
+	const name = clipLabel(followed), time = editor.playback.getCurrentTime();
+	const property = usualOf(followables(followed, first, standingIn(editor)(followed)), followed, first);
+	if (!property || own.some((each) => wouldCircle(tracks, each, followed, property))) {
 		toast.info(t(property ? "follow.circle" : "follow.noNumbers", { name }), TOAST);
 		return false;
 	}
-	const amount = firstAmount({ of: now, own: of, followed, property, frameHeight: editor.project.getCanvasSize().height });
-	const next = withFollowed({ tracks, of: now, followed, property, time: editor.playback.getCurrentTime(), amount });
-	editor.timeline.updateElements({ updates: [{ ...ref, patch: patchOf(element, next) }] });
-	keepFromNow({ ...now, element: next }, startsFromNow(now, followed, property));
+	const amount = firstAmount({ of: first, own: of, followed, property, frameHeight: editor.project.getCanvasSize().height });
+	// Those that followed another clip stay as much later as they were.
+	const before = followersOf(clips, of);
+	const { default: each } = DELAY_EACH;
+	const steps = before ? stepsOf(before, time) : { first: clips.length > followers.length ? each : 0, each };
+	const updates = followedByAll({ tracks, clips, property: of, followed, there: property, time, amount, steps, ids: before && stepsOf(before, time).ids });
+	editor.timeline.updateElements({ updates });
+	for (const { elementId, patch } of updates) {
+		const follower = own.find(({ element }) => element.id === elementId);
+		if (follower) keepFromNow({ ...follower, element: { ...follower.element, ...patch } as TimelineElement }, startsFromNow(follower, followed, property));
+	}
 	toast.success(t("follow.now", { property: of.name, name }), TOAST);
-	done(ownKeyCount(now));
+	done(own.reduce((count, each) => count + ownKeyCount(each), 0));
 	return true;
 }
 
 /** Waits for the clip to follow. `key`: the property's panel, which lists the clips meanwhile. */
-export function startFollowPick(editor: EditorCore, of: FollowerOf, { key, phone, done }: { key: string; phone: boolean; done: (replaced: number) => void }): void {
+export function startFollowPick(editor: EditorCore, of: FollowersOf, { key, phone, done }: { key: string; phone: boolean; done: (replaced: number) => void }): void {
 	startClipPick(editor, {
-		elements: [{ trackId: of.trackId, elementId: of.element.id }], property: key,
+		elements: of.refs, property: key,
 		hint: phone ? "follow.pickHintPhone" : "follow.pickHint", isSaidInPanel: phone,
 		can: (element) => !isTransitionPart(element),
 		take: (id) => followClip(editor, of, id, done),

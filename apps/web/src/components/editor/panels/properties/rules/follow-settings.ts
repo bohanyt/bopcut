@@ -2,7 +2,6 @@
 // numbers of it are shown, and the clip after each choice (pure).
 import { isPathAnimated } from "@/animation";
 import { buildEffectParamPath, parseEffectParamPath } from "@/animation/effect-param-channel";
-import { MOST_DELAY } from "@/animation/follow";
 import { buildMaskParamPath, parseMaskParamPath } from "@/animation/mask-param-channel";
 import { getFollow, getRule } from "@/animation/rule-edits";
 import type { AnimationPath, PropertyFollow } from "@/animation/types";
@@ -113,12 +112,13 @@ export function wouldCircle(tracks: SceneTracks, of: RuledProperty, followed: Ti
 	return pairs.some(([own, there]) => reaches(there, own)) || (pairs.length === 2 && reaches(pairs[0][1], pairs[1][0]) && reaches(pairs[1][1], pairs[0][0]));
 }
 
-/** The clips there are to follow at a moment of the timeline, from the top track down, then the sounds. */
-export function clipsToFollow({ tracks, of, time, standing }: { tracks: SceneTracks; of: RuledProperty; time: number; standing: StandingOf }): TimelineElement[] {
+/** The clips there are to follow at a moment of the timeline, from the top track down, then the sounds. Of several that follow one, it can be one of them. */
+export function clipsToFollow({ tracks, all, time, standing }: { tracks: SceneTracks; all: readonly RuledProperty[]; time: number; standing: StandingOf }): TimelineElement[] {
 	return [...tracks.overlay, tracks.main, ...tracks.audio].flatMap((track) => ("hidden" in track && track.hidden ? [] : (track.elements as TimelineElement[]).filter((element) => {
-		if (element.id === of.element.id || ("hidden" in element && element.hidden) || isTransitionPart(element) || time < element.startTime || time >= element.startTime + element.duration) return false;
+		const [of, ...others] = all.filter((each) => each.element.id !== element.id);
+		if (!of || ("hidden" in element && element.hidden) || isTransitionPart(element) || time < element.startTime || time >= element.startTime + element.duration) return false;
 		const property = usualOf(followables(element, of, standing(element)), element, of);
-		return property && !wouldCircle(tracks, of, element, property);
+		return property && ![of, ...others].some((each) => wouldCircle(tracks, each, element, property));
 	})));
 }
 
@@ -138,8 +138,6 @@ export type FollowedClip = NonNullable<ReturnType<typeof followedBy>>;
 
 /** How much, of the same setting: in percent. */
 const SHARE = number("share", "follow.amount", { default: 1, min: -1000, max: 1000, step: 1, displayMultiplier: 100, slider: { min: -200, max: 200, detent: 100 } });
-/** In seconds; typing goes further than the slider. */
-export const DELAY = number("delay", "follow.delay", { default: 0, min: -MOST_DELAY, max: MOST_DELAY, step: 0.05, slider: { min: -2, max: 2, detent: 0 } });
 
 type Shown = { shown: NumberParamDefinition; suffix?: string };
 const times = ({ shown: { displayMultiplier = 1 } }: Shown) => displayMultiplier;
@@ -187,6 +185,13 @@ export function otherFollower({ tracks, of: { element, paths } }: In) {
 	const path = there && own ? partnerOf(there, own.path)?.path ?? own.path : undefined;
 	const together = !!own && !!follow && follow.path === path && follow.delay === own.delay && follow.to.join() === own.to.join() && (isSize(other.path) || follow.amount === own.amount);
 	return { ...other, follow, followPath: path, together };
+}
+
+/** Whether the other direction can go along without a circle. */
+export function otherMayFollow({ tracks, of }: In): boolean {
+	const [other, follow] = [otherFollower({ tracks, of }), followIn(of)];
+	if (other?.followPath === undefined || !follow) return false;
+	return other.together || !chainBetween({ tracks, from: { id: follow.to[0], path: other.followPath }, to: { id: of.element.id, path: other.path } });
 }
 
 /** What the property follows, and the other direction when it goes along. */

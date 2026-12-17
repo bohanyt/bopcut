@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, test } from "
 import { Window } from "happy-dom";
 import { act } from "react";
 import type { Root } from "react-dom/client";
-import { getRule, setRule } from "@/animation/rule-edits";
+import { getFollow, getRule, setRule } from "@/animation/rule-edits";
 import type { PropertyRule } from "@/animation/types";
 import type { TimelineElement } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
@@ -13,6 +13,8 @@ const { EditorCore } = await import("@/core");
 const { useEditor } = await import("@/editor/use-editor");
 const { LocaleProvider } = await import("@/i18n/provider");
 const { MultiRulesSection } = await import("./multi-rules");
+const { startFollowPick } = await import("./follow-actions");
+const { useClipPick } = await import("@/attach/pick");
 
 const dom = new Window();
 const globals = {
@@ -67,11 +69,15 @@ async function show(clips: TimelineElement[]) {
 }
 const section = () => dom.document.querySelector("[data-multi-rules]") as unknown as HTMLElement | null;
 const rules = (path: string) => EditorCore.getInstance().scenes.getActiveScene().tracks.overlay.map(({ elements: [{ animations }] }) => getRule({ animations, propertyPath: path }));
-const type = (label: string, value: string) => act(async () => {
+/** Types these values one after another, and leaves the field; with `escape` by that key, which drops them. */
+const type = (label: string, values: string | string[], escape = false) => act(async () => {
 	const input = section()!.querySelector(`input[aria-label="${label}"]`) as HTMLInputElement;
 	input.focus();
-	Object.getOwnPropertyDescriptor(dom.HTMLInputElement.prototype, "value")!.set!.call(input, value);
-	input.dispatchEvent(new dom.Event("input", { bubbles: true }) as never);
+	for (const value of [values].flat()) {
+		Object.getOwnPropertyDescriptor(dom.HTMLInputElement.prototype, "value")!.set!.call(input, value);
+		input.dispatchEvent(new dom.Event("input", { bubbles: true }) as never);
+	}
+	if (escape) input.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Escape", bubbles: true }) as never);
 	input.blur();
 });
 const undo = () => act(async () => { EditorCore.getInstance().command.undo(); });
@@ -122,4 +128,54 @@ test("one clip that is not locked has its own panel, and clips with nothing in c
 	expect(section()).toBeNull();
 	await show([text("a"), { ...text("b"), type: "audio" } as TimelineElement]);
 	expect(section()).toBeNull();
+});
+
+test("three texts follow one of them from the list, each a little later, and the order turns round", async () => {
+	const at = (x: number) => ({ params: { content: "", [X]: x } });
+	const editor = await show([text("a", wiggle(1), at(-300)), text("c", undefined, at(300)), text("b", undefined, at(0))]);
+	const pick = () => act(async () => {
+		startFollowPick(editor, { refs: ["a", "c", "b"].map((id) => ({ trackId: `t-${id}`, elementId: id })), paths: [Y], name: "Position Y", shown: { key: Y, labelKey: "params.positionY", type: "number", default: 0, min: -1e5, max: 1e5, step: 1 } }, { key: `several ${Y}`, phone: false, done: () => {} });
+	});
+	await pick();
+	const listed = () => [...section()!.querySelectorAll("[data-follow-target]")] as unknown as HTMLElement[];
+	expect(listed().map((item) => item.textContent)).toEqual(["a", "c", "b"]);
+	await act(async () => { listed()[0].click(); });
+	expect(useClipPick.getState().waiting).toBeNull();
+	const follows = (path: string) => Object.fromEntries(editor.scenes.getActiveScene().tracks.overlay.map(({ elements: [{ id, animations }] }) => [id, getFollow({ animations, propertyPath: path })]));
+	const delays = () => Object.entries(follows(Y)).map(([id, follow]) => `${id} ${follow?.to.join() ?? "-"} ${follow?.delay ?? "-"}`);
+	expect(delays()).toEqual(["a - -", "c a 0.2", "b a 0.1"]);
+	expect(section()?.getAttribute("data-multi-rules")).toBe("follow");
+	expect(section()?.querySelector("[data-follow-source]")?.textContent).toBe("a · Position Y");
+	// Back at the number they had, all are as they were, also one that was elsewhere meanwhile.
+	await type("First one later by", ["0.5", "0.1"]);
+	expect(delays()).toEqual(["a - -", "c a 0.2", "b a 0.1"]);
+	await type("Each next one later by", ["0", "0.1"]);
+	expect(delays()).toEqual(["a - -", "c a 0.2", "b a 0.1"]);
+	await type("Each next one later by", "0.5");
+	expect(delays()).toEqual(["a - -", "c a 0.6", "b a 0.1"]);
+	const press = (name: string) => act(async () => { ([...section()!.querySelectorAll("button")].find((button) => button.textContent === name) as HTMLElement).click(); });
+	expect(section()?.querySelector("[data-state=on]")?.textContent).toBe("Left to right");
+	await type("Each next one later by", "0.9", true);
+	expect(delays()).toEqual(["a - -", "c a 0.6", "b a 0.1"]);
+	await press("Right to left");
+	expect(delays()).toEqual(["a - -", "c a 0.1", "b a 0.6"]);
+	// A number typed and dropped before they turned round does not bring the old order back.
+	await type("Each next one later by", "0.7");
+	expect(delays()).toEqual(["a - -", "c a 0.1", "b a 0.8"]);
+	await undo();
+	expect(section()?.querySelector("[data-state=on]")?.textContent).toBe("Right to left");
+	await act(async () => { (section()!.querySelector('[role=switch][aria-label="Same for Position X"]') as HTMLElement).click(); });
+	expect(follows(X)).toMatchObject({ c: { to: ["a"], offset: 600, delay: 0.1 }, b: { to: ["a"], offset: 300, delay: 0.6 } });
+	// Each was one Undo step.
+	for (const expected of [["a - -", "c a 0.1", "b a 0.6"], ["a - -", "c a 0.6", "b a 0.1"], ["a - -", "c a 0.2", "b a 0.1"], ["a - -", "c - -", "b - -"]]) {
+		await undo();
+		expect(delays()).toEqual(expected);
+	}
+	expect(editor.command.canUndo()).toBe(false);
+	// Gone from Properties, it waits for no click any more.
+	await pick();
+	expect(listed()).toHaveLength(3);
+	await act(async () => { root?.unmount(); });
+	root = null;
+	expect(useClipPick.getState().waiting).toBeNull();
 });
