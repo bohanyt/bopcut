@@ -917,6 +917,7 @@ export const en = {
 	"template.deleteHint": "Clips already in your videos stay.",
 	"template.actionFailed": "That did not work",
 	"template.badFile": "{file} cannot be opened: {reason}",
+	"template.fromPack": "From the pack “{pack}”",
 	"template.notTemplate": "it is not a bopcut template",
 	"template.madeNewer": "it was made with a newer bopcut",
 	"template.tooLarge": "it is larger than 8 MB",

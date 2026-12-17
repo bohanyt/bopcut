@@ -1,10 +1,11 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createCanvas } from "@napi-rs/canvas";
 import { DELETE, GET, PATCH, POST } from "@/app/api/agent/templates/route";
+import { listPacks } from "@/packs/packs";
 import { calculateTotalDuration } from "@/timeline";
 import type { CompoundElement } from "@/timeline";
 import { t } from "@/timeline/__tests__/compound-fixtures";
@@ -13,9 +14,11 @@ import { BUILT_IN_TEMPLATES } from "./built-in";
 import { readTemplateFields } from "./fields";
 import { checkTemplateFile, type TemplateFile } from "./file";
 import { buildOwnTemplate } from "./build-own";
+import { listTemplates } from "./catalog";
 import type { TemplateHead } from "./own-types";
 import { toPictureData } from "./picture-data";
 import { fieldChoices, toTemplateFile } from "./save";
+import { namedLike } from "./save-draft";
 import { clipList } from "./tracks";
 
 const WIDE = { width: 1920, height: 1080 }, TALL = { width: 1080, height: 1920 };
@@ -70,6 +73,54 @@ test("a template gets a readable name of its own, is listed without its content 
 	expect([pictures.headers.get("content-type"), pictures.headers.get("x-content-type-options"), new TextDecoder().decode(await pictures.arrayBuffer()).slice(8, 12)]).toEqual(["image/webp", "nosniff", "WEBP"]);
 	expect((await GET(request("?id=episode-opener-2&strip=1"))).status).toBe(404);
 	expect((await GET(request("?id=nothing"))).status).toBe(404);
+});
+
+test("those of a pack come after the person's own, with the pack's name before their id; they are used, not changed", async () => {
+	const put = async (file: string, content: unknown) => {
+		await fs.mkdir(path.dirname(path.join(folder, file)), { recursive: true });
+		await fs.writeFile(path.join(folder, file), typeof content === "string" ? content : JSON.stringify(content));
+	};
+	await put("packs/house/pack.json", { name: "House style" });
+	await put("packs/house/templates/opener.bopcut-template.json", fileOf("Opener", { strip: STRIP }));
+	// In a pack it can have the name of one that bopcut comes with.
+	await put("packs/house/templates/margin-name.bopcut-template.json", fileOf("Guest"));
+	await put("packs/house/templates/broken.bopcut-template.json", "{}");
+	await put("packs/house/templates/old/opener.bopcut-template.json", fileOf("Old"));
+	await put("packs/house/templates/notes.json", {});
+	await put("packs/other/templates/opener.bopcut-template.json", fileOf("No pack"));
+	const own = await save(fresh("Opener"));
+	const { templates, problems } = await list();
+	expect(templates.map(({ id, name, pack }) => [id, name, pack])).toEqual([["opener", "Opener", undefined], ["house:margin-name", "Guest", "House style"], ["house:opener", "Opener", "House style"]]);
+	expect(problems).toEqual([]);
+
+	const found = (await (await GET(request("?id=house:opener"))).json()) as { file: TemplateFile; hash: string };
+	expect([found.file.id, found.hash]).toEqual(["house:opener", templates[2].hash]);
+	expect(buildOwnTemplate({ ...found, frame: WIDE }).scene.template?.from).toMatchObject({ id: "house:opener", hash: found.hash });
+	expect((await GET(request(`?id=house:opener&strip=${templates[2].strip}`))).headers.get("content-type")).toBe("image/webp");
+	for (const id of ["house:gone", "other:opener", "gone:opener", "house:", ":opener", "house:../../../templates/opener", "..:opener", "house:x:opener"]) expect([id, (await GET(request(`?id=${encodeURIComponent(id)}`))).status]).toEqual([id, 404]);
+	expect((await DELETE(request("?id=house:opener", { method: "DELETE" }))).status).toBe(404);
+	expect((await PATCH(send("PATCH", { id: "house:opener", name: "Mine" }))).status).toBe(404);
+	expect((await POST(send("POST", { file: { ...fileOf("Opener"), id: "house:opener" }, replace: true }))).status).toBe(404);
+	// Its name is free for one of their own.
+	expect([namedLike(templates, "guest"), namedLike(templates, "opener")?.id]).toEqual([undefined, own.id]);
+
+	const { packs } = await listPacks({ AGENT_WORKSPACE: folder });
+	expect(packs.map(({ id, templates: ids, ignored }) => [id, ids, ignored])).toEqual([["house", ["house:margin-name", "house:opener"], expect.any(Array)]]);
+	const elsewhere = "a template is a file <name>.bopcut-template.json in the pack's templates/ folder itself";
+	expect(Object.fromEntries(packs[0].ignored.map(({ file, problem }) => [file, problem]))).toEqual({
+		"templates/broken.bopcut-template.json": "this is not a bopcut template", "templates/notes.json": elsewhere, "templates/old/opener.bopcut-template.json": elsewhere,
+	});
+	expect([listTemplates(undefined, { templates, problems }).templates.slice(0, 3).map(({ id, ...head }) => [id, "own" in head, "pack" in head && head.pack]), listTemplates("own", { templates, problems }).templates.map(({ id }) => id)])
+		.toEqual([[["opener", true, false], ["house:margin-name", false, "House style"], ["house:opener", false, "House style"]], ["opener"]]);
+	// One that cannot be read for a moment is read the next time, though its file is the same.
+	await fs.utimes(path.join(folder, "templates", "opener.bopcut-template.json"), new Date(), new Date(1));
+	const held = spyOn(fs, "readFile").mockImplementation(async () => { throw Object.assign(new Error("EBUSY: resource busy"), { code: "EBUSY" }); });
+	const { problems: whileHeld } = await list().finally(() => held.mockRestore());
+	expect(whileHeld).toEqual([{ file: "opener.bopcut-template.json", problem: "EBUSY: resource busy" }]);
+	expect((await list()).problems).toEqual([]);
+	// The pack is taken out again.
+	await fs.rm(path.join(folder, "packs"), { recursive: true });
+	expect((await list()).templates.map(({ id }) => id)).toEqual(["opener"]);
 });
 
 test("replaced it keeps its id, and only other content makes it a newer version", async () => {

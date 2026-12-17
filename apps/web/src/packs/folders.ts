@@ -121,7 +121,7 @@ export function packFolder(id: string, env: Env = process.env): PackFolder | nul
 }
 
 /**
- * The folder `name` of a pack (`sfx`, `music`, `fonts`, `skills`, `presets`), or null when there is none. A linked one (a link
+ * The folder `name` of a pack (`sfx`, `music`, `fonts`, `skills`, `presets`, `templates`), or null when there is none. A linked one (a link
  * or junction, which a pack made on another computer can carry) is not read, as a linked pack is not: its
  * files could be anywhere on this computer, and checks that a file stays inside it would follow the link.
  */

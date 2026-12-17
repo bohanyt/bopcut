@@ -1,5 +1,5 @@
-// Packs: plain folders that share agent skills, text style presets, fonts and sounds (#429).
-// `AGENT_WORKSPACE/packs/<id>/` holds `pack.json`, `skills/<name>/SKILL.md`, `presets/*.json`, `fonts/`, `sfx/` and `music/`.
+// Packs: plain folders that share agent skills, text style presets, templates, fonts and sounds (#429).
+// `AGENT_WORKSPACE/packs/<id>/` holds `pack.json`, `skills/<name>/SKILL.md`, `presets/*.json`, `templates/`, `fonts/`, `sfx/` and `music/`.
 // Nothing in a pack is ever run: only Markdown, JSON, font and media files are read, and links are not followed.
 import { type Dirent, promises as fs } from "node:fs";
 import path from "node:path";
@@ -23,6 +23,8 @@ export type Pack = PackManifest & {
 	retiredSkills: { name: string; file: string }[];
 	/** Preset names as the editor and drafts use them: `<id>: <name>`. */
 	presets: string[];
+	/** Ids of its templates as the editor and drafts use them: `<id>:<file name>`. */
+	templates: string[];
 	sounds: { sfx: number; music: number };
 	/** Font files in `fonts/`, which the editor lists with the workspace's fonts. */
 	fonts: number;
@@ -159,6 +161,8 @@ export async function readPackPresets(env: Env = process.env): Promise<{ file: s
 }
 
 const AUDIO = /\.(mp3|wav|m4a|ogg|oga|flac|aac|opus)$/i;
+/** A template's file, seen from its pack. */
+const TEMPLATE = /^templates\/[^/]+\.bopcut-template\.json$/;
 const FONT = /\.(ttf|otf|woff2?)$/i;
 const KEPT = /\.(md|txt|json|png|jpe?g|webp|gif|avif|mp4|mov|webm|mp3|wav|m4a|ogg|oga|flac|aac|opus|ttf|otf|woff2?)$/i;
 const CODE = /\.(js|mjs|cjs|jsx|ts|mts|cts|tsx|py|pyw|sh|bash|zsh|ps1|psm1|bat|cmd|com|exe|dll|so|dylib|msi|scr|vbs|jar|wasm|html?|svg|xml|php|rb|pl|lua|app|apk|deb|rpm)$/i;
@@ -188,6 +192,7 @@ async function survey(pack: PackFolder, ignored: PackProblem[]) {
 			} else if (!item.isFile()) continue;
 			else if (CODE.test(item.name)) ignored.push({ file: rel, problem: "code files are never run" });
 			else if (!KEPT.test(item.name) && !NOTICES.test(item.name)) ignored.push({ file: rel, problem: "not a file packs use" });
+			else if (rel.startsWith("templates/") && /\.json$/i.test(item.name) && !TEMPLATE.test(rel)) ignored.push({ file: rel, problem: "a template is a file <name>.bopcut-template.json in the pack's templates/ folder itself" });
 			else if (AUDIO.test(item.name)) {
 				const top = rel.split("/")[0];
 				if (top === "sfx" || top === "music") sounds[top]++;
@@ -207,12 +212,16 @@ async function survey(pack: PackFolder, ignored: PackProblem[]) {
 export async function listPacks(env: Env = process.env): Promise<PackList> {
 	const problems: PackProblem[] = [];
 	const folders = packFolders(env, problems);
+	// Read here only: it checks templates with the editor's own modules, which the packs' presets do without.
+	const { listPackTemplates } = await import("@/templates/template-files");
 	const packs = await Promise.all(folders.map(async (pack): Promise<Pack> => {
 		const ignored: PackProblem[] = [];
 		const { skills, retiredSkills } = await readSkills(pack, ignored);
 		const presets = (await readPresetFiles(pack, ignored)).map(({ preset }) => preset.name);
+		const { templates, problems: unread } = await listPackTemplates(pack);
+		ignored.push(...unread);
 		const { sounds, fonts } = await survey(pack, ignored);
-		return { id: pack.id, dir: pack.dir, ...pack.manifest, skills, retiredSkills, presets, sounds, fonts, ignored };
+		return { id: pack.id, dir: pack.dir, ...pack.manifest, skills, retiredSkills, presets, templates: templates.map(({ id }) => id), sounds, fonts, ignored };
 	}));
 	return { dir: packsDirectory(env), packs, problems };
 }

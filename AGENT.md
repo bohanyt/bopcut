@@ -46,21 +46,23 @@ Human edits are logged in `AGENT_WORKSPACE/edits/<projectId>.jsonl`. `get_brief`
 
 ## Packs (shared skills, presets, fonts and sounds)
 
-A pack is a plain folder that people share: editing skills for agents, text style presets, fonts and sounds. Put it in `AGENT_WORKSPACE/packs/<id>/` and it is used at once, with no restart. `<id>` is the folder name: letters, digits, `.`, `_` and `-`, at most 64.
+A pack is a plain folder that people share: editing skills for agents, text style presets, templates, fonts and sounds. Put it in `AGENT_WORKSPACE/packs/<id>/` and it is used at once, with no restart. `<id>` is the folder name: letters, digits, `.`, `_` and `-`, at most 64.
 
 ```
 packs/short-form/
   pack.json             {"name": "Short-form basics", "description"?, "version"?, "author"?, "license"?, "homepage"?, "retired"?: ["old-hook"]}
   skills/hook/SKILL.md  front matter: name, description, kind (technique or style)
   presets/bold.json     a text style preset, as in the workspace's presets/ (see Native styled captions)
+  templates/            designs to fill in, <name>.bopcut-template.json, as in the workspace's templates/
   fonts/                font files (TTF, OTF, WOFF, WOFF2), in this folder itself
   sfx/                  sound effects (MP3, WAV, M4A, Ogg, FLAC, AAC, Opus), in subfolders if you like
   music/                songs
   README.md, LICENSE    optional
 ```
 
-- **Skills:** `bun run agent packs` lists every pack with its skills (`{name, description, kind, file}`), its presets and how many sounds it has. Read the `SKILL.md` of the skills that fit the task before planning. A `technique` skill is a reusable way of editing (a hook, B-roll, punch-ins); a `style` skill is one creator's or channel's look, so follow it only when the person asks for that look. Skills named in `retired` are listed under `retiredSkills`: do not use them. A skill without a `description` is described by its first paragraph.
+- **Skills:** `bun run agent packs` lists every pack with its skills (`{name, description, kind, file}`), its presets, its templates and how many sounds it has. Read the `SKILL.md` of the skills that fit the task before planning. A `technique` skill is a reusable way of editing (a hook, B-roll, punch-ins); a `style` skill is one creator's or channel's look, so follow it only when the person asks for that look. Skills named in `retired` are listed under `retiredSkills`: do not use them. A skill without a `description` is described by its first paragraph.
 - **Presets** are listed in the editor and used in drafts as `<id>: <name>`, for example `short-form: Bold`. A pack's preset is never written: saving that name in the editor makes the workspace's own copy in `presets/`, which is then listed in its place. A preset whose listed name would pass 80 characters is skipped.
+- **Templates** in `templates/` (the file a template is downloaded as, at most 8 MB) are listed in the editor with the pack's name, and by `list_templates` as `<id>:<file name>`, for example `short-form:opener`: that is the id the op `template` takes. They can be used, not changed; **Save as template…** on a clip of one makes the person's own. One whose file cannot be read is under `ignored`, with the reason.
 - **Fonts** in `fonts/` are listed in the editor's font picker after the workspace's own fonts (`AGENT_WORKSPACE/fonts`), by the family each file names, so a pack's presets can use them. `GET /api/agent/fonts` names them `pack~<id>~<file>`, and that name is how the editor loads them. A font in a folder inside `fonts/`, or elsewhere in the pack, is listed under `ignored`. The listing counts each pack's `fonts`.
 - **Sounds** in `sfx/` and `music/` join the sound and music libraries, after `AGENT_FILES_ROOT` and the folders in `BOPENCUT_SFX_DIRS` or `BOPENCUT_MUSIC_DIRS`.
 - **Nothing in a pack is run.** bopcut reads only Markdown, JSON, text and media files, and follows no links (a linked pack folder is not read). The listing names, for each pack, the `ignored` files (code, other files, links), and overall the `problems`: folders without a valid `pack.json`, which are not packs.

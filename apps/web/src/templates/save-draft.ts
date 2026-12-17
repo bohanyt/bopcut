@@ -63,8 +63,8 @@ export const savedTemplate = ({ head, fields, timing, frame }: { head: Pick<Temp
 export const isCopyOf = ({ content }: Pick<SaveDraft, "content">, { id, hash }: Pick<TemplateHead, "id" | "hash">) => content.template?.from?.id === id && content.template.from.hash === hash;
 
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
-/** The template of the person's own that has this name. */
-export const namedLike = (templates: readonly TemplateHead[], name: string) => templates.find((head) => sameName(head.name, name));
+/** The template of the person's own, not of a pack, that has this name. */
+export const namedLike = (templates: readonly TemplateHead[], name: string) => templates.find((head) => !head.pack && sameName(head.name, name));
 
 /** "Opener" when it is free, else "Opener 2", "Opener 3", … */
 export function freeName(templates: readonly TemplateHead[], name: string): string {

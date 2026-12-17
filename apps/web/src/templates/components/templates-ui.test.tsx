@@ -491,6 +491,21 @@ test("the person's own come first in the panel, under their kind and Mine; a del
 	expect(cards()).toEqual(["opener"]);
 });
 
+test("those of a pack are listed with its name, and cannot be renamed or deleted", async () => {
+	previewEditor();
+	const heads = [headOf("opener", await fileWith("Opener")), { ...headOf("house:opener", await fileWith("Opener")), pack: "House style" }];
+	await show(<TemplatesView />);
+	const cards = () => all("[data-template-card]").slice(0, 2).map((card) => [card.dataset.templateCard, card.textContent.includes("House style"), card.querySelectorAll("[aria-haspopup=menu]").length]);
+	await act(async () => useOwnTemplates.setState({ templates: heads }));
+	expect(cards()).toEqual([["opener", false, 1], ["house:opener", true, 0]]);
+	const mine = all("[role='radio']").find((button) => button.textContent === "Mine")!;
+	await fire(mine, "click");
+	expect(cards()).toEqual([["opener", false, 1]]);
+	// With only a pack's, Mine says how to make one.
+	await act(async () => useOwnTemplates.setState({ templates: heads.slice(1) }));
+	expect([cards(), all("[role='status']").map(({ textContent }) => textContent)]).toEqual([[], [en("template.mineEmpty")]]);
+});
+
 test("template files are added by dropping them on the panel or choosing them: each is said, then Mine shows them", async () => {
 	const opener = { ...(await fileWith("Opener")), id: "opener" };
 	const { editor } = previewEditor();

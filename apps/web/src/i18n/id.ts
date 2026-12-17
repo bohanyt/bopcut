@@ -920,6 +920,7 @@ export const id = {
 	"template.deleteHint": "Klip yang sudah ada di videomu tetap ada.",
 	"template.actionFailed": "Itu tidak berhasil",
 	"template.badFile": "{file} tidak bisa dibuka: {reason}",
+	"template.fromPack": "Dari pack “{pack}”",
 	"template.notTemplate": "ini bukan template bopcut",
 	"template.madeNewer": "dibuat dengan bopcut yang lebih baru",
 	"template.tooLarge": "lebih besar dari 8 MB",

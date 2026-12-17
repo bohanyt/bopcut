@@ -5,10 +5,12 @@ import type { FileGroup } from "./file";
 /** It was deleted, or never was in this workspace. */
 export class TemplateGone extends Error {}
 
-/** One of the person's own templates as the list has it: all but its content. */
+/** One of the person's own templates, or one of a pack, as the list has it: all but its content. */
 export type TemplateHead = {
 	id: string;
 	name: string;
+	/** The name of the pack it is in: it can be used, not changed. Absent for one of their own. */
+	pack?: string;
 	group: FileGroup;
 	about?: string;
 	frame: Frame;
