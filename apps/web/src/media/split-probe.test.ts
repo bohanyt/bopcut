@@ -27,7 +27,7 @@ test("reads an undecodable recording's format, length and times without decoding
 		spyOn(Input.prototype, "getMetadataTags").mockResolvedValue({ date: new Date(Date.UTC(2026, 11, 13, 20, 0, 0)) }),
 	);
 	expect(await probeFileForSplit(file())).toEqual({
-		name: "arti (2).mov", readable: true, codec: "shq7", width: 1920, height: 1080, fps: 29.97, alpha: true, duration: 60,
+		name: "arti (2).mov", readable: true, codec: "shq7", width: 1920, height: 1080, fps: 29.97, alpha: true, playable: false, duration: 60,
 		audio: { channels: 2, sampleRate: 48_000 }, timecode: null, createdAt: Date.UTC(2026, 11, 13, 20, 0, 0), lastModified: Date.UTC(2026, 11, 13, 20, 1, 0),
 	});
 });

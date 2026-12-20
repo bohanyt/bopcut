@@ -16,6 +16,8 @@ export type SplitProbe = {
 	fps?: number;
 	/** Whether the codec can carry transparency. */
 	alpha?: boolean;
+	/** Whether the browser decodes the picture as it is. */
+	playable?: boolean;
 	/** The sound's layout; null when the file has none. */
 	audio?: { channels: number; sampleRate: number } | null;
 	/** Seconds. */

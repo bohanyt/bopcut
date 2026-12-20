@@ -1,7 +1,16 @@
 import type { ImportedFile } from "@/services/storage/types";
 
-/** The disk identity of `file`; undefined when it has no modification time to tell copies apart. */
+/** Files joined from the parts of one recording, with what tells that join from others (see split-import). */
+const joins = new WeakMap<object, ImportedFile>();
+export function markJoined(file: File, from: ImportedFile): void {
+	joins.set(file, from);
+}
+export const joinedFrom = (file: File): ImportedFile | undefined => joins.get(file);
+
+/** The disk identity of `file`, or of the parts it was joined from; undefined when it has no modification time to tell copies apart. */
 export function importedFileOf(file: Pick<File, "name" | "size" | "lastModified">): ImportedFile | undefined {
+	const joined = joins.get(file);
+	if (joined) return joined;
 	return file.lastModified > 0 ? { name: file.name, size: file.size, lastModified: file.lastModified } : undefined;
 }
 

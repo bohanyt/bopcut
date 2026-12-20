@@ -295,7 +295,7 @@ export class MediaManager {
 	 * and modification time), also when the asset stores a conversion of it (a GIF stored as video).
 	 * Importing it again would store a second copy of the same bytes.
 	 */
-	findImportedFile(file: File): MediaAsset | undefined {
+	findImportedFile(file: Pick<File, "name" | "size" | "lastModified">): MediaAsset | undefined {
 		return this.assets.find((asset) => asset.file === file || isSameImportedFile(file, asset.file) ||
 			isSameImportedFile(file, asset.importedFrom));
 	}
@@ -313,6 +313,21 @@ export class MediaManager {
 				.catch((error) => console.warn("Media imported again may leave Media on the next reopen:", error));
 		}
 		return existing;
+	}
+
+	/**
+	 * `files` as they are to be imported, asked first when some look like one recording split into parts: those the
+	 * person has joined are one file then (see media/split-import), the one in Media when they were joined before.
+	 * Null when they called the import off.
+	 */
+	async joinSplitFiles({ session, files }: { session: MediaImportSession; files: File[] }): Promise<File[] | null> {
+		if (files.length < 2) return files;
+		const split = await import("@/media/split-import").catch((error) => {
+			// Without its code (an editor left open over an update) only the question is lost, never the files.
+			console.warn("Could not look for split recordings:", error);
+			return null;
+		});
+		return split?.joinSplitFiles({ files, signal: session.signal, inMedia: (file) => this.findImportedFile(file)?.file as File | undefined }) ?? files;
 	}
 
 	/**
