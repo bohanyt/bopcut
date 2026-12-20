@@ -3,7 +3,7 @@ import { audio, fixture, getHost, t, video } from "@/timeline/__tests__/compound
 import type { AudioElement, TScene } from "@/timeline";
 import type { TranscriptMedia } from "@/agent/packed-transcript";
 import type { SourceWord } from "@/media/words";
-import { heardScriptTakes, storedTimelineWords, storedWordsCover } from "./stored-words";
+import { heardScriptTakes, storedTimelineWords, storedWordsCover, wordAt } from "./stored-words";
 
 const speech = [{ text: "before", start: 0.2, end: 0.6 }, { text: "Halo", start: 1.2, end: 1.5 }, { text: "semua", start: 1.6, end: 2 }];
 
@@ -90,4 +90,9 @@ describe("captions from stored words (#1723)", () => {
 		const scenes = timeline();
 		expect(storedWordsCover(getHost(scenes), scenes, media({ take: speech, music: [] }).slice(0, 1))).toBe(false);
 	});
+});
+
+test("the word at a moment: the one being said, the nearest when two are, or the last one before", () => {
+	const heard = [["halo", 1, 1.6, "a"], ["tunggu", 1.4, 1.8, "b"], ["dulu", 3, 3.4, "b"]].map(([text, start, end, clip]) => ({ text, start, end, clip, mediaId: clip })) as Parameters<typeof wordAt>[0];
+	expect([0.5, 1.2, 1.42, 1.6, 2.5, 3.1].map((second) => wordAt(heard, second).text)).toEqual(["halo", "halo", "halo", "tunggu", "tunggu", "dulu"]);
 });

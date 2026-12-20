@@ -74,6 +74,7 @@ import { deleteOp, groupOp, ungroupOp } from "./draft-ops/structure";
 import { replaceVoiceOp, type ReplaceVoiceOp } from "./draft-ops/replace-voice";
 import { overlapped, touching } from "./touching";
 import { wordsPerCaptionOp, type WordsPerCaptionOp } from "./draft-ops/words-per-caption";
+import { captionsOp, type CaptionsOp } from "./draft-ops/captions";
 import { audioTrackOp, evidenceOp, motionOp, replaceMediaOp, wordsOp } from "./draft-ops/media";
 import { fillTemplateFields, refuseFieldsAsParams, renewTemplate, templateOp } from "./draft-ops/template";
 import { stretchedContent, stretchTemplate, wholeTemplatePatch } from "@/templates/stretch";
@@ -121,6 +122,8 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[]; force?: bo
 	| ReplaceVoiceOp
 	/** Captions made again with another count of words each, from the times of their words (see draft-ops/words-per-caption). */
 	| WordsPerCaptionOp
+	/** Captions made from the words the timeline's clips have (see draft-ops/captions). */
+	| CaptionsOp
 	/** A ready-made motion of a character's parts, as keyframes on the clip (see agent/motions). */
 	| (Omit<MotionOp, "match"> & { match: AgentMatch })
 	/** `review: true` stages it for the person's review: what it covers is theirs until they Keep or Reject it. */
@@ -346,7 +349,7 @@ function keepUntouchedElements(before: SceneTracks, tracks: SceneTracks): void {
 	}
 }
 
-export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, fps, ripple, atomic = false, results: initial = [], base, wordsOf, scriptWordsOf, onConflict, sizeOf, isModel = () => false, mediaType = () => undefined, groundUnder, bannedOf, followOf, pointOf, shotsOf, coverOf, lineUpOf, templateOf, partsOf, hasSound = () => true }: {
+export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, fps, ripple, atomic = false, results: initial = [], base, wordsOf, scriptWordsOf, onConflict, sizeOf, isModel = () => false, mediaType = () => undefined, groundUnder, bannedOf, followOf, pointOf, shotsOf, coverOf, captionsOf, lineUpOf, templateOf, partsOf, hasSound = () => true }: {
 	scenes: TScene[]; rootSceneId: string; ops: DraftOp[]; mediaFor: (e: AgentElement) => LoadedMedia | undefined;
 	/** What following the face of each `face-follow` op found (the editor reads the frames first), or why it could not. */
 	followOf?: (op: DraftOp) => FollowPlan | string | undefined;
@@ -356,6 +359,8 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 	shotsOf?: (op: DraftOp) => ShotPlan | string | undefined;
 	/** The frame and cut-out subject of each `cover` op (the editor makes them first), or why they could not be made. */
 	coverOf?: (op: DraftOp) => CoverParts | string | undefined;
+	/** The text preset and the glossary for each `captions` op (the editor reads them first), or why it has none. */
+	captionsOf?: DraftContext["captionsOf"];
 	/** How the recordings of each `line-up` op line up (the server compares their sound first), or why it could not be found. */
 	lineUpOf?: (op: DraftOp) => LinedRecording[] | string | undefined;
 	/** The person's own templates that `template` ops name (read first), or why one cannot be used. */
@@ -376,7 +381,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 	base?: ReadonlyMap<string, ElementRecord>;
 	/** Spoken words of a project media file, if known. */
 	wordsOf?: (mediaId: string) => SourceWord[] | undefined;
-	/** What the script says a take without words says (the editor reads them first, for `replace-voice`). */
+	/** What the script says a take without words says (the editor reads them first, for `replace-voice` and `captions`). */
 	scriptWordsOf?: DraftContext["scriptWordsOf"];
 	onConflict?: ConflictPolicy;
 	/** Spans of a project media file that must not be shown (asset facts): an op that makes a clip play one fails, unless `force`. */
@@ -632,7 +637,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 	let operation: { keep: boolean; hit?: ElementHit; fixedStartId?: string; releases: { id: string; fields: ReadonlySet<string> }[] };
 	// What the op handlers in draft-ops read and change.
 	const ctx: DraftContext = {
-		rootSceneId, canvas, fps, ripple, base, now, mediaFor, sizeOf, isModel, mediaType, groundUnder, followOf, pointOf, shotsOf, coverOf, lineUpOf, templateOf, hasSound, touched, pieces, finish, draftWords,
+		rootSceneId, canvas, fps, ripple, base, now, mediaFor, sizeOf, isModel, mediaType, groundUnder, followOf, pointOf, shotsOf, coverOf, captionsOf, lineUpOf, templateOf, hasSound, touched, pieces, finish, draftWords,
 		get list() { return list; },
 		set list(next) { list = next; },
 		get keep() { return operation.keep; },
@@ -1047,6 +1052,8 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				return replaceVoiceOp(ctx, op, result);
 			case "words-per-caption":
 				return wordsPerCaptionOp(ctx, op, result);
+			case "captions":
+				return captionsOp(ctx, op, result);
 			case "replace-media":
 				return replaceMediaOp(ctx, op, result);
 			case "delete":

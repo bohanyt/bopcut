@@ -8,6 +8,7 @@ import { waitAtMost } from "@/utils/abort";
 import { buildSubtitleTextElement, createSubtitleMeasurementContext, styleSubtitleTextElement } from "./build-subtitle-text-element";
 import { getDefaultTextPreset, refreshDefaultTextPreset } from "@/text/default-preset";
 import type { TextStylePreset } from "@/text/presets";
+import { inOrder } from "./cue-order";
 import type { SubtitleCue } from "./types";
 
 /**
@@ -45,21 +46,9 @@ export function insertCaptionChunksAsTextTrack({
 
 	const canvasSize = editor.project.getCanvasSize();
 	const ctx = createSubtitleMeasurementContext();
-	// Clips on one track cannot overlap. Rolling captions overlap the next cue a little: such a cue
-	// ends where the next one starts, before its words are spread. Cues that start together (two
-	// speakers) cannot be shortened that way and go to another track below.
-	const cues = captions
-		.map((caption, index) => ({ caption, index }))
-		.filter(({ caption }) => caption.text)
-		.sort((a, b) => a.caption.startTime - b.caption.startTime || a.index - b.index);
-	const fitted = cues.map(({ caption, index }, at) => {
-		const next = cues.slice(at + 1).find((cue) => cue.caption.startTime > caption.startTime)?.caption;
-		const end = caption.startTime + caption.duration;
-		return { index, caption: next && next.startTime < end ? { ...caption, duration: next.startTime - caption.startTime } : caption };
-	});
 	// Cues without a style of their own (generated, SRT, VTT) take the default text preset (#6); a styled
 	// file (ASS) keeps its styles.
-	const elements = fitted
+	const elements = inOrder(captions)
 		.map(({ caption, index }) => {
 			const built = buildSubtitleTextElement({ index, caption, canvasSize, ctx });
 			const element = preset && !caption.style ? styleSubtitleTextElement({ element: built, preset, canvasSize, ctx }) : built;
@@ -67,6 +56,7 @@ export function insertCaptionChunksAsTextTrack({
 		})
 		.sort((a, b) => a.startTime - b.startTime);
 	const textTrack = () => buildEmptyTrack({ id: generateUUID(), type: "text" });
+	// Cues that start together (two speakers) go to another track below.
 	const tracks: { track: ReturnType<typeof textTrack>; end: number }[] = [];
 	let last: { trackId: string; elementId: string } | undefined;
 	for (const element of elements) {
