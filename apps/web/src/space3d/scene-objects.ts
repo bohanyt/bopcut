@@ -190,6 +190,14 @@ const side = (from: Point, to: Point, point: Point): number => (to.x - from.x) *
 const inside = (outline: readonly Point[], point: Point): boolean =>
 	outline.length > 2 && outline.every((from, i) => side(from, outline[(i + 1) % outline.length], point) >= 0);
 
+/** Where a line of the picture that starts at `from` has left an outline for good: `from` itself when it is never in it, `to` when it ends there. */
+export function leaves(outline: readonly Point[], from: Point, to: Point): Point {
+	const STEPS = 32;
+	const at = (i: number): Point => ({ x: from.x + ((to.x - from.x) * i) / STEPS, y: from.y + ((to.y - from.y) * i) / STEPS });
+	for (let i = STEPS; i >= 0; i--) if (inside(outline, at(i))) return at(Math.min(i + 1, STEPS));
+	return from;
+}
+
 /**
  * The flat clips and models under a point of the picture, the nearest first. `hitModel` says how far along
  * the line its surface is met (null: the line goes past it); without it a model is hit anywhere in its box.
