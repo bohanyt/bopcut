@@ -7,6 +7,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { handleRetrieve } from "@/retrieval/server";
 import { handleGif } from "@/media/gif-server";
+import { handlePhoto } from "@/media/photo-server";
 import { handleGifExport } from "@/export/gif-export-server";
 import { handleVideoJoin } from "@/media/split-upload-server";
 import { handleConvertCheck, handleVideoConvert } from "@/media/video-convert-server";
@@ -48,7 +49,7 @@ import { handleVoiceGet, handleVoicePost } from "@/agent/voice-route";
 
 const WORKSPACE = path.resolve(process.env.AGENT_WORKSPACE ?? path.join(process.cwd(), "..", "..", "workspace"));
 const FILES_ROOT = path.resolve(process.env.AGENT_FILES_ROOT ?? WORKSPACE);
-const TYPES: Record<string, string> = { ".mp4": "video/mp4", ".m4v": "video/mp4", ".mkv": "video/x-matroska", ".ts": "video/mp2t", ".m2ts": "video/mp2t", ".webm": "video/webm", ".mov": "video/quicktime", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".avif": "image/avif", ".wav": "audio/wav", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".ogg": "audio/ogg", ".oga": "audio/ogg", ".opus": "audio/ogg", ".flac": "audio/flac", ".aac": "audio/aac", ".glb": "model/gltf-binary", ".gltf": "model/gltf+json", ".vrm": "model/gltf-binary", ".obj": "model/obj", ".stl": "model/stl", ".dae": "model/vnd.collada+xml", ".json": "application/json", ".lottie": "application/zip", ".cube": "text/plain; charset=utf-8" };
+const TYPES: Record<string, string> = { ".mp4": "video/mp4", ".m4v": "video/mp4", ".mkv": "video/x-matroska", ".ts": "video/mp2t", ".m2ts": "video/mp2t", ".webm": "video/webm", ".mov": "video/quicktime", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".avif": "image/avif", ".heic": "image/heic", ".heif": "image/heif", ".hif": "image/heif", ".wav": "audio/wav", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".ogg": "audio/ogg", ".oga": "audio/ogg", ".opus": "audio/ogg", ".flac": "audio/flac", ".aac": "audio/aac", ".glb": "model/gltf-binary", ".gltf": "model/gltf+json", ".vrm": "model/gltf-binary", ".obj": "model/obj", ".stl": "model/stl", ".dae": "model/vnd.collada+xml", ".json": "application/json", ".lottie": "application/zip", ".cube": "text/plain; charset=utf-8" };
 /**
  * A file from the files root or a library folder, streamed from disk: media files can be gigabytes.
  * Links are followed, except into the private tool scratch, and the resolved file is the one read.
@@ -310,6 +311,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 		return Response.json(result.body, { status: result.status });
 	}
 	if (slug[0] === "gif") return handleGif(req);
+	// A phone's HEIC photo as a JPEG.
+	if (slug[0] === "photo") return handlePhoto(req);
 	// An exported video made into a GIF (see export/gif.ts).
 	if (slug[0] === "gif-export") return handleGifExport(req);
 	if (slug[0] === "video-convert") return handleVideoConvert(req);

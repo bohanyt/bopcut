@@ -1211,6 +1211,7 @@ test("formats the editor cannot read are told apart by their first bytes (#1434)
 
 test.each([
 	["a HEIC photo this browser cannot decode", new File([bytesOf([4, "ftypheic"]) as BlobPart], "IMG_0001.HEIC", { type: "image/heic" }), HEIF_UNSUPPORTED, "HEIC/HEIF photos are not supported; use a JPEG or PNG of it"],
+	["a HEIC photo the system gave no type", new File([bytesOf([4, "ftypheic"]) as BlobPart], "IMG_0002.HEIC", { type: "" }), HEIF_UNSUPPORTED, "HEIC/HEIF photos are not supported; use a JPEG or PNG of it"],
 	["a damaged JPEG", new File([bytesOf([0, [0xff, 0xd8, 0xff]]) as BlobPart], "photo.jpg", { type: "image/jpeg" }), "Could not load image", "The picture could not be read: the file is damaged, or this browser cannot show its format"],
 	// Only a picture the browser could not load is blamed on its format.
 	["a HEIC photo that failed for another reason", new File([bytesOf([4, "ftypheic"]) as BlobPart], "IMG_0003.HEIC", { type: "image/heic" }), "blocked by the browser", "blocked by the browser"],
@@ -1242,23 +1243,21 @@ test.each([
 	}
 });
 
-test("a HEIC photo or an AVI the system gave no type says what it is; another unknown file only that it is not supported (#1434)", async () => {
+test("an AVI the system gave no type says what it is; another unknown file only that it is not supported (#1434)", async () => {
 	const errors = spyOn(toast, "error");
 	const failures: string[] = [];
 	try {
 		for (const file of [
-			new File([bytesOf([4, "ftypheic"]) as BlobPart], "IMG_0002.HEIC", { type: "" }),
 			new File([bytesOf([0, "RIFF"], [8, "AVI LIST"]) as BlobPart], "old.avi", { type: "application/octet-stream" }),
 			new File([bytesOf([0, "PK"]) as BlobPart], "notes.zip", { type: "" }),
 		]) {
 			expect(await processMediaFile({ file, signal: new AbortController().signal, onFailure: (why) => failures.push(why) })).toBeNull();
 		}
 		expect(errors.mock.calls.map(([title, options]) => [String(title), (options as { description?: string } | undefined)?.description])).toEqual([
-			["Unsupported file type: IMG_0002.HEIC", "HEIC/HEIF photos are not supported; use a JPEG or PNG of it"],
 			["Unsupported file type: old.avi", "This video's file format (AVI, FLV, WMV or MPG) is not supported; convert it to MP4"],
 			["Unsupported file type: notes.zip", undefined],
 		]);
-		expect(failures).toEqual([HEIF_UNSUPPORTED, VIDEO_CONTAINER_UNSUPPORTED, UNSUPPORTED_TYPE]);
+		expect(failures).toEqual([VIDEO_CONTAINER_UNSUPPORTED, UNSUPPORTED_TYPE]);
 	} finally {
 		errors.mockRestore();
 	}

@@ -1,7 +1,7 @@
 import { localizeErrorDetail } from "@/i18n/error-details";
 import { getBrowserTranslator } from "@/i18n/browser";
 import { toast } from "sonner";
-import { GIF_SOURCE_FPS_HEADER, GIF_VARIABLE_DELAY_HEADER, VIDEO_TARGET_HEADER, getMediaTypeFromFile, hasGenericMediaMimeType, isLottieFile, isModelFile } from "@/media/media-utils";
+import { GIF_SOURCE_FPS_HEADER, GIF_VARIABLE_DELAY_HEADER, VIDEO_TARGET_HEADER, getMediaTypeFromFile, hasGenericMediaMimeType, isDrawnFile, isLottieFile, isModelFile } from "@/media/media-utils";
 import { CONVERT_ID_HEADER, type ConvertProgress } from "@/media/convert-progress";
 import { formatStorageBytes } from "@/services/storage/quota";
 import { storageService } from "@/services/storage/service";
@@ -16,7 +16,7 @@ import { renderThumbnailDataUrl, thumbnailSize } from "./thumbnail";
 import { waitWithAbort } from "@/utils/abort";
 import { timeLeftMessage } from "@/utils/time-left";
 import { releaseMediaAssetUrls } from "./url-release";
-import { unreadableFormatReason } from "./file-format";
+import { sniffUnreadableFormat, unreadableFormatReason } from "./file-format";
 import { importedFileOf, joinedFrom } from "./imported-file";
 import { joinBody, type JoinManifest } from "./split-upload";
 import type { ImportedFile } from "@/services/storage/types";
@@ -136,12 +136,14 @@ export const CONVERSION_CANCELLED = "The conversion was cancelled";
 export const NO_SERVER = "The editor's server did not answer";
 export const FFMPEG_NEEDED = "Converting this video needs FFmpeg, which was not found. Install it, restart the editor, then import the file again.";
 
+export const FFMPEG_NEEDED_FOR_PHOTO = "Opening HEIC photos needs FFmpeg, which was not found. Install it, or use a JPEG or PNG of the photo.";
+
 /** The server's words for an FFmpeg that is there but cannot convert (retrieval/server: cannotStartMessage, missingEncoderMessage). */
 const FFMPEG_BROKEN = /^FF(?:mpeg|probe) (?:could not start|on this computer has no) /;
 
 /** The editor's server cannot convert until its FFmpeg is installed or fixed. */
 export function isFfmpegSetupProblem(reason: string): boolean {
-	return reason === FFMPEG_NEEDED || FFMPEG_BROKEN.test(reason);
+	return reason === FFMPEG_NEEDED || reason === FFMPEG_NEEDED_FOR_PHOTO || FFMPEG_BROKEN.test(reason);
 }
 
 /** The toast button that opens Setup in a new tab, for a file refused because FFmpeg is missing. */
@@ -149,12 +151,12 @@ export function setupAction() {
 	return { label: getBrowserTranslator()("media.openSetup"), onClick: () => window.open("/?tab=setup", "_blank", "noopener") };
 }
 
-/** GIFs converted at once on the local server: reading ahead starts several, each an FFmpeg job. */
+/** GIFs and photos converted at once on the local server: reading ahead starts several, each an FFmpeg job. */
 const GIF_CONVERSIONS_AT_ONCE = 2;
 let gifConversions = 0;
 let gifWaiting: (() => void)[] = [];
 
-/** Waits for a GIF conversion turn; gives the function that ends it, or null when cancelled first. */
+/** Waits for the turn of a GIF or a photo to be converted; gives the function that ends it, or null when cancelled first. */
 async function gifTurn(signal: AbortSignal): Promise<(() => void) | null> {
 	while (gifConversions >= GIF_CONVERSIONS_AT_ONCE && !signal.aborted) {
 		await new Promise<void>((resolve) => {
@@ -174,6 +176,29 @@ async function gifTurn(signal: AbortSignal): Promise<(() => void) | null> {
 		gifWaiting = [];
 		for (const wake of waiting) wake();
 	};
+}
+
+/** A HEIC/HEIF photo, by its first bytes: it may come without a type, or named as a JPEG. */
+async function isHeifPhoto(file: File): Promise<boolean> {
+	if (getMediaTypeFromFile({ file }) !== "image" || isDrawnFile(file)) return false;
+	const bytes = await file.slice(0, 48).arrayBuffer().then((buffer) => new Uint8Array(buffer), () => null);
+	return bytes !== null && sniffUnreadableFormat(bytes) === "heif";
+}
+
+/** The photo as a JPEG from the editor's server, which every browser shows. Throws why it could not; null when no server can tell. */
+async function photoAsJpeg(photo: File, signal: AbortSignal): Promise<File | null> {
+	const res = await fetch("/api/agent/photo", { method: "POST", body: photo, signal }).catch((error: unknown) => {
+		signal.throwIfAborted();
+		console.warn("The editor's server did not answer for a photo:", error);
+		return null;
+	});
+	if (!res || res.status === 404) return null;
+	if (!res.ok) {
+		const reason = await answerReason(res);
+		throw new Error(res.status === 503 && !FFMPEG_BROKEN.test(reason) ? FFMPEG_NEEDED_FOR_PHOTO : reason);
+	}
+	const jpeg = await res.blob();
+	return jpeg.type === "image/jpeg" ? new File([jpeg], `${withoutExtension(photo.name)}.jpg`, { type: jpeg.type, lastModified: photo.lastModified }) : null;
 }
 
 /**
@@ -243,6 +268,26 @@ async function readMediaFile({
 			endGifTurn();
 		}
 	}
+	// Why a HEIC photo was not converted. Safari shows it as it is; elsewhere this is why it is refused.
+	let photoReason: string | null = null;
+	if (await isHeifPhoto(original)) {
+		const endTurn = await gifTurn(signal);
+		if (!endTurn) return null;
+		try {
+			const jpeg = await photoAsJpeg(original, signal);
+			if (jpeg) {
+				file = jpeg;
+				// Choosing the same photo again reuses this asset instead of converting it again.
+				importedFrom = importedFileOf(original);
+			}
+		} catch (error) {
+			if (signal.aborted) return null;
+			photoReason = error instanceof Error ? error.message : null;
+		} finally {
+			endTurn();
+		}
+	}
+	if (signal.aborted) return null;
 	let fileType = getMediaTypeFromFile({ file });
 
 	if (!fileType) {
@@ -315,7 +360,7 @@ async function readMediaFile({
 			const result = await generateImageThumbnail({ url, file, signal }).catch(async (error: unknown) => {
 				// A HEIC photo in a browser that cannot decode it says so, and what to use instead.
 				const unreadable = !signal.aborted && error instanceof Error && error.message === "Could not load image";
-				const reason = unreadable ? await unreadableFormatReason(file) : null;
+				const reason = unreadable ? photoReason ?? await unreadableFormatReason(file) : null;
 				throw reason ? new Error(reason) : error;
 			});
 			thumbnailUrl = result.thumbnailUrl;
@@ -456,7 +501,9 @@ async function readMediaFile({
 			console.error("Error processing file:", file.name, error);
 			const reason = error instanceof Error && error.message ? error.message : null;
 			// Why it failed, under the name: a HEIC photo, a damaged picture.
-			refuse(getBrowserTranslator()("media.processFailed", { name: file.name }), reason ? { description: localizeErrorDetail(reason, getBrowserTranslator()) } : undefined);
+			refuse(getBrowserTranslator()("media.processFailed", { name: file.name }), reason ? {
+				description: localizeErrorDetail(reason, getBrowserTranslator()), ...(isFfmpegSetupProblem(reason) && { action: setupAction() }),
+			} : undefined);
 			onFailure?.(reason ?? "Could not process the file");
 		}
 		return null;

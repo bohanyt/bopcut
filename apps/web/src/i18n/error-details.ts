@@ -37,6 +37,9 @@ const messageKeys = new Map<string, StaticMessageKey>([
 	["The first part has no video to join", "split.noVideo"],
 	["The editor's server did not answer", "split.noServer"],
 	["The upload stopped before it finished. Check the connection, then import the file again.", "media.uploadStalled"],
+	["Opening HEIC photos needs FFmpeg, which was not found. Install it, or use a JPEG or PNG of the photo.", "media.photoNeedsFfmpeg"],
+	["The FFmpeg on this computer is too old to open HEIC photos. Update it to 7.1 or newer, or use a JPEG or PNG of the photo.", "media.photoOldFfmpeg"],
+	["The file is not a HEIC photo this editor can read; use a JPEG or PNG of it", "media.photoUnreadable"],
 	["Converting this video needs FFmpeg, which was not found. Install it, restart the editor, then import the file again.", "media.convertNeedsFfmpeg"],
 	["This video's file format (AVI, FLV, WMV or MPG) is not supported; convert it to MP4", "media.videoContainerUnsupported"],
 	["Could not load image", "media.imageUnreadable"],
@@ -263,6 +266,9 @@ export function localizeErrorDetail(detail: string, t: ReturnType<typeof createT
 	if ((match = /^The GIF has too many pixels to convert \((\d+x\d+), (\d+) frames\)$/.exec(detail))) return t("media.gifTooManyPixels", { size: match[1], frames: match[2] });
 	if ((match = /^The GIF would become a video larger than (\d+) MB$/.exec(detail))) return t("media.gifOutputTooLarge", { size: match[1] });
 	if ((match = /^The GIF was not converted within (\d+(?:\.\d+)?) minutes$/.exec(detail))) return t("media.gifTimedOut", { minutes: match[1] });
+	if ((match = /^Photos larger than (\d+(?:\.\d+)?) MB are not converted$/.exec(detail))) return t("media.photoTooLarge", { size: match[1] });
+	if ((match = /^The photo was not converted within (\d+(?:\.\d+)?) minutes$/.exec(detail))) return t("media.photoDeadline", { minutes: match[1] });
+	if ((match = /^The photo could not be converted: ([\s\S]+)$/.exec(detail))) return t("media.photoConvertFailed", { detail: match[1] });
 	if ((match = /^The GIF could not be converted: ([\s\S]+)$/.exec(detail))) return t("media.gifConvertFailed", { detail: match[1] });
 
 	if ((match = /^media no longer in the project: (.+); nothing was applied$/.exec(detail))) {
