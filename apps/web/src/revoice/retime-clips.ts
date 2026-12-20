@@ -15,7 +15,7 @@ import type { FrameRate } from "opencut-wasm";
 import { type MediaTime, mediaTime, roundFrameTicks, TICKS_PER_SECOND } from "@/wasm";
 import { type NewCaption, newCaptions, type Voices } from "./captions";
 import { keyTimes } from "./key-times";
-import type { TimeMap } from "./time-map";
+import type { TimeMap, VoiceMap } from "./time-map";
 
 /** A sound up to this long is an effect: it plays in full where its moment goes. */
 const SOUND_EFFECT = 2 * TICKS_PER_SECOND;
@@ -39,7 +39,7 @@ export interface Retimed {
 	captionsGone: string[];
 }
 export interface RetimeInput {
-	scenes: readonly TScene[]; map: TimeMap; voices: Voices; fps: FrameRate;
+	scenes: readonly TScene[]; map: VoiceMap; voices: Voices; fps: FrameRate;
 	/** Where the old voice's words start, in order (ticks of the scene). */
 	starts: readonly number[];
 	/** Clips that stay as they are. */
@@ -68,9 +68,9 @@ export function retimeScene(input: RetimeInput, sceneId: string): { scenes: TSce
 	const scenes = new Map(input.scenes.map((scene) => [scene.id, scene]));
 
 	/** `before` and `after`: from a moment of this scene to the same one of the scene with the voice, as it was and as it is now. */
-	const inScene = (id: string, map: TimeMap, starts: readonly number[], before: number, after: number): void => {
+	const inScene = (id: string, map: VoiceMap, starts: readonly number[], before: number, after: number): void => {
 		const scene = scenes.get(id)!;
-		const went = (at: number, side: "before" | "after") => at + frame(map.at(at, side) - at);
+		const went = (at: number, side: "before" | "after") => at + frame(map.exact.at(at, side) - at);
 		const clips = tracksOf(scene.tracks).flatMap((track): TimelineElement[] => track.elements);
 		const byId = new Map(clips.map((clip) => [clip.id, clip]));
 		const done = new Map<string, TimelineElement>();
@@ -140,7 +140,8 @@ export function retimeScene(input: RetimeInput, sceneId: string): { scenes: TSce
 				if ((uses.get(inner.id) ?? 0) > 1) { if (!same) told.shared.push(element.id); }
 				else {
 					const offset = was.start - element.trimStart, moved = now.start - element.trimStart;
-					inScene(inner.id, { at: (at, side) => map.at(at + offset, side) - moved }, starts.map((at) => at - offset), before + offset, after + moved);
+					const inside = (of: TimeMap): TimeMap => ({ at: (at, side) => of.at(at + offset, side) - moved });
+					inScene(inner.id, { exact: inside(map.exact), even: inside(map.even) }, starts.map((at) => at - offset), before + offset, after + moved);
 				}
 			}
 			const placed = { ...element, startTime: time(now.start), duration: time(now.duration) } as TimelineElement;

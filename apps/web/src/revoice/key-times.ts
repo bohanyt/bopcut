@@ -1,12 +1,12 @@
 // Where the keyframes of a clip go when the voice they were timed to changes (pure). A movement (a wind-up, a
 // hit and what swings after it) keeps its own pace and goes with the word it is on; only the still stretches
-// between movements get longer or shorter. Long, slow ones, and movements that would run into each other,
-// stretch with the words.
+// between movements get longer or shorter. Long ones, and movements that would run into each other, stretch
+// with the words, as evenly as they can.
 import { getChannelsFromData, isAnimationStorageKey } from "@/animation/channel-data";
 import { isScalarChannel } from "@/animation/interpolation";
 import type { AnimationChannel, ElementAnimations } from "@/animation/types";
 import { TICKS_PER_SECOND } from "@/wasm";
-import type { TimeMap } from "./time-map";
+import type { VoiceMap } from "./time-map";
 
 /** A stretch between two keys longer than this is a slow change, and no part of a movement. */
 const SLOW = TICKS_PER_SECOND;
@@ -67,13 +67,12 @@ export function movementsOf(animations: ElementAnimations | undefined): Movement
  * `starts`: where the old voice's words start on the timeline, in order.
  */
 export function keyTimes({ animations, map, starts, was, now }: {
-	animations: ElementAnimations | undefined; map: TimeMap; starts: readonly number[];
+	animations: ElementAnimations | undefined; map: VoiceMap; starts: readonly number[];
 	was: { start: number; duration: number }; now: { start: number; duration: number };
 }): (time: number) => number {
 	const { start, duration } = was;
 	// The clip's own ends are where its edges went, whatever a pause there does.
-	const plain = (time: number) => (time <= 0 ? time : time >= duration ? time - duration + now.duration
-		: Math.min(now.duration, Math.max(0, map.at(start + time) - now.start)));
+	const went = (time: number) => (time <= 0 ? time : time >= duration ? time - duration + now.duration : map.exact.at(start + time) - now.start);
 	const wordNear = (time: number) => {
 		let lo = 0, hi = starts.length;
 		while (lo < hi) {
@@ -88,15 +87,17 @@ export function keyTimes({ animations, map, starts, was, now }: {
 		// In and out with the clip, else with the word the hit, or the start, or any of its keys is on.
 		const on = from <= edge ? 0 : to >= duration - edge ? duration
 			: [hit, from].find((time) => wordNear(time) <= ON_WORD) ?? keys.find((time) => wordNear(time) <= ON_WORD) ?? from;
-		const shift = plain(on) - on;
+		const shift = went(on) - on;
 		return { from, to, shift };
 	});
-	// Two that would run into each other cannot both keep their pace: the longer one gives.
+	// Two that would run into each other, or leave next to nothing of the still stretch between them, cannot both
+	// keep their pace: the longer one gives.
 	for (let i = 0; i < held.length;) {
 		const { from, to, shift } = held[i], next = held[i + 1];
-		const outside = from > edge && from + shift < 0 || to < duration - edge && to + shift > now.duration;
+		// One that comes in or goes out with the clip is cut off there when the clip got shorter than it.
+		const outside = from > edge && to < duration - edge && (from + shift < 0 || to + shift > now.duration);
 		if (outside) held.splice(i, 1);
-		else if (next && to + shift > next.from + next.shift) held.splice(to - from > next.to - next.from ? i : i + 1, 1);
+		else if (next && next.from + next.shift - to - shift < (next.from - to) / 3) held.splice(to - from > next.to - next.from ? i : i + 1, 1);
 		else { i++; continue; }
 		i = Math.max(0, i - 1);
 	}
@@ -110,11 +111,11 @@ export function keyTimes({ animations, map, starts, was, now }: {
 		const before = held[lo - 1], after = held[lo];
 		if (before && time <= before.to) return time + before.shift;
 		// A still stretch, from the end of one movement to the start of the next.
-		if (time <= 0 || time >= duration) return plain(time);
+		if (time <= 0 || time >= duration) return went(time);
 		const a = before ? { from: before.to, to: before.to + before.shift } : { from: 0, to: 0 };
 		const b = after ? { from: after.from, to: after.from + after.shift } : { from: duration, to: now.duration };
-		const [left, right] = [plain(a.from), plain(b.from)];
-		const part = right - left > 1 ? (plain(time) - left) / (right - left) : (time - a.from) / (b.from - a.from);
+		const [left, here, right] = [a.from, time, b.from].map((at) => map.even.at(start + at));
+		const part = right - left > 1 ? (here - left) / (right - left) : (time - a.from) / (b.from - a.from);
 		return a.to + Math.min(1, Math.max(0, part)) * (b.to - a.to);
 	};
 }

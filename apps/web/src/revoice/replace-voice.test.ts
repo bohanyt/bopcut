@@ -47,7 +47,7 @@ const near = (value: number) => expect.closeTo(value, 1);
 const at = (word: string, voice = slower) => voice[LINE.split(" ").indexOf(word)].start;
 
 test("a word goes to itself, what is close to it stays close, and only the middle of a pause gives", () => {
-	const map = voiceMap({ old: say("one two", { pauses: { 1: 0.9 } }), next: say("one two", { pauses: { 1: 2.9 } }), matches: [{ old: 0, next: 0 }, { old: 1, next: 1 }], frame: FRAME });
+	const map = voiceMap({ old: say("one two", { pauses: { 1: 0.9 } }), next: say("one two", { pauses: { 1: 2.9 } }), matches: [{ old: 0, next: 0 }, { old: 1, next: 1 }], frame: FRAME }).exact;
 	const moved = (seconds: number, side?: "before" | "after") => Math.round((map.at(seconds * TICKS_PER_SECOND, side) / TICKS_PER_SECOND) * 1000) / 1000;
 	expect([0, 0.2, 0.4].map((time) => moved(time))).toEqual([0, 0.2, 0.4]);
 	expect(moved(1.4)).toBe(3.4);
@@ -57,12 +57,24 @@ test("a word goes to itself, what is close to it stays close, and only the middl
 	expect(moved(0.9)).toBe(1.9);
 	expect(moved(10)).toBe(12);
 	// The voice says it later, the intro before it stays.
-	const late = voiceMap({ old: say("one two", { start: 20 }), next: say("one two", { start: 20.4 }), matches: [{ old: 0, next: 0 }, { old: 1, next: 1 }], frame: FRAME });
+	const late = voiceMap({ old: say("one two", { start: 20 }), next: say("one two", { start: 20.4 }), matches: [{ old: 0, next: 0 }, { old: 1, next: 1 }], frame: FRAME }).exact;
 	expect(late.at(t(10))).toBe(t(10));
 	expect(late.at(t(20))).toBeCloseTo(t(20.4), 0);
 	// Words that ran together now have a pause between them: a cut there goes to the word it starts.
-	const open = voiceMap({ old: [{ text: "one", start: 0, end: 1 }, { text: "two", start: 1, end: 2 }], next: [{ text: "one", start: 0, end: 1 }, { text: "two", start: 1.6, end: 2.6 }], matches: [{ old: 0, next: 0 }, { old: 1, next: 1 }], frame: FRAME });
+	const open = voiceMap({ old: [{ text: "one", start: 0, end: 1 }, { text: "two", start: 1, end: 2 }], next: [{ text: "one", start: 0, end: 1 }, { text: "two", start: 1.6, end: 2.6 }], matches: [{ old: 0, next: 0 }, { old: 1, next: 1 }], frame: FRAME }).exact;
 	expect([open.at(t(1), "before"), open.at(t(1), "after")]).toEqual([t(1), t(1.6)]);
+});
+
+test("a long movement runs more evenly than the words, and is never far from them", () => {
+	// Slower, with every other word a little late, as people talk.
+	const next = say(LINE, { step: 0.6 }).map((word, i) => ({ ...word, start: word.start + (i % 2 ? 0.08 : 0) }));
+	const { exact, even } = voiceMap({ old, next, matches: old.map((_, i) => ({ old: i, next: i })), frame: FRAME });
+	const moments = Array.from({ length: 121 }, (_, i) => t(i * 0.05));
+	const speeds = ({ at: where }: typeof exact) => moments.slice(1).map((time, i) => (where(time) - where(moments[i])) / (time - moments[i]));
+	const jerks = (map: typeof exact) => speeds(map).reduce((sum, speed, i, all) => sum + (i ? Math.abs(speed - all[i - 1]) : 0), 0);
+	for (const time of moments) expect(Math.abs(even.at(time) - exact.at(time))).toBeLessThanOrEqual(t(0.12) + 1);
+	expect(Math.min(...speeds(even))).toBeGreaterThan(0);
+	expect(jerks(even)).toBeLessThan(jerks(exact) / 3);
 });
 
 test("pictures, texts, sounds and notes follow the words, with no gap between pictures", () => {

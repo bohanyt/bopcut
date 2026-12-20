@@ -11,6 +11,9 @@ export interface TimeMap {
 	at(time: number, side?: "before" | "after"): number;
 }
 
+/** `exact` is for what happens at a moment. `even`, for what goes on and on, is never far from it but has no jerks at every breath. */
+export interface VoiceMap { exact: TimeMap; even: TimeMap }
+
 /** How far from a word something still belongs to it. */
 const NEAR = 0.15 * TICKS_PER_SECOND;
 
@@ -40,6 +43,27 @@ function between(left: Knot, right: Knot): Knot[] {
 	return [{ from: left.from + near, to: left.to + near }, { from: right.from - near, to: right.to - near }];
 }
 
+/** How far (ticks) long movements may be from their words for an even pace: a few frames, which no one hears as late. */
+const UNHEARD = 0.12 * TICKS_PER_SECOND;
+
+/** The fewest of the knots that keep every moment within `UNHEARD` of where all of them put it: time runs as evenly as it can. */
+function evened(knots: readonly Knot[]): Knot[] {
+	const kept = new Set([0, knots.length - 1]);
+	const stretches: [number, number][] = [[0, knots.length - 1]];
+	for (let next = stretches.pop(); next; next = stretches.pop()) {
+		const [first, last] = next, a = knots[first], b = knots[last];
+		let furthest = first, off = UNHEARD;
+		for (let i = first + 1; i < last; i++) {
+			const at = a.to + (b.from > a.from ? ((knots[i].from - a.from) / (b.from - a.from)) * (b.to - a.to) : 0);
+			if (Math.abs(knots[i].to - at) > off) [furthest, off] = [i, Math.abs(knots[i].to - at)];
+		}
+		if (furthest === first) continue;
+		kept.add(furthest);
+		stretches.push([first, furthest], [furthest, last]);
+	}
+	return [...kept].sort((a, b) => a - b).map((i) => knots[i]);
+}
+
 const ticks = (seconds: number) => seconds * TICKS_PER_SECOND;
 
 /**
@@ -48,8 +72,8 @@ const ticks = (seconds: number) => seconds * TICKS_PER_SECOND;
  */
 export function voiceMap({ old, next, matches, frame }: {
 	old: readonly SourceWord[]; next: readonly SourceWord[]; matches: readonly { old: number; next: number }[]; frame: number;
-}): TimeMap {
-	if (!matches.length) return timeMap([]);
+}): VoiceMap {
+	if (!matches.length) return { exact: timeMap([]), even: timeMap([]) };
 	const words = matches.map((match): [Knot, Knot] => [
 		{ from: ticks(old[match.old].start), to: ticks(next[match.next].start) },
 		{ from: ticks(old[match.old].end), to: ticks(next[match.next].end) },
@@ -74,5 +98,5 @@ export function voiceMap({ old, next, matches, frame }: {
 	const after = Math.round((end.to - end.from) / frame) * frame;
 	const quarter = TICKS_PER_SECOND / 4;
 	knots.push({ from: end.from + quarter, to: end.from + quarter + after });
-	return timeMap(knots);
+	return { exact: timeMap(knots), even: timeMap(evened(knots)) };
 }
