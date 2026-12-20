@@ -239,7 +239,7 @@ A video is often timed to a temporary voice, or to an earlier take, and then rea
 What follows the words, also inside a compound clip that is used once:
 
 - **Clips:** each edge goes to its word, on whole frames, and clips that touch go on touching. What was close to a word stays as close to it; only the middle of a pause gets longer or shorter. After the voice, everything moves by as much as the voice got longer. Footage with too little left plays slower. Sound effects up to 2 s, and sounds that play to the end of their file, keep their length.
-- **Keyframes:** a movement (a wind-up, a hit and the swing after it, up to 2 s) keeps its own pace and goes with its word; the still stretches between movements give. Longer movements stretch evenly, at most 0.12 s from their words. Keyframes on footage, or of a clip on a point of it, stay with the footage.
+- **Keyframes:** a movement (a wind-up, a hit and the swing after it, up to 2 s) keeps its own pace and goes with its word; the still stretches between movements give. Longer movements, and a clip that moves nearly all the time (a whole 3D scene), stretch evenly, at most 0.12 s from their words, so nothing stops dead where the new voice takes longer. Keyframes on footage, or of a clip on a point of it, stay with the footage.
 - **Captions:** they show the new words at their times. A word both voices say keeps how the caption writes it and its emphasis. A caption whose words are not said any more goes.
 - **Notes** go to their moment, and transitions with their clips.
 

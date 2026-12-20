@@ -66,7 +66,13 @@ export function findOldVoice({ tracks, ids, wordsOf, fetching = () => false }: {
 		return own ? [{ track: name, ...own }] : [];
 	}).sort((a, b) => b.says.size - a.says.size);
 
-	let voices = found(tracks.audio.map((track) => ({ name: track.name, clips: track.elements.filter((clip) => !ids.has(clip.id) && spokenWords(clip, wordsOf)?.length) })));
+	// A piece of a voice that says nothing, as a breath, goes with the pieces around it.
+	const speaks = (clip: TimelineElement) => "mediaId" in clip && !!clip.mediaId && !!wordsOf(clip.mediaId)?.length;
+	let voices = found(tracks.audio.map((track) => ({ name: track.name, clips: track.elements.filter((clip) => !ids.has(clip.id) && speaks(clip)) })));
+	// More of the old voice may be heard once its words are here.
+	const waiting = tracks.audio.filter(({ elements }) => !voices.length || elements.some((clip) => voices.some(({ clips }) => clips.includes(clip))))
+		.flatMap((track): TimelineElement[] => track.elements).find((clip) => !ids.has(clip.id) && !speaks(clip) && "mediaId" in clip && !!clip.mediaId && fetching(clip.mediaId));
+	if (waiting) return { refuse: "fetching", clip: waiting };
 	voices = voices.reduce<typeof voices>((kept, voice) => {
 		// Takes laid on two tracks in turn.
 		const other = kept.find(({ says }) => [...voice.says].filter((index) => says.has(index)).length <= voice.says.size * SAID_TWICE);

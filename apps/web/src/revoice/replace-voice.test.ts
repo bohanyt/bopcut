@@ -140,6 +140,30 @@ test("a movement keeps its pace and goes with its word, slow ones stretch, and f
 	expect(run[75]).toBeCloseTo(at("his"), 1);
 });
 
+test("a clip that moves all the time goes on moving until its end, and a quick pop keeps its pace", () => {
+	const path = "transform.positionY", start = at("his", old), length = 1.6;
+	/** Where the keys of a clip on "his" go, and how long it is then. */
+	const played = (seconds: number, ...keys: ReturnType<typeof key>[]) => {
+		const after = clip(replace([project({ shapes: [keyed(rect("shape", start, seconds) as unknown as TimelineElement, path, ...keys)] })]).scenes, "shape");
+		return { keys: keySeconds(after, path), end: after.duration / TICKS_PER_SECOND };
+	};
+	const steps = (list: number[]) => list.slice(1).map((time, i) => time - list[i]);
+	const every = (from: number, to: number) => Array.from({ length: Math.round((to - from) * 10) + 1 }, (_, i) => key(from + i / 10, i % 2 ? i : -i));
+	const whole = played(length, ...every(0, length));
+	expect(whole.end).toBeGreaterThan(length + 0.3);
+	expect(whole.keys.at(-1)).toBeCloseTo(whole.end, 2);
+	// No step stands out: the extra time is spread over all of them.
+	expect(Math.max(...steps(whole.keys))).toBeLessThan(0.1 * 2);
+	expect(Math.min(...steps(whole.keys))).toBeGreaterThan(0.1);
+	// Next to no stillness at its end, or at its start, changes nothing about that.
+	const early = played(length, ...every(0, length - 0.2)), late = played(length, ...every(0.2, length));
+	expect(early.end - early.keys.at(-1)!).toBeLessThan(0.4);
+	expect(late.keys[0]).toBeLessThan(0.4);
+	// A pop of a third of a second is as quick as it was, also when the clip is nothing else.
+	expect(played(length, key(0, 0), key(0.3, 100)).keys).toEqual([0, 0.3]);
+	expect(played(0.4, key(0, 0), key(0.4, 100)).keys).toEqual([0, 0.4]);
+});
+
 const caption = (id: string, from: number, to: number, more: Partial<TextElement> = {}, spell: Record<string, string> = {}): TimelineElement => {
 	const shown = old.slice(from, to), start = shown[0].start, end = old[to]?.start ?? shown.at(-1)!.end;
 	const own = shown.map((word) => ({ text: spell[word.text] ?? word.text, start: word.start - start, end: word.end - start, ...(word.text === "baker" && { highlight: true }) }));

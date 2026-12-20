@@ -14,6 +14,10 @@ const SLOW = TICKS_PER_SECOND;
 const LONGEST = 2 * TICKS_PER_SECOND;
 /** What starts this soon after another movement is part of it. */
 const TOUCHING = 0.05 * TICKS_PER_SECOND;
+/** A movement up to this long is a quick one (a pop, a slam): standing still after it is what it is for. */
+const QUICK = 0.5 * TICKS_PER_SECOND;
+/** Standing still for this much longer than before is seen. */
+const SEEN = 0.2 * TICKS_PER_SECOND;
 /** A key this close to the start of a word is on that word. */
 const ON_WORD = 0.1 * TICKS_PER_SECOND;
 
@@ -90,14 +94,21 @@ export function keyTimes({ animations, map, starts, was, now }: {
 		const shift = went(on) - on;
 		return { from, to, shift };
 	});
+	// What moved nearly all the time (a whole scene does) would stop dead where the clip got longer.
+	const stops = (length: number, still: number, longer: number) => length > QUICK && still < length / 3 && longer - still > SEEN;
 	// Two that would run into each other, or leave next to nothing of the still stretch between them, cannot both
 	// keep their pace: the longer one gives.
 	for (let i = 0; i < held.length;) {
 		const { from, to, shift } = held[i], next = held[i + 1];
-		// One that comes in or goes out with the clip is cut off there when the clip got shorter than it.
-		const outside = from > edge && to < duration - edge && (from + shift < 0 || to + shift > now.duration);
-		if (outside) held.splice(i, 1);
-		else if (next && next.from + next.shift - to - shift < (next.from - to) / 3) held.splice(to - from > next.to - next.from ? i : i + 1, 1);
+		const length = to - from, nextLength = next ? next.to - next.from : 0;
+		// One that comes in or goes out with the clip is cut off there when the clip got shorter than it, but not one that fills it.
+		const starts = from <= edge, ends = to >= duration - edge;
+		const outside = !starts && !ends && (from + shift < 0 || to + shift > now.duration);
+		const fills = starts && ends && length > QUICK;
+		const still = next ? next.from - to : duration - to;
+		const longer = (next ? next.from + next.shift : now.duration) - to - shift;
+		if (outside || fills || (i === 0 && stops(length, from, from + shift)) || (!next && stops(length, still, longer))) held.splice(i, 1);
+		else if (next && (longer < still / 3 || stops(Math.max(length, nextLength), still, longer))) held.splice(length > nextLength ? i : i + 1, 1);
 		else { i++; continue; }
 		i = Math.max(0, i - 1);
 	}
