@@ -9,6 +9,7 @@ import { animationMoment, checkModelContext, isModelLoaded, modelCopy, modelRend
 import { model3dState, type Model3dState } from "./state";
 import { applyShading } from "./flat-light";
 import { drawAverage } from "./average";
+import { type FileLamp, lightWithFiles } from "./file-lights";
 import { drawOutlines } from "./outline";
 import { softenEdges } from "./soft-edge";
 import { applyTextureSampling } from "./pixel-textures";
@@ -206,6 +207,7 @@ function renderSpace(gl: THREE.WebGLRenderer, { objects, camera: look, lights, g
 		/** What casts a shadow: the meshes of models, and the cards. */
 		const casting: THREE.Object3D[] = [];
 		const taking: THREE.Object3D[] = [];
+		const lamps: FileLamp[] = [];
 		let fading = 0;
 		/** How the models drawn together sample their textures: clips of one model share them. */
 		const sampling = new Map<PreparedModel, boolean>();
@@ -236,7 +238,10 @@ function renderSpace(gl: THREE.WebGLRenderer, { objects, camera: look, lights, g
 			const holder = standModel(posed, { ...object, state }, canvas, camera);
 			scene.add(holder);
 			const meshes: Standing["meshes"] = [];
-			posed.traverse((part) => { if (isDrawn(part)) meshes.push(part); });
+			posed.traverse((part) => {
+				if (isDrawn(part)) meshes.push(part);
+				else if (part instanceof THREE.Light) lamps.push({ light: part, clip: order, model });
+			});
 			const casts = shadows && object.casts && object.blend === "normal";
 			const nthFading = casts && object.opacity < 1 ? fading++ : -1;
 			for (const mesh of meshes) {
@@ -281,6 +286,7 @@ function renderSpace(gl: THREE.WebGLRenderer, { objects, camera: look, lights, g
 			scene.add(mesh);
 		}
 		scene.updateMatrixWorld(true);
+		undo.push(lightWithFiles(lamps));
 		const extents = (meshes: THREE.Object3D[]): Extent[][] => meshes.map(meshExtents).filter((parts) => parts.length > 0);
 		const groundY = ground && (floor.solid ?? floor.soft) ? -ground.at.y * unit : null;
 		if (addSpaceLights({ scene, lights, casters: extents(casting), takers: extents(taking), groundY, unit })) {

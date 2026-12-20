@@ -341,7 +341,12 @@ function standing(scene: TScene, { canvas, isModel, groundUnder, names }: SceneO
 	const highest = shown.findIndex(({ length }) => length > 0);
 	// The shadow of a 3D clip fell on its own ground only, or also on the model itself.
 	const shadowed = first !== undefined && model3dState(first.params).shadow.mode !== "off";
-	const lit = <T extends TimelineElement>(clip: T): T => (shadowed && clip.params.modelShadow !== "all" ? { ...clip, params: { ...clip.params, "transform.receiveShadow": false } } : clip);
+	// One without a shadow, as a sky or a backdrop, keeps the light off nothing: it would shade the whole scene.
+	const lit = <T extends TimelineElement>(clip: T): T => {
+		if (!shadowed || clip.params.modelShadow === "all") return clip;
+		const shades = !modelOf(clip) || model3dState(clip.params).shadow.mode !== "off";
+		return { ...clip, params: { ...clip.params, "transform.receiveShadow": false, ...(!shades && { "transform.castShadow": false }) } };
+	};
 	const placed = <T extends TimelineTrack>(track: T, index: number): T => {
 		const depth = !camera ? 0 : (index > lowest ? clear : index < highest ? -Math.min(clear, camera.distance * 0.75) : 0) / unitsPerPixel(canvas.height);
 		return { ...track, elements: (track.elements as TimelineElement[]).map((clip) => {
