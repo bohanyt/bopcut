@@ -145,12 +145,12 @@ function LightShape({ view, object, time, aim }: { view: View; object: SceneObje
 	);
 }
 
-/** A thing without a picture, and the point a light or a camera is turned to. */
-function Mark({ at, grab, selected, color, children }: { at: Point; grab?: string; selected?: boolean; color?: string; children: ReactNode }) {
+/** A thing without a picture, and the point a light or a camera is turned to. `moves`: a drag on it moves it. */
+function Mark({ at, grab, moves = true, selected, color, children }: { at: Point; grab?: string; moves?: boolean; selected?: boolean; color?: string; children: ReactNode }) {
 	return (
 		<div
 			data-grab={grab}
-			className={cn("absolute -m-4 flex size-8 items-center justify-center pointer-coarse:-m-5.5 pointer-coarse:size-11", grab ? "pointer-events-auto cursor-move" : "pointer-events-none")}
+			className={cn("absolute -m-4 flex size-8 items-center justify-center pointer-coarse:-m-5.5 pointer-coarse:size-11", grab ? "pointer-events-auto" : "pointer-events-none", grab && (moves ? "cursor-move" : "cursor-pointer"))}
 			style={{ left: at.x, top: at.y }}
 		>
 			<span className={cn("relative flex size-7 items-center justify-center rounded-full border border-white/80 bg-black/65 text-white shadow-sm [&_svg]:size-4", selected && "ring-primary ring-2 ring-offset-1 ring-offset-black/60")}>
@@ -243,7 +243,7 @@ function Handles({ scene, view, room, sizes, drag, onFrame }: { scene: OpenScene
 				const light = lightOf(object, time);
 				const icon = iconOf(object);
 				return spot && icon && (
-					<Mark key={object.elementId} at={spot} grab={`icon:${object.elementId}`} selected={isSelected(object)} color={light?.color}>
+					<Mark key={object.elementId} at={spot} grab={`icon:${object.elementId}`} moves={!isFree || isSelected(object)} selected={isSelected(object)} color={light?.color}>
 						<HugeiconsIcon icon={SCENE_CLIP_ICONS[icon]} />
 					</Mark>
 				);

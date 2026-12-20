@@ -196,6 +196,23 @@ describe("the free view", () => {
 		expect(editor.command.canUndo()).toBe(false);
 	});
 
+	test("goes around by a drag on the icon of a camera or a light that is not selected; a click selects it", () => {
+		const { editor, on, element, selected, open } = setup([card("a"), special("cam", CAMERA_3D_ID)]);
+		editor.scenes.getActiveScene().tracks.overlay.flatMap((track) => track.elements as TimelineElement[]).forEach((each) => { each.groupId = "all"; });
+		const before = JSON.stringify(element("cam"));
+		startFreeView(editor);
+		const { orbit } = open().sight.camera;
+		on.drag([960, 540], [1100, 580], { grab: "icon:cam" });
+		expect(open().sight.camera.orbit).not.toBeCloseTo(orbit, 2);
+		expect(JSON.stringify(element("cam"))).toBe(before);
+		expect(selected()).toEqual([]);
+		on.down([960, 540], { grab: "icon:cam" });
+		on.up([960, 540], { grab: "icon:cam" });
+		expect(selected()).toEqual(["cam"]);
+		on.drag([960, 540], [1100, 580], { grab: "icon:cam" });
+		expect(JSON.stringify(element("cam"))).not.toBe(before);
+	});
+
 	test("drags the selected clip as it is seen there", () => {
 		const { editor, on, element, select, open } = setup([card("a", { [x]: 120 })]);
 		startFreeView(editor);
