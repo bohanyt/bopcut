@@ -2,6 +2,7 @@
 // the edit follows (see replace-voice). One Undo step; what is worth a look is listed above the timeline.
 import { toast } from "sonner";
 import { create } from "zustand";
+import type { ScriptLine } from "@/agent/script-lines";
 import { buildEditItems } from "@/agent/snapshot";
 import { ScenesChangeCommand } from "@/commands/timeline/element/compound";
 import type { EditorCore } from "@/core";
@@ -110,10 +111,11 @@ export function canBeNewVoice({ editor, tracks, clips }: { editor: EditorCore; t
 }
 
 /**
- * The last line of the script is recorded: where the edit was made before the voice, or for another one, the takes of
- * the script can take its place right away. They are the ones just kept, and those of its other lines beside them.
+ * After a take was kept: once every line of the script is recorded, an edit made before the voice, or for another one,
+ * can follow the takes right away. They are the ones just kept, and those of the other lines beside them. A script
+ * without codes is recorded when its last line is (`last`).
  */
-export function offerNewVoice({ editor, t }: { editor: EditorCore; t: Translate }): void {
+export function offerNewVoice({ editor, script, last, t }: { editor: EditorCore; script: readonly ScriptLine[]; last: boolean; t: Translate }): void {
 	const project = editor.project.getActiveOrNull(), tracks = editor.scenes.getActiveSceneOrNull()?.tracks;
 	if (!project || !tracks) return;
 	const assets = new Map(editor.media.getAssets().map((asset) => [asset.id, asset]));
@@ -123,6 +125,12 @@ export function offerNewVoice({ editor, t }: { editor: EditorCore; t: Translate 
 	const takes = tracks.audio.flatMap((track) => (track.elements.some(({ id }) => kept.has(id)) ? track.elements.flatMap((clip) =>
 		(kept.has(clip.id) || (lines(clip) && !recorded.has(lines(clip)) && asRecorded(clip, tracks, project.settings.fps)) ? [{ trackId: track.id, elementId: clip.id }] : [])) : []));
 	const clips = voiceClips(tracks, new Set(takes.map(({ elementId }) => elementId)));
+	const codes = script.flatMap(({ code }) => code ?? []);
+	const covered = new Set(clips.flatMap((clip) => {
+		const at = linesOfTake(assetOf(clip)?.name ?? "")?.map((code) => codes.indexOf(code));
+		return at && !at.includes(-1) ? codes.slice(Math.min(...at), Math.max(...at) + 1) : [];
+	}));
+	if (codes.length ? codes.some((code) => !covered.has(code)) : !last) return;
 	const runs = useTakeWordsRuns.getState();
 	const heard = clips.every((clip) => lines(clip) || assetOf(clip)?.words?.length || runs[assetOf(clip)?.id ?? ""]);
 	if (!heard || !canBeNewVoice({ editor, tracks, clips })) return;

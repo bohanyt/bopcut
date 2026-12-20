@@ -166,20 +166,19 @@ export function ScriptPanel({ projectId }: { projectId: string }) {
 		useScriptPanel.setState({ currentCode: lines[line]?.code ?? null });
 	}, [line, lines]);
 
-	// The whole script is read: what was made before the voice can follow it now.
+	// Once the whole script is read, what was made before the voice can follow it.
 	const editor = useEditor();
-	const last = lines.length > 0 && line === lines.length - 1;
+	const last = line === lines.length - 1;
 	useEffect(() => {
-		if (!last) return;
 		const { voiceOver } = editor;
 		let was = voiceOver.getSnapshot().phase;
 		const off = voiceOver.subscribe(() => {
 			const { phase } = voiceOver.getSnapshot();
-			if (was === "review" && phase === "idle") offerNewVoice({ editor, t });
+			if (was === "review" && phase === "idle") offerNewVoice({ editor, script: lines, last, t });
 			was = phase;
 		});
 		return () => { off(); };
-	}, [editor, last, t]);
+	}, [editor, last, lines, t]);
 
 	// The line being read stays in the middle while the person steps through the script, or starts at
 	// the top when it is taller than the list. Only the list scrolls (scrollIntoView would also scroll

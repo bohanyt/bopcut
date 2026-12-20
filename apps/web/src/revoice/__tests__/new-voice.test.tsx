@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, test } from "
 import { Window } from "happy-dom";
 import { act, type ReactNode } from "react";
 import type { Root } from "react-dom/client";
+import { scriptLines } from "@/agent/script-lines";
 import type { SourceWord } from "@/media/words";
 import type { TextElement, TimelineElement, TScene } from "@/timeline";
 import { allElements, allTracks, rect, t, text } from "@/timeline/__tests__/compound-fixtures";
@@ -227,13 +228,13 @@ test("takes read from the script need no words of their own: the script has them
 test("once the script is recorded, the edit is offered to follow: the takes just kept, and those of its other lines", () => {
 	const half = LINE.length / 2, [first, second] = [LINE.slice(0, LINE.indexOf(" ", half)), LINE.slice(LINE.indexOf(" ", half) + 1)];
 	const planned = { ...text("caption", 0, 6), caption: { words: say(LINE) } } as unknown as TextElement;
-	const open = (more: Parameters<typeof scenes>[0] = {}, kept = ["two"]) => {
+	const open = (more: Parameters<typeof scenes>[0] = {}, kept = ["two"], script = scriptLines("A01. One.\nA02. Two.")) => {
 		toasts.length = 0;
 		const editor = setup(scenes({ voice: [], texts: [planned], sounds: [take("one", 0), take("two", 9)].map((clip) => ({ ...clip, id: (clip as { mediaId: string }).mediaId })), ...more }));
 		const own: Record<string, string> = { one: first, two: second };
 		editor.media.setAssets({ assets: ["one", "two", "before"].map((id, i) => ({ id, name: `Voice ${i + 1} · ${id === "one" ? "A01" : "A02"}`, type: "audio" as const, duration: 9, words: say(own[id] ?? second, { step: 0.6, start: 0.5 }), file: new File(["v"], `${id}.wav`) })) });
 		for (const id of kept) editor.voiceOver.kept.add(id);
-		offerNewVoice({ editor, t: T });
+		offerNewVoice({ editor, script, last: true, t: T });
 		return editor;
 	};
 	const editor = open();
@@ -244,14 +245,22 @@ test("once the script is recorded, the edit is offered to follow: the takes just
 	expect(voice.map((clip) => (clip as { mediaId: string }).mediaId)).toEqual(["one", "two"]);
 	expect(voice[1].startTime / t(1)).toBeLessThan(6);
 	expect(start(editor, "label")).toBeGreaterThan(3);
-	// The same line recorded before is the old voice, and a take the person has cut is as they want it.
-	open({ sounds: [{ ...take("before", 0), id: "before" } as TimelineElement, { ...take("two", 9), id: "two" } as TimelineElement] });
-	expect(toasts).toHaveLength(1);
+	// The same line recorded before, beside them, is an old voice and not one of the takes.
+	const sounds = ["one", "two", "before"].map((id, i) => ({ ...take(id, i * 9), id }) as TimelineElement);
+	const again = open({ sounds });
+	(toasts[0][2]!.action as unknown as { onClick: () => void }).onClick();
+	expect(all(again).filter(({ type }) => type === "audio").map((clip) => (clip as { mediaId: string }).mediaId)).toEqual(["one", "two"]);
 	// Nothing was made before the voice, or nothing was recorded.
 	open({ texts: [] });
 	expect(toasts).toEqual([]);
 	open({}, []);
 	expect(toasts).toEqual([]);
+	// A line is still to be recorded.
+	open({}, ["one", "two"], scriptLines("A01. One.\nA02. Two.\nA03. Three."));
+	expect(toasts).toEqual([]);
+	// Without codes, the last line is the end.
+	open({}, ["one", "two"], scriptLines("One.\nTwo."));
+	expect(toasts).toHaveLength(1);
 });
 
 test("the menu offers it for sounds that can be a voice, where there is another one", () => {
