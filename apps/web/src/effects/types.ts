@@ -54,5 +54,7 @@ export interface EffectDefinition {
 	clipTypes?: readonly VisualElement["type"][];
 	/** Runs before the clip's other effects, wherever it was added (a key must see the colors as they were shot). */
 	runsFirst?: boolean;
+	/** One line under its settings, for what they do not say. */
+	hintKey?: StaticMessageKey;
 	renderer: EffectRendererConfig;
 }

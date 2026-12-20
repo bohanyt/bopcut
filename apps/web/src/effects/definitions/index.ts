@@ -6,6 +6,7 @@ import { glowEffectDefinition } from "./glow";
 import { grainEffectDefinition } from "./grain";
 import { greenScreenEffectDefinition } from "./green-screen";
 import { lutEffectDefinition } from "./lut";
+import { outlineEffectDefinition } from "./outline";
 import { sharpenEffectDefinition } from "./sharpen";
 
 const defaultEffects = [
@@ -17,6 +18,7 @@ const defaultEffects = [
 	grainEffectDefinition,
 	glowEffectDefinition,
 	greenScreenEffectDefinition,
+	outlineEffectDefinition,
 ];
 
 export function registerDefaultEffects(): void {

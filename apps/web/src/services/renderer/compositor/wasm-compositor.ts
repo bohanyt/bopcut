@@ -25,6 +25,7 @@ import type {
 import { drawRenderedTexture } from "./draw-rendered-texture";
 import { clearCompoundPictures, dropCompoundPicture } from "./compound-pictures";
 import { fitSurfaceSize } from "../scale";
+import { withOutlineOpacity } from "./outline-opacity";
 
 /**
  * One slot in the derived-texture cache. The OffscreenCanvas is persistent —
@@ -132,7 +133,7 @@ class WasmCompositor {
 	}
 
 	render(frame: FrameDescriptor) {
-		renderFrame(frame);
+		renderFrame(withOutlineOpacity(frame));
 		if (isRenderPerfEnabled()) {
 			recordWasmFrameProfile(
 				getLastFrameProfile() as Array<{ name: string; durationMs: number }>,
@@ -145,7 +146,7 @@ class WasmCompositor {
 	 * compound clip. It stays on the GPU; the shared compositor canvas is not touched.
 	 */
 	renderToTexture(frame: FrameDescriptor, id: string) {
-		renderFrameToTexture(id, frame);
+		renderFrameToTexture(id, withOutlineOpacity(frame));
 		this.cache.set(id, { kind: "composited" });
 	}
 
