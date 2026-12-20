@@ -2,15 +2,16 @@
 // clip before continued on a track above, leaving as its kind says or mixed with the clip by the
 // compositor: timeline/transition-types.ts).
 import type { DraftContext, OpOf } from "./context";
+import { LOCKED_TRANSITION_ERROR, lockedTransitionParts, withoutClipTransition } from "../clip-transition-parts";
 import { easeAgentKeyframe, upsertAgentKeyframe } from "../compound-content";
 import { agentEasingCurve, createAgentTrack, secs } from "../elements";
-import { getReachableScenes, orderedTracks } from "../scene-graph";
+import { type ElementHit, getReachableScenes, orderedTracks } from "../scene-graph";
 import { assertNotStale } from "../stale";
 import { resolveAnimationPathValueAtTime } from "@/animation";
 import { PRESET_PARAM, presetLayerAt, readPresetSettings } from "@/animation/presets";
 import type { SceneTracks, TimelineElement, TimelineTrack } from "@/timeline";
 import { buildGraphicElement, isVisualElement } from "@/timeline/element-utils";
-import { clipBeforeCut, footageAfterEnd, transitionPartType } from "@/timeline/transition-link";
+import { clipBeforeCut, clipTransitionOf, footageAfterEnd, MAX_TRANSITION_SECONDS, transitionPartsOf, transitionPartType } from "@/timeline/transition-link";
 import { buildEffectParamPath } from "@/animation/effect-param-channel";
 import { effectsAt } from "@/effects/at-time";
 import { masksAt } from "@/masks/at-time";
@@ -24,14 +25,63 @@ import { TICKS_PER_SECOND, type MediaTime } from "@/wasm";
 
 export { TRANSITION_TYPES, type TransitionType };
 
-export function transitionOp(ctx: DraftContext, op: OpOf<"transition">, result: any): void {
+/** Takes the transition into the matched clip off: not one the person locked, or changed since `basedOn`. Returns how many parts it had. */
+function removeTransition(ctx: DraftContext, { sceneId, element }: ElementHit): number {
+	const { base, now } = ctx;
+	const { tracks } = ctx.sceneOf(sceneId);
+	const parts = transitionPartsOf({ tracks, elementId: element.id });
+	if (parts.length === 0) return 0;
+	if (lockedTransitionParts({ tracks, elementId: element.id }) > 0) throw new Error(LOCKED_TRANSITION_ERROR);
+	for (const part of parts) assertNotStale({ base, now, sceneId, element: part.element, fields: "all", scenes: ctx.list });
+	ctx.editTracks(sceneId, (edited) => {
+		Object.assign(edited, withoutClipTransition({ tracks: edited, elementId: element.id, canvas: ctx.canvas }));
+	}, { noRipple: true });
+	ctx.touched.push({ sceneId, elementId: element.id });
+	return parts.length;
+}
+
+/**
+ * The op with what it leaves out taken from the transition it replaces: the kind, the length and the
+ * curve, and for the same kind its settings or colour too.
+ */
+function filledFrom(op: OpOf<"transition">, own: ReturnType<typeof clipTransitionOf>): OpOf<"transition"> {
+	if (!own) return op;
+	const type = op.type ?? own.type;
+	const same = type === own.type;
+	const given = op.params;
+	return {
+		...op, type,
+		duration: op.duration ?? Math.min(MAX_TRANSITION_SECONDS, own.duration),
+		easing: op.easing ?? own.easing,
+		...(same && own.color && op.color === undefined && { color: own.color }),
+		// Params that are no object are left for the check to refuse.
+		...(same && own.params && (given === undefined || isPlainObject(given)) && { params: { ...own.params, ...given } }),
+	};
+}
+
+const isPlainObject = (value: unknown) => typeof value === "object" && value !== null && !Array.isArray(value);
+
+export function transitionOp(ctx: DraftContext, given: OpOf<"transition">, result: any): void {
 	const { rootSceneId, canvas, fps, base, now, touched, sceneOf, editTracks, find, address } = ctx;
-	const hit = find(op.match);
+	let hit = find(given.match);
 	if (hit.sceneId !== rootSceneId) throw new Error("transitions work on the root timeline");
-	const type = op.type;
-	if (!TRANSITION_TYPES.includes(type)) throw new Error(`transition type must be one of ${TRANSITION_TYPES.join(", ")}`);
+	if (given.replace !== undefined && typeof given.replace !== "boolean") throw new Error("transition replace must be true or false");
+	if (given.type === "none") {
+		result.type = "none";
+		result.removed = removeTransition(ctx, hit);
+		return;
+	}
+	let op = given;
+	if (given.replace) {
+		op = filledFrom(given, clipTransitionOf({ tracks: sceneOf(hit.sceneId).tracks, elementId: hit.element.id }));
+		if (op.type === undefined) throw new Error(`transition: ${hit.element.name} has no transition to change (give a type to add one)`);
+		// The clip as it is without the old one (a slide moved it in).
+		if (removeTransition(ctx, hit) > 0) hit = find(given.match);
+	}
+	const type = op.type as TransitionType;
+	if (!TRANSITION_TYPES.includes(type)) throw new Error(`transition type must be one of ${TRANSITION_TYPES.join(", ")}, none`);
 	const wanted = op.duration ?? 0.5;
-	if (typeof wanted !== "number" || !Number.isFinite(wanted) || wanted <= 0 || wanted > 5) throw new Error("transition duration must be above 0 and at most 5 seconds");
+	if (typeof wanted !== "number" || !Number.isFinite(wanted) || wanted <= 0 || wanted > MAX_TRANSITION_SECONDS) throw new Error(`transition duration must be above 0 and at most ${MAX_TRANSITION_SECONDS} seconds`);
 	// Checked before anything changes (an unknown easing fails the op).
 	const curve = agentEasingCurve(op.easing);
 	const mixSettings = isMixType(type) ? checkMixSettings(type, op.params) : undefined;
@@ -50,13 +100,13 @@ export function transitionOp(ctx: DraftContext, op: OpOf<"transition">, result: 
 	const partExists = getReachableScenes(ctx.list, rootSceneId).some((scene) =>
 		orderedTracks(scene.tracks).some((track) => track.elements.some((element) => element.agentId === partAgentId)),
 	);
-	if (partExists) throw new Error(`transition: part ${partAgentId} already exists`);
+	if (partExists) throw new Error(`transition: part ${partAgentId} already exists (replace:true changes it)`);
 	// One continuation per clip: two would each draw the clip before over the cut.
 	if (isContinuationType(type)) {
 		const other = orderedTracks(sceneOf(hit.sceneId).tracks).flatMap((track): TimelineElement[] => track.elements)
 			.map((element) => (element.transitionOf === incoming.id ? transitionPartType(element) : undefined))
 			.find(isContinuationType);
-		if (other) throw new Error(`transition: ${incoming.name} already has a ${other} transition (remove it first)`);
+		if (other) throw new Error(`transition: ${incoming.name} already has a ${other} transition (replace:true changes it)`);
 	}
 	const tracksNow = sceneOf(hit.sceneId).tracks;
 	// The overlay position just above the clip's track (overlay index 0 = topmost).
