@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { createReadStream, promises as fs } from "node:fs";
 import { createRequire } from "node:module";
 import net from "node:net";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -318,8 +319,11 @@ async function clearBuildOutput(app) {
 }
 
 // CI builds every commit of main for the common computers and publishes it, so nobody has to build it again: a start
-// then downloads about 40 MB instead of installing and building with 2 GB of files. BOPCUT_PREBUILT=1 turns it on.
-const prebuilt = process.env.BOPCUT_PREBUILT === "1";
+// then downloads about 35 MB instead of installing and building with 2 GB of files.
+/** Where ready builds come from (readySource), or null: this checkout builds its own. */
+let downloads = null;
+/** The folder of the build this start downloaded. */
+let downloaded = null;
 const archiveName = (commit) => `bopcut-${commit}-${process.platform}-${process.arch}.tar.gz`;
 // Windows has its own tar; the one that comes with Git takes "C:" for the name of another computer.
 const tar = process.platform === "win32" ? path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar";
@@ -348,16 +352,46 @@ async function changesBuild() {
 	return (await Promise.all(envFiles.map(read))).some((text) => builtIn(text).some((line) => !defaults.has(line)));
 }
 
-/** The checksum published with a commit's build for this computer, or null when there is none (yet). */
-async function readyChecksum(commit) {
-	const base = buildsUrl();
-	if (!prebuilt || !base || await changesBuild()) return null;
-	const response = await fetch(`${base}/${archiveName(commit)}.sha256`, { signal: AbortSignal.timeout(15_000) });
+/**
+ * Ready builds are used once they are asked for: by the installer in the copy it makes (git config bopcut.prebuilt true),
+ * or with BOPCUT_PREBUILT=1. 0 turns them off again.
+ */
+async function readySource() {
+	let asked = process.env.BOPCUT_PREBUILT;
+	if (!asked) {
+		try {
+			asked = git(["config", "--type=bool", "--get", "bopcut.prebuilt"]);
+		} catch { /* Not set. */ }
+	}
+	return (asked === "1" || asked === "true") && !packOption && !await changesBuild() ? buildsUrl() : null;
+}
+
+/** A small text published beside the builds that has to match `pattern`, or null when it is not there (yet). */
+async function published(name, pattern) {
+	const response = await fetch(`${downloads}/${name}`, { signal: AbortSignal.timeout(15_000) });
 	const text = await response.text();
 	if (response.status === 404) return null;
-	const checksum = /^[0-9a-f]{64}\b/.exec(text)?.[0];
-	if (!response.ok || !checksum) throw new Error(`the download page answered ${response.status}`);
-	return checksum;
+	const found = pattern.exec(text)?.[0];
+	if (!response.ok || !found) throw new Error(`the download page answered ${response.status}`);
+	return found;
+}
+
+/** The checksum of a commit's build for this computer, or null when there is none (yet). */
+const readyChecksum = (commit) => published(`${archiveName(commit)}.sha256`, /^[0-9a-f]{64}\b/);
+
+/** The newest commit after `current`, up to `next`, that can be downloaded: the last one may have come minutes ago. */
+async function newestReady(current, next) {
+	if (await readyChecksum(next)) return next;
+	const newest = await published("newest.txt", /^[0-9a-f]{40}\b/);
+	const before = (older, newer) => {
+		try {
+			return git(["merge-base", older, newer]) === older;
+		} catch {
+			return false; // A commit this checkout does not have.
+		}
+	};
+	if (!newest || newest === current || !before(current, newest) || !before(newest, next)) throw new Error("the new version is not ready to download yet");
+	return newest;
 }
 
 /** Downloads `url` to `file`, saying how far it is; returns the sha256 of what came. A connection silent for a minute gives up. */
@@ -406,16 +440,32 @@ async function readyBuild(state, commit) {
 	const archive = path.join(builds, `${commit}.tar.gz`);
 	const partial = path.join(builds, `${commit}.partial`);
 	try {
-		if (await download(`${buildsUrl()}/${archiveName(commit)}`, archive) !== checksum) throw new Error("the download arrived damaged");
+		if (await download(`${downloads}/${archiveName(commit)}`, archive) !== checksum) throw new Error("the download arrived damaged");
 		await fs.mkdir(partial);
 		await run(tar, ["-xzf", archive, "-C", partial], { label: "Unpacking the editor" });
 		if (!await serverFile(partial)) throw new Error("the download holds no editor");
 		await renameWithRetry(partial, path.join(builds, commit));
+		downloaded = path.join(builds, commit);
 	} finally {
 		await fs.rm(archive, { force: true });
 		await fs.rm(partial, { recursive: true, force: true });
 	}
 	return serverFile(path.join(builds, commit));
+}
+
+/**
+ * Lets Windows keep a downloaded build compressed: 107 MB of files then take about 40 on the disk, and open as fast.
+ * Takes seconds, at low priority beside the editor that runs already; what is in use or stopped halfway stays as it was.
+ */
+function compress(build) {
+	if (process.platform !== "win32") return;
+	const compact = path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "compact.exe");
+	try {
+		const { process: compressing, done } = child(compact, ["/c", `/s:${build}`, "/exe:lzx", "/i", "/q"], { cwd: os.tmpdir(), stdio: "ignore" });
+		done.catch(() => {});
+		compressing.unref();
+		os.setPriority(compressing.pid, os.constants.priority.PRIORITY_LOW);
+	} catch { /* The build works as it is. */ }
 }
 
 /** Writes a commit's build to `folder` as the archive a start downloads, with its checksum. */
@@ -429,7 +479,7 @@ async function packBuild(state, commit, folder) {
 	console.log(`Packed ${file} (${((await fs.stat(file)).size / 1e6).toFixed(1)} MB)`);
 }
 
-/** The server of a commit: built before, downloaded, or built here. `forUpdate`: a version that runs is there, so a newer one that cannot be downloaded waits for a later start. */
+/** The server of a commit: built before, downloaded, or built here. `forUpdate`: one that should be downloaded and cannot be waits for a later start. */
 async function buildCommit(state, commit, { forUpdate = false } = {}) {
 	const builds = path.join(state, "builds");
 	const build = path.join(builds, commit);
@@ -440,11 +490,11 @@ async function buildCommit(state, commit, { forUpdate = false } = {}) {
 		await clearBuildOutput(path.join(source, web));
 		return existing;
 	}
-	if (prebuilt && !packOption) {
+	if (downloads) {
 		try {
 			const ready = await readyBuild(state, commit);
 			if (ready) return ready;
-			if (forUpdate && buildsUrl() && !await changesBuild()) throw new Error("the new version is not ready to download yet");
+			if (forUpdate) throw new Error("the new version is not ready to download yet");
 		} catch (error) {
 			if (interrupted || forUpdate) throw error;
 			console.warn(`Could not download the editor: ${error.message}. Building it here, which takes longer.`);
@@ -590,16 +640,18 @@ async function main() {
 	try {
 		const current = git(["rev-parse", "HEAD"]);
 		let next = current;
+		downloads = await readySource();
 		if (update) {
 			try {
 				await fetchMain();
 				next = git(["rev-parse", "FETCH_HEAD"]);
 				if (next !== current) {
+					if (downloads) next = await newestReady(current, next);
 					if (git(["status", "--porcelain"])) throw new Error("the checkout has local changes");
 					const branch = git(["branch", "--show-current"]);
 					if (branch && branch !== "main") throw new Error("the checked out branch is not main");
 					if (git(["merge-base", current, next]) !== current) throw new Error("origin/main is not a fast-forward");
-					const server = await buildCommit(state, next, { forUpdate: !!await serverFile(path.join(state, "builds", current)) });
+					const server = await buildCommit(state, next, { forUpdate: true });
 					if (await listening()) throw new Error(`port ${port} became busy`);
 					running = await startServer(server);
 					try {
@@ -635,6 +687,7 @@ async function main() {
 			await pruneBuilds(state, next, current);
 		}
 		console.log(`Open http://${host}:${port}/`);
+		if (downloaded) compress(downloaded);
 		if (open) void openEditor();
 		return await running.done;
 	} finally {
