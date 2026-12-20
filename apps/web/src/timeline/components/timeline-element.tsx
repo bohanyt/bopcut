@@ -817,7 +817,7 @@ function ElementInner({
 									key={from}
 									aria-hidden="true"
 									data-point-lost-span=""
-									className="bg-caution pointer-events-none absolute bottom-0 h-1"
+									className="bg-caution pointer-events-none absolute bottom-0 h-1.5"
 									style={{ left: `${(100 * from) / visibleElement.duration}%`, width: `${(100 * (to - from)) / visibleElement.duration}%` }}
 								/>
 							))}

@@ -10,6 +10,7 @@ import { usePreviewViewport } from "@/preview/components/preview-viewport";
 import { getVisibleElementsWithBounds } from "@/preview/element-bounds";
 import { getHitElements } from "@/preview/hit-test";
 import { useFacePick } from "@/reframe/components/face-pick";
+import { cn } from "@/utils/ui";
 import { carried, elementsById, followOf, ownPoseAt, poseAt } from "../follow";
 import { runFollowPoint } from "../follow-point";
 import { pointAt, useClipPick } from "../pick";
@@ -75,6 +76,8 @@ function Layer({ waiting }: { waiting: PointWaiting }) {
 	const [aim, setAim] = useState<Point | null>(null);
 	/** The cross is drawn where no pointer shows the place: under a finger, and for the arrow keys. */
 	const [crossed, setCrossed] = useState(false);
+	/** While a finger is down the hint is out of its way: the point may be under it. */
+	const [pressed, setPressed] = useState(false);
 	// What is under the cross changes with the playhead and the clips too.
 	const gone = useEditor((e) => e.scenes.getActiveSceneOrNull()?.id !== waiting.sceneId || !elementsById(e.scenes.getActiveScene().tracks).has(waiting.clip.elementId));
 	useEditor((e) => e.playback.getCurrentTime());
@@ -82,8 +85,10 @@ function Layer({ waiting }: { waiting: PointWaiting }) {
 
 	useEffect(() => {
 		const before = document.activeElement as HTMLElement | null;
-		// After the menu it was chosen from has given the focus back.
-		const focused = window.setTimeout(() => layer.current?.focus({ preventScroll: true }), 50);
+		// The menu it was chosen from keeps the focus until it is gone, and gives it back then.
+		const focused = [0, 60, 200, 400].map((wait) => window.setTimeout(() => {
+			if (!layer.current?.contains(document.activeElement)) layer.current?.focus({ preventScroll: true });
+		}, wait));
 		const cancel = (event: KeyboardEvent) => {
 			if (event.key !== "Escape") return;
 			event.stopImmediatePropagation();
@@ -93,7 +98,7 @@ function Layer({ waiting }: { waiting: PointWaiting }) {
 		// Another pick takes its place.
 		const others = [useClipPick.subscribe(({ waiting }) => { if (waiting) stopPointPick(); }), useFacePick.subscribe(({ clip }) => { if (clip) stopPointPick(); })];
 		return () => {
-			window.clearTimeout(focused);
+			for (const each of focused) window.clearTimeout(each);
 			window.removeEventListener("keydown", cancel, true);
 			for (const stop of others) stop();
 			pointAt(null);
@@ -146,7 +151,7 @@ function Layer({ waiting }: { waiting: PointWaiting }) {
 			role="application"
 			tabIndex={0}
 			aria-label={t("attach.point.hint")}
-			className={`absolute inset-0 z-40 touch-none outline-none ${aim && !under ? "cursor-not-allowed" : "cursor-crosshair"}`}
+			className={cn("absolute inset-0 z-40 touch-none outline-none", aim && !under ? "cursor-not-allowed" : "cursor-crosshair")}
 			data-point-pick
 			onKeyDown={onKeyDown}
 			onPointerDown={(event) => {
@@ -154,15 +159,17 @@ function Layer({ waiting }: { waiting: PointWaiting }) {
 				event.stopPropagation();
 				if (event.button !== 0) return;
 				event.currentTarget.setPointerCapture(event.pointerId);
+				setPressed(event.pointerType === "touch");
 				move(event);
 			}}
 			onPointerMove={move}
 			onPointerUp={(event) => {
 				event.stopPropagation();
+				setPressed(false);
 				const point = event.isPrimary && event.button === 0 ? pointOf(event) : null;
 				if (point) take(point);
 			}}
-			onPointerCancel={() => setAim(null)}
+			onPointerCancel={() => { setPressed(false); setAim(null); }}
 			onPointerLeave={(event) => { if (event.pointerType === "mouse") setAim(null); }}
 			onContextMenu={(event) => {
 				event.preventDefault();
@@ -185,7 +192,7 @@ function Layer({ waiting }: { waiting: PointWaiting }) {
 					</g>
 				</svg>
 			)}
-			<div className="bg-popover pointer-events-none absolute top-3 left-1/2 flex w-max max-w-[calc(100%-1rem)] -translate-x-1/2 items-center gap-2 rounded-md border py-1 pr-1 pl-3 text-xs shadow">
+			<div className={cn("bg-popover pointer-events-none absolute top-3 left-1/2 flex w-max max-w-[calc(100%-1rem)] -translate-x-1/2 items-center gap-2 rounded-md border py-1 pr-1 pl-3 text-xs shadow", pressed && "opacity-0")}>
 				<span>{t("attach.point.hint")}</span>
 				<Button
 					size="sm"
