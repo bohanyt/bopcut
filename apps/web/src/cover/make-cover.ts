@@ -108,7 +108,7 @@ function cutSubject(editor: EditorCore, { sceneId, canvas, clip, readBox, fetchI
 			const place = coverSubject({ canvas, cut: size, box });
 			return place && new CoverSubjectCommand({
 				sceneId,
-				change: (tracks) => withCoverSubject({ tracks, pictureId: clip.elementId, cutout: { ...cutout, ...size }, place, trackName: t("cover.subjectTrack") }),
+				change: (tracks) => withCoverSubject({ tracks, pictureId: clip.elementId, canvas, cutout: { ...cutout, ...size }, place, trackName: t("cover.subjectTrack") }),
 			});
 		},
 		texts: () => ({

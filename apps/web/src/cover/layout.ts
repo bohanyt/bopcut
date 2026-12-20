@@ -20,7 +20,7 @@ const LETTERS = 0.16;
 /** The outline round the subject, in pixels of a frame whose shorter side is 1080. */
 const OUTLINE = 24;
 /** Behind a subject the picture is a little larger, so its blurred edges are outside the frame. */
-export const BEHIND_SUBJECT = 1.08;
+const BEHIND_SUBJECT = 1.08;
 export const BEHIND_BLUR = 60;
 export const BEHIND_BRIGHTNESS = -35;
 
@@ -65,11 +65,14 @@ const isSubject = ({ left, top, right, bottom }: SubjectBox) => {
 	return share >= 0.03 && share <= 0.95;
 };
 
+/** Where the subject goes, how wide its outline is, and where the picture it was cut out of goes behind it. */
+export type SubjectPlace = { params: ParamValues; outline: number; behind: ParamValues };
+
 /**
- * The subject's size and place, and its outline's width, for a cutout of this size; null when the box is no
- * subject. The subject stands on the frame's bottom edge: mostly it was cut off there by the picture.
+ * The subject's place for a cutout of this size (its picture's); null when the box is no subject. The subject
+ * stands on the frame's bottom edge: mostly it was cut off there by the picture.
  */
-export function coverSubject({ canvas, cut, box }: { canvas: Size; cut: Size; box: SubjectBox | null }): { params: ParamValues; outline: number } | null {
+export function coverSubject({ canvas, cut, box }: { canvas: Size; cut: Size; box: SubjectBox | null }): SubjectPlace | null {
 	if (!box || !isSubject(box)) return null;
 	const { width, height } = canvas;
 	const wide = isWide(canvas);
@@ -90,18 +93,57 @@ export function coverSubject({ canvas, cut, box }: { canvas: Size; cut: Size; bo
 	let middle = (wide ? 0.7 : 0.5) * width;
 	if (cutRight && !cutLeft) middle = width - shown / 2;
 	else if (cutLeft && !cutRight && !wide) middle = shown / 2;
-	const contained = Math.min(width / cut.width, height / cut.height);
-	const scale = round(size / contained, 4);
 	const shortSide = Math.min(cut.width, cut.height) * size;
 	return {
-		params: {
-			"transform.scaleX": scale,
-			"transform.scaleY": scale,
-			"transform.positionX": Math.round(middle - ((box.left + box.right) / 2 - 0.5) * cut.width * size - width / 2),
-			"transform.positionY": Math.round(height / 2 - (box.bottom - 0.5) * cut.height * size),
-		},
+		params: placed({ canvas, cut, size, left: middle - ((box.left + box.right) / 2) * cut.width * size, top: height - box.bottom * cut.height * size }),
+		behind: behindSubject({ canvas, cut, box, size, shown: { left: middle - shown / 2, top: height - boxHeight * size, right: middle + shown / 2, bottom: height } }),
 		// The outline's width counts for a clip whose shorter side shows at 1080 pixels.
 		outline: Math.min(60, Math.max(1, Math.round((OUTLINE * Math.min(width, height)) / shortSide))),
+	};
+}
+
+/**
+ * Where the blurred picture goes behind its enlarged subject, so that the subject is not seen twice: at the
+ * subject's own size it is right behind it; a picture that has to be larger to cover the frame goes where the
+ * least of it shows beside the sharp one.
+ */
+function behindSubject({ canvas, cut, box, size, shown }: { canvas: Size; cut: Size; box: SubjectBox; size: number; shown: SubjectBox }): ParamValues {
+	const fills = Math.max(canvas.width / cut.width, canvas.height / cut.height);
+	const scale = Math.max(fills, size) * BEHIND_SUBJECT;
+	const [wide, high] = [cut.width * scale, cut.height * scale];
+	const [endX, endY] = [canvas.width - wide, canvas.height - high];
+	const within = (value: number, end: number) => Math.min(0, Math.max(end, value));
+	const right = {
+		left: within((shown.left + shown.right) / 2 - ((box.left + box.right) / 2) * wide, endX),
+		top: within((shown.top + shown.bottom) / 2 - ((box.top + box.bottom) / 2) * high, endY),
+	};
+	if (size >= fills) return placed({ canvas, cut, size: scale, ...right });
+	/** How much of the blurred subject is in the frame and not behind the sharp one, in pixels. */
+	const seen = ({ left, top }: { left: number; top: number }) => {
+		const blurred = {
+			left: Math.max(0, left + box.left * wide), top: Math.max(0, top + box.top * high),
+			right: Math.min(canvas.width, left + box.right * wide), bottom: Math.min(canvas.height, top + box.bottom * high),
+		};
+		const hidden = {
+			left: Math.max(blurred.left, shown.left), top: Math.max(blurred.top, shown.top),
+			right: Math.min(blurred.right, shown.right), bottom: Math.min(blurred.bottom, shown.bottom),
+		};
+		return area(blurred) - area(hidden);
+	};
+	const places = [right.left, 0, endX].flatMap((left) => [right.top, 0, endY].map((top) => ({ left, top })));
+	return placed({ canvas, cut, size: scale, ...places.reduce((best, each) => (seen(each) < seen(best) ? each : best)) });
+}
+
+const area = ({ left, top, right, bottom }: SubjectBox) => Math.max(0, right - left) * Math.max(0, bottom - top);
+
+/** A picture's params, from its size (canvas pixels for one of its own) and its top left corner on the canvas. */
+function placed({ canvas, cut, size, left, top }: { canvas: Size; cut: Size; size: number; left: number; top: number }): ParamValues {
+	const scale = round(size / Math.min(canvas.width / cut.width, canvas.height / cut.height), 4);
+	return {
+		"transform.scaleX": scale,
+		"transform.scaleY": scale,
+		"transform.positionX": Math.round(left + (cut.width * size - canvas.width) / 2),
+		"transform.positionY": Math.round(top + (cut.height * size - canvas.height) / 2),
 	};
 }
 

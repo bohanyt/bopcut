@@ -9,7 +9,7 @@ import { buildDefaultScene } from "@/timeline/scenes";
 import type { ImageElement, SceneTracks, TextElement, TScene } from "@/timeline";
 import { generateUUID } from "@/utils/id";
 import { ZERO_MEDIA_TIME } from "@/wasm";
-import { BEHIND_BLUR, BEHIND_BRIGHTNESS, BEHIND_SUBJECT, coverLineParams, coverPictureParams, type coverSubject } from "./layout";
+import { BEHIND_BLUR, BEHIND_BRIGHTNESS, coverLineParams, coverPictureParams, type SubjectPlace } from "./layout";
 
 /** A picture in Media, with its size when it is known. */
 export type CoverPicture = { mediaId: string; name: string; width?: number; height?: number };
@@ -37,10 +37,11 @@ export function coverScene({ name, canvas, picture, lines }: { name: string; can
 
 /**
  * The cover with its subject: the cutout with an outline on a track between the text and the picture, which gets
- * a little larger, blurred and darker behind it. Null when its picture is no longer there.
+ * larger, blurred and darker behind it (one the person moved or resized meanwhile stays where it is). Null
+ * when its picture is no longer there.
  */
-export function withCoverSubject({ tracks, pictureId, cutout, place, trackName }: {
-	tracks: SceneTracks; pictureId: string; cutout: CoverPicture; place: NonNullable<ReturnType<typeof coverSubject>>; trackName: string;
+export function withCoverSubject({ tracks, pictureId, canvas, cutout, place, trackName }: {
+	tracks: SceneTracks; pictureId: string; canvas: TCanvasSize; cutout: CoverPicture; place: SubjectPlace; trackName: string;
 }): SceneTracks | null {
 	const behind = tracks.main.elements.find(({ id }) => id === pictureId);
 	if (behind?.type !== "image") return null;
@@ -50,10 +51,11 @@ export function withCoverSubject({ tracks, pictureId, cutout, place, trackName }
 		duration: behind.duration,
 		effects: [buildDefaultEffectInstance({ effectType: "outline", params: { width: place.outline } })],
 	};
-	const larger = (key: string) => Number(behind.params[key] ?? 1) * BEHIND_SUBJECT;
+	const made = { "transform.positionX": 0, "transform.positionY": 0, ...coverPictureParams(canvas, cutout) };
+	const untouched = Object.entries(made).every(([key, value]) => Math.abs(Number(behind.params[key] ?? 0) - Number(value)) < 0.01);
 	const picture: ImageElement = {
 		...behind,
-		params: { ...behind.params, "transform.scaleX": larger("transform.scaleX"), "transform.scaleY": larger("transform.scaleY") },
+		params: { ...behind.params, ...(untouched && place.behind) },
 		effects: [
 			...(behind.effects ?? []),
 			buildDefaultEffectInstance({ effectType: "blur", params: { intensity: BEHIND_BLUR } }),

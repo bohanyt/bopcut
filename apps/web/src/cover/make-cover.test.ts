@@ -129,6 +129,7 @@ describe("Make a cover", () => {
 			expect(subject).toMatchObject({ mediaId: "media-cam cover 2.00s cutout.png", effects: [{ type: "outline", params: { color: "#ffffff" } }] });
 			expect((main.elements[0] as ImageElement).effects?.map(({ type }) => type)).toEqual(["blur", "color-adjust"]);
 			expect(Number(main.elements[0].params["transform.scaleX"])).toBeCloseTo(3.1605 * 1.08, 3);
+			expect(Number(main.elements[0].params["transform.positionX"])).not.toBe(0);
 			expect(said.at(-1)).toStartWith("success | The subject is cut out");
 			editor.command.undo();
 			expect(cover()!.tracks).toEqual(plain.tracks);

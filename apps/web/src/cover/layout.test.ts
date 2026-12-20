@@ -55,6 +55,37 @@ describe("where everything on a cover goes", () => {
 		expect(landed(FRAMES.tall, FRAMES.wide, { left: 0, top: 0.1, right: 0.3, bottom: 1 }).left).toBeCloseTo(0, -0.5);
 	});
 
+	test("the picture behind covers the frame, with its blurred subject behind the sharp one or out of the frame", () => {
+		/** How much of the frame the blurred subject takes beside the sharp one, as a share. */
+		const twice = (canvas: { width: number; height: number }, cut: { width: number; height: number }, box: SubjectBox) => {
+			const { behind } = coverSubject({ canvas, cut, box })!;
+			const size = Math.min(canvas.width / cut.width, canvas.height / cut.height) * n(behind, "transform.scaleX");
+			const left = canvas.width / 2 + n(behind, "transform.positionX") - (cut.width * size) / 2;
+			const top = canvas.height / 2 + n(behind, "transform.positionY") - (cut.height * size) / 2;
+			expect(left).toBeLessThanOrEqual(1);
+			expect(top).toBeLessThanOrEqual(1);
+			expect(left + cut.width * size).toBeGreaterThanOrEqual(canvas.width - 1);
+			expect(top + cut.height * size).toBeGreaterThanOrEqual(canvas.height - 1);
+			const sharp = landed(canvas, cut, box);
+			let seen = 0;
+			for (let x = 0; x < 50; x++) for (let y = 0; y < 50; y++) {
+				const at = { x: ((x + 0.5) / 50) * canvas.width, y: ((y + 0.5) / 50) * canvas.height };
+				const within = (each: { left: number; top: number; right: number; bottom: number }) => at.x > each.left && at.x < each.right && at.y > each.top && at.y < each.bottom;
+				const blurred = { left: left + box.left * cut.width * size, right: left + box.right * cut.width * size, top: top + box.top * cut.height * size, bottom: top + box.bottom * cut.height * size };
+				if (within(blurred) && !within(sharp)) seen++;
+			}
+			return seen / 2500;
+		};
+		const aside = { left: 0.47, top: 0.26, right: 0.89, bottom: 1 };
+		const low = { left: 0.04, top: 0.48, right: 0.96, bottom: 1 };
+		// The subject's size covers the frame: right behind it, a little larger.
+		expect(twice(FRAMES.wide, FRAMES.wide, aside)).toBeLessThan(0.09);
+		// A picture of another shape shows the part of it without the subject.
+		expect(twice(FRAMES.wide, FRAMES.tall, low)).toBe(0);
+		expect(twice(FRAMES.tall, FRAMES.wide, aside)).toBe(0);
+		expect(twice(FRAMES.square, FRAMES.wide, aside)).toBeLessThan(0.08);
+	});
+
 	test("no subject: nothing, a speck, or the whole picture", () => {
 		for (const box of [null, { left: 0.4, top: 0.4, right: 0.5, bottom: 0.5 }, { left: 0, top: 0, right: 1, bottom: 1 }]) {
 			expect(coverSubject({ canvas: FRAMES.wide, cut: FRAMES.wide, box })).toBeNull();
