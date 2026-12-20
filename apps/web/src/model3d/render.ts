@@ -245,6 +245,10 @@ export function prepareModel(root: THREE.Object3D, animations: THREE.AnimationCl
 	return { root, fit, fitInner, asFile: new THREE.Group(), fileNode: { node, quaternion: node.quaternion.clone(), scale: node.scale.clone() }, rest, mixer, animations: actions, playing: new Set(), animationEnd, parts, moved: new Set(), copies: [] };
 }
 
+/** A lamp with a direction. */
+export const shinesAt = (object: THREE.Object3D): object is THREE.DirectionalLight | THREE.SpotLight =>
+	object instanceof THREE.DirectionalLight || object instanceof THREE.SpotLight;
+
 /**
  * The model for the `nth` clip that shows it in one 3D scene: itself for the first, else a copy with nodes
  * and bones of its own, so each clip has its pose. Copies share the model's shapes, textures and own
@@ -265,13 +269,16 @@ export function modelCopy(model: PreparedModel, nth: number): PreparedModel {
 		model.root.traverse((object) => { originals.push(object); });
 		const parts = new Set([...model.parts.values()].map((part) => part.node));
 		const isPart = new Set<THREE.Object3D>();
-		let index = 0;
-		root.traverse((object) => {
-			const original = originals[index++];
+		const copies: THREE.Object3D[] = [];
+		root.traverse((object) => { copies.push(object); });
+		for (const [index, object] of copies.entries()) {
+			const original = originals[index];
 			if (parts.has(original)) isPart.add(object);
 			// An animation names a node without a name by its id.
 			if (!object.name) object.uuid = original.uuid;
-		});
+			// three.js gives a copied lamp a target of its own, out of the model: it would not turn with it.
+			if (shinesAt(object) && shinesAt(original)) object.target = copies[originals.indexOf(original.target)] ?? object.target;
+		}
 		model.copies.push(prepareModel(root, model.animations.map((animation) => animation.action.getClip()), (object) => isPart.has(object)));
 	}
 	return nth === 0 ? model : model.copies[nth - 1];

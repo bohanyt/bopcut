@@ -256,6 +256,9 @@ describe("clips put in a 3D scene", () => {
 		expect([clip("bg"), clip("hero")].map(({ params }) => params["transform.receiveShadow"])).toEqual([false, false]);
 		// One that also fell on the model itself still does.
 		expect(into(project([track("video", "a", model("hero", 0, 4, { modelShadow: "all" }))])).clip("hero").params["transform.receiveShadow"]).toBeUndefined();
+		// A model that cast none (a sky) does not shade the others now.
+		const under = into(project([track("video", "a", hero)], [model("sky", 0, 4), video("bg", 0, 4)]));
+		expect(["hero", "sky", "bg"].map((id) => under.clip(id).params["transform.castShadow"] ?? "as usual")).toEqual(["as usual", false, "as usual"]);
 		expect(into(project([track("video", "a", model("hero", 0, 4))], [video("bg", 0, 4)])).clip("bg").params["transform.receiveShadow"]).toBeUndefined();
 	});
 
