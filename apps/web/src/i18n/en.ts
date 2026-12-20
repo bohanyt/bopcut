@@ -109,7 +109,7 @@ export const en = {
 	"export.another": "Make another clip",
 	"export.anotherHint": "Starts an empty timeline in this project. The recording and its words are already there, and this clip stays.",
 	"export.picture.title": "Save as a picture",
-	"export.picture.detail": "The scene as the preview shows it now, as a PNG of {width} × {height}.",
+	"export.picture.detail": "Saved as the preview shows it now: a PNG of {width} × {height}.",
 	"export.picture.save": "Save PNG",
 	"export.picture.copy": "Copy picture",
 	"export.picture.asVideo": "Export as a video instead",
