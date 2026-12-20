@@ -31,8 +31,13 @@ describe("whether an import stops for the question", () => {
 	test("nor are the clips of a day whose timecode only runs while the camera records", () => {
 		const clips = byTimecode(0, 100, 200).map((each, index) => ({ ...each, createdAt: NOON + index * 900_000 }));
 		expect(asks(clips)).toBe(false);
+		// Nor takes that follow each other within a minute.
+		expect(asks(byTimecode(0, 100, 200).map((each, index) => ({ ...each, createdAt: NOON + index * 120_000 })))).toBe(false);
 		// Their clock agrees with their timecode: one recording.
 		expect(asks(byTimecode(0, 100, 200).map((each, index) => ({ ...each, createdAt: NOON + index * 100_000 })))).toBe(true);
+		// Also when the time is the one each file was finished at, and the parts are not equally long.
+		const [first, second] = byTimecode(0, 20);
+		expect(asks([{ ...first, duration: 20, createdAt: NOON + 20_000 }, { ...second, createdAt: NOON + 120_000 }])).toBe(true);
 	});
 
 	test("nor are short files that were only saved one after another, or with a break", () => {

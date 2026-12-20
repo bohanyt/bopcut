@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { toast } from "sonner";
 import { importedFileOf } from "./imported-file";
 import { CONVERSION_CANCELLED } from "./processing";
@@ -42,6 +42,10 @@ const failed = spyOn(toast, "error");
 beforeEach(() => {
 	info.mockClear();
 	failed.mockClear();
+});
+afterAll(() => {
+	info.mockRestore();
+	failed.mockRestore();
 });
 
 describe("files imported together", () => {
@@ -95,15 +99,28 @@ describe("files imported together", () => {
 		expect(await run(files, { tools: { ...tools, probe } })).toBe(files);
 	});
 
-	test("the same parts dropped again are the join already in Media; parts that are in Media one by one are left alone", async () => {
+	test("the same parts dropped again are the join already in Media", async () => {
 		const { asked, joins, run } = setup(starts);
 		const [joined] = (await run([a, b, c]))!;
 		const from = importedFileOf(joined)!;
 		expect(from).toEqual(joinedIdentity([b, c, a]));
 		const inMedia = (file: Pick<File, "name" | "size" | "lastModified">) => (file.name === from.name && file.size === from.size ? joined : undefined);
 		expect(await run([c, b, other, a], { inMedia })).toEqual([joined, other]);
-		expect(await run([a, b, c], { inMedia: (file) => (file === a ? a : undefined) })).toHaveLength(2);
-		expect([asked.length, joins.length]).toEqual([2, 2]);
+		expect([asked.length, joins.length]).toEqual([1, 1]);
+		// Beside a new recording: its parts are not among the files that come in as usual.
+		const [first, second] = [video("b.mov", 8), video("b (1).mov", 9)];
+		const both = setup({ ...starts, "b.mov": 2000, "b (1).mov": 2100 });
+		expect(names(await both.run([first, a, b, photo, c, second], { inMedia }))).toEqual(["b joined.mp4", "cam joined.mp4", "photo.png"]);
+		expect(both.asked).toMatchObject([{ others: 1, recordings: [{ files: [{ name: "b.mov" }, { name: "b (1).mov" }] }] }]);
+	});
+
+	test("a part that is in Media on its own is joined with the others; when all are, they were imported that way", async () => {
+		const { asked, joins, run } = setup(starts);
+		expect(names(await run([a, b, c], { inMedia: (file) => (file === b ? b : undefined) }))).toEqual(["cam joined.mp4"]);
+		expect(names([...joins[0].files])).toEqual(["cam.mov", "cam (1).mov", "cam (2).mov"]);
+		const inMedia = (file: Pick<File, "name" | "size" | "lastModified">) => [a, b, c].find((each) => each === file);
+		for (const files of [[a, b, c], [a, b, c, other]]) expect(names(await run(files, { inMedia }))).toEqual(names(files));
+		expect(asked).toHaveLength(1);
 	});
 });
 

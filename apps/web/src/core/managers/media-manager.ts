@@ -322,8 +322,12 @@ export class MediaManager {
 	 */
 	async joinSplitFiles({ session, files }: { session: MediaImportSession; files: File[] }): Promise<File[] | null> {
 		if (files.length < 2) return files;
-		const { joinSplitFiles } = await import("@/media/split-import");
-		return joinSplitFiles({ files, signal: session.signal, inMedia: (file) => this.findImportedFile(file)?.file as File | undefined });
+		const split = await import("@/media/split-import").catch((error) => {
+			// Without its code (an editor left open over an update) only the question is lost, never the files.
+			console.warn("Could not look for split recordings:", error);
+			return null;
+		});
+		return split?.joinSplitFiles({ files, signal: session.signal, inMedia: (file) => this.findImportedFile(file)?.file as File | undefined }) ?? files;
 	}
 
 	/**

@@ -74,8 +74,8 @@ export async function joinSplitFiles({ files, signal: session, inMedia, tools = 
 	inMedia: (file: Pick<File, "name" | "size" | "lastModified">) => File | undefined;
 	tools?: SplitImportTools;
 }): Promise<File[] | null> {
-	const videos = files.filter((file) => getMediaTypeFromFile({ file }) === "video" && !inMedia(file));
-	if (videos.length < 2) return files;
+	const videos = files.filter((file) => getMediaTypeFromFile({ file }) === "video");
+	if (videos.length < 2 || videos.every(inMedia)) return files;
 	const t = getBrowserTranslator();
 	const cancel = new AbortController();
 	const signal = AbortSignal.any([session, cancel.signal]);
@@ -91,7 +91,9 @@ export async function joinSplitFiles({ files, signal: session, inMedia, tools = 
 	let probes: SplitProbe[];
 	try {
 		probes = await probeAll(videos, signal, tools.probe);
-		const found = detectSplitRecordingGroups(probes).groups.filter((group) => group.parts.length <= MAX_JOIN_PARTS && worthAsking(group, probes));
+		// Parts that are all in Media already were imported on their own before: that was the answer.
+		const found = detectSplitRecordingGroups(probes).groups.filter((group) =>
+			group.parts.length <= MAX_JOIN_PARTS && !group.parts.every(({ index }) => inMedia(videos[index])) && worthAsking(group, probes));
 		if (!found.length || !(await tools.canConvert(signal))) return files;
 		groups = found.map((group) => ({
 			group, files: group.parts.map(({ index }) => videos[index]), playable: group.parts.every(({ index }) => probes[index].playable === true),
@@ -115,7 +117,7 @@ export async function joinSplitFiles({ files, signal: session, inMedia, tools = 
 	const open = groups.filter(({ files: parts }) => !made.has(parts));
 	if (open.length) {
 		const recordings = open.map(({ group, playable }) => describeRecording(group, probes, playable));
-		const choice = await tools.ask({ recordings, others: files.length - open.reduce((count, { files: parts }) => count + parts.length, 0) }, signal);
+		const choice = await tools.ask({ recordings, others: files.length - groups.reduce((count, { files: parts }) => count + parts.length, 0) }, signal);
 		if (!choice) return called();
 		if (choice !== "separate") {
 			for (const [index, { group, files: parts, playable }] of open.entries()) {

@@ -33,8 +33,8 @@ export type SplitQuestion = {
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
 const bare = (name: string) => name.replace(/\.[^.]*$/, "");
 
-/** More real time than this between two starts, over what the timecode says, and the timecode stood still between them. */
-const STOPPED_TIMECODE_SECONDS = 60;
+/** More real time than this between two files, over what the timecode says, and the timecode stood still between them. */
+const STOPPED_TIMECODE_SECONDS = 5;
 /** A recording ordered by when its files were saved is only asked about when its parts are at least this long. */
 const LONG_PART_SECONDS = 30;
 
@@ -52,7 +52,9 @@ export function worthAsking({ parts, timing }: SplitGroup, probes: readonly Spli
 			const stopped = files.slice(1).some((file, index) => {
 				const before = files[index];
 				if (!file.createdAt || !before.createdAt) return false;
-				return (file.createdAt - before.createdAt) / 1000 - (parts[index + 1].start - parts[index].start) > STOPPED_TIMECODE_SECONDS;
+				const over = (file.createdAt - before.createdAt) / 1000 - (parts[index + 1].start - parts[index].start);
+				// Some recorders write the time a file was finished: the longer file is later by what it is longer.
+				return Math.min(over, over - ((file.duration ?? 0) - (before.duration ?? 0))) > STOPPED_TIMECODE_SECONDS;
 			});
 			return !stopped && sum(gaps) <= sum(files.map(({ duration }) => duration ?? 0));
 		}
