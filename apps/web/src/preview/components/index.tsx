@@ -510,7 +510,8 @@ function PreviewCanvas({
 								onPointerMove={(event) => viewport.handlePanPointerMove({ event })}
 								onPointerUp={(event) => viewport.handlePanPointerUp({ event })}
 								onPointerCancel={(event) => viewport.handlePanPointerUp({ event })}
-								className="relative flex size-full min-h-0 min-w-0 items-center justify-center overflow-hidden"
+								// Clipped, not hidden: a hidden one is scrolled by the browser to the cursor of a text typed past its edge.
+								className="relative flex size-full min-h-0 min-w-0 items-center justify-center overflow-clip"
 							>
 							<div
 								ref={canvasMountRef}

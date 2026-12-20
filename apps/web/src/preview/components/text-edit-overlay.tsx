@@ -12,6 +12,7 @@ import {
 import { shownTransform } from "@/preview/element-bounds";
 import { placeInside, type TextInside } from "@/preview/template-text";
 import { readTextFit } from "@/text/fit";
+import { textNumber } from "@/text/style";
 import { is3dText } from "@/text3d/params";
 import {
 	buildTextBackgroundFromElement,
@@ -119,10 +120,13 @@ export function TextEditOverlay({
 	const textCase = element.params.textCase === "upper" ? "uppercase" : element.params.textCase === "lower" ? "lowercase" : undefined;
 	const shown: TextElement = { ...element, params: { ...element.params, content } };
 	const measured = measureTextElement({ element: shown, canvasHeight: canvasSize.height, localTime, ctx: getTextMeasurementContext() });
-	const wraps = !element.caption && !!readTextFit(element.params);
 	// The field is over the drawn text, which its alignment puts to one side of its place.
 	const { maxWidth, offsetY = 0 } = measured.block;
-	const toSide = { left: maxWidth / 2, center: 0, right: -maxWidth / 2 }[measured.textAlign];
+	// One kept inside a width wraps where the drawn one does: a caption at its own limit, a fitted text at the width it got.
+	const captionWidth = element.caption ? textNumber(element, "caption.maxWidth", 0, localTime) : 0;
+	const wrapWidth = captionWidth > 0 ? captionWidth : !element.caption && readTextFit(element.params) ? maxWidth : undefined;
+	const fieldWidth = wrapWidth ?? maxWidth;
+	const toSide = { left: fieldWidth / 2, center: 0, right: -fieldWidth / 2 }[measured.textAlign];
 	// Turned and then scaled, as the canvas draws a text.
 	const angle = (transform.rotate * Math.PI) / 180;
 	const position = {
@@ -175,11 +179,14 @@ export function TextEditOverlay({
 				aria-label={t("text.edit")}
 				className="cursor-text select-text outline-none"
 				style={{
-					// One kept inside a width wraps where the drawn one does.
-					whiteSpace: wraps ? "pre-wrap" : "pre",
+					whiteSpace: wrapWidth === undefined ? "pre" : "pre-wrap",
+					// As a caption leaves no word alone on its last line (the browser's way of it, which is nearly the same).
+					textWrapStyle: element.caption && element.params["caption.noOrphan"] !== false ? "pretty" : undefined,
+					wordSpacing: element.caption ? `${textNumber(element, "caption.wordSpacing", 0, localTime)}em` : undefined,
 					wordBreak: "keep-all",
-					width: "max-content",
-					maxWidth: wraps ? maxWidth + 2 * canvasPaddingX + 1 : undefined,
+					// A word wider than the limit keeps its line: in a field, the browser would break it.
+					overflowWrap: "normal",
+					width: wrapWidth === undefined ? "max-content" : wrapWidth + 2 * canvasPaddingX + 1,
 					fontSize: measured.scaledFontSize,
 					fontFamily: textParams.fontFamily,
 					fontWeight: textParams.fontWeight === "bold" ? "bold" : "normal",
