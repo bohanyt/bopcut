@@ -72,6 +72,7 @@ import { coverOp } from "./draft-ops/cover";
 import { cutOp, freezeOp } from "./draft-ops/cut";
 import { deleteOp, groupOp, ungroupOp } from "./draft-ops/structure";
 import { replaceVoiceOp, type ReplaceVoiceOp } from "./draft-ops/replace-voice";
+import { overlapped, touching } from "./touching";
 import { audioTrackOp, evidenceOp, motionOp, replaceMediaOp, wordsOp } from "./draft-ops/media";
 import { fillTemplateFields, refuseFieldsAsParams, renewTemplate, templateOp } from "./draft-ops/template";
 import { stretchedContent, stretchTemplate, wholeTemplatePatch } from "@/templates/stretch";
@@ -586,9 +587,10 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 		// Placed as usual first (defaults, track, place), then its cuts move out of words.
 		const placed = editTracks(sceneId, (tracks) => placeAgentElement({
 			tracks, sceneId, e: element, ref: track, ctx,
-			prepare: words ? undefined : (candidate, target) => {
+			prepare: words ? undefined : (asked, target) => {
+				const candidate = touching(asked, target.elements, fps);
 				if (!canPlaceTimeSpansOnTrack({ track: target, timeSpans: [candidate] })) {
-					throw new Error(`the added clip would overlap another clip on ${target.name}`);
+					throw new Error(`the added clip would overlap ${overlapped(candidate, target.elements)} on ${target.name}`);
 				}
 				if (voiceId === undefined) return candidate;
 				if (candidate.type !== "text") throw new Error(`captionOf is for captions and text (${addTag})`);
