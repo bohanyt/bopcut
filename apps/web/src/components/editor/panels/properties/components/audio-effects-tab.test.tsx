@@ -17,6 +17,10 @@ const { useEditor } = await import("@/editor/use-editor");
 const { LocaleProvider } = await import("@/i18n/provider");
 const { AudioEffectsTab, AudioEffectsSummary } = await import("./audio-effects-tab");
 const { usePropertiesStore } = await import("../stores/properties-store");
+const { readAudioChain } = await import("@/media/audio-chain");
+const { readCompressor } = await import("@/media/audio-compressor");
+const { readEq } = await import("@/media/audio-eq");
+const { toast } = await import("sonner");
 const menu = await import("@/components/ui/dropdown-menu");
 
 const dom = new Window();
@@ -185,6 +189,39 @@ test("the muffled/echo/radio card switches off without losing its kind, and is n
 	await act(async () => { toggle.click(); });
 	expect(stored()).toMatchObject({ audioEffect: "radio", audioEffectAmount: 70, audioEffectOff: true });
 	expect(cards()).toEqual(["fx"]);
+});
+
+test("the track's other clips take this clip's effects in place of their own, in one Undo step", async () => {
+	const said = spyOn(toast, "success").mockImplementation(() => "" as never);
+	const others = [audio("other", 6, 2, 0), audio("same", 8, 2, 0), audio("locked", 10, 2, 0)];
+	const editor = await render({ audioChain: "comp,eq", compOn: true, compRatio: 6, eqMid2Db: 4 }, (made) => {
+		const { tracks } = made.scenes.getActiveScene();
+		others[0].params = { ...others[0].params, revOn: true, compOn: true, compAttack: 50 };
+		others[1].params = { ...others[1].params, audioChain: "comp,eq", compOn: true, compRatio: 6, eqMid2Db: 4 };
+		others[2].locked = true;
+		tracks.audio[0].elements.push(...others);
+	});
+	const params = () => editor.scenes.getActiveScene().tracks.audio[0].elements.map((element) => (element as { params: Record<string, unknown> }).params);
+	const [, before, , lockedBefore] = params();
+	const button = q("[data-audio-effects-to-track]")!;
+	// The locked one is not among them.
+	expect(button.textContent).toBe("Use on the track's other clips (2)");
+	await act(async () => { button.click(); });
+	const [, other, , locked] = params();
+	expect(readAudioChain(other)).toEqual(["comp", "eq"]);
+	expect(readCompressor(other)).toEqual(readCompressor(stored()));
+	expect(readEq(other)).toEqual(readEq(stored()));
+	expect(other.revOn).toBe(false);
+	expect(locked).toEqual(lockedBefore);
+	expect(said.mock.calls.map(([text]) => text)).toEqual(["The track's other clips have these audio effects now (1)"]);
+	editor.command.undo();
+	expect(params()[1]).toEqual(before);
+	said.mockRestore();
+});
+
+test("a clip alone on its track has no others to give its effects to", async () => {
+	await render({ compOn: true });
+	expect(q("[data-audio-effects-to-track]")).toBeNull();
 });
 
 test("the summary opens the Audio effects tab", async () => {

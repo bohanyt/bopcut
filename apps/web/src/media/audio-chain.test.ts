@@ -3,6 +3,7 @@ import {
 	addAudioFx,
 	audioFxOn,
 	audioFxOnPatch,
+	copyAudioFx,
 	insertRecommended,
 	moveInChain,
 	readAudioChain,
@@ -13,6 +14,7 @@ import {
 } from "./audio-chain";
 import { compressorKernel, readCompressor, setKernel } from "./audio-compressor";
 import { createAudioEffectProcessor, designClipAudio, readAudioEffect } from "./audio-effects";
+import { readDynamics } from "./audio-dynamics";
 import { designEqFilters, readEq } from "./audio-eq";
 import { getElementParam } from "@/params/registry";
 import { changedAttributes } from "@/clipboard/paste-attributes";
@@ -189,4 +191,19 @@ test("added, a gate, de-esser or limiter starts on at its usual settings; remove
 	expect(readAudioChain({ ...added, ...removed })).toEqual(["comp"]);
 	expect(audioFxOn("deess", addAudioFx({}, "deess"))).toBe(true);
 	expect(audioFxOnPatch("deess", false)).toEqual({ deessOn: false });
+});
+
+test("a clip given another's effects has its chain, its settings and no others of its own", () => {
+	const from = { volume: -3, audioChain: "fx,eq,gate", audioEffect: "robot", audioEffectAmount: 80, eqMid2Db: 4, gateOn: true, gateReduction: -40 };
+	const to = { volume: 2, limitOn: true, revOn: true, audioEffect: "echo", audioEffectOff: true, eqLowCutOn: true, gateRelease: 900 };
+	const given = { ...to, ...copyAudioFx(from, to) };
+	expect(readAudioChain(given)).toEqual(["fx", "eq", "gate"]);
+	expect(given).toMatchObject({ volume: 2, limitOn: false, revOn: false, audioEffect: "robot", audioEffectAmount: 80, audioEffectOff: false });
+	expect(readEq(given)).toEqual(readEq(from));
+	expect(readDynamics("gate", given)).toEqual(readDynamics("gate", from));
+	// Alike already, nothing changes; and one switched off stays so.
+	expect(copyAudioFx(from, given)).toEqual({});
+	expect(copyAudioFx({ compOn: false, compRatio: 8 }, {})).toMatchObject({ compOn: false, compRatio: 8, audioChain: "comp" });
+	expect(copyAudioFx({}, {})).toEqual({});
+	expect(readAudioChain({ ...to, ...copyAudioFx({}, to) })).toEqual([]);
 });
