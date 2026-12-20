@@ -314,6 +314,8 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 			...(result.video && { video: result.video }),
 			...(result.loudness && { loudness: result.loudness }),
 			...(request.gif && { gif: request.gif }),
+			// The server writes the subtitle file from the saved timeline, beside the video.
+			...(request.subtitles && { subtitles: request.subtitles }),
 		};
 		try {
 			const query = new URLSearchParams({ ...identity, name, format: request.format, result: JSON.stringify(done) });

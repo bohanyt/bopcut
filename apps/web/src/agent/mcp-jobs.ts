@@ -154,7 +154,8 @@ async function describe(job: Job, { workspace, filesRoot }: JobContext): Promise
 	}
 	if (job.kind === "export") {
 		value.path = absolute(workspace, result.file);
-		value.message = `Exported ${value.path}.${typeof result.warning === "string" ? ` ${result.warning}` : ""}`;
+		const subtitles = typeof result.subtitles === "string" ? ` Subtitles: ${absolute(workspace, result.subtitles)}.` : typeof result.subtitlesNote === "string" ? ` ${result.subtitlesNote}` : "";
+		value.message = `Exported ${value.path}.${subtitles}${typeof result.warning === "string" ? ` ${result.warning}` : ""}`;
 		return { value };
 	}
 	if (job.kind === "import") {
@@ -299,7 +300,7 @@ function refuseEarlierStates(tool: "get_frames" | "export_video", args: Args): v
 export async function exportVideo(args: Args, projectId: string, context: JobContext): Promise<JobAnswer> {
 	refuseEarlierStates("export_video", args);
 	const parsed = parseExportRequest({ rev: "mcp", name: args.name, format: args.format, quality: args.quality, fps: args.fps, allowMissing: args.allowMissing,
-		size: args.size, bitrate: args.bitrate, loudness: args.loudness, preview: args.preview, sceneId: args.sceneId, gif: args.gif });
+		size: args.size, bitrate: args.bitrate, loudness: args.loudness, preview: args.preview, sceneId: args.sceneId, gif: args.gif, subtitles: args.subtitles });
 	if (!parsed || typeof parsed === "string") throw new Error(parsed ?? "Invalid export.");
 	const { rev: _rev, ...request } = parsed;
 	const job = await startRender("export", projectId, request, context);

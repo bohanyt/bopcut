@@ -8,6 +8,7 @@ import { atomicWrite, declaredBodyBytes, renameWithRetry } from "@/services/stor
 import { keepVersionQuietly } from "@/services/storage/server/versions";
 import { safeName } from "./export";
 import { saveExportProfile } from "./export-profile";
+import { exportExtras } from "./export-extras-server";
 import { readTextLimited } from "./request-body";
 export { readBytesLimited, readJsonLimited, readTextLimited, TOO_LARGE, tooLargeResponse } from "./request-body";
 
@@ -174,7 +175,8 @@ export async function handleExportFile(req: Request, workspace: string, job?: {
 	const file = `exports/${saved.file}`;
 	const fields = Object.fromEntries(DONE_FIELDS.filter((key) => key in done).map((key) => [key, done[key]]));
 	const fileMtimeMs = await fs.stat(path.join(workspace, file)).then((stat) => stat.mtimeMs, () => undefined);
-	const result: Result = { ...identity, file, bytes: saved.bytes, fileMtimeMs, ...fields };
+	const extras = await exportExtras({ workspace, file, projectId: identity.projectId, sceneId: done.sceneId, subtitles: done.subtitles, signal: job?.signal ?? req.signal });
+	const result: Result = { ...identity, file, bytes: saved.bytes, fileMtimeMs, ...fields, ...extras };
 	const profile = () => saveExportProfile(workspace, file, result).catch(() => { /* The export can be reviewed without a known profile. */ });
 	if (job) {
 		await profile();

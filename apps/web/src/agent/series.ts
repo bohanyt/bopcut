@@ -35,7 +35,8 @@ export function noteChapters(project: {
 	return chapterNotes(root?.bookmarks ?? []);
 }
 
-function chapterNotes(bookmarks: readonly Pick<TScene["bookmarks"][number], "time" | "note">[]): PartChapter[] {
+/** The chapters `Chapter: Title` notes mark, earliest first, in seconds from the timeline's start. */
+export function chapterNotes(bookmarks: readonly Pick<TScene["bookmarks"][number], "time" | "note">[]): PartChapter[] {
 	return bookmarks.flatMap((bookmark) => {
 		const title = CHAPTER_NOTE.exec((bookmark.note ?? "").split(/\r?\n/, 1)[0])?.[1];
 		const time: unknown = bookmark.time;
