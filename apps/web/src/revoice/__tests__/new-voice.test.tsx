@@ -20,7 +20,7 @@ mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initia
 const { EditorCore } = await import("@/core");
 const { LocaleProvider } = await import("@/i18n/provider");
 const { createTranslator } = await import("@/i18n/translate");
-const { useTakeWordsRuns } = await import("@/recording/take-words");
+const { useTakeWordsRuns, useTakeWordsStatus } = await import("@/recording/take-words");
 const { toast } = await import("sonner");
 const { canBeNewVoice, useAsNewVoice, useNewVoice, withNewVoice } = await import("../new-voice");
 const { NewVoiceCard, VoiceRows } = await import("../components/new-voice-card");
@@ -91,6 +91,9 @@ function setup(given: TScene[]) {
 	return editor;
 }
 type Editor = ReturnType<typeof setup>;
+async function until(done: () => boolean) {
+	for (let i = 0; i < 200 && !done(); i++) await new Promise((resolve) => setTimeout(resolve, 5));
+}
 const all = (editor: Editor) => allElements(allTracks(editor.scenes.getActiveScene().tracks));
 const start = (editor: Editor, id: string) => all(editor).find((element) => element.id === id)!.startTime / t(1);
 const apply = (editor: Editor, clips = [REF]) => useAsNewVoice({ editor, clips, t: T });
@@ -180,6 +183,45 @@ test("what cannot be done is said in plain words, and changes nothing", async ()
 	useTakeWordsRuns.setState({}, true);
 	expect(await said(scenes({ shapes: [{ ...label, name: "Logo", locked: true } as TimelineElement] }))).toEqual(["error: Logo is locked and would have to move. Unlock it first."]);
 	expect(await said(scenes({ voice: [{ ...voiceClip("voice", 0, 6), locked: true } as TimelineElement] }))).toEqual(["error: voice is locked and would have to move. Unlock it first."]);
+});
+
+test("takes read from the script need no words of their own: the script has them, and the person is told", async () => {
+	const fetched = globalThis.fetch;
+	globalThis.fetch = (async () => Response.json({ text: `A01. ${LINE}` })) as never;
+	const named = (editor: Editor, names: Record<string, string>) => editor.media.setAssets({ assets: editor.media.getAssets().map((asset) => ({ ...asset, name: names[asset.id] ?? asset.name })) });
+	const planned = { ...text("caption", 0, 6), caption: { words: say(LINE).map((word) => ({ ...word, approximate: true })), approximate: true } } as unknown as TextElement;
+	// No service could hear it.
+	useTakeWordsStatus.setState({ mute: "failed" }, true);
+	try {
+		// Pictures and a caption made from the script, before there was a voice.
+		const editor = setup(scenes({ voice: [], sounds: [take("mute")], texts: [planned] }));
+		named(editor, { mute: "Voice 1 · A01" });
+		expect(canBeNewVoice({ editor, tracks: editor.scenes.getActiveScene().tracks, clips: all(editor).filter(({ id }) => id === "take") })).toBe(true);
+		apply(editor);
+		await until(() => toasts.length > 0);
+		expect(toasts).toEqual([["success", "New voice is in", { description: "Moved with it: 1 clips. When each word is said is a guess from the script." }]]);
+		// Read over the whole 9 s: what was shown at the middle of the line still is.
+		expect(start(editor, "label")).toBeGreaterThan(4);
+		expect(all(editor).find(({ id }) => id === "caption")).toMatchObject({ caption: { approximate: true } });
+		// The old take has no words of its own either. A caption of heard words is no guess any more.
+		toasts.length = 0;
+		const again = setup(scenes({ voice: [voiceClip("voice", 0, 6, "mute")], texts: [planned] }));
+		named(again, { mute: "Voice 1 · A01", take: "Voice 2 · A01" });
+		apply(again);
+		await until(() => toasts.length > 0);
+		expect(toasts).toMatchObject([["success", "New voice is in", {}]]);
+		expect(toasts[0][2]!.description).not.toContain("guess");
+		// The script does not have that line any more.
+		toasts.length = 0;
+		const gone = setup(scenes({ sounds: [take("mute")] }));
+		named(gone, { mute: "Voice 1 · A07" });
+		apply(gone);
+		await until(() => toasts.length > 0);
+		expect(toasts.map(([kind, title]) => `${kind}: ${title}`)).toEqual(["error: Voice 1 · A07 has no words yet"]);
+	} finally {
+		globalThis.fetch = fetched;
+		useTakeWordsStatus.setState({}, true);
+	}
 });
 
 test("the menu offers it for sounds that can be a voice, where there is another one", () => {

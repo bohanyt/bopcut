@@ -122,6 +122,7 @@ export function VoiceRows({ voice, onChoose }: { voice: NewVoice; onChoose?: () 
 	const more = voice.rows.length - ROWS_SHOWN;
 	const gone = voice.captionsGone;
 	const notes = [
+		voice.guessed && t("newVoice.guessed"),
 		more > 0 && t("draftCard.more", { count: more }),
 		voice.morePassages > 0 && t("newVoice.morePassages", { count: voice.morePassages }),
 		gone.length > 0 && t("newVoice.captionsGone", { count: gone.length, captions: gone.slice(0, 5).map(quoted).join(", ") + (gone.length > 5 ? ", …" : "") }),

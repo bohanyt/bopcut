@@ -7,7 +7,9 @@ import { ScenesChangeCommand } from "@/commands/timeline/element/compound";
 import type { EditorCore } from "@/core";
 import { localizeErrorDetail } from "@/i18n/error-details";
 import type { createTranslator } from "@/i18n/translate";
-import { requestTakeWords, useTakeWordsRuns, wordsServiceAvailable } from "@/recording/take-words";
+import type { SourceWord } from "@/media/words";
+import { linesOfTake } from "@/recording/script-store";
+import { requestTakeWords, useTakeWordsRuns, useTakeWordsStatus, wordsServiceAvailable } from "@/recording/take-words";
 import type { Command } from "@/commands/base-command";
 import type { ElementRef, SceneTracks, TimelineElement, TScene, UploadAudioElement } from "@/timeline";
 import { isLockedElement } from "@/timeline/lock";
@@ -16,19 +18,22 @@ import type { FrameRate } from "opencut-wasm";
 import type { Recording } from "./lay-voice";
 import { findOldVoice, hasOtherVoice, type OldVoice, voiceClips } from "./old-voice";
 import { type ReplacedVoice, replaceVoice } from "./replace-voice";
+import { wordsFromScript } from "./script-words";
 import { VoiceError } from "./voice-error";
 
 type Translate = ReturnType<typeof createTranslator>;
 type WordsOf = Parameters<typeof replaceVoice>[0]["wordsOf"];
+/** Words taken from the script, for recordings that have none of their own, by media id. */
+type Guesses = ReadonlyMap<string, readonly SourceWord[]>;
 
 /** Something to look at after the voice changed, at its place on the timeline (seconds). */
 export type VoiceRow = { key: string; start: number; end: number } & (
 	| { kind: "passage"; was: string; now: string }
 	| { kind: "shortened" | "ranOut" | "shared" | "slowed"; clip: { id: string; sceneId: string }; name: string; speed?: number }
 );
-export type NewVoice = { projectId: string; rows: VoiceRow[]; morePassages: number; captionsGone: string[]; command: Command };
+export type NewVoice = { projectId: string; rows: VoiceRow[]; morePassages: number; captionsGone: string[]; guessed: boolean; command: Command };
 /** The voice a person just replaced, until its card is dismissed; and the question which of several voices it replaces. */
-export const useNewVoice = create<{ done: NewVoice | null; asking: { clips: string[]; voices: OldVoice[] } | null }>(() => ({ done: null, asking: null }));
+export const useNewVoice = create<{ done: NewVoice | null; asking: { clips: string[]; voices: OldVoice[]; guesses?: Guesses } | null }>(() => ({ done: null, asking: null }));
 
 /** How many places there are to look at. */
 export const placesToCheck = ({ rows, morePassages, captionsGone }: Pick<NewVoice, "rows" | "morePassages" | "captionsGone">) => rows.length + morePassages + captionsGone.length;
@@ -57,7 +62,7 @@ export function voiceRows({ told, scenes, sceneId }: { told: ReplacedVoice; scen
  * The scenes with the sound clips `ids` as the new voice. A take that is as it was recorded is laid out where the old
  * voice was, with its long pauses; once any of them is cut, sped up or keyframed, all stay as the person has them.
  */
-export function withNewVoice({ scenes, sceneId, ids, old, wordsOf, fps }: { scenes: TScene[]; sceneId: string; ids: ReadonlySet<string>; old: OldVoice; wordsOf: WordsOf; fps: FrameRate }): { scenes: TScene[]; told: ReplacedVoice } {
+export function withNewVoice({ scenes, sceneId, ids, old, wordsOf, guessed, fps }: { scenes: TScene[]; sceneId: string; ids: ReadonlySet<string>; old: OldVoice; wordsOf: WordsOf; guessed?: boolean; fps: FrameRate }): { scenes: TScene[]; told: ReplacedVoice } {
 	const { tracks } = scenes.find(({ id }) => id === sceneId)!;
 	const clips = voiceClips(tracks, ids);
 	const captions = tracks.overlay.flatMap((track): TimelineElement[] => track.elements).filter((clip) => clip.type === "text" && ids.has(clip.captionOf ?? "")).map(({ id }) => id);
@@ -68,7 +73,7 @@ export function withNewVoice({ scenes, sceneId, ids, old, wordsOf, fps }: { scen
 		mediaId: clip.mediaId, duration: (clip.sourceDuration ?? clip.duration) / TICKS_PER_SECOND, words: wordsOf(clip.mediaId) ?? [], clip,
 	})) : undefined;
 	return replaceVoice({
-		scenes, sceneId, fps, wordsOf, recordings, old: old.clips.map(({ id }) => id),
+		scenes, sceneId, fps, wordsOf, guessed, recordings, old: old.clips.map(({ id }) => id),
 		...(!recordings && { placed: clips.map(({ id }) => id), keep: captions }),
 	});
 }
@@ -83,9 +88,9 @@ class NewVoiceCommand extends ScenesChangeCommand {
 	}
 }
 
-const wordsIn = (editor: EditorCore): WordsOf => {
+const wordsIn = (editor: EditorCore, guesses?: Guesses): WordsOf => {
 	const words = new Map(editor.media.getAssets().map((asset) => [asset.id, asset.words]));
-	return (id) => words.get(id);
+	return (id) => (words.get(id)?.length ? words.get(id) : guesses?.get(id) ?? words.get(id));
 };
 const nameOf = (editor: EditorCore, clip: TimelineElement) => ("mediaId" in clip && editor.media.getAssets().find(({ id }) => id === clip.mediaId)?.name) || clip.name;
 
@@ -95,43 +100,66 @@ const SHORTEST_VOICE = 2;
 /** Whether the clip menu offers it: only sound clips are chosen, and the timeline has another voice, or captions of one. */
 export function canBeNewVoice({ editor, tracks, clips }: { editor: EditorCore; tracks: SceneTracks; clips: readonly TimelineElement[] }): boolean {
 	if (!clips.length || clips.some((clip) => clip.type !== "audio")) return false;
-	const wordsOf = wordsIn(editor);
+	// A take named after lines of the script has their words.
+	const wordsOf = wordsIn(editor, new Map(editor.media.getAssets().flatMap(({ id, name }) => (linesOfTake(name) ? [[id, [{ text: name, start: 0, end: 1 }]]] : []))));
 	return hasOtherVoice(tracks, new Set(clips.map(({ id }) => id)), wordsOf)
 		&& clips.some((clip) => clip.duration > SHORTEST_VOICE * TICKS_PER_SECOND || ("mediaId" in clip && !!wordsOf(clip.mediaId)?.length));
 }
 
 /** The clips become the new voice of what says the same words: at once, or after asking which of several voices it is. */
 export function useAsNewVoice({ editor, clips, t }: { editor: EditorCore; clips: readonly ElementRef[]; t: Translate }): void {
-	const { tracks } = editor.scenes.getActiveScene(), ids = new Set(clips.map(({ elementId }) => elementId));
-	const runs = useTakeWordsRuns.getState();
-	const found = findOldVoice({ tracks, ids, wordsOf: wordsIn(editor), fetching: (mediaId) => !!runs[mediaId] });
+	const ids = new Set(clips.map(({ elementId }) => elementId));
+	const without = putWhereSaid({ editor, ids, t });
+	if (without) void withScript({ editor, ids, clip: without.clip, t });
+}
+
+/** Puts the new voice in, or asks which voice it replaces. Gives why it could not, when words are missing: of `clip`, or of every other voice. */
+function putWhereSaid({ editor, ids, guesses, t }: { editor: EditorCore; ids: ReadonlySet<string>; guesses?: Guesses; t: Translate }): { clip?: TimelineElement } | undefined {
+	const { tracks } = editor.scenes.getActiveScene(), runs = useTakeWordsRuns.getState();
+	const found = findOldVoice({ tracks, ids, wordsOf: wordsIn(editor, guesses), fetching: (mediaId) => !guesses?.has(mediaId) && !!runs[mediaId] });
 	if ("refuse" in found) {
-		const name = nameOf(editor, found.clip);
-		if (found.refuse === "fetching") toast.info(t("newVoice.fetching", { name }));
-		else void askForWords({ editor, clip: found.clip, name, t });
+		if (found.refuse === "no-words") return { clip: found.clip };
+		toast.info(t("newVoice.fetching", { name: nameOf(editor, found.clip) }));
 		return;
 	}
 	const [voice, other] = found.voices;
-	if (!voice) toast.error(t("newVoice.none"), { description: t("newVoice.noneHint") });
-	else if (other) useNewVoice.setState({ asking: { clips: [...ids], voices: found.voices } });
-	else putNewVoice({ editor, ids, old: voice, t });
+	if (!voice) return {};
+	if (other) useNewVoice.setState({ asking: { clips: [...ids], voices: found.voices, guesses } });
+	else putNewVoice({ editor, ids, old: voice, guesses, t });
 }
 
-/** A recording without its words: they can be had from here when the server has a service for it. */
-async function askForWords({ editor, clip, name, t }: { editor: EditorCore; clip: TimelineElement; name: string; t: Translate }): Promise<void> {
-	const projectId = editor.project.getActiveOrNull()?.metadata.id, mediaId = "mediaId" in clip ? clip.mediaId : undefined;
-	const can = !!projectId && !!mediaId && await wordsServiceAvailable();
-	toast.error(t("newVoice.noWords", { name }), can
-		? { action: { label: t("assets.getWords"), onClick: () => void requestTakeWords(editor, { projectId, mediaId, name }) } }
+/** Words are missing: takes read from the script have them from there, when no service can hear them. Else it says what to do. */
+async function withScript({ editor, ids, clip, t }: { editor: EditorCore; ids: ReadonlySet<string>; clip?: TimelineElement; t: Translate }): Promise<void> {
+	const projectId = editor.project.getActiveOrNull()?.metadata.id, scene = editor.scenes.getActiveSceneOrNull();
+	if (!projectId || !scene) return;
+	const mediaId = clip && "mediaId" in clip ? clip.mediaId : undefined;
+	const can = !!mediaId && await wordsServiceAvailable();
+	let missing: { clip?: TimelineElement } | undefined = { clip };
+	if (!can || useTakeWordsStatus.getState()[mediaId!] === "failed") {
+		const used = new Set(scene.tracks.audio.flatMap((track) => track.elements.flatMap((each) => ("mediaId" in each ? [each.mediaId] : []))));
+		const guesses = await wordsFromScript({ projectId, assets: editor.media.getAssets().filter(({ id }) => used.has(id)) });
+		if (editor.project.getActiveOrNull()?.metadata.id !== projectId || editor.scenes.getActiveSceneOrNull()?.id !== scene.id) return;
+		if (guesses.size) missing = putWhereSaid({ editor, ids, guesses, t });
+	}
+	if (!missing) return;
+	if (!missing.clip) {
+		toast.error(t("newVoice.none"), { description: t("newVoice.noneHint") });
+		return;
+	}
+	const name = nameOf(editor, missing.clip), media = "mediaId" in missing.clip ? missing.clip.mediaId : undefined;
+	toast.error(t("newVoice.noWords", { name }), can && media
+		? { action: { label: t("assets.getWords"), onClick: () => void requestTakeWords(editor, { projectId, mediaId: media, name }) } }
 		: { description: t("newVoice.noWordsHint") });
 }
 
-export function putNewVoice({ editor, ids, old, t }: { editor: EditorCore; ids: ReadonlySet<string>; old: OldVoice; t: Translate }): void {
+export function putNewVoice({ editor, ids, old, guesses, t }: { editor: EditorCore; ids: ReadonlySet<string>; old: OldVoice; guesses?: Guesses; t: Translate }): void {
 	const project = editor.project.getActiveOrNull(), scene = editor.scenes.getActiveSceneOrNull();
 	if (!project || !scene) return;
+	const own = new Map(editor.media.getAssets().map((asset) => [asset.id, asset.words]));
+	const guessed = voiceClips(scene.tracks, ids).some((clip) => "mediaId" in clip && !own.get(clip.mediaId)?.length);
 	let result: ReturnType<typeof withNewVoice>;
 	try {
-		result = withNewVoice({ scenes: editor.scenes.getScenes(), sceneId: scene.id, ids, old, wordsOf: wordsIn(editor), fps: project.settings.fps });
+		result = withNewVoice({ scenes: editor.scenes.getScenes(), sceneId: scene.id, ids, old, wordsOf: wordsIn(editor, guesses), guessed, fps: project.settings.fps });
 	} catch (error) {
 		const code = error instanceof VoiceError ? error.code : null, name = error instanceof VoiceError ? error.clip ?? "" : "";
 		if (code === "locked") toast.error(t("newVoice.locked", { name }));
@@ -143,10 +171,10 @@ export function putNewVoice({ editor, ids, old, t }: { editor: EditorCore; ids: 
 	const voice = scenes.find(({ id }) => id === scene.id)!.tracks.audio.flatMap((track) => track.elements.flatMap(({ id }) => (told.voice.includes(id) ? [{ trackId: track.id, elementId: id }] : [])));
 	const command = new NewVoiceCommand(scenes, voice);
 	editor.command.named("history.newVoice", () => editor.command.execute({ command }));
-	const done: NewVoice = { projectId: project.metadata.id, rows: voiceRows({ told, scenes, sceneId: scene.id }), morePassages: told.moreChanged, captionsGone: told.captionsGone, command };
+	const done: NewVoice = { projectId: project.metadata.id, rows: voiceRows({ told, scenes, sceneId: scene.id }), morePassages: told.moreChanged, captionsGone: told.captionsGone, guessed, command };
 	if (placesToCheck(done)) useNewVoice.setState({ done });
 	else {
 		useNewVoice.setState({ done: null });
-		toast.success(t("newVoice.done"), { description: told.moved ? t("newVoice.moved", { count: told.moved }) : undefined });
+		toast.success(t("newVoice.done"), { description: [told.moved && t("newVoice.moved", { count: told.moved }), guessed && t("newVoice.guessed")].filter(Boolean).join(" ") || undefined });
 	}
 }

@@ -252,6 +252,7 @@ export const id = {
 	"newVoice.menu": "Jadikan suara baru",
 	"newVoice.done": "Suara baru terpasang",
 	"newVoice.moved": "Ikut pindah: {count} klip.",
+	"newVoice.guessed": "Waktu tiap kata ditebak dari naskah.",
 	"newVoice.title": "Suara baru terpasang · {count} tempat perlu dicek",
 	"newVoice.title.one": "Suara baru terpasang · 1 tempat perlu dicek",
 	"newVoice.play": "Putar semuanya",

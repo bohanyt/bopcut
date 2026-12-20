@@ -249,6 +249,7 @@ export const en = {
 	"newVoice.menu": "Use as new voice",
 	"newVoice.done": "New voice is in",
 	"newVoice.moved": "Moved with it: {count} clips.",
+	"newVoice.guessed": "When each word is said is a guess from the script.",
 	"newVoice.title": "New voice is in · {count} places to check",
 	"newVoice.title.one": "New voice is in · 1 place to check",
 	"newVoice.play": "Play them",
