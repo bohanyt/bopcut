@@ -17,7 +17,7 @@ export interface CoverSource {
 }
 
 /**
- * What a cover made at `at` shows: a selected clip there, else the clip on Main, else the topmost one. Hidden
+ * What a cover made at `at` shows: the one selected clip there, else the clip on Main, else the topmost one. Hidden
  * clips and tracks, 3D models and Lottie animations are no picture to make a cover of.
  */
 export function coverSource({ scenes, tracks, at, assets, selected = [] }: {
@@ -46,10 +46,11 @@ export function coverSource({ scenes, tracks, at, assets, selected = [] }: {
 		}
 		return null;
 	};
-	for (const { trackId, elementId } of selected) {
-		const element = [...tracks.overlay, tracks.main].find(({ id }) => id === trackId)?.elements.find(({ id }) => id === elementId);
-		const found = element && inside(element, at);
-		if (found) return found;
-	}
-	return pick(tracks, at);
+	const chosen = selected.flatMap(({ trackId, elementId }) => {
+		const track = [...tracks.overlay, tracks.main].find(({ id }) => id === trackId);
+		const element = track && !("hidden" in track && track.hidden) && track.elements.find(({ id }) => id === elementId);
+		return (element && inside(element, at)) || [];
+	});
+	// Several at once (Select all) name none of them.
+	return chosen.length === 1 ? chosen[0] : pick(tracks, at);
 }

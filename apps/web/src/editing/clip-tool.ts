@@ -6,6 +6,8 @@
 import { create } from "zustand";
 import { toast } from "sonner";
 import { dismissToast } from "@/utils/toast";
+import { waitWithAbort } from "@/utils/abort";
+import { whenPreviewEnds } from "@/agent/bridge-core";
 import { lockedRefs } from "@/timeline/lock";
 import type { Command } from "@/commands/base-command";
 import { clipSourceRange, type SeparableClip } from "@/commands/timeline/element/separate-voice";
@@ -137,6 +139,8 @@ export async function runClipTool<Answer extends { duration?: number }>({ editor
 			parts.push({ mediaId: asset.id, name: file.name, duration: mediaTimeFromSeconds({ seconds: asset.duration ?? answer.duration ?? 0 }) });
 		}
 		const change = await command(parts, answer, sent);
+		// Not under the person's hands: a drag ends first.
+		const free = await waitWithAbort(whenPreviewEnds({ timeoutMs: 60_000 }), signal);
 		signal.throwIfAborted();
 		// The clip may have been trimmed, moved to another file or deleted meanwhile: the files stay in Media.
 		const now = find();
@@ -144,7 +148,7 @@ export async function runClipTool<Answer extends { duration?: number }>({ editor
 		// Locked meanwhile: the clip stays as it is too.
 		const tracksNow = tracksOfClip();
 		const lockedNow = !!tracksNow && lockedRefs(tracksNow, [clip]).length > 0;
-		if (!now || lockedNow || now.mediaId !== mediaId || rangeNow?.start !== range?.start || rangeNow?.span !== range?.span) {
+		if (!free || !now || lockedNow || now.mediaId !== mediaId || rangeNow?.start !== range?.start || rangeNow?.span !== range?.span) {
 			toast.warning(say.changed, { id, duration: 8000, action: undefined });
 			return;
 		}

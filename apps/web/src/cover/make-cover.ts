@@ -11,6 +11,7 @@ import { getBrowserTranslator } from "@/i18n/browser";
 import { type MediaFile, wholeMediaFile } from "@/media/media-file";
 import { readFrameImage } from "@/timeline/freeze-frame-action";
 import { sceneCanvas } from "@/timeline/mixes";
+import type { TScene } from "@/timeline";
 import type { ImageElement, TimelineElement } from "@/timeline/types";
 import { coverSubject, opaqueBox, type Size, type SubjectBox, WIDE_COVER } from "./layout";
 import { type CoverPicture, coverScene, withCoverSubject } from "./scene";
@@ -50,10 +51,11 @@ export async function makeCover(editor: EditorCore, { wide = false, readFrame = 
 		toast.info(t("cover.nothing"), { duration: 8000 });
 		return;
 	}
+	const scenes = editor.scenes.getScenes();
+	const canvas = wide ? WIDE_COVER : sceneCanvas({ scenes, sceneId: scene.id, projectCanvas: project.settings.canvasSize });
+	let cover: TScene;
 	making = true;
 	try {
-		const scenes = editor.scenes.getScenes();
-		const canvas = wide ? WIDE_COVER : sceneCanvas({ scenes, sceneId: scene.id, projectCanvas: project.settings.canvasSize });
 		const picture = await pictureOf(editor, source, readFrame).catch((error) => {
 			console.error("The cover's frame could not be read:", error);
 			return null;
@@ -66,19 +68,19 @@ export async function makeCover(editor: EditorCore, { wide = false, readFrame = 
 		const taken = new Set(editor.scenes.getScenes().map(({ name }) => name));
 		let name = t("cover.sceneName");
 		for (let number = 2; taken.has(name); number++) name = `${t("cover.sceneName")} ${number}`;
-		const cover = coverScene({ name, canvas, picture, lines: [t("cover.line1"), t("cover.line2")] });
+		cover = coverScene({ name, canvas, picture, lines: [t("cover.line1"), t("cover.line2")] });
 		editor.command.execute({ command: new AddCoverCommand(cover) });
 		await editor.scenes.switchToScene({ sceneId: cover.id });
 		const [first] = cover.tracks.overlay;
 		editor.selection.setSelectedElements({ elements: [{ trackId: first.id, elementId: first.elements[0].id }] });
-		await loadClipTool("cutout", fetchImpl);
-		const canCut = useClipTools.getState().cutout === true;
-		toast.success(t("mixes.copied", { name }), { duration: 8000, description: `${t("cover.madeDetail")}${canCut ? "" : ` ${t("cover.noTool")}`}` });
-		const [behind] = cover.tracks.main.elements;
-		if (canCut) void cutSubject(editor, { sceneId: cover.id, canvas, clip: { trackId: cover.tracks.main.id, elementId: behind.id }, readBox, fetchImpl });
 	} finally {
 		making = false;
 	}
+	await loadClipTool("cutout", fetchImpl);
+	const canCut = useClipTools.getState().cutout === true;
+	toast.success(t("mixes.copied", { name: cover.name }), { duration: 8000, description: `${t("cover.madeDetail")}${canCut ? "" : ` ${t("cover.noTool")}`}` });
+	const [behind] = cover.tracks.main.elements;
+	if (canCut) void cutSubject(editor, { sceneId: cover.id, canvas, clip: { trackId: cover.tracks.main.id, elementId: behind.id }, readBox, fetchImpl });
 }
 
 /** The picture in Media: a picture clip's own file, or the video's frame saved as one. */

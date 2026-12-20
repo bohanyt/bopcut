@@ -35,6 +35,10 @@ describe("the picture a cover is made of", () => {
 		const selected = (elementId: string) => ({ selected: [{ trackId: `t-${elementId}`, elementId }] });
 		expect(source(both, 1.5, selected("photo"))).toEqual(["photo", undefined]);
 		expect(source(both, 1.5, selected("title"))).toEqual(["cam", 13]);
+		// Select all names none of them, and a selected clip on a hidden track is not seen.
+		expect(source(both, 1.5, { selected: [...selected("photo").selected, ...selected("top").selected] })).toEqual(["cam", 13]);
+		const hidden = tracks([video("cam", 0, 4)], row([image("photo", 0, 9)], { hidden: true }));
+		expect(source(hidden, 1.5, selected("photo"))).toEqual(["cam", 1.5]);
 	});
 
 	test("nothing in a gap, behind hidden clips, or of a 3D model, a graphic or text", () => {
@@ -131,10 +135,28 @@ describe("Make a cover", () => {
 			expect(Number(main.elements[0].params["transform.scaleX"])).toBeCloseTo(3.1605 * 1.08, 3);
 			expect(Number(main.elements[0].params["transform.positionX"])).not.toBe(0);
 			expect(said.at(-1)).toStartWith("success | The subject is cut out");
+			// Undo shows the scene it changes, not the one that was open when the subject came.
 			editor.command.undo();
+			expect(editor.scenes.getActiveScene().id).toBe(plain.id);
 			expect(cover()!.tracks).toEqual(plain.tracks);
 			editor.command.redo();
 			expect(cover()!.tracks.overlay.at(-1)!.elements[0].id).toBe(subject.id);
+		} finally { restore(); }
+	});
+
+	test("the subject waits for the end of a drag", async () => {
+		const { editor, make, settle, cover, restore } = setup({ cutout: true });
+		try {
+			await make();
+			const { main } = cover()!.tracks;
+			editor.timeline.previewElements({ updates: [{ trackId: main.id, elementId: main.elements[0].id, updates: { name: "dragged" } }] });
+			await settle();
+			expect(cover()!.tracks.overlay).toHaveLength(2);
+			expect(editor.timeline.isPreviewActive()).toBe(true);
+			editor.timeline.commitPreview();
+			await settle();
+			expect(cover()!.tracks.overlay).toHaveLength(3);
+			expect(cover()!.tracks.main.elements[0].name).toBe("dragged");
 		} finally { restore(); }
 	});
 

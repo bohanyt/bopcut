@@ -30,9 +30,11 @@ export class CoverSubjectCommand extends Command {
 	override readonly ripples = false;
 	private before: SceneTracks | null = null;
 	private after: SceneTracks | null = null;
+	override readonly historySceneId: string;
 
 	constructor(private readonly params: { sceneId: string; change: (tracks: SceneTracks) => SceneTracks | null }) {
 		super();
+		this.historySceneId = params.sceneId;
 	}
 
 	execute(): CommandResult | undefined {
