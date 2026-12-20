@@ -182,7 +182,9 @@ async function describe(job: Job, { workspace, filesRoot }: JobContext): Promise
 	}
 	if (job.kind === "cutout") {
 		value.path = absolute(filesRoot, result.cutout);
-		value.message = `Saved the cutout of ${String(result.start)}-${String(result.end)} s of ${String(result.source)} (second 0 is ${String(result.start)} s of the source). ` +
+		value.message = (typeof result.start === "number"
+			? `Saved the cutout of ${String(result.start)}-${String(result.end)} s of ${String(result.source)} (second 0 is ${String(result.start)} s of the source). `
+			: `Saved the cutout of ${String(result.source)}, a picture of ${String(result.width)}x${String(result.height)} with a transparent background. `) +
 			"Its asset goes into a submit_draft add op as it is, on a track above the clip it was cut from.";
 		return { value };
 	}

@@ -292,7 +292,32 @@ describe("Cut out subject", () => {
 		expect(tracks().overlay[1].elements[0]).toMatchObject({ trimEnd: t(0.04), sourceDuration: t(4.04), duration: t(4) });
 	});
 
-	test("only video clips, and a clip that is gone does nothing", () => {
+	test("a picture is sent whole, and its cutout, a PNG, goes right above it as a copy of the clip", async () => {
+		const picture = { ...video("photo", 1, 3), type: "image", mediaId: "media-photo", params: { opacity: 1, scale: 1.2 }, agentId: "photo-1" } as unknown as TimelineElement;
+		const editor = setup(audio("music", 0, 4), false, undefined, [picture]);
+		const imported: string[] = [];
+		editor.media.importFile = (async ({ file, name }: { file: File; name?: string }) => {
+			imported.push(`${file.name} | ${file.type} | ${name}`);
+			return { id: "imported-cut" } as MediaAsset;
+		}) as unknown as typeof editor.media.importFile;
+		const sent: unknown[] = [];
+		const fetchImpl = (async (url: string, init?: RequestInit) => {
+			if (url !== "/api/agent/cutout") return new Response(new Uint8Array(8));
+			sent.push(JSON.parse(String(init?.body)));
+			return Response.json({ cutout: "cutouts/clip-2.png", width: 800, height: 600 });
+		}) as unknown as typeof fetch;
+		await cutOutClipSubject({ editor, clip: { trackId: "t-photo", elementId: "photo" }, fetchImpl });
+		expect(sent).toEqual([{ projectId: "p", mediaId: "media-photo" }]);
+		expect(imported).toEqual(["photo cutout.png | image/png | photo · cutout"]);
+		expect(tracks().overlay.map((track) => track.elements.map((element) => element.name))).toEqual([["photo · cutout"], ["photo"]]);
+		const cutout = tracks().overlay[0].elements[0];
+		expect(cutout).toMatchObject({ type: "image", mediaId: "imported-cut", startTime: t(1), duration: t(3), params: { opacity: 1, scale: 1.2 } });
+		expect(cutout).not.toHaveProperty("agentId");
+		editor.command.undo();
+		expect(tracks().overlay.map((track) => track.elements.map((element) => element.name))).toEqual([["photo"]]);
+	});
+
+	test("only clips with a picture, and a clip that is gone does nothing", () => {
 		const editor = setup(audio("take", 0, 4), false);
 		for (const elementId of ["take", "missing"]) {
 			editor.command.execute({ command: new CutOutSubjectCommand({ trackId: "t-voice", elementId, cutout: subject }) });

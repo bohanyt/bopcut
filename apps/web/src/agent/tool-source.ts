@@ -2,6 +2,8 @@
 // under AGENT_FILES_ROOT, or a project's stored media named by its ID or its name in the media bin.
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { Cancelled } from "@/retrieval/jobs";
+import type { Runner } from "@/retrieval/server";
 import { projectDir, storedMediaFile } from "@/services/storage/server/files";
 import { fileInside } from "./inside";
 
@@ -56,4 +58,33 @@ export function toolFailure(tool: string, error: unknown, what: string, setting:
 	if (e.code === "ENOENT") return new Error(`The ${what} was not found: ${tool}. Check ${setting}.`);
 	const lines = (e.stderr || e.message || "").trim().split(/\r?\n/).filter((line) => line.trim());
 	return new Error(`The ${what} failed: ${lines.slice(-3).join(" ") || "no message"}`);
+}
+
+export type Probed = { width: number; height: number; seconds: number | null; still: boolean };
+
+/** A file's picture size, its length, and whether it is a still picture; null when it has no picture. */
+export async function probePicture(ffprobe: string[], file: string, runner: Runner, signal: AbortSignal, filesRoot: string): Promise<Probed | null> {
+	const stat = await fs.stat(file).catch(() => null);
+	if (!stat?.isFile() || stat.size === 0) return null;
+	let stdout: string;
+	try {
+		({ stdout } = await runner(ffprobe[0], [...ffprobe.slice(1), "-v", "error", "-select_streams", "v:0",
+			"-show_entries", "stream=width,height,duration:format=duration,format_name", "-of", "json", file], signal, filesRoot));
+	} catch (error) {
+		if (error instanceof Cancelled || signal.aborted) throw error;
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") throw toolFailure(ffprobe[0], error, "ffprobe", "BOPENCUT_FFPROBE");
+		return null;
+	}
+	let info: { streams?: { width?: number; height?: number; duration?: string }[]; format?: { duration?: string; format_name?: string } };
+	try {
+		info = JSON.parse(stdout);
+	} catch {
+		return null;
+	}
+	const stream = info.streams?.[0];
+	if (!stream?.width || !stream.height) return null;
+	// ffmpeg reads a still picture through an image demuxer: png_pipe, jpeg_pipe, webp_pipe, image2…
+	const still = /(^|,)(image2|\w+_pipe)(,|$)/.test(info.format?.format_name ?? "");
+	const seconds = Number(stream.duration ?? info.format?.duration);
+	return { width: stream.width, height: stream.height, seconds: !still && seconds > 0 ? seconds : null, still };
 }

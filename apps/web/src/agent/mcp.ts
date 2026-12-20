@@ -479,18 +479,18 @@ export const MCP_TOOLS = [
 	},
 	{
 		name: "cut_out_subject", title: "Cut out the subject",
-		description: "Cuts the subject (a person) out of a video, or a range of it, with the editor's subject cutout command (BOPENCUT_CUTOUT), " +
-			"and saves cutouts/<name>.webm, a video with a transparent background, under the agent files folder. Second 0 is `start` of the source. " +
+		description: "Cuts the subject (a person) out of a video, a range of it, or a picture, with the editor's subject cutout command (BOPENCUT_CUTOUT), " +
+			"and saves cutouts/<name>.webm, a video with a transparent background, under the agent files folder. Second 0 is `start` of the source. A picture becomes cutouts/<name>.png. " +
 			"On a track above the clip it was cut from, with the clip's timing and transform, text and graphics on the tracks between the two go behind the subject. " +
 			"The result's asset goes into a submit_draft add op as it is. Runs as a job like export_video.",
 		inputSchema: {
 			type: "object", additionalProperties: false, required: ["name"],
 			properties: {
 				name: { type: "string", pattern: "^[\\w-]{1,64}$", description: "Names the file: 1 to 64 letters, digits, - or _." },
-				path: { type: "string", description: "A video under the agent files folder (or pass projectId and media)." },
+				path: { type: "string", description: "A video or picture under the agent files folder (or pass projectId and media)." },
 				projectId: { type: "string", description: "The project whose stored media to cut out, with media." },
 				media: { type: "string", description: "A media name or ID of the project." },
-				start: { type: "number", minimum: 0, description: "Source seconds where the range starts (default 0)." },
+				start: { type: "number", minimum: 0, description: "Source seconds where the range starts (default 0); not for a picture." },
 				end: { type: "number", minimum: 0, description: "Source seconds where it ends (default: the end of the file, at most 30 minutes)." },
 				replace: { type: "boolean", description: "Make a name that exists again. The old file stays until the new one is done." },
 			},
