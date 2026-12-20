@@ -184,12 +184,12 @@ function videoSourceSeconds(
 }
 
 /**
- * A 3D scene a model starts to show in: when (ticks of the root's time), and what time it is in the scene then.
- * `key` is the same in a tree built anew while the same things are in the scene.
+ * A 3D scene a model starts to show in, or a model on its own that does: when (ticks of the root's time), and
+ * what time it then is in the scene, or where that model is. `key` is the same in a tree built anew while the same things are in the scene.
  */
-export type SceneStart = { at: number; scene: Space3dNode; local: number; key: string };
+export type SceneStart = { at: number; scene: Space3dNode | Model3dNode; local: number; key: string };
 
-/** The 3D scenes in which a model starts to show after `time` and up to `until`, in order. */
+/** The 3D scenes in which a model starts to show after `time` and up to `until`, and the models on their own that do, in order. */
 export function startingScenes(root: AnyBaseNode, time: number, until: number): SceneStart[] {
 	const found: SceneStart[] = [];
 	/** `shift`: the node's time minus the root's. */
@@ -201,12 +201,16 @@ export function startingScenes(root: AnyBaseNode, time: number, until: number): 
 			if (end > start && end >= time && start <= until) visit(content, shift - timeOffset + trimStart, start, end);
 			return;
 		}
+		const startOf = ({ params: { timeOffset, duration } }: Model3dNode | SpaceModelNode) => {
+			const at = Math.max(from, timeOffset - shift);
+			return at > time && at <= until && at < Math.min(to, timeOffset + duration - shift) ? [at] : [];
+		};
+		if (node instanceof Model3dNode) {
+			// With other settings (its shading, its shadow) it has other shaders to wait for.
+			for (const at of startOf(node)) found.push({ at, scene: node, local: at + shift, key: JSON.stringify([at + shift, node.params.mediaId, node.params.params]) });
+		}
 		if (node instanceof Space3dNode) {
-			const starts = node.children.flatMap((child) => {
-				if (!(child instanceof SpaceModelNode)) return [];
-				const at = Math.max(from, child.params.timeOffset - shift);
-				return at > time && at <= until && at < Math.min(to, child.params.timeOffset + child.params.duration - shift) ? [at] : [];
-			});
+			const starts = node.children.flatMap((child) => (child instanceof SpaceModelNode ? startOf(child) : []));
 			if (starts.length) {
 				const inIt = node.children.map((child) => (child instanceof SpaceModelNode ? child.params.mediaId : child instanceof GraphicNode ? child.params.definitionId : child instanceof TextNode ? child.params.id : ""));
 				for (const at of new Set(starts)) found.push({ at, scene: node, local: at + shift, key: [at + shift, ...inIt].join() });
@@ -685,15 +689,18 @@ async function readMediaSource<T>(
 	}
 }
 
+/** What a clip of a model shows `localTime` into it. */
+export const modelPoseAt = ({ params: { params, animations, trimStart } }: Model3dNode, localTime: number) => ({
+	params: modelParamsAt({ params, animations, localTime }),
+	// The file's animation goes on through a split, as a video's frames do.
+	time: modelSourceSeconds(localTime, trimStart),
+});
+
 async function resolveModel3dNode({ node, context }: { node: Model3dNode; context: ResolveContext }): Promise<ResolvedVisualSourceNodeState | null> {
 	const { width, height, pixelScale } = modelRenderSize(node.params.params.modelPlacement, context.renderer);
 	const visualState = resolveVisualState({ params: node.params, context, sourceWidth: width, sourceHeight: height });
 	if (!visualState) return null;
-	const poseAt = (localTime: number) => ({
-		params: modelParamsAt({ params: node.params.params, animations: node.params.animations, localTime }),
-		// The file's animation goes on through a split, as a video's frames do.
-		time: modelSourceSeconds(localTime, node.params.trimStart),
-	});
+	const poseAt = (localTime: number) => modelPoseAt(node, localTime);
 	// three.js is loaded with the first model a timeline draws.
 	const { renderModel3d } = await waitWithAbort(loadModelTools(), context.signal);
 	const moments = await modelMoments({ node, context, scale: visualState.transform, poseAt });
