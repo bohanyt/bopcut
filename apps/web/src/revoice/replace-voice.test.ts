@@ -243,7 +243,12 @@ test("an edit made before there was a voice ends with the recording, not at its 
 	const { scenes: after } = replace(scenes, { old: ["c1"] });
 	const voice = after[0].tracks.audio.flatMap(({ elements }) => elements)[0], end = voice.startTime + voice.duration;
 	expect(end).toBeGreaterThan(t(slower[slower.length - 1].end + 0.1));
-	for (const id of ["picture", "c1"]) expect(Math.abs(span(clip(after, id))[1] - end / TICKS_PER_SECOND)).toBeLessThan(0.034);
+	// No frame of the video is left without them.
+	for (const id of ["picture", "c1"]) {
+		const { startTime, duration } = clip(after, id);
+		expect(startTime + duration).toBeGreaterThanOrEqual(end);
+		expect(startTime + duration).toBeLessThan(end + FRAME);
+	}
 });
 
 test("nothing changes when the voices cannot be lined up, words are missing or a clip is locked", () => {

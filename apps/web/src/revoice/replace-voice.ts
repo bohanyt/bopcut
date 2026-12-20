@@ -131,8 +131,9 @@ export function replaceVoice({ scenes, sceneId, old: oldIds, recordings, placed 
 	const next = [...(layout?.words ?? heard)];
 	if (!sounds.length) {
 		// Made before there was a voice: what was to end with it ends with the recording, not at its last word.
-		const last = next[next.length - 1], ends = layout ? layout.pieces.map((piece) => piece.start + piece.to - piece.from) : newClips.map(({ element }) => seconds(element.startTime + element.duration));
-		next[next.length - 1] = { ...last, end: Math.max(last.end, ...ends) };
+		const last = next[next.length - 1], length = fps.denominator / fps.numerator, ends = layout ? layout.pieces.map((piece) => piece.start + piece.to - piece.from) : newClips.map(({ element }) => seconds(element.startTime + element.duration));
+		// To the end of the frame it ends in, as the video does.
+		next[next.length - 1] = { ...last, end: Math.ceil(Math.max(last.end, ...ends) / length - 1e-6) * length };
 	}
 	const voices = { old, next, matches, guessed };
 	const map = voiceMap({ ...voices, frame: (TICKS_PER_SECOND * fps.denominator) / fps.numerator });
