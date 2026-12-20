@@ -140,9 +140,24 @@ jobs:
         working-directory: apps/web
         run: bun install
 
+      # Three processes side by side: one process for all the files ran out of memory now and then, in whichever
+      # test came last, and took twice as long. Each part tells how long it took and the most memory it held.
       - name: Run tests
         working-directory: apps/web
-        run: bun test
+        run: |
+          git ls-files | grep -E '\.test\.tsx?$' | sed 's#^#./#' | sort > "$RUNNER_TEMP/tests.txt"
+          split --number=l/3 --numeric-suffixes=1 --suffix-length=1 "$RUNNER_TEMP/tests.txt" "$RUNNER_TEMP/part-"
+          for part in 1 2 3; do
+            /usr/bin/time --format="part $part: %E, at most %M KB of memory" timeout 540 xargs --arg-file="$RUNNER_TEMP/part-$part" bun test > "$RUNNER_TEMP/log-$part" 2>&1 &
+            pids[part]=$!
+          done
+          failed=0
+          for part in 1 2 3; do
+            wait "${pids[part]}" || failed=1
+            cat "$RUNNER_TEMP/log-$part"
+          done
+          grep -hE '^part [0-9]: |^Ran [0-9]+ tests' "$RUNNER_TEMP"/log-?
+          exit $failed
 
   # The required status check of main: it passes only when every job above passed.
   build:
