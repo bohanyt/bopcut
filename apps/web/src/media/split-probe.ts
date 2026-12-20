@@ -16,11 +16,12 @@ export async function probeFileForSplit(file: File, signal?: AbortSignal): Promi
 		return await withVideoInput(file, signal, async (input) => {
 			const track = await input.getPrimaryVideoTrack();
 			if (!track) return unreadable;
-			const [duration, stats, alpha, sound, tags, times] = await Promise.all([
+			const [duration, stats, alpha, playable, sound, tags, times] = await Promise.all([
 				// The picture's own length: sound that runs on past it would move the next part's start.
 				track.computeDuration(),
 				track.computePacketStats(FPS_PACKETS),
 				mayCarryAlpha(track),
+				track.canDecode().catch(() => false),
 				input.getPrimaryAudioTrack(),
 				// A date tag is a bonus: a file without one still joins by its other times.
 				input.getMetadataTags().catch(() => null),
@@ -36,7 +37,7 @@ export async function probeFileForSplit(file: File, signal?: AbortSignal): Promi
 			return {
 				name: file.name, readable: true, lastModified,
 				codec: String(track.codec ?? track.internalCodecId ?? "").trim() || null,
-				width: track.displayWidth, height: track.displayHeight, fps: stats.averagePacketRate, alpha, duration,
+				width: track.displayWidth, height: track.displayHeight, fps: stats.averagePacketRate, alpha, playable, duration,
 				audio: sound ? { channels: sound.numberOfChannels, sampleRate: sound.sampleRate } : null,
 				timecode: times?.timecode ?? null,
 				// The movie header's time is when the recording was made; a date tag can be any date the file was given.

@@ -125,12 +125,14 @@ export function MediaView() {
 	const [fromUrlOpen, setFromUrlOpen] = useState(false);
 
 	/** Imports the files; gives back the assets made or reused for them, in the files' order. */
-	const processFiles = async (files: File[], session: MediaImportSession | null): Promise<MediaAsset[]> => {
-		if (!files || files.length === 0) return [];
+	const processFiles = async (chosen: File[], session: MediaImportSession | null): Promise<MediaAsset[]> => {
+		if (!chosen || chosen.length === 0) return [];
 		if (!session) {
 			toast.error(getBrowserTranslator()("projects.noneActive"));
 			return [];
 		}
+		const files = await editor.media.joinSplitFiles({ session, files: chosen });
+		if (!files?.length) return [];
 		const added: (MediaAsset | null)[] = [];
 
 		const controller = importRuns.start();

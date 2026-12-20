@@ -31,6 +31,7 @@ import { Button } from "@/components/ui/button";
 import { rendererDevice } from "@/services/renderer/renderer-device";
 import { modelGraphics, retryModelGraphics } from "@/model3d/graphics";
 import { ChangelogNotification } from "@/changelog/components/changelog-notification";
+import { SplitRecordingHost } from "@/media/split-recording-host";
 import { SaveTemplateHost } from "@/templates/components/save-template-host";
 import { TightenPausesHost } from "@/editing/components/tighten-pauses-dialog";
 import { PreviewWithScript } from "@/recording/script-panel";
@@ -78,6 +79,7 @@ export default function Editor() {
 					<RemoveAreaHost />
 					<TightenPausesHost />
 					<SaveTemplateHost />
+					<SplitRecordingHost />
 					<ShotSplitHost />
 					<WhichVoiceHost />
 					<NotLinedUpHost />

@@ -53,6 +53,9 @@ export function usePasteMedia() {
 			}
 
 			event.preventDefault();
+			const pasted = await editor.media.joinSplitFiles({ session, files });
+			if (session.signal.aborted || !pasted?.length) return;
+			files = pasted;
 
 			try {
 				await showMediaUploadToast({

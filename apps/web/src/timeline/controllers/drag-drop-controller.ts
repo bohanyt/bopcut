@@ -63,6 +63,8 @@ export interface DragDropConfig {
 	getCurrentPlayheadTime: () => MediaTime;
 	getMediaAssets: () => MediaAsset[];
 	dragSource: TimelineDragSource;
+	/** Asks first when dropped files look like one split recording: those joined are one file then, null calls the drop off. */
+	joinSplitFiles?: MediaManager["joinSplitFiles"];
 	importMediaFile: MediaManager["importFile"];
 	/**
 	 * Reads a dropped file for Media (processMediaFile), so the next files are read while one is saved and
@@ -578,7 +580,7 @@ export class DragDropController {
 	private async executeFileDrop({
 		session,
 		sceneId,
-		files,
+		files: dropped,
 		mouseX,
 		mouseY,
 	}: {
@@ -588,6 +590,8 @@ export class DragDropController {
 		mouseX: number;
 		mouseY: number;
 	}): Promise<void> {
+		const files = this.config.joinSplitFiles ? await this.config.joinSplitFiles({ session, files: dropped }) : dropped;
+		if (!files?.length || session.signal.aborted) return;
 		await showMediaUploadToast({
 			filesCount: files.length,
 			promise: async () => {

@@ -42,6 +42,7 @@ export function useTimelineDragDrop({
 		getCurrentPlayheadTime: () => editor.playback.getCurrentTime(),
 		getMediaAssets: () => editor.media.getAssets(),
 		dragSource: editor.timeline.dragSource,
+		joinSplitFiles: (args) => editor.media.joinSplitFiles(args),
 		importMediaFile: (args) => editor.media.importFile(args),
 		readMediaFile: (args) => processMediaFile(args),
 		findImportedMedia: (file, session) => editor.media.reuseImportedFile({ session, file }),

@@ -17,7 +17,8 @@ import { waitWithAbort } from "@/utils/abort";
 import { timeLeftMessage } from "@/utils/time-left";
 import { releaseMediaAssetUrls } from "./url-release";
 import { unreadableFormatReason } from "./file-format";
-import { importedFileOf } from "./imported-file";
+import { importedFileOf, joinedFrom } from "./imported-file";
+import { joinBody, type JoinManifest } from "./split-upload";
 import type { ImportedFile } from "@/services/storage/types";
 import { checkModelFile, type ModelFileReport } from "@/model3d/check-file";
 import { loadLottieTools } from "@/lottie/lottie-tools";
@@ -132,6 +133,7 @@ export async function generateImageThumbnail({
 export const UNSUPPORTED_TYPE = "The file type is not supported";
 export const STORAGE_FULL = "Not enough browser storage for the file";
 export const CONVERSION_CANCELLED = "The conversion was cancelled";
+export const NO_SERVER = "The editor's server did not answer";
 export const FFMPEG_NEEDED = "Converting this video needs FFmpeg, which was not found. Install it, restart the editor, then import the file again.";
 
 /** The server's words for an FFmpeg that is there but cannot convert (retrieval/server: cannotStartMessage, missingEncoderMessage). */
@@ -212,7 +214,7 @@ async function readMediaFile({
 	let stillGif = false;
 	// Why the GIF stayed a still picture, from the server's answer (none when no server answered).
 	let gifReason: string | null = null;
-	let importedFrom: ImportedFile | undefined;
+	let importedFrom: ImportedFile | undefined = joinedFrom(original);
 	if (original.type === "image/gif" || (hasGenericMediaMimeType(original) && /\.gif$/i.test(original.name))) {
 		const endGifTurn = await gifTurn(signal);
 		if (!endGifTurn) return null;
@@ -489,11 +491,11 @@ async function decodesH264(): Promise<boolean> {
  * The toast's text for a conversion's progress: its stage, percent, and time left once it is known. `ahead`: the
  * videos of this page before it in line, while it waits for them; unknown when the server makes it wait.
  */
-export function conversionMessage(name: string, progress: ConvertProgress | null, ahead?: number): { title: string; description?: string } {
+export function conversionMessage(name: string, progress: ConvertProgress | null, ahead?: number, joining = false): { title: string; description?: string } {
 	const t = getBrowserTranslator();
 	if (progress?.stage === "waiting") return { title: ahead ? t("media.convertWaitingAhead", { name, count: ahead }) : t("media.convertWaiting", { name }) };
-	if (progress?.stage !== "converting" || progress.fraction === null) return { title: t("media.converting", { name }) };
-	const title = t("media.convertingPercent", { name, percent: Math.floor(progress.fraction * 100) });
+	if (progress?.stage !== "converting" || progress.fraction === null) return { title: t(joining ? "split.joining" : "media.converting", { name }) };
+	const title = t(joining ? "split.joiningPercent" : "media.convertingPercent", { name, percent: Math.floor(progress.fraction * 100) });
 	const left = progress.secondsLeft;
 	if (left === null) return { title };
 	return { title, description: timeLeftMessage(t, left) };
@@ -524,6 +526,27 @@ async function setupReason(res: Response): Promise<string> {
 	return FFMPEG_BROKEN.test(reason) ? reason : FFMPEG_NEEDED;
 }
 
+/** Whether the editor's server can convert, or cannot tell. */
+export const canConvert = async (signal: AbortSignal): Promise<boolean> => (await ffmpegProblem(signal)) === null;
+
+const withoutExtension = (name: string) => name.replace(/\.[^./\\]+$/, "") || name;
+const extensionOf = (type: string) => (type === "video/webm" ? "webm" : "mp4");
+
+/**
+ * The parts of one recording joined on the editor's server into one video named `name` (see split-upload-server),
+ * called `label` while it runs, with the same toast, progress and Cancel as a conversion, and the same reasons thrown.
+ */
+export async function joinOnServer({ name, label, files, manifest, signal }: { name: string; label: string; files: readonly File[]; manifest: JoinManifest; signal: AbortSignal }): Promise<File> {
+	const done = beginPageWork();
+	try {
+		const made = await onServer({ name: label, url: "/api/agent/video-join", body: joinBody(manifest, files), signal, joining: true });
+		if (!made) throw new Error(NO_SERVER);
+		return new File([made], `${name}.${extensionOf(made.type)}`, { type: made.type });
+	} finally {
+		done();
+	}
+}
+
 /**
  * `file` converted on the editor's server into a video this browser decodes (see video-convert-server):
  * VP9 WebM when it has transparent pixels, H.264 MP4 otherwise. Null when there is no editor server to
@@ -532,6 +555,12 @@ async function setupReason(res: Response): Promise<string> {
  * one cancelled from its toast CONVERSION_CANCELLED. The toast follows the server's progress events while it runs.
  */
 async function convertVideo({ file, signal }: { file: File; signal: AbortSignal }): Promise<File | null> {
+	const converted = await onServer({ name: file.name, url: "/api/agent/video-convert", body: file, signal });
+	return converted && new File([converted], `${withoutExtension(file.name)}.${extensionOf(converted.type)}`, { type: converted.type });
+}
+
+/** Sends `body` to be made into one video and gives it back, MP4 or WebM by its type (see convertVideo). */
+async function onServer({ name, url, body, signal, joining = false }: { name: string; url: string; body: Blob; signal: AbortSignal; joining?: boolean }): Promise<Blob | null> {
 	// Nothing is sent, and no conversion toast shown, when the server has no FFmpeg to convert with.
 	const problem = await ffmpegProblem(signal);
 	if (problem) throw new Error(problem);
@@ -544,7 +573,7 @@ async function convertVideo({ file, signal }: { file: File; signal: AbortSignal 
 	const turn = { refresh: () => {} };
 	const show = (progress: ConvertProgress | null, ahead?: number) => {
 		if (hidden || both.aborted) return;
-		const { title, description } = conversionMessage(file.name, progress, ahead);
+		const { title, description } = conversionMessage(name, progress, ahead, joining);
 		toast.loading(title, {
 			id, description,
 			action: { label: t("common.cancel"), onClick: () => cancel.abort() },
@@ -587,8 +616,8 @@ async function convertVideo({ file, signal }: { file: File; signal: AbortSignal 
 		events?.addEventListener("done", () => events?.close());
 		let res: Response;
 		try {
-			res = await fetch("/api/agent/video-convert", {
-				method: "POST", body: file, signal: both,
+			res = await fetch(url, {
+				method: "POST", body, signal: both,
 				headers: { [CONVERT_ID_HEADER]: id, ...((await decodesH264()) ? {} : { [VIDEO_TARGET_HEADER]: "vp9" }) },
 			});
 		} catch (error) {
@@ -600,16 +629,15 @@ async function convertVideo({ file, signal }: { file: File; signal: AbortSignal 
 		if (res.status === 503) throw new Error(await setupReason(res));
 		if (res.status === 404) return null;
 		if (!res.ok) {
-			const body: unknown = await res.json().catch(() => null);
+			const answer: unknown = await res.json().catch(() => null);
 			if (both.aborted) stopped(null);
-			const reason = body && typeof body === "object" && "error" in body && typeof body.error === "string" ? body.error : null;
+			const reason = answer && typeof answer === "object" && "error" in answer && typeof answer.error === "string" ? answer.error : null;
 			throw new Error(reason ?? `The video could not be converted: HTTP ${res.status}`);
 		}
 		const type = res.headers.get("Content-Type");
 		if (type !== "video/webm" && type !== "video/mp4") throw new Error("The video could not be converted: unexpected format");
-		const converted = await res.blob().catch(stopped);
-		const base = file.name.replace(/\.[^./\\]+$/, "") || file.name;
-		return new File([converted], `${base}.${type === "video/webm" ? "webm" : "mp4"}`, { type });
+		const made = await res.blob().catch(stopped);
+		return made.type === type ? made : made.slice(0, made.size, type);
 	} finally {
 		events?.close();
 		toast.dismiss(id);
