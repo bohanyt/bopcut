@@ -174,7 +174,7 @@ export function setLetters(model: PreparedModel, state: Letters3d): void {
 		group.quaternion.identity();
 		group.scale.setScalar(size);
 		group.visible = size > 0;
-		model.parts.set(name, { node: group, position: group.position.clone(), quaternion: group.quaternion.clone(), scale: group.scale.clone() });
+		model.parts.set(name, { node: group, position: group.position.clone(), quaternion: group.quaternion.clone(), scale: group.scale.clone(), visible: group.visible });
 	};
 	const words = state.words.map((word, i) => {
 		const group = (own.words[i] ??= new THREE.Group());

@@ -44,7 +44,7 @@ export type PreparedModel = {
 	/** Seconds until the longest of them ends (0 without any). */
 	animationEnd: number;
 	/** Every named node and its pose as stored, for parts moved on their own (see parts). */
-	parts: Map<string, { node: THREE.Object3D; position: THREE.Vector3; quaternion: THREE.Quaternion; scale: THREE.Vector3 }>;
+	parts: Map<string, { node: THREE.Object3D; position: THREE.Vector3; quaternion: THREE.Quaternion; scale: THREE.Vector3; visible: boolean }>;
 	/** Nodes the last pose moved as parts, put back as stored before the next one. */
 	moved: Set<string>;
 	/** Copies for the other clips that show this model in one 3D scene (see `modelCopy`). */
@@ -243,7 +243,7 @@ export function prepareModel(root: THREE.Object3D, animations: THREE.AnimationCl
 		// three.js keeps what a rigged mesh took up the first time it was drawn: moved away from there by its bones, it would be left out.
 		if (object instanceof THREE.SkinnedMesh) object.frustumCulled = false;
 		if (object !== root && object.name && !parts.has(object.name) && isNode(object)) {
-			parts.set(object.name, { node: object, position: object.position.clone(), quaternion: object.quaternion.clone(), scale: object.scale.clone() });
+			parts.set(object.name, { node: object, position: object.position.clone(), quaternion: object.quaternion.clone(), scale: object.scale.clone(), visible: object.visible });
 		}
 	});
 	const animationEnd = Math.max(0, ...animations.map((clip) => clip.duration));
@@ -299,6 +299,17 @@ export async function modelPartNames(id: string, file: MediaFile): Promise<strin
 	return [...(await loadModel(id, file)).parts.keys()];
 }
 
+/** The parts that show something, themselves or below them: a bone of a rigged model has no shape to hide. */
+export async function modelDrawnParts(id: string, file: MediaFile): Promise<Set<string>> {
+	const drawn = new Set<string>();
+	for (const [name, { node }] of (await loadModel(id, file)).parts) {
+		node.traverse((object) => {
+			if (object instanceof THREE.Mesh || object instanceof THREE.Line || object instanceof THREE.Points || object instanceof THREE.Sprite || object instanceof THREE.Light) drawn.add(name);
+		});
+	}
+	return drawn;
+}
+
 /** A model already loaded for this file (for picking parts in the preview), or undefined. */
 export function cachedModel(id: string, file: MediaFile): PreparedModel | undefined {
 	const entry = models.get(id);
@@ -333,6 +344,7 @@ function putPartsBack(model: PreparedModel): void {
 		part.node.position.copy(part.position);
 		part.node.quaternion.copy(part.quaternion);
 		part.node.scale.copy(part.scale);
+		part.node.visible = part.visible;
 	}
 	model.moved.clear();
 }
@@ -359,6 +371,7 @@ export function poseModel(model: PreparedModel, state: Model3dState, time = 0): 
 		part.node.position.add(new THREE.Vector3(...offset.position));
 		part.node.quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(...offset.rotation)));
 		part.node.scale.multiplyScalar(offset.scale);
+		if (offset.hidden) part.node.visible = false;
 		model.moved.add(name);
 	}
 	if (state.placement === "file") {

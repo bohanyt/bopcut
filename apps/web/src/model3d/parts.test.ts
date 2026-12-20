@@ -5,7 +5,9 @@ import { getElementParam } from "@/params/registry";
 import { coerceParamValue } from "@/params";
 import { movedParts, parsePartKey, partOffsets, partParamDefinition, partParamKey } from "./parts";
 import { poseModel, prepareModel } from "./render";
+import { modelParamsAt } from "./params-at-time";
 import { model3dState } from "./state";
+import { TICKS_PER_SECOND } from "@/wasm";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false }));
@@ -56,6 +58,34 @@ describe("model parts", () => {
 		expect(arm.scale.toArray()).toEqual([1, 1, 1]);
 	});
 
+	test("a hidden part is not drawn, nor anything below it, and comes back as stored; a part the file hides stays so", () => {
+		const head = new Group(), smile = new Mesh(new BoxGeometry(), new MeshBasicMaterial()), open = new Mesh(new BoxGeometry(), new MeshBasicMaterial()), spare = new Mesh(new BoxGeometry(), new MeshBasicMaterial());
+		[head.name, smile.name, open.name, spare.name] = ["Head", "mouth_smile", "mouth_open", "Spare"];
+		spare.visible = false;
+		head.add(smile, open);
+		const model = prepareModel(new Group().add(head, spare));
+		const shown = (params: Record<string, number | boolean>) => {
+			poseModel(model, model3dState(params));
+			return [head, smile, open, spare].filter((part) => part.visible).map((part) => part.name);
+		};
+		expect(shown({ "part.mouth_smile.visible": false, "part.Head.rotationY": 30 })).toEqual(["Head", "mouth_open"]);
+		expect(shown({ "part.mouth_open.visible": false, "part.mouth_smile.visible": true, "part.Spare.visible": true })).toEqual(["Head", "mouth_smile"]);
+		expect(shown({ "part.Head.visible": false })).toEqual(["mouth_smile", "mouth_open"]);
+		expect(shown({})).toEqual(["Head", "mouth_smile", "mouth_open"]);
+		// A part hidden the old way, by its size, keeps it.
+		poseModel(model, model3dState({ "part.mouth_open.scale": 0.0001 }));
+		expect([open.visible, open.scale.x]).toEqual([true, 0.0001]);
+	});
+
+	test("shown or hidden is a setting of its own: on by default, and a part that is only hidden counts as changed", () => {
+		expect(parsePartKey("part.mouth_open.visible")).toEqual({ name: "mouth_open", channel: "visible" });
+		const param = partParamDefinition("mouth_open", "visible");
+		expect([param.default, coerceParamValue({ param, value: false }), coerceParamValue({ param, value: 0 })]).toEqual([true, false, null]);
+		const params = { "part.mouth_open.visible": false, "part.mouth_smile.visible": true };
+		expect([...partOffsets(params)]).toEqual([["mouth_open", { position: [0, 0, 0], rotation: [0, 0, 0], scale: 1, hidden: true }]]);
+		expect([...movedParts({ params })]).toEqual(["mouth_open"]);
+	});
+
 	test("part params are known on image clips (models) and text (its letters in 3D), so they take keyframes; not on other clips", () => {
 		const image = { type: "image", params: {} } as unknown as TimelineElement;
 		const text = { type: "text", params: {} } as unknown as TimelineElement;
@@ -82,5 +112,28 @@ describe("model parts", () => {
 		const clip = next[0].tracks.overlay.flatMap((track) => track.elements as TimelineElement[]).find((e) => e.agentId === "chef")!;
 		expect(clip.params["part.ArmL.rotationZ"]).toBe(10);
 		expect(Object.keys(clip.animations ?? {})).toContain("part.ArmL.rotationZ");
+	});
+
+	test("an agent takes a face through its mouths with keyframes, which hold until the next one", async () => {
+		const { computeAgentDraft } = await import("@/agent/draft");
+		const scenes: TScene[] = [{
+			id: "main", name: "main", isMain: true, bookmarks: [], createdAt: new Date(0), updatedAt: new Date(0),
+			tracks: { main: { id: "t-main", name: "Main", type: "video", muted: false, hidden: false, elements: [] }, overlay: [], audio: [] } as unknown as SceneTracks,
+		} as TScene];
+		const at = (part: string, values: [number, boolean][]) => values.map(([time, value]) => ({ path: `part.${part}.visible`, time, value }));
+		const element = { agent_id: "face", name: "Face", asset: { path: "face.glb", type: "model", name: "Face" }, start: 0, duration: 3,
+			model3d: { params: { "part.hand_closed.visible": false } },
+			keyframes: [...at("mouth_a", [[0, true], [1, false]]), ...at("mouth_o", [[0, false], [1, true], [2, false]]), ...at("mouth_smile", [[0, false], [2, true]])] };
+		const { results, scenes: next } = computeAgentDraft({
+			scenes, rootSceneId: "main", ops: [{ op: "add", track: { name: "Models", type: "video" }, element } as never],
+			mediaFor: () => ({ id: "m-face", type: "model", width: 1, height: 1 }), canvas: { width: 1080, height: 1920 }, fps: { numerator: 30, denominator: 1 }, ripple: false,
+		});
+		expect(results[0]).toMatchObject({ ok: true });
+		const clip = next[0].tracks.overlay.flatMap((track) => track.elements as TimelineElement[]).find((e) => e.agentId === "face")!;
+		const hiddenAt = (seconds: number) => [...model3dState(modelParamsAt({ params: clip.params, animations: clip.animations, localTime: seconds * TICKS_PER_SECOND })).parts].filter(([, { hidden }]) => hidden).map(([name]) => name).sort();
+		expect([0, 0.9, 1, 1.9, 2, 2.9].map((seconds) => hiddenAt(seconds).filter((name) => name !== "hand_closed").join())).toEqual([
+			"mouth_o,mouth_smile", "mouth_o,mouth_smile", "mouth_a,mouth_smile", "mouth_a,mouth_smile", "mouth_a,mouth_o", "mouth_a,mouth_o",
+		]);
+		expect(hiddenAt(1)).toContain("hand_closed");
 	});
 });

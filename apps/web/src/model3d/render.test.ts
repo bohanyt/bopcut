@@ -1,7 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { AnimationClip, Box3, BoxGeometry, Euler, Group, Mesh, MeshBasicMaterial, Quaternion, QuaternionKeyframeTrack, Texture, Vector3, VectorKeyframeTrack } from "three";
+import { AnimationClip, Bone, Box3, BoxGeometry, Euler, Group, Mesh, MeshBasicMaterial, PointLight, Quaternion, QuaternionKeyframeTrack, Texture, Vector3, VectorKeyframeTrack } from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { cachedModel, fileRenderSize, frameKey, ModelGraphicsError, modelCamera, modelGraphics, modelPartNames, openModel, poseModel, prepareModel, releaseModels, renderModel3d, retryModelGraphics } from "./render";
+import { cachedModel, fileRenderSize, frameKey, ModelGraphicsError, modelCamera, modelDrawnParts, modelGraphics, modelPartNames, openModel, poseModel, prepareModel, releaseModels, renderModel3d, retryModelGraphics } from "./render";
 import { model3dState } from "./state";
 
 test("a render outside preview exposes Retry and retires cached model resources", async () => {
@@ -122,6 +122,21 @@ test("a model open outside a clip is let go when the last one that has it open c
 
 		await expect(openModel({ id: "broken", file: c })).rejects.toThrow("damaged");
 		expect(cachedModel("broken", c)).toBeUndefined();
+	} finally {
+		releaseModels();
+		parse.mockRestore();
+	}
+});
+
+test("the parts with something to hide: a shape, a lamp or what holds one, not an empty bone", async () => {
+	const body = new Group(), arm = new Mesh(new BoxGeometry(), new MeshBasicMaterial()), bone = new Bone(), hand = new Bone(), lamp = new PointLight();
+	[body.name, arm.name, bone.name, hand.name, lamp.name] = ["Body", "Arm", "Spine", "Hand", "Lamp"];
+	bone.add(hand);
+	const parse = spyOn(GLTFLoader.prototype, "parseAsync").mockResolvedValue({ scene: new Group().add(body.add(arm), bone, lamp) as Group } as GLTF);
+	const file = new File(["model"], "model.glb");
+	try {
+		expect(await modelPartNames("drawn-test", file)).toEqual(["Body", "Arm", "Spine", "Hand", "Lamp"]);
+		expect([...await modelDrawnParts("drawn-test", file)]).toEqual(["Body", "Arm", "Lamp"]);
 	} finally {
 		releaseModels();
 		parse.mockRestore();
