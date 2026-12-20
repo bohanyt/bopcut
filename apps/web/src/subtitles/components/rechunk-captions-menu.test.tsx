@@ -30,6 +30,6 @@ test("the new captions replace the old ones as one Undo step, selected, and a fa
 	expect(source).toContain('rechunk(count).catch(() => toast.error(t("captions.rechunkFailed")));');
 	// Done by a person: an agent caption marks the change as the human's, and transition parts follow.
 	expect(source).toContain("human: !editor.command.isAgent,");
-	expect(source).toContain("const after = followClipLinks({ before, after: {");
+	expect(source).toContain("const { tracks: after, ...result } = rechunkTrack({");
 	expect(source).toContain("WORDS_PER_CAPTION_CHOICES.map((count) => (");
 });

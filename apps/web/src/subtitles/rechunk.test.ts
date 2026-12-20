@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Canvas, GlobalFonts } from "@napi-rs/canvas";
 import { getTextMeasurementContext } from "@/text/measure-element";
-import type { TextElement, TimelineElement } from "@/timeline";
+import type { SceneTracks, TextElement, TimelineElement } from "@/timeline";
 import { mediaTime, TICKS_PER_SECOND } from "@/wasm";
 import { upsertPathKeyframe } from "@/animation";
 import { NUMBER_CHANNEL_LAYOUT } from "@/params";
 import { buildSubtitleTextElement } from "./build-subtitle-text-element";
-import { canRechunkCaption, rechunkCaptions } from "./rechunk";
+import { canRechunkCaption, rechunkCaptions, rechunkTrack } from "./rechunk";
 import { subtitleEdges } from "./replace-placement";
 import type { SubtitleStyleOverrides } from "./types";
 
@@ -80,7 +80,7 @@ describe("words per caption on captions already made (#1453)", () => {
 		expect(shown[0].caption!.words).toEqual([{ text: "seven", start: 0, end: 0.2 }, { text: "eight", start: 0.2, end: 0.4 }]);
 		// Trimmed to show none of its words: it stays, counted.
 		const hidden = { ...caption("h", "ten eleven", 30), trimStart: 0.85 * TICKS_PER_SECOND, duration: 0.1 * TICKS_PER_SECOND } as TextElement;
-		expect(rechunk([hidden], 3)).toEqual({ removed: [], added: [], kept: 1 });
+		expect(rechunk([hidden], 3)).toEqual({ removed: [], added: [], kept: 1, guessed: 0 });
 	});
 
 	test("old data with two words in one stored word is split into tokens (#1453)", () => {
@@ -92,10 +92,18 @@ describe("words per caption on captions already made (#1453)", () => {
 		expect(added[0].caption!.words).toEqual([{ text: "hello", start: 0, end: 0.2 }, { text: "world", start: 0.2, end: 0.4 }]);
 	});
 
-	test("guessed word times, keyframes, another clip between or another voice keep captions apart", () => {
-		const guessed = caption("g", "alpha beta gamma", 1.2);
-		guessed.caption = { ...guessed.caption!, approximate: true };
-		expect(canRechunkCaption(guessed)).toBe(false);
+	test("a whole line with guessed word times is made into short captions that say so", () => {
+		const line = caption("line", "one two three. four five", 2, { extra: { agentId: "line", captionOf: "voice" } });
+		line.caption = { ...line.caption!, approximate: true };
+		expect(canRechunkCaption(line)).toBe(true);
+		const { added, guessed, kept } = rechunk([line, caption("real", "six seven", 4, { extra: { captionOf: "voice" } })], 2);
+		expect(summary(added)).toEqual([["one two", 2, 0.8], ["three.", 2.8, 0.4], ["four five", 3.2, 0.8], ["six seven", 4, 0.8]]);
+		expect([guessed, kept]).toEqual([3, 0]);
+		expect(added.map(({ caption: own }) => own!.approximate)).toEqual([true, true, true, false]);
+		expect(added[0].caption!.words[1]).toEqual({ text: "two", start: 0.4, end: 0.8, approximate: true });
+	});
+
+	test("keyframes, another clip between or another voice keep captions apart", () => {
 		const animated = {
 			...caption("k", "delta epsilon", 2.4),
 			animations: upsertPathKeyframe({ animations: undefined, propertyPath: "opacity", time: mediaTime({ ticks: 0 }), value: 1, channelLayout: NUMBER_CHANNEL_LAYOUT, coerceValue: ({ value }) => value }),
@@ -106,11 +114,11 @@ describe("words per caption on captions already made (#1453)", () => {
 		const before = caption("b", "four five", 4.8);
 		const after = caption("c", "six seven", 7);
 		const otherVoice = caption("v", "eight nine", 7.8, { extra: { captionOf: "voice-2" } });
-		const captions = [a, guessed, animated, before, after, otherVoice];
+		const captions = [a, animated, before, after, otherVoice];
 		const result = rechunk(captions, 6, [...captions, sticker]);
-		expect(result.kept).toBe(2);
+		expect(result.kept).toBe(1);
 		expect(result.removed).toEqual(["a", "b", "c", "v"]);
-		// No caption takes words across the guessed one, the sticker or a caption of another voice.
+		// No caption takes words across the animated one, the sticker or a caption of another voice.
 		expect(summary(result.added)).toEqual([["one two three", 0, 1.2], ["four five", 4.8, 0.8], ["six seven", 7, 0.8], ["eight nine", 7.8, 0.8]]);
 	});
 
@@ -143,6 +151,18 @@ describe("words per caption on captions already made (#1453)", () => {
 		expect([added[1].agentId, added[1].humanFields, added[1].transitionFrom]).toEqual([undefined, undefined, undefined]);
 		// Made by the agent: no marks added.
 		expect(rechunk([a], 2).added[0].humanFields).toEqual(["params.color"]);
+	});
+
+	test("on a timeline, the new captions are in order on their track, and a transition part of a caption that is gone goes too", () => {
+		const part = (id: string, transitionOf: string, at: number) => ({ id, type: "graphic", definitionId: "rectangle", name: id, transitionOf, startTime: at * TICKS_PER_SECOND, duration: 0.2 * TICKS_PER_SECOND, trimStart: 0, trimEnd: 0, params: {} }) as unknown as TimelineElement;
+		const title = { ...caption("title", "ten", 9), caption: undefined } as TextElement;
+		const tracks = {
+			overlay: [{ id: "parts", name: "Parts", type: "graphic", hidden: false, elements: [part("in-a", "a", 0), part("in-b", "b", 0.8)] }, { id: "text", name: "Text", type: "text", hidden: false, elements: [title, caption("a", "one two", 0), caption("b", "three four", 0.8)] }],
+			main: { id: "main", name: "Main", type: "video", muted: false, hidden: false, elements: [] }, audio: [],
+		} as unknown as SceneTracks;
+		const { tracks: after, removed } = rechunkTrack({ tracks, trackId: "text", captions: tracks.overlay[1].elements.slice(1) as TextElement[], wordsPerCue: 4, canvasHeight: CANVAS.height, ctx: getTextMeasurementContext() });
+		expect(removed).toEqual(["a", "b"]);
+		expect(after.overlay.map(({ elements }) => elements.map(({ id }) => id))).toEqual([["in-a"], ["a", "title"]]);
 	});
 
 	test("a caption that shows more or fewer lines keeps its caption's bottom edge", () => {

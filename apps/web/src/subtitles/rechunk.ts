@@ -3,30 +3,34 @@
 import { isPathAnimated } from "@/animation/rule-edits";
 import type { SourceWord } from "@/media/words";
 import { captionTokens, fittedCaption } from "@/text/caption";
-import type { TextElement, TimelineElement } from "@/timeline";
+import type { SceneTracks, TextElement, TimelineElement } from "@/timeline";
+import { followClipLinks } from "@/timeline/caption-link";
 import { changedHumanFields, withHumanFields } from "@/timeline/human-fields";
 import { wordsToCues } from "@/transcription/service-captions";
 import { generateUUID } from "@/utils/id";
 import { mediaTimeFromSeconds, TICKS_PER_SECOND } from "@/wasm";
 import { subtitleEdges } from "./replace-placement";
 
-/** Whether a caption can be made again from its words: its word times are real (not even guesses) and it has no keyframes. */
+/** Whether a caption can be made again from its words: it has some, and no keyframes. */
 export function canRechunkCaption(element: TimelineElement): element is TextElement {
-	return element.type === "text" && !!element.caption?.words.length && !element.caption.approximate
+	return element.type === "text" && !!element.caption?.words.length
 		&& !Object.keys(element.animations ?? {}).some((propertyPath) => isPathAnimated({ animations: element.animations, propertyPath }));
 }
 
-type Word = SourceWord & { highlight?: boolean; from: TextElement };
+type Word = SourceWord & { highlight?: boolean; approximate?: boolean; from: TextElement };
 
 /**
  * The words a caption shows, in timeline seconds, one per token (old data may hold two words in one):
- * a trim hides the words outside it, and a word it cuts keeps its shown part.
+ * a trim hides the words outside it, and a word it cuts keeps its shown part. A guessed time stays marked as one.
  */
 function shownWords(caption: TextElement): Word[] {
 	const origin = (caption.startTime - caption.trimStart) / TICKS_PER_SECOND;
 	const from = caption.trimStart / TICKS_PER_SECOND;
 	const to = (caption.trimStart + caption.duration) / TICKS_PER_SECOND;
-	return caption.caption!.words
+	const { words, approximate } = caption.caption!;
+	// Old data says it of the caption only.
+	const all = approximate && !words.some((word) => word.approximate);
+	return words
 		.filter((word) => word.end > from && word.start < to)
 		.flatMap((word) => {
 			const start = Math.max(word.start, from);
@@ -34,7 +38,7 @@ function shownWords(caption: TextElement): Word[] {
 			const step = (Math.min(word.end, to) - start) / Math.max(1, tokens.length);
 			return tokens.map((text, index) => ({
 				text, start: origin + start + step * index, end: origin + start + step * (index + 1),
-				...(word.highlight ? { highlight: true } : {}), from: caption,
+				...(word.highlight ? { highlight: true } : {}), ...(all || word.approximate ? { approximate: true } : {}), from: caption,
 			}));
 		});
 }
@@ -44,21 +48,22 @@ function shownWords(caption: TextElement): Word[] {
  * after a pause or the end of a sentence), from the times their words keep. `captions` are the ones to
  * change; `track` is every clip of their track. Captions next to each other on the track, linked to
  * the same voice clip, are made again together; another clip between them, a caption left out, or
- * another voice keeps them apart. A caption with guessed word times or keyframes stays as it was
- * (`kept`). Each new caption takes everything else (style, placement, animation, voice link) from the
+ * another voice keeps them apart. A caption with keyframes stays as it was (`kept`); `guessed` are the new
+ * ones with a word whose time is a guess. Each new caption takes everything else (style, placement, animation, voice link) from the
  * caption its first word was in, and keeps that caption's bottom edge (top edge, for one in the upper
  * half of the frame) when it shows more or fewer lines. The first new caption a caption gives its look
  * to keeps that caption's id (and agent id, transition links and human-edit marks); the others are new
- * clips without them. With `human`, a kept agent caption marks its new timing and words as the human's.
+ * clips without them, with the agent id `nameOf` gives a piece of that caption. With `human`, a kept agent caption marks its new timing and words as the human's.
  */
-export function rechunkCaptions({ captions, track, wordsPerCue, canvasHeight, ctx, human = false }: {
+export function rechunkCaptions({ captions, track, wordsPerCue, canvasHeight, ctx, human = false, nameOf }: {
 	captions: readonly TextElement[];
 	track: readonly TimelineElement[];
 	wordsPerCue: number;
 	canvasHeight: number;
 	ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 	human?: boolean;
-}): { removed: string[]; added: TextElement[]; kept: number } {
+	nameOf?: (caption: TextElement) => string | undefined;
+}): { removed: string[]; added: TextElement[]; kept: number; guessed: number } {
 	const chosen = new Set(captions.map(({ id }) => id));
 	const removed: string[] = [];
 	const added: TextElement[] = [];
@@ -114,7 +119,7 @@ export function rechunkCaptions({ captions, track, wordsPerCue, canvasHeight, ct
 			const lead = cue.startTime - start;
 			const timed = cue.words!.map((word, at) => ({
 				text: word.text, start: round(word.start + lead), end: Math.min(round(word.end + lead), duration),
-				...(mine[at].highlight ? { highlight: true } : {}),
+				...(mine[at].highlight ? { highlight: true } : {}), ...(mine[at].approximate ? { approximate: true } : {}),
 			}));
 			const reuse = !made.some(({ id }) => id === base.id);
 			let element: TextElement = {
@@ -133,6 +138,8 @@ export function rechunkCaptions({ captions, track, wordsPerCue, canvasHeight, ct
 				delete element.humanFields;
 				delete element.transitionOf;
 				delete element.transitionFrom;
+				const name = nameOf?.(base);
+				if (name) element.agentId = name;
 			} else if (human && base.agentId) {
 				const timing = changedHumanFields(base, element).filter((field) => field === "start" || field === "duration" || field === "trimStart" || field === "caption");
 				element = withHumanFields(element, [...(base.humanFields ?? []), ...timing]);
@@ -146,7 +153,20 @@ export function rechunkCaptions({ captions, track, wordsPerCue, canvasHeight, ct
 		removed.push(...group.map(({ id }) => id));
 		added.push(...made);
 	}
-	return { removed, added, kept };
+	return { removed, added, kept, guessed: added.filter(({ caption }) => caption?.approximate).length };
+}
+
+/** `rechunkCaptions` on a track of a timeline: the timeline after it, where what is linked to a caption follows it. */
+export function rechunkTrack({ tracks, trackId, ...options }: { tracks: SceneTracks; trackId: string } & Omit<Parameters<typeof rechunkCaptions>[0], "track">): ReturnType<typeof rechunkCaptions> & { tracks: SceneTracks } {
+	const own = [...tracks.overlay, tracks.main].find(({ id }) => id === trackId);
+	const result = rechunkCaptions({ ...options, track: own?.elements ?? [] });
+	const removed = new Set(result.removed);
+	const withChunks = <T extends { id: string; elements: TimelineElement[] }>(lane: T): T =>
+		lane.id !== trackId ? lane : {
+			...lane,
+			elements: [...lane.elements.filter(({ id }) => !removed.has(id)), ...result.added].sort((a, b) => a.startTime - b.startTime),
+		};
+	return { ...result, tracks: followClipLinks({ before: tracks, after: { ...tracks, main: withChunks(tracks.main), overlay: tracks.overlay.map(withChunks) } }) };
 }
 
 /** `element` moved up or down so its text keeps `base`'s edge: the bottom in the lower half of the frame, the top in the upper half, else the middle. */
