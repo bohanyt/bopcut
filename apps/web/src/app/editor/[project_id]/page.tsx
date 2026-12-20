@@ -37,6 +37,7 @@ import { PreviewWithScript } from "@/recording/script-panel";
 import { PHONE_SCRIPT_SHARE } from "@/recording/script-place";
 import { useScriptPanel } from "@/recording/script-store";
 import { cn } from "@/utils/ui";
+import { RemoveAreaHost } from "@/editing/components/remove-area-dialog";
 import { SplitLayoutHost } from "@/reframe/components/split-layout-dialog";
 import { PhoneAngles } from "@/multicam/components/angles-panel";
 import { NotLinedUpHost } from "@/multicam/components/not-lined-up-dialog";
@@ -73,6 +74,7 @@ export default function Editor() {
 					<EditingElsewhereDialog />
 					<ChangelogNotification />
 					<SplitLayoutHost />
+					<RemoveAreaHost />
 					<TightenPausesHost />
 					<SaveTemplateHost />
 					<ShotSplitHost />
