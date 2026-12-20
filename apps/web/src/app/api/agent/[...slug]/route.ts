@@ -18,7 +18,7 @@ import { MUSIC_LIBRARY, handleMusic } from "@/sounds/music-server";
 import { handleDuck } from "@/sounds/duck-server";
 import { MAX_SELECTION_BYTES, parseSelectionPayload } from "@/agent/selection-payload";
 import { consumeAppliedDraft, noteAppliedDraft, recordDraftResult } from "@/agent/draft-store";
-import { type HandOver, handleEditing, handleWake, isPersonsTabOpen } from "@/agent/wake-server";
+import { type HandOver, handleEditing, handlePreviewUse, handleWake, isPersonsTabOpen } from "@/agent/wake-server";
 import { HAND_OVER_WAIT_MS, handOverToTab } from "@/agent/hidden-editor";
 import { isForeignOrigin, refusedResponse } from "@/agent/origin";
 import { atomicWrite, streamMediaFile } from "@/services/storage/server/files";
@@ -222,6 +222,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 	// Frames for frames-request.json: each picture, then the answer (agent/frames-server.ts).
 	if (slug[0] === "frame") return handleFrameUpload(req, WORKSPACE);
 	if (slug[0] === "frames-result") return handleFramesResult(req, WORKSPACE);
+	if (slug[0] === "preview-use" && slug.length === 1) return handlePreviewUse(req);
 	// Agent exports (see AGENT.md): progress and errors, and the video with its final answer.
 	if (slug[0] === "export-result") return handleExportResult(req, WORKSPACE);
 	if (slug[0] === "export-file") return handleExportFile(req, WORKSPACE);

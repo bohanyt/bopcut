@@ -68,13 +68,19 @@ let unposted: {
 	signal?: AbortSignal; release?: () => void; attempts: number;
 } | null = null;
 
+/** Someone uses the preview meanwhile (told with each progress): an export in the hidden browser makes room for it. */
+let previewInUse = false;
+
 /** Posts progress or an error; says whether it was written, or the request was answered or taken by another tab. */
 async function sendExportResult(body: Record<string, unknown>, send: RenderFetch, scoped = false): Promise<"ok" | "answered" | "claimed" | "failed"> {
 	try {
 		const response = await send("/api/agent/export-result", {
 			method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(REQUEST_WAIT_MS),
 		});
-		if (response.ok) return "ok";
+		if (response.ok) {
+			previewInUse = body.status === "exporting" && ((await response.json().catch(() => ({}))) as { previewInUse?: boolean }).previewInUse === true;
+			return "ok";
+		}
 		if (scoped && response.status === 404) return "claimed";
 		if (response.status !== 409) return "failed";
 		const reply = (await response.json().catch(() => ({}))) as { answered?: boolean };
@@ -278,6 +284,7 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 				options: { format: request.format, quality: request.quality, fps, includeAudio: request.includeAudio, allowMissing: request.allowMissing, sceneId: root.id, size: request.size, bitrate: request.bitrate, loudness: request.loudness, ...(request.gif && { gif: request.gif }) },
 				onProgress: ({ progress: value, frame }) => progress(value, frame),
 				onStage: reportStage && ((stage) => reportStage(exportStageText(stage))),
+				makeRoom: editor.renderOnly ? () => previewInUse : undefined,
 				signal,
 			});
 		} catch (error) {

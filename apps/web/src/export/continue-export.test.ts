@@ -74,10 +74,10 @@ beforeEach(() => {
 });
 afterEach(() => { codec = null; });
 
-async function run({ signal, black }: { signal?: AbortSignal; black?: () => boolean } = {}) {
+async function run({ signal, black, makeRoom }: { signal?: AbortSignal; black?: () => boolean; makeRoom?: () => boolean } = {}) {
 	const kept = await KeptFrames.open({ key: "k", fps: FPS, storage: fakes.storage, locks: fakes.locks });
 	const exporter = new SceneExporter({
-		width: 16, height: 16, fps: { numerator: FPS, denominator: 1 }, format: "webm", quality: "high", kept: kept!,
+		width: 16, height: 16, fps: { numerator: FPS, denominator: 1 }, format: "webm", quality: "high", kept: kept!, makeRoom,
 		...(black && { pictureCheck: { pictureAt: () => true, sample: () => new Uint8ClampedArray(16).fill(black() ? 0 : 200) } }),
 	});
 	const continuing: [number, number][] = [];
@@ -124,6 +124,23 @@ describe("an export that stopped", () => {
 		// The video is whole: nothing is kept any more, nor held.
 		expect(fakes.files.size).toBe(0);
 		expect(fakes.held.size).toBe(0);
+	});
+
+	test("pauses after a frame, for as long as it took, only while it is asked to make room", async () => {
+		const at: number[] = [];
+		render.mockImplementation(async () => {
+			at.push(performance.now());
+			await Bun.sleep(15);
+		});
+		const controller = new AbortController();
+		let frame = 0;
+		await run({ signal: controller.signal, makeRoom: () => {
+			if (++frame === 12) controller.abort();
+			return frame > 6;
+		} });
+		const took = (from: number, to: number) => (at[to] - at[from]) / (to - from);
+		expect(frame).toBe(12);
+		expect(took(6, 11)).toBeGreaterThan(took(0, 6) * 1.5);
 	});
 
 	test("can stop again and again", async () => {

@@ -16,6 +16,7 @@ import { useProjectSync } from "@/sync/use-project-sync";
 import { useProjectLayout } from "@/editor/project-layout";
 import { MissingProject } from "@/project/components/missing-project";
 import { ProjectNotFoundError } from "@/project/not-found";
+import { watchHiddenExport } from "@/agent/preview-use";
 import { onTabStreamMessage, readProjectStreamEvent } from "@/agent/tab-stream";
 import { startBlenderSaves } from "@/editing/open-in-blender";
 import { useRouter } from "next/navigation";
@@ -78,6 +79,8 @@ export function EditorProvider({ projectId, children }: EditorProviderProps) {
 			}),
 		[projectId],
 	);
+
+	useEffect(() => watchHiddenExport(), []);
 
 	// A model saved in Blender (Open in Blender on a 3D clip) comes on the same stream.
 	useEffect(() => startBlenderSaves({ editor: EditorCore.getInstance(), projectId }), [projectId]);

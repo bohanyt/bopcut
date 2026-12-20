@@ -13,7 +13,7 @@ import { isForeignOrigin } from "./origin";
 import { profileDirectory, recordOutput, recoverRenderJobs, removeRenderJob, renderJobDir, rollbackOutput } from "./render-output";
 import { enterForeground } from "@/services/jobs/job-gate";
 import { trimAgentOutputsLater } from "./output-budget";
-import { hasWakeStream, isTabOpening, wakeTabs } from "./wake-server";
+import { hasWakeStream, hiddenExport, isTabOpening, previewInUse, wakeTabs } from "./wake-server";
 import { frameExtension, MAX_FRAME_UPLOAD_BYTES } from "./frames-server";
 import { TOO_LARGE, tooLargeResponse } from "./request-body";
 
@@ -290,6 +290,7 @@ async function beginRender(req: Request, workspace: string, resolveProject: () =
 				active = undefined;
 				release();
 				leaveForeground?.();
+				if (kind === "export") hiddenExport(false);
 				try { stream.close(); } catch { /* Client disconnected. */ }
 			});
 			return cleanup;
@@ -300,6 +301,7 @@ async function beginRender(req: Request, workspace: string, resolveProject: () =
 			try {
 				const profile = await profileDirectory(workspace, profileRoot);
 				job.send({ launch: new URL(`/agent/render/${job.launchKey}`, req.url).href, profile });
+				if (kind === "export") hiddenExport(true);
 			} catch {
 				job.send({ result: { rev, projectId, error: "Could not prepare a writable browser profile. Open the editor once and retry." } });
 				close();
@@ -520,7 +522,7 @@ async function publish(job: Job, req: Request, url: URL, workspace: string, sign
 			} else if (result.status === "error") {
 				await finish({ ...result, updatedAt: new Date().toISOString() });
 			}
-			return json({ ok: true });
+			return json({ ok: true, ...(job.owner === "hidden" && previewInUse() && { previewInUse: true }) });
 		}
 		if (job.kind === "export" && action === "export-file" && url.searchParams.get("rev") === job.rev && url.searchParams.get("projectId") === job.projectId) {
 			job.finishing = true;
