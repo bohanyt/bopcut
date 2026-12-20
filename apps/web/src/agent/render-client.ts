@@ -1,11 +1,13 @@
 import { launchBrowser, type BrowserExit, type RunningBrowser } from "./hidden-browser";
 import { renderGpuWorkaround } from "./render-gpu";
-import { renderTimeoutMessage, waitingForRender } from "./render-timeout";
+import { isDrawing, renderTimeoutMessage, waitingForRender } from "./render-timeout";
 
 /** Reads a render answer of /api/agent/cli/render (stages, a hidden browser launch, the result), for the CLI and the MCP server. */
 
 /** A browser that ends this fast on its own did not run the page: something took its launch over. */
 const QUICK_EXIT_MS = 5000;
+/** How long after its browser went down the server may ask for another one, to go on with the export. */
+const START_AGAIN_MS = 5000;
 
 export function hiddenBrowserExitMessage(exit: BrowserExit | void): string {
 	if (exit?.error) return `The hidden browser could not start (${exit.error}). Set BOPENCUT_BROWSER to an installed Chrome or Edge, or open the project in the editor and retry.`;
@@ -18,16 +20,19 @@ export function hiddenBrowserExitMessage(exit: BrowserExit | void): string {
 	return `The hidden browser exited${how}. Open the project in the editor and retry. ${renderGpuWorkaround}`;
 }
 
-export async function runRender(response: Response, { timeoutMs, signal: interrupt, launch = launchBrowser, progress = console.error }: {
+export async function runRender(response: Response, { timeoutMs, signal: interrupt, launch = launchBrowser, progress = console.error, startAgainMs = START_AGAIN_MS }: {
 	timeoutMs: number;
 	signal: AbortSignal;
 	launch?: typeof launchBrowser;
 	progress?: (stage: string) => void;
+	startAgainMs?: number;
 }): Promise<Record<string, unknown>> {
 	let stage: string | undefined;
 	let browser: RunningBrowser | undefined;
 	let exited = false;
 	let exit: BrowserExit | void = undefined;
+	let gone: ReturnType<typeof setTimeout> | undefined;
+	let drawing = false;
 	const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
 	const stall = new AbortController();
 	const signal = AbortSignal.any([interrupt, stall.signal]);
@@ -57,12 +62,20 @@ export async function runRender(response: Response, { timeoutMs, signal: interru
 				const nextStage: unknown = event.stage;
 				if (typeof nextStage === "string" && nextStage && nextStage !== stage) {
 					stage = nextStage;
+					drawing ||= isDrawing(stage);
 					resetDeadline();
 					progress(stage);
 				}
-				if (event.launch && !browser) {
-					browser = launch(event.launch, event.profile);
-					void browser.exited.then((outcome) => { exit = outcome; exited = true; abort(); });
+				if (event.launch) {
+					// The browser before it went down; nothing of it may still hold the profile.
+					await browser?.stop();
+					clearTimeout(gone);
+					const started = launch(event.launch, event.profile);
+					browser = started;
+					void started.exited.then((outcome) => {
+						if (browser !== started) return;
+						gone = setTimeout(() => { exit = outcome; exited = true; abort(); }, drawing ? startAgainMs : 0);
+					});
 				}
 				if (event.result) return event.result;
 			}
@@ -72,8 +85,12 @@ export async function runRender(response: Response, { timeoutMs, signal: interru
 		throw error;
 	} finally {
 		clearTimeout(deadline);
+		clearTimeout(gone);
 		signal.removeEventListener("abort", abort);
-		await Promise.all([reader.cancel().catch(() => {}), browser?.stop()]);
+		const last = browser;
+		// Ended from here on: its exit is no reason to wait for another one.
+		browser = undefined;
+		await Promise.all([reader.cancel().catch(() => {}), last?.stop()]);
 	}
 }
 
