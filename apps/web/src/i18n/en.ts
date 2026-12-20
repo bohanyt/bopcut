@@ -2503,6 +2503,7 @@ export const en = {
 	"timeline.revealMedia": "Reveal media",
 	"timeline.rightResizeHandle": "Right resize handle",
 	"timeline.ripple": "Ripple editing",
+	"timeline.rippleMain": "Close gaps on Main automatically",
 	"timeline.ruler": "Timeline ruler",
 	"timeline.askAgentCheck": "Ask the agent to check",
 	"timeline.markInHere": "Mark In here",

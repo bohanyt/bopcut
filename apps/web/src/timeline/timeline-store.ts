@@ -9,8 +9,12 @@ import { persist } from "zustand/middleware";
 interface TimelineStore {
 	snappingEnabled: boolean;
 	toggleSnapping: () => void;
+	/** Edits close the gap they leave on any track. */
 	rippleEditingEnabled: boolean;
 	toggleRippleEditing: () => void;
+	/** They do on Main, in the projects made with that on (see ripple-mode). */
+	mainRippleEnabled: boolean;
+	toggleMainRipple: () => void;
 	expandedElementIds: Set<string>;
 	toggleElementExpanded: (elementId: string) => void;
 	/** Shows or hides the keyframe lanes of these clips. */
@@ -32,6 +36,12 @@ export const useTimelineStore = create<TimelineStore>()(
 				set((state) => ({
 					rippleEditingEnabled: !state.rippleEditingEnabled,
 				}));
+			},
+
+			mainRippleEnabled: true,
+
+			toggleMainRipple: () => {
+				set((state) => ({ mainRippleEnabled: !state.mainRippleEnabled }));
 			},
 
 			expandedElementIds: new Set<string>(),
@@ -64,6 +74,7 @@ export const useTimelineStore = create<TimelineStore>()(
 			partialize: (state) => ({
 				snappingEnabled: state.snappingEnabled,
 				rippleEditingEnabled: state.rippleEditingEnabled,
+				mainRippleEnabled: state.mainRippleEnabled,
 			}),
 		},
 	),

@@ -21,6 +21,8 @@ import { generateUUID } from "@/utils/id";
 import { UpdateProjectSettingsCommand } from "@/commands/project";
 import { previewCanvasSize } from "@/canvas/sizes";
 import { buildNewProject } from "@/project/create";
+import { pageEditorStyle, ripplesMainByDefault } from "@/editor/editor-style";
+import { useTimelineStore } from "@/timeline/timeline-store";
 import { getProjectDurationFromScenes } from "@/timeline/scenes";
 import { buildScene } from "@/services/renderer/scene-builder";
 import { CanvasRenderer } from "@/services/renderer/canvas-renderer";
@@ -139,7 +141,9 @@ export class ProjectManager {
 	async createNewProject({ name, mode, autoNamed }: { name: string; mode?: ProjectMode; autoNamed?: boolean }): Promise<string> {
 		const take = this.editor.voiceOver.finishForNavigation();
 		if (take) await take;
-		const newProject = buildNewProject({ name, mode, autoNamed });
+		// Someone who turned ripple editing on for every track keeps that.
+		const ripplesMain = mode === "editing" && ripplesMainByDefault(pageEditorStyle()) && !useTimelineStore.getState().rippleEditingEnabled;
+		const newProject = buildNewProject({ name, mode, autoNamed, ripplesMain });
 
 		this.advanceSession();
 		this.supersedeLoads();

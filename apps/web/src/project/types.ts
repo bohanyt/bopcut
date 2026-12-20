@@ -47,6 +47,8 @@ export interface TProjectSettings {
 	 * it instead of sizing the canvas to itself (commands/timeline/element/insert-element.ts).
 	 */
 	canvasSizeChosen?: boolean;
+	/** Made with the gaps that edits leave on Main closed by themselves; the toolbar's ripple button turns that off and on (timeline/ripple-mode.ts). */
+	ripplesMain?: boolean;
 	background: TBackground;
 	/** Motion blur of the clips that have it on: how long the shutter is open, in degrees of the frame (rendering/motion-blur.ts); 180 when unset. */
 	shutterAngle?: number;

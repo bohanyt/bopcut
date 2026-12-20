@@ -24,6 +24,10 @@ export function resolveEditorStyle(cookie: string | undefined): EditorStyle {
 	return isEditorStyle(cookie) ? cookie : "bopcut";
 }
 
+/** The style of this page, for code outside React (the page keeps it on its root element). */
+export const pageEditorStyle = (): EditorStyle =>
+	resolveEditorStyle(typeof document !== "undefined" ? document.documentElement?.dataset?.editorStyle : undefined);
+
 /** The styles whose properties panel is one list, as Premiere Pro's and After Effects' Effect Controls are. */
 const PROPERTIES_AS_LIST: readonly EditorStyle[] = ["bopcut", "premiere", "after-effects"];
 
@@ -38,6 +42,14 @@ const PLAY_TRANSITION_ON_PICK: readonly EditorStyle[] = ["bopcut", "capcut", "fi
 /** Whether a transition plays once it is picked; Premiere Pro and After Effects leave that to the person. */
 export function playsTransitionOnPick(style: EditorStyle): boolean {
 	return PLAY_TRANSITION_ON_PICK.includes(style);
+}
+
+/** The styles whose app closes the gaps on its main track by itself, as bopcut does; Premiere Pro and After Effects leave them. */
+const RIPPLES_MAIN: readonly EditorStyle[] = ["bopcut", "filmora", "capcut"];
+
+/** Whether a new Editing project closes the gaps that edits leave on Main (#1722). */
+export function ripplesMainByDefault(style: EditorStyle): boolean {
+	return RIPPLES_MAIN.includes(style);
 }
 
 /** The styles in which a mouse trims any clip at its edge, as Premiere Pro, After Effects and Filmora do. */

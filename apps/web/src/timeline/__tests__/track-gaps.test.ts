@@ -200,3 +200,63 @@ describe("Close gap in the editor", () => {
 		expect((info.mock.calls.at(-1)?.[1] as { action?: unknown }).action).toBeUndefined();
 	});
 });
+
+describe("ripple on Main (#1722)", () => {
+	const rippling = (tracks: SceneTracks) => {
+		const editor = editorWith(tracks);
+		editor.command.rippleScope = "main";
+		return editor;
+	};
+	const now = (editor: ReturnType<typeof editorWith>) => starts(editor.scenes.getActiveScene().tracks);
+	const abc = () => [video("a", 0, 2), video("b", 2, 2), video("c", 4, 1)];
+	const remove = (editor: ReturnType<typeof editorWith>, trackId: string, elementId: string) => editor.timeline.deleteElements({ elements: [{ trackId, elementId }] });
+
+	test("deleting a clip there closes the gap in the same step; its captions and taken-out audio come along", () => {
+		const info = toasts(), [a, b, c] = abc();
+		const caption: TextElement = { ...text("cap", 4, 1), captionOf: "c", caption: { words: [{ text: "hi", start: 0.2, end: 0.6 }], approximate: false } };
+		const editor = rippling(tracksWith({ main: [a, b, c], overlay: [caption], sound: [separated(c, "c-sound")] }));
+		remove(editor, "t-main", "b");
+		expect(now(editor)).toEqual({ "t-main": [["a", 0], ["c", 2]], "t-over": [["cap", 2]], "t-sound": [["c-sound", 2]] });
+		expect(info).not.toHaveBeenCalled();
+		editor.command.undo();
+		expect(mainOf(editor)).toEqual([["a", 0], ["b", 2], ["c", 4]]);
+		editor.command.redo();
+		expect(now(editor)).toEqual({ "t-main": [["a", 0], ["c", 2]], "t-over": [["cap", 2]], "t-sound": [["c-sound", 2]] });
+	});
+
+	test("other tracks keep their gaps, and clips there that a moved clip leaves behind are counted", () => {
+		const info = toasts();
+		const editor = rippling(tracksWith({ main: abc(), overlay: [text("x", 0, 1), text("y", 1, 1), text("z", 4, 1)] }));
+		remove(editor, "t-over", "x");
+		expect(now(editor)["t-over"]).toEqual([["y", 1], ["z", 4]]);
+		expect(info).not.toHaveBeenCalled();
+		remove(editor, "t-main", "b");
+		expect(now(editor)).toMatchObject({ "t-main": [["a", 0], ["c", 2]], "t-over": [["y", 1], ["z", 4]] });
+		expect(info.mock.calls).toEqual([["Gap closed. 1 clip(s) on other tracks stayed where they were.", { id: "close-gap" }]]);
+	});
+
+	test("trimming either edge closes the gap, also while it is dragged; a rolled cut has none", () => {
+		const editor = rippling(tracksWith({ main: abc() }));
+		const trim = (elementId: string, patch: object) => ({ updates: [{ trackId: "t-main", elementId, patch }] });
+		const start = trim("b", { startTime: t(3), duration: t(1), trimStart: t(1) });
+		editor.timeline.previewElementUpdates(start);
+		expect(starts(editor.timeline.getPreviewTracks()!)["t-main"]).toEqual([["a", 0], ["b", 2], ["c", 3]]);
+		editor.timeline.discardPreview();
+		editor.timeline.updateElements(start);
+		expect(mainOf(editor)).toEqual([["a", 0], ["b", 2], ["c", 3]]);
+		editor.timeline.updateElements(trim("a", { duration: t(1) }));
+		expect(mainOf(editor)).toEqual([["a", 0], ["b", 1], ["c", 2]]);
+		// The cut between b and c, half a second later.
+		editor.timeline.updateElements({ updates: [...trim("b", { duration: t(1.5) }).updates, ...trim("c", { startTime: t(2.5), duration: t(0.5) }).updates] });
+		expect(mainOf(editor)).toEqual([["a", 0], ["b", 1], ["c", 2.5]]);
+	});
+
+	test("what an agent does there leaves gaps, as on the server", () => {
+		const editor = rippling(tracksWith({ main: abc() }));
+		editor.command.asAgent(() => remove(editor, "t-main", "b"));
+		expect(mainOf(editor)).toEqual([["a", 0], ["c", 4]]);
+		editor.command.rippleScope = "all";
+		editor.command.asAgent(() => remove(editor, "t-main", "a"));
+		expect(mainOf(editor)).toEqual([["c", 2]]);
+	});
+});

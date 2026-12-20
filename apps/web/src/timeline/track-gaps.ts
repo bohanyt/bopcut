@@ -1,7 +1,7 @@
 // Gaps on a track: empty time between two of its clips. Closing one moves the clips after it back by its
 // length, as ripple editing does after a delete (#1722). Time before a track's first clip is where that
 // clip was placed, not a gap (pure).
-import { applyRippleAdjustments } from "@/ripple";
+import { applyRippleAdjustments, computeRippleAdjustments } from "@/ripple";
 import type { SceneTracks, TimelineElement, TimelineTrack, VideoElement } from "@/timeline";
 import { isSeparatedAudioOf } from "@/timeline/audio-separation";
 import { followClipLinks, isLinkedCaption } from "@/timeline/caption-link";
@@ -72,6 +72,20 @@ export function closeTrackGaps({ tracks, gaps }: { tracks: SceneTracks; gaps: Tr
 	const trackId = gaps[0]?.trackId;
 	const track = tracksOf(tracks).find(({ id }) => id === trackId);
 	if (!track || track.locked) return { tracks, moved: 0, stayed: 0, held: "locked" };
+	const closed = shiftAfterGaps({ tracks, track, gaps });
+	if (closed.moved.length === 0) {
+		const firstGap = Math.min(...gaps.map(({ to }) => to));
+		const next = track.elements.find((element) => element.startTime === firstGap && closed.placed.has(element.id));
+		return { tracks, moved: 0, stayed: 0, held: next ? "linked" : "locked" };
+	}
+	const after = followClipLinks({ before: tracks, after: closed.tracks });
+	return { tracks: after, moved: closed.moved.length + closed.audio, stayed: leftBehind({ was: tracks, moved: closed.moved, now: after }).length };
+}
+
+/** Moves the clips of `track` after each gap back, and the audio taken out of them. `moved` are those clips as they were, `audio` counts its pieces. */
+function shiftAfterGaps({ tracks, track, gaps }: { tracks: SceneTracks; track: TimelineTrack; gaps: TrackGap[] }): {
+	tracks: SceneTracks; moved: TimelineElement[]; audio: number; placed: Set<string>;
+} {
 	const placed = placedByOtherTracks(tracks, track);
 	const before = new Map(track.elements.map((element) => [element.id, element]));
 	// The clips other tracks place are held as locked ones are, then put back as they were.
@@ -87,22 +101,54 @@ export function closeTrackGaps({ tracks, gaps }: { tracks: SceneTracks; gaps: Tr
 	const shifted = placed.size ? updateTrackInSceneTracks({ tracks: rippled, trackId: track.id, update: hold(false) }) : rippled;
 	const shiftedTrack = tracksOf(shifted).find(({ id }) => id === track.id)!;
 	const movedClips = shiftedTrack.elements.filter((element) => before.get(element.id)?.startTime !== element.startTime);
-	if (movedClips.length === 0) {
-		const firstGap = Math.min(...gaps.map(({ to }) => to));
-		const next = track.elements.find((element) => element.startTime === firstGap && placed.has(element.id));
-		return { tracks, moved: 0, stayed: 0, held: next ? "linked" : "locked" };
-	}
 	const withAudio = followSeparatedAudio({ tracks: shifted, before, moved: movedClips });
-	const after = followClipLinks({ before: tracks, after: withAudio.tracks });
-	// What was under a clip that moved, on another track, and did not move with it.
-	const spans = movedClips.map(({ id }) => before.get(id)!);
-	const was = new Map(tracksOf(tracks).flatMap((other) => other.elements.map((element) => [element.id, element.startTime] as const)));
-	const stayed = tracksOf(after)
-		.filter(({ id }) => id !== track.id)
-		.flatMap((other): TimelineElement[] => other.elements)
-		.filter((element) => was.get(element.id) === element.startTime &&
-			spans.some((span) => element.startTime < endOf(span) && endOf(element) > span.startTime)).length;
-	return { tracks: after, moved: movedClips.length + withAudio.moved, stayed };
+	return { tracks: withAudio.tracks, moved: movedClips.map(({ id }) => before.get(id)!), audio: withAudio.moved, placed };
+}
+
+/** The clips on other tracks that lay under one of `moved` in `was`, and `now` start where they did: out of step with it. */
+export function leftBehind({ was, moved, now }: { was: SceneTracks; moved: TimelineElement[]; now: SceneTracks }): string[] {
+	const ids = new Set(moved.map(({ id }) => id));
+	const starts = new Map(tracksOf(was).flatMap((track) => track.elements.map((element) => [element.id, element.startTime] as const)));
+	return tracksOf(now)
+		.filter((track) => !track.elements.some(({ id }) => ids.has(id)))
+		.flatMap((track): TimelineElement[] => track.elements)
+		.filter((element) => starts.get(element.id) === element.startTime &&
+			moved.some((span) => element.startTime < endOf(span) && endOf(element) > span.startTime))
+		.map(({ id }) => id);
+}
+
+/** What ripple on Main moved: the tracks after it, and for `leftBehind` those before it with the clips it moved. */
+export type RippledMain = { tracks: SceneTracks; was: SceneTracks; moved: TimelineElement[] };
+
+/**
+ * Ripple editing on Main only: the clips there move back over the gap an edit left, with the audio taken out of
+ * them, as Close gap does. Captions and transition parts follow in the same step (followClipLinks, by the caller).
+ * Null when the edit left no gap, or nothing after it can move.
+ */
+export function rippleMain({ before, after }: { before: SceneTracks; after: SceneTracks }): RippledMain | null {
+	if (before.main.elements === after.main.elements) return null;
+	const gaps = [
+		...computeRippleAdjustments({ beforeTracks: before, afterTracks: after })
+			.filter(({ trackId }) => trackId === after.main.id)
+			.map(({ trackId, afterTime, shiftAmount }) => ({ trackId, from: afterTime - shiftAmount, to: afterTime })),
+		...startTrimGaps(before.main, after.main),
+	];
+	if (gaps.length === 0) return null;
+	const { tracks, moved } = shiftAfterGaps({ tracks: after, track: after.main, gaps });
+	return moved.length > 0 ? { tracks, was: after, moved } : null;
+}
+
+/** The time that trimming a clip's start left empty before it. */
+function startTrimGaps(before: TimelineTrack, after: TimelineTrack): TrackGap[] {
+	const was = new Map(before.elements.map((element) => [element.id, element]));
+	return after.elements.flatMap((clip) => {
+		const old = was.get(clip.id);
+		if (!old || clip.startTime <= old.startTime || endOf(clip) !== endOf(old)) return [];
+		// What another clip now plays in (a rolled cut) is not empty.
+		const from = after.elements.reduce((reach, other) =>
+			(other.id !== clip.id && other.startTime < clip.startTime ? Math.max(reach, endOf(other)) : reach), old.startTime as number);
+		return from < clip.startTime ? [{ trackId: after.id, from, to: clip.startTime as number }] : [];
+	});
 }
 
 /**

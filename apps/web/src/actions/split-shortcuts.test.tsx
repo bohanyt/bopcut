@@ -574,7 +574,7 @@ describe("deleting media", () => {
 
 describe("editor style keys", () => {
 	// In act: the listener reads the keys from its last render.
-	const useStyle = (style: "bopcut" | "premiere") => act(async () => { useKeybindingsStore.getState().setEditorStyle(style); });
+	const useStyle = (style: "bopcut" | "premiere" | "capcut") => act(async () => { useKeybindingsStore.getState().setEditorStyle(style); });
 	const markOneSecond = async () => {
 		await act(async () => { editor.playback.seek({ time: t(1) }); });
 		await pressKey("i", "KeyI");
@@ -645,6 +645,45 @@ describe("editor style keys", () => {
 		await pressKey("q", "KeyQ", { altKey: true });
 		expect(clips()).toEqual({ ...whole, bg: [[1, 4]] });
 		expect(editor.command.getUndoLabel()).toBe("history.trim");
+	});
+
+	test("in CapCut style Q and W close the gap on Main, not on other tracks, and not where the person turned that off (#1722)", async () => {
+		const { useTimelineStore } = await import("@/timeline/timeline-store");
+		const page = dom.document.documentElement as unknown as HTMLElement;
+		page.dataset.editorStyle = "capcut";
+		await useStyle("capcut");
+		try {
+			await select(bg);
+			await pressKey("q", "KeyQ");
+			expect(clips()).toEqual({ ...whole, bg: [[0, 3]], next: [[3, 7]] });
+			expect(editor.playback.getCurrentTime()).toBe(t(0));
+			await act(async () => { editor.command.undo(); editor.playback.seek({ time: t(1) }); });
+			await select(next);
+			await act(async () => { editor.playback.seek({ time: t(5) }); });
+			await pressKey("q", "KeyQ");
+			expect(clips()).toEqual({ ...whole, next: [[4, 7]] });
+			await act(async () => { editor.command.undo(); editor.playback.seek({ time: t(1) }); });
+			await select(bg);
+			await pressKey("w", "KeyW");
+			expect(clips()).toEqual({ ...whole, bg: [[0, 1]], next: [[1, 5]] });
+			await act(async () => { editor.command.undo(); });
+			await select(title);
+			await pressKey("q", "KeyQ");
+			expect(clips()).toEqual({ ...whole, title: [[1, 4]] });
+			await act(async () => { editor.command.undo(); });
+
+			// A project made with the gaps on Main closed: the ripple button's shortcut turns that off, and Q leaves them then.
+			await act(async () => { editor.project.setActiveProject({ project: { ...editor.project.getActive(), settings: { ...editor.project.getActive().settings, ripplesMain: true } } }); });
+			const { invokeAction } = await import("@/actions");
+			await act(async () => { invokeAction("toggle-ripple-editing"); });
+			expect(useTimelineStore.getState()).toMatchObject({ mainRippleEnabled: false, rippleEditingEnabled: false });
+			await select(bg);
+			await pressKey("q", "KeyQ");
+			expect(clips()).toEqual({ ...whole, bg: [[1, 4]] });
+		} finally {
+			delete page.dataset.editorStyle;
+			useTimelineStore.setState({ mainRippleEnabled: true });
+		}
 	});
 
 	test("in Premiere Pro style Q with nothing selected trims every clip under the playhead", async () => {

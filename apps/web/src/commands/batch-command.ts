@@ -51,7 +51,7 @@ export class BatchCommand extends Command {
 	}
 
 	private getContext(): CommandContext {
-		return { rippleEnabled: EditorCore.getInstance().command.isRippleEnabled };
+		return { ripple: EditorCore.getInstance().command.rippleNow };
 	}
 
 	// All or nothing: if one command throws (e.g. a compound cycle), the earlier ones are undone.
@@ -69,7 +69,7 @@ export class BatchCommand extends Command {
 				const result = editor.command.run(command, () => run(command));
 				if (result?.changed === false) continue;
 				done.push(command);
-				editor.command.applyRipple({ beforeTracks: context.rippleEnabled && command.ripples ? (before?.tracks ?? null) : null });
+				editor.command.applyRipple({ beforeTracks: command.ripples ? (before?.tracks ?? null) : null, scope: context.ripple });
 				editor.command.followLinks({ before, command });
 				if (result?.selection !== undefined) {
 					latestSelectionResult = result;

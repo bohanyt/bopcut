@@ -1,4 +1,4 @@
-import { resolveEditorStyle } from "@/editor/editor-style";
+import { pageEditorStyle } from "@/editor/editor-style";
 import type { Locale } from "./locale";
 import { createTranslator } from "./translate";
 
@@ -11,7 +11,7 @@ const translators = new Map<string, ReturnType<typeof createTranslator>>();
 export function getBrowserTranslator() {
 	const root = typeof document !== "undefined" ? document.documentElement : undefined;
 	const locale: Locale = root?.lang === "id" ? "id" : "en";
-	const style = resolveEditorStyle(root?.dataset?.editorStyle);
+	const style = pageEditorStyle();
 	const key = `${locale} ${style}`;
 	let translator = translators.get(key);
 	if (!translator) {

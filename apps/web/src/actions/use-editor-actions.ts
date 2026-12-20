@@ -5,6 +5,8 @@ import { localizeErrorDetail } from "@/i18n/error-details";
 import { getBrowserTranslator } from "@/i18n/browser";
 
 import { useEffect, useState } from "react";
+import { pageEditorStyle } from "@/editor/editor-style";
+import { useRippleMode } from "@/timeline/ripple-mode";
 import { useTimelineStore } from "@/timeline/timeline-store";
 import { leaveFineTrim, setFineTrimTool } from "@/timeline/fine-trim-store";
 import { useActionHandler } from "@/actions/use-action-handler";
@@ -67,8 +69,11 @@ export function useEditorActions() {
 		e.selection.getSelectedMaskPointSelection(),
 	);
 	const toggleSnapping = useTimelineStore((s) => s.toggleSnapping);
-	const rippleEditingEnabled = useTimelineStore((s) => s.rippleEditingEnabled);
-	const toggleRippleEditing = useTimelineStore((s) => s.toggleRippleEditing);
+	const ripple = useRippleMode();
+	// CapCut's Delete left and Delete right close the gap on its main track: also in a project without that
+	// on, but not where the person turned it off.
+	const trimAsCapCut = <T,>(trim: () => T): T =>
+		(pageEditorStyle() === "capcut" && !ripple.onMain && ripple.scope === "off" ? editor.command.withRipple(trim, "main") : trim());
 	const hasTimelineSelection =
 		selectedElements.length > 0 ||
 		selectedKeyframes.length > 0 ||
@@ -328,20 +333,16 @@ export function useEditorActions() {
 		() => {
 			if (selectedElements.length === 0) return splitNeedsSelection();
 
-			const rightSideElements = splitWithFeedback(editor, {
-				elements: selectedElements,
-				splitTime: editor.playback.getCurrentTime(),
-				retainSide: "right",
+			const [first, rippled] = trimAsCapCut(() => {
+				const [kept] = splitWithFeedback(editor, {
+					elements: selectedElements,
+					splitTime: editor.playback.getCurrentTime(),
+					retainSide: "right",
+				});
+				return [kept, kept !== undefined && editor.command.ripplesOn(kept.trackId)] as const;
 			});
-
-			if (rippleEditingEnabled && rightSideElements.length > 0) {
-				const firstRightElement = editor.timeline.getElementsWithTracks({
-					elements: [rightSideElements[0]],
-				})[0];
-				if (firstRightElement) {
-					editor.playback.seek({ time: firstRightElement.element.startTime });
-				}
-			}
+			const moved = rippled ? editor.timeline.getElementsWithTracks({ elements: [first] })[0] : undefined;
+			if (moved) editor.playback.seek({ time: moved.element.startTime });
 		},
 		undefined,
 	);
@@ -401,11 +402,11 @@ export function useEditorActions() {
 		() => {
 			if (selectedElements.length === 0) return splitNeedsSelection();
 
-			splitWithFeedback(editor, {
+			trimAsCapCut(() => splitWithFeedback(editor, {
 				elements: selectedElements,
 				splitTime: editor.playback.getCurrentTime(),
 				retainSide: "left",
-			});
+			}));
 		},
 		undefined,
 	);
@@ -799,7 +800,7 @@ export function useEditorActions() {
 	useActionHandler(
 		"toggle-ripple-editing",
 		() => {
-			toggleRippleEditing();
+			ripple.toggle();
 		},
 		undefined,
 	);
