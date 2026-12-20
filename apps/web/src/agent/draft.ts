@@ -342,7 +342,7 @@ function keepUntouchedElements(before: SceneTracks, tracks: SceneTracks): void {
 	}
 }
 
-export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, fps, ripple, atomic = false, results: initial = [], base, wordsOf, onConflict, sizeOf, isModel = () => false, mediaType = () => undefined, groundUnder, bannedOf, followOf, pointOf, shotsOf, coverOf, lineUpOf, templateOf, partsOf, hasSound = () => true }: {
+export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, fps, ripple, atomic = false, results: initial = [], base, wordsOf, scriptWordsOf, onConflict, sizeOf, isModel = () => false, mediaType = () => undefined, groundUnder, bannedOf, followOf, pointOf, shotsOf, coverOf, lineUpOf, templateOf, partsOf, hasSound = () => true }: {
 	scenes: TScene[]; rootSceneId: string; ops: DraftOp[]; mediaFor: (e: AgentElement) => LoadedMedia | undefined;
 	/** What following the face of each `face-follow` op found (the editor reads the frames first), or why it could not. */
 	followOf?: (op: DraftOp) => FollowPlan | string | undefined;
@@ -372,6 +372,8 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 	base?: ReadonlyMap<string, ElementRecord>;
 	/** Spoken words of a project media file, if known. */
 	wordsOf?: (mediaId: string) => SourceWord[] | undefined;
+	/** What the script says a take without words says (the editor reads them first, for `replace-voice`). */
+	scriptWordsOf?: DraftContext["scriptWordsOf"];
 	onConflict?: ConflictPolicy;
 	/** Spans of a project media file that must not be shown (asset facts): an op that makes a clip play one fails, unless `force`. */
 	bannedOf?: (mediaId: string) => { name: string; banned: BannedSpan[] } | undefined;
@@ -631,7 +633,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 		get keep() { return operation.keep; },
 		changedByPerson: (hit) => humanFieldsSince(base, now, hit.sceneId, hit.element).filter((field) => !released.get(hit.element.id)?.has(field)),
 		release: (id, fields) => operation.releases.push({ id, fields: new Set(fields) }),
-		sceneOf, replace, editTracks, find, address, addresses, bookmarksOfRoot, setRootBookmarks, findNote, add, wordsFor,
+		sceneOf, replace, editTracks, find, address, addresses, bookmarksOfRoot, setRootBookmarks, findNote, add, wordsFor, scriptWordsOf,
 		run: (op, result) => run(op, result),
 	};
 	const run = (op: DraftOp, result: any) => {

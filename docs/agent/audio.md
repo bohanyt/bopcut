@@ -231,7 +231,7 @@ A video is often timed to a temporary voice, or to an earlier take, and then rea
 {"op": "replace-voice", "match": "voice", "media": ["<media id of the new recording>"]}
 ```
 
-- **`match`:** the old voice: a sound clip, or a list of them, by agentId, id or a match. They need words with their times. With no old voice on the timeline, name the captions that show its words instead.
+- **`match`:** the old voice: a sound clip, or a list of them, by agentId, id or a match. They need words with their times. With no old voice on the timeline, name the captions that show its words instead. So an edit made before there is a voice is planned with one caption per script line, over the time the line gets: `caption: {text}` is enough, its words are spread evenly.
 - **`media`:** the new recordings in the order they are said, one for everything or one per line, each a media id or an add's `asset` (`{path, type, name, words}`). Their first word is said when the old voice's first was. The pauses between recordings are the old voice's, and so is a pause of 1 s or more that was left open on purpose: a recording read in one go is cut there. The new clips take the old ones' place, name, volume and effects, but not a mute: on a muted track they get a track of their own.
 - **`to`** instead of `media`: clips of the new voice that are on the timeline already. They stay where they are; ones that lie wholly before or after the old voice are brought to it, as they are to each other. The old voice is removed, unless `match` names captions.
 - **`keep`:** clips that stay where they are, such as a logo or a clip the person timed to the music.
@@ -254,7 +254,9 @@ The result has `voice` (the new clips), `seconds` (the voice before and after), 
 | `ranOut` | Clips that end early, as there is no more of them: put something in the gap, or a longer sound. |
 | `shared` | Compound clips used in several places: what is inside was left as it was. |
 
-It fails, and changes nothing, when fewer than half of the old words are in the new voice, when a recording has no words, or when a locked clip would have to change (name it in `keep`, or ask the person). The person's own clips follow like the rest. The person has the same in the editor: **Sound > Use as new voice** in the menu of the new clips, also offered once every line of the script is recorded. There, takes without words that are named after lines of the script (`Voice 2 · A01`) get them from the script: spread over the parts of the recording with sound, so a line starts and ends where it does and the words inside it are about 0.1 s off. Captions made from them are marked approximate. To see what each line would do first, use [`narration-plan`](cli.md#agent-cli), which reads one old clip against one recording and changes nothing.
+It fails, and changes nothing, when fewer than half of the old words are in the new voice, when a recording has no words, or when a locked clip would have to change (name it in `keep`, or ask the person). The person's own clips follow like the rest. The person has the same in the editor: **Sound > Use as new voice** in the menu of the new clips, also offered once every line of the script is recorded. To see what each line would do first, use [`narration-plan`](cli.md#agent-cli), which reads one old clip against one recording and changes nothing.
+
+**Without a speech-to-text service:** a take recorded from the Script panel is named after its lines (`Voice 2 · A01`, `Voice 3 · A01–A03`). Without words of its own it gets them from the script, spread over the parts of the recording with sound: a line starts and ends where its sound does, and the words inside it are about 0.1 s off. The result then has `guessedWords` (how many recordings), and captions made from them are marked approximate. If you can hear the recording yourself, give its words with a `words` op first.
 
 ## Voice-over cuts stay extendable
 

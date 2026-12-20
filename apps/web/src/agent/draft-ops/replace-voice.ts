@@ -5,13 +5,14 @@ import { recordingElements } from "../multicam-media";
 import { type AgentMatch, orderedTracks, resolveMatch } from "../scene-graph";
 import type { AgentAsset } from "../elements";
 import { replaceVoice } from "@/revoice/replace-voice";
+import type { SourceWord } from "@/media/words";
 import type { TimelineElement } from "@/timeline";
 
 /**
  * `match`: the clips of the old voice, or the captions that show its words when there is none. The new voice is
  * `media` (recordings in the order they are said, by media id or as an add's `asset`: laid out where the old voice
  * was, with its pauses between them) or `to` (clips that are on the timeline already, where they play). `keep`:
- * clips that stay where they are.
+ * clips that stay where they are. A take without words that is named after lines of the script has theirs.
  */
 export type ReplaceVoiceOp = {
 	op: "replace-voice"; match: AgentMatch | string | (AgentMatch | string)[];
@@ -49,18 +50,26 @@ export function replaceVoiceOp(ctx: DraftContext, op: OpOf<"replace-voice">, res
 	}
 	if (placed.some((element) => old.includes(element))) throw new Error("replace-voice: match and to name the same clip");
 
+	const guessed = new Set<string>();
+	const wordsOf = (id: string): readonly SourceWord[] | undefined => {
+		const own = wordsFor(id), script = own?.length ? undefined : ctx.scriptWordsOf?.(id);
+		if (script) guessed.add(id);
+		return script ?? own;
+	};
 	const recordings = op.media === undefined ? undefined : recordingElements(op).map((element) => {
-		const loaded = mediaFor(element), words = loaded && (loaded.words ?? wordsFor(loaded.id));
+		const loaded = mediaFor(element), words = loaded && (loaded.words ?? wordsOf(loaded.id));
 		if (!loaded || (loaded.type !== "audio" && loaded.type !== "video") || !loaded.duration) throw new Error(`replace-voice: ${element.name} is not a recording of this project`);
 		if (!words?.length) throw new Error(`replace-voice: ${loaded.name ?? element.name} has no words with their times; get its words first, or give them with a words op`);
 		return { mediaId: loaded.id, duration: loaded.duration, words };
 	});
 	if (recordings && !recordings.length) throw new Error("replace-voice: media lists the new recordings");
+	for (const clip of placed) if ("mediaId" in clip && clip.mediaId) wordsOf(clip.mediaId);
+	const guesses = guessed.size;
 	const names = new Map(orderedTracks(sceneOf(rootSceneId).tracks).flatMap((track) => track.elements.map((element) => [element.id, element.agentId ?? element.id] as const)));
 
 	const before = ctx.list;
 	const { scenes, told } = replaceVoice({
-		scenes: before, sceneId: rootSceneId, fps, wordsOf: wordsFor, recordings,
+		scenes: before, sceneId: rootSceneId, fps, wordsOf, guessed: guesses > 0, recordings,
 		old: old.map(({ id }) => id), placed: placed.map(({ id }) => id), keep: keep.map(({ id }) => id),
 	});
 	for (const scene of scenes) if (!before.includes(scene)) ctx.replace(scene);
@@ -75,6 +84,7 @@ export function replaceVoiceOp(ctx: DraftContext, op: OpOf<"replace-voice">, res
 	if (told.captions) result.captions = told.captions;
 	if (told.reworded) result.captionsReworded = told.reworded;
 	if (told.captionsGone.length) result.captionsGone = told.captionsGone;
+	if (guesses) result.guessedWords = guesses;
 	if (told.changed.length) result.changed = told.changed;
 	if (told.moreChanged) result.moreChanged = told.moreChanged;
 	if (told.shortened.length) result.shortened = named(told.shortened);

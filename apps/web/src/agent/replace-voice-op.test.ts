@@ -23,7 +23,7 @@ const project = (locked = false): TScene[] => [scene("main", { ...fixture()[0].t
 const run = (op: Record<string, unknown>, scenes = project()) => {
 	const { results, scenes: after } = computeAgentDraft({
 		scenes, rootSceneId: "main", ops: [{ op: "replace-voice", ...op }] as unknown as DraftOp[], canvas: { width: 1920, height: 1080 }, fps: { numerator: 30, denominator: 1 }, ripple: true,
-		mediaFor: ({ mediaId }) => (mediaId && words[mediaId] ? { id: mediaId, type: "audio", duration: 7, name: mediaId } : undefined), wordsOf: (id) => words[id],
+		mediaFor: ({ mediaId }) => (mediaId && (words[mediaId] || mediaId === "take" || mediaId === "silent") ? { id: mediaId, type: "audio", duration: 7, name: mediaId } : undefined), wordsOf: (id) => words[id], scriptWordsOf: (id) => (id === "take" ? say(LINE, 0.75) : undefined),
 	});
 	return { result: results[0] as Record<string, unknown> & { ok: boolean; error?: string }, main: after[0] };
 };
@@ -35,6 +35,16 @@ test("one op puts the new recording in and moves what goes with it, in a short a
 	expect([baker.duration, shop.startTime]).toEqual([t(3), t(3)]);
 	expect(main.tracks.overlay[0].elements.map(({ startTime }) => startTime)).toEqual([t(3), t(3)]);
 	expect(main.tracks.audio[0].elements).toMatchObject([{ mediaId: "new", agentId: "voice" }]);
+});
+
+test("a take without words that the script has is used, and the answer says its times are guesses", () => {
+	const { result, main } = run({ match: "voice", media: ["take"] });
+	expect(result).toEqual({ op: "replace-voice", match: "voice", ok: true, voice: ["voice"], seconds: [3.9, 5.85], moved: 3, guessedWords: 1 });
+	expect(main.tracks.main.elements[1].startTime).toBe(t(3));
+	const before = project();
+	(before[0].tracks.audio[0].elements as unknown[]).push({ ...audio("mine", 4, 7), mediaId: "take", agentId: "mine" });
+	expect(run({ match: "voice", to: "mine" }, before).result).toMatchObject({ ok: true, guessedWords: 1 });
+	expect(run({ match: "voice", media: ["silent"] }).result.error).toContain("has no words with their times");
 });
 
 test("it says what is wrong and changes nothing then", () => {

@@ -79,6 +79,8 @@ export type DraftContext = {
 	readonly add: (track: DraftTrackRef | undefined, element: AgentElement, result: any) => void;
 	/** Spoken words of a project media file: from this draft's `words` ops, else as stored. */
 	readonly wordsFor: (mediaId: unknown) => SourceWord[] | undefined;
+	/** What the script says a take without words says, at guessed times (see revoice/script-words). */
+	readonly scriptWordsOf?: (mediaId: string) => readonly SourceWord[] | undefined;
 	/** Runs another op as part of this one (a motion runs as a `set`). */
 	readonly run: (op: DraftOp, result: any) => void;
 };
