@@ -51,7 +51,11 @@ export type PreparedModel = {
 	copies: PreparedModel[];
 };
 type ModelAnimation = { name: string; duration: number; action: THREE.AnimationAction };
-type CachedModel = { file: MediaFile; promise: Promise<PreparedModel>; model?: PreparedModel };
+type CachedModel = {
+	file: MediaFile; promise: Promise<PreparedModel>; model?: PreparedModel;
+	/** A clip showed it: kept for its next frame. One read for a single picture only is let go after it (see drawModelOnce). */
+	kept: boolean;
+};
 const models = new Map<string, CachedModel>();
 let renderer: THREE.WebGLRenderer | undefined;
 
@@ -368,9 +372,12 @@ export function poseModel(model: PreparedModel, state: Model3dState, time = 0): 
 	return model.fit;
 }
 
-async function loadModel(id: string, file: MediaFile): Promise<PreparedModel> {
+async function loadModel(id: string, file: MediaFile, keep = true): Promise<PreparedModel> {
 	const cached = models.get(id);
-	if (cached?.file === file) return cached.promise;
+	if (cached?.file === file) {
+		cached.kept ||= keep;
+		return cached.promise;
+	}
 	// Another file under the same id (removed and brought back by Undo, or relinked): the old model goes.
 	if (cached) retireModel(cached);
 	const promise = (async () => {
@@ -387,7 +394,7 @@ async function loadModel(id: string, file: MediaFile): Promise<PreparedModel> {
 		const { scene, animations, isNode } = await parseModel(data, modelFormat(file.name) ?? "glb", { extensions, renderer: current });
 		return prepareModel(scene, animations, isNode);
 	})();
-	const entry: CachedModel = { file, promise };
+	const entry: CachedModel = { file, promise, kept: keep };
 	models.set(id, entry);
 	void promise.then(
 		(model) => { entry.model = model; },
@@ -482,6 +489,27 @@ export async function renderModel3d({ id, file, params, width, height, time = 0,
 		while (frames.size > FRAME_LIMIT) frames.delete(frames.keys().next().value as string);
 	}
 	return picture;
+}
+
+/** A model drawn for one picture, outside any clip. Read only for this, it does not stay in memory. */
+export async function drawModelOnce({ id, file, params, width, height, time = 0, signal }: {
+	id: string; file: MediaFile; params: ParamValues; width: number; height: number; time?: number; signal?: AbortSignal;
+}): Promise<OffscreenCanvas> {
+	signal?.throwIfAborted();
+	checkModelContext(renderer);
+	const loading = loadModel(id, file, false);
+	const entry = models.get(id);
+	try {
+		const model = await loading;
+		signal?.throwIfAborted();
+		if (models.get(id)?.model !== model) throw new ModelGraphicsError("The 3D model changed during rendering. Try again.");
+		return drawAlone(model, { state: model3dState(params), time }, { width, height, pixelScale: 1 });
+	} finally {
+		if (entry && !entry.kept && models.get(id) === entry) {
+			models.delete(id);
+			retireModel(entry);
+		}
+	}
 }
 
 /**

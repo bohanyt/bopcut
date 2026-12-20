@@ -5,7 +5,8 @@ import { getBrowserTranslator } from "@/i18n/browser";
 import { releaseMediaAssetUrls } from "@/media/url-release";
 import { generateImageThumbnail, processMediaFile, type ProcessedMediaAsset } from "@/media/processing";
 import { readVideoThumbnail } from "@/media/mediabunny";
-import { isDrawnFile } from "@/media/media-utils";
+import { isLottieFile, isModelFile } from "@/media/media-utils";
+import { modelPicture } from "@/model3d/picture";
 import { forgetSharedReads, mediaFileUrl, wholeMediaFile, type MediaFile } from "@/media/media-file";
 import { thumbnailActivity } from "@/media/thumbnail-activity";
 import { ThumbnailQueue } from "@/media/thumbnail-queue";
@@ -18,7 +19,7 @@ import { storageService } from "@/services/storage/service";
 import { parseMediaThumbnailReference } from "@/services/storage/media-thumbnail-reference";
 import { generateUUID } from "@/utils/id";
 import { waveformCache } from "@/services/waveform-cache/service";
-import { loadedModelTools } from "@/model3d/graphics";
+import { loadedModelTools, ModelGraphicsError } from "@/model3d/graphics";
 import { releaseSpacePictures } from "@/space3d/pictures";
 import { loadedLottieTools } from "@/lottie/lottie-tools";
 import { BatchCommand, RemoveMediaAssetCommand } from "@/commands";
@@ -157,7 +158,7 @@ export class MediaManager {
 	requestThumbnail(asset: MediaAsset): () => void {
 		const session = this.startImport();
 		if (this.editor.renderOnly || !session || asset.thumbnailUrl || this.failedThumbnails.has(asset.file) ||
-			(asset.type !== "video" && (asset.type !== "image" || isDrawnFile(asset.file)))) return () => {};
+			(asset.type !== "video" && (asset.type !== "image" || isLottieFile(asset.file)))) return () => {};
 		this.thumbnails ??= new ThumbnailQueue(thumbnailActivity(this.editor));
 		return this.thumbnails.request(asset, async (jobSignal) => {
 			const signal = AbortSignal.any([jobSignal, session.signal]);
@@ -169,6 +170,8 @@ export class MediaManager {
 				signal.throwIfAborted();
 				if (asset.type === "video") {
 					thumbnail = await readVideoThumbnail(asset.file, signal);
+				} else if (isModelFile(asset.file)) {
+					thumbnail = await modelPicture({ id: asset.id, file: asset.file, signal });
 				} else {
 					// An image is small and read whole.
 					const file = await wholeMediaFile(asset.file, signal);
@@ -180,7 +183,8 @@ export class MediaManager {
 					}
 				}
 				if (!thumbnail) throw new Error("Thumbnail is unavailable");
-			} catch {
+			} catch (error) {
+				if (error instanceof ModelGraphicsError) return "again";
 				if (!signal.aborted) this.failedThumbnails.add(asset.file);
 				return;
 			}

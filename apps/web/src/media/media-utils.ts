@@ -37,12 +37,20 @@ export function modelFormat(name: string): ModelFormat | null {
 	return extension === "vrm" ? "glb" : (extension as ModelFormat);
 }
 
+/**
+ * The grey cube every 3D model had as its picture before it was drawn (an SVG kept at import): none of its own.
+ * A picture of a model is a JPEG.
+ */
+export const isModelCube = ({ name, thumbnailUrl }: { name: string; thumbnailUrl?: unknown }): boolean =>
+	typeof thumbnailUrl === "string" && thumbnailUrl.startsWith("data:image/svg+xml,") && isModelFile({ name });
+
 /** A Lottie animation: Lottie JSON (from After Effects through Bodymovin) or a dotLottie (`.lottie`). */
 export const isLottieFile = (file: { name: string }): boolean => /\.(json|lottie)$/i.test(file.name);
 
 /**
  * Media kept as an "image" that the editor draws itself, frame by frame: a 3D model or a Lottie. The
- * browser cannot decode it as a picture, so its thumbnail is made when it is imported.
+ * browser cannot decode it as a picture. A Lottie's thumbnail is made when it is imported, a model's when it
+ * first comes into view (model3d/picture.ts).
  */
 export const isDrawnFile = (file: { name: string }): boolean => isModelFile(file) || isLottieFile(file);
 

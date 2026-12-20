@@ -888,6 +888,8 @@ test("a GLB whose texture does not decode imports with a warning that names it",
 	try {
 		const imported = await processMediaFile({ file: new File([glb], "badskin.glb"), signal: new AbortController().signal });
 		expect(imported?.name).toBe("badskin.glb");
+		// Its picture is drawn when it comes into view.
+		expect(imported?.thumbnailUrl).toBeUndefined();
 		expect(stubs[1]).toHaveBeenCalledWith("badskin.glb: 1 texture(s) could not be read, so the model shows without them. Export it again with working pictures.");
 		if (imported) releaseMediaAssetUrls(imported);
 	} finally {

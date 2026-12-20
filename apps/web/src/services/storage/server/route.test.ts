@@ -729,6 +729,31 @@ describe("media thumbnails", () => {
 		expect(await fs.stat(sidecar).catch(() => null)).toBeNull();
 	});
 
+	test("the cube that older versions stored for a 3D model counts as no picture, and one of the model takes its place", async () => {
+		const id = "model-cube";
+		const { dir, metadata, metadataFile } = await legacyMedia(id);
+		const cube = `data:image/svg+xml,${encodeURIComponent("<svg/>")}`;
+		const stored = JSON.stringify({ ...metadata, type: "image", name: "Chair", fileName: "chair.GLB", fileType: "model/gltf-binary", diskFile: "m.glb", thumbnailUrl: cube });
+		await fs.writeFile(metadataFile, stored);
+		await fs.writeFile(path.join(dir, "m.glb"), "original");
+		const pictureOf = async () => (await (await call(`/api/storage/projects/${id}/media`)).json())[0].thumbnailUrl;
+		expect(await pictureOf()).toBeUndefined();
+		const source = `/api/storage/projects/${id}/media/m`;
+		const response = await call(source);
+		await response.text();
+		const saved = await call(`${source}/thumbnail`, "POST", { "X-Media-Revision": response.headers.get("X-Media-Revision")! }, inline);
+		expect(await pictureOf()).toBe((await saved.json()).url);
+		expect(await fs.readFile(metadataFile, "utf8")).toBe(stored);
+		// Undo of its removal brings no cube back either.
+		const restored = await call(source, "POST", { "X-Media-Restore": "1" }, JSON.stringify({ id: "m" }));
+		expect((await restored.json()).media.thumbnailUrl).toBeUndefined();
+		// Nor does a copy of the project, which asks for the picture in the file's own words.
+		expect((await call(`${source}/thumbnail`, "GET", { Accept: "text/plain" })).status).toBe(404);
+		// The picture of an SVG is one.
+		await fs.writeFile(metadataFile, JSON.stringify({ ...JSON.parse(stored), fileName: "logo.svg" }));
+		expect(await pictureOf()).toStartWith(`${source}/thumbnail/`);
+	});
+
 	test("an aborted repair waiting for the project lock never writes", async () => {
 		const id = "aborted-thumbnail";
 		const { metadata, metadataFile } = await legacyMedia(id);

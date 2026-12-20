@@ -1024,6 +1024,7 @@ export const id = {
 	"assets.unknown": "Tidak diketahui",
 	"assets.video": "Video",
 	"assets.image": "Gambar",
+	"assets.model3d": "Model 3D",
 	"assets.searchMedia": "Cari media…",
 	"assets.searchMediaLabel": "Cari media menurut nama",
 	"assets.filterType": "Tampilkan satu jenis media",

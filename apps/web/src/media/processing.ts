@@ -308,7 +308,6 @@ async function readMediaFile({
 			}
 			width = 512;
 			height = 512;
-			thumbnailUrl = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><rect width="128" height="128" fill="#30343b"/><path d="M64 22 100 42v42L64 106 28 84V42Z M28 42l36 21 36-21M64 63v43" fill="none" stroke="#b7c5d5" stroke-width="4"/></svg>')}`;
 		} else if (fileType === "image") {
 			url = URL.createObjectURL(file);
 			const result = await generateImageThumbnail({ url, file, signal }).catch(async (error: unknown) => {

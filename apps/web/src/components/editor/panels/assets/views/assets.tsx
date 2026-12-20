@@ -50,7 +50,7 @@ import { useEditor } from "@/editor/use-editor";
 import { useVisibleThumbnail } from "@/media/use-visible-thumbnail";
 import { useFileUpload } from "@/media/use-file-upload";
 import { invokeAction } from "@/actions";
-import { MODEL_ACCEPT, isClipMedia, isDrawnFile } from "@/media/media-utils";
+import { MODEL_ACCEPT, isClipMedia, isDrawnFile, isModelFile } from "@/media/media-utils";
 import { clipsUsingMedia, lockedClipsUsingMedia, mediaIdsInScenes, type MediaImportSession } from "@/core/managers/media-manager";
 import { pickReplacementMedia } from "@/media/replace-media-picker";
 import { opensSourceFirst, useSourceView } from "@/media/source-view";
@@ -80,6 +80,7 @@ import {
 	GridViewIcon,
 	LeftToRightListDashIcon,
 	SortingOneNineIcon,
+	CubeIcon,
 	Image02Icon,
 	Link01Icon,
 	MusicNote03Icon,
@@ -821,6 +822,9 @@ function MediaPreviewContent({ item, thumbnailUrl, variant }: {
 	if (item.type === "image") {
 		const src = isDrawnFile(item.file) ? thumbnailUrl :
 			item.file.type === "image/gif" ? item.url : thumbnailUrl ?? item.url;
+		if (!src && isModelFile(item.file)) {
+			return <MediaTypePlaceholder icon={CubeIcon} label={t("assets.model3d")} variant="muted" compact={variant === "compact"} />;
+		}
 		return (
 			<div className="relative flex size-full items-center justify-center bg-muted">
 				{src && <MediaPreviewImage src={src} alt={item.name} className="object-cover" />}
