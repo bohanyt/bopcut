@@ -219,6 +219,13 @@ export class Scene3dController {
 			if (!object) return false;
 			const held = this.hold(event);
 			if (!held) return true;
+			// As with clips there: first selected, then dragged. A view that has just left the camera has it in the middle.
+			if (grab.kind === "icon" && this.deps.freeView.isOn() && !selection.get().some((ref) => same(ref, object))) {
+				// An icon stands for its own clip, also of one in a group.
+				this.memberId = object.elementId;
+				this.gesture = { ...held, kind: "pending", start, topmost: object, own: null, shift: event.shiftKey, touch: event.pointerType === "touch" };
+				return true;
+			}
 			selection.set([refOf(object)]);
 			handles.aim(grab.kind === "aim" ? object.elementId : null);
 			this.startMove(held, grab, [object], sight, start, object.kind === "ground" ? "y" : undefined);
