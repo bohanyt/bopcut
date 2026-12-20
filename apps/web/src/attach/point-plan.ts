@@ -59,11 +59,11 @@ export function pointTimes({ tracks, pick, fps }: { tracks: SceneTracks; pick: P
 	};
 }
 
-/** What of the two clips the moments depend on: with another answer the point was looked for at the wrong ones. */
+/** What of the two clips the moments and the pick depend on: with another answer the point was looked for at the wrong ones, or the clip was let go. */
 export function timedAs(tracks: SceneTracks, { follower, video }: PointPick): string | undefined {
 	const clips = elementsById(tracks);
 	const [one, other] = [clips.get(follower), clips.get(video)];
-	return one && isVideo(other) ? JSON.stringify([one.startTime, one.duration, other.startTime, other.duration, other.trimStart, other.retime, other.mediaId]) : undefined;
+	return one && isVideo(other) ? JSON.stringify([one.startTime, one.duration, one.attachedTo?.to, other.startTime, other.duration, other.trimStart, other.retime, other.mediaId]) : undefined;
 }
 
 /** How far the clip may be from where the point was measured, in pixels of a canvas 1080 wide or high. */
@@ -78,6 +78,8 @@ export interface PointFollowed {
 	lostShare: number;
 	/** How many canvas pixels the point went, all in all, while the video stands still. */
 	travel: number;
+	/** The clip moved by itself before: its keyframes of its position, or the rule for it, made way for these. */
+	replaced: boolean;
 }
 export type PointRefusal = "gone" | "loop" | "tooSmall";
 
@@ -117,6 +119,7 @@ export function withPoint({ tracks, pick, seen, media, canvas }: {
 		keys: keys.x.length,
 		lost: keys.lost.map(({ from, to }) => ({ from: from + was.startTime, to: to + was.startTime })),
 		lostShare: path.length > 0 ? 1 - found.length / path.length : 1,
+		replaced: !goesOn && PATHS.some((propertyPath) => !!getChannel({ animations: was.animations, propertyPath })),
 		travel: Math.round(found.reduce((sum, { x, y }, i) => (i === 0 ? 0 : sum + Math.hypot(x - found[i - 1].x, y - found[i - 1].y)), 0)),
 	};
 }
@@ -141,8 +144,8 @@ const PATHS = ["transform.positionX", "transform.positionY"] as const;
 const positionKeys = ({ animations, startTime }: TimelineElement): number[] => getChannel({ animations, propertyPath: PATHS[0] })?.keys.map(({ time }) => time + startTime) ?? [];
 
 /** The clip follows the point no more, nor its video: it stays where it is seen at `time` (ticks of the timeline). */
-export function withoutPoint({ tracks, id, time }: { tracks: SceneTracks; id: string; time: number }): SceneTracks {
-	return withClips(reattached({ tracks, ids: [id], time }), (element) => {
+export function withoutPoint({ tracks, id, time, space = false }: { tracks: SceneTracks; id: string; time: number; space?: boolean }): SceneTracks {
+	return withClips(reattached({ tracks, ids: [id], time, space }), (element) => {
 		if (element.id !== id) return element;
 		const { x, y } = ownPoseAt(element, Math.max(0, Math.min(time - element.startTime, element.duration)));
 		return {

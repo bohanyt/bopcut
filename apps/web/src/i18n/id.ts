@@ -1718,6 +1718,7 @@ export const id = {
 	"attach.point.noVideo": "Tidak ada video di bawah klip ini. Taruh dulu di atas video.",
 	"attach.point.following": "Mengikuti titik… {percent}%",
 	"attach.point.done": "{name} mengikuti titik ({keys} keyframe).",
+	"attach.point.replaced": "Keyframe posisinya yang lama diganti.",
 	"attach.point.lostAt": "Titiknya hilang di {time}. Klip menunggu di situ.",
 	"attach.point.show": "Lihat",
 	"attach.point.noDetail": "Bagian itu terlalu polos untuk diikuti. Pilih tepi atau sudut.",

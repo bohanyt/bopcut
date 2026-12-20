@@ -121,6 +121,12 @@ describe("a clip put on a point of a video", () => {
 		editor.timeline.updateElements({ updates: [{ trackId: "t-film", elementId: "film", patch: { duration: t(3.5) } }] });
 		expect(await cut).toEqual({ ok: false, reason: "gone" });
 		expect(title(editor).attachedTo).toBeUndefined();
+		// Let go while it is put back on the point: it stays let go.
+		expect(await followPoint(editor, { ...PICK, open: film() })).toMatchObject({ ok: true });
+		const again = followPoint(editor, { ...PICK, at: t(2.5), point: middle(2.5), again: true, open: film() });
+		stopFollowing(editor, TITLE);
+		expect(await again).toEqual({ ok: false, reason: "gone" });
+		expect(title(editor).attachedTo).toBeUndefined();
 	});
 });
 

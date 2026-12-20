@@ -26,7 +26,7 @@ const ABOVE_FINGER = 56;
 const STEP = 0.01;
 const ARROWS: Record<string, readonly [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
-/** The topmost video at a point of the canvas (from its top left), and the place in its picture that shows there. */
+/** The topmost video to follow at a point of the canvas (from its top left), and the place in its picture that is there. */
 function videoAt(editor: EditorCore, waiting: PointWaiting, point: Point): { id: string; name: string; at: Point } | null {
 	const { tracks } = editor.scenes.getActiveScene();
 	const clip = elementsById(tracks).get(waiting.clip.elementId);

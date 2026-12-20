@@ -120,7 +120,8 @@ export async function runFollowPoint(editor: EditorCore, pick: Omit<PointPick, "
 			(result.reason === "stopped" ? toast.info : toast.error)(message, { id, action: undefined });
 			return;
 		}
-		const followed = t("attach.point.done", { name: nameOf(pick.follower), keys: result.keys });
+		const replaced = result.replaced ? t("attach.point.replaced") : undefined;
+		const followed = [t("attach.point.done", { name: nameOf(pick.follower), keys: result.keys }), replaced].filter(Boolean).join(" ");
 		const [first] = result.lost;
 		if (!first) toast.success(followed, { id, action: undefined });
 		else toast.warning(t("attach.point.lostAt", { time: formatTime(first.from / TICKS_PER_SECOND) }), {
@@ -143,9 +144,9 @@ export const showMoment = (editor: EditorCore, ticks: number): void => {
 /** The clip follows its point no more: it stays where it is seen at the playhead. */
 export function stopFollowing(editor: EditorCore, clip: ElementRef): void {
 	const [free] = ready(editor, [clip]);
-	const { tracks } = editor.scenes.getActiveScene();
+	const { tracks, space } = editor.scenes.getActiveScene();
 	const element = free && elementsById(tracks).get(free.elementId);
 	if (!element?.attachedTo) return;
 	const time = Math.max(element.startTime, Math.min(editor.playback.getCurrentTime(), element.startTime + element.duration)) as MediaTime;
-	change(editor, "history.stopFollowing", tracks, withoutPoint({ tracks, id: element.id, time }));
+	change(editor, "history.stopFollowing", tracks, withoutPoint({ tracks, id: element.id, time, space: space === "3d" }));
 }

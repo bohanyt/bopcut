@@ -58,6 +58,10 @@ describe("the keyframes of a point's way", () => {
 		const { lost, animations } = keysOf(samples);
 		expect(lost).toEqual([{ from: 30 * FRAME, to: 60 * FRAME }]);
 		expect(played(animations, 45 * FRAME).x).toBe(30);
+		// Nor in a loss that is short enough to go straight across.
+		const short = keysOf(Array.from({ length: 70 }, (_, i) => sample(i, i === 33 || i === 34 ? 900 : i, 0, i > 30 && i < 37 && i !== 33 && i !== 34)));
+		expect(short.lost).toEqual([]);
+		expect(played(short.animations, 33 * FRAME).x).toBeCloseTo(33, 0);
 	});
 
 	test("picked again: the keyframes before stay, and the new ones come after", () => {
@@ -132,6 +136,9 @@ describe("a title on a point of a film", () => {
 		expect(keys).toBeLessThan(8);
 		expect(travel).toBeGreaterThan(500);
 		for (const at of [1, 1.5, 2, 3, 3.9]) { const { x, y } = apart(tracks, t(at)); expect(Math.hypot(x - 100, y + 40)).toBeLessThan(1); }
+		expect(follow(tracksWith()).replaced).toBe(false);
+		// Put on it anew, the way it went by itself is gone, which is said.
+		expect(follow(changed(tracks, "title", () => ({ attachedTo: undefined }))).replaced).toBe(true);
 		const moved = changed(tracks, "film", ({ params }) => ({ params: { ...params, "transform.positionX": 200, "transform.scaleX": 2, "transform.scaleY": 2, "transform.rotate": 90 } }));
 		// Twice as far, and turned with it.
 		for (const at of [1, 2, 3.9]) { const { x, y } = apart(moved, t(at)); expect(Math.hypot(x - 80, y - 200)).toBeLessThan(2); }

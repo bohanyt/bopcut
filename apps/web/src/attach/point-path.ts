@@ -35,8 +35,8 @@ const BRIDGED = TICKS_PER_SECOND / 4;
 /** Fewer frames than this between two losses are not trusted. */
 const FEWEST = 3;
 
-/** The stretches of frames where the point was seen, as indexes [first, last], with short losses bridged. */
-function seenStretches(samples: readonly PathSample[]): [number, number][] {
+/** The runs of frames where the point was seen, as indexes [first, last]. */
+function seenRuns(samples: readonly PathSample[]): [number, number][] {
 	const runs: [number, number][] = [];
 	samples.forEach(({ lost }, i) => {
 		const last = runs[runs.length - 1];
@@ -44,9 +44,20 @@ function seenStretches(samples: readonly PathSample[]): [number, number][] {
 		if (last && last[1] === i - 1) last[1] = i;
 		else runs.push([i, i]);
 	});
-	const sure = runs.filter(([from, to]) => to - from + 1 >= FEWEST || runs.length === 1);
+	return runs;
+}
+
+/** The samples with a run too short to be trusted taken for lost, unless it is the only one. */
+function trusted(samples: readonly PathSample[]): readonly PathSample[] {
+	const runs = seenRuns(samples);
+	const short = new Set(runs.length === 1 ? [] : runs.filter(([from, to]) => to - from + 1 < FEWEST).flatMap(([from, to]) => Array.from({ length: to - from + 1 }, (_, i) => from + i)));
+	return short.size === 0 ? samples : samples.map((sample, i) => (short.has(i) ? { ...sample, lost: true } : sample));
+}
+
+/** The stretches where the point was seen, with short losses bridged. */
+function seenStretches(samples: readonly PathSample[]): [number, number][] {
 	const joined: [number, number][] = [];
-	for (const run of sure) {
+	for (const run of seenRuns(samples)) {
 		const last = joined[joined.length - 1];
 		if (last && samples[run[0]].time - samples[last[1]].time <= BRIDGED) last[1] = run[1];
 		else joined.push([...run]);
@@ -136,7 +147,8 @@ const rounded = (value: number) => Math.round(value * 100) / 100 + 0;
  * Keyframes through the samples (in order of time), as few as stay `close` to them. Where the point was lost
  * for longer the clip waits: a step from the last place it was seen at, before the first one that place already.
  */
-export function pathKeys(samples: readonly PathSample[], close: number): Keys & { lost: LostStretch[] } {
+export function pathKeys(measured: readonly PathSample[], close: number): Keys & { lost: LostStretch[] } {
+	const samples = trusted(measured);
 	const keys: Keys = { x: [], y: [] };
 	const lost: LostStretch[] = [];
 	const add = (time: number, { x, y }: Point, segmentToNext: ScalarAnimationKey["segmentToNext"]) => {

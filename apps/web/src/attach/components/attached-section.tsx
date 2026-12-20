@@ -106,6 +106,7 @@ function PointLines({ element, trackId, name }: { element: TimelineElement; trac
 	const editor = useEditor();
 	const clip = { trackId, elementId: element.id };
 	const disabled = useEditor((e) => { const found = e.timeline.getElementsWithTracks({ elements: [clip] })[0]; return !!found && isLockedElement(found.track, found.element); });
+	const isFlat = useEditor((e) => e.scenes.getActiveSceneOrNull()?.space !== "3d");
 	const time = (ticks: number) => formatTime((element.startTime + ticks) / TICKS_PER_SECOND);
 	return (
 		<div className="flex flex-col gap-2" data-follows-point>
@@ -116,7 +117,7 @@ function PointLines({ element, trackId, name }: { element: TimelineElement; trac
 						{t("attach.point.lostSpan", { from: time(from), to: time(to) })}
 					</Button>
 				))}
-				<Button variant="outline" size="sm" disabled={disabled} data-point-again onClick={() => startPointPick(editor, clip, { again: true })}>{t("attach.point.again")}</Button>
+				{isFlat && <Button variant="outline" size="sm" disabled={disabled} data-point-again onClick={() => startPointPick(editor, clip, { again: true })}>{t("attach.point.again")}</Button>}
 				<Button variant="outline" size="sm" disabled={disabled} data-point-stop onClick={() => stopFollowing(editor, clip)}>{t("attach.point.stop")}</Button>
 			</div>
 		</div>

@@ -275,8 +275,6 @@ export function fitToFrame(scene: TScene, to: Frame): TScene {
 				...rest, x: fit.place(holder, "x")(rest.x), y: fit.place(holder, "y")(rest.y), z: rest.z * scale,
 				scaleX: rest.scaleX * fit.fill(holder).x, scaleY: rest.scaleY * fit.fill(holder).y,
 			},
-			// How far it stays from a point it follows.
-			...(element.attachedTo!.offset && { offset: { x: element.attachedTo!.offset.x * (x(1) - x(0)), y: element.attachedTo!.offset.y * (y(1) - y(0)) } }),
 		} : undefined;
 		return { ...element, params, ...(animations && { animations }), ...(masks && { masks }), ...(attached && { attachedTo: attached }) };
 	};

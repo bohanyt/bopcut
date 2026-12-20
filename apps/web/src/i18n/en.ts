@@ -1715,6 +1715,7 @@ export const en = {
 	"attach.point.noVideo": "No video plays under this clip. Put it over a video first.",
 	"attach.point.following": "Following the point… {percent}%",
 	"attach.point.done": "{name} follows the point ({keys} keyframes).",
+	"attach.point.replaced": "Its own position keyframes were replaced.",
 	"attach.point.lostAt": "The point was lost at {time}. The clip waits there.",
 	"attach.point.show": "Show",
 	"attach.point.noDetail": "That spot is too plain to follow. Pick an edge or a corner.",

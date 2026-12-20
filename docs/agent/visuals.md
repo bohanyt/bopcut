@@ -116,6 +116,7 @@ An agent does the same with `{op:"face-follow", match:<a video clip>, point:{x,y
 
 **A point in a video…** (the last row of **Attach to…**) or the quick tool **Follow a point** keeps a text, sticker, picture, shape or video on something inside a video: a click on it in the preview, and the editor looks for it in every frame both clips are there, both ways from that moment. Then the clip is attached to the video (`attachedTo`, see *Attached clips* in [Drafts](drafts.md#draft-reliability)) and has `transform.positionX/Y` keyframes, as few as stay within a pixel of the point.
 
+- They take the place of the clip's own position keyframes and of a rule for its position, such as a slide-in; scale, opacity and turn stay its own.
 - The keyframes are written as if the video stood still where it was at the pick. So the video can be moved, turned, zoomed or made to follow a face afterwards, and the clip stays on the point.
 - `attachedTo.offset` (`{x, y}`, pixels) is how far the clip stays from the point; the point's own way is the keyframes less that. Dragging the clip in the preview moves the whole way and the offset. A number typed in Properties changes one keyframe.
 - Where the point is not seen for a quarter of a second or longer, the clip waits: those position keyframes have a step to the next one. The timeline marks the stretch, and Properties lists it. **Pick the point again** there writes new keyframes from where it was lost to the end; the ones before stay. **Stop following** leaves the clip where it is seen.
