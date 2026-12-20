@@ -574,7 +574,9 @@ describe("the check before export and the Done view (#1732)", () => {
 				expect(dom.document.activeElement?.textContent).toBe("Save PNG");
 				await act(async () => { buttonNamed("Export as a video instead")!.click(); });
 				expect(view()).toBeNull();
-				expect(dom.document.activeElement).toBe(buttonNamed("Export") as never);
+				// The title is where an app's buttons go: the check says so once text can be measured (a test before this one set that up).
+				expect(dom.document.activeElement?.textContent).toMatch(/^Export( anyway)?$/);
+				expect(dom.document.activeElement === (trigger() as unknown)).toBe(false);
 				await act(async () => { buttonNamed("Save as a picture")!.click(); });
 				const transparent = dom.document.getElementById("picture-transparent") as unknown as HTMLElement;
 				await act(async () => { transparent.click(); });

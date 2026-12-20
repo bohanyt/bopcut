@@ -1,2 +1,2 @@
 [test]
-preload = ["./test-wasm-setup.js", "./test-i18n-setup.ts"]
+preload = ["./test-timers-setup.ts", "./test-wasm-setup.js", "./test-i18n-setup.ts"]
