@@ -264,6 +264,8 @@ export const en = {
 	"newVoice.shared": "{name} is used in other places too, so what is inside stayed as it was.",
 	"newVoice.morePassages": "{count} more passages said differently",
 	"newVoice.captionsGone": "{count} captions removed: {captions}",
+	"newVoice.offer": "The whole script is recorded. Pictures and captions are still where they were.",
+	"newVoice.follow": "Follow the recording",
 	"newVoice.which": "Which voice does it replace?",
 	"newVoice.whichHint": "More than one voice here says these words.",
 	"newVoice.replace": "Replace",

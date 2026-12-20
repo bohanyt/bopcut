@@ -58,6 +58,11 @@ export function voiceRows({ told, scenes, sceneId }: { told: ReplacedVoice; scen
 	].sort((a, b) => a.start - b.start);
 }
 
+/** A take nobody cut, sped up, keyframed or locked. */
+const asRecorded = (clip: TimelineElement, tracks: SceneTracks, fps: FrameRate): clip is UploadAudioElement =>
+	clip.type === "audio" && clip.sourceType === "upload" && clip.trimStart === 0 && clip.trimEnd <= (TICKS_PER_SECOND * fps.denominator) / fps.numerator
+	&& !clip.retime && !Object.keys(clip.animations ?? {}).length && !tracks.audio.some((track) => isLockedElement(track, clip) && (track.elements as TimelineElement[]).includes(clip));
+
 /**
  * The scenes with the sound clips `ids` as the new voice. A take that is as it was recorded is laid out where the old
  * voice was, with its long pauses; once any of them is cut, sped up or keyframed, all stay as the person has them.
@@ -66,10 +71,8 @@ export function withNewVoice({ scenes, sceneId, ids, old, wordsOf, guessed, fps 
 	const { tracks } = scenes.find(({ id }) => id === sceneId)!;
 	const clips = voiceClips(tracks, ids);
 	const captions = tracks.overlay.flatMap((track): TimelineElement[] => track.elements).filter((clip) => clip.type === "text" && ids.has(clip.captionOf ?? "")).map(({ id }) => id);
-	const frame = (TICKS_PER_SECOND * fps.denominator) / fps.numerator;
-	const asRecorded = (clip: TimelineElement): clip is UploadAudioElement => clip.type === "audio" && clip.sourceType === "upload" && clip.trimStart === 0 && clip.trimEnd <= frame
-		&& !clip.retime && !Object.keys(clip.animations ?? {}).length && !tracks.audio.some((track) => isLockedElement(track, clip) && (track.elements as TimelineElement[]).includes(clip));
-	const recordings = !captions.length && clips.every(asRecorded) ? clips.map((clip): Recording => ({
+	const whole = clips.filter((clip) => asRecorded(clip, tracks, fps));
+	const recordings = !captions.length && whole.length === clips.length ? whole.map((clip): Recording => ({
 		mediaId: clip.mediaId, duration: (clip.sourceDuration ?? clip.duration) / TICKS_PER_SECOND, words: wordsOf(clip.mediaId) ?? [], clip,
 	})) : undefined;
 	return replaceVoice({
@@ -104,6 +107,26 @@ export function canBeNewVoice({ editor, tracks, clips }: { editor: EditorCore; t
 	const wordsOf = wordsIn(editor, new Map(editor.media.getAssets().flatMap(({ id, name }) => (linesOfTake(name) ? [[id, [{ text: name, start: 0, end: 1 }]]] : []))));
 	return hasOtherVoice(tracks, new Set(clips.map(({ id }) => id)), wordsOf)
 		&& clips.some((clip) => clip.duration > SHORTEST_VOICE * TICKS_PER_SECOND || ("mediaId" in clip && !!wordsOf(clip.mediaId)?.length));
+}
+
+/**
+ * The last line of the script is recorded: where the edit was made before the voice, or for another one, the takes of
+ * the script can take its place right away. They are the ones just kept, and those of its other lines beside them.
+ */
+export function offerNewVoice({ editor, t }: { editor: EditorCore; t: Translate }): void {
+	const project = editor.project.getActiveOrNull(), tracks = editor.scenes.getActiveSceneOrNull()?.tracks;
+	if (!project || !tracks) return;
+	const assets = new Map(editor.media.getAssets().map((asset) => [asset.id, asset]));
+	const assetOf = (clip: TimelineElement) => ("mediaId" in clip && clip.mediaId ? assets.get(clip.mediaId) : undefined);
+	const lines = (clip: TimelineElement) => linesOfTake(assetOf(clip)?.name ?? "")?.join();
+	const { kept } = editor.voiceOver, recorded = new Set(voiceClips(tracks, kept).map(lines));
+	const takes = tracks.audio.flatMap((track) => (track.elements.some(({ id }) => kept.has(id)) ? track.elements.flatMap((clip) =>
+		(kept.has(clip.id) || (lines(clip) && !recorded.has(lines(clip)) && asRecorded(clip, tracks, project.settings.fps)) ? [{ trackId: track.id, elementId: clip.id }] : [])) : []));
+	const clips = voiceClips(tracks, new Set(takes.map(({ elementId }) => elementId)));
+	const runs = useTakeWordsRuns.getState();
+	const heard = clips.every((clip) => lines(clip) || assetOf(clip)?.words?.length || runs[assetOf(clip)?.id ?? ""]);
+	if (!heard || !canBeNewVoice({ editor, tracks, clips })) return;
+	toast.info(t("newVoice.offer"), { id: "new-voice-offer", duration: 60_000, action: { label: t("newVoice.follow"), onClick: () => useAsNewVoice({ editor, clips: takes, t }) } });
 }
 
 /** The clips become the new voice of what says the same words: at once, or after asking which of several voices it is. */

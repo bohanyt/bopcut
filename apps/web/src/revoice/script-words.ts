@@ -61,7 +61,7 @@ export async function wordsFromScript({ projectId, assets }: { projectId: string
 	const found = new Map<string, SourceWord[]>();
 	const named = assets.filter(({ name, words }) => !words?.length && linesOfTake(name));
 	if (!named.length) return found;
-	const lines = await scriptOf(projectId);
+	const lines = await scriptOf(projectId).catch(() => []);
 	await Promise.all(named.map(async (asset) => {
 		const text = textOfTake(asset.name, lines);
 		if (!text || !asset.duration) return;

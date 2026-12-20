@@ -94,6 +94,8 @@ export class VoiceOver {
 	/** The script line on screen when the take started (Script panel open). */
 	private scriptFrom: string | null = null;
 	private finishing: Promise<void> | null = null;
+	/** The clips of the takes the person kept since the page opened. */
+	readonly kept = new Set<string>();
 	private preferredTracks = new Map<string, string>();
 	private unsubscribers: (() => void)[];
 	private guardAttached = false;
@@ -252,6 +254,8 @@ export class VoiceOver {
 
 	done(): void {
 		if (this.state.phase !== "review") return;
+		const placed = this.session?.anchors[0];
+		if (placed) this.kept.add(placed.element.id);
 		this.session = null;
 		this.update({ phase: "idle", takes: [], activeTake: undefined });
 	}

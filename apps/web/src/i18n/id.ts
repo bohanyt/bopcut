@@ -267,6 +267,8 @@ export const id = {
 	"newVoice.shared": "{name} juga dipakai di tempat lain, jadi isinya tidak diubah.",
 	"newVoice.morePassages": "{count} bagian lain diucapkan beda",
 	"newVoice.captionsGone": "{count} caption dihapus: {captions}",
+	"newVoice.offer": "Semua baris naskah sudah direkam. Gambar dan caption masih di waktu yang lama.",
+	"newVoice.follow": "Ikuti rekaman",
 	"newVoice.which": "Suara mana yang diganti?",
 	"newVoice.whichHint": "Ada lebih dari satu suara di sini yang mengucapkan kata-kata ini.",
 	"newVoice.replace": "Ganti",

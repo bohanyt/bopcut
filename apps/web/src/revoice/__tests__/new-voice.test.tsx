@@ -22,7 +22,7 @@ const { LocaleProvider } = await import("@/i18n/provider");
 const { createTranslator } = await import("@/i18n/translate");
 const { useTakeWordsRuns, useTakeWordsStatus } = await import("@/recording/take-words");
 const { toast } = await import("sonner");
-const { canBeNewVoice, useAsNewVoice, useNewVoice, withNewVoice } = await import("../new-voice");
+const { canBeNewVoice, offerNewVoice, useAsNewVoice, useNewVoice, withNewVoice } = await import("../new-voice");
 const { NewVoiceCard, VoiceRows } = await import("../components/new-voice-card");
 const { WhichVoiceHost } = await import("../components/which-voice-dialog");
 
@@ -222,6 +222,36 @@ test("takes read from the script need no words of their own: the script has them
 		globalThis.fetch = fetched;
 		useTakeWordsStatus.setState({}, true);
 	}
+});
+
+test("once the script is recorded, the edit is offered to follow: the takes just kept, and those of its other lines", () => {
+	const half = LINE.length / 2, [first, second] = [LINE.slice(0, LINE.indexOf(" ", half)), LINE.slice(LINE.indexOf(" ", half) + 1)];
+	const planned = { ...text("caption", 0, 6), caption: { words: say(LINE) } } as unknown as TextElement;
+	const open = (more: Parameters<typeof scenes>[0] = {}, kept = ["two"]) => {
+		toasts.length = 0;
+		const editor = setup(scenes({ voice: [], texts: [planned], sounds: [take("one", 0), take("two", 9)].map((clip) => ({ ...clip, id: (clip as { mediaId: string }).mediaId })), ...more }));
+		const own: Record<string, string> = { one: first, two: second };
+		editor.media.setAssets({ assets: ["one", "two", "before"].map((id, i) => ({ id, name: `Voice ${i + 1} · ${id === "one" ? "A01" : "A02"}`, type: "audio" as const, duration: 9, words: say(own[id] ?? second, { step: 0.6, start: 0.5 }), file: new File(["v"], `${id}.wav`) })) });
+		for (const id of kept) editor.voiceOver.kept.add(id);
+		offerNewVoice({ editor, t: T });
+		return editor;
+	};
+	const editor = open();
+	expect(toasts).toMatchObject([["info", "The whole script is recorded. Pictures and captions are still where they were.", { action: { label: "Follow the recording" } }]]);
+	// The first line was recorded another day.
+	(toasts[0][2]!.action as unknown as { onClick: () => void }).onClick();
+	const voice = all(editor).filter(({ type }) => type === "audio");
+	expect(voice.map((clip) => (clip as { mediaId: string }).mediaId)).toEqual(["one", "two"]);
+	expect(voice[1].startTime / t(1)).toBeLessThan(6);
+	expect(start(editor, "label")).toBeGreaterThan(3);
+	// The same line recorded before is the old voice, and a take the person has cut is as they want it.
+	open({ sounds: [{ ...take("before", 0), id: "before" } as TimelineElement, { ...take("two", 9), id: "two" } as TimelineElement] });
+	expect(toasts).toHaveLength(1);
+	// Nothing was made before the voice, or nothing was recorded.
+	open({ texts: [] });
+	expect(toasts).toEqual([]);
+	open({}, []);
+	expect(toasts).toEqual([]);
 });
 
 test("the menu offers it for sounds that can be a voice, where there is another one", () => {
