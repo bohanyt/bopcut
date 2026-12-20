@@ -49,6 +49,8 @@ afterEach(async () => {
 /** A project with a ten-minute talk in Media (`url` left out: a file the browser cannot play). */
 function openEditor({ url = "/media/talk.mp4" }: { url?: string | null } = {}) {
 	EditorCore.reset();
+	// Another test file of the same run may have left it open.
+	useSourceView.getState().close();
 	const editor = EditorCore.getInstance();
 	editor.save.stop();
 	const scenes = fixture();
