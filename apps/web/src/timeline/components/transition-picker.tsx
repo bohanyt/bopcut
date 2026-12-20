@@ -370,11 +370,19 @@ function SettingColor({ settingKey, label, value, onCommit }: { settingKey: stri
 }
 
 /** Opens the list at the kind the clip has: the stylised ones are below the others, out of sight. */
-export function showPicked(list: HTMLElement | null) {
-	const tile = list?.querySelector('[aria-pressed="true"]');
-	if (!list || !tile) return;
+export function showPicked(list: HTMLElement) {
+	const tile = list.querySelector('[aria-pressed="true"]');
+	if (!tile) return;
 	const below = tile.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom;
 	if (below > 0) list.scrollTop += below + 12;
+}
+
+/** `showPicked` as the list appears, and a frame later, when the popover has the height the screen leaves it. */
+function openAtPicked(list: HTMLElement | null) {
+	if (!list) return;
+	showPicked(list);
+	const frame = requestAnimationFrame(() => showPicked(list));
+	return () => cancelAnimationFrame(frame);
 }
 
 function PickerBody({ element, track }: { element: TimelineElement; track: ClipLane }) {
@@ -433,7 +441,7 @@ function PickerBody({ element, track }: { element: TimelineElement; track: ClipL
 	return (
 		<div className="flex max-h-[min(34rem,var(--radix-popover-content-available-height,80dvh))] w-96 max-w-[calc(100vw-1rem)] flex-col" data-transition-picker={element.id}>
 			<style href="transition-tiles" precedence="default">{TILE_CSS}</style>
-			<div ref={showPicked} className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3">
+			<div ref={openAtPicked} className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3">
 				<p className="text-sm font-medium">{t("transitionMenu.title")}</p>
 				<p className="text-muted-foreground text-xs" id={`${element.id}-simple`}>{t("transitionMenu.simple")}</p>
 				<div role="group" aria-labelledby={`${element.id}-simple`} className="grid grid-cols-4 gap-1.5">

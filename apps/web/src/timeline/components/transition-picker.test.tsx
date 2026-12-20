@@ -30,6 +30,8 @@ const globals = {
 	Node: dom.Node,
 	HTMLElement: dom.HTMLElement,
 	getComputedStyle: dom.getComputedStyle.bind(dom),
+	requestAnimationFrame: dom.requestAnimationFrame.bind(dom),
+	cancelAnimationFrame: dom.cancelAnimationFrame.bind(dom),
 	ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
 	IS_REACT_ACT_ENVIRONMENT: true,
 };
@@ -242,7 +244,6 @@ test("the picker opens at the transition the clip has when that is below what fi
 	burn.setAttribute("aria-pressed", "true");
 	showPicked(list as never);
 	expect(list.scrollTop).toBe(112);
-	showPicked(null);
 });
 
 test("a clip that is gone gets no picker", async () => {
