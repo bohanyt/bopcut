@@ -4,6 +4,7 @@ import { execFile } from "node:child_process";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { RetrievalError, toolsFromEnv } from "@/retrieval/server";
+import { inBackground } from "@/services/jobs/background";
 import { type Segment, type VolumeKeyframe, duckKeyframes, frameLevels, mergeSegments, speechSegments } from "./duck";
 
 // 8 kHz is plenty to tell speech from silence and keeps an hour of voice near 115 MB of samples.
@@ -18,7 +19,7 @@ export function ffmpegPcmReader(env: Record<string, string | undefined> = proces
 	return (file, start, duration) =>
 		new Promise((resolve, reject) => {
 			const args = [...tools.ffmpeg.slice(1), "-hide_banner", "-loglevel", "error", "-ss", start.toFixed(3), "-t", duration.toFixed(3), "-i", file, "-vn", "-ac", "1", "-ar", String(SAMPLE_RATE), "-f", "f32le", "-"];
-			execFile(tools.ffmpeg[0], args, { encoding: "buffer", maxBuffer: (MAX_VOICE_SECONDS + 5) * SAMPLE_RATE * 4, windowsHide: true }, (error, stdout, stderr) => {
+			inBackground(execFile(tools.ffmpeg[0], args, { encoding: "buffer", maxBuffer: (MAX_VOICE_SECONDS + 5) * SAMPLE_RATE * 4, windowsHide: true }, (error, stdout, stderr) => {
 				if (error) {
 					const code = (error as NodeJS.ErrnoException).code;
 					reject(new RetrievalError(code === "ENOENT" ? "ffmpeg was not found. Install it or set BOPENCUT_FFMPEG." : `ffmpeg failed: ${String(stderr).trim().split(/\r?\n/).slice(-2).join(" ")}`));
@@ -27,7 +28,7 @@ export function ffmpegPcmReader(env: Record<string, string | undefined> = proces
 				const bytes = new Uint8Array(stdout.byteLength - (stdout.byteLength % 4));
 				bytes.set(stdout.subarray(0, bytes.length));
 				resolve(new Float32Array(bytes.buffer));
-			});
+			}));
 		});
 }
 

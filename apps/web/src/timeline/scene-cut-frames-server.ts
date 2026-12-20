@@ -2,6 +2,7 @@
 // shots without a browser (the editor reads them with WebCodecs: scene-cut-frames). Node only.
 import { spawn } from "node:child_process";
 import { toolsFromEnv } from "@/retrieval/server";
+import { ffmpegShare, inBackground } from "@/services/jobs/background";
 import { withJobSlot } from "@/services/jobs/job-gate";
 import { SCENE_FRAME_WIDTH, sceneSignalBuilder, type SceneSignal } from "./scene-cuts";
 
@@ -77,11 +78,11 @@ async function readFrom({ file, times, from, width, height, signal, ffmpeg }: {
 	};
 	const [exe, ...args] = ffmpeg;
 	await withJobSlot(signal, () => new Promise<void>((resolve, reject) => {
-		const child = spawn(exe, [
-			...args, "-hide_banner", "-nostats", "-loglevel", "info", "-seek_timestamp", "1", "-ss", String(from), "-i", file, "-t", String(span),
+		const child = inBackground(spawn(exe, [
+			...args, "-hide_banner", "-nostats", "-loglevel", "info", ...ffmpegShare(), "-seek_timestamp", "1", "-ss", String(from), "-i", file, "-t", String(span),
 			"-an", "-sn", "-dn", "-fps_mode", "passthrough", "-vf", `scale=${width}:${height}:flags=area,format=gray,showinfo`,
 			"-f", "rawvideo", "-pix_fmt", "gray", "pipe:1",
-		], { windowsHide: true, signal: signal ? AbortSignal.any([signal, stop.signal]) : stop.signal, stdio: ["ignore", "pipe", "pipe"] });
+		], { windowsHide: true, signal: signal ? AbortSignal.any([signal, stop.signal]) : stop.signal, stdio: ["ignore", "pipe", "pipe"] }));
 		let pending: Buffer = Buffer.alloc(0), lines = "", errors = "";
 		child.stdout.on("data", (chunk: Buffer) => {
 			pending = pending.length ? Buffer.concat([pending, chunk]) : chunk;

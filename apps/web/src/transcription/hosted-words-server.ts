@@ -20,6 +20,7 @@ import { readProjectScript } from "@/agent/script-server";
 import { dropMadeUpWords, dropNoSpeechWords, MAX_PROMPT_CHARS, parseHostedWords, parseSilences, refineWordEdges, takeScriptPrompt, type Silence } from "./hosted-words";
 import { fixWords, glossaryPrompt, parseGlossary } from "./glossary";
 import { readGlossary } from "./glossary-server";
+import { inBackground } from "@/services/jobs/background";
 import { withJobSlot } from "@/services/jobs/job-gate";
 import { speechSettings } from "@/accounts/store";
 import { WORDS_LANGUAGE } from "@/accounts/types";
@@ -72,10 +73,10 @@ export function ffmpegSpeechEncoder(env: Record<string, string | undefined> = pr
 		const out = path.join(os.tmpdir(), `bopcut-words-${randomUUID()}.mp3`);
 		try {
 			const { error, log } = await withJobSlot(signal, () => new Promise<{ error: Error | null; log: string }>((resolve) => {
-				execFile(tools.ffmpeg[0], [...tools.ffmpeg.slice(1), "-hide_banner", "-nostats", "-loglevel", "info", "-y",
+				inBackground(execFile(tools.ffmpeg[0], [...tools.ffmpeg.slice(1), "-hide_banner", "-nostats", "-loglevel", "info", "-y",
 					...(range ? ["-ss", range.start.toFixed(3)] : []), "-i", file, ...(range ? ["-t", (range.end - range.start).toFixed(3)] : []),
 					...ffmpegAudioMap(track), "-af", "silencedetect=noise=-40dB:d=0.18", "-ac", "1", "-ar", "16000", "-b:a", "48k", "-fs", String(maxBytes + 64 * 1024), out],
-				{ windowsHide: true, signal, maxBuffer: 16 * 1024 * 1024 }, (error, _stdout, stderr) => resolve({ error, log: String(stderr) }));
+				{ windowsHide: true, signal, maxBuffer: 16 * 1024 * 1024 }, (error, _stdout, stderr) => resolve({ error, log: String(stderr) })));
 			}));
 			if (((await fs.stat(out).catch(() => null))?.size ?? 0) > maxBytes) throw new Error(TOO_LONG);
 			if (error) {

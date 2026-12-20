@@ -11,6 +11,7 @@ import { clipSpeed } from "@/retime/curve";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { fileInside } from "./inside";
 import { readReviewableProject } from "./transcript-view-server";
+import { inBackground } from "@/services/jobs/background";
 import { withJobSlot } from "@/services/jobs/job-gate";
 
 /** Only the first 20 minutes of a file are read. */
@@ -26,7 +27,7 @@ export type DecodeMusic = (file: string, signal: AbortSignal, track?: number) =>
 export function ffmpegMusic(env: Record<string, string | undefined> = process.env): DecodeMusic {
 	const { ffmpeg } = toolsFromEnv(env);
 	return (file, signal, track = 0) => withJobSlot(signal, () => new Promise((resolve, reject) => {
-		execFile(ffmpeg[0], [...ffmpeg.slice(1), "-hide_banner", "-nostats", "-loglevel", "error", "-i", file, ...ffmpegAudioMap(track),
+		inBackground(execFile(ffmpeg[0], [...ffmpeg.slice(1), "-hide_banner", "-nostats", "-loglevel", "error", "-i", file, ...ffmpegAudioMap(track),
 			"-t", String(MAX_SECONDS), "-ac", "1", "-ar", String(BEAT_SAMPLE_RATE), "-f", "f32le", "pipe:1"],
 		{ windowsHide: true, signal, encoding: "buffer", maxBuffer: MAX_SECONDS * BEAT_SAMPLE_RATE * 4 + 4096 }, (error, stdout, stderr) => {
 			if (error) {
@@ -38,7 +39,7 @@ export function ffmpegMusic(env: Record<string, string | undefined> = process.en
 			const bytes = stdout.subarray(0, stdout.length - (stdout.length % 4));
 			// A copy, so the samples start on a 4-byte boundary.
 			resolve(new Float32Array(Uint8Array.from(bytes).buffer));
-		});
+		}));
 	}));
 }
 

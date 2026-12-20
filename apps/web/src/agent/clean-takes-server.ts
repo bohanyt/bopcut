@@ -25,6 +25,7 @@ import { readProjectScript } from "./script-server";
 import { PAUSE_LEVEL, PEAK_FILTERS, pauseLevel, peakCollector, quietRuns } from "./quiet-floor";
 import { type FrameLoudness, frameCollector, loudnessGain, MONO_IN_STEREO, spanLoudness } from "./span-loudness";
 import { readReviewableProject } from "./transcript-view-server";
+import { inBackground } from "@/services/jobs/background";
 import { withJobSlot } from "@/services/jobs/job-gate";
 
 /** The integrated loudness (LUFS) each line is brought to by default. */
@@ -59,8 +60,8 @@ function scanOnce(file: string, { loudness, track = 0 }: { loudness: boolean; tr
 	const [exe, ...args] = toolsFromEnv().ffmpeg;
 	const filter = `${peaks ? `${PEAK_FILTERS},` : ""}silencedetect=noise=${PAUSE_LEVEL}dB:d=0.1${loudness ? ",ebur128=peak=true:framelog=info" : ""}`;
 	return withJobSlot(signal, () => new Promise((resolve, reject) => {
-		const child = spawn(exe, [...args, "-hide_banner", "-nostats", "-loglevel", "info", "-i", file, ...ffmpegAudioMap(track), "-af", filter, "-f", "null", "-"],
-			{ windowsHide: true, signal, stdio: ["ignore", "ignore", "pipe"] });
+		const child = inBackground(spawn(exe, [...args, "-hide_banner", "-nostats", "-loglevel", "info", "-i", file, ...ffmpegAudioMap(track), "-af", filter, "-f", "null", "-"],
+			{ windowsHide: true, signal, stdio: ["ignore", "ignore", "pipe"] }));
 		const frames = frameCollector();
 		const windows = peakCollector();
 		let silences = "", rest = "", last = "";
@@ -128,13 +129,13 @@ export async function renderVerifyAudio(lines: VerifyPiece[][], signal: AbortSig
 	const out = path.join(os.tmpdir(), `bopcut-verify-${randomUUID()}.mp3`);
 	args.push("-filter_complex", filters.join(";"), "-map", "[out]", "-ac", "1", "-ar", "16000", "-b:a", "48k", out);
 	try {
-		await new Promise<void>((resolve, reject) => {
-			execFile(ffmpeg[0], args, { windowsHide: true, signal, maxBuffer: 4 * 1024 * 1024 }, (error, _stdout, stderr) => {
+		await withJobSlot(signal, () => new Promise<void>((resolve, reject) => {
+			inBackground(execFile(ffmpeg[0], args, { windowsHide: true, signal, maxBuffer: 4 * 1024 * 1024 }, (error, _stdout, stderr) => {
 				if (!error) return resolve();
 				const code = (error as NodeJS.ErrnoException).code;
 				reject(new Error(code === "ENOENT" ? "ffmpeg was not found. Install it or set BOPENCUT_FFMPEG." : `ffmpeg failed: ${String(stderr).trim().split(/\r?\n/).slice(-1)[0]}`));
-			});
-		});
+			}));
+		}));
 		return new Uint8Array(await fs.readFile(out));
 	} finally {
 		await fs.rm(out, { force: true }).catch(() => {});

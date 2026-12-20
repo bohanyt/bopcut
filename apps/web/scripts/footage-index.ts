@@ -10,6 +10,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { loadEnvLocal } from "./retrieval-cli";
 import { commandFromSetting } from "../src/retrieval/server";
+import { inBackground } from "../src/services/jobs/background";
 import { parseSourceWords } from "../src/media/words";
 import { fingerprintFile } from "../src/agent/asset-fingerprint";
 import { type FootageSignals, footageWindows, formatWindows, parseMomentaryLoudness, parseSceneScores, windowCoverage } from "../src/agent/footage-index";
@@ -53,7 +54,7 @@ export function parseIndexArgs(argv: string[]) {
 
 function run(command: string[]): Promise<{ code: number | null; err: string }> {
 	return new Promise((resolve, reject) => {
-		const child = spawn(command[0], command.slice(1), { stdio: ["ignore", "ignore", "pipe"], windowsHide: true });
+		const child = inBackground(spawn(command[0], command.slice(1), { stdio: ["ignore", "ignore", "pipe"], windowsHide: true }));
 		let err = "";
 		child.stderr.on("data", (chunk) => { err += chunk; });
 		child.once("error", reject);

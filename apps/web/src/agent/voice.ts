@@ -3,7 +3,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { parseSourceWords, type SourceWord } from "@/media/words";
 import { Cancelled } from "@/retrieval/jobs";
-import { runProcess, withToolScratch } from "@/retrieval/process";
+import { runHeavyTool, withToolScratch } from "@/retrieval/process";
 import { commandFromSetting, type Runner } from "@/retrieval/server";
 import { atomicWrite, renameWithRetry } from "@/services/storage/server/files";
 import { fileInside } from "./inside";
@@ -57,7 +57,7 @@ export async function agentFilesFolder(filesRoot: string, name: string) {
  * The command is called as `<BOPENCUT_TTS> --text-file IN --out OUT.wav --words OUT.json`.
  */
 export async function voiceCommand(input: VoiceInput, filesRoot: string, signal: AbortSignal,
-	setting = process.env.BOPENCUT_TTS, runner: Runner = runProcess) {
+	setting = process.env.BOPENCUT_TTS, runner: Runner = runHeavyTool) {
 	if (!voiceName.test(input.name)) throw new Error("Pass --name with 1-64 letters, digits, - or _.");
 	const tool = setting?.trim() ? commandFromSetting(setting, "") : [];
 	if (!tool[0]) throw new Error("Set BOPENCUT_TTS to a text-to-speech command first (see AGENT.md, voice).");

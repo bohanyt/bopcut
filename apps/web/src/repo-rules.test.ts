@@ -81,6 +81,20 @@ function codeFiles(dir: string): string[] {
 	});
 }
 
+// The supervised runner (retrieval/process) lowers the priority itself. The others start no background work: the
+// hidden browser, Blender opened for the person, and questions about the computer.
+const STARTS_TOOLS = new Set(["retrieval/process.ts", "retrieval/process-windows.ts", "agent/hidden-browser.ts", "agent/blender-server.ts", "setup/setup-server.ts"]);
+
+test("every tool the server starts gives way to the editor (services/jobs/background)", () => {
+	const found = codeFiles(source).flatMap((file) => {
+		const name = path.relative(source, file).replaceAll("\\", "/");
+		const text = readFileSync(file, "utf8");
+		if (STARTS_TOOLS.has(name) || !text.includes("node:child_process")) return [];
+		return [...text.matchAll(/(?<!inBackground\()(?<![\w.])(?:spawn|execFile)\(/g)].map(({ index }) => `${name}:${text.slice(0, index).split("\n").length}`);
+	});
+	expect(found).toEqual([]);
+});
+
 // Only a file's own imports are checked: a client file that imports a module which then imports Node
 // code is left to the build. Name such a module *-server, or put it under a server/ folder.
 const NODE_ONLY = /^(node:|bun:|(fs|fs\/promises|path|path\/posix|os|child_process|crypto|stream|stream\/web|net|http|https|zlib|worker_threads|url|util)$)/;

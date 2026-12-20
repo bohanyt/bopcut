@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { Cancelled } from "@/retrieval/jobs";
-import { runProcess, withToolScratch } from "@/retrieval/process";
+import { runHeavyTool, withToolScratch } from "@/retrieval/process";
 import { commandFromSetting, type Runner, toolsFromEnv } from "@/retrieval/server";
 import { renameWithRetry } from "@/services/storage/server/files";
 import { AI_LENGTH_SLACK, readLayout, soundLag, writeAligned } from "./denoise-ai";
@@ -210,7 +210,7 @@ export const DENOISE_LENGTH_SLACK = 0.05;
  * denoised/<name>.wav; earlier files of the name stay until the new one is done.
  */
 export async function denoiseCommand(input: DenoiseInput, filesRoot: string, signal: AbortSignal, {
-	runner = runProcess, ffmpeg = toolsFromEnv().ffmpeg, setting = process.env.BOPENCUT_DENOISE_AI,
+	runner = runHeavyTool, ffmpeg = toolsFromEnv().ffmpeg, setting = process.env.BOPENCUT_DENOISE_AI,
 }: { runner?: Runner; ffmpeg?: string[]; setting?: string } = {}) {
 	if (!denoiseName.test(input.name)) throw new Error("Pass --name with 1-64 letters, digits, - or _.");
 	if (!hasOneSource(input)) throw new Error("Pass a file under AGENT_FILES_ROOT (--file), or a project's media (--project-id with --media).");

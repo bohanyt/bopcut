@@ -4,6 +4,7 @@ import { execFile } from "node:child_process";
 import { ffmpegAudioMap } from "@/media/audio-track";
 import { toolsFromEnv } from "@/retrieval/server";
 import { parseSilences, type Silence } from "@/transcription/hosted-words";
+import { inBackground } from "@/services/jobs/background";
 import { withJobSlot } from "@/services/jobs/job-gate";
 
 /** Quieter than -40 dB (as for recorded takes) for at least 0.05 s: short pauses keep voice out of cuts; the 0.18 s ones also move word edges. */
@@ -32,9 +33,9 @@ export function ffmpegPauses(env: Record<string, string | undefined> = process.e
 	const { ffmpeg } = toolsFromEnv(env);
 	return async (file, signal, track = 0) => {
 		const { error, log } = await withJobSlot(signal, () => new Promise<{ error: Error | null; log: string }>((resolve) => {
-			execFile(ffmpeg[0], [...ffmpeg.slice(1), "-hide_banner", "-nostats", "-loglevel", "info", "-i", file, ...ffmpegAudioMap(track),
+			inBackground(execFile(ffmpeg[0], [...ffmpeg.slice(1), "-hide_banner", "-nostats", "-loglevel", "info", "-i", file, ...ffmpegAudioMap(track),
 				"-af", PAUSE_FILTER, "-f", "null", "-"],
-			{ windowsHide: true, signal, maxBuffer: 64 * 1024 * 1024 }, (error, _stdout, stderr) => resolve({ error, log: String(stderr) }));
+			{ windowsHide: true, signal, maxBuffer: 64 * 1024 * 1024 }, (error, _stdout, stderr) => resolve({ error, log: String(stderr) })));
 		}));
 		if (error) {
 			signal.throwIfAborted();

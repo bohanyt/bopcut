@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { Cancelled } from "@/retrieval/jobs";
-import { runProcess, withToolScratch } from "@/retrieval/process";
+import { runHeavyTool, withToolScratch } from "@/retrieval/process";
 import { blurOf, FILL_NAMES, fitArea, isRemoveFill, MIN_AREA_SIDE, type RemoveArea, type RemoveFill, squaresOf } from "@/editing/remove-area-fill";
 import { fileProbeCommand, type Runner, toolsFromEnv } from "@/retrieval/server";
 import { renameWithRetry } from "@/services/storage/server/files";
@@ -114,7 +114,7 @@ async function probe(ffprobe: string[], file: string, runner: Runner, signal: Ab
  * run leaves an earlier file of the same name as it was.
  */
 export async function removeAreaCommand(input: RemoveAreaInput, filesRoot: string, signal: AbortSignal, {
-	runner = runProcess, ffmpeg = toolsFromEnv().ffmpeg, ffprobe = fileProbeCommand(ffmpeg[0]),
+	runner = runHeavyTool, ffmpeg = toolsFromEnv().ffmpeg, ffprobe = fileProbeCommand(ffmpeg[0]),
 }: { runner?: Runner; ffmpeg?: string[]; ffprobe?: string[] } = {}) {
 	if (!cleanedName.test(input.name)) throw new Error("Pass --name with 1-64 letters, digits, - or _.");
 	if (!hasOneSource(input)) throw new Error("Pass a file under AGENT_FILES_ROOT (--file), or a project's media (--project-id with --media).");
