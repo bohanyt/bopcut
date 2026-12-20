@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { AnimationClip, Bone, BoxGeometry, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial, Skeleton, SkinnedMesh, Uint16BufferAttribute, VectorKeyframeTrack } from "three";
+import { AnimationClip, Bone, BoxGeometry, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial, type Scene, Skeleton, SkinnedMesh, Uint16BufferAttribute, VectorKeyframeTrack, type WebGLRenderer } from "three";
 import { START_CAMERA } from "@/space3d/camera";
 import { lightsOf, sceneGround, sceneLight } from "@/space3d/lights";
 import type { ParamValues } from "@/params";
 import { modelCopy, poseModel, prepareModel } from "./render";
-import { spaceKey, type SpaceModelObject, type SpaceObject, type SpaceScene } from "./space";
+import { compileSpace, spaceKey, type SpaceModelObject, type SpaceObject, type SpaceScene } from "./space";
 import { model3dState } from "./state";
+import { releaseTextModels, textModel } from "./text-model";
 
 /** A file with a body, a named arm, and an unnamed skinned mesh that its animation moves. */
 function figure() {
@@ -95,5 +96,24 @@ describe("when a 3D scene is drawn again", () => {
 		expect(at(still, 1)).toBe(at(still, 2));
 		expect(at(model, 1)).not.toBe(at(still, 1));
 		expect(at(still, 1, { "part.arm.rotationY": 10 })).not.toBe(at(still, 1));
+	});
+
+	test("in the scene of three.js it was drawn in before, with nothing left of it there", async () => {
+		// Text has no file to be read first.
+		const model = textModel("kept-scene");
+		const seen: { scene: Scene; children: number }[] = [];
+		const gl = {
+			capabilities: { getMaxAnisotropy: () => 1 }, shadowMap: {}, setRenderTarget: () => undefined,
+			compileAsync: async (drawn: Scene) => { seen.push({ scene: drawn, children: drawn.children.length }); },
+		} as unknown as WebGLRenderer;
+		const object = { kind: "model", id: "m", place, opacity: 1, blend: "normal", casts: true, receives: true, model, state: model3dState({}), seconds: 0, scale: { x: 1, y: 1 } } as SpaceModelObject;
+		await compileSpace(gl, scene([object]));
+		await compileSpace(gl, scene([object], { lights: light({ lightColor: "#ff0000" }) }));
+		// In another one three.js would work out every material again.
+		expect(seen[1].scene).toBe(seen[0].scene);
+		expect(seen[0].children).toBeGreaterThan(1);
+		expect(seen[1].children).toBe(seen[0].children);
+		expect(seen[0].scene.children).toEqual([]);
+		releaseTextModels();
 	});
 });

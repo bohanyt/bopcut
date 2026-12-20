@@ -1,7 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { AnimationClip, Bone, Box3, BoxGeometry, Euler, Group, Mesh, MeshBasicMaterial, PointLight, Quaternion, QuaternionKeyframeTrack, Texture, Vector3, VectorKeyframeTrack } from "three";
+import { AnimationClip, Bone, Box3, BoxGeometry, Euler, Group, Light, Mesh, MeshBasicMaterial, PointLight, Quaternion, QuaternionKeyframeTrack, type Scene, Texture, Vector3, VectorKeyframeTrack, type WebGLRenderer } from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { cachedModel, fileRenderSize, frameKey, ModelGraphicsError, modelCamera, modelDrawnParts, modelGraphics, modelPartNames, openModel, poseModel, prepareModel, releaseModels, renderModel3d, retryModelGraphics } from "./render";
+import { cachedModel, compileModel, fileRenderSize, frameKey, ModelGraphicsError, modelCamera, modelDrawnParts, modelGraphics, modelPartNames, openModel, poseModel, prepareModel, releaseModels, renderModel3d, retryModelGraphics } from "./render";
 import { model3dState } from "./state";
 
 test("a render outside preview exposes Retry and retires cached model resources", async () => {
@@ -403,4 +403,29 @@ describe("a model's picture is drawn again only when something that shapes it ch
 		expect(key(animated, {}, 1.5)).toBe(key(animated, {}, 4));
 		expect(key(animated, { modelAnimation: "still" }, 0.5)).toBe(key(animated, { modelAnimation: "still" }, 1));
 	});
+});
+
+test("a model is drawn in the same scene each time, with what it shows then in it", async () => {
+	const seen: { scene: Scene; lights: number[]; shown: boolean }[] = [];
+	const model = () => {
+		const root = new Group();
+		root.add(new Mesh(new BoxGeometry(), new MeshBasicMaterial()));
+		return prepareModel(root);
+	};
+	const [robot, car] = [model(), model()];
+	const gl = { compileAsync: async (scene: Scene) => {
+		seen.push({ scene, lights: scene.children.flatMap((child) => (child instanceof Light ? [child.intensity] : [])), shown: scene.getObjectById(robot.root.id) !== undefined });
+	} } as unknown as WebGLRenderer;
+	const draw = (drawn: typeof robot, params = {}) => compileModel(gl, { model: drawn, state: model3dState(params), time: 0, width: 16, height: 16, pixelScale: 1 });
+	await draw(robot, { ambientIntensity: 1, lightIntensity: 3 });
+	await draw(robot, { ambientIntensity: 2, lightIntensity: 4, modelShadow: "all" });
+	await draw(car);
+	// In another scene three.js would work out every material again.
+	expect(seen[1].scene).toBe(seen[0].scene);
+	expect(seen[2].scene).not.toBe(seen[0].scene);
+	expect(seen.map(({ shown }) => shown)).toEqual([true, true, false]);
+	// Nothing of the last picture is left in it.
+	expect(seen[0].lights).toEqual([1, 3]);
+	expect(seen[1].lights).toEqual([2, 4]);
+	expect(seen[0].scene.children).toEqual([]);
 });
