@@ -41,12 +41,16 @@ jobs:
             if (-not (Test-Path "$place\tools\$program")) { throw "$program is missing" }
           }
           if (-not (Test-Path "$place\desktop\bopcut.lnk")) { throw "no shortcut" }
+          if ((& "$place\tools\git\cmd\git.exe" -C "$place\bopcut" config bopcut.prebuilt) -ne "true") { throw "it would build its own editor" }
           if ((& "$place\tools\bun\bun.exe" --version) -ne (Get-Content package.json -Raw | ConvertFrom-Json).packageManager.Substring(4)) { throw "another Bun" }
 
+      # As from the shortcut: with the PATH that Windows keeps. Always the published editor, also while main does not ask for it yet.
       - name: Start
+        env:
+          BOPCUT_PREBUILT: "1"
         run: |
           $place = Join-Path $env:RUNNER_TEMP "place"
-          $env:Path = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+          $env:Path = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [Environment]::GetEnvironmentVariable("Path", "User")
           $env:BOPCUT_TOOLS = "$place\tools"
           $log = "$place\start.log"
           Start-Process "$place\bopcut\script\bopcut.cmd" -ArgumentList "--port=3111" -RedirectStandardOutput $log -RedirectStandardError "$log.errors" -WindowStyle Hidden
