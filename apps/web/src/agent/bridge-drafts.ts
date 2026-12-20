@@ -546,21 +546,25 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 				if (!imported) throw new Error("the picture could not be saved");
 				return { mediaId: imported.id, name, width: imported.width, height: imported.height, file: imported.file };
 			};
-			if (op.subject !== false) await loadClipTool("cutout");
 			const failed = "the server gave no cutout";
 			const saved = new Map<string, MediaFile>();
-			covers.set(op, await coverForDraft({
-				op, scenes: editor.scenes.getScenes(), rootSceneId: rootBefore, assets: editor.media.getAssets(),
-				canvas: sceneCanvas({ scenes: editor.scenes.getScenes(), sceneId: rootBefore, projectCanvas: project.settings.canvasSize }),
-				saveFrame: async ({ name, asset, seconds }) => save(await readFrameImage({ file: asset.file, time: seconds }), `${name} cover ${seconds.toFixed(2)}s`),
-				cutOut: useClipTools.getState().cutout ? async ({ mediaId, name }) => {
-					const { cutout } = await askClipTool<{ cutout: string }>({ tool: "cutout", body: { projectId, mediaId }, signal: importSession.signal, failed });
-					const { file, ...picture } = await save(await readToolFile({ path: cutout, signal: importSession.signal, failed }), `${name} subject`);
-					saved.set(picture.mediaId, file);
-					return picture;
-				} : null,
-				readBox: ({ mediaId }) => readSubjectBox(saved.get(mediaId)!),
-			}));
+			try {
+				if (op.subject !== false) await loadClipTool("cutout");
+				covers.set(op, await coverForDraft({
+					op, scenes: editor.scenes.getScenes(), rootSceneId: rootBefore, assets: editor.media.getAssets(),
+					canvas: sceneCanvas({ scenes: editor.scenes.getScenes(), sceneId: rootBefore, projectCanvas: project.settings.canvasSize }),
+					saveFrame: async ({ name, asset, seconds }) => save(await readFrameImage({ file: asset.file, time: seconds }), `${name} cover ${seconds.toFixed(2)}s`),
+					cutOut: useClipTools.getState().cutout ? async ({ mediaId, name }) => {
+						const { cutout } = await askClipTool<{ cutout: string }>({ tool: "cutout", body: { projectId, mediaId }, signal: importSession.signal, failed });
+						const { file, ...picture } = await save(await readToolFile({ path: cutout, signal: importSession.signal, failed }), `${name} subject`);
+						saved.set(picture.mediaId, file);
+						return picture;
+					} : null,
+					readBox: ({ mediaId }) => readSubjectBox(saved.get(mediaId)!),
+				}));
+			} catch (error) {
+				failures[i] = `cover: ${errorText(error)}`;
+			}
 			continue;
 		}
 		if (op.op === "freeze") {
