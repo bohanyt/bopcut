@@ -20,6 +20,7 @@ import {
 	FolderOpenIcon,
 	GroupItemsIcon,
 	HeadphonesIcon,
+	EraserIcon,
 	Image02Icon,
 	KeyframeIcon,
 	LayerAddIcon,
@@ -62,6 +63,7 @@ import { type ClipTool, loadClipTool, useClipTools } from "@/editing/clip-tool";
 import { DenoiseMenu } from "@/editing/components/denoise-section";
 import { NormalizeLoudnessMenu } from "@/editing/components/normalize-loudness-section";
 import { useTightenPausesRequest } from "@/editing/components/tighten-pauses-dialog";
+import { useRemoveAreaRequest } from "@/editing/components/remove-area-dialog";
 import { UpscaleMenu } from "@/editing/components/upscale-menu";
 import { CleanVoiceMenuItem, DuckMusicMenuItem } from "@/editing/components/voice-tools-section";
 import { cutOutClipSubject } from "@/editing/cut-out-subject";
@@ -121,7 +123,7 @@ const GROUP_ROWS: Record<ClipMenuGroup, { icon: typeof Edit03Icon; label: "clipM
  */
 const LOCKED_OFF = [
 	"split", "cut", "delete", "group", "ungroup", "compound", "line-up", "create-multicam", "mute", "visibility", "angle",
-	"split-shots", "slow-down", "fine-trim", "put-in-3d-scene", "break-apart", "make-normal", "split-layout", "follow-face",
+	"split-shots", "slow-down", "fine-trim", "put-in-3d-scene", "break-apart", "make-normal", "split-layout", "follow-face", "remove-area",
 	"pauses", "clean-voice", "duck-music", "source-audio", "normalize", "denoise",
 	"cutout", "upscale", "make-model", "rig", "separate", "read-aloud", "relink", "replace", "save-template",
 ];
@@ -268,6 +270,8 @@ export function ClipMenu({ element, track, hasLanes, isExpanded, offline, onFocu
 			editor.playback.pause();
 			useFacePick.setState({ clip: thisClip });
 		}),
+		// FFmpeg does it, so it is always there.
+		"remove-area": !many && (isVideo || isPicture) && !isPart && !offline && item("remove-area", EraserIcon, t("removeArea.menu"), () => useRemoveAreaRequest.setState({ clip: thisClip })),
 		keyframes: !many && hasLanes && item("keyframes", KeyframeIcon, t(isExpanded ? "timeline.collapseKeyframes" : "timeline.expandKeyframes"), () => toggleElementExpanded(element.id)),
 
 		pauses: element.type === "audio" && item("pauses", ArrowShrinkIcon, t("pauses.menu"), () => useTightenPausesRequest.setState({

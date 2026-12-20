@@ -5,7 +5,9 @@ import path from "node:path";
 import { runProcess } from "@/retrieval/process";
 import type { Runner } from "@/retrieval/server";
 import { parseArgs } from "../../scripts/agent";
-import { fitArea, MAX_REMOVE_SECONDS, removeAreaCommand, type RemoveAreaInput, removeFilter } from "./remove-area";
+import { fitArea } from "@/editing/remove-area-fill";
+import { handleToolGet, handleToolPost } from "./tool-route";
+import { MAX_REMOVE_SECONDS, removeAreaCommand, type RemoveAreaInput, removeFilter } from "./remove-area";
 
 // A stand-in for ffmpeg and ffprobe (CI has no ffmpeg): ffprobe answers from `files` (by name, or the
 // output ffmpeg wrote), and ffmpeg logs its arguments and writes its output as the range it was asked for.
@@ -177,4 +179,20 @@ test.skipIf(!Bun.which("ffmpeg") || !Bun.which("ffprobe"))("ffmpeg itself runs e
 		expect(await removeAreaCommand({ name: `wide-${fill}`, file: "wide.png", area: { x: 300, y: 50, width: 200, height: 100 }, fill, replace: true },
 			root, AbortSignal.timeout(60_000), real)).toMatchObject({ width: 400, height: 120, asset: { type: "image" } });
 	}
+});
+
+test("the editor's route: the area and a fill are checked, and each area is its own file", async () => {
+	const media = path.join(root, "stored");
+	const post = (body: Record<string, unknown>, tool: "remove-area" | "upscale" = "remove-area") => handleToolPost(
+		new Request("http://localhost/api/agent/remove-area", { method: "POST", body: JSON.stringify({ projectId: "p", mediaId: "m", start: 1, end: 3, ...body }) }),
+		tool, { filesRoot: media, setting: "tool", runner, ffmpeg: ["ffmpeg"], ffprobe: ["ffprobe"] });
+	const wrong = "Pass x, y, width and height in pixels and a fill of delogo, blur or pixelate for Remove a logo or text only.";
+	for (const body of [{}, { ...logo }, { ...logo, fill: "paint" }, { ...logo, x: -1, fill: "blur" }, { ...logo, width: "60", fill: "blur" }]) {
+		const answer = await post(body);
+		expect([answer.status, await answer.json()]).toEqual([400, { error: wrong }]);
+	}
+	expect(await (await post({ scale: 2, ...logo }, "upscale")).json()).toEqual({ error: wrong });
+	expect(await (await post({ ...logo, fill: "blur", end: MAX_REMOVE_SECONDS + 2 })).json()).toEqual({ error: "This runs on at most 60 minutes at a time: split the clip first." });
+	// Always there: FFmpeg does it.
+	expect(await handleToolGet("remove-area").json()).toEqual({ available: true });
 });

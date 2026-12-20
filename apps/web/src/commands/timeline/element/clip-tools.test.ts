@@ -18,6 +18,7 @@ const { separateClipVoice } = await import("@/editing/separate-voice");
 const { cutOutClipSubject } = await import("@/editing/cut-out-subject");
 const { denoiseClip, loadDenoiseAi, resetDenoiseAi, useDenoiseAi } = await import("@/editing/denoise-clip");
 const { upscaleClip } = await import("@/editing/upscale-clip");
+const { removeAreaFromClip } = await import("@/editing/remove-area");
 const { makeModelFromPicture } = await import("@/editing/make-model");
 const { addSkeletonToModel } = await import("@/editing/rig-model");
 const { loadClipTool, resetClipTools, useClipToolRuns, useClipTools } = await import("@/editing/clip-tool");
@@ -423,6 +424,46 @@ describe("Upscale from the editor", () => {
 		await upscaleClip({ editor, clip: { trackId: tracks().main.id, elementId: "cam" }, scale: 2, fetchImpl });
 		expect(imported).toHaveLength(1);
 		expect(all()[0]).toMatchObject({ mediaId: "media-cam", trimStart: t(2.5) });
+	});
+});
+
+describe("Remove a logo or text from the editor", () => {
+	const area = { x: 1700.4, y: 40, width: 180, height: 60.2 };
+	const server = (answer: Record<string, unknown>) => {
+		const sent: unknown[] = [];
+		const fetchImpl = (async (url: string, init?: RequestInit) => {
+			if (url !== "/api/agent/remove-area") return new Response(new Uint8Array(8));
+			sent.push(JSON.parse(String(init?.body)));
+			return Response.json(answer);
+		}) as unknown as typeof fetch;
+		return { sent, fetchImpl };
+	};
+
+	test("sends the area with the clip's range, and the clip plays the cleaned file; one Undo takes it back", async () => {
+		const clip = { ...video("cam", 5, 4), trimStart: t(3), trimEnd: t(13), sourceDuration: t(20), params: { opacity: 0.5 } } as unknown as VideoElement;
+		const editor = setup(clip, true);
+		const imported: string[] = [];
+		editor.media.importFile = (async ({ file, name }: { file: File; name?: string }) => {
+			imported.push(`${file.name} | ${file.type} | ${name}`);
+			return { id: "clean", duration: 6 } as MediaAsset;
+		}) as unknown as typeof editor.media.importFile;
+		const { sent, fetchImpl } = server({ cleaned: "cleaned/clip-1.mp4", duration: 6 });
+		await removeAreaFromClip({ editor, clip: { trackId: tracks().main.id, elementId: "cam" }, area, fill: "blur", fetchImpl });
+		expect(sent).toEqual([{ ...area, fill: "blur", projectId: "p", mediaId: "media-cam", start: 2, end: 8 }]);
+		expect(imported).toEqual(["cam cleaned.mp4 | video/mp4 | cam · cleaned"]);
+		expect(all()[0]).toMatchObject({ id: "cam", mediaId: "clean", startTime: t(5), duration: t(4), trimStart: t(1), trimEnd: t(1), params: { opacity: 0.5 } });
+		editor.command.undo();
+		expect(all()[0]).toMatchObject({ mediaId: "media-cam", trimStart: t(3), trimEnd: t(13) });
+	});
+
+	test("a picture goes whole, and its clip shows the cleaned PNG", async () => {
+		const picture = { ...video("meme", 1, 3), type: "image", mediaId: "media-meme" } as unknown as TimelineElement;
+		const editor = setup(audio("music", 0, 4), false, undefined, [picture]);
+		editor.media.importFile = (async () => ({ id: "clean" }) as MediaAsset) as unknown as typeof editor.media.importFile;
+		const { sent, fetchImpl } = server({ cleaned: "cleaned/clip-2.png" });
+		await removeAreaFromClip({ editor, clip: { trackId: "t-meme", elementId: "meme" }, area, fill: "delogo", fetchImpl });
+		expect(sent).toEqual([{ ...area, fill: "delogo", projectId: "p", mediaId: "media-meme" }]);
+		expect(tracks().overlay[0].elements[0]).toMatchObject({ id: "meme", mediaId: "clean", startTime: t(1) });
 	});
 });
 

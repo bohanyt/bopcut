@@ -3,6 +3,7 @@ import ts from "typescript";
 
 const surfaces = [
 	"home/accounts-tab.tsx",
+	"editing/components/remove-area-dialog.tsx",
 	"reframe/components/split-layout-dialog.tsx",
 	"reframe/components/face-pick.tsx",
 	"project/components/project-mode-dialog.tsx",

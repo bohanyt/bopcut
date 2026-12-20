@@ -16,7 +16,8 @@ import { cutoutCommand } from "./cutout";
 import { isUpscaleFactor, upscaleCommand } from "./upscale";
 import { imageTo3dCommand } from "./image-to-3d";
 import { AUTO_RIG_MISSING, autoRigCommand } from "./auto-rig";
-import { isRemoveFill, removeAreaCommand } from "./remove-area";
+import { isRemoveFill } from "@/editing/remove-area-fill";
+import { removeAreaCommand } from "./remove-area";
 import { convertVideoCommand } from "./convert-video";
 import { type JoinedRecording, joinRecordingCommand, PLANNED } from "./join-recording";
 

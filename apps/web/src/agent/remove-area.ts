@@ -9,6 +9,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { Cancelled } from "@/retrieval/jobs";
 import { runProcess, withToolScratch } from "@/retrieval/process";
+import { blurOf, fitArea, isRemoveFill, MIN_AREA_SIDE, type RemoveArea, type RemoveFill, squaresOf } from "@/editing/remove-area-fill";
 import { fileProbeCommand, type Runner, toolsFromEnv } from "@/retrieval/server";
 import { renameWithRetry } from "@/services/storage/server/files";
 import { exists, hasOneSource, type ToolSource, toolFailure, toolSourceFile } from "./tool-source";
@@ -17,15 +18,6 @@ import { agentFilesFolder, relativeOut } from "./voice";
 export const cleanedName = /^[\w-]{1,64}$/;
 /** The longest range one run cleans: every frame is encoded again. */
 export const MAX_REMOVE_SECONDS = 60 * 60;
-export const REMOVE_FILLS = ["delogo", "blur", "pixelate"] as const;
-export type RemoveFill = (typeof REMOVE_FILLS)[number];
-export const isRemoveFill = (value: unknown): value is RemoveFill => REMOVE_FILLS.includes(value as RemoveFill);
-/** The smallest area a side, in pixels: smaller ones are too small to fill or blur. */
-export const MIN_AREA_SIDE = 4;
-
-/** A rectangle in pixels of the shown picture: its top-left corner and its size. */
-export type RemoveArea = { x: number; y: number; width: number; height: number };
-
 export type RemoveAreaInput = ToolSource & {
 	/** Names the file: cleaned/<name>.mp4, or .png for a picture. */
 	name: string;
@@ -38,23 +30,6 @@ export type RemoveAreaInput = ToolSource & {
 	replace: boolean;
 };
 
-/**
- * The part of `area` inside a picture of `width`×`height`, widened to even pixels (so a picture with
- * half-size colour planes lines up), or null when too little of it is inside. delogo needs a pixel of picture on
- * each side to fill from, so its area stays one pixel (here two) off the edges.
- */
-export function fitArea(area: RemoveArea, width: number, height: number, fill: RemoveFill): RemoveArea | null {
-	const margin = fill === "delogo" ? 2 : 0;
-	// Outwards to even pixels, so all of the area is covered.
-	const left = Math.max(margin, 2 * Math.floor(area.x / 2));
-	const top = Math.max(margin, 2 * Math.floor(area.y / 2));
-	// Up to the last pixel: a video's sides are even, and a picture with an odd side keeps none of the area.
-	const right = Math.min(width - margin, 2 * Math.ceil((area.x + area.width) / 2));
-	const bottom = Math.min(height - margin, 2 * Math.ceil((area.y + area.height) / 2));
-	if (right - left < MIN_AREA_SIDE || bottom - top < MIN_AREA_SIDE) return null;
-	return { x: left, y: top, width: right - left, height: bottom - top };
-}
-
 /** The FFmpeg filters that remove `area` from a picture whose pixels are already square. */
 export function removeFilter(area: RemoveArea, fill: RemoveFill): string {
 	const { x, y, width, height } = area;
@@ -62,10 +37,10 @@ export function removeFilter(area: RemoveArea, fill: RemoveFill): string {
 	const crop = `crop=${width}:${height}:${x}:${y}`;
 	const smaller = Math.min(width, height);
 	const covered = fill === "blur"
-		? `gblur=sigma=${Math.max(2, Math.round(smaller / 6))}`
+		? `gblur=sigma=${blurOf(smaller)}`
 		// Squares about an eighth of the area's smaller side, at least 4 pixels.
 		: (() => {
-			const block = Math.max(4, Math.round(smaller / 8));
+			const block = squaresOf(smaller);
 			return `scale=${Math.max(1, Math.round(width / block))}:${Math.max(1, Math.round(height / block))}:flags=area,scale=${width}:${height}:flags=neighbor`;
 		})();
 	return `split[whole][part];[part]${crop},${covered}[covered];[whole][covered]overlay=${x}:${y}`;
