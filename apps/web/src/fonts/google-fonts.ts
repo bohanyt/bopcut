@@ -75,7 +75,12 @@ export function loadFontAtlas(): Promise<FontAtlas | null> {
 				atlasFetchPromise = null;
 				return null;
 			}
-			const data: FontAtlas = await response.json();
+			const data: FontAtlas | null = await response.json();
+			// Some other answer in its place (a proxy's page, say) is no atlas.
+			if (!data?.fonts) {
+				atlasFetchPromise = null;
+				return null;
+			}
 			// The picker's sprite sheets are not fetched here: its rows load the ones they show.
 			cachedAtlas = data;
 			forgetGuessedFaces();

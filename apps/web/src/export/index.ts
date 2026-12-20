@@ -205,6 +205,8 @@ export interface ExportResult {
 	cancelled?: boolean;
 	/** The video bitrate the encoder was given and used, for a finished export. */
 	video?: VideoBitrateReport;
+	/** It stopped, and this share of the video (0 to 1) is kept: the same export again goes on from there. */
+	kept?: number;
 	/** With a loudness target: the mix's loudness before and after, and the gain it got. */
 	loudness?: import("@/media/loudness-meter").LoudnessReport;
 }
@@ -216,6 +218,8 @@ export type ExportStep =
 	| { kind: "measuring-loudness"; pass?: number; percent?: number }
 	| { kind: "mixing-audio" }
 	| { kind: "starting-encoding" }
+	/** After an export that stopped: from which percent it goes on, and the percent of that part read so far. */
+	| { kind: "continuing"; from: number; read: number }
 	| { kind: "finalizing" }
 	/** The frames are drawn: the editor's server makes them into the GIF. */
 	| { kind: "making-gif" };
@@ -235,6 +239,13 @@ export function loudnessStages({ onStage, now = Date.now }: { onStage: (stage: E
 	};
 }
 
+/** Under this share, going on from where an export stopped is not worth a word. */
+const KEPT_MIN = 0.01;
+
+/** The whole percent of a stopped export that the next one goes on from; undefined when there is too little. */
+export const keptPercent = (result: Pick<ExportResult, "kept">): number | undefined =>
+	result.kept !== undefined && result.kept >= KEPT_MIN ? Math.floor(result.kept * 100) : undefined;
+
 /** A stage as the agent's export result says it (English, not translated). */
 export function exportStageText(stage: ExportStep): string {
 	switch (stage.kind) {
@@ -247,6 +258,7 @@ export function exportStageText(stage: ExportStep): string {
 		}
 		case "mixing-audio": return "mixing audio";
 		case "starting-encoding": return "starting encoding";
+		case "continuing": return `continuing from ${stage.from}% (${stage.read}% read)`;
 		case "finalizing": return "finalizing video";
 		case "making-gif": return "making the GIF";
 	}

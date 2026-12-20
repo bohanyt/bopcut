@@ -28,16 +28,21 @@ export async function noRoomFor(writes: { dir: string; bytes: number }[], measur
  * frame. The browser writes the video to its own storage first: in the person's folder, or with the hidden
  * browser (`hidden`) in the data folder. A copy then goes to the exports folder (`saved`), or the person
  * downloads it. A browser on another device keeps its part there, which this computer cannot see.
+ * `keep` says whether the browser's disk also has room for the frames that let a stopped export go on, of
+ * which `kept` bytes are there already.
  */
 export async function handleExportRoom(req: Request, exportsDir: string, measure?: FreeSpace): Promise<Response> {
 	const query = new URL(req.url).searchParams;
 	const bytes = Number(query.get("bytes"));
 	if (!Number.isSafeInteger(bytes) || bytes < 1 || bytes > MAX_BYTES) return Response.json({ error: "bytes" }, { status: 400 });
+	const kept = Number(query.get("kept"));
 	const browser = query.has("hidden") ? dataRoot() : os.homedir();
 	const saved = query.has("saved");
+	const here = isOnThisMachine(req);
 	const missing = await noRoomFor([
-		...(isOnThisMachine(req) ? [{ dir: browser, bytes: saved ? bytes : 2 * bytes }] : []),
+		...(here ? [{ dir: browser, bytes: saved ? bytes : 2 * bytes }] : []),
 		...(saved ? [{ dir: exportsDir, bytes }] : []),
 	], measure);
-	return Response.json({ missing }, { headers: { "Cache-Control": "no-store" } });
+	const keep = !missing && (!here || !(await noRoomFor([{ dir: browser, bytes: 2 * bytes - (kept > 0 ? Math.min(kept, bytes) : 0) }], measure)));
+	return Response.json({ missing, keep }, { headers: { "Cache-Control": "no-store" } });
 }

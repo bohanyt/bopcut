@@ -22,29 +22,33 @@ export class NoExportRoom extends Error {
 
 /**
  * Throws NoExportRoom when the browser's storage, or a disk of the computer the editor runs on, has no room for
- * an export of about `bytes` (see room-server.ts). What cannot be told does not stop the export.
+ * an export of about `bytes` (see room-server.ts). What cannot be told does not stop the export. Answers whether
+ * there is room to keep its frames as well, for going on after a stop (see kept-frames.ts).
  */
-export async function checkExportRoom({ bytes, saved, hidden, signal, request = fetch, quota = readStorageQuotaStatus }: {
+export async function checkExportRoom({ bytes, saved, hidden, kept = 0, signal, request = fetch, quota = readStorageQuotaStatus }: {
 	bytes: number;
 	/** The video goes to the exports folder, not to the person's downloads. */
 	saved: boolean;
 	/** It is made in the hidden browser. */
 	hidden: boolean;
+	/** What stopped exports take in this browser's storage already: going on with one needs no room for it again. */
+	kept?: number;
 	signal: AbortSignal;
 	request?: typeof fetch;
 	quota?: typeof readStorageQuotaStatus;
-}): Promise<void> {
+}): Promise<{ keep: boolean }> {
 	const { availableBytes } = await quota().catch(() => ({ availableBytes: null }));
 	if (availableBytes !== null && bytes > availableBytes) throw new NoExportRoom({ needed: bytes, free: availableBytes });
-	let missing: unknown;
+	const fits = availableBytes === null || 2 * bytes <= availableBytes + kept;
+	let answer: { missing?: unknown; keep?: unknown } = {};
 	try {
-		const query = `bytes=${bytes}${saved ? "&saved" : ""}${hidden ? "&hidden" : ""}`;
-		const answer = await request(`/api/agent/export-room?${query}`, { cache: "no-store", signal: AbortSignal.any([signal, AbortSignal.timeout(WAIT_MS)]) });
-		missing = answer.ok ? ((await answer.json()) as { missing?: unknown }).missing : null;
+		const query = `bytes=${bytes}${saved ? "&saved" : ""}${hidden ? "&hidden" : ""}${kept ? `&kept=${kept}` : ""}`;
+		const response = await request(`/api/agent/export-room?${query}`, { cache: "no-store", signal: AbortSignal.any([signal, AbortSignal.timeout(WAIT_MS)]) });
+		if (response.ok) answer = await response.json();
 	} catch {
 		signal.throwIfAborted();
-		return;
 	}
-	const { needed, free } = (missing ?? {}) as { needed?: unknown; free?: unknown };
+	const { needed, free } = (answer.missing ?? {}) as { needed?: unknown; free?: unknown };
 	if (typeof needed === "number" && typeof free === "number") throw new NoExportRoom({ needed, free });
+	return { keep: fits && answer.keep !== false };
 }

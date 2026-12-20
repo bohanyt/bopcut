@@ -8,6 +8,8 @@ import type { MediaAsset } from "@/media/types";
 import { type MediaTime, TICKS_PER_SECOND } from "@/wasm";
 import { waitWithAbort } from "@/utils/abort";
 import { TestAudioBuffer } from "@/media/__tests__/audio-buffer";
+import * as keptFrames from "@/export/kept-frames";
+import * as room from "@/export/room";
 import * as videoProbe from "@/media/video-probe";
 import * as wakeLock from "@/utils/wake-lock";
 import { getExportFailure } from "@/export/failure";
@@ -1741,6 +1743,40 @@ describe("the export poller", () => {
 				await exporting;
 				encode.mockRestore();
 				render.mockRestore();
+			}
+		}));
+
+	test("frames are kept for continuing only with room for them and every font in", () =>
+		withCanvas(async () => {
+			const editor = open("p", 0.1);
+			editor.save.stop();
+			const encode = spyOn(SceneExporter.prototype, "export").mockImplementation(async () => new Blob([new Uint8Array(10)]));
+			const fonts = spyOn(editor.project, "loadSceneFonts").mockResolvedValue(true);
+			const check = spyOn(room, "checkExportRoom").mockResolvedValue({ keep: true });
+			const keep = spyOn(keptFrames.KeptFrames, "open").mockResolvedValue(null);
+			const taken = spyOn(keptFrames, "keptBytes").mockResolvedValue(700);
+			const forget = spyOn(keptFrames, "forgetKeptFrames").mockResolvedValue(undefined);
+			const run = () => editor.renderer.exportProject({ options: { format: "mp4", quality: "high", includeAudio: false } });
+			try {
+				expect(await run()).toMatchObject({ success: true });
+				expect(keep).toHaveBeenCalledTimes(1);
+				expect(check.mock.lastCall?.[0]).toMatchObject({ kept: 700 });
+				fonts.mockResolvedValue(false);
+				expect(await run()).toMatchObject({ success: true });
+				fonts.mockResolvedValue(true);
+				check.mockResolvedValue({ keep: false });
+				expect(await run()).toMatchObject({ success: true });
+				expect(keep).toHaveBeenCalledTimes(1);
+				expect(forget).not.toHaveBeenCalled();
+				// No room for the video: what stopped exports left goes first.
+				check.mockRejectedValueOnce(new room.NoExportRoom({ needed: 900, free: 300 })).mockResolvedValueOnce({ keep: true });
+				expect(await run()).toMatchObject({ success: true });
+				expect(forget).toHaveBeenCalledTimes(1);
+				expect(check.mock.lastCall?.[0]).toMatchObject({ kept: 0 });
+				check.mockRejectedValue(new room.NoExportRoom({ needed: 900, free: 300 }));
+				expect(await run()).toMatchObject({ success: false, issue: { kind: "noRoom" } });
+			} finally {
+				for (const spy of [encode, fonts, check, keep, taken, forget]) spy.mockRestore();
 			}
 		}));
 

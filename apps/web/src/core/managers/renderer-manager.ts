@@ -4,7 +4,9 @@ import type { RootNode } from "@/services/renderer/nodes/root-node";
 import { type ExportOptions, type ExportResult, type ExportStep, type VideoExportFormat, exportOutputSize, exportSizeIssue, exportVideoBitrate, loudnessStages } from "@/export";
 import { DEFAULT_GIF_OPTIONS, checkGifServer, gifSourceSize, gifVideoFormat, makeGif } from "@/export/gif";
 import { getExportFailure } from "@/export/failure";
-import { checkExportRoom, estimateExportBytes } from "@/export/room";
+import { NoExportRoom, checkExportRoom, estimateExportBytes } from "@/export/room";
+import { KeptFrames, forgetKeptFrames, keptBytes } from "@/export/kept-frames";
+import { keptFramesKey } from "@/export/kept-key";
 import { frameRateToFloat } from "@/fps/utils";
 import { TICKS_PER_SECOND } from "@/wasm/ticks";
 import { STALLED_RELEASE_MS, guardBlockStalls } from "@/export/stall";
@@ -42,6 +44,7 @@ import { verifyVideoFile } from "@/media/video-probe";
 import { waitAtMost, waitWithAbort } from "@/utils/abort";
 import { keepScreenAwake } from "@/utils/wake-lock";
 import { FONT_WAIT_MS } from "@/fonts/google-fonts";
+import { loadCustomFontList } from "@/fonts/custom-fonts";
 import { sceneCanvas } from "@/timeline/mixes";
 
 type SnapshotResult =
@@ -339,6 +342,8 @@ export class RendererManager {
 		const finished = new AbortController();
 		const signal = AbortSignal.any([callerSignal, mediaFailure.signal, rendererDevice.signal, finished.signal]);
 		let audioBlocks: AsyncGenerator<AudioBuffer, void, unknown> | undefined;
+		let kept: KeptFrames | null = null;
+		let stoppedAt = () => 0;
 		const failures = new Map<string, MediaLoadFailure>();
 
 		try {
@@ -362,7 +367,8 @@ export class RendererManager {
 			}
 
 			// Text added since the project opened may still be loading its font: wait a little for it.
-			await waitWithAbort(waitAtMost(this.editor.project.loadSceneFonts(), FONT_WAIT_MS), signal);
+			let fontsIn = false;
+			await waitWithAbort(waitAtMost(this.editor.project.loadSceneFonts().then((all) => { fontsIn = all !== false; }), FONT_WAIT_MS), signal);
 
 			const exportFps = fps ?? activeProject.settings.fps;
 			const { background, shutterAngle } = activeProject.settings;
@@ -391,13 +397,24 @@ export class RendererManager {
 
 			const preflight = this.checkExport({ format, allowMissing, includeAudio, scene: exported, scenes, canvasSize, size, duration });
 			if (preflight) return preflight;
+			// Frames kept for going on after a stop must be the ones made next time: not text in a fallback font, or
+			// code being worked on. (A GIF's video is short.)
+			let keep = fontsIn && !gif && process.env.NODE_ENV !== "development";
 			if (gif) await checkGifServer(signal);
 			else {
 				const { bitrate: videoBitrate } = exportVideoBitrate({
 					...exportOutputSize({ canvas: canvasSize, size }), quality, bitrate, fps: frameRateToFloat(exportFps), codec: format === "webm" ? "vp9" : "avc",
 				});
 				const bytes = estimateExportBytes({ videoBitrate, seconds: duration / TICKS_PER_SECOND, sound: !!includeAudio });
-				await checkExportRoom({ bytes, saved, hidden: this.editor.renderOnly, signal });
+				const taken = await keptBytes();
+				const check = (kept: number) => checkExportRoom({ bytes, saved, hidden: this.editor.renderOnly, kept, signal });
+				const room = await check(taken).catch(async (error) => {
+					if (!taken || !(error instanceof NoExportRoom)) throw error;
+					// What stopped exports left is in the way.
+					await forgetKeptFrames();
+					return check(0);
+				});
+				keep &&= room.keep;
 			}
 			if (rendererDevice.status.state !== "idle") rendererDevice.requireReady();
 			const mediaAssets = media.getAssets();
@@ -488,10 +505,20 @@ export class RendererManager {
 			const { SceneExporter } = await waitWithAbort(import("@/services/renderer/scene-exporter"), signal);
 			const shown = pictureSpans({ tracks, scenes, duration });
 			signal.throwIfAborted();
+			const { scale } = exportOutputSize({ canvas: canvasSize, size });
+			// The same export goes on where it stopped last time.
+			const key = keep && await keptFramesKey({
+				projectId: activeProject.metadata.id, sceneId: exported.id, scenes, assets: exportAssets,
+				settings: { canvasSize, scale, duration, fps: exportFps, format, quality, bitrate, background, shutterAngle,
+					fonts: (await loadCustomFontList()).map(({ file, version }) => [file, version]) },
+			}).catch(() => null);
+			if (key) kept = await KeptFrames.open({ key, fps: frameRateToFloat(exportFps) });
+			signal.throwIfAborted();
 			const exporter = new SceneExporter({
 				width: canvasSize.width,
 				height: canvasSize.height,
-				renderScale: exportOutputSize({ canvas: canvasSize, size }).scale,
+				renderScale: scale,
+				kept: kept ?? undefined,
 				fps: exportFps,
 				format,
 				quality,
@@ -506,14 +533,13 @@ export class RendererManager {
 				pictureCheck: { pictureAt: (time) => shown.some(([from, to]) => time >= from && time < to) },
 			});
 
-			exporter.on("progress", (progress, frame) => {
-				// A GIF's last tenth is the server making it.
-				const adjustedProgress = gif
-					? progress * 0.9
-					: includeAudio
-						? 0.05 + progress * 0.95
-						: progress;
-				onProgress?.({ progress: adjustedProgress, frame });
+			stoppedAt = () => exporter.keptForNext();
+			// A GIF's last tenth is the server making it.
+			const overall = (progress: number) => gif ? progress * 0.9 : includeAudio ? 0.05 + progress * 0.95 : progress;
+			exporter.on("progress", (progress, frame) => onProgress?.({ progress: overall(progress), frame }));
+			exporter.on("continuing", (from, read) => {
+				onStage?.({ kind: "continuing", from: Math.floor(from * 100), read: Math.floor(read * 100) });
+				onProgress?.({ progress: overall(from) });
 			});
 
 			const file = await exporter.export({ rootNode: scene, signal, onFinalize: onStage && (() => onStage({ kind: "finalizing" })) });
@@ -542,13 +568,17 @@ export class RendererManager {
 			}
 			return { success: true, file, ...(video && { video }), ...(loudnessReport && { loudness: loudnessReport }) };
 		} catch (error) {
-			if (callerSignal.aborted) return { success: false, cancelled: true };
+			const share = stoppedAt();
+			const keptShare = share > 0 ? { kept: share } : {};
+			if (callerSignal.aborted) return { success: false, cancelled: true, ...keptShare };
 			if (mediaFailure.signal.aborted) return unavailableMedia([...failures.values()]);
 			console.error("Export failed:", error);
-			return getExportFailure(error);
+			return { ...getExportFailure(error), ...keptShare };
 		} finally {
 			// (No test makes a real mix hang: guardBlockStalls has its own; this wiring is checked by reading.)
 			finished.abort();
+			// An export that ended before its first frame lets go of it here.
+			await kept?.stop();
 			// A block the encoder gave up on may never come: closing the mix waits for it only so long.
 			if (audioBlocks) await waitAtMost(audioBlocks.return(), STALLED_RELEASE_MS);
 		}

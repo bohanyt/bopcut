@@ -35,6 +35,14 @@ afterEach(() => {
 
 const atlas = () => Response.json({ fonts: { Roboto: { x: 0, y: 0, w: 100, ch: 0, s: [] } } });
 
+test("an answer that is no atlas is asked for again", async () => {
+	respond = () => Response.json({ error: "not here" });
+	expect(await loadFontAtlas()).toBeNull();
+	respond = atlas;
+	expect((await loadFontAtlas())?.fonts).toHaveProperty("Roboto");
+	expect(requests).toBe(2);
+});
+
 test("concurrent and later requests share one font atlas download", async () => {
 	respond = atlas;
 	const [first, second] = await Promise.all([loadFontAtlas(), loadFontAtlas()]);

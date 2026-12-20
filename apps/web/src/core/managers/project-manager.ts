@@ -30,7 +30,7 @@ import { holdMediaUrls } from "@/media/url-release";
 import { loadedModelTools } from "@/model3d/graphics";
 import { releaseSpacePictures } from "@/space3d/pictures";
 import { loadedLottieTools } from "@/lottie/lottie-tools";
-import { FONT_WAIT_MS, loadFonts, loadFontsChecked } from "@/fonts/google-fonts";
+import { FONT_WAIT_MS, loadFontsChecked } from "@/fonts/google-fonts";
 import { DEFAULTS } from "@/timeline/defaults";
 import { getElementFonts, getFontsForElements } from "@/timeline/element-utils";
 import { drawnLutIds } from "@/timeline/element-media";
@@ -120,10 +120,13 @@ export class ProjectManager {
 		});
 	}
 
-	/** Loads the font faces the scenes' text uses (shared with loads already running), and only those. */
-	loadSceneFonts(scenes: TScene[] = this.editor.scenes.getScenes()): Promise<void> {
-		if (typeof document === "undefined") return Promise.resolve();
-		return loadFonts({ fonts: scenes.flatMap((scene) => getElementFonts({ tracks: scene.tracks })) });
+	/**
+	 * Loads the font faces the scenes' text uses (shared with loads already running), and only those. Whether
+	 * every one of them is in (false: some text draws in a fallback).
+	 */
+	loadSceneFonts(scenes: TScene[] = this.editor.scenes.getScenes()): Promise<boolean> {
+		if (typeof document === "undefined") return Promise.resolve(true);
+		return loadFontsChecked({ fonts: scenes.flatMap((scene) => getElementFonts({ tracks: scene.tracks })) });
 	}
 
 	private async ensureStorageMigrations(): Promise<void> {
