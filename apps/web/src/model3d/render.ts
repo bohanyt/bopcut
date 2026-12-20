@@ -21,7 +21,7 @@ import { animationClock, animationTimeAt } from "./animation-time";
 import { releaseLetterShapes } from "@/text3d/shapes";
 import { isTextModel, releaseTextModels, setLetters, textModel } from "./text-model";
 import type { Transform } from "@/rendering";
-import { addStageLight, ambientLight, drawSky, fillBackground, releaseStage, removeStage, restShape, standingBox, type RestShape } from "./stage";
+import { addStageLight, ambientLight, drawSky, fillBackground, releaseStage, restShape, standingBox, type RestShape } from "./stage";
 
 /**
  * A loaded model, ready for either placement. The file's scene (`root`) moves between the two: under
@@ -649,9 +649,16 @@ export function drawModelOnce({ model, ...now }: ModelPicture): void {
 	drawInRenderer(model, now, now);
 }
 
+/**
+ * The scene each model is drawn in on its own, empty in between. three.js takes the lights of another scene for
+ * other lights, and works out every material again for them: with a new scene, that was in each frame.
+ */
+const scenes = new WeakMap<PreparedModel, THREE.Scene>();
+
 /** Draws a model into the renderer's own canvas, `width` by `height`; with `compile` only gives it that to do. */
 function drawPose(gl: THREE.WebGLRenderer, model: PreparedModel, { state, time, moved }: Pose, { width, height, pixelScale }: { width: number; height: number; pixelScale: number }, compile?: (scene: THREE.Scene, camera: THREE.Camera) => void): void {
-	const scene = new THREE.Scene();
+	const scene = scenes.get(model) ?? new THREE.Scene();
+	scenes.set(model, scene);
 	const posed = poseModel(model, state, time);
 	applyShading(model.root, state);
 	applyTextureSampling(model.root, state.pixelTextures);
@@ -685,7 +692,6 @@ function drawPose(gl: THREE.WebGLRenderer, model: PreparedModel, { state, time, 
 		}
 	} finally {
 		gl.autoClear = true;
-		removeStage(scene);
-		scene.remove(posed);
+		scene.clear();
 	}
 }

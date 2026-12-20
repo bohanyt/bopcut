@@ -172,6 +172,9 @@ export function drawSpaceOnce(gl: THREE.WebGLRenderer, scene: SpaceScene): void 
 	renderSpace(gl, scene);
 }
 
+/** Every 3D scene is put together in this one, empty in between: in a new one three.js works out every material again (see render.ts). */
+const scene = new THREE.Scene();
+
 /** Draws the scene into the renderer's own canvas, which is as large as it; with `compile` only gives it that to do. */
 function renderSpace(gl: THREE.WebGLRenderer, { objects, camera: look, lights, ground, canvas, width, height }: SpaceScene, compile?: (scene: THREE.Scene, camera: THREE.Camera, models: readonly THREE.Object3D[]) => void): void {
 	const unit = unitsPerPixel(canvas.height);
@@ -182,7 +185,6 @@ function renderSpace(gl: THREE.WebGLRenderer, { objects, camera: look, lights, g
 	camera.far = FAR;
 	camera.updateProjectionMatrix();
 
-	const scene = new THREE.Scene();
 	const shadows = lights.lights.some(({ shadow }) => shadow);
 	const standing: Standing[] = [];
 	const undo: (() => void)[] = [];
