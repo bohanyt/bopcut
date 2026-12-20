@@ -698,7 +698,8 @@ describe("the check before export and the Done view (#1732)", () => {
 		Object.defineProperty(dom.navigator, "clipboard", { configurable: true, value: { writeText: async (value: string) => { copied = value; } } });
 		try {
 			await withPanel(async () => {
-				await act(async () => { buttonNamed("Export")!.click(); });
+				// The check before export may find something in these text clips (then it says Export anyway); this test is about the Done view.
+				await act(async () => { (buttonNamed("Export") ?? buttonNamed("Export anyway"))!.click(); });
 				await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
 				const subtitles = dom.document.querySelector("[data-export-subtitles]");
 				expect(subtitles?.textContent).toContain("The captions as a file");
