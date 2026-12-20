@@ -101,7 +101,8 @@ export function holdChoices(model: PreparedModel, arm: Pick<Hold, "hand" | "fore
 
 /**
  * Where a hand takes hold of a part, in the part's own space: where the hand is, when that is by the part (it
- * was posed there), or else the nearest spot of the part. A part with no shape (a bone) is held at its origin.
+ * was posed there), or else the nearest spot of the part within the arm's reach. A part with no shape (a bone) is
+ * held at its origin.
  */
 export function gripPoint({ model, state, time, hold }: { model: PreparedModel; state: Model3dState; time: number; hold: Pick<Hold, "hand" | "forearm" | "upperArm" | "object"> }): [number, number, number] {
 	const names = armParts(model, hold);
@@ -109,17 +110,21 @@ export function gripPoint({ model, state, time, hold }: { model: PreparedModel; 
 	if (!names || !object) return [0, 0, 0];
 	posed(model, { ...state, holds: state.holds?.filter(({ hand }) => hand !== hold.hand) }, time);
 	const place = (name: string) => model.parts.get(name)!.node.getWorldPosition(new THREE.Vector3());
-	const hand = place(hold.hand);
-	const near = nearestSpot(object, hand, model.parts.get(names.upperArm)!.node);
-	const spot = near && near.distanceTo(hand) < place(names.forearm).distanceTo(hand) * 0.35 ? hand : near ?? object.getWorldPosition(new THREE.Vector3());
+	const hand = place(hold.hand), elbow = place(names.forearm), shoulder = place(names.upperArm);
+	const near = nearestSpot({ object, hand, shoulder, reach: (shoulder.distanceTo(elbow) + elbow.distanceTo(hand)) * 0.98, except: model.parts.get(names.upperArm)!.node });
+	const spot = near && near.distanceTo(hand) < elbow.distanceTo(hand) * 0.35 ? hand : near ?? object.getWorldPosition(new THREE.Vector3());
 	return object.worldToLocal(spot).toArray().map((value) => Number(value.toPrecision(6))) as [number, number, number];
 }
 
-/** The spot nearest to `point` on the meshes of an object, without those that hang from `except`; null without any. */
-function nearestSpot(object: THREE.Object3D, point: THREE.Vector3, except: THREE.Object3D): THREE.Vector3 | null {
+/**
+ * The spot nearest to a hand on the meshes of an object that its arm reaches, or the one nearest to the shoulder when
+ * it reaches none. Meshes that hang from `except` do not count; null without any.
+ */
+function nearestSpot({ object, hand, shoulder, reach, except }: { object: THREE.Object3D; hand: THREE.Vector3; shoulder: THREE.Vector3; reach: number; except: THREE.Object3D }): THREE.Vector3 | null {
 	let best: THREE.Vector3 | null = null;
+	let bestCost = Number.POSITIVE_INFINITY;
 	const triangle = new THREE.Triangle();
-	const spot = new THREE.Vector3();
+	const spot = new THREE.Vector3(), inner = new THREE.Vector3();
 	object.traverse((mesh) => {
 		if (!(mesh instanceof THREE.Mesh) || isBelow(mesh, except)) return;
 		const geometry: THREE.BufferGeometry = mesh.geometry;
@@ -129,8 +134,17 @@ function nearestSpot(object: THREE.Object3D, point: THREE.Vector3, except: THREE
 			corner(nth, triangle.a);
 			corner(nth + 1, triangle.b);
 			corner(nth + 2, triangle.c);
-			triangle.closestPointToPoint(point, spot);
-			if (!best || spot.distanceToSquared(point) < best.distanceToSquared(point)) best = spot.clone();
+			triangle.closestPointToPoint(hand, spot);
+			triangle.closestPointToPoint(shoulder, inner);
+			const within = inner.distanceTo(shoulder) <= reach;
+			// The triangle's nearest spot to the hand, or on the way there from the one nearest to the shoulder, as far as the arm goes.
+			if (!within) spot.copy(inner);
+			else for (let step = 0; step < 24 && spot.distanceTo(shoulder) > reach; step++) spot.lerp(inner, 0.1);
+			const cost = within ? spot.distanceTo(hand) : reach * 4 + spot.distanceTo(shoulder);
+			if (cost < bestCost) {
+				best = spot.clone();
+				bestCost = cost;
+			}
 		}
 	});
 	return best;

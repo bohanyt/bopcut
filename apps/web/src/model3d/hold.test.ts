@@ -192,14 +192,26 @@ describe("hands that hold a part", () => {
 		expect(holdChoices(model, { hand: "HandR", forearm: "ForeR", upperArm: "Body" })?.objects).toEqual(["Shovel"]);
 		expect(holdChoices(model, { hand: "ArmR", forearm: "", upperArm: "" })).toBeNull();
 		const hold = { hand: "HandR", forearm: "", upperArm: "", object: "Shovel" };
-		// Hanging away from the tool: the nearest spot on it.
-		expect(gripPoint({ model, state: model3dState({}), time: 0, hold })).toEqual([-0.02, -0.4, -0.02]);
+		// Away from the tool, with the arm bent: the spot nearest to the hand.
+		const bent = model3dState({ "part.ForeR.rotationX": -90 });
+		const [across, up, front] = gripPoint({ model, state: bent, time: 0, hold });
+		poseModel(model, bent).updateMatrixWorld(true);
+		expect([across, front]).toEqual([-0.02, -0.02]);
+		expect(up).toBeCloseTo(model.parts.get("Shovel")!.node.worldToLocal(place(model, "HandR")).y, 4);
 		// Posed by the tool: right where it is, so nothing moves.
 		const raised = model3dState({ "part.ArmR.rotationX": -42, "part.ArmR.rotationZ": 12 });
 		const near = gripPoint({ model, state: raised, time: 0, hold });
 		poseModel(model, raised).updateMatrixWorld(true);
 		expect(apart(model, place(model, "HandR"), place(model, "Shovel", near))).toBeLessThan(1e-5);
-		expect(near).not.toEqual([-0.02, -0.4, -0.02]);
+		// The end nearest to the hand is past its reach: the lowest spot the arm gets to.
+		const [x, y, z] = gripPoint({ model, state: model3dState({}), time: 0, hold });
+		poseModel(model, model3dState({})).updateMatrixWorld(true);
+		const reached = apart(model, place(model, "ArmR"), place(model, "Shovel", [x, y, z]));
+		expect(reached).toBeLessThan(0.7);
+		expect(reached).toBeGreaterThan(0.6);
+		expect(y).toBeLessThan(0);
+		// Nothing of it in reach: the spot nearest to the shoulder.
+		expect(gripPoint({ model, state: model3dState({ "part.Shovel.positionZ": 2 }), time: 0, hold })[1]).toBeCloseTo(0.3, 5);
 	});
 
 	test("a clip without a hold draws from the same saved picture as before", () => {
