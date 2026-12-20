@@ -536,7 +536,7 @@ function drawGlyphs(
 					ctx.scale(grow, grow);
 					ctx.translate(-run.width / 2, 0);
 				} else {
-					const radius = UNIT_BLUR * layout.scaledFontSize * (1 - unitEased) * blurScale;
+					const radius = UNIT_BLUR * layout.scaledFontSize * (1 - unitEased) * blurScale * (run.scale ?? 1);
 					if (radius > 0.05) ctx.filter = `blur(${radius}px)`;
 				}
 			}
