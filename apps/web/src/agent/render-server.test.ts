@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 import { isWorkerStage, MAX_PAGE_ERROR_BYTES, MAX_RENDER_QUEUE, MAX_RENDER_REQUEST_BYTES, renderPresence, renderRequest, renderWorker, startRender } from "./render-server";
 import { profileDirectory, recordOutput, recoverRenderJobs } from "./render-output";
 import { MAX_RANGE_PNG } from "./range-view";
+import { addWakeTab, handlePreviewUse, previewInUse, resetWake } from "./wake-server";
 import { MAX_FRAME_UPLOAD_BYTES } from "./frames-server";
 
 const url = "http://127.0.0.1/api/agent/cli/render";
@@ -94,8 +95,20 @@ test("a hidden browser that goes down while it draws an export is started again,
 			expect((await send()).ok).toBe(true);
 			return { end: () => browser.abort(), send };
 		};
+		const heard: unknown[] = [];
+		const tab = (name: string) => ({ projectId: "other", wake: () => {}, send: (event: string, data: unknown) => { if (event === "hidden-export") heard.push(`${name} ${data}`); } });
+		addWakeTab(workspace, tab("early"));
 		const first = await until("launch") as { launch: string; profile: string };
+		addWakeTab(workspace, tab("late"));
+		expect(heard).toEqual(["early true", "late true"]);
 		const one = await draw(first.launch, 400);
+		// A preview that draws on this computer makes the export pause; a phone's does not.
+		const draws = (address: string) => handlePreviewUse(new Request(`${address}/api/agent/preview-use`, { method: "POST" }));
+		draws("http://192.168.1.5:3000");
+		expect(await (await one.send()).json()).toEqual({ ok: true });
+		expect(draws("http://127.0.0.1:3000").status).toBe(204);
+		expect(await (await one.send()).json()).toEqual({ ok: true, previewInUse: true });
+		expect(previewInUse(Date.now() + 5000)).toBe(false);
 		one.end();
 		const second = await until("launch") as { launch: string; profile: string };
 		expect(second.launch).not.toBe(first.launch);
@@ -106,7 +119,10 @@ test("a hidden browser that goes down while it draws an export is started again,
 		const two = await draw(second.launch, 420);
 		two.end();
 		expect((await until("result")).result).toMatchObject({ error: expect.stringContaining("lost its render connection twice") });
+		while (!(await reader.read()).done);
+		expect(heard.slice(2)).toEqual(["early false", "late false"]);
 	} finally {
+		resetWake();
 		await reader?.cancel();
 		await rm(workspace, { recursive: true, force: true });
 	}

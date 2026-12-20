@@ -51,9 +51,10 @@ export function onTabStreamMessage(listener: (projectId: string, event: string, 
  * `project` says the open project was renamed or deleted elsewhere (see `ProjectStreamEvent`);
  * `release` asks the tab that edits the project to save and let another tab edit it (editing-client.ts);
  * `blender` brings a model saved in Blender, or a scene sent from it (editing/open-in-blender.ts);
- * `candidates` says the agent proposed footage or moments, to read again (candidates/waiting.ts).
+ * `candidates` says the agent proposed footage or moments, to read again (candidates/waiting.ts);
+ * `hidden-export` says whether an export runs in the hidden browser (preview-use.ts).
  */
-export const TAB_STREAM_EVENTS = ["proxies", "project", "release", "blender", "candidates"] as const;
+export const TAB_STREAM_EVENTS = ["proxies", "project", "release", "blender", "candidates", "hidden-export"] as const;
 
 /**
  * The open project changed on disk elsewhere (another tab or device, the project list, an agent):

@@ -54,10 +54,16 @@ type ExportParams = {
 	stallMs?: number;
 	/** Keeps the encoded frames while they are made, and starts after the ones a stopped export left (see kept-frames.ts). */
 	kept?: KeptFrames;
+	/**
+	 * Asked after each frame: true pauses for as long as the frame took (at most MAX_PAUSE_MS). The graphics card
+	 * then has room for the person's preview and other programs, and the export takes up to twice as long.
+	 */
+	makeRoom?: () => boolean;
 };
 
 /** A stopped export lets go of this much from before its graphics were lost: those frames may not be whole. */
 const LOST_GRAPHICS_SECONDS = 10;
+const MAX_PAUSE_MS = 250;
 /** How long the encoder may take to show what its video looks like, before the export starts over instead. */
 const PROBE_MS = 10_000;
 
@@ -168,6 +174,7 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 	private stallMs: number;
 	private kept: KeptFrames | undefined;
 	private keptShare = 0;
+	private makeRoom: (() => boolean) | undefined;
 
 	constructor({
 		width,
@@ -182,6 +189,7 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 		pictureCheck,
 		stallMs = EXPORT_STALL_MS,
 		kept,
+		makeRoom,
 	}: ExportParams) {
 		super();
 		this.renderer = new CanvasRenderer({
@@ -202,6 +210,7 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 		this.pictureCheck = pictureCheck;
 		this.stallMs = stallMs;
 		this.kept = kept;
+		this.makeRoom = makeRoom;
 	}
 
 	/** After an export stopped: how much of the video (0 to 1) the next one does not have to make again. */
@@ -389,6 +398,7 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 				frameEncoder ??= track
 					? await step("starting", encodeInto({ track, kept: keptConfig!, canvas, config: { ...config, onEncodedPacket }, format: this.format, metadata }))
 					: { add: (timestamp, duration) => canvasSource!.add(timestamp, duration), close: async () => canvasSource!.close(), cancel: () => {} };
+				const began = performance.now();
 				await step("rendering", this.renderer.render({ node: rootNode, time: timeTicks, signal: workSignal }));
 				signal?.throwIfAborted();
 				if (blackRuns && i % checkEvery === 0) {
@@ -414,6 +424,10 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 				await step("encoding video", frameEncoder.add(timeSeconds, sampleDuration));
 
 				this.emit("progress", i / frameCount, i + 1);
+				if (this.makeRoom?.()) {
+					const pause = Math.min(MAX_PAUSE_MS, performance.now() - began);
+					await waitWithAbort(new Promise((resolve) => setTimeout(resolve, pause)), signal);
+				}
 			}
 
 			onFinalize?.();

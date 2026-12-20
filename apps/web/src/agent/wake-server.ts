@@ -5,7 +5,7 @@
 // Kept once per server process (route handlers can load their own copy of a module).
 import { type FSWatcher, watch } from "node:fs";
 import path from "node:path";
-import { isForeignOrigin } from "./origin";
+import { isForeignOrigin, isOnThisMachine } from "./origin";
 import { readJsonLimited, TOO_LARGE } from "./request-body";
 import { liveSyncEnabled } from "@/sync/op-log-server";
 import { isDeletedProject } from "@/services/storage/server/project-delete";
@@ -59,6 +59,10 @@ type WakeState = {
 	releases?: Map<string, Set<(tab: string) => void>>;
 	/** When a tab last said it is opening each project, until its stream opens. */
 	opening?: Map<string, number>;
+	/** An export runs in the hidden browser. */
+	hiddenExport?: boolean;
+	/** When a preview on this computer last said it draws, during one. */
+	previewAt?: number;
 };
 
 const state: WakeState = ((globalThis as { __bopcutWake?: WakeState }).__bopcutWake ??= {
@@ -86,6 +90,7 @@ export function addWakeTab(workspace: string, tab: Tab): () => void {
 	}
 	startWatching(workspace);
 	announceTabs(tab.projectId);
+	if (state.hiddenExport && tab.mode !== "agent") tab.send?.("hidden-export", true);
 	return () => {
 		if (!state.tabs.delete(tab)) return;
 		const closing = state.closing?.get(tab);
@@ -144,6 +149,26 @@ export function tabChannel(id: string, projectId: string): TabChannel | null {
 export function tellProjectTabs(projectId: string, event: string, data: unknown): void {
 	for (const tab of state.tabs) if (tab.projectId === projectId) tab.send?.(event, data);
 }
+
+/** Tells every person's tab that an export in the hidden browser started or ended: their previews then say when they draw. */
+export function hiddenExport(on: boolean): void {
+	if (!!state.hiddenExport === on) return;
+	state.hiddenExport = on;
+	state.previewAt = undefined;
+	for (const tab of state.tabs) if (tab.mode !== "agent") tab.send?.("hidden-export", on);
+}
+
+/** A preview that said it draws counts as drawing for this long (it says so every 2.5 s). */
+const PREVIEW_MS = 4000;
+
+/** POST preview-use: the preview of a tab draws. One on another device uses that device's graphics. */
+export function handlePreviewUse(req: Request): Response {
+	if (isOnThisMachine(req)) state.previewAt = Date.now();
+	return new Response(null, { status: 204 });
+}
+
+/** Whether someone uses a preview on this computer now: an export in the hidden browser then pauses between frames. */
+export const previewInUse = (now = Date.now()): boolean => now - (state.previewAt ?? Number.NEGATIVE_INFINITY) < PREVIEW_MS;
 
 /** The open tab that can change the project: the one that edits it, else (with live sync, where every tab edits) the newest. */
 function tabThatEdits(projectId: string): Tab | undefined {
@@ -413,4 +438,6 @@ export function resetWake(): void {
 	state.editors?.clear();
 	state.releases?.clear();
 	state.opening?.clear();
+	state.hiddenExport = false;
+	state.previewAt = undefined;
 }

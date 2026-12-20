@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { parseEnv } from "node:util";
+import { inBackground } from "@/services/jobs/background";
 
 /** How the browser process ended: its exit code or signal, or why it could not start, and when. */
 export type BrowserExit = { code?: number | null; signal?: string | null; error?: string; afterMs: number };
@@ -35,7 +36,8 @@ function findBrowser() {
 
 function startBrowser(args: string[]): RunningBrowser {
 	const windows = process.platform === "win32";
-	const child = spawn(findBrowser(), args, { detached: !windows, windowsHide: true, stdio: "ignore" });
+	// What it starts for drawing and encoding gets the same: the person's own work comes first.
+	const child = inBackground(spawn(findBrowser(), args, { detached: !windows, windowsHide: true, stdio: "ignore" }));
 	const started = Date.now();
 	const exited = new Promise<BrowserExit>((resolve) => {
 		child.once("error", (error) => resolve({ error: error.message, afterMs: Date.now() - started }));

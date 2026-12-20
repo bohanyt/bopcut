@@ -81,8 +81,8 @@ function codeFiles(dir: string): string[] {
 	});
 }
 
-// The supervised runner (retrieval/process) lowers the priority itself. The others start no background work: the
-// hidden browser, Blender opened for the person, and questions about the computer.
+// The supervised runner (retrieval/process) and the hidden browser lower the priority themselves. The others start
+// no background work: Blender opened for the person, and questions about the computer.
 const STARTS_TOOLS = new Set(["retrieval/process.ts", "retrieval/process-windows.ts", "agent/hidden-browser.ts", "agent/blender-server.ts", "setup/setup-server.ts"]);
 
 test("every tool the server starts gives way to the editor (services/jobs/background)", () => {

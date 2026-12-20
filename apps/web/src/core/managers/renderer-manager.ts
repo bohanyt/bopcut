@@ -43,6 +43,7 @@ import { describeCanvasSizeIssue, getCanvasSizeIssue, getRendererLimits, rendere
 import { verifyVideoFile } from "@/media/video-probe";
 import { waitAtMost, waitWithAbort } from "@/utils/abort";
 import { keepScreenAwake } from "@/utils/wake-lock";
+import { previewDraws } from "@/agent/preview-use";
 import { FONT_WAIT_MS } from "@/fonts/google-fonts";
 import { loadCustomFontList } from "@/fonts/custom-fonts";
 import { sceneCanvas } from "@/timeline/mixes";
@@ -219,6 +220,7 @@ export class RendererManager {
 	}): Promise<void> | undefined {
 		// An export owns the shared compositor until it finishes. The next preview tick can catch up.
 		if (this.exportRunning || signal.aborted) return;
+		previewDraws();
 		return renderer.render({ node, time, signal, quick, preview });
 	}
 
@@ -283,6 +285,8 @@ export class RendererManager {
 		onProgress?: ({ progress, frame }: { progress: number; frame?: number }) => void;
 		onStage?: (stage: ExportStep) => void;
 		signal?: AbortSignal;
+		/** Whether to pause after a frame for as long as it took, so the computer stays usable (see SceneExporter). */
+		makeRoom?: () => boolean;
 	}): Promise<ExportResult> {
 		if (this.exportRunning) {
 			return { success: false, error: "Another export is running; try again when it finishes", issue: { kind: "alreadyRunning" } };
@@ -321,12 +325,14 @@ export class RendererManager {
 		saved = false,
 		onProgress,
 		onStage,
+		makeRoom,
 		signal: callerSignal,
 	}: {
 		options: ExportOptions;
 		saved?: boolean;
 		onProgress?: ({ progress, frame }: { progress: number; frame?: number }) => void;
 		onStage?: (stage: ExportStep) => void;
+		makeRoom?: () => boolean;
 		signal: AbortSignal;
 	}): Promise<ExportResult> {
 		const { sceneId, allowMissing } = options;
@@ -519,6 +525,7 @@ export class RendererManager {
 				height: canvasSize.height,
 				renderScale: scale,
 				kept: kept ?? undefined,
+				makeRoom,
 				fps: exportFps,
 				format,
 				quality,
