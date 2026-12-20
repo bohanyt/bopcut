@@ -419,7 +419,7 @@ $remove = {
 
 	$after = Get-Free $watched
 	Write-Host ""
-	Write-Host ($words.done -f ([Math]::Round([Math]::Max(0, $after - $before) / 1GB, 1)))
+	Write-Host ($words.done -f ([Math]::Round([Math]::Max([long]0, $after - $before) / 1GB, 1)))
 	if ($elsewhere.Count) { Write-Host ($words.elsewhere -f ($elsewhere -join ", ")) }
 	if ($toolsLeft.Count) { Write-Host ($words.toolsLeft -f $ToolsDir, ($toolsLeft -join ", ")) }
 	Write-Host $words.browser
