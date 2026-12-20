@@ -22,6 +22,8 @@ export interface PointPick {
 	again?: boolean;
 	/** Its keyframes up to this moment of the timeline stay as they are. */
 	keep?: number;
+	/** How far from the point it goes, in canvas pixels; else it stays as far from it as it is at the pick. */
+	offset?: Point;
 }
 
 /** The moments to look for the point at, in ticks of the timeline, and in seconds of the video's file. */
@@ -99,7 +101,7 @@ export function withPoint({ tracks, pick, seen, media, canvas }: {
 	}
 	const attached = goesOn ? tracks : reattached({ tracks, ids: [was.id], to: video.id, time: pick.at });
 	const rest = goesOn?.rest ?? poseAt(video, tracks, pick.at, false);
-	const offset = goesOn?.offset ?? (() => {
+	const offset = goesOn?.offset ?? pick.offset ?? (() => {
 		const there = poseAt(was, tracks, pick.at, false), point = onCanvas(pick.point, rest, picture);
 		return { x: there.x - point.x, y: there.y - point.y };
 	})();

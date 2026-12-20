@@ -11,6 +11,7 @@ import type { ElementRecord } from "../stale";
 import type { ParamValues } from "@/params";
 import type { FollowPlan } from "@/reframe/follow-trace";
 import type { OwnTemplateOf } from "../own-templates";
+import type { PointSeen } from "../point-follow-prep";
 import type { ShotPlan } from "../split-shots-prep";
 import type { CoverParts } from "../cover-prep";
 import type { LinedRecording } from "@/multicam/line-up-answer";
@@ -36,6 +37,8 @@ export type DraftContext = {
 	readonly groundUnder: ((mediaId: string, params: ParamValues) => number | undefined) | undefined;
 	/** What following the face of a `face-follow` op found before the draft ran (why not, as a message). */
 	readonly followOf: ((op: DraftOp) => FollowPlan | string | undefined) | undefined;
+	/** Where the point of a `follow-point` op was found before the draft ran (why not, as a message). */
+	readonly pointOf: ((op: DraftOp) => PointSeen | string | undefined) | undefined;
 	/** Where a `split-shots` op's clip changes shot, found before the draft ran (why not, as a message). */
 	readonly shotsOf: ((op: DraftOp) => ShotPlan | string | undefined) | undefined;
 	/** The frame and cut-out subject of a `cover` op, made before the draft ran (why not, as a message). */

@@ -51,6 +51,7 @@ import type { DraftContext } from "./draft-ops/context";
 import { TRANSITION_TYPES, type TransitionType, transitionOp } from "./draft-ops/transition";
 import { splitLayoutOp } from "./draft-ops/split-layout";
 import { faceFollowOp } from "./draft-ops/face-follow";
+import { followPointOp } from "./draft-ops/follow-point";
 import { splitShotsOp } from "./draft-ops/split-shots";
 import { lineUpOp } from "./draft-ops/line-up";
 import { rulesOp } from "./draft-ops/rules";
@@ -59,6 +60,7 @@ import { askedAngle, multicamOp } from "./draft-ops/multicam";
 import type { LinedRecording } from "@/multicam/line-up-answer";
 import { fineTrimOp, type FineTrimOp } from "./draft-ops/fine-trim";
 import type { OwnTemplateOf } from "./own-templates";
+import type { FollowPointOp, PointSeen } from "./point-follow-prep";
 import type { ShotPlan } from "./split-shots-prep";
 import type { CoverOp, CoverParts } from "./cover-prep";
 import type { FollowPlan } from "@/reframe/follow-trace";
@@ -157,6 +159,13 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[]; force?: bo
 	 * The frames are read before the draft runs: by the editor, or by the server with ffmpeg.
 	 */
 	| { op: "face-follow"; match: AgentMatch; point: { x: number; y: number }; at?: number }
+	/**
+	 * The matched clip stays on the `point` of the `video` clip's picture (fractions of it, from the top left) as seen at
+	 * `at` (root seconds, default the first moment both are there), as far from it as it is then, or by `offset` (canvas
+	 * pixels). `from`: it follows a point of that video already, and its keyframes before that second stay. See AGENT.md,
+	 * *Following a point*. The frames are read before the draft runs: by the editor, or by the server with ffmpeg.
+	 */
+	| FollowPointOp
 	/**
 	 * The matched video clip split where its picture changes shot (see AGENT.md, *Splitting into shots*).
 	 * The frames are read before the draft runs: by the editor, or by the server with ffmpeg.
@@ -327,10 +336,12 @@ function keepUntouchedElements(before: SceneTracks, tracks: SceneTracks): void {
 	}
 }
 
-export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, fps, ripple, atomic = false, results: initial = [], base, wordsOf, onConflict, sizeOf, isModel = () => false, mediaType = () => undefined, groundUnder, bannedOf, followOf, shotsOf, coverOf, lineUpOf, templateOf, hasSound = () => true }: {
+export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, fps, ripple, atomic = false, results: initial = [], base, wordsOf, onConflict, sizeOf, isModel = () => false, mediaType = () => undefined, groundUnder, bannedOf, followOf, pointOf, shotsOf, coverOf, lineUpOf, templateOf, hasSound = () => true }: {
 	scenes: TScene[]; rootSceneId: string; ops: DraftOp[]; mediaFor: (e: AgentElement) => LoadedMedia | undefined;
 	/** What following the face of each `face-follow` op found (the editor reads the frames first), or why it could not. */
 	followOf?: (op: DraftOp) => FollowPlan | string | undefined;
+	/** Where the point of each `follow-point` op was found (the editor reads the frames first), or why it could not be followed. */
+	pointOf?: (op: DraftOp) => PointSeen | string | undefined;
 	/** Where each `split-shots` op's clip changes shot (the editor reads the frames first), or why it could not be found. */
 	shotsOf?: (op: DraftOp) => ShotPlan | string | undefined;
 	/** The frame and cut-out subject of each `cover` op (the editor makes them first), or why they could not be made. */
@@ -600,7 +611,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 	let operation: { keep: boolean; hit?: ElementHit; fixedStartId?: string; releases: { id: string; fields: ReadonlySet<string> }[] };
 	// What the op handlers in draft-ops read and change.
 	const ctx: DraftContext = {
-		rootSceneId, canvas, fps, ripple, base, now, mediaFor, sizeOf, isModel, mediaType, groundUnder, followOf, shotsOf, coverOf, lineUpOf, templateOf, hasSound, touched, pieces, finish, draftWords,
+		rootSceneId, canvas, fps, ripple, base, now, mediaFor, sizeOf, isModel, mediaType, groundUnder, followOf, pointOf, shotsOf, coverOf, lineUpOf, templateOf, hasSound, touched, pieces, finish, draftWords,
 		get list() { return list; },
 		set list(next) { list = next; },
 		get keep() { return operation.keep; },
@@ -883,6 +894,8 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				return splitLayoutOp(ctx, op, result);
 			case "face-follow":
 				return faceFollowOp(ctx, op, result);
+			case "follow-point":
+				return followPointOp(ctx, op, result);
 			case "split-shots":
 				return splitShotsOp(ctx, op, result);
 			case "line-up":

@@ -5,6 +5,7 @@ import { toolsFromEnv } from "@/retrieval/server";
 import { withJobSlot } from "@/services/jobs/job-gate";
 import type { FrameRequest } from "./follow-trace";
 import type { GrayFrame } from "./point-track";
+import type { GraySource } from "./track-through";
 
 const fraction = (value: number) => Math.min(1, Math.max(0, value));
 /**
@@ -145,4 +146,99 @@ async function readFrom({ file, from, first, last, step, crop, outWidth, outHeig
 	if (late || (start === null && from > 0)) return null;
 	// The first frame written out: the first time, or where the picture starts when that is later.
 	return { raw, start: start !== null && start > first + step / 2 ? start : first };
+}
+
+const LATE = 1e-6;
+/** A video file to read its whole picture from, in grey, its longer side at most `longest` pixels: as the editor's `openGray`. */
+export function fileGray({ file, media, longest = 640, ffmpeg = toolsFromEnv().ffmpeg }: { file: string; media: { width: number; height: number }; longest?: number; ffmpeg?: string[] }): GraySource {
+	const scale = Math.min(1, longest / Math.max(media.width, media.height));
+	const size = { width: Math.max(2, Math.round(media.width * scale)), height: Math.max(2, Math.round(media.height * scale)) };
+	return {
+		async *frames(times, signal) {
+			if (times.length === 0) return;
+			const starts = [LEAD, ...EARLIER].map((earlier) => Math.max(0, times[0] - earlier)).concat(0).filter((from, index, all) => index === 0 || from < all[index - 1]);
+			for (const from of starts) {
+				const shown = decoded({ file, from, size, signal, ffmpeg });
+				try {
+					let now = (await shown.next()).value;
+					// The seek went past the first time: from further back.
+					if (from > 0 && (!now || now.at > times[0] + LATE)) continue;
+					let next = now && (await shown.next()).value;
+					for (const time of times) {
+						while (next && next.at <= time + LATE) [now, next] = [next, (await shown.next()).value];
+						yield { time, ...size, data: now?.data ?? new Uint8Array(size.width * size.height) };
+					}
+					return;
+				} finally {
+					await shown.return(undefined);
+				}
+			}
+		},
+		close() {},
+	};
+}
+
+/** The frames of a file from a time on, each with its own time (seconds of the file), as ffmpeg decodes them. */
+async function* decoded({ file, from, size, signal, ffmpeg }: { file: string; from: number; size: { width: number; height: number }; signal?: AbortSignal; ffmpeg: string[] }): AsyncGenerator<{ at: number; data: Uint8Array }, undefined, undefined> {
+	let leave = () => {};
+	// One of the machine's places for a job, for as long as it is read.
+	await new Promise<void>((resolve, reject) => {
+		withJobSlot(signal, () => new Promise<void>((done) => { leave = done; resolve(); })).catch(reject);
+	});
+	const [exe, ...args] = ffmpeg;
+	const child = spawn(exe, [
+		...args, "-hide_banner", "-nostats", "-loglevel", "info", "-copyts", "-seek_timestamp", "1", "-ss", String(from), "-i", file, "-an", "-sn", "-dn",
+		"-vf", `scale=${size.width}:${size.height}:flags=area,format=gray,showinfo`, "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1",
+	], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+	const stop = () => void child.kill();
+	signal?.addEventListener("abort", stop);
+	const ats: number[] = [];
+	let base = 0, lines = "", errors = "", failed: Error | undefined, wake = () => {};
+	const ended = new Promise<void>((resolve) => {
+		child.on("error", (error: NodeJS.ErrnoException) => { failed = new Error(error.code === "ENOENT" ? "ffmpeg was not found. Install it or set BOPENCUT_FFMPEG." : error.message); resolve(); wake(); });
+		child.on("close", (code) => { if (code && !failed) failed = new Error(`ffmpeg failed: ${errors.trim().split(/\r?\n/).at(-1) ?? `exit code ${code}`}`); resolve(); wake(); });
+	});
+	let isOver = false;
+	void ended.then(() => { isOver = true; });
+	child.stderr.setEncoding("utf8");
+	child.stderr.on("data", (chunk: string) => {
+		const each = (lines + chunk).split("\n");
+		lines = each.pop()!;
+		for (const line of each) {
+			const unit = /showinfo.*config in time_base:\s*(\d+)\/(\d+)/.exec(line), frame = /showinfo.*\bn:\s*\d+\s+pts:\s*(-?\d+)/.exec(line);
+			if (unit) base = Number(unit[1]) / Number(unit[2]);
+			else if (frame) ats.push(Number(frame[1]) * base);
+			else if (line.trim() && !line.includes("showinfo")) errors = (errors + line + "\n").slice(-4000);
+		}
+		wake();
+	});
+	try {
+		const bytes = size.width * size.height;
+		let held = new Uint8Array(bytes), filled = 0, index = 0;
+		for await (const chunk of child.stdout as AsyncIterable<Buffer>) {
+			for (let read = 0; read < chunk.length;) {
+				const part = Math.min(bytes - filled, chunk.length - read);
+				held.set(chunk.subarray(read, read + part), filled);
+				[read, filled] = [read + part, filled + part];
+				if (filled < bytes) continue;
+				// Its time is said on another pipe, which can come a little later.
+				while (ats.length <= index && !isOver) await new Promise<void>((resolve) => { wake = resolve; });
+				if (ats.length <= index) break;
+				yield { at: ats[index++], data: held };
+				[held, filled] = [new Uint8Array(bytes), 0];
+			}
+		}
+		await ended;
+		signal?.throwIfAborted();
+		if (failed) throw failed;
+	} catch (error) {
+		// Where ffmpeg could not start, its pipes only say that they closed.
+		await ended;
+		throw signal?.aborted ? signal.reason : (failed ?? error);
+	} finally {
+		signal?.removeEventListener("abort", stop);
+		child.kill();
+		leave();
+	}
+	return undefined;
 }

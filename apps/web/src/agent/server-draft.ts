@@ -1,7 +1,7 @@
 // Drafts for a project no editor tab has open, applied by the server instead of a hidden editor (with live
 // sync on). Only drafts a timeline takes without a browser: moves, deletes, cuts, settings, clips of media
-// already in the project, text, transitions, animations, notes, Mixes, split layouts, compound clips and face
-// follows (the frames read with ffmpeg). The draft engine runs on the stored timeline, with the stale checks of
+// already in the project, text, transitions, animations, notes, Mixes, split layouts, compound clips, and clips
+// that follow a face or a point (the frames read with ffmpeg). The draft engine runs on the stored timeline, with the stale checks of
 // the snapshot the draft is based on; its change goes in as the agent's ops, so the person's edits stay theirs;
 // and a new snapshot is written, so the agent's next draft can be based on it. Imports of new files, icons,
 // caption presets, words, freeze frames and evidence still open the hidden editor. With a tab open the tab
@@ -17,8 +17,9 @@ import { getRootScene, resolveMatch } from "./scene-graph";
 import { atomicWrite, statFile, storedMediaFile } from "@/services/storage/server/files";
 import { deleteVersion, keepVersionQuietly, noteDraft } from "@/services/storage/server/versions";
 import { canFollowFace, type FollowPlan } from "@/reframe/follow-trace";
-import { ffmpegGrayFrames } from "@/reframe/read-frames-server";
+import { ffmpegGrayFrames, fileGray } from "@/reframe/read-frames-server";
 import { followForDraft } from "./face-follow-prep";
+import { pointForDraft, type PointSeen } from "./point-follow-prep";
 import { fillScreenColors } from "./key-color-prep";
 import { fillLuts, namesLutFile } from "./lut-prep";
 import { guessKeyColor } from "@/effects/green-screen/key-color";
@@ -48,7 +49,7 @@ import { mixCanvas } from "@/timeline/mixes";
 import { getUserScenes } from "@/timeline/compound";
 
 /** The ops the server applies by itself; any other op in a draft sends it to the hidden editor. */
-const SERVER_OPS = new Set(["set", "delete", "cut", "add", "replace", "group", "ungroup", "transition", "animate", "note", "resolve-note", "reply-note", "delete-note", "mix", "split-layout", "compound", "face-follow", "split-shots", "line-up", "multicam", "angles", "template", "rules", "roll", "slip", "slide"]);
+const SERVER_OPS = new Set(["set", "delete", "cut", "add", "replace", "group", "ungroup", "transition", "animate", "note", "resolve-note", "reply-note", "delete-note", "mix", "split-layout", "compound", "face-follow", "follow-point", "split-shots", "line-up", "multicam", "angles", "template", "rules", "roll", "slip", "slide"]);
 
 /** The elements an add, replace or compound builds (compound contents included), and the recordings of a multicam clip made from Media. */
 function elementsOf(op: DraftOp): AgentElement[] {
@@ -227,6 +228,10 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 	const banned: BannedMedia = await bannedMediaOf({ workspace, projectId }).catch(() => ({}));
 	const before: TScene[] = stored.scenes;
 	const canvas = mixCanvas(scene, project.settings.canvasSize);
+	const sizeOf = (id: string) => {
+		const asset = assets.get(id);
+		return asset?.width && asset.height ? { width: asset.width, height: asset.height } : undefined;
+	};
 
 	// Face follows: the clip's frames are read with ffmpeg and the point followed, as the editor does. A match
 	// that is not such a clip is left to the op itself, which then fails alone.
@@ -243,6 +248,19 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 			op, clip, media: picture, canvas,
 			readFrames: file && picture ? (request) => ffmpegGrayFrames({ ...request, file: file.file, media: picture, signal: request.signal ?? signal }) : null,
 		}));
+	}
+	// Clips on a point of a video: its frames are read with ffmpeg, as the editor does.
+	const points = new Map<DraftOp, PointSeen | string>();
+	for (const [i, op] of ops.entries()) {
+		if (op.op !== "follow-point") continue;
+		const seen = await pointForDraft({
+			op, earlier: ops.slice(0, i), scenes: before, rootSceneId: scene.id, fps: project.settings.fps, sizeOf, signal,
+			open: async (id) => {
+				const file = await storedMediaFile(projectId, id), media = sizeOf(id);
+				return file && media ? fileGray({ file: file.file, media }) : null;
+			},
+		});
+		if (seen !== undefined) points.set(op, seen);
 	}
 	// Shot splits: the clip's frames are read with ffmpeg and its shot changes found, as the editor does.
 	const shots = new Map<DraftOp, ShotPlan | string>();
@@ -279,17 +297,14 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 	const outcome = computeAgentDraft({
 		scenes: before, rootSceneId: scene.id, ops, mediaFor: (element) => loaded.get(element),
 		atomic: draft.atomic === true, onConflict: draft.onConflict, base,
-		sizeOf: (id) => {
-			const asset = assets.get(id);
-			return asset?.width && asset.height ? { width: asset.width, height: asset.height } : undefined;
-		},
+		sizeOf,
 		isModel: (id) => isModelFile({ name: assets.get(id)?.diskFile ?? "" }),
 		mediaType: (id) => {
 			const asset = assets.get(id);
 			return asset?.type ? templateMediaType({ type: asset.type, name: asset.diskFile ?? asset.name ?? "" }) : undefined;
 		},
 		// A freshly opened editor has ripple off: so does the server.
-		canvas, fps: project.settings.fps, ripple: false, followOf: (op) => follows.get(op), shotsOf: (op) => shots.get(op), lineUpOf: (op) => lineUps.get(op), hasSound,
+		canvas, fps: project.settings.fps, ripple: false, followOf: (op) => follows.get(op), pointOf: (op) => points.get(op), shotsOf: (op) => shots.get(op), lineUpOf: (op) => lineUps.get(op), hasSound,
 		templateOf,
 		wordsOf: (id) => parseSourceWords(assets.get(id)?.words) ?? undefined,
 		bannedOf: (id) => banned[id],

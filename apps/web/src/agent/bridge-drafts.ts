@@ -12,8 +12,9 @@ import { freezePoint, freezeStill } from "./freeze";
 import { readFrameImage } from "@/timeline/freeze-frame-action";
 import { stillFileName } from "@/timeline/freeze-frame";
 import { canFollowFace, type FollowPlan } from "@/reframe/follow-trace";
-import { readGrayFrames } from "@/reframe/read-frames";
+import { openGray, readGrayFrames } from "@/reframe/read-frames";
 import { followForDraft } from "./face-follow-prep";
+import { pointForDraft, type PointSeen } from "./point-follow-prep";
 import { fillScreenColors } from "./key-color-prep";
 import { fillLuts } from "./lut-prep";
 import { screenColorOf } from "@/effects/green-screen/clip-picture";
@@ -405,6 +406,8 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	const undecodable: Map<string, UndecodableVideo>[] = [];
 	// What following the face of each face-follow op found, or why not (the op then fails alone).
 	const follows = new Map<DraftOp, FollowPlan | string>();
+	// Where the point of each follow-point op was found, or why not (the op then fails alone).
+	const points = new Map<DraftOp, PointSeen | string>();
 	// Where each split-shots op's clip changes shot, or why not (the op then fails alone).
 	const shots = new Map<DraftOp, ShotPlan | string>();
 	// The frame and cut-out subject of each cover op, or why it has none (the op then fails alone).
@@ -527,6 +530,18 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 				op, clip, media: asset, readFrames: file ? (request) => readGrayFrames({ ...request, file }) : null,
 				canvas: sceneCanvas({ scenes: editor.scenes.getScenes(), sceneId: rootBefore, projectCanvas: project.settings.canvasSize }),
 			}));
+			continue;
+		}
+		if (op.op === "follow-point") {
+			const assetOf = (id: string) => editor.media.getAssets().find((asset) => asset.id === id);
+			const seen = await pointForDraft({
+				op, earlier: ops.slice(0, i), scenes: editor.scenes.getScenes(), rootSceneId: rootBefore, fps: project.settings.fps, sizeOf: assetOf, signal: importSession.signal,
+				open: async (id) => {
+					const file = assetOf(id)?.file;
+					return file ? openGray(file) : null;
+				},
+			});
+			if (seen !== undefined) points.set(op, seen);
 			continue;
 		}
 		if (op.op === "split-shots") {
@@ -802,7 +817,7 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 		// Also the words of media this draft imports (a later set can cut by them).
 		wordsOf: ((project) => (id: string) => loadedWords.get(id) ?? project(id))(mediaWords()),
 		bannedOf: bannedMedia ? (id) => bannedMedia[id] : undefined,
-		followOf: (op) => follows.get(op),
+		followOf: (op) => follows.get(op), pointOf: (op) => points.get(op),
 		shotsOf: (op) => shots.get(op), coverOf: (op) => covers.get(op),
 		lineUpOf: (op) => lineUps.get(op), templateOf, hasSound,
 	});
