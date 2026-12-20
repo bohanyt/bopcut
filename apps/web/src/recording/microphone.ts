@@ -34,10 +34,11 @@ export class Microphone {
 	) {
 		const settings = stream.getAudioTracks()[0].getSettings();
 		const { latency } = settings as MediaTrackSettings & { latency?: number };
-		this.inputLatency = Number.isFinite(latency) ? Math.max(0, latency ?? 0) : 0;
 		this.outputLatency = (context.baseLatency || 0) + (context.outputLatency || 0);
 		this.deviceId = settings.deviceId ?? "";
 		this.track = TrackSamples.isSupported() ? new TrackSamples(stream.getAudioTracks()[0], onLost) : null;
+		// The track's samples say themselves when they were captured.
+		this.inputLatency = !this.track && Number.isFinite(latency) ? Math.max(0, latency ?? 0) : 0;
 		stream.getAudioTracks()[0].addEventListener("ended", onLost, { once: true });
 		if (!this.track) node.addEventListener("processorerror", onLost, { once: true });
 		node.port.onmessage = ({ data }: MessageEvent<WorkletMessage>) => {
