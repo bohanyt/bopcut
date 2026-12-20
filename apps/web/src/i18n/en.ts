@@ -115,6 +115,7 @@ export const en = {
 	"export.picture.asVideo": "Export as a video instead",
 	"export.picture.saved": "Picture downloaded: {file}",
 	"export.picture.copied": "Picture copied",
+	"export.picture.sampleText": "A line still has the sample words.",
 	"export.credits": "Credits",
 	"export.creditsHint": "Sounds in this video ask to be credited: paste these lines into its description.",
 	"export.creditsShareAlike": "A sound is CC BY-SA: share the video under the same licence (CC BY-SA).",
