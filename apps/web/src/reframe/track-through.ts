@@ -14,25 +14,28 @@ const AT_ONCE = 48;
 
 /** A place in the picture, as shares of it from its top left. */
 export type PicturePoint = { x: number; y: number };
-export type TrackedPoint = PicturePoint & Pick<FinePoint, "lost" | "score">;
+/** With how much larger than at the pick what is around it is, and how far it has turned (radians, clockwise in the picture). */
+export type TrackedPoint = PicturePoint & Pick<FinePoint, "lost" | "score" | "scale" | "turn">;
 
 // The middle of the first pixel is half a pixel in.
 const inPixels = ({ x, y }: PicturePoint, { width, height }: GrayFrame) => ({ x: x * width - 0.5, y: y * height - 0.5 });
 const inShares = ({ x, y }: PicturePoint, { width, height }: GrayFrame) => ({ x: (x + 0.5) / width, y: (y + 0.5) / height });
+const tracked = (found: FinePoint, frame: GrayFrame): TrackedPoint => ({ ...inShares(found, frame), lost: found.lost, score: found.score, scale: found.scale, turn: found.turn });
 
 /**
  * The point that was `known` at one moment, at another one where it was pointed at: a click lands beside it. The place
- * pointed at when nothing near that looks like it.
+ * pointed at when nothing near that looks like it. `scale` and `turn`: against how it was when it was known.
  */
 export async function pointedAt({ source, known, at, point, signal }: {
 	source: GraySource; known: { at: number; point: PicturePoint }; at: number; point: PicturePoint; signal?: AbortSignal;
-}): Promise<PicturePoint> {
+}): Promise<PicturePoint & Pick<FinePoint, "scale" | "turn">> {
+	const asPointed = { ...point, scale: 1, turn: 0 };
 	const frames = new Map<number, GrayFrame>();
 	for await (const frame of source.frames([known.at, at].sort((one, other) => one - other), signal)) frames.set(frame.time, frame);
 	const [then, now] = [frames.get(known.at), frames.get(at)];
-	if (!then || !now) return point;
+	if (!then || !now) return asPointed;
 	const found = new FineTracker(then, inPixels(known.point, then)).nextNear(now, inPixels(point, now));
-	return found ? inShares(found, now) : point;
+	return found ? tracked(found, now) : asPointed;
 }
 
 /**
@@ -50,7 +53,6 @@ export async function trackThrough({ source, before, at, after, point, signal, o
 	let first: GrayFrame | undefined;
 	let forward: FineTracker | undefined;
 	const ahead: TrackedPoint[] = [];
-	const tracked = (found: FinePoint, frame: GrayFrame): TrackedPoint => ({ ...inShares(found, frame), lost: found.lost, score: found.score });
 	for await (const frame of source.frames([at, ...after], signal)) {
 		signal?.throwIfAborted();
 		if (forward) ahead.push(tracked(forward.next(frame), frame));

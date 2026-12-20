@@ -1,8 +1,9 @@
 // Before a draft with `follow-point` ops runs, the editor (or the server, with ffmpeg) reads the video's frames
 // and follows the point: the op then puts the clip on it (draft-ops/follow-point), or fails alone with the reason.
 import { hasPlace } from "@/attach/links";
-import { isVideo, type PointPick, pointTimes, type PointTimes } from "@/attach/point-plan";
-import { type GraySource, trackThrough } from "@/reframe/track-through";
+import { alongPaths } from "@/attach/point-growth";
+import { isVideo, pointNow, type PointPick, type PointSample, pointTimes, type PointTimes } from "@/attach/point-plan";
+import { type GraySource, pointedAt, trackThrough } from "@/reframe/track-through";
 import type { SceneTracks, TimelineElement, TScene } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
 import type { DraftOp } from "./draft";
@@ -10,12 +11,14 @@ import { type AgentMatch, resolveMatch } from "./scene-graph";
 
 type Fps = { numerator: number; denominator: number };
 type Place = { x: number; y: number };
-export type FollowPointOp = { op: "follow-point"; match: AgentMatch; video: AgentMatch; point: Place; at?: number; offset?: Place; from?: number };
+export type FollowPointOp = { op: "follow-point"; match: AgentMatch; video: AgentMatch; point: Place; at?: number; offset?: Place; size?: boolean; turn?: boolean; from?: number };
 /** Where a point of a video was found, by the moments of the timeline (ticks) it was looked for at. */
 export interface PointSeen {
 	at: number;
 	point: Place;
-	seen: ReadonlyMap<number, Place & { lost: boolean }>;
+	seen: ReadonlyMap<number, Omit<PointSample, "time">>;
+	/** With `from`, for a clip that grows or turns along: how the thing is at `at` against the last keyframe that stays. */
+	since?: PointPick["since"];
 	/** What of the video the moments depend on, and the size of its picture. */
 	timing: string;
 	media: { width: number; height: number };
@@ -45,8 +48,8 @@ function followerOf(op: FollowPointOp, { scenes, rootSceneId, earlier }: { scene
  * What following the point of `op` finds, or why it cannot be followed, as a message. Undefined: one of its clips is
  * not there (the op itself says so then). `open` gives the video to read frames from, null when its file is not there.
  */
-export async function pointForDraft({ op, earlier, scenes, rootSceneId, fps, sizeOf, open, signal }: {
-	op: FollowPointOp; earlier: readonly DraftOp[]; scenes: TScene[]; rootSceneId: string; fps: Fps;
+export async function pointForDraft({ op, earlier, scenes, rootSceneId, fps, canvas, sizeOf, open, signal }: {
+	op: FollowPointOp; earlier: readonly DraftOp[]; scenes: TScene[]; rootSceneId: string; fps: Fps; canvas: { width: number; height: number };
 	sizeOf: (mediaId: string) => { width?: number; height?: number } | undefined; open: (mediaId: string) => Promise<GraySource | null>; signal?: AbortSignal;
 }): Promise<PointSeen | string | undefined> {
 	const found = resolveMatch(scenes, rootSceneId, op.video);
@@ -59,6 +62,10 @@ export async function pointForDraft({ op, earlier, scenes, rootSceneId, fps, siz
 	if (op.offset !== undefined) {
 		if (!op.offset || typeof op.offset !== "object" || !Number.isFinite(op.offset.x) || !Number.isFinite(op.offset.y)) return "offset must be {x, y} in canvas pixels, how far from the point the clip's centre goes";
 		if (op.from !== undefined) return "offset cannot go with from: the clip stays as far from the point as it is";
+	}
+	for (const key of ["size", "turn"] as const) {
+		if (op[key] !== undefined && typeof op[key] !== "boolean") return `${key} must be true or false`;
+		if (op[key] !== undefined && op.from !== undefined) return `${key} cannot go with from: the clip goes on as it did`;
 	}
 	const from = Math.max(follower.startTime, video.startTime), to = Math.min(follower.startTime + follower.duration, video.startTime + video.duration);
 	if (to <= from) return "the two clips are never there at the same time";
@@ -79,14 +86,17 @@ export async function pointForDraft({ op, earlier, scenes, rootSceneId, fps, siz
 	try {
 		source = await open(video.mediaId);
 		if (!source) return "the video's file is not there";
+		const going = keep !== undefined && keep >= video.startTime && "attachedTo" in follower && alongPaths(follower.attachedTo ?? {}).length > 0 ? follower as TimelineElement : undefined;
+		const known = going && pointNow({ follower: going, video, at: keep!, media, canvas });
+		const { scale, turn } = known ? await pointedAt({ source, known: { at: times.sourceOf(keep!), point: known }, at: times.sourceOf(at), point, signal }) : { scale: 1, turn: 0 };
 		const tracked = await trackThrough({ source, before: times.before.map(times.sourceOf), at: times.sourceOf(at), after: times.after.map(times.sourceOf), point, signal });
 		if (tracked === "no-detail") return "too little detail at point to follow; point at an edge or a corner of the thing, not at a plain part of it";
 		if (tracked === "no-media") return "the video's frames could not be read";
-		const seen = new Map<number, Place & { lost: boolean }>([
+		const seen = new Map<number, Omit<PointSample, "time">>([
 			...tracked.before.map((place, i) => [times.before[i], place] as const), [at, { ...point, lost: false }] as const,
 			...tracked.after.map((place, i) => [times.after[i], place] as const),
 		]);
-		return { at, point, seen, timing: videoTiming(video), media };
+		return { at, point, seen, ...(known && { since: { scale, turn } }), timing: videoTiming(video), media };
 	} catch (error) {
 		if (signal?.aborted) throw error;
 		return `the video's frames could not be read: ${error instanceof Error ? error.message : String(error)}`;

@@ -29,7 +29,7 @@ const change = (editor: EditorCore, label: "history.followPoint" | "history.stop
  * Looks for the point in the video, frame by frame both ways from the moment of the pick, and puts the clip on it
  * (one undo step). `again`: the clip follows a point of this video, and is put back on it from where it was lost.
  */
-export async function followPoint(editor: EditorCore, { signal, onProgress, open = openGray, ...asked }: Omit<PointPick, "keep"> & {
+export async function followPoint(editor: EditorCore, { signal, onProgress, open = openGray, ...asked }: Omit<PointPick, "keep" | "since"> & {
 	signal?: AbortSignal; onProgress?: (done: number, total: number) => void; open?: (file: MediaFile) => Promise<GraySource>;
 }): Promise<({ ok: true } & Omit<PointFollowed, "tracks">) | { ok: false; reason: PointFailure }> {
 	const refused = (reason: PointFailure) => ({ ok: false as const, reason });
@@ -51,7 +51,10 @@ export async function followPoint(editor: EditorCore, { signal, onProgress, open
 	let source: GraySource | undefined;
 	try {
 		source = await open(asset.file);
-		if (known) pick.point = await pointedAt({ source, known: { at: times.sourceOf(lostAt!), point: known }, at: times.sourceOf(times.at), point: pick.point, signal });
+		if (known) {
+			const { x, y, scale, turn } = await pointedAt({ source, known: { at: times.sourceOf(lostAt!), point: known }, at: times.sourceOf(times.at), point: pick.point, signal });
+			[pick.point, pick.since] = [{ x, y }, { scale, turn }];
+		}
 		found = await trackThrough({ source, before: times.before.map(times.sourceOf), at: times.sourceOf(times.at), after: times.after.map(times.sourceOf), point: pick.point, signal, onProgress });
 	} catch (error) {
 		if (signal?.aborted) return refused("stopped");
@@ -88,7 +91,7 @@ const FAILURES = {
 let running: AbortController | null = null;
 
 /** `followPoint` with what the person sees of it: how far it is, what came of it, and where the point was lost. */
-export async function runFollowPoint(editor: EditorCore, pick: Omit<PointPick, "keep">): Promise<void> {
+export async function runFollowPoint(editor: EditorCore, pick: Omit<PointPick, "keep" | "since">): Promise<void> {
 	const t = getBrowserTranslator();
 	running?.abort();
 	const controller = new AbortController();

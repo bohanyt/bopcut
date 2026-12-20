@@ -185,13 +185,14 @@ export function pathKeys(measured: readonly PathSample[], close: number): Keys &
 }
 
 /**
- * The clip's keyframes with these in the place of those of its position. `after` (ticks of the clip): the ones up
- * to there stay, and so do those from `until` on.
+ * The clip's keyframes with these in the place of those of its position (or of `paths`). `after` (ticks of the
+ * clip): the ones up to there stay, and so do those from `until` on.
  */
-export function withPath({ animations, keys, after, until }: { animations: ElementAnimations | undefined; keys: Keys; after?: number; until?: number }): ElementAnimations | undefined {
+export function withPath({ animations, keys, paths = AXES, after, until }: { animations: ElementAnimations | undefined; keys: Keys; paths?: { readonly x: string; readonly y?: string }; after?: number; until?: number }): ElementAnimations | undefined {
 	let next = animations;
 	for (const axis of ["x", "y"] as const) {
-		const propertyPath = AXES[axis];
+		const propertyPath = paths[axis];
+		if (propertyPath === undefined) continue;
 		const channel = getChannel({ animations, propertyPath });
 		const old = channel && isScalarChannel(channel) ? channel.keys : [];
 		const side = (time: number, which: "leftAnimations" | "rightAnimations"): ScalarAnimationKey[] => {
@@ -209,6 +210,17 @@ export function withPath({ animations, keys, after, until }: { animations: Eleme
 		const past = until !== undefined && old.some(({ time }) => time > until) ? side(until, "rightAnimations") : [];
 		const { rule: _, follow: __, ...rest } = channel && isScalarChannel(channel) ? channel : { keys: [] };
 		next = setChannel({ animations: next, propertyPath, channel: { ...rest, keys: [...joined, ...(waits ? added.slice(1) : added), ...past] } });
+	}
+	return next;
+}
+
+/** The keyframes of the position, each moved by what `by` says for its moment (ticks of the clip). */
+export function movedAlong(animations: ElementAnimations | undefined, by: (time: number) => Point): ElementAnimations | undefined {
+	let next = animations;
+	for (const axis of ["x", "y"] as const) {
+		const channel = getChannel({ animations, propertyPath: AXES[axis] });
+		if (!channel || !isScalarChannel(channel)) continue;
+		next = setChannel({ animations: next, propertyPath: AXES[axis], channel: { ...channel, keys: channel.keys.map((key) => ({ ...key, value: key.value + by(key.time)[axis] })) } });
 	}
 	return next;
 }

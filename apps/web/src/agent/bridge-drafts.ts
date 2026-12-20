@@ -536,6 +536,7 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 			const assetOf = (id: string) => editor.media.getAssets().find((asset) => asset.id === id);
 			const seen = await pointForDraft({
 				op, earlier: ops.slice(0, i), scenes: editor.scenes.getScenes(), rootSceneId: rootBefore, fps: project.settings.fps, sizeOf: assetOf, signal: importSession.signal,
+				canvas: sceneCanvas({ scenes: editor.scenes.getScenes(), sceneId: rootBefore, projectCanvas: project.settings.canvasSize }),
 				open: async (id) => {
 					const file = assetOf(id)?.file;
 					return file ? openGray(file) : null;

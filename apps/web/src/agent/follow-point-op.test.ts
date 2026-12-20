@@ -2,6 +2,7 @@ import { describe, expect, mock, spyOn, test } from "bun:test";
 import { elementsById, poseAt } from "@/attach/follow";
 import { lostStretches } from "@/attach/point-path";
 import * as frameReading from "@/reframe/read-frames";
+import { grownThen, middleThen, turningFilm } from "@/reframe/__tests__/turning-film";
 import type { GraySource } from "@/reframe/track-through";
 import type { TScene } from "@/timeline";
 import { fixture, scene, t, text, video } from "@/timeline/__tests__/compound-fixtures";
@@ -53,7 +54,7 @@ async function draft(scenes: TScene[], ops: DraftOp[], { source = film(), base, 
 	const points = new Map<DraftOp, PointSeen | string>();
 	for (const [i, op] of ops.entries()) {
 		if (op.op !== "follow-point") continue;
-		const seen = await pointForDraft({ op, earlier: ops.slice(0, i), scenes, rootSceneId: "main", fps: FPS, sizeOf: () => MEDIA, open: async () => source });
+		const seen = await pointForDraft({ op, earlier: ops.slice(0, i), scenes, rootSceneId: "main", fps: FPS, canvas: { width: 1920, height: 1080 }, sizeOf: () => MEDIA, open: async () => source });
 		if (seen !== undefined) points.set(op, seen);
 	}
 	const history = new SnapshotHistory();
@@ -100,6 +101,24 @@ describe("the follow-point op", () => {
 		for (const seconds of [1, 1.5, 2.5, 2.9]) expect(Math.abs(xAt(again.scenes, seconds) - (100 + 240 * (seconds - 1)))).toBeLessThan(4);
 		// Not for one that does not follow yet.
 		expect((await draft(project(), [{ ...OP, from: 2, point: middle(2) }])).results[0].error).toContain("leave it out to start anew");
+	});
+
+	test("it also grows and turns with the thing, and goes on so with `from`", async () => {
+		const op = { ...OP, at: 2, point: middleThen(2), size: true, turn: true };
+		const lost = await draft(project(), [op], { source: turningFilm([2.4, 9]) });
+		const { follow } = lost.results[0];
+		expect([Math.abs(follow.size[0] - grownThen(1).scale) < 0.02, Math.abs(follow.turn[0] + 18) < 1.5]).toEqual([true, true]);
+		const from = follow.lost[0][0];
+		const again = await draft(lost.scenes, [{ ...OP, from, at: 2.7, point: middleThen(2.7) }], { source: turningFilm() });
+		expect(again.results[0]).toMatchObject({ ok: true, follow: { lost: [] } });
+		for (const seconds of [1, 2, 2.5, 2.9]) {
+			const pose = poseAt(clip(again.scenes), again.scenes[0].tracks, t(seconds), false);
+			expect(Math.abs(pose.scaleX / grownThen(seconds).scale - 1)).toBeLessThan(0.025);
+			expect(Math.abs(pose.rotate - grownThen(seconds).turn)).toBeLessThan(1.5);
+		}
+		const why = async (op: object) => (await draft(lost.scenes, [{ ...OP, ...op } as never], { source: turningFilm() })).results[0].error;
+		expect(await why({ size: "yes" })).toBe("follow-point: size must be true or false");
+		expect(await why({ turn: true, from })).toBe("follow-point: turn cannot go with from: the clip goes on as it did");
 	});
 
 	test("the video can be locked, the clip cannot", async () => {

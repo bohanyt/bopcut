@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { toast } from "sonner";
+import { grownThen, middleThen, turningFilm } from "@/reframe/__tests__/turning-film";
 import type { GraySource } from "@/reframe/track-through";
 import { buildTransformGesturePatch, captureTransformGestureTarget } from "@/preview/transform-gesture";
 import type { VisualElement } from "@/timeline";
 import { fixture, rect, scene, t, text, video } from "@/timeline/__tests__/compound-fixtures";
 import { elementsById, poseAt } from "./follow";
+import { ungrown } from "./point-growth";
 import { lostStretches } from "./point-path";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
@@ -105,6 +107,44 @@ describe("a clip put on a point of a video", () => {
 		stopFollowing(editor, TITLE);
 		expect([title(editor).attachedTo, title(editor).animations]).toEqual([undefined, undefined]);
 		expect(poseAt(title(editor), tracksOf(editor), t(1), false).x).toBeCloseTo(there, 0);
+	});
+
+	test("also grows and turns with it; resized, turned and dragged, it does so from where it is put", async () => {
+		const editor = setup();
+		const pick = { ...PICK, point: middleThen(2), size: true, turn: true };
+		expect(await followPoint(editor, { ...pick, open: async () => turningFilm([2.4, 9]) })).toMatchObject({ ok: true, lost: [{}] });
+		// Picked again a little beside it, with the thing larger and further round by then.
+		expect(await followPoint(editor, { ...pick, at: t(2.7), point: { x: middleThen(2.7).x + 0.01, y: 0.49 }, again: true, size: false, turn: false, open: async () => turningFilm() })).toMatchObject({ ok: true, lost: [] });
+		/** How the title is at a moment, as against the thing as it was at the pick. */
+		const now = (seconds: number) => {
+			const pose = poseAt(title(editor), tracksOf(editor), t(seconds), false), is = grownThen(seconds);
+			const away = ungrown({ x: pose.x - (middleThen(seconds).x - 0.5) * 1920, y: pose.y }, is);
+			return [away.x, away.y, (pose.scaleX / is.scale) * 100, (pose.scaleY / is.scale) * 100, pose.rotate - is.turn];
+		};
+		const expectAll = (is: number[]) => { for (const at of [1, 1.6, 2, 2.6, 2.9]) for (const [i, value] of now(at).entries()) expect(Math.abs(value - is[i])).toBeLessThan([5, 5, 2.5, 2.5, 1.5][i]); };
+		const [x] = now(2);
+		expectAll([x, 0, 100, 100, 0]);
+
+		const by = (seconds: number, change: (values: Record<string, number>) => Record<string, number>) => {
+			const target = captureTransformGestureTarget({ element: title(editor), timelineTime: t(seconds), tracks: tracksOf(editor) });
+			editor.timeline.updateElements({ updates: [{ ...TITLE, patch: buildTransformGesturePatch({ target, values: change(target.values as never) }) }] });
+		};
+		const keys = JSON.stringify(Object.values(title(editor).animations!).map((channel) => (channel as { keys: { time: number }[] }).keys.map(({ time }) => time)));
+		by(1.3, (values) => ({ "transform.scaleX": values["transform.scaleX"] * 1.5, "transform.scaleY": values["transform.scaleY"] * 1.5 }));
+		expectAll([x, 0, 150, 150, 0]);
+		by(2.6, (values) => ({ "transform.rotate": values["transform.rotate"] + 30 }));
+		expectAll([x, 0, 150, 150, 30]);
+		// To the right by 60 pixels at 2.5 s, where the thing is larger and further round than at the pick.
+		const further = ungrown({ x: 60, y: 0 }, grownThen(2.5));
+		by(2.5, (values) => ({ "transform.positionX": values["transform.positionX"] + 60 }));
+		expectAll([x + further.x, further.y, 150, 150, 30]);
+		expect(JSON.stringify(Object.values(title(editor).animations!).map((channel) => (channel as { keys: { time: number }[] }).keys.map(({ time }) => time)))).toBe(keys);
+		// Where the point is is still known from it.
+		expect(title(editor).attachedTo!.size).toBeCloseTo(1.5, 1);
+		expect(title(editor).attachedTo!.turn).toBeCloseTo(30, 0);
+
+		stopFollowing(editor, TITLE);
+		expect(title(editor).animations).toBeUndefined();
 	});
 
 	test("changes nothing when it is stopped, the spot is plain, it is gone at once, or the video was cut meanwhile", async () => {

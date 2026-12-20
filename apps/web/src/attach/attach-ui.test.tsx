@@ -21,6 +21,10 @@ const { PreviewViewportProvider } = await import("@/preview/components/preview-v
 const { withFollow } = await import("@/timeline/property-follow");
 const { attachClips, attachToNewController, detachClips } = await import("./actions");
 const { pickClip, startAttachPick, startClipPick, stopClipPick, useClipPick } = await import("./pick");
+const { useEditor } = await import("@/editor/use-editor");
+const { ownPoseAt } = await import("./follow");
+const { startPointPick, stopPointPick, usePointPick } = await import("./point-pick");
+const { PointPickLayer } = await import("./components/point-layer");
 const { ClipPickLayer } = await import("./components/pick-layer");
 const { AttachChoices } = await import("./components/attach-menu");
 const { AttachedNote, AttachedSection } = await import("./components/attached-section");
@@ -179,6 +183,36 @@ describe("picking the clip to attach to", () => {
 		await press(layer, "click", { clientX: 1360, clientY: 540 });
 		expect(followed(editor, A)).toEqual(["b"]);
 		expect(query("[data-attach-pick]")).toBeNull();
+	});
+
+	test("while a point is picked, the size and the turn can be asked for too; a clip on a point shows what it goes along with", async () => {
+		const editor = setup();
+		const viewport = { screenToCanvas: () => null, canvasToOverlay: () => ({ x: 0, y: 0 }), getDisplayScale: () => ({ x: 1, y: 1 }), pointerCapture: { cancelCaptureOn: () => undefined } };
+		function Both() {
+			const element = useEditor((e) => clip(e, A));
+			return <PreviewViewportProvider value={viewport as never}><PointPickLayer /><AttachedSection element={element} trackId={A.trackId} /></PreviewViewportProvider>;
+		}
+		await show(<Both />);
+		const asked = () => ["size", "turn"].map((what) => query(`[data-point-with="${what}"]`)?.getAttribute("aria-pressed"));
+		await act(async () => startPointPick(editor, A));
+		expect(asked()).toEqual(["false", "false"]);
+		await press(query('[data-point-with="size"]')!);
+		expect(asked()).toEqual(["true", "false"]);
+		// It is still waiting, and asks for the same the next time.
+		await act(async () => stopPointPick());
+		await act(async () => startPointPick(editor, A));
+		expect(asked()).toEqual(["true", "false"]);
+
+		const film = editor.scenes.getActiveScene().tracks.main.elements[0].id;
+		const attachedTo = { to: [film], rest: ownPoseAt(clip(editor, A), 0), offset: { x: 0, y: 0 }, turn: 5 };
+		await act(async () => { stopPointPick(); editor.timeline.updateElements({ updates: [{ ...A, patch: { attachedTo } }] }); });
+		expect(query("[data-follows-point] p")?.textContent).toMatch(/^Follows a point in .+, and its turn$/);
+		await act(async () => startPointPick(editor, A));
+		expect(asked()).toEqual(["false", "true"]);
+		// Put back on its point it goes on as it did.
+		await press(query("[data-point-again]")!);
+		expect([usePointPick.getState().waiting?.again, ...asked()]).toEqual([true, undefined, undefined]);
+		await act(async () => { stopPointPick(); usePointPick.setState({ size: false, turn: false }); });
 	});
 
 	test("nothing covers the picture when a panel beside it says the same", async () => {
