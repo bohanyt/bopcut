@@ -247,14 +247,16 @@ export function wrapCaptionWords(
 	text: string,
 	maxWidth: number,
 	noOrphan: boolean,
-	measure: (text: string) => number,
+	/** The width of a word (`index`: its place in the text) or of a space. */
+	measure: (text: string, index?: number) => number,
 	extraSpace = 0,
 ): number[][] {
 	let offset = 0;
 	const output: number[][] = [];
 	for (const paragraph of text.split(/\r?\n/u)) {
 		const tokens = captionTokens(paragraph);
-		const widths = tokens.map(measure);
+		const first = offset;
+		const widths = tokens.map((token, i) => measure(token, first + i));
 		const gap = measure(" ") + extraSpace;
 		const width = (line: number[]) =>
 			line.reduce((sum, index) => sum + widths[index - offset], 0) +

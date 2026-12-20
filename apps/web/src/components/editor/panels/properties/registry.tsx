@@ -151,26 +151,27 @@ export const TEXT_GROUPS: ParamGroup[] = [
 		rows: ["background.enabled", "background.shape", ["background.color", "background.borderColor"], "background.cornerRadius", "background.paddingX", "background.paddingY", "background.borderWidth", "background.offsetX", "background.offsetY"],
 		closedWhen: (values) => !values["background.enabled"],
 	},
+];
+
+/** What only a text with timed words has: the look of single words (right under the words themselves), its lines and its reveal. */
+export const CAPTION_WORD_GROUPS: ParamGroup[] = [
+	{
+		titleKey: "text.wordLook",
+		rows: ["caption.highlightColor", "caption.highlightScale", "caption.activeEnabled", "caption.activeColor", "caption.activeScale"],
+	},
 	{
 		titleKey: "text.captionLook",
-		rows: [
-			"caption.maxWidth",
-			"caption.noOrphan",
-			"caption.wordSpacing",
-			"caption.highlightColor",
-			"caption.activeEnabled",
-			"caption.activeColor",
-			"caption.activeScale",
-			"caption.reveal",
-			"caption.revealFade",
-			"caption.revealPop",
-		],
-		closedWhen: (values) => !values["caption.activeEnabled"] && !values["caption.reveal"],
+		rows: ["caption.maxWidth", "caption.noOrphan", "caption.wordSpacing", "caption.reveal", "caption.revealFade", "caption.revealPop"],
+		closedWhen: (values) => !values["caption.reveal"],
 	},
 ];
 
 /** Those of a caption: it has a line width of its own. */
-const CAPTION_GROUPS: ParamGroup[] = TEXT_GROUPS.map((group) => ({ ...group, rows: group.rows.filter((row) => typeof row !== "string" || !TEXT_FIT_KEYS.includes(row)) }));
+export const CAPTION_GROUPS: ParamGroup[] = [
+	CAPTION_WORD_GROUPS[0],
+	...TEXT_GROUPS.map((group) => ({ ...group, rows: group.rows.filter((row) => typeof row !== "string" || !TEXT_FIT_KEYS.includes(row)) })),
+	CAPTION_WORD_GROUPS[1],
+];
 
 /** Of those, what text in 3D is drawn with. */
 export const TEXT_GROUPS_IN_3D: ParamGroup[] = [{

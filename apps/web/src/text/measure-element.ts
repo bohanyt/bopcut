@@ -8,7 +8,7 @@ import { DEFAULTS } from "@/timeline/defaults";
 import type { TextElement } from "@/timeline";
 import type { TextBackground } from "@/text/background";
 import { resolveNumberAtTime } from "@/animation/values";
-import { resolveTextStyle, textNumber, wordRevealProgress, wordsCutByTrim, type ResolvedTextStyle } from "./style";
+import { emphasisScale, resolveTextStyle, textNumber, wordRevealProgress, wordsCutByTrim, type ResolvedTextStyle } from "./style";
 import { activeWordIndex } from "./caption";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { getTextVisualRect, setCanvasLetterSpacing, type TextCanvasContext } from "./layout";
@@ -120,11 +120,13 @@ export function measureTextElement({
 		0.1,
 		textNumber(element, "lineHeight", text.lineHeight ?? 1, localTime),
 	);
+	const emphasisWords = element.caption?.words.flatMap((word, index) => (word.highlight ? [index] : [])) ?? [];
 	if (element.caption)
 		text.caption = {
 			maxWidth: textNumber(element, "caption.maxWidth", 0, localTime),
 			noOrphan: element.params["caption.noOrphan"] !== false,
 			wordSpacing: textNumber(element, "caption.wordSpacing", 0, localTime),
+			emphasis: { words: emphasisWords, scale: emphasisScale(element, localTime) },
 		};
 	const bg = buildTextBackgroundFromElement({ element });
 	const resolvedBackground: ResolvedTextBackground = {
@@ -201,7 +203,7 @@ export function measureTextElement({
 			letterSpacingPx: measuredLayout.letterSpacing,
 			kerning: measuredLayout.kerning,
 		});
-		const runs: { text: string; x: number; y: number; width: number; metrics?: TextMetrics }[] =
+		const runs: { text: string; x: number; y: number; width: number; scale?: number; metrics?: TextMetrics }[] =
 			measuredLayout.wordRuns ??
 			measuredLayout.lines.map((text, index) => ({
 				text,
@@ -218,8 +220,10 @@ export function measureTextElement({
 		for (const run of runs) {
 			// A caption word was measured by the layout, with the same font settings.
 			const metric = run.metrics ?? ctx.measureText(run.text);
-			// The largest a word can draw: the active-word scale times the pop of an appearing word.
+			// The largest a word can draw: its own size (an emphasized word's), times the active word's, times
+			// the pop of an appearing word.
 			const bump =
+				(run.scale ?? 1) *
 				(element.caption && style.activeEnabled ? Math.max(1, style.activeScale) : 1) *
 				(element.caption && style.reveal ? Math.max(1, style.revealPop) : 1);
 			const center = run.x + run.width / 2;
@@ -296,10 +300,7 @@ export function measureTextElement({
 					(localTime + element.trimStart) / TICKS_PER_SECOND,
 				)
 			: -1,
-		emphasisWords:
-			element.caption?.words.flatMap((word, index) =>
-				word.highlight ? [index] : [],
-			) ?? [],
+		emphasisWords,
 		wordReveal: element.caption
 			? wordRevealProgress(
 					element.caption.words,

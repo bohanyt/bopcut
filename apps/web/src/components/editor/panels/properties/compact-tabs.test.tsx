@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bu
 import { Window } from "happy-dom";
 import { act } from "react";
 import type { Root } from "react-dom/client";
+import { distributeWordTimings } from "@/text/caption";
 import { fixture, rect, scene } from "@/timeline/__tests__/compound-fixtures";
 import { TEXT_FIT_KEYS } from "@/text/fit";
 import { TEXT_STYLE_KEYS } from "@/text/style";
@@ -15,7 +16,7 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 const { EditorCore } = await import("@/core");
 const { useEditor } = await import("@/editor/use-editor");
 const { LocaleProvider } = await import("@/i18n/provider");
-const { MODEL3D_GROUPS, TEXT3D_GROUPS, TEXT_GROUPS, TRANSFORM_GROUPS, getPropertiesConfig } = await import("./registry");
+const { CAPTION_GROUPS, CAPTION_WORD_GROUPS, MODEL3D_GROUPS, TEXT3D_GROUPS, TEXT_GROUPS, TRANSFORM_GROUPS, getPropertiesConfig } = await import("./registry");
 const { EFFECT_TARGET_ELEMENT_TYPES } = await import("@/effects");
 const { MASKABLE_ELEMENT_TYPES } = await import("@/timeline");
 const { rowKeys } = await import("./components/element-params-tab");
@@ -29,7 +30,12 @@ const keysOf = (groups: typeof TEXT_GROUPS) => groups.flatMap((group) => group.r
 describe("grouped settings", () => {
 	test("the Text tab still offers every text setting, and Transform has opacity and blend mode", () => {
 		// The width a text is kept inside is its place in the layout, not part of a style.
-		expect([...keysOf(TEXT_GROUPS), "content"].sort()).toEqual([...TEXT_STYLE_KEYS, ...TEXT_FIT_KEYS, "content"].sort());
+		expect([...keysOf([...TEXT_GROUPS, ...CAPTION_WORD_GROUPS]), "content"].sort()).toEqual([...TEXT_STYLE_KEYS, ...TEXT_FIT_KEYS, "content"].sort());
+		// Text without timed words has no settings that only words use; a caption has its words' look first.
+		expect(keysOf(TEXT_GROUPS).filter((key) => key.startsWith("caption."))).toEqual([]);
+		expect(keysOf(CAPTION_GROUPS).sort()).toEqual([...TEXT_STYLE_KEYS].sort());
+		expect(CAPTION_GROUPS[0]).toMatchObject({ titleKey: "text.wordLook", rows: ["caption.highlightColor", "caption.highlightScale", "caption.activeEnabled", "caption.activeColor", "caption.activeScale"] });
+		expect(CAPTION_GROUPS[0].closedWhen).toBeUndefined();
 		expect(keysOf(TRANSFORM_GROUPS)).toEqual(expect.arrayContaining([
 			"transform.positionX", "transform.positionY", "transform.scaleX", "transform.scaleY", "transform.rotate",
 			"opacity", "blendMode", "shake.intensity", "shake.frequency", "shake.rotation", "shake.seed",
@@ -60,7 +66,7 @@ describe("grouped settings", () => {
 	});
 
 	test("a setting with a slider has a row of its own, so the slider is wide enough to drag", () => {
-		const squeezed = ([[TEXT_GROUPS, "text"], [TRANSFORM_GROUPS, "video"], [TEXT3D_GROUPS, "solid"]] as const).flatMap(([groups, type]) => {
+		const squeezed = ([[[...TEXT_GROUPS, ...CAPTION_WORD_GROUPS], "text"], [TRANSFORM_GROUPS, "video"], [TEXT3D_GROUPS, "solid"]] as const).flatMap(([groups, type]) => {
 			const params = type === "solid" ? text3dParams : getBuiltInElementParams({ type });
 			return groups.flatMap((group) => group.rows)
 				.filter((row): row is readonly [string, string] => Array.isArray(row))
@@ -478,15 +484,37 @@ describe("a video clip's Transform tab", () => {
 });
 
 describe("a text clip's Text tab", () => {
-	test("the text comes first, then its saved styles (open), then typography; folded sections for outline, shadow, background and caption", async () => {
+	test("the text comes first, then its saved styles (open), then typography; folded sections for outline, shadow and background", async () => {
 		await show("t-text", "title", "text");
 		const first = dom.document.querySelector("textarea, input");
 		expect(first?.tagName.toLowerCase()).toBe("textarea");
 		const text = dom.document.body.textContent ?? "";
-		for (const title of ["Outline", "Shadow", "Background", "Caption words and animation", "Text style presets"]) expect(text).toContain(title);
+		for (const title of ["Outline", "Shadow", "Background", "Text style presets"]) expect(text).toContain(title);
+		// It has no timed words: nothing here is about single words.
+		for (const title of ["Word colors and sizes", "Lines and word reveal"]) expect(text).not.toContain(title);
 		// Saved styles are one tap away: open, right under the text and before the typography.
 		expect(dom.document.querySelector('input[aria-label="Preset name"]')?.closest("[inert]")).toBeNull();
 		expect(text.indexOf("Text style presets")).toBeLessThan(text.indexOf("Outline"));
+	});
+
+	test("a caption's words come with their look right under them, open: the emphasized words' size is typed there", async () => {
+		const editor = await show("t-text", "title", "text", (scenes) => scenes.map((scene) => ({
+			...scene,
+			tracks: { ...scene.tracks, overlay: scene.tracks.overlay.map((track) => ({
+				...track,
+				elements: track.elements.map((element) => element.id === "title" && element.type === "text"
+					? { ...element, params: { ...element.params, content: "so big now" }, caption: distributeWordTimings("so big now", 3) } : element),
+			})) },
+		})) as never);
+		const text = dom.document.body.textContent ?? "";
+		const order = ["so big now", "big", "Word colors and sizes", "Emphasis word color", "Emphasis word size", "Make the spoken word stand out", "Outline", "Lines and word reveal"].map((title) => text.indexOf(title));
+		expect(order).not.toContain(-1);
+		expect(order.slice(2)).toEqual(order.slice(2).toSorted((a, b) => a - b));
+		const size = [...dom.document.querySelectorAll("input")].find((input) => input.getAttribute("aria-label") === "Emphasis word size");
+		expect(size?.closest("[inert]")).toBeNull();
+		await type({ label: "Emphasis word size", text: "1.4" });
+		const [title] = editor.timeline.getElementsWithTracks({ elements: [{ trackId: "t-text", elementId: "title" }] });
+		expect(title.element.params["caption.highlightScale"]).toBe(1.4);
 	});
 });
 

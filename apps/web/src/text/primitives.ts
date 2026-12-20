@@ -30,7 +30,13 @@ export interface TextLayoutParams {
 	/** False: no kerning pairs (fixed spacing). */
 	kerning?: boolean;
 	lineHeight?: number;
-	caption?: { maxWidth: number; noOrphan: boolean; wordSpacing: number };
+	caption?: {
+		maxWidth: number;
+		noOrphan: boolean;
+		wordSpacing: number;
+		/** Words (by their place in the text) drawn this many times the text's size, with the room they need. */
+		emphasis?: { words: readonly number[]; scale: number };
+	};
 }
 
 export interface ResolvedTextLayout {
@@ -48,12 +54,19 @@ export interface MeasuredTextLayout extends ResolvedTextLayout {
 	lines: string[];
 	lineMetrics: TextMetrics[];
 	block: TextBlockMeasurement;
+	/** A caption's lines when a word is bigger than the rest (its line is as much taller); else they are one line height apart. */
+	lineBoxes?: LineBox[];
 	wordRuns?: {
 		text: string;
 		index: number;
+		/** The line it is on. */
+		row: number;
 		x: number;
 		y: number;
+		/** At the text's own size, as `x` is: a bigger word grows from there about its middle. */
 		width: number;
+		/** An emphasized word that is bigger than the rest: how many times the text's size. */
+		scale?: number;
 		/** The word's metrics, measured with this layout's font (its glyph extent bounds the text). */
 		metrics?: TextMetrics;
 		/** A right-to-left word: drawn right to left, so its punctuation lands on the reading end. */
@@ -61,19 +74,29 @@ export interface MeasuredTextLayout extends ResolvedTextLayout {
 	}[];
 }
 
+/** A line's middle, from the text's place, and its height. */
+export interface LineBox {
+	y: number;
+	height: number;
+}
+
+export function lineBoxOf(layout: MeasuredTextLayout, line: number): LineBox {
+	return layout.lineBoxes?.[line] ?? { y: line * layout.lineHeightPx - layout.block.visualCenterOffset, height: layout.lineHeightPx };
+}
+
 /**
  * A wrapped caption line's metrics from its words', so the line is not measured again: the width as
  * the words are placed, the glyph extent of the words together and the font's own extent.
  */
-function captionLineMetrics(words: TextMetrics[], width: number): TextMetrics {
-	const first = words[0];
-	const last = words[words.length - 1];
+function captionLineMetrics(words: { metrics: TextMetrics; scale: number }[], width: number): TextMetrics {
+	const { metrics: first, scale: firstScale } = words[0];
+	const { metrics: last, scale: lastScale } = words[words.length - 1];
 	return {
 		width,
-		actualBoundingBoxAscent: Math.max(...words.map((word) => word.actualBoundingBoxAscent)),
-		actualBoundingBoxDescent: Math.max(...words.map((word) => word.actualBoundingBoxDescent)),
-		actualBoundingBoxLeft: first.actualBoundingBoxLeft,
-		actualBoundingBoxRight: width - last.width + last.actualBoundingBoxRight,
+		actualBoundingBoxAscent: Math.max(...words.map(({ metrics, scale }) => metrics.actualBoundingBoxAscent * scale)),
+		actualBoundingBoxDescent: Math.max(...words.map(({ metrics, scale }) => metrics.actualBoundingBoxDescent * scale)),
+		actualBoundingBoxLeft: first.actualBoundingBoxLeft * firstScale,
+		actualBoundingBoxRight: width + (last.actualBoundingBoxRight - last.width) * lastScale,
 		fontBoundingBoxAscent: first.fontBoundingBoxAscent,
 		fontBoundingBoxDescent: first.fontBoundingBoxDescent,
 		alphabeticBaseline: first.alphabeticBaseline,
@@ -179,6 +202,7 @@ export function measureTextLayout({
 	let lineWidths: number[] | undefined;
 	// A wrapped caption's line metrics, from its words (null for an empty line, which is measured).
 	let captionLines: (TextMetrics | null)[] | undefined;
+	let lineBoxes: LineBox[] | undefined;
 	if (text.caption) {
 		const tokens = captionTokens(text.content);
 		const extraSpace = text.caption.wordSpacing * resolvedLayout.scaledFontSize;
@@ -194,7 +218,10 @@ export function measureTextLayout({
 			}
 			return metrics;
 		};
-		const measure = (word: string) => metricsFor(word).width;
+		const emphasis = text.caption.emphasis;
+		const bigger = new Set(emphasis && emphasis.scale !== 1 ? emphasis.words : []);
+		const scaleOf = (index: number) => (emphasis && bigger.has(index) ? emphasis.scale : 1);
+		const measure = (word: string, index = -1) => metricsFor(word).width * scaleOf(index);
 		const wrapped = wrapCaptionWords(
 			text.content,
 			text.caption.maxWidth,
@@ -210,8 +237,16 @@ export function measureTextLayout({
 		// Words are placed left to right in reading order resolved for right-to-left text; the runs stay
 		// in spoken order (timing, highlights and the typewriter read them that way).
 		const placed = captionVisualOrder(text.content, tokens, wrapped);
+		if (bigger.size > 0) {
+			const heights = wrapped.map((line) => resolvedLayout.lineHeightPx * Math.max(1, ...line.map(scaleOf)));
+			let top = -heights.reduce((sum, height) => sum + height, 0) / 2;
+			lineBoxes = heights.map((height) => {
+				top += height;
+				return { y: top - height / 2, height };
+			});
+		}
 		wrapped.forEach((line, row) => {
-			const widths = line.map((index) => measure(tokens[index]));
+			const widths = line.map((index) => measure(tokens[index], index));
 			const width =
 				widths.reduce((sum, value) => sum + value, 0) +
 				Math.max(0, line.length - 1) * gap;
@@ -222,20 +257,24 @@ export function measureTextLayout({
 					: text.textAlign === "right"
 						? -width
 						: -width / 2;
-			captionLines!.push(line.length ? captionLineMetrics(line.map((index) => metricsFor(tokens[index])), width) : null);
+			captionLines!.push(line.length ? captionLineMetrics(line.map((index) => ({ metrics: metricsFor(tokens[index]), scale: scaleOf(index) })), width) : null);
 			const xOf = new Map<number, number>();
 			for (const index of placed[row]) {
 				xOf.set(index, x);
-				x += measure(tokens[index]) + gap;
+				x += measure(tokens[index], index) + gap;
 			}
 			line.forEach((index, column) => {
+				const metrics = metricsFor(tokens[index]);
+				const scale = scaleOf(index);
 				wordRuns!.push({
 					text: tokens[index],
 					index,
-					x: xOf.get(index)!,
-					y: (row - (wrapped.length - 1) / 2) * resolvedLayout.lineHeightPx,
-					width: widths[column],
-					metrics: metricsFor(tokens[index]),
+					row,
+					x: xOf.get(index)! + (widths[column] - metrics.width) / 2,
+					y: lineBoxes?.[row].y ?? (row - (wrapped.length - 1) / 2) * resolvedLayout.lineHeightPx,
+					width: metrics.width,
+					metrics,
+					...(scale !== 1 && { scale }),
 					...(isRtlWord(tokens[index]) && { rtl: true }),
 				});
 			});
@@ -249,12 +288,17 @@ export function measureTextLayout({
 		lineHeightPx: resolvedLayout.lineHeightPx,
 	});
 	if (lineWidths) block.maxWidth = Math.max(0, ...lineWidths);
+	if (lineBoxes) {
+		block.height = lineBoxes.reduce((sum, { height }) => sum + height, 0);
+		block.visualCenterOffset = -(lineBoxes[0]?.y ?? 0);
+	}
 
 	return {
 		...resolvedLayout,
 		lines,
 		lineMetrics,
 		block,
+		lineBoxes,
 		wordRuns,
 	};
 }

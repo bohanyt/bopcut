@@ -238,7 +238,7 @@ It wraps between words first. Only when it would need more lines than `fit.lines
 A quote card is a rounded box with a frame, a small source label, and two or three bold lines in different colors. Build it from native text so the person can edit it. Never draw it as a PNG.
 
 - **The card:** one text element.
-  - Make it a `caption`, so words can take a second color (word times must not overlap, but without `caption.reveal` or active highlighting they change nothing on screen): words with `highlight:true` take `caption.highlightColor`, and the rest take `color`.
+  - Make it a `caption`, so words can take a second color (word times must not overlap, but without `caption.reveal` or active highlighting they change nothing on screen): words with `highlight:true` take `caption.highlightColor`, and the rest take `color`. `caption.highlightScale` (1 to 3) also makes them bigger, with room in their line: a number that should jump out.
   - Line width: `caption.maxWidth`.
   - Bold: `fontWeight:"bold"`.
   - All caps without retyping: `textCase:"upper"` (or `"lower"`; `"none"` shows the text as typed). The typed text is kept, and word times and highlights still match.

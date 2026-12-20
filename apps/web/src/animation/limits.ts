@@ -37,7 +37,7 @@ const LIMITS = new Map<string, ValueLimits>([
 	...within(0, 100, "background.cornerRadius", "text3d.shine", "text3d.metal"),
 	...within(0, 100_000, "caption.maxWidth"),
 	...within(0, 5, "caption.wordSpacing"),
-	...within(1, 3, "caption.activeScale"),
+	...within(1, 3, "caption.activeScale", "caption.highlightScale"),
 	...within(0.2, 3, "caption.revealPop"),
 	...within(0, 3, "flatGain"),
 	...within(0, 40, "toonOutline"),

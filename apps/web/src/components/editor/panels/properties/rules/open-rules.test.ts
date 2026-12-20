@@ -7,7 +7,7 @@ import { useRulesPanelStore } from "../stores/rules-panel-store";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false }));
-const { MODEL3D_GROUPS, TEXT3D_GROUPS, TEXT_GROUPS, TRANSFORM_GROUPS } = await import("../registry");
+const { CAPTION_WORD_GROUPS, MODEL3D_GROUPS, TEXT3D_GROUPS, TEXT_GROUPS, TRANSFORM_GROUPS } = await import("../registry");
 const { rowKeys } = await import("../components/element-params-tab");
 const { openRules, partWith, ruledProperty } = await import("./open-rules");
 
@@ -22,7 +22,7 @@ const clip = (type: string, rest: object = {}) => ({ id: "c", type, name: "c", s
 const ref = (propertyPath: string, elementId = "c") => ({ trackId: "t", elementId, propertyPath, keyframeId: propertyPath });
 
 test("each number that can move by itself is looked for in the part of Properties that shows it", () => {
-	const shown = Object.fromEntries(Object.entries({ transform: TRANSFORM_GROUPS, text: TEXT_GROUPS, text3d: TEXT3D_GROUPS, model3d: MODEL3D_GROUPS })
+	const shown = Object.fromEntries(Object.entries({ transform: TRANSFORM_GROUPS, text: [...TEXT_GROUPS, ...CAPTION_WORD_GROUPS], text3d: TEXT3D_GROUPS, model3d: MODEL3D_GROUPS })
 		.map(([part, groups]) => [part, new Set(groups.flatMap((group) => group.rows.flatMap(rowKeys)))]));
 	for (const element of [clip("text"), clip("image")]) {
 		const numbers = getElementParams({ element }).filter((param) => param.type === "number" && param.keyframable !== false && param.key !== "typewriter");
