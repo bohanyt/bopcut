@@ -5,7 +5,7 @@
 export const HEIF_BRANDS = new Set(["heic", "heix", "hevc", "hevx", "heim", "heis", "mif1", "msf1"]);
 
 export const HEIF_UNSUPPORTED = "HEIC/HEIF photos are not supported; use a JPEG or PNG of it";
-export const VIDEO_CONTAINER_UNSUPPORTED = "This video's file format (AVI, FLV, WMV or MPG) is not supported; convert it to MP4";
+export const VIDEO_CONTAINER_UNSUPPORTED = "This video's file format (AVI, FLV, WMV, MPG or MXF) is not supported; convert it to MP4";
 export const UNFINISHED_RECORDING = "This recording did not finish: the file has no index at its end, so its length and tracks cannot be read. Import a finished recording, or repair a copy with a recovery tool.";
 
 const ascii = (bytes: Uint8Array, from: number, to: number) => String.fromCharCode(...bytes.subarray(from, to));
@@ -31,6 +31,8 @@ export function sniffUnreadableFormat(bytes: Uint8Array): "heif" | "video contai
 	if ([0x30, 0x26, 0xb2, 0x75, 0x8e, 0x66, 0xcf, 0x11].every((byte, i) => bytes[i] === byte)) return "video container";
 	// An MPEG program stream (MPG, VOB): a pack header.
 	if (bytes[0] === 0 && bytes[1] === 0 && bytes[2] === 1 && bytes[3] === 0xba) return "video container";
+	// MXF, of cameras for broadcast: a partition pack's key.
+	if ([0x06, 0x0e, 0x2b, 0x34, 0x02, 0x05, 0x01, 0x01, 0x0d, 0x01, 0x02].every((byte, i) => bytes[i] === byte)) return "video container";
 	return null;
 }
 
@@ -63,6 +65,12 @@ export async function missesMovieIndex(file: Blob): Promise<boolean> {
 		offset += size;
 	}
 	return false;
+}
+
+/** Whether a file is a video in a container the editor's reader does not open, but FFmpeg does. */
+export async function isOtherVideoContainer(file: Blob): Promise<boolean> {
+	const bytes = await file.slice(0, 16).arrayBuffer().then((buffer) => new Uint8Array(buffer), () => null);
+	return bytes !== null && sniffUnreadableFormat(bytes) === "video container";
 }
 
 /** The reason to give for a file the editor could not read, when its format explains it; null otherwise. */

@@ -3057,7 +3057,7 @@ export const en = {
 	"feedback.submitFailed": "Failed to submit",
 	"media.noAudioTrack": "No audio track found",
 	"media.noVideoTrack": "No video track found in the file",
-	"media.videoContainerUnsupported": "This video's file format (AVI, FLV, WMV or MPG) is not supported; convert it to MP4",
+	"media.videoContainerUnsupported": "This video's file format (AVI, FLV, WMV, MPG or MXF) is not supported; convert it to MP4",
 	"media.imageUnreadable": "The picture could not be read: the file is damaged, or this browser cannot show its format",
 	"media.incompleteTrack": "The track has missing packet data",
 	"media.unfinishedRecording": "This recording did not finish: the file has no index at its end, so its length and tracks cannot be read. Import a finished recording, or repair a copy with a recovery tool.",

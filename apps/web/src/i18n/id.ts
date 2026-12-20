@@ -3060,7 +3060,7 @@ export const id = {
 	"feedback.submitFailed": "Formulir gagal dikirim",
 	"media.noAudioTrack": "Trek audio tidak ditemukan",
 	"media.noVideoTrack": "Trek video tidak ditemukan di file",
-	"media.videoContainerUnsupported": "Format file video ini (AVI, FLV, WMV atau MPG) tidak didukung. Ubah dulu ke MP4.",
+	"media.videoContainerUnsupported": "Format file video ini (AVI, FLV, WMV, MPG atau MXF) tidak didukung. Ubah dulu ke MP4.",
 	"media.imageUnreadable": "Gambar tidak bisa dibaca: filenya rusak, atau browser ini tidak bisa menampilkan formatnya.",
 	"media.incompleteTrack": "Ada data yang hilang dari trek ini",
 	"media.unfinishedRecording": "Rekaman ini tidak selesai: file tidak punya indeks di bagian akhirnya, jadi durasi dan treknya tidak bisa dibaca. Impor rekaman yang sudah selesai, atau perbaiki salinannya dengan alat pemulihan.",

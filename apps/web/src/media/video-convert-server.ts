@@ -105,14 +105,26 @@ export function encodeStallGuard({ duration, stallMs = ENCODE_STALL_MS, checkMs 
 /** Pixel formats that carry an alpha plane (FFmpeg's names). */
 export const ALPHA_PIXEL_FORMAT = /^(yuva|gbrap|rgba|bgra|argb|abgr|ya8|ya16|yaf|ayuv|vuya|uyva|pal8)/;
 
-export type VideoFacts = { pixelFormat: string; duration: number; codec: string };
+export type VideoFacts = {
+	pixelFormat: string;
+	duration: number;
+	codec: string;
+	/** Each frame holds two moments, one in every other line (camcorders, DVDs, TV). */
+	interlaced: boolean;
+};
+
+/**
+ * Makes whole frames of interlaced ones, whose moving edges would show as combs; a frame that is whole stays as
+ * it is. One frame per frame, so the frame rate stays.
+ */
+export const wholeFrames = ({ interlaced }: { interlaced?: boolean }): string | null => (interlaced ? "bwdif=mode=send_frame:deint=interlaced" : null);
 
 /** The first video stream's pixel format, codec and length (the file's when the stream has none), or null when there is no video stream. */
 export async function probeVideo(run: (tool: string[], args: string[], label: string) => Promise<string>, ffprobe: string[], input: string): Promise<VideoFacts | null> {
 	const output = await run(ffprobe, [
-		"-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,pix_fmt,duration:format=duration", "-of", "json", input,
+		"-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,pix_fmt,field_order,duration:format=duration", "-of", "json", input,
 	], "ffprobe");
-	let parsed: { streams?: { codec_name?: unknown; pix_fmt?: unknown; duration?: unknown }[]; format?: { duration?: unknown } };
+	let parsed: { streams?: { codec_name?: unknown; pix_fmt?: unknown; field_order?: unknown; duration?: unknown }[]; format?: { duration?: unknown } };
 	try {
 		parsed = JSON.parse(output);
 	} catch {
@@ -122,7 +134,12 @@ export async function probeVideo(run: (tool: string[], args: string[], label: st
 	if (!stream) return null;
 	// The video's own length: sound that runs on past the picture would put samples after its last frame.
 	const duration = [stream.duration, parsed.format?.duration].map(Number).find((value) => Number.isFinite(value) && value > 0) ?? 0;
-	return { pixelFormat: typeof stream.pix_fmt === "string" ? stream.pix_fmt : "", duration, codec: typeof stream.codec_name === "string" ? stream.codec_name : "" };
+	const codec = typeof stream.codec_name === "string" ? stream.codec_name : "";
+	return {
+		pixelFormat: typeof stream.pix_fmt === "string" ? stream.pix_fmt : "", duration, codec,
+		// ffprobe does not say it of DV tapes, which nearly always are.
+		interlaced: codec === "dvvideo" || ["tt", "bb", "tb", "bt"].includes(String(stream.field_order)),
+	};
 }
 
 /**
@@ -277,7 +294,7 @@ export async function handleConvertCheck(request: Request, { runner = defaultRun
 
 /**
  * `POST /api/agent/video-convert`: a video the browser cannot decode (SpeedHQ, ProRes, DNxHD, QuickTime
- * Animation, HEVC where the browser lacks it), converted to one it can. A video with transparent pixels
+ * Animation, HEVC where the browser lacks it) or open (AVI, WMV, FLV, MPG, MXF), converted to one it can. A video with transparent pixels
  * becomes VP9 WebM with alpha; any other becomes H.264 MP4 (the GPU's encoder when one works, see h264-encoder), or
  * VP9 WebM when the request says the browser cannot decode H.264 either. Every audio track is kept.
  *
@@ -291,15 +308,17 @@ export async function handleVideoConvert(request: Request, options?: ConvertRequ
 		const input = path.join(dir, "in");
 		if (!(await saveLimited({ request, file: input, max, idleMs }))) return "too large";
 		if (!(await fs.stat(input)).size) return Response.json({ error: "The file is empty" }, { status: 400 });
+		let videoFilter: string | null = null;
 		return {
 			files: [input],
 			async inspect({ run, ffmpeg, ffprobe }) {
 				const facts = await probeVideo(run, ffprobe, input);
 				if (!facts) return Response.json({ error: "The file has no video to convert" }, { status: 422 });
+				videoFilter = wholeFrames(facts);
 				const alpha = ALPHA_PIXEL_FORMAT.test(facts.pixelFormat) && await hasTransparentPixel({ run, ffmpeg, input, dir, duration: facts.duration });
 				return { duration: facts.duration, alpha };
 			},
-			encode: (encodeOptions) => encodeForBrowser({ ...encodeOptions, input }),
+			encode: (encodeOptions) => encodeForBrowser({ ...encodeOptions, input, videoFilter }),
 		};
 	}, options);
 }

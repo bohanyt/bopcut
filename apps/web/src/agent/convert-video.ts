@@ -8,7 +8,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { isDiskFull } from "@/media/convert-disk";
 import { ffmpegProgressReader } from "@/media/convert-progress";
-import { ALPHA_PIXEL_FORMAT, convertLimits, convertLowPriority, encodeForBrowser, encodeStallGuard, hasTransparentPixel, oneAtATime, probeVideo, type VideoFacts } from "@/media/video-convert-server";
+import { ALPHA_PIXEL_FORMAT, convertLimits, convertLowPriority, encodeForBrowser, encodeStallGuard, hasTransparentPixel, oneAtATime, probeVideo, type VideoFacts, wholeFrames } from "@/media/video-convert-server";
 import { Cancelled } from "@/retrieval/jobs";
 import { runProcess, withToolScratch } from "@/retrieval/process";
 import { fileProbeCommand, type Runner, runTool, toolsFromEnv } from "@/retrieval/server";
@@ -134,7 +134,7 @@ export async function convertVideoCommand(input: ConvertVideoInput, filesRoot: s
 		const encoder = await oneAtATime(signal, () => {
 			onStage?.("converting");
 			return encodeForBrowser({
-				encode: stall.wrap(encode), runner, ffmpeg, input: source, output: staged, alpha, webm: alpha, maxBytes,
+				encode: stall.wrap(encode), runner, ffmpeg, input: source, videoFilter: wholeFrames(facts), output: staged, alpha, webm: alpha, maxBytes,
 				signal: AbortSignal.any([signal, deadline = AbortSignal.timeout(limit)]),
 			});
 		}, () => onStage?.("waiting"));

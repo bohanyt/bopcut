@@ -425,9 +425,11 @@ function stubVideoDecoder({ h264 }: { h264: boolean }) {
 /** A file whose video track the browser cannot decode, then (once converted, unless `stillUndecodable`) one it can. */
 function conversionStubs(
 	response: Response | ((url: string, init: RequestInit) => Promise<Response>),
-	{ h264 = false, stillUndecodable = false, decodableWhen, ffmpeg = () => Promise.resolve(Response.json({ ok: true })) }: {
+	{ h264 = false, stillUndecodable = false, unopened = false, decodableWhen, ffmpeg = () => Promise.resolve(Response.json({ ok: true })) }: {
 		h264?: boolean;
 		stillUndecodable?: boolean;
+		/** The file as chosen does not even open. */
+		unopened?: boolean;
 		decodableWhen?: () => boolean;
 		/** The answer to the check for FFmpeg that comes before a file is sent. */
 		ffmpeg?: () => Promise<Response>;
@@ -452,7 +454,7 @@ function conversionStubs(
 	const posts = () => fetchStub.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === "POST") as [string, RequestInit][];
 	const videoTrack = spyOn(Input.prototype, "getPrimaryVideoTrack");
 	if (decodableWhen) videoTrack.mockImplementation(async () => (decodableWhen() ? decodable : undecodable));
-	else videoTrack.mockResolvedValueOnce(undecodable).mockResolvedValue(stillUndecodable ? undecodable : decodable);
+	else (unopened ? videoTrack.mockRejectedValueOnce(new Error("Input has an unsupported or unrecognizable format.")) : videoTrack.mockResolvedValueOnce(undecodable)).mockResolvedValue(stillUndecodable ? undecodable : decodable);
 	return {
 		fetch: fetchStub,
 		posts,
@@ -1242,6 +1244,48 @@ test.each([
 	}
 });
 
+test.each([
+	["holiday.avi", "video/x-msvideo", "RIFF\0\0\0\0AVI LIST"],
+	// The system knows no type for many of these.
+	["holiday.wmv", "", "\x30\x26\xb2\x75\x8e\x66\xcf\x11\xa6\xd9\0\xaa\0\x62\xce\x6c"],
+	["holiday.flv", "", "FLV\x01\x05\0\0\0\x09"],
+	["VTS_01_1.VOB", "application/octet-stream", "\0\0\x01\xba\x44\0\x04\0"],
+	["A001C001.mxf", "application/octet-stream", "\x06\x0e\x2b\x34\x02\x05\x01\x01\x0d\x01\x02\x01\x01\x02\x04\0"],
+])("%s is converted on the editor's server like a codec the browser lacks", async (name, type, head) => {
+	const { posts, stubs } = conversionStubs(new Response("converted", { headers: { "Content-Type": "video/mp4" } }), { unopened: true });
+	const error = spyOn(toast, "error");
+	const file = new File([Uint8Array.from(head, (letter) => letter.charCodeAt(0))], name, { type, lastModified: 1234 });
+	try {
+		const imported = await processMediaFile({ file, signal: new AbortController().signal });
+		try {
+			expect(posts().map(([url, { body }]) => [url, body])).toEqual([["/api/agent/video-convert", file]]);
+			expect(imported).toMatchObject({ name: name.replace(/\.\w+$/, ".mp4"), type: "video", duration: 2, importedFrom: { name, size: file.size, lastModified: 1234 } });
+			expect(error).not.toHaveBeenCalled();
+		} finally {
+			if (imported) releaseMediaAssetUrls(imported);
+		}
+	} finally {
+		error.mockRestore();
+		for (const stub of stubs) stub.mockRestore();
+	}
+});
+
+test("an AVI that could not be converted says why, and the agent gets what it would have become", async () => {
+	const damaged = "The video could not be converted: ffmpeg failed: Invalid data found";
+	const { stubs } = conversionStubs(Response.json({ error: damaged }, { status: 422 }), { unopened: true });
+	const error = spyOn(toast, "error");
+	const failures: unknown[] = [];
+	try {
+		const file = new File([bytesOf([0, "RIFF"], [8, "AVI LIST"]) as BlobPart], "old.avi", { type: "video/x-msvideo" });
+		expect(await processMediaFile({ file, signal: new AbortController().signal, onFailure: (...why) => failures.push(why) })).toBeNull();
+		expect(failures).toEqual([[damaged, { codec: null, hasAlpha: false, target: "h264-mp4", ffmpegAvailable: true }]]);
+		expect(error).toHaveBeenCalledWith("Couldn't process old.avi", { description: damaged });
+	} finally {
+		error.mockRestore();
+		for (const stub of stubs) stub.mockRestore();
+	}
+});
+
 test("a HEIC photo or an AVI the system gave no type says what it is; another unknown file only that it is not supported (#1434)", async () => {
 	const errors = spyOn(toast, "error");
 	const failures: string[] = [];
@@ -1255,7 +1299,7 @@ test("a HEIC photo or an AVI the system gave no type says what it is; another un
 		}
 		expect(errors.mock.calls.map(([title, options]) => [String(title), (options as { description?: string } | undefined)?.description])).toEqual([
 			["Unsupported file type: IMG_0002.HEIC", "HEIC/HEIF photos are not supported; use a JPEG or PNG of it"],
-			["Unsupported file type: old.avi", "This video's file format (AVI, FLV, WMV or MPG) is not supported; convert it to MP4"],
+			["Couldn't process old.avi", "This video's file format (AVI, FLV, WMV, MPG or MXF) is not supported; convert it to MP4"],
 			["Unsupported file type: notes.zip", undefined],
 		]);
 		expect(failures).toEqual([HEIF_UNSUPPORTED, VIDEO_CONTAINER_UNSUPPORTED, UNSUPPORTED_TYPE]);
@@ -1273,7 +1317,7 @@ test("an AVI says its file format is not supported and to convert it to MP4, not
 		const imported = await processMediaFile({ file, signal: new AbortController().signal, onFailure: (why) => failures.push(why) });
 		expect(imported).toBeNull();
 		expect(errors.mock.calls.map(([title, options]) => [String(title), (options as { description?: string } | undefined)?.description]))
-			.toEqual([["Couldn't process clip.avi", "This video's file format (AVI, FLV, WMV or MPG) is not supported; convert it to MP4"]]);
+			.toEqual([["Couldn't process clip.avi", "This video's file format (AVI, FLV, WMV, MPG or MXF) is not supported; convert it to MP4"]]);
 		expect(failures).toEqual([VIDEO_CONTAINER_UNSUPPORTED]);
 	} finally {
 		allow.mockRestore();

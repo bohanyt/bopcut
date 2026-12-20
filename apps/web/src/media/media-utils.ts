@@ -60,8 +60,11 @@ export const isLutFile = (file: { name: string }): boolean => /\.cube$/i.test(fi
 /** Whether an asset can be a clip: any file but a LUT. */
 export const isClipMedia = (asset: MediaAsset): asset is ClipMediaAsset => asset.type !== "lut";
 
+/** Videos a file picker offers beside the kinds the system knows: it may know no type for these. */
+export const VIDEO_ACCEPT = "video/*,.m4v,.mkv,.ts,.m2ts,.mts,.mov,.3gp,.avi,.wmv,.asf,.flv,.mpg,.mpeg,.vob,.mxf";
+
 const MEDIA_EXTENSIONS: Record<ClipMediaType, RegExp> = {
-	video: /\.(mp4|m4v|mov|webm|mkv|ts|m2ts)$/i,
+	video: /\.(mp4|m4v|mov|webm|mkv|ts|m2ts|mts|3gp|avi|wmv|asf|flv|mpe?g|vob|mxf)$/i,
 	audio: /\.(mp3|m4a|wav|ogg|oga|opus|flac|aac)$/i,
 	image: /\.(png|jpe?g|webp|avif|gif)$/i,
 };

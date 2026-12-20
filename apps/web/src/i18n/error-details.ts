@@ -38,7 +38,7 @@ const messageKeys = new Map<string, StaticMessageKey>([
 	["The editor's server did not answer", "split.noServer"],
 	["The upload stopped before it finished. Check the connection, then import the file again.", "media.uploadStalled"],
 	["Converting this video needs FFmpeg, which was not found. Install it, restart the editor, then import the file again.", "media.convertNeedsFfmpeg"],
-	["This video's file format (AVI, FLV, WMV or MPG) is not supported; convert it to MP4", "media.videoContainerUnsupported"],
+	["This video's file format (AVI, FLV, WMV, MPG or MXF) is not supported; convert it to MP4", "media.videoContainerUnsupported"],
 	["Could not load image", "media.imageUnreadable"],
 	["The file does not have a finite audio duration", "media.invalidAudioDuration"],
 	["The track has missing packet data", "media.incompleteTrack"],

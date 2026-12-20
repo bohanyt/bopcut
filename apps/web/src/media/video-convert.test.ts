@@ -18,8 +18,10 @@ beforeEach(() => resetH264Encoders());
  * Stand-in tools: ffprobe answers `pixelFormat`, each alpha sample is `alpha` (one byte per pixel), FFmpeg lists
  * `encoders` (each encodes a test frame), the encode writes "converted".
  */
-function tools({ pixelFormat, alpha = [255, 255], video = true, videoDuration, encoders = [] }: {
+function tools({ pixelFormat, alpha = [255, 255], video = true, videoDuration, encoders = [], stream }: {
 	pixelFormat: string;
+	/** More that ffprobe says of the picture. */
+	stream?: { codec_name?: string; field_order?: string };
 	alpha?: number[];
 	video?: boolean;
 	videoDuration?: string;
@@ -36,7 +38,7 @@ function tools({ pixelFormat, alpha = [255, 255], video = true, videoDuration, e
 		const input = args.includes("-i") ? args[args.indexOf("-i") + 1] : args.at(-1)!;
 		directory ??= path.dirname(input);
 		if (/ffprobe/.test(command)) {
-			return { stdout: JSON.stringify({ streams: video ? [{ pix_fmt: pixelFormat, duration: videoDuration }] : [], format: { duration: "8.000000" } }), stderr: "" };
+			return { stdout: JSON.stringify({ streams: video ? [{ pix_fmt: pixelFormat, duration: videoDuration, ...stream }] : [], format: { duration: "8.000000" } }), stderr: "" };
 		}
 		if (args.includes("format=rgba,alphaextract")) {
 			writeFileSync(args.at(-1)!, Uint8Array.from(alpha));
@@ -106,6 +108,20 @@ test("a video without alpha becomes VP9 WebM when the browser cannot decode H.26
 	expect(encode[encode.indexOf("-pix_fmt") + 1]).toBe("yuv420p");
 	expect(encode.join(" ")).toContain("-row-mt 1 -tile-columns 2");
 	await response.body?.cancel();
+});
+
+test.each([
+	["a camcorder's MPG", { codec_name: "mpeg2video", field_order: "tt" }, true],
+	["a tape, whose fields ffprobe does not mention", { codec_name: "dvvideo", field_order: "unknown" }, true],
+	["a film", { codec_name: "mpeg2video", field_order: "progressive" }, false],
+	["a screen recording", { codec_name: "wmv2" }, false],
+] as const)("%s: interlaced frames are made whole, others are left alone", async (_, stream, interlaced) => {
+	const fake = tools({ pixelFormat: "yuv420p", stream });
+	const response = await handleVideoConvert(post("old"), { runner: fake.runner, encodeRunner: () => fake.runner });
+	const encode = fake.calls.at(-1)!, filter = encode[encode.indexOf("-vf") + 1];
+	// Before the picture is scaled, which would mix its lines.
+	expect(filter).toBe(`${interlaced ? "bwdif=mode=send_frame:deint=interlaced," : ""}scale=trunc(iw/2)*2:trunc(ih/2)*2`);
+	await response.text();
 });
 
 test("an empty file, a file without video, a file too large and a missing FFmpeg are refused with their reasons (#1605)", async () => {

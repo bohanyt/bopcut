@@ -16,7 +16,7 @@ import { renderThumbnailDataUrl, thumbnailSize } from "./thumbnail";
 import { waitWithAbort } from "@/utils/abort";
 import { timeLeftMessage } from "@/utils/time-left";
 import { releaseMediaAssetUrls } from "./url-release";
-import { unreadableFormatReason } from "./file-format";
+import { VIDEO_CONTAINER_UNSUPPORTED, isOtherVideoContainer, unreadableFormatReason } from "./file-format";
 import { importedFileOf, joinedFrom } from "./imported-file";
 import { joinBody, type JoinManifest } from "./split-upload";
 import type { ImportedFile } from "@/services/storage/types";
@@ -331,7 +331,11 @@ async function readMediaFile({
 				let videoData: VideoFileData;
 				try {
 					videoData = await readVideoFile({ file, signal });
-				} catch (error) {
+				} catch (unread) {
+					// An AVI, FLV, WMV, MPG or MXF does not open at all, whatever its codec.
+					const error = !signal.aborted && await isOtherVideoContainer(file)
+						? new UndecodableVideo(VIDEO_CONTAINER_UNSUPPORTED, { codec: null, hasAlpha: false, target: "h264-mp4" })
+						: unread;
 					if (error instanceof UndecodableVideo) undecodable = error;
 					// A codec the browser has no decoder for (SpeedHQ, ProRes, HEVC in some browsers) is converted
 					// on the editor's server; without FFmpeg there, the file is refused with the codec's reason.
@@ -383,8 +387,8 @@ async function readMediaFile({
 				} else {
 					// A conversion cancelled from its toast closes that toast and says no more; the caller still learns why.
 					const cancelled = error instanceof Error && error.message === CONVERSION_CANCELLED;
-					// A container the reader does not open (AVI, FLV, WMV, MPG) says so, instead of "no video track".
-					const formatReason = signal.aborted || cancelled ? null : await unreadableFormatReason(file);
+					// A file that is not what its name says, or was cut short, says so instead of "no video track".
+					const formatReason = signal.aborted || cancelled || undecodable ? null : await unreadableFormatReason(file);
 					const message = formatReason ?? (
 						error instanceof Error
 							? error.message
@@ -400,7 +404,7 @@ async function readMediaFile({
 							});
 						}
 						// More of the codec when it is why: the browser had no decoder, and no conversion made one it has.
-						const video = undecodable && !formatReason && (error === undecodable || conversionFailed)
+						const video = undecodable && (error === undecodable || conversionFailed)
 							? { codec: undecodable.codec, hasAlpha: undecodable.hasAlpha, target: undecodable.target, ffmpegAvailable }
 							: undefined;
 						onFailure?.(formatReason ?? (error instanceof Error ? error.message : "Could not process video"), video);

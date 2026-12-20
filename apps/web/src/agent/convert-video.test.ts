@@ -17,7 +17,7 @@ afterAll(async () => {
 beforeEach(() => resetH264Encoders());
 
 /** A stand-in video: what ffprobe reads from it. */
-const video = (codec: string, pixelFormat: string) => JSON.stringify({ codec, pixelFormat });
+const video = (codec: string, pixelFormat: string, fieldOrder?: string) => JSON.stringify({ codec, pixelFormat, fieldOrder });
 /** A stand-in file ffprobe reads with no video stream. */
 const noVideo = JSON.stringify({ noVideo: true });
 
@@ -36,13 +36,13 @@ function tools({ alpha = [255, 255], encodeError, hang = false }: { alpha?: numb
 			return new Promise((_, reject) => stop?.addEventListener("abort", () => reject(new Error("killed")), { once: true }));
 		}
 		if (command === "ffprobe") {
-			let facts: { codec: string; pixelFormat: string; noVideo?: boolean };
+			let facts: { codec: string; pixelFormat: string; fieldOrder?: string; noVideo?: boolean };
 			try {
 				facts = JSON.parse(readFileSync(args.at(-1)!, "utf8"));
 			} catch {
 				throw Object.assign(new Error("ffprobe failed"), { stderr: "Invalid data found when processing input" });
 			}
-			const streams = facts.noVideo ? [] : [{ codec_name: facts.codec, pix_fmt: facts.pixelFormat }];
+			const streams = facts.noVideo ? [] : [{ codec_name: facts.codec, pix_fmt: facts.pixelFormat, field_order: facts.fieldOrder }];
 			return { stdout: JSON.stringify({ streams, format: { duration: "8.000000" } }), stderr: "" };
 		}
 		if (args.includes("format=rgba,alphaextract")) {
@@ -107,11 +107,18 @@ test("an opaque video becomes H.264 MP4, and a newer conversion is answered as i
 	expect(await convertVideoCommand({ file: "prores/take.mov", replace: true }, filesRoot, signal(), fake.options)).toMatchObject({ converted: true });
 	expect(fake.encodes()).toHaveLength(2);
 
+	// Not interlaced; a camcorder's recording is made whole frames of.
+	expect(fake.encodes()[1].join(" ")).not.toContain("bwdif");
+	await fs.writeFile(path.join(filesRoot, "prores", "tape.mov"), video("prores", "yuv422p10le", "bb"));
+	expect(await convertVideoCommand({ file: "prores/tape.mov", replace: false }, filesRoot, signal(), fake.options)).toMatchObject({ converted: true });
+	expect(fake.encodes().pop()!.join(" ")).toContain("-vf bwdif=mode=send_frame:deint=interlaced,scale=");
+	await Promise.all(["tape.mov", "tape.mov.mp4"].map((name) => fs.rm(path.join(filesRoot, "prores", name))));
+
 	// The recording changed after its conversion: converted again.
 	const later = new Date(Date.now() + 60_000);
 	await fs.utimes(source, later, later);
 	expect(await convertVideoCommand({ file: "prores/take.mov", replace: false }, filesRoot, signal(), fake.options)).toMatchObject({ converted: true });
-	expect(fake.encodes()).toHaveLength(3);
+	expect(fake.encodes()).toHaveLength(4);
 	expect(await listing("prores")).toEqual(["take.mov", "take.mov.mp4"]);
 });
 
