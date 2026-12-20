@@ -64,7 +64,7 @@ describe("the editor offers the voice-over tools", () => {
 	test("Tighten pauses on an audio clip's menu and in Properties for the selected takes, not the toolbar", async () => {
 		const toolbar = await Bun.file(new URL("../timeline/components/timeline-toolbar.tsx", import.meta.url)).text();
 		expect(toolbar).not.toContain("pauses.menu");
-		const menu = await Bun.file(new URL("../timeline/components/timeline-element.tsx", import.meta.url)).text();
+		const menu = await Bun.file(new URL("../timeline/components/clip-menu.tsx", import.meta.url)).text();
 		expect(menu).toContain('t("pauses.menu")');
 		// Several takes selected: Properties offers it for all of them, also without a pointer.
 		const properties = await Bun.file(new URL("../components/editor/panels/properties/index.tsx", import.meta.url)).text();

@@ -3,7 +3,7 @@
 import { VolumeHighIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@/components/ui/button";
-import { ContextMenuItem, ContextMenuSub, ContextMenuSubContent, ContextMenuSubTrigger } from "@/components/ui/context-menu";
+import { ContextMenuChoices, ContextMenuItem } from "@/components/ui/context-menu";
 import { Section, SectionContent } from "@/components/section";
 import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
@@ -51,21 +51,18 @@ export function NormalizeLoudnessMenu({ clip, selected, disabled }: { clip: Elem
 	const { t } = useI18n();
 	const running = useNormalizing((state) => state.running);
 	return (
-		<ContextMenuSub>
-			<ContextMenuSubTrigger icon={<HugeiconsIcon icon={VolumeHighIcon} />} disabled={disabled || running} data-normalize-menu>
-				{t("loudness.menu")}
-			</ContextMenuSubTrigger>
-			<ContextMenuSubContent>
-				{TARGETS.map(({ target, labelKey }) => (
-					<ContextMenuItem
-						key={target}
-						data-normalize={target}
-						onSelect={() => void normalizeLoudness({ editor, clips: menuClips(editor, clip, selected), target })}
-					>
-						{t(labelKey)}
-					</ContextMenuItem>
-				))}
-			</ContextMenuSubContent>
-		</ContextMenuSub>
+		<ContextMenuChoices label={t("loudness.menu")} icon={<HugeiconsIcon icon={VolumeHighIcon} />} data-normalize-menu>
+			{TARGETS.map(({ target, labelKey }) => (
+				<ContextMenuItem
+					key={target}
+					inset
+					disabled={disabled || running}
+					data-normalize={target}
+					onSelect={() => void normalizeLoudness({ editor, clips: menuClips(editor, clip, selected), target })}
+				>
+					{t(labelKey)}
+				</ContextMenuItem>
+			))}
+		</ContextMenuChoices>
 	);
 }

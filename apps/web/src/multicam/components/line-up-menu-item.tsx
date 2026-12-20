@@ -9,14 +9,14 @@ import type { ElementRef } from "@/timeline/types";
 import { lineUpSelected, useLiningUp } from "../line-up-selected";
 
 /** Line up by sound in the menu of selected recordings. */
-export function LineUpMenuItem({ clips }: { clips: readonly ElementRef[] }) {
+export function LineUpMenuItem({ clips, disabled }: { clips: readonly ElementRef[]; disabled?: boolean }) {
 	const editor = useEditor();
 	const { t } = useI18n();
 	const running = useLiningUp((state) => state.running);
 	return (
 		<ContextMenuItem
 			icon={<HugeiconsIcon icon={AudioWave01Icon} />}
-			disabled={running}
+			disabled={disabled || running}
 			title={t("lineUp.hint")}
 			data-line-up=""
 			onSelect={() => void lineUpSelected({ editor, clips })}

@@ -15,7 +15,6 @@ import {
 } from "react";
 import { useEditor } from "@/editor/use-editor";
 import { useVisibleThumbnail } from "@/media/use-visible-thumbnail";
-import { useAssetsPanelStore } from "@/components/editor/panels/assets/assets-panel-store";
 import { AudioWaveform, WAVEFORM_GAIN_SAMPLE_COUNT } from "./audio-waveform";
 import { AudioVolumeLine } from "./audio-volume-line";
 import {
@@ -30,11 +29,9 @@ import { SelectionBox } from "@/selection/selection-box";
 import { getElementKeyframes } from "@/animation";
 import { fitPresetSpans, readPresetSettings } from "@/animation/presets";
 import {
-	canElementHaveAudio,
 	canElementBeHidden,
 	hasElementEffects,
 	hasMediaId,
-	isRetimableElement,
 	timelineTimeToPixels,
 	timelineTimeToSnappedPixels,
 } from "@/timeline";
@@ -52,13 +49,7 @@ import {
 	getCompoundThumbnailKey,
 	renderCompoundThumbnails,
 } from "@/timeline/compound-thumbnails";
-import {
-	ContextMenu,
-	ContextMenuContent,
-	ContextMenuItem,
-	ContextMenuSeparator,
-	ContextMenuTrigger,
-} from "@/components/ui/context-menu";
+import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@/components/ui/context-menu";
 import type { SelectionBoxBounds } from "@/selection/types";
 import type {
 	TimelineElement as TimelineElementType,
@@ -69,110 +60,41 @@ import type {
 	CompoundElement,
 	TScene,
 } from "@/timeline";
-import type { ElementRef } from "@/timeline/types";
-import { saveAsTemplate } from "@/templates/components/save-template-host";
-import { offersTemplate } from "@/templates/offered";
-import { isDrawnFile, isModelFile, mediaSupportsAudio } from "@/media/media-utils";
-import { pickReplacementMedia } from "@/media/replace-media-picker";
-import { relinkKind } from "@/timeline/replace-media";
+import { isDrawnFile } from "@/media/media-utils";
 import type { MediaAsset } from "@/media/types";
-import {
-	canToggleSourceAudio,
-	isSourceAudioSeparated,
-} from "@/timeline/audio-separation";
 import { buildWaveformGainSamples, isElementMuted } from "@/timeline/audio-state";
 import { getTimelinePixelsPerSecond } from "@/timeline";
 import { buildWaveformSourceKey } from "@/media/waveform-summary";
 import { type MediaTime, TICKS_PER_SECOND } from "@/wasm";
-import { type TActionWithOptionalArgs, invokeAction } from "@/actions";
-import { shortcutOf, useActionShortcut } from "@/actions/shortcut-label";
+import { shortcutOf } from "@/actions/shortcut-label";
 import { useKeybindingsStore } from "@/actions/keybindings-store";
-import { useElementSelection } from "@/timeline/hooks/element/use-element-selection";
 import { resolveStickerId } from "@/stickers";
 import { buildGraphicPreviewUrl } from "@/graphics";
 import Image from "next/image";
 import {
-	ScissorIcon,
-	ScissorRectangleIcon,
-	DashboardSpeed02Icon,
-	ClipboardIcon,
-	Delete02Icon,
-	Copy01Icon,
-	ViewIcon,
-	ViewOffSlashIcon,
-	VolumeHighIcon,
-	VolumeOffIcon,
-	VolumeMute02Icon,
-	Search01Icon,
-	Exchange01Icon,
-	Link01Icon,
 	KeyframeIcon,
 	MagicWand05Icon,
 	Layers01Icon,
-	LayerAddIcon,
-	LayoutTopIcon,
-	Unlink01Icon,
-	FolderOpenIcon,
-	AiSearchIcon,
-	LayoutTwoRowIcon,
-	FaceIdIcon,
 	SquareLock02Icon,
-	SquareUnlock02Icon,
 	GroupItemsIcon,
 	Link04Icon,
-	UngroupItemsIcon,
-	AudioWave01Icon,
-	Undo02Icon,
-	ArrowShrinkIcon,
-	VoiceIcon,
-	UserSquareIcon,
-	CubeIcon,
-	Bone01Icon,
-	LinkSquare02Icon,
 	ThreeDViewIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Fragment, useMemo, type ComponentProps, type ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { type CutWarning, cutWarnings } from "@/timeline/word-cuts";
 import type { SourceWord } from "@/media/words";
-import { requestAgentCheck } from "@/timeline/bookmarks/agent-check";
 import { reviewHeldIds } from "@/timeline/bookmarks/review";
-import { attachMenuItems } from "@/attach/components/attach-menu";
 import { clipLabel, followedClip } from "@/attach/targets";
-import { useSplitLayoutRequest } from "@/reframe/components/split-layout-dialog";
-import { useShotSplitPreview, useShotSplitRequest, type ShotCutMark } from "./shot-split-dialog";
-import { useTightenPausesPreview, useTightenPausesRequest } from "@/editing/components/tighten-pauses-dialog";
-import { isSeparableClip, separateClipVoice } from "@/editing/separate-voice";
-import { DenoiseMenu } from "@/editing/components/denoise-section";
-import { UpscaleMenu } from "@/editing/components/upscale-menu";
-import { NormalizeLoudnessMenu } from "@/editing/components/normalize-loudness-section";
-import { CleanVoiceMenuItem, DuckMusicMenuItem } from "@/editing/components/voice-tools-section";
-import { LineUpMenuItem } from "@/multicam/components/line-up-menu-item";
-import { AngleMenu, CreateMulticamMenuItem, MakeNormalMenuItem } from "@/multicam/components/multicam-menu-items";
-import { angleOf, isMulticamScene } from "@/multicam/angles";
+import { useShotSplitPreview, type ShotCutMark } from "./shot-split-dialog";
+import { useTightenPausesPreview } from "@/editing/components/tighten-pauses-dialog";
+import { angleOf } from "@/multicam/angles";
 import { PieceMarks } from "@/multicam/components/piece-marks";
 import { useMulticamScene } from "@/multicam/components/use-multicam-scene";
-import { canCreateMulticam } from "@/multicam/create-selected";
-import { canLineUp } from "@/multicam/line-up-selected";
-import { canCleanVoice } from "@/editing/clean-voice";
-import { canDuckMusic } from "@/editing/duck-music";
-import { hasNormalizableSound } from "@/media/clip-loudness";
-import { cutOutClipSubject } from "@/editing/cut-out-subject";
-import { makeModelFromPicture } from "@/editing/make-model";
-import { addSkeletonToModel } from "@/editing/rig-model";
-import { loadBlender, openInBlender, useBlender } from "@/editing/open-in-blender";
-import { type ClipTool, loadClipTool, useClipTools } from "@/editing/clip-tool";
-import { loadReadAloud, readAloud, useReadAloud } from "@/editing/read-aloud";
 import { type TakeWordsStatus, useTakeWordsStatus } from "@/recording/take-words";
-import { useFacePick } from "@/reframe/components/face-pick";
-import { canFollowFace } from "@/reframe/apply-face-follow";
-import { canHaveTransition, TransitionMenu } from "./transition-menu";
-import { ClipFineTrimMenu } from "./fine-trim-tools";
-import { isCompoundScene } from "@/timeline/compound";
-import { canPutIn3dScene, is3dScene } from "@/timeline/scene3d";
+import { ClipMenu } from "./clip-menu";
+import { useTimelineMediaAsset } from "./use-timeline-media-asset";
 import { SCENE_CLIP_ICONS, useIs3dScene } from "./scene3d-tools";
-import { canReplaceSubtitles, ReplaceSubtitlesMenuItem } from "@/subtitles/components/replace-subtitles-menu-item";
-import { RechunkCaptionsMenu } from "@/subtitles/components/rechunk-captions-menu";
 import type { SelectedKeyframeRef, ElementKeyframe } from "@/animation/types";
 import { cn } from "@/utils/ui";
 import { isKeyForFocusedControl } from "@/utils/browser";
@@ -230,29 +152,6 @@ export function transitionPartLabel({ element, t }: { element: TimelineElementTy
 const PixelsPerSecondContext = createContext<number | null>(null);
 const ClipLeftContext = createContext(0);
 const THUMBNAIL_ASPECT_RATIO = 16 / 9;
-const mediaIndexes = new WeakMap<
-	readonly MediaAsset[],
-	Map<string, MediaAsset>
->();
-
-function useTimelineMediaAsset(id: string | null) {
-	const { media } = useEditor();
-	const subscribe = useCallback(
-		(listener: () => void) => media.subscribe(listener),
-		[media],
-	);
-	const getSnapshot = useCallback(() => {
-		if (id === null) return undefined;
-		const assets = media.getAssets();
-		let index = mediaIndexes.get(assets);
-		if (!index) {
-			index = new Map(assets.map((asset) => [asset.id, asset]));
-			mediaIndexes.set(assets, index);
-		}
-		return index.get(id);
-	}, [id, media]);
-	return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
-}
 
 type KeyframeContextMenuHandler = (params: { event: React.SyntheticEvent; keyframes: SelectedKeyframeRef[] }) => void;
 
@@ -645,7 +544,7 @@ export const TimelineElement = memo(function TimelineElement({
 								onFocusElsewhere={() => { keepFocusOnClose.current = true; }}
 							/>
 						) : (
-							<TimelineElementMenu
+							<ClipMenu
 								element={element}
 								track={track}
 								hasLanes={hasLanes}
@@ -790,488 +689,6 @@ function TimelineElementKeyframes({
 			)}
 		</ContextMenuTrigger>
 	);
-}
-
-function TimelineElementMenu({
-	element,
-	track,
-	hasLanes,
-	isExpanded,
-	offline,
-	onFocusElsewhere,
-}: {
-	element: TimelineElementType;
-	track: ClipTrack;
-	hasLanes: boolean;
-	isExpanded: boolean;
-	/** Its media file could not be loaded (the clip shows Media offline). */
-	offline: boolean;
-	/** An item moves focus elsewhere (the agent panel, the transition picker): the menu gives none back to the clip. */
-	onFocusElsewhere: () => void;
-}) {
-	const { t } = useI18n();
-	const editor = useEditor();
-	const mediaId = hasMediaId(element) ? element.mediaId : null;
-	const mediaAsset = useTimelineMediaAsset(mediaId) ?? null;
-	const { selectedElements, isElementSelected } = useElementSelection();
-	const requestRevealMedia = useAssetsPanelStore((s) => s.requestRevealMedia);
-	const toggleElementExpanded = useTimelineStore(
-		(s) => s.toggleElementExpanded,
-	);
-	const hasAudio = mediaSupportsAudio({ media: mediaAsset });
-	// An image clip of a picture, not of a 3D model or a Lottie the editor draws itself.
-	const isPicture = element.type === "image" && !!mediaAsset?.file && !isDrawnFile(mediaAsset.file);
-	const isModel = element.type === "image" && !!mediaAsset?.file && isModelFile(mediaAsset.file);
-	// Open in Blender is placed only where the server can start it: on its own computer, with Blender installed.
-	const canOpenBlender = useBlender((state) => state.available) === true;
-	useEffect(() => {
-		if (isModel) void loadBlender();
-	}, [isModel]);
-	// Read aloud is placed only when the server can read aloud, so a text's menu has no empty part without it.
-	const canReadAloud = useReadAloud((state) => state.available) === true;
-	useEffect(() => {
-		if (element.type === "text") void loadReadAloud();
-	}, [element.type]);
-	const isCurrentElementSelected = isElementSelected({
-		trackId: track.id,
-		elementId: element.id,
-	});
-	const isMuted = canElementHaveAudio(element) && isElementMuted({ element });
-	const canToggleCurrentSourceAudio =
-		selectedElements.length === 1 &&
-		isCurrentElementSelected &&
-		canToggleSourceAudio(element, mediaAsset);
-	const isElementSourceAudioSeparated =
-		element.type === "video" && isSourceAudioSeparated({ element });
-
-	const handleRevealInMedia = ({ event }: { event: React.MouseEvent }) => {
-		event.stopPropagation();
-		if (mediaId !== null) requestRevealMedia(mediaId);
-	};
-
-	const locked = !!(element.locked || track.locked);
-	const thisClip = { trackId: track.id, elementId: element.id };
-	// Items that draw nothing for this clip are left out here, so their part gets no line of its own.
-	const scene = editor.scenes.getActiveSceneOrNull();
-	const transitionable = !!scene && canHaveTransition({ element, track, sceneIsCompound: isCompoundScene(scene) });
-	// Group when the selected clips are not already one group.
-	const groupIds = isCurrentElementSelected && selectedElements.length > 1
-		? new Set(editor.timeline.getElementsWithTracks({ elements: selectedElements }).map(({ element: selected }) => selected.groupId))
-		: null;
-	const canGroup = !!groupIds && !(groupIds.size === 1 && [...groupIds][0]);
-	const canPut3d = isCurrentElementSelected && canPutIn3dScene({
-		scenes: editor.scenes.getScenes(), open: scene,
-		elements: editor.timeline.getElementsWithTracks({ elements: selectedElements }).map(({ element: selected }) => selected),
-	});
-	const content = isCompoundElement(element) ? editor.scenes.getScenes().find(({ id }) => id === element.sceneId) : undefined;
-	const opens3d = is3dScene(content);
-	const isPiece = isMulticamScene(content);
-	// The selected pieces of multicam clips when this one is among them, else this one.
-	const pieces = !isPiece ? [] : !isCurrentElementSelected ? [thisClip] : editor.timeline.getElementsWithTracks({ elements: selectedElements })
-		.filter(({ element: selected }) => isCompoundElement(selected) && isMulticamScene(editor.scenes.getScenes().find(({ id }) => id === selected.sceneId)))
-		.map(({ track: owner, element: selected }) => ({ trackId: owner.id, elementId: selected.id }));
-	const templateClips = isCurrentElementSelected ? selectedElements : [thisClip];
-	const savesTemplate = offersTemplate(
-		editor.timeline.getElementsWithTracks({ elements: templateClips }).map(({ element: selected }) => selected),
-		(selected) => isCompoundElement(selected) && isMulticamScene(editor.scenes.getScenes().find(({ id }) => id === selected.sceneId)),
-	);
-	const groupKey = useActionShortcut("group-selected");
-	const ungroupKey = useActionShortcut("ungroup-selected");
-	const stop = (event: React.MouseEvent) => event.stopPropagation();
-	return (
-		<MenuSections
-			sections={[
-				[
-					<ActionMenuItem key="split" action="split-selected" icon={<HugeiconsIcon icon={ScissorIcon} />}>
-						{t("timeline.split")}
-					</ActionMenuItem>,
-					// A transition part is the end of the clip before a crossfade: it is not split on its own.
-					element.type === "video" && !isTransitionPart(element) && (
-						<ContextMenuItem
-							key="split-shots"
-							icon={<HugeiconsIcon icon={ScissorRectangleIcon} />}
-							disabled={locked}
-							data-split-shots
-							onClick={(event: React.MouseEvent) => {
-								stop(event);
-								useShotSplitRequest.setState({ clip: thisClip });
-							}}
-						>
-							{t("shots.menu")}
-						</ContextMenuItem>
-					),
-					// Around the playhead: its ramp is in the Speed tab.
-					isRetimableElement(element) && !isTransitionPart(element) && (
-						<ActionMenuItem key="slow-down" action="slow-down-here" icon={<HugeiconsIcon icon={DashboardSpeed02Icon} />} disabled={locked}>
-							{t("timeline.slowDownHere")}
-						</ActionMenuItem>
-					),
-					!isTransitionPart(element) && <ClipFineTrimMenu key="fine-trim" element={element} disabled={locked} />,
-					// Cut and Copy: with a mouse only, or on a phone, Ctrl+X is not there.
-					<ActionMenuItem key="cut" action="cut-selected" icon={<HugeiconsIcon icon={ClipboardIcon} />}>
-						{t("common.cut")}
-					</ActionMenuItem>,
-					<CopyMenuItem key="copy" />,
-					selectedElements.length === 1 && (
-						<ActionMenuItem key="duplicate" action="duplicate-selected" icon={<HugeiconsIcon icon={Copy01Icon} />}>
-							{t("common.duplicate")}
-						</ActionMenuItem>
-					),
-				],
-				// Clips that move together: a group, or a compound clip.
-				[
-					canGroup && (
-						<ContextMenuItem
-							key="group"
-							icon={<HugeiconsIcon icon={GroupItemsIcon} />}
-							textRight={groupKey}
-							data-group-clips
-							onClick={(event: React.MouseEvent) => { stop(event); invokeAction("group-selected"); }}
-						>
-							{t("timeline.group")}
-						</ContextMenuItem>
-					),
-					element.groupId && (
-						<ContextMenuItem
-							key="ungroup"
-							icon={<HugeiconsIcon icon={UngroupItemsIcon} />}
-							textRight={ungroupKey}
-							data-ungroup-clips
-							onClick={(event: React.MouseEvent) => {
-								stop(event);
-								// The selected clips' groups when this one is among them, else this clip's group.
-								if (!isCurrentElementSelected) editor.selection.setSelectedElements({ elements: [thisClip] });
-								invokeAction("ungroup-selected");
-							}}
-						>
-							{t("timeline.ungroup")}
-						</ContextMenuItem>
-					),
-					...attachMenuItems({ clips: isCurrentElementSelected ? selectedElements : [thisClip], tracks: editor.scenes.getActiveScene().tracks }),
-					isCurrentElementSelected && (
-						<ActionMenuItem key="compound" action="create-compound" icon={<HugeiconsIcon icon={LayerAddIcon} />}>
-							{t("timeline.createCompound")}
-						</ActionMenuItem>
-					),
-					isCurrentElementSelected && !!scene && canLineUp(scene.tracks, selectedElements) && (
-						<LineUpMenuItem key="line-up" clips={selectedElements} />
-					),
-					isCurrentElementSelected && !!scene && canCreateMulticam(scene.tracks, selectedElements) && (
-						<CreateMulticamMenuItem key="create-multicam" clips={selectedElements} />
-					),
-					canPut3d && (
-						<ActionMenuItem key="put-in-3d-scene" action="put-in-3d-scene" icon={<HugeiconsIcon icon={ThreeDViewIcon} />}>
-							{t("timeline.putIn3dScene")}
-						</ActionMenuItem>
-					),
-					savesTemplate && (
-						<ContextMenuItem
-							key="save-template"
-							icon={<HugeiconsIcon icon={LayoutTopIcon} />}
-							disabled={locked}
-							onClick={(event: React.MouseEvent) => {
-								stop(event);
-								saveAsTemplate({ editor, clips: templateClips, t });
-							}}
-						>
-							{t("template.save")}
-						</ContextMenuItem>
-					),
-					isCompoundElement(element) && isPiece && !!content && (
-						<AngleMenu key="angle" scene={content} piece={element} clips={pieces} disabled={locked} />
-					),
-					isCompoundElement(element) && (
-						<ContextMenuItem
-							key="open-compound"
-							icon={<HugeiconsIcon icon={FolderOpenIcon} />}
-							onClick={(event: React.MouseEvent) => {
-								stop(event);
-								void editor.scenes.enterCompound(thisClip);
-							}}
-						>
-							{t(opens3d ? "scene3d.open" : isPiece ? "multicam.open" : "timeline.openCompound")}
-						</ContextMenuItem>
-					),
-					isPiece && <MakeNormalMenuItem key="make-normal" clips={pieces} disabled={locked} />,
-					isCompoundElement(element) && !isPiece && selectedElements.length === 1 && (
-						<ActionMenuItem key="break-apart" action="break-apart-compound" icon={<HugeiconsIcon icon={Unlink01Icon} />}>
-							{t("timeline.breakApart")}
-						</ActionMenuItem>
-					),
-				],
-				[
-					canElementHaveAudio(element) && hasAudio && (
-						<MuteMenuItem
-							key="mute"
-							isMultipleSelected={selectedElements.length > 1}
-							isCurrentElementSelected={isCurrentElementSelected}
-							isMuted={isMuted}
-						/>
-					),
-					canToggleCurrentSourceAudio && (
-						<ContextMenuItem
-							key="source-audio"
-							icon={<HugeiconsIcon icon={isElementSourceAudioSeparated ? Undo02Icon : AudioWave01Icon} />}
-							data-source-audio
-							onClick={(event: React.MouseEvent) => {
-								stop(event);
-								invokeAction("toggle-source-audio");
-							}}
-						>
-							{t(isElementSourceAudioSeparated ? "timeline.recoverAudio" : "timeline.extractAudio")}
-						</ContextMenuItem>
-					),
-					element.type === "text" && canReadAloud && (
-						<ReadAloudMenuItem key="read-aloud" clips={isCurrentElementSelected ? selectedElements : [thisClip]} disabled={locked} />
-					),
-					element.type === "audio" && (
-						<ContextMenuItem
-							key="pauses"
-							icon={<HugeiconsIcon icon={ArrowShrinkIcon} />}
-							onClick={(event: React.MouseEvent) => {
-								stop(event);
-								// The selected audio clips when this one is among them, else this one.
-								const takes = isCurrentElementSelected ? editor.timeline.getElementsWithTracks({ elements: selectedElements })
-									.filter(({ element: selected }) => selected.type === "audio")
-									.map(({ track: owner, element: selected }) => ({ trackId: owner.id, elementId: selected.id })) : [];
-								useTightenPausesRequest.setState({ takes: takes.length ? takes : [thisClip] });
-							}}
-						>
-							{t("pauses.menu")}
-						</ContextMenuItem>
-					),
-					hasNormalizableSound(element, hasAudio && mediaAsset?.hasAudio !== false) && (
-						<NormalizeLoudnessMenu key="normalize" clip={thisClip} selected={selectedElements} disabled={locked} />
-					),
-					selectedElements.length <= 1 && isSeparableClip(element, hasAudio && mediaAsset?.hasAudio !== false) && (
-						<DenoiseMenu key="denoise" clip={thisClip} disabled={locked} />
-					),
-					selectedElements.length <= 1 && canCleanVoice(element) && hasNormalizableSound(element, hasAudio && mediaAsset?.hasAudio !== false) && (
-						<CleanVoiceMenuItem key="clean-voice" clip={thisClip} disabled={locked} />
-					),
-					selectedElements.length <= 1 && canDuckMusic(element) && (
-						<DuckMusicMenuItem key="duck-music" clip={thisClip} disabled={locked} />
-					),
-					selectedElements.length <= 1 && isSeparableClip(element, hasAudio) && (
-						<ClipToolMenuItem
-							key="separate"
-							tool="separate"
-							icon={VoiceIcon}
-							label={t("separate.menu")}
-							disabled={locked}
-							onSelect={() => void separateClipVoice({ editor, clip: thisClip })}
-						/>
-					),
-				],
-				// How the clip looks on screen.
-				[
-					transitionable && <TransitionMenu key="transition" element={element} track={track} onMore={onFocusElsewhere} />,
-					canElementBeHidden(element) && (
-						<VisibilityMenuItem
-							key="visibility"
-							element={element}
-							isMultipleSelected={selectedElements.length > 1}
-							isCurrentElementSelected={isCurrentElementSelected}
-						/>
-					),
-					element.type === "video" && (
-						<ContextMenuItem
-							key="split-layout"
-							icon={<HugeiconsIcon icon={LayoutTwoRowIcon} />}
-							onClick={(event: React.MouseEvent) => {
-								stop(event);
-								useSplitLayoutRequest.setState({ clip: thisClip });
-							}}
-						>
-							{t("reframe.menu")}
-						</ContextMenuItem>
-					),
-					canFollowFace(element) && (
-						<ContextMenuItem
-							key="follow-face"
-							icon={<HugeiconsIcon icon={FaceIdIcon} />}
-							onClick={(event: React.MouseEvent) => {
-								stop(event);
-								// The click goes to the frame on screen.
-								editor.playback.pause();
-								useFacePick.setState({ clip: thisClip });
-							}}
-						>
-							{t("reframe.followMenu")}
-						</ContextMenuItem>
-					),
-					selectedElements.length <= 1 && element.type === "video" && (
-						<ClipToolMenuItem
-							key="cutout"
-							tool="cutout"
-							icon={UserSquareIcon}
-							label={t("cutout.menu")}
-							disabled={locked}
-							onSelect={() => void cutOutClipSubject({ editor, clip: thisClip })}
-						/>
-					),
-					selectedElements.length <= 1 && (element.type === "video" || isPicture) && (
-						<UpscaleMenu key="upscale" clip={thisClip} disabled={locked} />
-					),
-					selectedElements.length <= 1 && isPicture && (
-						<ClipToolMenuItem
-							key="make-model"
-							tool="model3d"
-							icon={CubeIcon}
-							label={t("model3dTool.menu")}
-							disabled={locked}
-							onSelect={() => void makeModelFromPicture({ editor, clip: thisClip })}
-						/>
-					),
-					selectedElements.length <= 1 && isModel && (
-						<ClipToolMenuItem
-							key="rig"
-							tool="rig"
-							icon={Bone01Icon}
-							label={t("rigTool.menu")}
-							disabled={locked}
-							onSelect={() => void addSkeletonToModel({ editor, clip: thisClip })}
-						/>
-					),
-					canReplaceSubtitles(element, track) && <ReplaceSubtitlesMenuItem key="subtitles" element={element} track={track} />,
-					canReplaceSubtitles(element, track) && <RechunkCaptionsMenu key="words-per-caption" element={element} track={track} selected={selectedElements} />,
-					hasLanes && (
-						<ContextMenuItem
-							key="keyframes"
-							icon={<HugeiconsIcon icon={KeyframeIcon} />}
-							onClick={(event: React.MouseEvent) => {
-								stop(event);
-								toggleElementExpanded(element.id);
-							}}
-						>
-							{isExpanded ? t("timeline.collapseKeyframes") : t("timeline.expandKeyframes")}
-						</ContextMenuItem>
-					),
-				],
-				// The clip's file and who may change it.
-				[
-					selectedElements.length === 1 && hasMediaId(element) && (
-						<ContextMenuItem
-							key="reveal"
-							icon={<HugeiconsIcon icon={Search01Icon} />}
-							onClick={(event: React.MouseEvent) => handleRevealInMedia({ event })}
-						>
-							{t("timeline.revealMedia")}
-						</ContextMenuItem>
-					),
-					// A clip whose file could not be loaded: one new file for every clip that used it, in every scene.
-					selectedElements.length === 1 && hasMediaId(element) && offline && (
-						<ContextMenuItem
-							key="relink"
-							icon={<HugeiconsIcon icon={Link01Icon} />}
-							data-relink-media
-							disabled={locked}
-							onClick={(event: React.MouseEvent) => {
-								stop(event);
-								const kind = relinkKind({ scenes: editor.scenes.getScenes(), id: element.mediaId, kind: element.type });
-								pickReplacementMedia({ editor, fromId: element.mediaId, kind, skipMismatched: true });
-							}}
-						>
-							{t("timeline.relinkMedia")}
-						</ContextMenuItem>
-					),
-					selectedElements.length === 1 && hasMediaId(element) && (
-						<ContextMenuItem
-							key="replace"
-							icon={<HugeiconsIcon icon={Exchange01Icon} />}
-							data-replace-media
-							disabled={locked}
-							onClick={(event: React.MouseEvent) => {
-								stop(event);
-								// This clip shows a file the person picks; the other clips using its file stay.
-								pickReplacementMedia({ editor, fromId: element.mediaId, kind: element.type, clips: [element.id] });
-							}}
-						>
-							{t("timeline.replaceMedia")}
-						</ContextMenuItem>
-					),
-					selectedElements.length <= 1 && isModel && mediaId !== null && canOpenBlender && (
-						<ContextMenuItem
-							key="blender"
-							icon={<HugeiconsIcon icon={LinkSquare02Icon} />}
-							onClick={(event: React.MouseEvent) => {
-								stop(event);
-								void openInBlender({ editor, mediaId });
-							}}
-						>
-							{t("blender.open")}
-						</ContextMenuItem>
-					),
-					<ContextMenuItem
-						key="lock"
-						icon={<HugeiconsIcon icon={element.locked ? SquareUnlock02Icon : SquareLock02Icon} />}
-						data-lock-toggle
-						onClick={(event: React.MouseEvent) => {
-							stop(event);
-							// The selected clips when this one is among them, else this one; all take this clip's new state.
-							const elements = isCurrentElementSelected ? selectedElements : [thisClip];
-							editor.timeline.setElementsLocked({ elements, locked: !element.locked });
-						}}
-					>
-						{t(element.locked ? "timeline.unlock" : "timeline.lock")}
-					</ContextMenuItem>,
-					element.humanFields?.length ? (
-						<ContextMenuItem
-							key="human-fields"
-							onClick={(event) => {
-								stop(event);
-								editor.timeline.updateElements({ updates: [{ ...thisClip, patch: { humanFields: undefined } }] });
-							}}
-						>
-							{t("timeline.releaseHumanFields")}
-						</ContextMenuItem>
-					) : null,
-					<ContextMenuItem
-						key="agent-check"
-						icon={<HugeiconsIcon icon={AiSearchIcon} />}
-						onClick={(event: React.MouseEvent) => {
-							stop(event);
-							onFocusElsewhere();
-							requestAgentCheck({
-								editor,
-								time: element.startTime,
-								duration: element.duration,
-								elementIds: [element.id],
-								note: t("bookmark.agentCheckNote"),
-							});
-						}}
-					>
-						{t("timeline.askAgentCheck")}
-					</ContextMenuItem>,
-				],
-				[
-					<DeleteMenuItem
-						key="delete"
-						isMultipleSelected={selectedElements.length > 1}
-						isCurrentElementSelected={isCurrentElementSelected}
-						elementType={element.type}
-						selectedCount={selectedElements.length}
-					/>,
-				],
-			]}
-		/>
-	);
-}
-
-/** A menu in parts: a line between the parts that have something to show, none around empty ones. */
-export function MenuSections({ sections }: { sections: ReactNode[][] }) {
-	// Each part keeps its own key, so one emptying or filling does not remount those after it (an open submenu stays).
-	return sections
-		.flatMap((items, part) => {
-			const shown = items.filter(Boolean);
-			return shown.length > 0 ? [{ part, shown }] : [];
-		})
-		.map(({ part, shown }, index) => (
-			<Fragment key={part}>
-				{index > 0 && <ContextMenuSeparator />}
-				{shown}
-			</Fragment>
-		));
 }
 
 function ElementInner({
@@ -2621,176 +2038,5 @@ function CompoundThumbnailStrip({ element }: { element: CompoundElement }) {
 				/>
 			))}
 		</div>
-	);
-}
-
-function CopyMenuItem() {
-	const { t } = useI18n();
-	return (
-		<ActionMenuItem
-			action="copy-selected"
-			icon={<HugeiconsIcon icon={Copy01Icon} />}
-		>
-			{t("common.copy")}
-		</ActionMenuItem>
-	);
-}
-
-function MuteMenuItem({
-	isMultipleSelected,
-	isCurrentElementSelected,
-	isMuted,
-}: {
-	isMultipleSelected: boolean;
-	isCurrentElementSelected: boolean;
-	isMuted: boolean;
-}) {
-	const { t } = useI18n();
-	const getIcon = () => {
-		if (isMultipleSelected && isCurrentElementSelected) {
-			return <HugeiconsIcon icon={VolumeMute02Icon} />;
-		}
-		return isMuted ? (
-			<HugeiconsIcon icon={VolumeOffIcon} />
-		) : (
-			<HugeiconsIcon icon={VolumeHighIcon} />
-		);
-	};
-
-	return (
-		<ActionMenuItem action="toggle-elements-muted-selected" icon={getIcon()}>
-			{isMuted ? t("timeline.unmute") : t("timeline.mute")}
-		</ActionMenuItem>
-	);
-}
-
-function VisibilityMenuItem({
-	element,
-	isMultipleSelected,
-	isCurrentElementSelected,
-}: {
-	element: TimelineElementType;
-	isMultipleSelected: boolean;
-	isCurrentElementSelected: boolean;
-}) {
-	const { t } = useI18n();
-	const isHidden = canElementBeHidden(element) && element.hidden;
-
-	const getIcon = () => {
-		if (isMultipleSelected && isCurrentElementSelected) {
-			return <HugeiconsIcon icon={ViewOffSlashIcon} />;
-		}
-		return isHidden ? (
-			<HugeiconsIcon icon={ViewIcon} />
-		) : (
-			<HugeiconsIcon icon={ViewOffSlashIcon} />
-		);
-	};
-
-	return (
-		<ActionMenuItem
-			action="toggle-elements-visibility-selected"
-			icon={getIcon()}
-		>
-			{isHidden ? t("timeline.show") : t("timeline.hide")}
-		</ActionMenuItem>
-	);
-}
-
-function DeleteMenuItem({
-	isMultipleSelected,
-	isCurrentElementSelected,
-	elementType,
-	selectedCount,
-}: {
-	isMultipleSelected: boolean;
-	isCurrentElementSelected: boolean;
-	elementType: TimelineElementType["type"];
-	selectedCount: number;
-}) {
-	const { t } = useI18n();
-	return (
-		<ActionMenuItem
-			action="delete-selected"
-			variant="destructive"
-			icon={<HugeiconsIcon icon={Delete02Icon} />}
-		>
-			{isMultipleSelected && isCurrentElementSelected
-				? t("timeline.deleteElements", { count: selectedCount })
-				: t(elementType === "text" ? "timeline.deleteText" : "timeline.deleteClip")}
-		</ActionMenuItem>
-	);
-}
-
-function ActionMenuItem({
-	action,
-	children,
-	...props
-}: Omit<ComponentProps<typeof ContextMenuItem>, "onClick" | "textRight"> & {
-	action: TActionWithOptionalArgs;
-	children: ReactNode;
-}) {
-	const shortcut = useActionShortcut(action);
-	return (
-		<ContextMenuItem
-			onClick={(event: React.MouseEvent) => {
-				event.stopPropagation();
-				invokeAction(action);
-			}}
-			textRight={shortcut}
-			{...props}
-		>
-			{children}
-		</ContextMenuItem>
-	);
-}
-
-/**
- * Read aloud, on a text clip: the selected text clips (or this one) spoken by the server's text-to-speech
- * command, shown only when it has one (asked once per page).
- */
-/** Read aloud on the selected text clips (placed only when the server has a text-to-speech command). */
-function ReadAloudMenuItem({ clips, disabled }: { clips: ElementRef[]; disabled: boolean }) {
-	const { t } = useI18n();
-	const editor = useEditor();
-	// The texts that have words to read.
-	const texts = editor.timeline.getElementsWithTracks({ elements: clips })
-		.filter(({ element }) => element.type === "text" && String(element.params.content ?? "").trim()).length;
-	return (
-		<ContextMenuItem
-			icon={<HugeiconsIcon icon={VolumeHighIcon} />}
-			disabled={disabled}
-			data-read-aloud
-			onClick={(event: React.MouseEvent) => {
-				event.stopPropagation();
-				void readAloud({ editor, clips });
-			}}
-		>
-			{texts > 1 ? t("readAloud.menuCount", { count: texts }) : t("readAloud.menu")}
-		</ContextMenuItem>
-	);
-}
-
-/** Separate voice or Cut out subject: shown only when the server has the tool's command (asked once per page). */
-function ClipToolMenuItem({ tool, icon, label, disabled, onSelect }: {
-	tool: ClipTool; icon: typeof VoiceIcon; label: string; disabled: boolean; onSelect: () => void;
-}) {
-	const available = useClipTools((state) => state[tool]);
-	useEffect(() => {
-		void loadClipTool(tool);
-	}, [tool]);
-	if (!available) return null;
-	return (
-		<ContextMenuItem
-			icon={<HugeiconsIcon icon={icon} />}
-			disabled={disabled}
-			data-clip-tool={tool}
-			onClick={(event: React.MouseEvent) => {
-				event.stopPropagation();
-				onSelect();
-			}}
-		>
-			{label}
-		</ContextMenuItem>
 	);
 }

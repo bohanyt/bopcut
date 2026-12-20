@@ -1,12 +1,12 @@
 "use client";
 
-// Choosing Roll, Slip or Slide: the toolbar's menu, the clip menu's submenu, and the mark beside the ruler
+// Choosing Roll, Slip or Slide: the toolbar's menu, the clip's menu, and the mark beside the ruler
 // that says which tool is on and turns it off.
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Cancel01Icon, Cursor01Icon } from "@hugeicons/core-free-icons";
 import { invokeAction } from "@/actions";
 import { useActionShortcut } from "@/actions/shortcut-label";
-import { ContextMenuItem, ContextMenuSub, ContextMenuSubContent, ContextMenuSubTrigger } from "@/components/ui/context-menu";
+import { ContextMenuChoices, ContextMenuItem } from "@/components/ui/context-menu";
 import { DropdownMenuItem, DropdownMenuShortcut } from "@/components/ui/dropdown-menu";
 import { useI18n } from "@/i18n/provider";
 import type { StaticMessageKey } from "@/i18n/translate";
@@ -77,11 +77,12 @@ export function FineTrimToolItem({ entry }: { entry: (typeof FINE_TRIM_TOOLS)[nu
 	);
 }
 
-function ClipToolItem({ entry }: { entry: (typeof FINE_TRIM_TOOLS)[number] }) {
+function ClipToolItem({ entry, disabled }: { entry: (typeof FINE_TRIM_TOOLS)[number]; disabled: boolean }) {
 	const { t } = useI18n();
 	const shortcut = useActionShortcut(entry.action);
 	return (
 		<ContextMenuItem
+			disabled={disabled}
 			data-fine-trim-pick={entry.tool}
 			icon={entry.tool && <FineTrimIcon kind={entry.tool} />}
 			textRight={shortcut}
@@ -95,18 +96,13 @@ function ClipToolItem({ entry }: { entry: (typeof FINE_TRIM_TOOLS)[number] }) {
 	);
 }
 
-/** The tools in a clip's menu: opening the menu selected the clip, so the arrows move it right away. */
-export function ClipFineTrimMenu({ element, disabled }: { element: TimelineElement; disabled: boolean }) {
+/** The tools in a clip's menu: opening the menu selected the clip, so the arrows move it right away. A pair of clips can only be rolled. */
+export function ClipFineTrimMenu({ element, pair, disabled }: { element: TimelineElement; pair: boolean; disabled: boolean }) {
 	const { t } = useI18n();
 	return (
-		<ContextMenuSub>
-			<ContextMenuSubTrigger icon={<FineTrimIcon kind="roll" />} disabled={disabled} data-fine-trim-menu>
-				{t("fineTrim.menu")}
-			</ContextMenuSubTrigger>
-			<ContextMenuSubContent className="w-64">
-				{toolsForClip(element).map((entry) => <ClipToolItem key={entry.action} entry={entry} />)}
-			</ContextMenuSubContent>
-		</ContextMenuSub>
+		<ContextMenuChoices label={t("fineTrim.menu")} data-fine-trim-menu>
+			{toolsForClip(element).filter(({ tool }) => !pair || tool === "roll").map((entry) => <ClipToolItem key={entry.action} entry={entry} disabled={disabled} />)}
+		</ContextMenuChoices>
 	);
 }
 

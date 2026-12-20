@@ -1,12 +1,13 @@
 import { expect, mock, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
+import { arrangeClipMenu } from "./clip-menu-layout";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({
 	gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false,
 }));
-const { MenuSections } = await import("./timeline-element");
+const { MenuSections } = await import("./clip-menu");
 const { canHaveTransition } = await import("./transition-menu");
 const { canReplaceSubtitles } = await import("@/subtitles/components/replace-subtitles-menu-item");
 
@@ -46,62 +47,73 @@ test("an audio clip's menu has no look part: its items that draw nothing are lef
 	expect(canReplaceSubtitles(subtitle, { locked: true })).toBe(false);
 });
 
-test("the clip menu keeps scissors for Split only (Cut shows a clipboard) and offers Group and Ungroup by the clip", () => {
-	const source = readFileSync(new URL("./timeline-element.tsx", import.meta.url), "utf8");
-	const menu = source.slice(source.indexOf("function TimelineElementMenu("), source.indexOf("export function MenuSections("));
-	expect(menu.match(/icon=\{ScissorIcon\}/g)).toHaveLength(1);
-	expect(menu).toContain("isElementSourceAudioSeparated ? Undo02Icon : AudioWave01Icon");
-	// Cut is there for a mouse or a phone, not only as Ctrl+X.
-	expect(menu).toContain('action="cut-selected"');
-	expect(menu).toContain('t("timeline.group")');
-	expect(menu).toContain('t("timeline.ungroup")');
-	// Every item the menu had stays, and the two render-null ones are gated where they are placed.
-	const items = [...menu.matchAll(/key="([a-z-]+)"/g)].map(([, key]) => key);
-	expect(items).toEqual([
-		"split", "split-shots", "slow-down", "fine-trim", "cut", "copy", "duplicate",
-		"group", "ungroup", "compound", "line-up", "create-multicam", "save-template", "angle", "open-compound", "make-normal", "break-apart",
-		"mute", "source-audio", "read-aloud", "pauses", "normalize", "denoise", "clean-voice", "duck-music", "separate",
-		"transition", "visibility", "split-layout", "follow-face", "cutout", "upscale", "make-model", "rig", "subtitles", "words-per-caption", "keyframes",
-		"reveal", "relink", "replace", "blender", "lock", "human-fields", "agent-check",
-		"delete",
-	]);
-	expect(menu).toContain('transitionable && <TransitionMenu key="transition"');
-	// Line up by sound only for two or more selected recordings, this clip among them (#1816).
-	expect(menu).toContain('isCurrentElementSelected && !!scene && canLineUp(scene.tracks, selectedElements) && (');
-	// Pieces of a multicam clip have their angle, and Make normal clips in place of Break apart.
-	expect(menu).toContain('isCompoundElement(element) && isPiece && !!content && (');
-	// Read aloud only on text, for the selected texts when this one is among them (#1716).
-	// Placed only when the server can read aloud: it is a text's only sound item, so its part would be empty.
-	expect(menu).toContain('element.type === "text" && canReadAloud && (');
-	expect(menu).toContain('<ReadAloudMenuItem key="read-aloud" clips={isCurrentElementSelected ? selectedElements : [thisClip]} disabled={locked} />');
+const source = readFileSync(new URL("./clip-menu.tsx", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+/** The line of an item: when it shows, and what it does. */
+const line = (key: string) => source.match(new RegExp(`^\\t\\t"?${key}"?: .*(\\n\\t\\t\\t.*)*`, "m"))?.[0] ?? "";
+
+test("every item of the clip menu has a place in it, once", () => {
+	const table = source.slice(source.indexOf("const items: Record<string, ReactNode> = {"), source.indexOf("const has = new Set("));
+	const keys = [...table.matchAll(/^\t\t"?([a-z0-9-]+)"?: /gm)].map(([, key]) => key);
+	expect(keys.length).toBeGreaterThan(45);
+	for (const many of [false, true]) {
+		const placed = arrangeClipMenu({ has: new Set(keys), off: new Set(), many, locked: false }).flat().flatMap((entry) => typeof entry === "string" ? [entry] : entry.parts.flat());
+		// Grouping and lining up take several clips.
+		const alone = ["group", "line-up", "create-multicam"];
+		expect([...placed].sort()).toEqual(keys.filter((key) => many || !alone.includes(key)).sort());
+	}
+	// Each is drawn with its own key.
+	for (const key of keys.filter((each) => each !== "attach" && each !== "detach")) expect(line(key)).toMatch(new RegExp(`key="${key}"|(item|action)\\("${key}"`));
+});
+
+test("the clip menu keeps scissors for Split only (Cut shows a clipboard), and cuts without a keyboard", () => {
+	expect(source.match(/, ScissorIcon,/g)).toHaveLength(1);
+	expect(line("cut")).toContain('"cut-selected", ClipboardIcon');
+	expect(line("source-audio")).toContain("isSoundSeparated ? Undo02Icon : AudioWave01Icon");
+});
+
+test("what is for one clip is left out for several, and the rest takes all of them", () => {
+	for (const key of ["split-shots", "split-layout", "follow-face", "transition", "keyframes", "open-compound", "human-fields", "relink", "replace", "reveal", "denoise", "cutout", "upscale"]) {
+		expect(line(key)).toContain("!many && ");
+	}
+	expect(line("duplicate")).toBe('\t\tduplicate: action("duplicate", "duplicate-selected", Copy01Icon, t("common.duplicate")),');
+	expect(line("fine-trim")).toContain("clips.length <= 2 && !isPart && <ClipFineTrimMenu");
+	expect(line("agent-check")).toContain("elementIds: clips.map(");
+	expect(line("read-aloud")).toContain("clips={clips}");
+	// Group only when the selected clips are not already one group.
+	expect(source).toContain("const canGroup = many && !(groupIds.size === 1 && [...groupIds][0]);");
+	// Line up by sound only for two or more selected recordings (#1816).
+	expect(line("line-up")).toContain("many && !!scene && canLineUp(scene.tracks, clips)");
+});
+
+test("an item shows only on the clips it can do something with", () => {
+	// Mute not on a video without sound, but on a sound from the library, which has no file in Media.
+	expect(source).toContain("const hasAudio = mediaSupportsAudio({ media: mediaAsset }) && mediaAsset?.hasAudio !== false;");
+	expect(line("mute")).toContain('canElementHaveAudio(element) && (hasAudio || element.type === "audio")');
+	// Read aloud only on text, and only when the server can (#1716).
+	expect(line("read-aloud")).toContain("isText && canReadAloud && ");
 	// Upscale on a video or a picture, not on a 3D model or a Lottie kept as an image (#1714).
 	expect(source).toContain('const isPicture = element.type === "image" && !!mediaAsset?.file && !isDrawnFile(mediaAsset.file);');
-	expect(menu).toContain('selectedElements.length <= 1 && (element.type === "video" || isPicture) && (');
-	// Open in Blender too, and only where Blender can be started.
-	expect(menu.slice(menu.indexOf('key="replace"'), menu.indexOf('key="blender"'))).toContain("selectedElements.length <= 1 && isModel && mediaId !== null && canOpenBlender && (");
-	// A skeleton only for a 3D model, not for a picture or a Lottie.
+	expect(line("upscale")).toContain("(isVideo || isPicture) && !!tools.upscale");
+	// Open in Blender too, and only where Blender can be started; a skeleton only for a 3D model.
 	expect(source).toContain('const isModel = element.type === "image" && !!mediaAsset?.file && isModelFile(mediaAsset.file);');
-	expect(menu.slice(menu.indexOf('key="make-model"'), menu.indexOf('key="rig"'))).toContain("selectedElements.length <= 1 && isModel && (");
-	expect(menu).toContain('canReplaceSubtitles(element, track) && <ReplaceSubtitlesMenuItem key="subtitles"');
-	// Words per caption, next to Re-place subtitles, on the same captions (#1453).
-	expect(menu).toContain('canReplaceSubtitles(element, track) && <RechunkCaptionsMenu key="words-per-caption" element={element} track={track} selected={selectedElements} />');
-	// Relink only on a clip whose file is missing, for every clip using that file (no clip list); Replace stays this clip's (#1432).
-	expect(menu).toContain("selectedElements.length === 1 && hasMediaId(element) && offline && (");
-	// It skips clips the file cannot serve (a separated sound, for a video without sound) and asks for a video when a video clip uses the file.
-	expect(menu).toContain("pickReplacementMedia({ editor, fromId: element.mediaId, kind, skipMismatched: true });");
-	expect(menu).toContain("const kind = relinkKind({ scenes: editor.scenes.getScenes(), id: element.mediaId, kind: element.type });");
-	expect(menu.slice(menu.indexOf('key="relink"'), menu.indexOf('key="replace"'))).toContain("disabled={locked}");
-	expect(menu).toContain("pickReplacementMedia({ editor, fromId: element.mediaId, kind: element.type, clips: [element.id] });");
-	// Group only when the selected clips are not already one group.
-	expect(menu).toContain("canGroup && (");
-	// Attach to… and Detach between Ungroup and Create compound, for the selected clips when this one is among them.
-	const attach = menu.indexOf("...attachMenuItems({ clips: isCurrentElementSelected ? selectedElements : [thisClip],");
-	expect(menu.indexOf('key="ungroup"')).toBeLessThan(attach);
-	expect(attach).toBeLessThan(menu.indexOf('key="compound"'));
-	// Edit first, Delete last, each in its own part.
-	expect(menu.indexOf('key="split"')).toBeLessThan(menu.indexOf('key="group"'));
-	expect(menu.indexOf('key="group"')).toBeLessThan(menu.indexOf('key="mute"'));
-	expect(menu.indexOf('key="mute"')).toBeLessThan(menu.indexOf('key="transition"'));
-	expect(menu.indexOf('key="transition"')).toBeLessThan(menu.indexOf('key="lock"'));
-	expect(menu.indexOf('key="lock"')).toBeLessThan(menu.indexOf('key="delete"'));
+	expect(line("blender")).toContain("isModel && mediaId !== null && canOpenBlender");
+	expect(line("rig")).toContain("isModel && !!tools.rig");
+	// Words per caption next to Re-place subtitles, on the same captions (#1453).
+	expect(source).toContain("const isCaption = canReplaceSubtitles(element, track);");
+	expect(line("subtitles")).toContain("isCaption && ");
+	expect(line("words-per-caption")).toContain("isCaption && ");
+	// Relink only on a clip whose file is missing, for every clip using that file; Replace stays this clip's (#1432).
+	expect(line("relink")).toContain("hasMediaId(element) && offline && ");
+	expect(line("relink")).toContain("const kind = relinkKind({ scenes: editor.scenes.getScenes(), id: element.mediaId, kind: element.type });");
+	// It skips clips the file cannot serve (a separated sound, for a video without sound).
+	expect(line("relink")).toContain("pickReplacementMedia({ editor, fromId: element.mediaId, kind, skipMismatched: true });");
+	expect(line("replace")).toContain("pickReplacementMedia({ editor, fromId: element.mediaId, kind: element.type, clips: [element.id] })");
+});
+
+test("a lock turns items off instead of hiding them; what only reads the clip stays on", () => {
+	const off = source.slice(source.indexOf("const LOCKED_OFF = ["), source.indexOf("const stop ="));
+	for (const key of ["split", "cut", "delete", "mute", "visibility", "source-audio", "compound", "break-apart", "pauses", "split-layout", "follow-face", "relink", "replace", "group", "ungroup", "create-multicam", "make-normal"]) expect(off).toContain(`"${key}"`);
+	for (const key of ["copy", "duplicate", "open-compound", "keyframes", "reveal", "blender", "agent-check", "lock"]) expect(off).not.toContain(`"${key}"`);
+	// Off only when all of the selection is locked: else the others still change, with a notice.
+	expect(source).toContain("lockedRefs(scene.tracks, clips).length === clips.length");
 });
