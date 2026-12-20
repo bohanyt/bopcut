@@ -122,6 +122,14 @@ describe("keys of a control reached with the keyboard", () => {
 		expect(toggles).toBe(0);
 	});
 
+	test("a button that a whole job is done with keeps Enter after a click too; Space plays there", async () => {
+		const button = focused('<button data-control-keys="enter">Record</button>', { byKeyboard: false });
+		expect(await press("Enter", button)).toBe(false);
+		await press(" ", button);
+		expect(toggles).toBe(1);
+		expect(await press("Enter", focused("<button>Export</button>", { byKeyboard: false }))).toBe(true);
+	});
+
 	test("after a click on a button, Space still plays", async () => {
 		const button = focused("<button>Export</button>", { byKeyboard: false });
 		await press(" ", button);

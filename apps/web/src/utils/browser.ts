@@ -79,6 +79,8 @@ const MOVING_ROLES: ReadonlySet<string> = new Set(["tab", "tablist", "radio", "r
  * With "arrows delete" (a speed ramp's point) Delete and Backspace are its own too, also after a click: they
  * remove the point, where the editor would delete the clip. With "shift-arrows" (a curve's point, which
  * Shift moves farther in both directions) Shift+Left and Shift+Right are its own as well.
+ * A button marked "enter" is pressed by Enter also after a click (the Script panel's, for line after line);
+ * Space plays there then, as after a click on any button.
  */
 const VALUE_ROLES: ReadonlySet<string> = new Set(["slider", "spinbutton"]);
 /**
@@ -167,6 +169,7 @@ export function followFocusOrigin(doc: Document): void {
 export function isKeyForFocusedControl({ element, key }: { element: Element; key: string }): boolean {
 	const ownKeys = element.getAttribute("data-control-keys")?.split(" ") ?? [];
 	if (ownKeys.includes("lines") && LINE_KEYS.has(key)) return true;
+	if (ownKeys.includes("enter") && key === "enter") return true;
 	if (ownKeys.includes("delete") && (key === "delete" || key === "backspace")) return true;
 	if (key === "escape") return element.closest("[data-control-keys~='escape']") !== null;
 	let byKeyboard = false;

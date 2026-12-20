@@ -79,7 +79,7 @@ export function useKeybindingsListener() {
 			if (overlayDepth > 0 && !(boundAction && UNDER_POPOVER_ACTIONS.has(boundAction) && !isModalOpen())) {
 				return;
 			}
-			if (editor.voiceOver.isCapturing() && (
+			if ((editor.voiceOver.isCapturing() || editor.voiceOver.isOpening()) && (
 				normalizedKey === "escape" && editor.voiceOver.getSnapshot().phase !== "recording" ||
 				!isTextInput && binding === "space"
 			)) {

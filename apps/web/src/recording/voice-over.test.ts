@@ -483,8 +483,14 @@ test("take numbers skip names with lines and file extensions, in either language
 test("from the Script panel: one press records once the mic is ready, a second press stops", async () => {
 	const { manager, importFile } = harness();
 	try {
+		const setup: boolean[] = [];
+		const watch = manager.subscribe(() => { if (manager.getSnapshot().phase === "setup") setup.push(manager.isOpening()); });
 		manager.recordNow();
 		expect(manager.getSnapshot().phase).toBe("setup");
+		// Given up before the microphone is there: nothing starts.
+		manager.stop();
+		expect([manager.getSnapshot().phase, manager.isOpening()]).toEqual(["idle", false]);
+		manager.recordNow();
 		await new Promise<void>((resolve) => {
 			const off = manager.subscribe(() => {
 				if (manager.getSnapshot().phase !== "recording") return;
@@ -492,6 +498,10 @@ test("from the Script panel: one press records once the mic is ready, a second p
 				resolve();
 			});
 		});
+		watch();
+		// The microphone's menu has no reason to open at any moment.
+		expect(setup).not.toContain(false);
+		expect(setup.length).toBeGreaterThan(1);
 		manager.recordNow();
 		await new Promise<void>((resolve) => {
 			const off = manager.subscribe(() => {

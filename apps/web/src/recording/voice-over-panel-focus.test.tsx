@@ -10,7 +10,7 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 // Loaded before the globals below: some modules choose their code by the presence of a document.
 const { EditorCore } = await import("@/core");
 const { LocaleProvider } = await import("@/i18n/provider");
-const { VoiceOverControl } = await import("./voice-over-control");
+const { ScriptRecordControls, VoiceOverControl } = await import("./voice-over-control");
 
 const dom = new Window();
 const globals = {
@@ -46,19 +46,20 @@ afterEach(async () => {
 type Snapshot = ReturnType<ReturnType<typeof EditorCore.getInstance>["voiceOver"]["getSnapshot"]>;
 
 /** The panel driven through the manager's store, in the given phase. */
-async function show(phase: Snapshot["phase"]) {
+async function show(phase: Snapshot["phase"], onNext?: () => void) {
 	EditorCore.reset();
 	const { voiceOver } = EditorCore.getInstance();
 	let state: Snapshot = { ...voiceOver.getSnapshot(), phase, takes: [{ mediaId: "m1" }] as never, activeTake: "m1" };
 	const listeners = new Set<() => void>();
 	spyOn(voiceOver, "subscribe").mockImplementation((listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener); });
 	spyOn(voiceOver, "getSnapshot").mockImplementation(() => state);
-	const close = () => { state = { ...state, phase: "idle" }; listeners.forEach((listener) => listener()); };
+	const go = (next: Snapshot["phase"]) => { state = { ...state, phase: next }; listeners.forEach((listener) => listener()); };
+	const close = () => go("idle");
 	const done = spyOn(voiceOver, "done").mockImplementation(close);
 	const { createRoot } = await import("react-dom/client");
 	root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as never);
-	await act(async () => { root?.render(<LocaleProvider initialLocale="en"><VoiceOverControl /></LocaleProvider>); });
-	return { done, close };
+	await act(async () => { root?.render(<LocaleProvider initialLocale="en"><VoiceOverControl />{onNext && <ScriptRecordControls onNext={onNext} />}</LocaleProvider>); });
+	return { voiceOver, done, close, go };
 }
 const focused = () => (dom.document.activeElement as unknown as HTMLElement | null);
 
@@ -70,6 +71,38 @@ test("review moves focus to Done, Escape keeps the take, and focus goes back to 
 	});
 	expect(done).toHaveBeenCalledTimes(1);
 	expect(focused()?.getAttribute("aria-label")).toBe("Record voice-over");
+});
+
+test("the script's button records, stops and keeps in one place, and keeps the focus", async () => {
+	const next = mock(() => {});
+	const { voiceOver, go } = await show("idle", next);
+	const record = spyOn(voiceOver, "recordNow").mockImplementation(() => {});
+	const keep = spyOn(voiceOver, "keepAndNext").mockImplementation(() => { go("idle"); return true; });
+	const button = dom.document.querySelector("[data-script-record]") as unknown as HTMLButtonElement;
+	button.focus();
+	const press = () => act(async () => { button.click(); });
+	await press();
+	await act(async () => { go("recording"); });
+	expect(button.textContent).toBe("Stop recording");
+	await press();
+	expect(record).toHaveBeenCalledTimes(2);
+	// A second press while the take is saved does nothing.
+	await act(async () => { go("saving"); });
+	await press();
+	expect(record).toHaveBeenCalledTimes(2);
+	await act(async () => { go("review"); });
+	expect(button.textContent).toBe("Keep and next");
+	expect(button.isConnected && focused() === button).toBe(true);
+	expect(button.nextElementSibling?.textContent).toBe("Retake");
+	await press();
+	expect([keep.mock.calls.length, next.mock.calls.length]).toEqual([1, 1]);
+	expect(button.textContent).toBe("Record");
+	expect(focused() === button).toBe(true);
+});
+
+test("with the script open, a take recorded with the shortcut is kept from the script's button", async () => {
+	await show("review", () => {});
+	expect(focused()?.textContent).toBe("Keep and next");
 });
 
 test("recovery moves focus to Save WAV and offers Discard next to it", async () => {
