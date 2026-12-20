@@ -1,6 +1,7 @@
 "use client";
 
 import { ALL_FORMATS, CanvasSink, Input } from "mediabunny";
+import { asMeant } from "@/media/hdr-picture";
 import { mediaSource, type MediaFile } from "@/media/media-file";
 import { TracksSnapshotCommand } from "@/commands/timeline/tracks-snapshot";
 import type { EditorCore } from "@/core";
@@ -18,7 +19,7 @@ export async function readFrameImage({ file, time }: { file: MediaFile; time: nu
 		if (!track) throw new Error("The clip has no picture to freeze");
 		const frame = await new CanvasSink(track, { poolSize: 1 }).getCanvas(Math.max(0, time));
 		if (!frame) throw new Error("The clip has no picture at this moment");
-		const canvas = frame.canvas;
+		const canvas = await asMeant(track, frame.canvas);
 		if ("convertToBlob" in canvas) return await canvas.convertToBlob({ type: "image/png" });
 		return await new Promise<Blob>((resolve, reject) => {
 			canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("The frame could not be saved"))), "image/png");

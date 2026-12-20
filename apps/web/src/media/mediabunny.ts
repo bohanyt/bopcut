@@ -9,6 +9,8 @@ import type { SceneTracks, TScene } from "@/timeline";
 import type { MediaAsset } from "@/media/types";
 import type { MediaFile } from "@/media/media-file";
 import { TICKS_PER_SECOND } from "@/wasm";
+import { drawFrame } from "./hdr-picture";
+import { hdrTransfer } from "./hdr-tone";
 import { renderThumbnailDataUrl } from "./thumbnail";
 import { INCOMPLETE_TRACK, checkPacketTail, estimateFrameRate, getDecodableVideoTrack, withFirstSample, withFirstVideoFrame, withSoftwareRetry, withVideoInput } from "./video-probe";
 
@@ -108,7 +110,7 @@ export async function readVideoFile({
 			hasAudio: audio.duration > 0,
 			audioTracks,
 			audioUnavailable: audio.unavailable,
-			hdr: transfer === "pq" || transfer === "hlg",
+			hdr: hdrTransfer(transfer) !== null,
 			thumbnailUrl,
 		};
 	});
@@ -130,7 +132,7 @@ function firstFrameThumbnail(track: InputVideoTrack, signal?: AbortSignal) {
 		try {
 			return renderThumbnailDataUrl({
 				width: track.displayWidth, height: track.displayHeight,
-				draw: ({ context, width, height }) => frame.draw(context, 0, 0, width, height),
+				draw: ({ context, width, height }) => drawFrame(context, hdrTransfer(frame.colorSpace?.transfer), (drawn) => frame.draw(drawn, 0, 0, width, height)),
 			});
 		} catch {
 			return null;

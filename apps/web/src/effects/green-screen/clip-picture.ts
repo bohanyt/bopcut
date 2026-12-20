@@ -1,5 +1,6 @@
 import { ALL_FORMATS, CanvasSink, Input } from "mediabunny";
 import type { EditorCore } from "@/core";
+import { asMeant } from "@/media/hdr-picture";
 import { isRemoteMediaFile, mediaSource, type MediaFile } from "@/media/media-file";
 import { getSourceTimeAtClipTime } from "@/retime";
 import type { ImageElement, TimelineElement, VideoElement } from "@/timeline";
@@ -43,7 +44,7 @@ export async function readPicture({ file, type, seconds, maxWidth }: {
 		const sink = new CanvasSink(track, { width, height, fit: "fill", poolSize: 1, alpha: true });
 		const frame = await sink.getCanvas(Math.max(0, seconds, await track.getFirstTimestamp()));
 		if (!frame) throw new Error("The clip has no picture at this moment");
-		return pixelsOf(frame.canvas, width, height);
+		return pixelsOf(await asMeant(track, frame.canvas), width, height);
 	} finally {
 		input.dispose();
 	}
