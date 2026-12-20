@@ -1,0 +1,70 @@
+// What the MCP tool `guide` answers: an index, one op, one job or one list, each short enough for a small model.
+// The lists come from what the editor really has, so they cannot fall behind it; they load when asked for.
+import type { ParamDefinition } from "@/params";
+import { JOBS, type JobName } from "./jobs";
+import { nearest, OP_CARDS, OP_NAMES, type OpName } from "./ops";
+
+const ELEMENT = `An element, in add and replace:
+- agent_id: a name you choose, to find it again with match. name: what the person sees.
+- start, duration: seconds. trimStart: where it begins inside its file.
+- What it shows, one of: asset {path, type: video|image|audio|model, name} (a path from find_media), mediaId (already in the project), text, icon {name}, graphic {definitionId: rectangle|ellipse|…}.
+- sourceAudio: true plays a video's own sound. cut: "words" never cuts through a word.
+- params: content, fontSize (5 a caption, 10 a title), color, opacity 0–1, volume (dB, 0 as it is), fadeIn, fadeOut (seconds), transform.positionX/Y (pixels from the centre, down is +), transform.scaleX/Y (1 as it is), transform.rotate (degrees).
+- keyframes: [{path: a param, time: seconds from the clip's start, value, easing?: ease-in-out|out-back|…}].
+- speed: 1.5, animate {in, out}, effects [{type, params}], masks [{type, params}], captionOf or attachTo: the clip it goes with.`;
+
+const setting = (param: ParamDefinition): string => {
+	if (param.type === "number") return `${param.key} ${param.min}${param.max === undefined ? " and up" : `–${param.max}`}`;
+	if (param.type === "select") return `${param.key} ${param.options.map(({ value }) => value).join("|")}`;
+	return param.key;
+};
+
+const LISTS = {
+	element: { what: "the fields of a clip in add and replace", text: async () => ELEMENT },
+	effects: {
+		what: "a clip's effects and their settings",
+		text: async () => {
+			const { effectsRegistry, registerDefaultEffects } = await import("@/effects");
+			registerDefaultEffects();
+			return `In effects of set or add: [{type, params}].\n${effectsRegistry.getAll().map(({ type, params }) => `- ${type}: ${params.map(setting).join(", ") || "no settings"}`).join("\n")}`;
+		},
+	},
+	transitions: { what: "the kinds of transition", text: async () => `type of the op transition: ${(await import("@/timeline/transition-types")).TRANSITION_TYPES.join(", ")}; none takes it off.` },
+	animations: {
+		what: "how a clip comes in and goes out",
+		text: async () => {
+			const { ANIMATION_IN_TYPES, ANIMATION_OUT_TYPES, TEXT_ONLY_PRESETS } = await import("@/animation/presets");
+			return `For the op animate, or animate of an element.\nin: ${ANIMATION_IN_TYPES.join(", ")}\nout: ${ANIMATION_OUT_TYPES.join(", ")}\nOnly for text: ${[...TEXT_ONLY_PRESETS].join(", ")}.`;
+		},
+	},
+	masks: { what: "the shapes of a mask", text: async () => `In masks of set or add: [{type, params?, mode?: add|subtract|intersect}]: params over the shape's own (centerX, centerY, width, height, rotation, feather, inverted), as get_status shows them on a clip. type: ${(await import("../masks")).MASK_TYPES.join(", ")}.` },
+};
+
+const index = () => [
+	"guide {topic} for more. A change is submit_draft with ops: [{op, …}], times in seconds.",
+	`Jobs: ${Object.entries(JOBS).map(([name, { what }]) => `${name} (${what})`).join("; ")}.`,
+	`Ops: ${OP_NAMES.join(", ")}.`,
+	`Lists: ${Object.keys(LISTS).join(", ")}.`,
+].join("\n");
+
+const opText = (name: OpName) => {
+	const { does, fields, example } = OP_CARDS[name];
+	return `${name}: ${does}\nFields: ${fields}\nExample: ${JSON.stringify(example)}`;
+};
+const jobText = (name: JobName) => `${name}: ${JOBS[name].what}\n${JOBS[name].steps.map((step, i) => `${i + 1}. ${step}`).join("\n")}`;
+
+/** One topic's text. An unknown one throws, with the nearest name and the index. */
+export async function guideText(topic?: string): Promise<string> {
+	const asked = (topic ?? "").trim().toLowerCase();
+	if (!asked || asked === "index") return index();
+	const [, kind, name] = /^(?:(op|job|list)[:/ ]\s*)?(.+)$/.exec(asked) ?? [];
+	// "captions" is an op and a job: both, for whoever does not say which.
+	const texts = [
+		...(kind !== "op" && kind !== "list" && Object.hasOwn(JOBS, name) ? [jobText(name as JobName)] : []),
+		...(kind !== "job" && kind !== "list" && Object.hasOwn(OP_CARDS, name) ? [opText(name as OpName)] : []),
+		...(kind !== "job" && kind !== "op" && Object.hasOwn(LISTS, name) ? [await LISTS[name as keyof typeof LISTS].text()] : []),
+	];
+	if (texts.length) return texts.join("\n\n");
+	const near = nearest(name, [...Object.keys(JOBS), ...OP_NAMES, ...Object.keys(LISTS)]);
+	throw new Error(`No topic ${topic}.${near ? ` Did you mean ${near}?` : ""}\n${index()}`);
+}

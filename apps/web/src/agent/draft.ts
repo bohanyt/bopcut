@@ -78,6 +78,7 @@ import { captionsOp, type CaptionsOp } from "./draft-ops/captions";
 import { audioTrackOp, evidenceOp, motionOp, replaceMediaOp, wordsOp } from "./draft-ops/media";
 import { fillTemplateFields, refuseFieldsAsParams, renewTemplate, templateOp } from "./draft-ops/template";
 import { stretchedContent, stretchTemplate, wholeTemplatePatch } from "@/templates/stretch";
+import { unknownOp } from "./guide/ops";
 
 /** `compound` = add into that compound clip's content (times relative to it). */
 export type DraftTrackRef = AgentTrackRef & { compound?: AgentMatch };
@@ -1078,7 +1079,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				// An editor puts the whole project back (agent/restore-version-draft); no other op can go with it.
 				throw new Error("restore-version must be the only op of its draft");
 			default:
-				throw new Error(`unknown op: ${(op as { op?: unknown })?.op}`);
+				throw new Error(unknownOp((op as { op?: unknown })?.op));
 		}
 	};
 
