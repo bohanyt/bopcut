@@ -54,7 +54,7 @@ export function resolveCaptionPreset(
 	};
 }
 
-function captionStyle(caption: Partial<AgentCaption>): ParamValues {
+export function captionStyle(caption: Pick<Partial<AgentCaption>, "preset" | "style" | "highlight">): ParamValues {
 	if (caption.preset)
 		throw new Error(`Text preset has not been loaded: ${caption.preset}`);
 	// The highlight shorthand goes through the same checks as a style: colors must parse and the

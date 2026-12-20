@@ -56,6 +56,7 @@ import { type Draft, type DraftOp, computeAgentDraft } from "./draft";
 import { AgentDraftCommand } from "./draft-command";
 import { cutsIn } from "./draft-cuts";
 import { stagedDraft } from "./staged-draft";
+import { captionsForDraft } from "./captions-prep";
 import { applyRestoreVersion, restoresVersion } from "./restore-version-draft";
 import { keepVersion } from "@/project/versions";
 import { rememberVisit } from "@/project/last-visits";
@@ -724,6 +725,9 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 			if (family) textFamilies.add(family);
 		}
 	}
+	const captionPreps = failures.some(Boolean) ? undefined : await captionsForDraft(ops, projectId);
+	for (const prep of captionPreps?.values() ?? []) if (typeof prep !== "string") textFamilies.add(prep.family);
+	if (switched()) return stopSwitched();
 	// Captions made again keep their edge, as measured in the fonts they show in.
 	const captionFonts = ops.some((op) => op?.op === "words-per-caption")
 		? getFontsForElements((editor.scenes.getScenes().find(({ id }) => id === rootBefore)?.tracks.overlay ?? []).flatMap((track): TimelineElement[] => track.elements).filter((element) => element.type === "text" && element.caption)) : [];
@@ -739,7 +743,7 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	});
 	if (switched()) return stopSwitched();
 	// Takes of the script that no service can hear: the script has their words.
-	const hearing = failures.some(Boolean) || !ops.some((op) => op?.op === "replace-voice") ? null : { service: await wordsServiceAvailable(), status: useTakeWordsStatus.getState() };
+	const hearing = failures.some(Boolean) || !ops.some((op) => op?.op === "replace-voice" || op?.op === "captions") ? null : { service: await wordsServiceAvailable(), status: useTakeWordsStatus.getState() };
 	const scriptWords = hearing && await wordsFromScript({
 		projectId, assets: [...editor.media.getAssets(), ...staged.flatMap((id) => editor.media.findAsset(id) ?? [])].filter(({ id }) => !hearing.service || hearing.status[id] === "failed"),
 	});
@@ -842,7 +846,7 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 		scriptWordsOf: (id) => scriptWords?.get(id),
 		bannedOf: bannedMedia ? (id) => bannedMedia[id] : undefined,
 		followOf: (op) => follows.get(op), pointOf: (op) => points.get(op),
-		shotsOf: (op) => shots.get(op), coverOf: (op) => covers.get(op),
+		shotsOf: (op) => shots.get(op), coverOf: (op) => covers.get(op), captionsOf: (op) => captionPreps?.get(op),
 		lineUpOf: (op) => lineUps.get(op), templateOf, partsOf, hasSound,
 	});
 	// The open scene stays open unless the draft removed the compound being edited: then the root opens.

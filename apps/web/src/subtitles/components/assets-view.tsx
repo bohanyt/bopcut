@@ -32,7 +32,8 @@ import { useCaptionChoicesStore, WORDS_PER_CAPTION_CHOICES } from "@/subtitles/c
 import { fixText, fixWords } from "@/transcription/glossary";
 import { encodeWav16, requestTimelineWords, serviceAvailable, wordsToCues } from "@/transcription/service-captions";
 import { WORDS_LANGUAGES, wordsLanguageName } from "@/accounts/types";
-import { GlossaryField, loadGlossary } from "./glossary-field";
+import { GlossaryField } from "./glossary-field";
+import { loadGlossary } from "../load-glossary";
 import { CaptionStyleTiles, chosenCaptionPreset } from "./caption-style-tiles";
 import { useTextPresets } from "@/text/use-text-presets";
 import { highlightCueKeywords } from "../glossary-captions";
