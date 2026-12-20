@@ -188,6 +188,8 @@ export type ExportIssue =
 	| { kind: "evenDimensions"; width: number; height: number }
 	| { kind: "sizeOverLimit"; width: number; height: number; max: number }
 	| { kind: "encoderUnsupported"; format: VideoExportFormat; width: number; height: number }
+	/** No room for the video on a disk it needs (bytes). */
+	| { kind: "noRoom"; needed: number; free: number }
 	| { kind: "alreadyRunning" | "reviewRunning" | "empty" | "sceneNotFound" | "noProject" | "noBuffer" | "diskFull" | "pausedInBackground" | GraphicsIssueKind };
 
 export interface ExportResult {

@@ -23,6 +23,7 @@ import { HAND_OVER_WAIT_MS, handOverToTab } from "@/agent/hidden-editor";
 import { isForeignOrigin, refusedResponse } from "@/agent/origin";
 import { atomicWrite, streamMediaFile } from "@/services/storage/server/files";
 import { storedRevision } from "@/services/storage/server/projects";
+import { handleExportRoom } from "@/export/room-server";
 import { handleExportFile, handleExportResult, readJsonLimited, readTextLimited, TOO_LARGE, tooLargeResponse } from "@/agent/export-server";
 import { handleCli } from "@/agent/cli-api";
 import { inside as resolveInsideRoot } from "@/agent/inside";
@@ -161,6 +162,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
 		}
 		if (slug[0] === "frames-request") return renderRequest(req, "frames", WORKSPACE);
 		if (slug[0] === "export-request") return renderRequest(req, "export", WORKSPACE);
+		// Whether the disks have room for an export, asked before its first frame.
+		if (slug[0] === "export-room" && slug.length === 1) return await handleExportRoom(req, path.join(WORKSPACE, "exports"));
 		if (slug[0] === "changes-request") {
 			renderPresence(req);
 			try { return json(await fs.readFile(path.join(WORKSPACE, "changes-request.json"))); } catch { return Response.json(null); }

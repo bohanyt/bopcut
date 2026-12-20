@@ -163,6 +163,7 @@ export const id = {
 	"export.missingMedia": "Sebagian media yang digunakan di timeline ini tidak tersedia.",
 	"export.mp4": "MP4 (H.264) - Lebih kompatibel",
 	"export.noBuffer": "Ekspor tidak menghasilkan video",
+	"export.noRoom": "Ekspor ini butuh sekitar {needed} ruang disk, yang kosong tinggal {free}. Kosongkan ruang dulu, atau ekspor dengan kualitas atau ukuran yang lebih rendah.",
 	"export.diskFull": "Ruang penyimpanan tidak cukup untuk menulis video. Kosongkan ruang disk lalu ekspor lagi.",
 	"export.pausedInBackground": "Ekspor terjeda karena halaman ini sempat berada di latar belakang (aplikasi atau tab lain, atau layar mati). Biarkan halaman terbuka sampai selesai, lalu ekspor lagi.",
 	"export.keepPageOpen": "Biarkan halaman ini terbuka sampai ekspor selesai: pindah aplikasi atau mematikan layar akan menjedanya. Menutup panel ini tidak apa-apa; tombol Batal menghentikannya.",
