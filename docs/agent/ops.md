@@ -58,10 +58,11 @@ Part of the [bopcut agent guide](../../AGENT.md): every draft op in a few lines 
 
 ### check-export: look it over and export
 
-1. get_frames at the hook, the middle and the end, and at each text: nothing cut off, nothing over a face.
-2. read_transcript: every sentence whole, no word cut.
-3. get_notes: none still open.
-4. export_video {preview: true} for a quick look, then export_video {loudness: -14} for YouTube, TikTok and Reels. get_job follows it.
+1. check: each line names its fix. Send the fixes in one draft.
+2. get_frames at the hook, the middle and the end, and at each text: nothing cut off, nothing over a face.
+3. read_transcript: every sentence whole, no word cut.
+4. get_notes: none still open.
+5. export_video {preview: true} for a quick look, then export_video {loudness: -14} for YouTube, TikTok and Reels. get_job follows it.
 
 ## Draft ops
 

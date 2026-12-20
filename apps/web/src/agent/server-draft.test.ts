@@ -19,6 +19,7 @@ import { checkTemplateFile } from "@/templates/file";
 import { toPictureData } from "@/templates/picture-data";
 import { fieldChoices, toTemplateFile } from "@/templates/save";
 import { applyPendingDraftOnServer, serverDraftable } from "./server-draft";
+import { checkProject } from "./check-server";
 import { localizeErrorDetail } from "@/i18n/error-details";
 import { createTranslator } from "@/i18n/translate";
 import { listVersions, openStagedDraft, openVersion } from "@/services/storage/server/versions";
@@ -117,6 +118,24 @@ describe("drafts the server applies when no tab has the project open", () => {
 		const snapshot = await readJson("sync", `${ID}.json`);
 		expect(snapshot).toMatchObject({ projectId: ID, editor: "server", seq: result!.seq, pendingSave: false, sceneId: "main" });
 		expect(await readJson("project.json")).toEqual(snapshot);
+	});
+
+	test("a text the draft puts outside the frame comes back with a line that names the fix; a good draft with none (#1981)", async () => {
+		const good = await submit([{ op: "set", match: { id: "bg" }, params: { opacity: 0.5 } }]);
+		expect(good).not.toHaveProperty("checks");
+		const result = await submit([{ op: "set", match: { id: "title" }, params: { "transform.positionY": 5000 } }]);
+		expect(result).toMatchObject({ ok: true, applied: true });
+		expect(result!.checks).toEqual([`Text "title" {id: "title"} at 2 s goes outside the frame: set params.fontSize smaller, or params.transform.positionX/Y nearer 0.`]);
+	});
+
+	test("check answers the same lines for a part of the saved timeline, any part, and says what it cannot take", async () => {
+		await submit([{ op: "set", match: { id: "title" }, params: { "transform.positionY": 5000 } }]);
+		const signal = AbortSignal.timeout(10_000);
+		const line = `Text "title" {id: "title"} at 2 s goes outside the frame: set params.fontSize smaller, or params.transform.positionX/Y nearer 0.`;
+		expect(await checkProject(ID, {}, signal)).toEqual({ sceneId: "main", from: 0, to: 10, checks: [line] });
+		expect(await checkProject(ID, { from: 6, to: 8 }, signal)).toEqual({ sceneId: "main", from: 6, to: 8, checks: [] });
+		await expect(checkProject(ID, { from: 6, to: 2 }, signal)).rejects.toThrow("to must be after from");
+		await expect(checkProject(ID, { sceneId: "nope" }, signal)).rejects.toThrow("list_mixes");
 	});
 
 	test("keeps the project as it was before a draft, and nothing for one that changes nothing", async () => {

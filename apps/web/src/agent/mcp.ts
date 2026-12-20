@@ -37,6 +37,8 @@ import { glossarySummary, readGlossary, writeGlossary } from "@/transcription/gl
 import { MAX_GLOSSARY_BYTES } from "@/transcription/glossary";
 import { guideText } from "./guide";
 import { clipsNamed, shortDraftResult, shortStatus } from "./short-answers";
+import { readDefaultPreset, readPresets } from "@/text/preset-files";
+import { CHECK_LINES, checkProject } from "./check-server";
 
 /**
  * A Model Context Protocol server over Streamable HTTP, stateless with JSON answers (no event
@@ -251,6 +253,7 @@ export const MCP_TOOLS = [
 			properties: {
 				projectId,
 				media: { type: "array", items: { type: "string" }, maxItems: 6, description: "Media names or IDs. Without it: every audio file without stored words that a timeline clip plays." },
+				sceneId: { type: "string", description: "A Mix from list_mixes: the music on its timeline, with the beats in its seconds (default the root timeline)." },
 			},
 		},
 		annotations: readOnly,
@@ -269,6 +272,9 @@ export const MCP_TOOLS = [
 				tail: { type: "boolean", description: "Also cut the silence after the last word." },
 				ignoreMedia: { type: "array", items: { type: "string" }, maxItems: 50, description: "Media names or IDs without words that cuts may run through, such as a music bed." },
 				audioCheck: { type: "boolean", description: "Read the sources' sound for pauses and voice (default true); false plans from the words alone, faster." },
+				from: { type: "number", minimum: 0, description: "Only cuts after this second of the timeline; a cut over the edge is shortened to it." },
+				to: { type: "number", minimum: 0, description: "Only cuts before this second." },
+				sceneId: { type: "string", description: "A Mix from list_mixes, such as a 9:16 one, planned on its own timeline (default the root timeline). Send the ops in a draft with the same sceneId." },
 			},
 		},
 		annotations: readOnly,
@@ -403,6 +409,25 @@ export const MCP_TOOLS = [
 		description: "The multicam clips of a project, in few tokens: per clip match (for the op), angles (names, angle 1 first), sound, cuts [[time, angle], ...] in timeline seconds, and noPicture where an angle was not recorded. " +
 			"To change which camera shows, send submit_draft with {op: \"angles\", match, cuts}: the changed list, or the part of it from a time on, with to where it stops.",
 		inputSchema: { type: "object", properties: { projectId }, required: ["projectId"], additionalProperties: false },
+		annotations: readOnly,
+	},
+	{
+		name: "list_presets", title: "List text styles",
+		description: "The text styles saved in this editor (presets): each one's name, the settings it gives a text, its in and out animation, and which one new text and captions take (default). " +
+			"Use a name as preset in a captions op, a caption, or an add op's text.",
+		inputSchema: { type: "object", properties: {}, additionalProperties: false },
+		annotations: readOnly,
+	},
+	{
+		name: "check", title: "Check a part of the timeline",
+		description: "Looks a saved timeline over as the Export panel does, without drawing frames: text outside the frame or at its edge, words cut at an edit, flashes of a frame or two, and gaps on Main. " +
+			`Answers at most ${CHECK_LINES} lines, each with the op that fixes it; checks is empty when all is right. A draft's result already has checks for the part it changed: use this for a part the person names, or before exporting.`,
+		inputSchema: { type: "object", properties: {
+			projectId,
+			from: { type: "number", description: "Seconds on the timeline (default 0)." },
+			to: { type: "number", description: "Seconds on the timeline (default its end)." },
+			sceneId: { type: "string", description: "A Mix from list_mixes (default the root timeline of the editor)." },
+		}, required: ["projectId"], additionalProperties: false },
 		annotations: readOnly,
 	},
 	{
@@ -924,6 +949,7 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 				}
 				query.media = args.media.join(",");
 			}
+			if (typeof args.sceneId === "string") query.sceneId = args.sceneId;
 			return cli("beats", query, workspace, signal);
 		}
 		case "plan_silence_cuts": {
@@ -937,12 +963,18 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 			if (args.keepLead === true) query.lead = "0";
 			if (args.tail === true) query.tail = "1";
 			if (args.audioCheck === false) query.audio = "0";
+			for (const key of ["from", "to"] as const) {
+				if (args[key] === undefined) continue;
+				if (typeof args[key] !== "number" || !(args[key] >= 0)) throw new Error(`Pass ${key} as seconds.`);
+				query[key] = String(args[key]);
+			}
 			if (args.ignoreMedia !== undefined) {
 				if (!Array.isArray(args.ignoreMedia) || args.ignoreMedia.some((entry) => typeof entry !== "string" || entry.includes(","))) {
 					throw new Error("Pass ignoreMedia as a list of media names or IDs without commas.");
 				}
 				query.ignore = args.ignoreMedia.join(",");
 			}
+			if (typeof args.sceneId === "string") query.sceneId = args.sceneId;
 			return cli("silence-plan", query, workspace, signal);
 		}
 		case "plan_clean_takes": {
@@ -1004,6 +1036,16 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 		case "get_angles": {
 			const angles = await readAngles(requireProject(args));
 			return angles ? structured({ value: angles }) : failure("No such project.");
+		}
+		case "list_presets": {
+			const [presets, chosen] = await Promise.all([readPresets(), readDefaultPreset()]);
+			return structured({ value: { presets: presets.map(({ preset, pack }) => ({
+				name: preset.name, ...(pack && { pack }), ...(preset.name === chosen?.name && { default: true }), style: preset.style, ...(preset.animation && { animation: preset.animation }),
+			})) } });
+		}
+		case "check": {
+			const { from, to, sceneId } = args as { from?: number; to?: number; sceneId?: string };
+			return structured({ value: await checkProject(requireProject(args), { from, to, sceneId }, signal) });
 		}
 		case "list_templates": return structured({ value: listTemplates(args.group as string | undefined, await listOwnTemplates(context.workspace)) });
 		case "list_versions": {

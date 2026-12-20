@@ -1,0 +1,72 @@
+import { expect, test } from "bun:test";
+import { createCanvas } from "@napi-rs/canvas";
+import type { MediaAsset } from "@/media/types";
+import { scene, text, video } from "@/timeline/__tests__/compound-fixtures";
+import type { TextElement, TimelineElement, TScene } from "@/timeline";
+import { afterDraftChecks, changedPart, MAX_CHECK_LINES } from "./after-draft-checks";
+
+const measure = createCanvas(1, 1).getContext("2d") as unknown as CanvasRenderingContext2D;
+const canvas = { width: 640, height: 360 };
+const assets = ["a", "b", "c"].map((id) => ({ id: `media-${id}`, name: id, type: "video", width: 640, height: 360 }) as MediaAsset);
+const caption = (id: string, start: number, params: Record<string, number | string> = {}) =>
+	({ ...text(id, start, 1), agentId: id, params: { content: "Hello there", fontSize: 6, ...params } }) as TextElement;
+
+function timeline(main: TimelineElement[], texts: TimelineElement[] = []): TScene {
+	return scene("main", {
+		overlay: [{ id: "t-text", name: "Text", type: "text", hidden: false, elements: texts as TextElement[] }],
+		main: { id: "t-main", name: "Main", type: "video", muted: false, hidden: false, elements: main as never },
+		audio: [],
+	});
+}
+const checks = (before: TScene, after: TScene) =>
+	afterDraftChecks({ before: { root: before, scenes: [before] }, after: { root: after, scenes: [after] }, assets, canvas, fps: 30, measure });
+const main = () => [video("a", 0, 4), video("b", 4, 4), video("c", 8, 4)];
+
+test("a text set far too big, and one put at Y 5000, each come back with one line that names the fix; a good draft with none", () => {
+	const before = timeline(main(), [caption("fine", 1)]);
+	expect(checks(before, timeline(main(), [caption("fine", 1), caption("ok", 5, { content: "Nice" })]))).toEqual([]);
+	const big = checks(before, timeline(main(), [caption("fine", 1), caption("big", 5, { fontSize: 60 })]));
+	expect(big).toEqual([`Text "Hello there" {agentId: "big"} at 5 s goes outside the frame: set params.fontSize smaller, or params.transform.positionX/Y nearer 0.`]);
+	const low = checks(before, timeline(main(), [caption("fine", 1), caption("low", 5, { "transform.positionY": 5000 })]));
+	expect(low).toHaveLength(1);
+	expect(low[0]).toStartWith(`Text "Hello there" {agentId: "low"} at 5 s goes outside the frame`);
+});
+
+test("text the draft did not change is not its finding, also when a cut before it moved it along", () => {
+	const outside = caption("old", 9, { "transform.positionX": 700 });
+	const before = timeline(main(), [outside]);
+	expect(checks(before, timeline(main(), [outside, caption("ok", 2)]))).toEqual([]);
+	const moved = { ...outside, startTime: outside.startTime - 120_000 * 2 } as TextElement;
+	const cut = timeline([video("a", 0, 4), { ...video("b", 4, 2), duration: 120_000 * 2 } as never, { ...video("c", 6, 4) }], [moved]);
+	const part = changedPart({ root: before, scenes: [before] }, { root: cut, scenes: [cut] });
+	expect(part).toMatchObject({ from: 4, to: 10 });
+	expect([...part!.tops]).toEqual(["b"]);
+	expect(checks(before, cut)).toEqual([]);
+});
+
+test("a clip taken out of Main leaves a gap, answered with the cut that closes it", () => {
+	const before = timeline(main());
+	expect(checks(before, timeline([video("a", 0, 4), video("c", 8, 4)]))).toEqual([
+		"Main is empty from 4 s to 8 s: cut {start: 4, end: 8} closes it.",
+	]);
+});
+
+test("three alike fold into one line, and more than five kinds of finding end with how many more", () => {
+	const before = timeline(main());
+	const many = timeline(main(), [1, 3, 5, 7].map((at) => caption(`c${at}`, at, { "transform.positionX": 700 })));
+	expect(checks(before, many)).toEqual([
+		`4 like this, the first: Text "Hello there" {agentId: "c1"} at 1 s goes outside the frame: set params.fontSize smaller, or params.transform.positionX/Y nearer 0.`,
+	]);
+	// Six lines, past the limit: two texts outside, a flash of one frame, a gap, two texts at the edge.
+	const frame = 1 / 30;
+	const busy = timeline([video("a", 0, 4), video("c", 8, 2), video("b", 10, frame), video("d", 10 + frame, 2 - frame)], [
+		caption("x1", 1, { "transform.positionX": 700 }), caption("x2", 3, { "transform.positionX": 700 }),
+		caption("e1", 9, { "transform.positionY": -165 }), caption("e2", 10.5, { "transform.positionY": -165 }),
+	]);
+	const lines = checks(before, busy);
+	expect(lines).toHaveLength(MAX_CHECK_LINES);
+	expect(lines.slice(0, 4).map((line) => line.split(":")[0])).toEqual([
+		`Text "Hello there" {agentId`, `Text "Hello there" {agentId`, "A 1-frame flash at 10 s", "Main is empty from 4 s to 8 s",
+	]);
+	expect(lines[4]).toBe("2 more between 1 s and 12 s.");
+});

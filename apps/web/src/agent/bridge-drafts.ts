@@ -55,6 +55,8 @@ import { walkAgentElements } from "./compound-content";
 import { type Draft, type DraftOp, computeAgentDraft } from "./draft";
 import { AgentDraftCommand } from "./draft-command";
 import { cutsIn } from "./draft-cuts";
+import { checksOrNone } from "./after-draft-checks";
+import { frameRateToFloat } from "@/fps/utils";
 import { stagedDraft } from "./staged-draft";
 import { captionsForDraft } from "./captions-prep";
 import { applyRestoreVersion, restoresVersion } from "./restore-version-draft";
@@ -940,8 +942,16 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	// The result is written once the change is on disk: a write of the draft's own project (its save
 	// session) that contains the commit. A session is per opened project, so a project opened meanwhile
 	// can neither make this look saved nor take its write.
+	// What the draft left to look at, such as text outside the frame: a few lines of advice with the op that fixes each.
+	const rootAfter = outcome.scenes.find((scene) => scene.id === root.id);
+	const checks = changedSceneIds.length && rootAfter ? checksOrNone({
+		// The root as the draft found it: `root` was read before the media loaded.
+		before: { root: before.find(({ id }) => id === root.id) ?? root, scenes: before }, after: { root: rootAfter, scenes: outcome.scenes }, assets: editor.media.getAssets(),
+		canvas: mixCanvas(rootAfter, project.settings.canvasSize), fps: frameRateToFloat(project.settings.fps),
+	}) : [];
+	const advice = checks.length > 0 && { checks };
 	if (!saveSession) {
-		await report({ sceneId: root.id, applied: true, saved: false, saveError: "no save session for the project", ...versionBefore, ...(cleanup ? { cleanup } : {}), results: outcome.results });
+		await report({ sceneId: root.id, applied: true, saved: false, saveError: "no save session for the project", ...versionBefore, ...(cleanup ? { cleanup } : {}), ...advice, results: outcome.results });
 		return;
 	}
 	const ownSession: SaveSession = saveSession;
@@ -980,7 +990,7 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	}
 	// The server keeps what Reject needs of a draft that staged edits for review beside the version from before it.
 	const forReview = draftStep && kept ? stagedDraft({ before, after: outcome.scenes, rootSceneId: root.id, cuts, ripple, applied: outcome.results.length - failed }) : undefined;
-	await report({ sceneId: root.id, applied: true, saved, savedAt: ownSession.savedAt?.toISOString() ?? null, ...(saved ? {} : { saveError }), ...versionBefore, ...(cleanup ? { cleanup } : {}), ...(forReview && { staged: forReview }), results: outcome.results });
+	await report({ sceneId: root.id, applied: true, saved, savedAt: ownSession.savedAt?.toISOString() ?? null, ...(saved ? {} : { saveError }), ...versionBefore, ...(cleanup ? { cleanup } : {}), ...(forReview && { staged: forReview }), ...advice, results: outcome.results });
 }
 
 /** A draft is being applied, or results wait to be posted. */

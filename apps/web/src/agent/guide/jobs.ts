@@ -72,6 +72,7 @@ export const JOBS = {
 	"check-export": {
 		what: "look it over and export",
 		steps: [
+			"check: each line names its fix. Send the fixes in one draft.",
 			"get_frames at the hook, the middle and the end, and at each text: nothing cut off, nothing over a face.",
 			"read_transcript: every sentence whole, no word cut.",
 			"get_notes: none still open.",

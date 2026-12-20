@@ -12,7 +12,6 @@ import {
 	type Instance,
 	type ReviewMedia,
 } from "@/agent/review-checks";
-import type { MediaAsset } from "@/media/types";
 import { awaitingAnswer, awaitingUndo } from "@/timeline/bookmarks/review";
 import { calculateTotalDuration, type TScene } from "@/timeline";
 import { trackGaps } from "@/timeline/track-gaps";
@@ -47,21 +46,26 @@ export function checkBeforeExport({
 	missing,
 	canvas,
 	measure,
+	range,
 }: {
 	root: TScene;
 	scenes: TScene[];
-	assets: MediaAsset[];
+	/** The project's media: the editor's, or as the server reads it. */
+	assets: readonly ReviewMedia[];
 	/** Ids of the media that could not be read. */
 	missing: ReadonlySet<string>;
 	canvas: { width: number; height: number };
 	/** Measures text; the browser's own measuring canvas when left out (tests give one). */
-	measure?: CanvasRenderingContext2D;
+	measure?: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+	/** Seconds of `root` to look at, such as the part a draft changed; the whole timeline when left out. */
+	range?: { from: number; to: number };
 }): ExportCheck[] {
 	const duration = calculateTotalDuration({ tracks: root.tracks }) / TICKS_PER_SECOND;
-	if (!(duration > 0)) return [];
+	const from = Math.max(0, range?.from ?? 0), to = Math.min(duration, range?.to ?? duration);
+	if (!(duration > 0) || !(to > from)) return [];
 	const media: ReviewMedia[] = assets.map((asset) => ({ ...asset, present: !missing.has(asset.id) }));
 	const byId = new Map(media.map((asset) => [asset.id, asset]));
-	const instances: Instance[] = Array.from(visibleRangeElements(root, scenes, { from: 0, to: duration, rows: 1 }));
+	const instances: Instance[] = Array.from(visibleRangeElements(root, scenes, { from, to, rows: 1 }));
 
 	const offline: ExportCheck[] = [];
 	const named = new Set<string>();
@@ -71,16 +75,19 @@ export function checkBeforeExport({
 		offline.push({ kind: "offline", at: start, elementId: chain[0]?.id ?? element.id, name: byId.get(element.mediaId)?.name ?? element.name });
 	}
 
-	const found: ExportCheck[] = trackGaps(root.tracks.main).map(({ from, to }) =>
-		({ kind: "gap", at: from / TICKS_PER_SECOND, to: to / TICKS_PER_SECOND }));
+	const found: ExportCheck[] = trackGaps(root.tracks.main)
+		.filter((gap) => gap.to > from * TICKS_PER_SECOND && gap.from < to * TICKS_PER_SECOND)
+		.map((gap) => ({ kind: "gap", at: gap.from / TICKS_PER_SECOND, to: gap.to / TICKS_PER_SECOND }));
 
 	for (const note of root.bookmarks) {
+		const time = note.time / TICKS_PER_SECOND;
+		if (range && (time < from || time > to)) continue;
 		if (awaitingAnswer(note)) found.push({ kind: awaitingUndo(note) ? "rejected" : "review", at: Math.min(note.time / TICKS_PER_SECOND, duration), note: note.note ?? "" });
 	}
 
-	const sounds = audibleSounds(root, scenes, media, 0, duration);
+	const sounds = audibleSounds(root, scenes, media, from, to);
 	const byKey = new Map(instances.map((item) => [instanceKey(item), item]));
-	for (const cut of cutWordFindings(sounds, byId, byKey, 0, duration)) {
+	for (const cut of cutWordFindings(sounds, byId, byKey, from, to)) {
 		if (cut.severity !== "warning") continue;
 		// The heard clip's key names its compound clips first (instanceKey).
 		const top = String(cut.values.instance ?? cut.elementIds[0] ?? "").split("/")[0];
