@@ -62,9 +62,9 @@ export function followPointOp(ctx: DraftContext, op: OpOf<"follow-point">, resul
 			for (const [index, { id }] of elements.entries()) if (after.get(id) !== before.get(id)) elements[index] = after.get(id)!;
 		}
 	}, { noRipple: true });
-	const { from, to } = sharedTime(hit.element, film.element);
+	const { to } = sharedTime(hit.element, film.element);
 	result.follow = {
-		keys: done.keys, range: [seconds(from), seconds(to)], lost: done.lost.map(({ from, to }) => [seconds(from), seconds(to)]),
+		keys: done.keys, range: [seconds(seen[0].time), seconds(to)], lost: done.lost.map(({ from, to }) => [seconds(from), seconds(to)]),
 		lostShare: Math.round(done.lostShare * 1000) / 1000, travel: done.travel, ...(done.replaced && { replaced: true }),
 	};
 	touched.push({ sceneId: hit.sceneId, elementId: hit.element.id });

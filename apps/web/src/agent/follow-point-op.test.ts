@@ -95,7 +95,7 @@ describe("the follow-point op", () => {
 		expect([Math.abs(from - 2) < 0.05, Math.abs(to - 3) < 0.05]).toEqual([true, true]);
 		expect(lostStretches(clip(lost.scenes))).toHaveLength(1);
 		const again = await draft(lost.scenes, [{ ...OP, from, at: 2.5, point: middle(2.5) }]);
-		expect(again.results[0]).toMatchObject({ ok: true, follow: { lost: [] } });
+		expect(again.results[0]).toMatchObject({ ok: true, follow: { lost: [], range: [from, 3] } });
 		expect(lostStretches(clip(again.scenes))).toEqual([]);
 		for (const seconds of [1, 1.5, 2.5, 2.9]) expect(Math.abs(xAt(again.scenes, seconds) - (100 + 240 * (seconds - 1)))).toBeLessThan(4);
 		// Not for one that does not follow yet.
