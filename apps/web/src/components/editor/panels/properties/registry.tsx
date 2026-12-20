@@ -138,7 +138,7 @@ export const TEXT_GROUPS: ParamGroup[] = [
 	},
 	{
 		titleKey: "text.outline",
-		rows: [["stroke.outer.color", "stroke.inner.color"], "stroke.outer.width", "stroke.inner.width", ["stroke.outer.widthPx", "stroke.inner.widthPx"]],
+		rows: [["stroke.outer.color", "stroke.inner.color"], { outline: "outer" }, { outline: "inner" }],
 		closedWhen: (values) => !strokeWidths(values),
 	},
 	{

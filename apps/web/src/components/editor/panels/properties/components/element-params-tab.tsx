@@ -9,8 +9,10 @@ import { useKeyframedParamProperty } from "@/components/editor/panels/properties
 import { PropertyParamField } from "@/components/editor/panels/properties/components/property-param-field";
 import type { ParamDefinition, ParamValue, ParamValues } from "@/params";
 import { shiftAllKeys } from "@/preview/transform-gesture";
+import { type OutlineLayer, outlineWidthKeys } from "@/text/outline-unit";
 import type { ReactNode } from "react";
 import { FrameAlignButtons } from "./frame-align";
+import { OutlineWidthField } from "./outline-width-field";
 import { ScaleFields } from "./scale-fields";
 import {
 	getElementParams,
@@ -23,17 +25,20 @@ import { TICKS_PER_SECOND } from "@/wasm";
 
 /**
  * One setting, two side by side (X and Y), a scale's X and Y as one size (`ScaleFields`), or a position's X
- * and Y with buttons that line the clip up with the frame (`FrameAlignButtons`).
+ * and Y with buttons that line the clip up with the frame (`FrameAlignButtons`), or the width of one ring of a
+ * text's outline, in em or in pixels (`OutlineWidthField`).
  */
 export type ParamRow =
 	| string
 	| readonly [string, string]
 	| { readonly scale: readonly [string, string] }
-	| { readonly position: readonly [string, string] };
+	| { readonly position: readonly [string, string] }
+	| { readonly outline: OutlineLayer };
 
 /** The settings a row shows. */
 export const rowKeys = (row: ParamRow): string[] =>
-	typeof row === "string" ? [row] : "scale" in row ? [...row.scale] : "position" in row ? [...row.position] : [...row];
+	typeof row === "string" ? [row] : "scale" in row ? [...row.scale] : "position" in row ? [...row.position]
+		: "outline" in row ? Object.values(outlineWidthKeys(row.outline)) : [...row];
 
 /**
  * Settings shown together. A titled group is a section that can fold, folded by default while its
@@ -86,6 +91,10 @@ export function ElementParamsTab({
 			return param ? [param] : [];
 		});
 		if (present.length === 0) return [];
+		if (typeof row !== "string" && "outline" in row && present.length === 2 && element.type === "text") {
+			const [em, px] = present;
+			return [<OutlineWidthField key={`${element.id}:outline:${row.outline}`} element={element} trackId={trackId} layer={row.outline} params={{ em, px }} />];
+		}
 		if (typeof row !== "string" && "scale" in row && present.length === 2) {
 			const [x, y] = present;
 			return [
@@ -164,6 +173,8 @@ export function ElementParamField({
 	shown,
 	suffix,
 	afterLabel,
+	name,
+	alsoSet,
 }: {
 	element: TimelineElement;
 	trackId: string;
@@ -173,6 +184,10 @@ export function ElementParamField({
 	shown?: ParamDefinition;
 	suffix?: string;
 	afterLabel?: ReactNode;
+	/** The field's name, when it is not the setting's. */
+	name?: string;
+	/** Other settings a change of this one sets too. */
+	alsoSet?: ParamValues;
 }) {
 	const keyed = hasKeyframesForPath({ animations: element.animations, propertyPath: param.key });
 	const { localTime, isPlayheadWithinElementRange, getLocalTime } = useElementPlayhead({
@@ -199,6 +214,7 @@ export function ElementParamField({
 		resolvedValue,
 		buildBaseUpdates: ({ value }) => ({
 			...writeElementParamValue({ element, param, value }),
+			...(alsoSet && { params: { ...element.params, [param.key]: value, ...alsoSet } }),
 			// How far a size wiggles or sways grows with it, as when it is dragged in the preview.
 			...(param.key.startsWith("transform.scale") && !keyed && {
 				animations: shiftAllKeys({ animations: element.animations, propertyPath: param.key, from: Number(resolvedValue), to: Number(value) }),
@@ -213,6 +229,7 @@ export function ElementParamField({
 			clipSeconds={element.duration / TICKS_PER_SECOND}
 			suffix={suffix}
 			afterLabel={afterLabel}
+			name={name}
 			onPreview={animatedParam.onPreview}
 			onCommit={animatedParam.onCommit}
 			rule={{ element, trackId, paths: [param.key] }}
