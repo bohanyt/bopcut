@@ -409,6 +409,21 @@ async function withFakeTools(run: (tools: Awaited<ReturnType<typeof writeFakeVid
 	}
 }
 
+test.skipIf(!Bun.which("ffmpeg") || !Bun.which("ffprobe"))("remove_area shows the background first, and says when the camera moves", async () => {
+	const filesRoot = path.join(workspace, "background-files");
+	await fs.mkdir(filesRoot, { recursive: true });
+	const made = Bun.spawnSync(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=gray:size=480x270:rate=25:duration=3,drawgrid=width=24:height=24:color=white:thickness=12", "-vf", "split[a][b];[a]crop=320:180:20:20[still];[b]crop=320:180:'40+30*sin(t*5)':40[moves];[still][moves]vstack",
+		"-c:v", "libx264", "-pix_fmt", "yuv420p", path.join(filesRoot, "two.mp4")], { stdin: "ignore" });
+	expect(made.exitCode).toBe(0);
+	const options = { filesRoot, jobWaitMs: 20_000 };
+	const area = { x: 100, width: 80, height: 60, fill: "background" };
+	const still = await call("remove_area", { name: "look", path: "two.mp4", y: 60, ...area, preview: true }, options);
+	expect(still.structuredContent).toMatchObject({ status: "done", path: path.join(filesRoot, "cleaned", "look.png"),
+		message: "Saved the background that would go in the area 80x60 at 100,60 (background) of two.mp4. Look at it, then run it again without preview." });
+	const moves = await call("remove_area", { name: "moves", path: "two.mp4", y: 240, ...area }, options);
+	expect(moves.structuredContent).toMatchObject({ status: "done", result: { steady: false }, message: expect.stringContaining("T minus 0. The picture around the area moves, so the camera does not stand still") });
+});
+
 test("upscale_clip makes a video's range or a picture larger as a job", async () => {
 	const filesRoot = path.join(workspace, "upscale-files");
 	await fs.mkdir(filesRoot, { recursive: true });
@@ -519,7 +534,9 @@ test("remove_area takes a still area out of a video's range or a picture as a jo
 		expect(await call("remove_area", { name: "meme", path: "meme.png", x: 0, y: 0, width: 40 }, options))
 			.toMatchObject({ isError: true, content: [{ text: "Pass height in pixels of the picture as it shows." }] });
 		expect(await call("remove_area", { name: "meme", path: "meme.png", x: 0, y: 0, width: 40, height: 20, fill: "smudge" }, options))
-			.toMatchObject({ isError: true, content: [{ text: "Pass fill as delogo, blur or pixelate." }] });
+			.toMatchObject({ isError: true, content: [{ text: "Pass fill as delogo, background, blur or pixelate." }] });
+		expect(await call("remove_area", { name: "stream", path: "stream.mp4", x: 0, y: 0, width: 40, height: 20, fill: "background", preview: "yes" }, options))
+			.toMatchObject({ isError: true, content: [{ text: "Pass preview as true or false." }] });
 		expect(await call("remove_area", { name: "meme", path: "meme.png", x: 900, y: 0, width: 40, height: 20 }, options))
 			.toMatchObject({ isError: true, structuredContent: { status: "failed", message: expect.stringContaining("is not inside the 300x200 picture") } });
 	});

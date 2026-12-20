@@ -1,6 +1,7 @@
 // Removing a still area (a logo, a timestamp, a channel bug) from a video's range or a picture with FFmpeg's
 // own filters, so nothing has to be installed: `delogo` fills the area from the pixels around it, `blur`
-// blurs it and `pixelate` turns it into large squares. The result is AGENT_FILES_ROOT/cleaned/<name>.mp4,
+// blurs it and `pixelate` turns it into large squares. `background` puts what is behind a passer-by in the
+// area, from other moments of a shot whose camera stands still (clean-plate). The result is AGENT_FILES_ROOT/cleaned/<name>.mp4,
 // with the range's sound and second 0 at the range's start, or cleaned/<name>.png for a picture. The area
 // is in pixels of the picture as it shows (square pixels, as the editor draws it). Meant for footage the
 // person owns.
@@ -9,9 +10,10 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { Cancelled } from "@/retrieval/jobs";
 import { runProcess, withToolScratch } from "@/retrieval/process";
-import { blurOf, fitArea, isRemoveFill, MIN_AREA_SIDE, type RemoveArea, type RemoveFill, squaresOf } from "@/editing/remove-area-fill";
+import { blurOf, FILL_NAMES, fitArea, isRemoveFill, MIN_AREA_SIDE, type RemoveArea, type RemoveFill, squaresOf } from "@/editing/remove-area-fill";
 import { fileProbeCommand, type Runner, toolsFromEnv } from "@/retrieval/server";
 import { renameWithRetry } from "@/services/storage/server/files";
+import { cleanPlate, momentsFor, pictureBytes, plateStretches, readMomentsArgs, withSurroundings } from "./clean-plate";
 import { exists, hasOneSource, type ToolSource, toolFailure, toolSourceFile } from "./tool-source";
 import { agentFilesFolder, relativeOut } from "./voice";
 
@@ -22,8 +24,10 @@ export type RemoveAreaInput = ToolSource & {
 	/** Names the file: cleaned/<name>.mp4, or .png for a picture. */
 	name: string;
 	area: RemoveArea;
-	/** delogo (default), blur or pixelate. */
+	/** delogo (default), background, blur or pixelate. */
 	fill?: string;
+	/** For the fill background: only make cleaned/<name>.png, the background it would put there. */
+	preview?: boolean;
 	/** Source seconds of a video's range (default: the whole file). A picture has none. */
 	start?: number;
 	end?: number;
@@ -31,7 +35,7 @@ export type RemoveAreaInput = ToolSource & {
 };
 
 /** The FFmpeg filters that remove `area` from a picture whose pixels are already square. */
-export function removeFilter(area: RemoveArea, fill: RemoveFill): string {
+export function removeFilter(area: RemoveArea, fill: Exclude<RemoveFill, "background">): string {
 	const { x, y, width, height } = area;
 	if (fill === "delogo") return `delogo=x=${x}:y=${y}:w=${width}:h=${height}`;
 	const crop = `crop=${width}:${height}:${x}:${y}`;
@@ -50,7 +54,13 @@ export function removeFilter(area: RemoveArea, fill: RemoveFill): string {
 const SQUARE_PICTURE = "scale=round(iw*sar):ih,setsar=1";
 const SQUARE_VIDEO = "scale=trunc(iw*sar/2)*2:trunc(ih/2)*2,setsar=1";
 
-type Probed = { width: number; height: number; seconds: number | null; still: boolean };
+type Probed = {
+	width: number; height: number; seconds: number | null; still: boolean;
+	/** How its colours are written, as a browser takes them: an HD video that does not say is BT.709. */
+	matrix: "bt709" | "bt601"; range: "full" | "limited";
+	/** The same as the file says it, for a picture put together of two ("" when it says nothing). */
+	colours: string;
+};
 
 /**
  * A file's shown picture size (square pixels, turned as a phone recorded it), its length, and whether it
@@ -62,14 +72,14 @@ async function probe(ffprobe: string[], file: string, runner: Runner, signal: Ab
 	let stdout: string;
 	try {
 		({ stdout } = await runner(ffprobe[0], [...ffprobe.slice(1), "-v", "error", "-select_streams", "v:0",
-			"-show_entries", "stream=width,height,sample_aspect_ratio,duration:stream_side_data=rotation:stream_tags=rotate:format=duration,format_name",
+			"-show_entries", "stream=width,height,sample_aspect_ratio,duration,color_space,color_range,color_primaries,color_transfer:stream_side_data=rotation:stream_tags=rotate:format=duration,format_name",
 			"-of", "json", file], signal, filesRoot));
 	} catch (error) {
 		if (error instanceof Cancelled || signal.aborted) throw error;
 		if ((error as NodeJS.ErrnoException).code === "ENOENT") throw toolFailure(ffprobe[0], error, "ffprobe", "BOPENCUT_FFPROBE");
 		return null;
 	}
-	type Stream = { width?: number; height?: number; sample_aspect_ratio?: string; duration?: string; side_data_list?: { rotation?: number }[]; tags?: { rotate?: string } };
+	type Stream = { width?: number; height?: number; sample_aspect_ratio?: string; duration?: string; color_space?: string; color_range?: string; color_primaries?: string; color_transfer?: string; side_data_list?: { rotation?: number }[]; tags?: { rotate?: string } };
 	let info: { streams?: Stream[]; format?: { duration?: string; format_name?: string } };
 	try {
 		info = JSON.parse(stdout);
@@ -92,6 +102,10 @@ async function probe(ffprobe: string[], file: string, runner: Runner, signal: Ab
 		width: still ? Math.round(wide * sar) : 2 * Math.trunc(wide * sar / 2),
 		height: still ? high : 2 * Math.trunc(high / 2),
 		seconds: !still && seconds > 0 ? seconds : null, still,
+		matrix: /^(bt470bg|smpte170m|smpte240m|fcc)$/.test(stream.color_space ?? "") || (!/^bt/.test(stream.color_space ?? "") && Math.min(wide, high) < 720) ? "bt601" : "bt709",
+		range: stream.color_range === "pc" ? "full" : "limited",
+		colours: ([["colorspace", stream.color_space], ["range", stream.color_range], ["color_primaries", stream.color_primaries], ["color_trc", stream.color_transfer]] as const)
+			.filter(([, value]) => /^[\w-]+$/.test(value ?? "") && value !== "unknown").map(([key, value]) => `${key}=${value}`).join(":"),
 	};
 }
 
@@ -105,7 +119,8 @@ export async function removeAreaCommand(input: RemoveAreaInput, filesRoot: strin
 	if (!cleanedName.test(input.name)) throw new Error("Pass --name with 1-64 letters, digits, - or _.");
 	if (!hasOneSource(input)) throw new Error("Pass a file under AGENT_FILES_ROOT (--file), or a project's media (--project-id with --media).");
 	const fill = input.fill ?? "delogo";
-	if (!isRemoveFill(fill)) throw new Error("Pass --fill delogo, blur or pixelate.");
+	if (!isRemoveFill(fill)) throw new Error(`Pass --fill ${FILL_NAMES}.`);
+	if (input.preview && fill !== "background") throw new Error("--preview shows the background of --fill background only.");
 	const { area } = input;
 	if (![area.x, area.y, area.width, area.height].every(Number.isFinite) || area.width <= 0 || area.height <= 0) {
 		throw new Error("Pass --area X,Y,WIDTH,HEIGHT in pixels of the picture, with a width and a height above 0.");
@@ -130,8 +145,34 @@ export async function removeAreaCommand(input: RemoveAreaInput, filesRoot: strin
 				throw toolFailure(command[0], error, what, settingName);
 			}
 		};
+		const quiet = ["-nostdin", "-hide_banner", "-loglevel", "error"];
+		/** What is behind the area, from other moments: a raw picture (yuva420p) in the scratch folder. */
+		const backgroundOf = async (area: RemoveArea) => {
+			const picture = { width: original!.width, height: original!.height };
+			const part = withSurroundings(area, picture);
+			const end = input.end ?? original!.seconds ?? start + MAX_REMOVE_SECONDS;
+			const stretches = plateStretches({ start, end, length: original!.seconds, count: momentsFor(part) });
+			const out = (index: number) => path.join(scratch, `moments-${index}.yuv`);
+			await run(ffmpeg, [...quiet, ...readMomentsArgs({ file: source.file, stretches, filter: `${SQUARE_VIDEO},crop=${part.width}:${part.height}:${part.x}:${part.y},format=yuv420p`, out })],
+				"ffmpeg run that reads other moments", "BOPENCUT_FFMPEG");
+			const pictures: Uint8Array[] = [], inside: boolean[] = [];
+			for (const [index, stretch] of stretches.entries()) {
+				const bytes = await fs.readFile(out(index)).catch(() => Buffer.alloc(0));
+				for (let at = pictureBytes(part); at <= bytes.length; at += pictureBytes(part)) {
+					pictures.push(bytes.subarray(at - pictureBytes(part), at));
+					inside.push(stretch.inside);
+				}
+			}
+			if (pictures.length < 3) throw new Error(`No other moments to read the background from in ${source.label}.`);
+			const { plate, steady } = await cleanPlate({ pictures, inside, part, area, picture });
+			active.throwIfAborted();
+			const file = path.join(scratch, "background.yuv");
+			await fs.writeFile(file, plate);
+			return { file, steady };
+		};
 		const original = await probe(ffprobe, source.file, runner, active, filesRoot);
 		if (!original) throw new Error(`No picture in ${source.label}.`);
+		if (original.still && fill === "background") throw new Error(`${source.label} is a picture: it has no other moments to take the background from. Pass another --fill.`);
 		if (original.still && ranged) throw new Error(`${source.label} is a picture: leave out --start and --end.`);
 		// A whole file longer than one run is refused before anything is encoded.
 		if (input.end === undefined && original.seconds !== null && original.seconds - start > MAX_REMOVE_SECONDS) throw new Error(tooLong);
@@ -140,31 +181,39 @@ export async function removeAreaCommand(input: RemoveAreaInput, filesRoot: strin
 			throw new Error(`The area ${area.x},${area.y},${area.width},${area.height} is not inside the ${original.width}x${original.height} picture` +
 				` by at least ${MIN_AREA_SIDE} pixels a side${fill === "delogo" ? ", 2 pixels from its edges" : ""}.`);
 		}
-		const ext = original.still ? "png" : "mp4";
+		const ext = original.still || input.preview ? "png" : "mp4";
 		const target = path.join(folder, `${input.name}.${ext}`);
 		if (!input.replace && await exists(target)) {
 			throw new Error(`cleaned/${input.name}.${ext} already exists. Pass --replace to make it again, or choose another --name.`);
 		}
 		const out = path.join(scratch, `cleaned.${ext}`);
-		const quiet = ["-nostdin", "-hide_banner", "-loglevel", "error"];
-		const filter = removeFilter(fitted, fill);
-		if (original.still) {
+		const plate = fill === "background" ? await backgroundOf(fitted) : null;
+		const raw = (size: { width: number; height: number }) => ["-f", "rawvideo", "-pix_fmt", "yuva420p", "-video_size", `${size.width}x${size.height}`];
+		const filter = fill === "background" ? "" : removeFilter(fitted, fill);
+		if (plate && input.preview) {
+			await run(ffmpeg, [...quiet, ...raw(fitted), "-i", plate.file, "-frames:v", "1", "-vf", `scale=in_color_matrix=${original.matrix}:in_range=${original.range},format=rgba`, "-y", out],
+				"ffmpeg run that writes the background", "BOPENCUT_FFMPEG");
+		} else if (original.still) {
 			await run(ffmpeg, [...quiet, "-i", source.file, "-map", "0:v:0", "-frames:v", "1", "-vf", `${SQUARE_PICTURE},${filter}`, "-y", out],
 				"ffmpeg run that removes the area", "BOPENCUT_FFMPEG");
 		} else {
 			// Until the end of the file when no end is given (it was checked to fit above).
 			const span = input.end === undefined ? MAX_REMOVE_SECONDS : input.end - start;
-			await run(ffmpeg, [...quiet, "-ss", String(start), "-i", source.file, "-t", String(span),
-				"-map", "0:v:0", "-map", `0:a:${source.audioTrack}?`, "-sn", "-dn", "-vf", `${SQUARE_VIDEO},${filter}`,
+			await run(ffmpeg, [...quiet, "-ss", String(start), "-i", source.file,
+				// The background lies over every frame; its one picture stays to the end. Without the source's colours on
+				// it, FFmpeg changes those of the whole video to put the two together.
+				...(plate ? [...raw(fitted), "-framerate", "25", "-i", plate.file] : []), "-t", String(span),
+				...(plate ? ["-filter_complex", `[0:v:0]${SQUARE_VIDEO},format=yuv420p[whole];[1:v]${original.colours ? `setparams=${original.colours}` : "null"}[plate];[whole][plate]overlay=${fitted.x}:${fitted.y}:eof_action=repeat[out]`, "-map", "[out]"] : ["-map", "0:v:0"]),
+				"-map", `0:a:${source.audioTrack}?`, "-sn", "-dn", ...(plate ? [] : ["-vf", `${SQUARE_VIDEO},${filter}`]),
 				"-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", "-y", out],
 			"ffmpeg run that removes the area", "BOPENCUT_FFMPEG");
 		}
 		const saved = await probe(ffprobe, out, runner, active, filesRoot);
-		if (!saved || (!original.still && saved.seconds === null)) {
+		if (!saved || (!original.still && !input.preview && saved.seconds === null)) {
 			throw new Error(`No picture in ${source.label}${ranged ? " in that range" : ""}.`);
 		}
 		// A file whose length ffprobe did not give is cut at the limit: reaching it means there was more.
-		if (input.end === undefined && !original.still && original.seconds === null && saved.seconds! >= MAX_REMOVE_SECONDS - 1) throw new Error(tooLong);
+		if (input.end === undefined && !original.still && !input.preview && original.seconds === null && saved.seconds! >= MAX_REMOVE_SECONDS - 1) throw new Error(tooLong);
 		// Into the files root only now, so a failed or cancelled run leaves the earlier file in place.
 		const staged = `${target}.${randomUUID()}.tmp`;
 		try {
@@ -176,10 +225,10 @@ export async function removeAreaCommand(input: RemoveAreaInput, filesRoot: strin
 		const cleaned = relativeOut(base, target);
 		const round = (value: number) => Math.round(value * 1000) / 1000;
 		return {
-			cleaned, source: source.label, fill, area: fitted, width: saved.width, height: saved.height,
+			cleaned, source: source.label, fill, area: fitted, width: saved.width, height: saved.height, ...(plate && { steady: plate.steady }), ...(input.preview && { preview: true }),
 			// A video's range in the source; a picture has none.
 			...(saved.seconds !== null && { start: round(start), end: round(start + saved.seconds), duration: round(saved.seconds) }),
-			asset: { path: cleaned, type: original.still ? "image" as const : "video" as const, name: `${input.name} cleaned` },
+			asset: { path: cleaned, type: ext === "png" ? "image" as const : "video" as const, name: `${input.name} cleaned` },
 		};
 	});
 }

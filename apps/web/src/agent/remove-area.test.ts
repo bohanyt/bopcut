@@ -12,10 +12,11 @@ import { MAX_REMOVE_SECONDS, removeAreaCommand, type RemoveAreaInput, removeFilt
 // A stand-in for ffmpeg and ffprobe (CI has no ffmpeg): ffprobe answers from `files` (by name, or the
 // output ffmpeg wrote), and ffmpeg logs its arguments and writes its output as the range it was asked for.
 // `rotation` is a phone's turn; a file with `length` but no `seconds` has a length ffprobe does not give.
-type Info = { width: number; height: number; sar?: string; seconds?: number; length?: number; still?: boolean; rotation?: number };
+type Info = { width: number; height: number; sar?: string; colours?: Record<string, string>; seconds?: number; length?: number; still?: boolean; rotation?: number };
 let root: string;
 const files: Record<string, Info> = {
 	"talk.mp4": { width: 641, height: 360, seconds: 10 },
+	"hd.mp4": { width: 640, height: 360, seconds: 60, colours: { color_space: "bt709", color_range: "tv", color_transfer: "unknown" } },
 	"dvd.mp4": { width: 720, height: 480, sar: "32:27", seconds: 10 },
 	"meme.png": { width: 300, height: 200, still: true },
 	"long.mp4": { width: 640, height: 360, seconds: MAX_REMOVE_SECONDS + 60 },
@@ -27,11 +28,12 @@ const files: Record<string, Info> = {
 const written = new Map<string, Info>();
 let runs: string[][] = [];
 let failNext = false;
+let momentsRead = 5;
 const runner: Runner = async (command, args) => {
 	const file = args.at(-1)!;
 	if (command === "ffprobe") {
 		const info = written.get(file) ?? files[path.basename(file)];
-		const stream = { width: info.width, height: info.height, sample_aspect_ratio: info.sar ?? "1:1", ...(info.rotation && { side_data_list: [{ rotation: info.rotation }] }) };
+		const stream = { width: info.width, height: info.height, sample_aspect_ratio: info.sar ?? "1:1", ...info.colours, ...(info.rotation && { side_data_list: [{ rotation: info.rotation }] }) };
 		return { stdout: JSON.stringify({ streams: [stream], format: info.still ? { format_name: "png_pipe" } : { duration: String(info.seconds), format_name: "mov,mp4" } }), stderr: "" };
 	}
 	runs.push(args);
@@ -39,7 +41,22 @@ const runner: Runner = async (command, args) => {
 		failNext = false;
 		throw Object.assign(new Error("ffmpeg failed"), { stderr: "Error initializing filters" });
 	}
-	const source = files[path.basename(args[args.indexOf("-i") + 1])];
+	// The run that reads other moments writes one raw picture after another to each file.
+	const moments = args.filter((arg) => /moments-\d+\.yuv$/.test(arg));
+	if (moments.length) {
+		const [, width, height] = /crop=(\d+):(\d+)/.exec(args[args.indexOf("-filter_complex") + 1])!.map(Number);
+		for (const each of moments) await fs.writeFile(each, new Uint8Array((width * height * 3) / 2 * momentsRead).fill(90));
+		return { stdout: "", stderr: "" };
+	}
+	const input = args[args.indexOf("-i") + 1];
+	if (path.basename(input) === "background.yuv") {
+		const [width, height] = args[args.indexOf("-video_size") + 1].split("x").map(Number);
+		expect((await fs.stat(input)).size).toBe(width * height * 2.5);
+		written.set(file, { width, height, still: true });
+		await fs.writeFile(file, "background");
+		return { stdout: "", stderr: "" };
+	}
+	const source = files[path.basename(input)];
 	const from = args.includes("-ss") ? Number(args[args.indexOf("-ss") + 1]) : 0;
 	const span = args.includes("-t") ? Number(args[args.indexOf("-t") + 1]) : Infinity;
 	// The result is turned upright, has square pixels and has a length ffprobe gives.
@@ -97,6 +114,36 @@ test("a video's range comes back with the area removed, lined up with the range 
 	expect(await remove({ file: "talk.mp4", fill: "blur" })).toMatchObject({ fill: "blur", start: 0, end: 10, duration: 10 });
 });
 
+test("the background of other moments lies over every frame, written as the video's own colours are", async () => {
+	expect(await remove({ file: "hd.mp4", fill: "background", start: 20, end: 24 })).toEqual({
+		cleaned: "cleaned/clean.mp4", source: "hd.mp4", fill: "background", area: logo, width: 640, height: 360, steady: true, start: 20, end: 24, duration: 4,
+		asset: { path: "cleaned/clean.mp4", type: "video", name: "clean cleaned" },
+	});
+	const [read, encode] = runs.map((args) => args.join(" "));
+	// The range and what is around it, as much of the picture as the area with a band around it.
+	expect(read).toContain("-ss 8.000 -t 12.000 -i");
+	expect(read).toContain("-ss 20.000 -t 4.000 -i");
+	expect(read).toContain("setsar=1,crop=86:56:0:0,format=yuv420p[s0]");
+	expect(encode).toContain("-f rawvideo -pix_fmt yuva420p -video_size 60x30 -framerate 25 -i");
+	// Without the same colours on both, FFmpeg would change those of the whole video.
+	expect(encode).toContain("format=yuv420p[whole];[1:v]setparams=colorspace=bt709:range=tv[plate];[whole][plate]overlay=10:10:eof_action=repeat[out] -map [out] -map 0:a:0? -sn -dn -c:v libx264");
+	await remove({ file: "talk.mp4", fill: "background" });
+	expect(runs[1].join(" ")).toContain("[1:v]null[plate]");
+});
+
+test("a preview is only the background, as a picture", async () => {
+	expect(await remove({ file: "hd.mp4", fill: "background", preview: true, name: "look" })).toEqual({
+		cleaned: "cleaned/look.png", source: "hd.mp4", fill: "background", area: logo, width: 60, height: 30, steady: true, preview: true,
+		asset: { path: "cleaned/look.png", type: "image", name: "look cleaned" },
+	});
+	expect(runs[1].join(" ")).toContain("-frames:v 1 -vf scale=in_color_matrix=bt709:in_range=limited,format=rgba");
+	await expect(remove({ file: "hd.mp4", fill: "blur", preview: true })).rejects.toThrow("--preview shows the background of --fill background only.");
+	await expect(remove({ file: "meme.png", fill: "background" })).rejects.toThrow("meme.png is a picture: it has no other moments to take the background from. Pass another --fill.");
+	momentsRead = 0;
+	await expect(remove({ file: "hd.mp4", fill: "background" })).rejects.toThrow("No other moments to read the background from in hd.mp4.");
+	momentsRead = 5;
+});
+
 test("the area is in pixels of the picture as it shows: a video with wide pixels is widened first", async () => {
 	expect(await remove({ file: "dvd.mp4", area: { x: 800, y: 400, width: 200, height: 200 }, fill: "pixelate" }))
 		.toMatchObject({ width: 852, height: 480, area: { x: 800, y: 400, width: 52, height: 80 } });
@@ -121,7 +168,7 @@ test("a picture comes back as a PNG, with no range", async () => {
 test("what to pass: a name, a source, a fill, an area inside the picture, and a range that fits one run", async () => {
 	await expect(remove({ name: "../x", file: "talk.mp4" })).rejects.toThrow("Pass --name with 1-64 letters");
 	await expect(remove({})).rejects.toThrow("Pass a file under AGENT_FILES_ROOT (--file), or a project's media");
-	await expect(remove({ file: "talk.mp4", fill: "smudge" })).rejects.toThrow("Pass --fill delogo, blur or pixelate.");
+	await expect(remove({ file: "talk.mp4", fill: "smudge" })).rejects.toThrow("Pass --fill delogo, background, blur or pixelate.");
 	await expect(remove({ file: "talk.mp4", area: { x: 0, y: 0, width: 0, height: 10 } })).rejects.toThrow("Pass --area X,Y,WIDTH,HEIGHT");
 	await expect(remove({ file: "talk.mp4", area: { x: 639, y: 0, width: 50, height: 50 } }))
 		.rejects.toThrow("The area 639,0,50,50 is not inside the 640x360 picture by at least 4 pixels a side, 2 pixels from its edges.");
@@ -153,12 +200,13 @@ test("the CLI takes an area, a fill and an hour", () => {
 		input: { name: "clean", file: "talk.mp4", projectId: undefined, media: undefined, start: 2, end: undefined, replace: false,
 			area: { x: 10, y: 20, width: 64, height: 32 }, fill: "blur" },
 	});
+	expect(parseArgs(["remove-area", "--name", "clean", "--file", "talk.mp4", "--area", "10,20,64,32", "--fill", "background", "--preview"])).toMatchObject({ input: { fill: "background", preview: true } });
 	// An area that starts left of the picture is a value, not a flag.
 	expect(parseArgs(["remove-area", "--name", "clean", "--file", "talk.mp4", "--area", "-4,10,30,20"]))
 		.toMatchObject({ input: { area: { x: -4, y: 10, width: 30, height: 20 } } });
 	for (const area of [undefined, "10,20,64", "10,,64,32", "a,b,c,d"]) {
 		expect(() => parseArgs(["remove-area", "--name", "clean", "--file", "talk.mp4", ...(area === undefined ? [] : ["--area", area])]))
-			.toThrow("Use remove-area --name NAME (--file PATH | --project-id ID --media NAME) --area X,Y,WIDTH,HEIGHT [--start SECONDS] [--end SECONDS] [--fill delogo|blur|pixelate]");
+			.toThrow("Use remove-area --name NAME (--file PATH | --project-id ID --media NAME) --area X,Y,WIDTH,HEIGHT [--start SECONDS] [--end SECONDS] [--fill delogo|background|blur|pixelate] [--preview]");
 	}
 });
 
@@ -181,15 +229,30 @@ test.skipIf(!Bun.which("ffmpeg") || !Bun.which("ffprobe"))("ffmpeg itself runs e
 	}
 });
 
+test.skipIf(!Bun.which("ffmpeg") || !Bun.which("ffprobe"))("ffmpeg itself: what passes is gone, and nothing else changes, its colours neither", async () => {
+	const clean = "color=0x3080c0:size=320x180:rate=25:duration=4,drawgrid=width=40:height=40:color=white";
+	const pass = (name: string, box: boolean) => runProcess("ffmpeg", ["-nostdin", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", clean, "-f", "lavfi", "-i", "color=black:size=40x60:rate=25:duration=4",
+		"-filter_complex", `[0][1]overlay=x='${box ? "-40+t*90" : "-100"}':y=60,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=colorspace=bt709:range=tv[out]`, "-map", "[out]", "-c:v", "libx264", "-crf", "10", "-y", path.join(root, name)]);
+	await Promise.all([pass("walks.mp4", true), pass("empty.mp4", false)]);
+	const result = await removeAreaCommand({ name: "walked", file: "walks.mp4", area: { x: 0, y: 50, width: 320, height: 80 }, fill: "background", replace: true },
+		root, AbortSignal.timeout(60_000), { runner: runProcess, ffmpeg: ["ffmpeg"], ffprobe: ["ffprobe"] });
+	expect(result).toMatchObject({ steady: true, width: 320, height: 180 });
+	const { stderr } = await runProcess("ffmpeg", ["-nostdin", "-hide_banner", "-i", path.join(root, result.cleaned), "-i", path.join(root, "empty.mp4"), "-lavfi", "psnr", "-f", "null", "-"]);
+	for (const plane of ["y", "u", "v"]) expect(Number(new RegExp(`PSNR y:.*?\\b${plane}:([\\d.]+)|PSNR ${plane}:([\\d.]+)`).exec(stderr)?.slice(1).find(Boolean))).toBeGreaterThan(46);
+});
+
 test("the editor's route: the area and a fill are checked, and each area is its own file", async () => {
 	const media = path.join(root, "stored");
 	const post = (body: Record<string, unknown>, tool: "remove-area" | "upscale" = "remove-area") => handleToolPost(
 		new Request("http://localhost/api/agent/remove-area", { method: "POST", body: JSON.stringify({ projectId: "p", mediaId: "m", start: 1, end: 3, ...body }) }),
 		tool, { filesRoot: media, setting: "tool", runner, ffmpeg: ["ffmpeg"], ffprobe: ["ffprobe"] });
-	const wrong = "Pass x, y, width and height in pixels and a fill of delogo, blur or pixelate for Remove a logo or text only.";
+	const wrong = "Pass x, y, width and height in pixels and a fill of delogo, background, blur or pixelate for Remove a logo or text only.";
 	for (const body of [{}, { ...logo }, { ...logo, fill: "paint" }, { ...logo, x: -1, fill: "blur" }, { ...logo, width: "60", fill: "blur" }]) {
 		const answer = await post(body);
 		expect([answer.status, await answer.json()]).toEqual([400, { error: wrong }]);
+	}
+	for (const body of [{ fill: "blur", preview: true }, { fill: "background", preview: "yes" }]) {
+		expect(await (await post({ ...logo, ...body })).json()).toEqual({ error: "Pass preview as true or false with the fill background only." });
 	}
 	expect(await (await post({ scale: 2, ...logo }, "upscale")).json()).toEqual({ error: wrong });
 	expect(await (await post({ ...logo, fill: "blur", end: MAX_REMOVE_SECONDS + 2 })).json()).toEqual({ error: "This runs on at most 60 minutes at a time: split the clip first." });

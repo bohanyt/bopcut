@@ -58,7 +58,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			...((command === "separate" || command === "denoise" || command === "cutout" || command === "upscale" || command === "remove-area") && { name: { type: "string" }, file: { type: "string" }, media: { type: "string" }, start: { type: "string" }, end: { type: "string" }, replace: { type: "boolean" } }),
 			...(command === "denoise" && { strength: { type: "string" }, "noise-start": { type: "string" }, "noise-end": { type: "string" } }),
 			...(command === "upscale" && { scale: { type: "string" } }),
-			...(command === "remove-area" && { area: { type: "string" }, fill: { type: "string" } }),
+			...(command === "remove-area" && { area: { type: "string" }, fill: { type: "string" }, preview: { type: "boolean" } }),
 			...(command === "image-to-3d" && { name: { type: "string" }, file: { type: "string" }, media: { type: "string" }, at: { type: "string" }, replace: { type: "boolean" } }),
 			...(command === "auto-rig" && { name: { type: "string" }, file: { type: "string" }, media: { type: "string" }, replace: { type: "boolean" } }),
 			...(command === "convert-video" && { file: { type: "string" }, replace: { type: "boolean" } }),
@@ -154,7 +154,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			(start !== undefined && !(start >= 0)) || (end !== undefined && !(end > (start ?? 0))) ||
 			(command === "remove-area" && !(area.length === 4 && area.every(Number.isFinite)))) {
 			throw new Error(`Use ${command} --name NAME (--file PATH | --project-id ID --media NAME)${command === "remove-area" ? " --area X,Y,WIDTH,HEIGHT" : ""} [--start SECONDS] [--end SECONDS]` +
-				`${command === "denoise" ? " [--strength light|medium|strong|ai] [--noise-start SECONDS --noise-end SECONDS]" : command === "upscale" ? " [--scale 2|4]" : command === "remove-area" ? " [--fill delogo|blur|pixelate]" : ""} [--replace] [--timeout SECONDS].`);
+				`${command === "denoise" ? " [--strength light|medium|strong|ai] [--noise-start SECONDS --noise-end SECONDS]" : command === "upscale" ? " [--scale 2|4]" : command === "remove-area" ? " [--fill delogo|background|blur|pixelate] [--preview]" : ""} [--replace] [--timeout SECONDS].`);
 		}
 		const input = { name: values.name, file, projectId, media, start, end, replace: values.replace === true };
 		if (command === "denoise") {
@@ -168,7 +168,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 		// The area in pixels of the shown picture; the fill is checked by the command itself.
 		if (command === "remove-area") {
 			const [x, y, width, height] = area;
-			return { command: "remove-area" as const, input: { ...input, area: { x, y, width, height }, fill: typeof values.fill === "string" ? values.fill : undefined }, timeoutMs };
+			return { command: "remove-area" as const, input: { ...input, area: { x, y, width, height }, fill: typeof values.fill === "string" ? values.fill : undefined, ...(values.preview === true && { preview: true }) }, timeoutMs };
 		}
 		return command === "separate" ? { command: "separate" as const, input, timeoutMs } : { command: "cutout" as const, input, timeoutMs };
 	}

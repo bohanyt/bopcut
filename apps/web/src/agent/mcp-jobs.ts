@@ -16,7 +16,7 @@ import { cutoutCommand } from "./cutout";
 import { isUpscaleFactor, upscaleCommand } from "./upscale";
 import { imageTo3dCommand } from "./image-to-3d";
 import { AUTO_RIG_MISSING, autoRigCommand } from "./auto-rig";
-import { isRemoveFill } from "@/editing/remove-area-fill";
+import { FILL_NAMES, isRemoveFill } from "@/editing/remove-area-fill";
 import { removeAreaCommand } from "./remove-area";
 import { convertVideoCommand } from "./convert-video";
 import { type JoinedRecording, joinRecordingCommand, PLANNED } from "./join-recording";
@@ -202,10 +202,15 @@ async function describe(job: Job, { workspace, filesRoot }: JobContext): Promise
 		value.path = absolute(filesRoot, result.cleaned);
 		const area = result.area as { x: number; y: number; width: number; height: number };
 		const where = `${area.width}x${area.height} at ${area.x},${area.y} (${String(result.fill)})`;
+		const moving = result.steady === false ? " The picture around the area moves, so the camera does not stand still: the background does not fit there. Use another fill." : "";
+		if (result.preview) {
+			value.message = `Saved the background that would go in the area ${where} of ${String(result.source)}. Look at it, then run it again without preview.${moving}`;
+			return { value };
+		}
 		value.message = (typeof result.start === "number"
 			? `Saved ${String(result.start)}-${String(result.end)} s of ${String(result.source)} with the area ${where} removed (second 0 is ${String(result.start)} s of the source). ` +
 				`Its asset goes into a submit_draft add op as it is: a clip that played the source from trimStart T plays it from T minus ${String(result.start)}.`
-			: `Saved ${String(result.source)} with the area ${where} removed. Its asset goes into a submit_draft add op as it is.`);
+			: `Saved ${String(result.source)} with the area ${where} removed. Its asset goes into a submit_draft add op as it is.`) + moving;
 		return { value };
 	}
 	if (job.kind === "model") {
@@ -367,14 +372,15 @@ export const upscaleClip = (args: Args, context: JobContext) => {
 /** remove_area: FFmpeg's own filters, so it needs no setting. */
 export const removeArea = (args: Args, context: JobContext) => {
 	const input = rangeInput(args);
-	const { x, y, width, height, fill } = args;
+	const { x, y, width, height, fill, preview } = args;
 	const area = { x, y, width, height };
 	for (const [key, value] of Object.entries(area)) {
 		if (typeof value !== "number" || !Number.isFinite(value)) throw new Error(`Pass ${key} in pixels of the picture as it shows.`);
 	}
-	if (fill !== undefined && !isRemoveFill(fill)) throw new Error("Pass fill as delogo, blur or pixelate.");
+	if (fill !== undefined && !isRemoveFill(fill)) throw new Error(`Pass fill as ${FILL_NAMES}.`);
+	if (preview !== undefined && typeof preview !== "boolean") throw new Error("Pass preview as true or false.");
 	return rangeJob("remove", input, "removing the area", "removing the area",
-		(signal) => removeAreaCommand({ ...input, area: area as { x: number; y: number; width: number; height: number }, ...(fill !== undefined && { fill }) }, context.filesRoot, signal),
+		(signal) => removeAreaCommand({ ...input, area: area as { x: number; y: number; width: number; height: number }, ...(fill !== undefined && { fill }), ...(preview === true && { preview }) }, context.filesRoot, signal),
 		context, REMOVE_TIMEOUT_MS);
 };
 

@@ -64,6 +64,65 @@ test("a box is drawn over the picture, moved by dragging inside it, and sent in 
 	await act(async () => root.unmount());
 });
 
+test("the background behind it is looked for when the box is let go, and the dialog says when the camera moves", async () => {
+	const { createRoot } = await import("react-dom/client");
+	const root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as never);
+	const asked: { area: number[]; signal: AbortSignal; answer: (steady: boolean) => void; fail: () => void }[] = [];
+	let closed = 0;
+	const find = (area: { x: number; y: number; width: number; height: number }, signal: AbortSignal) => new Promise<{ picture: ImageBitmap; steady: boolean }>((resolve, reject) => {
+		asked.push({ area: Object.values(area).map(Math.round), signal, fail: () => reject(new Error("no")), answer: (steady) => resolve({ steady, picture: { close: () => { closed++; } } as ImageBitmap }) });
+	});
+	await act(async () => {
+		root.render(<LocaleProvider initialLocale="en"><RemoveAreaDialog picture={{ width: 1920, height: 1080 } as ImageBitmap} findBackground={find} onCancel={() => {}} onConfirm={() => {}} /></LocaleProvider>);
+	});
+	const picture = dom.document.querySelector("[role='application']") as unknown as HTMLElement;
+	picture.getBoundingClientRect = () => ({ left: 0, top: 0, width: 480, height: 270, right: 480, bottom: 270, x: 0, y: 0, toJSON() {} });
+	const point = (type: string, x: number, y: number) => act(async () => { picture.dispatchEvent(new dom.PointerEvent(type, { bubbles: true, clientX: x, clientY: y, pointerId: 1, isPrimary: true, button: 0 }) as never); });
+	const settle = () => act(async () => { await Bun.sleep(300); });
+	const says = () => dom.document.querySelector("[role='status']")?.textContent;
+	await act(async () => { (dom.document.querySelector("[data-remove-fill='background']") as unknown as HTMLButtonElement).click(); });
+	// No box yet, and then one that is still being drawn: nothing is asked.
+	expect(says()).toBe("");
+	await point("pointerdown", 100, 50);
+	await point("pointermove", 200, 150);
+	await settle();
+	expect([asked.length, says()]).toEqual([0, ""]);
+	await point("pointerup", 200, 150);
+	expect(says()).toBe("Looking for the background…");
+	await settle();
+	expect(asked.map(({ area }) => area)).toEqual([[400, 200, 400, 400]]);
+	await act(async () => { asked[0].answer(true); });
+	expect(says()).toBe("");
+	// The box moves: what was found is let go, and the new place is asked for.
+	await point("pointerdown", 150, 100);
+	await point("pointermove", 160, 100);
+	expect([closed, asked[0].signal.aborted]).toEqual([1, true]);
+	await point("pointerup", 160, 100);
+	await settle();
+	expect(asked[1].area).toEqual([440, 200, 400, 400]);
+	await act(async () => { asked[1].answer(false); });
+	expect(says()).toContain("The camera seems to move here");
+	// Another fill needs none; back again, one that cannot be read says so.
+	await act(async () => { (dom.document.querySelector("[data-remove-fill='blur']") as unknown as HTMLButtonElement).click(); });
+	expect([dom.document.querySelector("[role='status']"), closed]).toEqual([null, 2]);
+	await act(async () => { (dom.document.querySelector("[data-remove-fill='background']") as unknown as HTMLButtonElement).click(); });
+	await settle();
+	await act(async () => { asked[2].fail(); });
+	expect(says()).toContain("could not be read");
+	await act(async () => root.unmount());
+	expect(asked[2].signal.aborted).toBe(true);
+});
+
+test("a picture has no other moments, so that fill is not offered", async () => {
+	const { createRoot } = await import("react-dom/client");
+	const root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as never);
+	await act(async () => {
+		root.render(<LocaleProvider initialLocale="en"><RemoveAreaDialog picture={{ width: 300, height: 200 } as ImageBitmap} onCancel={() => {}} onConfirm={() => {}} /></LocaleProvider>);
+	});
+	expect([...dom.document.querySelectorAll("[data-remove-fill]")].map((each) => each.getAttribute("data-remove-fill"))).toEqual(["delogo", "blur", "pixelate"]);
+	await act(async () => root.unmount());
+});
+
 test("an area filled from its edges takes their colours, the nearer ones more", () => {
 	const side = 5;
 	const data = new Uint8ClampedArray(side * side * 4).fill(255);

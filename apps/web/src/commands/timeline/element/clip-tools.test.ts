@@ -18,7 +18,7 @@ const { separateClipVoice } = await import("@/editing/separate-voice");
 const { cutOutClipSubject } = await import("@/editing/cut-out-subject");
 const { denoiseClip, loadDenoiseAi, resetDenoiseAi, useDenoiseAi } = await import("@/editing/denoise-clip");
 const { upscaleClip } = await import("@/editing/upscale-clip");
-const { removeAreaFromClip } = await import("@/editing/remove-area");
+const { findBackground, removeAreaFromClip } = await import("@/editing/remove-area");
 const { makeModelFromPicture } = await import("@/editing/make-model");
 const { addSkeletonToModel } = await import("@/editing/rig-model");
 const { loadClipTool, resetClipTools, useClipToolRuns, useClipTools } = await import("@/editing/clip-tool");
@@ -454,6 +454,23 @@ describe("Remove a logo or text from the editor", () => {
 		expect(all()[0]).toMatchObject({ id: "cam", mediaId: "clean", startTime: t(5), duration: t(4), trimStart: t(1), trimEnd: t(1), params: { opacity: 0.5 } });
 		editor.command.undo();
 		expect(all()[0]).toMatchObject({ mediaId: "media-cam", trimStart: t(3), trimEnd: t(13) });
+	});
+
+	test("the background of an area is read from the range the clip would be cleaned in, and nothing changes", async () => {
+		const clip = { ...video("cam", 5, 4), trimStart: t(3), trimEnd: t(13), sourceDuration: t(20) } as unknown as VideoElement;
+		const editor = setup(clip, true);
+		const { sent, fetchImpl } = server({ cleaned: "cleaned/clip-1-background.png", steady: false });
+		const shown = { width: 60 } as ImageBitmap;
+		const original = globalThis.createImageBitmap;
+		globalThis.createImageBitmap = (async () => shown) as unknown as typeof createImageBitmap;
+		try {
+			expect(await findBackground({ editor, clip: { trackId: tracks().main.id, elementId: "cam" }, area, signal: new AbortController().signal, fetchImpl })).toEqual({ picture: shown, steady: false });
+		} finally {
+			globalThis.createImageBitmap = original;
+		}
+		expect(sent).toEqual([{ ...area, fill: "background", preview: true, projectId: "p", mediaId: "media-cam", start: 2, end: 8 }]);
+		expect(all()[0]).toMatchObject({ mediaId: "media-cam" });
+		await expect(findBackground({ editor, clip: { trackId: "gone", elementId: "cam2" }, area, signal: new AbortController().signal, fetchImpl })).rejects.toThrow();
 	});
 
 	test("a picture goes whole, and its clip shows the cleaned PNG", async () => {
