@@ -25,10 +25,6 @@ fn exponential_ease_in_out(time: f32) -> f32 {
     return 0.5 * (2.0 - pow(2.0, -10.0 * (t - 1.0)));
 }
 
-fn random(co: vec2f) -> f32 {
-    return fract(sin(dot(co, vec2f(12.9898, 78.233))) * 43758.5453);
-}
-
 fn transition(uv: vec2f) -> vec4f {
     let progress = uniforms.progress;
     // The centre moves across the middle half of the frame.
@@ -38,7 +34,7 @@ fn transition(uv: vec2f) -> vec4f {
     let strength = -param(0u) / 2.0 * (cos(PI * progress / 0.5) - 1.0);
     let to_center = center - uv;
     // Randomised lookups hide the fixed number of samples; the same pixel always gets the same one.
-    let offset = random(uv);
+    let offset = cell_random(floor(uv * uniforms.resolution), 0u);
     var color = vec4f(0.0, 0.0, 0.0, 0.0);
     var total = 0.0;
     for (var t = 0.0; t <= 40.0; t = t + 1.0) {

@@ -61,7 +61,13 @@ export const STYLISED_TRANSITIONS: Array<{ type: TransitionType; labelKey: Stati
 	{ type: "wipe", labelKey: "transitionMenu.wipe" },
 	{ type: "circle", labelKey: "transitionMenu.circle" },
 	{ type: "cross-zoom", labelKey: "transitionMenu.crossZoom" },
+	{ type: "film-burn", labelKey: "transitionMenu.filmBurn" },
 	{ type: "glitch", labelKey: "transitionMenu.glitch" },
+	{ type: "warp", labelKey: "transitionMenu.warp" },
+	{ type: "pixelize", labelKey: "transitionMenu.pixelize" },
+	{ type: "ripple", labelKey: "transitionMenu.ripple" },
+	{ type: "burn", labelKey: "transitionMenu.burn" },
+	{ type: "cube", labelKey: "transitionMenu.cube" },
 ];
 /** Every kind, in groups: the simple ones, then the stylised. */
 export const TRANSITION_MENU_GROUPS = [...SIMPLE_TRANSITION_GROUPS, STYLISED_TRANSITIONS];
@@ -274,27 +280,37 @@ export function TransitionMenu({ element, track, onMore }: {
 	const { current, currentSeconds, offered, shownEasing, hasClipBefore, noFootage, tooShort, isOff, pickType, pickDuration, pickEasing } = choices;
 	// Why some kinds are off: a disabled item shows no tooltip.
 	const offReason = tooShort ? "transitionMenu.tooShort" : !hasClipBefore ? "transitionMenu.needsClipBefore" : noFootage ? "transitionMenu.noFootage" : null;
+	const pick = (value: string) => void pickType(value as TransitionType | "none");
+	const items = (kinds: typeof STYLISED_TRANSITIONS) => kinds.map(({ type, labelKey }) => (
+		<ContextMenuRadioItem key={type} value={type} disabled={isOff(type)}>
+			{t(labelKey)}
+		</ContextMenuRadioItem>
+	));
+	const stylised = STYLISED_TRANSITIONS.find(({ type }) => type === current);
 
 	return (
 		<ContextMenuSub>
 			<ContextMenuSubTrigger icon={<HugeiconsIcon icon={Exchange01Icon} />}>{t("transitionMenu.title")}</ContextMenuSubTrigger>
 			<ContextMenuSubContent>
-				<ContextMenuRadioGroup
-					value={current}
-					onValueChange={(value) => void pickType(value as TransitionType | "none")}
-				>
+				<ContextMenuRadioGroup value={current} onValueChange={pick}>
 					<ContextMenuRadioItem value="none">{t("transitionMenu.none")}</ContextMenuRadioItem>
-					{TRANSITION_MENU_GROUPS.map((group) => (
+					{SIMPLE_TRANSITION_GROUPS.map((group) => (
 						<Fragment key={group[0].type}>
 							<ContextMenuSeparator />
-							{group.map(({ type, labelKey }) => (
-								<ContextMenuRadioItem key={type} value={type} disabled={isOff(type)}>
-									{t(labelKey)}
-								</ContextMenuRadioItem>
-							))}
+							{items(group)}
 						</Fragment>
 					))}
 				</ContextMenuRadioGroup>
+				<ContextMenuSeparator />
+				{/* In a menu of their own: all in one list, it is taller than most screens. */}
+				<ContextMenuSub>
+					<ContextMenuSubTrigger data-transition-stylised-menu>
+						{stylised ? `${t("transitionMenu.stylised")} · ${t(stylised.labelKey)}` : t("transitionMenu.stylised")}
+					</ContextMenuSubTrigger>
+					<ContextMenuSubContent>
+						<ContextMenuRadioGroup value={current} onValueChange={pick}>{items(STYLISED_TRANSITIONS)}</ContextMenuRadioGroup>
+					</ContextMenuSubContent>
+				</ContextMenuSub>
 				{offReason && (
 					<ContextMenuLabel className="max-w-56 text-xs font-normal text-muted-foreground">
 						{t(offReason)}

@@ -16,7 +16,7 @@ const { LocaleProvider } = await import("@/i18n/provider");
 const { buildNewProject } = await import("@/project/create");
 const { scene, t: ticks, video, text } = await import("@/timeline/__tests__/compound-fixtures");
 const { clipTransitionOf, transitionSpansByTrack } = await import("@/timeline/transition-link");
-const { CutTransitionButtons, cutsWithoutTransition, RequestedTransitionPicker, TransitionPicker } = await import("./transition-picker");
+const { CutTransitionButtons, cutsWithoutTransition, RequestedTransitionPicker, showPicked, TransitionPicker } = await import("./transition-picker");
 const { TransitionSpans } = await import("./transition-spans");
 const { canHaveTransition, resetTransitionChoice, useTransitionPickerRequest } = await import("./transition-menu");
 // The op the picker loads on first use, loaded now so a pick applies within one tick.
@@ -222,6 +222,27 @@ test("at 25 fps the slider moves on whole frames, and shows the length the trans
 	}
 	// The shortest is a step (three frames, 0.12 s), not 0.1 s that would turn into 0.12 s.
 	expect(spanOf(editor)?.duration).toBe(ticks(0.12));
+});
+
+test("the picker opens at the transition the clip has when that is below what fits", () => {
+	const list = dom.document.createElement("div");
+	const tile = (pressed: boolean, bottom: number) => {
+		const button = dom.document.createElement("button");
+		list.append(button);
+		button.setAttribute("aria-pressed", String(pressed));
+		button.getBoundingClientRect = () => ({ bottom }) as never;
+		return button;
+	};
+	list.getBoundingClientRect = () => ({ bottom: 400 }) as never;
+	const none = tile(true, 100);
+	const burn = tile(false, 500);
+	showPicked(list as never);
+	expect(list.scrollTop).toBe(0);
+	none.setAttribute("aria-pressed", "false");
+	burn.setAttribute("aria-pressed", "true");
+	showPicked(list as never);
+	expect(list.scrollTop).toBe(112);
+	showPicked(null);
 });
 
 test("a clip that is gone gets no picker", async () => {

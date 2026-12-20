@@ -45,6 +45,40 @@ pub(crate) const TRANSITION_KINDS: &[TransitionKind] = &[
         source: include_str!("shaders/transitions/glitch.wgsl"),
         defaults: &[],
     },
+    TransitionKind {
+        id: "film-burn",
+        source: include_str!("shaders/transitions/film_burn.wgsl"),
+        defaults: &[],
+    },
+    // Direction the edge travels (x, y; y down), smoothness.
+    TransitionKind {
+        id: "warp",
+        source: include_str!("shaders/transitions/warp.wgsl"),
+        defaults: &[-1.0, 0.0, 0.1],
+    },
+    // Block size.
+    TransitionKind {
+        id: "pixelize",
+        source: include_str!("shaders/transitions/pixelize.wgsl"),
+        defaults: &[0.5],
+    },
+    // Strength.
+    TransitionKind {
+        id: "ripple",
+        source: include_str!("shaders/transitions/ripple.wgsl"),
+        defaults: &[0.5],
+    },
+    // The burning edge's color.
+    TransitionKind {
+        id: "burn",
+        source: include_str!("shaders/transitions/burn.wgsl"),
+        defaults: &[1.0, 0.502, 0.0],
+    },
+    TransitionKind {
+        id: "cube",
+        source: include_str!("shaders/transitions/cube.wgsl"),
+        defaults: &[],
+    },
 ];
 
 /// The kind called `id`, or the crossfade for an id this version does not know.
@@ -92,7 +126,8 @@ mod tests {
     #[test]
     fn an_unknown_kind_is_drawn_as_a_crossfade() {
         assert_eq!(transition_kind("wipe").id, "wipe");
-        assert_eq!(transition_kind("cube").id, "crossfade");
+        assert_eq!(transition_kind("cube").id, "cube");
+        assert_eq!(transition_kind("not-a-kind").id, "crossfade");
         assert_eq!(transition_kind("").id, "crossfade");
     }
 
@@ -151,6 +186,12 @@ mod tests {
                     kind.id
                 );
             }
+            // Each card has its own `sin` of a large number: see `cell_random`.
+            assert!(
+                !kind.source.contains("fract(sin("),
+                "{} looks the same on every graphics card",
+                kind.id
+            );
             let module = transition_shader_source(kind);
             assert_eq!(module.matches("fn fragment_main(").count(), 1);
         }

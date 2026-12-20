@@ -10,6 +10,12 @@ its original author and licence in its header.
 | `circle.wgsl` | `transitions/CircleOpen.glsl` | gre | MIT |
 | `cross_zoom.wgsl` | `transitions/CrossZoom.glsl` | rectalogic, ported by gre | MIT |
 | `glitch.wgsl` | `transitions/GlitchMemories.glsl` | Gunnar Roth, based on work from natewave | MIT |
+| `film_burn.wgsl` | `transitions/FilmBurn.glsl` | Anastasia Dunbar | MIT |
+| `warp.wgsl` | `transitions/DirectionalWarp.glsl` | pschroen | MIT |
+| `pixelize.wgsl` | `transitions/Pixelize.glsl` | gre, forked from benraziel | MIT |
+| `ripple.wgsl` | `transitions/Ripple.glsl` | gre | MIT |
+| `burn.wgsl` | `transitions/BurnThrough.glsl` | liubailin2020 | MIT |
+| `cube.wgsl` | `transitions/Cube.glsl` | gre | MIT |
 
 ## GL Transitions licence
 

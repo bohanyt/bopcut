@@ -142,6 +142,12 @@ const TRANSITION_PART_LABELS = {
 	circle: "transitionMenu.circle",
 	"cross-zoom": "transitionMenu.crossZoom",
 	glitch: "transitionMenu.glitch",
+	"film-burn": "transitionMenu.filmBurn",
+	warp: "transitionMenu.warp",
+	pixelize: "transitionMenu.pixelize",
+	ripple: "transitionMenu.ripple",
+	burn: "transitionMenu.burn",
+	cube: "transitionMenu.cube",
 } as const;
 
 /** A transition part's name on the timeline: "Transition · Crossfade", or just "Transition" when its kind is unknown. */
