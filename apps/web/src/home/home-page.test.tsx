@@ -4,6 +4,7 @@ import { StrictMode, act } from "react";
 import type { Root } from "react-dom/client";
 import type { Inbox } from "@/agent/inbox-types";
 import type { AccountsStatus, CookieCheck, SpeechCheck } from "@/accounts/types";
+import { toast } from "sonner";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({
@@ -13,7 +14,8 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 }));
 // Release notes come from generated content; the home page only shows them.
 mock.module("@/changelog/components/changelog-notification", () => ({ ChangelogNotification: () => null }));
-mock.module("next/navigation", () => ({ useRouter: () => ({ push: () => {}, replace: () => {}, prefetch: () => {} }), redirect: () => {} }));
+const pushed: string[] = [];
+mock.module("next/navigation", () => ({ useRouter: () => ({ push: (href: string) => { pushed.push(href); }, replace: () => {}, prefetch: () => {} }), redirect: () => {} }));
 // Loaded before the globals below: some modules choose their code by the presence of a document.
 const { EditorCore } = await import("@/core");
 const { LocaleProvider } = await import("@/i18n/provider");
@@ -59,11 +61,17 @@ const readySetup = {
 };
 let setupStatus: Record<string, unknown> = readySetup;
 const posts: { url: string; body: unknown }[] = [];
+const projectFiles: unknown[] = [];
+let projectFileAnswer = () => Response.json({ id: "p9", name: "Trip", media: false });
 
 beforeAll(() => {
 	for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
 	globalThis.fetch = (async (url: string, init?: RequestInit) => {
 		if (String(url) === "/api/agent/inbox") return Response.json(inbox);
+		if (String(url) === "/api/storage/project-file") {
+			projectFiles.push(init?.body);
+			return projectFileAnswer();
+		}
 		if (init?.method === "POST") posts.push({ url: String(url), body: JSON.parse(String(init.body)) });
 		if (String(url) === "/api/agent/accounts") {
 			const chosen = posts.at(-1)?.body as { cookiesFromBrowser?: string | null; speechKey?: string | null; wordsLanguage?: string | null } | undefined;
@@ -475,6 +483,32 @@ test("coming back to the page reads the project list again: a project another ta
 	await act(async () => { root?.render(<StrictMode><LocaleProvider initialLocale="en"><TooltipProvider><HomePage /></TooltipProvider></LocaleProvider></StrictMode>); });
 	await settle();
 	expect(reads).toHaveBeenCalledTimes(3);
+});
+
+test("Open a project file sends the chosen file, then opens the editor on it; a refused one says why (#1990)", async () => {
+	inbox = { bundle: null, draft: null };
+	await show("http://127.0.0.1:3000/");
+	const opener = dom.document.querySelector("[data-open-project-file]")!;
+	expect(opener.getAttribute("aria-label")).toBe("Open a project file");
+	const input = dom.document.querySelector("[data-project-file-input]") as unknown as HTMLInputElement;
+	expect(input.getAttribute("accept")).toBe(".bopcut");
+	const successes = spy(toast, "success", () => "");
+	const errors = spy(toast, "error", () => "");
+	const choose = async (file: File) => {
+		Object.defineProperty(input, "files", { configurable: true, value: [file] });
+		await act(async () => { input.dispatchEvent(new dom.Event("change", { bubbles: true }) as unknown as Event); });
+		await settle();
+	};
+	const trip = new File(["tar"], "Trip.bopcut");
+	await choose(trip);
+	expect(projectFiles.at(-1)).toBe(trip);
+	expect(pushed.at(-1)).toBe("/editor/p9");
+	expect(successes.mock.calls.at(-1) as unknown).toEqual(["“Trip” is here now", expect.objectContaining({ description: "It was saved without its media: relink them in the Media tab." })]);
+	pushed.length = 0;
+	projectFileAnswer = () => Response.json({ error: "“Trip” is already here. Open it from the projects page, or delete it first to open this copy instead." }, { status: 409 });
+	await choose(trip);
+	expect(pushed).toEqual([]);
+	expect(errors.mock.calls.at(-1) as unknown).toEqual(["The project file was not opened", expect.objectContaining({ description: "“Trip” is already here. Open it from the projects page, or delete it first to open this copy instead." })]);
 });
 
 test("a page opened in a window without focus reads the list again when the window is focused (#1164)", async () => {

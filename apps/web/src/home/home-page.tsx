@@ -9,7 +9,7 @@ import { useI18n } from "@/i18n/provider";
 import { projectList } from "@/project/project-list";
 import { AccountsTab } from "./accounts-tab";
 import { AgentTab } from "./agent-tab";
-import { NewProjectButton, ProjectsSearchBar, ProjectsTab, ProjectsViewModes } from "./projects-tab";
+import { NewProjectButton, OpenProjectFileButton, ProjectsSearchBar, ProjectsTab, ProjectsViewModes } from "./projects-tab";
 
 const TABS = ["projects", "agent", "setup"] as const;
 export type HomeTab = (typeof TABS)[number];
@@ -145,6 +145,7 @@ export function HomePage() {
 						<div className="ml-auto flex shrink-0 items-center gap-2 sm:gap-3 md:gap-4">
 							{projects && <ProjectsSearchBar className="hidden md:block" />}
 							<LanguageSwitch />
+							{projects && <OpenProjectFileButton />}
 							{projects && <NewProjectButton />}
 						</div>
 					</div>

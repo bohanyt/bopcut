@@ -8,7 +8,7 @@ import { ProjectThumbnail } from "@/project/components/project-thumbnail";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { KeyboardEvent, MouseEvent } from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -42,6 +42,7 @@ import {
 	Target02Icon,
 	Archive02Icon,
 	ArchiveArrowUpIcon,
+	FileImportIcon,
 } from "@hugeicons/core-free-icons";
 import { OcVideoIcon } from "@/components/icons";
 import { Label } from "@/components/ui/label";
@@ -64,8 +65,10 @@ import { ProjectInfoDialog } from "@/project/components/project-info-dialog";
 import { RenameProjectDialog } from "@/project/components/rename-project-dialog";
 import { ProjectModeDialog, projectModeLabel } from "@/project/components/project-mode-dialog";
 import { newFrameSize, type NewFrame } from "@/project/new-frame";
+import { openProjectFile } from "@/project/project-file";
 import type { ProjectMode } from "@/project/types";
 import { cn } from "@/utils/ui";
+import { IconTooltip } from "@/components/ui/icon-tooltip";
 
 const VIEW_MODE_OPTIONS = [
 	{ mode: "grid" as const, icon: GridViewIcon, label: "projects.gridView" as const },
@@ -568,6 +571,54 @@ function SortDropdown({ children }: { children: React.ReactNode }) {
 				</DropdownMenuCheckboxItem>
 			</DropdownMenuContent>
 		</DropdownMenu>
+	);
+}
+
+/**
+ * Opens a project saved as one file (Save as one file in the editor's project menu), then the editor on
+ * it. The server checks every file and never replaces a project that is here (#1990).
+ */
+export function OpenProjectFileButton() {
+	const { t } = useI18n();
+	const router = useRouter();
+	const input = useRef<HTMLInputElement>(null);
+	const [isOpening, setIsOpening] = useState(false);
+	const open = async (file: File) => {
+		setIsOpening(true);
+		const toastId = toast.loading(t("projectFile.opening"));
+		try {
+			const opened = await openProjectFile(file);
+			await projectList.refresh();
+			revealNewProject({ name: opened.name });
+			toast.success(t("projectFile.opened", { name: opened.name }), { id: toastId, description: opened.media ? undefined : t("projectFile.openedWithoutMedia") });
+			router.push(`/editor/${opened.id}`);
+		} catch (error) {
+			toast.error(t("projectFile.openFailed"), { id: toastId, description: error instanceof Error ? localizeErrorDetail(error.message, t) : t("common.tryAgain") });
+		} finally {
+			setIsOpening(false);
+		}
+	};
+
+	return (
+		<>
+			<IconTooltip label={t("projectFile.open")}>
+				<Button variant="outline" size="icon" className="size-10 shrink-0" aria-label={t("projectFile.open")} disabled={isOpening} onClick={() => input.current?.click()} data-open-project-file>
+					<HugeiconsIcon icon={FileImportIcon} />
+				</Button>
+			</IconTooltip>
+			<input
+				ref={input}
+				type="file"
+				accept=".bopcut"
+				hidden
+				data-project-file-input
+				onChange={(event) => {
+					const file = event.target.files?.[0];
+					event.target.value = "";
+					if (file) void open(file);
+				}}
+			/>
+		</>
 	);
 }
 
