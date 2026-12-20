@@ -45,6 +45,22 @@ fn get_to(uv: vec2f) -> vec4f {
     return vec4f(color.rgb * color.a, color.a);
 }
 
+/// A random number from 0 to 1 for a whole-numbered `cell`, another one for every `salt`. Whole-number
+/// arithmetic (pcg3d, Jarzynski and Olano, "Hash Functions for GPU Rendering"), so every graphics card
+/// gets the same: the usual `fract(sin(x) * 43758.5)` differs between cards, and with it the pattern
+/// between the preview and an export made on another card.
+fn cell_random(cell: vec2f, salt: u32) -> f32 {
+    var v = vec3u(bitcast<vec2u>(vec2i(cell)), salt) * 1664525u + 1013904223u;
+    v.x = v.x + v.y * v.z;
+    v.y = v.y + v.z * v.x;
+    v.z = v.z + v.x * v.y;
+    v = v ^ (v >> vec3u(16u));
+    v.x = v.x + v.y * v.z;
+    v.y = v.y + v.z * v.x;
+    v.z = v.z + v.x * v.y;
+    return f32(v.x >> 8u) / 16777215.0;
+}
+
 @fragment
 fn fragment_main(input: VertexOutput) -> @location(0) vec4f {
     let mixed = transition(input.tex_coord);

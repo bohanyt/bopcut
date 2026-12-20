@@ -186,6 +186,12 @@ mod tests {
                     kind.id
                 );
             }
+            // Each card has its own `sin` of a large number: see `cell_random`.
+            assert!(
+                !kind.source.contains("fract(sin("),
+                "{} looks the same on every graphics card",
+                kind.id
+            );
             let module = transition_shader_source(kind);
             assert_eq!(module.matches("fn fragment_main(").count(), 1);
         }

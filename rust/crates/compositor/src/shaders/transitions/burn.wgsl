@@ -6,19 +6,16 @@
 //
 // Parameters: 0, 1 and 2 = the color of the burning edges (red, green, blue).
 // Changed from the original: the patches keep their shape on a frame that is not square, the burn starts
-// at once and lasts to the end, and the edges only glow where there is a picture.
-
-fn random(st: vec2f) -> f32 {
-    return fract(sin(dot(st, vec2f(12.9898, 78.233))) * 43758.5453123);
-}
+// at once and lasts to the end, the edges only glow where there is a picture, and the noise is the same on
+// every graphics card.
 
 fn noise(st: vec2f) -> f32 {
     let i = floor(st);
     let f = fract(st);
-    let a = random(i);
-    let b = random(i + vec2f(1.0, 0.0));
-    let c = random(i + vec2f(0.0, 1.0));
-    let d = random(i + vec2f(1.0, 1.0));
+    let a = cell_random(i, 0u);
+    let b = cell_random(i + vec2f(1.0, 0.0), 0u);
+    let c = cell_random(i + vec2f(0.0, 1.0), 0u);
+    let d = cell_random(i + vec2f(1.0, 1.0), 0u);
     let u = f * f * (3.0 - 2.0 * f);
     return mix(a, b, u.x) + (c - a) * u.y * (1.0 - u.x) + (d - b) * u.x * u.y;
 }
