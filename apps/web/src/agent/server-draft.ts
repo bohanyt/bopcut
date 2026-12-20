@@ -26,6 +26,7 @@ import { guessKeyColor } from "@/effects/green-screen/key-color";
 import { ffmpegPicture } from "@/effects/green-screen/picture-server";
 import { shotsForDraft, type ShotPlan } from "./split-shots-prep";
 import { lineUpsForDraft } from "./line-up-prep";
+import { modelPartsForDraft } from "./model-parts";
 import { ownTemplatesForDraft } from "./own-templates";
 import { namesPictureFile, templateMediaType } from "./picture-prep";
 import { readOwnTemplate } from "@/templates/template-files";
@@ -294,6 +295,22 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 			},
 		});
 	}
+	const partsOf = await modelPartsForDraft({
+		ops, elementsOf, scenes: before, rootSceneId: scene.id, mediaIdOf: (element) => loaded.get(element)?.id,
+		open: async (id) => {
+			const name = assets.get(id)?.diskFile, stored = name && isModelFile({ name }) ? await storedMediaFile(projectId, id) : null;
+			if (!name || !stored) return null;
+			return { name, size: (await fs.stat(stored.file)).size, read: async (from, to) => {
+				const disk = await fs.open(stored.file);
+				try {
+					const bytes = new Uint8Array(to - from);
+					return bytes.subarray(0, (await disk.read(bytes, 0, bytes.length, from)).bytesRead);
+				} finally {
+					await disk.close();
+				}
+			} };
+		},
+	});
 	const outcome = computeAgentDraft({
 		scenes: before, rootSceneId: scene.id, ops, mediaFor: (element) => loaded.get(element),
 		atomic: draft.atomic === true, onConflict: draft.onConflict, base,
@@ -305,7 +322,7 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 		},
 		// A freshly opened editor has ripple off: so does the server.
 		canvas, fps: project.settings.fps, ripple: false, followOf: (op) => follows.get(op), pointOf: (op) => points.get(op), shotsOf: (op) => shots.get(op), lineUpOf: (op) => lineUps.get(op), hasSound,
-		templateOf,
+		templateOf, partsOf,
 		wordsOf: (id) => parseSourceWords(assets.get(id)?.words) ?? undefined,
 		bannedOf: (id) => banned[id],
 	});

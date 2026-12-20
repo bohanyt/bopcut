@@ -22,7 +22,7 @@ import { isAgentPage } from "./editing-client";
 import { shotsForDraft, type ShotPlan } from "./split-shots-prep";
 import { coverForDraft, type CoverParts } from "./cover-prep";
 import { readSubjectBox } from "@/cover/make-cover";
-import type { MediaFile } from "@/media/media-file";
+import { type MediaFile, readMediaBytes } from "@/media/media-file";
 import { askClipTool, loadClipTool, readToolFile, safeFileName, useClipTools } from "@/editing/clip-tool";
 import { lineUpsForDraft } from "./line-up-prep";
 import { ownTemplatesForDraft } from "./own-templates";
@@ -30,6 +30,7 @@ import { fillPictureFields, templateMediaType } from "./picture-prep";
 import { ownTemplate } from "@/templates/own";
 import { TemplateGone } from "@/templates/own-types";
 import { addTemplatePictures } from "@/templates/pictures";
+import { modelPartsForDraft } from "./model-parts";
 import { recordingElements } from "./multicam-media";
 import { requestLineUp } from "@/multicam/line-up-request";
 import { readSceneSignal } from "@/timeline/scene-cut-frames";
@@ -739,6 +740,14 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 		});
 		return own?.file.pictures ? { ...own, media: (await addTemplatePictures({ editor, file: own.file, stagedIds: staged })).media } : own;
 	});
+	// The part names of models whose parts the draft moves.
+	const partsOf = failures.some(Boolean) ? undefined : await modelPartsForDraft({
+		ops, elementsOf, scenes: editor.scenes.getScenes(), rootSceneId: rootBefore, mediaIdOf: (element) => media.get(element)?.id,
+		open: (id) => {
+			const file = editor.media.findAsset(id)?.file;
+			return file ? { name: file.name, size: file.size, read: (from, to) => readMediaBytes(file, from, to, importSession.signal) } : null;
+		},
+	});
 	/** The scene the draft edits, once nothing is being dragged; "stopped" when the draft can no longer apply (reported). */
 	const rootNow = async (): Promise<ReturnType<typeof draftRoot> | "stopped"> => {
 		const stop = async (error: string) => {
@@ -820,7 +829,7 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 		bannedOf: bannedMedia ? (id) => bannedMedia[id] : undefined,
 		followOf: (op) => follows.get(op), pointOf: (op) => points.get(op),
 		shotsOf: (op) => shots.get(op), coverOf: (op) => covers.get(op),
-		lineUpOf: (op) => lineUps.get(op), templateOf, hasSound,
+		lineUpOf: (op) => lineUps.get(op), templateOf, partsOf, hasSound,
 	});
 	// The open scene stays open unless the draft removed the compound being edited: then the root opens.
 	// A draft for another Mix than the open one leaves the editor where it is.

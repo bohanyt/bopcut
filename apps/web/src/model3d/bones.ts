@@ -20,16 +20,31 @@ const list = <T>(value: unknown): T[] => (Array.isArray(value) ? value : []);
 /** A node's name as three.js reads it: spaces become `_`; `.`, `:`, `/`, `[` and `]` are dropped. */
 const partName = (name: string) => name.replace(/\s/g, "_").replace(/[[\].:/]/g, "");
 
+/** Where a GLB's JSON is, from its first 20 bytes. */
+export function glbJsonRange(head: Uint8Array): { from: number; to: number } {
+	return { from: 20, to: 20 + new DataView(head.buffer, head.byteOffset, head.byteLength).getUint32(12, true) };
+}
+
+/**
+ * The names the parts of a glTF can have (see parts.ts), from its JSON, in the file's order: its nodes', and for one
+ * without a name that of what it shows.
+ */
+export function gltfNames(text: Uint8Array): string[] {
+	const json = JSON.parse(new TextDecoder().decode(text)) as Record<string, unknown>;
+	const named = (value: Named | undefined) => (typeof value?.name === "string" ? partName(value.name) : "");
+	const meshes = list<Named>(json.meshes), cameras = list<Named>(json.cameras);
+	const names = list<(Node & { camera?: unknown }) | null>(json.nodes).map((node) => named(node)
+		|| (typeof node?.mesh === "number" ? named(meshes[node.mesh]) : "") || (typeof node?.camera === "number" ? named(cameras[node.camera]) : ""));
+	return [...new Set(names.filter(Boolean))];
+}
+
 /**
  * The bones of a GLB or glTF that already passed checkModelFile. A skeleton no mesh hangs on (a rigging
  * tool's bones without their skin) moves nothing, so it counts as none.
  */
 export function modelBones(bytes: Uint8Array, format: Extract<ModelFormat, "glb" | "gltf">): ModelBones {
-	let text = bytes;
-	if (format === "glb") {
-		const length = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(12, true);
-		text = bytes.subarray(20, 20 + length);
-	}
+	const { from, to } = format === "glb" ? glbJsonRange(bytes) : { from: 0, to: bytes.length };
+	const text = bytes.subarray(from, to);
 	const json = JSON.parse(new TextDecoder().decode(text)) as Record<string, unknown>;
 	const nodes = list<Node>(json.nodes), skins = list<Skin>(json.skins);
 	const bones = new Set<number>();
