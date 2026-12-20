@@ -39,6 +39,8 @@ export const MAX_DRAFT_OPS = 10_000;
 export const MAX_DRAFT_WAIT_SECONDS = 50;
 /** The editor looks for a draft every 2 s. */
 const CHECK_MS = 500;
+/** How often a draft that waits for an open tab asks again whether that tab is still there. */
+const TAB_CHECK_MS = 2000;
 
 /** A workspace file as JSON, or null when it is missing or half written. A link out of the workspace fails. */
 async function readWorkspaceJson(workspace: string, name: string): Promise<Record<string, unknown> | null> {
@@ -127,6 +129,8 @@ async function draftStatus({ rev, projectId, waitMs, replaced }: { rev: string; 
 	const deadline = Date.now() + waitMs;
 	const extra = replaced ? { replacedDraft: replaced } : {};
 	let open: boolean | undefined;
+	let askAgainAt = Infinity;
+	let gone = false;
 	let hidden: HiddenEditorState | undefined;
 	let triedServer = false;
 	let missing = false;
@@ -147,6 +151,14 @@ async function draftStatus({ rev, projectId, waitMs, replaced }: { rev: string; 
 			if (open === undefined) {
 				const answer = await context.editorOpen(projectId);
 				if (answer !== null) open = answer;
+				if (open) askAgainAt = Date.now() + TAB_CHECK_MS;
+			} else if (open && Date.now() >= askAgainAt) {
+				// A tab counts as open for some seconds after it is closed: without asking again, the draft would wait
+				// for a tab that is gone. Gone twice in a row, as a tab that is only loaded again comes back by then.
+				const closed = await context.editorOpen(projectId) === false;
+				if (closed && gone) open = false;
+				gone = closed;
+				askAgainAt = Date.now() + TAB_CHECK_MS;
 			}
 			if (open === undefined) {
 				// Just after a restart, a tab that has the project open may not have connected again yet. Applied
