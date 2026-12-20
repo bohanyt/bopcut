@@ -548,6 +548,44 @@ describe("the check before export and the Done view (#1732)", () => {
 		}
 	});
 
+	test("a scene that is one still picture is saved as a PNG first, with a video one press away and a way back", async () => {
+		setup({ isExporting: false });
+		const editor = EditorCore.getInstance();
+		const main = fixture()[0].tracks.main;
+		const still = (id: string) => ({ ...video(id, 0, 5), type: "image" }) as never;
+		const cover = scene("cover", { overlay: [], main: { ...main, elements: [still("bg")] }, audio: [] }, { name: "Cover", isMain: false, canvasSize: { width: 1080, height: 1920 } } as never);
+		editor.scenes.setScenes({ scenes: [scene("main", { overlay: [], main: { ...main, elements: [video("a", 0, 4)] }, audio: [] }), cover], activeSceneId: "cover" });
+		// The playhead past the picture's end: the moment saved is one that shows it.
+		editor.playback.getCurrentTime = () => 900_000 as never;
+		const asked: unknown[] = [];
+		editor.renderer.createSnapshot = (async (options: unknown) => {
+			asked.push(options);
+			return { success: true, blob: new Blob(["png"], { type: "image/png" }), filename: "p-00.png" };
+		}) as never;
+		const saved: string[] = [];
+		const link = spyOn(dom.HTMLAnchorElement.prototype, "click").mockImplementation(function (this: { download: string }) { saved.push(this.download); } as never);
+		const success = spyOn(toast, "success").mockImplementation((() => "") as never);
+		try {
+			await withPanel(async () => {
+				const view = () => dom.document.querySelector("[data-export-picture]");
+				expect(view()?.textContent).toContain("a PNG of 1080 × 1920");
+				expect(dom.document.activeElement?.textContent).toBe("Save PNG");
+				await act(async () => { buttonNamed("Export as a video instead")!.click(); });
+				expect(view()).toBeNull();
+				expect(dom.document.activeElement).toBe(buttonNamed("Export") as never);
+				await act(async () => { buttonNamed("Save as a picture")!.click(); });
+				await act(async () => { buttonNamed("Save PNG")!.click(); });
+				expect(asked).toEqual([{ time: 0 }]);
+				expect(saved).toEqual(["p - Cover 1080p.png"]);
+				expect(success).toHaveBeenCalledWith("Picture downloaded: p - Cover 1080p.png");
+				expect(panelOpen()).toBe(false);
+			});
+		} finally {
+			link.mockRestore();
+			success.mockRestore();
+		}
+	});
+
 	test("Make another clip starts an empty scene with the exported one's frame; one Undo takes it away", async () => {
 		setup({ isExporting: false });
 		const editor = EditorCore.getInstance();

@@ -75,7 +75,8 @@ export class RendererManager {
 		return { success: true };
 	}
 
-	async copySnapshot(): Promise<{ success: boolean; error?: string }> {
+	/** Copies the frame at `time` (default: the playhead) as a PNG. */
+	async copySnapshot({ time }: { time?: import("@/wasm").MediaTime } = {}): Promise<{ success: boolean; error?: string }> {
 		if (typeof ClipboardItem === "undefined" || !navigator.clipboard?.write) {
 			return {
 				success: false,
@@ -83,7 +84,7 @@ export class RendererManager {
 			};
 		}
 
-		const snapshot = await this.createSnapshot();
+		const snapshot = await this.createSnapshot({ time });
 		if (!snapshot.success) {
 			return snapshot;
 		}
