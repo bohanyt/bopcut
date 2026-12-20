@@ -19,6 +19,7 @@ import { useI18n } from "@/i18n/provider";
 import type { StaticMessageKey } from "@/i18n/translate";
 import {
 	CHARACTER_EFFECTS,
+	characterOf,
 	addAudioFx,
 	audioFxOn,
 	audioFxOnPatch,
@@ -53,21 +54,17 @@ const CHARACTER_NAMES: Record<CharacterEffect, StaticMessageKey> = {
 	muffled: "params.audioEffectMuffled",
 	echo: "params.audioEffectEcho",
 	radio: "params.audioEffectRadio",
+	robot: "params.audioEffectRobot",
 };
 
-function characterOf(params: Record<string, unknown>): CharacterEffect {
-	const type = params.audioEffect;
-	return type === "muffled" || type === "radio" ? type : "echo";
-}
-
-/** The effect's name as the chain shows it: the muffled/echo/radio one by the kind it is. */
+/** The effect's name as the chain shows it: the muffled/echo/radio/robot one by the kind it is. */
 export function audioFxNameKey(fx: AudioFx, params: Record<string, unknown>): StaticMessageKey {
 	if (isDynamicsFx(fx)) return dynamicsNameKey(fx);
 	if (fx === "eq") return "properties.equalizer";
 	if (fx === "comp") return "properties.compressor";
 	if (fx === "sat") return "properties.saturation";
 	if (fx === "rev") return "properties.reverb";
-	return CHARACTER_NAMES[characterOf(params)];
+	return CHARACTER_NAMES[characterOf(params) ?? "echo"];
 }
 
 function findElement(tracks: SceneTracks | null, id: string): TimelineElement | null {
@@ -350,7 +347,7 @@ function AddEffectMenu({ chain, onAdd, primary, compact }: {
 	);
 }
 
-/** Muffled, echo or radio: which one and how much, with a switch to hear the clip without it. */
+/** Muffled, echo, radio or robot: which one and how much, with a switch to hear the clip without it. */
 function CharacterEffectSection({ element, trackId, params, name, controls, open, apply }: {
 	element: TimelineElement;
 	trackId: string;
@@ -389,7 +386,7 @@ function CharacterEffectSection({ element, trackId, params, name, controls, open
 			<SectionContent>
 				<SectionFields className={cn(!on && "opacity-60")}>
 					{kinds && (
-						<PropertyParamField param={kinds} value={characterOf(params)} onPreview={(value) => preview({ audioEffect: value })} onCommit={commit} />
+						<PropertyParamField param={kinds} value={characterOf(params) ?? "echo"} onPreview={(value) => preview({ audioEffect: value })} onCommit={commit} />
 					)}
 					{amount && (
 						<PropertyParamField

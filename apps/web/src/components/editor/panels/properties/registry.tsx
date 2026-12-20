@@ -330,7 +330,7 @@ function hasOwnSound(element: TimelineElement): element is AudioElement | VideoE
 	return element.type === "audio" || (element.type === "video" && isSourceAudioEnabled({ element }));
 }
 
-/** The chain of effects on a clip's sound: equalizer, compressor, muffled/echo/radio, in their order. */
+/** The chain of effects on a clip's sound: equalizer, compressor, muffled/echo/radio/robot, in their order. */
 function buildAudioEffectsTab({ element }: { element: AudioElement | VideoElement }): PropertiesTabDef {
 	return {
 		id: "audioEffects",

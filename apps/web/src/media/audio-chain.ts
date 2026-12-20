@@ -13,13 +13,13 @@ import { DEFAULT_REVERB, REV_PARAM_KEYS, readReverb, reverbIsActive, writeReverb
 import { DEFAULT_SATURATION, SAT_PARAM_KEYS, readSaturation, saturationIsActive, writeSaturation } from "./audio-saturation";
 
 /**
- * Noise gate, equalizer, compressor, saturation, de-esser, the muffled/echo/radio effect (one per clip),
+ * Noise gate, equalizer, compressor, saturation, de-esser, the muffled/echo/radio/robot effect (one per clip),
  * reverb and limiter, in the order a new one takes its place.
  */
 export const AUDIO_FX = ["gate", "eq", "comp", "sat", "deess", "fx", "rev", "limit"] as const;
 export type AudioFx = (typeof AUDIO_FX)[number];
-export type CharacterEffect = "muffled" | "echo" | "radio";
-export const CHARACTER_EFFECTS: readonly CharacterEffect[] = ["muffled", "echo", "radio"];
+export const CHARACTER_EFFECTS = ["muffled", "echo", "radio", "robot"] as const;
+export type CharacterEffect = (typeof CHARACTER_EFFECTS)[number];
 
 /**
  * The order a new effect takes its place in: clean-up, tone, dynamics, character and space, and the
@@ -65,9 +65,9 @@ function isAudioFx(value: string): value is AudioFx {
 	return (AUDIO_FX as readonly string[]).includes(value);
 }
 
-function characterOf(params: Record<string, unknown>): CharacterEffect | null {
-	const type = params.audioEffect;
-	return type === "muffled" || type === "echo" || type === "radio" ? type : null;
+/** Which of them the clip has, also when it is switched off. */
+export function characterOf(params: Record<string, unknown>): CharacterEffect | null {
+	return CHARACTER_EFFECTS.find((character) => character === params.audioEffect) ?? null;
 }
 
 function anyStored(params: Record<string, unknown>, keys: ReadonlySet<string>): boolean {
@@ -171,7 +171,7 @@ export function audioFxOnPatch(fx: AudioFx, on: boolean): Record<string, ParamVa
 
 /**
  * The settings an effect starts with when it is added: the equalizer flat, the compressor, saturation,
- * gate, de-esser, reverb and limiter on with their defaults, the chosen muffled/echo/radio at half strength.
+ * gate, de-esser, reverb and limiter on with their defaults, the chosen muffled/echo/radio/robot at half strength.
  */
 export function audioFxAddPatch(fx: AudioFx, character: CharacterEffect = "echo"): Record<string, ParamValue> {
 	if (isDynamicsFx(fx)) return writeDynamics(fx, { ...defaultDynamics(fx), on: true });
