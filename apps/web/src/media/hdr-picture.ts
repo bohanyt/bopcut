@@ -85,6 +85,8 @@ class HdrPainter {
 	private texture(filter: number): WebGLTexture {
 		const gl = this.gl!;
 		const texture = gl.createTexture();
+		// Never where the gains are read: the ramp is drawn into one of these, which must not be read meanwhile.
+		gl.activeTexture(gl.TEXTURE0);
 		gl.bindTexture(gl.TEXTURE_2D, texture);
 		for (const name of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, name, filter);
 		for (const name of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, name, gl.CLAMP_TO_EDGE);
@@ -138,7 +140,6 @@ class HdrPainter {
 		}
 		let gains: WebGLTexture | null = null;
 		if (table) {
-			gl.activeTexture(gl.TEXTURE1);
 			gains = this.texture(gl.LINEAR);
 			gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, GAIN_STEPS, 1, 0, gl.RED, gl.FLOAT, table);
 		}
