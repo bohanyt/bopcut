@@ -156,6 +156,14 @@ A preset is a setting of the clip (the params `animation.in`, `animation.inDurat
 - A locked clip is refused (`locked:`); with `basedOn`, a clip the user changed since the snapshot is left alone.
 - The result has `at`, `duration`, `sourceTime` (the moment of the file frozen), `element` (the still) and `after`.
 
+## Cover pictures
+
+`{op:"cover", at, lines?, frame?, name?, subject?}` makes a cover (a thumbnail) as a new scene, like **Make a cover** in the preview's right-click menu: the clean frame of the video or picture that shows at `at` (root timeline seconds, without the captions and text over it), its subject cut out large with an outline over a blurred and darker picture, and one or two `lines` of big text. `frame` is `"same"` (the timeline's own, default) or `"16:9"` (1920×1080). `name` is the scene's (default `Cover`, numbered when taken). It works on the timeline as it was before the draft.
+- The subject needs the server's cutout command (see *Subject cutout*); without it, when nobody is found in the frame, or with `subject:false`, the cover keeps the whole frame and `noSubject` says why. Cutting out can take longer than a usual draft: wait for the rev with `get_draft_result` (or in `draft-result.json`).
+- The result has `sceneId`, `name`, `canvas`, `sourceTime` and `clips:{picture, subject, lines:[…]}`, the ids of its ordinary clips. Change them with `set` in a draft with that `sceneId`.
+- **Check and save it:** look at it with `get_frames` (`times:[0]`, that `sceneId`), also at `width:160`, the size it is seen at. Then save it with `format:"png"` (CLI `frames --scene-id ID --times 0 --png`): the path in the answer is the cover at full size.
+- Pick a frame with a clear face and expression and nothing moving fast; keep the lines to two to four words each.
+
 ## Splitting into shots
 
 `{op:"split-shots", match:<a video clip>, sensitivity?, shortest?, skip?}` splits a root-timeline video clip where its picture changes to another shot, one clip per shot, like **Split into shots…** in a video clip's menu. Before the draft runs, the editor reads the clip's frames (small and grey, after its trims and speed), or the server does with ffmpeg when it applies the draft itself; the op then splits at what was found.

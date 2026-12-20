@@ -38,6 +38,23 @@ export function loadClipTool(tool: ClipTool, fetchImpl: typeof fetch = fetch): P
 	return asking;
 }
 
+/** Runs a tool on the server and gives its answer; `failed` is the message when the server gives none. */
+export async function askClipTool<Answer>({ tool, body, signal, failed, fetchImpl = fetch }: {
+	tool: ClipToolRoute; body: Record<string, unknown>; signal?: AbortSignal; failed: string; fetchImpl?: typeof fetch;
+}): Promise<Answer> {
+	const response = await fetchImpl(`/api/agent/${tool}`, { method: "POST", headers: { "Content-Type": "application/json" }, signal, body: JSON.stringify(body) });
+	const answer = (await response.json().catch(() => ({ error: failed }))) as Answer & { error?: string };
+	if (!response.ok || answer.error !== undefined) throw new Error(answer.error ?? failed);
+	return answer;
+}
+
+/** Reads a file a tool made. */
+export async function readToolFile({ path, signal, failed, fetchImpl = fetch }: { path: string; signal?: AbortSignal; failed: string; fetchImpl?: typeof fetch }): Promise<Blob> {
+	const download = await fetchImpl(`/api/agent/file?p=${encodeURIComponent(path)}`, { signal });
+	if (!download.ok) throw new Error(failed);
+	return download.blob();
+}
+
 /** The clips a tool is running on (element ids). */
 export const useClipToolRuns = create<{ running: readonly string[] }>(() => ({ running: [] }));
 const markRunning = (elementId: string, on: boolean) => useClipToolRuns.setState(({ running }) => ({
@@ -120,19 +137,12 @@ export async function runClipTool<Answer extends { duration?: number }>({ editor
 	});
 	markRunning(clip.elementId, true);
 	try {
-		const response = await fetchImpl(`/api/agent/${tool}`, {
-			method: "POST", headers: { "Content-Type": "application/json" }, signal,
-			body: JSON.stringify({ ...options, projectId, mediaId, ...sent }),
-		});
-		const answer = (await response.json().catch(() => ({ error: say.failedServer }))) as Answer & { error?: string };
-		if (!response.ok || answer.error !== undefined) throw new Error(answer.error ?? say.failedServer);
+		const answer = await askClipTool<Answer>({ tool, body: { ...options, projectId, mediaId, ...sent }, signal, failed: say.failedServer, fetchImpl });
 		// Into Media, as files the person could have dropped there.
 		const session = { projectId, signal: sessionSignal };
 		const parts: ImportedPart[] = [];
 		for (const file of files(answer, element.name)) {
-			const download = await fetchImpl(`/api/agent/file?p=${encodeURIComponent(file.path)}`, { signal });
-			if (!download.ok) throw new Error(say.failedServer);
-			const blob = await download.blob();
+			const blob = await readToolFile({ path: file.path, signal, failed: say.failedServer, fetchImpl });
 			const asset = await editor.media.importFile({ session, file: new File([blob], file.fileName, { type: file.type }), name: file.name });
 			signal.throwIfAborted();
 			if (!asset) throw new Error(say.failedImport);
