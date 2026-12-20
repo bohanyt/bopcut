@@ -112,6 +112,16 @@ export const textStyleParams: ParamDefinition[] = [
 		default: "#ffff00",
 	},
 	{
+		key: "caption.highlightScale",
+		labelKey: "text.emphasisScale",
+		type: "number",
+		default: 1,
+		min: 1,
+		max: 3,
+		step: 0.01,
+		slider: { max: 2, detent: 1 },
+	},
+	{
 		key: "caption.activeColor",
 		labelKey: "text.activeColor",
 		type: "color",
@@ -201,6 +211,10 @@ export function textNumber(
 	});
 	return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
+
+/** How many times the text's size a caption's emphasized words are. */
+export const emphasisScale = (element: TextElement, localTime: number): number =>
+	Math.min(3, Math.max(1, textNumber(element, "caption.highlightScale", 1, localTime)));
 
 export function strokeWidthInPixels(
 	em: number,

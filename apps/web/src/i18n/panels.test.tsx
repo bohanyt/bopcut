@@ -12,8 +12,8 @@ import { createTranslator } from "./translate";
 afterEach(() => EditorCore.reset());
 
 test.each([
-	["en", "Processing your files (46%)", "Highlight active word"],
-	["id", "Memproses file (46%)", "Sorot kata aktif"],
+	["en", "Processing your files (46%)", "Make the spoken word stand out"],
+	["id", "Memproses file (46%)", "Tonjolkan kata yang sedang diucapkan"],
 ] as const)("renders editor panel copy in %s", (locale, progress, property) => {
 	const param = textStyleParams.find(({ key }) => key === "caption.activeEnabled");
 	if (!param) throw new Error("Missing caption property");

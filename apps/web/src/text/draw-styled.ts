@@ -1,5 +1,5 @@
 import type { MeasuredTextElement } from "./measure-element";
-import { drawMeasuredTextLayout, drawTextBoxes, type TextBox } from "./primitives";
+import { drawMeasuredTextLayout, drawTextBoxes, lineBoxOf, type TextBox } from "./primitives";
 import {
 	drawTextDecoration,
 	setCanvasLetterSpacing,
@@ -68,6 +68,10 @@ interface DrawnRun {
 	x: number;
 	y: number;
 	width: number;
+	/** The caption line it is on. */
+	row?: number;
+	/** A caption word bigger than the rest: how many times the text's size, about the word's middle. */
+	scale?: number;
 	rtl?: boolean;
 	/** A letter or word drawn on its own (the letters, words and scramble presets), from its left edge `x`. */
 	unit?: RunUnit;
@@ -107,7 +111,7 @@ function drawnRuns(
 	const typing = (layout.typed ?? 1) < 1;
 	const split = !typing && !!layout.letters;
 	// While typing or split, each line is drawn from its own edge, so its letters stay where they are.
-	const runs = layout.wordRuns ?? lineRuns(layout, typing || split);
+	const runs: DrawnRun[] = layout.wordRuns ?? lineRuns(layout, typing || split);
 	if (typing) {
 		const typed = typedRuns(runs, layout.typed, layout.wordCut);
 		return { runs: typed, typing, split, ...(layout.caret && { caret: caretPlace(runs, typed, layout.wordCut) }) };
@@ -129,7 +133,8 @@ function caretPlace(runs: DrawnRun[], typed: (DrawnRun & { rtl: boolean })[], cu
 	const first = runs.find((run) => run.text.trim() && !(run.index >= 0 && cut?.[run.index]));
 	if (!first) return null;
 	const rtl = RTL.test(STRONG.exec(first.text)?.[0] ?? "");
-	return { x: rtl ? first.x + first.width : first.x, y: first.y, rtl };
+	const { left, right } = grown(first, { left: first.x, right: first.x + first.width });
+	return { x: rtl ? right : left, y: first.y, rtl };
 }
 
 /**
@@ -246,6 +251,8 @@ function splitRuns(
 			x: piece.x,
 			y: piece.run.y,
 			width: piece.width,
+			row: piece.run.row,
+			...(piece.run.scale && { scale: piece.run.scale }),
 			...(piece.whole && piece.run.rtl && { rtl: true }),
 			unit: {
 				shown: scramble && !letters.leaving ? 1 : shown,
@@ -332,7 +339,14 @@ export function textLetters(ctx: TextCanvasContext, layout: MeasuredTextElement)
 
 type Span = { left: number; right: number };
 
-/** Where a drawn run's letters are. A run cut by the typewriter is measured (ctx holds the layout's font). */
+/** Where a run's letters (`span`, at the text's own size) are at the run's size. */
+function grown(run: DrawnRun, span: Span): Span {
+	if (!run.scale) return span;
+	const middle = run.unit?.pivot ?? run.x + run.width / 2;
+	return { left: middle + (span.left - middle) * run.scale, right: middle + (span.right - middle) * run.scale };
+}
+
+/** Where a drawn run's letters are, at the text's own size. A run cut by the typewriter is measured (ctx holds the layout's font). */
 function runSpan(ctx: TextCanvasContext, layout: MeasuredTextElement, run: DrawnRun, typing: boolean): Span {
 	// A letter or word on its own: where its own letters are (a scrambled one's real letters, not the random ones).
 	if (run.unit) return { left: run.x, right: run.x + run.width };
@@ -363,8 +377,7 @@ function textBoxes(ctx: TextCanvasContext, layout: MeasuredTextElement): TextBox
 	const { runs, typing } = drawnRuns(ctx, layout);
 	const padX = background.paddingX * layout.fontSizeRatio;
 	const padY = background.paddingY * layout.fontSizeRatio;
-	const half = layout.lineHeightPx / 2;
-	const box = (span: Span, y: number, alpha = 1, scale = 1, center = (span.left + span.right) / 2): TextBox => ({
+	const box = (span: Span, y: number, alpha = 1, scale = 1, center = (span.left + span.right) / 2, half = layout.lineHeightPx / 2): TextBox => ({
 		left: center + (span.left - padX - center) * scale + background.offsetX,
 		top: y + (-half - padY) * scale + background.offsetY,
 		width: (span.right - span.left + padX * 2) * scale,
@@ -372,7 +385,7 @@ function textBoxes(ctx: TextCanvasContext, layout: MeasuredTextElement): TextBox
 		alpha,
 	});
 	const boxes: TextBox[] = [];
-	const rows = new Map<number, { y: number; full: Span | null; coming: { span: Span; eased: number; pop: number }[] }>();
+	const rows = new Map<number, { y: number; half: number; full: Span | null; coming: { span: Span; eased: number; pop: number }[] }>();
 	for (const run of runs) {
 		if (!run.text.trim()) continue;
 		const wordShown = run.index >= 0 ? (layout.wordReveal?.[run.index] ?? 1) : 1;
@@ -387,7 +400,7 @@ function textBoxes(ctx: TextCanvasContext, layout: MeasuredTextElement): TextBox
 				// One box per word, coming in with its first letter.
 				if (!run.unit.word) continue;
 				const active = layout.style.activeEnabled && run.index >= 0 && run.index === layout.activeWord;
-				const scale = (active ? layout.style.activeScale : 1) * pop;
+				const scale = (run.scale ?? 1) * (active ? layout.style.activeScale : 1) * pop;
 				boxes.push(box(run.unit.word, run.y, eased, scale));
 				continue;
 			}
@@ -396,18 +409,19 @@ function textBoxes(ctx: TextCanvasContext, layout: MeasuredTextElement): TextBox
 				continue;
 			}
 			const active = layout.style.activeEnabled && run.index === layout.activeWord;
-			const scale = (active ? layout.style.activeScale : 1) * pop;
+			const scale = (run.scale ?? 1) * (active ? layout.style.activeScale : 1) * pop;
 			// Scaled about the word's middle, like its letters.
 			boxes.push(box(span, run.y, eased, scale, run.x + run.width / 2));
 			continue;
 		}
 		const key = Math.round(run.y * 1000);
-		const row = rows.get(key) ?? { y: run.y, full: null, coming: [] };
+		const row = rows.get(key) ?? { y: run.y, half: (layout.lineBoxes?.[run.row ?? -1]?.height ?? layout.lineHeightPx) / 2, full: null, coming: [] };
 		rows.set(key, row);
-		if (shown < 1) row.coming.push({ span, eased, pop });
-		else row.full = row.full ? { left: Math.min(row.full.left, span.left), right: Math.max(row.full.right, span.right) } : span;
+		const wide = grown(run, span);
+		if (shown < 1) row.coming.push({ span: wide, eased, pop });
+		else row.full = row.full ? { left: Math.min(row.full.left, wide.left), right: Math.max(row.full.right, wide.right) } : wide;
 	}
-	for (const { y, full, coming } of rows.values()) {
+	for (const { y, half, full, coming } of rows.values()) {
 		if (full) {
 			// The box reaches out towards each appearing word as it comes in.
 			let { left, right } = full;
@@ -415,7 +429,7 @@ function textBoxes(ctx: TextCanvasContext, layout: MeasuredTextElement): TextBox
 				if (span.left < full.left) left = Math.min(left, full.left + (span.left - full.left) * eased);
 				if (span.right > full.right) right = Math.max(right, full.right + (span.right - full.right) * eased);
 			}
-			boxes.push(box({ left, right }, y));
+			boxes.push(box({ left, right }, y, 1, 1, undefined, half));
 			continue;
 		}
 		// The line's first words: the box fades and pops in with them.
@@ -429,7 +443,7 @@ function textBoxes(ctx: TextCanvasContext, layout: MeasuredTextElement): TextBox
 			right = Math.max(right, middle + reach);
 			alpha = Math.max(alpha, word.eased);
 		}
-		if (coming.length > 0) boxes.push(box({ left, right }, y, alpha));
+		if (coming.length > 0) boxes.push(box({ left, right }, y, alpha, 1, undefined, half));
 	}
 	return boxes;
 }
@@ -502,7 +516,7 @@ function drawGlyphs(
 			// A popping letter is seen before it is full size.
 			if (unitShown < 1 && !ink) ctx.globalAlpha *= motion === "pop" ? easeOutCubic(Math.min(1, unitShown / 0.4)) : unitEased;
 			if (fromRight) ctx.textAlign = "right";
-			let scale = active ? layout.style.activeScale : 1;
+			let scale = (run.scale ?? 1) * (active ? layout.style.activeScale : 1);
 			if (shown < 1) {
 				const eased = 1 - (1 - shown) ** 3;
 				ctx.globalAlpha *= eased;
@@ -522,7 +536,7 @@ function drawGlyphs(
 					ctx.scale(grow, grow);
 					ctx.translate(-run.width / 2, 0);
 				} else {
-					const radius = UNIT_BLUR * layout.scaledFontSize * (1 - unitEased) * blurScale;
+					const radius = UNIT_BLUR * layout.scaledFontSize * (1 - unitEased) * blurScale * (run.scale ?? 1);
 					if (radius > 0.05) ctx.filter = `blur(${radius}px)`;
 				}
 			}
@@ -589,7 +603,7 @@ function drawGlyphs(
 			ctx,
 			textDecoration: layout.textDecoration,
 			lineWidth: layout.lineMetrics[i].width,
-			lineY: i * layout.lineHeightPx - layout.block.visualCenterOffset,
+			lineY: lineBoxOf(layout, i).y,
 			metrics: layout.lineMetrics[i],
 			scaledFontSize: layout.scaledFontSize,
 			textAlign: layout.textAlign,
@@ -602,10 +616,9 @@ function decorateShownWords(ctx: TextCanvasContext, layout: MeasuredTextElement)
 	const rows = new Map<number, Span>();
 	for (const run of layout.wordRuns ?? []) {
 		if (layout.wordCut?.[run.index]) continue;
-		const line = Math.round((run.y + layout.block.visualCenterOffset) / layout.lineHeightPx);
-		const span = runSpan(ctx, layout, run, false);
-		const row = rows.get(line);
-		rows.set(line, row ? { left: Math.min(row.left, span.left), right: Math.max(row.right, span.right) } : span);
+		const span = grown(run, runSpan(ctx, layout, run, false));
+		const row = rows.get(run.row);
+		rows.set(run.row, row ? { left: Math.min(row.left, span.left), right: Math.max(row.right, span.right) } : span);
 	}
 	for (const [line, { left, right }] of rows) {
 		const metrics = layout.lineMetrics[line];
@@ -616,7 +629,7 @@ function decorateShownWords(ctx: TextCanvasContext, layout: MeasuredTextElement)
 			ctx,
 			textDecoration: layout.textDecoration,
 			lineWidth: right - left,
-			lineY: line * layout.lineHeightPx - layout.block.visualCenterOffset,
+			lineY: lineBoxOf(layout, line).y,
 			metrics,
 			scaledFontSize: layout.scaledFontSize,
 			textAlign: "left",

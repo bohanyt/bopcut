@@ -22,6 +22,8 @@ export interface AgentCaption {
 	highlight?: {
 		color: string;
 		emphasisColor?: string;
+		/** How many times the text's size the emphasized words are. */
+		emphasisScale?: number;
 		scale?: number;
 		enabled?: boolean;
 	};
@@ -64,6 +66,7 @@ function captionStyle(caption: Partial<AgentCaption>): ParamValues {
 				"caption.activeEnabled": highlight.enabled ?? true,
 				...(highlight.color !== undefined && { "caption.activeColor": highlight.color }),
 				...(emphasisColor !== undefined && { "caption.highlightColor": emphasisColor }),
+				...(highlight.emphasisScale !== undefined && { "caption.highlightScale": highlight.emphasisScale }),
 				"caption.activeScale": highlight.scale ?? 1,
 			}),
 		},
