@@ -11,7 +11,7 @@ const t = (seconds: number) => Math.round(seconds * TICKS_PER_SECOND);
 const look = { transform: { scaleX: 1, scaleY: 1, position: { x: 0, y: 0 }, rotate: 0 }, opacity: 1, trimEnd: 0 };
 const model = (start: number, end: number) => new SpaceModelNode({ ...look, mediaId: "robot", file: new File([], "robot.glb"), params: {}, timeOffset: t(start), duration: t(end - start), trimStart: 0 } as unknown as ConstructorParameters<typeof SpaceModelNode>[0]);
 /** A model on its own, as a clip of the timeline or of a compound. */
-const alone = (start: number, end: number, mediaId = "robot") => new Model3dNode({ ...look, mediaId, file: new File([], "robot.glb"), params: {}, timeOffset: t(start), duration: t(end - start), trimStart: 0 } as unknown as ConstructorParameters<typeof Model3dNode>[0]);
+const alone = (start: number, end: number, mediaId = "robot", params = {}) => new Model3dNode({ ...look, mediaId, file: new File([], "robot.glb"), params, timeOffset: t(start), duration: t(end - start), trimStart: 0 } as unknown as ConstructorParameters<typeof Model3dNode>[0]);
 const scene = (...models: SpaceModelNode[]) => models.reduce((node, each) => node.add(each), new Space3dNode());
 /** A 3D scene on the timeline from `start` to `end`, from `from` of its own time on. */
 const clip = (space: Space3dNode, start: number, end: number, from = 0) => new CompoundNode({ ...look, content: new RootNode({ duration: t(60) }).add(space) as RootNode, timeOffset: t(start), duration: t(end - start), trimStart: t(from) });
@@ -105,6 +105,20 @@ test("models on their own that follow each other are got ready one after the oth
 	const root = new RootNode({ duration: t(60) }).add(alone(0, 3)).add(alone(3, 6, "car")).add(alone(6, 9, "tree"));
 	await play(root, 0, 1);
 	expect(did()).toEqual(["read 3", "step 1 step 2 step 3", "draw", "read 6", "step 1 step 2 step 3", "draw"]);
+});
+
+test("a model whose look changed is got ready again, one that stayed as it was is not", async () => {
+	const { did, play } = fake(4);
+	const root = (params: object) => new RootNode({ duration: t(60) }).add(alone(4, 8, "robot", params));
+	await play(root({}), 0, 0.4);
+	expect(did()).toHaveLength(3);
+	await play(root({}), 0.5, 0.9);
+	expect(did()).toEqual([]);
+	await play(root({ modelShading: "toon" }), 1, 1.4);
+	expect(did()).toEqual(["read 4", "step 1 step 2 step 3", "draw"]);
+	// Two clips of one file that start together, each with its own look.
+	await play(new RootNode({ duration: t(60) }).add(alone(5, 8)).add(alone(5, 8, "robot", { modelShading: "toon" })), 2, 3);
+	expect(did().filter((step) => step.startsWith("read"))).toEqual(["read 5", "read 5"]);
 });
 
 test("a tree built anew in the meantime goes on where it was", async () => {

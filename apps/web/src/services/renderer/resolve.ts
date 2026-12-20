@@ -206,7 +206,8 @@ export function startingScenes(root: AnyBaseNode, time: number, until: number): 
 			return at > time && at <= until && at < Math.min(to, timeOffset + duration - shift) ? [at] : [];
 		};
 		if (node instanceof Model3dNode) {
-			for (const at of startOf(node)) found.push({ at, scene: node, local: at + shift, key: [at + shift, node.params.mediaId].join() });
+			// With other settings (its shading, its shadow) it has other shaders to wait for.
+			for (const at of startOf(node)) found.push({ at, scene: node, local: at + shift, key: JSON.stringify([at + shift, node.params.mediaId, node.params.params]) });
 		}
 		if (node instanceof Space3dNode) {
 			const starts = node.children.flatMap((child) => (child instanceof SpaceModelNode ? startOf(child) : []));

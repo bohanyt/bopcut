@@ -403,6 +403,7 @@ function PreviewCanvas({
 		return () => {
 			schedulerRef.current = null;
 			settle.reset();
+			for (const ahead of playbackAheadRef.current) ahead.stop();
 			scheduler.dispose();
 			document.removeEventListener("visibilitychange", onVisibility);
 			for (const remove of unsubscribe) remove();
