@@ -8,6 +8,7 @@ import { localizeErrorDetail } from "@/i18n/error-details";
 import { useI18n } from "@/i18n/provider";
 import type { SetupStatus } from "@/setup/setup-server";
 import { SetupChecklist } from "./setup-checklist";
+import { StorageCard } from "./storage-card";
 
 const BROWSER_NAMES: Record<CookieBrowser, string> = {
 	firefox: "Firefox", chrome: "Chrome", edge: "Edge", brave: "Brave", chromium: "Chromium",
@@ -71,6 +72,7 @@ export function AccountsTab({ active, onSkip }: { active: boolean; onSkip?: () =
 			{setup && <SetupChecklist status={setup} checking={checking} onRecheck={check} onSkip={onSkip} />}
 			<CookieBrowserCard status={status} onChange={(next) => { setStatus(next); check(); }} />
 			<SpeechCard status={status} onChange={(next) => { setStatus(next); check(); }} />
+			<StorageCard />
 		</main>
 	);
 }

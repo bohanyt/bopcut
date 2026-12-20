@@ -421,7 +421,7 @@ const PROJECT_ACTIONS = [
 	},
 ] as const;
 
-async function deleteProjects({ ids }: { ids: string[] }) {
+export async function deleteProjects({ ids }: { ids: string[] }) {
 	await (await loadEditor("projects.deleteFailed"))?.project.deleteProjects({ ids });
 }
 
