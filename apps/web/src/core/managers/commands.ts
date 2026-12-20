@@ -5,8 +5,9 @@ import type { EditorCore } from "@/core";
 import type { Command, CommandResult } from "@/commands";
 import type { EditorSelectionSnapshot } from "@/selection/editor-selection";
 import type { SelectedKeyframeRef } from "@/animation/types";
-import { applyRippleAdjustments, computeRippleAdjustments } from "@/ripple";
+import { applyRippleAdjustments, computeRippleAdjustments, type RippleScope, ripplesOn } from "@/ripple";
 import { followClipLinks } from "@/timeline/caption-link";
+import { leftBehind, rippleMain, type RippledMain } from "@/timeline/track-gaps";
 import type { SceneTracks, TScene } from "@/timeline/types";
 import { applyOps, diffScenes, invertOps } from "@/sync/ops";
 import { followProperties, scenesUpToDate } from "@/timeline/property-follow";
@@ -26,7 +27,7 @@ interface CommandHistoryEntry {
 	label: StaticMessageKey | null;
 	agent: boolean;
 	projectSession: number;
-	rippleEnabled: boolean;
+	ripple: RippleScope;
 	/** Scene the command ran in; undo and redo switch the editor to it first. */
 	sceneId: string | null;
 	/** Other scenes the scenes manager changed as a side effect (compound relocation). */
@@ -44,7 +45,9 @@ interface CommandHistoryEntry {
 }
 
 export class CommandManager {
-	public isRippleEnabled = false;
+	public rippleScope: RippleScope = "off";
+	/** What the running step closed on Main, for the note on clips that stayed (see `execute`). */
+	private closedOnMain: RippledMain[] = [];
 	/** Changes from other tabs taken in (live sync); see `own` on history entries. */
 	private external = 0;
 	/** Project settings changes from other tabs shown here (live sync). */
@@ -79,14 +82,27 @@ export class CommandManager {
 
 	get isAgent(): boolean { return this.agent; }
 
+	/** Whether ripple editing is on, on Main or on every track. */
+	get isRippleEnabled(): boolean { return this.rippleScope !== "off"; }
+	set isRippleEnabled(on: boolean) { this.rippleScope = on ? "all" : "off"; }
+
+	/** The scope of an edit made now: what an agent does closes no gap on Main by itself, as on the server (it has close-gaps). */
+	get rippleNow(): RippleScope { return this.agent && this.rippleScope === "main" ? "off" : this.rippleScope; }
+
+	/** Whether an edit of this track of the open scene closes the gap it leaves. */
+	ripplesOn(trackId: string): boolean {
+		const tracks = this.editor.scenes.getActiveSceneOrNull()?.tracks;
+		return tracks ? ripplesOn(this.rippleNow, tracks, trackId) : false;
+	}
+
 	/**
 	 * Runs an edit with ripple editing on, whatever the toggle says: for the tools that always ripple
 	 * (Premiere Pro's ripple trims and Ripple Delete). Redo replays the step with ripple too.
 	 */
-	withRipple<T>(action: () => T): T {
-		const previous = this.isRippleEnabled;
-		this.isRippleEnabled = true;
-		try { return action(); } finally { this.isRippleEnabled = previous; }
+	withRipple<T>(action: () => T, scope: RippleScope = "all"): T {
+		const previous = this.rippleScope;
+		this.rippleScope = scope;
+		try { return action(); } finally { this.rippleScope = previous; }
 	}
 
 	/**
@@ -108,17 +124,18 @@ export class CommandManager {
 	execute({ command }: { command: Command }): CommandResult | undefined {
 		const projectSession = this.editor.project.getSession();
 		const sceneId = command.historySceneId ?? this.getActiveSceneId();
-		const rippleEnabled = this.isRippleEnabled;
+		const ripple = this.rippleNow;
 		const before = this.editor.scenes.getActiveSceneOrNull();
-		const beforeTracks = rippleEnabled && command.ripples ? (before?.tracks ?? null) : null;
+		const beforeTracks = command.ripples ? (before?.tracks ?? null) : null;
+		this.closedOnMain = [];
 		const previousSelection = this.getSelectionSnapshot();
 		const scenesBefore = this.editor.scenes.getScenes();
 		this.editor.scenes.beginDerivedLog();
 		let result: CommandResult | undefined;
 		try {
-			result = this.run(command, () => command.execute({ rippleEnabled }));
+			result = this.run(command, () => command.execute({ ripple }));
 			if (result?.changed !== false) {
-				this.applyRipple({ beforeTracks });
+				this.applyRipple({ beforeTracks, scope: ripple });
 				this.followLinks({ before, command });
 			}
 		} catch (error) {
@@ -139,7 +156,7 @@ export class CommandManager {
 			label: this.stepName ?? command.label,
 			agent: this.agent,
 			projectSession,
-			rippleEnabled,
+			ripple,
 			sceneId,
 			derived,
 			previousSelection,
@@ -148,7 +165,16 @@ export class CommandManager {
 		});
 		this.redoStack = [];
 		this.notifyHistory();
+		this.noteLeftBehind();
 		return result;
+	}
+
+	/** Says how many clips on other tracks lay under a clip that moved back on Main, and did not move with it. */
+	private noteLeftBehind(): void {
+		const now = this.editor.scenes.getActiveSceneOrNull()?.tracks;
+		if (!now || this.closedOnMain.length === 0) return;
+		const stayed = new Set(this.closedOnMain.flatMap((closed) => leftBehind({ ...closed, now })));
+		if (stayed.size > 0) toast.info(getBrowserTranslator()("timeline.gapClosedStayed", { count: stayed.size }), { id: "close-gap" });
 	}
 
 	/**
@@ -164,7 +190,7 @@ export class CommandManager {
 			label: this.stepName ?? command.label,
 			agent: this.agent,
 			projectSession: this.editor.project.getSession(),
-			rippleEnabled: false,
+			ripple: "off",
 			sceneId: this.getActiveSceneId(),
 			derived: [],
 			previousSelection: this.getSelectionSnapshot(),
@@ -320,16 +346,16 @@ export class CommandManager {
 		this.redoStack.pop();
 
 		const before = this.editor.scenes.getActiveSceneOrNull();
-		const beforeTracks = entry.rippleEnabled && entry.command.ripples ? (before?.tracks ?? null) : null;
+		const beforeTracks = entry.command.ripples ? (before?.tracks ?? null) : null;
 		const previousSelection = this.getSelectionSnapshot();
-		const redo = () => this.run(entry.command, () => entry.command.redo({ rippleEnabled: entry.rippleEnabled }));
+		const redo = () => this.run(entry.command, () => entry.command.redo({ ripple: entry.ripple }));
 		const result = this.withOrigin(entry.agent, redo);
 		// Off the Redo list and not kept: the step is gone, which a draft's card hears.
 		if (result?.changed === false) {
 			this.notifyHistory();
 			return;
 		}
-		this.applyRipple({ beforeTracks });
+		this.applyRipple({ beforeTracks, scope: entry.ripple });
 		this.followLinks({ before, command: entry.command });
 		this.editor.scenes.applyDerivedChanges({ changes: entry.derived, side: "after" });
 		const selectionOverride = this.applySelectionOverride(result);
@@ -471,15 +497,24 @@ export class CommandManager {
 	/** Ripples the active scene after a change when the caller captured its pre-edit tracks. */
 	applyRipple({
 		beforeTracks,
+		scope,
 	}: {
 		beforeTracks: SceneTracks | null;
+		scope: RippleScope;
 	}): void {
-		if (!beforeTracks) {
+		if (!beforeTracks || scope === "off") {
 			return;
 		}
 
 		const afterTracks = this.editor.scenes.getActiveSceneOrNull()?.tracks;
 		if (!afterTracks) {
+			return;
+		}
+		if (scope === "main") {
+			const closed = rippleMain({ before: beforeTracks, after: afterTracks });
+			if (!closed) return;
+			this.closedOnMain.push(closed);
+			this.editor.timeline.updateTracks(closed.tracks);
 			return;
 		}
 		const adjustments = computeRippleAdjustments({

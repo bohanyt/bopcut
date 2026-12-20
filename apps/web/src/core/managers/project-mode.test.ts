@@ -4,7 +4,8 @@ import { storageService } from "@/services/storage/service";
 import { projectListStorage } from "@/services/storage/project-summaries";
 import { projectList } from "@/project/project-list";
 import { buildNewProject } from "@/project/create";
-import type { TProjectMetadata } from "@/project/types";
+import type { ProjectMode, TProjectMetadata } from "@/project/types";
+import { useTimelineStore } from "@/timeline/timeline-store";
 import { t } from "@/timeline/__tests__/compound-fixtures";
 
 const restore: Array<() => void> = [];
@@ -70,4 +71,24 @@ test("the list can be narrowed to one mode", async () => {
 		.getFilteredAndSorted({ searchQuery: "", sortOption: "name-asc", mode })
 		.map(({ id }) => id);
 	expect([list(), list("all"), list("editing"), list("creating")]).toEqual([["a", "b", "c"], ["a", "b", "c"], ["a"], ["b"]]);
+});
+
+test("a new Editing project closes the gaps on Main in the styles whose app does, unless ripple editing was already on (#1722)", async () => {
+	const editor = await editorWith([]);
+	spy(storageService, "saveProject", async () => undefined);
+	const page = Object.getOwnPropertyDescriptor(globalThis, "document");
+	restore.push(() => {
+		if (page) Object.defineProperty(globalThis, "document", page);
+		else Reflect.deleteProperty(globalThis, "document");
+		useTimelineStore.setState({ rippleEditingEnabled: false });
+	});
+	const made = async (mode: ProjectMode | undefined, editorStyle?: string) => {
+		Object.defineProperty(globalThis, "document", { configurable: true, writable: true, value: { documentElement: { lang: "en", dataset: { editorStyle } } } });
+		await editor.project.createNewProject({ name: "New", mode });
+		return editor.project.getActive().settings.ripplesMain;
+	};
+	expect([await made("editing"), await made("editing", "capcut"), await made("editing", "filmora")]).toEqual([true, true, true]);
+	expect([await made("editing", "premiere"), await made("editing", "after-effects"), await made("creating"), await made(undefined)]).toEqual([undefined, undefined, undefined, undefined]);
+	useTimelineStore.setState({ rippleEditingEnabled: true });
+	expect(await made("editing")).toBeUndefined();
 });

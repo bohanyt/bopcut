@@ -23,6 +23,7 @@ import { TimelineDragSource } from "@/timeline/drag-source";
 import { findTrackInSceneTracks } from "@/timeline/track-element-update";
 import { applyElementRetime, applyElementUpdates, type ElementUpdate } from "@/timeline/update-pipeline";
 import { applyRippleAdjustments, computeRippleAdjustments } from "@/ripple";
+import { rippleMain } from "@/timeline/track-gaps";
 import { type AttachFailure, attachFailure, attachMoment, reattached } from "@/attach/links";
 import { withNewController } from "@/attach/targets";
 import { followClipLinks } from "@/timeline/caption-link";
@@ -230,7 +231,7 @@ export class TimelineManager {
 			trackId,
 			elementId,
 			retime,
-			rippleEnabled: pushHistory && this.editor.command.isRippleEnabled,
+			rippleEnabled: pushHistory && this.editor.command.ripplesOn(trackId),
 			boundaryIdPrefix: generateUUID(),
 			fps: this.editor.project.getActiveOrNull()?.settings.fps,
 		});
@@ -295,7 +296,7 @@ export class TimelineManager {
 		updates.forEach(({ trackId, elementId, retime }, index) => {
 			const next = applyElementRetime({
 				tracks: current, trackId, elementId, retime,
-				rippleEnabled: this.editor.command.isRippleEnabled,
+				rippleEnabled: this.editor.command.ripplesOn(trackId),
 				boundaryIdPrefix: `${boundaryIdPrefix}:${index}`,
 				fps: this.editor.project.getActiveOrNull()?.settings.fps,
 			});
@@ -317,7 +318,7 @@ export class TimelineManager {
 			trackId,
 			elementId,
 			retime,
-			rippleEnabled: this.editor.command.isRippleEnabled,
+			rippleEnabled: this.editor.command.ripplesOn(trackId),
 			boundaryIdPrefix: `${elementId}:retime-preview`,
 			fps: this.editor.project.getActiveOrNull()?.settings.fps,
 		});
@@ -1278,12 +1279,13 @@ export class TimelineManager {
 			updates,
 			boundaryIdPrefix: "resize-preview",
 		});
-		const preview = this.editor.command.isRippleEnabled
+		const scope = this.editor.command.rippleNow;
+		const preview = scope === "all"
 			? applyRippleAdjustments({
 				tracks: afterTracks,
 				adjustments: computeRippleAdjustments({ beforeTracks, afterTracks }),
 			})
-			: afterTracks;
+			: (scope === "main" && rippleMain({ before: beforeTracks, after: afterTracks })?.tracks) || afterTracks;
 		this.previewTrackChanges(beforeTracks, preview);
 	}
 

@@ -7,7 +7,7 @@ import { buildDefaultScene, getProjectDurationFromScenes } from "@/timeline/scen
 import { generateUUID } from "@/utils/id";
 import { getBrowserTranslator } from "@/i18n/browser";
 
-export function buildNewProject({ name, mode, id, autoNamed }: { name: string; mode?: ProjectMode; id?: string; autoNamed?: boolean }): TProject {
+export function buildNewProject({ name, mode, id, autoNamed, ripplesMain }: { name: string; mode?: ProjectMode; id?: string; autoNamed?: boolean; ripplesMain?: boolean }): TProject {
 	const mainScene = buildDefaultScene({ name: getBrowserTranslator()("timeline.mainSceneName"), isMain: true });
 	return {
 		metadata: {
@@ -27,6 +27,7 @@ export function buildNewProject({ name, mode, id, autoNamed }: { name: string; m
 			canvasSizeMode: "preset",
 			lastCustomCanvasSize: null,
 			originalCanvasSize: null,
+			...(ripplesMain && { ripplesMain }),
 			background: { type: "color", color: DEFAULT_BACKGROUND_COLOR },
 		},
 		version: CURRENT_PROJECT_VERSION,

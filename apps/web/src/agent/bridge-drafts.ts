@@ -827,7 +827,7 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	for (const loaded of media.values()) if (loaded.words) loadedWords.set(loaded.id, loaded.words);
 	// Read the scenes after loading: the human may have edited meanwhile.
 	const before = editor.scenes.getScenes();
-	const openScene = editor.scenes.getActiveScene(), ripple = editor.command.isRippleEnabled;
+	const openScene = editor.scenes.getActiveScene(), ripple = editor.command.rippleScope === "all";
 	const outcome = computeAgentDraft({
 		scenes: before, rootSceneId: root.id, ops, mediaFor: (e) => media.get(e), atomic: draft.atomic === true, onConflict: draft.onConflict,
 		sizeOf: (mediaId) => {

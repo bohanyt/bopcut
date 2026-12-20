@@ -2506,6 +2506,7 @@ export const id = {
 	"timeline.revealMedia": "Tampilkan media",
 	"timeline.rightResizeHandle": "Pegangan pengubah ukuran kanan",
 	"timeline.ripple": "Ripple editing",
+	"timeline.rippleMain": "Rapatkan celah di trek Utama otomatis",
 	"timeline.ruler": "Penggaris timeline",
 	"timeline.askAgentCheck": "Minta agen cek",
 	"timeline.markInHere": "Tandai awal di sini",

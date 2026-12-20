@@ -62,7 +62,8 @@ export async function freezeFrameAtPlayhead(editor: EditorCore, { seconds = DEFA
 		const duration = Math.max(frame, Math.round((seconds * TICKS_PER_SECOND) / frame) * frame) as MediaTime;
 		const result = freezeFrameTracks({
 			tracks, trackId: ref.trackId, elementId: ref.elementId, at, duration, mediaId: still.id, newId: generateUUID,
-			ripple: editor.command.isRippleEnabled,
+			// Ripple here moves the other tracks too, which ripple on Main leaves alone.
+			ripple: editor.command.rippleScope === "all",
 		});
 		if (!result) return "noClip";
 		editor.command.execute({

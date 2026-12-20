@@ -17,6 +17,7 @@ import { sliderToZoom, zoomToSlider } from "@/timeline/zoom-utils";
 import { type TActionWithOptionalArgs, invokeAction } from "@/actions";
 import { IconTooltip, ShortcutHint } from "@/components/ui/icon-tooltip";
 import { cn } from "@/utils/ui";
+import { useRippleMode } from "@/timeline/ripple-mode";
 import { useTimelineStore } from "@/timeline/timeline-store";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
@@ -330,9 +331,8 @@ export function ToolbarRightSection({
 }) {
 	const { t } = useI18n();
 	const snappingEnabled = useTimelineStore((s) => s.snappingEnabled);
-	const rippleEditingEnabled = useTimelineStore((s) => s.rippleEditingEnabled);
 	const toggleSnapping = useTimelineStore((s) => s.toggleSnapping);
-	const toggleRippleEditing = useTimelineStore((s) => s.toggleRippleEditing);
+	const ripple = useRippleMode();
 
 	return (
 		<div className="flex items-center gap-1">
@@ -348,11 +348,11 @@ export function ToolbarRightSection({
 
 				<ToolbarButton
 					icon={<OcRippleIcon size={24} className="scale-110" />}
-					isActive={rippleEditingEnabled}
-					pressed={rippleEditingEnabled}
-					tooltip={t("timeline.ripple")}
+					isActive={ripple.scope !== "off"}
+					pressed={ripple.scope !== "off"}
+					tooltip={t(ripple.onMain ? "timeline.rippleMain" : "timeline.ripple")}
 					action="toggle-ripple-editing"
-					onClick={() => toggleRippleEditing()}
+					onClick={ripple.toggle}
 				/>
 			</TooltipProvider>
 

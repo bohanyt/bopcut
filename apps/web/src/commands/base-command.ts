@@ -1,6 +1,7 @@
 import type { EditorSelectionPatch } from "@/selection/editor-selection";
 import type { ElementRef } from "@/timeline/types";
 import type { StaticMessageKey } from "@/i18n/translate";
+import type { RippleScope } from "@/ripple/scope";
 
 export interface CommandResult {
 	selection?: EditorSelectionPatch;
@@ -9,7 +10,7 @@ export interface CommandResult {
 }
 
 export interface CommandContext {
-	rippleEnabled: boolean;
+	ripple: RippleScope;
 }
 
 export function createElementSelectionResult(

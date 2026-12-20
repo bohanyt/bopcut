@@ -9,7 +9,7 @@ import { EditorCore } from "@/core";
 import { useEditor } from "@/editor/use-editor";
 import { useKeybindingsListener } from "@/actions/use-keybindings";
 import { useKeybindingsStore } from "@/actions/keybindings-store";
-import { useTimelineStore } from "@/timeline/timeline-store";
+import { useRippleMode } from "@/timeline/ripple-mode";
 import { useEditorActions } from "@/actions/use-editor-actions";
 import { rendererDevice } from "@/services/renderer/renderer-device";
 import { useProjectSync } from "@/sync/use-project-sync";
@@ -175,13 +175,11 @@ function EditorRuntimeBindings() {
 	useProjectLayout();
 	const thumbnailSession = useEditor((e) => e.project.getIsLoading() ? null : e.project.getSession());
 	const graphics = useSyncExternalStore(rendererDevice.subscribe, rendererDevice.getSnapshot, rendererDevice.getSnapshot);
-	const rippleEditingEnabled = useTimelineStore(
-		(state) => state.rippleEditingEnabled,
-	);
+	const { scope: rippleScope } = useRippleMode();
 
 	useEffect(() => {
-		editor.command.isRippleEnabled = rippleEditingEnabled;
-	}, [editor, rippleEditingEnabled]);
+		editor.command.rippleScope = rippleScope;
+	}, [editor, rippleScope]);
 
 	useEffect(() => {
 		if (thumbnailSession !== null && graphics.state === "ready") {
