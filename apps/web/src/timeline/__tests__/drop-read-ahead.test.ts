@@ -120,3 +120,47 @@ test("a timeline drop that fails part way stops the reads ahead and gives back t
 		release.mockRestore();
 	}
 });
+
+test("dropped parts of one recording are placed as the one file they were joined into; a drop called off places nothing (#1623)", async () => {
+	const tracks = getHost(fixture()).tracks;
+	const files = ["cam.mov", "cam (1).mov"].map((name) => new File([name], name, { type: "video/quicktime" }));
+	const joined = new File(["joined"], "cam joined.mp4", { type: "video/mp4" });
+	const asset = { id: "joined", name: joined.name, type: "video", file: joined, url: "blob:joined", duration: 2 } as MediaAsset;
+	const session = { projectId: "p", signal: new AbortController().signal };
+	const imports: string[] = [];
+	const placed: unknown[] = [];
+	let answer: File[] | null = [joined];
+	const asked: File[][] = [];
+	const config: DragDropConfig = {
+		dragSource: new TimelineDragSource(), zoomLevel: 1, getContainerEl: () => null, getHeaderEl: () => null, getTracksScrollEl: () => null,
+		getActiveProjectFps: () => ({ numerator: 30, denominator: 1 }), startMediaImport: () => session, getSceneId: () => "main",
+		getSceneTracks: () => tracks, getCurrentPlayheadTime: () => t(0), getMediaAssets: () => [asset],
+		joinSplitFiles: async ({ files: given }) => {
+			// Nothing is read or imported while the person is asked.
+			expect(imports).toEqual([]);
+			asked.push(given);
+			return answer;
+		},
+		importMediaFile: async ({ file }) => {
+			imports.push(file.name);
+			return asset;
+		},
+		executeCommand: (command) => placed.push(command), insertElement: (args) => placed.push(args), addClipEffect: () => {},
+	};
+	const loading = spyOn(toast, "loading").mockImplementation(() => "drop");
+	const success = spyOn(toast, "success").mockImplementation(() => "drop");
+	try {
+		const controller = new DragDropController({ configRef: { current: config } });
+		const drop = () => (controller as unknown as { executeFileDrop: (args: object) => Promise<void> })
+			.executeFileDrop({ session, sceneId: "main", files, mouseX: 0, mouseY: 0 });
+		await drop();
+		expect([asked, imports, placed.length]).toEqual([[files], ["cam joined.mp4"], 1]);
+		answer = null;
+		imports.length = 0;
+		await drop();
+		expect([imports.length, placed.length, loading.mock.calls.length]).toEqual([0, 1, 1]);
+	} finally {
+		loading.mockRestore();
+		success.mockRestore();
+	}
+});
