@@ -12,12 +12,11 @@ import { FONT_WAIT_MS, loadFonts } from "@/fonts/google-fonts";
 import { useI18n } from "@/i18n/provider";
 import { getTextMeasurementContext } from "@/text/measure-element";
 import type { ElementRef, TextElement, TimelineElement } from "@/timeline";
-import { followClipLinks } from "@/timeline/caption-link";
 import { getFontsForElements } from "@/timeline/element-utils";
 import { isLockedElement } from "@/timeline/lock";
 import { waitAtMost } from "@/utils/abort";
 import { WORDS_PER_CAPTION_CHOICES } from "../caption-choices-store";
-import { rechunkCaptions } from "../rechunk";
+import { rechunkTrack } from "../rechunk";
 import { canReplaceSubtitles } from "./replace-subtitles-menu-item";
 
 /**
@@ -57,9 +56,11 @@ export function RechunkCaptionsMenu({ element, track, selected }: {
 		const before = scene?.id === opened.id ? scene.tracks : null;
 		const current = before && lane(before);
 		if (!before || !current) return;
-		const result = rechunkCaptions({
+		// Transition parts of a caption that became new clips follow them, in the same Undo step.
+		const { tracks: after, ...result } = rechunkTrack({
 			captions: rechunkTargets({ element, track: current, selected }),
-			track: current.elements,
+			tracks: before,
+			trackId: track.id,
 			wordsPerCue,
 			canvasHeight: editor.project.getCanvasSize().height,
 			ctx: getTextMeasurementContext(),
@@ -70,21 +71,14 @@ export function RechunkCaptionsMenu({ element, track, selected }: {
 			toast(t("captions.rechunkNone"), keptNote);
 			return;
 		}
-		const removed = new Set(result.removed);
-		const withChunks = <T extends { id: string; elements: TimelineElement[] }>(lane: T): T =>
-			lane.id !== track.id ? lane : {
-				...lane,
-				elements: [...lane.elements.filter(({ id }) => !removed.has(id)), ...result.added].sort((a, b) => a.startTime - b.startTime),
-			};
-		// Transition parts of a caption that became new clips follow them, in the same Undo step.
-		const after = followClipLinks({ before, after: { ...before, main: withChunks(before.main), overlay: before.overlay.map(withChunks) } });
 		editor.command.execute({
 			command: new TracksSnapshotCommand({
 				before, after, ripples: false,
 				selectedElements: result.added.map(({ id }) => ({ trackId: track.id, elementId: id })),
 			}),
 		});
-		toast.success(t("captions.rechunked", { from: result.removed.length, to: result.added.length, count: wordsPerCue }), keptNote);
+		const notes = [result.guessed && t("captions.rechunkGuessed"), result.kept && t("captions.rechunkKept", { count: result.kept })].filter(Boolean).join(" ");
+		toast.success(t("captions.rechunked", { from: result.removed.length, to: result.added.length, count: wordsPerCue }), notes ? { description: notes } : undefined);
 	};
 
 	return (

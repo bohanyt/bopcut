@@ -9,6 +9,8 @@ import { evidenceImage } from "./evidence";
 import { replacementOf } from "./replace-media-op";
 import type { BannedMedia } from "./asset-facts-server";
 import { freezePoint, freezeStill } from "./freeze";
+import type { TimelineElement } from "@/timeline";
+import { getFontsForElements } from "@/timeline/element-utils";
 import { readFrameImage } from "@/timeline/freeze-frame-action";
 import { stillFileName } from "@/timeline/freeze-frame";
 import { canFollowFace, type FollowPlan } from "@/reframe/follow-trace";
@@ -722,8 +724,11 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 			if (family) textFamilies.add(family);
 		}
 	}
-	if (textFamilies.size && !failures.some(Boolean)) {
-		await waitWithAbort(waitAtMost(loadFonts({ families: [...textFamilies] }), FONT_WAIT_MS), importSession.signal).catch(() => {});
+	// Captions made again keep their edge, as measured in the fonts they show in.
+	const captionFonts = ops.some((op) => op?.op === "words-per-caption")
+		? getFontsForElements((editor.scenes.getScenes().find(({ id }) => id === rootBefore)?.tracks.overlay ?? []).flatMap((track): TimelineElement[] => track.elements).filter((element) => element.type === "text" && element.caption)) : [];
+	if ((textFamilies.size || captionFonts.length) && !failures.some(Boolean)) {
+		await waitWithAbort(waitAtMost(loadFonts({ families: [...textFamilies], fonts: captionFonts }), FONT_WAIT_MS), importSession.signal).catch(() => {});
 	}
 	if (switched()) return stopSwitched();
 	// The recordings of each line-up op, compared once the draft's own imports are stored.

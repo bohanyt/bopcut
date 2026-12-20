@@ -17,6 +17,14 @@ In bundles and draft `add`, use `caption:{text,words?,preset?,style?,highlight?}
 - A caption copied together with its clip follows the copy; one copied alone is plain text.
 - **Make captions** in the Captions panel links its captions too. The transcript is of the timeline's mix, so each word goes to the clip clearly loudest when it is spoken (at least 6 dB above every other clip playing then, counting volume, keyframes and fades): a voice over a music bed set lower links to the voice; a voice over a video's own sound at about the same level, or a clip inside a compound clip, is not linked. A caption whose words come from two clips is split where the speaker changes. Without word timings (the model in the browser), a caption is linked when one clip speaks throughout it. Nothing is linked when the timeline changed while the transcript was made. Imported subtitle files are not linked.
 
+**Short captions:** `words-per-caption` makes captions on the timeline again with at most `count` words each (1 to 20), from the times their words have, as the caption menu's **Words per caption** does. A new one also starts after a pause and at the end of a sentence:
+
+```json
+{"op": "words-per-caption", "count": 3, "track": "Captions"}
+```
+
+`track` takes every caption of one track (by name or id), `match` the captions you name; without either it is every caption of the timeline. Each new caption has the look, place and voice link of the one its first word was in, so set the style before or after, whichever is shorter. The first piece keeps the `agentId`; the next ones are `<agentId>-2`, `<agentId>-3`. The result has `from` and `to` (how many there were and are), `kept` (left as they were: they have keyframes, or are trimmed to show no word) and `guessedTimes` (new captions with a word whose time is a guess, as in a caption added without `words`). Locked captions stay as they are; one named in `match` fails the op.
+
 Editing text in the properties panel or through `set.params.content` preserves matching words in order (including their emphasis and timings). New or replaced word runs divide the available gap between retained words evenly and are marked approximate. If an insertion has no available gap, the whole phrase is redistributed. Punctuation and case edits preserve timings. Emphasis can be toggled per word in the text properties panel. Active-word color takes precedence over emphasis while that word is active.
 
 `style` uses the same flat parameter keys as `params`. All numeric controls below, including font size, letter spacing, and line height, are keyframable using their parameter names:
