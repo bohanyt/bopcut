@@ -3,8 +3,8 @@
 // use the same filter coefficients and structure, so a clip sounds the same in preview and export.
 // An effect works on the clip's sound after its volume, with its equalizer (media/audio-eq),
 // compressor (media/audio-compressor), saturation (media/audio-saturation), gate, de-esser and limiter
-// (media/audio-dynamics) in the clip's
-// chain order (media/audio-chain), and ends with the clip (no tail past its end).
+// (media/audio-dynamics) and reverb (media/audio-reverb) in the clip's chain order (media/audio-chain), and ends with
+// the clip. Only a reverb lets it ring on past its end (soundTailSeconds), with the repeats of an echo it has as well.
 
 import { designEqFilters, readEq } from "./audio-eq";
 import { compressorIsActive, compressorKernel, readCompressor, setKernel, type CompressorSettings } from "./audio-compressor";
@@ -19,6 +19,7 @@ import {
 	type DynamicsKernel,
 	type DynamicsSettings,
 } from "./audio-dynamics";
+import { createReverbKernel, readReverb, reverbIsActive, reverbTailSeconds, type ReverbSettings } from "./audio-reverb";
 import { createSaturationKernel, readSaturation, saturationIsActive, type SaturationSettings } from "./audio-saturation";
 
 export const AUDIO_EFFECTS = ["none", "muffled", "echo", "radio"] as const;
@@ -42,6 +43,8 @@ export interface AudioEffectDesign {
 	compressor?: CompressorSettings;
 	/** The clip's saturation (on). */
 	saturation?: SaturationSettings;
+	/** The clip's reverb (on). */
+	reverb?: ReverbSettings;
 	/** The clip's gate, de-esser and limiter, each only when it works. */
 	dynamics?: Partial<Record<DynamicsFx, DynamicsSettings>>;
 	/** The effect's filters in series. */
@@ -100,7 +103,7 @@ export function designAudioEffect({ type, amount, sampleRate }: { type: Exclude<
 
 /**
  * Everything on a clip's sound after its volume, for the export: its equalizer, compressor, saturation,
- * gate, de-esser, limiter and effect, in its chain's order. Null when it has none of them.
+ * gate, de-esser, limiter, effect and reverb, in its chain's order. Null when it has none of them.
  */
 export function designClipAudio({ params, sampleRate }: { params: Record<string, unknown>; sampleRate: number }): AudioEffectDesign | null {
 	const eq = designEqFilters(readEq(params), sampleRate);
@@ -113,7 +116,8 @@ export function designClipAudio({ params, sampleRate }: { params: Record<string,
 	}
 	const hasDynamics = Object.keys(dynamics).length > 0;
 	const saturation = readSaturation(params);
-	if (!effect && eq.length === 0 && !compressorIsActive(compressor) && !saturationIsActive(saturation) && !hasDynamics) return null;
+	const reverb = readReverb(params);
+	if (!effect && eq.length === 0 && !compressorIsActive(compressor) && !saturationIsActive(saturation) && !hasDynamics && !reverbIsActive(reverb)) return null;
 	return {
 		order: readAudioChain(params),
 		...(effect ? designAudioEffect({ ...effect, sampleRate }) : { filters: [] }),
@@ -121,8 +125,12 @@ export function designClipAudio({ params, sampleRate }: { params: Record<string,
 		...(compressorIsActive(compressor) && { compressor }),
 		...(saturationIsActive(saturation) && { saturation }),
 		...(hasDynamics && { dynamics }),
+		...(reverbIsActive(reverb) && { reverb }),
 	};
 }
+
+/** How long a clip sounds on after its end: while its reverb fades. */
+export const soundTailSeconds = (design: AudioEffectDesign | null): number => (design?.reverb ? reverbTailSeconds(design.reverb) : 0);
 
 /** Direct form I state per filter and channel: x1, x2, y1, y2. */
 function filterStates(filters: readonly Biquad[]): Float64Array[][] {
@@ -194,6 +202,7 @@ export function createAudioEffectProcessor({ design, sampleRate }: { design: Aud
 		if (settings && dynamicsIsActive(fx, settings)) kernels[fx] = createDynamicsKernel(fx, settings, sampleRate);
 	}
 	const saturation = design.saturation && saturationIsActive(design.saturation) ? createSaturationKernel(design.saturation, sampleRate) : null;
+	const reverb = design.reverb && reverbIsActive(design.reverb) ? createReverbKernel(design.reverb, sampleRate) : null;
 	// The parts this clip has, in its chain's order (a design without one: the recommended order).
 	const order = [...(design.order ?? []), ...AUDIO_FX.filter((fx) => !design.order?.includes(fx))];
 	const stages = order.flatMap((fx): ((stereo: Float64Array) => void)[] => {
@@ -204,6 +213,7 @@ export function createAudioEffectProcessor({ design, sampleRate }: { design: Aud
 		if (fx === "eq") return eq.length > 0 ? [runEq] : [];
 		if (fx === "comp") return compressor ? [runCompressor] : [];
 		if (fx === "sat") return saturation ? [(stereo) => saturation.run(stereo)] : [];
+		if (fx === "rev") return reverb ? [(stereo) => reverb.run(stereo)] : [];
 		return hasEffect ? [runEffect] : [];
 	});
 	return (stereo) => {

@@ -214,6 +214,7 @@ describe("normalize loudness: the volume change", () => {
 		expect(levelDependent(clip("a", 0, 1, addAudioFx({}, "fx", "radio")))).toBe(true);
 		expect(levelDependent(clip("a", 0, 1, addAudioFx({}, "limit")))).toBe(true);
 		expect(levelDependent(clip("a", 0, 1, addAudioFx({}, "sat")))).toBe(true);
+		expect(levelDependent(clip("a", 0, 1, addAudioFx({}, "rev")))).toBe(false);
 		expect(levelDependent(clip("a", 0, 1, { ...addAudioFx({}, "comp"), compOn: false }))).toBe(false);
 		expect(levelDependent({ ...clip("c", 0, 1), type: "compound" } as unknown as TimelineElement)).toBe(true);
 	});

@@ -21,6 +21,7 @@ import { NOT_FOR_TEXT, TEXT_3D, TEXT_3D_LABELS, TEXT_3D_LIGHT, TEXT_3D_OWN_PARAM
 import { eqParamDefinition } from "@/media/audio-eq";
 import { compParamDefinition } from "@/media/audio-compressor";
 import { dynamicsParamDefinition } from "@/media/audio-dynamics";
+import { revParamDefinition } from "@/media/audio-reverb";
 import { satParamDefinition } from "@/media/audio-saturation";
 import { audioChainParamDefinition } from "@/media/audio-chain";
 import {
@@ -752,7 +753,7 @@ export function getElementParam({
 	// The equalizer, compressor and effect chain of a clip with sound (media/audio-eq,
 	// media/audio-compressor, media/audio-chain): stored only once set, shown by the Audio effects tab.
 	if (element.type === "audio" || element.type === "video") {
-		const sound = eqParamDefinition(key) ?? compParamDefinition(key) ?? satParamDefinition(key) ?? dynamicsParamDefinition(key) ?? audioChainParamDefinition(key);
+		const sound = eqParamDefinition(key) ?? compParamDefinition(key) ?? satParamDefinition(key) ?? revParamDefinition(key) ?? dynamicsParamDefinition(key) ?? audioChainParamDefinition(key);
 		if (sound) return sound;
 	}
 	// A clip's place in a 3D scene (space3d/place): stored only once set.

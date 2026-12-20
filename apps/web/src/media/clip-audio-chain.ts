@@ -1,6 +1,6 @@
 // A clip's sound in preview after its volume, in its chain's order (media/audio-chain): its equalizer,
 // as BiquadFilterNodes that follow a change while the sound plays, its compressor, saturation, gate,
-// de-esser and limiter (AudioWorklets running the export's own code) and its audio effect, into the mix. The export
+// de-esser, limiter and reverb (AudioWorklets running the export's own code) and its audio effect, into the mix. The export
 // runs the same filters, processors and effect sample by sample (designClipAudio in media/audio-effects).
 
 import { connectAudioEffect, designAudioEffect, readAudioEffect } from "./audio-effects";
@@ -8,6 +8,7 @@ import { eqIsActive, eqNodeSettings, readEq, type EqFilter, type EqSettings } fr
 import { COMPRESSOR_PROCESSOR, compressorIsActive, readCompressor, resolveCompressor, type CompressorSettings } from "./audio-compressor";
 import { insertRecommended, readAudioChain, type AudioFx } from "./audio-chain";
 import { DYNAMICS_FX, DYNAMICS_SPECS, dynamicsWorkletSettings, readDynamics, type DynamicsFx, type DynamicsSettings } from "./audio-dynamics";
+import { REVERB_PROCESSOR, readReverb, reverbTailSeconds, reverbWorkletSettings, type ReverbSettings } from "./audio-reverb";
 import { SATURATION_PROCESSOR, readSaturation, saturationWorkletSettings, type SaturationSettings } from "./audio-saturation";
 
 /** How fast a changed band moves to its new setting while the sound plays (a time constant, in seconds). */
@@ -50,11 +51,13 @@ export interface ClipAudioChain {
 	setSaturation: (settings: SaturationSettings) => void;
 	/** Its latest reading while it plays; null before its first one or without saturation. */
 	saturationReading: () => SaturationReading | null;
+	/** Changes the reverb while the sound plays. */
+	setReverb: (settings: ReverbSettings) => void;
 	/** Hears the clip after its equalizer and effect, for a spectrum; made the first time it is asked for. */
 	analyser: () => AnalyserNode;
 	/** Lets the sound past its effects (true) or back through them: to compare, in preview only. */
 	setBypass: (bypass: boolean) => void;
-	/** Silences the effects' tail at the clip's end (`time` in context time), as the export cuts it there. */
+	/** Silences the effects' tail at the clip's end (`time` in context time), as the export cuts it there: with a reverb once that has faded. */
 	end: (time: number) => void;
 	dispose: () => void;
 }
@@ -136,7 +139,7 @@ export function connectClipAudio({ context, params, destination, worklets = fals
 	context: BaseAudioContext;
 	params: Record<string, unknown>;
 	destination: AudioNode;
-	/** Whether the context has the worklet module (compressor, saturation, gate, de-esser, limiter; AudioManager loads it). */
+	/** Whether the context has the worklet module (compressor, saturation, reverb, gate, de-esser, limiter; AudioManager loads it). */
 	worklets?: boolean;
 }): ClipAudioChain {
 	const input = context.createGain();
@@ -162,6 +165,8 @@ export function connectClipAudio({ context, params, destination, worklets = fals
 	// Made when the compressor (saturation, gate, de-esser, limiter) is first on, like the filters.
 	let compressor: WorkletPart | null = null;
 	let saturation: WorkletPart | null = null;
+	let reverb: WorkletPart | null = null;
+	let tail = 0, endsAt: number | null = null;
 	const dynamics: Partial<Record<DynamicsFx, WorkletPart>> = {};
 
 	/**
@@ -178,6 +183,7 @@ export function connectClipAudio({ context, params, destination, worklets = fals
 			const part = dynamics[fx];
 			if (part) parts.push({ fx, nodes: [part.node], out: part.node });
 		}
+		if (reverb) parts.push({ fx: "rev", nodes: [reverb.node], out: reverb.node });
 		if (effectChain && effectOut) parts.push({ fx: "fx", nodes: [effectChain.input], out: effectOut });
 		let sequence = order;
 		for (const part of parts) if (!sequence.includes(part.fx)) sequence = insertRecommended(sequence, part.fx);
@@ -272,6 +278,26 @@ export function connectClipAudio({ context, params, destination, worklets = fals
 	};
 	setSaturation(readSaturation(params));
 
+	/** The whole chain goes silent there, so an echo's repeats stop whichever part comes after it. */
+	const silenceAt = (end: number) => output.gain.setValueAtTime(0, Math.max(end + tail, context.currentTime));
+	const setReverb = (chosen: ReverbSettings) => {
+		const settings = reverbWorkletSettings(chosen);
+		if (reverb) sendSettings(reverb, settings, JSON.stringify(settings));
+		else if (worklets && settings.active) {
+			reverb = createWorkletPart(context, REVERB_PROCESSOR, settings);
+			patch();
+		}
+		const rings = reverb ? reverbTailSeconds(chosen) : 0;
+		if (rings === tail) return;
+		tail = rings;
+		if (endsAt === null) return;
+		output.gain.cancelScheduledValues(context.currentTime);
+		// One that would have faded by now fades at once, without a click.
+		if (endsAt + tail > context.currentTime) silenceAt(endsAt);
+		else output.gain.setTargetAtTime(0, context.currentTime, GLIDE_SECONDS);
+	};
+	setReverb(readReverb(params));
+
 	return {
 		input,
 		setEq: (settings) => update(settings, true),
@@ -300,6 +326,7 @@ export function connectClipAudio({ context, params, destination, worklets = fals
 		dynamicsReading: (fx) => readingOf<DynamicsReading>(dynamics[fx]),
 		setSaturation,
 		saturationReading: () => readingOf<SaturationReading>(saturation),
+		setReverb,
 		analyser: () => {
 			if (!analyser) {
 				analyser = context.createAnalyser();
@@ -309,11 +336,13 @@ export function connectClipAudio({ context, params, destination, worklets = fals
 			}
 			return analyser;
 		},
-		// The whole chain, so an echo's repeats stop there whichever part comes after it.
-		end: (time) => output.gain.setValueAtTime(0, Math.max(time, context.currentTime)),
+		end: (time) => {
+			endsAt = time;
+			silenceAt(time);
+		},
 		dispose: () => {
 			effectChain?.dispose();
-			const workletParts = [...(compressor ? [compressor] : []), ...(saturation ? [saturation] : []), ...DYNAMICS_FX.flatMap((fx) => dynamics[fx] ?? [])];
+			const workletParts = [...(compressor ? [compressor] : []), ...(saturation ? [saturation] : []), ...(reverb ? [reverb] : []), ...DYNAMICS_FX.flatMap((fx) => dynamics[fx] ?? [])];
 			for (const part of workletParts) stopWorklet(part);
 			for (const node of [input, output, ...(effectOut ? [effectOut] : []), ...(dry ? [dry] : []), ...(wet ? [wet] : []), ...(filters ?? []), ...workletParts.map((part) => part.node), ...(analyser ? [analyser] : [])]) node.disconnect();
 		},

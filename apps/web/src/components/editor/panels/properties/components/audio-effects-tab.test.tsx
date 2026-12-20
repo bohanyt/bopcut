@@ -261,7 +261,7 @@ test("the menu offers a gate and a de-esser to clean up and a limiter beside the
 	try {
 		await render({ compOn: true });
 		const labels = [...dom.document.querySelectorAll("body > div > [data-audio-effects] > div:last-child [data-inline-menu] span")].map((label) => label.textContent);
-		expect(labels).toEqual(["Clean up", "Tone", "Dynamics", "Character (one per clip)"]);
+		expect(labels).toEqual(["Clean up", "Tone", "Dynamics", "Space", "Character (one per clip)"]);
 		await act(async () => { menuItem("body", "Limiter")!.click(); });
 		await act(async () => { menuItem("body", "Noise gate")!.click(); });
 		await act(async () => { menuItem("body", "De-esser")!.click(); });

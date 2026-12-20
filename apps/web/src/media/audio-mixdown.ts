@@ -3,7 +3,7 @@ import { collectAudibleCandidates, resolvePitchSourceEnd } from "@/media/audio";
 import { audioTrackKey, audioTrackOf } from "@/media/audio-track";
 import { createStereoSampler, resamplePadding } from "@/media/audio-resample";
 import { createBlockMastering } from "@/media/audio-mastering";
-import { createAudioEffectProcessor, designClipAudio } from "@/media/audio-effects";
+import { createAudioEffectProcessor, designClipAudio, soundTailSeconds, type AudioEffectDesign } from "@/media/audio-effects";
 import { createAudioCheckpoint, decodeAudioWindow, openAudioInput, sliceAudioWindow, STEREO_CHANNELS, yieldAudioTask, type DecodedAudioWindow } from "@/media/audio-window";
 import { mediaSupportsAudio } from "@/media/media-utils";
 import type { MediaAsset, MediaLoadFailure } from "@/media/types";
@@ -28,6 +28,8 @@ interface MixClip {
 	/** Output samples [start, end): each edge is the sample nearest its time, so touching clips share a cut's sample. */
 	start: number;
 	end: number;
+	/** Where it stops sounding: later than its end while its reverb fades. */
+	silent: number;
 	/** The exact start, which places the source's samples (a split keeps its phase). */
 	startSeconds: number;
 	duration: number;
@@ -40,7 +42,9 @@ interface MixClip {
 	animated: boolean;
 	/** The clip's gain at a time from its start, with its volume keys prepared once. */
 	gainAt: (localTime: number) => number;
-	/** The clip's equalizer and audio effect: changes one stereo sample in place, called in time order across blocks. */
+	/** The clip's chain of effects: made when it starts and let go when it has faded, as some hold a second of sound. */
+	sound: AudioEffectDesign | null;
+	/** Changes one stereo sample in place, called in time order across blocks. */
 	effect?: (stereo: Float64Array) => void;
 }
 
@@ -173,17 +177,18 @@ export async function* mixTimelineAudio({
 		const sound = designClipAudio({ params: element.params, sampleRate });
 		const startSeconds = element.startTime / TICKS_PER_SECOND;
 		const seconds = element.duration / TICKS_PER_SECOND;
+		const end = Math.round((startSeconds + seconds) * sampleRate);
 		clips.push({
 			source, element, rate,
 			// A floored start and a ceiled length made both clips at a fractional cut add into one sample (a click).
 			start: Math.round(startSeconds * sampleRate),
-			end: Math.round((startSeconds + seconds) * sampleRate),
+			end, silent: end + Math.round(soundTailSeconds(sound) * sampleRate),
 			startSeconds, duration: seconds, trim: element.trimStart / TICKS_PER_SECOND,
 			stretched: needsSpeedReader(element.retime),
 			gain: resolveEffectiveAudioGain({ element, localTime: 0 }),
 			animated: hasAnimatedVolume({ element }),
 			gainAt: createAudioGainResolver({ element }),
-			effect: sound ? createAudioEffectProcessor({ design: sound, sampleRate }) : undefined,
+			sound,
 		});
 	}
 	if (!clips.length) return;
@@ -271,15 +276,20 @@ export async function* mixTimelineAudio({
 			signal?.throwIfAborted();
 			const end = Math.min(length, start + BLOCK_SECONDS * sampleRate);
 			active = active.filter((clip) => {
-				if (clip.end > start) return true;
-				speedReaders.delete(clip);
+				if (clip.end <= start) speedReaders.delete(clip);
+				if (clip.silent > start) return true;
+				clip.effect = undefined;
 				return false;
 			});
 			while (nextClip < clips.length && clips[nextClip].start < end) {
 				const clip = clips[nextClip++];
-				if (clip.end > start) active.push(clip);
+				if (clip.silent <= start) continue;
+				if (clip.sound) clip.effect = createAudioEffectProcessor({ design: clip.sound, sampleRate });
+				active.push(clip);
 			}
-			blockSources = new Set(active.map((clip) => clip.source));
+			// Those that only ring on need their source no more.
+			const playing = active.filter((clip) => clip.end > start);
+			blockSources = new Set(playing.map((clip) => clip.source));
 			closeIdleInputs(MAX_OPEN_INPUTS);
 
 			if (!active.length) {
@@ -294,7 +304,7 @@ export async function* mixTimelineAudio({
 			}
 			const output = new AudioBuffer({ numberOfChannels: STEREO_CHANNELS, length: end - start, sampleRate });
 			const requests = new Map<MixSource, WindowRequest[]>();
-			for (const clip of active) {
+			for (const clip of playing) {
 				if (unavailable.has(clip.source)) continue;
 				if (clip.stretched) continue;
 				let windows = requests.get(clip.source);
@@ -315,7 +325,7 @@ export async function* mixTimelineAudio({
 				}
 			}
 
-			for (const clip of active) {
+			for (const clip of playing) {
 				if (!clip.stretched || unavailable.has(clip.source)) continue;
 				const from = Math.max(clip.start, start);
 				let read = speedReaders.get(clip);
@@ -334,6 +344,7 @@ export async function* mixTimelineAudio({
 				const window = { buffer, start: 0 };
 				await mixClip({ clip, window, output, start, end, checkpoint });
 			}
+			for (const clip of active) await mixTail({ clip, output, start, end, checkpoint });
 
 			onMixed?.(output);
 			if (gain !== 1) {
@@ -348,6 +359,24 @@ export async function* mixTimelineAudio({
 		}
 	} finally {
 		for (const input of inputs.values()) input.dispose();
+	}
+}
+
+/** What a clip's reverb still sounds like after its end. */
+async function mixTail({ clip, output, start, end, checkpoint }: { clip: MixClip; output: AudioBuffer; start: number; end: number; checkpoint: ReturnType<typeof createAudioCheckpoint> }): Promise<void> {
+	const from = Math.max(start, clip.end), to = Math.min(end, clip.silent);
+	if (from >= to || !clip.effect) return;
+	const left = output.getChannelData(0), right = output.getChannelData(1);
+	const stereo = new Float64Array(2);
+	for (let block = from; block < to; block += 4096) {
+		const pause = checkpoint();
+		if (pause) await pause;
+		for (let index = block; index < Math.min(block + 4096, to); index++) {
+			stereo[0] = stereo[1] = 0;
+			clip.effect(stereo);
+			left[index - start] += stereo[0];
+			right[index - start] += stereo[1];
+		}
 	}
 }
 

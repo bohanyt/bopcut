@@ -6,7 +6,7 @@ Part of the [bopcut agent guide](../../AGENT.md): fades, ducking, voice isolatio
 
 Audio clips and the sound of video clips accept `params.fadeIn` and `params.fadeOut` (seconds). The fade-in rises from silence and the fade-out falls to silence at the end of the clip. Both combine with `volume` and its keyframes, and they apply in playback, export and the waveform. They are edited in the Audio tab of the properties panel. Compound clips do not have fades yet.
 
-Audio clips and the sound of video clips also take an audio effect: `params.audioEffect` is `muffled` (as if through a wall), `echo` (repeats 0.22 s apart) or `radio` (a radio or phone voice), with `params.audioEffectAmount` from 0 to 100 (default 50; for muffled, more amount muffles more; for echo, louder repeats; for radio, a narrower and rougher voice). It works on the clip's sound after its volume, ends with the clip (an echo does not ring past its end), and sounds the same in preview and export. `none` or no `audioEffect` removes it; `params.audioEffectOff: true` switches it off and keeps its kind and amount. Neither is keyframed, and compound clips do not take it.
+Audio clips and the sound of video clips also take an audio effect: `params.audioEffect` is `muffled` (as if through a wall), `echo` (repeats 0.22 s apart) or `radio` (a radio or phone voice), with `params.audioEffectAmount` from 0 to 100 (default 50; for muffled, more amount muffles more; for echo, louder repeats; for radio, a narrower and rougher voice). It works on the clip's sound after its volume, ends with the clip (an echo does not ring past its end, unless the clip has a reverb too), and sounds the same in preview and export. `none` or no `audioEffect` removes it; `params.audioEffectOff: true` switches it off and keeps its kind and amount. Neither is keyframed, and compound clips do not take it.
 
 They also take an equalizer, which works before the audio effect. Each setting is stored only once it is set; a missing one keeps its default:
 
@@ -64,6 +64,22 @@ Drive raises the level going in, so a quiet sound gets louder by about the drive
 
 The curve runs at 8 times the sample rate, in its antiderivative form, so harmonics above half the sample rate do not fold back into what is heard (a 10 kHz sine at 48 kHz keeps them at least 60 dB down at any drive). That oversampling delays the clip's sound by 37 samples (under 1 ms at 48 kHz) while saturation is on, in preview and export alike, and the dry sound for Mix is delayed to match. It sounds the same in preview and export, a change glides and a style change crossfades while the clip plays (one made during a crossfade starts when it ends), and it needs the same https or localhost as the compressor for preview. It is not keyframed, and compound clips do not take it.
 
+Reverb puts the sound in a place: a room around a voice recorded dry, a hall for music, a plate for vocals. It is stored the same way:
+
+| Setting | Parameter (default) |
+| --- | --- |
+| On | `revOn` true/false (false) |
+| Place | `revType` `"room"`, `"hall"` or `"plate"` (`"room"`) |
+| Mix | `revMix` %, 0 to 100 (25): up to 50 the dry sound stays as loud as it was and the reverb joins it, as loud as the sound itself at 50; above that the dry sound goes down, and 100 is the reverb alone |
+| Decay | `revDecay` s, 0.2 to 10 (1): how long it takes to fall by 60 dB |
+| Size | `revSize` %, 0 to 100 (50): how far the walls are |
+| Tone | `revTone` -100 (darker) to 100 (brighter) (0): how long the highs last beside the rest |
+| Pre-delay | `revPreDelay` ms, 0 to 200 (10): the wait before it starts; 20 to 40 keeps a voice in front |
+
+A room has reflections close together, a hall has them later and softer, and a plate has none and is dense and bright from the start. For speech, keep Mix under 30 and Decay under 1.5. Presets in the section: "Small room" (room, size 35, decay 0.5, pre-delay 0, tone -10, mix 20), "Bathroom" (room, size 20, decay 1.1, pre-delay 0, tone 80, mix 35), "Vocal plate" (plate, size 50, decay 1.4, pre-delay 25, tone 10, mix 18), "Concert hall" (hall, size 60, decay 2.4, pre-delay 25, tone 0, mix 30) and "Cathedral" (hall, size 100, decay 5.5, pre-delay 45, tone -20, mix 40).
+
+Reverb is the one effect that goes on after the clip's end, until it has faded (the decay, the pre-delay and 0.15 s), in preview and export alike, so a word at the end of a clip is not cut off and a clip split in two sounds as one. It does not make the project longer: at the project's end it stops, so leave room there for a long one. Playback that starts after a clip's end does not have its fading reverb. A change glides while the clip plays; another place, size or pre-delay comes in after a short dip. Preview needs the same https or localhost as the compressor. It is not keyframed, and compound clips do not take it (clips inside one do).
+
 Three more processors turn parts of the sound down by level, stored the same way. A noise gate quiets the room between words:
 
 | Setting | Parameter (default) |
@@ -102,7 +118,7 @@ All three sound the same in preview and export, and a change is heard at once wh
 
 ### Effect order
 
-The noise gate, the equalizer, the compressor, saturation, the de-esser, the audio effect and the limiter form the clip's chain, shown in the Audio effects tab top to bottom in the order they run. `params.audioChain` stores that order as names joined by commas: `gate`, `eq`, `comp`, `sat`, `deess`, `fx` (the audio effect) and `limit`, for example `"gate,eq,comp,fx"`. Without it, the effects run in the order just listed, which for an older clip is equalizer, compressor, audio effect, as before the chain existed. An effect that is at work but missing from `audioChain` runs in its usual place, so setting an effect's own parameters is enough; set `audioChain` only to run them in another order. A person adding an effect in the tab gets it in its usual place; dragging it elsewhere is allowed, and the tab shows a note when the gate or the equalizer comes after the compressor, an echo comes before it, or the equalizer, the compressor, saturation or the audio effect comes after the limiter. To take an effect off, set it back to doing nothing (`compOn: false`, `satOn: false`, `gateOn: false`, `deessOn: false`, `limitOn: false`, `audioEffect: "none"`, every band flat) and leave it out of `audioChain`. "Hear without effects" in the tab is a preview comparison only: nothing is saved and the export keeps every effect.
+The noise gate, the equalizer, the compressor, saturation, the de-esser, the audio effect, the reverb and the limiter form the clip's chain, shown in the Audio effects tab top to bottom in the order they run. `params.audioChain` stores that order as names joined by commas: `gate`, `eq`, `comp`, `sat`, `deess`, `fx` (the audio effect), `rev` (the reverb) and `limit`, for example `"gate,eq,comp,fx"`. Without it, the effects run in the order just listed, which for an older clip is equalizer, compressor, audio effect, as before the chain existed. An effect that is at work but missing from `audioChain` runs in its usual place, so setting an effect's own parameters is enough; set `audioChain` only to run them in another order. A person adding an effect in the tab gets it in its usual place; dragging it elsewhere is allowed, and the tab shows a note when the gate or the equalizer comes after the compressor, an echo or the reverb comes before it, the reverb comes before the gate, or the equalizer, the compressor, saturation, the audio effect or the reverb comes after the limiter. To take an effect off, set it back to doing nothing (`compOn: false`, `satOn: false`, `revOn: false`, `gateOn: false`, `deessOn: false`, `limitOn: false`, `audioEffect: "none"`, every band flat) and leave it out of `audioChain`. "Hear without effects" in the tab is a preview comparison only: nothing is saved and the export keeps every effect.
 
 ### Normalize loudness
 
