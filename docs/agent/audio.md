@@ -254,7 +254,7 @@ The result has `voice` (the new clips), `seconds` (the voice before and after), 
 | `ranOut` | Clips that end early, as there is no more of them: put something in the gap, or a longer sound. |
 | `shared` | Compound clips used in several places: what is inside was left as it was. |
 
-It fails, and changes nothing, when fewer than half of the old words are in the new voice, when a recording has no words, or when a locked clip would have to change (name it in `keep`, or ask the person). The person's own clips follow like the rest. The person has the same in the editor: **Sound > Use as new voice** in the menu of the new clips. To see what each line would do first, use [`narration-plan`](cli.md#agent-cli), which reads one old clip against one recording and changes nothing.
+It fails, and changes nothing, when fewer than half of the old words are in the new voice, when a recording has no words, or when a locked clip would have to change (name it in `keep`, or ask the person). The person's own clips follow like the rest. The person has the same in the editor: **Sound > Use as new voice** in the menu of the new clips, also offered once every line of the script is recorded. There, takes without words that are named after lines of the script (`Voice 2 · A01`) get them from the script: spread over the parts of the recording with sound, so a line starts and ends where it does and the words inside it are about 0.1 s off. Captions made from them are marked approximate. To see what each line would do first, use [`narration-plan`](cli.md#agent-cli), which reads one old clip against one recording and changes nothing.
 
 ## Voice-over cuts stay extendable
 

@@ -84,12 +84,13 @@ function passages(old: readonly SourceWord[], next: readonly SourceWord[], match
  * The scenes with a new voice in `sceneId`. `old`: the clips of the old voice, or captions with its words.
  * `recordings` are laid out where the old voice was; `placed` are clips of the new voice that are on the
  * timeline already. They stay where they are, unless the old voice is somewhere else: then they go there as they
- * are to each other. `keep`: clips that stay where they are. Throws with a reason when nothing can follow.
+ * are to each other. `keep`: clips that stay where they are. `guessed`: the new words' times are guesses, which
+ * the captions then say of theirs. Throws with a reason when nothing can follow.
  */
-export function replaceVoice({ scenes, sceneId, old: oldIds, recordings, placed = [], keep = [], wordsOf, fps }: {
+export function replaceVoice({ scenes, sceneId, old: oldIds, recordings, placed = [], keep = [], wordsOf, guessed, fps }: {
 	scenes: readonly TScene[]; sceneId: string; old: readonly string[];
 	recordings?: readonly Recording[]; placed?: readonly string[]; keep?: readonly string[];
-	wordsOf: (mediaId: string) => readonly SourceWord[] | undefined; fps: FrameRate;
+	wordsOf: (mediaId: string) => readonly SourceWord[] | undefined; guessed?: boolean; fps: FrameRate;
 }): { scenes: TScene[]; told: ReplacedVoice } {
 	const scene = scenes.find(({ id }) => id === sceneId)!;
 	const all = tracksOf(scene.tracks).flatMap((track) => track.elements.map((element: TimelineElement) => ({ element, track })));
@@ -126,7 +127,7 @@ export function replaceVoice({ scenes, sceneId, old: oldIds, recordings, placed 
 
 	const layout = laid && layVoice({ recordings: recordings!, startOf: laid.startOf, old, next: heard, matches, grid: (at) => seconds(frame(at * TICKS_PER_SECOND)) });
 	const next = layout?.words ?? heard;
-	const voices = { old, next, matches };
+	const voices = { old, next, matches, guessed };
 	const map = voiceMap({ ...voices, frame: (TICKS_PER_SECOND * fps.denominator) / fps.numerator });
 
 	// The new voice's clips, like the old voice's: one for one where there are as many, else all like its first.

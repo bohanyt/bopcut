@@ -12,6 +12,7 @@ import { startPrompt } from "@/agent/components/connect-ai";
 import { AI_PRESENCE_EVENT, type AiActivity } from "@/agent/use-ai-presence";
 import { usePreviewSize } from "@/preview/components/render-tree-controller";
 import { ScriptRecordControls } from "./voice-over-control";
+import { offerNewVoice } from "@/revoice/new-voice";
 import { cn } from "@/utils/ui";
 import { scriptGoesBeside, SCRIPT_SHARE } from "./script-place";
 import { useScriptPanel } from "./script-store";
@@ -164,6 +165,20 @@ export function ScriptPanel({ projectId }: { projectId: string }) {
 	useEffect(() => {
 		useScriptPanel.setState({ currentCode: lines[line]?.code ?? null });
 	}, [line, lines]);
+
+	// Once the whole script is read, what was made before the voice can follow it.
+	const editor = useEditor();
+	const last = line === lines.length - 1;
+	useEffect(() => {
+		const { voiceOver } = editor;
+		let was = voiceOver.getSnapshot().phase;
+		const off = voiceOver.subscribe(() => {
+			const { phase } = voiceOver.getSnapshot();
+			if (was === "review" && phase === "idle") offerNewVoice({ editor, script: lines, last, t });
+			was = phase;
+		});
+		return () => { off(); };
+	}, [editor, last, lines, t]);
 
 	// The line being read stays in the middle while the person steps through the script, or starts at
 	// the top when it is taller than the list. Only the list scrolls (scrollIntoView would also scroll

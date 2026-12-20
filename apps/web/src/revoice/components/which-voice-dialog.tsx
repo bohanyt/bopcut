@@ -19,10 +19,10 @@ const clock = (ticks: number) => {
 /** Asks which voice the chosen clips replace, when several say the same. Mounted once in the editor. */
 export function WhichVoiceHost() {
 	const asking = useNewVoice((state) => state.asking);
-	return asking && <WhichVoiceDialog key={asking.clips.join()} clips={asking.clips} voices={asking.voices} />;
+	return asking && <WhichVoiceDialog key={asking.clips.join()} {...asking} />;
 }
 
-function WhichVoiceDialog({ clips, voices }: { clips: string[]; voices: OldVoice[] }) {
+function WhichVoiceDialog({ clips, voices, guesses }: NonNullable<ReturnType<typeof useNewVoice.getState>["asking"]>) {
 	const { t } = useI18n();
 	const editor = useEditor();
 	const [chosen, setChosen] = useState("0");
@@ -46,7 +46,7 @@ function WhichVoiceDialog({ clips, voices }: { clips: string[]; voices: OldVoice
 					onSubmit={(event) => {
 						event.preventDefault();
 						close();
-						putNewVoice({ editor, ids: new Set(clips), old: voices[Number(chosen)], t });
+						putNewVoice({ editor, ids: new Set(clips), old: voices[Number(chosen)], guesses, t });
 					}}
 				>
 					<DialogBody className="gap-3">

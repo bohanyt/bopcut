@@ -15,6 +15,8 @@ const SLACK = 0.25;
 export interface Voices {
 	old: readonly SourceWord[]; next: readonly SourceWord[];
 	matches: readonly { old: number; next: number }[];
+	/** The new voice's words have guessed times. */
+	guessed?: boolean;
 }
 /** A caption as it shows now: its place (ticks) and its words (seconds from its start). */
 export interface NewCaption { start: number; end: number; words: CaptionWord[]; reworded: boolean }
@@ -61,7 +63,7 @@ function ofVoice(element: TextElement, offset: number, old: readonly SourceWord[
  * What the captions become, by id; null for one whose words are not said any more. Captions that show something
  * else than the voice are not in it. `offset`: from a caption's start to its place on the timeline (ticks).
  */
-export function newCaptions({ captions, offset, voices: { old, next, matches }, frame }: {
+export function newCaptions({ captions, offset, voices: { old, next, matches, guessed }, frame }: {
 	captions: readonly TextElement[]; offset: number; voices: Voices; frame: (ticks: number) => number;
 }): Map<string, NewCaption | null> {
 	const found = captions.flatMap((element) => ofVoice(element, offset, old) ?? []).sort((a, b) => a.first - b.first || a.start - b.start);
@@ -91,7 +93,7 @@ export function newCaptions({ captions, offset, voices: { old, next, matches }, 
 			// Up to the next one where it was, and never over it.
 			const until = after && (follows || round(after.start) < round(end)) ? round(after.start) : round(end);
 			free = Math.max(from + frame(TICKS_PER_SECOND / 10), until);
-			result.set(caption.element.id, { start: from, end: free, ...texts(caption, words, { next, matches }, from, free) });
+			result.set(caption.element.id, { start: from, end: free, ...texts(caption, words, { next, matches, guessed }, from, free) });
 		}
 	}
 	return result;
@@ -142,7 +144,7 @@ const lastMatched = (matches: Voices["matches"], row: readonly Found[]) => {
 };
 
 /** The words of one caption, as it writes them where both voices say them. */
-function texts({ words: own }: Found, indices: readonly number[], { next, matches }: Pick<Voices, "next" | "matches">, start: number, end: number): Pick<NewCaption, "words" | "reworded"> {
+function texts({ words: own }: Found, indices: readonly number[], { next, matches, guessed }: Pick<Voices, "next" | "matches" | "guessed">, start: number, end: number): Pick<NewCaption, "words" | "reworded"> {
 	const before = new Map(matches.map((match) => [match.next, match.old]));
 	const length = (end - start) / TICKS_PER_SECOND;
 	const at = (seconds: number) => Math.round(Math.min(length, Math.max(0, seconds - start / TICKS_PER_SECOND)) * 1000) / 1000;
@@ -150,9 +152,9 @@ function texts({ words: own }: Found, indices: readonly number[], { next, matche
 	for (const index of indices) {
 		const spoken = next[index], was = before.get(index);
 		const kept = was === undefined ? [] : own.filter(({ old }) => old === was).map(({ word }) => word);
-		const parts = kept.length ? kept : spoken.text.trim().split(/\s+/).filter(Boolean).map((text) => ({ text }));
+		const parts: Pick<CaptionWord, "text" | "highlight">[] = kept.length ? kept : spoken.text.trim().split(/\s+/).filter(Boolean).map((text) => ({ text }));
 		const step = (spoken.end - spoken.start) / parts.length;
-		for (const [i, part] of parts.entries()) words.push({ ...part, start: at(spoken.start + i * step), end: at(spoken.start + (i + 1) * step) });
+		for (const [i, { text, highlight }] of parts.entries()) words.push({ text, ...(highlight && { highlight }), start: at(spoken.start + i * step), end: at(spoken.start + (i + 1) * step), ...(guessed && { approximate: true }) });
 	}
 	return { words, reworded: words.length !== own.length || words.some(({ text }, i) => text !== own[i].word.text) };
 }

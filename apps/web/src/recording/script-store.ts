@@ -21,3 +21,9 @@ export function takeNameWithLines(base: string, from: string | null, to: string 
 	const last = to ?? from;
 	return `${base} · ${first === last ? first : `${first}–${last}`}`;
 }
+
+/** The first and last script line a take is named after; null when its name has none. */
+export function linesOfTake(name: string): [from: string, to: string] | null {
+	const codes = / · ([a-z]{1,4}\d{1,4}[a-z]?)(?:–([a-z]{1,4}\d{1,4}[a-z]?))?$/i.exec(name);
+	return codes && [codes[1].toUpperCase(), (codes[2] ?? codes[1]).toUpperCase()];
+}
