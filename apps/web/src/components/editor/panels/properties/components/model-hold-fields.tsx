@@ -3,7 +3,9 @@
 // The hold of a part that hangs from an arm: what the hand holds, where, how strongly and which way the
 // elbow points (see model3d/hold). Shown under the part's own fields in the Parts section.
 import { useRef } from "react";
+import { toast } from "sonner";
 import { atRest, getElementLocalTime } from "@/animation";
+import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { EditorCore } from "@/core";
@@ -75,6 +77,12 @@ export function ModelHoldFields({ element, trackId, mediaAsset, hand }: { elemen
 		const [positionX, positionY, positionZ] = tools.gripPoint({ model, hold: { ...arm, object: next }, ...shownNow(editor, element) });
 		set({ object: next, positionX, positionY, positionZ }, ["positionX", "positionY", "positionZ"]);
 	};
+	const toKeyframes = () => {
+		const keyed = tools.holdAsKeys({ model, element, hand });
+		if (!keyed) return;
+		editor.timeline.updateElements({ updates: [{ trackId, elementId: element.id, patch: keyed }] });
+		toast.success(t("properties.holdKeyed", { upperArm: choices.upperArm, forearm: choices.forearm }));
+	};
 	const armSelect = (channel: "forearm" | "upperArm", options: readonly string[]) => (
 		<div className="flex flex-col gap-1.5">
 			<Label>{t(holdParamDefinition(hand, channel).labelKey!)}</Label>
@@ -109,6 +117,12 @@ export function ModelHoldFields({ element, trackId, mediaAsset, hand }: { elemen
 			{/* Most skeletons have the arm right above the hand; some have helper bones in between. */}
 			{object && choices.above.length > 2 && armSelect("forearm", choices.above.slice(0, choices.above.indexOf(choices.upperArm)))}
 			{object && choices.above.length > 2 && armSelect("upperArm", choices.above.slice(choices.above.indexOf(choices.forearm) + 1))}
+			{object && (
+				<div className="flex flex-col gap-1">
+					<Button variant="outline" size="sm" className="self-start text-xs" onClick={toKeyframes} data-hold-keys>{t("rules.toKeyframes")}</Button>
+					<p className="text-muted-foreground text-xs text-pretty">{t("rules.toKeyframesHint")}</p>
+				</div>
+			)}
 		</>
 	);
 }

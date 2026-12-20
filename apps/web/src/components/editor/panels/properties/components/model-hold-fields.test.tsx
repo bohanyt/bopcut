@@ -128,3 +128,14 @@ test("the panel says when the arm is too short at the playhead", async () => {
 	await act(async () => { editor.playback.seek({ time: t(0) }); });
 	expect(find("[data-hold-far]")).toBeNull();
 });
+
+test("Turn into keyframes lets go and leaves the arm where the hold had it, as one Undo step", async () => {
+	const editor = await render({ "hold.Hand.object": "Tool" });
+	const params = () => editor.timeline.getElementsWithTracks({ elements: [{ trackId: "t-main", elementId: "model" }] })[0].element.params as ParamValues;
+	await act(async () => { (find("[data-hold-keys]") as unknown as HTMLElement).click(); });
+	expect(params()["hold.Hand.object"]).toBe("");
+	expect(params()["part.Arm.rotationX"]).not.toBe(0);
+	expect(find("[data-hold-keys]")).toBeNull();
+	await act(async () => { editor.command.undo(); });
+	expect(params()).toEqual({ "hold.Hand.object": "Tool" });
+});

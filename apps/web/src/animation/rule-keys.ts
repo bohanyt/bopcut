@@ -156,8 +156,11 @@ function curvesOn({ channel, rule, value, limits, duration }: { channel: ScalarA
 	};
 	stops.forEach(look);
 	for (let time = 0; time < duration; time += LOOK) look(time);
-	const close = Math.max(1e-9, (high - low) * CLOSE);
+	return curveKeys({ valueAt, stops, close: Math.max(1e-9, (high - low) * CLOSE) });
+}
 
+/** As few keys as stay `close` to `valueAt`, with one at each of `stops` (ticks, in order): between two of those it is smooth. */
+export function curveKeys({ valueAt, stops, close }: { valueAt: (time: number) => number; stops: readonly number[]; close: number }): Key[] {
 	const keys: Key[] = [];
 	const add = (curve: Curve) => {
 		const last = keys[keys.length - 1];
