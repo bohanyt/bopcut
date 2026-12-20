@@ -18,6 +18,7 @@ import { writeElementParamValue, type ElementParamDefinition } from "@/params/re
 import type { TimelineElement } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { useElementPlayhead } from "../hooks/use-element-playhead";
+import { useShownParamValue } from "../hooks/use-shown-param-value";
 import { PropertyParamField } from "./property-param-field";
 import { ElementParamField } from "./element-params-tab";
 import { fillScale, resizeUniformly } from "@/media/fill-scale";
@@ -81,6 +82,8 @@ export function ScaleFields({
 	}));
 	const x = valueOf({ param: xParam, base: baseX });
 	const y = valueOf({ param: yParam, base: baseY });
+	const shownX = useShownParamValue({ element, trackId, param: xParam, localTime, saved: x });
+	const shownY = useShownParamValue({ element, trackId, param: yParam, localTime, saved: y });
 	// Uniform while both sides have one size, as a new clip does; the person can split them.
 	const [uniform, setUniform] = useState(() => Math.abs(Math.abs(x) - Math.abs(y)) < 1e-6);
 
@@ -129,7 +132,6 @@ export function ScaleFields({
 		: null;
 	const xKey = keyframeAt(xParam);
 	const yKey = keyframeAt(yParam);
-	const size = Math.max(Math.abs(x), Math.abs(y));
 	const resizeTo = (next: number) => {
 		editor.timeline.previewElements({
 			updates: [{ trackId, elementId: element.id, updates: updatesFor(resizeUniformly({ x, y, size: next })) }],
@@ -159,7 +161,7 @@ export function ScaleFields({
 	return (
 		<PropertyParamField
 			param={sizeParam}
-			value={size}
+			value={Math.max(Math.abs(shownX), Math.abs(shownY))}
 			clipSeconds={element.duration / TICKS_PER_SECOND}
 			suffix="%"
 			afterLabel={<>{quickSizes}{uniformSwitch}</>}
