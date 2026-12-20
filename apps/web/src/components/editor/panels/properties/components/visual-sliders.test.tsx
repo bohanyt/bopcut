@@ -2,7 +2,11 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, tes
 import { Window } from "happy-dom";
 import { act } from "react";
 import type { Root } from "react-dom/client";
+import { upsertPathKeyframe } from "@/animation";
+import { getParamChannelLayout } from "@/params";
+import type { ParamGroup } from "./element-params-tab";
 import { fixture } from "@/timeline/__tests__/compound-fixtures";
+import { mediaTimeFromSeconds } from "@/wasm";
 import { fromSliderPosition, keyedSliderValue, scrubPerPixel, settleOnDetent, SLIDER_POSITIONS, toSliderPosition } from "@/params/slider-scale";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
@@ -84,15 +88,15 @@ const globals = {
 const originals = Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
 let root: Root | null = null;
 
-function Panel({ paramKeys }: { paramKeys: string[] }) {
+function Panel({ paramKeys, groups }: { paramKeys: string[]; groups?: ParamGroup[] }) {
 	const editor = useEditor();
 	useEditor((e) => e.scenes.getActiveSceneOrNull());
 	const elements = useEditor((e) => e.selection.getSelectedElements());
 	const [selected] = editor.timeline.getElementsWithTracks({ elements });
-	return selected && <ElementParamsTab element={selected.element} trackId={elements[0].trackId} paramKeys={paramKeys as never} sectionKey="transform" />;
+	return selected && <ElementParamsTab element={selected.element} trackId={elements[0].trackId} paramKeys={paramKeys as never} groups={groups} sectionKey="transform" />;
 }
 
-async function show(paramKeys: string[], clip = { trackId: "t-main", elementId: "bg" }) {
+async function show(paramKeys: string[], clip = { trackId: "t-main", elementId: "bg" }, groups?: ParamGroup[]) {
 	EditorCore.reset();
 	const editor = EditorCore.getInstance();
 	editor.save.stop();
@@ -109,7 +113,7 @@ async function show(paramKeys: string[], clip = { trackId: "t-main", elementId: 
 	editor.selection.setSelectedElements({ elements: [clip] });
 	const { createRoot } = await import("react-dom/client");
 	root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as never);
-	await act(async () => { root?.render(<LocaleProvider initialLocale="en"><Panel paramKeys={paramKeys} /></LocaleProvider>); });
+	await act(async () => { root?.render(<LocaleProvider initialLocale="en"><Panel paramKeys={paramKeys} groups={groups} /></LocaleProvider>); });
 }
 
 beforeAll(() => {
@@ -189,6 +193,77 @@ describe("a video clip's settings", () => {
 		await act(async () => { editor.command.undo(); });
 		expect(saved()["transform.positionX"] ?? 0).toBe(0);
 		expect(editor.command.canUndo()).toBe(false);
+	});
+
+	test("the numbers follow the clip while it is dragged, resized or turned in the preview", async () => {
+		await show(["transform.positionX", "transform.positionY", "transform.rotate"]);
+		const editor = EditorCore.getInstance();
+		const clip = { trackId: "t-main", elementId: "bg" };
+		const saved = () => editor.scenes.getActiveScene().tracks.main.elements[0];
+		const fields = () => [...dom.document.querySelectorAll("input")].map((input) => input.value);
+		const drag = (params: Record<string, number>, on = clip) => act(async () => {
+			const { element } = editor.timeline.getElementsWithTracks({ elements: [on] })[0];
+			editor.timeline.previewElements({ updates: [{ ...on, updates: { params: { ...element.params, ...params } } }] });
+		});
+		await drag({ "transform.positionX": 120, "transform.rotate": 30 });
+		expect(fields()).toEqual(["120", "0", "30"]);
+		expect(dom.document.querySelector("[role=slider]")?.getAttribute("aria-valuenow")).toBe("30");
+		expect(saved().params["transform.positionX"] ?? 0).toBe(0);
+		await act(async () => { editor.timeline.discardPreview(); });
+		expect(fields()).toEqual(["0", "0", "0"]);
+
+		await drag({ "transform.positionX": 70 });
+		await act(async () => { editor.timeline.commitPreview(); });
+		expect(fields()).toEqual(["70", "0", "0"]);
+		// Another clip's drag is not this clip's.
+		await drag({ "transform.positionX": 500 }, { trackId: "t-text", elementId: "title" });
+		expect(fields()).toEqual(["70", "0", "0"]);
+		await act(async () => { editor.timeline.discardPreview(); });
+
+		// With keyframes, the number of this moment.
+		await act(async () => {
+			editor.timeline.upsertKeyframes({ keyframes: [0, 1].map((second) => ({ ...clip, propertyPath: "transform.positionX" as const, time: mediaTimeFromSeconds({ seconds: second }), value: second * 100 })) });
+			editor.playback.seek({ time: mediaTimeFromSeconds({ seconds: 0.5 }) });
+		});
+		expect(fields()[0]).toBe("50");
+		await act(async () => {
+			const animations = upsertPathKeyframe({
+				animations: saved().animations,
+				propertyPath: "transform.positionX",
+				time: mediaTimeFromSeconds({ seconds: 0.5 }),
+				value: 80,
+				channelLayout: getParamChannelLayout({ param: { type: "number" } as never }),
+				coerceValue: ({ value }) => value,
+			});
+			editor.timeline.previewElements({ updates: [{ ...clip, updates: { animations } }] });
+		});
+		expect(fields()[0]).toBe("80");
+		expect(Object.keys(saved().animations ?? {})).toHaveLength(1);
+	});
+
+	test("the one size of a clip follows it too, and an edit in the field starts from the saved clip", async () => {
+		await show([], undefined, [{ rows: [{ scale: ["transform.scaleX", "transform.scaleY"] }] }]);
+		const editor = EditorCore.getInstance();
+		const saved = () => editor.scenes.getActiveScene().tracks.main.elements[0].params;
+		const input = dom.document.querySelector("input") as unknown as HTMLInputElement;
+		expect(input.value).toBe("100");
+		await act(async () => {
+			editor.timeline.previewElements({ updates: [{ trackId: "t-main", elementId: "bg", updates: { params: { ...saved(), "transform.scaleX": 1.5, "transform.scaleY": 1.5 } } }] });
+		});
+		expect(input.value).toBe("150");
+		await act(async () => { editor.timeline.discardPreview(); });
+		expect(input.value).toBe("100");
+		// What is typed stays as typed while it previews itself.
+		await act(async () => {
+			input.focus();
+			Object.getOwnPropertyDescriptor(dom.HTMLInputElement.prototype, "value")!.set!.call(input, "50.");
+			input.dispatchEvent(new dom.Event("input", { bubbles: true }) as never);
+		});
+		expect(input.value).toBe("50.");
+		expect(editor.timeline.isPreviewActive()).toBe(true);
+		await act(async () => { input.blur(); });
+		expect(input.value).toBe("50");
+		expect(saved()).toMatchObject({ "transform.scaleX": 0.5, "transform.scaleY": 0.5 });
 	});
 
 	test("arrow keys move a curved slider, as a blur's intensity has, by its step", async () => {

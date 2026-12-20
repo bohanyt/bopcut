@@ -6,6 +6,7 @@ import { useI18n } from "@/i18n/provider";
 import type { StaticMessageKey } from "@/i18n/translate";
 import { useElementPlayhead } from "@/components/editor/panels/properties/hooks/use-element-playhead";
 import { useKeyframedParamProperty } from "@/components/editor/panels/properties/hooks/use-keyframed-param-property";
+import { liveParamValue } from "@/components/editor/panels/properties/live-param-value";
 import { PropertyParamField } from "@/components/editor/panels/properties/components/property-param-field";
 import type { ParamDefinition, ParamValue, ParamValues } from "@/params";
 import { shiftAllKeys } from "@/preview/transform-gesture";
@@ -226,6 +227,7 @@ export function ElementParamField({
 		<PropertyParamField
 			param={shown ?? param}
 			value={resolvedValue}
+			live={(editor) => liveParamValue({ editor, element, trackId, param, localTime })}
 			clipSeconds={element.duration / TICKS_PER_SECOND}
 			suffix={suffix}
 			afterLabel={afterLabel}

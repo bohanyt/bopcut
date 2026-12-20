@@ -18,6 +18,7 @@ import { writeElementParamValue, type ElementParamDefinition } from "@/params/re
 import type { TimelineElement } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { useElementPlayhead } from "../hooks/use-element-playhead";
+import { liveParamValue } from "../live-param-value";
 import { PropertyParamField } from "./property-param-field";
 import { ElementParamField } from "./element-params-tab";
 import { fillScale, resizeUniformly } from "@/media/fill-scale";
@@ -160,6 +161,10 @@ export function ScaleFields({
 		<PropertyParamField
 			param={sizeParam}
 			value={size}
+			live={(editor) => {
+				const live = [xParam, yParam].map((param) => liveParamValue({ editor, element, trackId, param, localTime }));
+				return live.includes(null) ? null : Math.max(...live.map((side) => Math.abs(side ?? 0)));
+			}}
 			clipSeconds={element.duration / TICKS_PER_SECOND}
 			suffix="%"
 			afterLabel={<>{quickSizes}{uniformSwitch}</>}
