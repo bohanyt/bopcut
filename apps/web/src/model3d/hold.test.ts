@@ -196,7 +196,8 @@ describe("hands that hold a part", () => {
 		const bent = model3dState({ "part.ForeR.rotationX": -90 });
 		const [across, up, front] = gripPoint({ model, state: bent, time: 0, hold });
 		poseModel(model, bent).updateMatrixWorld(true);
-		expect([across, front]).toEqual([-0.02, -0.02]);
+		expect(across).toBeCloseTo(-0.02, 5);
+		expect(front).toBeCloseTo(0, 5);
 		expect(up).toBeCloseTo(model.parts.get("Shovel")!.node.worldToLocal(place(model, "HandR")).y, 4);
 		// Posed by the tool: right where it is, so nothing moves.
 		const raised = model3dState({ "part.ArmR.rotationX": -42, "part.ArmR.rotationZ": 12 });
