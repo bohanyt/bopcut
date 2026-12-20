@@ -7,7 +7,7 @@ export const OUTLINE_SPREAD_SHADER = "outline-spread";
 export const OUTLINE_COMPOSITE_SHADER = "outline-composite";
 
 const WHITE = "#ffffff";
-/** Width is in pixels of a frame whose short side is 1080, so a 4K export looks like the preview. */
+/** Width is in pixels of a clip shown with a short side of 1080 (text: of such a frame), so the line grows with the clip and a 4K export looks like the preview. */
 const REFERENCE_SHORT_SIDE = 1080;
 const MAX_WIDTH = 60;
 
