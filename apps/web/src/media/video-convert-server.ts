@@ -238,17 +238,6 @@ export function oneAtATime<T>(signal: AbortSignal, run: () => Promise<T>, onWait
 	return result;
 }
 
-/**
- * `POST /api/agent/video-convert`: a video the browser cannot decode (SpeedHQ, ProRes, DNxHD, QuickTime
- * Animation, HEVC where the browser lacks it), converted to one it can. A video with transparent pixels
- * becomes VP9 WebM with alpha; any other becomes H.264 MP4 (the GPU's encoder when one works, see h264-encoder), or
- * VP9 WebM when the request says the browser cannot decode H.264 either. Every audio track is kept.
- *
- * The file is streamed to disk and the converted one streamed back, so neither is held in memory.
- * Encodes run one at a time and at low priority, behind the job gate (services/jobs/job-gate); the
- * probes before them are short and run at once. A request with CONVERT_ID_HEADER reports its progress
- * (waiting, then the share encoded and the time left) to `GET ?progress=<id>` (see convert-progress).
- */
 // FFmpeg commands found to run, with their ffprobe: asked once, then not again while the server runs.
 const ffmpegFound = new Set<string>();
 
@@ -286,9 +275,46 @@ export async function handleConvertCheck(request: Request, { runner = defaultRun
 	return Response.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
 }
 
-export async function handleVideoConvert(request: Request, {
-	runner = defaultRunner, encodeRunner, uploadIdleMs = UPLOAD_IDLE_MS, stallMs = ENCODE_STALL_MS, scratchRoot = defaultConvertScratchRoot(), measure = freeSpace,
-}: {
+/**
+ * `POST /api/agent/video-convert`: a video the browser cannot decode (SpeedHQ, ProRes, DNxHD, QuickTime
+ * Animation, HEVC where the browser lacks it), converted to one it can. A video with transparent pixels
+ * becomes VP9 WebM with alpha; any other becomes H.264 MP4 (the GPU's encoder when one works, see h264-encoder), or
+ * VP9 WebM when the request says the browser cannot decode H.264 either. Every audio track is kept.
+ *
+ * The file is streamed to disk and the converted one streamed back, so neither is held in memory.
+ * Encodes run one at a time and at low priority, behind the job gate (services/jobs/job-gate); the
+ * probes before them are short and run at once. A request with CONVERT_ID_HEADER reports its progress
+ * (waiting, then the share encoded and the time left) to `GET ?progress=<id>` (see convert-progress).
+ */
+export async function handleVideoConvert(request: Request, options?: ConvertRequestOptions): Promise<Response> {
+	return convertRequest(request, async ({ dir, max, idleMs }) => {
+		const input = path.join(dir, "in");
+		if (!(await saveLimited({ request, file: input, max, idleMs }))) return "too large";
+		if (!(await fs.stat(input)).size) return Response.json({ error: "The file is empty" }, { status: 400 });
+		return {
+			files: [input],
+			async inspect({ run, ffmpeg, ffprobe }) {
+				const facts = await probeVideo(run, ffprobe, input);
+				if (!facts) return Response.json({ error: "The file has no video to convert" }, { status: 422 });
+				const alpha = ALPHA_PIXEL_FORMAT.test(facts.pixelFormat) && await hasTransparentPixel({ run, ffmpeg, input, dir, duration: facts.duration });
+				return { duration: facts.duration, alpha };
+			},
+			encode: (encodeOptions) => encodeForBrowser({ ...encodeOptions, input }),
+		};
+	}, options);
+}
+
+/** What a conversion request sent, once saved: how to read it and what to make of it. */
+export type SavedUpload = {
+	/** Removed once the video is made, before it is sent: they can be gigabytes. */
+	files: string[];
+	/** The seconds of the video to make, whether it needs transparency, and the container when the codec decides it. */
+	inspect(tools: { run: (tool: string[], args: string[], label: string) => Promise<string>; ffmpeg: string[]; ffprobe: string[] }):
+		Promise<{ duration: number; alpha: boolean; webm?: boolean } | Response>;
+	encode(options: Omit<Parameters<typeof encodeForBrowser>[0], "input">): Promise<unknown>;
+};
+
+export type ConvertRequestOptions = {
 	/** Runs the probes. */
 	runner?: Runner;
 	/** An upload that sends nothing for this long is answered 408. */
@@ -300,15 +326,31 @@ export async function handleVideoConvert(request: Request, {
 	/** Where the conversion's files go while it runs (see convertScratch). */
 	scratchRoot?: string;
 	measure?: FreeSpace;
-} = {}): Promise<Response> {
+};
+
+/**
+ * One request that sends files and is answered with a video the browser decodes, as handleVideoConvert says. `save`
+ * writes what it sends into a private folder: "too large" past `max` bytes, or the Response that refuses it.
+ */
+export async function convertRequest(
+	request: Request,
+	save: (into: { dir: string; max: number; idleMs: number; hasSpace: (size: number) => Promise<Response | null> }) => Promise<SavedUpload | Response | "too large">,
+	{
+		runner = defaultRunner, encodeRunner, uploadIdleMs = UPLOAD_IDLE_MS, stallMs = ENCODE_STALL_MS, scratchRoot = defaultConvertScratchRoot(), measure = freeSpace,
+	}: ConvertRequestOptions = {},
+): Promise<Response> {
 	const { maxBytes, maxMinutes } = convertLimits();
 	const tooLarge = () => Response.json({ error: `Videos larger than ${Math.round(maxBytes / MIB)} MB are not converted` }, { status: 413 });
 	// Said before gigabytes are sent: the browser gives the file's size.
 	const declared = Number(request.headers.get("content-length")) || 0;
 	if (declared > maxBytes) return tooLarge();
 	await recoverConvertScratch(scratchRoot);
-	const short = await convertSpaceProblem({ size: declared, scratchRoot, measure });
-	if (short) return Response.json({ error: short }, { status: 507 });
+	const hasSpace = async (size: number) => {
+		const short = await convertSpaceProblem({ size, scratchRoot, measure });
+		return short ? Response.json({ error: short }, { status: 507 }) : null;
+	};
+	const short = await hasSpace(declared);
+	if (short) return short;
 	let dir: string | undefined;
 	// Made once the try below can finish it.
 	const progress = progressReporter(request.headers.get(CONVERT_ID_HEADER));
@@ -317,9 +359,9 @@ export async function handleVideoConvert(request: Request, {
 	try {
 		dir = await convertScratch("convert", scratchRoot);
 		const scratch = dir;
-		const input = path.join(dir, "in");
-		if (!(await saveLimited({ request, file: input, max: maxBytes, idleMs: uploadIdleMs }))) return tooLarge();
-		if (!(await fs.stat(input)).size) return Response.json({ error: "The file is empty" }, { status: 400 });
+		const saved = await save({ dir, max: maxBytes, idleMs: uploadIdleMs, hasSpace });
+		if (saved === "too large") return tooLarge();
+		if (saved instanceof Response) return saved;
 		// Counted from here for the probes, and again from the encode's start: a large file that took long
 		// to arrive, or waited for other conversions, still gets the whole time to encode.
 		const limit = Math.min(MAX_TIMER_MS, Math.round(maxMinutes * 60_000));
@@ -327,11 +369,10 @@ export async function handleVideoConvert(request: Request, {
 		const signal = AbortSignal.any([request.signal, deadline]);
 		const tools = toolsFromEnv();
 		const run = (tool: string[], args: string[], label: string) => runTool(runner, tool, args, label, signal);
-		const facts = await probeVideo(run, fileProbeCommand(tools.ffmpeg[0]), input);
-		if (!facts) return Response.json({ error: "The file has no video to convert" }, { status: 422 });
-		const alpha = ALPHA_PIXEL_FORMAT.test(facts.pixelFormat) &&
-			await hasTransparentPixel({ run, ffmpeg: tools.ffmpeg, input, dir, duration: facts.duration });
-		const webm = alpha || request.headers.get(VIDEO_TARGET_HEADER) === "vp9";
+		const facts = await saved.inspect({ run, ffmpeg: tools.ffmpeg, ffprobe: fileProbeCommand(tools.ffmpeg[0]) });
+		if (facts instanceof Response) return facts;
+		const { alpha } = facts;
+		const webm = facts.webm ?? (alpha || request.headers.get(VIDEO_TARGET_HEADER) === "vp9");
 		const output = path.join(dir, webm ? "out.webm" : "out.mp4");
 		const stall = encodeStallGuard({ duration: facts.duration, stallMs });
 		const encode = (encodeRunner ?? ((onOutput) => (command, args, activeSignal, filesRoot) =>
@@ -350,8 +391,8 @@ export async function handleVideoConvert(request: Request, {
 			const stop = AbortSignal.any([request.signal, deadline = AbortSignal.timeout(limit)]);
 			// No share yet: the encode may still wait for a job slot behind other background work.
 			progress.report({ stage: "converting", fraction: null, secondsLeft: null });
-			return encodeForBrowser({
-				encode: stall.wrap(encode), runner, ffmpeg: tools.ffmpeg, input, output, alpha, webm, maxBytes, signal: stop,
+			return saved.encode({
+				encode: stall.wrap(encode), runner, ffmpeg: tools.ffmpeg, output, alpha, webm, maxBytes, signal: stop,
 				// Another encoder starts over: so do the share and the time left.
 				onRetry: () => {
 					encodeStart = null;
@@ -364,7 +405,7 @@ export async function handleVideoConvert(request: Request, {
 			return Response.json({ error: `The converted video would be larger than ${Math.round(maxBytes / MIB)} MB` }, { status: 413 });
 		}
 		// Only the converted file is kept while it is sent: the source can be gigabytes.
-		await fs.rm(input, { force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {});
+		for (const file of saved.files) await fs.rm(file, { force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {});
 		const body = await streamFile(output, () => removeScratch(scratch));
 		streaming = true;
 		return new Response(body, {

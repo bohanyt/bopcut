@@ -8,6 +8,7 @@ import path from "node:path";
 import { handleRetrieve } from "@/retrieval/server";
 import { handleGif } from "@/media/gif-server";
 import { handleGifExport } from "@/export/gif-export-server";
+import { handleVideoJoin } from "@/media/split-upload-server";
 import { handleConvertCheck, handleVideoConvert } from "@/media/video-convert-server";
 import { FETCH_ID_HEADER, handleConvertProgress } from "@/media/convert-progress";
 import { handleSfx, libraryPreviewFile } from "@/sounds/sfx-server";
@@ -312,5 +313,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 	// An exported video made into a GIF (see export/gif.ts).
 	if (slug[0] === "gif-export") return handleGifExport(req);
 	if (slug[0] === "video-convert") return handleVideoConvert(req);
+	// The parts of a split recording dropped into the editor, joined into one video.
+	if (slug[0] === "video-join") return handleVideoJoin(req);
 	return Response.json({ error: "Not found" }, { status: 404 });
 }
