@@ -924,11 +924,15 @@ test("a render page's load error past its limit still fails the job, with the ge
 	} finally {
 		clearTimeout(watchdog);
 		controller.abort();
+		// Its job lets go of the render slot a moment after its answer ends; the next test needs it free.
+		await slotFree();
 		await rm(workspace, { recursive: true, force: true, maxRetries: 3 });
 	}
 });
 
 test("renders queue behind the running one and start in turn; a full queue is refused", async () => {
+	// A render left over from an earlier test would run ahead of the first one here.
+	await slotFree();
 	const workspace = await mkdtemp(path.join(tmpdir(), "agent-render-queue-"));
 	const readers: ReadableStreamDefaultReader<string>[] = [];
 	const open = async (signal?: AbortSignal) => {
