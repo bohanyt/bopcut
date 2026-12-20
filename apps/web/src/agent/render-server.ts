@@ -180,6 +180,8 @@ export async function startRender(req: Request, workspace: string, resolveProjec
 	}
 	let output!: ReadableStreamDefaultController<Uint8Array>;
 	let done = false;
+	/** The render this one became once its turn came: it ends with this request, so it does not hold the slot for nobody. */
+	let turned: ReadableStreamDefaultReader<Uint8Array> | undefined;
 	const send = (event: object) => {
 		if (!done) output.enqueue(new TextEncoder().encode(JSON.stringify(event) + "\n"));
 	};
@@ -192,6 +194,7 @@ export async function startRender(req: Request, workspace: string, resolveProjec
 			announceQueue();
 		}
 		try { output.close(); } catch { /* Client disconnected. */ }
+		void turned?.cancel().catch(() => {});
 	};
 	let last: string | undefined;
 	const waiting: Waiting = {
@@ -215,6 +218,9 @@ export async function startRender(req: Request, workspace: string, resolveProjec
 				return;
 			}
 			const reader = started.body.getReader();
+			turned = reader;
+			// Gone while it started.
+			if (done) void reader.cancel().catch(() => {});
 			try {
 				for (;;) {
 					const { value, done: ended } = await reader.read();
