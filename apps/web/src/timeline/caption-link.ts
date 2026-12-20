@@ -75,6 +75,8 @@ export function followCaptionSources({ before, after }: { before: SceneTracks; a
 	if (linked.length === 0) return after;
 	const was = indexById(before);
 	const now = indexById(after);
+	// One clip speaks hundreds of captions: what became of it is looked up once.
+	const became = new Map<string, ReturnType<typeof successorsOf>>();
 	const replaced = new Map<string, TimelineElement[]>();
 	for (const { element: caption, track } of linked) {
 		const captionBefore = was.get(caption.id)?.element;
@@ -82,7 +84,8 @@ export function followCaptionSources({ before, after }: { before: SceneTracks; a
 		const source = was.get(caption.captionOf);
 		if (!source) continue;
 		const clip = source.element;
-		const { pieces: successors, replacement } = successorsOf({ clip, was, now, after });
+		if (!became.has(clip.id)) became.set(clip.id, successorsOf({ clip, was, now, after }));
+		const { pieces: successors, replacement } = became.get(clip.id)!;
 		// Another file in its place (a new take): the caption names the new clip and stays as it is.
 		if (replacement) {
 			replaced.set(caption.id, [{ ...caption, captionOf: replacement.id }]);
