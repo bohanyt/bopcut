@@ -1,5 +1,5 @@
-// A 3D scene that starts without a pause: while the timeline plays, the next one is got ready before the
-// playhead is there, a little after each frame that is on screen.
+// A 3D scene or model that starts without a pause: while the timeline plays, the next one is got ready before
+// the playhead is there, a little after each frame that is on screen.
 import type { AnyBaseNode } from "@/services/renderer/nodes/base-node";
 import { type SceneStart, startingScenes } from "@/services/renderer/resolve";
 import { TICKS_PER_SECOND } from "@/wasm";

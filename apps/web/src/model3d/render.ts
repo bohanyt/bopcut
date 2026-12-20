@@ -634,8 +634,23 @@ function drawInRenderer(model: PreparedModel, now: Pose, { width, height, pixelS
 	return gl.domElement;
 }
 
-/** Draws a model into the renderer's own canvas, `width` by `height`. */
-function drawPose(gl: THREE.WebGLRenderer, model: PreparedModel, { state, time, moved }: Pose, { width, height, pixelScale }: { width: number; height: number; pixelScale: number }): void {
+/** The picture a clip on its own shows first, to get ready before it does (see ready.ts). */
+export type ModelPicture = { model: PreparedModel; state: Model3dState; time: number; width: number; height: number; pixelScale: number };
+
+/** Has the graphics card put the shaders of a model on its own together, without drawing it; done once they are there. */
+export async function compileModel(gl: THREE.WebGLRenderer, { model, ...now }: ModelPicture): Promise<void> {
+	let waiting: Promise<unknown> | undefined;
+	drawPose(gl, model, now, now, (scene, camera) => { waiting = gl.compileAsync(scene, camera); });
+	await waiting;
+}
+
+/** Draws a model on its own for nobody to see: what its first picture waits for is there after it. */
+export function drawModelOnce({ model, ...now }: ModelPicture): void {
+	drawInRenderer(model, now, now);
+}
+
+/** Draws a model into the renderer's own canvas, `width` by `height`; with `compile` only gives it that to do. */
+function drawPose(gl: THREE.WebGLRenderer, model: PreparedModel, { state, time, moved }: Pose, { width, height, pixelScale }: { width: number; height: number; pixelScale: number }, compile?: (scene: THREE.Scene, camera: THREE.Camera) => void): void {
 	const scene = new THREE.Scene();
 	const posed = poseModel(model, state, time);
 	applyShading(model.root, state);
@@ -646,6 +661,7 @@ function drawPose(gl: THREE.WebGLRenderer, model: PreparedModel, { state, time, 
 	const ground = addStageLight({ scene, root: posed, state, box: standingBox(model.rest, model.fileNode.node) });
 	const background = state.background.mode;
 	try {
+		if (compile) return compile(scene, camera);
 		if (background === "sky") drawSky(gl, camera, state);
 		if (moved) {
 			camera.projectionMatrix.premultiply(moved);
