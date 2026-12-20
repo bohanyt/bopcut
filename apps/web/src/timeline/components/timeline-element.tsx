@@ -85,6 +85,7 @@ import { useMemo, type ReactNode } from "react";
 import { type CutWarning, cutWarnings } from "@/timeline/word-cuts";
 import type { SourceWord } from "@/media/words";
 import { reviewHeldIds } from "@/timeline/bookmarks/review";
+import { lostStretches } from "@/attach/point-path";
 import { clipLabel, followedClip } from "@/attach/targets";
 import { useShotSplitPreview, type ShotCutMark } from "./shot-split-dialog";
 import { useTightenPausesPreview } from "@/editing/components/tighten-pauses-dialog";
@@ -810,6 +811,16 @@ function ElementInner({
 									}}
 								/>
 							)}
+							{lostStretches(visibleElement).map(({ from, to }) => (
+								// Where the point it follows was lost: it waits there.
+								<span
+									key={from}
+									aria-hidden="true"
+									data-point-lost-span=""
+									className="bg-caution pointer-events-none absolute bottom-0 h-1.5"
+									style={{ left: `${(100 * from) / visibleElement.duration}%`, width: `${(100 * (to - from)) / visibleElement.duration}%` }}
+								/>
+							))}
 						</div>
 						{expandedContent}
 					</button>

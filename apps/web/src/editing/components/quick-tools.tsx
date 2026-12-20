@@ -15,11 +15,13 @@ import {
 	PaintBrush01Icon,
 	Redo02Icon,
 	ScissorIcon,
+	Target01Icon,
 	TextIcon,
 	Undo02Icon,
 	VolumeLowIcon,
 } from "@hugeicons/core-free-icons";
 import { invokeAction } from "@/actions";
+import { pointVideos, startPointPick } from "@/attach/point-pick";
 import { Button } from "@/components/ui/button";
 import { useAssetsPanelStore } from "@/components/editor/panels/assets/assets-panel-store";
 import { usePropertiesStore } from "@/components/editor/panels/properties/stores/properties-store";
@@ -61,6 +63,7 @@ const LABELS: Record<QuickToolId, StaticMessageKey> = {
 	style: "quickTools.style",
 	animation: "properties.animation",
 	editText: "text.edit",
+	followPoint: "attach.point.tool",
 };
 const ICONS: Record<QuickToolId, IconSvgElement> = {
 	tightenPauses: ArrowShrinkIcon,
@@ -72,6 +75,7 @@ const ICONS: Record<QuickToolId, IconSvgElement> = {
 	style: PaintBrush01Icon,
 	animation: KeyframeAddIcon,
 	editText: TextIcon,
+	followPoint: Target01Icon,
 };
 
 /** Shows a Properties part for the clip; on a phone, in the sheet. */
@@ -115,9 +119,15 @@ export function useQuickTools(clip: ElementRef | null, { phone, strip }: { phone
 			useTemplateFocus.setState({ elementId: clip.elementId });
 			openProperties(element.type, "compound", phone);
 		},
+		// The point is picked in the preview: on a phone, not under the sheet.
+		followPoint: () => {
+			if (phone) usePhoneSheet.getState().setSheet(null);
+			startPointPick(editor, clip);
+		},
 	};
+	const scene = editor.scenes.getActiveScene();
 	const content = strip && element.type === "compound" ? editor.scenes.getScenes().find(({ id }) => id === element.sceneId) : undefined;
-	return quickToolsFor({ element, asset, locked: isLockedElement(track, element), fillsIn: !!content && hasTextField(content) }).map((id) => ({
+	return quickToolsFor({ element, asset, locked: isLockedElement(track, element), fillsIn: !!content && hasTextField(content), overVideo: scene.space !== "3d" && pointVideos({ tracks: scene.tracks, clip: element }).length > 0 }).map((id) => ({
 		id,
 		label: t(LABELS[id]),
 		icon: ICONS[id],

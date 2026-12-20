@@ -1,13 +1,14 @@
 import type { MediaAsset } from "@/media/types";
 import { mediaSupportsAudio } from "@/media/media-utils";
 import { hasNormalizableSound } from "@/media/clip-loudness";
+import { isController } from "@/attach/controller";
 import { canFollowFace } from "@/reframe/follow-trace";
 import type { TimelineElement } from "@/timeline";
 import { canCleanVoice } from "./clean-voice";
 import { canDuckMusic } from "./duck-music";
 
 /** A one-click tool for the selected clip (#1728), as Properties and the phone's strip show it. */
-export type QuickToolId = "tightenPauses" | "followFace" | "cleanVoice" | "makeCaptions" | "lowerMusic" | "fade" | "style" | "animation" | "editText";
+export type QuickToolId = "tightenPauses" | "followFace" | "cleanVoice" | "makeCaptions" | "lowerMusic" | "fade" | "style" | "animation" | "editText" | "followPoint";
 
 /**
  * What the clip is, for the tools that fit it:
@@ -40,14 +41,15 @@ export const MAX_QUICK_TOOLS = 6;
 /**
  * The tools that fit the clip, in order: none for a locked clip (its tools would change it). Each is one
  * the clip menu or a Properties tab already has; Tighten pauses reads recordings only (audio clips).
- * `fillsIn`: it is a template with words to fill in.
+ * `fillsIn`: it is a template with words to fill in. `overVideo`: a video shows while it does, so it can follow a point in that.
  */
-export function quickToolsFor({ element, asset, locked, fillsIn }: { element: TimelineElement; asset: MediaAsset | null; locked: boolean; fillsIn?: boolean }): QuickToolId[] {
+export function quickToolsFor({ element, asset, locked, fillsIn, overVideo }: { element: TimelineElement; asset: MediaAsset | null; locked: boolean; fillsIn?: boolean; overVideo?: boolean }): QuickToolId[] {
 	if (locked) return [];
+	const onPoint = !!overVideo && ((element.type === "text" && !element.caption) || element.type === "sticker" || element.type === "image" || (element.type === "graphic" && !isController(element)));
 	const sound = hasNormalizableSound(element, element.type === "video" ? mediaSupportsAudio({ media: asset }) && asset?.hasAudio !== false : true);
 	const kind = clipKind(element, asset);
 	const tools: (QuickToolId | false)[] =
-		kind === "text" ? ["style", "animation"]
+		kind === "text" ? ["style", "animation", onPoint && "followPoint"]
 		: kind === "talking" ? [
 			element.type === "audio" && "tightenPauses",
 			canFollowFace(element) && "followFace",
@@ -57,6 +59,6 @@ export function quickToolsFor({ element, asset, locked, fillsIn }: { element: Ti
 		: kind === "music" ? [canDuckMusic(element) && "lowerMusic", "fade"]
 		: kind === "sound" ? ["tightenPauses", canCleanVoice(element) && sound && "cleanVoice", canDuckMusic(element) && "lowerMusic", "fade", "makeCaptions"]
 		: kind === "picture" ? [canFollowFace(element) && "followFace", "animation"]
-		: [!!fillsIn && "editText"];
+		: [!!fillsIn && "editText", onPoint && "followPoint"];
 	return tools.filter((tool): tool is QuickToolId => tool !== false).slice(0, MAX_QUICK_TOOLS);
 }

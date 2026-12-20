@@ -3,7 +3,7 @@ import { parseGraphicParamPath } from "@/animation/graphic-param-channel";
 import { mapKeyValues } from "@/animation/map-key-values";
 import { MIN_TRANSFORM_SCALE } from "@/animation/transform";
 import type { ElementAnimations } from "@/animation/types";
-import { carried, carriedBack, elementsById, type Follow, followOf, ownPoseAt } from "@/attach/follow";
+import { type Attachment, carried, carriedBack, elementsById, type Follow, followOf, ownPoseAt } from "@/attach/follow";
 import { type Pose, POSE_KEYS, POSE_PATHS, transformOf } from "@/attach/pose";
 import { NUMBER_CHANNEL_LAYOUT, type ParamValues } from "@/params";
 import type { Transform } from "@/rendering";
@@ -35,6 +35,8 @@ export interface GestureTarget<Values extends Record<string, number>> {
 	isWithinRange: boolean;
 	/** For a clip attached to another: `values` say where it is shown, these how its own numbers make that. */
 	attached?: { own: Pose; there: Pose; follow: Follow; time: number; space: boolean };
+	/** For a clip that follows a point in a video: its place moves as a whole, away from or to the point. */
+	onPoint?: Attachment & Required<Pick<Attachment, "offset">>;
 }
 /** The scene a dragged clip is in, for one attached to another clip of it. `space`: a 3D scene. */
 type Around = { tracks?: SceneTracks; space?: boolean };
@@ -46,15 +48,17 @@ export interface TransformGestureTarget extends GestureTarget<TransformValues> {
 const setPoseAt = ({ params, animations }: PlacedElement, localTime: MediaTime) => ownPoseAt({ params, animations: atRest(animations) }, localTime);
 
 /** The moment a drag of this clip changes, and whether the clip shows then. */
-function momentOf(element: PlacedElement, timelineTime: number, { tracks, space = false }: Around): Pick<TransformGestureTarget, "animations" | "localTime" | "isWithinRange" | "attached"> {
+function momentOf(element: PlacedElement, timelineTime: number, { tracks, space = false }: Around): Pick<TransformGestureTarget, "animations" | "localTime" | "isWithinRange" | "attached" | "onPoint"> {
 	const localTime = mediaTime({ ticks: getElementLocalTime({ timelineTime, elementStartTime: element.startTime, elementDuration: element.duration }) });
 	const follow = tracks && followOf(element, () => elementsById(tracks));
 	const own = setPoseAt(element, localTime);
 	const time = element.startTime + localTime;
+	const { offset, ...link } = element.attachedTo ?? {};
 	return {
 		animations: element.animations,
 		localTime,
 		...(follow && { attached: { own, there: carried(own, follow, time, space), follow, time, space } }),
+		...(offset && { onPoint: { ...(link as Attachment), offset } }),
 		// As the canvas shows it: from its start up to, not at, its end (the next clip shows there).
 		isWithinRange: timelineTime >= element.startTime &&
 			timelineTime < element.startTime + element.duration,
@@ -138,8 +142,15 @@ export function shiftAllKeys({ animations, propertyPath, from, to }: {
 	});
 }
 
-/** Whether a drag at this moment moves a whole movement that repeats, and not one moment of its round: it does, except on one of its keyframes. */
-function movesWhole({ animations, localTime }: Pick<GestureTarget<Record<string, number>>, "animations" | "localTime">, propertyPath: string): boolean {
+const PLACE_AXES = { "transform.positionX": "x", "transform.positionY": "y" } as const;
+const axisOf = (propertyPath: string) => PLACE_AXES[propertyPath as keyof typeof PLACE_AXES] as "x" | "y" | undefined;
+
+/**
+ * Whether a drag at this moment moves a whole movement: the way of a point that is followed, or one that repeats, and
+ * not one moment of its round, except on one of its keyframes.
+ */
+function movesWhole({ animations, localTime, onPoint }: Pick<GestureTarget<Record<string, number>>, "animations" | "localTime" | "onPoint">, propertyPath: string): boolean {
+	if (onPoint && axisOf(propertyPath)) return true;
 	return getRule({ animations, propertyPath })?.kind === "loop" && !getKeyframeAtTime({ animations, propertyPath, time: keyTime({ animations, propertyPath, time: localTime }) });
 }
 
@@ -153,12 +164,15 @@ export function buildTransformGesturePatch<Values extends Record<string, number>
 }): Partial<TimelineElement> {
 	const params: ParamValues = {};
 	let animations = target.animations;
+	const offset = target.onPoint && { ...target.onPoint.offset };
 	const { from, to } = target.attached ? ownNumbers(target, values) : { from: target.values as Record<string, number>, to: values as Record<string, number | undefined> };
 	for (const propertyPath of Object.keys(to)) {
 		const value = to[propertyPath];
 		// A shared-pivot rotation can leave tiny floating-point residues on an unchanged axis.
 		if (value === undefined || !Number.isFinite(value) ||
 			Math.abs(value - from[propertyPath]) < (target.attached ? 1e-7 : 1e-9)) continue;
+		const axis = axisOf(propertyPath);
+		if (offset && axis) offset[axis] += value - from[propertyPath];
 		if (!hasKeyframesForPath({ animations, propertyPath })) {
 			// The keyframes of a graphic's own setting have a path of their own.
 			params[parseGraphicParamPath({ propertyPath })?.paramKey ?? propertyPath] = value;
@@ -177,7 +191,8 @@ export function buildTransformGesturePatch<Values extends Record<string, number>
 			animations = shiftAllKeys({ animations, propertyPath, from: from[propertyPath], to: value });
 		}
 	}
-	return { params, ...(animations !== target.animations && { animations }) };
+	const moved = offset && (offset.x !== target.onPoint!.offset.x || offset.y !== target.onPoint!.offset.y);
+	return { params, ...(animations !== target.animations && { animations }), ...(moved && { attachedTo: { ...target.onPoint!, offset } }) };
 }
 
 /** From a clip's place to the middle of its box, as its size and turn leave it. */

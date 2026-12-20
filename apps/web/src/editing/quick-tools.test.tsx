@@ -57,6 +57,9 @@ describe("which quick tools a clip gets (#1728)", () => {
 		expect(quickToolsFor({ element: rect("box", 0, 2), asset: null, locked: false })).toEqual([]);
 		// A template with words to fill in.
 		expect(quickToolsFor({ element: rect("box", 0, 2), asset: null, locked: false, fillsIn: true })).toEqual(["editText"]);
+		// Over a video, what can be drawn on it can follow a point in it.
+		for (const element of [text("title", 0, 2), rect("box", 0, 2)]) expect(quickToolsFor({ element, asset: null, locked: false, overVideo: true }).at(-1)).toBe("followPoint");
+		expect(quickToolsFor({ element: { ...text("line", 0, 2), caption: {} } as unknown as TimelineElement, asset: null, locked: false, overVideo: true })).toEqual(["style", "animation"]);
 		// A locked clip: none, as each would change it.
 		expect(quickToolsFor({ element: cam, asset: footage(), locked: true })).toEqual([]);
 	});
@@ -165,7 +168,8 @@ describe("quick tools in Properties and on the phone's strip (#1728)", () => {
 	test("text opens its Style and Animation parts; a locked clip shows no tools", async () => {
 		const editor = openEditor();
 		await render(<QuickToolsBar clip={{ trackId: "t-text", elementId: "title" }} />);
-		expect(names()).toEqual(["style", "animation"]);
+		// It is over a video, so it can follow a point in that.
+		expect(names()).toEqual(["style", "animation", "followPoint"]);
 		await act(async () => tools()[0].click());
 		expect(usePropertiesStore.getState().request).toMatchObject({ elementType: "text", tabId: "text" });
 		await act(async () => tools()[1].click());

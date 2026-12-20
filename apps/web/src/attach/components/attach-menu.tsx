@@ -21,6 +21,7 @@ import { isController } from "../controller";
 import { elementsById } from "../follow";
 import { attachMoment } from "../links";
 import { pointAt, startAttachPick } from "../pick";
+import { startPointPick } from "../point-pick";
 import { attachTargets, clipLabel, withoutUnattachable } from "../targets";
 
 export const CONTEXT_KIT = { Item: ContextMenuItem, Label: ContextMenuLabel, RadioGroup: ContextMenuRadioGroup, RadioItem: ContextMenuRadioItem, Separator: ContextMenuSeparator };
@@ -32,7 +33,7 @@ export function AttachChoices({ clips, kit }: { clips: readonly ElementRef[]; ki
 	const editor = useEditor();
 	// Both kinds of menu take the same props here.
 	const { Item, Label, RadioGroup, RadioItem, Separator } = kit as typeof CONTEXT_KIT;
-	const { tracks } = editor.scenes.getActiveScene();
+	const { tracks, space } = editor.scenes.getActiveScene();
 	const ids = clips.map(({ elementId }) => elementId);
 	const { targets, current } = attachTargets({ tracks, ids, time: attachMoment({ tracks, ids, playhead: editor.playback.getCurrentTime() }) });
 	useEffect(() => () => pointAt(null), []);
@@ -55,6 +56,9 @@ export function AttachChoices({ clips, kit }: { clips: readonly ElementRef[]; ki
 			<Separator />
 			{/* A dropdown keeps the icon's place by itself. */}
 			<Item inset={kit === CONTEXT_KIT} data-attach-pick-item onSelect={() => startAttachPick(editor, clips)}>{t("attach.pick")}</Item>
+			{clips.length === 1 && space !== "3d" && (
+				<Item inset={kit === CONTEXT_KIT} data-attach-point-item onSelect={() => startPointPick(editor, clips[0])}>{t("attach.point.menu")}</Item>
+			)}
 		</>
 	);
 }

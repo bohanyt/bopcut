@@ -14,6 +14,8 @@ export interface Attachment {
 	to: string[];
 	/** Where that clip was when this one was attached. */
 	rest: Pose;
+	/** For a clip that follows a point in that clip's picture (see point-path.ts): how far it stays from the point, in canvas pixels while that clip is at `rest`. Its position keyframes are the point's way then. */
+	offset?: { x: number; y: number };
 }
 
 /** One piece of what is followed, with all that moves it. */

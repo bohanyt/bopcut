@@ -43,6 +43,7 @@ import { BookmarkAreaLayer } from "./bookmark-area";
 import { KeyColorPickLayer } from "@/effects/green-screen/pick-color";
 import { FacePickLayer } from "@/reframe/components/face-pick";
 import { ClipPickLayer } from "@/attach/components/pick-layer";
+import { PointPickLayer } from "@/attach/components/point-layer";
 import { AnglesPanel } from "@/multicam/components/angles-panel";
 import { LandscapeClipBar } from "@/reframe/components/landscape-clip-bar";
 import { SourceView } from "@/media/components/source-view";
@@ -538,6 +539,7 @@ function PreviewCanvas({
 								<BookmarkAreaLayer formHost={areaFormHost} />
 								<FacePickLayer />
 								<ClipPickLayer />
+								<PointPickLayer />
 								<KeyColorPickLayer />
 								{renderFailed && (
 									<div role="alert" className="bg-background/90 absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-md border px-3 py-1.5 text-xs shadow">
