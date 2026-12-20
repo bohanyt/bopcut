@@ -169,6 +169,9 @@ test("range view validates limits and requires exactly one source", () => {
 	expect(() => parseArgs(["view", "--from", "0", "--to", "1"])).toThrow("either --project-id");
 	expect(() => parseArgs(["view", "--project-id", "demo", "--from", "0", "--to", "121"])).toThrow("120 seconds");
 	expect(() => parseArgs(["transcript-view", "--project-id", "demo", "--media", "name", "--timeline"])).toThrow("transcript-view");
+	expect(parseArgs(["transcript-view", "--project-id", "demo", "--media", "name", "--find", "gol gol", "--from", "3600"])).toMatchObject({ media: "name", silence: { find: "gol gol", from: "3600" } });
+	expect(() => parseArgs(["transcript-view", "--project-id", "demo", "--find", "gol"])).toThrow("--media NAME [--find WORDS]");
+	expect(() => parseArgs(["transcript-view", "--project-id", "demo", "--from", "soon"])).toThrow("--from SECONDS");
 });
 
 test("finished review requires a project and file and permits opting out of pictures", () => {

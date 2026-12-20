@@ -191,10 +191,14 @@ export const MCP_TOOLS = [
 	},
 	{
 		name: "read_transcript", title: "Read the transcript",
-		description: "Stored words of the saved timeline as phrases with timeline and source seconds, or of one media file when media is given.",
+		description: "Stored words of the saved timeline as phrases with timeline and source seconds, or of one media file when media is given. A long answer is cut and names the from to read on with. In a long recording, use find first, then read only the parts around the matches with from and to.",
 		inputSchema: {
 			type: "object", additionalProperties: false, required: ["projectId"],
-			properties: { projectId, media: { type: "string", description: "A media name or ID for the whole source instead of the timeline." } },
+			properties: {
+				projectId, media: { type: "string", description: "A media name or ID for the whole source instead of the timeline." },
+				from: { type: "number", minimum: 0, description: "Read from this second on." }, to: { type: "number", minimum: 0, description: "Read up to this second." },
+				find: { type: "string", description: "With media: only where these words are said, with the lines around them. Other spellings and near misses are found too." },
+			},
 		},
 		annotations: readOnly,
 	},
@@ -803,6 +807,15 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 			if (args.media !== undefined) {
 				if (typeof args.media !== "string" || !args.media.trim()) throw new Error("Pass media as a media name or ID.");
 				query.media = args.media;
+			}
+			for (const key of ["from", "to"] as const) {
+				if (args[key] === undefined) continue;
+				if (typeof args[key] !== "number") throw new Error(`Pass ${key} as seconds.`);
+				query[key] = String(args[key]);
+			}
+			if (args.find !== undefined) {
+				if (typeof args.find !== "string") throw new Error("Pass find as the words to look for.");
+				query.find = args.find;
 			}
 			return cli("transcript-view", query, workspace, signal);
 		}

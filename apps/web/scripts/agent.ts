@@ -80,7 +80,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 				"close-gaps": { type: "boolean" },
 			}),
 			...(command === "scorecard" && { against: { type: "string" }, pictures: { type: "boolean" }, usage: { type: "string" }, json: { type: "boolean" } }),
-			...(command === "transcript-view" && { media: { type: "string" }, timeline: { type: "boolean" } }),
+			...(command === "transcript-view" && { media: { type: "string" }, timeline: { type: "boolean" }, from: { type: "string" }, to: { type: "string" }, find: { type: "string" } }),
 			...(command === "silence-plan" && { "min-gap": { type: "string" }, pad: { type: "string" }, "keep-fillers": { type: "boolean" },
 				"keep-lead": { type: "boolean" }, tail: { type: "boolean" }, "ignore-media": { type: "string" }, "no-audio-check": { type: "boolean" },
 				// The answer is always JSON; the flag is accepted like on the commands that also print text.
@@ -245,8 +245,11 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			...(closeGaps && { closeGaps }) };
 	}
 	const media = typeof values.media === "string" ? values.media : undefined;
-	if (command === "transcript-view" && (!projectId || (media !== undefined && (!media.trim() || values.timeline)))) {
-		throw new Error("Use transcript-view --project-id ID [--media NAME | --timeline].");
+	const part = command === "transcript-view" ? { ...(typeof values.from === "string" && { from: values.from }), ...(typeof values.to === "string" && { to: values.to }),
+		...(typeof values.find === "string" && { find: values.find }) } : undefined;
+	if (part && (!projectId || (media !== undefined && (!media.trim() || values.timeline)) || (part.find !== undefined && media === undefined) ||
+		[part.from, part.to].some((value) => value !== undefined && !(value.trim() && Number(value) >= 0)))) {
+		throw new Error("Use transcript-view --project-id ID [--media NAME [--find WORDS] | --timeline] [--from SECONDS] [--to SECONDS].");
 	}
 	const file = typeof values.file === "string" ? values.file : undefined;
 	const rangeView = command === "view" ? parseRangeInput({
@@ -406,7 +409,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 		request = parseFrameInput({ times, elements, noteId: values.note, sceneId: values["scene-id"], width: values.width === undefined ? undefined : Number(values.width), angles: values.angles, allowMissing });
 	}
 	return { command: command as Exclude<Command, "transcript" | "review" | "draft-check" | "scorecard" | "voice" | "separate" | "denoise" | "cutout" | "upscale" | "remove-area" | "image-to-3d" | "auto-rig" | "convert-video" | "join-recording" | "candidates" | "find-media">, projectId, timeoutMs, origin: url.origin,
-		...(media !== undefined && { media }), ...(request && { request }), ...(narration && { narration }), ...(silence && { silence }), ...(cleanTakes && { silence: cleanTakes }), ...(timelineQuery && { silence: timelineQuery }), ...(command === "templates" && typeof values.group === "string" && { silence: { group: values.group } }), ...(post && { post }) }; // silence: query parameters
+		...(media !== undefined && { media }), ...(request && { request }), ...(narration && { narration }), ...(silence && { silence }), ...(part && { silence: part }), ...(cleanTakes && { silence: cleanTakes }), ...(timelineQuery && { silence: timelineQuery }), ...(command === "templates" && typeof values.group === "string" && { silence: { group: values.group } }), ...(post && { post }) }; // silence: query parameters
 }
 
 async function transcriptCommand(request: TranscriptRequest, timeoutMs: number) {

@@ -114,11 +114,33 @@ export function sourceTranscript(media: TranscriptMedia, mediaNameAmbiguous = fa
 }
 
 const MAX_BYTES = 19_500;
+/** What an answer may hold before its last lines (what was left out, where to read on). */
+export const MAX_CONTENT_BYTES = MAX_BYTES - 150;
 const fmt = (second: number) => Number(second.toFixed(2)).toString();
-const interval = (start: number, end: number) => `${fmt(start)}-${fmt(end)}`;
+export const interval = (start: number, end: number) => `${fmt(start)}-${fmt(end)}`;
 
-/** Stable text with a bounded UTF-8 size. Each clip label is emitted only once. */
-export function packTranscript(clips: TranscriptClip[], mode: "timeline" | "source", end: number): string {
+/** The part of a transcript to read, in its own seconds. A word belongs where it starts, so parts in a row hold each word once. */
+export type TranscriptRange = { from?: number; to?: number };
+/** Half a millisecond: a start named in an answer is rounded to milliseconds. */
+const ROUNDING = 0.0005;
+export const startsIn = (start: number, { from = 0, to = Infinity }: TranscriptRange): boolean =>
+	(from === 0 || start >= from - ROUNDING) && start < to - ROUNDING;
+export const readOn = (second: number) => `Read on with from=${Number(second.toFixed(3))}.`;
+
+/** The words of a phrase that start in the range, or null when none do. */
+function phraseIn(phrase: Phrase, range: TranscriptRange): Phrase | null {
+	const words = phrase.words ?? [phrase];
+	const kept = words.filter((word) => startsIn(word.start, range));
+	if (kept.length === words.length) return phrase;
+	if (!kept.length) return null;
+	return { ...kept[0], end: Math.max(...kept.map((word) => word.end)), sourceEnd: Math.max(...kept.map((word) => word.sourceEnd)),
+		text: kept.map((word) => word.text).join(" "), words: kept };
+}
+
+/** Stable text with a bounded UTF-8 size. Each clip label is emitted only once, with the same number in every range. */
+export function packTranscript(clips: TranscriptClip[], mode: "timeline" | "source", total: number, range: TranscriptRange = {}): string {
+	const from = range.from ?? 0;
+	const end = Math.min(total, range.to ?? Infinity);
 	const heading = mode === "timeline"
 		? "# timeline seconds | source seconds | preceding gap | clip | known words"
 		: "# source seconds | preceding gap | media | known words";
@@ -126,22 +148,25 @@ export function packTranscript(clips: TranscriptClip[], mode: "timeline" | "sour
 	const mediaCounts = new Map<string, number>();
 	const mediaLabels = new Map<string, string>();
 	clips.forEach((clip, index) => {
+		if ((from > 0 && clip.end <= from) || (range.to !== undefined && clip.start >= range.to)) return;
 		events.push({ at: clip.start, clip: index });
 		if (clip.mediaId && (clip.media !== clip.name || clip.mediaNameAmbiguous)) {
 			mediaCounts.set(clip.mediaId, (mediaCounts.get(clip.mediaId) ?? 0) + 1);
 		}
-		for (const phrase of clip.phrases) events.push({ at: phrase.start, clip: index, phrase });
+		for (const whole of clip.phrases) {
+			const phrase = phraseIn(whole, range);
+			if (phrase) events.push({ at: phrase.start, clip: index, phrase });
+		}
 	});
 	events.sort((a, b) => a.at - b.at || a.clip - b.clip);
 	const lines = [heading];
 	const encoder = new TextEncoder();
 	let size = encoder.encode(heading).length + 1;
-	let spokenEnd = 0;
-	const contentLimit = MAX_BYTES - 150;
+	let spokenEnd = from;
 	let truncated = false;
 	const append = (line: string) => {
 		const bytes = encoder.encode(line).length + 1;
-		if (size + bytes >= contentLimit) {
+		if (size + bytes >= MAX_CONTENT_BYTES) {
 			truncated = true;
 			return false;
 		}
@@ -150,8 +175,8 @@ export function packTranscript(clips: TranscriptClip[], mode: "timeline" | "sour
 		return true;
 	};
 	let omittedAt: number | undefined;
-	for (const { at, clip, phrase } of events) {
-		omittedAt = at;
+	for (const [index, { at, clip, phrase }] of events.entries()) {
+		omittedAt = Math.max(at, from);
 		const label = `#${clip + 1}`;
 		const item = clips[clip];
 		if (phrase) {
@@ -165,7 +190,8 @@ export function packTranscript(clips: TranscriptClip[], mode: "timeline" | "sour
 					const prefix = words.slice(0, count);
 					if (append(format({ ...phrase, end: Math.max(...prefix.map((word) => word.end)),
 						sourceEnd: Math.max(...prefix.map((word) => word.sourceEnd)), text: prefix.map((word) => word.text).join(" ") }))) {
-						omittedAt = words[count].start;
+						// Someone else can speak before this clip's next word.
+						omittedAt = Math.min(words[count].start, events[index + 1]?.at ?? Infinity);
 						break;
 					}
 				}
@@ -192,8 +218,8 @@ export function packTranscript(clips: TranscriptClip[], mode: "timeline" | "sour
 	if (!truncated) {
 		omittedAt = spokenEnd;
 		if (end > spokenEnd) append(`# No known words ${interval(spokenEnd, end)}`);
-		if (!clips.length) append("# No audible clips.");
+		if (!events.length) append("# No audible clips.");
 	}
-	if (truncated) lines.push(`# Truncated at the output size limit. Entries omitted from ${fmt(omittedAt ?? 0)}s through ${fmt(end)}s.`);
+	if (truncated) lines.push(`# Truncated at the output size limit. Entries omitted from ${fmt(omittedAt ?? 0)}s through ${fmt(end)}s. ${readOn(omittedAt ?? 0)}`);
 	return lines.join("\n") + "\n";
 }

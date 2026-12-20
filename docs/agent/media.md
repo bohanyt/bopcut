@@ -100,7 +100,9 @@ Users are responsible for having the rights to the music they use. Openverse res
 
 ## Finding moments in long footage
 
-A payoff often has no words: a reaction, a jump, a crash, a cut to something unexpected. A transcript-only pass misses it. `bun apps/web/scripts/footage-index.ts --file PATH` (a path, or one under `AGENT_FILES_ROOT`) reads cheap signals in one ffmpeg pass and lists the windows worth a closer look, best first:
+**With words:** search the stored words (`read_transcript` or `transcript-view` with `media` and `find`), then read the parts around the good matches with `from` and `to`. A 3-hour recording costs a few short answers this way, instead of its whole transcript.
+
+**Without words:** a payoff often has no words: a reaction, a jump, a crash, a cut to something unexpected. A transcript-only pass misses it. `bun apps/web/scripts/footage-index.ts --file PATH` (a path, or one under `AGENT_FILES_ROOT`) reads cheap signals in one ffmpeg pass and lists the windows worth a closer look, best first:
 - **Signals:** scene changes, moments much louder than the 20 s before them, and, with `--words WORDS.json` (a list of `{text, start, end}` in seconds of the file), reaction words (`--keywords a,b` to set your own) and bursts of fast speech. A cut with no words around it, or with quiet sound when there are no words, is marked `silent-visual`.
 - **Windows:** signals within `--gap` seconds (default 6) form one window, from `--pre` seconds before the first (default 4, the setup) to `--post` after the last (default 3, the payoff), at most `--max` seconds (default 45). Several kinds of signal together rank higher. Each window lists its signals with their times, so you can say why it surfaced.
 - **Closer look:** `--sheets` writes a four-frame contact sheet per window (`footage-index/<fingerprint>/window-N.jpg` in the agent workspace) for a vision check. Look at the shortlisted windows only, then fetch exact frames or ranges for the ones you keep. Report how many windows you inspected.
