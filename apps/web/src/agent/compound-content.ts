@@ -18,6 +18,7 @@ import { type PendingRules, pushRules } from "./rules";
 import { agentMaskPath, buildAgentMasks, maskedSize } from "./masks";
 import { findTrackByName } from "./track-names";
 import { orderedTracks } from "./scene-graph";
+import { checkAddedFields, paramWarnings } from "./added-fields";
 import {
 	type AgentCompoundContent, type AgentElement, type AgentTrackRef, type AgentTrackType, type LoadedMedia, type PendingKeyframe,
 	agentEasingCurve, agentSpace, buildAgentElement, checkAgentDuration, createAgentTrack, inferTrackType, pushAttachment, secs,
@@ -34,6 +35,8 @@ export type BuildContext = {
 	/** Clips to attach to others once all are placed (see agent/attach). */
 	attachments: PendingAttachment[];
 	rules: PendingRules[];
+	/** What is wrong with the params of the clips, for the op's result. */
+	warnings?: string[];
 };
 
 export function compoundContentElements(content: AgentCompoundContent): AgentElement[] {
@@ -45,6 +48,17 @@ export function* walkAgentElements(elements: AgentElement[]): Generator<AgentEle
 	for (const e of elements) {
 		yield e;
 		if (e.compound) yield* walkAgentElements(compoundContentElements(e.compound));
+	}
+}
+
+/** Every field of these elements and of the clips inside their compounds is one that is read (see added-fields). */
+export function checkAllAddedFields(elements: readonly AgentElement[], nested = false): void {
+	for (const e of elements) {
+		checkAddedFields(e, nested);
+		if (!e.compound) continue;
+		const { elements: placed = [], ...tracks } = e.compound;
+		checkAllAddedFields(compoundContentElements(tracks));
+		checkAllAddedFields(placed, true);
 	}
 }
 
@@ -101,7 +115,7 @@ export function placeAgentElement({ tracks, sceneId, e, ref, ctx, prepare }: {
 	if (isNew) track = createAgentTrack(type, ref.name, { muted: !e.compound });
 	// Whatever name, alias or id reached it: a clip put there would be stuck under the lock.
 	else if (track.locked) throw new Error(`locked: track ${track.name} is locked in the editor; ask the person to unlock it`);
-	element ??= buildAgentElement({ e, media: ctx.mediaFor(e), trackId: track.id, sceneId, canvas: ctx.canvas, keyframes: ctx.keyframes, trackType: type, attachments: ctx.attachments, rules: ctx.rules });
+	element ??= buildAgentElement({ e, media: ctx.mediaFor(e), trackId: track.id, sceneId, canvas: ctx.canvas, keyframes: ctx.keyframes, trackType: type, attachments: ctx.attachments, rules: ctx.rules, warnings: ctx.warnings });
 	if (prepare) element = prepare(element, track);
 	if (isNew) {
 		if (type === "audio") tracks.audio.push(track);
@@ -134,7 +148,7 @@ export function buildAgentCompound({ e, hostSceneId, ctx }: { e: AgentElement; h
 				trackTypeForCompound(ctx, nested, def.type);
 				track.elements.push(nested);
 			} else {
-				track.elements.push(buildAgentElement({ e: el, media: ctx.mediaFor(el), trackId: track.id, sceneId: scene.id, canvas: ctx.canvas, keyframes: ctx.keyframes, trackType: def.type, attachments: ctx.attachments, rules: ctx.rules }));
+				track.elements.push(buildAgentElement({ e: el, media: ctx.mediaFor(el), trackId: track.id, sceneId: scene.id, canvas: ctx.canvas, keyframes: ctx.keyframes, trackType: def.type, attachments: ctx.attachments, rules: ctx.rules, warnings: ctx.warnings }));
 			}
 		}
 	}
@@ -155,6 +169,7 @@ export function buildAgentCompound({ e, hostSceneId, ctx }: { e: AgentElement; h
 		startTime: secs(e.start ?? 0), duration, trimStart, trimEnd: Math.max(0, sourceDuration - trimStart - duration) as MediaTime, sourceDuration,
 		params: { ...buildDefaultParamValues(getBuiltInElementParams({ type: "compound" })), ...(e.params ?? {}) },
 	} as CompoundElement;
+	ctx.warnings?.push(...paramWarnings(element, e.params, e.agent_id ?? name));
 	if (e.masks !== undefined) element.masks = buildAgentMasks(e, element, maskedSize(element, ctx.canvas));
 	pushAttachment(ctx.attachments, e, element, hostSceneId);
 	pushRules(ctx.rules, e, element, hostSceneId);

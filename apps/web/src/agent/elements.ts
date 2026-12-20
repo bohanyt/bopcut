@@ -21,6 +21,7 @@ import { type AgentEffect, agentEffectPath, applyAgentEffects, checkAdjustmentLa
 import { LUT_EFFECT } from "@/effects/definitions/lut";
 import { speedCurve } from "@/retime/curve";
 import { type AgentSpeed, agentRetime } from "./speed";
+import { paramWarnings } from "./added-fields";
 
 /**
  * A file under AGENT_FILES_ROOT (`path`), a section of an online video (`url` + `start`/`end` or `duration`,
@@ -176,9 +177,12 @@ export function buildAgentElement(args: {
 	attachments: PendingAttachment[];
 	/** Takes the `rules`, which wait until the keyframes are in. */
 	rules: PendingRules[];
+	/** Takes what is wrong with its params but does not stop it. */
+	warnings?: string[];
 }): any {
 	const firstKey = args.keyframes.length;
 	let element = buildAgentElementOnly(args);
+	args.warnings?.push(...[args.e.graphic?.params, args.e.model3d?.params, args.e.params].flatMap((given) => paramWarnings(element, given, args.e.agent_id ?? args.e.name)));
 	pushAttachment(args.attachments, args.e, element, args.sceneId);
 	pushRules(args.rules, args.e, element, args.sceneId);
 	// Animation presets written as raw params are checked like `animate`.
