@@ -3,7 +3,7 @@
 
 /** Whatever the clip, the same items are in the same group and order. Parts of a group have a line between them. */
 const GROUPS = {
-	edit: [["split-shots", "slow-down", "fine-trim", "subtitles", "words-per-caption", "ungroup", "compound", "put-in-3d-scene", "break-apart", "make-normal"]],
+	edit: [["split-shots", "slow-down", "reverse", "fine-trim", "subtitles", "words-per-caption", "ungroup", "compound", "put-in-3d-scene", "break-apart", "make-normal"]],
 	picture: [["split-layout", "follow-face", "remove-area", "keyframes"]],
 	sound: [["pauses", "clean-voice", "duck-music", "source-audio", "normalize", "denoise"], ["new-voice"]],
 	ai: [["cutout", "upscale", "make-model", "rig", "separate", "read-aloud"], ["agent-check", "human-fields"]],

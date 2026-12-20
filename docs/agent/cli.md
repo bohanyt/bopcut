@@ -40,6 +40,7 @@ bun run agent cutout --name host --project-id ID --media "Recording 1" --start 1
 bun run agent upscale --name old --project-id ID --media "Recording 1" --start 12 --end 42 --scale 2
 bun run agent remove-area --name clean --project-id ID --media "Recording 1" --area 1700,40,180,60 --fill delogo
 bun run agent remove-area --name walker --project-id ID --media "Recording 1" --area 600,300,700,700 --start 12 --end 20 --fill background --preview
+bun run agent reverse --name back --project-id ID --media "Recording 1" --start 12 --end 16
 bun run agent image-to-3d --name hero --file art/hero.png
 bun run agent auto-rig --name hero-rigged --file models/hero.glb
 bun run agent convert-video --file recordings/take.mov

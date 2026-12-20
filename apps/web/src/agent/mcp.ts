@@ -9,7 +9,7 @@ import { readArchivedProjectIds } from "@/services/storage/server/archive";
 import { handleCli } from "./cli-api";
 import { launchBrowser } from "./hidden-browser";
 import { type DraftContext, draftResult, MAX_DRAFT_OPS, MAX_DRAFT_WAIT_SECONDS, submitDraft } from "./mcp-drafts";
-import { cancelJob, exportVideo, getWords, importBundleJob, type JobAnswer, type JobContext, jobStatus, makeVoice, MAX_JOB_WAIT_SECONDS, renderFrames, separateVoice, reduceNoise, cutOutSubject, upscaleClip, removeArea, imageTo3d, rigModel, convertVideoJob, joinRecordingJob } from "./mcp-jobs";
+import { cancelJob, exportVideo, getWords, importBundleJob, type JobAnswer, type JobContext, jobStatus, makeVoice, MAX_JOB_WAIT_SECONDS, renderFrames, separateVoice, reduceNoise, cutOutSubject, upscaleClip, removeArea, reverseClip, imageTo3d, rigModel, convertVideoJob, joinRecordingJob } from "./mcp-jobs";
 import { openHiddenEditor } from "./hidden-editor";
 import { REMOVE_FILLS } from "@/editing/remove-area-fill";
 import { applyPendingDraftOnServer } from "./server-draft";
@@ -58,7 +58,7 @@ const INSTRUCTIONS = "Tools for a local bopcut editor. Start a project's work wi
 	"reduce_noise takes steady noise (hiss, hum, fans, room tone) out of a recording, " +
 	"cut_out_subject, when it has a subject cutout command, cuts a person out of a video so text can go behind them, " +
 	"upscale_clip, when it has an upscaling command, makes a low-resolution video or picture larger, " +
-	"remove_area takes a still logo or timestamp out of a video or picture, " +
+	"remove_area takes a still logo or timestamp out of a video or picture, reverse_clip writes a video's range backwards, " +
 	"image_to_3d, when it has an image to 3D command, makes a 3D model of a picture to go on the timeline as a 3D clip, " +
 	"and rig_model, when it has a rigging command, gives a 3D model without bones a skeleton to pose and keyframe. " +
 	"convert_video converts a video the browser cannot play (an NDI recording, ProRes, HEVC) before a draft adds it, and join_recording joins a recording split into many files. " +
@@ -79,7 +79,7 @@ const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: t
 const changesProject = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true };
 /** Renders write new files into the workspace and leave the project as it is. */
 const writesFiles = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
-const jobId = { type: "string", description: "The jobId that export_video, get_frames, get_words, make_voice, separate_voice, reduce_noise, cut_out_subject, upscale_clip, remove_area, image_to_3d, rig_model, convert_video or join_recording returned." };
+const jobId = { type: "string", description: "The jobId that export_video, get_frames, get_words, make_voice, separate_voice, reduce_noise, cut_out_subject, upscale_clip, remove_area, reverse_clip, image_to_3d, rig_model, convert_video or join_recording returned." };
 /** Pictures for a client to look at: smaller than a full frame unless asked for. */
 const MCP_FRAME_WIDTH = 960;
 
@@ -617,6 +617,26 @@ export const MCP_TOOLS = [
 		annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
 	},
 	{
+		name: "reverse_clip", title: "Play a video backwards",
+		description: "Writes a video's range backwards with FFmpeg, its sound too unless sound is false, as reversed/<name>.mp4 under the agent files folder (at most 10 minutes; " +
+			"a long range goes in slices, so memory stays small). Second 0 is `end` of the source: a clip that played the source from trimStart T for D seconds " +
+			"plays the result from trimStart end minus T minus D. The result's asset goes into a submit_draft add op as it is. Runs as a job like export_video.",
+		inputSchema: {
+			type: "object", additionalProperties: false, required: ["name"],
+			properties: {
+				name: { type: "string", pattern: "^[\\w-]{1,64}$", description: "Names the file: 1 to 64 letters, digits, - or _." },
+				path: { type: "string", description: "A video under the agent files folder (or pass projectId and media)." },
+				projectId: { type: "string", description: "The project whose stored media to reverse, with media." },
+				media: { type: "string", description: "A media name or ID of the project." },
+				start: { type: "number", minimum: 0, description: "Source seconds where the range starts (default 0)." },
+				end: { type: "number", minimum: 0, description: "Source seconds where it ends (default: the end of the file)." },
+				sound: { type: "boolean", description: "false leaves the sound out (default: it goes backwards too)." },
+				replace: { type: "boolean", description: "Make a name that exists again. The old file stays until the new one is done." },
+			},
+		},
+		annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+	},
+	{
 		name: "image_to_3d", title: "Make a 3D model of a picture",
 		description: "Makes a 3D model of a picture (a character, a prop, a logo), or of a video's frame, with the editor's image to 3D command (BOPENCUT_IMAGE_TO_3D), " +
 			"and saves models/<name>.glb under the agent files folder, checked as an imported model is. The result's asset (type model) goes into a submit_draft add op as it is, " +
@@ -1025,6 +1045,7 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 		case "cut_out_subject": return structured(await cutOutSubject(args, context));
 		case "upscale_clip": return structured(await upscaleClip(args, context));
 		case "remove_area": return structured(await removeArea(args, context));
+		case "reverse_clip": return structured(await reverseClip(args, context));
 		case "image_to_3d": return structured(await imageTo3d(args, context));
 		case "rig_model": return structured(await rigModel(args, context));
 		case "convert_video": return structured(await convertVideoJob(args, context));

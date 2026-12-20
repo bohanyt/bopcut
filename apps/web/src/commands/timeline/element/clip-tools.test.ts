@@ -18,6 +18,7 @@ const { separateClipVoice } = await import("@/editing/separate-voice");
 const { cutOutClipSubject } = await import("@/editing/cut-out-subject");
 const { denoiseClip, loadDenoiseAi, resetDenoiseAi, useDenoiseAi } = await import("@/editing/denoise-clip");
 const { upscaleClip } = await import("@/editing/upscale-clip");
+const { reverseClip } = await import("@/editing/reverse-clip");
 const { findBackground, removeAreaFromClip } = await import("@/editing/remove-area");
 const { makeModelFromPicture } = await import("@/editing/make-model");
 const { addSkeletonToModel } = await import("@/editing/rig-model");
@@ -424,6 +425,51 @@ describe("Upscale from the editor", () => {
 		await upscaleClip({ editor, clip: { trackId: tracks().main.id, elementId: "cam" }, scale: 2, fetchImpl });
 		expect(imported).toHaveLength(1);
 		expect(all()[0]).toMatchObject({ mediaId: "media-cam", trimStart: t(2.5) });
+	});
+});
+
+describe("Reverse from the editor (#1985)", () => {
+	function reverser(answer: Record<string, unknown>) {
+		const sent: unknown[] = [];
+		const fetchImpl = (async (url: string, init?: RequestInit) => {
+			if (url !== "/api/agent/reverse") return new Response(new Uint8Array(8));
+			sent.push(JSON.parse(String(init?.body)));
+			return Response.json(answer);
+		}) as unknown as typeof fetch;
+		return { sent, fetchImpl };
+	}
+	const importing = (editor: ReturnType<typeof EditorCore.getInstance>, duration: number) => {
+		const imported: string[] = [];
+		editor.media.importFile = (async ({ file, name }: { file: File; name?: string }) => {
+			imported.push(`${file.name} | ${file.type} | ${name}`);
+			return { id: "backwards", duration } as MediaAsset;
+		}) as unknown as typeof editor.media.importFile;
+		return imported;
+	};
+
+	test("the clip plays its own frames backwards from the reversed file, with its timing and effects; one Undo brings the original trim back", async () => {
+		// 3..7 s of a 20 s file: 2..8 s is reversed, so the clip's last frame (7 s) is 1 s into the file.
+		const clip = { ...video("cam", 5, 4), trimStart: t(3), trimEnd: t(13), sourceDuration: t(20), params: { opacity: 0.5 } } as unknown as VideoElement;
+		const editor = setup(clip, true);
+		const imported = importing(editor, 6);
+		const { sent, fetchImpl } = reverser({ reversed: "reversed/clip-1.mp4", duration: 6 });
+		await reverseClip({ editor, clip: { trackId: tracks().main.id, elementId: "cam" }, fetchImpl });
+		expect(sent).toEqual([{ projectId: "p", mediaId: "media-cam", start: 2, end: 8 }]);
+		expect(imported).toEqual(["cam reversed.mp4 | video/mp4 | cam · reversed"]);
+		expect(all()[0]).toMatchObject({ id: "cam", mediaId: "backwards", startTime: t(5), duration: t(4), trimStart: t(1), trimEnd: t(1), sourceDuration: t(6), params: { opacity: 0.5 } });
+		editor.command.undo();
+		expect(all()[0]).toMatchObject({ mediaId: "media-cam", trimStart: t(3), trimEnd: t(13), sourceDuration: t(20) });
+	});
+
+	test("near the start of its file, the spare second is only after the clip, so backwards it is before it", async () => {
+		// 0.5..2.5 s of a 10 s file: 0..3.5 s is reversed; 2.5 s is 1 s into it, 0.5 s is 3 s into it.
+		const clip = { ...video("cam", 0, 2), trimStart: t(0.5), trimEnd: t(7.5), sourceDuration: t(10) } as unknown as VideoElement;
+		const editor = setup(clip, true);
+		importing(editor, 3.5);
+		const { sent, fetchImpl } = reverser({ reversed: "reversed/clip-2.mp4", duration: 3.5 });
+		await reverseClip({ editor, clip: { trackId: tracks().main.id, elementId: "cam" }, fetchImpl });
+		expect(sent).toEqual([{ projectId: "p", mediaId: "media-cam", start: 0, end: 3.5 }]);
+		expect(all()[0]).toMatchObject({ mediaId: "backwards", trimStart: t(1), trimEnd: t(0.5), sourceDuration: t(3.5) });
 	});
 });
 

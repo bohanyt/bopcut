@@ -5,7 +5,7 @@ import type { Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { usePropertyDraft } from "@/components/editor/panels/properties/hooks/use-property-draft";
 import { video } from "@/timeline/__tests__/compound-fixtures";
-import type { VideoElement } from "@/timeline";
+import type { AudioElement, VideoElement } from "@/timeline";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({
@@ -159,7 +159,34 @@ test("a locked clip keeps its speed, and the Speed tab says why", async () => {
 		expect(clip().retime).toBeUndefined();
 		expect(warning).toHaveBeenCalledWith("This speed would change or run into a locked clip. Unlock it or make room on the track.");
 		expect(editor.command.canUndo()).toBe(false);
+		// Reverse gives the clip another source, so it is off too (#1985).
+		expect((dom.document.querySelector("[data-speed-reverse]") as unknown as HTMLButtonElement).disabled).toBe(true);
 	} finally {
 		warning.mockRestore();
 	}
+});
+
+test("a video clip offers Reverse next to its speed; a sound clip does not (#1985)", async () => {
+	const { fixture, getHost } = await import("@/timeline/__tests__/compound-fixtures");
+	const editor = EditorCore.getInstance();
+	editor.save.stop();
+	const scenes = fixture();
+	getHost(scenes).tracks.main.elements = [video("clip", 0, 2)];
+	editor.project.setActiveProject({
+		project: {
+			metadata: { id: "p", name: "p", createdAt: new Date(0), updatedAt: new Date(0) },
+			scenes,
+			currentSceneId: "main",
+			settings: { fps: { numerator: 30, denominator: 1 }, canvasSize: { width: 1920, height: 1080 } },
+		} as never,
+	});
+	editor.scenes.setScenes({ scenes, activeSceneId: "main" });
+	const clip = editor.scenes.getActiveScene().tracks.main.elements[0] as VideoElement;
+	await act(async () => root.render(<SpeedTab element={clip} trackId="t-main" />));
+	const button = dom.document.querySelector("[data-speed-reverse]") as unknown as HTMLButtonElement;
+	expect(button.textContent).toBe("Reverse");
+	expect(button.disabled).toBe(false);
+	const sound = { ...clip, type: "audio", sourceType: "upload" } as unknown as AudioElement;
+	await act(async () => root.render(<SpeedTab element={sound} trackId="t-main" />));
+	expect(dom.document.querySelector("[data-speed-reverse]")).toBeNull();
 });
