@@ -1,5 +1,6 @@
 "use client";
 
+import { memo } from "react";
 import { localizeErrorDetail } from "@/i18n/error-details";
 
 import { useI18n } from "@/i18n/provider";
@@ -61,7 +62,8 @@ function AttachItems() {
 	return attachMenuItems({ clips, tracks, inset: true });
 }
 
-export function PreviewContextMenu({
+/** Not drawn again with the preview's picture, as the toolbar. */
+export const PreviewContextMenu = memo(function PreviewContextMenu({
 	onToggleFullscreen,
 	container,
 	overlayControls,
@@ -132,4 +134,4 @@ export function PreviewContextMenu({
 			))}
 		</ContextMenuContent>
 	);
-}
+});

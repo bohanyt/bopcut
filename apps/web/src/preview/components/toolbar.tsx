@@ -1,7 +1,7 @@
 "use client";
 
 import { useI18n } from "@/i18n/provider";
-import { useState, useEffect } from "react";
+import { memo, useState, useEffect } from "react";
 import { useEditor } from "@/editor/use-editor";
 import { invokeAction } from "@/actions";
 import { EditableTimecode } from "@/components/editable-timecode";
@@ -58,7 +58,8 @@ type OverlayProps = {
 	onOverlayVisibilityChange?: (params: { overlayId: string; isVisible: boolean }) => void;
 };
 
-export function PreviewToolbar({
+/** Not drawn again with the preview's picture, which changes on every move of a drag: each control follows what it shows. */
+export const PreviewToolbar = memo(function PreviewToolbar({
 	compact,
 	isFullscreen = false,
 	onToggleFullscreen,
@@ -111,7 +112,7 @@ export function PreviewToolbar({
 			</div>
 		</div>
 	);
-}
+});
 
 /**
  * Preview on the right, or above the timeline: with the other view controls, not among the header's

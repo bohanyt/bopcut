@@ -33,6 +33,10 @@ registerDefaultGraphics();
 
 const DEFAULT_STROKE_WIDTH = 2;
 
+/** What the shape's fields show of it: not where it is, so dragging it draws none of them again. */
+const shownOf = (params: readonly ParamDefinition[]) => (element: GraphicElement) =>
+	[element.startTime, element.duration, element.animations, ...params.map(({ key }) => element.params[key])];
+
 export function GraphicTab({
 	element,
 	trackId,
@@ -46,6 +50,7 @@ export function GraphicTab({
 		trackId,
 		elementId: element.id,
 		fallback: element,
+		shows: shownOf(definition.params),
 	});
 
 	const liveElement = renderElement as GraphicElement;
@@ -92,6 +97,7 @@ function StrokeSection({
 		trackId,
 		elementId: element.id,
 		fallback: element,
+		shows: shownOf(definition.params),
 	});
 
 	const liveElement = renderElement as GraphicElement;

@@ -26,12 +26,14 @@ const setOpen = (open: boolean) => useGraphEditorOpen.setState({ open });
 export function useGraphEditorController() {
 	const { t } = useI18n();
 	const editor = useEditor();
+	const { selectedKeyframes } = useKeyframeSelection();
+	// Without a keyframe there is no curve to follow through a preview: every move of a drag is one.
+	const hasKeyframe = selectedKeyframes.length > 0;
 	const renderTracks = useEditor(
 		(currentEditor) =>
-			currentEditor.timeline.getPreviewTracks() ??
+			(hasKeyframe ? currentEditor.timeline.getPreviewTracks() : null) ??
 			currentEditor.scenes.getActiveScene().tracks,
 	);
-	const { selectedKeyframes } = useKeyframeSelection();
 	const open = useGraphEditorOpen((state) => state.open);
 	const [activeComponentKey, setActiveComponentKey] = useState<string | null>(
 		null,
