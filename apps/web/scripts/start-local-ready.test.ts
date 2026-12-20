@@ -98,7 +98,7 @@ test("a published build is downloaded instead of built, and an update waits unti
 		// Nothing was installed or built, no archive stays, and the packed build had no env file.
 		expect(await fs.readdir(path.join(clone, ".git", "bopencut-local"))).not.toContain("source");
 		expect(await fs.readdir(builds)).toEqual([first]);
-		expect(await fs.readdir(path.join(builds, first, "apps", "web"))).toEqual([".env.local", "server.js"]);
+		expect((await fs.readdir(path.join(builds, first, "apps", "web"))).sort()).toEqual([".env.local", "server.js"]);
 
 		const second = await commit("second");
 		const early = await start();
