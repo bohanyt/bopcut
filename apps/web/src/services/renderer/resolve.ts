@@ -185,7 +185,7 @@ function videoSourceSeconds(
 
 /**
  * A 3D scene a model starts to show in, or a model on its own that does: when (ticks of the root's time), and
- * what time it is around it then. `key` is the same in a tree built anew while the same things are in the scene.
+ * what time it then is in the scene, or where that model is. `key` is the same in a tree built anew while the same things are in the scene.
  */
 export type SceneStart = { at: number; scene: Space3dNode | Model3dNode; local: number; key: string };
 
