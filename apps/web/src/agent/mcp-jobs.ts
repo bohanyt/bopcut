@@ -300,7 +300,7 @@ function refuseEarlierStates(tool: "get_frames" | "export_video", args: Args): v
 export async function exportVideo(args: Args, projectId: string, context: JobContext): Promise<JobAnswer> {
 	refuseEarlierStates("export_video", args);
 	const parsed = parseExportRequest({ rev: "mcp", name: args.name, format: args.format, quality: args.quality, fps: args.fps, allowMissing: args.allowMissing,
-		size: args.size, bitrate: args.bitrate, loudness: args.loudness, preview: args.preview, sceneId: args.sceneId, gif: args.gif, subtitles: args.subtitles });
+		size: args.size, bitrate: args.bitrate, loudness: args.loudness, preview: args.preview, sceneId: args.sceneId, gif: args.gif, subtitles: args.subtitles, pace: args.pace });
 	if (!parsed || typeof parsed === "string") throw new Error(parsed ?? "Invalid export.");
 	const { rev: _rev, ...request } = parsed;
 	const job = await startRender("export", projectId, request, context);

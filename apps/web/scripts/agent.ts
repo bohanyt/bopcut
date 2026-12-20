@@ -98,7 +98,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 				json: { type: "boolean" }, from: { type: "string" }, to: { type: "string" }, all: { type: "boolean" } }),
 			...(command === "export" && { name: { type: "string" }, format: { type: "string" }, quality: { type: "string" }, fps: { type: "string" },
 				size: { type: "string" }, bitrate: { type: "string" }, loudness: { type: "string" }, preview: { type: "boolean" }, "no-audio": { type: "boolean" }, "scene-id": { type: "string" },
-				"gif-width": { type: "string" }, "gif-fps": { type: "string" }, "gif-colors": { type: "string" }, "gif-once": { type: "boolean" }, subtitles: { type: "string" } }),
+				"gif-width": { type: "string" }, "gif-fps": { type: "string" }, "gif-colors": { type: "string" }, "gif-once": { type: "boolean" }, subtitles: { type: "string" }, pace: { type: "string" } }),
 			...(command === "frames" && { times: { type: "string" }, width: { type: "string" }, element: { type: "string", multiple: true }, elements: { type: "string" }, note: { type: "string" }, "scene-id": { type: "string" }, angles: { type: "boolean" }, png: { type: "boolean" }, transparent: { type: "boolean" } }),
 		},
 	});
@@ -408,7 +408,9 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			// --format gif: --gif-width, --gif-fps, --gif-colors smaller|better and --gif-once (plays once).
 			gif: gifFlags(values),
 			// --subtitles srt|vtt: the captions as a subtitle file beside the video.
-			subtitles: values.subtitles });
+			subtitles: values.subtitles,
+			// --pace gentle|fast: pause after each frame so the computer stays usable, or never.
+			pace: values.pace });
 		if (!parsed || typeof parsed === "string") throw new Error(parsed ?? "Invalid export.");
 		const { rev: _rev, ...options } = parsed;
 		request = options;

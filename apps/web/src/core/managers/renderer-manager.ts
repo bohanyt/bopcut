@@ -1,7 +1,7 @@
 import type { EditorCore } from "@/core";
 import { editorActivity } from "@/agent/review-activity-client";
 import type { RootNode } from "@/services/renderer/nodes/root-node";
-import { type ExportOptions, type ExportResult, type ExportStep, type VideoExportFormat, exportOutputSize, exportSizeIssue, exportVideoBitrate, loudnessStages } from "@/export";
+import { type ExportOptions, type ExportResult, type ExportStep, type VideoExportFormat, exportMakeRoom, exportOutputSize, exportSizeIssue, exportVideoBitrate, loudnessStages } from "@/export";
 import { DEFAULT_GIF_OPTIONS, checkGifServer, gifSourceSize, gifVideoFormat, makeGif } from "@/export/gif";
 import { getExportFailure } from "@/export/failure";
 import { NoExportRoom, checkExportRoom, estimateExportBytes } from "@/export/room";
@@ -525,7 +525,7 @@ export class RendererManager {
 				height: canvasSize.height,
 				renderScale: scale,
 				kept: kept ?? undefined,
-				makeRoom,
+				makeRoom: exportMakeRoom(options.pace, makeRoom),
 				fps: exportFps,
 				format,
 				quality,

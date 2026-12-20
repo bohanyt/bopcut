@@ -424,7 +424,7 @@ function ExportPopover({
 		(e) => e.renderer.isExportRunning() && !e.project.getExportState().isExporting,
 	);
 	// The person's last choices, kept across reloads and projects (see ExportChoices).
-	const { format, quality, includeAudio: shouldIncludeAudio, size: chosenSize, loudness, gif: chosenGif, choose } = useExportChoicesStore();
+	const { format, quality, includeAudio: shouldIncludeAudio, size: chosenSize, loudness, gif: chosenGif, pace, choose } = useExportChoicesStore();
 	const setFormat = (format: ExportFormat) => choose({ format });
 	const setQuality = (quality: ExportQuality) => choose({ quality });
 	const setShouldIncludeAudio = (includeAudio: boolean) => choose({ includeAudio });
@@ -533,7 +533,7 @@ function ExportPopover({
 			retryResult,
 			restoreMissingMedia,
 			options: format === "gif"
-				? { format, quality, includeAudio: false, allowMissing, gif }
+				? { format, quality, includeAudio: false, allowMissing, gif, ...(pace === "gentle" ? { pace } : {}) }
 				: {
 					format,
 					quality,
@@ -542,6 +542,7 @@ function ExportPopover({
 					allowMissing,
 					...(size ? { size } : {}),
 					...(shouldIncludeAudio && loudness !== undefined ? { loudness } : {}),
+					...(pace === "gentle" ? { pace } : {}),
 				},
 		});
 
@@ -940,6 +941,20 @@ function ExportPopover({
 									{format === "gif"
 										? gifSummary && <p data-export-summary className="text-muted-foreground text-center font-mono text-xs">{gifSummary.line}</p>
 										: summary && <p data-export-summary className="text-muted-foreground text-center font-mono text-xs">{summary.line}</p>}
+									{/* The pause after each frame leaves the graphics card to the preview and other programs. */}
+									<div className="flex items-start gap-2">
+										<Checkbox
+											id="export-gentle"
+											className="mt-0.5"
+											checked={pace === "gentle"}
+											onCheckedChange={(checked) => choose({ pace: checked ? "gentle" : "fast" })}
+											aria-describedby="export-gentle-hint"
+										/>
+										<div className="grid gap-0.5">
+											<Label htmlFor="export-gentle">{t("export.gentle")}</Label>
+											<p id="export-gentle-hint" className="text-muted-foreground text-xs">{t("export.gentleHint")}</p>
+										</div>
+									</div>
 									{otherExportRunning && (
 										<p className="text-muted-foreground text-xs">
 											{t("export.otherRunning")}
