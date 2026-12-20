@@ -6,6 +6,7 @@ import { releaseMediaAssetUrls } from "@/media/url-release";
 import { generateImageThumbnail, processMediaFile, type ProcessedMediaAsset } from "@/media/processing";
 import { readVideoThumbnail } from "@/media/mediabunny";
 import { isLottieFile, isModelFile } from "@/media/media-utils";
+import { modelPicture } from "@/model3d/picture";
 import { forgetSharedReads, mediaFileUrl, wholeMediaFile, type MediaFile } from "@/media/media-file";
 import { thumbnailActivity } from "@/media/thumbnail-activity";
 import { ThumbnailQueue } from "@/media/thumbnail-queue";
@@ -170,7 +171,6 @@ export class MediaManager {
 				if (asset.type === "video") {
 					thumbnail = await readVideoThumbnail(asset.file, signal);
 				} else if (isModelFile(asset.file)) {
-					const { modelPicture } = await import("@/model3d/picture");
 					thumbnail = await modelPicture({ id: asset.id, file: asset.file, signal });
 				} else {
 					// An image is small and read whole.
