@@ -165,7 +165,8 @@ export function ScriptPanel({ projectId }: { projectId: string }) {
 		useScriptPanel.setState({ currentCode: lines[line]?.code ?? null });
 	}, [line, lines]);
 
-	// The line being read stays in the middle while the person steps through the script. Only the
+	// The line being read stays in the middle while the person steps through the script, or starts at
+	// the top when it is taller than the panel. Only the
 	// list scrolls (scrollIntoView would also scroll the docked panel and hide its header).
 	useEffect(() => {
 		if (scrolling) return;
@@ -174,7 +175,7 @@ export function ScriptPanel({ projectId }: { projectId: string }) {
 		if (!element || !item) return;
 		const box = element.getBoundingClientRect();
 		const at = item.getBoundingClientRect();
-		element.scrollTop += at.top - box.top - (element.clientHeight - at.height) / 2;
+		element.scrollTop += at.top - box.top - Math.max(0, element.clientHeight - at.height) / 2;
 	}, [line, scrolling, lines]);
 
 	// Scrolling by itself: the text moves up at `speed` pixels a second, and the line at the middle is the current one.
@@ -227,7 +228,7 @@ export function ScriptPanel({ projectId }: { projectId: string }) {
 		>
 			<header className="@container border-b px-2 py-1.5">
 				<div className="flex flex-wrap items-center gap-x-1">
-					<h2 className="mr-auto px-1 text-sm font-medium">
+					<h2 className="min-w-0 grow basis-24 truncate px-1 text-sm font-medium">
 						{t("script.title")}
 						{lines.length > 0 && editing === null && <span className="text-muted-foreground ml-2 font-normal">{position}</span>}
 					</h2>
@@ -246,8 +247,8 @@ export function ScriptPanel({ projectId }: { projectId: string }) {
 									<Button size="icon" variant="text" aria-label={t("script.faster")} title={t("script.faster")} onClick={() => useScriptPanel.setState({ speed: Math.min(200, speed + 10) })}><Plus /></Button>
 								</>
 							)}
-							<Button size="sm" variant="text" aria-label={t("script.smaller")} title={t("script.smaller")} onClick={() => useScriptPanel.setState({ size: Math.max(16, size - 4) })}>A−</Button>
-							<Button size="sm" variant="text" aria-label={t("script.larger")} title={t("script.larger")} onClick={() => useScriptPanel.setState({ size: Math.min(56, size + 4) })}>A+</Button>
+							<Button size="sm" variant="text" className="px-1.5" aria-label={t("script.smaller")} title={t("script.smaller")} onClick={() => useScriptPanel.setState({ size: Math.max(16, size - 4) })}>A−</Button>
+							<Button size="sm" variant="text" className="px-1.5" aria-label={t("script.larger")} title={t("script.larger")} onClick={() => useScriptPanel.setState({ size: Math.min(56, size + 4) })}>A+</Button>
 						</div>
 					)}
 					{lines.length > 0 && editing === null && <Button size="sm" variant="text" onClick={() => startEditing(text ?? "")}>{t("script.edit")}</Button>}
