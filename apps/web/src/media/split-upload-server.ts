@@ -119,9 +119,9 @@ export async function handleVideoJoin(request: Request, options?: ConvertRequest
 				return { duration, alpha: false, ...copied };
 			},
 			async encode(encodeOptions) {
-				const join = { ...encodeOptions, parts, fps: manifest.fps, scratch: dir };
+				const join = { ...encodeOptions, parts, fps: manifest.fps, realTime: manifest.realTime, scratch: dir };
 				if (copied && await copySplitRecording({ ...join, ffprobe })) return;
-				await joinSplitRecording({ ...join, realTime: manifest.realTime });
+				await joinSplitRecording(join);
 			},
 		};
 	}, options);

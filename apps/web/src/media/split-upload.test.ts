@@ -74,9 +74,9 @@ describe("the files sent one after another", () => {
 	});
 });
 
-/** Stand-in tools: ffprobe says each part's stream (`extradata` per part) and that a join is `joined` seconds long; FFmpeg writes "joined". */
-function tools({ codec = "h264", pixelFormat = "yuv420p", extradata = [], alpha = 255, joined = "4", failCopy = false }: {
-	codec?: string; pixelFormat?: string; extradata?: readonly string[]; alpha?: number; joined?: string; failCopy?: boolean;
+/** Stand-in tools: ffprobe says each part's streams (`extradata` and `rates`, the sound's, per part) and that a join is `joined` seconds long; FFmpeg writes "joined". */
+function tools({ codec = "h264", pixelFormat = "yuv420p", extradata = [], rates = [], alpha = 255, joined = "4", failCopy = false }: {
+	codec?: string; pixelFormat?: string; extradata?: readonly string[]; rates?: readonly (string | null)[]; alpha?: number; joined?: string; failCopy?: boolean;
 } = {}) {
 	const runs: { args: string[]; list: string }[] = [];
 	let dir = "";
@@ -86,7 +86,13 @@ function tools({ codec = "h264", pixelFormat = "yuv420p", extradata = [], alpha 
 		const file = args.at(-1)!;
 		if (/ffprobe/.test(command)) {
 			dir = path.dirname(file);
-			if (args.includes("-show_data_hash")) return { stdout: JSON.stringify({ streams: [{ codec_name: codec, extradata_hash: extradata[Number(file.split("part-")[1])] ?? "same" }] }), stderr: "" };
+			if (args.includes("-show_data_hash")) {
+				const part = Number(file.split("part-")[1]);
+				const sound = rates[part] === null ? [] : [{ codec_type: "audio", codec_name: "aac", sample_rate: rates[part] ?? "48000", channels: 2 }];
+				// A timecode track is another in every part, and is not joined.
+				const streams = [{ codec_type: "video", codec_name: codec, extradata_hash: extradata[part] ?? "same" }, ...sound, { codec_type: "data", extradata_hash: String(part) }];
+				return { stdout: JSON.stringify({ streams }), stderr: "" };
+			}
 			return { stdout: JSON.stringify({ streams: [{ codec_name: codec, pix_fmt: pixelFormat, duration: file.includes("part-") ? "2" : joined }] }), stderr: "" };
 		}
 		if (args.includes("format=rgba,alphaextract")) {
@@ -123,6 +129,13 @@ describe("POST /api/agent/video-join", () => {
 		expect(folderGone()).toBe(true);
 	});
 
+	test("in real time without gaps each part stays where it started, so fractions of a frame do not add up", async () => {
+		const { runs, options } = tools({ joined: "3.99" });
+		await join(manifestOf(parts, { starts: [0, 1.99], realTime: true, playable: true }), parts, options);
+		expect(runs.map(({ args }) => videoCodec(args))).toEqual(["copy"]);
+		expect(runs[0].list).toContain("duration 1.99\n");
+	});
+
 	test("VP9 parts go in a WebM, also without encoding", async () => {
 		const { runs, options } = tools({ codec: "vp9" });
 		const { type } = await join(manifestOf(parts, { playable: true }), parts, options);
@@ -130,9 +143,10 @@ describe("POST /api/agent/video-join", () => {
 		expect([videoCodec(runs[0].args), runs[0].args[runs[0].args.indexOf("-c:a") + 1]]).toEqual(["copy", "libopus"]);
 	});
 
-	test("are encoded when the browser cannot play them, the files are set up differently, or the codec is another", async () => {
+	test("are encoded when the browser cannot play them, the files or their sound are set up differently, or the codec is another", async () => {
 		for (const [manifest, setup] of [
 			[{ playable: false }, {}], [{ playable: true }, { extradata: ["one", "another"] }], [{ playable: true }, { codec: "prores" }],
+			[{ playable: true }, { rates: ["48000", "44100"] }], [{ playable: true }, { rates: ["48000", null] }],
 		] as const) {
 			const { runs, options } = tools(setup);
 			expect((await join(manifestOf(parts, manifest), parts, options)).status).toBe(200);
@@ -196,5 +210,11 @@ describe("POST /api/agent/video-join", () => {
 		expect(made.filter(([, size], index) => size === sources[index][1]).length).toBeGreaterThanOrEqual(87);
 		const times = made.map(([time]) => time).sort((a, b) => a - b);
 		expect(times.every((time, index) => Math.abs(time - times[0] - index / 30) < 0.002)).toBe(true);
+		// A part that starts a third of a frame before the one before it ends: every frame is still there, in its place.
+		const early = await join(manifestOf(files, { duration: 1, starts: [0, 0.99, 1.98], realTime: true, playable: true }), files);
+		await fs.writeFile(joined, early.body);
+		const placed = (await packets(joined)).map(([time]) => time).sort((a, b) => a - b);
+		expect(placed).toHaveLength(90);
+		expect([placed[30] - placed[0], placed[60] - placed[0]].map((time) => time.toFixed(2))).toEqual(["0.99", "1.98"]);
 	});
 });

@@ -54,7 +54,8 @@ const PROBES_AT_ONCE = 8;
 
 /**
  * The container the parts go in when they can be put together as they are, or null: one codec a browser may decode,
- * with the same decoder setup in every file (a recorder's parts have it; files from elsewhere may not).
+ * with the same picture, decoder setup and sound tracks in every file (a recorder's parts have them; files from
+ * elsewhere may not, and FFmpeg takes the streams of the first).
  */
 export async function copyableParts({ run, ffprobe, files }: {
 	run: (tool: string[], args: string[], label: string) => Promise<string>;
@@ -64,18 +65,21 @@ export async function copyableParts({ run, ffprobe, files }: {
 	let first: { key: string; codec: string } | null = null;
 	for (let at = 0; at < files.length; at += PROBES_AT_ONCE) {
 		const answers = await Promise.all(files.slice(at, at + PROBES_AT_ONCE).map((file) => run(ffprobe, [
-			"-v", "error", "-show_data_hash", "MD5", "-select_streams", "v:0", "-show_entries", "stream=codec_name,width,height,pix_fmt,time_base,extradata_hash", "-of", "json", file,
+			"-v", "error", "-show_data_hash", "MD5", "-show_entries",
+			"stream=codec_type,codec_name,width,height,pix_fmt,time_base,extradata_hash,sample_rate,channels", "-of", "json", file,
 		], "ffprobe")));
 		for (const answer of answers) {
-			let stream: { codec_name?: unknown } | undefined;
+			let streams: { codec_type?: unknown; codec_name?: unknown }[];
 			try {
-				stream = JSON.parse(answer).streams?.[0];
+				streams = JSON.parse(answer).streams ?? [];
 			} catch {
 				return null;
 			}
-			if (typeof stream?.codec_name !== "string") return null;
-			const key = JSON.stringify(stream);
-			first ??= { key, codec: stream.codec_name };
+			const codec = streams.find(({ codec_type }) => codec_type === "video")?.codec_name;
+			if (typeof codec !== "string") return null;
+			// Timecode and data tracks are not joined.
+			const key = JSON.stringify(streams.filter(({ codec_type }) => codec_type === "video" || codec_type === "audio"));
+			first ??= { key, codec };
 			if (key !== first.key) return null;
 		}
 	}
@@ -86,15 +90,16 @@ export async function copyableParts({ run, ffprobe, files }: {
 const COPY_SLACK = 0.5;
 
 /**
- * Joins `parts` one right after the other without encoding the picture: seconds for hours of video, with nothing
- * lost. The sound is encoded again, so each part's starts with its picture. False when FFmpeg could not, or the
- * result is not as long as the parts: encode them then. A stop, a full disk or a missing FFmpeg is thrown.
+ * Joins `parts` without encoding the picture: seconds for hours of video, with nothing lost. They have no gaps between
+ * them; `realTime` still puts each where it started, which may be a part of a frame off the end of the one before and
+ * would add up over many. The sound is encoded again, so each part's starts with its picture. False when FFmpeg could
+ * not, or the result is not as long as the parts: encode them then. A stop, a full disk or a missing FFmpeg is thrown.
  */
-export async function copySplitRecording({ parts, fps, webm, output, scratch, encode, runner, ffmpeg, ffprobe, maxBytes, signal }: Omit<JoinOptions, "realTime" | "alpha" | "onRetry"> & { ffprobe: string[] }): Promise<boolean> {
-	// Each part starts where the picture before it ends: sound that runs past a part's last frame would hold the next one back.
+export async function copySplitRecording({ parts, fps, realTime, webm, output, scratch, encode, runner, ffmpeg, ffprobe, maxBytes, signal }: Omit<JoinOptions, "alpha" | "onRetry"> & { ffprobe: string[] }): Promise<boolean> {
+	// Back to back, each part starts where the picture before it ends: sound that runs past a part's last frame would hold the next one back.
 	let start = 0;
 	const following = absolute(parts).map((part) => {
-		const placed = { ...part, start };
+		const placed = realTime ? part : { ...part, start };
 		start += part.duration;
 		return placed;
 	});
