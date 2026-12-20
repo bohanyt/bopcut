@@ -15,6 +15,7 @@ param(
 	[string[]]$ShortcutDirs,
 	# Leave out ffmpeg and yt-dlp, which only some features need.
 	[switch]$NoExtras,
+	# Leave out the shortcuts and the line in Windows' list of apps.
 	[switch]$NoShortcut,
 	[switch]$NoStart
 )
@@ -327,6 +328,23 @@ param(
 			if (Test-Path $icon) { $link.IconLocation = $icon }
 			$link.Save()
 			Write-Host "  $folder\bopcut.lnk"
+		}
+		# Windows' list of apps (Settings > Apps), for this user: removing bopcut there runs its uninstaller.
+		$full = [IO.Path]::GetFullPath($Dir).TrimEnd("\")
+		$powershell = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
+		$entry = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\bopcut"
+		New-Item -Path $entry -Force | Out-Null
+		foreach ($value in @{
+			DisplayName = "bopcut"
+			Publisher = "bopcut"
+			DisplayIcon = "$full\apps\web\public\favicon.ico"
+			InstallLocation = $full
+			URLInfoAbout = $Repo
+			UninstallString = "`"$powershell`" -NoProfile -ExecutionPolicy Bypass -File `"$full\script\uninstall.ps1`" -Dir `"$full`" -ToolsDir `"$([IO.Path]::GetFullPath($ToolsDir).TrimEnd("\"))`" -Pause"
+		}.GetEnumerator()) { New-ItemProperty -Path $entry -Name $value.Key -Value $value.Value -Force | Out-Null }
+		# In KB: the tools, the code and two builds of the editor. Projects are not counted.
+		foreach ($value in @{ EstimatedSize = 400 * 1024; NoModify = 1; NoRepair = 1 }.GetEnumerator()) {
+			New-ItemProperty -Path $entry -Name $value.Key -Value $value.Value -PropertyType DWord -Force | Out-Null
 		}
 	}
 
