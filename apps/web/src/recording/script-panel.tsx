@@ -5,12 +5,15 @@ import { ChevronDown, ChevronUp, Copy, Minus, Pause, Play, Plus, RefreshCw, X } 
 import { Button } from "@/components/ui/button";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { useEditor } from "@/editor/use-editor";
+import { useResizeObserver } from "@/hooks/use-resize-observer";
 import { useI18n } from "@/i18n/provider";
 import { duplicateCodes, scriptLines, type ScriptLine } from "@/agent/script-lines";
 import { startPrompt } from "@/agent/components/connect-ai";
 import { AI_PRESENCE_EVENT, type AiActivity } from "@/agent/use-ai-presence";
+import { usePreviewSize } from "@/preview/components/render-tree-controller";
 import { ScriptRecordControls } from "./voice-over-control";
 import { cn } from "@/utils/ui";
+import { scriptGoesBeside, SCRIPT_SHARE } from "./script-place";
 import { useScriptPanel } from "./script-store";
 
 export { useScriptPanel };
@@ -100,26 +103,36 @@ export function useProjectScript(projectId: string | null, enabled: boolean) {
 }
 
 /**
- * The preview, with the Script panel docked above it while it is open, so the person reads the line
- * and sees the picture at once. The preview stays mounted when the panel opens or closes.
+ * The preview, with the Script panel docked above or beside it while it is open (whichever leaves the
+ * picture larger), so the person reads the line and sees the picture at once. The preview stays
+ * mounted when the panel opens, closes or changes sides.
  */
-export function PreviewWithScript({ preview }: { preview: ReactNode }) {
+export function PreviewWithScript({ preview, scriptShare = SCRIPT_SHARE }: { preview: ReactNode; scriptShare?: number }) {
 	const { t } = useI18n();
 	const open = useScriptPanel((state) => state.open);
 	const projectId = useEditor((editor) => editor.project.getActiveOrNull()?.metadata.id ?? null);
 	const shown = open && projectId !== null;
+	const area = useRef<HTMLDivElement>(null);
+	const { width, height } = usePreviewSize();
+	const [beside, setBeside] = useState(false);
+	const place = useCallback(({ contentRect }: Pick<ResizeObserverEntry, "contentRect">) => {
+		setBeside(scriptGoesBeside({ area: contentRect, canvas: { width, height }, scriptShare }));
+	}, [width, height, scriptShare]);
+	useResizeObserver({ ref: area, onResize: place });
 	return (
-		<ResizablePanelGroup direction="vertical" className="size-full gap-[0.18rem]">
-			{shown && (
-				<ResizablePanel id="script" order={1} defaultSize={40} minSize={20} maxSize={70} className="min-h-0 min-w-0">
-					<ScriptPanel projectId={projectId} />
+		<div ref={area} className="size-full">
+			<ResizablePanelGroup direction={beside ? "horizontal" : "vertical"} className="gap-[0.18rem]">
+				{shown && (
+					<ResizablePanel id="script" order={1} defaultSize={scriptShare} minSize={20} maxSize={70} className="min-h-0 min-w-0">
+						<ScriptPanel projectId={projectId} />
+					</ResizablePanel>
+				)}
+				{shown && <ResizableHandle withHandle aria-label={t("script.resize")} />}
+				<ResizablePanel id="preview" order={2} defaultSize={shown ? 100 - scriptShare : 100} minSize={30} className="min-h-0 min-w-0">
+					{preview}
 				</ResizablePanel>
-			)}
-			{shown && <ResizableHandle withHandle aria-label={t("script.resize")} />}
-			<ResizablePanel id="preview" order={2} defaultSize={shown ? 60 : 100} minSize={30} className="min-h-0 min-w-0">
-				{preview}
-			</ResizablePanel>
-		</ResizablePanelGroup>
+			</ResizablePanelGroup>
+		</div>
 	);
 }
 
@@ -152,8 +165,9 @@ export function ScriptPanel({ projectId }: { projectId: string }) {
 		useScriptPanel.setState({ currentCode: lines[line]?.code ?? null });
 	}, [line, lines]);
 
-	// The line being read stays in the middle while the person steps through the script. Only the
-	// list scrolls (scrollIntoView would also scroll the docked panel and hide its header).
+	// The line being read stays in the middle while the person steps through the script, or starts at
+	// the top when it is taller than the list. Only the list scrolls (scrollIntoView would also scroll
+	// the docked panel and hide its header).
 	useEffect(() => {
 		if (scrolling) return;
 		const element = list.current;
@@ -161,7 +175,7 @@ export function ScriptPanel({ projectId }: { projectId: string }) {
 		if (!element || !item) return;
 		const box = element.getBoundingClientRect();
 		const at = item.getBoundingClientRect();
-		element.scrollTop += at.top - box.top - (element.clientHeight - at.height) / 2;
+		element.scrollTop += at.top - box.top - Math.max(0, element.clientHeight - at.height) / 2;
 	}, [line, scrolling, lines]);
 
 	// Scrolling by itself: the text moves up at `speed` pixels a second, and the line at the middle is the current one.
@@ -212,28 +226,35 @@ export function ScriptPanel({ projectId }: { projectId: string }) {
 				}
 			}}
 		>
-			<header className="flex items-center gap-1 border-b px-2 py-1.5">
-				<h2 className="mr-auto px-1 text-sm font-medium">
-					{t("script.title")}
-					{lines.length > 0 && editing === null && <span className="text-muted-foreground ml-2 font-normal">{position}</span>}
-				</h2>
-				{lines.length > 0 && editing === null && (
-					<>
-						<ScriptRecordControls onNext={() => { setScrolling(false); go(line + 1); }} />
-						<Button size="icon" variant="text" aria-label={t("script.previous")} title={t("script.previous")} onClick={() => { setScrolling(false); go(line - 1); }}><ChevronUp /></Button>
-						<Button size="icon" variant="text" aria-label={t("script.next")} title={t("script.next")} onClick={() => { setScrolling(false); go(line + 1); }}><ChevronDown /></Button>
-						<Button size="icon" variant="text" aria-label={t("script.autoScroll")} title={t("script.autoScroll")} aria-pressed={scrolling} onClick={() => setScrolling((value) => !value)}>
-							{scrolling ? <Pause /> : <Play />}
-						</Button>
-						<Button size="icon" variant="text" aria-label={t("script.slower")} title={t("script.slower")} onClick={() => useScriptPanel.setState({ speed: Math.max(10, speed - 10) })}><Minus /></Button>
-						<Button size="icon" variant="text" aria-label={t("script.faster")} title={t("script.faster")} onClick={() => useScriptPanel.setState({ speed: Math.min(200, speed + 10) })}><Plus /></Button>
-						<Button size="sm" variant="text" aria-label={t("script.smaller")} title={t("script.smaller")} onClick={() => useScriptPanel.setState({ size: Math.max(16, size - 4) })}>A−</Button>
-						<Button size="sm" variant="text" aria-label={t("script.larger")} title={t("script.larger")} onClick={() => useScriptPanel.setState({ size: Math.min(56, size + 4) })}>A+</Button>
-						<Button size="sm" variant="text" onClick={() => startEditing(text ?? "")}>{t("script.edit")}</Button>
-					</>
-				)}
-				<Button size="icon" variant="text" aria-label={t("script.refresh")} title={t("script.refresh")} onClick={() => void refresh()}><RefreshCw /></Button>
-				<Button size="icon" variant="text" aria-label={t("script.close")} title={t("script.close")} onClick={close}><X /></Button>
+			<header className="@container border-b px-2 py-1.5">
+				<div className="flex flex-wrap items-center gap-x-1">
+					<h2 className="min-w-0 grow basis-24 truncate px-1 text-sm font-medium">
+						{t("script.title")}
+						{lines.length > 0 && editing === null && <span className="text-muted-foreground ml-2 font-normal">{position}</span>}
+					</h2>
+					{lines.length > 0 && editing === null && (
+						// In a narrow panel, a row of their own below the title.
+						<div className="order-last flex basis-full flex-wrap items-center @xl:order-none @xl:basis-auto @xl:gap-x-1">
+							<ScriptRecordControls onNext={() => { setScrolling(false); go(line + 1); }} />
+							<Button size="icon" variant="text" aria-label={t("script.previous")} title={t("script.previous")} onClick={() => { setScrolling(false); go(line - 1); }}><ChevronUp /></Button>
+							<Button size="icon" variant="text" aria-label={t("script.next")} title={t("script.next")} onClick={() => { setScrolling(false); go(line + 1); }}><ChevronDown /></Button>
+							<Button size="icon" variant="text" aria-label={t("script.autoScroll")} title={t("script.autoScroll")} aria-pressed={scrolling} onClick={() => setScrolling((value) => !value)}>
+								{scrolling ? <Pause /> : <Play />}
+							</Button>
+							{scrolling && (
+								<>
+									<Button size="icon" variant="text" aria-label={t("script.slower")} title={t("script.slower")} onClick={() => useScriptPanel.setState({ speed: Math.max(10, speed - 10) })}><Minus /></Button>
+									<Button size="icon" variant="text" aria-label={t("script.faster")} title={t("script.faster")} onClick={() => useScriptPanel.setState({ speed: Math.min(200, speed + 10) })}><Plus /></Button>
+								</>
+							)}
+							<Button size="sm" variant="text" className="px-1.5" aria-label={t("script.smaller")} title={t("script.smaller")} onClick={() => useScriptPanel.setState({ size: Math.max(16, size - 4) })}>A−</Button>
+							<Button size="sm" variant="text" className="px-1.5" aria-label={t("script.larger")} title={t("script.larger")} onClick={() => useScriptPanel.setState({ size: Math.min(56, size + 4) })}>A+</Button>
+						</div>
+					)}
+					{lines.length > 0 && editing === null && <Button size="sm" variant="text" onClick={() => startEditing(text ?? "")}>{t("script.edit")}</Button>}
+					<Button size="icon" variant="text" aria-label={t("script.refresh")} title={t("script.refresh")} onClick={() => void refresh()}><RefreshCw /></Button>
+					<Button size="icon" variant="text" aria-label={t("script.close")} title={t("script.close")} onClick={close}><X /></Button>
+				</div>
 			</header>
 			{editing !== null || (loaded && !failed && !lines.length) ? (
 				<form

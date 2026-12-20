@@ -34,6 +34,9 @@ import { ChangelogNotification } from "@/changelog/components/changelog-notifica
 import { SaveTemplateHost } from "@/templates/components/save-template-host";
 import { TightenPausesHost } from "@/editing/components/tighten-pauses-dialog";
 import { PreviewWithScript } from "@/recording/script-panel";
+import { PHONE_SCRIPT_SHARE } from "@/recording/script-place";
+import { useScriptPanel } from "@/recording/script-store";
+import { cn } from "@/utils/ui";
 import { SplitLayoutHost } from "@/reframe/components/split-layout-dialog";
 import { PhoneAngles } from "@/multicam/components/angles-panel";
 import { NotLinedUpHost } from "@/multicam/components/not-lined-up-dialog";
@@ -158,9 +161,10 @@ function EditorLayout() {
 		[overlaySource.definitions, overlays],
 	);
 
-	// The Script panel docks above the preview while it is open (both stay fully visible).
+	// The Script panel docks above or beside the preview while it is open (both stay fully visible).
 	const preview = (
 		<PreviewWithScript
+			scriptShare={isPhone ? PHONE_SCRIPT_SHARE : undefined}
 			preview={
 				<PreviewPanel
 					fitRenderToViewport={!isPhone && layout !== "classic"}
@@ -212,6 +216,8 @@ function PhoneLayout({ preview }: { preview: ReactNode }) {
 	// In a store: a quick tool on the timeline's strip opens the panel it leads to.
 	const sheet = usePhoneSheet((state) => state.sheet);
 	const setSheet = usePhoneSheet((state) => state.setSheet);
+	// The Script panel shares the preview's part of the screen: open, it gets more of it.
+	const script = useScriptPanel((state) => state.open);
 	// Closed when the layout goes (a wider window, another page), as a state of its own would be.
 	useEffect(() => () => usePhoneSheet.getState().setSheet(null), []);
 	const sheetSwitch = useRef<HTMLDivElement>(null);
@@ -220,7 +226,7 @@ function PhoneLayout({ preview }: { preview: ReactNode }) {
 	const closeSheet = useBackClosesSheet({ open: sheet !== null, close: () => setSheet(null), sheetRef: sheetContent });
 	return (
 		<div className="flex size-full flex-col gap-1.5 px-2 pb-2">
-			<div className="min-h-0 shrink-0 basis-[36%]" data-phone-preview="">{preview}</div>
+			<div className={cn("min-h-0 shrink-0", script ? "basis-[66%]" : "basis-[36%]")} data-phone-preview="">{preview}</div>
 			<PhoneAngles>
 				<Button variant="outline" size="sm" className="flex-1" onClick={() => setSheet("assets")}>{t("editor.phone.assets")}</Button>
 				<Button variant="outline" size="sm" className="flex-1" onClick={() => setSheet("properties")}>{t("editor.phone.properties")}</Button>
