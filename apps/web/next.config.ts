@@ -2,6 +2,7 @@ import type { NextConfig } from "next";
 import { withContentCollections } from "@content-collections/next";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
+import { lstatSync, unlinkSync } from "node:fs";
 import { PUBLIC_SITE } from "./src/site/brand";
 import packageJson from "./package.json";
 
@@ -20,6 +21,16 @@ function buildVersion(): string {
 
 const standalone = process.env.BOPENCUT_STANDALONE === "1";
 const repositoryRoot = path.resolve(__dirname, "../..");
+
+/**
+ * Older versions had the repository as its own package, a link to itself that a later install leaves in place.
+ * Tracing what a standalone build needs cannot go through a folder that holds itself, so the launcher's build failed.
+ */
+function dropSelfLink(): void {
+	const link = path.join(repositoryRoot, "node_modules", "opencut");
+	if (lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink()) unlinkSync(link);
+}
+if (standalone) dropSelfLink();
 
 const nextConfig: NextConfig = {
 	devIndicators: false,
