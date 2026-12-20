@@ -197,6 +197,41 @@ export function audioFxRemovePatch(fx: AudioFx): Record<string, ParamValue> {
 	return { audioEffect: "none", audioEffectAmount: 50, audioEffectOff: false };
 }
 
+/** Every setting of an effect as the clip has it, those it leaves to their defaults too. */
+function audioFxSettings(fx: AudioFx, params: Record<string, unknown>): Record<string, ParamValue> {
+	if (isDynamicsFx(fx)) return writeDynamics(fx, readDynamics(fx, params));
+	if (fx === "eq") return writeEq(readEq(params));
+	if (fx === "comp") return writeCompressor(readCompressor(params));
+	if (fx === "sat") return writeSaturation(readSaturation(params));
+	if (fx === "rev") return writeReverb(readReverb(params));
+	const amount = Number(params.audioEffectAmount ?? 50);
+	return {
+		audioEffect: characterOf(params) ?? "none",
+		audioEffectAmount: Number.isFinite(amount) ? amount : 50,
+		audioEffectOff: params.audioEffectOff === true,
+	};
+}
+
+/**
+ * What gives the clip `to` the effects of the clip `from`: its chain, every setting of the effects in it, and the
+ * clip's own other effects taken off. Only what differs, so nothing when they sound alike already.
+ */
+export function copyAudioFx(from: Record<string, unknown>, to: Record<string, unknown>): Record<string, ParamValue> {
+	const chain = readAudioChain(from);
+	const own = readAudioChain(to);
+	const patch: Record<string, ParamValue> = {};
+	for (const fx of AUDIO_FX) {
+		if (!chain.includes(fx)) {
+			if (own.includes(fx)) Object.assign(patch, audioFxRemovePatch(fx));
+			continue;
+		}
+		const has = own.includes(fx) ? audioFxSettings(fx, to) : {};
+		for (const [key, value] of Object.entries(audioFxSettings(fx, from))) if (has[key] !== value) patch[key] = value;
+	}
+	if (chain.join() !== own.join()) Object.assign(patch, writeAudioChain(chain));
+	return patch;
+}
+
 /** Adds an effect: its starting settings and the chain with it in its recommended place. */
 export function addAudioFx(params: Record<string, unknown>, fx: AudioFx, character?: CharacterEffect): Record<string, ParamValue> {
 	return { ...audioFxAddPatch(fx, character), ...writeAudioChain(insertRecommended(readAudioChain(params), fx)) };

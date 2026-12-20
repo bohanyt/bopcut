@@ -2,6 +2,7 @@
 
 import { useCallback, useContext, useEffect, useMemo, useState, type DragEvent, type ReactNode } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
+import { toast } from "sonner";
 import { DragDropVerticalIcon, MoreHorizontalIcon, PlusSignIcon, SlidersVerticalIcon } from "@hugeicons/core-free-icons";
 import { Section, SectionContent, SectionFields, SectionHeader, SectionTitle } from "@/components/section";
 import { Button } from "@/components/ui/button";
@@ -38,7 +39,9 @@ import type { ParamValue } from "@/params";
 import { getElementParam } from "@/params/registry";
 import { usePropertiesStore } from "@/components/editor/panels/properties/stores/properties-store";
 import { InPropertiesList } from "@/components/editor/panels/properties/in-list";
+import { otherSoundClips, planTrackAudioEffects } from "@/editing/track-audio-effects";
 import type { SceneTracks, TimelineElement } from "@/timeline";
+import { toastLockedClips } from "@/timeline/locked-toast";
 import { cn } from "@/utils/ui";
 import { CompressorSection } from "./compressor-section";
 import { DynamicsSection, dynamicsNameKey } from "./dynamics-section";
@@ -115,6 +118,22 @@ export function AudioEffectsTab({ element, trackId }: { element: TimelineElement
 	const add = (fx: AudioFx, character?: CharacterEffect) => {
 		apply(addAudioFx(params, fx, character));
 		setAdded(fx);
+	};
+	// How many other clips on its track can have its effects.
+	const others = useEditor(useCallback((e) => {
+		const scene = e.scenes.getActiveSceneOrNull();
+		return scene ? otherSoundClips({ tracks: scene.tracks, source: { trackId, elementId: element.id }, mediaAssets: e.media.getAssets() }).clips.length : 0;
+	}, [trackId, element.id]));
+	const giveToTrack = () => {
+		const { tracks } = editor.scenes.getActiveScene();
+		const plan = planTrackAudioEffects({ tracks, source: { trackId, elementId: element.id }, mediaAssets: editor.media.getAssets() });
+		if (plan.locked) toastLockedClips(plan.locked);
+		if (!plan.updates.length) {
+			toast.info(t("properties.audioEffectsToTrackSame"));
+			return;
+		}
+		editor.command.named("history.audioEffectsToTrack", () => editor.timeline.updateElements({ updates: plan.updates }));
+		toast.success(t("properties.audioEffectsToTrackDone", { count: plan.updates.length }));
 	};
 	const toggleBypass = () => {
 		const next = !bypassed;
@@ -236,8 +255,13 @@ export function AudioEffectsTab({ element, trackId }: { element: TimelineElement
 							</Button>
 						</div>
 					)}
-					<div className="p-3.5">
+					<div className="flex flex-col gap-2 p-3.5">
 						<AddEffectMenu chain={chain} onAdd={add} />
+						{others > 0 && (
+							<Button variant="ghost" size="sm" className="w-full" title={t("properties.audioEffectsToTrackHint")} onClick={giveToTrack} data-audio-effects-to-track="">
+								{t("properties.audioEffectsToTrack", { count: others })}
+							</Button>
+						)}
 					</div>
 				</>
 			)}
