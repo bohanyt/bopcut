@@ -55,7 +55,7 @@ These do not take keyframes. In the editor they are in the 3D tab's Animation se
   - `strength`: 0 (the arm as posed) to 1 (on the part, the default). Keyframe it to let go and take hold again;
   - `elbow`: degrees that turn the elbow around the line from the shoulder to the hand. At 0 it points where the arm's pose has it, and the elbow of an arm that is almost straight goes down and back (for a character facing +z).
 - **Out of reach**, the arm is straight and points at the part. The hand's own turn stays yours: `part.<hand>.rotationX/Y/Z`.
-- **In the editor:** in the Parts section, choose the hand and then **Hold with a hand**. A hand posed by the part holds it right there; any other takes the nearest spot. A note says when the part is out of reach at the playhead.
+- **In the editor:** in the Parts section, choose the hand and then **Hold with a hand**. A hand posed by the part holds it right there; any other takes the nearest spot. A note says when the part is out of reach at the playhead. **Turn into keyframes** writes the arm's turns as ordinary keyframes on its two parts (`part.<node>.rotationX/Y/Z`), up to the clip's end, and lets go.
 
 ```json
 {"op":"set","match":{"agentId":"digger"},

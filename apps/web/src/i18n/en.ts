@@ -1449,6 +1449,7 @@ export const en = {
 	"properties.modelPartHidden": "{name} (hidden)",
 	"properties.holdNothing": "Nothing",
 	"properties.holdHint": "The arm follows the part you choose, so the hand stays on it while it moves.",
+	"properties.holdKeyed": "The hold is now keyframes on {upperArm} and {forearm}",
 	"properties.holdFar": "Out of reach here: the arm is straight and points at it.",
 	"properties.modelPose": "Pose in the preview",
 	"properties.modelPoseStop": "Stop posing",

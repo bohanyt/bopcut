@@ -1452,6 +1452,7 @@ export const id = {
 	"properties.modelPartHidden": "{name} (disembunyikan)",
 	"properties.holdNothing": "Tidak ada",
 	"properties.holdHint": "Lengan mengikuti bagian yang kamu pilih, jadi tangan tetap menempel selama bagian itu bergerak.",
+	"properties.holdKeyed": "Pegangan ini sekarang jadi keyframe di {upperArm} dan {forearm}",
 	"properties.holdFar": "Di luar jangkauan di sini: lengan lurus dan mengarah ke sana.",
 	"properties.modelPose": "Atur pose di preview",
 	"properties.modelPoseStop": "Selesai atur pose",
