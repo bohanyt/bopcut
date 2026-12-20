@@ -65,6 +65,26 @@ export function moveDrag(sight: Sight, at: Vec, start: Point, way?: Vec): (to: P
 	};
 }
 
+/** Seen flatter than this (the sine of the angle), a few pixels up or down would be all the way across a floor. */
+const FLAT = 0.1;
+
+/**
+ * Moves what stands on a floor along it: its foot goes with the pointer, near and far too. On a floor seen
+ * from its side it only goes to the left and right. One drag takes it at most four times as far away.
+ */
+export function floorDrag(sight: Sight, foot: Vec, start: Point): (to: Point) => Vec {
+	const seen = project(sight, foot);
+	const slope = seen ? rayAt(sight, seen).toward[1] : 0;
+	if (!seen || Math.abs(slope) < FLAT) return moveDrag(sight, foot, start, axesOf({ ...sight.camera, roll: 0 }).right);
+	return ({ x, y }) => {
+		const { from, toward } = rayAt(sight, { x: seen.x + x - start.x, y: seen.y + y - start.y });
+		// Up to where the floor ends in the picture, and over it.
+		const down = slope > 0 ? Math.max(toward[1], slope / 4) : Math.min(toward[1], slope / 4);
+		const far = (foot[1] - from[1]) / down;
+		return [from[0] + toward[0] * far, foot[1], from[2] + toward[2] * far];
+	};
+}
+
 /** One of a clip's turns: the number it is, and the axis a larger number turns it about, clockwise as seen along it. */
 export type Turn = { path: string; value: number; axis: Vec };
 
