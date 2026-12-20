@@ -91,7 +91,7 @@ export function turnedPartRotation({ model, state, time, part, turn }: { model: 
  * it can hold, which are all but the whole model and those that hang from the arm. Null for a part with no arm.
  */
 export function holdChoices(model: PreparedModel, arm: Pick<Hold, "hand" | "forearm" | "upperArm">): { above: string[]; forearm: string; upperArm: string; objects: string[] } | null {
-	const names = armParts(model, arm) ?? armParts(model, { hand: arm.hand, forearm: "", upperArm: "" });
+	const names = armParts(model, arm);
 	if (!names) return null;
 	const upper = model.parts.get(names.upperArm)!.node;
 	// A rigged mesh stays where it is while its bones move: there is nothing to hold on to but the bones.
@@ -113,7 +113,8 @@ export function gripPoint({ model, state, time, hold }: { model: PreparedModel; 
 	const hand = place(hold.hand), elbow = place(names.forearm), shoulder = place(names.upperArm);
 	const near = nearestSpot({ object, hand, shoulder, reach: (shoulder.distanceTo(elbow) + elbow.distanceTo(hand)) * 0.98, except: model.parts.get(names.upperArm)!.node });
 	const spot = near && near.distanceTo(hand) < elbow.distanceTo(hand) * 0.35 ? hand : near ?? object.getWorldPosition(new THREE.Vector3());
-	return object.worldToLocal(spot).toArray().map((value) => Number(value.toPrecision(6))) as [number, number, number];
+	// A part scaled to nothing has no places.
+	return object.worldToLocal(spot).toArray().map((value) => (Number.isFinite(value) ? Number(value.toPrecision(6)) : 0)) as [number, number, number];
 }
 
 /**

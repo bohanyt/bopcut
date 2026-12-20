@@ -42,8 +42,9 @@ export function ModelPartsSection({ element, trackId, mediaAsset }: { element: I
 	const moved = new Set([...movedParts(element), ...heldParts(element.params).hands]);
 	const pose = usePoseStore();
 	const posing = pose.elementId === element.id;
-	// While posing, the part picked in the preview is the one shown here.
+	// While posing, the part picked in the preview is the one shown here, and it stays so afterwards.
 	const picked = posing ? pose.part : chosen;
+	useEffect(() => { if (posing) setChosen(pose.part); }, [posing, pose.part]);
 	const part = picked && names?.includes(picked) ? picked : names?.find((name) => moved.has(name)) ?? names?.[0] ?? null;
 	const choose = (name: string) => {
 		setChosen(name);

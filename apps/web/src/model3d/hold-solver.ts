@@ -17,12 +17,16 @@ export function partsAbove(model: PreparedModel, part: string): string[] {
 	return above;
 }
 
-/** The names of a hold's two arm parts, or null when the hand does not hang from them. */
+/**
+ * The names of a hold's two arm parts, or null when the hand does not hang from two parts. Names the hand does
+ * not hang from in that order (another file, the other side) count as none given: the two parts right above it.
+ */
 export function armParts(model: PreparedModel, { hand, forearm, upperArm }: Pick<Hold, "hand" | "forearm" | "upperArm">): { forearm: string; upperArm: string } | null {
 	const above = partsAbove(model, hand);
 	const lower = forearm ? above.indexOf(forearm) : 0;
 	const upper = upperArm ? above.indexOf(upperArm) : lower + 1;
-	return lower >= 0 && upper > lower && upper < above.length ? { forearm: above[lower], upperArm: above[upper] } : null;
+	if (lower >= 0 && upper > lower && upper < above.length) return { forearm: above[lower], upperArm: above[upper] };
+	return above.length > 1 ? { forearm: above[0], upperArm: above[1] } : null;
 }
 
 /** Whether an object is `top` or hangs from it. */
@@ -85,12 +89,13 @@ function bend({ upper, lower, hand }: Arm, target: THREE.Vector3, elbow: number,
 
 	// Which way the elbow points: as posed, and the less it is bent there, the more down and back.
 	const bent = across(joint.clone().sub(shoulder), way);
+	const posed = bent.clone().normalize();
 	let natural = across(down, way);
 	if (natural.length() < 1e-3) natural = across(Math.abs(way.x) < 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0), way);
 	natural.normalize();
-	const side = natural.clone().lerp(bent.clone().normalize(), THREE.MathUtils.smoothstep(bent.length() / arm, 0.005, 0.03));
-	if (side.length() < 1e-3) side.copy(bent);
-	side.normalize();
+	// Turned from the one to the other: halfway between nearly opposite sides there is no side to mix.
+	const between = Math.atan2(way.dot(natural.clone().cross(posed)), natural.dot(posed));
+	const side = natural.applyAxisAngle(way, between * THREE.MathUtils.smoothstep(bent.length() / arm, 0.005, 0.06));
 	const normal = way.clone().cross(side);
 
 	const goalSide = side.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(way, goalWay)).applyAxisAngle(goalWay, elbow);

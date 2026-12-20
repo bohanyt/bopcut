@@ -48,12 +48,12 @@ These do not take keyframes. In the editor they are in the 3D tab's Animation se
   - The drag writes the part's `rotationX/Y/Z`: as values, or as keyframes at the playhead when that channel already has keyframes. Each drag is one Undo step.
 
 **Holding a part.** A character's hand can hold another part of the same model, such as a tool, with clip params `hold.<hand>.<channel>`. The arm is worked out on every frame after the animation and every part has moved, so only the tool needs keyframes. Both hands can hold the same part, and one hand can hold what the other carries.
-- **The arm** is the two parts right above the hand (forearm, upper arm), each turning at its own origin. If the file has helper bones in between, name them with `forearm` and `upperArm`. A hand that does not hang from two parts cannot hold anything.
+- **The arm** is the two parts right above the hand (forearm, upper arm), each turning at its own origin. If the file has helper bones in between, name them with `forearm` and `upperArm`; names the hand does not hang from count as none. A hand that does not hang from two parts cannot hold anything.
 - **Channels** (the numbers take keyframes):
   - `object`: the part it holds, which must not hang from the same arm. Nothing happens without it; `""` lets go;
   - `positionX/Y/Z`: where on that part the hand's origin (the wrist) is, in the part's own space and units, so the spot moves and turns with it (default its origin);
   - `strength`: 0 (the arm as posed) to 1 (on the part, the default). Keyframe it to let go and take hold again;
-  - `elbow`: degrees that turn the elbow around the line from the shoulder to the hand. At 0 it points where the arm's pose has it, and the elbow of a straight arm goes down and back (for a character facing +z).
+  - `elbow`: degrees that turn the elbow around the line from the shoulder to the hand. At 0 it points where the arm's pose has it, and the elbow of an arm that is almost straight goes down and back (for a character facing +z).
 - **Out of reach**, the arm is straight and points at the part. The hand's own turn stays yours: `part.<hand>.rotationX/Y/Z`.
 - **In the editor:** in the Parts section, choose the hand and then **Hold with a hand**. A hand posed by the part holds it right there; any other takes the nearest spot. A note says when the part is out of reach at the playhead.
 

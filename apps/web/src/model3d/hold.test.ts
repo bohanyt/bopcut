@@ -121,6 +121,29 @@ describe("hands that hold a part", () => {
 		["ArmR", "ForeR"].forEach((name, index) => expect(model.parts.get(name)!.node.quaternion.angleTo(before[index])).toBeLessThan(1e-3));
 	});
 
+	test("an arm that straightens the other way turns its elbow evenly to where a straight one goes", () => {
+		const model = worker();
+		let last: Vector3 | undefined;
+		for (let flex = 24; flex >= 0; flex -= 0.5) {
+			// Elbow to the front, a little to the side.
+			pose(model, { ...both, modelPlacement: "file", "part.ArmR.rotationY": 12, "part.ForeR.rotationX": flex });
+			const shoulder = place(model, "ArmR"), line = place(model, "HandR").sub(shoulder).normalize();
+			const elbow = place(model, "ForeR").sub(shoulder);
+			const side = elbow.addScaledVector(line, -elbow.dot(line)).normalize();
+			if (last) expect(side.angleTo(last)).toBeLessThan(0.25);
+			last = side;
+		}
+		expect(last!.y).toBeLessThan(-0.5);
+	});
+
+	test("an arm named for another file is the two parts above the hand, for the panel too", () => {
+		const model = worker();
+		const wrong = { "hold.HandR.forearm": "ForeL", "hold.HandR.upperArm": "ArmL" };
+		pose(model, { ...both, ...wrong });
+		expect(apart(model, place(model, "HandR"), place(model, "Shovel", [0, -0.15, 0]))).toBeLessThan(1e-4);
+		expect(holdChoices(model, { hand: "HandR", forearm: "ForeL", upperArm: "ArmL" })).toMatchObject({ forearm: "ForeR", upperArm: "ArmR" });
+	});
+
 	test("strength goes from the arm's own pose to the part, and letting go puts the arm back as stored", () => {
 		const model = worker();
 		pose(model, {});
@@ -177,7 +200,7 @@ describe("hands that hold a part", () => {
 		expect(apart(model, place(model, "HandL"), place(model, "Shovel", [0, 0.2, 0]))).toBeLessThan(1e-4);
 		const free = worker();
 		const still = place(free, "HandR");
-		const useless: ParamValues[] = [{ "hold.HandR.object": "Gone" }, { "hold.Gone.object": "Shovel" }, { "hold.HandR.object": "ForeR" }, { "hold.Body.object": "Shovel" }, { ...both, "hold.HandR.forearm": "ArmL", "hold.HandL.object": "" }];
+		const useless: ParamValues[] = [{ "hold.HandR.object": "Gone" }, { "hold.Gone.object": "Shovel" }, { "hold.HandR.object": "ForeR" }, { "hold.Body.object": "Shovel" }];
 		for (const params of useless) {
 			pose(free, { modelPlacement: "fit", ...params });
 			expect(apart(free, place(free, "HandR"), still)).toBeLessThan(1e-9);
@@ -213,6 +236,8 @@ describe("hands that hold a part", () => {
 		expect(y).toBeLessThan(0);
 		// Nothing of it in reach: the spot nearest to the shoulder.
 		expect(gripPoint({ model, state: model3dState({ "part.Shovel.positionZ": 2 }), time: 0, hold })[1]).toBeCloseTo(0.3, 5);
+		// A part scaled to nothing is held at its origin.
+		expect(gripPoint({ model, state: model3dState({ "part.Shovel.scale": 0 }), time: 0, hold }).every(Number.isFinite)).toBe(true);
 	});
 
 	test("a clip without a hold draws from the same saved picture as before", () => {

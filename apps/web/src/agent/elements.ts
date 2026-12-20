@@ -76,7 +76,7 @@ export type AgentElement = {
 	cut?: "words";
 	/** Starts the clip where this word of its media starts / ends it where this word ends (see word-cuts). */
 	startAtWord?: import("@/timeline/word-cuts").WordRef; endAfterWord?: import("@/timeline/word-cuts").WordRef;
-	model3d?: { params?: Record<string, number> }; effect?: string; effectParams?: Record<string, unknown>;
+	model3d?: { params?: ParamValues }; effect?: string; effectParams?: Record<string, unknown>;
 	graphic?: { definitionId: string; params?: ParamValues }; icon?: { name: string; color?: string; svg?: string }; text?: string; group?: string;
 	params?: ParamValues; size?: [number, number];
 	caption?: AgentCaption;
