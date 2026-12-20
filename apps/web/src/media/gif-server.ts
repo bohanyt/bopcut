@@ -68,6 +68,21 @@ function gcd(left: number, right: number): number {
 	return left;
 }
 
+/** Reads the request's body a chunk at a time; a body that sends nothing for `idleMs` throws UploadStalled, with the read stopped. */
+export function bodyReader(body: ReadableStream<Uint8Array>, idleMs: number): { read(): Promise<Uint8Array | null>; stop(): Promise<void> } {
+	const reader = body.getReader();
+	return {
+		read: () => new Promise((resolve, reject) => {
+			const idle = setTimeout(() => {
+				void reader.cancel().catch(() => {});
+				reject(new UploadStalled());
+			}, idleMs);
+			reader.read().then(({ done, value }) => resolve(done ? null : value), reject).finally(() => clearTimeout(idle));
+		}),
+		stop: () => reader.cancel().catch(() => {}),
+	};
+}
+
 /**
  * Writes the request's body to `file`; false (and the read stopped) once it passes `max` bytes. A body that
  * sends nothing for `idleMs` throws UploadStalled, with the read stopped.
@@ -77,24 +92,17 @@ export async function saveLimited({ request, file, max, idleMs = UPLOAD_IDLE_MS 
 	const handle = await fs.open(file, "wx");
 	try {
 		if (!request.body) return true;
-		const reader = request.body.getReader();
-		const read = () => new Promise<Awaited<ReturnType<typeof reader.read>>>((resolve, reject) => {
-			const idle = setTimeout(() => {
-				void reader.cancel().catch(() => {});
-				reject(new UploadStalled());
-			}, idleMs);
-			reader.read().then(resolve, reject).finally(() => clearTimeout(idle));
-		});
+		const body = bodyReader(request.body, idleMs);
 		let size = 0;
 		for (;;) {
-			const { done, value } = await read();
-			if (done) return true;
-			size += value.byteLength;
+			const chunk = await body.read();
+			if (!chunk) return true;
+			size += chunk.byteLength;
 			if (size > max) {
-				await reader.cancel().catch(() => {});
+				await body.stop();
 				return false;
 			}
-			await handle.write(value);
+			await handle.write(chunk);
 		}
 	} finally {
 		await handle.close();
