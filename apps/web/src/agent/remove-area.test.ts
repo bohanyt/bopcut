@@ -79,9 +79,9 @@ test("the area is fitted to the picture: outwards to even pixels, inside it, and
 test("each fill is FFmpeg's own filter on the area only", () => {
 	const area = { x: 10, y: 20, width: 64, height: 32 };
 	expect(removeFilter(area, "delogo")).toBe("delogo=x=10:y=20:w=64:h=32");
-	expect(removeFilter(area, "blur")).toBe("split[whole][part];[part]crop=64:32:10:20,gblur=sigma=5[covered];[whole][covered]overlay=10:20");
+	expect(removeFilter(area, "blur")).toBe("split[whole][part];[part]crop=64:32:10:20,gblur=sigma=8:steps=3[covered];[whole][covered]overlay=10:20");
 	expect(removeFilter(area, "pixelate"))
-		.toBe("split[whole][part];[part]crop=64:32:10:20,scale=16:8:flags=area,scale=64:32:flags=neighbor[covered];[whole][covered]overlay=10:20");
+		.toBe("split[whole][part];[part]crop=64:32:10:20,scale=8:4:flags=area,scale=64:32:flags=neighbor[covered];[whole][covered]overlay=10:20");
 });
 
 test("a video's range comes back with the area removed, lined up with the range and with its sound", async () => {

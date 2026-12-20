@@ -37,8 +37,8 @@ export function removeFilter(area: RemoveArea, fill: RemoveFill): string {
 	const crop = `crop=${width}:${height}:${x}:${y}`;
 	const smaller = Math.min(width, height);
 	const covered = fill === "blur"
-		? `gblur=sigma=${blurOf(smaller)}`
-		// Squares about an eighth of the area's smaller side, at least 4 pixels.
+		// Three steps: FFmpeg's single one is no real Gaussian, and leaves text readable.
+		? `gblur=sigma=${blurOf(smaller)}:steps=3`
 		: (() => {
 			const block = squaresOf(smaller);
 			return `scale=${Math.max(1, Math.round(width / block))}:${Math.max(1, Math.round(height / block))}:flags=area,scale=${width}:${height}:flags=neighbor`;

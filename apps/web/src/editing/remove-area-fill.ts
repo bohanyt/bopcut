@@ -10,9 +10,12 @@ export const MIN_AREA_SIDE = 4;
 /** A rectangle in pixels of the shown picture: its top-left corner and its size. */
 export type RemoveArea = { x: number; y: number; width: number; height: number };
 
-/** How strong each way is for an area whose smaller side is `smaller` pixels: the blur's sigma, the squares' side. */
-export const blurOf = (smaller: number) => Math.max(2, Math.round(smaller / 6));
-export const squaresOf = (smaller: number) => Math.max(4, Math.round(smaller / 8));
+/**
+ * How strong each way is for an area whose smaller side is `smaller` pixels: the blur's sigma and the squares'
+ * side. A quarter of it, so a line of text that fills the area cannot be read any more.
+ */
+export const blurOf = (smaller: number) => Math.max(2, Math.round(smaller / 4));
+export const squaresOf = (smaller: number) => Math.max(4, Math.round(smaller / 4));
 
 /**
  * The part of `area` inside a picture of `width`×`height`, widened to even pixels (so a picture with
