@@ -1586,6 +1586,7 @@ export const en = {
 	"params.audioEffectMuffled": "Muffled",
 	"params.audioEffectEcho": "Echo",
 	"params.audioEffectRadio": "Radio",
+	"params.audioEffectRobot": "Robot",
 	"params.audioEffectAmount": "Effect amount",
 	"params.audioChain": "Audio effect order",
 	"params.audioEffectOff": "Audio effect off",

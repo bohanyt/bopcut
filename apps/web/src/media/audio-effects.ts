@@ -1,4 +1,4 @@
-// Per-clip audio effects (muffled, echo, radio): one design, run by the export mixdown sample by
+// Per-clip audio effects (muffled, echo, radio, robot): one design, run by the export mixdown sample by
 // sample (createAudioEffectProcessor) and by preview as Web Audio nodes (connectAudioEffect). Both
 // use the same filter coefficients and structure, so a clip sounds the same in preview and export.
 // An effect works on the clip's sound after its volume, with its equalizer (media/audio-eq),
@@ -8,7 +8,7 @@
 
 import { designEqFilters, readEq } from "./audio-eq";
 import { compressorIsActive, compressorKernel, readCompressor, setKernel, type CompressorSettings } from "./audio-compressor";
-import { AUDIO_FX, readAudioChain, type AudioFx } from "./audio-chain";
+import { AUDIO_FX, characterOf, readAudioChain, type AudioFx, type CharacterEffect } from "./audio-chain";
 import {
 	DYNAMICS_FX,
 	createDynamicsKernel,
@@ -22,11 +22,9 @@ import {
 import { createReverbKernel, readReverb, reverbIsActive, reverbTailSeconds, type ReverbSettings } from "./audio-reverb";
 import { createSaturationKernel, readSaturation, saturationIsActive, type SaturationSettings } from "./audio-saturation";
 
-export const AUDIO_EFFECTS = ["none", "muffled", "echo", "radio"] as const;
 /** Echo repeats stop once they are this quiet (-60 dB). */
 const ECHO_FLOOR = 0.001;
 const MAX_ECHO_REPEATS = 24;
-export type AudioEffectType = (typeof AUDIO_EFFECTS)[number];
 
 /** A second-order filter, normalized so a0 is 1. */
 export interface Biquad {
@@ -54,6 +52,8 @@ export interface AudioEffectDesign {
 	 * keeps its level and only the peaks are rounded off, so choosing the effect does not make the clip louder.
 	 */
 	drive?: number;
+	/** A ring modulator after that: the sound times `dry` plus `depth` times a wave of `frequency` Hz. */
+	ring?: { frequency: number; dry: number; depth: number };
 	/**
 	 * A repeating echo: `wet` of a copy `delaySeconds` later, each repeat `feedback` times the last, for
 	 * `repeats` repeats (until they are 60 dB down). A fixed number, not a feedback loop: Web Audio adds a
@@ -73,16 +73,20 @@ function biquad({ kind, frequency, sampleRate }: { kind: "lowpass" | "highpass";
 }
 
 /** The clip's effect and its amount (0 to 1), or null when it has none. */
-export function readAudioEffect({ params }: { params: Record<string, unknown> }): { type: Exclude<AudioEffectType, "none">; amount: number } | null {
-	const type = params.audioEffect;
-	if (type !== "muffled" && type !== "echo" && type !== "radio") return null;
+export function readAudioEffect({ params }: { params: Record<string, unknown> }): { type: CharacterEffect; amount: number } | null {
+	const type = characterOf(params);
+	if (!type) return null;
 	// Switched off in the clip's chain: it keeps its settings but does nothing.
 	if (params.audioEffectOff === true) return null;
 	const raw = Number(params.audioEffectAmount ?? 50);
 	return { type, amount: Number.isFinite(raw) ? Math.max(0, Math.min(1, raw / 100)) : 0.5 };
 }
 
-export function designAudioEffect({ type, amount, sampleRate }: { type: Exclude<AudioEffectType, "none">; amount: number; sampleRate: number }): AudioEffectDesign {
+/** The repeats until they are 60 dB down. */
+const echoOf = (echo: { delaySeconds: number; feedback: number; wet: number }): AudioEffectDesign["echo"] =>
+	({ ...echo, repeats: Math.min(MAX_ECHO_REPEATS, Math.ceil(Math.log(ECHO_FLOOR / echo.wet) / Math.log(echo.feedback)) + 1) });
+
+export function designAudioEffect({ type, amount, sampleRate }: { type: CharacterEffect; amount: number; sampleRate: number }): AudioEffectDesign {
 	if (type === "muffled") {
 		// As if through a wall: everything above 2 kHz (amount 0) down to 250 Hz (amount 1) fades out.
 		const frequency = 2000 * 0.125 ** amount;
@@ -90,10 +94,16 @@ export function designAudioEffect({ type, amount, sampleRate }: { type: Exclude<
 		return { filters: [lowpass, lowpass] };
 	}
 	if (type === "echo") {
-		const feedback = 0.2 + 0.5 * amount;
-		const wet = 0.25 + 0.5 * amount;
-		const repeats = Math.min(MAX_ECHO_REPEATS, Math.ceil(Math.log(ECHO_FLOOR / wet) / Math.log(feedback)) + 1);
-		return { filters: [], echo: { delaySeconds: 0.22, feedback, wet, repeats } };
+		return { filters: [], echo: echoOf({ delaySeconds: 0.22, feedback: 0.2 + 0.5 * amount, wet: 0.25 + 0.5 * amount }) };
+	}
+	if (type === "robot") {
+		// A machine: a ring modulator takes the melody out of the voice, and repeats too close together to hear
+		// apart give it the ring of a metal tube. What they change in loudness (for a sound with many pitches) is undone.
+		const wave = 0.35 + 0.65 * amount;
+		const feedback = 0.45 + 0.25 * amount;
+		const wet = 0.5 + 0.3 * amount;
+		const level = 1 / Math.sqrt(((1 - wave) ** 2 + wave ** 2 / 2) * (1 + wet ** 2 / (1 - feedback ** 2)));
+		return { filters: [], ring: { frequency: 45, dry: level * (1 - wave), depth: level * wave }, echo: echoOf({ delaySeconds: 0.011, feedback, wet }) };
 	}
 	// A radio or phone: only the band between the highpass and the lowpass, a little distorted.
 	const highpass = biquad({ kind: "highpass", frequency: 300 + 500 * amount, sampleRate });
@@ -167,6 +177,9 @@ export function createAudioEffectProcessor({ design, sampleRate }: { design: Aud
 	const lines = echo ? [new Float64Array(span), new Float64Array(span)] : [];
 	const tapGains = echo ? Array.from({ length: echo.repeats }, (_, k) => echo.wet * echo.feedback ** k) : [];
 	let position = 0;
+	const ring = design.ring;
+	const ringStep = ring ? (2 * Math.PI * ring.frequency) / sampleRate : 0;
+	let ringAt = 0;
 	const runEq = (stereo: Float64Array) => {
 		stereo[0] = runFilters(eq, eqStates, 0, stereo[0]);
 		stereo[1] = runFilters(eq, eqStates, 1, stereo[1]);
@@ -178,9 +191,12 @@ export function createAudioEffectProcessor({ design, sampleRate }: { design: Aud
 		stereo[1] = compressor!.color(stereo[1] * gain);
 	};
 	const runEffect = (stereo: Float64Array) => {
+		const turn = ring ? ring.dry + ring.depth * Math.sin(ringAt) : 1;
+		ringAt = (ringAt + ringStep) % (2 * Math.PI);
 		for (let channel = 0; channel < 2; channel++) {
 			let x = runFilters(design.filters, states, channel, stereo[channel]);
 			if (design.drive !== undefined) x = shape({ x, drive: design.drive });
+			x *= turn;
 			if (echo) {
 				const line = lines[channel];
 				let echoes = 0;
@@ -195,7 +211,7 @@ export function createAudioEffectProcessor({ design, sampleRate }: { design: Aud
 		}
 		if (echo) position = (position + 1) % span;
 	};
-	const hasEffect = design.filters.length > 0 || design.drive !== undefined || echo !== undefined;
+	const hasEffect = design.filters.length > 0 || design.drive !== undefined || ring !== undefined || echo !== undefined;
 	const kernels: Partial<Record<DynamicsFx, DynamicsKernel>> = {};
 	for (const fx of DYNAMICS_FX) {
 		const settings = design.dynamics?.[fx];
@@ -249,6 +265,21 @@ export function connectAudioEffect({ context, design, destination }: { context: 
 		nodes.push(shaper);
 		last = shaper;
 	}
+	let wave: OscillatorNode | null = null;
+	if (design.ring) {
+		const ring = context.createGain();
+		ring.gain.value = design.ring.dry;
+		const depth = context.createGain();
+		depth.gain.value = design.ring.depth;
+		wave = context.createOscillator();
+		wave.frequency.value = design.ring.frequency;
+		wave.connect(depth);
+		depth.connect(ring.gain);
+		wave.start();
+		last.connect(ring);
+		nodes.push(wave, depth, ring);
+		last = ring;
+	}
 	last.connect(output);
 	if (design.echo) {
 		const { delaySeconds, feedback, wet, repeats } = design.echo;
@@ -281,6 +312,7 @@ export function connectAudioEffect({ context, design, destination }: { context: 
 		input,
 		end: (time) => output.gain.setValueAtTime(0, Math.max(time, context.currentTime)),
 		dispose: () => {
+			wave?.stop();
 			for (const node of nodes) node.disconnect();
 		},
 	};

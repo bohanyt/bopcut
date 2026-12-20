@@ -1589,6 +1589,7 @@ export const id = {
 	"params.audioEffectMuffled": "Teredam",
 	"params.audioEffectEcho": "Gema",
 	"params.audioEffectRadio": "Radio",
+	"params.audioEffectRobot": "Robot",
 	"params.audioEffectAmount": "Kekuatan efek",
 	"params.audioChain": "Urutan efek audio",
 	"params.audioEffectOff": "Efek audio mati",

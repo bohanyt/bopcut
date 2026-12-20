@@ -39,7 +39,7 @@ export function levelDependent(element: TimelineElement): boolean {
 	if (element.type === "compound") return true;
 	if (element.type !== "audio" && element.type !== "video") return false;
 	const params = element.params as Record<string, unknown>;
-	// The radio voice saturates (louder input, less added); muffled, echo and reverb only add up.
+	// The radio voice saturates (louder input, less added); muffled, echo, robot and reverb only add up.
 	return readAudioChain(params).some((fx) => fx !== "eq" && fx !== "rev" && (fx !== "fx" || params.audioEffect === "radio") && audioFxActive(fx, params));
 }
 

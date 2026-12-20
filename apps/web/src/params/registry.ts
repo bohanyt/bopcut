@@ -433,7 +433,7 @@ const audioElementParams: ElementParamDefinition[] = [
 		scrubPerPixel: 0.1,
 		slider: { detent: 0 },
 	},
-	// Muffled, echo or radio on the clip's sound, after its volume (see media/audio-effects).
+	// Muffled, echo, radio or robot on the clip's sound, after its volume (see media/audio-effects).
 	{
 		key: "audioEffect",
 		labelKey: "params.audioEffect",
@@ -445,6 +445,7 @@ const audioElementParams: ElementParamDefinition[] = [
 			{ value: "muffled", labelKey: "params.audioEffectMuffled" },
 			{ value: "echo", labelKey: "params.audioEffectEcho" },
 			{ value: "radio", labelKey: "params.audioEffectRadio" },
+			{ value: "robot", labelKey: "params.audioEffectRobot" },
 		],
 	},
 	{
