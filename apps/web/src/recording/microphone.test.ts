@@ -43,7 +43,7 @@ async function open() {
 	);
 	const send = (data: unknown) => port.onmessage({ data });
 	const samples = (length: number) => send({ type: "samples", samples: new Int16Array(length) });
-	return { mic, send, samples, stopTrack };
+	return { mic, send, samples, stopTrack, worklet: port.postMessage };
 }
 
 test("stop keeps samples and the acknowledgment that arrive after a stalled main thread", async () => {
@@ -76,4 +76,30 @@ test("stop reports an incomplete take when samples are missing or the worklet ne
 	expect(chunks.length).toBe(1);
 	expect(complete).toBe(false);
 	expect(silent.stopTrack).toHaveBeenCalled();
+});
+
+test("where the track gives its samples, they are recorded and the worklet only measures the level", async () => {
+	let device!: ReadableStreamDefaultController<AudioData>;
+	Reflect.set(globalThis, "MediaStreamTrackProcessor", class {
+		readable = new ReadableStream<AudioData>({ start: (controller) => { device = controller; } });
+	});
+	try {
+		const { mic, samples, worklet } = await open();
+		const speak = () => device.enqueue({
+			timestamp: performance.now() * 1000, numberOfFrames: 441, numberOfChannels: 1, sampleRate: 44100,
+			copyTo: (into: Float32Array) => into.fill(0.5), close: () => {},
+		} as unknown as AudioData);
+		const started = new Promise<number>((resolve) => mic.start(resolve));
+		for (let i = 0; i < 5; i++) speak();
+		expect(await started).toBeGreaterThan(0);
+		samples(100);
+		expect(mic.sampleRate).toBe(44100);
+		const stopped = mic.stop({ quietMs: 80 });
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		speak();
+		expect((await stopped).chunks.map(({ length }) => length)).toEqual([441, 441, 441, 441, 441, 441]);
+		expect(worklet).not.toHaveBeenCalled();
+	} finally {
+		Reflect.deleteProperty(globalThis, "MediaStreamTrackProcessor");
+	}
 });

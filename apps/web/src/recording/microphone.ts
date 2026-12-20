@@ -1,4 +1,5 @@
 import type { StaticMessageKey } from "@/i18n/translate";
+import { TrackSamples, type Taken } from "./track-samples";
 
 export type MicrophoneOptions = { deviceId: string; noiseSuppression: boolean };
 
@@ -12,7 +13,6 @@ const FLUSH_CHECKS = 8;
 const MAX_FLUSH_CHECKS = 10 * FLUSH_CHECKS;
 
 export class Microphone {
-	readonly sampleRate: number;
 	readonly inputLatency: number;
 	readonly outputLatency: number;
 	readonly deviceId: string;
@@ -21,6 +21,8 @@ export class Microphone {
 	private onStop?: (frames: number | null) => void;
 	private messages = 0;
 	private closed = false;
+	/** Where the browser has it; else the samples come from the worklet, which otherwise only measures the level. */
+	private track: TrackSamples | null;
 
 	private constructor(
 		private context: AudioContext,
@@ -32,12 +34,13 @@ export class Microphone {
 	) {
 		const settings = stream.getAudioTracks()[0].getSettings();
 		const { latency } = settings as MediaTrackSettings & { latency?: number };
-		this.inputLatency = Number.isFinite(latency) ? Math.max(0, latency ?? 0) : 0;
 		this.outputLatency = (context.baseLatency || 0) + (context.outputLatency || 0);
 		this.deviceId = settings.deviceId ?? "";
-		this.sampleRate = context.sampleRate;
+		this.track = TrackSamples.isSupported() ? new TrackSamples(stream.getAudioTracks()[0], onLost) : null;
+		// The track's samples say themselves when they were captured.
+		this.inputLatency = !this.track && Number.isFinite(latency) ? Math.max(0, latency ?? 0) : 0;
 		stream.getAudioTracks()[0].addEventListener("ended", onLost, { once: true });
-		node.addEventListener("processorerror", onLost, { once: true });
+		if (!this.track) node.addEventListener("processorerror", onLost, { once: true });
 		node.port.onmessage = ({ data }: MessageEvent<WorkletMessage>) => {
 			this.messages++;
 			if (data.type === "level") onLevel(data.peak);
@@ -98,17 +101,27 @@ export class Microphone {
 		}
 	}
 
+	get sampleRate(): number {
+		return this.track?.sampleRate || this.context.sampleRate;
+	}
+
 	getTime(): number {
-		return this.context.currentTime;
+		return this.track?.getTime() ?? this.context.currentTime;
 	}
 
 	start(onStart: (frame: number) => void): void {
+		if (this.track) return this.track.start(onStart);
 		this.onStart = onStart;
 		this.node.port.postMessage("start");
 	}
 
-	/** The samples captured, and whether the worklet confirmed that all of them arrived. */
-	async stop({ quietMs = 2000 } = {}): Promise<{ chunks: Int16Array<ArrayBuffer>[]; complete: boolean }> {
+	/** The samples captured, and whether all of them arrived (the worklet confirms it). */
+	async stop({ quietMs = 2000 } = {}): Promise<Taken> {
+		if (this.track) {
+			const taken = await this.track.stop(quietMs);
+			this.close();
+			return taken;
+		}
 		this.onStart = undefined;
 		const sent = await new Promise<number | null>((resolve) => {
 			let timer: ReturnType<typeof setTimeout>;
@@ -146,6 +159,7 @@ export class Microphone {
 		if (this.closed) return;
 		this.closed = true;
 		this.onStop?.(null);
+		this.track?.close();
 		this.stream.getTracks().forEach((track) => track.stop());
 		this.source.disconnect();
 		this.node.disconnect();
