@@ -49,9 +49,9 @@ jobs:
           $env:Path = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
           $env:BOPCUT_TOOLS = "$place\tools"
           $log = "$place\start.log"
-          Start-Process cmd.exe -ArgumentList "/c", "`"$place\bopcut\script\bopcut.cmd`" --port=3111 > `"$log`" 2>&1" -WindowStyle Hidden
-          for ($i = 0; $i -lt 600 -and -not (Select-String -Quiet -Path $log -Pattern "Open http" -ErrorAction SilentlyContinue); $i++) { Start-Sleep 1 }
-          Get-Content $log
+          Start-Process "$place\bopcut\script\bopcut.cmd" -ArgumentList "--port=3111" -RedirectStandardOutput $log -RedirectStandardError "$log.errors" -WindowStyle Hidden
+          for ($i = 0; $i -lt 600 -and -not (Select-String -Quiet -Path $log -Pattern "Open http"); $i++) { Start-Sleep 1 }
+          Get-Content $log, "$log.errors"
           $page = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:3111/
           if ($page.StatusCode -ne 200) { throw "the editor does not answer" }
           "{0:n0} MB of files in all" -f ((Get-ChildItem $place -Recurse -File -Force | Measure-Object Length -Sum).Sum / 1MB)
