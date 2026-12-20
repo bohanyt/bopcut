@@ -133,6 +133,11 @@ export class VoiceOver {
 		return ["count-in", "starting", "recording"].includes(this.state.phase);
 	}
 
+	/** The microphone is being opened for a recording that then starts by itself: there is nothing to set up. */
+	isOpening(): boolean {
+		return this.state.phase === "setup" && this.autoRecord;
+	}
+
 	/**
 	 * One press to record (the Script panel's button): opens the microphone if needed and starts as soon
 	 * as it is ready; a second press stops. In review it does nothing: the take is kept or retaken first.
@@ -147,9 +152,10 @@ export class VoiceOver {
 			return;
 		}
 		if (this.state.phase === "idle") {
+			this.autoRecord = true;
 			this.openSetup();
 			// openSetup may refuse (no project, a take still saving): then nothing starts later either.
-			this.autoRecord = (this.state as Snapshot).phase === "setup";
+			if ((this.state as Snapshot).phase !== "setup") this.autoRecord = false;
 		}
 	}
 
@@ -255,6 +261,7 @@ export class VoiceOver {
 			this.leaveCapture();
 			return null;
 		}
+		if (this.isOpening()) this.closeSetup();
 		if (this.finishing) return this.finishing;
 		if (this.state.phase !== "recording" || !this.mic || !this.session) return null;
 		const mic = this.mic;

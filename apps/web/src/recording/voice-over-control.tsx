@@ -22,7 +22,8 @@ export function VoiceOverControl() {
 	const fullscreen = usePortalContainer();
 	const label = t("shortcuts.action.record-voice-over");
 	const capturing = voiceOver.isCapturing();
-	const open = phase === "setup";
+	const opening = voiceOver.isOpening();
+	const open = phase === "setup" && !opening;
 	const scriptOpen = useScriptPanel((panel) => panel.open);
 
 	useEffect(() => () => voiceOver.closeSetup(), [voiceOver]);
@@ -125,7 +126,7 @@ export function VoiceOverControl() {
 							voiceOver.done();
 						}
 					}}>
-					{capturing && phase !== "recording" && (
+					{(opening || (capturing && phase !== "recording")) && (
 						<div className="flex items-center justify-between gap-3">
 							<span role="status" className="text-sm font-medium">
 								{phase === "starting" ? t("recording.starting") : state.ready
@@ -243,18 +244,20 @@ export function ScriptRecordControls({ onNext }: { onNext: () => void }) {
 	const capturing = voiceOver.isCapturing();
 	const review = phase === "review";
 	const saving = phase === "saving";
+	const opening = voiceOver.isOpening();
 	return (
 		<>
 			<Button
 				size="sm"
 				variant={capturing ? "destructive" : review ? "default" : "text"}
-				className={cn("gap-1.5", saving && "text-muted-foreground")}
+				className={cn("gap-1.5", (saving || opening) && "text-muted-foreground")}
+				data-control-keys="enter"
 				{...(review ? { "data-script-keep-next": "" } : { "data-script-record": "", "aria-pressed": capturing })}
-				// Not `disabled` while saving: the button would lose the focus.
-				aria-disabled={saving || undefined}
+				// Not `disabled` meanwhile: the button would lose the focus.
+				aria-disabled={saving || opening || undefined}
 				disabled={phase === "recovery"}
 				onClick={() => {
-					if (saving) return;
+					if (saving || opening) return;
 					if (!review) voiceOver.recordNow();
 					else if (voiceOver.keepAndNext()) onNext();
 				}}
@@ -262,6 +265,7 @@ export function ScriptRecordControls({ onNext }: { onNext: () => void }) {
 				{review || saving ? null : capturing ? <Square className="size-3 fill-current" /> : <Circle className="size-3 fill-red-500 text-red-500" />}
 				{review ? t("recording.keepAndNext")
 					: saving ? t("recording.saving")
+					: opening ? t("recording.connecting")
 					: phase === "count-in" ? t("recording.countIn", { count: state.count })
 					: phase === "recording" ? t("recording.stop")
 					: t("recording.record")}
