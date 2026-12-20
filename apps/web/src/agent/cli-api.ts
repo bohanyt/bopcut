@@ -9,6 +9,7 @@ import { reserveEditorActivity, reserveReview } from "./review-activity";
 import { readSilencePlan, readTranscriptView } from "./transcript-view-server";
 import { DEFAULT_SILENCE_OPTIONS } from "./silence-plan";
 import { readCleanTakesPlan } from "./clean-takes-server";
+import { getStoredWords } from "@/transcription/stored-words-server";
 import { readMusicBeats } from "./music-beats-server";
 import { applyTimelineOps, readChanges, readTimeline } from "./mcp-ops";
 import { importRequestResponse } from "./bundle-import-server";
@@ -121,6 +122,17 @@ export async function handleCli(req: Request, action: string, workspace: string)
 				}, req.signal, { audioCheck: url.searchParams.get("audio") !== "0" }));
 			} catch (error) {
 				return json({ error: error instanceof Error ? error.message : "Could not plan the silence cuts." }, 400);
+			}
+		}
+		if (action === "words" && req.method === "POST") {
+			const read = await readJsonLimited(req, 64 * 1024);
+			if (read === TOO_LARGE) return tooLargeResponse();
+			const options = (read ?? {}) as { media?: unknown; language?: unknown; again?: unknown };
+			if (!requested || typeof options.media !== "string") return json({ error: "Use words --project-id ID --media NAME [--language CODE] [--again]." }, 400);
+			try {
+				return json(await getStoredWords({ projectId: requested, media: options.media, language: options.language, again: options.again, signal: req.signal }, { workspace }));
+			} catch (error) {
+				return json({ error: error instanceof Error ? error.message : "Could not get the words." }, 400);
 			}
 		}
 		if (action === "beats" && req.method === "GET") {

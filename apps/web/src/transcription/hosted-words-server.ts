@@ -38,6 +38,7 @@ export const PART_SECONDS = 40 * 60;
 /** Each part reaches this far past its cuts, so a word at a cut is heard whole by both parts. */
 export const PART_MARGIN = 5;
 const REQUEST_TIMEOUT_MS = 180_000;
+const TOOK_TOO_LONG = "The speech-to-text service took too long to answer.";
 const MAX_ATTEMPTS = 3;
 
 /**
@@ -216,22 +217,16 @@ const ID = /^[\w-]{1,128}$/;
 /** One transcription at a time: takes come one after another, and the service limits bursts. */
 let running: Promise<unknown> = Promise.resolve();
 
-type WordsOptions = {
+export type WordsOptions = {
 	workspace: string;
 	env?: Record<string, string | undefined>;
 	encode?: SpeechEncoder;
 	fetchImpl?: typeof fetch;
 };
 
-const NOT_SET_UP = "Speech-to-text is not set up: paste a key in the Accounts tab of the home page, or set GROQ_API_KEY.";
+export const WORDS_NOT_SET_UP = "Speech-to-text is not set up: paste a key in the Accounts tab of the home page, or set GROQ_API_KEY.";
 
-/**
- * The words of one audio track of a file, in the queue (one transcription at a time), as the answer:
- * `{words, model, parts?, fixed?, dropped?}`. The prompt is the project's glossary terms, then the script
- * lines the take's `name` covers (or the start of the script). Words made up on silence are left out,
- * edges are moved to the pauses, and the glossary's fixes are applied.
- */
-async function answerWords({ file, track, duration, projectId, name, workspace, config, encode, fetchImpl, signal: asked, onPart }: {
+type HearWords = {
 	file: string;
 	track?: number;
 	/** Seconds, when known: a recording longer than ONE_REQUEST_SECONDS is sent in parts. */
@@ -245,7 +240,16 @@ async function answerWords({ file, track, duration, projectId, name, workspace, 
 	signal: AbortSignal;
 	/** A recording heard in parts: the part that starts, and how many there are about to be. */
 	onPart?: (progress: { part: number; parts: number }) => void;
-}): Promise<Response> {
+};
+export type HeardWords = { words: SourceWord[]; model: string; parts: number; fixed: number; dropped: number };
+
+/**
+ * The words of one audio track of a file, in the queue (one transcription at a time). The prompt is the
+ * project's glossary terms, then the script lines the take's `name` covers (or the start of the script).
+ * Words made up on silence are left out (`dropped`), edges are moved to the pauses, and the glossary's
+ * fixes are applied (`fixed`).
+ */
+export async function hearWords({ file, track, duration, projectId, name, workspace, config, encode, fetchImpl, signal: asked, onPart }: HearWords): Promise<HeardWords> {
 	const parts = duration !== undefined && duration > ONE_REQUEST_SECONDS ? Math.ceil((duration - PART_MARGIN) / PART_SECONDS) : 1;
 	const signal = AbortSignal.any([asked, AbortSignal.timeout(REQUEST_TIMEOUT_MS * parts)]);
 	const turn = running.catch(() => {}).then(async () => {
@@ -268,11 +272,21 @@ async function answerWords({ file, track, duration, projectId, name, workspace, 
 		return { ...fixWords(refineWordEdges(words, heard.silences), glossary.fixes), dropped: dropped + madeUp.dropped };
 	});
 	running = turn;
+	const { words, fixed, dropped } = await turn.catch((error: unknown) => {
+		if (signal.aborted && !asked.aborted) throw new Error(TOOK_TOO_LONG, { cause: error });
+		throw error;
+	});
+	return { words, model: config.model, parts, fixed, dropped };
+}
+
+/** The words as the answer: `{words, model, parts?, fixed?, dropped?}`. */
+async function answerWords(input: HearWords): Promise<Response> {
 	try {
-		const { words, fixed, dropped } = await turn;
-		return Response.json({ words, model: config.model, ...(parts > 1 && { parts }), ...(fixed > 0 && { fixed }), ...(dropped > 0 && { dropped }) }, { headers: { "Cache-Control": "no-store" } });
+		const { words, model, parts, fixed, dropped } = await hearWords(input);
+		return Response.json({ words, model, ...(parts > 1 && { parts }), ...(fixed > 0 && { fixed }), ...(dropped > 0 && { dropped }) }, { headers: { "Cache-Control": "no-store" } });
 	} catch (error) {
-		return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: signal.aborted ? 504 : 502 });
+		const message = error instanceof Error ? error.message : String(error);
+		return Response.json({ error: message }, { status: input.signal.aborted || message === TOOK_TOO_LONG ? 504 : 502 });
 	}
 }
 
@@ -313,7 +327,7 @@ function streamedWords(answer: (onPart: (progress: { part: number; parts: number
 export async function handleWords(req: Request, { workspace, env = process.env, encode = ffmpegSpeechEncoder(env), fetchImpl = fetch }: WordsOptions): Promise<Response> {
 	const config = hostedWordsConfig(env);
 	if (req.method === "GET") return Response.json({ available: config !== null }, { headers: { "Cache-Control": "no-store" } });
-	if (!config) return Response.json({ error: NOT_SET_UP }, { status: 409 });
+	if (!config) return Response.json({ error: WORDS_NOT_SET_UP }, { status: 409 });
 	// A few short fields.
 	const read = await readJsonLimited(req, 64 * 1024);
 	const body = (read === TOO_LARGE ? null : read) as { projectId?: unknown; mediaId?: unknown; name?: unknown } | null;
@@ -381,7 +395,7 @@ export async function wavDuration(file: string): Promise<number | null> {
  */
 export async function handleTimelineWords(req: Request, { workspace, env = process.env, encode = ffmpegSpeechEncoder(env), fetchImpl = fetch }: WordsOptions): Promise<Response> {
 	const config = hostedWordsConfig(env);
-	if (!config) return Response.json({ error: NOT_SET_UP }, { status: 409 });
+	if (!config) return Response.json({ error: WORDS_NOT_SET_UP }, { status: 409 });
 	const url = new URL(req.url);
 	const projectId = url.searchParams.get("projectId") ?? "";
 	if (!ID.test(projectId)) return Response.json({ error: "projectId is needed" }, { status: 400 });

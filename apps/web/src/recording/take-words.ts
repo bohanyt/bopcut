@@ -172,6 +172,16 @@ async function fetchTakeWords(editor: TakeWordsEditor, { projectId, mediaId, nam
 	setStatus(mediaId, null);
 }
 
+/** An agent got the words of a recording on the server (the `words` event of the tab's stream): shown here without a reload. */
+export async function showStoredWords(editor: TakeWordsEditor, projectId: string, data: unknown, read: typeof storageService.readMediaWords = (args) => storageService.readMediaWords(args)): Promise<void> {
+	const id = (data as { mediaId?: unknown } | null)?.mediaId;
+	if (typeof id !== "string") return;
+	const words = await read({ projectId, id });
+	if (!words || editor.project.getActiveOrNull()?.metadata.id !== projectId) return;
+	editor.media.setMediaWords({ id, words });
+	setStatus(id, null);
+}
+
 /** For tests: forget the answer about the service and any queued take. */
 export function resetTakeWords() {
 	available = null;

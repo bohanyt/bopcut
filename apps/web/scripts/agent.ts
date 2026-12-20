@@ -15,7 +15,7 @@ import { isHttpUrl, parseTime } from "../src/retrieval/time";
 import { joinNegativeValues } from "./cli-args";
 import { loadEnvLocal } from "./retrieval-cli";
 
-const commands = ["status", "selection", "notes", "export", "frames", "transcript", "transcript-view", "narration-plan", "view", "review", "draft-check", "scorecard", "voice", "separate", "denoise", "cutout", "upscale", "remove-area", "image-to-3d", "auto-rig", "convert-video", "join-recording", "candidates", "find-media", "silence-plan", "beats", "clean-takes", "read-timeline", "apply-ops", "read-changes", "mixes", "angles", "versions", "assemble", "import", "packs", "templates"] as const;
+const commands = ["status", "selection", "notes", "export", "frames", "transcript", "transcript-view", "words", "narration-plan", "view", "review", "draft-check", "scorecard", "voice", "separate", "denoise", "cutout", "upscale", "remove-area", "image-to-3d", "auto-rig", "convert-video", "join-recording", "candidates", "find-media", "silence-plan", "beats", "clean-takes", "read-timeline", "apply-ops", "read-changes", "mixes", "angles", "versions", "assemble", "import", "packs", "templates"] as const;
 type Command = typeof commands[number];
 const usage = `Use: bun run agent <${commands.join("|")}> [--project-id ID] [--timeout SECONDS]`;
 const transcriptUsage = "Use: bun run agent transcript <url> [--lang CODE] [--range START-END] [--timeout S] [--project-id ID]";
@@ -81,6 +81,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			}),
 			...(command === "scorecard" && { against: { type: "string" }, pictures: { type: "boolean" }, usage: { type: "string" }, json: { type: "boolean" } }),
 			...(command === "transcript-view" && { media: { type: "string" }, timeline: { type: "boolean" }, from: { type: "string" }, to: { type: "string" }, find: { type: "string" } }),
+			...(command === "words" && { media: { type: "string" }, language: { type: "string" }, again: { type: "boolean" }, json: { type: "boolean" } }),
 			...(command === "silence-plan" && { "min-gap": { type: "string" }, pad: { type: "string" }, "keep-fillers": { type: "boolean" },
 				"keep-lead": { type: "boolean" }, tail: { type: "boolean" }, "ignore-media": { type: "string" }, "no-audio-check": { type: "boolean" },
 				// The answer is always JSON; the flag is accepted like on the commands that also print text.
@@ -101,7 +102,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 		},
 	});
 	// A conversion stops itself after BOPENCUT_CONVERT_MAX_MINUTES of encoding, counted once it has its turn.
-	const seconds = Number(values.timeout ?? (command === "convert-video" || command === "join-recording" ? 86400 : command === "upscale" || command === "remove-area" ? 3600 : command === "import" || command === "separate" || command === "denoise" || command === "cutout" || command === "image-to-3d" || command === "auto-rig" ? 1800 : render || command === "voice" ? 600 : command === "review" ? 180 : command === "silence-plan" || command === "beats" ? 120 : command === "draft-check" && (values.pictures === true || values["close-gaps"] === true) ? 55 :
+	const seconds = Number(values.timeout ?? (command === "convert-video" || command === "join-recording" ? 86400 : command === "upscale" || command === "remove-area" ? 3600 : command === "import" || command === "words" || command === "separate" || command === "denoise" || command === "cutout" || command === "image-to-3d" || command === "auto-rig" ? 1800 : render || command === "voice" ? 600 : command === "review" ? 180 : command === "silence-plan" || command === "beats" ? 120 : command === "draft-check" && (values.pictures === true || values["close-gaps"] === true) ? 55 :
 		command === "scorecard" && values.pictures === true ? 300 : 30));
 	if (!Number.isFinite(seconds) || seconds < 0.001 || seconds > 86400) throw new Error("Set --timeout to a positive number of seconds, up to 86400.");
 	if (render && !values.file && seconds < minRenderSeconds) throw new Error(`Set --timeout to at least ${minRenderSeconds} seconds for a render.`);
@@ -335,7 +336,11 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 		if (typeof values.after !== "string" || !/^\d+$/.test(values.after)) throw new Error("Use read-changes --project-id ID --after SEQ (the seq from read-timeline or apply-ops).");
 		return { after: values.after };
 	})() : undefined;
-	let post: { ops: unknown[]; force: boolean } | { name: string } | undefined;
+	let post: { ops: unknown[]; force: boolean } | { name: string } | { media: string; language?: string; again: boolean } | undefined;
+	if (command === "words") {
+		if (!projectId || typeof values.media !== "string" || !values.media.trim()) throw new Error("Use words --project-id ID --media NAME [--language CODE] [--again] [--timeout SECONDS].");
+		post = { media: values.media, ...(typeof values.language === "string" && { language: values.language }), again: values.again === true };
+	}
 	if (command === "versions" && typeof values.save === "string") post = { name: values.save };
 	if (command === "apply-ops") {
 		if (typeof values.file !== "string" || !values.file.trim()) throw new Error("Use apply-ops --project-id ID --file OPS.json [--force]: a JSON list of ops, or {ops}.");

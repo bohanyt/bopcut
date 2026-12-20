@@ -89,6 +89,16 @@ export async function readReviewableProject(projectId: string, signal: AbortSign
 	return { project, projectFile, dir, activeSceneId: active, root, scenes, media };
 }
 
+/** The one media file with this ID or name; two with the same name are told apart by ID. */
+export function mediaNamed<T extends { id: string; name: string }>(media: readonly T[], name: string): T {
+	const exact = media.find(({ id }) => id === name);
+	const matches = exact ? [exact] : media.filter((asset) => asset.name === name);
+	if (matches.length !== 1) throw new Error(matches.length
+		? `More than one media file has this name. Use a media ID: ${matches.map(({ id }) => id).join(", ")}.`
+		: "No project media matches this name or media ID.");
+	return matches[0];
+}
+
 /** A stored transcript: of the timeline, or of one media file; a part of it, or (of a file) where `find` is said. */
 export async function readTranscriptView(projectId: string, name: string | null, signal: AbortSignal,
 	{ find, ...range }: TranscriptRange & { find?: string } = {}): Promise<string> {
@@ -101,12 +111,7 @@ export async function readTranscriptView(projectId: string, name: string | null,
 	};
 	const { root, scenes, media } = await readReviewableProject(projectId, signal, { includeStaged: name === null, timeline: name === null });
 	if (name !== null) {
-		const exact = media.find((asset) => asset.id === name);
-		const matches = exact ? [exact] : media.filter((asset) => asset.name === name);
-		if (matches.length !== 1) throw new Error(matches.length
-			? `More than one media file has this name. Use a media ID: ${matches.map((asset) => asset.id).join(", ")}.`
-			: "No project media matches this name or media ID.");
-		const asset = matches[0];
+		const asset = mediaNamed(media, name);
 		const clip = sourceTranscript(asset, media.some((other) => other.id !== asset.id && other.name === asset.name));
 		inside(clip.end);
 		if (find === undefined) return packTranscript([clip], "source", clip.end, range);

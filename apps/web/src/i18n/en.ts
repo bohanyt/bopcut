@@ -2690,6 +2690,7 @@ export const en = {
 	"aiTool.mediaSearch": "searching your files",
 	"aiTool.timeline": "reading the timeline",
 	"aiTool.transcript": "reading the transcript",
+	"aiTool.words": "getting the words",
 	"aiTool.notes": "reading your notes",
 	"aiTool.editing": "editing the timeline",
 	"aiTool.frames": "looking at frames",

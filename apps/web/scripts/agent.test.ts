@@ -106,6 +106,8 @@ test("silence-plan needs a project and passes its options to the server", () => 
 	expect(parseArgs(["beats", "--project-id", "p", "--media", "Song,Bed"])).toMatchObject({ command: "beats", projectId: "p", media: "Song,Bed", timeoutMs: 120_000 });
 	expect(parseArgs(["beats", "--project-id", "p", "--json"])).toMatchObject({ command: "beats", projectId: "p" });
 	expect(() => parseArgs(["beats"])).toThrow("Use beats --project-id ID");
+	expect(parseArgs(["words", "--project-id", "p", "--media", "Talk.mp4", "--language", "id"])).toMatchObject({ command: "words", projectId: "p", post: { media: "Talk.mp4", language: "id", again: false }, timeoutMs: 1_800_000 });
+	expect(() => parseArgs(["words", "--project-id", "p"])).toThrow("Use words --project-id ID --media NAME");
 	expect(() => parseArgs(["beats", "--project-id", "p", "--media", " , "])).toThrow("Use beats --project-id ID");
 });
 
