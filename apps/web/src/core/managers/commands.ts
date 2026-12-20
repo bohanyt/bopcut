@@ -86,7 +86,7 @@ export class CommandManager {
 	get isRippleEnabled(): boolean { return this.rippleScope !== "off"; }
 	set isRippleEnabled(on: boolean) { this.rippleScope = on ? "all" : "off"; }
 
-	/** The scope of an edit made now: what an agent does closes no gap on Main by itself, as on the server (it has close-gaps). */
+	/** The scope of an edit made now: an agent's closes no gap on Main by itself, so a draft does the same here as on the server. */
 	get rippleNow(): RippleScope { return this.agent && this.rippleScope === "main" ? "off" : this.rippleScope; }
 
 	/** Whether an edit of this track of the open scene closes the gap it leaves. */
