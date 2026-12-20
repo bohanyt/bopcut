@@ -126,12 +126,17 @@ export function replaceVoice({ scenes, sceneId, old: oldIds, recordings, placed 
 	}
 
 	const layout = laid && layVoice({ recordings: recordings!, startOf: laid.startOf, old, next: heard, matches, grid: (at) => seconds(frame(at * TICKS_PER_SECOND)) });
-	const next = layout?.words ?? heard;
+	// The new voice's clips, like the old voice's: one for one where there are as many, else all like its first.
+	const sounds = oldClips.filter(({ element }) => element.type === "audio") as { element: UploadAudioElement; track: TimelineTrack }[];
+	const next = [...(layout?.words ?? heard)];
+	if (!sounds.length) {
+		// Made before there was a voice: what was to end with it ends with the recording, not at its last word.
+		const last = next[next.length - 1], ends = layout ? layout.pieces.map((piece) => piece.start + piece.to - piece.from) : newClips.map(({ element }) => seconds(element.startTime + element.duration));
+		next[next.length - 1] = { ...last, end: Math.max(last.end, ...ends) };
+	}
 	const voices = { old, next, matches, guessed };
 	const map = voiceMap({ ...voices, frame: (TICKS_PER_SECOND * fps.denominator) / fps.numerator });
 
-	// The new voice's clips, like the old voice's: one for one where there are as many, else all like its first.
-	const sounds = oldClips.filter(({ element }) => element.type === "audio") as { element: UploadAudioElement; track: TimelineTrack }[];
 	const voice = layout?.pieces.map((piece, i): UploadAudioElement => {
 		const recording = recordings![piece.recording], after = layout.pieces[i + 1];
 		const model = recording.clip ?? (sounds.length === layout.pieces.length ? sounds[i].element : sounds[0]?.element);
