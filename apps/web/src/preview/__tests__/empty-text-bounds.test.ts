@@ -37,9 +37,9 @@ test("a text with all its characters deleted can still be clicked in the preview
 		if (!empty) throw new Error("no bounds");
 		const line = bounds("M");
 		if (!line) throw new Error("no bounds");
-		// At least about one line tall and as wide as it is tall, around the text's position.
+		// At least about one line tall and as wide as that, around the text's position.
 		expect(empty.height).toBeGreaterThanOrEqual(line.height * 0.9);
-		expect(empty.width).toBeGreaterThanOrEqual(empty.height * 0.99);
+		expect(empty.width).toBeGreaterThanOrEqual(line.height * 0.9);
 		const hit = hitTest({
 			canvasX: empty.cx,
 			canvasY: empty.cy,
@@ -54,6 +54,14 @@ test("a text with characters keeps its own bounds", () => {
 	const short = bounds("A");
 	if (!long || !short) throw new Error("no bounds");
 	expect(long.width).toBeGreaterThan(short.width * 4);
+});
+
+test("a narrow text of many lines has a box as wide as its widest line, not as wide as it is tall", () => {
+	const line = bounds("SETAHUN");
+	const tall = bounds(Array.from({ length: 12 }, () => "SETAHUN").join("\n"));
+	if (!line || !tall) throw new Error("no bounds");
+	expect(tall.height).toBeGreaterThan(line.width * 2);
+	expect(tall.width).toBeCloseTo(line.width, 3);
 });
 
 test("deleting every character on the canvas leaves no text, not a line break", () => {

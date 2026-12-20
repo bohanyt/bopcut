@@ -558,7 +558,7 @@ function collectTextNode({
 	/** The text's masks, over the part of the output it is drawn on: they are placed on its box, which it can reach out of. */
 	const clipOver = (area: PixelBounds) => ({
 		masks: node.params.masks, animations: node.params.animations, localTime, renderer, path, area, textures,
-		frame: boxQuad(textBox({ rect: measuredText.visualRect, transform: node.resolved!.transform, canvas: renderer }), renderer),
+		frame: boxQuad(textBox({ text: measuredText, transform: node.resolved!.transform, canvas: renderer }), renderer),
 	});
 	if (solid) {
 		// Text in 3D: as large as the canvas, as its letters can turn and come near.

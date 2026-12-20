@@ -183,7 +183,7 @@ export function getElementBounds({
 			ctx,
 		});
 
-		return textBox({ rect: measured.visualRect, transform, canvas: canvasSize });
+		return textBox({ text: measured, transform, canvas: canvasSize });
 	}
 
 	return null;

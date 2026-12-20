@@ -200,7 +200,7 @@ export function textInScene({ resolved }: TextNode, camera: SceneCamera, size: F
 	const beside = place.faceCamera ? null : project(sight, [place.x + x, place.y + y, place.z + z]);
 	const times = place.grow * at.near;
 	return boxQuad(textBox({
-		rect: measuredText.visualRect, canvas: size,
+		text: measuredText, canvas: size,
 		transform: {
 			position: { x: at.x - size.width / 2, y: at.y - size.height / 2 },
 			rotate: beside ? (Math.atan2(beside.y - at.y, beside.x - at.x) * 180) / Math.PI : place.rotate,

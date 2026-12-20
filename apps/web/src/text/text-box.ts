@@ -1,15 +1,17 @@
 import type { ElementBounds } from "@/preview/element-bounds";
+import type { MeasuredTextElement } from "./measure-element";
 
 /**
  * The box of a text on the canvas, from its measured box around its anchor. A text with no characters has no
- * width: its box stays as wide as a line is tall, so it can still be clicked and double-clicked to type again.
+ * width: its box is at least as wide as one line is tall, so it can still be clicked and double-clicked to type
+ * again. (As wide as one line, not as the whole text: that would square the box of a narrow text of many lines.)
  */
-export function textBox({ rect, transform, canvas }: {
-	rect: { left: number; top: number; width: number; height: number };
+export function textBox({ text: { visualRect: rect, lineHeightPx }, transform, canvas }: {
+	text: Pick<MeasuredTextElement, "visualRect" | "lineHeightPx">;
 	transform: { scaleX: number; scaleY: number; position: { x: number; y: number }; rotate: number };
 	canvas: { width: number; height: number };
 }): ElementBounds {
-	const width = Math.max(rect.width, rect.height);
+	const width = Math.max(rect.width, Math.min(rect.height, lineHeightPx));
 	const x = (rect.left + rect.width / 2) * transform.scaleX;
 	const y = (rect.top + rect.height / 2) * transform.scaleY;
 	const radians = (transform.rotate * Math.PI) / 180;
