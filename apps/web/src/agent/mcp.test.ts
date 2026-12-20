@@ -7,8 +7,9 @@ import { audio, fixture } from "@/timeline/__tests__/compound-fixtures";
 import { importedBundleResponse, importReportResponse } from "./bundle-import-server";
 import { handleCli } from "./cli-api";
 import { consumeAppliedDraft, recordDraftResult } from "./draft-store";
-import { handleMcp, MCP_TOOLS, type McpOptions } from "./mcp";
+import { FEW_TOOLS, handleMcp, MCP_TOOLS, type McpOptions } from "./mcp";
 import { isPresenceSettled, PRESENCE_SETTLE_MS, renderPresence } from "./render-server";
+import { buildSceneSnapshot } from "./snapshot";
 
 let workspace: string;
 let data: string | undefined;
@@ -155,6 +156,30 @@ test("tools read projects, transcripts and silence plans of the saved timeline",
 	const plan = await call("plan_silence_cuts", { projectId: "demo", ignoreMedia: ["Music"] });
 	expect(plan.structuredContent.ops).toEqual([{ op: "cut", start: 63 / 30, end: 87 / 30 }, { op: "cut", start: 0, end: 27 / 30 }]);
 	expect((await call("plan_silence_cuts", { projectId: "demo", keepLead: true, minGap: 1.5 })).structuredContent.ops).toEqual([]);
+});
+
+test("get_status answers in short by default, a part with from and to, clips in full with ids, and everything with detail full", async () => {
+	const [root] = fixture();
+	const view = buildSceneSnapshot({ scenes: [root], rootSceneId: root.id, mediaName: new Map([["media-bg", "talk.mp4"]]) });
+	const snapshot = { projectId: "demo", projectName: "Saved fixture", ready: true, syncedAt: "2026-12-21T01:00:00.000Z", canvas: { width: 1920, height: 1080 }, fps: { numerator: 30, denominator: 1 }, notes: [], tracks: view.tracks, compounds: view.compounds, selection: null };
+	await fs.mkdir(path.join(workspace, "sync"), { recursive: true });
+	await fs.writeFile(path.join(workspace, "sync", "demo.json"), JSON.stringify(snapshot));
+	try {
+		const short = await call("get_status", { projectId: "demo" });
+		expect(short.structuredContent).toEqual({ projectId: "demo", syncedAt: "2026-12-21T01:00:00.000Z" });
+		expect(short.content[0].text).toContain('- bg video 0–10 s · "talk.mp4"');
+		expect(short.content[0].text).toContain("- title text 2–5 s");
+		expect((await call("get_status", { projectId: "demo", from: 6, to: 9 })).content[0].text).not.toContain("- title text");
+		expect((await call("get_status", { projectId: "demo", ids: ["title", "gone"] })).structuredContent).toMatchObject({ clips: [{ id: "title", start: 2, end: 5 }], missing: ["gone"] });
+		expect((await call("get_status", { projectId: "demo", detail: "full" })).structuredContent).toEqual({ projectId: "demo", snapshot });
+		expect(await call("get_status", { projectId: "demo", detail: "all" })).toMatchObject({ isError: true });
+		// A small model can list the everyday tools only; the others still answer.
+		const few = (await rpc("tools/list", undefined, "http://127.0.0.1:3000/api/mcp?tools=few")).result.tools.map(({ name }: { name: string }) => name);
+		expect(few).toEqual(FEW_TOOLS);
+		expect((await call("list_versions", { projectId: "demo" }, "http://127.0.0.1:3000/api/mcp?tools=few")).isError).toBeUndefined();
+	} finally {
+		await fs.rm(path.join(workspace, "sync"), { recursive: true, force: true });
+	}
 });
 
 test("tool problems come back as tool errors with the CLI's messages", async () => {

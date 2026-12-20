@@ -36,6 +36,7 @@ import { projectVersions, saveProjectVersion } from "./versions-server";
 import { glossarySummary, readGlossary, writeGlossary } from "@/transcription/glossary-server";
 import { MAX_GLOSSARY_BYTES } from "@/transcription/glossary";
 import { guideText } from "./guide";
+import { clipsNamed, shortDraftResult, shortStatus } from "./short-answers";
 
 /**
  * A Model Context Protocol server over Streamable HTTP, stateless with JSON answers (no event
@@ -69,6 +70,8 @@ type ToolResult = { content: Content[]; structuredContent?: Record<string, unkno
 type Args = Record<string, unknown>;
 
 const projectId = { type: "string", description: "Project ID from list_projects." };
+const detail = { type: "string", enum: ["short", "full"], description: "short (default) or full." };
+const draftDetail = { ...detail, description: "short (default): how many ops applied, the ones that failed and why, and warnings. full: each op's result." };
 const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 /** Clients ask the person before a tool that changes a project. Draft assets can come from links. */
 const changesProject = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true };
@@ -189,8 +192,15 @@ export const MCP_TOOLS = [
 	},
 	{
 		name: "get_status", title: "Project status",
-		description: "The latest timeline snapshot of a project: tracks, clips with times and agent IDs, and whether it is ready for drafts.",
-		inputSchema: { type: "object", properties: { projectId }, required: ["projectId"], additionalProperties: false },
+		description: "The latest timeline of a project, in short: one line per clip with its times, agent ID and the settings that are not at their default, runs of captions or pieces of one recording folded into one line, and the basedOn for drafts. " +
+			"from and to show only the clips of a part; ids gives those clips in full; detail full the whole snapshot (large).",
+		inputSchema: { type: "object", properties: {
+			projectId,
+			from: { type: "number", minimum: 0, description: "Only clips after this second." },
+			to: { type: "number", minimum: 0, description: "Only clips before this second." },
+			ids: { type: "array", minItems: 1, maxItems: 50, items: { type: "string" }, description: "Agent IDs or IDs of clips to give in full." },
+			detail,
+		}, required: ["projectId"], additionalProperties: false },
 		annotations: readOnly,
 	},
 	{
@@ -307,6 +317,7 @@ export const MCP_TOOLS = [
 				basedOn: { type: "string", description: "The syncedAt of the get_status snapshot the ops were planned from. Ops on clips the person changed since are refused." },
 				atomic: { type: "boolean", description: "Apply every op or none." },
 				onConflict: { type: "string", enum: ["keep", "refuse"], description: "keep: leave the fields the person changed since basedOn and apply the rest." },
+				detail: draftDetail,
 			},
 		},
 		annotations: changesProject,
@@ -321,6 +332,7 @@ export const MCP_TOOLS = [
 				projectId,
 				rev: { type: "string", description: "The rev that submit_draft returned." },
 				waitSeconds: { type: "number", minimum: 0, maximum: MAX_DRAFT_WAIT_SECONDS, description: "Longest wait for the open editor (default 15)." },
+				detail: draftDetail,
 			},
 		},
 		annotations: readOnly,
@@ -686,6 +698,16 @@ export const MCP_TOOLS = [
 
 const text = (value: string, extra: Partial<ToolResult> = {}): ToolResult => ({ content: [{ type: "text", text: value }], ...extra });
 const failure = (message: string) => text(message, { isError: true });
+/** Whether the whole answer was asked for (detail full); short is the default (#1979). */
+function wantsFull({ detail }: Args): boolean {
+	if (detail !== undefined && detail !== "short" && detail !== "full") throw new Error("Pass detail as short or full.");
+	return detail === "full";
+}
+/** A draft's answer with its result in short, unless the whole one was asked for. */
+const inShort = <T extends { value: Record<string, unknown> }>(outcome: T, full: boolean): T => {
+	const { result } = outcome.value;
+	return full || !result || typeof result !== "object" ? outcome : { ...outcome, value: { ...outcome.value, result: shortDraftResult(result as Record<string, unknown>) } };
+};
 const structured = ({ value, isError, pictures = [] }: JobAnswer) => ({
 	...text(JSON.stringify(value), { structuredContent: value, ...(isError && { isError }) }),
 	...(pictures.length && { content: [{ type: "text" as const, text: JSON.stringify(value) },
@@ -699,7 +721,10 @@ const hiddenEditorEnabled = () => process.env.BOPENCUT_HIDDEN_EDITOR !== "off";
 const DRAFT_WAIT_MS = 15_000;
 /** How long a render tool waits before it answers with its job: a short one is done by then. */
 const JOB_WAIT_MS = 20_000;
-type ToolContext = DraftContext & JobContext;
+/** few: the client asked for the everyday tools only (`/api/mcp?tools=few`), for a small model; guide names the others, which still answer. */
+type ToolContext = DraftContext & JobContext & { few?: boolean };
+/** The tools a small model lists with `?tools=few`: enough to read, cut, caption, look and export. */
+export const FEW_TOOLS: readonly string[] = ["guide", "list_projects", "get_brief", "get_status", "get_notes", "read_transcript", "get_words", "plan_silence_cuts", "submit_draft", "get_draft_result", "export_video", "get_frames", "get_job"];
 export type McpOptions = Partial<Pick<ToolContext, "editorOpen" | "openHidden" | "applyOnServer" | "words" | "waitMs" | "launch" | "jobWaitMs" | "filesRoot" | "tts" | "separate" | "cutout" | "upscale" | "imageTo3d" | "autoRig">>;
 
 /**
@@ -855,7 +880,21 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 			await writeGlossary(workspace, id, text);
 			return structured({ value: glossarySummary(text) });
 		}
-		case "get_status": return cli("status", { projectId: requireProject(args) }, workspace, signal);
+		case "get_status": {
+			const id = requireProject(args);
+			const full = wantsFull(args);
+			for (const key of ["from", "to"] as const) if (args[key] !== undefined && (typeof args[key] !== "number" || !(args[key] >= 0))) return failure(`Pass ${key} as seconds.`);
+			const { ids } = args;
+			if (ids !== undefined && (!Array.isArray(ids) || !ids.length || ids.length > 50 || ids.some((each) => typeof each !== "string"))) return failure("Pass ids as a list of 1 to 50 agent IDs or IDs.");
+			const answer = await cli("status", { projectId: id }, workspace, signal);
+			if (answer.isError || (full && ids === undefined)) return answer;
+			const snapshot = (answer.structuredContent as { snapshot?: Record<string, any> | null } | undefined)?.snapshot ?? null;
+			if (ids !== undefined) {
+				const { found, missing } = clipsNamed(snapshot, ids as string[]);
+				return structured({ value: { projectId: id, syncedAt: snapshot?.syncedAt ?? null, clips: found, ...(missing.length && { missing }) } });
+			}
+			return text(shortStatus(snapshot, { from: args.from as number | undefined, to: args.to as number | undefined }), { structuredContent: { projectId: id, syncedAt: snapshot?.syncedAt ?? null } });
+		}
 		case "get_notes": return cli("notes", { projectId: requireProject(args) }, workspace, signal);
 		case "get_selection":
 			return cli("selection", args.projectId === undefined ? {} : { projectId: requireProject(args) }, workspace, signal);
@@ -934,8 +973,14 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 			if (args.noNotes === true) query.notes = "0";
 			return cli("clean-takes", query, workspace, signal);
 		}
-		case "submit_draft": return structured(await submitDraft(args, requireProject(args), context));
-		case "get_draft_result": return structured(await draftResult(args, requireProject(args), context));
+		case "submit_draft": {
+			const full = wantsFull(args);
+			return structured(inShort(await submitDraft(args, requireProject(args), context), full));
+		}
+		case "get_draft_result": {
+			const full = wantsFull(args);
+			return structured(inShort(await draftResult(args, requireProject(args), context), full));
+		}
 		case "export_video": return structured(await exportVideo(args, requireProject(args), context));
 		case "get_frames": return structured(await renderFrames({ ...(args.format !== "png" && { width: MCP_FRAME_WIDTH }), ...args }, requireProject(args), context));
 		case "get_job": return structured(await jobStatus(args, context));
@@ -1003,6 +1048,7 @@ async function answer(message: JsonRpcMessage, context: ToolContext) {
 		case "ping": return { jsonrpc: "2.0", id, result: {} };
 		// Narration, voice isolation, cutout, upscaling, 3D models and skeletons each need their command; without it the tool is not offered.
 		case "tools/list": return { jsonrpc: "2.0", id, result: { tools: MCP_TOOLS.filter((tool) => {
+			if (context.few && !FEW_TOOLS.includes(tool.name)) return false;
 			const setting = OPTIONAL_TOOLS[tool.name];
 			return !setting || !!context[setting]?.trim();
 		}) } };
@@ -1062,6 +1108,7 @@ export async function handleMcp(req: Request, workspace: string, options: McpOpt
 		imageTo3d: "imageTo3d" in options ? options.imageTo3d : process.env.BOPENCUT_IMAGE_TO_3D,
 		autoRig: "autoRig" in options ? options.autoRig : process.env.BOPENCUT_AUTO_RIG,
 		...(options.words && { words: options.words }),
+		few: url.searchParams.get("tools") === "few",
 	};
 	const answers = [];
 	for (const message of requests) answers.push(await answer(message, context));
