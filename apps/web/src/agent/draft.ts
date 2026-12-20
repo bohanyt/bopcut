@@ -986,7 +986,9 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				if (attachedTo && given.attachTo === undefined) editTracks(hit.sceneId, (tracks) => {
 					const { elements } = orderedTracks(tracks).find((track) => track.id === placed.trackId) as { elements: TimelineElement[] };
 					const index = elements.findIndex(({ id }) => id === placed.element.id);
-					if (hasPlace(elements[index])) elements[index] = { ...elements[index], attachedTo };
+					// Not the point it followed: that was the way of the old one's keyframes.
+					const { offset: _, ...link } = attachedTo;
+					if (hasPlace(elements[index])) elements[index] = { ...elements[index], attachedTo: link };
 				}, { noRipple: true });
 				placedElement(hit.sceneId, ref.name, placed, ctx, result);
 				if (!keep && sameIdentity && old.humanFields?.length) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from "react";
+import { type PointerEvent as ReactPointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { EditorCore } from "@/core";
 import { useEditor } from "@/editor/use-editor";
@@ -73,6 +73,7 @@ function Layer({ waiting }: { waiting: PointWaiting }) {
 	const editor = useEditor();
 	const viewport = usePreviewViewport();
 	const layer = useRef<HTMLDivElement>(null);
+	const pressKey = useRef<(event: KeyboardEvent) => boolean>(() => false);
 	const [aim, setAim] = useState<Point | null>(null);
 	/** The cross is drawn where no pointer shows the place: under a finger, and for the arrow keys. */
 	const [crossed, setCrossed] = useState(false);
@@ -89,17 +90,19 @@ function Layer({ waiting }: { waiting: PointWaiting }) {
 		const focused = [0, 60, 200, 400].map((wait) => window.setTimeout(() => {
 			if (!layer.current?.contains(document.activeElement)) layer.current?.focus({ preventScroll: true });
 		}, wait));
-		const cancel = (event: KeyboardEvent) => {
-			if (event.key !== "Escape") return;
+		// Ahead of the editor's shortcuts: the arrow keys would move the playhead.
+		const press = (event: KeyboardEvent) => {
+			if (event.key === "Escape") stopPointPick();
+			else if (event.target !== layer.current || !pressKey.current(event)) return;
+			event.preventDefault();
 			event.stopImmediatePropagation();
-			stopPointPick();
 		};
-		window.addEventListener("keydown", cancel, true);
+		window.addEventListener("keydown", press, true);
 		// Another pick takes its place.
 		const others = [useClipPick.subscribe(({ waiting }) => { if (waiting) stopPointPick(); }), useFacePick.subscribe(({ clip }) => { if (clip) stopPointPick(); })];
 		return () => {
 			for (const each of focused) window.clearTimeout(each);
-			window.removeEventListener("keydown", cancel, true);
+			window.removeEventListener("keydown", press, true);
 			for (const stop of others) stop();
 			pointAt(null);
 			if (before?.isConnected) before.focus({ preventScroll: true });
@@ -109,7 +112,6 @@ function Layer({ waiting }: { waiting: PointWaiting }) {
 	const under = gone || !aim ? null : videoAt(editor, waiting, aim);
 	const id = under?.id ?? null;
 	useEffect(() => pointAt(id), [id]);
-	if (gone) return null;
 
 	const take = (point: Point) => {
 		const video = videoAt(editor, waiting, point);
@@ -126,9 +128,10 @@ function Layer({ waiting }: { waiting: PointWaiting }) {
 		setAim(pointOf(event));
 	};
 	const canvas = editor.project.getCanvasSize();
-	const outline = outlineOf(editor, waiting, aim);
-	const onKeyDown = (event: ReactKeyboardEvent) => {
-		if (event.target !== layer.current || event.ctrlKey || event.metaKey || event.altKey) return;
+	const outline = gone ? null : outlineOf(editor, waiting, aim);
+	/** A key pressed on the layer itself; whether it was one of its own. */
+	const onKey = (event: KeyboardEvent): boolean => {
+		if (event.ctrlKey || event.metaKey || event.altKey) return false;
 		const from = aim ?? { x: outline?.cx ?? canvas.width / 2, y: outline?.cy ?? canvas.height / 2 };
 		const arrow = ARROWS[event.key];
 		if (arrow) {
@@ -137,10 +140,11 @@ function Layer({ waiting }: { waiting: PointWaiting }) {
 			setAim({ x: to(from.x, arrow[0], canvas.width), y: to(from.y, arrow[1], canvas.height) });
 			setCrossed(true);
 		} else if (event.key === "Enter") take(from);
-		else return;
-		event.preventDefault();
-		event.stopPropagation();
+		else return false;
+		return true;
 	};
+	useLayoutEffect(() => { pressKey.current = onKey; });
+	if (gone) return null;
 
 	const scale = viewport.getDisplayScale();
 	const cross = crossed && aim ? viewport.canvasToOverlay({ canvasX: aim.x, canvasY: aim.y }) : null;
@@ -153,7 +157,6 @@ function Layer({ waiting }: { waiting: PointWaiting }) {
 			aria-label={t("attach.point.hint")}
 			className={cn("absolute inset-0 z-40 touch-none outline-none", aim && !under ? "cursor-not-allowed" : "cursor-crosshair")}
 			data-point-pick
-			onKeyDown={onKeyDown}
 			onPointerDown={(event) => {
 				event.preventDefault();
 				event.stopPropagation();
