@@ -148,7 +148,7 @@ jobs:
           git ls-files | grep -E '\.test\.tsx?$' | sed 's#^#./#' | sort > "$RUNNER_TEMP/tests.txt"
           split --number=l/3 --numeric-suffixes=1 --suffix-length=1 "$RUNNER_TEMP/tests.txt" "$RUNNER_TEMP/part-"
           for part in 1 2 3; do
-            /usr/bin/time --format="part $part: %E, at most %M KB of memory" timeout 540 xargs --arg-file="$RUNNER_TEMP/part-$part" bun test > "$RUNNER_TEMP/log-$part" 2>&1 &
+            /usr/bin/time --format="part $part: %E, at most %M KB of memory" timeout --kill-after=5 420 xargs --arg-file="$RUNNER_TEMP/part-$part" bun test > "$RUNNER_TEMP/log-$part" 2>&1 &
             pids[part]=$!
           done
           failed=0
