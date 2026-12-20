@@ -200,6 +200,10 @@ param(
 				} catch { }
 			}
 			if (-not $build) { throw "download failed" }
+			# Only ffmpeg and ffprobe are used: the player and the manuals are more than a third of the 330 MB.
+			foreach ($unused in "bin\ffplay.exe", "doc") {
+				Remove-Item -LiteralPath (Join-Path $build.FullName $unused) -Recurse -Force -ErrorAction SilentlyContinue
+			}
 			Move-Item $build.FullName $target
 		} },
 		@{ name = "yt-dlp"; label = "yt-dlp"; bin = "yt-dlp"; size = 25; needed = $false; fetch = {
