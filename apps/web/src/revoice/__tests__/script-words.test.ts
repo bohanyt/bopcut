@@ -1,7 +1,8 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
+import type { MediaAsset } from "@/media/types";
 import { scriptLines } from "@/agent/script-lines";
 import { linesOfTake, takeNameWithLines } from "@/recording/script-store";
-import { guessWords, textOfTake } from "../script-words";
+import { guessWords, textOfTake, wordsFromScript } from "../script-words";
 
 const round = (words: { text: string; start: number; end: number }[]) => words.map(({ text, start, end }) => [text, Math.round(start * 100) / 100, Math.round(end * 100) / 100]);
 
@@ -15,6 +16,17 @@ test("a take says the lines it is named after", () => {
 	expect(textOfTake("Voice 1 · A09", lines)).toBeNull();
 	expect(textOfTake("Voice 1", lines)).toBeNull();
 	expect(textOfTake("song · final mix", lines)).toBeNull();
+});
+
+test("a script that cannot be read gives no words, or is an error for who must know", async () => {
+	const asked = spyOn(globalThis, "fetch").mockImplementation((async () => new Response("", { status: 500 })) as unknown as typeof fetch);
+	try {
+		const assets = [{ id: "a1", name: "Voice 1 · A01", type: "audio", duration: 2 } as MediaAsset];
+		expect((await wordsFromScript({ projectId: "p", assets })).size).toBe(0);
+		await expect(wordsFromScript({ projectId: "p", assets, mustRead: true })).rejects.toThrow("could not be read (500)");
+	} finally {
+		asked.mockRestore();
+	}
 });
 
 test("the words fill the parts with sound, each as long as it is written", () => {

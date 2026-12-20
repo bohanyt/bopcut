@@ -3,7 +3,7 @@ import { Window } from "happy-dom";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import type { EditorCore as Editor } from "@/core";
-import { fixture, getHost, scene, t, text, video } from "@/timeline/__tests__/compound-fixtures";
+import { audio, fixture, getHost, scene, t, text, video } from "@/timeline/__tests__/compound-fixtures";
 import { activeWordIndex } from "@/text/caption";
 import type { TranscriptionResult } from "@/transcription/types";
 
@@ -255,6 +255,73 @@ test("with a speech-to-text service, Generate sends the timeline's sound to it a
 		fetchSpy.mockRestore();
 		extract.mockRestore();
 		decode.mockRestore();
+		transcribe.mockRestore();
+	}
+});
+
+test("takes recorded from the script get their captions from it, without listening; one whose line is gone is told", async () => {
+	const [media, transcription, script, { Captions }] = await Promise.all([
+		import("@/media/mediabunny"), import("@/services/transcription/service"), import("@/revoice/script-words"), import("@/subtitles/components/assets-view"),
+	]);
+	const file = (id: string, name: string) => ({ id, name, type: "audio", file: new File([], name), duration: 4, hasAudio: true }) as unknown as import("@/media/types").MediaAsset;
+	const take = (mediaId: string, start: number) => ({ ...audio(mediaId, start, 2), mediaId });
+	editor.media.setAssets({ assets: [file("a1", "Voice 1 · A01"), file("a2", "Voice 2 · A02"), file("song", "song.mp3")] });
+	await act(async () => editor.timeline.updateTracks({ ...tracks(), main: { ...tracks().main, elements: [] }, audio: [{ id: "voice", name: "Voice", type: "audio", muted: false, elements: [take("a1", 0), take("a2", 2)] }, { id: "music", name: "Music", type: "audio", muted: false, elements: [take("song", 0)] }] } as never));
+	const said = new Map([["a1", [{ text: "Halo", start: 0.2, end: 0.5 }, { text: "semua.", start: 0.5, end: 0.9 }]], ["a2", [{ text: "Lanjut", start: 0.4, end: 0.8 }]]]);
+	const read = spyOn(script, "wordsFromScript").mockImplementation(async () => new Map(said));
+	const extract = spyOn(media, "extractTimelineAudio");
+	const transcribe = spyOn(transcription.transcriptionService, "transcribe");
+	const make = async (until: () => boolean) => {
+		const button = [...document.querySelectorAll("button")].find((each) => each.textContent === "Make captions")!;
+		await act(async () => {
+			button.dispatchEvent(new dom.MouseEvent("click", { bubbles: true }) as unknown as Event);
+			for (let i = 0; i < 60 && !until(); i++) await new Promise((resolve) => setTimeout(resolve, 5));
+		});
+	};
+	const made = () => tracks().overlay.filter((track) => track.type === "text" && track.id !== "captions").flatMap((track) => track.elements as import("@/timeline").TextElement[]);
+	try {
+		await act(async () => root.render(<Captions />));
+		expect(document.body.textContent).toContain("Uses the script's text.");
+		// The model in this browser stays a choice, and there is no language to choose for the script.
+		expect(document.querySelector('[aria-label="Recognizer"]')).not.toBeNull();
+		expect(document.querySelector('[aria-label="Language"]')).toBeNull();
+		await make(() => made().length >= 2);
+		expect(read.mock.calls[0][0].assets.map(({ id }) => id)).toEqual(["a1", "a2"]);
+		expect(made().map(({ params, startTime }) => [params.content, startTime])).toEqual([["Halo semua.", t(0.2)], ["Lanjut", t(2.4)]]);
+		expect(made().every(({ caption }) => caption?.approximate)).toBe(true);
+
+		said.delete("a2");
+		await act(async () => editor.command.undo());
+		await make(() => made().length >= 1);
+		expect(made().map(({ params }) => params.content)).toEqual(["Halo semua."]);
+		expect(document.body.textContent).toContain("Takes left out: 1.");
+		// The song's words are not known either: said, in case somebody speaks in it.
+		expect(document.body.textContent).toContain("Without captions: song.");
+
+		// A take with words of its own keeps their times; only the script's are guesses.
+		editor.media.setAssets({ assets: [{ ...file("a1", "Voice 1 · A01"), words: [{ text: "Halo.", start: 0.1, end: 0.6 }] }, file("a2", "Voice 2 · A02"), file("song", "song.mp3")] });
+		said.clear();
+		said.set("a2", [{ text: "Lanjut", start: 0.4, end: 0.8 }]);
+		await act(async () => editor.command.undo());
+		await make(() => made().length >= 2);
+		expect(made().map(({ params, caption }) => [params.content, caption?.approximate])).toEqual([["Halo.", false], ["Lanjut", true]]);
+
+		editor.media.setAssets({ assets: [file("a1", "Voice 1 · A01"), file("a2", "Voice 2 · A02"), file("song", "song.mp3")] });
+		read.mockImplementationOnce(async () => { throw new Error("The script could not be read (500)"); });
+		await act(async () => editor.command.undo());
+		await make(() => !!document.querySelector('[role="alert"]'));
+		expect(read.mock.calls.at(-1)![0].mustRead).toBe(true);
+		expect(document.body.textContent).toContain("The script could not be read.");
+
+		said.clear();
+		await make(() => document.body.textContent!.includes("are not in the script"));
+		expect(document.body.textContent).toContain("are not in the script any more. Choose another recognizer.");
+		expect(made()).toEqual([]);
+		expect(extract).not.toHaveBeenCalled();
+		expect(transcribe).not.toHaveBeenCalled();
+	} finally {
+		read.mockRestore();
+		extract.mockRestore();
 		transcribe.mockRestore();
 	}
 });

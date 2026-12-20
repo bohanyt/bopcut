@@ -3,7 +3,7 @@ import { audio, fixture, getHost, t, video } from "@/timeline/__tests__/compound
 import type { AudioElement, TScene } from "@/timeline";
 import type { TranscriptMedia } from "@/agent/packed-transcript";
 import type { SourceWord } from "@/media/words";
-import { storedTimelineWords, storedWordsCover } from "./stored-words";
+import { heardScriptTakes, storedTimelineWords, storedWordsCover } from "./stored-words";
 
 const speech = [{ text: "before", start: 0.2, end: 0.6 }, { text: "Halo", start: 1.2, end: 1.5 }, { text: "semua", start: 1.6, end: 2 }];
 
@@ -21,6 +21,16 @@ const media = (words: Partial<Record<"take" | "music", SourceWord[]>>): Transcri
 ];
 
 describe("captions from stored words (#1723)", () => {
+	test("takes of the script that have no words are found, and other clips without words can be passed over", () => {
+		const scenes = timeline(), [take, music] = media({});
+		const named = [{ ...take, name: "Voice 1 · A01" }, music];
+		expect(heardScriptTakes(getHost(scenes), scenes, named).map(({ id }) => id)).toEqual(["media-take"]);
+		expect(heardScriptTakes(getHost(scenes), scenes, [{ ...named[0], words: speech }, music])).toEqual([]);
+		expect(heardScriptTakes(getHost(scenes), scenes, media({}))).toEqual([]);
+		expect(storedTimelineWords(getHost(scenes), scenes, media({ take: speech }), { known: true })?.map(({ text }) => text)).toEqual(["Halo", "semua"]);
+		expect(storedTimelineWords(getHost(scenes), scenes, media({}), { known: true })).toBeNull();
+	});
+
 	test("each clip's stored words land at their timeline time, through its trim; a word trimmed off stays out", () => {
 		const scenes = timeline();
 		const assets = media({ take: speech, music: [] });

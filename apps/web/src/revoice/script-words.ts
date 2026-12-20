@@ -52,16 +52,23 @@ const soundsOf = async (asset: MediaAsset): Promise<Span[]> => {
 };
 const scriptOf = async (projectId: string): Promise<ScriptLine[]> => {
 	const response = await fetch(`/api/agent/script?projectId=${encodeURIComponent(projectId)}`, { cache: "no-store" });
-	const { text } = response.ok ? (await response.json()) as { text: string | null } : { text: null };
+	if (!response.ok) throw new Error(`The script could not be read (${response.status})`);
+	const { text } = (await response.json()) as { text: string | null };
 	return text ? scriptLines(text) : [];
 };
 
-/** The words the script gives the recordings that have none, by media id. Only those named after its lines are in it. */
-export async function wordsFromScript({ projectId, assets }: { projectId: string; assets: readonly MediaAsset[] }): Promise<Map<string, SourceWord[]>> {
+/**
+ * The words the script gives the recordings that have none, by media id. Only those named after its lines are in it. A
+ * script that cannot be read gives none, or with `mustRead` is an error.
+ */
+export async function wordsFromScript({ projectId, assets, mustRead = false }: { projectId: string; assets: readonly MediaAsset[]; mustRead?: boolean }): Promise<Map<string, SourceWord[]>> {
 	const found = new Map<string, SourceWord[]>();
 	const named = assets.filter(({ name, words }) => !words?.length && linesOfTake(name));
 	if (!named.length) return found;
-	const lines = await scriptOf(projectId).catch(() => []);
+	const lines = await scriptOf(projectId).catch((error: unknown) => {
+		if (mustRead) throw error;
+		return [];
+	});
 	await Promise.all(named.map(async (asset) => {
 		const text = textOfTake(asset.name, lines);
 		if (!text || !asset.duration) return;
