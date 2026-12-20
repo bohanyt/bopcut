@@ -1,0 +1,53 @@
+// What a video on YouTube needs besides the file (#1983): a subtitle file (.srt or .vtt) from the captions of
+// the exported timeline, and the chapter lines for its description from `Chapter: Title` notes. Data only.
+import { chapterLines, chapterNotes } from "@/agent/series";
+import { visibleRangeElements } from "@/agent/range-view-project";
+import { calculateTotalDuration, type TimelineElement, type TScene } from "@/timeline";
+import { TICKS_PER_SECOND } from "@/wasm/ticks";
+import type { SubtitleFormat } from "./subtitle-format";
+
+export { SUBTITLE_FORMATS, type SubtitleFormat } from "./subtitle-format";
+export type SubtitleLine = { start: number; end: number; text: string };
+
+/** Captions are text clips with words (made from speech or read from a subtitle file) or tied to a voice clip. */
+const isCaption = (element: TimelineElement) => element.type === "text" && (element.caption !== undefined || element.captionOf !== undefined);
+
+/** Every caption shown on `root` (also inside compound clips), in seconds of the exported video, earliest first. */
+export function captionLines(root: TScene, scenes: TScene[]): SubtitleLine[] {
+	const duration = calculateTotalDuration({ tracks: root.tracks }) / TICKS_PER_SECOND;
+	if (!(duration > 0)) return [];
+	const lines: SubtitleLine[] = [];
+	for (const { element, start, end } of visibleRangeElements(root, scenes, { from: 0, to: duration, rows: 1 })) {
+		if (!isCaption(element)) continue;
+		const text = String(element.params.content ?? "").split(/\r\n?|\n/).map((line) => line.trim()).filter(Boolean).join("\n");
+		if (text) lines.push({ start: Math.max(0, start), end: Math.min(end, duration), text });
+	}
+	return lines.sort((a, b) => a.start - b.start || a.end - b.end);
+}
+
+/** `00:01:02,345` (SubRip) or `00:01:02.345` (WebVTT), to the millisecond. */
+function stamp(seconds: number, separator: "," | "."): string {
+	const ms = Math.max(0, Math.round(seconds * 1000));
+	const pad = (value: number, size = 2) => String(value).padStart(size, "0");
+	return `${pad(Math.floor(ms / 3_600_000))}:${pad(Math.floor(ms / 60_000) % 60)}:${pad(Math.floor(ms / 1000) % 60)}${separator}${pad(ms % 1000, 3)}`;
+}
+
+/** The subtitle file: numbered SubRip cues, or WebVTT with its header and `&` and `<` written as entities. */
+export function subtitleFile(lines: readonly SubtitleLine[], format: SubtitleFormat): string {
+	if (format === "srt") {
+		return lines.map((line, index) => `${index + 1}\n${stamp(line.start, ",")} --> ${stamp(line.end, ",")}\n${line.text}`).join("\n\n") + "\n";
+	}
+	const escape = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/-->/g, "--&gt;");
+	return ["WEBVTT", ...lines.map((line) => `${stamp(line.start, ".")} --> ${stamp(line.end, ".")}\n${escape(line.text)}`)].join("\n\n") + "\n";
+}
+
+/**
+ * The chapter lines (`m:ss Title`) from the `Chapter:` notes on `root`, with YouTube's rules as warnings (the
+ * first at 0:00, at least 3, each at least 10 s); `firstTitle` names the opening when no note is at 0:00.
+ * Null without such notes.
+ */
+export function timelineChapters(root: TScene, firstTitle: string): { text: string; warnings: string[] } | null {
+	const notes = chapterNotes(root.bookmarks ?? []);
+	if (notes.length === 0) return null;
+	return chapterLines([{ name: firstTitle, duration: calculateTotalDuration({ tracks: root.tracks }) / TICKS_PER_SECOND, chapters: notes }]);
+}

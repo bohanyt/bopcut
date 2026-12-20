@@ -361,6 +361,7 @@ export const MCP_TOOLS = [
 				loudness: { type: "number", minimum: EXPORT_LOUDNESS_MIN, maximum: EXPORT_LOUDNESS_MAX, description: "Bring the audio to this integrated loudness in LUFS, for example -14 for YouTube and TikTok: measured first (ITU BS.1770), then one gain before the peak limiter. The result's loudness has before, gainDb and after (default: as mixed)." },
 				preview: { type: "boolean", description: "A quick review copy: size 540 and quality low, unless they are given." },
 				sceneId: { type: "string", description: "The Mix (scene from list_mixes) to export, at its own frame (default: the root timeline of the editor)." },
+				subtitles: { type: "string", enum: ["srt", "vtt"], description: "Also save the captions as a subtitle file beside the video, for YouTube's closed captions (result.subtitles). The result's chapters has the lines `Chapter: Title` notes give, for the description." },
 				gif: {
 					type: "object", additionalProperties: false,
 					description: "With format gif. GIFs grow fast with length: keep them short (a few seconds) and small.",

@@ -4,6 +4,7 @@ import { EXPORT_BITRATE_MAX, EXPORT_BITRATE_MIN, EXPORT_FORMAT_VALUES, EXPORT_QU
 import { DEFAULT_EXPORT_OPTIONS } from "@/export/defaults";
 import { gifOptionsProblem, readGifOptions, type GifOptions } from "@/export/gif";
 import { EXPORT_LOUDNESS_MAX, EXPORT_LOUDNESS_MIN } from "@/media/loudness-meter";
+import { SUBTITLE_FORMATS, type SubtitleFormat } from "@/export/subtitle-format";
 
 export type ExportRequest = {
 	rev: string;
@@ -27,6 +28,8 @@ export type ExportRequest = {
 	sceneId?: string;
 	/** With format `gif`: its width, frame rate, loop and colors (each unset one: the default). */
 	gif?: GifOptions;
+	/** A subtitle file from the timeline's captions, saved beside the video (unset: none). */
+	subtitles?: SubtitleFormat;
 };
 
 /** What `preview` means: a 540-pixel shorter side at low quality, unless they are given. */
@@ -64,6 +67,8 @@ export function parseExportRequest(value: unknown): ExportRequest | string | nul
 	const gifProblem = gifOptionsProblem(raw.gif);
 	if (gifProblem) return gifProblem;
 	if (raw.gif !== undefined && format !== "gif") return "gif needs format gif";
+	if (raw.subtitles !== undefined && !SUBTITLE_FORMATS.includes(raw.subtitles as SubtitleFormat)) return `subtitles must be ${SUBTITLE_FORMATS.join(" or ")}`;
+	if (raw.subtitles !== undefined && format === "gif") return "a GIF has no subtitles: leave subtitles out";
 	if (format === "gif") {
 		// A GIF's size and frame rate are gif.width and gif.fps; it has no sound.
 		const video = (["size", "fps", "quality", "bitrate", "loudness", "preview"] as const).filter((key) => raw[key] !== undefined);
@@ -84,6 +89,7 @@ export function parseExportRequest(value: unknown): ExportRequest | string | nul
 		...(typeof loudness === "number" ? { loudness } : {}),
 		...(typeof raw.sceneId === "string" ? { sceneId: raw.sceneId } : {}),
 		...(format === "gif" ? { includeAudio: false, gif: readGifOptions(raw.gif) } : {}),
+		...(raw.subtitles !== undefined ? { subtitles: raw.subtitles as SubtitleFormat } : {}),
 	};
 }
 

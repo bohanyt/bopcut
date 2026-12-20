@@ -138,7 +138,11 @@ describe("an export that stopped", () => {
 			if (++frame === 12) controller.abort();
 			return frame > 6;
 		} });
-		const took = (from: number, to: number) => (at[to] - at[from]) / (to - from);
+		// The middle gap, so a slow first frame (or one slow moment on a busy computer) does not decide it.
+		const took = (from: number, to: number) => {
+			const gaps = at.slice(from + 1, to + 1).map((time, index) => time - at[from + index]).sort((a, b) => a - b);
+			return gaps[gaps.length >> 1];
+		};
 		expect(frame).toBe(12);
 		expect(took(6, 11)).toBeGreaterThan(took(0, 6) * 1.5);
 	});

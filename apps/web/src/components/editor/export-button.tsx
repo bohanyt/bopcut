@@ -60,6 +60,7 @@ import { CopyMixCommand } from "@/commands/scene";
 import { checkBeforeExport, type ExportCheck } from "@/export/check-before-export";
 import { nextClipName } from "@/timeline/mixes";
 import { exportCredits, type ExportCredits } from "@/export/export-credits";
+import { captionLines, SUBTITLE_FORMATS, subtitleFile, type SubtitleFormat, type SubtitleLine, timelineChapters } from "@/export/subtitle-file";
 import type { MediaAsset } from "@/media/types";
 import type { TScene } from "@/timeline";
 import type { EditorCore } from "@/core";
@@ -327,6 +328,20 @@ function creditsOf(scenes: TScene[], sceneId: string | undefined, assets: MediaA
 	}
 }
 
+/** The captions and chapter lines of the exported scene (#1983); none when they cannot be read. */
+function pageExtrasOf(scenes: TScene[], sceneId: string | undefined, firstTitle: string): { subtitles?: SubtitleLine[]; chapters?: { text: string; warnings: string[] } } {
+	const root = scenes.find(({ id }) => id === sceneId);
+	if (!root) return {};
+	try {
+		const subtitles = captionLines(root, scenes);
+		const chapters = timelineChapters(root, firstTitle);
+		return { ...(subtitles.length && { subtitles }), ...(chapters && { chapters }) };
+	} catch (error) {
+		console.warn("The captions and chapters of the export could not be read:", error);
+		return {};
+	}
+}
+
 /** The scene an export renders: the top of the open compound clip's path, else the open scene. */
 function exportSceneId(editor: EditorCore): string | undefined {
 	return editor.scenes.getCompoundPath()[0]?.sceneId ?? editor.scenes.getActiveSceneOrNull()?.id;
@@ -372,6 +387,11 @@ type FinishedExport = {
 	loudness?: string;
 	/** Credit lines the sounds it uses ask for, to paste into the video's description (#1712). */
 	credits?: ExportCredits;
+	/** The captions it shows, to save as a subtitle file, and the chapter lines from `Chapter:` notes (#1983). */
+	subtitles?: SubtitleLine[];
+	chapters?: { text: string; warnings: string[] };
+	/** The video's file name, which a subtitle file takes. */
+	filename: string;
 	file: Blob;
 	gif: boolean;
 	/** Made with sound. */
@@ -582,6 +602,8 @@ function ExportPopover({
 					saved,
 					loudness: loudnessLine,
 					...(credits.lines.length && { credits }),
+					...pageExtrasOf(rendered.scenes, rendered.sceneId, t("export.chaptersStart")),
+					filename,
 					file: blob,
 					gif: format === "gif",
 					sound: format !== "gif" && shouldIncludeAudio,
@@ -1037,6 +1059,8 @@ export function ExportDone({ finished, check, onAgain, onAnother }: { finished: 
 			<p className="text-muted-foreground text-xs break-all">{finished.saved}</p>
 			{finished.loudness && <p className="text-muted-foreground text-xs">{finished.loudness}</p>}
 			{finished.credits && <ExportCreditList credits={finished.credits} />}
+			{finished.subtitles && <ExportSubtitles lines={finished.subtitles} filename={finished.filename} />}
+			{finished.chapters && <ExportChapters chapters={finished.chapters} />}
 			{url && (finished.gif
 				? <img src={url} alt={finished.saved} className="max-h-[50dvh] w-full rounded-md bg-black object-contain" />
 				: <video ref={player} src={url} controls autoPlay playsInline className="max-h-[50dvh] w-full rounded-md bg-black object-contain" />)}
@@ -1098,6 +1122,60 @@ function ExportCreditList({ credits }: { credits: ExportCredits }) {
 			>
 				{copied ? <Check className="size-4" /> : <Copy className="size-4" />}
 				{t(copied ? "export.creditsCopied" : "export.copyCredits")}
+			</Button>
+		</div>
+	);
+}
+
+/** The captions as a subtitle file, for a video page's closed captions and translations. */
+function ExportSubtitles({ lines, filename }: { lines: SubtitleLine[]; filename: string }) {
+	const { t } = useI18n();
+	const download = (format: SubtitleFormat) => downloadBlob({
+		blob: new Blob([subtitleFile(lines, format)], { type: format === "srt" ? "application/x-subrip" : "text/vtt" }),
+		filename: `${filename.replace(/\.[^.]+$/, "")}.${format}`,
+	});
+	return (
+		<div className="flex flex-col gap-2 rounded-md border p-2" data-export-subtitles="">
+			<p className="text-xs font-medium">{t("export.subtitles")}</p>
+			<p className="text-muted-foreground text-xs">{t("export.subtitlesHint")}</p>
+			<div className="flex gap-2">
+				{SUBTITLE_FORMATS.map((format) => (
+					<Button key={format} variant="outline" size="sm" className="flex-1 gap-2" data-subtitles={format} onClick={() => download(format)}>
+						<Download className="size-4" />
+						.{format}
+					</Button>
+				))}
+			</div>
+		</div>
+	);
+}
+
+/** The chapter lines the timeline's `Chapter:` notes give, ready to copy into the video's description. */
+function ExportChapters({ chapters }: { chapters: { text: string; warnings: string[] } }) {
+	const { t } = useI18n();
+	const [copied, setCopied] = useState(false);
+	return (
+		<div className="flex flex-col gap-2 rounded-md border p-2" data-export-chapters="">
+			<p className="text-xs font-medium">{t("export.chapters")}</p>
+			<p className="text-muted-foreground text-xs">{t("export.chaptersHint")}</p>
+			<textarea
+				readOnly
+				aria-label={t("export.chapters")}
+				value={chapters.text}
+				rows={Math.min(6, chapters.text.split("\n").length + 1)}
+				className="bg-muted/40 w-full resize-none rounded-sm p-1.5 text-xs"
+				onFocus={(event) => event.currentTarget.select()}
+			/>
+			{chapters.warnings.length > 0 && <p className="text-xs text-amber-600 dark:text-amber-400">{t("export.chaptersRules")}</p>}
+			<Button
+				variant="outline"
+				size="sm"
+				className="gap-2"
+				data-copy-chapters=""
+				onClick={() => void navigator.clipboard?.writeText(chapters.text).then(() => setCopied(true), () => undefined)}
+			>
+				{copied ? <Check className="size-4" /> : <Copy className="size-4" />}
+				{t(copied ? "export.creditsCopied" : "export.copyChapters")}
 			</Button>
 		</div>
 	);

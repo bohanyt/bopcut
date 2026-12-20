@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spy
 import { Window } from "happy-dom";
 import { act, type ReactNode } from "react";
 import type { Root } from "react-dom/client";
-import { audio, fixture, scene, video } from "@/timeline/__tests__/compound-fixtures";
+import { audio, fixture, scene, t, text, video } from "@/timeline/__tests__/compound-fixtures";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({
@@ -671,6 +671,44 @@ describe("the check before export and the Done view (#1732)", () => {
 			});
 		} finally {
 			assets.mockRestore();
+		}
+	});
+
+	test("the Done view offers the captions as a subtitle file and the chapter notes as lines to copy (#1983)", async () => {
+		setup({ isExporting: false });
+		const editor = EditorCore.getInstance();
+		const main = fixture()[0].tracks.main;
+		const caption = { ...text("c1", 0.5, 2), params: { content: "Hello there" }, caption: { words: [], approximate: true } };
+		const root = scene("main", {
+			overlay: [{ id: "t-cap", name: "Captions", type: "text", hidden: false, elements: [caption, text("Title", 3, 1)] }],
+			main: { ...main, elements: [video("a", 0, 40)] }, audio: [],
+		}, { bookmarks: [{ time: t(12), note: "Chapter: Part two" }, { time: t(25), note: "Chapter: The end" }] });
+		editor.scenes.setScenes({ scenes: [root], activeSceneId: "main" });
+		editor.project.export = (async () => ({ success: true, file: new Blob(["video"]) })) as never;
+		const made: Blob[] = [];
+		const objectUrl = spyOn(URL, "createObjectURL").mockImplementation(((blob: Blob) => { made.push(blob); return "blob:test"; }) as never);
+		let copied = "";
+		Object.defineProperty(dom.navigator, "clipboard", { configurable: true, value: { writeText: async (value: string) => { copied = value; } } });
+		try {
+			await withPanel(async () => {
+				await act(async () => { buttonNamed("Export")!.click(); });
+				await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+				const subtitles = dom.document.querySelector("[data-export-subtitles]");
+				expect(subtitles?.textContent).toContain("The captions as a file");
+				await act(async () => { (subtitles?.querySelector("[data-subtitles='srt']") as unknown as HTMLButtonElement).click(); });
+				expect(await made.at(-1)?.text()).toBe("1\n00:00:00,500 --> 00:00:02,500\nHello there\n");
+				await act(async () => { (subtitles?.querySelector("[data-subtitles='vtt']") as unknown as HTMLButtonElement).click(); });
+				expect(await made.at(-1)?.text()).toBe("WEBVTT\n\n00:00:00.500 --> 00:00:02.500\nHello there\n");
+				const chapters = dom.document.querySelector("[data-export-chapters]");
+				const lines = "0:00 Intro\n0:12 Part two\n0:25 The end";
+				expect((chapters?.querySelector("textarea") as unknown as HTMLTextAreaElement | null)?.value).toBe(lines);
+				// Three chapters of 10 s or more from 0:00: nothing to warn about.
+				expect(chapters?.textContent).not.toContain("YouTube shows chapters only");
+				await act(async () => { buttonNamed("Copy chapters")!.click(); });
+				expect(copied).toBe(lines);
+			});
+		} finally {
+			objectUrl.mockRestore();
 		}
 	});
 
