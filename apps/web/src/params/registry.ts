@@ -22,6 +22,7 @@ import { eqParamDefinition } from "@/media/audio-eq";
 import { compParamDefinition } from "@/media/audio-compressor";
 import { dynamicsParamDefinition } from "@/media/audio-dynamics";
 import { revParamDefinition } from "@/media/audio-reverb";
+import { MAX_PITCH_SHIFT } from "@/retime/pitch";
 import { satParamDefinition } from "@/media/audio-saturation";
 import { audioChainParamDefinition } from "@/media/audio-chain";
 import {
@@ -419,6 +420,19 @@ const audioElementParams: ElementParamDefinition[] = [
 		default: false,
 		keyframable: false,
 	},
+	// In semitones, on top of the clip's speed (see retime/audio-pitch).
+	{
+		key: "pitch",
+		labelKey: "params.pitch",
+		type: "number",
+		default: 0,
+		min: -MAX_PITCH_SHIFT,
+		max: MAX_PITCH_SHIFT,
+		step: 0.1,
+		keyframable: false,
+		scrubPerPixel: 0.1,
+		slider: { detent: 0 },
+	},
 	// Muffled, echo or radio on the clip's sound, after its volume (see media/audio-effects).
 	{
 		key: "audioEffect",
@@ -717,7 +731,7 @@ elementParamRegistry.register({
 	key: "compound",
 	definition: [
 		...visualElementParams,
-		...audioElementParams.filter((param) => !["fadeIn", "fadeOut", "audioEffect", "audioEffectAmount"].includes(param.key)),
+		...audioElementParams.filter((param) => !["fadeIn", "fadeOut", "pitch", "audioEffect", "audioEffectAmount"].includes(param.key)),
 	],
 });
 

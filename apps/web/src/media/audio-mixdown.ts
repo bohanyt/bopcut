@@ -184,7 +184,7 @@ export async function* mixTimelineAudio({
 			start: Math.round(startSeconds * sampleRate),
 			end, silent: end + Math.round(soundTailSeconds(sound) * sampleRate),
 			startSeconds, duration: seconds, trim: element.trimStart / TICKS_PER_SECOND,
-			stretched: needsSpeedReader(element.retime),
+			stretched: needsSpeedReader(element),
 			gain: resolveEffectiveAudioGain({ element, localTime: 0 }),
 			animated: hasAnimatedVolume({ element }),
 			gainAt: createAudioGainResolver({ element }),

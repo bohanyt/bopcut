@@ -476,7 +476,7 @@ export class AudioManager {
 			}
 
 			this.activeClipIds.add(clip.id);
-			const task = needsSpeedReader(clip.retime)
+			const task = needsSpeedReader(clip.timelineElement)
 				? this.runSpeedIterator({ clip, signal })
 				: this.runClipIterator({ clip, signal });
 			void task.catch((error) => {
@@ -557,7 +557,7 @@ export class AudioManager {
 		}
 	}
 
-	/** A clip on a speed ramp, or with its pitch kept: its sound is made at its speed as the export makes it. */
+	/** A clip on a speed ramp, or with its pitch kept or shifted: its sound is made at its speed as the export makes it. */
 	private async runSpeedIterator({ clip, signal }: {
 		clip: AudioClipSource;
 		signal: AbortSignal;

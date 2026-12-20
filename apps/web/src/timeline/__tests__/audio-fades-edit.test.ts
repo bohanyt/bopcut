@@ -75,10 +75,10 @@ describe("fades when editing clips", () => {
 	});
 
 	test("separating a video's sound keeps its equalizer, compressor and audio effect, and nothing it shows", () => {
-		const params = { volume: 0, eqLowCut: true, eqMid2Db: 3, compOn: true, compMakeup: 4, audioEffect: "echo", audioEffectAmount: 20, "transform.scaleX": 2 };
+		const params = { volume: 0, eqLowCut: true, eqMid2Db: 3, compOn: true, compMakeup: 4, audioEffect: "echo", audioEffectAmount: 20, pitch: -3, "transform.scaleX": 2 };
 		const clip = { ...video("bg", 0, 10), params } as unknown as VideoElement;
 		const separated = buildSeparatedAudioElement({ sourceElement: clip });
-		expect(separated.params).toEqual({ volume: 0, muted: false, eqLowCut: true, eqMid2Db: 3, compOn: true, compMakeup: 4, audioEffect: "echo", audioEffectAmount: 20 });
+		expect(separated.params).toEqual({ volume: 0, muted: false, eqLowCut: true, eqMid2Db: 3, compOn: true, compMakeup: 4, audioEffect: "echo", audioEffectAmount: 20, pitch: -3 });
 	});
 });
 

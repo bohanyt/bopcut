@@ -100,12 +100,12 @@ export function doesElementHaveEnabledAudio({
 	);
 }
 
-/** What shapes a clip's sound after its volume: its chain of effects (gate, equalizer, compressor, de-esser, audio effect, limiter). */
-const SOUND_SHAPING = new Set([...EQ_PARAM_KEYS, ...COMP_PARAM_KEYS, ...SAT_PARAM_KEYS, ...REV_PARAM_KEYS, ...DYNAMICS_PARAM_KEYS, ...AUDIO_CHAIN_PARAM_KEYS, "audioEffect", "audioEffectAmount"]);
+/** What shapes a clip's sound besides its volume: its pitch and its chain of effects (media/audio-chain). */
+const SOUND_SHAPING = new Set([...EQ_PARAM_KEYS, ...COMP_PARAM_KEYS, ...SAT_PARAM_KEYS, ...REV_PARAM_KEYS, ...DYNAMICS_PARAM_KEYS, ...AUDIO_CHAIN_PARAM_KEYS, "audioEffect", "audioEffectAmount", "pitch"]);
 
 /**
  * An audio clip that plays a clip's sound as it plays (its timing, speed, volume, fades, volume keys,
- * equalizer and audio effect).
+ * pitch, equalizer and audio effect).
  */
 export function buildSeparatedAudioElement({
 	sourceElement,
