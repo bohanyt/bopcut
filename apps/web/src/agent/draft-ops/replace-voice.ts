@@ -6,7 +6,6 @@ import { type AgentMatch, orderedTracks, resolveMatch } from "../scene-graph";
 import type { AgentAsset } from "../elements";
 import { replaceVoice } from "@/revoice/replace-voice";
 import type { TimelineElement } from "@/timeline";
-import { followClipLinks } from "@/timeline/caption-link";
 
 /**
  * `match`: the clips of the old voice, or the captions that show its words when there is none. The new voice is
@@ -64,11 +63,7 @@ export function replaceVoiceOp(ctx: DraftContext, op: OpOf<"replace-voice">, res
 		scenes: before, sceneId: rootSceneId, fps, wordsOf: wordsFor, recordings,
 		old: old.map(({ id }) => id), placed: placed.map(({ id }) => id), keep: keep.map(({ id }) => id),
 	});
-	for (const scene of scenes) {
-		const was = before.find(({ id }) => id === scene.id)!;
-		// Transitions go with their clips, and what follows another clip stays on it.
-		if (scene !== was) ctx.replace({ ...scene, tracks: followClipLinks({ before: was.tracks, after: scene.tracks, space: scene.space === "3d" }), updatedAt: new Date() });
-	}
+	for (const scene of scenes) if (!before.includes(scene)) ctx.replace(scene);
 	touched.push(...told.voice.map((elementId) => ({ sceneId: rootSceneId, elementId })));
 	for (const { tracks } of scenes) for (const track of orderedTracks(tracks)) for (const element of track.elements) names.set(element.id, element.agentId ?? element.id);
 	const named = (ids: readonly string[]) => ids.map((id) => names.get(id) ?? id);

@@ -232,8 +232,8 @@ A video is often timed to a temporary voice, or to an earlier take, and then rea
 ```
 
 - **`match`:** the old voice: a sound clip, or a list of them, by agentId, id or a match. They need words with their times. With no old voice on the timeline, name the captions that show its words instead.
-- **`media`:** the new recordings in the order they are said, one for everything or one per line, each a media id or an add's `asset` (`{path, type, name, words}`). Their first word is said when the old voice's first was. The pauses between recordings are the old voice's, and so is a pause of 1 s or more that was left open on purpose: a recording read in one go is cut there. The new clips take the old ones' place, name, volume and effects.
-- **`to`** instead of `media`: clips of the new voice that are on the timeline already. They stay as they are, and so does the old voice if `match` names captions; else it is removed.
+- **`media`:** the new recordings in the order they are said, one for everything or one per line, each a media id or an add's `asset` (`{path, type, name, words}`). Their first word is said when the old voice's first was. The pauses between recordings are the old voice's, and so is a pause of 1 s or more that was left open on purpose: a recording read in one go is cut there. The new clips take the old ones' place, name, volume and effects, but not a mute: on a muted track they get a track of their own.
+- **`to`** instead of `media`: clips of the new voice that are on the timeline already. They stay where they are; ones that lie wholly before or after the old voice are brought to it, as they are to each other. The old voice is removed, unless `match` names captions.
 - **`keep`:** clips that stay where they are, such as a logo or a clip the person timed to the music.
 
 What follows the words, also inside a compound clip that is used once:
@@ -254,7 +254,7 @@ The result has `voice` (the new clips), `seconds` (the voice before and after), 
 | `ranOut` | Clips that end early, as there is no more of them: put something in the gap, or a longer sound. |
 | `shared` | Compound clips used in several places: what is inside was left as it was. |
 
-It fails, and changes nothing, when fewer than half of the old words are in the new voice, when a recording has no words, or when a locked clip would have to change (name it in `keep`, or ask the person). The person's own clips follow like the rest. To see what each line would do first, use [`narration-plan`](cli.md#agent-cli), which reads one old clip against one recording and changes nothing.
+It fails, and changes nothing, when fewer than half of the old words are in the new voice, when a recording has no words, or when a locked clip would have to change (name it in `keep`, or ask the person). The person's own clips follow like the rest. The person has the same in the editor: **Sound > Use as new voice** in the menu of the new clips. To see what each line would do first, use [`narration-plan`](cli.md#agent-cli), which reads one old clip against one recording and changes nothing.
 
 ## Voice-over cuts stay extendable
 

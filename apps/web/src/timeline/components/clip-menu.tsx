@@ -28,6 +28,7 @@ import {
 	LayoutTwoRowIcon,
 	Link01Icon,
 	LinkSquare02Icon,
+	Mic01Icon,
 	ScissorIcon,
 	ScissorRectangleIcon,
 	Search01Icon,
@@ -76,6 +77,7 @@ import { isSeparableClip, separateClipVoice } from "@/editing/separate-voice";
 import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
 import { hasNormalizableSound } from "@/media/clip-loudness";
+import { canBeNewVoice, useAsNewVoice } from "@/revoice/new-voice";
 import { isDrawnFile, isModelFile, mediaSupportsAudio } from "@/media/media-utils";
 import { pickReplacementMedia } from "@/media/replace-media-picker";
 import { isMulticamScene } from "@/multicam/angles";
@@ -124,7 +126,7 @@ const GROUP_ROWS: Record<ClipMenuGroup, { icon: typeof Edit03Icon; label: "clipM
 const LOCKED_OFF = [
 	"split", "cut", "delete", "group", "ungroup", "compound", "line-up", "create-multicam", "mute", "visibility", "angle",
 	"split-shots", "slow-down", "fine-trim", "put-in-3d-scene", "break-apart", "make-normal", "split-layout", "follow-face", "remove-area",
-	"pauses", "clean-voice", "duck-music", "source-audio", "normalize", "denoise",
+	"pauses", "clean-voice", "duck-music", "source-audio", "normalize", "denoise", "new-voice",
 	"cutout", "upscale", "make-model", "rig", "separate", "read-aloud", "relink", "replace", "save-template",
 ];
 
@@ -282,6 +284,9 @@ export function ClipMenu({ element, track, hasLanes, isExpanded, offline, onFocu
 		"source-audio": !many && isSelected && canToggleSourceAudio(element, mediaAsset) && item("source-audio", isSoundSeparated ? Undo02Icon : AudioWave01Icon,
 			t(isSoundSeparated ? "timeline.recoverAudio" : "timeline.extractAudio"), () => invokeAction("toggle-source-audio")),
 		normalize: hasNormalizableSound(element, hasAudio) && <NormalizeLoudnessMenu key="normalize" clip={thisClip} selected={selectedElements} disabled={off.has("normalize")} />,
+		// What it replaces is worked out, or asked.
+		"new-voice": !!scene && canBeNewVoice({ editor, tracks: scene.tracks, clips: selected.map(({ element: clip }) => clip) })
+			&& item("new-voice", Mic01Icon, t("newVoice.menu"), () => useAsNewVoice({ editor, clips, t })),
 		denoise: !many && canSeparate && <DenoiseMenu key="denoise" clip={thisClip} disabled={off.has("denoise")} />,
 
 		cutout: !many && (isVideo || isPicture) && !!tools.cutout && item("cutout", UserSquareIcon, t("cutout.menu"), () => void cutOutClipSubject({ editor, clip: thisClip })),

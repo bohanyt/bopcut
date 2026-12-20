@@ -1,25 +1,15 @@
 import { expect, test } from "bun:test";
 import type { SourceWord } from "@/media/words";
-import type { SceneTracks, TextElement, TimelineElement, TScene } from "@/timeline";
+import type { TextElement, TimelineElement, TScene } from "@/timeline";
 import { allElements, allTracks, audio, rect, scene, t, text, video } from "@/timeline/__tests__/compound-fixtures";
 import { TICKS_PER_SECOND } from "@/wasm";
+import { LINE, project, say, voiceClip } from "./__tests__/voice-fixtures";
 import { movementsOf } from "./key-times";
 import { replaceVoice } from "./replace-voice";
 import { voiceMap } from "./time-map";
 
 const fps = { numerator: 30, denominator: 1 };
 const FRAME = TICKS_PER_SECOND / 30;
-const LINE = "every morning the baker opens his little shop before anyone wakes up";
-/** Words of `step` seconds each, said for 0.4 of them or less; `pauses`: more silence before a word, by its index. */
-function say(line: string, { start = 0, step = 0.5, pauses = {} }: { start?: number; step?: number; pauses?: Record<number, number> } = {}): SourceWord[] {
-	let at = start;
-	return line.split(" ").map((word, i) => {
-		at += pauses[i] ?? 0;
-		const spoken = { text: word, start: at, end: at + step * 0.8 };
-		at += step;
-		return spoken;
-	});
-}
 const old = say(LINE);
 /** Read slower, with a breath before "his". */
 const slower = say(LINE, { step: 0.6, pauses: { 5: 0.8 } });
@@ -28,14 +18,6 @@ const key = (time: number, value: number, id = `k${time}`) => ({ id, time: t(tim
 const keyed = <T extends TimelineElement>(element: T, path: string, ...keys: ReturnType<typeof key>[]): T => ({ ...element, animations: { [path]: { keys } } });
 const keySeconds = (element: TimelineElement, path: string) => (element.animations![path] as { keys: { time: number }[] }).keys.map(({ time }) => Math.round((time / TICKS_PER_SECOND) * 1000) / 1000);
 
-const voiceClip = (id: string, start: number, duration: number, mediaId = "old") => ({ ...audio(id, start, duration), mediaId, agentId: id, trimEnd: t(0), sourceDuration: t(duration) }) as TimelineElement;
-function project({ main = [], texts = [], shapes = [], sounds = [], music = [], voice = [voiceClip("voice", 0, 6)] }: { main?: TimelineElement[]; texts?: TimelineElement[]; shapes?: TimelineElement[]; sounds?: TimelineElement[]; music?: TimelineElement[]; voice?: TimelineElement[] }, more: Partial<TScene> = {}): TScene {
-	return scene("main", {
-		overlay: [{ id: "t-text", name: "Text", type: "text", hidden: false, elements: texts }, { id: "t-gfx", name: "Graphic", type: "graphic", hidden: false, elements: shapes }],
-		main: { id: "t-main", name: "Main", type: "video", muted: false, hidden: false, elements: main },
-		audio: [{ id: "t-voice", name: "Voice", type: "audio", muted: false, elements: voice }, { id: "t-sound", name: "Sound", type: "audio", muted: false, elements: sounds }, { id: "t-music", name: "Music", type: "audio", muted: false, elements: music }],
-	} as SceneTracks, more);
-}
 const words: Record<string, SourceWord[]> = { old, new: slower };
 const replace = (scenes: TScene[], more: Partial<Parameters<typeof replaceVoice>[0]> = {}) => replaceVoice({
 	scenes, sceneId: "main", old: ["voice"], recordings: [{ mediaId: "new", duration: 9, words: slower }], wordsOf: (id) => words[id], fps, ...more,
