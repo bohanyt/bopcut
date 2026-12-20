@@ -25,7 +25,8 @@ import { isRetimableElement } from "@/timeline/element-utils";
 import { getSourceSpanAtClipTime, getTimelineDurationForSourceSpan } from "@/retime";
 import { clipSourceEnd, isRetimed } from "@/retime/curve";
 import { agentRetime } from "./speed";
-import { type BuildContext, applyAgentKeyframes, cloneTracks, easeAgentKeyframe, placeAgentElement, upsertAgentKeyframe } from "./compound-content";
+import { paramWarnings } from "./added-fields";
+import { type BuildContext, applyAgentKeyframes, checkAllAddedFields, cloneTracks, easeAgentKeyframe, placeAgentElement, upsertAgentKeyframe } from "./compound-content";
 import { type AgentMatch, type ElementHit, addressOf, getReachableScenes, getScenePaths, orderedTracks, resolveCompoundTarget, resolveMatch } from "./scene-graph";
 import { updateAgentCaption, type AgentCaption } from "./captions";
 import { calledIn, refuseOnFollower } from "./follow";
@@ -538,6 +539,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 	const add = (track: DraftTrackRef | undefined, element: AgentElement, result: any) => {
 		if (!track || typeof track.name !== "string") throw new Error("add needs track:{name}");
 		if (!element || typeof element !== "object") throw new Error("add needs an element");
+		checkAllAddedFields([element]);
 		checkDraftStart(element);
 		checkAgentDuration(element);
 		let sceneId = rootSceneId;
@@ -572,7 +574,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 			if (!voice || (voice.type !== "audio" && voice.type !== "video")) throw new Error(`captionOf: no audio or video clip ${element.captionOf} on this timeline (${addTag})`);
 			voiceId = voice.id;
 		}
-		const ctx: BuildContext = { canvas, keyframes: [], mediaFor, existing: list, created: [], attachments: [], rules: [] };
+		const ctx: BuildContext = { canvas, keyframes: [], mediaFor, existing: list, created: [], attachments: [], rules: [], warnings: [] };
 		// Placed as usual first (defaults, track, place), then its cuts move out of words.
 		const placed = editTracks(sceneId, (tracks) => placeAgentElement({
 			tracks, sceneId, e: element, ref: track, ctx,
@@ -588,6 +590,10 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 		if (words) placed.element = snapPlaced(sceneId, placed.element.id, words, atWords ? { startWord: element.startAtWord, endWord: element.endAfterWord, result } : undefined);
 		placedElement(sceneId, track.name, placed, ctx, result);
 	};
+	/** Told with the op's result; nothing is added when all is right. */
+	const warn = (result: any, warnings: readonly string[]) => {
+		if (warnings.length) result.warnings = [...(result.warnings ?? []), ...warnings];
+	};
 	/**
 	 * Keyframes, nested scenes, what it is attached to, selection, and result addresses of an element just placed. A key the
 	 * element cannot take fails the op, as it does for `set`.
@@ -599,6 +605,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 		list = scenesUpToDate(attachAgentClips(list, ctx.attachments));
 		touched.push({ sceneId, elementId: placed.element.id });
 		result.track = trackName;
+		warn(result, ctx.warnings ?? []);
 		address(result, "element", sceneId, placed.element.id);
 		if (isCompoundElement(placed.element)) {
 			result.sceneId = placed.element.sceneId;
@@ -771,6 +778,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 					// A property that stops following takes values and keyframes of its own in the same op.
 					const free = op.rules === undefined ? from : letGoByRules(from, op.rules, label);
 					for (const key of Object.keys(op.params ?? {})) refuseOnFollower({ element: free, paths: [key, buildGraphicParamPath({ paramKey: key })], given: "params", name: key, call: calledIn(around), label });
+					warn(result, paramWarnings(el, op.params as ParamValues | undefined, label));
 					if (op.params) patch.params = { ...free.params, ...(el.type === "effect" ? layerSettings(el.effectType, op.params, el.agentId ?? el.name) : op.params) };
 					if (op.name !== undefined) patch.name = op.name.trim();
 					if (angle !== undefined) patch.angle = angle;
@@ -935,6 +943,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				if (!keepReplacement) assertNotStale({ base, now, sceneId: hit.sceneId, element: old, fields: "all", scenes: list });
 				if (keepReplacement) operation.hit = hit;
 				if (!given || typeof given !== "object") throw new Error("replace needs an element");
+				checkAllAddedFields([{ ...given, name: given.name ?? old.agentId ?? old.name } as AgentElement]);
 				checkAgentDuration({ agent_id: given.agent_id ?? old.agentId, name: given.name ?? old.name, duration: given.duration });
 				refuseNestedCut([given]);
 				if (op.track !== undefined && (typeof op.track?.name !== "string" || "compound" in op.track)) throw new Error("replace: track needs {name} and stays in the element's scene");
@@ -973,7 +982,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				result.agentId = element.agent_id;
 				const ref = keptTrack ? { name: hit.track.name, id: hit.track.id, type: hit.track.type } : op.track ?? { name: hit.track.name, id: hit.track.id };
 				// Media were loaded for the element as given; `element` is a new object built from it.
-				const ctx: BuildContext = { canvas, keyframes: [], mediaFor: (e) => mediaFor(e === element ? given as AgentElement : e), existing: list, created: [], attachments: [], rules: [] };
+				const ctx: BuildContext = { canvas, keyframes: [], mediaFor: (e) => mediaFor(e === element ? given as AgentElement : e), existing: list, created: [], attachments: [], rules: [], warnings: [] };
 				// One edit: ripple editing sees a replacement, not a removal followed by an insertion.
 				const placed = editTracks(hit.sceneId, (tracks) => {
 					(orderedTracks(tracks).find((t) => t.id === hit.track.id) as any).elements.splice(hit.index, 1);
