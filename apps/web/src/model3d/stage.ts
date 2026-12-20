@@ -177,12 +177,6 @@ export function addStageLight({ scene, root, state, box }: {
 	return ground;
 }
 
-/** Takes the stage's light and ground out of `scene`, which is let go after the render. */
-export function removeStage(scene: THREE.Scene): void {
-	if (!stage) return;
-	scene.remove(stage.light, stage.light.target, stage.ground);
-}
-
 /** The sky's settings for the clip: its sun where the light comes from, its haze and clouds. */
 export function skyUniforms(state: Model3dState): { sunPosition: THREE.Vector3; turbidity: number; rayleigh: number; mieCoefficient: number; cloudCoverage: number } {
 	const { haze, clouds } = state.background;
