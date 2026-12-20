@@ -3188,7 +3188,7 @@ export const en = {
 	"split.separate": "Import separately",
 	"split.separateHint": "Each file on its own, in the order they were recorded.",
 	"split.converts": "The video is converted, which can take a while.",
-	"split.asTheyAre": "Quick: the picture is not converted, so nothing is lost.",
+	"split.asTheyAre": "Faster: the picture is kept as it is, so nothing is lost.",
 	"split.uncertain": "The order is a guess from when each file was last saved. Check it in the list before you join them.",
 	"split.outOfOrder": "The files are in the order they were recorded, not by name.",
 	"split.others": "Other files imported as usual: {count}.",

@@ -3191,7 +3191,7 @@ export const id = {
 	"split.separate": "Impor terpisah",
 	"split.separateHint": "Setiap file sendiri, urut sesuai waktu rekamnya.",
 	"split.converts": "Videonya diubah dulu, bisa agak lama.",
-	"split.asTheyAre": "Cepat: gambarnya tidak diubah, jadi tidak ada yang berkurang.",
+	"split.asTheyAre": "Lebih cepat: gambarnya dipakai apa adanya, jadi tidak ada yang berkurang.",
 	"split.uncertain": "Urutannya tebakan dari waktu file terakhir disimpan. Cek dulu di daftar sebelum digabung.",
 	"split.outOfOrder": "File diurutkan sesuai waktu rekamnya, bukan namanya.",
 	"split.others": "File lain yang diimpor seperti biasa: {count}.",
