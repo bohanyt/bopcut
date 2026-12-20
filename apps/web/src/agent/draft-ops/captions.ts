@@ -55,7 +55,8 @@ export function captionsOp(ctx: DraftContext, op: OpOf<"captions">, result: any)
 	const root = sceneOf(rootSceneId);
 	const guessed = new Set<string>();
 	const media = [...new Set(ctx.list.flatMap(({ tracks }) => orderedTracks(tracks).flatMap((track): TimelineElement[] => track.elements).flatMap((element) => ("mediaId" in element && element.mediaId ? [element.mediaId] : []))))].map((id) => {
-		const own = wordsFor(id), script = own?.length ? undefined : scriptWordsOf?.(id);
+		// An empty list is a recording that was listened to, with no speech in it.
+		const own = wordsFor(id), script = own ? undefined : scriptWordsOf?.(id);
 		if (script) guessed.add(id);
 		return { id, name: id, hasAudio: hasSound(id), words: script ? [...script] : own };
 	});
@@ -90,14 +91,18 @@ export function captionsOp(ctx: DraftContext, op: OpOf<"captions">, result: any)
 
 	const shown = orderedTracks(root.tracks).flatMap((track) => (track.type !== "text" || track.hidden ? [] : track.elements)).flatMap((element) => (element.type === "text" && element.caption
 		? [{ element, start: element.startTime / TICKS_PER_SECOND, end: (element.startTime + element.duration) / TICKS_PER_SECOND, words: new Set(plain(String(element.params.content ?? ""))) }] : []));
-	const there = cues.flatMap((cue) => shown.find(({ start, end, words }) => start < cue.startTime + cue.duration && end > cue.startTime && plain(cue.text).every((word) => words.has(word))) ?? []);
+	if (!cues.length) throw new Error("captions: the words of these clips are empty");
+	const there = cues.flatMap((cue) => {
+		const saying = plain(cue.text);
+		return (saying.length && shown.find(({ start, end, words }) => start < cue.startTime + cue.duration && end > cue.startTime && saying.every((word) => words.has(word)))) || [];
+	});
 	if (there.length * 2 > cues.length) throw new Error(`captions: these words have captions already (${nameOf(there[0].element)} and others); words-per-caption makes them shorter, or delete them first`);
 
 	const style = captionStyle({ style: op.style, highlight: op.highlight });
 	const preset = Object.keys(style).length ? { ...prep?.preset, name: prep?.preset?.name ?? "Style", style: { ...prep?.preset?.style, ...style } } : prep?.preset;
 	const taken = new Set(ctx.list.flatMap((scene) => orderedTracks(scene.tracks).flatMap((track) => track.elements.flatMap(({ agentId }: TimelineElement) => agentId ?? []))));
 	const measuring = getTextMeasurementContext() as CanvasRenderingContext2D;
-	// Two people who start together get a track each: clips on one track cannot overlap.
+	// Captions that start together go on a track each: clips on one track cannot overlap.
 	const ends: number[] = [];
 	const warnings = new Set<string>();
 	let number = 0, guesses = 0;

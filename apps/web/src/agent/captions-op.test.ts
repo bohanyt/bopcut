@@ -33,10 +33,10 @@ const project = (): TScene[] => [scene("main", {
 	],
 } as never)];
 const noGlossary = { fixes: [], keywords: [] };
-const run = (op: Record<string, unknown>, { scenes = project(), prep = { preset: null, glossary: noGlossary } as CaptionsPrep | string, before = [] as Record<string, unknown>[] } = {}) => {
+const run = (op: Record<string, unknown>, { scenes = project(), prep = { preset: null, glossary: noGlossary } as CaptionsPrep | string, before = [] as Record<string, unknown>[], read = undefined as SourceWord[] | undefined } = {}) => {
 	const { results, scenes: after } = computeAgentDraft({
 		scenes, rootSceneId: "main", ops: [...before, { op: "captions", ...op }] as unknown as DraftOp[], canvas, fps: { numerator: 30, denominator: 1 }, ripple: true, mediaFor: () => undefined,
-		wordsOf: (id) => words[id], scriptWordsOf: (id) => (id === "take" ? say("see you soon") : undefined), captionsOf: () => prep,
+		wordsOf: (id) => (id === "take" ? read : words[id]), scriptWordsOf: (id) => (id === "take" ? say("see you soon") : undefined), captionsOf: () => prep,
 	});
 	const made = after[0].tracks.overlay.flatMap((track) => track.elements as TextElement[]).sort((a, b) => a.startTime - b.startTime);
 	return { result: results.at(-1) as Record<string, unknown> & { ok: boolean; error?: string }, made, after };
@@ -74,7 +74,7 @@ test("the project's glossary and the preset read for it are used, and a style go
 	expect(run({ preset: "Loud" }, { prep: "Text preset not found: Loud" }).result.error).toContain("not found: Loud");
 });
 
-test("two who speak at once get a track each, and names already used are passed over", () => {
+test("captions that start together get a track each, and names already used are passed over", () => {
 	const scenes = project();
 	const [, two] = scenes[0].tracks.audio[0].elements;
 	scenes[0].tracks.audio.push({ id: "t-other", name: "Other", type: "audio", muted: false, elements: [{ ...two, id: "v4", agentId: "cap-1", startTime: t(0) }] } as never);
@@ -90,6 +90,9 @@ test("it says what is wrong, and does not caption the same words twice", () => {
 	expect(error({ count: 0 })).toContain("from 1 to 20");
 	expect(error({ words: 3 })).toContain("unknown field words");
 	expect(error({ match: "bed" })).toContain("bed has no words with their times");
+	// Listened to, and nobody speaks in it: the script does not make up words for it.
+	expect(run({}, { read: [] }).result).toMatchObject({ ok: true, captions: 4 });
+	expect(error({ match: "vo-3" }, { read: [] })).toContain("captions: ");
 	expect(error({ match: "nobody" })).toContain("captions: ");
 	const muted = project();
 	(muted[0].tracks.audio[0] as { muted: boolean }).muted = true;

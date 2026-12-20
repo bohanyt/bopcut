@@ -17,7 +17,7 @@ In bundles and draft `add`, use `caption:{text,words?,preset?,style?,highlight?}
 - A caption copied together with its clip follows the copy; one copied alone is plain text.
 - **Make captions** in the Captions panel links its captions too. The transcript is of the timeline's mix, so each word goes to the clip clearly loudest when it is spoken (at least 6 dB above every other clip playing then, counting volume, keyframes and fades): a voice over a music bed set lower links to the voice; a voice over a video's own sound at about the same level, or a clip inside a compound clip, is not linked. A caption whose words come from two clips is split where the speaker changes. Without word timings (the model in the browser), a caption is linked when one clip speaks throughout it. Nothing is linked when the timeline changed while the transcript was made. Imported subtitle files are not linked.
 
-**Captions of what is said:** `captions` makes them from the words the clips heard on the timeline have, as **Make captions** in the Captions panel does, so you do not write out every caption with its words:
+**Captions of what is said:** `captions` makes them from the words the clips heard on the timeline have, so you do not write out every caption with its words:
 
 ```json
 {"op": "captions", "count": 3}
@@ -25,11 +25,11 @@ In bundles and draft `add`, use `caption:{text,words?,preset?,style?,highlight?}
 
 - `count`: at most so many words each (1 to 20, default 3). A new caption also starts after a pause and at the end of a sentence.
 - `match`: the clips that speak, when not everything heard is to be captioned. They may be locked, not muted.
-- `track`: the text track they go on (default `Captions`, made when it is not there). Two voices at once get a track each.
+- `track`: the text track they go on (default `Captions`, made when it is not there). Captions that start at the same moment go on a second one.
 - `preset`, `style` and `highlight` as in a caption of your own. Without `preset` they take the person's default text preset, if there is one. They stand where the Captions panel puts them, low in the frame; `params` (`{"transform.positionY": 200}`) go on every one of them after that.
 - The [glossary](mcp.md)'s fixes and emphasis words are used.
 
-Each caption follows the clip that says it (`captionOf`) and is named `cap-1`, `cap-2`, …. The result has `captions` (how many), `track`, `seconds` (from the first to the last), `guessedTimes` (captions whose word times are a guess: takes of the script that nothing has listened to) and `withoutWords` (clips heard whose words nobody has: get those words if somebody speaks in them). Sound is not listened to: get the words of the recordings first, or give them with `words` ops, also in the same draft. The op is refused when the same words have captions already.
+Each caption follows the clip whose words it shows (`captionOf`) and is named `cap-1`, `cap-2`, …. The result has `captions` (how many), `track`, `seconds` (from the first to the last), `guessedTimes` (captions whose word times are a guess: takes of the script that nothing has listened to) and `withoutWords` (clips heard whose words nobody has: get those words if somebody speaks in them). Sound is not listened to: get the words of the recordings first, or give them with `words` ops, also in the same draft. The op is refused when most of these words have captions already, and when one would overlap another clip of its track (name another `track` then).
 
 **Short captions:** `words-per-caption` makes captions on the timeline again with at most `count` words each (1 to 20), from the times their words have, as the caption menu's **Words per caption** does. A new one also starts after a pause and at the end of a sentence:
 

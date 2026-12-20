@@ -21,7 +21,7 @@ export async function captionsForDraft(ops: readonly DraftOp[], projectId: strin
 	for (const op of wanted) {
 		const preset = op.preset ? (typeof saved === "string" ? saved : saved.find(({ name }) => name === op.preset)) : await loadDefaultTextPreset();
 		if (typeof preset === "string" || preset === undefined) preps.set(op, preset ?? `Text preset not found: ${op.preset}`);
-		else preps.set(op, { preset, glossary, family: String(op.style?.fontFamily ?? preset?.style.fontFamily ?? "Arial") });
+		else preps.set(op, { preset, glossary, family: String(op.params?.fontFamily ?? op.style?.fontFamily ?? preset?.style.fontFamily ?? "Arial") });
 	}
 	return preps;
 }

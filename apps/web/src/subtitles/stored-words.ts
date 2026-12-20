@@ -85,6 +85,9 @@ export function heardWords(clips: readonly AudibleClip[], known: boolean): Heard
 	return heard.length ? heard : null;
 }
 
+/** How many words back one that is still being said is looked for. */
+const TALKING_OVER = 8;
+
 /** The word said at a moment of the timeline, or the last one before it. */
 export function wordAt(heard: readonly HeardWord[], second: number): HeardWord {
 	let low = 0, high = heard.length;
@@ -93,7 +96,14 @@ export function wordAt(heard: readonly HeardWord[], second: number): HeardWord {
 		if (heard[middle].start <= second) low = middle + 1;
 		else high = middle;
 	}
-	return heard[Math.max(0, low - 1)];
+	const last = heard[Math.max(0, low - 1)];
+	// Where two people talk at once, the word whose middle is nearest of those being said.
+	let said = last, away = Math.abs((last.start + last.end) / 2 - second);
+	for (let i = low - 2; i >= Math.max(0, low - 1 - TALKING_OVER); i--) {
+		const distance = Math.abs((heard[i].start + heard[i].end) / 2 - second);
+		if (heard[i].end > second && distance < away) [said, away] = [heard[i], distance];
+	}
+	return said;
 }
 
 /** The cues with each word of these media marked as one whose time is a guess (the script has the word, nothing heard it). */
