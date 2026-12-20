@@ -28,6 +28,7 @@ export const textStyleParams: ParamDefinition[] = [
 			min: 0,
 			max: 1000,
 			step: 0.1,
+			slider: { max: 50, curve: "quadratic" },
 		},
 	]),
 	{

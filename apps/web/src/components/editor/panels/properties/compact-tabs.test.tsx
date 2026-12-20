@@ -83,7 +83,7 @@ describe("grouped settings", () => {
 		const typedOnly = getBuiltInElementParams({ type: "text" })
 			.filter((param) => param.type === "number" && param.max !== undefined && param.slider === undefined)
 			.map((param) => param.key);
-		expect(typedOnly.sort()).toEqual(["shake.seed", "stroke.inner.widthPx", "stroke.outer.widthPx"]);
+		expect(typedOnly.sort()).toEqual(["shake.seed"]);
 	});
 });
 

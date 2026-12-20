@@ -50,7 +50,6 @@ export function OutlineWidthField({ element, trackId, layer, params }: {
 			param={params[unit]}
 			baseValue={Number(element.params[keys[unit]] ?? 0)}
 			name={t(NAMES[layer])}
-			suffix={unit}
 			// The width in the other unit would come back when this one is 0.
 			alsoSet={{ [keys[unit === "em" ? "px" : "em"]]: 0 }}
 			afterLabel={
