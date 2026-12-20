@@ -62,12 +62,14 @@ test("a tap in the preview, or in a menu the preview opened, leaves the phone's 
 	dom.document.body.innerHTML = `
 		<header><button id="export">Export</button></header>
 		<div data-phone-preview=""><canvas id="canvas"></canvas><button id="play">Play</button></div>
-		<div data-radix-popper-content-wrapper=""><div role="menu"><div role="menuitem" id="fit">Fit</div></div></div>`;
+		<div data-radix-popper-content-wrapper=""><div role="menu"><div role="menuitem" id="fit">Fit</div></div></div>
+		<div role="dialog" data-keeps-phone-sheet=""><button id="asking">Join</button></div>`;
 	const at = (id: string) => dom.document.getElementById(id) as unknown as Element;
 	expect(keepsPhoneSheetOpen(at("canvas"))).toBe(true);
 	expect(keepsPhoneSheetOpen(at("play"))).toBe(true);
 	expect(keepsPhoneSheetOpen(at("fit"))).toBe(true);
 	expect(keepsPhoneSheetOpen(at("export"))).toBe(false);
+	expect(keepsPhoneSheetOpen(at("asking"))).toBe(true);
 	// What was pressed went with the press: the layer a clip is picked on.
 	const layer = at("canvas");
 	layer.remove();

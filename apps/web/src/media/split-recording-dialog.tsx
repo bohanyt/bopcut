@@ -41,6 +41,7 @@ export function SplitRecordingDialog({ question, onAnswer }: { question: SplitQu
 			<DialogContent
 				className="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-lg"
 				data-split-recording=""
+				data-keeps-phone-sheet=""
 				// A press beside it is no answer: the files would be gone without a word.
 				onPointerDownOutside={(event) => event.preventDefault()}
 				onInteractOutside={(event) => event.preventDefault()}
