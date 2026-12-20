@@ -8,17 +8,16 @@ import { useEditor } from "@/editor/use-editor";
 import { localizeErrorDetail } from "@/i18n/error-details";
 import { useI18n } from "@/i18n/provider";
 import { downloadBlob } from "@/utils/browser";
-import type { MediaTime } from "@/wasm";
+import { pictureMoment, type PictureSpan } from "@/export/still-picture";
 
 /**
- * The Export panel on a scene that is one still picture (export/still-picture): Save PNG, Copy picture, or the
- * video settings after all. `children`: what to look at first, and the credits it needs.
+ * The Export panel on a scene saved as one picture (export/still-picture): Save PNG, Copy picture, or the video
+ * settings after all. `children`: what to look at first.
  */
 export function ExportPicture({ canvas, fileName, span, onAsVideo, onSaved, children }: {
 	canvas: { width: number; height: number };
 	fileName: string;
-	/** When all of its clips show. */
-	span: { from: MediaTime; to: MediaTime };
+	span: PictureSpan;
 	onAsVideo: () => void;
 	/** The picture was handed to the browser. */
 	onSaved: () => void;
@@ -32,11 +31,7 @@ export function ExportPicture({ canvas, fileName, span, onAsVideo, onSaved, chil
 		save.current?.focus();
 	}, []);
 
-	/** The frame at the playhead, as the preview shows it, or one with every clip when the playhead is not on them. */
-	const moment = () => {
-		const at = editor.playback.getCurrentTime();
-		return at >= span.from && at < span.to ? at : span.from;
-	};
+	const moment = () => pictureMoment(span, editor.playback.getCurrentTime());
 	const run = async (make: () => Promise<{ success: boolean; error?: string }>, failed: string) => {
 		setBusy(true);
 		try {

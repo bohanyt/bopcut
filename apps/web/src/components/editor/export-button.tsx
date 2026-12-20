@@ -63,7 +63,7 @@ import type { MediaAsset } from "@/media/types";
 import type { TScene } from "@/timeline";
 import type { EditorCore } from "@/core";
 import { formatTime } from "@/retrieval/time";
-import { stillSpan } from "@/export/still-picture";
+import { pictureSpan } from "@/export/still-picture";
 import { ExportPicture } from "./export-picture";
 import { FindingList, useVideoCheck, VideoCheckSection, videoCheckSummary } from "./export-video-check";
 
@@ -447,8 +447,8 @@ function ExportPopover({
 	useEffect(() => () => setFinished(null), [projectId]);
 	const currentScenes = useEditor((e) => (finished ? e.scenes.getScenes() : null));
 	const failed = !!exportResult && !exportResult.success;
-	// The still scene the person wants a video of after all.
-	const [videoOf, setVideoOf] = useState<string | null>(null);
+	// What the person chose to save a scene of pictures and text as, when not what it opens on.
+	const [savedAs, setSavedAs] = useState<{ sceneId: string; picture: boolean } | null>(null);
 	// Export again, or a video instead of a picture: the settings come with focus on Export.
 	const exportButton = useRef<HTMLButtonElement>(null);
 	const focusExport = useRef(false);
@@ -456,12 +456,12 @@ function ExportPopover({
 		if (finished || !focusExport.current) return;
 		focusExport.current = false;
 		exportButton.current?.focus();
-	}, [finished, videoOf]);
-	// A scene that is one still picture is saved as one, unless the person asked for a video of it.
+	}, [finished, savedAs]);
+	// A scene of pictures and text can be saved as a picture: it opens on that when nothing in it moves.
 	const pictureScene = useEditor((e) => (open && !isExporting ? e.scenes.getScenes().find(({ id }) => id === exportSceneId(e)) : undefined));
 	const assets = useEditor((e) => e.media.getAssets());
-	const still = useMemo(() => (pictureScene ? stillSpan(pictureScene.tracks, assets) : null), [pictureScene, assets]);
-	const asPicture = still && pictureScene && videoOf !== pictureScene.id ? still : null;
+	const picture = useMemo(() => (pictureScene ? pictureSpan(pictureScene.tracks, assets) : null), [pictureScene, assets]);
+	const asPicture = picture && (savedAs && savedAs.sceneId === pictureScene?.id ? savedAs.picture : !picture.moves) ? picture : null;
 	const allChecks = useExportChecks(open && !isExporting && !failed && !finished);
 	// A video without sound (a GIF, or audio turned off) has no word to cut off.
 	const heard = format !== "gif" && shouldIncludeAudio;
@@ -675,7 +675,7 @@ function ExportPopover({
 					canvas={canvas}
 					span={asPicture}
 					fileName={exportFileName({ project: activeProject.metadata.name, mix: pictureScene.isMain ? undefined : pictureScene.name, canvas, extension: ".png" })}
-					onAsVideo={() => { focusExport.current = true; setVideoOf(pictureScene.id); }}
+					onAsVideo={() => { focusExport.current = true; setSavedAs({ sceneId: pictureScene.id, picture: false }); }}
 					onSaved={() => onOpenChange(false)}
 				>
 					{!!pictureChecks?.length && <ExportChecks checks={pictureChecks} onGoThere={(check) => void goThere(check)} />}
@@ -922,8 +922,8 @@ function ExportPopover({
 										<Download className="size-4" />
 										{t(checks?.length ? "export.anyway" : "export.action")}
 									</Button>
-									{still && (
-										<Button variant="link" className="h-auto w-full whitespace-normal py-1 text-xs" onClick={() => setVideoOf(null)}>
+									{picture && pictureScene && (
+										<Button variant="link" className="h-auto w-full whitespace-normal py-1 text-xs" onClick={() => setSavedAs({ sceneId: pictureScene.id, picture: true })}>
 											{t("export.picture.title")}
 										</Button>
 									)}
