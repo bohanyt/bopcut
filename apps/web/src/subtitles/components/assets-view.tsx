@@ -36,7 +36,8 @@ import { GlossaryField, loadGlossary } from "./glossary-field";
 import { CaptionStyleTiles, chosenCaptionPreset } from "./caption-style-tiles";
 import { useTextPresets } from "@/text/use-text-presets";
 import { highlightCueKeywords } from "../glossary-captions";
-import { storedTimelineWords, storedWordsCover } from "../stored-words";
+import { wordsFromScript } from "@/revoice/script-words";
+import { heardScriptTakes, storedTimelineWords, storedWordsCover } from "../stored-words";
 import type { SourceWord } from "@/media/words";
 import { captionsAlreadyOnTimeline, insertCaptionChunksAsTextTrack, loadSubtitleFonts } from "@/subtitles/insert";
 import { linkCuesToSpeakers, speakerAt } from "@/subtitles/voice-link";
@@ -137,6 +138,10 @@ const processingStore = {
 /** Stops the Generate that runs: the model in this browser or the request to the service. */
 let generateCancel: AbortController | null = null;
 
+/** What Make captions gets the words from, when the recordings have none of their own. */
+type Recognizer = "service" | "script" | "browser";
+const RECOGNIZER_LABELS = { service: "captions.recognizerService", script: "captions.recognizerScript", browser: "captions.recognizerBrowser" } as const;
+
 /** The language chosen in Accounts (or the server's), for captions made with the service. */
 const ACCOUNTS_LANGUAGE = "accounts";
 
@@ -147,14 +152,13 @@ export function Captions() {
 	// The speech-to-text service of the Accounts tab, asked once when the panel opens: with it, captions
 	// can be made by the service (its words keep their own times) instead of the model in this browser.
 	const [service, setService] = useState(false);
-	const [recognizer, setRecognizer] = useState<"service" | "browser" | null>(null);
+	const [recognizer, setRecognizer] = useState<Recognizer | null>(null);
 	const [serviceLanguage, setServiceLanguage] = useState<string>(ACCOUNTS_LANGUAGE);
 	useEffect(() => {
 		const controller = new AbortController();
 		void serviceAvailable(controller.signal).then((available) => { if (!controller.signal.aborted) setService(available); });
 		return () => controller.abort();
 	}, []);
-	const useService = service && (recognizer ?? "service") === "service";
 	const wordsPerCaption = useCaptionChoicesStore((state) => state.wordsPerCaption);
 	const setWordsPerCaption = useCaptionChoicesStore((state) => state.setWordsPerCaption);
 	// The saved text presets, as the Caption style tiles (#1723).
@@ -175,6 +179,11 @@ export function Captions() {
 	const scenes = useEditor((e) => e.scenes.getScenes());
 	const mediaAssets = useEditor((e) => e.media.getAssets());
 	const usesStoredWords = useMemo(() => !!activeScene && storedWordsCover(activeScene, scenes, mediaAssets), [activeScene, scenes, mediaAssets]);
+
+	// Takes recorded from the Script panel: the script has what they say, so nothing has to listen to them either.
+	const hasScriptTakes = useMemo(() => !usesStoredWords && !!activeScene && heardScriptTakes(activeScene, scenes, mediaAssets).length > 0, [usesStoredWords, activeScene, scenes, mediaAssets]);
+	const recognizers: Recognizer[] = [...(service ? ["service" as const] : []), ...(hasScriptTakes ? ["script" as const] : []), "browser"];
+	const uses = recognizer && recognizers.includes(recognizer) ? recognizer : recognizers[0];
 
 	const isProcessing = processing.status === "processing";
 	// Read as the panel opens: subtitles without a style of their own take it (#6), and the Caption style
@@ -260,11 +269,27 @@ export function Captions() {
 		const glossaryRead = loadGlossary(projectId);
 		try {
 			let captionChunks: SubtitleCue[];
-			if (stored) {
+			const warnings: PanelMessage[] = [];
+			if (!stored && uses === "script" && projectId) {
+				dispatch({ type: "update_step", step: "captions.generating" });
+				const scene = editor.scenes.getActiveScene(), takes = heardScriptTakes(scene, heard.scenes, heard.mediaAssets);
+				const said = await wordsFromScript({ projectId, assets: takes });
+				if (cancelled()) return;
+				const words = storedTimelineWords(scene, heard.scenes, heard.mediaAssets.map((asset) => (said.has(asset.id) ? { ...asset, words: said.get(asset.id) } : asset)), { known: true });
+				if (!words || !said.size) {
+					dispatch({ type: "fail", error: (t) => t("captions.noScriptWords") });
+					return;
+				}
+				const left = takes.length - said.size;
+				if (left) warnings.push((t) => t("captions.scriptLeftOut", { count: left }));
+				const { fixes } = await glossaryRead;
+				captionChunks = wordsToCues(fixes.length ? fixWords(words, fixes).words : words, { wordsPerCue: useCaptionChoicesStore.getState().wordsPerCaption })
+					.map((cue) => ({ ...cue, words: cue.words?.map((word) => ({ ...word, approximate: true })) }));
+			} else if (stored) {
 				const { fixes } = await glossaryRead;
 				if (cancelled()) return;
 				captionChunks = wordsToCues(fixes.length ? fixWords(stored, fixes).words : stored, { wordsPerCue: useCaptionChoicesStore.getState().wordsPerCaption });
-			} else if (useService && projectId) {
+			} else if (uses === "service" && projectId) {
 				const samples = await heardSamples();
 				if (!samples) return;
 				// The server applies the glossary and leaves out words made up on silence.
@@ -317,7 +342,7 @@ export function Captions() {
 				dispatch({ type: "fail", error: (t) => t("captions.noneGenerated") });
 				return;
 			}
-			placeCaptions({ captions: captionChunks, warnings: [], preset });
+			placeCaptions({ captions: captionChunks, warnings, preset });
 		} catch (error) {
 			if (cancelled()) return;
 			if (session.aborted) {
@@ -503,20 +528,21 @@ export function Captions() {
 			>
 				<SectionContent className="flex flex-col gap-4 h-full pt-1">
 					<SectionFields>
-						{service && (
+						{recognizers.length > 1 && (
 							<SectionField label={t("captions.recognizer")}>
-								<Select value={useService ? "service" : "browser"} onValueChange={(value) => setRecognizer(value === "browser" ? "browser" : "service")}>
+								<Select value={uses} onValueChange={(value) => setRecognizer(recognizers.find((each) => each === value) ?? null)}>
 									<SelectTrigger aria-label={t("captions.recognizer")}>
 										<SelectValue />
 									</SelectTrigger>
 									<SelectContent>
-										<SelectItem value="service">{t("captions.recognizerService")}</SelectItem>
-										<SelectItem value="browser">{t("captions.recognizerBrowser")}</SelectItem>
+										{recognizers.map((each) => (
+											<SelectItem key={each} value={each}>{t(RECOGNIZER_LABELS[each])}</SelectItem>
+										))}
 									</SelectContent>
 								</Select>
 							</SectionField>
 						)}
-						{useService ? (
+						{uses === "script" ? null : uses === "service" ? (
 							<SectionField label={t("captions.language")}>
 								<Select value={serviceLanguage} onValueChange={setServiceLanguage}>
 									<SelectTrigger aria-label={t("captions.language")}>
@@ -576,7 +602,7 @@ export function Captions() {
 						{isProcessing && <Spinner className="mr-1" />}
 						{!isProcessing ? t("captions.make") : processingLabel}
 					</Button>
-					{!isProcessing && usesStoredWords && <p className="text-muted-foreground text-xs">{t("captions.usesStoredWords")}</p>}
+					{!isProcessing && (usesStoredWords || uses === "script") && <p className="text-muted-foreground text-xs">{t(usesStoredWords ? "captions.usesStoredWords" : "captions.usesScript")}</p>}
 					{isProcessing && generateCancel && (
 						<Button type="button" variant="outline" className="w-full" onClick={cancelGenerate}>
 							{t("common.cancel")}

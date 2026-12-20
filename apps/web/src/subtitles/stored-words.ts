@@ -1,20 +1,25 @@
 // Captions from the words the timeline's recordings already have (Get words, or an agent's): no sound is
-// read or sent again. Only when every clip heard has its words stored; otherwise the sound is listened to.
+// read or sent again. Only when every clip heard has its words stored; otherwise the sound is listened to, or
+// takes named after lines of the script get its words (see revoice/script-words).
 import { audibleClips, mapPhrases, type AudibleClip, type TranscriptMedia } from "@/agent/packed-transcript";
 import { parseSourceWords, type SourceWord } from "@/media/words";
+import { linesOfTake } from "@/recording/script-store";
 import type { TScene } from "@/timeline";
 
 /**
  * The stored words of each clip heard, or null when one has none: a clip of media whose file was never read
  * for words, or whose media is missing. An empty list counts (its file was read: no speech in it). A sound
- * from the library is not speech and is passed over.
+ * from the library is not speech and is passed over, and with `known` so is every clip without words.
  */
-function storedWordLists<M extends TranscriptMedia>(clips: readonly AudibleClip<M>[]): { clip: AudibleClip<M>; words: unknown[] }[] | null {
+function storedWordLists<M extends TranscriptMedia>(clips: readonly AudibleClip<M>[], known: boolean): { clip: AudibleClip<M>; words: unknown[] }[] | null {
 	const lists: { clip: AudibleClip<M>; words: unknown[] }[] = [];
 	for (const clip of clips) {
 		if (clip.element.type === "audio" && clip.element.sourceType === "library") continue;
 		const words = clip.asset?.words;
-		if (!Array.isArray(words)) return null;
+		if (!Array.isArray(words)) {
+			if (known) continue;
+			return null;
+		}
 		lists.push({ clip, words });
 	}
 	return lists;
@@ -44,9 +49,12 @@ function ownedWords(words: SourceWord[], from: number, to: number): SourceWord[]
 /** Within this (seconds), the same word at the same time is one word heard twice (the take on two tracks). */
 const SAME_WORD = 0.05;
 
-/** The words heard on `root`, in timeline seconds and in order, from the clips' stored words; null when some clip has none, or none is spoken. */
-export function storedTimelineWords(root: TScene, scenes: TScene[], media: readonly TranscriptMedia[]): SourceWord[] | null {
-	const lists = storedWordLists(audibleClips(root, scenes, media));
+/**
+ * The words heard on `root`, in timeline seconds and in order, from the clips' stored words; null when some clip has
+ * none (with `known`: those are passed over), or none is spoken.
+ */
+export function storedTimelineWords(root: TScene, scenes: TScene[], media: readonly TranscriptMedia[], { known = false }: { known?: boolean } = {}): SourceWord[] | null {
+	const lists = storedWordLists(audibleClips(root, scenes, media), known);
 	if (!lists) return null;
 	const words: SourceWord[] = [];
 	for (const { clip, words: list } of lists) {
@@ -66,6 +74,11 @@ export function storedTimelineWords(root: TScene, scenes: TScene[], media: reado
 		if (!twice) heard.push(word);
 	}
 	return heard.length ? heard : null;
+}
+
+/** The recordings heard on `root` that have no words but are named after lines of the script, which has them. */
+export function heardScriptTakes<M extends TranscriptMedia>(root: TScene, scenes: TScene[], media: readonly M[]): M[] {
+	return [...new Set(audibleClips(root, scenes, media).flatMap(({ asset }) => (asset && !Array.isArray(asset.words) && linesOfTake(asset.name) ? [asset] : [])))];
 }
 
 /** Whether captions of `root` are made from stored words alone (what Make captions does: see storedTimelineWords). */
