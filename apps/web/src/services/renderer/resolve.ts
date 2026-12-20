@@ -687,13 +687,13 @@ async function readMediaSource<T>(
 
 // Render 3D models at 1024 px to stay sharp when enlarged nearly fullscreen.
 const MODEL3D_SOURCE_SIZE = 1024;
-// A model placed as stored covers the canvas: at its size, up to this longest side.
+// A model placed as stored covers the canvas: drawn at the size the frame is, up to this longest side.
 const MODEL3D_FILE_MAX_SIZE = 2048;
 
 async function resolveModel3dNode({ node, context }: { node: Model3dNode; context: ResolveContext }): Promise<ResolvedVisualSourceNodeState | null> {
 	const square = Math.max(1, Math.round(MODEL3D_SOURCE_SIZE * context.renderer.renderScale));
 	const { width, height } = node.params.params.modelPlacement === "file"
-		? fileRenderSize(context.renderer.width, context.renderer.height, MODEL3D_FILE_MAX_SIZE)
+		? fileRenderSize(context.renderer.outputWidth, context.renderer.outputHeight, MODEL3D_FILE_MAX_SIZE)
 		: { width: square, height: square };
 	const visualState = resolveVisualState({ params: node.params, context, sourceWidth: width, sourceHeight: height });
 	if (!visualState) return null;

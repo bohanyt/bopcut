@@ -51,10 +51,10 @@ export function retryModelGraphics(): void {
 	setModelContextLost(false);
 }
 
-/** The size a model renders at, as stored: the canvas's shape, its longest side at most `max`. */
-export function fileRenderSize(canvasWidth: number, canvasHeight: number, max: number): { width: number; height: number } {
-	const fit = Math.min(1, max / Math.max(canvasWidth, canvasHeight, 1));
-	return { width: Math.max(1, Math.round(canvasWidth * fit)), height: Math.max(1, Math.round(canvasHeight * fit)) };
+/** The size a model renders at, as stored: the frame's, its longest side at most `max`. */
+export function fileRenderSize(frameWidth: number, frameHeight: number, max: number): { width: number; height: number } {
+	const fit = Math.min(1, max / Math.max(frameWidth, frameHeight, 1));
+	return { width: Math.max(1, Math.round(frameWidth * fit)), height: Math.max(1, Math.round(frameHeight * fit)) };
 }
 
 type ModelTools = typeof import("./three-tools");
