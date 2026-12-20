@@ -68,6 +68,16 @@ const nextConfig: NextConfig = {
 				"../../node_modules/three/examples/jsm/libs/basis/basis_transcoder.wasm",
 			],
 		},
+		// Routes that read folders named at run time (the workspace, the data folder) make the tracing take in the whole
+		// project. The server reads none of this: it is the source, what only a build needs, what the launcher copies
+		// itself (public), and a checkout's own work.
+		outputFileTracingExcludes: {
+			"/**": [
+				"./src/**", "./scripts/**", "./migrations/**", "./public/**", "./*.ts", "./*.mjs", "./*.jsonc", "./*.toml", "./components.json", "./tsconfig.json", "./test-wasm-setup.js",
+				"./node_modules/typescript/**", "./node_modules/@content-collections/**", "./node_modules/opencut-wasm/**",
+				"../../workspace/**", "../../docs/**", "../../rust/**", "../../script/**",
+			],
+		},
 		// CI type-checks every change before it reaches main: a launcher build skips Next's second check (about 43 s).
 		typescript: { ignoreBuildErrors: true },
 	}),
