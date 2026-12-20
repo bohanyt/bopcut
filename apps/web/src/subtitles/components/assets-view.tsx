@@ -37,7 +37,8 @@ import { CaptionStyleTiles, chosenCaptionPreset } from "./caption-style-tiles";
 import { useTextPresets } from "@/text/use-text-presets";
 import { highlightCueKeywords } from "../glossary-captions";
 import { wordsFromScript } from "@/revoice/script-words";
-import { heardScriptTakes, storedTimelineWords, storedWordsCover } from "../stored-words";
+import { heardScriptTakes, heardWords, markGuessed, storedTimelineWords, storedWordsCover, withoutWords } from "../stored-words";
+import { audibleClips } from "@/agent/packed-transcript";
 import type { SourceWord } from "@/media/words";
 import { captionsAlreadyOnTimeline, insertCaptionChunksAsTextTrack, loadSubtitleFonts } from "@/subtitles/insert";
 import { linkCuesToSpeakers, speakerAt } from "@/subtitles/voice-link";
@@ -141,6 +142,9 @@ let generateCancel: AbortController | null = null;
 /** What Make captions gets the words from, when the recordings have none of their own. */
 type Recognizer = "service" | "script" | "browser";
 const RECOGNIZER_LABELS = { service: "captions.recognizerService", script: "captions.recognizerScript", browser: "captions.recognizerBrowser" } as const;
+
+/** At most this many clips are named in a note. */
+const NAMED_CLIPS = 3;
 
 /** The language chosen in Accounts (or the server's), for captions made with the service. */
 const ACCOUNTS_LANGUAGE = "accounts";
@@ -273,18 +277,28 @@ export function Captions() {
 			if (!stored && uses === "script" && projectId) {
 				dispatch({ type: "update_step", step: "captions.generating" });
 				const scene = editor.scenes.getActiveScene(), takes = heardScriptTakes(scene, heard.scenes, heard.mediaAssets);
-				const said = await wordsFromScript({ projectId, assets: takes });
+				const said = await wordsFromScript({ projectId, assets: takes, mustRead: true }).catch((error: unknown) => {
+					console.warn("The script could not be read for captions", error);
+					return null;
+				});
 				if (cancelled()) return;
-				const words = storedTimelineWords(scene, heard.scenes, heard.mediaAssets.map((asset) => (said.has(asset.id) ? { ...asset, words: said.get(asset.id) } : asset)), { known: true });
+				if (!said) {
+					dispatch({ type: "fail", error: (t) => t("captions.scriptNotRead") });
+					return;
+				}
+				const clips = audibleClips(scene, heard.scenes, heard.mediaAssets.map((asset) => (said.has(asset.id) ? { ...asset, words: said.get(asset.id) } : asset)));
+				const words = heardWords(clips, true);
 				if (!words || !said.size) {
 					dispatch({ type: "fail", error: (t) => t("captions.noScriptWords") });
 					return;
 				}
 				const left = takes.length - said.size;
 				if (left) warnings.push((t) => t("captions.scriptLeftOut", { count: left }));
+				const takeIds = new Set(takes.map(({ id }) => id));
+				const others = [...new Set(withoutWords(clips).filter((clip) => !("mediaId" in clip) || !takeIds.has(clip.mediaId)).map(({ name }) => name))];
+				if (others.length) warnings.push((t) => t("captions.clipsLeftOut", { names: others.length > NAMED_CLIPS ? `${others.slice(0, NAMED_CLIPS).join(", ")}, …` : others.join(", ") }));
 				const { fixes } = await glossaryRead;
-				captionChunks = wordsToCues(fixes.length ? fixWords(words, fixes).words : words, { wordsPerCue: useCaptionChoicesStore.getState().wordsPerCaption })
-					.map((cue) => ({ ...cue, words: cue.words?.map((word) => ({ ...word, approximate: true })) }));
+				captionChunks = markGuessed(wordsToCues(fixes.length ? fixWords(words, fixes).words : words, { wordsPerCue: useCaptionChoicesStore.getState().wordsPerCaption }), words, new Set(said.keys()));
 			} else if (stored) {
 				const { fixes } = await glossaryRead;
 				if (cancelled()) return;

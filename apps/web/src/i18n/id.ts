@@ -1263,6 +1263,8 @@ export const id = {
 	"captions.recognizerScript": "Naskah (rekaman dari panel Naskah)",
 	"captions.usesScript": "Memakai teks naskah. Waktu tiap kata ditebak dari suaranya.",
 	"captions.noScriptWords": "Baris rekaman ini sudah tidak ada di naskah. Pilih pengenal suara lain.",
+	"captions.scriptNotRead": "Naskahnya tidak bisa dibaca. Coba lagi, atau pilih pengenal suara lain.",
+	"captions.clipsLeftOut": "Tanpa caption: {names}. Kalau ada yang diucapkan di situ, pilih pengenal suara lain.",
 	"captions.scriptLeftOut": "Rekaman yang dilewati: {count}. Barisnya sudah tidak ada di naskah.",
 	"captions.languageAccounts": "Sesuai pilihan di Accounts",
 	"captions.serviceListening": "Layanan speech-to-text sedang mendengarkan...",

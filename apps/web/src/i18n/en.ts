@@ -1261,6 +1261,8 @@ export const en = {
 	"captions.recognizerScript": "The script (takes recorded from it)",
 	"captions.usesScript": "Uses the script's text. When each word is said is guessed from the sound.",
 	"captions.noScriptWords": "The lines of these takes are not in the script any more. Choose another recognizer.",
+	"captions.scriptNotRead": "The script could not be read. Try again, or choose another recognizer.",
+	"captions.clipsLeftOut": "Without captions: {names}. For what is said there, choose another recognizer.",
 	"captions.scriptLeftOut": "Takes left out: {count}. Their lines are not in the script any more.",
 	"captions.languageAccounts": "As chosen in Accounts",
 	"captions.serviceListening": "The speech-to-text service is listening...",

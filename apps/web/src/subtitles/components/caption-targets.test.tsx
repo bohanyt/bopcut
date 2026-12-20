@@ -295,10 +295,26 @@ test("takes recorded from the script get their captions from it, without listeni
 		await make(() => made().length >= 1);
 		expect(made().map(({ params }) => params.content)).toEqual(["Halo semua."]);
 		expect(document.body.textContent).toContain("Takes left out: 1.");
+		// The song's words are not known either: said, in case somebody speaks in it.
+		expect(document.body.textContent).toContain("Without captions: song.");
 
+		// A take with words of its own keeps their times; only the script's are guesses.
+		editor.media.setAssets({ assets: [{ ...file("a1", "Voice 1 · A01"), words: [{ text: "Halo.", start: 0.1, end: 0.6 }] }, file("a2", "Voice 2 · A02"), file("song", "song.mp3")] });
 		said.clear();
+		said.set("a2", [{ text: "Lanjut", start: 0.4, end: 0.8 }]);
+		await act(async () => editor.command.undo());
+		await make(() => made().length >= 2);
+		expect(made().map(({ params, caption }) => [params.content, caption?.approximate])).toEqual([["Halo.", false], ["Lanjut", true]]);
+
+		editor.media.setAssets({ assets: [file("a1", "Voice 1 · A01"), file("a2", "Voice 2 · A02"), file("song", "song.mp3")] });
+		read.mockImplementationOnce(async () => { throw new Error("The script could not be read (500)"); });
 		await act(async () => editor.command.undo());
 		await make(() => !!document.querySelector('[role="alert"]'));
+		expect(read.mock.calls.at(-1)![0].mustRead).toBe(true);
+		expect(document.body.textContent).toContain("The script could not be read.");
+
+		said.clear();
+		await make(() => document.body.textContent!.includes("are not in the script"));
 		expect(document.body.textContent).toContain("are not in the script any more. Choose another recognizer.");
 		expect(made()).toEqual([]);
 		expect(extract).not.toHaveBeenCalled();
