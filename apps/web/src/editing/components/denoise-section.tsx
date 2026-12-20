@@ -4,7 +4,7 @@ import { CleanIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
-import { ContextMenuItem, ContextMenuSub, ContextMenuSubContent, ContextMenuSubTrigger } from "@/components/ui/context-menu";
+import { ContextMenuChoices, ContextMenuItem } from "@/components/ui/context-menu";
 import { Section, SectionContent } from "@/components/section";
 import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
@@ -74,22 +74,17 @@ export function DenoiseMenu({ clip, disabled }: { clip: ElementRef; disabled?: b
 	const running = useRunning(clip.elementId);
 	const ai = useAiChoice();
 	return (
-		<ContextMenuSub>
-			<ContextMenuSubTrigger icon={<HugeiconsIcon icon={CleanIcon} />} disabled={disabled || running} data-denoise-menu>
-				{t("denoise.menu")}
-			</ContextMenuSubTrigger>
-			<ContextMenuSubContent>
-				{DENOISE_STRENGTH_CHOICES.map((strength) => (
-					<ContextMenuItem key={strength} data-denoise={strength} onSelect={() => void denoiseClip({ editor, clip, strength })}>
-						{t(`denoise.${strength}`)}
-					</ContextMenuItem>
-				))}
-				{ai && (
-					<ContextMenuItem data-denoise="ai" title={t("denoise.aiHint")} onSelect={() => void denoiseClip({ editor, clip, strength: "ai" })}>
-						{t("denoise.ai")}
-					</ContextMenuItem>
-				)}
-			</ContextMenuSubContent>
-		</ContextMenuSub>
+		<ContextMenuChoices label={t("denoise.menu")} icon={<HugeiconsIcon icon={CleanIcon} />} data-denoise-menu>
+			{DENOISE_STRENGTH_CHOICES.map((strength) => (
+				<ContextMenuItem key={strength} inset disabled={disabled || running} data-denoise={strength} onSelect={() => void denoiseClip({ editor, clip, strength })}>
+					{t(`denoise.${strength}`)}
+				</ContextMenuItem>
+			))}
+			{ai && (
+				<ContextMenuItem inset disabled={disabled || running} data-denoise="ai" title={t("denoise.aiHint")} onSelect={() => void denoiseClip({ editor, clip, strength: "ai" })}>
+					{t("denoise.ai")}
+				</ContextMenuItem>
+			)}
+		</ContextMenuChoices>
 	);
 }

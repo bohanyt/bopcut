@@ -5,7 +5,7 @@
 import { toast } from "sonner";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { TextWrapIcon } from "@hugeicons/core-free-icons";
-import { ContextMenuItem, ContextMenuSub, ContextMenuSubContent, ContextMenuSubTrigger } from "@/components/ui/context-menu";
+import { ContextMenuChoices, ContextMenuItem } from "@/components/ui/context-menu";
 import { TracksSnapshotCommand } from "@/commands/timeline/tracks-snapshot";
 import { useEditor } from "@/editor/use-editor";
 import { FONT_WAIT_MS, loadFonts } from "@/fonts/google-fonts";
@@ -88,23 +88,19 @@ export function RechunkCaptionsMenu({ element, track, selected }: {
 	};
 
 	return (
-		<ContextMenuSub>
-			<ContextMenuSubTrigger icon={<HugeiconsIcon icon={TextWrapIcon} />} data-rechunk-captions>
-				{t("captions.wordsPerCaption")}
-			</ContextMenuSubTrigger>
-			<ContextMenuSubContent>
-				{WORDS_PER_CAPTION_CHOICES.map((count) => (
-					<ContextMenuItem
-						key={count}
-						onClick={(event: React.MouseEvent) => {
-							event.stopPropagation();
-							rechunk(count).catch(() => toast.error(t("captions.rechunkFailed")));
-						}}
-					>
-						{t("captions.rechunkTo", { count })}
-					</ContextMenuItem>
-				))}
-			</ContextMenuSubContent>
-		</ContextMenuSub>
+		<ContextMenuChoices label={t("captions.wordsPerCaption")} icon={<HugeiconsIcon icon={TextWrapIcon} />} data-rechunk-captions>
+			{WORDS_PER_CAPTION_CHOICES.map((count) => (
+				<ContextMenuItem
+					key={count}
+					inset
+					onClick={(event: React.MouseEvent) => {
+						event.stopPropagation();
+						rechunk(count).catch(() => toast.error(t("captions.rechunkFailed")));
+					}}
+				>
+					{t("captions.rechunkTo", { count })}
+				</ContextMenuItem>
+			))}
+		</ContextMenuChoices>
 	);
 }

@@ -12,14 +12,14 @@ import { createMulticamFromMedia, createMulticamSelected, mediaForMulticam } fro
 import { useLiningUp } from "../line-up-selected";
 
 /** Create multicam clip in the menu of selected recordings. */
-export function CreateMulticamMenuItem({ clips }: { clips: readonly ElementRef[] }) {
+export function CreateMulticamMenuItem({ clips, disabled }: { clips: readonly ElementRef[]; disabled?: boolean }) {
 	const editor = useEditor();
 	const { t } = useI18n();
 	const running = useLiningUp((state) => state.running);
 	return (
 		<ContextMenuItem
 			icon={<HugeiconsIcon icon={CameraVideoIcon} />}
-			disabled={running}
+			disabled={disabled || running}
 			title={t("multicam.createHint")}
 			data-create-multicam=""
 			onSelect={() => void createMulticamSelected({ editor, clips })}
