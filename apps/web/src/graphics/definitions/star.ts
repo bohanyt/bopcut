@@ -1,5 +1,6 @@
 import type { ParamDefinition } from "@/params";
 import { applyAlignedStroke } from "../stroke";
+import { cornersOutline, type MorphKey, morphedPath, morphParams } from "./morph";
 import { STROKE_ALIGN_PARAM, strokeInset, type GraphicStrokeAlign } from "./shared";
 import type { GraphicDefinition } from "../types";
 
@@ -12,7 +13,7 @@ interface StarParams {
 	depth: number;
 }
 
-const STAR_PARAMS: ParamDefinition<keyof StarParams & string>[] = [
+const STAR_PARAMS: ParamDefinition<(keyof StarParams & string) | MorphKey>[] = [
 	{
 		key: "fill",
 		labelKey: "params.fill",
@@ -61,6 +62,7 @@ const STAR_PARAMS: ParamDefinition<keyof StarParams & string>[] = [
 		shortLabel: "D",
 		slider: {},
 	},
+	...morphParams(),
 ];
 
 export const starGraphicDefinition: GraphicDefinition = {
@@ -83,20 +85,23 @@ export const starGraphicDefinition: GraphicDefinition = {
 		const centerY = height / 2;
 
 		ctx.clearRect(0, 0, width, height);
-		const path = new Path2D();
-		for (let index = 0; index < points * 2; index++) {
-			const radius = index % 2 === 0 ? outerRadius : innerRadius;
-			const angle = -Math.PI / 2 + (index * Math.PI) / points;
-			const x = centerX + Math.cos(angle) * radius;
-			const y = centerY + Math.sin(angle) * radius;
+		let path = morphedPath({ params, width, height, inset, own: () => cornersOutline(outerRadius, points, depth) });
+		if (!path) {
+			path = new Path2D();
+			for (let index = 0; index < points * 2; index++) {
+				const radius = index % 2 === 0 ? outerRadius : innerRadius;
+				const angle = -Math.PI / 2 + (index * Math.PI) / points;
+				const x = centerX + Math.cos(angle) * radius;
+				const y = centerY + Math.sin(angle) * radius;
 
-			if (index === 0) {
-				path.moveTo(x, y);
-			} else {
-				path.lineTo(x, y);
+				if (index === 0) {
+					path.moveTo(x, y);
+				} else {
+					path.lineTo(x, y);
+				}
 			}
+			path.closePath();
 		}
-		path.closePath();
 		ctx.fillStyle = fill;
 		ctx.fill(path);
 

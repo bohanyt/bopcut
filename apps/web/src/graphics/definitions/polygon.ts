@@ -1,5 +1,6 @@
 import type { ParamDefinition } from "@/params";
 import { applyAlignedStroke } from "../stroke";
+import { cornersOutline, type MorphKey, morphedPath, morphParams, roundedOutline } from "./morph";
 import { STROKE_ALIGN_PARAM, strokeInset, type GraphicStrokeAlign } from "./shared";
 import type { GraphicDefinition } from "../types";
 
@@ -17,7 +18,7 @@ interface PolygonParams {
 	cornerRadius: number;
 }
 
-const POLYGON_PARAMS: ParamDefinition<keyof PolygonParams & string>[] = [
+const POLYGON_PARAMS: ParamDefinition<(keyof PolygonParams & string) | MorphKey>[] = [
 	{
 		key: "fill",
 		labelKey: "params.fill",
@@ -66,6 +67,7 @@ const POLYGON_PARAMS: ParamDefinition<keyof PolygonParams & string>[] = [
 		shortLabel: "R",
 		slider: {},
 	},
+	...morphParams(),
 ];
 
 function buildPolygonVertices({
@@ -183,8 +185,11 @@ export const polygonGraphicDefinition: GraphicDefinition = {
 		const radius = Math.max(1, Math.min(width, height) / 2 - inset);
 		const maxCornerRadius = radius * Math.sin(Math.PI / sides);
 		const cornerRadiusPercent = Math.max(0, Number(params.cornerRadius ?? 0));
-		const cornerRadius =
-			maxCornerRadius * Math.min(cornerRadiusPercent, 50) / 50;
+		// No rounder than the circle that fits inside: a triangle's corners would reach past its sides.
+		const cornerRadius = Math.min(
+			radius * Math.cos(Math.PI / sides),
+			maxCornerRadius * Math.min(cornerRadiusPercent, 50) / 50,
+		);
 		const vertices = buildPolygonVertices({
 			centerX: width / 2,
 			centerY: height / 2,
@@ -193,12 +198,15 @@ export const polygonGraphicDefinition: GraphicDefinition = {
 		});
 
 		ctx.clearRect(0, 0, width, height);
-		const path = new Path2D();
-		traceRoundedPolygonPath({
-			path,
-			vertices,
-			radius: cornerRadius,
-		});
+		let path = morphedPath({ params, width, height, inset, own: () => roundedOutline(cornersOutline(radius, sides), cornerRadius) });
+		if (!path) {
+			path = new Path2D();
+			traceRoundedPolygonPath({
+				path,
+				vertices,
+				radius: cornerRadius,
+			});
+		}
 		ctx.fillStyle = fill;
 		ctx.fill(path);
 

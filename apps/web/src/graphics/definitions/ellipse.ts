@@ -1,5 +1,6 @@
 import type { ParamDefinition } from "@/params";
 import { applyAlignedStroke } from "../stroke";
+import { ellipseOutline, type MorphKey, morphedPath, morphParams } from "./morph";
 import { STROKE_ALIGN_PARAM, strokeInset, type GraphicStrokeAlign } from "./shared";
 import type { GraphicDefinition } from "../types";
 
@@ -10,7 +11,7 @@ interface EllipseParams {
 	strokeAlign: GraphicStrokeAlign;
 }
 
-const ELLIPSE_PARAMS: ParamDefinition<keyof EllipseParams & string>[] = [
+const ELLIPSE_PARAMS: ParamDefinition<(keyof EllipseParams & string) | MorphKey>[] = [
 	{
 		key: "fill",
 		labelKey: "params.fill",
@@ -37,6 +38,7 @@ const ELLIPSE_PARAMS: ParamDefinition<keyof EllipseParams & string>[] = [
 		slider: { max: 32, curve: "quadratic" },
 	},
 	STROKE_ALIGN_PARAM,
+	...morphParams("ellipse"),
 ];
 
 export const ellipseGraphicDefinition: GraphicDefinition = {
@@ -57,8 +59,11 @@ export const ellipseGraphicDefinition: GraphicDefinition = {
 		const radiusY = Math.max(1, height / 2 - inset);
 
 		ctx.clearRect(0, 0, width, height);
-		const path = new Path2D();
-		path.ellipse(centerX, centerY, radiusX, radiusY, 0, 0, Math.PI * 2);
+		let path = morphedPath({ params, width, height, inset, own: ellipseOutline });
+		if (!path) {
+			path = new Path2D();
+			path.ellipse(centerX, centerY, radiusX, radiusY, 0, 0, Math.PI * 2);
+		}
 		ctx.fillStyle = fill;
 		ctx.fill(path);
 
