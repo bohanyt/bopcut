@@ -236,7 +236,7 @@ describe("transitions", () => {
 		const slid = run(pair(), [{ op: "transition", match: { agentId: "B" }, type: "slide-left" }]);
 		expect(run(slid.scenes, [{ op: "transition", match: { agentId: "B" }, type: "slide-up" }]).results[0]).toMatchObject({
 			ok: false,
-			error: "transition: B already has a slide-left transition (remove it first)",
+			error: "transition: B already has a slide-left transition (replace:true changes it)",
 		});
 		expect(run(slid.scenes, [{ op: "transition", match: { agentId: "B" }, type: "crossfade" }]).results[0]).toMatchObject({ ok: false });
 		const inner = { ...scenesWith([])[0], id: "inner", name: "inner", isMain: false } as TScene;

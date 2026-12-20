@@ -147,9 +147,10 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[]; force?: bo
 	 * left that blurs; `blur`, `zoom-in`, `zoom-out` and `spin` the continuation blurring, growing,
 	 * shrinking or turning as it fades; `wipe`, `circle`, `glitch` and the other mixed kinds that continuation
 	 * mixed with the matched clip by the compositor, with the kind's `params` (timeline/transition-types.ts).
-	 * `easing` shapes every move of it.
+	 * `easing` shapes every move of it. With `replace`, the transition the clip has is changed: what the op
+	 * leaves out (the kind too) stays as it was. `type: "none"` removes it.
 	 */
-	| { op: "transition"; match: AgentMatch; type: TransitionType; duration?: number; color?: string; easing?: AgentEasing; params?: Record<string, string | number> }
+	| { op: "transition"; match: AgentMatch; type?: TransitionType | "none"; replace?: boolean; duration?: number; color?: string; easing?: AgentEasing; params?: Record<string, string | number> }
 	/** The game on top and the facecam below, from one video clip (a vertical canvas): see AGENT.md, *Split layout*. */
 	| { op: "split-layout"; match: AgentMatch; facecam: { x: number; y: number; width: number; height: number }; split?: number; gameX?: number }
 	/**
