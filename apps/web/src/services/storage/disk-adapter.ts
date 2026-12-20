@@ -19,11 +19,17 @@ export type UploadProgress = (sent: number, total: number) => void;
 
 /**
  * A PUT of `body` that reports its bytes as they are sent (fetch cannot), answered as a Response. It
- * rejects like fetch when no answer comes.
+ * rejects like fetch when no answer comes. `signal` stops the sending; a body already sent whole is
+ * stored by the server, so from then on its answer is waited for.
  */
-export function putWithProgress(url: string, headers: Record<string, string>, body: Blob, onProgress: UploadProgress): Promise<Response> {
+export function putWithProgress(url: string, headers: Record<string, string>, body: Blob, onProgress: UploadProgress, signal?: AbortSignal): Promise<Response> {
 	return new Promise((resolve, reject) => {
+		signal?.throwIfAborted();
 		const request = new XMLHttpRequest();
+		const stop = () => request.abort();
+		const keepOn = () => signal?.removeEventListener("abort", stop);
+		signal?.addEventListener("abort", stop);
+		request.upload.onload = request.onloadend = keepOn;
 		request.open("PUT", url);
 		for (const [name, value] of Object.entries(headers)) request.setRequestHeader(name, value);
 		request.responseType = "blob";
@@ -37,7 +43,8 @@ export function putWithProgress(url: string, headers: Record<string, string>, bo
 			const empty = [204, 205, 304].includes(request.status);
 			resolve(new Response(empty ? null : request.response, { status: request.status, statusText: request.statusText, headers: answer }));
 		};
-		request.onerror = request.onabort = request.ontimeout = () => reject(new TypeError("Failed to fetch"));
+		request.onerror = request.ontimeout = () => reject(new TypeError("Failed to fetch"));
+		request.onabort = () => reject(signal?.reason ?? new TypeError("Failed to fetch"));
 		request.send(body);
 	});
 }
@@ -419,6 +426,8 @@ export class DiskAdapter {
 		restore = false,
 		/** Reports the file's bytes as they are sent (a long recording takes a while). */
 		onUpload?: UploadProgress,
+		/** Stops the upload (one with `onUpload`) while its bytes are sent: nothing of it is stored. */
+		signal?: AbortSignal,
 	): Promise<MediaAssetData> {
 		const url = this.mediaUrl(id, metadata.id);
 		const restoreHeaders: Record<string, string> = restore ? { "X-Media-Restore": "1" } : {};
@@ -432,7 +441,7 @@ export class DiskAdapter {
 			"X-Media-Metadata": encodeURIComponent(JSON.stringify(minimal)),
 		};
 		const uploadFile = () => onUpload && typeof XMLHttpRequest !== "undefined"
-			? putWithProgress(url, headers, file, onUpload)
+			? putWithProgress(url, headers, file, onUpload, signal)
 			: fetch(url, { method: "PUT", headers, body: file });
 		let upload = await uploadFile();
 		if (restore && upload.status === 409) upload = await uploadFile();

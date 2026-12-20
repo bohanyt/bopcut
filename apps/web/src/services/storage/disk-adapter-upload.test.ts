@@ -18,8 +18,9 @@ class FakeRequest {
 	response: Blob | null = null;
 	responseHeaders = "";
 	sent: unknown;
-	upload: { onprogress: ((event: Progress) => void) | null } = { onprogress: null };
+	upload: { onprogress: ((event: Progress) => void) | null; onload: (() => void) | null } = { onprogress: null, onload: null };
 	onload: (() => void) | null = null;
+	onloadend: (() => void) | null = null;
 	onerror: (() => void) | null = null;
 	onabort: (() => void) | null = null;
 	ontimeout: (() => void) | null = null;
@@ -39,11 +40,16 @@ class FakeRequest {
 	send(body: unknown) {
 		this.sent = body;
 	}
+	abort() {
+		this.onabort?.();
+		this.onloadend?.();
+	}
 	answer(status: number, body: string, headers = "") {
 		this.status = status;
 		this.response = new Blob([body]);
 		this.responseHeaders = headers;
 		this.onload?.();
+		this.onloadend?.();
 	}
 }
 
@@ -97,6 +103,30 @@ test("a media upload with progress fails as the plain one does: a refusal with i
 	FakeRequest.made[1].onerror?.();
 	await expect(away).rejects.toThrow(TypeError);
 	expect(sent).toEqual([]);
+});
+
+test("a cancelled upload stops while its bytes are sent; sent whole, it is stored (#1638)", async () => {
+	global.XMLHttpRequest = FakeRequest;
+	const file = new File(["0123456789"], "clip.mp4", { type: "video/mp4" });
+	const save = (signal: AbortSignal) => new DiskAdapter().saveMedia("p", metadata, file, false, () => {}, signal);
+	const early = new AbortController();
+	const stopped = save(early.signal);
+	await settle();
+	early.abort();
+	await expect(stopped).rejects.toBe(early.signal.reason);
+	// Nothing describes a file that is not there.
+	expect(sent).toEqual([]);
+	const late = new AbortController();
+	const stored = save(late.signal);
+	await settle();
+	FakeRequest.made[1].upload.onload?.();
+	late.abort();
+	FakeRequest.made[1].answer(200, "{}");
+	expect((await stored).id).toBe("m1");
+	expect(sent.map(({ method }) => method)).toEqual(["POST"]);
+	// Cancelled before it began: not a byte is sent.
+	await expect(save(early.signal)).rejects.toBe(early.signal.reason);
+	expect(FakeRequest.made).toHaveLength(2);
 });
 
 test("without progress asked for, or without XMLHttpRequest, a media upload is a plain fetch", async () => {

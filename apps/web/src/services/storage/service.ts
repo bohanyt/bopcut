@@ -389,6 +389,7 @@ class StorageService {
 		restore = false,
 		onRestored,
 		onUpload,
+		cancel,
 	}: {
 		projectId: string;
 		mediaAsset: MediaAsset;
@@ -399,6 +400,8 @@ class StorageService {
 		onRestored?: (metadata: MediaAssetData) => void;
 		/** Reports the file's bytes as they are uploaded (nothing is uploaded when the server kept the file). */
 		onUpload?: UploadProgress;
+		/** Stops the upload while the file's bytes are sent (see DiskAdapter.saveMedia): it rejects, and nothing is stored. */
+		cancel?: AbortSignal;
 	}): Promise<void> {
 
 		let thumbnailUrl = mediaAsset.thumbnailUrl;
@@ -446,7 +449,7 @@ class StorageService {
 			if (restore && isRemoteMediaFile(mediaAsset.file)) throw new RemovedMediaGone(mediaAsset.name);
 			// A file read from the server is uploaded whole: to another project, or back after a removal.
 			const file = await wholeMediaFile(mediaAsset.file);
-			stored = await this.projectsAdapter.saveMedia(projectId, metadata, file, restore, onUpload);
+			stored = await this.projectsAdapter.saveMedia(projectId, metadata, file, restore, onUpload, cancel);
 		}
 		this.manifests.get(projectId)?.set(stored.id, stored);
 		onThumbnailStored?.(stored.thumbnailUrl);

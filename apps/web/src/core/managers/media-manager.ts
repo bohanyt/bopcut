@@ -322,8 +322,8 @@ export class MediaManager {
 	 * with the reason when one was given. With two files or more, a failed one shows no toast of its own:
 	 * the caller sums the batch's failures up (see upload-toast).
 	 * `onFileStart` tells which file the import is on, and `onFileUpload` how many of its bytes are saved.
-	 * `cancel` stops it: a file still being read and the files after it are left out, while one already
-	 * being saved is finished (and reported).
+	 * `cancel` stops it: a file still being read or sent to the server and the files after it are left
+	 * out, while one sent whole is finished (and reported).
 	 */
 	async importFiles({ session, files, onFile, onFileStart, onFileUpload, cancel }: {
 		session: MediaImportSession;
@@ -356,7 +356,7 @@ export class MediaManager {
 				const before = new Set(this.assets.map(({ id }) => id));
 				const asset = await this.importFile({
 					session, file, processed, reuseConversion: true, quiet, onFailure: (why) => reasons.set(index, why),
-					onUpload: onFileUpload && ((sent, total) => onFileUpload({ index, sent, total })),
+					onUpload: onFileUpload && ((sent, total) => onFileUpload({ index, sent, total })), cancel,
 				});
 				if (!this.isCurrentImport(session)) break;
 				// Cancelled while it was read: it was left out, not refused.
@@ -385,7 +385,7 @@ export class MediaManager {
 		}
 	}
 
-	private async readAndSave({ session, file, processed: reading, name, words, credit, ratchetFps = true, stagedIds, importedFrom, reuseConversion = false, namesProject, onFailure, quiet, onUpload }: {
+	private async readAndSave({ session, file, processed: reading, name, words, credit, ratchetFps = true, stagedIds, importedFrom, reuseConversion = false, namesProject, onFailure, quiet, onUpload, cancel }: {
 		session: MediaImportSession;
 		file: File;
 		/** `file` already being read (see importFiles). */
@@ -412,6 +412,8 @@ export class MediaManager {
 		quiet?: boolean;
 		/** Reports the file's bytes as they are uploaded (not for a staged file). */
 		onUpload?: UploadProgress;
+		/** See addMediaAsset. */
+		cancel?: AbortSignal;
 	}): Promise<MediaAsset | null> {
 		const { projectId, signal } = session;
 		if (!this.isCurrentImport(session)) {
@@ -434,7 +436,7 @@ export class MediaManager {
 		// Read like a stored one, so its page is a web link and its texts are not too long.
 		const kept = readMediaCredit(credit);
 		const asset = { ...processed, name: name ?? processed.name, words, ...(importedFrom && { importedFrom }), ...(kept && { credit: kept }) };
-		if (!stagedIds) return this.addMediaAsset({ projectId, asset, ratchetFps, namesProject, session, onUpload });
+		if (!stagedIds) return this.addMediaAsset({ projectId, asset, ratchetFps, namesProject, session, onUpload, cancel });
 		const saved = await this.stageMediaAsset({ projectId, asset, namesProject, onId: (id) => stagedIds.push(id) });
 		return this.isCurrentImport(session) ? saved : null;
 	}
@@ -481,6 +483,7 @@ export class MediaManager {
 		namesProject = true,
 		session = { projectId, signal: this.editor.project.getSessionSignal() },
 		onUpload,
+		cancel,
 	}: {
 		projectId: string;
 		asset: Omit<MediaAsset, "id">;
@@ -490,6 +493,8 @@ export class MediaManager {
 		session?: MediaImportSession;
 		/** Reports the file's bytes as they are uploaded. */
 		onUpload?: UploadProgress;
+		/** The person stopped the import: an upload with `onUpload` ends at once, and the file is left out without an error. */
+		cancel?: AbortSignal;
 	}): Promise<MediaAsset | null> {
 		if (!this.isCurrentImport(session) || session.projectId !== projectId) {
 			releaseMediaAssetUrls(asset);
@@ -510,7 +515,7 @@ export class MediaManager {
 			await storageService.saveMediaAsset({
 				projectId, mediaAsset: newAsset,
 				onThumbnailStored: (url) => { newAsset.thumbnailUrl = url; },
-				onUpload,
+				onUpload, cancel,
 			});
 			if (!this.isCurrentImport(session)) {
 				release();
@@ -520,7 +525,7 @@ export class MediaManager {
 		} catch (error) {
 			release();
 			// A failed response can arrive after another tab has seen the saved asset.
-			if (!this.isCurrentImport(session)) return null;
+			if (!this.isCurrentImport(session) || cancel?.aborted) return null;
 			console.error("Failed to save media asset:", error);
 			toast.error(storageService.isQuotaExceededError({ error }) ? getBrowserTranslator()("media.storageFull") : getBrowserTranslator()("media.saveFailed"), {
 				description: error instanceof Error ? localizeErrorDetail(error.message, getBrowserTranslator()) : undefined,

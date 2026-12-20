@@ -1,5 +1,6 @@
 import { isPageWorkActive } from "@/core/page-work";
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { toast } from "sonner";
 import type { TProject } from "@/project/types";
 import type { MediaAsset } from "@/media/types";
 
@@ -521,7 +522,33 @@ describe("importing several files into Media", () => {
 		expect(uploads).toEqual([[0, 1, 2], [1, 1, 2], [2, 1, 2], [3, 1, 2]]);
 	});
 
-	test("Cancel during a save finishes that file, leaves the rest out and gives back what was read ahead (#1431)", async () => {
+	test("Cancel while a file is sent leaves it out, without an error and with its URL given back (#1638)", async () => {
+		const { editor, files, reads, saves, release, session } = setup();
+		const save = spyOn(storageService, "saveMediaAsset").mockImplementation(({ mediaAsset, cancel }) => {
+			saves.push(mediaAsset.file.name);
+			return new Promise((_, reject) => cancel!.addEventListener("abort", () => reject(cancel!.reason)));
+		});
+		const error = spyOn(toast, "error");
+		try {
+			const cancel = new AbortController();
+			const reported: number[] = [];
+			const importing = editor.media.importFiles({ session, files, cancel: cancel.signal, onFile: ({ index }) => reported.push(index) });
+			await until(() => saves.length === 1 && reads.length === 3);
+			cancel.abort();
+			await importing;
+			expect(saves).toEqual(["a.png"]);
+			expect(reported).toEqual([]);
+			expect(editor.media.getAssets()).toEqual([]);
+			expect(error).not.toHaveBeenCalled();
+			await until(() => release.mock.calls.length >= 3);
+			expect(release.mock.calls.map(([asset]) => asset.url).sort()).toEqual(["blob:a.png", "blob:b.png", "blob:c.png"]);
+		} finally {
+			save.mockRestore();
+			error.mockRestore();
+		}
+	});
+
+	test("Cancel once a file is sent whole finishes it, leaves the rest out and gives back what was read ahead (#1431)", async () => {
 		const { editor, files, reads, saves, saving, release, session } = setup();
 		const cancel = new AbortController();
 		const started: number[] = [];
