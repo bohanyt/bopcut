@@ -8,6 +8,8 @@ import {
 	type VideoSample,
 } from "mediabunny";
 import { getDecodableVideoTrack, softwareVideoTrack } from "@/media/video-probe";
+import { drawFrame } from "@/media/hdr-picture";
+import { hdrTransfer } from "@/media/hdr-tone";
 import { mediaSource, type MediaFile } from "@/media/media-file";
 import { fitSurfaceSize } from "@/services/renderer/scale";
 import { waitWithAbort } from "@/utils/abort";
@@ -232,7 +234,7 @@ class VideoCursor {
 			const ctx = canvas.getContext("2d");
 			if (!ctx) throw new Error("Failed to get 2d context for video frame");
 			ctx.clearRect(0, 0, width, height);
-			sample.drawWithFit(ctx, { fit: "fill", rotation: track.rotation });
+			drawFrame(ctx, hdrTransfer(sample.colorSpace?.transfer), (context) => sample.drawWithFit(context, { fit: "fill", rotation: track.rotation }));
 			this.count("videoRasterize");
 			surface.timestamp = sample.timestamp;
 		}
