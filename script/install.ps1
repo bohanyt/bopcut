@@ -34,7 +34,7 @@ param(
 			download = "  Mengunduh {0} (sekitar {1} MB)..."
 			optional = "  {0} tidak terunduh. bopcut tetap jalan tanpa itu."
 			code = "2/4 Mengunduh bopcut"
-			codeSize = "  Sekitar 60 MB..."
+			codeSize = "  Sekitar 17 MB..."
 			kept = "  bopcut sudah ada di {0}. Ia memperbarui dirinya sendiri setiap dijalankan."
 			occupied = "{0} sudah berisi berkas lain. Kosongkan dulu, atau pilih folder lain dengan BOPCUT_DIR."
 			cloneFailed = "bopcut tidak terunduh dari {0}. Periksa koneksi internet, lalu jalankan lagi."
@@ -47,7 +47,7 @@ param(
 			skipped = "  Dilewati."
 			done = "bopcut sudah terpasang."
 			startWith = "Jalankan dengan shortcut bopcut, atau dengan {0}."
-			starting = "bopcut dijalankan di jendela baru. Yang pertama makan beberapa menit, karena editornya dibangun dulu."
+			starting = "bopcut dijalankan di jendela baru. Yang pertama mengunduh editornya dulu, sekitar 35 MB."
 			keepOpen = "Browser terbuka sendiri kalau sudah siap. Biarkan jendela itu terbuka selama mengedit; tutup untuk berhenti."
 		}
 	} else {
@@ -59,7 +59,7 @@ param(
 			download = "  Downloading {0} (about {1} MB)..."
 			optional = "  {0} could not be downloaded. bopcut works without it."
 			code = "2/4 Downloading bopcut"
-			codeSize = "  About 60 MB..."
+			codeSize = "  About 17 MB..."
 			kept = "  bopcut is already in {0}. It updates itself each time it starts."
 			occupied = "{0} already holds other files. Empty it, or choose another folder with BOPCUT_DIR."
 			cloneFailed = "bopcut could not be downloaded from {0}. Check the internet connection, then run this again."
@@ -72,7 +72,7 @@ param(
 			skipped = "  Skipped."
 			done = "bopcut is set up."
 			startWith = "Start it with the bopcut shortcut, or with {0}."
-			starting = "bopcut is starting in a new window. The first start takes several minutes, because the editor is built first."
+			starting = "bopcut is starting in a new window. The first start downloads the editor, about 35 MB."
 			keepOpen = "Your browser opens when it is ready. Keep that window open while you edit, and close it to stop."
 		}
 	}
@@ -134,6 +134,18 @@ param(
 		}
 	}
 
+	# Windows keeps the files of a folder compressed and opens them as before: the tools take half the room. An older
+	# Windows that cannot do this leaves them as they are.
+	function Compress-Folder($folder) {
+		$compact = Join-Path $env:SystemRoot "System32\compact.exe"
+		if (Test-Path $compact) { & $compact /c "/s:$folder" /exe:xpress16k /i /q | Out-Null }
+	}
+
+	# The Bun that bopcut is built and tested with ("packageManager" in package.json). Its baseline build also runs on
+	# processors without AVX2, such as those of many small laptops.
+	$bunVersion = "1.2.18"
+	$bunHash = "3ce9cd9f7f01a47f8aa82577ae4f6ab89a2ef43566ed4f5a8106fd59a53e73ef"
+
 	# The newest MinGit, the copy of Git made for bundling with other programs. A fixed version stands in when the list cannot be read.
 	function Get-GitUrl {
 		try {
@@ -163,10 +175,18 @@ param(
 			param($work, $target)
 			Get-File (Get-GitUrl) (Join-Path $work "git.zip")
 			Expand-Zip (Join-Path $work "git.zip") $target
+			# bopcut's code is public: the programs for signing in, 50 of the 122 MB, have nothing to do. A copy of your own may need them.
+			if ($Repo -eq "https://github.com/bohanyt/bopcut") {
+				foreach ($unused in "git-credential-*", "gcmcore.dll", "Atlassian*", "Avalonia*", "GitHub.dll", "GitLab.dll", "HarfBuzz*", "MicroCom*", "Microsoft.*", "SkiaSharp*", "System.*", "av_lib*", "libHarfBuzz*", "libSkia*", "msalruntime*") {
+					Remove-Item (Join-Path $target "*64\bin\$unused") -Force -ErrorAction SilentlyContinue
+				}
+				& (Join-Path $target "cmd\git.exe") config --file (Join-Path $target "etc\gitconfig") --unset-all credential.helper
+			}
 		} },
-		@{ name = "bun"; label = "Bun"; bin = "bun"; size = 55; needed = $true; fetch = {
+		@{ name = "bun"; label = "Bun"; bin = "bun"; size = 39; needed = $true; fetch = {
 			param($work, $target)
-			Get-File "https://github.com/oven-sh/bun/releases/latest/download/bun-windows-x64.zip" (Join-Path $work "bun.zip")
+			Get-File "https://github.com/oven-sh/bun/releases/download/bun-v$bunVersion/bun-windows-x64-baseline.zip" (Join-Path $work "bun.zip")
+			if ((Get-FileHash -Algorithm SHA256 (Join-Path $work "bun.zip")).Hash -ne $bunHash) { throw "checksum mismatch" }
 			Expand-Zip (Join-Path $work "bun.zip") (Join-Path $work "bun")
 			New-Item -ItemType Directory -Force $target | Out-Null
 			Move-Item (Get-ChildItem (Join-Path $work "bun") -Recurse -Filter "bun.exe" | Select-Object -First 1).FullName (Join-Path $target "bun.exe")
@@ -242,6 +262,7 @@ param(
 				foreach ($old in $work, $target) { if (Test-Path $old) { Remove-Item -Recurse -Force $old } }
 				New-Item -ItemType Directory -Force $work | Out-Null
 				& $tool.fetch $work (Join-Path $work "ready")
+				Compress-Folder (Join-Path $work "ready")
 				Move-Item (Join-Path $work "ready") $target
 				# Marks the folder as downloaded here, so script\uninstall.ps1 removes it and not a tool that was already there.
 				Set-Content -LiteralPath (Join-Path $target ".bopcut-download") "Downloaded by bopcut's installer." -ErrorAction SilentlyContinue
@@ -265,8 +286,18 @@ param(
 		throw ($words.occupied -f $Dir)
 	} else {
 		Write-Host $words.codeSize
-		git clone --quiet $Repo $Dir
+		# Only the last versions, without the whole history; updates add to it.
+		git clone --quiet --depth 25 --single-branch --branch main --no-tags $Repo $Dir
 		if ($LASTEXITCODE -ne 0) { throw ($words.cloneFailed -f $Repo) }
+		# The launcher downloads the editor ready to run (script\start-local.mjs), so nothing is built on this computer.
+		git -C $Dir config bopcut.prebuilt true
+		# The last version may have come minutes ago and not be ready yet: this starts from the newest one that is.
+		try {
+			[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+			$newest = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 30 -Uri "$Repo/releases/download/editor-builds/newest.txt").Content
+			if ($newest -is [byte[]]) { $newest = [Text.Encoding]::ASCII.GetString($newest) }
+			if (@(git -C $Dir rev-list HEAD) -contains $newest.Trim()) { git -C $Dir reset --quiet --hard $newest.Trim() }
+		} catch { }
 	}
 
 	Write-Host $words.settings

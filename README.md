@@ -121,7 +121,7 @@ Dengan cara mana pun, pemasang ini:
 - menaruh shortcut **bopcut** di desktop dan di menu Start.
 - menjalankan bopcut dan membukanya di browser.
 
-Peluncuran pertama makan beberapa menit dan sekitar 1,7 GB ruang disk, karena editornya dibangun di komputermu. Jangan klik di dalam jendelanya selama ia bekerja: di Windows 10, klik menjedanya sampai kamu menekan Enter. Setelah itu cukup klik dua kali shortcut **bopcut**. Jendela yang terbuka adalah bopcut itu sendiri: biarkan terbuka selama mengedit, dan tutup untuk berhenti. bopcut memperbarui dirinya sendiri setiap dijalankan.
+Semuanya unduhan sekitar 300 MB, sudah termasuk editornya, dan memakan sekitar 400 MB ruang disk. Jangan klik di dalam jendelanya selama ia bekerja: di Windows 10, klik menjedanya sampai kamu menekan Enter. Setelah itu cukup klik dua kali shortcut **bopcut**. Jendela yang terbuka adalah bopcut itu sendiri: biarkan terbuka selama mengedit, dan tutup untuk berhenti. bopcut memperbarui dirinya sendiri setiap dijalankan.
 
 Proyekmu disimpan di `bopcut\workspace`.
 
@@ -175,13 +175,14 @@ Berikan link, artikel, dokumen, atau folder footage. Agen merangkum isinya, bert
 
 Peluncur (`start-local`) memperbarui editor sendiri:
 - Saat dijalankan, peluncur memeriksa versi baru di `origin/main`. Ini hanya terjadi kalau port editor kosong dan checkout bersih.
-- Versi baru dibangun dan dijalankan dulu, baru checkout diperbarui. Kalau pembaruan gagal, yang dijalankan adalah versi saat ini.
+- Versi baru diunduh atau dibangun lalu dijalankan dulu, baru checkout diperbarui. Kalau pembaruan gagal, yang dijalankan adalah versi saat ini.
+- Salinan dari pemasang Windows mengunduh editor yang sudah jadi (sekitar 35 MB). Setiap versi `main` yang lolos pemeriksaan [diterbitkan](https://github.com/bohanyt/bopcut/releases/tag/editor-builds) untuk Windows, macOS (Apple silicon), dan Linux. Di salinan yang kamu buat sendiri, `git config bopcut.prebuilt true` menyalakannya dan `false` mematikannya. Salinan yang punya perubahan sendiri, atau nilai `NEXT_PUBLIC_` sendiri di `.env.local`, tetap membangun editornya sendiri.
 - Matikan dengan `--no-update` atau `BOPENCUT_AUTO_UPDATE=0`.
 - Server editor jalan dengan Node 20.9 atau lebih baru kalau ada di PATH, karena di Windows Bun tidak bisa memuat halamannya. Tanpa Node, atau kalau server gagal jalan dengan Node, Bun yang menjalankannya. `BOPENCUT_SERVER_RUNTIME=bun` tetap memakai Bun; isi di environment shell, bukan di file `.env`.
 - Pilih port lain dengan `--port=3100`.
 - Tambahkan `--open` supaya editor langsung terbuka di browser begitu jalan. Di Windows, `script\bopcut.cmd` melakukan ini, dan itulah yang dijalankan shortcut-nya.
 - Peluncur menjalankan satu editor per checkout, dan menyimpan build saat ini serta build sebelumnya yang berhasil dijalankan.
-- Di Windows, peluncuran pertama menyiapkan sekitar 1,7 GB berkas di `.git/bopencut-local` (sekitar 1,4 GB dependensi dan 120 MB build).
+- Salinan yang membangun editornya sendiri butuh sekitar 1,7 GB di `.git/bopencut-local` (sekitar 1,4 GB dependensi dan 110 MB build), dan beberapa menit untuk peluncuran pertama.
 - Hasil pembaruan dicatat di `.bopencut-updates.jsonl` di samping folder data.
 - Kalau pembaruan mengubah migrasi proyek, peluncur memberi peringatan: proyek yang sudah dimigrasikan mungkin butuh editor versi baru di komputer lain.
 
