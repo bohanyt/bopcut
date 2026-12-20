@@ -17,7 +17,7 @@ const rate = 48_000;
 /** 4 s of a 200 Hz tone with an overtone, quiet between 1 and 1.5 s. */
 const sound = (i: number) => (i < 0 || i >= 4 * rate || (i >= rate && i < 1.5 * rate) ? 0 : 0.3 * Math.sin((2 * Math.PI * 200 * i) / rate) + 0.1 * Math.sin((2 * Math.PI * 600 * i) / rate));
 
-async function play({ from = 0, seconds, blocks = rate, ...clip }: { from?: number; seconds: number; blocks?: number; params?: Record<string, unknown>; retime?: object }): Promise<Float32Array> {
+async function play({ from = 0, seconds, blocks = rate, ...clip }: { from?: number; seconds: number; blocks?: number; trimStart?: number; params?: Record<string, unknown>; retime?: object }): Promise<Float32Array> {
 	const read = createSpeedReader({
 		clip: { trimStart: 0, ...clip } as never,
 		readWindow: async (start, end) => {
@@ -86,4 +86,18 @@ test("only a clip with a shift needs it; a wrong value is held to the range or l
 	expect(getElementParam({ element: clip, key: "pitch" })).toMatchObject({ type: "number", min: -12, max: 12, default: 0 });
 	clip.params = { ...clip.params, pitch: -3 };
 	expect(changedAttributes(clip)).toMatchObject({ pitch: -3 });
+});
+
+test("a cut in a held sound goes on without a click: at another speed with the pitch kept, and with a shift", async () => {
+	const ticks = 120_000;
+	for (const [speed, clip] of [[1.5, { retime: { rate: 1.5, maintainPitch: true } }], [0.8, { retime: { rate: 0.8, maintainPitch: true } }], [1, { params: { pitch: -5 } }], [1, { params: { pitch: 3 } }]] as const) {
+		for (const cut of [0.2, 0.313, 0.401]) {
+			const before = await play({ seconds: cut, trimStart: 1.6 * ticks, ...clip });
+			const after = await play({ seconds: 0.2, trimStart: (1.6 + cut * speed) * ticks, ...clip });
+			let step = 0;
+			for (let i = 2_000; i < before.length - 2_000; i++) step = Math.max(step, Math.abs(before[i] - before[i - 1]));
+			// About as far apart as two samples of the sound itself (0.3 when the pieces end and start wherever).
+			expect(Math.abs(after[0] - before.at(-1)!)).toBeLessThan(2 * step);
+		}
+	}
 });

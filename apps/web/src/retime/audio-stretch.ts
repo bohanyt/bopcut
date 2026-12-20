@@ -295,10 +295,19 @@ export function createPitchReader({
 			const last = Math.min(outputFrames, center + radius, center + inputFrames - Math.ceil(source));
 			const sourceFrame = Math.floor(source);
 			const fraction = source - sourceFrame;
+			// The last grain takes over from the others: the sound ends on the very sample of the source its time
+			// is at, where the next piece of a split clip starts, so a cut in a held sound does not click.
+			const isLast = center === outputFrames - 1;
 			for (let i = first; i < last; i++) {
 				const index = i % ringLength;
 				const weight = weights[i - center + radius];
 				const input = i - center + sourceFrame - pcmStart;
+				if (isLast && gains[index] > 0) {
+					const others = (1 - weight) / gains[index];
+					mixedLeft[index] *= others;
+					mixedRight[index] *= others;
+					gains[index] = 1 - weight;
+				}
 				mixedLeft[index] += interpolate(inputLeft, input, fraction) * weight;
 				mixedRight[index] += interpolate(inputRight, input, fraction) * weight;
 				gains[index] += weight;
