@@ -5,12 +5,15 @@ import { ChevronDown, ChevronUp, Copy, Minus, Pause, Play, Plus, RefreshCw, X } 
 import { Button } from "@/components/ui/button";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { useEditor } from "@/editor/use-editor";
+import { useResizeObserver } from "@/hooks/use-resize-observer";
 import { useI18n } from "@/i18n/provider";
 import { duplicateCodes, scriptLines, type ScriptLine } from "@/agent/script-lines";
 import { startPrompt } from "@/agent/components/connect-ai";
 import { AI_PRESENCE_EVENT, type AiActivity } from "@/agent/use-ai-presence";
+import { usePreviewSize } from "@/preview/components/render-tree-controller";
 import { ScriptRecordControls } from "./voice-over-control";
 import { cn } from "@/utils/ui";
+import { scriptGoesBeside, SCRIPT_SHARE } from "./script-place";
 import { useScriptPanel } from "./script-store";
 
 export { useScriptPanel };
@@ -100,26 +103,36 @@ export function useProjectScript(projectId: string | null, enabled: boolean) {
 }
 
 /**
- * The preview, with the Script panel docked above it while it is open, so the person reads the line
- * and sees the picture at once. The preview stays mounted when the panel opens or closes.
+ * The preview, with the Script panel docked above or beside it while it is open (whichever leaves the
+ * picture larger), so the person reads the line and sees the picture at once. The preview stays
+ * mounted when the panel opens, closes or changes sides.
  */
 export function PreviewWithScript({ preview }: { preview: ReactNode }) {
 	const { t } = useI18n();
 	const open = useScriptPanel((state) => state.open);
 	const projectId = useEditor((editor) => editor.project.getActiveOrNull()?.metadata.id ?? null);
 	const shown = open && projectId !== null;
+	const area = useRef<HTMLDivElement>(null);
+	const { width, height } = usePreviewSize();
+	const [beside, setBeside] = useState(false);
+	const place = useCallback(({ contentRect }: Pick<ResizeObserverEntry, "contentRect">) => {
+		setBeside(scriptGoesBeside({ area: contentRect, canvas: { width, height } }));
+	}, [width, height]);
+	useResizeObserver({ ref: area, onResize: place });
 	return (
-		<ResizablePanelGroup direction="vertical" className="size-full gap-[0.18rem]">
-			{shown && (
-				<ResizablePanel id="script" order={1} defaultSize={40} minSize={20} maxSize={70} className="min-h-0 min-w-0">
-					<ScriptPanel projectId={projectId} />
+		<div ref={area} className="size-full">
+			<ResizablePanelGroup direction={beside ? "horizontal" : "vertical"} className="gap-[0.18rem]">
+				{shown && (
+					<ResizablePanel id="script" order={1} defaultSize={SCRIPT_SHARE} minSize={20} maxSize={70} className="min-h-0 min-w-0">
+						<ScriptPanel projectId={projectId} />
+					</ResizablePanel>
+				)}
+				{shown && <ResizableHandle withHandle aria-label={t("script.resize")} />}
+				<ResizablePanel id="preview" order={2} defaultSize={shown ? 100 - SCRIPT_SHARE : 100} minSize={30} className="min-h-0 min-w-0">
+					{preview}
 				</ResizablePanel>
-			)}
-			{shown && <ResizableHandle withHandle aria-label={t("script.resize")} />}
-			<ResizablePanel id="preview" order={2} defaultSize={shown ? 60 : 100} minSize={30} className="min-h-0 min-w-0">
-				{preview}
-			</ResizablePanel>
-		</ResizablePanelGroup>
+			</ResizablePanelGroup>
+		</div>
 	);
 }
 
@@ -212,7 +225,7 @@ export function ScriptPanel({ projectId }: { projectId: string }) {
 				}
 			}}
 		>
-			<header className="flex items-center gap-1 border-b px-2 py-1.5">
+			<header className="flex flex-wrap items-center gap-1 border-b px-2 py-1.5">
 				<h2 className="mr-auto px-1 text-sm font-medium">
 					{t("script.title")}
 					{lines.length > 0 && editing === null && <span className="text-muted-foreground ml-2 font-normal">{position}</span>}

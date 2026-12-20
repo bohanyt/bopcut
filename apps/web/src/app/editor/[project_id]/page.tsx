@@ -158,7 +158,7 @@ function EditorLayout() {
 		[overlaySource.definitions, overlays],
 	);
 
-	// The Script panel docks above the preview while it is open (both stay fully visible).
+	// The Script panel docks above or beside the preview while it is open (both stay fully visible).
 	const preview = (
 		<PreviewWithScript
 			preview={
