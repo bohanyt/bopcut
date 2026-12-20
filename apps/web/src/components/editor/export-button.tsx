@@ -412,32 +412,35 @@ function ExportPopover({
 	const size = offeredExportSize(canvas, chosenSize);
 	const [isRetrying, setIsRetrying] = useState(false);
 	// The finished export, when the panel was open as it finished (#1732). Closing the panel ends it, unless its
-	// check is running or found something: going to one place must not lose the others (#1888).
-	const [finished, setFinished] = useState<FinishedExport | null>(null);
+	// check is running or found something: going to one place must not lose the others (#1888). On another scene
+	// the panel has that one's settings, as it is to be exported now, and the check goes on.
+	const [kept, setFinished] = useState<FinishedExport | null>(null);
+	const sceneId = useEditor((e) => (kept ? exportSceneId(e) : undefined));
+	const finished = kept?.sceneId === sceneId ? kept : null;
 	const isOpen = useRef(open);
-	const videoCheck = useVideoCheck(finished, (state) => {
-		if (isOpen.current || !finished) return;
+	const videoCheck = useVideoCheck(kept, (state) => {
+		if (!kept || (isOpen.current && finished)) return;
 		if (state.status === "done" && state.check.findings.length > 0) {
-			toast(videoCheckSummary(t, state.check, finished.sound), {
-				description: finished.saved,
+			toast(videoCheckSummary(t, state.check, kept.sound), {
+				description: kept.saved,
 				duration: 15000,
-				action: { label: t("export.videoCheck.show"), onClick: () => void openScene(finished.sceneId).then((there) => there && onOpenChange(true)) },
+				action: { label: t("export.videoCheck.show"), onClick: () => void openScene(kept.sceneId).then((there) => there && onOpenChange(true)) },
 			});
 			return;
 		}
-		if (state.status === "done") toast.success(videoCheckSummary(t, state.check, finished.sound), { description: finished.saved });
-		else toast.error(t("export.videoCheck.failed"), { description: finished.saved });
+		// The next time the panel opens it offers to play the video or to try again.
+		if (state.status !== "done") return void toast.error(t("export.videoCheck.failed"), { description: kept.saved });
+		toast.success(videoCheckSummary(t, state.check, kept.sound), { description: kept.saved });
 		setFinished(null);
 	});
 	const { state: checked } = videoCheck;
 	const keepsFinished = checked?.status === "running" || (checked?.status === "done" && checked.check.findings.length > 0);
 	useEffect(() => {
 		isOpen.current = open;
-		// Opened on another scene: that one is to be exported now.
-		if (open ? finished && finished.sceneId !== exportSceneId(editor) : !keepsFinished) setFinished(null);
+		if (!open && !keepsFinished) setFinished(null);
 	}, [open]);
 	// The file stays on disk while the Done view can play or check it.
-	useEffect(() => () => finished?.release(), [finished]);
+	useEffect(() => () => kept?.release(), [kept]);
 	const projectId = activeProject?.metadata.id;
 	useEffect(() => () => setFinished(null), [projectId]);
 	const currentScenes = useEditor((e) => (finished ? e.scenes.getScenes() : null));
@@ -598,7 +601,6 @@ function ExportPopover({
 	const makeAnother = async () => {
 		const sceneId = exportSceneId(editor), scenes = editor.scenes.getScenes();
 		if (!sceneId) return;
-		setFinished(null);
 		onOpenChange(false);
 		const command = new CopyMixCommand(sceneId, nextClipName((number) => t("mixes.clipName", { number }), scenes), true);
 		editor.command.execute({ command });

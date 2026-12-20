@@ -55,7 +55,22 @@ export function stretches(kind: VideoFinding["kind"], minSeconds: number) {
 	};
 }
 
-export const blackStretches = () => stretches("black", REVIEW_LIMITS.blackSeconds);
+/** Follows the frames in order; each one shows until the next, and the last one to the end of the video. */
+export function blackStretches() {
+	const black = stretches("black", REVIEW_LIMITS.blackSeconds);
+	let shown: { at: number; dark: boolean } | null = null;
+	return {
+		add(at: number, dark: boolean) {
+			const from = Math.max(0, at);
+			if (shown) black.add(shown.at, from, shown.dark);
+			shown = { at: from, dark };
+		},
+		done(duration: number) {
+			if (shown) black.add(shown.at, Math.max(shown.at, duration), shown.dark);
+			return black.done();
+		},
+	};
+}
 
 /** How long each piece is whose loudest sample decides whether it is silent (seconds). */
 const PIECE_SECONDS = 0.01;

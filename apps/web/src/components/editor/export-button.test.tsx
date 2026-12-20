@@ -690,6 +690,59 @@ describe("the check before export and the Done view (#1732)", () => {
 		}
 	});
 
+	test("on another clip the panel has that one's settings, the check goes on, and Show goes back to what it found", async () => {
+		const success = spyOn(toast, "success").mockImplementation((() => "") as never);
+		const said: Array<{ text: string; show: () => void }> = [];
+		try {
+			await withFinished(async (editor) => {
+				await act(async () => { buttonNamed("Check the video")!.click(); });
+				const worker = FakeWorker.last;
+				await act(async () => { buttonNamed("Make another clip")!.click(); });
+				expect(editor.scenes.getActiveSceneOrNull()?.id).not.toBe("main");
+				await act(async () => { trigger().click(); });
+				expect(dom.document.querySelector("[data-export-done]")).toBeNull();
+				expect(buttonNamed("Export")).toBeDefined();
+				await act(async () => { trigger().click(); });
+				expect(worker.stopped).toBe(false);
+				await worker.answer(found);
+				for (const item of toast.getHistory()) {
+					if ("title" in item && item.title === "2 places to look at") said.push({ text: String(item.title), show: () => (item.action as { onClick: (event: never) => void }).onClick({} as never) });
+				}
+				expect(said).toHaveLength(1);
+				await act(async () => { said[0].show(); await new Promise((resolve) => setTimeout(resolve, 5)); });
+				expect(editor.scenes.getActiveSceneOrNull()?.id).toBe("main");
+				expect(panelOpen()).toBe(true);
+				expect(section()?.textContent).toContain("No sound from 0:12 to 0:14");
+			});
+		} finally {
+			success.mockRestore();
+			toast.dismiss();
+		}
+	});
+
+	test("a check that fails behind a closed panel leaves the video there to play or try again", async () => {
+		const warned = spyOn(console, "warn").mockImplementation(() => {});
+		const error = spyOn(toast, "error").mockImplementation((() => "") as never);
+		try {
+			await withFinished(async () => {
+				await act(async () => { buttonNamed("Check the video")!.click(); });
+				await act(async () => { trigger().click(); });
+				await FakeWorker.last.answer({ type: "error", message: "broken" });
+				expect(error).toHaveBeenCalledTimes(1);
+				await act(async () => { trigger().click(); });
+				expect(section()?.textContent).toContain("could not be checked");
+				expect(buttonNamed("Play")).toBeDefined();
+				// Seen, and closed again: the next time has the settings.
+				await act(async () => { trigger().click(); });
+				await act(async () => { trigger().click(); });
+				expect(dom.document.querySelector("[data-export-done]")).toBeNull();
+			});
+		} finally {
+			warned.mockRestore();
+			error.mockRestore();
+		}
+	});
+
 	test("a video that cannot be read says so and can be tried again; unread sound is not called fine", async () => {
 		const warned = spyOn(console, "warn").mockImplementation(() => {});
 		try {

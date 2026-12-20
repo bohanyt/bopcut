@@ -4,7 +4,7 @@ import { blackStretches, isDarkFrame, LOOK_HEIGHT, LOOK_WIDTH, silentStretches, 
 const reply = (message: VideoCheckReply) => self.postMessage(message);
 
 /** The stretches of black picture, reading each frame small and letting it go. */
-async function lookAt(track: InputVideoTrack, onTime: (seconds: number) => void) {
+async function lookAt(track: InputVideoTrack, duration: number, onTime: (seconds: number) => void) {
 	const canvas = new OffscreenCanvas(LOOK_WIDTH, LOOK_HEIGHT);
 	const context = canvas.getContext("2d", { alpha: false });
 	if (!context) throw new Error("No canvas to look at the frames with");
@@ -12,14 +12,13 @@ async function lookAt(track: InputVideoTrack, onTime: (seconds: number) => void)
 	for await (const frame of new VideoSampleSink(track).samples()) {
 		try {
 			frame.draw(context, 0, 0, LOOK_WIDTH, LOOK_HEIGHT);
-			const end = frame.timestamp + frame.duration;
-			black.add(Math.max(0, frame.timestamp), end, isDarkFrame(context.getImageData(0, 0, LOOK_WIDTH, LOOK_HEIGHT).data));
-			onTime(end);
+			black.add(frame.timestamp, isDarkFrame(context.getImageData(0, 0, LOOK_WIDTH, LOOK_HEIGHT).data));
+			onTime(frame.timestamp + frame.duration);
 		} finally {
 			frame.close();
 		}
 	}
-	return black.done();
+	return black.done(duration);
 }
 
 /** The stretches without sound. */
@@ -58,7 +57,7 @@ self.onmessage = async ({ data }: MessageEvent<{ file: Blob; sound: boolean }>) 
 			if (next > percent) reply({ type: "progress", fraction: Math.min(1, (percent = next) / 100) });
 		};
 		const [black, silent] = await Promise.all([
-			lookAt(video, (seconds) => { reached.picture = seconds; report(); }),
+			lookAt(video, duration, (seconds) => { reached.picture = seconds; report(); }),
 			!data.sound || !heard ? []
 				: audio ? listenTo(audio, duration, (seconds) => { reached.sound = seconds; report(); })
 				// Made with sound, yet the file has none: all of it is silent.

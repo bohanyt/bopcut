@@ -25,14 +25,16 @@ describe("the black picture of a finished video", () => {
 		const black = blackStretches();
 		// 30 frames a second: black for 3 frames, then from 2 s to 3 s, then to the end.
 		for (let index = 0; index < 150; index++) {
-			black.add(index / 30, (index + 1) / 30, (index >= 10 && index < 13) || (index >= 60 && index < 90) || index >= 140);
+			black.add(index / 30, (index >= 10 && index < 13) || (index >= 60 && index < 90) || index >= 140);
 		}
-		const found = black.done();
+		// The sound goes on a little after the last frame, which stays on the screen.
+		const found = black.done(5.2);
 		expect(found.map(({ kind }) => kind)).toEqual(["black", "black"]);
 		expect(found[0].at).toBeCloseTo(2);
 		expect(found[0].to).toBeCloseTo(3);
 		expect(found[1].at).toBeCloseTo(140 / 30);
-		expect(found[1].to).toBeCloseTo(5);
+		expect(found[1].to).toBeCloseTo(5.2);
+		expect(blackStretches().done(4)).toEqual([]);
 	});
 });
 
