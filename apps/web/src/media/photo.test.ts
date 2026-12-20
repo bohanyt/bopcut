@@ -17,17 +17,17 @@ const box = (type: string, ...parts: Parameters<typeof bytes>) => {
 	return bytes(long(inside.length + 8), type, inside);
 };
 const ispe = (width: number, height: number) => box("ispe", [0, 0, 0, 0], long(width), long(height));
-/** A phone's photo: item 49 is the picture, 1 a tile, 50 its thumbnail. `own` are the picture's properties after its size. */
-function heic({ own = [], wide = false, photo = 49 }: { own?: Uint8Array[]; wide?: boolean; photo?: number } = {}): Uint8Array {
-	const properties = [ispe(512, 512), ispe(4032, 3024), ispe(320, 240), ...own];
+/** A phone's photo: item 49 is the picture, 1 a tile, 50 its thumbnail. `own` are the picture's properties after its size, `tiles` its tile's. */
+function heic({ own = [], tiles = [], wide = false, photo = 49 }: { own?: Uint8Array[]; tiles?: Uint8Array[]; wide?: boolean; photo?: number } = {}): Uint8Array {
+	const properties = [ispe(512, 512), ispe(4032, 3024), ispe(320, 240), ...own, ...tiles];
 	const numbers = [2, ...own.map((_, index) => index + 4)];
 	const list = (item: number, of: number[]) => [item >> 8, item & 255, of.length, ...of.flatMap((number) => (wide ? [0x80, number] : [0x80 | number]))];
 	return bytes(
 		box("ftyp", "heic", long(0), "mif1heic"),
 		box("meta", [0, 0, 0, 0], box("hdlr", [0, 0, 0, 0], "....pict"), box("pitm", [0, 0, 0, 0, photo >> 8, photo & 255]), box("iprp",
 			box("ipco", ...properties),
-			box("ipma", [0, 0, 0, wide ? 1 : 0], long(3), list(1, [1]), list(49, numbers), list(50, [3])),
-		)),
+			box("ipma", [0, 0, 0, wide ? 1 : 0], long(3), list(1, [1, ...tiles.map((_, index) => own.length + index + 4)]), list(49, numbers), list(50, [3])),
+		), box("iref", [wide ? 1 : 0, 0, 0, 0], ...(wide ? [box("thmb", long(50), [0, 1], long(49)), box("dimg", long(49), [0, 1], long(1))] : [box("thmb", [0, 50, 0, 1, 0, 49]), box("dimg", [0, 49, 0, 1, 0, 1])]))),
 		box("mdat", "picture"),
 	);
 }
@@ -37,6 +37,9 @@ describe("what a HEIC photo says about itself", () => {
 	test("its size, not that of its tiles or thumbnail, and its color profile", () => {
 		const profile = bytes("Display P3");
 		expect(readHeif(heic({ own: [box("colr", "prof", profile)] }))).toEqual({ id: 49, width: 4032, height: 3024, changes: [], profile });
+		// Many phones say the profile of the tiles only; the picture's own comes first.
+		for (const wide of [false, true]) expect(readHeif(heic({ wide, tiles: [box("colr", "prof", profile)] }))?.profile).toEqual(profile);
+		expect(readHeif(heic({ own: [box("colr", "prof", profile)], tiles: [box("colr", "prof", "sRGB")] }))?.profile).toEqual(profile);
 		// Newer files number their properties in two bytes; a profile of another kind is no ICC profile.
 		expect(readHeif(heic({ wide: true, own: [box("colr", "nclx", [0, 12, 0, 13, 0, 6, 128])] }))).toEqual({ id: 49, width: 4032, height: 3024, changes: [], profile: null });
 	});

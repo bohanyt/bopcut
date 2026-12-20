@@ -96,7 +96,7 @@ Dua hal selalu berlaku: setiap perubahan agen bisa di-Undo, dan editanmu tidak d
 - **Simpan scene jadi gambar:** ekspor di scene yang isinya gambar, teks, dan grafik (sampul, kartu judul, kutipan) menawarkan **Simpan PNG** dan **Salin gambar**, seukuran frame penuh. Centang **Latar transparan** kalau gambarnya mau ditaruh di atas gambar lain. Videonya tinggal sekali tekan lagi.
 - Kalau proyek yang sama dibuka di dua tempat, hanya satu yang mengedit, supaya tidak saling menimpa.
 - Kualitas preview bisa diturunkan (Penuh / ½ / ¼) supaya ringan. Export selalu resolusi penuh.
-- GIF yang di-drop otomatis menjadi video.
+- GIF yang di-drop otomatis menjadi video, dan foto HEIC dari iPhone menjadi JPEG.
 - **Rekaman dengan beberapa track audio** (OBS bisa memisahkan mikrofon, game, dan call): klik kanan file di Assets, lalu pilih **Track audio**. Klip-klipnya diputar, diexport, dan digambar waveform-nya dari track itu.
 - Tersedia dalam bahasa Indonesia dan Inggris (tombol **EN / ID** di header).
 
@@ -141,7 +141,7 @@ Data bopcut di browser (alamat `127.0.0.1:3000`) tidak ikut terhapus. Hapus send
 
 Yang dibutuhkan:
 - [Bun](https://bun.sh).
-- `ffmpeg` di PATH (opsional): untuk mengubah GIF menjadi video dan membuat geser playhead lebih mulus.
+- `ffmpeg` di PATH (opsional): untuk mengubah GIF menjadi video, membuka foto HEIC (versi 7.1 ke atas), dan membuat geser playhead lebih mulus.
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp) (opsional): untuk mengambil potongan video dan lagu dari link. [Pengaturannya](docs/agent/media.md#media-from-links-sections-not-whole-videos) ada di panduan agen.
 
 Tidak perlu akun, database, atau Docker.

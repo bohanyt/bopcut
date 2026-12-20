@@ -59,26 +59,37 @@ export function readHeif(head: Uint8Array): HeifPhoto | null {
 		const kept = parts.find(({ type }) => type === "ipco");
 		if (!kept) return null;
 		const properties = boxes(view, kept.from, kept.to);
+		const propertiesOfItem = (item: number) => parts.filter(({ type }) => type === "ipma").flatMap((box) => propertiesOf(view, box, item)).flatMap((index) => properties[index - 1] ?? []);
+		const iccOf = ({ type, from, to }: Box) => (type === "colr" && /^(prof|rICC)$/.test(String.fromCharCode(...head.subarray(from, from + 4))) ? head.slice(from + 4, to) : null);
 
 		let size: { width: number; height: number } | null = null;
 		const changes: HeifPhoto["changes"] = [];
 		let profile: Uint8Array | null = null;
-		for (const index of parts.filter(({ type }) => type === "ipma").flatMap((box) => propertiesOf(view, box, id))) {
-			const property = properties[index - 1];
-			if (!property) continue;
-			const { type, from, to } = property;
+		for (const property of propertiesOfItem(id)) {
+			const { type, from } = property;
 			if (type === "ispe") size = { width: view.getUint32(from + 4), height: view.getUint32(from + 8) };
 			else if (type === "irot") {
 				const turn = ([null, "left", "half", "right"] as const)[view.getUint8(from) & 3];
 				if (turn) changes.push(turn);
 			} else if (type === "imir") changes.push(view.getUint8(from) & 1 ? "mirror" : "flip");
-			else if (type === "colr" && /^(prof|rICC)$/.test(String.fromCharCode(...head.subarray(from, from + 4)))) profile = head.slice(from + 4, to);
+			else profile = iccOf(property) ?? profile;
 		}
+		// Some say it of the tiles only.
+		const references = inMeta.find(({ type }) => type === "iref"), tile = !profile && references ? firstTile(view, references, id) : null;
+		if (tile !== null) for (const property of propertiesOfItem(tile)) profile = iccOf(property) ?? profile;
 		return size && size.width > 0 && size.height > 0 ? { id, ...size, changes, profile } : null;
 	} catch (error) {
 		if (error instanceof RangeError) return null;
 		throw error;
 	}
+}
+
+/** The first of the tiles a picture is made of; null when it is one whole. */
+function firstTile(view: DataView, { from, to }: Box, id: number): number | null {
+	const wide = view.getUint8(from) > 0, read = (at: number) => (wide ? view.getUint32(at) : view.getUint16(at));
+	const bytes = wide ? 4 : 2;
+	const made = boxes(view, from + 4, to).find((box) => box.type === "dimg" && read(box.from) === id);
+	return made && view.getUint16(made.from + bytes) > 0 ? read(made.from + bytes + 2) : null;
 }
 
 /** The numbers (from 1) of an item's properties, as an `ipma` box lists them. */

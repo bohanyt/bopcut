@@ -123,6 +123,12 @@ Users are responsible for having the rights to the music they use. Openverse res
 2. The person plays each note, keeps it to use that window, moves it or changes its duration in the note's popover for more setup or a later end, or deletes it to skip. Their own notes are left alone.
 3. `bun apps/web/scripts/highlights.ts cut --project-id ID --clip AGENT_ID_OR_ID [--track Highlights]` turns the highlight notes left over the clip into a rough cut: the parts of the recording, in timeline order (notes that overlap or touch become one part, so nothing plays twice), back to back on a new track after everything on the timeline, each with the recording's sound and source handles to trim longer or shorter. AgentIds are `<clip>~highlight-N`. It is one draft and one Undo; the answer has the `cuts` (seconds of the file) and the draft result.
 
+## HEIC photos
+
+No browser but Safari draws a HEIC/HEIF photo (an iPhone's, and many Android phones'). When the editor's server has FFmpeg 7.1 or newer, importing one, also from a draft or bundle, adds a JPEG of it: at its full size, turned the way it is seen, with its color profile and without its other notes (no place or camera). `IMG_1.heic` becomes `IMG_1.jpg`; importing the same photo again reuses that file.
+- **HTTP:** `POST /api/agent/photo` with the file as the body answers the JPEG. Errors, with `{error}`: `413` (over 256 MB), `422` (no HEIC photo, a damaged one, or an FFmpeg older than 7.1, which would only give one tile of it), `503` (no FFmpeg), `504` (over two minutes), `507` (no space to convert).
+- A Live Photo's movie is a separate MOV file, imported on its own.
+
 ## Videos the browser cannot decode
 
 The editor decodes video in the browser, so some files a tool such as ffprobe reads (and `find-media` lists) still cannot be imported as they are: SpeedHQ (NDI recordings), ProRes, DNxHD, QuickTime Animation, and HEVC in a browser without it. Draft and bundle paths go through the same decoder. When the editor's server has FFmpeg, such a file is converted on import, also when it comes from a draft or bundle:

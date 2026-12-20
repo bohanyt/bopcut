@@ -95,7 +95,7 @@ Two things always hold: you can undo every agent change, and the agent does not 
 - **Save a scene as a picture.** Export on a scene of pictures, text and graphics (a cover, a title card, a quote) offers **Save PNG** and **Copy picture**, in the frame's full size. Tick **Transparent background** to lay it over something else. The video is one press away.
 - When the same project is open in two places, only one edits, so the two do not overwrite each other.
 - Lower the preview quality (Full / ½ / ¼) to keep it light. Exports always use full resolution.
-- Dropped GIFs become video automatically.
+- Dropped GIFs become video automatically, and an iPhone's HEIC photos become JPEGs.
 - **Recordings with several audio tracks** (OBS can keep the microphone, the game, and a call apart): right-click the file in Assets and pick **Audio track**. Its clips play, export, and draw waveforms from that track.
 - Available in English and Indonesian (the **EN / ID** button in the header).
 
@@ -140,7 +140,7 @@ bopcut's data in your browser (at `127.0.0.1:3000`) is not removed. Delete it yo
 
 You need:
 - [Bun](https://bun.sh).
-- `ffmpeg` on your PATH (optional): for turning GIFs into video and for smoother scrubbing.
+- `ffmpeg` on your PATH (optional): for turning GIFs into video, opening HEIC photos (7.1 or newer), and smoother scrubbing.
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp) (optional): for fetching video segments and music from links. Its [configuration](docs/agent/media.md#media-from-links-sections-not-whole-videos) is in the agent guide.
 
 No account, database, or Docker is required.
