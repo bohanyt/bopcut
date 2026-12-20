@@ -56,7 +56,8 @@ const nextConfig: NextConfig = {
 				"./node_modules/@lottiefiles/dotlottie-web/dist/dotlottie-player.wasm",
 				"../../node_modules/@lottiefiles/dotlottie-web/dist/dotlottie-player.wasm",
 			],
-			"/api/model3d/decoders/[file]": [
+			// The keys are globs: "[file]" would be one of four letters.
+			"/api/model3d/decoders/*": [
 				"./node_modules/three/examples/jsm/libs/draco/gltf/draco_wasm_wrapper.js",
 				"./node_modules/three/examples/jsm/libs/draco/gltf/draco_decoder.wasm",
 				"./node_modules/three/examples/jsm/libs/basis/basis_transcoder.js",

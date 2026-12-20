@@ -55,8 +55,16 @@ jobs:
           BOPENCUT_STANDALONE: "1"
         run: bun run build
 
-      - name: Check the server is there
-        run: test -f apps/web/.next/standalone/apps/web/server.js
+      # An installed editor has only what the build put there: the server, and the files its routes read by path.
+      - name: Check the server and the files it serves are there
+        working-directory: apps/web/.next/standalone
+        run: |
+          test -f apps/web/server.js
+          for file in @lottiefiles/dotlottie-web/dist/dotlottie-player.wasm \
+            three/examples/jsm/libs/draco/gltf/draco_wasm_wrapper.js three/examples/jsm/libs/draco/gltf/draco_decoder.wasm \
+            three/examples/jsm/libs/basis/basis_transcoder.js three/examples/jsm/libs/basis/basis_transcoder.wasm; do
+            test -f "node_modules/$file" || test -f "apps/web/node_modules/$file" || { echo "::error::The build lacks $file"; exit 1; }
+          done
 
   typecheck:
     name: hygiene and typecheck
