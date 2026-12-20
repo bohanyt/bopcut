@@ -22,6 +22,10 @@ const MAX_PHRASE_SECONDS = 12;
 const MAX_PHRASE_WORDS = 25;
 const text = (value: string) => value.replace(/\s+/g, " ").trim();
 
+/** Whether a word goes on the line of the words before it: no long pause, and the line not too long already. */
+export const joinsPhrase = (line: { start: number; end: number; words: number }, word: { start: number; end: number }): boolean =>
+	word.start - line.end < PHRASE_GAP - 1e-9 && line.words < MAX_PHRASE_WORDS && word.end - line.start <= MAX_PHRASE_SECONDS;
+
 /** The words heard from `start` to `end` (timeline seconds) of a clip that plays its source from `sourceStart` on at `speed`. */
 export function mapPhrases(words: SourceWord[], start: number, end: number, sourceStart: number, speed: SpeedCurve = speedCurve({ trimStart: 0 }), groupWords = true): Phrase[] {
 	const phrases: Phrase[] = [];
@@ -37,8 +41,7 @@ export function mapPhrases(words: SourceWord[], start: number, end: number, sour
 		const until = start + speed.clipAt(b - sourceStart);
 		const previous = phrases.at(-1);
 		const timed = { start: at, end: until, sourceStart: a, sourceEnd: b, text: label };
-		if (groupWords && previous && at - previous.end < PHRASE_GAP - 1e-9 &&
-			(previous.words?.length ?? 1) < MAX_PHRASE_WORDS && until - previous.start <= MAX_PHRASE_SECONDS) {
+		if (groupWords && previous && joinsPhrase({ start: previous.start, end: previous.end, words: previous.words?.length ?? 1 }, timed)) {
 			(previous.words ??= [{ ...previous }]).push(timed);
 			previous.end = Math.max(previous.end, until);
 			previous.sourceEnd = Math.max(previous.sourceEnd, b);

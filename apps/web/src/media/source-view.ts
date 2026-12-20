@@ -19,8 +19,11 @@ type SourceViewState = {
 	/** The recording or 3D model open in the source view, or null when the preview shows the timeline. */
 	mediaId: string | null;
 	marks: SourceMarks;
-	open: (mediaId: string) => void;
+	/** Whether the view takes focus as it opens; not when it opens beside the text of Find moments. */
+	takesFocus: boolean;
+	open: (mediaId: string, options?: { focus?: boolean }) => void;
 	close: () => void;
+	setMarks: (marks: SourceMarks) => void;
 	/** Marks In or Out; a mark past the other one clears that one, as in other editors. */
 	mark: (side: keyof SourceMarks, seconds: number | null) => void;
 };
@@ -30,8 +33,10 @@ const NO_MARKS: SourceMarks = { in: null, out: null };
 export const useSourceView = create<SourceViewState>()((set) => ({
 	mediaId: null,
 	marks: NO_MARKS,
-	open: (mediaId) => set((state) => (state.mediaId === mediaId ? state : { mediaId, marks: NO_MARKS })),
+	takesFocus: true,
+	open: (mediaId, { focus = true } = {}) => set((state) => (state.mediaId === mediaId ? state : { mediaId, marks: NO_MARKS, takesFocus: focus })),
 	close: () => set({ mediaId: null, marks: NO_MARKS }),
+	setMarks: (marks) => set({ marks }),
 	mark: (side, seconds) =>
 		set(({ marks }) => {
 			const next = { ...marks, [side]: seconds };
@@ -100,13 +105,35 @@ export type SourceControls = {
 	frame: () => number;
 	/** Keys that mean something else in this view; true when it took this one. */
 	takes?: (action: SourceViewAction) => boolean;
+	/** Plays from `from` and stops at `to` (seconds); not in the view of a 3D model. */
+	playRange?: (from: number, to: number) => void;
 };
 
+/** Where the open source view is and whether it plays, as its player says it; `failed`: the file cannot play here. */
+export const useSourcePlayback = create<{ time: number; playing: boolean; failed: boolean }>()(() => ({ time: 0, playing: false, failed: false }));
+
 let controls: SourceControls | null = null;
+/** What to do once the recording being opened has its player. */
+let waiting: { mediaId: string; run: (controls: SourceControls) => void } | null = null;
 
 /** The open source view's controls; null as it closes. */
 export function registerSourceControls(next: SourceControls | null): void {
 	controls = next;
+	if (!next || !waiting) return;
+	const { mediaId, run } = waiting;
+	waiting = null;
+	if (useSourceView.getState().mediaId === mediaId) run(next);
+}
+
+/** Runs `run` on the player of `mediaId`, opening it in the source view first (focus stays where it is) when it is not there. */
+export function onSource(mediaId: string, run: (controls: SourceControls) => void): void {
+	const { mediaId: open, open: openSource } = useSourceView.getState();
+	if (open === mediaId && controls) {
+		run(controls);
+		return;
+	}
+	waiting = { mediaId, run };
+	openSource(mediaId, { focus: false });
 }
 
 export type SourceViewAction =

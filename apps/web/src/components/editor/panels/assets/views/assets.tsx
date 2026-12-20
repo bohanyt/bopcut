@@ -12,7 +12,8 @@ import { ImportRuns, leftFilesOut, uploadPercent } from "@/components/editor/pan
 import { FromUrlDialog } from "@/components/editor/panels/assets/from-url-dialog";
 import { OfflineMedia } from "@/media/offline-media";
 import { WebImageSearch } from "@/media/web-image-search";
-import { canGetWords, getMediaWords, useWordsAvailable, WordsHint, WordsProgress } from "@/media/media-words";
+import { openFindMoments } from "@/media/find-moments/store";
+import { canGetWords, canHaveWords, getMediaWords, useWordsAvailable, WordsHint, WordsProgress } from "@/media/media-words";
 import { useTakeWordsStatus } from "@/recording/take-words";
 import { DraggableItem } from "@/components/editor/panels/assets/draggable-item";
 import { Button } from "@/components/ui/button";
@@ -446,26 +447,25 @@ function MediaItemWithContextMenu({
 		ids: string[];
 	}) => void;
 }) {
-	const opensAfter = useRef(false);
+	const opensAfter = useRef<(() => void) | null>(null);
 	return (
 		<ContextMenu>
 			<ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
 			<ContextMenuContent
 				// Opened once the menu gave the focus back to the item: the view takes it from there, and returns it there.
 				onCloseAutoFocus={() => {
-					if (!opensAfter.current) return;
-					opensAfter.current = false;
-					queueMicrotask(() => useSourceView.getState().open(item.id));
+					if (opensAfter.current) queueMicrotask(opensAfter.current);
+					opensAfter.current = null;
 				}}
 			>
-				<MediaItemMenu item={item} onRemove={onRemove} onOpenLarge={() => { opensAfter.current = true; }} />
+				<MediaItemMenu item={item} onRemove={onRemove} onOpen={(open) => { opensAfter.current = open; }} />
 			</ContextMenuContent>
 		</ContextMenu>
 	);
 }
 
 /** The menu's items, drawn only while it is open: only then does the item read the selection. */
-function MediaItemMenu({ item, onRemove, onOpenLarge }: { item: ClipMediaAsset; onRemove: RemoveMedia; onOpenLarge: () => void }) {
+function MediaItemMenu({ item, onRemove, onOpen }: { item: ClipMediaAsset; onRemove: RemoveMedia; /** What to open once the menu is gone. */ onOpen: (open: () => void) => void }) {
 	const { t } = useI18n();
 	const { isSelected, selectedIds } = useSelection();
 	const editor = useEditor();
@@ -484,8 +484,19 @@ function MediaItemMenu({ item, onRemove, onOpenLarge }: { item: ClipMediaAsset; 
 
 	return (
 		<>
+			{idsToDelete.length === 1 && canHaveWords(item) && (
+				<ContextMenuItem
+					data-find-moments
+					onClick={() => {
+						const projectId = editor.project.getActiveOrNull()?.metadata.id;
+						if (projectId) onOpen(() => openFindMoments({ projectId, mediaId: item.id }));
+					}}
+				>
+					{t("moments.title")}
+				</ContextMenuItem>
+			)}
 			{idsToDelete.length === 1 && opensLarge(item) && (
-				<ContextMenuItem data-choose-part onClick={onOpenLarge}>
+				<ContextMenuItem data-choose-part onClick={() => onOpen(() => useSourceView.getState().open(item.id))}>
 					{t(item.type === "image" ? "assets.viewModel" : "assets.choosePart")}
 				</ContextMenuItem>
 			)}
