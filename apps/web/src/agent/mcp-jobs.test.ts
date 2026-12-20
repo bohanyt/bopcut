@@ -441,6 +441,20 @@ test.skipIf(!Bun.which("ffmpeg") || !Bun.which("ffprobe"))("reverse_clip writes 
 	expect(await call("reverse_clip", { name: "ride", path: "ride.mp4", sound: "no" }, options)).toMatchObject({ isError: true, content: [{ text: "Pass sound as true or false." }] });
 });
 
+test.skipIf(!Bun.which("ffmpeg") || !Bun.which("ffprobe"))("stabilize_clip steadies a range as a job, and says how (#1986)", async () => {
+	const filesRoot = path.join(workspace, "stabilize-files");
+	await fs.mkdir(filesRoot, { recursive: true });
+	const made = Bun.spawnSync(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=160x90:rate=10:duration=2", "-c:v", "libx264", "-pix_fmt", "yuv420p", path.join(filesRoot, "walk.mp4")], { stdin: "ignore" });
+	expect(made.exitCode).toBe(0);
+	const options = { filesRoot, jobWaitMs: 20_000 };
+	const steady = await call("stabilize_clip", { name: "walk", path: "walk.mp4", start: 0.5, end: 1.5, strength: "light", crop: false }, options);
+	expect(steady.structuredContent).toMatchObject({ kind: "stabilize", status: "done", path: path.join(filesRoot, "stabilized", "walk.mp4"),
+		message: expect.stringMatching(/^Saved 0\.5-1\.5 s of walk\.mp4 steadier \(light, the whole picture(, with deshake: this FFmpeg has no vid\.stab)?; second 0 is 0\.5 s of the source\)\. /),
+		result: { start: 0.5, end: 1.5, duration: 1, strength: "light", crop: false, asset: { path: "stabilized/walk.mp4", type: "video" } } });
+	expect(await call("stabilize_clip", { name: "walk", path: "walk.mp4", strength: "max" }, options)).toMatchObject({ isError: true, content: [{ text: "Pass strength as light, medium or strong." }] });
+	expect(await call("stabilize_clip", { name: "walk", path: "walk.mp4", crop: "no" }, options)).toMatchObject({ isError: true, content: [{ text: "Pass crop as true or false." }] });
+});
+
 test("upscale_clip makes a video's range or a picture larger as a job", async () => {
 	const filesRoot = path.join(workspace, "upscale-files");
 	await fs.mkdir(filesRoot, { recursive: true });

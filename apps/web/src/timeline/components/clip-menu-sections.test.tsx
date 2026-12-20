@@ -112,7 +112,7 @@ test("an item shows only on the clips it can do something with", () => {
 
 test("a lock turns items off instead of hiding them; what only reads the clip stays on", () => {
 	const off = source.slice(source.indexOf("const LOCKED_OFF = ["), source.indexOf("const stop ="));
-	for (const key of ["split", "cut", "delete", "mute", "visibility", "source-audio", "compound", "break-apart", "pauses", "split-layout", "follow-face", "relink", "replace", "group", "ungroup", "create-multicam", "make-normal"]) expect(off).toContain(`"${key}"`);
+	for (const key of ["split", "cut", "delete", "mute", "visibility", "source-audio", "compound", "break-apart", "pauses", "split-layout", "follow-face", "remove-area", "reverse", "stabilize", "relink", "replace", "group", "ungroup", "create-multicam", "make-normal"]) expect(off).toContain(`"${key}"`);
 	for (const key of ["copy", "duplicate", "open-compound", "keyframes", "reveal", "blender", "agent-check", "lock"]) expect(off).not.toContain(`"${key}"`);
 	// Off only when all of the selection is locked: else the others still change, with a notice.
 	expect(source).toContain("lockedRefs(scene.tracks, clips).length === clips.length");

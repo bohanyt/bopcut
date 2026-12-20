@@ -87,6 +87,17 @@ The person fills them in and changes them in the editor too. Build by hand what 
 - **In the editor:** right-clicking a video clip offers **Edit > Reverse**, and the clip's **Speed** tab has a **Reverse** button. The server reverses the range of stored media the clip plays, with up to a second on each side, into `reversed/clip-<hash>.mp4`. The file comes into Media and the clip plays it in place of its source, with the same place, length, speed, transform, keyframes and effects. One Undo brings the original and its trim back. To play it without sound, mute the clip.
 - **Safety:** an existing name is kept unless you pass `--replace`. A failed, cancelled or timed-out run (default 3600 s, `--timeout SECONDS`) leaves the earlier file unchanged.
 
+## Steadying shaky footage
+
+`stabilize` steadies a video's range filmed by hand with FFmpeg, so there is nothing to install. Where the FFmpeg build has vid.stab, it runs in two passes: the first measures how the camera moves, the second smooths that path and moves each frame back onto it. Otherwise FFmpeg's own `deshake` does it in one pass, less smoothly; the JSON's `method` says which (`vidstab` or `deshake`).
+
+- **What it reads:** `bun run agent stabilize --name NAME --file PATH` reads a video under `AGENT_FILES_ROOT`; `--project-id ID --media NAME` reads a project's stored media (by name or ID). `--start` and `--end` (source seconds) pick a range; the default is the whole file, at most 60 minutes per run. `--strength light|medium|strong` (default `medium`) says how much of the camera's movement is smoothed away. A picture is refused. The server can be closed.
+- **The edges:** moving a frame shows its edges. By default the picture is zoomed in just enough to hide them all through the range; `--keep-edges` keeps the whole picture, and the edges that move in are filled from the frame before (vid.stab) or mirrored (deshake).
+- **What it writes:** `AGENT_FILES_ROOT/stabilized/NAME.mp4` (H.264, with the range's sound as AAC). The JSON has `stabilized`, `source`, `start`, `end`, `duration`, `strength`, `crop`, `method`, `sound` and `asset`, which goes into a draft `add` element as it is. MCP offers it as `stabilize_clip`.
+- **Lining up:** second 0 is `start` of the source. A clip that plays the source from `trimStart` T plays the steadied file from T minus `start`.
+- **In the editor:** right-clicking a video clip offers **Picture > Stabilize** with Light, Medium and Strong, and **Zoom in to hide the edges** (kept for next time). The server steadies the range of stored media the clip plays, with up to a second on each side, into `stabilized/clip-<hash>-<strength>[-edges].mp4`. The file comes into Media and the clip plays it in place of its source, with the same place, length, speed, transform, keyframes and effects, so the preview and the export show the same steadied picture. One Undo brings the original back.
+- **Safety:** an existing name is kept unless you pass `--replace`. A failed, cancelled or timed-out run (default 3600 s, `--timeout SECONDS`) leaves the earlier file unchanged.
+
 ## Camera shake
 
 Visual elements (video, image, text, sticker, graphic and compound clips) take a shake that is added on top of their own transform. Position, zoom and rotation keyframes stay as they are.

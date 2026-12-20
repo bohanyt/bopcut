@@ -2,6 +2,7 @@ import { parseArgs as parse } from "node:util";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { DenoiseChoice } from "../src/agent/denoise";
+import type { StabilizeStrength } from "../src/agent/stabilize";
 import type { DraftThresholds } from "../src/agent/draft-check";
 import type { PictureOptions } from "../src/agent/draft-check-pictures";
 import { parseExportRequest } from "../src/agent/export";
@@ -15,7 +16,7 @@ import { isHttpUrl, parseTime } from "../src/retrieval/time";
 import { joinNegativeValues } from "./cli-args";
 import { loadEnvLocal } from "./retrieval-cli";
 
-const commands = ["status", "selection", "notes", "export", "frames", "transcript", "transcript-view", "words", "narration-plan", "view", "review", "draft-check", "scorecard", "voice", "separate", "denoise", "cutout", "upscale", "remove-area", "reverse", "image-to-3d", "auto-rig", "convert-video", "join-recording", "candidates", "find-media", "silence-plan", "beats", "clean-takes", "read-timeline", "apply-ops", "read-changes", "mixes", "angles", "versions", "assemble", "import", "packs", "templates"] as const;
+const commands = ["status", "selection", "notes", "export", "frames", "transcript", "transcript-view", "words", "narration-plan", "view", "review", "draft-check", "scorecard", "voice", "separate", "denoise", "cutout", "upscale", "remove-area", "reverse", "stabilize", "image-to-3d", "auto-rig", "convert-video", "join-recording", "candidates", "find-media", "silence-plan", "beats", "clean-takes", "read-timeline", "apply-ops", "read-changes", "mixes", "angles", "versions", "assemble", "import", "packs", "templates"] as const;
 type Command = typeof commands[number];
 const usage = `Use: bun run agent <${commands.join("|")}> [--project-id ID] [--timeout SECONDS]`;
 const transcriptUsage = "Use: bun run agent transcript <url> [--lang CODE] [--range START-END] [--timeout S] [--project-id ID]";
@@ -53,13 +54,14 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 		options: {
 			"project-id": { type: "string" }, timeout: { type: "string" },
 			...(transcript && { lang: { type: "string" }, range: { type: "string" } }),
-			...(!transcript && command !== "draft-check" && command !== "scorecard" && command !== "voice" && command !== "separate" && command !== "denoise" && command !== "cutout" && command !== "upscale" && command !== "remove-area" && command !== "reverse" && command !== "image-to-3d" && command !== "auto-rig" && command !== "convert-video" && command !== "join-recording" && command !== "candidates" && command !== "find-media" && { url: { type: "string" } }),
+			...(!transcript && command !== "draft-check" && command !== "scorecard" && command !== "voice" && command !== "separate" && command !== "denoise" && command !== "cutout" && command !== "upscale" && command !== "remove-area" && command !== "reverse" && command !== "stabilize" && command !== "image-to-3d" && command !== "auto-rig" && command !== "convert-video" && command !== "join-recording" && command !== "candidates" && command !== "find-media" && { url: { type: "string" } }),
 			...(command === "voice" && { name: { type: "string" }, text: { type: "string" }, "text-file": { type: "string" }, replace: { type: "boolean" } }),
-			...((command === "separate" || command === "denoise" || command === "cutout" || command === "upscale" || command === "remove-area" || command === "reverse") && { name: { type: "string" }, file: { type: "string" }, media: { type: "string" }, start: { type: "string" }, end: { type: "string" }, replace: { type: "boolean" } }),
+			...((command === "separate" || command === "denoise" || command === "cutout" || command === "upscale" || command === "remove-area" || command === "reverse" || command === "stabilize") && { name: { type: "string" }, file: { type: "string" }, media: { type: "string" }, start: { type: "string" }, end: { type: "string" }, replace: { type: "boolean" } }),
 			...(command === "denoise" && { strength: { type: "string" }, "noise-start": { type: "string" }, "noise-end": { type: "string" } }),
 			...(command === "upscale" && { scale: { type: "string" } }),
 			...(command === "remove-area" && { area: { type: "string" }, fill: { type: "string" }, preview: { type: "boolean" } }),
 			...(command === "reverse" && { mute: { type: "boolean" } }),
+			...(command === "stabilize" && { strength: { type: "string" }, "keep-edges": { type: "boolean" } }),
 			...(command === "image-to-3d" && { name: { type: "string" }, file: { type: "string" }, media: { type: "string" }, at: { type: "string" }, replace: { type: "boolean" } }),
 			...(command === "auto-rig" && { name: { type: "string" }, file: { type: "string" }, media: { type: "string" }, replace: { type: "boolean" } }),
 			...(command === "convert-video" && { file: { type: "string" }, replace: { type: "boolean" } }),
@@ -104,7 +106,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 		},
 	});
 	// A conversion stops itself after BOPENCUT_CONVERT_MAX_MINUTES of encoding, counted once it has its turn.
-	const seconds = Number(values.timeout ?? (command === "convert-video" || command === "join-recording" ? 86400 : command === "upscale" || command === "remove-area" || command === "reverse" ? 3600 : command === "import" || command === "words" || command === "separate" || command === "denoise" || command === "cutout" || command === "image-to-3d" || command === "auto-rig" ? 1800 : render || command === "voice" ? 600 : command === "review" ? 180 : command === "silence-plan" || command === "beats" ? 120 : command === "draft-check" && (values.pictures === true || values["close-gaps"] === true) ? 55 :
+	const seconds = Number(values.timeout ?? (command === "convert-video" || command === "join-recording" ? 86400 : command === "upscale" || command === "remove-area" || command === "reverse" || command === "stabilize" ? 3600 : command === "import" || command === "words" || command === "separate" || command === "denoise" || command === "cutout" || command === "image-to-3d" || command === "auto-rig" ? 1800 : render || command === "voice" ? 600 : command === "review" ? 180 : command === "silence-plan" || command === "beats" ? 120 : command === "draft-check" && (values.pictures === true || values["close-gaps"] === true) ? 55 :
 		command === "scorecard" && values.pictures === true ? 300 : 30));
 	if (!Number.isFinite(seconds) || seconds < 0.001 || seconds > 86400) throw new Error("Set --timeout to a positive number of seconds, up to 86400.");
 	if (render && !values.file && seconds < minRenderSeconds) throw new Error(`Set --timeout to at least ${minRenderSeconds} seconds for a render.`);
@@ -147,7 +149,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 		}
 		return { command: "auto-rig" as const, input: { name: values.name, file, projectId, media, replace: values.replace === true }, timeoutMs };
 	}
-	if (command === "separate" || command === "denoise" || command === "cutout" || command === "upscale" || command === "remove-area" || command === "reverse") {
+	if (command === "separate" || command === "denoise" || command === "cutout" || command === "upscale" || command === "remove-area" || command === "reverse" || command === "stabilize") {
 		const file = typeof values.file === "string" ? values.file : undefined;
 		const media = typeof values.media === "string" ? values.media : undefined;
 		const time = (key: "start" | "end" | "noise-start" | "noise-end") => typeof values[key] === "string" ? Number(values[key]) : undefined;
@@ -157,7 +159,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			(start !== undefined && !(start >= 0)) || (end !== undefined && !(end > (start ?? 0))) ||
 			(command === "remove-area" && !(area.length === 4 && area.every(Number.isFinite)))) {
 			throw new Error(`Use ${command} --name NAME (--file PATH | --project-id ID --media NAME)${command === "remove-area" ? " --area X,Y,WIDTH,HEIGHT" : ""} [--start SECONDS] [--end SECONDS]` +
-				`${command === "denoise" ? " [--strength light|medium|strong|ai] [--noise-start SECONDS --noise-end SECONDS]" : command === "upscale" ? " [--scale 2|4]" : command === "remove-area" ? " [--fill delogo|background|blur|pixelate] [--preview]" : command === "reverse" ? " [--mute]" : ""} [--replace] [--timeout SECONDS].`);
+				`${command === "denoise" ? " [--strength light|medium|strong|ai] [--noise-start SECONDS --noise-end SECONDS]" : command === "upscale" ? " [--scale 2|4]" : command === "remove-area" ? " [--fill delogo|background|blur|pixelate] [--preview]" : command === "reverse" ? " [--mute]" : command === "stabilize" ? " [--strength light|medium|strong] [--keep-edges]" : ""} [--replace] [--timeout SECONDS].`);
 		}
 		const input = { name: values.name, file, projectId, media, start, end, replace: values.replace === true };
 		if (command === "denoise") {
@@ -172,6 +174,10 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 		if (command === "remove-area") {
 			const [x, y, width, height] = area;
 			return { command: "remove-area" as const, input: { ...input, area: { x, y, width, height }, fill: typeof values.fill === "string" ? values.fill : undefined, ...(values.preview === true && { preview: true }) }, timeoutMs };
+		}
+		// The strength is checked by the command itself.
+		if (command === "stabilize") {
+			return { command: "stabilize" as const, input: { ...input, strength: typeof values.strength === "string" ? values.strength as StabilizeStrength : undefined, ...(values["keep-edges"] === true && { crop: false }) }, timeoutMs };
 		}
 		if (command === "reverse") return { command: "reverse" as const, input: { ...input, ...(values.mute === true && { sound: false }) }, timeoutMs };
 		return command === "separate" ? { command: "separate" as const, input, timeoutMs } : { command: "cutout" as const, input, timeoutMs };
@@ -425,7 +431,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			// --png: a picture to keep, at full size; --transparent: a PNG without the canvas background.
 			format: values.png || values.transparent ? "png" : undefined, transparent: values.transparent, allowMissing });
 	}
-	return { command: command as Exclude<Command, "transcript" | "review" | "draft-check" | "scorecard" | "voice" | "separate" | "denoise" | "cutout" | "upscale" | "remove-area" | "reverse" | "image-to-3d" | "auto-rig" | "convert-video" | "join-recording" | "candidates" | "find-media">, projectId, timeoutMs, origin: url.origin,
+	return { command: command as Exclude<Command, "transcript" | "review" | "draft-check" | "scorecard" | "voice" | "separate" | "denoise" | "cutout" | "upscale" | "remove-area" | "reverse" | "stabilize" | "image-to-3d" | "auto-rig" | "convert-video" | "join-recording" | "candidates" | "find-media">, projectId, timeoutMs, origin: url.origin,
 		...(media !== undefined && { media }), ...(request && { request }), ...(narration && { narration }), ...(silence && { silence }), ...(part && { silence: part }), ...(cleanTakes && { silence: cleanTakes }), ...(timelineQuery && { silence: timelineQuery }), ...(command === "templates" && typeof values.group === "string" && { silence: { group: values.group } }), ...(command === "beats" && typeof values["scene-id"] === "string" && { silence: { sceneId: values["scene-id"] } }), ...(post && { post }) }; // silence: query parameters
 }
 
@@ -541,7 +547,7 @@ export async function main(args: string[], minRenderSeconds = minRenderTimeout) 
 			process.removeListener("SIGTERM", stop);
 		}
 	}
-	if (options.command === "separate" || options.command === "denoise" || options.command === "cutout" || options.command === "upscale" || options.command === "remove-area" || options.command === "reverse" || options.command === "image-to-3d" || options.command === "auto-rig") {
+	if (options.command === "separate" || options.command === "denoise" || options.command === "cutout" || options.command === "upscale" || options.command === "remove-area" || options.command === "reverse" || options.command === "stabilize" || options.command === "image-to-3d" || options.command === "auto-rig") {
 		const webDir = path.resolve(import.meta.dir, "..");
 		loadEnvLocal(path.join(webDir, ".env.local"));
 		const workspace = path.resolve(process.env.AGENT_WORKSPACE ?? path.join(webDir, "..", "..", "workspace"));
@@ -558,6 +564,7 @@ export async function main(args: string[], minRenderSeconds = minRenderTimeout) 
 			if (options.command === "upscale") return await (await import("../src/agent/upscale")).upscaleCommand(options.input, filesRoot, signal);
 			if (options.command === "remove-area") return await (await import("../src/agent/remove-area")).removeAreaCommand(options.input, filesRoot, signal);
 			if (options.command === "reverse") return await (await import("../src/agent/reverse")).reverseCommand(options.input, filesRoot, signal);
+			if (options.command === "stabilize") return await (await import("../src/agent/stabilize")).stabilizeCommand(options.input, filesRoot, signal);
 			if (options.command === "image-to-3d") return await (await import("../src/agent/image-to-3d")).imageTo3dCommand(options.input, filesRoot, signal);
 			if (options.command === "auto-rig") return await (await import("../src/agent/auto-rig")).autoRigCommand(options.input, filesRoot, signal);
 			return options.command === "separate"
@@ -565,7 +572,7 @@ export async function main(args: string[], minRenderSeconds = minRenderTimeout) 
 				: await (await import("../src/agent/cutout")).cutoutCommand(options.input, filesRoot, signal);
 		} catch (error) {
 			const doing = options.command === "separate" ? "separating the voice" : options.command === "denoise" ? "reducing the noise"
-				: options.command === "upscale" ? "upscaling" : options.command === "remove-area" ? "removing the area" : options.command === "reverse" ? "reversing the clip" : options.command === "image-to-3d" ? "making the 3D model" : options.command === "auto-rig" ? "adding the skeleton" : "cutting out the subject";
+				: options.command === "upscale" ? "upscaling" : options.command === "remove-area" ? "removing the area" : options.command === "reverse" ? "reversing the clip" : options.command === "stabilize" ? "steadying the clip" : options.command === "image-to-3d" ? "making the 3D model" : options.command === "auto-rig" ? "adding the skeleton" : "cutting out the subject";
 			if (deadline.aborted) throw new Error(`Timed out while ${doing}. Increase --timeout and retry; earlier files are unchanged.`);
 			if (interrupt.signal.aborted) throw new Error(`Interrupted while ${doing}; earlier files are unchanged.`);
 			throw error;

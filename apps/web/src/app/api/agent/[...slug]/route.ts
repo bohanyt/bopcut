@@ -131,7 +131,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
 	// The project's glossary (names and spellings for speech-to-text): glossary/<projectId>.txt.
 	if (slug[0] === "glossary" && slug.length === 1) return handleGlossaryGet(req, WORKSPACE);
 	// Whether Separate voice, Cut out subject, Upscale, Make 3D model and Add a skeleton can run (their commands are set).
-	if ((slug[0] === "separate" || slug[0] === "cutout" || slug[0] === "upscale" || slug[0] === "model3d" || slug[0] === "rig" || slug[0] === "denoise" || slug[0] === "remove-area" || slug[0] === "reverse") && slug.length === 1) return handleToolGet(slug[0]);
+	if ((slug[0] === "separate" || slug[0] === "cutout" || slug[0] === "upscale" || slug[0] === "model3d" || slug[0] === "rig" || slug[0] === "denoise" || slug[0] === "remove-area" || slug[0] === "reverse" || slug[0] === "stabilize") && slug.length === 1) return handleToolGet(slug[0]);
 	// Open in Blender: whether this computer has it, and a model saved there (agent/blender-server.ts).
 	if (slug[0] === "blender" && slug.length <= 2) return handleBlender(req, slug[1]);
 	// Whether Read aloud can run (BOPENCUT_TTS is set).
@@ -212,7 +212,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 	if (slug[0] === "words" && slug[1] === "timeline" && slug.length === 2) return handleTimelineWords(req, { workspace: WORKSPACE });
 	if (slug[0] === "glossary" && slug.length === 1) return handleGlossaryPost(req, WORKSPACE);
 	// Separate voice, cut out the subject, upscale a clip, make a 3D model of a picture or give a model a skeleton through the tool (agent/tool-route.ts).
-	if ((slug[0] === "separate" || slug[0] === "cutout" || slug[0] === "upscale" || slug[0] === "model3d" || slug[0] === "rig" || slug[0] === "denoise" || slug[0] === "remove-area" || slug[0] === "reverse") && slug.length === 1) return handleToolPost(req, slug[0], { filesRoot: FILES_ROOT });
+	if ((slug[0] === "separate" || slug[0] === "cutout" || slug[0] === "upscale" || slug[0] === "model3d" || slug[0] === "rig" || slug[0] === "denoise" || slug[0] === "remove-area" || slug[0] === "reverse" || slug[0] === "stabilize") && slug.length === 1) return handleToolPost(req, slug[0], { filesRoot: FILES_ROOT });
 	// Line up by sound: which recordings match, and where each one starts.
 	if (slug[0] === "line-up" && slug.length === 1) return handleLineUp(req);
 	// Open in Blender: a 3D clip's model, its saves from Blender, and the tab's answer.

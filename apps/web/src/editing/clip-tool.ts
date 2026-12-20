@@ -19,7 +19,7 @@ import { type MediaTime, mediaTimeFromSeconds, mediaTimeToSeconds } from "@/wasm
 
 export type ClipTool = "separate" | "cutout" | "upscale" | "model3d" | "rig";
 /** The server routes a clip tool runs on: the optional tools, and what FFmpeg does by itself. */
-export type ClipToolRoute = ClipTool | "denoise" | "remove-area" | "reverse";
+export type ClipToolRoute = ClipTool | "denoise" | "remove-area" | "reverse" | "stabilize";
 
 /** Whether the server has each tool's command: null until asked (once per page). */
 export const useClipTools = create<Record<ClipTool, boolean | null>>(() => ({ separate: null, cutout: null, upscale: null, model3d: null, rig: null }));
@@ -105,7 +105,7 @@ export async function runClipTool<Answer extends { duration?: number }>({ editor
 	/** The clip's scene, when the person may open another one meanwhile and `command` still changes this one. */
 	sceneId?: string;
 	/** More for the server, beside the clip's range (Reduce noise's strength, Upscale's scale). */
-	options?: Record<string, string | number>;
+	options?: Record<string, string | number | boolean>;
 	/** Seconds of the source to send on each side of the clip's range, so the clip can still be trimmed a little longer. */
 	handles?: number;
 	accepts: (element: TimelineElement) => element is SeparableClip | ImageElement;

@@ -66,6 +66,7 @@ import { DenoiseMenu } from "@/editing/components/denoise-section";
 import { NormalizeLoudnessMenu } from "@/editing/components/normalize-loudness-section";
 import { useTightenPausesRequest } from "@/editing/components/tighten-pauses-dialog";
 import { useRemoveAreaRequest } from "@/editing/components/remove-area-dialog";
+import { StabilizeMenu } from "@/editing/components/stabilize-menu";
 import { UpscaleMenu } from "@/editing/components/upscale-menu";
 import { CleanVoiceMenuItem, DuckMusicMenuItem } from "@/editing/components/voice-tools-section";
 import { cutOutClipSubject } from "@/editing/cut-out-subject";
@@ -127,7 +128,7 @@ const GROUP_ROWS: Record<ClipMenuGroup, { icon: typeof Edit03Icon; label: "clipM
  */
 const LOCKED_OFF = [
 	"split", "cut", "delete", "group", "ungroup", "compound", "line-up", "create-multicam", "mute", "visibility", "angle",
-	"split-shots", "slow-down", "reverse", "fine-trim", "put-in-3d-scene", "break-apart", "make-normal", "split-layout", "follow-face", "remove-area",
+	"split-shots", "slow-down", "reverse", "fine-trim", "put-in-3d-scene", "break-apart", "make-normal", "split-layout", "follow-face", "remove-area", "stabilize",
 	"pauses", "clean-voice", "duck-music", "source-audio", "normalize", "denoise", "new-voice",
 	"cutout", "upscale", "make-model", "rig", "separate", "read-aloud", "relink", "replace", "save-template",
 ];
@@ -294,6 +295,7 @@ export function ClipMenu({ element, track, hasLanes, isExpanded, offline, onFocu
 		denoise: !many && canSeparate && <DenoiseMenu key="denoise" clip={thisClip} disabled={off.has("denoise")} />,
 
 		cutout: !many && (isVideo || isPicture) && !!tools.cutout && item("cutout", UserSquareIcon, t("cutout.menu"), () => void cutOutClipSubject({ editor, clip: thisClip })),
+		stabilize: !many && isVideo && !isPart && !offline && <StabilizeMenu key="stabilize" clip={thisClip} disabled={off.has("stabilize")} />,
 		upscale: !many && (isVideo || isPicture) && !!tools.upscale && <UpscaleMenu key="upscale" clip={thisClip} disabled={off.has("upscale")} />,
 		"make-model": !many && isPicture && !!tools.model3d && item("make-model", CubeIcon, t("model3dTool.menu"), () => void makeModelFromPicture({ editor, clip: thisClip })),
 		rig: !many && isModel && !!tools.rig && item("rig", Bone01Icon, t("rigTool.menu"), () => void addSkeletonToModel({ editor, clip: thisClip })),
