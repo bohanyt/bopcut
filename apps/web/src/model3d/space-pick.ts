@@ -2,6 +2,7 @@
 import * as THREE from "three";
 import type { ParamValues } from "@/params";
 import { unitsPerPixel } from "@/space3d/units";
+import { isShown } from "./pose";
 import { modelCopy, poseModel, type PreparedModel } from "./render";
 import { type SpaceModelObject, type SpaceScene, standModel } from "./space";
 import { model3dState } from "./state";
@@ -57,7 +58,6 @@ export function modelDistance({ model, canvas, ray, seconds, ...where }: {
 		part.computeBoundingSphere();
 		part.computeBoundingBox();
 	});
-	const isShown = (object: THREE.Object3D | null): boolean => !object || (object.visible && isShown(object.parent));
 	const hit = raycaster.intersectObject(holder, true).find(({ object }) => isShown(object));
 	holder.remove(posed);
 	return hit ? hit.distance / unit : null;

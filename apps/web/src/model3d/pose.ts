@@ -15,12 +15,16 @@ function posed(model: PreparedModel, state: Model3dState, time: number): THREE.O
 	return object;
 }
 
-/** The part (named node) nearest the camera under a point of the picture, or null. */
+/** Whether an object is drawn: neither it nor what it is in is hidden. */
+export const isShown = (object: THREE.Object3D | null): boolean => !object || (object.visible && isShown(object.parent));
+
+/** The part (named node) nearest the camera under a point of the picture, or null. A hidden part is not there. */
 export function pickPart({ model, state, time, ndc, aspect }: { model: PreparedModel; state: Model3dState; time: number; ndc: Ndc; aspect: number }): string | null {
 	const object = posed(model, state, time);
 	const raycaster = new THREE.Raycaster();
 	raycaster.setFromCamera(new THREE.Vector2(ndc.x, ndc.y), modelCamera(state, aspect));
 	for (const hit of raycaster.intersectObject(object, true)) {
+		if (!isShown(hit.object)) continue;
 		// A rigged mesh: the bone that moves the hit spot most.
 		const bone = hit.object instanceof THREE.SkinnedMesh && hit.face ? strongestBone(hit.object, hit.face.a) : null;
 		if (bone?.name && model.parts.get(bone.name)?.node === bone) return bone.name;

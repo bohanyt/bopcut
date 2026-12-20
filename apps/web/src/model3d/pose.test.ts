@@ -37,6 +37,15 @@ describe("posing parts", () => {
 		expect(shoulder.y).toBeGreaterThan(0);
 	});
 
+	test("a hidden part is not picked: a press there finds what is drawn behind it", () => {
+		const model = robot();
+		const pick = (x: number, y: number, params: ParamValues) => pickPart({ model, state: model3dState(params), time: 0, ndc: { x, y }, aspect: 1 });
+		const shoulder = partPivot({ model, state: model3dState({}), time: 0, part: "ArmL", aspect: 1 })!;
+		expect(pick(shoulder.x + 0.08, shoulder.y, { "part.ArmL.visible": false })).toBeNull();
+		expect(pick(-0.1, -0.3, { "part.ArmL.visible": false })).toBe("Body");
+		expect(pick(shoulder.x + 0.08, shoulder.y, { "part.Body.visible": false })).toBeNull();
+	});
+
 	test("a turn on screen becomes the part's own rotation channels, also when the whole model is turned", () => {
 		for (const params of [{}, { rotationY: 70, rotationX: 20 }, { "part.ArmL.rotationX": 30 }] as ParamValues[]) {
 			const model = robot();

@@ -37,10 +37,11 @@ These do not take keyframes. In the editor they are in the 3D tab's Animation se
 - **Channels:**
   - `positionX/Y/Z`: an offset in the node's parent space, in the file's units;
   - `rotationX/Y/Z`: degrees, about the node's own axes and its origin, so put each part's origin at its pivot, such as a shoulder or a hinge;
-  - `scale`: default 1.
+  - `scale`: default 1;
+  - `visible`: `true` or `false`, default `true`. A hidden part is not drawn and casts no shadow, and neither does anything below it. Its keyframes hold until the next one. Use it for parts of which one shows at a time, such as mouth shapes, eyelids, or an open and a closed hand. A bone of a rigged model has no shape of its own: hide the mesh.
 - **Order:** they apply on top of the file's own animation and pose. A clip that stops setting a part puts it back as stored.
 - **Node names** are the file's, as three.js reads them: spaces become `_`; `.`, `:`, `/`, `[` and `]` are dropped; a repeated name gets `_1`, `_2`.
-- **In the editor:** the 3D tab has a Parts section. Pick a part (parts that move are marked •), then use Move, Rotation and Scale.
+- **In the editor:** the 3D tab has a Parts section. Pick a part (parts that move are marked •, hidden ones say so), then use Show, Move, Rotation and Scale.
 - **Posing in the preview:** the Parts section's **Pose in the preview** turns on pose mode for that clip.
   - Clicking the model picks the part under the pointer. On a rigged mesh it picks the bone that moves that spot most.
   - Dragging turns the part about its pivot, as the camera sees it: like a clock hand in the screen's plane, or with Shift like a trackball (a drag across the clip's height is half a turn).
@@ -49,7 +50,9 @@ These do not take keyframes. In the editor they are in the 3D tab's Animation se
 ```json
 {"op":"add","track":{"name":"Chef","type":"video"},"element":{"agent_id":"chef","name":"Chef","asset":{"path":"models/chef.glb","type":"model","name":"Chef"},"start":3,"duration":4,
   "model3d":{"params":{"modelPlacement":"file"}},
-  "keyframes":[{"path":"part.ArmL.rotationZ","time":0,"value":0,"easing":"out-back"},{"path":"part.ArmL.rotationZ","time":0.4,"value":35},
+  "keyframes":[{"path":"part.mouth_open.visible","time":0,"value":false},{"path":"part.mouth_open.visible","time":0.5,"value":true},
+               {"path":"part.mouth_shut.visible","time":0,"value":true},{"path":"part.mouth_shut.visible","time":0.5,"value":false},
+               {"path":"part.ArmL.rotationZ","time":0,"value":0,"easing":"out-back"},{"path":"part.ArmL.rotationZ","time":0.4,"value":35},
                {"path":"part.Head.rotationY","time":0,"value":-15,"easing":"ease-in-out"},{"path":"part.Head.rotationY","time":1,"value":15}]}}
 ```
 
