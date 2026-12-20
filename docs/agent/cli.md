@@ -13,6 +13,7 @@ bun run agent notes
 bun run agent export --name "Final" --format mp4
 bun run agent export --name "Review" --preview
 bun run agent frames --times 0,1,2 --width 960
+bun run agent words --project-id ID --media stream.mp4
 bun run agent transcript-view --project-id ID --timeline
 bun run agent transcript-view --project-id ID --media stream.mp4 --find "what a goal"
 bun run agent transcript-view --project-id ID --media stream.mp4 --from 5290 --to 5340
@@ -71,6 +72,8 @@ Times are seconds in the original video. A range returns overlapping cues with t
 
 **Recordings with several audio tracks.** OBS and other recorders can keep the mix, the microphone, the game, and a call on separate audio tracks of one file. Every tool hears one track: the first, unless another one is chosen for the file (`audioTrack` in its stored media data, counted from 0). **Get words**, `silence-plan`, `clean-takes`, and `beats` read only that track, never a mix of tracks and never FFmpeg's own choice. A file without that track fails with an FFmpeg error instead of falling back to another track. In the editor, the person picks the track by right-clicking the file in Assets and choosing **Audio track** (shown only for a file with two or more). Preview, export, and waveforms then use that track, and `audioTracks` in the stored media data holds the count. Choosing another track removes the file's stored words, because they were heard on the other track. Get words again before planning cuts from them. An agent chooses the track with the draft op `{op:"audio-track", mediaId, track}`, counted from 0. The editor checks that the file has that track. The op's result has `tracks`, the file's count. A track the file lacks fails the draft and the error says how many tracks the file has. The track is stored before the timeline changes, like a `words` op. If the draft does not apply, the earlier track and the removed words are put back; a track that cannot be put back is listed in `cleanup.failed` as `track:<mediaId>`. Later ops of the same draft no longer have the file's words, so `cut:"words"` on it fails. After the draft applies, `POST /api/agent/words` hears the new track; store its words with a `words` op.
 
+**Get a recording's words with `words`.** Start the local server and pass the project ID and `--media NAME` (or a media ID). The editor can stay closed; an open tab shows the words without a reload. The server sends the recording's sound to the speech-to-text service set up in the home page's Accounts tab (or `GROQ_API_KEY`), as **Get words** in the media bin does: the project's glossary applies, words made up on silence are left out, word edges are moved to the pauses, and a recording over 55 minutes is heard in parts. The words are stored with the media. The answer is small: `{media, mediaId, words, parts?, dropped?, fixed?, model}`, `words` being how many. A recording that has words keeps them (`already: true`); `--again` hears it again, for example after the glossary changed. `--language id` names the language spoken.
+
 **Read saved words with `transcript-view`.** Start the local server and pass the project ID. The editor can stay closed. The default `--timeline` reads the saved root timeline, including audible clips inside compounds. Use `--media NAME` for the entire source, where NAME is an exact media name or ID. The command writes plain text to stdout. Clip entries show their timeline and source edges. Repeated media use an `@` reference, and sources with identical names show their IDs. Each phrase row shows timeline seconds, source seconds, the gap since the preceding known words, and its clip number. Pauses of at least 0.5 seconds split phrases. Long runs split at word boundaries after at most 25 words or about 12 seconds. The timeline follows trims, speed, and mute settings. A gap means no known words in that interval. Stored words are required, and sources without words are marked. Output stays under 20 KB; when it reaches the cap, its last line names the `from` to read on with. Older supported projects are migrated in memory.
 
 **Read a part, or search, with `--from`, `--to` and `--find`.** An hour of talk does not fit in one answer, so do not read a long recording from its start:
@@ -90,7 +93,7 @@ Snap a cut, a transition or a motion hit to the nearest timeline beat, and start
 
 **One clean line per script line with `clean-takes`.** For narration read in takes (lines said again when they went wrong, restarts inside a sentence). Start the local server and pass the project ID. The editor can stay closed. It needs:
 - the project's script (`scripts/<projectId>.md` or `.txt`, or `set_script`);
-- words on the takes: the voice-over recorder gets them by itself, and imported recordings get them with **Get words** in the media bin.
+- words on the takes: the voice-over recorder gets them by itself, and imported recordings get them with `words` (over MCP, `get_words`) or **Get words** in the media bin.
 
 How it works:
 - **Which audio:** it reads the audio clips on the saved root timeline as they are cut now. A part the person removed never comes back. `--media NAME,...` limits it to some recordings.

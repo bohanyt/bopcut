@@ -23,6 +23,7 @@ const TOOL_LABELS: Record<string, MessageKey> = {
 	read_timeline: "aiTool.timeline",
 	read_changes: "aiTool.timeline",
 	read_transcript: "aiTool.transcript",
+	get_words: "aiTool.words",
 	get_notes: "aiTool.notes",
 	get_script: "aiTool.scriptRead",
 	set_script: "aiTool.script",

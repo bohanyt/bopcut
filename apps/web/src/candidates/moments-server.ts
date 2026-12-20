@@ -1,6 +1,6 @@
 // A recording's moments on disk, in the candidates file of its project (#1725).
 import { createHash } from "node:crypto";
-import { readReviewableProject } from "@/agent/transcript-view-server";
+import { mediaNamed, readReviewableProject } from "@/agent/transcript-view-server";
 import { tellProjectTabs } from "@/agent/wake-server";
 import { type CandidateDecision, MAX_DECISIONS } from "./candidates";
 import { changeCandidates, readCandidates } from "./candidates-server";
@@ -12,11 +12,7 @@ const idOf = (mediaId: string, by: Moment["by"]) => ({ start, end }: { start: nu
 /** A recording of the project by its media ID or its name, as `read_transcript` finds it. */
 async function recording(projectId: string, name: string, signal: AbortSignal): Promise<{ id: string; name: string; duration: number }> {
 	const { media } = await readReviewableProject(projectId, signal, { timeline: false, includeStaged: false });
-	const exact = media.find(({ id }) => id === name);
-	const matches = exact ? [exact] : media.filter((asset) => asset.name === name);
-	if (matches.length !== 1) throw new Error(matches.length
-		? `More than one media file has this name. Use a media ID: ${matches.map(({ id }) => id).join(", ")}.` : "No project media matches this name or media ID.");
-	const [{ id, name: found, type, duration }] = matches;
+	const { id, name: found, type, duration } = mediaNamed(media, name);
 	if (type !== undefined && type !== "video" && type !== "audio") throw new Error("Moments are passages of a video or a sound.");
 	return { id, name: found, duration: duration ?? Infinity };
 }

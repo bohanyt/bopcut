@@ -18,6 +18,7 @@ import { MissingProject } from "@/project/components/missing-project";
 import { ProjectNotFoundError } from "@/project/not-found";
 import { watchHiddenExport } from "@/agent/preview-use";
 import { onTabStreamMessage, readProjectStreamEvent } from "@/agent/tab-stream";
+import { showStoredWords } from "@/recording/take-words";
 import { startBlenderSaves } from "@/editing/open-in-blender";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -67,7 +68,12 @@ export function EditorProvider({ projectId, children }: EditorProviderProps) {
 	useEffect(
 		() =>
 			onTabStreamMessage((id, event, data) => {
-				if (id !== projectId || event !== "project") return;
+				if (id !== projectId) return;
+				if (event === "words") {
+					void showStoredWords(EditorCore.getInstance(), projectId, data).catch((error) => console.error("Words an agent got could not be read:", error));
+					return;
+				}
+				if (event !== "project") return;
 				const change = readProjectStreamEvent(data);
 				const { project } = EditorCore.getInstance();
 				if (!change) return;

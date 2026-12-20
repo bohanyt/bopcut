@@ -19,10 +19,12 @@ import { AUTO_RIG_MISSING, autoRigCommand } from "./auto-rig";
 import { FILL_NAMES, isRemoveFill } from "@/editing/remove-area-fill";
 import { removeAreaCommand } from "./remove-area";
 import { convertVideoCommand } from "./convert-video";
+import { getStoredWords } from "@/transcription/stored-words-server";
+import type { WordsOptions } from "@/transcription/hosted-words-server";
 import { type JoinedRecording, joinRecordingCommand, PLANNED } from "./join-recording";
 
 /**
- * Exports, frames, voices, voice separations, subject cutouts, upscales, removed areas, 3D models, skeletons, video conversions and bundle imports of the MCP server run as jobs of this server. A tool starts one and answers
+ * Exports, frames, words, voices, voice separations, subject cutouts, upscales, removed areas, 3D models, skeletons, video conversions and bundle imports of the MCP server run as jobs of this server. A tool starts one and answers
  * after a short wait, with the result or the job's ID, and get_job reads it later, so no call blocks for
  * minutes. Renders use the render route as the CLI does: an open editor tab renders, or a hidden browser
  * this server starts.
@@ -46,12 +48,14 @@ export type JobContext = {
 	imageTo3d: string | undefined;
 	/** The rigging command (BOPENCUT_AUTO_RIG). */
 	autoRig: string | undefined;
+	/** How words are heard: the server's speech-to-text service, unless a test stands in for it. */
+	words?: Omit<WordsOptions, "workspace">;
 	signal: AbortSignal;
 	launch: typeof launchBrowser;
 	/** How long export_video, get_frames and make_voice wait before they answer with the job's ID. */
 	jobWaitMs: number;
 };
-type Kind = "export" | "frames" | "voice" | "separate" | "denoise" | "cutout" | "upscale" | "remove" | "model" | "rig" | "convert" | "join" | "import";
+type Kind = "export" | "frames" | "words" | "voice" | "separate" | "denoise" | "cutout" | "upscale" | "remove" | "model" | "rig" | "convert" | "join" | "import";
 type Job = {
 	id: string; kind: Kind; projectId: string | null; startedAt: number; finishedAt?: number; stage: string;
 	status: "running" | "done" | "failed" | "cancelled"; result?: Record<string, unknown>; error?: string;
@@ -155,6 +159,13 @@ async function describe(job: Job, { workspace, filesRoot }: JobContext): Promise
 	}
 	if (job.kind === "import") {
 		value.message = `The bundle is the project ${String(result.projectId)} (${String(result.name)}). Pass this projectId to the other tools.`;
+		return { value };
+	}
+	if (job.kind === "words") {
+		value.message = result.already
+			? `${String(result.media)} already has its words (${String(result.words)}). Pass again: true to have them heard again.`
+			: !result.words ? `Nobody speaks in ${String(result.media)}, as far as the service could hear.`
+			: `${String(result.media)} has its ${String(result.words)} words now. Read or search them with read_transcript and its media.`;
 		return { value };
 	}
 	if (job.kind === "voice") {
@@ -301,6 +312,16 @@ export async function renderFrames(args: Args, projectId: string, context: JobCo
 	const request = parseFrameInput({ times: args.times, elements: args.elements, noteId: args.noteId, sceneId: args.sceneId,
 		width: args.width, angles: args.angles, format: args.format, transparent: args.transparent, allowMissing: args.allowMissing });
 	const job = await startRender("frames", projectId, request, context);
+	await waitFor(job, context.jobWaitMs, context.signal);
+	return describe(job, context);
+}
+
+/** Gets the words of a recording and stores them with it (see getStoredWords); its stage names the part being heard. */
+export async function getWords(args: Args, projectId: string, context: JobContext): Promise<JobAnswer> {
+	const controller = new AbortController();
+	const job = track("words", projectId, controller, "hearing the words", (running) => getStoredWords({
+		projectId, media: args.media, language: args.language, again: args.again, signal: controller.signal, onStage: (stage) => { running.stage = stage; },
+	}, { ...context.words, workspace: context.workspace }));
 	await waitFor(job, context.jobWaitMs, context.signal);
 	return describe(job, context);
 }

@@ -9,7 +9,7 @@ import { readArchivedProjectIds } from "@/services/storage/server/archive";
 import { handleCli } from "./cli-api";
 import { launchBrowser } from "./hidden-browser";
 import { type DraftContext, draftResult, MAX_DRAFT_OPS, MAX_DRAFT_WAIT_SECONDS, submitDraft } from "./mcp-drafts";
-import { cancelJob, exportVideo, importBundleJob, type JobAnswer, type JobContext, jobStatus, makeVoice, MAX_JOB_WAIT_SECONDS, renderFrames, separateVoice, reduceNoise, cutOutSubject, upscaleClip, removeArea, imageTo3d, rigModel, convertVideoJob, joinRecordingJob } from "./mcp-jobs";
+import { cancelJob, exportVideo, getWords, importBundleJob, type JobAnswer, type JobContext, jobStatus, makeVoice, MAX_JOB_WAIT_SECONDS, renderFrames, separateVoice, reduceNoise, cutOutSubject, upscaleClip, removeArea, imageTo3d, rigModel, convertVideoJob, joinRecordingJob } from "./mcp-jobs";
 import { openHiddenEditor } from "./hidden-editor";
 import { REMOVE_FILLS } from "@/editing/remove-area-fill";
 import { applyPendingDraftOnServer } from "./server-draft";
@@ -45,7 +45,7 @@ const SUPPORTED_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"];
 const SERVER_INFO = { name: "bopcut", title: "bopcut video editor", version: "0.1.0" };
 const INSTRUCTIONS = "Tools for a local bopcut editor. Start a project's work with get_brief: what the person wants to make, its sources, pipeline, script and preferences, and the next step. " +
 	"Then list projects, read a project's status, notes, " +
-	"selection and timeline transcript, and plan dead-air cuts. Times are seconds on the root timeline. " +
+	"selection and timeline transcript, and plan dead-air cuts. A recording without words gets them with get_words. Times are seconds on the root timeline. " +
 	"Change a project with submit_draft: its ops apply in the open editor (or a hidden one when no tab is open) as one Undo step, which the person can undo. " +
 	"Put the snapshot's syncedAt from get_status in basedOn, so ops on clips the person changed since are refused. " +
 	"Look at the result with get_frames and export it with export_video; both run as jobs that get_job follows. " +
@@ -72,7 +72,7 @@ const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: t
 const changesProject = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true };
 /** Renders write new files into the workspace and leave the project as it is. */
 const writesFiles = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
-const jobId = { type: "string", description: "The jobId that export_video, get_frames, make_voice, separate_voice, reduce_noise, cut_out_subject, upscale_clip, remove_area, image_to_3d, rig_model, convert_video or join_recording returned." };
+const jobId = { type: "string", description: "The jobId that export_video, get_frames, get_words, make_voice, separate_voice, reduce_noise, cut_out_subject, upscale_clip, remove_area, image_to_3d, rig_model, convert_video or join_recording returned." };
 /** Pictures for a client to look at: smaller than a full frame unless asked for. */
 const MCP_FRAME_WIDTH = 960;
 
@@ -206,6 +206,21 @@ export const MCP_TOOLS = [
 			},
 		},
 		annotations: readOnly,
+	},
+	{
+		name: "get_words", title: "Get a recording's words",
+		description: "Hears what is said in a video or sound of the project, with the time of each word, and stores the words with it: read_transcript, plan_silence_cuts, plan_clean_takes and captions need them. " +
+			"The recording's sound is sent to the speech-to-text service the person set up in Accounts; without one, the error says how to set it up. A recording that has words keeps them. " +
+			"Runs as a job like export_video (about a minute per hour of recording); its result says how many words there are, not the words.",
+		inputSchema: {
+			type: "object", additionalProperties: false, required: ["projectId", "media"],
+			properties: {
+				projectId, media: { type: "string", description: "The name or ID of the recording in the project." },
+				language: { type: "string", pattern: "^[a-z]{2,3}$", description: "The language spoken, such as id or en (default: the one chosen in Accounts, else detected)." },
+				again: { type: "boolean", description: "Hear it again although it has words, for example after the glossary or the audio track changed. The new words replace the old." },
+			},
+		},
+		annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
 	},
 	{
 		name: "analyze_music", title: "Beats and sections of music",
@@ -674,7 +689,7 @@ const DRAFT_WAIT_MS = 15_000;
 /** How long a render tool waits before it answers with its job: a short one is done by then. */
 const JOB_WAIT_MS = 20_000;
 type ToolContext = DraftContext & JobContext;
-export type McpOptions = Partial<Pick<ToolContext, "editorOpen" | "openHidden" | "applyOnServer" | "waitMs" | "launch" | "jobWaitMs" | "filesRoot" | "tts" | "separate" | "cutout" | "upscale" | "imageTo3d" | "autoRig">>;
+export type McpOptions = Partial<Pick<ToolContext, "editorOpen" | "openHidden" | "applyOnServer" | "words" | "waitMs" | "launch" | "jobWaitMs" | "filesRoot" | "tts" | "separate" | "cutout" | "upscale" | "imageTo3d" | "autoRig">>;
 
 /**
  * The open tabs are known to the agent routes, so they are asked over HTTP, as the CLI asks them,
@@ -842,6 +857,7 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 			}
 			return cli("transcript-view", query, workspace, signal);
 		}
+		case "get_words": return structured(await getWords(args, requireProject(args), context));
 		case "analyze_music": {
 			const query: Record<string, string> = { projectId: requireProject(args) };
 			if (args.media !== undefined) {
@@ -1026,6 +1042,7 @@ export async function handleMcp(req: Request, workspace: string, options: McpOpt
 		upscale: "upscale" in options ? options.upscale : process.env.BOPENCUT_UPSCALE,
 		imageTo3d: "imageTo3d" in options ? options.imageTo3d : process.env.BOPENCUT_IMAGE_TO_3D,
 		autoRig: "autoRig" in options ? options.autoRig : process.env.BOPENCUT_AUTO_RIG,
+		...(options.words && { words: options.words }),
 	};
 	const answers = [];
 	for (const message of requests) answers.push(await answer(message, context));

@@ -2693,6 +2693,7 @@ export const id = {
 	"aiTool.mediaSearch": "mencari file kamu",
 	"aiTool.timeline": "membaca timeline",
 	"aiTool.transcript": "membaca transkrip",
+	"aiTool.words": "mengambil kata-kata",
 	"aiTool.notes": "membaca catatanmu",
 	"aiTool.editing": "mengedit timeline",
 	"aiTool.frames": "melihat frame",

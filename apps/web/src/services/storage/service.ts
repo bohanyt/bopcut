@@ -466,6 +466,15 @@ class StorageService {
 	}
 
 	/**
+	 * The words stored with a media file now, read anew: they were written on the server (an agent's
+	 * get_words), past the list this editor keeps. Undefined when it has none or is gone.
+	 */
+	async readMediaWords({ projectId, id }: { projectId: string; id: string }): Promise<MediaAssetData["words"]> {
+		await this.metadataWrites.get(`${projectId}/${id}`);
+		return (await this.fetchManifest({ projectId })).get(id)?.words;
+	}
+
+	/**
 	 * Sets the audio track a media file is heard on (`track` 0 is the first) and how many it has. Its stored
 	 * words go: they were heard on the track before.
 	 */
