@@ -122,13 +122,14 @@ describe("closing the Export panel", () => {
 });
 
 describe("a press outside the Export panel", () => {
-	test("in the app menu or a language switch leaves it open; elsewhere it closes", () => {
+	test("in the app menu, a language switch or a message leaves it open; elsewhere it closes", () => {
 		const page = dom.document.createElement("div");
-		page.innerHTML = '<button data-app-menu></button><div data-app-menu><span id="in-menu"></span></div><div data-language-switch><span id="in-language"></span></div><button id="elsewhere"></button>';
+		page.innerHTML = '<button data-app-menu></button><div data-app-menu><span id="in-menu"></span></div><div data-language-switch><span id="in-language"></span></div><ol data-sonner-toaster><li><button id="in-message"></button></li></ol><button id="elsewhere"></button>';
 		const pick = (selector: string) => page.querySelector(selector) as unknown as Element;
 		expect(keepsExportPanelOpen(pick("button[data-app-menu]"))).toBe(true);
 		expect(keepsExportPanelOpen(pick("#in-menu"))).toBe(true);
 		expect(keepsExportPanelOpen(pick("#in-language"))).toBe(true);
+		expect(keepsExportPanelOpen(pick("#in-message"))).toBe(true);
 		expect(keepsExportPanelOpen(pick("#elsewhere"))).toBe(false);
 		expect(keepsExportPanelOpen(null)).toBe(false);
 	});

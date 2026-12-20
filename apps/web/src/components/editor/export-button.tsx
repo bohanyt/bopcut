@@ -1172,9 +1172,10 @@ export function ExportError({
 
 /**
  * A press that leaves the export panel open: in the app menu (language, theme, smooth scrubbing) or a
- * language switch, so the export controls and work in flight stay in view.
+ * language switch, so the export controls and work in flight stay in view; or on a message, whose button can
+ * be about the panel (on touch the press would close it after Show opened it).
  */
 export function keepsExportPanelOpen(target: EventTarget | null): boolean {
 	const element = target as Partial<Element> | null;
-	return typeof element?.closest === "function" && element.closest("[data-language-switch], [data-app-menu]") !== null;
+	return typeof element?.closest === "function" && element.closest("[data-language-switch], [data-app-menu], [data-sonner-toaster]") !== null;
 }
