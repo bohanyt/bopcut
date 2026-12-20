@@ -104,6 +104,13 @@ jobs:
             --notes "The newest builds of the editor, made from main after its checks passed. bopcut's launcher downloads them by itself: to install bopcut, see the README."
           gh release upload editor-builds ready/*.tar.gz --clobber
           gh release upload editor-builds ready/*.sha256 --clobber
+          # What an install or an update takes while the last commit is still being built. Checks can finish out of order.
+          commit=$(ls ready/*.sha256 | head -1 | sed -E 's/.*bopcut-([0-9a-f]{40})-.*/\1/')
+          newest=$(gh release download editor-builds --pattern newest.txt --output - 2> /dev/null || true)
+          if [ -z "$newest" ] || [ "$(gh api "repos/$GH_REPO/compare/$newest...$commit" --jq .status)" = ahead ]; then
+            echo "$commit" > newest.txt
+            gh release upload editor-builds newest.txt --clobber
+          fi
           gh release view editor-builds --json assets --jq '
             [.assets[] | select(.name | test("^bopcut-[0-9a-f]{40}-")) | { name, at: .createdAt, commit: .name[7:47] }]
             | group_by(.commit) | sort_by(map(.at) | max) | .[:-5] | flatten | sort_by(.name | endswith(".tar.gz")) | .[].name' |

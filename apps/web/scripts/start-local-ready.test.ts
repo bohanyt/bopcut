@@ -55,8 +55,8 @@ test("a published build is downloaded instead of built, and an update waits unti
 		const file = Bun.file(path.join(published, name));
 		return await file.exists() ? new Response(file) : new Response("Not Found", { status: 404 });
 	} });
-	const env: NodeJS.ProcessEnv = { ...process.env, BOPCUT_PREBUILT: "1", BOPCUT_BUILDS_URL: site.url.href, BOPENCUT_AUTO_UPDATE: "1", TEST_NEXT_ENV: nextEnv };
-	for (const name of ["BOPENCUT_DATA", "AGENT_WORKSPACE", "AGENT_FILES_ROOT"]) delete env[name];
+	const env: NodeJS.ProcessEnv = { ...process.env, BOPCUT_BUILDS_URL: site.url.href, BOPENCUT_AUTO_UPDATE: "1", TEST_NEXT_ENV: nextEnv };
+	for (const name of ["BOPCUT_PREBUILT", "BOPENCUT_DATA", "AGENT_WORKSPACE", "AGENT_FILES_ROOT"]) delete env[name];
 	const run = (cwd: string, ...flags: string[]) => {
 		const child = spawn(process.execPath, ["--no-env-file", "script/start-local.mjs", ...flags], { cwd, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
 		const output = { log: "" };
@@ -69,6 +69,7 @@ test("a published build is downloaded instead of built, and an update waits unti
 		git(root, "clone", origin, maker);
 		const { done, output } = run(maker, `--pack=${published}`);
 		if (await done !== 0) throw new Error(output.log);
+		await fs.writeFile(path.join(published, "newest.txt"), `${git(maker, "rev-parse", "HEAD")}\n`);
 	};
 	const probe = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response() });
 	const { port } = probe;
@@ -92,6 +93,7 @@ test("a published build is downloaded instead of built, and an update waits unti
 		const first = await commit("first");
 		await publish();
 		git(root, "clone", origin, clone);
+		git(clone, "config", "bopcut.prebuilt", "true");
 		// As the installer leaves it: the defaults are no reason to build.
 		await fs.writeFile(path.join(clone, "apps", "web", ".env.local"), 'NEXT_PUBLIC_SITE_URL="http://localhost:3000"\nFREESOUND_API_KEY=x\n');
 		expect(await start()).toMatchObject({ version: "first" });
@@ -113,11 +115,18 @@ test("a published build is downloaded instead of built, and an update waits unti
 		expect(await start()).toMatchObject({ version: "second" });
 		expect((await fs.readdir(builds)).sort()).toEqual([first, second].sort());
 
+		// Two versions came and the last one is still being built: the one before it is taken.
+		const third = await commit("third");
+		await publish();
+		await commit("fourth");
+		expect(await start()).toMatchObject({ version: "third" });
+		expect(git(clone, "rev-parse", "HEAD")).toBe(third);
+
 		// A value that is built in makes this checkout's build its own.
 		await fs.writeFile(path.join(clone, "apps", "web", ".env.local"), "NEXT_PUBLIC_SITE_URL=https://cut.example\n");
-		await commit("third");
+		await commit("fifth");
 		asked.length = 0;
-		expect(await start()).toMatchObject({ version: "third" });
+		expect(await start()).toMatchObject({ version: "fifth" });
 		expect(asked).toEqual([]);
 	} finally {
 		await site.stop(true);

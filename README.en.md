@@ -120,7 +120,7 @@ Either way, the installer:
 - puts a **bopcut** shortcut on the desktop and in the Start menu.
 - starts bopcut and opens it in your browser.
 
-The first start takes several minutes and about 1.7 GB of disk, because the editor is built on your computer. Do not click inside the window while it works: on Windows 10 a click pauses it until you press Enter. After that, double-click the **bopcut** shortcut. The window that opens is bopcut itself: keep it open while you edit, and close it to stop. bopcut updates itself each time it starts.
+All of it is a download of about 300 MB, the editor itself included, and takes about 400 MB of disk. Do not click inside the window while it works: on Windows 10 a click pauses it until you press Enter. After that, double-click the **bopcut** shortcut. The window that opens is bopcut itself: keep it open while you edit, and close it to stop. bopcut updates itself each time it starts.
 
 Your projects are saved in `bopcut\workspace`.
 
@@ -174,13 +174,14 @@ Share links, articles, documents, or a footage folder. The agent summarizes what
 
 The launcher (`start-local`) keeps the editor up to date:
 - When it starts, it checks `origin/main` for a newer version. It does this only when the editor port is free and the checkout is clean.
-- It builds and starts the new version first, then advances the checkout. If the update fails, it runs the current version.
+- It downloads or builds the new version and starts it first, then advances the checkout. If the update fails, it runs the current version.
+- A copy made by the Windows installer downloads the editor ready to run (about 35 MB). Every version of `main` that passes its checks is [published](https://github.com/bohanyt/bopcut/releases/tag/editor-builds) for Windows, macOS (Apple silicon) and Linux. In a copy you made by hand, `git config bopcut.prebuilt true` turns this on and `false` turns it off. A copy with local changes, or with a `NEXT_PUBLIC_` value of its own in `.env.local`, builds its own.
 - Turn this off with `--no-update` or `BOPENCUT_AUTO_UPDATE=0`.
 - The editor's server runs under Node 20.9 or later when one is on PATH, because on Windows Bun cannot load its pages. Without Node, or when the server fails to start under Node, Bun runs it. `BOPENCUT_SERVER_RUNTIME=bun` keeps it on Bun; set it in the shell environment, not in a `.env` file.
 - Choose another port with `--port=3100`.
 - Add `--open` to show the editor in your browser once it runs. On Windows, `script\bopcut.cmd` does this, and it is what the shortcut starts.
 - The launcher runs one editor per checkout, and keeps the current build and the previous working build.
-- On Windows, the first start puts about 1.7 GB of files under `.git/bopencut-local` (about 1.4 GB of dependencies and 120 MB for the build).
+- A copy that builds its own editor needs about 1.7 GB under `.git/bopencut-local` (about 1.4 GB of dependencies and 110 MB for the build), and several minutes for the first start.
 - It records update outcomes in `.bopencut-updates.jsonl` beside the data folder.
 - When an update changes project migrations, the launcher warns: migrated projects may require the newer editor on other machines.
 

@@ -1,0 +1,68 @@
+name: Installer
+
+# Sets bopcut up on Windows as a person does who has none of its tools, starts it, and removes it again.
+on:
+  pull_request:
+    branches: [main]
+    paths: ["script/install.ps1", "script/uninstall.ps1", "script/bopcut.cmd", "script/start-local.cmd", ".github/workflows/installer.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: install and remove on Windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        # The Windows PowerShell that every Windows has, not the runner's newer one.
+        shell: powershell
+    env:
+      BROWSER: none
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Install
+        run: |
+          $place = Join-Path $env:RUNNER_TEMP "place"
+          $env:Path = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+          New-Item -ItemType Directory -Force "$place\desktop" | Out-Null
+          & script\install.ps1 -Dir "$place\bopcut" -ToolsDir "$place\tools" -ShortcutDirs "$place\desktop" -NoStart
+          foreach ($program in "git\cmd\git.exe", "bun\bun.exe", "ffmpeg\bin\ffmpeg.exe", "yt-dlp\yt-dlp.exe") {
+            if (-not (Test-Path "$place\tools\$program")) { throw "$program is missing" }
+          }
+          if (-not (Test-Path "$place\desktop\bopcut.lnk")) { throw "no shortcut" }
+          if ((& "$place\tools\git\cmd\git.exe" -C "$place\bopcut" config bopcut.prebuilt) -ne "true") { throw "it would build its own editor" }
+          if ((& "$place\tools\bun\bun.exe" --version) -ne (Get-Content package.json -Raw | ConvertFrom-Json).packageManager.Substring(4)) { throw "another Bun" }
+
+      # As from the shortcut: with the PATH that Windows keeps. Always the published editor, also while main does not ask for it yet.
+      - name: Start
+        env:
+          BOPCUT_PREBUILT: "1"
+        run: |
+          $place = Join-Path $env:RUNNER_TEMP "place"
+          $env:Path = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [Environment]::GetEnvironmentVariable("Path", "User")
+          $env:BOPCUT_TOOLS = "$place\tools"
+          $log = "$place\start.log"
+          Start-Process "$place\bopcut\script\bopcut.cmd" -ArgumentList "--port=3111" -RedirectStandardOutput $log -RedirectStandardError "$log.errors" -WindowStyle Hidden
+          for ($i = 0; $i -lt 600 -and -not (Select-String -Quiet -Path $log -Pattern "Open http"); $i++) { Start-Sleep 1 }
+          Get-Content $log, "$log.errors"
+          $page = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:3111/
+          if ($page.StatusCode -ne 200) { throw "the editor does not answer" }
+          "{0:n0} MB of files in all" -f ((Get-ChildItem $place -Recurse -File -Force | Measure-Object Length -Sum).Sum / 1MB)
+
+      - name: Remove
+        run: |
+          $place = Join-Path $env:RUNNER_TEMP "place"
+          New-Item -ItemType Directory -Force "$place\documents", "$place\temp" | Out-Null
+          & script\uninstall.ps1 -Dir "$place\bopcut" -ToolsDir "$place\tools" -ShortcutDirs "$place\desktop" -BunCache "$place\cache" -TempDirs "$place\temp" -KeepIn "$place\documents" -KeepProjects -Yes
+          foreach ($left in "bopcut", "tools", "desktop\bopcut.lnk") { if (Test-Path "$place\$left") { throw "$left is still there" } }
