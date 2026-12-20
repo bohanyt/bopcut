@@ -51,7 +51,7 @@ import { LottieNode } from "./nodes/lottie-node";
 import { loadLottieTools } from "@/lottie/lottie-tools";
 import { LOTTIE_MAX_RENDER_SIZE, lottieRenderSize } from "@/lottie/lottie-file";
 import { CompoundNode } from "./nodes/compound-node";
-import { fileRenderSize, loadModelTools } from "@/model3d/graphics";
+import { loadModelTools, modelRenderSize } from "@/model3d/graphics";
 import { modelParamsAt } from "@/model3d/params-at-time";
 import { modelSourceSeconds } from "@/model3d/animation-time";
 import { resolveAnimationPathValueAtTime, resolveGraphicParamsAtTime } from "@/animation";
@@ -685,16 +685,8 @@ async function readMediaSource<T>(
 	}
 }
 
-// Render 3D models at 1024 px to stay sharp when enlarged nearly fullscreen.
-const MODEL3D_SOURCE_SIZE = 1024;
-// A model placed as stored covers the canvas: at its size, up to this longest side.
-const MODEL3D_FILE_MAX_SIZE = 2048;
-
 async function resolveModel3dNode({ node, context }: { node: Model3dNode; context: ResolveContext }): Promise<ResolvedVisualSourceNodeState | null> {
-	const square = Math.max(1, Math.round(MODEL3D_SOURCE_SIZE * context.renderer.renderScale));
-	const { width, height } = node.params.params.modelPlacement === "file"
-		? fileRenderSize(context.renderer.width, context.renderer.height, MODEL3D_FILE_MAX_SIZE)
-		: { width: square, height: square };
+	const { width, height, pixelScale } = modelRenderSize(node.params.params.modelPlacement, context.renderer);
 	const visualState = resolveVisualState({ params: node.params, context, sourceWidth: width, sourceHeight: height });
 	if (!visualState) return null;
 	const poseAt = (localTime: number) => ({
@@ -707,11 +699,7 @@ async function resolveModel3dNode({ node, context }: { node: Model3dNode; contex
 	const moments = await modelMoments({ node, context, scale: visualState.transform, poseAt });
 	const source = await waitWithAbort(
 		renderModel3d({
-			id: node.params.mediaId, file: node.params.file, ...poseAt(visualState.localTime), moments, width, height, signal: context.signal,
-			// Rendered pixels per canvas pixel: a file placement covers the canvas, a fitted square its shorter side.
-			pixelScale: node.params.params.modelPlacement === "file"
-				? width / Math.max(1, context.renderer.width)
-				: width / Math.max(1, Math.min(context.renderer.width, context.renderer.height)),
+			id: node.params.mediaId, file: node.params.file, ...poseAt(visualState.localTime), moments, width, height, pixelScale, signal: context.signal,
 		}),
 		context.signal,
 	);

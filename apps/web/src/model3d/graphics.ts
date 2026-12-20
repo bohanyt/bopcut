@@ -51,10 +51,28 @@ export function retryModelGraphics(): void {
 	setModelContextLost(false);
 }
 
-/** The size a model renders at, as stored: the canvas's shape, its longest side at most `max`. */
-export function fileRenderSize(canvasWidth: number, canvasHeight: number, max: number): { width: number; height: number } {
-	const fit = Math.min(1, max / Math.max(canvasWidth, canvasHeight, 1));
-	return { width: Math.max(1, Math.round(canvasWidth * fit)), height: Math.max(1, Math.round(canvasHeight * fit)) };
+/** The size a model renders at, as stored: the frame's, its longest side at most `max`. */
+export function fileRenderSize(frameWidth: number, frameHeight: number, max: number): { width: number; height: number } {
+	const fit = Math.min(1, max / Math.max(frameWidth, frameHeight, 1));
+	return { width: Math.max(1, Math.round(frameWidth * fit)), height: Math.max(1, Math.round(frameHeight * fit)) };
+}
+
+/** A model fitted into a square is drawn at this many pixels a side, to stay sharp when enlarged nearly fullscreen. */
+const FITTED_SIZE = 1024;
+/** A model placed as stored covers the canvas: it is drawn at the frame's size, up to this longest side. */
+const FILE_MAX_SIZE = 2048;
+
+/**
+ * The size of a model's picture: smaller in a preview of a lower quality, which is then also quicker to
+ * draw. `pixelScale`: its pixels per canvas pixel.
+ */
+export function modelRenderSize(placement: unknown, frame: { width: number; height: number; outputWidth: number; outputHeight: number; renderScale: number }): { width: number; height: number; pixelScale: number } {
+	if (placement === "file") {
+		const size = fileRenderSize(frame.outputWidth, frame.outputHeight, FILE_MAX_SIZE);
+		return { ...size, pixelScale: size.width / Math.max(1, frame.width) };
+	}
+	const side = Math.max(1, Math.round(FITTED_SIZE * frame.renderScale));
+	return { width: side, height: side, pixelScale: side / Math.max(1, Math.min(frame.width, frame.height)) };
 }
 
 type ModelTools = typeof import("./three-tools");
