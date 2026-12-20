@@ -431,7 +431,7 @@ function PickerBody({ element, track }: { element: TimelineElement; track: ClipL
 		));
 	const settings = isMixType(current) ? MIX_SETTINGS[current] : [];
 	return (
-		<div className="flex max-h-[min(80dvh,34rem)] w-96 max-w-[calc(100vw-1rem)] flex-col" data-transition-picker={element.id}>
+		<div className="flex max-h-[min(34rem,var(--radix-popover-content-available-height,80dvh))] w-96 max-w-[calc(100vw-1rem)] flex-col" data-transition-picker={element.id}>
 			<style href="transition-tiles" precedence="default">{TILE_CSS}</style>
 			<div ref={showPicked} className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3">
 				<p className="text-sm font-medium">{t("transitionMenu.title")}</p>
@@ -589,6 +589,7 @@ function PickerPopoverContent({ clipId, trackId }: { clipId: string; trackId: st
 		<PopoverContent
 			side="top"
 			align="center"
+			collisionPadding={8}
 			className="w-auto p-0"
 			data-transition-popover
 			aria-label={t("transitionMenu.title")}
