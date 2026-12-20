@@ -1,5 +1,6 @@
 import type { ParamDefinition } from "@/params";
 import { applyAlignedStroke } from "../stroke";
+import { type MorphKey, morphedPath, morphParams, rectangleOutline } from "./morph";
 import { STROKE_ALIGN_PARAM, strokeInset, type GraphicStrokeAlign } from "./shared";
 import type { GraphicDefinition } from "../types";
 
@@ -11,7 +12,7 @@ interface RectangleParams {
 	cornerRadius: number;
 }
 
-const RECTANGLE_PARAMS: ParamDefinition<keyof RectangleParams & string>[] = [
+const RECTANGLE_PARAMS: ParamDefinition<(keyof RectangleParams & string) | MorphKey>[] = [
 	{
 		key: "fill",
 		labelKey: "params.fill",
@@ -49,6 +50,7 @@ const RECTANGLE_PARAMS: ParamDefinition<keyof RectangleParams & string>[] = [
 		shortLabel: "R",
 		slider: {},
 	},
+	...morphParams("rectangle"),
 ];
 
 export const rectangleGraphicDefinition: GraphicDefinition = {
@@ -70,8 +72,11 @@ export const rectangleGraphicDefinition: GraphicDefinition = {
 			(Math.min(drawWidth, drawHeight) / 2) * Math.min(radiusPercent, 50) / 50;
 
 		ctx.clearRect(0, 0, width, height);
-		const path = new Path2D();
-		path.roundRect(inset, inset, drawWidth, drawHeight, radius);
+		let path = morphedPath({ params, width, height, inset, own: (x, y) => rectangleOutline(x, y, radius) });
+		if (!path) {
+			path = new Path2D();
+			path.roundRect(inset, inset, drawWidth, drawHeight, radius);
+		}
 		ctx.fillStyle = fill;
 		ctx.fill(path);
 
