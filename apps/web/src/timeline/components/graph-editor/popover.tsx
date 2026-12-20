@@ -339,7 +339,7 @@ export function PresetItem({
 					size="icon"
 					aria-label={deleteLabel}
 					title={deleteLabel}
-					className="absolute -right-1 -top-1 hidden size-5 rounded-full [&_svg]:size-3 group-hover:flex group-focus-within:flex pointer-coarse:flex"
+					className="absolute -right-1 -top-1 hidden size-5 rounded-full [&_svg]:size-3 group-hover:flex group-focus-within:flex pointer-coarse:flex pointer-coarse:size-6"
 					onClick={onDelete}
 				>
 					<HugeiconsIcon icon={Delete02Icon} />

@@ -254,7 +254,7 @@ const ContextMenuItem = React.forwardRef<
 				{icon && <ContextMenuItemIcon>{icon}</ContextMenuItemIcon>}
 				{children}
 				{textRight && (
-					<span className="ml-auto text-[0.60rem] tracking-widest text-muted-foreground/80 mb-0.5">
+					<span className="ml-auto text-[0.60rem] tracking-widest text-muted-foreground/80 mb-0.5 pointer-coarse:hidden">
 						{textRight}
 					</span>
 				)}
@@ -382,7 +382,7 @@ const ContextMenuShortcut = ({
 	return (
 		<span
 			className={cn(
-				"ml-auto text-xs tracking-widest text-muted-foreground opacity-60",
+				"ml-auto text-xs tracking-widest text-muted-foreground opacity-60 pointer-coarse:hidden",
 				className,
 			)}
 			{...props}

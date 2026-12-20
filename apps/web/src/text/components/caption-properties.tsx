@@ -232,8 +232,8 @@ export function CaptionProperties({
 				// Room above the chips for the Delete marks on their corners.
 				<div ref={chips} tabIndex={-1} className="flex flex-wrap gap-1.5 pt-1 outline-none pointer-coarse:gap-2.5" role="group" aria-label={t("text.preset")}>
 					{presets.map((preset) => (
-						// The Delete mark sits on the chip's corner, shown on hover or focus (always on touch), as on
-						// the graph editor's saved curves.
+						// The Delete mark sits on the chip's corner, shown on hover or focus, as on the graph editor's
+						// saved curves. On touch it is always there, as a quiet part of the chip after its name.
 						<span key={preset.name} className="group/preset relative inline-flex max-w-full">
 							<Button
 								size="sm"
@@ -241,7 +241,7 @@ export function CaptionProperties({
 								title={t(preset.animation ? "text.applyPresetAnimated" : "text.applyPreset", { name: preset.name })}
 								data-preset-chip={preset.name}
 								data-applied={preset.name === chosen || undefined}
-								className={preset.pack ? "max-w-full" : "max-w-full pointer-coarse:pr-5"}
+								className={preset.pack ? "max-w-full" : "max-w-full pointer-coarse:pr-9"}
 								onClick={() => apply(preset)}
 							>
 								{preset.name === defaultName && <Star className="size-3 fill-current" aria-hidden />}
@@ -260,7 +260,7 @@ export function CaptionProperties({
 									title={t("text.deletePreset", { name: preset.name })}
 									data-delete-preset={preset.name}
 									disabled={busy}
-									className="absolute -top-1 -right-1 hidden size-5 rounded-full [&_svg]:size-3 group-hover/preset:flex group-focus-within/preset:flex pointer-coarse:flex"
+									className="absolute -top-1 -right-1 hidden size-5 rounded-full [&_svg]:size-3 group-hover/preset:flex group-focus-within/preset:flex pointer-coarse:top-0 pointer-coarse:right-0 pointer-coarse:flex pointer-coarse:bg-transparent pointer-coarse:text-muted-foreground"
 									onClick={() => void remove(preset)}
 								>
 									<HugeiconsIcon icon={Delete02Icon} />
