@@ -67,7 +67,8 @@ const server = http.createServer((req, res) => {
   return res.end();
  }
  res.end(JSON.stringify({ label: \${JSON.stringify(label)}, data: process.env.BOPENCUT_DATA, runtime: process.versions.bun ? "bun" : "node" }));
- if (req.url === "/stop") server.close();
+ // Not server.close(): under Bun it can wait forever for a connection that the launcher's check left open.
+ if (req.url === "/stop") res.on("close", () => process.exit(0));
 });
 server.listen(Number(process.env.PORT), process.env.HOSTNAME);\`);`;
 	await fs.mkdir(web, { recursive: true });
