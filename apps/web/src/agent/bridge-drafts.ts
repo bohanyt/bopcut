@@ -735,7 +735,9 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	if (switched()) return stopSwitched();
 	// Takes of the script that no service can hear: the script has their words.
 	const hearing = failures.some(Boolean) || !ops.some((op) => op?.op === "replace-voice") ? null : { service: await wordsServiceAvailable(), status: useTakeWordsStatus.getState() };
-	const scriptWords = hearing && await wordsFromScript({ projectId, assets: editor.media.getAssets().filter(({ id }) => !hearing.service || hearing.status[id] === "failed") });
+	const scriptWords = hearing && await wordsFromScript({
+		projectId, assets: [...editor.media.getAssets(), ...staged.flatMap((id) => editor.media.findAsset(id) ?? [])].filter(({ id }) => !hearing.service || hearing.status[id] === "failed"),
+	});
 	if (switched()) return stopSwitched();
 	// Media whose files have banned spans (asset facts), read once the draft's own imports are stored.
 	const bannedMedia = await loadBannedMedia(projectId);

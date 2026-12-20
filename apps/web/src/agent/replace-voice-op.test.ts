@@ -50,10 +50,21 @@ test("a take without words that the script has is used, and the answer says its 
 	expect(trimmed.main.tracks.audio[0].elements).toMatchObject([{ agentId: "mine", startTime: 0 }]);
 	expect(trimmed.main.tracks.audio[0].elements[0].duration).toBeLessThan(t(6.5));
 	expect(run({ match: "voice", media: ["new"], trim: true }).result.error).toContain("trim goes with to");
+	// Named twice, it is said once; one that is to stay is not laid out again.
+	expect(run({ match: "voice", to: ["mine", "mine"], trim: true }, before).main.tracks.audio[0].elements).toHaveLength(1);
+	expect(run({ match: "voice", to: "mine", keep: ["mine"], trim: true }, before).result.error).toContain("keep and to name the same clip");
 	const cut = project();
 	(cut[0].tracks.audio[0].elements as unknown[]).push({ ...audio("mine", 4, 5), mediaId: "take", agentId: "mine", trimStart: t(1) });
 	expect(run({ match: "voice", to: "mine", trim: true }, cut).result.error).toContain("leave trim out");
 	expect(run({ match: "voice", media: ["silent"] }).result.error).toContain("has no words with their times");
+});
+
+test("guesses are told of the new voice only, not of the old one it replaces", () => {
+	const before = project();
+	Object.assign(before[0].tracks.audio[0].elements[0], { mediaId: "take" });
+	const { result } = run({ match: "voice", media: ["new"] }, before);
+	expect(result.ok).toBe(true);
+	expect(result).not.toHaveProperty("guessedWords");
 });
 
 test("it says what is wrong and changes nothing then", () => {

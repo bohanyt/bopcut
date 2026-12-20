@@ -39,11 +39,12 @@ export function replaceVoiceOp(ctx: DraftContext, op: OpOf<"replace-voice">, res
 	const clips = (given: unknown, field: string): TimelineElement[] => {
 		const list = Array.isArray(given) ? given : [given];
 		if (!list.length || list.some((each) => !each)) throw new Error(`replace-voice: ${field} names clips by agentId or id`);
-		return list.map((each) => {
+		// A clip named twice is one clip.
+		return [...new Set(list.map((each) => {
 			const { element, sceneId } = find(typeof each === "string" ? { agentId: each, id: each } : each, field);
 			if (sceneId !== rootSceneId) throw new Error(`replace-voice: ${element.agentId ?? element.name} is inside a compound clip; the voice must be on the timeline itself (what follows it can be inside one)`);
 			return element;
-		});
+		}))];
 	};
 	const old = clips(op.match, "match"), placed = op.to === undefined ? [] : clips(op.to, "to"), keep = op.keep === undefined || (Array.isArray(op.keep) && !op.keep.length) ? [] : clips(op.keep, "keep");
 	for (const element of old) {
@@ -52,26 +53,29 @@ export function replaceVoiceOp(ctx: DraftContext, op: OpOf<"replace-voice">, res
 	}
 	if (placed.some((element) => old.includes(element))) throw new Error("replace-voice: match and to name the same clip");
 
+	// The recordings of the new voice whose words are the script's.
 	const guessed = new Set<string>();
-	const wordsOf = (id: string): readonly SourceWord[] | undefined => {
-		const own = wordsFor(id), script = own?.length ? undefined : ctx.scriptWordsOf?.(id);
-		if (script) guessed.add(id);
-		return script ?? own;
+	const fromScript = (id: string) => (wordsFor(id)?.length ? undefined : ctx.scriptWordsOf?.(id));
+	const wordsOf = (id: string): readonly SourceWord[] | undefined => fromScript(id) ?? wordsFor(id);
+	const heard = (id: string) => {
+		if (fromScript(id)) guessed.add(id);
+		return wordsOf(id);
 	};
 	if (op.trim && op.to === undefined) throw new Error("replace-voice: trim goes with to; the recordings of media are always laid out without the silence around them");
+	if (op.trim && placed.some((element) => keep.includes(element))) throw new Error("replace-voice: keep and to name the same clip, which trim lays out again; leave trim out, or take it out of keep");
 	const takes = op.trim ? [...placed].sort((a, b) => a.startTime - b.startTime).map((clip) => {
 		if (!asRecorded(clip, sceneOf(rootSceneId).tracks, fps)) throw new Error(`replace-voice: ${clip.agentId ?? clip.name} is cut, sped up, keyframed or locked, so it stays as it is; leave trim out`);
 		if (!wordsOf(clip.mediaId)?.length) throw new Error(`replace-voice: ${clip.agentId ?? clip.name} has no words with their times; get its words first, or give them with a words op`);
 		return recordingOf(clip, wordsOf);
 	}) : undefined;
 	const recordings = op.media === undefined ? takes : recordingElements(op).map((element) => {
-		const loaded = mediaFor(element), words = loaded && (loaded.words ?? wordsOf(loaded.id));
+		const loaded = mediaFor(element), words = loaded && (loaded.words ?? heard(loaded.id));
 		if (!loaded || (loaded.type !== "audio" && loaded.type !== "video") || !loaded.duration) throw new Error(`replace-voice: ${element.name} is not a recording of this project`);
 		if (!words?.length) throw new Error(`replace-voice: ${loaded.name ?? element.name} has no words with their times; get its words first, or give them with a words op`);
 		return { mediaId: loaded.id, duration: loaded.duration, words };
 	});
 	if (recordings && !recordings.length) throw new Error("replace-voice: media lists the new recordings");
-	for (const clip of placed) if ("mediaId" in clip && clip.mediaId) wordsOf(clip.mediaId);
+	for (const clip of placed) if ("mediaId" in clip && clip.mediaId) heard(clip.mediaId);
 	const guesses = guessed.size;
 	const names = new Map(orderedTracks(sceneOf(rootSceneId).tracks).flatMap((track) => track.elements.map((element) => [element.id, element.agentId ?? element.id] as const)));
 
