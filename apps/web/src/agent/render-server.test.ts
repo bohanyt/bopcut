@@ -5,7 +5,7 @@ import { mkdtemp, mkdir, readFile, readdir, rename, rm, writeFile } from "node:f
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { isWorkerStage, MAX_PAGE_ERROR_BYTES, MAX_RENDER_QUEUE, MAX_RENDER_REQUEST_BYTES, renderPresence, renderRequest, renderWorker, startRender } from "./render-server";
+import { isCliRenderRunning, isWorkerStage, MAX_PAGE_ERROR_BYTES, MAX_RENDER_QUEUE, MAX_RENDER_REQUEST_BYTES, renderPresence, renderRequest, renderWorker, startRender } from "./render-server";
 import { profileDirectory, recordOutput, recoverRenderJobs } from "./render-output";
 import { MAX_RANGE_PNG } from "./range-view";
 import { addWakeTab, handlePreviewUse, previewInUse, resetWake } from "./wake-server";
@@ -869,6 +869,12 @@ test("a render request or a worker message past its limit is refused with 413, a
 	}
 });
 
+/** Until the render slot is free again after a test cancelled its renders: the next test must not find one running. */
+async function slotFree() {
+	for (let waited = 0; isCliRenderRunning() && waited < 5000; waited += 20) await Bun.sleep(20);
+	expect(isCliRenderRunning()).toBe(false);
+}
+
 test("a render request past its limit takes neither the render slot nor a place in the queue", async () => {
 	const workspace = await mkdtemp(path.join(tmpdir(), "agent-render-refused-"));
 	const readers: ReadableStreamDefaultReader<string>[] = [];
@@ -894,7 +900,7 @@ test("a render request past its limit takes neither the render slot nor a place 
 		expect(await stage()).toStartWith("waiting in the render queue (2 ahead;");
 	} finally {
 		for (const reader of readers.reverse()) await reader.cancel().catch(() => {});
-		await Bun.sleep(50);
+		await slotFree();
 		await rm(workspace, { recursive: true, force: true, maxRetries: 3 });
 	}
 });
@@ -949,7 +955,7 @@ test("renders queue behind the running one and start in turn; a full queue is re
 		expect((await third()).stage).toBe("waiting in the render queue (1 ahead; the running render is waiting for a tab)");
 	} finally {
 		for (const reader of readers) await reader.cancel().catch(() => {});
-		await Bun.sleep(50);
+		await slotFree();
 		await rm(workspace, { recursive: true, force: true, maxRetries: 3 });
 	}
 });
