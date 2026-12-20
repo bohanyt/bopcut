@@ -65,9 +65,12 @@ test("each topic file points back to AGENT.md", () => {
 	for (const topic of topics) expect(linksOf(read(topic))).toContain("../../AGENT.md");
 });
 
-test("links in the guide, its topic files, AGENTS.md and the READMEs lead to a file and heading that exist", () => {
+/** What the READMEs link to for the whole list of features, and for installing and settings. */
+const pages = ["docs/features.md", "docs/features-id.md", "docs/setup.md", "docs/setup-id.md"];
+
+test("links in the guide, its topic files, AGENTS.md, the READMEs and their pages lead to a file and heading that exist", () => {
 	const broken: string[] = [];
-	for (const file of ["AGENT.md", "AGENTS.md", "README.md", "README.en.md", ...topics]) {
+	for (const file of ["AGENT.md", "AGENTS.md", "README.md", "README.en.md", ...pages, ...topics]) {
 		for (const target of linksOf(read(file))) {
 			const [pathPart, anchor] = target.split("#");
 			const resolved = pathPart
