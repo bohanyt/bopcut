@@ -13,10 +13,11 @@ import type { SceneTracks, TimelineElement, TimelineTrack } from "@/timeline";
 import { rect, t } from "@/timeline/__tests__/compound-fixtures";
 import { CANVAS_UNITS } from "./units";
 import { CAMERA_3D_ID, type SceneCamera, sceneCamera, START_CAMERA } from "./camera";
-import { arrowOf, asideDrag, AXES, endOn, moveDrag, ringOf, scaleDrag, sizeFor, turnDrag, turnsOf } from "./drags";
+import { arrowOf, asideDrag, AXES, endOn, floorDrag, moveDrag, ringOf, scaleDrag, sizeFor, turnDrag, turnsOf } from "./drags";
+import { footOf } from "./floor";
 import { aimedAt, cameraShape, framed, nearestTurn, orbited, panned, viewValues, zoomed, zoomedAt } from "./free-view";
 import { snapPlace } from "./snap";
-import { cameraOf, lightOf, objectsAt, outlineOf, sceneCameraAt, sceneObjects } from "./scene-objects";
+import { cameraOf, lightOf, objectsAt, outlineOf, outsideOf, sceneCameraAt, sceneObjects } from "./scene-objects";
 import { axesOf, eyeOf, lengthOf, minus, project, rayAt, type Sight, turned, type Vec } from "./sight";
 import { GROUND_3D_ID, LIGHT_3D_ID } from "./lights";
 
@@ -169,6 +170,37 @@ describe("what stands in the scene", () => {
 	});
 });
 
+describe("what a model stands on", () => {
+	// Fitted to the frame, a model not read yet is 2 units large around its place.
+	const half = 1 / pixel;
+	const floor = (y: number) => clip("floor", { "transform.positionY": y }, { definitionId: GROUND_3D_ID });
+	const foot = (hit: (() => number | null) | undefined, ...elements: TimelineElement[]) => { const [robot, ...others] = objects(look(), model("robot", { "transform.scaleX": 0.5, "transform.scaleY": 0.5, "transform.positionX": 30 }), ...elements); return footOf(robot, others, hit); };
+
+	test("the ground, when its lowest point is about there", () => {
+		near(foot(undefined, floor(half / 2))!, [30, half / 2, 0]);
+		expect(foot(undefined, floor(half / 2 + half * 0.04))).not.toBeNull();
+		expect(foot(undefined, floor(half / 2 + half * 0.1))).toBeNull();
+		expect(foot(undefined, floor(0))).toBeNull();
+		expect(foot(undefined)).toBeNull();
+	});
+
+	test("another model whose surface is right under it, not one that it only stands inside of", () => {
+		const room = model("robot", { "transform.scaleX": 2, "transform.scaleY": 2 });
+		const loose = half * 0.05;
+		expect(foot(() => loose, room)).not.toBeNull();
+		expect(foot(() => loose * 5, room)).toBeNull();
+		expect(foot(() => null, room)).toBeNull();
+		expect(foot(undefined, room)).toBeNull();
+		// Next to it there is nothing to meet.
+		expect(foot(() => loose, model("robot", { "transform.positionX": 5000 }))).toBeNull();
+	});
+
+	test("a flat clip does not stand: it goes as it does on a flat canvas", () => {
+		const [card, ground] = objects(look(), clip("card"), floor(540));
+		expect(footOf(card, [ground])).toBeNull();
+	});
+});
+
 describe("dragging", () => {
 	for (const [name, sight] of sights) test(`a place goes where the pointer does, with ${name}`, () => {
 		const at = [80, -40, 60];
@@ -185,10 +217,55 @@ describe("dragging", () => {
 		}
 	});
 
+	test("an arrow can be taken where it is out of the model it starts in", () => {
+		const body = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 200 }, { x: 0, y: 200 }];
+		const feet = { x: 50, y: 190 };
+		const over = { x: 50, y: -40 };
+		const [[out, end], ...more] = outsideOf(body, feet, over);
+		expect([end, more]).toEqual([over, []]);
+		expect(Math.abs(out.y)).toBeLessThan(10);
+		// One that starts under it can be taken there too.
+		const parts = outsideOf(body, { x: 50, y: 300 }, over);
+		expect(parts.map(([start, stop]) => [Math.round(start.y / 20), Math.round(stop.y / 20)])).toEqual([[15, 10], [0, -2]]);
+		expect(outsideOf(body, feet, { x: 50, y: 60 })).toEqual([]);
+		expect(outsideOf([], feet, over)).toEqual([[feet, over]]);
+	});
+
 	test("a direction that points at the camera does not move anything", () => {
 		const sight = look();
 		expect(endOn(sight, [0, 0, 0], AXES.z)).toBeCloseTo(1, 6);
 		expect(moveDrag(sight, [0, 0, 0], { x: 960, y: 540 }, AXES.z)({ x: 1200, y: 300 })).toEqual([0, 0, 0]);
+	});
+
+	const onFloor: [string, Sight][] = [sights[1], ["one rolled, nearer, wider", look(-70, 30, 15, { distance: 2.5, fov: 70 })], ["one under the floor", look(20, -30)]];
+	for (const [name, sight] of onFloor) test(`what stands on a floor goes along it with the pointer, with ${name}`, () => {
+		const foot = [80, 260, 60];
+		const start = project(sight, [80, 0, 60])!;
+		const seen = project(sight, foot)!;
+		const there = [-200, 260, 340];
+		const to = project(sight, there)!;
+		near(floorDrag(sight, foot, start)({ x: start.x + to.x - seen.x, y: start.y + to.y - seen.y }), there, 0.01);
+	});
+
+	test("over the end of the floor it stays on it, at most four times as far away", () => {
+		const sight = look(0, 15);
+		const foot = [0, 300, 0];
+		const start = project(sight, foot)!;
+		const drag = floorDrag(sight, foot, start);
+		const far = drag({ x: start.x + 100, y: -5000 });
+		expect(far[1]).toBe(300);
+		expect(far[2]).toBeLessThan(0);
+		expect(eyeOf(sight)[2] - far[2]).toBeLessThan(eyeOf(sight)[2] * 4.2);
+		expect(far[0]).toBeGreaterThan(0);
+	});
+
+	test("on a floor seen from its side it only goes to the left and right", () => {
+		const sight = look(0, 0, 10);
+		const foot = [0, 40, 0];
+		const start = project(sight, foot)!;
+		const moved = floorDrag(sight, foot, start)({ x: start.x + 200, y: start.y - 30 });
+		expect([moved[1], moved[2]]).toEqual([40, 0]);
+		expect(Math.abs(moved[0] - 190)).toBeLessThan(5);
 	});
 
 	/** How something is turned: where its right, bottom and front go. */

@@ -8,12 +8,13 @@ import type { PreviewPointerCapture } from "@/preview/pointer-capture";
 import { SNAP_THRESHOLD_SCREEN_PIXELS, snapRotation } from "@/preview/preview-snap";
 import { buildTransformGesturePatch, captureGestureTarget, type GestureTarget } from "@/preview/transform-gesture";
 import type { SceneCamera } from "@/space3d/camera";
-import { arrowOf, asideDrag, AXES, type Axis, moveDrag, scaleDrag, sizeFor, turnDrag, turnsOf } from "@/space3d/drags";
+import { arrowOf, asideDrag, AXES, type Axis, floorDrag, moveDrag, scaleDrag, sizeFor, turnDrag, turnsOf } from "@/space3d/drags";
+import { footOf } from "@/space3d/floor";
 import { aimedAt, cameraShape, orbited, panned, viewValues, zoomedAt } from "@/space3d/free-view";
 import { withoutCarried } from "@/attach/follow";
 import { cameraOf, lightOf, objectsAt, type SceneObject } from "@/space3d/scene-objects";
 import type { Point, Sight, Vec } from "@/space3d/sight";
-import { minus } from "@/space3d/sight";
+import { along, minus } from "@/space3d/sight";
 import { snapPlace, type SnapLine3d } from "@/space3d/snap";
 import type { ElementRef, SceneTracks, TextElement, TimelineElement, VisualElement } from "@/timeline";
 import { finishFocusedField } from "@/utils/browser";
@@ -285,14 +286,24 @@ export class Scene3dController {
 			}));
 		}
 		const ground = scene.getObjects().find(({ kind }) => kind === "ground");
+		// A model that stands on something stays on it: the Y arrow lifts it.
+		const foot = grab ? null : footOf(leader, this.staying(leader, objects), scene.hitModel);
+		const slide = foot && floorDrag(sight, foot, start);
 		const stands = !aiming && leader.corners.length > 0;
 		this.gesture = {
 			...held, kind: "move", grab, place, sight, patch, pressed: grab?.kind === "icon" || grab?.kind === "aim" ? start : undefined,
-			drag: way ? (aside ? asideDrag(sight, place, start, way, aside) : moveDrag(sight, place, start, way)) : moveDrag(sight, place, start),
+			drag: slide ? (to) => along(place, minus(slide(to), foot), 1) : way ? (aside ? asideDrag(sight, place, start, way, aside) : moveDrag(sight, place, start, way)) : moveDrag(sight, place, start),
 			below: stands ? Math.max(...leader.corners.map((corner) => corner[1])) - place[1] : 0,
 			ground: stands && ground && !objects.includes(ground) ? ground.at[1] : undefined,
 		};
 		this.show({ grab, kind: "move", lines: [] });
+	}
+
+	/** What stays where it is while these move: not what is attached to the first of them either. */
+	private staying(leader: SceneObject, objects: readonly SceneObject[]): SceneObject[] {
+		const { getObjects, getTracks } = this.deps.scene;
+		const tracks = getTracks();
+		return getObjects().filter((object) => !objects.some((moved) => same(moved, object)) && withoutCarried([leader, object], tracks).includes(object));
 	}
 
 	private startLook(held: Held, how: "orbit" | "pan", start: Point, touch: boolean) {

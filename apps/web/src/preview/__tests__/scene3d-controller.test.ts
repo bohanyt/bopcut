@@ -15,7 +15,7 @@ const { readScene3d } = await import("@/preview/scene3d-reader");
 const { useSceneTools } = await import("@/preview/scene3d-tools-store");
 const { CAMERA_3D_ID } = await import("@/space3d/camera");
 const { orbited } = await import("@/space3d/free-view");
-const { LIGHT_3D_ID } = await import("@/space3d/lights");
+const { GROUND_3D_ID, LIGHT_3D_ID } = await import("@/space3d/lights");
 const { project } = await import("@/space3d/sight");
 const { graphic, previewEditor } = await import("./controller-harness");
 type Deps = import("@/preview/controllers/scene3d-controller").Scene3dDeps;
@@ -158,6 +158,27 @@ describe("dragging in an open 3D scene", () => {
 		expect(element("a").params[x]).toBe(0);
 		const keys = (element("a").animations as unknown as Record<string, { keys: { time: number; value: number }[] }>)[x].keys;
 		expect(keys.map(({ time, value }) => [time, value])).toContainEqual([t(2), 100]);
+	});
+
+	test("a model on the ground goes along it, and its Y arrow lifts it", () => {
+		const robot = { ...card("robot", { [y]: 100 }), type: "image", mediaId: "robot", definitionId: undefined } as unknown as TimelineElement;
+		const { editor, on, element, select, open } = setup([robot, special("cam", CAMERA_3D_ID, { cameraElevation: 20 }), special("floor", GROUND_3D_ID)]);
+		editor.media.getAssets = () => [{ id: "robot", name: "robot.glb", type: "image", file: new File([""], "robot.glb") }] as unknown as ReturnType<typeof editor.media.getAssets>;
+		const ground = element("floor");
+		ground.params = { ...ground.params, [y]: Math.max(...open().objects.find(({ elementId }) => elementId === "robot")!.corners.map((corner) => corner[1])) };
+		editor.scenes.setScenes({ scenes: [...editor.scenes.getScenes()], activeSceneId: editor.scenes.getActiveScene().id });
+		on.drag([960, 560], [1060, 480]);
+		const moved = element("robot").params;
+		expect(moved[y]).toBe(100);
+		expect(Number(moved[x])).toBeGreaterThan(80);
+		expect(Number(moved[z])).toBeLessThan(-80);
+		select("robot");
+		on.drag([960, 400], [960, 300], { grab: "arrow:y" });
+		expect(Number(element("robot").params[y])).toBeLessThan(20);
+		expect(element("robot").params).toMatchObject({ [x]: moved[x], [z]: moved[z] });
+		// In the air it goes with the pointer, as any clip does.
+		on.drag([1000, 480], [1000, 420]);
+		expect(Number(element("robot").params[y])).toBeLessThan(-30);
 	});
 
 	test("a clip on a locked track stays", () => {

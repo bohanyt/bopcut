@@ -190,6 +190,16 @@ const side = (from: Point, to: Point, point: Point): number => (to.x - from.x) *
 const inside = (outline: readonly Point[], point: Point): boolean =>
 	outline.length > 2 && outline.every((from, i) => side(from, outline[(i + 1) % outline.length], point) >= 0);
 
+/** The parts of a line of the picture that are out of an outline: before it goes in, and after it comes out. */
+export function outsideOf(outline: readonly Point[], from: Point, to: Point): [Point, Point][] {
+	const STEPS = 32;
+	const at = (i: number): Point => ({ x: from.x + ((to.x - from.x) * i) / STEPS, y: from.y + ((to.y - from.y) * i) / STEPS });
+	const within = Array.from({ length: STEPS + 1 }, (_, i) => i).filter((i) => inside(outline, at(i)));
+	if (!within.length) return [[from, to]];
+	const [first, last] = [within[0], within[within.length - 1]];
+	return [...(first > 0 ? [[from, at(first)] as [Point, Point]] : []), ...(last < STEPS ? [[at(last), to] as [Point, Point]] : [])];
+}
+
 /**
  * The flat clips and models under a point of the picture, the nearest first. `hitModel` says how far along
  * the line its surface is met (null: the line goes past it); without it a model is hit anywhere in its box.

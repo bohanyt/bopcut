@@ -17,7 +17,7 @@ import { CAMERA_3D_ID, type SceneCamera } from "@/space3d/camera";
 import { type Axis, ringOf, turnsOf } from "@/space3d/drags";
 import { cameraShape, zoomedAt } from "@/space3d/free-view";
 import { GROUND_3D_ID, LIGHT_3D_ID } from "@/space3d/lights";
-import { cameraOf, lightOf, outlineOf, type SceneObject } from "@/space3d/scene-objects";
+import { cameraOf, lightOf, outlineOf, outsideOf, type SceneObject } from "@/space3d/scene-objects";
 import { along, eyeOf, lengthOf, minus, type Point, targetOf, type Vec } from "@/space3d/sight";
 import { CONTROLLER_ID, isController } from "@/attach/controller";
 import { useClipPick } from "@/attach/pick";
@@ -65,7 +65,8 @@ function Letter({ at, axis, radius }: { at: Point; axis: Axis; radius: number })
 	);
 }
 
-function Arrows({ view, at, axes, sizes, gap, drag }: { view: View; at: Vec; axes: readonly Axis[]; sizes: HandleSizes; gap: number; drag: DragState | null }) {
+/** `body`: a model's outline. A press there takes the model, not an arrow that starts at its feet and goes up through it. */
+function Arrows({ view, at, axes, sizes, gap, drag, body = [] }: { view: View; at: Vec; axes: readonly Axis[]; sizes: HandleSizes; gap: number; drag: DragState | null; body?: readonly Point[] }) {
 	const { badge, hit } = sizes;
 	const active = drag?.grab?.kind === "arrow" ? drag.grab.axis : null;
 	return arrowsAt(view, at, axes, sizes, gap).map(({ axis, from, to, way, aside }) => {
@@ -79,7 +80,7 @@ function Arrows({ view, at, axes, sizes, gap, drag }: { view: View; at: Vec; axe
 				/>
 				<Letter at={to} axis={axis} radius={badge} />
 				<g data-grab={`arrow:${axis}`} className="pointer-events-auto" style={{ cursor: getResizeCursor({ angleDeg: (Math.atan2(way.y, way.x) * 180) / Math.PI }) }}>
-					<line x1={from.x} y1={from.y} x2={to.x} y2={to.y} stroke="transparent" strokeWidth={hit} />
+					{outsideOf(body, from, to).map(([start, end], i) => <line key={i} x1={start.x} y1={start.y} x2={end.x} y2={end.y} stroke="transparent" strokeWidth={hit} />)}
 					<circle cx={to.x + way.x * 3} cy={to.y + way.y * 3} r={hit} fill="transparent" />
 				</g>
 			</g>
@@ -256,7 +257,7 @@ function Handles({ scene, view, room, sizes, drag, onFrame }: { scene: OpenScene
 				<svg className="pointer-events-none absolute inset-0 size-full" focusable="false" aria-hidden data-scene3d-handles={shownTool}>
 					{shownTool === "move" && (
 						<>
-							<Arrows view={view} at={at} axes={only.kind === "ground" ? ["y"] : ["x", "y", "z"]} sizes={sizes} gap={picture ? 10 : 18} drag={drag} />
+							<Arrows view={view} at={at} axes={only.kind === "ground" ? ["y"] : ["x", "y", "z"]} sizes={sizes} gap={picture ? 10 : 18} drag={drag} body={only.kind === "model" ? outline(only) : undefined} />
 							{picture && <circle cx={middle.x} cy={middle.y} r={4} fill="white" stroke={SHADE} strokeWidth={1.5} />}
 						</>
 					)}
