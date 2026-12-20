@@ -124,7 +124,7 @@ All of it is a download of about 300 MB, the editor itself included, and takes a
 
 Your projects are saved in `bopcut\workspace`.
 
-To remove bopcut, paste this line into PowerShell, or download [uninstall-bopcut.cmd](https://github.com/bohanyt/bopcut/releases/download/installer-windows/uninstall-bopcut.cmd) and double-click it:
+To remove bopcut, open Windows **Settings > Apps**, find bopcut and choose **Uninstall**. That works without internet. Or paste this line into PowerShell, or download [uninstall-bopcut.cmd](https://github.com/bohanyt/bopcut/releases/download/installer-windows/uninstall-bopcut.cmd) and double-click it:
 
 ```
 irm https://raw.githubusercontent.com/bohanyt/bopcut/main/script/uninstall.ps1 | iex
@@ -132,8 +132,8 @@ irm https://raw.githubusercontent.com/bohanyt/bopcut/main/script/uninstall.ps1 |
 
 The uninstaller:
 - stops bopcut where it still runs;
-- removes the `bopcut` folder, the downloaded tools in `%LOCALAPPDATA%\bopcut`, the shortcuts, bopcut's temporary files, and Bun's download cache when bopcut downloaded Bun;
-- shows what it will remove and stop, then waits for your answer. Your projects are kept unless you choose to remove them too: they move to `Documents\bopcut-workspace` (or next to the `bopcut` folder when Documents is on another drive).
+- removes the `bopcut` folder, the downloaded tools in `%LOCALAPPDATA%\bopcut`, the shortcuts, the line in Settings > Apps, bopcut's temporary files, and Bun's download cache when bopcut downloaded Bun;
+- shows what it will remove and stop, how big it is and how many projects you have, then waits for your answer. Your projects are kept unless you choose to remove them too: they move to `Documents\bopcut-workspace` (to your user folder when OneDrive copies Documents to the cloud, or next to the `bopcut` folder when Documents is on another drive).
 
 bopcut's data in your browser (at `127.0.0.1:3000`) is not removed. Delete it yourself in the browser's site settings.
 

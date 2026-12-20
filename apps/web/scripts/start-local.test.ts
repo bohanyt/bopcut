@@ -6,6 +6,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { endLauncher } from "./end-launcher";
 
 const launcher = fileURLToPath(new URL("../../../script/start-local.mjs", import.meta.url));
 // The dotenv loader that Next's server runs when it starts, copied into each test build.
@@ -68,7 +69,9 @@ const server = http.createServer((req, res) => {
  }
  res.end(JSON.stringify({ label: \${JSON.stringify(label)}, data: process.env.BOPENCUT_DATA, runtime: process.versions.bun ? "bun" : "node" }));
  // Not server.close(): under Bun it can wait forever for a connection that the launcher's check left open.
- if (req.url === "/stop") res.on("close", () => process.exit(0));
+ if (req.url !== "/stop") return;
+ res.on("close", () => process.exit(0));
+ setTimeout(() => process.exit(0), 500);
 });
 server.listen(Number(process.env.PORT), process.env.HOSTNAME);\`);`;
 	await fs.mkdir(web, { recursive: true });
@@ -122,8 +125,7 @@ server.listen(Number(process.env.PORT), process.env.HOSTNAME);\`);`;
 			const response = await fetch(url);
 			expect(await response.json()).toEqual({ label, data: served, runtime: serverRuntime });
 		} finally {
-			await fetch(`${url}/stop`, { signal: AbortSignal.timeout(1000) }).catch(() => launch.kill());
-			await exit;
+			await endLauncher({ url, launcher: launch, ended: exit, log: () => log });
 		}
 		return log;
 	}

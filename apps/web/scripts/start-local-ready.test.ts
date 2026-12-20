@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { endLauncher } from "./end-launcher";
 
 const launcher = fileURLToPath(new URL("../../../script/start-local.mjs", import.meta.url));
 // The dotenv loader that Next's server runs when it starts, copied into each test build.
@@ -22,7 +23,9 @@ await writeFile(modules + "/next/package.json", JSON.stringify({ name: "next" })
 await cp(process.env.TEST_NEXT_ENV, modules + "/@next/env", { recursive: true });
 await writeFile(out + "/server.js", \`const server = require("node:http").createServer((req, res) => {
  res.end(\${JSON.stringify((await readFile("VERSION", "utf8")).trim())});
- if (req.url === "/stop") { res.on("close", () => process.exit(0)); }
+ if (req.url !== "/stop") return;
+ res.on("close", () => process.exit(0));
+ setTimeout(() => process.exit(0), 500);
 });
 server.listen(Number(process.env.PORT), process.env.HOSTNAME);\`);`;
 
@@ -84,8 +87,7 @@ test("a published build is downloaded instead of built, and an update waits unti
 			throw new Error(output.log);
 		}
 		const version = await (await fetch(`http://127.0.0.1:${port}/`)).text();
-		await fetch(`http://127.0.0.1:${port}/stop`, { signal: AbortSignal.timeout(2000) }).catch(() => child.kill());
-		await done;
+		await endLauncher({ url: `http://127.0.0.1:${port}`, launcher: child, ended: done, log: () => output.log });
 		return { version, log: output.log };
 	};
 	const builds = path.join(clone, ".git", "bopencut-local", "builds");

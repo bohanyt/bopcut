@@ -125,7 +125,7 @@ Semuanya unduhan sekitar 300 MB, sudah termasuk editornya, dan memakan sekitar 4
 
 Proyekmu disimpan di `bopcut\workspace`.
 
-Untuk mencopot bopcut, tempel baris ini di PowerShell, atau unduh [uninstall-bopcut.cmd](https://github.com/bohanyt/bopcut/releases/download/installer-windows/uninstall-bopcut.cmd) lalu klik dua kali:
+Untuk mencopot bopcut, buka **Settings > Apps** di Windows, cari bopcut, lalu pilih **Uninstall**. Ini jalan tanpa internet. Atau tempel baris ini di PowerShell, atau unduh [uninstall-bopcut.cmd](https://github.com/bohanyt/bopcut/releases/download/installer-windows/uninstall-bopcut.cmd) lalu klik dua kali:
 
 ```
 irm https://raw.githubusercontent.com/bohanyt/bopcut/main/script/uninstall.ps1 | iex
@@ -133,8 +133,8 @@ irm https://raw.githubusercontent.com/bohanyt/bopcut/main/script/uninstall.ps1 |
 
 Pencopot ini:
 - menghentikan bopcut yang masih berjalan;
-- menghapus folder `bopcut`, alat hasil unduhan di `%LOCALAPPDATA%\bopcut`, shortcut-nya, berkas sementaranya, dan cache unduhan Bun kalau Bun diunduh oleh bopcut;
-- menunjukkan dulu apa saja yang akan dihapus dan dihentikan, lalu menunggu jawabanmu. Proyekmu disimpan kecuali kamu memilih ikut dihapus: dipindah ke `Documents\bopcut-workspace` (atau ke sebelah folder `bopcut` kalau Documents ada di drive lain).
+- menghapus folder `bopcut`, alat hasil unduhan di `%LOCALAPPDATA%\bopcut`, shortcut-nya, barisnya di Settings > Apps, berkas sementaranya, dan cache unduhan Bun kalau Bun diunduh oleh bopcut;
+- menunjukkan dulu apa saja yang akan dihapus dan dihentikan, berapa besarnya dan berapa proyekmu, lalu menunggu jawabanmu. Proyekmu disimpan kecuali kamu memilih ikut dihapus: dipindah ke `Documents\bopcut-workspace` (ke folder penggunamu kalau Documents disalin OneDrive ke awan, atau ke sebelah folder `bopcut` kalau Documents ada di drive lain).
 
 Data bopcut di browser (alamat `127.0.0.1:3000`) tidak ikut terhapus. Hapus sendiri dari pengaturan situs di browser.
 

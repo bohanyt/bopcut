@@ -24,10 +24,12 @@ param(
 	# Keep the projects without asking.
 	[switch]$KeepProjects,
 	# Remove without asking for a yes first.
-	[switch]$Yes
+	[switch]$Yes,
+	# Wait for Enter before the window closes, as when Windows' list of apps opened it.
+	[switch]$Pause
 )
 
-& {
+$remove = {
 	param($Dir, $ToolsDir, $ShortcutDirs, $BunCache, $TempDirs, $KeepIn, $RemoveProjects, $KeepProjects, $Yes)
 	$ErrorActionPreference = "Stop"
 	$ProgressPreference = "SilentlyContinue"
@@ -41,14 +43,16 @@ param(
 			linkDir = "{0} adalah tautan ke folder lain. Jalankan lagi dengan BOPCUT_DIR diisi folder aslinya. Tidak ada yang dihapus."
 			projectsInside = "Proyek disimpan di {0}, yang berisi bopcut sendiri. Pindahkan proyeknya dulu, lalu jalankan lagi. Tidak ada yang dihapus."
 			willRemove = "Yang akan dihapus:"
-			folder = "  - folder bopcut: {0}"
-			tools = "  - alat hasil unduhan di {0}: {1}"
+			folder = "  - folder bopcut: {0}{1}"
+			tools = "  - alat hasil unduhan di {0}: {1}{2}"
 			shortcutItem = "  - shortcut: {0}"
+			entryItem = "  - bopcut di daftar aplikasi Windows"
 			cacheItem = "  - cache unduhan Bun: {0}"
 			tempItem = "  - berkas sementara bopcut"
 			stopItem = "Yang akan dihentikan: {0}"
 			devCopy = "Perhatian: {0} punya perubahan yang belum ada di versi bopcut (salinan untuk pengembangan?). Perubahan itu ikut terhapus."
-			projectsFound = "Proyekmu ada di {0}."
+			projectsFound = "Proyekmu ada di {0}{1}."
+			projectsCount = "{0} proyek"
 			projectsAsk = "Simpan proyeknya? Ketik S untuk simpan (dipindah ke {0}), atau H untuk ikut dihapus [S]"
 			projectsKept = "  Proyek dipindah ke {0}"
 			projectsRemoved = "  Proyek ikut dihapus."
@@ -73,14 +77,16 @@ param(
 			linkDir = "{0} is a link to another folder. Run this again with BOPCUT_DIR set to the real folder. Nothing was removed."
 			projectsInside = "Projects are kept in {0}, which holds bopcut itself. Move them out first, then run this again. Nothing was removed."
 			willRemove = "This will be removed:"
-			folder = "  - the bopcut folder: {0}"
-			tools = "  - the downloaded tools in {0}: {1}"
+			folder = "  - the bopcut folder: {0}{1}"
+			tools = "  - the downloaded tools in {0}: {1}{2}"
 			shortcutItem = "  - shortcut: {0}"
+			entryItem = "  - bopcut in Windows' list of apps"
 			cacheItem = "  - Bun's download cache: {0}"
 			tempItem = "  - bopcut's temporary files"
 			stopItem = "This will be stopped: {0}"
 			devCopy = "Note: {0} has changes that are not in bopcut's own version (a copy for development?). They are removed too."
-			projectsFound = "Your projects are in {0}."
+			projectsFound = "Your projects are in {0}{1}."
+			projectsCount = "{0} projects"
 			projectsAsk = "Keep them? Type K to keep them (moved to {0}), or R to remove them too [K]"
 			projectsKept = "  Projects moved to {0}"
 			projectsRemoved = "  Projects removed too."
@@ -111,6 +117,25 @@ param(
 		($roots | ForEach-Object { try { ([IO.DriveInfo]$_).AvailableFreeSpace } catch { 0 } } | Measure-Object -Sum).Sum
 	}
 
+	# The size of a folder without what is in $without, or $null when adding it up takes too long (a slow disk). Links are not followed.
+	function Get-Size($folder, $without) {
+		$clock = [Diagnostics.Stopwatch]::StartNew()
+		$sum = [long]0
+		$folders = New-Object System.Collections.Stack
+		$folders.Push([IO.DirectoryInfo]$folder)
+		while ($folders.Count) {
+			if ($clock.Elapsed.TotalSeconds -gt 8) { return $null }
+			try { $items = $folders.Pop().GetFileSystemInfos() } catch { continue }
+			foreach ($item in $items) {
+				if ($item -is [IO.FileInfo]) { $sum += $item.Length }
+				elseif (-not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $without -notcontains $item.FullName) { $folders.Push($item) }
+			}
+		}
+		return $sum
+	}
+	function Format-Size($bytes) { if ($bytes -ge 1GB) { "{0:n1} GB" -f ($bytes / 1GB) } else { "{0:n0} MB" -f ($bytes / 1MB) } }
+	function Show-Size($bytes) { if ($null -eq $bytes) { "" } else { " ($(Format-Size $bytes))" } }
+
 	# Removes a folder whole. rd removes links (junctions) without going into them, and the \\?\ form
 	# reaches the long paths under node_modules. Its messages stay in cmd, so a locked file is reported
 	# below instead of stopping this script.
@@ -138,9 +163,12 @@ param(
 			[pscustomobject]@{ File = $file; Dir = Split-Path (Split-Path $target -Parent) -Parent }
 		}
 	})
+	# Its line in Windows' list of apps.
+	$entry = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\bopcut"
+	$entryDir = try { (Get-ItemProperty -LiteralPath $entry -ErrorAction Stop).InstallLocation } catch { $null }
 	if (-not (Test-Path -LiteralPath $Dir)) {
-		$linked = $shortcuts | Where-Object { Test-Bopcut $_.Dir } | Select-Object -First 1
-		if ($linked) { $Dir = $linked.Dir }
+		$linked = @($shortcuts | ForEach-Object { $_.Dir }) + @($entryDir) | Where-Object { Test-Bopcut $_ } | Select-Object -First 1
+		if ($linked) { $Dir = $linked }
 	}
 
 	Write-Host ""
@@ -157,6 +185,7 @@ param(
 	}
 	# Its own shortcuts, and those left pointing at a bopcut folder that is gone.
 	$shortcuts = @($shortcuts | Where-Object { -not (Test-Path -LiteralPath $_.Dir) -or ($hasDir -and (Test-Inside $_.Dir $Dir)) })
+	$hasEntry = $entryDir -and (-not (Test-Path -LiteralPath $entryDir) -or ($hasDir -and (Test-Inside $entryDir $Dir)))
 
 	# The tools: only the folders the installer puts there, each holding its program. In a tools folder
 	# of the user's own (BOPCUT_TOOLS), only those the installer marked as downloaded: the installer also
@@ -187,10 +216,10 @@ param(
 		if ($folder -and (Test-Path -LiteralPath $folder)) {
 			$inHome = (Get-FullPath $folder) -eq (Get-FullPath $env:USERPROFILE)
 			Get-ChildItem -LiteralPath $folder -Force -ErrorAction SilentlyContinue |
-				Where-Object { $_.Name -like ".bopencut-tool-jobs*" -or (-not $inHome -and ($_.Name -like "bopcut-verify-*" -or $_.Name -like "bopcut-words-*" -or $_.Name -like "bopcut-timeline-*" -or $_.Name -like "oc-gif-*")) }
+				Where-Object { $_.Name -like ".bopencut-tool-jobs*" -or (-not $inHome -and ($_.Name -like "bopcut-verify-*" -or $_.Name -like "bopcut-words-*" -or $_.Name -like "bopcut-timeline-*" -or $_.Name -like "oc-gif-*" -or $_.Name -in "bopcut-convert", "bopcut-blender")) }
 		}
 	})
-	if (-not $hasDir -and $tools.Count -eq 0 -and $shortcuts.Count -eq 0) {
+	if (-not $hasDir -and $tools.Count -eq 0 -and $shortcuts.Count -eq 0 -and -not $hasEntry) {
 		Write-Host ($words.notFound -f $Dir)
 		Write-Host ""
 		return
@@ -247,6 +276,10 @@ param(
 		}
 	}
 	$elsewhere = @($elsewhere | Select-Object -Unique)
+	# Documents that OneDrive copies to the cloud would fill it up with videos: the user's own folder then.
+	if ($KeepIn -eq [Environment]::GetFolderPath("MyDocuments") -and (@($env:OneDrive, $env:OneDriveConsumer, $env:OneDriveCommercial) | Where-Object { $_ -and (Test-Inside $KeepIn $_) })) {
+		$KeepIn = $env:USERPROFILE
+	}
 	# Kept projects are moved, never copied: on the bopcut folder's drive, and out of the bopcut folder.
 	if (-not $KeepIn -or [IO.Path]::GetPathRoot((Get-FullPath $KeepIn)) -ne [IO.Path]::GetPathRoot($Dir) -or ($hasDir -and (Test-Inside $KeepIn $Dir))) {
 		$KeepIn = Split-Path $Dir -Parent
@@ -273,12 +306,16 @@ param(
 			})
 		})
 	}
-	$running = Get-Running
+	$running = @(Get-Running)
 
 	Write-Host $words.willRemove
-	if ($hasDir) { Write-Host ($words.folder -f $Dir) }
-	if ($tools.Count) { Write-Host ($words.tools -f $ToolsDir, ($(if ($toolLabels.Count) { $toolLabels -join ", " } else { "-" }))) }
+	if ($hasDir) { Write-Host ($words.folder -f $Dir, (Show-Size (Get-Size $Dir $keepFolders))) }
+	if ($tools.Count) {
+		$sizes = @($tools | ForEach-Object { Get-Size $_ })
+		Write-Host ($words.tools -f $ToolsDir, $(if ($toolLabels.Count) { $toolLabels -join ", " } else { "-" }), (Show-Size $(if ($sizes -notcontains $null) { ($sizes | Measure-Object -Sum).Sum })))
+	}
 	foreach ($shortcut in $shortcuts) { Write-Host ($words.shortcutItem -f $shortcut.File) }
+	if ($hasEntry) { Write-Host $words.entryItem }
 	if ($hasCache) { Write-Host ($words.cacheItem -f $BunCache) }
 	if ($temps.Count) { Write-Host $words.tempItem }
 	if ($running.Count) { Write-Host ($words.stopItem -f (($running | ForEach-Object { "$($_.Name) ($($_.ProcessId))" }) -join ", ")) }
@@ -306,7 +343,10 @@ param(
 			$base = $destination
 			for ($n = 2; (Test-Path -LiteralPath $destination) -or ($moves | Where-Object { $_.To -eq $destination }); $n++) { $destination = "$base-$n" }
 			$moves += [pscustomobject]@{ From = $folder; To = $destination }
-			Write-Host ($words.projectsFound -f $folder)
+			$count = @(Get-ChildItem -LiteralPath (Join-Path $folder "projects") -Directory -Force -ErrorAction SilentlyContinue).Count
+			$size = Get-Size $folder
+			$about = @($(if ($count) { $words.projectsCount -f $count }), $(if ($null -ne $size) { Format-Size $size })) | Where-Object { $_ }
+			Write-Host ($words.projectsFound -f $folder, $(if ($about) { ": " + ($about -join ", ") }))
 		}
 		if ($RemoveProjects) { $keep = $false }
 		elseif (-not $KeepProjects -and -not $Yes) {
@@ -372,15 +412,23 @@ param(
 		Remove-Item -LiteralPath $shortcut.File -Force -ErrorAction SilentlyContinue
 		Write-Host ($words.removed -f $shortcut.File)
 	}
+	if ($hasEntry) { Remove-Item -LiteralPath $entry -Recurse -Force -ErrorAction SilentlyContinue }
 	foreach ($item in $temps) {
 		if ($item.PSIsContainer) { Remove-Tree $item.FullName | Out-Null } else { Remove-Item -LiteralPath $item.FullName -Force -ErrorAction SilentlyContinue }
 	}
 
 	$after = Get-Free $watched
 	Write-Host ""
-	Write-Host ($words.done -f ([Math]::Round([Math]::Max(0, $after - $before) / 1GB, 1)))
+	Write-Host ($words.done -f ([Math]::Round([Math]::Max([long]0, $after - $before) / 1GB, 1)))
 	if ($elsewhere.Count) { Write-Host ($words.elsewhere -f ($elsewhere -join ", ")) }
 	if ($toolsLeft.Count) { Write-Host ($words.toolsLeft -f $ToolsDir, ($toolsLeft -join ", ")) }
 	Write-Host $words.browser
 	Write-Host ""
-} $Dir $ToolsDir $ShortcutDirs $BunCache $TempDirs $KeepIn $RemoveProjects $KeepProjects $Yes
+}
+try {
+	& $remove $Dir $ToolsDir $ShortcutDirs $BunCache $TempDirs $KeepIn $RemoveProjects $KeepProjects $Yes
+} catch {
+	if (-not $Pause) { throw }
+	Write-Host $_
+}
+if ($Pause) { Read-Host $(if ((Get-UICulture).TwoLetterISOLanguageName -eq "id") { "Tekan Enter untuk menutup" } else { "Press Enter to close" }) | Out-Null }
