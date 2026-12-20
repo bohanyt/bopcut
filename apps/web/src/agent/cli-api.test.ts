@@ -60,8 +60,8 @@ test("transcript view reads the saved root and media without a workspace snapsho
 	const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "agent-cli-transcript-view-"));
 	const data = process.env.BOPENCUT_DATA;
 	process.env.BOPENCUT_DATA = workspace;
-	const call = (media?: string) => {
-		const params = new URLSearchParams({ projectId: "demo", ...(media && { media }) });
+	const call = (media?: string, part: Record<string, string> = {}) => {
+		const params = new URLSearchParams({ projectId: "demo", ...(media && { media }), ...part });
 		return handleCli(new Request(`http://localhost:3100/api/agent/cli/transcript-view?${params}`), "transcript-view", workspace);
 	};
 	try {
@@ -90,6 +90,15 @@ test("transcript view reads the saved root and media without a workspace snapsho
 		expect(await (await call("other")).text()).toContain("[no words stored]");
 		expect(await (await call("Recording")).json()).toMatchObject({ error: "More than one media file has this name. Use a media ID: media-voice, other." });
 		expect((await call("missing")).status).toBe(400);
+		expect(await (await call("media-voice", { find: "Hello!" })).text()).toContain("> 1-2 [1-2 hello]");
+		expect(await (await call("media-voice", { from: "3", to: "6" })).text()).toContain("# No known words 3-6");
+		expect(await (await call(undefined, { from: "4", to: "4.5" })).text()).toContain("4-5 |1-2 +0 #1 hello");
+		for (const [media, part, error] of [["media-voice", { from: "9" }, "it ends at 8s"], ["media-voice", { from: "5", to: "2" }, "with to after from"],
+			["media-voice", { from: "x" }, "as seconds"], [undefined, { find: "hello" }, "Pass media with find"], ["media-voice", { find: "?!" }, "the words to look for"]] as const) {
+			const refused = await call(media, part);
+			expect(refused.status).toBe(400);
+			expect(await refused.json()).toMatchObject({ error: expect.stringContaining(error) });
+		}
 		expect(await fs.readdir(workspace)).toEqual(["projects"]);
 
 		const legacy = JSON.stringify({

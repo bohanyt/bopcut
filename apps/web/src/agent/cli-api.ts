@@ -90,7 +90,12 @@ export async function handleCli(req: Request, action: string, workspace: string)
 		if (action === "transcript-view" && req.method === "GET") {
 			if (!requested) return json({ error: "Pass --project-id for a transcript view." }, 400);
 			try {
-				const result = await readTranscriptView(requested, url.searchParams.get("media"), req.signal);
+				const seconds = (key: string) => {
+					const value = url.searchParams.get(key);
+					return value === null ? undefined : value.trim() ? Number(value) : NaN;
+				};
+				const result = await readTranscriptView(requested, url.searchParams.get("media"), req.signal,
+					{ from: seconds("from"), to: seconds("to"), find: url.searchParams.get("find") ?? undefined });
 				return new Response(result, { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
 			} catch (error) {
 				return json({ error: error instanceof Error ? error.message : "Could not read the saved transcript." }, 400);

@@ -9,7 +9,10 @@ import { calculateTotalDuration, type TScene } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { fileInside } from "./inside";
 import { getRootScene } from "./scene-graph";
-import { packTranscript, sourceTranscript, timelineTranscript, type TranscriptMedia } from "./packed-transcript";
+import { packTranscript, sourceTranscript, timelineTranscript, type TranscriptMedia, type TranscriptRange } from "./packed-transcript";
+import { packMatches } from "./transcript-find";
+import { parseSourceWords } from "@/media/words";
+import { foldWord } from "@/media/find-moments/search";
 import { pausesHeard, planSilenceCuts, type SilenceOptions } from "./silence-plan";
 import { ffmpegPauses, type ReadPauses } from "./silence-audio-server";
 import { refineWordEdges, type Silence } from "@/transcription/hosted-words";
@@ -86,7 +89,16 @@ export async function readReviewableProject(projectId: string, signal: AbortSign
 	return { project, projectFile, dir, activeSceneId: active, root, scenes, media };
 }
 
-export async function readTranscriptView(projectId: string, name: string | null, signal: AbortSignal): Promise<string> {
+/** A stored transcript: of the timeline, or of one media file; a part of it, or (of a file) where `find` is said. */
+export async function readTranscriptView(projectId: string, name: string | null, signal: AbortSignal,
+	{ find, ...range }: TranscriptRange & { find?: string } = {}): Promise<string> {
+	const { from = 0, to = Infinity } = range;
+	if (!(from >= 0 && to > from)) throw new Error("Pass from and to as seconds, from 0 on, with to after from.");
+	if (find !== undefined && name === null) throw new Error("Pass media with find: the recording to search.");
+	if (find !== undefined && (find.length > 200 || !find.split(/\s+/).some(foldWord))) throw new Error("Pass find as the words to look for, at most 200 characters.");
+	const inside = (end: number) => {
+		if (from > 0 && from >= end) throw new Error(`Nothing is there from ${from}s on: it ends at ${Number(end.toFixed(2))}s.`);
+	};
 	const { root, scenes, media } = await readReviewableProject(projectId, signal, { includeStaged: name === null, timeline: name === null });
 	if (name !== null) {
 		const exact = media.find((asset) => asset.id === name);
@@ -96,11 +108,14 @@ export async function readTranscriptView(projectId: string, name: string | null,
 			: "No project media matches this name or media ID.");
 		const asset = matches[0];
 		const clip = sourceTranscript(asset, media.some((other) => other.id !== asset.id && other.name === asset.name));
-		return packTranscript([clip], "source", clip.end);
+		inside(clip.end);
+		if (find === undefined) return packTranscript([clip], "source", clip.end, range);
+		return packMatches({ name: asset.name, words: parseSourceWords(asset.words) ?? [], query: find, end: clip.end, ...range });
 	}
 	if (!root) throw new Error("No timeline was saved for this project.");
-	return packTranscript(timelineTranscript(root, scenes, media), "timeline",
-		calculateTotalDuration({ tracks: root.tracks }) / TICKS_PER_SECOND);
+	const end = calculateTotalDuration({ tracks: root.tracks }) / TICKS_PER_SECOND;
+	inside(end);
+	return packTranscript(timelineTranscript(root, scenes, media), "timeline", end, range);
 }
 
 /** Pauses shorter than this do not move a word's edge (as for recorded takes); shorter ones still keep voice out of cuts. */

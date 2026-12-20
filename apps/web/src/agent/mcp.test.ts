@@ -149,6 +149,9 @@ test("tools read projects, transcripts and silence plans of the saved timeline",
 	const transcript = await call("read_transcript", { projectId: "demo" });
 	expect(transcript.isError).toBeUndefined();
 	expect(transcript.content[0].text).toContain("hello");
+	expect((await call("read_transcript", { projectId: "demo", from: 0, to: 0.5 })).content[0].text).not.toContain("hello");
+	expect(await call("read_transcript", { projectId: "demo", find: "hello" })).toMatchObject({ isError: true, content: [{ text: "Pass media with find: the recording to search." }] });
+	expect(await call("read_transcript", { projectId: "demo", from: "soon" })).toMatchObject({ isError: true, content: [{ text: "Pass from as seconds." }] });
 	const plan = await call("plan_silence_cuts", { projectId: "demo", ignoreMedia: ["Music"] });
 	expect(plan.structuredContent.ops).toEqual([{ op: "cut", start: 63 / 30, end: 87 / 30 }, { op: "cut", start: 0, end: 27 / 30 }]);
 	expect((await call("plan_silence_cuts", { projectId: "demo", keepLead: true, minGap: 1.5 })).structuredContent.ops).toEqual([]);
