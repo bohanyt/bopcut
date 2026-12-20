@@ -132,7 +132,7 @@ describe("the shortcuts store in an editor style", () => {
 	test("changes made in one style stay when the person edits in another", () => {
 		// A bopcut key taken off, and an own key that Premiere gives the same tool.
 		store().removeKeybinding("e");
-		store().updateKeybinding({ key: "m", action: "toggle-bookmark" });
+		store().updateKeybinding({ key: "alt+backspace", action: "ripple-delete-selected" });
 		store().setEditorStyle("premiere");
 		store().removeKeybinding("ctrl+k");
 		store().updateKeybinding({ key: "y", action: "undo" });
@@ -141,13 +141,13 @@ describe("the shortcuts store in an editor style", () => {
 
 		store().setEditorStyle("bopcut");
 		expect(store().keybindings.has("e")).toBe(false);
-		expect(store().keybindings.get("m")).toBe("toggle-bookmark");
+		expect(store().keybindings.get("alt+backspace")).toBe("ripple-delete-selected");
 		expect(store().keybindings.get("y")).toBe("undo");
 		expect(store().keybindings.get("u")).toBe("redo");
 		store().setEditorStyle("premiere");
 		expect(store().keybindings.has("ctrl+k")).toBe(false);
 		expect(serializeOverrides(store().overrides)).toEqual({
-			custom: { m: "toggle-bookmark", y: "undo", u: "redo" },
+			custom: { "alt+backspace": "ripple-delete-selected", y: "undo", u: "redo" },
 			removed: { e: "split-right", "ctrl+k": "split-selected" },
 		});
 	});

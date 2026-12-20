@@ -60,6 +60,9 @@ import { slowDownHere } from "@/speed/components/slow-down-here";
 import { makeCover } from "@/cover/make-cover";
 import { splitNeedsSelection, splitWithFeedback } from "@/timeline/split-at-playhead";
 import { sourceViewTakes } from "@/media/source-view";
+import { cutTimes, markerTimes, stepToPoint } from "@/timeline/edit-points";
+import { planNudge } from "@/editing/nudge";
+import { marksOf } from "@/editing/range-marks-store";
 
 export function useEditorActions() {
 	const editor = useEditor();
@@ -298,6 +301,37 @@ export function useEditorActions() {
 		undefined,
 	);
 
+	// Down and Up: the next or previous cut on any track. Shift+M and Ctrl+Shift+M: the next or previous marker.
+	const goToPoint = (points: readonly MediaTime[], direction: 1 | -1) => {
+		const time = stepToPoint({ points, time: editor.playback.getCurrentTime(), direction });
+		if (time !== undefined) navigate({ time });
+	};
+	const cutsHere = () => cutTimes({ tracks: editor.scenes.getActiveScene().tracks, fps: editor.project.getActive().settings.fps });
+	const markersHere = () => markerTimes({ bookmarks: editor.scenes.getActiveScene().bookmarks, fps: editor.project.getActive().settings.fps });
+	useActionHandler("next-cut", () => goToPoint(cutsHere(), 1), undefined);
+	useActionHandler("previous-cut", () => goToPoint(cutsHere(), -1), undefined);
+	useActionHandler("next-marker", () => goToPoint(markersHere(), 1), undefined);
+	useActionHandler("previous-marker", () => goToPoint(markersHere(), -1), undefined);
+
+	// Alt+Left and Alt+Right (Shift for five frames): one Undo step for each press.
+	const nudge = (frames: number) => {
+		if (editor.selection.getActiveSelectionKind() !== "elements") return;
+		const plan = planNudge({
+			tracks: editor.scenes.getActiveScene().tracks,
+			selected: editor.selection.getSelectedElements(),
+			frames,
+			fps: editor.project.getActive().settings.fps,
+		});
+		if (!plan) return;
+		if ("locked" in plan) return toastLockedClips(plan.locked);
+		if ("blocked" in plan) return void toast.info(getBrowserTranslator()("timeline.nudgeBlocked"), { id: "nudge-blocked" });
+		editor.timeline.moveElements({ moves: plan.moves });
+	};
+	useActionHandler("nudge-right", () => nudge(1), undefined);
+	useActionHandler("nudge-left", () => nudge(-1), undefined);
+	useActionHandler("nudge-right-more", () => nudge(5), undefined);
+	useActionHandler("nudge-left-more", () => nudge(-5), undefined);
+
 	useActionHandler(
 		"split",
 		() => {
@@ -351,7 +385,20 @@ export function useEditorActions() {
 	useActionHandler("mark-in", () => sourceViewTakes("mark-in") || markRangeIn(editor), undefined);
 	useActionHandler("mark-out", () => sourceViewTakes("mark-out") || markRangeOut(editor), undefined);
 	useActionHandler("clear-range-marks", () => useRangeMarksStore.getState().clear(), undefined);
-	useActionHandler("cut-marked-range", () => void cutMarkedRangeInEditor(editor), undefined);
+	useActionHandler(
+		"cut-marked-range",
+		(_args, trigger) => {
+			// Shift+Delete with nothing marked: the selected clips go and later clips move back, as Ripple Delete.
+			const marks = marksOf(useRangeMarksStore.getState().marks, editor.scenes.getActiveSceneOrNull()?.id);
+			const marked = marks?.in !== undefined && marks.out !== undefined;
+			if (trigger === "keypress" && !marked && editor.selection.getActiveSelectionKind() === "elements" && editor.selection.getSelectedElements().length > 0) {
+				invokeAction("ripple-delete-selected", undefined, trigger);
+				return;
+			}
+			void cutMarkedRangeInEditor(editor);
+		},
+		undefined,
+	);
 
 	// Q, then the rest moves back to where the clip started: the hole closes without ripple editing,
 	// and nothing else moves. The playhead goes to the join, so playing on checks it.

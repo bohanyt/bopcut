@@ -25,8 +25,10 @@ const ONE_SHOT_ACTIONS: ReadonlySet<string> = new Set([
 	"select-left-on-selected-tracks", "select-right-on-selected-tracks",
 	// Esc with nothing to cancel leaves a compound clip: a held Esc would leave every level up to the top.
 	"cancel-interaction",
+	// A held M would add the marker and take it off again.
+	"toggle-bookmark",
 	// No key in bopcut's own style (some editor styles give one), or a person gives them one in Shortcuts.
-	"toggle-bookmark", "toggle-elements-muted-selected", "toggle-elements-visibility-selected", "toggle-source-audio", "toggle-ripple-editing",
+	"toggle-elements-muted-selected", "toggle-elements-visibility-selected", "toggle-source-audio", "toggle-ripple-editing",
 	"exit-compound", "put-in-3d-scene", "scene3d-free-view",
 ]);
 

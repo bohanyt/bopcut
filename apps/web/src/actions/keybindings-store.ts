@@ -271,6 +271,9 @@ function getPressedKey(ev: KeyboardEvent): Key | null {
 	// Premiere Pro's Extract. By position, like the brackets: the key right of L on a US keyboard, also
 	// where it is a dead key (US-International) or prints another character (German Ä, French ù).
 	if (code === "Quote") return "'";
+	// Timeline zoom, by position too: Shift+= stays "shift+=" (not "+"). The number pad's + and - as well.
+	if (code === "Equal" || code === "NumpadAdd") return "=";
+	if (code === "Minus" || code === "NumpadSubtract") return "-";
 
 	if (code.startsWith("Key")) {
 		const letter = code.slice(3).toLowerCase();

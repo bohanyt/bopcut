@@ -2,6 +2,7 @@ import {
 	BASE_TIMELINE_PIXELS_PER_SECOND,
 	TIMELINE_ZOOM_MAX,
 } from "@/timeline/scale";
+import { TIMELINE_ZOOM_BUTTON_FACTOR } from "@/timeline/components/interaction";
 import { TICKS_PER_SECOND } from "@/wasm";
 
 const PADDING_MAX_RATIO = 0.75;
@@ -23,6 +24,17 @@ export function getTimelineZoomMin({
 		availableWidth / (safeDurationSeconds * BASE_TIMELINE_PIXELS_PER_SECOND);
 
 	return Math.min(TIMELINE_ZOOM_MAX, zoomToFit);
+}
+
+/**
+ * The zoom buttons, = and -: one step in or out. Shift+Z ("fit") is the zoom the timeline cannot go
+ * below, at which all of it shows.
+ */
+export function steppedTimelineZoom({ zoomLevel, minZoom, step }: { zoomLevel: number; minZoom: number; step: "in" | "out" | "fit" }): number {
+	if (step === "fit") return minZoom;
+	return step === "in"
+		? Math.min(TIMELINE_ZOOM_MAX, zoomLevel * TIMELINE_ZOOM_BUTTON_FACTOR)
+		: Math.max(minZoom, zoomLevel / TIMELINE_ZOOM_BUTTON_FACTOR);
 }
 
 export function getTimelinePaddingPx({

@@ -935,3 +935,97 @@ describe("an open source view", () => {
 		expect(selectedNames()).toEqual([]);
 	});
 });
+
+describe("moving through the timeline by keys (#1982)", () => {
+	const at = () => editor.playback.getCurrentTime() / t(1);
+
+	test("Down and Up go from cut to cut, and Shift+M and Ctrl+Shift+M from marker to marker", async () => {
+		await pressKey("ArrowDown", "ArrowDown");
+		expect(at()).toBe(4);
+		await pressKey("ArrowDown", "ArrowDown");
+		expect(at()).toBe(8);
+		// No cut after the end: the playhead stays.
+		await pressKey("ArrowDown", "ArrowDown");
+		expect(at()).toBe(8);
+		await pressKey("ArrowUp", "ArrowUp");
+		await pressKey("ArrowUp", "ArrowUp");
+		expect(at()).toBe(0);
+
+		// M adds a marker in bopcut's own style too.
+		await act(async () => { editor.playback.seek({ time: t(6) }); });
+		await pressKey("m", "KeyM");
+		await act(async () => { editor.playback.seek({ time: t(2) }); });
+		await pressKey("m", "KeyM");
+		expect(editor.scenes.getActiveScene().bookmarks).toHaveLength(2);
+		await act(async () => { editor.playback.seek({ time: t(0) }); });
+		await pressKey("M", "KeyM", { shiftKey: true });
+		expect(at()).toBe(2);
+		await pressKey("M", "KeyM", { shiftKey: true });
+		expect(at()).toBe(6);
+		await pressKey("M", "KeyM", { ctrlKey: true, shiftKey: true });
+		expect(at()).toBe(2);
+	});
+
+	test("Alt+Right and Alt+Left move the selected clips by a frame, five with Shift, one Undo each", async () => {
+		await select(title);
+		await pressKey("ArrowRight", "ArrowRight", { altKey: true });
+		expect(clips().title).toEqual([[1 / 30, 4 + 1 / 30]]);
+		await pressKey("ArrowRight", "ArrowRight", { altKey: true, shiftKey: true });
+		expect(clips().title[0][0]).toBeCloseTo(6 / 30, 9);
+		// The playhead stays where it was.
+		expect(at()).toBe(1);
+		await act(async () => { editor.command.undo(); });
+		expect(clips().title).toEqual([[1 / 30, 4 + 1 / 30]]);
+		await act(async () => { editor.command.undo(); });
+		expect(clips()).toEqual(whole);
+
+		// The clip before it is in the way: nothing moves, and it says so.
+		const info = spyOn(toast, "info");
+		try {
+			await select(next);
+			await pressKey("ArrowLeft", "ArrowLeft", { altKey: true });
+			expect(clips()).toEqual(whole);
+			expect(info).toHaveBeenCalledTimes(1);
+		} finally {
+			info.mockRestore();
+		}
+	});
+
+	test("Shift+Delete with nothing marked ripple deletes the selection; with In and Out it cuts the range", async () => {
+		await select(bg);
+		await pressKey("Delete", "Delete", { shiftKey: true });
+		expect(clips().next).toEqual([[0, 4]]);
+		expect(clips().bg).toBeUndefined();
+		await act(async () => { editor.command.undo(); });
+		expect(clips()).toEqual(whole);
+
+		// Marked from 1 s to 2 s: that second goes from every track, whatever is selected.
+		await press("i");
+		await act(async () => { editor.playback.seek({ time: t(2) }); });
+		await press("o");
+		await select(bg);
+		await pressKey("Delete", "Delete", { shiftKey: true });
+		expect(clips().next).toEqual([[3, 7]]);
+	});
+
+	test("= and - zoom the timeline and Shift+Z fits it, by the key's place on the keyboard", async () => {
+		const { bindAction, unbindAction } = await import("./registry");
+		const calls: string[] = [];
+		const handlers = (["timeline-zoom-in", "timeline-zoom-out", "timeline-zoom-fit"] as const).map((action) => {
+			const handler = () => { calls.push(action); };
+			bindAction(action, handler);
+			return [action, handler] as const;
+		});
+		try {
+			await pressKey("=", "Equal");
+			await pressKey("-", "Minus");
+			// Shift+= types +: still the key of =, so not bound to anything here.
+			await pressKey("+", "Equal", { shiftKey: true });
+			await pressKey("+", "NumpadAdd");
+			await pressKey("Z", "KeyZ", { shiftKey: true });
+			expect(calls).toEqual(["timeline-zoom-in", "timeline-zoom-out", "timeline-zoom-in", "timeline-zoom-fit"]);
+		} finally {
+			for (const [action, handler] of handlers) unbindAction(action, handler);
+		}
+	});
+});
