@@ -263,8 +263,8 @@ function PresetDuration({
 	);
 }
 
-/** What the tab shows of a clip: the presets' params, its length, and the movement while it shows. */
-const SHOWN_PARAMS = [...Object.values(PRESET_PARAM), "typewriter", "typewriterCaret"];
+/** What the tab shows of a clip: the presets' params, its length, and the movement while it shows (a pulse is a share of the size). */
+const SHOWN_PARAMS = [...Object.values(PRESET_PARAM), "typewriter", "typewriterCaret", "transform.scaleX", "transform.scaleY"];
 const shows = (element: TimelineElement) => [element.duration, element.animations, ...SHOWN_PARAMS.map((key) => element.params?.[key])];
 
 export function AnimationTab({
