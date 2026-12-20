@@ -166,8 +166,8 @@ export function ScriptPanel({ projectId }: { projectId: string }) {
 	}, [line, lines]);
 
 	// The line being read stays in the middle while the person steps through the script, or starts at
-	// the top when it is taller than the panel. Only the
-	// list scrolls (scrollIntoView would also scroll the docked panel and hide its header).
+	// the top when it is taller than the list. Only the list scrolls (scrollIntoView would also scroll
+	// the docked panel and hide its header).
 	useEffect(() => {
 		if (scrolling) return;
 		const element = list.current;
