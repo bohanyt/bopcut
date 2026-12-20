@@ -18,7 +18,7 @@ Dengan cara mana pun, pemasang ini:
 - menaruh shortcut **bopcut** di desktop dan di menu Start.
 - menjalankan bopcut dan membukanya di browser.
 
-Semuanya unduhan sekitar 300 MB, sudah termasuk editornya, dan memakan sekitar 400 MB ruang disk. Jangan klik di dalam jendelanya selama ia bekerja: di Windows 10, klik menjedanya sampai kamu menekan Enter. Setelah itu cukup klik dua kali shortcut **bopcut**. Jendela yang terbuka adalah bopcut itu sendiri: biarkan terbuka selama mengedit, dan tutup untuk berhenti. bopcut memperbarui dirinya sendiri setiap dijalankan.
+Semuanya unduhan sekitar 300 MB, sudah termasuk editornya, dan memakan sekitar 400 MB ruang disk. Sebelum mulai ia memeriksa ruang kosong (paling banyak sekitar 1,3 GB selama bekerja), mencocokkan setiap alat yang diunduh dengan checksum dari pembuatnya, dan berhenti dengan pesan kalau koneksi macet semenit, bukan menggantung. Jangan klik di dalam jendelanya selama ia bekerja: di Windows 10, klik menjedanya sampai kamu menekan Enter. Setelah itu cukup klik dua kali shortcut **bopcut**. Jendela yang terbuka adalah bopcut itu sendiri: biarkan terbuka selama mengedit, dan tutup untuk berhenti. bopcut memperbarui dirinya sendiri setiap dijalankan.
 
 Proyekmu disimpan di `bopcut\workspace`.
 

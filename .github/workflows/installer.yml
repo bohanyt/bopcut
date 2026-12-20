@@ -31,6 +31,16 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: A full disk stops it at once
+        env:
+          BOPCUT_FREE_MB: "100"
+        run: |
+          $place = Join-Path $env:RUNNER_TEMP "full"
+          try { & script\install.ps1 -Dir "$place\bopcut" -ToolsDir "$place\tools" -NoShortcut -NoStart; throw "it went on" } catch { $said = $_.Exception.Message }
+          $said
+          if ($said -notmatch "needs about [\d.]+ GB free on [A-Z]:, and 0\.1 GB is free") { throw "another reason: $said" }
+          if (Test-Path "$place\tools") { throw "it downloaded something" }
+
       - name: Install
         run: |
           $place = Join-Path $env:RUNNER_TEMP "place"
