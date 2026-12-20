@@ -7,6 +7,7 @@
 // has a dot inside the name.
 import type { ElementParamDefinition } from "@/params/registry";
 import type { ParamValues } from "@/params";
+import { holdParamDefinition, parseHoldKey } from "./hold";
 
 export const PART_CHANNELS = ["visible", "positionX", "positionY", "positionZ", "rotationX", "rotationY", "rotationZ", "scale"] as const;
 export type PartChannel = (typeof PART_CHANNELS)[number];
@@ -20,6 +21,14 @@ export const partParamKey = (name: string, channel: PartChannel) => `part.${name
 export function parsePartKey(key: string): { name: string; channel: PartChannel } | null {
 	const match = KEY.exec(key);
 	return match ? { name: match[1], channel: match[2] as PartChannel } : null;
+}
+
+/** The param of a part's channel (`part.<node>.<channel>`) or of a hand that holds one (`hold.<hand>.<channel>`), or null for any other key. */
+export function modelPartParam(key: string): ElementParamDefinition | null {
+	const part = parsePartKey(key);
+	if (part) return partParamDefinition(part.name, part.channel);
+	const hold = parseHoldKey(key);
+	return hold && holdParamDefinition(hold.hand, hold.channel);
 }
 
 /** The parts a clip moves: those with keyframes, or a value that differs from rest. */

@@ -1,4 +1,5 @@
 import type { ParamValues } from "@/params";
+import { modelHolds } from "./hold";
 import { partOffsets } from "./parts";
 
 /**
@@ -119,6 +120,8 @@ export function model3dState(params: ParamValues) {
 		softEdge: Math.max(0, value("modelSoftEdge", 0)),
 		/** Named nodes moved on their own (see parts). */
 		parts: partOffsets(params),
+		/** Hands that hold a part (see hold); undefined without one. */
+		holds: modelHolds(params),
 		rotation: [radians(value("rotationX", 0)), radians(value("rotationY", 0)), radians(value("rotationZ", 0))] as const,
 		scale: Math.max(0.01, value("modelScale", 1)),
 		distance: Math.max(0.1, value("cameraDistance", 3.5)),

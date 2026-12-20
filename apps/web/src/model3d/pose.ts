@@ -3,6 +3,8 @@
 // the renderer draws it (same placement, animation time, params and camera), so what is picked and
 // turned is what is on screen.
 import * as THREE from "three";
+import type { Hold } from "./hold";
+import { armParts, isBelow, outOfReach, partsAbove } from "./hold-solver";
 import { type PreparedModel, modelCamera, poseModel } from "./render";
 import type { Model3dState } from "./state";
 
@@ -82,6 +84,79 @@ export function turnedPartRotation({ model, state, time, part, turn }: { model: 
 	const next = offset.clone().multiply(world.clone().invert().multiply(sceneTurn).multiply(world));
 	const euler = new THREE.Euler().setFromQuaternion(next.normalize(), "XYZ");
 	return [euler.x, euler.y, euler.z].map((radians) => Math.round(((radians * 180) / Math.PI) * 100) / 100) as [number, number, number];
+}
+
+/**
+ * What a part can hold as a hand: the parts above it, nearest first, of which two are its arm, and the parts
+ * it can hold, which are all but the whole model and those that hang from the arm. Null for a part with no arm.
+ */
+export function holdChoices(model: PreparedModel, arm: Pick<Hold, "hand" | "forearm" | "upperArm">): { above: string[]; forearm: string; upperArm: string; objects: string[] } | null {
+	const names = armParts(model, arm);
+	if (!names) return null;
+	const upper = model.parts.get(names.upperArm)!.node;
+	// A rigged mesh stays where it is while its bones move: there is nothing to hold on to but the bones.
+	const objects = [...model.parts].flatMap(([name, { node }]) => (node === model.fileNode.node || isBelow(node, upper) || node instanceof THREE.SkinnedMesh ? [] : [name]));
+	return { above: partsAbove(model, arm.hand), ...names, objects };
+}
+
+/**
+ * Where a hand takes hold of a part, in the part's own space: where the hand is, when that is by the part (it
+ * was posed there), or else the nearest spot of the part within the arm's reach. A part with no shape (a bone) is
+ * held at its origin.
+ */
+export function gripPoint({ model, state, time, hold }: { model: PreparedModel; state: Model3dState; time: number; hold: Pick<Hold, "hand" | "forearm" | "upperArm" | "object"> }): [number, number, number] {
+	const names = armParts(model, hold);
+	const object = model.parts.get(hold.object)?.node;
+	if (!names || !object) return [0, 0, 0];
+	posed(model, { ...state, holds: state.holds?.filter(({ hand }) => hand !== hold.hand) }, time);
+	const place = (name: string) => model.parts.get(name)!.node.getWorldPosition(new THREE.Vector3());
+	const hand = place(hold.hand), elbow = place(names.forearm), shoulder = place(names.upperArm);
+	const near = nearestSpot({ object, hand, shoulder, reach: (shoulder.distanceTo(elbow) + elbow.distanceTo(hand)) * 0.98, except: model.parts.get(names.upperArm)!.node });
+	const spot = near && near.distanceTo(hand) < elbow.distanceTo(hand) * 0.35 ? hand : near ?? object.getWorldPosition(new THREE.Vector3());
+	// A part scaled to nothing has no places.
+	return object.worldToLocal(spot).toArray().map((value) => (Number.isFinite(value) ? Number(value.toPrecision(6)) : 0)) as [number, number, number];
+}
+
+/**
+ * The spot nearest to a hand on the meshes of an object that its arm reaches, or the one nearest to the shoulder when
+ * it reaches none. Meshes that hang from `except` do not count; null without any.
+ */
+function nearestSpot({ object, hand, shoulder, reach, except }: { object: THREE.Object3D; hand: THREE.Vector3; shoulder: THREE.Vector3; reach: number; except: THREE.Object3D }): THREE.Vector3 | null {
+	let best: THREE.Vector3 | null = null;
+	let bestCost = Number.POSITIVE_INFINITY;
+	const triangle = new THREE.Triangle();
+	const spot = new THREE.Vector3(), inner = new THREE.Vector3();
+	object.traverse((mesh) => {
+		if (!(mesh instanceof THREE.Mesh) || isBelow(mesh, except)) return;
+		const geometry: THREE.BufferGeometry = mesh.geometry;
+		const count = geometry.index?.count ?? geometry.getAttribute("position").count;
+		const corner = (nth: number, into: THREE.Vector3) => mesh.getVertexPosition(geometry.index ? geometry.index.getX(nth) : nth, into).applyMatrix4(mesh.matrixWorld);
+		for (let nth = 0; nth + 2 < count; nth += 3) {
+			corner(nth, triangle.a);
+			corner(nth + 1, triangle.b);
+			corner(nth + 2, triangle.c);
+			triangle.closestPointToPoint(hand, spot);
+			triangle.closestPointToPoint(shoulder, inner);
+			const within = inner.distanceTo(shoulder) <= reach;
+			// The triangle's nearest spot to the hand, or on the way there from the one nearest to the shoulder, as far as the arm goes.
+			if (!within) spot.copy(inner);
+			else for (let step = 0; step < 24 && spot.distanceTo(shoulder) > reach; step++) spot.lerp(inner, 0.1);
+			const cost = within ? spot.distanceTo(hand) : reach * 4 + spot.distanceTo(shoulder);
+			if (cost < bestCost) {
+				best = spot.clone();
+				bestCost = cost;
+			}
+		}
+	});
+	return best;
+}
+
+/** Whether a hand is too far from what it holds at a moment: its arm is straight then, and points at it. */
+export function handOutOfReach({ model, state, time, hand }: { model: PreparedModel; state: Model3dState; time: number; hand: string }): boolean {
+	const hold = state.holds?.find((one) => one.hand === hand);
+	if (!hold) return false;
+	posed(model, state, time);
+	return outOfReach(model, hold);
 }
 
 /** A turn in the picture's plane (toward the camera is +z): `angle` radians counterclockwise on screen. */
