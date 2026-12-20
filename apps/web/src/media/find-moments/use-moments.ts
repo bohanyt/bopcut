@@ -53,6 +53,10 @@ export function momentOf(moments: readonly Moment[], part: Span): Moment | null 
 	return best;
 }
 
+/** The moment the middle of a line is in; not a rejected one. */
+export const momentAt = (moments: readonly Moment[], { start, end }: { start: number; end: number }): Moment | null =>
+	moments.find((moment) => moment.state !== "rejected" && (start + end) / 2 >= moment.start && (start + end) / 2 < moment.end) ?? null;
+
 /** Every moment that is on the timeline once `part` is; a rejected one only when `part` is that passage, not one around it. */
 export const momentsIn = (moments: readonly Moment[], part: Span): Moment[] =>
 	moments.filter((moment) => (moment.state === "rejected" ? isSamePassage(moment, { start: part.from, end: part.to }) : shared(moment, part) > 0));

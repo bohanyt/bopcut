@@ -23,7 +23,7 @@ import { MomentsList } from "./moments-list";
 import { type Hit, searchIndex, searchWords } from "./search";
 import { moveEnd, partOfWords, USUAL_LENGTH, type WordRange, wordsInPart } from "./selection";
 import { keepPlace, placeIn, useFindMoments } from "./store";
-import { isOnTimeline, momentOf, type Span, useMoments } from "./use-moments";
+import { isOnTimeline, momentAt, momentOf, type Span, useMoments } from "./use-moments";
 
 const clock = (seconds: number) => formatTime(Math.floor(seconds));
 const NO_HITS: { exact: Hit[]; similar: Hit[] } = { exact: [], similar: [] };
@@ -492,6 +492,7 @@ export function Transcript({ asset, words: stored, topSlot }: { asset: ClipMedia
 						{list.rows.map((index) => {
 							const row = rows[index];
 							const isLine = row.kind === "line";
+							const moment = momentAt(moments, row);
 							return (
 								<TextRow
 									key={index}
@@ -504,6 +505,8 @@ export function Transcript({ asset, words: stored, topSlot }: { asset: ClipMedia
 									isHeard={index === heard}
 									isUsed={isLine && isOnTimeline(used, row)}
 									usedLabel={t("moments.onTimeline")}
+									momentName={moment ? `${t(moment.by === "agent" ? "moments.ai" : "moments.you")} · ${moment.title}` : ""}
+									isMomentStart={!!moment && (index === 0 || momentAt(moments, rows[index - 1]) !== moment)}
 									quietLabel={isLine ? "" : t("moments.quiet", { time: clock(row.end - row.start) })}
 									selectedFrom={isLine && range && range.first <= row.last && range.last >= row.first ? Math.max(range.first, row.first) : -1}
 									selectedTo={isLine && range && range.first <= row.last && range.last >= row.first ? Math.min(range.last, row.last) : -1}
@@ -610,9 +613,11 @@ function withWords(words: readonly SourceWord[], range: WordRange, cut: { start:
 	};
 }
 
-const TextRow = memo(function TextRow({ id, index, row, words, top, isActive, isHeard, isUsed, usedLabel, quietLabel, selectedFrom, selectedTo, isFirst, isLast, isHit, hitFrom, hitTo, onGrip }: {
+const TextRow = memo(function TextRow({ id, index, row, words, top, isActive, isHeard, isUsed, usedLabel, momentName, isMomentStart, quietLabel, selectedFrom, selectedTo, isFirst, isLast, isHit, hitFrom, hitTo, onGrip }: {
 	id: string; index: number; row: Row; words: readonly SourceWord[]; top: number;
 	isActive: boolean; isHeard: boolean; isUsed: boolean; usedLabel: string; quietLabel: string;
+	/** Whose moment the line is in and what it is called, or "". Tinted only: a moment that comes moves no text. */
+	momentName: string; isMomentStart: boolean;
 	/** The chosen words on this line, or -1. */
 	selectedFrom: number; selectedTo: number;
 	/** The selection starts, or ends, on this line. */
@@ -656,8 +661,11 @@ const TextRow = memo(function TextRow({ id, index, row, words, top, isActive, is
 			aria-selected={selectedFrom >= 0}
 			data-row={index}
 			data-active={isActive || undefined}
+			data-in-moment={momentName ? (isMomentStart ? "start" : "inside") : undefined}
+			title={momentName || undefined}
 			className={cn(
 				"absolute inset-x-0 flex gap-2 border-l-2 border-transparent py-1 pr-2 pl-1.5 text-sm leading-5",
+				momentName && "bg-violet-500/10",
 				isUsed && "border-l-emerald-500/70",
 				isHeard && "bg-accent/60 border-l-primary",
 				isActive && "group-focus-visible/text:outline-ring group-focus-visible/text:outline-1 group-focus-visible/text:-outline-offset-1 group-focus-visible/text:outline-dashed",
@@ -666,10 +674,11 @@ const TextRow = memo(function TextRow({ id, index, row, words, top, isActive, is
 		>
 			{/* biome-ignore lint/a11y/useSemanticElements: see the grid. */}
 			{/* biome-ignore lint/a11y/useFocusableInteractive: see the row. */}
-			<span role="gridcell" className="text-muted-foreground w-12 shrink-0 text-right text-xs leading-5 tabular-nums">{clock(row.start)}</span>
+			<span role="gridcell" className={cn("text-muted-foreground w-12 shrink-0 text-right text-xs leading-5 tabular-nums", isMomentStart && "font-semibold text-violet-600 dark:text-violet-300")}>{clock(row.start)}</span>
 			{/* biome-ignore lint/a11y/useSemanticElements: see the grid. */}
 			{/* biome-ignore lint/a11y/useFocusableInteractive: see the row. */}
 			<span role="gridcell" className={cn("min-w-0 flex-1 wrap-break-word", row.kind === "quiet" && "text-muted-foreground text-xs leading-5 italic")}>
+				{isMomentStart && <span className="sr-only">{momentName}: </span>}
 				{row.kind === "quiet" ? quietLabel : spans}
 				{isUsed && <span className="sr-only">{usedLabel}</span>}
 			</span>

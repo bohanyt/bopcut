@@ -355,6 +355,26 @@ test("the AI's moments are played, added with the ends the person gave them, and
 	expect(row(4).dataset.active).toBe("true");
 });
 
+test("the lines of a moment are marked in the text, without its first line moving", async () => {
+	const server = serveMoments(proposed());
+	openEditor();
+	await render();
+	await settle();
+	const marked = () => all("[data-in-moment]").map((line) => `${line.dataset.row} ${line.dataset.inMoment} ${line.title}`);
+	const tops = all("[data-row]").map((line) => line.style.top);
+	const marks = marked();
+	expect(marks.some((mark) => mark.endsWith("AI · Scared by a sound"))).toBe(true);
+	expect(marks.filter((mark) => mark.includes("AI · Hello"))[0]).toContain("0 start");
+	expect(row(0).querySelector(".sr-only")?.textContent).toBe("AI · Hello: ");
+	// A rejected one is a moment no more.
+	await click(find("[data-view='moments']") as HTMLElement);
+	await pressButton("m2", "Reject");
+	expect(marked().some((mark) => mark.includes("Hello"))).toBe(false);
+	expect(marked()).toHaveLength(marks.filter((mark) => !mark.includes("Hello")).length);
+	expect(all("[data-row]").map((line) => line.style.top)).toEqual(tops);
+	expect(server.sent).toHaveLength(1);
+});
+
 test("a passage is kept for later with Shift+Enter, and all kept ones are added as one step", async () => {
 	const server = serveMoments([]);
 	const editor = openEditor();
