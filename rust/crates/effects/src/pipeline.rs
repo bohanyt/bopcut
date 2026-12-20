@@ -25,6 +25,9 @@ const GLOW_COMPOSITE_SHADER_ID: &str = "glow-composite";
 const GLOW_COMPOSITE_SHADER_SOURCE: &str = include_str!("shaders/glow_composite.wgsl");
 const OUTLINE_SPREAD_SHADER_ID: &str = "outline-spread";
 const OUTLINE_SPREAD_SHADER_SOURCE: &str = include_str!("shaders/outline_spread.wgsl");
+const OUTLINE_NEAR_SHADER_SOURCE: &str = include_str!("shaders/outline_near.wgsl");
+/// The texels per side of a cell in the map of where an outline can be (`outline_near.wgsl`).
+const OUTLINE_CELL: u32 = 8;
 /// The last pass of an outline, over the chain's source like a glow's.
 const OUTLINE_COMPOSITE_SHADER_ID: &str = "outline-composite";
 const OUTLINE_COMPOSITE_SHADER_SOURCE: &str = include_str!("shaders/outline_composite.wgsl");
@@ -45,7 +48,7 @@ const COMPOSITE_SHADERS: [(&str, &str, &str, &str); 2] = [
 ];
 /// The effects whose uniforms are plain numbers (see `number_uniforms`): id, WGSL, and the labels of
 /// its shader module and pipeline.
-const NUMBER_EFFECT_SHADERS: [(&str, &str, &str, &str); 6] = [
+const NUMBER_EFFECT_SHADERS: [(&str, &str, &str, &str); 5] = [
     (
         COLOR_ADJUST_SHADER_ID,
         COLOR_ADJUST_SHADER_SOURCE,
@@ -75,12 +78,6 @@ const NUMBER_EFFECT_SHADERS: [(&str, &str, &str, &str); 6] = [
         GLOW_THRESHOLD_SHADER_SOURCE,
         "effects-glow-threshold-shader",
         "effects-glow-threshold-pipeline",
-    ),
-    (
-        OUTLINE_SPREAD_SHADER_ID,
-        OUTLINE_SPREAD_SHADER_SOURCE,
-        "effects-outline-spread-shader",
-        "effects-outline-spread-pipeline",
     ),
 ];
 const LUT_3D_SHADER_ID: &str = "lut-3d";
@@ -132,6 +129,7 @@ pub struct EffectPipeline {
     /// Shrinks passes that already ran at full size, in premultiplied color.
     downsample_premultiplied_pipeline: wgpu::RenderPipeline,
     upsample_unpremultiply_pipeline: wgpu::RenderPipeline,
+    outline_near_pipeline: wgpu::RenderPipeline,
     /// By shader id (see `COMPOSITE_SHADERS`).
     composite_pipelines: HashMap<String, wgpu::RenderPipeline>,
     /// Most recently used first.
@@ -360,6 +358,32 @@ impl EffectPipeline {
                 effect_pipeline(pipeline_label, &module, "fragment_main"),
             );
         }
+        let outline_module = |label: &'static str, source: &'static str| {
+            context
+                .device()
+                .create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some(label),
+                    source: wgpu::ShaderSource::Wgsl(source.into()),
+                })
+        };
+        let outline_near_pipeline = effect_pipeline(
+            "effects-outline-near-pipeline",
+            &outline_module("effects-outline-near-shader", OUTLINE_NEAR_SHADER_SOURCE),
+            "fragment_main",
+        );
+        // Reads the map of where the outline can be as group 2.
+        pipelines.insert(
+            OUTLINE_SPREAD_SHADER_ID.to_string(),
+            pipeline_with_layout(
+                "effects-outline-spread-pipeline",
+                &source_pipeline_layout,
+                &outline_module(
+                    "effects-outline-spread-shader",
+                    OUTLINE_SPREAD_SHADER_SOURCE,
+                ),
+                "fragment_main",
+            ),
+        );
         for (id, source, shader_label, pipeline_label) in TABLE_EFFECT_SHADERS {
             let module = context
                 .device()
@@ -447,6 +471,7 @@ impl EffectPipeline {
             downsample_pipeline,
             downsample_premultiplied_pipeline,
             upsample_unpremultiply_pipeline,
+            outline_near_pipeline,
             composite_pipelines,
             scratch: Mutex::new(Vec::new()),
         }
@@ -693,6 +718,7 @@ impl EffectPipeline {
         downsample: Option<[u32; 2]>,
     ) -> Result<usize, EffectsError> {
         let mut current = 0;
+        let mut near_outline = None;
         for pass in passes {
             let pipeline = self.pipelines.get(&pass.shader).ok_or_else(|| {
                 EffectsError::UnknownEffectShader {
@@ -702,6 +728,11 @@ impl EffectPipeline {
             let mut uniforms = pack_effect_uniforms(pass, width, height)?;
             if let Some(factors) = downsample {
                 scale_blur_uniforms(&mut uniforms, factors);
+            }
+            let spreads = pass.shader == OUTLINE_SPREAD_SHADER_ID;
+            if spreads && near_outline.is_none() {
+                near_outline =
+                    Some(self.near_outline(context, encoder, &pair[current], uniforms)?);
             }
             let table = if reads_table(&pass.shader) {
                 let id = pass.table.as_deref().unwrap_or_default();
@@ -721,6 +752,7 @@ impl EffectPipeline {
                 encoder,
                 PassOptions {
                     uniforms: Some(bytemuck::bytes_of(&uniforms)),
+                    source: near_outline.as_ref().filter(|_| spreads),
                     table: table.as_ref(),
                     ..PassOptions::new(pipeline, &pair[current], &pair[1 - current])
                 },
@@ -728,6 +760,43 @@ impl EffectPipeline {
             current = 1 - current;
         }
         Ok(current)
+    }
+
+    /// The map of where an outline can be, for its spread passes: `clip` (premultiplied) in cells of
+    /// `OUTLINE_CELL` texels, widened by the outline's reach. `spread` is the first pass's uniforms.
+    fn near_outline(
+        &self,
+        context: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        clip: &wgpu::Texture,
+        spread: EffectUniformBuffer,
+    ) -> Result<wgpu::Texture, gpu::GpuError> {
+        let [width, height] = spread.resolution.map(|side| side as u32);
+        let map = self.scratch_textures(
+            context,
+            width.div_ceil(OUTLINE_CELL),
+            height.div_ceil(OUTLINE_CELL),
+        )?;
+        let cells = (spread.scalars[1] / OUTLINE_CELL as f32).ceil();
+        for (step, input, output) in [
+            (0.0, clip, &map[0]),
+            (1.0, &map[0], &map[1]),
+            (2.0, &map[1], &map[0]),
+        ] {
+            let uniforms = EffectUniformBuffer {
+                scalars: [step, cells, 0.0, 0.0],
+                ..spread
+            };
+            self.run_pass(
+                context,
+                encoder,
+                PassOptions {
+                    uniforms: Some(bytemuck::bytes_of(&uniforms)),
+                    ..PassOptions::new(&self.outline_near_pipeline, input, output)
+                },
+            );
+        }
+        Ok(map[0].clone())
     }
 
     /// Draws one full-screen pass from `input` into `output`, cleared first.
@@ -816,7 +885,8 @@ struct PassOptions<'a> {
     output: &'a wgpu::Texture,
     /// Group 1, for a pipeline that has uniforms.
     uniforms: Option<&'a [u8]>,
-    /// The chain's source, as group 2, for a pass that composites over it.
+    /// The chain's source, as group 2, for a pass that composites over it, or the map an outline's
+    /// spread reads.
     source: Option<&'a wgpu::Texture>,
     /// A table of colors, as group 2, for a pass that looks colors up (it has no `source`).
     table: Option<&'a wgpu::BindGroup>,
@@ -1141,6 +1211,7 @@ mod tests {
         for (id, _, _, _) in NUMBER_EFFECT_SHADERS.into_iter().chain(COMPOSITE_SHADERS) {
             assert!(number_uniforms(id).is_some(), "{id} has no uniforms listed");
         }
+        assert!(number_uniforms(OUTLINE_SPREAD_SHADER_ID).is_some());
         let grain = EffectPass {
             shader: GRAIN_SHADER_ID.to_string(),
             uniforms: HashMap::from(

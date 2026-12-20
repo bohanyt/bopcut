@@ -69,7 +69,7 @@ A wide blur runs on a smaller copy: if the chain's last run of horizontal and ve
 
 A glow (`glow.ts`) is `glow-threshold` (keeps the bright parts), the blur, and `glow-composite`, which lights the chain's source with the blurred bright parts as a screen blend. `glow-composite` reads the source as well as its input (bound at `@group(2)`), so it must be the chain's last pass, and it writes straight color itself.
 
-An outline (`outline.ts`) is `outline-spread` along the rows and then the columns, which leaves each pixel's distance to the clip's shape (whole texels in red, the rest in green), and `outline-composite`, which draws the source over a solid shape that reaches that far. It is bound and placed like `glow-composite`. A layer is drawn at its opacity before its effects run, and a faded clip has no clear edge to follow, so `compositor/outline-opacity.ts` gives the opacity to that last pass instead, as a frame leaves for the compositor.
+An outline (`outline.ts`) is `outline-spread` along the rows and then the columns, which leaves each pixel's distance to the clip's shape (whole texels in red, the rest in green; a small map made first, `outline_near.wgsl`, keeps the search to where the shape is within reach), and `outline-composite`, which draws the source over a solid shape that reaches that far. It is bound and placed like `glow-composite`. A layer is drawn at its opacity before its effects run, and a faded clip has no clear edge to follow, so `compositor/outline-opacity.ts` gives the opacity to that last pass instead, as a frame leaves for the compositor.
 
 ### Tables of colors
 

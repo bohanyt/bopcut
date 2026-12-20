@@ -16,6 +16,9 @@ struct EffectUniforms {
 // Bound with the texture; this pass reads texels directly.
 @group(0) @binding(1) var input_sampler: sampler;
 @group(1) @binding(0) var<uniform> uniforms: EffectUniforms;
+// Where the clip is within reach, a cell for each 8 x 8 texels (outline_near.wgsl).
+@group(2) @binding(0) var near_texture: texture_2d<f32>;
+@group(2) @binding(1) var near_sampler: sampler;
 
 // Nothing of the clip within reach.
 const FAR: f32 = 255.0;
@@ -46,6 +49,9 @@ fn nearest(pixel: vec2i, columns: bool) -> f32 {
 @fragment
 fn fragment_main(input: VertexOutput) -> @location(0) vec4f {
     let pixel = vec2i(floor(input.position.xy));
+    if (textureLoad(near_texture, pixel / 8, 0).a < 0.5) {
+        return pack_distance(FAR);
+    }
     let columns = uniforms.scalars.x > 0.5;
     let reach = i32(clamp(uniforms.scalars.y, 0.0, FAR - 1.0));
     let across = select(vec2i(1, 0), vec2i(0, 1), columns);
