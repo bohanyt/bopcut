@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { Cancelled } from "@/retrieval/jobs";
-import { runProcess, withToolScratch } from "@/retrieval/process";
+import { runHeavyTool, withToolScratch } from "@/retrieval/process";
 import { commandFromSetting, type Runner, toolsFromEnv } from "@/retrieval/server";
 import { renameWithRetry } from "@/services/storage/server/files";
 import { exists, hasOneSource, toolFailure, toolSourceFile } from "./tool-source";
@@ -52,7 +52,7 @@ async function wavSeconds(file: string): Promise<number | null> {
  * A failed, cancelled or timed-out run leaves earlier files of the same name as they were.
  */
 export async function separateCommand(input: SeparateInput, filesRoot: string, signal: AbortSignal, {
-	setting = process.env.BOPENCUT_SEPARATE, runner = runProcess, ffmpeg = toolsFromEnv().ffmpeg,
+	setting = process.env.BOPENCUT_SEPARATE, runner = runHeavyTool, ffmpeg = toolsFromEnv().ffmpeg,
 }: { setting?: string; runner?: Runner; ffmpeg?: string[] } = {}) {
 	if (!separateName.test(input.name)) throw new Error("Pass --name with 1-64 letters, digits, - or _.");
 	const tool = setting?.trim() ? commandFromSetting(setting, "") : [];

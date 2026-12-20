@@ -2,6 +2,7 @@
 // a browser (the editor reads them with WebCodecs: read-frames). Node only.
 import { spawn } from "node:child_process";
 import { toolsFromEnv } from "@/retrieval/server";
+import { ffmpegShare, inBackground } from "@/services/jobs/background";
 import { withJobSlot } from "@/services/jobs/job-gate";
 import type { FrameRequest } from "./follow-trace";
 import type { GrayFrame } from "./point-track";
@@ -94,11 +95,11 @@ async function readFrom({ file, from, first, last, step, crop, outWidth, outHeig
 	let start: number | null = null;
 	let late = false;
 	const raw = await withJobSlot(signal, () => new Promise<Buffer>((resolve, reject) => {
-		const child = spawn(exe, [
-			...args, "-hide_banner", "-nostats", "-loglevel", "info", "-seek_timestamp", "1", "-ss", String(from), "-i", file,
+		const child = inBackground(spawn(exe, [
+			...args, "-hide_banner", "-nostats", "-loglevel", "info", ...ffmpegShare(), "-seek_timestamp", "1", "-ss", String(from), "-i", file,
 			"-t", String(count * step), "-an", "-sn", "-dn", "-vf", filters.join(","), "-fps_mode", "passthrough", "-frames:v", String(wanted),
 			"-f", "rawvideo", "-pix_fmt", "gray", "pipe:1",
-		], { windowsHide: true, signal: signal ? AbortSignal.any([signal, stop.signal]) : stop.signal, stdio: ["ignore", "pipe", "pipe"] });
+		], { windowsHide: true, signal: signal ? AbortSignal.any([signal, stop.signal]) : stop.signal, stdio: ["ignore", "pipe", "pipe"] }));
 		const chunks: Buffer[] = [];
 		let received = 0, lines = "", errors = "";
 		// Progress counts the times asked for; those before the picture starts count as read.
@@ -187,10 +188,10 @@ async function* decoded({ file, from, size, signal, ffmpeg }: { file: string; fr
 		withJobSlot(signal, () => new Promise<void>((done) => { leave = done; resolve(); })).catch(reject);
 	});
 	const [exe, ...args] = ffmpeg;
-	const start = () => spawn(exe, [
-		...args, "-hide_banner", "-nostats", "-loglevel", "info", "-copyts", "-seek_timestamp", "1", "-ss", String(from), "-i", file, "-an", "-sn", "-dn",
+	const start = () => inBackground(spawn(exe, [
+		...args, "-hide_banner", "-nostats", "-loglevel", "info", ...ffmpegShare(), "-copyts", "-seek_timestamp", "1", "-ss", String(from), "-i", file, "-an", "-sn", "-dn",
 		"-vf", `scale=${size.width}:${size.height}:flags=area,format=gray,showinfo`, "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1",
-	], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+	], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] }));
 	let child: ReturnType<typeof start>;
 	try {
 		child = start();

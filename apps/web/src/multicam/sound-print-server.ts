@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import { stat } from "node:fs/promises";
 import { ffmpegAudioMap } from "@/media/audio-track";
 import { toolsFromEnv } from "@/retrieval/server";
+import { inBackground } from "@/services/jobs/background";
 import { withJobSlot } from "@/services/jobs/job-gate";
 import { PRINT_SAMPLE_RATE, type SoundPrint, soundPrinter } from "./sound-print";
 
@@ -19,9 +20,9 @@ export function ffmpegPrint(env: Record<string, string | undefined> = process.en
 	return (file, signal, track = 0) => withJobSlot(signal, () => new Promise((resolve, reject) => {
 		const printer = soundPrinter();
 		// Sound that starts after the picture, or has gaps, keeps its place in the file's time.
-		const child = spawn(ffmpeg[0], [...ffmpeg.slice(1), "-hide_banner", "-nostats", "-loglevel", "error", "-i", file, ...ffmpegAudioMap(track),
+		const child = inBackground(spawn(ffmpeg[0], [...ffmpeg.slice(1), "-hide_banner", "-nostats", "-loglevel", "error", "-i", file, ...ffmpegAudioMap(track),
 			"-t", String(MAX_PRINT_SECONDS), "-af", "aresample=async=1:first_pts=0", "-ac", "1", "-ar", String(PRINT_SAMPLE_RATE), "-f", "s16le", "pipe:1"],
-		{ windowsHide: true, signal, stdio: ["ignore", "pipe", "pipe"] });
+		{ windowsHide: true, signal, stdio: ["ignore", "pipe", "pipe"] }));
 		let odd = Buffer.alloc(0);
 		let log = "";
 		child.stdout.on("data", (piece: Buffer) => {

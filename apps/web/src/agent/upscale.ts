@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { Cancelled } from "@/retrieval/jobs";
-import { runProcess, withToolScratch } from "@/retrieval/process";
+import { runHeavyTool, withToolScratch } from "@/retrieval/process";
 import { commandFromSetting, fileProbeCommand, type Runner, toolsFromEnv } from "@/retrieval/server";
 import { renameWithRetry } from "@/services/storage/server/files";
 import { exists, hasOneSource, probePicture as probe, type ToolSource, toolFailure, toolSourceFile } from "./tool-source";
@@ -62,7 +62,7 @@ export function fitUpscaled(width: number, height: number, box: { long: number; 
  * picture). A failed, cancelled or timed-out run leaves an earlier file of the same name as it was.
  */
 export async function upscaleCommand(input: UpscaleInput, filesRoot: string, signal: AbortSignal, {
-	setting = process.env.BOPENCUT_UPSCALE, runner = runProcess, ffmpeg = toolsFromEnv().ffmpeg, ffprobe = fileProbeCommand(ffmpeg[0]),
+	setting = process.env.BOPENCUT_UPSCALE, runner = runHeavyTool, ffmpeg = toolsFromEnv().ffmpeg, ffprobe = fileProbeCommand(ffmpeg[0]),
 }: { setting?: string; runner?: Runner; ffmpeg?: string[]; ffprobe?: string[] } = {}) {
 	if (!upscaleName.test(input.name)) throw new Error("Pass --name with 1-64 letters, digits, - or _.");
 	const tool = setting?.trim() ? commandFromSetting(setting, "") : [];

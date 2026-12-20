@@ -2,6 +2,7 @@
 // reads it with WebCodecs: clip-picture). Node only.
 import { spawn } from "node:child_process";
 import { toolsFromEnv } from "@/retrieval/server";
+import { ffmpegShare, inBackground } from "@/services/jobs/background";
 import { withJobSlot } from "@/services/jobs/job-gate";
 import type { Picture } from "./key-color";
 
@@ -32,11 +33,11 @@ export async function ffmpegPicture({ file, media, video, seconds, width = 320, 
 	const [exe, ...args] = ffmpeg;
 	let matrix: string | undefined;
 	const data = await withJobSlot(signal, () => new Promise<Buffer>((resolve, reject) => {
-		const child = spawn(exe, [
-			...args, "-hide_banner", "-nostats", "-loglevel", "info", ...(seconds > 0 ? ["-ss", String(seconds)] : []), "-i", file, "-an", "-sn", "-dn",
+		const child = inBackground(spawn(exe, [
+			...args, "-hide_banner", "-nostats", "-loglevel", "info", ...ffmpegShare(), ...(seconds > 0 ? ["-ss", String(seconds)] : []), "-i", file, "-an", "-sn", "-dn",
 			// `showinfo` says which color matrix the file names.
 			"-vf", `showinfo,scale=${outWidth}:${outHeight}:flags=area`, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1",
-		], { windowsHide: true, signal, stdio: ["ignore", "pipe", "pipe"] });
+		], { windowsHide: true, signal, stdio: ["ignore", "pipe", "pipe"] }));
 		const chunks: Buffer[] = [];
 		let errors = "";
 		child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));

@@ -8,7 +8,7 @@ import { MODEL_EXTENSIONS, modelFormat, type ModelFormat } from "@/media/media-u
 import { MODEL_HAS_BONES, modelBones } from "@/model3d/bones";
 import { checkModelFile } from "@/model3d/check-file";
 import { Cancelled } from "@/retrieval/jobs";
-import { runProcess, withToolScratch } from "@/retrieval/process";
+import { runHeavyTool, withToolScratch } from "@/retrieval/process";
 import { commandFromSetting, type Runner } from "@/retrieval/server";
 import { MAX_MODEL_BYTES, modelName, modelTarget, readMadeModel, saveModel } from "./model-tool";
 import { hasOneSource, type ToolSource, toolFailure, toolSourceFile } from "./tool-source";
@@ -35,7 +35,7 @@ async function checkSource(file: string, format: ModelFormat) {
  * same name as it was.
  */
 export async function autoRigCommand(input: AutoRigInput, filesRoot: string, signal: AbortSignal, {
-	setting = process.env.BOPENCUT_AUTO_RIG, runner = runProcess,
+	setting = process.env.BOPENCUT_AUTO_RIG, runner = runHeavyTool,
 }: { setting?: string; runner?: Runner; ffmpeg?: string[]; ffprobe?: string[] } = {}) {
 	if (!modelName.test(input.name)) throw new Error("Pass --name with 1-64 letters, digits, - or _.");
 	const tool = setting?.trim() ? commandFromSetting(setting, "") : [];

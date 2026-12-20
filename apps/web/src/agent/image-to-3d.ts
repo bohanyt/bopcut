@@ -5,7 +5,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { Cancelled } from "@/retrieval/jobs";
-import { runProcess, withToolScratch } from "@/retrieval/process";
+import { runHeavyTool, withToolScratch } from "@/retrieval/process";
 import { commandFromSetting, type Runner, toolsFromEnv } from "@/retrieval/server";
 import { modelName, modelTarget, readMadeModel, saveModel } from "./model-tool";
 import { hasOneSource, type ToolSource, toolFailure, toolSourceFile } from "./tool-source";
@@ -24,7 +24,7 @@ export type ImageTo3dInput = ToolSource & {
  * model that would not load, leaves an earlier file of the same name as it was.
  */
 export async function imageTo3dCommand(input: ImageTo3dInput, filesRoot: string, signal: AbortSignal, {
-	setting = process.env.BOPENCUT_IMAGE_TO_3D, runner = runProcess, ffmpeg = toolsFromEnv().ffmpeg,
+	setting = process.env.BOPENCUT_IMAGE_TO_3D, runner = runHeavyTool, ffmpeg = toolsFromEnv().ffmpeg,
 }: { setting?: string; runner?: Runner; ffmpeg?: string[]; ffprobe?: string[] } = {}) {
 	if (!modelName.test(input.name)) throw new Error("Pass --name with 1-64 letters, digits, - or _.");
 	const tool = setting?.trim() ? commandFromSetting(setting, "") : [];

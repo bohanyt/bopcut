@@ -77,6 +77,10 @@ export function runProcess(command: string, args: string[], signal?: AbortSignal
 	return options?.lowPriority ? withJobSlot(signal, run) : run();
 }
 
+/** Runs a tool that keeps the computer busy for long (a model, or the encodes around it): it waits for a job slot and gives way to the editor. */
+export const runHeavyTool = (command: string, args: string[], signal?: AbortSignal, filesRoot?: string, output?: ToolOutput) =>
+	runProcess(command, args, signal, filesRoot, { ...output, lowPriority: true });
+
 export function runBackgroundProcess(command: string, args: string[], signal: AbortSignal, filesRoot: string) {
 	return withJobSlot(signal, () => withToolScratch(signal, filesRoot, (temp, activeSignal) =>
 		supervise(command, args, activeSignal, temp, { BOPENCUT_TOOL_BACKGROUND: "1" })));
