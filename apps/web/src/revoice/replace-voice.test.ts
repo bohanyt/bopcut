@@ -1,25 +1,15 @@
 import { expect, test } from "bun:test";
 import type { SourceWord } from "@/media/words";
-import type { SceneTracks, TextElement, TimelineElement, TScene } from "@/timeline";
+import type { TextElement, TimelineElement, TScene } from "@/timeline";
 import { allElements, allTracks, audio, rect, scene, t, text, video } from "@/timeline/__tests__/compound-fixtures";
 import { TICKS_PER_SECOND } from "@/wasm";
+import { LINE, project, say, voiceClip } from "./__tests__/voice-fixtures";
 import { movementsOf } from "./key-times";
 import { replaceVoice } from "./replace-voice";
 import { voiceMap } from "./time-map";
 
 const fps = { numerator: 30, denominator: 1 };
 const FRAME = TICKS_PER_SECOND / 30;
-const LINE = "every morning the baker opens his little shop before anyone wakes up";
-/** Words of `step` seconds each, said for 0.4 of them or less; `pauses`: more silence before a word, by its index. */
-function say(line: string, { start = 0, step = 0.5, pauses = {} }: { start?: number; step?: number; pauses?: Record<number, number> } = {}): SourceWord[] {
-	let at = start;
-	return line.split(" ").map((word, i) => {
-		at += pauses[i] ?? 0;
-		const spoken = { text: word, start: at, end: at + step * 0.8 };
-		at += step;
-		return spoken;
-	});
-}
 const old = say(LINE);
 /** Read slower, with a breath before "his". */
 const slower = say(LINE, { step: 0.6, pauses: { 5: 0.8 } });
@@ -28,14 +18,6 @@ const key = (time: number, value: number, id = `k${time}`) => ({ id, time: t(tim
 const keyed = <T extends TimelineElement>(element: T, path: string, ...keys: ReturnType<typeof key>[]): T => ({ ...element, animations: { [path]: { keys } } });
 const keySeconds = (element: TimelineElement, path: string) => (element.animations![path] as { keys: { time: number }[] }).keys.map(({ time }) => Math.round((time / TICKS_PER_SECOND) * 1000) / 1000);
 
-const voiceClip = (id: string, start: number, duration: number, mediaId = "old") => ({ ...audio(id, start, duration), mediaId, agentId: id, trimEnd: t(0), sourceDuration: t(duration) }) as TimelineElement;
-function project({ main = [], texts = [], shapes = [], sounds = [], music = [], voice = [voiceClip("voice", 0, 6)] }: { main?: TimelineElement[]; texts?: TimelineElement[]; shapes?: TimelineElement[]; sounds?: TimelineElement[]; music?: TimelineElement[]; voice?: TimelineElement[] }, more: Partial<TScene> = {}): TScene {
-	return scene("main", {
-		overlay: [{ id: "t-text", name: "Text", type: "text", hidden: false, elements: texts }, { id: "t-gfx", name: "Graphic", type: "graphic", hidden: false, elements: shapes }],
-		main: { id: "t-main", name: "Main", type: "video", muted: false, hidden: false, elements: main },
-		audio: [{ id: "t-voice", name: "Voice", type: "audio", muted: false, elements: voice }, { id: "t-sound", name: "Sound", type: "audio", muted: false, elements: sounds }, { id: "t-music", name: "Music", type: "audio", muted: false, elements: music }],
-	} as SceneTracks, more);
-}
 const words: Record<string, SourceWord[]> = { old, new: slower };
 const replace = (scenes: TScene[], more: Partial<Parameters<typeof replaceVoice>[0]> = {}) => replaceVoice({
 	scenes, sceneId: "main", old: ["voice"], recordings: [{ mediaId: "new", duration: 9, words: slower }], wordsOf: (id) => words[id], fps, ...more,
@@ -156,6 +138,30 @@ test("a movement keeps its pace and goes with its word, slow ones stretch, and f
 	const run = keySeconds(clip(replace([project({ shapes: [dense] })]).scenes, "dense"), "opacity");
 	expect(run.every((time, i) => i === 0 || time > run[i - 1])).toBe(true);
 	expect(run[75]).toBeCloseTo(at("his"), 1);
+});
+
+test("a clip that moves all the time goes on moving until its end, and a quick pop keeps its pace", () => {
+	const path = "transform.positionY", start = at("his", old), length = 1.6;
+	/** Where the keys of a clip on "his" go, and how long it is then. */
+	const played = (seconds: number, ...keys: ReturnType<typeof key>[]) => {
+		const after = clip(replace([project({ shapes: [keyed(rect("shape", start, seconds) as unknown as TimelineElement, path, ...keys)] })]).scenes, "shape");
+		return { keys: keySeconds(after, path), end: after.duration / TICKS_PER_SECOND };
+	};
+	const steps = (list: number[]) => list.slice(1).map((time, i) => time - list[i]);
+	const every = (from: number, to: number) => Array.from({ length: Math.round((to - from) * 10) + 1 }, (_, i) => key(from + i / 10, i % 2 ? i : -i));
+	const whole = played(length, ...every(0, length));
+	expect(whole.end).toBeGreaterThan(length + 0.3);
+	expect(whole.keys.at(-1)).toBeCloseTo(whole.end, 2);
+	// No step stands out: the extra time is spread over all of them.
+	expect(Math.max(...steps(whole.keys))).toBeLessThan(0.1 * 2);
+	expect(Math.min(...steps(whole.keys))).toBeGreaterThan(0.1);
+	// Next to no stillness at its end, or at its start, changes nothing about that.
+	const early = played(length, ...every(0, length - 0.2)), late = played(length, ...every(0.2, length));
+	expect(early.end - early.keys.at(-1)!).toBeLessThan(0.4);
+	expect(late.keys[0]).toBeLessThan(0.4);
+	// A pop of a third of a second is as quick as it was, also when the clip is nothing else.
+	expect(played(length, key(0, 0), key(0.3, 100)).keys).toEqual([0, 0.3]);
+	expect(played(0.4, key(0, 0), key(0.4, 100)).keys).toEqual([0, 0.4]);
 });
 
 const caption = (id: string, from: number, to: number, more: Partial<TextElement> = {}, spell: Record<string, string> = {}): TimelineElement => {

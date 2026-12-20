@@ -2,6 +2,7 @@
 // was. A recording plays as it was read; the pause to the next recording is the old voice's, and so is one that
 // was left open on purpose: the recording is cut there.
 import type { SourceWord } from "@/media/words";
+import type { UploadAudioElement } from "@/timeline";
 
 /** A pause of the old voice this long (seconds) was left for something else than breath. */
 export const LONG_PAUSE = 1;
@@ -10,7 +11,11 @@ const USUAL_PAUSE = 0.3;
 /** Room kept before and after the words of a piece. */
 const BEFORE = 0.1, AFTER = 0.2;
 
-export interface Recording { mediaId: string; duration: number; words: readonly SourceWord[] }
+export interface Recording {
+	mediaId: string; duration: number; words: readonly SourceWord[];
+	/** Its clip on the timeline, which the new clips take the place of: they are like it (name, volume, effects), not like the old voice's. */
+	clip?: UploadAudioElement;
+}
 /** A part of a recording (seconds of it) and where it starts on the timeline (seconds). */
 export interface VoicePiece { recording: number; from: number; to: number; start: number }
 

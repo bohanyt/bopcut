@@ -8,6 +8,7 @@ import { calculateTotalDuration, type SceneTracks, type TextElement, type Timeli
 import { isSeparatedAudioOf } from "@/timeline/audio-separation";
 import { isCompoundElement } from "@/timeline/compound";
 import { isLockedElement, lockedClipError } from "@/timeline/lock";
+import { VoiceError } from "./voice-error";
 import { isTransitionPart } from "@/timeline/transition-link";
 import { stretchedContent, stretchTemplate } from "@/templates/stretch";
 import { fittedCaption } from "@/text/caption";
@@ -88,7 +89,7 @@ export function retimeScene(input: RetimeInput, sceneId: string): { scenes: TSce
 				const caption = captions.get(element.id);
 				if (caption !== undefined) {
 					const changed = caption && recaptioned(element as TextElement, caption);
-					if (changed !== element && isLockedElement(of, element)) throw lockedClipError(element);
+					if (changed !== element && isLockedElement(of, element)) throw new VoiceError("locked", lockedClipError(element).message, element.name);
 					if (!changed) told.captionsGone.push(String(element.params.content ?? ""));
 					return changed ?? [];
 				}
@@ -108,7 +109,7 @@ export function retimeScene(input: RetimeInput, sceneId: string): { scenes: TSce
 				free = until;
 				if (sound && Math.abs(end - total) < TICKS_PER_SECOND / 10 && until < went(end, "before") - TICKS_PER_SECOND / 10) told.ranOut.push(element.id);
 				const changed = retimed(element, was, { start, duration: until - start }, sound);
-				if (changed !== element && isLockedElement(of, element)) throw lockedClipError(element);
+				if (changed !== element && isLockedElement(of, element)) throw new VoiceError("locked", lockedClipError(element).message, element.name);
 				done.set(element.id, changed);
 				return changed;
 			});

@@ -42,6 +42,7 @@ import { SplitLayoutHost } from "@/reframe/components/split-layout-dialog";
 import { PhoneAngles } from "@/multicam/components/angles-panel";
 import { NotLinedUpHost } from "@/multicam/components/not-lined-up-dialog";
 import { ShotSplitHost } from "@/timeline/components/shot-split-dialog";
+import { WhichVoiceHost } from "@/revoice/components/which-voice-dialog";
 import {
 	createPreviewOverlayControl,
 	isPreviewOverlayVisible,
@@ -78,6 +79,7 @@ export default function Editor() {
 					<TightenPausesHost />
 					<SaveTemplateHost />
 					<ShotSplitHost />
+					<WhichVoiceHost />
 					<NotLinedUpHost />
 				</div>
 			</EditorProvider>

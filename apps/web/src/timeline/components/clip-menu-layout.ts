@@ -5,7 +5,7 @@
 const GROUPS = {
 	edit: [["split-shots", "slow-down", "fine-trim", "subtitles", "words-per-caption", "ungroup", "compound", "put-in-3d-scene", "break-apart", "make-normal"]],
 	picture: [["split-layout", "follow-face", "remove-area", "keyframes"]],
-	sound: [["pauses", "clean-voice", "duck-music", "source-audio", "normalize", "denoise"]],
+	sound: [["pauses", "clean-voice", "duck-music", "source-audio", "normalize", "denoise"], ["new-voice"]],
 	ai: [["cutout", "upscale", "make-model", "rig", "separate", "read-aloud"], ["agent-check", "human-fields"]],
 	file: [["reveal", "replace", "blender", "save-template"]],
 } as const;

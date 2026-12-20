@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Cancel01Icon, PlayIcon, StopIcon, Undo02Icon } from "@hugeicons/core-free-icons";
+import type { Command } from "@/commands/base-command";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
@@ -12,7 +13,7 @@ import { useI18n } from "@/i18n/provider";
 import type { StaticMessageKey } from "@/i18n/translate";
 import { openVersions } from "@/project/versions-dialog-state";
 import { mediaTimeFromSeconds, mediaTimeToSeconds } from "@/wasm";
-import { changedClips, dismissAppliedDraft, keepSessionOf, placesOn, useAppliedDraft, type AppliedDraft, type ChangedClip, type ChangeRow } from "../applied-draft";
+import { changedClips, dismissAppliedDraft, keepSessionOf, placesOn, useAppliedDraft, type AppliedDraft, type ChangedClip, type ChangeRow, type Place } from "../applied-draft";
 import { playChanges, playStretches } from "../play-changes";
 import { dismissWhileAway, useWhileAway, type WhileAway } from "../while-away";
 import { effectChangeText, effectSettingName } from "./effect-change-text";
@@ -211,7 +212,7 @@ function ChangesButton({ draft }: { draft: Changes }) {
 	);
 }
 
-function DismissButton({ onDismiss }: { onDismiss: () => void }) {
+export function DismissButton({ onDismiss }: { onDismiss: () => void }) {
 	const { t } = useI18n();
 	return (
 		<Button variant="ghost" size="icon" className="size-7" aria-label={t("draftCard.dismiss")} title={t("draftCard.dismiss")} onClick={onDismiss} data-draft-card-dismiss="">
@@ -221,6 +222,21 @@ function DismissButton({ onDismiss }: { onDismiss: () => void }) {
 }
 
 function UndoButton({ draft, undoable, onUndone }: { draft: AppliedDraft; undoable: boolean; onUndone?: () => void }) {
+	const { t } = useI18n();
+	return (
+		<UndoStepButton
+			command={draft.command}
+			why={undoable ? undefined : t("draftCard.undoLater")}
+			onUndone={() => {
+				dismissAppliedDraft(draft.id);
+				onUndone?.();
+			}}
+		/>
+	);
+}
+
+/** Undoes `command` while it is the last step; else it is off, and `why` says so. */
+export function UndoStepButton({ command, why, onUndone }: { command: Command; why: string | undefined; onUndone: () => void }) {
 	const editor = useEditor();
 	const { t } = useI18n();
 	return (
@@ -228,13 +244,10 @@ function UndoButton({ draft, undoable, onUndone }: { draft: AppliedDraft; undoab
 			variant="outline"
 			size="sm"
 			className="h-7"
-			disabled={!undoable}
-			title={undoable ? undefined : t("draftCard.undoLater")}
+			disabled={why !== undefined}
+			title={why}
 			onClick={() => {
-				if (editor.command.undoIfLast(draft.command)) {
-					dismissAppliedDraft(draft.id);
-					onUndone?.();
-				}
+				if (editor.command.undoIfLast(command)) onUndone();
 			}}
 			data-draft-card-undo=""
 		>
@@ -264,6 +277,21 @@ function VersionsButton({ onOpen, variant = onOpen ? "outline" : "link" }: { onO
 function PlayButton({ draft }: { draft: Changes }) {
 	const editor = useEditor();
 	const { t } = useI18n();
+	return (
+		<PlayPlacesButton
+			label={t("draftCard.play")}
+			places={() => {
+				const sceneId = editor.scenes.getActiveSceneOrNull()?.id;
+				return sceneId ? placesOn({ sceneId, scenes: editor.scenes.getScenes(), before: draft.before, mediaName: draft.mediaName, clips: changedClips(draft) }).values() : [];
+			}}
+		/>
+	);
+}
+
+/** Plays places of the timeline one after another, each from a little before it. */
+export function PlayPlacesButton({ label, places }: { label: string; places: () => Iterable<Place> }) {
+	const editor = useEditor();
+	const { t } = useI18n();
 	const stopRef = useRef<(() => void) | null>(null);
 	const [playing, setPlaying] = useState(false);
 	const [nothing, setNothing] = useState(false);
@@ -275,10 +303,7 @@ function PlayButton({ draft }: { draft: Changes }) {
 		editor.playback.pause();
 	}, [editor]);
 	const start = () => {
-		const sceneId = editor.scenes.getActiveSceneOrNull()?.id;
-		const clips = changedClips(draft);
-		const places = sceneId ? placesOn({ sceneId, scenes: editor.scenes.getScenes(), before: draft.before, mediaName: draft.mediaName, clips }) : new Map();
-		const stretches = playStretches(places.values(), mediaTimeToSeconds({ time: editor.timeline.getTotalDuration() }));
+		const stretches = playStretches(places(), mediaTimeToSeconds({ time: editor.timeline.getTotalDuration() }));
 		if (!stretches.length) {
 			setNothing(true);
 			return;
@@ -304,7 +329,7 @@ function PlayButton({ draft }: { draft: Changes }) {
 			data-draft-card-play=""
 		>
 			<HugeiconsIcon icon={playing ? StopIcon : PlayIcon} />
-			{t(playing ? "draftCard.stop" : "draftCard.play")}
+			{playing ? t("draftCard.stop") : label}
 			{nothing && <span className="sr-only" role="status">{t("draftCard.nothingToPlay")}</span>}
 		</Button>
 	);
