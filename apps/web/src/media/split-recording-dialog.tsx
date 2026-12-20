@@ -53,8 +53,14 @@ export function SplitRecordingDialog({ question, onAnswer }: { question: SplitQu
 						{gaps ? t("split.summaryGaps", { count: files.length, footage, gaps, longest }) : t("split.summary", { count: files.length, footage })}
 					</DialogDescription>
 				</DialogHeader>
-				{/* A form: Enter takes the chosen one. */}
-				<form className="contents" onSubmit={(event) => { event.preventDefault(); onAnswer(chosen); }}>
+				<form
+					className="contents"
+					onSubmit={(event) => { event.preventDefault(); onAnswer(chosen); }}
+					// Enter takes the chosen one: a radio button does not send its form by itself.
+					onKeyDown={(event) => {
+						if (event.key === "Enter" && event.target instanceof Element && event.target.getAttribute("role") === "radio") onAnswer(chosen);
+					}}
+				>
 					<DialogBody className="overflow-y-auto">
 						<RadioGroup value={chosen} onValueChange={(value) => setChosen(choices.find((choice) => choice === value) ?? chosen)} aria-label={t("split.question")} className="gap-3">
 							{choices.map((choice) => (
