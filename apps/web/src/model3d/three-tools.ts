@@ -2,5 +2,6 @@
 export { animationMoment, cachedModel, groundHeight, modelAnimationNames, modelPartNames, openModel, preparedModel, releaseModels, renderModel3d, renderText3d } from "./render";
 export { textModel } from "./text-model";
 export { drawSpace3d, spaceKey } from "./space";
+export { readySpace3d } from "./ready";
 export { modelDistance, modelFrame } from "./space-pick";
 export { partPivot, pickPart, screenTurn, trackballTurn, turnedPartRotation } from "./pose";

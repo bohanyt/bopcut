@@ -7,7 +7,7 @@ type Filters = { mag: THREE.MagnificationTextureFilter; min: THREE.MinificationT
 const own = new WeakMap<THREE.Texture, Filters>();
 
 /** Every texture on the model's materials (maps of any kind). */
-function texturesOf(root: THREE.Object3D): Set<THREE.Texture> {
+export function texturesOf(root: THREE.Object3D): Set<THREE.Texture> {
 	const textures = new Set<THREE.Texture>();
 	root.traverse((object) => {
 		if (!(object instanceof THREE.Mesh)) return;

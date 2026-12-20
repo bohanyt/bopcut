@@ -9,6 +9,7 @@ import { useContainerSize } from "@/hooks/use-container-size";
 import { useFullscreen } from "@/hooks/use-fullscreen";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { CanvasRenderer } from "@/services/renderer/canvas-renderer";
+import { readyScene } from "@/services/renderer/ready-scene";
 import { preparePreviewOriginals, visibleVideoNodes } from "@/services/renderer/resolve";
 import { subscribeFontLoads } from "@/fonts/google-fonts";
 import { useProxySession, useProxyStore } from "@/services/proxies/client";
@@ -30,6 +31,7 @@ import { PreviewContextMenu } from "./context-menu";
 import { usePreviewStore } from "@/preview/preview-store";
 import { previewQualityScale } from "@/preview/quality";
 import { createPresentedFrame, createPreviewFrameScheduler } from "@/preview/frame-scheduler";
+import { createPlaybackScenes } from "@/preview/playback-scenes";
 import { createPlaybackVideos } from "@/preview/playback-videos";
 import { pictureShown } from "@/preview/picture-shown";
 import { createScrubSettle } from "@/preview/scrub-settle";
@@ -238,6 +240,8 @@ function PreviewCanvas({
 		});
 	}, [nativeWidth, nativeHeight, activeProject.settings.fps]);
 	const playbackVideos = useMemo(() => createPlaybackVideos(() => renderer.videoCache), [renderer]);
+	// New for each project: the models of one that closes are let go of.
+	const playbackScenes = useMemo(() => createPlaybackScenes(({ scene, local }, signal) => readyScene({ scene, renderer, time: local, signal })), [renderer, activeProject.metadata.id]);
 
 	// A new preview quality or panel size keeps the renderer and its decoded video: only the output
 	// size changes, and the frame on screen is drawn again at it.
@@ -339,6 +343,7 @@ function PreviewCanvas({
 				markRenderFailed(false);
 				if (playing && editor.playback.getIsPlaying()) {
 					playbackVideos.drawn(at);
+					playbackScenes.drawn(at);
 					pictureShown();
 				}
 			})
@@ -349,10 +354,10 @@ function PreviewCanvas({
 					markRenderFailed(true);
 				}
 			});
-	}, [renderer, renderTree, editor.playback, editor.renderer, getRenderTime, settle, markRenderFailed, shown, playbackVideos]);
+	}, [renderer, renderTree, editor.playback, editor.renderer, getRenderTime, settle, markRenderFailed, shown, playbackVideos, playbackScenes]);
 
 	const renderRef = useCommittedRef(render);
-	const playbackVideosRef = useCommittedRef(playbackVideos);
+	const playbackAheadRef = useCommittedRef([playbackVideos, playbackScenes]);
 	useEffect(() => {
 		const scheduler = createPreviewFrameScheduler({
 			render: (frameSignal) => renderRef.current(frameSignal),
@@ -371,7 +376,7 @@ function PreviewCanvas({
 			else settle.update(scene, getRenderTime(), !document.hidden &&
 				editor.playback.getIsScrubbing() &&
 				!editor.renderer.isExportRunning() && useProxyStore.getState().ready.size > 0, editor.playback.getIsPlaying());
-			if (!editor.playback.getIsPlaying()) playbackVideosRef.current.stop();
+			if (!editor.playback.getIsPlaying()) for (const ahead of playbackAheadRef.current) ahead.stop();
 			scheduler.request();
 		};
 		const onVisibility = () => {
@@ -401,7 +406,7 @@ function PreviewCanvas({
 			document.removeEventListener("visibilitychange", onVisibility);
 			for (const remove of unsubscribe) remove();
 		};
-	}, [editor, getRenderTime, renderRef, playbackVideosRef, settle, shown]);
+	}, [editor, getRenderTime, renderRef, playbackAheadRef, settle, shown]);
 	useEffect(() => {
 		schedulerRef.current?.request();
 	}, [render, sessionSignal]);

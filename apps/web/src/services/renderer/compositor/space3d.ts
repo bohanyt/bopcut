@@ -80,6 +80,12 @@ const blendOf = (mode: BlendMode | undefined): SpaceBlend => (mode && BLENDS.has
 const placeOf = ({ x, y, z, rotate, rotateX, rotateY, faceCamera }: ResolvedPlace3d): SpacePlace => ({ x, y, z, rotate, rotateX, rotateY, faceCamera });
 const shadowOf = ({ castShadow, receiveShadow = true }: ResolvedPlace3d, casts: boolean) => ({ casts: castShadow ?? casts, receives: receiveShadow });
 
+/** A model where its clip is in the scene. */
+export const modelObject = ({ id, model, state, seconds, place, transform: { scaleX, scaleY } }: Pick<SpaceModelObject, "id" | "model" | "state" | "seconds"> & { place: ResolvedPlace3d; transform: { scaleX: number; scaleY: number } }): SpaceModelObject => ({
+	kind: "model", id, model, state, seconds, place: placeOf(place), ...shadowOf(place, true), blend: "normal", opacity: 1,
+	scale: { x: scaleX * place.grow, y: scaleY * place.grow },
+});
+
 /** What a clip drew, on its own flat canvas. */
 type Card = {
 	id: string;
@@ -323,8 +329,7 @@ export async function collectSpace3d({ node, renderer, path, items, textures, si
 			if (!tools) throw new Error("The 3D code is not loaded");
 			const { model, state, seconds } = solid ? { model: tools.textModel(child.params.id), state: solid, seconds: 0 } : (child as SpaceModelNode).resolved!;
 			layers.push({
-				kind: "model", id, model, state, seconds, place: placeOf(place), ...shadowOf(place, true), blend: blendOf(child.params.blendMode),
-				scale: { x: transform.scaleX * place.grow, y: transform.scaleY * place.grow },
+				...modelObject({ id, model, state, seconds, place, transform }), blend: blendOf(child.params.blendMode),
 				// A model goes into what comes next by fading: a transition's shader mixes flat pictures.
 				opacity: opacity * (mix ? 1 - nodeMixProgress(child) : 1),
 				finish: await modelFinish({ node: child, id, size, camera, uploads: textures, collect }),

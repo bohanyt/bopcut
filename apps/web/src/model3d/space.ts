@@ -154,8 +154,26 @@ export function drawSpace3d(moments: readonly SpaceScene[], into: OffscreenCanva
 	}
 }
 
-/** Draws the scene into the renderer's own canvas, which is as large as it. */
-function renderSpace(gl: THREE.WebGLRenderer, { objects, camera: look, lights, ground, canvas, width, height }: SpaceScene): void {
+/** Asks the graphics card for the shaders of one of the scene's models: for a whole scene at once that takes long. */
+export function compileSpaceModel(gl: THREE.WebGLRenderer, scene: SpaceScene, nth: number): void {
+	renderSpace(gl, scene, (drawn, camera, models) => { if (models[nth]) gl.compile(models[nth], camera, drawn); });
+}
+
+/** Has the graphics card put the shaders of a scene together, without drawing it; done once they are there. */
+export async function compileSpace(gl: THREE.WebGLRenderer, scene: SpaceScene): Promise<void> {
+	let waiting: Promise<unknown> | undefined;
+	renderSpace(gl, scene, (drawn, camera) => { waiting = gl.compileAsync(drawn, camera); });
+	await waiting;
+}
+
+/** Draws a scene of models for nobody to see: what its first picture waits for is there after it. */
+export function drawSpaceOnce(gl: THREE.WebGLRenderer, scene: SpaceScene): void {
+	gl.setSize(scene.width, scene.height, false);
+	renderSpace(gl, scene);
+}
+
+/** Draws the scene into the renderer's own canvas, which is as large as it; with `compile` only gives it that to do. */
+function renderSpace(gl: THREE.WebGLRenderer, { objects, camera: look, lights, ground, canvas, width, height }: SpaceScene, compile?: (scene: THREE.Scene, camera: THREE.Camera, models: readonly THREE.Object3D[]) => void): void {
 	const unit = unitsPerPixel(canvas.height);
 	const pixelScale = width / Math.max(1, canvas.width);
 	const { target } = look;
@@ -208,6 +226,8 @@ function renderSpace(gl: THREE.WebGLRenderer, { objects, camera: look, lights, g
 		const casting: THREE.Object3D[] = [];
 		const taking: THREE.Object3D[] = [];
 		const lamps: FileLamp[] = [];
+		/** Each model once, for `compile`: without those with lamps, which light the whole scene. */
+		const apart: THREE.Object3D[] = [];
 		let fading = 0;
 		/** How the models drawn together sample their textures: clips of one model share them. */
 		const sampling = new Map<PreparedModel, boolean>();
@@ -242,6 +262,7 @@ function renderSpace(gl: THREE.WebGLRenderer, { objects, camera: look, lights, g
 				if (isDrawn(part)) meshes.push(part);
 				else if (part instanceof THREE.Light) lamps.push({ light: part, clip: order, model });
 			});
+			if (nth === 0 && lamps.at(-1)?.model !== model) apart.push(posed);
 			const casts = shadows && object.casts && object.blend === "normal";
 			const nthFading = casts && object.opacity < 1 ? fading++ : -1;
 			for (const mesh of meshes) {
@@ -289,7 +310,14 @@ function renderSpace(gl: THREE.WebGLRenderer, { objects, camera: look, lights, g
 		undo.push(lightWithFiles(lamps));
 		const extents = (meshes: THREE.Object3D[]): Extent[][] => meshes.map(meshExtents).filter((parts) => parts.length > 0);
 		const groundY = ground && (floor.solid ?? floor.soft) ? -ground.at.y * unit : null;
-		if (addSpaceLights({ scene, lights, casters: extents(casting), takers: extents(taking), groundY, unit })) {
+		const shadowed = addSpaceLights({ scene, lights, casters: extents(casting), takers: extents(taking), groundY, unit });
+		if (compile) {
+			for (const { root, state } of standing) applyTextureSampling(root, state.pixelTextures);
+			camera.layers.set(SOLID);
+			compile(scene, camera, apart);
+			return;
+		}
+		if (shadowed) {
 			for (const mesh of casting) mesh.layers.enable(CASTER);
 			drawShadows(gl, scene, CASTER);
 			for (const mesh of casting) mesh.layers.disable(CASTER);
