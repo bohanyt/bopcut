@@ -36,6 +36,7 @@ import { ElementParamsTab, type ParamGroup } from "./components/element-params-t
 import { TextOffCanvasHint } from "./components/text-off-canvas-hint";
 import { ExtractAudioButton, SourceAudioOffHint } from "./components/source-audio-off-hint";
 import { AudioEffectsSummary, AudioEffectsTab } from "./components/audio-effects-tab";
+import { PitchSection } from "./components/pitch-section";
 import { isSourceAudioEnabled } from "@/timeline/audio-separation";
 import { CompoundTab } from "./components/compound-tab";
 import { TemplateTab } from "@/templates/components/template-tab";
@@ -310,6 +311,7 @@ function buildAudioTab({
 						sectionKey="audio"
 					/>
 				)}
+				{hasOwnSound(element) && <PitchSection element={element} trackId={trackId} />}
 				{hasOwnSound(element) && <VoiceToolsSection clip={{ trackId, elementId: element.id }} element={element} />}
 				{(hasOwnSound(element) || element.type === "compound") && <NormalizeLoudnessSection clips={[{ trackId, elementId: element.id }]} />}
 				{(element.type === "video" || (element.type === "audio" && element.sourceType === "upload")) && hasOwnSound(element) && (

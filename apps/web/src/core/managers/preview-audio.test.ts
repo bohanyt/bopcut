@@ -488,10 +488,11 @@ test.each(roundedCutCases)(
 	expect(blocks[0].getChannelData(1)).toEqual(buffers[0].getChannelData(1));
 });
 
-test.each([false, true])("a speed ramp sounds the same in the preview as in the export, also from the middle (pitch kept: %s)", async (maintainPitch) => {
+test.each([[false, 0], [true, 0], [false, 5], [true, -4]])("a speed ramp sounds the same in the preview as in the export, also from the middle (pitch kept: %s, shifted by %s)", async (maintainPitch, pitch) => {
 	const sampleRate = 8_000;
 	const retime = { rate: 1, maintainPitch, points: [{ time: t(0.2), rate: 1 }, { time: t(0.6), rate: 3 }, { time: t(1.2), rate: 0.5 }] };
 	const element = uploadedClip({ duration: t(0.9), trimStart: t(0.1), retime });
+	element.params = { ...element.params, pitch };
 	const buffer = new TestAudioBuffer({ length: 2 * sampleRate, sampleRate });
 	const samples = buffer.getChannelData(0);
 	for (let i = 0; i < samples.length; i++) samples[i] = 0.5 * Math.sin(i / sampleRate * 2 * Math.PI * 300);
@@ -509,7 +510,7 @@ test.each([false, true])("a speed ramp sounds the same in the preview as in the 
 	expect(played).toEqual(exported);
 	expect(Math.max(...played.slice(-400).map(Math.abs))).toBeGreaterThan(0.3);
 
-	if (maintainPitch) return;
+	if (maintainPitch || pitch) return;
 	// Half a second in, on the ramp: the same sound from there.
 	editor.playback.seek({ time: t(0.5) });
 	editor.playback.play();

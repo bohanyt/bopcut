@@ -33,7 +33,7 @@ export function sourceSecondsAt(clip: VideoElement, at: MediaTime): number {
 export const DEFAULT_FREEZE_SECONDS = 2;
 
 /** Params of a video that only concern its sound: a still has none. */
-const SOUND_PARAMS = ["volume", "fadeIn", "fadeOut", "muted", "audioEffect", "audioEffectAmount", ...EQ_PARAM_KEYS, ...COMP_PARAM_KEYS, ...SAT_PARAM_KEYS, ...REV_PARAM_KEYS, ...DYNAMICS_PARAM_KEYS, ...AUDIO_CHAIN_PARAM_KEYS];
+const SOUND_PARAMS = ["volume", "fadeIn", "fadeOut", "muted", "audioEffect", "audioEffectAmount", "pitch", ...EQ_PARAM_KEYS, ...COMP_PARAM_KEYS, ...SAT_PARAM_KEYS, ...REV_PARAM_KEYS, ...DYNAMICS_PARAM_KEYS, ...AUDIO_CHAIN_PARAM_KEYS];
 
 type ClipTrack = { id: string; elements: TimelineElement[] };
 

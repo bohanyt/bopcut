@@ -1,7 +1,9 @@
 import { createStereoSampler, resamplePadding } from "@/media/audio-resample";
 import { createAudioCheckpoint, STEREO_CHANNELS } from "@/media/audio-window";
+import { shiftedCurves, windowsOver } from "./audio-pitch";
 import { createPitchReader, type ReadWindow } from "./audio-stretch";
 import { hasSpeedRamp, speedCurve, type SpeedCurve } from "./curve";
+import { pitchRatio } from "./pitch";
 import { clampRetimeRate, shouldMaintainPitch } from "./rate";
 import type { RetimeConfig } from "@/timeline/types";
 import { TICKS_PER_SECOND } from "@/wasm/ticks";
@@ -59,20 +61,20 @@ function createVarispeedReader({ readWindow, sourceEnd, boundSourceEnd = true, r
 	};
 }
 
-/** Whether a clip's sound is made by createSpeedReader: along a ramp, or at another speed with its pitch kept. */
-export function needsSpeedReader(retime: RetimeConfig | undefined): boolean {
-	if (hasSpeedRamp(retime)) return true;
+/** Whether a clip's sound is made by createSpeedReader: along a ramp, at another speed with its pitch kept, or with its pitch shifted. */
+export function needsSpeedReader({ retime, params }: { retime?: RetimeConfig; params?: Record<string, unknown> }): boolean {
+	if (hasSpeedRamp(retime) || pitchRatio(params) !== 1) return true;
 	const rate = clampRetimeRate({ rate: retime?.rate ?? 1 });
 	return rate !== 1 && shouldMaintainPitch({ rate, maintainPitch: retime?.maintainPitch });
 }
 
 /**
- * The sound of a clip at its speed, in blocks of output samples from `firstFrame` after its start up to
+ * The sound of a clip at its speed and pitch, in blocks of output samples from `firstFrame` after its start up to
  * `endFrame`. The preview and the export read the same one.
  */
 export function createSpeedReader({ clip, readWindow, sourceEnd, boundSourceEnd, firstFrame, endFrame, sampleRate, signal }: {
 	/** In ticks. */
-	clip: { trimStart: number; retime?: RetimeConfig };
+	clip: { trimStart: number; retime?: RetimeConfig; params?: Record<string, unknown> };
 	readWindow: ReadWindow;
 	/** Where the clip's source ends, in seconds (see resolvePitchSourceEnd). */
 	sourceEnd: number;
@@ -89,7 +91,15 @@ export function createSpeedReader({ clip, readWindow, sourceEnd, boundSourceEnd,
 		readWindow, sourceEnd, boundSourceEnd, readStart, sampleRate, signal, outputFrames: endFrame - firstFrame,
 		speed: speedCurve({ retime: clip.retime, trimStart: readStart, unit: TICKS_PER_SECOND }),
 	};
-	return shouldMaintainPitch({ rate: 1, maintainPitch: clip.retime?.maintainPitch })
+	const keepsPitch = shouldMaintainPitch({ rate: 1, maintainPitch: clip.retime?.maintainPitch });
+	const ratio = pitchRatio(clip.params);
+	if (ratio !== 1) {
+		const { stretch, play } = shiftedCurves({ speed: shared.speed, ratio, keepsPitch });
+		const frames = Math.ceil(play.sourceAt(shared.outputFrames / sampleRate) * sampleRate);
+		const read = createPitchReader({ ...shared, sourceStart, speed: stretch, outputFrames: frames });
+		return createVarispeedReader({ ...shared, readWindow: windowsOver({ read, frames, sampleRate }), sourceEnd: frames / sampleRate, boundSourceEnd: true, readStart: 0, speed: play });
+	}
+	return keepsPitch
 		? createPitchReader({ ...shared, sourceStart })
 		: createVarispeedReader(shared);
 }
