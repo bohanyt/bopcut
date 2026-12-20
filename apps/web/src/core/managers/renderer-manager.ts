@@ -1,9 +1,12 @@
 import type { EditorCore } from "@/core";
 import { editorActivity } from "@/agent/review-activity-client";
 import type { RootNode } from "@/services/renderer/nodes/root-node";
-import { type ExportOptions, type ExportResult, type ExportStep, type VideoExportFormat, exportOutputSize, exportSizeIssue, loudnessStages } from "@/export";
+import { type ExportOptions, type ExportResult, type ExportStep, type VideoExportFormat, exportOutputSize, exportSizeIssue, exportVideoBitrate, loudnessStages } from "@/export";
 import { DEFAULT_GIF_OPTIONS, checkGifServer, gifSourceSize, gifVideoFormat, makeGif } from "@/export/gif";
 import { getExportFailure } from "@/export/failure";
+import { checkExportRoom, estimateExportBytes } from "@/export/room";
+import { frameRateToFloat } from "@/fps/utils";
+import { TICKS_PER_SECOND } from "@/wasm/ticks";
 import { STALLED_RELEASE_MS, guardBlockStalls } from "@/export/stall";
 import { releaseExportFile } from "@/export/output-file";
 import { CanvasRenderer } from "@/services/renderer/canvas-renderer";
@@ -272,6 +275,8 @@ export class RendererManager {
 	 */
 	async exportProject(job: {
 		options: ExportOptions;
+		/** The video is saved in the exports folder, not downloaded (for the check of the disk space). */
+		saved?: boolean;
 		onProgress?: ({ progress, frame }: { progress: number; frame?: number }) => void;
 		onStage?: (stage: ExportStep) => void;
 		signal?: AbortSignal;
@@ -310,11 +315,13 @@ export class RendererManager {
 
 	private async runExport({
 		options,
+		saved = false,
 		onProgress,
 		onStage,
 		signal: callerSignal,
 	}: {
 		options: ExportOptions;
+		saved?: boolean;
 		onProgress?: ({ progress, frame }: { progress: number; frame?: number }) => void;
 		onStage?: (stage: ExportStep) => void;
 		signal: AbortSignal;
@@ -385,6 +392,13 @@ export class RendererManager {
 			const preflight = this.checkExport({ format, allowMissing, includeAudio, scene: exported, scenes, canvasSize, size, duration });
 			if (preflight) return preflight;
 			if (gif) await checkGifServer(signal);
+			else {
+				const { bitrate: videoBitrate } = exportVideoBitrate({
+					...exportOutputSize({ canvas: canvasSize, size }), quality, bitrate, fps: frameRateToFloat(exportFps), codec: format === "webm" ? "vp9" : "avc",
+				});
+				const bytes = estimateExportBytes({ videoBitrate, seconds: duration / TICKS_PER_SECOND, sound: !!includeAudio });
+				await checkExportRoom({ bytes, saved, hidden: this.editor.renderOnly, signal });
+			}
 			if (rendererDevice.status.state !== "idle") rendererDevice.requireReady();
 			const mediaAssets = media.getAssets();
 			const assetsById = new Map(mediaAssets.map((asset) => [asset.id, asset]));

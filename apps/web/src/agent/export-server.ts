@@ -252,6 +252,19 @@ async function writeExportBody(temp: string, body: ReadableStream<Uint8Array>, m
 	}
 }
 
+const PART = /^\.[0-9a-f-]{36}\.part$/;
+/** An upload writes its file all the time: one untouched for this long was left by a server that stopped. */
+const PART_LEFT_MS = 60 * 60_000;
+
+/** Removes uploads in `dir` that a stopped server left unfinished. */
+async function removeLeftParts(dir: string, now = Date.now()) {
+	const parts = (await fs.readdir(dir).catch(() => [])).filter((name) => PART.test(name)).map((name) => path.join(dir, name));
+	await Promise.all(parts.map(async (file) => {
+		const stat = await fs.lstat(file).catch(() => null);
+		if (stat?.isFile() && now - stat.mtimeMs > PART_LEFT_MS) await fs.rm(file, { force: true }).catch(() => {});
+	}));
+}
+
 /**
  * Streams `body` into `<dir>/<name>.<format>`; if that name is taken, `<name> (2).<format>` and so on (an
  * earlier export is never overwritten, also when two saves of one name run at once). Refuses a body over
@@ -268,6 +281,7 @@ export async function saveExport({ dir, name, format, body, expectedBytes, maxBy
 	await fs.mkdir(dir, { recursive: true });
 	const folder = await fs.lstat(dir);
 	if (folder.isSymbolicLink() || !folder.isDirectory()) return { error: "The exports folder must be a folder, not a link", status: 403 };
+	await removeLeftParts(dir);
 	// Each save writes its own new file first; it gets its name only when it is complete.
 	try {
 		let bytes: number;

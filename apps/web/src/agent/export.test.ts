@@ -1560,7 +1560,7 @@ describe("the export poller", () => {
 				expect(encode).not.toHaveBeenCalled();
 				expect((await editor.project.export({ options: { ...options, allowMissing: true } })).success).toBe(true);
 				expect(encode).toHaveBeenCalledTimes(1);
-				expect(fetchSound.mock.calls.map(([url]) => url)).toEqual([sound.sourceUrl, sound.sourceUrl]);
+				expect(fetchSound.mock.calls.map(([url]) => url).filter((url) => !String(url).startsWith("/api/agent/export-room?"))).toEqual([sound.sourceUrl, sound.sourceUrl]);
 			} finally {
 				encode.mockRestore();
 				fetchSound.mockRestore();
@@ -1580,14 +1580,16 @@ describe("the export poller", () => {
 			scene.tracks.audio = [{ id: "audio", name: "Audio", type: "audio", muted: false, elements: [sound] }];
 			const pending = Promise.withResolvers<Response>();
 			const fetching = Promise.withResolvers<void>();
-			const fetchSound = spyOn(globalThis, "fetch").mockImplementation(Object.assign(() => {
+			const fetchSound = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: Parameters<typeof fetch>[0]) => {
+				// The check of the disk space comes first.
+				if (String(input).startsWith("/api/agent/export-room?")) return Response.json({ missing: null });
 				fetching.resolve();
 				return pending.promise;
 			}, { preconnect: fetch.preconnect }));
 			const exporting = editor.project.export({ options: { format: "mp4", quality: "high", includeAudio: true } });
 			try {
 				await Promise.race([fetching.promise, exporting.then(() => { throw new Error("Export did not reach mixdown"); })]);
-				const signal = fetchSound.mock.calls[0]?.[1]?.signal;
+				const signal = fetchSound.mock.calls.find(([url]) => url === sound.sourceUrl)?.[1]?.signal;
 				signal?.addEventListener("abort", () => pending.reject(signal.reason), { once: true });
 				editor.project.cancelExport();
 				const result = await Promise.race([exporting, Bun.sleep(0).then(() => "waiting for audio")]);

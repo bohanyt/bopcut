@@ -272,6 +272,7 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 		try {
 			// The export takes the timeline as it is now and stops when the project closes.
 			result = await editor.renderer.exportProject({
+				saved: true,
 				options: { format: request.format, quality: request.quality, fps, includeAudio: request.includeAudio, allowMissing: request.allowMissing, sceneId: root.id, size: request.size, bitrate: request.bitrate, loudness: request.loudness, ...(request.gif && { gif: request.gif }) },
 				onProgress: ({ progress: value, frame }) => progress(value, frame),
 				onStage: reportStage && ((stage) => reportStage(exportStageText(stage))),

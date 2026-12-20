@@ -160,6 +160,7 @@ export const en = {
 	"export.missingMedia": "Some media used in this timeline are unavailable.",
 	"export.mp4": "MP4 (H.264) - Better compatibility",
 	"export.noBuffer": "Export failed to produce buffer",
+	"export.noRoom": "This export needs about {needed} of disk space, and {free} is free. Free some space, or export at a lower quality or size.",
 	"export.diskFull": "Not enough storage space to write the video. Free up disk space and export again.",
 	"export.pausedInBackground": "The export paused while this page was in the background (another app or tab, or the screen off). Keep the page open until it finishes, and export again.",
 	"export.keepPageOpen": "Keep this page open until the export finishes: switching apps or turning the screen off pauses it. Closing this panel is fine; Cancel stops it.",
