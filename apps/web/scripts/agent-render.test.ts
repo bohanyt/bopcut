@@ -207,6 +207,48 @@ test("the render stream reports how the hidden browser ended", async () => {
 	await expect(run).rejects.toThrow("(exit code 0 after 0.4 s) on its own");
 });
 
+test("an export whose hidden browser went down goes on in the one the server asks for next", async () => {
+	const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+	const writer = writable.getWriter();
+	const send = (event: object) => writer.write(new TextEncoder().encode(JSON.stringify(event) + "\n"));
+	const browsers: { url: string; end: () => void; stopped: boolean }[] = [];
+	const launch = (url: string) => {
+		const ended = Promise.withResolvers<void>();
+		const browser = { url, end: () => ended.resolve(), stopped: false };
+		browsers.push(browser);
+		return { exited: ended.promise, stop: async () => { browser.stopped = true; ended.resolve(); } };
+	};
+	const timers = spyOn(globalThis, "setTimeout");
+	const run = runRender(new Response(readable), { timeoutMs: 5000, signal: new AbortController().signal, progress: () => {}, launch, startAgainMs: 1234 });
+	await send({ launch: "http://localhost/one", profile: "profile" });
+	await send({ stage: "encoding 40% (frame 400)" });
+	browsers[0].end();
+	await send({ stage: "starting the hidden browser again" });
+	await send({ launch: "http://localhost/two", profile: "profile" });
+	await send({ stage: "continuing from 38% (0% read)" });
+	expect(browsers.map(({ url, stopped }) => [url, stopped])).toEqual([["http://localhost/one", true], ["http://localhost/two", false]]);
+	await send({ result: { rev: "test", status: "done" } });
+	expect(await run).toEqual({ rev: "test", status: "done" });
+	expect(browsers[1].stopped).toBe(true);
+	// Only the first one's end was waited on: the finished render leaves no timer that keeps the CLI running.
+	await Bun.sleep(0);
+	expect(timers.mock.calls.filter(([, ms]) => ms === 1234)).toHaveLength(1);
+	timers.mockRestore();
+});
+
+test("without an answer from the server an export whose hidden browser went down fails after a moment", async () => {
+	const response = new Response(new ReadableStream<Uint8Array>({
+		start(stream) {
+			for (const event of [{ launch: "http://localhost/one", profile: "profile" }, { stage: "encoding 40% (frame 400)" }]) {
+				stream.enqueue(new TextEncoder().encode(JSON.stringify(event) + "\n"));
+			}
+		},
+	}));
+	const run = runRender(response, { timeoutMs: 5000, signal: new AbortController().signal, progress: () => {}, startAgainMs: 20,
+		launch: () => ({ exited: Bun.sleep(5).then(() => ({ code: 1, signal: null, afterMs: 9000 })), stop: async () => {} }) });
+	await expect(run).rejects.toThrow("(exit code 1 after 9.0 s)");
+});
+
 test("export --no-audio asks for a video-only file; loudness then has no audio to measure", () => {
 	expect(parseArgs(["export", "--name", "Silent", "--no-audio"]).request).toMatchObject({ name: "Silent", includeAudio: false });
 	expect(parseArgs(["export", "--name", "Normal"]).request).toMatchObject({ includeAudio: true });

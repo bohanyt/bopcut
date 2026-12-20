@@ -7,7 +7,7 @@ import { parseExportRequest } from "./export";
 import { parseFrameInput } from "./render-input";
 import { MAX_RANGE_PNG, parseRangeInput } from "./range-view";
 import { isReviewRunning } from "./review-activity";
-import { editInProgressWarning, renderTimeoutMessage, waitingForEdit, waitingForGraphics, waitingForRender } from "./render-timeout";
+import { editInProgressWarning, isDrawing, renderTimeoutMessage, startingAgain, waitingForEdit, waitingForGraphics, waitingForRender } from "./render-timeout";
 import { isRenderAdapterStage, renderGpuWorkaround } from "./render-gpu";
 import { isForeignOrigin } from "./origin";
 import { profileDirectory, recordOutput, recoverRenderJobs, removeRenderJob, renderJobDir, rollbackOutput } from "./render-output";
@@ -34,6 +34,9 @@ type Job = {
 	request: Record<string, unknown>; scratch: string; signal: AbortSignal;
 	owner?: string; offered: boolean; finishing: boolean;
 	framesPromoted: boolean;
+	/** Its first frames are drawn: a hidden browser that goes down from here on is started again, once. */
+	drawing: boolean;
+	startedAgain: boolean;
 	/** An editor tab said it has an unfinished edit: the frames wait for it a little longer. */
 	editing: boolean;
 	waitForEdit(): void;
@@ -306,6 +309,8 @@ async function beginRender(req: Request, workspace: string, resolveProject: () =
 			kind, projectId, rev, request, scratch, writes, signal: controller.signal,
 			token: randomUUID(), launchKey: randomUUID(), offered: false, finishing: false, lease: new AbortController(),
 			framesPromoted: false,
+			drawing: false,
+			startedAgain: false,
 			editing: false,
 			waitForEdit() {
 				if (closed || job.owner || job.offered || job.editing) return;
@@ -326,6 +331,7 @@ async function beginRender(req: Request, workspace: string, resolveProject: () =
 				}
 				if (next === stage) return;
 				stage = next;
+				job.drawing ||= isDrawing(next);
 				runningStage = next;
 				announceQueue();
 				clearTimeout(deadline);
@@ -359,8 +365,10 @@ async function beginRender(req: Request, workspace: string, resolveProject: () =
 			},
 			abandon(token) {
 				if (closed || job.lease.signal.aborted || !job.owner || token !== job.token) return;
-				if (job.owner === "hidden") {
-					const error = "The hidden browser lost its render connection before delivering a result.";
+				// The new browser goes on after the frames this one kept (export/kept-frames.ts).
+				const startAgain = kind === "export" && job.owner === "hidden" && job.drawing && !job.startedAgain;
+				if (job.owner === "hidden" && !startAgain) {
+					const error = `The hidden browser lost its render connection${job.startedAgain ? " twice" : ""} before delivering a result.${job.drawing && kind === "export" ? " The same export again goes on where this one stopped." : ""}`;
 					job.send({ result: { rev, projectId, error: stage === waitingForGraphics ? `${error} ${renderGpuWorkaround}` : error } });
 					close();
 					return;
@@ -369,6 +377,12 @@ async function beginRender(req: Request, workspace: string, resolveProject: () =
 				clearTimeout(handoff);
 				job.lease.abort();
 				job.token = randomUUID();
+				if (startAgain) {
+					job.startedAgain = true;
+					job.offered = false;
+					job.launchKey = randomUUID();
+					job.reportStage(startingAgain);
+				}
 				// Keep the old owner fenced out until all of its writes have stopped.
 				void Promise.allSettled(writes).then(async () => {
 					if (closed) return;

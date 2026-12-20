@@ -64,6 +64,54 @@ test("a range view bypasses the visible editor and accepts one bounded PNG from 
 	}
 });
 
+test("a hidden browser that goes down while it draws an export is started again, once", async () => {
+	const workspace = await mkdtemp(path.join(tmpdir(), "agent-render-again-"));
+	let reader: ReadableStreamDefaultReader<string> | undefined;
+	try {
+		const response = await startRender(begin(), workspace, async () => "project", { profileRoot: workspace, grace: 0, seen: 0 });
+		reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+		const events: Record<string, unknown>[] = [];
+		/** Reads until an event with `field`. */
+		const until = async (field: string) => {
+			for (;;) {
+				const found = events.findIndex((event) => field in event);
+				if (found >= 0) return events.splice(0, found + 1).at(-1)!;
+				const { value, done } = await reader!.read();
+				if (done) throw new Error(`The render ended before ${field}`);
+				events.push(...value.split("\n").filter(Boolean).map((line) => JSON.parse(line)));
+			}
+		};
+		/** The hidden page takes the job and draws; returns what ends its browser. */
+		const draw = async (launch: string, frame: number) => {
+			const claim = await renderWorker(new Request(`${url}?key=${new URL(launch).pathname.split("/").at(-1)}`), workspace);
+			const { rev } = await claim.json();
+			const headers = { [tokenHeader]: claim.headers.get(tokenHeader)! };
+			const browser = new AbortController();
+			void renderWorker(new Request(`${url}?action=watch`, { headers, signal: browser.signal }), workspace);
+			const send = () => renderWorker(new Request(`${url}?action=export-result`, {
+				method: "POST", headers, body: JSON.stringify({ rev, projectId: "project", status: "exporting", progress: 0.4, frame }),
+			}), workspace);
+			expect((await send()).ok).toBe(true);
+			return { end: () => browser.abort(), send };
+		};
+		const first = await until("launch") as { launch: string; profile: string };
+		const one = await draw(first.launch, 400);
+		one.end();
+		const second = await until("launch") as { launch: string; profile: string };
+		expect(second.launch).not.toBe(first.launch);
+		expect(second.profile).toBe(first.profile);
+		// The page that went down has no say any more, and its address no longer works.
+		expect((await one.send()).status).toBe(409);
+		expect((await renderWorker(new Request(`${url}?key=${new URL(first.launch).pathname.split("/").at(-1)}`), workspace)).status).toBe(404);
+		const two = await draw(second.launch, 420);
+		two.end();
+		expect((await until("result")).result).toMatchObject({ error: expect.stringContaining("lost its render connection twice") });
+	} finally {
+		await reader?.cancel();
+		await rm(workspace, { recursive: true, force: true });
+	}
+});
+
 test("the stages a render worker may report, by kind: the loudness passes with or without their percent (#1445)", () => {
 	for (const stage of ["measuring loudness", "measuring loudness 0%", "measuring loudness 40%", "checking loudness after the limiter",
 		"checking loudness after the limiter 7%", "checking loudness after the limiter 100%", "checking loudness again after the limiter 3%",
