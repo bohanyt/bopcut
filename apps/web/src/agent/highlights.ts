@@ -2,6 +2,8 @@
 // its clip, the person keeps, adjusts (moves the note or changes its duration) or deletes each, and the notes left
 // become a rough cut of that recording (pure helpers; scripts/highlights.ts reads and writes).
 import { speedCurve } from "@/retime/curve";
+import { firstWords } from "@/media/find-moments/selection";
+import type { SourceWord } from "@/media/words";
 import type { RetimeConfig } from "@/timeline/types";
 import { TICKS_PER_SECOND } from "@/wasm/ticks";
 import type { FootageWindow } from "./footage-index";
@@ -20,6 +22,17 @@ const speedOf = ({ trimStart, retime }: HighlightClip) => speedCurve({ retime, t
 const sourceToTimeline = (clip: HighlightClip, source: number) => clip.start + speedOf(clip).clipAt(source - clip.trimStart);
 const timelineToSource = (clip: HighlightClip, time: number) => clip.trimStart + speedOf(clip).sourceAt(time - clip.start);
 
+const signalsOf = ({ signals }: FootageWindow) => signals.slice(0, 3).map(({ kind, detail }) => `${kind}${detail ? ` (${detail})` : ""}`).join(", ");
+
+/** The same windows as moments of the recording itself (Find moments), no clip needed: never cutting a word, named by what is said. */
+export function highlightMoments(windows: readonly FootageWindow[], words: readonly SourceWord[]): { title: string; start: number; end: number; why: string }[] {
+	return windows.map((window) => {
+		const cutAt = (time: number) => words.find((word) => word.start < time && word.end > time);
+		const start = round(cutAt(window.start)?.start ?? window.start), end = round(cutAt(window.end)?.end ?? window.end);
+		return { title: firstWords(words, { from: start, to: end }) || window.reasons.join(", "), start, end, why: signalsOf(window) };
+	});
+}
+
 /**
  * One note per window over the part of the recording the clip plays (windows outside it are left out,
  * a window across its edge is cut to it), ranked as the windows are.
@@ -30,9 +43,8 @@ export function highlightNotes(windows: readonly FootageWindow[], clip: Highligh
 	for (const window of windows) {
 		const start = Math.max(window.start, from), end = Math.min(window.end, to);
 		if (end - start < 0.5) continue;
-		const why = window.signals.slice(0, 3).map((signal) => `${signal.kind}${signal.detail ? ` (${signal.detail})` : ""}`).join(", ");
 		notes.push({
-			text: `${HIGHLIGHT_PREFIX}${notes.length + 1} · score ${window.score} · ${why}. Keep this note to use the window, move it or change its duration to adjust it, delete it to skip.`,
+			text: `${HIGHLIGHT_PREFIX}${notes.length + 1} · score ${window.score} · ${signalsOf(window)}. Keep this note to use the window, move it or change its duration to adjust it, delete it to skip.`,
 			start: round(sourceToTimeline(clip, start)), end: round(sourceToTimeline(clip, end)),
 		});
 	}
