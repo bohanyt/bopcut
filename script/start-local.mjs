@@ -65,6 +65,18 @@ function git(args, cwd = repo, timeout = 30_000) {
 	}
 }
 
+/**
+ * The repository's own folder, outside the checkout. git has answered nothing here once on Windows: builds then went into
+ * the checkout, which counts as a local change and stops every later update.
+ */
+async function gitFolder() {
+	const folder = git(["rev-parse", "--absolute-git-dir"]);
+	if (path.isAbsolute(folder)) return folder;
+	const usual = path.join(repo, ".git");
+	if ((await fs.stat(usual).catch(() => null))?.isDirectory()) return usual;
+	throw new Error("git did not say where its folder is. Start again");
+}
+
 /** Downloads origin/main, showing git's progress while it runs. A stalled connection (under 1 KB/s for a minute) gives up early. */
 async function fetchMain() {
 	const stall = ["-c", "http.lowSpeedLimit=1024", "-c", "http.lowSpeedTime=60"];
@@ -437,7 +449,7 @@ async function main() {
 		if (open) await openEditor();
 		return 0;
 	}
-	const state = path.join(git(["rev-parse", "--absolute-git-dir"]), "bopencut-local");
+	const state = path.join(await gitFolder(), "bopencut-local");
 	await fs.mkdir(state, { recursive: true });
 	const release = await lockStartup(state);
 	let running;

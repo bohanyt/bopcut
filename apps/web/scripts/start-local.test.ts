@@ -158,6 +158,13 @@ server.listen(Number(process.env.PORT), process.env.HOSTNAME);\`);`;
 				BOPENCUT_DATA: data, PATH: `${brokenNode}${path.delimiter}${process.env.PATH}`,
 			}, data, "bun");
 			expect(fallback).toContain("The editor did not start with Node v22.0.0. Trying Bun.");
+			// A git that does not say where its folder is: the builds still stay out of the checkout, where they would stop updates.
+			const quietGit = path.join(root, "quiet-git");
+			await fs.mkdir(quietGit);
+			await fs.writeFile(path.join(quietGit, "git"), `#!/bin/sh\n[ "$2" = "--absolute-git-dir" ] && exit 0\nexec "${execFileSync("which", ["git"], { encoding: "utf8" }).trim()}" "$@"\n`, { mode: 0o755 });
+			await startWith("first", ["--no-update"], { BOPENCUT_DATA: data, PATH: `${quietGit}${path.delimiter}${process.env.PATH}` }, data);
+			expect(git(clone, "status", "--porcelain")).toBe("");
+			expect(await cached()).toEqual([first]);
 		}
 		await fs.writeFile(path.join(web, "VERSION"), "next");
 		const next = commit("Editor update");
