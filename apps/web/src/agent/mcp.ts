@@ -35,6 +35,7 @@ import { listMixes } from "./mixes-server";
 import { projectVersions, saveProjectVersion } from "./versions-server";
 import { glossarySummary, readGlossary, writeGlossary } from "@/transcription/glossary-server";
 import { MAX_GLOSSARY_BYTES } from "@/transcription/glossary";
+import { guideText } from "./guide";
 
 /**
  * A Model Context Protocol server over Streamable HTTP, stateless with JSON answers (no event
@@ -44,6 +45,7 @@ import { MAX_GLOSSARY_BYTES } from "@/transcription/glossary";
 const SUPPORTED_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"];
 const SERVER_INFO = { name: "bopcut", title: "bopcut video editor", version: "0.1.0" };
 const INSTRUCTIONS = "Tools for a local bopcut editor. Start a project's work with get_brief: what the person wants to make, its sources, pipeline, script and preferences, and the next step. " +
+	"guide says in a few lines how to do a job (a short from a long recording, captions, music) and what each draft op takes, with an example. " +
 	"Then list projects, read a project's status, notes, " +
 	"selection and timeline transcript, and plan dead-air cuts. A recording without words gets them with get_words. Times are seconds on the root timeline. " +
 	"Change a project with submit_draft: its ops apply in the open editor (or a hidden one when no tab is open) as one Undo step, which the person can undo. " +
@@ -77,6 +79,15 @@ const jobId = { type: "string", description: "The jobId that export_video, get_f
 const MCP_FRAME_WIDTH = 960;
 
 export const MCP_TOOLS = [
+	{
+		name: "guide", title: "How to",
+		description: "A few lines on how to do something here: without topic, the jobs, ops and lists there are; a job (short-from-stream, edit-talk, captions, title, music, narrated, notes, check-export) gives its steps with the tools to call; " +
+			"an op (cut, add, set, captions, …) what it does, its fields and an example to send to submit_draft; a list (element, effects, transitions, animations, masks) the names you can use. Answers plain text.",
+		inputSchema: { type: "object", additionalProperties: false, properties: {
+			topic: { type: "string", maxLength: 80, description: "A job, an op or a list, such as short-from-stream, cut or effects; op: or job: in front picks one of two with the same name." },
+		} },
+		annotations: readOnly,
+	},
 	{
 		name: "list_projects", title: "List projects",
 		description: "Projects saved in this editor, newest first, with their IDs, names and last change. A project's mode (editing, creating or generating) says what it is for; archived projects (hidden from the home page's list) have archived: true.",
@@ -280,7 +291,7 @@ export const MCP_TOOLS = [
 	{
 		name: "submit_draft", title: "Send a draft",
 		description: "Changes a project: the editor applies the ops in order as one Undo step and selects what changed. " +
-			"The ops are those of draft.json in the bopcut agent guide (AGENT.md), such as set, delete, add, cut, animate and note; " +
+			"The ops are those of draft.json in the bopcut agent guide (AGENT.md), such as set, delete, add, cut, animate and note; guide {topic: \"op:NAME\"} gives one's fields and an example. " +
 			"the ops of plan_silence_cuts go in as they are. With no editor tab of the project open, a hidden editor opens the saved project and applies it there. " +
 			"Waits a few seconds for the result; get_draft_result reads it later.",
 		inputSchema: {
@@ -754,6 +765,14 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 	const { workspace, signal } = context;
 	switch (name) {
 		case "list_projects": return listProjects();
+		case "guide": {
+			if (args.topic !== undefined && typeof args.topic !== "string") return failure("Pass topic as a word, such as cut or captions.");
+			try {
+				return text(await guideText(args.topic));
+			} catch (error) {
+				return failure(error instanceof Error ? error.message : String(error));
+			}
+		}
 		case "add_to_brief": {
 			const id = requireProject(args);
 			if (!Array.isArray(args.sources) || !args.sources.length || args.sources.length > 50) return failure("Pass sources: 1 to 50 of {kind, value, note?}.");

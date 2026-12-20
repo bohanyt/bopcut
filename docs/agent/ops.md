@@ -1,0 +1,484 @@
+# Agent guide: Draft ops and jobs
+
+Part of the [bopcut agent guide](../../AGENT.md): every draft op in a few lines with an example that runs, and the steps of the usual jobs. The MCP tool `guide` answers the same, one at a time. Written from `apps/web/src/agent/guide/`: change it there and run `bun apps/web/scripts/ops-page.ts`.
+
+## Jobs
+
+### edit-talk: cut dead air and bad takes out of somebody talking
+
+1. read_transcript. No words? get_words on the recording, then read it again.
+2. plan_silence_cuts, and put its ops in submit_draft as they are.
+3. Said twice or said wrong: cut {start, end} of the worse one, from the last to the first. Keep whole words.
+4. Check: read_transcript again, and get_frames at the new cuts.
+
+### short-from-stream: one short vertical video out of a long recording
+
+1. get_words on the recording, then read_transcript. Look for one moment with a setup and a payoff. Not sure? propose_candidates with media, and the person picks.
+2. submit_draft {op: mix, name: Short, width: 1080, height: 1920, empty: true}. Its answer has the sceneId: pass it to every next call.
+3. add the moment: element {mediaId, start: 0, duration, trimStart: where it begins in the recording, sourceAudio: true, cut: words}.
+4. Fill the tall frame: split-layout (game above, facecam below) or face-follow (one person). get_frames shows where the face is.
+5. Job edit-talk for its pauses, then captions. A hook text in the first 2 seconds: add.
+6. get_frames, then export_video.
+
+### captions: captions from what is said
+
+1. read_transcript. No words? get_words on each recording that speaks.
+2. Do the cuts first: captions follow their clips, but new words are easier.
+3. {op: captions, count: 3}; with a colour for the word that is said: highlight {color}.
+4. Another place: params {transform.positionY: 500} (pixels below the centre). A word heard wrong: set the caption's params.content, or set_glossary for every next time.
+5. get_frames at two captions: inside the frame, not over a face.
+
+### title: a title, or somebody's name
+
+1. A ready design: list_templates, then {op: template, template, start, fields}.
+2. Your own: add with text on a text track, and animate {in: pop}. fontSize 5 is a caption, 10 a title; transform.positionX and positionY are pixels from the centre.
+3. Leave it at least 2 seconds on screen, longer for a long line. get_frames in the middle of it.
+
+### music: music under a voice
+
+1. find_media {type: audio}; with a music catalog set up, asset {music: calm piano} also works.
+2. analyze_music for the beats, when cuts should land on them.
+3. add on a track {name: Music, type: audio}: params {volume: -20, fadeIn: 1, fadeOut: 2} (dB, seconds), duration as long as the video.
+4. Louder where nobody speaks: volume keyframes on it, times from read_transcript: [{path: volume, time, value}], counted from the clip's start.
+
+### narrated: a video from a script, with a voice and pictures
+
+1. get_brief and get_script: what the person wants, the lines and their codes.
+2. The voice: a recording in the project, or make_voice for each line when it is set up.
+3. submit_draft: add each voice clip on a track {name: Voice, type: audio}, one after the other.
+4. A picture or video for each line on Main: find_media, or propose_candidates so the person picks. Each as long as its line.
+5. captions, then job music, then job check-export.
+
+### notes: do what the person's notes ask
+
+1. get_notes: what each one says, where it is and which clip it is about. get_frames {noteId} shows it.
+2. get_selection when they say this one.
+3. submit_draft with the change, with basedOn from get_status, and reply-note with one line on what you did. resolve-note only when it is surely done.
+4. Want them to choose? note with review: true on the clips you changed: they Keep or Reject.
+
+### check-export: look it over and export
+
+1. get_frames at the hook, the middle and the end, and at each text: nothing cut off, nothing over a face.
+2. read_transcript: every sentence whole, no word cut.
+3. get_notes: none still open.
+4. export_video {preview: true} for a quick look, then export_video {loudness: -14} for YouTube, TikTok and Reels. get_job follows it.
+
+## Draft ops
+
+### `add`
+
+Puts a new clip on a track: a file, a text, a shape or an icon. The track is made when there is none with that name. It must not overlap another clip there.
+
+- Fields: track {name, type? video|audio|text|graphic|effect, index? (0 = on top)}; element {agent_id, name, start, duration, trimStart?, and one of asset {path, type, name} | mediaId | text | icon {name} | graphic {definitionId}, sourceAudio? (a video's own sound), params?, keyframes?, animate?, effects?, speed?}. See topic element.
+- More: [workspace](workspace.md)
+
+```json
+{"op":"add","track":{"name":"Hook","type":"text","index":0},"element":{"agent_id":"hook","name":"Hook","text":"Nobody saw it coming","start":0,"duration":2.5,"params":{"fontSize":9,"color":"#ffffff","transform.positionY":-300},"animate":{"in":"pop"}}}
+```
+
+### `set`
+
+Changes a clip: place, length, settings, keyframes, speed, effects, masks or name. Only the fields you send change.
+
+- Fields: match {agentId} or {id}: the clip; start?, duration?, trimStart?, name?, params? {content, fontSize, color, opacity, volume (dB), transform.positionX/Y (pixels from the centre), transform.scaleX/Y, …}, keyframes? [{path, time, value, easing?}], speed?, effects?, masks?, rules?, attachTo?, cut? "words" (never through a word).
+- More: [drafts](drafts.md)
+
+```json
+{"op":"set","match":{"agentId":"title"},"start":1.5,"duration":3,"params":{"content":"It was the baker","fontSize":8}}
+```
+
+### `delete`
+
+Removes a clip. What comes after it stays where it is: use cut to close the gap.
+
+- Fields: match {agentId} or {id}: the clip.
+- More: [workspace](workspace.md)
+
+```json
+{"op":"delete","match":{"agentId":"photo"}}
+```
+
+### `replace`
+
+Takes a clip out and puts another in its place, at its time unless the element says otherwise.
+
+- Fields: match {agentId} or {id}: the clip; element as in add (what it leaves out of start, duration and agent_id comes from the old clip); track?.
+- More: [drafts](drafts.md)
+
+```json
+{"op":"replace","match":{"agentId":"title"},"element":{"name":"Question","text":"Who took it?","params":{"fontSize":10}}}
+```
+
+### `replace-media`
+
+Shows another file in a clip and keeps its place, length, trim, keyframes and effects.
+
+- Fields: match {agentId} or {id}: the clip, or mediaId: every clip that shows that file; asset {path, type, name} or toMediaId (a file already in the project).
+- More: [drafts](drafts.md)
+
+```json
+{"op":"replace-media","match":{"agentId":"photo"},"asset":{"path":"images/bakery.png","type":"image","name":"Bakery"}}
+```
+
+### `cut`
+
+Takes a time range out of every track and moves what comes after up. Send several from the last to the first, so the times stay right.
+
+- Fields: start, end: seconds of the timeline.
+- More: [workspace](workspace.md)
+
+```json
+{"op":"cut","start":4.2,"end":5.1}
+```
+
+### `roll`
+
+Moves the cut between two clips that touch: one gets longer, the other shorter. The timeline stays as long.
+
+- Fields: match {agentId} or {id}: the clip; by (seconds, + is later) or toWord / afterWord (a word said there); edge? start (default) | end.
+- More: [visuals](visuals.md)
+
+```json
+{"op":"roll","match":{"agentId":"talk-2"},"by":0.5}
+```
+
+### `slip`
+
+Shows another part of the recording in the same place and length.
+
+- Fields: match {agentId} or {id}: the clip; by: seconds (+ shows a later part) or toWord / afterWord.
+- More: [visuals](visuals.md)
+
+```json
+{"op":"slip","match":{"agentId":"talk-2"},"by":0.5}
+```
+
+### `slide`
+
+Moves a clip between its two neighbours, which fill in.
+
+- Fields: match {agentId} or {id}: the clip; by: seconds (+ is later).
+- More: [visuals](visuals.md)
+
+```json
+{"op":"slide","match":{"agentId":"talk-2"},"by":0.5}
+```
+
+### `freeze`
+
+Holds one frame of a video clip; what comes after it moves later.
+
+- Fields: match {agentId} or {id}: the clip; at: second of the timeline, inside the clip; duration? (default 2).
+- More: [visuals](visuals.md)
+
+```json
+{"op":"freeze","match":{"agentId":"talk-1"},"at":4,"duration":1.5}
+```
+
+### `split-shots`
+
+Splits a video clip where its picture changes shot.
+
+- Fields: match {agentId} or {id}: the clip; sensitivity?, shortest? (seconds), skip? [numbers of cuts to leave out].
+- More: [visuals](visuals.md)
+
+```json
+{"op":"split-shots","match":{"agentId":"talk-1"}}
+```
+
+### `captions`
+
+Makes captions from the words that the timeline's clips have. A recording without words needs get_words first.
+
+- Fields: count? (words in each, default 3), preset? (a text style by name), style? (text params), highlight? {color}, match? (only these voices), track?, params? (place).
+- More: [captions](captions.md)
+
+```json
+{"op":"captions","count":3,"highlight":{"color":"#ffd400"}}
+```
+
+### `words-per-caption`
+
+Cuts the captions that are there into shorter or longer ones, at the times of their words.
+
+- Fields: count: words in each; match? (only these captions), track?.
+- More: [captions](captions.md)
+
+```json
+{"op":"words-per-caption","count":2}
+```
+
+### `words`
+
+Stores the spoken words of a file you already know. To have them heard, use get_words instead.
+
+- Fields: mediaId; words [{text, start, end}]: seconds of the file.
+- More: [audio](audio.md)
+
+```json
+{"op":"words","mediaId":"media-vo-1","words":[{"text":"Hello","start":0.1,"end":0.5}]}
+```
+
+### `transition`
+
+A transition into a clip from the one right before it on its track.
+
+- Fields: match {agentId} or {id}: the clip: the clip after the cut; type; duration? (seconds), color? (flash, dip), easing?, replace? (change the one there), params?. Types: topic transitions.
+- More: [visuals](visuals.md)
+
+```json
+{"op":"transition","match":{"agentId":"talk-2"},"type":"crossfade","duration":0.5}
+```
+
+### `animate`
+
+How a clip comes in and goes out.
+
+- Fields: match {agentId} or {id}: the clip; in?, out?: a name, or {type, duration}; "none" removes it. Names: topic animations.
+- More: [visuals](visuals.md)
+
+```json
+{"op":"animate","match":{"agentId":"title"},"in":"pop","out":{"type":"fade","duration":0.4}}
+```
+
+### `rules`
+
+Gives clips a movement that goes on by itself.
+
+- Fields: match: a list of agentIds; rules {path: {kind: "sway" | "wiggle", amount, seconds?} | {kind: "loop" | "spring"} (on its keyframes)}. See drafts for one clip that follows another.
+- More: [drafts](drafts.md)
+
+```json
+{"op":"rules","match":["title","photo"],"rules":{"transform.positionY":{"kind":"sway","amount":12,"seconds":3}}}
+```
+
+### `template`
+
+Places a ready-made design (a name, a title, an end card), filled in. list_templates names the designs and their fields.
+
+- Fields: template: its id; start; fields {id: value}; agent_id?, duration?, track?.
+- More: [compounds](compounds.md)
+
+```json
+{"op":"template","template":"margin-name","agent_id":"guest","start":2,"duration":4,"fields":{"title":"Sari Wulandari","subtitle":"Marine biologist"}}
+```
+
+### `split-layout`
+
+The game on top and the facecam below, from one video clip, in a vertical project.
+
+- Fields: match {agentId} or {id}: the clip; facecam {x, y, width, height}: its part of the picture in fractions from the top left (look with get_frames); split? (share of the height for the game), gameX?.
+- More: [visuals](visuals.md)
+
+```json
+{"op":"split-layout","match":{"agentId":"talk-1"},"facecam":{"x":0.72,"y":0.6,"width":0.26,"height":0.36}}
+```
+
+### `face-follow`
+
+Keeps a face in the middle of the frame as the video plays, for a wide video in a vertical project.
+
+- Fields: match {agentId} or {id}: the clip; point {x, y}: the nose, in fractions of the clip's picture from the top left (look with get_frames); at?: the second where that is so.
+- More: [visuals](visuals.md)
+
+```json
+{"op":"face-follow","match":{"agentId":"talk-1"},"point":{"x":0.5,"y":0.4},"at":1}
+```
+
+### `follow-point`
+
+A text, picture or shape stays on a point of a video: a face, a hand, a thing.
+
+- Fields: match {agentId} or {id}: the clip that follows; video {agentId}; point {x, y}: fractions of the video's picture; at?, offset? {x, y} (pixels), size?, turn?.
+- More: [visuals](visuals.md)
+
+```json
+{"op":"follow-point","match":{"agentId":"title"},"video":{"agentId":"talk-1"},"point":{"x":0.5,"y":0.4},"at":1,"offset":{"x":0,"y":-200}}
+```
+
+### `group`
+
+Puts clips into one compound clip, which moves and is cut as one.
+
+- Fields: match: a list of {agentId}; agent_id?, name?, space? "3d" (one 3D scene with a camera).
+- More: [compounds](compounds.md)
+
+```json
+{"op":"group","agent_id":"card","name":"Card","match":[{"agentId":"title"},{"agentId":"photo"}]}
+```
+
+### `ungroup`
+
+Takes a compound clip apart again.
+
+- Fields: match {agentId} or {id}: the clip.
+- More: [compounds](compounds.md)
+
+```json
+{"op":"ungroup","match":{"agentId":"badge"}}
+```
+
+### `compound`
+
+A new compound clip with its own clips inside, their times counted from its start.
+
+- Fields: name, start; agent_id?, duration?, elements: a list like an add's element, each with track {name, type}; params?, space? "3d".
+- More: [compounds](compounds.md)
+
+```json
+{"op":"compound","agent_id":"stat","name":"Stat","start":5,"elements":[{"agent_id":"stat-number","name":"Number","text":"72%","start":0,"duration":3,"track":{"name":"Number","type":"text"},"params":{"fontSize":20}}]}
+```
+
+### `multicam`
+
+Recordings of one moment become one clip with an angle per camera, lined up by their sound.
+
+- Fields: match: a list of {agentId}, or media: a list of media ids with start?; agent_id?, name?, sound? (which of them are heard: agentIds, or media ids with media), names? (of the angles).
+- More: [compounds](compounds.md)
+
+```json
+{"op":"multicam","agent_id":"cams","match":[{"agentId":"talk-1"},{"agentId":"cam-b"}],"sound":["talk-1"]}
+```
+
+### `angles`
+
+Which camera of a multicam clip shows from when on.
+
+- Fields: match {agentId} or {id}: the clip; cuts [[second of the timeline, angle from 1], …]; to?, fill?.
+- More: [compounds](compounds.md)
+
+```json
+{"op":"angles","match":{"agentId":"cams"},"cuts":[[0,1],[2,2],[4,1]]}
+```
+
+### `line-up`
+
+Moves recordings of one moment to where their sound matches.
+
+- Fields: match: a list of {agentId}; move? false only says where they belong.
+- More: [audio](audio.md)
+
+```json
+{"op":"line-up","match":[{"agentId":"talk-1"},{"agentId":"vo-1"}]}
+```
+
+### `replace-voice`
+
+The voice read again: clips, captions and notes go to the same words of the new recording.
+
+- Fields: match: the old voice clips; to: the new voice clips on the timeline, or media: files; trim? (leave out what is not in the script), keep?.
+- More: [audio](audio.md)
+
+```json
+{"op":"replace-voice","match":["vo-1"],"to":["vo-2"]}
+```
+
+### `audio-track`
+
+Which sound track of a file is heard (a recorder can keep the microphone apart). Its stored words go.
+
+- Fields: mediaId; track: from 0.
+- More: [audio](audio.md)
+
+```json
+{"op":"audio-track","mediaId":"media-talk","track":1}
+```
+
+### `evidence`
+
+A screenshot that zooms to one box after another, with a marker stroke over each.
+
+- Fields: image: a file, or mediaId; start, duration; boxes [{x, y, w, h: shares of the picture from its top left, at: second into the clip, hold?}]; agent_id?, track?, style?.
+- More: [notes](notes.md)
+
+```json
+{"op":"evidence","agent_id":"proof","mediaId":"media-photo","start":5,"duration":4,"boxes":[{"x":0.1,"y":0.2,"w":0.5,"h":0.08,"at":0.8}]}
+```
+
+### `cover`
+
+A cover picture as a new scene: one frame, the person cut out, big text.
+
+- Fields: at: second of the frame; lines? (one or two), frame? "same" | "16:9", subject? false, name?.
+- More: [visuals](visuals.md)
+
+```json
+{"op":"cover","at":3,"lines":["HE SAID NO"],"name":"Thumbnail"}
+```
+
+### `motion`
+
+A ready-made motion of a 3D character's body.
+
+- Fields: match {agentId} or {id}: the clip; motion: wave | nod | walk | jump | talk; start? (into the clip), duration?, intensity?, speed?, voice? (for talk: the clip whose words it speaks), parts? (the rig's own names).
+- More: [models](models.md)
+
+```json
+{"op":"motion","match":{"agentId":"hero"},"motion":"wave","start":0.5}
+```
+
+### `mix`
+
+Another cut of the project as a new scene, copied from one, with its own frame.
+
+- Fields: name; from? (a sceneId, default the open one), width?, height?, empty?.
+- More: [compounds](compounds.md)
+
+```json
+{"op":"mix","name":"Short","width":1080,"height":1920}
+```
+
+### `note`
+
+Leaves the person a note at a time. With review: true they Keep or Reject the clips it names.
+
+- Fields: text, start; end?, match? (a list of {agentId}), review?.
+- More: [notes](notes.md)
+
+```json
+{"op":"note","text":"Is this pause meant?","start":7.5,"end":8}
+```
+
+### `reply-note`
+
+Answers a note, for example with what you changed.
+
+- Fields: id: the note's, from get_notes; text.
+- More: [notes](notes.md)
+
+```json
+{"op":"reply-note","id":"note-1","text":"Made the title smaller."}
+```
+
+### `resolve-note`
+
+Marks a note as done.
+
+- Fields: id: the note's, from get_notes.
+- More: [notes](notes.md)
+
+```json
+{"op":"resolve-note","id":"note-1"}
+```
+
+### `delete-note`
+
+Removes a note.
+
+- Fields: id: the note's, from get_notes. Only one you wrote, that nobody answered.
+- More: [notes](notes.md)
+
+```json
+{"op":"delete-note","id":"note-2"}
+```
+
+### `restore-version`
+
+Puts the whole project back to an earlier version. It must be the only op of its draft.
+
+- Fields: id: from list_versions.
+- More: [drafts](drafts.md)
+
+```json
+{"op":"restore-version","id":"2026-01-31T10-00-00-000Z-draft"}
+```

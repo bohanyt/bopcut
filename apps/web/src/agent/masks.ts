@@ -21,7 +21,7 @@ export type AgentMask = { type?: MaskType; id?: string; mode?: MaskMode; params?
 const masksOf = (element: object): Mask[] => ("masks" in element && Array.isArray(element.masks) ? element.masks : []);
 const listed = (masks: readonly Mask[]) => masks.length ? masks.map(({ type, id }) => `${type} ${id}`).join(", ") : "none";
 
-const MASK_TYPES: readonly MaskType[] = ["rectangle", "ellipse", "split", "cinematic-bars", "heart", "diamond", "star", "text", "freeform"];
+export const MASK_TYPES: readonly MaskType[] = ["rectangle", "ellipse", "split", "cinematic-bars", "heart", "diamond", "star", "text", "freeform"];
 
 /**
  * How large a clip is, for the shape a mask starts with: its media's size, or for one without media (a
