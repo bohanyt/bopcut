@@ -21,12 +21,13 @@ vec3 coded(vec3 light) { return mix(light * 12.92, 1.055 * pow(light, vec3(1.0 /
 const mat3 WIDE = mat3(0.6274, 0.0691, 0.0164, 0.3293, 0.9195, 0.0880, 0.0433, 0.0114, 0.8956);
 void main() {
 	ivec2 size = textureSize(u_picture, 0);
-	vec3 drawn = clamp(texelFetch(u_picture, ivec2(int(gl_FragCoord.x), size.y - 1 - int(gl_FragCoord.y)), 0).rgb, 0.0, 1.0);
-	if (u_measure) { color = vec4(drawn, 1.0); return; }
-	vec3 shown = light(drawn), wide = WIDE * shown;
+	vec4 drawn = clamp(texelFetch(u_picture, ivec2(int(gl_FragCoord.x), size.y - 1 - int(gl_FragCoord.y)), 0), 0.0, 1.0);
+	if (u_measure) { color = vec4(drawn.rgb, 1.0); return; }
+	vec3 shown = light(drawn.rgb), wide = WIDE * shown;
 	float code = coded(vec3(max(wide.r, max(wide.g, wide.b)))).r;
 	float gain = texture(u_gains, vec2((clamp(code, 0.0, 1.0) * ${GAIN_STEPS - 1}.0 + 0.5) / ${GAIN_STEPS}.0, 0.5)).r;
-	color = vec4(coded(min(shown * gain, vec3(1.0))), 1.0);
+	// A canvas keeps its colors multiplied by how opaque they are.
+	color = vec4(coded(min(shown * gain, vec3(1.0))) * drawn.a, drawn.a);
 }`;
 
 /** Grays of the ramp, each a few pixels wide: every fourth value of a 10-bit signal. */
@@ -53,7 +54,7 @@ class HdrPainter {
 	private readonly drawn = new OffscreenCanvas(1, 1);
 	private readonly context = this.drawn.getContext("2d", { colorType: "float16" } as CanvasRenderingContext2DSettings);
 	private readonly canvas = new OffscreenCanvas(1, 1);
-	private readonly gl = this.canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false });
+	private readonly gl = this.canvas.getContext("webgl2", { antialias: false, depth: false });
 	private readonly gains = new Map<HdrTransfer, WebGLTexture | null>();
 	private readonly picture: WebGLTexture;
 	private readonly measure: WebGLUniformLocation | null;
@@ -99,7 +100,7 @@ class HdrPainter {
 		if (this.drawn.width !== width || this.drawn.height !== height) {
 			this.drawn.width = width;
 			this.drawn.height = height;
-		}
+		} else context.clearRect(0, 0, width, height);
 		draw(context);
 		gl.activeTexture(gl.TEXTURE0);
 		gl.bindTexture(gl.TEXTURE_2D, this.picture);
@@ -166,22 +167,35 @@ class HdrPainter {
 	}
 }
 
-/** Null when this browser cannot do it; made again after the graphics card was lost. */
-let painter: HdrPainter | null | undefined;
+let painter: HdrPainter | null = null;
+/** How often it failed: once may be a graphics card that was just lost, more often is a browser that cannot do it. */
+let failures = 0;
+const MAX_FAILURES = 3;
 
 /**
  * Draws a frame that fills `target`'s canvas: `draw` draws it as the browser does, on a context of the same size. A
  * frame of HDR video (`transfer`) is made as bright as it was meant.
  */
 export function drawFrame(target: Context2D, transfer: HdrTransfer | null, draw: (context: Context2D) => void): void {
-	if (transfer) {
+	if (transfer && failures < MAX_FAILURES) {
+		// A frame that cannot be drawn is the caller's to know, and says nothing about this browser.
+		let undrawn: { error: unknown } | undefined;
+		const drawing = (context: Context2D) => {
+			try {
+				draw(context);
+			} catch (error) {
+				undrawn = { error };
+				throw error;
+			}
+		};
 		try {
-			if (painter?.lost) painter = undefined;
-			if (painter === undefined) painter = new HdrPainter();
-			if (painter?.paint(target, transfer, draw)) return;
+			if (painter?.lost) painter = null;
+			painter ??= new HdrPainter();
+			if (painter.paint(target, transfer, drawing)) return;
 		} catch (error) {
-			console.warn("HDR video is shown as the browser draws it:", error);
+			if (undrawn) throw undrawn.error;
 			painter = null;
+			if (++failures === MAX_FAILURES) console.warn("HDR video is shown as the browser draws it:", error);
 		}
 	}
 	draw(target);
