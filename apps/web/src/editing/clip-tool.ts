@@ -87,6 +87,13 @@ export const safeFileName = (name: string) => name.replace(/[\\/:*?"<>|]+/g, " "
 
 /** The source seconds sent to the tool: the clip's range, with any handles; none for a picture. */
 export type SentRange = { start: number; end: number } | null;
+/** The range of its file that a clip plays, with `handles` seconds on each side. */
+export function sentRange(element: SeparableClip | ImageElement, handles = 0): SentRange {
+	if (element.type === "image") return null;
+	const { start, span } = clipSourceRange(element);
+	const from = mediaTimeToSeconds({ time: start });
+	return { start: Math.max(0, from - handles), end: from + mediaTimeToSeconds({ time: span }) + handles };
+}
 
 /**
  * Runs `tool` on the range of its file that a clip plays (a picture's whole file), imports the `files` of
@@ -124,10 +131,7 @@ export async function runClipTool<Answer extends { duration?: number }>({ editor
 	// A picture has no range: the server reads its whole file.
 	const rangeOf = (each: SeparableClip | ImageElement) => (each.type === "image" ? null : clipSourceRange(each));
 	const range = rangeOf(element);
-	const from = range && mediaTimeToSeconds({ time: range.start });
-	const sent: SentRange = range && from !== null
-		? { start: Math.max(0, from - handles), end: from + mediaTimeToSeconds({ time: range.span }) + handles }
-		: null;
+	const sent = sentRange(element, handles);
 	const sessionSignal = editor.project.getSessionSignal();
 	const cancel = new AbortController();
 	const signal = AbortSignal.any([cancel.signal, sessionSignal]);

@@ -7,13 +7,31 @@ import type { EditorCore } from "@/core";
 import { getBrowserTranslator } from "@/i18n/browser";
 import type { ElementRef, ImageElement, TimelineElement, VideoElement } from "@/timeline/types";
 import { mediaTimeFromSeconds } from "@/wasm";
-import { runClipTool, safeFileName } from "./clip-tool";
+import { askClipTool, readToolFile, runClipTool, safeFileName, sentRange } from "./clip-tool";
 import type { RemoveArea, RemoveFill } from "./remove-area-fill";
 
 /** Seconds of the source cleaned on each side of the clip's range, so it can still be trimmed a little longer. */
 const HANDLES = 1;
 
 const hasPicture = (element: TimelineElement): element is VideoElement | ImageElement => element.type === "video" || element.type === "image";
+
+/** What the fill background puts in the area, and whether the camera stands still enough for it. */
+export type FoundBackground = { picture: ImageBitmap; steady: boolean };
+
+/** Asks the server for the background of `area` in the range of its file that the clip plays; nothing changes. */
+export async function findBackground({ editor, clip, area, signal, fetchImpl }: {
+	editor: EditorCore; clip: ElementRef; area: RemoveArea; signal: AbortSignal; fetchImpl?: typeof fetch;
+}): Promise<FoundBackground> {
+	const failed = getBrowserTranslator()("separate.failedServer");
+	const projectId = editor.project.getActiveOrNull()?.metadata.id;
+	const element = editor.timeline.getElementsWithTracks({ elements: [clip] })[0]?.element;
+	if (!projectId || element?.type !== "video") throw new Error(failed);
+	const answer = await askClipTool<{ cleaned: string; steady: boolean }>({
+		tool: "remove-area", signal, failed, fetchImpl,
+		body: { x: area.x, y: area.y, width: area.width, height: area.height, fill: "background", preview: true, projectId, mediaId: element.mediaId, ...sentRange(element, HANDLES) },
+	});
+	return { picture: await createImageBitmap(await readToolFile({ path: answer.cleaned, signal, failed, fetchImpl })), steady: answer.steady };
+}
 
 /** Takes `area` (pixels of the clip's own picture) out of the clip's file, and makes the clip play the result. */
 export function removeAreaFromClip({ editor, clip, area, fill, fetchImpl }: {

@@ -1,9 +1,15 @@
 // Taking a still area out of a picture: the ways to fill it, where it can be, and how each way looks
 // (drawn in the Remove a logo or text dialog). The file itself is made by FFmpeg: agent/remove-area.
 
-export const REMOVE_FILLS = ["delogo", "blur", "pixelate"] as const;
+/**
+ * `delogo` fills the area from the pixels around it, `background` with the same place at other moments (a video
+ * whose camera stands still), `blur` blurs it and `pixelate` turns it into squares.
+ */
+export const REMOVE_FILLS = ["delogo", "background", "blur", "pixelate"] as const;
 export type RemoveFill = (typeof REMOVE_FILLS)[number];
 export const isRemoveFill = (value: unknown): value is RemoveFill => REMOVE_FILLS.includes(value as RemoveFill);
+/** For messages that list them. */
+export const FILL_NAMES = "delogo, background, blur or pixelate";
 /** The smallest area a side, in pixels: smaller ones are too small to fill or blur. */
 export const MIN_AREA_SIDE = 4;
 
@@ -57,14 +63,15 @@ export function fillFromEdges(data: Uint8ClampedArray, width: number, height: nu
 
 /**
  * Draws `picture` on `canvas` as it would be with `area` (in pixels of a `size` picture) taken out: about what
- * the file will show.
+ * the file will show. `background`: what was read for that fill, as large as the fitted area (null: not yet).
  */
-export function drawWithoutArea({ canvas, picture, size, area, fill }: {
+export function drawWithoutArea({ canvas, picture, size, area, fill, background = null }: {
 	canvas: HTMLCanvasElement;
 	picture: ImageBitmap;
 	size: { width: number; height: number };
 	area: RemoveArea | null;
 	fill: RemoveFill;
+	background?: ImageBitmap | null;
 }): void {
 	const context = canvas.getContext("2d");
 	if (!context) return;
@@ -78,6 +85,10 @@ export function drawWithoutArea({ canvas, picture, size, area, fill }: {
 	const y = Math.round(fitted.y * scale);
 	const width = Math.max(1, Math.round((fitted.x + fitted.width) * scale) - x);
 	const height = Math.max(1, Math.round((fitted.y + fitted.height) * scale) - y);
+	if (fill === "background") {
+		if (background) context.drawImage(background, x, y, width, height);
+		return;
+	}
 	if (fill === "delogo") {
 		// With the pixel around it, which it is filled from.
 		const left = Math.max(0, x - 1), top = Math.max(0, y - 1);

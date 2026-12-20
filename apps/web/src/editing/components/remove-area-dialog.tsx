@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -14,15 +14,18 @@ import { sourceSecondsAt } from "@/timeline/freeze-frame";
 import { readFrameImage } from "@/timeline/freeze-frame-action";
 import type { ElementRef } from "@/timeline/types";
 import { cn } from "@/utils/ui";
-import { removeAreaFromClip } from "../remove-area";
+import { findBackground, type FoundBackground, removeAreaFromClip } from "../remove-area";
 import { drawWithoutArea, fitArea, REMOVE_FILLS, type RemoveArea, type RemoveFill } from "../remove-area-fill";
 
 /** The clip something is being taken out of, or null. */
 export const useRemoveAreaRequest = create<{ clip: ElementRef | null }>(() => ({ clip: null }));
 
-const FILL_LABELS = { delogo: "removeArea.fromAround", blur: "removeArea.blur", pixelate: "removeArea.squares" } as const satisfies Record<RemoveFill, string>;
+const FILL_LABELS = { delogo: "removeArea.fromAround", background: "removeArea.background", blur: "removeArea.blur", pixelate: "removeArea.squares" } as const satisfies Record<RemoveFill, string>;
 /** The longest side the picture is drawn at: enough for a small logo, quick to redraw while the box is drawn. */
 const LONGEST = 1280;
+
+/** How long the box stays as it is before its background is looked for. */
+const SETTLED_MS = 250;
 
 const clamp = (value: number, most: number) => Math.min(most, Math.max(0, value));
 
@@ -44,6 +47,7 @@ export function RemoveAreaHost({ read = readPicture }: { read?: typeof readPictu
 	const editor = useEditor();
 	const { t } = useI18n();
 	const [picture, setPicture] = useState<ImageBitmap | null>(null);
+	const find = useCallback((area: RemoveArea, signal: AbortSignal) => findBackground({ editor, clip: clip!, area, signal }), [editor, clip]);
 	useEffect(() => {
 		if (!clip) return;
 		let current = true;
@@ -70,6 +74,8 @@ export function RemoveAreaHost({ read = readPicture }: { read?: typeof readPictu
 		<RemoveAreaDialog
 			key={`${clip.trackId}:${clip.elementId}`}
 			picture={picture}
+			// A picture has no other moments.
+			findBackground={editor.timeline.getElementsWithTracks({ elements: [clip] })[0]?.element.type === "video" ? find : undefined}
 			onCancel={close}
 			onConfirm={({ area, fill }) => {
 				close();
@@ -80,8 +86,10 @@ export function RemoveAreaHost({ read = readPicture }: { read?: typeof readPictu
 }
 
 /** A box is drawn by dragging over the picture, and moved by dragging inside it; the picture shows the result. */
-export function RemoveAreaDialog({ picture, onCancel, onConfirm }: {
+export function RemoveAreaDialog({ picture, findBackground, onCancel, onConfirm }: {
 	picture: ImageBitmap;
+	/** Reads what is behind an area at other moments; without it that fill is not offered. */
+	findBackground?: (area: RemoveArea, signal: AbortSignal) => Promise<FoundBackground>;
 	onCancel: () => void;
 	onConfirm: (choice: { area: RemoveArea; fill: RemoveFill }) => void;
 }) {
@@ -90,14 +98,35 @@ export function RemoveAreaDialog({ picture, onCancel, onConfirm }: {
 	const drag = useRef<{ id: number; from: { x: number; y: number }; moving: SourceRect | null } | null>(null);
 	const [box, setBox] = useState<SourceRect | null>(null);
 	const [fill, setFill] = useState<RemoveFill>("delogo");
+	const [dragging, setDragging] = useState(false);
+	const [found, setFound] = useState<FoundBackground | "failed" | null>(null);
 	const { width, height } = picture;
 	const scale = Math.min(1, LONGEST / Math.max(width, height));
-	const area = box && { x: box.x * width, y: box.y * height, width: box.width * width, height: box.height * height };
+	const area = useMemo(() => box && { x: box.x * width, y: box.y * height, width: box.width * width, height: box.height * height }, [box, width, height]);
 	const usable = area && fitArea(area, width, height, fill) ? area : null;
+	const wanted = fill === "background" && !dragging ? usable : null;
 
 	useEffect(() => {
-		if (canvas.current) drawWithoutArea({ canvas: canvas.current, picture, size: picture, area: box && { x: box.x * picture.width, y: box.y * picture.height, width: box.width * picture.width, height: box.height * picture.height }, fill });
-	}, [picture, box, fill]);
+		if (!wanted || !findBackground) return;
+		const cancel = new AbortController();
+		let opened: ImageBitmap | null = null;
+		const timer = setTimeout(() => findBackground(wanted, cancel.signal).then((background) => {
+			opened = background.picture;
+			if (cancel.signal.aborted) opened.close();
+			else setFound(background);
+		}, () => { if (!cancel.signal.aborted) setFound("failed"); }), SETTLED_MS);
+		return () => {
+			clearTimeout(timer);
+			cancel.abort();
+			setFound(null);
+			opened?.close();
+		};
+	}, [wanted, findBackground]);
+
+	const background = found !== "failed" && wanted ? found : null;
+	useEffect(() => {
+		if (canvas.current) drawWithoutArea({ canvas: canvas.current, picture, size: picture, area, fill, background: background?.picture });
+	}, [picture, area, fill, background]);
 
 	const point = (event: React.PointerEvent) => {
 		const rect = event.currentTarget.getBoundingClientRect();
@@ -111,6 +140,12 @@ export function RemoveAreaDialog({ picture, onCancel, onConfirm }: {
 		setBox(moving
 			? { ...moving, x: clamp(moving.x + to.x - from.x, 1 - moving.width), y: clamp(moving.y + to.y - from.y, 1 - moving.height) }
 			: { x: Math.min(from.x, to.x), y: Math.min(from.y, to.y), width: Math.abs(to.x - from.x), height: Math.abs(to.y - from.y) });
+	};
+
+	const letGo = (event: React.PointerEvent) => {
+		if (drag.current?.id !== event.pointerId) return;
+		drag.current = null;
+		setDragging(false);
 	};
 
 	return (
@@ -133,17 +168,16 @@ export function RemoveAreaDialog({ picture, onCancel, onConfirm }: {
 							const from = point(event);
 							const inside = box && usable && from.x >= box.x && from.x <= box.x + box.width && from.y >= box.y && from.y <= box.y + box.height;
 							drag.current = { id: event.pointerId, from, moving: inside ? box : null };
+							setDragging(true);
 							event.currentTarget.setPointerCapture?.(event.pointerId);
 							follow(event);
 						}}
 						onPointerMove={follow}
 						onPointerUp={(event) => {
 							follow(event);
-							if (drag.current?.id === event.pointerId) drag.current = null;
+							letGo(event);
 						}}
-						onPointerCancel={(event) => {
-							if (drag.current?.id === event.pointerId) drag.current = null;
-						}}
+						onPointerCancel={letGo}
 					>
 						<canvas ref={canvas} width={Math.round(width * scale)} height={Math.round(height * scale)} className="pointer-events-none absolute inset-0 size-full" />
 						{box && (
@@ -154,15 +188,20 @@ export function RemoveAreaDialog({ picture, onCancel, onConfirm }: {
 							/>
 						)}
 					</div>
-					<div role="group" aria-label={t("removeArea.fill")} className="grid grid-cols-3 gap-1.5">
-						{REMOVE_FILLS.map((each) => (
+					<div role="group" aria-label={t("removeArea.fill")} className={cn("grid gap-1.5", findBackground ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3")}>
+						{REMOVE_FILLS.filter((each) => each !== "background" || findBackground).map((each) => (
 							<Button key={each} type="button" variant="outline" aria-pressed={fill === each} data-remove-fill={each} onClick={() => setFill(each)}
 								className={cn("h-auto min-h-9 px-2 whitespace-normal", fill === each && "border-primary bg-primary/15 hover:bg-primary/20")}>
 								{t(FILL_LABELS[each])}
 							</Button>
 						))}
 					</div>
-					<p className="text-muted-foreground text-xs">{t("removeArea.note")}</p>
+					<p className="text-muted-foreground text-xs">{t(fill === "background" ? "removeArea.backgroundNote" : "removeArea.note")}</p>
+					{fill === "background" && (
+						<p role="status" className={cn("text-xs empty:hidden", (found === "failed" || background?.steady === false) && "text-caution")}>
+							{wanted && (!found ? t("removeArea.searching") : found === "failed" ? t("removeArea.notFound") : !found.steady && t("removeArea.moving"))}
+						</p>
+					)}
 				</DialogBody>
 				<DialogFooter>
 					<Button variant="outline" onClick={onCancel}>{t("common.cancel")}</Button>
