@@ -24,6 +24,10 @@ export async function writeFakeVideoTools(folder: string) {
 			const source = read(inputs[0]);
 			console.log("out_time_us=" + Math.round(source.seconds * 500000));
 			fs.writeFileSync(out, JSON.stringify({ ...source, codec: argv.includes("libvpx-vp9") ? "vp9" : "h264" }));
+		} else if (argv.includes("-loop")) {
+			// A picture held for some seconds, at the size asked for.
+			const { still, ...picture } = read(inputs[0]);
+			fs.writeFileSync(out, JSON.stringify(sized({ ...picture, seconds: Number(value("-t")) })));
 		} else if (argv.includes("-filter_complex")) {
 			// Picture and matte joined: the picture's length and size, with transparency.
 			fs.writeFileSync(out, JSON.stringify({ ...read(inputs[0]), alpha: true }));
@@ -76,3 +80,5 @@ export async function writeFakeVideoTools(folder: string) {
 
 /** A stand-in video file of `seconds` at a size (none: no picture). */
 export const fakeVideo = (seconds: number, size?: { width: number; height: number }) => JSON.stringify({ seconds, ...size });
+/** A stand-in picture. */
+export const fakePicture = (size: { width: number; height: number }) => JSON.stringify({ still: true, ...size });

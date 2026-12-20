@@ -11,7 +11,7 @@ import { Cancelled } from "@/retrieval/jobs";
 import { runProcess, withToolScratch } from "@/retrieval/process";
 import { commandFromSetting, fileProbeCommand, type Runner, toolsFromEnv } from "@/retrieval/server";
 import { renameWithRetry } from "@/services/storage/server/files";
-import { exists, hasOneSource, type ToolSource, toolFailure, toolSourceFile } from "./tool-source";
+import { exists, hasOneSource, probePicture as probe, type ToolSource, toolFailure, toolSourceFile } from "./tool-source";
 import { agentFilesFolder, relativeOut } from "./voice";
 
 export const upscaleName = /^[\w-]{1,64}$/;
@@ -45,37 +45,8 @@ export type UpscaleInput = ToolSource & {
  * capture) goes to the command at its shown shape, so the result keeps it. A video also gets even sides
  * for H.264.
  */
-const SQUARE_PICTURE = "scale=round(iw*sar):ih,setsar=1";
+export const SQUARE_PICTURE = "scale=round(iw*sar):ih,setsar=1";
 const SQUARE_VIDEO = "scale=trunc(iw*sar/2)*2:trunc(ih/2)*2,setsar=1";
-
-type Probed = { width: number; height: number; seconds: number | null; still: boolean };
-
-/** A file's picture size, its length, and whether it is a still picture; null when it has no picture. */
-async function probe(ffprobe: string[], file: string, runner: Runner, signal: AbortSignal, filesRoot: string): Promise<Probed | null> {
-	const stat = await fs.stat(file).catch(() => null);
-	if (!stat?.isFile() || stat.size === 0) return null;
-	let stdout: string;
-	try {
-		({ stdout } = await runner(ffprobe[0], [...ffprobe.slice(1), "-v", "error", "-select_streams", "v:0",
-			"-show_entries", "stream=width,height,duration:format=duration,format_name", "-of", "json", file], signal, filesRoot));
-	} catch (error) {
-		if (error instanceof Cancelled || signal.aborted) throw error;
-		if ((error as NodeJS.ErrnoException).code === "ENOENT") throw toolFailure(ffprobe[0], error, "ffprobe", "BOPENCUT_FFPROBE");
-		return null;
-	}
-	let info: { streams?: { width?: number; height?: number; duration?: string }[]; format?: { duration?: string; format_name?: string } };
-	try {
-		info = JSON.parse(stdout);
-	} catch {
-		return null;
-	}
-	const stream = info.streams?.[0];
-	if (!stream?.width || !stream.height) return null;
-	// ffmpeg reads a still picture through an image demuxer: png_pipe, jpeg_pipe, webp_pipe, image2…
-	const still = /(^|,)(image2|\w+_pipe)(,|$)/.test(info.format?.format_name ?? "");
-	const seconds = Number(stream.duration ?? info.format?.duration);
-	return { width: stream.width, height: stream.height, seconds: !still && seconds > 0 ? seconds : null, still };
-}
 
 /** The size that fits `width`×`height` inside `box` (either way round), keeping its shape; even sides. */
 export function fitUpscaled(width: number, height: number, box: { long: number; short: number }) {

@@ -34,7 +34,7 @@ bun run agent review --project-id ID --file exports/out.mp4
 bun run agent voice --name hook --text "Who wins this round?"
 bun run agent separate --name talk --project-id ID --media "Recording 1" --start 12 --end 42
 bun run agent denoise --name talk --project-id ID --media "Recording 1" --strength medium
-bun run agent cutout --name host --project-id ID --media "Recording 1" --start 12 --end 42
+bun run agent cutout --name host --project-id ID --media "Recording 1" --start 12 --end 42   # or a picture, without a range
 bun run agent upscale --name old --project-id ID --media "Recording 1" --start 12 --end 42 --scale 2
 bun run agent remove-area --name clean --project-id ID --media "Recording 1" --area 1700,40,180,60 --fill delogo
 bun run agent image-to-3d --name hero --file art/hero.png

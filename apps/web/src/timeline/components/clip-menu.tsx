@@ -161,7 +161,7 @@ export function ClipMenu({ element, track, hasLanes, isExpanded, offline, onFocu
 	useEffect(() => {
 		if (isModel) void loadBlender();
 		if (isText) void loadReadAloud();
-		const wanted: [ClipTool, boolean][] = [["separate", canSeparate], ["cutout", isVideo], ["upscale", isVideo || isPicture], ["model3d", isPicture], ["rig", isModel]];
+		const wanted: [ClipTool, boolean][] = [["separate", canSeparate], ["cutout", isVideo || isPicture], ["upscale", isVideo || isPicture], ["model3d", isPicture], ["rig", isModel]];
 		for (const [tool, wants] of wanted) if (wants) void loadClipTool(tool);
 	}, [isModel, isText, canSeparate, isVideo, isPicture]);
 
@@ -280,7 +280,7 @@ export function ClipMenu({ element, track, hasLanes, isExpanded, offline, onFocu
 		normalize: hasNormalizableSound(element, hasAudio) && <NormalizeLoudnessMenu key="normalize" clip={thisClip} selected={selectedElements} disabled={off.has("normalize")} />,
 		denoise: !many && canSeparate && <DenoiseMenu key="denoise" clip={thisClip} disabled={off.has("denoise")} />,
 
-		cutout: !many && isVideo && !!tools.cutout && item("cutout", UserSquareIcon, t("cutout.menu"), () => void cutOutClipSubject({ editor, clip: thisClip })),
+		cutout: !many && (isVideo || isPicture) && !!tools.cutout && item("cutout", UserSquareIcon, t("cutout.menu"), () => void cutOutClipSubject({ editor, clip: thisClip })),
 		upscale: !many && (isVideo || isPicture) && !!tools.upscale && <UpscaleMenu key="upscale" clip={thisClip} disabled={off.has("upscale")} />,
 		"make-model": !many && isPicture && !!tools.model3d && item("make-model", CubeIcon, t("model3dTool.menu"), () => void makeModelFromPicture({ editor, clip: thisClip })),
 		rig: !many && isModel && !!tools.rig && item("rig", Bone01Icon, t("rigTool.menu"), () => void addSkeletonToModel({ editor, clip: thisClip })),

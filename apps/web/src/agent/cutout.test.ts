@@ -5,7 +5,7 @@ import path from "node:path";
 import { runProcess } from "@/retrieval/process";
 import type { Runner } from "@/retrieval/server";
 import { parseArgs } from "../../scripts/agent";
-import { fakeVideo, writeFakeVideoTools } from "./__tests__/fake-video-tools";
+import { fakePicture, fakeVideo, writeFakeVideoTools } from "./__tests__/fake-video-tools";
 import { cutoutCommand, type CutoutInput } from "./cutout";
 import { clipOutputName, handleToolGet, handleToolPost } from "./tool-route";
 
@@ -20,6 +20,7 @@ beforeAll(async () => {
 	tools = await writeFakeVideoTools(data);
 	await fs.writeFile(path.join(root, "talk.mp4"), fakeVideo(3, { width: 65, height: 37 }));
 	await fs.writeFile(path.join(root, "song.mp3"), fakeVideo(3));
+	await fs.writeFile(path.join(root, "photo.jpg"), fakePicture({ width: 4001, height: 3000 }));
 });
 afterAll(async () => {
 	if (savedData === undefined) delete process.env.BOPENCUT_DATA;
@@ -60,6 +61,31 @@ test("cuts the subject out of a range of a video into a transparent WebM that li
 	expect(await cutout({ file: "talk.mp4", replace: true })).toMatchObject({ start: 0, end: 3, duration: 3 });
 });
 
+test("cuts the subject out of a picture into a PNG of its own size: the command gets a second of it as a video no larger than 1920", async () => {
+	const calls: string[][] = [];
+	const runner: Runner = (command, args, signal, filesRoot) => {
+		calls.push(args);
+		return runProcess(command, args, signal, filesRoot);
+	};
+	expect(await cutout({ file: "photo.jpg" }, { runner })).toEqual({
+		cutout: "cutouts/host.png", source: "photo.jpg", width: 4001, height: 3000, asset: { path: "cutouts/host.png", type: "image", name: "host cutout" },
+	});
+	expect(JSON.parse(await fs.readFile(path.join(root, "cutouts", "host.png"), "utf8"))).toEqual({ still: true, width: 4001, height: 3000, alpha: true });
+	const [whole, held, tool, join] = calls.filter((args) => !args.includes("-show_entries"));
+	expect(whole).toEqual(expect.arrayContaining(["-frames:v", "1", "scale=round(iw*sar):ih,setsar=1"]));
+	expect(held).toEqual(expect.arrayContaining(["-loop", "1", "-framerate", "25", "-t", "1", "scale=1920:1440", "libx264"]));
+	expect(tool.filter((arg) => arg.startsWith("--"))).toEqual(["--in", "--matte"]);
+	// The matte once it has settled, at the picture's size, over what the picture had clear already.
+	expect(join.join(" ")).toContain("-ss 0.5 -i");
+	expect(join).toEqual(expect.arrayContaining([expect.stringContaining("scale=4001:3000,format=gray"), expect.stringContaining("blend=all_mode=multiply")]));
+
+	await expect(cutout({ file: "photo.jpg" })).rejects.toThrow("cutouts/host.png already exists. Pass --replace to make it again, or choose another --name.");
+	await expect(cutout({ file: "photo.jpg", end: 1, replace: true })).rejects.toThrow("photo.jpg is a picture: leave out --start and --end.");
+	await expect(cutout({ file: "photo.jpg", replace: true }, { setting: tools.matting("fail") })).rejects.toThrow("The subject cutout command failed: matting model missing");
+	// A video of the same name is another file.
+	expect(await cutout({ file: "talk.mp4", end: 1 })).toMatchObject({ cutout: "cutouts/host.webm" });
+});
+
 test("keeps an earlier cutout when the name exists, the tool fails, or its matte would not line up", async () => {
 	await cutout({ file: "talk.mp4", end: 1 });
 	await expect(cutout({ file: "talk.mp4" })).rejects.toThrow("cutouts/host.webm already exists. Pass --replace to make it again, or choose another --name.");
@@ -72,7 +98,7 @@ test("keeps an earlier cutout when the name exists, the tool fails, or its matte
 	expect((await made()).seconds).toBe(1);
 });
 
-test("refuses without a command, a bad name or range, a file outside the agent files folder, or a picture", async () => {
+test("refuses without a command, a bad name or range, a file outside the agent files folder, or one without a picture", async () => {
 	await expect(cutout({ file: "talk.mp4" }, { setting: " " })).rejects.toThrow("Set BOPENCUT_CUTOUT to a subject cutout command first");
 	await expect(cutout({ name: "../host", file: "talk.mp4" })).rejects.toThrow("Pass --name");
 	await expect(cutout({ file: "talk.mp4", start: 2, end: 1 })).rejects.toThrow("Pass --start from 0 and an --end after it");
@@ -150,6 +176,10 @@ test("the editor's route: whether a matting command is set, and a clip's range o
 	const done = await post(clip);
 	expect(done.status).toBe(200);
 	expect(await done.json()).toMatchObject({ cutout: `cutouts/${clipOutputName("editor", "media-cam", 0.5, 2)}.webm`, duration: 1.5, width: 64, height: 36 });
+	// A picture is sent whole.
+	await fs.writeFile(path.join(media, "media-photo.png"), fakePicture({ width: 800, height: 600 }));
+	await fs.writeFile(path.join(media, "_metadata", "media-photo.json"), JSON.stringify({ name: "Photo", type: "image", diskFile: "media-photo.png" }));
+	expect(await (await post({ projectId: "editor", mediaId: "media-photo" })).json()).toMatchObject({ cutout: expect.stringMatching(/^cutouts\/clip-[0-9a-f]{16}\.png$/), width: 800, height: 600 });
 	// The same range again replaces its file.
 	expect((await post(clip)).status).toBe(200);
 	const tooLong = await post({ ...clip, end: 31 * 60 });

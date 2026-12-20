@@ -165,7 +165,7 @@ test("the editor's route: whether the command is set, a clip's range or a pictur
 	await fs.writeFile(path.join(media, "_metadata", "media-cam.json"), JSON.stringify({ name: "Cam", type: "video", diskFile: "media-cam.mp4" }));
 	await fs.writeFile(path.join(media, "media-logo.png"), JSON.stringify({ still: true, width: 100, height: 100 }));
 	await fs.writeFile(path.join(media, "_metadata", "media-logo.json"), JSON.stringify({ name: "Logo", type: "image", diskFile: "media-logo.png" }));
-	const post = (body: unknown, tool: "upscale" | "cutout" = "upscale") =>
+	const post = (body: unknown, tool: "upscale" | "cutout" | "separate" = "upscale") =>
 		handleToolPost(new Request(`http://localhost/api/agent/${tool}`, { method: "POST", body: JSON.stringify(body) }), tool,
 			{ filesRoot: root, setting: upscaler(), runner: runProcess, ffmpeg, ffprobe });
 	const done = await post({ projectId: "editor", mediaId: "media-cam", start: 0.5, end: 2.5, scale: 2 });
@@ -177,8 +177,8 @@ test("the editor's route: whether the command is set, a clip's range or a pictur
 	expect(await noScale.json()).toEqual({ error: "Pass a scale of 2 or 4 for Upscale only." });
 	const scaleElsewhere = await post({ projectId: "editor", mediaId: "media-cam", start: 0, end: 1, scale: 2 }, "cutout");
 	expect(await scaleElsewhere.json()).toEqual({ error: "Pass a scale of 2 or 4 for Upscale only." });
-	// Only Upscale reads a whole picture: the other tools need a range.
-	const noRange = await post({ projectId: "editor", mediaId: "media-logo" }, "cutout");
+	// A tool for sound needs a range.
+	const noRange = await post({ projectId: "editor", mediaId: "media-logo" }, "separate");
 	expect(await noRange.json()).toEqual({ error: "Pass projectId, mediaId, and start and end in seconds of the source." });
 	const halfRange = await post({ projectId: "editor", mediaId: "media-cam", start: 1, scale: 2 });
 	expect(halfRange.status).toBe(400);
