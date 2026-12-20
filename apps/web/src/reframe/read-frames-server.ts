@@ -166,7 +166,8 @@ export function fileGray({ file, media, longest = 640, ffmpeg = toolsFromEnv().f
 					let next = now && (await shown.next()).value;
 					for (const time of times) {
 						while (next && next.at <= time + LATE) [now, next] = [next, (await shown.next()).value];
-						yield { time, ...size, data: now?.data ?? new Uint8Array(size.width * size.height) };
+						// Before the picture starts there is nothing to see, as in the editor: a flat frame.
+						yield { time, ...size, data: now && now.at <= time + LATE ? now.data : new Uint8Array(size.width * size.height) };
 					}
 					return;
 				} finally {
@@ -186,10 +187,18 @@ async function* decoded({ file, from, size, signal, ffmpeg }: { file: string; fr
 		withJobSlot(signal, () => new Promise<void>((done) => { leave = done; resolve(); })).catch(reject);
 	});
 	const [exe, ...args] = ffmpeg;
-	const child = spawn(exe, [
+	const start = () => spawn(exe, [
 		...args, "-hide_banner", "-nostats", "-loglevel", "info", "-copyts", "-seek_timestamp", "1", "-ss", String(from), "-i", file, "-an", "-sn", "-dn",
 		"-vf", `scale=${size.width}:${size.height}:flags=area,format=gray,showinfo`, "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1",
 	], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+	let child: ReturnType<typeof start>;
+	try {
+		child = start();
+	} catch (error) {
+		// Not even tried (an empty name, say): its place goes to the next job.
+		leave();
+		throw error;
+	}
 	const stop = () => void child.kill();
 	signal?.addEventListener("abort", stop);
 	const ats: number[] = [];
@@ -205,9 +214,13 @@ async function* decoded({ file, from, size, signal, ffmpeg }: { file: string; fr
 		const each = (lines + chunk).split("\n");
 		lines = each.pop()!;
 		for (const line of each) {
-			const unit = /showinfo.*config in time_base:\s*(\d+)\/(\d+)/.exec(line), frame = /showinfo.*\bn:\s*\d+\s+pts:\s*(-?\d+)/.exec(line);
+			const unit = /showinfo.*config in time_base:\s*(\d+)\/(\d+)/.exec(line), frame = /showinfo.*\bn:\s*\d+\s+pts:\s*(\S+)/.exec(line);
 			if (unit) base = Number(unit[1]) / Number(unit[2]);
-			else if (frame) ats.push(Number(frame[1]) * base);
+			else if (frame) {
+				// One without a time counts as shown with the frame before it, so the others keep theirs.
+				const at = Number(frame[1]) * base;
+				ats.push(Number.isFinite(at) ? at : (ats.at(-1) ?? from));
+			}
 			else if (line.trim() && !line.includes("showinfo")) errors = (errors + line + "\n").slice(-4000);
 		}
 		wake();

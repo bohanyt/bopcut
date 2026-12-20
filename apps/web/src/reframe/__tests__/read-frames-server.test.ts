@@ -149,13 +149,16 @@ process.exit(done.status ?? 1);`);
 		for (const frame of await read(fileGray({ file: late, media }), Array.from({ length: 10 }, (_, i) => fileStart + 2.5 + i / 30))) {
 			expect(Math.abs((darkCentre(frame)!.x - 12.5 - 20) / 60 - (frame.time - fileStart))).toBeLessThan(0.06);
 		}
-		expect(read(fileGray({ file: path.join(dir, "gone.mp4"), media }), [0])).rejects.toThrow("ffmpeg failed");
-		expect(read(fileGray({ file: slow, media, ffmpeg: [path.join(dir, "no-ffmpeg")] }), [0])).rejects.toThrow("ffmpeg was not found");
+		expect((await read(fileGray({ file: late, media }), [fileStart / 2]))[0].data.every((value) => value === 0)).toBe(true);
+		await expect(read(fileGray({ file: path.join(dir, "gone.mp4"), media }), [0])).rejects.toThrow("ffmpeg failed");
+		// More often than the machine has places: each one that cannot start gives its own back.
+		for (let i = 0; i < 20; i++) await expect(read(fileGray({ file: slow, media, ffmpeg: [""] }), [0])).rejects.toThrow();
+		await expect(read(fileGray({ file: slow, media, ffmpeg: [path.join(dir, "no-ffmpeg")] }), [0])).rejects.toThrow("ffmpeg was not found");
 	});
 
 	test("a missing file or ffmpeg says why", async () => {
 		const request = { media: { width: 320, height: 180 }, crop: { x: 0, y: 0, width: 1, height: 1 }, times: [0], signal: AbortSignal.timeout(30_000) };
-		expect(ffmpegGrayFrames({ ...request, file: path.join(dir, "gone.mp4") })).rejects.toThrow("ffmpeg failed");
-		expect(ffmpegGrayFrames({ ...request, file: video, ffmpeg: [path.join(dir, "no-ffmpeg")] })).rejects.toThrow("ffmpeg was not found");
+		await expect(ffmpegGrayFrames({ ...request, file: path.join(dir, "gone.mp4") })).rejects.toThrow("ffmpeg failed");
+		await expect(ffmpegGrayFrames({ ...request, file: video, ffmpeg: [path.join(dir, "no-ffmpeg")] })).rejects.toThrow("ffmpeg was not found");
 	});
 });
