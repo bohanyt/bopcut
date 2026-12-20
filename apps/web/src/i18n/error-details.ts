@@ -4,6 +4,12 @@ import type { createTranslator, StaticMessageKey } from "./translate";
 // Protocol messages are stable. Translate known details where they are shown to people.
 const messageKeys = new Map<string, StaticMessageKey>([
 	["Another tab changed the saved project", "storage.conflict"],
+	// Opening a project saved as one file (storage/server/project-file).
+	["This is not a bopcut project file.", "projectFile.notProjectFile"],
+	["This is not a bopcut project file, or it was cut off before its end.", "projectFile.notProjectFileOrCut"],
+	["This project file was made by a newer bopcut. Update bopcut, then open it again.", "projectFile.newer"],
+	["The project file was cut off before its end: it was not saved or sent whole.", "projectFile.cutOff"],
+	["The disk is full. Free some space, then open the project file again.", "projectFile.diskFull"],
 	["url must be an http(s) link", "retrieval.url"],
 	["start is required (seconds, 1:02:03, or a link with t=)", "retrieval.startRequired"],
 	["start is not a valid time", "retrieval.invalidStart"],
@@ -206,6 +212,10 @@ export function localizeErrorDetail(detail: string, t: ReturnType<typeof createT
 	}
 	if ((match = /^The file of ([\s\S]+) is not stored with the project\.$/.exec(detail))) return t("lineUp.notStored", { name: match[1] });
 	if ((match = /^ffmpeg could not read the sound: ([\s\S]+)$/.exec(detail))) return t("lineUp.unreadable", { detail: match[1] });
+	if ((match = /^“([\s\S]+)” is already here\. Open it from the projects page, or delete it first to open this copy instead\.$/.exec(detail))) return t("projectFile.alreadyHere", { name: match[1] });
+	if ((match = /^The project file is damaged: ([\s\S]+)\.$/.exec(detail))) return t("projectFile.damaged", { detail: match[1] });
+	if ((match = /^(\S+) in the project file is damaged\.$/.exec(detail))) return t("projectFile.fileDamaged", { file: match[1] });
+	if ((match = /^The project file is missing media its timeline uses \((.+)\)\.$/.exec(detail))) return t("projectFile.missingMedia", { files: match[1] });
 	if ((match = /^Project with id (.+) not found$/.exec(detail))) {
 		return t("projects.idNotFound", { id: match[1] });
 	}

@@ -55,6 +55,7 @@ import {
 } from "@/services/storage/server/archive";
 import { deleteProjectFiles, projectMarker } from "@/services/storage/server/project-delete";
 import { versionsResponse } from "@/services/storage/server/versions-route";
+import { openProjectFile, ProjectFileError, projectFileStream } from "@/services/storage/server/project-file";
 import { tellProjectTabs } from "@/agent/wake-server";
 
 /** The largest project (or sound list) saved: generous, but a body is never held in memory without end. */
@@ -196,6 +197,22 @@ async function handle(
 			// Media removed for Undo in projects not opened again goes a day later (not waited for).
 			void sweepRemovedMedia(ids);
 			return Response.json(summaries);
+		}
+		// A project as one file (#1990): GET .../projects/<id>/file saves it, POST project-file opens one.
+		if (s[0] === "project-file" && s.length === 1 && method === "POST") {
+			if (!req.body) return Response.json({ error: "Send the project file as the body." }, { status: 400 });
+			return await openProjectFile(req.body).then((opened) => Response.json(opened), projectFileFailure);
+		}
+		if (s[0] === "projects" && s[1] && s[2] === "file" && s.length === 3 && method === "GET") {
+			const media = new URL(req.url).searchParams.get("media") !== "0";
+			return await projectFileStream(safeId(s[1]), { media }).then(({ fileName, size, stream }) => new Response(stream, {
+				headers: {
+					"Content-Type": "application/octet-stream",
+					"Content-Length": String(size),
+					"Content-Disposition": `attachment; filename="${fileName.replace(/[^\x20-\x7e]|"/g, "_")}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+					"Cache-Control": "no-store",
+				},
+			}), projectFileFailure);
 		}
 		if (s[0] === "projects" && s[1]) {
 			const id = safeId(s[1]);
@@ -496,6 +513,12 @@ async function handle(
 		return Response.json({ error: String(error) }, { status: 400 });
 	}
 }
+/** A project file refused: its reason, or the error as other storage errors are told. */
+function projectFileFailure(error: unknown): Response {
+	if (error instanceof ProjectFileError) return Response.json({ error: error.message }, { status: error.status });
+	throw error;
+}
+
 export const GET = handle;
 export const PUT = handle;
 export const DELETE = handle;

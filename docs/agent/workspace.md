@@ -71,7 +71,12 @@ Browser console: `window.agent.snapshot()`, `window.agent.selection()`, `window.
 
 ### Moving projects between data folders
 
-Each server keeps its projects in its data folder (`BOPENCUT_DATA`). To move projects to another server's folder, or to copy them, run:
+Each server keeps its projects in its data folder (`BOPENCUT_DATA`). A person moves one with **Save as one file** in the editor's project menu and **Open a project file** on the projects page:
+
+- `GET /api/storage/projects/<id>/file` gives the project as one `.bopcut` file (`?media=0` leaves the media files out; scrub proxies and removed media never come along). It is a tar archive: the project folder's files under `project/`, then `bopcut-project.json` with the format, version, project id and name, whether the media are in, and each file's size and SHA-256.
+- `POST /api/storage/project-file` with the file as the body opens it: written under a temporary name, every file checked against that list (no file outside `project/`, none missing or extra, the timeline's own id, and with media every file the timeline uses), then renamed into place. A project already here is refused (409), and a cut-off or damaged file is refused with its reason. Either way nothing is left behind. The answer is `{ id, name, media }`.
+
+To move projects to another server's folder from a command line, or to copy them, run:
 
 ```sh
 bun apps/web/scripts/project-move.ts --from DATA_A --to DATA_B --projects ID1,ID2 [--move] [--workspace-from WS_A --workspace-to WS_B]

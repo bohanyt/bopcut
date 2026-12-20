@@ -25,7 +25,7 @@ import { AiIndicator } from "@/agent/components/ai-indicator";
 import { DEFAULT_LOGO_URL } from "@/site/brand";
 import { toast } from "sonner";
 import { useEditor } from "@/editor/use-editor";
-import { CommandIcon, Logout05Icon, WorkHistoryIcon } from "@hugeicons/core-free-icons";
+import { CommandIcon, FileExportIcon, Logout05Icon, WorkHistoryIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { ShortcutsDialog } from "@/actions/components/shortcuts-dialog";
 import Image from "next/image";
@@ -35,6 +35,7 @@ import { cn } from "@/utils/ui";
 import { FeedbackButton } from "@/components/feedback-button";
 import { IconTooltip } from "@/components/ui/icon-tooltip";
 import { leaveSheetEntry } from "@/components/editor/phone-sheet";
+import { saveProjectFile } from "@/project/project-file";
 
 export function EditorHeader() {
 	return (
@@ -126,6 +127,17 @@ export function ProjectDropdown() {
 	const router = useRouter();
 	const editor = useEditor();
 	const activeProject = useEditor((e) => e.project.getActive());
+
+	// A big project takes a while before the browser shows its download: a toast says it is coming.
+	const saveAsFile = async ({ media }: { media: boolean }) => {
+		const id = activeProject?.metadata.id;
+		if (!id) return;
+		if (await saveProjectFile({ id, media, save: () => editor.project.saveCurrentProject() })) {
+			toast(t("projectFile.started"), { description: t(media ? "projectFile.startedHint" : "projectFile.startedHintWithoutMedia") });
+		} else {
+			toast.error(t("projectFile.unsaved"), { description: localizeErrorDetail(editor.save.getLastError(id) ?? "", t) || t("projects.retrySave") });
+		}
+	};
 
 	// The project list is fetched while the menu is open and the exit saves, not after the project
 	// closes: "Exiting project..." then lasts only as long as showing the list.
@@ -229,6 +241,21 @@ export function ProjectDropdown() {
 						icon={<HugeiconsIcon icon={WorkHistoryIcon} />}
 					>
 						{t("versions.open")}
+					</DropdownMenuItem>
+
+					<DropdownMenuItem
+						onClick={() => void saveAsFile({ media: true })}
+						icon={<HugeiconsIcon icon={FileExportIcon} />}
+						data-project-file="media"
+					>
+						{t("projectFile.save")}
+					</DropdownMenuItem>
+
+					<DropdownMenuItem
+						onClick={() => void saveAsFile({ media: false })}
+						data-project-file="no-media"
+					>
+						{t("projectFile.saveWithoutMedia")}
 					</DropdownMenuItem>
 
 					<DropdownMenuItem
