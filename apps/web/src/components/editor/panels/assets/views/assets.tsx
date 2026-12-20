@@ -198,7 +198,7 @@ export function MediaView() {
 
 	const { isDragOver, dragProps, openFilePicker, fileInputProps } =
 		useFileUpload({
-			accept: `image/*,video/*,audio/*,.m4v,.mkv,.ts,.m2ts,.mov,.flac,${MODEL_ACCEPT},.json,.lottie,.cube`,
+			accept: `image/*,.heic,.heif,.hif,video/*,audio/*,.m4v,.mkv,.ts,.m2ts,.mov,.flac,${MODEL_ACCEPT},.json,.lottie,.cube`,
 			multiple: true,
 			onFilesSelected: processFiles,
 		});

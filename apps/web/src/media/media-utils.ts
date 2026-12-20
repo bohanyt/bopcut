@@ -63,7 +63,8 @@ export const isClipMedia = (asset: MediaAsset): asset is ClipMediaAsset => asset
 const MEDIA_EXTENSIONS: Record<ClipMediaType, RegExp> = {
 	video: /\.(mp4|m4v|mov|webm|mkv|ts|m2ts)$/i,
 	audio: /\.(mp3|m4a|wav|ogg|oga|opus|flac|aac)$/i,
-	image: /\.(png|jpe?g|webp|avif|gif)$/i,
+	// A HEIC photo is made a JPEG when it is imported (see processing).
+	image: /\.(png|jpe?g|webp|avif|gif|heic|heif|hif)$/i,
 };
 
 export function hasGenericMediaMimeType({ type }: File): boolean {
