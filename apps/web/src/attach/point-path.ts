@@ -2,6 +2,7 @@
 // (pure). They are written as if the video stood still where it was when the point was picked: the clip is
 // attached to the video, which carries it when the video is moved, turned or zoomed (see follow.ts).
 import { getChannel, setChannel, splitAnimationsAtTime } from "@/animation";
+import { getBezierPoint, getDefaultLeftHandle, getDefaultRightHandle, solveBezierProgressForTime } from "@/animation/bezier";
 import { isScalarChannel } from "@/animation/interpolation";
 import type { ElementAnimations, ScalarAnimationKey } from "@/animation/types";
 import type { TimelineElement } from "@/timeline";
@@ -214,13 +215,98 @@ export function withPath({ animations, keys, paths = AXES, after, until }: { ani
 	return next;
 }
 
-/** The keyframes of the position, each moved by what `by` says for its moment (ticks of the clip). */
-export function movedAlong(animations: ElementAnimations | undefined, by: (time: number) => Point): ElementAnimations | undefined {
+type Pair = [ScalarAnimationKey, ScalarAnimationKey];
+/** Two keyframes with the handles that make what is between them, also where that is a straight line. */
+function withHandles(leftKey: ScalarAnimationKey, rightKey: ScalarAnimationKey): Pair {
+	const isStraight = leftKey.segmentToNext === "linear";
+	const own = (handle: { dt: number; dv: number } | undefined, straight: { dt: number; dv: number }) => { const { dt, dv } = (!isStraight && handle) || straight; return { dt: ticks(dt), dv }; };
+	return [
+		{ ...leftKey, segmentToNext: "bezier", rightHandle: own(leftKey.rightHandle, getDefaultRightHandle({ leftKey, rightKey })) },
+		{ ...rightKey, leftHandle: own(rightKey.leftHandle, getDefaultLeftHandle({ leftKey, rightKey })) },
+	];
+}
+/** A smooth piece between two keyframes with handles, cut at a moment in between: the curve stays as it is. */
+function cutAt(left: ScalarAnimationKey, right: ScalarAnimationKey, time: number): [ScalarAnimationKey, ...Pair] {
+	const p = solveBezierProgressForTime({ time, leftKey: left, rightKey: right });
+	const [out, back] = [left.rightHandle!, right.leftHandle!];
+	const part = (p0: number, p1: number, p2: number, p3: number) => {
+		const between = (one: number, other: number) => one + (other - one) * p;
+		const [a, b, c] = [between(p0, p1), between(p1, p2), between(p2, p3)];
+		const [d, e] = [between(a, b), between(b, c)];
+		return { leaves: a - p0, arrives: d - between(d, e), middle: between(d, e), goesOn: e - between(d, e), ends: c - p3 };
+	};
+	const [times, values] = [part(left.time, left.time + out.dt, right.time + back.dt, right.time), part(left.value, left.value + out.dv, right.value + back.dv, right.value)];
+	const handle = (which: "leaves" | "arrives" | "goesOn" | "ends") => ({ dt: ticks(times[which]), dv: values[which] });
+	return [
+		{ ...left, rightHandle: handle("leaves") },
+		{ id: generateUUID(), time: ticks(time), value: values.middle, segmentToNext: "bezier", tangentMode: "broken", leftHandle: handle("arrives"), rightHandle: handle("goesOn") },
+		{ ...right, leftHandle: handle("ends") },
+	];
+}
+
+/** How near, in canvas pixels, a way that was moved comes to where it should be between two keyframes. */
+const NEAR = 0.3;
+/** Two keyframes are never closer than this because of it (ticks). */
+const SHORTEST = TICKS_PER_SECOND / 15;
+
+/**
+ * The keyframes of the position with the way between them moved by what `by` says for each moment (ticks of the clip).
+ * It bends at the moments `at`; where the curves would not come near it, there are more keyframes after this.
+ */
+export function movedAlong(animations: ElementAnimations | undefined, by: (time: number) => Point, at: readonly number[]): ElementAnimations | undefined {
+	/** How fast it goes at a moment, looking to the side of `reach` (ticks). */
+	const speed = (time: number, reach: number): Point => { const [now, then] = [by(time), by(time + reach)]; return { x: (then.x - now.x) / reach, y: (then.y - now.y) / reach }; };
+	const reach = (from: number, to: number) => (to - from) / 1000;
+	const moments = new Set<number>();
+	const bendBetween = (from: number, to: number): void => {
+		const span = to - from;
+		const [first, last, leaves, arrives] = [by(from), by(to), speed(from, reach(from, to)), speed(to, reach(to, from))];
+		const isNear = [0.25, 0.5, 0.75].every((p) => {
+			const is = by(from + span * p);
+			const off = (axis: "x" | "y") => getBezierPoint({ progress: p, p0: first[axis], p1: first[axis] + (leaves[axis] * span) / 3, p2: last[axis] - (arrives[axis] * span) / 3, p3: last[axis] }) - is[axis];
+			return Math.hypot(off("x"), off("y")) <= NEAR;
+		});
+		if (isNear || span < 2 * SHORTEST) return;
+		const middle = Math.round(from + span / 2);
+		moments.add(middle);
+		bendBetween(from, middle);
+		bendBetween(middle, to);
+	};
+	const channels = (["x", "y"] as const).map((axis) => { const channel = getChannel({ animations, propertyPath: AXES[axis] }); return channel && isScalarChannel(channel) ? channel : undefined; });
+	const steps = new Set<number>();
+	for (const channel of channels) for (const { time, segmentToNext } of channel?.keys ?? []) { moments.add(time); if (segmentToNext === "step") steps.add(time); }
+	const ends = [...moments].sort((one, other) => one - other);
+	for (const time of at) if (time > ends[0] && time < ends[ends.length - 1]) moments.add(time);
+	const bends = [...moments].sort((one, other) => one - other);
+	for (const [i, to] of bends.entries()) if (i > 0 && !steps.has(ends.findLast((time) => time < to)!)) bendBetween(bends[i - 1], to);
+	const all = [...moments].sort((one, other) => one - other);
+
 	let next = animations;
-	for (const axis of ["x", "y"] as const) {
-		const channel = getChannel({ animations, propertyPath: AXES[axis] });
-		if (!channel || !isScalarChannel(channel)) continue;
-		next = setChannel({ animations: next, propertyPath: AXES[axis], channel: { ...channel, keys: channel.keys.map((key) => ({ ...key, value: key.value + by(key.time)[axis] })) } });
+	for (const [i, axis] of (["x", "y"] as const).entries()) {
+		const channel = channels[i];
+		if (!channel) continue;
+		const keys: ScalarAnimationKey[] = [];
+		for (const key of channel.keys) {
+			const before = keys.pop();
+			if (!before) { keys.push(key); continue; }
+			if (before.segmentToNext === "step" || before.time >= key.time) { keys.push(before, key); continue; }
+			let [left, right] = withHandles(before, key);
+			for (const time of all) {
+				if (time <= before.time || time >= key.time) continue;
+				const [done, ...rest] = cutAt(left, right, time);
+				keys.push(done);
+				[left, right] = rest;
+			}
+			keys.push(left, right);
+		}
+		const moved = keys.map((key, n): ScalarAnimationKey => {
+			/** A handle goes by as fast as what moves it does on its side; beside a step nothing shows it. */
+			const bent = (handle: ScalarAnimationKey["leftHandle"], beside: ScalarAnimationKey | undefined, isStep: boolean) =>
+				handle && beside && !isStep && beside.time !== key.time ? { ...handle, dv: handle.dv + speed(key.time, reach(key.time, beside.time))[axis] * handle.dt } : handle;
+			const [back, out] = [bent(key.leftHandle, keys[n - 1], keys[n - 1]?.segmentToNext === "step"), bent(key.rightHandle, keys[n + 1], key.segmentToNext === "step")];
+			return { ...key, value: key.value + by(key.time)[axis], ...(back && { leftHandle: back }), ...(out && { rightHandle: out }) };
+		});
+		next = setChannel({ animations: next, propertyPath: AXES[axis], channel: { ...channel, keys: moved } });
 	}
 	return next;
 }

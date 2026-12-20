@@ -5,7 +5,7 @@ import type { SceneTracks, TimelineElement } from "@/timeline";
 import { fixture, scene, t, text, video } from "@/timeline/__tests__/compound-fixtures";
 import { elementsById, poseAt } from "./follow";
 import { grownBy } from "./point-growth";
-import { inPicture, lostStretches, onCanvas, pathKeys, type PathSample, withPath } from "./point-path";
+import { inPicture, lostStretches, movedAlong, onCanvas, pathKeys, type PathSample, withPath } from "./point-path";
 import { keptUntil, type PointPick, pointNow, pointTimes, withoutPoint, withPoint } from "./point-plan";
 
 const FRAME = t(1) / 30;
@@ -76,6 +76,41 @@ describe("the keyframes of a point's way", () => {
 		const waits = withPath({ animations: old.animations, keys: late, after: 60 * FRAME });
 		expect(played(waits, 75 * FRAME).x).toBeCloseTo(way(60).x, 0);
 		expect(played(waits, 100 * FRAME).x).toBeCloseTo(way(100).x, 0);
+	});
+});
+
+describe("a way that is moved by something that bends", () => {
+	const by = (time: number) => grownBy({ x: 300, y: -80 }, { scale: 1 + 0.3 * Math.sin(time / t(1)), turn: 50 * Math.sin((1.7 * time) / t(1)) });
+	const moved = (samples: PathSample[], at: number[]) => { const { animations } = keysOf(samples); return { before: animations, after: movedAlong(animations, by, at) }; };
+	const expectMoved = ({ before, after }: ReturnType<typeof moved>, count: number) => {
+		for (let i = 0; i < count; i++) {
+			const [was, is, more] = [played(before, i * FRAME), played(after, i * FRAME), by(i * FRAME)];
+			expect(Math.hypot(is.x - was.x - more.x, is.y - was.y - more.y)).toBeLessThan(0.6);
+		}
+	};
+
+	test("is right between its keyframes too, with a few more of them", () => {
+		const both = moved(Array.from({ length: 150 }, (_, i) => sample(i, way(i).x, way(i).y)), [t(1), t(2.5)]);
+		expectMoved(both, 150);
+		const keys = (animations: ElementAnimations | undefined) => (animations?.["transform.positionX"] as { keys: { time: number }[] }).keys.map(({ time }) => time);
+		expect(keys(both.after)).toEqual(expect.arrayContaining([...keys(both.before), t(1), t(2.5)]));
+		expect(keys(both.after).length).toBeLessThan(40);
+		// Moved once more, it has enough of them.
+		expect(keys(movedAlong(both.after, by, []))).toEqual(keys(both.after));
+	});
+
+	test("also for one that stands still", () => {
+		const both = moved(Array.from({ length: 90 }, (_, i) => sample(i, 100, 50)), []);
+		expectMoved(both, 90);
+	});
+
+	test("where it waits it has no more keyframes, and goes on waiting", () => {
+		const { animations } = keysOf(Array.from({ length: 120 }, (_, i) => sample(i, i * 4, 0, i >= 60 && i < 90)));
+		const stops = (time: number) => by(time >= 59 * FRAME && time < 90 * FRAME ? 59 * FRAME : time);
+		const after = movedAlong(animations, stops, [t(1), 59 * FRAME, 90 * FRAME]);
+		expect(new Set([59, 70, 89].map((i) => played(after, i * FRAME).x)).size).toBe(1);
+		expect(lostStretches({ attachedTo: { to: ["v"], rest: {} as never, offset: { x: 0, y: 0 } }, animations: after, duration: t(4) })).toEqual([{ from: 59 * FRAME, to: 90 * FRAME }]);
+		expect(played(after, 100 * FRAME).x).toBeCloseTo(400 + by(100 * FRAME).x, 0);
 	});
 });
 

@@ -129,7 +129,8 @@ describe("a clip put on a point of a video", () => {
 			const target = captureTransformGestureTarget({ element: title(editor), timelineTime: t(seconds), tracks: tracksOf(editor) });
 			editor.timeline.updateElements({ updates: [{ ...TITLE, patch: buildTransformGesturePatch({ target, values: change(target.values as never) }) }] });
 		};
-		const keys = JSON.stringify(Object.values(title(editor).animations!).map((channel) => (channel as { keys: { time: number }[] }).keys.map(({ time }) => time)));
+		const times = (...paths: string[]) => JSON.stringify(paths.map((path) => (title(editor).animations![path] as { keys: { time: number }[] }).keys.map(({ time }) => time)));
+		const keys = times("transform.scaleX", "transform.rotate");
 		by(1.3, (values) => ({ "transform.scaleX": values["transform.scaleX"] * 1.5, "transform.scaleY": values["transform.scaleY"] * 1.5 }));
 		expectAll([x, 0, 150, 150, 0]);
 		by(2.6, (values) => ({ "transform.rotate": values["transform.rotate"] + 30 }));
@@ -138,8 +139,8 @@ describe("a clip put on a point of a video", () => {
 		const further = ungrown({ x: 60, y: 0 }, grownThen(2.5));
 		by(2.5, (values) => ({ "transform.positionX": values["transform.positionX"] + 60 }));
 		expectAll([x + further.x, further.y, 150, 150, 30]);
-		expect(JSON.stringify(Object.values(title(editor).animations!).map((channel) => (channel as { keys: { time: number }[] }).keys.map(({ time }) => time)))).toBe(keys);
-		// Where the point is is still known from it.
+		// Only the keyframes of its place can be more, for its way around the thing.
+		expect(times("transform.scaleX", "transform.rotate")).toBe(keys);
 		expect(title(editor).attachedTo!.size).toBeCloseTo(1.5, 1);
 		expect(title(editor).attachedTo!.turn).toBeCloseTo(30, 0);
 

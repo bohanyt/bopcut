@@ -1,7 +1,7 @@
 "use client";
 
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Tick02Icon } from "@hugeicons/core-free-icons";
+import { PlusSignIcon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { type PointerEvent as ReactPointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { EditorCore } from "@/core";
@@ -28,7 +28,7 @@ const ABOVE_FINGER = 56;
 /** How far an arrow key moves the cross, as a share of the canvas; with Shift five times as far. */
 const STEP = 0.01;
 /** What the clip can also go along with, next to the point's place. */
-const ALONG = [["size", "attach.point.withSize"], ["turn", "attach.point.withTurn"]] as const;
+const ALONG = [["size", "attach.point.size", "attach.point.withSize"], ["turn", "attach.point.turn", "attach.point.withTurn"]] as const;
 const ARROWS: Record<string, readonly [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
 /** The topmost video to follow at a point of the canvas (from its top left), and the place in its picture that is there. */
@@ -204,13 +204,15 @@ function Layer({ waiting }: { waiting: PointWaiting }) {
 					</g>
 				</svg>
 			)}
-			<div className={cn("bg-popover pointer-events-none absolute top-3 left-1/2 flex w-max max-w-[calc(100%-1rem)] -translate-x-1/2 flex-wrap items-center gap-x-2 gap-y-1 rounded-md border py-1 pr-1 pl-3 text-xs shadow", pressed && "opacity-0")}>
-				<span>{t("attach.point.hint")}</span>
+			<div className={cn("bg-popover pointer-events-none absolute top-3 left-1/2 flex w-max max-w-[calc(100%-1rem)] -translate-x-1/2 flex-wrap items-center gap-x-2 gap-y-1 rounded-md border py-1 pr-1 pl-3 text-xs shadow pointer-coarse:pl-2", pressed && "opacity-0")}>
+				{/* On a phone it stays in one row: what is behind it is what has to be seen. */}
+				<span className="pointer-coarse:hidden">{t("attach.point.hint")}</span>
+				<span className="hidden pointer-coarse:inline">{t("attach.point.hintTouch")}</span>
 				<div className="pointer-events-auto flex flex-wrap items-center gap-1" onPointerDown={(event) => event.stopPropagation()} onPointerUp={(event) => event.stopPropagation()}>
 					{/* Put back on its point, it goes on as it did. */}
-					{!waiting.again && ALONG.map(([what, label]) => (
-						<Button key={what} size="sm" variant={along[what] ? "secondary" : "outline"} className="h-6 gap-1 px-2 text-xs pointer-coarse:h-9" aria-pressed={along[what]} data-point-with={what} onClick={() => usePointPick.setState({ [what]: !along[what] })}>
-							{along[what] && <HugeiconsIcon icon={Tick02Icon} className="size-3" />}
+					{!waiting.again && ALONG.map(([what, label, says]) => (
+						<Button key={what} size="sm" variant={along[what] ? "secondary" : "outline"} className="h-6 gap-1 px-2 text-xs pointer-coarse:h-9" aria-label={t(says)} title={t(says)} aria-pressed={along[what]} data-point-with={what} onClick={() => usePointPick.setState({ [what]: !along[what] })}>
+							<HugeiconsIcon icon={along[what] ? Tick02Icon : PlusSignIcon} className="size-3" />
 							{t(label)}
 						</Button>
 					))}

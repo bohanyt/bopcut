@@ -1,6 +1,6 @@
 // A clip on a point of a video can go along with more than the point's place: with how large the thing there
 // gets, and how far it turns. Both are counted from the moment the point was picked (pure).
-import { resolveAnimationPathValueAtTime } from "@/animation";
+import { getChannel, resolveAnimationPathValueAtTime } from "@/animation";
 import type { ElementAnimations, ScalarAnimationKey } from "@/animation/types";
 import { generateUUID } from "@/utils/id";
 import type { Attachment } from "./follow";
@@ -25,6 +25,10 @@ export const grownAt = (link: Along, animations: ElementAnimations | undefined, 
 	const at = (propertyPath: string, fallbackValue: number) => resolveAnimationPathValueAtTime({ animations, propertyPath, localTime, fallbackValue });
 	return grownOf(link, { scaleX: at(SIZE_PATHS[0], link.size ?? 1), rotate: at(TURN_PATH, link.turn ?? 0) });
 };
+
+/** The moments of its keyframes for that (ticks of the clip): where what it goes along with bends. */
+export const growthTimes = (link: Along, animations: ElementAnimations | undefined): number[] =>
+	alongPaths(link).flatMap((propertyPath) => getChannel({ animations, propertyPath })?.keys.map(({ time }) => time) ?? []);
 
 /** A distance from the point at the pick, as it is when the thing has grown and turned. */
 export function grownBy({ x, y }: Point, { scale, turn }: Grown): Point {

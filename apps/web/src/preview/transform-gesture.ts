@@ -4,7 +4,7 @@ import { mapKeyValues } from "@/animation/map-key-values";
 import { MIN_TRANSFORM_SCALE } from "@/animation/transform";
 import type { ElementAnimations } from "@/animation/types";
 import { type Attachment, carried, carriedBack, elementsById, type Follow, followOf, ownPoseAt } from "@/attach/follow";
-import { alongPaths, grownAt, grownBy, SIZE_PATHS, TURN_PATH, ungrown } from "@/attach/point-growth";
+import { alongPaths, grownAt, grownBy, growthTimes, SIZE_PATHS, TURN_PATH, ungrown } from "@/attach/point-growth";
 import { movedAlong } from "@/attach/point-path";
 import { type Pose, POSE_KEYS, POSE_PATHS, transformOf } from "@/attach/pose";
 import { NUMBER_CHANNEL_LAYOUT, type ParamValues } from "@/params";
@@ -205,7 +205,7 @@ export function buildTransformGesturePatch<Values extends Record<string, number>
 	if (onPoint && grows && (by.x || by.y)) {
 		const further = ungrown(by, grownAt(target.onPoint!, target.animations, target.localTime));
 		onPoint.offset = { x: onPoint.offset.x + further.x, y: onPoint.offset.y + further.y };
-		animations = movedAlong(animations, (time) => grownBy(further, grownAt(target.onPoint!, target.animations, time)));
+		animations = movedAlong(animations, (time) => grownBy(further, grownAt(target.onPoint!, target.animations, time)), growthTimes(target.onPoint!, target.animations));
 	}
 	const moved = onPoint && (by.x || by.y || onPoint.size !== target.onPoint!.size || onPoint.turn !== target.onPoint!.turn);
 	return { params, ...(animations !== target.animations && { animations }), ...(moved && { attachedTo: onPoint }) };
