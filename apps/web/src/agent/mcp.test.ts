@@ -286,6 +286,27 @@ test("just after a restart, a draft waits for a tab that may still be connecting
 	expect([applied, opened]).toEqual([["demo"], ["demo"]]);
 });
 
+test("a draft does not keep waiting for a tab that was closed just before it, but waits for one that is loaded again", async () => {
+	const opened: string[] = [];
+	const presence = (answers: boolean[]) => {
+		let asked = 0;
+		return async () => answers[Math.min(asked++, answers.length - 1)];
+	};
+	const openHidden = async (projectId: string) => (opened.push(projectId), "busy" as const);
+	const send = () => call("submit_draft", { projectId: "demo", ops: [{ op: "cut", start: 0, end: 0.9 }] });
+	// Still counted as open when the draft came, gone since: the draft goes on as with no tab open.
+	options = { waitMs: 8000, openHidden, editorOpen: presence([true, false]) };
+	const closed = await send();
+	expect(opened).toEqual(["demo"]);
+	expect(closed.structuredContent).toMatchObject({ answered: false, editorOpen: false, hiddenEditor: "busy" });
+
+	// Gone for one look only: its tab was loaded again, and applies the draft itself.
+	options = { waitMs: 7000, openHidden, editorOpen: presence([true, false, true]) };
+	const again = await send();
+	expect(opened).toEqual(["demo"]);
+	expect(again.structuredContent).toMatchObject({ answered: false, editorOpen: true });
+}, 20_000);
+
 test("the editor's presence is settled once open tabs had time to connect again after a start", () => {
 	expect([isPresenceSettled(0), isPresenceSettled(PRESENCE_SETTLE_MS - 1), isPresenceSettled(PRESENCE_SETTLE_MS)]).toEqual([false, false, true]);
 });
