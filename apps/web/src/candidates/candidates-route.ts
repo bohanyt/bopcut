@@ -1,7 +1,9 @@
 // The editor's Candidates tab: GET /api/agent/candidates?projectId= reads the project's candidates, POST
-// records the person's {goalId, candidateId, action} (pick, reject or restore) and answers them all.
+// records the person's {goalId, candidateId, action} (pick, reject or restore), or {mediaId, momentId, action} for a
+// moment of a recording (also remove, and keep with {start, end, title}), and answers them all.
 import { decideCandidate, readCandidates } from "./candidates-server";
-import { readJsonLimited, TOO_LARGE } from "@/agent/request-body";
+import { decideMoment } from "./moments-server";
+import { readJsonLimited, TOO_LARGE, tooLargeResponse } from "@/agent/request-body";
 
 const PROJECT_ID = /^[\w-]{1,128}$/;
 const noStore = { "Cache-Control": "no-store" };
@@ -19,11 +21,12 @@ export async function handleCandidatesGet(req: Request, workspace: string): Prom
 export async function handleCandidatesPost(req: Request, workspace: string): Promise<Response> {
 	const projectId = projectOf(req);
 	if (!projectId) return Response.json({ error: "Pass a valid projectId" }, { status: 400 });
-	// Three short fields.
-	const read = await readJsonLimited(req, 64 * 1024);
-	const body: unknown = read === TOO_LARGE ? null : read;
+	// A few short fields.
+	const body = await readJsonLimited(req, 64 * 1024);
+	if (body === TOO_LARGE) return tooLargeResponse();
 	try {
-		return Response.json(await decideCandidate(workspace, projectId, body), { headers: noStore });
+		const isMoment = !!body && typeof body === "object" && "mediaId" in body;
+		return Response.json(await (isMoment ? decideMoment(workspace, projectId, body as Record<string, unknown>) : decideCandidate(workspace, projectId, body)), { headers: noStore });
 	} catch (error) {
 		return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: 400 });
 	}

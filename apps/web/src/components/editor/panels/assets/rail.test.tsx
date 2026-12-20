@@ -18,6 +18,7 @@ const { PlaceSwitch } = await import("./place-switch");
 const { PanelView, InSharedPlace } = await import("./views/base-panel");
 const { TAB_KEYS, railEntryOf, railFor, useAssetsPanelStore } = await import("./assets-panel-store");
 const { candidatesListOpened, resetWaitingCandidates, useWaitingCount, waitingGoals } = await import("@/candidates/waiting");
+const { tabStreamMessage } = await import("@/agent/tab-stream");
 const { EDITOR_STYLES } = await import("@/editor/editor-style");
 
 const dom = new Window();
@@ -186,7 +187,7 @@ test("goals waiting for a pick: one with an open candidate and none picked", () 
 });
 
 test("a count read for a project no longer open is dropped", async () => {
-	withCandidates({ goals: [], decisions: [] });
+	withCandidates({ goals: [], decisions: [], recordings: [] });
 	const projectId = EditorCore.getInstance().project.getActiveOrNull()?.metadata.id ?? null;
 	let answer: (response: Response) => void = () => {};
 	const late = spyOn(globalThis, "fetch").mockImplementation((() => new Promise<Response>((resolve) => { answer = resolve; })) as never);
@@ -202,7 +203,7 @@ test("a count read for a project no longer open is dropped", async () => {
 });
 
 test("the AI place shows how many goals wait for a pick; read as the panel opens and on focus, not while the list reads", async () => {
-	const reads = withCandidates({ goals: [goal("intro", [false]), goal("outro", [false, false])], decisions: [] });
+	const reads = withCandidates({ goals: [goal("intro", [false]), goal("outro", [false, false])], decisions: [], recordings: [] });
 	await mount(<TabBar />);
 	await act(async () => {});
 	expect(reads).toHaveLength(1);
@@ -217,4 +218,20 @@ test("the AI place shows how many goals wait for a pick; read as the panel opens
 	await act(async () => { dom.dispatchEvent(new dom.Event("focus") as never); });
 	expect(reads).toHaveLength(2);
 	closed();
+});
+
+test("a recording in Media with moments that wait counts as one; the server's word brings the count at once", async () => {
+	const moment = { id: "a", start: 1, end: 9, title: "Scared", by: "agent" as const };
+	const reads = withCandidates({ goals: [goal("intro", [false])], decisions: [], recordings: [
+		{ mediaId: "talk", proposedAt: "", moments: [moment, { ...moment, id: "b" }] }, { mediaId: "deleted", proposedAt: "", moments: [moment] }, { mediaId: "judged", proposedAt: "", moments: [{ ...moment, by: "person" }] },
+	] });
+	const editor = EditorCore.getInstance();
+	editor.media.setAssets({ assets: ["talk", "judged"].map((id) => ({ id, name: id, type: "video", duration: 60 })) as never });
+	await mount(<TabBar />);
+	await act(async () => {});
+	expect(dom.document.querySelector("[data-rail='ai'] [data-count-badge]")?.textContent).toBe("2");
+	await act(async () => { tabStreamMessage(editor.project.getActive().metadata.id, "candidates", {}); });
+	expect(reads).toHaveLength(2);
+	await act(async () => { editor.media.setAssets({ assets: [] }); });
+	expect(dom.document.querySelector("[data-rail='ai'] [data-count-badge]")?.textContent).toBe("1");
 });

@@ -5,10 +5,12 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { readJson } from "@/services/storage/server/files";
+import { projectDir, statFile } from "@/services/storage/server/files";
 import { projectFile, readProjectSummary } from "@/services/storage/server/projects";
 import type { SerializedProject } from "@/services/storage/types";
 import { readProjectScript } from "./script-server";
 import { readBrief } from "@/brief/brief-store-server";
+import { readCandidates } from "@/candidates/candidates-server";
 import { readRuleCandidates } from "./edit-rules-server";
 
 const MAX_TEXT = 12_000;
@@ -53,6 +55,13 @@ export async function projectBrief({ workspace, projectId, env = process.env }: 
 	const prefs = (await Promise.all(preferences.map(async ({ scope, file }) => ({ scope, text: await readText(file) }))))
 		.filter((entry): entry is { scope: string; text: string } => entry.text !== null);
 	const ruleCandidates = await readRuleCandidates({ workspace });
+	const { recordings } = await readCandidates(workspace, projectId);
+	// Of recordings that are still in the project.
+	const kept = await Promise.all(recordings.map(async ({ mediaId, moments }) => {
+		const count = moments.filter(({ by, state }) => by === "person" && !state).length;
+		return count && await statFile(path.join(projectDir(projectId), "media", "_metadata", `${mediaId}.json`)).catch(() => null) ? count : 0;
+	}));
+	const keptMoments = kept.reduce((sum, count) => sum + count, 0);
 	return {
 		project: { id: projectId, name: summary.metadata.name, mode },
 		goal: brief.goal ? clip(brief.goal) : null,
@@ -60,6 +69,8 @@ export async function projectBrief({ workspace, projectId, env = process.env }: 
 		briefUpdatedAt: brief.updatedAt,
 		script: script === null ? null : { text: clip(script) },
 		openNotes,
+		// Passages of recordings the person marked in Find moments and has not used yet: list_candidates with media reads them.
+		...(keptMoments > 0 && { keptMoments }),
 		preferences: prefs,
 		ruleCandidates,
 		next: (NEXT[mode ?? "none"] ?? NEXT.none) + (ruleCandidates.length ? RULES_NEXT : ""),

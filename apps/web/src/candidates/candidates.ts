@@ -3,6 +3,8 @@
 // Candidates tab, which places it at the goal's time, or rejects some; the agent reads both back to
 // propose better ones. Shared by the editor and the server.
 
+import { cleanRecordings, type RecordingMoments } from "./moments";
+
 export type CandidateType = "video" | "image" | "audio";
 /** A file under AGENT_FILES_ROOT and the range of it that plays (source seconds; none for an image). */
 export type Candidate = {
@@ -19,16 +21,17 @@ export type Candidate = {
 export type CandidateTarget = { start: number; duration?: number; track?: string; replaces?: string };
 export type CandidateGoal = { goalId: string; label: string; target: CandidateTarget; proposedAt: string; candidates: Candidate[] };
 export type CandidateAction = "pick" | "reject" | "restore";
-/** What the person did, oldest first: the agent's evidence of what they like. */
-export type CandidateDecision = { at: string; goalId: string; candidateId: string; action: CandidateAction };
-export type Candidates = { goals: CandidateGoal[]; decisions: CandidateDecision[] };
+/** What the person did, oldest first: the agent's evidence of what they like. A picked moment has the part that was added. */
+export type CandidateDecision = { at: string; goalId: string; candidateId: string; action: CandidateAction; start?: number; end?: number };
+/** `recordings`: the moments of recordings in Media (moments.ts). */
+export type Candidates = { goals: CandidateGoal[]; decisions: CandidateDecision[]; recordings: RecordingMoments[] };
 
 export const MAX_CANDIDATES = 6;
 export const MAX_GOALS = 100;
 export const MAX_DECISIONS = 500;
 export const GOAL_ID = /^[\w-]{1,64}$/;
 const AGENT_ID = /^[\w~.:-]{1,128}$/;
-export const emptyCandidates = (): Candidates => ({ goals: [], decisions: [] });
+export const emptyCandidates = (): Candidates => ({ goals: [], decisions: [], recordings: [] });
 
 /** The agent id of the clip a goal's pick placed: a later pick swaps that clip. */
 export const goalSlot = (goalId: string) => `candidate-${goalId}`;
@@ -105,7 +108,7 @@ export function cleanCandidates(value: unknown): Candidates {
 			typeof candidate.title === "string" && ["video", "image", "audio"].includes(candidate.type)) }));
 	const decisions = (Array.isArray(raw.decisions) ? raw.decisions : []).filter((decision): decision is CandidateDecision =>
 		!!decision && typeof decision.at === "string" && typeof decision.goalId === "string" && typeof decision.candidateId === "string" && ["pick", "reject", "restore"].includes(decision.action));
-	return { goals: goals.slice(-MAX_GOALS), decisions: decisions.slice(-MAX_DECISIONS) };
+	return { goals: goals.slice(-MAX_GOALS), decisions: decisions.slice(-MAX_DECISIONS), recordings: cleanRecordings(raw.recordings) };
 }
 
 /** Seconds as m:ss, with tenths when they are not whole (12.5 → 0:12.5). */

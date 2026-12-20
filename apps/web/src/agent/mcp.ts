@@ -22,6 +22,8 @@ import { projectBrief } from "./brief-server";
 import { addAgentSources, BriefFullError, BriefSourcesError } from "@/brief/brief-store-server";
 import { MAX_CANDIDATES } from "@/candidates/candidates";
 import { proposeCandidates, readCandidates } from "@/candidates/candidates-server";
+import { MAX_PROPOSED } from "@/candidates/moments";
+import { listMoments, proposeMoments } from "@/candidates/moments-server";
 import { findMedia, MAX_RESULTS } from "@/candidates/find-media";
 import { MAX_SCRIPT_BYTES, readProjectScript, writeProjectScript } from "./script-server";
 import { duplicateCodesError, scriptLines } from "./script-lines";
@@ -99,9 +101,11 @@ export const MCP_TOOLS = [
 		name: "propose_candidates", title: "Propose footage candidates",
 		description: "Shows the person a few files you found for one moment (a goal: a script line, a highlight) as cards in the editor's Candidates tab, each with why it fits, so they pick instead of searching. " +
 			"A pick places that file at target.start (a later pick swaps it); they can also reject cards. Read their choices with list_candidates, then propose better ones under the same goalId, which replaces that goal's cards (a card they rejected stays rejected). " +
-			`Each item: {title, path: a file under AGENT_FILES_ROOT (a fetched section, a found image), why?, start? and end? in the file's seconds, type? (video, image or audio; by default from the extension), momentId? (shared by cards of one moment that open at different points)}. 1 to ${MAX_CANDIDATES} items.`,
-		inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "goalId", "label", "target", "items"], properties: {
+			`Each item: {title, path: a file under AGENT_FILES_ROOT (a fetched section, a found image), why?, start? and end? in the file's seconds, type? (video, image or audio; by default from the extension), momentId? (shared by cards of one moment that open at different points)}. 1 to ${MAX_CANDIDATES} items. ` +
+			`Or moments of a recording that is already in the project: pass media instead of goalId, label and target, and 1 to ${MAX_PROPOSED} items {title, start, end, why?} in the recording's seconds. Start where the situation is set up and end right after the payoff, on whole words (read_transcript). The person plays, adds or rejects them in Find moments; new ones replace those still waiting, and one like a passage they rejected, kept or added is not shown again (its state in the answer says so).`,
+		inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "items"], properties: {
 			projectId,
+			media: { type: "string", description: "For moments: the name or ID of a recording in the project." },
 			goalId: { type: "string", pattern: "^[\\w-]{1,64}$", description: "Your id for the moment, such as A03 or hook." },
 			label: { type: "string", description: "What the moment is, for the person." },
 			target: { type: "object", required: ["start"], additionalProperties: false, properties: {
@@ -110,7 +114,7 @@ export const MCP_TOOLS = [
 				track: { type: "string", description: "The name of the track the pick goes on. By default a track with room." },
 				replaces: { type: "string", description: "The agent id of a placeholder the first pick takes the place of, such as todo-A03 from assemble's targets." },
 			} },
-			items: { type: "array", minItems: 1, maxItems: MAX_CANDIDATES, items: { type: "object", required: ["title", "path"], properties: {
+			items: { type: "array", minItems: 1, maxItems: MAX_PROPOSED, description: `At most ${MAX_CANDIDATES} files for a goal, or ${MAX_PROPOSED} moments.`, items: { type: "object", required: ["title"], properties: {
 				title: { type: "string" }, path: { type: "string" }, why: { type: "string" },
 				start: { type: "number", minimum: 0 }, end: { type: "number", exclusiveMinimum: 0 },
 				type: { type: "string", enum: ["video", "image", "audio"] }, momentId: { type: "string" },
@@ -120,8 +124,8 @@ export const MCP_TOOLS = [
 	},
 	{
 		name: "list_candidates", title: "Read footage candidates",
-		description: "Your candidates per goal, the ones the person rejected, and their decisions oldest first (pick, reject, restore): learn what they like and propose better. A goal's pick is on the timeline with agentId candidate-<goalId>.",
-		inputSchema: { type: "object", properties: { projectId }, required: ["projectId"], additionalProperties: false },
+		description: "Your candidates per goal, the ones the person rejected, and their decisions oldest first (pick, reject, restore): learn what they like and propose better. A goal's pick is on the timeline with agentId candidate-<goalId>. With media, only the moments of that recording, each with its state (waiting, rejected, kept by the person, added with the part they used).",
+		inputSchema: { type: "object", properties: { projectId, media: { type: "string", description: "The name or ID of a recording in the project." } }, required: ["projectId"], additionalProperties: false },
 		annotations: readOnly,
 	},
 	{
@@ -742,6 +746,12 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 			const id = requireProject(args);
 			if (!await readProjectSummary(id).catch(() => null)) return failure("No such project.");
 			const { projectId: _project, ...proposal } = args;
+			if (proposal.media !== undefined) {
+				if (proposal.goalId !== undefined || proposal.target !== undefined) return failure("Pass media with moments, or goalId, label and target with files, not both.");
+				const moments = await proposeMoments(workspace, id, proposal, signal).catch((error: unknown) => error instanceof Error ? error : new Error(String(error)));
+				return moments instanceof Error ? failure(moments.message)
+					: structured({ value: { media: moments.media, moments: moments.moments.map(({ id, title, state }) => ({ id, title, state })) } });
+			}
 			const goal = await proposeCandidates(workspace, context.filesRoot, id, proposal).catch((error: unknown) => error instanceof Error ? error : new Error(String(error)));
 			if (goal instanceof Error) return failure(goal.message);
 			return structured({ value: { goalId: goal.goalId, candidates: goal.candidates.map(({ id, title, rejected }) => ({ id, title, ...(rejected && { rejected }) })) } });
@@ -759,6 +769,11 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 		case "list_candidates": {
 			const id = requireProject(args);
 			if (!await readProjectSummary(id).catch(() => null)) return failure("No such project.");
+			if (args.media !== undefined) {
+				if (typeof args.media !== "string" || !args.media.trim()) return failure("Pass media as a media name or ID.");
+				const moments = await listMoments(workspace, id, args.media, signal).catch((error: unknown) => error instanceof Error ? error : new Error(String(error)));
+				return moments instanceof Error ? failure(moments.message) : structured({ value: moments });
+			}
 			return structured({ value: await readCandidates(workspace, id) });
 		}
 		case "get_brief": {

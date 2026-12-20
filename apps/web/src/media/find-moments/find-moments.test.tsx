@@ -1,7 +1,8 @@
-import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { Window } from "happy-dom";
 import { act } from "react";
 import type { Root } from "react-dom/client";
+import { decideOn, type Moment } from "@/candidates/moments";
 import { fixture } from "@/timeline/__tests__/compound-fixtures";
 import { TICKS_PER_SECOND } from "@/wasm";
 
@@ -13,7 +14,11 @@ const { SourceView } = await import("@/media/components/source-view");
 const { sourceViewTakes, useSourceView } = await import("@/media/source-view");
 const { useTakeWordsRuns, useTakeWordsStatus } = await import("@/recording/take-words");
 const { isKeyForFocusedControl } = await import("@/utils/browser");
+const { tabStreamMessage } = await import("@/agent/tab-stream");
 const { FindMoments } = await import("./find-moments");
+const { playedOnce } = await import("./add");
+const { MAX_PROMPT, momentsPrompt } = await import("./prompt");
+const { momentsIn } = await import("./use-moments");
 const { closeFindMoments, openFindMoments, placeIn, useFindMoments } = await import("./store");
 
 const dom = new Window({ url: "http://localhost:3000/" });
@@ -31,6 +36,7 @@ const media = dom.HTMLMediaElement.prototype as unknown as Record<string, unknow
 const before = stubbed.map((key) => [key, Object.getOwnPropertyDescriptor(media, key)] as const);
 let playing = false, at = 0;
 let root: Root | null = null;
+const restore: (() => void)[] = [];
 
 beforeAll(() => {
 	for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
@@ -58,9 +64,10 @@ afterEach(async () => {
 	dom.document.body.innerHTML = "";
 	dom.localStorage.clear();
 	useSourceView.getState().close();
-	useFindMoments.setState({ open: null, reading: null, queries: {} });
+	useFindMoments.setState({ open: null, view: "words", reading: null, queries: {} });
 	useTakeWordsRuns.setState({}, true);
 	useTakeWordsStatus.setState({}, true);
+	for (const undo of restore.splice(0)) undo();
 	EditorCore.reset();
 });
 
@@ -262,6 +269,201 @@ test("its keys are its own after a mouse click too, and the rest stay the editor
 	await render();
 	for (const key of ["enter", "delete", "backspace", "shift+delete", "ctrl+x", "space", "up", "shift+down", "escape", "ctrl+f"]) expect(isKeyForFocusedControl({ element: grid(), key })).toBe(true);
 	for (const key of ["i", "o", "j", "k", "l", "left", "right", "shift+left", "ctrl+z"]) expect(isKeyForFocusedControl({ element: grid(), key })).toBe(false);
+});
+
+/** The server's side of the moments, for the recording "talk". */
+function serveMoments(moments: Moment[]) {
+	const server = { moments, sent: [] as Record<string, unknown>[], reads: 0, refuse: false, late: null as Promise<void> | null, lateMoments: moments };
+	const spy = spyOn(globalThis, "fetch").mockImplementation((async (_url: string, init?: RequestInit) => {
+		if (init?.method !== "POST") {
+			server.reads++;
+			if (server.late) {
+				await server.late;
+				return Response.json({ goals: [], decisions: [], recordings: [{ mediaId: "talk", proposedAt: "", moments: server.lateMoments }] });
+			}
+		}
+		else if (server.refuse) return new Response("{}", { status: 500 });
+		else {
+			const body = JSON.parse(String(init.body));
+			server.sent.push(body);
+			server.moments = body.action === "keep" ? [...server.moments, { id: `kept-${body.start}`, start: body.start, end: body.end, title: body.title, by: "person" }]
+				: decideOn(server.moments, body.momentId, body.action) ?? server.moments;
+		}
+		return Response.json({ goals: [], decisions: [], recordings: [{ mediaId: "talk", proposedAt: "", moments: server.moments }] });
+	}) as never);
+	restore.push(() => spy.mockRestore());
+	return server;
+}
+const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+const proposed = (): Moment[] => [
+	{ id: "m1", start: 5, end: 12, title: "Scared by a sound", why: "They whisper, then run", by: "agent" },
+	{ id: "m2", start: 0, end: 5, title: "Hello", by: "agent" },
+];
+const card = (id: string) => find(`[data-moment="${id}"]`);
+const pressButton = async (id: string, label: string) => {
+	const button = [...(card(id)?.querySelectorAll("button") ?? [])].find(({ textContent }) => textContent === label);
+	expect(button).toBeDefined();
+	await click(button as never);
+	await settle();
+};
+
+test("the AI's moments are played, added with the ends the person gave them, and rejected", async () => {
+	const server = serveMoments(proposed());
+	const editor = openEditor();
+	await render();
+	await settle();
+	expect(find("[data-view='moments']")?.textContent).toBe("Moments (2)");
+	expect(find("[data-moments-list]")).toBeNull();
+	await click(find("[data-view='moments']") as HTMLElement);
+	expect(card("m1")?.textContent).toContain("AI · Scared by a sound");
+	expect(card("m1")?.textContent).toContain("They whisper, then run");
+	// The text stays behind it, where nothing in it can be reached.
+	expect(grid().className).toContain("invisible");
+	player = [];
+	await pressButton("m1", "Play");
+	expect(player).toEqual(["5.00", "play"]);
+	expect(card("m1")?.dataset.chosen).toBe("true");
+	expect(useSourceView.getState().marks).toEqual({ in: 5, out: 12 });
+	// One word later, then added from below the list: the AI hears what was really used.
+	await click(find("[data-nudge='start1']") as HTMLElement);
+	expect(card("m1")?.dataset.chosen).toBe("true");
+	const { in: from, out: to } = useSourceView.getState().marks;
+	const count = main(editor).length;
+	await click(find("[data-add-passage]") as HTMLElement);
+	await settle();
+	expect(main(editor)).toHaveLength(count + 1);
+	expect(server.sent).toEqual([{ mediaId: "talk", momentId: "m1", action: "pick", start: from, end: to }]);
+	expect(card("m1")?.textContent).toContain("On the timeline");
+	expect(dom.document.activeElement).toBe(find("[data-moments-list]") as never);
+
+	await pressButton("m2", "Reject");
+	expect(server.sent.at(-1)).toEqual({ mediaId: "talk", momentId: "m2", action: "reject" });
+	expect(dom.document.activeElement).toBe(find("[data-moments-list]") as never);
+	expect(find("[data-view='moments']")?.textContent).toBe("Moments (1)");
+	expect(find("details")?.textContent).toContain("Rejected (1)");
+	await pressButton("m2", "Restore");
+	expect(find("[data-view='moments']")?.textContent).toBe("Moments (2)");
+	// A choice that was not saved says so.
+	server.refuse = true;
+	await pressButton("m2", "Reject");
+	expect(find("[data-added]")?.textContent).toContain("could not be saved");
+	// The search is of the words: Ctrl+F goes back to them.
+	await press("f", { ctrlKey: true }, find("[data-moments-list]") as HTMLElement);
+	expect(dom.document.activeElement).toBe(find("input") as never);
+	await type("gila");
+	expect(find("[data-moments-list]")).toBeNull();
+	expect(row(4).dataset.active).toBe("true");
+});
+
+test("a passage is kept for later with Shift+Enter, and all kept ones are added as one step", async () => {
+	const server = serveMoments([]);
+	const editor = openEditor();
+	await render();
+	await settle();
+	await click(row(2));
+	await press("Enter", { shiftKey: true });
+	await settle();
+	expect(main(editor)).toHaveLength(1);
+	expect(server.sent[0]).toMatchObject({ action: "keep", title: LINES[2] });
+	expect(chosen()).toBe("");
+	expect(find("[data-added]")?.textContent).toBe("Kept under Moments.");
+	await click(row(0));
+	await click(find("[data-keep]") as HTMLElement);
+	await settle();
+	await click(find("[data-view='moments']") as HTMLElement);
+	expect(all("[data-moment]").map(({ textContent }) => textContent)).toEqual([expect.stringContaining(`You · ${LINES[2]}`), expect.stringContaining(`You · ${LINES[0]}`)]);
+	const count = main(editor).length;
+	await click(find("[data-add-kept]") as HTMLElement);
+	await settle();
+	const [first, second] = main(editor).slice(-2);
+	expect(main(editor)).toHaveLength(count + 2);
+	// In the order of the recording, one after another.
+	expect(first.trimStart).toBeLessThan(second.trimStart);
+	expect(Number(second.startTime)).toBe(first.startTime + first.duration);
+	expect(server.sent.slice(-2).map(({ action }) => action)).toEqual(["pick", "pick"]);
+	expect(find("[data-added]")?.textContent).toContain("Added 2 passages");
+	await act(async () => { editor.command.undo(); });
+	expect(main(editor)).toHaveLength(count);
+	await pressButton(server.moments[0].id, "Remove");
+	expect(all("[data-moment]")).toHaveLength(1);
+});
+
+test("moments that come while the person reads are counted and said, without moving the text", async () => {
+	const server = serveMoments([]);
+	openEditor();
+	await render();
+	await settle();
+	await click(row(2));
+	const line = row(2).dataset.active;
+	server.moments = proposed();
+	await act(async () => { tabStreamMessage("p2", "candidates", {}); });
+	await settle();
+	expect(server.reads).toBe(1);
+	await act(async () => { tabStreamMessage("p1", "candidates", { mediaId: "talk" }); });
+	await settle();
+	expect(server.reads).toBe(2);
+	expect(find("[data-view='moments']")?.textContent).toBe("Moments (2)");
+	expect(find("[data-moments-news]")?.textContent).toContain("2 moments from your AI");
+	expect(find("[data-moments-list]")).toBeNull();
+	expect(row(2).dataset.active).toBe(line);
+	expect(chosen()).toBe(LINES[2]);
+});
+
+test("a list read before a choice was saved does not bring the choice back", async () => {
+	const server = serveMoments(proposed());
+	openEditor();
+	await render();
+	await settle();
+	await click(find("[data-view='moments']") as HTMLElement);
+	let answer = () => {};
+	const old = server.moments;
+	server.late = new Promise<void>((resolve) => { answer = resolve; });
+	await act(async () => { tabStreamMessage("p1", "candidates", {}); });
+	await pressButton("m2", "Reject");
+	expect(card("m2")?.closest("details")).not.toBeNull();
+	server.lateMoments = old;
+	server.late = null;
+	await act(async () => { answer(); });
+	await settle();
+	expect(card("m2")?.closest("details")).not.toBeNull();
+	// It read again instead.
+	expect(server.reads).toBe(3);
+});
+
+test("a passage that covers several moments is all of them; a rejected one only when it is meant", () => {
+	const [m1, m2] = proposed();
+	const no: Moment = { id: "no", start: 20, end: 30, title: "no", by: "agent", state: "rejected" };
+	expect(momentsIn([m1, m2, no], { from: 0, to: 40 }).map(({ id }) => id)).toEqual(["m1", "m2"]);
+	expect(momentsIn([m1, m2, no], { from: 20, to: 29 }).map(({ id }) => id)).toEqual(["no"]);
+	expect(momentsIn([m1, m2, no], { from: 7, to: 9 }).map(({ id }) => id)).toEqual(["m1"]);
+	expect(playedOnce([{ from: 25, to: 40 }, { from: 10, to: 30 }, { from: 12, to: 20 }])).toEqual([{ from: 10, to: 30 }, { from: 30, to: 40 }]);
+});
+
+test("without words the moments are there to judge too", async () => {
+	const server = serveMoments(proposed());
+	const editor = openEditor({});
+	await render();
+	await settle();
+	await pressButton("m1", "Add");
+	expect(main(editor).at(-1)).toMatchObject({ mediaId: "talk" });
+	expect(server.sent).toEqual([{ mediaId: "talk", momentId: "m1", action: "pick", start: 5, end: 12 }]);
+});
+
+test("the prompt says what is used, kept and rejected already, and stays short", () => {
+	const project = { id: "p1", name: "Stream clips" }, recording = { id: "m1", name: "stream-part1.mp4", duration: 9670 };
+	const first = momentsPrompt({ project, media: recording, moments: [], used: [], language: "Indonesian" });
+	expect(first).toContain('Project "Stream clips" (id p1), recording "stream-part1.mp4" (media id m1, 2:41:10).');
+	expect(first).not.toContain("I kept");
+	expect(first).toContain("in Indonesian");
+	const later = momentsPrompt({ project, media: recording, used: [{ from: 3726.4, to: 3752.2 }], language: "English", moments: [
+		{ id: "a", start: 842, end: 880, title: "boss fight", by: "person" }, { id: "b", start: 1, end: 9, title: "no", by: "agent", state: "rejected" }, { id: "c", start: 20, end: 50, title: "waits", by: "agent" },
+	] });
+	expect(later).toContain('Already on the timeline: 1:02:06-1:02:33. I kept: 14:02-14:40 "boss fight". I rejected 1 (no need');
+	expect(later).not.toContain("waits");
+	const many = Array.from({ length: 200 }, (_, i): Moment => ({ id: `${i}`, start: i * 40, end: i * 40 + 30, title: "a long title that goes on and on and on".repeat(3), by: "person" }));
+	const long = momentsPrompt({ project: { id: "x".repeat(128), name: "n".repeat(500) }, media: { ...recording, id: "y".repeat(128), name: "r".repeat(500) }, moments: many, used: many.map(({ start, end }) => ({ from: start, to: end })), language: "Indonesian" });
+	expect(long.length).toBeLessThanOrEqual(MAX_PROMPT);
+	expect(long).toContain("propose_candidates");
 });
 
 test("without words it says why and what to do", async () => {
