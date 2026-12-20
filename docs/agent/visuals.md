@@ -139,7 +139,7 @@ An agent does the same with `{op:"follow-point", match:<the clip that follows>, 
 - `whip`: a `slide-left` whose continuation also blurs as it goes: a Blur effect of its own, after the clip's effects, its intensity keyed from 0 to 60.
 - `blur`: the continuation fades out while it blurs (its own Blur effect, intensity from 0 to 50).
 - `zoom-in` and `zoom-out`: the continuation fades out while it grows to 1.6× or shrinks to 0.5× its size as it ended (scale keyframes). `spin`: it fades out while it turns 180° and shrinks to 0.4×. The matched clip does not move.
-- `wipe`, `circle`, `cross-zoom` and `glitch` (the editor's *Stylised* kinds): the same continuation, but nothing moves. The preview and the export draw it together with the matched clip through the kind's shader, where the matched clip is drawn (each clip keeps its own crop, position, effects and mask; a circle stays round on a vertical frame). `params` sets the kind, as in the table; an unknown key, or a value out of range or not in the list, fails the op, and the error names the valid ones. The result has the `params` used. The part keeps them as `transition.<key>` params and its curve as `transition.curve` (`linear`, or `x1,y1,x2,y2`); it reaches its end on the part's last frame, also after a trim shortens the part. When the matched clip draws nothing at a frame (its footage not loaded yet), the continuation fades out over it as a crossfade does.
+- `wipe`, `circle`, `cross-zoom`, `glitch`, `film-burn` (a light leak), `warp`, `pixelize`, `ripple`, `burn` and `cube` (the editor's *Stylised* kinds): the same continuation, but nothing moves. The preview and the export draw it together with the matched clip through the kind's shader, where the matched clip is drawn (each clip keeps its own crop, position, effects and mask; circles, rings and blocks keep their shape on a vertical frame). `params` sets the kind, as in the table; an unknown key, or a value out of range or not in the list, fails the op, and the error names the valid ones. The result has the `params` used. The part keeps them as `transition.<key>` params and its curve as `transition.curve` (`linear`, or `x1,y1,x2,y2`); it reaches its end on the part's last frame, also after a trim shortens the part. When the matched clip draws nothing at a frame (its footage not loaded yet), the continuation fades out over it as a crossfade does.
 
 | type | params (default) |
 |---|---|
@@ -147,6 +147,12 @@ An agent does the same with `{op:"follow-point", match:<the clip that follows>, 
 | `circle` | `direction`: `open` (the matched clip grows from the centre) or `close` (`open`); `feather`: 0 to 100 (30) |
 | `cross-zoom` | `intensity`: 0 to 100 (40) |
 | `glitch` | none |
+| `film-burn` | none |
+| `warp` | `direction`: `left`, `right`, `up` or `down` (`left`); `feather`: 0 to 100 (10) |
+| `pixelize` | `size`: how big the blocks get, 1 to 100 (50) |
+| `ripple` | `intensity`: 0 to 100 (50) |
+| `burn` | `color`: of the burning edge, `#rrggbb` (`#ff8000`) |
+| `cube` | none |
 
 - The continuation kinds (all but `flash` and `dip`) need the clip before and footage after its end, as `crossfade` does. Each move takes `easing`.
 - The result has `type`, `duration`, `shortened: true` when the transition is shorter than asked (the footage the clip before has left, or the matched clip's own length), and the address of the added part (`element`). Its agentId is `<agentId of the clip>~<type>`. A transition is refused if a part with that agentId already exists. A transition at another cut reuses the track just above when it has that name and kind, is visible and free there and, for video, muted (not muted, for a continuation with sound).

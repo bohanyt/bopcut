@@ -15,6 +15,7 @@ describe("mixed transition settings", () => {
 		expect(readMixSettings("wipe", undefined)).toEqual({ direction: "left", feather: 20 });
 		expect(readMixSettings("wipe", { "transition.direction": "down", "transition.feather": 400 })).toEqual({ direction: "down", feather: 20 });
 		expect(readMixSettings("glitch", { "transition.direction": "up" })).toEqual({});
+		expect(readMixSettings("burn", { "transition.color": "red" })).toEqual({ color: "#ff8000" });
 	});
 
 	test("the shader numbers follow transitions.rs: direction of travel, softness and strength from 0 to 1", () => {
@@ -23,7 +24,11 @@ describe("mixed transition settings", () => {
 		expect(mixShaderParams("circle", { direction: "close", feather: 30 })).toEqual([0, 0.3]);
 		expect(mixShaderParams("circle", { direction: "open", feather: 100 })).toEqual([1, 1]);
 		expect(mixShaderParams("cross-zoom", { intensity: 40 })).toEqual([0.4]);
-		expect(mixShaderParams("glitch", {})).toEqual([]);
+		expect(mixShaderParams("warp", { direction: "up", feather: 10 })).toEqual([0, -1, 0.1]);
+		expect(mixShaderParams("pixelize", { size: 50 })).toEqual([0.5]);
+		expect(mixShaderParams("ripple", { intensity: 25 })).toEqual([0.25]);
+		expect(mixShaderParams("burn", { color: "#FF0033" })).toEqual([1, 0, 0.2]);
+		for (const kind of ["glitch", "film-burn", "cube"] as const) expect(mixShaderParams(kind, {})).toEqual([]);
 	});
 
 	test("a curve reads back as written; anything else is even", () => {

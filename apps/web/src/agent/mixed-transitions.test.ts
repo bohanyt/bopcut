@@ -35,7 +35,8 @@ describe("mixed transitions", () => {
 	});
 
 	test("each kind takes its defaults, and an even curve is linear", () => {
-		const settings = { wipe: { direction: "left", feather: 20 }, circle: { direction: "open", feather: 30 }, "cross-zoom": { intensity: 40 }, glitch: {} };
+		const settings = { wipe: { direction: "left", feather: 20 }, circle: { direction: "open", feather: 30 }, "cross-zoom": { intensity: 40 }, glitch: {}, "film-burn": {}, warp: { direction: "left", feather: 10 }, pixelize: { size: 50 }, ripple: { intensity: 50 }, burn: { color: "#ff8000" }, cube: {} };
+		expect(Object.keys(settings)).toEqual([...MIX_TYPES]);
 		for (const [type, params] of Object.entries(settings)) {
 			const out = run(pair(), { type });
 			expect(out.results[0]).toMatchObject({ ok: true, params });
@@ -50,8 +51,10 @@ describe("mixed transitions", () => {
 		expect(error({ type: "circle", params: { feather: 101 } })).toBe("transition: circle feather must be a number from 0 to 100");
 		expect(error({ type: "cross-zoom", params: { intensity: "40" } })).toBe("transition: cross-zoom intensity must be a number from 0 to 100");
 		expect(error({ type: "glitch", params: { amount: 1 } })).toBe("glitch has no settings");
+		for (const color of ["orange", "#f80", 3]) expect(error({ type: "burn", params: { color } })).toBe("transition: burn color must be a color like #ff8000");
+		expect(error({ type: "pixelize", params: { size: 0 } })).toBe("transition: pixelize size must be a number from 1 to 100");
 		expect(error({ type: "wipe", params: [1] })).toBe("transition params must be an object");
-		expect(error({ type: "crossfade", params: { direction: "up" } })).toBe("transition params are for wipe, circle, cross-zoom, glitch (use color for flash and dip)");
+		expect(error({ type: "crossfade", params: { direction: "up" } })).toBe("transition params are for wipe, circle, cross-zoom, glitch, film-burn, warp, pixelize, ripple, burn, cube (use color for flash and dip)");
 	});
 
 	test("a kind that is not mixed leaves out settings a copied clip before carried", () => {
@@ -72,6 +75,8 @@ describe("mixed transitions", () => {
 				if (setting.kind === "choice") {
 					for (const value of setting.values) expect(row).toContain(`\`${value}\``);
 					expect(row).toContain(`(\`${setting.default}\`)`);
+				} else if (setting.kind === "color") {
+					expect(row).toContain(`\`#rrggbb\` (\`${setting.default}\`)`);
 				} else {
 					expect(row).toContain(`${setting.min} to ${setting.max} (${setting.default})`);
 				}

@@ -145,7 +145,7 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[]; force?: bo
 	 * clip before, continued on a track just above and fading out; `slide-left` (`-right`, `-up`, `-down`)
 	 * that continuation sliding out while the matched clip slides in from the other side; `whip` a slide
 	 * left that blurs; `blur`, `zoom-in`, `zoom-out` and `spin` the continuation blurring, growing,
-	 * shrinking or turning as it fades; `wipe`, `circle`, `cross-zoom` and `glitch` that continuation
+	 * shrinking or turning as it fades; `wipe`, `circle`, `glitch` and the other mixed kinds that continuation
 	 * mixed with the matched clip by the compositor, with the kind's `params` (timeline/transition-types.ts).
 	 * `easing` shapes every move of it.
 	 */

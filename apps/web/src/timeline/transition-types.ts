@@ -9,7 +9,7 @@ export const TRANSITION_TYPES = [
 	"crossfade", "blur",
 	"slide-left", "slide-right", "slide-up", "slide-down",
 	"zoom-in", "zoom-out", "spin", "whip",
-	"wipe", "circle", "cross-zoom", "glitch",
+	"wipe", "circle", "cross-zoom", "glitch", "film-burn", "warp", "pixelize", "ripple", "burn", "cube",
 ] as const;
 export type TransitionType = (typeof TRANSITION_TYPES)[number];
 
@@ -55,6 +55,12 @@ export const LEAVING: Record<ContinuationType, Leaving> = {
 	circle: {},
 	"cross-zoom": {},
 	glitch: {},
+	"film-burn": {},
+	warp: {},
+	pixelize: {},
+	ripple: {},
+	burn: {},
+	cube: {},
 };
 
 /**
@@ -73,21 +79,24 @@ export const SLIDE_IN: Partial<Record<TransitionType, { path: "transform.positio
 export const PART_TYPE_SUFFIX = new RegExp(`~(${TRANSITION_TYPES.join("|")})$`);
 
 /** The kinds the compositor mixes with a shader (rust/crates/compositor/src/transitions.rs has the same ids). */
-export const MIX_TYPES = ["wipe", "circle", "cross-zoom", "glitch"] as const satisfies readonly ContinuationType[];
+export const MIX_TYPES = ["wipe", "circle", "cross-zoom", "glitch", "film-burn", "warp", "pixelize", "ripple", "burn", "cube"] as const satisfies readonly ContinuationType[];
 export type MixType = (typeof MIX_TYPES)[number];
 
 /** Whether the kind is mixed by the compositor (a wipe, a circle, ...), not moved with keyframes. */
 export const isMixType = (type: unknown): type is MixType => typeof type === "string" && (MIX_TYPES as readonly string[]).includes(type);
 
-/** A setting of a mixed kind: one of a few words, or a whole number in a range. */
+/** A setting of a mixed kind: one of a few words, a color (`#rrggbb`), or a whole number in a range. */
 export type MixSetting =
+	| { key: string; kind: "color"; default: string }
 	| { key: string; kind: "choice"; values: readonly string[]; default: string }
 	| { key: string; kind: "range"; min: number; max: number; default: number };
+
+const TRAVEL = ["left", "right", "up", "down"] as const;
 
 /** Each mixed kind's settings, in order (plain data: the server applies transition ops with no tab open). */
 export const MIX_SETTINGS: Record<MixType, readonly MixSetting[]> = {
 	wipe: [
-		{ key: "direction", kind: "choice", values: ["left", "right", "up", "down"], default: "left" },
+		{ key: "direction", kind: "choice", values: TRAVEL, default: "left" },
 		{ key: "feather", kind: "range", min: 0, max: 100, default: 20 },
 	],
 	circle: [
@@ -96,6 +105,15 @@ export const MIX_SETTINGS: Record<MixType, readonly MixSetting[]> = {
 	],
 	"cross-zoom": [{ key: "intensity", kind: "range", min: 0, max: 100, default: 40 }],
 	glitch: [],
+	"film-burn": [],
+	warp: [
+		{ key: "direction", kind: "choice", values: TRAVEL, default: "left" },
+		{ key: "feather", kind: "range", min: 0, max: 100, default: 10 },
+	],
+	pixelize: [{ key: "size", kind: "range", min: 1, max: 100, default: 50 }],
+	ripple: [{ key: "intensity", kind: "range", min: 0, max: 100, default: 50 }],
+	burn: [{ key: "color", kind: "color", default: "#ff8000" }],
+	cube: [],
 };
 
 export type MixSettings = Record<string, string | number>;
@@ -105,10 +123,15 @@ export const mixSettingParam = (key: string) => `transition.${key}`;
 /** Where a mixed part keeps its curve: "linear", or "x1,y1,x2,y2". */
 export const MIX_CURVE_PARAM = "transition.curve";
 
+const HEX_COLOR = /^#[0-9a-f]{6}$/i;
+
 /** Why `value` is not a valid `setting`; null when it is. */
 export function mixSettingError(type: MixType, setting: MixSetting, value: unknown): string | null {
 	if (setting.kind === "choice") {
 		return typeof value === "string" && setting.values.includes(value) ? null : `${type} ${setting.key} must be one of ${setting.values.join(", ")}`;
+	}
+	if (setting.kind === "color") {
+		return typeof value === "string" && HEX_COLOR.test(value) ? null : `${type} ${setting.key} must be a color like ${setting.default}`;
 	}
 	return typeof value === "number" && Number.isFinite(value) && value >= setting.min && value <= setting.max
 		? null
@@ -125,19 +148,27 @@ export function readMixSettings(type: MixType, params: Record<string, unknown> |
 	return settings;
 }
 
-const WIPE_DIRECTIONS: Record<string, [number, number]> = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
+const TRAVEL_DIRECTIONS: Record<string, [number, number]> = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
 
 /** The numbers the kind's shader reads, in its order (transitions.rs), from the settings. */
 export function mixShaderParams(type: MixType, settings: MixSettings): number[] {
 	const number = (key: string) => (typeof settings[key] === "number" ? (settings[key] as number) : 0);
 	switch (type) {
 		case "wipe":
-			return [...(WIPE_DIRECTIONS[settings.direction as string] ?? WIPE_DIRECTIONS.left), number("feather") / 100];
+		case "warp":
+			return [...(TRAVEL_DIRECTIONS[settings.direction as string] ?? TRAVEL_DIRECTIONS.left), number("feather") / 100];
 		case "circle":
 			return [settings.direction === "close" ? 0 : 1, number("feather") / 100];
 		case "cross-zoom":
+		case "ripple":
 			return [number("intensity") / 100];
+		case "pixelize":
+			return [number("size") / 100];
+		case "burn":
+			return [1, 3, 5].map((at) => Number.parseInt(String(settings.color).slice(at, at + 2), 16) / 255);
 		case "glitch":
+		case "film-burn":
+		case "cube":
 			return [];
 	}
 }

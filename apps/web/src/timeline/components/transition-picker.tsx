@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Exchange01Icon } from "@hugeicons/core-free-icons";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { ColorPicker } from "@/components/ui/color-picker";
 import { Slider } from "@/components/ui/slider";
 import { Button } from "@/components/ui/button";
 import { TracksSnapshotCommand } from "@/commands/timeline/tracks-snapshot";
@@ -81,6 +82,15 @@ const HANDOVERS: Record<TransitionType | "none", { a?: string; b?: string; fx?: 
 	},
 	glitch: {
 		a: "0%, 30% { opacity: 1; transform: translateX(0); } 38% { opacity: 1; transform: translateX(-8%); } 44% { opacity: 0.7; transform: translateX(6%); } 50% { opacity: 0.4; transform: translateX(-4%); } 57% { opacity: 0.15; transform: translateX(3%); } 65%, 100% { opacity: 0; transform: translateX(0); }",
+	},
+	"film-burn": { a: frames("opacity: 1; filter: brightness(1);", "opacity: 0; filter: brightness(2.5);") },
+	warp: { a: frames("clip-path: inset(0 0 0 0);", "clip-path: inset(0 100% 0 0);") },
+	pixelize: { a: frames("opacity: 1;", "opacity: 0;") },
+	ripple: { a: frames("opacity: 1; transform: scale(1);", "opacity: 0; transform: scale(1.1);") },
+	burn: { a: frames("opacity: 1; filter: contrast(1);", "opacity: 0; filter: contrast(3);") },
+	cube: {
+		a: frames("transform: perspective(20rem) translateX(0) rotateY(0);", "transform: perspective(20rem) translateX(100%) rotateY(90deg);"),
+		b: frames("transform: perspective(20rem) translateX(-100%) rotateY(-90deg);", "transform: perspective(20rem) translateX(0) rotateY(0);"),
 	},
 };
 
@@ -337,6 +347,28 @@ function SettingSlider({ setting, label, value, onCommit }: {
 	);
 }
 
+/** A color setting of a stylised kind: applied when a drag in the picker ends, or a color is typed (one Undo step). */
+function SettingColor({ settingKey, label, value, onCommit }: { settingKey: string; label: string; value: string; onCommit: (value: string) => void }) {
+	const [dragged, setDragged] = useState<string | null>(null);
+	return (
+		<div className="flex items-center gap-2" data-transition-setting={settingKey}>
+			<span className="text-muted-foreground w-24 shrink-0 truncate text-xs">{label}</span>
+			<div className="min-w-0 flex-1">
+				<ColorPicker
+					label={label}
+					value={(dragged ?? value).replace(/^#/, "").toUpperCase()}
+					onChange={(color) => setDragged(`#${color.slice(0, 6)}`)}
+					onChangeEnd={(color) => {
+						setDragged(null);
+						const next = `#${color.slice(0, 6).toLowerCase()}`;
+						if (next !== value.toLowerCase()) onCommit(next);
+					}}
+				/>
+			</div>
+		</div>
+	);
+}
+
 function PickerBody({ element, track }: { element: TimelineElement; track: ClipLane }) {
 	const { t } = useI18n();
 	const editor = useEditor();
@@ -455,6 +487,8 @@ function PickerBody({ element, track }: { element: TimelineElement; track: ClipL
 							const value = extras.params?.[setting.key] ?? setting.default;
 							return setting.kind === "range" ? (
 								<SettingSlider key={setting.key} setting={setting} label={label} value={Number(value)} onCommit={(next) => pickSetting(setting.key, next)} />
+							) : setting.kind === "color" ? (
+								<SettingColor key={setting.key} settingKey={setting.key} label={label} value={String(value)} onCommit={(next) => pickSetting(setting.key, next)} />
 							) : (
 								<div key={setting.key} className="flex items-center gap-2">
 									<span className="text-muted-foreground w-24 shrink-0 truncate text-xs">{label}</span>
