@@ -113,7 +113,7 @@ export function snapCutsToWords(clip: Clip, words: SourceWord[], fps: FrameRate,
  * rounded up, unless that would reach into the next word or past `limit`, then down if the last word
  * still plays to within the tolerance, else left exact.
  */
-function fitSpan(clip: Clip, words: SourceWord[], fps: FrameRate, newFrom: number, target: number, limit: number): Pick<Clip, "trimStart" | "duration" | "trimEnd"> {
+export function fitSpan(clip: Clip, words: SourceWord[], fps: FrameRate, newFrom: number, target: number, limit: number): Pick<Clip, "trimStart" | "duration" | "trimEnd"> {
 	const frame = fps.denominator / fps.numerator;
 	// Timeline length of the source span, then whole frames of it.
 	const speed = speedCurve({ retime: clip.retime, trimStart: newFrom, unit: TICKS_PER_SECOND });

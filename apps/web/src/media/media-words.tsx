@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { useEditor } from "@/editor/use-editor";
 import { getBrowserTranslator } from "@/i18n/browser";
 import { useI18n } from "@/i18n/provider";
+import { openFindMoments, useFindMoments } from "@/media/find-moments/store";
 import type { MediaAsset } from "@/media/types";
 import {
 	cancelTakeWords, requestTakeWords, type TakeWordsEditor, type TakeWordsRun, type TakeWordsStatus, useTakeWordsRuns, useTakeWordsStatus,
@@ -21,10 +22,13 @@ const DISMISSED_KEY = "words-hint-dismissed";
 
 type WordsCandidate = Pick<MediaAsset, "id" | "name" | "type" | "words" | "hasAudio" | "duration">;
 
+/** Audio, or video with sound: something that can be listened to. */
+export const canHaveWords = (asset: Pick<MediaAsset, "type" | "hasAudio">): boolean =>
+	asset.type === "audio" || (asset.type === "video" && asset.hasAudio !== false);
+
 /** Audio, or video with sound, that has no words and is not getting them now. */
 export function canGetWords(asset: WordsCandidate, status: TakeWordsStatus | undefined): boolean {
-	if (asset.type !== "audio" && !(asset.type === "video" && asset.hasAudio !== false)) return false;
-	return !asset.words?.length && status !== "transcribing";
+	return canHaveWords(asset) && !asset.words?.length && status !== "transcribing";
 }
 
 /** The long recordings the hint is about. */
@@ -49,9 +53,16 @@ export function getMediaWords(editor: TakeWordsEditor, assets: readonly Pick<Med
 	if (!projectId) return;
 	for (const asset of assets) {
 		void requestTakeWords(editor, { projectId, mediaId: asset.id, name: asset.name }).then(() => {
-			const done = editor.project.getActiveOrNull()?.metadata.id === projectId
-				&& editor.media.getAssets().find((entry) => entry.id === asset.id)?.words?.length;
-			if (done) toast.success(getBrowserTranslator()("assets.wordsReady", { name: asset.name }));
+			if (editor.project.getActiveOrNull()?.metadata.id !== projectId) return;
+			const words = editor.media.getAssets().find((entry) => entry.id === asset.id)?.words;
+			const t = getBrowserTranslator();
+			// An empty list: the file was read, and nobody speaks in it.
+			if (words?.length === 0) toast.info(t("moments.noSpeechIn", { name: asset.name }));
+			if (!words?.length) return;
+			toast.success(t("assets.wordsReady", { name: asset.name }), {
+				// Already reading it: the words are there.
+				...(useFindMoments.getState().open?.mediaId !== asset.id && { action: { label: t("moments.title"), onClick: () => openFindMoments({ projectId, mediaId: asset.id }) } }),
+			});
 		});
 	}
 }

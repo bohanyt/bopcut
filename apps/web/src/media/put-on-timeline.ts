@@ -8,6 +8,10 @@ import { toElementDurationTicks } from "@/timeline/creation";
 import { buildElementFromMedia } from "@/timeline/element-utils";
 import type { MediaTime } from "@/wasm";
 
+/** Where the last clip on a track ends. */
+export const endOfTrack = (track: { elements: readonly { startTime: number; duration: number }[] }): number =>
+	track.elements.reduce((end, element) => Math.max(end, element.startTime + element.duration), 0);
+
 type Placed = { asset: ClipMediaAsset; startTime: MediaTime; duration: MediaTime; onMain: boolean };
 
 /**
@@ -38,7 +42,7 @@ export function putOnTimeline(editor: EditorCore, added: readonly MediaAsset[]):
 	if (!scene || !assets.length) return "none";
 	const main = scene.tracks.main;
 	if (main.locked && assets.some(({ type }) => type !== "audio")) return "mainLocked";
-	const mainEnd = main.elements.reduce((end, element) => Math.max(end, element.startTime + element.duration), 0);
+	const mainEnd = endOfTrack(main);
 	const commands = placesInOrder({ assets, mainEnd, playhead: editor.playback.getCurrentTime() }).map(({ asset, startTime, duration, onMain }) =>
 		new InsertElementCommand({
 			element: buildElementFromMedia({ mediaId: asset.id, mediaType: asset.type, name: asset.name, duration, startTime }),

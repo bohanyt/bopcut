@@ -12,7 +12,10 @@ import { useI18n } from "@/i18n/provider";
 import { isClipMedia, isModelFile } from "@/media/media-utils";
 import type { ClipMediaAsset } from "@/media/types";
 import { formatTime } from "@/retrieval/time";
-import { addSourcePart, registerSourceControls, sourcePart, useSourceView } from "@/media/source-view";
+import { cn } from "@/utils/ui";
+import { addSourcePart, registerSourceControls, sourcePart, useSourcePlayback, useSourceView } from "@/media/source-view";
+import { openFindMoments, useFindMoments } from "@/media/find-moments/store";
+import { canHaveWords } from "@/media/media-words";
 import { ModelView } from "./model-view";
 import { useSourceFocus } from "./use-source-focus";
 
@@ -43,18 +46,54 @@ function SourcePlayer({ asset }: { asset: ClipMediaAsset }) {
 	const [playing, setPlaying] = useState(false);
 	const [failed, setFailed] = useState(!asset.url);
 	const [added, setAdded] = useState<{ from: number; to: number } | null>(null);
+	// Its words are beside it: the part is added there, so there is one Add to understand.
+	const reading = useFindMoments((state) => state.reading === asset.id);
+	useEffect(() => useSourcePlayback.setState({ time, playing, failed }), [time, playing, failed]);
+	useEffect(() => () => useSourcePlayback.setState({ time: 0, playing: false, failed: false }), []);
 
-	const seek = useCallback((seconds: number) => {
+	// A part played to its end: one timer for what is left of it, set again whenever playing goes on from
+	// somewhere (a seek, or after the browser waited for the file).
+	const until = useRef<number | null>(null);
+	const ending = useRef<ReturnType<typeof setTimeout>>(undefined);
+	const stopAtEnd = useCallback(() => {
+		clearTimeout(ending.current);
+		const player = video.current;
+		if (!player || until.current === null || player.paused) return;
+		const left = until.current - player.currentTime;
+		if (left > 0.01) {
+			ending.current = setTimeout(stopAtEnd, (left * 1000) / (player.playbackRate || 1));
+			return;
+		}
+		until.current = null;
+		player.pause();
+	}, []);
+	useEffect(() => () => clearTimeout(ending.current), []);
+
+	const go = useCallback((seconds: number) => {
 		const player = video.current;
 		if (!player) return;
 		const to = Math.min(Math.max(0, seconds), player.duration || length || 0);
 		player.currentTime = to;
 		setTime(to);
 	}, [length]);
-	const play = useCallback(() => {
+	const seek = useCallback((seconds: number) => {
+		until.current = null;
+		go(seconds);
+	}, [go]);
+	const start = useCallback(() => {
 		const player = video.current;
 		if (player && !failed && player.paused) void player.play().catch(() => {});
 	}, [failed]);
+	const play = useCallback(() => {
+		until.current = null;
+		start();
+	}, [start]);
+	const playRange = useCallback((from: number, to: number) => {
+		go(from);
+		until.current = to;
+		start();
+		stopAtEnd();
+	}, [go, start, stopAtEnd]);
 	const pause = useCallback(() => video.current?.pause(), []);
 	const toggle = useCallback(() => {
 		if (video.current?.paused) play();
@@ -75,9 +114,10 @@ function SourcePlayer({ asset }: { asset: ClipMediaAsset }) {
 			seek,
 			step: (seconds) => seek((video.current?.currentTime ?? 0) + seconds),
 			frame: () => frame,
+			playRange,
 		});
 		return () => registerSourceControls(null);
-	}, [toggle, play, pause, seek, frame]);
+	}, [toggle, play, pause, seek, frame, playRange]);
 
 	const part = sourcePart({ duration: length, marks });
 	const marked = marks.in !== null || marks.out !== null;
@@ -103,7 +143,15 @@ function SourcePlayer({ asset }: { asset: ClipMediaAsset }) {
 			<header className="flex items-center gap-2 border-b px-3 py-1.5">
 				<h2 className="min-w-0 truncate text-sm font-medium">{asset.name}</h2>
 				<span className="text-muted-foreground shrink-0 text-xs">{t("assets.choosePart")}</span>
-				<Button variant="ghost" size="icon" className="ml-auto size-7 shrink-0" aria-label={t("sourceView.close")} title={t("sourceView.close")} onClick={close}>
+				{!reading && canHaveWords(asset) && (
+					<Button variant="outline" size="sm" className="ml-auto h-7 shrink-0 text-xs" data-find-moments="" onClick={() => {
+						const projectId = editor.project.getActiveOrNull()?.metadata.id;
+						if (projectId) openFindMoments({ projectId, mediaId: asset.id });
+					}}>
+						{t("moments.title")}
+					</Button>
+				)}
+				<Button variant="ghost" size="icon" className={cn("size-7 shrink-0", (reading || !canHaveWords(asset)) && "ml-auto")} aria-label={t("sourceView.close")} title={t("sourceView.close")} onClick={close}>
 					<X className="size-4" />
 				</Button>
 			</header>
@@ -123,7 +171,13 @@ function SourcePlayer({ asset }: { asset: ClipMediaAsset }) {
 						onDurationChange={(event) => readLength(event.currentTarget)}
 						onTimeUpdate={(event) => setTime(event.currentTarget.currentTime)}
 						onPlay={() => setPlaying(true)}
-						onPause={() => setPlaying(false)}
+						onPlaying={stopAtEnd}
+						onSeeked={stopAtEnd}
+						onWaiting={() => clearTimeout(ending.current)}
+						onPause={() => {
+							clearTimeout(ending.current);
+							setPlaying(false);
+						}}
 						onError={() => setFailed(true)}
 					/>
 				)}
@@ -163,16 +217,20 @@ function SourcePlayer({ asset }: { asset: ClipMediaAsset }) {
 						<Button variant="outline" size="sm" disabled={failed} data-mark="out" title={t("sourceView.markOut")} onClick={() => mark("out", video.current?.currentTime ?? time)}>
 							{marks.out === null ? t("sourceView.out") : t("sourceView.outAt", { time: formatTime(marks.out) })}
 						</Button>
-						<Button size="sm" data-add-part="" disabled={!(part.to > part.from)} onClick={add}>
-							{t(marked ? "sourceView.addPart" : "sourceView.addWhole")}
-						</Button>
+						{!reading && (
+							<Button size="sm" data-add-part="" disabled={!(part.to > part.from)} onClick={add}>
+								{t(marked ? "sourceView.addPart" : "sourceView.addWhole")}
+							</Button>
+						)}
 					</div>
 				</div>
-				<p role="status" className="text-muted-foreground text-xs">
-					{added
-						? t("sourceView.added", { from: formatTime(added.from), to: formatTime(added.to) })
-						: t("sourceView.hint")}
-				</p>
+				{!reading && (
+					<p role="status" className="text-muted-foreground text-xs">
+						{added
+							? t("sourceView.added", { from: formatTime(added.from), to: formatTime(added.to) })
+							: t("sourceView.hint")}
+					</p>
+				)}
 			</div>
 		</section>
 	);

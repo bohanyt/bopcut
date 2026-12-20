@@ -81,6 +81,14 @@ const MOVING_ROLES: ReadonlySet<string> = new Set(["tab", "tablist", "radio", "r
  * Shift moves farther in both directions) Shift+Left and Shift+Right are its own as well.
  */
 const VALUE_ROLES: ReadonlySet<string> = new Set(["slider", "spinbutton"]);
+/**
+ * The keys of a text read line by line (`data-control-keys="lines"`, a recording's words), however it was reached:
+ * after a click too, Enter adds the chosen words and Delete must not delete the clips on the timeline.
+ */
+const LINE_KEYS: ReadonlySet<string> = new Set([
+	"up", "down", "shift+up", "shift+down", "alt+up", "alt+down", "home", "end", "space", "enter", "shift+enter", "escape",
+	"delete", "backspace", "shift+delete", "shift+backspace", "ctrl+x", "ctrl+f", "ctrl+shift+left", "ctrl+shift+right", "alt+shift+left", "alt+shift+right",
+]);
 const PRESSED_ROLES: ReadonlySet<string> = new Set(["button", "link", "checkbox", "switch"]);
 /** The keys that move between the buttons of a toolbar (a row: Up and Down stay the editor's). */
 const TOOLBAR_KEYS: ReadonlySet<string> = new Set(["left", "right", "home", "end"]);
@@ -158,6 +166,7 @@ export function followFocusOrigin(doc: Document): void {
  */
 export function isKeyForFocusedControl({ element, key }: { element: Element; key: string }): boolean {
 	const ownKeys = element.getAttribute("data-control-keys")?.split(" ") ?? [];
+	if (ownKeys.includes("lines") && LINE_KEYS.has(key)) return true;
 	if (ownKeys.includes("delete") && (key === "delete" || key === "backspace")) return true;
 	if (key === "escape") return element.closest("[data-control-keys~='escape']") !== null;
 	let byKeyboard = false;

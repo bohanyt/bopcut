@@ -4,6 +4,9 @@ import dynamic from "next/dynamic";
 import type { ComponentType } from "react";
 import { useI18n } from "@/i18n/provider";
 import { Separator } from "@/components/ui/separator";
+import { useEditor } from "@/editor/use-editor";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { useFindMoments } from "@/media/find-moments/store";
 import { railEntryOf, railFor, type Tab, useAssetsPanelStore } from "@/components/editor/panels/assets/assets-panel-store";
 import { InSharedPlace } from "@/components/editor/panels/assets/views/base-panel";
 import { PlaceSwitch } from "./place-switch";
@@ -14,6 +17,7 @@ import { MediaView } from "./views/assets";
 const deferPanel = (load: () => Promise<ComponentType>) =>
 	dynamic(() => load().then((view) => ({ default: view })), { ssr: false });
 
+const FindMoments = dynamic(() => import("@/media/find-moments/find-moments").then((m) => ({ default: m.FindMoments })), { ssr: false });
 const SoundsView = deferPanel(() => import("@/sounds/components/assets-view").then((m) => m.SoundsView));
 const TextView = deferPanel(() => import("@/text/components/assets-view").then((m) => m.TextView));
 const TemplatesView = deferPanel(() => import("@/templates/components/templates-view").then((m) => m.TemplatesView));
@@ -29,11 +33,15 @@ export function AssetsPanel() {
 	// In the five-place rail, a place with several tabs shows them side by side above the open one.
 	const place = railEntryOf(railFor(style), activeTab);
 	const shared = place.tabs.length > 1;
+	const projectId = useEditor((e) => e.project.getActiveOrNull()?.metadata.id ?? null);
+	const moments = useFindMoments(({ open }) => (activeTab === "media" && open?.projectId === projectId ? open.mediaId : null));
+	// On a phone the words of a recording take the whole sheet; its own button goes back to the panels.
+	const isWhole = useIsMobile() && moments !== null;
 
 	const viewFactories: Record<Tab, () => React.ReactNode> = {
 		brief: () => <BriefView />,
 		candidates: () => <CandidatesView />,
-		media: () => <MediaView />,
+		media: () => (moments ? <FindMoments mediaId={moments} /> : <MediaView />),
 		sounds: () => <SoundsView />,
 		text: () => <TextView />,
 		templates: () => <TemplatesView />,
@@ -44,13 +52,17 @@ export function AssetsPanel() {
 
 	return (
 		<div className="panel bg-background flex h-full rounded-sm border overflow-hidden">
-			<TabBar />
-			<Separator orientation="vertical" />
+			{!isWhole && (
+				<>
+					<TabBar />
+					<Separator orientation="vertical" />
+				</>
+			)}
 			<div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-				{shared && <PlaceSwitch entry={place} />}
+				{shared && !isWhole && <PlaceSwitch entry={place} />}
 				<div className="min-h-0 flex-1 overflow-hidden">
 					<InSharedPlace.Provider value={shared}>
-						<LoadBoundary key={activeTab}>{viewFactories[activeTab]()}</LoadBoundary>
+						<LoadBoundary key={moments ? "moments" : activeTab}>{viewFactories[activeTab]()}</LoadBoundary>
 					</InSharedPlace.Provider>
 				</div>
 			</div>
