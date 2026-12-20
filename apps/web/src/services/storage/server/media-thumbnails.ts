@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
+import { isModelCube } from "@/media/media-utils";
 import { atomicWrite, checkedRepairedThumbnailFile, mediaRevision, projectDir, readJson, statFile, withProjectLock } from "./files";
 
 const inlinePattern = /^data:(image\/[a-z0-9][a-z0-9.+-]{0,63})(?:;[a-z0-9-]+=[^;,]*)*(;base64)?,/i;
@@ -15,7 +16,13 @@ export function mediaThumbnailReference(projectId: string, mediaId: string, url:
 	return /^data:/i.test(url) ? undefined : url;
 }
 
-type ThumbnailMetadata = { thumbnailUrl?: unknown; diskFile?: unknown; type?: unknown; staged?: unknown };
+type ThumbnailMetadata = { thumbnailUrl?: unknown; diskFile?: unknown; type?: unknown; staged?: unknown; fileName?: unknown; name?: unknown };
+
+/** The picture stored with the media, if it is one: older versions kept a cube for every 3D model. */
+export function storedThumbnail(metadata: ThumbnailMetadata): unknown {
+	const name = String(metadata.fileName ?? metadata.name ?? "");
+	return isModelCube({ name, thumbnailUrl: metadata.thumbnailUrl }) ? undefined : metadata.thumbnailUrl;
+}
 
 async function sourceRevision(projectId: string, mediaId: string, metadata: ThumbnailMetadata) {
 	if (metadata.staged || (metadata.type !== "image" && metadata.type !== "video") ||
@@ -34,7 +41,7 @@ async function readRepairedThumbnail(projectId: string, mediaId: string, metadat
 }
 
 export async function resolveMediaThumbnailReference(projectId: string, mediaId: string, metadata: ThumbnailMetadata) {
-	return mediaThumbnailReference(projectId, mediaId, metadata.thumbnailUrl) ??
+	return mediaThumbnailReference(projectId, mediaId, storedThumbnail(metadata)) ??
 		mediaThumbnailReference(projectId, mediaId, await readRepairedThumbnail(projectId, mediaId, metadata));
 }
 
@@ -139,7 +146,7 @@ export async function storeMissingMediaThumbnail(projectId: string, mediaId: str
 		const metadata = await readJson(metadataFile(projectId, mediaId));
 		if (!metadata) return new Response(null, { status: 404 });
 		if (await sourceRevision(projectId, mediaId, metadata) !== expected) return new Response(null, { status: 409 });
-		const existing = mediaThumbnailReference(projectId, mediaId, metadata.thumbnailUrl) ??
+		const existing = mediaThumbnailReference(projectId, mediaId, storedThumbnail(metadata)) ??
 			mediaThumbnailReference(projectId, mediaId, await readRepairedThumbnail(projectId, mediaId, metadata, expected));
 		if (existing) return Response.json({ url: existing });
 		signal.throwIfAborted();

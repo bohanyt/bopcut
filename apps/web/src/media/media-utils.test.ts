@@ -1,5 +1,13 @@
 import { expect, test } from "bun:test";
-import { extractMediaFilesFromClipboard, getMediaTypeFromFile } from "./media-utils";
+import { extractMediaFilesFromClipboard, getMediaTypeFromFile, isModelCube } from "./media-utils";
+
+test("only an SVG kept for a 3D model is the cube of older versions", () => {
+	const svg = "data:image/svg+xml,%3Csvg/%3E";
+	expect([
+		{ name: "a.glb", thumbnailUrl: svg }, { name: "a.glb", thumbnailUrl: "data:image/jpeg;base64,AA==" }, { name: "a.glb" },
+		{ name: "a.svg", thumbnailUrl: svg }, { name: "a.lottie", thumbnailUrl: svg },
+	].map(isModelCube)).toEqual([true, false, false, false, false]);
+});
 
 test.each([
 	["clip.MKV", "", "video"],

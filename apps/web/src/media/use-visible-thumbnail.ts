@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { useEditor } from "@/editor/use-editor";
-import { isDrawnFile } from "./media-utils";
+import { isLottieFile } from "./media-utils";
 import type { MediaAsset } from "./types";
 
 let observer: IntersectionObserver | undefined;
@@ -18,7 +18,7 @@ export function useVisibleThumbnail(asset?: MediaAsset) {
 	useEffect(() => {
 		const node = ref.current;
 		if (!node || !asset || thumbnailUrl || editor.renderOnly ||
-			(asset.type !== "video" && (asset.type !== "image" || isDrawnFile(asset.file))) ||
+			(asset.type !== "video" && (asset.type !== "image" || isLottieFile(asset.file))) ||
 			typeof IntersectionObserver === "undefined") return;
 		let release: (() => void) | undefined;
 		observer ??= new IntersectionObserver((entries) => {

@@ -5,7 +5,7 @@ import { getBrowserTranslator } from "@/i18n/browser";
 import { releaseMediaAssetUrls } from "@/media/url-release";
 import { generateImageThumbnail, processMediaFile, type ProcessedMediaAsset } from "@/media/processing";
 import { readVideoThumbnail } from "@/media/mediabunny";
-import { isDrawnFile } from "@/media/media-utils";
+import { isLottieFile, isModelFile } from "@/media/media-utils";
 import { forgetSharedReads, mediaFileUrl, wholeMediaFile, type MediaFile } from "@/media/media-file";
 import { thumbnailActivity } from "@/media/thumbnail-activity";
 import { ThumbnailQueue } from "@/media/thumbnail-queue";
@@ -157,7 +157,7 @@ export class MediaManager {
 	requestThumbnail(asset: MediaAsset): () => void {
 		const session = this.startImport();
 		if (this.editor.renderOnly || !session || asset.thumbnailUrl || this.failedThumbnails.has(asset.file) ||
-			(asset.type !== "video" && (asset.type !== "image" || isDrawnFile(asset.file)))) return () => {};
+			(asset.type !== "video" && (asset.type !== "image" || isLottieFile(asset.file)))) return () => {};
 		this.thumbnails ??= new ThumbnailQueue(thumbnailActivity(this.editor));
 		return this.thumbnails.request(asset, async (jobSignal) => {
 			const signal = AbortSignal.any([jobSignal, session.signal]);
@@ -169,6 +169,9 @@ export class MediaManager {
 				signal.throwIfAborted();
 				if (asset.type === "video") {
 					thumbnail = await readVideoThumbnail(asset.file, signal);
+				} else if (isModelFile(asset.file)) {
+					const { modelPicture } = await import("@/model3d/picture");
+					thumbnail = await modelPicture({ id: asset.id, file: asset.file, signal });
 				} else {
 					// An image is small and read whole.
 					const file = await wholeMediaFile(asset.file, signal);

@@ -38,6 +38,7 @@ import {
 	mediaThumbnailReference,
 	readMediaThumbnail,
 	resolveMediaThumbnailReference,
+	storedThumbnail,
 	storeMissingMediaThumbnail,
 } from "@/services/storage/server/media-thumbnails";
 import { readMediaWaveform, storeMediaWaveform } from "@/services/storage/server/media-waveforms";
@@ -466,11 +467,12 @@ async function handle(
 							else if (isEmbeddedMediaThumbnail(metadata.thumbnailUrl)) old.thumbnailUrl = metadata.thumbnailUrl;
 							await atomicWrite(file, JSON.stringify(old));
 						}
-						const reference = mediaThumbnailReference(id, mediaId, old.thumbnailUrl);
+						const picture = storedThumbnail(old);
+						const reference = mediaThumbnailReference(id, mediaId, picture);
 						return Response.json({ ok: true, ...(restore && {
-							media: { ...old, thumbnailUrl: reference ?? old.thumbnailUrl },
+							media: { ...old, thumbnailUrl: reference ?? picture },
 						}) }, {
-							headers: reference && reference !== old.thumbnailUrl
+							headers: reference && reference !== picture
 								? { "X-Media-Thumbnail": reference }
 								: undefined,
 						});

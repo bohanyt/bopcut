@@ -1021,6 +1021,7 @@ export const en = {
 	"assets.unknown": "Unknown",
 	"assets.video": "Video",
 	"assets.image": "Image",
+	"assets.model3d": "3D model",
 	"assets.searchMedia": "Search media…",
 	"assets.searchMediaLabel": "Search media by name",
 	"assets.filterType": "Show one type of media",

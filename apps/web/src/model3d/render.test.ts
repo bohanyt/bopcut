@@ -1,7 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { AnimationClip, Box3, BoxGeometry, Euler, Group, Mesh, MeshBasicMaterial, Quaternion, QuaternionKeyframeTrack, Texture, Vector3, VectorKeyframeTrack } from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { cachedModel, fileRenderSize, frameKey, ModelGraphicsError, modelCamera, modelGraphics, modelPartNames, poseModel, prepareModel, releaseModels, renderModel3d, retryModelGraphics } from "./render";
+import { cachedModel, drawModelOnce, fileRenderSize, frameKey, ModelGraphicsError, modelCamera, modelGraphics, modelPartNames, poseModel, prepareModel, releaseModels, renderModel3d, retryModelGraphics } from "./render";
 import { model3dState } from "./state";
 
 test("a render outside preview exposes Retry and retires cached model resources", async () => {
@@ -85,6 +85,39 @@ test("a render waiting for a model whose file changes meanwhile does not draw it
 		await expect(drawing).rejects.toThrow("The 3D model changed during rendering");
 	} finally {
 		// A render that got further would have marked 3D graphics as lost; the next tests start clean.
+		retryModelGraphics();
+		releaseModels();
+		parse.mockRestore();
+	}
+});
+
+test("a model read for one picture is let go after it, unless a clip asked for it meanwhile", async () => {
+	const held = Promise.withResolvers<GLTF>();
+	const parsed = () => {
+		const scene = new Group();
+		const geometry = new BoxGeometry();
+		scene.add(new Mesh(geometry, new MeshBasicMaterial()));
+		return { gltf: { scene } as GLTF, dispose: spyOn(geometry, "dispose") };
+	};
+	const [once, shared] = [parsed(), parsed()];
+	const parse = spyOn(GLTFLoader.prototype, "parseAsync").mockResolvedValueOnce(once.gltf).mockReturnValueOnce(held.promise);
+	const [a, b] = [new File(["model"], "a.glb"), new File(["model"], "b.glb")];
+	try {
+		// There are no graphics here, so it is read and not drawn.
+		await expect(drawModelOnce({ id: "once", file: a, params: {}, width: 16, height: 16 })).rejects.toBeInstanceOf(ModelGraphicsError);
+		expect(cachedModel("once", a)).toBeUndefined();
+		await Promise.resolve();
+		expect(once.dispose).toHaveBeenCalledTimes(1);
+
+		retryModelGraphics();
+		const picture = drawModelOnce({ id: "shared", file: b, params: {}, width: 16, height: 16 });
+		const clip = modelPartNames("shared", b);
+		held.resolve(shared.gltf);
+		await expect(picture).rejects.toBeInstanceOf(ModelGraphicsError);
+		await clip;
+		expect(cachedModel("shared", b)).toBeDefined();
+		expect(shared.dispose).not.toHaveBeenCalled();
+	} finally {
 		retryModelGraphics();
 		releaseModels();
 		parse.mockRestore();

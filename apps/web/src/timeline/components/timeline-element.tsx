@@ -2230,7 +2230,8 @@ export function getClipThumbnailUrl(
 	element: VideoElement | ImageElement,
 	mediaAsset: MediaAsset | undefined,
 ) {
-	return element.type === "video"
+	// A 3D model or a Lottie is no picture itself.
+	return element.type === "video" || (mediaAsset?.file && isDrawnFile(mediaAsset.file))
 		? mediaAsset?.thumbnailUrl
 		: (mediaAsset?.thumbnailUrl ?? mediaAsset?.url);
 }
