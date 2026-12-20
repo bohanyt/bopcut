@@ -36,7 +36,7 @@ See [AGENT.md](AGENT.md) for protocol details: its index points to the topic fil
 - Do not commit project data or agent workspace folders (`workspace/`, `BOPENCUT_DATA`, `AGENT_WORKSPACE`).
 - Follow the surrounding code style. Write code, comments, agent docs, commits, and PRs in English.
 - Add user-visible UI text to both the English and Indonesian dictionaries in `apps/web/src/i18n/`. Use the [Indonesian UI glossary](docs/glossary-id.md) for consistent editing terms.
-- Keep the [Indonesian README](README.md) and [English README](README.en.md) in sync.
+- Keep the [Indonesian README](README.md) and [English README](README.en.md) in sync, and their pages too: [features](docs/features.md) ([Indonesian](docs/features-id.md)) and [setup](docs/setup.md) ([Indonesian](docs/setup-id.md)). A new feature goes on the features pages; the READMEs stay short.
 - The agent workspace protocol (bundles, drafts, notes, frames, preferences) is in `AGENT.md` and the topic files under `docs/agent/` that it indexes; update them when the format changes. `AGENT.md` stays a short entry guide (a test caps it at 32 KiB): new details go in a topic file, listed in its index.
 - A fix for an editing mistake (an agent's, or one the tools let through) adds an entry to the [mistake ledger](docs/mistake-ledger.md) with the test that keeps it fixed.
 - A change to a prompt, a tool description or an `AGENT.md` rule that should change how agents edit is compared on real recordings with the [scorecard](docs/mistake-ledger.md#scorecard), before and after.
