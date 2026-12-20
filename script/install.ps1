@@ -292,6 +292,7 @@ param(
 		if ($LASTEXITCODE -ne 0) { throw ($words.cloneFailed -f $Repo) }
 		# The launcher downloads the editor ready to run (script\start-local.mjs), so nothing is built on this computer.
 		git -C $Dir config bopcut.prebuilt true
+		git -C $Dir config bopcut.language $(if ($indonesian) { "id" } else { "en" })
 		# The last version may have come minutes ago and not be ready yet: this starts from the newest one that is.
 		try {
 			[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
