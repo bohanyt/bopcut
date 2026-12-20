@@ -45,7 +45,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import type { PreviewOverlayControl } from "@/preview/overlays";
 import { useActionShortcut } from "@/actions/shortcut-label";
-import { usePreviewSnapshotActions } from "./context-menu";
+import { useMakeCover, usePreviewSnapshotActions } from "./context-menu";
 import { cn } from "@/utils/ui";
 import { IconTooltip } from "@/components/ui/icon-tooltip";
 
@@ -167,6 +167,7 @@ function HandToolToggle() {
 function PreviewMoreMenu({ overlayControls = [], onOverlayVisibilityChange }: OverlayProps) {
 	const { t } = useI18n();
 	const snapshots = usePreviewSnapshotActions();
+	const cover = useMakeCover();
 	const groupKey = useActionShortcut("group-selected");
 	const ungroupKey = useActionShortcut("ungroup-selected");
 	return (
@@ -188,6 +189,8 @@ function PreviewMoreMenu({ overlayControls = [], onOverlayVisibilityChange }: Ov
 				<DropdownMenuSeparator />
 				<DropdownMenuItem onClick={() => void snapshots.save()}>{t("preview.saveSnapshot")}</DropdownMenuItem>
 				<DropdownMenuItem onClick={() => void snapshots.copy()}>{t("preview.copySnapshot")}</DropdownMenuItem>
+				<DropdownMenuItem onClick={cover.make}>{t("preview.makeCover")}</DropdownMenuItem>
+				{cover.makeWide && <DropdownMenuItem onClick={cover.makeWide}>{t("preview.makeCoverWide")}</DropdownMenuItem>}
 				{overlayControls.length > 0 && onOverlayVisibilityChange && <DropdownMenuSeparator />}
 				{onOverlayVisibilityChange && overlayControls.map((overlay) => (
 					<DropdownMenuCheckboxItem

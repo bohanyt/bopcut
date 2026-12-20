@@ -34,6 +34,8 @@ export abstract class Command {
 	/** The step's name in Undo and Redo ("Undo Split"); unset, they say only Undo and Redo. */
 	readonly label: StaticMessageKey | null = null;
 	readonly recordsHumanFields: boolean = false;
+	/** The scene it changes, when another one can be open by then: Undo and Redo show it. */
+	readonly historySceneId: string | null = null;
 
 	abstract execute(context?: CommandContext): CommandResult | undefined;
 

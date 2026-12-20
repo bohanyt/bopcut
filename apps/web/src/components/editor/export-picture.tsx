@@ -14,10 +14,12 @@ import { pictureMoment, type PictureSpan } from "@/export/still-picture";
  * The Export panel on a scene saved as one picture (export/still-picture): Save PNG, Copy picture, or the video
  * settings after all. `children`: what to look at first.
  */
-export function ExportPicture({ canvas, fileName, span, onAsVideo, onSaved, children }: {
+export function ExportPicture({ canvas, fileName, span, note, onAsVideo, onSaved, children }: {
 	canvas: { width: number; height: number };
 	fileName: string;
 	span: PictureSpan;
+	/** Something to know before saving. */
+	note?: string;
 	onAsVideo: () => void;
 	/** The picture was handed to the browser. */
 	onSaved: () => void;
@@ -65,6 +67,7 @@ export function ExportPicture({ canvas, fileName, span, onAsVideo, onSaved, chil
 				{children}
 				<div className="flex flex-col gap-3 p-3">
 					<p className="text-muted-foreground text-xs">{t("export.picture.detail", { width: canvas.width, height: canvas.height })}</p>
+					{note && <p className="text-xs">{note}</p>}
 					<Button ref={save} className="w-full gap-2" disabled={busy} onClick={() => void savePicture()}>
 						<Download className="size-4" />
 						{t("export.picture.save")}

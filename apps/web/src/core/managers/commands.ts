@@ -107,7 +107,7 @@ export class CommandManager {
 
 	execute({ command }: { command: Command }): CommandResult | undefined {
 		const projectSession = this.editor.project.getSession();
-		const sceneId = this.getActiveSceneId();
+		const sceneId = command.historySceneId ?? this.getActiveSceneId();
 		const rippleEnabled = this.isRippleEnabled;
 		const before = this.editor.scenes.getActiveSceneOrNull();
 		const beforeTracks = rippleEnabled && command.ripples ? (before?.tracks ?? null) : null;

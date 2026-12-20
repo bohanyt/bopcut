@@ -553,7 +553,8 @@ describe("the check before export and the Done view (#1732)", () => {
 		const editor = EditorCore.getInstance();
 		const main = fixture()[0].tracks.main;
 		const still = (id: string) => ({ ...video(id, 0, 5), type: "image" }) as never;
-		const cover = scene("cover", { overlay: [], main: { ...main, elements: [still("bg")] }, audio: [] }, { name: "Cover", isMain: false, canvasSize: { width: 1080, height: 1920 } } as never);
+		const title = { id: "t", name: "T", type: "text", hidden: false, elements: [{ ...video("line", 0, 5), type: "text", params: { content: "YOUR TITLE" } }] } as never;
+		const cover = scene("cover", { overlay: [title], main: { ...main, elements: [still("bg")] }, audio: [] }, { name: "Cover", isMain: false, canvasSize: { width: 1080, height: 1920 } } as never);
 		editor.scenes.setScenes({ scenes: [scene("main", { overlay: [], main: { ...main, elements: [video("a", 0, 4)] }, audio: [] }), cover], activeSceneId: "cover" });
 		// The playhead past the picture's end: the moment saved is one that shows it.
 		editor.playback.getCurrentTime = () => 900_000 as never;
@@ -569,6 +570,7 @@ describe("the check before export and the Done view (#1732)", () => {
 			await withPanel(async () => {
 				const view = () => dom.document.querySelector("[data-export-picture]");
 				expect(view()?.textContent).toContain("a PNG of 1080 × 1920");
+				expect(view()?.textContent).toContain("A line still has the sample words.");
 				expect(dom.document.activeElement?.textContent).toBe("Save PNG");
 				await act(async () => { buttonNamed("Export as a video instead")!.click(); });
 				expect(view()).toBeNull();

@@ -6,6 +6,8 @@
 import { create } from "zustand";
 import { toast } from "sonner";
 import { dismissToast } from "@/utils/toast";
+import { waitWithAbort } from "@/utils/abort";
+import { whenPreviewEnds } from "@/agent/bridge-core";
 import { lockedRefs } from "@/timeline/lock";
 import type { Command } from "@/commands/base-command";
 import { clipSourceRange, type SeparableClip } from "@/commands/timeline/element/separate-voice";
@@ -55,7 +57,13 @@ export type ClipToolFile = { path: string; name: string; fileName: string; type:
 export type ImportedPart = { mediaId: string; name: string; duration: MediaTime };
 type Translate = ReturnType<typeof createTranslator>;
 /** What the notices say, for a clip of this name. */
-export type ClipToolTexts = { running: string; done: string; changed: string; cancelled: string; failed: string; failedServer: string; failedImport: string };
+export type ClipToolTexts = {
+	running: string; done: string; changed: string; cancelled: string; failed: string; failedServer: string; failedImport: string;
+	/** Nothing in the files to put on the timeline (`command` gave null). */
+	nothing?: string;
+	/** After the reason of a failure: what the person still has. */
+	failedDetail?: string;
+};
 
 /** File names in Media: no characters a file system refuses. */
 export const safeFileName = (name: string) => name.replace(/[\\/:*?"<>|]+/g, " ").trim() || "clip";
@@ -66,21 +74,25 @@ export type SentRange = { start: number; end: number } | null;
 /**
  * Runs `tool` on the range of its file that a clip plays (a picture's whole file), imports the `files` of
  * its answer into Media, and executes `command` with them if the clip still plays the same range of the
- * same media.
+ * same media. `command` may give null: the files hold nothing to put in.
  */
-export async function runClipTool<Answer extends { duration?: number }>({ editor, clip, tool, t, accepts, files, command, fetchImpl = fetch, texts, options, handles = 0 }: {
+export async function runClipTool<Answer extends { duration?: number }>({ editor, clip, sceneId, tool, t, accepts, files, command, fetchImpl = fetch, texts, options, handles = 0 }: {
 	editor: EditorCore; clip: ElementRef; tool: ClipToolRoute; t: Translate; fetchImpl?: typeof fetch;
+	/** The clip's scene, when the person may open another one meanwhile and `command` still changes this one. */
+	sceneId?: string;
 	/** More for the server, beside the clip's range (Reduce noise's strength, Upscale's scale). */
 	options?: Record<string, string | number>;
 	/** Seconds of the source to send on each side of the clip's range, so the clip can still be trimmed a little longer. */
 	handles?: number;
 	accepts: (element: TimelineElement) => element is SeparableClip | ImageElement;
 	files: (answer: Answer, clipName: string) => ClipToolFile[];
-	command: (parts: ImportedPart[], answer: Answer, sent: SentRange) => Command;
+	command: (parts: ImportedPart[], answer: Answer, sent: SentRange) => Command | null | Promise<Command | null>;
 	texts: (name: string) => ClipToolTexts;
 }) {
+	const tracksOfClip = () => (sceneId ? editor.scenes.getScenes().find(({ id }) => id === sceneId) : editor.scenes.getActiveSceneOrNull())?.tracks;
 	const find = () => {
-		const element = editor.timeline.getElementsWithTracks({ elements: [clip] })[0]?.element;
+		const tracks = tracksOfClip();
+		const element = tracks && [...tracks.overlay, tracks.main, ...tracks.audio].find(({ id }) => id === clip.trackId)?.elements.find(({ id }) => id === clip.elementId);
 		return element && accepts(element) ? element : null;
 	};
 	const projectId = editor.project.getActiveOrNull()?.metadata.id;
@@ -126,17 +138,25 @@ export async function runClipTool<Answer extends { duration?: number }>({ editor
 			if (!asset) throw new Error(say.failedImport);
 			parts.push({ mediaId: asset.id, name: file.name, duration: mediaTimeFromSeconds({ seconds: asset.duration ?? answer.duration ?? 0 }) });
 		}
+		const change = await command(parts, answer, sent);
+		// Not under the person's hands: a drag ends first.
+		const free = await waitWithAbort(whenPreviewEnds({ timeoutMs: 60_000 }), signal);
+		signal.throwIfAborted();
 		// The clip may have been trimmed, moved to another file or deleted meanwhile: the files stay in Media.
 		const now = find();
 		const rangeNow = now && rangeOf(now);
 		// Locked meanwhile: the clip stays as it is too.
-		const tracksNow = editor.scenes.getActiveSceneOrNull()?.tracks;
+		const tracksNow = tracksOfClip();
 		const lockedNow = !!tracksNow && lockedRefs(tracksNow, [clip]).length > 0;
-		if (!now || lockedNow || now.mediaId !== mediaId || rangeNow?.start !== range?.start || rangeNow?.span !== range?.span) {
+		if (!free || !now || lockedNow || now.mediaId !== mediaId || rangeNow?.start !== range?.start || rangeNow?.span !== range?.span) {
 			toast.warning(say.changed, { id, duration: 8000, action: undefined });
 			return;
 		}
-		editor.command.execute({ command: command(parts, answer, sent) });
+		if (!change) {
+			toast.info(say.nothing ?? say.changed, { id, duration: 10_000, action: undefined });
+			return;
+		}
+		editor.command.execute({ command: change });
 		toast.success(say.done, { id, duration: 6000, action: undefined });
 	} catch (error) {
 		if (signal.aborted) {
@@ -144,7 +164,8 @@ export async function runClipTool<Answer extends { duration?: number }>({ editor
 			else toast.info(say.cancelled, { id, duration: 4000, action: undefined });
 			return;
 		}
-		toast.error(say.failed, { id, duration: 10_000, action: undefined, description: localizeErrorDetail(error instanceof Error ? error.message : String(error), t) });
+		const reason = localizeErrorDetail(error instanceof Error ? error.message : String(error), t);
+		toast.error(say.failed, { id, duration: 10_000, action: undefined, description: say.failedDetail ? `${reason} ${say.failedDetail}` : reason });
 	} finally {
 		markRunning(clip.elementId, false);
 	}

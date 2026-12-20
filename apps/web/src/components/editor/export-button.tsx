@@ -462,6 +462,8 @@ function ExportPopover({
 	const assets = useEditor((e) => e.media.getAssets());
 	const picture = useMemo(() => (pictureScene ? pictureSpan(pictureScene.tracks, assets) : null), [pictureScene, assets]);
 	const asPicture = picture && (savedAs && savedAs.sceneId === pictureScene?.id ? savedAs.picture : !picture.moves) ? picture : null;
+	const hasSampleWords = !!asPicture && !!pictureScene?.tracks.overlay.some((track) => track.type === "text" && !track.hidden
+		&& track.elements.some(({ params, hidden }) => !hidden && (params.content === t("cover.line1") || params.content === t("cover.line2"))));
 	const allChecks = useExportChecks(open && !isExporting && !failed && !finished);
 	// A video without sound (a GIF, or audio turned off) has no word to cut off.
 	const heard = format !== "gif" && shouldIncludeAudio;
@@ -674,6 +676,7 @@ function ExportPopover({
 				<ExportPicture
 					canvas={canvas}
 					span={asPicture}
+					note={hasSampleWords ? t("export.picture.sampleText") : undefined}
 					fileName={exportFileName({ project: activeProject.metadata.name, mix: pictureScene.isMain ? undefined : pictureScene.name, canvas, extension: ".png" })}
 					onAsVideo={() => { focusExport.current = true; setSavedAs({ sceneId: pictureScene.id, picture: false }); }}
 					onSaved={() => onOpenChange(false)}

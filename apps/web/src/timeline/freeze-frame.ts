@@ -14,12 +14,18 @@ import { AUDIO_CHAIN_PARAM_KEYS } from "@/media/audio-chain";
 import { COMP_PARAM_KEYS } from "@/media/audio-compressor";
 import { DYNAMICS_PARAM_KEYS } from "@/media/audio-dynamics";
 import { SAT_PARAM_KEYS } from "@/media/audio-saturation";
-import type { MediaTime } from "@/wasm";
+import { getSourceTimeAtClipTime } from "@/retime";
+import { type MediaTime, TICKS_PER_SECOND } from "@/wasm";
 
 /** The still's file name: the clip's name without the parts that splits add, and the moment frozen. */
 export function stillFileName(clipName: string, sourceSeconds: number): string {
 	const base = clipName.replace(/(?:\s+\((?:left|right|freeze)\))+$/u, "").trim() || "Clip";
 	return `${base} freeze ${sourceSeconds.toFixed(2)}s.png`;
+}
+
+/** Which second of its file a video clip shows at `at` (timeline time). */
+export function sourceSecondsAt(clip: VideoElement, at: MediaTime): number {
+	return (clip.trimStart + getSourceTimeAtClipTime({ clipTime: at - clip.startTime, trimStart: clip.trimStart, retime: clip.retime })) / TICKS_PER_SECOND;
 }
 
 /** How long a freeze frame holds when nothing else is asked (seconds). */
