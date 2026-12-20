@@ -2,6 +2,7 @@ import { toast } from "sonner";
 import type { EditorCore } from "@/core";
 import { effectClipTypes } from "@/effects";
 import { GREEN_SCREEN_EFFECT } from "@/effects/definitions/green-screen";
+import { OUTLINE_EFFECT } from "@/effects/definitions/outline";
 import { getBrowserTranslator } from "@/i18n/browser";
 import type { ParamValues } from "@/params";
 import type { ElementRef } from "@/timeline/types";
@@ -73,8 +74,9 @@ export async function addEffectToClips({ editor, elements, effectType, guess }: 
 /** The same from the editor, with a word to the person when there is no clip for it or no screen was found. */
 export async function addEffectFromEditor(args: { editor: EditorCore; elements: readonly ElementRef[]; effectType: string }): Promise<void> {
 	const { added, unsure } = await addEffectToClips(args);
-	if (args.effectType !== GREEN_SCREEN_EFFECT) return;
 	const t = getBrowserTranslator();
+	if (args.effectType === OUTLINE_EFFECT && !added) toast.info(t("outline.needsClip"));
+	if (args.effectType !== GREEN_SCREEN_EFFECT) return;
 	if (!added) toast.info(t("greenScreen.needsClip"));
 	else if (unsure) toast.info(t("greenScreen.noScreen"));
 }

@@ -417,6 +417,7 @@ function EffectSection({
 							<Separator />
 						</div>
 					))}
+					{definition.hintKey && <p className="text-muted-foreground px-4 text-xs">{t(definition.hintKey)}</p>}
 				</SectionFields>
 			</SectionContent>
 		</Section>

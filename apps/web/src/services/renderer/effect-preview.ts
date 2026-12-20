@@ -3,6 +3,7 @@ import { effectsRegistry, resolveEffectPasses } from "@/effects";
 import { CURVES_EFFECT } from "@/effects/definitions/curves";
 import { GREEN_SCREEN_EFFECT, SCREEN_GREEN } from "@/effects/definitions/green-screen";
 import { LUT_EFFECT } from "@/effects/definitions/lut";
+import { OUTLINE_EFFECT } from "@/effects/definitions/outline";
 import { sampleLut } from "@/effects/lut/sample";
 import { buildDefaultParamValues } from "@/params/registry";
 import type { ParamValues } from "@/params";
@@ -12,10 +13,13 @@ import { rendererDevice } from "./renderer-device";
 const PREVIEW_SIZE = 160;
 const PREVIEW_IMAGE_PATH = "/effects/preview.jpg";
 /** On the card of an effect that changes nothing as it comes: settings that show what it does. */
-const CARD_PARAMS: Record<string, ParamValues> = { [CURVES_EFFECT]: { master: "0/0 0.25/0.13 0.75/0.87 1/1" } };
+const CARD_PARAMS: Record<string, ParamValues> = {
+	[CURVES_EFFECT]: { master: "0/0 0.25/0.13 0.75/0.87 1/1" },
+	[OUTLINE_EFFECT]: { width: 36 },
+};
 
-/** The preview photo with its white background painted as a green screen. */
-function onGreenScreen(photo: OffscreenCanvas): OffscreenCanvas {
+/** The preview photo with its white background painted as a green screen, or taken out (`clear`). */
+function withoutBackground(photo: OffscreenCanvas, clear: boolean): OffscreenCanvas {
 	const { width, height } = photo;
 	const { canvas, context } = createCanvasSurface({ width, height });
 	context.drawImage(photo, 0, 0);
@@ -26,6 +30,10 @@ function onGreenScreen(photo: OffscreenCanvas): OffscreenCanvas {
 		const high = Math.max(picture.data[at], picture.data[at + 1], picture.data[at + 2]);
 		// Bright and without color: the background.
 		const background = Math.max(0, Math.min(1, (low - 150) / 60)) * Math.max(0, Math.min(1, (40 - (high - low)) / 20));
+		if (clear) {
+			picture.data[at + 3] = Math.round(picture.data[at + 3] * (1 - background));
+			continue;
+		}
 		for (let channel = 0; channel < 3; channel++) picture.data[at + channel] += (green[channel] - picture.data[at + channel]) * background;
 	}
 	context.putImageData(picture, 0, 0);
@@ -82,7 +90,8 @@ class EffectPreviewService {
 			return;
 		}
 		const keyed = effectType === GREEN_SCREEN_EFFECT;
-		const source = keyed ? onGreenScreen(photo) : photo;
+		const outlined = effectType === OUTLINE_EFFECT;
+		const source = keyed || outlined ? withoutBackground(photo, outlined) : photo;
 
 		try {
 			const definition = effectsRegistry.get(effectType);
@@ -105,8 +114,8 @@ class EffectPreviewService {
 				passes,
 			});
 
-			if (keyed) {
-				// The left half as it was shot, the right half on another background.
+			if (keyed || outlined) {
+				// On another background; a green screen shows it in the right half, next to the left one as it was shot.
 				const sky = targetCtx.createLinearGradient(0, 0, 0, size);
 				sky.addColorStop(0, "#5b7fd6");
 				sky.addColorStop(1, "#f6b48a");

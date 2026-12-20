@@ -23,9 +23,29 @@ const GLOW_THRESHOLD_SHADER_SOURCE: &str = include_str!("shaders/glow_threshold.
 /// writes the chain's output itself.
 const GLOW_COMPOSITE_SHADER_ID: &str = "glow-composite";
 const GLOW_COMPOSITE_SHADER_SOURCE: &str = include_str!("shaders/glow_composite.wgsl");
+const OUTLINE_SPREAD_SHADER_ID: &str = "outline-spread";
+const OUTLINE_SPREAD_SHADER_SOURCE: &str = include_str!("shaders/outline_spread.wgsl");
+/// The last pass of an outline, over the chain's source like a glow's.
+const OUTLINE_COMPOSITE_SHADER_ID: &str = "outline-composite";
+const OUTLINE_COMPOSITE_SHADER_SOURCE: &str = include_str!("shaders/outline_composite.wgsl");
+/// The passes that end a chain by drawing over its source. Same fields as `NUMBER_EFFECT_SHADERS`.
+const COMPOSITE_SHADERS: [(&str, &str, &str, &str); 2] = [
+    (
+        GLOW_COMPOSITE_SHADER_ID,
+        GLOW_COMPOSITE_SHADER_SOURCE,
+        "effects-glow-composite-shader",
+        "effects-glow-composite-pipeline",
+    ),
+    (
+        OUTLINE_COMPOSITE_SHADER_ID,
+        OUTLINE_COMPOSITE_SHADER_SOURCE,
+        "effects-outline-composite-shader",
+        "effects-outline-composite-pipeline",
+    ),
+];
 /// The effects whose uniforms are plain numbers (see `number_uniforms`): id, WGSL, and the labels of
 /// its shader module and pipeline.
-const NUMBER_EFFECT_SHADERS: [(&str, &str, &str, &str); 5] = [
+const NUMBER_EFFECT_SHADERS: [(&str, &str, &str, &str); 6] = [
     (
         COLOR_ADJUST_SHADER_ID,
         COLOR_ADJUST_SHADER_SOURCE,
@@ -55,6 +75,12 @@ const NUMBER_EFFECT_SHADERS: [(&str, &str, &str, &str); 5] = [
         GLOW_THRESHOLD_SHADER_SOURCE,
         "effects-glow-threshold-shader",
         "effects-glow-threshold-pipeline",
+    ),
+    (
+        OUTLINE_SPREAD_SHADER_ID,
+        OUTLINE_SPREAD_SHADER_SOURCE,
+        "effects-outline-spread-shader",
+        "effects-outline-spread-pipeline",
     ),
 ];
 const LUT_3D_SHADER_ID: &str = "lut-3d";
@@ -106,7 +132,8 @@ pub struct EffectPipeline {
     /// Shrinks passes that already ran at full size, in premultiplied color.
     downsample_premultiplied_pipeline: wgpu::RenderPipeline,
     upsample_unpremultiply_pipeline: wgpu::RenderPipeline,
-    glow_composite_pipeline: wgpu::RenderPipeline,
+    /// By shader id (see `COMPOSITE_SHADERS`).
+    composite_pipelines: HashMap<String, wgpu::RenderPipeline>,
     /// Most recently used first.
     scratch: Mutex<Vec<EffectScratch>>,
 }
@@ -301,19 +328,24 @@ impl EffectPipeline {
             &downsample_shader_module,
             "downsample_main",
         );
-        let glow_composite_shader_module =
-            context
-                .device()
-                .create_shader_module(wgpu::ShaderModuleDescriptor {
-                    label: Some("effects-glow-composite-shader"),
-                    source: wgpu::ShaderSource::Wgsl(GLOW_COMPOSITE_SHADER_SOURCE.into()),
-                });
-        let glow_composite_pipeline = pipeline_with_layout(
-            "effects-glow-composite-pipeline",
-            &source_pipeline_layout,
-            &glow_composite_shader_module,
-            "fragment_main",
-        );
+        let composite_pipelines = COMPOSITE_SHADERS
+            .into_iter()
+            .map(|(id, source, shader_label, pipeline_label)| {
+                let module = context
+                    .device()
+                    .create_shader_module(wgpu::ShaderModuleDescriptor {
+                        label: Some(shader_label),
+                        source: wgpu::ShaderSource::Wgsl(source.into()),
+                    });
+                let pipeline = pipeline_with_layout(
+                    pipeline_label,
+                    &source_pipeline_layout,
+                    &module,
+                    "fragment_main",
+                );
+                (id.to_string(), pipeline)
+            })
+            .collect();
         let mut pipelines =
             HashMap::from([(GAUSSIAN_BLUR_SHADER_ID.to_string(), gaussian_blur_pipeline)]);
         for (id, source, shader_label, pipeline_label) in NUMBER_EFFECT_SHADERS {
@@ -415,7 +447,7 @@ impl EffectPipeline {
             downsample_pipeline,
             downsample_premultiplied_pipeline,
             upsample_unpremultiply_pipeline,
-            glow_composite_pipeline,
+            composite_pipelines,
             scratch: Mutex::new(Vec::new()),
         }
     }
@@ -528,14 +560,17 @@ impl EffectPipeline {
         if passes.is_empty() {
             return Err(EffectsError::MissingEffectPasses);
         }
-        // A glow ends with a pass that lights the source with the chain's result.
+        // A glow or an outline ends with a pass that draws the source with the chain's result.
         let (body, composite) = match passes.split_last() {
-            Some((last, rest)) if last.shader == GLOW_COMPOSITE_SHADER_ID => (rest, Some(last)),
-            _ => (passes, None),
+            Some((last, rest)) => match self.composite_pipelines.get(&last.shader) {
+                Some(pipeline) => (rest, Some((last, pipeline))),
+                None => (passes, None),
+            },
+            None => (passes, None),
         };
         if let Some(misplaced) = body
             .iter()
-            .find(|pass| pass.shader == GLOW_COMPOSITE_SHADER_ID)
+            .find(|pass| self.composite_pipelines.contains_key(&pass.shader))
         {
             return Err(EffectsError::MisplacedPass {
                 shader: misplaced.shader.clone(),
@@ -618,7 +653,7 @@ impl EffectPipeline {
             }
         };
 
-        if let Some(composite) = composite {
+        if let Some((composite, pipeline)) = composite {
             // Reads the result (stretched back if it ran smaller) and the source, and writes
             // straight color itself.
             let uniforms = pack_effect_uniforms(composite, width, height)?;
@@ -628,7 +663,7 @@ impl EffectPipeline {
                 PassOptions {
                     uniforms: Some(bytemuck::bytes_of(&uniforms)),
                     source: Some(source),
-                    ..PassOptions::new(&self.glow_composite_pipeline, &result, output_texture)
+                    ..PassOptions::new(pipeline, &result, output_texture)
                 },
             );
             return Ok(());
@@ -940,6 +975,15 @@ fn number_uniforms(shader: &str) -> Option<&'static [&'static str]> {
         ]),
         GLOW_THRESHOLD_SHADER_ID => Some(&["u_threshold"]),
         GLOW_COMPOSITE_SHADER_ID => Some(&["u_amount"]),
+        OUTLINE_SPREAD_SHADER_ID => Some(&["u_columns", "u_reach"]),
+        OUTLINE_COMPOSITE_SHADER_ID => Some(&[
+            "u_red",
+            "u_green",
+            "u_blue",
+            "u_width",
+            "u_fade",
+            "u_opacity",
+        ]),
         LUT_3D_SHADER_ID => Some(&[
             "u_strength",
             "u_start_red",
@@ -1094,7 +1138,7 @@ mod tests {
 
     #[test]
     fn every_number_effect_lists_its_uniforms() {
-        for (id, _, _, _) in NUMBER_EFFECT_SHADERS {
+        for (id, _, _, _) in NUMBER_EFFECT_SHADERS.into_iter().chain(COMPOSITE_SHADERS) {
             assert!(number_uniforms(id).is_some(), "{id} has no uniforms listed");
         }
         let grain = EffectPass {
@@ -1212,6 +1256,37 @@ mod tests {
             pack_effect_uniforms(&composite, 1920, 1080).unwrap().scalars,
             [1.0, 0.0, 0.0, 0.0]
         );
+    }
+
+    #[test]
+    fn an_outline_measures_at_full_size_and_ends_over_its_source() {
+        let spread = |columns: f32| {
+            number_pass(
+                OUTLINE_SPREAD_SHADER_ID,
+                &[("u_columns", columns), ("u_reach", 14.0)],
+            )
+        };
+        let body = [spread(0.0), spread(1.0)];
+        assert_eq!(trailing_blur_start(&body), 2);
+        assert_eq!(blur_downsample(&body[2..]), None);
+        assert_eq!(
+            pack_effect_uniforms(&body[1], 1920, 1080).unwrap().scalars,
+            [1.0, 14.0, 0.0, 0.0]
+        );
+        let composite = number_pass(
+            OUTLINE_COMPOSITE_SHADER_ID,
+            &[
+                ("u_red", 1.0),
+                ("u_green", 0.9),
+                ("u_blue", 0.8),
+                ("u_width", 12.0),
+                ("u_fade", 0.25),
+                ("u_opacity", 0.5),
+            ],
+        );
+        let uniforms = pack_effect_uniforms(&composite, 1920, 1080).unwrap();
+        assert_eq!(uniforms.scalars, [1.0, 0.9, 0.8, 12.0]);
+        assert_eq!(uniforms.extra, [0.25, 0.5, 0.0, 0.0]);
     }
 
     #[test]
