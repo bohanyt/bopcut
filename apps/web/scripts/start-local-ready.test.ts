@@ -58,7 +58,7 @@ test("a published build is downloaded instead of built, and an update waits unti
 		const file = Bun.file(path.join(published, name));
 		return await file.exists() ? new Response(file) : new Response("Not Found", { status: 404 });
 	} });
-	const env: NodeJS.ProcessEnv = { ...process.env, BOPCUT_BUILDS_URL: site.url.href, BOPENCUT_AUTO_UPDATE: "1", TEST_NEXT_ENV: nextEnv };
+	const env: NodeJS.ProcessEnv = { ...process.env, BOPCUT_BUILDS_URL: site.url.href, BOPENCUT_AUTO_UPDATE: "1", BOPCUT_LANG: "en", TEST_NEXT_ENV: nextEnv };
 	for (const name of ["BOPCUT_PREBUILT", "BOPENCUT_DATA", "AGENT_WORKSPACE", "AGENT_FILES_ROOT"]) delete env[name];
 	const run = (cwd: string, ...flags: string[]) => {
 		const child = spawn(process.execPath, ["--no-env-file", "script/start-local.mjs", ...flags], { cwd, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });

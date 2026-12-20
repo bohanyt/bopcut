@@ -35,6 +35,9 @@ async function freePort(): Promise<number> {
 	return address.port;
 }
 
+/** Answers on a port as bopcut does. */
+const serveBopcut = (port: number) => Bun.serve({ port, hostname: "127.0.0.1", fetch: () => Response.json({ app: "bopcut", build: null }) });
+
 test("startup updates a temporary clone and falls back after a failed build", async () => {
 	const root = await fs.mkdtemp(path.join(os.tmpdir(), "bopencut-start-test-"));
 	const origin = path.join(root, "origin");
@@ -103,7 +106,7 @@ server.listen(Number(process.env.PORT), process.env.HOSTNAME);\`);`;
 	const runtime = expectedRuntime();
 	const start = (label: string, ...flags: string[]) => startWith(label, flags, { BOPENCUT_DATA: data }, data);
 	async function startWith(label: string, flags: string[], folders: Record<string, string>, served: string, serverRuntime = runtime) {
-		const processEnv: NodeJS.ProcessEnv = { ...process.env, BOPENCUT_AUTO_UPDATE: "1", TEST_NEXT_ENV: nextEnv };
+		const processEnv: NodeJS.ProcessEnv = { ...process.env, BOPENCUT_AUTO_UPDATE: "1", BOPCUT_LANG: "en", TEST_NEXT_ENV: nextEnv };
 		delete processEnv.BOPENCUT_DATA;
 		delete processEnv.BOPENCUT_SERVER_RUNTIME;
 		Object.assign(processEnv, folders);
@@ -134,9 +137,20 @@ server.listen(Number(process.env.PORT), process.env.HOSTNAME);\`);`;
 		const holder = Bun.spawn([process.execPath, "-e", "setInterval(() => {}, 1000)"], { stdout: "ignore", stderr: "ignore" });
 		try {
 			await fs.writeFile(path.join(lock, `owner-${holder.pid}-starting-test`), "");
-			const blocked = Bun.spawnSync([process.execPath, "--no-env-file", "script/start-local.mjs", `--port=${port}`, "--no-update"], { cwd: clone });
-			expect(blocked.exitCode).toBe(1);
-			expect(blocked.stderr.toString()).toContain("Another local editor");
+			// A second start waits for the one that holds the lock.
+			const second = spawn(process.execPath, ["--no-env-file", "script/start-local.mjs", `--port=${port}`, "--no-update"], { cwd: clone, env: { ...process.env, BOPCUT_LANG: "en" }, windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
+			let said = "";
+			second.stdout.on("data", (chunk) => { said += chunk; });
+			for (let attempt = 0; attempt < 500 && second.exitCode === null && !said.includes("already starting"); attempt++) await Bun.sleep(20);
+			expect(said).toContain("bopcut is already starting in another window");
+			expect(second.exitCode).toBeNull();
+			// Its editor opens: this window is done.
+			const editor = serveBopcut(port);
+			try {
+				expect(await new Promise((resolve) => second.once("exit", resolve))).toBe(0);
+			} finally {
+				await editor.stop(true);
+			}
 		} finally {
 			holder.kill("SIGKILL");
 			await holder.exited;
@@ -171,14 +185,14 @@ server.listen(Number(process.env.PORT), process.env.HOSTNAME);\`);`;
 		}
 		await fs.writeFile(path.join(web, "VERSION"), "next");
 		const next = commit("Editor update");
-		expect(await start("first", "--no-update")).not.toContain("Updated bopencut");
+		expect(await start("first", "--no-update")).not.toContain("Updated bopcut");
 		expect(git(clone, "rev-parse", "HEAD")).toBe(first);
 		const localEdit = path.join(clone, "local-edit.txt");
 		await fs.writeFile(localEdit, "keep this edit");
 		expect(await start("first")).toContain("the checkout has local changes");
 		expect(await fs.readFile(localEdit, "utf8")).toBe("keep this edit");
 		await fs.unlink(localEdit);
-		expect(await start("next")).toContain("Updated bopencut");
+		expect(await start("next")).toContain("Updated bopcut");
 		expect(git(clone, "rev-parse", "HEAD")).toBe(next);
 		expect(await fs.readFile(path.join(state, "installed-commit"), "utf8")).toBe(first);
 		expect(await cached()).toEqual([first, next].sort());
@@ -201,7 +215,7 @@ server.listen(Number(process.env.PORT), process.env.HOSTNAME);\`);`;
 		await fs.symlink(data, path.join(state, "builds", first, "data-link"), process.platform === "win32" ? "junction" : "dir");
 		await fs.writeFile(path.join(web, "VERSION"), "newest");
 		const newest = commit("Next working update");
-		expect(await start("newest")).toContain("Updated bopencut");
+		expect(await start("newest")).toContain("Updated bopcut");
 		expect(git(clone, "rev-parse", "HEAD")).toBe(newest);
 		expect(await cached()).toEqual([next, newest].sort());
 		await fs.mkdir(lock);
@@ -247,26 +261,27 @@ test("--open shows an editor that is already running in the browser", async () =
 	const opener = path.join(root, windows ? "opener.cmd" : "opener.sh");
 	const opened = path.join(root, "opened.txt");
 	await fs.writeFile(opener, windows ? '@echo %1> "%~dp0opened.txt"\r\n' : '#!/bin/sh\necho "$1" > "$(dirname "$0")/opened.txt"\n', { mode: 0o755 });
-	const editor = net.createServer();
-	await new Promise<void>((resolve) => editor.listen(0, "127.0.0.1", resolve));
-	const address = editor.address();
-	if (!address || typeof address === "string") throw new Error("Expected a test port");
-	const launch = (flags: string[], browser: string) => Bun.spawnSync(
-		[process.execPath, "--no-env-file", launcher, `--port=${address.port}`, ...flags],
-		{ cwd: root, env: { ...process.env, BROWSER: browser } },
-	);
+	let app = "bopcut";
+	const editor = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => Response.json({ app, build: null }) });
+	const launch = async (flags: string[], browser: string) => {
+		const child = Bun.spawn([process.execPath, "--no-env-file", launcher, `--port=${editor.port}`, ...flags], { cwd: root, env: { ...process.env, BOPCUT_LANG: "en", BROWSER: browser }, stdout: "pipe", stderr: "pipe", windowsHide: true });
+		const [stdout, stderr, exitCode] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+		return { stdout, stderr, exitCode };
+	};
 	try {
-		expect(launch([], opener).exitCode).toBe(0);
-		expect(launch(["--open"], "none").exitCode).toBe(0);
+		expect((await launch([], opener)).exitCode).toBe(0);
+		expect((await launch(["--open"], "none")).exitCode).toBe(0);
+		// Another program on the port that was asked for is not shown as bopcut.
+		app = "something";
+		expect(await launch(["--open"], opener)).toMatchObject({ exitCode: 1, stderr: expect.stringContaining(`Port ${editor.port} is used by another program`) });
+		app = "bopcut";
 		await Bun.sleep(300);
 		expect(await fs.readdir(root)).toEqual([path.basename(opener)]);
-		const running = launch(["--open"], opener);
-		expect(running.exitCode).toBe(0);
-		expect(running.stdout.toString()).toContain(`The editor port ${address.port} is in use`);
+		expect(await launch(["--open"], opener)).toMatchObject({ exitCode: 0, stdout: expect.stringContaining(`bopcut is already open at http://127.0.0.1:${editor.port}/`) });
 		for (let attempt = 0; attempt < 100 && !(await fs.stat(opened).catch(() => null)); attempt++) await Bun.sleep(50);
-		expect((await fs.readFile(opened, "utf8")).trim()).toBe(`http://127.0.0.1:${address.port}/`);
+		expect((await fs.readFile(opened, "utf8")).trim()).toBe(`http://127.0.0.1:${editor.port}/`);
 	} finally {
-		await new Promise<void>((resolve) => editor.close(() => resolve()));
+		await editor.stop(true);
 		await fs.rm(root, { recursive: true, force: true });
 	}
 }, 15_000);

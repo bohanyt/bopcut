@@ -32,7 +32,8 @@ function serverRuntime() {
 }
 const args = process.argv.slice(2);
 const portOption = args.find((argument) => argument.startsWith("--port="));
-const port = Number(portOption?.slice(7) ?? process.env.BOPENCUT_PORT ?? 3000);
+const askedPort = portOption?.slice(7) ?? process.env.BOPENCUT_PORT;
+let port = Number(askedPort ?? 3000);
 const update = !args.includes("--no-update") && process.env.BOPENCUT_AUTO_UPDATE !== "0";
 const open = args.includes("--open");
 // Builds the checked out commit, writes it as one archive to this folder and stops (.github/workflows/editor-builds.yml).
@@ -56,6 +57,22 @@ const duration = (ms) => ms >= 60_000 ? `${ms / 60_000} minutes` : `${ms / 1000}
 function gitReason(output) {
 	const lines = String(output ?? "").split(/[\r\n]+/).map((line) => line.trim()).filter(Boolean);
 	return lines.find((line) => /^(fatal|error):/.test(line)) ?? lines.at(-1);
+}
+
+/** bopcut's own settings in this checkout: `prebuilt` (readySource) and `language`, as `git config bopcut.prebuilt true` writes them. */
+let settings = {};
+function readSettings() {
+	try {
+		return Object.fromEntries(git(["config", "--get-regexp", "^bopcut\\."]).split("\n").map((line) => /^bopcut\.(\S+) ?(.*)$/.exec(line)?.slice(1) ?? []));
+	} catch {
+		return {}; // None set.
+	}
+}
+
+/** What a person reads here, in English or Indonesian: BOPCUT_LANG, the installer's choice, or the computer's language. Reasons from git and builds stay in English. */
+function words(en, id) {
+	const language = process.env.BOPCUT_LANG || settings.language || process.env.LANG || Intl.DateTimeFormat().resolvedOptions().locale;
+	return /^id\b|^id_/.test(language) ? id : en;
 }
 
 function git(args, cwd = repo, timeout = 30_000) {
@@ -157,11 +174,45 @@ async function run(command, args, { label, ...options }) {
 	if (await child(command, args, options).done !== 0) throw new Error(`${label} failed`);
 }
 
-const listening = () => new Promise((resolve) => {
+const listening = (number = port) => new Promise((resolve) => {
 	const socket = net.createServer();
 	socket.once("error", () => resolve(true));
-	socket.listen(port, host, () => socket.close(() => resolve(false)));
+	socket.listen(number, host, () => socket.close(() => resolve(false)));
 });
+
+/** Which program has a port: "bopcut", "other", or null for none. */
+async function whoHas(number) {
+	if (!await listening(number)) return null;
+	try {
+		const text = await (await fetch(`http://${host}:${number}/api/health`, { signal: AbortSignal.timeout(3000) })).text();
+		// An older bopcut only says OK.
+		return text === "OK" || JSON.parse(text).app === "bopcut" ? "bopcut" : "other";
+	} catch {
+		return "other";
+	}
+}
+
+/**
+ * The port for this start, unless one was asked for: 3000, or the one used last time. When another program has it, the
+ * next free one from 3000 on, kept for the next starts (keepPort): the browser keeps the editor's settings per address.
+ * Answers whether bopcut runs there already, and which port was busy.
+ */
+async function choosePort(state) {
+	const file = path.join(state, "port");
+	const last = Number(await fs.readFile(file, "utf8").catch(() => ""));
+	if (askedPort === undefined && last > 3000 && last <= 3010) port = last;
+	const who = await whoHas(port);
+	if (who !== "other") return { running: who === "bopcut" };
+	if (askedPort !== undefined) throw new Error(words(`Port ${port} is used by another program. Close it, or choose another port with --port=NUMBER`, `Port ${port} dipakai program lain. Tutup program itu, atau pilih port lain dengan --port=ANGKA`));
+	const busy = port;
+	for (let number = 3000; number <= 3010; number++) {
+		const found = number === busy ? "other" : await whoHas(number);
+		if (found === "other") continue;
+		port = number;
+		return { running: found === "bopcut", busy };
+	}
+	throw new Error(words("Ports 3000 to 3010 are all in use. Choose another one with --port=NUMBER", "Port 3000 sampai 3010 terpakai semua. Pilih port lain dengan --port=ANGKA"));
+}
 
 async function syncEnv(destination, source = path.join(repo, web)) {
 	for (const name of envFiles) {
@@ -201,7 +252,7 @@ async function runtimeEnv(server) {
 	// The server's Next loads the same env files and expands the value it is given for a key they set once more,
 	// so a `$` in such a folder ("cost $5") would name another folder. Escaped, it arrives as written.
 	for (const key of setInFiles) env[key] = env[key].replaceAll("$", "\\$");
-	return { ...env, HOSTNAME: host, PORT: String(port) };
+	return { ...env, HOSTNAME: host, PORT: String(port), BOPCUT_BUILD: /[\\/]builds[\\/]([0-9a-f]{40})[\\/]/.exec(server)?.[1] };
 }
 
 async function serverFile(build) {
@@ -216,12 +267,33 @@ function within(root, target) {
 	return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 }
 
-function isAlive(pid) {
+/** Only once the editor runs there: a bopcut that was slow to answer looks like another program for a moment. */
+async function keepPort(state, busy) {
+	await fs.writeFile(path.join(state, "port"), String(port)).catch((error) => console.warn(`Could not keep the port: ${error.message}`));
+	const url = `http://${host}:${port}/`;
+	console.log(words(`Another program uses port ${busy}, so bopcut opens at ${url} from now on. Agents set up with the old address need this one.`, `Port ${busy} dipakai program lain, jadi mulai sekarang bopcut terbuka di ${url}. Agen yang disetel dengan alamat lama butuh alamat ini.`));
+}
+
+/** Whether a launcher still runs under this number. After a restart of the computer another program can have it. */
+function isLauncher(pid) {
 	try {
 		process.kill(pid, 0);
-		return true;
 	} catch (error) {
-		return error.code !== "ESRCH";
+		if (error.code === "ESRCH") return false;
+	}
+	try {
+		const [command, flags] = processPlatform === "win32" ? ["tasklist", ["/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"]] : ["ps", ["-p", String(pid), "-o", "comm="]];
+		return /\b(bun|node)\b/i.test(execFileSync(command, flags, { encoding: "utf8", windowsHide: true, timeout: 10_000, stdio: ["ignore", "pipe", "ignore"] }));
+	} catch {
+		return true;
+	}
+}
+
+/** Another start holds the lock. `port`: where its editor opens, when it says so. */
+class AlreadyStarting extends Error {
+	constructor(otherPort) {
+		super("Another local editor is running or starting");
+		this.port = otherPort;
 	}
 }
 
@@ -238,7 +310,7 @@ async function lockStartup(state) {
 	const claim = await fs.mkdtemp(path.join(state, "starting-"));
 	const owner = `owner-${process.pid}-${path.basename(claim)}`;
 	try {
-		await fs.writeFile(path.join(claim, owner), "");
+		await fs.writeFile(path.join(claim, owner), String(port));
 		for (let attempt = 0; attempt < 3; attempt++) {
 			try {
 				await fs.rename(claim, lock);
@@ -255,7 +327,7 @@ async function lockStartup(state) {
 			});
 			for (const name of entries) {
 				const pid = /^owner-([1-9]\d*)-starting-[\w-]+$/.exec(name)?.[1];
-				if (!pid || isAlive(Number(pid))) throw new Error("Another local editor is running or starting");
+				if (!pid || isLauncher(Number(pid))) throw new AlreadyStarting(Number(await fs.readFile(path.join(lock, name), "utf8").catch(() => "")) || port);
 				// Each claim has a unique marker. A stale claim can never unlink a newer owner.
 				await fs.unlink(path.join(lock, name)).catch((error) => { if (error.code !== "ENOENT") throw error; });
 			}
@@ -266,6 +338,31 @@ async function lockStartup(state) {
 		await fs.unlink(path.join(claim, owner)).catch((error) => { if (error.code !== "ENOENT") throw error; });
 		await removeEmptyDirectory(claim);
 	}
+}
+
+/** The lock, or null when another window's editor is open: a second double-click while the first start still works waits here and ends with it. */
+async function lockOrWait(state) {
+	for (let told = false; ;) {
+		try {
+			return await lockStartup(state);
+		} catch (error) {
+			if (!(error instanceof AlreadyStarting) || interrupted) throw error;
+			if (await whoHas(error.port) === "bopcut") {
+				port = error.port;
+				// The window that started it opens the browser itself.
+				if (!told) await showRunning();
+				return null;
+			}
+			if (!told) console.log(words("bopcut is already starting in another window, and opens in the browser from there. This window closes by itself.", "bopcut sedang disiapkan di jendela lain, dan akan terbuka di browser dari sana. Jendela ini menutup sendiri."));
+			told = true;
+		}
+		await new Promise((resolve) => setTimeout(resolve, 1000));
+	}
+}
+
+async function showRunning() {
+	console.log(words(`bopcut is already open at http://${host}:${port}/. It looks for updates the next time it starts.`, `bopcut sudah terbuka di http://${host}:${port}/. Pembaruan dicek saat dijalankan lagi.`));
+	if (open) await openEditor();
 }
 
 async function pruneBuilds(state, current, previous) {
@@ -357,12 +454,7 @@ async function changesBuild() {
  * or with BOPCUT_PREBUILT=1. 0 turns them off again.
  */
 async function readySource() {
-	let asked = process.env.BOPCUT_PREBUILT;
-	if (!asked) {
-		try {
-			asked = git(["config", "--type=bool", "--get", "bopcut.prebuilt"]);
-		} catch { /* Not set. */ }
-	}
+	const asked = process.env.BOPCUT_PREBUILT || settings.prebuilt;
 	return (asked === "1" || asked === "true") && !packOption && !await changesBuild() ? buildsUrl() : null;
 }
 
@@ -379,6 +471,8 @@ async function published(name, pattern) {
 /** The checksum of a commit's build for this computer, or null when there is none (yet). */
 const readyChecksum = (commit) => published(`${archiveName(commit)}.sha256`, /^[0-9a-f]{64}\b/);
 
+const notReady = () => words("the new version is not ready to download yet", "versi barunya belum siap diunduh");
+
 /** The newest commit after `current`, up to `next`, that can be downloaded: the last one may have come minutes ago. */
 async function newestReady(current, next) {
 	if (await readyChecksum(next)) return next;
@@ -390,7 +484,7 @@ async function newestReady(current, next) {
 			return false; // A commit this checkout does not have.
 		}
 	};
-	if (!newest || newest === current || !before(current, newest) || !before(newest, next)) throw new Error("the new version is not ready to download yet");
+	if (!newest || newest === current || !before(current, newest) || !before(newest, next)) throw new Error(notReady());
 	return newest;
 }
 
@@ -419,7 +513,7 @@ async function download(url, file) {
 			got += chunk.length;
 			if (total && got / total >= told + 0.25) {
 				told = Math.floor((got / total) * 4) / 4;
-				console.log(`Downloading the editor: ${megabytes(got)} of ${megabytes(total)} MB`);
+				console.log(words(`Downloading the editor: ${megabytes(got)} of ${megabytes(total)} MB`, `Mengunduh editor: ${megabytes(got)} dari ${megabytes(total)} MB`));
 			}
 		}
 		return hash.digest("hex");
@@ -494,7 +588,7 @@ async function buildCommit(state, commit, { forUpdate = false } = {}) {
 		try {
 			const ready = await readyBuild(state, commit);
 			if (ready) return ready;
-			if (forUpdate) throw new Error("the new version is not ready to download yet");
+			if (forUpdate) throw new Error(notReady());
 		} catch (error) {
 			if (interrupted || forUpdate) throw error;
 			console.warn(`Could not download the editor: ${error.message}. Building it here, which takes longer.`);
@@ -601,7 +695,7 @@ async function openEditor() {
 		? [windows ? `"${browser}"` : browser, [url], windows]
 		: windows ? ["rundll32", ["url.dll,FileProtocolHandler", url], false]
 			: [processPlatform === "darwin" ? "open" : "xdg-open", [url], false];
-	const failed = () => console.warn(`Could not open the browser. Open ${url} yourself.`);
+	const failed = () => console.warn(words(`Could not open the browser. Open ${url} yourself.`, `Browser tidak terbuka sendiri. Buka ${url} sendiri, ya.`));
 	try {
 		const opener = spawn(command, commandArgs, { stdio: "ignore", windowsHide: true, shell, detached: !windows });
 		opener.unref();
@@ -628,14 +722,22 @@ async function main() {
 		await packBuild(state, commit, path.resolve(packOption.slice(7)));
 		return 0;
 	}
-	if (await listening()) {
-		console.log(`The editor port ${port} is in use. Updates are checked after the editor closes.`);
-		if (open) await openEditor();
-		return 0;
-	}
 	const state = path.join(await gitFolder(), "bopencut-local");
 	await fs.mkdir(state, { recursive: true });
-	const release = await lockStartup(state);
+	settings = readSettings();
+	const { running: already, busy } = await choosePort(state);
+	if (already) {
+		await showRunning();
+		return 0;
+	}
+	if (open) {
+		console.log(words(
+			"bopcut is starting. Keep this window open while you edit, and close it to stop bopcut.\nA click inside this window pauses bopcut. If its title starts with Select, press Enter.\n",
+			"bopcut sedang dijalankan. Biarkan jendela ini terbuka selama mengedit, dan tutup untuk menghentikan bopcut.\nKlik di dalam jendela ini menjeda bopcut. Kalau judulnya diawali Select, tekan Enter.\n",
+		));
+	}
+	const release = await lockOrWait(state);
+	if (!release) return 0;
 	let running;
 	try {
 		const current = git(["rev-parse", "HEAD"]);
@@ -666,12 +768,12 @@ async function main() {
 						running = undefined;
 						throw error;
 					}
-					console.log(`Updated bopencut to ${next.slice(0, 12)}.`);
+					console.log(words(`Updated bopcut to ${next.slice(0, 12)}.`, `bopcut diperbarui ke ${next.slice(0, 12)}.`));
 					await record(current, next, "updated");
 				}
 			} catch (error) {
 				if (interrupted) throw error;
-				console.warn(`Update skipped: ${error.message}. Keeping ${current.slice(0, 12)}.`);
+				console.warn(words(`Update skipped: ${error.message}. Keeping ${current.slice(0, 12)}.`, `Pembaruan dilewati: ${error.message}. Tetap memakai ${current.slice(0, 12)}.`));
 				try {
 					const previous = await serverFile(path.join(state, "builds", current));
 					if (previous) await runtimeEnv(previous);
@@ -686,7 +788,8 @@ async function main() {
 		} else {
 			await pruneBuilds(state, next, current);
 		}
-		console.log(`Open http://${host}:${port}/`);
+		if (busy) await keepPort(state, busy);
+		console.log(words(`Open http://${host}:${port}/`, `Buka http://${host}:${port}/`));
 		if (downloaded) compress(downloaded);
 		if (open) void openEditor();
 		return await running.done;
