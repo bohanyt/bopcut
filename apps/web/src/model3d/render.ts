@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { clone as cloneWithBones } from "three/examples/jsm/utils/SkeletonUtils.js";
 import type { ParamValues } from "@/params";
 import { model3dState, type Model3dState } from "./state";
+import { holdParts } from "./hold-solver";
 import { checkModelData } from "./check-file";
 import { parseModel, releaseDecoders } from "./formats";
 import { modelFormat } from "@/media/media-utils";
@@ -374,6 +375,7 @@ export function poseModel(model: PreparedModel, state: Model3dState, time = 0): 
 		if (offset.hidden) part.node.visible = false;
 		model.moved.add(name);
 	}
+	if (state.holds) holdParts(model, state.holds);
 	if (state.placement === "file") {
 		model.asFile.add(model.root);
 		node.quaternion.multiply(turn);

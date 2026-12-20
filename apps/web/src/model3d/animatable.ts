@@ -1,4 +1,5 @@
 // Which keyframed paths of a 3D clip the timeline shows: its 3D numbers and colors, and its parts.
+import { isHoldNumber, parseHoldKey } from "./hold";
 import { parsePartKey } from "./parts";
 
 /** The 3D settings a model clip can keyframe (as on the 3D tab). */
@@ -14,7 +15,9 @@ export const MODEL_KEYFRAME_KEYS: ReadonlySet<string> = new Set([
 	"text3d.depth", "text3d.sideColor", "text3d.shine", "text3d.metal",
 ]);
 
-/** A keyframed path of a model clip: a 3D setting or a part's channel (`part.<node>.<channel>`). */
+/** A keyframed path of a model clip: a 3D setting, a part's channel (`part.<node>.<channel>`) or a number of a hand that holds one (`hold.<hand>.<channel>`). */
 export function isModelAnimationPath(propertyPath: string): boolean {
-	return MODEL_KEYFRAME_KEYS.has(propertyPath) || parsePartKey(propertyPath) !== null;
+	if (MODEL_KEYFRAME_KEYS.has(propertyPath) || parsePartKey(propertyPath)) return true;
+	const hold = parseHoldKey(propertyPath);
+	return !!hold && isHoldNumber(hold.channel);
 }

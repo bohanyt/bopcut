@@ -13,9 +13,11 @@ import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
 import type { MediaAsset } from "@/media/types";
 import { loadModelTools } from "@/model3d/graphics";
+import { heldParts } from "@/model3d/hold";
 import { movedParts, PART_CHANNELS, partParamDefinition, partParamKey } from "@/model3d/parts";
 import type { ImageElement } from "@/timeline";
 import { ElementParamField } from "./element-params-tab";
+import { ModelHoldFields } from "./model-hold-fields";
 
 export function ModelPartsSection({ element, trackId, mediaAsset }: { element: ImageElement; trackId: string; mediaAsset: MediaAsset }) {
 	const { t } = useI18n();
@@ -37,7 +39,7 @@ export function ModelPartsSection({ element, trackId, mediaAsset }: { element: I
 		);
 		return () => { live = false; };
 	}, [mediaAsset.id, mediaAsset.file]);
-	const moved = movedParts(element);
+	const moved = new Set([...movedParts(element), ...heldParts(element.params).hands]);
 	const pose = usePoseStore();
 	const posing = pose.elementId === element.id;
 	// While posing, the part picked in the preview is the one shown here.
@@ -113,6 +115,7 @@ export function ModelPartsSection({ element, trackId, mediaAsset }: { element: I
 								/>
 							);
 						})}
+						<ModelHoldFields key={`${element.id}:${part}`} element={element} trackId={trackId} mediaAsset={mediaAsset} hand={part} />
 					</SectionFields>
 				)}
 			</SectionContent>

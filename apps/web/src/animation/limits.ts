@@ -50,9 +50,12 @@ const LIMITS = new Map<string, ValueLimits>([
 ]);
 /** The size of a part of a 3D model (`part.<name>.scale`). */
 const PART_SIZE: ValueLimits = { min: 0, max: 20 };
+/** How strongly a hand of a 3D model holds a part (`hold.<hand>.strength`). */
+const HOLD_STRENGTH: ValueLimits = { min: 0, max: 1 };
 
 /** The limits of a clip's own setting, by the path of its keyframes; nothing for one that can go anywhere. */
-export const limitsOf = (path: string): ValueLimits | undefined => LIMITS.get(path) ?? (path.startsWith("part.") && path.endsWith(".scale") ? PART_SIZE : undefined);
+export const limitsOf = (path: string): ValueLimits | undefined => LIMITS.get(path) ?? (path.startsWith("part.") && path.endsWith(".scale") ? PART_SIZE
+	: path.startsWith("hold.") && path.endsWith(".strength") ? HOLD_STRENGTH : undefined);
 
 /**
  * `value` within the limits, coming from `rest` (what the property is without the rule): a size stays on the side

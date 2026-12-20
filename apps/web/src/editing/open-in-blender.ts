@@ -12,6 +12,7 @@ import { getBrowserTranslator } from "@/i18n/browser";
 import type { MediaAsset } from "@/media/types";
 import { replaceMediaWithFile } from "@/media/replace-media-picker";
 import { loadModelTools } from "@/model3d/graphics";
+import { heldParts } from "@/model3d/hold";
 import { movedParts } from "@/model3d/parts";
 import { readScene, takeBlenderScene } from "./blender-scene";
 import { safeFileName } from "./clip-tool";
@@ -66,13 +67,13 @@ function readSave(data: unknown): BlenderSave | null {
 
 const partNamesOf = async (id: string, file: MediaAsset["file"]) => (await loadModelTools()).modelPartNames(id, file);
 
-/** The parts the model's clips move that the new model no longer has, by name. */
+/** The parts the model's clips move or hold that the new model no longer has, by name. */
 async function lostParts(editor: EditorCore, mediaId: string, partNames: typeof partNamesOf): Promise<string[]> {
 	const asset = editor.media.getAssets().find(({ id }) => id === mediaId);
 	const moved = new Set<string>();
 	for (const { tracks } of editor.scenes.getScenes()) {
 		for (const track of [tracks.main, ...tracks.overlay]) {
-			for (const element of track.elements) if (element.type === "image" && element.mediaId === mediaId) for (const name of movedParts(element)) moved.add(name);
+			for (const element of track.elements) if (element.type === "image" && element.mediaId === mediaId) for (const name of [...movedParts(element), ...heldParts(element.params).all]) moved.add(name);
 		}
 	}
 	if (!asset?.file || !moved.size) return [];

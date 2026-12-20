@@ -14,7 +14,7 @@ import { DEFAULTS, DEFAULT_TEXT_CONTENT } from "@/timeline/defaults";
 import { textFitParams } from "@/text/fit";
 import { textStyleParams } from "@/text/style";
 import { VOLUME_DB_MAX, VOLUME_DB_MIN } from "@/timeline/audio-constants";
-import { parsePartKey, partParamDefinition } from "@/model3d/parts";
+import { modelPartParam, parsePartKey, partParamDefinition } from "@/model3d/parts";
 import { place3dParamDefinition } from "@/space3d/place";
 import { boxParamDefinition } from "@/media/picture-box";
 import { NOT_FOR_TEXT, TEXT_3D, TEXT_3D_LABELS, TEXT_3D_LIGHT, TEXT_3D_OWN_PARAMS } from "@/text3d/params";
@@ -768,8 +768,10 @@ export function getElementParam({
 		const solid = TEXT_3D_BY_KEY.get(key);
 		if (solid) return solid;
 	}
-	// A part of a 3D model (shown by an image clip), or a letter or word of text in 3D: `part.<node>.<channel>`.
-	const part = element.type === "image" || (element.type === "text" && !element.caption) ? parsePartKey(key) : null;
+	// A part of a 3D model (shown by an image clip) or a hand that holds one: `part.<node>.<channel>`, `hold.<hand>.<channel>`.
+	if (element.type === "image") return modelPartParam(key);
+	// A letter or word of text in 3D.
+	const part = element.type === "text" && !element.caption ? parsePartKey(key) : null;
 	return part ? partParamDefinition(part.name, part.channel) : null;
 }
 
