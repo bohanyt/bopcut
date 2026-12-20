@@ -1,7 +1,7 @@
 // Separate voice, Cut out subject, Upscale, Make 3D model, Add a skeleton and Reduce noise from the editor: a
 // clip's source range (or a picture or 3D model), run through the optional command the server has (BOPENCUT_SEPARATE,
 // BOPENCUT_CUTOUT, BOPENCUT_UPSCALE, BOPENCUT_IMAGE_TO_3D, BOPENCUT_AUTO_RIG) into separated/clip-<hash>.voice.wav and .background.wav,
-// cutouts/clip-<hash>.webm, upscaled/clip-<hash>-x<scale>.mp4 (.png) or models/clip-<hash>.glb, or through FFmpeg (or the voice noise reduction command,
+// cutouts/clip-<hash>.webm (.png), upscaled/clip-<hash>-x<scale>.mp4 (.png) or models/clip-<hash>.glb, or through FFmpeg (or the voice noise reduction command,
 // BOPENCUT_DENOISE_AI, for the strength "ai") into denoised/clip-<hash>-<strength>.wav, under AGENT_FILES_ROOT. The editor then imports the files and lays them beside the clip. A run takes a background job slot, like the server's other FFmpeg work,
 // and stops when the editor cancels the request.
 import { createHash } from "node:crypto";
@@ -54,7 +54,7 @@ export function clipOutputName(projectId: string, mediaId: string, start: number
 
 /**
  * `{projectId, mediaId, start, end}` (source seconds) to the CLI's answer for the tool, or `{error}`. Reduce
- * noise also takes a `strength`; Upscale takes a `scale` (2 or 4), and no range for a picture; Make 3D model
+ * noise also takes a `strength`; Upscale takes a `scale` (2 or 4); Cut out subject and Upscale take no range for a picture; Make 3D model
  * takes a picture and Add a skeleton a 3D model, never a range.
  */
 export async function handleToolPost(req: Request, tool: EditorTool, { filesRoot, setting = tool === "denoise" ? process.env[DENOISE_AI_ENV] : envOf(tool), runner, ffmpeg, ffprobe }: {
@@ -66,8 +66,8 @@ export async function handleToolPost(req: Request, tool: EditorTool, { filesRoot
 	const read = await readJsonLimited(req, 64 * 1024);
 	const body: unknown = read === TOO_LARGE ? null : read;
 	const { projectId, mediaId, start, end, strength, scale } = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
-	// A picture has no range to upscale or to make a model of, and a 3D model none to give a skeleton.
-	const picture = (tool === "upscale" || tool === "model3d" || tool === "rig") && start === undefined && end === undefined;
+	// A picture has no range to cut out, to upscale or to make a model of, and a 3D model none to give a skeleton.
+	const picture = (tool === "cutout" || tool === "upscale" || tool === "model3d" || tool === "rig") && start === undefined && end === undefined;
 	if (tool === "model3d" && !picture) return Response.json({ error: "Pass projectId and mediaId of a picture, with no range." }, { status: 400 });
 	if (tool === "rig" && !picture) return Response.json({ error: "Pass projectId and mediaId of a 3D model, with no range." }, { status: 400 });
 	if (typeof projectId !== "string" || !ID.test(projectId) || typeof mediaId !== "string" || !ID.test(mediaId) || (!picture &&

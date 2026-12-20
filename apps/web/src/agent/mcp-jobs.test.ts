@@ -5,7 +5,7 @@ import path from "node:path";
 import type { RunningBrowser } from "./hidden-browser";
 import { handleMcp, type McpOptions } from "./mcp";
 import { waitingForRender } from "./render-timeout";
-import { fakeVideo, writeFakeVideoTools } from "./__tests__/fake-video-tools";
+import { fakePicture, fakeVideo, writeFakeVideoTools } from "./__tests__/fake-video-tools";
 
 let workspace: string;
 let server: ReturnType<typeof Bun.serve>;
@@ -362,6 +362,9 @@ test("cut_out_subject cuts the subject out of a range of a video as a job", asyn
 		expect(made.structuredContent).toMatchObject({ kind: "cutout", projectId: null, status: "done", path: path.join(filesRoot, "cutouts", "host.webm"),
 			message: "Saved the cutout of 0.5-1.5 s of talk.mp4 (second 0 is 0.5 s of the source). Its asset goes into a submit_draft add op as it is, on a track above the clip it was cut from.",
 			result: { duration: 1, asset: { path: "cutouts/host.webm", type: "video" } } });
+		await fs.writeFile(path.join(filesRoot, "photo.png"), fakePicture({ width: 800, height: 600 }));
+		expect((await call("cut_out_subject", { name: "host", path: "photo.png" }, options)).structuredContent).toMatchObject({ status: "done", path: path.join(filesRoot, "cutouts", "host.png"),
+			message: "Saved the cutout of photo.png, a picture of 800x600 with a transparent background. Its asset goes into a submit_draft add op as it is, on a track above the clip it was cut from." });
 		expect(await call("cut_out_subject", { name: "host", path: "talk.mp4" }, options))
 			.toMatchObject({ isError: true, structuredContent: { status: "failed", message: expect.stringContaining("cutouts/host.webm already exists") } });
 		expect(await call("cut_out_subject", { name: "host", path: "talk.mp4" }, { ...options, cutout: undefined }))
