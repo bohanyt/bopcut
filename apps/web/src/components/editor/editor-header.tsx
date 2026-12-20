@@ -22,7 +22,7 @@ import { ExportButton } from "./export-button";
 import { MixSwitcher } from "./mix-switcher";
 import { SaveStatus } from "./save-status";
 import { AiIndicator } from "@/agent/components/ai-indicator";
-import { DEFAULT_LOGO_URL } from "@/site/brand";
+import { SMALL_LOGO_URL } from "@/site/brand";
 import { toast } from "sonner";
 import { useEditor } from "@/editor/use-editor";
 import { CommandIcon, FileExportIcon, Logout05Icon, WorkHistoryIcon } from "@hugeicons/core-free-icons";
@@ -218,11 +218,11 @@ export function ProjectDropdown() {
 					<DropdownMenuTrigger asChild>
 						<Button ref={menuTriggerRef} variant="ghost" size="icon" className="p-1 rounded-sm size-8 shrink-0" aria-label={t("projects.menu")}>
 							<Image
-								src={DEFAULT_LOGO_URL}
+								src={SMALL_LOGO_URL}
 								alt=""
 								width={32}
 								height={32}
-								className="size-5 rounded-[3px]"
+								className="size-5"
 							/>
 						</Button>
 					</DropdownMenuTrigger>

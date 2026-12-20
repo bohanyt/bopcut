@@ -3077,7 +3077,10 @@ export const id = {
 	"brand.intro": "Unduh logo bopcut.",
 	"brand.downloadAll": "Unduh semua",
 	"brand.symbol": "Simbol",
-	"brand.symbolDescription": "Logo bopcut. Bentuknya kotak dengan latarnya sendiri, jadi cocok di halaman gelap maupun terang. Bulatkan sudutnya kalau ditaruh di samping ikon lain.",
+	"brand.symbolSmall": "Simbol kecil",
+	"brand.symbolDescription": "Tangan yang menggunting: dua jari jadi gunting, lengannya hoodie. Latarnya sudah ada, jadi cocok di halaman gelap maupun terang. Untuk ukuran sampai sekitar 48 piksel, pakai yang kecil: garisnya lebih sedikit.",
+	"brand.lockup": "Simbol dan nama",
+	"brand.lockupDescription": "Satu untuk halaman terang, satu untuk halaman gelap.",
 
 
 	"media.fileSize": "Ukuran file {size}.",

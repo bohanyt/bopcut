@@ -1,6 +1,6 @@
 [Read in English](README.en.md)
 
-# bopcut
+<h1><picture><source media="(prefers-color-scheme: dark)" srcset="apps/web/public/logos/bopcut/lockup-dark.svg"><img src="apps/web/public/logos/bopcut/lockup.svg" alt="bopcut" height="72"></picture></h1>
 
 **Editor video gratis yang jalan di komputermu sendiri, dan AI bisa ikut mengedit di timeline yang sama.**
 

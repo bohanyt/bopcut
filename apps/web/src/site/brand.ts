@@ -14,7 +14,9 @@ export const SITE_INFO = {
 	favicon: "/favicon.ico",
 };
 
-export const DEFAULT_LOGO_URL = "/logos/bopcut/logo.jpg";
+export const DEFAULT_LOGO_URL = "/logos/bopcut/logo.svg";
+/** The same mark with fewer lines, for places where it is about 48 pixels or smaller. */
+export const SMALL_LOGO_URL = "/logos/bopcut/logo-small.svg";
 
 /** bopcut's public pages (what it is, privacy, terms), on the owner's site. */
 export const PUBLIC_SITE = {
