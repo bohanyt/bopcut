@@ -141,7 +141,6 @@ export function TimelineToolbar({
 function ToolbarLeftSection() {
 	const { t, style } = useI18n();
 	const { selectedElements } = useElementSelection();
-	const graphEditor = useGraphEditorController();
 	const isCurrentlyBookmarked = useEditor((e) =>
 		e.scenes.isBookmarked({ time: e.playback.getCurrentTime() }),
 	);
@@ -273,40 +272,48 @@ function ToolbarLeftSection() {
 
 				<NotesButton />
 
-				<GraphEditorPopover
-					open={graphEditor.open}
-					onOpenChange={graphEditor.onOpenChange}
-					value={
-						graphEditor.state.status === "ready"
-							? graphEditor.state.cubicBezier
-							: null
-					}
-					message={graphEditor.message}
-					componentOptions={graphEditor.state.componentOptions}
-					activeComponentKey={graphEditor.state.activeComponentKey}
-					onActiveComponentKeyChange={graphEditor.onActiveComponentKeyChange}
-					onPreviewValue={graphEditor.onPreviewValue}
-					onCommitValue={graphEditor.onCommitValue}
-					onCancelPreview={graphEditor.onCancelPreview}
-					canBounce={graphEditor.canBounce}
-					onBounce={graphEditor.onBounce}
-					overview={graphEditor.open && <WholeMovement state={graphEditor.state} />}
-				>
-					<ToolbarButton
-						icon={<HugeiconsIcon icon={Chart03Icon} />}
-						tooltip={graphEditor.tooltip}
-						disabled={!graphEditor.canOpen}
-						buttonWrapper={(button) =>
-							graphEditor.canOpen ? (
-								<PopoverTrigger asChild>{button}</PopoverTrigger>
-							) : (
-								button
-							)
-						}
-					/>
-				</GraphEditorPopover>
+				<GraphEditorButton />
 			</TooltipProvider>
 		</div>
+	);
+}
+
+/** On its own: while a keyframe is selected, it follows every move of a drag. */
+function GraphEditorButton() {
+	const graphEditor = useGraphEditorController();
+	return (
+		<GraphEditorPopover
+			open={graphEditor.open}
+			onOpenChange={graphEditor.onOpenChange}
+			value={
+				graphEditor.state.status === "ready"
+					? graphEditor.state.cubicBezier
+					: null
+			}
+			message={graphEditor.message}
+			componentOptions={graphEditor.state.componentOptions}
+			activeComponentKey={graphEditor.state.activeComponentKey}
+			onActiveComponentKeyChange={graphEditor.onActiveComponentKeyChange}
+			onPreviewValue={graphEditor.onPreviewValue}
+			onCommitValue={graphEditor.onCommitValue}
+			onCancelPreview={graphEditor.onCancelPreview}
+			canBounce={graphEditor.canBounce}
+			onBounce={graphEditor.onBounce}
+			overview={graphEditor.open && <WholeMovement state={graphEditor.state} />}
+		>
+			<ToolbarButton
+				icon={<HugeiconsIcon icon={Chart03Icon} />}
+				tooltip={graphEditor.tooltip}
+				disabled={!graphEditor.canOpen}
+				buttonWrapper={(button) =>
+					graphEditor.canOpen ? (
+						<PopoverTrigger asChild>{button}</PopoverTrigger>
+					) : (
+						button
+					)
+				}
+			/>
+		</GraphEditorPopover>
 	);
 }
 

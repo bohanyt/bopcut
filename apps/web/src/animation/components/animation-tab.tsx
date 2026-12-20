@@ -263,6 +263,10 @@ function PresetDuration({
 	);
 }
 
+/** What the tab shows of a clip: the presets' params, its length, and the movement while it shows (a pulse is a share of the size). */
+const SHOWN_PARAMS = [...Object.values(PRESET_PARAM), "typewriter", "typewriterCaret", "transform.scaleX", "transform.scaleY"];
+const shows = (element: TimelineElement) => [element.duration, element.animations, ...SHOWN_PARAMS.map((key) => element.params?.[key])];
+
 export function AnimationTab({
 	element,
 	trackId,
@@ -272,7 +276,7 @@ export function AnimationTab({
 }) {
 	const { t } = useI18n();
 	const editor = useEditor();
-	const { renderElement } = useElementPreview({ trackId, elementId: element.id, fallback: element });
+	const { renderElement } = useElementPreview({ trackId, elementId: element.id, fallback: element, shows });
 	const presets = readAnimationPresets(renderElement);
 	// A typing cursor for text typed by the typewriter preset (either side) or its param (keyframed or below 1).
 	const typed = renderElement.params?.typewriter;
