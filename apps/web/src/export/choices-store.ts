@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
 import { DEFAULT_EXPORT_OPTIONS } from "./defaults";
-import { EXPORT_FORMAT_VALUES, EXPORT_QUALITY_VALUES, LARGER_EXPORT_SIZES, type ExportFormat, type ExportQuality } from "./index";
+import { EXPORT_FORMAT_VALUES, EXPORT_QUALITY_VALUES, LARGER_EXPORT_SIZES, type ExportFormat, type ExportPace, type ExportQuality } from "./index";
 import { DEFAULT_GIF_OPTIONS, GIF_FRAME_RATES, readGifOptions, type GifOptions } from "./gif";
 
 /** Loudness targets (LUFS) the export popover offers. */
@@ -18,6 +18,8 @@ export interface ExportChoices {
 	loudness?: number;
 	/** The GIF's width, frame rate, loop and colours, for format `gif`. */
 	gif: GifOptions;
+	/** Keep my computer usable: `gentle` pauses after each frame. The person's own export is `fast` unless they choose it. */
+	pace: ExportPace;
 }
 
 interface ExportChoicesState extends ExportChoices {
@@ -29,6 +31,7 @@ const DEFAULT_CHOICES: ExportChoices = {
 	quality: DEFAULT_EXPORT_OPTIONS.quality,
 	includeAudio: DEFAULT_EXPORT_OPTIONS.includeAudio,
 	gif: DEFAULT_GIF_OPTIONS,
+	pace: "fast",
 };
 
 const isOneOf = <T>(values: readonly T[], value: unknown): value is T => values.includes(value as T);
@@ -44,6 +47,7 @@ export function readExportChoices(saved: unknown): ExportChoices {
 		...(isOneOf(LARGER_EXPORT_SIZES, value.size) ? { size: value.size } : {}),
 		...(isOneOf(EXPORT_LOUDNESS_TARGETS, value.loudness) ? { loudness: value.loudness } : {}),
 		gif: readGifChoice(value.gif),
+		pace: value.pace === "gentle" ? "gentle" : "fast",
 	};
 }
 
@@ -69,8 +73,8 @@ export const createExportChoicesStore = (
 			name: "export-choices",
 			version: 1,
 			storage: createJSONStorage(getStorage),
-			partialize: ({ format, quality, includeAudio, size, loudness, gif }): ExportChoices =>
-				({ format, quality, includeAudio, size, loudness, gif }),
+			partialize: ({ format, quality, includeAudio, size, loudness, gif, pace }): ExportChoices =>
+				({ format, quality, includeAudio, size, loudness, gif, pace }),
 			merge: (persisted, current) => ({ ...current, size: undefined, loudness: undefined, ...readExportChoices(persisted) }),
 		},
 	),

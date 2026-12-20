@@ -14,6 +14,10 @@ export const EXPORT_QUALITY_VALUES = [
 
 export const EXPORT_FORMAT_VALUES = ["mp4", "webm", "gif"] as const;
 
+/** How hard an export works: `gentle` keeps the computer usable, `fast` takes all it can (see ExportOptions.pace). */
+export const EXPORT_PACE_VALUES = ["gentle", "fast"] as const;
+export type ExportPace = (typeof EXPORT_PACE_VALUES)[number];
+
 export type ExportFormat = (typeof EXPORT_FORMAT_VALUES)[number];
 /** The formats the browser encodes itself; a GIF is made from an MP4 or WebM (see gif.ts). */
 export type VideoExportFormat = Exclude<ExportFormat, "gif">;
@@ -46,6 +50,18 @@ export interface ExportOptions {
 	 * `loudness` are not used.
 	 */
 	gif?: GifOptions;
+	/**
+	 * `gentle`: a pause after each frame, as long as the frame took, so the preview and other programs stay
+	 * smooth and the export takes up to twice as long. `fast`: no pause. Unset: the caller's rule (an agent's
+	 * export in the hidden browser pauses only while the person uses the preview).
+	 */
+	pace?: ExportPace;
+}
+
+/** Whether an export pauses after a frame (SceneExporter's makeRoom): its pace first, else the caller's rule. */
+export function exportMakeRoom(pace: ExportPace | undefined, rule: (() => boolean) | undefined): (() => boolean) | undefined {
+	if (pace === "gentle") return () => true;
+	return pace === "fast" ? undefined : rule;
 }
 
 /** The smallest and largest `size` an export accepts. */

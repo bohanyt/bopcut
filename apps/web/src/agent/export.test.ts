@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, mock, spyOn, test, type Mock }
 import { ALL_FORMATS, AudioBufferSource, BlobSource, CanvasSource, EncodedPacket, EncodedPacketSink, EncodedVideoPacketSource, Input, Output } from "mediabunny";
 import type { CompoundElement, LibraryAudioElement, TScene, UploadAudioElement, VideoElement } from "@/timeline";
 import type { TProject } from "@/project/types";
-import type { ExportResult, VideoExportFormat } from "@/export";
+import { exportMakeRoom, type ExportResult, type VideoExportFormat } from "@/export";
 import type { MediaAsset } from "@/media/types";
 import { type MediaTime, TICKS_PER_SECOND } from "@/wasm";
 import { waitWithAbort } from "@/utils/abort";
@@ -559,6 +559,18 @@ describe("export requests", () => {
 		expect(parseExportRequest({ rev: "e5", name: "../.." })).toContain("name");
 		expect(parseExportRequest({ rev: "bad rev" })).toBeNull();
 		expect(parseExportRequest(null)).toBeNull();
+	});
+
+	test("a pace: gentle pauses after every frame, fast never, unset keeps the caller's rule (#1974)", () => {
+		expect(parseExportRequest({ rev: "p1", pace: "gentle" })).toMatchObject({ pace: "gentle" });
+		expect(parseExportRequest({ rev: "p2", pace: "fast", format: "gif" })).toMatchObject({ pace: "fast" });
+		expect(parseExportRequest({ rev: "p3" })).not.toHaveProperty("pace");
+		expect(parseExportRequest({ rev: "p4", pace: "slow" })).toBe("pace must be gentle or fast");
+		const rule = () => false;
+		expect(exportMakeRoom("gentle", rule)?.()).toBe(true);
+		expect(exportMakeRoom("gentle", undefined)?.()).toBe(true);
+		expect(exportMakeRoom("fast", rule)).toBeUndefined();
+		expect(exportMakeRoom(undefined, rule)).toBe(rule);
 	});
 
 	test("a loudness target in LUFS, within range and only with audio", () => {

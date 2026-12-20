@@ -155,6 +155,8 @@ export const id = {
 	"export.graphicsUnavailable": "Preview dan ekspor tidak tersedia. Coba mulai ulang grafis.",
 	"export.high": "Tinggi - Disarankan",
 	"export.includeAudio": "Sertakan audio saat ekspor",
+	"export.gentle": "Komputer tetap bisa dipakai",
+	"export.gentleHint": "Lebih lambat, sampai dua kali lipat: preview dan program lain tetap lancar selama ekspor.",
 	"export.keepsRunning": "Menutup panel ini tidak menghentikan ekspor; videonya terunduh saat selesai. Batal menghentikannya.",
 	"export.stage.preparing": "Menyiapkan media…",
 	"export.stage.checkingVideos": "Memeriksa video ({checked} dari {total})…",

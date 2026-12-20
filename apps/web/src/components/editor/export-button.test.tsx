@@ -395,13 +395,20 @@ describe("the person's export choices", () => {
 		const computedStyle = Object.getOwnPropertyDescriptor(globalThis, "getComputedStyle");
 		Object.defineProperty(globalThis, "getComputedStyle", { configurable: true, writable: true, value: dom.getComputedStyle.bind(dom) });
 		try {
-			useExportChoicesStore.getState().choose({ format: "webm", quality: "low", includeAudio: true, size: 2160, loudness: -14 });
+			useExportChoicesStore.getState().choose({ format: "webm", quality: "low", includeAudio: true, size: 2160, loudness: -14, pace: "gentle" });
 			await render();
 			await act(async () => { trigger().click(); });
 			expect(dom.document.querySelector("[data-export-summary]")?.textContent).toBe("3840×2160 · 30 fps · WebM · Low · audio");
 			const exportButton = [...dom.document.querySelectorAll("button")].find((button) => button.textContent === "Export" && button !== trigger());
 			await act(async () => { (exportButton as unknown as HTMLButtonElement).click(); });
-			expect(exported).toEqual([expect.objectContaining({ format: "webm", quality: "low", includeAudio: true, size: 2160, loudness: -14 })]);
+			expect(exported).toEqual([expect.objectContaining({ format: "webm", quality: "low", includeAudio: true, size: 2160, loudness: -14, pace: "gentle" })]);
+			// Keep my computer usable, ticked off: the person's export takes all it can, with no pace sent.
+			const gentle = dom.document.getElementById("export-gentle") as unknown as HTMLButtonElement;
+			expect(gentle.getAttribute("aria-checked")).toBe("true");
+			await act(async () => { gentle.click(); });
+			expect(useExportChoicesStore.getState().pace).toBe("fast");
+			await act(async () => { (exportButton as unknown as HTMLButtonElement).click(); });
+			expect(exported[1]).not.toHaveProperty("pace");
 			// Picking another one keeps it.
 			const radio = (value: string) => dom.document.querySelector(`button[role="radio"][value="${value}"]`) as unknown as HTMLButtonElement;
 			await act(async () => { radio("mp4").click(); });
@@ -410,7 +417,7 @@ describe("the person's export choices", () => {
 		} finally {
 			// Back to the defaults while the panel still renders without a portal.
 			await act(async () => {
-				useExportChoicesStore.getState().choose({ format: "mp4", quality: "very_high", includeAudio: true, size: undefined, loudness: undefined });
+				useExportChoicesStore.getState().choose({ format: "mp4", quality: "very_high", includeAudio: true, size: undefined, loudness: undefined, pace: "fast" });
 			});
 			portal.mockRestore();
 			if (computedStyle) Object.defineProperty(globalThis, "getComputedStyle", computedStyle);
