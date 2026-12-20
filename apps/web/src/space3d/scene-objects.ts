@@ -190,12 +190,14 @@ const side = (from: Point, to: Point, point: Point): number => (to.x - from.x) *
 const inside = (outline: readonly Point[], point: Point): boolean =>
 	outline.length > 2 && outline.every((from, i) => side(from, outline[(i + 1) % outline.length], point) >= 0);
 
-/** Where a line of the picture that starts at `from` has left an outline for good: `from` itself when it is never in it, `to` when it ends there. */
-export function leaves(outline: readonly Point[], from: Point, to: Point): Point {
+/** The parts of a line of the picture that are out of an outline: before it goes in, and after it comes out. */
+export function outsideOf(outline: readonly Point[], from: Point, to: Point): [Point, Point][] {
 	const STEPS = 32;
 	const at = (i: number): Point => ({ x: from.x + ((to.x - from.x) * i) / STEPS, y: from.y + ((to.y - from.y) * i) / STEPS });
-	for (let i = STEPS; i >= 0; i--) if (inside(outline, at(i))) return at(Math.min(i + 1, STEPS));
-	return from;
+	const within = Array.from({ length: STEPS + 1 }, (_, i) => i).filter((i) => inside(outline, at(i)));
+	if (!within.length) return [[from, to]];
+	const [first, last] = [within[0], within[within.length - 1]];
+	return [...(first > 0 ? [[from, at(first)] as [Point, Point]] : []), ...(last < STEPS ? [[at(last), to] as [Point, Point]] : [])];
 }
 
 /**

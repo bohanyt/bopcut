@@ -17,7 +17,7 @@ import { arrowOf, asideDrag, AXES, endOn, floorDrag, moveDrag, ringOf, scaleDrag
 import { footOf } from "./floor";
 import { aimedAt, cameraShape, framed, nearestTurn, orbited, panned, viewValues, zoomed, zoomedAt } from "./free-view";
 import { snapPlace } from "./snap";
-import { cameraOf, leaves, lightOf, objectsAt, outlineOf, sceneCameraAt, sceneObjects } from "./scene-objects";
+import { cameraOf, lightOf, objectsAt, outlineOf, outsideOf, sceneCameraAt, sceneObjects } from "./scene-objects";
 import { axesOf, eyeOf, lengthOf, minus, project, rayAt, type Sight, turned, type Vec } from "./sight";
 import { GROUND_3D_ID, LIGHT_3D_ID } from "./lights";
 
@@ -220,11 +220,15 @@ describe("dragging", () => {
 	test("an arrow can be taken where it is out of the model it starts in", () => {
 		const body = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 200 }, { x: 0, y: 200 }];
 		const feet = { x: 50, y: 190 };
-		const up = leaves(body, feet, { x: 50, y: -40 });
-		expect([up.x, up.y <= 0, up.y > -10]).toEqual([50, true, true]);
-		expect(leaves(body, feet, { x: 50, y: 60 })).toEqual({ x: 50, y: 60 });
-		expect(leaves(body, { x: 200, y: 0 }, { x: 300, y: 0 })).toEqual({ x: 200, y: 0 });
-		expect(leaves([], feet, { x: 50, y: 60 })).toEqual(feet);
+		const over = { x: 50, y: -40 };
+		const [[out, end], ...more] = outsideOf(body, feet, over);
+		expect([end, more]).toEqual([over, []]);
+		expect(Math.abs(out.y)).toBeLessThan(10);
+		// One that starts under it can be taken there too.
+		const parts = outsideOf(body, { x: 50, y: 300 }, over);
+		expect(parts.map(([start, stop]) => [Math.round(start.y / 20), Math.round(stop.y / 20)])).toEqual([[15, 10], [0, -2]]);
+		expect(outsideOf(body, feet, { x: 50, y: 60 })).toEqual([]);
+		expect(outsideOf([], feet, over)).toEqual([[feet, over]]);
 	});
 
 	test("a direction that points at the camera does not move anything", () => {

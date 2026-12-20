@@ -70,7 +70,7 @@ const FLAT = 0.1;
 
 /**
  * Moves what stands on a floor along it: its foot goes with the pointer, near and far too. On a floor seen
- * from its side it only goes to the left and right. One drag takes it at most four times as far away.
+ * from its side it only goes to the left and right. One drag takes it at most four times as far from the camera.
  */
 export function floorDrag(sight: Sight, foot: Vec, start: Point): (to: Point) => Vec {
 	const seen = project(sight, foot);

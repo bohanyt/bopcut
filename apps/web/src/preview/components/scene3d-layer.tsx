@@ -17,7 +17,7 @@ import { CAMERA_3D_ID, type SceneCamera } from "@/space3d/camera";
 import { type Axis, ringOf, turnsOf } from "@/space3d/drags";
 import { cameraShape, zoomedAt } from "@/space3d/free-view";
 import { GROUND_3D_ID, LIGHT_3D_ID } from "@/space3d/lights";
-import { cameraOf, leaves, lightOf, outlineOf, type SceneObject } from "@/space3d/scene-objects";
+import { cameraOf, lightOf, outlineOf, outsideOf, type SceneObject } from "@/space3d/scene-objects";
 import { along, eyeOf, lengthOf, minus, type Point, targetOf, type Vec } from "@/space3d/sight";
 import { CONTROLLER_ID, isController } from "@/attach/controller";
 import { useClipPick } from "@/attach/pick";
@@ -71,7 +71,6 @@ function Arrows({ view, at, axes, sizes, gap, drag, body = [] }: { view: View; a
 	const active = drag?.grab?.kind === "arrow" ? drag.grab.axis : null;
 	return arrowsAt(view, at, axes, sizes, gap).map(({ axis, from, to, way, aside }) => {
 		const tip = (side: number) => `${to.x + (way.x * 0.62 - way.y * 0.78 * side) * badge},${to.y + (way.y * 0.62 + way.x * 0.78 * side) * badge}`;
-		const free = leaves(body, from, to);
 		return (
 			<g key={axis} opacity={active && active !== axis ? 0.25 : 1} data-axis={axis}>
 				<Line ends={[from, to]} color={COLORS[axis]} width={2.5} dashed={aside} />
@@ -81,7 +80,7 @@ function Arrows({ view, at, axes, sizes, gap, drag, body = [] }: { view: View; a
 				/>
 				<Letter at={to} axis={axis} radius={badge} />
 				<g data-grab={`arrow:${axis}`} className="pointer-events-auto" style={{ cursor: getResizeCursor({ angleDeg: (Math.atan2(way.y, way.x) * 180) / Math.PI }) }}>
-					<line x1={free.x} y1={free.y} x2={to.x} y2={to.y} stroke="transparent" strokeWidth={hit} />
+					{outsideOf(body, from, to).map(([start, end], i) => <line key={i} x1={start.x} y1={start.y} x2={end.x} y2={end.y} stroke="transparent" strokeWidth={hit} />)}
 					<circle cx={to.x + way.x * 3} cy={to.y + way.y * 3} r={hit} fill="transparent" />
 				</g>
 			</g>
