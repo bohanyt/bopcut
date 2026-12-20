@@ -3,7 +3,7 @@
 import { useI18n } from "@/i18n/provider";
 import { getExportErrorMessage } from "@/i18n/export-messages";
 import { exportRetryHelps, restartGraphicsFor } from "@/export/retry";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { TransitionTopIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
@@ -63,6 +63,8 @@ import type { MediaAsset } from "@/media/types";
 import type { TScene } from "@/timeline";
 import type { EditorCore } from "@/core";
 import { formatTime } from "@/retrieval/time";
+import { pictureSpan } from "@/export/still-picture";
+import { ExportPicture } from "./export-picture";
 import { FindingList, useVideoCheck, VideoCheckSection, videoCheckSummary } from "./export-video-check";
 
 const LOUDNESS_NAMES: Record<(typeof EXPORT_LOUDNESS_TARGETS)[number], StaticMessageKey> = {
@@ -445,18 +447,27 @@ function ExportPopover({
 	useEffect(() => () => setFinished(null), [projectId]);
 	const currentScenes = useEditor((e) => (finished ? e.scenes.getScenes() : null));
 	const failed = !!exportResult && !exportResult.success;
-	// Export again: the settings come back with focus on Export, where it was before the export.
+	// What the person chose to save a scene of pictures and text as, when not what it opens on.
+	const [savedAs, setSavedAs] = useState<{ sceneId: string; picture: boolean } | null>(null);
+	// Export again, or a video instead of a picture: the settings come with focus on Export.
 	const exportButton = useRef<HTMLButtonElement>(null);
 	const focusExport = useRef(false);
 	useEffect(() => {
 		if (finished || !focusExport.current) return;
 		focusExport.current = false;
 		exportButton.current?.focus();
-	}, [finished]);
+	}, [finished, savedAs]);
+	// A scene of pictures and text can be saved as a picture: it opens on that when nothing in it moves.
+	const pictureScene = useEditor((e) => (open && !isExporting ? e.scenes.getScenes().find(({ id }) => id === exportSceneId(e)) : undefined));
+	const assets = useEditor((e) => e.media.getAssets());
+	const picture = useMemo(() => (pictureScene ? pictureSpan(pictureScene.tracks, assets) : null), [pictureScene, assets]);
+	const asPicture = picture && (savedAs && savedAs.sceneId === pictureScene?.id ? savedAs.picture : !picture.moves) ? picture : null;
 	const allChecks = useExportChecks(open && !isExporting && !failed && !finished);
 	// A video without sound (a GIF, or audio turned off) has no word to cut off.
 	const heard = format !== "gif" && shouldIncludeAudio;
 	const checks = allChecks && (heard ? allChecks : allChecks.filter(({ kind }) => kind !== "cut-word"));
+	// What can be wrong with a picture: not its gaps and words, nor what an app's buttons would cover in a video.
+	const pictureChecks = allChecks?.filter(({ kind }) => kind !== "gap" && kind !== "cut-word" && kind !== "text-under-buttons");
 	// Where the running export's pace starts, and the time it still needs from there.
 	const paceStart = useRef<ExportPaceStart | null>(null);
 	const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
@@ -659,6 +670,16 @@ function ExportPopover({
 						/>
 					)}
 				/>
+			) : asPicture && pictureScene && canvas && activeProject ? (
+				<ExportPicture
+					canvas={canvas}
+					span={asPicture}
+					fileName={exportFileName({ project: activeProject.metadata.name, mix: pictureScene.isMain ? undefined : pictureScene.name, canvas, extension: ".png" })}
+					onAsVideo={() => { focusExport.current = true; setSavedAs({ sceneId: pictureScene.id, picture: false }); }}
+					onSaved={() => onOpenChange(false)}
+				>
+					{!!pictureChecks?.length && <ExportChecks checks={pictureChecks} onGoThere={(check) => void goThere(check)} />}
+				</ExportPicture>
 			) : (
 				<>
 					<div className="flex shrink-0 items-center justify-between p-3 border-b">
@@ -901,6 +922,11 @@ function ExportPopover({
 										<Download className="size-4" />
 										{t(checks?.length ? "export.anyway" : "export.action")}
 									</Button>
+									{picture && pictureScene && (
+										<Button variant="link" className="h-auto w-full whitespace-normal py-1 text-xs" onClick={() => setSavedAs({ sceneId: pictureScene.id, picture: true })}>
+											{t("export.picture.title")}
+										</Button>
+									)}
 								</div>
 							</>
 						)}
