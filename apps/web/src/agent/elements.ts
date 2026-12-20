@@ -279,7 +279,13 @@ function buildAgentElementOnly({ e, media, trackId, sceneId, canvas, keyframes: 
 		return el;
 	}
 	if (e.model3d && media?.type !== "model") throw new Error("Model asset missing for " + (e.agent_id ?? e.name));
-	if (!media) throw new Error("Asset missing for " + (e.agent_id ?? e.name));
+	if (!media) {
+		const who = e.agent_id ?? e.name;
+		if (e.asset || e.mediaId) throw new Error(`Asset missing for ${who}`);
+		// Written as the project stores a text: {"type": "text", "params": {"content": "…"}}.
+		if (trackType === "text" || typeof e.params?.content === "string") throw new Error(`${who}: a text clip takes its words as "text" (and a caption as "caption"), beside params`);
+		throw new Error(`${who}: an element takes one of "asset", "mediaId", "text", "caption", "graphic", "icon", "effect" or "compound"`);
+	}
 	if (media.type === "lut") throw new Error(`${e.agent_id ?? e.name}: a LUT is no clip; give it to a clip in effects: [{"type":"lut","asset":{...}}], or to an adjustment layer with effect: "lut"`);
 	checkAgentTrim(e);
 	// A video file on an audio track is its sound: an audio clip of the file, as Extract audio makes one

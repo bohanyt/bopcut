@@ -45,6 +45,16 @@ describe("media trimStart", () => {
 		expect(() => buildAgentElement({ ...base, e: { ...base.e, trimStart: -3 } })).toThrow("trimStart must be 0 or more for clip");
 	});
 
+	test("an element without its media says what to write, also one written as the project stores a text", () => {
+		const bare = { name: "title", start: 0, duration: 2 };
+		const add = (e: object, trackType?: "text") => () => buildAgentElement({ ...base, media: undefined, trackType, e: { ...bare, ...e } });
+		expect(add({ asset: "a" })).toThrow("Asset missing for title");
+		const words = 'title: a text clip takes its words as "text" (and a caption as "caption"), beside params';
+		expect(add({ type: "text", params: { content: "Hello" } })).toThrow(words);
+		expect(add({ type: "text" }, "text")).toThrow(words);
+		expect(add({})).toThrow('title: an element takes one of "asset", "mediaId", "text", "caption", "graphic", "icon", "effect" or "compound"');
+	});
+
 	test("a duration of zero or less is refused, also for compound clips", () => {
 		for (const duration of [-1, 0, 0.5 / TICKS_PER_SECOND]) {
 			expect(() => buildAgentElement({ ...base, e: { ...base.e, duration } })).toThrow("duration must be above 0 (clip)");
