@@ -35,6 +35,9 @@ describe("export room", () => {
 		// Room for the video and its saved copy, but not for keeping its frames too.
 		expect(await ask(`bytes=${40 * MB}&saved`)).toEqual({ missing: null, keep: false });
 		expect(await ask(`bytes=${10 * MB}&saved`)).toEqual({ missing: null, keep: true });
+		// Frames a stopped export left are there already.
+		expect(await ask(`bytes=${40 * MB}&saved&kept=${35 * MB}`)).toEqual({ missing: null, keep: true });
+		expect(await ask(`bytes=${140 * MB}&saved&kept=${900 * MB}`)).toMatchObject({ keep: false });
 		expect([...new Set(asked)]).toEqual([os.homedir(), "/work/exports"]);
 		// A phone keeps the video itself: only the copy in the exports folder is written here.
 		asked.length = 0;
@@ -58,6 +61,9 @@ describe("export room", () => {
 		expect(await checkExportRoom({ ...options, signal, request: (async () => { throw new Error("offline"); }) as unknown as typeof fetch })).toEqual({ keep: true });
 		expect(await checkExportRoom({ ...options, signal, request: (async () => Response.json({ missing: null, keep: false })) as unknown as typeof fetch })).toEqual({ keep: false });
 		expect(await checkExportRoom({ ...options, signal, request: (async () => Response.json({ missing: null, keep: true })) as unknown as typeof fetch, quota: quotaLeft(1.5 * MB) })).toEqual({ keep: false });
+		let asked = "";
+		expect(await checkExportRoom({ ...options, signal, kept: 600_000, request: (async (url: string) => { asked = url; return Response.json({ missing: null, keep: true }); }) as unknown as typeof fetch, quota: quotaLeft(1.5 * MB) })).toEqual({ keep: true });
+		expect(asked).toContain("&hidden&kept=600000");
 		await checkExportRoom({ ...options, signal, request: (async () => new Response("no", { status: 404 })) as unknown as typeof fetch });
 		await checkExportRoom({ ...options, signal, request: (async () => Response.json({ missing: null })) as unknown as typeof fetch, quota: async () => { throw new Error("no storage"); } });
 		const cancelled = AbortSignal.abort(new Error("cancelled"));

@@ -25,22 +25,24 @@ export class NoExportRoom extends Error {
  * an export of about `bytes` (see room-server.ts). What cannot be told does not stop the export. Answers whether
  * there is room to keep its frames as well, for going on after a stop (see kept-frames.ts).
  */
-export async function checkExportRoom({ bytes, saved, hidden, signal, request = fetch, quota = readStorageQuotaStatus }: {
+export async function checkExportRoom({ bytes, saved, hidden, kept = 0, signal, request = fetch, quota = readStorageQuotaStatus }: {
 	bytes: number;
 	/** The video goes to the exports folder, not to the person's downloads. */
 	saved: boolean;
 	/** It is made in the hidden browser. */
 	hidden: boolean;
+	/** What stopped exports take in this browser's storage already: going on with one needs no room for it again. */
+	kept?: number;
 	signal: AbortSignal;
 	request?: typeof fetch;
 	quota?: typeof readStorageQuotaStatus;
 }): Promise<{ keep: boolean }> {
 	const { availableBytes } = await quota().catch(() => ({ availableBytes: null }));
 	if (availableBytes !== null && bytes > availableBytes) throw new NoExportRoom({ needed: bytes, free: availableBytes });
-	const fits = availableBytes === null || 2 * bytes <= availableBytes;
+	const fits = availableBytes === null || 2 * bytes <= availableBytes + kept;
 	let answer: { missing?: unknown; keep?: unknown } = {};
 	try {
-		const query = `bytes=${bytes}${saved ? "&saved" : ""}${hidden ? "&hidden" : ""}`;
+		const query = `bytes=${bytes}${saved ? "&saved" : ""}${hidden ? "&hidden" : ""}${kept ? `&kept=${kept}` : ""}`;
 		const response = await request(`/api/agent/export-room?${query}`, { cache: "no-store", signal: AbortSignal.any([signal, AbortSignal.timeout(WAIT_MS)]) });
 		if (response.ok) answer = await response.json();
 	} catch {

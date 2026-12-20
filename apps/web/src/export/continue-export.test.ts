@@ -146,6 +146,20 @@ describe("an export that stopped", () => {
 		expect(await packetsOf(file)).toHaveLength(FRAMES);
 	});
 
+	test("stops rather than joining two encoders that differ, and then starts over", async () => {
+		await run({ signal: stopAt(130) });
+		// The same when asked beforehand, another one once it goes on.
+		onDraw = () => { codec = "vp09.00.20.08"; };
+		const { file, error, kept } = await run();
+		expect(file).toBeNull();
+		expect(error?.name).toBe("OtherEncoder");
+		expect(kept).toBe(0);
+		onDraw = () => {};
+		drawn = [];
+		expect((await run()).file).not.toBeNull();
+		expect(drawn).toHaveLength(FRAMES);
+	});
+
 	test("makes the frames again from where the picture went black", async () => {
 		// The graphics stop drawing at frame 70: an earlier frame comes out black then too.
 		let stopped = false;

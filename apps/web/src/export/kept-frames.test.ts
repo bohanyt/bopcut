@@ -1,6 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { EncodedPacket } from "mediabunny";
-import { KeptFrames, sameDecoder } from "./kept-frames";
+import { KeptFrames, forgetKeptFrames, keptBytes, sameDecoder } from "./kept-frames";
 import { fakeDisk } from "./__tests__/fake-disk";
 import { fakeKeptLocks, keptFakes } from "./__tests__/kept-fakes";
 
@@ -116,6 +116,41 @@ describe("kept frames", () => {
 		} finally {
 			warn.mockRestore();
 		}
+	});
+
+	test("a disk that hangs holds neither the memory nor the end of the export", async () => {
+		const warn = spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			const fakes = keptFakes();
+			const folder = await (await fakes.storage.getDirectory!()).getDirectoryHandle("x", { create: true });
+			folder.getFileHandle = () => new Promise(() => {});
+			const kept = (await KeptFrames.open({ key: "a", fps: FPS, storage: fakes.storage, locks: fakes.locks, drainMs: 20 }))!;
+			const large = new Uint8Array(40 * 1024 * 1024);
+			for (let index = 0; index < 460; index++) {
+				const { data, type, timestamp, duration } = packet(index);
+				kept.add(new EncodedPacket(type === "key" ? large : data, type, timestamp, duration), index === 0 ? { decoderConfig: config } : undefined);
+			}
+			// The first part waits for the disk; the second would take more than 64 MB.
+			expect(warn).toHaveBeenCalledTimes(1);
+			expect(await kept.stop()).toBe(0);
+			expect(fakes.held.size).toBe(0);
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	test("what stopped exports take can be told and given back, but for one that runs", async () => {
+		const fakes = keptFakes();
+		expect(await keptBytes(fakes)).toBe(0);
+		for (const key of ["b", "c"]) {
+			const kept = await open({ fakes, key });
+			encode({ kept, to: 200 });
+			if (key === "b") await kept.stop();
+			else await Bun.sleep(0);
+		}
+		expect(await keptBytes(fakes)).toBe([...fakes.files.values()].reduce((sum, { byteLength }) => sum + byteLength, 0));
+		await forgetKeptFrames(fakes);
+		expect([...fakes.files.keys()]).toEqual(["c.0"]);
 	});
 
 	test("of other stopped exports the newest two stay, for three days; one in use is left alone", async () => {

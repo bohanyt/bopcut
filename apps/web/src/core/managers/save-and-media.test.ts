@@ -71,7 +71,7 @@ describe("fonts on open", () => {
 			elements: [{ id: "title", name: "Title", type: "text", params: { content: "Hi", fontFamily: "Lobster" }, startTime: 0, duration: 30, trimStart: 0, trimEnd: 0 }],
 		}] as unknown as TProject["scenes"][number]["tracks"]["overlay"];
 		const media = Promise.withResolvers<MediaAsset[]>();
-		const loadFonts = spyOn(fonts, "loadFonts").mockReturnValue(new Promise<void>(() => {}));
+		const loadFonts = spyOn(fonts, "loadFontsChecked").mockReturnValue(new Promise<boolean>(() => {}));
 		const realWaitAtMost = abortUtils.waitAtMost;
 		const waitAtMost = spyOn(abortUtils, "waitAtMost").mockImplementation((work) => realWaitAtMost(work, 5));
 		// Fonts load only in a browser.

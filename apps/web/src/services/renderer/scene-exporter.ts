@@ -58,6 +58,16 @@ type ExportParams = {
 
 /** A stopped export lets go of this much from before its graphics were lost: those frames may not be whole. */
 const LOST_GRAPHICS_SECONDS = 10;
+/** How long the encoder may take to show what its video looks like, before the export starts over instead. */
+const PROBE_MS = 10_000;
+
+/** The encoder goes on with other settings than the kept frames have: one file cannot hold both. */
+class OtherEncoder extends Error {
+	constructor() {
+		super("The video encoder changed since the export stopped. Export again: it starts from the first frame.");
+		this.name = "OtherEncoder";
+	}
+}
 
 /** Where the frames go to be encoded: the canvas as it is when `add` is called. */
 type FrameEncoder = {
@@ -71,8 +81,8 @@ type FrameEncoder = {
  * Encodes the canvas into `track`, which already has packets from a stopped export. A track has one source, so
  * the encoder runs in an output of its own that writes nowhere, and its packets go on to the track.
  */
-async function encodeInto({ track, canvas, config, format, metadata }: {
-	track: EncodedVideoPacketSource; canvas: HTMLCanvasElement; config: VideoEncodingConfig; format: VideoExportFormat; metadata: { frameRate?: number };
+async function encodeInto({ track, kept, canvas, config, format, metadata }: {
+	track: EncodedVideoPacketSource; kept: VideoDecoderConfig; canvas: HTMLCanvasElement; config: VideoEncodingConfig; format: VideoExportFormat; metadata: { frameRate?: number };
 }): Promise<FrameEncoder> {
 	const output = new Output({ format: format === "webm" ? new WebMOutputFormat() : new Mp4OutputFormat({ fastStart: false }), target: new NullTarget() });
 	let passed: Promise<void> = Promise.resolve();
@@ -80,7 +90,10 @@ async function encodeInto({ track, canvas, config, format, metadata }: {
 		...config,
 		onEncodedPacket: (packet, meta) => {
 			config.onEncodedPacket?.(packet, meta);
-			passed = passed.then(() => track.add(packet, meta));
+			passed = passed.then(() => {
+				if (meta?.decoderConfig && !sameDecoder(meta.decoderConfig, kept)) throw new OtherEncoder();
+				return track.add(packet, meta);
+			});
 			passed.catch(() => {}); // Said by the next add or close.
 		},
 	});
@@ -271,11 +284,13 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 			// The frames a stopped export left are used when this encoder's go into one track with them.
 			const keptConfig = kept?.decoderConfig;
 			if (kept && keptConfig) {
-				const mine = await waitWithAbort(decoderConfigOf({ config, width, height, metadata }), signal).catch((error) => {
+				const { promise: none, resolve: giveUp } = Promise.withResolvers<null>();
+				const limit = setTimeout(() => giveUp(null), PROBE_MS);
+				const mine = await waitWithAbort(Promise.race([decoderConfigOf({ config, width, height, metadata }), none]), signal).catch((error) => {
 					signal?.throwIfAborted();
 					console.warn("The encoder could not be compared with the stopped export's.", error);
 					return null;
-				});
+				}).finally(() => clearTimeout(limit));
 				if (!mine || !sameDecoder(mine, keptConfig) || kept.frames >= frameCount) await kept.restart();
 			}
 			const firstNew = kept?.frames ?? 0;
@@ -372,7 +387,7 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 					continue;
 				}
 				frameEncoder ??= track
-					? await step("starting", encodeInto({ track, canvas, config: { ...config, onEncodedPacket }, format: this.format, metadata }))
+					? await step("starting", encodeInto({ track, kept: keptConfig!, canvas, config: { ...config, onEncodedPacket }, format: this.format, metadata }))
 					: { add: (timestamp, duration) => canvasSource!.add(timestamp, duration), close: async () => canvasSource!.close(), cancel: () => {} };
 				await step("rendering", this.renderer.render({ node: rootNode, time: timeTicks, signal: workSignal }));
 				signal?.throwIfAborted();
@@ -415,11 +430,10 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 			if (frameEncoder) await step("finalizing", frameEncoder.close());
 			await step("finalizing", output.finalize());
 			signal?.throwIfAborted();
+			const file = await sink.file();
 			// The video is whole: its frames are not needed twice.
 			await kept?.finish();
 			this.emit("progress", 1);
-
-			const file = await sink.file();
 			if (!file) {
 				this.emit("error", new Error("Failed to export video"));
 				return null;
@@ -434,7 +448,7 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 			void sink.discard(cancelled);
 			if (kept) {
 				// Frames from before it was noticed that the picture was gone are made again.
-				const before = keptBroken ? 0 : error instanceof UnexpectedBlackFrames ? error.from
+				const before = keptBroken || error instanceof OtherEncoder ? 0 : error instanceof UnexpectedBlackFrames ? error.from
 					: error instanceof GraphicsDeviceError && frame ? Math.max(0, frame.seconds - LOST_GRAPHICS_SECONDS) : undefined;
 				this.keptShare = await kept.stop({ before }) / frameCount;
 			}

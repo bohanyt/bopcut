@@ -8,6 +8,7 @@
 //
 // Keeping must never harm the export itself: anything that goes wrong here only means nothing is kept.
 import { EncodedPacket } from "mediabunny";
+import { waitAtMost } from "@/utils/abort";
 import type { ExportStorage } from "./output-file";
 
 const FOLDER = "export-parts";
@@ -17,8 +18,10 @@ const PART_SECONDS = 4;
 /** Stopped exports besides this one that stay, newest first, and for how long. */
 const OTHERS_KEPT = 2;
 const OTHERS_MS = 3 * 24 * 60 * 60_000;
-/** Parts waiting for a slow disk: past this nothing more is kept, instead of filling the memory. */
-const MAX_WAITING = 8;
+/** Video waiting for a slow disk: past this nothing more is kept, instead of filling the memory. */
+const MAX_WAITING_BYTES = 64 * 1024 * 1024;
+/** How long an export that ended waits for what is still being written: a disk that hangs must not hold it. */
+const DRAIN_MS = 5000;
 const VERSION = 1;
 
 export type KeptLocks = {
@@ -89,29 +92,59 @@ async function tidy({ folder, names, key, locks, now }: { folder: Folder; names:
 	}
 }
 
+const browserStorage = () => globalThis.navigator?.storage as unknown as ExportStorage | undefined;
+const browserLocks = () => globalThis.navigator?.locks as unknown as KeptLocks | undefined;
+
+/** How much room stopped exports take here. Nothing is made, and what cannot be read counts as nothing. */
+export async function keptBytes({ storage = browserStorage() }: { storage?: ExportStorage } = {}): Promise<number> {
+	let bytes = 0;
+	try {
+		const folder = await (await storage?.getDirectory?.())?.getDirectoryHandle(FOLDER);
+		if (!folder) return 0;
+		for await (const name of folder.keys()) bytes += (await (await folder.getFileHandle(name)).getFile()).size;
+	} catch {
+		// No stopped export yet, or one that went away meanwhile.
+	}
+	return bytes;
+}
+
+/** Lets go of every stopped export but the ones running now, to make room. */
+export async function forgetKeptFrames({ storage = browserStorage(), locks = browserLocks() }: { storage?: ExportStorage; locks?: KeptLocks } = {}): Promise<void> {
+	try {
+		const folder = await (await storage?.getDirectory?.())?.getDirectoryHandle(FOLDER);
+		if (!folder || !locks) return;
+		const names: string[] = [];
+		for await (const name of folder.keys()) names.push(name);
+		await tidy({ folder, names, key: "", locks, now: Infinity });
+	} catch {
+		// There was none.
+	}
+}
+
 export class KeptFrames {
 	private parts: Part[] = [];
 	private waiting: { packets: EncodedPacket[]; config: Config } | null = null;
 	private config: Config | null = null;
 	private writing: Promise<void> = Promise.resolve();
-	private writes = 0;
+	private waitingBytes = 0;
 	/** Takes no more packets. Parts already waiting are still written, unless one of them failed. */
 	private off = false;
 	private failed = false;
 
-	private constructor(private readonly folder: Folder, private readonly key: string, private readonly fps: number, private readonly unlock: () => void) {}
+	private constructor(private readonly folder: Folder, private readonly key: string, private readonly fps: number, private readonly drainMs: number, private readonly unlock: () => void) {}
 
 	/**
 	 * What is kept for `key`, and the place to keep more. Null where the browser has no storage or locks for it,
 	 * or another tab is making this very export.
 	 */
-	static async open({ key, fps, storage = navigator.storage as unknown as ExportStorage | undefined, locks = navigator.locks as unknown as KeptLocks | undefined, now = Date.now() }: {
+	static async open({ key, fps, storage = browserStorage(), locks = browserLocks(), now = Date.now(), drainMs = DRAIN_MS }: {
 		/** Letters, digits and "-" only. */
 		key: string;
 		fps: number;
 		storage?: ExportStorage;
 		locks?: KeptLocks;
 		now?: number;
+		drainMs?: number;
 	}): Promise<KeptFrames | null> {
 		if (!storage?.getDirectory || !locks?.request) return null;
 		let unlock: (() => void) | undefined;
@@ -128,7 +161,7 @@ export class KeptFrames {
 			const names: string[] = [];
 			for await (const name of folder.keys()) names.push(name);
 			await tidy({ folder, names, key, locks, now });
-			const kept = new KeptFrames(folder, key, fps, unlock);
+			const kept = new KeptFrames(folder, key, fps, drainMs, unlock);
 			await kept.read(names.filter((name) => name.startsWith(`${key}.`)));
 			return kept;
 		} catch (error) {
@@ -177,11 +210,13 @@ export class KeptFrames {
 
 	/** The export stopped: what is on the disk stays for the next one, up to `before` (seconds) when given. Returns the frames kept. */
 	async stop({ before }: { before?: number } = {}): Promise<number> {
-		this.waiting = null;
-		await this.writing;
 		this.off = true;
+		this.waiting = null;
+		await waitAtMost(this.writing, this.drainMs);
 		if (before !== undefined) {
-			while (this.parts.length && this.frames > before * this.fps) await this.remove(this.parts.pop()!.name);
+			const gone: string[] = [];
+			while (this.parts.length && this.frames > before * this.fps) gone.push(this.parts.pop()!.name);
+			await waitAtMost(Promise.all(gone.map((name) => this.remove(name))), this.drainMs);
 		}
 		this.unlock();
 		return this.frames;
@@ -189,15 +224,15 @@ export class KeptFrames {
 
 	/** Forgets what is kept, to start at frame 0. */
 	async restart(): Promise<void> {
-		for (const { name } of this.parts.splice(0)) await this.remove(name);
+		await Promise.all(this.parts.splice(0).map(({ name }) => this.remove(name)));
 	}
 
 	/** The export is finished: nothing stays. */
 	async finish(): Promise<void> {
-		this.off = true;
+		// Parts still waiting for the disk are not written any more.
+		this.off = this.failed = true;
 		this.waiting = null;
-		await this.writing;
-		await this.restart();
+		await waitAtMost(this.writing.then(() => this.restart()), this.drainMs);
 		this.unlock();
 	}
 
@@ -214,7 +249,10 @@ export class KeptFrames {
 	}
 
 	private write({ packets, config }: { packets: EncodedPacket[]; config: Config }) {
-		if (++this.writes > MAX_WAITING) return this.giveUp(new Error("The disk is slower than the export."));
+		const size = packets.reduce((sum, { data }) => sum + data.byteLength, 0);
+		// One part may always wait, however large.
+		if (this.waitingBytes && this.waitingBytes + size > MAX_WAITING_BYTES) return void this.giveUp(new Error("The disk is slower than the export."));
+		this.waitingBytes += size;
 		this.writing = this.writing.then(async () => {
 			try {
 				if (this.failed) return;
@@ -222,7 +260,7 @@ export class KeptFrames {
 				if (!isRun({ packets: header.packets, first: this.frames, fps: this.fps })) throw new Error("The encoder left out a frame.");
 				const name = `${this.key}.${this.parts.length}`;
 				const head = new TextEncoder().encode(JSON.stringify(header));
-				const bytes = new Uint8Array(4 + head.byteLength + packets.reduce((sum, { data }) => sum + data.byteLength, 0));
+				const bytes = new Uint8Array(4 + head.byteLength + size);
 				new DataView(bytes.buffer).setUint32(0, head.byteLength);
 				bytes.set(head, 4);
 				let at = 4 + head.byteLength;
@@ -238,20 +276,20 @@ export class KeptFrames {
 				this.parts.push({ name, header, dataAt: 4 + head.byteLength, frames: packets.length });
 			} catch (error) {
 				this.failed = true;
-				this.giveUp(error);
+				await this.giveUp(error);
 			} finally {
-				this.writes--;
+				this.waitingBytes -= size;
 			}
 		});
 	}
 
 	/** Keeps nothing more; what is on the disk stays. */
-	private giveUp(error: unknown) {
+	private async giveUp(error: unknown) {
 		this.off = true;
 		this.waiting = null;
 		console.warn("The rest of this export is not kept for continuing it.", error);
 		// No room for both: the export itself comes first.
-		if (error instanceof Error && error.name === "QuotaExceededError") void this.restart();
+		if (error instanceof Error && error.name === "QuotaExceededError") await this.restart();
 	}
 
 	private async remove(name: string) {

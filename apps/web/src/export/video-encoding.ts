@@ -28,11 +28,15 @@ export async function decoderConfigOf({ config, width, height, metadata }: {
 	const source = new CanvasSource(canvas, { ...config, onEncodedPacket: (_packet, meta) => { found ??= meta?.decoderConfig ?? null; } });
 	const output = new Output({ format: config.codec === "vp9" ? new WebMOutputFormat() : new Mp4OutputFormat({ fastStart: false }), target: new NullTarget() });
 	output.addVideoTrack(source, metadata);
-	await output.start();
-	await source.add(0, 1 / (metadata.frameRate ?? 30));
-	source.close();
-	await output.finalize();
-	return found;
+	try {
+		await output.start();
+		await source.add(0, 1 / (metadata.frameRate ?? 30));
+		source.close();
+		await output.finalize();
+		return found;
+	} finally {
+		if (output.state !== "finalized") await output.cancel().catch(() => {});
+	}
 }
 
 /** This browser cannot encode the export's video (see findVideoEncoding). */
