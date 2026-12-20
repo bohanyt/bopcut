@@ -231,7 +231,7 @@ function buildAgentElementOnly({ e, media, trackId, sceneId, canvas, keyframes: 
 }): any {
 	checkAgentDuration(e);
 	const keyframes = { push: (k: PendingKeyframe) => collected.push(sceneId ? { ...k, sceneId } : k) };
-	if (e.caption) return buildAgentCaption({ e, trackId, sceneId, canvas, keyframes: collected });
+	if (e.caption) return buildAgentCaption({ e, trackId, sceneId, canvas, keyframes: collected, sized: !fitsToFrame(e) || Object.keys(e.caption.style ?? {}).some(isSizingPath) });
 	if (e.effect) {
 		checkAdjustmentLayer(e.effect, e.agent_id ?? e.name);
 		const el: any = { ...buildEffectElement({ effectType: e.effect, startTime: secs(e.start), duration: secs(e.duration) }), id: generateUUID(), agentId: e.agent_id };

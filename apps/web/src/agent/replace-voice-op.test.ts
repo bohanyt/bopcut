@@ -44,6 +44,15 @@ test("a take without words that the script has is used, and the answer says its 
 	const before = project();
 	(before[0].tracks.audio[0].elements as unknown[]).push({ ...audio("mine", 4, 7), mediaId: "take", agentId: "mine" });
 	expect(run({ match: "voice", to: "mine" }, before).result).toMatchObject({ ok: true, guessedWords: 1 });
+	// As the person's menu does it: the take goes where the old voice was, without the silence after its words.
+	const trimmed = run({ match: "voice", to: "mine", trim: true }, before);
+	expect(trimmed.result).toMatchObject({ ok: true, voice: ["mine"], guessedWords: 1 });
+	expect(trimmed.main.tracks.audio[0].elements).toMatchObject([{ agentId: "mine", startTime: 0 }]);
+	expect(trimmed.main.tracks.audio[0].elements[0].duration).toBeLessThan(t(6.5));
+	expect(run({ match: "voice", media: ["new"], trim: true }).result.error).toContain("trim goes with to");
+	const cut = project();
+	(cut[0].tracks.audio[0].elements as unknown[]).push({ ...audio("mine", 4, 5), mediaId: "take", agentId: "mine", trimStart: t(1) });
+	expect(run({ match: "voice", to: "mine", trim: true }, cut).result.error).toContain("leave trim out");
 	expect(run({ match: "voice", media: ["silent"] }).result.error).toContain("has no words with their times");
 });
 
@@ -56,7 +65,7 @@ test("it says what is wrong and changes nothing then", () => {
 		return result.error;
 	};
 	expect(error({ match: "voice" })).toContain("needs media (the new recordings) or to");
-	expect(error({ match: "voice", media: ["new"], audio: "x" })).toContain("unknown field audio; it takes match, media or to, and keep");
+	expect(error({ match: "voice", media: ["new"], audio: "x" })).toContain("unknown field audio; it takes match, media or to, trim and keep");
 	expect(error({ match: "baker", media: ["new"] })).toContain("baker is a video");
 	expect(error({ match: "voice", media: ["gone"] })).toContain("gone is not a recording of this project");
 	expect(error({ match: "voice", media: ["other"] })).toContain("it reads another script");

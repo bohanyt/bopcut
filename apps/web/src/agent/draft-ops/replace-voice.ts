@@ -4,6 +4,7 @@ import type { DraftContext, OpOf } from "./context";
 import { recordingElements } from "../multicam-media";
 import { type AgentMatch, orderedTracks, resolveMatch } from "../scene-graph";
 import type { AgentAsset } from "../elements";
+import { asRecorded, recordingOf } from "@/revoice/lay-voice";
 import { replaceVoice } from "@/revoice/replace-voice";
 import type { SourceWord } from "@/media/words";
 import type { TimelineElement } from "@/timeline";
@@ -11,21 +12,22 @@ import type { TimelineElement } from "@/timeline";
 /**
  * `match`: the clips of the old voice, or the captions that show its words when there is none. The new voice is
  * `media` (recordings in the order they are said, by media id or as an add's `asset`: laid out where the old voice
- * was, with its pauses between them) or `to` (clips that are on the timeline already, where they play). `keep`:
+ * was, with its pauses between them) or `to` (clips that are on the timeline already, where they play; with `trim`,
+ * takes as recorded are laid out as `media` is). `keep`:
  * clips that stay where they are. A take without words that is named after lines of the script has theirs.
  */
 export type ReplaceVoiceOp = {
 	op: "replace-voice"; match: AgentMatch | string | (AgentMatch | string)[];
-	media?: (string | AgentAsset)[]; to?: AgentMatch | string | (AgentMatch | string)[]; keep?: (AgentMatch | string)[];
+	media?: (string | AgentAsset)[]; to?: AgentMatch | string | (AgentMatch | string)[]; trim?: boolean; keep?: (AgentMatch | string)[];
 };
 
-const FIELDS: Record<keyof ReplaceVoiceOp, true> = { op: true, match: true, media: true, to: true, keep: true };
+const FIELDS: Record<keyof ReplaceVoiceOp, true> = { op: true, match: true, media: true, to: true, trim: true, keep: true };
 const COMMON = new Set(["onConflict", "take", "force"]);
 
 export function replaceVoiceOp(ctx: DraftContext, op: OpOf<"replace-voice">, result: any): void {
 	const { rootSceneId, fps, wordsFor, mediaFor, sceneOf, touched } = ctx;
 	const unknown = Object.keys(op).filter((key) => !(key in FIELDS) && !COMMON.has(key));
-	if (unknown.length) throw new Error(`replace-voice: unknown field${unknown.length > 1 ? "s" : ""} ${unknown.join(", ")}; it takes match, media or to, and keep`);
+	if (unknown.length) throw new Error(`replace-voice: unknown field${unknown.length > 1 ? "s" : ""} ${unknown.join(", ")}; it takes match, media or to, trim and keep`);
 	if ((op.media === undefined) === (op.to === undefined)) throw new Error("replace-voice needs media (the new recordings) or to (clips of the new voice that are on the timeline), not both");
 	// Only the old voice is changed itself: the others may be locked.
 	const find = (match: unknown, field: string) => {
@@ -56,7 +58,13 @@ export function replaceVoiceOp(ctx: DraftContext, op: OpOf<"replace-voice">, res
 		if (script) guessed.add(id);
 		return script ?? own;
 	};
-	const recordings = op.media === undefined ? undefined : recordingElements(op).map((element) => {
+	if (op.trim && op.to === undefined) throw new Error("replace-voice: trim goes with to; the recordings of media are always laid out without the silence around them");
+	const takes = op.trim ? [...placed].sort((a, b) => a.startTime - b.startTime).map((clip) => {
+		if (!asRecorded(clip, sceneOf(rootSceneId).tracks, fps)) throw new Error(`replace-voice: ${clip.agentId ?? clip.name} is cut, sped up, keyframed or locked, so it stays as it is; leave trim out`);
+		if (!wordsOf(clip.mediaId)?.length) throw new Error(`replace-voice: ${clip.agentId ?? clip.name} has no words with their times; get its words first, or give them with a words op`);
+		return recordingOf(clip, wordsOf);
+	}) : undefined;
+	const recordings = op.media === undefined ? takes : recordingElements(op).map((element) => {
 		const loaded = mediaFor(element), words = loaded && (loaded.words ?? wordsOf(loaded.id));
 		if (!loaded || (loaded.type !== "audio" && loaded.type !== "video") || !loaded.duration) throw new Error(`replace-voice: ${element.name} is not a recording of this project`);
 		if (!words?.length) throw new Error(`replace-voice: ${loaded.name ?? element.name} has no words with their times; get its words first, or give them with a words op`);
@@ -70,7 +78,7 @@ export function replaceVoiceOp(ctx: DraftContext, op: OpOf<"replace-voice">, res
 	const before = ctx.list;
 	const { scenes, told } = replaceVoice({
 		scenes: before, sceneId: rootSceneId, fps, wordsOf, guessed: guesses > 0, recordings,
-		old: old.map(({ id }) => id), placed: placed.map(({ id }) => id), keep: keep.map(({ id }) => id),
+		old: old.map(({ id }) => id), placed: takes ? [] : placed.map(({ id }) => id), keep: keep.map(({ id }) => id),
 	});
 	for (const scene of scenes) if (!before.includes(scene)) ctx.replace(scene);
 	touched.push(...told.voice.map((elementId) => ({ sceneId: rootSceneId, elementId })));

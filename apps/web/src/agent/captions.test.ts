@@ -32,6 +32,20 @@ const phrase = (index = 0): AgentElement => ({
 });
 
 describe("agent captions", () => {
+	test("a caption nobody gave a size comes in as a caption's, not a title's; a given one stays", () => {
+		const size = (more: Partial<AgentElement>) => {
+			const element = { ...phrase(), caption: { text: "A line of the script that is long" }, ...more };
+			const scenes = [buildDefaultScene({ name: "Main", isMain: true })];
+			const { scenes: after } = computeAgentDraft({ scenes, rootSceneId: scenes[0].id, ops: [{ op: "add", track: { name: "Captions" }, element }] as never, canvas, fps: { numerator: 30, denominator: 1 }, ripple: false, mediaFor: () => undefined });
+			return after[0].tracks.overlay[0].elements[0].params.fontSize;
+		};
+		expect(size({})).toBe(5);
+		expect(size({ caption: { text: "Big", style: { fontSize: 12 } } })).toBe(12);
+		expect(size({ params: { fontSize: 9 } })).toBe(9);
+		// Scaled from the size it would have had.
+		expect(size({ params: { "transform.scaleX": 0.4, "transform.scaleY": 0.4 } })).toBe(15);
+	});
+
 	test("bundle builds 70 phrases on one text track with native metadata and keyframes", () => {
 		const first = phrase();
 		first.keyframes = [

@@ -14,6 +14,9 @@ import {
 import { flatStyle, validateTextPreset, type TextStylePreset } from "@/text/presets";
 import type { AgentElement, PendingKeyframe } from "./elements";
 
+/** A caption nobody gave a size comes in as large as the app's own (see subtitles): a title's size runs out of the frame. */
+const CAPTION_SIZE = 5;
+
 export interface AgentCaption {
 	text: string;
 	words?: CaptionWord[];
@@ -125,7 +128,10 @@ export function buildAgentCaption({
 	sceneId,
 	canvas,
 	keyframes,
+	sized,
 }: {
+	/** Whether its size is given, by its params, keyframes or style. */
+	sized: boolean;
 	e: AgentElement;
 	trackId: string;
 	sceneId?: string;
@@ -151,6 +157,7 @@ export function buildAgentCaption({
 			params: {
 				...base.params,
 				"caption.maxWidth": canvas.width * 0.8,
+				...(!sized && { fontSize: CAPTION_SIZE }),
 				...e.params,
 			},
 		},

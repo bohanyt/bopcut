@@ -30,7 +30,7 @@ const RULES_NEXT = " ruleCandidates are kinds of edit the person made to agent-m
 
 const NEXT: Record<string, string> = {
 	editing: "Editing: footage comes first. Bring in the sources (fetch only the sections you need from links), find the moments (footage-index for long recordings), then cut on the timeline with submit_draft or apply_ops, and tidy pauses and fillers.",
-	creating: "Creating: a script comes first. Write it from the goal and sources with set_script (coded lines like A01. Text; it shows in the editor's Script panel), show it to the person for an OK, then draft the visuals on the timeline, with one caption per script line over the time you plan for it (caption: {text}; words may be left out). The person records the narration in the Script panel; after the last line the editor offers to let the edit follow the recording, and replace-voice does the same for you (match: those captions).",
+	creating: "Creating: a script comes first. Write it from the goal and sources with set_script (coded lines like A01. Text; it shows in the editor's Script panel), show it to the person for an OK, then draft the visuals on the timeline, with one caption per script line over the time you plan for it (caption: {text}; words may be left out). The person records the narration in the Script panel; after the last line the editor offers to let the edit follow the recording, and replace-voice does the same for you (match: those captions, to: the takes, trim: true).",
 	generating: "Generating is not available yet: tell the person, and help with the goal and the script.",
 	none: "The project has no pipeline yet: ask the person what they want to make (Editing starts from footage, Creating from a script).",
 };
