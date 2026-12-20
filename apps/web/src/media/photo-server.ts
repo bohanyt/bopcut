@@ -14,8 +14,10 @@ export const MAX_PHOTO_BYTES = 256 * 1024 * 1024;
 /** The most pixels a side of a JPEG can have. */
 const MAX_SIDE = 65_535;
 const PHOTO_DEADLINE_MS = 2 * 60_000;
-/** What a photo says about itself is at its start, before its picture. */
-const HEAD_BYTES = 1024 * 1024;
+/** What a photo says about itself is a few kilobytes: a list this long is no photo's. */
+const MAX_META_BYTES = 16 * 1024 * 1024;
+/** A photo has a handful of boxes: a file with this many before its `meta` is not read on. */
+const MAX_BOXES = 64;
 export const NOT_A_HEIC_PHOTO = "The file is not a HEIC photo this editor can read; use a JPEG or PNG of it";
 export const OLD_FFMPEG_FOR_HEIC = "The FFmpeg on this computer is too old to open HEIC photos. Update it to 7.1 or newer, or use a JPEG or PNG of the photo.";
 
@@ -47,12 +49,26 @@ export function photoFilter(photo: HeifPhoto, { streams = [], stream_groups: gro
 	return Number.isSafeInteger(index) ? `[0:${index}]${then.join(",")}` : null;
 }
 
-async function readHead(file: string): Promise<Uint8Array> {
+/** The file's `meta` box, which most put before their picture and some behind it; empty when it has none. */
+async function readMeta(file: string): Promise<Uint8Array> {
+	const none = new Uint8Array();
 	const handle = await fs.open(file, "r");
 	try {
-		const head = Buffer.alloc(HEAD_BYTES);
-		const { bytesRead } = await handle.read(head, 0, HEAD_BYTES, 0);
-		return head.subarray(0, bytesRead);
+		const read = async (at: number, length: number) => {
+			const { bytesRead, buffer } = await handle.read(Buffer.alloc(length), 0, length, at);
+			return buffer.subarray(0, bytesRead);
+		};
+		for (let at = 0, count = 0; count < MAX_BOXES; count++) {
+			const head = await read(at, 16);
+			if (head.length < 8) return none;
+			let size = head.readUInt32BE(0);
+			if (head.toString("latin1", 4, 8) === "meta") return size > MAX_META_BYTES ? none : await read(at, size);
+			if (size === 1 && head.length === 16) size = Number(head.readBigUInt64BE(8));
+			// 0: to the end of the file.
+			if (size < 8) return none;
+			at += size;
+		}
+		return none;
 	} finally {
 		await handle.close();
 	}
@@ -73,7 +89,7 @@ export async function handlePhoto(request: Request, {
 		dir = await convertScratch("convert", scratchRoot);
 		const input = path.join(dir, "in.heic"), output = path.join(dir, "out.jpg");
 		if (!(await saveLimited({ request, file: input, max: MAX_PHOTO_BYTES, idleMs: uploadIdleMs }))) return tooLarge();
-		const photo = readHeif(await readHead(input));
+		const photo = readHeif(await readMeta(input));
 		if (!photo || Math.max(photo.width, photo.height) > MAX_SIDE) return refused(NOT_A_HEIC_PHOTO);
 		// Counted from here: a slow upload leaves FFmpeg its whole time.
 		deadline = AbortSignal.timeout(deadlineMs);

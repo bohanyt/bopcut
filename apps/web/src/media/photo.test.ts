@@ -140,6 +140,17 @@ describe("POST /api/agent/photo", () => {
 		expect(await fs.readdir(scratchRoot)).toEqual([]);
 	});
 
+	test("finds what a photo says about itself behind its picture too, however large that is", async () => {
+		const photo = heic(), meta = photo.indexOf("m".charCodeAt(0), 24) - 4, described = photo.subarray(meta, photo.length - 15);
+		const picture = new Uint8Array(3_000_000), far = bytes([0, 0, 0, 1], "mdat", long(0), long(picture.length + 16), picture);
+		expect(new TextDecoder().decode(described.subarray(4, 8))).toBe("meta");
+		for (const before of [box("mdat", picture), far]) expect((await post(bytes(photo.subarray(0, meta), before, described))).status).toBe(200);
+		// Cut off behind the picture, or without end.
+		for (const file of [bytes(photo.subarray(0, meta), far), bytes(photo.subarray(0, meta), long(0), "mdat", described), bytes(photo.subarray(0, meta), long(0x7fffffff), "meta")]) {
+			expect((await post(file)).status).toBe(422);
+		}
+	});
+
 	test("says what is wrong: no photo, an old or missing FFmpeg, or only a piece of the photo", async () => {
 		expect(await error(await post(bytes("not a photo")))).toEqual([422, NOT_A_HEIC_PHOTO]);
 		const unknown = Object.assign(new Error("failed"), { exitCode: 1, stderr: "Unrecognized option 'show_stream_groups'.\nError splitting the argument list: Option not found" });

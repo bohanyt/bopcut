@@ -38,14 +38,14 @@ export function metaRange(head: Uint8Array): { from: number; to: number } | null
 	for (let at = 0; at + 8 <= head.length;) {
 		const size = view.getUint32(at);
 		if (String.fromCharCode(...head.subarray(at + 4, at + 8)) === "meta") return size >= 12 && at + size <= head.length ? { from: at + 8, to: at + size } : null;
-		// A larger box (64-bit size, or to the end) is the pictures' data: no photo has its `meta` behind a start this long.
+		// A larger box (64-bit size, or to the end) is the pictures' data.
 		if (size < 8) return null;
 		at += size;
 	}
 	return null;
 }
 
-/** The photo a HEIF file shows, from its first bytes; null when they do not describe one. */
+/** The photo a HEIF file shows, from its `meta` box and what of the file comes before it; null when they do not describe one. */
 export function readHeif(head: Uint8Array): HeifPhoto | null {
 	try {
 		const meta = metaRange(head);
