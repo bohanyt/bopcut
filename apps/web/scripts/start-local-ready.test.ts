@@ -1,18 +1,25 @@
 import { expect, test } from "bun:test";
 import { execFileSync, spawn } from "node:child_process";
 import { promises as fs } from "node:fs";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const launcher = fileURLToPath(new URL("../../../script/start-local.mjs", import.meta.url));
+// The dotenv loader that Next's server runs when it starts, copied into each test build.
+const nextEnv = path.dirname(createRequire(createRequire(import.meta.url).resolve("next/package.json")).resolve("@next/env/package.json"));
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", windowsHide: true, stdio: ["ignore", "pipe", "pipe"] }).trim();
 
 /** An editor of one file, built by `bun run build` as the launcher runs it. */
-const BUILD = `import { mkdir, readFile, writeFile } from "node:fs/promises";
+const BUILD = `import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 const out = ".next/standalone/apps/web";
 await mkdir(out, { recursive: true });
 await writeFile(out + "/.env.production", "SECRET=1");
+const modules = ".next/standalone/node_modules";
+await mkdir(modules + "/next", { recursive: true });
+await writeFile(modules + "/next/package.json", JSON.stringify({ name: "next" }));
+await cp(process.env.TEST_NEXT_ENV, modules + "/@next/env", { recursive: true });
 await writeFile(out + "/server.js", \`const server = require("node:http").createServer((req, res) => {
  res.end(\${JSON.stringify((await readFile("VERSION", "utf8")).trim())});
  if (req.url === "/stop") { res.on("close", () => process.exit(0)); }
@@ -48,7 +55,7 @@ test("a published build is downloaded instead of built, and an update waits unti
 		const file = Bun.file(path.join(published, name));
 		return await file.exists() ? new Response(file) : new Response("Not Found", { status: 404 });
 	} });
-	const env: NodeJS.ProcessEnv = { ...process.env, BOPCUT_PREBUILT: "1", BOPCUT_BUILDS_URL: site.url.href, BOPENCUT_AUTO_UPDATE: "1" };
+	const env: NodeJS.ProcessEnv = { ...process.env, BOPCUT_PREBUILT: "1", BOPCUT_BUILDS_URL: site.url.href, BOPENCUT_AUTO_UPDATE: "1", TEST_NEXT_ENV: nextEnv };
 	for (const name of ["BOPENCUT_DATA", "AGENT_WORKSPACE", "AGENT_FILES_ROOT"]) delete env[name];
 	const run = (cwd: string, ...flags: string[]) => {
 		const child = spawn(process.execPath, ["--no-env-file", "script/start-local.mjs", ...flags], { cwd, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
@@ -76,7 +83,7 @@ test("a published build is downloaded instead of built, and an update waits unti
 			throw new Error(output.log);
 		}
 		const version = await (await fetch(`http://127.0.0.1:${port}/`)).text();
-		await fetch(`http://127.0.0.1:${port}/stop`).catch(() => {});
+		await fetch(`http://127.0.0.1:${port}/stop`, { signal: AbortSignal.timeout(2000) }).catch(() => child.kill());
 		await done;
 		return { version, log: output.log };
 	};
