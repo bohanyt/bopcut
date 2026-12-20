@@ -77,6 +77,8 @@ export type ChangedClip = {
 	track: string;
 	kind: EditLine["kind"];
 	rows: ChangeRow[];
+	/** The clip as it is after the change, or as it was when it was deleted: its kind says what its settings are called. */
+	element?: TimelineElement;
 };
 
 const keyOf = (item: { sceneId: string; elementId?: string; id?: string }) => `${item.sceneId}\u0000${item.elementId ?? item.id}`;
@@ -90,15 +92,17 @@ export function changedClips({ before, after, mediaName }: Pick<AppliedDraft, "b
 		"", { structural: true },
 	);
 	const clips = new Map<string, ChangedClip>();
+	const elementsIn = (scenes: TScene[]) => scenes.flatMap(({ tracks }) => orderedTracks(tracks)).flatMap((track): TimelineElement[] => track.elements);
 	/** The clips a clip is attached to, by name. */
 	const namesIn = (scenes: TScene[], ids: unknown) => (Array.isArray(ids)
-		? [...new Set(scenes.flatMap(({ tracks }) => orderedTracks(tracks)).flatMap((track): TimelineElement[] => track.elements).flatMap(({ id, name }) => (ids.includes(id) ? [name] : [])))].join(", ")
+		? [...new Set(elementsIn(scenes).flatMap(({ id, name }) => (ids.includes(id) ? [name] : [])))].join(", ")
 		: ids);
+	const elements = new Map([...before, ...after].flatMap((scene) => elementsIn([scene]).map((element) => [keyOf({ sceneId: scene.id, id: element.id }), element] as const)));
 	for (const line of lines) {
 		const key = keyOf(line);
 		let clip = clips.get(key);
 		if (!clip) {
-			clip = { key, elementId: line.elementId, sceneId: line.sceneId, name: line.name, track: line.track, kind: line.kind, rows: [] };
+			clip = { key, elementId: line.elementId, sceneId: line.sceneId, name: line.name, track: line.track, kind: line.kind, rows: [], element: elements.get(key) };
 			clips.set(key, clip);
 		}
 		// An added or deleted clip is one row: the whole of it.

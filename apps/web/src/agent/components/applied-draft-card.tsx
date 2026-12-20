@@ -18,6 +18,7 @@ import { playChanges, playStretches } from "../play-changes";
 import { dismissWhileAway, useWhileAway, type WhileAway } from "../while-away";
 import { effectChangeText, effectSettingName } from "./effect-change-text";
 import { maskChangeText, maskSettingName } from "./mask-change-text";
+import { keyframesShown, readableRows, settingChangeText, settingName } from "./setting-change-text";
 
 type Translate = ReturnType<typeof useI18n>["t"];
 /** What the lists and Play changes need of a draft, or of several. */
@@ -53,14 +54,20 @@ export function shownValue(field: string, value: unknown): string {
 	return "…";
 }
 
-function fieldName(field: string, t: Translate): string {
+/** One change in words: the setting as its panel calls it, and its value as the field there shows it. */
+export function changeText(row: ChangeRow, element: ChangedClip["element"], t: Translate, names: ReadonlyMap<string, string>): string {
+	const { field, from, to } = row;
 	const key = FIELD_NAMES[field];
-	if (key) return t(key);
-	if (field.startsWith("keyframes.")) {
+	if (!key && field.startsWith("keyframes.")) {
 		const path = field.slice("keyframes.".length);
-		return t("draftCard.field.keyframes", { name: effectSettingName(path, t) ?? maskSettingName(path, t) ?? path });
+		const name = effectSettingName(path, t) ?? maskSettingName(path, t) ?? (element && settingName(path, element, t)) ?? path;
+		return `${t("draftCard.field.keyframes", { name })}: ${keyframesShown(from, to, t)}`;
 	}
-	return field;
+	const text = key ? null : effectChangeText(row, t, names) ?? maskChangeText(row, t) ?? (element && settingChangeText(row, element, t, names));
+	if (text) return text;
+	const [was, is] = [shownValue(field, from), shownValue(field, to)];
+	// Something with no short way to say it, such as a caption's word times.
+	return `${key ? t(key) : field}: ${was === "…" && is === "…" ? t("draftCard.changed") : `${was} → ${is}`}`;
 }
 
 const KIND_NAMES: Record<ChangedClip["kind"], StaticMessageKey> = { add: "draftCard.added", delete: "draftCard.deleted", set: "draftCard.changed" };
@@ -364,7 +371,7 @@ export function ChangeList({ draft, onChoose }: { draft: Changes; onChoose?: () 
 							<span className="min-w-0 flex-1 truncate font-medium">{clip.name}</span>
 							<span className="text-muted-foreground shrink-0 text-xs">{clip.track} · {t(KIND_NAMES[clip.kind])}</span>
 						</span>
-						{clip.kind === "set" && <Rows rows={clip.rows} names={draft.mediaName} t={t} />}
+						{clip.kind === "set" && <Rows clip={clip} names={draft.mediaName} t={t} />}
 					</button>
 				</li>
 			))}
@@ -372,13 +379,13 @@ export function ChangeList({ draft, onChoose }: { draft: Changes; onChoose?: () 
 	);
 }
 
-function Rows({ rows, names, t }: { rows: readonly ChangeRow[]; names: ReadonlyMap<string, string>; t: Translate }): ReactNode {
-	const shown = rows.filter(({ field }) => !HIDDEN_FIELDS.has(field));
+function Rows({ clip: { rows, element }, names, t }: { clip: ChangedClip; names: ReadonlyMap<string, string>; t: Translate }): ReactNode {
+	const shown = readableRows(rows.filter(({ field }) => !HIDDEN_FIELDS.has(field)), element);
 	return (
 		<span className="text-muted-foreground flex flex-col text-xs">
 			{shown.slice(0, ROWS_SHOWN).map((row) => (
 				<span key={row.field} className="truncate">
-					{effectChangeText(row, t, names) ?? maskChangeText(row, t) ?? `${fieldName(row.field, t)}: ${shownValue(row.field, row.from)} → ${shownValue(row.field, row.to)}`}
+					{changeText(row, element, t, names)}
 				</span>
 			))}
 			{shown.length > ROWS_SHOWN && <span>{t("draftCard.more", { count: shown.length - ROWS_SHOWN })}</span>}

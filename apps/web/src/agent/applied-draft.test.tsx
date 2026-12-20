@@ -4,7 +4,7 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import type { MediaTime } from "@/wasm";
 import { mediaTimeFromSeconds, mediaTimeToSeconds } from "@/wasm";
-import type { TScene, TimelineElement } from "@/timeline";
+import type { TScene, TimelineElement, TimelineTrack } from "@/timeline";
 import { fixture, t, text } from "@/timeline/__tests__/compound-fixtures";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
@@ -22,7 +22,9 @@ const { SessionDrafts } = await import("./components/session-drafts");
 const { aiDialogView } = await import("./components/ai-indicator");
 const { playChanges, playStretches } = await import("./play-changes");
 const { dismissWhileAway, useWhileAway } = await import("./while-away");
-const { AppliedDraftCard, ChangeList, shownValue } = await import("./components/applied-draft-card");
+const { AppliedDraftCard, ChangeList, changeText, shownValue } = await import("./components/applied-draft-card");
+const { readableRows } = await import("./components/setting-change-text");
+const { createTranslator } = await import("@/i18n/translate");
 
 /** The fixture after a draft: the title moved from 2 s to 4 s, the box deleted, a caption added at 8 s. */
 function drafted(before: TScene[]): TScene[] {
@@ -69,6 +71,40 @@ describe("what a draft changed", () => {
 		expect(at("said")).toEqual({ start: 8, end: 9 });
 		// On a timeline that does not hold them, they have no place.
 		expect(placesOn({ sceneId: "elsewhere", scenes: after, before, mediaName: new Map(), clips }).size).toBe(0);
+	});
+
+	/** What the list says when `changes` are made to a clip of the fixture. */
+	const said = (id: string, changes: Record<string, unknown>, base: Record<string, unknown> = {}) => {
+		const scenesWith = (extra: Record<string, unknown>) => fixture().map((scene) => {
+			const withClip = (track: TimelineTrack) => ({
+				...track,
+				elements: track.elements.map((element) => (element.id === id ? { ...element, ...extra, params: { ...element.params, ...(extra.params as object) } } : element)),
+			}) as never;
+			return { ...scene, tracks: { overlay: scene.tracks.overlay.map(withClip), main: withClip(scene.tracks.main), audio: scene.tracks.audio.map(withClip) } };
+		});
+		const translate = createTranslator("en");
+		return changedClips({ before: scenesWith(base), after: scenesWith({ ...base, ...changes, params: { ...(base.params as object), ...(changes.params as object) } }), mediaName: new Map() })
+			.flatMap(({ rows, element }) => readableRows(rows, element).map((row) => changeText(row, element, translate, new Map())));
+	};
+
+	test("a setting by its panel's name, its value as the field shows it, and its default when it was never set", () => {
+		expect(said("bg", { params: { "transform.positionX": 120.456, "transform.scaleX": 1.5, opacity: 0.5, blendMode: "multiply", muted: true } }).sort())
+			.toEqual(["Blend Mode: Normal → Multiply", "Muted: Off → On", "Opacity: 100% → 50%", "Position X: 0 → 120.46", "Scale X: 100% → 150%"]);
+		expect(said("title", { params: { content: "Halo semua", color: "#ff0000", fontSize: 20 } }, { params: { content: "", color: "#ffffff", fontSize: 15 } }).sort())
+			.toEqual(["Color: #ffffff → #ff0000", "Content: — → “Halo semua”", "Font Size: 15 → 20"]);
+		// A shape's own setting, and one that no panel knows.
+		expect(said("box", { params: { fill: "#00ff00", somethingNew: 2 } }, { params: { fill: "#ffffff" } })).toEqual(["Fill: #ffffff → #00ff00", "somethingNew: — → 2"]);
+	});
+
+	test("a size kept in proportion is one line, and a setting only written down at its default is none", () => {
+		expect(said("bg", { params: { "transform.scaleX": 0.8, "transform.scaleY": 0.8, "transform.positionY": 0, volume: 0 } })).toEqual(["Scale: 100% → 80%"]);
+	});
+
+	test("an animation by its name, and keyframes by their property and how many there are", () => {
+		expect(said("title", { params: { "animation.in": "pop", "animation.inDuration": 0.5 } })).toEqual(["In: None → Pop", "In length: — → 0.5 s"]);
+		const keyed = (count: number) => ({ keys: Array.from({ length: count }, (_, i) => ({ id: `k${i}`, time: t(i), value: i })) });
+		expect(said("bg", { animations: { opacity: keyed(3) } }, { animations: { opacity: keyed(2) } })).toEqual(["Keyframes: Opacity: 2 → 3"]);
+		expect(said("box", { animations: { "params.cornerRadius": keyed(2) } })).toEqual(["Keyframes: Corner radius: 0 → 2"]);
 	});
 
 	test("values read as the list shows them", () => {
