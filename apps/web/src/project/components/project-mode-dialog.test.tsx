@@ -21,7 +21,7 @@ const { NewProjectButton } = await import("@/home/projects-tab");
 const { useProjectsStore } = await import("@/home/projects-store");
 
 const dom = new Window({ url: "http://127.0.0.1:3000/" });
-const globals = { window: dom, document: dom.document, navigator: dom.navigator, Node: dom.Node, HTMLElement: dom.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true };
+const globals = { window: dom, document: dom.document, navigator: dom.navigator, Node: dom.Node, HTMLElement: dom.HTMLElement, localStorage: dom.localStorage, IS_REACT_ACT_ENVIRONMENT: true };
 const originals = Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
 beforeAll(() => {
 	for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
@@ -57,7 +57,7 @@ test("a new project is made with the mode chosen for it, or none; generating can
 		expect(button("Generating").disabled).toBe(true);
 		expect(button("Generating").textContent).toContain("Coming soon");
 		await act(async () => { button("Editing").click(); });
-		expect(create).toHaveBeenCalledWith({ name: "New project", mode: "editing", autoNamed: true });
+		expect(create).toHaveBeenCalledWith({ name: "New project", mode: "editing", autoNamed: true, canvasSize: { width: 1080, height: 1920 } });
 		expect(pushed.at(-1)).toBe("/editor/new-id");
 		// Back on the list it shows: nothing left from before hides it.
 		expect(useProjectsStore.getState()).toMatchObject({ searchQuery: "", modeFilter: "all", showArchived: false });
@@ -71,10 +71,61 @@ test("a new project is made with the mode chosen for it, or none; generating can
 
 		await act(async () => { button("New project").click(); });
 		await act(async () => { button("Start without a mode").click(); });
-		expect(create).toHaveBeenLastCalledWith({ name: "New project", mode: undefined, autoNamed: true });
+		expect(create).toHaveBeenLastCalledWith({ name: "New project", mode: undefined, autoNamed: true, canvasSize: undefined });
 	} finally {
 		await act(async () => { root.unmount(); });
 		create.mockRestore();
+	}
+});
+
+test("a new project starts with the frame on its card, the one picked, or the first clip's (#1721)", async () => {
+	dom.localStorage.clear();
+	const chosen: unknown[] = [];
+	const dialog = (isOpen: boolean) => <LocaleProvider initialLocale="en"><ProjectModeDialog isOpen={isOpen} purpose="new" onOpenChange={() => {}} onChoose={(...choice) => chosen.push(choice)} /></LocaleProvider>;
+	const root = await render(dialog(true));
+	const reopen = async () => {
+		await act(async () => { root.render(dialog(false)); });
+		await act(async () => { root.render(dialog(true)); });
+	};
+	const radios = () => [...dom.document.querySelectorAll("input[type=radio]")] as unknown as HTMLInputElement[];
+	const pick = (value: string) => act(async () => { radios().find((radio) => radio.value === value)!.click(); });
+	try {
+		await reopen();
+		expect(radios().map((radio) => [radio.value, radio.checked])).toEqual([["9:16", false], ["16:9", false], ["1:1", false], ["match", false]]);
+		expect(button("Editing").textContent).toContain("Vertical 9:16");
+		expect(button("Creating").textContent).toContain("Wide 16:9");
+		await act(async () => { button("Editing").click(); });
+		await act(async () => { button("Creating").click(); });
+		await act(async () => { button("Start without a mode").click(); });
+		expect(chosen.splice(0)).toEqual([["editing", "9:16"], ["creating", "16:9"], [null, "match"]]);
+
+		await pick("1:1");
+		expect(button("Editing").textContent).toContain("Square 1:1");
+		expect(button("Creating").textContent).toContain("Square 1:1");
+		await act(async () => { button("Start without a mode").click(); });
+		await act(async () => { button("Editing").click(); });
+		expect(chosen.splice(0)).toEqual([[null, "1:1"], ["editing", "1:1"]]);
+
+		// Next time nothing is picked yet, and Editing starts with what was last picked for it. Creating is not changed.
+		await reopen();
+		expect(radios().some((radio) => radio.checked)).toBe(false);
+		expect(button("Editing").textContent).toContain("Square 1:1");
+		expect(button("Creating").textContent).toContain("Wide 16:9");
+		await pick("match");
+		await act(async () => { button("Editing").click(); });
+		await reopen();
+		expect(button("Editing").textContent).toContain("Match my first clip");
+
+		// Something unreadable is no reason to fail.
+		dom.localStorage.setItem("bopcut-new-project-frames", '{"editing":"7:3"');
+		await reopen();
+		expect(button("Editing").textContent).toContain("Vertical 9:16");
+		dom.localStorage.setItem("bopcut-new-project-frames", '{"editing":"7:3"}');
+		await reopen();
+		expect(button("Editing").textContent).toContain("Vertical 9:16");
+	} finally {
+		dom.localStorage.clear();
+		await act(async () => { root.unmount(); });
 	}
 });
 
@@ -83,6 +134,9 @@ test("changing a mode shows the current one and can clear it", async () => {
 	const root = await render(<ProjectModeDialog isOpen purpose="change" current="creating" onOpenChange={() => {}} onChoose={(mode) => chosen.push(mode)} />);
 	try {
 		expect(button("Creating").getAttribute("aria-pressed")).toBe("true");
+		// Only a new project picks its frame here.
+		expect(dom.document.querySelectorAll("input[type=radio]")).toHaveLength(0);
+		expect(button("Editing").textContent).not.toContain("9:16");
 		expect(button("Editing").getAttribute("aria-pressed")).toBe("false");
 		await act(async () => { button("Editing").click(); });
 		await act(async () => { button("No mode").click(); });

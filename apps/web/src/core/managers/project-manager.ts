@@ -138,12 +138,12 @@ export class ProjectManager {
 	}
 
 	/** `autoNamed`: `name` is the placeholder a new project gets, and its first media renames it (nameAfterMedia). */
-	async createNewProject({ name, mode, autoNamed }: { name: string; mode?: ProjectMode; autoNamed?: boolean }): Promise<string> {
+	async createNewProject({ name, mode, autoNamed, canvasSize }: { name: string; mode?: ProjectMode; autoNamed?: boolean; canvasSize?: TCanvasSize }): Promise<string> {
 		const take = this.editor.voiceOver.finishForNavigation();
 		if (take) await take;
 		// Someone who turned ripple editing on for every track keeps that.
 		const ripplesMain = mode === "editing" && ripplesMainByDefault(pageEditorStyle()) && !useTimelineStore.getState().rippleEditingEnabled;
-		const newProject = buildNewProject({ name, mode, autoNamed, ripplesMain });
+		const newProject = buildNewProject({ name, mode, autoNamed, ripplesMain, canvasSize });
 
 		this.advanceSession();
 		this.supersedeLoads();

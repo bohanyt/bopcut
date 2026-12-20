@@ -63,6 +63,7 @@ import { DeleteProjectDialog } from "@/project/components/delete-project-dialog"
 import { ProjectInfoDialog } from "@/project/components/project-info-dialog";
 import { RenameProjectDialog } from "@/project/components/rename-project-dialog";
 import { ProjectModeDialog, projectModeLabel } from "@/project/components/project-mode-dialog";
+import { newFrameSize, type NewFrame } from "@/project/new-frame";
 import type { ProjectMode } from "@/project/types";
 import { cn } from "@/utils/ui";
 
@@ -323,14 +324,14 @@ function useCreateProject() {
 	const { t } = useI18n();
 	const router = useRouter();
 	const [isChoosing, setIsChoosing] = useState(false);
-	const create = async (mode: ProjectMode | null) => {
+	const create = async (mode: ProjectMode | null, frame: NewFrame) => {
 		setIsChoosing(false);
 		try {
 			const editor = await loadEditor("projects.createFailed");
 			if (!editor) return;
 			const name = t("projects.newProject");
 			// Named after its first media until the person names it (#1736).
-			const projectId = await editor.project.createNewProject({ name, mode: mode ?? undefined, autoNamed: true });
+			const projectId = await editor.project.createNewProject({ name, mode: mode ?? undefined, autoNamed: true, canvasSize: newFrameSize(frame) ?? undefined });
 			revealNewProject({ name, mode: mode ?? undefined });
 			router.push(`/editor/${projectId}`);
 		} catch (error) {
@@ -340,7 +341,7 @@ function useCreateProject() {
 		}
 	};
 	const dialog = (
-		<ProjectModeDialog isOpen={isChoosing} onOpenChange={setIsChoosing} purpose="new" onChoose={(mode) => void create(mode)} />
+		<ProjectModeDialog isOpen={isChoosing} onOpenChange={setIsChoosing} purpose="new" onChoose={(mode, frame) => void create(mode, frame)} />
 	);
 	const start = () => {
 		preloadEditor();
