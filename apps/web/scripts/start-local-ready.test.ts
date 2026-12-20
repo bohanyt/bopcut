@@ -1,0 +1,119 @@
+import { expect, test } from "bun:test";
+import { execFileSync, spawn } from "node:child_process";
+import { promises as fs } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const launcher = fileURLToPath(new URL("../../../script/start-local.mjs", import.meta.url));
+const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", windowsHide: true, stdio: ["ignore", "pipe", "pipe"] }).trim();
+
+/** An editor of one file, built by `bun run build` as the launcher runs it. */
+const BUILD = `import { mkdir, readFile, writeFile } from "node:fs/promises";
+const out = ".next/standalone/apps/web";
+await mkdir(out, { recursive: true });
+await writeFile(out + "/.env.production", "SECRET=1");
+await writeFile(out + "/server.js", \`const server = require("node:http").createServer((req, res) => {
+ res.end(\${JSON.stringify((await readFile("VERSION", "utf8")).trim())});
+ if (req.url === "/stop") { res.on("close", () => process.exit(0)); }
+});
+server.listen(Number(process.env.PORT), process.env.HOSTNAME);\`);`;
+
+test("a published build is downloaded instead of built, and an update waits until it is there", async () => {
+	const root = await fs.mkdtemp(path.join(os.tmpdir(), "bopcut-ready-"));
+	const [origin, maker, clone, published] = ["origin", "maker", "clone", "published"].map((name) => path.join(root, name));
+	const web = path.join(origin, "apps", "web");
+	await fs.mkdir(web, { recursive: true });
+	await fs.mkdir(path.join(origin, "script"));
+	await fs.copyFile(launcher, path.join(origin, "script", "start-local.mjs"));
+	await fs.writeFile(path.join(origin, ".gitignore"), ".next/\nnode_modules/\nworkspace/\n.env*\n!.env.example\n.bopencut-updates.jsonl\n");
+	await fs.writeFile(path.join(origin, "package.json"), JSON.stringify({ name: "test-root", workspaces: ["apps/*"] }));
+	await fs.writeFile(path.join(web, "package.json"), JSON.stringify({ name: "test-editor", scripts: { build: "bun build.mjs" } }));
+	await fs.writeFile(path.join(web, "build.mjs"), BUILD);
+	await fs.writeFile(path.join(web, ".env.example"), "NEXT_PUBLIC_SITE_URL=http://localhost:3000\n");
+	execFileSync(process.execPath, ["--no-env-file", "install"], { cwd: origin, windowsHide: true, stdio: "pipe" });
+	git(origin, "init", "-b", "main");
+	git(origin, "config", "user.name", "Test");
+	git(origin, "config", "user.email", "test@example.test");
+	const commit = async (version: string) => {
+		await fs.writeFile(path.join(web, "VERSION"), version);
+		git(origin, "add", ".");
+		git(origin, "commit", "-m", version);
+		return git(origin, "rev-parse", "HEAD");
+	};
+	const asked: string[] = [];
+	const site = Bun.serve({ port: 0, hostname: "127.0.0.1", async fetch(request) {
+		const name = new URL(request.url).pathname.slice(1);
+		asked.push(name);
+		const file = Bun.file(path.join(published, name));
+		return await file.exists() ? new Response(file) : new Response("Not Found", { status: 404 });
+	} });
+	const env: NodeJS.ProcessEnv = { ...process.env, BOPCUT_PREBUILT: "1", BOPCUT_BUILDS_URL: site.url.href, BOPENCUT_AUTO_UPDATE: "1" };
+	for (const name of ["BOPENCUT_DATA", "AGENT_WORKSPACE", "AGENT_FILES_ROOT"]) delete env[name];
+	const run = (cwd: string, ...flags: string[]) => {
+		const child = spawn(process.execPath, ["--no-env-file", "script/start-local.mjs", ...flags], { cwd, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+		const output = { log: "" };
+		for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk) => { output.log += chunk; });
+		return { child, output, done: new Promise<number | null>((resolve) => child.once("close", resolve)) };
+	};
+	/** Publishes the commit checked out in origin, as CI does. */
+	const publish = async () => {
+		await fs.rm(maker, { recursive: true, force: true });
+		git(root, "clone", origin, maker);
+		const { done, output } = run(maker, `--pack=${published}`);
+		if (await done !== 0) throw new Error(output.log);
+	};
+	const probe = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response() });
+	const { port } = probe;
+	await probe.stop(true);
+	/** Starts the clone until it serves, and answers what it serves and said. */
+	const start = async () => {
+		const { child, output, done } = run(clone, `--port=${port}`);
+		for (let attempt = 0; attempt < 1000 && child.exitCode === null && !output.log.includes("Open http"); attempt++) await Bun.sleep(20);
+		if (!output.log.includes("Open http")) {
+			child.kill();
+			await done;
+			throw new Error(output.log);
+		}
+		const version = await (await fetch(`http://127.0.0.1:${port}/`)).text();
+		await fetch(`http://127.0.0.1:${port}/stop`).catch(() => {});
+		await done;
+		return { version, log: output.log };
+	};
+	const builds = path.join(clone, ".git", "bopencut-local", "builds");
+	try {
+		const first = await commit("first");
+		await publish();
+		git(root, "clone", origin, clone);
+		// As the installer leaves it: the defaults are no reason to build.
+		await fs.writeFile(path.join(clone, "apps", "web", ".env.local"), 'NEXT_PUBLIC_SITE_URL="http://localhost:3000"\nFREESOUND_API_KEY=x\n');
+		expect(await start()).toMatchObject({ version: "first" });
+		// Nothing was installed or built, no archive stays, and the packed build had no env file.
+		expect(await fs.readdir(path.join(clone, ".git", "bopencut-local"))).not.toContain("source");
+		expect(await fs.readdir(builds)).toEqual([first]);
+		expect(await fs.readdir(path.join(builds, first, "apps", "web"))).toEqual([".env.local", "server.js"]);
+
+		const second = await commit("second");
+		const early = await start();
+		expect(early).toMatchObject({ version: "first", log: expect.stringContaining("Update skipped: the new version is not ready to download yet") });
+		await publish();
+		const [archive] = (await fs.readdir(published)).filter((name) => name.includes(second) && name.endsWith(".tar.gz"));
+		const whole = await fs.readFile(path.join(published, archive));
+		await fs.writeFile(path.join(published, archive), whole.subarray(0, whole.length - 20));
+		expect(await start()).toMatchObject({ version: "first", log: expect.stringContaining("the download arrived damaged") });
+		expect(await fs.readdir(builds)).toEqual([first]);
+		await fs.writeFile(path.join(published, archive), whole);
+		expect(await start()).toMatchObject({ version: "second" });
+		expect((await fs.readdir(builds)).sort()).toEqual([first, second].sort());
+
+		// A value that is built in makes this checkout's build its own.
+		await fs.writeFile(path.join(clone, "apps", "web", ".env.local"), "NEXT_PUBLIC_SITE_URL=https://cut.example\n");
+		await commit("third");
+		asked.length = 0;
+		expect(await start()).toMatchObject({ version: "third" });
+		expect(asked).toEqual([]);
+	} finally {
+		await site.stop(true);
+		await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+	}
+}, 120_000);

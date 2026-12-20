@@ -1,0 +1,110 @@
+name: Editor builds
+
+# Builds each commit of main that passed its checks as an installed editor, once per kind of computer, and publishes
+# the archives. The launcher downloads them (script/start-local.mjs, readyBuild) instead of building there.
+on:
+  workflow_run:
+    workflows: ["Bun CI"]
+    types: [completed]
+    branches: [main]
+  pull_request:
+    branches: [main]
+    paths: ["script/start-local.mjs", ".github/workflows/editor-builds.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# On main a running build finishes; of those waiting only the newest stays.
+concurrency:
+  group: editor-builds-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    # A branch called main in a fork starts this as well: only pushes to this repository count.
+    if: >-
+      github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository)
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    name: editor on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76
+        with:
+          bun-version: 1.2.18
+
+      - name: Build and pack
+        run: bun script/start-local.mjs --pack=ready
+
+      # As on a computer that has nothing yet: the launcher downloads the archive, unpacks it and starts the editor.
+      - name: Start the packed editor
+        env:
+          BOPCUT_PREBUILT: "1"
+          BOPCUT_BUILDS_URL: http://127.0.0.1:3199
+        run: |
+          rm -rf .git/bopencut-local
+          bun -e 'Bun.serve({ port: 3199, hostname: "127.0.0.1", fetch: async (request) => {
+            const file = Bun.file("ready" + new URL(request.url).pathname);
+            return await file.exists() ? new Response(file) : new Response("", { status: 404 });
+          } })' &
+          bun script/start-local.mjs --no-update --port=3111 > start.log 2>&1 &
+          for attempt in $(seq 1 90); do grep -q "Open http" start.log && break; sleep 1; done
+          cat start.log
+          test ! -e .git/bopencut-local/source
+          curl -fsS -o /dev/null http://127.0.0.1:3111/
+          curl -fsS http://127.0.0.1:3111/api/mcp -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" \
+            -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | grep -q submit_draft
+          du -sm .git/bopencut-local/builds ready
+
+      - name: Keep the archive for publishing
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: editor-${{ matrix.os }}
+          path: ready
+          retention-days: 3
+          compression-level: 0
+
+  publish:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Collect the archives
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: ready
+          merge-multiple: true
+
+      # A checksum says that its archive is there: it comes after it, and goes before it.
+      - name: Publish, and keep the newest five
+        run: |
+          gh release view editor-builds > /dev/null 2>&1 || gh release create editor-builds --prerelease --latest=false \
+            --title "Ready editor builds" \
+            --notes "The newest builds of the editor, made from main after its checks passed. bopcut's launcher downloads them by itself: to install bopcut, see the README."
+          gh release upload editor-builds ready/*.tar.gz --clobber
+          gh release upload editor-builds ready/*.sha256 --clobber
+          gh release view editor-builds --json assets --jq '
+            [.assets[] | select(.name | test("^bopcut-[0-9a-f]{40}-")) | { name, at: .createdAt, commit: .name[7:47] }]
+            | group_by(.commit) | sort_by(map(.at) | max) | .[:-5] | flatten | sort_by(.name | endswith(".tar.gz")) | .[].name' |
+          while read -r name; do gh release delete-asset editor-builds "$name" --yes; done
