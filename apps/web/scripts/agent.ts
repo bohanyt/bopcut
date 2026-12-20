@@ -84,9 +84,10 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			...(command === "words" && { media: { type: "string" }, language: { type: "string" }, again: { type: "boolean" }, json: { type: "boolean" } }),
 			...(command === "silence-plan" && { "min-gap": { type: "string" }, pad: { type: "string" }, "keep-fillers": { type: "boolean" },
 				"keep-lead": { type: "boolean" }, tail: { type: "boolean" }, "ignore-media": { type: "string" }, "no-audio-check": { type: "boolean" },
+				from: { type: "string" }, to: { type: "string" }, "scene-id": { type: "string" },
 				// The answer is always JSON; the flag is accepted like on the commands that also print text.
 				json: { type: "boolean" } }),
-			...(command === "beats" && { media: { type: "string" }, json: { type: "boolean" } }),
+			...(command === "beats" && { media: { type: "string" }, "scene-id": { type: "string" }, json: { type: "boolean" } }),
 			...(command === "read-timeline" && { "scene-id": { type: "string" }, "track-ids": { type: "string" }, "element-ids": { type: "string" }, json: { type: "boolean" } }),
 			...(command === "apply-ops" && { file: { type: "string" }, force: { type: "boolean" }, json: { type: "boolean" } }),
 			...(command === "read-changes" && { after: { type: "string" }, json: { type: "boolean" } }),
@@ -317,10 +318,10 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 		} };
 	}
 	if (command === "beats" && (!projectId || (media !== undefined && !media.split(",").some((name) => name.trim())))) {
-		throw new Error("Use beats --project-id ID [--media NAME,...]: beats, bars and energy sections of the music on the timeline, or of the named files.");
+		throw new Error("Use beats --project-id ID [--media NAME,...] [--scene-id ID]: beats, bars and energy sections of the music on the timeline, or of the named files.");
 	}
 	if (command === "silence-plan" && !projectId) {
-		throw new Error("Use silence-plan --project-id ID [--min-gap SECONDS] [--pad SECONDS] [--keep-fillers] [--keep-lead] [--tail] [--ignore-media NAME,...] [--no-audio-check].");
+		throw new Error("Use silence-plan --project-id ID [--min-gap SECONDS] [--pad SECONDS] [--keep-fillers] [--keep-lead] [--tail] [--ignore-media NAME,...] [--no-audio-check] [--from SECONDS] [--to SECONDS] [--scene-id ID].");
 	}
 	if ((command === "mixes" || command === "angles") && !projectId) throw new Error(`Use ${command} --project-id ID.`);
 	if (command === "versions" && !projectId) throw new Error("Use versions --project-id ID [--save NAME]: the project's earlier versions; --save keeps it as it is now.");
@@ -369,6 +370,9 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 	} : undefined;
 	const silence = command === "silence-plan" ? {
 		...(typeof values["min-gap"] === "string" && { minGap: values["min-gap"] }),
+		...(command === "silence-plan" && typeof values.from === "string" && { from: values.from }),
+		...(command === "silence-plan" && typeof values.to === "string" && { to: values.to }),
+		...(typeof values["scene-id"] === "string" && { sceneId: values["scene-id"] }),
 		...(typeof values.pad === "string" && { pad: values.pad }),
 		...(values["keep-fillers"] === true && { fillers: "0" }),
 		...(values["keep-lead"] === true && { lead: "0" }),
@@ -416,7 +420,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			format: values.png || values.transparent ? "png" : undefined, transparent: values.transparent, allowMissing });
 	}
 	return { command: command as Exclude<Command, "transcript" | "review" | "draft-check" | "scorecard" | "voice" | "separate" | "denoise" | "cutout" | "upscale" | "remove-area" | "image-to-3d" | "auto-rig" | "convert-video" | "join-recording" | "candidates" | "find-media">, projectId, timeoutMs, origin: url.origin,
-		...(media !== undefined && { media }), ...(request && { request }), ...(narration && { narration }), ...(silence && { silence }), ...(part && { silence: part }), ...(cleanTakes && { silence: cleanTakes }), ...(timelineQuery && { silence: timelineQuery }), ...(command === "templates" && typeof values.group === "string" && { silence: { group: values.group } }), ...(post && { post }) }; // silence: query parameters
+		...(media !== undefined && { media }), ...(request && { request }), ...(narration && { narration }), ...(silence && { silence }), ...(part && { silence: part }), ...(cleanTakes && { silence: cleanTakes }), ...(timelineQuery && { silence: timelineQuery }), ...(command === "templates" && typeof values.group === "string" && { silence: { group: values.group } }), ...(command === "beats" && typeof values["scene-id"] === "string" && { silence: { sceneId: values["scene-id"] } }), ...(post && { post }) }; // silence: query parameters
 }
 
 async function transcriptCommand(request: TranscriptRequest, timeoutMs: number) {

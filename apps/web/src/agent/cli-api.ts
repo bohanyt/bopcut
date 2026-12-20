@@ -7,7 +7,7 @@ import { readJsonLimited, TOO_LARGE, tooLargeResponse } from "./request-body";
 import { isCliRenderRunning, isPresenceSettled, isProjectOpen, startRender } from "./render-server";
 import { reserveEditorActivity, reserveReview } from "./review-activity";
 import { readSilencePlan, readTranscriptView } from "./transcript-view-server";
-import { DEFAULT_SILENCE_OPTIONS } from "./silence-plan";
+import { DEFAULT_SILENCE_OPTIONS, planInRange } from "./silence-plan";
 import { readCleanTakesPlan } from "./clean-takes-server";
 import { getStoredWords } from "@/transcription/stored-words-server";
 import { readMusicBeats } from "./music-beats-server";
@@ -103,7 +103,7 @@ export async function handleCli(req: Request, action: string, workspace: string)
 			}
 		}
 		if (action === "silence-plan" && req.method === "GET") {
-			const usage = "Use silence-plan --project-id ID [--min-gap SECONDS] [--pad SECONDS] [--keep-fillers] [--keep-lead] [--tail] [--ignore-media NAME,...] [--no-audio-check].";
+			const usage = "Use silence-plan --project-id ID [--min-gap SECONDS] [--pad SECONDS] [--keep-fillers] [--keep-lead] [--tail] [--ignore-media NAME,...] [--no-audio-check] [--from SECONDS] [--to SECONDS] [--scene-id ID].";
 			const number = (key: string, fallback: number, min: number, max: number) => {
 				const value = url.searchParams.get(key);
 				const parsed = value === null ? fallback : value.trim() ? Number(value) : NaN;
@@ -112,14 +112,16 @@ export async function handleCli(req: Request, action: string, workspace: string)
 			const minGap = number("minGap", DEFAULT_SILENCE_OPTIONS.minGap, 0.05, 10);
 			const pad = number("pad", DEFAULT_SILENCE_OPTIONS.pad, 0, 1);
 			const ignore = (url.searchParams.get("ignore") ?? "").split(",").map((name) => name.trim()).filter(Boolean);
-			if (!requested || !Number.isFinite(minGap) || !Number.isFinite(pad) || ignore.length > 50) return json({ error: usage }, 400);
+			const from = number("from", 0, 0, 86_400), to = number("to", Infinity, 0, Infinity);
+			if (!requested || !Number.isFinite(minGap) || !Number.isFinite(pad) || ignore.length > 50 || Number.isNaN(from) || Number.isNaN(to) || to <= from) return json({ error: usage }, 400);
 			try {
-				return json(await readSilencePlan(requested, {
+				const plan = await readSilencePlan(requested, {
 					minGap, pad, ignoreMedia: ignore,
 					fillers: url.searchParams.get("fillers") !== "0",
 					lead: url.searchParams.get("lead") !== "0",
 					tail: url.searchParams.get("tail") === "1",
-				}, req.signal, { audioCheck: url.searchParams.get("audio") !== "0" }));
+				}, req.signal, { audioCheck: url.searchParams.get("audio") !== "0", sceneId: url.searchParams.get("sceneId") ?? undefined });
+				return json(url.searchParams.has("from") || url.searchParams.has("to") ? planInRange(plan, from, to) : plan);
 			} catch (error) {
 				return json({ error: error instanceof Error ? error.message : "Could not plan the silence cuts." }, 400);
 			}
@@ -137,9 +139,9 @@ export async function handleCli(req: Request, action: string, workspace: string)
 		}
 		if (action === "beats" && req.method === "GET") {
 			const names = (url.searchParams.get("media") ?? "").split(",").map((name) => name.trim()).filter(Boolean);
-			if (!requested || names.length > 6) return json({ error: "Use beats --project-id ID [--media NAME,...] (at most 6 files)." }, 400);
+			if (!requested || names.length > 6) return json({ error: "Use beats --project-id ID [--media NAME,...] [--scene-id ID] (at most 6 files)." }, 400);
 			try {
-				return json(await readMusicBeats(requested, names, req.signal));
+				return json(await readMusicBeats(requested, names, req.signal, { sceneId: url.searchParams.get("sceneId") ?? undefined }));
 			} catch (error) {
 				return json({ error: error instanceof Error ? error.message : "Could not read the music's beats." }, 400);
 			}

@@ -149,6 +149,11 @@ test("silence-plan reads the saved timeline and returns frame-exact cut ops, las
 		expect(result.ops).toEqual([{ op: "cut", start: 63 / 30, end: 87 / 30 }, { op: "cut", start: 0, end: 27 / 30 }]);
 		expect(result.cuts.map(({ kind }: { kind: string }) => kind)).toEqual(["lead", "gap"]);
 		expect((await (await call({ projectId: "demo", lead: "0", minGap: "1.5" })).json()).ops).toEqual([]);
+		// A part: only its cuts, the one over its edge shortened to it on a whole frame.
+		const part = await (await call({ projectId: "demo", from: "2.5", to: "6" })).json();
+		expect(part).toMatchObject({ range: { from: 2.5, to: 6 }, ops: [{ op: "cut", start: 2.5, end: 87 / 30 }], removed: 0.4 });
+		expect((await (await call({ projectId: "demo", to: "0.5" })).json()).ops).toEqual([{ op: "cut", start: 0, end: 0.5 }]);
+		expect((await call({ projectId: "demo", from: "5", to: "4" })).status).toBe(400);
 		expect((await call({ projectId: "demo", pad: "-1" })).status).toBe(400);
 		expect((await call({})).status).toBe(400);
 		expect(await fs.readdir(workspace)).toEqual(["projects"]);
@@ -214,6 +219,10 @@ test("silence-plan refines the stored words from the sound's pauses and keeps vo
 		const heardOn: (number | undefined)[] = [];
 		await readSilencePlan("demo", options, new AbortController().signal, { readPauses: async (_file, _signal, track) => { heardOn.push(track); return []; } });
 		expect(heardOn).toEqual([1]);
+		// A Mix is planned on its own timeline, named in the answer; one the project does not have is refused.
+		const quiet = { audioCheck: false, readPauses: async () => [] };
+		expect(await readSilencePlan("demo", options, new AbortController().signal, { ...quiet, sceneId: root.id })).toMatchObject({ sceneId: root.id });
+		await expect(readSilencePlan("demo", options, new AbortController().signal, { ...quiet, sceneId: "nope" })).rejects.toThrow("list_mixes");
 	} finally {
 		if (data === undefined) delete process.env.BOPENCUT_DATA;
 		else process.env.BOPENCUT_DATA = data;

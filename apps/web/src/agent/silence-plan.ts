@@ -192,3 +192,26 @@ export function planSilenceCuts({ clips, duration, fps, options = DEFAULT_SILENC
 		ops: [...cuts].sort((a, b) => b.start - a.start).map(({ start, end }) => ({ op: "cut" as const, start, end })),
 	};
 }
+
+/**
+ * The plan for a part of the timeline only (a note such as "0:12 to 0:18 is too slow"): its cuts inside [from, to],
+ * a cut over an edge shortened to it on whole frames, and the pauses it left alone there.
+ */
+export function planInRange<T extends ReturnType<typeof planSilenceCuts>>(plan: T, from: number, to: number): T & { range: { from: number; to: number } } {
+	// On a frame already, it stays there.
+	const [start, end] = [Math.ceil(from * plan.fps - 1e-6) / plan.fps, to === Infinity ? Infinity : Math.floor(to * plan.fps + 1e-6) / plan.fps];
+	const touches = (span: Span) => span.end > start && span.start < end;
+	const cuts = plan.cuts.filter(touches).flatMap((cut) => {
+		const inside = { start: Math.max(cut.start, start), end: Math.min(cut.end, end) };
+		return inside.end - inside.start >= 1 / plan.fps - 1e-6 ? [{ ...cut, ...inside, seconds: Math.round((inside.end - inside.start) * 1000) / 1000 }] : [];
+	});
+	const { skipped, onVoice, ...rest } = plan as T & { skipped?: SkippedSilence[]; onVoice?: VoicedSilence[] };
+	const keptSkipped = skipped?.filter(touches) ?? [];
+	const keptVoice = onVoice?.filter(touches) ?? [];
+	return {
+		...rest, range: { from: start, to: Math.min(end, plan.duration) }, cuts,
+		removed: Math.round(cuts.reduce((sum, cut) => sum + cut.end - cut.start, 0) * 1000) / 1000,
+		...(keptSkipped.length && { skipped: keptSkipped }), ...(keptVoice.length && { onVoice: keptVoice }),
+		ops: [...cuts].sort((a, b) => b.start - a.start).map(({ start: cutStart, end: cutEnd }) => ({ op: "cut" as const, start: cutStart, end: cutEnd })),
+	} as unknown as T & { range: { from: number; to: number } };
+}

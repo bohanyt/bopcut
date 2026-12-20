@@ -1,0 +1,138 @@
+// What a draft left to look at (#1981): the export panel's quick checks and the draft check's flashes, run on the
+// part of the timeline the draft changed, as at most five lines that each name the op that fixes it. Advice only:
+// nothing here stops or changes a draft. Data only, so it costs about what opening the Export panel costs.
+import { checkBeforeExport, type ExportCheck } from "@/export/check-before-export";
+import { calculateTotalDuration, type TimelineElement, type TScene } from "@/timeline";
+import { TICKS_PER_SECOND } from "@/wasm";
+import { inspectDraft } from "./draft-check";
+import type { ReviewMedia } from "./review-checks";
+import { visibleRangeElements } from "./range-view-project";
+
+export const MAX_CHECK_LINES = 5;
+
+type Shown = { start: number; end: number; element: TimelineElement; top: TimelineElement };
+
+/** Every clip shown on `root`, by its place in the compound clips around it. */
+function shown(root: TScene, scenes: TScene[]): Map<string, Shown> {
+	const duration = calculateTotalDuration({ tracks: root.tracks }) / TICKS_PER_SECOND;
+	const found = new Map<string, Shown>();
+	if (!(duration > 0)) return found;
+	for (const item of visibleRangeElements(root, scenes, { from: 0, to: duration, rows: 1 })) {
+		const key = [...item.chain.map((parent) => parent.id), item.element.id].join("/");
+		found.set(key, { start: item.start, end: item.end, element: item.element, top: item.chain[0] ?? item.element });
+	}
+	return found;
+}
+
+/** A clip as it is, wherever it sits on the timeline. */
+const content = ({ element }: Shown) => JSON.stringify({ ...element, startTime: 0 });
+
+/**
+ * The seconds of `after` a draft changed (clips added, moved, changed or taken away), and the clips whose content it
+ * changed there (a clip only moved along, as after a cut before it, is not one).
+ */
+export function changedPart(before: { root: TScene; scenes: TScene[] }, after: { root: TScene; scenes: TScene[] }) {
+	const old = shown(before.root, before.scenes), now = shown(after.root, after.scenes);
+	let from = Infinity, to = -Infinity;
+	const tops = new Set<string>();
+	for (const [key, clip] of now) {
+		const was = old.get(key);
+		if (was && was.element === clip.element && was.start === clip.start && was.end === clip.end) continue;
+		const kept = was !== undefined && content(was) === content(clip);
+		if (kept && was.start === clip.start && was.end === clip.end) continue;
+		from = Math.min(from, clip.start, was?.start ?? Infinity);
+		to = Math.max(to, clip.end, was?.end ?? -Infinity);
+		if (!kept) tops.add(clip.top.id);
+	}
+	// What was taken away leaves its place behind, such as a gap.
+	for (const [key, clip] of old) {
+		if (now.has(key)) continue;
+		from = Math.min(from, clip.start);
+		to = Math.max(to, clip.end);
+	}
+	const duration = calculateTotalDuration({ tracks: after.root.tracks }) / TICKS_PER_SECOND;
+	to = Math.min(to, duration);
+	return to > from ? { from, to, tops } : null;
+}
+
+const time = (seconds: number) => `${Math.round(seconds * 100) / 100} s`;
+const quoted = (text: string) => JSON.stringify(text.length > 24 ? `${text.slice(0, 23)}…` : text);
+const refOf = (element: TimelineElement | undefined, id: string) =>
+	element?.agentId ? `{agentId: ${JSON.stringify(element.agentId)}}` : `{id: ${JSON.stringify(id)}}`;
+
+type Line = { rank: number; kind: string; text: string; fix: string };
+
+type Looked = {
+	root: TScene; scenes: TScene[];
+	assets: readonly ReviewMedia[];
+	canvas: { width: number; height: number };
+	fps: number;
+	/** Measures text; the browser's own measuring canvas when left out (the server and tests give one). */
+	measure?: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+};
+
+/**
+ * What to look at in seconds `from`–`to` of `root`, as lines that each name the op that fixes it: text outside the
+ * frame or at its edge (only of the clips in `texts` when given), words cut at an edit, flashes of a frame or two,
+ * and gaps on Main. At most `max` lines; three or more alike are folded into one line. Empty when all is right.
+ */
+export function checkLines({ root, scenes, assets, canvas, fps, measure, from, to, texts, max = MAX_CHECK_LINES }: Looked & {
+	from: number; to: number; texts?: ReadonlySet<string>; max?: number;
+}): string[] {
+	const part = { from, to };
+	const elements = new Map([...shown(root, scenes).values()].map(({ top }) => [top.id, top]));
+	const lines: Line[] = [];
+	const found = checkBeforeExport({ root, scenes, assets, missing: new Set(), canvas, measure, range: part });
+	const textOf = (id: string) => {
+		const element = elements.get(id);
+		return element?.type === "text" ? `Text ${quoted(String(element.params.content ?? ""))} ${refOf(element, id)}` : `The clip ${refOf(element, id)}`;
+	};
+	const place = "set params.fontSize smaller, or params.transform.positionX/Y nearer 0";
+	for (const check of found as ExportCheck[]) {
+		if (texts && "elementId" in check && check.kind.startsWith("text-") && !texts.has(check.elementId)) continue;
+		if (check.kind === "text-outside") lines.push({ rank: 0, kind: check.kind, text: `${textOf(check.elementId)} at ${time(check.at)} goes outside the frame`, fix: place });
+		else if (check.kind === "cut-word") {
+			lines.push({ rank: 1, kind: check.kind, text: `The word ${quoted(check.word)} is cut at ${time(check.at)} by ${refOf(elements.get(check.elementId), check.elementId)}`, fix: `set cut: "words" on it, or move its edge off the word` });
+		} else if (check.kind === "gap") lines.push({ rank: 3, kind: check.kind, text: `Main is empty from ${time(check.at)} to ${time(check.to)}`, fix: `cut {start: ${Math.round(check.at * 1000) / 1000}, end: ${Math.round(check.to * 1000) / 1000}} closes it` });
+		else if (check.kind === "text-at-edge") lines.push({ rank: 4, kind: check.kind, text: `${textOf(check.elementId)} at ${time(check.at)} touches the edge of the frame`, fix: place });
+		else if (check.kind === "text-under-buttons") lines.push({ rank: 5, kind: check.kind, text: `${textOf(check.elementId)} at ${time(check.at)} sits where a phone app's buttons cover it`, fix: "set params.transform.positionX/Y nearer 0" });
+	}
+	const { flashes } = inspectDraft({
+		root, scenes, media: [...assets], from: part.from, to: part.to, canvas, fps, signal: new AbortController().signal,
+	});
+	for (const flash of flashes) {
+		const what = flash.kind === "flash" ? `${flash.frames}-frame flash` : `${flash.frames}-frame sliver`;
+		lines.push({ rank: 2, kind: flash.kind, text: `A ${what} at ${time(flash.from)}`, fix: "lengthen the clip before or after it, or delete the short piece" });
+	}
+	if (!lines.length) return [];
+	// Alike findings fold into one line that names the first.
+	const kinds = new Map<string, Line[]>();
+	for (const line of lines.sort((a, b) => a.rank - b.rank)) kinds.set(line.kind, [...(kinds.get(line.kind) ?? []), line]);
+	const folded = [...kinds.values()].flatMap((alike) => alike.length >= 3
+		? [`${alike.length} like this, the first: ${alike[0].text}: ${alike[0].fix}.`]
+		: alike.map((line) => `${line.text}: ${line.fix}.`));
+	if (folded.length <= max) return folded;
+	return [...folded.slice(0, max - 1), `${folded.length - max + 1} more between ${time(part.from)} and ${time(part.to)}.`];
+}
+
+/**
+ * What to look at after a draft, as lines for its result: checkLines on the part of the timeline it changed, with
+ * only the text it changed. Empty when all is right.
+ */
+export function afterDraftChecks({ before, after, ...looked }: Omit<Looked, "root" | "scenes"> & {
+	before: { root: TScene; scenes: TScene[] };
+	after: { root: TScene; scenes: TScene[] };
+}): string[] {
+	const part = changedPart(before, after);
+	return part ? checkLines({ ...looked, ...after, from: part.from, to: part.to, texts: part.tops }) : [];
+}
+
+/** afterDraftChecks, or none when they fail: a check never costs a draft its result. */
+export function checksOrNone(input: Parameters<typeof afterDraftChecks>[0]): string[] {
+	try {
+		return afterDraftChecks(input);
+	} catch (error) {
+		console.warn("The checks after a draft did not run:", error);
+		return [];
+	}
+}

@@ -76,6 +76,9 @@ describe("reading the project's music", () => {
 			expect(again.music.map(({ media, clips, cached }) => [media.name, clips.length, cached])).toEqual([["Other song", 0, false], ["Song", 1, true]]);
 			expect(decoded).toEqual(["song-1.mp3", "other-1.mp3"]);
 			await expect(readMusicBeats("demo", ["Missing"], signal, { decode })).rejects.toThrow("No media with sound is called Missing. Audio files: Other song, Song, Take.");
+			// A Mix by its id: the music on its timeline; one the project does not have is refused.
+			expect((await readMusicBeats("demo", [], signal, { decode, sceneId: "main" })).music.map(({ media }) => media.name)).toEqual(["Song"]);
+			await expect(readMusicBeats("demo", [], signal, { decode, sceneId: "nope" })).rejects.toThrow("list_mixes");
 		} finally {
 			if (data === undefined) delete process.env.BOPENCUT_DATA;
 			else process.env.BOPENCUT_DATA = data;
@@ -87,7 +90,7 @@ describe("reading the project's music", () => {
 		const call = (query: string) => handleCli(new Request(`http://127.0.0.1:3100/api/agent/cli/beats${query}`), "beats", os.tmpdir());
 		expect((await call("")).status).toBe(400);
 		const many = await call("?projectId=demo&media=a,b,c,d,e,f,g");
-		expect([many.status, (await many.json()).error]).toEqual([400, "Use beats --project-id ID [--media NAME,...] (at most 6 files)."]);
+		expect([many.status, (await many.json()).error]).toEqual([400, "Use beats --project-id ID [--media NAME,...] [--scene-id ID] (at most 6 files)."]);
 	});
 
 	const ffmpeg = Bun.which("ffmpeg");

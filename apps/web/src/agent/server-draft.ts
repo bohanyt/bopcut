@@ -7,6 +7,7 @@
 // caption presets, words, freeze frames and evidence still open the hidden editor. With a tab open the tab
 // applies drafts (one Undo step).
 import { promises as fs } from "node:fs";
+import { createCanvas } from "@napi-rs/canvas";
 import path from "node:path";
 import { isModelFile } from "@/media/media-utils";
 import { parseSourceWords } from "@/media/words";
@@ -37,6 +38,9 @@ import { type BannedMedia, bannedMediaOf } from "./asset-facts-server";
 import { compoundContentElements, walkAgentElements } from "./compound-content";
 import { computeAgentDraft, type DraftOp } from "./draft";
 import { cutsIn } from "./draft-cuts";
+import { checksOrNone } from "./after-draft-checks";
+import type { ReviewMedia } from "./review-checks";
+import { frameRateToFloat } from "@/fps/utils";
 import { consumeAppliedDraft, recordDraftResult } from "./draft-store";
 import type { AgentElement, LoadedMedia } from "./elements";
 import { nextSnapshotTime } from "./history";
@@ -348,8 +352,16 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 	const staged = kept && !posted.refused.length ? stagedDraft({ before, after: outcome.scenes, rootSceneId: scene.id, cuts: cutsIn(outcome.results), ripple: false, applied: changes }) : undefined;
 	if (kept) await noteDraft(projectId, kept.version.id, { at: appliedAt, changes, staged }).catch((error) => console.error(`Could not note a draft with its version (${projectId}):`, error));
 	await writeServerSnapshot(workspace, projectId, signal);
+	// What the draft left to look at, as an editor tab says it (bridge-drafts.ts).
+	const rootAfter = outcome.scenes.find(({ id }) => id === scene.id);
+	const checks = change.length && rootAfter ? checksOrNone({
+		before: { root: scene, scenes: before }, after: { root: rootAfter, scenes: outcome.scenes },
+		// The stored type is the editor's media type.
+		assets: media as ReviewMedia[], canvas, fps: frameRateToFloat(project.settings.fps),
+		measure: createCanvas(1, 1).getContext("2d") as unknown as CanvasRenderingContext2D,
+	}) : [];
 	return finish({
 		ok: true, applied: true, saved: true, savedAt: new Date().toISOString(), seq: posted.seq, ...(kept && { versionBefore: kept.version.id }), ...(!change.length && { timelineChanged: false }),
-		...(posted.refused.length && { refused: posted.refused }), results: outcome.results,
+		...(posted.refused.length && { refused: posted.refused }), ...(checks.length > 0 && { checks }), results: outcome.results,
 	});
 }

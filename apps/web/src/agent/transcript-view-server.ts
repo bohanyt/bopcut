@@ -89,6 +89,17 @@ export async function readReviewableProject(projectId: string, signal: AbortSign
 	return { project, projectFile, dir, activeSceneId: active, root, scenes, media };
 }
 
+/** The timeline a tool works on: a Mix by its ID (list_mixes), or the root timeline. */
+export function timelineOf(root: TScene | null, scenes: TScene[], sceneId?: string): TScene {
+	if (sceneId === undefined) {
+		if (!root) throw new Error("No timeline was saved for this project.");
+		return root;
+	}
+	const scene = scenes.find(({ id }) => id === sceneId);
+	if (!scene) throw new Error(`No Mix ${JSON.stringify(sceneId)} in this project: list_mixes names them.`);
+	return scene;
+}
+
 /** The one media file with this ID or name; two with the same name are told apart by ID. */
 export function mediaNamed<T extends { id: string; name: string }>(media: readonly T[], name: string): T {
 	const exact = media.find(({ id }) => id === name);
@@ -133,9 +144,10 @@ const EDGE_PAUSE = 0.18;
  * pauses could not be heard (a loud floor) or read is listed under `audio` and planned from its words.
  */
 export async function readSilencePlan(projectId: string, options: SilenceOptions, signal: AbortSignal,
-	{ audioCheck = true, readPauses = ffmpegPauses() }: { audioCheck?: boolean; readPauses?: ReadPauses } = {}) {
-	const { project, root, scenes, media, dir } = await readReviewableProject(projectId, signal);
-	if (!root) throw new Error("No timeline was saved for this project.");
+	{ audioCheck = true, readPauses = ffmpegPauses(), sceneId }: { audioCheck?: boolean; readPauses?: ReadPauses; sceneId?: string } = {}) {
+	const { project, root: saved, scenes, media, dir } = await readReviewableProject(projectId, signal);
+	// Another Mix, such as a 9:16 one: its own timeline is planned, and its draft names it with sceneId.
+	const root = timelineOf(saved, scenes, sceneId);
 	const rate: unknown = project.settings?.fps;
 	const fps = typeof rate === "number" && rate > 0 ? rate
 		: isRecord(rate) && typeof rate.numerator === "number" && typeof rate.denominator === "number" && rate.numerator > 0 && rate.denominator > 0
@@ -171,7 +183,7 @@ export async function readSilencePlan(projectId: string, options: SilenceOptions
 	const plan = planSilenceCuts({ clips: timelineTranscript(root, scenes, refined, { groupWords: false }),
 		duration: calculateTotalDuration({ tracks: root.tracks }) / TICKS_PER_SECOND, fps, options, pauses: found });
 	return {
-		...plan,
+		...plan, ...(sceneId !== undefined && { sceneId }),
 		audio: audioCheck ? { checked, ...(noisy.length && { noisy }), ...(failed.length && { failed }) } : "off" as const,
 	};
 }

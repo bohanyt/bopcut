@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { TranscriptClip } from "./packed-transcript";
-import { DEFAULT_SILENCE_OPTIONS, isFiller, pausesHeard, planSilenceCuts } from "./silence-plan";
+import { DEFAULT_SILENCE_OPTIONS, isFiller, pausesHeard, planInRange, planSilenceCuts } from "./silence-plan";
 import { pausesFromLog } from "./silence-audio-server";
 
 const clip = (id: string, start: number, end: number, words: [string, number, number][] | null, media = id): TranscriptClip => ({
@@ -131,4 +131,16 @@ describe("with the sound's pauses, cuts stay off voice the words do not cover (#
 		expect(pausesFromLog("silence_start: 3\nsize=N/A time=00:01:05.50 bitrate=N/A\n")).toEqual([[3, Infinity]]);
 		expect(pausesFromLog("size=N/A time=N/A bitrate=N/A\n")).toEqual([]);
 	});
+});
+
+test("a part of the timeline keeps only its cuts, the ones over its edges shortened to it on whole frames", () => {
+	const plan = { fps: 30, duration: 20, settings: DEFAULT_SILENCE_OPTIONS, words: 4, removed: 3,
+		cuts: [{ start: 1, end: 2, seconds: 1, kind: "gap" as const }, { start: 5.5, end: 6.5, seconds: 1, kind: "gap" as const }, { start: 9, end: 10, seconds: 1, kind: "gap" as const }],
+		skipped: [{ start: 12, end: 13, kind: "gap" as const, clips: ["music"] }],
+		ops: [] };
+	const part = planInRange(plan as unknown as ReturnType<typeof planSilenceCuts>, 6.01, 9.5);
+	expect(part.range).toEqual({ from: 181 / 30, to: 9.5 });
+	expect(part.ops).toEqual([{ op: "cut", start: 9, end: 9.5 }, { op: "cut", start: 181 / 30, end: 6.5 }]);
+	expect(part.removed).toBe(0.967);
+	expect(part).not.toHaveProperty("skipped");
 });

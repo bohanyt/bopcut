@@ -548,6 +548,23 @@ test("import_bundle makes a bundle a project in a hidden browser and answers wit
 	expect(await call("import_bundle", { path: "missing/bundle.json" })).toMatchObject({ isError: true });
 });
 
+test("list_presets names the text styles, their settings and the default", async () => {
+	const saved = process.env.AGENT_WORKSPACE;
+	process.env.AGENT_WORKSPACE = workspace;
+	try {
+		await fs.mkdir(path.join(workspace, "presets"), { recursive: true });
+		await fs.writeFile(path.join(workspace, "presets", "loud.json"), JSON.stringify({ name: "Loud", style: { fontSize: 9, color: "#ffd400" }, animation: { in: { type: "pop", duration: 0.3 } } }));
+		await fs.writeFile(path.join(workspace, "presets", "default-text-preset.txt"), "Loud");
+		const { structuredContent, isError } = await call("list_presets");
+		expect(isError).toBeFalsy();
+		expect(structuredContent).toEqual({ presets: [{ name: "Loud", default: true, style: { fontSize: 9, color: "#ffd400" }, animation: { in: { type: "pop", duration: 0.3 } } }] });
+	} finally {
+		if (saved === undefined) delete process.env.AGENT_WORKSPACE;
+		else process.env.AGENT_WORKSPACE = saved;
+		await fs.rm(path.join(workspace, "presets"), { recursive: true, force: true });
+	}
+});
+
 test("list_templates and the CLI list the designs, without a project", async () => {
 	const { structuredContent, isError } = await call("list_templates", { group: "names" });
 	expect(isError).toBeFalsy();

@@ -10,7 +10,7 @@ import type { TScene, TimelineElement } from "@/timeline";
 import { clipSpeed } from "@/retime/curve";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { fileInside } from "./inside";
-import { readReviewableProject } from "./transcript-view-server";
+import { readReviewableProject, timelineOf } from "./transcript-view-server";
 import { inBackground } from "@/services/jobs/background";
 import { withJobSlot } from "@/services/jobs/job-gate";
 
@@ -103,8 +103,10 @@ function rootClips(root: TScene | null, mediaId: string) {
  * stored words that a clip on the root timeline plays (music rather than voice).
  */
 export async function readMusicBeats(projectId: string, names: string[], signal: AbortSignal,
-	{ decode = ffmpegMusic() }: { decode?: DecodeMusic } = {}) {
-	const { root, media, dir } = await readReviewableProject(projectId, signal);
+	{ decode = ffmpegMusic(), sceneId }: { decode?: DecodeMusic; sceneId?: string } = {}) {
+	const { root: saved, scenes, media, dir } = await readReviewableProject(projectId, signal);
+	// Another Mix: the music on its timeline, and the beats in its seconds.
+	const root = sceneId === undefined ? saved : timelineOf(saved, scenes, sceneId);
 	const audible = media.filter((asset) => asset.hasAudio !== false && asset.type !== "image");
 	let picked: typeof media;
 	if (names.length) {
