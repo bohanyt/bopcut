@@ -233,7 +233,7 @@ export async function writeReview({
 					? await sourceFrames(asset.sourceFile, times, path.join(scratch, `black-${index}.gray`), cancellation, filesRoot, element.type === "image", crop)
 						.catch(() => { cancellation.throwIfAborted(); return []; }) : [];
 				const reference = frames[0];
-				const blackFraction = reference && crop ? 1 - crop.coverage * reference.reduce((sum, pixel) => sum + Number(pixel > 16), 0) / reference.length : null;
+				const blackFraction = reference && crop ? 1 - crop.coverage * reference.reduce((sum, pixel) => sum + Number(pixel > L.blackPixel), 0) / reference.length : null;
 				findings.push(finding("black-picture", blackFraction !== null && blackFraction < L.blackFraction ? "error" : "info",
 					a - timelineStart, b - timelineStart, { ...values, sourceBlackFraction: blackFraction }, [element.id]));
 			}

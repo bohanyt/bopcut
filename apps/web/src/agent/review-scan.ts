@@ -157,7 +157,7 @@ export async function scanReviewFile(file: string, scratch: string, probe: Probe
 				const from = stamps[frames]?.at ?? frames / cadence.fps;
 				const to = stamps[++frames]?.at ?? videoEnd;
 				let count = 0;
-				for (const pixel of current) if (pixel <= 16) count++;
+				for (const pixel of current) if (pixel <= L.blackPixel) count++;
 				const fraction = count / frameBytes;
 				const delta = previous ? meanDelta(previous, current) : Infinity;
 				if (fraction >= L.blackFraction) dark = { from: dark?.from ?? from, to, value: Math.min(dark?.value ?? 1, fraction) };
@@ -239,14 +239,14 @@ export async function inspectAudio(scan: FileScan, cuts: { at: number; elementId
 				for (let i = index * channels, end = Math.min(pcm.length, (index + blockSize) * channels); i < end; i++) peak = Math.max(peak, Math.abs(pcm[i]));
 				if (peak !== 0) digitalSilence = false;
 				const at = (base + index) / rate;
-				if (peak < 0.001) quietFrom ??= at;
+				if (peak < L.quietPeak) quietFrom ??= at;
 				else if (quietFrom !== undefined) {
-					if (at - quietFrom >= 1 - 1e-8) silent.push({ from: quietFrom, to: at, value: -60 });
+					if (at - quietFrom >= L.quietSeconds - 1e-8) silent.push({ from: quietFrom, to: at, value: -60 });
 					quietFrom = undefined;
 				}
 			}
 		}
-		if (quietFrom !== undefined && total / rate - quietFrom >= 1 - 1e-8) silent.push({ from: quietFrom, to: total / rate, value: -60 });
+		if (quietFrom !== undefined && total / rate - quietFrom >= L.quietSeconds - 1e-8) silent.push({ from: quietFrom, to: total / rate, value: -60 });
 		const outside = !digitalSilence && (loudness !== null && (loudness < L.loudnessLow || loudness > L.loudnessHigh) ||
 			truePeak !== null && truePeak > L.truePeak);
 		findings.unshift(finding("audio-levels", outside ? "warning" : "info", 0, duration,

@@ -19,6 +19,7 @@ const { PopoverContent } = await import("@/components/ui/popover");
 const { createTranslator } = await import("@/i18n/translate");
 const { useExportChoicesStore } = await import("@/export/choices-store");
 const { toast } = await import("sonner");
+import type { VideoCheckReply } from "@/export/video-check";
 
 const dom = new Window();
 const globals = {
@@ -121,13 +122,14 @@ describe("closing the Export panel", () => {
 });
 
 describe("a press outside the Export panel", () => {
-	test("in the app menu or a language switch leaves it open; elsewhere it closes", () => {
+	test("in the app menu, a language switch or a message leaves it open; elsewhere it closes", () => {
 		const page = dom.document.createElement("div");
-		page.innerHTML = '<button data-app-menu></button><div data-app-menu><span id="in-menu"></span></div><div data-language-switch><span id="in-language"></span></div><button id="elsewhere"></button>';
+		page.innerHTML = '<button data-app-menu></button><div data-app-menu><span id="in-menu"></span></div><div data-language-switch><span id="in-language"></span></div><ol data-sonner-toaster><li><button id="in-message"></button></li></ol><button id="elsewhere"></button>';
 		const pick = (selector: string) => page.querySelector(selector) as unknown as Element;
 		expect(keepsExportPanelOpen(pick("button[data-app-menu]"))).toBe(true);
 		expect(keepsExportPanelOpen(pick("#in-menu"))).toBe(true);
 		expect(keepsExportPanelOpen(pick("#in-language"))).toBe(true);
+		expect(keepsExportPanelOpen(pick("#in-message"))).toBe(true);
 		expect(keepsExportPanelOpen(pick("#elsewhere"))).toBe(false);
 		expect(keepsExportPanelOpen(null)).toBe(false);
 	});
@@ -600,6 +602,162 @@ describe("the check before export and the Done view (#1732)", () => {
 			});
 		} finally {
 			assets.mockRestore();
+		}
+	});
+
+	/** The worker that checks a finished video, answered by the test. */
+	class FakeWorker {
+		static last: FakeWorker;
+		onmessage: ((event: { data: VideoCheckReply }) => void) | null = null;
+		sent: { file: Blob; sound: boolean } | null = null;
+		stopped = false;
+		constructor() { FakeWorker.last = this; }
+		postMessage(message: { file: Blob; sound: boolean }) { this.sent = message; }
+		terminate() { this.stopped = true; }
+		async answer(data: VideoCheckReply) { await act(async () => { this.onmessage?.({ data }); }); }
+	}
+	/** A finished export of one clip, shown in the Done view; then `body`. */
+	async function withFinished(body: (editor: ReturnType<typeof EditorCore.getInstance>) => Promise<void>) {
+		setup({ isExporting: false });
+		const editor = EditorCore.getInstance();
+		const main = fixture()[0].tracks.main;
+		const root = scene("main", { overlay: [], main: { ...main, elements: [video("a", 0, 30)] }, audio: [] });
+		editor.scenes.setScenes({ scenes: [root], activeSceneId: "main" });
+		editor.project.export = (async () => ({ success: true, file: new Blob(["video"]) })) as never;
+		const worker = Object.getOwnPropertyDescriptor(globalThis, "Worker");
+		Object.defineProperty(globalThis, "Worker", { configurable: true, writable: true, value: FakeWorker });
+		try {
+			await withPanel(async () => {
+				await act(async () => { buttonNamed("Export")!.click(); });
+				await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+				await body(editor);
+			});
+		} finally {
+			if (worker) Object.defineProperty(globalThis, "Worker", worker);
+			else Reflect.deleteProperty(globalThis, "Worker");
+		}
+	}
+	const section = () => dom.document.querySelector("[data-video-check]");
+	const found: VideoCheckReply = { type: "done", check: { heard: true, findings: [{ kind: "black", at: 4, to: 5.5 }, { kind: "silent", at: 12, to: 14 }] } };
+
+	test("Check the video looks through the file on a press only, and Go there keeps the list for the next place (#1888)", async () => {
+		await withFinished(async (editor) => {
+			expect(section()?.getAttribute("data-video-check")).toBe("");
+			await act(async () => { buttonNamed("Check the video")!.click(); });
+			const worker = FakeWorker.last;
+			expect(worker.sent?.sound).toBe(true);
+			expect(worker.sent?.file.size).toBe(5);
+			await worker.answer({ type: "progress", fraction: 0.4 });
+			expect(section()?.textContent).toContain("40%");
+			await worker.answer(found);
+			expect(worker.stopped).toBe(true);
+			expect(section()?.textContent).toContain("2 places to look at");
+			const rows = [...dom.document.querySelectorAll("[data-export-check]")].map((row) => row.querySelector("span span")?.textContent);
+			expect(rows).toEqual(["Black picture from 0:04 to 0:05.5", "No sound from 0:12 to 0:14"]);
+
+			await act(async () => { buttonNamed("Go there")!.click(); });
+			expect(panelOpen()).toBe(false);
+			expect(editor.playback.getCurrentTime()).toBe(480_000 as never);
+			// A change on the timeline moves what follows it: the list says so.
+			await act(async () => { editor.scenes.setScenes({ scenes: editor.scenes.getScenes().map((scene) => ({ ...scene })), activeSceneId: "main" }); });
+			await act(async () => { trigger().click(); });
+			expect(section()?.textContent).toContain("No sound from 0:12 to 0:14");
+			expect(section()?.textContent).toContain("these places may have moved");
+			await act(async () => { buttonNamed("Export again")!.click(); });
+			expect(dom.document.querySelector("[data-export-done]")).toBeNull();
+		});
+	});
+
+	test("the check goes on with the panel closed and says what it found; Cancel stops it", async () => {
+		const message = spyOn(toast, "success").mockImplementation((() => "") as never);
+		try {
+			await withFinished(async () => {
+				await act(async () => { buttonNamed("Check the video")!.click(); });
+				const cancelledWorker = FakeWorker.last;
+				await act(async () => { buttonNamed("Cancel")!.click(); });
+				expect(cancelledWorker.stopped).toBe(true);
+				await act(async () => { buttonNamed("Check the video")!.click(); });
+				await act(async () => { trigger().click(); });
+				expect(panelOpen()).toBe(false);
+				expect(FakeWorker.last.stopped).toBe(false);
+				await FakeWorker.last.answer({ type: "done", check: { heard: true, findings: [] } });
+				expect(message.mock.calls.map(([text]) => text)).toEqual(["Checked: no black picture and no missing sound."]);
+				// Nothing to look at: the panel opens on its settings again.
+				await act(async () => { trigger().click(); });
+				expect(dom.document.querySelector("[data-export-done]")).toBeNull();
+			});
+		} finally {
+			message.mockRestore();
+		}
+	});
+
+	test("on another clip the panel has that one's settings, the check goes on, and Show goes back to what it found", async () => {
+		const success = spyOn(toast, "success").mockImplementation((() => "") as never);
+		const said: Array<{ text: string; show: () => void }> = [];
+		try {
+			await withFinished(async (editor) => {
+				await act(async () => { buttonNamed("Check the video")!.click(); });
+				const worker = FakeWorker.last;
+				await act(async () => { buttonNamed("Make another clip")!.click(); });
+				expect(editor.scenes.getActiveSceneOrNull()?.id).not.toBe("main");
+				await act(async () => { trigger().click(); });
+				expect(dom.document.querySelector("[data-export-done]")).toBeNull();
+				expect(buttonNamed("Export")).toBeDefined();
+				await act(async () => { trigger().click(); });
+				expect(worker.stopped).toBe(false);
+				await worker.answer(found);
+				for (const item of toast.getHistory()) {
+					if ("title" in item && item.title === "2 places to look at") said.push({ text: String(item.title), show: () => (item.action as { onClick: (event: never) => void }).onClick({} as never) });
+				}
+				expect(said).toHaveLength(1);
+				await act(async () => { said[0].show(); await new Promise((resolve) => setTimeout(resolve, 5)); });
+				expect(editor.scenes.getActiveSceneOrNull()?.id).toBe("main");
+				expect(panelOpen()).toBe(true);
+				expect(section()?.textContent).toContain("No sound from 0:12 to 0:14");
+			});
+		} finally {
+			success.mockRestore();
+			toast.dismiss();
+		}
+	});
+
+	test("a check that fails behind a closed panel leaves the video there to play or try again", async () => {
+		const warned = spyOn(console, "warn").mockImplementation(() => {});
+		const error = spyOn(toast, "error").mockImplementation((() => "") as never);
+		try {
+			await withFinished(async () => {
+				await act(async () => { buttonNamed("Check the video")!.click(); });
+				await act(async () => { trigger().click(); });
+				await FakeWorker.last.answer({ type: "error", message: "broken" });
+				expect(error).toHaveBeenCalledTimes(1);
+				await act(async () => { trigger().click(); });
+				expect(section()?.textContent).toContain("could not be checked");
+				expect(buttonNamed("Play")).toBeDefined();
+				// Seen, and closed again: the next time has the settings.
+				await act(async () => { trigger().click(); });
+				await act(async () => { trigger().click(); });
+				expect(dom.document.querySelector("[data-export-done]")).toBeNull();
+			});
+		} finally {
+			warned.mockRestore();
+			error.mockRestore();
+		}
+	});
+
+	test("a video that cannot be read says so and can be tried again; unread sound is not called fine", async () => {
+		const warned = spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			await withFinished(async () => {
+				await act(async () => { buttonNamed("Check the video")!.click(); });
+				await FakeWorker.last.answer({ type: "error", message: "broken" });
+				expect(section()?.textContent).toContain("could not be checked");
+				await act(async () => { buttonNamed("Check the video")!.click(); });
+				await FakeWorker.last.answer({ type: "done", check: { heard: false, findings: [] } });
+				expect(section()?.textContent).toContain("Checked: no black picture.");
+				expect(section()?.textContent).toContain("only the picture was checked");
+			});
+		} finally {
+			warned.mockRestore();
 		}
 	});
 

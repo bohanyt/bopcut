@@ -6,9 +6,10 @@ export type ReviewFinding = {
 
 // All times are seconds. Limits leave room for intentional short-form effects.
 export const REVIEW_LIMITS = {
-	blackFraction: 0.98, blackSeconds: 0.25, // Ignore brief transitions.
+	blackPixel: 16, blackFraction: 0.98, blackSeconds: 0.25, // Ignore brief transitions.
 	freezeSeconds: 0.75, freezeMeanDelta: 0.5, sourceMeanDelta: 8, // Require visible movement in the source.
 	silenceDb: -50, silenceSeconds: 0.5, // Only unusually quiet tails and heads.
+	quietPeak: 0.001, quietSeconds: 1, // No sound at all, anywhere.
 	loudnessLow: -24, loudnessHigh: -8, truePeak: 0, // Broad delivery limits, no mixing target.
 	popSeconds: 0.01, popNeighbors: 0.02, popDeltaDb: 12, popPeakDb: -18, // A transient must stand out on both sides.
 	clippedWordSeconds: 0.06, // Ignore small differences in stored word timings.
