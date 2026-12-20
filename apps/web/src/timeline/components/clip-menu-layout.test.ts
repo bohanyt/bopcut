@@ -10,12 +10,12 @@ function menu(keys: string, { many = false, locked = false, off = "" } = {}) {
 		.join(" | ");
 }
 const ALWAYS = "split cut copy duplicate lock compound agent-check delete";
-const VIDEO = `${ALWAYS} mute visibility transition attach split-shots slow-down fine-trim put-in-3d-scene split-layout follow-face remove-area source-audio normalize denoise clean-voice reveal replace save-template`;
+const VIDEO = `${ALWAYS} mute visibility transition attach split-shots slow-down reverse fine-trim put-in-3d-scene split-layout follow-face remove-area stabilize source-audio normalize denoise clean-voice reveal replace save-template`;
 
 test("a video's most-used items are one press away, the rest is in five groups", () => {
 	expect(menu(`${VIDEO} cutout upscale separate`)).toBe([
 		"split cut copy duplicate", "mute visibility lock",
-		"transition attach edit(split-shots slow-down fine-trim compound put-in-3d-scene) picture(split-layout follow-face remove-area) sound(clean-voice source-audio normalize denoise) ai(cutout upscale separate / agent-check) file(reveal replace save-template)",
+		"transition attach edit(split-shots slow-down reverse fine-trim compound put-in-3d-scene) picture(split-layout follow-face remove-area stabilize) sound(clean-voice source-audio normalize denoise) ai(cutout upscale separate / agent-check) file(reveal replace save-template)",
 		"delete",
 	].join(" | "));
 	// Its file is missing.
@@ -46,7 +46,7 @@ test("several clips: what puts them together is in the first level", () => {
 });
 
 test("a locked clip is unlocked from the first row, and a group with nothing left to do is off", () => {
-	const off = "split cut delete mute visibility split-shots slow-down fine-trim compound put-in-3d-scene clean-voice source-audio normalize denoise replace";
+	const off = "split cut delete mute visibility split-shots slow-down reverse fine-trim compound put-in-3d-scene clean-voice source-audio normalize denoise replace";
 	expect(menu(VIDEO, { locked: true, off })).toStartWith("lock | split cut copy duplicate | mute visibility | ");
 	const groups = menu(VIDEO, { locked: true, off });
 	for (const group of ["edit!(", "sound!(", "picture(", "ai(", "file("]) expect(groups).toContain(group);

@@ -19,6 +19,7 @@ const { cutOutClipSubject } = await import("@/editing/cut-out-subject");
 const { denoiseClip, loadDenoiseAi, resetDenoiseAi, useDenoiseAi } = await import("@/editing/denoise-clip");
 const { upscaleClip } = await import("@/editing/upscale-clip");
 const { reverseClip } = await import("@/editing/reverse-clip");
+const { stabilizeClip } = await import("@/editing/stabilize-clip");
 const { findBackground, removeAreaFromClip } = await import("@/editing/remove-area");
 const { makeModelFromPicture } = await import("@/editing/make-model");
 const { addSkeletonToModel } = await import("@/editing/rig-model");
@@ -470,6 +471,31 @@ describe("Reverse from the editor (#1985)", () => {
 		await reverseClip({ editor, clip: { trackId: tracks().main.id, elementId: "cam" }, fetchImpl });
 		expect(sent).toEqual([{ projectId: "p", mediaId: "media-cam", start: 0, end: 3.5 }]);
 		expect(all()[0]).toMatchObject({ mediaId: "backwards", trimStart: t(1), trimEnd: t(0.5), sourceDuration: t(3.5) });
+	});
+});
+
+describe("Stabilize from the editor (#1986)", () => {
+	test("the clip plays the steadier copy of its range with its timing and effects; the strength and crop go to the server; one Undo brings the original back", async () => {
+		// 3..7 s of a 20 s file: 2..8 s is steadied, so the clip starts 1 s into the file.
+		const clip = { ...video("cam", 5, 4), trimStart: t(3), trimEnd: t(13), sourceDuration: t(20), params: { opacity: 0.5 } } as unknown as VideoElement;
+		const editor = setup(clip, true);
+		const imported: string[] = [];
+		editor.media.importFile = (async ({ file, name }: { file: File; name?: string }) => {
+			imported.push(`${file.name} | ${file.type} | ${name}`);
+			return { id: "steady", duration: 6 } as MediaAsset;
+		}) as unknown as typeof editor.media.importFile;
+		const sent: unknown[] = [];
+		const fetchImpl = (async (url: string, init?: RequestInit) => {
+			if (url !== "/api/agent/stabilize") return new Response(new Uint8Array(8));
+			sent.push(JSON.parse(String(init?.body)));
+			return Response.json({ stabilized: "stabilized/clip-1-strong-edges.mp4", duration: 6 });
+		}) as unknown as typeof fetch;
+		await stabilizeClip({ editor, clip: { trackId: tracks().main.id, elementId: "cam" }, strength: "strong", crop: false, fetchImpl });
+		expect(sent).toEqual([{ strength: "strong", crop: false, projectId: "p", mediaId: "media-cam", start: 2, end: 8 }]);
+		expect(imported).toEqual(["cam stabilized.mp4 | video/mp4 | cam · stabilized"]);
+		expect(all()[0]).toMatchObject({ id: "cam", mediaId: "steady", startTime: t(5), duration: t(4), trimStart: t(1), trimEnd: t(1), sourceDuration: t(6), params: { opacity: 0.5 } });
+		editor.command.undo();
+		expect(all()[0]).toMatchObject({ mediaId: "media-cam", trimStart: t(3), trimEnd: t(13), sourceDuration: t(20) });
 	});
 });
 

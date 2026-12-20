@@ -10,6 +10,7 @@ import { runHeavyTool, withToolScratch } from "@/retrieval/process";
 import { fileProbeCommand, type Runner, toolsFromEnv } from "@/retrieval/server";
 import { renameWithRetry } from "@/services/storage/server/files";
 import { exists, hasOneSource, type ToolSource, toolFailure, toolSourceFile } from "./tool-source";
+import { probeVideo, SQUARE_VIDEO } from "./video-probe";
 import { agentFilesFolder, relativeOut } from "./voice";
 
 export const reversedName = /^[\w-]{1,64}$/;
@@ -45,43 +46,6 @@ export function reversedSlices(span: number, slice: number): [number, number][] 
 
 const round = (value: number) => Math.round(value * 1000) / 1000;
 /** Square pixels, and even sides for H.264. */
-const SQUARE_VIDEO = "scale=trunc(iw*sar/2)*2:trunc(ih/2)*2,setsar=1";
-
-type Probed = { width: number; height: number; fps: number; seconds: number | null; still: boolean; sound: boolean };
-
-async function probe(ffprobe: string[], file: string, audioTrack: number, runner: Runner, signal: AbortSignal, filesRoot: string): Promise<Probed | null> {
-	let stdout: string;
-	try {
-		({ stdout } = await runner(ffprobe[0], [...ffprobe.slice(1), "-v", "error",
-			"-show_entries", "stream=codec_type,width,height,avg_frame_rate,r_frame_rate:format=duration,format_name", "-of", "json", file], signal, filesRoot));
-	} catch (error) {
-		if (error instanceof Cancelled || signal.aborted) throw error;
-		if ((error as NodeJS.ErrnoException).code === "ENOENT") throw toolFailure(ffprobe[0], error, "ffprobe", "BOPENCUT_FFPROBE");
-		return null;
-	}
-	type Stream = { codec_type?: string; width?: number; height?: number; avg_frame_rate?: string; r_frame_rate?: string };
-	let info: { streams?: Stream[]; format?: { duration?: string; format_name?: string } };
-	try {
-		info = JSON.parse(stdout);
-	} catch {
-		return null;
-	}
-	const video = info.streams?.find((stream) => stream.codec_type === "video" && stream.width && stream.height);
-	if (!video) return null;
-	const rate = (text?: string) => {
-		const [num, den] = (text ?? "").split("/").map(Number);
-		return num > 0 && den > 0 ? num / den : 0;
-	};
-	const seconds = Number(info.format?.duration);
-	return {
-		width: video.width!, height: video.height!,
-		fps: Math.min(240, rate(video.avg_frame_rate) || rate(video.r_frame_rate) || 30),
-		seconds: seconds > 0 ? seconds : null,
-		still: /(^|,)(image2|\w+_pipe)(,|$)/.test(info.format?.format_name ?? ""),
-		sound: (info.streams?.filter((stream) => stream.codec_type === "audio").length ?? 0) > audioTrack,
-	};
-}
-
 /** Writes a video's range backwards, its sound too. A failed or cancelled run leaves an earlier file of the same name as it was. */
 export async function reverseCommand(input: ReverseInput, filesRoot: string, signal: AbortSignal, {
 	runner = runHeavyTool, ffmpeg = toolsFromEnv().ffmpeg, ffprobe = fileProbeCommand(ffmpeg[0]), slice,
@@ -109,7 +73,7 @@ export async function reverseCommand(input: ReverseInput, filesRoot: string, sig
 				throw toolFailure(ffmpeg[0], error, what, "BOPENCUT_FFMPEG");
 			}
 		};
-		const original = await probe(ffprobe, source.file, source.audioTrack, runner, active, filesRoot);
+		const original = await probeVideo(ffprobe, source.file, source.audioTrack, runner, active, filesRoot);
 		if (!original) throw new Error(`No video in ${source.label}.`);
 		if (original.still) throw new Error(`${source.label} is a picture: a picture looks the same backwards.`);
 		const end = Math.min(input.end ?? Infinity, original.seconds ?? Infinity);

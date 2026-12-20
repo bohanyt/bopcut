@@ -4,14 +4,14 @@
 /** Whatever the clip, the same items are in the same group and order. Parts of a group have a line between them. */
 const GROUPS = {
 	edit: [["split-shots", "slow-down", "reverse", "fine-trim", "subtitles", "words-per-caption", "ungroup", "compound", "put-in-3d-scene", "break-apart", "make-normal"]],
-	picture: [["split-layout", "follow-face", "remove-area", "keyframes"]],
+	picture: [["split-layout", "follow-face", "remove-area", "stabilize", "keyframes"]],
 	sound: [["pauses", "clean-voice", "duck-music", "source-audio", "normalize", "denoise"], ["new-voice"]],
 	ai: [["cutout", "upscale", "make-model", "rig", "separate", "read-aloud"], ["agent-check", "human-fields"]],
 	file: [["reveal", "replace", "blender", "save-template"]],
 } as const;
 
 /** Items that are a few choices under a name: a group holding one of them is a group. */
-const CHOICES: ReadonlySet<string> = new Set(["fine-trim", "words-per-caption", "normalize", "denoise", "upscale"]);
+const CHOICES: ReadonlySet<string> = new Set(["fine-trim", "words-per-caption", "normalize", "denoise", "upscale", "stabilize"]);
 
 export type ClipMenuGroup = keyof typeof GROUPS;
 /** An item by its key, or a group with the items in it. */
