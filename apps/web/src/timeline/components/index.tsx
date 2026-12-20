@@ -28,6 +28,7 @@ import { useTimelineZoom } from "@/timeline/hooks/use-timeline-zoom";
 import {
 	useCallback,
 	useEffect,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -62,6 +63,7 @@ import type { ElementInteractionController } from "@/timeline/controllers/elemen
 import { listenForPinchZoom } from "@/timeline/controllers/pinch-zoom";
 import {
 	canTrackHaveAudio,
+	hasOnlyPictures,
 	canTrackBeHidden,
 	getTimelineZoomMin,
 	getTimelinePaddingPx,
@@ -94,7 +96,7 @@ import {
 } from "@/timeline/bookmarks/index";
 import { useEdgeAutoScroll } from "@/timeline/hooks/use-edge-auto-scroll";
 import { useEdgeScrollDrag } from "@/timeline/edge-scroll-drag";
-import { useInitialScrollBottom } from "@/timeline/hooks/use-initial-scroll-bottom";
+import { useInitialTrackScroll } from "@/timeline/hooks/use-initial-track-scroll";
 import { useTimelineResize } from "@/timeline/hooks/use-timeline-resize";
 import { useTimelineStore } from "@/timeline/timeline-store";
 import { useEditor } from "@/editor/use-editor";
@@ -379,10 +381,16 @@ export function Timeline() {
 		};
 	}, [syncFollowers]);
 
-	useInitialScrollBottom({
+	useInitialTrackScroll({
 		tracksScrollRef,
-		trackLabelsScrollRef,
 		isReady: tracks.length > 0,
+		getMain: () => {
+			const index = tracks.findIndex(({ id }) => id === mainTrackId);
+			return {
+				top: TIMELINE_CONTENT_TOP_PADDING_PX + getCumulativeHeightBefore({ tracks, trackIndex: index, getExtraHeight: getTrackExpansionHeight }),
+				height: getTrackHeight({ type: "video" }),
+			};
+		},
 	});
 
 	const { controller: elementDrag, isElementDragging, handleElementMouseDown, handleElementClick } =
@@ -557,6 +565,9 @@ export function Timeline() {
 
 	const timelineHeaderHeight =
 		timelineHeaderHeightValue + TIMELINE_CONTENT_TOP_PADDING_PX;
+	// The names are beside their rows again once their own view is as tall as it stays: in a taller one (the header
+	// not measured yet, no scroll bar below) they cannot scroll as far as the rows did.
+	useLayoutEffect(syncFollowers, [syncFollowers, timelineHeaderHeight, hasHorizontalScrollbar]);
 
 	return (
 		<section
@@ -829,7 +840,7 @@ function TrackLabelsPanel({
 												name={track.name}
 												onRename={(name) => editor.timeline.renameTrack({ trackId: track.id, name })}
 											/>
-											{canTrackHaveAudio(track) && (
+											{canTrackHaveAudio(track) && !hasOnlyPictures(track) && (
 												<TrackToggleIcon
 													quietWhenOn
 													isOff={track.muted}

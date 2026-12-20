@@ -13,6 +13,10 @@ export function canTrackHaveAudio(
 	return track.type === "audio" || track.type === "video";
 }
 
+/** A track with nothing on it that could be heard: a mute there would look like something is wrong. */
+export const hasOnlyPictures = (track: TimelineTrack): boolean =>
+	track.type === "video" && track.elements.length > 0 && track.elements.every(({ type }) => type === "image");
+
 export function canTrackBeHidden(
 	track: TimelineTrack,
 ): track is VideoTrack | TextTrack | GraphicTrack | EffectTrack {

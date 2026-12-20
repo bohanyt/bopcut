@@ -2254,7 +2254,8 @@ function TiledMediaContent({
 
 	if (!imageUrl) {
 		return (
-			<div ref={ref} className="flex size-full min-w-0 items-center">
+			// Until its picture is there (a 3D model is drawn first) the clip is still seen, with its length.
+			<div ref={ref} className="bg-muted flex size-full min-w-0 items-center px-1.5">
 				<span className="text-foreground/80 truncate text-xs">{part ? name : element.name}</span>
 				<ShotCutMarks element={element} />
 			</div>
