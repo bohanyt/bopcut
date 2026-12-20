@@ -18,7 +18,7 @@ Either way, the installer:
 - puts a **bopcut** shortcut on the desktop and in the Start menu.
 - starts bopcut and opens it in your browser.
 
-All of it is a download of about 300 MB, the editor itself included, and takes about 400 MB of disk. Do not click inside the window while it works: on Windows 10 a click pauses it until you press Enter. After that, double-click the **bopcut** shortcut. The window that opens is bopcut itself: keep it open while you edit, and close it to stop. bopcut updates itself each time it starts.
+All of it is a download of about 300 MB, the editor itself included, and takes about 400 MB of disk. It first checks there is room (up to about 1.3 GB free while it works), checks every tool it downloads against the checksum its makers publish, and gives up with a message on a connection that stalls for a minute instead of hanging. Do not click inside the window while it works: on Windows 10 a click pauses it until you press Enter. After that, double-click the **bopcut** shortcut. The window that opens is bopcut itself: keep it open while you edit, and close it to stop. bopcut updates itself each time it starts.
 
 Your projects are saved in `bopcut\workspace`.
 

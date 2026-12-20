@@ -652,8 +652,9 @@ async function startServer(server) {
 async function runServer(server, cwd, env, runtime) {
 	console.log(`Starting the editor with ${runtime.name}.`);
 	const running = child(runtime.command, [...runtime.flags, server], { cwd, env });
+	// Up to two minutes while its process lives: a slow disk, with a virus scanner reading every file, can need them.
 	const healthy = (async () => {
-		for (let attempt = 0; attempt < 100 && !running.process.exitCode && !interrupted; attempt++) {
+		for (const until = Date.now() + 120_000; Date.now() < until && running.process.exitCode === null && running.process.signalCode === null && !interrupted;) {
 			try {
 				// The home page: it lists the projects (`/projects` only redirects there).
 				const response = await fetch(`http://${host}:${port}/`, { redirect: "manual", signal: AbortSignal.timeout(500) });
