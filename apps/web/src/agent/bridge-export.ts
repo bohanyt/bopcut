@@ -4,7 +4,7 @@ import { getBrowserTranslator } from "@/i18n/browser";
 import { beginPageWork } from "@/core/page-work";
 import { markAnswered, wasAnswered } from "./answered";
 import { defaultExportName, parseExportRequest } from "./export";
-import { type ExportResult, exportOutputSize, exportStageText } from "@/export";
+import { type ExportResult, exportOutputSize, exportStageText, keptPercent } from "@/export";
 import { releaseExportFile } from "@/export/output-file";
 import { gifSourceSize } from "@/export/gif";
 import type { TCanvasSize } from "@/project/types";
@@ -196,7 +196,9 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 	const firstCanvas = mixCanvas(first, before.project.settings.canvasSize);
 	const requested = exportOutputSize({ canvas: firstCanvas, size: sizeFor(firstCanvas) });
 	const answerSize = { width: requested.width, height: requested.height };
-	const reportFailure = ({ cancelled, error, missingMedia, issue }: ExportResult, preflight = false) => {
+	const reportFailure = ({ cancelled, error, missingMedia, issue, kept }: ExportResult, preflight = false) => {
+		const percent = keptPercent({ kept });
+		const again = percent === undefined ? {} : { kept: percent, continues: `${percent}% of the video is kept: the same export again goes on from there.` };
 		if (missingMedia?.length) {
 			return answer({
 				status: "error",
@@ -209,7 +211,7 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 		const detail = cancelled ? "cancelled: the project was closed during the export" : error ?? "export failed";
 		// Graphics or encoder trouble in the hidden page may not happen in the editor. A missing encoder names its own way out.
 		const hint = editor.renderOnly && issue?.kind !== "encoderUnsupported" && /graphics|encod|codec|webcodecs/i.test(detail);
-		return answer({ status: "error", ...answerSize, ...(preflight && !jobSignal && { preflight: true }), error: hint ? `${detail} Open the project in the editor once and retry.` : detail });
+		return answer({ status: "error", ...answerSize, ...again, ...(preflight && !jobSignal && { preflight: true }), error: hint ? `${detail} Open the project in the editor once and retry.` : detail });
 	};
 	// The same size the export uses: a scaled MP4 of an odd canvas has even sides, and a size above
 	// the canvas must fit the device before the export is claimed.

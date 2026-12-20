@@ -31,12 +31,14 @@ describe("export room", () => {
 		const measure: FreeSpace = async (dir) => { asked.push(dir); return { free: 150 * MB, drive: dir }; };
 		const ask = async (query: string, host = "localhost:3000") =>
 			(await handleExportRoom(new Request(`http://${host}/api/agent/export-room?${query}`, { headers: { host } }), "/work/exports", measure)).json();
-		expect(await ask(`bytes=${40 * MB}`)).toEqual({ missing: { needed: 180 * MB, free: 150 * MB } });
-		expect(await ask(`bytes=${40 * MB}&saved`)).toEqual({ missing: null });
-		expect(asked).toEqual([os.homedir(), os.homedir(), "/work/exports"]);
+		expect(await ask(`bytes=${40 * MB}`)).toEqual({ missing: { needed: 180 * MB, free: 150 * MB }, keep: false });
+		// Room for the video and its saved copy, but not for keeping its frames too.
+		expect(await ask(`bytes=${40 * MB}&saved`)).toEqual({ missing: null, keep: false });
+		expect(await ask(`bytes=${10 * MB}&saved`)).toEqual({ missing: null, keep: true });
+		expect([...new Set(asked)]).toEqual([os.homedir(), "/work/exports"]);
 		// A phone keeps the video itself: only the copy in the exports folder is written here.
 		asked.length = 0;
-		expect(await ask(`bytes=${40 * MB}`, "192.168.1.5:3000")).toEqual({ missing: null });
+		expect(await ask(`bytes=${40 * MB}`, "192.168.1.5:3000")).toEqual({ missing: null, keep: true });
 		expect(asked).toEqual([]);
 		expect((await handleExportRoom(new Request("http://localhost/api/agent/export-room?bytes=x"), "/e", measure)).status).toBe(400);
 	});
@@ -53,7 +55,9 @@ describe("export room", () => {
 
 	test("what cannot be told does not stop it, a cancel does", async () => {
 		const options = { bytes: MB, saved: false, hidden: true, quota: noQuota };
-		await checkExportRoom({ ...options, signal, request: (async () => { throw new Error("offline"); }) as unknown as typeof fetch });
+		expect(await checkExportRoom({ ...options, signal, request: (async () => { throw new Error("offline"); }) as unknown as typeof fetch })).toEqual({ keep: true });
+		expect(await checkExportRoom({ ...options, signal, request: (async () => Response.json({ missing: null, keep: false })) as unknown as typeof fetch })).toEqual({ keep: false });
+		expect(await checkExportRoom({ ...options, signal, request: (async () => Response.json({ missing: null, keep: true })) as unknown as typeof fetch, quota: quotaLeft(1.5 * MB) })).toEqual({ keep: false });
 		await checkExportRoom({ ...options, signal, request: (async () => new Response("no", { status: 404 })) as unknown as typeof fetch });
 		await checkExportRoom({ ...options, signal, request: (async () => Response.json({ missing: null })) as unknown as typeof fetch, quota: async () => { throw new Error("no storage"); } });
 		const cancelled = AbortSignal.abort(new Error("cancelled"));

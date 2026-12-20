@@ -22,7 +22,8 @@ export class NoExportRoom extends Error {
 
 /**
  * Throws NoExportRoom when the browser's storage, or a disk of the computer the editor runs on, has no room for
- * an export of about `bytes` (see room-server.ts). What cannot be told does not stop the export.
+ * an export of about `bytes` (see room-server.ts). What cannot be told does not stop the export. Answers whether
+ * there is room to keep its frames as well, for going on after a stop (see kept-frames.ts).
  */
 export async function checkExportRoom({ bytes, saved, hidden, signal, request = fetch, quota = readStorageQuotaStatus }: {
 	bytes: number;
@@ -33,18 +34,19 @@ export async function checkExportRoom({ bytes, saved, hidden, signal, request = 
 	signal: AbortSignal;
 	request?: typeof fetch;
 	quota?: typeof readStorageQuotaStatus;
-}): Promise<void> {
+}): Promise<{ keep: boolean }> {
 	const { availableBytes } = await quota().catch(() => ({ availableBytes: null }));
 	if (availableBytes !== null && bytes > availableBytes) throw new NoExportRoom({ needed: bytes, free: availableBytes });
-	let missing: unknown;
+	const fits = availableBytes === null || 2 * bytes <= availableBytes;
+	let answer: { missing?: unknown; keep?: unknown } = {};
 	try {
 		const query = `bytes=${bytes}${saved ? "&saved" : ""}${hidden ? "&hidden" : ""}`;
-		const answer = await request(`/api/agent/export-room?${query}`, { cache: "no-store", signal: AbortSignal.any([signal, AbortSignal.timeout(WAIT_MS)]) });
-		missing = answer.ok ? ((await answer.json()) as { missing?: unknown }).missing : null;
+		const response = await request(`/api/agent/export-room?${query}`, { cache: "no-store", signal: AbortSignal.any([signal, AbortSignal.timeout(WAIT_MS)]) });
+		if (response.ok) answer = await response.json();
 	} catch {
 		signal.throwIfAborted();
-		return;
 	}
-	const { needed, free } = (missing ?? {}) as { needed?: unknown; free?: unknown };
+	const { needed, free } = (answer.missing ?? {}) as { needed?: unknown; free?: unknown };
 	if (typeof needed === "number" && typeof free === "number") throw new NoExportRoom({ needed, free });
+	return { keep: fits && answer.keep !== false };
 }

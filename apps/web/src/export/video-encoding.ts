@@ -1,4 +1,4 @@
-import { canEncodeVideo } from "mediabunny";
+import { CanvasSource, Mp4OutputFormat, NullTarget, Output, type VideoEncodingConfig, WebMOutputFormat, canEncodeVideo } from "mediabunny";
 import type { VideoExportFormat } from "./index";
 
 /** Encoder settings an export's video needs in this browser, beyond its codec, size and bitrate. */
@@ -16,6 +16,23 @@ export async function findVideoEncoding({ codec, width, height, bitrate }: {
 	if (await can({})) return {};
 	if (await can({ hardwareAcceleration: "prefer-software" })) return { hardwareAcceleration: "prefer-software" };
 	return null;
+}
+
+/** What a decoder has to know about this encoder's video, from one black frame of it (null: it did not say). */
+export async function decoderConfigOf({ config, width, height, metadata }: {
+	config: VideoEncodingConfig; width: number; height: number; metadata: { frameRate?: number };
+}): Promise<VideoDecoderConfig | null> {
+	const canvas = new OffscreenCanvas(width, height);
+	canvas.getContext("2d")?.fillRect(0, 0, width, height);
+	let found: VideoDecoderConfig | null = null;
+	const source = new CanvasSource(canvas, { ...config, onEncodedPacket: (_packet, meta) => { found ??= meta?.decoderConfig ?? null; } });
+	const output = new Output({ format: config.codec === "vp9" ? new WebMOutputFormat() : new Mp4OutputFormat({ fastStart: false }), target: new NullTarget() });
+	output.addVideoTrack(source, metadata);
+	await output.start();
+	await source.add(0, 1 / (metadata.frameRate ?? 30));
+	source.close();
+	await output.finalize();
+	return found;
 }
 
 /** This browser cannot encode the export's video (see findVideoEncoding). */

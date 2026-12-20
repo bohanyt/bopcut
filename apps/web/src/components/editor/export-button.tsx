@@ -34,6 +34,7 @@ import {
 	EXPORT_QUALITY_VALUES,
 	type ExportFormat,
 	type ExportQuality,
+	keptPercent,
 } from "@/export";
 import {
 	Section,
@@ -130,12 +131,14 @@ export function exportSecondsLeft({ start, now, progress }: {
  * does not count, and the panel can be closed and opened again partway. A finished export clears it, so
  * the next one starts afresh.
  */
-export function nextExportPace(start: ExportPaceStart | null, { isExporting, now, progress }: {
+export function nextExportPace(start: ExportPaceStart | null, { isExporting, continuing = false, now, progress }: {
 	isExporting: boolean;
+	/** The frames a stopped export left are read: the pace counts from the first new one. */
+	continuing?: boolean;
 	now: number;
 	progress: number;
 }): { start: ExportPaceStart | null; secondsLeft: number | null } {
-	if (!isExporting) return { start: null, secondsLeft: null };
+	if (!isExporting || continuing) return { start: null, secondsLeft: null };
 	if (progress <= 0) return { start, secondsLeft: null };
 	const from = start ?? { time: now, progress };
 	return { start: from, secondsLeft: exportSecondsLeft({ start: from, now, progress }) };
@@ -167,6 +170,7 @@ export function exportStageMessage({ t, stage, encoding }: {
 				: t("export.stage.measuringLoudnessPercent", { percent: stage.percent });
 		case "mixing-audio": return t("export.stage.mixingAudio");
 		case "starting-encoding": return t("export.stage.startingEncoding");
+		case "continuing": return t("export.stage.continuing", { percent: stage.from });
 		case "finalizing": return t("export.stage.finalizing");
 		case "making-gif": return t("export.stage.makingGif");
 	}
@@ -473,11 +477,12 @@ function ExportPopover({
 	// Where the running export's pace starts, and the time it still needs from there.
 	const paceStart = useRef<ExportPaceStart | null>(null);
 	const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
+	const continuing = stage?.kind === "continuing";
 	useEffect(() => {
-		const next = nextExportPace(paceStart.current, { isExporting, now: performance.now(), progress });
+		const next = nextExportPace(paceStart.current, { isExporting, continuing, now: performance.now(), progress });
 		paceStart.current = next.start;
 		setSecondsLeft(next.secondsLeft);
-	}, [isExporting, progress]);
+	}, [isExporting, continuing, progress]);
 	const summary = canvas && activeProject
 		? exportSettingsSummary(t, { canvas, size, fps: activeProject.settings.fps, format, quality, includeAudio: shouldIncludeAudio })
 		: null;
@@ -521,6 +526,8 @@ function ExportPopover({
 		});
 
 		if (result.cancelled) {
+			const percent = keptPercent(result);
+			if (percent !== undefined) toast(t("export.stopped"), { description: t("export.kept", { percent }) });
 			if (editor.project.getExportState().result === result) editor.project.clearExportState();
 			return;
 		}
@@ -1118,6 +1125,7 @@ export function ExportError({
 	const mainRef = useRef<HTMLButtonElement>(null);
 	useEffect(() => { mainRef.current?.focus(); }, [canRetry]);
 	const error = result.error || t("export.unknownError");
+	const keptShare = keptPercent(result);
 	const missingMedia = result.missingMedia ?? [];
 	const details = [error, ...missingMedia.map(({ name, error }) => `${name}: ${error}`)].join("\n");
 
@@ -1138,6 +1146,7 @@ export function ExportError({
 			<div role="alert" className="flex flex-col gap-1.5">
 				<p className="text-destructive text-sm font-medium">{t("export.failed")}</p>
 				<p className="text-muted-foreground break-words text-xs">{getExportErrorMessage(result, t)}</p>
+				{keptShare !== undefined && <p className="text-xs">{t("export.kept", { percent: keptShare })}</p>}
 				{missingMedia.length > 0 && (
 					<ul className="text-muted-foreground max-h-24 list-disc space-y-1 overflow-y-auto pl-4 text-xs">
 						{missingMedia.map(({ id, name }) => <li key={id}>{name}</li>)}

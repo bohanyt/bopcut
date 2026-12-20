@@ -76,7 +76,7 @@ const exportStages = new Set(["mixing audio", "starting encoding", "finalizing v
 export function isWorkerStage(kind: Kind, stage: unknown): stage is string {
 	if (typeof stage !== "string") return false;
 	if (kind === "export") {
-		return exportStages.has(stage) || /^checking video \d{1,12}\/\d{1,12}$/.test(stage)
+		return exportStages.has(stage) || /^continuing from \d{1,2}% \((100|[1-9]?\d)% read\)$/.test(stage) || /^checking video \d{1,12}\/\d{1,12}$/.test(stage)
 			|| /^(measuring loudness|checking loudness( again)? after the limiter)( (100|[1-9]?\d)%)?$/.test(stage);
 	}
 	return /^rendering frame \d{1,3}\/\d{1,3}$/.test(stage) || (kind === "view" && stage === "mixing range audio");

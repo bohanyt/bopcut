@@ -14,7 +14,7 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 const { EditorCore } = await import("@/core");
 const { LocaleProvider } = await import("@/i18n/provider");
 const { exportStageText, loudnessStages } = await import("@/export");
-const { ExportButton, exportCheckMessage, exportSavedMessage, exportSecondsLeft, exportSettingsSummary, exportStageMessage, exportTimeLeftMessage, gifSettingsSummary, keepsExportPanelOpen, nextExportPace } = await import("./export-button");
+const { ExportButton, ExportError, exportCheckMessage, exportSavedMessage, exportSecondsLeft, exportSettingsSummary, exportStageMessage, exportTimeLeftMessage, gifSettingsSummary, keepsExportPanelOpen, nextExportPace } = await import("./export-button");
 const { PopoverContent } = await import("@/components/ui/popover");
 const { createTranslator } = await import("@/i18n/translate");
 const { useExportChoicesStore } = await import("@/export/choices-store");
@@ -111,6 +111,19 @@ describe("closing the Export panel", () => {
 		expect(trigger().textContent).not.toContain("Export failed");
 	});
 
+	test("a failed export says how much of the video the next one does not make again", async () => {
+		const { createRoot } = await import("react-dom/client");
+		root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as never);
+		const nothing = () => {};
+		const show = (kept?: number) => act(async () => root.render(<LocaleProvider initialLocale="en">
+			<ExportError result={{ success: false, error: "The graphics device was lost", kept }} isRetrying={false} onRetry={nothing} onBack={nothing} onAllowMissing={nothing} />
+		</LocaleProvider>));
+		await show(0.6249);
+		expect(dom.document.body.textContent).toContain("62% of the video is kept: exporting again continues from there.");
+		await show(0.004);
+		expect(dom.document.body.textContent).not.toContain("is kept");
+	});
+
 	test("after a failed export keeps the failure, and the button marks it until it is seen", async () => {
 		setup({ isExporting: false, result: { success: false, error: "Width and height must be even" } });
 		await render();
@@ -195,6 +208,16 @@ describe("a running export's time left", () => {
 		expect(pace).toEqual({ start: null, secondsLeft: null });
 		pace = nextExportPace(pace.start, { isExporting: true, now: 90_000, progress: 0.1 });
 		expect(pace.start).toEqual({ time: 90_000, progress: 0.1 });
+	});
+
+	test("after a stopped export counts from its first new frame, not from the frames it reads back", () => {
+		let pace = nextExportPace(null, { isExporting: true, now: 0, progress: 0.05 });
+		pace = nextExportPace(pace.start, { isExporting: true, continuing: true, now: 1000, progress: 0.62 });
+		expect(pace).toEqual({ start: null, secondsLeft: null });
+		pace = nextExportPace(pace.start, { isExporting: true, now: 3000, progress: 0.62 });
+		expect(pace).toEqual({ start: { time: 3000, progress: 0.62 }, secondsLeft: null });
+		expect(exportStageMessage({ t: createTranslator("en"), stage: { kind: "continuing", from: 62, read: 40 }, encoding: false })).toBe("Continuing from 62%, where it stopped…");
+		expect(exportStageMessage({ t: createTranslator("id"), stage: { kind: "continuing", from: 62, read: 40 }, encoding: false })).toBe("Melanjutkan dari 62%, tempat berhentinya tadi…");
 	});
 
 	test("reads in seconds, then in minutes from a minute and a half, in both languages", () => {
