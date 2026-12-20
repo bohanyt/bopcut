@@ -16,6 +16,10 @@ export interface Attachment {
 	rest: Pose;
 	/** For a clip that follows a point in that clip's picture (see point-path.ts): how far it stays from the point, in canvas pixels while that clip is at `rest`. Its position keyframes are the point's way then. */
 	offset?: { x: number; y: number };
+	/** With `offset`, for a clip that grows with the thing at the point: its width (`transform.scaleX`) while that is as large as when it was picked. Its size keyframes are the thing's size then. */
+	size?: number;
+	/** With `offset`, for a clip that turns with it: its turn (degrees) while that stands as when it was picked. */
+	turn?: number;
 }
 
 /** One piece of what is followed, with all that moves it. */

@@ -1,6 +1,7 @@
 // The follow-point op: a clip stays on a point of a video's picture, as with "A point in a video…" in the editor
 // (attach/point-plan). The point was followed through the video before the draft ran (point-follow-prep).
 import { elementsById } from "@/attach/follow";
+import { alongPaths } from "@/attach/point-growth";
 import { type PointRefusal, isVideo, pointTimes, sharedTime, withPoint } from "@/attach/point-plan";
 import { hasPlace } from "@/attach/links";
 import type { TimelineElement } from "@/timeline";
@@ -17,6 +18,7 @@ const REFUSALS: Record<PointRefusal, string> = {
 };
 /** With the point out of sight for more of the time than this, it was not the one that was meant. */
 const MOSTLY = 0.9;
+const to2 = (value: number) => Math.round(value * 100) / 100;
 const seconds = (ticks: number) => Math.round((ticks / TICKS_PER_SECOND) * 1000) / 1000;
 
 export function followPointOp(ctx: DraftContext, op: OpOf<"follow-point">, result: any): void {
@@ -37,14 +39,15 @@ export function followPointOp(ctx: DraftContext, op: OpOf<"follow-point">, resul
 	if (plan === undefined) return refuse("the point was not followed; the video must be on the timeline before this draft, and the clip there too or added by this draft with a start");
 	if (typeof plan === "string") return refuse(plan);
 	if (videoTiming(film.element) !== plan.timing) refuse("this draft moved, cut or retimed the video; follow the point in the next draft");
-	// The clip's place changes, and the point was read off the video as it was in the snapshot.
-	assertNotStale({ base, now, sceneId: hit.sceneId, element: hit.element, fields: ["params.transform.positionX", "params.transform.positionY", "keyframes", "attachTo"], scenes: ctx.list });
+	// The clip's place (and size and turn) changes, and the point was read off the video as it was in the snapshot.
+	const along = alongPaths({ size: op.size ? 1 : undefined, turn: op.turn ? 0 : undefined });
+	assertNotStale({ base, now, sceneId: hit.sceneId, element: hit.element, fields: ["params.transform.positionX", "params.transform.positionY", ...along.map((path) => `params.${path}`), "keyframes", "attachTo"], scenes: ctx.list });
 	assertNotStale({ base, now, sceneId: film.sceneId, element: film.element, fields: ["start", "duration", "trimStart", "retime"], scenes: ctx.list });
 
 	const keep = keepOf(op, fps) as number | undefined;
 	const again = keep !== undefined;
 	if (again && !(hit.element.attachedTo?.offset && hit.element.attachedTo.to.includes(film.element.id))) refuse("`from` is for a clip that follows a point of this video already; leave it out to start anew");
-	const pick = { follower: hit.element.id, video: film.element.id, at: plan.at, point: plan.point, again, ...(again && { keep }), ...(op.offset && { offset: op.offset }) };
+	const pick = { follower: hit.element.id, video: film.element.id, at: plan.at, point: plan.point, again, ...(again && { keep }), ...(op.offset && { offset: op.offset }), size: op.size, turn: op.turn, since: plan.since };
 	const times = pointTimes({ tracks: scene.tracks, pick, fps });
 	if (!times) return refuse("the two clips are not both there at `at`");
 	const seen = [...times.before, times.at, ...times.after].map((time) => {
@@ -65,7 +68,7 @@ export function followPointOp(ctx: DraftContext, op: OpOf<"follow-point">, resul
 	const { to } = sharedTime(hit.element, film.element);
 	result.follow = {
 		keys: done.keys, range: [seconds(seen[0].time), seconds(to)], lost: done.lost.map(({ from, to }) => [seconds(from), seconds(to)]),
-		lostShare: Math.round(done.lostShare * 1000) / 1000, travel: done.travel, ...(done.replaced && { replaced: true }),
+		lostShare: Math.round(done.lostShare * 1000) / 1000, travel: done.travel, ...(done.size && { size: done.size.map(to2) }), ...(done.turn && { turn: done.turn.map(to2) }), ...(done.replaced && { replaced: true }),
 	};
 	touched.push({ sceneId: hit.sceneId, elementId: hit.element.id });
 	address(result, "element", hit.sceneId, hit.element.id);

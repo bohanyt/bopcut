@@ -108,9 +108,11 @@ function PointLines({ element, trackId, name }: { element: TimelineElement; trac
 	const disabled = useEditor((e) => { const found = e.timeline.getElementsWithTracks({ elements: [clip] })[0]; return !!found && isLockedElement(found.track, found.element); });
 	const isFlat = useEditor((e) => e.scenes.getActiveSceneOrNull()?.space !== "3d");
 	const time = (ticks: number) => formatTime((element.startTime + ticks) / TICKS_PER_SECOND);
+	const { size, turn } = element.attachedTo!;
+	const follows = size !== undefined ? (turn !== undefined ? "attach.point.followsBoth" : "attach.point.followsSize") : turn !== undefined ? "attach.point.followsTurn" : "attach.point.follows";
 	return (
 		<div className="flex flex-col gap-2" data-follows-point>
-			<p className="text-muted-foreground text-xs">{t("attach.point.follows", { name })}</p>
+			<p className="text-muted-foreground text-xs">{t(follows, { name })}</p>
 			<div className="flex flex-wrap gap-1.5">
 				{lostStretches(element).map(({ from, to }) => (
 					<Button key={from} variant="outline" size="sm" className="border-caution/60 tabular-nums" data-point-lost onClick={() => showMoment(editor, element.startTime + from)}>

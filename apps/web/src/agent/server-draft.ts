@@ -254,7 +254,7 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 	for (const [i, op] of ops.entries()) {
 		if (op.op !== "follow-point") continue;
 		const seen = await pointForDraft({
-			op, earlier: ops.slice(0, i), scenes: before, rootSceneId: scene.id, fps: project.settings.fps, sizeOf, signal,
+			op, earlier: ops.slice(0, i), scenes: before, rootSceneId: scene.id, fps: project.settings.fps, canvas, sizeOf, signal,
 			open: async (id) => {
 				const file = await storedMediaFile(projectId, id), media = sizeOf(id);
 				return file && media ? fileGray({ file: file.file, media }) : null;

@@ -2,11 +2,13 @@
 // keyframes from where the point was then (pure). The editor and the agent both use it; see point-path.ts for
 // how the keyframes are written, and reframe/track-through.ts for how the point is found.
 import { getChannel, setChannel } from "@/animation";
+import { MIN_TRANSFORM_SCALE } from "@/animation/transform";
 import { clipSpeed } from "@/retime/curve";
 import type { SceneTracks, TimelineElement, VideoElement } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { elementsById, ownPoseAt, poseAt } from "./follow";
 import { attachFailure, reattached, withClips } from "./links";
+import { alongPaths, type Grown, grownBy, grownOf, keysTimes, SAME, SIZE_PATHS, steadyGrowth, TURN_PATH } from "./point-growth";
 import { inPicture, type LostStretch, lostStretches, onCanvas, pathKeys, type PathSample, withPath } from "./point-path";
 
 type Point = { x: number; y: number };
@@ -24,7 +26,14 @@ export interface PointPick {
 	keep?: number;
 	/** How far from the point it goes, in canvas pixels; else it stays as far from it as it is at the pick. */
 	offset?: Point;
+	/** It also grows, or turns, with the thing at the point. Picked again, it goes on as it did. */
+	size?: boolean;
+	turn?: boolean;
+	/** Picked again: how the thing is at the pick against where it was lost (radians, as it is tracked). */
+	since?: { scale: number; turn: number };
 }
+/** Where the point was at a moment, and against the pick how large what is around it was and how far turned (radians). */
+export type PointSample = Point & { time: number; lost: boolean; score?: number; scale?: number; turn?: number };
 
 /** The moments to look for the point at, in ticks of the timeline, and in seconds of the video's file. */
 export interface PointTimes { before: number[]; at: number; after: number[]; sourceOf: (time: number) => number }
@@ -70,6 +79,9 @@ export function timedAs(tracks: SceneTracks, { follower, video }: PointPick): st
 
 /** How far the clip may be from where the point was measured, in pixels of a canvas 1080 wide or high. */
 const CLOSE = 0.6;
+/** The same for how many times as large it is, and how many degrees it has turned. */
+const CLOSE_SIZE = 0.006;
+const CLOSE_TURN = 0.4;
 
 export interface PointFollowed {
 	tracks: SceneTracks;
@@ -80,21 +92,35 @@ export interface PointFollowed {
 	lostShare: number;
 	/** How many canvas pixels the point went, all in all, while the video stands still. */
 	travel: number;
-	/** The clip moved by itself before: its keyframes of its position, or the rule for it, made way for these. */
+	/** The clip moved (or grew, or turned) by itself before: its keyframes for that, or the rule for it, made way for these. */
 	replaced: boolean;
+	/** For a clip that grows, or turns, with the point: from how much to how much, in times its size and in degrees of its turn at the pick. */
+	size?: [number, number];
+	turn?: [number, number];
 }
 export type PointRefusal = "gone" | "loop" | "tooSmall";
 
+const PATHS = ["transform.positionX", "transform.positionY"] as const;
+/** A clip standing still as it is at a moment of it (ticks), without its keyframes for these settings. */
+function heldAt(element: TimelineElement, paths: readonly string[], localTime: number): TimelineElement {
+	const { x, y, scaleX, scaleY, rotate } = ownPoseAt(element, Math.max(0, Math.min(localTime, element.duration)));
+	const now: Record<string, number> = { [PATHS[0]]: Math.round(x * 100) / 100, [PATHS[1]]: Math.round(y * 100) / 100, [SIZE_PATHS[0]]: scaleX, [SIZE_PATHS[1]]: scaleY, [TURN_PATH]: rotate };
+	return {
+		...element, params: { ...element.params, ...Object.fromEntries(paths.map((path) => [path, now[path]])) },
+		animations: paths.reduce((animations, propertyPath) => setChannel({ animations, propertyPath, channel: undefined }), element.animations),
+	} as TimelineElement;
+}
+
 /** The scene's tracks with the clip on the point. `seen`: where in the picture it was at each moment, in order of time. */
 export function withPoint({ tracks, pick, seen, media, canvas }: {
-	tracks: SceneTracks; pick: PointPick; seen: readonly (Point & { time: number; lost: boolean })[]; media: Size; canvas: Size;
+	tracks: SceneTracks; pick: PointPick; seen: readonly PointSample[]; media: Size; canvas: Size;
 }): PointFollowed | PointRefusal {
 	const clips = elementsById(tracks);
 	const was = clips.get(pick.follower), video = clips.get(pick.video);
 	if (!was || !isVideo(video)) return "gone";
 	const picture = fittedSize(media, canvas);
 	const link = pick.again ? was.attachedTo : undefined;
-	const goesOn = link?.offset && link.to.includes(video.id) ? { rest: link.rest, offset: link.offset } : undefined;
+	const goesOn = link?.offset && link.to.includes(video.id) ? { ...link, offset: link.offset } : undefined;
 	if (!goesOn) {
 		const why = attachFailure({ tracks, id: was.id, to: video.id, time: pick.at });
 		if (why) return why === "noPlace" ? "gone" : why;
@@ -105,23 +131,49 @@ export function withPoint({ tracks, pick, seen, media, canvas }: {
 		const there = poseAt(was, tracks, pick.at, false), point = onCanvas(pick.point, rest, picture);
 		return { x: there.x - point.x, y: there.y - point.y };
 	})();
-	const path = seen.map(({ time, lost, ...at }): PathSample => {
-		const { x, y } = onCanvas(at, rest, picture);
-		return { time: time - was.startTime, x: x + offset.x, y: y + offset.y, lost };
+	// What it grew and turned with before is not its own; from here on the clip is as it is seen at the pick.
+	const own = goesOn ? was : heldAt(elementsById(attached).get(was.id)!, alongPaths(was.attachedTo ?? {}), pick.at - was.startTime);
+	const then = ownPoseAt(own, pick.at - was.startTime);
+	const along = goesOn ? { size: goesOn.size, turn: goesOn.turn } : { size: pick.size ? then.scaleX : undefined, turn: pick.turn ? then.rotate : undefined };
+	const [isSized, isTurned] = [along.size !== undefined, along.turn !== undefined];
+	const width = along.size ?? 1, height = (width * then.scaleY) / then.scaleX;
+	const least = MIN_TRANSFORM_SCALE / Math.min(Math.abs(width), Math.abs(height));
+	// In a picture seen in a mirror things turn the other way.
+	const degrees = (rest.scaleX * rest.scaleY < 0 ? -180 : 180) / Math.PI;
+	// Picked again, it is counted on from how the thing was where the keyframes that stay end.
+	const kept = goesOn ? grownOf(goesOn, ownPoseAt(was, Math.max(0, (pick.keep ?? pick.at) - was.startTime))) : SAME;
+	const since = { scale: kept.scale * (pick.since?.scale ?? 1), turn: kept.turn + degrees * (pick.since?.turn ?? 0) };
+	const grown = isSized || isTurned ? steadyGrowth(seen.map(({ lost, score, scale = 1, turn = 0 }) => ({ lost, score, scale, turn: turn * degrees }))).map(({ scale, turn }): Grown =>
+		({ scale: isSized ? Math.max(least, since.scale * scale) : 1, turn: isTurned ? since.turn + turn : 0 })) : undefined;
+
+	const points = seen.map((at) => onCanvas(at, rest, picture));
+	const path = seen.map(({ time, lost }, i): PathSample => {
+		const away = grown ? grownBy(offset, grown[i]) : offset;
+		return { time: time - was.startTime, x: points[i].x + away.x, y: points[i].y + away.y, lost };
 	});
-	const keys = pathKeys(path, (CLOSE * Math.min(canvas.width, canvas.height)) / 1080);
+	const close = (CLOSE * Math.min(canvas.width, canvas.height)) / 1080;
+	const keys = pathKeys(path, close);
 	const after = goesOn && pick.keep !== undefined && pick.keep >= was.startTime ? pick.keep - was.startTime : undefined;
 	const until = goesOn ? sharedTime(was, video).to - was.startTime : undefined;
-	const found = path.filter(({ lost }) => !lost);
+	const found = points.filter((_, i) => !seen[i].lost);
+	// The same moments make both: a size and a turn are written as a way of their own.
+	const [perSize, perTurn] = [close / CLOSE_SIZE, close / CLOSE_TURN];
+	const growth = grown && pathKeys(grown.map(({ scale, turn }, i): PathSample => ({ time: path[i].time, lost: path[i].lost, x: scale * perSize, y: turn * perTurn })), close);
+	let animations = withPath({ animations: own.animations, keys, after, until });
+	if (growth && isSized) animations = withPath({ animations, keys: { x: keysTimes(growth.x, width / perSize, 0, 1e5), y: keysTimes(growth.x, height / perSize, 0, 1e5) }, paths: { x: SIZE_PATHS[0], y: SIZE_PATHS[1] }, after, until });
+	if (growth && isTurned) animations = withPath({ animations, keys: { x: keysTimes(growth.y, 1 / perTurn, along.turn), y: [] }, paths: { x: TURN_PATH }, after, until });
+	const range = (of: (grown: Grown) => number): [number, number] => { const all = grown!.filter((_, i) => !seen[i].lost).map(of); return [Math.min(...all), Math.max(...all)]; };
+	const moved = [...PATHS, ...alongPaths(along)];
 	return {
 		tracks: withClips(attached, (element) => element.id !== was.id ? element : {
-			...element, attachedTo: { to: element.attachedTo!.to, rest, offset },
-			animations: withPath({ animations: element.animations, keys, after, until }),
+			...own, attachedTo: { to: element.attachedTo!.to, rest, offset, ...(isSized && { size: along.size }), ...(isTurned && { turn: along.turn }) },
+			animations,
 		} as TimelineElement),
 		keys: keys.x.length,
 		lost: keys.lost.map(({ from, to }) => ({ from: from + was.startTime, to: to + was.startTime })),
 		lostShare: path.length > 0 ? 1 - found.length / path.length : 1,
-		replaced: !goesOn && PATHS.some((propertyPath) => !!getChannel({ animations: was.animations, propertyPath })),
+		replaced: !goesOn && moved.some((propertyPath) => !!getChannel({ animations: was.animations, propertyPath })),
+		...(found.length > 0 && isSized && { size: range(({ scale }) => scale) }), ...(found.length > 0 && isTurned && { turn: range(({ turn }) => turn) }),
 		travel: Math.round(found.reduce((sum, { x, y }, i) => (i === 0 ? 0 : sum + Math.hypot(x - found[i - 1].x, y - found[i - 1].y)), 0)),
 	};
 }
@@ -141,26 +193,20 @@ export function keptUntil(follower: TimelineElement, at: number, fps: { numerato
 export function waitingAt(follower: TimelineElement, at: number): LostStretch | undefined {
 	return lostStretches(follower).map(({ from, to }) => ({ from: from + follower.startTime, to: to + follower.startTime })).find(({ from, to }) => at >= from && at < to);
 }
-const PATHS = ["transform.positionX", "transform.positionY"] as const;
 /** The moments of the timeline it has keyframes of its position at. */
 const positionKeys = ({ animations, startTime }: TimelineElement): number[] => getChannel({ animations, propertyPath: PATHS[0] })?.keys.map(({ time }) => time + startTime) ?? [];
 
 /** The clip follows the point no more, nor its video: it stays where it is seen at `time` (ticks of the timeline). */
 export function withoutPoint({ tracks, id, time, space = false }: { tracks: SceneTracks; id: string; time: number; space?: boolean }): SceneTracks {
-	return withClips(reattached({ tracks, ids: [id], time, space }), (element) => {
-		if (element.id !== id) return element;
-		const { x, y } = ownPoseAt(element, Math.max(0, Math.min(time - element.startTime, element.duration)));
-		return {
-			...element, params: { ...element.params, [PATHS[0]]: Math.round(x * 100) / 100, [PATHS[1]]: Math.round(y * 100) / 100 },
-			animations: PATHS.reduce((animations, propertyPath) => setChannel({ animations, propertyPath, channel: undefined }), element.animations),
-		} as TimelineElement;
-	});
+	const along = alongPaths(elementsById(tracks).get(id)?.attachedTo ?? {});
+	return withClips(reattached({ tracks, ids: [id], time, space }), (element) => element.id === id ? heldAt(element, [...PATHS, ...along], time - element.startTime) : element);
 }
 
 /** Where in its video's picture the point is that the clip follows, at a moment of the timeline, as its keyframes say. */
 export function pointNow({ follower, video, at, media, canvas }: { follower: TimelineElement; video: TimelineElement; at: number; media: Size; canvas: Size }): Point | undefined {
 	const link = follower.attachedTo;
 	if (!link?.offset || !link.to.includes(video.id)) return undefined;
-	const { x, y } = ownPoseAt(follower, Math.max(0, Math.min(at - follower.startTime, follower.duration)));
-	return inPicture({ x: x - link.offset.x, y: y - link.offset.y }, link.rest, fittedSize(media, canvas));
+	const own = ownPoseAt(follower, Math.max(0, Math.min(at - follower.startTime, follower.duration)));
+	const away = grownBy(link.offset, grownOf(link, own));
+	return inPicture({ x: own.x - away.x, y: own.y - away.y }, link.rest, fittedSize(media, canvas));
 }

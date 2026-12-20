@@ -1,5 +1,7 @@
 "use client";
 
+import { HugeiconsIcon } from "@hugeicons/react";
+import { PlusSignIcon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { type PointerEvent as ReactPointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { EditorCore } from "@/core";
@@ -14,6 +16,7 @@ import { cn } from "@/utils/ui";
 import { carried, elementsById, followOf, ownPoseAt, poseAt } from "../follow";
 import { runFollowPoint } from "../follow-point";
 import { pointAt, useClipPick } from "../pick";
+import { grownBy, grownOf } from "../point-growth";
 import { inPicture, onCanvas } from "../point-path";
 import { fittedSize } from "../point-plan";
 import { type PointWaiting, pointVideos, stopPointPick, usePointPick } from "../point-pick";
@@ -24,6 +27,8 @@ type Point = { x: number; y: number };
 const ABOVE_FINGER = 56;
 /** How far an arrow key moves the cross, as a share of the canvas; with Shift five times as far. */
 const STEP = 0.01;
+/** What the clip can also go along with, next to the point's place. */
+const ALONG = [["size", "attach.point.size", "attach.point.withSize"], ["turn", "attach.point.turn", "attach.point.withTurn"]] as const;
 const ARROWS: Record<string, readonly [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
 /** The topmost video to follow at a point of the canvas (from its top left), and the place in its picture that is there. */
@@ -53,10 +58,12 @@ function outlineOf(editor: EditorCore, waiting: PointWaiting, aim: Point | null)
 	if (!there) return bounds;
 	const video = elementsById(tracks).get(there.id)!;
 	const asset = mediaAssets.find(({ id }) => id === (video as { mediaId: string }).mediaId)!;
-	const point = onCanvas(there.at, element.attachedTo!.rest, fittedSize({ width: asset.width!, height: asset.height! }, canvas));
+	const link = element.attachedTo!;
+	const point = onCanvas(there.at, link.rest, fittedSize({ width: asset.width!, height: asset.height! }, canvas));
 	const own = ownPoseAt(element, time - element.startTime);
+	const away = grownBy(offset, grownOf(link, own));
 	const follow = followOf(element, () => elementsById(tracks));
-	const [now, then] = [carried(own, follow, time, false), carried({ ...own, x: point.x + offset.x, y: point.y + offset.y }, follow, time, false)];
+	const [now, then] = [carried(own, follow, time, false), carried({ ...own, x: point.x + away.x, y: point.y + away.y }, follow, time, false)];
 	return { ...bounds, cx: bounds.cx + then.x - now.x, cy: bounds.cy + then.y - now.y };
 }
 
@@ -72,6 +79,7 @@ function Layer({ waiting }: { waiting: PointWaiting }) {
 	const { t } = useI18n();
 	const editor = useEditor();
 	const viewport = usePreviewViewport();
+	const along = usePointPick();
 	const layer = useRef<HTMLDivElement>(null);
 	const pressKey = useRef<(event: KeyboardEvent) => boolean>(() => false);
 	const [aim, setAim] = useState<Point | null>(null);
@@ -117,7 +125,8 @@ function Layer({ waiting }: { waiting: PointWaiting }) {
 		const video = videoAt(editor, waiting, point);
 		if (!video) return;
 		editor.playback.pause();
-		const pick = { follower: waiting.clip.elementId, video: video.id, at: editor.playback.getCurrentTime(), point: video.at, again: waiting.again };
+		const { size, turn } = usePointPick.getState();
+		const pick = { follower: waiting.clip.elementId, video: video.id, at: editor.playback.getCurrentTime(), point: video.at, again: waiting.again, size, turn };
 		stopPointPick();
 		void runFollowPoint(editor, pick);
 	};
@@ -195,18 +204,20 @@ function Layer({ waiting }: { waiting: PointWaiting }) {
 					</g>
 				</svg>
 			)}
-			<div className={cn("bg-popover pointer-events-none absolute top-3 left-1/2 flex w-max max-w-[calc(100%-1rem)] -translate-x-1/2 items-center gap-2 rounded-md border py-1 pr-1 pl-3 text-xs shadow", pressed && "opacity-0")}>
-				<span>{t("attach.point.hint")}</span>
-				<Button
-					size="sm"
-					variant="ghost"
-					className="pointer-events-auto h-6 px-2 text-xs pointer-coarse:h-9"
-					onPointerDown={(event) => event.stopPropagation()}
-					onPointerUp={(event) => event.stopPropagation()}
-					onClick={stopPointPick}
-				>
-					{t("common.cancel")}
-				</Button>
+			<div className={cn("bg-popover pointer-events-none absolute top-3 left-1/2 flex w-max max-w-[calc(100%-1rem)] -translate-x-1/2 flex-wrap items-center gap-x-2 gap-y-1 rounded-md border py-1 pr-1 pl-3 text-xs shadow pointer-coarse:pl-2", pressed && "opacity-0")}>
+				{/* On a phone it stays in one row: what is behind it is what has to be seen. */}
+				<span className="pointer-coarse:hidden">{t("attach.point.hint")}</span>
+				<span className="hidden pointer-coarse:inline">{t("attach.point.hintTouch")}</span>
+				<div className="pointer-events-auto flex flex-wrap items-center gap-1" onPointerDown={(event) => event.stopPropagation()} onPointerUp={(event) => event.stopPropagation()}>
+					{/* Put back on its point, it goes on as it did. */}
+					{!waiting.again && ALONG.map(([what, label, says]) => (
+						<Button key={what} size="sm" variant={along[what] ? "secondary" : "outline"} className="h-6 gap-1 px-2 text-xs pointer-coarse:h-9" aria-label={t(says)} title={t(says)} aria-pressed={along[what]} data-point-with={what} onClick={() => usePointPick.setState({ [what]: !along[what] })}>
+							<HugeiconsIcon icon={along[what] ? Tick02Icon : PlusSignIcon} className="size-3" />
+							{t(label)}
+						</Button>
+					))}
+					<Button size="sm" variant="ghost" className="h-6 px-2 text-xs pointer-coarse:h-9" onClick={stopPointPick}>{t("common.cancel")}</Button>
+				</div>
 			</div>
 			<span role="status" className="sr-only">
 				{crossed && aim ? (under ? t("attach.point.at", { x: percent(under.at.x), y: percent(under.at.y), name: under.name }) : t("attach.point.nothingHere")) : ""}

@@ -163,7 +163,7 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[]; force?: bo
 	/**
 	 * The matched clip stays on the `point` of the `video` clip's picture (fractions of it, from the top left) as seen at
 	 * `at` (root seconds, default the first moment both are there), as far from it as it is then, or by `offset` (canvas
-	 * pixels). `from`: it follows a point of that video already, and its keyframes before that second stay. See AGENT.md,
+	 * pixels); with `size` and `turn` it also grows and turns with the thing there. `from`: it follows a point of that video already, and its keyframes before that second stay. See AGENT.md,
 	 * *Following a point*. The frames are read before the draft runs: by the editor, or by the server with ffmpeg.
 	 */
 	| FollowPointOp
@@ -1001,7 +1001,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 					const { elements } = orderedTracks(tracks).find((track) => track.id === placed.trackId) as { elements: TimelineElement[] };
 					const index = elements.findIndex(({ id }) => id === placed.element.id);
 					// Not the point it followed: that was the way of the old one's keyframes.
-					const { offset: _, ...link } = attachedTo;
+					const { offset: _, size: __, turn: ___, ...link } = attachedTo;
 					if (hasPlace(elements[index])) elements[index] = { ...elements[index], attachedTo: link };
 				}, { noRipple: true });
 				placedElement(hit.sceneId, ref.name, placed, ctx, result);

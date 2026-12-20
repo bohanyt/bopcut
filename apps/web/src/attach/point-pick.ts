@@ -12,7 +12,8 @@ import { stopClipPick } from "./pick";
 import { isVideo, sharedTime } from "./point-plan";
 
 export interface PointWaiting { clip: ElementRef; sceneId: string; /** It follows a point already, and is put back on it. */ again: boolean }
-export const usePointPick = create<{ waiting: PointWaiting | null }>(() => ({ waiting: null }));
+/** `size` and `turn`: whether the clip will also grow and turn with the thing at the point, as chosen last. */
+export const usePointPick = create<{ waiting: PointWaiting | null; size: boolean; turn: boolean }>(() => ({ waiting: null, size: false, turn: false }));
 export const stopPointPick = () => { if (usePointPick.getState().waiting) usePointPick.setState({ waiting: null }); };
 
 /** The videos of a scene whose picture can hold the point `clip` follows: shown, there at some time it is, and not carried by it. `again`: those it follows. */
@@ -42,5 +43,6 @@ export function startPointPick(editor: EditorCore, ref: ElementRef, { again = fa
 	if (!spans.some(({ from, to }) => now >= from && now < to)) editor.playback.seek({ time: Math.min(...spans.map(({ from }) => from)) as MediaTime });
 	useFacePick.setState({ clip: null });
 	stopClipPick();
-	usePointPick.setState({ waiting: { clip, sceneId, again } });
+	const link = element.attachedTo?.offset ? element.attachedTo : undefined;
+	usePointPick.setState({ waiting: { clip, sceneId, again }, ...(link && { size: link.size !== undefined, turn: link.turn !== undefined }) });
 }

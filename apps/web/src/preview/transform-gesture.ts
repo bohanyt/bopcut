@@ -4,6 +4,8 @@ import { mapKeyValues } from "@/animation/map-key-values";
 import { MIN_TRANSFORM_SCALE } from "@/animation/transform";
 import type { ElementAnimations } from "@/animation/types";
 import { type Attachment, carried, carriedBack, elementsById, type Follow, followOf, ownPoseAt } from "@/attach/follow";
+import { alongPaths, grownAt, grownBy, growthTimes, SIZE_PATHS, TURN_PATH, ungrown } from "@/attach/point-growth";
+import { movedAlong } from "@/attach/point-path";
 import { type Pose, POSE_KEYS, POSE_PATHS, transformOf } from "@/attach/pose";
 import { NUMBER_CHANNEL_LAYOUT, type ParamValues } from "@/params";
 import type { Transform } from "@/rendering";
@@ -146,11 +148,11 @@ const PLACE_AXES = { "transform.positionX": "x", "transform.positionY": "y" } as
 const axisOf = (propertyPath: string) => PLACE_AXES[propertyPath as keyof typeof PLACE_AXES] as "x" | "y" | undefined;
 
 /**
- * Whether a drag at this moment moves a whole movement: the way of a point that is followed, or one that repeats, and
- * not one moment of its round, except on one of its keyframes.
+ * Whether a drag at this moment moves a whole movement: the way (and the size and turn) of a point that is followed, or
+ * one that repeats, and not one moment of its round, except on one of its keyframes.
  */
 function movesWhole({ animations, localTime, onPoint }: Pick<GestureTarget<Record<string, number>>, "animations" | "localTime" | "onPoint">, propertyPath: string): boolean {
-	if (onPoint && axisOf(propertyPath)) return true;
+	if (onPoint && (axisOf(propertyPath) || alongPaths(onPoint).includes(propertyPath))) return true;
 	return getRule({ animations, propertyPath })?.kind === "loop" && !getKeyframeAtTime({ animations, propertyPath, time: keyTime({ animations, propertyPath, time: localTime }) });
 }
 
@@ -164,7 +166,9 @@ export function buildTransformGesturePatch<Values extends Record<string, number>
 }): Partial<TimelineElement> {
 	const params: ParamValues = {};
 	let animations = target.animations;
-	const offset = target.onPoint && { ...target.onPoint.offset };
+	const onPoint = target.onPoint && { ...target.onPoint, offset: { ...target.onPoint.offset } };
+	const grows = onPoint && alongPaths(onPoint).length > 0;
+	const by = { x: 0, y: 0 };
 	const { from, to } = target.attached ? ownNumbers(target, values) : { from: target.values as Record<string, number>, to: values as Record<string, number | undefined> };
 	for (const propertyPath of Object.keys(to)) {
 		const value = to[propertyPath];
@@ -172,7 +176,12 @@ export function buildTransformGesturePatch<Values extends Record<string, number>
 		if (value === undefined || !Number.isFinite(value) ||
 			Math.abs(value - from[propertyPath]) < (target.attached ? 1e-7 : 1e-9)) continue;
 		const axis = axisOf(propertyPath);
-		if (offset && axis) offset[axis] += value - from[propertyPath];
+		if (onPoint && axis) {
+			by[axis] = value - from[propertyPath];
+			// Its way goes by as much as the thing has grown and turned: both axes at once, below.
+			if (grows) continue;
+			onPoint.offset[axis] += by[axis];
+		}
 		if (!hasKeyframesForPath({ animations, propertyPath })) {
 			// The keyframes of a graphic's own setting have a path of their own.
 			params[parseGraphicParamPath({ propertyPath })?.paramKey ?? propertyPath] = value;
@@ -189,10 +198,17 @@ export function buildTransformGesturePatch<Values extends Record<string, number>
 		} else {
 			// A plain value would never show (the keys draw it), and a key at the playhead would not either, or would bend every round.
 			animations = shiftAllKeys({ animations, propertyPath, from: from[propertyPath], to: value });
+			if (onPoint?.size !== undefined && propertyPath === SIZE_PATHS[0] && from[propertyPath]) onPoint.size *= value / from[propertyPath];
+			if (onPoint?.turn !== undefined && propertyPath === TURN_PATH) onPoint.turn += value - from[propertyPath];
 		}
 	}
-	const moved = offset && (offset.x !== target.onPoint!.offset.x || offset.y !== target.onPoint!.offset.y);
-	return { params, ...(animations !== target.animations && { animations }), ...(moved && { attachedTo: { ...target.onPoint!, offset } }) };
+	if (onPoint && grows && (by.x || by.y)) {
+		const further = ungrown(by, grownAt(target.onPoint!, target.animations, target.localTime));
+		onPoint.offset = { x: onPoint.offset.x + further.x, y: onPoint.offset.y + further.y };
+		animations = movedAlong(animations, (time) => grownBy(further, grownAt(target.onPoint!, target.animations, time)), growthTimes(target.onPoint!, target.animations));
+	}
+	const moved = onPoint && (by.x || by.y || onPoint.size !== target.onPoint!.size || onPoint.turn !== target.onPoint!.turn);
+	return { params, ...(animations !== target.animations && { animations }), ...(moved && { attachedTo: onPoint }) };
 }
 
 /** From a clip's place to the middle of its box, as its size and turn leave it. */
