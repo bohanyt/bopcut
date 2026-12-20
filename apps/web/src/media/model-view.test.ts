@@ -13,11 +13,14 @@ test("a drag turns the model with the pointer, never over its top; the picture m
 
 	// The picture is 2.9 units high from here: dragged right by its height, the view looks that far to the left.
 	const height = 2 * 3.5 * Math.tan(Math.PI / 8);
-	expect(moved(FRONT, 100, 0, 200).target).toEqual([near(-height / 2), near(0), near(0)] as never);
-	expect(moved(FRONT, 0, 100, 200).target).toEqual([near(0), near(height / 2), near(0)] as never);
+	const wide = { width: 400, height: 200 };
+	expect(moved(FRONT, 100, 0, wide).target).toEqual([near(-height / 2), near(0), near(0)] as never);
+	expect(moved(FRONT, 0, 100, wide).target).toEqual([near(0), near(height / 2), near(0)] as never);
 	// Seen from its right side, to the left is away from the front.
-	expect(moved({ ...FRONT, orbit: 90 }, 100, 0, 200).target).toEqual([near(0), near(0), near(height / 2)] as never);
-	expect(Math.hypot(...moved(FRONT, 5000, 900, 200).target)).toBeCloseTo(2);
+	expect(moved({ ...FRONT, orbit: 90 }, 100, 0, wide).target).toEqual([near(0), near(0), near(height / 2)] as never);
+	// One half as wide as it is high sees twice as much from top to bottom.
+	expect(moved(FRONT, 0, 50, { width: 100, height: 200 }).target).toEqual([near(0), near(height / 2), near(0)] as never);
+	expect(Math.hypot(...moved(FRONT, 5000, 900, wide).target)).toBeCloseTo(2);
 
 	expect(zoomed(FRONT, 2).distance).toBe(7);
 	expect([zoomed(FRONT, 0.01).distance, zoomed(FRONT, 99).distance]).toEqual([1, 12]);

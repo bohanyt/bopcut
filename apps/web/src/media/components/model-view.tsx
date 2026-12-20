@@ -93,7 +93,7 @@ export function ModelView({ asset, read = readModel }: { asset: ClipMediaAsset; 
 	const [time, setTime] = useState(0);
 	const [isPlaying, setIsPlaying] = useState(false);
 	const names = useMemo(() => model?.animations.map(({ name }) => name) ?? [], [model]);
-	const animation = names.length > 1 ? choice ?? names[0] : "";
+	const animation = names.length > 1 ? choice === "" || (choice !== null && names.includes(choice)) ? choice : names[0] : "";
 	const length = useMemo(() => Math.max(0, ...(model?.animations ?? []).filter(({ name }) => !animation || name === animation).map(({ seconds }) => seconds)), [model, animation]);
 
 	/** The person looks from somewhere else: it stops turning by itself. */
@@ -175,15 +175,14 @@ export function ModelView({ asset, read = readModel }: { asset: ClipMediaAsset; 
 		const [across, down] = [to.x - was.x, to.y - was.y];
 		const other = [...held.current].find(([id]) => id !== event.pointerId)?.[1];
 		if (!other && !was.isDrag && Math.hypot(across, down) <= 3) return;
-		const high = event.currentTarget.clientHeight;
+		const picture = { width: event.currentTarget.clientWidth, height: event.currentTarget.clientHeight };
 		if (other) {
 			// Two fingers: their middle moves the picture, and the room between them is how near it is.
 			const apart = (from: { x: number; y: number }) => Math.max(1, Math.hypot(from.x - other.x, from.y - other.y));
 			const times = apart(was) / apart(to);
-			look((sight) => moved(zoomed(sight, times), across / 2, down / 2, high));
+			look((sight) => moved(zoomed(sight, times), across / 2, down / 2, picture));
 		} else {
-			const by = was.movesPicture ? moved : turned;
-			look((sight) => by(sight, across, down, high));
+			look((sight) => (was.movesPicture ? moved(sight, across, down, picture) : turned(sight, across, down, picture.height)));
 		}
 		held.current.set(event.pointerId, { ...was, ...to, isDrag: true });
 		setIsDragging(true);
@@ -242,6 +241,8 @@ export function ModelView({ asset, read = readModel }: { asset: ClipMediaAsset; 
 					onPointerMove={drag}
 					onPointerUp={release}
 					onPointerCancel={release}
+					// Also when the browser takes the pointer away without saying it went up.
+					onLostPointerCapture={release}
 					// The middle button moves the picture here; the browser would start to scroll.
 					onMouseDown={(event) => { if (event.button === 1) event.preventDefault(); }}
 				/>

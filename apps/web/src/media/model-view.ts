@@ -35,9 +35,12 @@ export function turned(sight: ModelSight, across: number, down: number, height: 
 export const turnedBy = (sight: ModelSight, right: number, down = 0): ModelSight =>
 	({ ...sight, orbit: sight.orbit - right, elevation: clamp(sight.elevation + down, -STEEPEST, STEEPEST) });
 
-/** The picture moved by a drag (pixels of a picture `height` high). */
-export function moved(sight: ModelSight, across: number, down: number, height: number): ModelSight {
-	const unit = (2 * sight.distance * Math.tan(radians(FOV / 2))) / Math.max(1, height);
+/** Half of what is seen up and down, a unit away. A picture narrower than high sees more, so the model still fits across. */
+const halfSeen = (aspect: number) => Math.tan(radians(FOV / 2)) / Math.min(1, Math.max(aspect, 0.1));
+
+/** The picture moved by a drag (pixels of a picture of this size): the model goes with the pointer. */
+export function moved(sight: ModelSight, across: number, down: number, { width, height }: { width: number; height: number }): ModelSight {
+	const unit = (2 * sight.distance * halfSeen(width / Math.max(1, height))) / Math.max(1, height);
 	const [orbit, elevation] = [radians(sight.orbit), radians(sight.elevation)];
 	const right = [Math.cos(orbit), 0, -Math.sin(orbit)];
 	const up = [-Math.sin(orbit) * Math.sin(elevation), Math.cos(elevation), -Math.cos(orbit) * Math.sin(elevation)];
@@ -55,13 +58,12 @@ function lightAt(orbit: number) {
 	return { lightX: LIGHT.x * cos + LIGHT.z * sin, lightZ: LIGHT.z * cos - LIGHT.x * sin };
 }
 
-/** What draws the model as seen in a picture of this shape. One narrower than high sees more up and down, so the model still fits across. */
+/** What draws the model as seen in a picture of this shape. */
 export function sightParams(sight: ModelSight, aspect: number): ParamValues {
-	const half = Math.tan(radians(FOV / 2)) / Math.min(1, Math.max(aspect, 0.1));
 	const [cameraTargetX, cameraTargetY, cameraTargetZ] = sight.target;
 	return {
 		cameraOrbit: sight.orbit, cameraElevation: sight.elevation, cameraDistance: sight.distance, cameraTargetX, cameraTargetY, cameraTargetZ,
-		cameraFov: (Math.atan(half) * 360) / Math.PI, ...lightAt(sight.orbit),
+		cameraFov: (Math.atan(halfSeen(aspect)) * 360) / Math.PI, ...lightAt(sight.orbit),
 	};
 }
 
