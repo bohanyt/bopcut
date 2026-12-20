@@ -710,3 +710,5 @@ try {
 	if (!stopped) console.error(error.message);
 	process.exitCode = stopped ? 0 : 1;
 }
+// The editor has ended. Something left open, such as an idle connection, must not keep this window open after it.
+setTimeout(() => process.exit(), 1000).unref();
