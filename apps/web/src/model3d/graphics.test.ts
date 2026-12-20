@@ -33,7 +33,7 @@ test("retrying model graphics releases the renderer only after the context was l
 
 test("outside the model code, nothing loads three.js up front", () => {
 	// Files that need three.js; the rest reach them through loadModelTools (or import types only).
-	const heavy = new Set(["render.ts", "pose.ts", "file-lights.ts", "flat-light.ts", "toon-light.ts", "outline.ts", "average.ts", "stage.ts", "formats.ts", "pixel-textures.ts", "space.ts", "space-cards.ts", "space-lights.ts", "space-pick.ts", "letters.ts", "text-model.ts", "three-tools.ts"].map((name) => path.join("model3d", name)));
+	const heavy = new Set(["render.ts", "pose.ts", "file-lights.ts", "flat-light.ts", "toon-light.ts", "outline.ts", "average.ts", "stage.ts", "formats.ts", "pixel-textures.ts", "space.ts", "space-cards.ts", "space-lights.ts", "space-pick.ts", "letters.ts", "text-model.ts", "three-tools.ts", "ready.ts"].map((name) => path.join("model3d", name)));
 	const src = path.join(import.meta.dir, "..");
 	const offenders: string[] = [];
 	const walk = (dir: string) => {
