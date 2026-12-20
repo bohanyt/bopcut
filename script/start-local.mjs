@@ -1,5 +1,6 @@
 import { execFileSync, spawn } from "node:child_process";
-import { promises as fs } from "node:fs";
+import { createHash } from "node:crypto";
+import { createReadStream, promises as fs } from "node:fs";
 import { createRequire } from "node:module";
 import net from "node:net";
 import path from "node:path";
@@ -33,6 +34,8 @@ const portOption = args.find((argument) => argument.startsWith("--port="));
 const port = Number(portOption?.slice(7) ?? process.env.BOPENCUT_PORT ?? 3000);
 const update = !args.includes("--no-update") && process.env.BOPENCUT_AUTO_UPDATE !== "0";
 const open = args.includes("--open");
+// Builds the checked out commit, writes it as one archive to this folder and stops (.github/workflows/editor-builds.yml).
+const packOption = args.find((argument) => argument.startsWith("--pack="));
 const childProcesses = new Set();
 let interrupted = false;
 let dataRoot = process.env.BOPENCUT_DATA
@@ -314,7 +317,120 @@ async function clearBuildOutput(app) {
 	}
 }
 
-async function buildCommit(state, commit) {
+// CI builds every commit of main for the common computers and publishes it, so nobody has to build it again: a start
+// then downloads about 40 MB instead of installing and building with 2 GB of files. BOPCUT_PREBUILT=1 turns it on.
+const prebuilt = process.env.BOPCUT_PREBUILT === "1";
+const archiveName = (commit) => `bopcut-${commit}-${process.platform}-${process.arch}.tar.gz`;
+// Windows has its own tar; the one that comes with Git takes "C:" for the name of another computer.
+const tar = process.platform === "win32" ? path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar";
+
+/** Where the repository this checkout came from publishes its builds (null: not on GitHub). BOPCUT_BUILDS_URL names another place. */
+function buildsUrl() {
+	if (process.env.BOPCUT_BUILDS_URL) return process.env.BOPCUT_BUILDS_URL.replace(/\/+$/, "");
+	let origin;
+	try {
+		origin = git(["remote", "get-url", "origin"]);
+	} catch {
+		return null;
+	}
+	const name = /^(?:https:\/\/(?:[^@/]+@)?github\.com\/|git@github\.com:)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(origin)?.[1];
+	return name ? `https://github.com/${name}/releases/download/editor-builds` : null;
+}
+
+/**
+ * Whether the person's env files change what is built in (NEXT_PUBLIC_ values): a build made elsewhere lacks that.
+ * The installer starts them as a copy of .env.example, whose values are the defaults.
+ */
+async function changesBuild() {
+	const read = (name) => fs.readFile(path.join(repo, web, name), "utf8").catch(() => "");
+	const builtIn = (text) => [...text.matchAll(/^\s*(?:export\s+)?(NEXT_PUBLIC_\w+)\s*=\s*["']?(.*?)["']?\s*$/gm)].map(([, key, value]) => `${key}=${value}`);
+	const defaults = new Set(builtIn(await read(".env.example")));
+	return (await Promise.all(envFiles.map(read))).some((text) => builtIn(text).some((line) => !defaults.has(line)));
+}
+
+/** The checksum published with a commit's build for this computer, or null when there is none (yet). */
+async function readyChecksum(commit) {
+	const base = buildsUrl();
+	if (!prebuilt || !base || await changesBuild()) return null;
+	const response = await fetch(`${base}/${archiveName(commit)}.sha256`, { signal: AbortSignal.timeout(15_000) });
+	const text = await response.text();
+	if (response.status === 404) return null;
+	const checksum = /^[0-9a-f]{64}\b/.exec(text)?.[0];
+	if (!response.ok || !checksum) throw new Error(`the download page answered ${response.status}`);
+	return checksum;
+}
+
+/** Downloads `url` to `file`, saying how far it is; returns the sha256 of what came. A connection silent for a minute gives up. */
+async function download(url, file) {
+	const stalled = new AbortController();
+	let timer;
+	const alive = () => {
+		clearTimeout(timer);
+		timer = setTimeout(() => stalled.abort(new Error("the download stalled")), 60_000);
+	};
+	const output = await fs.open(file, "w");
+	try {
+		alive();
+		const response = await fetch(url, { signal: stalled.signal });
+		if (!response.ok || !response.body) throw new Error(`the download answered ${response.status}`);
+		const total = Number(response.headers.get("content-length"));
+		const hash = createHash("sha256");
+		const megabytes = (bytes) => Math.round(bytes / 1e6);
+		let got = 0, told = 0;
+		for await (const chunk of response.body) {
+			if (interrupted) throw new Error("Startup interrupted");
+			alive();
+			hash.update(chunk);
+			await output.appendFile(chunk);
+			got += chunk.length;
+			if (total && got / total >= told + 0.25) {
+				told = Math.floor((got / total) * 4) / 4;
+				console.log(`Downloading the editor: ${megabytes(got)} of ${megabytes(total)} MB`);
+			}
+		}
+		return hash.digest("hex");
+	} finally {
+		clearTimeout(timer);
+		await output.close();
+	}
+}
+
+/** Downloads and unpacks the published build of a commit. Its server file, or null when there is none for this computer (yet). */
+async function readyBuild(state, commit) {
+	const checksum = await readyChecksum(commit);
+	if (!checksum) return null;
+	const builds = path.join(state, "builds");
+	await fs.mkdir(builds, { recursive: true });
+	// What a start that was stopped left.
+	for (const name of await fs.readdir(builds)) if (/\.(partial|tar\.gz)$/.test(name)) await fs.rm(path.join(builds, name), { recursive: true, force: true });
+	const archive = path.join(builds, `${commit}.tar.gz`);
+	const partial = path.join(builds, `${commit}.partial`);
+	try {
+		if (await download(`${buildsUrl()}/${archiveName(commit)}`, archive) !== checksum) throw new Error("the download arrived damaged");
+		await fs.mkdir(partial);
+		await run(tar, ["-xzf", archive, "-C", partial], { label: "Unpacking the editor" });
+		if (!await serverFile(partial)) throw new Error("the download holds no editor");
+		await renameWithRetry(partial, path.join(builds, commit));
+	} finally {
+		await fs.rm(archive, { force: true });
+		await fs.rm(partial, { recursive: true, force: true });
+	}
+	return serverFile(path.join(builds, commit));
+}
+
+/** Writes a commit's build to `folder` as the archive a start downloads, with its checksum. */
+async function packBuild(state, commit, folder) {
+	await fs.mkdir(folder, { recursive: true });
+	const file = path.join(folder, archiveName(commit));
+	await run(tar, ["-czf", file, "--exclude", ".env*", "-C", path.join(state, "builds", commit), "."], { label: "Packing the editor" });
+	const hash = createHash("sha256");
+	for await (const chunk of createReadStream(file)) hash.update(chunk);
+	await fs.writeFile(`${file}.sha256`, `${hash.digest("hex")}  ${path.basename(file)}\n`);
+	console.log(`Packed ${file} (${((await fs.stat(file)).size / 1e6).toFixed(1)} MB)`);
+}
+
+/** The server of a commit: built before, downloaded, or built here. `forUpdate`: a version that runs is there, so a newer one that cannot be downloaded waits for a later start. */
+async function buildCommit(state, commit, { forUpdate = false } = {}) {
 	const builds = path.join(state, "builds");
 	const build = path.join(builds, commit);
 	const source = path.join(state, "source");
@@ -323,6 +439,16 @@ async function buildCommit(state, commit) {
 		// Also what an earlier launcher left behind.
 		await clearBuildOutput(path.join(source, web));
 		return existing;
+	}
+	if (prebuilt && !packOption) {
+		try {
+			const ready = await readyBuild(state, commit);
+			if (ready) return ready;
+			if (forUpdate && buildsUrl() && !await changesBuild()) throw new Error("the new version is not ready to download yet");
+		} catch (error) {
+			if (interrupted || forUpdate) throw error;
+			console.warn(`Could not download the editor: ${error.message}. Building it here, which takes longer.`);
+		}
 	}
 	if (await exists(path.join(source, ".git"))) {
 		// The source checkout is always detached. A hard reset also completes one stopped halfway, as when the
@@ -441,8 +567,16 @@ async function openEditor() {
 }
 
 async function main() {
-	if (!Number.isInteger(port) || port < 1 || port > 65535 || args.some((arg) => arg !== "--no-update" && arg !== "--open" && arg !== portOption)) {
+	if (!Number.isInteger(port) || port < 1 || port > 65535 || args.some((arg) => arg !== "--no-update" && arg !== "--open" && arg !== portOption && arg !== packOption)) {
 		throw new Error("Use start-local.mjs [--no-update] [--open] [--port=NUMBER]");
+	}
+	if (packOption) {
+		const state = path.join(await gitFolder(), "bopencut-local");
+		const commit = git(["rev-parse", "HEAD"]);
+		await fs.mkdir(state, { recursive: true });
+		await buildCommit(state, commit);
+		await packBuild(state, commit, path.resolve(packOption.slice(7)));
+		return 0;
 	}
 	if (await listening()) {
 		console.log(`The editor port ${port} is in use. Updates are checked after the editor closes.`);
@@ -465,7 +599,7 @@ async function main() {
 					const branch = git(["branch", "--show-current"]);
 					if (branch && branch !== "main") throw new Error("the checked out branch is not main");
 					if (git(["merge-base", current, next]) !== current) throw new Error("origin/main is not a fast-forward");
-					const server = await buildCommit(state, next);
+					const server = await buildCommit(state, next, { forUpdate: !!await serverFile(path.join(state, "builds", current)) });
 					if (await listening()) throw new Error(`port ${port} became busy`);
 					running = await startServer(server);
 					try {
