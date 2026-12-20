@@ -38,10 +38,14 @@ export class TrackSamples {
 
 	constructor(track: MediaStreamTrack, private onLost: () => void) {
 		this.reader = new MediaStreamTrackProcessor!({ track, maxBufferSize: MAX_WAITING }).readable.getReader();
-		void this.read().catch(() => false).then((changed) => {
+		void this.read().catch((error) => {
+			// Nothing is taken any more: a take must not go on as if it was.
+			console.error("The microphone could not be read:", error);
+			return this.lost = true;
+		}).then((broken) => {
 			this.over = true;
 			this.stopping?.resolve(!this.lost);
-			if (changed) this.onLost();
+			if (broken) this.onLost();
 		});
 	}
 

@@ -115,6 +115,24 @@ test("another device in the middle of a take ends it with what there was; before
 	expect(length(chunks)).toBe(0.04 * RATE);
 });
 
+test("samples that cannot be read end the take, which is said to miss some", async () => {
+	const error = console.error;
+	console.error = () => {};
+	try {
+		let lost = 0;
+		const samples = open(() => { lost++; });
+		samples.start(() => {});
+		await speak(1000, 1100);
+		device.enqueue({ ...sound(1100), copyTo: () => { throw new Error("no such format"); } } as unknown as AudioData);
+		await settle();
+		expect(lost).toBe(1);
+		const { chunks, complete } = await samples.stop();
+		expect([length(chunks), complete]).toEqual([0.1 * RATE, false]);
+	} finally {
+		console.error = error;
+	}
+});
+
 test("a track that ends gives what arrived", async () => {
 	const samples = open();
 	samples.start(() => {});
