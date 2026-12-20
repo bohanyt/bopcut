@@ -12,12 +12,12 @@ afterEach(async () => {
 	await fs.rm(workspace, { recursive: true, force: true });
 });
 
-const upload = (rev: string, time: number, fields: Record<string, string> = {}, crop = false) => {
+const upload = (rev: string, time: number, fields: Record<string, string> = {}, crop = false, kinds = ["jpeg", "jpeg"]) => {
 	const form = new FormData();
 	form.set("rev", rev);
 	form.set("time", String(time));
-	form.set("image", new File([`picture ${time}`], "frame.jpg", { type: "image/jpeg" }));
-	if (crop) form.set("crop", new File([`crop ${time}`], "crop.jpg", { type: "image/jpeg" }));
+	form.set("image", new File([`picture ${time}`], `frame.${kinds[0]}`, { type: `image/${kinds[0]}` }));
+	if (crop) form.set("crop", new File([`crop ${time}`], `crop.${kinds[1]}`, { type: `image/${kinds[1]}` }));
 	for (const [key, value] of Object.entries(fields)) form.set(key, value);
 	return handleFrameUpload(new Request("http://localhost/api/agent/frame", { method: "POST", body: form }), workspace);
 };
@@ -37,6 +37,13 @@ describe("frames from an editor tab", () => {
 		// The attempt's folder is gone, and the result does not carry the attempt.
 		expect(await list("frames")).toEqual(["r1"]);
 		expect(await written()).toEqual({ rev: "r1", projectId: "p", files: ["frames/r1/0.jpg", "frames/r1/1.5.jpg"], crop: "frames/r1/0-crop.jpg" });
+	});
+
+	test("are saved as the kind of picture they are", async () => {
+		expect(await (await upload("png", 2, { attempt: "a4" }, true, ["png", "png"])).json()).toEqual({ file: "frames/png/2.png", crop: "frames/png/2-crop.png" });
+		expect(await (await upload("png", 2, { variant: "compare" }, false, ["png"])).json()).toEqual({ file: "frames/png/2-compare.png" });
+		expect((await upload("png", 3, {}, false, ["gif"])).status).toBe(400);
+		expect((await upload("png", 3, {}, true, ["png", "jpeg"])).status).toBe(400);
 	});
 
 	test("of a cancelled attempt are removed, and a retry's or another tab's pictures of the same rev stay", async () => {

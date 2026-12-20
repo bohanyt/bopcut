@@ -9,7 +9,7 @@ import { isForOtherProject, parseStateRef, resolveState, type TimelineState } fr
 import { markAnswered, wasAnswered } from "./answered";
 import { readRenderRequest, renderTransport, reportEditInProgress, type RenderFetch, type RenderTransport } from "./render-transport";
 import { readWhenEditEnds } from "./edit-wait";
-import { MAX_FRAMES } from "./render-input";
+import { MAX_FRAMES, pictureKindError } from "./render-input";
 import { noteId } from "./notes";
 import type { BookmarkBox } from "@/timeline/bookmarks/area";
 import { generateUUID } from "@/utils/id";
@@ -96,7 +96,7 @@ export async function pollFrames(readiness: () => { ready: boolean; missingMedia
 	try {
 		const response = source ?? await readRenderRequest("frames", before?.metadata.id ?? "", !pendingCancellation);
 		const request = await response.json() as {
-			rev?: string; times?: unknown; elements?: string[]; noteId?: string; sceneId?: string; width?: number; angles?: unknown; projectId?: unknown; allowMissing?: boolean; state?: unknown; compare?: unknown;
+			rev?: string; times?: unknown; elements?: string[]; noteId?: string; sceneId?: string; width?: number; angles?: unknown; format?: unknown; transparent?: unknown; projectId?: unknown; allowMissing?: boolean; state?: unknown; compare?: unknown;
 		} | null;
 		if (!request || typeof request.rev !== "string" || !/^[a-zA-Z0-9_-]{1,100}$/.test(request.rev)) return;
 		// The workspace has a single result file. Retry a failed cancellation while its request is current.
@@ -148,6 +148,9 @@ export async function pollFrames(readiness: () => { ready: boolean; missingMedia
 		if (width !== undefined && (!Number.isInteger(width) || width < 1 || width > 4096)) {
 			return await finish({ files: [], error: "width must be a whole number between 1 and 4096" }, switchKey);
 		}
+		const kind = pictureKindError(request);
+		if (kind) return await finish({ files: [], error: kind }, switchKey);
+		const png = request.format === "png", transparent = request.transparent === true;
 		if (request.angles !== undefined && typeof request.angles !== "boolean") return await finish({ files: [], error: "angles must be true or false" }, switchKey);
 		const angles = request.angles === true;
 		if (angles && (requestedNote || (request.compare !== undefined && request.compare !== null))) return await refuse("Use angles with times or elements, without noteId or compare");
@@ -245,7 +248,7 @@ export async function pollFrames(readiness: () => { ready: boolean; missingMedia
 					const captured = await renderFrame({
 						// A clip this browser cannot decode fails its frame, as it fails an export: the picture
 						// would be without it. `allowMissing:true` takes the picture anyway.
-						request: { rev, width, angles, attempt, strict: request.allowMissing !== true }, time, state, variant, box, settings: state.settings ?? settings, signal, send,
+						request: { rev, width, angles, png, transparent, attempt, strict: request.allowMissing !== true }, time, state, variant, box, settings: state.settings ?? settings, signal, send,
 						checkMedia: () => editor.media.getAssets() === before ? null : missing(state),
 					});
 					(variant ? compared : files).push(captured.file);
@@ -312,7 +315,7 @@ export function removedMedia(state: TimelineState, onlyPreviouslyPresent = false
 
 /** Renders and saves one frame from the state chosen for this pass. */
 async function renderFrame({ request, time, state, variant, box, settings, signal, checkMedia, send }: {
-	request: { rev: string; width?: number; angles?: boolean; attempt?: string; strict?: boolean }; time: number; state: TimelineState; variant?: string;
+	request: { rev: string; width?: number; angles?: boolean; png?: boolean; transparent?: boolean; attempt?: string; strict?: boolean }; time: number; state: TimelineState; variant?: string;
 	box?: BookmarkBox; settings: NonNullable<TimelineState["settings"]>; signal: AbortSignal; checkMedia: () => string | null; send: RenderFetch;
 }): Promise<{ file: string; crop?: string }> {
 	const { scenes, rootSceneId } = state;
@@ -323,8 +326,9 @@ async function renderFrame({ request, time, state, variant, box, settings, signa
 	if (duration === 0) throw new Error("The timeline of that state is empty");
 	if (ticks > lastFrameMediaTime({ duration, fps: settings.fps })) throw new Error(`Time outside timeline: ${time}`);
 	const { maxSurfaceDimension = 4096 } = getRendererLimits();
-	const capture = (shown: TimelineState["scenes"]) => captureFrame({ ticks, sceneId: root.id, scenes: shown, settings, signal, checkMedia, strict: request.strict });
-	const requestedWidth = request.width ?? 960;
+	const capture = (shown: TimelineState["scenes"]) => captureFrame({ ticks, sceneId: root.id, scenes: shown, settings, signal, checkMedia, strict: request.strict, transparent: request.transparent });
+	// A PNG is a picture to keep, such as a cover: at full size unless asked otherwise.
+	const requestedWidth = request.width ?? (request.png ? settings.canvasSize.width : 960);
 	const canvas = document.createElement("canvas");
 	let crop: HTMLCanvasElement | undefined;
 	if (request.angles) {
@@ -365,14 +369,15 @@ async function renderFrame({ request, time, state, variant, box, settings, signa
 			image.close();
 		}
 	}
-	const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
-	if (!blob) throw new Error("Failed to create JPEG");
+	const type = request.png ? "image/png" : "image/jpeg", fileName = request.png ? "frame.png" : "frame.jpg";
+	const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, 0.9));
+	if (!blob) throw new Error("Failed to create the picture");
 	const form = new FormData();
-	form.set("rev", request.rev); form.set("time", String(time)); form.set("image", blob);
+	form.set("rev", request.rev); form.set("time", String(time)); form.set("image", blob, fileName);
 	if (crop) {
-		const jpeg = await new Promise<Blob | null>((resolve) => crop.toBlob(resolve, "image/jpeg", 0.9));
-		if (!jpeg) throw new Error("Failed to create crop JPEG");
-		form.set("crop", jpeg);
+		const part = await new Promise<Blob | null>((resolve) => crop.toBlob(resolve, type, 0.9));
+		if (!part) throw new Error("Failed to create the crop");
+		form.set("crop", part, fileName);
 	}
 	if (variant) form.set("variant", variant);
 	if (request.attempt) form.set("attempt", request.attempt);
@@ -382,14 +387,16 @@ async function renderFrame({ request, time, state, variant, box, settings, signa
 	return response.json();
 }
 
-export async function captureFrame({ ticks, sceneId, scenes, settings, signal, checkMedia, strict = false }: {
+export async function captureFrame({ ticks, sceneId, scenes, settings, signal, checkMedia, strict = false, transparent = false }: {
 	ticks: ReturnType<typeof mediaTimeFromSeconds>; sceneId: string; scenes: TimelineState["scenes"];
 	settings: NonNullable<TimelineState["settings"]>; signal: AbortSignal; checkMedia?: () => string | null;
 	/** A video that cannot be decoded fails the frame instead of being left out of it. */
 	strict?: boolean;
+	/** Without the canvas background, see-through where no clip is. */
+	transparent?: boolean;
 }) {
 	signal.throwIfAborted();
-	const snapshot = await EditorCore.getInstance().renderer.createSnapshot({ time: ticks, sceneId, scenes, settings, strictVideoDecoding: strict });
+	const snapshot = await EditorCore.getInstance().renderer.createSnapshot({ time: ticks, sceneId, scenes, settings, strictVideoDecoding: strict, transparent });
 	signal.throwIfAborted();
 	const error = checkMedia?.();
 	if (error) throw new Error(error);

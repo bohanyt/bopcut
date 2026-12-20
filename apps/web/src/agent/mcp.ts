@@ -342,8 +342,10 @@ export const MCP_TOOLS = [
 				elements: { type: "array", minItems: 1, maxItems: MAX_FRAMES, items: { type: "string" }, description: "Clip IDs or agent IDs from get_status." },
 				noteId: { type: "string", description: "A note from get_notes; an area note also gives a crop of its box." },
 				sceneId: { type: "string", description: "With times or elements: a Mix from list_mixes, rendered at its own frame instead of the one open in the editor. With noteId: the note's scene, when its ID is shared by copies." },
-				width: { type: "integer", minimum: 1, maximum: 4096, description: `Picture width in pixels (default ${MCP_FRAME_WIDTH}).` },
+				width: { type: "integer", minimum: 1, maximum: 4096, description: `Picture width in pixels (default ${MCP_FRAME_WIDTH}, or the full frame for a png).` },
 				angles: { type: "boolean", description: "With times or elements: per time one picture with every angle of the multicam clip there, numbered, and a border around the one that shows." },
+				format: { type: "string", enum: ["jpeg", "png"], description: "png saves a picture to keep, such as a cover, at full size, and returns only its path (default jpeg, to look at)." },
+				transparent: { type: "boolean", description: "With format png: without the canvas background, see-through where no clip is." },
 				allowMissing: { type: "boolean", description: "Render even when media files are missing." },
 			},
 		},
@@ -894,7 +896,7 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 		case "submit_draft": return structured(await submitDraft(args, requireProject(args), context));
 		case "get_draft_result": return structured(await draftResult(args, requireProject(args), context));
 		case "export_video": return structured(await exportVideo(args, requireProject(args), context));
-		case "get_frames": return structured(await renderFrames({ width: MCP_FRAME_WIDTH, ...args }, requireProject(args), context));
+		case "get_frames": return structured(await renderFrames({ ...(args.format !== "png" && { width: MCP_FRAME_WIDTH }), ...args }, requireProject(args), context));
 		case "get_job": return structured(await jobStatus(args, context));
 		case "cancel_job": return structured(await cancelJob(args, context));
 		case "make_voice": return structured(await makeVoice(args, context));
