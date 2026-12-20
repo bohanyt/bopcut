@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { FootageWindow } from "./footage-index";
-import { HIGHLIGHT_PREFIX, highlightCuts, highlightNotes } from "./highlights";
+import { HIGHLIGHT_PREFIX, highlightCuts, highlightMoments, highlightNotes } from "./highlights";
 import { parseHighlightArgs } from "../../scripts/highlights";
 
 const window = (start: number, end: number, score = 1): FootageWindow => ({
@@ -15,6 +15,14 @@ describe("highlight review on the timeline", () => {
 		expect(notes.map(({ start, end }) => [start, end])).toEqual([[210, 220], [295, 300], [200, 205]]);
 		expect(notes[0].text).toStartWith(`${HIGHLIGHT_PREFIX}1 · score 3 · scene (cut, score 0.90), silent-visual (quiet within 2 s). Keep this note`);
 		expect(notes[2].text).toStartWith(`${HIGHLIGHT_PREFIX}3 · score 1`);
+	});
+
+	test("the windows of a recording without a clip become moments: whole words, named by what is said, or by the signals", () => {
+		const words = ["eh", "itu", "suara", "apa"].map((text, i) => ({ text, start: 10 + i, end: 10.8 + i }));
+		expect(highlightMoments([window(11.5, 13.2, 3), window(40, 60)], words)).toEqual([
+			{ title: "itu suara apa", start: 11, end: 13.8, why: "scene (cut, score 0.90), silent-visual (quiet within 2 s)" },
+			{ title: "scene ×1", start: 40, end: 60, why: "scene (cut, score 0.90), silent-visual (quiet within 2 s)" },
+		]);
 	});
 
 	test("the notes left become parts of the file in timeline order; overlapping or touching notes become one part", () => {
@@ -35,6 +43,10 @@ describe("highlight review on the timeline", () => {
 	test("the command line", () => {
 		expect(parseHighlightArgs(["propose", "--project-id", "p1", "--clip", "rec", "--top", "5", "--pre", "8"])).toMatchObject({ command: "propose", clip: "rec", top: 5, window: { pre: 8 } });
 		expect(parseHighlightArgs(["cut", "--project-id", "p1", "--clip", "rec"])).toMatchObject({ command: "cut", track: "Highlights" });
+		expect(parseHighlightArgs(["propose", "--project-id", "p1", "--media", "talk.mp4"])).toMatchObject({ media: "talk.mp4", clip: undefined, top: 8 });
+		expect(() => parseHighlightArgs(["propose", "--project-id", "p1", "--media", "talk.mp4", "--clip", "rec"])).toThrow("or --media");
+		expect(() => parseHighlightArgs(["propose", "--project-id", "p1", "--media", "talk.mp4", "--top", "20"])).toThrow("from 1 to 12");
+		expect(() => parseHighlightArgs(["cut", "--project-id", "p1", "--media", "talk.mp4"])).toThrow("--clip");
 		expect(() => parseHighlightArgs(["make"])).toThrow("propose or cut");
 		expect(() => parseHighlightArgs(["cut", "--project-id", "p1"])).toThrow("--clip");
 		expect(() => parseHighlightArgs(["propose", "--project-id", "p1", "--clip", "rec", "--top", "0"])).toThrow("--top");

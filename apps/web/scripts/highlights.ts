@@ -2,6 +2,8 @@
 //
 // bun apps/web/scripts/highlights.ts propose --project-id ID --clip AGENT_ID_OR_ID [--top 8] [--pre 4] [--post 3] [--gap 6] [--max 45]
 //   [--scene 0.35] [--keyframes] [--hwaccel cuda] [--fresh] [--url http://127.0.0.1:3000]
+// bun apps/web/scripts/highlights.ts propose --project-id ID --media NAME_OR_ID [the same options]
+//   (moments of a recording in Media, shown in Find moments: no clip needed)
 // bun apps/web/scripts/highlights.ts cut --project-id ID --clip AGENT_ID_OR_ID [--track Highlights] [--url ...]
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -10,7 +12,9 @@ import { commandFromSetting } from "../src/retrieval/server";
 import { fingerprint, readProject, ticksPerSecond } from "./assets";
 import { indexSignals } from "./footage-index";
 import { footageWindows } from "../src/agent/footage-index";
-import { type HighlightClip, highlightCuts, highlightNotes } from "../src/agent/highlights";
+import { type HighlightClip, highlightCuts, highlightMoments, highlightNotes } from "../src/agent/highlights";
+import { MAX_PROPOSED } from "../src/candidates/moments";
+import { parseSourceWords } from "../src/media/words";
 
 const ID = /^[a-zA-Z0-9_-]{1,128}$/;
 
@@ -20,14 +24,15 @@ export function parseHighlightArgs(argv: string[]) {
 	const { values } = parseArgs({
 		args: rest, allowPositionals: false,
 		options: {
-			"project-id": { type: "string" }, clip: { type: "string" }, url: { type: "string" }, top: { type: "string" }, pre: { type: "string" },
+			"project-id": { type: "string" }, clip: { type: "string" }, media: { type: "string" }, url: { type: "string" }, top: { type: "string" }, pre: { type: "string" },
 			post: { type: "string" }, gap: { type: "string" }, max: { type: "string" }, scene: { type: "string" }, keyframes: { type: "boolean" },
 			hwaccel: { type: "string" }, fresh: { type: "boolean" }, track: { type: "string" },
 		},
 	});
 	const projectId = values["project-id"];
 	if (!projectId || !ID.test(projectId)) throw new Error("Pass --project-id.");
-	if (!values.clip?.trim()) throw new Error("Pass --clip: the agentId or id of the recording's clip on the timeline.");
+	const clip = values.clip?.trim(), recording = values.media?.trim();
+	if (command === "cut" ? !clip : !clip === !recording) throw new Error(`Pass --clip: the agentId or id of the recording's clip on the timeline${command === "propose" ? "; or --media: the name or ID of a recording in the project" : ""}.`);
 	const number = (flag: "top" | "pre" | "post" | "gap" | "max" | "scene", min: number, max: number) => {
 		if (values[flag] === undefined) return undefined;
 		const value = Number(values[flag]);
@@ -36,7 +41,7 @@ export function parseHighlightArgs(argv: string[]) {
 	};
 	if (values.hwaccel !== undefined && !/^[a-z0-9_]{1,16}$/.test(values.hwaccel)) throw new Error("--hwaccel takes an ffmpeg hardware decoder name such as cuda.");
 	return {
-		command, projectId, clip: values.clip.trim(), url: values.url, top: Math.round(number("top", 1, 50) ?? 8),
+		command, projectId, clip, media: command === "propose" ? recording : undefined, url: values.url, top: Math.round(number("top", 1, recording ? MAX_PROPOSED : 50) ?? 8),
 		track: values.track?.trim() || "Highlights", decode: (values.keyframes ? "nokey" : "noref") as "noref" | "nokey",
 		hwaccel: values.hwaccel, fresh: values.fresh === true,
 		window: { pre: number("pre", 0, 60), post: number("post", 0, 60), gap: number("gap", 0.5, 120), maxLength: number("max", 3, 600), sceneThreshold: number("scene", 0.2, 1) },
@@ -46,14 +51,15 @@ export function parseHighlightArgs(argv: string[]) {
 type Element = { id: string; agentId?: string; name?: string; type: string; mediaId?: string; startTime: number; duration: number; trimStart?: number; retime?: HighlightClip["retime"] };
 type Scene = { id: string; isMain?: boolean; bookmarks?: { time: number; duration?: number; note?: string }[]; tracks: { main: { elements: Element[] }; overlay: { elements: Element[] }[]; audio: { elements: Element[] }[] } };
 
-async function submit(origin: string, projectId: string, label: string, ops: unknown[]) {
+async function callTool(origin: string, name: string, args: object) {
 	const response = await fetch(new URL("/api/mcp", origin), {
 		method: "POST", headers: { "Content-Type": "application/json" }, redirect: "error",
-		body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "submit_draft", arguments: { projectId, label, atomic: true, ops } } }),
+		body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
 	});
 	const answer = await response.json().catch(() => null);
 	return answer?.result?.structuredContent ?? { error: answer?.error?.message ?? answer?.result?.content?.[0]?.text ?? `HTTP ${response.status}` };
 }
+const submit = (origin: string, projectId: string, label: string, ops: unknown[]) => callTool(origin, "submit_draft", { projectId, label, atomic: true, ops });
 
 async function main() {
 	const options = parseHighlightArgs(process.argv.slice(2));
@@ -62,6 +68,24 @@ async function main() {
 	const workspace = path.resolve(process.env.AGENT_WORKSPACE ?? path.join(webDir, "..", "..", "workspace"));
 	const origin = new URL(options.url ?? process.env.BOPENCUT_URL ?? "http://127.0.0.1:3000").origin;
 	const { project, media } = await readProject(origin, options.projectId);
+	/** The windows of a recording worth a look, best first. ffmpeg reads the stored file through the editor's server (ranges), so nothing is copied. */
+	const windowsOf = async (file: (typeof media)[number], words: ReturnType<typeof parseSourceWords>) => {
+		const { signals, reused } = await indexSignals({
+			ffmpeg: commandFromSetting(process.env.BOPENCUT_FFMPEG, "ffmpeg"), input: `${origin}/api/storage/projects/${options.projectId}/media/${file.id}`, name: file.name,
+			fingerprint: await fingerprint(origin, options.projectId, file), workspace, decode: options.decode, hwaccel: options.hwaccel, fresh: options.fresh,
+		});
+		return { reused, windows: footageWindows({ ...signals, words }, Object.fromEntries(Object.entries(options.window).filter(([, value]) => value !== undefined))) };
+	};
+	if (options.media) {
+		const named = media.filter((item) => item.id === options.media || item.name === options.media);
+		if (named.length !== 1) throw new Error(named.length ? `More than one file is called ${options.media}. Pass its ID: ${named.map(({ id }) => id).join(", ")}.` : `No file ${options.media} in the project's media.`);
+		const words = parseSourceWords((named[0] as { words?: unknown }).words);
+		const { windows, reused } = await windowsOf(named[0], words);
+		const items = highlightMoments(windows.slice(0, options.top), words ?? []);
+		const proposed = items.length ? await callTool(origin, "propose_candidates", { projectId: options.projectId, media: named[0].id, items }) : null;
+		console.log(JSON.stringify({ media: named[0].id, reusedIndex: reused, words: words?.length ?? 0, windowsFound: windows.length, ...(proposed ? { proposed } : { note: "No window found in this recording." }) }));
+		return;
+	}
 	const scenes = ((project as { scenes?: Scene[] }).scenes ?? []);
 	const root = scenes.find((scene) => scene.isMain) ?? scenes[0];
 	if (!root) throw new Error("The project has no timeline yet.");
@@ -75,12 +99,7 @@ async function main() {
 	const name = element.agentId ?? element.name ?? element.id;
 
 	if (options.command === "propose") {
-		const ffmpeg = commandFromSetting(process.env.BOPENCUT_FFMPEG, "ffmpeg");
-		const key = await fingerprint(origin, options.projectId, file);
-		// ffmpeg reads the stored file through the editor's server (ranges), so nothing is copied.
-		const input = `${origin}/api/storage/projects/${options.projectId}/media/${file.id}`;
-		const { signals, reused } = await indexSignals({ ffmpeg, input, name: file.name, fingerprint: key, workspace, decode: options.decode, hwaccel: options.hwaccel, fresh: options.fresh });
-		const windows = footageWindows({ ...signals, words: null }, Object.fromEntries(Object.entries(options.window).filter(([, value]) => value !== undefined)));
+		const { windows, reused } = await windowsOf(file, null);
 		const notes = highlightNotes(windows, clip).slice(0, options.top);
 		if (!notes.length) {
 			console.log(JSON.stringify({ clip: name, reusedIndex: reused, windowsFound: windows.length, notes: 0, note: "No window found in the part of the recording this clip plays." }));

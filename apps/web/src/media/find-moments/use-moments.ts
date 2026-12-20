@@ -14,6 +14,7 @@ import type { TimelineElement } from "@/timeline";
 import { playedSpan } from "@/timeline/word-cuts";
 import { isCoarsePointer } from "@/utils/platform";
 import { addPassages, playedOnce } from "./add";
+import { firstWords } from "./selection";
 
 export type Span = { from: number; to: number };
 
@@ -94,14 +95,8 @@ export function useMoments({ asset, duration, words }: { asset: ClipMediaAsset; 
 		return true;
 	};
 	const keep = ({ from, to }: Span) => {
-		void decide({ action: "keep", start: from, end: to, title: momentOf(moments, { from, to })?.title ?? titleOf(words, { from, to }) });
+		void decide({ action: "keep", start: from, end: to, title: momentOf(moments, { from, to })?.title ?? (firstWords(words, { from, to }) || `${formatTime(from)}–${formatTime(to)}`) });
 		setSaid(t("moments.kept"));
 	};
 	return { moments, loaded, used, said, setSaid, add, keep, decide };
-}
-
-/** A kept passage is called by its first words, or by its time where nobody speaks. */
-export function titleOf(words: readonly SourceWord[], { from, to }: Span): string {
-	const inside = words.filter((word) => (word.start + word.end) / 2 >= from && (word.start + word.end) / 2 < to).map(({ text }) => text.trim()).filter(Boolean);
-	return inside.length ? `${inside.slice(0, 8).join(" ").slice(0, 80)}${inside.length > 8 ? "…" : ""}` : `${formatTime(from)}–${formatTime(to)}`;
 }

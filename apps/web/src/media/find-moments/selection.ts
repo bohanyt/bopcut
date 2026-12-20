@@ -45,5 +45,11 @@ export function moveEnd(words: readonly SourceWord[], range: WordRange, side: "s
 	return next.first < 0 || next.last >= words.length || next.first > next.last ? null : next;
 }
 
+/** What a passage is called until somebody names it: the first words said in it; "" where nobody speaks. */
+export function firstWords(words: readonly SourceWord[], { from, to }: { from: number; to: number }): string {
+	const inside = words.filter((word) => (word.start + word.end) / 2 >= from && (word.start + word.end) / 2 < to).map(({ text }) => text.trim()).filter(Boolean);
+	return inside.length ? `${inside.slice(0, 8).join(" ").slice(0, 80)}${inside.length > 8 ? "…" : ""}` : "";
+}
+
 /** A moment shorter or longer than this (seconds) is said to be: information, nothing is refused. */
 export const USUAL_LENGTH = { from: 20, to: 50 } as const;
