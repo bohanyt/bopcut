@@ -213,3 +213,14 @@ describe("agent drafts", () => {
 		expect(draft([add("cap")]).results[0]).toMatchObject({ ok: false, error: expect.stringContaining("captionOf: no audio or video clip cap") });
 	});
 });
+
+test("a clip with hundreds of captions is looked up once per edit", () => {
+	const before = tracksWith();
+	before.overlay[0].elements = Array.from({ length: 300 }, (_, i) => caption({ id: `C${i}`, startTime: T(2 + i / 100), duration: T(0.01), caption: undefined })) as never;
+	let looked = 0;
+	const added = Object.defineProperty({ ...voice(), id: "other", mediaId: "m-other" }, "type", { enumerable: true, get: () => { looked++; return "audio"; } });
+	const moved = editVoice(before, (clip) => ({ ...clip, startTime: T(3) }));
+	const after = followCaptionSources({ before, after: { ...moved, audio: [...moved.audio, { id: "t-other", name: "Other", type: "audio", muted: false, elements: [added] }] } });
+	expect(after.overlay[0].elements.map(({ startTime }) => s(startTime)).slice(0, 2)).toEqual([3, 3.01]);
+	expect(looked).toBeLessThan(10);
+});
