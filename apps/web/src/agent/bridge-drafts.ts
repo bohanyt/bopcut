@@ -19,6 +19,10 @@ import { fillLuts } from "./lut-prep";
 import { screenColorOf } from "@/effects/green-screen/clip-picture";
 import { isAgentPage } from "./editing-client";
 import { shotsForDraft, type ShotPlan } from "./split-shots-prep";
+import { coverForDraft, type CoverParts } from "./cover-prep";
+import { readSubjectBox } from "@/cover/make-cover";
+import type { MediaFile } from "@/media/media-file";
+import { askClipTool, loadClipTool, readToolFile, safeFileName, useClipTools } from "@/editing/clip-tool";
 import { lineUpsForDraft } from "./line-up-prep";
 import { ownTemplatesForDraft } from "./own-templates";
 import { fillPictureFields, templateMediaType } from "./picture-prep";
@@ -403,6 +407,8 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	const follows = new Map<DraftOp, FollowPlan | string>();
 	// Where each split-shots op's clip changes shot, or why not (the op then fails alone).
 	const shots = new Map<DraftOp, ShotPlan | string>();
+	// The frame and cut-out subject of each cover op, or why it has none (the op then fails alone).
+	const covers = new Map<DraftOp, CoverParts | string>();
 	// Element trees are walked once, before anything is imported: a malformed tree (e.g. a null element
 	// inside a compound) fails its op instead of throwing after assets were staged.
 	const opElements = ops.map((op): AgentElement[] | Error => {
@@ -531,6 +537,34 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 			if (!clip) continue;
 			const file = editor.media.getAssets().find(({ id }) => id === clip.mediaId)?.file;
 			shots.set(op, await shotsForDraft({ op, clip, fps: project.settings.fps, read: file ? (times) => readSceneSignal({ file, times }) : null }));
+			continue;
+		}
+		if (op.op === "cover") {
+			// The frame is read and imported (staged), and its subject cut out of it, as the menu's cover does.
+			const save = async (file: Blob, name: string) => {
+				const imported = await editor.media.importFile({ session: importSession, file: new File([file], `${safeFileName(name)}.png`, { type: "image/png" }), name, ratchetFps: false, stagedIds: staged });
+				if (!imported) throw new Error("the picture could not be saved");
+				return { mediaId: imported.id, name, width: imported.width, height: imported.height, file: imported.file };
+			};
+			const failed = "the server gave no cutout";
+			const saved = new Map<string, MediaFile>();
+			try {
+				if (op.subject !== false) await loadClipTool("cutout");
+				covers.set(op, await coverForDraft({
+					op, scenes: editor.scenes.getScenes(), rootSceneId: rootBefore, assets: editor.media.getAssets(),
+					canvas: sceneCanvas({ scenes: editor.scenes.getScenes(), sceneId: rootBefore, projectCanvas: project.settings.canvasSize }),
+					saveFrame: async ({ name, asset, seconds }) => save(await readFrameImage({ file: asset.file, time: seconds }), `${name} cover ${seconds.toFixed(2)}s`),
+					cutOut: useClipTools.getState().cutout ? async ({ mediaId, name }) => {
+						const { cutout } = await askClipTool<{ cutout: string }>({ tool: "cutout", body: { projectId, mediaId }, signal: importSession.signal, failed });
+						const { file, ...picture } = await save(await readToolFile({ path: cutout, signal: importSession.signal, failed }), `${name} subject`);
+						saved.set(picture.mediaId, file);
+						return picture;
+					} : null,
+					readBox: ({ mediaId }) => readSubjectBox(saved.get(mediaId)!),
+				}));
+			} catch (error) {
+				failures[i] = `cover: ${errorText(error)}`;
+			}
 			continue;
 		}
 		if (op.op === "freeze") {
@@ -769,7 +803,7 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 		wordsOf: ((project) => (id: string) => loadedWords.get(id) ?? project(id))(mediaWords()),
 		bannedOf: bannedMedia ? (id) => bannedMedia[id] : undefined,
 		followOf: (op) => follows.get(op),
-		shotsOf: (op) => shots.get(op),
+		shotsOf: (op) => shots.get(op), coverOf: (op) => covers.get(op),
 		lineUpOf: (op) => lineUps.get(op), templateOf, hasSound,
 	});
 	// The open scene stays open unless the draft removed the compound being edited: then the root opens.

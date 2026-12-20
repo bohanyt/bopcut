@@ -355,7 +355,7 @@ export const MCP_TOOLS = [
 		name: "list_mixes", title: "List the project's mixes",
 		description: "The Mixes of a project: its scenes, each one cut of the same media (a 16:9 main cut, a 9:16 Short, another hook), " +
 			"with its sceneId, name, frame (canvas, aspect, ownFrame), length in seconds and whether it is open in the editor. " +
-			"Make one with the draft op mix; pass a sceneId to submit_draft or export_video to edit or export that Mix.",
+			"Make one with the draft op mix, or a cover picture with the op cover; pass a sceneId to submit_draft or export_video to edit or export that Mix.",
 		inputSchema: { type: "object", properties: { projectId }, required: ["projectId"], additionalProperties: false },
 		annotations: readOnly,
 	},

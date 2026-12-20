@@ -1,6 +1,6 @@
 // A cover as a scene of ordinary clips (pure): the picture on Main and two lines of text over it, and later its
 // cut-out subject between them (cover/layout says where everything goes).
-import { buildDefaultEffectInstance } from "@/effects";
+import { buildDefaultEffectInstance, registerDefaultEffects } from "@/effects";
 import type { TCanvasSize } from "@/project/types";
 import { buildTextElement, buildElementFromMedia } from "@/timeline/element-utils";
 import { DEFAULT_NEW_ELEMENT_DURATION } from "@/timeline/creation";
@@ -19,8 +19,8 @@ const pictureClip = ({ mediaId, name }: CoverPicture, params: ImageElement["para
 	return { ...clip, id: generateUUID(), params: { ...clip.params, ...params } };
 };
 
-/** The scene of a new cover: the whole picture and two lines of text, complete without a cut-out subject. */
-export function coverScene({ name, canvas, picture, lines }: { name: string; canvas: TCanvasSize; picture: CoverPicture; lines: [string, string] }): TScene {
+/** The scene of a new cover: the whole picture and up to two lines of text, complete without a cut-out subject. */
+export function coverScene({ name, canvas, picture, lines }: { name: string; canvas: TCanvasSize; picture: CoverPicture; lines: readonly string[] }): TScene {
 	const base = buildDefaultScene({ name, isMain: false });
 	const params = coverLineParams(canvas);
 	// The second line is under the first, as it is read.
@@ -45,6 +45,7 @@ export function withCoverSubject({ tracks, pictureId, canvas, cutout, place, tra
 }): SceneTracks | null {
 	const behind = tracks.main.elements.find(({ id }) => id === pictureId);
 	if (behind?.type !== "image") return null;
+	registerDefaultEffects();
 	const subject: ImageElement = {
 		...pictureClip(cutout, place.params),
 		startTime: behind.startTime,

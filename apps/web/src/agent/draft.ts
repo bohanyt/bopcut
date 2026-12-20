@@ -60,9 +60,11 @@ import type { LinedRecording } from "@/multicam/line-up-answer";
 import { fineTrimOp, type FineTrimOp } from "./draft-ops/fine-trim";
 import type { OwnTemplateOf } from "./own-templates";
 import type { ShotPlan } from "./split-shots-prep";
+import type { CoverOp, CoverParts } from "./cover-prep";
 import type { FollowPlan } from "@/reframe/follow-trace";
 import { deleteNoteOp, noteOp, replyNoteOp, resolveNoteOp } from "./draft-ops/notes";
 import { mixOp } from "./draft-ops/mix";
+import { coverOp } from "./draft-ops/cover";
 import { cutOp, freezeOp } from "./draft-ops/cut";
 import { deleteOp, groupOp, ungroupOp } from "./draft-ops/structure";
 import { audioTrackOp, evidenceOp, motionOp, replaceMediaOp, wordsOp } from "./draft-ops/media";
@@ -115,6 +117,8 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[]; force?: bo
 	| { op: "resolve-note"; id: string; sceneId?: string }
 	/** A new Mix (user scene) copied from `from` (default the root), with its own frame when width and height are given (see draft-ops/mix). */
 	| { op: "mix"; name: string; from?: string; width?: number; height?: number; empty?: boolean }
+	/** A cover picture as a new scene: the frame at `at`, its cut-out subject and big text (see agent/cover-prep). */
+	| CoverOp
 	| { op: "delete-note"; id: string; sceneId?: string }
 	/** Goes back to an earlier version of the project (`list_versions`), as the draft's only op (see agent/restore-version-draft). */
 	| { op: "restore-version"; id: string }
@@ -323,12 +327,14 @@ function keepUntouchedElements(before: SceneTracks, tracks: SceneTracks): void {
 	}
 }
 
-export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, fps, ripple, atomic = false, results: initial = [], base, wordsOf, onConflict, sizeOf, isModel = () => false, mediaType = () => undefined, groundUnder, bannedOf, followOf, shotsOf, lineUpOf, templateOf, hasSound = () => true }: {
+export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, fps, ripple, atomic = false, results: initial = [], base, wordsOf, onConflict, sizeOf, isModel = () => false, mediaType = () => undefined, groundUnder, bannedOf, followOf, shotsOf, coverOf, lineUpOf, templateOf, hasSound = () => true }: {
 	scenes: TScene[]; rootSceneId: string; ops: DraftOp[]; mediaFor: (e: AgentElement) => LoadedMedia | undefined;
 	/** What following the face of each `face-follow` op found (the editor reads the frames first), or why it could not. */
 	followOf?: (op: DraftOp) => FollowPlan | string | undefined;
 	/** Where each `split-shots` op's clip changes shot (the editor reads the frames first), or why it could not be found. */
 	shotsOf?: (op: DraftOp) => ShotPlan | string | undefined;
+	/** The frame and cut-out subject of each `cover` op (the editor makes them first), or why they could not be made. */
+	coverOf?: (op: DraftOp) => CoverParts | string | undefined;
 	/** How the recordings of each `line-up` op line up (the server compares their sound first), or why it could not be found. */
 	lineUpOf?: (op: DraftOp) => LinedRecording[] | string | undefined;
 	/** The person's own templates that `template` ops name (read first), or why one cannot be used. */
@@ -594,7 +600,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 	let operation: { keep: boolean; hit?: ElementHit; fixedStartId?: string; releases: { id: string; fields: ReadonlySet<string> }[] };
 	// What the op handlers in draft-ops read and change.
 	const ctx: DraftContext = {
-		rootSceneId, canvas, fps, ripple, base, now, mediaFor, sizeOf, isModel, mediaType, groundUnder, followOf, shotsOf, lineUpOf, templateOf, hasSound, touched, pieces, finish, draftWords,
+		rootSceneId, canvas, fps, ripple, base, now, mediaFor, sizeOf, isModel, mediaType, groundUnder, followOf, shotsOf, coverOf, lineUpOf, templateOf, hasSound, touched, pieces, finish, draftWords,
 		get list() { return list; },
 		set list(next) { list = next; },
 		get keep() { return operation.keep; },
@@ -1017,6 +1023,8 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				return deleteNoteOp(ctx, op, result);
 			case "mix":
 				return mixOp(ctx, op, result);
+			case "cover":
+				return coverOp(ctx, op, result);
 			case "restore-version":
 				// An editor puts the whole project back (agent/restore-version-draft); no other op can go with it.
 				throw new Error("restore-version must be the only op of its draft");
