@@ -1,4 +1,5 @@
-type Job = (signal: AbortSignal) => Promise<void>;
+/** `again`: no picture this time, for a reason that can pass: the next request tries again. */
+type Job = (signal: AbortSignal) => Promise<void | "again">;
 
 export class ThumbnailQueue<Key extends object> {
 	private readonly pending = new Map<Key, { users: number; decode: Job }>();
@@ -61,13 +62,14 @@ export class ThumbnailQueue<Key extends object> {
 	private async run(key: Key, entry: { decode: Job }): Promise<void> {
 		const controller = new AbortController();
 		this.running = { key, controller };
+		let again = false;
 		try {
-			await entry.decode(controller.signal);
+			again = (await entry.decode(controller.signal)) === "again";
 		} catch {
 			// Leave unreadable media on its placeholder for this session.
 		} finally {
 			if (!controller.signal.aborted) {
-				this.finished.add(key);
+				if (!again) this.finished.add(key);
 				if (this.pending.get(key) === entry) this.pending.delete(key);
 			}
 			this.running = undefined;

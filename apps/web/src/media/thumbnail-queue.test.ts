@@ -110,3 +110,19 @@ test("fails once per session, discards offscreen work, and aborts the running de
 	await settle();
 	expect(attempts).toBe(2);
 });
+
+test("a request that could not be met for a passing reason is tried again the next time, and only then", async () => {
+	const h = harness();
+	const key = {};
+	const seen: string[] = [];
+	h.queue.request(key, async () => { seen.push("first"); return "again"; });
+	h.tick();
+	await settle();
+	expect(h.scheduled()).toBe(false);
+	h.queue.request(key, async () => { seen.push("second"); });
+	h.tick();
+	await settle();
+	h.queue.request(key, async () => { seen.push("third"); });
+	expect(h.scheduled()).toBe(false);
+	expect(seen).toEqual(["first", "second"]);
+});

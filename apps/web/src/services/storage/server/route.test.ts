@@ -747,6 +747,8 @@ describe("media thumbnails", () => {
 		// Undo of its removal brings no cube back either.
 		const restored = await call(source, "POST", { "X-Media-Restore": "1" }, JSON.stringify({ id: "m" }));
 		expect((await restored.json()).media.thumbnailUrl).toBeUndefined();
+		// Nor does a copy of the project, which asks for the picture in the file's own words.
+		expect((await call(`${source}/thumbnail`, "GET", { Accept: "text/plain" })).status).toBe(404);
 		// The picture of an SVG is one.
 		await fs.writeFile(metadataFile, JSON.stringify({ ...JSON.parse(stored), fileName: "logo.svg" }));
 		expect(await pictureOf()).toStartWith(`${source}/thumbnail/`);

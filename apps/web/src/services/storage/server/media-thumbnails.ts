@@ -92,10 +92,11 @@ export async function readMediaThumbnail(projectId: string, mediaId: string, key
 		if (!thumbnail) {
 			const metadata = await readJson(file);
 			if (!metadata) return new Response(null, { status: 404 });
-			const fromMetadata = typeof metadata.thumbnailUrl === "string" && inlinePattern.test(metadata.thumbnailUrl) &&
-				(key === undefined || keyFor(metadata.thumbnailUrl) === key);
+			const stored = storedThumbnail(metadata);
+			const fromMetadata = typeof stored === "string" && inlinePattern.test(stored) &&
+				(key === undefined || keyFor(stored) === key);
 			if (inline && !fromMetadata) return new Response(null, { status: 404 });
-			const data: unknown = fromMetadata ? metadata.thumbnailUrl : await readRepairedThumbnail(projectId, mediaId, metadata);
+			const data: unknown = fromMetadata ? stored : await readRepairedThumbnail(projectId, mediaId, metadata);
 			const header = typeof data === "string" ? inlinePattern.exec(data) : null;
 			if (typeof data !== "string" || !header || (key !== undefined && keyFor(data) !== key)) return new Response(null, { status: 404 });
 			const bytes = decodeDataPayload(data.slice(header[0].length), !!header[2]);

@@ -19,7 +19,7 @@ import { storageService } from "@/services/storage/service";
 import { parseMediaThumbnailReference } from "@/services/storage/media-thumbnail-reference";
 import { generateUUID } from "@/utils/id";
 import { waveformCache } from "@/services/waveform-cache/service";
-import { loadedModelTools } from "@/model3d/graphics";
+import { loadedModelTools, ModelGraphicsError } from "@/model3d/graphics";
 import { releaseSpacePictures } from "@/space3d/pictures";
 import { loadedLottieTools } from "@/lottie/lottie-tools";
 import { BatchCommand, RemoveMediaAssetCommand } from "@/commands";
@@ -183,7 +183,8 @@ export class MediaManager {
 					}
 				}
 				if (!thumbnail) throw new Error("Thumbnail is unavailable");
-			} catch {
+			} catch (error) {
+				if (error instanceof ModelGraphicsError) return "again";
 				if (!signal.aborted) this.failedThumbnails.add(asset.file);
 				return;
 			}
