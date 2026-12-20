@@ -60,6 +60,9 @@ test("validates render arguments before connecting", () => {
 	expect(parseArgs(["frames", "--element", "intro"]).request).toEqual({ elements: ["intro"], allowMissing: false });
 	expect(parseArgs(["frames", "--note", "note-1", "--scene-id", "scene-1"]).request)
 		.toEqual({ noteId: "note-1", sceneId: "scene-1", allowMissing: false });
+	expect(parseArgs(["frames", "--times", "0", "--png"]).request).toEqual({ times: [0], format: "png", allowMissing: false });
+	expect(parseArgs(["frames", "--times", "0", "--transparent"]).request).toEqual({ times: [0], format: "png", transparent: true, allowMissing: false });
+	expect(() => parseArgs(["frames", "--times", "0", "--transparent", "--angles"])).toThrow("angles");
 	expect(() => parseArgs(["status", "--name", "Final"])).toThrow();
 });
 

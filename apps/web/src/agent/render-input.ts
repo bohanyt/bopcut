@@ -1,6 +1,14 @@
 export const MAX_FRAMES = 64;
 
-export function parseFrameInput({ times, elements, noteId, sceneId, width, angles, allowMissing }: Record<string, unknown>) {
+/** What is wrong with the kind of picture a frames request asks for, or null. */
+export function pictureKindError({ format, transparent, angles }: { format?: unknown; transparent?: unknown; angles?: unknown }): string | null {
+	if (format !== undefined && format !== "jpeg" && format !== "png") return "format must be jpeg or png.";
+	if (transparent !== undefined && typeof transparent !== "boolean") return "transparent must be true or false.";
+	if (transparent && format !== "png") return "A picture without a background needs format png.";
+	return transparent && angles ? "A picture of the angles has no transparency: leave out transparent or angles." : null;
+}
+
+export function parseFrameInput({ times, elements, noteId, sceneId, width, angles, format, transparent, allowMissing }: Record<string, unknown>) {
 	if (times !== undefined && (!Array.isArray(times) || !times.length || times.length > MAX_FRAMES ||
 		times.some((time) => typeof time !== "number" || !Number.isFinite(time) || time < 0))) {
 		throw new Error("Pass up to 64 non-negative times in seconds to --times.");
@@ -17,5 +25,7 @@ export function parseFrameInput({ times, elements, noteId, sceneId, width, angle
 	}
 	if (angles !== undefined && typeof angles !== "boolean") throw new Error("angles must be true or false.");
 	if (angles && noteId !== undefined) throw new Error("Use --angles with --times or --element.");
-	return { ...(times !== undefined && { times }), ...(elements !== undefined && { elements }), ...(noteId !== undefined && { noteId }), ...(sceneId !== undefined && { sceneId }), ...(width !== undefined && { width }), ...(angles === true && { angles }), allowMissing: allowMissing === true };
+	const kind = pictureKindError({ format, transparent, angles });
+	if (kind) throw new Error(kind);
+	return { ...(times !== undefined && { times }), ...(elements !== undefined && { elements }), ...(noteId !== undefined && { noteId }), ...(sceneId !== undefined && { sceneId }), ...(width !== undefined && { width }), ...(angles === true && { angles }), ...(format === "png" && { format }), ...(transparent === true && { transparent }), allowMissing: allowMissing === true };
 }

@@ -14,7 +14,7 @@ import { profileDirectory, recordOutput, recoverRenderJobs, removeRenderJob, ren
 import { enterForeground } from "@/services/jobs/job-gate";
 import { trimAgentOutputsLater } from "./output-budget";
 import { hasWakeStream, isTabOpening, wakeTabs } from "./wake-server";
-import { MAX_FRAME_UPLOAD_BYTES } from "./frames-server";
+import { frameExtension, MAX_FRAME_UPLOAD_BYTES } from "./frames-server";
 import { TOO_LARGE, tooLargeResponse } from "./request-body";
 
 type Kind = "export" | "frames" | "view";
@@ -534,18 +534,19 @@ async function publish(job: Job, req: Request, url: URL, workspace: string, sign
 			if (job.finishing || job.framesPromoted) return json(null, { status: 409 });
 			const time = form.get("time"), image = form.get("image");
 			const crop = form.get("crop");
+			const extension = frameExtension(image);
 			if (form.get("rev") !== job.rev || typeof time !== "string" || !/^(?:0|[1-9]\d*)(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(time) ||
-				!(image instanceof File) || image.type !== "image/jpeg" || form.has("variant")) return json({ error: "Invalid frame" }, { status: 400 });
-			if (crop !== null && (!(crop instanceof File) || crop.type !== "image/jpeg" || !job.request.noteId)) return json({ error: "Invalid crop" }, { status: 400 });
+				!(image instanceof File) || !extension || form.has("variant")) return json({ error: "Invalid frame" }, { status: 400 });
+			if (crop !== null && (frameExtension(crop) !== extension || !job.request.noteId)) return json({ error: "Invalid crop" }, { status: 400 });
 			signal.throwIfAborted();
 			if (job.owner !== "hidden") job.heartbeat();
 			reportStage("saving");
-			await atomicWrite(path.join(job.scratch, "frames", `${time}.jpg`), new Uint8Array(await image.arrayBuffer()), signal);
+			await atomicWrite(path.join(job.scratch, "frames", `${time}.${extension}`), new Uint8Array(await image.arrayBuffer()), signal);
 			if (crop instanceof File) {
-				await atomicWrite(path.join(job.scratch, "frames", `${time}-crop.jpg`), new Uint8Array(await crop.arrayBuffer()), signal);
-				return json({ file: `frames/${job.rev}/${time}.jpg`, crop: `frames/${job.rev}/${time}-crop.jpg` });
+				await atomicWrite(path.join(job.scratch, "frames", `${time}-crop.${extension}`), new Uint8Array(await crop.arrayBuffer()), signal);
+				return json({ file: `frames/${job.rev}/${time}.${extension}`, crop: `frames/${job.rev}/${time}-crop.${extension}` });
 			}
-			return json({ file: `frames/${job.rev}/${time}.jpg` });
+			return json({ file: `frames/${job.rev}/${time}.${extension}` });
 		}
 		if (job.kind === "frames" && action === "frames-result") {
 			const result = await message();

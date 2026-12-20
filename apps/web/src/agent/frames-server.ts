@@ -90,7 +90,13 @@ async function removeStaleAttempts(workspace: string): Promise<void> {
 	if (!folders.length) await fs.rmdir(staging).catch(() => {});
 }
 
-/** A frame and the crop of an area note, both JPEG: room for 8K at high quality. */
+/** The file extension of an uploaded frame, or null for anything but a JPEG or PNG. */
+export function frameExtension(picture: unknown): "jpg" | "png" | null {
+	if (!(picture instanceof File)) return null;
+	return picture.type === "image/jpeg" ? "jpg" : picture.type === "image/png" ? "png" : null;
+}
+
+/** A frame and the crop of an area note: room for 8K as a JPEG at high quality, or 4096 pixels as a PNG. */
 export const MAX_FRAME_UPLOAD_BYTES = 64 * 1024 * 1024;
 
 /** `POST /api/agent/frame`: one rendered picture (and the crop of an area note) of a frames request. */
@@ -102,13 +108,14 @@ export async function handleFrameUpload(req: Request, workspace: string): Promis
 	if (!form) return Response.json({ error: "Invalid frame" }, { status: 400 });
 	const rev = form.get("rev"); const time = form.get("time"); const image = form.get("image"); const variant = form.get("variant");
 	const crop = form.get("crop"); const attempt = form.get("attempt");
-	if (typeof rev !== "string" || !REV.test(rev) || typeof time !== "string" || !TIME.test(time) || !(image instanceof File) || image.type !== "image/jpeg" || (variant !== null && variant !== "compare")) return Response.json({ error: "Invalid frame" }, { status: 400 });
-	if (crop !== null && (!(crop instanceof File) || crop.type !== "image/jpeg" || variant !== null)) return Response.json({ error: "Invalid crop" }, { status: 400 });
+	const extension = frameExtension(image);
+	if (typeof rev !== "string" || !REV.test(rev) || typeof time !== "string" || !TIME.test(time) || !(image instanceof File) || !extension || (variant !== null && variant !== "compare")) return Response.json({ error: "Invalid frame" }, { status: 400 });
+	if (crop !== null && (frameExtension(crop) !== extension || variant !== null)) return Response.json({ error: "Invalid crop" }, { status: 400 });
 	if (attempt !== null && (typeof attempt !== "string" || !ATTEMPT_ID.test(attempt))) return Response.json({ error: "Invalid attempt" }, { status: 400 });
 	// A compared state's frame (before/after pairs) sits next to the frame of the same time.
-	const name = variant === "compare" ? `${time}-compare.jpg` : `${time}.jpg`;
+	const name = variant === "compare" ? `${time}-compare.${extension}` : `${time}.${extension}`;
 	const pictures: [string, Uint8Array][] = [[name, new Uint8Array(await image.arrayBuffer())]];
-	if (crop instanceof File) pictures.push([`${time}-crop.jpg`, new Uint8Array(await crop.arrayBuffer())]);
+	if (crop instanceof File) pictures.push([`${time}-crop.${extension}`, new Uint8Array(await crop.arrayBuffer())]);
 	if (typeof attempt === "string") {
 		if (!(await stageFramePictures(workspace, attempt, pictures))) return Response.json({ error: "This frame request was already answered" }, { status: 409 });
 	} else {
@@ -117,7 +124,7 @@ export async function handleFrameUpload(req: Request, workspace: string): Promis
 		for (const [file, bytes] of pictures) await fs.writeFile(path.join(workspace, "frames", rev, file), bytes);
 	}
 	const file = `frames/${rev}/${name}`;
-	return Response.json(crop instanceof File ? { file, crop: `frames/${rev}/${time}-crop.jpg` } : { file });
+	return Response.json(crop instanceof File ? { file, crop: `frames/${rev}/${time}-crop.${extension}` } : { file });
 }
 
 /** `POST /api/agent/frames-result`: the answer, written once the pictures it lists are in place. */

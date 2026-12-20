@@ -245,16 +245,22 @@ async function describe(job: Job, { workspace, filesRoot }: JobContext): Promise
 	}
 	const files = Array.isArray(result.files) ? result.files.filter((file): file is string => typeof file === "string") : [];
 	value.paths = files.map((file) => absolute(workspace, file));
+	const errors = Array.isArray(result.errors) ? result.errors.length : 0;
+	const rendered = `Rendered ${files.length} frame${files.length === 1 ? "" : "s"}${errors ? `; ${errors} could not be rendered (see result.errors)` : ""}. `;
+	const warning = typeof result.warning === "string" ? ` ${result.warning}` : "";
+	// A PNG is a file to keep, at full size: looking at it costs far more than at a small JPEG of the same frame.
+	if (files[0]?.endsWith(".png")) {
+		value.message = `${rendered}Saved as PNG at paths, not attached: ask for the same frame without format to look at it.${warning}`;
+		return { value };
+	}
 	const pictures: string[] = [];
 	for (const file of files.slice(0, MAX_PICTURES)) {
 		const found = await fileInside(workspace, ...file.split("/")).catch(() => null);
 		const stat = found && await fs.stat(found).catch(() => null);
 		if (found && stat && stat.size <= MAX_PICTURE_BYTES) pictures.push((await fs.readFile(found)).toString("base64"));
 	}
-	const errors = Array.isArray(result.errors) ? result.errors.length : 0;
-	value.message = `Rendered ${files.length} frame${files.length === 1 ? "" : "s"}${errors ? `; ${errors} could not be rendered (see result.errors)` : ""}. ` +
-		(pictures.length < files.length ? `The first ${pictures.length} are attached as pictures.` : "They are attached as pictures.") +
-		(typeof result.warning === "string" ? ` ${result.warning}` : "");
+	value.message = rendered +
+		(pictures.length < files.length ? `The first ${pictures.length} are attached as pictures.` : "They are attached as pictures.") + warning;
 	return { value, pictures };
 }
 
@@ -287,7 +293,7 @@ export async function exportVideo(args: Args, projectId: string, context: JobCon
 export async function renderFrames(args: Args, projectId: string, context: JobContext): Promise<JobAnswer> {
 	refuseEarlierStates("get_frames", args);
 	const request = parseFrameInput({ times: args.times, elements: args.elements, noteId: args.noteId, sceneId: args.sceneId,
-		width: args.width, angles: args.angles, allowMissing: args.allowMissing });
+		width: args.width, angles: args.angles, format: args.format, transparent: args.transparent, allowMissing: args.allowMissing });
 	const job = await startRender("frames", projectId, request, context);
 	await waitFor(job, context.jobWaitMs, context.signal);
 	return describe(job, context);

@@ -104,6 +104,22 @@ test("get_frames starts the hidden browser when the route asks, and returns the 
 	expect(frames.content.slice(1)).toEqual([1, 2].map((n) => ({ type: "image", data: jpeg(n).toString("base64"), mimeType: "image/jpeg" })));
 });
 
+test("get_frames saves a PNG at full size and gives its path, not the picture", async () => {
+	const render = feed();
+	respond = () => render.response();
+	const file = path.join(workspace, "frames", "cli-3", "0.png");
+	await fs.mkdir(path.dirname(file), { recursive: true });
+	await fs.writeFile(file, "png");
+	setTimeout(() => render.send({ result: { rev: "cli-3", projectId: "demo", files: ["frames/cli-3/0.png"] } }), 50);
+	const cover = await call("get_frames", { projectId: "demo", times: [0], format: "png", transparent: true }, { jobWaitMs: 5000 });
+	expect(posted.at(-1)!.body).toMatchObject({ command: "frames", request: { times: [0], format: "png", transparent: true, allowMissing: false } });
+	expect(posted.at(-1)!.body).not.toHaveProperty("request.width");
+	expect(cover.structuredContent).toMatchObject({ status: "done", paths: [file] });
+	expect(cover.structuredContent.message).toBe("Rendered 1 frame. Saved as PNG at paths, not attached: ask for the same frame without format to look at it.");
+	expect(cover.content).toHaveLength(1);
+	expect((await call("get_frames", { projectId: "demo", times: [0], transparent: true })).isError).toBe(true);
+});
+
 test("get_frames and export_video say so when they leave out an edit the editor had not finished", async () => {
 	const render = feed();
 	respond = () => render.response();

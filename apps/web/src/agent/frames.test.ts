@@ -101,7 +101,7 @@ function setup({ compare, times = [0, 1.95], pauseAt = "/api/agent/frame", failC
 		},
 		localStorage: { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value) },
 		createImageBitmap: async () => ({ ...imageSize, close() {} }),
-		document: { createElement: () => ({ getContext: () => ({ drawImage, strokeRect() {}, fillRect() {}, fillText() {}, measureText: () => ({ width: 40 }) }), toBlob: (done: (blob: Blob) => void) => done(new Blob(["jpeg"])) }) },
+		document: { createElement: () => ({ getContext: () => ({ drawImage, strokeRect() {}, fillRect() {}, fillText() {}, measureText: () => ({ width: 40 }) }), toBlob: (done: (blob: Blob) => void, type: string) => done(new Blob(["picture"], { type })) }) },
 	};
 	for (const [key, value] of Object.entries(globals)) {
 		const original = Object.getOwnPropertyDescriptor(globalThis, key);
@@ -196,6 +196,25 @@ test("frames of another Mix render its timeline at its own frame, as does a note
 		{ rev: "no-mix-then", projectId: "p", files: [], error: "no scene b in that state of the project" },
 	]);
 	expect(render).toHaveBeenCalledTimes(3);
+});
+
+test("a PNG is as large as the canvas, and can leave the background out", async () => {
+	const { results, render, uploads, drawImage } = setup({ pauseAt: "", imageSize: { width: 1280, height: 720 } });
+	const ready = () => ({ ready: true, missingMedia: [] });
+	const ask = (request: object) => pollFrames(ready, Response.json({ times: [0], ...request }));
+	await ask({ rev: "look" });
+	await ask({ rev: "keep", format: "png" });
+	await ask({ rev: "cut-out", format: "png", transparent: true, width: 640 });
+	expect(uploads.map((form) => (form.get("image") as File).type)).toEqual(["image/jpeg", "image/png", "image/png"]);
+	expect(render.mock.calls.map(([args]) => args!.transparent)).toEqual([false, false, true]);
+	const { width } = EditorCore.getInstance().project.getActive().settings.canvasSize;
+	expect(drawImage.mock.calls.map((args) => args[3])).toEqual([960, width, 640]);
+	await ask({ rev: "wrong", format: "gif" });
+	await ask({ rev: "no-png", transparent: true });
+	expect(results.slice(3)).toEqual([
+		{ rev: "wrong", projectId: "p", files: [], error: "format must be jpeg or png." },
+		{ rev: "no-png", projectId: "p", files: [], error: "A picture without a background needs format png." },
+	]);
 });
 
 test("with angles each time gives one picture of every angle of the multicam clip there", async () => {

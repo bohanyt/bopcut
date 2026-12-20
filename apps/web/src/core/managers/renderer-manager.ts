@@ -75,8 +75,8 @@ export class RendererManager {
 		return { success: true };
 	}
 
-	/** Copies the frame at `time` (default: the playhead) as a PNG. */
-	async copySnapshot({ time }: { time?: import("@/wasm").MediaTime } = {}): Promise<{ success: boolean; error?: string }> {
+	/** Copies the frame at `time` (default: the playhead) as a PNG. `transparent`: as in `createSnapshot`. */
+	async copySnapshot({ time, transparent }: { time?: import("@/wasm").MediaTime; transparent?: boolean } = {}): Promise<{ success: boolean; error?: string }> {
 		if (typeof ClipboardItem === "undefined" || !navigator.clipboard?.write) {
 			return {
 				success: false,
@@ -84,7 +84,7 @@ export class RendererManager {
 			};
 		}
 
-		const snapshot = await this.createSnapshot({ time });
+		const snapshot = await this.createSnapshot({ time, transparent });
 		if (!snapshot.success) {
 			return snapshot;
 		}
@@ -108,7 +108,8 @@ export class RendererManager {
 	/** Renders the open scene at `time` (default: playhead), or another scene's timeline when `sceneId` is given. */
 	/** `scenes`: render that timeline state instead of the editor's (for example a past one). */
 	/** `strictVideoDecoding`: a video that cannot be decoded fails the snapshot (as in an export), instead of a picture without it. */
-	async createSnapshot({ time, sceneId, scenes: given, settings, strictVideoDecoding = false }: { time?: import("@/wasm").MediaTime; sceneId?: string; scenes?: import("@/timeline").TScene[]; settings?: import("@/project/types").FrameSettings; strictVideoDecoding?: boolean } = {}): Promise<SnapshotResult> {
+	/** `transparent`: without the canvas background, and see-through where no clip is. */
+	async createSnapshot({ time, sceneId, scenes: given, settings, strictVideoDecoding = false, transparent = false }: { time?: import("@/wasm").MediaTime; sceneId?: string; scenes?: import("@/timeline").TScene[]; settings?: import("@/project/types").FrameSettings; strictVideoDecoding?: boolean; transparent?: boolean } = {}): Promise<SnapshotResult> {
 		try {
 			const activeProject = this.editor.project.getActive();
 
@@ -139,7 +140,7 @@ export class RendererManager {
 				mediaAssets: this.editor.media.getAssets(),
 				duration,
 				canvasSize,
-				background,
+				background: transparent ? { type: "color", color: "transparent" } : background,
 				shutterAngle,
 				scenes: isOpen ? this.editor.timeline.getPreviewScenes() : scenes,
 				space: scene.space,
@@ -156,6 +157,7 @@ export class RendererManager {
 				exactFrames: true,
 				requireFullSize: true,
 				strictVideoDecoding,
+				transparent,
 			});
 
 			try {

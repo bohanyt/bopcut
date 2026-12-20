@@ -97,7 +97,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			...(command === "export" && { name: { type: "string" }, format: { type: "string" }, quality: { type: "string" }, fps: { type: "string" },
 				size: { type: "string" }, bitrate: { type: "string" }, loudness: { type: "string" }, preview: { type: "boolean" }, "no-audio": { type: "boolean" }, "scene-id": { type: "string" },
 				"gif-width": { type: "string" }, "gif-fps": { type: "string" }, "gif-colors": { type: "string" }, "gif-once": { type: "boolean" } }),
-			...(command === "frames" && { times: { type: "string" }, width: { type: "string" }, element: { type: "string", multiple: true }, elements: { type: "string" }, note: { type: "string" }, "scene-id": { type: "string" }, angles: { type: "boolean" } }),
+			...(command === "frames" && { times: { type: "string" }, width: { type: "string" }, element: { type: "string", multiple: true }, elements: { type: "string" }, note: { type: "string" }, "scene-id": { type: "string" }, angles: { type: "boolean" }, png: { type: "boolean" }, transparent: { type: "boolean" } }),
 		},
 	});
 	// A conversion stops itself after BOPENCUT_CONVERT_MAX_MINUTES of encoding, counted once it has its turn.
@@ -406,7 +406,9 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 		const times = typeof values.times === "string" ? values.times.split(",").map((time) => time.trim() ? Number(time) : NaN) : undefined;
 		const elements = Array.isArray(values.element) || typeof values.elements === "string"
 			? [...(Array.isArray(values.element) ? values.element : []), ...(typeof values.elements === "string" ? values.elements.split(",") : [])] : undefined;
-		request = parseFrameInput({ times, elements, noteId: values.note, sceneId: values["scene-id"], width: values.width === undefined ? undefined : Number(values.width), angles: values.angles, allowMissing });
+		request = parseFrameInput({ times, elements, noteId: values.note, sceneId: values["scene-id"], width: values.width === undefined ? undefined : Number(values.width), angles: values.angles,
+			// --png: a picture to keep, at full size; --transparent: a PNG without the canvas background.
+			format: values.png || values.transparent ? "png" : undefined, transparent: values.transparent, allowMissing });
 	}
 	return { command: command as Exclude<Command, "transcript" | "review" | "draft-check" | "scorecard" | "voice" | "separate" | "denoise" | "cutout" | "upscale" | "remove-area" | "image-to-3d" | "auto-rig" | "convert-video" | "join-recording" | "candidates" | "find-media">, projectId, timeoutMs, origin: url.origin,
 		...(media !== undefined && { media }), ...(request && { request }), ...(narration && { narration }), ...(silence && { silence }), ...(part && { silence: part }), ...(cleanTakes && { silence: cleanTakes }), ...(timelineQuery && { silence: timelineQuery }), ...(command === "templates" && typeof values.group === "string" && { silence: { group: values.group } }), ...(post && { post }) }; // silence: query parameters

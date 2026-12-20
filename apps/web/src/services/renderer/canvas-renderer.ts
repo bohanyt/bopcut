@@ -2,8 +2,10 @@ import type { FrameRate } from "opencut-wasm";
 import type { AnyBaseNode } from "./nodes/base-node";
 import { renderTargetSize } from "./scale";
 import { buildFrameDescriptor } from "./compositor/frame-descriptor";
+import type { FrameDescriptor } from "./compositor/types";
 import { wasmCompositor } from "./compositor/wasm-compositor";
 import { resolveRenderTree } from "./resolve";
+import { takeOffBackground } from "./see-through";
 import type { ProxyInfo } from "@/services/proxies/mapping";
 import { waitWithAbort } from "@/utils/abort";
 import { createFrameQueue, frameDeadline } from "./render-queue";
@@ -29,6 +31,8 @@ export type CanvasRendererParams = {
 	exactFrames?: boolean;
 	/** Exports and snapshots must match the requested size. */
 	requireFullSize?: boolean;
+	/** Where nothing is drawn the frame is see-through instead of black. It is drawn twice: for pictures, not for playing. */
+	transparent?: boolean;
 	strictVideoDecoding?: boolean;
 	/** Export reports source decode failures in its missing-media result. */
 	onMediaFailure?: (mediaId: string, error: unknown) => void;
@@ -62,6 +66,7 @@ export class CanvasRenderer {
 	private target: { width: number; height: number; scale: number };
 	private outputCanvas: HTMLCanvasElement;
 	private requireFullSize: boolean;
+	private readonly transparent: boolean;
 	/** This renderer's frame drawing now: a hung frame let go of (see HUNG_FRAME_MS) no longer is. */
 	private drawing: object | null = null;
 
@@ -73,7 +78,8 @@ export class CanvasRenderer {
 	/** Whether the last frame was drawn `quick` with fewer moments than it gets otherwise. */
 	reducedMotion = false;
 
-	constructor({ width, height, fps, renderScale = 1, exactFrames = false, requireFullSize = false, strictVideoDecoding = false, onMediaFailure }: CanvasRendererParams) {
+	constructor({ width, height, fps, renderScale = 1, exactFrames = false, requireFullSize = false, transparent = false, strictVideoDecoding = false, onMediaFailure }: CanvasRendererParams) {
+		this.transparent = transparent;
 		this.exactFrames = exactFrames;
 		this.strictVideoDecoding = strictVideoDecoding;
 		this.onMediaFailure = onMediaFailure;
@@ -180,20 +186,30 @@ export class CanvasRenderer {
 			name: "syncTextures",
 			fn: () => wasmCompositor.syncTextures(textures, { maxTextureDimension }),
 		});
-		measureSpanSync({
-			name: "renderFrame",
-			fn: () => wasmCompositor.render(frame),
-		});
-
-		// WebGL effects share the staging surface. Present and copy without yielding.
-		checkGraphicsContext();
 		if (targetCanvas === this.outputCanvas) this.resizeOutputCanvas();
 		const ctx = targetCanvas.getContext("2d");
 		if (!ctx) throw new Error("Failed to get target canvas context");
-		measureSpanSync({
-			name: "drawImage",
-			fn: () => ctx.drawImage(wasmCompositor.getCanvas(), 0, 0, targetCanvas.width, targetCanvas.height),
-		});
+		const present = (shown: FrameDescriptor) => {
+			measureSpanSync({
+				name: "renderFrame",
+				fn: () => wasmCompositor.render(shown),
+			});
+
+			// WebGL effects share the staging surface. Present and copy without yielding.
+			checkGraphicsContext();
+			measureSpanSync({
+				name: "drawImage",
+				fn: () => ctx.drawImage(wasmCompositor.getCanvas(), 0, 0, targetCanvas.width, targetCanvas.height),
+			});
+		};
+		present(frame);
+		if (this.transparent) {
+			const pixels = () => ctx.getImageData(0, 0, targetCanvas.width, targetCanvas.height);
+			const picture = pixels();
+			present({ ...frame, clear: { color: [1, 1, 1, 1] } });
+			takeOffBackground(picture.data, pixels().data);
+			ctx.putImageData(picture, 0, 0);
+		}
 		rendererDevice.markFramePresented();
 		onRenderPerfFrameComplete();
 	}

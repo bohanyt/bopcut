@@ -542,10 +542,11 @@ test.each(["retry", "cancel"] as const)("a promoted frame survives failed result
 		const form = new FormData();
 		form.set("rev", rev);
 		form.set("time", "0");
-		form.set("image", new File(["jpeg"], "0.jpg", { type: "image/jpeg" }));
+		form.set("image", outcome === "retry" ? new File(["jpeg"], "0.png", { type: "image/png" }) : new File(["jpeg"], "0.jpg", { type: "image/jpeg" }));
 		const frame = await post("frame", form);
 		expect(frame.status).toBe(200);
 		const { file } = await frame.json();
+		expect(path.extname(file)).toBe(outcome === "retry" ? ".png" : ".jpg");
 		const result = { rev, projectId, files: [file] };
 		const resultBody = JSON.stringify(result);
 		const rejected = await post("frames-result", resultBody);
