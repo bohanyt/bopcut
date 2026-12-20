@@ -1,7 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { AnimationClip, Box3, BoxGeometry, Euler, Group, Mesh, MeshBasicMaterial, Quaternion, QuaternionKeyframeTrack, Texture, Vector3, VectorKeyframeTrack } from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { cachedModel, drawModelOnce, fileRenderSize, frameKey, ModelGraphicsError, modelCamera, modelGraphics, modelPartNames, poseModel, prepareModel, releaseModels, renderModel3d, retryModelGraphics } from "./render";
+import { cachedModel, fileRenderSize, frameKey, ModelGraphicsError, modelCamera, modelGraphics, modelPartNames, openModel, poseModel, prepareModel, releaseModels, renderModel3d, retryModelGraphics } from "./render";
 import { model3dState } from "./state";
 
 test("a render outside preview exposes Retry and retires cached model resources", async () => {
@@ -91,34 +91,38 @@ test("a render waiting for a model whose file changes meanwhile does not draw it
 	}
 });
 
-test("a model read for one picture is let go after it, unless a clip asked for it meanwhile", async () => {
-	const held = Promise.withResolvers<GLTF>();
+test("a model open outside a clip is let go when the last one that has it open closes it, unless a clip shows it", async () => {
 	const parsed = () => {
 		const scene = new Group();
 		const geometry = new BoxGeometry();
 		scene.add(new Mesh(geometry, new MeshBasicMaterial()));
-		return { gltf: { scene } as GLTF, dispose: spyOn(geometry, "dispose") };
+		const waves = [1, 2].map((seconds) => new AnimationClip("wave", seconds));
+		return { gltf: { scene, animations: waves } as unknown as GLTF, dispose: spyOn(geometry, "dispose") };
 	};
-	const [once, shared] = [parsed(), parsed()];
-	const parse = spyOn(GLTFLoader.prototype, "parseAsync").mockResolvedValueOnce(once.gltf).mockReturnValueOnce(held.promise);
-	const [a, b] = [new File(["model"], "a.glb"), new File(["model"], "b.glb")];
+	const [looked, shown, broken] = [parsed(), parsed(), Promise.reject(new Error("damaged"))];
+	broken.catch(() => {});
+	const parse = spyOn(GLTFLoader.prototype, "parseAsync").mockResolvedValueOnce(looked.gltf).mockResolvedValueOnce(shown.gltf).mockReturnValueOnce(broken);
+	const [a, b, c] = ["a", "b", "c"].map((name) => new File(["model"], `${name}.glb`));
 	try {
-		// There are no graphics here, so it is read and not drawn.
-		await expect(drawModelOnce({ id: "once", file: a, params: {}, width: 16, height: 16 })).rejects.toBeInstanceOf(ModelGraphicsError);
-		expect(cachedModel("once", a)).toBeUndefined();
-		await Promise.resolve();
-		expect(once.dispose).toHaveBeenCalledTimes(1);
+		const [view, picture] = await Promise.all([openModel({ id: "looked", file: a }), openModel({ id: "looked", file: a })]);
+		expect(view.animations).toEqual([{ name: "wave", seconds: 1 }]);
+		picture.close();
+		picture.close();
+		expect(cachedModel("looked", a)).toBeDefined();
+		view.close();
+		expect(cachedModel("looked", a)).toBeUndefined();
+		expect(looked.dispose).toHaveBeenCalledTimes(1);
+		expect(() => view.draw({ canvas: { width: 16, height: 16 } } as OffscreenCanvasRenderingContext2D, { params: {} })).toThrow("The 3D model changed");
 
-		retryModelGraphics();
-		const picture = drawModelOnce({ id: "shared", file: b, params: {}, width: 16, height: 16 });
-		const clip = modelPartNames("shared", b);
-		held.resolve(shared.gltf);
-		await expect(picture).rejects.toBeInstanceOf(ModelGraphicsError);
-		await clip;
-		expect(cachedModel("shared", b)).toBeDefined();
-		expect(shared.dispose).not.toHaveBeenCalled();
+		const other = await openModel({ id: "shown", file: b });
+		await modelPartNames("shown", b);
+		other.close();
+		expect(cachedModel("shown", b)).toBeDefined();
+		expect(shown.dispose).not.toHaveBeenCalled();
+
+		await expect(openModel({ id: "broken", file: c })).rejects.toThrow("damaged");
+		expect(cachedModel("broken", c)).toBeUndefined();
 	} finally {
-		retryModelGraphics();
 		releaseModels();
 		parse.mockRestore();
 	}

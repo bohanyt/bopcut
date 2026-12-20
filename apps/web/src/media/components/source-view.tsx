@@ -1,19 +1,22 @@
 "use client";
 
 // The source view (#1726): a recording from Media plays in the preview area, with a scrub bar, In, Out
-// and Add, so only the part that is needed goes on the timeline. Closing it shows the timeline again.
+// and Add, so only the part that is needed goes on the timeline. A 3D model is looked at there instead
+// (model-view.tsx). Closing it shows the timeline again.
 import { Pause, Play, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
-import { isClipMedia } from "@/media/media-utils";
+import { isClipMedia, isModelFile } from "@/media/media-utils";
 import type { ClipMediaAsset } from "@/media/types";
 import { formatTime } from "@/retrieval/time";
 import { addSourcePart, registerSourceControls, sourcePart, useSourceView } from "@/media/source-view";
+import { ModelView } from "./model-view";
+import { useSourceFocus } from "./use-source-focus";
 
-/** The open recording's source view over the preview, or nothing when the preview shows the timeline. */
+/** The open recording's (or 3D model's) source view over the preview, or nothing when the preview shows the timeline. */
 export function SourceView() {
 	const mediaId = useSourceView((state) => state.mediaId);
 	const asset = useEditor((e) => (mediaId ? e.media.getAssets().filter(isClipMedia).find(({ id }) => id === mediaId) ?? null : null));
@@ -22,6 +25,7 @@ export function SourceView() {
 		if (mediaId && !asset) useSourceView.getState().close();
 	}, [mediaId, asset]);
 	if (!mediaId || !asset) return null;
+	if (asset.type === "image") return isModelFile(asset.file) ? <ModelView key={asset.id} asset={asset} /> : null;
 	return <SourcePlayer key={asset.id} asset={asset} />;
 }
 
@@ -61,18 +65,7 @@ function SourcePlayer({ asset }: { asset: ClipMediaAsset }) {
 		if (Number.isFinite(player.duration) && player.duration > 0) setLength(player.duration);
 	};
 
-	// The timeline stops while a recording plays here (a voice-over take keeps going), and focus comes
-	// here; closing gives it back.
-	useEffect(() => {
-		if (!editor.voiceOver.isCapturing()) editor.playback.pause();
-		const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-		const node = home.current;
-		node?.focus();
-		return () => {
-			const now = document.activeElement;
-			if (before?.isConnected && (!now || now === document.body || node?.contains(now))) before.focus();
-		};
-	}, [editor]);
+	useSourceFocus(home);
 	useEffect(() => {
 		registerSourceControls({
 			toggle,

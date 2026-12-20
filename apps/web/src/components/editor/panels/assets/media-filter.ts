@@ -1,6 +1,8 @@
+import { isModelFile } from "@/media/media-utils";
 import type { MediaAsset, MediaType } from "@/media/types";
 
-export type MediaTypeFilter = MediaType | "all";
+/** A 3D model is kept as an image, and is a type of its own here. */
+export type MediaTypeFilter = MediaType | "model" | "all";
 
 /**
  * The Media bin's search and type filter, for the project it was set in, with the files the bin held when
@@ -59,11 +61,17 @@ export function hidesAdded({ filter, binItems, shownIds }: {
 	return binItems.some((item) => !known.has(item.id) && !shown.has(item.id));
 }
 
+const isModel = (item: MediaAsset) => item.type === "image" && isModelFile(item.file);
+
+/** Whether the 3D type is offered: the bin has a model, or it is the one chosen. */
+export const offersModels = ({ items, filter }: { items: readonly MediaAsset[]; filter: MediaFilter }): boolean =>
+	filter.type === "model" || items.some(isModel);
+
 /** The bin's items of the chosen type whose name holds the search, in any case. */
 export function filterMediaItems<T extends MediaAsset>({ items, filter }: { items: T[]; filter: MediaFilter }): T[] {
 	if (!isFiltering(filter)) return items;
 	const needle = filter.query.trim().toLocaleLowerCase();
 	return items.filter((item) =>
-		(filter.type === "all" || item.type === filter.type) &&
+		(filter.type === "all" || filter.type === (isModel(item) ? "model" : item.type)) &&
 		(needle === "" || item.name.toLocaleLowerCase().includes(needle)));
 }

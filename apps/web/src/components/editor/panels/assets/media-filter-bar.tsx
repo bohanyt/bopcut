@@ -11,11 +11,14 @@ const MEDIA_TYPE_FILTERS = [
 	{ type: "video", label: "assets.video" },
 	{ type: "audio", label: "common.audio" },
 	{ type: "image", label: "assets.image" },
+	{ type: "model", label: "assets.filter3d" },
 ] as const satisfies readonly { type: MediaTypeFilter; label: StaticMessageKey }[];
 
 /** Search by name and a type filter, above a bin of more than one file. */
-export function MediaFilterBar({ filter, onChange }: {
+export function MediaFilterBar({ filter, hasModels, onChange }: {
 	filter: MediaFilter;
+	/** The 3D type shows (see offersModels). */
+	hasModels: boolean;
 	onChange: (filter: Pick<MediaFilter, "query" | "type">) => void;
 }) {
 	const { t } = useI18n();
@@ -46,7 +49,7 @@ export function MediaFilterBar({ filter, onChange }: {
 				// Wraps under the search in a narrow panel instead of being cut off at its edge.
 				className="max-w-full flex-wrap justify-start gap-0.5"
 			>
-				{MEDIA_TYPE_FILTERS.map(({ type, label }) => (
+				{MEDIA_TYPE_FILTERS.filter(({ type }) => type !== "model" || hasModels).map(({ type, label }) => (
 					<ToggleGroupItem key={type} value={type} className="h-7 px-2 text-xs">
 						{t(label)}
 					</ToggleGroupItem>

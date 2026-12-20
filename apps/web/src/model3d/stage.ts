@@ -232,7 +232,7 @@ export function drawSky(renderer: THREE.WebGLRenderer, camera: THREE.Perspective
 }
 
 /** Fills a 2D picture with the clip's color or gradient, to draw the model over. */
-export function fillBackground(ctx: OffscreenCanvasRenderingContext2D, state: Model3dState, width: number, height: number): void {
+export function fillBackground(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, state: Model3dState, width: number, height: number): void {
 	const { mode, color, bottom } = state.background;
 	if (mode === "color") {
 		ctx.fillStyle = color;

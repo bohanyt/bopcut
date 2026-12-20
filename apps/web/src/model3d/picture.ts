@@ -13,8 +13,15 @@ const LOOK = {
 
 /** A model's picture as a JPEG data URL. Throws with the reason when it cannot be drawn. */
 export async function modelPicture({ id, file, signal }: { id: string; file: MediaFile; signal?: AbortSignal }): Promise<string> {
-	const { drawModelOnce } = await loadModelTools();
-	const canvas = await drawModelOnce({ id, file, params: LOOK, ...SIZE, signal });
+	const model = await (await loadModelTools()).openModel({ id, file, signal });
+	const canvas = new OffscreenCanvas(SIZE.width, SIZE.height);
+	try {
+		const ctx = canvas.getContext("2d");
+		if (!ctx) throw new Error("Could not create model canvas");
+		model.draw(ctx, { params: LOOK });
+	} finally {
+		model.close();
+	}
 	const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: "image/jpeg", quality: 0.85 })).arrayBuffer());
 	return `data:image/jpeg;base64,${btoa(String.fromCharCode(...bytes))}`;
 }

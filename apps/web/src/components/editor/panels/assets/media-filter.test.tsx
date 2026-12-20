@@ -3,10 +3,10 @@ import { Window } from "happy-dom";
 import { act } from "react";
 import type { MediaAsset } from "@/media/types";
 import { LocaleProvider } from "@/i18n/provider";
-import { filterMediaItems, hidesAdded, hidesRevealed, isFiltering, mediaBinView, mediaFilterIn, NO_MEDIA_FILTER, type MediaFilter } from "./media-filter";
+import { filterMediaItems, hidesAdded, hidesRevealed, isFiltering, mediaBinView, mediaFilterIn, NO_MEDIA_FILTER, offersModels, type MediaFilter } from "./media-filter";
 import { MediaFilterBar } from "./media-filter-bar";
 
-const asset = (id: string, name: string, type: MediaAsset["type"]) => ({ id, name, type }) as MediaAsset;
+const asset = (id: string, name: string, type: MediaAsset["type"]) => ({ id, name, type, file: { name } }) as MediaAsset;
 const bin = [asset("a", "Interview take 2.mp4", "video"), asset("b", "interview room tone.wav", "audio"), asset("c", "Logo.png", "image"), asset("d", "B-roll street.mov", "video")];
 const filter = (query: string, type: MediaFilter["type"] = "all", knownIds = bin.map(({ id }) => id)): MediaFilter => ({ projectId: "p", query, type, knownIds });
 const ids = (items: MediaAsset[]) => items.map(({ id }) => id);
@@ -21,6 +21,16 @@ test("the bin is searched by name in any case, and filtered by type (#1433)", ()
 	expect(filterMediaItems({ items: bin, filter: filter("  ") })).toBe(bin);
 	expect(isFiltering(filter(" "))).toBe(false);
 	expect(isFiltering(filter("", "audio"))).toBe(true);
+});
+
+test("3D models are a type of their own, offered when there is one, and are not among the images (#1892)", () => {
+	const withModel = [...bin, asset("m", "Robot.GLB", "image")];
+	expect(ids(filterMediaItems({ items: withModel, filter: filter("", "model") }))).toEqual(["m"]);
+	expect(ids(filterMediaItems({ items: withModel, filter: filter("", "image") }))).toEqual(["c"]);
+	expect(offersModels({ items: withModel, filter: filter("") })).toBe(true);
+	expect(offersModels({ items: bin, filter: filter("") })).toBe(false);
+	// The type that is on stays, also once its last file is gone.
+	expect(offersModels({ items: bin, filter: filter("", "model") })).toBe(true);
 });
 
 test("a filter set in one project shows everything in another (#1433)", () => {
@@ -78,7 +88,7 @@ test("the search row reports what is typed and the type chosen, in the page's la
 	const changes: Pick<MediaFilter, "query" | "type">[] = [];
 	const render = async (current: MediaFilter) => {
 		await act(async () => root.render(
-			<LocaleProvider initialLocale="id"><MediaFilterBar filter={current} onChange={(next) => changes.push(next)} /></LocaleProvider>,
+			<LocaleProvider initialLocale="id"><MediaFilterBar filter={current} hasModels={current.type === "model"} onChange={(next) => changes.push(next)} /></LocaleProvider>,
 		));
 	};
 	try {
@@ -94,6 +104,8 @@ test("the search row reports what is typed and the type chosen, in the page's la
 		expect(buttons().map((node) => node.textContent)).toEqual(["Semua", "Video", "Audio", "Gambar"]);
 		await act(async () => buttons().find((node) => node.textContent === "Gambar")!.click());
 		expect(changes.at(-1)).toEqual({ query: "", type: "image" });
+		await render(filter("", "model"));
+		expect(buttons().map((node) => node.textContent)).toEqual(["Semua", "Video", "Audio", "Gambar", "3D"]);
 		// The type that is on, chosen again, stays on.
 		await render(filter("logo", "image"));
 		const count = changes.length;

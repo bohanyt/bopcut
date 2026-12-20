@@ -4,6 +4,7 @@ import type { ClipMediaAsset } from "@/media/types";
 import { TICKS_PER_SECOND, type MediaTime } from "@/wasm";
 import {
 	addSourcePart,
+	opensLarge,
 	opensSourceFirst,
 	partElement,
 	registerSourceControls,
@@ -113,4 +114,22 @@ test("J, K, L, the jumps, Stop and Esc work on the source view too: L plays forw
 	expect(sourceViewTakes("close")).toBe(true);
 	expect(useSourceView.getState().mediaId).toBeNull();
 	expect(sourceViewTakes("close")).toBe(false);
+});
+
+test("recordings and 3D models open large; a view can give a key another meaning, else Home goes to the start (#1892)", () => {
+	const named = (type: ClipMediaAsset["type"], name: string) => ({ type, file: { name } }) as ClipMediaAsset;
+	expect([named("video", "a.mp4"), named("audio", "a.mp3"), named("image", "a.glb")].map(opensLarge)).toEqual([true, true, true]);
+	expect(opensLarge(named("image", "a.png"))).toBe(false);
+
+	const calls: unknown[] = [];
+	const controls = {
+		toggle: () => calls.push("toggle"), play: () => {}, pause: () => {}, time: () => 3,
+		seek: (seconds: number) => calls.push(["seek", seconds]), step: (seconds: number) => calls.push(["step", seconds]), frame: () => 0.5,
+	};
+	useSourceView.getState().open("robot");
+	registerSourceControls(controls);
+	expect(sourceViewTakes("goto-start")).toBe(true);
+	registerSourceControls({ ...controls, takes: (action) => action === "goto-start" || action === "frame-step-forward" });
+	expect([sourceViewTakes("goto-start"), sourceViewTakes("frame-step-forward"), sourceViewTakes("frame-step-backward")]).toEqual([true, true, true]);
+	expect(calls).toEqual([["seek", 0], ["step", -0.5]]);
 });
