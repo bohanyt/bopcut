@@ -197,8 +197,9 @@ export function RemoveAreaDialog({ picture, findBackground, onCancel, onConfirm 
 						))}
 					</div>
 					<p className="text-muted-foreground text-xs">{t(fill === "background" ? "removeArea.backgroundNote" : "removeArea.note")}</p>
+					{/* Its place is kept, so the picture does not move under a drag when the words come and go. */}
 					{fill === "background" && (
-						<p role="status" className={cn("text-xs empty:hidden", (found === "failed" || background?.steady === false) && "text-caution")}>
+						<p role="status" className={cn("min-h-8 text-xs sm:min-h-4", (found === "failed" || background?.steady === false) && "text-caution")}>
 							{wanted && (!found ? t("removeArea.searching") : found === "failed" ? t("removeArea.notFound") : !found.steady && t("removeArea.moving"))}
 						</p>
 					)}
