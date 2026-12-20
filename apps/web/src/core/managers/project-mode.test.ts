@@ -57,6 +57,17 @@ test("the open project's mode changes in the editor and is saved by its session"
 	expect(write).not.toHaveBeenCalled();
 });
 
+test("a new project keeps the frame picked for it; without one the first clip still decides (#1721)", async () => {
+	const editor = await editorWith([]);
+	const save = spy(storageService, "saveProject", async () => undefined);
+	await editor.project.createNewProject({ name: "New", mode: "editing", canvasSize: { width: 1080, height: 1920 } });
+	expect(editor.project.getActive().settings).toMatchObject({ canvasSize: { width: 1080, height: 1920 }, canvasSizeMode: "preset", canvasSizeChosen: true });
+	expect((save.mock.calls as unknown as [{ project: { settings: object } }][])[0][0].project.settings).toMatchObject({ canvasSize: { width: 1080, height: 1920 }, canvasSizeChosen: true });
+	await editor.project.createNewProject({ name: "New", mode: "editing" });
+	expect(editor.project.getActive().settings.canvasSize).toEqual({ width: 1920, height: 1080 });
+	expect("canvasSizeChosen" in editor.project.getActive().settings).toBe(false);
+});
+
 test("a failed change says so and keeps the mode", async () => {
 	const editor = await editorWith([meta("a", { mode: "editing" })]);
 	spy(editor.save, "settleProject", async () => null);
