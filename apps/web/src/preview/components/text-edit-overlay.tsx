@@ -184,6 +184,8 @@ export function TextEditOverlay({
 					textWrapStyle: element.caption && element.params["caption.noOrphan"] !== false ? "pretty" : undefined,
 					wordSpacing: element.caption ? `${textNumber(element, "caption.wordSpacing", 0, localTime)}em` : undefined,
 					wordBreak: "keep-all",
+					// A word wider than the limit keeps its line: in a field, the browser would break it.
+					overflowWrap: "normal",
 					width: wrapWidth === undefined ? "max-content" : wrapWidth + 2 * canvasPaddingX + 1,
 					fontSize: measured.scaledFontSize,
 					fontFamily: textParams.fontFamily,
