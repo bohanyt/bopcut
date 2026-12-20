@@ -25,6 +25,8 @@ import { readSubjectBox } from "@/cover/make-cover";
 import { type MediaFile, readMediaBytes } from "@/media/media-file";
 import { askClipTool, loadClipTool, readToolFile, safeFileName, useClipTools } from "@/editing/clip-tool";
 import { lineUpsForDraft } from "./line-up-prep";
+import { useTakeWordsStatus, wordsServiceAvailable } from "@/recording/take-words";
+import { wordsFromScript } from "@/revoice/script-words";
 import { ownTemplatesForDraft } from "./own-templates";
 import { fillPictureFields, templateMediaType } from "./picture-prep";
 import { ownTemplate } from "@/templates/own";
@@ -731,6 +733,12 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 		compare: (ids) => requestLineUp({ projectId, media: ids, signal: importSession.signal }),
 	});
 	if (switched()) return stopSwitched();
+	// Takes of the script that no service can hear: the script has their words.
+	const hearing = failures.some(Boolean) || !ops.some((op) => op?.op === "replace-voice") ? null : { service: await wordsServiceAvailable(), status: useTakeWordsStatus.getState() };
+	const scriptWords = hearing && await wordsFromScript({
+		projectId, assets: [...editor.media.getAssets(), ...staged.flatMap((id) => editor.media.findAsset(id) ?? [])].filter(({ id }) => !hearing.service || hearing.status[id] === "failed"),
+	});
+	if (switched()) return stopSwitched();
 	// Media whose files have banned spans (asset facts), read once the draft's own imports are stored.
 	const bannedMedia = await loadBannedMedia(projectId);
 	const templateOf = failures.some(Boolean) ? undefined : await ownTemplatesForDraft(ops, { scenes: editor.scenes.getScenes(), rootSceneId: rootBefore }, async (id) => {
@@ -826,6 +834,7 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 		canvas: mixCanvas(root, project.settings.canvasSize), fps: project.settings.fps, ripple, base,
 		// Also the words of media this draft imports (a later set can cut by them).
 		wordsOf: ((project) => (id: string) => loadedWords.get(id) ?? project(id))(mediaWords()),
+		scriptWordsOf: (id) => scriptWords?.get(id),
 		bannedOf: bannedMedia ? (id) => bannedMedia[id] : undefined,
 		followOf: (op) => follows.get(op), pointOf: (op) => points.get(op),
 		shotsOf: (op) => shots.get(op), coverOf: (op) => covers.get(op),

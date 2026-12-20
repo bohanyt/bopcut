@@ -12,11 +12,10 @@ import type { SourceWord } from "@/media/words";
 import { linesOfTake } from "@/recording/script-store";
 import { requestTakeWords, useTakeWordsRuns, useTakeWordsStatus, wordsServiceAvailable } from "@/recording/take-words";
 import type { Command } from "@/commands/base-command";
-import type { ElementRef, SceneTracks, TimelineElement, TScene, UploadAudioElement } from "@/timeline";
-import { isLockedElement } from "@/timeline/lock";
+import type { ElementRef, SceneTracks, TimelineElement, TScene } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
 import type { FrameRate } from "opencut-wasm";
-import type { Recording } from "./lay-voice";
+import { asRecorded, type Recording, recordingOf } from "./lay-voice";
 import { findOldVoice, hasOtherVoice, type OldVoice, voiceClips } from "./old-voice";
 import { type ReplacedVoice, replaceVoice } from "./replace-voice";
 import { wordsFromScript } from "./script-words";
@@ -59,11 +58,6 @@ export function voiceRows({ told, scenes, sceneId }: { told: ReplacedVoice; scen
 	].sort((a, b) => a.start - b.start);
 }
 
-/** A take nobody cut, sped up, keyframed or locked. */
-const asRecorded = (clip: TimelineElement, tracks: SceneTracks, fps: FrameRate): clip is UploadAudioElement =>
-	clip.type === "audio" && clip.sourceType === "upload" && clip.trimStart === 0 && clip.trimEnd <= (TICKS_PER_SECOND * fps.denominator) / fps.numerator
-	&& !clip.retime && !Object.keys(clip.animations ?? {}).length && !tracks.audio.some((track) => isLockedElement(track, clip) && (track.elements as TimelineElement[]).includes(clip));
-
 /**
  * The scenes with the sound clips `ids` as the new voice. A take that is as it was recorded is laid out where the old
  * voice was, with its long pauses; once any of them is cut, sped up or keyframed, all stay as the person has them.
@@ -73,9 +67,7 @@ export function withNewVoice({ scenes, sceneId, ids, old, wordsOf, guessed, fps 
 	const clips = voiceClips(tracks, ids);
 	const captions = tracks.overlay.flatMap((track): TimelineElement[] => track.elements).filter((clip) => clip.type === "text" && ids.has(clip.captionOf ?? "")).map(({ id }) => id);
 	const whole = clips.filter((clip) => asRecorded(clip, tracks, fps));
-	const recordings = !captions.length && whole.length === clips.length ? whole.map((clip): Recording => ({
-		mediaId: clip.mediaId, duration: (clip.sourceDuration ?? clip.duration) / TICKS_PER_SECOND, words: wordsOf(clip.mediaId) ?? [], clip,
-	})) : undefined;
+	const recordings = !captions.length && whole.length === clips.length ? whole.map((clip): Recording => recordingOf(clip, wordsOf)) : undefined;
 	return replaceVoice({
 		scenes, sceneId, fps, wordsOf, guessed, recordings, old: old.clips.map(({ id }) => id),
 		...(!recordings && { placed: clips.map(({ id }) => id), keep: captions }),
@@ -122,8 +114,11 @@ export function offerNewVoice({ editor, script, last, t }: { editor: EditorCore;
 	const assetOf = (clip: TimelineElement) => ("mediaId" in clip && clip.mediaId ? assets.get(clip.mediaId) : undefined);
 	const lines = (clip: TimelineElement) => linesOfTake(assetOf(clip)?.name ?? "")?.join();
 	const { kept } = editor.voiceOver, recorded = new Set(voiceClips(tracks, kept).map(lines));
-	const takes = tracks.audio.flatMap((track) => (track.elements.some(({ id }) => kept.has(id)) ? track.elements.flatMap((clip) =>
-		(kept.has(clip.id) || (lines(clip) && !recorded.has(lines(clip)) && asRecorded(clip, tracks, project.settings.fps)) ? [{ trackId: track.id, elementId: clip.id }] : [])) : []));
+	const beside = tracks.audio.filter(({ elements }) => elements.some(({ id }) => kept.has(id))).flatMap((track) => track.elements.map((clip) => ({ track, clip })));
+	const untouched = beside.filter(({ clip }) => lines(clip) && !recorded.has(lines(clip)) && asRecorded(clip, tracks, project.settings.fps));
+	// With two takes of a line, which one it is to be is the person's to say.
+	const others = new Set(untouched.filter(({ clip }) => untouched.filter((other) => lines(other.clip) === lines(clip)).length === 1));
+	const takes = beside.filter((each) => kept.has(each.clip.id) || others.has(each)).map(({ track, clip }) => ({ trackId: track.id, elementId: clip.id }));
 	const clips = voiceClips(tracks, new Set(takes.map(({ elementId }) => elementId)));
 	const codes = script.flatMap(({ code }) => code ?? []);
 	const covered = new Set(clips.flatMap((clip) => {

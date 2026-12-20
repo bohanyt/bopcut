@@ -234,5 +234,7 @@ describe("the script over MCP", () => {
 	test("the Creating step says to write it with set_script", async () => {
 		const brief = await projectBrief({ workspace: workspace(), projectId: "p1", env: {} });
 		expect(String(brief?.next)).toContain("with set_script");
+		// The edit made before the voice can follow it later.
+		expect(String(brief?.next)).toContain("one caption per script line");
 	});
 });

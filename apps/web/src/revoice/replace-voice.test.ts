@@ -237,6 +237,20 @@ test("a new voice that is on the timeline already stays there, and captions can 
 	expect(clip(replace(scenes, { old: ["c1", "c2"], recordings: undefined, placed: ["take"], keep: ["mark"] }).scenes, "mark")).toEqual(clip(scenes, "mark"));
 });
 
+test("an edit made before there was a voice ends with the recording, not at its last word", () => {
+	const last = old[old.length - 1].end;
+	const scenes = [project({ texts: [caption("c1", 0, 12, { captionOf: undefined, duration: t(last) })], shapes: [rect("picture", 0, last)] as unknown as TimelineElement[], voice: [] })];
+	const { scenes: after } = replace(scenes, { old: ["c1"] });
+	const voice = after[0].tracks.audio.flatMap(({ elements }) => elements)[0], end = voice.startTime + voice.duration;
+	expect(end).toBeGreaterThan(t(slower[slower.length - 1].end + 0.1));
+	// No frame of the video is left without them.
+	for (const id of ["picture", "c1"]) {
+		const { startTime, duration } = clip(after, id);
+		expect(startTime + duration).toBeGreaterThanOrEqual(end);
+		expect(startTime + duration).toBeLessThan(end + FRAME);
+	}
+});
+
 test("nothing changes when the voices cannot be lined up, words are missing or a clip is locked", () => {
 	const scenes = [project({ shapes: [rect("mark", at("shop", old), 1)] as unknown as TimelineElement[] })];
 	expect(() => replace(scenes, { recordings: [{ mediaId: "new", duration: 9, words: say("a wholly different story about two ships at sea tonight") }] })).toThrow("it reads another script");

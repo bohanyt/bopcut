@@ -2,7 +2,10 @@
 // was. A recording plays as it was read; the pause to the next recording is the old voice's, and so is one that
 // was left open on purpose: the recording is cut there.
 import type { SourceWord } from "@/media/words";
-import type { UploadAudioElement } from "@/timeline";
+import type { SceneTracks, TimelineElement, UploadAudioElement } from "@/timeline";
+import { isLockedElement } from "@/timeline/lock";
+import { TICKS_PER_SECOND } from "@/wasm";
+import type { FrameRate } from "opencut-wasm";
 
 /** A pause of the old voice this long (seconds) was left for something else than breath. */
 export const LONG_PAUSE = 1;
@@ -16,6 +19,15 @@ export interface Recording {
 	/** Its clip on the timeline, which the new clips take the place of: they are like it (name, volume, effects), not like the old voice's. */
 	clip?: UploadAudioElement;
 }
+/** A take nobody cut, sped up, keyframed or locked. */
+export const asRecorded = (clip: TimelineElement, tracks: SceneTracks, fps: FrameRate): clip is UploadAudioElement =>
+	clip.type === "audio" && clip.sourceType === "upload" && clip.trimStart === 0 && clip.trimEnd <= (TICKS_PER_SECOND * fps.denominator) / fps.numerator
+	&& !clip.retime && !Object.keys(clip.animations ?? {}).length && !tracks.audio.some((track) => isLockedElement(track, clip) && (track.elements as TimelineElement[]).includes(clip));
+/** Such a take as a recording to lay out again. */
+export const recordingOf = (clip: UploadAudioElement, wordsOf: (mediaId: string) => readonly SourceWord[] | undefined): Recording => ({
+	mediaId: clip.mediaId, duration: (clip.sourceDuration ?? clip.duration) / TICKS_PER_SECOND, words: wordsOf(clip.mediaId) ?? [], clip,
+});
+
 /** A part of a recording (seconds of it) and where it starts on the timeline (seconds). */
 export interface VoicePiece { recording: number; from: number; to: number; start: number }
 
