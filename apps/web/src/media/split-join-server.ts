@@ -90,7 +90,7 @@ export async function copyableParts({ run, ffprobe, files }: {
 const COPY_SLACK = 0.5;
 
 /**
- * Joins `parts` without encoding the picture: seconds for hours of video, with nothing lost. They have no gaps between
+ * Joins `parts` without encoding the picture: many times faster than encoding it, with nothing lost. They have no gaps between
  * them; `realTime` still puts each where it started, which may be a part of a frame off the end of the one before and
  * would add up over many. The sound is encoded again, so each part's starts with its picture. False when FFmpeg could
  * not, or the result is not as long as the parts: encode them then. A stop, a full disk or a missing FFmpeg is thrown.
