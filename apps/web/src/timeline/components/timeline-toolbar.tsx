@@ -11,8 +11,6 @@ import {
 } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
-import { TIMELINE_ZOOM_BUTTON_FACTOR } from "./interaction";
-import { TIMELINE_ZOOM_MAX } from "@/timeline/scale";
 import { sliderToZoom, zoomToSlider } from "@/timeline/zoom-utils";
 import { type TActionWithOptionalArgs, invokeAction } from "@/actions";
 import { IconTooltip, ShortcutHint } from "@/components/ui/icon-tooltip";
@@ -76,14 +74,6 @@ export function TimelineToolbar({
 	minZoom: number;
 	setZoomLevel: ({ zoom }: { zoom: number }) => void;
 }) {
-	const handleZoom = ({ direction }: { direction: "in" | "out" }) => {
-		const newZoomLevel =
-			direction === "in"
-				? Math.min(TIMELINE_ZOOM_MAX, zoomLevel * TIMELINE_ZOOM_BUTTON_FACTOR)
-				: Math.max(minZoom, zoomLevel / TIMELINE_ZOOM_BUTTON_FACTOR);
-		setZoomLevel({ zoom: newZoomLevel });
-	};
-
 	const { t } = useI18n();
 	const scrollRef = useRef<HTMLDivElement>(null);
 	const contentRef = useRef<HTMLDivElement>(null);
@@ -115,7 +105,6 @@ export function TimelineToolbar({
 								zoomLevel={zoomLevel}
 								minZoom={minZoom}
 								onZoomChange={(zoom) => setZoomLevel({ zoom })}
-								onZoom={handleZoom}
 							/>
 						</>
 					)}
@@ -322,12 +311,10 @@ export function ToolbarRightSection({
 	zoomLevel,
 	minZoom,
 	onZoomChange,
-	onZoom,
 }: {
 	zoomLevel: number;
 	minZoom: number;
 	onZoomChange: (zoom: number) => void;
-	onZoom: (options: { direction: "in" | "out" }) => void;
 }) {
 	const { t } = useI18n();
 	const snappingEnabled = useTimelineStore((s) => s.snappingEnabled);
@@ -359,12 +346,13 @@ export function ToolbarRightSection({
 			<div className="bg-border mx-1 h-6 w-px" />
 
 			<div className="flex items-center gap-1">
-				<IconTooltip label={t("timeline.zoomOut")}>
+				{/* As - and = do: the timeline handles both (timeline-zoom-out, timeline-zoom-in). */}
+				<IconTooltip label={t("timeline.zoomOut")} action="timeline-zoom-out">
 					<Button
 						variant="text"
 						size="icon"
 						aria-label={t("timeline.zoomOut")}
-						onClick={() => onZoom({ direction: "out" })}
+						onClick={() => invokeAction("timeline-zoom-out", undefined, "mouseclick")}
 					>
 						<HugeiconsIcon icon={SearchMinusIcon} />
 					</Button>
@@ -380,12 +368,12 @@ export function ToolbarRightSection({
 					max={1}
 					step={0.005}
 				/>
-				<IconTooltip label={t("timeline.zoomIn")}>
+				<IconTooltip label={t("timeline.zoomIn")} action="timeline-zoom-in">
 					<Button
 						variant="text"
 						size="icon"
 						aria-label={t("timeline.zoomIn")}
-						onClick={() => onZoom({ direction: "in" })}
+						onClick={() => invokeAction("timeline-zoom-in", undefined, "mouseclick")}
 					>
 						<HugeiconsIcon icon={SearchAddIcon} />
 					</Button>

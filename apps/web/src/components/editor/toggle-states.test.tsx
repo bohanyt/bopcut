@@ -52,7 +52,7 @@ function withProject(background: { type: "color"; color: string }, run: () => vo
 }
 
 test("snapping and ripple editing say whether they are on", () => {
-	const markup = en(<ToolbarRightSection zoomLevel={1} minZoom={0.1} onZoomChange={() => {}} onZoom={() => {}} />);
+	const markup = en(<ToolbarRightSection zoomLevel={1} minZoom={0.1} onZoomChange={() => {}} />);
 	expect(pressed(markup, /^(Auto snapping|Ripple editing)$/)).toEqual([["Auto snapping", "true"], ["Ripple editing", "false"]]);
 });
 

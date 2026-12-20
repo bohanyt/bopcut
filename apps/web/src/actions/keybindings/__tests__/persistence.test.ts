@@ -12,7 +12,10 @@ const ADDED_IN_15 = { "shift+]": "select-right-on-selected-tracks", "shift+[": "
 /** Keys later versions add to every saved set of shortcuts that has them free. */
 // Since version 19 a new default reaches every saved set that has the key free, with no migration.
 const ADDED_AFTER_18 = { "ctrl+g": "group-selected", "ctrl+shift+g": "ungroup-selected", "shift+n": "roll-tool", y: "slip-tool", "shift+u": "slide-tool", v: "pointer-tool",
-	1: "scene3d-move", 2: "scene3d-turn", 3: "scene3d-scale", f: "scene3d-frame", "shift+f": "scene3d-free-view" };
+	1: "scene3d-move", 2: "scene3d-turn", 3: "scene3d-scale", f: "scene3d-frame", "shift+f": "scene3d-free-view",
+	down: "next-cut", up: "previous-cut", "shift+m": "next-marker", "ctrl+shift+m": "previous-marker",
+	"alt+right": "nudge-right", "alt+left": "nudge-left", "alt+shift+right": "nudge-right-more", "alt+shift+left": "nudge-left-more",
+	m: "toggle-bookmark", "=": "timeline-zoom-in", "-": "timeline-zoom-out", "shift+z": "timeline-zoom-fit" };
 const ADDED_AFTER_17 = { i: "mark-in", o: "mark-out", "alt+x": "clear-range-marks", "shift+delete": "cut-marked-range", "shift+backspace": "cut-marked-range", ...ADDED_AFTER_18 };
 const ADDED_AFTER_16 = { "shift+q": "split-left-close", ...ADDED_AFTER_17 };
 const ADDED_AFTER_15 = { "ctrl+shift+v": "paste-attributes", ...ADDED_AFTER_16 };

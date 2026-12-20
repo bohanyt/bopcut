@@ -25,6 +25,7 @@ import {
 	ContextMenuItem,
 } from "@/components/ui/context-menu";
 import { useTimelineZoom } from "@/timeline/hooks/use-timeline-zoom";
+import { useActionHandler } from "@/actions/use-action-handler";
 import {
 	useCallback,
 	useEffect,
@@ -66,6 +67,7 @@ import {
 	hasOnlyPictures,
 	canTrackBeHidden,
 	getTimelineZoomMin,
+	steppedTimelineZoom,
 	getTimelinePaddingPx,
 } from "@/timeline";
 import { getTimelinePixelsPerSecond, timelineTimeToPixels } from "@/timeline/pixel-utils";
@@ -293,6 +295,13 @@ export function Timeline() {
 	useEffect(() => {
 		minZoomLevelRef.current = minZoomLevel;
 	}, [minZoomLevel]);
+
+	// The zoom buttons, = and -, and Shift+Z for the whole timeline.
+	const zoomStep = (step: "in" | "out" | "fit") =>
+		setZoomLevel((zoom) => steppedTimelineZoom({ zoomLevel: zoom, minZoom: minZoomLevelRef.current, step }));
+	useActionHandler("timeline-zoom-in", () => zoomStep("in"), undefined);
+	useActionHandler("timeline-zoom-out", () => zoomStep("out"), undefined);
+	useActionHandler("timeline-zoom-fit", () => zoomStep("fit"), undefined);
 
 	// Pushes tracks scroll position to the two overflow:hidden followers
 	// (ruler and track labels). Called from the wheel handler (before paint,

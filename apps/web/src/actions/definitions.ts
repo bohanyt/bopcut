@@ -83,6 +83,22 @@ export const ACTIONS = {
 		description: en["shortcuts.action.goto-end"],
 		category: "navigation",
 	},
+	"next-cut": {
+		description: en["shortcuts.action.next-cut"],
+		category: "navigation",
+	},
+	"previous-cut": {
+		description: en["shortcuts.action.previous-cut"],
+		category: "navigation",
+	},
+	"next-marker": {
+		description: en["shortcuts.action.next-marker"],
+		category: "navigation",
+	},
+	"previous-marker": {
+		description: en["shortcuts.action.previous-marker"],
+		category: "navigation",
+	},
 	split: {
 		description: en["shortcuts.action.split"],
 		category: "editing",
@@ -165,6 +181,22 @@ export const ACTIONS = {
 	},
 	"paste-attributes": {
 		description: en["shortcuts.action.paste-attributes"],
+		category: "editing",
+	},
+	"nudge-right": {
+		description: en["shortcuts.action.nudge-right"],
+		category: "editing",
+	},
+	"nudge-left": {
+		description: en["shortcuts.action.nudge-left"],
+		category: "editing",
+	},
+	"nudge-right-more": {
+		description: en["shortcuts.action.nudge-right-more"],
+		category: "editing",
+	},
+	"nudge-left-more": {
+		description: en["shortcuts.action.nudge-left-more"],
 		category: "editing",
 	},
 	"toggle-snapping": {
@@ -295,6 +327,18 @@ export const ACTIONS = {
 		description: en["shortcuts.action.toggle-bookmark"],
 		category: "timeline",
 	},
+	"timeline-zoom-in": {
+		description: en["shortcuts.action.timeline-zoom-in"],
+		category: "timeline",
+	},
+	"timeline-zoom-out": {
+		description: en["shortcuts.action.timeline-zoom-out"],
+		category: "timeline",
+	},
+	"timeline-zoom-fit": {
+		description: en["shortcuts.action.timeline-zoom-fit"],
+		category: "timeline",
+	},
 	undo: {
 		description: en["shortcuts.action.undo"],
 		category: "history",
@@ -346,6 +390,11 @@ const ACTION_DEFAULT_SHORTCUTS = [
 	["jump-backward", ["shift+left"]],
 	["goto-start", ["home", "enter"]],
 	["goto-end", ["end"]],
+	// Cuts and markers, as Premiere Pro has them: Down and Up go to the next and the previous cut.
+	["next-cut", ["down"]],
+	["previous-cut", ["up"]],
+	["next-marker", ["shift+m"]],
+	["previous-marker", ["ctrl+shift+m"]],
 	["split", ["s"]],
 	["split-selected", ["w"]],
 	["split-left", ["q"]],
@@ -358,11 +407,20 @@ const ACTION_DEFAULT_SHORTCUTS = [
 	["clear-range-marks", ["alt+x"]],
 	["cut-marked-range", ["shift+delete", "shift+backspace"]],
 	["delete-selected", ["backspace", "delete"]],
+	// The selected clips one frame (with Shift five) later or earlier.
+	["nudge-right", ["alt+right"]],
+	["nudge-left", ["alt+left"]],
+	["nudge-right-more", ["alt+shift+right"]],
+	["nudge-left-more", ["alt+shift+left"]],
 	["copy-selected", ["ctrl+c"]],
 	["cut-selected", ["ctrl+x"]],
 	["paste-copied", ["ctrl+v"]],
 	["paste-attributes", ["ctrl+shift+v"]],
 	["toggle-snapping", ["n"]],
+	["toggle-bookmark", ["m"]],
+	["timeline-zoom-in", ["="]],
+	["timeline-zoom-out", ["-"]],
+	["timeline-zoom-fit", ["shift+z"]],
 	// As in other editors that reveal a clip's keyframed properties with U.
 	["toggle-keyframe-lanes", ["u"]],
 	// Tools stay on until Escape, V or their own key again. N and U are taken here: their Shift keys stand in.
