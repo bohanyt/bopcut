@@ -11,6 +11,7 @@ import { connectClipAudio, type ClipAudioChain, type CompressorReading, type Dyn
 import { readEq } from "@/media/audio-eq";
 import { compressorWorkletSource, readCompressor } from "@/media/audio-compressor";
 import { DYNAMICS_FX, dynamicsWorkletSource, readDynamics, type DynamicsFx } from "@/media/audio-dynamics";
+import { readReverb, reverbWorkletSource } from "@/media/audio-reverb";
 import { readSaturation, saturationWorkletSource } from "@/media/audio-saturation";
 import { collectElementsById, type GatheredSound, playedElementId, scenesDifferOnlyLive, soundsTheSame, tracksDifferOnlyLive } from "@/media/live-audio";
 import type { SceneTracks, TimelineElement, TScene } from "@/timeline/types";
@@ -65,12 +66,12 @@ export function placeBuffer({ anchor, speed, now, clipStart, clipDuration, buffe
  */
 async function loadWorkletModule(context: AudioContext): Promise<boolean> {
 	if (!context.audioWorklet || typeof AudioWorkletNode === "undefined") return false;
-	const url = URL.createObjectURL(new Blob([compressorWorkletSource(), saturationWorkletSource(), dynamicsWorkletSource()], { type: "text/javascript" }));
+	const url = URL.createObjectURL(new Blob([compressorWorkletSource(), saturationWorkletSource(), reverbWorkletSource(), dynamicsWorkletSource()], { type: "text/javascript" }));
 	try {
 		await context.audioWorklet.addModule(url);
 		return true;
 	} catch (error) {
-		console.warn("Compressor, saturation, gate, de-esser and limiter preview unavailable", error);
+		console.warn("Compressor, saturation, reverb, gate, de-esser and limiter preview unavailable", error);
 		return false;
 	} finally {
 		URL.revokeObjectURL(url);
@@ -233,6 +234,7 @@ export class AudioManager {
 		entry.chain.setEq(readEq(element.params));
 		entry.chain.setCompressor(readCompressor(element.params));
 		entry.chain.setSaturation(readSaturation(element.params));
+		entry.chain.setReverb(readReverb(element.params));
 		for (const fx of DYNAMICS_FX) entry.chain.setDynamics(fx, readDynamics(fx, element.params));
 	}
 
@@ -655,8 +657,8 @@ export class AudioManager {
 
 	/**
 	 * The input of the clip's sound chain (its equalizer and audio effect), built on its first buffer;
-	 * the effect's tail is silenced at the clip's end (`clipEnd`, in context time) as the export cuts it
-	 * there. Every clip has one, so an equalizer turned on while it plays is heard at once.
+	 * the effect's tail is silenced at the clip's end (`clipEnd`, in context time), or once its reverb has faded, as the
+	 * export cuts it there. Every clip has one, so an equalizer turned on while it plays is heard at once.
 	 */
 	private clipChainInput({ clip, clipEnd }: { clip: AudioClipSource; clipEnd: number }): AudioNode | null {
 		const audioContext = this.audioContext;

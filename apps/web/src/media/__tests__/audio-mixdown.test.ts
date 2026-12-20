@@ -507,6 +507,41 @@ test("a clip's echo carries across mix blocks and ends with the clip", async () 
 	expect(samples[6 * sampleRate + 10]).toBe(0);
 });
 
+test("a clip's reverb rings on past its end and into the next block, and asks for no more of its file", async () => {
+	installBuffer();
+	const asked: number[] = [];
+	stubPackets(async function* (start, end) {
+		asked.push(end);
+		yield packet(0, 8 * sampleRate, 0);
+	});
+	const room = { volume: 0, revOn: true, revDecay: 2, revMix: 50 };
+	const blocks = await Array.fromAsync(mixTimelineAudio({ tracks: timeline({ ...clip("room", 0, 0, 4.5), params: room }), mediaAssets: [asset], duration: t(8), sampleRate }));
+	const samples = blocks.flatMap((block) => Array.from(block.getChannelData(0)));
+	const loudest = (from: number, to: number) => Math.max(...samples.slice(from * sampleRate, to * sampleRate).map(Math.abs));
+	expect(loudest(4.5, 4.6)).toBeGreaterThan(0.02);
+	expect(loudest(5, 5.2)).toBeGreaterThan(0.001);
+	expect(loudest(5.6, 5.8)).toBeLessThan(loudest(5, 5.2));
+	// Its decay, pre-delay and a moment more: 2.16 s after the end.
+	expect(loudest(6.67, 8)).toBe(0);
+	expect(asked.every((end) => end < 5)).toBe(true);
+});
+
+test("a clip with reverb cut in two sounds as loud through the cut as one whole clip", async () => {
+	installBuffer();
+	stubPackets(async function* () {
+		const made = packet(0, 6 * sampleRate, 0);
+		const data = made.buffer.getChannelData(0);
+		let seed = 7;
+		for (let i = 0; i < data.length; i++) data[i] = 0.2 * ((seed = (seed * 1103515245 + 12345) % 2147483648) / 1073741824 - 1);
+		yield made;
+	});
+	const whole = { ...clip("whole", 0, 0, 4), params: { volume: 0, revOn: true, revDecay: 2, revMix: 50 } };
+	const { left, right } = splitElementAt({ element: whole, splitTime: t(2), rightId: "right" })!;
+	const [one, two] = [await mixed(whole), await mixed(left as UploadAudioElement, right as UploadAudioElement)];
+	const level = (data: number[], from: number) => Math.hypot(...data.slice(from, from + 800));
+	for (let from = 1.8 * sampleRate; from < 3 * sampleRate; from += 800) expect(level(two, from) / level(one, from)).toBeWithin(0.85, 1.18);
+});
+
 test("a compound clip cut in pieces mixes as before the cut, with the effects inside running on (#1816)", async () => {
 	installBuffer();
 	// Loud, then too quiet for the gate, then loud again.

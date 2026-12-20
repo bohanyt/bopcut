@@ -39,8 +39,8 @@ export function levelDependent(element: TimelineElement): boolean {
 	if (element.type === "compound") return true;
 	if (element.type !== "audio" && element.type !== "video") return false;
 	const params = element.params as Record<string, unknown>;
-	// The radio voice saturates (louder input, less added); muffled and echo are filters.
-	return readAudioChain(params).some((fx) => fx !== "eq" && (fx !== "fx" || params.audioEffect === "radio") && audioFxActive(fx, params));
+	// The radio voice saturates (louder input, less added); muffled, echo and reverb only add up.
+	return readAudioChain(params).some((fx) => fx !== "eq" && fx !== "rev" && (fx !== "fx" || params.audioEffect === "radio") && audioFxActive(fx, params));
 }
 
 /** The clip's volume keys, when its volume is keyframed. */

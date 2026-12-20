@@ -42,6 +42,7 @@ import { cn } from "@/utils/ui";
 import { CompressorSection } from "./compressor-section";
 import { DynamicsSection, dynamicsNameKey } from "./dynamics-section";
 import { EqualizerSection } from "./equalizer-section";
+import { ReverbSection } from "./reverb-section";
 import { SaturationSection } from "./saturation-section";
 import { PropertyParamField } from "./property-param-field";
 
@@ -65,6 +66,7 @@ export function audioFxNameKey(fx: AudioFx, params: Record<string, unknown>): St
 	if (fx === "eq") return "properties.equalizer";
 	if (fx === "comp") return "properties.compressor";
 	if (fx === "sat") return "properties.saturation";
+	if (fx === "rev") return "properties.reverb";
 	return CHARACTER_NAMES[characterOf(params)];
 }
 
@@ -218,6 +220,7 @@ export function AudioEffectsTab({ element, trackId }: { element: TimelineElement
 									{fx === "eq" && <EqualizerSection element={element} trackId={trackId} controls={controls} open={added === "eq" || undefined} />}
 									{fx === "comp" && <CompressorSection element={element} trackId={trackId} controls={controls} open={added === "comp" || undefined} />}
 									{fx === "sat" && <SaturationSection element={element} trackId={trackId} controls={controls} open={added === "sat" || undefined} />}
+									{fx === "rev" && <ReverbSection element={element} trackId={trackId} controls={controls} open={added === "rev" || undefined} />}
 									{isDynamicsFx(fx) && <DynamicsSection fx={fx} element={element} trackId={trackId} controls={controls} open={added === fx || undefined} />}
 									{fx === "fx" && (
 										<CharacterEffectSection element={element} params={params} name={name} controls={controls} open={added === "fx" || undefined} apply={apply} trackId={trackId} />
@@ -298,6 +301,10 @@ export const ADD_EFFECT_GROUPS: readonly { labelKey: StaticMessageKey; items: re
 	{
 		labelKey: "properties.audioEffectsDynamics",
 		items: [{ fx: "comp", nameKey: "properties.compressor" }, { fx: "limit", nameKey: "properties.limiter" }],
+	},
+	{
+		labelKey: "properties.audioEffectsSpace",
+		items: [{ fx: "rev", nameKey: "properties.reverb" }],
 	},
 	{
 		labelKey: "properties.audioEffectsCharacter",

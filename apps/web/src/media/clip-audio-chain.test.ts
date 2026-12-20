@@ -3,6 +3,7 @@ import { COMPRESSOR_PROCESSOR, DEFAULT_COMPRESSOR } from "./audio-compressor";
 import { connectClipAudio } from "./clip-audio-chain";
 import { readEq } from "./audio-eq";
 import { DYNAMICS_SPECS, defaultDynamics, dynamicsWorkletSettings } from "./audio-dynamics";
+import { DEFAULT_REVERB, REVERB_PROCESSOR } from "./audio-reverb";
 
 class FakeNode {
 	outputs: FakeNode[] = [];
@@ -213,6 +214,35 @@ test("the clip's end silences the whole chain, so an echo stops there wherever i
 	const nodes = path(chain.input as unknown as FakeNode);
 	const output = nodes.at(-2) as unknown as FakeGain;
 	expect(output.silencedAt).toBe(3.5);
+});
+
+test("with a reverb the clip goes silent once that has faded, also when its length changes while it plays", () => {
+	FakeWorkletNode.made = [];
+	const params = { audioChain: "rev,limit", revOn: true, revDecay: 2, revPreDelay: 50, limitOn: true };
+	const chain = connectClipAudio({ context: fullContext, params, destination: new FakeNode() as never, worklets: true });
+	const nodes = path(chain.input as unknown as FakeNode) as unknown as FakeWorkletNode[];
+	const output = nodes.at(-2) as unknown as FakeGain;
+	expect(nodes.slice(0, 2).map((node) => node.name)).toEqual([REVERB_PROCESSOR, DYNAMICS_SPECS.limit.processor]);
+	chain.end(3.5);
+	expect(output.silencedAt).toBeCloseTo(5.7, 9);
+	chain.setReverb({ ...DEFAULT_REVERB, on: true, decay: 1, preDelay: 0 });
+	expect(output.silencedAt).toBeCloseTo(4.65, 9);
+	chain.setReverb({ ...DEFAULT_REVERB, on: false, decay: 1, preDelay: 0 });
+	expect(output.silencedAt).toBe(3.5);
+	// Its end is past already: it fades from now on.
+	chain.end(0);
+	chain.setReverb({ ...DEFAULT_REVERB, on: true, decay: 3 });
+	expect(output.silencedAt).toBeCloseTo(3.16, 9);
+	expect(output.gain.value).toBe(1);
+	chain.setReverb({ ...DEFAULT_REVERB, on: false });
+	expect(output.gain.value).toBe(0);
+	chain.dispose();
+	expect(nodes[0].port.sent.at(-1)).toEqual({ stop: true });
+
+	// Where preview cannot run it, the clip ends at its end.
+	const without = connectClipAudio({ context: fullContext, params, destination: new FakeNode() as never });
+	without.end(3.5);
+	expect((path(without.input as unknown as FakeNode).at(-2) as unknown as FakeGain).silencedAt).toBe(3.5);
 });
 
 test("a gate, de-esser and limiter join in the chain's order the first time each is on, and meter while read", () => {
