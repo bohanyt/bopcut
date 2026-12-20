@@ -25,6 +25,8 @@ const MOST_REACH = 0.25;
 /** The least likeness that still counts as the point, and the least once it was lost: other things look a little like it too. */
 const ALIKE = 0.7;
 const ALIKE_AGAIN = 0.8;
+/** How far from the point a click on it lands at most, as a share of the frame's longer side. */
+const CLICK_OFF = 0.04;
 /** How much more alike it has to be as far away as it is looked for. */
 const JUMP = 0.15;
 /** So alike that no other place has to be looked at. */
@@ -304,6 +306,13 @@ export class FineTracker {
 			}
 		}
 		return { ...place, score, lost: false };
+	}
+
+	/** Goes on at a place it was pointed at in a frame: at the point itself, where that is near. Null when nothing like it is there. */
+	nextNear(frame: GrayFrame, place: { x: number; y: number }): FinePoint | null {
+		[this.at, this.speed, this.lostFor] = [{ ...this.at, ...place }, { x: 0, y: 0 }, 4];
+		const found = this.next(frame);
+		return found.lost || Math.hypot(found.x - place.x, found.y - place.y) > CLICK_OFF * Math.max(frame.width, frame.height) ? null : found;
 	}
 
 	private find(frame: GrayFrame, small: GrayFrame): (Place & { score: number }) | null {

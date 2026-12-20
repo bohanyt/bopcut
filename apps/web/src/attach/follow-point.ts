@@ -6,7 +6,7 @@ import { getBrowserTranslator } from "@/i18n/browser";
 import type { MediaFile } from "@/media/media-file";
 import { useFacePick } from "@/reframe/components/face-pick";
 import { openGray } from "@/reframe/read-frames";
-import { type GraySource, trackThrough } from "@/reframe/track-through";
+import { type GraySource, pointedAt, trackThrough } from "@/reframe/track-through";
 import { formatTime } from "@/retrieval/time";
 import type { ElementRef, SceneTracks } from "@/timeline";
 import { type MediaTime, mediaTime, TICKS_PER_SECOND } from "@/wasm";
@@ -14,7 +14,7 @@ import { ready } from "./actions";
 import { elementsById } from "./follow";
 import { useClipPick } from "./pick";
 import { usePointPick } from "./point-pick";
-import { keptUntil, pointTimes, type PointFollowed, type PointPick, timedAs, withoutPoint, withPoint } from "./point-plan";
+import { keptUntil, pointNow, pointTimes, type PointFollowed, type PointPick, timedAs, waitingAt, withoutPoint, withPoint } from "./point-plan";
 import { clipLabel } from "./targets";
 
 /** Why a clip was not put on a point; nothing changed then. `stopped`: by the person. */
@@ -40,6 +40,10 @@ export async function followPoint(editor: EditorCore, { signal, onProgress, open
 	const asset = video?.type === "video" ? editor.media.getAssets().find(({ id }) => id === video.mediaId) : undefined;
 	if (!asset?.file || !asset.width || !asset.height) return refused("no-media");
 	const pick: PointPick = { ...asked, ...(asked.again && follower && { keep: keptUntil(follower, asked.at, fps) }) };
+	const media = { width: asset.width, height: asset.height }, canvas = editor.project.getCanvasSize();
+	// Picked again after a loss it is the point that was lost, which a click does not hit exactly.
+	const lostAt = asked.again && follower ? waitingAt(follower, asked.at)?.from : undefined;
+	const known = lostAt !== undefined && lostAt === pick.keep && lostAt >= video!.startTime ? pointNow({ follower: follower!, video: video!, at: lostAt, media, canvas }) : undefined;
 	const times = pointTimes({ tracks, pick, fps });
 	if (!times) return refused("gone");
 
@@ -47,6 +51,7 @@ export async function followPoint(editor: EditorCore, { signal, onProgress, open
 	let source: GraySource | undefined;
 	try {
 		source = await open(asset.file);
+		if (known) pick.point = await pointedAt({ source, known: { at: times.sourceOf(lostAt!), point: known }, at: times.sourceOf(times.at), point: pick.point, signal });
 		found = await trackThrough({ source, before: times.before.map(times.sourceOf), at: times.sourceOf(times.at), after: times.after.map(times.sourceOf), point: pick.point, signal, onProgress });
 	} catch (error) {
 		if (signal?.aborted) return refused("stopped");
@@ -66,7 +71,7 @@ export async function followPoint(editor: EditorCore, { signal, onProgress, open
 		{ ...pick.point, time: times.at, lost: false },
 		...found.after.map((at, i) => ({ ...at, time: times.after[i] })),
 	];
-	const done = withPoint({ tracks: scene.tracks, pick, seen, media: { width: asset.width, height: asset.height }, canvas: editor.project.getCanvasSize() });
+	const done = withPoint({ tracks: scene.tracks, pick, seen, media, canvas });
 	if (typeof done === "string") return refused(done);
 	const { tracks: after, ...result } = done;
 	if (result.lostShare > MOSTLY) return refused("lost");

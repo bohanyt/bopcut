@@ -126,15 +126,19 @@ export function withPoint({ tracks, pick, seen, media, canvas }: {
  * it was lost, while it waits there; else from that frame on. The last moment whose keyframes stay; undefined: none do.
  */
 export function keptUntil(follower: TimelineElement, at: number, fps: { numerator: number; denominator: number }): number | undefined {
-	const local = at - follower.startTime;
-	const waiting = lostStretches(follower).find(({ from, to }) => local >= from && local < to);
-	const keep = waiting ? waiting.from : Math.round(local - (TICKS_PER_SECOND * fps.denominator) / fps.numerator);
+	const waiting = waitingAt(follower, at);
+	const keep = waiting ? waiting.from : Math.round(at - (TICKS_PER_SECOND * fps.denominator) / fps.numerator);
 	const keys = positionKeys(follower);
 	// Nothing was found before it: it starts anew.
-	return keys.some((time) => time <= keep) && !(waiting && keys[0] === waiting.from) ? keep + follower.startTime : undefined;
+	return keys.some((time) => time <= keep) && !(waiting && keys[0] === waiting.from) ? keep : undefined;
+}
+/** The stretch in which it waits at a moment, both in ticks of the timeline. */
+export function waitingAt(follower: TimelineElement, at: number): LostStretch | undefined {
+	return lostStretches(follower).map(({ from, to }) => ({ from: from + follower.startTime, to: to + follower.startTime })).find(({ from, to }) => at >= from && at < to);
 }
 const PATHS = ["transform.positionX", "transform.positionY"] as const;
-const positionKeys = ({ animations }: TimelineElement): number[] => getChannel({ animations, propertyPath: PATHS[0] })?.keys.map(({ time }) => time as number) ?? [];
+/** The moments of the timeline it has keyframes of its position at. */
+const positionKeys = ({ animations, startTime }: TimelineElement): number[] => getChannel({ animations, propertyPath: PATHS[0] })?.keys.map(({ time }) => time + startTime) ?? [];
 
 /** The clip follows the point no more, nor its video: it stays where it is seen at `time` (ticks of the timeline). */
 export function withoutPoint({ tracks, id, time }: { tracks: SceneTracks; id: string; time: number }): SceneTracks {

@@ -84,9 +84,11 @@ describe("a clip put on a point of a video", () => {
 		const lost = await followPoint(editor, { ...PICK, at: t(1), point: middle(1), open: film({ gone: [2, 9] }) });
 		expect(lost).toMatchObject({ ok: true, lost: [{ from: t(2) - t(1) / 30 }] });
 		expect(lostStretches(title(editor))).toHaveLength(1);
-		expect(await followPoint(editor, { ...PICK, at: t(2.5), point: middle(2.5), again: true, open: film() })).toMatchObject({ ok: true, lost: [] });
+		// The click lands a little beside it: the clip does not jump by that.
+		expect(await followPoint(editor, { ...PICK, at: t(2.5), point: { x: middle(2.5).x + 0.012, y: 0.48 }, again: true, open: film() })).toMatchObject({ ok: true, lost: [] });
 		expect(lostStretches(title(editor))).toEqual([]);
-		expect(Math.abs(poseAt(title(editor), tracksOf(editor), t(2.9), false).x - (100 + 1.9 * 240))).toBeLessThan(3);
+		const late = poseAt(title(editor), tracksOf(editor), t(2.9), false);
+		expect([Math.abs(late.x - (100 + 1.9 * 240)), Math.abs(late.y)].every((off) => off < 3)).toBe(true);
 
 		const count = () => (title(editor).animations?.["transform.positionX"] as { keys: unknown[] }).keys.length;
 		const keys = count();

@@ -16,6 +16,25 @@ const AT_ONCE = 48;
 export type PicturePoint = { x: number; y: number };
 export type TrackedPoint = PicturePoint & Pick<FinePoint, "lost" | "score">;
 
+// The middle of the first pixel is half a pixel in.
+const inPixels = ({ x, y }: PicturePoint, { width, height }: GrayFrame) => ({ x: x * width - 0.5, y: y * height - 0.5 });
+const inShares = ({ x, y }: PicturePoint, { width, height }: GrayFrame) => ({ x: (x + 0.5) / width, y: (y + 0.5) / height });
+
+/**
+ * The point that was `known` at one moment, at another one where it was pointed at: a click lands beside it. The place
+ * pointed at when nothing near that looks like it.
+ */
+export async function pointedAt({ source, known, at, point, signal }: {
+	source: GraySource; known: { at: number; point: PicturePoint }; at: number; point: PicturePoint; signal?: AbortSignal;
+}): Promise<PicturePoint> {
+	const frames = new Map<number, GrayFrame>();
+	for await (const frame of source.frames([known.at, at].sort((one, other) => one - other), signal)) frames.set(frame.time, frame);
+	const [then, now] = [frames.get(known.at), frames.get(at)];
+	if (!then || !now) return point;
+	const found = new FineTracker(then, inPixels(known.point, then)).nextNear(now, inPixels(point, now));
+	return found ? inShares(found, now) : point;
+}
+
 /**
  * Where the point that is at `point` of the picture at the time `at` is at each time of `before` and `after`
  * (seconds of the source, all in order). "no-detail": there is nothing there to know it by.
@@ -31,22 +50,20 @@ export async function trackThrough({ source, before, at, after, point, signal, o
 	let first: GrayFrame | undefined;
 	let forward: FineTracker | undefined;
 	const ahead: TrackedPoint[] = [];
-	// The middle of the first pixel is half a pixel in.
-	const inPixels = ({ width, height }: GrayFrame) => ({ x: point.x * width - 0.5, y: point.y * height - 0.5 });
-	const inShares = ({ x, y, lost, score }: FinePoint, { width, height }: GrayFrame): TrackedPoint => ({ x: (x + 0.5) / width, y: (y + 0.5) / height, lost, score });
+	const tracked = (found: FinePoint, frame: GrayFrame): TrackedPoint => ({ ...inShares(found, frame), lost: found.lost, score: found.score });
 	for await (const frame of source.frames([at, ...after], signal)) {
 		signal?.throwIfAborted();
-		if (forward) ahead.push(inShares(forward.next(frame), frame));
+		if (forward) ahead.push(tracked(forward.next(frame), frame));
 		else {
 			first = frame;
-			forward = new FineTracker(frame, inPixels(frame));
+			forward = new FineTracker(frame, inPixels(point, frame));
 			if (!forward.canFollow) return "no-detail";
 		}
 		step();
 	}
 	if (!first) return "no-media";
 
-	const backward = new FineTracker(first, inPixels(first));
+	const backward = new FineTracker(first, inPixels(point, first));
 	const behind: TrackedPoint[] = [];
 	for (let to = before.length; to > 0; to -= AT_ONCE) {
 		const frames: GrayFrame[] = [];
@@ -55,7 +72,7 @@ export async function trackThrough({ source, before, at, after, point, signal, o
 			frames.push(frame);
 		}
 		for (const frame of frames.reverse()) {
-			behind.push(inShares(backward.next(frame), frame));
+			behind.push(tracked(backward.next(frame), frame));
 			step();
 		}
 	}
