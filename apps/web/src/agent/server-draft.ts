@@ -49,9 +49,9 @@ import { mixCanvas } from "@/timeline/mixes";
 import { getUserScenes } from "@/timeline/compound";
 
 /** The ops the server applies by itself; any other op in a draft sends it to the hidden editor. */
-const SERVER_OPS = new Set(["set", "delete", "cut", "add", "replace", "group", "ungroup", "transition", "animate", "note", "resolve-note", "reply-note", "delete-note", "mix", "split-layout", "compound", "face-follow", "follow-point", "split-shots", "line-up", "multicam", "angles", "template", "rules", "roll", "slip", "slide"]);
+const SERVER_OPS = new Set(["set", "delete", "cut", "add", "replace", "group", "ungroup", "transition", "animate", "note", "resolve-note", "reply-note", "delete-note", "mix", "split-layout", "compound", "face-follow", "follow-point", "split-shots", "line-up", "multicam", "replace-voice", "angles", "template", "rules", "roll", "slip", "slide"]);
 
-/** The elements an add, replace or compound builds (compound contents included), and the recordings of a multicam clip made from Media. */
+/** The elements an add, replace or compound builds (compound contents included), the recordings of a multicam clip made from Media, and those of a new voice. */
 function elementsOf(op: DraftOp): AgentElement[] {
 	if (op.op === "add") return op.element ? [...walkAgentElements([op.element])] : [];
 	if (op.op === "replace") return op.element && typeof op.element === "object" ? [...walkAgentElements([op.element as AgentElement])] : [];
@@ -59,7 +59,7 @@ function elementsOf(op: DraftOp): AgentElement[] {
 		const { main, overlay, audio, elements } = op;
 		return [...walkAgentElements(compoundContentElements({ main, overlay, audio, elements }))];
 	}
-	if (op.op === "multicam") return recordingElements(op);
+	if (op.op === "multicam" || op.op === "replace-voice") return recordingElements(op);
 	return [];
 }
 

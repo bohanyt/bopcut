@@ -70,6 +70,7 @@ import { mixOp } from "./draft-ops/mix";
 import { coverOp } from "./draft-ops/cover";
 import { cutOp, freezeOp } from "./draft-ops/cut";
 import { deleteOp, groupOp, ungroupOp } from "./draft-ops/structure";
+import { replaceVoiceOp, type ReplaceVoiceOp } from "./draft-ops/replace-voice";
 import { audioTrackOp, evidenceOp, motionOp, replaceMediaOp, wordsOp } from "./draft-ops/media";
 import { fillTemplateFields, refuseFieldsAsParams, renewTemplate, templateOp } from "./draft-ops/template";
 import { stretchedContent, stretchTemplate, wholeTemplatePatch } from "@/templates/stretch";
@@ -113,6 +114,8 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[]; force?: bo
 	| { op: "replace"; match: AgentMatch; element: Partial<AgentElement>; track?: AgentTrackRef }
 	/** Clips show a new file and keep their place, length, trim, keyframes and effects (see agent/replace-media-op). */
 	| ReplaceMediaOp
+	/** The voice read again: the clips, keyframes, captions and notes timed to the old words go to the same words of the new ones (see draft-ops/replace-voice). */
+	| ReplaceVoiceOp
 	/** A ready-made motion of a character's parts, as keyframes on the clip (see agent/motions). */
 	| (Omit<MotionOp, "match"> & { match: AgentMatch })
 	/** `review: true` stages it for the person's review: what it covers is theirs until they Keep or Reject it. */
@@ -1030,6 +1033,8 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 			}
 			case "motion":
 				return motionOp(ctx, op, result);
+			case "replace-voice":
+				return replaceVoiceOp(ctx, op, result);
 			case "replace-media":
 				return replaceMediaOp(ctx, op, result);
 			case "delete":

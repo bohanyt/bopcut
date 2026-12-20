@@ -243,7 +243,7 @@ function elementsOf(op: DraftOp): AgentElement[] {
 	if (op?.op === "add") return op.element ? [...walkAgentElements([op.element])] : [];
 	if (op?.op === "replace") return op.element && typeof op.element === "object" ? [...walkAgentElements([op.element as AgentElement])] : [];
 	if (op?.op === "compound") return [...walkAgentElements([...(op.main ?? []), ...(op.overlay ?? []).flatMap((t) => t.elements ?? []), ...(op.audio ?? []), ...(op.elements ?? [])])];
-	if (op?.op === "multicam") return recordingElements(op);
+	if (op?.op === "multicam" || op?.op === "replace-voice") return recordingElements(op);
 	// The screenshot loads like an add's asset; its highlighters are graphics and need nothing loaded.
 	if (op?.op === "evidence") return [evidenceImage(op)];
 	// The new file of a replace-media loads like an add's asset (or is a file of the project).
