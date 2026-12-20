@@ -10,6 +10,7 @@ import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
 import { COUNT_IN_CHOICES, type CountIn, type VoiceOver } from "./voice-over";
 import { useScriptPanel } from "./script-store";
+import { cn } from "@/utils/ui";
 
 export function VoiceOverControl() {
 	const { t } = useI18n();
@@ -29,13 +30,15 @@ export function VoiceOverControl() {
 	const triggerRef = useRef<HTMLButtonElement>(null);
 	const panelRef = useRef<HTMLDivElement>(null);
 	const lastPhase = useRef(phase);
-	// Takes and recovery ask for a choice: focus goes to the panel, which sits at the end of the page,
-	// and back to the mic button once it closes, instead of to the top of the page.
+	// Takes and recovery ask for a choice: focus goes to the panel, which sits at the end of the page
+	// (or to the Script panel's button), and back to the mic button once it closes, instead of to the top of the page.
 	useEffect(() => {
 		const previous = lastPhase.current;
 		lastPhase.current = phase;
 		if (phase === "review" || phase === "recovery") {
-			panelRef.current?.querySelector<HTMLElement>("[data-voice-over-primary]")?.focus();
+			// With the script open, its own button keeps the take and shows the next line.
+			const next = phase === "review" ? document.querySelector<HTMLElement>("[data-script-keep-next]") : null;
+			(next ?? panelRef.current?.querySelector<HTMLElement>("[data-voice-over-primary]"))?.focus();
 		} else if (phase === "idle" && (previous === "review" || previous === "recovery")) {
 			const active = document.activeElement;
 			if (!active || active === document.body) triggerRef.current?.focus();
@@ -227,47 +230,43 @@ export function ScriptToggle() {
 }
 
 /**
- * Recording from the Script panel: one press records the line on screen (the microphone opens by
- * itself), a second press stops; after a take, Keep and next keeps it, moves the playhead to its end
- * and calls `onNext` to show the next line. Retake records the line again.
+ * Recording from the Script panel, with one button that stays in its place: it records the line on screen
+ * (the microphone opens by itself), stops, and then keeps the take, moves the playhead to its end and calls
+ * `onNext` to show the next line. So line after line is recorded by pressing the same spot, or Enter.
+ * Retake, beside it, records the line again.
  */
 export function ScriptRecordControls({ onNext }: { onNext: () => void }) {
 	const { t } = useI18n();
 	const { voiceOver } = useEditor();
 	const state = useSyncExternalStore(voiceOver.subscribe, voiceOver.getSnapshot, voiceOver.getServerSnapshot);
 	const { phase } = state;
-	if (phase === "review") {
-		return (
-			<>
-				<Button size="sm" variant="text" onClick={() => voiceOver.retake()}>{t("recording.retake")}</Button>
-				<Button
-					size="sm"
-					data-script-keep-next
-					onClick={() => {
-						if (voiceOver.keepAndNext()) onNext();
-					}}
-				>
-					{t("recording.keepAndNext")}
-				</Button>
-			</>
-		);
-	}
-	if (phase === "saving") return <span role="status" className="text-muted-foreground px-1 text-xs">{t("recording.saving")}</span>;
 	const capturing = voiceOver.isCapturing();
+	const review = phase === "review";
+	const saving = phase === "saving";
 	return (
-		<Button
-			size="sm"
-			variant={capturing ? "destructive" : "text"}
-			className="gap-1.5"
-			data-script-record
-			aria-pressed={capturing}
-			disabled={phase === "recovery"}
-			onClick={() => voiceOver.recordNow()}
-		>
-			{capturing ? <Square className="size-3 fill-current" /> : <Circle className="size-3 fill-red-500 text-red-500" />}
-			{phase === "count-in" ? t("recording.countIn", { count: state.count })
-				: phase === "recording" ? t("recording.stop")
-				: t("recording.record")}
-		</Button>
+		<>
+			<Button
+				size="sm"
+				variant={capturing ? "destructive" : review ? "default" : "text"}
+				className={cn("gap-1.5", saving && "text-muted-foreground")}
+				{...(review ? { "data-script-keep-next": "" } : { "data-script-record": "", "aria-pressed": capturing })}
+				// Not `disabled` while saving: the button would lose the focus.
+				aria-disabled={saving || undefined}
+				disabled={phase === "recovery"}
+				onClick={() => {
+					if (saving) return;
+					if (!review) voiceOver.recordNow();
+					else if (voiceOver.keepAndNext()) onNext();
+				}}
+			>
+				{review || saving ? null : capturing ? <Square className="size-3 fill-current" /> : <Circle className="size-3 fill-red-500 text-red-500" />}
+				{review ? t("recording.keepAndNext")
+					: saving ? t("recording.saving")
+					: phase === "count-in" ? t("recording.countIn", { count: state.count })
+					: phase === "recording" ? t("recording.stop")
+					: t("recording.record")}
+			</Button>
+			{review && <Button size="sm" variant="text" onClick={() => voiceOver.retake()}>{t("recording.retake")}</Button>}
+		</>
 	);
 }
