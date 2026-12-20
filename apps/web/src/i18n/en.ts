@@ -110,6 +110,8 @@ export const en = {
 	"export.anotherHint": "Starts an empty timeline in this project. The recording and its words are already there, and this clip stays.",
 	"export.picture.title": "Save as a picture",
 	"export.picture.detail": "Saved as the preview shows it now: a PNG of {width} × {height}.",
+	"export.picture.detailTransparent": "Saved without the background: a PNG of {width} × {height}, see-through where no clip is.",
+	"export.picture.transparent": "Transparent background",
 	"export.picture.save": "Save PNG",
 	"export.picture.copy": "Copy picture",
 	"export.picture.asVideo": "Export as a video instead",

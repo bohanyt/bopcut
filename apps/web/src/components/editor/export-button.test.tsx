@@ -576,8 +576,12 @@ describe("the check before export and the Done view (#1732)", () => {
 				expect(view()).toBeNull();
 				expect(dom.document.activeElement).toBe(buttonNamed("Export") as never);
 				await act(async () => { buttonNamed("Save as a picture")!.click(); });
+				const transparent = dom.document.getElementById("picture-transparent") as unknown as HTMLElement;
+				await act(async () => { transparent.click(); });
+				expect(view()?.textContent).toContain("Saved without the background");
+				await act(async () => { transparent.click(); });
 				await act(async () => { buttonNamed("Save PNG")!.click(); });
-				expect(asked).toEqual([{ time: 0 }]);
+				expect(asked).toEqual([{ time: 0, transparent: false }]);
 				expect(saved).toEqual(["p - Cover 1080p.png"]);
 				expect(success).toHaveBeenCalledWith("Picture downloaded: p - Cover 1080p.png");
 				expect(panelOpen()).toBe(false);

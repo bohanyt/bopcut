@@ -113,6 +113,8 @@ export const id = {
 	"export.anotherHint": "Mulai timeline kosong di proyek ini. Rekaman dan kata-katanya sudah ada, dan klip yang ini tetap tersimpan.",
 	"export.picture.title": "Simpan sebagai gambar",
 	"export.picture.detail": "Disimpan persis seperti di preview sekarang: PNG {width} × {height}.",
+	"export.picture.detailTransparent": "Disimpan tanpa latar: PNG {width} × {height}, tembus pandang di bagian yang tidak ada klipnya.",
+	"export.picture.transparent": "Latar transparan",
 	"export.picture.save": "Simpan PNG",
 	"export.picture.copy": "Salin gambar",
 	"export.picture.asVideo": "Ekspor sebagai video saja",
