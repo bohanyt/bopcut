@@ -58,7 +58,7 @@ function lettersApart(a: string, b: string): number {
 }
 
 /** The name meant, most likely: one that ends in it (positionX) or is spelled nearly so. */
-function nearest(key: string, names: readonly string[]): string | undefined {
+export function nearest(key: string, names: readonly string[]): string | undefined {
 	const asked = key.toLowerCase();
 	const ending = names.find((name) => name.toLowerCase().split(".").at(-1) === asked);
 	if (ending) return ending;

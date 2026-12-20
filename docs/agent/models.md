@@ -40,7 +40,7 @@ These do not take keyframes. In the editor they are in the 3D tab's Animation se
   - `scale`: default 1;
   - `visible`: `true` or `false`, default `true`. A hidden part is not drawn and casts no shadow, and neither does anything below it. Its keyframes hold until the next one. Use it for parts of which one shows at a time, such as mouth shapes, eyelids, or an open and a closed hand. A bone of a rigged model has no shape of its own: hide the mesh.
 - **Order:** they apply on top of the file's own animation and pose. A clip that stops setting a part puts it back as stored.
-- **Node names** are the file's, as three.js reads them: spaces become `_`; `.`, `:`, `/`, `[` and `]` are dropped; a repeated name gets `_1`, `_2`.
+- **Node names** are the file's, as three.js reads them: spaces become `_`; `.`, `:`, `/`, `[` and `]` are dropped; a repeated name gets `_1`, `_2`. A name a GLB or glTF does not have moves nothing: the op's `warnings` say so, with the part most likely meant and the parts there are.
 - **In the editor:** the 3D tab has a Parts section. Pick a part (parts that move are marked •, hidden ones say so), then use Show, Move, Rotation and Scale.
 - **Posing in the preview:** the Parts section's **Pose in the preview** turns on pose mode for that clip.
   - Clicking the model picks the part under the pointer. On a rigged mesh it picks the bone that moves that spot most.
