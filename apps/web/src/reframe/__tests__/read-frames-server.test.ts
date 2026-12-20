@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { ffmpegGrayFrames } from "../read-frames-server";
+import { ffmpegGrayFrames, fileGray } from "../read-frames-server";
 import type { GrayFrame } from "../point-track";
 import { makePatchVideo } from "./patch-video";
 
@@ -118,9 +118,47 @@ process.exit(done.status ?? 1);`);
 		}
 	});
 
+	test("for a point, every frame of the project shows the picture's last frame at that moment, in order", async () => {
+		const read = async (source: ReturnType<typeof fileGray>, times: number[]) => {
+			const frames: GrayFrame[] = [];
+			for await (const frame of source.frames(times, AbortSignal.timeout(30_000))) frames.push(frame);
+			return frames;
+		};
+		const media = { width: 320, height: 180 };
+		// A slow video read at 30 frames a second: each of its frames shows three times, and none before its time.
+		const slow = path.join(dir, "slow.mp4");
+		makePatchVideo(ffmpeg!, slow, 3, "20+80*t", [], 10);
+		const times = Array.from({ length: 30 }, (_, i) => 1 + i / 30);
+		const frames = await read(fileGray({ file: slow, media, longest: 160 }), times);
+		expect(frames.map(({ time, width, height }) => [time, width, height])).toEqual(times.map((time) => [time, 160, 90]));
+		for (const [i, frame] of frames.entries()) {
+			const shown = 1 + Math.floor(i / 3) / 10;
+			expect(Math.abs((darkCentre(frame)!.x * 2 - 12.5 - 20) / 80 - shown)).toBeLessThan(0.03);
+		}
+		// Past the end its last frame, before its start a flat one; stopped halfway, nothing keeps running.
+		const source = fileGray({ file: slow, media });
+		expect((await read(source, [2.9, 3.5])).map((frame) => Math.round(darkCentre(frame)!.x))).toEqual([264, 264]);
+		for await (const frame of source.frames(times)) { expect(frame.width).toBe(320); break; }
+		expect(await read(source, [])).toEqual([]);
+
+		// With its own timestamps, also where a seek lands late (MPEG-TS).
+		const late = path.join(dir, "late.ts");
+		makePatchVideo(ffmpeg!, late, 4, "20+60*t", ["-c:v", "libx264", "-g", "60", "-f", "mpegts"]);
+		const probe = spawnSync(ffmpeg!.replace(/ffmpeg(\.exe)?$/i, (_, ext) => `ffprobe${ext ?? ""}`), ["-v", "error", "-show_entries", "format=start_time", "-of", "csv=p=0", late], { windowsHide: true, encoding: "utf8" });
+		const fileStart = Number(probe.stdout.trim());
+		for (const frame of await read(fileGray({ file: late, media }), Array.from({ length: 10 }, (_, i) => fileStart + 2.5 + i / 30))) {
+			expect(Math.abs((darkCentre(frame)!.x - 12.5 - 20) / 60 - (frame.time - fileStart))).toBeLessThan(0.06);
+		}
+		expect((await read(fileGray({ file: late, media }), [fileStart / 2]))[0].data.every((value) => value === 0)).toBe(true);
+		await expect(read(fileGray({ file: path.join(dir, "gone.mp4"), media }), [0])).rejects.toThrow("ffmpeg failed");
+		// More often than the machine has places: each one that cannot start gives its own back.
+		for (let i = 0; i < 20; i++) await expect(read(fileGray({ file: slow, media, ffmpeg: [""] }), [0])).rejects.toThrow();
+		await expect(read(fileGray({ file: slow, media, ffmpeg: [path.join(dir, "no-ffmpeg")] }), [0])).rejects.toThrow("ffmpeg was not found");
+	});
+
 	test("a missing file or ffmpeg says why", async () => {
 		const request = { media: { width: 320, height: 180 }, crop: { x: 0, y: 0, width: 1, height: 1 }, times: [0], signal: AbortSignal.timeout(30_000) };
-		expect(ffmpegGrayFrames({ ...request, file: path.join(dir, "gone.mp4") })).rejects.toThrow("ffmpeg failed");
-		expect(ffmpegGrayFrames({ ...request, file: video, ffmpeg: [path.join(dir, "no-ffmpeg")] })).rejects.toThrow("ffmpeg was not found");
+		await expect(ffmpegGrayFrames({ ...request, file: path.join(dir, "gone.mp4") })).rejects.toThrow("ffmpeg failed");
+		await expect(ffmpegGrayFrames({ ...request, file: video, ffmpeg: [path.join(dir, "no-ffmpeg")] })).rejects.toThrow("ffmpeg was not found");
 	});
 });

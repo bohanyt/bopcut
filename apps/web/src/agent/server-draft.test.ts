@@ -10,6 +10,7 @@ import { scenesFromStored, scenesToStored } from "@/sync/stored-scenes";
 import type { CompoundElement, TScene, TimelineElement, VideoElement } from "@/timeline";
 import { fixture, t } from "@/timeline/__tests__/compound-fixtures";
 import { getVisibleElementsWithBounds } from "@/preview/element-bounds";
+import { poseAt } from "@/attach/follow";
 import { makePatchVideo } from "@/reframe/__tests__/patch-video";
 import { BUILT_IN_TEMPLATES } from "@/templates/built-in";
 import { buildTemplate } from "@/templates/build";
@@ -85,6 +86,7 @@ describe("drafts the server applies when no tab has the project open", () => {
 		expect(serverDraftable([{ op: "freeze", match: { id: "bg" }, at: 1, duration: 1 }])).toBe(false);
 		expect(serverDraftable([{ op: "words", mediaId: "media-voice", words: [] }])).toBe(false);
 		expect(serverDraftable([{ op: "face-follow", match: { id: "bg" }, point: { x: 0.5, y: 0.5 } }])).toBe(true);
+		expect(serverDraftable([{ op: "follow-point", match: { id: "title" }, video: { id: "bg" }, point: { x: 0.5, y: 0.5 } }])).toBe(true);
 		expect(serverDraftable([{ op: "split-shots", match: { id: "bg" } }])).toBe(true);
 		expect(serverDraftable(["roll", "slip", "slide"].map((op) => ({ op, match: { id: "bg" }, by: 0.5 })))).toBe(true);
 		expect(serverDraftable([{ op: "split-layout", match: { id: "bg" }, facecam: { x: 0.7, y: 0.6, width: 0.25, height: 0.35 } }])).toBe(true);
@@ -405,6 +407,28 @@ describe.skipIf(!ffmpeg)("face follows on the server, frames read with ffmpeg (#
 		// A flat spot fails that op alone, and says why.
 		const flat = await submit([{ op: "face-follow", match: { id: copy.id }, point: { x: 0.05, y: 0.1 } }], { sceneId: shortId });
 		expect(flat).toMatchObject({ ok: false, applied: false, results: [{ ok: false, error: "face-follow: too little detail at point to follow; point at the nose or an eye" }] });
+	});
+
+	test("a label made in the draft stays above a thing in the stored video, without the editor (#1709)", async () => {
+		process.env.BOPENCUT_FFMPEG = ffmpeg!;
+		makePatchVideo(ffmpeg!, path.join(dir(), "media", "media-bg.mp4"), 10, "100+60*sin(t)");
+		await writeFile(path.join(dir(), "media", "_metadata", "media-bg.json"), JSON.stringify({
+			name: "Street", type: "video", duration: 10, width: 320, height: 180, diskFile: "media-bg.mp4", fileType: "video/mp4",
+		}));
+		const thing = (time: number) => ({ x: (100 + 60 * Math.sin(time) + 20) / 320, y: 0.5 });
+		const made = await submit([
+			{ op: "add", track: { name: "Labels", type: "text" }, element: { agent_id: "label", name: "Label", text: "This one", start: 1, duration: 3 } },
+			{ op: "follow-point", match: { agentId: "label" }, video: { id: "bg" }, point: thing(2), at: 2, offset: { x: 0, y: -200 } },
+		]);
+		expect(made).toMatchObject({ ok: true, appliedOn: "server", results: [{ ok: true }, { ok: true, follow: { range: [1, 4], lost: [], lostShare: 0 } }] });
+		const { tracks } = (await stored())[0];
+		const label = tracks.overlay.flatMap((track) => track.elements as TimelineElement[]).find(({ agentId }) => agentId === "label")!;
+		for (const seconds of [1, 2, 3.5]) {
+			const { x, y } = poseAt(label, tracks, t(seconds), false);
+			// The video moves it in steps of 2 pixels, 12 on the canvas.
+			expect(Math.abs(x - (thing(seconds).x - 0.5) * 1920)).toBeLessThan(16);
+			expect(Math.abs(y + 200)).toBeLessThan(4);
+		}
 	});
 });
 
