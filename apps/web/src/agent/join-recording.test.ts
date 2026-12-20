@@ -66,7 +66,8 @@ describe("joining with stand-in tools", () => {
 				if (answer === undefined) throw Object.assign(new Error("ffprobe failed"), { exitCode: 1, stderr: "Invalid data found when processing input" });
 				return { stdout: answer, stderr: "" };
 			}
-			await fs.writeFile(last, Buffer.alloc(16));
+			// Which encoders there are is asked too, with no file.
+			if (last !== "-encoders") await fs.writeFile(last, Buffer.alloc(16));
 			return { stdout: "", stderr: "" };
 		};
 		const encodes: string[][] = [];
@@ -159,6 +160,40 @@ describe("joining with stand-in tools", () => {
 			expect.objectContaining({ parts: ["two/b1.mov", "two/b2.mov"], timing: "created", realTime: false, duration: 4, gaps: 1, longestGap: 10, joined: true, path: "two/b1 joined.webm" }),
 		]);
 		expect(encodes).toHaveLength(1);
+	});
+
+	test("H.264 parts with nothing missing between them keep their picture; a gap, another codec setup or a bad copy encodes them", async () => {
+		const h264 = (timecode: string, more: Parameters<typeof probe>[0] = {}) => probe({ timecode, codec: "h264", pixFmt: "yuv420p", ...more });
+		const run = async (name: string, parts: [string, string], copied = 4) => {
+			const dir = await folder(name, ["a.mp4", "b.mp4"]);
+			const { runner, encodeRunner, encodes } = tools({ "a.mp4": parts[0], "b.mp4": parts[1] });
+			const checked: Runner = async (command, args, ...rest) => {
+				// What was written, before it is renamed: a copy's length is checked.
+				if (path.basename(args.at(-1)!).startsWith(".")) return { stdout: h264("01:00:00:00", { duration: copied }), stderr: "" };
+				const answer = await runner(command, args, ...rest);
+				// The codec setup is asked for without the tags, which differ in every part.
+				return args.includes("-show_data_hash") ? { ...answer, stdout: answer.stdout.replace(/,"tags":\{[^}]*\}/g, "") } : answer;
+			};
+			const { recordings } = await joinRecordingCommand(input({ folder: name }), root, never, { runner: checked, encodeRunner, ffmpeg: ["ffmpeg"], ffprobe: ["ffprobe"] });
+			expect((await fs.readdir(dir)).sort()).toEqual(["a joined.mp4", "a.mp4", "b.mp4"]);
+			const copies = encodes.map((args) => args[args.indexOf("-c:v") + 1] === "copy");
+			return { recording: recordings[0], copies };
+		};
+		const kept = await run("keep", [h264("01:00:00:00"), h264("01:00:02:00")]);
+		expect(kept.recording).toMatchObject({ joined: true, encoder: "copy", converted: true, path: "keep/a joined.mp4", duration: 4, gaps: 0 });
+		expect(kept.copies).toEqual([true]);
+		// Ten bits a browser may not play, a gap, and sound of another kind: encoded at once.
+		for (const [name, parts] of Object.entries({
+			"ten-bits": [h264("01:00:00:00", { pixFmt: "yuv420p10le" }), h264("01:00:02:00", { pixFmt: "yuv420p10le" })],
+			gap: [h264("01:00:00:00"), h264("01:00:03:00")],
+			setup: [h264("01:00:00:00"), h264("01:00:02:00").replace("pcm_s16le", "aac")],
+		} satisfies Record<string, [string, string]>)) {
+			const { recording, copies } = await run(name, parts);
+			expect([name, recording.joined, recording.encoder === "copy", copies]).toEqual([name, true, false, [false]]);
+		}
+		// A copy that came out short is encoded after all.
+		const short = await run("short", [h264("01:00:00:00"), h264("01:00:02:00")], 2);
+		expect([short.recording.encoder === "copy", short.copies]).toEqual([false, [true, false]]);
 	});
 
 	test("refuses what it cannot join", async () => {
