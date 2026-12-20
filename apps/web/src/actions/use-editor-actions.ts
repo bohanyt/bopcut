@@ -55,6 +55,7 @@ import { planPasteAttributes } from "@/clipboard/paste-attributes";
 import { planPasteEasing } from "@/clipboard/paste-easing";
 import { freezeFrameAtPlayhead } from "@/timeline/freeze-frame-action";
 import { slowDownHere } from "@/speed/components/slow-down-here";
+import { makeCover } from "@/cover/make-cover";
 import { splitNeedsSelection, splitWithFeedback } from "@/timeline/split-at-playhead";
 import { sourceViewTakes } from "@/media/source-view";
 
@@ -393,6 +394,7 @@ export function useEditorActions() {
 	);
 
 	useActionHandler("slow-down-here", () => slowDownHere(editor), undefined);
+	useActionHandler("make-cover", () => { void makeCover(editor); }, undefined);
 
 	useActionHandler(
 		"split-right",

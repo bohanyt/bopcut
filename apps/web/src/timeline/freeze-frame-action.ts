@@ -5,10 +5,9 @@ import { mediaSource, type MediaFile } from "@/media/media-file";
 import { TracksSnapshotCommand } from "@/commands/timeline/tracks-snapshot";
 import type { EditorCore } from "@/core";
 import { frameRateToFloat } from "@/fps/utils";
-import { getSourceTimeAtClipTime } from "@/retime";
 import { generateUUID } from "@/utils/id";
 import { TICKS_PER_SECOND, type MediaTime } from "@/wasm";
-import { DEFAULT_FREEZE_SECONDS, findVideoClip, freezeFrameTracks, stillFileName } from "./freeze-frame";
+import { DEFAULT_FREEZE_SECONDS, findVideoClip, freezeFrameTracks, sourceSecondsAt, stillFileName } from "./freeze-frame";
 import { isLockedElement } from "./lock";
 
 /** The frame a video shows at `time` (seconds of the file), at its full size, as a PNG. */
@@ -51,8 +50,7 @@ export async function freezeFrameAtPlayhead(editor: EditorCore, { seconds = DEFA
 	const session = editor.media.startImport();
 	if (!session) return "failed";
 	try {
-		const clipSeconds = (at - clip.startTime) / TICKS_PER_SECOND;
-		const sourceSeconds = (clip.trimStart + getSourceTimeAtClipTime({ clipTime: clipSeconds * TICKS_PER_SECOND, trimStart: clip.trimStart, retime: clip.retime })) / TICKS_PER_SECOND;
+		const sourceSeconds = sourceSecondsAt(clip, at);
 		const png = await readFrameImage({ file: asset.file, time: sourceSeconds });
 		const name = stillFileName(clip.name, sourceSeconds);
 		const still = await editor.media.importFile({ session, file: new File([png], name, { type: "image/png" }), ratchetFps: false });
