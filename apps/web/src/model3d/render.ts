@@ -53,8 +53,9 @@ export type PreparedModel = {
 type ModelAnimation = { name: string; duration: number; action: THREE.AnimationAction };
 type CachedModel = {
 	file: MediaFile; promise: Promise<PreparedModel>; model?: PreparedModel;
-	/** A clip showed it: kept for its next frame. One read for a single picture only is let go after it (see drawModelOnce). */
+	/** A clip showed it: kept for its next frame. Else it is let go when nothing has it open any more (see openModel). */
 	kept: boolean;
+	open: number;
 };
 const models = new Map<string, CachedModel>();
 let renderer: THREE.WebGLRenderer | undefined;
@@ -394,7 +395,7 @@ async function loadModel(id: string, file: MediaFile, keep = true): Promise<Prep
 		const { scene, animations, isNode } = await parseModel(data, modelFormat(file.name) ?? "glb", { extensions, renderer: current });
 		return prepareModel(scene, animations, isNode);
 	})();
-	const entry: CachedModel = { file, promise, kept: keep };
+	const entry: CachedModel = { file, promise, kept: keep, open: 0 };
 	models.set(id, entry);
 	void promise.then(
 		(model) => { entry.model = model; },
@@ -491,24 +492,51 @@ export async function renderModel3d({ id, file, params, width, height, time = 0,
 	return picture;
 }
 
-/** A model drawn for one picture, outside any clip. Read only for this, it does not stay in memory. */
-export async function drawModelOnce({ id, file, params, width, height, time = 0, signal }: {
-	id: string; file: MediaFile; params: ParamValues; width: number; height: number; time?: number; signal?: AbortSignal;
-}): Promise<OffscreenCanvas> {
+/** A model open outside any clip: drawn on request, and let go on `close` unless a clip shows it. */
+export type OpenModel = {
+	/** Its own animations, each name once, in the file's order. */
+	animations: { name: string; seconds: number }[];
+	/** Draws it over the whole of a canvas, in place of what is there. */
+	draw: (ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, moment: { params: ParamValues; time?: number }) => void;
+	close: () => void;
+};
+
+/** Reads a model for something other than a clip, as its picture in Media. It stays in memory only while it is open. */
+export async function openModel({ id, file, signal }: { id: string; file: MediaFile; signal?: AbortSignal }): Promise<OpenModel> {
 	signal?.throwIfAborted();
 	checkModelContext(renderer);
 	const loading = loadModel(id, file, false);
 	const entry = models.get(id);
+	if (entry) entry.open++;
+	let isOpen = true;
+	const close = () => {
+		if (!isOpen) return;
+		isOpen = false;
+		if (!entry || --entry.open > 0 || entry.kept || models.get(id) !== entry) return;
+		models.delete(id);
+		retireModel(entry);
+	};
 	try {
 		const model = await loading;
 		signal?.throwIfAborted();
-		if (models.get(id)?.model !== model) throw new ModelGraphicsError("The 3D model changed during rendering. Try again.");
-		return drawAlone(model, { state: model3dState(params), time }, { width, height, pixelScale: 1 });
-	} finally {
-		if (entry && !entry.kept && models.get(id) === entry) {
-			models.delete(id);
-			retireModel(entry);
-		}
+		return {
+			animations: model.animations.filter(({ name }, index, all) => all.findIndex((other) => other.name === name) === index)
+				.map(({ name, duration }) => ({ name, seconds: duration })),
+			draw: (ctx, { params, time = 0 }) => {
+				checkModelContext(renderer);
+				if (!isOpen || models.get(id)?.model !== model) throw new ModelGraphicsError("The 3D model changed during rendering. Try again.");
+				const now = { state: model3dState(params), time };
+				const { width, height } = ctx.canvas;
+				const drawn = drawInRenderer(model, now, { width, height, pixelScale: 1 });
+				ctx.clearRect(0, 0, width, height);
+				fillBackground(ctx, now.state, width, height);
+				ctx.drawImage(drawn, 0, 0);
+			},
+			close,
+		};
+	} catch (error) {
+		close();
+		throw error;
 	}
 }
 
@@ -567,21 +595,28 @@ type Pose = {
  * Draws one model on its own: in its light, with its ground, background, outline and soft edge. `poses`: the
  * average of those is drawn in place of `now`, over the background of `now`.
  */
-function drawAlone(model: PreparedModel, now: Pose, { width, height, pixelScale, poses }: { width: number; height: number; pixelScale: number; poses?: readonly Pose[] }): OffscreenCanvas {
+function drawAlone(model: PreparedModel, now: Pose, size: { width: number; height: number; pixelScale: number; poses?: readonly Pose[] }): OffscreenCanvas {
+	const { width, height, pixelScale } = size;
+	const drawn = drawInRenderer(model, now, size);
+	const canvas = new OffscreenCanvas(width, height);
+	const ctx = canvas.getContext("2d");
+	if (!ctx) throw new Error("Could not create model canvas");
+	fillBackground(ctx, now.state, width, height);
+	ctx.drawImage(drawn, 0, 0);
+	checkModelContext(renderer);
+	// Behind a background the picture has no edge to soften.
+	return now.state.background.mode === "none" ? softenEdges(canvas, (now.state.softEdge / 2) * pixelScale) : canvas;
+}
+
+/** The same without its background, in the renderer's own canvas: it holds only until the next model is drawn. */
+function drawInRenderer(model: PreparedModel, now: Pose, { width, height, pixelScale, poses }: { width: number; height: number; pixelScale: number; poses?: readonly Pose[] }): HTMLCanvasElement {
 	const gl = modelRenderer();
 	checkModelContext(gl);
 	gl.setSize(width, height, false);
 	const drawn = poses?.length ? poses : [now];
 	drawAverage({ gl, width, height, count: drawn.length, draw: (index) => drawPose(gl, model, drawn[index], { width, height, pixelScale }) });
 	checkModelContext(gl);
-	const canvas = new OffscreenCanvas(width, height);
-	const ctx = canvas.getContext("2d");
-	if (!ctx) throw new Error("Could not create model canvas");
-	fillBackground(ctx, now.state, width, height);
-	ctx.drawImage(gl.domElement, 0, 0);
-	checkModelContext(gl);
-	// Behind a background the picture has no edge to soften.
-	return now.state.background.mode === "none" ? softenEdges(canvas, (now.state.softEdge / 2) * pixelScale) : canvas;
+	return gl.domElement;
 }
 
 /** Draws a model into the renderer's own canvas, `width` by `height`. */

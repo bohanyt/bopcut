@@ -53,7 +53,7 @@ import { invokeAction } from "@/actions";
 import { MODEL_ACCEPT, isClipMedia, isDrawnFile, isModelFile } from "@/media/media-utils";
 import { clipsUsingMedia, lockedClipsUsingMedia, mediaIdsInScenes, type MediaImportSession } from "@/core/managers/media-manager";
 import { pickReplacementMedia } from "@/media/replace-media-picker";
-import { opensSourceFirst, useSourceView } from "@/media/source-view";
+import { opensLarge, opensSourceFirst, useSourceView } from "@/media/source-view";
 import { type ImportFailure, showMediaUploadToast } from "@/media/upload-toast";
 import {
 	SelectableItem,
@@ -70,7 +70,7 @@ import {
 	type MediaViewMode,
 	useAssetsPanelStore,
 } from "@/components/editor/panels/assets/assets-panel-store";
-import { filterMediaItems, hidesAdded, hidesRevealed, isFiltering, mediaBinView, mediaFilterIn } from "@/components/editor/panels/assets/media-filter";
+import { filterMediaItems, hidesAdded, hidesRevealed, isFiltering, mediaBinView, mediaFilterIn, offersModels } from "@/components/editor/panels/assets/media-filter";
 import { MediaFilterBar } from "@/components/editor/panels/assets/media-filter-bar";
 import type { ClipMediaAsset, MediaAsset } from "@/media/types";
 import { WINDOW_FROM, useWindowedItems } from "@/components/editor/panels/assets/views/windowing";
@@ -314,6 +314,7 @@ export function MediaView() {
 				{view.filterBar && (
 					<MediaFilterBar
 						filter={mediaFilter}
+						hasModels={offersModels({ items: binItems, filter: mediaFilter })}
 						onChange={(next) => setMediaFilter({ ...next, projectId, knownIds: binItems.map(({ id }) => id) })}
 					/>
 				)}
@@ -445,18 +446,26 @@ function MediaItemWithContextMenu({
 		ids: string[];
 	}) => void;
 }) {
+	const opensAfter = useRef(false);
 	return (
 		<ContextMenu>
 			<ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
-			<ContextMenuContent>
-				<MediaItemMenu item={item} onRemove={onRemove} />
+			<ContextMenuContent
+				// Opened once the menu gave the focus back to the item: the view takes it from there, and returns it there.
+				onCloseAutoFocus={() => {
+					if (!opensAfter.current) return;
+					opensAfter.current = false;
+					queueMicrotask(() => useSourceView.getState().open(item.id));
+				}}
+			>
+				<MediaItemMenu item={item} onRemove={onRemove} onOpenLarge={() => { opensAfter.current = true; }} />
 			</ContextMenuContent>
 		</ContextMenu>
 	);
 }
 
 /** The menu's items, drawn only while it is open: only then does the item read the selection. */
-function MediaItemMenu({ item, onRemove }: { item: ClipMediaAsset; onRemove: RemoveMedia }) {
+function MediaItemMenu({ item, onRemove, onOpenLarge }: { item: ClipMediaAsset; onRemove: RemoveMedia; onOpenLarge: () => void }) {
 	const { t } = useI18n();
 	const { isSelected, selectedIds } = useSelection();
 	const editor = useEditor();
@@ -475,9 +484,9 @@ function MediaItemMenu({ item, onRemove }: { item: ClipMediaAsset; onRemove: Rem
 
 	return (
 		<>
-			{idsToDelete.length === 1 && (item.type === "video" || item.type === "audio") && (
-				<ContextMenuItem data-choose-part onClick={() => useSourceView.getState().open(item.id)}>
-					{t("assets.choosePart")}
+			{idsToDelete.length === 1 && opensLarge(item) && (
+				<ContextMenuItem data-choose-part onClick={onOpenLarge}>
+					{t(item.type === "image" ? "assets.viewModel" : "assets.choosePart")}
 				</ContextMenuItem>
 			)}
 			<MediaMulticamItem ids={idsToDelete} />
@@ -685,8 +694,13 @@ const MediaListItem = memo(function MediaListItem({ item, isGrid, onRemove, posi
 				id={item.id}
 				aria-posinset={position}
 				aria-setsize={setSize}
-				// A double click opens a recording in the preview, to choose a part (#1726).
-				onDoubleClick={item.type === "video" || item.type === "audio" ? () => useSourceView.getState().open(item.id) : undefined}
+				// A double click, or Enter, opens a recording in the preview to choose a part (#1726), and a 3D model to turn it (#1892).
+				onDoubleClick={opensLarge(item) ? () => useSourceView.getState().open(item.id) : undefined}
+				onKeyDown={opensLarge(item) ? (event) => {
+					if (event.key !== "Enter" || event.defaultPrevented || event.target !== event.currentTarget || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+					event.preventDefault();
+					useSourceView.getState().open(item.id);
+				} : undefined}
 			>
 				<MediaAssetDraggable
 					item={item}

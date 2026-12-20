@@ -1,10 +1,11 @@
 // Choosing a part of a recording before it goes on the timeline (#1726): the recording plays in the
 // preview area, In and Out mark the part, and Add puts only that part on the timeline. While the source
 // view is open the timeline's keys work on it: I and O mark, Space, J, K and L play, the arrows step,
-// Esc closes it.
+// Esc closes it. A 3D model opens here too, to look at it from every side (#1892, model-view.ts).
 import { create } from "zustand";
 import type { EditorCore } from "@/core";
 import type { ClipMediaAsset, MediaAsset } from "@/media/types";
+import { isModelFile } from "@/media/media-utils";
 import { buildElementFromMedia } from "@/timeline/element-utils";
 import { mediaTime, mediaTimeFromSeconds, type MediaTime } from "@/wasm";
 
@@ -15,7 +16,7 @@ export const LONG_RECORDING_SECONDS = 5 * 60;
 export type SourceMarks = { in: number | null; out: number | null };
 
 type SourceViewState = {
-	/** The recording open in the source view, or null when the preview shows the timeline. */
+	/** The recording or 3D model open in the source view, or null when the preview shows the timeline. */
 	mediaId: string | null;
 	marks: SourceMarks;
 	open: (mediaId: string) => void;
@@ -40,6 +41,10 @@ export const useSourceView = create<SourceViewState>()((set) => ({
 			return { marks: next };
 		}),
 }));
+
+/** Whether `asset` has a larger view of its own in the preview area: a recording to choose a part of, or a 3D model to turn. */
+export const opensLarge = (asset: Pick<MediaAsset, "type" | "file">): boolean =>
+	asset.type === "video" || asset.type === "audio" || (asset.type === "image" && isModelFile(asset.file));
 
 /** Whether a + on `asset` opens the source view first: a recording of five minutes or more. */
 export const opensSourceFirst = (asset: Pick<MediaAsset, "type" | "duration">): boolean =>
@@ -93,6 +98,8 @@ export type SourceControls = {
 	step: (seconds: number) => void;
 	/** Seconds of one frame. */
 	frame: () => number;
+	/** Keys that mean something else in this view; true when it took this one. */
+	takes?: (action: SourceViewAction) => boolean;
 };
 
 let controls: SourceControls | null = null;
@@ -116,6 +123,7 @@ export type SourceViewAction =
 	| "shuttle-backward"
 	| "shuttle-stop"
 	| "stop-playback"
+	| "goto-start"
 	| "close";
 
 /**
@@ -125,6 +133,7 @@ export type SourceViewAction =
 export function sourceViewTakes(action: SourceViewAction, seconds = 1): boolean {
 	const { mediaId, mark, close } = useSourceView.getState();
 	if (!mediaId || !controls) return false;
+	if (controls.takes?.(action)) return true;
 	switch (action) {
 		case "toggle-play": controls.toggle(); break;
 		case "mark-in": mark("in", controls.time()); break;
@@ -140,6 +149,7 @@ export function sourceViewTakes(action: SourceViewAction, seconds = 1): boolean 
 		case "shuttle-backward":
 		case "shuttle-stop": controls.pause(); break;
 		case "stop-playback": controls.pause(); controls.seek(0); break;
+		case "goto-start": controls.seek(0); break;
 		case "close": close(); break;
 	}
 	return true;

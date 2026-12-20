@@ -278,6 +278,7 @@ export function useEditorActions() {
 	useActionHandler(
 		"goto-start",
 		() => {
+			if (sourceViewTakes("goto-start")) return;
 			navigate({ time: ZERO_MEDIA_TIME });
 		},
 		undefined,
