@@ -33,6 +33,7 @@ import { PropertyKeyframeToggle } from "../rules/follow-controls";
 import { RuleButton, type RuleOf, RulePanel } from "../rules/rule-controls";
 import { Textarea } from "@/components/ui/textarea";
 import { useEditor } from "@/editor/use-editor";
+import type { EditorCore } from "@/core";
 import { useCommittedRef } from "@/hooks/use-committed-ref";
 import { LutField } from "@/effects/components/lut-field";
 import { PictureField } from "@/media/components/picture-field";
@@ -40,6 +41,7 @@ import { PictureField } from "@/media/components/picture-field";
 export function PropertyParamField({
 	param,
 	value,
+	live,
 	clipSeconds,
 	onPreview,
 	onCommit,
@@ -53,6 +55,8 @@ export function PropertyParamField({
 }: {
 	param: ParamDefinition;
 	value: ParamValue;
+	/** Of a number: what it shows instead of `value` while the clip is being changed elsewhere (dragged in the preview), or null. */
+	live?: (editor: EditorCore) => number | null;
 	/** The field's name, when it is not the setting's. */
 	name?: string;
 	/** Of a text field that is empty, and of a picture when those it sets differ. */
@@ -102,6 +106,7 @@ export function PropertyParamField({
 				placeholder={placeholder}
 				shortText={shortText}
 				value={value}
+				live={live}
 				clipSeconds={clipSeconds}
 				suffix={suffix}
 				onPreview={onPreview}
@@ -144,6 +149,7 @@ function ParamInput({
 	placeholder,
 	shortText,
 	value,
+	live,
 	clipSeconds,
 	suffix,
 	onPreview,
@@ -155,6 +161,7 @@ function ParamInput({
 	placeholder?: string;
 	shortText?: boolean;
 	value: ParamValue;
+	live?: (editor: EditorCore) => number | null;
 	clipSeconds?: number;
 	suffix?: string;
 	onPreview: (value: ParamValue) => void;
@@ -167,7 +174,8 @@ function ParamInput({
 			<NumberParamField
 				param={shownNumberParam(param)}
 				label={label}
-				value={typeof value === "number" ? value : Number(value)}
+				saved={typeof value === "number" ? value : Number(value)}
+				live={live}
 				clipSeconds={clipSeconds}
 				suffix={suffix ?? (param.unit === "percent" ? "%" : undefined)}
 				onPreview={onPreview}
@@ -331,7 +339,8 @@ function TextParamField({
 function NumberParamField({
 	param,
 	label,
-	value,
+	saved,
+	live,
 	clipSeconds,
 	suffix,
 	onPreview,
@@ -340,13 +349,16 @@ function NumberParamField({
 	param: NumberParamDefinition;
 	/** The field's accessible name: the short label shown next to it is often a single letter. */
 	label: string;
-	value: number;
+	saved: number;
+	live?: (editor: EditorCore) => number | null;
 	clipSeconds?: number;
 	suffix?: string;
 	onPreview: (value: number) => void;
 	onCommit: () => void;
 }) {
 	const { timeline } = useEditor();
+	// Read here, so that a drag in the preview draws the number again and not the whole field.
+	const value = useEditor((editor) => live?.(editor) ?? saved);
 	const { min, step, displayMultiplier = 1 } = param;
 	const slider = param.slider;
 	// The value under a dragged slider thumb or the number's own drag handle: the number and the
