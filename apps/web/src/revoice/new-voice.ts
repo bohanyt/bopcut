@@ -114,8 +114,11 @@ export function offerNewVoice({ editor, script, last, t }: { editor: EditorCore;
 	const assetOf = (clip: TimelineElement) => ("mediaId" in clip && clip.mediaId ? assets.get(clip.mediaId) : undefined);
 	const lines = (clip: TimelineElement) => linesOfTake(assetOf(clip)?.name ?? "")?.join();
 	const { kept } = editor.voiceOver, recorded = new Set(voiceClips(tracks, kept).map(lines));
-	const takes = tracks.audio.flatMap((track) => (track.elements.some(({ id }) => kept.has(id)) ? track.elements.flatMap((clip) =>
-		(kept.has(clip.id) || (lines(clip) && !recorded.has(lines(clip)) && asRecorded(clip, tracks, project.settings.fps)) ? [{ trackId: track.id, elementId: clip.id }] : [])) : []));
+	const beside = tracks.audio.filter(({ elements }) => elements.some(({ id }) => kept.has(id))).flatMap((track) => track.elements.map((clip) => ({ track, clip })));
+	const untouched = beside.filter(({ clip }) => lines(clip) && !recorded.has(lines(clip)) && asRecorded(clip, tracks, project.settings.fps));
+	// With two takes of a line, which one it is to be is the person's to say.
+	const others = new Set(untouched.filter(({ clip }) => untouched.filter((other) => lines(other.clip) === lines(clip)).length === 1));
+	const takes = beside.filter((each) => kept.has(each.clip.id) || others.has(each)).map(({ track, clip }) => ({ trackId: track.id, elementId: clip.id }));
 	const clips = voiceClips(tracks, new Set(takes.map(({ elementId }) => elementId)));
 	const codes = script.flatMap(({ code }) => code ?? []);
 	const covered = new Set(clips.flatMap((clip) => {

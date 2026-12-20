@@ -250,6 +250,9 @@ test("once the script is recorded, the edit is offered to follow: the takes just
 	const again = open({ sounds });
 	(toasts[0][2]!.action as unknown as { onClick: () => void }).onClick();
 	expect(all(again).filter(({ type }) => type === "audio").map((clip) => (clip as { mediaId: string }).mediaId)).toEqual(["one", "two"]);
+	// Two takes of the first line from before: the person says which.
+	open({ sounds: ["one", "two", "one"].map((id, i) => ({ ...take(id, i * 9), id: `${id}${i || ""}` }) as TimelineElement) }, ["two1"]);
+	expect(toasts).toEqual([]);
 	// Nothing was made before the voice, or nothing was recorded.
 	open({ texts: [] });
 	expect(toasts).toEqual([]);
