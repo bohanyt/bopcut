@@ -13,6 +13,7 @@ import { shiftAllKeys } from "@/preview/transform-gesture";
 import { type OutlineLayer, outlineWidthKeys } from "@/text/outline-unit";
 import type { ReactNode } from "react";
 import { FrameAlignButtons } from "./frame-align";
+import { FlipButtons } from "./flip-buttons";
 import { OutlineWidthField } from "./outline-width-field";
 import { ScaleFields } from "./scale-fields";
 import {
@@ -108,6 +109,7 @@ export function ElementParamsTab({
 					baseX={Number(baseValues[x.key] ?? x.default)}
 					baseY={Number(baseValues[y.key] ?? y.default)}
 				/>,
+				<FlipButtons key={`${element.id}:flip`} element={element} trackId={trackId} />,
 			];
 		}
 		if (present.length === 1) return [field(present[0])];
