@@ -1286,7 +1286,7 @@ export const id = {
 	"captions.rechunkTo": "Paling banyak {count}",
 	"captions.rechunked": "{from} caption jadi {to}, paling banyak {count} kata per caption",
 	"captions.rechunkNone": "Tidak ada caption di sini yang punya waktu kata untuk disusun ulang",
-	"captions.rechunkKept": "{count} dibiarkan karena ada keyframe.",
+	"captions.rechunkKept": "{count} dibiarkan karena ada keyframe atau tidak menampilkan kata.",
 	"captions.rechunkGuessed": "Waktu tiap kata di sini ditebak. Putar untuk mengeceknya.",
 	"captions.rechunkFailed": "Caption gagal disusun ulang",
 	"captions.importTargetChanged": "Anda membuka adegan atau proyek lain. Subtitle tidak diimpor.",

@@ -1284,7 +1284,7 @@ export const en = {
 	"captions.rechunkTo": "Up to {count}",
 	"captions.rechunked": "{from} caption(s) became {to}, up to {count} word(s) each",
 	"captions.rechunkNone": "No caption here has word times to make it again from",
-	"captions.rechunkKept": "Left {count} as they were: they have keyframes.",
+	"captions.rechunkKept": "Left {count} as they were: they have keyframes, or show no word.",
 	"captions.rechunkGuessed": "When each word is said is a guess here: play them to check.",
 	"captions.rechunkFailed": "Could not make the captions again",
 	"captions.selectLanguage": "Select a language",
