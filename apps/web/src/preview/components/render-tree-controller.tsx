@@ -1,10 +1,14 @@
 "use client";
 
+import { useMemo } from "react";
 import useDeepCompareEffect from "use-deep-compare-effect";
+import { withClips } from "@/attach/links";
+import { usePointPick } from "@/attach/point-pick";
 import { previewCanvasSize } from "@/canvas/sizes";
 import { useEditor } from "@/editor/use-editor";
 import { useFreeView } from "@/preview/free-view-store";
 import { buildScene } from "@/services/renderer/scene-builder";
+import type { TimelineElement } from "@/timeline";
 
 /** The size the preview renders at: the open Mix's canvas size, limited for the preview. */
 export function usePreviewSize() {
@@ -21,9 +25,12 @@ export function usePreviewSize() {
  */
 export function RenderTreeController() {
 	const editor = useEditor();
-	const tracks = useEditor(
+	const shown = useEditor(
 		(e) => e.timeline.getPreviewTracks() ?? e.scenes.getActiveScene().tracks,
 	);
+	// A clip whose point is being picked is outlined only: it may be in front of the point.
+	const outlined = usePointPick((state) => state.waiting?.clip.elementId);
+	const tracks = useMemo(() => (outlined ? withClips(shown, (element) => (element.id === outlined ? ({ ...element, hidden: true } as TimelineElement) : element)) : shown), [shown, outlined]);
 	const { id: sceneId, space } = useEditor((e) => e.scenes.getActiveScene());
 	const view = useFreeView((state) => (space === "3d" && state.view?.sceneId === sceneId ? state.view.camera : undefined));
 	const mediaAssets = useEditor((e) => e.media.getAssets());

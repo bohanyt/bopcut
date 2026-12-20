@@ -8,10 +8,16 @@ import { Button, TOUCH_HIT_AREA } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
+import { formatTime } from "@/retrieval/time";
 import type { TimelineElement } from "@/timeline";
+import { isLockedElement } from "@/timeline/lock";
+import { TICKS_PER_SECOND } from "@/wasm";
 import { cn } from "@/utils/ui";
 import { detachClips } from "../actions";
 import { isController } from "../controller";
+import { showMoment, stopFollowing } from "../follow-point";
+import { lostStretches } from "../point-path";
+import { startPointPick } from "../point-pick";
 import { canAttach, clipLabel, followedClip, followersOf } from "../targets";
 import { AttachChoices, DROPDOWN_KIT } from "./attach-menu";
 
@@ -80,6 +86,7 @@ export function AttachedSection({ element, trackId }: { element: TimelineElement
 							)}
 						</div>
 					</SectionField>
+					{followed && element.attachedTo?.offset && <PointLines element={element} trackId={trackId} name={followed[1]} />}
 					{count > 0 && (
 						<SectionField label={t("attach.followers")}>
 							<Button variant="outline" size="sm" className="self-start" data-select-followers onClick={() => select(followers)}>{t("attach.selectFollowers", { count })}</Button>
@@ -90,5 +97,28 @@ export function AttachedSection({ element, trackId }: { element: TimelineElement
 				</SectionFields>
 			</SectionContent>
 		</Section>
+	);
+}
+
+/** Of a clip that follows a point in a video: where the point was lost, and the ways to put it back or let it go. */
+function PointLines({ element, trackId, name }: { element: TimelineElement; trackId: string; name: string }) {
+	const { t } = useI18n();
+	const editor = useEditor();
+	const clip = { trackId, elementId: element.id };
+	const disabled = useEditor((e) => { const found = e.timeline.getElementsWithTracks({ elements: [clip] })[0]; return !!found && isLockedElement(found.track, found.element); });
+	const time = (ticks: number) => formatTime((element.startTime + ticks) / TICKS_PER_SECOND);
+	return (
+		<div className="flex flex-col gap-2" data-follows-point>
+			<p className="text-muted-foreground text-xs">{t("attach.point.follows", { name })}</p>
+			<div className="flex flex-wrap gap-1.5">
+				{lostStretches(element).map(({ from, to }) => (
+					<Button key={from} variant="outline" size="sm" className="border-caution/60 tabular-nums" data-point-lost onClick={() => showMoment(editor, element.startTime + from)}>
+						{t("attach.point.lostSpan", { from: time(from), to: time(to) })}
+					</Button>
+				))}
+				<Button variant="outline" size="sm" disabled={disabled} data-point-again onClick={() => startPointPick(editor, clip, { again: true })}>{t("attach.point.again")}</Button>
+				<Button variant="outline" size="sm" disabled={disabled} data-point-stop onClick={() => stopFollowing(editor, clip)}>{t("attach.point.stop")}</Button>
+			</div>
+		</div>
 	);
 }

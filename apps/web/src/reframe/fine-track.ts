@@ -16,9 +16,9 @@ export interface FinePoint {
 	lost: boolean;
 }
 
-/** Half the side of what is looked for, as a share of the frame's width: the first one with enough detail in it. */
+/** Half the side of what is looked for, as a share of the frame's longer side: the first one with enough detail in it. */
 const SIZES = [0.025, 0.04, 0.06];
-/** How far a point goes from one frame to the next, as a share of the frame's width. */
+/** How far a point goes from one frame to the next, as a share of the frame's longer side. */
 const REACH = 0.07;
 /** Once lost it is looked for further away with every frame, up to this share. */
 const MOST_REACH = 0.25;
@@ -36,7 +36,7 @@ const LEAST_WORTH = 0.3;
 const CHANGED = 0.85;
 const CHANGED_FOR = 6;
 /** What is around a point must differ from itself moved a little, in every direction (grey values a pixel): not flat, and not one straight edge. */
-const LEAST_DETAIL = 1.5;
+const LEAST_DETAIL = 0.8;
 /** More than this from one frame to the next is another thing. */
 const MOST_GROWTH = 0.12;
 const MOST_TURN = 0.25;
@@ -257,7 +257,7 @@ export class FineTracker {
 	constructor(frame: GrayFrame, point: { x: number; y: number }) {
 		this.at = this.taken = { ...point, scale: 1, turn: 0 };
 		for (const size of SIZES) {
-			const look = lookAt(frame, this.at, Math.max(6, Math.round(frame.width * size)));
+			const look = lookAt(frame, this.at, Math.max(6, Math.round(Math.max(frame.width, frame.height) * size)));
 			if (!look || (this.look && look.detail < this.look.detail)) continue;
 			this.look = look;
 			if (look.detail >= LEAST_DETAIL * 2) break;
@@ -309,7 +309,7 @@ export class FineTracker {
 	private find(frame: GrayFrame, small: GrayFrame): (Place & { score: number }) | null {
 		const { look, at, taken } = this;
 		if (!look || !this.small) return null;
-		const reach = Math.max(3, Math.round(small.width * Math.min(MOST_REACH, REACH * (1 + this.lostFor / 4))));
+		const reach = Math.max(3, Math.round(Math.max(small.width, small.height) * Math.min(MOST_REACH, REACH * (1 + this.lostFor / 4))));
 		let best: (Place & { score: number }) | null = null;
 		const slack = Math.min(2, 1 + this.lostFor / 4);
 		for (const rough of search(small, this.small, { x: (at.x + this.speed.x - 0.5) / 2, y: (at.y + this.speed.y - 0.5) / 2 }, reach)) {

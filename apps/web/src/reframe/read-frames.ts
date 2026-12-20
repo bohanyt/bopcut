@@ -2,6 +2,7 @@ import { ALL_FORMATS, CanvasSink, Input } from "mediabunny";
 import { mediaSource, type MediaFile } from "@/media/media-file";
 import type { GrayFrame } from "./point-track";
 import type { SourceRect } from "./split-layout";
+import type { GraySource } from "./track-through";
 
 /**
  * Small grey frames of a part of a video at the given source times (seconds), for tracking: only the
@@ -35,19 +36,49 @@ export async function readGrayFrames({ file, crop, times, width = 240, signal, o
 		for await (const wrapped of sink.canvasesAtTimestamps(times)) {
 			signal?.throwIfAborted();
 			const time = times[index++];
-			const data = new Uint8Array(outWidth * outHeight);
-			const context = wrapped?.canvas.getContext("2d") as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
-			if (context) {
-				const { data: rgba } = context.getImageData(0, 0, outWidth, outHeight);
-				for (let pixel = 0; pixel < data.length; pixel++) {
-					data[pixel] = (rgba[pixel * 4] * 299 + rgba[pixel * 4 + 1] * 587 + rgba[pixel * 4 + 2] * 114) / 1000;
-				}
-			}
-			frames.push({ time, width: outWidth, height: outHeight, data });
+			frames.push(grayOf(wrapped?.canvas, { time, width: outWidth, height: outHeight }));
 			onProgress?.(index, times.length);
 		}
 		return frames;
 	} finally {
 		input.dispose();
+	}
+}
+
+/** A canvas as grey values; flat without one. */
+function grayOf(canvas: HTMLCanvasElement | OffscreenCanvas | undefined, { time, width, height }: Omit<GrayFrame, "data">): GrayFrame {
+	const data = new Uint8Array(width * height);
+	const context = canvas?.getContext("2d") as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null | undefined;
+	if (context) {
+		const { data: rgba } = context.getImageData(0, 0, width, height);
+		for (let pixel = 0; pixel < data.length; pixel++) {
+			data[pixel] = (rgba[pixel * 4] * 299 + rgba[pixel * 4 + 1] * 587 + rgba[pixel * 4 + 2] * 114) / 1000;
+		}
+	}
+	return { time, width, height, data };
+}
+
+/** Opens a video to read its whole picture from, in grey, its longer side at most `longest` pixels. */
+export async function openGray(file: MediaFile, longest = 640): Promise<GraySource> {
+	const input = new Input({ source: mediaSource(file), formats: ALL_FORMATS });
+	try {
+		const track = await input.getPrimaryVideoTrack();
+		if (!track) throw new Error("The clip has no picture to follow a point in");
+		const scale = Math.min(1, longest / Math.max(track.displayWidth, track.displayHeight));
+		const width = Math.max(2, Math.round(track.displayWidth * scale)), height = Math.max(2, Math.round(track.displayHeight * scale));
+		const sink = new CanvasSink(track, { width, height, fit: "fill", poolSize: 2 });
+		return {
+			async *frames(times, signal) {
+				let index = 0;
+				for await (const wrapped of sink.canvasesAtTimestamps([...times])) {
+					signal?.throwIfAborted();
+					yield grayOf(wrapped?.canvas, { time: times[index++], width, height });
+				}
+			},
+			close: () => input.dispose(),
+		};
+	} catch (error) {
+		input.dispose();
+		throw error;
 	}
 }
