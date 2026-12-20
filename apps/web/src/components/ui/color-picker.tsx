@@ -10,6 +10,7 @@ import {
 } from "react";
 import type { TimelineManager } from "@/core/managers/timeline-manager";
 import { useCommittedRef } from "@/hooks/use-committed-ref";
+import { useIsNarrow } from "@/hooks/use-mobile";
 import { startColorDrag, type ColorDragBaseline } from "./color-drag";
 import { cn } from "@/utils/ui";
 import { Input } from "./input";
@@ -124,6 +125,8 @@ function ColorPickerContent({
 	valueInUse = true,
 }: ColorPickerContentProps) {
 	const { t } = useI18n();
+	// Beside the swatch there is no room for it on a narrow screen: over or under it, it can move sideways to fit.
+	const narrow = useIsNarrow();
 	const drag = useRef<{ target: HTMLButtonElement; cancel: () => void } | null>(null);
 	const inputRef = useRef<HTMLInputElement>(null);
 	const [internalHue, setInternalHue] = useState(0);
@@ -272,9 +275,10 @@ function ColorPickerContent({
 	return (
 		<PopoverContent
 			className="w-64 px-0 select-none flex flex-col gap-3 py-2"
-			side={side}
+			side={narrow && (side === "left" || side === "right") ? "bottom" : side}
 			align={align}
 			sideOffset={8}
+			collisionPadding={8}
 			onOpenAutoFocus={(event) => {
 				event.preventDefault();
 			}}
