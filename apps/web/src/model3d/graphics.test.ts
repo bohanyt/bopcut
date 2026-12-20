@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { isModelContextLost, loadModelTools, loadedModelTools, modelGraphics, onModelGraphicsRetry, retryModelGraphics, setModelContextLost } from "./graphics";
+import { isModelContextLost, loadModelTools, loadedModelTools, modelGraphics, modelRenderSize, onModelGraphicsRetry, retryModelGraphics, setModelContextLost } from "./graphics";
 
 test("the three.js model code loads once, and is then at hand without waiting", async () => {
 	const loading = loadModelTools();
@@ -29,6 +29,16 @@ test("retrying model graphics releases the renderer only after the context was l
 		unsubscribe();
 		restore();
 	}
+});
+
+test("a model's picture is as large as the preview's quality asks for, and whole in an export", () => {
+	const frame = (renderScale: number) => ({ width: 1080, height: 1920, outputWidth: 1080 * renderScale, outputHeight: 1920 * renderScale, renderScale });
+	expect(modelRenderSize("file", frame(1))).toEqual({ width: 1080, height: 1920, pixelScale: 1 });
+	expect(modelRenderSize("file", frame(0.5))).toEqual({ width: 540, height: 960, pixelScale: 0.5 });
+	// A larger export is drawn sharper, up to a limit.
+	expect(modelRenderSize("file", frame(2))).toEqual({ width: 1152, height: 2048, pixelScale: 1152 / 1080 });
+	expect(modelRenderSize("fit", frame(1))).toEqual({ width: 1024, height: 1024, pixelScale: 1024 / 1080 });
+	expect(modelRenderSize(undefined, frame(0.25))).toEqual({ width: 256, height: 256, pixelScale: 256 / 1080 });
 });
 
 test("outside the model code, nothing loads three.js up front", () => {
