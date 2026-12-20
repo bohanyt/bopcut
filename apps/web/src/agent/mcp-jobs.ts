@@ -18,6 +18,7 @@ import { imageTo3dCommand } from "./image-to-3d";
 import { AUTO_RIG_MISSING, autoRigCommand } from "./auto-rig";
 import { FILL_NAMES, isRemoveFill } from "@/editing/remove-area-fill";
 import { removeAreaCommand } from "./remove-area";
+import { reverseCommand } from "./reverse";
 import { convertVideoCommand } from "./convert-video";
 import { getStoredWords } from "@/transcription/stored-words-server";
 import type { WordsOptions } from "@/transcription/hosted-words-server";
@@ -55,7 +56,7 @@ export type JobContext = {
 	/** How long export_video, get_frames and make_voice wait before they answer with the job's ID. */
 	jobWaitMs: number;
 };
-type Kind = "export" | "frames" | "words" | "voice" | "separate" | "denoise" | "cutout" | "upscale" | "remove" | "model" | "rig" | "convert" | "join" | "import";
+type Kind = "export" | "frames" | "words" | "voice" | "separate" | "denoise" | "cutout" | "upscale" | "remove" | "reverse" | "model" | "rig" | "convert" | "join" | "import";
 type Job = {
 	id: string; kind: Kind; projectId: string | null; startedAt: number; finishedAt?: number; stage: string;
 	status: "running" | "done" | "failed" | "cancelled"; result?: Record<string, unknown>; error?: string;
@@ -208,6 +209,12 @@ async function describe(job: Job, { workspace, filesRoot }: JobContext): Promise
 			? `Saved ${String(result.start)}-${String(result.end)} s of ${String(result.source)} ${String(result.scale)}x as large, at ${size} (second 0 is ${String(result.start)} s of the source). ` +
 				`Its asset goes into a submit_draft add op as it is: a clip that played the source from trimStart T plays it from T minus ${String(result.start)}.`
 			: `Saved ${String(result.source)} ${String(result.scale)}x as large, at ${size}. Its asset goes into a submit_draft add op as it is.`);
+		return { value };
+	}
+	if (job.kind === "reverse") {
+		value.path = absolute(filesRoot, result.reversed);
+		value.message = `Saved ${String(result.start)}-${String(result.end)} s of ${String(result.source)} backwards${result.sound ? ", its sound too" : ", without sound"} (second 0 is ${String(result.end)} s of the source). ` +
+			`Its asset goes into a submit_draft add op as it is: a clip that played the source from trimStart T for D seconds plays the reversed file from trimStart ${String(result.end)} minus T minus D.`;
 		return { value };
 	}
 	if (job.kind === "remove") {
@@ -406,6 +413,15 @@ export const removeArea = (args: Args, context: JobContext) => {
 		context, REMOVE_TIMEOUT_MS);
 };
 
+/** reverse_clip: FFmpeg writes every frame again, backwards, so it gets an hour too. */
+export const reverseClip = (args: Args, context: JobContext) => {
+	const input = rangeInput(args);
+	const { sound } = args;
+	if (sound !== undefined && typeof sound !== "boolean") throw new Error("Pass sound as true or false.");
+	return rangeJob("reverse", input, "reversing", "reversing the clip",
+		(signal) => reverseCommand({ ...input, ...(sound === false && { sound }) }, context.filesRoot, signal), context, REMOVE_TIMEOUT_MS);
+};
+
 /** image_to_3d: a picture, or a video's frame (`at`), to a GLB. */
 export const imageTo3d = (args: Args, context: JobContext) => {
 	const input = sourceInput(args);
@@ -464,7 +480,7 @@ function rangeInput(args: Args): RangeInput {
 }
 
 /** Runs a tool on a source as a job; one that takes longer than the CLI's default --timeout is stopped, and earlier files stay. */
-async function rangeJob(kind: "separate" | "denoise" | "cutout" | "upscale" | "remove" | "model" | "rig", input: SourceInput, stage: string, doing: string,
+async function rangeJob(kind: "separate" | "denoise" | "cutout" | "upscale" | "remove" | "reverse" | "model" | "rig", input: SourceInput, stage: string, doing: string,
 	run: (signal: AbortSignal) => Promise<Record<string, unknown>>, context: JobContext, timeoutMs = RANGE_TOOL_TIMEOUT_MS): Promise<JobAnswer> {
 	const controller = new AbortController();
 	const deadline = AbortSignal.timeout(timeoutMs);

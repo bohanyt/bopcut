@@ -12,6 +12,7 @@ import {
 	Copy01Icon,
 	CubeIcon,
 	DashboardSpeed02Icon,
+	ArrowTurnBackwardIcon,
 	Delete02Icon,
 	Edit03Icon,
 	Exchange01Icon,
@@ -68,6 +69,7 @@ import { useRemoveAreaRequest } from "@/editing/components/remove-area-dialog";
 import { UpscaleMenu } from "@/editing/components/upscale-menu";
 import { CleanVoiceMenuItem, DuckMusicMenuItem } from "@/editing/components/voice-tools-section";
 import { cutOutClipSubject } from "@/editing/cut-out-subject";
+import { reverseClip } from "@/editing/reverse-clip";
 import { canDuckMusic } from "@/editing/duck-music";
 import { makeModelFromPicture } from "@/editing/make-model";
 import { loadBlender, openInBlender, useBlender } from "@/editing/open-in-blender";
@@ -125,7 +127,7 @@ const GROUP_ROWS: Record<ClipMenuGroup, { icon: typeof Edit03Icon; label: "clipM
  */
 const LOCKED_OFF = [
 	"split", "cut", "delete", "group", "ungroup", "compound", "line-up", "create-multicam", "mute", "visibility", "angle",
-	"split-shots", "slow-down", "fine-trim", "put-in-3d-scene", "break-apart", "make-normal", "split-layout", "follow-face", "remove-area",
+	"split-shots", "slow-down", "reverse", "fine-trim", "put-in-3d-scene", "break-apart", "make-normal", "split-layout", "follow-face", "remove-area",
 	"pauses", "clean-voice", "duck-music", "source-audio", "normalize", "denoise", "new-voice",
 	"cutout", "upscale", "make-model", "rig", "separate", "read-aloud", "relink", "replace", "save-template",
 ];
@@ -257,6 +259,8 @@ export function ClipMenu({ element, track, hasLanes, isExpanded, offline, onFocu
 		"split-shots": !many && isVideo && !isPart && item("split-shots", ScissorRectangleIcon, t("shots.menu"), () => useShotSplitRequest.setState({ clip: thisClip })),
 		// Around the playhead: its ramp is in the Speed tab.
 		"slow-down": isRetimableElement(element) && !isPart && action("slow-down", "slow-down-here", DashboardSpeed02Icon, t("timeline.slowDownHere")),
+		// FFmpeg does it, so it is always there.
+		reverse: !many && isVideo && !isPart && !offline && item("reverse", ArrowTurnBackwardIcon, t("reverse.menu"), () => void reverseClip({ editor, clip: thisClip })),
 		// Of two clips the cut between them can be rolled.
 		"fine-trim": clips.length <= 2 && !isPart && <ClipFineTrimMenu key="fine-trim" element={element} pair={many} disabled={off.has("fine-trim")} />,
 		subtitles: isCaption && <ReplaceSubtitlesMenuItem key="subtitles" element={element} track={track} />,

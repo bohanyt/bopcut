@@ -424,6 +424,23 @@ test.skipIf(!Bun.which("ffmpeg") || !Bun.which("ffprobe"))("remove_area shows th
 	expect(moves.structuredContent).toMatchObject({ status: "done", result: { steady: false }, message: expect.stringContaining("T minus 0. The picture around the area moves, so the camera does not stand still") });
 });
 
+test.skipIf(!Bun.which("ffmpeg") || !Bun.which("ffprobe"))("reverse_clip writes a range backwards as a job, with or without its sound (#1985)", async () => {
+	const filesRoot = path.join(workspace, "reverse-files");
+	await fs.mkdir(filesRoot, { recursive: true });
+	const made = Bun.spawnSync(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=160x90:rate=10:duration=2", "-f", "lavfi", "-i", "sine=duration=2",
+		"-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", path.join(filesRoot, "ride.mp4")], { stdin: "ignore" });
+	expect(made.exitCode).toBe(0);
+	const options = { filesRoot, jobWaitMs: 20_000 };
+	const back = await call("reverse_clip", { name: "ride", path: "ride.mp4", start: 0.5, end: 1.5 }, options);
+	expect(back.structuredContent).toMatchObject({ kind: "reverse", status: "done", path: path.join(filesRoot, "reversed", "ride.mp4"),
+		message: "Saved 0.5-1.5 s of ride.mp4 backwards, its sound too (second 0 is 1.5 s of the source). " +
+			"Its asset goes into a submit_draft add op as it is: a clip that played the source from trimStart T for D seconds plays the reversed file from trimStart 1.5 minus T minus D.",
+		result: { start: 0.5, end: 1.5, duration: 1, sound: true, asset: { path: "reversed/ride.mp4", type: "video" } } });
+	const quiet = await call("reverse_clip", { name: "quiet", path: "ride.mp4", sound: false }, options);
+	expect(quiet.structuredContent).toMatchObject({ status: "done", message: expect.stringContaining("backwards, without sound"), result: { sound: false } });
+	expect(await call("reverse_clip", { name: "ride", path: "ride.mp4", sound: "no" }, options)).toMatchObject({ isError: true, content: [{ text: "Pass sound as true or false." }] });
+});
+
 test("upscale_clip makes a video's range or a picture larger as a job", async () => {
 	const filesRoot = path.join(workspace, "upscale-files");
 	await fs.mkdir(filesRoot, { recursive: true });

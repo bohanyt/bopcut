@@ -19,7 +19,7 @@ import { type MediaTime, mediaTimeFromSeconds, mediaTimeToSeconds } from "@/wasm
 
 export type ClipTool = "separate" | "cutout" | "upscale" | "model3d" | "rig";
 /** The server routes a clip tool runs on: the optional tools, and what FFmpeg does by itself. */
-export type ClipToolRoute = ClipTool | "denoise" | "remove-area";
+export type ClipToolRoute = ClipTool | "denoise" | "remove-area" | "reverse";
 
 /** Whether the server has each tool's command: null until asked (once per page). */
 export const useClipTools = create<Record<ClipTool, boolean | null>>(() => ({ separate: null, cutout: null, upscale: null, model3d: null, rig: null }));

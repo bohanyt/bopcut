@@ -1,10 +1,14 @@
 import { useId, useRef, useState } from "react";
 import { useI18n } from "@/i18n/provider";
 import { useEditor } from "@/editor/use-editor";
+import { lockedRefs } from "@/timeline/lock";
 import { NumberField } from "@/components/ui/number-field";
 import { Switch } from "@/components/ui/switch";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { DashboardSpeed02Icon } from "@hugeicons/core-free-icons";
+import { ArrowTurnBackwardIcon, DashboardSpeed02Icon } from "@hugeicons/core-free-icons";
+import { Button } from "@/components/ui/button";
+import { useClipToolRuns } from "@/editing/clip-tool";
+import { reverseClip } from "@/editing/reverse-clip";
 import { hasSpeedRamp } from "@/retime/curve";
 import {
 	DEFAULT_RETIME_RATE,
@@ -42,6 +46,12 @@ export function SpeedTab({
 	const { t } = useI18n();
 	const editor = useEditor();
 	const pitchId = useId();
+	const reversing = useClipToolRuns((state) => state.running.includes(element.id));
+	// A locked clip (or one on a locked track) keeps its source, so there is nothing to reverse it into.
+	const locked = useEditor((e) => {
+		const tracks = e.scenes.getActiveSceneOrNull()?.tracks;
+		return !!tracks && lockedRefs(tracks, [{ trackId, elementId: element.id }]).length > 0;
+	});
 	const rate = clampRetimeRate({
 		rate: element.retime?.rate ?? DEFAULT_RETIME_RATE,
 	});
@@ -175,6 +185,17 @@ export function SpeedTab({
 								}}
 							/>
 						</div>
+						{/* As CapCut, Filmora and Premiere have it, next to the speed: a backwards copy that the clip plays. */}
+						{element.type === "video" && (
+							<div className="flex flex-col gap-1">
+								<Button variant="outline" size="sm" className="w-fit gap-1.5" disabled={reversing || locked} data-speed-reverse=""
+									onClick={() => void reverseClip({ editor, clip: { trackId, elementId: element.id } })}>
+									<HugeiconsIcon icon={ArrowTurnBackwardIcon} />
+									{t("reverse.menu")}
+								</Button>
+								<p className="text-muted-foreground text-xs">{t("reverse.hint")}</p>
+							</div>
+						)}
 					</SectionFields>
 				</SectionContent>
 			</Section>

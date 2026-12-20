@@ -76,6 +76,17 @@ The person fills them in and changes them in the editor too. Build by hand what 
 - **Lining up:** second 0 is `start` of the source. A clip that plays the source from `trimStart` T plays the cleaned file from T minus `start`. Every frame is encoded again, so clean only the range a clip plays.
 - **Safety:** an existing name is kept unless you pass `--replace`. A failed, cancelled or timed-out run (default 3600 s, `--timeout SECONDS`) leaves the earlier file unchanged.
 
+## Playing a clip backwards
+
+`reverse` writes a video's range backwards with FFmpeg, its sound too, so there is nothing to install.
+
+- **What it reads:** `bun run agent reverse --name NAME --file PATH` reads a video under `AGENT_FILES_ROOT`; `--project-id ID --media NAME` reads a project's stored media (by name or ID). `--start` and `--end` (source seconds) pick a range; the default is the whole file, at most 10 minutes per run. `--mute` leaves the sound out. A picture is refused: it looks the same backwards. The server can be closed.
+- **Memory:** FFmpeg holds every frame it reverses, so a long range goes in slices of about 200 MB of frames each (from half a second to ten seconds of video), each written backwards and joined last slice first. The sound is small and goes backwards whole.
+- **What it writes:** `AGENT_FILES_ROOT/reversed/NAME.mp4` (H.264, AAC). The JSON has `reversed`, `source`, `start`, `end`, `duration`, `sound` and `asset`, which goes into a draft `add` element as it is. MCP offers it as `reverse_clip`.
+- **Lining up:** second 0 is `end` of the source. A clip that played the source from `trimStart` T for D seconds plays the reversed file from `trimStart` `end` minus T minus D.
+- **In the editor:** right-clicking a video clip offers **Edit > Reverse**, and the clip's **Speed** tab has a **Reverse** button. The server reverses the range of stored media the clip plays, with up to a second on each side, into `reversed/clip-<hash>.mp4`. The file comes into Media and the clip plays it in place of its source, with the same place, length, speed, transform, keyframes and effects. One Undo brings the original and its trim back. To play it without sound, mute the clip.
+- **Safety:** an existing name is kept unless you pass `--replace`. A failed, cancelled or timed-out run (default 3600 s, `--timeout SECONDS`) leaves the earlier file unchanged.
+
 ## Camera shake
 
 Visual elements (video, image, text, sticker, graphic and compound clips) take a shake that is added on top of their own transform. Position, zoom and rotation keyframes stay as they are.

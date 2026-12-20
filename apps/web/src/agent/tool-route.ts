@@ -3,7 +3,8 @@
 // BOPENCUT_CUTOUT, BOPENCUT_UPSCALE, BOPENCUT_IMAGE_TO_3D, BOPENCUT_AUTO_RIG) into separated/clip-<hash>.voice.wav and .background.wav,
 // cutouts/clip-<hash>.webm (.png), upscaled/clip-<hash>-x<scale>.mp4 (.png) or models/clip-<hash>.glb, or through FFmpeg (or the voice noise reduction command,
 // BOPENCUT_DENOISE_AI, for the strength "ai") into denoised/clip-<hash>-<strength>.wav, or, for Remove a logo or text, into
-// cleaned/clip-<hash>-<fill>-<area>.mp4 (.png; the preview of a background: clip-<hash>-background.png), under AGENT_FILES_ROOT. The editor then imports the files and lays them beside the clip. A run takes a background job slot, like the server's other FFmpeg work,
+// cleaned/clip-<hash>-<fill>-<area>.mp4 (.png; the preview of a background: clip-<hash>-background.png), or, for Reverse, into
+// reversed/clip-<hash>.mp4, under AGENT_FILES_ROOT. The editor then imports the files and lays them beside the clip. A run takes a background job slot, like the server's other FFmpeg work,
 // and stops when the editor cancels the request.
 import { createHash } from "node:crypto";
 import { runBackgroundProcess } from "@/retrieval/process";
@@ -16,6 +17,7 @@ import { MAX_SEPARATE_SECONDS, separateCommand } from "./separate";
 import { FILL_NAMES, isRemoveFill } from "@/editing/remove-area-fill";
 import { MAX_REMOVE_SECONDS, removeAreaCommand } from "./remove-area";
 import { isUpscaleFactor, MAX_UPSCALE_SECONDS, upscaleCommand } from "./upscale";
+import { MAX_REVERSE_SECONDS, reverseCommand } from "./reverse";
 import { readJsonLimited, TOO_LARGE } from "./request-body";
 
 const ID = /^[\w-]{1,128}$/;
@@ -30,6 +32,7 @@ const TOOLS = {
 	// FFmpeg's own filter: always there. Its "ai" strength runs BOPENCUT_DENOISE_AI.
 	denoise: { env: null, maxSeconds: MAX_DENOISE_SECONDS, run: denoiseCommand, failed: "The noise could not be reduced." },
 	"remove-area": { env: null, maxSeconds: MAX_REMOVE_SECONDS, run: removeAreaCommand, failed: "The area could not be taken out." },
+	reverse: { env: null, maxSeconds: MAX_REVERSE_SECONDS, run: reverseCommand, failed: "The clip could not be reversed." },
 };
 /** The voice noise reduction command, for Reduce noise's "ai" strength. */
 const DENOISE_AI_ENV = "BOPENCUT_DENOISE_AI";
