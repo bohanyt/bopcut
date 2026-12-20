@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { withOutlineOpacity } from "@/services/renderer/compositor/outline-opacity";
-import type { FrameDescriptor, LayerDescriptor } from "@/services/renderer/compositor/types";
+import type { FrameDescriptor, FramePass, LayerDescriptor } from "@/services/renderer/compositor/types";
 import { buildOutlinePasses } from "./outline";
 
 const fullHd = { width: 1920, height: 1080 };
@@ -24,6 +24,7 @@ describe("the outline's passes", () => {
 });
 
 describe("a clip that fades", () => {
+	const line = (params = {}) => passes(params) as FramePass[];
 	const blur = [{ shader: "gaussian-blur", uniforms: { u_sigma: 4 } }];
 	const layer = (opacity: number, effectPassGroups: LayerDescriptor["effectPassGroups"], more: Partial<LayerDescriptor> = {}) =>
 		({ textureId: "a", opacity, effectPassGroups, masks: [], ...more }) as unknown as LayerDescriptor;
@@ -32,17 +33,17 @@ describe("a clip that fades", () => {
 		effectPassGroups.flat().filter(({ shader }) => shader === "outline-composite").map(({ uniforms }) => uniforms.u_opacity);
 
 	test("is drawn solid, and fades together with its outline; with two, at the last one", () => {
-		const faded = drawn({ type: "layer", ...layer(0.3, [passes(), blur, passes({ width: 4 }), blur]) });
+		const faded = drawn({ type: "layer", ...layer(0.3, [line(), blur, line({ width: 4 }), blur]) });
 		expect(faded.opacity).toBe(1);
 		expect(lineOpacity(faded)).toEqual([1, 0.3]);
 		expect(faded.effectPassGroups[1]).toBe(blur as never);
 	});
 
 	test("also in the moments of motion blur and in a transition; a layer without an outline stays as it is", () => {
-		const moving = drawn({ type: "layer", ...layer(0.5, [passes()], { motion: [layer(0.4, [passes()]), layer(0.6, [passes()])] }) });
+		const moving = drawn({ type: "layer", ...layer(0.5, [line()], { motion: [layer(0.4, [line()]), layer(0.6, [line()])] }) });
 		expect(moving.motion?.map((moment) => [moment.opacity, lineOpacity(moment)])).toEqual([[1, [0.4]], [1, [0.6]]]);
 		const plain = layer(0.5, [blur]);
-		const mixed = drawn({ type: "transition", from: layer(0.2, [passes()]), to: plain });
+		const mixed = drawn({ type: "transition", from: layer(0.2, [line()]), to: plain });
 		expect([mixed.from.opacity, lineOpacity(mixed.from)]).toEqual([1, [0.2]]);
 		expect(mixed.to).toBe(plain);
 	});
