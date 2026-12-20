@@ -56,10 +56,13 @@ import {
 import { deleteProjectFiles, projectMarker } from "@/services/storage/server/project-delete";
 import { versionsResponse } from "@/services/storage/server/versions-route";
 import { openProjectFile, ProjectFileError, projectFileStream } from "@/services/storage/server/project-file";
+import { clearRemakeable, storageUsage } from "@/services/storage/server/usage";
 import { tellProjectTabs } from "@/agent/wake-server";
 
 /** The largest project (or sound list) saved: generous, but a body is never held in memory without end. */
 const MAX_PROJECT_BYTES = 256 * 1024 * 1024;
+/** The agent workspace (frames and exports are there), as the agent routes find it. */
+const WORKSPACE = path.resolve(process.env.AGENT_WORKSPACE ?? path.join(process.cwd(), "..", "..", "workspace"));
 /** A saved media's details, its word list included. */
 const MAX_MEDIA_METADATA_BYTES = 64 * 1024 * 1024;
 /** A thumbnail, as a picture or as text. */
@@ -197,6 +200,14 @@ async function handle(
 			// Media removed for Undo in projects not opened again goes a day later (not waited for).
 			void sweepRemovedMedia(ids);
 			return Response.json(summaries);
+		}
+		// The Storage card (#1995): sizes measured when it asks, and Clear for what bopcut makes again.
+		if (s[0] === "usage" && s.length === 1 && method === "GET") return Response.json(await storageUsage({ workspace: WORKSPACE }));
+		if (s[0] === "usage" && s[1] === "clear" && s.length === 2 && method === "POST") {
+			const read = await readJsonLimited(req, MAX_SMALL_BYTES);
+			const what = (read as { what?: unknown } | null)?.what;
+			if (what !== "frames" && what !== "trash") return Response.json({ error: "what must be frames or trash" }, { status: 400 });
+			return Response.json({ freed: await clearRemakeable(what, { workspace: WORKSPACE }) });
 		}
 		// A project as one file (#1990): GET .../projects/<id>/file saves it, POST project-file opens one.
 		if (s[0] === "project-file" && s.length === 1 && method === "POST") {

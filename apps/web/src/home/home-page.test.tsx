@@ -63,11 +63,30 @@ let setupStatus: Record<string, unknown> = readySetup;
 const posts: { url: string; body: unknown }[] = [];
 const projectFiles: unknown[] = [];
 let projectFileAnswer = () => Response.json({ id: "p9", name: "Trip", media: false });
+const MB = 1024 * 1024;
+let usage = {
+	projects: [{ id: "big", name: "Big trip", bytes: 1536 * MB, versions: 3 * MB }, { id: "p1", name: "Podcast 12", bytes: 20 * MB, versions: 0 }],
+	proxies: 700 * MB, frames: 40 * MB, exports: 2048 * MB, trash: 0, app: { bytes: 410 * MB, whole: true }, whole: true,
+};
+const usageReads: string[] = [];
 
 beforeAll(() => {
 	for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
 	globalThis.fetch = (async (url: string, init?: RequestInit) => {
 		if (String(url) === "/api/agent/inbox") return Response.json(inbox);
+		if (String(url) === "/api/storage/usage") {
+			usageReads.push(String(url));
+			return Response.json(usage);
+		}
+		if (String(url) === "/api/proxies" && init?.method === "DELETE") {
+			usage = { ...usage, proxies: 0 };
+			return new Response(null, { status: 204 });
+		}
+		if (String(url) === "/api/storage/usage/clear") {
+			posts.push({ url: String(url), body: JSON.parse(String(init?.body)) });
+			usage = { ...usage, frames: 0 };
+			return Response.json({ freed: 40 * MB });
+		}
 		if (String(url) === "/api/storage/project-file") {
 			projectFiles.push(init?.body);
 			return projectFileAnswer();
@@ -509,6 +528,36 @@ test("Open a project file sends the chosen file, then opens the editor on it; a 
 	await choose(trip);
 	expect(pushed).toEqual([]);
 	expect(errors.mock.calls.at(-1) as unknown).toEqual(["The project file was not opened", expect.objectContaining({ description: "“Trip” is already here. Open it from the projects page, or delete it first to open this copy instead." })]);
+});
+
+test("Storage on Setup is measured when asked: projects biggest first, and Clear for what bopcut makes again (#1995)", async () => {
+	usageReads.length = 0;
+	await show("http://127.0.0.1:3000/?tab=setup");
+	await settle();
+	const card = dom.document.querySelector("[data-storage-card]")!;
+	expect(card.textContent).toContain("Measured when you ask.");
+	expect(usageReads).toEqual([]);
+	await act(async () => { (card.querySelector("[data-storage-measure]") as unknown as HTMLElement).click(); });
+	await settle();
+	expect(usageReads).toHaveLength(1);
+	expect(card.textContent).toContain("bopcut uses 4.6 GB on this computer.");
+	expect([...card.querySelectorAll("[data-storage-project]")].map((row) => row.getAttribute("data-storage-project"))).toEqual(["big", "p1"]);
+	const big = card.querySelector("[data-storage-project='big']")!;
+	expect(big.textContent).toContain("1.5 GB");
+	expect(big.textContent).toContain("earlier versions 3 MB");
+	expect(big.querySelector("a")?.getAttribute("href")).toBe("/editor/big");
+	// Nothing in the trash: no row for it. Scrub copies always have one.
+	expect([...card.querySelectorAll("[data-storage-part]")].map((row) => row.getAttribute("data-storage-part"))).toEqual(["proxies", "frames", "exports", "app"]);
+	const successes = spy(toast, "success", () => "");
+	await act(async () => { (card.querySelector("[data-storage-clear='frames']") as unknown as HTMLElement).click(); });
+	await settle();
+	expect(posts.at(-1)).toEqual({ url: "/api/storage/usage/clear", body: { what: "frames" } });
+	expect(successes.mock.calls.at(-1)?.[0] as unknown).toBe("40 MB cleared");
+	expect(card.querySelector("[data-storage-part='frames']")).toBeNull();
+	await act(async () => { (card.querySelector("[data-storage-clear='proxies']") as unknown as HTMLElement).click(); });
+	await settle();
+	expect(card.querySelector("[data-storage-part='proxies']")?.textContent).toContain("0 bytes");
+	expect(usageReads).toHaveLength(3);
 });
 
 test("a page opened in a window without focus reads the list again when the window is focused (#1164)", async () => {
