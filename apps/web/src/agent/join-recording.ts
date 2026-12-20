@@ -2,7 +2,8 @@
 // few minutes or at a size limit, or one restarted after a dropped connection (NDI). The files are read with
 // ffprobe and grouped as the editor groups them (media/split-recording). Each recording of two or more parts is
 // encoded once into a video the browser decodes, beside its first part: "NAME joined.webm" (VP9 with
-// transparency) when the first part has transparent pixels, else "NAME joined.mp4" (H.264). Parts that carry a
+// transparency) when the first part has transparent pixels, else "NAME joined.mp4" (H.264). H.264 parts that every
+// browser plays, with no gaps to fill, are put together without encoding the picture. Parts that carry a
 // start timecode are joined in real time (media/split-join): each where it started, the gaps transparent or
 // black and silent, so the join stays in sync with a separate audio recording. Others are joined back to back.
 import { randomUUID } from "node:crypto";
@@ -11,7 +12,7 @@ import path from "node:path";
 import { isDiskFull } from "@/media/convert-disk";
 import { ffmpegProgressReader } from "@/media/convert-progress";
 import { planSplitJoin } from "@/media/split-join";
-import { joinSplitRecording } from "@/media/split-join-server";
+import { copyableParts, copySplitRecording, joinSplitRecording } from "@/media/split-join-server";
 import { detectSplitRecordingGroups, type SplitGroup, type SplitProbe, type SplitTiming } from "@/media/split-recording";
 import { ALPHA_PIXEL_FORMAT, convertLimits, convertLowPriority, encodeStallGuard, hasTransparentPixel, oneAtATime, probeVideo } from "@/media/video-convert-server";
 import { Cancelled } from "@/retrieval/jobs";
@@ -31,6 +32,8 @@ const VIDEO_EXTENSIONS = new Set([".mov", ".mp4", ".m4v", ".mkv", ".webm", ".avi
 export const MAX_JOIN_FILES = 2000;
 /** What the join is written as: transparency needs VP9 in WebM. */
 const TARGETS = { alpha: { extension: ".webm", codec: "vp9" }, opaque: { extension: ".mp4", codec: "h264" } } as const;
+/** The H.264 every browser plays: 8 bits, with halved color. */
+const PLAYED_PIXELS = /^yuvj?420p$/;
 
 export type JoinRecordingInput = {
 	/** A folder under AGENT_FILES_ROOT: its videos, not those in its subfolders. */
@@ -143,6 +146,7 @@ export type JoinedRecording = {
 	reason?: string;
 	path?: string;
 	hadAlpha?: boolean;
+	/** "copy" when the parts' picture was kept as it is. */
 	encoder?: string | null;
 	/** False when a join newer than every part was there and is answered as it is. */
 	converted?: boolean;
@@ -288,6 +292,8 @@ export async function joinRecordingCommand(input: JoinRecordingInput, filesRoot:
 						if (found?.codec === made.codec) return result(null, false);
 					}
 				}
+				const asTheyAre = first.codec === made.codec && PLAYED_PIXELS.test(first.pixelFormat) && !(summary.realTime && summary.gaps) &&
+					await copyableParts({ run, ffprobe, files: parts.map(({ probe }) => probe.file) });
 				// Written beside the target and renamed over it once done; the name ends in the extension, which tells FFmpeg the container.
 				const staged = path.join(path.dirname(target), `.${path.basename(target)}.${randomUUID().slice(0, 8)}${made.extension}`);
 				const plan = summary.duration;
@@ -299,13 +305,15 @@ export async function joinRecordingCommand(input: JoinRecordingInput, filesRoot:
 				}, stall.reported));
 				try {
 					// One conversion at a time with the editor's imports: VP9 already uses every core.
-					const { encoder } = await oneAtATime(signal, () => {
+					const { encoder } = await oneAtATime(signal, async () => {
 						onStage?.({ doing: "joining", index: toJoin.indexOf(recording) + 1, count: toJoin.length });
-						return joinSplitRecording({
+						const options = {
 							parts: parts.map(({ probe, start }) => ({ file: probe.file, start, duration: probe.duration! })), fps: first.fps!, realTime: summary.realTime,
-							alpha, webm: alpha, output: staged, scratch, encode: stall.wrap(encode), runner, ffmpeg, maxBytes,
+							webm: alpha, output: staged, scratch, encode: stall.wrap(encode), runner, ffmpeg, maxBytes,
 							signal: AbortSignal.any([active, deadline = AbortSignal.timeout(limit)]),
-						});
+						};
+						if (asTheyAre && await copySplitRecording({ ...options, ffprobe })) return { encoder: "copy" };
+						return joinSplitRecording({ ...options, alpha });
 					}, () => onStage?.({ doing: "waiting" }));
 					if ((await fs.stat(staged)).size >= maxBytes) {
 						throw new Error(`The joined video would be larger than ${Math.round(maxBytes / MIB)} MB (BOPENCUT_CONVERT_MAX_MB); nothing was saved.`);

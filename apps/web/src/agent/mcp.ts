@@ -606,7 +606,8 @@ export const MCP_TOOLS = [
 		name: "join_recording", title: "Join a recording split into many files",
 		description: "Finds the recordings among videos under the agent files folder that a recorder split into parts (a new file every few minutes, " +
 			"or after a dropped NDI connection) and joins each into one video the browser plays, beside its first part: \"NAME joined.webm\" (VP9 with " +
-			"transparency) when its frames have transparent pixels, else \"NAME joined.mp4\" (H.264). Parts with a start timecode are joined in real time, " +
+			"transparency) when its frames have transparent pixels, else \"NAME joined.mp4\" (H.264; H.264 parts with no gaps to fill are put together in " +
+			"seconds, without encoding the picture). Parts with a start timecode are joined in real time, " +
 			"each where it started and the gaps transparent or black and silent, so the join stays in sync with a separate audio recording; others back to back. " +
 			"Call it with plan: true first to see the recordings found. A recording ordered only by when its files were last written is not joined: pass its " +
 			"paths in order with inOrder. A join newer than every part is answered as it is. Each joined asset goes into a submit_draft add op as it is. " +
