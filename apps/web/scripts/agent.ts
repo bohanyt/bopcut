@@ -63,7 +63,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			...(command === "auto-rig" && { name: { type: "string" }, file: { type: "string" }, media: { type: "string" }, replace: { type: "boolean" } }),
 			...(command === "convert-video" && { file: { type: "string" }, replace: { type: "boolean" } }),
 			...(command === "join-recording" && { folder: { type: "string" }, file: { type: "string", multiple: true }, "in-order": { type: "boolean" }, plan: { type: "boolean" }, replace: { type: "boolean" } }),
-			...(command === "candidates" && { propose: { type: "string" } }),
+			...(command === "candidates" && { propose: { type: "string" }, media: { type: "string" } }),
 			...(command === "find-media" && { query: { type: "string" }, type: { type: "string" }, folder: { type: "string" }, limit: { type: "string" } }),
 			...(command === "assemble" && { script: { type: "string" }, plan: { type: "string" }, voices: { type: "string" }, gap: { type: "string" },
 				start: { type: "string" }, "caption-preset": { type: "string" }, name: { type: "string" }, submit: { type: "boolean" } }),
@@ -192,8 +192,8 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 		};
 	}
 	if (command === "candidates") {
-		if (!projectId) throw new Error("Use candidates --project-id ID [--propose FILE|-]: without --propose, the candidates and the person's choices.");
-		return { command: "candidates" as const, projectId, ...(typeof values.propose === "string" && { propose: values.propose }), timeoutMs };
+		if (!projectId) throw new Error("Use candidates --project-id ID [--media NAME] [--propose FILE|-]: without --propose, the candidates and the person's choices; with --media, the moments of that recording.");
+		return { command: "candidates" as const, projectId, ...(typeof values.media === "string" && { media: values.media }), ...(typeof values.propose === "string" && { propose: values.propose }), timeoutMs };
 	}
 	if (command === "find-media") {
 		const use = "Use find-media [--query WORDS] [--type video|image|audio] [--folder PATH] [--limit N]: media files under AGENT_FILES_ROOT, best match first.";
@@ -608,7 +608,7 @@ export async function main(args: string[], minRenderSeconds = minRenderTimeout) 
 		const workspace = path.resolve(process.env.AGENT_WORKSPACE ?? path.join(webDir, "..", "..", "workspace"));
 		process.env.BOPENCUT_DATA ??= path.join(webDir, "..", "..", "workspace");
 		const { candidatesCommand } = await import("../src/candidates/candidates-command");
-		return candidatesCommand({ projectId: options.projectId, propose: options.propose }, workspace, path.resolve(process.env.AGENT_FILES_ROOT ?? workspace));
+		return candidatesCommand({ projectId: options.projectId, media: options.media, propose: options.propose }, workspace, path.resolve(process.env.AGENT_FILES_ROOT ?? workspace));
 	}
 	if (options.command === "find-media") {
 		const webDir = path.resolve(import.meta.dir, "..");

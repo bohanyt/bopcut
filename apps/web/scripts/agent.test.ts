@@ -91,6 +91,7 @@ test("candidates needs a project, and --propose names a file or - for stdin", ()
 	expect(parseArgs(["candidates", "--project-id", "p"])).toEqual({ command: "candidates", projectId: "p", timeoutMs: 30_000 });
 	expect(parseArgs(["candidates", "--project-id", "p", "--propose", "-"])).toMatchObject({ propose: "-" });
 	expect(parseArgs(["candidates", "--project-id", "p", "--propose", "ideas.json"])).toMatchObject({ propose: "ideas.json" });
+	expect(parseArgs(["candidates", "--project-id", "p", "--media", "Stream"])).toMatchObject({ media: "Stream" });
 	expect(() => parseArgs(["candidates"])).toThrow("Use candidates --project-id ID");
 });
 

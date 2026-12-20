@@ -73,7 +73,7 @@ test("the agent proposes files under the files root, and a goal proposed again k
 		.rejects.toThrow("No file at sections/missing.mp4 under AGENT_FILES_ROOT.");
 	await expect(proposeCandidates(workspace, files, "demo", proposal([{ title: "Out", path: "../outside.mp4", end: 2 }]))).rejects.toThrow("No file at");
 	await expect(proposeCandidates(workspace, files, "demo", { goalId: "A03" })).rejects.toThrow("label");
-	expect(await readCandidates(workspace, "demo")).toEqual({ goals: [], decisions: [] });
+	expect(await readCandidates(workspace, "demo")).toEqual({ goals: [], decisions: [], recordings: [] });
 
 	const goal = await proposeCandidates(workspace, files, "demo", proposal());
 	expect(goal).toMatchObject({ goalId: "A03", label: "The bridge opens", target: { start: 8, duration: 4 } });
@@ -114,13 +114,13 @@ test("the person's picks, rejections and restores are kept, oldest first", async
 test("a damaged file reads as no candidates, and malformed entries are left out", async () => {
 	await fs.mkdir(path.dirname(candidatesFile(workspace, "demo")), { recursive: true });
 	await fs.writeFile(candidatesFile(workspace, "demo"), "{not json");
-	expect(await readCandidates(workspace, "demo")).toEqual({ goals: [], decisions: [] });
+	expect(await readCandidates(workspace, "demo")).toEqual({ goals: [], decisions: [], recordings: [] });
 	const kept = { id: "a", title: "A", path: "x.mp4", type: "video" as const };
 	const picked = { at: "2026-12-01T00:00:00.000Z", goalId: "ok", candidateId: "a", action: "pick" as const };
 	const goal = { goalId: "ok", label: "Ok", target: { start: 1 }, proposedAt: picked.at };
 	expect(cleanCandidates({ goals: [{ ...goal, candidates: [kept, { title: "no id" }, { ...kept, type: "pdf" }] }, { goalId: "bad id" }],
 		decisions: [picked, { ...picked, action: "keep" }, { ...picked, at: undefined }] }))
-		.toEqual({ goals: [{ ...goal, candidates: [kept] }], decisions: [picked] });
+		.toEqual({ goals: [{ ...goal, candidates: [kept] }], decisions: [picked], recordings: [] });
 });
 
 test("the editor reads the candidates and sends the person's decision over the route", async () => {
@@ -140,7 +140,7 @@ test("the editor reads the candidates and sends the person's decision over the r
 
 test("the CLI lists the candidates, and proposes one goal or several from a file", async () => {
 	await expect(candidatesCommand({ projectId: "missing" }, workspace, files)).rejects.toThrow("No such project.");
-	expect(await candidatesCommand({ projectId: "demo" }, workspace, files)).toEqual({ goals: [], decisions: [] });
+	expect(await candidatesCommand({ projectId: "demo" }, workspace, files)).toEqual({ goals: [], decisions: [], recordings: [] });
 	const file = path.join(root, "proposals.json");
 	await fs.writeFile(file, JSON.stringify([proposal(), proposal([{ title: "Gone", path: "sections/missing.mp4", end: 2 }], { goalId: "B01" })]));
 	await expect(candidatesCommand({ projectId: "demo", propose: file }, workspace, files))

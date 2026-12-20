@@ -50,9 +50,10 @@ export function onTabStreamMessage(listener: (projectId: string, event: string, 
  * The named events other features send on the stream (the wake and sync clients forward these):
  * `project` says the open project was renamed or deleted elsewhere (see `ProjectStreamEvent`);
  * `release` asks the tab that edits the project to save and let another tab edit it (editing-client.ts);
- * `blender` brings a model saved in Blender, or a scene sent from it (editing/open-in-blender.ts).
+ * `blender` brings a model saved in Blender, or a scene sent from it (editing/open-in-blender.ts);
+ * `candidates` says the agent proposed footage or moments, to read again (candidates/waiting.ts).
  */
-export const TAB_STREAM_EVENTS = ["proxies", "project", "release", "blender"] as const;
+export const TAB_STREAM_EVENTS = ["proxies", "project", "release", "blender", "candidates"] as const;
 
 /**
  * The open project changed on disk elsewhere (another tab or device, the project list, an agent):

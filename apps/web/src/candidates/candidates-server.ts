@@ -1,8 +1,10 @@
 // Footage candidates on disk: `AGENT_WORKSPACE/candidates/<projectId>.json`. Writes of one project run one
 // after another (the agent's proposals and the editor's decisions come through different routes).
 import { createHash } from "node:crypto";
+import { promises as fs } from "node:fs";
 import path from "node:path";
 import { fileInside } from "@/agent/inside";
+import { tellProjectTabs } from "@/agent/wake-server";
 import { atomicWrite, readJson } from "@/services/storage/server/files";
 import {
 	type Candidate, type CandidateAction, type CandidateGoal, type Candidates, cleanCandidates, emptyCandidates, GOAL_ID, MAX_DECISIONS, MAX_GOALS, parseProposal,
@@ -29,6 +31,31 @@ export async function readCandidates(workspace: string, projectId: string): Prom
 }
 
 /**
+ * What a write goes on from. Only a missing file is an empty one: one that cannot be read now fails the write, which would
+ * lose what is in it, and a damaged one is kept beside the new one.
+ */
+async function storedCandidates(workspace: string, projectId: string): Promise<Candidates> {
+	const file = candidatesFile(workspace, projectId);
+	try {
+		return cleanCandidates(await readJson(file) ?? emptyCandidates());
+	} catch (error) {
+		if (!(error instanceof SyntaxError)) throw error;
+		await fs.copyFile(file, `${file}.damaged`);
+		return emptyCandidates();
+	}
+}
+
+/** Changes a project's stored candidates, after the writes before it. */
+export function changeCandidates(workspace: string, projectId: string, change: (stored: Candidates) => Candidates): Promise<Candidates> {
+	const file = candidatesFile(workspace, projectId);
+	return serialized(file, async () => {
+		const next = change(await storedCandidates(workspace, projectId));
+		await atomicWrite(file, JSON.stringify(next, null, 1));
+		return next;
+	});
+}
+
+/**
  * The agent's candidates for a goal. Each file must be under AGENT_FILES_ROOT. The same goalId again
  * replaces that goal's candidates; one the person rejected stays rejected when it is proposed again.
  */
@@ -40,7 +67,7 @@ export function proposeCandidates(workspace: string, filesRoot: string, projectI
 		for (const item of proposal.items) {
 			if (!await fileInside(filesRoot, ...item.path.split("/")).catch(() => null)) throw new Error(`No file at ${item.path} under AGENT_FILES_ROOT.`);
 		}
-		const stored = await readCandidates(workspace, projectId);
+		const stored = await storedCandidates(workspace, projectId);
 		const before = stored.goals.find((goal) => goal.goalId === proposal.goalId);
 		const rejected = new Set(before?.candidates.filter((candidate) => candidate.rejected).map((candidate) => candidate.id));
 		const seen = new Set<string>();
@@ -55,6 +82,7 @@ export function proposeCandidates(workspace: string, filesRoot: string, projectI
 		const goal: CandidateGoal = { goalId: proposal.goalId, label: proposal.label, target: proposal.target, proposedAt: new Date().toISOString(), candidates };
 		const goals = [...stored.goals.filter((each) => each.goalId !== goal.goalId), goal].slice(-MAX_GOALS);
 		await atomicWrite(file, JSON.stringify({ ...stored, goals }, null, 1));
+		tellProjectTabs(projectId, "candidates", {});
 		return goal;
 	});
 }
@@ -68,7 +96,7 @@ export function decideCandidate(workspace: string, projectId: string, body: unkn
 	}
 	const file = candidatesFile(workspace, projectId);
 	return serialized(file, async () => {
-		const stored = await readCandidates(workspace, projectId);
+		const stored = await storedCandidates(workspace, projectId);
 		const goal = stored.goals.find((each) => each.goalId === goalId);
 		if (!goal?.candidates.some((candidate) => candidate.id === id)) throw new Error("No such candidate (the agent may have proposed new ones).");
 		const rejected = action === "reject" ? true : action === "restore" ? false : undefined;
@@ -81,7 +109,7 @@ export function decideCandidate(workspace: string, projectId: string, body: unkn
 			}),
 		});
 		const decisions = [...stored.decisions, { at: new Date().toISOString(), goalId, candidateId: id, action: action as CandidateAction }].slice(-MAX_DECISIONS);
-		const next = { goals: goals.slice(-MAX_GOALS), decisions };
+		const next = { ...stored, goals: goals.slice(-MAX_GOALS), decisions };
 		await atomicWrite(file, JSON.stringify(next, null, 1));
 		return next;
 	});

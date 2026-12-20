@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { dismissToast } from "@/utils/toast";
 import { Button } from "@/components/ui/button";
@@ -11,69 +11,28 @@ import { useI18n } from "@/i18n/provider";
 import { localizeErrorDetail } from "@/i18n/error-details";
 import { cn } from "@/utils/ui";
 import { pickCandidate, PickError } from "@/editing/pick-candidate";
-import { type Candidate, type CandidateAction, type CandidateGoal, type Candidates, candidateSeconds, clock, emptyCandidates } from "../candidates";
+import { openFindMoments } from "@/media/find-moments/store";
+import { type Candidate, type CandidateAction, type CandidateGoal, candidateSeconds, clock } from "../candidates";
+import { waitingMoments } from "../moments";
 import { placedCandidate } from "../place";
-import { candidatesListOpened, noteCandidates } from "@/candidates/waiting";
+import { useCandidates } from "../use-candidates";
 
 const fileUrl = (path: string) => `/api/agent/file?p=${encodeURIComponent(path)}`;
 
 /**
  * Footage the agent found per moment (#13): the person picks a card, which places it at the moment's time
- * (or swaps the earlier pick), or rejects cards so the agent proposes better ones. Read when the tab opens
- * and when the window gets focus again, as the Brief is.
+ * (or swaps the earlier pick), or rejects cards so the agent proposes better ones. Moments of a recording in Media
+ * (#1725) are judged beside its words: a row here leads there.
  */
 export function CandidatesView() {
 	const { t } = useI18n();
-	const projectId = useEditor((e) => e.project.getActiveOrNull()?.metadata.id ?? null);
+	const { projectId, candidates, loaded, send } = useCandidates();
 	const projectName = useEditor((e) => e.project.getActiveOrNull()?.metadata.name ?? "");
 	const tracks = useEditor((e) => e.scenes.getActiveSceneOrNull()?.tracks ?? null);
 	const media = useEditor((e) => e.media.getAssets());
-	const [candidates, setCandidates] = useState<Candidates>(emptyCandidates);
-	const [loaded, setLoaded] = useState(false);
-	// The list last read: the badge counts only what was read for the project open now.
-	const [readFrom, setReadFrom] = useState<string | null>(null);
 	const [busy, setBusy] = useState<string | null>(null);
 
-	const url = projectId && `/api/agent/candidates?projectId=${encodeURIComponent(projectId)}`;
-	// A read that answers after another project opened is dropped.
-	const load = useCallback(async (live: () => boolean) => {
-		if (!url) return;
-		const response = await fetch(url, { cache: "no-store" }).catch(() => null);
-		const read = response?.ok ? await response.json().catch(() => null) as Candidates | null : null;
-		if (!live()) return;
-		if (read) {
-			setCandidates(read);
-			setReadFrom(url);
-		}
-		setLoaded(true);
-	}, [url]);
-	useEffect(() => {
-		let live = true;
-		const again = () => void load(() => live);
-		const closed = candidatesListOpened();
-		setCandidates(emptyCandidates());
-		setLoaded(false);
-		again();
-		window.addEventListener("focus", again);
-		return () => {
-			live = false;
-			closed();
-			window.removeEventListener("focus", again);
-		};
-	}, [load]);
-	// The rail's badge counts what this list shows.
-	useEffect(() => {
-		if (projectId && url && readFrom === url) noteCandidates(projectId, candidates);
-	}, [projectId, url, readFrom, candidates]);
-
-	const decide = async (goal: CandidateGoal, candidate: Candidate, action: CandidateAction) => {
-		if (!url) return false;
-		const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ goalId: goal.goalId, candidateId: candidate.id, action }) }).catch(() => null);
-		if (!response?.ok) return false;
-		setCandidates(await response.json() as Candidates);
-		return true;
-	};
+	const decide = (goal: CandidateGoal, candidate: Candidate, action: CandidateAction) => send({ goalId: goal.goalId, candidateId: candidate.id, action });
 
 	const pick = async (goal: CandidateGoal, candidate: Candidate) => {
 		setBusy(candidate.id);
@@ -98,6 +57,10 @@ export function CandidatesView() {
 	};
 
 	const goals = useMemo(() => [...candidates.goals].sort((a, b) => a.target.start - b.target.start), [candidates.goals]);
+	const recordings = candidates.recordings.flatMap((recording) => {
+		const asset = media.find(({ id }) => id === recording.mediaId), count = waitingMoments(recording);
+		return asset && count ? [{ id: asset.id, name: asset.name, count }] : [];
+	});
 	if (!projectId) return null;
 	return (
 		<div className="flex h-full flex-col gap-3 overflow-y-auto p-3" data-candidates>
@@ -105,7 +68,13 @@ export function CandidatesView() {
 				<p className="text-muted-foreground text-xs">{t("candidates.intro")}</p>
 				<CopyButton text={candidatesPrompt({ id: projectId, name: projectName })} label={t("candidates.copyPrompt")} className="self-start" />
 			</div>
-			{loaded && goals.length === 0 && <p className="text-muted-foreground text-sm">{t("candidates.empty")}</p>}
+			{recordings.map(({ id, name, count }) => (
+				<div key={id} className="bg-card flex items-center gap-2 rounded-md border p-2" data-moments-of={id}>
+					<p className="min-w-0 flex-1 text-xs break-words">{t("candidates.momentsIn", { name, count })}</p>
+					<Button size="sm" className="h-6 shrink-0 px-2 text-[11px] pointer-coarse:h-9" onClick={() => openFindMoments({ projectId, mediaId: id, view: "moments" })}>{t("common.open")}</Button>
+				</div>
+			))}
+			{loaded && goals.length === 0 && recordings.length === 0 && <p className="text-muted-foreground text-sm">{t("candidates.empty")}</p>}
 			{goals.map((goal) => {
 				const placed = tracks ? placedCandidate({ goal, tracks, media }) : null;
 				const open = goal.candidates.filter((candidate) => !candidate.rejected);

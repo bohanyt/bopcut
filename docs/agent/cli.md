@@ -42,6 +42,7 @@ bun run agent auto-rig --name hero-rigged --file models/hero.glb
 bun run agent convert-video --file recordings/take.mov
 bun run agent join-recording --folder recordings/ndi --plan
 bun run agent candidates --project-id ID --propose candidates.json
+bun run agent candidates --project-id ID --media talk.mp4 --propose moments.json
 bun run agent find-media --query "crowd night" --type video
 bun run agent assemble --script script.txt --plan plan.json --submit --project-id ID
 bun run agent import --file bundle/part-2.json
