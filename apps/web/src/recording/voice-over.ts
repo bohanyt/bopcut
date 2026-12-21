@@ -18,7 +18,7 @@ import { takeSound, type TakeSound } from "./mic-check";
 import { Microphone, microphoneError, type MicrophoneInput, type OpenMicrophone } from "./microphone";
 import { findUneditedTake, placeTake, placeTakeCommand, type PlacedTake, type TakeAsset } from "./take-placement";
 import { alignedStartFrame, trimPcmStart, wavParts } from "./wav";
-import { scriptLineInView, takeNameWithLines } from "./script-store";
+import { scriptLineInView, takeNameWithLines, takeNumber } from "./script-store";
 import { requestTakeWords } from "./take-words";
 
 /** Seconds counted before a take starts: 0 starts at once (recording line after line from the script). */
@@ -40,14 +40,7 @@ type Session = {
  * `Voice 3 · A03–A05` all take 3.
  */
 export function nextTakeNumber(names: string[], templates: string[]): number {
-	const patterns = templates.map((template) => {
-		const [before, after = ""] = template.split("{number}").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-		return new RegExp(`^${before}(\\d+)${after}(?:\\.wav)?(?: · .*)?$`, "iu");
-	});
-	const taken = new Set(names.flatMap((name) => patterns.flatMap((pattern) => {
-		const match = pattern.exec(name.trim());
-		return match ? [Number(match[1])] : [];
-	})));
+	const taken = new Set(names.map((name) => takeNumber(name, templates)));
 	let number = 1;
 	while (taken.has(number)) number++;
 	return number;

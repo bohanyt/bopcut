@@ -17,7 +17,7 @@ import { isHttpUrl, parseTime } from "../src/retrieval/time";
 import { joinNegativeValues } from "./cli-args";
 import { loadEnvLocal } from "./retrieval-cli";
 
-const commands = ["status", "selection", "notes", "export", "frames", "transcript", "transcript-view", "words", "narration-plan", "view", "review", "draft-check", "scorecard", "voice", "separate", "denoise", "cutout", "upscale", "remove-area", "reverse", "stabilize", "image-to-3d", "auto-rig", "convert-video", "join-recording", "candidates", "find-media", "silence-plan", "beats", "clean-takes", "read-timeline", "apply-ops", "read-changes", "mixes", "angles", "versions", "assemble", "import", "packs", "templates"] as const;
+const commands = ["status", "selection", "notes", "export", "frames", "transcript", "transcript-view", "words", "narration-plan", "view", "review", "draft-check", "scorecard", "voice", "separate", "denoise", "cutout", "upscale", "remove-area", "reverse", "stabilize", "image-to-3d", "auto-rig", "convert-video", "join-recording", "candidates", "find-media", "silence-plan", "beats", "clean-takes", "save-takes", "read-timeline", "apply-ops", "read-changes", "mixes", "angles", "versions", "assemble", "import", "packs", "templates"] as const;
 type Command = typeof commands[number];
 const usage = `Use: bun run agent <${commands.join("|")}> [--project-id ID] [--timeout SECONDS]`;
 const transcriptUsage = "Use: bun run agent transcript <url> [--lang CODE] [--range START-END | --last T] [--timeout S] [--project-id ID]";
@@ -348,12 +348,16 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 		if (typeof values.after !== "string" || !/^\d+$/.test(values.after)) throw new Error("Use read-changes --project-id ID --after SEQ (the seq from read-timeline or apply-ops).");
 		return { after: values.after };
 	})() : undefined;
-	let post: { ops: unknown[]; force: boolean } | { name: string } | { media: string; language?: string; again: boolean } | undefined;
+	let post: { ops: unknown[]; force: boolean } | { name: string } | { media: string; language?: string; again: boolean } | Record<string, never> | undefined;
 	if (command === "words") {
 		if (!projectId || typeof values.media !== "string" || !values.media.trim()) throw new Error("Use words --project-id ID --media NAME [--language CODE] [--again] [--timeout SECONDS].");
 		post = { media: values.media, ...(typeof values.language === "string" && { language: values.language }), again: values.again === true };
 	}
 	if (command === "versions" && typeof values.save === "string") post = { name: values.save };
+	if (command === "save-takes") {
+		if (!projectId) throw new Error("Use save-takes --project-id ID.");
+		post = {};
+	}
 	if (command === "apply-ops") {
 		if (typeof values.file !== "string" || !values.file.trim()) throw new Error("Use apply-ops --project-id ID --file OPS.json [--force]: a JSON list of ops, or {ops}.");
 		let parsed: unknown;

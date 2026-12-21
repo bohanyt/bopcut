@@ -11,14 +11,20 @@ import { useI18n } from "@/i18n/provider";
 import { useTightenPausesPreview } from "@/editing/components/tighten-pauses-dialog";
 import { MicCheck, type MicVerdict } from "./mic-check";
 import { COUNT_IN_CHOICES, type CountIn, type VoiceOver } from "./voice-over";
+import { toast } from "sonner";
+import { localizeErrorDetail } from "@/i18n/error-details";
+import { downloadUrl } from "@/utils/browser";
 import { useScriptPanel } from "./script-store";
+import { isTake } from "./take-files";
 import type { PausePlan } from "@/editing/tighten-pauses";
 import { cn } from "@/utils/ui";
 
 export function VoiceOverControl() {
 	const { t } = useI18n();
-	const { voiceOver } = useEditor();
+	const editor = useEditor();
+	const { voiceOver } = editor;
 	useEditor((editor) => editor.scenes.getActiveSceneOrNull()?.id);
+	const hasTakes = useEditor((editor) => editor.media.getAssets().some((asset) => asset.type === "audio" && isTake(asset.name)));
 	const state = useSyncExternalStore(voiceOver.subscribe, voiceOver.getSnapshot, voiceOver.getServerSnapshot);
 	const { phase, preferences } = state;
 	// Shift+R records in a full-screen preview too: the take's panel shows there.
@@ -30,6 +36,18 @@ export function VoiceOverControl() {
 	const scriptOpen = useScriptPanel((panel) => panel.open);
 
 	useEffect(() => () => voiceOver.closeSetup(), [voiceOver]);
+
+	/** The takes as files: made from what is on disk, so the latest changes are written first. */
+	const saveTakes = async () => {
+		const id = editor.project.getActiveOrNull()?.metadata.id;
+		if (!id) return;
+		if (!(await editor.project.saveCurrentProject())) {
+			toast.error(t("recording.takesUnsaved"), { description: localizeErrorDetail(editor.save.getLastError(id) ?? "", t) || t("projects.retrySave") });
+			return;
+		}
+		downloadUrl({ url: `/api/storage/projects/${encodeURIComponent(id)}/takes`, filename: "" });
+		toast(t("recording.takesStarted"), { description: t("recording.takesStartedHint") });
+	};
 
 	const triggerRef = useRef<HTMLButtonElement>(null);
 	const panelRef = useRef<HTMLDivElement>(null);
@@ -85,6 +103,7 @@ export function VoiceOverControl() {
 						onClick={() => useScriptPanel.setState({ open: !scriptOpen })}>
 						{t(scriptOpen ? "script.hide" : "script.show")}
 					</Button>
+					{hasTakes && <Button variant="outline" size="sm" data-save-takes onClick={() => void saveTakes()}>{t("recording.saveTakes")}</Button>}
 					<label className="flex items-center gap-2 text-sm">
 						<input type="checkbox" checked={preferences.muteProject}
 							onChange={(event) => voiceOver.changePreferences({ muteProject: event.target.checked })} />

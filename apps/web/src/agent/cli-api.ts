@@ -9,6 +9,7 @@ import { reserveEditorActivity, reserveReview } from "./review-activity";
 import { readSilencePlan, readTranscriptView } from "./transcript-view-server";
 import { DEFAULT_SILENCE_OPTIONS, planInRange } from "./silence-plan";
 import { readCleanTakesPlan } from "./clean-takes-server";
+import { saveTakes, TakeFilesError } from "@/recording/take-files-server";
 import { getStoredWords } from "@/transcription/stored-words-server";
 import { readMusicBeats } from "./music-beats-server";
 import { applyTimelineOps, readChanges, readTimeline } from "./mcp-ops";
@@ -184,6 +185,15 @@ export async function handleCli(req: Request, action: string, workspace: string)
 				: null;
 			if (!answer) return json({ error: `Use ${action === "apply-ops" ? "POST" : "GET"} for ${action}.` }, 405);
 			return json(answer.value, answer.isError ? 400 : 200);
+		}
+		if (action === "save-takes" && req.method === "POST") {
+			if (!requested) return json({ error: "Use save-takes --project-id ID." }, 400);
+			try {
+				return json(await saveTakes({ workspace, projectId: requested }));
+			} catch (error) {
+				if (error instanceof TakeFilesError) return json({ error: error.message }, error.status);
+				throw error;
+			}
 		}
 		if (action === "clean-takes" && req.method === "GET") {
 			const usage = "Use clean-takes --project-id ID [--gap SECONDS] [--track NAME] [--media NAME,...] [--take LINE=N,...] [--no-captions] [--loudness LUFS|off] [--breath keep|cut] [--verify] [--no-notes].";

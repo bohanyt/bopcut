@@ -22,6 +22,19 @@ export function takeNameWithLines(base: string, from: string | null, to: string 
 	return `${base} · ${first === last ? first : `${first}–${last}`}`;
 }
 
+/**
+ * The number in the name the recorder gave a take, in any of the languages of `templates`: `Voice 3`,
+ * `Voice 3.wav` and `Voice 3 · A03–A05` are all take 3. Null when somebody else named it.
+ */
+export function takeNumber(name: string, templates: readonly string[]): number | null {
+	for (const template of templates) {
+		const [before, after = ""] = template.split("{number}").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+		const match = new RegExp(`^${before}(\\d+)${after}(?:\\.wav)?(?: · .*)?$`, "iu").exec(name.trim());
+		if (match) return Number(match[1]);
+	}
+	return null;
+}
+
 /** The first and last script line a take is named after; null when its name has none. */
 export function linesOfTake(name: string): [from: string, to: string] | null {
 	const codes = / · ([a-z]{1,4}\d{1,4}[a-z]?)(?:–([a-z]{1,4}\d{1,4}[a-z]?))?$/i.exec(name);
