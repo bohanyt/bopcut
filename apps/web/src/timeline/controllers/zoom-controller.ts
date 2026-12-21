@@ -47,6 +47,9 @@ export class ZoomController {
 	private preZoomScrollLeft = 0;
 	private prePlayheadAnchorScrollLeft = 0;
 	private isInPlayheadAnchorMode = false;
+	/** The person zoomed in: their zoom is kept when the first clip lands. */
+	private isChosen = false;
+	private wasEmpty = false;
 
 	constructor(deps: { configRef: ZoomConfigRef; initialZoom?: number }) {
 		this.configRef = deps.configRef;
@@ -78,6 +81,11 @@ export class ZoomController {
 	}
 
 	setZoomLevel(zoomLevelOrUpdater: ZoomUpdater): void {
+		this.changeZoom(zoomLevelOrUpdater);
+		this.isChosen = this.zoomLevelValue > this.config.minZoom;
+	}
+
+	private changeZoom(zoomLevelOrUpdater: ZoomUpdater): void {
 		const scrollElement = this.config.getTracksScrollEl();
 		if (scrollElement) {
 			this.preZoomScrollLeft = scrollElement.scrollLeft;
@@ -119,18 +127,23 @@ export class ZoomController {
 	reconcileInitialAndMinZoom({
 		minZoom,
 		initialZoom,
+		isEmpty = false,
 	}: {
 		minZoom: number;
 		initialZoom?: number;
+		/** Nothing is on the timeline: its zoom fits one second, and the first clip that lands is fitted. */
+		isEmpty?: boolean;
 	}): void {
+		const isFirstContent = this.wasEmpty && !isEmpty;
+		this.wasEmpty = isEmpty;
 		if (initialZoom !== undefined && !this.hasInitialized) {
 			this.hasInitialized = true;
-			this.setZoomLevel(clampZoom({ zoomLevel: initialZoom, minZoom }));
+			this.changeZoom(clampZoom({ zoomLevel: initialZoom, minZoom }));
 			return;
 		}
 
-		if (this.zoomLevelValue < minZoom) {
-			this.setZoomLevel(minZoom);
+		if (this.zoomLevelValue < minZoom || (isFirstContent && !this.isChosen)) {
+			this.changeZoom(minZoom);
 		}
 	}
 

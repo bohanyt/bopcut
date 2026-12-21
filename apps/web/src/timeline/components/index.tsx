@@ -245,6 +245,7 @@ export function Timeline() {
 		useTimelineZoom({
 			containerRef: timelineRef,
 			minZoom: minZoomLevel,
+			isEmpty: timelineDuration === 0,
 			initialZoom: savedViewState?.zoomLevel,
 			initialScrollLeft: savedViewState?.scrollLeft,
 			tracksScrollRef,
