@@ -1097,6 +1097,19 @@ function TimelineTrackRows({
 								onPress={onCutPress}
 								onClipPress={onElementMouseDown}
 							/>
+							{dragged?.dropTarget?.atCut && dragged.dropTarget.trackIndex === index && (
+								// The cut a clip moved within Main goes in at.
+								<span
+									aria-hidden="true"
+									data-main-insert
+									className="bg-primary pointer-events-none absolute top-0 w-1 -translate-x-1/2 rounded-full"
+									style={{
+										left: `${timelineTimeToPixels({ time: dragged.dropTarget.xPosition, zoomLevel })}px`,
+										height: `${getTrackHeight({ type: track.type })}px`,
+										zIndex: TIMELINE_LAYERS.dragLine,
+									}}
+								/>
+							)}
 							{isDragOver && dropTarget?.atCut && dropTarget.targetElement?.trackId === track.id && (
 								// The cut a dragged transition lands on.
 								<span
@@ -1276,7 +1289,8 @@ function ElementDropLine({
 }: { elementDrag: ElementInteractionController } & Omit<React.ComponentProps<typeof DragLine>, "dropTarget" | "isVisible">) {
 	const view = useElementDragView(elementDrag);
 	const dragging = view.kind === "dragging";
-	return <DragLine {...props} dropTarget={dragging ? view.dropTarget : null} isVisible={dragging} />;
+	// A clip moved within Main goes in at a cut: its row shows that cut instead (main-insert.ts).
+	return <DragLine {...props} dropTarget={dragging ? view.dropTarget : null} isVisible={dragging && !view.dropTarget?.atCut} />;
 }
 
 function TimelineGutter({

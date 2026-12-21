@@ -13,6 +13,7 @@ import type { SnapPoint } from "@/timeline/snapping";
 import type { ElementDragView } from "@/timeline";
 import { showMainStartHint } from "@/timeline/main-start";
 import { toastLockedClips } from "@/timeline/locked-toast";
+import { useRippleMode } from "@/timeline/ripple-mode";
 
 interface UseElementInteractionProps {
 	zoomLevel: number;
@@ -34,6 +35,7 @@ export function useElementInteraction({
 	getTrackExpansionHeight,
 }: UseElementInteractionProps) {
 	const editor = useEditor();
+	const { scope: rippleScope } = useRippleMode();
 	const isShiftHeldRef = useShiftKey();
 	const selection = useElementSelection();
 	const getBeats = useBeatSnapPoints();
@@ -69,6 +71,8 @@ export function useElementInteraction({
 			beginPreviewGesture: editor.timeline.beginPreviewGesture,
 			onLocked: (count) => toastLockedClips(count),
 			onHeldAtMainStart: () => showMainStartHint("move"),
+			mainCloses: () => rippleScope === "main",
+			placeOnMain: (args) => editor.timeline.placeMainClips(args),
 		},
 		snap: {
 			isEnabled: () => snappingEnabled,
