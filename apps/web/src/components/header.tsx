@@ -17,7 +17,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { cn } from "@/utils/ui";
-import { DEFAULT_LOGO_URL, PUBLIC_SITE } from "@/site/brand";
+import { DEFAULT_LOGO_URL, PUBLIC_SITE, SMALL_LOGO_URL } from "@/site/brand";
 import { SOCIAL_LINKS } from "@/site/social";
 import {
 	ContextMenu,
@@ -44,9 +44,8 @@ export function Header() {
 						<ContextMenuTrigger asChild>
 							<Link href="/" className="flex items-center gap-3">
 								<Image
-									src={DEFAULT_LOGO_URL}
+									src={SMALL_LOGO_URL}
 									alt={t("header.logo")}
-									className="rounded-md"
 									width={32}
 									height={32}
 								/>
@@ -57,7 +56,7 @@ export function Header() {
 								onClick={() => {
 									const a = document.createElement("a");
 									a.href = DEFAULT_LOGO_URL;
-									a.download = "bopcut-logo.jpg";
+									a.download = "bopcut-logo.svg";
 									a.click();
 								}}
 							>

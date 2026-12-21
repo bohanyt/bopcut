@@ -5,7 +5,7 @@ import Link from "next/link";
 import { GithubIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import Image from "next/image";
-import { DEFAULT_LOGO_URL, PUBLIC_SITE } from "@/site/brand";
+import { PUBLIC_SITE, SMALL_LOGO_URL } from "@/site/brand";
 import { SOCIAL_LINKS } from "@/site/social";
 import type { StaticMessageKey } from "@/i18n/translate";
 
@@ -41,11 +41,10 @@ export function Footer() {
 					<div className="max-w-sm md:col-span-1">
 						<div className="mb-4 flex items-center justify-start gap-2">
 							<Image
-								src={DEFAULT_LOGO_URL}
+								src={SMALL_LOGO_URL}
 								alt=""
 								width={24}
 								height={24}
-								className="rounded"
 							/>
 							<span className="text-lg font-bold">bopcut</span>
 						</div>

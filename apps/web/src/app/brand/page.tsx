@@ -42,8 +42,20 @@ const ASSET_SECTIONS: AssetSection[] = [
 	{
 		title: "brand.symbol",
 		description: "brand.symbolDescription",
-		cols: "1",
-		assets: [{ src: "/logos/bopcut/logo.jpg", theme: "dark", label: "brand.symbol", width: 240, height: 240 }],
+		cols: "2",
+		assets: [
+			{ src: "/logos/bopcut/logo.svg", theme: "dark", label: "brand.symbol", width: 240, height: 240 },
+			{ src: "/logos/bopcut/logo-small.svg", theme: "dark", label: "brand.symbolSmall", width: 48, height: 48 },
+		],
+	},
+	{
+		title: "brand.lockup",
+		description: "brand.lockupDescription",
+		cols: "2",
+		assets: [
+			{ src: "/logos/bopcut/lockup.svg", theme: "dark", label: "brand.lockup", width: 418, height: 96 },
+			{ src: "/logos/bopcut/lockup-dark.svg", theme: "light", label: "brand.lockup", width: 418, height: 96 },
+		],
 	},
 ];
 

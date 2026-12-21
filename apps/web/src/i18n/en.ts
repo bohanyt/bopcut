@@ -3074,7 +3074,10 @@ export const en = {
 	"brand.intro": "Download the bopcut logo.",
 	"brand.downloadAll": "Download all",
 	"brand.symbol": "Symbol",
-	"brand.symbolDescription": "The bopcut logo. It is square, with its own background, so it works on dark and light pages. Round its corners where it sits next to other icons.",
+	"brand.symbolSmall": "Small symbol",
+	"brand.symbolDescription": "A hand that cuts: two fingers as scissors, in a hoodie sleeve. It has its own background, so it works on dark and light pages. Up to about 48 pixels, use the small one: it has fewer lines.",
+	"brand.lockup": "Symbol and name",
+	"brand.lockupDescription": "One for light pages, one for dark pages.",
 
 
 	"media.fileSize": "File size is {size}.",
