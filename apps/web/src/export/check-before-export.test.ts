@@ -93,7 +93,9 @@ test("a song longer than the clips leaves an end with only sound; trimmed to the
 	});
 	const check = (tracks: Partial<typeof root.tracks>) => {
 		const at = { ...root, tracks: { ...root.tracks, ...tracks } };
-		return checkBeforeExport({ root: at, scenes: [at], assets: [asset("media-a"), asset("media-b")], missing: new Set(), canvas: { width: 1080, height: 1920 }, measure });
+		// Only this finding: where text sits depends on the fonts a machine has.
+		return checkBeforeExport({ root: at, scenes: [at], assets: [asset("media-a"), asset("media-b")], missing: new Set(), canvas: { width: 1080, height: 1920 }, measure })
+			.filter(({ kind }) => kind === "empty-end");
 	};
 	expect(check({})).toEqual([{ kind: "empty-end", at: 16, to: 60 }]);
 	// A title over the end counts as something to see.
