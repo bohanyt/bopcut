@@ -44,7 +44,8 @@ These do not take keyframes. In the editor they are in the 3D tab's Animation se
 - **In the editor:** the 3D tab has a Parts section. Pick a part (parts that move are marked •, hidden ones say so), then use Show, Move, Rotation and Scale.
 - **Posing in the preview:** the Parts section's **Pose in the preview** turns on pose mode for that clip.
   - Clicking the model picks the part under the pointer. On a rigged mesh it picks the bone that moves that spot most.
-  - Dragging turns the part about its pivot, as the camera sees it: like a clock hand in the screen's plane, or with Shift like a trackball (a drag across the clip's height is half a turn).
+  - Dragging turns the part about its pivot, as the camera sees it: like a clock hand in the screen's plane, or with Shift like a trackball (a drag across the clip's height, or in a 3D scene the picture's, is half a turn).
+  - It works in a 3D scene too, through its camera and in the free view. The clip's arrows, rings and size handles are away meanwhile, and a drag next to the model does what it always does.
   - The drag writes the part's `rotationX/Y/Z`: as values, or as keyframes at the playhead when that channel already has keyframes. Each drag is one Undo step.
 
 **Holding a part.** A character's hand can hold another part of the same model, such as a tool, with clip params `hold.<hand>.<channel>`. The arm is worked out on every frame after the animation and every part has moved, so only the tool needs keyframes. Both hands can hold the same part, and one hand can hold what the other carries.

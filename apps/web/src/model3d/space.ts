@@ -111,6 +111,13 @@ function setPlace(object: THREE.Object3D, place: SpacePlace, unit: number, camer
 	}
 }
 
+/** The camera a scene is seen with, on a canvas of this size. */
+export function sceneCamera(look: SceneCamera, canvas: SpaceScene["canvas"]): THREE.PerspectiveCamera {
+	const unit = unitsPerPixel(canvas.height);
+	const { x, y, z } = look.target;
+	return orbitCamera({ ...look, target: [x * unit, -y * unit, z * unit] }, canvas.width / Math.max(1, canvas.height));
+}
+
 /** A posed model where its clip is in the scene, as large as that makes it. */
 export function standModel(posed: THREE.Object3D, { state, place, scale: { x, y } }: Pick<SpaceModelObject, "state" | "place" | "scale">, canvas: SpaceScene["canvas"], camera: THREE.Camera): THREE.Group {
 	const holder = new THREE.Group();
@@ -180,7 +187,7 @@ function renderSpace(gl: THREE.WebGLRenderer, { objects, camera: look, lights, g
 	const unit = unitsPerPixel(canvas.height);
 	const pixelScale = width / Math.max(1, canvas.width);
 	const { target } = look;
-	const camera = orbitCamera({ ...look, target: [target.x * unit, -target.y * unit, target.z * unit] }, canvas.width / Math.max(1, canvas.height));
+	const camera = sceneCamera(look, canvas);
 	camera.near = Math.min(1, Math.max(0.01, look.distance * NEAR_PART));
 	camera.far = FAR;
 	camera.updateProjectionMatrix();

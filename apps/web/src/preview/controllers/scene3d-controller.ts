@@ -4,7 +4,10 @@
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import { MIN_TRANSFORM_SCALE } from "@/animation/transform";
 import type { TimelineManager } from "@/core/managers/timeline-manager";
+import type { MediaAsset } from "@/media/types";
+import { usePoseStore } from "@/model3d/pose-store";
 import type { PreviewPointerCapture } from "@/preview/pointer-capture";
+import { poseGesturePatch, type PoseSession, startScenePose } from "@/preview/pose-gesture";
 import { SNAP_THRESHOLD_SCREEN_PIXELS, snapRotation } from "@/preview/preview-snap";
 import { buildTransformGesturePatch, captureGestureTarget, type GestureTarget } from "@/preview/transform-gesture";
 import type { SceneCamera } from "@/space3d/camera";
@@ -75,6 +78,8 @@ type Gesture =
 	| Held & { kind: "move"; grab: Grab | null; /** A press on an icon that has not become a drag yet. */ pressed?: Point; place: Vec; drag: (to: Point) => Vec; below: number; ground?: number; sight: Sight; patch: (by: Vec, place: Vec) => Change[] }
 	| Held & { kind: "turn"; grab: Grab; path: string; value: number; moved: Moved; drag: (to: Point) => number }
 	| Held & { kind: "scale"; grab: Grab; moved: Moved; drag: (to: Point) => number }
+	/** Turning a part of a posed model (see pose-gesture). */
+	| Held & { kind: "pose"; /** A press that has not become a drag yet. */ pressed?: Point; session: PoseSession }
 	| Held & { kind: "look"; how: "orbit" | "pan"; start: Point; sight: Sight; touch: boolean }
 	| Held & { kind: "pinch"; other: number; starts: [Point, Point]; now: [Point, Point]; sight: Sight };
 type Change = ElementRef & { updates: Partial<TimelineElement> };
@@ -97,6 +102,7 @@ export interface Scene3dDeps {
 		getTracks: () => SceneTracks;
 		getTime: () => number;
 		hitModel?: Parameters<typeof objectsAt>[3];
+		getMediaAssets: () => readonly MediaAsset[];
 	};
 	/** The view of one's own, while it is on. */
 	freeView: { isOn: () => boolean; look: (camera: SceneCamera) => void };
@@ -201,6 +207,7 @@ export class Scene3dController {
 		}
 		const grab = grabOf(event.target);
 		if (grab && this.grab(grab, event, start)) return;
+		if (!grab && this.pose(event, start)) return;
 		const hits = objectsAt(this.deps.scene.getSight(), this.deps.scene.getObjects(), start, this.deps.scene.hitModel);
 		const selected = this.deps.selection.get();
 		const held = this.hold(event);
@@ -210,6 +217,26 @@ export class Scene3dController {
 			shift: event.shiftKey, touch: event.pointerType === "touch",
 		};
 	};
+
+	/** In pose mode a press on that model takes the part under it, or else the one already chosen; false when it is not on the model. */
+	private pose(event: ReactPointerEvent, start: Point): boolean {
+		const { elementId, part, setPart } = usePoseStore.getState();
+		const { scene } = this.deps;
+		const object = elementId ? scene.getObjects().find((each) => each.elementId === elementId) : undefined;
+		const sight = scene.getSight();
+		if (!object || objectsAt(sight, [object], start).length === 0) return false;
+		const { element } = object;
+		const session = startScenePose({
+			object, sight, at: start, timelineTime: scene.getTime(), fallbackPart: part,
+			mediaAsset: element.type === "image" ? scene.getMediaAssets().find(({ id }) => id === element.mediaId) : undefined,
+		});
+		if (!session) return false;
+		const held = this.hold(event);
+		if (!held) return true;
+		if (session.part !== part) setPart(session.part);
+		this.gesture = { ...held, kind: "pose", pressed: start, session };
+		return true;
+	}
 
 	private grab(grab: Grab, event: ReactPointerEvent, start: Point): boolean {
 		const { scene, selection, handles } = this.deps;
@@ -346,6 +373,11 @@ export class Scene3dController {
 		if (drag?.kind === "look") {
 			const { how, start, sight } = drag;
 			this.deps.freeView.look(how === "pan" ? panned(sight, start, to) : orbited(sight.camera, to.x - start.x, to.y - start.y, sight.canvas.height));
+		} else if (drag?.kind === "pose") {
+			if (drag.pressed && this.isStill(drag.pressed, to)) return;
+			drag.pressed = undefined;
+			const { trackId, elementId } = drag.session;
+			this.deps.timeline.previewElements([{ trackId, elementId, updates: poseGesturePatch(drag.session, to, { trackball: event.shiftKey }) }], { replace: true });
 		} else if (drag?.kind === "move") this.move(drag, to, event.shiftKey);
 		else if (drag?.kind === "turn") this.turn(drag, to, event.shiftKey);
 		else if (drag?.kind === "scale") this.scale(drag, to);
@@ -423,7 +455,7 @@ export class Scene3dController {
 		}
 		this.last = null;
 		this.finish();
-		if (gesture.kind === "move" || gesture.kind === "turn" || gesture.kind === "scale") this.deps.timeline.commitPreview();
+		if (gesture.kind === "move" || gesture.kind === "turn" || gesture.kind === "scale" || gesture.kind === "pose") this.deps.timeline.commitPreview();
 		if (gesture.kind !== "pending") return;
 		const { topmost } = gesture;
 		this.deps.handles.aim(null);

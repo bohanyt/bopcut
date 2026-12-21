@@ -11,6 +11,8 @@ const { PreviewPointerCapture } = await import("@/preview/pointer-capture");
 const { Scene3dController } = await import("@/preview/controllers/scene3d-controller");
 const { endFreeViewElsewhere, frameInFreeView, giveCameraFreeView, startFreeView } = await import("@/preview/free-view-actions");
 const { endFreeView, useFreeView } = await import("@/preview/free-view-store");
+const { loadModelTools } = await import("@/model3d/graphics");
+const { usePoseStore } = await import("@/model3d/pose-store");
 const { readScene3d } = await import("@/preview/scene3d-reader");
 const { useSceneTools } = await import("@/preview/scene3d-tools-store");
 const { CAMERA_3D_ID } = await import("@/space3d/camera");
@@ -24,6 +26,7 @@ registerDefaultGraphics();
 afterEach(() => {
 	endFreeView();
 	useSceneTools.setState({ tool: "move", aiming: null });
+	usePoseStore.setState({ elementId: null, part: null });
 	EditorCore.reset();
 });
 
@@ -70,7 +73,7 @@ function setup(clips: TimelineElement[], { locked }: { locked?: string } = {}) {
 	};
 	const deps: Deps = {
 		viewport,
-		scene: { isOpen: () => readScene3d(editor) !== null, getSight: () => open().sight, getObjects: () => open().objects, getTracks: () => open().tracks, getTime: () => open().time },
+		scene: { isOpen: () => readScene3d(editor) !== null, getSight: () => open().sight, getObjects: () => open().objects, getTracks: () => open().tracks, getTime: () => open().time, getMediaAssets: () => open().models.mediaAssets },
 		freeView: { isOn: () => open().isFree, look: (camera) => useFreeView.getState().lookFrom({ sceneId: open().sceneId, camera }) },
 		handles: { getRingSize: () => 80, getAiming: () => useSceneTools.getState().aiming, aim: (id) => useSceneTools.getState().aim(id) },
 		selection: {
@@ -179,6 +182,35 @@ describe("dragging in an open 3D scene", () => {
 		// In the air it goes with the pointer, as any clip does.
 		on.drag([1000, 480], [1000, 420]);
 		expect(Number(element("robot").params[y])).toBeLessThan(-30);
+	});
+
+	test("while a model is posed a drag on it turns the part under the pointer, and one next to it does what it did", async () => {
+		// A body, and a flag that hangs to the right of the middle it turns about.
+		const file = new File(["o Body\nv -1 -1 0\nv 0 -1 0\nv 0 1 0\nv -1 1 0\nf 1 2 3 4\no Flag\nv 0 -0.2 0\nv 1 -0.2 0\nv 1 0.2 0\nv 0 0.2 0\nf 5 6 7 8\n"], "robot.obj");
+		const { modelPartNames } = await loadModelTools();
+		expect(await modelPartNames("posed", file)).toEqual(["Body", "Flag"]);
+		const { editor, on, element, selected, select } = setup([{ ...card("robot"), type: "image", mediaId: "posed", definitionId: undefined } as unknown as TimelineElement]);
+		editor.media.getAssets = () => [{ id: "posed", name: "robot.obj", type: "image", file }] as unknown as ReturnType<typeof editor.media.getAssets>;
+		select("robot");
+		usePoseStore.getState().start("robot", "Body");
+		const before = element("robot").params;
+		on.drag([1100, 540], [1101, 541]);
+		expect(usePoseStore.getState().part).toBe("Flag");
+		expect(element("robot").params).toEqual(before);
+		// From the right of its pivot to above it: a quarter turn counterclockwise.
+		on.drag([1100, 540], [960, 400]);
+		const { "part.Flag.rotationZ": turned, ...rest } = element("robot").params;
+		expect(turned).toBeCloseTo(90, 0);
+		expect(rest).toMatchObject({ [x]: 0, [y]: 0 });
+		expect(Object.keys(rest).filter((key) => key.startsWith("part.Body"))).toEqual([]);
+		editor.command.undo();
+		expect(element("robot").params).toEqual(before);
+		expect(editor.command.canUndo()).toBe(false);
+		on.drag([5, 5], [5, 5]);
+		expect(selected()).toEqual([]);
+		usePoseStore.getState().stop();
+		on.drag([1100, 540], [1200, 540]);
+		expect(Number(element("robot").params[x])).toBeCloseTo(100, 0);
 	});
 
 	test("a clip on a locked track stays", () => {
