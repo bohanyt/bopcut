@@ -11,7 +11,8 @@ import { parseRangeInput } from "../src/agent/range-view";
 import { launchBrowser } from "../src/agent/hidden-browser";
 import { renderFailed, runRender } from "../src/agent/render-client";
 import { renderTimeoutMessage, waitingForRender } from "../src/agent/render-timeout";
-import { captionLanguage, getTranscript, type TranscriptRequest } from "../src/retrieval/transcript";
+import { captionLanguage } from "../src/retrieval/transcript";
+import { linkTranscript, type LinkTranscriptRequest, MAX_HEARD_SECONDS } from "../src/transcription/link-transcript";
 import { isHttpUrl, parseTime } from "../src/retrieval/time";
 import { joinNegativeValues } from "./cli-args";
 import { loadEnvLocal } from "./retrieval-cli";
@@ -19,7 +20,7 @@ import { loadEnvLocal } from "./retrieval-cli";
 const commands = ["status", "selection", "notes", "export", "frames", "transcript", "transcript-view", "words", "narration-plan", "view", "review", "draft-check", "scorecard", "voice", "separate", "denoise", "cutout", "upscale", "remove-area", "reverse", "stabilize", "image-to-3d", "auto-rig", "convert-video", "join-recording", "candidates", "find-media", "silence-plan", "beats", "clean-takes", "read-timeline", "apply-ops", "read-changes", "mixes", "angles", "versions", "assemble", "import", "packs", "templates"] as const;
 type Command = typeof commands[number];
 const usage = `Use: bun run agent <${commands.join("|")}> [--project-id ID] [--timeout SECONDS]`;
-const transcriptUsage = "Use: bun run agent transcript <url> [--lang CODE] [--range START-END] [--timeout S] [--project-id ID]";
+const transcriptUsage = "Use: bun run agent transcript <url> [--lang CODE] [--range START-END | --last T] [--timeout S] [--project-id ID]";
 
 /** No command, `--help` or `-h` anywhere, or `help` as the command: the usage is the answer, not an error. */
 /** The GIF options of `export --format gif`: only the flags given (the others are the defaults). */
@@ -53,7 +54,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 		args: joinNegativeValues(rest), allowPositionals: transcript,
 		options: {
 			"project-id": { type: "string" }, timeout: { type: "string" },
-			...(transcript && { lang: { type: "string" }, range: { type: "string" } }),
+			...(transcript && { lang: { type: "string" }, range: { type: "string" }, last: { type: "string" } }),
 			...(!transcript && command !== "draft-check" && command !== "scorecard" && command !== "voice" && command !== "separate" && command !== "denoise" && command !== "cutout" && command !== "upscale" && command !== "remove-area" && command !== "reverse" && command !== "stabilize" && command !== "image-to-3d" && command !== "auto-rig" && command !== "convert-video" && command !== "join-recording" && command !== "candidates" && command !== "find-media" && { url: { type: "string" } }),
 			...(command === "voice" && { name: { type: "string" }, text: { type: "string" }, "text-file": { type: "string" }, replace: { type: "boolean" } }),
 			...((command === "separate" || command === "denoise" || command === "cutout" || command === "upscale" || command === "remove-area" || command === "reverse" || command === "stabilize") && { name: { type: "string" }, file: { type: "string" }, media: { type: "string" }, start: { type: "string" }, end: { type: "string" }, replace: { type: "boolean" } }),
@@ -106,7 +107,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 		},
 	});
 	// A conversion stops itself after BOPENCUT_CONVERT_MAX_MINUTES of encoding, counted once it has its turn.
-	const seconds = Number(values.timeout ?? (command === "convert-video" || command === "join-recording" ? 86400 : command === "upscale" || command === "remove-area" || command === "reverse" || command === "stabilize" ? 3600 : command === "import" || command === "words" || command === "separate" || command === "denoise" || command === "cutout" || command === "image-to-3d" || command === "auto-rig" ? 1800 : render || command === "voice" ? 600 : command === "review" ? 180 : command === "silence-plan" || command === "beats" ? 120 : command === "draft-check" && (values.pictures === true || values["close-gaps"] === true) ? 55 :
+	const seconds = Number(values.timeout ?? (command === "convert-video" || command === "join-recording" ? 86400 : command === "upscale" || command === "remove-area" || command === "reverse" || command === "stabilize" ? 3600 : command === "import" || command === "words" || command === "separate" || command === "denoise" || command === "cutout" || command === "image-to-3d" || command === "auto-rig" ? 1800 : render || command === "voice" ? 600 : command === "review" ? 180 : command === "silence-plan" || command === "beats" ? 120 : command === "transcript" ? 300 : command === "draft-check" && (values.pictures === true || values["close-gaps"] === true) ? 55 :
 		command === "scorecard" && values.pictures === true ? 300 : 30));
 	if (!Number.isFinite(seconds) || seconds < 0.001 || seconds > 86400) throw new Error("Set --timeout to a positive number of seconds, up to 86400.");
 	if (render && !values.file && seconds < minRenderSeconds) throw new Error(`Set --timeout to at least ${minRenderSeconds} seconds for a render.`);
@@ -286,7 +287,9 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			}
 			range = { start, end };
 		}
-		const request: TranscriptRequest = { url, language, range };
+		const last = typeof values.last === "string" ? parseTime(values.last) : undefined;
+		if (last !== undefined && (range || !(last >= 1 && last <= MAX_HEARD_SECONDS))) throw new Error("Pass --last T, up to an hour, for the last part of a running live stream, in place of --range.");
+		const request: LinkTranscriptRequest = { url, language, range, last, projectId };
 		return { command: "transcript" as const, projectId, timeoutMs, request };
 	}
 	const server = typeof values.url === "string" ? values.url : process.env.BOPENCUT_URL;
@@ -435,7 +438,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 		...(media !== undefined && { media }), ...(request && { request }), ...(narration && { narration }), ...(silence && { silence }), ...(part && { silence: part }), ...(cleanTakes && { silence: cleanTakes }), ...(timelineQuery && { silence: timelineQuery }), ...(command === "templates" && typeof values.group === "string" && { silence: { group: values.group } }), ...(command === "beats" && typeof values["scene-id"] === "string" && { silence: { sceneId: values["scene-id"] } }), ...(post && { post }) }; // silence: query parameters
 }
 
-async function transcriptCommand(request: TranscriptRequest, timeoutMs: number) {
+async function transcriptCommand(request: LinkTranscriptRequest, timeoutMs: number) {
 	const webDir = path.resolve(import.meta.dir, "..");
 	loadEnvLocal(path.join(webDir, ".env.local"));
 	const workspace = path.resolve(process.env.AGENT_WORKSPACE ?? path.join(webDir, "..", "..", "workspace"));
@@ -447,7 +450,7 @@ async function transcriptCommand(request: TranscriptRequest, timeoutMs: number) 
 	process.on("SIGINT", interrupt);
 	process.on("SIGTERM", interrupt);
 	try {
-		return await getTranscript(request, { workspace, filesRoot: process.env.AGENT_FILES_ROOT, signal, progress: (next) => {
+		return await linkTranscript(request, { workspace, filesRoot: path.resolve(process.env.AGENT_FILES_ROOT ?? workspace), signal, progress: (next) => {
 			stage = next;
 			console.error(JSON.stringify({ stage }));
 		} });

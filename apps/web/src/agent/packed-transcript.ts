@@ -6,6 +6,7 @@ import { expandCompoundAudioTracks } from "@/timeline/compound";
 import { isTrackSilent } from "@/timeline/track-capabilities";
 import type { AudioElement, RetimeConfig, TScene, VideoElement } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
+import { joinsPhrase } from "./phrases";
 import { orderedTracks } from "./scene-graph";
 
 export type TranscriptMedia = {
@@ -17,14 +18,7 @@ export type TranscriptClip = { id: string; name: string; media: string; mediaId?
 	sourceStart: number; sourceEnd: number; known: boolean; phrases: Phrase[];
 	/** The speed of a clip on a speed ramp. */
 	retime?: RetimeConfig };
-export const PHRASE_GAP = 0.5;
-const MAX_PHRASE_SECONDS = 12;
-const MAX_PHRASE_WORDS = 25;
 const text = (value: string) => value.replace(/\s+/g, " ").trim();
-
-/** Whether a word goes on the line of the words before it: no long pause, and the line not too long already. */
-export const joinsPhrase = (line: { start: number; end: number; words: number }, word: { start: number; end: number }): boolean =>
-	word.start - line.end < PHRASE_GAP - 1e-9 && line.words < MAX_PHRASE_WORDS && word.end - line.start <= MAX_PHRASE_SECONDS;
 
 /** The words heard from `start` to `end` (timeline seconds) of a clip that plays its source from `sourceStart` on at `speed`. */
 export function mapPhrases(words: SourceWord[], start: number, end: number, sourceStart: number, speed: SpeedCurve = speedCurve({ trimStart: 0 }), groupWords = true): Phrase[] {

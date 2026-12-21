@@ -341,7 +341,8 @@ export type RetrievalDeps = {
 	progressId?: string | null;
 };
 
-async function download(
+/** Fetches the section into `dir`: of a running stream from the stream itself, else with yt-dlp. */
+export async function downloadSection(
 	request: SectionRequest, dir: string, signal: AbortSignal, deps: RetrievalDeps,
 ): Promise<{ file: string; info: Probe }> {
 	const { start, end, url, audioOnly } = request;
@@ -421,7 +422,7 @@ export async function fetchSection(request: SectionRequest, deps: RetrievalDeps)
 	const key = cacheKey(["section", url, start, end, height, Boolean(audioOnly)]);
 	const ext = audioOnly ? ".m4a" : ".mp4";
 	return sharedProgress(deps, key, (onFetchProgress) => cachedDownload(deps, key, "retrieved", ext, async (scratch, signal) => {
-		const { file, info } = await download({ ...validated.value, height }, scratch, signal, { ...deps, tools, onFetchProgress });
+		const { file, info } = await downloadSection({ ...validated.value, height }, scratch, signal, { ...deps, tools, onFetchProgress });
 		return { file, result: {
 			type: audioOnly ? "audio" : "video",
 			name: (info.title ?? "clip") + " " + formatTime(start) + "-" + formatTime(end),
@@ -459,7 +460,7 @@ export async function fetchFrame(request: FrameRequest, deps: RetrievalDeps): Pr
 	const { url, time, width = 960 } = request;
 	const key = cacheKey(["frame", url, time, width]);
 	return cachedDownload(deps, key, "retrieved/frames", ".jpg", async (scratch, signal) => {
-		const { file: video, info } = await download({ url, start: time, end: time + 1, height: 720 }, scratch, signal, deps);
+		const { file: video, info } = await downloadSection({ url, start: time, end: time + 1, height: 720 }, scratch, signal, deps);
 		const file = path.join(scratch, "still.jpg");
 		await runTool(deps.runner ?? defaultRunner, (deps.tools ?? toolsFromEnv(deps.env)).ffmpeg,
 			["-hide_banner", "-loglevel", "error", "-y", "-i", video, "-frames:v", "1", "-vf", "scale=" + width + ":-2", "-q:v", "3", file], "ffmpeg", signal, deps.filesRoot);

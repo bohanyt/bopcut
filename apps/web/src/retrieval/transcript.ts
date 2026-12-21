@@ -1,12 +1,13 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { Cancelled, checkCancelled } from "./jobs";
+import { type LiveInfo, rememberLive } from "./live";
 import { assertPublicUrl } from "./net";
 import { withToolScratch } from "./process";
 import { defaultRunner, runTool, toolsFromEnv, ytDlpJobArgs, type Probe, type Runner } from "./server";
 import { RetrievalError } from "./server-errors";
 import { isHttpUrl } from "./time";
-import { parseCaptions, type Span } from "./transcript-cues";
+import { type Cue, parseCaptions, type Span } from "./transcript-cues";
 
 export type TranscriptRequest = { url: string; language?: string; range?: Span };
 type Origin = "creator" | "auto";
@@ -22,7 +23,12 @@ type Deps = {
 };
 
 export const captionLanguage = /^[a-z\d][a-z\d_-]{0,63}$/i;
-const unavailable = "captions unavailable. Try another --lang or use manual ranges; speech-to-text needs a configured command (support is planned).";
+const unavailable = "captions unavailable. Try another language. With a speech-to-text key in Accounts, a part of up to an hour (a range) can be heard instead.";
+
+/** The link is a live stream that is still running: it has no captions to read yet. */
+export class StillLive extends RetrievalError {}
+/** The video has no captions that can be read. */
+export class NoCaptions extends RetrievalError {}
 
 function httpLink(url: unknown): url is string {
 	return isHttpUrl(url) && !new URL(url).username && !new URL(url).password;
@@ -89,6 +95,10 @@ function readCaptionTrack(
 	}, deps.workspace);
 }
 
+/** The cues that overlap `range`, with their own times. */
+export const cuesIn = (cues: readonly Cue[], range: Span): Cue[] => cues.filter((cue) => cue.start < range.end &&
+	(cue.end > range.start || (cue.start === cue.end && cue.start === range.start)));
+
 export async function getTranscript(request: TranscriptRequest, deps: Deps) {
 	const { url, language, range } = request;
 	if (!httpLink(url)) throw new RetrievalError("Pass an http(s) video link without credentials.");
@@ -117,7 +127,11 @@ export async function getTranscript(request: TranscriptRequest, deps: Deps) {
 		if (error instanceof RetrievalError && error.message.startsWith("yt-dlp was not found.")) throw error;
 		throw new RetrievalError("Could not read caption tracks. Check the video link and yt-dlp configuration, then retry.");
 	}
-	if (info?.is_live || info?.live_status === "is_live") throw new RetrievalError("This live stream is still running. Retry when the replay is available.");
+	if (info?.is_live || info?.live_status === "is_live") {
+		// Its playlists were read along: what follows need not ask for them again.
+		if (Array.isArray((info as LiveInfo).formats)) rememberLive(url, info as LiveInfo);
+		throw new StillLive("This live stream is still running. Retry when the replay is available.");
+	}
 	if (typeof info?.id !== "string" || !info.id || typeof info.extractor_key !== "string" || !info.extractor_key) {
 		throw new RetrievalError("Could not identify this video. Pass a single video link and retry.");
 	}
@@ -134,9 +148,10 @@ export async function getTranscript(request: TranscriptRequest, deps: Deps) {
 		warnings.push(...parsed.warnings);
 		if (!parsed.cues.length) continue;
 		const end = source.duration ?? parsed.cues.reduce((last, cue) => Math.max(last, cue.end), 0);
-		const cues = range ? parsed.cues.filter((cue) => cue.start < range.end &&
-			(cue.end > range.start || (cue.start === cue.end && cue.start === range.start))) : parsed.cues;
+		const cues = range ? cuesIn(parsed.cues, range) : parsed.cues;
 		return { source, language: track.language, origin: track.origin, coverage: [{ start: 0, end }], cues, warnings };
 	}
-	throw new RetrievalError([unavailable, ...warnings].join(" "));
+	throw new NoCaptions([unavailable, ...warnings].join(" "));
 }
+
+export type Transcript = Awaited<ReturnType<typeof getTranscript>>;

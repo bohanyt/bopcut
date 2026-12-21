@@ -9,7 +9,7 @@ import { readArchivedProjectIds } from "@/services/storage/server/archive";
 import { handleCli } from "./cli-api";
 import { launchBrowser } from "./hidden-browser";
 import { type DraftContext, draftResult, MAX_DRAFT_OPS, MAX_DRAFT_WAIT_SECONDS, submitDraft } from "./mcp-drafts";
-import { cancelJob, exportVideo, getWords, importBundleJob, type JobAnswer, type JobContext, jobStatus, makeVoice, MAX_JOB_WAIT_SECONDS, renderFrames, separateVoice, reduceNoise, cutOutSubject, upscaleClip, removeArea, reverseClip, stabilizeClip, imageTo3d, rigModel, convertVideoJob, joinRecordingJob } from "./mcp-jobs";
+import { cancelJob, exportVideo, getWords, readLink, importBundleJob, type JobAnswer, type JobContext, jobStatus, makeVoice, MAX_JOB_WAIT_SECONDS, renderFrames, separateVoice, reduceNoise, cutOutSubject, upscaleClip, removeArea, reverseClip, stabilizeClip, imageTo3d, rigModel, convertVideoJob, joinRecordingJob } from "./mcp-jobs";
 import { openHiddenEditor } from "./hidden-editor";
 import { REMOVE_FILLS } from "@/editing/remove-area-fill";
 import { applyPendingDraftOnServer } from "./server-draft";
@@ -241,6 +241,24 @@ export const MCP_TOOLS = [
 				projectId, media: { type: "string", description: "The name or ID of the recording in the project." },
 				language: { type: "string", pattern: "^[a-z]{2,3}$", description: "The language spoken, such as id or en (default: the one chosen in Accounts, else detected)." },
 				again: { type: "boolean", description: "Hear it again although it has words, for example after the glossary or the audio track changed. The new words replace the old." },
+			},
+		},
+		annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+	},
+	{
+		name: "read_link", title: "Read what is said in an online video",
+		description: "What is said in an online video, from its captions, or in a live stream that is still running, with times in seconds from its start: to choose the part a draft then adds with an asset {url, start, end}, so only that part is downloaded. " +
+			"A running stream has no captions: the part asked for (its last 10 minutes by default) is heard by the speech-to-text service set up in Accounts, at most an hour at once; so is a part of a video without captions. " +
+			"Use find first in a long video, then read around the matches with from and to. Runs as a job like export_video.",
+		inputSchema: {
+			type: "object", additionalProperties: false, required: ["url"],
+			properties: {
+				url: { type: "string", description: "The link of one video or stream." },
+				from: { type: "number", minimum: 0, description: "Read from this second on." }, to: { type: "number", minimum: 0, description: "Read up to this second." },
+				last: { type: "number", minimum: 1, maximum: 3600, description: "Of a running stream, in place of from and to: its last seconds." },
+				find: { type: "string", description: "Only where these words are said, with the lines around them. Other spellings and near misses are found too." },
+				language: { type: "string", description: "Language code such as id or en (default: the video's own)." },
+				projectId: { ...projectId, description: "Its glossary helps to spell names in what is heard." },
 			},
 		},
 		annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
@@ -794,7 +812,7 @@ const JOB_WAIT_MS = 20_000;
 type ToolContext = DraftContext & JobContext & { few?: boolean };
 /** The tools a small model lists with `?tools=few`: enough to read, cut, caption, look and export. */
 export const FEW_TOOLS: readonly string[] = ["guide", "list_projects", "get_brief", "get_status", "get_notes", "read_transcript", "get_words", "plan_silence_cuts", "submit_draft", "get_draft_result", "export_video", "get_frames", "get_job"];
-export type McpOptions = Partial<Pick<ToolContext, "editorOpen" | "openHidden" | "applyOnServer" | "words" | "waitMs" | "launch" | "jobWaitMs" | "filesRoot" | "tts" | "separate" | "cutout" | "upscale" | "imageTo3d" | "autoRig">>;
+export type McpOptions = Partial<Pick<ToolContext, "editorOpen" | "openHidden" | "applyOnServer" | "words" | "runner" | "waitMs" | "launch" | "jobWaitMs" | "filesRoot" | "tts" | "separate" | "cutout" | "upscale" | "imageTo3d" | "autoRig">>;
 
 /**
  * The open tabs are known to the agent routes, so they are asked over HTTP, as the CLI asks them,
@@ -984,6 +1002,7 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 			}
 			return cli("transcript-view", query, workspace, signal);
 		}
+		case "read_link": return structured(await readLink(args, context));
 		case "get_words": return structured(await getWords(args, requireProject(args), context));
 		case "analyze_music": {
 			const query: Record<string, string> = { projectId: requireProject(args) };
@@ -1196,6 +1215,7 @@ export async function handleMcp(req: Request, workspace: string, options: McpOpt
 		imageTo3d: "imageTo3d" in options ? options.imageTo3d : process.env.BOPENCUT_IMAGE_TO_3D,
 		autoRig: "autoRig" in options ? options.autoRig : process.env.BOPENCUT_AUTO_RIG,
 		...(options.words && { words: options.words }),
+		...(options.runner && { runner: options.runner }),
 		few: url.searchParams.get("tools") === "few",
 	};
 	const answers = [];

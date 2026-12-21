@@ -35,6 +35,7 @@ import { handleAccounts } from "@/accounts/server";
 import { handleScriptGet, handleScriptPut } from "@/agent/script-server";
 import { bannedMediaOf } from "@/agent/asset-facts-server";
 import { handleTimelineWords, handleWords } from "@/transcription/hosted-words-server";
+import { handleLinkTranscript } from "@/transcription/link-transcript";
 import { handleGlossaryGet, handleGlossaryPost } from "@/transcription/glossary-server";
 import { handleSetup } from "@/setup/setup-server";
 import { mcpPresence, projectActivity } from "@/agent/mcp-presence";
@@ -316,6 +317,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 		if (req.headers.get("accept") === RETRIEVE_STREAM) return streamRetrieve(body, { filesRoot: FILES_ROOT, signal: req.signal });
 		const result = await handleRetrieve(body, { filesRoot: FILES_ROOT, signal: req.signal, progressId: req.headers.get(FETCH_ID_HEADER) });
 		return Response.json(result.body, { status: result.status });
+	}
+	if (slug[0] === "link-transcript" && slug.length === 1) {
+		// What is said in an online video or a running stream, to pick a part of it by its words; see AGENT.md.
+		const result = await handleLinkTranscript(await smallBody(req), { workspace: WORKSPACE, filesRoot: FILES_ROOT, signal: req.signal });
+		return Response.json(result.body, { status: result.status, headers: { "Cache-Control": "no-store" } });
 	}
 	if (slug[0] === "gif") return handleGif(req);
 	// A phone's HEIC photo as a JPEG.
