@@ -66,8 +66,12 @@ export const probeMedia: MediaProbe = async (file, type) => {
 
 type Entry = { path: string; type: FoundType; size: number; mtimeMs: number; name: string[]; folders: string[] };
 
-async function walk(root: string, start: string, skip: Set<string>): Promise<{ entries: Entry[]; truncated: boolean }> {
-	const entries: Entry[] = [];
+/** The type of a file by its name; null for one that is not looked for. */
+const foundType = (name: string): FoundType | null => candidateType(name) ?? (isLutFile({ name }) ? "lut" : null);
+
+/** The files of a folder and the folders in it, those `typeOf` knows. Hidden files, links and the agent workspace's own folders are left out. */
+async function walk<Type extends string>(root: string, start: string, skip: Set<string>, typeOf: (name: string) => Type | null): Promise<{ entries: (Omit<Entry, "type"> & { type: Type })[]; truncated: boolean }> {
+	const entries: (Omit<Entry, "type"> & { type: Type })[] = [];
 	const queue = [start];
 	while (queue.length) {
 		const dir = queue.shift()!;
@@ -85,7 +89,7 @@ async function walk(root: string, start: string, skip: Set<string>): Promise<{ e
 				if (item.name !== "node_modules" && !skip.has(full)) queue.push(full);
 				continue;
 			}
-			const type = item.isFile() ? candidateType(item.name) ?? (isLutFile(item) ? "lut" : null) : null;
+			const type = item.isFile() ? typeOf(item.name) : null;
 			if (!type) continue;
 			if (entries.length >= MAX_FILES) return { entries, truncated: true };
 			const stat = await fs.stat(full).catch(() => null);
@@ -96,6 +100,40 @@ async function walk(root: string, start: string, skip: Set<string>): Promise<{ e
 		}
 	}
 	return { entries, truncated: false };
+}
+
+/** A folder under the files root, as real paths; `folder` is relative to the root, or an absolute path in it. */
+export async function folderUnderRoot(filesRoot: string, folder?: string): Promise<{ root: string; start: string }> {
+	const root = await fs.realpath(filesRoot);
+	if (!folder) return { root, start: root };
+	/** Whether `target` is the root or under it (a folder may be named `..cache`). */
+	const underRoot = (target: string) => {
+		const relative = path.relative(root, target);
+		return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+	};
+	const full = path.resolve(root, folder);
+	if (!underRoot(full)) throw new Error(`The folder ${folder} is not under AGENT_FILES_ROOT.`);
+	const start = await fs.realpath(full).catch(() => null);
+	if (!start || !(await fs.stat(start)).isDirectory()) throw new Error(`No folder ${folder} under AGENT_FILES_ROOT.`);
+	// Where it really is counts, as for the walk (which leaves links out): a linked folder must lead
+	// to a folder under the root too.
+	if (!underRoot(start)) throw new Error(`The folder ${folder} is not under AGENT_FILES_ROOT.`);
+	return { root, start };
+}
+
+/** The folders of the agent workspace that hold no footage. */
+async function workspaceOwn(workspace: string | undefined): Promise<Set<string>> {
+	const own = workspace ? await fs.realpath(workspace).catch(() => null) : null;
+	return new Set(own ? [...WORKSPACE_OWN].map((name) => path.join(own, name)) : []);
+}
+
+/** The files of a folder under the files root that `typeOf` knows, by their path under the root. */
+export async function filesInFolder<Type extends string>({ filesRoot, workspace, folder, typeOf }: {
+	filesRoot: string; workspace?: string; folder: string; typeOf: (name: string) => Type | null;
+}): Promise<{ root: string; start: string; files: { path: string; type: Type }[]; truncated: boolean }> {
+	const { root, start } = await folderUnderRoot(filesRoot, folder);
+	const { entries, truncated } = await walk(root, start, await workspaceOwn(workspace), typeOf);
+	return { root, start, files: entries.map(({ path, type }) => ({ path, type })), truncated };
 }
 
 /**
@@ -109,29 +147,8 @@ export async function findMedia({ filesRoot, workspace, input, probe = probeMedi
 	input: FindMediaInput;
 	probe?: MediaProbe;
 }): Promise<{ results: FoundMedia[]; found: number; truncated: boolean }> {
-	const root = await fs.realpath(filesRoot);
-	let start = root;
-	if (input.folder) {
-		/** Whether `target` is the root or under it (a folder may be named `..cache`). */
-		const underRoot = (target: string) => {
-			const relative = path.relative(root, target);
-			return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
-		};
-		const folder = path.resolve(root, input.folder);
-		if (!underRoot(folder)) throw new Error(`The folder ${input.folder} is not under AGENT_FILES_ROOT.`);
-		const real = await fs.realpath(folder).catch(() => null);
-		if (!real || !(await fs.stat(real)).isDirectory()) throw new Error(`No folder ${input.folder} under AGENT_FILES_ROOT.`);
-		// Where it really is counts, as for the walk (which leaves links out): a linked folder must lead
-		// to a folder under the root too.
-		if (!underRoot(real)) throw new Error(`The folder ${input.folder} is not under AGENT_FILES_ROOT.`);
-		start = real;
-	}
-	const skip = new Set<string>();
-	if (workspace) {
-		const own = await fs.realpath(workspace).catch(() => null);
-		if (own) for (const name of WORKSPACE_OWN) skip.add(path.join(own, name));
-	}
-	const { entries, truncated } = await walk(root, start, skip);
+	const { root, start } = await folderUnderRoot(filesRoot, input.folder);
+	const { entries, truncated } = await walk(root, start, await workspaceOwn(workspace), foundType);
 	const words = pathWords(input.query ?? "");
 	const limit = Math.min(MAX_RESULTS, Math.max(1, Math.floor(input.limit ?? DEFAULT_RESULTS)));
 

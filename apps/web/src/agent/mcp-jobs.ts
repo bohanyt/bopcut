@@ -10,6 +10,8 @@ import { parseFrameInput } from "./render-input";
 import { waitingForRender } from "./render-timeout";
 import { MAX_VOICE_TEXT, voiceCommand, voiceName } from "./voice";
 import { importRequested, requestedBundle } from "./bundle-import-server";
+import type { DraftContext } from "./mcp-drafts";
+import { type FolderUpdate, updateFromFolder } from "./update-folder-server";
 import { separateCommand, separateName } from "./separate";
 import { denoiseCommand, isDenoiseChoice } from "./denoise";
 import { cutoutCommand } from "./cutout";
@@ -31,7 +33,7 @@ import type { Runner } from "@/retrieval/server";
 import { type JoinedRecording, joinRecordingCommand, PLANNED } from "./join-recording";
 
 /**
- * Exports, frames, words, voices, voice separations, subject cutouts, upscales, removed areas, 3D models, skeletons, video conversions and bundle imports of the MCP server run as jobs of this server. A tool starts one and answers
+ * Exports, frames, words, voices, voice separations, subject cutouts, upscales, removed areas, 3D models, skeletons, video conversions, bundle imports and updates from a folder of the MCP server run as jobs of this server. A tool starts one and answers
  * after a short wait, with the result or the job's ID, and get_job reads it later, so no call blocks for
  * minutes. Renders use the render route as the CLI does: an open editor tab renders, or a hidden browser
  * this server starts.
@@ -63,8 +65,10 @@ export type JobContext = {
 	launch: typeof launchBrowser;
 	/** How long export_video, get_frames and make_voice wait before they answer with the job's ID. */
 	jobWaitMs: number;
+	/** The draft tools for work that outlives its request: with a signal and a wait of its own. */
+	drafts: (signal: AbortSignal, waitMs: number) => DraftContext;
 };
-type Kind = "export" | "frames" | "words" | "link" | "voice" | "separate" | "denoise" | "cutout" | "upscale" | "remove" | "reverse" | "stabilize" | "model" | "rig" | "convert" | "join" | "import";
+type Kind = "export" | "frames" | "words" | "link" | "voice" | "separate" | "denoise" | "cutout" | "upscale" | "remove" | "reverse" | "stabilize" | "model" | "rig" | "convert" | "join" | "import" | "update";
 type Job = {
 	id: string; kind: Kind; projectId: string | null; startedAt: number; finishedAt?: number; stage: string;
 	status: "running" | "done" | "failed" | "cancelled"; result?: Record<string, unknown>; error?: string;
@@ -79,6 +83,8 @@ const KEEP_FINISHED = 20;
 /** A stage that has not moved on for this long stops the job, as the CLI's default --timeout does. */
 const STALL_MS = 600_000;
 export const MAX_JOB_WAIT_SECONDS = 50;
+/** How long an update from a folder waits for the editor: it loads every new file first. */
+const UPDATE_WAIT_MS = 30 * 60_000;
 /** Frames also come back as pictures for the client to look at, up to this many and this size each. */
 const MAX_PICTURES = 8;
 const MAX_PICTURE_BYTES = 4 * 1024 * 1024;
@@ -171,6 +177,13 @@ async function describe(job: Job, { workspace, filesRoot }: JobContext): Promise
 	}
 	if (job.kind === "import") {
 		value.message = `The bundle is the project ${String(result.projectId)} (${String(result.name)}). Pass this projectId to the other tools.`;
+		return { value };
+	}
+	if (job.kind === "update") {
+		const { replaced, unchanged, added, unsure, failed, recordings, script, waiting, staged } = result as FolderUpdate;
+		const count = (files: unknown[], what: string) => files.length ? [`${files.length} ${what}`] : [];
+		value.message = `${[`${replaced.length} replaced`, `${unchanged.length} unchanged`, ...count(added, "not in the project yet (place them with submit_draft)"), ...count(unsure, "unsure (the project has several files of that name)"), ...count(failed, "failed")].join(", ")}. ` +
+			`${recordings ? `${recordings === 1 ? "The recording" : `The ${recordings} recordings`} made in the editor ${recordings === 1 ? "was" : "were"} not touched.` : ""}${script ? ` Script: ${script.state}.` : ""}${staged ? " The person reviews the change in the editor first." : ""}${waiting ? ` ${waiting.message}` : ""}`.trim();
 		return { value };
 	}
 	if (job.kind === "words") {
@@ -611,6 +624,19 @@ export async function importBundleJob(args: Args, context: JobContext): Promise<
 		running.projectId = result.projectId;
 		return result;
 	});
+	await waitFor(job, context.jobWaitMs, context.signal);
+	return describe(job, context);
+}
+
+/** Replaces the files of a project that changed in a folder; `check` only says which (then it is no job). */
+export async function updateProjectJob(args: Args, projectId: string, context: JobContext): Promise<JobAnswer> {
+	const { folder, check } = args;
+	if (typeof folder !== "string" || !folder.trim()) throw new Error("Pass folder: the folder with the newer files, under AGENT_FILES_ROOT.");
+	if (check !== undefined && typeof check !== "boolean") throw new Error("Pass check as true or false.");
+	const update = (signal: AbortSignal, stage?: (text: string) => void) => updateFromFolder({ projectId, folder: folder.trim(), check: check === true, filesRoot: context.filesRoot, context: context.drafts(signal, UPDATE_WAIT_MS), stage });
+	if (check === true) return { value: { check: true, ...await update(context.signal) } };
+	const controller = new AbortController();
+	const job = track("update", projectId, controller, "comparing the folder with the project", (running) => update(controller.signal, (stage) => { running.stage = stage; }));
 	await waitFor(job, context.jobWaitMs, context.signal);
 	return describe(job, context);
 }

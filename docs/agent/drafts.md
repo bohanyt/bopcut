@@ -38,7 +38,7 @@ When the person opens a project that drafts changed since they last had it open 
   {"agent_id":"label", "name":"Label", "text":"Label", "start":0, "duration":3, "track":{"name":"Text", "type":"text"}}]}}}
 ```
 
-**`replace-media`: a new file, the same clips.** Use it when a file was rendered again or a better take is found. Never overwrite a stored media file in the data folder: its thumbnails, waveforms and cached frames would stay old.
+**`replace-media`: a new file, the same clips.** Use it when a file was rendered again or a better take is found. Never overwrite a stored media file in the data folder: its thumbnails, waveforms and cached frames would stay old. For a folder of newer files, [`update-project`](cli.md) finds the ones that changed and sends these ops itself.
 
 ```json
 {"op":"replace-media", "mediaId":"<the old file's media id>", "asset":{"path":"renders/logo-v2.glb", "type":"model", "name":"Logo v2"}}

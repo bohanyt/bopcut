@@ -9,7 +9,7 @@ import { readArchivedProjectIds } from "@/services/storage/server/archive";
 import { handleCli } from "./cli-api";
 import { launchBrowser } from "./hidden-browser";
 import { type DraftContext, draftResult, MAX_DRAFT_OPS, MAX_DRAFT_WAIT_SECONDS, submitDraft } from "./mcp-drafts";
-import { cancelJob, exportVideo, getWords, readLink, importBundleJob, type JobAnswer, type JobContext, jobStatus, makeVoice, MAX_JOB_WAIT_SECONDS, renderFrames, separateVoice, reduceNoise, cutOutSubject, upscaleClip, removeArea, reverseClip, stabilizeClip, imageTo3d, rigModel, convertVideoJob, joinRecordingJob } from "./mcp-jobs";
+import { cancelJob, exportVideo, getWords, readLink, importBundleJob, type JobAnswer, type JobContext, jobStatus, makeVoice, MAX_JOB_WAIT_SECONDS, renderFrames, separateVoice, reduceNoise, cutOutSubject, upscaleClip, removeArea, reverseClip, stabilizeClip, imageTo3d, rigModel, convertVideoJob, joinRecordingJob, updateProjectJob } from "./mcp-jobs";
 import { openHiddenEditor } from "./hidden-editor";
 import { REMOVE_FILLS } from "@/editing/remove-area-fill";
 import { applyPendingDraftOnServer } from "./server-draft";
@@ -773,6 +773,21 @@ export const MCP_TOOLS = [
 		annotations: writesFiles,
 	},
 	{
+		name: "update_project", title: "Update a project from a folder",
+		description: "Brings newer versions of a project's files in from a folder: each file is compared with the project's file of the same name, and only those that changed are replaced, " +
+			"in every clip that shows them (place, trim, keyframes and effects stay; one Undo step). A script.txt in the folder becomes the project's script, unless it changes the words of a line that is already recorded. " +
+			"Recordings made in the editor are never touched, and running it again changes nothing. Answers what it replaced, and added: the files the project does not have. Runs as a job like export_video; check: true only says what it would do.",
+		inputSchema: {
+			type: "object", additionalProperties: false, required: ["projectId", "folder"],
+			properties: {
+				projectId,
+				folder: { type: "string", description: "The folder with the newer files, relative to AGENT_FILES_ROOT." },
+				check: { type: "boolean", description: "Only say what would change." },
+			},
+		},
+		annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+	},
+	{
 		name: "get_job", title: "Job progress",
 		description: "The stage of an export, frames, voice or import job, or its result once it is done (the video's path, the frames as pictures, " +
 			"the voice's file and asset, or the new project's ID). " +
@@ -1105,6 +1120,7 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 		case "convert_video": return structured(await convertVideoJob(args, context));
 		case "join_recording": return structured(await joinRecordingJob(args, context));
 		case "import_bundle": return structured(await importBundleJob(args, context));
+		case "update_project": return structured(await updateProjectJob(args, requireProject(args), context));
 		case "read_timeline": return structured(await readTimeline(args, requireProject(args)));
 		case "list_mixes": {
 			const mixes = await listMixes(requireProject(args), signal);
@@ -1211,13 +1227,16 @@ export async function handleMcp(req: Request, workspace: string, options: McpOpt
 	// Notifications and responses from the client need no answer.
 	const requests = messages.filter((message) => message.id !== undefined && message.method !== undefined);
 	if (!requests.length) return new Response(null, { status: 202 });
-	const context: ToolContext = {
-		workspace, signal: req.signal, origin: url.origin, waitMs: options.waitMs ?? DRAFT_WAIT_MS,
-		editorOpen: options.editorOpen ?? ((projectId) => askEditorOpen(url.origin, projectId, req.signal)),
+	const drafts = (signal: AbortSignal, waitMs: number): DraftContext => ({
+		workspace, signal, waitMs,
+		editorOpen: options.editorOpen ?? ((projectId) => askEditorOpen(url.origin, projectId, signal)),
 		openHidden: "openHidden" in options ? options.openHidden : hiddenEditorEnabled()
 			? (projectId) => openHiddenEditor({ projectId, origin: url.origin, workspace })
 			: null,
-		applyOnServer: "applyOnServer" in options ? options.applyOnServer : (projectId, rev) => applyPendingDraftOnServer(workspace, projectId, rev, req.signal),
+		applyOnServer: "applyOnServer" in options ? options.applyOnServer : (projectId, rev) => applyPendingDraftOnServer(workspace, projectId, rev, signal),
+	});
+	const context: ToolContext = {
+		...drafts(req.signal, options.waitMs ?? DRAFT_WAIT_MS), drafts, origin: url.origin, workspace,
 		launch: options.launch ?? launchBrowser, jobWaitMs: options.jobWaitMs ?? JOB_WAIT_MS,
 		filesRoot: options.filesRoot ?? path.resolve(process.env.AGENT_FILES_ROOT ?? workspace),
 		tts: "tts" in options ? options.tts : process.env.BOPENCUT_TTS,

@@ -5,8 +5,9 @@ import path from "node:path";
 import { safeName } from "@/agent/export";
 import { readProjectScript } from "@/agent/script-server";
 import { scriptLines } from "@/agent/script-lines";
-import { atomicWrite, projectDir, readJson, safeId } from "@/services/storage/server/files";
+import { atomicWrite, readJson, safeId } from "@/services/storage/server/files";
 import { projectFile } from "@/services/storage/server/projects";
+import { storedMedia } from "@/services/storage/server/stored-media";
 import { zipSize, zipStream, type ZipEntry } from "@/services/storage/server/zip";
 import type { SerializedProject } from "@/services/storage/types";
 import { TICKS_PER_SECOND } from "@/wasm/ticks";
@@ -20,20 +21,11 @@ export class TakeFilesError extends Error {
 
 const LIST = "takes.json";
 
-async function readMedia(id: string): Promise<(TakeMedia & { file: string })[]> {
-	const media = path.join(projectDir(id), "media"), details = path.join(media, "_metadata");
-	const names = (await fs.readdir(details).catch(() => [] as string[])).filter((name) => /^[a-zA-Z0-9_-]{1,128}\.json$/.test(name));
-	const read = await Promise.all(names.map(async (entry) => {
-		const mediaId = entry.slice(0, -5);
-		const stored = await readJson(path.join(details, entry)).catch(() => null);
-		if (stored?.type !== "audio" || typeof stored.diskFile !== "string" || !new RegExp(`^${mediaId}\\.[a-z0-9]{1,10}$`).test(stored.diskFile)) return [];
-		return [{
-			id: mediaId, name: String(stored.name ?? stored.fileName ?? mediaId), extension: path.extname(stored.diskFile),
-			seconds: typeof stored.duration === "number" && Number.isFinite(stored.duration) ? stored.duration : null, file: path.join(media, stored.diskFile),
-		}];
-	}));
-	return read.flat();
-}
+const readMedia = async (id: string): Promise<(TakeMedia & { file: string })[]> => (await storedMedia(id)).flatMap(({ mediaId, file, stored }) =>
+	stored.type !== "audio" ? [] : [{
+		id: mediaId, name: String(stored.name ?? stored.fileName ?? mediaId), extension: path.extname(file), file,
+		seconds: typeof stored.duration === "number" && Number.isFinite(stored.duration) ? stored.duration : null,
+	}]);
 
 /** The clips that play each recording, on the first of the scenes (the main one first) that has it. */
 function clipsOf(project: SerializedProject): TakeClip[] {

@@ -17,7 +17,7 @@ import { isHttpUrl, parseTime } from "../src/retrieval/time";
 import { joinNegativeValues } from "./cli-args";
 import { loadEnvLocal } from "./retrieval-cli";
 
-const commands = ["status", "selection", "notes", "export", "frames", "transcript", "transcript-view", "words", "narration-plan", "view", "review", "draft-check", "scorecard", "voice", "separate", "denoise", "cutout", "upscale", "remove-area", "reverse", "stabilize", "image-to-3d", "auto-rig", "convert-video", "join-recording", "candidates", "find-media", "silence-plan", "beats", "clean-takes", "save-takes", "read-timeline", "apply-ops", "read-changes", "mixes", "angles", "versions", "assemble", "import", "packs", "templates"] as const;
+const commands = ["status", "selection", "notes", "export", "frames", "transcript", "transcript-view", "words", "narration-plan", "view", "review", "draft-check", "scorecard", "voice", "separate", "denoise", "cutout", "upscale", "remove-area", "reverse", "stabilize", "image-to-3d", "auto-rig", "convert-video", "join-recording", "candidates", "find-media", "silence-plan", "beats", "clean-takes", "save-takes", "read-timeline", "apply-ops", "read-changes", "mixes", "angles", "versions", "assemble", "import", "update-project", "packs", "templates"] as const;
 type Command = typeof commands[number];
 const usage = `Use: bun run agent <${commands.join("|")}> [--project-id ID] [--timeout SECONDS]`;
 const transcriptUsage = "Use: bun run agent transcript <url> [--lang CODE] [--range START-END | --last T] [--timeout S] [--project-id ID]";
@@ -75,6 +75,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			...(command === "view" && { from: { type: "string" }, to: { type: "string" }, rows: { type: "string" }, file: { type: "string" } }),
 			...(command === "review" && { file: { type: "string" }, pictures: { type: "string" } }),
 			...(command === "import" && { file: { type: "string" } }),
+			...(command === "update-project" && { folder: { type: "string" }, check: { type: "boolean" }, json: { type: "boolean" } }),
 			...(command === "draft-check" && {
 				from: { type: "string" }, to: { type: "string" }, json: { type: "boolean" }, all: { type: "boolean" },
 				position: { type: "string" }, scale: { type: "string" }, rotation: { type: "string" }, opacity: { type: "string" },
@@ -107,7 +108,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 		},
 	});
 	// A conversion stops itself after BOPENCUT_CONVERT_MAX_MINUTES of encoding, counted once it has its turn.
-	const seconds = Number(values.timeout ?? (command === "convert-video" || command === "join-recording" ? 86400 : command === "upscale" || command === "remove-area" || command === "reverse" || command === "stabilize" ? 3600 : command === "import" || command === "words" || command === "separate" || command === "denoise" || command === "cutout" || command === "image-to-3d" || command === "auto-rig" ? 1800 : render || command === "voice" ? 600 : command === "review" ? 180 : command === "silence-plan" || command === "beats" ? 120 : command === "transcript" ? 300 : command === "draft-check" && (values.pictures === true || values["close-gaps"] === true) ? 55 :
+	const seconds = Number(values.timeout ?? (command === "convert-video" || command === "join-recording" ? 86400 : command === "upscale" || command === "remove-area" || command === "reverse" || command === "stabilize" ? 3600 : command === "import" || command === "update-project" || command === "words" || command === "separate" || command === "denoise" || command === "cutout" || command === "image-to-3d" || command === "auto-rig" ? 1800 : render || command === "voice" ? 600 : command === "review" ? 180 : command === "silence-plan" || command === "beats" ? 120 : command === "transcript" ? 300 : command === "draft-check" && (values.pictures === true || values["close-gaps"] === true) ? 55 :
 		command === "scorecard" && values.pictures === true ? 300 : 30));
 	if (!Number.isFinite(seconds) || seconds < 0.001 || seconds > 86400) throw new Error("Set --timeout to a positive number of seconds, up to 86400.");
 	if (render && !values.file && seconds < minRenderSeconds) throw new Error(`Set --timeout to at least ${minRenderSeconds} seconds for a render.`);
@@ -308,6 +309,10 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			throw new Error(`Could not read the bundle in ${values.file}: ${error instanceof Error ? error.message : String(error)}`);
 		}
 		return { command: "import" as const, bundle, timeoutMs, origin: url.origin };
+	}
+	if (command === "update-project") {
+		if (!projectId || typeof values.folder !== "string" || !values.folder.trim()) throw new Error("Use update-project --project-id ID --folder DIR [--check] [--timeout SECONDS]: replaces the project's files that are newer in DIR (under AGENT_FILES_ROOT); --check only says which.");
+		return { command: "update-project" as const, input: { origin: url.origin, projectId, folder: values.folder, check: values.check === true }, timeoutMs };
 	}
 	if (command === "assemble") {
 		const number = (flag: "gap" | "start") => {
@@ -523,6 +528,14 @@ export async function main(args: string[], minRenderSeconds = minRenderTimeout) 
 			process.removeListener("SIGINT", cancel);
 			process.removeListener("SIGTERM", cancel);
 		}
+	}
+	if (options.command === "update-project") {
+		const { updateFolderCommand } = await import("../src/agent/update-folder-command");
+		const deadline = AbortSignal.timeout(options.timeoutMs);
+		return await updateFolderCommand(options.input!, { signal: deadline, onStage: (stage) => console.error(JSON.stringify({ stage })) }).catch((error) => {
+			if (deadline.aborted) throw new Error("The update is still running in the editor's server. Run the same command again with a longer --timeout: files already replaced are left alone.");
+			throw error;
+		});
 	}
 	if (options.command === "assemble") {
 		const webDir = path.resolve(import.meta.dir, "..");
