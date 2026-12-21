@@ -433,6 +433,8 @@ test.each(["finished", "unfinished"] as const)("frames wait for an edit in the p
 			expect(result.editInProgress).toBe(true);
 			expect(result.warning).toContain("unfinished edit");
 		}
+		// The stream ends once the render slot is free: the next test's render does not wait behind this one.
+		expect(await reader.read()).toMatchObject({ done: true });
 	} finally {
 		await reader?.cancel();
 		controller.abort();
