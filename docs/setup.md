@@ -68,7 +68,7 @@ The launcher (`start-local`) keeps the editor up to date:
 - The launcher runs one editor per checkout, and keeps the current build and the previous working build.
 - A copy that builds its own editor needs about 1.7 GB under `.git/bopencut-local` (about 1.4 GB of dependencies and 110 MB for the build), and several minutes for the first start.
 - It records update outcomes in `.bopencut-updates.jsonl` beside the data folder.
-- When an update changes project migrations, the launcher warns: migrated projects may require the newer editor on other machines.
+- When an update saves projects in a newer way, the launcher says so once: update bopcut on your other computers too, before you open those projects there.
 
 For development without the automatic updates:
 
