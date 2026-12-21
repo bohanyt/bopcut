@@ -21,6 +21,10 @@ import { useEditor } from "@/editor/use-editor";
 import { playheadAriaValue } from "@/timeline/controllers/playhead-controller";
 import { TIMELINE_SCROLLBAR_SIZE_PX } from "./layout";
 import { TIMELINE_LAYERS } from "./layers";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { ScissorIcon } from "@hugeicons/core-free-icons";
+import { invokeAction } from "@/actions";
+import { splitsOnPlayhead } from "@/editor/editor-style";
 
 interface TimelinePlayheadProps {
 	zoomLevel: number;
@@ -41,7 +45,7 @@ export function TimelinePlayhead({
 	onPointerDown,
 	isSnappingToPlayhead = false,
 }: TimelinePlayheadProps) {
-	const { t } = useI18n();
+	const { t, style } = useI18n();
 	const editor = useEditor();
 	const duration = editor.timeline.getTotalDuration();
 	const { height: timelineHeight } = useContainerSize({ containerRef: timelineRef });
@@ -124,6 +128,24 @@ export function TimelinePlayhead({
 				className={`pointer-events-auto absolute top-1 left-1/2 size-3 touch-none -translate-x-1/2 transform cursor-col-resize rounded-full border-2 shadow-xs before:absolute before:-inset-2.5 before:content-[''] ${isSnappingToPlayhead ? "bg-primary border-primary" : "bg-primary border-primary/50"}`}
 				onPointerDown={onPointerDown}
 			/>
+			{splitsOnPlayhead(style) && (
+				// For the mouse; the toolbar's Split is the one for the keyboard and screen readers.
+				<span
+					aria-hidden="true"
+					data-playhead-split
+					title={t("timeline.splitElement")}
+					className="bg-primary text-primary-foreground pointer-events-auto absolute top-5 left-1/2 flex size-5 -translate-x-1/2 cursor-pointer items-center justify-center rounded-sm shadow-xs hover:brightness-110"
+					onPointerDown={(event) => event.stopPropagation()}
+					onMouseDown={(event) => event.stopPropagation()}
+					onClick={(event) => {
+						event.stopPropagation();
+						// As the toolbar's Split: the selected clips, else every clip under the playhead.
+						invokeAction(editor.selection.getSelectedElements().length ? "split-selected" : "split", undefined, "mouseclick");
+					}}
+				>
+					<HugeiconsIcon icon={ScissorIcon} className="size-3.5" />
+				</span>
+			)}
 		</div>
 	);
 }

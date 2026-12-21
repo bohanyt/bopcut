@@ -84,12 +84,13 @@ export const tabs = {
 type TabIcon = ElementType<{ className?: string }>;
 
 /**
- * One place on the left rail: a single tab, or several chosen at the top of the panel (as Media and
- * Stickers share Media in the bopcut, Premiere Pro and After Effects styles).
+ * One place on the rail (the tabs on top in the CapCut and Filmora styles): a single tab, or several chosen
+ * at the top of the panel (as Media and Stickers share Media in the bopcut, Premiere Pro and After Effects styles).
  */
 export type RailEntry = { key: string; icon: TabIcon; labelKey: StaticMessageKey; tabs: readonly Tab[] };
 
 const single = (tab: Tab): RailEntry => ({ key: tab, icon: tabs[tab].icon, labelKey: tabs[tab].labelKey, tabs: [tab] });
+const AI_PLACE: RailEntry = { key: "ai", icon: createHugeiconsIcon({ icon: AiBrain01Icon }), labelKey: "assets.ai", tabs: ["brief", "candidates"] };
 
 /** Five places: what is added (media, text, sound, effects), then the AI's brief and footage picks. */
 const GROUPED_RAIL: readonly RailEntry[] = [
@@ -97,13 +98,13 @@ const GROUPED_RAIL: readonly RailEntry[] = [
 	{ key: "text", icon: tabs.text.icon, labelKey: "common.text", tabs: ["text", "templates", "captions"] },
 	single("sounds"),
 	single("effects"),
-	{ key: "ai", icon: createHugeiconsIcon({ icon: AiBrain01Icon }), labelKey: "assets.ai", tabs: ["brief", "candidates"] },
+	AI_PLACE,
 ];
 
-/** CapCut and Filmora keep a tab each, in their own order; bopcut's brief and picks come last. */
+/** CapCut's and Filmora's tabs in their own order (CapCut has its text templates in Text); the AI's brief and picks come last. */
 const APP_RAILS: Partial<Record<EditorStyle, readonly RailEntry[]>> = {
-	capcut: (["media", "sounds", "text", "templates", "stickers", "effects", "captions", "brief", "candidates"] as const).map(single),
-	filmora: (["media", "sounds", "text", "templates", "effects", "stickers", "captions", "brief", "candidates"] as const).map(single),
+	capcut: [single("media"), single("sounds"), { ...single("text"), tabs: ["text", "templates"] }, single("stickers"), single("effects"), single("captions"), AI_PLACE],
+	filmora: [...(["media", "sounds", "text", "templates", "effects", "stickers", "captions"] as const).map(single), AI_PLACE],
 };
 
 /** The left rail in `style`. Every tab is on it once. */

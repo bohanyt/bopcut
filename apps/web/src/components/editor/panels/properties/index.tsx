@@ -3,17 +3,10 @@
 import { useI18n } from "@/i18n/provider";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Button } from "@/components/ui/button";
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipProvider,
-	TooltipTrigger,
-} from "@/components/ui/tooltip";
 import { useEditor } from "@/editor/use-editor";
 import { useElementSelection } from "@/timeline/hooks/element/use-element-selection";
 import { usePropertiesStore } from "./stores/properties-store";
 import { getPropertiesConfig } from "./registry";
-import { cn } from "@/utils/ui";
 import { EmptyView, ProjectFrameSummary } from "./empty-view";
 import { CaptionProperties } from "@/text/components/caption-properties";
 import { MultiVolumeControl } from "./components/multi-volume";
@@ -31,6 +24,7 @@ import { Scene3dSection } from "@/timeline/components/scene3d-tools";
 import { TightenPausesSection } from "@/editing/components/tighten-pauses-dialog";
 import { propertiesAsList } from "@/editor/editor-style";
 import { PropertiesList } from "./components/properties-list";
+import { TabsRow } from "./components/tabs-row";
 import type { ReactNode } from "react";
 import { QuickToolsBar } from "@/editing/components/quick-tools";
 
@@ -157,42 +151,15 @@ export function PropertiesPanel() {
 
 	return (
 		<div className="panel bg-background flex h-full flex-col overflow-hidden rounded-sm border">
+			<TabsRow
+				tabs={visibleTabs.map(({ id, labelKey }) => ({ id, label: t(labelKey) }))}
+				active={activeTab.id}
+				onPick={(tabId) => setActiveTab({ elementType: element.type, tabId })}
+			/>
 			{quickTools}
-			<div className="flex min-h-0 flex-1">
-			{/* One tab needs no strip: its sections carry their own titles. */}
-			{visibleTabs.length > 1 && (<TooltipProvider delayDuration={0}>
-				<div data-properties-tabs className="flex shrink-0 flex-col gap-0.5 border-r p-1 scrollbar-hidden overflow-y-auto">
-					{visibleTabs.map((tab) => (
-						<Tooltip key={tab.id}>
-							<TooltipTrigger asChild>
-								<Button
-									variant={tab.id === activeTab.id ? "secondary" : "ghost"}
-									size="icon"
-									onClick={() =>
-										setActiveTab({
-											elementType: element.type,
-											tabId: tab.id,
-										})
-									}
-									aria-label={t(tab.labelKey)}
-									className={cn(
-										"shrink-0",
-										"h-8 w-8",
-										tab.id !== activeTab.id && "text-muted-foreground",
-									)}
-								>
-									{tab.icon}
-								</Button>
-							</TooltipTrigger>
-							<TooltipContent side="right">{t(tab.labelKey)}</TooltipContent>
-						</Tooltip>
-					))}
-				</div>
-			</TooltipProvider>)}
-			<ScrollArea className="flex-1 scrollbar-hidden">
+			<ScrollArea className="min-h-0 flex-1 scrollbar-hidden">
 				{shown(activeTab.content({ trackId: track.id }))}
 			</ScrollArea>
-			</div>
 		</div>
 	);
 }

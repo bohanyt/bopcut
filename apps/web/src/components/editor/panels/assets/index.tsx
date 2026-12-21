@@ -6,6 +6,8 @@ import { useI18n } from "@/i18n/provider";
 import { Separator } from "@/components/ui/separator";
 import { useEditor } from "@/editor/use-editor";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { tabsOnTop } from "@/editor/editor-style";
+import { cn } from "@/utils/ui";
 import { useFindMoments } from "@/media/find-moments/store";
 import { railEntryOf, railFor, type Tab, useAssetsPanelStore } from "@/components/editor/panels/assets/assets-panel-store";
 import { InSharedPlace } from "@/components/editor/panels/assets/views/base-panel";
@@ -33,6 +35,7 @@ export function AssetsPanel() {
 	// In the five-place rail, a place with several tabs shows them side by side above the open one.
 	const place = railEntryOf(railFor(style), activeTab);
 	const shared = place.tabs.length > 1;
+	const onTop = tabsOnTop(style);
 	const projectId = useEditor((e) => e.project.getActiveOrNull()?.metadata.id ?? null);
 	const moments = useFindMoments(({ open }) => (activeTab === "media" && open?.projectId === projectId ? open.mediaId : null));
 	// On a phone the words of a recording take the whole sheet; its own button goes back to the panels.
@@ -51,17 +54,18 @@ export function AssetsPanel() {
 	};
 
 	return (
-		<div className="panel bg-background flex h-full rounded-sm border overflow-hidden">
+		<div className={cn("panel bg-background flex h-full rounded-sm border overflow-hidden", onTop && "flex-col")}>
 			{!isWhole && (
 				<>
 					<TabBar />
-					<Separator orientation="vertical" />
+					<Separator orientation={onTop ? "horizontal" : "vertical"} />
 				</>
 			)}
-			<div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+			<div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
 				{shared && !isWhole && <PlaceSwitch entry={place} />}
 				<div className="min-h-0 flex-1 overflow-hidden">
-					<InSharedPlace.Provider value={shared}>
+					{/* The row on top and the switch name the open tab, so its header does not. */}
+					<InSharedPlace.Provider value={shared || (onTop && !isWhole)}>
 						<LoadBoundary key={moments ? "moments" : activeTab}>{viewFactories[activeTab]()}</LoadBoundary>
 					</InSharedPlace.Provider>
 				</div>

@@ -112,6 +112,7 @@ import { useTimelinePlayhead } from "@/timeline/hooks/use-timeline-playhead";
 import { TIMELINE_LAYERS } from "./layers";
 import { DragLine } from "./drag-line";
 import { invokeAction } from "@/actions";
+import { coverOnMain, tabsOnTop } from "@/editor/editor-style";
 import { useActionShortcut } from "@/actions/shortcut-label";
 import { resolveTimelineElementIntersections } from "./selection-hit-testing";
 import { cn } from "@/utils/ui";
@@ -785,7 +786,9 @@ function TrackLabelsPanel({
 	hasHorizontalScrollbar: boolean;
 	getTrackExpansionHeight: (trackIndex: number) => number;
 }) {
-	const { t } = useI18n();
+	const { t, style } = useI18n();
+	// CapCut and Filmora always show what a track can be switched to; the others on hover.
+	const quiet = !tabsOnTop(style);
 	const editor = useEditor();
 	const scene = useEditor((e) => e.scenes.getActiveSceneOrNull());
 	const tracks = useMemo<TimelineTrack[]>(
@@ -852,9 +855,20 @@ function TrackLabelsPanel({
 												name={track.name}
 												onRename={(name) => editor.timeline.renameTrack({ trackId: track.id, name })}
 											/>
+											{coverOnMain(style) && scene?.isMain && track.id === scene.tracks.main.id && (
+												<button
+													type="button"
+													data-main-cover
+													title={t("shortcuts.action.make-cover")}
+													className="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring h-6 shrink-0 rounded-sm border px-1.5 text-xs outline-none focus-visible:ring-1"
+													onClick={() => invokeAction("make-cover", undefined, "mouseclick")}
+												>
+													{t("cover.sceneName")}
+												</button>
+											)}
 											{canTrackHaveAudio(track) && !hasOnlyPictures(track) && (
 												<TrackToggleIcon
-													quietWhenOn
+													quietWhenOn={quiet}
 													isOff={track.muted}
 													label={t("timeline.muteTrack")}
 													title={t(track.muted ? "timeline.unmuteTrack" : "timeline.muteTrack")}
@@ -871,7 +885,7 @@ function TrackLabelsPanel({
 											)}
 											{canTrackBeHidden(track) && (
 												<TrackToggleIcon
-													quietWhenOn
+													quietWhenOn={quiet}
 													isOff={track.hidden}
 													label={t("timeline.hideTrack")}
 													title={t(track.hidden ? "timeline.showTrack" : "timeline.hideTrack")}
@@ -887,7 +901,7 @@ function TrackLabelsPanel({
 												/>
 											)}
 											<TrackToggleIcon
-												quietWhenOn
+												quietWhenOn={quiet}
 												isOff={!!track.locked}
 												label={t("timeline.lockTrack")}
 												title={t(track.locked ? "timeline.unlockTrack" : "timeline.lockTrack")}

@@ -345,6 +345,10 @@ describe("one list", () => {
 		expect(dom.document.querySelector('[role=slider][aria-label="Speed"]')).toBeNull();
 		await act(async () => { (dom.document.querySelector("[data-properties-tabs] button[aria-label='Speed']") as unknown as HTMLElement).click(); });
 		expect(dom.document.querySelector('[role=slider][aria-label="Speed"]')).not.toBeNull();
+		// The tabs are a row of names, and the open one is marked.
+		const tabs = [...dom.document.querySelectorAll("[data-properties-tabs] button")];
+		expect(tabs.map((tab) => tab.textContent)).toEqual(tabs.map((tab) => tab.getAttribute("aria-label")));
+		expect(tabs.filter((tab) => tab.getAttribute("aria-current")).map((tab) => tab.textContent)).toEqual(["Speed"]);
 		store.setState({ activeTabPerType: {} });
 	});
 });

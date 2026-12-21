@@ -59,3 +59,21 @@ const TRIM_ANY_CLIP_EDGE: readonly EditorStyle[] = ["premiere", "after-effects",
 export function trimsAnyClipEdge(style: EditorStyle): boolean {
 	return TRIM_ANY_CLIP_EDGE.includes(style);
 }
+
+/** The styles whose panels carry their tabs in a row on top, by name, as CapCut and Filmora do; the others keep a strip of icons beside them. */
+const TABS_ON_TOP: readonly EditorStyle[] = ["filmora", "capcut"];
+
+/** Whether the Assets and Properties tabs are a named row on top. Those apps also always show a track's mute, hide and lock. */
+export function tabsOnTop(style: EditorStyle): boolean {
+	return TABS_ON_TOP.includes(style);
+}
+
+/** Whether the playhead carries a scissors button that splits there, as Filmora's does. */
+export function splitsOnPlayhead(style: EditorStyle): boolean {
+	return style === "filmora";
+}
+
+/** Whether Main's track header has a button for the video's cover, as CapCut's does. */
+export function coverOnMain(style: EditorStyle): boolean {
+	return style === "capcut";
+}
