@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import type { EditorCore } from "@/core";
 import type { MediaAsset } from "@/media/types";
 import { storageService } from "@/services/storage/service";
@@ -74,8 +74,13 @@ beforeEach(() => {
 afterEach(() => {
 	for (const stop of stops.reverse()) stop();
 });
+const read = mock(async (_path: string, _name: string, _signal: AbortSignal) => {});
 const start = (editor: EditorCore, fetchImpl: typeof fetch, duration = 90.04) => {
-	const stop = startFullVersions({ editor, projectId: "p", fetchImpl, readVideo: async () => ({ width: 1920, height: 1080, duration, fps: 30, hasAudio: true }) });
+	read.mockReset();
+	const stop = startFullVersions({ editor, projectId: "p", fetchImpl, readVideo: async (...asked) => {
+		await read(...asked);
+		return { width: 1920, height: 1080, duration, fps: 30, hasAudio: true };
+	} });
 	stops.push(stop);
 	return stop;
 };
@@ -114,8 +119,13 @@ test("it waits while the preview plays, a voice is recorded or an export runs", 
 	now({ playing: false, phase: "recording" });
 	now({ phase: "idle", exporting: true });
 	await settle();
-	expect(taken).toEqual([]);
+	// Not even read: that would decode the larger file next to the one that plays.
+	expect(read).not.toHaveBeenCalled();
+	read.mockImplementation(async () => now({ playing: true }));
 	now({ exporting: false });
+	await settle();
+	expect([read.mock.calls.length, taken]).toEqual([1, []]);
+	now({ playing: false });
 	await settle();
 	expect([taken, get("a")?.width, listening()]).toEqual([["a"], 1920, 0]);
 });

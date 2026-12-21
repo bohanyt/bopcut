@@ -74,6 +74,8 @@ async function fetchFullVersion({ editor, projectId, asset, signal, fetchImpl, r
 		signal, fetchImpl, onProgress: (progress) => change(id, { progress }),
 	});
 	change(id, { state: "placing", progress: null });
+	// Read once it is quiet too: a second, larger decoder would take from the preview that plays.
+	await whenQuiet(editor, signal);
 	const video = await readVideo(path, asset.name, signal);
 	if (asset.duration !== undefined && Math.abs(video.duration - asset.duration) > LENGTH_TOLERANCE) {
 		throw new Error("The full version is not as long as the light one: the video changed on its page");
