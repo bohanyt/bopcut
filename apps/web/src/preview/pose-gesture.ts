@@ -1,7 +1,7 @@
 // The preview's pose gesture: in pose mode, a press on the posed model clip picks the part under the
 // pointer, and a drag turns that part about its pivot. A plain drag turns it in the screen's plane like a
-// clock hand around the pivot; with Shift it turns like a trackball (a drag across the clip's height is
-// half a turn). The part's rotation channels change by parameter, or by keyframe at the playhead when
+// clock hand around the pivot; with Shift it turns like a trackball (a drag across the clip's height, or in
+// a 3D scene the picture's, is half a turn). The part's rotation channels change by parameter, or by keyframe at the playhead when
 // that channel already has keyframes, as the other preview drags do.
 import { atRest, getElementLocalTime, hasKeyframesForPath, keyTime, upsertPathKeyframe } from "@/animation";
 import type { MediaAsset } from "@/media/types";
@@ -10,11 +10,13 @@ import { NUMBER_CHANNEL_LAYOUT, type ParamValues } from "@/params";
 import { modelSourceSeconds } from "@/model3d/animation-time";
 import { modelParamsAt } from "@/model3d/params-at-time";
 import { partParamKey } from "@/model3d/parts";
-import type { Ndc } from "@/model3d/pose";
+import type { Ndc, Stand } from "@/model3d/pose";
 import type { PreparedModel } from "@/model3d/render";
 import { loadedModelTools } from "@/model3d/graphics";
 import { model3dState, type Model3dState } from "@/model3d/state";
 import type { ImageElement, TimelineElement } from "@/timeline";
+import type { SceneObject } from "@/space3d/scene-objects";
+import type { Sight } from "@/space3d/sight";
 import { mediaTime, type MediaTime } from "@/wasm";
 import type { ElementBounds } from "./element-bounds";
 
@@ -28,7 +30,10 @@ export interface PoseSession {
 	readonly origin: Point;
 	/** The part's pivot on the canvas. */
 	readonly pivot: Point;
+	/** Where the clip's picture is; in a 3D scene that is all of the scene's. */
 	readonly bounds: ElementBounds;
+	/** Where the clip stands, in a 3D scene. */
+	readonly stand?: Stand;
 	readonly model: PreparedModel;
 	readonly state: Model3dState;
 	readonly seconds: number;
@@ -61,9 +66,9 @@ export function ndcToCanvas(ndc: Ndc, bounds: ElementBounds): Point {
  * A pose drag pressed at `point` on the posed clip: the part under it (or `fallbackPart` when the press
  * misses every part), or null when nothing can be posed (not a loaded model, no part).
  */
-export function startPoseSession({ trackId, element, bounds, point, timelineTime, mediaAsset, canvasSize, fallbackPart }: {
+export function startPoseSession({ trackId, element, bounds, stand, point, timelineTime, mediaAsset, canvasSize, fallbackPart }: {
 	trackId: string; element: TimelineElement; bounds: ElementBounds; point: Point; timelineTime: number;
-	mediaAsset: MediaAsset | undefined; canvasSize: { width: number; height: number }; fallbackPart: string | null;
+	stand?: Stand; mediaAsset: MediaAsset | undefined; canvasSize: { width: number; height: number }; fallbackPart: string | null;
 }): PoseSession | null {
 	if (element.type !== "image" || !mediaAsset?.file || !isModelFile(mediaAsset.file)) return null;
 	// A model can only be loaded once the model code is: until then there is nothing to pose.
@@ -76,19 +81,30 @@ export function startPoseSession({ trackId, element, bounds, point, timelineTime
 	const state = model3dState(params);
 	const seconds = modelSourceSeconds(localTime, element.trimStart);
 	const aspect = state.placement === "file" ? canvasSize.width / canvasSize.height : 1;
-	const part = pickPart({ model, state, time: seconds, ndc: canvasToNdc(point, bounds), aspect }) ?? fallbackPart;
+	const part = pickPart({ model, state, time: seconds, ndc: canvasToNdc(point, bounds), aspect, stand }) ?? fallbackPart;
 	if (!part) return null;
-	const pivot = partPivot({ model, state, time: seconds, part, aspect });
+	const pivot = partPivot({ model, state, time: seconds, part, aspect, stand });
 	if (!pivot) return null;
 	const baseline = Object.fromEntries(CHANNELS.map((channel) => {
 		const value = params[partParamKey(part, channel)];
 		return [partParamKey(part, channel), typeof value === "number" ? value : 0];
 	}));
 	return {
-		trackId, elementId: element.id, part, origin: point, pivot: ndcToCanvas(pivot, bounds), bounds, model, state, seconds, localTime,
+		trackId, elementId: element.id, part, origin: point, pivot: ndcToCanvas(pivot, bounds), bounds, stand, model, state, seconds, localTime,
 		isWithinRange: timelineTime >= element.startTime && timelineTime <= element.startTime + element.duration,
 		animations: element.animations, baseline,
 	};
+}
+
+/** A pose drag on a model that stands in an open 3D scene; `at` is a point of the scene's picture. */
+export function startScenePose({ object: { trackId, element, kind, at: [x, y], place, scale }, sight: { canvas, camera }, at, ...rest }: {
+	object: SceneObject; sight: Sight; at: Point; timelineTime: number; mediaAsset: MediaAsset | undefined; fallbackPart: string | null;
+}): PoseSession | null {
+	if (kind !== "model") return null;
+	return startPoseSession({
+		...rest, trackId, element, point: at, canvasSize: canvas, stand: { place: { ...place, x, y }, scale, canvas, camera },
+		bounds: { cx: canvas.width / 2, cy: canvas.height / 2, width: canvas.width, height: canvas.height, rotation: 0 },
+	});
 }
 
 /** The element patch for the drag at `current`: the part's rotation channels, as params or keyframes. */
@@ -114,7 +130,7 @@ export function poseGesturePatch(session: PoseSession, current: Point, { trackba
 		// Canvas y points down: a clockwise sweep on the canvas is a negative turn about the camera axis.
 		turn = screenTurn((mirrored ? 1 : -1) * (to - from));
 	}
-	const rotation = turnedPartRotation({ model: session.model, state: session.state, time: session.seconds, part: session.part, turn });
+	const rotation = turnedPartRotation({ model: session.model, state: session.state, time: session.seconds, part: session.part, turn, stand: session.stand });
 	if (!rotation) return {};
 	const params: ParamValues = {};
 	let animations = session.animations;

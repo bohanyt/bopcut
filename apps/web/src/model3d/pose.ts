@@ -1,15 +1,23 @@
 // Posing a model's parts in the preview: find the part under the pointer, and turn a drag into new
 // values of that part's rotation channels (`part.<node>.rotationX/Y/Z`). The model is posed exactly as
-// the renderer draws it (same placement, animation time, params and camera), so what is picked and
-// turned is what is on screen.
+// the renderer draws it (same placement, animation time, params and camera, also in a 3D scene), so what
+// is picked and turned is what is on screen.
 import * as THREE from "three";
+import type { SceneCamera } from "@/space3d/camera";
 import type { Hold } from "./hold";
 import { armParts, isBelow, outOfReach, partsAbove } from "./hold-solver";
 import { type PreparedModel, modelCamera, poseModel } from "./render";
+import { sceneCamera, type SpaceModelObject, type SpaceScene, standModel } from "./space";
 import type { Model3dState } from "./state";
 
 /** A point on the model's picture: -1..1 across and up, as the camera sees it. */
 export type Ndc = { x: number; y: number };
+
+/** Where a model stands in a 3D scene, and what it is seen with there: the picture is then the whole scene's. */
+export type Stand = Pick<SpaceModelObject, "place" | "scale"> & { canvas: SpaceScene["canvas"]; camera: SceneCamera };
+
+/** A model at a moment, as it is seen: by its own camera on a picture of this `aspect`, or in a 3D scene. */
+type Seen = { model: PreparedModel; state: Model3dState; time: number; aspect: number; stand?: Stand };
 
 function posed(model: PreparedModel, state: Model3dState, time: number): THREE.Object3D {
 	const object = poseModel(model, state, time);
@@ -17,15 +25,38 @@ function posed(model: PreparedModel, state: Model3dState, time: number): THREE.O
 	return object;
 }
 
+/** Poses a model where it is seen, and gives what `find` finds there. */
+function seen<T>({ model, state, time, aspect, stand }: Seen, find: (object: THREE.Object3D, camera: THREE.PerspectiveCamera) => T): T {
+	if (!stand) return find(posed(model, state, time), modelCamera(state, aspect));
+	const camera = sceneCamera(stand.camera, stand.canvas);
+	const object = poseModel(model, state, time);
+	const holder = standModel(object, { state, place: stand.place, scale: stand.scale }, stand.canvas, camera);
+	holder.updateMatrixWorld(true);
+	try {
+		return find(object, camera);
+	} finally {
+		holder.remove(object);
+	}
+}
+
 /** Whether an object is drawn: neither it nor what it is in is hidden. */
 export const isShown = (object: THREE.Object3D | null): boolean => !object || (object.visible && isShown(object.parent));
 
 /** The part (named node) nearest the camera under a point of the picture, or null. A hidden part is not there. */
-export function pickPart({ model, state, time, ndc, aspect }: { model: PreparedModel; state: Model3dState; time: number; ndc: Ndc; aspect: number }): string | null {
-	const object = posed(model, state, time);
-	const raycaster = new THREE.Raycaster();
-	raycaster.setFromCamera(new THREE.Vector2(ndc.x, ndc.y), modelCamera(state, aspect));
-	for (const hit of raycaster.intersectObject(object, true)) {
+export function pickPart({ ndc, ...where }: Seen & { ndc: Ndc }): string | null {
+	const { model } = where;
+	const hits = seen(where, (object, camera) => {
+		const raycaster = new THREE.Raycaster();
+		raycaster.setFromCamera(new THREE.Vector2(ndc.x, ndc.y), camera);
+		// What a rigged mesh takes up is kept from an earlier pose.
+		object.traverse((part) => {
+			if (!(part instanceof THREE.SkinnedMesh)) return;
+			part.computeBoundingSphere();
+			part.computeBoundingBox();
+		});
+		return raycaster.intersectObject(object, true);
+	});
+	for (const hit of hits) {
 		if (!isShown(hit.object)) continue;
 		// A rigged mesh: the bone that moves the hit spot most.
 		const bone = hit.object instanceof THREE.SkinnedMesh && hit.face ? strongestBone(hit.object, hit.face.a) : null;
@@ -56,12 +87,11 @@ function strongestBone(mesh: THREE.SkinnedMesh, vertex: number): THREE.Bone | nu
 }
 
 /** Where a part's pivot (its origin) is on the picture, or null when it is not a part. */
-export function partPivot({ model, state, time, part, aspect }: { model: PreparedModel; state: Model3dState; time: number; part: string; aspect: number }): Ndc | null {
-	const entry = model.parts.get(part);
+export function partPivot({ part, ...where }: Seen & { part: string }): Ndc | null {
+	const entry = where.model.parts.get(part);
 	if (!entry) return null;
-	posed(model, state, time);
-	const point = entry.node.getWorldPosition(new THREE.Vector3()).project(modelCamera(state, aspect));
-	return { x: point.x, y: point.y };
+	const { x, y } = seen(where, (_, camera) => new THREE.Vector3().setFromMatrixPosition(entry.node.matrixWorld).project(camera));
+	return { x, y };
 }
 
 /**
@@ -69,19 +99,26 @@ export function partPivot({ model, state, time, part, aspect }: { model: Prepare
  * turning it by `turn`, a rotation in the camera's space (x right, y up, z toward the camera), about
  * its pivot. Its current channels come from `state`.
  */
-export function turnedPartRotation({ model, state, time, part, turn }: { model: PreparedModel; state: Model3dState; time: number; part: string; turn: THREE.Quaternion }): [number, number, number] | null {
+export function turnedPartRotation({ part, turn, ...where }: Omit<Seen, "aspect"> & { part: string; turn: THREE.Quaternion }): [number, number, number] | null {
+	const { model, state } = where;
 	const entry = model.parts.get(part);
 	if (!entry) return null;
-	posed(model, state, time);
 	const current = state.parts.get(part)?.rotation ?? [0, 0, 0];
 	const offset = new THREE.Quaternion().setFromEuler(new THREE.Euler(...current));
-	// The node's world turn is W = P × animation × offset; turning it by R in the world keeps P × animation,
-	// so the new offset is offset × W⁻¹ × R × W.
-	const world = entry.node.getWorldQuaternion(new THREE.Quaternion());
-	// The turn is in the camera's space; in the scene it is C × turn × C⁻¹ (the camera's own turn C).
-	const camera = modelCamera(state, 1).quaternion;
-	const sceneTurn = camera.clone().multiply(turn).multiply(camera.clone().invert());
-	const next = offset.clone().multiply(world.clone().invert().multiply(sceneTurn).multiply(world));
+	// The node's world turn is W = P × own, where own = animation × offset; turning it by R in the world keeps P
+	// and the animation, so the new offset is offset × own⁻¹ × P⁻¹ × R × P × own.
+	const next = seen({ ...where, aspect: 1 }, (_, camera) => {
+		// The turn is in the camera's space; in the scene it is C × turn × C⁻¹ (the camera's own turn C).
+		const sceneTurn = camera.quaternion.clone().multiply(turn).multiply(camera.quaternion.clone().invert());
+		const above = entry.node.parent?.matrixWorld ?? new THREE.Matrix4();
+		const around = new THREE.Quaternion();
+		above.decompose(new THREE.Vector3(), around, new THREE.Vector3());
+		const within = around.clone().invert().multiply(sceneTurn).multiply(around);
+		// In a mirrored clip, or a part of a mirrored one (three.js takes the mirror as across x), it turns the other way.
+		if (above.determinant() < 0) within.set(within.x, -within.y, -within.z, within.w);
+		const own = entry.node.quaternion;
+		return offset.clone().multiply(own.clone().invert().multiply(within).multiply(own));
+	});
 	const euler = new THREE.Euler().setFromQuaternion(next.normalize(), "XYZ");
 	return [euler.x, euler.y, euler.z].map((radians) => Math.round(((radians * 180) / Math.PI) * 100) / 100) as [number, number, number];
 }

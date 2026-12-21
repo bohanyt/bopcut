@@ -6,6 +6,7 @@ import { Crosshair } from "lucide-react";
 import { useEditor } from "@/editor/use-editor";
 import { useContainerSize } from "@/hooks/use-container-size";
 import { useI18n } from "@/i18n/provider";
+import { usePoseStore } from "@/model3d/pose-store";
 import { aimOf, type DragState, handlePoint, hasPlace, type Scene3dDeps } from "@/preview/controllers/scene3d-controller";
 import { frameInFreeView } from "@/preview/free-view-actions";
 import { useFreeView } from "@/preview/free-view-store";
@@ -191,6 +192,8 @@ function Handles({ scene, view, room, sizes, drag, onFrame }: { scene: OpenScene
 	const aiming = useSceneTools((state) => state.aiming);
 	const selectedRefs = useEditor((e) => e.selection.getSelectedElements());
 	const { objects, time, isFree, sight } = scene;
+	// A press on a model whose parts are posed turns those: its handles would take it.
+	const posing = usePoseStore((state) => state.elementId);
 	const isSelected = ({ elementId }: SceneObject) => selectedRefs.some((ref) => ref.elementId === elementId);
 	const selected = objects.filter(isSelected);
 	const looking = objects.filter(({ kind }) => kind === "camera").at(-1);
@@ -253,7 +256,7 @@ function Handles({ scene, view, room, sizes, drag, onFrame }: { scene: OpenScene
 				const spot = spotOf(view, aim);
 				return spot && <Mark at={spot} grab={isLocked ? undefined : `aim:${only.elementId}`} selected={aiming === only.elementId}><Crosshair /></Mark>;
 			})()}
-			{only && at && middle && !isLocked && (!held || grabbed) && (
+			{only && at && middle && !isLocked && (!held || grabbed) && posing !== only.elementId && (
 				<svg className="pointer-events-none absolute inset-0 size-full" focusable="false" aria-hidden data-scene3d-handles={shownTool}>
 					{shownTool === "move" && (
 						<>

@@ -50,6 +50,7 @@ export function useScene3dController({ ringSize, editText, isEditingText }: { ri
 			getTracks: () => open().tracks,
 			getTime: () => open().time,
 			hitModel: (object, ray) => open().models.hitModel(object, ray),
+			getMediaAssets: () => open().models.mediaAssets,
 		},
 		freeView: {
 			isOn: () => open().isFree,
