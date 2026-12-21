@@ -24,6 +24,8 @@ import { TICKS_PER_SECOND } from "@/wasm";
 export type ExportCheck =
 	| { kind: "offline" | "light"; at: number; elementId: string; name: string }
 	| { kind: "gap"; at: number; to: number }
+	/** Only sound from `at` to the end, `to`: a song longer than the clips. */
+	| { kind: "empty-end"; at: number; to: number }
 	| { kind: "cut-word"; at: number; elementId: string; word: string }
 	| { kind: "review" | "rejected"; at: number; note: string }
 	| { kind: "text-outside" | "text-at-edge" | "text-under-buttons"; at: number; elementId: string };
@@ -33,12 +35,15 @@ export type ExportCheckKind = ExportCheck["kind"];
 /** What can be wrong with only the sound: not a gap in the picture, nor where text sits. */
 export const SOUND_CHECKS: ReadonlySet<ExportCheckKind> = new Set(["offline", "light", "cut-word", "review", "rejected"]);
 
+/** Seconds of only sound at the end that are not worth a word: a song trimmed by hand to a frame or two past. */
+const EMPTY_END_MIN = 0.1;
+
 /** Moments sampled across each text clip: enough to see it sit outside the frame, few enough to stay quick. */
 const TEXT_SAMPLES = [0.1, 0.5, 0.9];
 
 /**
  * What to look at in `root` (the scene the export renders) before exporting it: clips whose media is offline,
- * online videos still in their light version, gaps on Main, words cut at an edit, an agent's edits the person has not answered or rejected without them being
+ * online videos still in their light version, gaps on Main, an end with only sound, words cut at an edit, an agent's edits the person has not answered or rejected without them being
  * undone yet, and text outside the frame, at its edge, or (on a tall frame) where an
  * app's buttons sit. Offline and light media first, then by time.
  */
@@ -84,6 +89,12 @@ export function checkBeforeExport({
 	const found: ExportCheck[] = trackGaps(root.tracks.main)
 		.filter((gap) => gap.to > from * TICKS_PER_SECOND && gap.from < to * TICKS_PER_SECOND)
 		.map((gap) => ({ kind: "gap", at: gap.from / TICKS_PER_SECOND, to: gap.to / TICKS_PER_SECOND }));
+	// The picture ends before the video does: a song longer than the clips leaves the end with nothing to see.
+	const pictureEnd = [root.tracks.main, ...root.tracks.overlay]
+		.filter(({ hidden }) => !hidden)
+		.flatMap(({ elements }): { startTime: number; duration: number; hidden?: boolean }[] => elements)
+		.reduce((end, element) => (element.hidden ? end : Math.max(end, element.startTime + element.duration)), 0) / TICKS_PER_SECOND;
+	if (pictureEnd > 0 && duration - pictureEnd > EMPTY_END_MIN && to > pictureEnd) found.push({ kind: "empty-end", at: pictureEnd, to: duration });
 
 	for (const note of root.bookmarks) {
 		const time = note.time / TICKS_PER_SECOND;

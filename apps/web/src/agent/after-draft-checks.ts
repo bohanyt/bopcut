@@ -74,7 +74,7 @@ type Looked = {
 /**
  * What to look at in seconds `from`–`to` of `root`, as lines that each name the op that fixes it: text outside the
  * frame or at its edge (only of the clips in `texts` when given), words cut at an edit, flashes of a frame or two,
- * and gaps on Main. At most `max` lines; three or more alike are folded into one line. Empty when all is right.
+ * gaps on Main, and an end with only sound. At most `max` lines; three or more alike are folded into one line. Empty when all is right.
  */
 export function checkLines({ root, scenes, assets, canvas, fps, measure, from, to, texts, max = MAX_CHECK_LINES }: Looked & {
 	from: number; to: number; texts?: ReadonlySet<string>; max?: number;
@@ -94,6 +94,7 @@ export function checkLines({ root, scenes, assets, canvas, fps, measure, from, t
 		else if (check.kind === "cut-word") {
 			lines.push({ rank: 1, kind: check.kind, text: `The word ${quoted(check.word)} is cut at ${time(check.at)} by ${refOf(elements.get(check.elementId), check.elementId)}`, fix: `set cut: "words" on it, or move its edge off the word` });
 		} else if (check.kind === "gap") lines.push({ rank: 3, kind: check.kind, text: `Main is empty from ${time(check.at)} to ${time(check.to)}`, fix: `cut {start: ${Math.round(check.at * 1000) / 1000}, end: ${Math.round(check.to * 1000) / 1000}} closes it` });
+		else if (check.kind === "empty-end") lines.push({ rank: 3, kind: check.kind, text: `Only sound plays from ${time(check.at)} to the end at ${time(check.to)}`, fix: "trim the sound clips that run past the picture, or put a clip there" });
 		else if (check.kind === "text-at-edge") lines.push({ rank: 4, kind: check.kind, text: `${textOf(check.elementId)} at ${time(check.at)} touches the edge of the frame`, fix: place });
 		else if (check.kind === "text-under-buttons") lines.push({ rank: 5, kind: check.kind, text: `${textOf(check.elementId)} at ${time(check.at)} sits where a phone app's buttons cover it`, fix: "set params.transform.positionX/Y nearer 0" });
 	}

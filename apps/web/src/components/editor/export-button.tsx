@@ -529,7 +529,7 @@ function ExportPopover({
 	const heard = soundOnly || (format !== "gif" && shouldIncludeAudio);
 	const checks = allChecks && (soundOnly ? allChecks.filter(({ kind }) => SOUND_CHECKS.has(kind)) : heard ? allChecks : allChecks.filter(({ kind }) => kind !== "cut-word"));
 	// What can be wrong with a picture: not its gaps and words, nor what an app's buttons would cover in a video.
-	const pictureChecks = allChecks?.filter(({ kind }) => kind !== "gap" && kind !== "cut-word" && kind !== "text-under-buttons");
+	const pictureChecks = allChecks?.filter(({ kind }) => kind !== "gap" && kind !== "empty-end" && kind !== "cut-word" && kind !== "text-under-buttons");
 	// The full quality of an online video is still on its way: the export can start once it is in.
 	const fullComing = useFullVersions(isFullVersionComing);
 	const [waits, setWaits] = useState<{ sceneId?: string } | null>(null);
@@ -1117,6 +1117,7 @@ export function exportCheckMessage(t: ReturnType<typeof useI18n>["t"], check: Ex
 		case "offline": return t("export.check.offline", { time });
 		case "light": return t("export.check.light", { time });
 		case "gap": return t("export.check.gap", { time });
+		case "empty-end": return t("export.check.emptyEnd", { time });
 		case "cut-word": return t("export.check.cutWord", { time });
 		case "review": return t("export.check.review", { time });
 		case "rejected": return t("export.check.rejected", { time });
