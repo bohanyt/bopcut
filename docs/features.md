@@ -74,6 +74,7 @@
 
 ## Editor
 
+- **Works like the editor you know.** The gear at the top right has **Editor style**: bopcut, Premiere Pro, After Effects, Filmora or CapCut. The panels, the names and the shortcuts change; the project does not. In the Filmora and CapCut styles the tabs of Assets and Properties are a row of names on top, and each track always shows mute, hide and lock. Filmora's playhead has scissors that split there; CapCut's Main track has **Cover**, which makes the video's cover from the frame at the playhead.
 - Projects and media are saved in folders on your computer, not in the browser. Any browser on the same laptop can open them.
 - **A project as one file.** **Save as one file** in the project menu (the logo at the top left) puts the timeline, its media and their words in one `.bopcut` file to send or keep. **Save as one file, without media** keeps it small. On another computer, **Open a project file** on the projects page checks every file inside, and never replaces a project that is already there.
 - **See what takes space.** **Storage** on the Setup tab measures, when you ask, each project's size (biggest first, with **Open** and **Delete**), the light copies for smooth scrubbing, the pictures taken for agents, the finished videos, bopcut itself and this browser. **Clear** removes what bopcut makes again when it is needed.

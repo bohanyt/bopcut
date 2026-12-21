@@ -74,6 +74,7 @@
 
 ## Editor
 
+- **Rasanya seperti editor yang sudah kamu kenal.** Gerigi di kanan atas punya **Gaya editor**: bopcut, Premiere Pro, After Effects, Filmora, atau CapCut. Letak panel, istilah, dan tombol pintasnya berubah; proyeknya tidak. Di gaya Filmora dan CapCut, tab Aset dan Properti berupa deretan nama di atas, dan tiap trek selalu menampilkan bisukan, sembunyikan, dan kunci. Playhead gaya Filmora punya gunting yang membagi klip di situ; trek Utama gaya CapCut punya tombol **Sampul** yang membuat sampul video dari frame di playhead.
 - Proyek dan media disimpan di folder di komputermu, bukan di browser. Jadi bisa dibuka dari browser mana pun di laptop yang sama.
 - **Proyek jadi satu file.** **Simpan jadi satu file** di menu proyek (logo di kiri atas) memasukkan timeline, medianya, dan kata-katanya ke satu file `.bopcut` untuk dikirim atau disimpan. **Simpan jadi satu file, tanpa media** membuatnya kecil. Di komputer lain, **Buka file proyek** di halaman proyek memeriksa setiap file di dalamnya, dan tidak pernah menimpa proyek yang sudah ada.
 - **Lihat yang makan tempat.** **Penyimpanan** di tab Setup mengukur, saat kamu minta, ukuran tiap proyek (yang terbesar dulu, dengan **Buka** dan **Hapus**), salinan ringan untuk geser playhead mulus, gambar yang diambil untuk agen, video jadi, bopcut sendiri, dan browser ini. **Bersihkan** membuang yang bisa dibuat lagi oleh bopcut saat perlu.

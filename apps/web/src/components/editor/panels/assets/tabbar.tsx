@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/utils/ui";
+import { tabsOnTop } from "@/editor/editor-style";
 import {
 	type RailEntry,
 	railEntryOf,
@@ -31,8 +32,9 @@ function tabToOpen(entry: RailEntry, last: string | undefined) {
 export function TabBar() {
 	const { t, style } = useI18n();
 	const { activeTab, setActiveTab, lastInPlace } = useAssetsPanelStore();
-	const [showTopFade, setShowTopFade] = useState(false);
-	const [showBottomFade, setShowBottomFade] = useState(false);
+	const onTop = tabsOnTop(style);
+	const [showStartFade, setShowStartFade] = useState(false);
+	const [showEndFade, setShowEndFade] = useState(false);
 	const scrollRef = useRef<HTMLDivElement>(null);
 	const waiting = useCandidatesBadge();
 	const rail = railFor(style);
@@ -43,8 +45,8 @@ export function TabBar() {
 	// Arrow keys, Home and End move between the rail's places and open the one they land on.
 	const onTabKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
 		const index = rail.indexOf(current);
-		const next = event.key === "ArrowDown" ? (index + 1) % rail.length
-			: event.key === "ArrowUp" ? (index - 1 + rail.length) % rail.length
+		const next = event.key === (onTop ? "ArrowRight" : "ArrowDown") ? (index + 1) % rail.length
+			: event.key === (onTop ? "ArrowLeft" : "ArrowUp") ? (index - 1 + rail.length) % rail.length
 			: event.key === "Home" ? 0
 			: event.key === "End" ? rail.length - 1
 			: -1;
@@ -58,10 +60,10 @@ export function TabBar() {
 		const element = scrollRef.current;
 		if (!element) return;
 
-		const { scrollTop, scrollHeight, clientHeight } = element;
-		setShowTopFade(scrollTop > 0);
-		setShowBottomFade(scrollTop < scrollHeight - clientHeight - 1);
-	}, []);
+		const [at, size, view] = onTop ? [element.scrollLeft, element.scrollWidth, element.clientWidth] : [element.scrollTop, element.scrollHeight, element.clientHeight];
+		setShowStartFade(at > 0);
+		setShowEndFade(at < size - view - 1);
+	}, [onTop]);
 
 	useEffect(() => {
 		const element = scrollRef.current;
@@ -80,19 +82,44 @@ export function TabBar() {
 	}, [checkScrollPosition]);
 
 	return (
-		<div className="relative flex">
+		<div className={cn("relative flex", onTop && "shrink-0")}>
 			<div
 				ref={scrollRef}
 				role="tablist"
-				aria-orientation="vertical"
+				aria-orientation={onTop ? "horizontal" : "vertical"}
 				aria-label={t("assets.tabs")}
 				onKeyDown={onTabKeyDown}
-				className="scrollbar-hidden relative flex size-full p-1 flex-col items-center justify-start gap-0.5 overflow-y-auto"
+				// A mouse wheel moves the row on top sideways.
+				onWheel={(event) => { if (onTop && !event.deltaX) event.currentTarget.scrollLeft += event.deltaY; }}
+				className={cn("scrollbar-hidden relative flex size-full p-1 justify-start gap-0.5", onTop ? "flex-row overflow-x-auto" : "flex-col items-center overflow-y-auto")}
 			>
 				{rail.map((entry) => {
 					const label = t(entry.labelKey);
 					const selected = entry === current;
 					const badge = entry.tabs.includes("candidates") ? waiting : 0;
+					const name = badge ? `${label}, ${t("candidates.waiting", { count: badge })}` : label;
+					if (onTop) {
+						return (
+							<button
+								key={entry.key}
+								type="button"
+								role="tab"
+								aria-selected={selected}
+								tabIndex={selected ? 0 : -1}
+								aria-label={name}
+								data-rail={entry.key}
+								onClick={() => open(entry)}
+								className={cn(
+									"focus-visible:ring-ring relative flex h-12 min-w-11 flex-1 shrink-0 flex-col items-center justify-center gap-1 rounded-sm px-1 text-[0.6875rem] leading-none whitespace-nowrap outline-none focus-visible:ring-1 [&_svg]:size-4.5",
+									selected ? "text-primary font-medium" : "text-muted-foreground hover:text-foreground",
+								)}
+							>
+								<entry.icon />
+								{label}
+								{badge > 0 && <CountBadge count={badge} className="absolute top-0.5 right-1" />}
+							</button>
+						);
+					}
 					return (
 						<Tooltip key={entry.key} delayDuration={10}>
 							<TooltipTrigger asChild>
@@ -102,7 +129,7 @@ export function TabBar() {
 									role="tab"
 									aria-selected={selected}
 									tabIndex={selected ? 0 : -1}
-									aria-label={badge ? `${label}, ${t("candidates.waiting", { count: badge })}` : label}
+									aria-label={name}
 									data-rail={entry.key}
 									className={cn(
 										"relative shrink-0",
@@ -130,8 +157,8 @@ export function TabBar() {
 				})}
 			</div>
 
-			<FadeOverlay direction="top" show={showTopFade} />
-			<FadeOverlay direction="bottom" show={showBottomFade} />
+			<FadeOverlay direction={onTop ? "left" : "top"} show={showStartFade} />
+			<FadeOverlay direction={onTop ? "right" : "bottom"} show={showEndFade} />
 		</div>
 	);
 }
@@ -153,16 +180,18 @@ function FadeOverlay({
 	direction,
 	show,
 }: {
-	direction: "top" | "bottom";
+	direction: "top" | "bottom" | "left" | "right";
 	show: boolean;
 }) {
+	if (!show) return null;
 	return (
 		<div
 			className={cn(
-				"pointer-events-none absolute right-0 left-0 h-6",
-				direction === "top" && show
-					? "from-background top-0 bg-linear-to-b to-transparent"
-					: "from-background bottom-0 bg-linear-to-t to-transparent",
+				"from-background pointer-events-none absolute to-transparent",
+				direction === "top" && "inset-x-0 top-0 h-6 bg-linear-to-b",
+				direction === "bottom" && "inset-x-0 bottom-0 h-6 bg-linear-to-t",
+				direction === "left" && "inset-y-0 left-0 w-6 bg-linear-to-r",
+				direction === "right" && "inset-y-0 right-0 w-6 bg-linear-to-l",
 			)}
 		/>
 	);

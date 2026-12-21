@@ -100,9 +100,9 @@ test("every style's rail holds every tab once; bopcut, Premiere Pro and After Ef
 			["ai", "brief", "candidates"],
 		]);
 	}
-	// CapCut and Filmora keep a tab each, in their own order.
-	expect(railFor("capcut").map((entry) => entry.key)).toEqual(["media", "sounds", "text", "templates", "stickers", "effects", "captions", "brief", "candidates"]);
-	expect(railFor("filmora").map((entry) => entry.key)).toEqual(["media", "sounds", "text", "templates", "effects", "stickers", "captions", "brief", "candidates"]);
+	// CapCut and Filmora have theirs in their own order; CapCut's text templates are in Text.
+	expect(railFor("capcut").map((entry) => entry.tabs.join("+"))).toEqual(["media", "sounds", "text+templates", "stickers", "effects", "captions", "brief+candidates"]);
+	expect(railFor("filmora").map((entry) => entry.tabs.join("+"))).toEqual(["media", "sounds", "text", "templates", "effects", "stickers", "captions", "brief+candidates"]);
 	expect(railEntryOf(railFor("bopcut"), "captions").key).toBe("text");
 });
 
@@ -134,12 +134,27 @@ test("showing a file in Media counts as the last tab open there", async () => {
 	expect(useAssetsPanelStore.getState().lastInPlace).toBe(memory);
 });
 
-test("the CapCut style keeps a tab per kind, named as there", async () => {
+test("the CapCut and Filmora styles name their tabs in a row on top; left and right move in it", async () => {
 	await mount(<TabBar />, "capcut");
-	expect(railLabels()).toHaveLength(9);
-	expect(railLabels()).toContain("Text templates");
+	const list = () => dom.document.querySelector("[role='tablist']")!;
+	const names = () => [...dom.document.querySelectorAll("[data-rail]")].map((tab) => tab.textContent);
+	expect(list().getAttribute("aria-orientation")).toBe("horizontal");
+	expect(names()).toEqual(["Media", "Sounds", "Text", "Stickers", "Effects", "Captions", "AI"]);
+	const press = (key: string) => act(async () => { list().dispatchEvent(new dom.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }) as never); });
+	await press("ArrowRight");
+	expect(useAssetsPanelStore.getState().activeTab).toBe("sounds");
+	await press("ArrowDown");
+	expect(useAssetsPanelStore.getState().activeTab).toBe("sounds");
+	await press("End");
+	expect(useAssetsPanelStore.getState().activeTab).toBe("brief");
 	await click("[data-rail='captions']");
 	expect(useAssetsPanelStore.getState().activeTab).toBe("captions");
+	await act(async () => { root?.unmount(); });
+	await mount(<TabBar />, "filmora");
+	expect(names()).toEqual(["Media", "Sounds", "Text", "Titles", "Effects", "Stickers", "Captions", "AI"]);
+	await act(async () => { root?.unmount(); });
+	await mount(<TabBar />);
+	expect(list().getAttribute("aria-orientation")).toBe("vertical");
 });
 
 test("a shared place's tabs sit side by side; arrows move between them", async () => {

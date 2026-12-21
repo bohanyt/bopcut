@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { LocaleProvider, useI18n } from "@/i18n/provider";
-import { EDITOR_STYLE_NAMES, EDITOR_STYLES, resolveEditorStyle } from "./editor-style";
+import { coverOnMain, EDITOR_STYLE_NAMES, EDITOR_STYLES, resolveEditorStyle, splitsOnPlayhead, tabsOnTop } from "./editor-style";
 
 test("a missing or unknown cookie gives bopcut's own style", () => {
 	expect(resolveEditorStyle(undefined)).toBe("bopcut");
@@ -23,4 +23,10 @@ test("the first render uses the style from the request", () => {
 		renderToStaticMarkup(<LocaleProvider initialLocale="en" initialStyle={initialStyle}><StyleName /></LocaleProvider>);
 	expect(page("capcut")).toBe("<span>CapCut</span>");
 	expect(page()).toBe("<span>bopcut</span>");
+});
+
+test("CapCut and Filmora have named tabs on top; Filmora splits on the playhead and CapCut has its cover on Main", () => {
+	expect(EDITOR_STYLES.filter(tabsOnTop)).toEqual(["filmora", "capcut"]);
+	expect(EDITOR_STYLES.filter(splitsOnPlayhead)).toEqual(["filmora"]);
+	expect(EDITOR_STYLES.filter(coverOnMain)).toEqual(["capcut"]);
 });
