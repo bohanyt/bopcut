@@ -148,6 +148,7 @@ jobs:
       # Three processes side by side: one process for all the files ran out of memory now and then, in whichever
       # test came last, and took longer. Every sixth file goes to a part, so the slow ones are spread, and each machine
       # takes three parts. Each part tells how long it took and the most memory it held.
+      # A test that takes a second alone can take over five, the usual limit, with the machine full.
       - name: Run tests
         working-directory: apps/web
         run: |
@@ -155,7 +156,7 @@ jobs:
           split --number=r/6 --numeric-suffixes=1 --suffix-length=1 "$RUNNER_TEMP/tests.txt" "$RUNNER_TEMP/part-"
           parts=$([ "${{ matrix.machine }}" = 1 ] && echo 1 2 3 || echo 4 5 6)
           for part in $parts; do
-            /usr/bin/time --format="part $part: %E, at most %M KB of memory" timeout --kill-after=5 420 xargs --arg-file="$RUNNER_TEMP/part-$part" bun test > "$RUNNER_TEMP/log-$part" 2>&1 &
+            /usr/bin/time --format="part $part: %E, at most %M KB of memory" timeout --kill-after=5 420 xargs --arg-file="$RUNNER_TEMP/part-$part" bun test --timeout 20000 > "$RUNNER_TEMP/log-$part" 2>&1 &
             pids[part]=$!
           done
           failed=0

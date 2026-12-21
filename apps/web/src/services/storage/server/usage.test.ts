@@ -41,7 +41,11 @@ afterAll(async () => {
 });
 
 test("each project's size, biggest first, and what bopcut makes again, measured on asking (#1995)", async () => {
-	const usage = await storageUsage({ workspace });
+	// A small bopcut folder: measuring the one the tests run in walks every installed package.
+	const app = path.join(root, "installed");
+	await file(path.join(app, "script", "start-local.mjs"), 20);
+	await file(path.join(app, "apps", "web", "server.js"), 500);
+	const usage = await storageUsage({ workspace, from: path.join(app, "apps", "web") });
 	expect(usage.projects.map(({ id, name, versions }) => ({ id, name, versions }))).toEqual([
 		{ id: "big", name: "Big one", versions: 300 },
 		{ id: "small", name: "Small one", versions: 300 },
@@ -49,7 +53,7 @@ test("each project's size, biggest first, and what bopcut makes again, measured 
 	// The folder as Explorer counts it: every file in it, the summary bopcut keeps beside the timeline too.
 	for (const project of usage.projects) expect(project.bytes).toBe((await folderSize(path.join(data, "projects", project.id))).bytes);
 	expect(usage.projects[0].bytes).toBeGreaterThan(50_300);
-	expect(usage).toMatchObject({ proxies: 7000, frames: 6000, exports: 9000, trash: 3010, whole: true });
+	expect(usage).toMatchObject({ proxies: 7000, frames: 6000, exports: 9000, trash: 3010, app: { bytes: 520, whole: true }, whole: true });
 });
 
 test("Clear takes pictures for agents older than a few minutes, and deleted projects; nothing else", async () => {
