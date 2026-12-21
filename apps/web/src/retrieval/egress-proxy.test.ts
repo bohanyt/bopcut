@@ -193,6 +193,38 @@ describe("yt-dlp runs through the proxy", () => {
 		}
 	}, 30_000);
 
+	test("the tool is told of the JavaScript runtime the server runs on, unless it is too old to know the option", async () => {
+		const runs = path.join(dir, "runs.txt");
+		const write = async (name: string, knows: boolean) => {
+			const file = path.join(dir, name);
+			await fs.writeFile(file, `
+				const args = process.argv.slice(2);
+				require("node:fs").appendFileSync(${JSON.stringify(runs)}, JSON.stringify(args) + "\\n");
+				if (${!knows} && args.includes("--js-runtimes")) { console.error("yt-dlp: error: no such option: --js-runtimes"); process.exit(2); }
+				console.log("done");
+			`);
+			return file;
+		};
+		const called = async () => (await fs.readFile(runs, "utf8")).trim().split("\n").map((line) => JSON.parse(line) as string[]);
+		// An old one is asked once with the option, then never again.
+		const old = await write("old-yt-dlp.js", false);
+		const recent = await write("recent-yt-dlp.js", true);
+		// Each stands for a command of its own.
+		const [first, second] = [path.join(dir, `first${path.extname(process.execPath)}`), path.join(dir, `second${path.extname(process.execPath)}`)];
+		await Promise.all([first, second].map((copy) => fs.link(process.execPath, copy).catch(() => fs.copyFile(process.execPath, copy))));
+		for (let run = 0; run < 2; run++) {
+			expect((await runYtDlpProcess(first, [old, "--", "https://example.com/"], undefined, dir)).stdout.trim()).toBe("done");
+		}
+		expect((await called()).map((args) => args.includes("--js-runtimes"))).toEqual([true, false, false]);
+		await fs.rm(runs);
+		expect((await runYtDlpProcess(second, [recent, "--", "https://example.com/"], undefined, dir)).stdout.trim()).toBe("done");
+		const [args] = await called();
+		const at = args.indexOf("--js-runtimes");
+		expect(args[at + 1]).toMatch(/^(bun|node):./);
+		expect(args[at + 1].slice(args[at + 1].indexOf(":") + 1)).toBe(process.execPath);
+		expect(at).toBeLessThan(args.lastIndexOf("--"));
+	}, 30_000);
+
 	describe("limits", () => {
 		let sleeper = "";
 		beforeAll(async () => {
