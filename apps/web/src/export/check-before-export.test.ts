@@ -83,3 +83,21 @@ test("a finding inside a compound clip names the compound clip, which Go there s
 	const checks = checkBeforeExport({ root, scenes: [root, nested], measure, assets: [asset("media-inner")], missing: new Set(["media-inner"]), canvas: { width: 640, height: 360 } });
 	expect(checks).toEqual([{ kind: "offline", at: 0, elementId: "parent", name: "media-inner" }]);
 });
+
+test("a song longer than the clips leaves an end with only sound; trimmed to them, or a sound-only timeline, has none", () => {
+	const song = (length: number) => [{ id: "t-song", name: "Song", type: "audio" as const, muted: false, elements: [audio("song", 0, length)] }];
+	const root = scene("main", {
+		overlay: [],
+		main: { id: "t-main", name: "Main", type: "video", muted: false, hidden: false, elements: [video("a", 0, 8), video("b", 8, 8)] },
+		audio: song(60),
+	});
+	const check = (tracks: Partial<typeof root.tracks>) => {
+		const at = { ...root, tracks: { ...root.tracks, ...tracks } };
+		return checkBeforeExport({ root: at, scenes: [at], assets: [asset("media-a"), asset("media-b")], missing: new Set(), canvas: { width: 1080, height: 1920 }, measure });
+	};
+	expect(check({})).toEqual([{ kind: "empty-end", at: 16, to: 60 }]);
+	// A title over the end counts as something to see.
+	expect(check({ overlay: [{ id: "t-text", name: "Text", type: "text", hidden: false, elements: [placed("end", 16, 44, {})] }] })).toEqual([]);
+	expect(check({ audio: song(16) })).toEqual([]);
+	expect(check({ main: { ...root.tracks.main, elements: [] } })).toEqual([]);
+});

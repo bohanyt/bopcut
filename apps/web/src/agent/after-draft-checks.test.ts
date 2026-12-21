@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createCanvas } from "@napi-rs/canvas";
 import type { MediaAsset } from "@/media/types";
-import { scene, text, video } from "@/timeline/__tests__/compound-fixtures";
+import { audio, scene, text, video } from "@/timeline/__tests__/compound-fixtures";
 import type { TextElement, TimelineElement, TScene } from "@/timeline";
 import { afterDraftChecks, changedPart, MAX_CHECK_LINES } from "./after-draft-checks";
 
@@ -48,6 +48,16 @@ test("a clip taken out of Main leaves a gap, answered with the cut that closes i
 	const before = timeline(main());
 	expect(checks(before, timeline([video("a", 0, 4), video("c", 8, 4)]))).toEqual([
 		"Main is empty from 4 s to 8 s: cut {start: 4, end: 8} closes it.",
+	]);
+});
+
+test("clips taken off the end of Main under a longer song leave only sound there, answered with the trim", () => {
+	const withSong = (clips: TimelineElement[]) => {
+		const at = timeline(clips);
+		return { ...at, tracks: { ...at.tracks, audio: [{ id: "t-song", name: "Song", type: "audio" as const, muted: false, elements: [audio("song", 0, 12)] }] } };
+	};
+	expect(checks(withSong(main()), withSong([video("a", 0, 4), video("b", 4, 4)]))).toEqual([
+		"Only sound plays from 8 s to the end at 12 s: trim the sound clips that run past the picture, or put a clip there.",
 	]);
 });
 
