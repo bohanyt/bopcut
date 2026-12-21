@@ -17,6 +17,8 @@ import {
 interface UseTimelineZoomProps {
 	containerRef: RefObject<HTMLDivElement | null>;
 	minZoom?: number;
+	/** Nothing is on the timeline yet. */
+	isEmpty?: boolean;
 	initialZoom?: number;
 	initialScrollLeft?: number;
 	tracksScrollRef: RefObject<HTMLDivElement | null>;
@@ -33,6 +35,7 @@ interface UseTimelineZoomReturn {
 export function useTimelineZoom({
 	containerRef,
 	minZoom = TIMELINE_ZOOM_MIN,
+	isEmpty = false,
 	initialZoom,
 	initialScrollLeft,
 	tracksScrollRef,
@@ -67,8 +70,8 @@ export function useTimelineZoom({
 	useEffect(() => controller.subscribe(rerender), [controller]);
 
 	useEffect(() => {
-		controller.reconcileInitialAndMinZoom({ minZoom, initialZoom });
-	}, [controller, minZoom, initialZoom]);
+		controller.reconcileInitialAndMinZoom({ minZoom, initialZoom, isEmpty });
+	}, [controller, minZoom, initialZoom, isEmpty]);
 
 	useLayoutEffect(() => {
 		controller.applyZoomLayout(zoomLevel);
