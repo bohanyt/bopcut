@@ -23,6 +23,7 @@ import { ColorNode } from "./nodes/color-node";
 import { exportVideoBitrate, videoBitrateReport, type ExportQuality, type VideoBitrateReport, type VideoExportFormat } from "@/export";
 import { CanvasRenderer } from "./canvas-renderer";
 import { SAMPLE_HEIGHT, SAMPLE_WIDTH, UnexpectedBlackFrames, isBlackFrame, sampleEvery, watchBlackRuns } from "@/export/black-frames";
+import type { ExportRange } from "@/export/range";
 import { EXPORT_STALL_MS, type ExportStage, ExportStalled, guardStall } from "@/export/stall";
 import { waitWithAbort } from "@/utils/abort";
 import { createExportOutput } from "@/export/output-file";
@@ -235,18 +236,21 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 		rootNode,
 		signal,
 		onFinalize,
+		range = { start: 0, end: rootNode.duration },
 	}: {
 		rootNode: RootNode;
 		signal?: AbortSignal;
 		onFinalize?: () => void;
+		/** The part of the timeline to make (default: all of it). The video starts at 0 all the same. */
+		range?: ExportRange;
 	}): Promise<Blob | null> {
 		signal?.throwIfAborted();
 		const fps = this.renderer.fps;
 		const fpsFloat = frameRateToFloat(fps);
 		const frameTicksNumerator = TICKS_PER_SECOND * fps.denominator;
-		const frameCount = Math.ceil((rootNode.duration * fps.numerator) / frameTicksNumerator);
+		const frameCount = Math.ceil(((range.end - range.start) * fps.numerator) / frameTicksNumerator);
 		const frameDuration = fps.denominator / fps.numerator;
-		const duration = rootNode.duration / TICKS_PER_SECOND;
+		const duration = (range.end - range.start) / TICKS_PER_SECOND;
 
 		// A browser without this encoder (a build without H.264, say) fails here, before any file is made.
 		const codec = this.format === "webm" ? "vp9" : "avc";
@@ -278,6 +282,8 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 		const { kept } = this;
 		let frameEncoder: FrameEncoder | undefined;
 		let keptBroken = false;
+		/** Where the video starts on the timeline: messages about a frame name its place there. */
+		const from = range.start / TICKS_PER_SECOND;
 		let frame: { index: number; seconds: number } | undefined;
 		try {
 			signal?.throwIfAborted();
@@ -365,9 +371,9 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 			const keptPackets = kept && track ? kept.packets() : null;
 			let shownRead = -1;
 			for (let i = 0; i < frameCount; i++) {
-				const timeTicks = Math.min(rootNode.duration - 1, Math.round((i * frameTicksNumerator) / fps.numerator));
+				const timeTicks = Math.min(range.end - 1, range.start + Math.round((i * frameTicksNumerator) / fps.numerator));
 				const timeSeconds = (i * fps.denominator) / fps.numerator;
-				frame = { index: i, seconds: timeSeconds };
+				frame = { index: i, seconds: from + timeSeconds };
 				// Keep encoded audio close to video so the muxer can interleave without
 				// retaining the entire compressed soundtrack before the first frame.
 				if (audioSource && this.audio && audioFrames / this.audio.first.sampleRate <= timeSeconds) {
@@ -414,7 +420,7 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 							? { node: whiteFrame(), time: 0, signal: workSignal }
 							: { node: rootNode, time: litTime, signal: workSignal }));
 						const again = sample(this.renderer.getOutputCanvas());
-						if (again && isBlackFrame(again)) throw new UnexpectedBlackFrames(run.from);
+						if (again && isBlackFrame(again)) throw new UnexpectedBlackFrames(from + run.from);
 						blackRuns.reset();
 						// The device still draws: put this frame back on the canvas for the encoder.
 						await step("rendering", this.renderer.render({ node: rootNode, time: timeTicks, signal: workSignal }));
@@ -462,8 +468,8 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 			void sink.discard(cancelled);
 			if (kept) {
 				// Frames from before it was noticed that the picture was gone are made again.
-				const before = keptBroken || error instanceof OtherEncoder ? 0 : error instanceof UnexpectedBlackFrames ? error.from
-					: error instanceof GraphicsDeviceError && frame ? Math.max(0, frame.seconds - LOST_GRAPHICS_SECONDS) : undefined;
+				const before = keptBroken || error instanceof OtherEncoder ? 0 : error instanceof UnexpectedBlackFrames ? error.from - from
+					: error instanceof GraphicsDeviceError && frame ? Math.max(0, frame.seconds - from - LOST_GRAPHICS_SECONDS) : undefined;
 				this.keptShare = await kept.stop({ before }) / frameCount;
 			}
 			if (!signal?.aborted) throw error;

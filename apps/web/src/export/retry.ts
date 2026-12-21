@@ -3,7 +3,7 @@ import { retryModelGraphics } from "@/model3d/graphics";
 import { rendererDevice } from "@/services/renderer/renderer-device";
 
 /** Failures that repeat on every try until the settings or the project change: Retry is not offered. */
-const REPEATING_ISSUES = new Set<ExportIssue["kind"]>(["canvasInvalid", "canvasOverLimit", "evenDimensions", "sizeOverLimit", "encoderUnsupported", "empty", "sceneNotFound", "noProject"]);
+const REPEATING_ISSUES = new Set<ExportIssue["kind"]>(["canvasInvalid", "canvasOverLimit", "evenDimensions", "sizeOverLimit", "encoderUnsupported", "empty", "emptyRange", "silent", "sceneNotFound", "noProject"]);
 
 /**
  * Whether trying the same export again can work: missing media can be found again (it comes with no

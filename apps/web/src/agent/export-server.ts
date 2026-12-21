@@ -6,6 +6,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { atomicWrite, declaredBodyBytes, renameWithRetry } from "@/services/storage/server/files";
 import { keepVersionQuietly } from "@/services/storage/server/versions";
+import { EXPORT_FORMAT_VALUES } from "@/export";
 import { safeName } from "./export";
 import { saveExportProfile } from "./export-profile";
 import { exportExtras } from "./export-extras-server";
@@ -175,7 +176,7 @@ export async function handleExportFile(req: Request, workspace: string, job?: {
 	const file = `exports/${saved.file}`;
 	const fields = Object.fromEntries(DONE_FIELDS.filter((key) => key in done).map((key) => [key, done[key]]));
 	const fileMtimeMs = await fs.stat(path.join(workspace, file)).then((stat) => stat.mtimeMs, () => undefined);
-	const extras = await exportExtras({ workspace, file, projectId: identity.projectId, sceneId: done.sceneId, subtitles: done.subtitles, signal: job?.signal ?? req.signal });
+	const extras = await exportExtras({ workspace, file, projectId: identity.projectId, sceneId: done.sceneId, range: done.range, subtitles: done.subtitles, signal: job?.signal ?? req.signal });
 	const result: Result = { ...identity, file, bytes: saved.bytes, fileMtimeMs, ...fields, ...extras };
 	const profile = () => saveExportProfile(workspace, file, result).catch(() => { /* The export can be reviewed without a known profile. */ });
 	if (job) {
@@ -279,7 +280,7 @@ export async function saveExport({ dir, name, format, body, expectedBytes, maxBy
 	onUpload?: (bytes: number) => void;
 }): Promise<SavedExport> {
 	const safe = safeName(name);
-	if ((format !== "mp4" && format !== "webm" && format !== "gif") || !safe) return { error: "Invalid export", status: 400 };
+	if (!EXPORT_FORMAT_VALUES.some((known) => known === format) || !safe) return { error: "Invalid export", status: 400 };
 	await fs.mkdir(dir, { recursive: true });
 	const folder = await fs.lstat(dir);
 	if (folder.isSymbolicLink() || !folder.isDirectory()) return { error: "The exports folder must be a folder, not a link", status: 403 };

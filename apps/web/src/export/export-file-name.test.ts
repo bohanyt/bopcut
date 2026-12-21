@@ -12,4 +12,7 @@ test("an export's file name says its size, so two sizes of one project are told 
 	// Another Mix of the project is told apart from the main one.
 	expect(exportFileName({ project: "Speed rage", mix: "Short", canvas: vertical, extension: ".mp4" })).toBe("Speed rage - Short 1080p.mp4");
 	expect(exportFileName({ project: "Clip 1080p", canvas: vertical, extension: ".mp4" })).toBe("Clip 1080p.mp4");
+	// A part says which, and a sound has no size.
+	expect(exportFileName({ project: "Podcast", part: "0m03s-0m06s", canvas: vertical, extension: ".mp4" })).toBe("Podcast - 0m03s-0m06s 1080p.mp4");
+	expect(exportFileName({ project: "Podcast", mix: "Short", extension: ".wav" })).toBe("Podcast - Short.wav");
 });

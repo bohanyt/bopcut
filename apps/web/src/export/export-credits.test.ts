@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { MediaCredit } from "@/sounds/sound-credit";
 import { creditsToGive, readMediaCredit } from "@/sounds/sound-credit";
-import { audio, fixture, scene, video } from "@/timeline/__tests__/compound-fixtures";
+import { audio, fixture, scene, t, video } from "@/timeline/__tests__/compound-fixtures";
 import { exportCredits } from "./export-credits";
 
 const credit = (line: string, extra: Partial<MediaCredit> = {}): MediaCredit =>
@@ -42,6 +42,8 @@ test("the lines a video needs: CC BY and CC BY-SA, each once, in the order they 
 	(quiet.tracks.overlay[0].elements[0] as { params: Record<string, unknown> }).params.muted = true;
 	expect(exportCredits({ root: quiet, scenes: [quiet, inner], assets })).toEqual({ lines: ['"Boom" by Ann, CC BY 4.0'], shareAlike: false });
 	expect(exportCredits({ root, scenes: [root, inner], assets, audio: false })).toEqual({ lines: [], shareAlike: false });
+	// Of a part, only what is in it.
+	expect(exportCredits({ root, scenes: [root, inner], assets, part: { start: t(3), end: t(5) } }).lines).toEqual(['"Le piano" by Cy, CC BY-SA 4.0']);
 	// Without a sound that asks for credit, nothing.
 	expect(exportCredits({ root, scenes: [root, inner], assets: [{ id: "media-free", credit: assets[4].credit }] })).toEqual({ lines: [], shareAlike: false });
 });
@@ -57,6 +59,8 @@ test("a picture is credited where it is seen, also in an export without sound an
 	];
 	const assets = ["logo", "unseen"].map((id) => ({ id: `media-${id}`, credit: credit(`"${id}" by Ann, CC BY 4.0`) }));
 	for (const audio of [true, false]) expect(exportCredits({ root, scenes: [root], assets, audio }).lines).toEqual(['"logo" by Ann, CC BY 4.0']);
+	// Only the sound shows no picture.
+	expect(exportCredits({ root, scenes: [root], assets, picture: false }).lines).toEqual([]);
 });
 
 test("a stored credit is read only when it is one; its page only when it is a web link", () => {

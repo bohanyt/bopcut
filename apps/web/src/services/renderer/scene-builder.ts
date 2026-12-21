@@ -96,7 +96,13 @@ type BuildContext = {
 	scene: SceneTracks;
 };
 
-type ExportWindow = { tracks: SceneTracks; scenes: TScene[]; duration: number };
+type ExportWindow = {
+	tracks: SceneTracks;
+	scenes: TScene[];
+	/** Where the window starts (default 0), and where it ends. */
+	rangeStart?: number;
+	duration: number;
+};
 
 /** The visual media intersecting the export window, in each compound's local time. */
 export function collectVisibleMedia(window: ExportWindow): (VideoElement | ImageElement)[] {
@@ -108,7 +114,7 @@ export function collectVisibleLuts(window: ExportWindow): { mediaId: string; nam
 	return collectVisibleElements(window).flatMap((element) => drawnLutIds(element).map((mediaId) => ({ mediaId, name: element.name })));
 }
 
-function collectVisibleElements({ tracks, scenes, duration }: ExportWindow): TimelineElement[] {
+function collectVisibleElements({ tracks, scenes, rangeStart = 0, duration }: ExportWindow): TimelineElement[] {
 	const byId = new Map(scenes.map((scene) => [scene.id, scene]));
 	const shown: TimelineElement[] = [];
 	const stack = new Set<string>();
@@ -132,7 +138,7 @@ function collectVisibleElements({ tracks, scenes, duration }: ExportWindow): Tim
 		}
 	}
 
-	visit(tracks, 0, duration);
+	visit(tracks, rangeStart, duration);
 	return shown;
 }
 

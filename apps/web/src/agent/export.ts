@@ -26,6 +26,9 @@ export type ExportRequest = {
 	loudness?: number;
 	/** The Mix (user scene) to export (unset: the root timeline of the editor). */
 	sceneId?: string;
+	/** Only this part of the timeline, in seconds (an end left out: the timeline's). */
+	start?: number;
+	end?: number;
 	/** With format `gif`: its width, frame rate, loop and colors (each unset one: the default). */
 	gif?: GifOptions;
 	/** A subtitle file from the timeline's captions, saved beside the video (unset: none). */
@@ -66,17 +69,29 @@ export function parseExportRequest(value: unknown): ExportRequest | string | nul
 	}
 	if (loudness !== undefined && raw.includeAudio === false) return "loudness needs the audio (includeAudio is false)";
 	if (raw.sceneId !== undefined && (typeof raw.sceneId !== "string" || !/^[\w-]{1,128}$/.test(raw.sceneId))) return "sceneId must be the id of one of the project's scenes (list_mixes)";
+	for (const key of ["start", "end"] as const) {
+		const time = raw[key];
+		if (time !== undefined && (typeof time !== "number" || !Number.isFinite(time) || time < 0)) return `${key} must be a time on the timeline in seconds`;
+	}
+	if (raw.end !== undefined && Number(raw.end) <= Number(raw.start ?? 0)) return "end must be after start";
 	const gifProblem = gifOptionsProblem(raw.gif);
 	if (gifProblem) return gifProblem;
 	if (raw.gif !== undefined && format !== "gif") return "gif needs format gif";
 	if (raw.subtitles !== undefined && !SUBTITLE_FORMATS.includes(raw.subtitles as SubtitleFormat)) return `subtitles must be ${SUBTITLE_FORMATS.join(" or ")}`;
 	if (raw.subtitles !== undefined && format === "gif") return "a GIF has no subtitles: leave subtitles out";
 	if (raw.pace !== undefined && !EXPORT_PACE_VALUES.includes(raw.pace as ExportPace)) return `pace must be ${EXPORT_PACE_VALUES.join(" or ")}`;
+	// A request already read once (a job's, handed to the page that renders it) names the default quality.
+	const given = (key: string) => raw[key] !== undefined && !(key === "quality" && raw.quality === DEFAULT_EXPORT_OPTIONS.quality);
 	if (format === "gif") {
 		// A GIF's size and frame rate are gif.width and gif.fps; it has no sound.
-		const video = (["size", "fps", "quality", "bitrate", "loudness", "preview"] as const).filter((key) => raw[key] !== undefined);
+		const video = (["size", "fps", "quality", "bitrate", "loudness", "preview"] as const).filter(given);
 		if (video.length) return `with format gif, set gif.width, gif.fps and gif.colors instead of ${video.join(", ")}`;
 		if (raw.includeAudio === true) return "a GIF has no sound: leave includeAudio out";
+	}
+	if (format === "wav") {
+		const picture = (["size", "fps", "quality", "bitrate", "preview"] as const).filter(given);
+		if (picture.length) return `format wav is only the sound: leave ${picture.join(", ")} out`;
+		if (raw.includeAudio === false) return "format wav is only the sound: leave includeAudio out";
 	}
 	return {
 		rev: raw.rev,
@@ -91,6 +106,8 @@ export function parseExportRequest(value: unknown): ExportRequest | string | nul
 		...(typeof bitrate === "number" ? { bitrate } : {}),
 		...(typeof loudness === "number" ? { loudness } : {}),
 		...(typeof raw.sceneId === "string" ? { sceneId: raw.sceneId } : {}),
+		...(typeof raw.start === "number" ? { start: raw.start } : {}),
+		...(typeof raw.end === "number" ? { end: raw.end } : {}),
 		...(format === "gif" ? { includeAudio: false, gif: readGifOptions(raw.gif) } : {}),
 		...(raw.subtitles !== undefined ? { subtitles: raw.subtitles as SubtitleFormat } : {}),
 		...(raw.pace !== undefined ? { pace: raw.pace as ExportPace } : {}),

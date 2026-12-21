@@ -18,6 +18,7 @@ const { ExportButton, ExportError, exportCheckMessage, exportSavedMessage, expor
 const { PopoverContent } = await import("@/components/ui/popover");
 const { createTranslator } = await import("@/i18n/translate");
 const { useExportChoicesStore } = await import("@/export/choices-store");
+const { useRangeMarksStore } = await import("@/editing/range-marks-store");
 const { toast } = await import("sonner");
 import type { VideoCheckReply } from "@/export/video-check";
 
@@ -90,6 +91,8 @@ beforeEach(() => {
 afterEach(async () => {
 	await act(async () => { root.unmount(); });
 	dom.document.body.innerHTML = "";
+	useRangeMarksStore.getState().clear();
+	useExportChoicesStore.getState().choose({ format: "mp4", quality: "very_high", includeAudio: true, size: undefined, loudness: undefined, pace: "fast" });
 	EditorCore.reset();
 });
 
@@ -162,12 +165,14 @@ describe("a finished export", () => {
 	test("a GIF says it is a GIF", () => {
 		expect(exportSavedMessage({ t: createTranslator("en"), filename: "Trip 270p.gif", skipped: 0, gif: true })).toBe("GIF downloaded: Trip 270p.gif");
 		expect(exportSavedMessage({ t: createTranslator("id"), filename: "Trip 270p.gif", skipped: 2, gif: true })).toBe("GIF terunduh tanpa 2 media yang hilang: Trip 270p.gif");
+		expect(exportSavedMessage({ t: createTranslator("en"), filename: "Trip.wav", skipped: 0, soundOnly: true })).toBe("Sound downloaded: Trip.wav");
+		expect(exportSavedMessage({ t: createTranslator("id"), filename: "Trip.wav", skipped: 1, soundOnly: true })).toBe("Suara terunduh tanpa 1 media yang hilang: Trip.wav");
 	});
 
 	test("says it as the download starts: in the open panel, or in a message once the panel was closed", async () => {
 		const source = await Bun.file(new URL("./export-button.tsx", import.meta.url)).text();
 		const success = source.slice(source.indexOf("if (result.success && result.file)"), source.indexOf("// Go there:"));
-		expect(success).toContain("const saved = exportSavedMessage({ t, filename, skipped, gif: format === \"gif\" });");
+		expect(success).toContain("const saved = exportSavedMessage({ t, filename, skipped, gif: format === \"gif\", soundOnly });");
 		expect(success).toContain("if (!shown) {\n\t\t\t\ttoast.success(saved);");
 		expect(success).toContain("downloadBlob(");
 		expect(success).toContain("exportFileName({");
@@ -545,6 +550,82 @@ describe("the check before export and the Done view (#1732)", () => {
 			await act(async () => { buttonNamed("Go there")!.click(); });
 			expect(panelOpen()).toBe(false);
 			expect(EditorCore.getInstance().playback.getCurrentTime()).toBe(480_000 as never);
+		});
+	});
+
+	/** Exports with the panel's settings; each call's options and the file name the Done view says. */
+	const fakeExport = () => {
+		const options: Record<string, unknown>[] = [];
+		EditorCore.getInstance().project.export = (async (call: { options: Record<string, unknown> }) => {
+			options.push(call.options);
+			return { success: true, file: new Blob(["file"]) };
+		}) as never;
+		return options;
+	};
+	const radio = (value: string) => dom.document.querySelector(`button[role="radio"][value="${value}"]`) as unknown as HTMLButtonElement;
+	const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+
+	test("Range shows with In or Out marks: the whole timeline first, or only that part, with its findings (#1987)", async () => {
+		setup({ isExporting: false });
+		withGap();
+		const exported = fakeExport();
+		await withPanel(async () => {
+			expect(dom.document.querySelector("[data-export-range]")).toBeNull();
+			await act(async () => { useRangeMarksStore.getState().markIn("main", t(1)); useRangeMarksStore.getState().markOut("main", t(3)); });
+			const range = () => dom.document.querySelector("[data-export-range]");
+			expect(range()?.textContent).toBe("Whole timeline (0:08)In to Out: 0:01–0:03 (0:02)");
+			expect(radio("all").getAttribute("aria-checked")).toBe("true");
+			expect(buttonNamed("Export anyway")).toBeDefined();
+			await act(async () => { radio("part").click(); });
+			await settle();
+			// The gap at 4 s is not in it.
+			expect(dom.document.querySelector("[data-export-check]")).toBeNull();
+			expect(dom.document.querySelector("[data-export-summary]")?.textContent).toEndWith(" · 0:02");
+			await act(async () => { buttonNamed("Export")!.click(); });
+			await settle();
+			expect(exported[0]).toMatchObject({ format: "mp4", range: { start: t(1), end: t(3) } });
+			expect(dom.document.querySelector("[data-export-done]")?.textContent).toContain("p - 0m01s-0m03s 1080p.mp4");
+			await act(async () => { buttonNamed("Export again")!.click(); });
+			// Marks gone, or without a frame between them: the whole timeline again.
+			await act(async () => { useRangeMarksStore.getState().clear(); });
+			expect(range()).toBeNull();
+			await act(async () => { useRangeMarksStore.getState().markIn("main", t(20)); });
+			expect(range()).toBeNull();
+			await act(async () => { useRangeMarksStore.getState().markIn("other", t(1)); });
+			expect(range()).toBeNull();
+			await settle();
+			await act(async () => { buttonNamed("Export anyway")!.click(); });
+			await settle();
+			expect(exported[1]).not.toHaveProperty("range");
+		});
+	});
+
+	test("WAV leaves only the loudness to choose, and the Done view plays a sound (#1987)", async () => {
+		setup({ isExporting: false });
+		withGap();
+		const exported = fakeExport();
+		await withPanel(async () => {
+			await act(async () => { useExportChoicesStore.getState().choose({ format: "wav", includeAudio: false, loudness: -16, pace: "gentle" }); });
+			await settle();
+			// Gaps in the picture are not heard.
+			expect(dom.document.querySelector('[data-export-check="gap"]')).toBeNull();
+			expect(dom.document.querySelector("[data-export-summary]")?.textContent).toBe("WAV · 0:08 · 44.1 kHz stereo");
+			expect(dom.document.getElementById("include-audio")).toBeNull();
+			expect(dom.document.getElementById("export-gentle")).toBeNull();
+			expect(radio("very_high")).toBeNull();
+			expect(radio("-16").getAttribute("aria-checked")).toBe("true");
+			expect(radio("-16").disabled).toBe(false);
+			await act(async () => { buttonNamed("Export")!.click(); });
+			await settle();
+			expect(exported).toEqual([expect.objectContaining({ format: "wav", includeAudio: true, loudness: -16 })]);
+			expect(exported[0]).not.toHaveProperty("pace");
+			const done = dom.document.querySelector("[data-export-done]")!;
+			expect(done.querySelector("h3")?.textContent).toBe("Your sound is ready");
+			expect(done.textContent).toContain("Sound downloaded: p.wav");
+			expect(done.querySelector("[data-video-check]")).toBeNull();
+			await act(async () => { buttonNamed("Play")!.click(); });
+			expect(done.querySelector("audio")).not.toBeNull();
+			expect(done.querySelector("video")).toBeNull();
 		});
 	});
 

@@ -4,6 +4,7 @@ import type { CanvasSizeIssue } from "@/services/renderer/renderer-device";
 import type { MediaLoadFailure } from "@/media/types";
 import { EXPORT_MIME_TYPES } from "./mime-types";
 import type { GifOptions } from "./gif";
+import type { ExportRange } from "./range";
 
 export const EXPORT_QUALITY_VALUES = [
 	"low",
@@ -12,15 +13,15 @@ export const EXPORT_QUALITY_VALUES = [
 	"very_high",
 ] as const;
 
-export const EXPORT_FORMAT_VALUES = ["mp4", "webm", "gif"] as const;
+export const EXPORT_FORMAT_VALUES = ["mp4", "webm", "gif", "wav"] as const;
 
 /** How hard an export works: `gentle` keeps the computer usable, `fast` takes all it can (see ExportOptions.pace). */
 export const EXPORT_PACE_VALUES = ["gentle", "fast"] as const;
 export type ExportPace = (typeof EXPORT_PACE_VALUES)[number];
 
 export type ExportFormat = (typeof EXPORT_FORMAT_VALUES)[number];
-/** The formats the browser encodes itself; a GIF is made from an MP4 or WebM (see gif.ts). */
-export type VideoExportFormat = Exclude<ExportFormat, "gif">;
+/** The video formats the browser encodes; a GIF is made from one (see gif.ts), and a WAV is only the sound. */
+export type VideoExportFormat = Exclude<ExportFormat, "gif" | "wav">;
 export type ExportQuality = (typeof EXPORT_QUALITY_VALUES)[number];
 
 export interface ExportOptions {
@@ -28,6 +29,8 @@ export interface ExportOptions {
 	quality: ExportQuality;
 	fps?: FrameRate;
 	includeAudio?: boolean;
+	/** Only this part of the timeline (ticks); an end left out is the timeline's. Unset: all of it. */
+	range?: Partial<ExportRange>;
 	/** Explicitly allow export when referenced media are missing. */
 	allowMissing?: boolean;
 	/** Export this scene (for example the root timeline) instead of the open one. */
@@ -159,17 +162,21 @@ export const LARGER_EXPORT_SIZES = [1080, 1440, 2160] as const;
  * name it ("1080p", "4K"; the canvas's short side without one), so exports of one project at two sizes or of
  * two Mixes are told apart instead of becoming "Name" and "Name (1)".
  */
-export function exportFileName({ project, mix, canvas, size, extension }: {
+export function exportFileName({ project, mix, part, canvas, size, extension }: {
 	project: string;
+	/** Which part of the timeline it is (partFileLabel), when not all of it. */
+	part?: string;
 	/** The Mix's name, for a Mix other than the main one. */
 	mix?: string;
-	canvas: { width: number; height: number };
+	/** The frame, for the size in the name; none for a sound. */
+	canvas?: { width: number; height: number };
 	size?: number;
 	extension: string;
 }): string {
+	const name = [project, mix, part].filter(Boolean).join(" - ");
+	if (!canvas) return `${name}${extension}`;
 	const short = size ?? Math.min(canvas.width, canvas.height);
 	const label = short === 2160 ? "4K" : `${short}p`;
-	const name = mix ? `${project} - ${mix}` : project;
 	// A name that already ends with the size ("Clip 1080p") does not get it twice.
 	return `${name.endsWith(` ${label}`) ? name : `${name} ${label}`}${extension}`;
 }
@@ -206,7 +213,7 @@ export type ExportIssue =
 	| { kind: "encoderUnsupported"; format: VideoExportFormat; width: number; height: number }
 	/** No room for the video on a disk it needs (bytes). */
 	| { kind: "noRoom"; needed: number; free: number }
-	| { kind: "alreadyRunning" | "reviewRunning" | "empty" | "sceneNotFound" | "noProject" | "noBuffer" | "diskFull" | "pausedInBackground" | GraphicsIssueKind };
+	| { kind: "alreadyRunning" | "reviewRunning" | "empty" | "emptyRange" | "silent" | "sceneNotFound" | "noProject" | "noBuffer" | "diskFull" | "pausedInBackground" | GraphicsIssueKind };
 
 export interface ExportResult {
 	success: boolean;
