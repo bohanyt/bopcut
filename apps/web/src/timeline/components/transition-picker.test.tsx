@@ -16,8 +16,9 @@ const { LocaleProvider } = await import("@/i18n/provider");
 const { buildNewProject } = await import("@/project/create");
 const { scene, t: ticks, video, text } = await import("@/timeline/__tests__/compound-fixtures");
 const { clipTransitionOf, transitionSpansByTrack } = await import("@/timeline/transition-link");
-const { CutTransitionButtons, cutsWithoutTransition, RequestedTransitionPicker, showPicked, TransitionPicker } = await import("./transition-picker");
+const { CutTransitionButtons, cutsWithoutTransition, cutAt, RequestedTransitionPicker, showPicked, TransitionPicker } = await import("./transition-picker");
 const { TransitionSpans } = await import("./transition-spans");
+const { TransitionsView, transitionTarget } = await import("./transitions-view");
 const { canHaveTransition, resetTransitionChoice, useTransitionPickerRequest } = await import("./transition-menu");
 // The op the picker loads on first use, loaded now so a pick applies within one tick.
 await import("@/agent/clip-transition");
@@ -145,6 +146,71 @@ test("the picker sets, lengthens and removes the transition into the clip, each 
 	expect(spanOf(editor)?.duration).toBe(ticks(0.7));
 	await act(async () => { editor.command.undo(); });
 	expect(spanOf(editor)?.duration).toBe(ticks(0.5));
+});
+
+test("a transition dropped on a clip goes to the nearer of its two cuts, and nowhere without one", () => {
+	const track = lane([video("a", 0, 2), video("b", 2, 2), video("c", 4, 2), video("far", 8, 2)]);
+	const at = (seconds: number) => cutAt({ track, time: ticks(seconds), frameTicks: FRAME })?.clipId ?? null;
+	expect([at(0.1), at(2.9), at(3.1), at(5.9)]).toEqual(["b", "b", "c", "c"]);
+	// Past the clips, in a gap, and on a clip that touches none.
+	expect([at(7), at(9), at(20)]).toEqual([null, null, null]);
+	expect(cutAt({ track: { ...track, locked: true } as TimelineTrack, time: ticks(1), frameTicks: FRAME })).toBeNull();
+});
+
+test("the Transitions tab is for a selected clip's cut, else the one nearest the playhead on Main, else above it", () => {
+	const main = lane([video("a", 0, 2), video("b", 2, 2), video("c", 4, 2)]);
+	const above = lane([video("x", 0, 1), video("y", 1, 1)], { id: "above" });
+	const captions = lane([text("t1", 0, 1), text("t2", 1, 1)], { id: "captions", type: "text" } as never);
+	const target = (tracks: { main: TimelineTrack; overlay: TimelineTrack[] }, playhead: number, selected: Array<[string, string]> = []) =>
+		transitionTarget({
+			tracks: { ...tracks, audio: [] } as never, playhead: () => ticks(playhead), frameTicks: FRAME,
+			selected: selected.map(([trackId, elementId]) => ({ trackId, elementId })),
+		})?.join("/") ?? null;
+	const both = { main, overlay: [captions, above] };
+	expect([target(both, 0), target(both, 3.4)]).toEqual(["track-main/b", "track-main/c"]);
+	// Into the selected clip; the first clip has only the cut out of it.
+	expect(target(both, 6, [["track-main", "b"]])).toBe("track-main/b");
+	expect(target(both, 6, [["track-main", "a"]])).toBe("track-main/b");
+	expect(target(both, 6, [["above", "y"]])).toBe("above/y");
+	// A selected caption does not take the tab away from the video.
+	expect(target(both, 6, [["captions", "t2"]])).toBe("track-main/c");
+	expect(target({ main: lane([video("a", 0, 2)]), overlay: [captions, above] }, 0)).toBe("above/y");
+	expect(target({ main: lane([video("a", 0, 2)]), overlay: [captions] }, 0)).toBeNull();
+});
+
+test("the Transitions tab puts a tile at its cut with one click, says why one cannot go there, and its tiles can be dragged", async () => {
+	const { toast: shown } = await import("sonner");
+	const failed = spyOn(shown, "error").mockImplementation(() => "" as never);
+	restore.push(() => failed.mockRestore());
+	const editor = await openTimeline();
+	const show = () => act(async () => { root?.render(<LocaleProvider initialLocale="en" initialStyle="premiere"><TransitionsView /></LocaleProvider>); });
+	await show();
+	expect(dom.document.body.textContent).toContain("Into “b”");
+	await press("[data-transition-kind='flash']");
+	expect(spanOf(editor)?.type).toBe("flash");
+	expect(pressed()).toEqual(["White flash", "Even"]);
+	await act(async () => { editor.command.undo(); });
+	expect(spanOf(editor)).toBeUndefined();
+	// These clips have no footage past their ends: a crossfade looks off, but a click says why.
+	const crossfade = dom.document.querySelector("[data-transition-kind='crossfade']") as unknown as HTMLButtonElement;
+	expect([crossfade.disabled, crossfade.getAttribute("aria-disabled"), crossfade.getAttribute("draggable")]).toEqual([false, "true", "true"]);
+	await press("[data-transition-kind='crossfade']");
+	expect(spanOf(editor)).toBeUndefined();
+	expect(failed).toHaveBeenCalledTimes(1);
+	// Dragged: the timeline learns which kind it is, until the drag ends.
+	const drag = (type: string) => act(async () => {
+		const event = new dom.Event(type, { bubbles: true });
+		Object.defineProperty(event, "dataTransfer", { value: { setData() {}, effectAllowed: "" } });
+		crossfade.dispatchEvent(event as never);
+	});
+	await drag("dragstart");
+	expect(editor.timeline.dragSource.getActive()).toMatchObject({ type: "transition", transition: "crossfade" });
+	await drag("dragend");
+	expect(editor.timeline.dragSource.getActive()).toBeNull();
+	// One clip alone: nothing to pick, and the tab says what is missing.
+	await act(async () => { editor.timeline.deleteElements({ elements: [{ trackId: "track-main", elementId: "b" }] }); });
+	expect(dom.document.querySelector("[data-transitions-empty]")?.textContent).toContain("Put two clips next to each other");
+	expect([...dom.document.querySelectorAll("[data-transition-kind]")].every((tile) => (tile as unknown as HTMLButtonElement).disabled)).toBe(true);
 });
 
 test("the ⇄ at a cut stays while its picker is open, once a transition is picked there", async () => {

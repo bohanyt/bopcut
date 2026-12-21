@@ -27,7 +27,7 @@ import {
 import { AddTrackCommand, InsertElementCommand } from "@/commands/timeline";
 import { BatchCommand } from "@/commands";
 import type { Command } from "@/commands/base-command";
-import { computeDropTarget } from "@/timeline/components/drop-target";
+import { computeDropTarget, getTrackAtY } from "@/timeline/components/drop-target";
 import { fitNewTextToCanvas } from "@/text/fit-new-text";
 import { getDefaultTextPreset, withDefaultTextStyle } from "@/text/default-preset";
 import { new3dText } from "@/text3d/looks";
@@ -41,8 +41,9 @@ import type {
 	CreateTimelineElement,
 } from "@/timeline";
 import type { TimelineDragData } from "@/timeline/drag";
+import type { TransitionType } from "@/agent/clip-transition";
 import type { MediaAsset } from "@/media/types";
-import type { MediaTime } from "@/wasm";
+import { type MediaTime, mediaTime, TICKS_PER_SECOND } from "@/wasm";
 import { emptyMainTakesDrop } from "@/timeline/placement/main-track";
 
 // --- Config ---
@@ -85,6 +86,9 @@ export interface DragDropConfig {
 		elementId: string;
 		effectType: string;
 	}) => void;
+	/** The cut a transition dropped at `time` on `track` goes to: at an end of the clip there. */
+	cutAt?: (args: { track: TimelineTrack; time: MediaTime }) => { at: MediaTime; clipId: string } | null;
+	addTransition?: (args: { trackId: string; elementId: string; type: TransitionType }) => void;
 	/** Puts a template on this track, or on a new one at a place in the list of tracks. */
 	addTemplate?: (args: { id: string; startTime: MediaTime; trackId?: string; newTrackAt?: number }) => void;
 }
@@ -121,7 +125,7 @@ interface TimelineCoords {
 function elementTypeFromDrag({
 	dragData,
 }: {
-	dragData: TimelineDragData;
+	dragData: Exclude<TimelineDragData, { type: "transition" }>;
 }): ElementType {
 	switch (dragData.type) {
 		case "text":
@@ -251,6 +255,14 @@ export class DragDropController {
 			if (hasFiles && isExternal) {
 				this.setOver({ dropTarget: null, elementType: null });
 			}
+			return;
+		}
+
+		if (dragData.type === "transition") {
+			// It goes to a cut only: elsewhere there is nowhere to drop it.
+			const cut = this.cutTarget(coords);
+			this.setOver({ dropTarget: cut, elementType: null });
+			event.dataTransfer.dropEffect = cut ? "copy" : "none";
 			return;
 		}
 
@@ -397,6 +409,20 @@ export class DragDropController {
 		};
 	}
 
+	/** The cut under the pointer, as a drop target. */
+	private cutTarget({ mouseX, mouseY }: TimelineCoords): DropTarget | null {
+		const tracks = orderedTracks({ sceneTracks: this.config.getSceneTracks() });
+		const row = getTrackAtY({ mouseY, tracks, external: false, getTrackExtraHeight: this.config.getTrackExtraHeight });
+		if (!row) return null;
+		const track = tracks[row.trackIndex];
+		const time = mediaTime({ ticks: Math.round((mouseX / (BASE_TIMELINE_PIXELS_PER_SECOND * this.config.zoomLevel)) * TICKS_PER_SECOND) });
+		const cut = this.config.cutAt?.({ track, time });
+		return cut ? {
+			trackIndex: row.trackIndex, isNewTrack: false, insertPosition: null, xPosition: cut.at, atCut: true,
+			targetElement: { elementId: cut.clipId, trackId: track.id },
+		} : null;
+	}
+
 	// Shared insertion logic — new track vs existing track.
 	private insertAtTarget({
 		element,
@@ -452,6 +478,9 @@ export class DragDropController {
 				return;
 			case "media":
 				this.executeMediaDrop({ target, dragData });
+				return;
+			case "transition":
+				if (target.targetElement) this.config.addTransition?.({ ...target.targetElement, type: dragData.transition });
 				return;
 			case "template": {
 				const track = orderedTracks({ sceneTracks: this.config.getSceneTracks() })[target.trackIndex];

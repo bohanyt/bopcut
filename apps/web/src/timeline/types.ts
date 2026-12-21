@@ -363,6 +363,8 @@ export interface DropTarget {
 	insertPosition: "above" | "below" | null;
 	xPosition: MediaTime;
 	targetElement: { elementId: string; trackId: string } | null;
+	/** A dragged transition: `xPosition` is the cut it goes to, `targetElement` the clip after it. */
+	atCut?: boolean;
 }
 
 export interface ComputeDropTargetParams {

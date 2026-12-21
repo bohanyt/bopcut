@@ -27,7 +27,7 @@ import type { TimelineElement } from "@/timeline";
 import { isCompoundScene } from "@/timeline/compound";
 import { clipTransitionOf, isTransitionPart, nextTransition, transitionRoom, type TransitionCurve, type TransitionExtras } from "@/timeline/transition-link";
 import { isPreviewPlaying, playSpanOnce, transitionPreviewSpan } from "@/timeline/play-span";
-import { playsTransitionOnPick } from "@/editor/editor-style";
+import { type EditorStyle, playsTransitionOnPick } from "@/editor/editor-style";
 import { TICKS_PER_SECOND } from "@/wasm";
 import type { TransitionEasing, TransitionType } from "@/agent/clip-transition";
 import { isContinuationType, isMixType, LEAVING } from "@/timeline/transition-types";
@@ -175,6 +175,24 @@ export async function applyClipTransition({
 		const span = transitionPreviewSpan({ tracks: after, elementId });
 		if (span) playSpanOnce(editor.playback, span);
 	}
+}
+
+/**
+ * The transition `type` dropped at the cut into the clip `elementId`: with the length and easing a pick in
+ * the menu would give it, and played once as a pick is.
+ */
+export function dropTransition({ editor, t, style, elementId, trackId, type }: {
+	editor: EditorCore;
+	t: ReturnType<typeof useI18n>["t"];
+	style: EditorStyle;
+	elementId: string;
+	trackId: string;
+	type: TransitionType;
+}): Promise<void> {
+	const scene = editor.scenes.getActiveSceneOrNull();
+	const own = scene ? clipTransitionOf({ tracks: scene.tracks, elementId }) : null;
+	const kept: TransitionExtras = own?.type === type ? { ...(own.params && { params: own.params }), ...(own.color && { color: own.color }) } : {};
+	return applyClipTransition({ editor, t, elementId, trackId, type, ...nextTransition({ own, last: useTransitionChoice.getState() }), ...kept, preview: playsTransitionOnPick(style) });
 }
 
 /** The clip's track: only its id, kind, lock and visibility are read. */
