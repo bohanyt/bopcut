@@ -20,6 +20,8 @@ Dengan cara mana pun, pemasang ini:
 
 Semuanya unduhan sekitar 300 MB, sudah termasuk editornya, dan memakan sekitar 400 MB ruang disk. Sebelum mulai ia memeriksa ruang kosong (paling banyak sekitar 1,3 GB selama bekerja), mencocokkan setiap alat yang diunduh dengan checksum dari pembuatnya, dan berhenti dengan pesan kalau koneksi macet semenit, bukan menggantung. Jangan klik di dalam jendelanya selama ia bekerja: di Windows 10, klik menjedanya sampai kamu menekan Enter. Setelah itu cukup klik dua kali shortcut **bopcut**. Jendela yang terbuka adalah bopcut itu sendiri: biarkan terbuka selama mengedit, dan tutup untuk berhenti. bopcut memperbarui dirinya sendiri setiap dijalankan.
 
+Peluncuran pertama berhenti dengan error, misalnya "Editor build failed"? Jalankan pemasangnya sekali lagi: ia mengambil versi terbaru yang sudah jadi, dan pengaturanmu dipertahankan.
+
 Proyekmu disimpan di `bopcut\workspace`.
 
 Untuk mencopot bopcut, buka **Settings > Apps** di Windows, cari bopcut, lalu pilih **Uninstall**. Ini jalan tanpa internet. Atau tempel baris ini di PowerShell, atau unduh [uninstall-bopcut.cmd](https://github.com/bohanyt/bopcut/releases/download/installer-windows/uninstall-bopcut.cmd) lalu klik dua kali:

@@ -9,4 +9,4 @@ if exist "%BOPCUT_TOOLS%\bun\bun.exe" set "PATH=%BOPCUT_TOOLS%\bun;%PATH%"
 if exist "%BOPCUT_TOOLS%\node\node.exe" set "PATH=%BOPCUT_TOOLS%\node;%PATH%"
 if exist "%BOPCUT_TOOLS%\git\cmd\git.exe" set "PATH=%BOPCUT_TOOLS%\git\cmd;%PATH%"
 rem One line on purpose: an update can replace this file while bopcut runs, and nothing may be read from it afterwards.
-call "%~dp0start-local.cmd" --open %* || (echo. & echo bopcut stopped with an error. The message above says why. & pause) & exit /b
+call "%~dp0start-local.cmd" --open %* || (echo. & echo bopcut stopped with an error. The message above says why. & echo If bopcut has never opened here, run its installer again: that repairs it. & pause) & exit /b

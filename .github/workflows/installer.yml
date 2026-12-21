@@ -57,6 +57,21 @@ jobs:
           if ($entry.InstallLocation -ne "$place\bopcut") { throw "not in the list of apps" }
           if ((& "$place\tools\bun\bun.exe" --version) -ne (Get-Content package.json -Raw | ConvertFrom-Json).packageManager.Substring(4)) { throw "another Bun" }
 
+      # What a first start leaves when its build fails: an older version, no editor, and nothing that says to download one.
+      - name: Installing again repairs a copy without an editor
+        run: |
+          $place = Join-Path $env:RUNNER_TEMP "place"
+          $env:Path = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+          $git = "$place\tools\git\cmd\git.exe"
+          $installed = & $git -C "$place\bopcut" rev-parse HEAD
+          & $git -C "$place\bopcut" reset --quiet --hard HEAD~5
+          & $git -C "$place\bopcut" config --unset bopcut.prebuilt
+          New-Item -ItemType Directory -Force "$place\bopcut\.git\bopencut-local\builds" | Out-Null
+          & script\install.ps1 -Dir "$place\bopcut" -ToolsDir "$place\tools" -ShortcutDirs "$place\desktop" -NoStart
+          # Not the same version when another one was published in between.
+          if (@(& $git -C "$place\bopcut" rev-list HEAD) -notcontains $installed) { throw "still the older version" }
+          if ((& $git -C "$place\bopcut" config bopcut.prebuilt) -ne "true") { throw "it would build its own editor" }
+
       # As from the shortcut: with the PATH that Windows keeps. Always the published editor, also while main does not ask for it yet.
       - name: Start
         env:
@@ -72,6 +87,15 @@ jobs:
           $page = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:3111/
           if ($page.StatusCode -ne 200) { throw "the editor does not answer" }
           "{0:n0} MB of files in all" -f ((Get-ChildItem $place -Recurse -File -Force | Measure-Object Length -Sum).Sum / 1MB)
+
+      - name: Installing again keeps a copy with an editor as it is
+        run: |
+          $place = Join-Path $env:RUNNER_TEMP "place"
+          $git = "$place\tools\git\cmd\git.exe"
+          & $git -C "$place\bopcut" reset --quiet --hard HEAD~1
+          $before = & $git -C "$place\bopcut" rev-parse HEAD
+          & script\install.ps1 -Dir "$place\bopcut" -ToolsDir "$place\tools" -ShortcutDirs "$place\desktop" -NoStart
+          if ((& $git -C "$place\bopcut" rev-parse HEAD) -ne $before) { throw "it moved a working copy" }
 
       - name: Remove
         run: |
