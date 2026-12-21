@@ -418,10 +418,44 @@ async function clearBuildOutput(app) {
 	}
 }
 
+/** This start built an editor: the checkout it was built in stays for the next build. */
+let builtHere = false;
+
+/** Removes a folder and all in it. A link goes itself, a junction of Windows too: the folder it leads to is never entered. */
+async function removeTree(directory) {
+	for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
+		const file = path.join(directory, entry.name);
+		if (entry.isDirectory()) await removeTree(file);
+		else await fs.unlink(file);
+	}
+	await fs.rmdir(directory);
+}
+
+/**
+ * Clears the checkout and packages of an earlier build, about 1.4 GB, from a copy that downloads its editors. It gets
+ * another name first: closing bopcut halfway leaves no half checkout in its place, and the next start goes on.
+ */
+async function clearSource(state) {
+	const source = path.join(state, "source");
+	const old = path.join(state, "source-old");
+	try {
+		if (await exists(old)) await removeTree(old);
+		if (!(await fs.lstat(source).catch(() => null))?.isDirectory()) return;
+		// A later build installs its packages again.
+		await fs.rm(path.join(state, "installed-commit"), { force: true });
+		await renameWithRetry(source, old);
+		await removeTree(old);
+	} catch (error) {
+		console.warn(`Could not clear the files of an earlier build: ${error.message}`);
+	}
+}
+
 // CI builds every commit of main for the common computers and publishes it, so nobody has to build it again: a start
 // then downloads about 35 MB instead of installing and building with 2 GB of files.
 /** Where ready builds come from (readySource), or null: this checkout builds its own. */
 let downloads = null;
+/** How long after a start the files of an earlier build are cleared (ms). */
+const clearAfter = Number(process.env.BOPCUT_CLEAR_AFTER_MS ?? 60_000);
 /** The folder of the build this start downloaded. */
 let downloaded = null;
 const archiveName = (commit) => `bopcut-${commit}-${process.platform}-${process.arch}.tar.gz`;
@@ -597,13 +631,17 @@ async function buildCommit(state, commit, { forUpdate = false } = {}) {
 			console.warn(`Could not download the editor: ${error.message}. Building it here, which takes longer.`);
 		}
 	}
+	builtHere = true;
 	if (await exists(path.join(source, ".git"))) {
 		// The source checkout is always detached. A hard reset also completes one stopped halfway, as when the
 		// window was closed while it was written; files it ignores, such as node_modules, stay. The lock a
 		// stopped git leaves would refuse every later reset; one launcher runs at a time (lockStartup).
 		await fs.rm(git(["rev-parse", "--path-format=absolute", "--git-path", "index.lock"], source), { force: true });
 		git(["reset", "--quiet", "--hard", commit], source, checkoutLimit);
-	} else git(["worktree", "add", "--detach", source, commit], repo, checkoutLimit);
+	} else {
+		// Forced: git still counts the checkout that clearSource removed.
+		git(["worktree", "add", "--force", "--detach", source, commit], repo, checkoutLimit);
+	}
 	const installedFile = path.join(state, "installed-commit");
 	const installed = await fs.readFile(installedFile, "utf8").catch(() => "");
 	const dependencies = ["bun.lock", "package.json", ":(glob)**/package.json", ":(glob)rust/wasm/**/*.tgz"];
@@ -798,6 +836,8 @@ async function main() {
 		if (busy) await keepPort(state, busy);
 		console.log(words(`Open http://${host}:${port}/`, `Buka http://${host}:${port}/`));
 		if (downloaded) compress(downloaded);
+		// Once the editor has opened, which needs the disk more.
+		if (downloads && !builtHere) setTimeout(() => void clearSource(state), clearAfter).unref();
 		if (open) void openEditor();
 		return await running.done;
 	} finally {

@@ -81,8 +81,8 @@ test("a published build is downloaded instead of built, and an update waits unti
 	const probe = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response() });
 	const { port } = probe;
 	await probe.stop(true);
-	/** Starts the clone until it serves, and answers what it serves and said. */
-	const start = async () => {
+	/** Starts the clone until it serves, and answers what it serves and said. `open`: while it is open. */
+	const start = async (open?: () => Promise<void>) => {
 		const { child, output, done } = run(clone, `--port=${port}`);
 		for (let attempt = 0; attempt < 1000 && child.exitCode === null && !output.log.includes("Open http"); attempt++) await Bun.sleep(20);
 		if (!output.log.includes("Open http")) {
@@ -91,6 +91,7 @@ test("a published build is downloaded instead of built, and an update waits unti
 			throw new Error(output.log);
 		}
 		const version = await (await fetch(`http://127.0.0.1:${port}/`)).text();
+		await open?.();
 		await endLauncher({ url: `http://127.0.0.1:${port}`, launcher: child, ended: done, log: () => output.log });
 		return { version, log: output.log };
 	};
@@ -138,6 +139,38 @@ test("a published build is downloaded instead of built, and an update waits unti
 		asked.length = 0;
 		expect(await start()).toMatchObject({ version: "fifth" });
 		expect(asked).toEqual([]);
+
+		// Back to downloads: the checkout and packages of that build are cleared while the editor is open. A link in
+		// them goes, not the folder it leads to; what a stopped start left goes too.
+		const state = path.join(clone, ".git", "bopencut-local");
+		const elsewhere = path.join(root, "elsewhere");
+		await fs.mkdir(elsewhere);
+		await fs.writeFile(path.join(elsewhere, "keep.txt"), "mine");
+		const link = async (from: string) => {
+			await fs.mkdir(path.dirname(from), { recursive: true });
+			await fs.symlink(elsewhere, from, "junction");
+		};
+		await link(path.join(state, "source", "node_modules", "linked"));
+		await link(path.join(state, "source-old", "node_modules", "linked"));
+		await fs.writeFile(path.join(state, "source", "read-only.txt"), "", { mode: 0o444 });
+		await publish();
+		await fs.rm(path.join(clone, "apps", "web", ".env.local"));
+		const sources = async () => (await fs.readdir(state)).filter((name) => name.startsWith("source"));
+		// Not before the editor has had its time to open.
+		expect(await start()).toMatchObject({ version: "fifth" });
+		expect((await sources()).sort()).toEqual(["source", "source-old"]);
+		env.BOPCUT_CLEAR_AFTER_MS = "0";
+		expect(await start(async () => {
+			for (let attempt = 0; attempt < 500 && (await sources()).length; attempt++) await Bun.sleep(20);
+		})).toMatchObject({ version: "fifth" });
+		expect(await sources()).toEqual([]);
+		expect(await fs.readFile(path.join(elsewhere, "keep.txt"), "utf8")).toBe("mine");
+
+		// A build made here after that works, in a checkout of its own, which stays.
+		await fs.writeFile(path.join(clone, "apps", "web", ".env.local"), "NEXT_PUBLIC_SITE_URL=https://cut.example\n");
+		await commit("sixth");
+		expect(await start(() => Bun.sleep(300))).toMatchObject({ version: "sixth" });
+		expect(await sources()).toEqual(["source"]);
 	} finally {
 		await site.stop(true);
 		await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
