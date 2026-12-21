@@ -20,7 +20,9 @@ Tanpa AI pun bisa dipakai. Tidak perlu akun, tidak ada watermark, dan videomu te
 
 Nemu meme, GIF, atau foto di Google Images, Pinterest, atau halaman mana pun? **Seret langsung ke timeline.** Tidak perlu disimpan dulu, tidak perlu cari di folder Downloads. GIF-nya otomatis jadi klip video, dan gambar transparan tetap transparan.
 
-Dari link juga bisa: tempel link YouTube, Twitch, atau situs lain, sebut dari menit berapa sampai berapa, dan **cuma bagian itu yang diunduh**, juga dari rekaman siaran tiga jam.
+**Link video juga bisa diseret**, dari YouTube, Twitch, TikTok, dan banyak situs lain. Versi ringannya masuk dalam hitungan detik, jadi kamu langsung mulai memotong. Kualitas penuhnya diunduh di latar, kelihatan di jendela kecil, lalu menggantikan versi ringannya sendiri. Potongan dan efek yang sudah kamu buat tidak berubah.
+
+Cuma butuh sebagian, misalnya 20 detik dari siaran tiga jam? Sebut dari menit berapa sampai berapa, dan **hanya bagian itu yang diunduh**.
 
 ### Studio 3D di dalam editor video
 

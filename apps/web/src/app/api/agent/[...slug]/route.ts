@@ -5,7 +5,8 @@
 // AGENT_FILES_ROOT  bundle asset root (default = AGENT_WORKSPACE). Files outside this root are not served.
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { handleRetrieve } from "@/retrieval/server";
+import { handleRetrieve, streamRetrieve } from "@/retrieval/server";
+import { RETRIEVE_STREAM } from "@/retrieval/client";
 import { handleGif } from "@/media/gif-server";
 import { handlePhoto } from "@/media/photo-server";
 import { handleGifExport } from "@/export/gif-export-server";
@@ -311,7 +312,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 	}
 	if (slug[0] === "retrieve") {
 		// A section of an online video (or one frame of it) into AGENT_FILES_ROOT/retrieved/; see AGENT.md.
-		const result = await handleRetrieve(await smallBody(req), { filesRoot: FILES_ROOT, signal: req.signal, progressId: req.headers.get(FETCH_ID_HEADER) });
+		const body = await smallBody(req);
+		if (req.headers.get("accept") === RETRIEVE_STREAM) return streamRetrieve(body, { filesRoot: FILES_ROOT, signal: req.signal });
+		const result = await handleRetrieve(body, { filesRoot: FILES_ROOT, signal: req.signal, progressId: req.headers.get(FETCH_ID_HEADER) });
 		return Response.json(result.body, { status: result.status });
 	}
 	if (slug[0] === "gif") return handleGif(req);

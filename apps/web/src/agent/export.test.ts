@@ -1187,6 +1187,19 @@ describe("the export poller", () => {
 			}
 		});
 
+	test("the answer names the used online videos that were still light as the export began (#2053)", async () => {
+		const light = { url: "https://youtu.be/abc", larger: { width: 1920, height: 1080 } };
+		const media = () => EditorCore.getInstance().media as unknown as { assets: MediaAsset[] };
+		await withServer({ request: { rev: "light" }, onClaim: () => {
+			const used = EditorCore.getInstance().scenes.getScenes()[0].tracks.main.elements[0] as { mediaId?: string };
+			media().assets = [{ id: used.mediaId, name: "A trip.mp4", type: "video", light }, { id: "unused", name: "Other.mp4", type: "video", light }] as MediaAsset[];
+			// The full version came during the export: the video still shows the light one.
+		}, duringExport: () => { media().assets = []; } }, async (log) => {
+			await pollExport();
+			expect(await log.result()).toMatchObject({ status: "done", rev: "light", lightMedia: ["A trip.mp4"] });
+		});
+	});
+
 	test("a folder export renews its claim during upload", async () => {
 		const uploading = Promise.withResolvers<void>();
 		const finish = Promise.withResolvers<void>();

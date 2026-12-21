@@ -36,11 +36,18 @@ import { MULTICAM_PROJECT_VERSION, storedVersion } from "@/services/storage/migr
 import { migrateProject } from "./project-migration";
 import { BROWSER_COPY_KEY, BROWSER_COPY_DONE_FOR_VERSION, deserializeMetadata, deserializeSummary } from "./project-summaries";
 import { readMediaCredit } from "@/sounds/sound-credit";
+import { type LightVersion, readLightVersion } from "@/media/light-version";
 
 /** A stored media item's credit, as a field to spread: none when it has none or it is not one. */
 const credited = (value: unknown) => {
 	const credit = readMediaCredit(value);
 	return credit ? { credit } : {};
+};
+
+/** A stored media item's light mark, as a field to spread: none when it has none or it is not one. */
+const lightened = (value: unknown) => {
+	const light = readLightVersion(value);
+	return light ? { light } : {};
 };
 
 /** A count of audio tracks worth keeping: more than one. */
@@ -435,6 +442,7 @@ class StorageService {
 			...(audioTrackOf(mediaAsset) > 0 && { audioTrack: audioTrackOf(mediaAsset) }),
 			...(trackCount(mediaAsset.audioTracks) && { audioTracks: mediaAsset.audioTracks }),
 			...(mediaAsset.credit && { credit: mediaAsset.credit }),
+			...(mediaAsset.light && { light: mediaAsset.light }),
 			...(staged ? { staged: true } : {}),
 		};
 
@@ -484,6 +492,26 @@ class StorageService {
 			const { words: _words, audioTrack: _track, audioTracks: _tracks, ...rest } = metadata;
 			return { ...rest, ...(track > 0 && { audioTrack: track }), ...(trackCount(tracks) && { audioTracks: tracks }) };
 		});
+	}
+
+	/** Records that the full quality of a light media file is wanted again, or stopped. */
+	async setMediaLight({ projectId, id, light }: { projectId: string; id: string; light: LightVersion }): Promise<void> {
+		await this.updateMetadata(projectId, id, (metadata) => (metadata?.light ? { ...metadata, light } : null));
+	}
+
+	/**
+	 * Puts the fetched full version of an online video in the place of the light one stored as `id`, and gives
+	 * back the asset as it is now stored; null when the media is gone or is not that light version any more.
+	 */
+	async takeFullVersion({ projectId, id, url, path, video }: {
+		projectId: string; id: string; url: string; path: string;
+		video: { width: number; height: number; duration: number; fps: number; hasAudio: boolean };
+	}): Promise<MediaAsset | null> {
+		await this.metadataWrites.get(`${projectId}/${id}`);
+		const metadata = await this.projectsAdapter.takeFullVersion(projectId, id, { url, path, ...video });
+		if (!metadata) return null;
+		this.manifests.get(projectId)?.set(id, metadata);
+		return this.readMediaAsset({ projectId, metadata });
 	}
 
 	/** Records the file a stored asset was converted from (a GIF stored as video), so choosing that file again reuses the asset. */
@@ -551,6 +579,12 @@ class StorageService {
 		const metadata = this.manifests.get(projectId)?.get(id) ?? (await this.fetchManifest({ projectId })).get(id);
 		if (!metadata) return null;
 		return this.readMediaAsset({ projectId, metadata });
+	}
+
+	/** As loadMediaAsset, with its details read from disk again: another tab may have changed them. */
+	async reloadMediaAsset({ projectId, id }: { projectId: string; id: string }): Promise<MediaAsset | null> {
+		const metadata = (await this.fetchManifest({ projectId })).get(id);
+		return metadata ? this.readMediaAsset({ projectId, metadata }) : null;
 	}
 
 	private async fetchManifest({ projectId }: { projectId: string }): Promise<Map<string, MediaAssetData>> {
@@ -656,6 +690,7 @@ class StorageService {
 			...(audioTrackOf(metadata) > 0 && { audioTrack: audioTrackOf(metadata) }),
 			...(trackCount(metadata.audioTracks) && { audioTracks: metadata.audioTracks }),
 			...credited(metadata.credit),
+			...lightened(metadata.light),
 		};
 	}
 

@@ -14,6 +14,7 @@ import {
 	DashboardSpeed02Icon,
 	ArrowTurnBackwardIcon,
 	Delete02Icon,
+	Download04Icon,
 	Edit03Icon,
 	Exchange01Icon,
 	FaceIdIcon,
@@ -82,6 +83,7 @@ import { useI18n } from "@/i18n/provider";
 import { hasNormalizableSound } from "@/media/clip-loudness";
 import { canBeNewVoice, useAsNewVoice } from "@/revoice/new-voice";
 import { isDrawnFile, isModelFile, mediaSupportsAudio } from "@/media/media-utils";
+import { getFullVersion, useCanGetFullVersion } from "@/media/full-versions";
 import { pickReplacementMedia } from "@/media/replace-media-picker";
 import { isMulticamScene } from "@/multicam/angles";
 import { LineUpMenuItem } from "@/multicam/components/line-up-menu-item";
@@ -157,6 +159,7 @@ export function ClipMenu({ element, track, hasLanes, isExpanded, offline, onFocu
 	// An image clip of a picture, not of a 3D model or a Lottie the editor draws itself.
 	const isPicture = element.type === "image" && !!mediaAsset?.file && !isDrawnFile(mediaAsset.file);
 	const isModel = element.type === "image" && !!mediaAsset?.file && isModelFile(mediaAsset.file);
+	const canGetFull = useCanGetFullVersion(mediaAsset);
 	const isText = element.type === "text";
 
 	// What the server can do, asked once per page: the items of what it cannot are left out.
@@ -324,6 +327,7 @@ export function ClipMenu({ element, track, hasLanes, isExpanded, offline, onFocu
 		// This clip shows a file the person picks; the other clips using its file stay.
 		replace: !many && hasMediaId(element) && item("replace", Exchange01Icon, t("timeline.replaceMedia"),
 			() => pickReplacementMedia({ editor, fromId: element.mediaId, kind: element.type, clips: [element.id] })),
+		"full-quality": !many && canGetFull && mediaId !== null && item("full-quality", Download04Icon, t("fullVersion.get"), () => getFullVersion(mediaId)),
 		blender: !many && isModel && mediaId !== null && canOpenBlender && item("blender", LinkSquare02Icon, t("blender.open"), () => void openInBlender({ editor, mediaId })),
 		"save-template": offersTemplate(selected.map(({ element: clip }) => clip), isPieceClip)
 			&& item("save-template", LayoutTopIcon, t("template.save"), () => saveAsTemplate({ editor, clips, t })),

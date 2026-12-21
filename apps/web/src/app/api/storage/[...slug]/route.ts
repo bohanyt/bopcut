@@ -41,6 +41,7 @@ import {
 	storedThumbnail,
 	storeMissingMediaThumbnail,
 } from "@/services/storage/server/media-thumbnails";
+import { takeFullVersion } from "@/services/storage/server/full-version";
 import { readMediaWaveform, storeMediaWaveform } from "@/services/storage/server/media-waveforms";
 import type { MediaAssetData, ProjectNavigation, SerializedProject } from "@/services/storage/types";
 import { isForeignOrigin, refusedResponse } from "@/agent/origin";
@@ -121,7 +122,7 @@ const marker = projectMarker;
 const mediaEditorFields = {
 	id: true, name: true, fileName: true, fileType: true, type: true, size: true, lastModified: true,
 	width: true, height: true, duration: true, fps: true, hasVariableGifDelay: true, importedFrom: true, hasAudio: true,
-	ephemeral: true, staged: true, words: true, audioTrack: true, audioTracks: true, credit: true,
+	ephemeral: true, staged: true, words: true, audioTrack: true, audioTracks: true, credit: true, light: true,
 } satisfies Record<Exclude<keyof MediaAssetData, "thumbnailUrl">, true>;
 async function names(dir: string): Promise<string[]> {
 	try {
@@ -412,6 +413,12 @@ async function handle(
 			if (s[2] === "media" && s[3] && s[4] === "waveform" && s.length === 6) {
 				if (method === "GET") return await readMediaWaveform(id, safeId(s[3]), s[5], req.headers.get("x-media-revision"));
 				if (method === "PUT") return await storeMediaWaveform(id, safeId(s[3]), s[5], req);
+			}
+			// The full quality of an online video, fetched under the files root, in the place of its light version.
+			if (s[2] === "media" && s[3] && s[4] === "full-version" && s.length === 5 && method === "POST") {
+				const body = await jsonUpTo<Record<string, unknown>>(req, MAX_SMALL_BYTES);
+				if (body instanceof Response) return body;
+				return await takeFullVersion({ id, mediaId: safeId(s[3]), body: body.value ?? {}, filesRoot: path.resolve(process.env.AGENT_FILES_ROOT ?? WORKSPACE) });
 			}
 			if (s[2] === "media" && s[3] && s.length === 4) {
 				const mediaId = safeId(s[3]);

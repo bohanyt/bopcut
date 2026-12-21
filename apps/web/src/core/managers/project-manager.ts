@@ -866,7 +866,7 @@ export class ProjectManager {
 	ratchetFpsForImportedMedia({
 		importedAssets,
 	}: {
-		importedAssets: Array<Pick<MediaAsset, "type" | "fps">>;
+		importedAssets: Array<Pick<MediaAsset, "type" | "fps" | "light">>;
 	}): import("opencut-wasm").FrameRate | null {
 		if (!this.active) return null;
 

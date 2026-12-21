@@ -23,6 +23,7 @@ import {
 	normalizeFrameRequest,
 	normalizeSectionRequest,
 } from "./time";
+import { RETRIEVE_STREAM } from "./client";
 
 export { RetrievalError };
 
@@ -468,6 +469,8 @@ export type LinkInfo = {
 	thumbnail?: string;
 	/** A live stream that is still running (its sections are refused until the replay exists). */
 	live?: true;
+	/** Longer than BOPENCUT_RETRIEVE_MAX_SECONDS: only a part of it can be fetched. */
+	long?: true;
 };
 
 /** yt-dlp arguments that print only the fields LinkInfo needs, for the first video of the link. */
@@ -499,7 +502,8 @@ export function linkInfoOf(stdout: string): LinkInfo {
 export async function readLinkInfo(url: string, deps: RetrievalDeps): Promise<LinkInfo> {
 	const tools = deps.tools ?? toolsFromEnv(deps.env);
 	const stdout = await runTool(deps.runner ?? defaultRunner, tools.ytdlp, [...ytDlpJobArgs(), ...linkInfoArgs(url, tools)], "yt-dlp", deps.signal, deps.filesRoot);
-	const { thumbnail, ...info } = linkInfoOf(stdout);
+	const { thumbnail, ...read } = linkInfoOf(stdout);
+	const info: LinkInfo = read.duration !== undefined && read.duration > tools.maxSectionSeconds ? { ...read, long: true } : read;
 	// The editor loads the picture itself: one on this machine or the local network is left out, as a link there would be.
 	const shown = thumbnail && (await assertPublicUrl(thumbnail, deps.env, undefined, deps.signal).then(() => true, () => false));
 	return shown ? { ...info, thumbnail } : info;
@@ -629,6 +633,44 @@ async function downloadWebFile(url: string, key: string, { filesRoot, fetchImpl,
 		return { ...result, cached: false };
 	});
 
+}
+
+/**
+ * As handleRetrieve, answered as it goes in one reply: a line of JSON for each step (`{progress}`), then one
+ * with the answer (`{status, body}`). A long download so takes one of the few connections a browser keeps to
+ * a server, not two. A blank line now and then keeps it open while nothing is reported.
+ */
+export function streamRetrieve(body: unknown, deps: RetrievalDeps, { everyMs = 500, pingMs = 15_000 }: { everyMs?: number; pingMs?: number } = {}): Response {
+	const gone = new AbortController();
+	const signal = deps.signal ? AbortSignal.any([deps.signal, gone.signal]) : gone.signal;
+	const encoder = new TextEncoder();
+	const stream = new ReadableStream<Uint8Array>({
+		start(controller) {
+			const send = (text: string) => {
+				if (!signal.aborted) controller.enqueue(encoder.encode(`${text}\n`));
+			};
+			const ping = setInterval(() => send(""), pingMs);
+			let sentAt = -Infinity;
+			const onFetchProgress = (progress: FetchProgress) => {
+				if (Date.now() - sentAt < everyMs) return;
+				sentAt = Date.now();
+				send(JSON.stringify({ progress }));
+			};
+			void handleRetrieve(body, { ...deps, signal, onFetchProgress })
+				.catch((error: unknown) => {
+					console.error("Retrieval:", error);
+					return { status: 500, body: { error: String(error) } };
+				})
+				.then((answer) => {
+					clearInterval(ping);
+					send(JSON.stringify(answer));
+					// Closed or cancelled by the reader already: there is nothing to close.
+					try { controller.close(); } catch { /* the reader left */ }
+				});
+		},
+		cancel: () => gone.abort(),
+	});
+	return new Response(stream, { headers: { "Content-Type": RETRIEVE_STREAM, "Cache-Control": "no-store", "X-Accel-Buffering": "no" } });
 }
 
 /**

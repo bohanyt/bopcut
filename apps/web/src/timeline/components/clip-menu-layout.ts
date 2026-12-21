@@ -7,7 +7,7 @@ const GROUPS = {
 	picture: [["split-layout", "follow-face", "remove-area", "stabilize", "keyframes"]],
 	sound: [["pauses", "clean-voice", "duck-music", "source-audio", "normalize", "denoise"], ["new-voice"]],
 	ai: [["cutout", "upscale", "make-model", "rig", "separate", "read-aloud"], ["agent-check", "human-fields"]],
-	file: [["reveal", "replace", "blender", "save-template"]],
+	file: [["reveal", "replace", "full-quality", "blender", "save-template"]],
 } as const;
 
 /** Items that are a few choices under a name: a group holding one of them is a group. */

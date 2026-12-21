@@ -20,7 +20,9 @@ You don't need an AI to use it. You don't need an account either, there is no wa
 
 Found a meme, a GIF or a photo on Google Images, Pinterest or any other page? **Drag it straight to the timeline.** No saving it first, no digging through Downloads. A GIF becomes a video clip by itself, and a transparent picture stays transparent.
 
-Links work too: paste one from YouTube, Twitch or another site, say from which minute to which, and **only that part is downloaded**, also from the recording of a three-hour stream.
+**A video's link can be dragged in too**, from YouTube, Twitch, TikTok and many other sites. A light copy arrives in seconds, so you start cutting right away. Its full quality downloads in the background, in a small window, and then takes its place by itself. The cuts and effects you made meanwhile stay as they are.
+
+Only need a part, such as 20 seconds of a three-hour stream? Say from which minute to which, and **only that part is downloaded**.
 
 ### A 3D studio inside a video editor
 

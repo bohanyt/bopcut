@@ -120,6 +120,14 @@ test("get_frames saves a PNG at full size and gives its path, not the picture", 
 	expect((await call("get_frames", { projectId: "demo", times: [0], transparent: true })).isError).toBe(true);
 });
 
+test("export_video names the online videos it shows in their light copy", async () => {
+	const video = feed();
+	respond = () => video.response();
+	video.send({ result: { rev: "cli-5", projectId: "demo", status: "done", file: "exports/Cut.mp4", lightMedia: ["A trip.mp4", "Zoo.mp4"] } });
+	const exported = await call("export_video", { projectId: "demo", name: "Cut" }, { jobWaitMs: 5000 });
+	expect(exported.structuredContent.message).toContain("Shown in their light copy, as their full quality was not in yet: A trip.mp4, Zoo.mp4.");
+});
+
 test("get_frames and export_video say so when they leave out an edit the editor had not finished", async () => {
 	const render = feed();
 	respond = () => render.response();

@@ -10,6 +10,7 @@ import { gifSourceSize } from "@/export/gif";
 import type { TCanvasSize } from "@/project/types";
 import type { MediaLoadFailure } from "@/media/types";
 import { EditorCore } from "@/core";
+import { mediaIdsInScenes } from "@/core/managers/media-manager";
 import { calculateTotalDuration } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { rendererDevice } from "@/services/renderer/renderer-device";
@@ -22,6 +23,7 @@ import { readWhenEditEnds } from "./edit-wait";
 import { mixCanvas } from "@/timeline/mixes";
 import { getUserScenes } from "@/timeline/compound";
 import type { TScene } from "@/timeline/types";
+import { getReachableScenes } from "./scene-graph";
 
 /** Looks at the project folder first (a file gone since it was read is missing then), then reads the missing media again. */
 export async function retryMissingMedia(failures?: MediaLoadFailure[]): Promise<MediaLoadFailure[]> {
@@ -247,6 +249,9 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 	const fps = request.gif ? { numerator: request.gif.fps, denominator: 1 } : request.fps ? floatToFrameRate(request.fps) : settings.fps;
 	const name = request.name ?? defaultExportName(project.metadata.name);
 	const duration = calculateTotalDuration({ tracks: root.tracks }) / TICKS_PER_SECOND;
+	// Online videos whose full quality was not in yet as the export began (it is never put in during one).
+	const used = mediaIdsInScenes(getReachableScenes(editor.scenes.getScenes(), root.id));
+	const lightMedia = editor.media.getAssets().filter(({ id, light }) => light && used.has(id)).map((asset) => asset.name);
 	const started = Date.now();
 	// Progress also renews the claim. A timer covers stages that report no frames and the file upload.
 	const claimController = new AbortController();
@@ -314,6 +319,7 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 			...(result.video && { video: result.video }),
 			...(result.loudness && { loudness: result.loudness }),
 			...(request.gif && { gif: request.gif }),
+			...(lightMedia.length > 0 && { lightMedia }),
 			// The server writes the subtitle file from the saved timeline, beside the video.
 			...(request.subtitles && { subtitles: request.subtitles }),
 		};
