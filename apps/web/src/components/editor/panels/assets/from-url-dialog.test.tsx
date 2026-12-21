@@ -426,17 +426,17 @@ test("a running stream is read from its last ten minutes on; without a key it sa
 	const said = () => dom.document.querySelector("[data-said]")!;
 	expect(said().textContent).toContain("needs a speech-to-text key (Groq, OpenRouter or Google)");
 	expect(said().querySelector("a")?.getAttribute("href")).toBe("/?tab=accounts");
-	await press(button("Read the last 10 minutes")!);
+	await press(button("Read what was said, last 10 min")!);
 	await wait(20);
 	expect(said().querySelector("[role=alert]")?.textContent).toContain("Groq, OpenRouter or Google is needed. Add a key");
 	keyed = true;
-	await press(button("Read the last 10 minutes")!);
+	await press(button("Read what was said, last 10 min")!);
 	await wait(20);
 	expect(asked).toEqual([{ url: "https://example.com/live2", last: 600 }, { url: "https://example.com/live2", last: 600 }]);
 	// Never past what was heard: the stream may not have more yet.
 	await press(line("Goal"));
 	expect([value("from-url-start"), value("from-url-end")]).toEqual(["1:06:38.2", "1:06:40"]);
-	await press(button("10 minutes earlier")!);
+	await press(button("Read 10 min further back")!);
 	await wait(20);
 	expect(Number(asked[2].last)).toBeGreaterThanOrEqual(1200);
 	expect(Number(asked[2].last)).toBeLessThan(1210);
