@@ -118,9 +118,14 @@ jobs:
         run: bunx tsc --noEmit -p .
 
   test:
-    name: tests
+    name: tests (${{ matrix.machine }} of 2)
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # The tests took twice as long as everything beside them. A failure on one machine lets the other tell its own.
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [1, 2]
     steps:
       - name: Checkout repository
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
@@ -141,18 +146,20 @@ jobs:
         run: bun install
 
       # Three processes side by side: one process for all the files ran out of memory now and then, in whichever
-      # test came last, and took longer. Every third file goes to a part, so the slow ones are spread. Each part tells how long it took and the most memory it held.
+      # test came last, and took longer. Every sixth file goes to a part, so the slow ones are spread, and each machine
+      # takes three parts. Each part tells how long it took and the most memory it held.
       - name: Run tests
         working-directory: apps/web
         run: |
           git ls-files | grep -E '\.test\.tsx?$' | sed 's#^#./#' | sort > "$RUNNER_TEMP/tests.txt"
-          split --number=r/3 --numeric-suffixes=1 --suffix-length=1 "$RUNNER_TEMP/tests.txt" "$RUNNER_TEMP/part-"
-          for part in 1 2 3; do
+          split --number=r/6 --numeric-suffixes=1 --suffix-length=1 "$RUNNER_TEMP/tests.txt" "$RUNNER_TEMP/part-"
+          parts=$([ "${{ matrix.machine }}" = 1 ] && echo 1 2 3 || echo 4 5 6)
+          for part in $parts; do
             /usr/bin/time --format="part $part: %E, at most %M KB of memory" timeout --kill-after=5 420 xargs --arg-file="$RUNNER_TEMP/part-$part" bun test > "$RUNNER_TEMP/log-$part" 2>&1 &
             pids[part]=$!
           done
           failed=0
-          for part in 1 2 3; do
+          for part in $parts; do
             wait "${pids[part]}" || failed=1
             cat "$RUNNER_TEMP/log-$part"
           done
