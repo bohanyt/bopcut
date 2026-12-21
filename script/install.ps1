@@ -4,7 +4,7 @@
 #
 # Nothing is installed into Windows and no administrator permission is asked for. A tool that the
 # computer lacks is downloaded into bopcut's own tools folder. Run this again at any time: what is
-# already there is kept.
+# already there is kept, and a copy whose editor never got to start is repaired.
 param(
 	# Where bopcut goes. Projects are saved inside it, in the workspace folder.
 	[string]$Dir = $(if ($env:BOPCUT_DIR) { $env:BOPCUT_DIR } else { Join-Path $env:USERPROFILE "bopcut" }),
@@ -37,6 +37,7 @@ param(
 			code = "2/4 Mengunduh bopcut"
 			codeSize = "  Sekitar 17 MB..."
 			kept = "  bopcut sudah ada di {0}. Ia memperbarui dirinya sendiri setiap dijalankan."
+			repair = "  bopcut di {0} belum punya editor yang jadi. Mengambil versi terbarunya..."
 			occupied = "{0} sudah berisi berkas lain. Kosongkan dulu, atau pilih folder lain dengan BOPCUT_DIR."
 			cloneFailed = "bopcut tidak terunduh dari {0}. Periksa koneksi internet, lalu jalankan lagi."
 			toolFailed = "{0} tidak terunduh. Periksa koneksi internet, lalu jalankan lagi."
@@ -64,6 +65,7 @@ param(
 			code = "2/4 Downloading bopcut"
 			codeSize = "  About 17 MB..."
 			kept = "  bopcut is already in {0}. It updates itself each time it starts."
+			repair = "  The bopcut in {0} has no finished editor yet. Getting the newest version..."
 			occupied = "{0} already holds other files. Empty it, or choose another folder with BOPCUT_DIR."
 			cloneFailed = "bopcut could not be downloaded from {0}. Check the internet connection, then run this again."
 			toolFailed = "{0} could not be downloaded. Check the internet connection, then run this again."
@@ -294,6 +296,47 @@ param(
 		}
 	}
 
+	# The newest version whose editor is ready to download, or nothing: the last one may have come minutes ago.
+	function Get-ReadyVersion {
+		try {
+			[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+			$newest = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 30 -Uri "$Repo/releases/download/editor-builds/newest.txt").Content
+			if ($newest -is [byte[]]) { $newest = [Text.Encoding]::ASCII.GetString($newest) }
+			return $newest.Trim()
+		} catch { }
+	}
+
+	# The launcher downloads the editor ready to run (script\start-local.mjs), so nothing is built on this computer.
+	function Set-Ready {
+		if (-not (git -C $Dir config bopcut.prebuilt)) { git -C $Dir config bopcut.prebuilt true }
+		if (-not (git -C $Dir config bopcut.language)) { git -C $Dir config bopcut.language $(if ($indonesian) { "id" } else { "en" }) }
+	}
+
+	# Whether the copy that is here holds an editor that was built or downloaded whole.
+	function Test-Editor {
+		# A folder is named after its version once it is whole.
+		foreach ($build in Get-ChildItem -LiteralPath (Join-Path $Dir ".git\bopencut-local\builds") -Directory -ErrorAction SilentlyContinue) {
+			if ($build.Name -match "^[0-9a-f]{40,64}$" -and (Test-Path -LiteralPath (Join-Path $build.FullName "apps\web\server.js"))) { return $true }
+		}
+		return $false
+	}
+
+	# A first start whose build failed leaves a copy without an editor. An older one would build again, for minutes and
+	# gigabytes, or fail the same way: this moves it to the newest version that can be downloaded. False for a copy with
+	# changes of its own, which stays as it is.
+	function Repair-Copy {
+		if ((git -C $Dir branch --show-current) -ne "main" -or (git -C $Dir status --porcelain)) { return $false }
+		Write-Host ($words.repair -f $Dir)
+		git -C $Dir -c http.lowSpeedLimit=1024 -c http.lowSpeedTime=60 fetch --quiet origin main
+		if ($LASTEXITCODE -ne 0) { throw ($words.cloneFailed -f $Repo) }
+		$ready = Get-ReadyVersion
+		if (-not $ready -or @(git -C $Dir rev-list FETCH_HEAD) -notcontains $ready) { $ready = "FETCH_HEAD" }
+		git -C $Dir merge --quiet --ff-only $ready | Out-Null
+		if ($LASTEXITCODE -ne 0) { return $false }
+		Set-Ready
+		return $true
+	}
+
 	Write-Host ""
 	Write-Host ($words.intro -f $Dir)
 	Write-Host $words.promise
@@ -342,7 +385,7 @@ param(
 
 	Write-Host $words.code
 	if (Test-Path (Join-Path $Dir ".git")) {
-		Write-Host ($words.kept -f $Dir)
+		if ((Test-Editor) -or -not (Repair-Copy)) { Write-Host ($words.kept -f $Dir) }
 	} elseif ((Test-Path $Dir) -and (Get-ChildItem -Force $Dir | Select-Object -First 1)) {
 		throw ($words.occupied -f $Dir)
 	} else {
@@ -353,16 +396,9 @@ param(
 		$progress = if ($Host.Name -eq "ConsoleHost" -and -not [Console]::IsErrorRedirected) { "--progress" } else { "--quiet" }
 		git -c http.lowSpeedLimit=1024 -c http.lowSpeedTime=60 clone $progress --depth 25 --single-branch --branch main --no-tags $Repo $Dir
 		if ($LASTEXITCODE -ne 0) { throw ($words.cloneFailed -f $Repo) }
-		# The launcher downloads the editor ready to run (script\start-local.mjs), so nothing is built on this computer.
-		git -C $Dir config bopcut.prebuilt true
-		git -C $Dir config bopcut.language $(if ($indonesian) { "id" } else { "en" })
-		# The last version may have come minutes ago and not be ready yet: this starts from the newest one that is.
-		try {
-			[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-			$newest = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 30 -Uri "$Repo/releases/download/editor-builds/newest.txt").Content
-			if ($newest -is [byte[]]) { $newest = [Text.Encoding]::ASCII.GetString($newest) }
-			if (@(git -C $Dir rev-list HEAD) -contains $newest.Trim()) { git -C $Dir reset --quiet --hard $newest.Trim() }
-		} catch { }
+		Set-Ready
+		$ready = Get-ReadyVersion
+		if ($ready -and @(git -C $Dir rev-list HEAD) -contains $ready) { git -C $Dir reset --quiet --hard $ready }
 	}
 
 	Write-Host $words.settings

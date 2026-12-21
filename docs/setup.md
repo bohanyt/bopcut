@@ -20,6 +20,8 @@ Either way, the installer:
 
 All of it is a download of about 300 MB, the editor itself included, and takes about 400 MB of disk. It first checks there is room (up to about 1.3 GB free while it works), checks every tool it downloads against the checksum its makers publish, and gives up with a message on a connection that stalls for a minute instead of hanging. Do not click inside the window while it works: on Windows 10 a click pauses it until you press Enter. After that, double-click the **bopcut** shortcut. The window that opens is bopcut itself: keep it open while you edit, and close it to stop. bopcut updates itself each time it starts.
 
+Did the first start stop with an error, such as "Editor build failed"? Run the installer again: it gets the newest version ready to run, and keeps your settings.
+
 Your projects are saved in `bopcut\workspace`.
 
 To remove bopcut, open Windows **Settings > Apps**, find bopcut and choose **Uninstall**. That works without internet. Or paste this line into PowerShell, or download [uninstall-bopcut.cmd](https://github.com/bohanyt/bopcut/releases/download/installer-windows/uninstall-bopcut.cmd) and double-click it:
