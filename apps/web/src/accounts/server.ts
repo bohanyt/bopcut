@@ -18,7 +18,7 @@ export function accountsStatus(env: Record<string, string | undefined> = process
 	const speech = speechSettings(env);
 	return {
 		cookies: chosen !== undefined ? { browser: chosen, source: "accounts" } : { browser: configured, source: configured ? "env" : "none" },
-		speech: { key: speech.keySource, hint: speech.key ? speech.key.slice(-4) : null, language: speech.language ?? null, languageSource: speech.languageSource },
+		speech: { key: speech.keySource, service: hostedWordsConfig(env)?.service ?? null, hint: speech.key ? speech.key.slice(-4) : null, language: speech.language ?? null, languageSource: speech.languageSource },
 	};
 }
 

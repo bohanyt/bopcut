@@ -142,11 +142,11 @@ export async function renderVerifyAudio(lines: VerifyPiece[][], signal: AbortSig
 	}
 }
 
-/** The hosted speech-to-text service (GROQ_API_KEY or BOPENCUT_GROQ_KEY_FILE), a batch of lines per request, with no script prompt to lean on. */
+/** The hosted speech-to-text service, a batch of lines per request, with no script prompt to lean on. */
 export function hostedVerifyWords(env: Record<string, string | undefined> = process.env): VerifyWords {
 	return async (lines, signal) => {
 		const config = hostedWordsConfig(env);
-		if (!config) throw new Error("Verifying needs speech-to-text: set GROQ_API_KEY or BOPENCUT_GROQ_KEY_FILE.");
+		if (!config) throw new Error("Verifying needs speech-to-text: paste a key in the Accounts tab of the home page, or set GROQ_API_KEY.");
 		const ffmpeg = toolsFromEnv(env).ffmpeg;
 		const words: SourceWord[] = [];
 		let offset = 0;

@@ -299,7 +299,7 @@ export const MCP_TOOLS = [
 				keepLoudness: { type: "boolean", description: "Keep the takes' own levels: no volume on the clean pieces." },
 				breath: { type: "string", enum: ["cut", "keep"], description: "keep: each line starts with the breath right before its first word (quiet sound no word covers; louder sound there, such as a cut-off restart, is never kept). cut (default): each line starts just before its first word." },
 				noNotes: { type: "boolean", description: "No timeline notes over the lines to check and at the splices." },
-				verify: { type: "boolean", description: "Have speech-to-text hear the clean lines again as they will play (needs GROQ_API_KEY or BOPENCUT_GROQ_KEY_FILE on the server) and list words heard twice, words heard on top of what the plan keeps, fillers and kept words not heard." },
+				verify: { type: "boolean", description: "Have speech-to-text hear the clean lines again as they will play (needs a speech-to-text key: the home page's Accounts tab) and list words heard twice, words heard on top of what the plan keeps, fillers and kept words not heard." },
 			},
 		},
 		annotations: writesFiles,

@@ -109,7 +109,7 @@ describe("the speech-to-text service on the server", () => {
 	test("is on with a key or a key file, off without one", async () => {
 		expect(hostedWordsConfig({})).toBeNull();
 		expect(hostedWordsConfig({ GROQ_API_KEY: " k1 ", BOPENCUT_WORDS_LANGUAGE: "id" })).toEqual({
-			key: "k1", model: "whisper-large-v3", language: "id", endpoint: "https://api.groq.com/openai/v1/audio/transcriptions",
+			key: "k1", model: "whisper-large-v3", language: "id", endpoint: "https://api.groq.com/openai/v1/audio/transcriptions", service: "groq",
 		});
 		const dir = await mkdtemp(path.join(os.tmpdir(), "words-key-"));
 		try {
@@ -302,7 +302,8 @@ describe("testing a key", () => {
 		expect(asked).toEqual([{ url: "https://api.groq.com/openai/v1/models", auth: "Bearer fake-test-key-1234" }]);
 		expect(await checkSpeechKey(config, { fetchImpl: answer(401) })).toEqual({ ok: false, error: "The service refused the key." });
 		expect(await checkSpeechKey(config, { fetchImpl: answer(503) })).toEqual({ ok: false, error: "The service answered 503." });
-		expect((await checkSpeechKey({ ...config, endpoint: "https://example.test/transcribe" }, { fetchImpl: answer(200) })).ok).toBe(false);
+		const other = hostedWordsConfig({ GROQ_API_KEY: "k", BOPENCUT_WORDS_ENDPOINT: "https://example.test/transcribe" })!;
+		expect((await checkSpeechKey(other, { fetchImpl: answer(200) })).ok).toBe(false);
 		expect(asked).toHaveLength(3);
 	});
 });
