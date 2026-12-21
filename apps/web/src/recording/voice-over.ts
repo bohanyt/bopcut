@@ -8,8 +8,13 @@ import type { MediaTime } from "@/wasm";
 import type { TimelineElement } from "@/timeline";
 import { addMediaTime, mediaTimeFromSeconds } from "@/wasm";
 import { isTimelineGestureActive } from "@/timeline/gesture-state";
+import { applyPausePlan } from "@/editing/apply-pause-plan";
+import { lastPauseOptions } from "@/editing/pause-options";
+import { planTightenPauses, type PausePlan } from "@/editing/tighten-pauses";
+import { frameRateToFloat } from "@/fps/utils";
 import { downloadBlob } from "@/utils/browser";
 import { toast } from "sonner";
+import { takeSound, type TakeSound } from "./mic-check";
 import { Microphone, microphoneError, type MicrophoneInput, type OpenMicrophone } from "./microphone";
 import { findUneditedTake, placeTake, placeTakeCommand, type PlacedTake, type TakeAsset } from "./take-placement";
 import { alignedStartFrame, trimPcmStart, wavParts } from "./wav";
@@ -19,9 +24,17 @@ import { requestTakeWords } from "./take-words";
 /** Seconds counted before a take starts: 0 starts at once (recording line after line from the script). */
 export const COUNT_IN_CHOICES = [0, 1, 3] as const;
 export type CountIn = (typeof COUNT_IN_CHOICES)[number];
-type Preferences = { deviceId: string; muteProject: boolean; noiseSuppression: boolean; countIn: CountIn };
+type Preferences = {
+	deviceId: string; muteProject: boolean; noiseSuppression: boolean; countIn: CountIn;
+	/** Shorten the pauses of a take when it is kept. */
+	tighten: boolean;
+};
 type Scope = MediaImportSession & { sceneId: string };
-type Session = { scope: Scope; startTime: MediaTime; takes: TakeAsset[]; anchors: PlacedTake[] };
+type Session = {
+	scope: Scope; startTime: MediaTime; takes: TakeAsset[]; anchors: PlacedTake[];
+	/** What each take sounds like, by media ID. */
+	sounds: Map<string, TakeSound>;
+};
 /**
  * The lowest take number no media name uses, in any language: `Voice 3`, `Voice 3.wav` and
  * `Voice 3 · A03–A05` all take 3.
@@ -40,7 +53,7 @@ export function nextTakeNumber(names: string[], templates: string[]): number {
 	return number;
 }
 
-type PendingTake = { session: Session; file: File; duration: MediaTime; silent: boolean; name: string; asset?: TakeAsset; saving?: Promise<void> };
+type PendingTake = { session: Session; file: File; duration: MediaTime; silent: boolean; sound: TakeSound; name: string; asset?: TakeAsset; saving?: Promise<void> };
 type Phase = "idle" | "setup" | "count-in" | "starting" | "recording" | "saving" | "review" | "recovery";
 type ErrorKey = ReturnType<typeof microphoneError>;
 
@@ -54,14 +67,18 @@ type Snapshot = {
 	startedAt: number;
 	takes: TakeAsset[];
 	activeTake?: string;
+	/** What is wrong with how loud the take under review is. */
+	problem: TakeSound["problem"];
+	/** The pauses of the take under review that would be shortened, with the lengths last used. */
+	pauses: PausePlan | null;
 };
 
 const key = "opencut-voice-over";
 const recoveryToast = "voice-over-recovery";
-const initialPreferences: Preferences = { deviceId: "", muteProject: true, noiseSuppression: false, countIn: 3 };
+const initialPreferences: Preferences = { deviceId: "", muteProject: true, noiseSuppression: false, countIn: 3, tighten: false };
 const initialSnapshot: Snapshot = {
 	phase: "idle", preferences: initialPreferences, devices: [], ready: false, error: null,
-	count: 3, startedAt: 0, takes: [],
+	count: 3, startedAt: 0, takes: [], problem: null, pauses: null,
 };
 
 function readPreferences(): Preferences {
@@ -72,6 +89,7 @@ function readPreferences(): Preferences {
 			muteProject: stored.muteProject !== false,
 			noiseSuppression: stored.noiseSuppression === true,
 			countIn: (COUNT_IN_CHOICES as readonly number[]).includes(stored.countIn) ? stored.countIn : 3,
+			tighten: stored.tighten === true,
 		};
 	} catch {
 		return initialPreferences;
@@ -166,16 +184,15 @@ export class VoiceOver {
 	 * when there is no take to keep.
 	 */
 	keepAndNext(): boolean {
-		const session = this.session;
-		if (this.state.phase !== "review" || !session) return false;
-		const placed = session.anchors[0];
+		if (this.state.phase !== "review" || !this.session) return false;
+		const kept = this.keep();
 		const tracks = this.editor.scenes.getActiveScene().tracks;
-		const current = placed && [...tracks.overlay, tracks.main, ...tracks.audio]
+		const last = [...tracks.overlay, tracks.main, ...tracks.audio]
 			.flatMap((track): TimelineElement[] => track.elements)
-			.find((element) => element.id === placed.element.id);
-		this.done();
-		if (current) {
-			this.editor.playback.seek({ time: addMediaTime({ a: current.startTime, b: current.duration }) });
+			.filter((element) => kept.has(element.id))
+			.reduce<TimelineElement | null>((end, element) => (!end || element.startTime > end.startTime ? element : end), null);
+		if (last) {
+			this.editor.playback.seek({ time: addMediaTime({ a: last.startTime, b: last.duration }) });
 			this.editor.playback.revealPlayhead();
 		}
 		return true;
@@ -205,6 +222,16 @@ export class VoiceOver {
 
 	changePreferences(change: Partial<Preferences>): void {
 		if (this.state.phase !== "setup") return;
+		this.savePreferences(change);
+		if (change.deviceId !== undefined || change.noiseSuppression !== undefined) void this.connect();
+	}
+
+	/** Whether the take under review, and those after it, get their pauses shortened once they are kept. */
+	setTighten(tighten: boolean): void {
+		this.savePreferences({ tighten });
+	}
+
+	private savePreferences(change: Partial<Preferences>): void {
 		const preferences = { ...this.state.preferences, ...change };
 		this.update({ preferences });
 		try {
@@ -212,7 +239,6 @@ export class VoiceOver {
 		} catch {
 			// Recording also works when browser storage is blocked.
 		}
-		if (change.deviceId !== undefined || change.noiseSuppression !== undefined) void this.connect();
 	}
 
 	retryMicrophone(): void {
@@ -222,7 +248,7 @@ export class VoiceOver {
 	record(): void {
 		if (this.state.phase !== "setup" || !this.state.ready || !this.captureScope) return;
 		this.session = {
-			scope: this.captureScope, startTime: this.editor.playback.getCurrentTime(), takes: [], anchors: [],
+			scope: this.captureScope, startTime: this.editor.playback.getCurrentTime(), takes: [], anchors: [], sounds: new Map(),
 		};
 		this.beginCountIn();
 	}
@@ -253,11 +279,46 @@ export class VoiceOver {
 	}
 
 	done(): void {
-		if (this.state.phase !== "review") return;
-		const placed = this.session?.anchors[0];
-		if (placed) this.kept.add(placed.element.id);
+		if (this.state.phase === "review") this.keep();
+	}
+
+	/** Ends the review with the take on the timeline, its pauses shortened when asked. Gives the take's clips. */
+	private keep(): ReadonlySet<string> {
+		const placed = this.session?.anchors[0]?.element;
+		const kept = new Set(placed && [placed.id]);
+		const clips = () => this.editor.scenes.getActiveSceneOrNull()?.tracks.audio.flatMap((track): TimelineElement[] => track.elements) ?? [];
+		const before = new Set(clips().map(({ id }) => id));
+		// Cut at its pauses, the take goes on in new clips.
+		if (this.state.preferences.tighten && this.tighten()) {
+			for (const { id } of clips()) if (!before.has(id)) kept.add(id);
+		}
+		for (const id of kept) this.kept.add(id);
 		this.session = null;
-		this.update({ phase: "idle", takes: [], activeTake: undefined });
+		this.update({ phase: "idle", takes: [], activeTake: undefined, problem: null, pauses: null });
+		return kept;
+	}
+
+	/** Shortens the pauses of the take under review, as an Undo step of its own. */
+	private tighten(): boolean {
+		if (!this.session || !this.isCurrent(this.session.scope)) return false;
+		if (this.editor.timeline.isPreviewActive() || isTimelineGestureActive()) return false;
+		const plan = this.planPauses();
+		return !!plan && applyPausePlan(this.editor, plan);
+	}
+
+	/** The pauses of the take under review as it was placed; null once the person changed that clip. */
+	private planPauses(): PausePlan | null {
+		const session = this.session;
+		const project = this.editor.project.getActiveOrNull();
+		if (!session || !project) return null;
+		const tracks = this.editor.scenes.getActiveScene().tracks;
+		const take = findUneditedTake(tracks, session.anchors);
+		const sound = take && session.sounds.get(take.element.mediaId);
+		if (!sound) return null;
+		return planTightenPauses({
+			tracks, fps: frameRateToFloat(project.settings.fps), options: lastPauseOptions(),
+			takes: [{ trackId: take.trackId, elementId: take.element.id, summary: sound.levels }],
+		});
 	}
 
 	stop(): Promise<void> | null {
@@ -467,7 +528,7 @@ export class VoiceOver {
 		this.scriptFrom = null;
 		const file = new File(wavParts(chunks, mic.sampleRate), `${name}.wav`, { type: "audio/wav" });
 		const silent = !chunks.some((chunk) => chunk.some((sample) => Math.abs(sample) > 2));
-		const pending = { session, file, duration, silent, name };
+		const pending = { session, file, duration, silent, name, sound: takeSound(chunks, mic.sampleRate) };
 		this.pending = pending;
 		if (silent) {
 			this.recover("recording.silentTake");
@@ -507,6 +568,7 @@ export class VoiceOver {
 			// Its words come in the background when the server has a speech-to-text service.
 			void requestTakeWords(this.editor, { projectId: session.scope.projectId, mediaId: pending.asset.mediaId, name: pending.asset.name });
 			session.takes.push(pending.asset);
+			session.sounds.set(pending.asset.mediaId, pending.sound);
 			this.pending = null;
 			this.captureScope = null;
 			this.session = session;
@@ -541,10 +603,11 @@ export class VoiceOver {
 
 	private updateReview(): void {
 		if (!this.session) return;
-		const tracks = this.editor.scenes.getActiveScene().tracks;
+		const activeTake = findUneditedTake(this.editor.scenes.getActiveScene().tracks, this.session.anchors)?.element.mediaId;
 		this.update({
-			phase: "review", takes: [...this.session.takes],
-			activeTake: findUneditedTake(tracks, this.session.anchors)?.element.mediaId,
+			phase: "review", takes: [...this.session.takes], activeTake,
+			problem: this.session.sounds.get(activeTake ?? "")?.problem ?? null,
+			pauses: this.planPauses(),
 		});
 	}
 
@@ -587,7 +650,7 @@ export class VoiceOver {
 		if (this.state.phase !== "review" || !this.session) return;
 		if (!this.isCurrent(this.session.scope)) return this.done();
 		const activeTake = findUneditedTake(this.editor.scenes.getActiveScene().tracks, this.session.anchors)?.element.mediaId;
-		if (activeTake !== this.state.activeTake) this.update({ activeTake });
+		if (activeTake !== this.state.activeTake) this.updateReview();
 	};
 
 	private getScope(): Scope | null {
@@ -611,7 +674,7 @@ export class VoiceOver {
 		if (this.session?.takes.length && this.isCurrent(this.session.scope)) this.updateReview();
 		else {
 			this.session = null;
-			this.update({ phase: "idle", ready: false, error: null, takes: [], activeTake: undefined });
+			this.update({ phase: "idle", ready: false, error: null, takes: [], activeTake: undefined, problem: null, pauses: null });
 		}
 	}
 
