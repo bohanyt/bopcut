@@ -28,6 +28,8 @@ Nemu meme, GIF, atau foto di Google Images, Pinterest, atau halaman mana pun? **
 
 ### Klip siaran yang masih live
 
+<p align="center"><img src="docs/readme/live.gif" alt="Siaran langsung gunung berapi diseret ke timeline, 30 detik terakhir dipilih, dan klipnya diputar beberapa detik kemudian" width="760"></p>
+
 Barusan ada momen seru di live? Seret link-nya, lalu tekan **30 detik terakhir**, atau 1, 2, 5, sampai 10 menit. Momennya sudah ada di timeline-mu selagi streamer-nya masih ngomong, dan sisanya tidak ikut diunduh. (Seberapa jauh bisa mundur tergantung situsnya.)
 
 ### Cari satu kalimat, ambil bagian itu saja
@@ -166,4 +168,4 @@ Aplikasi apa pun yang bisa MCP bisa ikut: agen di terminal, editor kode dengan A
 
 bopcut dibangun di atas **OpenCut (classic)** buatan tim [OpenCut](https://github.com/opencut-app/opencut-classic). Editor dasarnya karya mereka; README aslinya disimpan [di sini](docs/opencut-original-readme.md). Seperti OpenCut, bopcut gratis dengan lisensi MIT: lihat [LICENSE](LICENSE).
 
-Pada rekaman di atas, waktu tunggu unduhannya dipersingkat. Bumi di malam hari dari NASA, GIF kucing dari Wikimedia Commons (CC0), filmnya [Big Buck Bunny](https://peach.blender.org/), [Sintel](https://durian.blender.org/), dan [Tears of Steel](https://mango.blender.org/), © Blender Foundation (CC BY 3.0), dan robotnya [RobotExpressive](https://github.com/mrdoob/three.js/tree/dev/examples/models/gltf/RobotExpressive) buatan Tomás Laulhé, dengan perubahan dari Don McCurdy (CC0).
+Pada rekaman di atas, waktu tunggu unduhannya dipersingkat. Bumi di malam hari dari NASA, siaran gunung Kilauea dari USGS, GIF kucing dari Wikimedia Commons (CC0), filmnya [Big Buck Bunny](https://peach.blender.org/), [Sintel](https://durian.blender.org/), dan [Tears of Steel](https://mango.blender.org/), © Blender Foundation (CC BY 3.0), dan robotnya [RobotExpressive](https://github.com/mrdoob/three.js/tree/dev/examples/models/gltf/RobotExpressive) buatan Tomás Laulhé, dengan perubahan dari Don McCurdy (CC0).
