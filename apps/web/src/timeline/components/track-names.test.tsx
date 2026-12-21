@@ -167,6 +167,9 @@ describe("a track's name in the header", () => {
 		expect(button().textContent).toBe("Teks");
 		await show("Effect track");
 		expect(button().textContent).toBe("Efek");
+		// The lanes a transition's parts are put on.
+		await show("Transition flashes");
+		expect(button().textContent).toBe("Transisi");
 		// Kept as shown, the saved name stays.
 		await show("Audio track");
 		await act(async () => { button().dispatchEvent(new dom.MouseEvent("dblclick", { bubbles: true }) as never); });

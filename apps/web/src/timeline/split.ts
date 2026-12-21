@@ -10,7 +10,8 @@ import { addMediaTime, type MediaTime, roundMediaTime, subMediaTime } from "@/wa
  * The two parts of an element split at `splitTime` (timeline time), or null when that time is not
  * strictly inside it. The right part gets `rightId`. Trims follow the source (also for retimed clips:
  * the source split point is snapped once and the right part is derived from it), keyframes are split
- * at the boundary, and the left part keeps only the fade-in, the right part only the fade-out.
+ * at the boundary, and the left part keeps only the fade-in, the right part only the fade-out. Both keep
+ * the clip's name: a recording cut twenty times is still that recording.
  */
 export function splitElementAt({
 	element,
@@ -51,15 +52,12 @@ export function splitElementAt({
 		const kept = withoutPresetSide(params, key === "fadeIn" ? "in" : "out");
 		return changed || kept !== params ? { params: kept } : {};
 	};
-	// A multicam clip is cut at every change of camera: its pieces all keep its name.
-	const named = (side: string) => (element.type === "compound" && element.angle ? element.name : `${element.name} (${side})`);
 	return {
 		left: {
 			...element,
 			...withoutFade("fadeOut"),
 			duration: leftVisibleDuration,
 			trimEnd: addMediaTime({ a: element.trimEnd, b: rightSourceSpan }),
-			name: named("left"),
 			animations: leftAnimations,
 			...(retimeRef !== undefined ? { retime: retimeRef } : {}),
 		} as TimelineElement,
@@ -70,7 +68,6 @@ export function splitElementAt({
 			startTime: splitTime,
 			duration: rightVisibleDuration,
 			trimStart: addMediaTime({ a: element.trimStart, b: leftSourceSpan }),
-			name: named("right"),
 			animations: rightAnimations,
 			...(retimeRef !== undefined ? { retime: retimeRef } : {}),
 		} as TimelineElement,

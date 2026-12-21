@@ -1498,6 +1498,10 @@ function GraphicElementContent({
 }: {
 	element: Extract<TimelineElementType, { type: "graphic" }>;
 }) {
+	const { t } = useI18n();
+	// The colour of a flash or dip: named as its transition is, not with the name it is saved under.
+	const transition = element.transitionOf !== undefined ? transitionPartType(element) : undefined;
+	const name = transition ? t(TRANSITION_PART_LABELS[transition]) : element.name;
 	// A 3D scene's camera, light or ground, or a controller, has no picture of its own.
 	const sceneIcon = SCENE_CLIP_ICONS[element.definitionId];
 	if (sceneIcon) {
@@ -1516,13 +1520,13 @@ function GraphicElementContent({
 					params: element.params,
 					size: 20,
 				})}
-				alt={element.name}
+				alt={name}
 				className="size-4 shrink-0"
 				width={20}
 				height={20}
 				unoptimized
 			/>
-			<span className="truncate text-xs text-white">{element.name}</span>
+			<span className="truncate text-xs text-white">{name}</span>
 		</div>
 	);
 }

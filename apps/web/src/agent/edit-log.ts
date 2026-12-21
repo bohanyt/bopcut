@@ -133,8 +133,7 @@ export function diffEdits(before: EditSnapshot | null, after: EditSnapshot, t = 
 		const named = (animations: Record<string, unknown>, side: "from" | "to") => nameMaskChannels(nameEffectChannels(animations, effects, side), masks, side);
 		const [was, now] = [named(prev.animations, "from"), named(item.animations, "to")];
 		for (const key of new Set([...Object.keys(was), ...Object.keys(now)])) add(item, "set", `keyframes.${key}`, was[key], now[key]);
-		// A rename; a split naming the part it keeps "(left)" is the split, not a rename.
-		if (item.name !== `${prev.name} (left)`) add(item, "set", "name", prev.name, item.name);
+		add(item, "set", "name", prev.name, item.name);
 	}
 	return lines;
 }
