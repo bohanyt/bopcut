@@ -184,6 +184,9 @@ server.listen(Number(process.env.PORT), process.env.HOSTNAME);\`);`;
 			expect(await cached()).toEqual([first]);
 		}
 		await fs.writeFile(path.join(web, "VERSION"), "next");
+		const migrations = path.join(web, "src", "services", "storage", "migrations");
+		await fs.mkdir(migrations, { recursive: true });
+		await fs.writeFile(path.join(migrations, "v2.ts"), "// Projects are saved in a newer way.");
 		const next = commit("Editor update");
 		expect(await start("first", "--no-update")).not.toContain("Updated bopcut");
 		expect(git(clone, "rev-parse", "HEAD")).toBe(first);
@@ -192,7 +195,12 @@ server.listen(Number(process.env.PORT), process.env.HOSTNAME);\`);`;
 		expect(await start("first")).toContain("the checkout has local changes");
 		expect(await fs.readFile(localEdit, "utf8")).toBe("keep this edit");
 		await fs.unlink(localEdit);
-		expect(await start("next")).toContain("Updated bopcut");
+		const updated = await start("next");
+		expect(updated).toContain("Updated bopcut");
+		// What to do about it, in plain words, and only with the update that brings it.
+		const elsewhere = "Update bopcut on your other computers too, before you open these projects there.";
+		expect(updated).toContain(elsewhere);
+		expect(await start("next")).not.toContain(elsewhere);
 		expect(git(clone, "rev-parse", "HEAD")).toBe(next);
 		expect(await fs.readFile(path.join(state, "installed-commit"), "utf8")).toBe(first);
 		expect(await cached()).toEqual([first, next].sort());

@@ -68,7 +68,7 @@ Peluncur (`start-local`) memperbarui editor sendiri:
 - Peluncur menjalankan satu editor per checkout, dan menyimpan build saat ini serta build sebelumnya yang berhasil dijalankan.
 - Salinan yang membangun editornya sendiri butuh sekitar 1,7 GB di `.git/bopencut-local` (sekitar 1,4 GB dependensi dan 110 MB build), dan beberapa menit untuk peluncuran pertama.
 - Hasil pembaruan dicatat di `.bopencut-updates.jsonl` di samping folder data.
-- Kalau pembaruan mengubah migrasi proyek, peluncur memberi peringatan: proyek yang sudah dimigrasikan mungkin butuh editor versi baru di komputer lain.
+- Kalau pembaruan menyimpan proyek dengan cara yang lebih baru, peluncur memberi tahu sekali: perbarui juga bopcut di komputermu yang lain sebelum membuka proyek itu di sana.
 
 Untuk mengembangkan bopcut tanpa pembaruan otomatis:
 

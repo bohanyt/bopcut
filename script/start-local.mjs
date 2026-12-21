@@ -763,7 +763,10 @@ async function main() {
 					try {
 						if (git(["status", "--porcelain"]) || git(["rev-parse", "HEAD"]) !== current) throw new Error("the checkout changed during the build");
 						if (git(["diff", "--name-only", current, next, "--", `${web}/src/services/storage/migrations`])) {
-							console.warn("This update changes project data migrations. Projects opened with it may require the newer editor on other machines.");
+							console.warn(words(
+								"This update saves projects in a newer way. Update bopcut on your other computers too, before you open these projects there.",
+								"Pembaruan ini menyimpan proyek dengan cara yang lebih baru. Perbarui juga bopcut di komputermu yang lain sebelum membuka proyek ini di sana.",
+							));
 						}
 						git(branch ? ["merge", "--ff-only", next] : ["switch", "--detach", next]);
 					} catch (error) {
