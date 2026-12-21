@@ -4,11 +4,14 @@ import { type MediaTime, ZERO_MEDIA_TIME } from "@/wasm";
 
 export const MAIN_TRACK_NAME = "Main Track";
 
-type TrackNameKey = "timeline.mainTrackName" | `timeline.defaultTrackName.${TrackType}`;
+type TrackNameKey = "timeline.mainTrackName" | "timeline.transitionPartPlain" | `timeline.defaultTrackName.${TrackType}`;
 
 /** Each default name a new track is saved with, and its name in the interface language. */
 const DEFAULT_NAME_KEYS = new Map<string, TrackNameKey>([
 	[MAIN_TRACK_NAME, "timeline.mainTrackName"],
+	// The lanes a transition's parts are put on (agent/draft-ops/transition.ts).
+	["Transition flashes", "timeline.transitionPartPlain"],
+	["Transitions", "timeline.transitionPartPlain"],
 	...Object.entries(DEFAULT_TRACK_NAMES).map(
 		([type, name]) => [name, `timeline.defaultTrackName.${type as TrackType}`] as const,
 	),

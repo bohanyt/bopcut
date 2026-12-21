@@ -11,6 +11,27 @@ export const ICON_HANDLE_RADIUS = 10;
 export const EDGE_HANDLE_THIN_SIZE = 6;
 export const EDGE_HANDLE_THICK_SIZE = 14;
 export const LINE_HIT_AREA_SIZE = 48;
+/** The least a handle takes under a finger (min-h-8 below). */
+const COARSE_HIT_AREA_SIZE = 32;
+
+/**
+ * How far a handle on the edge of a box moves its press area outward, so that it reaches at most a quarter
+ * of the box's side into it. On a small box (one line of text in a tall frame) the handles would otherwise
+ * cover its middle: a drag there stretched the text instead of moving it, and a double click did not open it.
+ * `toward` is the handle's side of the box, before its rotation.
+ */
+export function pressAreaShift({ toward, box, rotation, coarse }: {
+	toward: { x: number; y: number };
+	box: { width: number; height: number };
+	rotation: number;
+	coarse: boolean;
+}): { x: number; y: number } {
+	const radius = (coarse ? COARSE_HIT_AREA_SIZE : HANDLE_HIT_AREA_SIZE) / 2;
+	const x = Math.sign(toward.x) * Math.max(0, radius - box.width / 4);
+	const y = Math.sign(toward.y) * Math.max(0, radius - box.height / 4);
+	const angle = (rotation * Math.PI) / 180;
+	return { x: x * Math.cos(angle) - y * Math.sin(angle), y: x * Math.sin(angle) + y * Math.cos(angle) };
+}
 
 export function getResizeCursor({ angleDeg }: { angleDeg: number }): string {
 	const normalized = ((angleDeg % 180) + 180) % 180;
@@ -24,6 +45,7 @@ export function HandleButton({
 	screen,
 	cursor,
 	hitAreaSize,
+	shift,
 	visualClassName,
 	onPointerDown,
 	onPointerMove,
@@ -33,6 +55,8 @@ export function HandleButton({
 	screen: { x: number; y: number };
 	cursor?: string;
 	hitAreaSize: number;
+	/** Where the press area sits from `screen` (pressAreaShift); the handle itself is drawn at `screen`. */
+	shift?: { x: number; y: number };
 	visualClassName?: string;
 	onPointerDown: (event: React.PointerEvent) => void;
 	onPointerMove: (event: React.PointerEvent) => void;
@@ -47,8 +71,8 @@ export function HandleButton({
 			tabIndex={-1}
 			className="absolute -ml-[var(--handle-radius)] -mt-[var(--handle-radius)] flex touch-none items-center justify-center outline-none pointer-coarse:-ml-4 pointer-coarse:-mt-4 pointer-coarse:min-h-8 pointer-coarse:min-w-8"
 			style={{
-				left: screen.x,
-				top: screen.y,
+				left: screen.x + (shift?.x ?? 0),
+				top: screen.y + (shift?.y ?? 0),
 				width: hitAreaSize,
 				height: hitAreaSize,
 				"--handle-radius": `${hitAreaSize / 2}px`,
@@ -65,7 +89,12 @@ export function HandleButton({
 			onKeyUp={(event) => event.key === "Enter" && event.preventDefault()}
 		>
 			{/* The visible handle wins over nearby buttons' expanded hit areas. */}
-			<span className={cn("relative z-10 flex items-center justify-center", visualClassName)}>{children}</span>
+			<span
+				className={cn("relative z-10 flex items-center justify-center", visualClassName)}
+				style={shift && (shift.x || shift.y) ? { transform: `translate(${-shift.x}px, ${-shift.y}px)` } : undefined}
+			>
+				{children}
+			</span>
 		</button>
 	);
 }
@@ -73,12 +102,14 @@ export function HandleButton({
 export function CornerHandle({
 	cursor,
 	screen,
+	shift,
 	onPointerDown,
 	onPointerMove,
 	onPointerUp,
 }: {
 	cursor?: string;
 	screen: { x: number; y: number };
+	shift?: { x: number; y: number };
 	onPointerDown: (event: React.PointerEvent) => void;
 	onPointerMove: (event: React.PointerEvent) => void;
 	onPointerUp: (event: React.PointerEvent) => void;
@@ -86,6 +117,7 @@ export function CornerHandle({
 	return (
 		<HandleButton
 			screen={screen}
+			shift={shift}
 			cursor={cursor}
 			hitAreaSize={HANDLE_HIT_AREA_SIZE}
 			visualClassName="z-20"
@@ -138,6 +170,7 @@ export function CircleHandle({
 export function EdgeHandle({
 	edge,
 	screen,
+	shift,
 	rotation,
 	onPointerDown,
 	onPointerMove,
@@ -145,6 +178,7 @@ export function EdgeHandle({
 }: {
 	edge: "right" | "left" | "bottom";
 	screen: { x: number; y: number };
+	shift?: { x: number; y: number };
 	rotation: number;
 	onPointerDown: (event: React.PointerEvent) => void;
 	onPointerMove: (event: React.PointerEvent) => void;
@@ -164,6 +198,7 @@ export function EdgeHandle({
 	return (
 		<HandleButton
 			screen={screen}
+			shift={shift}
 			cursor={cursor}
 			hitAreaSize={HANDLE_HIT_AREA_SIZE}
 			onPointerDown={onPointerDown}

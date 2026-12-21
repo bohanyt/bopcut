@@ -14,12 +14,14 @@ import {
 	type Edge,
 } from "@/preview/element-bounds";
 import type { OnSnapLinesChange } from "@/preview/hooks/use-preview-interaction";
+import { isCoarsePointer } from "@/utils/platform";
 import {
 	BoundingBoxOutline,
 	CornerHandle,
 	EdgeHandle,
 	IconHandle,
 	getResizeCursor,
+	pressAreaShift,
 } from "./handle-primitives";
 import { Rotate01Icon } from "@hugeicons/core-free-icons";
 
@@ -30,6 +32,16 @@ const CORNERS: Corner[] = [
 	"bottom-right",
 ];
 const EDGES: Edge[] = ["right", "left", "bottom"];
+/** Each handle's side of the box, as its place is worked out in element-bounds.ts. */
+const TOWARD: Record<Corner | Edge, { x: number; y: number }> = {
+	"top-left": { x: -1, y: -1 },
+	"top-right": { x: 1, y: -1 },
+	"bottom-left": { x: -1, y: 1 },
+	"bottom-right": { x: 1, y: 1 },
+	right: { x: 1, y: 0 },
+	left: { x: -1, y: 0 },
+	bottom: { x: 0, y: 1 },
+};
 
 export function TransformHandles({
 	onSnapLinesChange,
@@ -85,6 +97,16 @@ export function TransformHandles({
 		y: topCenterScreen.y - Math.cos(rotationAngleRad) * ROTATION_HANDLE_OFFSET,
 	};
 
+	const coarse = isCoarsePointer();
+	const shiftOf = (handle: Corner | Edge) =>
+		pressAreaShift({
+			// A mirrored clip's box has a negative side: its left handle is on the right.
+			toward: { x: TOWARD[handle].x * Math.sign(bounds.width), y: TOWARD[handle].y * Math.sign(bounds.height) },
+			box: { width: outlineWidth, height: outlineHeight },
+			rotation: bounds.rotation,
+			coarse,
+		});
+
 	const onPointerMove = (event: React.PointerEvent) =>
 		handlePointerMove({ event });
 	const onPointerUp = (event: React.PointerEvent) => handlePointerUp(event);
@@ -120,6 +142,7 @@ export function TransformHandles({
 						key={corner}
 						cursor={getResizeCursor({ angleDeg })}
 						screen={screen}
+						shift={shiftOf(corner)}
 						onPointerDown={(event) =>
 							handleCornerPointerDown({ event, corner })
 						}
@@ -139,6 +162,7 @@ export function TransformHandles({
 						key={edge}
 						edge={edge}
 						screen={screen}
+						shift={shiftOf(edge)}
 						rotation={bounds.rotation}
 						onPointerDown={(event) => handleEdgePointerDown({ event, edge })}
 						onPointerMove={onPointerMove}
