@@ -23,3 +23,11 @@ test("the assets view uses the shared formatter", () => {
 	expect(source).toContain('import { formatDuration } from "./media-duration";');
 	expect(source).not.toContain("function formatDuration");
 });
+
+test("a video card's length sits bottom left, clear of the + at bottom right that a phone always shows", () => {
+	const badge = readFileSync(new URL("./assets.tsx", import.meta.url), "utf8").match(/<div className="([^"]*)" data-media-duration>/)?.[1] ?? "";
+	const plus = readFileSync(new URL("../draggable-item.tsx", import.meta.url), "utf8").match(/"bg-background [^"]*absolute ([^"]*)"/)?.[1] ?? "";
+	expect(badge.split(" ")).toEqual(expect.arrayContaining(["bottom-1", "left-1"]));
+	expect(badge).not.toContain("right-");
+	expect(plus.split(" ")).toEqual(expect.arrayContaining(["right-2", "bottom-2"]));
+});
