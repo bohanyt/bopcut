@@ -218,16 +218,16 @@ export class Scene3dController {
 		};
 	};
 
-	/** In pose mode a press on that model takes the part under it, or else the one already chosen; false when it is not on the model. */
+	/** In pose mode a press on that model takes the part under it, or in the rest of its box the one already chosen; false when it is next to it. */
 	private pose(event: ReactPointerEvent, start: Point): boolean {
 		const { elementId, part, setPart } = usePoseStore.getState();
 		const { scene } = this.deps;
 		const object = elementId ? scene.getObjects().find((each) => each.elementId === elementId) : undefined;
+		if (!object) return false;
 		const sight = scene.getSight();
-		if (!object || objectsAt(sight, [object], start).length === 0) return false;
 		const { element } = object;
 		const session = startScenePose({
-			object, sight, at: start, timelineTime: scene.getTime(), fallbackPart: part,
+			object, sight, at: start, timelineTime: scene.getTime(), fallbackPart: objectsAt(sight, [object], start).length > 0 ? part : null,
 			mediaAsset: element.type === "image" ? scene.getMediaAssets().find(({ id }) => id === element.mediaId) : undefined,
 		});
 		if (!session) return false;

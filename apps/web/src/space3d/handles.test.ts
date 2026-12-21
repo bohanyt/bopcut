@@ -121,6 +121,8 @@ describe("what stands in the scene", () => {
 		expect(at(middle, () => 10)).toEqual(["robot", "near", "far"]);
 		expect(at({ x: middle.x + 200, y: middle.y })).toEqual(["robot", "far"]);
 		expect(at({ x: 5, y: 5 })).toEqual([]);
+		// A raised arm is out of the box that is around the model at rest.
+		expect(at({ x: 5, y: 5 }, () => 10)).toEqual(["robot"]);
 		// A controller in front of them all shows nothing.
 		expect(objectsAt(sight, objects(sight, clip("ctrl", { "transform.positionZ": 400 }, { definitionId: CONTROLLER_ID }), clip("far")), middle).map(({ elementId }) => elementId)).toEqual(["far"]);
 	});

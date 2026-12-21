@@ -202,7 +202,8 @@ export function outsideOf(outline: readonly Point[], from: Point, to: Point): [P
 
 /**
  * The flat clips and models under a point of the picture, the nearest first. `hitModel` says how far along
- * the line its surface is met (null: the line goes past it); without it a model is hit anywhere in its box.
+ * the line its surface is met (null: the line goes past it), also where its pose or its animation has a part
+ * out of the box around it at rest; without it, or while its file is not read, a model is hit anywhere in its box.
  */
 export function objectsAt(sight: Sight, objects: readonly SceneObject[], point: Point, hitModel?: (object: SceneObject, ray: { from: Vec; toward: Vec }) => number | null | undefined): SceneObject[] {
 	const ray = rayAt(sight, point);
@@ -217,10 +218,10 @@ export function objectsAt(sight: Sight, objects: readonly SceneObject[], point: 
 			const on = (end: Vec) => { const edge = minus(end, corner); const share = dot(from, edge) / (lengthOf(edge) ** 2 || 1); return share >= 0 && share <= 1; };
 			return on(right) && on(down) ? [{ object, far, order }] : [];
 		}
-		if (!object.corners.length || !inside(outlineOf(sight, object.corners), point)) return [];
+		if (!object.corners.length) return [];
 		// Text in 3D is taken anywhere in its box, as flat text is.
 		const far = object.kind === "model" ? hitModel?.(object, ray) : undefined;
-		if (far === null) return [];
+		if (far === null || (far === undefined && !inside(outlineOf(sight, object.corners), point))) return [];
 		return [{ object, far: far ?? lengthOf(minus(object.at, ray.from)), order }];
 	}).sort((one, other) => one.far - other.far || other.order - one.order).map(({ object }) => object);
 }
