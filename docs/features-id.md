@@ -57,6 +57,17 @@
 - **Tempelkan klip ke klip lain:** klik kanan klip, pilih **Tempelkan ke…**, lalu pilih klip lain atau **pengendali** baru, klip tak terlihat yang tugasnya hanya menggerakkan klip lain. Sejak itu semuanya bergeser, berputar, dan membesar bersama, dan satu set keyframe menggerakkan semuanya: kartu dengan gambar dan teksnya, atau satu tata letak penuh. **Lepas** membiarkan klip di tempat kamu melihatnya. [Detail](agent/drafts.md)
 - **Ikuti titik di video:** pilih teks, stiker, gambar, atau bentuk, pilih **Ikuti titik** (atau **Tempelkan ke… > Titik di video…**), lalu klik wajah, tangan, atau benda di video. Klipnya menempel di situ sepanjang videonya berjalan, dan kalau mau, ikut membesar dan berputar bersama bendanya. Kalau titiknya tertutup, klip menunggu, timeline menandai bagian itu, dan **Pilih titik lagi** melanjutkannya dari sana. [Detail](agent/visuals.md#following-a-point)
 
+## Suara
+
+- **Efek audio:** pilih klip yang ada suaranya, buka tab **Efek audio**, lalu **Tambah efek**. Efeknya berurutan dari atas ke bawah dan bisa diseret untuk ditukar, masing-masing bisa dimatikan sebentar, dan **Dengar tanpa efek** membandingkannya dengan yang asli. Semuanya kedengaran saat itu juga sambil diputar, dan sama persis di hasil ekspor. **Pakai di klip lain di jalur ini** menyalinnya ke seluruh trek. [Detail](agent/audio.md)
+- **Ubah suaranya:** robot, radio, gema, atau teredam seperti dari balik tembok, dengan kekuatan yang bisa diatur. **Pitch** di tab Audio menaikkan atau menurunkan nada sampai satu oktaf, dari tupai sampai monster, tanpa mengubah panjang klip.
+- **Equalizer:** seret titik di grafiknya sambil melihat isi suaranya bergerak di belakang kurva. Ada potongan bawah dan atas, dua shelf, dan tiga titik tengah, plus preset seperti suara jernih, podcast, telepon, dan radio AM.
+- **Compressor** dengan tiga karakter: **Bersih** persis seperti angkanya, **Tajam** yang cepat untuk teriakan, dan **Halus** yang lembut untuk narasi. Meterannya menunjukkan seberapa banyak suaranya ditekan.
+- **Saturasi** (tape, tabung, atau keras) untuk rasa hangat atau kasar, dan **reverb** kamar, aula, dan pelat, dari kamar mandi sampai katedral.
+- **Bersihkan rekaman:** **Jernihkan suara** memasang noise gate, equalizer, compressor, dan de-esser untuk suara orang bicara dalam satu klik, lalu menyamakan kerasnya. Ada juga limiter, dan agen bisa mengurangi desis atau dengung dari rekaman.
+- **Atur kerasnya:** **Samakan kenyaringan** membawa semua klip yang dipilih ke level yang sama, musik mengecil sendiri saat ada yang bicara, dan hasil ekspor bisa dipasang ke -14 LUFS untuk YouTube, TikTok, dan Instagram.
+- **Pisahkan suara dari musik atau game** dengan alat pemisah yang kamu pasang sendiri: klik kanan klipnya, lalu **AI > Pisahkan suara**. [Cara memasangnya](setup-id.md)
+
 ## Editor
 
 - Proyek dan media disimpan di folder di komputermu, bukan di browser. Jadi bisa dibuka dari browser mana pun di laptop yang sama.
