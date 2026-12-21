@@ -489,7 +489,8 @@ export class VoiceOver {
 				session.startTime < this.editor.timeline.getTotalDuration();
 			const audible = shouldPlay && playback.getOutputVolume() > 0;
 			const cueTime = mic.getTime();
-			if (shouldPlay) playback.play({ restartAtEnd: false });
+			// The take is placed by this moment: the playhead cannot wait for the sound card.
+			if (shouldPlay) playback.play({ restartAtEnd: false, waitForSound: false });
 			this.trimFrames = Math.max(0, alignedStartFrame({
 				playbackTime: cueTime, sampleRate: mic.sampleRate, inputLatency: mic.inputLatency,
 				outputLatency: audible ? mic.outputLatency : 0,

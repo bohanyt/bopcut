@@ -4,7 +4,7 @@ import { chosenAudioTrack } from "@/media/audio-track";
 import type { EditorCore } from "@/core";
 import { clampRetimeRate } from "@/retime/rate";
 import type { AudioClipSource, LibraryAudioRequest } from "@/media/audio";
-import { createAudioContext, fetchLibraryAudioClip, gatherAudioClips, resolvePitchSourceEnd } from "@/media/audio";
+import { createAudioContext, fetchLibraryAudioClip, gatherAudioClips, resolvePitchSourceEnd, wakeSoundCard } from "@/media/audio";
 import { buildAudioGainAutomation, hasAnimatedVolume } from "@/timeline/audio-state";
 import { createAudioMasteringChain } from "@/media/audio-mastering";
 import { connectClipAudio, type ClipAudioChain, type CompressorReading, type DynamicsReading, type SaturationReading } from "@/media/clip-audio-chain";
@@ -36,6 +36,8 @@ const LATE_SECONDS = 0.5;
 /** How far before the playhead reading goes on after that: more each time it is late again, up to the last. */
 const SKIP_AHEAD_SECONDS = [0.25, 0.5, 1, 2] as const;
 const BACKGROUND_STREAM_BATCH_SECONDS = 0.25;
+/** How long the playhead waits for a sleeping sound card and the first files; after that the picture goes ahead. */
+const SOUND_WAIT_SECONDS = 1.5;
 
 /**
  * Where a decoded buffer of a clip plays on the audio clock, when the timeline runs `speed` times
@@ -118,6 +120,9 @@ export class AudioManager {
 	private hasWorklets = false;
 	private pitchRead = Promise.resolve();
 	private playbackSession: AbortController | null = null;
+	private cardAwake: Promise<void> | null = null;
+	/** Lets a playhead go that waits for the sound too long; null when it does not wait. */
+	private holdLimit: ReturnType<typeof setTimeout> | null = null;
 	private lastIsPlaying = false;
 	private lastSpeed = 1;
 	private lastVolume = 1;
@@ -436,14 +441,17 @@ export class AudioManager {
 		this.playbackSession = session;
 		const { signal } = session;
 		try {
+			// A change to the timeline or the media while this waits starts the sound again.
+			const gathered = this.gatherSound(scene.tracks);
+			const opened = this.openAtPlayhead(gathered.clips);
+			const waits = this.holdPlayhead(gathered);
+			if (!this.audioContext) await (this.cardAwake ??= wakeSoundCard());
+			if (signal.aborted) return;
 			const audioContext = this.ensureAudioContext();
 			if (!audioContext) return;
 
-			// A change to the timeline or the media while this waits starts the sound again.
-			const gathered = this.gatherSound(scene.tracks);
-			this.openAtPlayhead(gathered.clips);
 			// Resume even if a pending suspend has not changed the reported state yet.
-			await Promise.all([audioContext.resume(), this.workletModule]);
+			await Promise.all([audioContext.resume(), this.workletModule, waits ? opened : undefined]);
 			if (signal.aborted) return;
 
 			this.gathered = gathered;
@@ -456,6 +464,7 @@ export class AudioManager {
 				return;
 			}
 
+			this.releasePlayhead();
 			// Transfer the current unrounded playhead to the audio clock after startup.
 			this.playbackAnchor = {
 				...this.editor.playback.setPlaybackClock(() => audioContext.currentTime),
@@ -475,12 +484,33 @@ export class AudioManager {
 	}
 
 	/** Opens the files heard first while the sound card starts, so a slow computer does not do one after the other. */
-	private openAtPlayhead(clips: AudioClipSource[]): void {
+	private openAtPlayhead(clips: AudioClipSource[]): Promise<unknown> {
 		const now = this.editor.playback.getPlaybackTime();
-		for (const clip of clips) {
-			if (clip.muted || clip.startTime > now || clip.startTime + clip.duration <= now || needsSpeedReader(clip.timelineElement)) continue;
-			void this.getAudioSink({ clip });
-		}
+		return Promise.allSettled(clips
+			.filter((clip) => !clip.muted && clip.startTime <= now && clip.startTime + clip.duration > now && !needsSpeedReader(clip.timelineElement))
+			.map((clip) => this.getAudioSink({ clip })));
+	}
+
+	/**
+	 * A sound card left alone for some seconds sleeps, and takes up to a second to wake. The playhead waits for
+	 * it when something is heard right away, or the first word would pass unheard.
+	 */
+	private holdPlayhead({ clips, library }: { clips: AudioClipSource[]; library: LibraryAudioRequest[] }): boolean {
+		if (this.audioContext?.state === "running" || this.lastVolume === 0) return false;
+		const now = this.editor.playback.getPlaybackTime();
+		const isHeard = (muted: boolean, start: number, duration: number) => !muted && start < now + SOUND_WAIT_SECONDS && start + duration > now;
+		const heard = clips.some((clip) => isHeard(clip.muted, clip.startTime, clip.duration)) ||
+			library.some(({ muted, element }) => isHeard(muted, element.startTime / TICKS_PER_SECOND, element.duration / TICKS_PER_SECOND));
+		if (!heard || !this.editor.playback.holdForSound()) return false;
+		this.holdLimit = setTimeout(() => this.releasePlayhead(), SOUND_WAIT_SECONDS * 1000);
+		return true;
+	}
+
+	private releasePlayhead(): void {
+		if (this.holdLimit === null) return;
+		clearTimeout(this.holdLimit);
+		this.holdLimit = null;
+		this.editor.playback.setPlaybackClock();
 	}
 
 	/** A slow library fetch delays only its own sound, which starts at the playhead's place on the audio clock. */
@@ -530,6 +560,7 @@ export class AudioManager {
 		this.playbackSession?.abort();
 		this.playbackSession = null;
 		this.cancelBackgroundWake();
+		this.releasePlayhead();
 		if (this.playbackAnchor) {
 			this.editor.playback.setPlaybackClock();
 			this.playbackAnchor = null;

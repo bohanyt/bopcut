@@ -39,6 +39,26 @@ export function createAudioContext({
 	return new AudioContextConstructor(sampleRate ? { sampleRate } : undefined);
 }
 
+/** One second of silence (8-bit WAV, 8 kHz). */
+const SILENCE = `data:audio/wav;base64,UklGRmAfAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YTwfAACA${"gICA".repeat(2665)}`;
+const WAKE_LIMIT_MS = 3000;
+
+/**
+ * Wakes a sleeping sound card without holding up the page. A context opened on a sleeping card blocks the page
+ * until the card answers (0.7 s on a laptop); a media element waits for it in the background. Resolves once
+ * its silence plays, and a context opened during that second opens at once. Where the browser refuses to
+ * play it, the context wakes the card itself.
+ */
+export async function wakeSoundCard(): Promise<void> {
+	if (typeof Audio === "undefined") return;
+	let limit: ReturnType<typeof setTimeout> | undefined;
+	await Promise.race([
+		new Audio(SILENCE).play().catch(() => {}),
+		new Promise((resolve) => { limit = setTimeout(resolve, WAKE_LIMIT_MS); }),
+	]);
+	clearTimeout(limit);
+}
+
 export interface DecodedAudio {
 	samples: Float32Array;
 	sampleRate: number;

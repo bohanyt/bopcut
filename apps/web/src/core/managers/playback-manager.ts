@@ -37,6 +37,7 @@ export class PlaybackManager {
 	private readClock = wallClock;
 	private playbackStartClockTime = 0;
 	private playbackStartTime = 0;
+	private mayWaitForSound = true;
 	private timelineScopeBound = false;
 
 	constructor(private editor: EditorCore) {}
@@ -55,7 +56,8 @@ export class PlaybackManager {
 		this.reconcileTimelineScope();
 	}
 
-	play({ restartAtEnd = true } = {}): void {
+	/** `waitForSound`: whether the playhead may stand still until the sound card is awake (holdForSound). */
+	play({ restartAtEnd = true, waitForSound = true } = {}): void {
 		if (this.isPlaying) return;
 		const maxTime = this.editor.timeline.getTotalDuration();
 		if (maxTime <= 0) {
@@ -71,6 +73,7 @@ export class PlaybackManager {
 		}
 
 		this.isPlaying = true;
+		this.mayWaitForSound = waitForSound;
 		this.startTimer();
 		this.notify();
 	}
@@ -194,6 +197,16 @@ export class PlaybackManager {
 		this.playbackStartTime = timelineTime;
 		this.playbackStartClockTime = clockTime;
 		return { timelineTime, clockTime };
+	}
+
+	/**
+	 * Keeps the playhead where it is until setPlaybackClock gives it a clock that runs, so nothing is played
+	 * before it can be heard. False where it has to move at once, as while a voice is recorded to it.
+	 */
+	holdForSound(): boolean {
+		if (!this.isPlaying || !this.mayWaitForSound) return false;
+		this.setPlaybackClock(() => 0);
+		return true;
 	}
 
 	getVolume(): number {
