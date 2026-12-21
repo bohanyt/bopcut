@@ -227,7 +227,7 @@ async function supervise(command: string, args: string[], signal: AbortSignal, s
 		if (!drained) throw new Error("tool output pipes did not close");
 		const errors = Buffer.concat(stderr).toString();
 		if (size > 256 * 1024 * 1024) throw new Error("tool output exceeded its limit");
-		// Some callers read what the tool printed before it failed (the cookie check of the Accounts tab).
+		// Some callers read what the tool printed before it failed (the cookie check of the Setup tab).
 		if (code !== 0) throw Object.assign(new Error("tool exited with code " + code), { stderr: errors, stdout: Buffer.concat(stdout).toString(), code: code === 127 ? "ENOENT" : undefined, exitCode: code });
 		return { stdout: Buffer.concat(stdout).toString(), stderr: errors };
 	} finally {

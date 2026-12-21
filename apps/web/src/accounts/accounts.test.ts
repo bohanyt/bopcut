@@ -35,7 +35,7 @@ afterEach(async () => {
 const call = (method: string, action?: string, body?: unknown) =>
 	handleAccounts(new Request("http://127.0.0.1:3000/api/agent/accounts", { method, body: body === undefined ? undefined : JSON.stringify(body) }), action, dir);
 
-test("a browser chosen in Accounts comes before .env.local, and none turns cookies off", async () => {
+test("a browser chosen in Setup comes before .env.local, and none turns cookies off", async () => {
 	process.env.BOPENCUT_YTDLP_COOKIES_FROM_BROWSER = "chrome";
 	expect(cookiesFromBrowser()).toBe("chrome");
 	expect((await (await call("GET")).json()).cookies).toEqual({ browser: "chrome", source: "env" });
@@ -65,7 +65,7 @@ test("only a known browser or none is saved, and a damaged file counts as no cho
 	expect((await call("GET", "test")).status).toBe(404);
 });
 
-test("a speech-to-text key saved in Accounts comes first, is never answered back, and can be removed", async () => {
+test("a speech-to-text key saved in Setup comes first, is never answered back, and can be removed", async () => {
 	process.env.GROQ_API_KEY = "env-key-0000000001";
 	process.env.BOPENCUT_WORDS_LANGUAGE = "en";
 	expect((await (await call("GET")).json()).speech).toEqual({ key: "env", service: "groq", hint: "0001", language: "en", languageSource: "env" });

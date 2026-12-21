@@ -112,7 +112,7 @@ export function SaidInLink({ link, live, typed, disabled, projectId, onPick }: {
 	);
 }
 
-/** To the Accounts tab, in a tab of its own: the project stays open. */
+/** To the Setup tab, in a tab of its own: the project stays open. */
 function SetUp() {
 	const { t } = useI18n();
 	return <a href="/?tab=accounts" target="_blank" rel="noreferrer" className="text-primary underline underline-offset-2">{t("said.setUp")}</a>;

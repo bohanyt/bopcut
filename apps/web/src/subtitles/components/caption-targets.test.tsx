@@ -244,7 +244,7 @@ test("with a speech-to-text service, Generate sends the timeline's sound to it a
 			generate.dispatchEvent(new dom.MouseEvent("click", { bubbles: true }) as unknown as Event);
 			for (let i = 0; i < 40 && tracks().overlay.filter((track) => track.type === "text").length < 2; i++) await new Promise((resolve) => setTimeout(resolve, 5));
 		});
-		// The model in this browser is not used, and the language is the one chosen in Accounts.
+		// The model in this browser is not used, and the language is the one chosen in Setup.
 		expect(transcribe).not.toHaveBeenCalled();
 		expect(sent).toEqual([{ url: "/api/agent/words/timeline?projectId=p", type: "audio/wav", size: 44 + 16000 * 2 }]);
 		const placed = tracks().overlay.find((track) => track.id !== "captions")!.elements as import("@/timeline").TextElement[];

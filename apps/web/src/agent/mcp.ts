@@ -233,13 +233,13 @@ export const MCP_TOOLS = [
 	{
 		name: "get_words", title: "Get a recording's words",
 		description: "Hears what is said in a video or sound of the project, with the time of each word, and stores the words with it: read_transcript, plan_silence_cuts, plan_clean_takes and captions need them. " +
-			"The recording's sound is sent to the speech-to-text service the person set up in Accounts; without one, the error says how to set it up. A recording that has words keeps them. " +
+			"The recording's sound is sent to the speech-to-text service the person chose in Setup; without one, the error says how to set it up. A recording that has words keeps them. " +
 			"Runs as a job like export_video (about a minute per hour of recording); its result says how many words there are, not the words.",
 		inputSchema: {
 			type: "object", additionalProperties: false, required: ["projectId", "media"],
 			properties: {
 				projectId, media: { type: "string", description: "The name or ID of the recording in the project." },
-				language: { type: "string", pattern: "^[a-z]{2,3}$", description: "The language spoken, such as id or en (default: the one chosen in Accounts, else detected)." },
+				language: { type: "string", pattern: "^[a-z]{2,3}$", description: "The language spoken, such as id or en (default: the one chosen in Setup, else detected)." },
 				again: { type: "boolean", description: "Hear it again although it has words, for example after the glossary or the audio track changed. The new words replace the old." },
 			},
 		},
@@ -248,7 +248,7 @@ export const MCP_TOOLS = [
 	{
 		name: "read_link", title: "Read what is said in an online video",
 		description: "What is said in an online video, from its captions, or in a live stream that is still running, with times in seconds from its start: to choose the part a draft then adds with an asset {url, start, end}, so only that part is downloaded. " +
-			"A running stream has no captions: the part asked for (its last 10 minutes by default) is heard by the speech-to-text service set up in Accounts, at most an hour at once; so is a part of a video without captions. " +
+			"A running stream has no captions: the part asked for (its last 10 minutes by default) is heard by the speech-to-text service chosen in Setup, at most an hour at once; so is a part of a video without captions. " +
 			"Use find first in a long video, then read around the matches with from and to. Runs as a job like export_video.",
 		inputSchema: {
 			type: "object", additionalProperties: false, required: ["url"],
@@ -317,7 +317,7 @@ export const MCP_TOOLS = [
 				keepLoudness: { type: "boolean", description: "Keep the takes' own levels: no volume on the clean pieces." },
 				breath: { type: "string", enum: ["cut", "keep"], description: "keep: each line starts with the breath right before its first word (quiet sound no word covers; louder sound there, such as a cut-off restart, is never kept). cut (default): each line starts just before its first word." },
 				noNotes: { type: "boolean", description: "No timeline notes over the lines to check and at the splices." },
-				verify: { type: "boolean", description: "Have speech-to-text hear the clean lines again as they will play (needs a speech-to-text key: the home page's Accounts tab) and list words heard twice, words heard on top of what the plan keeps, fillers and kept words not heard." },
+				verify: { type: "boolean", description: "Have speech-to-text hear the clean lines again as they will play (needs a speech-to-text key: the home page's Setup tab) and list words heard twice, words heard on top of what the plan keeps, fillers and kept words not heard." },
 			},
 		},
 		annotations: writesFiles,

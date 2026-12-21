@@ -1,4 +1,4 @@
-// /api/agent/accounts: the home page's Accounts tab (local only, like the rest of the agent API).
+// /api/agent/accounts: the home page's Setup tab (local only, like the rest of the agent API).
 //   GET              what downloads and speech-to-text use now (never a key)
 //   POST             any of {cookiesFromBrowser: "firefox" | ... | null} (null: none), {speechKey: "..." | null}
 //                    (null removes it) and {wordsLanguage: "id" | ... | null} (null: the service detects it)

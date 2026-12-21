@@ -146,7 +146,7 @@ export async function renderVerifyAudio(lines: VerifyPiece[][], signal: AbortSig
 export function hostedVerifyWords(env: Record<string, string | undefined> = process.env): VerifyWords {
 	return async (lines, signal) => {
 		const config = hostedWordsConfig(env);
-		if (!config) throw new Error("Verifying needs speech-to-text: paste a key in the Accounts tab of the home page, or set GROQ_API_KEY.");
+		if (!config) throw new Error("Verifying needs speech-to-text: paste a key in the Setup tab of the home page, or set GROQ_API_KEY.");
 		const ffmpeg = toolsFromEnv(env).ffmpeg;
 		const words: SourceWord[] = [];
 		let offset = 0;

@@ -85,7 +85,7 @@ export function wordsToCues(words: readonly SourceWord[], { wordsPerCue = DEFAUL
 export async function requestTimelineWords({ projectId, audio, language, signal }: {
 	projectId: string;
 	audio: Blob;
-	/** A language for this request instead of the one chosen in Accounts. */
+	/** A language for this request instead of the one chosen in Setup. */
 	language?: string;
 	signal?: AbortSignal;
 }): Promise<SourceWord[]> {

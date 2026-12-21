@@ -2,9 +2,9 @@
 // whichever the key is of (speech-services.ts). Server only: the key never reaches the browser, and the
 // audio is sent to that service.
 //
-// A key saved in the Accounts tab, GROQ_API_KEY, or BOPENCUT_GROQ_KEY_FILE (a file holding the key)   turns it on
+// A key saved in the Setup tab, GROQ_API_KEY, or BOPENCUT_GROQ_KEY_FILE (a file holding the key)   turns it on
 // BOPENCUT_WORDS_MODEL      default whisper-large-v3 (Google: gemini-3.5-transcribe)
-// BOPENCUT_WORDS_LANGUAGE   e.g. `id`; unset lets the service detect the language (Accounts can choose it too)
+// BOPENCUT_WORDS_LANGUAGE   e.g. `id`; unset lets the service detect the language (Setup can choose it too)
 // BOPENCUT_WORDS_ENDPOINT   another service with an OpenAI-style transcription endpoint
 import { execFile } from "node:child_process";
 import { ffmpegAudioMap } from "@/media/audio-track";
@@ -46,7 +46,7 @@ const TOOK_TOO_LONG = "The speech-to-text service took too long to answer.";
 const MAX_ATTEMPTS = 3;
 
 /**
- * The service's settings, or null when no key is set up: the key and language saved in Accounts, else
+ * The service's settings, or null when no key is set up: the key and language saved in Setup, else
  * the environment's. The key is read on each use, never logged.
  */
 export function hostedWordsConfig(env: Record<string, string | undefined> = process.env): HostedWordsConfig | null {
@@ -237,7 +237,7 @@ export type WordsOptions = {
 	fetchImpl?: typeof fetch;
 };
 
-export const WORDS_NOT_SET_UP = "Speech-to-text is not set up: paste a key of Groq, OpenRouter or Google in the Accounts tab of the home page, or set GROQ_API_KEY.";
+export const WORDS_NOT_SET_UP = "Speech-to-text is not set up: paste a key of Groq, OpenRouter or Google in the Setup tab of the home page, or set GROQ_API_KEY.";
 
 type HearWords = {
 	file: string;
@@ -407,7 +407,7 @@ export async function wavDuration(file: string): Promise<number | null> {
 /**
  * POST `?projectId=&language=` with the sound of the editor's timeline as a WAV file: its words in
  * timeline seconds (see answerWords), for captions made with the service. `language` (2 or 3 letters)
- * replaces the one chosen in Accounts for this request. The file is removed when the answer is sent.
+ * replaces the one chosen in Setup for this request. The file is removed when the answer is sent.
  */
 export async function handleTimelineWords(req: Request, { workspace, env = process.env, encode = ffmpegSpeechEncoder(env), fetchImpl = fetch }: WordsOptions): Promise<Response> {
 	const config = hostedWordsConfig(env);

@@ -1,4 +1,4 @@
-// Shapes of /api/agent/accounts, shared with the home page's Accounts tab.
+// Shapes of /api/agent/accounts, shared with the home page's Setup tab.
 import type { SpeechService } from "@/transcription/speech-services";
 
 /** Browsers the video downloader (yt-dlp) can read cookies from. */
@@ -14,7 +14,7 @@ export type Accounts = {
 
 /** A language code speech-to-text takes: two or three lowercase letters. */
 export const WORDS_LANGUAGE = /^[a-z]{2,3}$/;
-/** Languages offered in the Accounts tab, by code; a code from .env.local outside the list is shown too. */
+/** Languages offered in the Setup tab, by code; a code from .env.local outside the list is shown too. */
 export const WORDS_LANGUAGES = ["id", "en", "ms", "jw", "su", "ja", "ko", "zh", "th", "vi", "tl", "hi", "ar", "es", "pt", "fr", "de", "ru"] as const;
 
 /** A speech-to-text language's name in the page's language; Whisper's `jw` is Javanese (`jv`). */
@@ -33,7 +33,7 @@ export type AccountsStatus = {
 	cookies: {
 		/** What downloads use now. */
 		browser: string | null;
-		/** Where that comes from: chosen in Accounts, BOPENCUT_YTDLP_COOKIES_FROM_BROWSER, or neither. */
+		/** Where that comes from: chosen in Setup, BOPENCUT_YTDLP_COOKIES_FROM_BROWSER, or neither. */
 		source: "accounts" | "env" | "none";
 	};
 	/** The speech-to-text service for words: never the key itself, only where it comes from and its last characters. */

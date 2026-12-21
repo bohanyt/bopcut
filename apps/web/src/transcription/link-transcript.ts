@@ -1,6 +1,6 @@
 // What is said in an online video (#205). Its own captions are read when it has them. A live stream that is
 // still running has none, so the part asked for is heard by the speech-to-text service, as is a part of a video
-// without captions; that needs a key (Accounts). Nothing is stored: the words heard are kept in memory for a
+// without captions; that needs a key (Setup). Nothing is stored: the words heard are kept in memory for a
 // while, so reading on in a stream only sends what is new. Server only.
 import { wordLines } from "@/media/find-moments/lines";
 import type { SourceWord } from "@/media/words";
@@ -22,7 +22,7 @@ type Deps = Omit<RetrievalDeps, "signal"> & Pick<WordsOptions, "workspace" | "en
 export const USUAL_LAST = 600;
 /** Heard in one go at most: the service is paid or limited by the length of the sound. */
 export const MAX_HEARD_SECONDS = 3600;
-export const NEEDS_KEY = "A live stream has no captions while it runs. To read what is said in it, paste a speech-to-text key of Groq, OpenRouter or Google in the Accounts tab of the home page.";
+export const NEEDS_KEY = "A live stream has no captions while it runs. To read what is said in it, paste a speech-to-text key of Groq, OpenRouter or Google in the Setup tab of the home page.";
 
 const KEPT_LINKS = 8;
 const KEPT_MS = 2 * 3600 * 1000;
