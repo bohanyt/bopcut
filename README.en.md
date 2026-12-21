@@ -38,9 +38,13 @@ On macOS or Linux, [install it by hand](docs/setup.md#by-hand-windows-macos-linu
 4. Add a title from **Text > Templates**, or music from **Sounds**.
 5. Press **Export**. bopcut first tells you if a word is cut off, a gap is left or text runs out of the picture.
 
-Coming from another editor? Pick the **Premiere Pro, After Effects, Filmora or CapCut** style, and the panels, names and shortcuts follow the one you are used to.
-
 ## What is different here
+
+### You don't have to learn a new editor
+
+Changing editors usually means starting over: where the buttons are, what things are called, which key does what. Here it is the other way round, and bopcut adapts to you.
+
+Click the gear at the top right, open **Editor style**, and pick the one you used before: **Premiere Pro, After Effects, Filmora or CapCut**. The panels, the names and the shortcuts change with it, so your hands already know the way. Never edited before? Leave it on the **bopcut** style.
 
 ### The AI works on your timeline, not instead of you
 
