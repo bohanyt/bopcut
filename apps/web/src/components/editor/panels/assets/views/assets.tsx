@@ -3,6 +3,7 @@
 import { getBrowserTranslator } from "@/i18n/browser";
 
 import { useI18n } from "@/i18n/provider";
+import { addedVideoOnMain } from "@/timeline/placement/main-track";
 import type { StaticMessageKey } from "@/i18n/translate";
 import Image from "next/image";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -48,6 +49,7 @@ import {
 import { DEFAULT_NEW_ELEMENT_DURATION } from "@/timeline/creation";
 import { mediaTimeFromSeconds, type MediaTime } from "@/wasm";
 import { useEditor } from "@/editor/use-editor";
+import type { EditorCore } from "@/core";
 import { useVisibleThumbnail } from "@/media/use-visible-thumbnail";
 import { useFileUpload } from "@/media/use-file-upload";
 import { invokeAction } from "@/actions";
@@ -377,6 +379,35 @@ function MediaScopeRegistrar() {
 	return null;
 }
 
+/**
+ * A media item's + or double click: at the playhead, where there is room, or, for a video while Main
+ * closes its gaps, right after the clips on Main (addedVideoOnMain). False when a long recording opens
+ * first, to choose the part that is needed; Add there can still add all of it.
+ */
+export function addMediaToTimeline({ editor, asset, startTime }: { editor: EditorCore; asset: ClipMediaAsset; startTime: MediaTime }): false | undefined {
+	if (opensSourceFirst(asset)) {
+		useSourceView.getState().open(asset.id);
+		return false;
+	}
+	const duration =
+		asset.duration != null
+			? mediaTimeFromSeconds({ seconds: asset.duration })
+			: DEFAULT_NEW_ELEMENT_DURATION;
+	const tracks = editor.scenes.getActiveScene().tracks;
+	const onMain = addedVideoOnMain({ tracks, mediaType: asset.type, mainCloses: editor.command.ripplesOn(tracks.main.id) });
+	const element = buildElementFromMedia({
+		mediaId: asset.id,
+		mediaType: asset.type,
+		name: asset.name,
+		duration,
+		startTime: onMain?.startTime ?? startTime,
+	});
+	editor.timeline.insertElement({
+		element,
+		placement: onMain ? { mode: "explicit", trackId: onMain.trackId } : { mode: "auto" },
+	});
+}
+
 function MediaAssetDraggable({
 	item,
 	preview,
@@ -389,35 +420,8 @@ function MediaAssetDraggable({
 	isRounded?: boolean;
 }) {
 	const editor = useEditor();
-
-	const addElementAtTime = ({
-		asset,
-		startTime,
-	}: {
-		asset: ClipMediaAsset;
-		startTime: MediaTime;
-	}) => {
-		// A long recording opens first, to choose the part that is needed; Add there can still add all of it.
-		if (opensSourceFirst(asset)) {
-			useSourceView.getState().open(asset.id);
-			return false;
-		}
-		const duration =
-			asset.duration != null
-				? mediaTimeFromSeconds({ seconds: asset.duration })
-				: DEFAULT_NEW_ELEMENT_DURATION;
-		const element = buildElementFromMedia({
-			mediaId: asset.id,
-			mediaType: asset.type,
-			name: asset.name,
-			duration,
-			startTime,
-		});
-		editor.timeline.insertElement({
-			element,
-			placement: { mode: "auto" },
-		});
-	};
+	const addElementAtTime = ({ asset, startTime }: { asset: ClipMediaAsset; startTime: MediaTime }) =>
+		addMediaToTimeline({ editor, asset, startTime });
 
 	return (
 		<DraggableItem

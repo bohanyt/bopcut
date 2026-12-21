@@ -36,6 +36,23 @@ export function emptyMainTakesDrop(tracks: SceneTracks, mediaType: string): bool
 		!tracks.overlay.some(({ type, elements }) => type === "video" && elements.length > 0);
 }
 
+/**
+ * Where a video added with + or a double click goes while Main closes its gaps by itself: right after
+ * the clips on Main, as on a magnetic main track, so videos added one after another play in that order
+ * (dragging one along Main puts it elsewhere). Null where it goes by the playhead as before: for other
+ * media, where Main keeps gaps, or on an empty or locked Main.
+ */
+export function addedVideoOnMain({ tracks, mediaType, mainCloses }: {
+	tracks: SceneTracks;
+	mediaType: string;
+	mainCloses: boolean;
+}): { trackId: string; startTime: MediaTime } | null {
+	const { main } = tracks;
+	if (!mainCloses || mediaType !== "video" || main.locked || main.elements.length === 0) return null;
+	const end = main.elements.reduce((reach, clip) => Math.max(reach, clip.startTime + clip.duration), 0);
+	return { trackId: main.id, startTime: end as MediaTime };
+}
+
 export function getEarliestMainTrackElement({
 	mainTrack,
 	excludeElementId,
