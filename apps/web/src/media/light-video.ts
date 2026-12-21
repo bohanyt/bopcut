@@ -15,15 +15,13 @@ import { setupAction } from "./processing";
 /** How the server starts its answer about a link that is not a picture, video or sound file. */
 export const NOT_A_MEDIA_FILE = "the link is not a supported image, video or sound";
 
-const LIVE = "this link is a live stream that is still running; use it once the replay is available";
-
 /** A file name for the title: what a file name cannot hold is left out. */
 const fileNameOf = (title: string) => `${title.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 150) || "video"}.mp4`;
 
 /**
  * Fetches the light version of the video at `url`, while a toast says how far it is and offers to stop. Null
- * when it was stopped, or could not be had: that is said then, and a video too long to fetch whole is offered
- * in **Add from a link** to pick a part. With `unsure` (a page that may hold no video) nothing is said until
+ * when it was stopped, or could not be had: that is said then. **Add from a link** opens for a live stream that is
+ * still running, and is offered for a video too long to fetch whole, to pick a part. With `unsure` (a page that may hold no video) nothing is said until
  * a video is found on it, and what fails before that throws.
  */
 export async function fetchLightVideo({ url, signal, unsure = false }: { url: string; signal: AbortSignal; unsure?: boolean }): Promise<File | null> {
@@ -54,7 +52,7 @@ export async function fetchLightVideo({ url, signal, unsure = false }: { url: st
 			if (!found.live && !found.duration) throw new Error(NOT_A_MEDIA_FILE);
 			shown = true;
 		}
-		// Read side by side: the title shows, and a live stream or a long video is refused, while the video comes.
+		// Read side by side: the title shows, and a live stream or a long video is known, while the video comes.
 		const video = retrieve<WholeVideo>({ kind: "video", quality: "light", url }, {
 			signal: either, onProgress: (next) => { progress = next; show(); },
 		});
@@ -62,7 +60,7 @@ export async function fetchLightVideo({ url, signal, unsure = false }: { url: st
 		video.catch(() => {});
 		const info = await readInfo.catch(() => null);
 		if (signal.aborted) return null;
-		if (info?.live) return refuse(() => toast.error(t("videoLink.failed"), { description: localizeErrorDetail(LIVE, t) }));
+		if (info?.live) return refuse(() => useAssetsPanelStore.getState().openPartOfLink(url));
 		if (info?.long) {
 			return refuse(() => toast.info(t("videoLink.long"), {
 				description: t("videoLink.longHint"), duration: 15_000,

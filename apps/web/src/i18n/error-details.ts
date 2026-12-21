@@ -20,8 +20,11 @@ const messageKeys = new Map<string, StaticMessageKey>([
 	["not a valid link", "retrieval.invalidLink"],
 	["links to this machine or the local network are not fetched (set BOPENCUT_ALLOW_PRIVATE_URLS=1 to allow)", "retrieval.privateLink"],
 	["too many redirects", "retrieval.redirects"],
-	["this link is a live stream that is still running; use it once the replay is available", "retrieval.live"],
-	["nothing was downloaded (a live stream that is still running, or an unsupported link)", "retrieval.noDownload"],
+	["nothing was downloaded: the link has no video that can be fetched", "retrieval.noDownload"],
+	["the live stream has nothing to fetch yet; try again in a moment", "retrieval.liveEmpty"],
+	["this live stream is encrypted and cannot be fetched", "retrieval.liveEncrypted"],
+	["this live stream has no playlist that can be read while it runs; use it once the replay is available", "retrieval.liveNoPlaylist"],
+	["the live stream is over; use it once its replay is available", "retrieval.liveOver"],
 	["the link gave an empty file", "retrieval.emptyFile"],
 	["SVG images are not supported; use a PNG or JPEG of it", "retrieval.svg"],
 	["HEIC/HEIF photos are not supported; use a JPEG or PNG of it", "retrieval.heif"],
@@ -165,6 +168,12 @@ export function localizeErrorDetail(detail: string, t: ReturnType<typeof createT
 	}
 	if ((match = /^nothing was downloaded: the link has no video, is a live stream that is still running, or is longer than ([\d:]+)$/.exec(detail))) {
 		return t("retrieval.noVideo", { limit: match[1] });
+	}
+	if ((match = /^the live stream has not reached ([\d:.]+) yet; it can give ([\d:]+) to ([\d:]+) now$/.exec(detail))) {
+		return t("retrieval.liveAhead", { time: match[1], from: match[2], to: match[3] });
+	}
+	if ((match = /^the live stream no longer goes back to ([\d:.]+); it can give ([\d:]+) to ([\d:]+) now, and the rest once its replay is available$/.exec(detail))) {
+		return t("retrieval.liveBehind", { time: match[1], from: match[2], to: match[3] });
 	}
 	if ((match = /^the link's host could not be resolved: (.+)$/.exec(detail))) {
 		return t("retrieval.host", { host: match[1] });

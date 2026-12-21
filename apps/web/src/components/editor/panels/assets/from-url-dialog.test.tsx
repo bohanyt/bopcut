@@ -246,6 +246,32 @@ async function mountDialog() {
 	});
 	return { editor, closed, onFiles };
 }
+
+test("a live stream that is still running: its last minutes come with one press, and its link stays (#205)", async () => {
+	const asked: unknown[] = [];
+	const spy = spyOn(globalThis, "fetch").mockImplementation((async (url: string, init?: RequestInit) => {
+		if (url !== "/api/agent/retrieve") return new Response(new Blob(["x"], { type: "video/mp4" }));
+		const body = JSON.parse(String(init?.body));
+		if (body.kind === "info") return Response.json({ title: "Match", channel: "Ann", live: true, window: { start: 500.2, end: 700.9 } });
+		asked.push(body);
+		return Response.json({ path: "retrieved/live.mp4", name: "Match 10:40-11:40" });
+	}) as never);
+	cleanups.push(() => spy.mockRestore());
+	const { closed, onFiles } = await mountDialog();
+	await act(async () => { type("from-url-link", "https://example.com/live"); });
+	await act(async () => { await new Promise((resolve) => setTimeout(resolve, 700)); });
+	expect(dom.document.querySelector("[data-link-info]")?.textContent).toBe("MatchLive now · Ann");
+	// It goes back 3 minutes 20: five minutes are not offered.
+	const live = dom.document.querySelector("[data-live]");
+	expect([...live!.querySelectorAll("button")].map((each) => each.textContent)).toEqual(["30 s", "1 min", "2 min"]);
+	expect(live!.textContent).toContain("8:21 to 11:40 can be fetched now");
+	await act(async () => { button("1 min")!.click(); await new Promise((resolve) => setTimeout(resolve, 20)); });
+	expect(asked).toEqual([{ kind: "section", url: "https://example.com/live", last: 60 }]);
+	expect(onFiles.mock.calls[0][0].map(({ name }) => name)).toEqual(["Match 10:40-11:40.mp4"]);
+	expect(closed).toEqual([false]);
+	expect((dom.document.getElementById("from-url-link") as unknown as HTMLInputElement).value).toBe("https://example.com/live");
+});
+
 const ranges = () => dom.document.querySelectorAll("[data-range]").length;
 const alertText = () => dom.document.querySelector('[role="alert"] p')?.textContent;
 

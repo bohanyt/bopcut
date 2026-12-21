@@ -31,13 +31,19 @@ import { generateUUID } from "@/utils/id";
 
 type Retrieved = { path: string; name: string; error?: string };
 /** What the server read about the link (`{kind:"info"}`): shown above the ranges. */
-type LinkInfo = { title?: string; channel?: string; duration?: number; thumbnail?: string };
+type LinkInfo = { title?: string; channel?: string; duration?: number; thumbnail?: string; live?: boolean; window?: { start: number; end: number } };
+/** A range, or the last seconds of a live stream that is still running. */
+type Wanted = SectionRequest | { url: string; last: number; audioOnly?: boolean };
 type Range = { id: number; start: string; end: string };
 
 /** At most this many ranges are fetched in one go. */
 export const MAX_RANGES = 10;
 /** How long the link field rests before the link is read for its title and thumbnail. */
 const INFO_DELAY_MS = 600;
+/** What a running stream can give moves on: it is read again when the dialog is used after this long. */
+const LIVE_INFO_MS = 60_000;
+/** The last seconds of a running stream offered with one press, where it still goes back that far. */
+const LAST_SECONDS = [30, 60, 120, 300, 600];
 
 export { fetchStatus, needsSetup };
 
@@ -45,7 +51,7 @@ export { fetchStatus, needsSetup };
  * Adds sections of an online video (or only their sound) to the project. The server fetches just each
  * range with yt-dlp, one after another, so a few parts of a long stream arrive without downloading the
  * whole video. Once the link is read its title and thumbnail show; Put on the timeline places the parts
- * in order once they are imported.
+ * in order once they are imported. Of a live stream that is still running, its last seconds come with one press.
  */
 export function FromUrlDialog({
 	open,
@@ -73,7 +79,7 @@ export function FromUrlDialog({
 	const [progress, setProgress] = useState<FetchProgress | null>(null);
 	// `range` (from 1) names the range the error is about when there are several.
 	const [error, setError] = useState<{ message: string; range: number | null } | null>(null);
-	const [info, setInfo] = useState<{ url: string; value: LinkInfo } | null>(null);
+	const [info, setInfo] = useState<{ url: string; value: LinkInfo; at: number } | null>(null);
 	// A range just added takes focus; a range removed gives it to Add another range.
 	const focusAfter = useRef<"added" | "removed" | null>(null);
 	const addRangeButton = useRef<HTMLButtonElement>(null);
@@ -98,14 +104,17 @@ export function FromUrlDialog({
 	};
 
 	useEffect(() => {
-		if (open && givenLink) setUrl(givenLink);
+		if (!open || !givenLink) return;
+		setUrl(givenLink);
+		// Dropped or pasted into the project: what is picked of it goes where the whole would have gone.
+		setPutOn(true);
 	}, [open, givenLink]);
 
 	// The link is read for its title and thumbnail once typing rests (not while fetching; once per link).
 	const link = url.trim();
-	const known = info?.url ?? null;
 	useEffect(() => {
-		if (!open || busy || !isHttpUrl(link) || known === link) return;
+		if (!open || busy || !isHttpUrl(link)) return;
+		if (info?.url === link && !(info.value.live && Date.now() - info.at > LIVE_INFO_MS)) return;
 		const controller = new AbortController();
 		const timer = setTimeout(async () => {
 			try {
@@ -116,7 +125,7 @@ export function FromUrlDialog({
 					body: JSON.stringify({ kind: "info", url: link }),
 				});
 				const value = (await res.json().catch(() => null)) as LinkInfo | null;
-				if (res.ok && value && !controller.signal.aborted) setInfo({ url: link, value });
+				if (res.ok && value && !controller.signal.aborted) setInfo({ url: link, value, at: Date.now() });
 			} catch {
 				// The title is a help, not a step: Add says what is wrong with the link.
 			}
@@ -125,7 +134,7 @@ export function FromUrlDialog({
 			clearTimeout(timer);
 			controller.abort();
 		};
-	}, [open, busy, link, known]);
+	}, [open, busy, link, info]);
 	const shown = info?.url === link ? info.value : null;
 
 	useEffect(() => {
@@ -145,7 +154,7 @@ export function FromUrlDialog({
 	};
 
 	/** Fetches one range and reads it into a file; throws with the server's reason. */
-	const fetchRange = async (request: SectionRequest, signal: AbortSignal, controller: AbortController): Promise<File> => {
+	const fetchRange = async (request: Wanted, signal: AbortSignal, controller: AbortController): Promise<File> => {
 		// The server says how the fetch is getting on as FFmpeg reports it (an event stream; nothing polls).
 		const id = generateUUID();
 		const events = typeof EventSource === "function" ? new EventSource(`/api/agent/retrieve?progress=${id}`) : null;
@@ -189,9 +198,7 @@ export function FromUrlDialog({
 		}
 	};
 
-	const submit = async () => {
-		// One fetch at a time, also for two submits before `busy` shows.
-		if (running.current) return;
+	const submit = () => {
 		const requests: SectionRequest[] = [];
 		for (const [index, range] of ranges.entries()) {
 			const request = normalizeSectionRequest({ url: link, start: range.start.trim(), end: range.end.trim(), audioOnly }, Number.POSITIVE_INFINITY);
@@ -201,6 +208,13 @@ export function FromUrlDialog({
 			}
 			requests.push(request.value);
 		}
+		return run(requests);
+	};
+
+	/** Fetches what is wanted, one after another, and adds it; then the dialog closes. */
+	const run = async (requests: Wanted[]) => {
+		// One fetch at a time, also for two submits before `busy` shows.
+		if (running.current) return;
 		const session = editor.media.startImport();
 		if (!session) return;
 		const controller = new AbortController();
@@ -232,18 +246,21 @@ export function FromUrlDialog({
 		if (failed) {
 			// What arrived is added; the ranges left stay in the form with the reason, for another try.
 			const left = requests.length - failed.index;
-			setRanges((all) => all.slice(failed.index));
+			if (!("last" in requests[0])) setRanges((all) => all.slice(failed.index));
 			setError({ message: failed.message, range: left > 1 ? 1 : null });
 		} else {
 			// Every range is here: the dialog closes now (a Cancel later could not stop the import).
 			onOpenChange(false);
-			setUrl("");
+			// The link of a running stream stays: the next moment is picked from it too.
+			if (!shown?.live) setUrl("");
 			setRanges([{ id: rangeIds.current++, start: "", end: "" }]);
 		}
 		if (files.length) void importFiles(files, session, place);
 	};
 
 	const several = ranges.length > 1;
+	const live = shown?.live ? shown.window : undefined;
+	const lastSeconds = live ? LAST_SECONDS.filter((seconds) => seconds <= live.end - live.start) : [];
 	const status = !busy ? null
 		: requests(ranges.length, current, t) + fetchStatus(t, progress);
 
@@ -279,9 +296,28 @@ export function FromUrlDialog({
 							<div className="flex min-w-0 flex-col">
 								<span className="truncate text-sm font-medium" title={shown.title}>{shown.title}</span>
 								<span className="text-muted-foreground truncate text-xs tabular-nums">
+									{shown.live && <span className="text-destructive font-medium">{t("live.now")}</span>}
+									{shown.live && shown.channel && " · "}
 									{[shown.channel, shown.duration != null && formatTime(shown.duration)].filter(Boolean).join(" · ")}
 								</span>
 							</div>
+						</div>
+					)}
+					{live && (
+						<div className="flex flex-col gap-2" data-live="">
+							{lastSeconds.length > 0 && (
+								<div role="group" aria-labelledby="from-url-last" className="flex flex-wrap items-center gap-2">
+									<span id="from-url-last" className="text-sm font-medium">{t("live.last")}</span>
+									{lastSeconds.map((seconds) => (
+										<Button key={seconds} type="button" variant="outline" size="sm" disabled={busy} onClick={() => void run([{ url: link, last: seconds, ...(audioOnly && { audioOnly }) }])}>
+											{seconds < 60 ? t("live.seconds", { count: seconds }) : t("live.minutes", { count: seconds / 60 })}
+										</Button>
+									))}
+								</div>
+							)}
+							<p className="text-muted-foreground text-xs tabular-nums">
+								{t("live.rangeHint", { from: formatTime(Math.ceil(live.start)), to: formatTime(Math.floor(live.end)) })}
+							</p>
 						</div>
 					)}
 					<div className="flex flex-col gap-2">

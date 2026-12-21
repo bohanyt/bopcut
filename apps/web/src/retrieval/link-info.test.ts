@@ -6,7 +6,7 @@ const LAN = { BOPENCUT_ALLOW_PRIVATE_URLS: "1" };
 describe("what a link is, for Add from link (#1733)", () => {
 	test("yt-dlp prints only the fields for the first video, with the browser's cookies when they are set", () => {
 		expect(linkInfoArgs("https://example.com/v", {})).toEqual([
-			"--no-playlist", "--playlist-items", "1", "--no-warnings", "-O", "%(.{title,channel,uploader,duration,thumbnail,live_status})j", "--", "https://example.com/v",
+			"--no-playlist", "--playlist-items", "1", "--no-warnings", "-O", "%(.{id,title,channel,uploader,duration,thumbnail,webpage_url,extractor_key,live_status,formats})j", "--", "https://example.com/v",
 		]);
 		expect(linkInfoArgs("https://example.com/v", { cookiesFromBrowser: "firefox" }).slice(-4)).toEqual(["--cookies-from-browser", "firefox", "--", "https://example.com/v"]);
 	});

@@ -29,6 +29,10 @@ test("preserves interpolation values and unknown diagnostics", () => {
 		.toBe("Bagian ini berdurasi 80 dtk. Batasnya 60 dtk. Video utuh tidak diunduh.");
 	expect(localizeErrorDetail("nothing was downloaded: the link has no video, is a live stream that is still running, or is longer than 30:00", t))
 		.toBe("Tidak ada yang terunduh: tautannya tidak berisi video, siarannya masih berlangsung, atau videonya lebih dari 30:00.");
+	expect(localizeErrorDetail("the live stream has not reached 9:30 yet; it can give 8:20 to 9:20 now", t))
+		.toBe("Siaran langsungnya belum sampai 9:30. Sekarang yang bisa diambil 8:20 sampai 9:20.");
+	expect(localizeErrorDetail("the live stream no longer goes back to 1:08:10.5; it can give 2:08:20 to 3:08:20 now, and the rest once its replay is available", t))
+		.toBe("Siaran langsungnya sudah tidak bisa mundur ke 1:08:10.5. Sekarang yang bisa diambil 2:08:20 sampai 3:08:20, sisanya setelah rekamannya tersedia.");
 	expect(localizeErrorDetail("Storage failed (500): EBUSY", t)).toBe("Penyimpanan gagal (HTTP 500): EBUSY");
 	expect(localizeErrorDetail("EIO", t)).toBe("EIO");
 	// Said under a refused import's name (#1434).
