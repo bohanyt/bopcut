@@ -103,7 +103,8 @@ export function TimelinePlayhead({
 			aria-valuenow={Number(playheadAriaValue(currentTime))}
 			aria-valuetext={t("timeline.playheadAt", { seconds: playheadAriaValue(currentTime) })}
 			tabIndex={0}
-			className="pointer-events-none absolute"
+			// Its own layer: it moves on every frame of playback, and would have the timeline under it painted again.
+			className="pointer-events-none absolute will-change-transform"
 			style={{
 				left: 0,
 				transform: `translateX(${leftPosition}px)`,

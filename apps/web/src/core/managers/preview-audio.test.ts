@@ -953,6 +953,22 @@ test("a picture moved or put on the timeline while it plays leaves the sound alo
 	expect(restarts()).toBe(1);
 });
 
+test("the file under the playhead opens while the sound card starts, not after it; later and muted ones wait", async () => {
+	const clips = [uploadedClip(), uploadedClip({ id: "later", mediaId: "later", startTime: t(10) })];
+	const { editor } = setup(clips);
+	const { audio, waitForStarts } = fakeAudio();
+	const card = deferred<void>();
+	audio.resume.mockImplementationOnce(() => card.promise);
+	const { getTrack } = stubDecoder(async function* () { yield packet(0, 0.1); });
+
+	editor.playback.play();
+	await flush();
+	expect(getTrack).toHaveBeenCalledTimes(1);
+	card.resolve();
+	await waitForStarts();
+	expect(getTrack).toHaveBeenCalledTimes(1);
+});
+
 test("a file imported or its words found while a clip plays leaves the sound alone", async () => {
 	const { editor } = setup(uploadedClip());
 	const { starts, stops, waitForStarts } = fakeAudio();
