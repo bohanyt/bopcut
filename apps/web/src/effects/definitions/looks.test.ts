@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { applyAgentEffects } from "@/agent/effects";
@@ -9,6 +9,8 @@ import { buildBlackWhitePasses, buildMirrorPasses, buildOldFilmPasses, buildPixe
 
 const fullHd = { width: 1920, height: 1080 }, vertical4k = { width: 2160, height: 3840 };
 const LOOKS = ["vignette", "black-white", "old-film", "rgb-split", "pixelate", "mirror"];
+
+beforeAll(registerDefaultEffects);
 
 test("a look with its settings at rest has no pass, so it changes nothing", () => {
 	expect(buildVignettePasses({ effectParams: { intensity: 0, size: 100 }, ...fullHd })).toEqual([]);
@@ -49,7 +51,6 @@ test("old film changes 18 times a second and is the same for the same moment", (
 });
 
 test("each look draws with a shader of the renderer that reads exactly these uniforms", () => {
-	registerDefaultEffects();
 	const pipeline = readFileSync(path.join(import.meta.dir, "../../../../../rust/crates/effects/src/pipeline.rs"), "utf8");
 	for (const type of LOOKS) {
 		const definition = effectsRegistry.get(type);
