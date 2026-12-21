@@ -51,6 +51,10 @@ jobs:
       - name: Build and pack
         run: bun script/start-local.mjs --pack=ready
 
+      # The runner may make links and unpacks them without a word. On most people's Windows, one link fails the whole download.
+      - name: The archive holds no links
+        run: "! tar -tvzf ready/*.tar.gz | grep '^l'"
+
       # As on a computer that has nothing yet: the launcher downloads the archive, unpacks it and starts the editor.
       - name: Start the packed editor
         env:

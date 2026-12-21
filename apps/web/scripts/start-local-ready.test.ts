@@ -13,7 +13,8 @@ const nextEnv = path.dirname(createRequire(createRequire(import.meta.url).resolv
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", windowsHide: true, stdio: ["ignore", "pipe", "pipe"] }).trim();
 
 /** An editor of one file, built by `bun run build` as the launcher runs it. */
-const BUILD = `import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
+const BUILD = `import { cp, mkdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
 const out = ".next/standalone/apps/web";
 await mkdir(out, { recursive: true });
 await writeFile(out + "/.env.production", "SECRET=1");
@@ -21,6 +22,9 @@ const modules = ".next/standalone/node_modules";
 await mkdir(modules + "/next", { recursive: true });
 await writeFile(modules + "/next/package.json", JSON.stringify({ name: "next" }));
 await cp(process.env.TEST_NEXT_ENV, modules + "/@next/env", { recursive: true });
+// Next's name for a package that stays outside its bundles: a link. A relative one needs special rights on Windows.
+await mkdir(out + "/.next/node_modules", { recursive: true });
+await symlink(process.platform === "win32" ? resolve(modules + "/next") : "../../../../node_modules/next", out + "/.next/node_modules/next-1a2b", "junction");
 await writeFile(out + "/server.js", \`const server = require("node:http").createServer((req, res) => {
  res.end(\${JSON.stringify((await readFile("VERSION", "utf8")).trim())});
  if (req.url !== "/stop") return;
@@ -102,7 +106,11 @@ test("a published build is downloaded instead of built, and an update waits unti
 		// Nothing was installed or built, no archive stays, and the packed build had no env file.
 		expect(await fs.readdir(path.join(clone, ".git", "bopencut-local"))).not.toContain("source");
 		expect(await fs.readdir(builds)).toEqual([first]);
-		expect((await fs.readdir(path.join(builds, first, "apps", "web"))).sort()).toEqual([".env.local", "server.js"]);
+		expect((await fs.readdir(path.join(builds, first, "apps", "web"))).sort()).toEqual([".env.local", ".next", "server.js"]);
+		// Without rights that most people on Windows lack, no link can be unpacked: the build holds a copy.
+		const alias = path.join(builds, first, "apps", "web", ".next", "node_modules", "next-1a2b");
+		expect((await fs.lstat(alias)).isDirectory()).toBe(true);
+		expect(await fs.readdir(alias)).toEqual(["package.json"]);
 
 		const second = await commit("second");
 		const early = await start();
