@@ -60,14 +60,18 @@ test("one that has no larger version is what it is", async () => {
 	expect(lightVersionOf(file)).toBeUndefined();
 });
 
-test("a running live stream, and what the site refuses, are said with the reason", async () => {
-	const waiting = (signal: AbortSignal) => new Promise<Answer>((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
-	answers = { info: { body: { title: "Live now", live: true } }, light: waiting };
+test("a live stream that is still running opens Add from a link, to take a part of it (#205)", async () => {
+	answers = { info: { body: { title: "Live now", live: true } }, light: (signal) => new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason))) };
 	expect(await drop(url)).toEqual([]);
+	expect(useAssetsPanelStore.getState().partOfLink).toBe(url);
+	useAssetsPanelStore.getState().clearPartOfLink();
+	expect([...said("error"), ...said("info")]).toEqual([]);
+});
+
+test("what the site refuses is said with the reason", async () => {
 	answers = { info: { status: 502, body: { error: "x" } }, light: { status: 502, body: { error: "yt-dlp failed: Private video" } } };
 	expect(await drop(url)).toEqual([]);
 	expect(said("error").map(({ title, options }) => [title, options.description])).toEqual([
-		["Could not get the video from this link", expect.stringContaining("live")],
 		["Could not get the video from this link", expect.stringContaining("Private video")],
 	]);
 });

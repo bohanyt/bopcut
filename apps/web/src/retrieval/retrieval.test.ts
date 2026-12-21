@@ -176,12 +176,12 @@ describe("fetching", () => {
 	let root: string;
 	let calls: { command: string; args: string[] }[];
 	const info: Probe = { title: "Long stream", uploader: "Someone", id: "abc", extractor_key: "Youtube", webpage_url: "https://www.youtube.com/watch?v=abc" };
-	const fake = (printed: Probe | null): Runner => async (command, args) => {
+	const fake = (printed: Probe): Runner => async (command, args) => {
 		calls.push({ command, args });
 		const output = args[args.indexOf("-o") + 1];
 		if (args.includes("--download-sections")) {
-			if (printed && !printed.is_live) await fs.writeFile(output.replace("%(ext)s", args.includes("-x") ? "m4a" : "mp4"), "media");
-			return { stdout: printed ? JSON.stringify(printed) : "", stderr: "" };
+			await fs.writeFile(output.replace("%(ext)s", args.includes("-x") ? "m4a" : "mp4"), "media");
+			return { stdout: JSON.stringify(printed), stderr: "" };
 		}
 		await fs.writeFile(args.at(-1) as string, "jpeg");
 		return { stdout: "", stderr: "" };
@@ -271,11 +271,8 @@ describe("fetching", () => {
 		expect(left.sort()).toEqual([name, name.replace(".jpg", ".json")].sort());
 	});
 
-	test("live streams that are still running are refused", async () => {
-		const live = await handleRetrieve({ kind: "section", url: "https://example.com/live", start: 0, end: 5 }, { filesRoot: root, tools, env: LAN, runner: fake({ ...info, is_live: true }) });
-		expect(live.status).toBe(502);
-		expect(JSON.stringify(live.body)).toContain("live stream");
-		const skipped = await handleRetrieve({ kind: "section", url: "https://example.com/live2", start: 0, end: 5 }, { filesRoot: root, tools, env: LAN, runner: fake(null) });
+	test("a link without a video says so", async () => {
+		const skipped = await handleRetrieve({ kind: "section", url: "https://example.com/live2", start: 0, end: 5 }, { filesRoot: root, tools, env: LAN, runner: async () => ({ stdout: "", stderr: "" }) });
 		expect(skipped.status).toBe(502);
 		expect(JSON.stringify(skipped.body)).toContain("nothing was downloaded");
 	});

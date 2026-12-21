@@ -13,6 +13,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { MAX_VIDEO_RESULTS, searchVideos } from "./video-search";
 import { fetchWholeVideo } from "./whole-video";
+import { type LiveInfo, type LiveWindow, LIVE_FIELDS, downloadLive, isRunningLive, knownLive, lastSeconds, liveWindow, rememberLive } from "./live";
 import { HEIF_BRANDS, HEIF_UNSUPPORTED, VIDEO_CONTAINER_UNSUPPORTED, sniffUnreadableFormat } from "@/media/file-format";
 import {
 	type FrameRequest,
@@ -22,6 +23,7 @@ import {
 	linkAt,
 	normalizeFrameRequest,
 	normalizeSectionRequest,
+	parseTime,
 } from "./time";
 import { RETRIEVE_STREAM } from "./client";
 
@@ -344,18 +346,24 @@ async function download(
 ): Promise<{ file: string; info: Probe }> {
 	const { start, end, url, audioOnly } = request;
 	const { tools = toolsFromEnv(deps.env), runner = defaultRunner } = deps;
+	const height = request.height ?? tools.defaultHeight;
+	const fromLive = () => downloadLive({ ...request, height }, dir, signal, { ...deps, tools });
+	const live = knownLive(url) && await fromLive();
+	if (live) return live;
 	const stem = "section";
 	const output = path.join(dir, stem + ".%(ext)s");
-	const args = downloadArgs({ url, start, end, height: request.height ?? tools.defaultHeight, audioOnly, tools, output });
+	const args = downloadArgs({ url, start, end, height, audioOnly, tools, output });
 	const progress = deps.onFetchProgress && { onStderr: fetchProgressReader(end - start, deps.onFetchProgress) };
 	const info = parseInfo(await runTool(runner, tools.ytdlp, [...ytDlpJobArgs(dir), ...args], "yt-dlp", signal, deps.filesRoot, undefined, progress));
-	if (info?.is_live) throw new RetrievalError("this link is a live stream that is still running; use it once the replay is available");
 	const files = await fs.readdir(dir);
 	const expected = stem + (audioOnly ? ".m4a" : ".mp4");
 	const produced = files.includes(expected) ? expected : files.find((file) =>
 		file.startsWith(stem + ".") && !/\.f\d+\.|\.(part|ytdl)$|\.temp/.test(file.slice(stem.length)));
-	if (!info || !produced) throw new RetrievalError("nothing was downloaded (a live stream that is still running, or an unsupported link)");
-	return { file: path.join(dir, produced), info };
+	if (info && produced) return { file: path.join(dir, produced), info };
+	// yt-dlp passes a running stream over: its section is read from the stream itself.
+	const running = await fromLive();
+	if (!running) throw new RetrievalError("nothing was downloaded: the link has no video that can be fetched");
+	return running;
 }
 
 /**
@@ -467,15 +475,17 @@ export type LinkInfo = {
 	duration?: number;
 	/** An https picture of the video, from its site. */
 	thumbnail?: string;
-	/** A live stream that is still running (its sections are refused until the replay exists). */
+	/** A live stream that is still running. */
 	live?: true;
+	/** Of a running stream: the seconds from its start that can be fetched now. */
+	window?: LiveWindow;
 	/** Longer than BOPENCUT_RETRIEVE_MAX_SECONDS: only a part of it can be fetched. */
 	long?: true;
 };
 
 /** yt-dlp arguments that print only the fields LinkInfo needs, for the first video of the link. */
 export function linkInfoArgs(url: string, tools: Pick<RetrievalTools, "cookiesFromBrowser">): string[] {
-	const args = ["--no-playlist", "--playlist-items", "1", "--no-warnings", "-O", "%(.{title,channel,uploader,duration,thumbnail,live_status})j"];
+	const args = ["--no-playlist", "--playlist-items", "1", "--no-warnings", "-O", `%(.{${LIVE_FIELDS}})j`];
 	if (tools.cookiesFromBrowser) args.push("--cookies-from-browser", tools.cookiesFromBrowser);
 	return [...args, "--", url];
 }
@@ -494,16 +504,30 @@ export function linkInfoOf(stdout: string): LinkInfo {
 		...(channel && { channel }),
 		...(duration !== undefined && { duration }),
 		...(thumbnail && { thumbnail }),
-		...(raw.live_status === "is_live" && { live: true as const }),
+		...(isRunningLive(raw as LiveInfo) && { live: true as const }),
 	};
 }
 
-/** Reads what `url` is (title, channel, length, thumbnail) with yt-dlp; nothing is downloaded or written. */
+/**
+ * Reads what `url` is (title, channel, length, thumbnail, and how far back a running stream goes) with
+ * yt-dlp; nothing is downloaded or written.
+ */
 export async function readLinkInfo(url: string, deps: RetrievalDeps): Promise<LinkInfo> {
 	const tools = deps.tools ?? toolsFromEnv(deps.env);
 	const stdout = await runTool(deps.runner ?? defaultRunner, tools.ytdlp, [...ytDlpJobArgs(), ...linkInfoArgs(url, tools)], "yt-dlp", deps.signal, deps.filesRoot);
-	const { thumbnail, ...read } = linkInfoOf(stdout);
-	const info: LinkInfo = read.duration !== undefined && read.duration > tools.maxSectionSeconds ? { ...read, long: true } : read;
+	const { thumbnail, ...info } = linkInfoOf(stdout);
+	if (info.live) {
+		const stream = parseInfo(stdout) as LiveInfo;
+		rememberLive(url, stream);
+		// How long it runs so far says nothing of what can be fetched: that is the window.
+		delete info.duration;
+		const window = await liveWindow(stream, { ...deps, tools }).catch((error: unknown) => {
+			checkCancelled(deps.signal, "live stream");
+			if (error instanceof RetrievalError) return undefined;
+			throw error;
+		});
+		if (window) info.window = window;
+	} else if (info.duration !== undefined && info.duration > tools.maxSectionSeconds) info.long = true;
 	// The editor loads the picture itself: one on this machine or the local network is left out, as a link there would be.
 	const shown = thumbnail && (await assertPublicUrl(thumbnail, deps.env, undefined, deps.signal).then(() => true, () => false));
 	return shown ? { ...info, thumbnail } : info;
@@ -674,7 +698,8 @@ export function streamRetrieve(body: unknown, deps: RetrievalDeps, { everyMs = 5
 }
 
 /**
- * Body of POST /api/agent/retrieve: `{kind:"section", url, start, end|duration, height?, audioOnly?}`,
+ * Body of POST /api/agent/retrieve: `{kind:"section", url, start, end|duration, height?, audioOnly?}` (or `last`
+ * in place of the times: the last seconds of a running stream),
  * `{kind:"video", url, quality:"light"|"full"}` (the whole of it, see fetchWholeVideo), `{kind:"frame", url, time, width?}`,
  * `{kind:"file", url}`, `{kind:"info", url}` or `{kind:"search", query, limit?}`.
  */
@@ -684,10 +709,21 @@ export async function handleRetrieve(body: unknown, deps: RetrievalDeps): Promis
 	try {
 		checkCancelled(deps.signal, "preparation");
 		if (input.kind === "section") {
-			const request = normalizeSectionRequest(input, tools.maxSectionSeconds);
+			// `last`: the last seconds of a running stream, whose times are only known once it is read.
+			const last = input.last === undefined || input.last === null || input.last === "" ? null : parseTime(input.last as string | number);
+			if (last !== null && !(last >= 1)) return { status: 400, body: { error: "last must be a time of at least 1 second" } };
+			if (last !== null && (input.start !== undefined || input.end !== undefined || input.duration !== undefined)) {
+				return { status: 400, body: { error: "give last, or start and end" } };
+			}
+			const request = normalizeSectionRequest(last === null ? input : { ...input, start: 0, end: last }, tools.maxSectionSeconds);
 			if (!request.ok) return { status: 400, body: { error: request.error } };
 			if (isPlaylistOnly(request.value.url)) return { status: 400, body: { error: "this is a playlist link; use the link of one video" } };
 			await assertPublicUrl(request.value.url, deps.env, undefined, deps.signal);
+			if (last !== null) {
+				const range = await lastSeconds(request.value.url, last, { ...deps, tools });
+				if (!range) return { status: 400, body: { error: "last needs a live stream that is still running; give start and end" } };
+				Object.assign(request.value, range);
+			}
 			const progress = progressReporter(deps.progressId ?? null);
 			try {
 				return { status: 200, body: await fetchSection(request.value, { ...deps, tools, onFetchProgress: deps.onFetchProgress ?? progress.report }) };

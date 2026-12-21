@@ -1,6 +1,8 @@
 // Fetch a section (or one frame) of an online video into AGENT_FILES_ROOT/retrieved/, without the editor.
 //
 //   bun apps/web/scripts/retrieve.ts section <url> [--start T] (--end T | --duration T) [--height N] [--audio-only]
+//   bun apps/web/scripts/retrieve.ts section <url> --last T          (of a live stream that is still running)
+//   bun apps/web/scripts/retrieve.ts info <url>                      (title, length; how far back a running stream goes)
 //   bun apps/web/scripts/retrieve.ts frame <url> [--at T] [--width N]
 //   bun apps/web/scripts/retrieve.ts search <query> [--limit N]      (videos by keywords, nothing downloaded)
 //
@@ -16,6 +18,8 @@ const webDir = path.resolve(import.meta.dir, "..");
 function usage(message?: string): never {
 	if (message) console.error(message);
 	console.error("usage: retrieve.ts section <url> [--start T] (--end T | --duration T) [--height N] [--audio-only]");
+	console.error("       retrieve.ts section <url> --last T   (a running live stream)");
+	console.error("       retrieve.ts info <url>");
 	console.error("       retrieve.ts frame <url> [--at T] [--width N]");
 	console.error("       retrieve.ts search <query> [--limit N]");
 	process.exit(2);
@@ -39,7 +43,7 @@ if (args[0] === "search") {
 	await runRetrievalCli(timeout, (signal) => handleRetrieve({ kind: "search", query: words.join(" "), ...(limit !== undefined && { limit }) }, { filesRoot, signal }));
 }
 const [kind, url, ...rest] = args;
-if (kind !== "section" && kind !== "frame") usage();
+if (kind !== "section" && kind !== "frame" && kind !== "info") usage();
 if (!url) usage("missing <url>");
 
 const options: Record<string, string | boolean> = {};
@@ -48,7 +52,7 @@ for (let i = 0; i < rest.length; i++) {
 	if (!flag.startsWith("--")) usage(`unexpected argument: ${flag}`);
 	const name = flag.slice(2);
 	if (name === "audio-only") options.audioOnly = true;
-	else if (["start", "end", "duration", "height", "at", "width"].includes(name)) {
+	else if (["start", "end", "duration", "last", "height", "at", "width"].includes(name)) {
 		const value = rest[++i];
 		if (value === undefined) usage(`${flag} needs a value`);
 		options[name] = value;
@@ -56,7 +60,8 @@ for (let i = 0; i < rest.length; i++) {
 }
 
 const body =
-	kind === "section"
-		? { kind, url, start: options.start, end: options.end, duration: options.duration, height: options.height, audioOnly: options.audioOnly }
+	kind === "info" ? { kind, url }
+		: kind === "section"
+		? { kind, url, start: options.start, end: options.end, duration: options.duration, last: options.last, height: options.height, audioOnly: options.audioOnly }
 		: { kind, url, time: options.at, width: options.width };
 await runRetrievalCli(timeout, (signal) => handleRetrieve(body, { filesRoot, signal }));
