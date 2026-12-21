@@ -359,3 +359,103 @@ test("once typing rests, the link is read for its title and thumbnail", async ()
 	await act(async () => { type("from-url-link", "https://example.com/other"); });
 	expect(dom.document.querySelector("[data-link-info]")).toBeNull();
 });
+
+const wait = (ms: number) => act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); });
+const value = (id: string) => (dom.document.getElementById(id) as unknown as HTMLInputElement).value;
+/** Answers the link's info, and what is said with `said` (or its error). */
+function fakeSaid(info: Record<string, unknown>, said: (body: Record<string, unknown>) => Response) {
+	const asked: Record<string, unknown>[] = [];
+	const spy = spyOn(globalThis, "fetch").mockImplementation((async (url: string, init?: RequestInit) => {
+		if (url === "/api/agent/retrieve") return Response.json(info);
+		if (url === "/api/agent/words") return Response.json({ available: false });
+		const body = JSON.parse(String(init?.body));
+		asked.push(body);
+		return said(body);
+	}) as never);
+	cleanups.push(() => spy.mockRestore());
+	return asked;
+}
+const line = (text: string) => [...dom.document.querySelectorAll("[data-said-lines] button")].find((node) => node.textContent?.includes(text)) as unknown as HTMLButtonElement;
+const press = (node: HTMLButtonElement, shiftKey = false) => act(async () => { node.dispatchEvent(new dom.MouseEvent("click", { bubbles: true, shiftKey }) as never); });
+const cue = (text: string, start: number) => ({ text, start, end: start + 2 });
+
+test("what is said in a video is listed, and the lines picked fill the start and end (#205)", async () => {
+	const asked = fakeSaid({ title: "Talk", duration: 90 }, () => Response.json({ source: {}, origin: "auto", coverage: [{ start: 0, end: 90 }], warnings: [],
+		cues: [cue("Good evening", 5), cue("we won the match", 20.4), cue("and now the weather", 40)] }));
+	await mountDialog();
+	await act(async () => { type("from-url-link", "https://example.com/talk"); });
+	await wait(700);
+	await press(button("Read what is said")!);
+	await wait(20);
+	expect(asked).toEqual([{ url: "https://example.com/talk" }]);
+	expect(line("Good evening").textContent).toBe("0:05Good evening");
+	// Automatic captions are a little off: a second of room on each side.
+	await press(line("we won"));
+	expect([value("from-url-start"), value("from-url-end")]).toEqual(["0:19.4", "0:23.4"]);
+	expect(line("we won").getAttribute("aria-pressed")).toBe("true");
+	await press(line("weather"), true);
+	expect([value("from-url-start"), value("from-url-end")]).toEqual(["0:19.4", "0:43"]);
+	// Another line replaces it; into a range just added, it goes beside it.
+	await press(line("Good evening"));
+	expect([value("from-url-start"), value("from-url-end")]).toEqual(["0:04", "0:08"]);
+	await press(button("Add another range")!);
+	await press(line("weather"));
+	expect([value("from-url-start"), value("from-url-start-2")]).toEqual(["0:04", "0:39"]);
+
+	// Searched, only the lines with it show; picking one shows its neighbours again.
+	const search = dom.document.querySelector("[data-said] input") as unknown as HTMLInputElement;
+	await act(async () => {
+		Object.getOwnPropertyDescriptor(dom.HTMLInputElement.prototype, "value")!.set!.call(search, "won");
+		search.dispatchEvent(new dom.Event("input", { bubbles: true }) as never);
+	});
+	await wait(20);
+	expect(dom.document.querySelectorAll("[data-said-lines] button")).toHaveLength(1);
+	await press(line("we won"));
+	await wait(20);
+	expect(dom.document.querySelectorAll("[data-said-lines] button")).toHaveLength(3);
+});
+
+test("a running stream is read from its last ten minutes on; without a key it says which are needed", async () => {
+	let keyed = false;
+	const asked = fakeSaid({ title: "Match", live: true, window: { start: 1000, end: 4000 } }, ({ last }) => (keyed
+		? Response.json({ source: {}, origin: "heard", live: true, coverage: [{ start: 4000 - Number(last), end: 4000 }], warnings: [], cues: [cue("Goal", 3998.5)] })
+		: Response.json({ error: "A live stream has no captions while it runs. To read what is said in it, paste a speech-to-text key of Groq, OpenRouter or Google in the Accounts tab of the home page." }, { status: 409 })));
+	await mountDialog();
+	await act(async () => { type("from-url-link", "https://example.com/live2"); });
+	await wait(700);
+	const said = () => dom.document.querySelector("[data-said]")!;
+	expect(said().textContent).toContain("needs a speech-to-text key (Groq, OpenRouter or Google)");
+	expect(said().querySelector("a")?.getAttribute("href")).toBe("/?tab=accounts");
+	await press(button("Read the last 10 minutes")!);
+	await wait(20);
+	expect(said().querySelector("[role=alert]")?.textContent).toContain("Groq, OpenRouter or Google is needed. Add a key");
+	keyed = true;
+	await press(button("Read the last 10 minutes")!);
+	await wait(20);
+	expect(asked).toEqual([{ url: "https://example.com/live2", last: 600 }, { url: "https://example.com/live2", last: 600 }]);
+	// Never past what was heard: the stream may not have more yet.
+	await press(line("Goal"));
+	expect([value("from-url-start"), value("from-url-end")]).toEqual(["1:06:38.2", "1:06:40"]);
+	await press(button("10 minutes earlier")!);
+	await wait(20);
+	expect(Number(asked[2].last)).toBeGreaterThanOrEqual(1200);
+	expect(Number(asked[2].last)).toBeLessThan(1210);
+});
+
+test("a video without captions asks for a start and end, and has that part heard", async () => {
+	const asked = fakeSaid({ title: "Talk" }, ({ start }) => (start === undefined
+		? Response.json({ error: "captions unavailable. Try another language. With a speech-to-text key in Accounts, a part of up to an hour (a range) can be heard instead." }, { status: 502 })
+		: Response.json({ source: {}, origin: "heard", coverage: [{ start: 60, end: 120 }], warnings: [], cues: [] })));
+	await mountDialog();
+	await act(async () => { type("from-url-link", "https://example.com/quiet"); });
+	await wait(700);
+	await press(button("Read what is said")!);
+	await wait(20);
+	expect(dom.document.querySelector("[data-said] [role=alert]")?.textContent).toContain("This video has no captions.");
+	expect(button("Read what is said")!.disabled).toBe(true);
+	await act(async () => { type("from-url-start", "1:00"); type("from-url-end", "2:00"); });
+	await press(button("Read what is said")!);
+	await wait(20);
+	expect(asked[1]).toEqual({ url: "https://example.com/quiet", start: 60, end: 120 });
+	expect(dom.document.querySelector("[data-said]")?.textContent).toContain("Nobody speaks in this part.");
+});
