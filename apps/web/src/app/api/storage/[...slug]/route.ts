@@ -56,6 +56,7 @@ import {
 } from "@/services/storage/server/archive";
 import { deleteProjectFiles, projectMarker } from "@/services/storage/server/project-delete";
 import { versionsResponse } from "@/services/storage/server/versions-route";
+import { takesZip, TakeFilesError } from "@/recording/take-files-server";
 import { openProjectFile, ProjectFileError, projectFileStream } from "@/services/storage/server/project-file";
 import { clearRemakeable, storageUsage } from "@/services/storage/server/usage";
 import { tellProjectTabs } from "@/agent/wake-server";
@@ -217,14 +218,14 @@ async function handle(
 		}
 		if (s[0] === "projects" && s[1] && s[2] === "file" && s.length === 3 && method === "GET") {
 			const media = new URL(req.url).searchParams.get("media") !== "0";
-			return await projectFileStream(safeId(s[1]), { media }).then(({ fileName, size, stream }) => new Response(stream, {
-				headers: {
-					"Content-Type": "application/octet-stream",
-					"Content-Length": String(size),
-					"Content-Disposition": `attachment; filename="${fileName.replace(/[^\x20-\x7e]|"/g, "_")}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
-					"Cache-Control": "no-store",
-				},
-			}), projectFileFailure);
+			return await projectFileStream(safeId(s[1]), { media }).then((file) => downloadResponse(file, "application/octet-stream"), projectFileFailure);
+		}
+		// The recorded takes as one zip: a sound file per script line and a list of them (#2034).
+		if (s[0] === "projects" && s[1] && s[2] === "takes" && s.length === 3 && method === "GET") {
+			return await takesZip({ workspace: WORKSPACE, projectId: safeId(s[1]) }).then((zip) => downloadResponse(zip, "application/zip"), (error) => {
+				if (error instanceof TakeFilesError) return Response.json({ error: error.message }, { status: error.status });
+				throw error;
+			});
 		}
 		if (s[0] === "projects" && s[1]) {
 			const id = safeId(s[1]);
@@ -531,6 +532,18 @@ async function handle(
 		return Response.json({ error: String(error) }, { status: 400 });
 	}
 }
+/** A file made while it is sent, for the browser to save under its name. */
+function downloadResponse({ fileName, size, stream }: { fileName: string; size: number; stream: ReadableStream<Uint8Array> }, type: string): Response {
+	return new Response(stream, {
+		headers: {
+			"Content-Type": type,
+			"Content-Length": String(size),
+			"Content-Disposition": `attachment; filename="${fileName.replace(/[^\x20-\x7e]|"/g, "_")}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+			"Cache-Control": "no-store",
+		},
+	});
+}
+
 /** A project file refused: its reason, or the error as other storage errors are told. */
 function projectFileFailure(error: unknown): Response {
 	if (error instanceof ProjectFileError) return Response.json({ error: error.message }, { status: error.status });

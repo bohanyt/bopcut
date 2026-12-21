@@ -20,6 +20,7 @@ bun run agent transcript-view --project-id ID --media stream.mp4 --from 5290 --t
 bun run agent narration-plan --project-id ID --clip CLIP_ID --new-media MEDIA_ID --json
 bun run agent silence-plan --project-id ID --ignore-media "Music bed"
 bun run agent clean-takes --project-id ID
+bun run agent save-takes --project-id ID
 bun run agent read-timeline --project-id ID --element-ids ID,ID
 bun run agent apply-ops --project-id ID --file ops.json
 bun run agent read-changes --project-id ID --after SEQ
@@ -94,6 +95,8 @@ Times are seconds in the original video. A range returns overlapping cues with t
 - `clips`: for each clip on the root timeline that plays the file, its `id`, `agentId`, `track`, `start` and `end`, and the beats, downbeats and sections inside the part it plays, in timeline seconds. A sped-up clip's beats come closer.
 
 Snap a cut, a transition or a motion hit to the nearest timeline beat, and start new sections on a downbeat. Check the result by ear; a song with tempo changes or a free-time passage has no single grid.
+
+**The takes as files with `save-takes`.** It copies the narration recorded in the editor to `takes/<projectId>/` in the agent workspace, as it was recorded, for another tool or another person: one sound file per script line, named by its code (`A01.wav`; `A03-A05.wav` for a take of several lines), and `takes.json`. Of several takes of a line, the one on the timeline is saved, and the last one recorded when none is. The answer is the same list: `takes` (each with `file`, `lines`, `text`, `name`, `seconds`, and `parts`: where it plays, `at` in seconds of the timeline, `from` in seconds of the file) and `missing`, the lines nobody recorded. Saving again replaces the files it wrote before. A take without script lines keeps its own name and is saved only when it is on the timeline. In the editor, the person has **Save all takes as files** in the microphone's menu, which gives the same as a zip.
 
 **One clean line per script line with `clean-takes`.** For narration read in takes (lines said again when they went wrong, restarts inside a sentence). Start the local server and pass the project ID. The editor can stay closed. It needs:
 - the project's script (`scripts/<projectId>.md` or `.txt`, or `set_script`);

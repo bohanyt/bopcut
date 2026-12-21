@@ -20,6 +20,7 @@ import { MAX_VOICE_TEXT } from "./voice";
 import { applyTimelineOps, MAX_MCP_OPS, readChanges, readTimeline } from "./mcp-ops";
 import { mcpOutcome, noteMcpCall, noteMcpClient } from "./mcp-presence";
 import { projectBrief } from "./brief-server";
+import { saveTakes, TakeFilesError } from "@/recording/take-files-server";
 import { addAgentSources, BriefFullError, BriefSourcesError } from "@/brief/brief-store-server";
 import { MAX_CANDIDATES } from "@/candidates/candidates";
 import { proposeCandidates, readCandidates } from "@/candidates/candidates-server";
@@ -296,6 +297,13 @@ export const MCP_TOOLS = [
 			},
 		},
 		annotations: readOnly,
+	},
+	{
+		name: "save_takes", title: "Save the takes",
+		description: "Copies the narration recorded in the editor to takes/<projectId>/ in the workspace: one sound file per script line, named by its code (A01.wav; of several takes of a line, the one on the timeline), and takes.json. " +
+			"Answers the same list: each file's lines and text, its length, the parts of it that play (at: seconds of the timeline, from: seconds of the file), and missing, the lines nobody recorded.",
+		inputSchema: { type: "object", properties: { projectId }, required: ["projectId"], additionalProperties: false },
+		annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 	},
 	{
 		name: "plan_clean_takes", title: "Plan clean takes",
@@ -1039,6 +1047,10 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 			}
 			if (typeof args.sceneId === "string") query.sceneId = args.sceneId;
 			return cli("silence-plan", query, workspace, signal);
+		}
+		case "save_takes": {
+			const saved = await saveTakes({ workspace, projectId: requireProject(args) }).catch((error: unknown) => { if (error instanceof TakeFilesError) return error; throw error; });
+			return saved instanceof TakeFilesError ? failure(saved.message) : structured({ value: saved });
 		}
 		case "plan_clean_takes": {
 			const query: Record<string, string> = { projectId: requireProject(args) };
