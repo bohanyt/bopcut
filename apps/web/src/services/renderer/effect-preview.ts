@@ -3,6 +3,7 @@ import { effectsRegistry, resolveEffectPasses } from "@/effects";
 import { CURVES_EFFECT } from "@/effects/definitions/curves";
 import { GREEN_SCREEN_EFFECT, SCREEN_GREEN } from "@/effects/definitions/green-screen";
 import { LUT_EFFECT } from "@/effects/definitions/lut";
+import { PIXELATE_EFFECT, RGB_SPLIT_EFFECT } from "@/effects/definitions/looks";
 import { OUTLINE_EFFECT } from "@/effects/definitions/outline";
 import { sampleLut } from "@/effects/lut/sample";
 import { buildDefaultParamValues } from "@/params/registry";
@@ -12,10 +13,12 @@ import { rendererDevice } from "./renderer-device";
 
 const PREVIEW_SIZE = 160;
 const PREVIEW_IMAGE_PATH = "/effects/preview.jpg";
-/** On the card of an effect that changes nothing as it comes: settings that show what it does. */
+/** On the card of an effect that changes nothing as it comes, or too little to see at this size: settings that show what it does. */
 const CARD_PARAMS: Record<string, ParamValues> = {
 	[CURVES_EFFECT]: { master: "0/0 0.25/0.13 0.75/0.87 1/1" },
 	[OUTLINE_EFFECT]: { width: 36 },
+	[RGB_SPLIT_EFFECT]: { distance: 40, angle: 0 },
+	[PIXELATE_EFFECT]: { size: 70 },
 };
 
 /** The preview photo with its white background painted as a green screen, or taken out (`clear`). */
