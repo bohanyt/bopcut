@@ -4,6 +4,7 @@ import { DEFAULTS } from "@/timeline/defaults";
 import { buildTextElement } from "@/timeline/element-utils";
 import { type MediaTime, TICKS_PER_SECOND, ZERO_MEDIA_TIME } from "@/wasm";
 import { MAX_RENDER_PRESETS, newRenderPresets, renderedTextStyles, saveRenderPresets, styleKey } from "./render-presets";
+import { STARTER_PRESETS } from "./starter-presets";
 
 let ids = 0;
 const text = (params: Record<string, string | number | boolean>, extra: Partial<TextElement> = {}): TimelineElement =>
@@ -72,6 +73,18 @@ test("only styles no preset has are saved, under names not taken", () => {
 	// At most a few from one render.
 	const many = Array.from({ length: 12 }, (_, i) => ({ ...yellow, letterSpacing: i + 1 }));
 	expect(newRenderPresets({ styles: many, existing: [], base: "x" })).toHaveLength(MAX_RENDER_PRESETS);
+});
+
+test("a starter style used as it is, in the size and line width its frame gave it, is not saved again", () => {
+	const used = STARTER_PRESETS.map((preset) => text({ ...preset.style, content: preset.name, fontSize: 9.7 }));
+	const caption = text({ ...STARTER_PRESETS[0].style, content: "a caption", fontSize: 5, "caption.maxWidth": 810, "caption.noOrphan": true });
+	const styles = renderedTextStyles({ scenes: [scene("root", [[...used, caption]])], sceneId: "root" });
+	expect(styles).toHaveLength(STARTER_PRESETS.length + 1);
+	expect(newRenderPresets({ styles, existing: STARTER_PRESETS, base: "x" })).toEqual([]);
+	// One thing changed by hand makes it a style of its own; so does the size of a preset that sets one.
+	const [changed] = renderedTextStyles({ scenes: [scene("root", [[text({ ...STARTER_PRESETS[0].style, content: "a", color: "#00ff88" })]])], sceneId: "root" });
+	expect(newRenderPresets({ styles: [changed], existing: STARTER_PRESETS, base: "x" })).toHaveLength(1);
+	expect(newRenderPresets({ styles: [{ ...changed, fontSize: 4 }], existing: [{ name: "Mine", style: changed }], base: "x" })).toHaveLength(1);
 });
 
 const realFetch = globalThis.fetch;

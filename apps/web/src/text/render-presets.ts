@@ -4,7 +4,7 @@ import type { ParamValues } from "@/params";
 import type { CompoundElement, TextElement, TScene } from "@/timeline";
 import { DEFAULTS } from "@/timeline/defaults";
 import { tracksShownBy } from "@/multicam/angles";
-import { createTextPreset, loadTextPresets, saveTextPreset, type TextStylePreset } from "./presets";
+import { applyTextPreset, createTextPreset, loadTextPresets, saveTextPreset, type TextStylePreset } from "./presets";
 
 /** The most styles one render saves, the most used first. */
 export const MAX_RENDER_PRESETS = 8;
@@ -14,13 +14,29 @@ const NAME_MAX = 80;
 export const styleKey = (style: ParamValues) =>
 	JSON.stringify(Object.keys(style).sort().map((key) => [key, style[key]]));
 
-const withoutSize = (style: ParamValues) => Object.fromEntries(Object.entries(style).filter(([key]) => key !== "fontSize"));
+const without = (style: ParamValues, keys: readonly string[]) => Object.fromEntries(Object.entries(style).filter(([key]) => !keys.includes(key)));
+/** What a new text or caption is given to fit its frame, whatever its style. */
+const FITTED = ["fontSize", "caption.maxWidth", "caption.noOrphan"];
+const NEW_TEXT = { ...DEFAULTS.text.element, id: "" } as TextElement;
 
 let plainKey: string | undefined;
 /** Whether a style is the default text's, apart from its size (a new text is sized to fit the frame). */
 function isPlain(style: ParamValues): boolean {
-	plainKey ??= styleKey(withoutSize(createTextPreset("plain", { ...DEFAULTS.text.element, id: "" } as TextElement).style));
-	return styleKey(withoutSize(style)) === plainKey;
+	plainKey ??= styleKey(without(createTextPreset("plain", NEW_TEXT).style, ["fontSize"]));
+	return styleKey(without(style, ["fontSize"])) === plainKey;
+}
+
+/**
+ * Whether a style is what `preset` gives a new text. A preset may set only some of a style (the starter
+ * ones do): the rest is as a new text has it, and what fits a text to its frame then does not count.
+ */
+function gives(preset: TextStylePreset, style: ParamValues): boolean {
+	const fitted = FITTED.filter((key) => !(key in preset.style));
+	try {
+		return styleKey(without(createTextPreset("given", applyTextPreset(NEW_TEXT, preset)).style, fitted)) === styleKey(without(style, fitted));
+	} catch {
+		return false;
+	}
 }
 
 /**
@@ -66,7 +82,7 @@ export function renderedTextStyles({ scenes, sceneId }: { scenes: readonly TScen
 }
 
 /**
- * The presets to save for `styles`: the first ones no preset has yet (at most MAX_RENDER_PRESETS), named
+ * The presets to save for `styles`: the first ones no preset gives yet (at most MAX_RENDER_PRESETS), named
  * `base`, then `base (2)` and on, never a name already taken, so no preset is replaced.
  */
 export function newRenderPresets({ styles, existing, base }: { styles: ParamValues[]; existing: readonly TextStylePreset[]; base: string }): TextStylePreset[] {
@@ -78,7 +94,7 @@ export function newRenderPresets({ styles, existing, base }: { styles: ParamValu
 	for (const style of styles) {
 		if (presets.length === MAX_RENDER_PRESETS) break;
 		const key = styleKey(style);
-		if (saved.has(key)) continue;
+		if (saved.has(key) || existing.some((preset) => gives(preset, style))) continue;
 		saved.add(key);
 		let name = stem;
 		for (let n = 2; names.has(name); n++) name = `${stem} (${n})`;
