@@ -296,7 +296,7 @@ test("startup catches up to the unrounded playhead and subsequent frames follow 
 	stubFetch(library.promise);
 	const { decode } = stubDecoder(async function* () { yield packet(0.5, 0.2); });
 
-	editor.playback.play();
+	editor.playback.play({ waitForSound: false });
 	frame(400);
 	frame(115);
 	resumed.resolve();
@@ -310,6 +310,101 @@ test("startup catches up to the unrounded playhead and subsequent frames follow 
 	audio.currentTime = 70;
 	frame(62_000);
 	expect(editor.playback.getCurrentTime()).toBe(t(60.5));
+});
+
+/** A sound card that sleeps until `wake`. */
+function sleepingCard(audio: ReturnType<typeof fakeAudio>["audio"]) {
+	const awake = deferred<void>();
+	audio.resume.mockImplementation(async () => {
+		await awake.promise;
+		audio.state = "running";
+	});
+	return async () => { awake.resolve(); await flush(); };
+}
+
+test("the playhead stands still until the sound card is awake, so the start of the sound is heard", async () => {
+	const { editor } = setup(uploadedClip({ duration: t(4) }));
+	const { audio, starts, frame, waitForStarts } = fakeAudio();
+	const wake = sleepingCard(audio);
+	const { decode } = stubDecoder(async function* (start) { yield packet(start, 0.5); });
+
+	editor.playback.play();
+	frame(700);
+	expect([editor.playback.getIsPlaying(), editor.playback.getCurrentTime()]).toEqual([true, t(0)]);
+	await wake();
+	await waitForStarts();
+	expect([decode.mock.calls[0][0], starts[0].offset, starts[0].when]).toEqual([0, 0, 10]);
+	audio.currentTime = 11;
+	frame(16);
+	expect(editor.playback.getCurrentTime()).toBe(t(1));
+});
+
+test("the playhead waits only for sound that is heard at once, and never for a recording", async () => {
+	const moves = async (clip: Parameters<typeof setup>[0], start = (editor: ReturnType<typeof setup>["editor"]) => editor.playback.play()) => {
+		const { editor } = setup(clip);
+		const { audio, frame } = fakeAudio();
+		sleepingCard(audio);
+		stubDecoder(async function* () {});
+		start(editor);
+		await flush();
+		frame(500);
+		const moved = editor.playback.getCurrentTime() > 0;
+		editor.playback.pause();
+		return moved;
+	};
+	const later = { duration: t(4), startTime: t(3) };
+	expect(await moves(uploadedClip({ duration: t(4) }))).toBe(false);
+	expect(await moves(libraryClip({ duration: t(4) }))).toBe(false);
+	expect(await moves(uploadedClip(later))).toBe(true);
+	expect(await moves(libraryClip(later))).toBe(true);
+	expect(await moves(uploadedClip({ duration: t(4), params: { volume: 0, muted: true } }))).toBe(true);
+	expect(await moves(uploadedClip({ duration: t(4) }), (editor) => { editor.playback.mute(); editor.playback.play(); })).toBe(true);
+	expect(await moves(uploadedClip({ duration: t(4) }), (editor) => editor.playback.play({ waitForSound: false }))).toBe(true);
+});
+
+test("a sound card that does not answer holds the picture for a moment only, and pausing meanwhile lets go", async () => {
+	const { editor } = setup(uploadedClip({ duration: t(20) }));
+	const { audio, frame } = fakeAudio();
+	sleepingCard(audio);
+	stubDecoder(async function* () {});
+	editor.playback.play();
+	frame(500);
+	editor.playback.pause();
+	editor.playback.play();
+	frame(500);
+	expect(editor.playback.getCurrentTime()).toBe(t(0));
+	await Bun.sleep(1600);
+	frame(500);
+	expect(editor.playback.getCurrentTime()).toBe(t(0.5));
+});
+
+test("the sound card is woken beside the page: the context, which would block it, opens once silence plays", async () => {
+	for (const answer of ["plays", "is refused"]) {
+		const { editor } = setup(uploadedClip({ duration: t(4) }));
+		const { audio, waitForStarts } = fakeAudio();
+		stubDecoder(async function* (start) { yield packet(start, 0.5); });
+		const awake = deferred<void | Promise<void>>();
+		const silence: string[] = [];
+		const open = mock(() => audio);
+		stubGlobal("Audio", class { constructor(source: string) { silence.push(source); } play = () => awake.promise; });
+		stubGlobal("window", { AudioContext: class { constructor() { return open(); } }, setInterval, clearInterval });
+
+		editor.playback.play();
+		await flush();
+		// Playing again while it wakes does not wake it twice.
+		editor.playback.pause();
+		editor.playback.play();
+		await flush();
+		expect([silence.length, open.mock.calls.length]).toEqual([1, 0]);
+		if (answer === "plays") awake.resolve();
+		else awake.resolve(Promise.reject(new Error("NotAllowedError")));
+		await waitForStarts();
+		expect([silence.length, open.mock.calls.length]).toEqual([1, 1]);
+		// A file a browser can play: its two lengths are those of what is there.
+		const bytes = Buffer.from(silence[0].split(",")[1], "base64");
+		expect([bytes.readUInt32LE(4), bytes.readUInt32LE(40)]).toEqual([bytes.length - 8, bytes.length - 44]);
+		editor.playback.pause();
+	}
 });
 
 test("a slow library sound holds back no ready audio and joins on the audio clock; a muted one is not fetched", async () => {
