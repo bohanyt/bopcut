@@ -10,19 +10,16 @@ import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, Dia
 import { Label } from "@/components/ui/label";
 import { Section, SectionContent } from "@/components/section";
 import { SliderField } from "@/components/slider-field";
-import { TracksSnapshotCommand } from "@/commands/timeline/tracks-snapshot";
 import type { EditorCore } from "@/core";
 import { useEditor } from "@/editor/use-editor";
 import { frameRateToFloat } from "@/fps/utils";
 import { useI18n } from "@/i18n/provider";
 import { buildWaveformSourceKey } from "@/media/waveform-summary";
 import { waveformCache } from "@/services/waveform-cache/service";
-import { agentIdsOf } from "@/timeline/range-cut";
 import type { ElementRef } from "@/timeline/types";
-import { generateUUID } from "@/utils/id";
+import { applyPausePlan } from "../apply-pause-plan";
+import { lastPauseOptions, rememberPauseOptions, validPauseLengths } from "../pause-options";
 import {
-	applyTightenPauses,
-	DEFAULT_PAUSE_OPTIONS,
 	findAudioClip,
 	planTightenPauses,
 	type PauseCut,
@@ -69,15 +66,6 @@ async function readTakes(editor: EditorCore, takes: ElementRef[]): Promise<Pause
 	return read.filter((take): take is PauseTake => take !== null);
 }
 
-/** Makes a plan's cuts on the open timeline as one Undo step; false when there is nothing to cut. */
-export function applyPausePlan(editor: EditorCore, plan: PausePlan): boolean {
-	if (!plan.cuts.length) return false;
-	const before = editor.scenes.getActiveScene().tracks;
-	const after = applyTightenPauses(before, plan, generateUUID, agentIdsOf(editor.scenes.getScenes().map((scene) => scene.tracks)));
-	editor.command.execute({ command: new TracksSnapshotCommand({ before, after, ripples: false }) });
-	return true;
-}
-
 /** Asks how much of each pause to keep, shows what it would cut, and tightens. Mounted once in the editor. */
 export function TightenPausesHost() {
 	const takes = useTightenPausesRequest((state) => state.takes);
@@ -94,10 +82,12 @@ function TightenPausesDialog({ takes, onClose }: { takes: ElementRef[]; onClose:
 	const editor = useEditor();
 	const [read, setRead] = useState<PauseTake[] | null>(null);
 	const [failed, setFailed] = useState(false);
-	const [minPause, setMinPause] = useState(String(DEFAULT_PAUSE_OPTIONS.minPause));
-	const [keep, setKeep] = useState(String(DEFAULT_PAUSE_OPTIONS.keep));
+	// Takes of one narration are tightened alike: the lengths last used come back.
+	const [last] = useState(lastPauseOptions);
+	const [minPause, setMinPause] = useState(String(last.minPause));
+	const [keep, setKeep] = useState(String(last.keep));
 	const [level, setLevel] = useState("");
-	const [fillers, setFillers] = useState(DEFAULT_PAUSE_OPTIONS.fillers ?? true);
+	const [fillers, setFillers] = useState(last.fillers ?? true);
 	const hasWords = !!read?.some((take) => take.words?.length);
 
 	useEffect(() => {
@@ -108,8 +98,7 @@ function TightenPausesDialog({ takes, onClose }: { takes: ElementRef[]; onClose:
 
 	const options = useMemo((): PauseOptions | null => {
 		const values = { minPause: toNumber(minPause), keep: toNumber(keep), silence: toNumber(level) };
-		if (values.minPause === null || !(values.minPause >= 0.1 && values.minPause <= 5)) return null;
-		if (values.keep === null || !(values.keep >= 0 && values.keep <= 1) || values.keep * 2 > values.minPause) return null;
+		if (values.minPause === null || values.keep === null || !validPauseLengths({ minPause: values.minPause, keep: values.keep })) return null;
 		if (values.silence !== null && !(values.silence >= -90 && values.silence <= -5)) return null;
 		return { minPause: values.minPause, keep: values.keep, silence: values.silence, fillers };
 	}, [minPause, keep, level, fillers]);
@@ -142,6 +131,7 @@ function TightenPausesDialog({ takes, onClose }: { takes: ElementRef[]; onClose:
 		if (!project) return;
 		// Planned again on the timeline as it is now, in case it changed while the dialog was open.
 		const fresh = planTightenPauses({ tracks: editor.scenes.getActiveScene().tracks, takes: read, fps: frameRateToFloat(project.settings.fps), options });
+		rememberPauseOptions(options);
 		onClose();
 		if (applyPausePlan(editor, fresh)) toast.success(t("pauses.done", { count: fresh.cuts.length, seconds: seconds(fresh.removed) }));
 	};

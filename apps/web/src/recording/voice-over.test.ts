@@ -557,3 +557,64 @@ test("Keep and next keeps the take and leaves the playhead at its end for the ne
 		expect(manager.keepAndNext()).toBe(false);
 	} finally { manager.dispose(); }
 });
+
+/** Two phrases with a quiet second between them, at 48 kHz. */
+const withPause = () => {
+	const samples = new Int16Array(2 * 48_000).fill(20);
+	const speak = (from: number, to: number) => { for (let i = from * 48_000; i < to * 48_000; i++) samples[i] = i % 2 ? 9000 : -9000; };
+	speak(0, 0.5);
+	speak(1.5, 2);
+	return samples;
+};
+
+test("a kept take gets its pauses shortened when asked, in one Undo step, and the next line starts at its new end", async () => {
+	const { editor, manager, start } = harness({ samples: withPause() });
+	const clips = () => editor.scenes.getActiveScene().tracks.audio.flatMap((track) => track.elements);
+	const seconds = (ticks: number) => Math.round((ticks / t(1)) * 100) / 100;
+	try {
+		await start();
+		await manager.stop();
+		// Offered, with what it would do; nothing is cut before the take is kept.
+		expect(manager.getSnapshot().preferences.tighten).toBe(false);
+		expect(manager.getSnapshot().pauses?.cuts).toHaveLength(1);
+		manager.setTighten(true);
+		const whole = clips();
+		expect(whole).toHaveLength(1);
+		const saved = manager.getSnapshot().pauses!.removed;
+		expect(saved).toBeGreaterThan(0.6);
+		expect(manager.keepAndNext()).toBe(true);
+		expect(clips()).toHaveLength(2);
+		// Both parts are the take: an edit can follow it, and the playhead waits where it ends now.
+		expect(clips().every(({ id }) => manager.kept.has(id))).toBe(true);
+		expect(seconds(editor.playback.getCurrentTime())).toBeCloseTo(2 - saved, 1);
+		editor.command.undo();
+		expect(clips()).toEqual(whole);
+		editor.command.undo();
+		expect(clips()).toHaveLength(0);
+	} finally { manager.dispose(); }
+});
+
+test("a take the person changed by hand is kept as it is", async () => {
+	const { editor, manager, start } = harness({ samples: withPause() });
+	try {
+		await start();
+		await manager.stop();
+		manager.setTighten(true);
+		const { tracks } = editor.scenes.getActiveScene();
+		editor.timeline.updateTracks({ ...tracks, audio: tracks.audio.map((track) => ({ ...track, elements: track.elements.map((element) => ({ ...element, startTime: t(3) })) })) });
+		expect(manager.getSnapshot().pauses).toBeNull();
+		manager.done();
+		expect(editor.scenes.getActiveScene().tracks.audio.flatMap((track) => track.elements)).toHaveLength(1);
+	} finally { manager.dispose(); }
+});
+
+test("a take nobody can hear well is told in the review", async () => {
+	const { manager, start } = harness({ samples: new Int16Array(48_000).fill(300) });
+	try {
+		await start();
+		await manager.stop();
+		expect(manager.getSnapshot()).toMatchObject({ phase: "review", problem: "quiet" });
+		manager.done();
+		expect(manager.getSnapshot()).toMatchObject({ phase: "idle", problem: null, pauses: null });
+	} finally { manager.dispose(); }
+});

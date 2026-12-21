@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { Circle, Mic, ScrollText, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -8,8 +8,11 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { usePortalContainer } from "@/components/ui/portal-container";
 import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
+import { useTightenPausesPreview } from "@/editing/components/tighten-pauses-dialog";
+import { MicCheck, type MicVerdict } from "./mic-check";
 import { COUNT_IN_CHOICES, type CountIn, type VoiceOver } from "./voice-over";
 import { useScriptPanel } from "./script-store";
+import type { PausePlan } from "@/editing/tighten-pauses";
 import { cn } from "@/utils/ui";
 
 export function VoiceOverControl() {
@@ -77,6 +80,7 @@ export function VoiceOverControl() {
 						</select>
 					</label>
 					<LevelMeter voiceOver={voiceOver} />
+					{state.ready && <MicVerdictLine key={preferences.deviceId} voiceOver={voiceOver} />}
 					<Button variant="outline" size="sm" aria-pressed={scriptOpen} data-script-toggle
 						onClick={() => useScriptPanel.setState({ open: !scriptOpen })}>
 						{t(scriptOpen ? "script.hide" : "script.show")}
@@ -149,6 +153,7 @@ export function VoiceOverControl() {
 							</Button>
 						</>
 					)}
+					{capturing && <MicVerdictLine voiceOver={voiceOver} problemsOnly />}
 					{phase === "saving" && <p role="status" className="text-sm">{t("recording.saving")}</p>}
 					{phase === "review" && (
 						<>
@@ -161,6 +166,8 @@ export function VoiceOverControl() {
 									</Button>
 								))}
 							</div>
+							{state.problem && <p className="text-sm">{t(state.problem === "loud" ? "recording.takeLoud" : "recording.takeQuiet")}</p>}
+							{state.pauses && <TightenTake voiceOver={voiceOver} pauses={state.pauses} on={preferences.tighten} />}
 							<div className="flex justify-end gap-2">
 								<Button size="sm" variant="outline" onClick={() => voiceOver.retake()}>{t("recording.retake")}</Button>
 								<Button size="sm" data-voice-over-primary onClick={() => voiceOver.done()}>{t("recording.done")}</Button>
@@ -194,6 +201,46 @@ function LevelMeter({ voiceOver }: { voiceOver: VoiceOver }) {
 	}), [voiceOver]);
 	return <meter ref={meter} min={0} max={1} high={0.9} optimum={0.6} defaultValue={0}
 		className="h-3 w-full" aria-label={t("recording.inputLevel")} />;
+}
+
+/** Says whether the microphone hears the person; during a take only what is wrong, as its text is read meanwhile. */
+export function MicVerdictLine({ voiceOver, problemsOnly = false }: { voiceOver: VoiceOver; problemsOnly?: boolean }) {
+	const { t } = useI18n();
+	const [verdict, setVerdict] = useState<MicVerdict>("listening");
+	useEffect(() => {
+		const check = new MicCheck();
+		return voiceOver.subscribeLevel((peak) => setVerdict(check.read(peak, performance.now())));
+	}, [voiceOver]);
+	const problem = verdict === "silent" || verdict === "loud";
+	// Nobody speaks during the count-in: a soft sound is told in the setup, and of the finished take.
+	const shown = problem || !problemsOnly;
+	return (
+		<p role="status" data-mic-check={verdict} className={cn("text-sm", !shown && "sr-only", problem ? "text-destructive" : "text-muted-foreground")}>
+			{shown ? t(`recording.check.${verdict}`) : ""}
+		</p>
+	);
+}
+
+/** Shortens the take's pauses once it is kept: what would be cut is shaded on the take meanwhile. */
+function TightenTake({ voiceOver, pauses, on }: { voiceOver: VoiceOver; pauses: PausePlan; on: boolean }) {
+	const { t } = useI18n();
+	useEffect(() => {
+		if (!on) return;
+		useTightenPausesPreview.setState({ cuts: pauses.cuts });
+		return () => useTightenPausesPreview.setState({ cuts: [] });
+	}, [on, pauses]);
+	const seconds = pauses.removed.toLocaleString(undefined, { maximumFractionDigits: 1 });
+	return (
+		<label className="flex items-start gap-2 text-sm">
+			<input type="checkbox" className="mt-1" checked={on} data-tighten-take onChange={(event) => voiceOver.setTighten(event.target.checked)} />
+			<span>
+				{t("recording.tighten")}
+				<span className="text-muted-foreground block text-xs">
+					{pauses.cuts.length ? t("pauses.summary", { count: pauses.cuts.length, seconds }) : t("pauses.none")}
+				</span>
+			</span>
+		</label>
+	);
 }
 
 function Elapsed({ startedAt }: { startedAt: number }) {

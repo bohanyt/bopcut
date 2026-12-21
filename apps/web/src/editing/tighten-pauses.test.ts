@@ -196,7 +196,7 @@ describe("the editor offers it", () => {
 		expect(menu).toContain('t("pauses.menu")');
 		const page = await Bun.file(new URL("../app/editor/[project_id]/page.tsx", import.meta.url)).text();
 		expect(page).toContain("<TightenPausesHost />");
-		const dialog = await Bun.file(new URL("./components/tighten-pauses-dialog.tsx", import.meta.url)).text();
+		const dialog = await Bun.file(new URL("./apply-pause-plan.ts", import.meta.url)).text();
 		// One Undo step, without the global ripple: only the take's own track moves.
 		expect(dialog).toContain("new TracksSnapshotCommand({ before, after, ripples: false })");
 	});

@@ -10,7 +10,8 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 // Loaded before the globals below: some modules choose their code by the presence of a document.
 const { EditorCore } = await import("@/core");
 const { LocaleProvider } = await import("@/i18n/provider");
-const { ScriptRecordControls, VoiceOverControl } = await import("./voice-over-control");
+const { MicVerdictLine, ScriptRecordControls, VoiceOverControl } = await import("./voice-over-control");
+const { useTightenPausesPreview } = await import("@/editing/components/tighten-pauses-dialog");
 
 const dom = new Window();
 const globals = {
@@ -46,10 +47,10 @@ afterEach(async () => {
 type Snapshot = ReturnType<ReturnType<typeof EditorCore.getInstance>["voiceOver"]["getSnapshot"]>;
 
 /** The panel driven through the manager's store, in the given phase. */
-async function show(phase: Snapshot["phase"], onNext?: () => void) {
+async function show(phase: Snapshot["phase"], onNext?: () => void, more: Partial<Snapshot> = {}) {
 	EditorCore.reset();
 	const { voiceOver } = EditorCore.getInstance();
-	let state: Snapshot = { ...voiceOver.getSnapshot(), phase, takes: [{ mediaId: "m1" }] as never, activeTake: "m1" };
+	let state: Snapshot = { ...voiceOver.getSnapshot(), phase, takes: [{ mediaId: "m1" }] as never, activeTake: "m1", ...more };
 	const listeners = new Set<() => void>();
 	spyOn(voiceOver, "subscribe").mockImplementation((listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener); });
 	spyOn(voiceOver, "getSnapshot").mockImplementation(() => state);
@@ -110,4 +111,45 @@ test("recovery moves focus to Save WAV and offers Discard next to it", async () 
 	expect(focused()?.textContent).toBe("Save WAV");
 	const buttons = [...dom.document.querySelectorAll("[role='region'] button")].map((button) => button.textContent);
 	expect(buttons).toContain("Discard");
+});
+
+test("a muted microphone is told in the setup before anything is recorded, and during a take", async () => {
+	for (const phase of ["setup", "recording"] as const) {
+		let level = (_peak: number) => {};
+		EditorCore.reset();
+		const { voiceOver } = await show("idle", undefined, { ready: true });
+		spyOn(voiceOver, "subscribeLevel").mockImplementation((listener) => { level = listener; return () => {}; });
+		await act(async () => { root?.render(<LocaleProvider initialLocale="en"><MicVerdictLine voiceOver={voiceOver} problemsOnly={phase === "recording"} /></LocaleProvider>); });
+		const line = () => dom.document.querySelector("[data-mic-check]");
+		const clock = spyOn(performance, "now");
+		const hear = (peak: number, at: number) => act(async () => { clock.mockReturnValue(at); level(peak); });
+		await hear(0, 0);
+		expect(line()?.textContent).toBe(phase === "setup" ? "Say something to test the microphone." : "");
+		await hear(0, 2600);
+		expect(line()?.textContent).toStartWith("No sound at all from this microphone.");
+		for (let i = 0; i < 4; i++) await hear(0.2, 2700 + i * 50);
+		expect(line()?.textContent).toBe(phase === "setup" ? "Your voice comes through." : "");
+		clock.mockRestore();
+		await act(async () => { root?.unmount(); });
+		root = null;
+		dom.document.body.innerHTML = "";
+	}
+});
+
+test("the review offers to shorten the take's pauses, and shades them once ticked", async () => {
+	const cuts = [{ trackId: "a", elementId: "m1", start: 10, end: 20 }] as never;
+	const { voiceOver } = await show("review", undefined, { pauses: { cuts, removed: 1.84, levels: {}, skipped: [] } });
+	const tighten = spyOn(voiceOver, "setTighten").mockImplementation(() => {});
+	const box = dom.document.querySelector("[data-tighten-take]") as unknown as HTMLInputElement;
+	expect(box.closest("label")?.textContent).toBe("Tighten its pauses when I keep itPauses to shorten: 1, saving 1.8 s");
+	expect(useTightenPausesPreview.getState().cuts).toEqual([]);
+	await act(async () => { box.click(); });
+	expect(tighten).toHaveBeenCalledWith(true);
+	await act(async () => { root?.unmount(); });
+	root = null;
+	await show("review", undefined, { pauses: { cuts, removed: 1.84, levels: {}, skipped: [] }, preferences: { ...voiceOver.getSnapshot().preferences, tighten: true } });
+	expect(useTightenPausesPreview.getState().cuts).toBe(cuts);
+	await act(async () => { root?.unmount(); });
+	root = null;
+	expect(useTightenPausesPreview.getState().cuts).toEqual([]);
 });
