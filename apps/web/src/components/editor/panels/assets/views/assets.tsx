@@ -433,6 +433,7 @@ function MediaAssetDraggable({
 				}),
 			}}
 			shouldShowPlusOnDrag={false}
+			addOnDoubleClick={!opensLarge(item)}
 			onAddToTimeline={({ currentTime }) =>
 				addElementAtTime({ asset: item, startTime: currentTime })
 			}

@@ -160,6 +160,8 @@ function TemplateCard({ card: { id, name, pack, about, duration, picture, menu }
 				aspectRatio={tall ? 9 / 16 : 16 / 9}
 				onAddToTimeline={({ currentTime }) => add(currentTime)}
 				containerClassName="w-full"
+				// The whole card does, its name and pack too.
+				addOnDoubleClick={false}
 			/>
 			{pack && <p className="text-muted-foreground truncate text-[11px]" title={t("template.fromPack", { pack })}>{pack}</p>}
 			{menu}

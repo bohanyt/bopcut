@@ -43,7 +43,7 @@ import type {
 import type { TimelineDragData } from "@/timeline/drag";
 import type { TransitionType } from "@/agent/clip-transition";
 import type { MediaAsset } from "@/media/types";
-import { type MediaTime, mediaTime, TICKS_PER_SECOND } from "@/wasm";
+import { type MediaTime, mediaTime, TICKS_PER_SECOND, ZERO_MEDIA_TIME } from "@/wasm";
 import { emptyMainTakesDrop } from "@/timeline/placement/main-track";
 
 // --- Config ---
@@ -146,6 +146,10 @@ function elementTypeFromDrag({
 /** A template goes above the video: over Main it gets a new track right above it. */
 function aboveMain(target: DropTarget, { overlay }: SceneTracks): DropTarget {
 	return target.isNewTrack || target.trackIndex !== overlay.length ? target : { ...target, isNewTrack: true, insertPosition: "above" };
+}
+
+function startOfMain({ overlay }: SceneTracks): DropTarget {
+	return { trackIndex: overlay.length, isNewTrack: false, insertPosition: null, xPosition: ZERO_MEDIA_TIME, targetElement: null };
 }
 
 function getTargetElementTypesForDrag({
@@ -288,7 +292,9 @@ export class DragDropController {
 			targetElementTypes,
 			frameRate: this.config.getActiveProjectFps(),
 		});
-		const target = dragData.type === "template" ? aboveMain(found, sceneTracks) : found;
+		const target = dragData.type === "template" ? aboveMain(found, sceneTracks)
+			: dragData.type === "media" && !found.targetElement && emptyMainTakesDrop(sceneTracks, dragData.mediaType) ? startOfMain(sceneTracks)
+			: found;
 
 		if (dragData.type === "effect" && dragData.clipsOnly && !target?.targetElement) {
 			// Only a clip can take it: off a clip there is nowhere to drop it.
