@@ -129,7 +129,8 @@ test("a command that writes the wrong thing, or fails, leaves the earlier file a
 	await expect(upscale(range, { setting: upscaler("fail") })).rejects.toThrow("The upscaling command failed: upscaling model missing");
 	expect(await saved("upscaled/keep.mp4")).toEqual(before);
 	expect((await fs.readdir(path.join(root, "upscaled"))).filter((name) => name.startsWith("keep"))).toEqual(["keep.mp4"]);
-});
+	// Six runs of several programs each, one after the other: over the usual 5 s on a busy machine.
+}, 20_000);
 
 test("what to pass: a command, a scale of 2 or 4, and --replace for an existing name", async () => {
 	await expect(upscale({ file: "old.mp4" }, { setting: "" })).rejects.toThrow("Set BOPENCUT_UPSCALE to an upscaling command first");
