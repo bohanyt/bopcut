@@ -27,6 +27,8 @@ test("an FFmpeg without an encoder, or one that cannot start, is said in Indones
 test("preserves interpolation values and unknown diagnostics", () => {
 	expect(localizeErrorDetail("section is 80 s; the limit is 60 s (whole videos are not fetched)", t))
 		.toBe("Bagian ini berdurasi 80 dtk. Batasnya 60 dtk. Video utuh tidak diunduh.");
+	expect(localizeErrorDetail("nothing was downloaded: the link has no video, is a live stream that is still running, or is longer than 30:00", t))
+		.toBe("Tidak ada yang terunduh: tautannya tidak berisi video, siarannya masih berlangsung, atau videonya lebih dari 30:00.");
 	expect(localizeErrorDetail("Storage failed (500): EBUSY", t)).toBe("Penyimpanan gagal (HTTP 500): EBUSY");
 	expect(localizeErrorDetail("EIO", t)).toBe("EIO");
 	// Said under a refused import's name (#1434).

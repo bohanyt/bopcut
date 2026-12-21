@@ -3199,6 +3199,7 @@ export const id = {
 	"storage.saveIncomplete": "Penyimpanan belum selesai",
 	"storage.saveRetryBackground": "Penyimpanan belum selesai dan akan dicoba kembali di latar belakang",
 	"retrieval.sectionLimit": "Bagian ini berdurasi {seconds} dtk. Batasnya {limit} dtk. Video utuh tidak diunduh.",
+	"retrieval.noVideo": "Tidak ada yang terunduh: tautannya tidak berisi video, siarannya masih berlangsung, atau videonya lebih dari {limit}.",
 	"retrieval.host": "Host tautan tidak ditemukan: {host}",
 	"retrieval.fileSize": "Ukuran file melebihi {size} MB",
 	"retrieval.httpStatus": "Tautan mengembalikan HTTP {status}",
