@@ -5,6 +5,7 @@ import { ALL_FORMATS, FilePathSource, Input } from "mediabunny";
 import { atomicWrite } from "@/services/storage/server/files";
 import { type AssemblePlan, assembleDraft, checkMusicBed, checkPlanEntry, type LineVoice, type MusicBed, parseScript, type VoiceWord } from "./assemble";
 import { fileInside } from "./inside";
+import { callTool } from "./mcp-call";
 import { wavDuration } from "./voice";
 
 const VOICE_EXTENSIONS = [".wav", ".m4a", ".mp3", ".ogg", ".flac"];
@@ -146,12 +147,6 @@ export async function assembleCommand(input: AssembleInput, filesRoot: string, w
 		...(result.sfx && { sfx: result.sfx }), ...(result.blocks && { blocks: result.blocks }), ...(result.music && { music: result.music }),
 	};
 	if (!input.submit) return summary;
-	const response = await fetch(new URL("/api/mcp", input.submit.origin), {
-		method: "POST", headers: { "Content-Type": "application/json" }, signal, redirect: "error",
-		body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call",
-			params: { name: "submit_draft", arguments: { projectId: input.submit.projectId, label, atomic: true, ops: result.ops } } }),
-	});
-	const answer = await response.json().catch(() => null);
-	const submitted = answer?.result?.structuredContent ?? { error: answer?.error?.message ?? answer?.result?.content?.[0]?.text ?? `HTTP ${response.status}` };
-	return { ...summary, submitted };
+	const { value, error } = await callTool({ origin: input.submit.origin, name: "submit_draft", args: { projectId: input.submit.projectId, label, atomic: true, ops: result.ops }, signal });
+	return { ...summary, submitted: value ?? { error } };
 }
