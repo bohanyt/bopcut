@@ -2,7 +2,7 @@
 // panel, by MCP `set_glossary`, or by an agent directly. Read when words are heard (hosted-words-server.ts).
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { readTextLimited } from "@/agent/export-server";
+import { readTextLimited } from "@/agent/request-body";
 import { atomicWrite } from "@/services/storage/server/files";
 import { MAX_GLOSSARY_BYTES, parseGlossary } from "./glossary";
 

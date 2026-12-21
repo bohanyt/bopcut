@@ -241,7 +241,7 @@ test("live streams and unavailable captions are refused before downloading a tra
 	await expect(get()).rejects.toThrow(/live stream.*replay/);
 	metadata.is_live = false;
 	metadata.subtitles = metadata.automatic_captions = {};
-	await expect(get()).rejects.toThrow(/captions unavailable.*configured command/);
+	await expect(get()).rejects.toThrow(/captions unavailable.*speech-to-text key/);
 	expect(calls).toHaveLength(2);
 });
 

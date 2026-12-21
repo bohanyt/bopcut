@@ -244,8 +244,10 @@ type HearWords = {
 	track?: number;
 	/** Seconds, when known: a recording longer than the service takes at once is sent in parts. */
 	duration?: number;
-	projectId: string;
-	name: string;
+	/** Whose glossary and script are the hint; without it there is none. */
+	projectId?: string;
+	/** The take's name; without one, the script is no hint. */
+	name?: string;
 	workspace: string;
 	config: HostedWordsConfig;
 	encode: SpeechEncoder;
@@ -267,10 +269,10 @@ export async function hearWords({ file, track, duration, projectId, name, worksp
 	const parts = duration !== undefined && duration > limits.one ? Math.ceil((duration - PART_MARGIN) / limits.part) : 1;
 	const signal = AbortSignal.any([asked, AbortSignal.timeout(REQUEST_TIMEOUT_MS * parts)]);
 	const turn = running.catch(() => {}).then(async () => {
-		const glossary = parseGlossary(await readGlossary(workspace, projectId));
+		const glossary = parseGlossary(projectId === undefined ? null : await readGlossary(workspace, projectId));
 		// The terms first, so a long script never pushes them out; the script fills the rest.
 		const terms = glossaryPrompt(glossary.terms);
-		const lines = takeScriptPrompt(name, await readProjectScript(workspace, projectId), MAX_PROMPT_CHARS - (terms ? terms.length + 1 : 0));
+		const lines = projectId !== undefined && name !== undefined && takeScriptPrompt(name, await readProjectScript(workspace, projectId), MAX_PROMPT_CHARS - (terms ? terms.length + 1 : 0));
 		const prompt = [terms, lines].filter(Boolean).join(" ") || undefined;
 		let heard: { words: SourceWord[]; silences: Silence[] };
 		const madeUp = { dropped: 0 };

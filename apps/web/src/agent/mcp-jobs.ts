@@ -22,7 +22,12 @@ import { reverseCommand } from "./reverse";
 import { isStabilizeStrength, stabilizeCommand } from "./stabilize";
 import { convertVideoCommand } from "./convert-video";
 import { getStoredWords } from "@/transcription/stored-words-server";
+import { linkTranscript, linkTranscriptRequest, transcriptWords } from "@/transcription/link-transcript";
+import { foldWord } from "@/media/find-moments/search";
+import { packTranscript, sourceTranscript } from "./packed-transcript";
+import { packMatches } from "./transcript-find";
 import type { WordsOptions } from "@/transcription/hosted-words-server";
+import type { Runner } from "@/retrieval/server";
 import { type JoinedRecording, joinRecordingCommand, PLANNED } from "./join-recording";
 
 /**
@@ -52,12 +57,14 @@ export type JobContext = {
 	autoRig: string | undefined;
 	/** How words are heard: the server's speech-to-text service, unless a test stands in for it. */
 	words?: Omit<WordsOptions, "workspace">;
+	/** Runs yt-dlp and ffmpeg for read_link, in tests. */
+	runner?: Runner;
 	signal: AbortSignal;
 	launch: typeof launchBrowser;
 	/** How long export_video, get_frames and make_voice wait before they answer with the job's ID. */
 	jobWaitMs: number;
 };
-type Kind = "export" | "frames" | "words" | "voice" | "separate" | "denoise" | "cutout" | "upscale" | "remove" | "reverse" | "stabilize" | "model" | "rig" | "convert" | "join" | "import";
+type Kind = "export" | "frames" | "words" | "link" | "voice" | "separate" | "denoise" | "cutout" | "upscale" | "remove" | "reverse" | "stabilize" | "model" | "rig" | "convert" | "join" | "import";
 type Job = {
 	id: string; kind: Kind; projectId: string | null; startedAt: number; finishedAt?: number; stage: string;
 	status: "running" | "done" | "failed" | "cancelled"; result?: Record<string, unknown>; error?: string;
@@ -171,6 +178,11 @@ async function describe(job: Job, { workspace, filesRoot }: JobContext): Promise
 			? `${String(result.media)} already has its words (${String(result.words)}). Pass again: true to have them heard again.`
 			: !result.words ? `Nobody speaks in ${String(result.media)}, as far as the service could hear.`
 			: `${String(result.media)} has its ${String(result.words)} words now. Read or search them with read_transcript and its media.`;
+		return { value };
+	}
+	if (job.kind === "link") {
+		value.message = `${result.origin === "heard" ? "Heard by the speech-to-text service." : result.origin === "auto" ? "Automatic captions: their times can be off by a few seconds, so look at frames or listen before cutting." : "The video's own captions."} ` +
+			"Take a part with a submit_draft add op whose asset is {url, start, end}, in the same seconds.";
 		return { value };
 	}
 	if (job.kind === "voice") {
@@ -340,6 +352,31 @@ export async function getWords(args: Args, projectId: string, context: JobContex
 	const job = track("words", projectId, controller, "hearing the words", (running) => getStoredWords({
 		projectId, media: args.media, language: args.language, again: args.again, signal: controller.signal, onStage: (stage) => { running.stage = stage; },
 	}, { ...context.words, workspace: context.workspace }));
+	await waitFor(job, context.jobWaitMs, context.signal);
+	return describe(job, context);
+}
+
+/** What is said in an online video or a running stream (see linkTranscript), as read_transcript gives a file's words. */
+export async function readLink(args: Args, context: JobContext): Promise<JobAnswer> {
+	const { find, from, to } = args;
+	const request = linkTranscriptRequest({ ...args, start: from, end: to });
+	if ("error" in request) throw new Error(request.error);
+	if (find !== undefined && (typeof find !== "string" || find.length > 200 || !find.split(/\s+/).some(foldWord))) throw new Error("Pass find as the words to look for, at most 200 characters.");
+	const controller = new AbortController();
+	const job = track("link", request.projectId ?? null, controller, "reading the link", async (running) => {
+		const read = await linkTranscript(request, {
+			env: context.words?.env, encode: context.words?.encode, hearImpl: context.words?.fetchImpl, runner: context.runner,
+			workspace: context.workspace, filesRoot: context.filesRoot, signal: controller.signal, progress: (stage) => { running.stage = stage; },
+		});
+		const words = transcriptWords(read), name = read.source.title ?? read.source.pageUrl;
+		const range = request.range && { from: request.range.start, to: request.range.end };
+		const clip = sourceTranscript({ id: read.source.id, name, words });
+		return {
+			title: name, url: read.source.pageUrl, origin: read.origin, ...(read.live && { live: true }), ...(read.origin === "heard" && read.coverage[0]),
+			...(read.source.duration && { duration: read.source.duration }),
+			text: find === undefined ? packTranscript([clip], "source", clip.end, range) : packMatches({ name, words, query: find, end: clip.end, ...range }),
+		};
+	});
 	await waitFor(job, context.jobWaitMs, context.signal);
 	return describe(job, context);
 }

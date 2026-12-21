@@ -1,7 +1,7 @@
 // A recording's words as lines to read (#1725), by the rule an agent's transcript uses, so the person and the
 // agent see the same lines with the same times. A long stretch without words is a row of its own: many moments
 // have none.
-import { joinsPhrase } from "@/agent/packed-transcript";
+import { joinsPhrase } from "@/agent/phrases";
 import type { SourceWord } from "@/media/words";
 
 /** Words `first` to `last` of the recording, from `start` to `end` (seconds). */
