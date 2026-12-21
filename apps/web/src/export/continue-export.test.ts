@@ -127,24 +127,34 @@ describe("an export that stopped", () => {
 	});
 
 	test("pauses after a frame, for as long as it took, only while it is asked to make room", async () => {
-		const at: number[] = [];
+		// A clock that only drawing moves: how busy this computer is does not matter.
+		let clock = 0;
+		const now = spyOn(performance, "now").mockImplementation(() => clock);
+		const later = globalThis.setTimeout;
+		const happened: string[] = [];
+		const timers = spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, ms = 0) => {
+			// The longest pause is 250 ms; the other timers of an export wait for many seconds.
+			if (ms > 250) return later(run, ms);
+			happened.push(`pause ${ms}`);
+			return later(() => { happened.push("over"); run(); }, 1);
+		}) as typeof setTimeout);
+		const lengths = [40, 40, 40, 90, 400, 40];
 		render.mockImplementation(async () => {
-			at.push(performance.now());
-			await Bun.sleep(15);
+			clock += lengths[happened.filter((what) => what === "draw").length] ?? 40;
+			happened.push("draw");
 		});
 		const controller = new AbortController();
 		let frame = 0;
-		await run({ signal: controller.signal, makeRoom: () => {
-			if (++frame === 12) controller.abort();
-			return frame > 6;
-		} });
-		// The middle gap, so a slow first frame (or one slow moment on a busy computer) does not decide it.
-		const took = (from: number, to: number) => {
-			const gaps = at.slice(from + 1, to + 1).map((time, index) => time - at[from + index]).sort((a, b) => a - b);
-			return gaps[gaps.length >> 1];
-		};
-		expect(frame).toBe(12);
-		expect(took(6, 11)).toBeGreaterThan(took(0, 6) * 1.5);
+		try {
+			await run({ signal: controller.signal, makeRoom: () => {
+				if (++frame === 6) controller.abort();
+				return frame > 2 && frame < 6;
+			} });
+		} finally {
+			now.mockRestore();
+			timers.mockRestore();
+		}
+		expect(happened).toEqual(["draw", "draw", "draw", "pause 40", "over", "draw", "pause 90", "over", "draw", "pause 250", "over", "draw"]);
 	});
 
 	test("can stop again and again", async () => {
