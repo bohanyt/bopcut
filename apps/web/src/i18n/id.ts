@@ -878,7 +878,7 @@ export const id = {
 	"settings.glow": "Glow",
 	"settings.outline": "Garis tepi",
 	"settings.vignette": "Vignette",
-	"settings.rgbSplit": "RGB split",
+	"settings.rgbSplit": "Pisah RGB",
 	"settings.pixelate": "Piksel",
 	"settings.mirror": "Cermin",
 	"settings.oldFilm": "Film lawas",
