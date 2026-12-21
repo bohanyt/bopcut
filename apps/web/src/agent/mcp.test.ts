@@ -6,7 +6,8 @@ import { CURRENT_PROJECT_VERSION } from "@/services/storage/migrations";
 import { audio, fixture } from "@/timeline/__tests__/compound-fixtures";
 import { importedBundleResponse, importReportResponse } from "./bundle-import-server";
 import { handleCli } from "./cli-api";
-import { consumeAppliedDraft, recordDraftResult } from "./draft-store";
+import { putAwayDraft } from "./draft-queue";
+import { recordDraftResult } from "./draft-store";
 import { FEW_TOOLS, handleMcp, MCP_TOOLS, type McpOptions } from "./mcp";
 import { isPresenceSettled, PRESENCE_SETTLE_MS, renderPresence } from "./render-server";
 import { buildSceneSnapshot } from "./snapshot";
@@ -43,7 +44,7 @@ const closedEditor: McpOptions = { editorOpen: async () => false, openHidden: nu
 let options = closedEditor;
 afterEach(async () => {
 	options = closedEditor;
-	for (const name of ["draft.json", "draft-result.json", "draft-results", "drafts-applied"]) await fs.rm(path.join(workspace, name), { recursive: true, force: true });
+	for (const name of ["draft.json", "draft-result.json", "draft-results", "drafts", "drafts-applied"]) await fs.rm(path.join(workspace, name), { recursive: true, force: true });
 });
 
 const post = (body: unknown, headers: Record<string, string> = {}, url = "http://127.0.0.1:3000/api/mcp") =>
@@ -52,10 +53,13 @@ const post = (body: unknown, headers: Record<string, string> = {}, url = "http:/
 const rpc = async (method: string, params?: unknown, url?: string) => (await post({ jsonrpc: "2.0", id: 1, method, params }, {}, url)).json();
 const call = async (name: string, args: Record<string, unknown> = {}, url?: string) => (await rpc("tools/call", { name, arguments: args }, url)).result;
 const readWorkspace = async (name: string) => JSON.parse(await fs.readFile(path.join(workspace, name), "utf8"));
-/** What the open editor does with a draft: move it to drafts-applied/, then write its result. */
+/** The drafts that wait, by file name. */
+const waiting = async () => (await fs.readdir(path.join(workspace, "drafts")).catch(() => [] as string[])).sort();
+/** What the open editor does with the waiting draft: put it away, then write its result. */
 async function editorAnswers(result: Record<string, unknown>) {
-	const draft = await readWorkspace("draft.json");
-	await consumeAppliedDraft(workspace, draft.rev);
+	const [file] = await waiting();
+	const draft = await readWorkspace(path.join("drafts", file));
+	await putAwayDraft(workspace, draft.rev);
 	await fs.writeFile(path.join(workspace, "draft-result.json"), JSON.stringify({
 		rev: draft.rev, projectId: draft.projectId, appliedAt: new Date().toISOString(), ...result }));
 	return draft;
@@ -213,7 +217,8 @@ test("submit_draft writes draft.json for the editor and says when no editor has 
 	expect(sent.isError).toBeUndefined();
 	const { rev } = sent.structuredContent;
 	expect(rev).toMatch(/^mcp-[\w-]+$/);
-	expect(await readWorkspace("draft.json")).toEqual({ schema: "opencut-agent-draft-1", rev, projectId: "demo",
+	expect(await waiting()).toEqual([`demo.${rev}.json`]);
+	expect(await readWorkspace(`drafts/demo.${rev}.json`)).toEqual({ schema: "opencut-agent-draft-1", rev, projectId: "demo",
 		label: "Cut dead air", basedOn: "2026-11-26T10:00:00.000Z", atomic: true, ops });
 	expect(sent.structuredContent).toMatchObject({ rev, projectId: "demo", answered: false, editorOpen: false });
 	expect(sent.structuredContent.message).toContain("Ask the person to open the project in the editor");
@@ -271,11 +276,23 @@ test("with no tab open, the draft goes to the hidden editor, which is waited for
 	expect(loading.structuredContent.message).toContain("hidden editor is loading the saved project");
 
 	// Busy with another project's draft: the draft waits, and nothing else is opened.
-	options = { waitMs: 5000, editorOpen: async () => false, openHidden: async () => "busy" };
+	options = { waitMs: 0, editorOpen: async () => false, openHidden: async () => "busy" };
 	const busy = await call("submit_draft", { projectId: "demo", ops: [{ op: "cut", start: 0, end: 0.9 }] });
 	expect(busy.structuredContent).toMatchObject({ answered: false, hiddenEditor: "busy" });
 	expect(busy.structuredContent.message).toContain("still busy with another project's draft");
-});
+
+	// Free again while the agent still waits: the same call opens the project and brings the result.
+	await fs.rm(path.join(workspace, "drafts"), { recursive: true });
+	let asked = 0;
+	options = { waitMs: 8000, editorOpen: async () => false, openHidden: async () => {
+		if (!asked++) return "busy";
+		setTimeout(() => void editorAnswers({ applied: true, saved: true, results: [{ op: "cut", ok: true }] }), 50);
+		return "opened";
+	} };
+	const freed = await call("submit_draft", { projectId: "demo", ops: [{ op: "cut", start: 0, end: 0.9 }] });
+	expect(freed.structuredContent).toMatchObject({ answered: true, applied: true, hiddenEditor: "opened" });
+	expect(asked).toBe(2);
+}, 12_000);
 
 test("just after a restart, a draft waits for a tab that may still be connecting again instead of applying without it", async () => {
 	const applied: string[] = [];
@@ -307,7 +324,7 @@ test("just after a restart, a draft waits for a tab that may still be connecting
 
 	// Settled with no tab: then it goes on as with no tab open.
 	options = { waitMs: 5000, ...elsewhere, editorOpen: presence([null, false]) };
-	await call("get_draft_result", { projectId: "demo", rev: unknown.structuredContent.rev, waitSeconds: 5 });
+	await call("get_draft_result", { projectId: "demo", rev: unknown.structuredContent.rev, waitSeconds: 1 });
 	expect([applied, opened]).toEqual([["demo"], ["demo"]]);
 });
 
@@ -320,7 +337,7 @@ test("a draft does not keep waiting for a tab that was closed just before it, bu
 	const openHidden = async (projectId: string) => (opened.push(projectId), "busy" as const);
 	const send = () => call("submit_draft", { projectId: "demo", ops: [{ op: "cut", start: 0, end: 0.9 }] });
 	// Still counted as open when the draft came, gone since: the draft goes on as with no tab open.
-	options = { waitMs: 8000, openHidden, editorOpen: presence([true, false]) };
+	options = { waitMs: 5000, openHidden, editorOpen: presence([true, false]) };
 	const closed = await send();
 	expect(opened).toEqual(["demo"]);
 	expect(closed.structuredContent).toMatchObject({ answered: false, editorOpen: false, hiddenEditor: "busy" });
@@ -351,19 +368,19 @@ test("an open editor that has not applied the draft yet is waited for, then repo
 test("a draft's result is still found by its rev after a later draft's result became the latest", async () => {
 	options = { waitMs: 0, editorOpen: async () => true };
 	const sent = await call("submit_draft", { projectId: "demo", ops: [{ op: "cut", start: 0, end: 0.9 }] });
-	const draft = await readWorkspace("draft.json");
-	await consumeAppliedDraft(workspace, draft.rev);
-	await recordDraftResult(workspace, { rev: draft.rev, projectId: "demo", startedAt: "2026-01-01T00:00:01.000Z", applied: false, error: "another project was opened" });
+	const { rev } = sent.structuredContent;
+	await putAwayDraft(workspace, rev);
+	await recordDraftResult(workspace, { rev, projectId: "demo", startedAt: "2026-01-01T00:00:01.000Z", applied: false, error: "another project was opened" });
 	await recordDraftResult(workspace, { rev: "newer", projectId: "other", startedAt: "2026-01-01T00:00:02.000Z", applied: true });
 	expect((await readWorkspace("draft-result.json")).rev).toBe("newer");
 	expect((await call("get_draft_result", { projectId: "demo", rev: sent.structuredContent.rev })).structuredContent).toMatchObject({ answered: true, applied: false });
 });
 
-test("a draft replaced in draft.json while an editor was still applying it is waited for as long as asked", async () => {
+test("a draft replaced while an editor was still applying it is waited for as long as asked", async () => {
 	options = { waitMs: 0, editorOpen: async () => true };
 	const sent = await call("submit_draft", { projectId: "demo", ops: [{ op: "cut", start: 0, end: 0.9 }] });
 	const rev = sent.structuredContent.rev;
-	// The editor picked it up; a newer draft replaces it in draft.json before its result is posted.
+	// The editor picked it up; the agent's newer draft replaces it before its result is posted.
 	await call("submit_draft", { projectId: "demo", ops: [{ op: "cut", start: 1, end: 1.9 }] });
 	const waited = call("get_draft_result", { projectId: "demo", rev, waitSeconds: 3 });
 	await new Promise((resolve) => setTimeout(resolve, 750));
@@ -371,19 +388,46 @@ test("a draft replaced in draft.json while an editor was still applying it is wa
 	expect((await waited).structuredContent).toMatchObject({ answered: true, applied: true });
 });
 
-test("a draft that has not applied yet is kept as superseded when a new one replaces it", async () => {
-	await fs.writeFile(path.join(workspace, "draft.json"), JSON.stringify({ schema: "opencut-agent-draft-1", rev: "older", projectId: "other", ops: [] }));
+test("a draft that has not applied yet is kept as superseded when the same agent sends a new one", async () => {
+	const older = (await call("submit_draft", { projectId: "demo", ops: [{ op: "cut", start: 1, end: 1.9 }] })).structuredContent.rev;
 	const sent = await call("submit_draft", { projectId: "demo", ops: [{ op: "cut", start: 0, end: 0.9 }] });
-	expect(sent.structuredContent.replacedDraft).toEqual({ rev: "older", projectId: "other" });
+	expect(sent.structuredContent.replacedDraft).toEqual({ rev: older, projectId: "demo" });
 	const [kept] = await fs.readdir(path.join(workspace, "drafts-applied"));
 	expect(kept).toMatch(/^superseded-/);
-	expect((await readWorkspace(path.join("drafts-applied", kept))).rev).toBe("older");
-	expect((await readWorkspace("draft.json")).rev).toBe(sent.structuredContent.rev);
-	const gone = await call("get_draft_result", { projectId: "demo", rev: "older" });
+	expect((await readWorkspace(path.join("drafts-applied", kept))).rev).toBe(older);
+	expect(await waiting()).toEqual([`demo.${sent.structuredContent.rev}.json`]);
+	const gone = await call("get_draft_result", { projectId: "demo", rev: older });
 	expect(gone.isError).toBe(true);
-	expect(gone.content[0].text).toContain("is not waiting in draft.json");
+	expect(gone.content[0].text).toContain("is not waiting and has no result yet");
 	const otherProject = await call("get_draft_result", { projectId: "other", rev: sent.structuredContent.rev });
 	expect(otherProject).toMatchObject({ isError: true, content: [{ text: `Draft ${sent.structuredContent.rev} belongs to project demo.` }] });
+});
+
+test("two agents' drafts wait side by side, and neither touches a script's draft.json", async () => {
+	const other = path.join(workspace, "projects", "other");
+	await fs.cp(path.join(workspace, "projects", "demo"), other, { recursive: true });
+	try {
+		const started = async () => (await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} })).headers.get("mcp-session-id") ?? "";
+		const [one, two] = [await started(), await started()];
+		expect(one).toMatch(/^[\w-]{36}$/);
+		expect(two).not.toBe(one);
+		const send = async (session: string, projectId: string) => {
+			const answer = await (await post({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "submit_draft", arguments: { projectId, ops: [{ op: "cut", start: 0, end: 0.9 }] } } }, { "Mcp-Session-Id": session })).json();
+			return answer.result.structuredContent as { rev: string; replacedDraft?: { rev: string } };
+		};
+		await fs.writeFile(path.join(workspace, "draft.json"), JSON.stringify({ schema: "opencut-agent-draft-1", rev: "script", projectId: "demo", ops: [] }));
+		const [a, b] = await Promise.all([send(one, "demo"), send(two, "other")]);
+		const c = await send(two, "demo");
+		expect([a.replacedDraft, b.replacedDraft, c.replacedDraft]).toEqual([undefined, undefined, undefined]);
+		expect(await waiting()).toEqual([`demo.${a.rev}.json`, `demo.${c.rev}.json`, `other.${b.rev}.json`].sort());
+		// Only its own waiting draft of that project gives way.
+		const d = await send(two, "demo");
+		expect(d.replacedDraft?.rev).toBe(c.rev);
+		expect(await waiting()).toEqual([`demo.${a.rev}.json`, `demo.${d.rev}.json`, `other.${b.rev}.json`].sort());
+		expect((await readWorkspace("draft.json")).rev).toBe("script");
+	} finally {
+		await fs.rm(other, { recursive: true, force: true });
+	}
 });
 
 test("invalid drafts are refused before anything is written", async () => {

@@ -47,7 +47,7 @@ const globals = {
 const originals = Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
 const originalFetch = globalThis.fetch;
 let root: Root | null = null;
-let inbox: Inbox = { bundle: null, draft: null };
+let inbox: Inbox = { bundle: null, drafts: [] };
 const noSpeech: AccountsStatus["speech"] = { key: "none", service: null, hint: null, language: null, languageSource: "none" };
 let accounts: AccountsStatus = { cookies: { browser: null, source: "none" }, speech: noSpeech };
 let check: CookieCheck = { ok: false, error: "not set" };
@@ -159,7 +159,7 @@ const button = (label: string) => [...dom.document.querySelectorAll("button")].f
 const link = (label: string) => [...dom.document.querySelectorAll("a")].find((node) => node.textContent === label) ?? null;
 
 test("a link to the agent's tab shows the bundle to import and the draft, with a link to its project", async () => {
-	inbox = { bundle, draft };
+	inbox = { bundle, drafts: [draft] };
 	await show("http://127.0.0.1:3000/?tab=agent");
 	const agent = tab(/From the agent/);
 	expect(agent.getAttribute("aria-selected")).toBe("true");
@@ -176,7 +176,7 @@ test("a link to the agent's tab shows the bundle to import and the draft, with a
 });
 
 test("on a narrow phone the header buttons wrap below the tabs instead of cutting off Setup", async () => {
-	inbox = { bundle: null, draft: null };
+	inbox = { bundle: null, drafts: [] };
 	await show("http://127.0.0.1:3000/");
 	// Layout is not measured here (happy-dom); in Chromium at 412 px all three tabs fit beside the
 	// buttons, and at 360 px the buttons go to a row below with every tab whole.
@@ -191,7 +191,7 @@ test("on a narrow phone the header buttons wrap below the tabs instead of cuttin
 });
 
 test("the arrow keys switch tabs without losing focus, and the address follows", async () => {
-	inbox = { bundle: null, draft: null };
+	inbox = { bundle: null, drafts: [] };
 	await show("http://127.0.0.1:3000/?tab=agent");
 	const agent = tab(/From the agent/);
 	await act(async () => { agent.focus(); });
@@ -213,7 +213,7 @@ test("the arrow keys switch tabs without losing focus, and the address follows",
 });
 
 test("a draft for a missing project or for no project has no link, and an empty inbox says so", async () => {
-	inbox = { bundle: null, draft: { ...draft, projectId: "gone" } };
+	inbox = { bundle: null, drafts: [{ ...draft, projectId: "gone" }] };
 	await show("http://127.0.0.1:3000/?tab=agent");
 	expect(text()).toContain("For a project that is not on this computer (gone).");
 	expect(link("Open project")).toBeNull();
@@ -225,11 +225,11 @@ test("a draft for a missing project or for no project has no link, and an empty 
 		await act(async () => { dom.document.dispatchEvent(new dom.Event("visibilitychange")); });
 		await act(async () => {});
 	};
-	await refresh({ bundle: null, draft: { ...draft, projectId: null } });
+	await refresh({ bundle: null, drafts: [{ ...draft, projectId: null }] });
 	expect(text()).toContain("Not tied to a project: it applies to the next project you open.");
 	expect(link("Open project")).toBeNull();
 
-	await refresh({ bundle: null, draft: null });
+	await refresh({ bundle: null, drafts: [] });
 	expect(text()).toContain("Nothing new from the agent");
 	expect(tab(/From the agent/).getAttribute("aria-label")).toBeNull();
 });
@@ -365,7 +365,7 @@ test("the Setup tab saves a speech-to-text key without showing it, tests it and 
 });
 
 test("archived projects have their own view, and a selection there restores them", async () => {
-	inbox = { bundle: null, draft: null };
+	inbox = { bundle: null, drafts: [] };
 	await show("http://127.0.0.1:3000/", { projects: [project, { ...project, id: "old", name: "Old cut" }], archived: ["old"] });
 	const archive = spy(projectListStorage, "setProjectsArchived", async () => []);
 	expect(text()).toContain("Podcast 12");
@@ -384,7 +384,7 @@ test("archived projects have their own view, and a selection there restores them
 });
 
 test("projects show their mode, and the list can show one mode", async () => {
-	inbox = { bundle: null, draft: null };
+	inbox = { bundle: null, drafts: [] };
 	const clip = { ...project, id: "clip", name: "Stream clip", duration: 0, mode: "editing" as const };
 	const story = { ...project, id: "story", name: "Explainer", duration: 0, mode: "creating" as const };
 	await show("http://127.0.0.1:3000/", { projects: [clip, story] });
@@ -408,7 +408,7 @@ describe("the projects list when nothing shows", () => {
 	});
 
 	test("with every project archived, it says so and opens the archive", async () => {
-		inbox = { bundle: null, draft: null };
+		inbox = { bundle: null, drafts: [] };
 		await show("http://127.0.0.1:3000/", { projects: [{ ...project, id: "old", name: "Old cut" }], archived: ["old"] });
 		expect(text()).toContain("All your projects are archived");
 		expect(text()).not.toContain("Clear search");
@@ -417,7 +417,7 @@ describe("the projects list when nothing shows", () => {
 	});
 
 	test("with a mode chosen that no shown project has, it offers every mode again", async () => {
-		inbox = { bundle: null, draft: null };
+		inbox = { bundle: null, drafts: [] };
 		const clip = { ...project, id: "clip", name: "Stream clip", duration: 0, mode: "editing" as const };
 		const story = { ...project, id: "story", name: "Explainer", duration: 0, mode: "creating" as const };
 		// The only project of that mode is archived.
@@ -430,7 +430,7 @@ describe("the projects list when nothing shows", () => {
 	});
 
 	test("while loading in list view, the placeholder is rows, not cards", async () => {
-		inbox = { bundle: null, draft: null };
+		inbox = { bundle: null, drafts: [] };
 		useProjectsStore.getState().setViewMode({ viewMode: "list" });
 		await show("http://127.0.0.1:3000/", { listing: new Promise<never>(() => {}) });
 		expect(dom.document.querySelector("[data-skeleton='list']")).not.toBeNull();
@@ -439,7 +439,7 @@ describe("the projects list when nothing shows", () => {
 });
 
 test("a project's date follows the sort: the last change, or the creation date when sorted by it", async () => {
-	inbox = { bundle: null, draft: null };
+	inbox = { bundle: null, drafts: [] };
 	const store = useProjectsStore.getState();
 	const { sortKey, viewMode } = store;
 	store.setSortKey({ sortKey: "updatedAt" });
@@ -463,7 +463,7 @@ test("a project's date follows the sort: the last change, or the creation date w
 });
 
 test("Enter on the sort direction button leaves it to the button's click, so it turns once", async () => {
-	inbox = { bundle: null, draft: null };
+	inbox = { bundle: null, drafts: [] };
 	await show("http://127.0.0.1:3000/");
 	const before = useProjectsStore.getState().sortOrder;
 	const sort = dom.document.querySelector("button[aria-label^='Sort ']") as unknown as HTMLElement;
@@ -477,7 +477,7 @@ test("Enter on the sort direction button leaves it to the button's click, so it 
 });
 
 test("Enter on a project's menu button opens its menu", async () => {
-	inbox = { bundle: null, draft: null };
+	inbox = { bundle: null, drafts: [] };
 	await show("http://127.0.0.1:3000/");
 	const menu = dom.document.querySelector("button[aria-label='Project menu']") as unknown as HTMLElement;
 	expect(menu.className).toContain("focus-visible:opacity-100");
@@ -488,7 +488,7 @@ test("Enter on a project's menu button opens its menu", async () => {
 });
 
 test("coming back to the page reads the project list again: a project another tab made shows (#1164)", async () => {
-	inbox = { bundle: null, draft: null };
+	inbox = { bundle: null, drafts: [] };
 	await show("http://127.0.0.1:3000/");
 	expect(text()).toContain("Podcast 12");
 	expect(text()).not.toContain("Made elsewhere");
@@ -518,7 +518,7 @@ test("coming back to the page reads the project list again: a project another ta
 });
 
 test("Open a project file sends the chosen file, then opens the editor on it; a refused one says why (#1990)", async () => {
-	inbox = { bundle: null, draft: null };
+	inbox = { bundle: null, drafts: [] };
 	await show("http://127.0.0.1:3000/");
 	const opener = dom.document.querySelector("[data-open-project-file]")!;
 	expect(opener.getAttribute("aria-label")).toBe("Open a project file");
@@ -574,7 +574,7 @@ test("Storage on Setup is measured when asked: projects biggest first, and Clear
 });
 
 test("a page opened in a window without focus reads the list again when the window is focused (#1164)", async () => {
-	inbox = { bundle: null, draft: null };
+	inbox = { bundle: null, drafts: [] };
 	spy(dom.document, "hasFocus", () => false);
 	await show("http://127.0.0.1:3000/");
 	const reads = spy(projectListStorage, "loadProjectSummaries", async () => [{ ...project, id: "p2", name: "Made elsewhere" }, project]);
@@ -586,7 +586,7 @@ test("a page opened in a window without focus reads the list again when the wind
 });
 
 test("a selected project archived in another tab leaves the selection when the list is read again (#1164)", async () => {
-	inbox = { bundle: null, draft: null };
+	inbox = { bundle: null, drafts: [] };
 	await show("http://127.0.0.1:3000/", { projects: [project, { ...project, id: "p2", name: "Second" }] });
 	await act(async () => { useProjectsStore.setState({ selectedProjectIds: ["p1", "p2"], lastSelectedProjectId: "p2" }); });
 	spy(projectListStorage, "loadArchivedProjectIds", async () => ["p2"]);
@@ -600,7 +600,7 @@ test("a selected project archived in another tab leaves the selection when the l
 });
 
 test("the projects and their lengths show without making an editor", async () => {
-	inbox = { bundle: null, draft: null };
+	inbox = { bundle: null, drafts: [] };
 	const made = spy(EditorCore, "getInstance", () => { throw new Error("The list made an editor"); });
 	await show("http://127.0.0.1:3000/", { projects: [{ ...project, duration: 65 * 120_000 }, { ...project, id: "long", name: "Stream", duration: 3_725 * 120_000 }] });
 	expect(text()).toContain("Podcast 12");

@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { putAwayDraft, queueDraft } from "./draft-queue";
 import { recordDraftResult } from "./draft-store";
 import { bundleResponse, markBundleImported, readInbox } from "./inbox";
 import { BUNDLE_REV_HEADER } from "./inbox-types";
@@ -32,7 +33,7 @@ const mark = (body: unknown) => markBundleImported(new Request("http://127.0.0.1
 }), dir);
 
 test("an empty workspace has nothing from the agent", async () => {
-	expect(await readInbox(dir)).toEqual({ bundle: null, draft: null });
+	expect(await readInbox(dir)).toEqual({ bundle: null, drafts: [] });
 	const missing = await bundleResponse(dir);
 	expect(missing.status).toBe(404);
 	expect((await missing.json()).error).toContain("bundle/bundle.json");
@@ -78,23 +79,35 @@ test("an import is recorded only for a bundle rev and a project id", async () =>
 test("a draft is listed until an editor answers it", async () => {
 	const draft = { rev: "r1", projectId: "project-1", label: "Tighten the intro", ops: [{}, {}, {}] };
 	await fs.writeFile(path.join(dir, "draft.json"), JSON.stringify(draft));
-	expect((await readInbox(dir)).draft).toEqual({ rev: "r1", projectId: "project-1", label: "Tighten the intro", ops: 3, modifiedAt: expect.any(String) });
+	expect((await readInbox(dir)).drafts).toEqual([{ rev: "r1", projectId: "project-1", label: "Tighten the intro", ops: 3, modifiedAt: expect.any(String) }]);
 	// Without a project or label: it applies to whichever project opens next.
 	await fs.writeFile(path.join(dir, "draft.json"), JSON.stringify({ rev: "r2", ops: [] }));
-	expect((await readInbox(dir)).draft).toMatchObject({ rev: "r2", projectId: null, label: null, ops: 0 });
+	expect((await readInbox(dir)).drafts).toMatchObject([{ rev: "r2", projectId: null, label: null, ops: 0 }]);
 	// An editor answered it, but the file was not moved aside.
 	await fs.writeFile(path.join(dir, "draft-result.json"), JSON.stringify({ rev: "r2", applied: false }));
-	expect((await readInbox(dir)).draft).toBeNull();
+	expect((await readInbox(dir)).drafts).toEqual([]);
 	// Answered, and a later draft's result is the latest one now: its own result is kept under its rev.
 	await fs.writeFile(path.join(dir, "draft.json"), JSON.stringify({ rev: "r3", ops: [] }));
 	await recordDraftResult(dir, { rev: "r3", startedAt: "2026-01-01T00:00:01.000Z", applied: false });
 	await recordDraftResult(dir, { rev: "r4", startedAt: "2026-01-01T00:00:02.000Z", applied: true });
-	expect((await readInbox(dir)).draft).toBeNull();
+	expect((await readInbox(dir)).drafts).toEqual([]);
+});
+
+test("the drafts of every project are listed, the oldest first", async () => {
+	const listed = async () => (await readInbox(dir)).drafts.map((draft) => "rev" in draft ? `${draft.projectId} ${draft.rev}` : draft.error);
+	const cameAt = (name: string, second: number) => fs.utimes(path.join(dir, name), 1_800_000_000 + second, 1_800_000_000 + second);
+	await queueDraft(dir, { projectId: "p2", rev: "late", ops: [{}] });
+	await queueDraft(dir, { projectId: "p1", rev: "early", ops: [{}] });
+	await fs.writeFile(path.join(dir, "draft.json"), JSON.stringify({ rev: "script", projectId: "p1", ops: [] }));
+	await Promise.all([cameAt("drafts/p2.late.json", 3), cameAt("drafts/p1.early.json", 1), cameAt("draft.json", 2)]);
+	expect(await listed()).toEqual(["p1 early", "p1 script", "p2 late"]);
+	await putAwayDraft(dir, "early");
+	expect(await listed()).toEqual(["p1 script", "p2 late"]);
 });
 
 test("a draft no editor would apply says why", async () => {
 	await fs.writeFile(path.join(dir, "draft.json"), JSON.stringify({ ops: [] }));
-	expect((await readInbox(dir)).draft).toMatchObject({ error: expect.stringContaining("no rev") });
+	expect((await readInbox(dir)).drafts).toMatchObject([{ error: expect.stringContaining("no rev") }]);
 	await fs.writeFile(path.join(dir, "draft.json"), "{");
-	expect((await readInbox(dir)).draft).toMatchObject({ error: expect.stringContaining("draft.json cannot be read") });
+	expect((await readInbox(dir)).drafts).toMatchObject([{ error: expect.stringContaining("draft.json cannot be read") }]);
 });

@@ -1036,7 +1036,7 @@ describe("drafts belong to the project session they were queued in", () => {
 			p: draft([{ op: "add", track: { name: "Logos" }, element: image("slow.png", "first") }], { rev: "for-p", projectId: "p" }),
 			q: textDraft("second", { rev: "for-q", projectId: "q" }),
 		};
-		globalThis.fetch = (async (url: string, init?: unknown) => String(url) === "/api/agent/draft"
+		globalThis.fetch = (async (url: string, init?: unknown) => String(url).startsWith("/api/agent/draft?")
 			? new Response(JSON.stringify(drafts[editor.project.getActive().metadata.id]))
 			: realFetch(url as never, init as never)) as typeof fetch;
 		const ready = () => {
@@ -1093,7 +1093,7 @@ describe("drafts belong to the project session they were queued in", () => {
 		const realFetch = globalThis.fetch;
 		// Like the server: draft.json keeps the draft until a result for its rev is posted.
 		const unscoped = draft([{ op: "add", track: { name: "Logos" }, element: image("slow.png", "first") }], { rev: "unscoped" });
-		globalThis.fetch = (async (url: string, init?: unknown) => String(url) === "/api/agent/draft"
+		globalThis.fetch = (async (url: string, init?: unknown) => String(url).startsWith("/api/agent/draft?")
 			? new Response(JSON.stringify(backend.state.results.length ? null : unscoped))
 			: realFetch(url as never, init as never)) as typeof fetch;
 		const ready = () => {
@@ -1212,7 +1212,7 @@ describe("drafts belong to the project session they were queued in", () => {
 		const qRead = gate();
 		const qReading = gate();
 		globalThis.fetch = (async (url: string, init?: unknown) => {
-			if (String(url) !== "/api/agent/draft") return realFetch(url as never, init as never);
+			if (!String(url).startsWith("/api/agent/draft?")) return realFetch(url as never, init as never);
 			if (editor.project.getActive().metadata.id === "q") {
 				// Read while p still applied it (draft.json still had it); the answer arrives after p finished.
 				qReading.open();
@@ -1261,7 +1261,7 @@ describe("drafts belong to the project session they were queued in", () => {
 		let refused = 0;
 		let refusing = true;
 		globalThis.fetch = (async (url: string, init?: { body?: string }) => {
-			if (String(url) === "/api/agent/draft") return new Response(JSON.stringify(queue[0] ?? null));
+			if (String(url).startsWith("/api/agent/draft?")) return new Response(JSON.stringify(queue[0] ?? null));
 			if (String(url) === "/api/agent/applied") {
 				const { rev } = JSON.parse(init?.body ?? "{}");
 				if (rev === "one" && refusing) { refused++; return new Response("{}", { status: 500 }); }
@@ -1299,6 +1299,44 @@ describe("drafts belong to the project session they were queued in", () => {
 		}
 	});
 
+	test("a draft that waits behind another applies right after it, without a new wake-up", async () => {
+		const editor = setup();
+		const store = new Map<string, string>();
+		const previousStorage = (globalThis as any).localStorage;
+		(globalThis as any).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) };
+		const backend = fakeBackend(), disk = projectWrites();
+		const realFetch = globalThis.fetch;
+		const queue = ["first", "second"].map((name, start) => draft([{ op: "add", track: { name: "Titles", type: "text" }, element: { agent_id: name, name, text: name, start, duration: 1 } }], { rev: name }));
+		const asked: URLSearchParams[] = [];
+		globalThis.fetch = (async (url: string, init?: { body?: string }) => {
+			if (String(url).startsWith("/api/agent/draft?")) {
+				asked.push(new URL(String(url), "http://localhost").searchParams);
+				return new Response(JSON.stringify(queue[0] ?? null), { headers: queue.length > 1 ? { "x-bopcut-more-drafts": "1" } : {} });
+			}
+			if (String(url) === "/api/agent/applied") queue.shift();
+			return realFetch(url as never, init as never);
+		}) as typeof fetch;
+		try {
+			(editor.project as any).isLoading = false;
+			(editor.media as any).loadedProjectId = editor.project.getActive().metadata.id;
+			(editor.media as any).isLoading = false;
+			editor.save.start();
+			await pollDraft();
+			for (let i = 0; i < 50 && backend.state.results.length < 2; i++) await new Promise((resolve) => setTimeout(resolve, 20));
+			expect(backend.state.results.map((r) => [r.rev, r.applied, r.error])).toEqual([["first", true, undefined], ["second", true, undefined]]);
+			expect(elements(editor).map((e) => e.agentId).filter((id) => id === "first" || id === "second").sort()).toEqual(["first", "second"]);
+			// It names its project, and the drafts it answered already; nothing more was asked once none waited.
+			expect(asked.map((query) => [query.get("projectId"), query.getAll("skip").includes("first")])).toEqual([
+				[editor.project.getActive().metadata.id, false], [editor.project.getActive().metadata.id, true],
+			]);
+		} finally {
+			globalThis.fetch = realFetch;
+			backend.restore();
+			disk.restore();
+			(globalThis as any).localStorage = previousStorage;
+		}
+	});
+
 	test("a result too large to store is posted again without the op results, not dropped", async () => {
 		const editor = setup();
 		const store = new Map<string, string>();
@@ -1309,7 +1347,7 @@ describe("drafts belong to the project session they were queued in", () => {
 		const queue = [textDraft("big", { rev: "big" })];
 		const posted: any[] = [];
 		globalThis.fetch = (async (url: string, init?: { body?: string }) => {
-			if (String(url) === "/api/agent/draft") return new Response(JSON.stringify(queue[0] ?? null));
+			if (String(url).startsWith("/api/agent/draft?")) return new Response(JSON.stringify(queue[0] ?? null));
 			if (String(url) === "/api/agent/applied") {
 				const body = JSON.parse(init?.body ?? "{}");
 				posted.push(body);
@@ -1346,7 +1384,7 @@ describe("drafts belong to the project session they were queued in", () => {
 		const claims: { rev: string; tab: string }[] = [];
 		let takenElsewhere = true;
 		globalThis.fetch = (async (url: string, init?: { body?: string }) => {
-			if (String(url) === "/api/agent/draft") return new Response(JSON.stringify(textDraft("one", { rev: "one" })));
+			if (String(url).startsWith("/api/agent/draft?")) return new Response(JSON.stringify(textDraft("one", { rev: "one" })));
 			if (String(url) === "/api/agent/draft-claim") {
 				claims.push(JSON.parse(init?.body ?? "{}"));
 				return Response.json({ claimed: !takenElsewhere });
@@ -1390,7 +1428,7 @@ describe("drafts belong to the project session they were queued in", () => {
 		let qReads = 0;
 		globalThis.fetch = (async (url: string, init?: unknown) => {
 			if (String(url) === "/api/agent/applied" && down) return new Response("{}", { status: 503 });
-			if (String(url) !== "/api/agent/draft") return realFetch(url as never, init as never);
+			if (!String(url).startsWith("/api/agent/draft?")) return realFetch(url as never, init as never);
 			if (editor.project.getActive().metadata.id === "q" && ++qReads === 1) {
 				// Read while the result was not posted yet (draft.json still had it); answered after it was.
 				holding.open();
@@ -1437,7 +1475,7 @@ describe("drafts belong to the project session they were queued in", () => {
 		let refusingA = true;
 		let bTries = 0;
 		globalThis.fetch = (async (url: string, init?: { body?: string }) => {
-			if (String(url) === "/api/agent/draft") return new Response(JSON.stringify(drafts[editor.project.getActive().metadata.id]));
+			if (String(url).startsWith("/api/agent/draft?")) return new Response(JSON.stringify(drafts[editor.project.getActive().metadata.id]));
 			if (String(url) === "/api/agent/applied") {
 				const { rev } = JSON.parse(init?.body ?? "{}");
 				if ((rev === "a" && refusingA) || (rev === "b" && ++bTries === 1)) return new Response("{}", { status: 503 });
@@ -1508,7 +1546,7 @@ describe("drafts belong to the project session they were queued in", () => {
 		const realFetch = globalThis.fetch;
 		let posts = 0;
 		globalThis.fetch = (async (url: string, init?: unknown) => {
-			if (String(url) === "/api/agent/draft") return new Response(JSON.stringify(backend.state.results.length ? null : textDraft("once", { rev: "once" })));
+			if (String(url).startsWith("/api/agent/draft?")) return new Response(JSON.stringify(backend.state.results.length ? null : textDraft("once", { rev: "once" })));
 			if (String(url) === "/api/agent/applied" && ++posts === 1) return new Response("{}", { status: 503 });
 			return realFetch(url as never, init as never);
 		}) as typeof fetch;
@@ -1555,7 +1593,7 @@ describe("the draft poller", () => {
 		const backend = fakeBackend();
 		const realFetch = globalThis.fetch;
 		globalThis.fetch = (async (url: string, init?: unknown) => {
-			if (String(url) === "/api/agent/draft") {
+			if (String(url).startsWith("/api/agent/draft?")) {
 				// The human opens another project while the poll waits for the file.
 				const scenes = [scene("main-q", { overlay: [], main: { id: "t-q", name: "Main", type: "video", muted: false, hidden: false, elements: [] }, audio: [] })];
 				editor.project.setActiveProject({ project: { metadata: { id: "q", name: "q", createdAt: new Date(0), updatedAt: new Date(0) }, scenes, currentSceneId: "main-q", settings: { fps: { numerator: 30, denominator: 1 }, canvasSize: { width: 1920, height: 1080 } } } as unknown as TProject });
@@ -1591,7 +1629,7 @@ describe("the draft poller", () => {
 		const realFetch = globalThis.fetch;
 		const drafts = ["r1", "r2", "r1"].map((rev) => draft([{ op: "words", mediaId: "nope", words: [] }], { rev }));
 		globalThis.fetch = (async (url: string, init?: unknown) =>
-			String(url) === "/api/agent/draft" ? new Response(JSON.stringify(drafts.shift())) : realFetch(url as never, init as never)) as typeof fetch;
+			String(url).startsWith("/api/agent/draft?") ? new Response(JSON.stringify(drafts.shift())) : realFetch(url as never, init as never)) as typeof fetch;
 		(editor.project as any).isLoading = false;
 		(editor.media as any).loadedProjectId = "p";
 		(editor.media as any).isLoading = false;
@@ -1617,7 +1655,7 @@ describe("the draft poller", () => {
 		let down = true;
 		const reads: string[] = [];
 		globalThis.fetch = (async (url: string, init?: unknown) => {
-			if (String(url) === "/api/agent/draft") {
+			if (String(url).startsWith("/api/agent/draft?")) {
 				reads.push(down ? "down" : "up");
 				// The server moves a draft aside once its result is posted.
 				return new Response(JSON.stringify(backend.state.results.length ? null : sent));
@@ -1719,7 +1757,7 @@ describe("basedOn is checked before anything is imported", () => {
 		};
 		const read = globalThis.fetch;
 		globalThis.fetch = (async (url, init) => {
-			if (url !== "/api/agent/draft") return read(url, init);
+			if (!String(url).startsWith("/api/agent/draft?")) return read(url, init);
 			await pending.promise;
 			return Response.json(draft([{ op: "cut", start: 0.5, end: 1 }]));
 		}) as typeof fetch;

@@ -41,7 +41,9 @@ import { cutsIn } from "./draft-cuts";
 import { checksOrNone } from "./after-draft-checks";
 import type { ReviewMedia } from "./review-checks";
 import { frameRateToFloat } from "@/fps/utils";
-import { consumeAppliedDraft, recordDraftResult } from "./draft-store";
+import { draftResultFile, recordDraftResult } from "./draft-store";
+import { claimDraftRev, releaseDraftClaim } from "./draft-claims";
+import { putAwayDraft, readWorkspaceJson, waitingDraft } from "./draft-queue";
 import type { AgentElement, LoadedMedia } from "./elements";
 import { nextSnapshotTime } from "./history";
 import { fileInside } from "./inside";
@@ -123,16 +125,41 @@ export async function writeServerSnapshot(workspace: string, projectId: string, 
 	return snapshot;
 }
 
-/** The draft waiting in `draft.json` under `rev`, applied on the server when it can (else null). */
-export async function applyPendingDraftOnServer(workspace: string, projectId: string, rev: string, signal: AbortSignal) {
-	const pending = await fs.readFile(path.join(workspace, "draft.json"), "utf8").then((text) => JSON.parse(text) as Draft, () => null);
-	if (pending?.rev !== rev || pending.projectId !== projectId) return null;
-	return applyDraftOnServer({ workspace, draft: pending, signal });
+const turnStore = globalThis as typeof globalThis & { __bopcutServerDrafts?: Map<string, Promise<void>> };
+/** The server among the editors that take drafts (see draft-claims.ts). */
+const SERVER = "server";
+
+/**
+ * The draft waiting under `rev`, applied on the server when it can (else null). One at a time per project, so each
+ * starts from the timeline the one before it left, and taken as an editor takes one: a tab that opens now leaves it.
+ */
+export function applyPendingDraftOnServer(workspace: string, projectId: string, rev: string, signal: AbortSignal): Promise<Record<string, unknown> | null> {
+	const turns = (turnStore.__bopcutServerDrafts ??= new Map());
+	const run = (turns.get(projectId) ?? Promise.resolve()).then(async () => {
+		signal.throwIfAborted();
+		const draft = await waitingDraft(workspace, projectId, rev) as Draft | null;
+		// Applied in the turn before this one (the agent asked for its result meanwhile).
+		if (!draft) return readWorkspaceJson(workspace, draftResultFile(rev));
+		if (!claimDraftRev({ rev, tab: SERVER })) return null;
+		let result: Record<string, unknown> | null = null;
+		try {
+			result = await applyDraftOnServer({ workspace, draft, signal });
+			return result;
+		} finally {
+			if (!result) releaseDraftClaim({ rev, tab: SERVER });
+		}
+	});
+	const settled = run.then(() => {}, () => {});
+	turns.set(projectId, settled);
+	void settled.then(() => {
+		if (turns.get(projectId) === settled) turns.delete(projectId);
+	});
+	return run;
 }
 
 /**
  * Applies a draft for a project no tab has open, when the server can (live sync on, ops it takes by
- * itself): writes `draft-result.json` and a new snapshot, moves the draft out of `draft.json`, and
+ * itself): writes `draft-result.json` and a new snapshot, puts the draft away, and
  * answers the result. Answers null when the draft is for the hidden editor.
  */
 export async function applyDraftOnServer({ workspace, draft, signal }: { workspace: string; draft: Draft; signal: AbortSignal }): Promise<Record<string, unknown> | null> {
@@ -149,7 +176,7 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 		const answer = { rev, label: draft.label, appliedAt: new Date().toISOString(), projectId, appliedOn: "server", ok: false, applied: false, error,
 			results: ops.map((op) => ({ op: op.op, ok: false, skipped: true })) };
 		await recordDraftResult(workspace, answer);
-		await consumeAppliedDraft(workspace, rev);
+		await putAwayDraft(workspace, rev);
 		return answer;
 	}
 	if (!scene) return null;
@@ -166,7 +193,7 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 		const answer = { rev, label: draft.label, appliedAt, projectId, sceneId: scene.id, appliedOn: "server", ...result };
 		// Stored before the draft is moved aside, so a reader never sees the draft gone without its result.
 		await recordDraftResult(workspace, answer);
-		await consumeAppliedDraft(workspace, rev);
+		await putAwayDraft(workspace, rev);
 		return answer;
 	};
 	const notApplied = (error: string, extra: Record<string, unknown> = {}) => finish({

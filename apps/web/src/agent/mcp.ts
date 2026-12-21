@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { EXPORT_BITRATE_MAX, EXPORT_BITRATE_MIN, EXPORT_FORMAT_VALUES, EXPORT_QUALITY_VALUES, EXPORT_SIZE_MAX, EXPORT_SIZE_MIN } from "@/export";
@@ -1209,7 +1210,14 @@ async function answer(message: JsonRpcMessage, context: ToolContext) {
 	}
 }
 
-const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
+const json = (value: unknown, status = 200, headers: Record<string, string> = {}) => Response.json(value, { status, headers: { "Cache-Control": "no-store", ...headers } });
+
+/**
+ * Tells agents apart: the first answer gives each its own id, which it sends with every later request. Nothing is kept
+ * of it here, so a client that sends none (or one from before a restart) works the same.
+ */
+const SESSION_HEADER = "Mcp-Session-Id";
+const SESSION = /^[\w-]{1,64}$/;
 
 export async function handleMcp(req: Request, workspace: string, options: McpOptions = {}): Promise<Response> {
 	const url = new URL(req.url);
@@ -1229,8 +1237,10 @@ export async function handleMcp(req: Request, workspace: string, options: McpOpt
 	// Notifications and responses from the client need no answer.
 	const requests = messages.filter((message) => message.id !== undefined && message.method !== undefined);
 	if (!requests.length) return new Response(null, { status: 202 });
+	const session = req.headers.get(SESSION_HEADER) ?? "";
 	const drafts = (signal: AbortSignal, waitMs: number): DraftContext => ({
 		workspace, signal, waitMs,
+		...(SESSION.test(session) && { client: session }),
 		editorOpen: options.editorOpen ?? ((projectId) => askEditorOpen(url.origin, projectId, signal)),
 		openHidden: "openHidden" in options ? options.openHidden : hiddenEditorEnabled()
 			? (projectId) => openHiddenEditor({ projectId, origin: url.origin, workspace })
@@ -1253,5 +1263,6 @@ export async function handleMcp(req: Request, workspace: string, options: McpOpt
 	};
 	const answers = [];
 	for (const message of requests) answers.push(await answer(message, context));
-	return json(Array.isArray(body) ? answers : answers[0]);
+	const starts = requests.some(({ method }) => method === "initialize");
+	return json(Array.isArray(body) ? answers : answers[0], 200, starts ? { [SESSION_HEADER]: randomUUID() } : {});
 }

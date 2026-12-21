@@ -4,6 +4,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { dataRoot, readJson } from "@/services/storage/server/files";
 import { PROJECT_SAVE_CONFLICT } from "@/services/storage/save-conflict";
 import { hiddenDraftDone, hiddenDraftsOf } from "./draft-claims";
+import { hasDraftForEditor } from "./draft-queue";
 import { draftResultFile, projectResultFile } from "./draft-store";
 import { launchBrowser, type RunningBrowser } from "./hidden-browser";
 
@@ -33,11 +34,10 @@ type Session = { projectId: string; browser: RunningBrowser; idle?: ReturnType<t
 const store = globalThis as typeof globalThis & { __bopcutHiddenEditor?: { session?: Session } };
 const state = (store.__bopcutHiddenEditor ??= {});
 
-/** Whether a draft of the project still waits in draft.json, or its result is not saved yet. */
+/** Whether a draft of the project still waits, or its result is not saved yet. */
 async function stillNeeded(workspace: string, projectId: string) {
 	const read = (name: string) => readJson(path.join(workspace, name)).catch(() => null) as Promise<Record<string, unknown> | null>;
-	const pending = await read("draft.json");
-	if (pending?.projectId === projectId) return true;
+	if (await hasDraftForEditor(workspace, projectId)) return true;
 	// The project's own latest result: a later draft of another project may be the latest one overall.
 	const result = (await read(projectResultFile(projectId))) ?? (await read("draft-result.json"));
 	return result?.projectId === projectId && result.applied === true && result.saved !== true;

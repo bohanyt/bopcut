@@ -18,7 +18,8 @@ import { handleImages } from "@/retrieval/commons";
 import { MUSIC_LIBRARY, handleMusic } from "@/sounds/music-server";
 import { handleDuck } from "@/sounds/duck-server";
 import { MAX_SELECTION_BYTES, parseSelectionPayload } from "@/agent/selection-payload";
-import { consumeAppliedDraft, noteAppliedDraft, recordDraftResult } from "@/agent/draft-store";
+import { noteAppliedDraft, recordDraftResult } from "@/agent/draft-store";
+import { nextDraftResponse, putAwayDraft } from "@/agent/draft-queue";
 import { type HandOver, handleEditing, handlePreviewUse, handleWake, isPersonsTabOpen } from "@/agent/wake-server";
 import { HAND_OVER_WAIT_MS, handOverToTab } from "@/agent/hidden-editor";
 import { isForeignOrigin, refusedResponse } from "@/agent/origin";
@@ -170,9 +171,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
 			renderPresence(req);
 			try { return json(await fs.readFile(path.join(WORKSPACE, "changes-request.json"))); } catch { return Response.json(null); }
 		}
-		if (slug[0] === "draft") {
-			try { return json(await fs.readFile(path.join(WORKSPACE, "draft.json"))); } catch { return Response.json(null); }
-		}
+		// The next draft for the project's tab (`?projectId=`), or draft.json as it is.
+		if (slug[0] === "draft") return await nextDraftResponse(WORKSPACE, new URL(req.url).searchParams);
 	} catch (error) {
 		return Response.json({ error: String(error) }, { status: 404 });
 	}
@@ -288,7 +288,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 		await recordDraftResult(WORKSPACE, result);
 		// A draft is applied once: move it aside so a project opened later does not apply it again. Only once
 		// its result is stored, so a reader never sees the draft gone without its result.
-		await consumeAppliedDraft(WORKSPACE, result.rev);
+		await putAwayDraft(WORKSPACE, result.rev);
 		return Response.json({ ok: true });
 	}
 	if (slug[0] === "music") {

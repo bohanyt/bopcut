@@ -4,7 +4,7 @@ import { getBrowserTranslator } from "@/i18n/browser";
 import { appliedSummary, changedOutOfView, unchangedSummary } from "./applied-summary";
 import { showAppliedDraft } from "./applied-draft";
 import { draftHistory, snapshotHistory } from "./history";
-import { markAnswered, wasAnswered } from "./answered";
+import { answeredRevs, markAnswered, wasAnswered } from "./answered";
 import { evidenceImage } from "./evidence";
 import { replacementOf } from "./replace-media-op";
 import type { BannedMedia } from "./asset-facts-server";
@@ -72,7 +72,8 @@ import { waitAtMost, waitWithAbort } from "@/utils/abort";
 import { resolveCaptionPreset } from "./captions";
 import { mixCanvas, sceneCanvas } from "@/timeline/mixes";
 import { getUserScenes } from "@/timeline/compound";
-import { REQUEST_WAIT_MS, agentReadiness, agentRootScene, errorText, mediaNames, mediaWords, stateMeta, timelineBusy, whenPreviewEnds, withoutEditLog } from "./bridge-core";
+import { MORE_DRAFTS_HEADER } from "./inbox-types";
+import { REQUEST_WAIT_MS, agentReadiness, agentRootScene, errorText, mediaNames, mediaWords, stateMeta, timelineBusy, whenAgentReady, whenPreviewEnds, withoutEditLog } from "./bridge-core";
 
 // An agent draft is a list of per-item operations, protecting human edits (see AGENT.md and draft.ts).
 // Times are in seconds; inside a compound clip they are relative to its content. The whole draft is one Undo step.
@@ -131,7 +132,7 @@ async function reportResult(body: Record<string, unknown>): Promise<void> {
 	if (!(await postDraftResult(body)) && applyingIn.size) unpostedDrafts.push(body);
 }
 
-/** Picks up draft.json for the open project (every 2 s; exported for tests). */
+/** Picks up the next waiting draft of the open project (when woken, and every 2 s while busy; exported for tests). */
 export async function pollDraft() {
 	const editor = EditorCore.getInstance();
 	if (applyingIn.has(editor.project.getSession()) || flushing) return;
@@ -159,7 +160,7 @@ export async function pollDraft() {
 	if (timelineBusy()) return; // a human is dragging: wait until release
 	if (!agentReadiness().ready) return; // media still loading or a save pending: the draft waits
 	reads++;
-	let claim: { draft: Draft; session: DraftSession; rootSceneId: string | null } | null;
+	let claim: Awaited<ReturnType<typeof claimDraft>>;
 	try {
 		claim = await claimDraft(project.metadata.id);
 	} finally {
@@ -167,13 +168,15 @@ export async function pollDraft() {
 		releaseFinished();
 	}
 	if (!claim) return;
-	const { draft, session, rootSceneId } = claim;
+	const { draft, session, rootSceneId, more } = claim;
 	try {
 		await applyDraft(draft, { session, rootSceneId });
 	} finally {
 		applyingIn.delete(session.session);
 		finished.add(draft.rev);
 		releaseFinished();
+		// Another agent's draft waits behind it: no wake-up comes for that one any more. Read once this one is saved.
+		if (more) void whenAgentReady().then(pollDraft);
 	}
 }
 
@@ -198,15 +201,22 @@ function draftRoot(draft: Draft | null | undefined) {
 	return getUserScenes({ scenes: EditorCore.getInstance().scenes.getScenes() }).find(({ id }) => id === draft.sceneId) ?? null;
 }
 
-/** Reads draft.json and claims its draft for the open session, or null when there is none to apply there. */
-async function claimDraft(projectId: string): Promise<{ draft: Draft; session: DraftSession; rootSceneId: string | null } | null> {
-	// The session is taken before the fetch: a project opened while draft.json is read is not the
+/** Reads the project's next draft and claims it for the open session, or null when there is none to apply there. `more`: others wait behind it. */
+async function claimDraft(projectId: string): Promise<{ draft: Draft; session: DraftSession; rootSceneId: string | null; more: boolean } | null> {
+	// The session is taken before the fetch: a project opened while the draft is read is not the
 	// one this poll was for, and the draft is left for the next poll (not marked seen, not refused).
 	const session = currentSession();
 	const openRoot = agentRootScene()?.id ?? null;
+	const key = `agent-draft-${projectId}`;
+	const query = new URLSearchParams({ projectId, tab: claimTab });
+	// Those this tab answered already may still wait there: they do not hold up the ones behind them.
+	for (const rev of new Set([...claimed, ...unpostedDrafts.map((body) => String(body.rev)), ...answeredRevs(key)])) query.append("skip", rev);
 	let draft: Draft | null = null;
+	let more = false;
 	try {
-		draft = await (await fetch("/api/agent/draft", { cache: "no-store", signal: AbortSignal.timeout(REQUEST_WAIT_MS) })).json();
+		const response = await fetch(`/api/agent/draft?${query}`, { cache: "no-store", signal: AbortSignal.timeout(REQUEST_WAIT_MS) });
+		more = response.headers.has(MORE_DRAFTS_HEADER);
+		draft = await response.json();
 	} catch {
 		return null;
 	}
@@ -217,13 +227,12 @@ async function claimDraft(projectId: string): Promise<{ draft: Draft; session: D
 	const rootSceneId = typeof draft.sceneId === "string" ? draft.sceneId : openRoot;
 	// The person's tab and a hidden editor are separate browsers: the server hands the draft to one of them.
 	if (!(await claimOnServer(draft.rev, projectId))) return null;
-	const key = `agent-draft-${projectId}`;
 	// Another poll that ran meanwhile applied a draft, or this tab applied this one (in any project): this one was read before that.
 	if (applyingIn.has(session.session) || flushing || isClaimed(draft.rev) || wasAnswered(key, draft.rev)) return null;
 	markAnswered(key, draft.rev);
 	applyingIn.add(session.session);
 	claimed.add(draft.rev);
-	return { draft, session, rootSceneId };
+	return { draft, session, rootSceneId, more };
 }
 
 // Drafts run one at a time, whoever calls applyDraft (the poller or the console). Once the project a draft

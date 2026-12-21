@@ -25,6 +25,14 @@ export function claimDraftRev({ rev, tab, hiddenFor }: { rev: string; tab: strin
 	return true;
 }
 
+/** Who took the draft: a tab's id, or undefined while nobody did. */
+export const draftHolder = (rev: string): string | undefined => claims.get(rev);
+
+/** Lets another editor take the draft after all: whoever took it could not apply it. */
+export function releaseDraftClaim({ rev, tab }: { rev: string; tab: string }): void {
+	if (claims.get(rev) === tab) claims.delete(rev);
+}
+
 /** The drafts of the project the hidden editor took, until `hiddenDraftDone`. */
 export const hiddenDraftsOf = (projectId: string): string[] => [...hidden].filter(([, project]) => project === projectId).map(([rev]) => rev);
 

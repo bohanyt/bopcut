@@ -19,6 +19,8 @@ import { checkTemplateFile } from "@/templates/file";
 import { toPictureData } from "@/templates/picture-data";
 import { fieldChoices, toTemplateFile } from "@/templates/save";
 import { applyPendingDraftOnServer, serverDraftable } from "./server-draft";
+import { claimDraftRev, resetDraftClaims } from "./draft-claims";
+import { queueDraft, queuedDrafts } from "./draft-queue";
 import { checkProject } from "./check-server";
 import { localizeErrorDetail } from "@/i18n/error-details";
 import { createTranslator } from "@/i18n/translate";
@@ -103,6 +105,33 @@ describe("drafts the server applies when no tab has the project open", () => {
 		expect([{ title: "Budi" }, { logo: "media-logo" }, { logo: { path: "logo.png" } }].map((fields) => serverDraftable([{ ...name, fields }]))).toEqual([true, true, false]);
 		expect(serverDraftable([{ op: "set", match: { agentId: "guest" }, fields: { logo: { path: "logo.png" } } }])).toBe(false);
 		expect(serverDraftable([])).toBe(false);
+	});
+
+	test("two agents' drafts sent together both apply, one after the other, each once", async () => {
+		resetDraftClaims();
+		const send = async (rev: string, params: Record<string, number>) => {
+			await queueDraft(workspace, { schema: "opencut-agent-draft-1", rev, projectId: ID, ops: [{ op: "set", match: { id: "bg" }, params }] });
+			return applyPendingDraftOnServer(workspace, ID, rev, AbortSignal.timeout(10_000));
+		};
+		const [one, two] = await Promise.all([send("one", { opacity: 0.5 }), send("two", { "transform.positionX": 40 })]);
+		expect([one, two]).toMatchObject([{ rev: "one", applied: true }, { rev: "two", applied: true }]);
+		expect(bg(await stored()).params).toMatchObject({ opacity: 0.5, "transform.positionX": 40 });
+		expect(await queuedDrafts(workspace)).toEqual([]);
+		// Asked for again: the same result, and nothing is applied twice.
+		const events = (await eventsAfter(ID, 0))!.length;
+		expect(await applyPendingDraftOnServer(workspace, ID, "one", AbortSignal.timeout(10_000))).toEqual(one);
+		expect((await eventsAfter(ID, 0))!).toHaveLength(events);
+	});
+
+	test("a draft a tab took is left to that tab, and one the server cannot apply is free for an editor again", async () => {
+		resetDraftClaims();
+		await queueDraft(workspace, { rev: "taken", projectId: ID, ops: [{ op: "set", match: { id: "bg" }, params: { opacity: 0.2 } }] });
+		expect(claimDraftRev({ rev: "taken", tab: "tab-1" })).toBe(true);
+		expect(await applyPendingDraftOnServer(workspace, ID, "taken", AbortSignal.timeout(10_000))).toBeNull();
+		await queueDraft(workspace, { rev: "still", projectId: ID, ops: [{ op: "freeze", match: { id: "bg" }, at: 1, duration: 1 }] });
+		expect(await applyPendingDraftOnServer(workspace, ID, "still", AbortSignal.timeout(10_000))).toBeNull();
+		expect(claimDraftRev({ rev: "still", tab: "tab-1" })).toBe(true);
+		expect((await queuedDrafts(workspace)).map(({ rev }) => rev).sort()).toEqual(["still", "taken"]);
 	});
 
 	test("applies on the stored timeline as the agent's ops, writes the result and a new snapshot, and moves the draft away", async () => {
