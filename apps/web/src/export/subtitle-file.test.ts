@@ -70,3 +70,17 @@ test("three Chapter notes give three m:ss Title lines, with YouTube's rules as w
 	expect(warnings.join(" ")).toContain("at least 3");
 	expect(warnings.join(" ")).toContain("shorter than 10 s");
 });
+
+test("a video of a part has its captions and chapters from its own start; the chapter it starts in is its first", () => {
+	const { root, scenes } = timeline();
+	const part = { start: t(5), end: t(9) };
+	expect(captionLines(root, scenes, part).map(({ start, end, text }) => [Math.round(start * 1000), Math.round(end * 1000), text]))
+		.toEqual([[0, 500, "tied to the voice"], [3500, 4000, "inside & <3 --> out"]]);
+	root.bookmarks = [{ time: t(0), note: "Chapter: Start" }, { time: t(4), note: "Chapter: Middle" }, { time: t(7), note: "Chapter: End" }, { time: t(10), note: "Chapter: After" }];
+	expect(timelineChapters(root, "Intro", part)?.text).toBe("0:00 Middle\n0:02 End");
+	expect(timelineChapters(root, "Intro")?.text).toBe("0:00 Start\n0:04 Middle\n0:07 End\n0:10 After");
+	// Before any chapter begins, the opening has the given name.
+	root.bookmarks = [{ time: t(7), note: "Chapter: End" }];
+	expect(timelineChapters(root, "Intro", part)?.text).toBe("0:00 Intro\n0:02 End");
+	expect(timelineChapters(root, "Intro", { start: 0, end: t(5) })).toBeNull();
+});

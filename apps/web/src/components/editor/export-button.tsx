@@ -57,13 +57,15 @@ import {
 } from "@/export/gif";
 import { mediaTimeFromSeconds, TICKS_PER_SECOND } from "@/wasm";
 import { CopyMixCommand } from "@/commands/scene";
-import { checkBeforeExport, type ExportCheck } from "@/export/check-before-export";
+import { checkBeforeExport, SOUND_CHECKS, type ExportCheck } from "@/export/check-before-export";
+import { exportPart, partFileLabel, type ExportRange } from "@/export/range";
+import { marksOf, useRangeMarksStore } from "@/editing/range-marks-store";
 import { nextClipName } from "@/timeline/mixes";
 import { exportCredits, type ExportCredits } from "@/export/export-credits";
 import { captionLines, SUBTITLE_FORMATS, subtitleFile, type SubtitleFormat, type SubtitleLine, timelineChapters } from "@/export/subtitle-file";
 import { isFullVersionComing, useFullVersions } from "@/media/full-versions";
 import type { MediaAsset } from "@/media/types";
-import type { TScene } from "@/timeline";
+import { calculateTotalDuration, type TScene } from "@/timeline";
 import type { EditorCore } from "@/core";
 import { formatTime } from "@/retrieval/time";
 import { pictureSpan } from "@/export/still-picture";
@@ -83,7 +85,7 @@ import { toast } from "sonner";
 import { saveRenderPresets } from "@/text/render-presets";
 import { keepVersion } from "@/project/versions";
 
-const FORMAT_NAMES: Record<ExportFormat, string> = { mp4: "MP4", webm: "WebM", gif: "GIF" };
+const FORMAT_NAMES: Record<ExportFormat, string> = { mp4: "MP4", webm: "WebM", gif: "GIF", wav: "WAV" };
 const GIF_COLOR_NAMES: Record<GifColors, StaticMessageKey> = { smaller: "export.gifColorsSmaller", better: "export.gifColorsBetter" };
 /** Above this estimate the GIF section says a video would be far smaller. */
 const LARGE_GIF_BYTES = 40 * 1024 * 1024;
@@ -96,12 +98,18 @@ const QUALITY_NAMES: Record<ExportQuality, StaticMessageKey> = {
  * out. Without it a finished export only closes the panel, which looks like nothing happened when
  * the browser does not show its download (a phone's download bar is easy to miss).
  */
-export function exportSavedMessage({ t, filename, skipped, gif = false }: {
+export function exportSavedMessage({ t, filename, skipped, gif = false, soundOnly = false }: {
 	t: ReturnType<typeof useI18n>["t"];
 	filename: string;
 	skipped: number;
 	gif?: boolean;
+	soundOnly?: boolean;
 }): string {
+	if (soundOnly) {
+		return skipped > 0
+			? t("export.savedSoundWithout", { file: filename, count: skipped })
+			: t("export.savedSound", { file: filename });
+	}
 	if (gif) {
 		return skipped > 0
 			? t("export.savedGifWithout", { file: filename, count: skipped })
@@ -320,10 +328,10 @@ export function ExportButton() {
 }
 
 /** The credits the exported scene needs; none when it cannot be read (the video is made either way). */
-function creditsOf(scenes: TScene[], sceneId: string | undefined, assets: MediaAsset[], audio: boolean): ExportCredits {
+function creditsOf(scenes: TScene[], sceneId: string | undefined, assets: MediaAsset[], of: { audio: boolean; picture: boolean; part: ExportRange | null }): ExportCredits {
 	const root = scenes.find(({ id }) => id === sceneId);
 	try {
-		return root ? exportCredits({ root, scenes, assets, audio }) : { lines: [], shareAlike: false };
+		return root ? exportCredits({ root, scenes, assets, ...of }) : { lines: [], shareAlike: false };
 	} catch (error) {
 		console.warn("The credits of the export could not be listed:", error);
 		return { lines: [], shareAlike: false };
@@ -331,12 +339,12 @@ function creditsOf(scenes: TScene[], sceneId: string | undefined, assets: MediaA
 }
 
 /** The captions and chapter lines of the exported scene (#1983); none when they cannot be read. */
-function pageExtrasOf(scenes: TScene[], sceneId: string | undefined, firstTitle: string): { subtitles?: SubtitleLine[]; chapters?: { text: string; warnings: string[] } } {
+function pageExtrasOf(scenes: TScene[], sceneId: string | undefined, firstTitle: string, part: ExportRange | null): { subtitles?: SubtitleLine[]; chapters?: { text: string; warnings: string[] } } {
 	const root = scenes.find(({ id }) => id === sceneId);
 	if (!root) return {};
 	try {
-		const subtitles = captionLines(root, scenes);
-		const chapters = timelineChapters(root, firstTitle);
+		const subtitles = captionLines(root, scenes, part);
+		const chapters = timelineChapters(root, firstTitle, part);
 		return { ...(subtitles.length && { subtitles }), ...(chapters && { chapters }) };
 	} catch (error) {
 		console.warn("The captions and chapters of the export could not be read:", error);
@@ -351,15 +359,17 @@ function exportSceneId(editor: EditorCore): string | undefined {
 
 /**
  * The check before export (#1732) while `enabled` (the panel open on its settings): worked out once the panel
- * is drawn, and again when the timeline, its media or the frame change. Nothing is read while it is closed.
+ * is drawn, and again when the timeline, its media, the frame or the `part` to export change. Nothing is read
+ * while it is closed.
  */
-function useExportChecks(enabled: boolean): ExportCheck[] | null {
+function useExportChecks(enabled: boolean, part: ExportRange | null): ExportCheck[] | null {
 	const scenes = useEditor((e) => (enabled ? e.scenes.getScenes() : null));
 	const sceneId = useEditor((e) => (enabled ? exportSceneId(e) : undefined));
 	const assets = useEditor((e) => (enabled ? e.media.getAssets() : null));
 	const missing = useEditor((e) => (enabled ? e.media.getMissingMedia() : null));
 	const canvas = useEditor((e) => (enabled ? e.project.getCanvasSizeOrNull() : null));
 	const [checks, setChecks] = useState<ExportCheck[] | null>(null);
+	const from = part && part.start / TICKS_PER_SECOND, to = part && part.end / TICKS_PER_SECOND;
 	useEffect(() => {
 		if (!scenes || !assets || !missing) {
 			setChecks(null);
@@ -370,7 +380,7 @@ function useExportChecks(enabled: boolean): ExportCheck[] | null {
 			const root = scenes.find(({ id }) => id === sceneId);
 			try {
 				setChecks(root && canvas
-					? checkBeforeExport({ root, scenes, assets, missing: new Set(missing.map(({ id }) => id)), canvas })
+					? checkBeforeExport({ root, scenes, assets, missing: new Set(missing.map(({ id }) => id)), canvas, ...(from !== null && to !== null && { range: { from, to } }) })
 					: []);
 			} catch (error) {
 				// No list rather than a wrong "all clear": the export itself is not affected.
@@ -379,7 +389,7 @@ function useExportChecks(enabled: boolean): ExportCheck[] | null {
 			}
 		}, 0);
 		return () => clearTimeout(timer);
-	}, [scenes, sceneId, assets, missing, canvas]);
+	}, [scenes, sceneId, assets, missing, canvas, from, to]);
 	return checks;
 }
 
@@ -398,6 +408,10 @@ type FinishedExport = {
 	gif: boolean;
 	/** Made with sound. */
 	sound: boolean;
+	/** Only the sound (a WAV), without a picture. */
+	soundOnly: boolean;
+	/** Where on the timeline it starts, in seconds: 0 unless only a part was exported. */
+	from: number;
 	/** The scene it shows, and the timeline as it was rendered. */
 	sceneId: string | undefined;
 	scenes: TScene[];
@@ -490,10 +504,30 @@ function ExportPopover({
 	const asPicture = picture && (savedAs && savedAs.sceneId === pictureScene?.id ? savedAs.picture : !picture.moves) ? picture : null;
 	const hasSampleWords = !!asPicture && !!pictureScene?.tracks.overlay.some((track) => track.type === "text" && !track.hidden
 		&& track.elements.some(({ params, hidden }) => !hidden && (params.content === t("cover.line1") || params.content === t("cover.line2"))));
-	const allChecks = useExportChecks(open && !isExporting && !failed && !finished);
+	// In and Out on the timeline to export can be the part to export; it opens on the whole timeline.
+	const allMarks = useRangeMarksStore((state) => state.marks);
+	const marks = useEditor((e) => marksOf(allMarks, exportSceneId(e)));
+	const [partChosen, setPartChosen] = useState(false);
+	useEffect(() => {
+		if (!marks) setPartChosen(false);
+	}, [marks]);
+	const total = useEditor((e) => {
+		const scene = marks && e.scenes.getScenes().find(({ id }) => id === marks.sceneId);
+		return scene ? calculateTotalDuration({ tracks: scene.tracks }) : e.timeline.getTotalDuration();
+	});
+	const projectFps = activeProject?.settings.fps;
+	const marked = useMemo(() => {
+		const range = marks && projectFps ? exportPart({ range: { start: marks.in, end: marks.out }, total, fps: projectFps }) : null;
+		return range === "empty" ? null : range;
+	}, [marks, projectFps, total]);
+	const part = partChosen ? marked : null;
+	// A failed export tried again makes the same part.
+	const lastPart = useRef<ExportRange | null>(null);
+	const allChecks = useExportChecks(open && !isExporting && !failed && !finished, part);
+	const soundOnly = format === "wav";
 	// A video without sound (a GIF, or audio turned off) has no word to cut off.
-	const heard = format !== "gif" && shouldIncludeAudio;
-	const checks = allChecks && (heard ? allChecks : allChecks.filter(({ kind }) => kind !== "cut-word"));
+	const heard = soundOnly || (format !== "gif" && shouldIncludeAudio);
+	const checks = allChecks && (soundOnly ? allChecks.filter(({ kind }) => SOUND_CHECKS.has(kind)) : heard ? allChecks : allChecks.filter(({ kind }) => kind !== "cut-word"));
 	// What can be wrong with a picture: not its gaps and words, nor what an app's buttons would cover in a video.
 	const pictureChecks = allChecks?.filter(({ kind }) => kind !== "gap" && kind !== "cut-word" && kind !== "text-under-buttons");
 	// The full quality of an online video is still on its way: the export can start once it is in.
@@ -523,8 +557,11 @@ function ExportPopover({
 	// A GIF's width is at most the canvas's: a width chosen for a wider canvas is the widest offered here.
 	const gifWidths = canvas ? gifWidthChoices(canvas.width) : [];
 	const gif: GifOptions = canvas ? { ...chosenGif, width: offeredGifWidth(canvas.width, chosenGif.width) } : chosenGif;
-	const seconds = useEditor((e) => e.timeline.getTotalDuration()) / TICKS_PER_SECOND;
+	const seconds = (part ? part.end - part.start : total) / TICKS_PER_SECOND;
 	const gifSummary = canvas && format === "gif" ? gifSettingsSummary(t, { canvas, gif, seconds }) : null;
+	const summaryLine = soundOnly ? t("export.summarySound", { length: formatTime(seconds) })
+		: [format === "gif" ? gifSummary?.line : summary?.line, part && formatTime(seconds)].filter(Boolean).join(" · ");
+	const partTimes = marked && { from: formatTime(marked.start / TICKS_PER_SECOND), to: formatTime(marked.end / TICKS_PER_SECOND), length: formatTime((marked.end - marked.start) / TICKS_PER_SECOND) };
 
 	const handleExport = async ({
 		allowMissing = false,
@@ -536,6 +573,8 @@ function ExportPopover({
 		restoreMissingMedia?: boolean;
 	} = {}) => {
 		if (!activeProject) return;
+		const range = retryResult ? lastPart.current : part;
+		lastPart.current = range;
 		// The timeline as it is rendered: the styles of its text are kept once the video is done.
 		const rendered = {
 			scenes: editor.scenes.getScenes(),
@@ -547,13 +586,16 @@ function ExportPopover({
 			retryResult,
 			restoreMissingMedia,
 			options: format === "gif"
-				? { format, quality, includeAudio: false, allowMissing, gif, ...(pace === "gentle" ? { pace } : {}) }
+				? { format, quality, includeAudio: false, allowMissing, gif, ...(range && { range }), ...(pace === "gentle" ? { pace } : {}) }
+				: soundOnly
+				? { format, quality, includeAudio: true, allowMissing, ...(range && { range }), ...(loudness !== undefined ? { loudness } : {}) }
 				: {
 					format,
 					quality,
 					fps: activeProject.settings.fps,
 					includeAudio: shouldIncludeAudio,
 					allowMissing,
+					...(range && { range }),
 					...(size ? { size } : {}),
 					...(shouldIncludeAudio && loudness !== undefined ? { loudness } : {}),
 					...(pace === "gentle" ? { pace } : {}),
@@ -571,16 +613,17 @@ function ExportPopover({
 			const extension = getExportFileExtension({ format });
 			const exportedMix = editor.project.getActiveMix();
 			const fileSize = format === "gif" && canvas ? gifSourceSize(canvas, gif.width) : size;
-			const filename = canvas
-				? exportFileName({ project: activeProject.metadata.name, mix: exportedMix && !exportedMix.isMain ? exportedMix.name : undefined, canvas, size: fileSize, extension })
-				: `${activeProject.metadata.name}${extension}`;
+			const filename = exportFileName({
+				project: activeProject.metadata.name, mix: exportedMix && !exportedMix.isMain ? exportedMix.name : undefined,
+				part: range ? partFileLabel(range) : undefined, canvas: soundOnly ? undefined : canvas, size: fileSize, extension,
+			});
 			// Only "Export without missing media" allows missing media, after a failure that listed them.
 			const skipped = allowMissing ? retryResult?.missingMedia?.length ?? 0 : 0;
-			const saved = exportSavedMessage({ t, filename, skipped, gif: format === "gif" });
+			const saved = exportSavedMessage({ t, filename, skipped, gif: format === "gif", soundOnly });
 			const loudnessLine = result.loudness
 				? t("export.loudnessDone", { target: result.loudness.target, before: result.loudness.before ?? "-", after: result.loudness.after ?? "-" })
 				: undefined;
-			const credits = creditsOf(rendered.scenes, rendered.sceneId, editor.media.getAssets(), format !== "gif" && shouldIncludeAudio);
+			const credits = creditsOf(rendered.scenes, rendered.sceneId, editor.media.getAssets(), { audio: heard, picture: !soundOnly, part: range });
 			// The open panel shows it (the Done view); a panel closed meanwhile says it in a message.
 			const shown = isOpen.current;
 			if (!shown) {
@@ -605,7 +648,7 @@ function ExportPopover({
 				void keepVersion({ editor, kind: "export", label: filename })
 					.catch((error) => console.warn("No earlier version was kept of the export:", error));
 			}
-			if (rendered.sceneId) {
+			if (rendered.sceneId && !soundOnly) {
 				saveRenderPresets({ scenes: rendered.scenes, sceneId: rendered.sceneId, base: rendered.base })
 					.then((count) => count > 0 && toast.success(t("export.renderPresetsSaved", { count })))
 					.catch((error) => console.warn("Text styles of the render were not saved as presets:", error));
@@ -617,11 +660,13 @@ function ExportPopover({
 					saved,
 					loudness: loudnessLine,
 					...(credits.lines.length && { credits }),
-					...pageExtrasOf(rendered.scenes, rendered.sceneId, t("export.chaptersStart")),
+					...pageExtrasOf(rendered.scenes, rendered.sceneId, t("export.chaptersStart"), range),
 					filename,
 					file: blob,
 					gif: format === "gif",
-					sound: format !== "gif" && shouldIncludeAudio,
+					sound: heard,
+					soundOnly,
+					from: (range?.start ?? 0) / TICKS_PER_SECOND,
 					sceneId: rendered.sceneId,
 					scenes: rendered.scenes,
 					release,
@@ -685,7 +730,7 @@ function ExportPopover({
 	return (
 		<PopoverContent
 			aria-label={finished
-				? t(finished.gif ? "export.doneGif" : "export.done")
+				? t(doneTitle(finished))
 				: t(isExporting ? "export.exporting" : "export.project")}
 			className="bg-background flex max-h-(--radix-popover-content-available-height) w-80 max-w-[calc(100vw-1rem)] flex-col overflow-y-auto p-0"
 			onInteractOutside={(event) => {
@@ -705,14 +750,14 @@ function ExportPopover({
 					finished={finished}
 					onAgain={() => { focusExport.current = true; setFinished(null); }}
 					onAnother={() => void makeAnother()}
-					check={finished.gif ? null : (
+					check={finished.gif || finished.soundOnly ? null : (
 						<VideoCheckSection
 							state={checked}
 							sound={finished.sound}
 							edited={currentScenes !== finished.scenes}
 							onStart={() => void videoCheck.start()}
 							onCancel={videoCheck.cancel}
-							onGoThere={({ at }) => void goThere({ at }, finished.sceneId)}
+							onGoThere={({ at }) => void goThere({ at: at + finished.from }, finished.sceneId)}
 						/>
 					)}
 				/>
@@ -741,6 +786,30 @@ function ExportPopover({
 							<>
 								<div className="flex min-h-0 flex-col overflow-y-auto">
 									{checks && <ExportChecks checks={checks} onGoThere={(check) => void goThere(check)} />}
+									{partTimes && (
+										<Section collapsible defaultOpen showTopBorder={false}>
+											<SectionHeader>
+												<TitleWithValue title={t("export.range")} value={part ? `${partTimes.from}–${partTimes.to}` : t("export.rangeWhole")} />
+											</SectionHeader>
+											<SectionContent>
+												<RadioGroup
+													aria-label={t("export.range")}
+													data-export-range=""
+													value={part ? "part" : "all"}
+													onValueChange={(value) => setPartChosen(value === "part")}
+												>
+													<div className="flex items-center space-x-2">
+														<RadioGroupItem value="all" id="range-all" />
+														<Label htmlFor="range-all">{t("export.rangeAll", { length: formatTime(total / TICKS_PER_SECOND) })}</Label>
+													</div>
+													<div className="flex items-center space-x-2">
+														<RadioGroupItem value="part" id="range-part" />
+														<Label htmlFor="range-part">{t("export.rangePart", partTimes)}</Label>
+													</div>
+												</RadioGroup>
+											</SectionContent>
+										</Section>
+									)}
 									<Section
 										collapsible
 										defaultOpen={false}
@@ -775,6 +844,12 @@ function ExportPopover({
 													<RadioGroupItem value="gif" id="gif" />
 													<Label htmlFor="gif">
 														{t("export.gif")}
+													</Label>
+												</div>
+												<div className="flex items-center space-x-2">
+													<RadioGroupItem value="wav" id="wav" />
+													<Label htmlFor="wav">
+														{t("export.wav")}
 													</Label>
 												</div>
 											</RadioGroup>
@@ -846,7 +921,7 @@ function ExportPopover({
 										</Section>
 									) : (
 										<>
-										<Section collapsible defaultOpen={false}>
+										{!soundOnly && <Section collapsible defaultOpen={false}>
 											<SectionHeader>
 												<TitleWithValue title={t("export.quality")} value={t(QUALITY_NAMES[quality])} />
 											</SectionHeader>
@@ -880,9 +955,9 @@ function ExportPopover({
 													</div>
 												</RadioGroup>
 											</SectionContent>
-										</Section>
+										</Section>}
 
-										{canvas && resolutions.length > 0 && (
+										{!soundOnly && canvas && resolutions.length > 0 && (
 											<Section collapsible defaultOpen={false}>
 												<SectionHeader>
 													<TitleWithValue title={t("export.resolution")} value={summary?.size ?? ""} />
@@ -914,10 +989,10 @@ function ExportPopover({
 
 										<Section collapsible defaultOpen={false}>
 											<SectionHeader>
-												<TitleWithValue title={t("export.audio")} value={shouldIncludeAudio && loudness !== undefined ? t("export.audioLoudness", { target: loudness }) : t(shouldIncludeAudio ? "export.audioOn" : "export.audioOff")} />
+												<TitleWithValue title={t("export.audio")} value={heard && loudness !== undefined ? t("export.audioLoudness", { target: loudness }) : t(heard ? "export.audioOn" : "export.audioOff")} />
 											</SectionHeader>
 											<SectionContent>
-												<div className="flex items-center space-x-2">
+												{!soundOnly && <div className="flex items-center space-x-2">
 													<Checkbox
 														id="include-audio"
 														checked={shouldIncludeAudio}
@@ -928,11 +1003,11 @@ function ExportPopover({
 													<Label htmlFor="include-audio">
 														{t("export.includeAudio")}
 													</Label>
-												</div>
+												</div>}
 												<RadioGroup
 													aria-label={t("export.loudness")}
-													className="mt-3"
-													disabled={!shouldIncludeAudio}
+													className={soundOnly ? undefined : "mt-3"}
+													disabled={!heard}
 													value={loudness === undefined ? "mix" : String(loudness)}
 													onValueChange={(value) => setLoudness(value === "mix" ? undefined : Number(value))}
 												>
@@ -952,11 +1027,9 @@ function ExportPopover({
 
 								<div className="flex shrink-0 flex-col gap-2 p-3 pt-0">
 									{/* Exactly what will be written, also when there is no other size to choose. */}
-									{format === "gif"
-										? gifSummary && <p data-export-summary className="text-muted-foreground text-center font-mono text-xs">{gifSummary.line}</p>
-										: summary && <p data-export-summary className="text-muted-foreground text-center font-mono text-xs">{summary.line}</p>}
+									{summaryLine && <p data-export-summary className="text-muted-foreground text-center font-mono text-xs">{summaryLine}</p>}
 									{/* The pause after each frame leaves the graphics card to the preview and other programs. */}
-									<div className="flex items-start gap-2">
+									{!soundOnly && <div className="flex items-start gap-2">
 										<Checkbox
 											id="export-gentle"
 											className="mt-0.5"
@@ -968,7 +1041,7 @@ function ExportPopover({
 											<Label htmlFor="export-gentle">{t("export.gentle")}</Label>
 											<p id="export-gentle-hint" className="text-muted-foreground text-xs">{t("export.gentleHint")}</p>
 										</div>
-									</div>
+									</div>}
 									{otherExportRunning && (
 										<p className="text-muted-foreground text-xs">
 											{t("export.otherRunning")}
@@ -1081,12 +1154,16 @@ export function ExportChecks({ checks, onGoThere }: { checks: ExportCheck[]; onG
 	);
 }
 
+/** What a finished export is called. */
+const doneTitle = ({ gif, soundOnly }: Pick<FinishedExport, "gif" | "soundOnly">): StaticMessageKey =>
+	soundOnly ? "export.doneSound" : gif ? "export.doneGif" : "export.done";
+
 /** The Done view: the video is ready, Play shows the file just made, `check` looks through it, Export again goes back to the settings, and Make another clip starts an empty one. */
 export function ExportDone({ finished, check, onAgain, onAnother }: { finished: FinishedExport; check: ReactNode; onAgain: () => void; onAnother: () => void }) {
 	const { t } = useI18n();
 	const [url, setUrl] = useState<string | null>(null);
 	const play = useRef<HTMLButtonElement>(null);
-	const player = useRef<HTMLVideoElement>(null);
+	const player = useRef<HTMLVideoElement & HTMLAudioElement>(null);
 	// The Export button that had focus is gone: the first action takes it.
 	useEffect(() => {
 		play.current?.focus();
@@ -1096,7 +1173,7 @@ export function ExportDone({ finished, check, onAgain, onAnother }: { finished: 
 	}, [url]);
 	return (
 		<div className="flex flex-col gap-3 p-3" data-export-done="">
-			<h3 className="font-medium text-sm">{t(finished.gif ? "export.doneGif" : "export.done")}</h3>
+			<h3 className="font-medium text-sm">{t(doneTitle(finished))}</h3>
 			<p className="text-muted-foreground text-xs break-all">{finished.saved}</p>
 			{finished.loudness && <p className="text-muted-foreground text-xs">{finished.loudness}</p>}
 			{finished.credits && <ExportCreditList credits={finished.credits} />}
@@ -1104,6 +1181,8 @@ export function ExportDone({ finished, check, onAgain, onAnother }: { finished: 
 			{finished.chapters && <ExportChapters chapters={finished.chapters} />}
 			{url && (finished.gif
 				? <img src={url} alt={finished.saved} className="max-h-[50dvh] w-full rounded-md bg-black object-contain" />
+				: finished.soundOnly
+				? <audio ref={player} src={url} controls autoPlay className="w-full" />
 				: <video ref={player} src={url} controls autoPlay playsInline className="max-h-[50dvh] w-full rounded-md bg-black object-contain" />)}
 			<div className="flex gap-2">
 				<Button

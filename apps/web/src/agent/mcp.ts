@@ -378,7 +378,9 @@ export const MCP_TOOLS = [
 			properties: {
 				projectId,
 				name: { type: "string", maxLength: 80, description: "File name without extension (default: the project name). A name in use gets a number." },
-				format: { type: "string", enum: [...EXPORT_FORMAT_VALUES], description: "Default mp4. gif: a looping GIF without sound, made with the editor's FFmpeg; set it with gif, not size, fps, quality, bitrate or loudness." },
+				format: { type: "string", enum: [...EXPORT_FORMAT_VALUES], description: "Default mp4. gif: a looping GIF without sound, made with the editor's FFmpeg; set it with gif, not size, fps, quality, bitrate or loudness. wav: only the sound, for a podcast or another program." },
+				start: { type: "number", minimum: 0, description: "Export only a part: from this time on the timeline, in seconds (default: its start)." },
+				end: { type: "number", exclusiveMinimum: 0, description: "Up to this time, in seconds (default: its end)." },
 				quality: { type: "string", enum: [...EXPORT_QUALITY_VALUES], description: "Default very_high." },
 				fps: { type: "number", minimum: 1, maximum: 240, description: "Frame rate (default: the project's)." },
 				allowMissing: { type: "boolean", description: "Export even when media files are missing." },

@@ -77,3 +77,13 @@ test("without captions, or for a Mix the project does not have, there is no file
 	expect(await exportExtras({ workspace, file: "exports/a.mp4", projectId: ID, sceneId: "main", subtitles: undefined, signal: signal() })).toEqual({});
 	expect(await readdir(path.join(workspace, "exports"))).toEqual([]);
 });
+
+test("an export of a part has that part's captions and chapters, from its own start (#1987)", async () => {
+	await storeProject(captioned());
+	const range = { from: 2, to: 5 };
+	expect(await exportExtras({ workspace, file: "exports/part.mp4", projectId: ID, sceneId: "main", range, subtitles: "srt", signal: signal() }))
+		.toMatchObject({ chapters: "0:00 Start\n0:01 Middle", subtitles: "exports/part.srt" });
+	expect(await readFile(path.join(workspace, "exports", "part.srt"), "utf8")).toBe("1\n00:00:01,000 --> 00:00:02,500\nSecond\n");
+	expect((await exportExtras({ workspace, file: "exports/late.mp4", projectId: ID, sceneId: "main", range: { from: 7, to: 9 }, subtitles: "srt", signal: signal() })).subtitlesNote)
+		.toBe("No subtitles: this part of the timeline has no captions.");
+});

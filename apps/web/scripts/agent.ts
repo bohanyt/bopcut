@@ -101,7 +101,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			...(command === "clean-takes" && { gap: { type: "string" }, track: { type: "string" }, media: { type: "string" }, take: { type: "string" }, "no-captions": { type: "boolean" }, loudness: { type: "string" }, breath: { type: "string" }, verify: { type: "boolean" }, "no-notes": { type: "boolean" }, json: { type: "boolean" } }),
 			...(command === "narration-plan" && { clip: { type: "string" }, "new-media": { type: "string" },
 				json: { type: "boolean" }, from: { type: "string" }, to: { type: "string" }, all: { type: "boolean" } }),
-			...(command === "export" && { name: { type: "string" }, format: { type: "string" }, quality: { type: "string" }, fps: { type: "string" },
+			...(command === "export" && { name: { type: "string" }, format: { type: "string" }, start: { type: "string" }, end: { type: "string" }, quality: { type: "string" }, fps: { type: "string" },
 				size: { type: "string" }, bitrate: { type: "string" }, loudness: { type: "string" }, preview: { type: "boolean" }, "no-audio": { type: "boolean" }, "scene-id": { type: "string" },
 				"gif-width": { type: "string" }, "gif-fps": { type: "string" }, "gif-colors": { type: "string" }, "gif-once": { type: "boolean" }, subtitles: { type: "string" }, pace: { type: "string" } }),
 			...(command === "frames" && { times: { type: "string" }, width: { type: "string" }, element: { type: "string", multiple: true }, elements: { type: "string" }, note: { type: "string" }, "scene-id": { type: "string" }, angles: { type: "boolean" }, png: { type: "boolean" }, transparent: { type: "boolean" } }),
@@ -425,6 +425,8 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			includeAudio: values["no-audio"] === true ? false : undefined,
 			// --scene-id: another Mix than the one open in the editor (list it with mixes).
 			sceneId: values["scene-id"],
+			// --start and --end SECONDS: only that part of the timeline.
+			start: values.start === undefined ? undefined : Number(values.start), end: values.end === undefined ? undefined : Number(values.end),
 			// --format gif: --gif-width, --gif-fps, --gif-colors smaller|better and --gif-once (plays once).
 			gif: gifFlags(values),
 			// --subtitles srt|vtt: the captions as a subtitle file beside the video.

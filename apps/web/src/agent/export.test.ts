@@ -8,6 +8,7 @@ import type { MediaAsset } from "@/media/types";
 import { type MediaTime, TICKS_PER_SECOND } from "@/wasm";
 import { waitWithAbort } from "@/utils/abort";
 import { TestAudioBuffer } from "@/media/__tests__/audio-buffer";
+import * as audioMixdown from "@/media/audio-mixdown";
 import * as keptFrames from "@/export/kept-frames";
 import * as room from "@/export/room";
 import * as videoProbe from "@/media/video-probe";
@@ -418,6 +419,27 @@ describe("export frame timing", () => {
 			}
 		}));
 
+	test("a part draws its own frames, and the video starts at 0 (#1987)", () =>
+		withCanvas(async () => {
+			const drawn: number[] = [], samples: number[][] = [];
+			const render = spyOn(CanvasRenderer.prototype, "render").mockImplementation(async ({ time }) => { drawn.push(time); });
+			const start = spyOn(Output.prototype, "start").mockResolvedValue(undefined);
+			const close = spyOn(CanvasSource.prototype, "close").mockImplementation(() => {});
+			const finalize = spyOn(Output.prototype, "finalize").mockResolvedValue(undefined);
+			const add = spyOn(CanvasSource.prototype, "add").mockImplementation(async (timestamp, duration = 0) => { samples.push([timestamp, timestamp + duration]); });
+			try {
+				const exporter = new SceneExporter({ width: 16, height: 16, fps: { numerator: 30, denominator: 1 }, format: "mp4", quality: "high" });
+				await exporter.export({ rootNode: new RootNode({ duration: T(10) }), range: { start: T(3), end: T(6) } });
+				expect(drawn.length).toBe(90);
+				expect(drawn[0]).toBe(T(3));
+				expect(drawn.at(-1)).toBe(T(3 + 89 / 30));
+				expect(samples[0][0]).toBe(0);
+				expect(samples.at(-1)?.[1]).toBeCloseTo(3, 8);
+			} finally {
+				for (const spy of [add, finalize, close, start, render]) spy.mockRestore();
+			}
+		}));
+
 	test("a first variable-delay GIF keeps an export sample in every short frame", () =>
 		withCanvas(async () => {
 			EditorCore.reset();
@@ -578,6 +600,35 @@ describe("export requests", () => {
 		expect(parseExportRequest({ rev: "l2" })).not.toHaveProperty("loudness");
 		for (const loudness of [-41, -4, "-14", Number.NaN]) expect(parseExportRequest({ rev: "l3", loudness })).toContain("loudness must be -40 to -5 LUFS");
 		expect(parseExportRequest({ rev: "l4", loudness: -14, includeAudio: false })).toContain("loudness needs the audio");
+	});
+
+	test("a part of the timeline from start to end, in seconds (#1987)", () => {
+		expect(parseExportRequest({ rev: "r1", start: 3, end: 6.5 })).toMatchObject({ start: 3, end: 6.5 });
+		expect(parseExportRequest({ rev: "r2", end: 6, format: "gif" })).toMatchObject({ end: 6 });
+		expect(parseExportRequest({ rev: "r3" })).not.toHaveProperty("start");
+		for (const start of [-1, "3", Number.NaN]) expect(parseExportRequest({ rev: "r4", start })).toBe("start must be a time on the timeline in seconds");
+		expect(parseExportRequest({ rev: "r5", start: 3, end: 3 })).toBe("end must be after start");
+		expect(parseExportRequest({ rev: "r6", end: 0 })).toBe("end must be after start");
+	});
+
+	test("a WAV is only the sound: a loudness and a part, but nothing about a picture (#1987)", () => {
+		expect(parseExportRequest({ rev: "w1", format: "wav", loudness: -16, start: 2 })).toEqual({
+			rev: "w1", format: "wav", quality: "very_high", includeAudio: true, allowMissing: false, loudness: -16, start: 2,
+		});
+		expect(parseExportRequest({ rev: "w2", format: "wav", size: 540, quality: "low" })).toBe("format wav is only the sound: leave size, quality out");
+		expect(parseExportRequest({ rev: "w3", format: "wav", includeAudio: false })).toContain("leave includeAudio out");
+		expect(parseExportRequest({ rev: "w4", format: "wav", gif: {} })).toBe("gif needs format gif");
+	});
+
+	test("a request read once reads the same again: a render job's goes to its page that way", () => {
+		for (const request of [
+			{ format: "gif", gif: { width: 320 }, start: 1 }, { format: "wav", loudness: -16, end: 4 }, { preview: true, subtitles: "srt" },
+			{ format: "webm", quality: "low", fps: 60, size: 720, bitrate: 8, loudness: -14, sceneId: "main", pace: "gentle", start: 1, end: 2 },
+		]) {
+			const read = parseExportRequest({ rev: "a1", ...request });
+			expect(read).toMatchObject({ rev: "a1" });
+			expect(parseExportRequest(JSON.parse(JSON.stringify(read)))).toEqual(read);
+		}
 	});
 
 	test("a GIF takes its size and frame rate from gif, and has no sound", () => {
@@ -2012,6 +2063,49 @@ describe("the export poller", () => {
 			expect(finalize).toHaveBeenCalledTimes(1);
 		}, { Image: UnreadableImage }));
 
+	test("a WAV is the mix of its part, brought to its loudness, without a frame or graphics; silence is refused (#1987)", () =>
+		withCanvas(async () => {
+			const editor = open("p", 4, { width: 1081 });
+			editor.save.stop();
+			const encode = spyOn(SceneExporter.prototype, "export").mockResolvedValue(null);
+			const graphics = spyOn(rendererDevice, "requireReady").mockImplementation(() => { throw new GraphicsDeviceError("graphicsUnavailable", "none"); });
+			const check = spyOn(room, "checkExportRoom").mockResolvedValue({ keep: true });
+			const asked: { rangeStart?: number; duration: number }[] = [];
+			let silent = false;
+			// One second of the mix at a time: a steady tone, quiet enough for the limiter to leave it.
+			const mix = spyOn(audioMixdown, "mixTimelineAudio").mockImplementation(async function* ({ rangeStart = 0, duration, gain = 1, onMixed }) {
+				asked.push({ rangeStart, duration });
+				if (silent) return;
+				for (let at = rangeStart; at < duration; at += T(1)) {
+					const tone = (level: number) => {
+						const block = new TestAudioBuffer({ numberOfChannels: 2, length: audioMixdown.EXPORT_SAMPLE_RATE, sampleRate: audioMixdown.EXPORT_SAMPLE_RATE });
+						for (const channel of [0, 1]) block.getChannelData(channel).forEach((_, i, samples) => { samples[i] = level * Math.sin((2 * Math.PI * 997 * i) / block.sampleRate); });
+						return block;
+					};
+					onMixed?.(tone(0.05));
+					yield tone(0.05 * gain);
+				}
+			});
+			const run = (options = {}) => editor.renderer.exportProject({ options: { format: "wav", quality: "high", range: { start: T(1), end: T(3) }, ...options } });
+			try {
+				const result = await run({ loudness: -20 });
+				expect(result.success).toBe(true);
+				expect(asked.every(({ rangeStart, duration }) => rangeStart === T(1) && duration === T(3))).toBe(true);
+				expect(result.loudness).toMatchObject({ target: -20 });
+				expect(Math.abs(result.loudness!.after! + 20)).toBeLessThan(0.2);
+				const input = new Input({ source: new BlobSource(result.file!), formats: ALL_FORMATS });
+				expect(await input.computeDuration()).toBeCloseTo(2, 6);
+				expect((await input.getPrimaryAudioTrack())?.codec).toBe("pcm-s16");
+				expect(encode).not.toHaveBeenCalled();
+				expect(check.mock.lastCall?.[0].bytes).toBeGreaterThan(2 * audioMixdown.EXPORT_SAMPLE_RATE * 4);
+				expect(await run({ range: { start: T(9) } })).toMatchObject({ success: false, issue: { kind: "emptyRange" } });
+				silent = true;
+				expect(await run()).toMatchObject({ success: false, issue: { kind: "silent" } });
+			} finally {
+				for (const spy of [mix, check, graphics, encode]) spy.mockRestore();
+			}
+		}));
+
 	test("a GIF is drawn into a silent video at its size and rate, made on the editor's server, and that video let go (#1710)", () =>
 		withCanvas(async () => {
 			const editor = open("p", 2);
@@ -2185,6 +2279,29 @@ describe("the export poller", () => {
 			expect(log.uploads).toBe(1);
 			expect(log.posts[0]).toMatchObject({ rev: "e1", projectId: "p", status: "exporting", progress: 0 });
 			expect(await log.result()).toMatchObject({ rev: "e1", projectId: "p", status: "done", file: "exports/final.mp4", bytes: 10, width: 1080, height: 1920, fps: 30, duration: 2 });
+		}));
+
+	test("a part of the timeline: the export makes it, and the answer has its length and place (#1987)", () =>
+		withServer({ request: { rev: "e1", name: "part", start: 0.5, end: 1.51 } }, async (log) => {
+			await pollExport();
+			expect(log.exports[0].options.range).toEqual({ start: T(0.5), end: T(1.51) });
+			// On whole frames: 1.51 s is nearest to frame 45.
+			expect(await log.result()).toMatchObject({ status: "done", duration: 1, range: { from: 0.5, to: 1.5 } });
+		}));
+
+	test("a part past the end answers an error before the export starts, with how long the timeline is", () =>
+		withServer({ request: { rev: "e1", start: 5 } }, async (log) => {
+			await pollExport();
+			expect(log.exports).toEqual([]);
+			expect(await log.result()).toMatchObject({ status: "error", error: "start and end leave no frame of the timeline, which is 2 s long" });
+		}));
+
+	test("a WAV lands in the workspace without a video's size, frame rate or quality", () =>
+		withServer({ request: { rev: "e1", name: "sound", format: "wav" } }, async (log) => {
+			await pollExport();
+			const result = await log.result();
+			expect(result).toMatchObject({ status: "done", file: "exports/sound.wav", format: "wav", duration: 2, includeAudio: true });
+			for (const key of ["width", "height", "fps", "quality", "range"]) expect(result).not.toHaveProperty(key);
 		}));
 
 	test("an fps of 29.97 in a request exports on the NTSC frame grid", () =>

@@ -7,6 +7,7 @@ import { defaultExportName, parseExportRequest } from "./export";
 import { type ExportResult, exportOutputSize, exportStageText, keptPercent } from "@/export";
 import { releaseExportFile } from "@/export/output-file";
 import { gifSourceSize } from "@/export/gif";
+import { exportPart } from "@/export/range";
 import type { TCanvasSize } from "@/project/types";
 import type { MediaLoadFailure } from "@/media/types";
 import { EditorCore } from "@/core";
@@ -203,7 +204,19 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 	const sizeFor = (canvas: TCanvasSize) => request.gif ? gifSourceSize(canvas, request.gif.width) : request.size;
 	const firstCanvas = mixCanvas(first, before.project.settings.canvasSize);
 	const requested = exportOutputSize({ canvas: firstCanvas, size: sizeFor(firstCanvas) });
-	const answerSize = { width: requested.width, height: requested.height };
+	const answerSize = request.format === "wav" ? {} : { width: requested.width, height: requested.height };
+	// The part of the timeline to make, in ticks.
+	const ticks = (seconds: number | undefined) => seconds === undefined ? undefined : Math.round(seconds * TICKS_PER_SECOND);
+	const range = request.start === undefined && request.end === undefined ? undefined : { start: ticks(request.start), end: ticks(request.end) };
+	const partOf = (scene: TScene) => {
+		const total = calculateTotalDuration({ tracks: scene.tracks });
+		const part = exportPart({ range, total, fps: before.project.settings.fps });
+		return { part, total: total / TICKS_PER_SECOND, start: 0, end: total, ...(part && part !== "empty" ? part : {}) };
+	};
+	const firstPart = partOf(first);
+	if (firstPart.part === "empty" && firstPart.total > 0) {
+		return await answer({ status: "error", ...(!jobSignal && { preflight: true }), error: `start and end leave no frame of the timeline, which is ${Math.round(firstPart.total * 1000) / 1000} s long` });
+	}
 	const reportFailure = ({ cancelled, error, missingMedia, issue, kept }: ExportResult, preflight = false) => {
 		const percent = keptPercent({ kept });
 		const again = percent === undefined ? {} : { kept: percent, continues: `${percent}% of the video is kept: the same export again goes on from there.` };
@@ -226,6 +239,7 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 	const preflight = editor.renderer.checkExport({
 		format: request.format, allowMissing: request.allowMissing, includeAudio: request.includeAudio, scene: first,
 		scenes: editor.scenes.getScenes(), canvasSize: firstCanvas, size: sizeFor(firstCanvas),
+		rangeStart: firstPart.start, duration: firstPart.end,
 	});
 	if (preflight) return await reportFailure(preflight, true);
 	// The request is taken first (another tab may be exporting it, or it may be answered already, for example
@@ -248,7 +262,8 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 	// The same frame grid a project with that rate uses (29.97 is 30000/1001, not 29970/1000).
 	const fps = request.gif ? { numerator: request.gif.fps, denominator: 1 } : request.fps ? floatToFrameRate(request.fps) : settings.fps;
 	const name = request.name ?? defaultExportName(project.metadata.name);
-	const duration = calculateTotalDuration({ tracks: root.tracks }) / TICKS_PER_SECOND;
+	const made = partOf(root);
+	const seconds = (time: number) => Math.round((time / TICKS_PER_SECOND) * 1000) / 1000;
 	// Online videos whose full quality was not in yet as the export began (it is never put in during one).
 	const used = mediaIdsInScenes(getReachableScenes(editor.scenes.getScenes(), root.id));
 	const lightMedia = editor.media.getAssets().filter(({ id, light }) => light && used.has(id)).map((asset) => asset.name);
@@ -286,7 +301,7 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 			// The export takes the timeline as it is now and stops when the project closes.
 			result = await editor.renderer.exportProject({
 				saved: true,
-				options: { format: request.format, quality: request.quality, fps, includeAudio: request.includeAudio, allowMissing: request.allowMissing, sceneId: root.id, size: request.size, bitrate: request.bitrate, loudness: request.loudness, ...(request.gif && { gif: request.gif }), ...(request.pace && { pace: request.pace }) },
+				options: { format: request.format, quality: request.quality, fps, includeAudio: request.includeAudio, allowMissing: request.allowMissing, sceneId: root.id, size: request.size, bitrate: request.bitrate, loudness: request.loudness, ...(range && { range }), ...(request.gif && { gif: request.gif }), ...(request.pace && { pace: request.pace }) },
 				onProgress: ({ progress: value, frame }) => progress(value, frame),
 				onStage: reportStage && ((stage) => reportStage(exportStageText(stage))),
 				makeRoom: editor.renderOnly ? () => previewInUse : undefined,
@@ -313,9 +328,10 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 		const rootCanvas = mixCanvas(root, settings.canvasSize);
 		const output = exportOutputSize({ canvas: rootCanvas, size: sizeFor(rootCanvas) });
 		const done = {
-			format: request.format, quality: request.quality, width: output.width, height: output.height,
+			format: request.format,
+			...(request.format !== "wav" && { quality: request.quality, width: output.width, height: output.height, fps: fps.numerator / fps.denominator }),
 			sceneId: root.id, includeAudio: request.includeAudio,
-			fps: fps.numerator / fps.denominator, duration: Math.round(duration * 1000) / 1000, seconds: Math.round((Date.now() - started) / 100) / 10,
+			duration: seconds(made.end - made.start), ...(made.part && { range: { from: seconds(made.start), to: seconds(made.end) } }), seconds: Math.round((Date.now() - started) / 100) / 10,
 			...(result.video && { video: result.video }),
 			...(result.loudness && { loudness: result.loudness }),
 			...(request.gif && { gif: request.gif }),

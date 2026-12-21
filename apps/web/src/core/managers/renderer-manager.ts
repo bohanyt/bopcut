@@ -7,6 +7,7 @@ import { getExportFailure } from "@/export/failure";
 import { NoExportRoom, checkExportRoom, estimateExportBytes } from "@/export/room";
 import { KeptFrames, forgetKeptFrames, keptBytes } from "@/export/kept-frames";
 import { keptFramesKey } from "@/export/kept-key";
+import { exportPart } from "@/export/range";
 import { frameRateToFloat } from "@/fps/utils";
 import { TICKS_PER_SECOND } from "@/wasm/ticks";
 import { STALLED_RELEASE_MS, guardBlockStalls } from "@/export/stall";
@@ -23,6 +24,15 @@ const round2 = (value: number) => Math.round(value * 100) / 100;
  * samples come out higher, stays near -1 dBTP even after the gain (without a target the mix keeps its usual ceiling).
  */
 const LOUDNESS_PEAK_CEILING = 10 ** (-1.5 / 20);
+
+/** The report with the loudness of what was encoded. */
+function measuredAfter(report: LoudnessReport, meter: ReturnType<typeof createLoudnessMeter> | undefined): LoudnessReport {
+	const after = meter?.integrated() ?? NaN;
+	return { ...report, after: Number.isFinite(after) ? round2(after) : null };
+}
+
+/** The size of a 16-bit stereo WAV this long. */
+const wavBytes = (seconds: number) => Math.ceil(seconds * EXPORT_SAMPLE_RATE * 4) + 1024;
 
 /** The blocks as they are, each also measured (the encoded mix, after the gain and the limiter). */
 async function* metered(blocks: AsyncGenerator<AudioBuffer, void, unknown>, meter: ReturnType<typeof createLoudnessMeter>): AsyncGenerator<AudioBuffer, void, unknown> {
@@ -226,18 +236,22 @@ export class RendererManager {
 
 	/** Checks a loaded scene before mixdown or rendering. */
 	checkExport({
-		format, allowMissing, includeAudio, scene, scenes, canvasSize, size, duration = calculateTotalDuration({ tracks: scene.tracks }),
+		format, allowMissing, includeAudio, scene, scenes, canvasSize, size, rangeStart = 0, duration = calculateTotalDuration({ tracks: scene.tracks }),
 	}: Pick<ExportOptions, "format" | "allowMissing" | "includeAudio" | "size"> & {
 		scene: TScene;
 		scenes: TScene[];
 		canvasSize: TCanvasSize;
+		/** The part of the timeline that is made: from `rangeStart` to `duration` (default: all of it). */
+		rangeStart?: number;
 		duration?: number;
 	}): ExportResult | null {
-		const sizeIssue = getCanvasSizeIssue(canvasSize);
+		// Only the sound: no picture to check, nor media that are only seen.
+		const sound = format === "wav";
+		const sizeIssue = sound ? null : getCanvasSizeIssue(canvasSize);
 		if (sizeIssue) return { success: false, error: describeCanvasSizeIssue(sizeIssue), issue: sizeIssue };
 		const output = exportOutputSize({ canvas: canvasSize, size });
 		// A size above the canvas is drawn at that size, so the device must hold it, or it would be drawn smaller.
-		const overLimit = exportSizeIssue(output, getRendererLimits().maxSurfaceDimension);
+		const overLimit = sound ? undefined : exportSizeIssue(output, getRendererLimits().maxSurfaceDimension);
 		if (overLimit?.kind === "sizeOverLimit") {
 			return {
 				success: false,
@@ -257,10 +271,10 @@ export class RendererManager {
 		if (allowMissing === true) return null;
 		const { tracks } = scene;
 		const { media } = this.editor;
-		const visual = collectVisibleMedia({ tracks, scenes, duration })
+		const visual = sound ? [] : collectVisibleMedia({ tracks, scenes, rangeStart, duration })
 			.map(({ mediaId, name, type }) => ({ id: mediaId, name, requiresUrl: true, types: [type] }));
-		const audio = includeAudio ? collectAudibleCandidates({
-			tracks, scenes, duration, mediaAssets: media.getAssets(), includeMissingVideo: true,
+		const audio = includeAudio || sound ? collectAudibleCandidates({
+			tracks, scenes, rangeStart, duration, mediaAssets: media.getAssets(), includeMissingVideo: true,
 			silentMissingVideoIds: new Set(media.getMissingMedia().filter(({ hasAudio }) => hasAudio === false).map(({ id }) => id)),
 		}).flatMap(({ element }) => {
 			if (isElementMuted({ element })) return [];
@@ -268,7 +282,7 @@ export class RendererManager {
 			const types: MediaType[] = element.type === "video" ? ["video"] : ["audio", "video"];
 			return [{ id: element.mediaId, name: element.name, types }];
 		}) : [];
-		const luts = collectVisibleLuts({ tracks, scenes, duration })
+		const luts = sound ? [] : collectVisibleLuts({ tracks, scenes, rangeStart, duration })
 			.map(({ mediaId, name }) => ({ id: mediaId, name, types: ["lut"] satisfies MediaType[] }));
 		const missingMedia = media.getMissingReferences([...visual, ...luts, ...audio]);
 		return missingMedia.length ? unavailableMedia(missingMedia) : null;
@@ -340,13 +354,15 @@ export class RendererManager {
 		const gif = options.format === "gif" ? options.gif ?? DEFAULT_GIF_OPTIONS : undefined;
 		const quality = gif ? "very_high" : options.quality;
 		const fps = gif ? { numerator: gif.fps, denominator: 1 } : options.fps;
-		const includeAudio = gif ? false : options.includeAudio;
+		const soundOnly = options.format === "wav";
+		const includeAudio = gif ? false : soundOnly || options.includeAudio;
 		const bitrate = gif ? undefined : options.bitrate;
 		const loudness = gif ? undefined : options.loudness;
 		const mediaFailure = new AbortController();
 		// Aborted as the export ends, however it ends: a mix still waiting on a read lets go of it.
 		const finished = new AbortController();
-		const signal = AbortSignal.any([callerSignal, mediaFailure.signal, rendererDevice.signal, finished.signal]);
+		// Only the sound needs no graphics.
+		const signal = AbortSignal.any([callerSignal, mediaFailure.signal, ...(soundOnly ? [] : [rendererDevice.signal]), finished.signal]);
 		let audioBlocks: AsyncGenerator<AudioBuffer, void, unknown> | undefined;
 		let kept: KeptFrames | null = null;
 		let stoppedAt = () => 0;
@@ -367,20 +383,26 @@ export class RendererManager {
 				return { success: false, error: "No active project", issue: { kind: "noProject" } };
 			}
 
-			const duration = exported.id === active.id ? this.editor.timeline.getTotalDuration() : calculateTotalDuration({ tracks });
-			if (duration === 0) {
+			const total = exported.id === active.id ? this.editor.timeline.getTotalDuration() : calculateTotalDuration({ tracks });
+			if (total === 0) {
 				return { success: false, error: "Project is empty", issue: { kind: "empty" } };
 			}
+			const part = exportPart({ range: options.range, total, fps: activeProject.settings.fps });
+			if (part === "empty") {
+				return { success: false, error: "The range has no frame of the timeline in it", issue: { kind: "emptyRange" } };
+			}
+			const { start: rangeStart, end: duration } = part ?? { start: 0, end: total };
+			const seconds = (duration - rangeStart) / TICKS_PER_SECOND;
 
 			// Text added since the project opened may still be loading its font: wait a little for it.
 			let fontsIn = false;
-			await waitWithAbort(waitAtMost(this.editor.project.loadSceneFonts().then((all) => { fontsIn = all !== false; }), FONT_WAIT_MS), signal);
+			if (!soundOnly) await waitWithAbort(waitAtMost(this.editor.project.loadSceneFonts().then((all) => { fontsIn = all !== false; }), FONT_WAIT_MS), signal);
 
 			const exportFps = fps ?? activeProject.settings.fps;
 			const { background, shutterAngle } = activeProject.settings;
 			const canvasSize = sceneCanvas({ scenes, sceneId: exported.id, projectCanvas: activeProject.settings.canvasSize });
 			const size = gif ? gifSourceSize(canvasSize, gif.width) : options.size;
-			const format: VideoExportFormat = options.format === "gif" ? gifVideoFormat(exportOutputSize({ canvas: canvasSize, size })) : options.format;
+			const format: VideoExportFormat = options.format === "gif" ? gifVideoFormat(exportOutputSize({ canvas: canvasSize, size })) : options.format === "wav" ? "mp4" : options.format;
 
 			const { media } = this.editor;
 			if (media.isLoadingMedia()) {
@@ -401,17 +423,17 @@ export class RendererManager {
 			// encoded, and one put back is read again (one look at the folder).
 			await waitWithAbort(media.checkStoredMedia({ projectId: activeProject.metadata.id }), signal);
 
-			const preflight = this.checkExport({ format, allowMissing, includeAudio, scene: exported, scenes, canvasSize, size, duration });
+			const preflight = this.checkExport({ format: soundOnly ? "wav" : format, allowMissing, includeAudio, scene: exported, scenes, canvasSize, size, rangeStart, duration });
 			if (preflight) return preflight;
 			// Frames kept for going on after a stop must be the ones made next time: not text in a fallback font, or
 			// code being worked on. (A GIF's video is short.)
-			let keep = fontsIn && !gif && process.env.NODE_ENV !== "development";
+			let keep = fontsIn && !gif && !soundOnly && process.env.NODE_ENV !== "development";
 			if (gif) await checkGifServer(signal);
 			else {
 				const { bitrate: videoBitrate } = exportVideoBitrate({
 					...exportOutputSize({ canvas: canvasSize, size }), quality, bitrate, fps: frameRateToFloat(exportFps), codec: format === "webm" ? "vp9" : "avc",
 				});
-				const bytes = estimateExportBytes({ videoBitrate, seconds: duration / TICKS_PER_SECOND, sound: !!includeAudio });
+				const bytes = soundOnly ? wavBytes(seconds) : estimateExportBytes({ videoBitrate, seconds, sound: !!includeAudio });
 				const taken = await keptBytes();
 				const check = (kept: number) => checkExportRoom({ bytes, saved, hidden: this.editor.renderOnly, kept, signal });
 				const room = await check(taken).catch(async (error) => {
@@ -422,10 +444,10 @@ export class RendererManager {
 				});
 				keep &&= room.keep;
 			}
-			if (rendererDevice.status.state !== "idle") rendererDevice.requireReady();
+			if (!soundOnly && rendererDevice.status.state !== "idle") rendererDevice.requireReady();
 			const mediaAssets = media.getAssets();
 			const assetsById = new Map(mediaAssets.map((asset) => [asset.id, asset]));
-			const videoIds = new Set(collectVisibleMedia({ tracks, scenes, duration })
+			const videoIds = new Set((soundOnly ? [] : collectVisibleMedia({ tracks, scenes, rangeStart, duration }))
 				.filter(({ type }) => type === "video").map(({ mediaId }) => mediaId));
 			const videoProbes = new Map<MediaAsset["file"], MediaLoadFailure["error"] | undefined>();
 			let checked = 0;
@@ -462,6 +484,7 @@ export class RendererManager {
 					if (allowMissing !== true) mediaFailure.abort();
 					signal.throwIfAborted();
 				};
+				const frames = mixFrames({ duration, sampleRate: EXPORT_SAMPLE_RATE }) - Math.floor(rangeStart / TICKS_PER_SECOND * EXPORT_SAMPLE_RATE);
 				let gain = 1;
 				let replay: ((gain: number) => AsyncGenerator<AudioBuffer, void, unknown>) | undefined;
 				if (loudness !== undefined) {
@@ -470,10 +493,10 @@ export class RendererManager {
 					onStage?.({ kind: "measuring-loudness" });
 					const measured = await measureLoudnessGain({
 						target: loudness, sampleRate: EXPORT_SAMPLE_RATE,
-						mix: (options) => guardBlockStalls(mixTimelineAudio({ tracks, mediaAssets: exportAssets, duration, scenes, signal, onFailure, ceiling: LOUDNESS_PEAK_CEILING, ...options }), "mixing audio"),
+						mix: (options) => guardBlockStalls(mixTimelineAudio({ tracks, mediaAssets: exportAssets, rangeStart, duration, scenes, signal, onFailure, ceiling: LOUDNESS_PEAK_CEILING, ...options }), "mixing audio"),
 						keep: { bytes: keptMixBytes(), ceiling: LOUDNESS_PEAK_CEILING },
 						signal,
-						frames: mixFrames({ duration, sampleRate: EXPORT_SAMPLE_RATE }),
+						frames,
 						onProgress: onStage && loudnessStages({ onStage }),
 					});
 					const { before, gainDb } = measured;
@@ -487,11 +510,18 @@ export class RendererManager {
 				signal.throwIfAborted();
 				// A kept mix is not read again: what is encoded is what was measured (a file that fails only on a
 				// second read no longer changes the encoded sound).
-				const mixed = replay?.(gain) ?? mixTimelineAudio({ tracks, mediaAssets: exportAssets, duration, scenes, signal, gain, onFailure, ...(loudness !== undefined ? { ceiling: LOUDNESS_PEAK_CEILING } : {}) });
+				const mixed = replay?.(gain) ?? mixTimelineAudio({ tracks, mediaAssets: exportAssets, rangeStart, duration, scenes, signal, gain, onFailure, ...(loudness !== undefined ? { ceiling: LOUDNESS_PEAK_CEILING } : {}) });
 				// Each block must come in time (its first one here, before the encoder's own guard takes over).
 				audioBlocks = guardBlockStalls(afterMeter ? metered(mixed, afterMeter) : mixed, "mixing audio");
 				const first = await audioBlocks.next();
 				if (!first.done) firstAudioBlock = first.value;
+				if (soundOnly) {
+					if (!firstAudioBlock) return { success: false, error: "Nothing in this part of the timeline has sound", issue: { kind: "silent" } };
+					const { writeSoundFile } = await waitWithAbort(import("@/export/sound-file"), signal);
+					const file = await writeSoundFile({ first: firstAudioBlock, blocks: audioBlocks, frames, signal, onProgress: (share) => onProgress?.({ progress: 0.05 + share * 0.95 }) });
+					if (!file) return { success: false, error: "Export failed to produce buffer", issue: { kind: "noBuffer" } };
+					return { success: true, file, ...(loudnessReport && { loudness: measuredAfter(loudnessReport, afterMeter) }) };
+				}
 			}
 
 			onStage?.({ kind: "starting-encoding" });
@@ -500,7 +530,7 @@ export class RendererManager {
 			const scene = buildScene({
 				tracks,
 				mediaAssets: exportAssets,
-				duration,
+				duration: total,
 				canvasSize,
 				background,
 				shutterAngle,
@@ -515,7 +545,7 @@ export class RendererManager {
 			// The same export goes on where it stopped last time.
 			const key = keep && await keptFramesKey({
 				projectId: activeProject.metadata.id, sceneId: exported.id, scenes, assets: exportAssets,
-				settings: { canvasSize, scale, duration, fps: exportFps, format, quality, bitrate, background, shutterAngle,
+				settings: { canvasSize, scale, rangeStart, duration, fps: exportFps, format, quality, bitrate, background, shutterAngle,
 					fonts: (await loadCustomFontList()).map(({ file, version }) => [file, version]) },
 			}).catch(() => null);
 			if (key) kept = await KeptFrames.open({ key, fps: frameRateToFloat(exportFps) });
@@ -549,7 +579,7 @@ export class RendererManager {
 				onProgress?.({ progress: overall(from) });
 			});
 
-			const file = await exporter.export({ rootNode: scene, signal, onFinalize: onStage && (() => onStage({ kind: "finalizing" })) });
+			const file = await exporter.export({ rootNode: scene, range: { start: rangeStart, end: duration }, signal, onFinalize: onStage && (() => onStage({ kind: "finalizing" })) });
 			if (signal.aborted) releaseExportFile({ file });
 			signal.throwIfAborted();
 
@@ -569,11 +599,7 @@ export class RendererManager {
 			}
 
 			const video = exporter.videoReport();
-			if (loudnessReport && afterMeter) {
-				const after = afterMeter.integrated();
-				loudnessReport.after = Number.isFinite(after) ? round2(after) : null;
-			}
-			return { success: true, file, ...(video && { video }), ...(loudnessReport && { loudness: loudnessReport }) };
+			return { success: true, file, ...(video && { video }), ...(loudnessReport && { loudness: measuredAfter(loudnessReport, afterMeter) }) };
 		} catch (error) {
 			const share = stoppedAt();
 			const keptShare = share > 0 ? { kept: share } : {};

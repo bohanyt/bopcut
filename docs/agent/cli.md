@@ -12,6 +12,8 @@ bun run agent selection
 bun run agent notes
 bun run agent export --name "Final" --format mp4
 bun run agent export --name "Review" --preview
+bun run agent export --name "Teaser" --start 3 --end 6.5
+bun run agent export --name "Sound" --format wav --loudness -16
 bun run agent frames --times 0,1,2 --width 960
 bun run agent words --project-id ID --media stream.mp4
 bun run agent transcript-view --project-id ID --timeline

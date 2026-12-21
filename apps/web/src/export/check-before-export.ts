@@ -30,6 +30,9 @@ export type ExportCheck =
 
 export type ExportCheckKind = ExportCheck["kind"];
 
+/** What can be wrong with only the sound: not a gap in the picture, nor where text sits. */
+export const SOUND_CHECKS: ReadonlySet<ExportCheckKind> = new Set(["offline", "light", "cut-word", "review", "rejected"]);
+
 /** Moments sampled across each text clip: enough to see it sit outside the frame, few enough to stay quick. */
 const TEXT_SAMPLES = [0.1, 0.5, 0.9];
 
