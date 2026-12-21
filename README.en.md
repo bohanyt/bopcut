@@ -4,7 +4,7 @@
 
 **A free video editor that runs on your own computer, where an AI can edit on the same timeline as you.**
 
-Cut video, animate 3D characters and shape the sound on one timeline, which usually takes three programs. It works like the editors you know. If you want help, connect an AI and tell it what to change: its edits appear on your timeline, and one Undo takes them back.
+Drag in a video from YouTube and cut it, clip a stream that is still live, animate 3D characters and shape the sound, all on one timeline. That usually takes several programs. It works like the editors you know. If you want help, connect an AI and tell it what to change: its edits appear on your timeline, and one Undo takes them back.
 
 You don't need an AI to use it. You don't need an account either, there is no watermark, and your videos stay on your computer.
 
@@ -20,9 +20,23 @@ You don't need an AI to use it. You don't need an account either, there is no wa
 
 Found a meme, a GIF or a photo on Google Images, Pinterest or any other page? **Drag it straight to the timeline.** No saving it first, no digging through Downloads. A GIF becomes a video clip by itself, and a transparent picture stays transparent.
 
-**A video's link can be dragged in too**, from YouTube, Twitch, TikTok and many other sites. A light copy arrives in seconds, so you start cutting right away. Its full quality downloads in the background, in a small window, and then takes its place by itself. The cuts and effects you made meanwhile stay as they are.
+### Drag in a video's link and start cutting
 
-Only need a part, such as 20 seconds of a three-hour stream? Say from which minute to which, and **only that part is downloaded**.
+<p align="center"><img src="docs/readme/link.gif" alt="A video's link is dragged from a web page to the timeline. While it is being cut, its full quality downloads in a small window and takes its place" width="760"></p>
+
+**From YouTube, Twitch, TikTok and many other sites.** A light copy arrives within seconds, so you start cutting right away. Its full quality downloads in the background, in a small window, and then takes its place by itself. The cuts and effects you made meanwhile stay as they are.
+
+### Clip a stream while it is still live
+
+Something great just happened on a stream? Drag in its link and press **the last 30 seconds**, or 1, 2, 5 or 10 minutes. The moment is on your timeline while the streamer is still talking, and nothing else gets downloaded. (How far back you can go is up to the site.)
+
+### Search for a sentence, take only that part
+
+<p align="center"><img src="docs/readme/said.gif" alt="A video's link is pasted, a phrase is searched in what is said, and only that sentence is downloaded and played on the timeline" width="760"></p>
+
+Paste a link and press **Read what is said**. Search for a word, click the sentence, and **only those seconds are downloaded**, even from a three-hour video. No need to watch it all or to note the minutes.
+
+This works right away for videos with captions. A live stream has none yet, so bopcut listens to it instead, and for that it needs **a key of Groq, OpenRouter or Google**, pasted once in the **Setup** tab on the home page. Your AI can read streams this way too, and find the moment for you.
 
 ### A 3D studio inside a video editor
 
@@ -52,7 +66,7 @@ No trip to an audio app. You hear every change at once while the video plays:
 
 Put the effects in any order, then use them on the whole track at once.
 
-### Find a moment by what was said
+### Find a moment in your own recording
 
 <p align="center"><img src="docs/readme/moments.gif" alt="Searching a word in a long recording and adding only that passage to the timeline" width="760"></p>
 
@@ -150,4 +164,4 @@ Any app that speaks MCP can join: a command-line agent, an AI code editor, or a 
 
 bopcut is built on **OpenCut (classic)** by the [OpenCut](https://github.com/opencut-app/opencut-classic) team. The editor underneath is their work; their README is kept [here](docs/opencut-original-readme.md). Like OpenCut, bopcut is free under the MIT license: see [LICENSE](LICENSE).
 
-In the recordings above: the Earth at night is from NASA, the cat GIF from Wikimedia Commons (CC0), and the robot is [RobotExpressive](https://github.com/mrdoob/three.js/tree/dev/examples/models/gltf/RobotExpressive) by Tomás Laulhé, with changes by Don McCurdy (CC0).
+In the recordings above, the waits for downloads are cut short. The Earth at night is from NASA, the cat GIF from Wikimedia Commons (CC0), the films are [Big Buck Bunny](https://peach.blender.org/), [Sintel](https://durian.blender.org/) and [Tears of Steel](https://mango.blender.org/), © Blender Foundation (CC BY 3.0), and the robot is [RobotExpressive](https://github.com/mrdoob/three.js/tree/dev/examples/models/gltf/RobotExpressive) by Tomás Laulhé, with changes by Don McCurdy (CC0).

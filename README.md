@@ -4,7 +4,7 @@
 
 **Editor video gratis yang jalan di komputermu sendiri, dan AI bisa ikut mengedit di timeline yang sama.**
 
-Potong video, animasikan karakter 3D, dan bentuk suaranya di satu timeline yang sama, yang biasanya butuh tiga program. Cara pakainya seperti editor yang sudah kamu kenal. Kalau mau dibantu, sambungkan AI dan bilang apa yang mau diubah: editannya muncul di timeline-mu, dan sekali Undo semuanya kembali.
+Seret video dari YouTube lalu potong, klip siaran yang masih live, animasikan karakter 3D, dan bentuk suaranya, semuanya di satu timeline. Biasanya itu butuh beberapa program. Cara pakainya seperti editor yang sudah kamu kenal. Kalau mau dibantu, sambungkan AI dan bilang apa yang mau diubah: editannya muncul di timeline-mu, dan sekali Undo semuanya kembali.
 
 Tanpa AI pun bisa dipakai. Tidak perlu akun, tidak ada watermark, dan videomu tetap di komputermu.
 
@@ -20,9 +20,23 @@ Tanpa AI pun bisa dipakai. Tidak perlu akun, tidak ada watermark, dan videomu te
 
 Nemu meme, GIF, atau foto di Google Images, Pinterest, atau halaman mana pun? **Seret langsung ke timeline.** Tidak perlu disimpan dulu, tidak perlu cari di folder Downloads. GIF-nya otomatis jadi klip video, dan gambar transparan tetap transparan.
 
-**Link video juga bisa diseret**, dari YouTube, Twitch, TikTok, dan banyak situs lain. Versi ringannya masuk dalam hitungan detik, jadi kamu langsung mulai memotong. Kualitas penuhnya diunduh di latar, kelihatan di jendela kecil, lalu menggantikan versi ringannya sendiri. Potongan dan efek yang sudah kamu buat tidak berubah.
+### Seret link video, langsung potong
 
-Cuma butuh sebagian, misalnya 20 detik dari siaran tiga jam? Sebut dari menit berapa sampai berapa, dan **hanya bagian itu yang diunduh**.
+<p align="center"><img src="docs/readme/link.gif" alt="Link video diseret dari halaman web ke timeline. Sambil dipotong, kualitas penuhnya diunduh di jendela kecil lalu menggantikannya" width="760"></p>
+
+**Dari YouTube, Twitch, TikTok, dan banyak situs lain.** Versi ringannya masuk dalam hitungan detik, jadi kamu langsung mulai memotong. Kualitas penuhnya diunduh di latar, kelihatan di jendela kecil, lalu menggantikan versi ringannya sendiri. Potongan dan efek yang sudah kamu buat tidak berubah.
+
+### Klip siaran yang masih live
+
+Barusan ada momen seru di live? Seret link-nya, lalu tekan **30 detik terakhir**, atau 1, 2, 5, sampai 10 menit. Momennya sudah ada di timeline-mu selagi streamer-nya masih ngomong, dan sisanya tidak ikut diunduh. (Seberapa jauh bisa mundur tergantung situsnya.)
+
+### Cari satu kalimat, ambil bagian itu saja
+
+<p align="center"><img src="docs/readme/said.gif" alt="Link video ditempel, satu kalimat dicari di ucapannya, lalu hanya kalimat itu yang diunduh dan diputar di timeline" width="760"></p>
+
+Tempel link, lalu tekan **Baca yang diucapkan**. Cari satu kata, klik kalimatnya, dan **hanya beberapa detik itu yang diunduh**, walau videonya tiga jam. Tidak perlu nonton semuanya atau mencatat menitnya.
+
+Untuk video yang punya caption, ini langsung jalan. Siaran live belum punya caption, jadi bopcut yang mendengarkannya, dan untuk itu perlu **key dari Groq, OpenRouter, atau Google**, ditempel sekali saja di tab **Persiapan** di halaman awal. AI-mu juga bisa membaca siaran dengan cara ini, lalu mencarikan momennya.
 
 ### Studio 3D di dalam editor video
 
@@ -52,7 +66,7 @@ Tidak perlu pindah ke aplikasi audio. Semuanya kedengaran saat itu juga sambil v
 
 Susun efeknya sesukamu, lalu pakai di seluruh trek sekaligus.
 
-### Cari momen dari omongannya
+### Cari momen di rekamanmu sendiri
 
 <p align="center"><img src="docs/readme/moments.gif" alt="Mencari satu kata di rekaman panjang, lalu memasukkan bagian itu saja ke timeline" width="760"></p>
 
@@ -150,4 +164,4 @@ Aplikasi apa pun yang bisa MCP bisa ikut: agen di terminal, editor kode dengan A
 
 bopcut dibangun di atas **OpenCut (classic)** buatan tim [OpenCut](https://github.com/opencut-app/opencut-classic). Editor dasarnya karya mereka; README aslinya disimpan [di sini](docs/opencut-original-readme.md). Seperti OpenCut, bopcut gratis dengan lisensi MIT: lihat [LICENSE](LICENSE).
 
-Pada rekaman di atas: Bumi di malam hari dari NASA, GIF kucing dari Wikimedia Commons (CC0), dan robotnya [RobotExpressive](https://github.com/mrdoob/three.js/tree/dev/examples/models/gltf/RobotExpressive) buatan Tomás Laulhé, dengan perubahan dari Don McCurdy (CC0).
+Pada rekaman di atas, waktu tunggu unduhannya dipersingkat. Bumi di malam hari dari NASA, GIF kucing dari Wikimedia Commons (CC0), filmnya [Big Buck Bunny](https://peach.blender.org/), [Sintel](https://durian.blender.org/), dan [Tears of Steel](https://mango.blender.org/), © Blender Foundation (CC BY 3.0), dan robotnya [RobotExpressive](https://github.com/mrdoob/three.js/tree/dev/examples/models/gltf/RobotExpressive) buatan Tomás Laulhé, dengan perubahan dari Don McCurdy (CC0).
