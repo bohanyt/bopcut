@@ -9,7 +9,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-    paths: ["script/start-local.mjs", "apps/web/next.config.ts", ".github/workflows/editor-builds.yml"]
+    paths: ["script/start-local.mjs", "apps/web/next.config.ts", "package.json", "apps/web/package.json", "bun.lock", ".github/workflows/editor-builds.yml"]
   workflow_dispatch:
 
 permissions:
@@ -42,6 +42,8 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
+          # The update below starts from an earlier version.
+          fetch-depth: 100
 
       - name: Install Bun
         uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76
@@ -74,6 +76,43 @@ jobs:
           curl -fsS http://127.0.0.1:3111/api/mcp -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" \
             -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | grep -q submit_draft
           du -sm .git/bopencut-local/builds ready
+
+      # How everyone gets a new version: a copy that runs a published one finds this one when it starts.
+      - name: Update the published editor to this one
+        if: runner.os == 'Windows'
+        env:
+          BOPCUT_PREBUILT: "1"
+          PUBLISHED: https://github.com/${{ github.repository }}/releases/download/editor-builds
+        run: |
+          git checkout -q -B main
+          for commit in $(git rev-list HEAD~1 -50); do
+            curl -fsIL -o /dev/null "$PUBLISHED/bopcut-$commit-win32-x64.tar.gz.sha256" 2> /dev/null && old=$commit && break
+          done
+          echo "From ${old:?no published version before this one} to $(git rev-parse HEAD)"
+          git clone -q . "$RUNNER_TEMP/installed"
+          bun -e 'Bun.serve({ port: 3198, hostname: "127.0.0.1", fetch: async (request) => {
+            const file = Bun.file("ready" + new URL(request.url).pathname);
+            return await file.exists() ? new Response(file) : new Response("", { status: 404 });
+          } })' &
+          cd "$RUNNER_TEMP/installed"
+          git reset -q --hard "$old"
+          # Starts the copy with builds from $1 and checks that the editor, a 3D decoder and the Lottie player answer.
+          # The launcher ends with its editor.
+          start() {
+            local log="$RUNNER_TEMP/installed.log"
+            BOPCUT_BUILDS_URL=$1 bun script/start-local.mjs --port=3112 "${@:2}" > "$log" 2>&1 &
+            local launcher=$!
+            for attempt in $(seq 1 90); do grep -q "Open http" "$log" && break; sleep 1; done
+            cat "$log"
+            for address in "" api/model3d/decoders/draco_decoder.wasm api/lottie/player.wasm; do curl -fsS -o /dev/null "http://127.0.0.1:3112/$address"; done
+            powershell -Command 'Stop-Process -Force -Id (Get-NetTCPConnection -LocalPort 3112 -State Listen).OwningProcess'
+            wait $launcher || true
+          }
+          start "$PUBLISHED" --no-update
+          start http://127.0.0.1:3198
+          grep -q "Updated bopcut to" "$RUNNER_TEMP/installed.log"
+          test "$(git rev-parse HEAD)" = "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)"
+          test ! -e .git/bopencut-local/source
 
       - name: Keep the archive for publishing
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
