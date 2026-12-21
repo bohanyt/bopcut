@@ -35,20 +35,33 @@ export function createAudioCheckpoint(signal?: AbortSignal): () => Promise<void>
 	};
 }
 
-/** Copy a packet into stereo using speaker order. Mono is duplicated and LFE is omitted. */
-function copyStereo({
-	source, target, from, to, offset,
-}: {
+function copyStereo({ source, target, ...range }: {
 	source: AudioBuffer;
 	target: AudioBuffer;
 	from: number;
 	to: number;
 	offset: number;
 }): void {
-	const count = source.numberOfChannels;
-	const channels = Array.from({ length: count }, (_, index) => source.getChannelData(index));
-	const left = target.getChannelData(0);
-	const right = target.getChannelData(1);
+	mixToStereo({
+		channels: Array.from({ length: source.numberOfChannels }, (_, index) => source.getChannelData(index)),
+		left: target.getChannelData(0),
+		right: target.getChannelData(1),
+		...range,
+	});
+}
+
+/** Copy a packet into stereo using speaker order. Mono is duplicated and LFE is omitted. */
+export function mixToStereo({
+	channels, left, right, from, to, offset,
+}: {
+	channels: Float32Array[];
+	left: Float32Array;
+	right: Float32Array;
+	from: number;
+	to: number;
+	offset: number;
+}): void {
+	const count = channels.length;
 	if (count <= 2) {
 		left.set(channels[0].subarray(from, to), offset);
 		right.set(channels[count - 1].subarray(from, to), offset);

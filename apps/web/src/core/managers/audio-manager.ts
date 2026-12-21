@@ -17,6 +17,7 @@ import { collectElementsById, type GatheredSound, playedElementId, scenesDifferO
 import type { SceneTracks, TimelineElement, TScene } from "@/timeline/types";
 import { createSpeedReader, needsSpeedReader } from "@/retime";
 import { decodeAudioWindow, downmixToStereo, openAudioInput } from "@/media/audio-window";
+import { canReadSoundInWorker, type PreviewSink, PreviewSoundReader } from "@/media/preview-sound";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { mediaSource } from "@/media/media-file";
 import {
@@ -26,8 +27,14 @@ import {
 	type WrappedAudioBuffer,
 } from "mediabunny";
 
-const LOOKAHEAD_SECONDS = 2;
-const STREAM_AHEAD_SECONDS = 1;
+/** How long before its start a clip's sound is opened. */
+const LOOKAHEAD_SECONDS = 4;
+/** How much sound waits at the sound card: a page busy for less than this is not heard. */
+const STREAM_AHEAD_SECONDS = 3;
+/** Sound that comes this much too late is not caught up with part by part: reading goes on at the playhead. */
+const LATE_SECONDS = 0.5;
+/** How far before the playhead reading goes on after that: more each time it is late again, up to the last. */
+const SKIP_AHEAD_SECONDS = [0.25, 0.5, 1, 2] as const;
 const BACKGROUND_STREAM_BATCH_SECONDS = 0.25;
 
 /**
@@ -88,8 +95,10 @@ export class AudioManager {
 	private clips: AudioClipSource[] = [];
 	/** What the playing sound was gathered from; null until it is, when nothing plays, and when a part of it failed: the next change then tries it again. */
 	private gathered: GatheredSound | null = null;
-	private sinks = new Map<string, Promise<AudioBufferSink | null>>();
-	private inputs = new Map<string, Input>();
+	private sinks = new Map<string, Promise<PreviewSink | null>>();
+	/** The open files behind the sinks, by the same key: in the worker, or on the page where that cannot be. */
+	private inputs = new Map<string, { dispose: () => void }>();
+	private reader = canReadSoundInWorker() ? new PreviewSoundReader() : null;
 	private activeClipIds = new Set<string>();
 	private clipIterators = new Map<
 		string,
@@ -135,6 +144,7 @@ export class AudioManager {
 		}
 		this.unsubscribers = [];
 		this.disposeSinks();
+		this.reader?.dispose();
 		if (this.audioContext) {
 			void this.audioContext.close().catch((error) => {
 				console.warn("Failed to close preview audio:", error);
@@ -203,7 +213,7 @@ export class AudioManager {
 			this.followLiveSettings();
 			return;
 		}
-		this.handleMediaChange();
+		this.restartSound();
 	};
 
 	/**
@@ -304,13 +314,26 @@ export class AudioManager {
 		return true;
 	}
 
+	/**
+	 * Another file imported, or words or a picture found for one, changes the media list but none of the
+	 * files that play: the sound goes on. Only the files it does not use are opened again when they play.
+	 */
 	private handleMediaChange = (): void => {
+		if (this.stillSoundsTheSame()) {
+			const heard = new Set(this.clips.map(({ sourceKey }) => sourceKey));
+			for (const sourceKey of [...this.inputs.keys()]) if (!heard.has(sourceKey)) this.disposeSink(sourceKey);
+			return;
+		}
+		this.restartSound();
+	};
+
+	private restartSound(): void {
 		this.disposeSinks();
 
 		if (this.isPlayingForwards() && !this.editor.playback.getIsScrubbing()) {
 			void this.startPlayback();
 		}
-	};
+	}
 
 	private handlePlaybackUpdate = (): void => {
 		if (!this.playbackAnchor) return;
@@ -538,23 +561,39 @@ export class AudioManager {
 		if (!sink || signal.aborted) return;
 
 		const rate = clampRetimeRate({ rate: clip.retime?.rate ?? 1 });
-		const localStart = Math.max(0, this.editor.playback.getPlaybackTime() - clip.startTime);
-		if (localStart >= clip.duration) return;
-		const iterator = sink.buffers(clip.trimStart + localStart * rate, clip.trimStart + clip.duration * rate);
-		this.clipIterators.set(clip.id, iterator);
-		try {
-			for await (const { buffer, timestamp } of iterator) {
-				if (signal.aborted) break;
+		for (let skips = 0, late = true; late; skips++) {
+			const localStart = this.localReadStart(clip, skips);
+			if (localStart >= clip.duration) return;
+			late = false;
+			const iterator = sink.buffers(clip.trimStart + localStart * rate, clip.trimStart + clip.duration * rate, signal);
+			this.clipIterators.set(clip.id, iterator);
+			try {
+				for await (const { buffer, timestamp } of iterator) {
+					if (signal.aborted) return;
 
-				const bufferLocalTime = (timestamp - clip.trimStart) / rate;
-				if (bufferLocalTime >= clip.duration) break;
-				await this.waitForStream(clip.startTime + bufferLocalTime - STREAM_AHEAD_SECONDS * (this.playbackAnchor?.speed ?? 1));
-				if (signal.aborted) break;
-				this.scheduleBuffer({ clip, buffer, bufferLocalTime, rate });
+					const bufferLocalTime = (timestamp - clip.trimStart) / rate;
+					if (bufferLocalTime >= clip.duration) return;
+					late = this.isTooLate(clip, bufferLocalTime + buffer.duration / rate);
+					if (late) break;
+					await this.waitForStream(clip.startTime + bufferLocalTime - STREAM_AHEAD_SECONDS * (this.playbackAnchor?.speed ?? 1));
+					if (signal.aborted) return;
+					this.scheduleBuffer({ clip, buffer, bufferLocalTime, rate });
+				}
+			} finally {
+				if (this.clipIterators.get(clip.id) === iterator) this.clipIterators.delete(clip.id);
 			}
-		} finally {
-			if (this.clipIterators.get(clip.id) === iterator) this.clipIterators.delete(clip.id);
 		}
+	}
+
+	/** Where in the clip reading starts: at the playhead, and further on each time it came too late (`skips`). */
+	private localReadStart(clip: AudioClipSource, skips = 0): number {
+		const ahead = skips === 0 ? 0 : SKIP_AHEAD_SECONDS[Math.min(skips, SKIP_AHEAD_SECONDS.length) - 1] * (this.playbackAnchor?.speed ?? 1);
+		return Math.max(0, this.editor.playback.getPlaybackTime() + ahead - clip.startTime);
+	}
+
+	/** Whether sound that ends at `localEnd` in the clip is long past, on a computer too busy to keep up. */
+	private isTooLate(clip: AudioClipSource, localEnd: number): boolean {
+		return clip.startTime + localEnd < this.editor.playback.getPlaybackTime() - LATE_SECONDS * (this.playbackAnchor?.speed ?? 1);
 	}
 
 	/** A clip on a speed ramp, or with its pitch kept or shifted: its sound is made at its speed as the export makes it. */
@@ -565,30 +604,34 @@ export class AudioManager {
 		const audioContext = this.audioContext;
 		if (!audioContext || signal.aborted) return;
 		const { sampleRate } = audioContext;
-		const firstFrame = Math.ceil(Math.max(0, this.editor.playback.getPlaybackTime() - clip.startTime) * sampleRate);
 		const endFrame = Math.ceil(clip.duration * sampleRate);
-		if (firstFrame >= endFrame) return;
+		if (Math.ceil(this.localReadStart(clip) * sampleRate) >= endFrame) return;
 
 		const input = openAudioInput(clip.file);
 		try {
-			const read = createSpeedReader({
-				clip: clip.timelineElement,
-				readWindow: (start, end) => decodeAudioWindow({ input, start, end, signal, track: clip.audioTrack }),
-				...resolvePitchSourceEnd(clip.timelineElement),
-				firstFrame, endFrame, sampleRate, signal,
-			});
-			for (let frame = firstFrame; frame < endFrame; frame += sampleRate) {
-				const localTime = frame / sampleRate;
-				await this.waitForStream(clip.startTime + localTime - STREAM_AHEAD_SECONDS * (this.playbackAnchor?.speed ?? 1));
-				if (signal.aborted) return;
-				const pending = this.pitchRead.then(() => {
-					signal.throwIfAborted();
-					return read(Math.min(sampleRate, endFrame - frame));
+			for (let skips = 0, late = true; late; skips++) {
+				const firstFrame = Math.ceil(this.localReadStart(clip, skips) * sampleRate);
+				late = false;
+				const read = createSpeedReader({
+					clip: clip.timelineElement,
+					readWindow: (start, end) => decodeAudioWindow({ input, start, end, signal, track: clip.audioTrack }),
+					...resolvePitchSourceEnd(clip.timelineElement),
+					firstFrame, endFrame, sampleRate, signal,
 				});
-				this.pitchRead = pending.then(() => {}, () => {});
-				const buffer = await pending;
-				if (signal.aborted) return;
-				this.scheduleBuffer({ clip, buffer, bufferLocalTime: localTime, rate: 1 });
+				for (let frame = firstFrame; frame < endFrame && !late; frame += sampleRate) {
+					const localTime = frame / sampleRate;
+					await this.waitForStream(clip.startTime + localTime - STREAM_AHEAD_SECONDS * (this.playbackAnchor?.speed ?? 1));
+					if (signal.aborted) return;
+					const pending = this.pitchRead.then(() => {
+						signal.throwIfAborted();
+						return read(Math.min(sampleRate, endFrame - frame));
+					});
+					this.pitchRead = pending.then(() => {}, () => {});
+					const buffer = await pending;
+					if (signal.aborted) return;
+					this.scheduleBuffer({ clip, buffer, bufferLocalTime: localTime, rate: 1 });
+					late = this.isTooLate(clip, localTime + buffer.duration);
+				}
 			}
 		} finally {
 			input.dispose();
@@ -688,18 +731,46 @@ export class AudioManager {
 		this.sinks.clear();
 	}
 
-	private getAudioSink({ clip }: { clip: AudioClipSource }): Promise<AudioBufferSink | null> {
+	private disposeSink(sourceKey: string): void {
+		this.inputs.get(sourceKey)?.dispose();
+		this.inputs.delete(sourceKey);
+		this.sinks.delete(sourceKey);
+	}
+
+	private getAudioSink({ clip }: { clip: AudioClipSource }): Promise<PreviewSink | null> {
 		const existing = this.sinks.get(clip.sourceKey);
 		if (existing) return existing;
 
+		const pending = this.openWorkerSink(clip) ?? this.openPageSink(clip);
+		this.sinks.set(clip.sourceKey, pending);
+		return pending;
+	}
+
+	/** The clip's sound decoded in the worker; null where there is none. A file it cannot decode is decoded on the page. */
+	private openWorkerSink(clip: AudioClipSource): Promise<PreviewSink | null> | null {
+		const { sourceKey } = clip;
+		const sound = this.reader?.open(clip.file, clip.audioTrack);
+		if (!sound) return null;
+		this.inputs.set(sourceKey, sound);
+		return sound.opened.then((result) => {
+			if (this.inputs.get(sourceKey) !== sound) return null;
+			if (result === "opened") return sound;
+			if (result === "failed") {
+				sound.dispose();
+				return this.openPageSink(clip);
+			}
+			this.disposeSink(sourceKey);
+			return null;
+		});
+	}
+
+	private openPageSink(clip: AudioClipSource): Promise<PreviewSink | null> {
 		const input = new Input({
 			source: mediaSource(clip.file),
 			formats: ALL_FORMATS,
 		});
 		this.inputs.set(clip.sourceKey, input);
-		const pending = this.openAudioSink({ input, sourceKey: clip.sourceKey, track: clip.audioTrack ?? 0 });
-		this.sinks.set(clip.sourceKey, pending);
-		return pending;
+		return this.openAudioSink({ input, sourceKey: clip.sourceKey, track: clip.audioTrack ?? 0 });
 	}
 
 	private async openAudioSink({
@@ -710,7 +781,7 @@ export class AudioManager {
 		input: Input;
 		sourceKey: string;
 		track: number;
-	}): Promise<AudioBufferSink | null> {
+	}): Promise<PreviewSink | null> {
 		try {
 			const track = await chosenAudioTrack(input, index);
 			if (this.inputs.get(sourceKey) !== input) return null;
