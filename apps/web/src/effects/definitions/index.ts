@@ -5,6 +5,7 @@ import { curvesEffectDefinition } from "./curves";
 import { glowEffectDefinition } from "./glow";
 import { grainEffectDefinition } from "./grain";
 import { greenScreenEffectDefinition } from "./green-screen";
+import { blackWhiteEffectDefinition, mirrorEffectDefinition, oldFilmEffectDefinition, pixelateEffectDefinition, rgbSplitEffectDefinition, vignetteEffectDefinition } from "./looks";
 import { lutEffectDefinition } from "./lut";
 import { outlineEffectDefinition } from "./outline";
 import { sharpenEffectDefinition } from "./sharpen";
@@ -17,6 +18,12 @@ const defaultEffects = [
 	sharpenEffectDefinition,
 	grainEffectDefinition,
 	glowEffectDefinition,
+	vignetteEffectDefinition,
+	blackWhiteEffectDefinition,
+	oldFilmEffectDefinition,
+	rgbSplitEffectDefinition,
+	pixelateEffectDefinition,
+	mirrorEffectDefinition,
 	greenScreenEffectDefinition,
 	outlineEffectDefinition,
 ];

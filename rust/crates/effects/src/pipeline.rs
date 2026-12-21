@@ -17,6 +17,16 @@ const GRAIN_SHADER_ID: &str = "grain";
 const GRAIN_SHADER_SOURCE: &str = include_str!("shaders/grain.wgsl");
 const GREEN_SCREEN_SHADER_ID: &str = "green-screen";
 const GREEN_SCREEN_SHADER_SOURCE: &str = include_str!("shaders/green_screen.wgsl");
+const VIGNETTE_SHADER_ID: &str = "vignette";
+const VIGNETTE_SHADER_SOURCE: &str = include_str!("shaders/vignette.wgsl");
+const RGB_SPLIT_SHADER_ID: &str = "rgb-split";
+const RGB_SPLIT_SHADER_SOURCE: &str = include_str!("shaders/rgb_split.wgsl");
+const PIXELATE_SHADER_ID: &str = "pixelate";
+const PIXELATE_SHADER_SOURCE: &str = include_str!("shaders/pixelate.wgsl");
+const MIRROR_SHADER_ID: &str = "mirror";
+const MIRROR_SHADER_SOURCE: &str = include_str!("shaders/mirror.wgsl");
+const OLD_FILM_SHADER_ID: &str = "old-film";
+const OLD_FILM_SHADER_SOURCE: &str = include_str!("shaders/old_film.wgsl");
 const GLOW_THRESHOLD_SHADER_ID: &str = "glow-threshold";
 const GLOW_THRESHOLD_SHADER_SOURCE: &str = include_str!("shaders/glow_threshold.wgsl");
 /// The last pass of a glow. It reads the chain's source next to its input, so it comes last and
@@ -48,7 +58,7 @@ const COMPOSITE_SHADERS: [(&str, &str, &str, &str); 2] = [
 ];
 /// The effects whose uniforms are plain numbers (see `number_uniforms`): id, WGSL, and the labels of
 /// its shader module and pipeline.
-const NUMBER_EFFECT_SHADERS: [(&str, &str, &str, &str); 5] = [
+const NUMBER_EFFECT_SHADERS: [(&str, &str, &str, &str); 10] = [
     (
         COLOR_ADJUST_SHADER_ID,
         COLOR_ADJUST_SHADER_SOURCE,
@@ -78,6 +88,36 @@ const NUMBER_EFFECT_SHADERS: [(&str, &str, &str, &str); 5] = [
         GLOW_THRESHOLD_SHADER_SOURCE,
         "effects-glow-threshold-shader",
         "effects-glow-threshold-pipeline",
+    ),
+    (
+        VIGNETTE_SHADER_ID,
+        VIGNETTE_SHADER_SOURCE,
+        "effects-vignette-shader",
+        "effects-vignette-pipeline",
+    ),
+    (
+        RGB_SPLIT_SHADER_ID,
+        RGB_SPLIT_SHADER_SOURCE,
+        "effects-rgb-split-shader",
+        "effects-rgb-split-pipeline",
+    ),
+    (
+        PIXELATE_SHADER_ID,
+        PIXELATE_SHADER_SOURCE,
+        "effects-pixelate-shader",
+        "effects-pixelate-pipeline",
+    ),
+    (
+        MIRROR_SHADER_ID,
+        MIRROR_SHADER_SOURCE,
+        "effects-mirror-shader",
+        "effects-mirror-pipeline",
+    ),
+    (
+        OLD_FILM_SHADER_ID,
+        OLD_FILM_SHADER_SOURCE,
+        "effects-old-film-shader",
+        "effects-old-film-pipeline",
     ),
 ];
 const LUT_3D_SHADER_ID: &str = "lut-3d";
@@ -1043,6 +1083,11 @@ fn number_uniforms(shader: &str) -> Option<&'static [&'static str]> {
             "u_spill",
             "u_show_mask",
         ]),
+        VIGNETTE_SHADER_ID => Some(&["u_amount", "u_start"]),
+        RGB_SPLIT_SHADER_ID => Some(&["u_across", "u_down"]),
+        PIXELATE_SHADER_ID => Some(&["u_size"]),
+        MIRROR_SHADER_ID => Some(&["u_side", "u_position"]),
+        OLD_FILM_SHADER_ID => Some(&["u_faded", "u_wear", "u_seed", "u_unit"]),
         GLOW_THRESHOLD_SHADER_ID => Some(&["u_threshold"]),
         GLOW_COMPOSITE_SHADER_ID => Some(&["u_amount"]),
         OUTLINE_SPREAD_SHADER_ID => Some(&["u_columns", "u_reach"]),
