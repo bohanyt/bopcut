@@ -1,11 +1,11 @@
-// Word timings for a stored media file from a hosted speech-to-text service with an OpenAI-style
-// transcription endpoint (Groq's Whisper by default). Server only: the key never reaches the browser,
-// and the audio is sent to that service.
+// Word timings for a stored media file from a hosted speech-to-text service: Groq, OpenRouter or Google,
+// whichever the key is of (speech-services.ts). Server only: the key never reaches the browser, and the
+// audio is sent to that service.
 //
 // A key saved in the Accounts tab, GROQ_API_KEY, or BOPENCUT_GROQ_KEY_FILE (a file holding the key)   turns it on
-// BOPENCUT_WORDS_MODEL      default whisper-large-v3
+// BOPENCUT_WORDS_MODEL      default whisper-large-v3 (Google: gemini-3.5-transcribe)
 // BOPENCUT_WORDS_LANGUAGE   e.g. `id`; unset lets the service detect the language (Accounts can choose it too)
-// BOPENCUT_WORDS_ENDPOINT   default https://api.groq.com/openai/v1/audio/transcriptions
+// BOPENCUT_WORDS_ENDPOINT   another service with an OpenAI-style transcription endpoint
 import { execFile } from "node:child_process";
 import { ffmpegAudioMap } from "@/media/audio-track";
 import { promises as fs } from "node:fs";
@@ -24,10 +24,11 @@ import { inBackground } from "@/services/jobs/background";
 import { withJobSlot } from "@/services/jobs/job-gate";
 import { speechSettings } from "@/accounts/store";
 import { WORDS_LANGUAGE } from "@/accounts/types";
+import { googleRequest, googleWords } from "./google-words";
+import { SPEECH_SERVICE_INFO, speechKeyHeaders, type SpeechService, speechServiceOf } from "./speech-services";
 
-export type HostedWordsConfig = { key: string; model: string; language?: string; endpoint: string };
+export type HostedWordsConfig = { key: string; model: string; language?: string; endpoint: string; /** Without it, an OpenAI-style endpoint. */ service?: SpeechService };
 
-const DEFAULT_ENDPOINT = "https://api.groq.com/openai/v1/audio/transcriptions";
 /** The service takes files up to 25 MB; mono 16 kHz at 48 kbit/s is about 21 MB an hour. */
 export const MAX_UPLOAD_BYTES = 24 * 1024 * 1024;
 const TOO_LONG = "The recording is too long to transcribe in one request (about an hour at most).";
@@ -37,6 +38,9 @@ export const ONE_REQUEST_SECONDS = 55 * 60;
 export const PART_SECONDS = 40 * 60;
 /** Each part reaches this far past its cuts, so a word at a cut is heard whole by both parts. */
 export const PART_MARGIN = 5;
+/** Google hears 15 minutes at a time when it gives the words their times. */
+const GOOGLE_LIMITS = { one: 14 * 60, part: 10 * 60 };
+const limitsOf = ({ service }: HostedWordsConfig) => (service === "google" ? GOOGLE_LIMITS : { one: ONE_REQUEST_SECONDS, part: PART_SECONDS });
 const REQUEST_TIMEOUT_MS = 180_000;
 const TOOK_TOO_LONG = "The speech-to-text service took too long to answer.";
 const MAX_ATTEMPTS = 3;
@@ -48,12 +52,12 @@ const MAX_ATTEMPTS = 3;
 export function hostedWordsConfig(env: Record<string, string | undefined> = process.env): HostedWordsConfig | null {
 	const { key, language } = speechSettings(env);
 	if (!key) return null;
-	return {
-		key,
-		model: env.BOPENCUT_WORDS_MODEL?.trim() || "whisper-large-v3",
-		...(language && { language }),
-		endpoint: env.BOPENCUT_WORDS_ENDPOINT?.trim() || DEFAULT_ENDPOINT,
-	};
+	const endpoint = env.BOPENCUT_WORDS_ENDPOINT?.trim();
+	const chosen = env.BOPENCUT_WORDS_MODEL?.trim();
+	if (endpoint) return { key, model: chosen || SPEECH_SERVICE_INFO.groq.model, ...(language && { language }), endpoint };
+	const service = speechServiceOf(key);
+	const model = chosen || SPEECH_SERVICE_INFO[service].model;
+	return { key, model, ...(language && { language }), endpoint: SPEECH_SERVICE_INFO[service].endpoint(model), service };
 }
 
 /**
@@ -98,19 +102,22 @@ const sleep = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, r
 
 /**
  * Sends the audio and returns its words, without those in segments the service heard no speech in
- * (counted in `madeUp`); a busy service (429) is asked again after the wait it names.
+ * (counted in `madeUp`); a busy service (429, 503) is asked again after the wait it names.
  */
-export async function requestHostedWords({ config, audio, prompt, fetchImpl = fetch, signal, madeUp }: {
+export async function requestHostedWords({ config, audio, prompt, terms, fetchImpl = fetch, signal, madeUp }: {
 	config: HostedWordsConfig;
 	audio: Uint8Array<ArrayBuffer>;
 	prompt?: string;
+	/** Names and terms to spell right, for a service that takes a list in place of the prompt. */
+	terms?: readonly string[];
 	fetchImpl?: typeof fetch;
 	signal: AbortSignal;
 	/** Adds up the words left out as made up. */
 	madeUp?: { dropped: number };
 }): Promise<SourceWord[]> {
 	if (audio.byteLength > MAX_UPLOAD_BYTES) throw new Error(TOO_LONG);
-	for (let attempt = 1; ; attempt++) {
+	const { service = "groq" } = config;
+	const openAiStyle = () => {
 		const form = new FormData();
 		form.append("file", new Blob([audio], { type: "audio/mpeg" }), "audio.mp3");
 		form.append("model", config.model);
@@ -121,10 +128,14 @@ export async function requestHostedWords({ config, audio, prompt, fetchImpl = fe
 		form.append("timestamp_granularities[]", "segment");
 		if (config.language) form.append("language", config.language);
 		if (prompt) form.append("prompt", prompt);
-		const response = await fetchImpl(config.endpoint, {
-			method: "POST", headers: { Authorization: `Bearer ${config.key}` }, body: form, signal,
-		});
-		if (response.status === 429 && attempt < MAX_ATTEMPTS) {
+		return form;
+	};
+	for (let attempt = 1; ; attempt++) {
+		const headers = speechKeyHeaders(service, config.key);
+		const response = await fetchImpl(config.endpoint, service === "google"
+			? { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: googleRequest({ audio, language: config.language, terms }), signal }
+			: { method: "POST", headers, body: openAiStyle(), signal });
+		if ((response.status === 429 || response.status === 503) && attempt < MAX_ATTEMPTS) {
 			await response.body?.cancel();
 			const wait = Number(response.headers.get("retry-after"));
 			await sleep(Math.min(30, Number.isFinite(wait) && wait > 0 ? wait : 5) * 1000, signal);
@@ -135,7 +146,7 @@ export async function requestHostedWords({ config, audio, prompt, fetchImpl = fe
 			const message = typeof body?.error?.message === "string" ? body.error.message.slice(0, 200) : "";
 			throw new Error(`The speech-to-text service answered ${response.status}${message ? `: ${message}` : ""}`);
 		}
-		const words = parseHostedWords(body);
+		const words = service === "google" ? googleWords(body) : parseHostedWords(body);
 		if (!words) throw new Error("The speech-to-text service sent no word timings.");
 		const heard = dropNoSpeechWords(words, body);
 		if (madeUp) madeUp.dropped += heard.dropped;
@@ -197,17 +208,19 @@ export async function transcribeInParts({ file, track, duration, encode, transcr
 }
 
 /**
- * Whether the service takes the key: its model list (the OpenAI-style `/models` next to the transcription
- * endpoint) is asked for, which sends no audio and costs nothing.
+ * Whether the service takes the key: its model list (an OpenAI-style endpoint's `/models` next to it), or what
+ * it says of the key, is asked for, which sends no audio and costs nothing.
  */
 export async function checkSpeechKey(config: HostedWordsConfig, { fetchImpl = fetch, signal }: { fetchImpl?: typeof fetch; signal?: AbortSignal } = {}): Promise<{ ok: true } | { ok: false; error: string }> {
-	const models = config.endpoint.replace(/\/audio\/transcriptions\/?$/, "/models");
+	const models = config.service ? SPEECH_SERVICE_INFO[config.service].check : config.endpoint.replace(/\/audio\/transcriptions\/?$/, "/models");
 	if (models === config.endpoint) return { ok: false, error: "This endpoint cannot be tested; get words for a file to try it." };
 	try {
-		const response = await fetchImpl(models, { headers: { Authorization: `Bearer ${config.key}` }, signal: AbortSignal.any([AbortSignal.timeout(15_000), ...(signal ? [signal] : [])]) });
-		await response.body?.cancel();
+		const response = await fetchImpl(models, { headers: speechKeyHeaders(config.service ?? "groq", config.key), signal: AbortSignal.any([AbortSignal.timeout(15_000), ...(signal ? [signal] : [])]) });
+		// Google answers 400 to a wrong key, and says so.
+		const refused = response.status === 400 && (await response.text().catch(() => "")).includes("API_KEY_INVALID");
+		if (response.status !== 400) await response.body?.cancel();
 		if (response.ok) return { ok: true };
-		return { ok: false, error: response.status === 401 || response.status === 403 ? "The service refused the key." : `The service answered ${response.status}.` };
+		return { ok: false, error: refused || response.status === 401 || response.status === 403 ? "The service refused the key." : `The service answered ${response.status}.` };
 	} catch (error) {
 		return { ok: false, error: `Could not reach the service: ${error instanceof Error ? error.message : String(error)}` };
 	}
@@ -224,12 +237,12 @@ export type WordsOptions = {
 	fetchImpl?: typeof fetch;
 };
 
-export const WORDS_NOT_SET_UP = "Speech-to-text is not set up: paste a key in the Accounts tab of the home page, or set GROQ_API_KEY.";
+export const WORDS_NOT_SET_UP = "Speech-to-text is not set up: paste a key of Groq, OpenRouter or Google in the Accounts tab of the home page, or set GROQ_API_KEY.";
 
 type HearWords = {
 	file: string;
 	track?: number;
-	/** Seconds, when known: a recording longer than ONE_REQUEST_SECONDS is sent in parts. */
+	/** Seconds, when known: a recording longer than the service takes at once is sent in parts. */
 	duration?: number;
 	projectId: string;
 	name: string;
@@ -250,7 +263,8 @@ export type HeardWords = { words: SourceWord[]; model: string; parts: number; fi
  * fixes are applied (`fixed`).
  */
 export async function hearWords({ file, track, duration, projectId, name, workspace, config, encode, fetchImpl, signal: asked, onPart }: HearWords): Promise<HeardWords> {
-	const parts = duration !== undefined && duration > ONE_REQUEST_SECONDS ? Math.ceil((duration - PART_MARGIN) / PART_SECONDS) : 1;
+	const limits = limitsOf(config);
+	const parts = duration !== undefined && duration > limits.one ? Math.ceil((duration - PART_MARGIN) / limits.part) : 1;
 	const signal = AbortSignal.any([asked, AbortSignal.timeout(REQUEST_TIMEOUT_MS * parts)]);
 	const turn = running.catch(() => {}).then(async () => {
 		const glossary = parseGlossary(await readGlossary(workspace, projectId));
@@ -262,11 +276,11 @@ export async function hearWords({ file, track, duration, projectId, name, worksp
 		const madeUp = { dropped: 0 };
 		if (parts > 1) {
 			// The count is from the length: a cut moved to a pause can make one part more.
-			heard = await transcribeInParts({ file, track, duration: duration!, encode, signal, onPart: (part) => onPart?.({ part, parts: Math.max(parts, part) }),
-				transcribe: (audio) => requestHostedWords({ config, audio, prompt, fetchImpl, signal, madeUp }) });
+			heard = await transcribeInParts({ file, track, duration: duration!, encode, signal, partSeconds: limits.part, onPart: (part) => onPart?.({ part, parts: Math.max(parts, part) }),
+				transcribe: (audio) => requestHostedWords({ config, audio, prompt, terms: glossary.terms, fetchImpl, signal, madeUp }) });
 		} else {
 			const { audio, silences } = await encode(file, signal, track);
-			heard = { words: await requestHostedWords({ config, audio, prompt, fetchImpl, signal, madeUp }), silences };
+			heard = { words: await requestHostedWords({ config, audio, prompt, terms: glossary.terms, fetchImpl, signal, madeUp }), silences };
 		}
 		const { words, dropped } = dropMadeUpWords(heard.words, heard.silences);
 		return { ...fixWords(refineWordEdges(words, heard.silences), glossary.fixes), dropped: dropped + madeUp.dropped };

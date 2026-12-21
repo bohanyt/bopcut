@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { type AccountsStatus, COOKIE_BROWSERS, type CookieBrowser, type CookieCheck, type SpeechCheck, WORDS_LANGUAGES, wordsLanguageName } from "@/accounts/types";
+import { SPEECH_SERVICE_INFO, SPEECH_SERVICES } from "@/transcription/speech-services";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { localizeErrorDetail } from "@/i18n/error-details";
@@ -217,6 +218,7 @@ function SpeechCard({ status, onChange }: { status: AccountsStatus; onChange: (s
 					{speech.key === "accounts" ? t("accounts.speechKeySaved", { hint: speech.hint ?? "" })
 						: speech.key === "env" ? t("accounts.speechKeyEnv", { hint: speech.hint ?? "" })
 						: t("accounts.speechKeyNone")}
+					{speech.service && ` ${t("accounts.speechService", { service: SPEECH_SERVICE_INFO[speech.service].name })}`}
 				</p>
 				<form
 					className="flex flex-wrap items-center gap-2"
@@ -247,7 +249,13 @@ function SpeechCard({ status, onChange }: { status: AccountsStatus; onChange: (s
 					)}
 				</form>
 				<p className="text-muted-foreground text-xs">
-					<a className="underline" href="https://console.groq.com/keys" target="_blank" rel="noreferrer noopener">{t("accounts.speechGetKey")}</a>
+					{t("accounts.speechGetKey")}{" "}
+					{SPEECH_SERVICES.map((service, index) => (
+						<span key={service}>
+							{index > 0 && " · "}
+							<a className="underline" href={SPEECH_SERVICE_INFO[service].keys} target="_blank" rel="noreferrer noopener">{SPEECH_SERVICE_INFO[service].name}</a>
+						</span>
+					))}
 				</p>
 				<label className="flex flex-wrap items-center gap-2 text-sm">
 					<span>{t("accounts.speechLanguage")}</span>

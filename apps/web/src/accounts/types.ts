@@ -1,4 +1,5 @@
 // Shapes of /api/agent/accounts, shared with the home page's Accounts tab.
+import type { SpeechService } from "@/transcription/speech-services";
 
 /** Browsers the video downloader (yt-dlp) can read cookies from. */
 export const COOKIE_BROWSERS = ["firefox", "chrome", "edge", "brave", "chromium", "opera", "vivaldi", "whale", "safari"] as const;
@@ -38,6 +39,8 @@ export type AccountsStatus = {
 	/** The speech-to-text service for words: never the key itself, only where it comes from and its last characters. */
 	speech: {
 		key: "accounts" | "env" | "none";
+		/** Whose key it is; null without one, and for another service set by BOPENCUT_WORDS_ENDPOINT. */
+		service: SpeechService | null;
 		/** The key's last 4 characters, to tell keys apart. */
 		hint: string | null;
 		/** The language asked for; null: the service detects it. */

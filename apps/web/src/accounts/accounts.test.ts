@@ -68,10 +68,10 @@ test("only a known browser or none is saved, and a damaged file counts as no cho
 test("a speech-to-text key saved in Accounts comes first, is never answered back, and can be removed", async () => {
 	process.env.GROQ_API_KEY = "env-key-0000000001";
 	process.env.BOPENCUT_WORDS_LANGUAGE = "en";
-	expect((await (await call("GET")).json()).speech).toEqual({ key: "env", hint: "0001", language: "en", languageSource: "env" });
+	expect((await (await call("GET")).json()).speech).toEqual({ key: "env", service: "groq", hint: "0001", language: "en", languageSource: "env" });
 
 	const answer = await (await call("POST", undefined, { speechKey: " fake-saved-key-ab12 ", wordsLanguage: "id" })).json();
-	expect(answer.speech).toEqual({ key: "accounts", hint: "ab12", language: "id", languageSource: "accounts" });
+	expect(answer.speech).toEqual({ key: "accounts", service: "groq", hint: "ab12", language: "id", languageSource: "accounts" });
 	expect(JSON.stringify(answer)).not.toContain("fake-saved");
 	expect(await fs.readFile(path.join(dir, "speech-to-text.key"), "utf8")).toBe("fake-saved-key-ab12");
 	expect(JSON.parse(await fs.readFile(path.join(dir, "accounts.json"), "utf8"))).toEqual({ wordsLanguage: "id" });

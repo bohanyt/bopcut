@@ -46,7 +46,7 @@ const originals = Object.keys(globals).map((key) => [key, Object.getOwnPropertyD
 const originalFetch = globalThis.fetch;
 let root: Root | null = null;
 let inbox: Inbox = { bundle: null, draft: null };
-const noSpeech: AccountsStatus["speech"] = { key: "none", hint: null, language: null, languageSource: "none" };
+const noSpeech: AccountsStatus["speech"] = { key: "none", service: null, hint: null, language: null, languageSource: "none" };
 let accounts: AccountsStatus = { cookies: { browser: null, source: "none" }, speech: noSpeech };
 let check: CookieCheck = { ok: false, error: "not set" };
 let speechCheck: SpeechCheck = { ok: true };
@@ -308,11 +308,14 @@ test("the Accounts tab chooses the cookie browser and tests it", async () => {
 });
 
 test("the Accounts tab saves a speech-to-text key without showing it, tests it and chooses the language", async () => {
-	accounts = { cookies: { browser: null, source: "none" }, speech: { key: "env", hint: "ab12", language: "id", languageSource: "env" } };
+	accounts = { cookies: { browser: null, source: "none" }, speech: { key: "env", service: "groq", hint: "ab12", language: "id", languageSource: "env" } };
 	posts.length = 0;
 	await show("http://127.0.0.1:3000/?tab=accounts");
 	await settle();
 	expect(text()).toContain("The key from .env.local is in use, ending in ab12.");
+	expect(text()).toContain("It is a Groq key.");
+	// A key of any of the three will do, each with a link to where it is made.
+	expect([...dom.document.querySelectorAll("a[target=_blank]")].map((link) => link.textContent)).toEqual(expect.arrayContaining(["Groq", "OpenRouter", "Google"]));
 	const language = dom.document.querySelector("label select") as unknown as HTMLSelectElement;
 	expect(language.selectedOptions[0]?.textContent).toBe("Indonesian (from .env.local)");
 

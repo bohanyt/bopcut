@@ -116,7 +116,7 @@ test("what cannot be heard says why, and stores nothing", async () => {
 		expect(isError).toBe(true);
 		return structuredContent.message as string;
 	};
-	expect(await refused({ media: "talk" })).toContain("paste a key in the Accounts tab");
+	expect(await refused({ media: "talk" })).toContain("paste a key of Groq, OpenRouter or Google in the Accounts tab");
 	expect(await refused({ media: "Nope.mp4" })).toContain("No project media matches");
 	expect(await refused({ media: "Still.png" })).toContain("has no sound");
 	expect(await refused({ media: "mute" })).toContain("has no sound");
