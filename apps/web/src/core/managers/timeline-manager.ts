@@ -1,4 +1,5 @@
-import { patchEditsHumanField, recordHumanTrackEdit } from "@/timeline/human-fields";
+import { patchEditsHumanField, recordHumanElementEdit, recordHumanTrackEdit } from "@/timeline/human-fields";
+import { type MainClips, withMainClips } from "@/timeline/main-insert";
 import { lockedClipCount, lockedRefs } from "@/timeline/lock";
 import { isSeparatedAudioOf, isSourceAudioSeparated } from "@/timeline/audio-separation";
 import { ToggleTrackLockCommand } from "@/commands/timeline/track/toggle-track-lock";
@@ -409,6 +410,25 @@ export class TimelineManager {
 			createTracks,
 		});
 		this.editor.command.execute({ command });
+	}
+
+	/**
+	 * Puts Main's clips where `main` has them (clips dragged within Main go in at a cut,
+	 * main-insert.ts), with what follows them, as one Undo step. `moved` are the dragged clips.
+	 */
+	placeMainClips({ main, moved }: { main: MainClips; moved: readonly string[] }): void {
+		const scene = this.editor.scenes.getActiveScene();
+		const before = scene.tracks;
+		const dragged = new Set(moved);
+		const old = new Map(before.main.elements.map((clip) => [clip.id, clip]));
+		const recorded = this.editor.command.isAgent ? main : main.map((clip) => {
+			const was = old.get(clip.id);
+			return was && was !== clip && dragged.has(clip.id) ? recordHumanElementEdit(was, clip) as typeof clip : clip;
+		});
+		const after = withMainClips({ tracks: before, main: recorded, space: scene.space === "3d" });
+		if (after === before) return;
+		this.editor.command.named("history.move", () =>
+			this.editor.command.execute({ command: new TracksSnapshotCommand({ before, after, ripples: false }) }));
 	}
 
 	// Track mute and hide stay available on locked tracks, as in other editors: they switch the

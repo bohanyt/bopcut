@@ -21,9 +21,10 @@ import {
 import { lockedRefs } from "@/timeline/lock";
 import { TIMELINE_DRAG_THRESHOLD_PX } from "@/timeline/components/interaction";
 import type { FrameRate } from "opencut-wasm";
-import { computeDropTarget } from "@/timeline/components/drop-target";
+import { computeDropTarget, getTrackAtY } from "@/timeline/components/drop-target";
 import { getMouseTimeFromClientX } from "@/timeline/drag-utils";
 import { generateUUID } from "@/utils/id";
+import { insertOnMain, type MainClips } from "@/timeline/main-insert";
 import { finishFocusedField } from "@/utils/browser";
 import { beginTimelineGesture } from "@/timeline/gesture-state";
 import { listenForTimelineMouseDrag, touchPointerId } from "./mouse-drag";
@@ -80,6 +81,10 @@ export interface TimelineOps {
 	onLocked?: (count: number) => void;
 	/** A drag was held back because the first clip on Main always starts at 0. */
 	onHeldAtMainStart?: () => void;
+	/** Whether Main closes its gaps by itself: clips dragged within it then go in at a cut (main-insert.ts). */
+	mainCloses?: () => boolean;
+	/** Puts Main's clips where `main` has them, with what follows them, as one Undo step. */
+	placeOnMain?: (args: { main: MainClips; moved: readonly string[] }) => void;
 }
 
 export interface SnapConfig {
@@ -134,6 +139,11 @@ interface DragProgress {
 	currentMouseY: number;
 	groupMoveResult: GroupMoveResult | null;
 	dropTarget: DropTarget | null;
+	/**
+	 * Set while clips of Main are dragged within it and it closes its gaps: they go in at a cut
+	 * (main-insert.ts). Null there when letting go changes nothing.
+	 */
+	mainInsert?: ReturnType<typeof insertOnMain>;
 }
 
 type Session =
@@ -279,6 +289,20 @@ function resolveDropTarget({
 		verticalDragDirection,
 		getTrackExtraHeight: viewport.getTrackExtraHeight,
 	});
+}
+
+/** The ordered index of the track row under the pointer, if it is on one. */
+function rowAtPointer({ clientY, tracks, viewport }: { clientY: number; tracks: SceneTracks; viewport: ViewportAdapter }): number | null {
+	const scrollContainer = viewport.getTracksScrollEl();
+	if (!scrollContainer) return null;
+	const headerHeight = viewport.getHeaderEl()?.getBoundingClientRect().height ?? 0;
+	const row = getTrackAtY({
+		mouseY: clientY - scrollContainer.getBoundingClientRect().top + scrollContainer.scrollTop - headerHeight,
+		tracks: orderedTracks(tracks),
+		external: false,
+		getTrackExtraHeight: viewport.getTrackExtraHeight,
+	});
+	return row && !row.inGap ? row.trackIndex : null;
 }
 
 function resolveGroupMoveForDrop({
@@ -686,6 +710,25 @@ export class ElementInteractionController {
 			}),
 		});
 
+		drag.mainInsert = undefined;
+		const mainIndex = tracks.overlay.length;
+		// Over Main's row itself (a drop target there says "new track" when the clip overlaps another).
+		if (
+			this.deps.timeline.mainCloses?.() && drag.moveGroup.members.every(({ trackId }) => trackId === tracks.main.id) &&
+			rowAtPointer({ clientY, tracks, viewport }) === mainIndex
+		) {
+			// The pointer itself: the dragged clip's start stops at 0 when it is held far from its start.
+			const scrollContainer = viewport.getTracksScrollEl();
+			const pointer = scrollContainer
+				? getMouseTimeFromClientX({ clientX, containerRect: scrollContainer.getBoundingClientRect(), zoomLevel, scrollLeft: scrollContainer.scrollLeft })
+				: snappedTime + mousedown.clickOffsetTime;
+			const plan = insertOnMain({ tracks, moving: drag.moveGroup.members.map(({ elementId }) => elementId), pointer });
+			drag.mainInsert = plan;
+			drag.groupMoveResult = null;
+			drag.dropTarget = plan && { trackIndex: mainIndex, isNewTrack: false, insertPosition: null, xPosition: mediaTime({ ticks: plan.cut }), targetElement: null, atCut: true };
+			return;
+		}
+
 		const nextGroupMoveResult = anchorDropTarget
 			? resolveGroupMoveForDrop({
 					group: drag.moveGroup,
@@ -903,6 +946,13 @@ export class ElementInteractionController {
 		}
 
 		this.updateActiveDrag({ mousedown, drag, clientX, clientY, scrollContainer });
+		if (drag.mainInsert !== undefined) {
+			const plan = drag.mainInsert;
+			const moved = drag.moveGroup.members.map(({ elementId }) => elementId);
+			this.finishSession();
+			if (plan) this.deps.timeline.placeOnMain?.({ main: plan.main, moved });
+			return;
+		}
 		const { moveGroup, groupMoveResult } = drag;
 		if (!groupMoveResult) {
 			this.finishSession();

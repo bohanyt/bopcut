@@ -47,7 +47,7 @@ export type ClosedGaps = {
  * transition part of a clip there, and audio Extract audio took from a video there. Closing a gap on this
  * track does not move them away from that clip: they stay, as locked clips do.
  */
-function placedByOtherTracks(tracks: SceneTracks, track: TimelineTrack): Set<string> {
+export function placedByOtherTracks(tracks: SceneTracks, track: TimelineTrack): Set<string> {
 	const others = tracksOf(tracks).filter(({ id }) => id !== track.id);
 	const elsewhere = new Set(others.flatMap((other) => other.elements.map(({ id }) => id)));
 	const videos = others.flatMap((other) => other.elements.filter((element): element is VideoElement => element.type === "video"));
@@ -155,7 +155,7 @@ function startTrimGaps(before: TimelineTrack, after: TimelineTrack): TrackGap[] 
  * Moves the separated audio of each moved video by as much as the video moved, on its own track: a piece
  * that is locked, or that would land on another clip there, stays.
  */
-function followSeparatedAudio({ tracks, before, moved }: {
+export function followSeparatedAudio({ tracks, before, moved }: {
 	tracks: SceneTracks;
 	before: Map<string, TimelineElement>;
 	moved: TimelineElement[];
