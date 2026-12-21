@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { type Probe, type Runner, downloadArgs, encoderArgs, fetchFrame, fetchProgressReader, fetchSection, formatSelector, handleRetrieve, splitCommand, toolsFromEnv, vp9Args } from "./server";
+import { type Probe, type Runner, downloadArgs, encoderArgs, fetchFrame, fetchProgressReader, fetchSection, handleRetrieve, splitCommand, toolsFromEnv, vp9Args } from "./server";
 import { type FetchProgress, handleConvertProgress } from "@/media/convert-progress";
 import { formatTime, linkAt, normalizeFrameRequest, normalizeSectionRequest, parseTime, timeFromUrl } from "./time";
 import { assertPublicUrl, fetchPublic, isPrivateAddress, pinnedFetch, publicLookup } from "./net";
@@ -153,13 +153,11 @@ describe("yt-dlp arguments", () => {
 	const url = "https://example.com/v";
 	const output = "out/section.%(ext)s";
 	const common = ["--no-playlist", "--playlist-items", "1", "--no-warnings", "--no-progress", "--no-simulate", "-O", "%()j", "--force-overwrites", "--match-filter", "!is_live"];
-	const videoFormat = "bv*[height<=1080][vcodec^=avc1]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080]/bv*+ba/b";
 	const target = ["-o", output, "--", url];
-	test("video keeps the existing format choice, encoding, cut and browser cookie arguments", () => {
-		expect(formatSelector(1080)).toBe(videoFormat);
+	test("video: the size is the shorter side's (an upright video keeps its own), then the encoding, cut and browser cookies", () => {
 		expect(downloadArgs({ url, start: 10, end: 30.5, height: 1080, tools, output })).toEqual([
 			...common, "--cookies-from-browser", "firefox", "--ffmpeg-location", "/opt/ffmpeg/bin/ffmpeg",
-			"-f", videoFormat, "--download-sections", "*10.000-30.500", "--force-keyframes-at-cuts",
+			"-f", "bv*+ba/b", "-S", "res:1080,vcodec:h264,acodec:aac", "--download-sections", "*10.000-30.500", "--force-keyframes-at-cuts",
 			"--downloader-args", "ffmpeg_o:-c:v h264_nvenc -preset p5 -cq 21 -pix_fmt yuv420p -c:a aac -b:a 192k -f mp4 -progress pipe:2 -nostats",
 			"--merge-output-format", "mp4", ...target,
 		]);
@@ -263,7 +261,7 @@ describe("fetching", () => {
 		expect(r.type).toBe("image");
 		expect(r.path).toMatch(/^retrieved\/frames\/[0-9a-f]{16}\.asset\/[0-9a-f]{16}\.jpg$/);
 				expect(calls[0].args).toContain("*5.000-6.000");
-		expect(calls[0].args).toContain(formatSelector(720));
+		expect(calls[0].args).toContain("res:720,vcodec:h264,acodec:aac");
 		expect(calls[1].args).toContain("-frames:v");
 		await expect(fs.access(calls[1].args[calls[1].args.indexOf("-i") + 1])).rejects.toMatchObject({ code: "ENOENT" });
 		const name = r.path.split("/").pop() as string;

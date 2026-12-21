@@ -233,11 +233,11 @@ export type RetrievedFile = {
 	cached: boolean;
 };
 
-/** yt-dlp format: H.264 + AAC when available, else the best up to `height`. */
-export const formatSelector = (height: number, audioOnly?: boolean) =>
-	audioOnly
-		? "ba[ext=m4a]/ba/b"
-		: `bv*[height<=${height}][vcodec^=avc1]+ba[ext=m4a]/bv*[height<=${height}]+ba/b[height<=${height}]/bv*+ba/b`;
+/**
+ * What yt-dlp picks: the largest picture up to `size` on its shorter side (so an upright video is not
+ * fetched at half its size), H.264 and AAC first among equals.
+ */
+export const pickFormat = (size: number) => ["-f", "bv*+ba/b", "-S", `res:${size},vcodec:h264,acodec:aac`];
 
 /**
  * FFmpeg's progress on stderr, and not its stats line. `-O` makes yt-dlp quiet, and it runs FFmpeg with
@@ -265,7 +265,7 @@ export function commonDownloadArgs(tools: RetrievalTools, filter: string, progre
  * FFmpeg fetch a section, so FFmpeg reports the progress (`-progress` on stderr, which yt-dlp passes through).
  */
 export function downloadArgs({ url, start, end, height, audioOnly, tools, output }: { url: string; start: number; end: number; height: number; audioOnly?: boolean; tools: RetrievalTools; output: string }): string[] {
-	const args = [...commonDownloadArgs(tools, "!is_live", "--no-progress"), "-f", formatSelector(height, audioOnly), "--download-sections", `*${start.toFixed(3)}-${end.toFixed(3)}`];
+	const args = [...commonDownloadArgs(tools, "!is_live", "--no-progress"), ...(audioOnly ? ["-f", "ba[ext=m4a]/ba/b"] : pickFormat(height)), "--download-sections", `*${start.toFixed(3)}-${end.toFixed(3)}`];
 	if (audioOnly) {
 		args.push("-x", "--audio-format", "m4a", "--downloader-args", `ffmpeg_o:${FFMPEG_PROGRESS}`);
 	} else {
@@ -419,7 +419,7 @@ export async function fetchSection(request: SectionRequest, deps: RetrievalDeps)
 	if (!validated.ok) throw new RetrievalError(validated.error);
 	const { url, start, end, audioOnly } = validated.value;
 	const height = request.height ?? tools.defaultHeight;
-	const key = cacheKey(["section", url, start, end, height, Boolean(audioOnly)]);
+	const key = cacheKey(["section", url, start, end, height, audioOnly ? true : "short side"]);
 	const ext = audioOnly ? ".m4a" : ".mp4";
 	return sharedProgress(deps, key, (onFetchProgress) => cachedDownload(deps, key, "retrieved", ext, async (scratch, signal) => {
 		const { file, info } = await downloadSection({ ...validated.value, height }, scratch, signal, { ...deps, tools, onFetchProgress });
