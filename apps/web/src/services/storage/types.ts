@@ -49,6 +49,8 @@ export interface MediaAssetData {
 	staged?: boolean;
 	/** Spoken words of the file (source seconds), for cuts that never chop a word. */
 	words?: import("@/media/words").SourceWord[];
+	/** The beats of its music, once a person asked to see them (see media/beats.ts). */
+	beats?: import("@/media/beats").MediaBeats;
 	/**
 	 * The audio track that is heard (0-based among the file's audio tracks), when it is not the first:
 	 * the preview, the export, waveforms, words, silences and loudness all read it (see audioTrackOf).

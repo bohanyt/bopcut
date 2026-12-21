@@ -1,4 +1,5 @@
 import { isLockedElement, lockedRefs } from "@/timeline/lock";
+import { useBeatSnapPoints } from "@/timeline/hooks/use-shown-beats";
 import { useCallback, useEffect, useReducer, useState } from "react";
 import { useEditor } from "@/editor/use-editor";
 import { useCommittedRef } from "@/hooks/use-committed-ref";
@@ -40,6 +41,7 @@ export function useTimelineResize({
 	const isShiftHeldRef = useShiftKey();
 	const snappingEnabled = useTimelineStore((state) => state.snappingEnabled);
 	const { selectedElements } = useElementSelection();
+	const getBeats = useBeatSnapPoints();
 	const findElement = ({ trackId, elementId }: ElementRef) => {
 		const tracks = editor.scenes.getActiveScene().tracks;
 		return [...tracks.overlay, tracks.main, ...tracks.audio].find((t) => t.id === trackId)?.elements.find((e) => e.id === elementId);
@@ -62,6 +64,7 @@ export function useTimelineResize({
 		// With Ripple editing the clips after it follow, so no gap opens and nothing needs saying.
 		onHeldAtMainStart: () => { if (!editor.command.isRippleEnabled) showMainStartHint("trim", () => closeMainStartGap(editor)); },
 		onSnapPointChange,
+		getBeats,
 		getWords: (ref) => {
 			const mediaId = (findElement(ref) as { mediaId?: unknown } | undefined)?.mediaId;
 			return typeof mediaId === "string" ? editor.media.getAssets().find((asset) => asset.id === mediaId)?.words : undefined;

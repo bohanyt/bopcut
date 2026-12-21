@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, useSyncExternalStore, type RefObject } from "react";
+import { useBeatSnapPoints } from "@/timeline/hooks/use-shown-beats";
 import { useEditor } from "@/editor/use-editor";
 import { useCommittedRef } from "@/hooks/use-committed-ref";
 import { useShiftKey } from "@/hooks/use-shift-key";
@@ -35,6 +36,7 @@ export function useElementInteraction({
 	const editor = useEditor();
 	const isShiftHeldRef = useShiftKey();
 	const selection = useElementSelection();
+	const getBeats = useBeatSnapPoints();
 
 	const deps: ElementInteractionDeps = {
 		viewport: {
@@ -71,6 +73,7 @@ export function useElementInteraction({
 		snap: {
 			isEnabled: () => snappingEnabled,
 			onChange: onSnapPointChange,
+			getBeats,
 		},
 	};
 	const depsRef = useCommittedRef(deps) as ElementInteractionDepsRef;

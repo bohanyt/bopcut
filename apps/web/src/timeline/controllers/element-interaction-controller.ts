@@ -85,6 +85,8 @@ export interface TimelineOps {
 export interface SnapConfig {
 	isEnabled: () => boolean;
 	onChange?: (snapPoint: SnapPoint | null) => void;
+	/** Beats that are shown, but those of the clips that move. */
+	getBeats?: (excludeElementIds: ReadonlySet<string>) => SnapPoint[];
 }
 
 export interface ElementInteractionDeps {
@@ -633,7 +635,7 @@ export class ElementInteractionController {
 		const cached = this.groupSnap;
 		const index = cached && cached.tracks === tracks && cached.playheadTime === playheadTime && cached.moving === moving
 			? cached.index
-			: (this.groupSnap = { tracks, playheadTime, moving, index: buildGroupSnapIndex({ group, tracks, playheadTime }) }).index;
+			: (this.groupSnap = { tracks, playheadTime, moving, index: buildGroupSnapIndex({ group, tracks, playheadTime, getBeats: this.deps.snap.getBeats }) }).index;
 		const result = snapGroupEdges({
 			group,
 			anchorStartTime: frameSnappedTime,

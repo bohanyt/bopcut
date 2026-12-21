@@ -40,10 +40,10 @@ describe("which quick tools a clip gets (#1728)", () => {
 		expect(clipKind(library, null)).toBe("music");
 		expect(quickToolsFor({ element: library, asset: null, locked: false })).toEqual(["lowerMusic", "fade"]);
 		// Read, and no speech heard: music.
-		expect(quickToolsFor({ element: take, asset: recording([]), locked: false })).toEqual(["lowerMusic", "fade"]);
+		expect(quickToolsFor({ element: take, asset: recording([]), locked: false })).toEqual(["lowerMusic", "beats", "fade"]);
 		// Not read yet: it could be either.
 		expect(clipKind(take, recording())).toBe("sound");
-		expect(quickToolsFor({ element: take, asset: recording(), locked: false })).toEqual(["tightenPauses", "cleanVoice", "lowerMusic", "fade", "makeCaptions"]);
+		expect(quickToolsFor({ element: take, asset: recording(), locked: false })).toEqual(["tightenPauses", "cleanVoice", "lowerMusic", "beats", "fade", "makeCaptions"]);
 	});
 
 	test("a talking video, a muted or silent one, text, and the rest", () => {

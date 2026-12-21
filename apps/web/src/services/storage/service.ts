@@ -15,6 +15,7 @@ import { OPFSAdapter } from "./opfs-adapter";
 import { DiskAdapter, DiskSoundsAdapter, type UploadProgress } from "./disk-adapter";
 import { toast } from "sonner";
 import { audioTrackOf } from "@/media/audio-track";
+import { type MediaBeats, parseMediaBeats } from "@/media/beats";
 import { parseSourceWords } from "@/media/words";
 import { isImportedFile } from "@/media/imported-file";
 import { getProjectId } from "./migrations/transformers/utils";
@@ -439,6 +440,7 @@ class StorageService {
 			thumbnailUrl,
 			ephemeral: mediaAsset.ephemeral,
 			...(mediaAsset.words ? { words: mediaAsset.words } : {}),
+			...(mediaAsset.beats && { beats: mediaAsset.beats }),
 			...(audioTrackOf(mediaAsset) > 0 && { audioTrack: audioTrackOf(mediaAsset) }),
 			...(trackCount(mediaAsset.audioTracks) && { audioTracks: mediaAsset.audioTracks }),
 			...(mediaAsset.credit && { credit: mediaAsset.credit }),
@@ -473,6 +475,11 @@ class StorageService {
 		});
 	}
 
+	/** Sets the beats kept with a media file, or whether they are shown. */
+	async setMediaBeats({ projectId, id, beats }: { projectId: string; id: string; beats: MediaBeats }): Promise<void> {
+		await this.updateMetadata(projectId, id, (metadata) => (metadata ? { ...metadata, beats } : null));
+	}
+
 	/**
 	 * The words stored with a media file now, read anew: they were written on the server (an agent's
 	 * get_words), past the list this editor keeps. Undefined when it has none or is gone.
@@ -484,12 +491,12 @@ class StorageService {
 
 	/**
 	 * Sets the audio track a media file is heard on (`track` 0 is the first) and how many it has. Its stored
-	 * words go: they were heard on the track before.
+	 * words and beats go: they were heard on the track before.
 	 */
 	async setMediaAudioTrack({ projectId, id, track, tracks }: { projectId: string; id: string; track: number; tracks: number }): Promise<void> {
 		await this.updateMetadata(projectId, id, (metadata) => {
 			if (!metadata) throw new Error(`Media ${id} is not stored`);
-			const { words: _words, audioTrack: _track, audioTracks: _tracks, ...rest } = metadata;
+			const { words: _words, beats: _beats, audioTrack: _track, audioTracks: _tracks, ...rest } = metadata;
 			return { ...rest, ...(track > 0 && { audioTrack: track }), ...(trackCount(tracks) && { audioTracks: tracks }) };
 		});
 	}
@@ -687,6 +694,7 @@ class StorageService {
 			thumbnailUrl: metadata.thumbnailUrl,
 			ephemeral: metadata.ephemeral,
 			...(metadata.words ? { words: parseSourceWords(metadata.words) ?? undefined } : {}),
+			...(metadata.beats && { beats: parseMediaBeats(metadata.beats) ?? undefined }),
 			...(audioTrackOf(metadata) > 0 && { audioTrack: audioTrackOf(metadata) }),
 			...(trackCount(metadata.audioTracks) && { audioTracks: metadata.audioTracks }),
 			...credited(metadata.credit),

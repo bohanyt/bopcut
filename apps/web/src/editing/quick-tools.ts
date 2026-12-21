@@ -4,11 +4,12 @@ import { hasNormalizableSound } from "@/media/clip-loudness";
 import { isController } from "@/attach/controller";
 import { canFollowFace } from "@/reframe/follow-trace";
 import type { TimelineElement } from "@/timeline";
+import { heardMediaId } from "@/timeline/clip-beats";
 import { canCleanVoice } from "./clean-voice";
 import { canDuckMusic } from "./duck-music";
 
 /** A one-click tool for the selected clip (#1728), as Properties and the phone's strip show it. */
-export type QuickToolId = "tightenPauses" | "followFace" | "cleanVoice" | "makeCaptions" | "lowerMusic" | "fade" | "style" | "animation" | "editText" | "followPoint";
+export type QuickToolId = "tightenPauses" | "followFace" | "cleanVoice" | "makeCaptions" | "lowerMusic" | "beats" | "fade" | "style" | "animation" | "editText" | "followPoint";
 
 /**
  * What the clip is, for the tools that fit it:
@@ -48,6 +49,8 @@ export function quickToolsFor({ element, asset, locked, fillsIn, overVideo }: { 
 	const onPoint = !!overVideo && ((element.type === "text" && !element.caption) || element.type === "sticker" || element.type === "image" || (element.type === "graphic" && !isController(element)));
 	const sound = hasNormalizableSound(element, element.type === "video" ? mediaSupportsAudio({ media: asset }) && asset?.hasAudio !== false : true);
 	const kind = clipKind(element, asset);
+	// A sound from the library has no file in Media to keep its beats with.
+	const hasFile = !!asset && heardMediaId(element) !== null;
 	const tools: (QuickToolId | false)[] =
 		kind === "text" ? ["style", "animation", onPoint && "followPoint"]
 		: kind === "talking" ? [
@@ -56,8 +59,8 @@ export function quickToolsFor({ element, asset, locked, fillsIn, overVideo }: { 
 			canCleanVoice(element) && sound && "cleanVoice",
 			"makeCaptions",
 		]
-		: kind === "music" ? [canDuckMusic(element) && "lowerMusic", "fade"]
-		: kind === "sound" ? ["tightenPauses", canCleanVoice(element) && sound && "cleanVoice", canDuckMusic(element) && "lowerMusic", "fade", "makeCaptions"]
+		: kind === "music" ? [canDuckMusic(element) && "lowerMusic", hasFile && "beats", "fade"]
+		: kind === "sound" ? ["tightenPauses", canCleanVoice(element) && sound && "cleanVoice", canDuckMusic(element) && "lowerMusic", hasFile && "beats", "fade", "makeCaptions"]
 		: kind === "picture" ? [canFollowFace(element) && "followFace", "animation"]
 		: [!!fillsIn && "editText", onPoint && "followPoint"];
 	return tools.filter((tool): tool is QuickToolId => tool !== false).slice(0, MAX_QUICK_TOOLS);

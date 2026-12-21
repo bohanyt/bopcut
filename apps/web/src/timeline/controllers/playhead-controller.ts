@@ -12,6 +12,7 @@ import {
 	getTimelineSnapThresholdInTicks,
 	resolveIndexedSnap,
 	type SnapIndex,
+	type SnapPoint,
 } from "@/timeline/snapping";
 import { getBookmarkSnapPoints } from "@/timeline/bookmarks/snap-source";
 import { getElementEdgeSnapPoints } from "@/timeline/element-snap-source";
@@ -69,6 +70,8 @@ export interface PlayheadConfig {
 	getPlayheadEl: () => HTMLDivElement | null;
 	getSceneTracks: () => SceneTracks;
 	getSceneBookmarks: () => Bookmark[];
+	/** Beats that are shown on clips. */
+	getBeats?: () => SnapPoint[];
 	seek: (time: MediaTime) => void;
 	pause: () => void;
 	setScrubbing: (isScrubbing: boolean) => void;
@@ -360,6 +363,7 @@ export class PlayheadController {
 								() => getElementEdgeSnapPoints({ tracks }),
 								() => getBookmarkSnapPoints({ bookmarks }),
 								() => getAnimationKeyframeSnapPointsForTimeline({ tracks }),
+								() => this.config.getBeats?.() ?? [],
 							],
 						}),
 					}),

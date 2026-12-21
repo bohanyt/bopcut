@@ -12,6 +12,7 @@ import {
 	FaceIdIcon,
 	KeyframeAddIcon,
 	Mic01Icon,
+	MusicNote03Icon,
 	PaintBrush01Icon,
 	Redo02Icon,
 	ScissorIcon,
@@ -30,6 +31,7 @@ import { useEditor } from "@/editor/use-editor";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useI18n } from "@/i18n/provider";
 import type { StaticMessageKey } from "@/i18n/translate";
+import { shownBeats } from "@/media/beats";
 import { startFacePick } from "@/reframe/components/face-pick";
 import { useTemplateFocus } from "@/templates/focus";
 import { hasTextField } from "@/templates/fields";
@@ -38,6 +40,7 @@ import { useElementSelection } from "@/timeline/hooks/element/use-element-select
 import { isLockedElement } from "@/timeline/lock";
 import { cn } from "@/utils/ui";
 import { cleanVoice } from "../clean-voice";
+import { showBeats, useFindingBeats } from "../clip-beats";
 import { lowerMusicUnderSpeech } from "../duck-music";
 import { useNormalizing } from "../normalize-loudness";
 import { type QuickToolId, quickToolsFor } from "../quick-tools";
@@ -59,6 +62,7 @@ const LABELS: Record<QuickToolId, StaticMessageKey> = {
 	cleanVoice: "cleanVoice.button",
 	makeCaptions: "quickTools.makeCaptions",
 	lowerMusic: "duck.button",
+	beats: "beats.show",
 	fade: "properties.fade",
 	style: "quickTools.style",
 	animation: "properties.animation",
@@ -71,6 +75,7 @@ const ICONS: Record<QuickToolId, IconSvgElement> = {
 	cleanVoice: Mic01Icon,
 	makeCaptions: ClosedCaptionIcon,
 	lowerMusic: VolumeLowIcon,
+	beats: MusicNote03Icon,
 	fade: AudioWave01Icon,
 	style: PaintBrush01Icon,
 	animation: KeyframeAddIcon,
@@ -96,10 +101,12 @@ export function useQuickTools(clip: ElementRef | null, { phone, strip }: { phone
 	useEditor((e) => e.scenes.getActiveSceneOrNull());
 	const assets = useEditor((e) => e.media.getAssets());
 	const running = useNormalizing((state) => state.running);
+	const finding = useFindingBeats((state) => state.media);
 	const found = clip ? editor.timeline.getElementsWithTracks({ elements: [clip] })[0] : undefined;
 	if (!clip || !found) return [];
 	const { element, track } = found;
 	const asset = "mediaId" in element ? (assets.find(({ id }) => id === element.mediaId) ?? null) : null;
+	const beatsShown = shownBeats(asset ?? undefined) !== null, findingBeats = asset !== null && finding.includes(asset.id);
 	const runs: Record<QuickToolId, () => void> = {
 		tightenPauses: () => useTightenPausesRequest.setState({ takes: [clip] }),
 		// A hidden clip shows no face to click: it says so, as the Properties' Follow the face does.
@@ -112,6 +119,7 @@ export function useQuickTools(clip: ElementRef | null, { phone, strip }: { phone
 			if (phone) usePhoneSheet.getState().setSheet("assets");
 		},
 		lowerMusic: () => void lowerMusicUnderSpeech({ editor, clip }),
+		beats: () => asset && void showBeats({ editor, mediaId: asset.id, show: !beatsShown }),
 		fade: () => openProperties(element.type, "audio", phone),
 		style: () => openProperties(element.type, "text", phone),
 		animation: () => openProperties(element.type, "animation", phone),
@@ -129,11 +137,11 @@ export function useQuickTools(clip: ElementRef | null, { phone, strip }: { phone
 	const content = strip && element.type === "compound" ? editor.scenes.getScenes().find(({ id }) => id === element.sceneId) : undefined;
 	return quickToolsFor({ element, asset, locked: isLockedElement(track, element), fillsIn: !!content && hasTextField(content), overVideo: scene.space !== "3d" && pointVideos({ tracks: scene.tracks, clip: element }).length > 0 }).map((id) => ({
 		id,
-		label: t(LABELS[id]),
+		label: t(id === "beats" && beatsShown ? "beats.hide" : LABELS[id]),
 		icon: ICONS[id],
 		run: runs[id],
 		// One sound job at a time: Clean voice and Lower music share Normalize's.
-		disabled: (id === "cleanVoice" || id === "lowerMusic") && running,
+		disabled: id === "beats" ? findingBeats : (id === "cleanVoice" || id === "lowerMusic") && running,
 		hint: id === "cleanVoice" ? t("cleanVoice.hint") : id === "lowerMusic" ? t("duck.hint") : undefined,
 	}));
 }

@@ -63,6 +63,7 @@ import {
 } from "@/components/ui/context-menu";
 import { canCleanVoice } from "@/editing/clean-voice";
 import { type ClipTool, loadClipTool, useClipTools } from "@/editing/clip-tool";
+import { CutOnBeatsMenu, ShowBeatsMenuItem } from "@/editing/components/beats-menu";
 import { DenoiseMenu } from "@/editing/components/denoise-section";
 import { NormalizeLoudnessMenu } from "@/editing/components/normalize-loudness-section";
 import { useTightenPausesRequest } from "@/editing/components/tighten-pauses-dialog";
@@ -102,6 +103,7 @@ import { canToggleSourceAudio, isSourceAudioSeparated } from "@/timeline/audio-s
 import { isElementMuted } from "@/timeline/audio-state";
 import { requestAgentCheck } from "@/timeline/bookmarks/agent-check";
 import { isCompoundElement, isCompoundScene } from "@/timeline/compound";
+import { canCutOnBeats, heardMediaId } from "@/timeline/clip-beats";
 import { useElementSelection } from "@/timeline/hooks/element/use-element-selection";
 import { isLockedElement, lockedRefs } from "@/timeline/lock";
 import { relinkKind } from "@/timeline/replace-media";
@@ -130,7 +132,7 @@ const GROUP_ROWS: Record<ClipMenuGroup, { icon: typeof Edit03Icon; label: "clipM
  */
 const LOCKED_OFF = [
 	"split", "cut", "delete", "group", "ungroup", "compound", "line-up", "create-multicam", "mute", "visibility", "angle",
-	"split-shots", "slow-down", "reverse", "fine-trim", "put-in-3d-scene", "break-apart", "make-normal", "split-layout", "follow-face", "remove-area", "stabilize",
+	"split-shots", "slow-down", "reverse", "fine-trim", "cut-on-beats", "put-in-3d-scene", "break-apart", "make-normal", "split-layout", "follow-face", "remove-area", "stabilize",
 	"pauses", "clean-voice", "duck-music", "source-audio", "normalize", "denoise", "new-voice",
 	"cutout", "upscale", "make-model", "rig", "separate", "read-aloud", "relink", "replace", "save-template",
 ];
@@ -183,6 +185,7 @@ export function ClipMenu({ element, track, hasLanes, isExpanded, offline, onFocu
 	const selected = editor.timeline.getElementsWithTracks({ elements: clips });
 	const scene = editor.scenes.getActiveSceneOrNull();
 	const scenes = editor.scenes.getScenes();
+	const fps = editor.project.getActiveOrNull()?.settings.fps;
 	const off = new Set(scene && lockedRefs(scene.tracks, clips).length === clips.length ? LOCKED_OFF : []);
 
 	const isPart = isTransitionPart(element);
@@ -267,6 +270,8 @@ export function ClipMenu({ element, track, hasLanes, isExpanded, offline, onFocu
 		reverse: !many && isVideo && !isPart && !offline && item("reverse", ArrowTurnBackwardIcon, t("reverse.menu"), () => void reverseClip({ editor, clip: thisClip })),
 		// Of two clips the cut between them can be rolled.
 		"fine-trim": clips.length <= 2 && !isPart && <ClipFineTrimMenu key="fine-trim" element={element} pair={many} disabled={off.has("fine-trim")} />,
+		"cut-on-beats": many && !!scene && !!fps && canCutOnBeats({ tracks: scene.tracks, refs: clips, media: editor.media.getAssets(), fps })
+			&& <CutOnBeatsMenu key="cut-on-beats" clips={clips} disabled={off.has("cut-on-beats")} />,
 		subtitles: isCaption && <ReplaceSubtitlesMenuItem key="subtitles" element={element} track={track} />,
 		"words-per-caption": isCaption && <RechunkCaptionsMenu key="words-per-caption" element={element} track={track} selected={selectedElements} />,
 		"put-in-3d-scene": isSelected && canPutIn3dScene({ scenes, open: scene, elements: selected.map(({ element: clip }) => clip) })
@@ -292,6 +297,8 @@ export function ClipMenu({ element, track, hasLanes, isExpanded, offline, onFocu
 		"source-audio": !many && isSelected && canToggleSourceAudio(element, mediaAsset) && item("source-audio", isSoundSeparated ? Undo02Icon : AudioWave01Icon,
 			t(isSoundSeparated ? "timeline.recoverAudio" : "timeline.extractAudio"), () => invokeAction("toggle-source-audio")),
 		normalize: hasNormalizableSound(element, hasAudio) && <NormalizeLoudnessMenu key="normalize" clip={thisClip} selected={selectedElements} disabled={off.has("normalize")} />,
+		// The marks are the file's: every clip that plays it shows them, a locked one too.
+		"show-beats": !many && !offline && !!mediaAsset && hasAudio && heardMediaId(element) !== null && <ShowBeatsMenuItem key="show-beats" media={mediaAsset} />,
 		// What it replaces is worked out, or asked.
 		"new-voice": !!scene && canBeNewVoice({ editor, tracks: scene.tracks, clips: selected.map(({ element: clip }) => clip) })
 			&& item("new-voice", Mic01Icon, t("newVoice.menu"), () => useAsNewVoice({ editor, clips, t })),

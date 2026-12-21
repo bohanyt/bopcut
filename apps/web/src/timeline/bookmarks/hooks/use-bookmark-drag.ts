@@ -5,6 +5,7 @@ import {
 	useRef,
 	type RefObject,
 } from "react";
+import { useBeatSnapPoints } from "@/timeline/hooks/use-shown-beats";
 import { useEditor } from "@/editor/use-editor";
 import { finishFocusedField } from "@/utils/browser";
 import { registerCanceller } from "@/editor/cancel-interaction";
@@ -52,6 +53,7 @@ export function useBookmarkDrag({
 }: UseBookmarkDragProps) {
 	const editor = useEditor();
 	const isShiftHeldRef = useShiftKey();
+	const getBeats = useBeatSnapPoints();
 	const tracks = editor.scenes.getActiveScene().tracks;
 	const activeScene = editor.scenes.getActiveScene();
 	const bookmarks = activeScene?.bookmarks ?? [];
@@ -138,6 +140,7 @@ export function useBookmarkDrag({
 					() => getPlayheadSnapPoints({ playheadTime: editor.playback.getCurrentTime() }),
 					() => getBookmarkSnapPoints({ bookmarks, excludeBookmarkTime }),
 					() => getAnimationKeyframeSnapPointsForTimeline({ tracks }),
+					() => getBeats(),
 				],
 			});
 			const result = resolveTimelineSnap({
@@ -157,6 +160,7 @@ export function useBookmarkDrag({
 			bookmarks,
 			zoomLevel,
 			isShiftHeldRef,
+			getBeats,
 		],
 	);
 

@@ -1,5 +1,6 @@
 // Beats, bars and energy sections of the project's music, in its source and on the saved root timeline
-// (`bun run agent beats`, MCP analyze_music), so agents put cuts and hits on the beat (#1242). Server only:
+// (`bun run agent beats`, MCP analyze_music), so agents put cuts and hits on the beat (#1242), and one file's
+// beats for the marks the editor shows on its clips (#1988). Server only:
 // ffmpeg decodes the sound once per file version; the result is kept in memory, nothing is written.
 import { execFile } from "node:child_process";
 import { ffmpegAudioMap } from "@/media/audio-track";
@@ -9,7 +10,9 @@ import { analyzeMusic, BEAT_SAMPLE_RATE, type MusicAnalysis, type MusicSection }
 import type { TScene, TimelineElement } from "@/timeline";
 import { clipSpeed } from "@/retime/curve";
 import { TICKS_PER_SECOND } from "@/wasm";
+import type { MediaBeats } from "@/media/beats";
 import { fileInside } from "./inside";
+import { readJsonLimited } from "./request-body";
 import { readReviewableProject, timelineOf } from "./transcript-view-server";
 import { inBackground } from "@/services/jobs/background";
 import { withJobSlot } from "@/services/jobs/job-gate";
@@ -98,6 +101,36 @@ function rootClips(root: TScene | null, mediaId: string) {
 		(track.elements as TimelineElement[]).filter((element) => (element as { mediaId?: unknown }).mediaId === mediaId).map((element) => ({ element, track: track.name })));
 }
 
+async function storedFile(dir: string, asset: { id: string; name: string; diskFile?: string }): Promise<string> {
+	const file = asset.diskFile && /^[\w-]+\.[a-z0-9]{1,10}$/.test(asset.diskFile) && asset.diskFile.startsWith(`${asset.id}.`)
+		? await fileInside(dir, "media", asset.diskFile) : null;
+	if (!file) throw new Error(`The file of ${asset.name} is not stored with the project.`);
+	return file;
+}
+
+/** The beats of one media file, as they are kept with it. */
+export async function beatsOfMedia(projectId: string, id: string, signal: AbortSignal, { decode = ffmpegMusic() }: { decode?: DecodeMusic } = {}): Promise<MediaBeats> {
+	const { media, dir } = await readReviewableProject(projectId, signal, { timeline: false, mediaIds: () => [id] });
+	const asset = media.find((each) => each.id === id);
+	if (!asset) throw new Error("The file is not in the project.");
+	const { analysis } = await analysisOf(await storedFile(dir, asset), asset.audioTrack, decode, signal);
+	return { at: analysis.beats, bar: Math.max(0, analysis.beats.indexOf(analysis.downbeats[0])) };
+}
+
+/** POST {projectId, mediaId}: {beats}, or {error}. */
+export async function handleBeats(req: Request, options?: { decode?: DecodeMusic }): Promise<Response> {
+	const answer = (value: unknown, status = 200) => Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
+	const { projectId, mediaId } = (await readJsonLimited(req, 4096) ?? {}) as { projectId?: unknown; mediaId?: unknown };
+	if (typeof projectId !== "string" || !/^[\w-]{1,128}$/.test(projectId) || typeof mediaId !== "string" || !/^[\w-]{1,128}$/.test(mediaId)) {
+		return answer({ error: "Pass projectId and mediaId." }, 400);
+	}
+	try {
+		return answer({ beats: await beatsOfMedia(projectId, mediaId, req.signal, options) });
+	} catch (error) {
+		return answer({ error: error instanceof Error ? error.message : "The sound could not be read." }, 400);
+	}
+}
+
 /**
  * The analysis of each named media file (names or IDs), or with no names, of every audio file without
  * stored words that a clip on the root timeline plays (music rather than voice).
@@ -128,10 +161,7 @@ export async function readMusicBeats(projectId: string, names: string[], signal:
 	const music = [];
 	for (const asset of picked) {
 		signal.throwIfAborted();
-		const file = asset.diskFile && /^[\w-]+\.[a-z0-9]{1,10}$/.test(asset.diskFile) && asset.diskFile.startsWith(`${asset.id}.`)
-			? await fileInside(dir, "media", asset.diskFile) : null;
-		if (!file) throw new Error(`The file of ${asset.name} is not stored with the project.`);
-		const { analysis, cached } = await analysisOf(file, asset.audioTrack, decode, signal);
+		const { analysis, cached } = await analysisOf(await storedFile(dir, asset), asset.audioTrack, decode, signal);
 		music.push({
 			media: { id: asset.id, name: asset.name }, ...analysis,
 			...(analysis.duration >= MAX_SECONDS - 0.01 && { note: "Only the first 20 minutes were read." }),
