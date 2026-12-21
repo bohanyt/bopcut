@@ -439,12 +439,15 @@ export class AudioManager {
 			const audioContext = this.ensureAudioContext();
 			if (!audioContext) return;
 
+			// A change to the timeline or the media while this waits starts the sound again.
+			const gathered = this.gatherSound(scene.tracks);
+			this.openAtPlayhead(gathered.clips);
 			// Resume even if a pending suspend has not changed the reported state yet.
 			await Promise.all([audioContext.resume(), this.workletModule]);
 			if (signal.aborted) return;
 
-			this.gathered = this.gatherSound(scene.tracks);
-			const { clips, library } = this.gathered;
+			this.gathered = gathered;
+			const { clips, library } = gathered;
 			this.clips = clips.filter((clip) => !clip.muted);
 			// A muted library sound is not fetched; the others join when they arrive.
 			const pending = library.filter((request) => !request.muted);
@@ -468,6 +471,15 @@ export class AudioManager {
 			if (signal.aborted) return;
 			console.warn("Failed to start preview audio:", error);
 			this.stopPlayback();
+		}
+	}
+
+	/** Opens the files heard first while the sound card starts, so a slow computer does not do one after the other. */
+	private openAtPlayhead(clips: AudioClipSource[]): void {
+		const now = this.editor.playback.getPlaybackTime();
+		for (const clip of clips) {
+			if (clip.muted || clip.startTime > now || clip.startTime + clip.duration <= now || needsSpeedReader(clip.timelineElement)) continue;
+			void this.getAudioSink({ clip });
 		}
 	}
 
