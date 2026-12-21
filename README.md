@@ -38,6 +38,14 @@ Tempel link, lalu tekan **Baca yang diucapkan**. Cari satu kata, klik kalimatnya
 
 Untuk video yang punya caption, ini langsung jalan. Siaran live belum punya caption, jadi bopcut yang mendengarkannya, dan untuk itu perlu **key dari Groq, OpenRouter, atau Google**, ditempel sekali saja di tab **Persiapan** di halaman awal. AI-mu juga bisa membaca siaran dengan cara ini, lalu mencarikan momennya.
 
+### Tampilannya ikut editor yang kamu mau
+
+<p align="center"><img src="docs/readme/style.gif" alt="Gaya editor diganti dari menu gerigi: susunan panelnya berubah jadi seperti Premiere Pro, After Effects, lalu CapCut" width="760"></p>
+
+Biasa pakai editor lain? Klik gerigi di kanan atas, buka **Gaya editor**, lalu pilih **Premiere Pro, After Effects, Filmora, atau CapCut**. Letak panel, istilah, dan tombol pintasnya ikut berubah, jadi tanganmu sudah tahu harus ke mana. Proyeknya tidak tersentuh, dan kamu bisa pindah gaya kapan saja. Baru pertama kali mengedit? Biarkan di gaya **bopcut**.
+
+Tema gelap dan terang ada di menu yang sama.
+
 ### Studio 3D di dalam editor video
 
 <p align="center"><img src="docs/readme/robot3d.gif" alt="Robot 3D diberi lampu, tangannya ditarik supaya terangkat, lalu kameranya memutarinya" width="760"></p>
@@ -123,13 +131,7 @@ Di macOS atau Linux, [pasang dengan cara manual](docs/setup-id.md#cara-manual-wi
 4. Tambah judul dari **Teks > Template**, atau musik dari **Suara**.
 5. Tekan **Ekspor**. Sebelum mulai, bopcut memberi tahu kalau ada kata yang terpotong, celah kosong, atau teks yang keluar dari gambar.
 
-## Kamu tidak perlu belajar editor baru
-
-Pindah editor biasanya berarti belajar lagi dari nol: tombolnya di mana, namanya apa, pintasannya apa. Di sini sebaliknya: bopcut yang menyesuaikan diri denganmu.
-
-Klik ikon gerigi di kanan atas, buka **Gaya editor**, lalu pilih yang dulu biasa kamu pakai: **Premiere Pro, After Effects, Filmora, atau CapCut**. Letak panel, istilah, dan tombol pintasnya ikut berubah, jadi tanganmu sudah tahu harus ke mana. Baru pertama kali mengedit? Biarkan di gaya **bopcut**.
-
-Beberapa hal kecil yang juga membantu:
+## Hal kecil yang juga membantu
 
 - **Ekspor yang berhenti bisa dilanjutkan.** Kalau laptopmu mati di tengah jalan, ekspor berikutnya meneruskan dari situ, tidak mengulang dari awal. Selama ekspor, program lain juga tetap kebagian tenaga.
 - **Kreditnya dicatatkan.** Suara dan gambar dari koleksi gratis ingat siapa pembuatnya, dan baris untuk deskripsi videomu siap disalin setelah ekspor.
