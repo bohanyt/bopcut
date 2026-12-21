@@ -27,11 +27,15 @@ export function getTimelineZoomMin({
 }
 
 /**
- * The zoom buttons, = and -: one step in or out. Shift+Z ("fit") is the zoom the timeline cannot go
- * below, at which all of it shows.
+ * Shift+Z: everything on the timeline fills it, with a little room at the end. The timeline can still be
+ * zoomed out from there, to `minZoom`, which leaves room for clips to come.
  */
-export function steppedTimelineZoom({ zoomLevel, minZoom, step }: { zoomLevel: number; minZoom: number; step: "in" | "out" | "fit" }): number {
-	if (step === "fit") return minZoom;
+export function getTimelineZoomFit({ minZoom }: { minZoom: number }): number {
+	return Math.min(TIMELINE_ZOOM_MAX, (minZoom * (1 - PADDING_MIN_RATIO)) / (1 - PADDING_MAX_RATIO));
+}
+
+/** The zoom buttons, = and -: one step in or out. */
+export function steppedTimelineZoom({ zoomLevel, minZoom, step }: { zoomLevel: number; minZoom: number; step: "in" | "out" }): number {
 	return step === "in"
 		? Math.min(TIMELINE_ZOOM_MAX, zoomLevel * TIMELINE_ZOOM_BUTTON_FACTOR)
 		: Math.max(minZoom, zoomLevel / TIMELINE_ZOOM_BUTTON_FACTOR);

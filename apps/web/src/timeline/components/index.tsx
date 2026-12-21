@@ -241,7 +241,7 @@ export function Timeline() {
 
 	const savedViewState = editor.project.getTimelineViewState();
 
-	const { zoomLevel, setZoomLevel, handleWheel, saveScrollPosition } =
+	const { zoomLevel, setZoomLevel, fitZoom, handleWheel, saveScrollPosition } =
 		useTimelineZoom({
 			containerRef: timelineRef,
 			minZoom: minZoomLevel,
@@ -298,11 +298,11 @@ export function Timeline() {
 	}, [minZoomLevel]);
 
 	// The zoom buttons, = and -, and Shift+Z for the whole timeline.
-	const zoomStep = (step: "in" | "out" | "fit") =>
+	const zoomStep = (step: "in" | "out") =>
 		setZoomLevel((zoom) => steppedTimelineZoom({ zoomLevel: zoom, minZoom: minZoomLevelRef.current, step }));
 	useActionHandler("timeline-zoom-in", () => zoomStep("in"), undefined);
 	useActionHandler("timeline-zoom-out", () => zoomStep("out"), undefined);
-	useActionHandler("timeline-zoom-fit", () => zoomStep("fit"), undefined);
+	useActionHandler("timeline-zoom-fit", fitZoom, undefined);
 
 	// Pushes tracks scroll position to the two overflow:hidden followers
 	// (ruler and track labels). Called from the wheel handler (before paint,

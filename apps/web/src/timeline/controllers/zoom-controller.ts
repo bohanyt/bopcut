@@ -2,7 +2,7 @@ import type { WheelEvent as ReactWheelEvent } from "react";
 import { TIMELINE_ZOOM_ANCHOR_PLAYHEAD_THRESHOLD } from "@/timeline/components/interaction";
 import { timelineTimeToPixels } from "@/timeline/pixel-utils";
 import { TIMELINE_ZOOM_MAX } from "@/timeline/scale";
-import { zoomToSlider } from "@/timeline/zoom-utils";
+import { getTimelineZoomFit, zoomToSlider } from "@/timeline/zoom-utils";
 import type { MediaTime } from "@/wasm";
 
 type ZoomUpdater = number | ((prev: number) => number);
@@ -50,6 +50,8 @@ export class ZoomController {
 	/** The person zoomed in: their zoom is kept when the first clip lands. */
 	private isChosen = false;
 	private wasEmpty = false;
+	/** The zoom being laid out is the whole timeline's: it shows from its start. */
+	private isFitting = false;
 
 	constructor(deps: { configRef: ZoomConfigRef; initialZoom?: number }) {
 		this.configRef = deps.configRef;
@@ -63,6 +65,7 @@ export class ZoomController {
 		this.hasInitialized = deps.initialZoom !== undefined;
 
 		this.setZoomLevel = this.setZoomLevel.bind(this);
+		this.fit = this.fit.bind(this);
 		this.handleWheel = this.handleWheel.bind(this);
 		this.saveScrollPosition = this.saveScrollPosition.bind(this);
 	}
@@ -83,6 +86,28 @@ export class ZoomController {
 	setZoomLevel(zoomLevelOrUpdater: ZoomUpdater): void {
 		this.changeZoom(zoomLevelOrUpdater);
 		this.isChosen = this.zoomLevelValue > this.config.minZoom;
+	}
+
+	/** Shows the whole timeline, from its start. */
+	fit(): void {
+		const zoomLevel = getTimelineZoomFit({ minZoom: this.config.minZoom });
+		// Not a zoom of the person's own: a first clip that lands later is still fitted.
+		this.isChosen = false;
+		if (zoomLevel === this.zoomLevelValue) {
+			this.showStart();
+			this.saveScrollPosition();
+			return;
+		}
+		this.isFitting = true;
+		this.changeZoom(zoomLevel);
+	}
+
+	/** Scrolls to the start, where zooming back out also returns to. */
+	private showStart(): void {
+		for (const element of [this.config.getTracksScrollEl(), this.config.getRulerScrollEl()]) {
+			if (element) element.scrollLeft = 0;
+		}
+		this.prePlayheadAnchorScrollLeft = 0;
 	}
 
 	private changeZoom(zoomLevelOrUpdater: ZoomUpdater): void {
@@ -149,6 +174,8 @@ export class ZoomController {
 
 	applyZoomLayout(zoomLevel: number): void {
 		const previousZoom = this.previousZoom;
+		const isFitting = this.isFitting;
+		this.isFitting = false;
 		if (previousZoom === zoomLevel) return;
 
 		const scrollElement = this.config.getTracksScrollEl();
@@ -209,6 +236,7 @@ export class ZoomController {
 			syncScroll(clampScrollLeft(this.prePlayheadAnchorScrollLeft));
 			this.isInPlayheadAnchorMode = false;
 		}
+		if (isFitting) this.showStart();
 
 		this.previousZoom = zoomLevel;
 

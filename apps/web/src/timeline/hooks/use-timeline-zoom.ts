@@ -28,6 +28,7 @@ interface UseTimelineZoomProps {
 interface UseTimelineZoomReturn {
 	zoomLevel: number;
 	setZoomLevel: (zoomLevel: number | ((prev: number) => number)) => void;
+	fitZoom: () => void;
 	handleWheel: (event: ReactWheelEvent) => void;
 	saveScrollPosition: () => void;
 }
@@ -87,6 +88,7 @@ export function useTimelineZoom({
 	return {
 		zoomLevel,
 		setZoomLevel: controller.setZoomLevel,
+		fitZoom: controller.fit,
 		handleWheel: controller.handleWheel,
 		saveScrollPosition: controller.saveScrollPosition,
 	};
