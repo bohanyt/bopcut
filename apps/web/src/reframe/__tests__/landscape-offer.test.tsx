@@ -201,6 +201,9 @@ describe("the bar under the preview", () => {
 		expect(bar()?.getAttribute("aria-label")).toBe("This clip is wider than the frame.");
 		expect(dom.document.querySelector("[data-landscape-status]")?.textContent).toBe("This clip is wider than the frame.");
 		expect([...bar()!.querySelectorAll("button")].map((button) => button.textContent)).toEqual(["Fill the frame", "Game + facecam", "Keep bars"]);
+		// On a phone, one row of buttons: two rows left the preview a thumbnail; the sentence is still read out.
+		expect(bar()!.className).toContain("max-sm:flex-nowrap");
+		expect(bar()!.querySelector("span")!.className).toContain("max-sm:sr-only");
 		action("fill").focus();
 		await act(async () => { action("fill").click(); });
 		expect(bar()).toBeNull();
