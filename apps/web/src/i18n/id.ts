@@ -3480,7 +3480,7 @@ export const id = {
 	"transitionMenu.appliedAllSkipped": "Tetap seperti semula: {count}. Transisi ini tidak bisa dipakai di sana.",
 	"transitionMenu.appliedNone": "{kind} tidak bisa dipasang di potongan mana pun di trek ini",
 	"transitionMenu.atCut": "Masuk ke “{name}”",
-	"transitionMenu.panelHint": "Klik satu untuk memasangnya di potongan ini, atau seret ke potongan lain di timeline.",
+	"transitionMenu.panelHint": "Klik satu, atau seret ke potongan lain.",
 	"transitionMenu.needsTwoClips": "Taruh dua klip bersebelahan di satu trek. Transisi dipasang di antaranya.",
 	"transitionMenu.noCut": "Tidak ada klip yang bersambung di trek ini, jadi tidak ada potongan",
 	"transitionMenu.simple": "Sederhana",

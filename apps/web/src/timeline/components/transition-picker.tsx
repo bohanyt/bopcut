@@ -380,7 +380,7 @@ function SettingColor({ settingKey, label, value, onCommit }: { settingKey: stri
 
 /** Opens the list at the kind the clip has: the stylised ones are below the others, out of sight. */
 export function showPicked(list: HTMLElement) {
-	const tile = list.querySelector('[aria-pressed="true"]');
+	const tile = list.querySelector('[aria-pressed="true"]:not([data-transition-kind="none"])');
 	if (!tile) return;
 	const below = tile.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom;
 	if (below > 0) list.scrollTop += below + 12;
@@ -478,8 +478,10 @@ export function PickerBody({ element, track, dragOf }: { element: TimelineElemen
 			data-transition-picker={element.id}
 		>
 			<TileStyles />
-			<div ref={openAtPicked} className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3">
-				<p className="truncate text-sm font-medium">{dragOf ? t("transitionMenu.atCut", { name: element.name }) : t("transitionMenu.title")}</p>
+			{/* In the tab, in view while the tiles scroll: which cut a click goes to. */}
+			{dragOf && <p className="shrink-0 truncate px-3 pt-3 text-sm font-medium" data-transition-cut>{t("transitionMenu.atCut", { name: element.name })}</p>}
+			<div ref={openAtPicked} className={cn("flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3", dragOf && "pt-1")}>
+				{!dragOf && <p className="text-sm font-medium">{t("transitionMenu.title")}</p>}
 				{dragOf && <p className="text-muted-foreground pointer-coarse:hidden text-xs">{t("transitionMenu.panelHint")}</p>}
 				<KindTiles
 					id={element.id}
@@ -489,10 +491,11 @@ export function PickerBody({ element, track, dragOf }: { element: TimelineElemen
 				/>
 				{offReason && <p className="text-muted-foreground text-xs" data-transition-off-reason>{t(offReason)}</p>}
 			</div>
-			<div className="flex shrink-0 flex-col gap-3 border-t p-3" data-transition-picker-footer>
+			<div className={cn("flex shrink-0 flex-col border-t p-3", dragOf ? "gap-2" : "gap-3")} data-transition-picker-footer>
 				<div className="flex flex-col gap-1.5">
-					<p className="text-muted-foreground text-xs">{t(current === "none" ? "transitionMenu.lengthNext" : "transitionMenu.length")}</p>
+					{!dragOf && <p className="text-muted-foreground text-xs">{t(current === "none" ? "transitionMenu.lengthNext" : "transitionMenu.length")}</p>}
 					<div className="flex items-center gap-2">
+						{dragOf && <span className="text-muted-foreground shrink-0 text-xs">{t("transitionMenu.length")}</span>}
 						<Slider
 							min={step}
 							max={sliderMax}

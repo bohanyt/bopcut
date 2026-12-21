@@ -1106,7 +1106,7 @@ function TimelineTrackRows({
 									style={{
 										left: `${timelineTimeToPixels({ time: dropTarget.xPosition, zoomLevel })}px`,
 										height: `${getTrackHeight({ type: track.type })}px`,
-										zIndex: TIMELINE_LAYERS.trackContent + 3,
+										zIndex: TIMELINE_LAYERS.dragLine,
 									}}
 								/>
 							)}

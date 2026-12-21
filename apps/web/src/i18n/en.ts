@@ -3477,7 +3477,7 @@ export const en = {
 	"transitionMenu.appliedAllSkipped": "Kept what they had: {count}. This transition cannot go there.",
 	"transitionMenu.appliedNone": "{kind} could not go at any cut on this track",
 	"transitionMenu.atCut": "Into “{name}”",
-	"transitionMenu.panelHint": "Click one to use it at this cut, or drag it to another cut on the timeline.",
+	"transitionMenu.panelHint": "Click one, or drag it to another cut.",
 	"transitionMenu.needsTwoClips": "Put two clips next to each other on a track. A transition goes between them.",
 	"transitionMenu.noCut": "No clips touch on this track, so it has no cuts",
 	"transitionMenu.simple": "Simple",
