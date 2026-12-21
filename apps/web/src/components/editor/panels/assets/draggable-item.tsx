@@ -34,6 +34,8 @@ export interface DraggableItemProps {
 	isRounded?: boolean;
 	variant?: "card" | "compact";
 	isDraggable?: boolean;
+	/** A double click adds the item, as the + does; off where it opens the item instead. */
+	addOnDoubleClick?: boolean;
 }
 
 export function DraggableItem({
@@ -51,6 +53,7 @@ export function DraggableItem({
 	isRounded = true,
 	variant = "card",
 	isDraggable = true,
+	addOnDoubleClick = true,
 }: DraggableItemProps) {
 	const { t } = useI18n();
 	const [isDragging, setIsDragging] = useState(false);
@@ -76,6 +79,14 @@ export function DraggableItem({
 		clearTimeout(addedTimer.current);
 		addedTimer.current = setTimeout(() => setAdded(false), ADDED_MARK_MS);
 	};
+
+	// Not on the + itself: two quick clicks there already add two.
+	const handleDoubleClick = addOnDoubleClick && onAddToTimeline
+		? (event: React.MouseEvent) => {
+			const button = (event.target as Element).closest("button");
+			if (!button || button === event.currentTarget) void handleAddToTimeline();
+		}
+		: undefined;
 
 	const emptyImg = new window.Image();
 	emptyImg.src =
@@ -137,6 +148,7 @@ export function DraggableItem({
 							draggable={isDraggable}
 							onDragStart={isDraggable ? handleDragStart : undefined}
 							onDragEnd={isDraggable ? handleDragEnd : undefined}
+							onDoubleClick={handleDoubleClick}
 						>
 							{preview}
 							{!isDragging && (
@@ -174,6 +186,7 @@ export function DraggableItem({
 						draggable={isDraggable}
 						onDragStart={isDraggable ? handleDragStart : undefined}
 						onDragEnd={isDraggable ? handleDragEnd : undefined}
+						onDoubleClick={handleDoubleClick}
 					>
 						<div className="size-6 shrink-0 overflow-hidden rounded-sm">
 							{preview}

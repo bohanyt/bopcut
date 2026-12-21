@@ -23,10 +23,14 @@ export function shownTrackName(name: string, t: (key: TrackNameKey) => string): 
 	return key ? t(key) : name;
 }
 
-/** Whether a dropped file goes straight onto Main: a visual file on an empty timeline whose Main is not locked. */
+/**
+ * Whether a video or picture goes straight onto Main, wherever on the timeline it is dropped: the first one
+ * does, while Main is empty and not locked, also with a song or titles already there. Not once a video track
+ * above has a clip: the person is building without Main then.
+ */
 export function emptyMainTakesDrop(tracks: SceneTracks, mediaType: string): boolean {
-	return mediaType !== "audio" && tracks.overlay.length === 0 && tracks.audio.length === 0 &&
-		tracks.main.elements.length === 0 && !tracks.main.locked;
+	return mediaType !== "audio" && tracks.main.elements.length === 0 && !tracks.main.locked &&
+		!tracks.overlay.some(({ type, elements }) => type === "video" && elements.length > 0);
 }
 
 export function getEarliestMainTrackElement({

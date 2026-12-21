@@ -42,7 +42,7 @@ function setup() {
 	controller.subscribe(() => {
 		notifies += 1;
 	});
-	return { controller, at, notifies: () => notifies };
+	return { controller, at, tracks, notifies: () => notifies };
 }
 
 test("a pointer resting over the timeline during a drag re-renders it once, a move re-renders it again", () => {
@@ -54,6 +54,25 @@ test("a pointer resting over the timeline during a drag re-renders it once, a mo
 	expect(notifies()).toBe(2);
 	controller.onDragOver(at(600));
 	expect(notifies()).toBe(2);
+});
+
+test("the first video from the bin goes to the start of Main wherever it is let go; an overlay without Main stays one", () => {
+	const { controller, at, tracks } = setup();
+	const drop = (y: number) => { controller.onDragOver(at(400, y)); return controller.dropTarget; };
+	const startOfMain = (trackIndex: number) => ({ trackIndex, isNewTrack: false, insertPosition: null, xPosition: 0, targetElement: null });
+	expect(drop(300)).toMatchObject({ isNewTrack: true });
+	tracks.main.elements = [];
+	for (const y of [-30, 20, 300]) expect(drop(y)).toEqual(startOfMain(0) as never);
+	// A title and a song came first: the video still goes to Main, under the title.
+	tracks.overlay = [{ id: "titles", name: "Titles", type: "text", hidden: false, elements: [] }];
+	tracks.audio = [{ id: "song", name: "Song", type: "audio", muted: false, elements: [] }];
+	for (const y of [10, 300]) expect(drop(y)).toEqual(startOfMain(1) as never);
+	// Main locked, or a clip on a video track above: the drop lands where it is let go.
+	tracks.main.locked = true;
+	expect(drop(300)).toMatchObject({ isNewTrack: true });
+	tracks.main.locked = false;
+	tracks.overlay = [{ id: "above", name: "Above", type: "video", muted: false, hidden: false, elements: [video("over", 0, 2)] }];
+	expect(drop(300)).toMatchObject({ isNewTrack: true });
 });
 
 test("a dropped file counts as dropping until it is in, so the empty timeline's hint stays hidden (#1737)", async () => {

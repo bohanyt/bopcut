@@ -215,6 +215,26 @@ test("the Text tab shows a card per saved style after Default text and 3D text; 
 	expect(inserted[2].params).toMatchObject({ content: "3D text", color: "#ddeeff", "text3d.enabled": true, "text3d.depth": 30, rotationY: 26 });
 });
 
+test("a double click anywhere on a card adds it too; on its + the two clicks add, and nothing more", async () => {
+	answer([loud], null);
+	const editor = EditorCore.getInstance();
+	spyOn(editor.playback, "getCurrentTime").mockReturnValue(0 as never);
+	spyOn(editor.scenes, "getActiveScene").mockReturnValue({ id: "main" } as never);
+	const insert = spyOn(editor.timeline, "insertElement").mockImplementation(() => undefined as never);
+	await act(async () => root.render(<TextView />));
+	const picture = dom.document.querySelector("[data-text-preset-card='Loud']")!;
+	const card = picture.parentElement!;
+	const doubleClick = (target: unknown) => act(async () => {
+		(target as HTMLElement).dispatchEvent(new dom.MouseEvent("dblclick", { bubbles: true }) as unknown as Event);
+	});
+	await click(picture);
+	expect(insert).not.toHaveBeenCalled();
+	await doubleClick(picture);
+	expect(insert.mock.calls.map(([{ element }]) => (element as TextElement).params.fontSize)).toEqual([120]);
+	await doubleClick(card.querySelector("button"));
+	expect(insert).toHaveBeenCalledTimes(1);
+});
+
 test("a style saved while the Text tab is open gets its card", async () => {
 	answer([loud], null);
 	await act(async () => root.render(<TextView />));
