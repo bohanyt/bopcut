@@ -49,8 +49,8 @@ describe("renaming a track", () => {
 });
 
 describe("the left rail", () => {
-	test("shows only tabs with content: no placeholder Transitions or Adjustment", () => {
-		expect([...TAB_KEYS]).toEqual(["brief", "media", "candidates", "sounds", "text", "templates", "stickers", "effects", "captions"]);
+	test("shows only tabs with content: no placeholder Adjustment", () => {
+		expect([...TAB_KEYS]).toEqual(["brief", "media", "candidates", "sounds", "text", "templates", "stickers", "effects", "transitions", "captions"]);
 	});
 });
 

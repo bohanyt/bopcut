@@ -4,6 +4,9 @@ import { useEditor } from "@/editor/use-editor";
 import { addEffectFromEditor } from "@/effects/add-to-clips";
 import { useI18n } from "@/i18n/provider";
 import { useCommittedRef } from "@/hooks/use-committed-ref";
+import { cutAt } from "@/timeline/components/transition-picker";
+import { dropTransition } from "@/timeline/components/transition-menu";
+import { TICKS_PER_SECOND } from "@/wasm";
 import { processMediaFile } from "@/media/processing";
 import {
 	DragDropController,
@@ -26,7 +29,7 @@ export function useTimelineDragDrop({
 	getTrackExpansionHeight,
 }: UseTimelineDragDropProps) {
 	const editor = useEditor();
-	const { locale, t } = useI18n();
+	const { locale, t, style } = useI18n();
 
 	const config: DragDropConfig = {
 		zoomLevel,
@@ -54,6 +57,11 @@ export function useTimelineDragDrop({
 				console.error("Failed to place the template:", error);
 				toast.error(t("template.loadFailed"));
 			}),
+		cutAt: ({ track, time }) => {
+			const fps = editor.project.getActiveOrNull()?.settings.fps;
+			return cutAt({ track, time, frameTicks: fps ? (TICKS_PER_SECOND * fps.denominator) / fps.numerator : TICKS_PER_SECOND / 30 });
+		},
+		addTransition: (args) => void dropTransition({ editor, t, style, ...args }),
 		addClipEffect: ({ trackId, elementId, effectType }) => void addEffectFromEditor({ editor, elements: [{ trackId, elementId }], effectType }),
 	};
 	const configRef = useCommittedRef(config);

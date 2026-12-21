@@ -1,6 +1,7 @@
 import type { ElementType, VisualElement } from "./types";
 import type { ParamValues } from "@/params";
 import type { TextStylePreset } from "@/text/presets";
+import type { TransitionType } from "@/agent/clip-transition";
 
 interface BaseDragData {
 	id: string;
@@ -48,10 +49,17 @@ export interface TemplateDragData extends BaseDragData {
 	duration: number;
 }
 
+/** A transition from the Transitions tab, dropped at a cut. */
+export interface TransitionDragData extends BaseDragData {
+	type: "transition";
+	transition: TransitionType;
+}
+
 export type TimelineDragData =
 	| MediaDragData
 	| TextDragData
 	| StickerDragData
 	| GraphicDragData
 	| EffectDragData
-	| TemplateDragData;
+	| TemplateDragData
+	| TransitionDragData;

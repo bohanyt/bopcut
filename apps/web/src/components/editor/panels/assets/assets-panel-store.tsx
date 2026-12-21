@@ -5,6 +5,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import {
 	ClosedCaptionIcon,
+	Exchange01Icon,
 	Folder03Icon,
 	Happy01Icon,
 	HeadphonesIcon,
@@ -28,6 +29,7 @@ export const TAB_KEYS = [
 	"templates",
 	"stickers",
 	"effects",
+	"transitions",
 	"captions",
 ] as const;
 
@@ -72,6 +74,10 @@ export const tabs = {
 		icon: createHugeiconsIcon({ icon: MagicWand05Icon }),
 		labelKey: "properties.effects",
 	},
+	transitions: {
+		icon: createHugeiconsIcon({ icon: Exchange01Icon }),
+		labelKey: "assets.transitions",
+	},
 	captions: {
 		icon: createHugeiconsIcon({ icon: ClosedCaptionIcon }),
 		labelKey: "assets.captions",
@@ -97,14 +103,14 @@ const GROUPED_RAIL: readonly RailEntry[] = [
 	{ key: "media", icon: tabs.media.icon, labelKey: "assets.media", tabs: ["media", "stickers"] },
 	{ key: "text", icon: tabs.text.icon, labelKey: "common.text", tabs: ["text", "templates", "captions"] },
 	single("sounds"),
-	single("effects"),
+	{ ...single("effects"), tabs: ["effects", "transitions"] },
 	AI_PLACE,
 ];
 
 /** CapCut's and Filmora's tabs in their own order (CapCut has its text templates in Text); the AI's brief and picks come last. */
 const APP_RAILS: Partial<Record<EditorStyle, readonly RailEntry[]>> = {
-	capcut: [single("media"), single("sounds"), { ...single("text"), tabs: ["text", "templates"] }, single("stickers"), single("effects"), single("captions"), AI_PLACE],
-	filmora: [...(["media", "sounds", "text", "templates", "effects", "stickers", "captions"] as const).map(single), AI_PLACE],
+	capcut: [single("media"), single("sounds"), { ...single("text"), tabs: ["text", "templates"] }, single("stickers"), single("effects"), single("transitions"), single("captions"), AI_PLACE],
+	filmora: [...(["media", "sounds", "text", "templates", "transitions", "effects", "stickers", "captions"] as const).map(single), AI_PLACE],
 };
 
 /** The left rail in `style`. Every tab is on it once. */

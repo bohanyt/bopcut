@@ -4,7 +4,7 @@
 // ⇄ button at a cut without one, opens this beside it. The same choices as the clip's "Transition in" menu,
 // as tiles that play the handover (simple kinds, then stylised ones), and below them, kept in view, the
 // length, the easing, a stylised kind's settings and a way to give every cut on the track the same.
-import { memo, type ReactElement, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type ComponentProps, memo, type ReactElement, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Exchange01Icon } from "@hugeicons/core-free-icons";
@@ -24,7 +24,7 @@ import { isContinuationType, isMixType, MIX_SETTINGS, mixShaderParams, type MixS
 import { rendererDevice } from "@/services/renderer/renderer-device";
 import type { StaticMessageKey } from "@/i18n/translate";
 import { getTimelinePixelsPerSecond } from "@/timeline";
-import { TICKS_PER_SECOND } from "@/wasm";
+import { type MediaTime, TICKS_PER_SECOND } from "@/wasm";
 import { focusVisible, motionAllowed } from "@/utils/motion";
 import { cn } from "@/utils/ui";
 import { TIMELINE_LAYERS } from "./layers";
@@ -171,24 +171,32 @@ function ShaderStage({ kind, params, playing }: { kind: MixType; params: number[
  * A kind as a tile that shows its handover (TILE_CSS; a stylised kind's by its shader when the GPU is
  * ready, with `params`). It plays while a mouse is over it or it has keyboard focus; a finger gets the still.
  */
-function KindTile({ kind, label, pressed, disabled, params, onClick }: {
+export function KindTile({ kind, label, pressed, disabled, off, params, drag, onClick }: {
 	kind: TransitionType | "none";
 	label: string;
 	pressed: boolean;
 	disabled?: boolean;
+	/** Looks off but takes a click (which says why it cannot go here) and a drag (to a cut where it can). */
+	off?: boolean;
 	/** A stylised kind's shader params (its settings, or its defaults). */
 	params?: number[];
+	/** Dragged to a cut on the timeline (the Transitions tab). */
+	drag?: { onDragStart: (event: React.DragEvent) => void; onDragEnd: () => void };
 	onClick: () => void;
 }) {
 	const [hovered, setHovered] = useState(false);
 	const [focused, setFocused] = useState(false);
-	const playing = (hovered || focused) && !disabled && motionAllowed();
+	const playing = (hovered || focused) && !disabled && !off && motionAllowed();
 	return (
 		<button
 			type="button"
 			aria-pressed={pressed}
 			disabled={disabled}
+			aria-disabled={off || undefined}
 			onClick={onClick}
+			draggable={drag && !disabled ? true : undefined}
+			onDragStart={drag?.onDragStart}
+			onDragEnd={drag?.onDragEnd}
 			onPointerEnter={(event) => setHovered(event.pointerType !== "touch")}
 			onPointerLeave={() => setHovered(false)}
 			onFocus={(event) => setFocused(focusVisible(event.currentTarget))}
@@ -197,6 +205,7 @@ function KindTile({ kind, label, pressed, disabled, params, onClick }: {
 			className={cn(
 				"tx-tile focus-visible:ring-ring flex min-w-0 flex-col gap-1 rounded-md border p-1 text-xs outline-none focus-visible:ring-1 disabled:cursor-not-allowed disabled:opacity-40",
 				pressed ? "border-primary bg-primary/15 text-foreground font-medium" : "hover:bg-accent text-muted-foreground hover:text-foreground",
+				off && "opacity-40",
 			)}
 		>
 			<span aria-hidden className="tx-stage relative block aspect-video w-full overflow-hidden rounded-sm" data-tx={kind}>
@@ -385,7 +394,30 @@ function openAtPicked(list: HTMLElement | null) {
 	return () => cancelAnimationFrame(frame);
 }
 
-function PickerBody({ element, track }: { element: TimelineElement; track: ClipLane }) {
+/** The kinds as tiles: the simple ones after `first`, then the stylised. */
+export function KindTiles({ id, first, render, inPanel }: { id: string; first?: React.ReactNode; render: (kinds: typeof STYLISED_TRANSITIONS) => React.ReactNode; inPanel?: boolean }) {
+	const { t } = useI18n();
+	const grid = cn("grid gap-1.5", inPanel ? "grid-cols-[repeat(auto-fill,minmax(4.75rem,1fr))]" : "grid-cols-4");
+	return (
+		<>
+			<p className="text-muted-foreground text-xs" id={`${id}-simple`}>{t("transitionMenu.simple")}</p>
+			<div role="group" aria-labelledby={`${id}-simple`} className={grid}>
+				{first}
+				{render(SIMPLE_KINDS)}
+			</div>
+			<p className="text-muted-foreground mt-1 text-xs" id={`${id}-stylised`}>{t("transitionMenu.stylised")}</p>
+			<div role="group" aria-labelledby={`${id}-stylised`} className={grid} data-transition-stylised>
+				{render(STYLISED_TRANSITIONS)}
+			</div>
+		</>
+	);
+}
+
+/** The tiles' rules: once on the page, whoever shows tiles. */
+export const TileStyles = () => <style href="transition-tiles" precedence="default">{TILE_CSS}</style>;
+
+/** What the picker shows for the clip after a cut; with `dragOf`, as the Transitions tab: it fills the panel and its tiles can be dragged. */
+export function PickerBody({ element, track, dragOf }: { element: TimelineElement; track: ClipLane; dragOf?: (kind: TransitionType, label: string) => ComponentProps<typeof KindTile>["drag"] }) {
 	const { t } = useI18n();
 	const editor = useEditor();
 	const choices = useTransitionChoices({ element, track });
@@ -432,26 +464,29 @@ function PickerBody({ element, track }: { element: TimelineElement; track: ClipL
 				kind={type}
 				label={t(labelKey)}
 				pressed={current === type}
-				disabled={isOff(type)}
+				disabled={!dragOf && isOff(type)}
+				off={!!dragOf && isOff(type)}
 				params={shaderParams(type)}
+				drag={dragOf?.(type, t(labelKey))}
 				onClick={() => void pickType(type)}
 			/>
 		));
 	const settings = isMixType(current) ? MIX_SETTINGS[current] : [];
 	return (
-		<div className="flex max-h-[min(34rem,var(--radix-popover-content-available-height,80dvh))] w-96 max-w-[calc(100vw-1rem)] flex-col" data-transition-picker={element.id}>
-			<style href="transition-tiles" precedence="default">{TILE_CSS}</style>
+		<div
+			className={cn("flex flex-col", dragOf ? "h-full min-h-0" : "max-h-[min(34rem,var(--radix-popover-content-available-height,80dvh))] w-96 max-w-[calc(100vw-1rem)]")}
+			data-transition-picker={element.id}
+		>
+			<TileStyles />
 			<div ref={openAtPicked} className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3">
-				<p className="text-sm font-medium">{t("transitionMenu.title")}</p>
-				<p className="text-muted-foreground text-xs" id={`${element.id}-simple`}>{t("transitionMenu.simple")}</p>
-				<div role="group" aria-labelledby={`${element.id}-simple`} className="grid grid-cols-4 gap-1.5">
-					<KindTile kind="none" label={t("transitionMenu.none")} pressed={current === "none"} onClick={() => void pickType("none")} />
-					{tiles(SIMPLE_KINDS)}
-				</div>
-				<p className="text-muted-foreground mt-1 text-xs" id={`${element.id}-stylised`}>{t("transitionMenu.stylised")}</p>
-				<div role="group" aria-labelledby={`${element.id}-stylised`} className="grid grid-cols-4 gap-1.5" data-transition-stylised>
-					{tiles(STYLISED_TRANSITIONS)}
-				</div>
+				<p className="truncate text-sm font-medium">{dragOf ? t("transitionMenu.atCut", { name: element.name }) : t("transitionMenu.title")}</p>
+				{dragOf && <p className="text-muted-foreground pointer-coarse:hidden text-xs">{t("transitionMenu.panelHint")}</p>}
+				<KindTiles
+					id={element.id}
+					inPanel={!!dragOf}
+					first={<KindTile kind="none" label={t("transitionMenu.none")} pressed={current === "none"} onClick={() => void pickType("none")} />}
+					render={tiles}
+				/>
 				{offReason && <p className="text-muted-foreground text-xs" data-transition-off-reason>{t(offReason)}</p>}
 			</div>
 			<div className="flex shrink-0 flex-col gap-3 border-t p-3" data-transition-picker-footer>
@@ -662,6 +697,16 @@ export function cutsWithoutTransition({ track, withTransition, frameTicks, from 
 		cuts.push({ at: after.startTime, before, after });
 	}
 	return cuts;
+}
+
+const NO_CLIPS: ReadonlySet<string> = new Set();
+
+/** The cut on `track` at an end of the clip playing at `time`, the nearest of the two: where a transition dropped there goes. */
+export function cutAt({ track, time, frameTicks }: { track: TimelineTrack; time: number; frameTicks: number }): { at: MediaTime; clipId: string } | null {
+	const cuts = cutsWithoutTransition({ track, withTransition: NO_CLIPS, frameTicks })
+		.filter(({ before, after }) => time >= before.startTime && time < after.startTime + after.duration)
+		.sort((a, b) => Math.abs(a.at - time) - Math.abs(b.at - time));
+	return cuts[0] ? { at: cuts[0].after.startTime, clipId: cuts[0].after.id } : null;
 }
 
 /**

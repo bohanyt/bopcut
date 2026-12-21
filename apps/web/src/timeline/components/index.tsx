@@ -1083,7 +1083,7 @@ function TimelineTrackRows({
 								onTrackMouseUp={onTrackMouseUp}
 								shouldIgnoreClick={shouldIgnoreClick}
 								targetElementId={
-									isDragOver && dropTarget?.targetElement?.trackId === track.id
+									isDragOver && !dropTarget?.atCut && dropTarget?.targetElement?.trackId === track.id
 										? dropTarget.targetElement.elementId
 										: null
 								}
@@ -1097,6 +1097,19 @@ function TimelineTrackRows({
 								onPress={onCutPress}
 								onClipPress={onElementMouseDown}
 							/>
+							{isDragOver && dropTarget?.atCut && dropTarget.targetElement?.trackId === track.id && (
+								// The cut a dragged transition lands on.
+								<span
+									aria-hidden="true"
+									data-cut-drop
+									className="border-primary bg-primary/40 pointer-events-none absolute top-0 w-6 -translate-x-1/2 rounded-sm border-x-2"
+									style={{
+										left: `${timelineTimeToPixels({ time: dropTarget.xPosition, zoomLevel })}px`,
+										height: `${getTrackHeight({ type: track.type })}px`,
+										zIndex: TIMELINE_LAYERS.trackContent + 3,
+									}}
+								/>
+							)}
 							<FineTrimMarks trackId={track.id} zoomLevel={zoomLevel} height={getTrackHeight({ type: track.type })} />
 							{transitionSpans?.get(track.id) && (
 								<TransitionSpans spans={transitionSpans.get(track.id)!} zoomLevel={zoomLevel} editable={!track.locked} pickable={pickable} />
