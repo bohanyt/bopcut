@@ -122,8 +122,8 @@ export type RippledMain = { tracks: SceneTracks; was: SceneTracks; moved: Timeli
 
 /**
  * Ripple editing on Main only: the clips there move back over the gap an edit left, with the audio taken out of
- * them, as Close gap does. Captions and transition parts follow in the same step (followClipLinks, by the caller).
- * Null when the edit left no gap, or nothing after it can move.
+ * them, as Close gap does, and a clip new after Main's end goes right at its end (tailGaps). Captions and transition
+ * parts follow in the same step (followClipLinks, by the caller). Null when the edit left no gap, or nothing after it can move.
  */
 export function rippleMain({ before, after }: { before: SceneTracks; after: SceneTracks }): RippledMain | null {
 	if (before.main.elements === after.main.elements) return null;
@@ -132,10 +132,29 @@ export function rippleMain({ before, after }: { before: SceneTracks; after: Scen
 			.filter(({ trackId }) => trackId === after.main.id)
 			.map(({ trackId, afterTime, shiftAmount }) => ({ trackId, from: afterTime - shiftAmount, to: afterTime })),
 		...startTrimGaps(before.main, after.main),
+		...tailGaps(before.main, after.main),
 	];
 	if (gaps.length === 0) return null;
 	const { tracks, moved } = shiftAfterGaps({ tracks: after, track: after.main, gaps });
-	return moved.length > 0 ? { tracks, was: after, moved } : null;
+	// A clip new on Main had nothing with it on other tracks to leave behind.
+	const was = new Set(before.main.elements.map(({ id }) => id));
+	return moved.length > 0 ? { tracks, was: after, moved: moved.filter(({ id }) => was.has(id)) } : null;
+}
+
+/**
+ * The time before clips new on Main (added, pasted or moved there) that come after everything that was
+ * on it: they go right where Main ends, or at 0 on an empty Main, as on a magnetic main track.
+ */
+function tailGaps(before: TimelineTrack, after: TimelineTrack): TrackGap[] {
+	const was = new Set(before.elements.map(({ id }) => id));
+	const clips = [...after.elements].sort((a, b) => a.startTime - b.startTime);
+	const lastOld = clips.findLastIndex(({ id }) => was.has(id));
+	let reach = clips.slice(0, lastOld + 1).reduce((end, clip) => Math.max(end, endOf(clip)), 0);
+	return clips.slice(lastOld + 1).flatMap((clip) => {
+		const from = reach;
+		reach = Math.max(reach, endOf(clip));
+		return from < clip.startTime ? [{ trackId: after.id, from, to: clip.startTime as number }] : [];
+	});
 }
 
 /** The time that trimming a clip's start left empty before it. */

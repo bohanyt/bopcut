@@ -2,6 +2,7 @@ import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { toast } from "sonner";
 import type { AudioElement, SceneTracks, TextElement, TimelineElement, TimelineTrack, VideoElement } from "@/timeline";
 import type { TProject } from "@/project/types";
+import type { ElementClipboardItem } from "@/clipboard/types";
 import { audio, rect, scene, t, text, video } from "./compound-fixtures";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
@@ -10,6 +11,7 @@ const { EditorCore } = await import("@/core");
 const { closeTrackGaps, gapAt, trackGaps } = await import("../track-gaps");
 const { closeAllGaps, closeGapAt, closeGapAtPlayhead, closeMainStartGap } = await import("../close-gaps");
 const { showMainStartHint } = await import("../main-start");
+const { PasteCommand } = await import("@/commands/timeline/clipboard/paste");
 
 const restore: Array<() => void> = [];
 afterEach(() => {
@@ -249,6 +251,29 @@ describe("ripple on Main (#1722)", () => {
 		// The cut between b and c, half a second later.
 		editor.timeline.updateElements({ updates: [...trim("b", { duration: t(1.5) }).updates, ...trim("c", { startTime: t(2.5), duration: t(0.5) }).updates] });
 		expect(mainOf(editor)).toEqual([["a", 0], ["b", 1], ["c", 2.5]]);
+	});
+
+	test("a clip pasted after Main's end goes right at its end, with no note about clips under where it was put", () => {
+		const info = toasts();
+		const editor = rippling(tracksWith({ main: [video("a", 0, 2), video("c", 5, 1)], sound: [audio("song", 0, 60)] }));
+		const paste = (at: number) => {
+			const { id: _, ...element } = video("copy", 0, 1);
+			const item = { trackId: "t-main", trackType: "video", layer: 0, element } as ElementClipboardItem;
+			editor.command.execute({ command: new PasteCommand({ time: t(at), clipboardItems: [item] }) });
+		};
+		paste(40);
+		expect(mainOf(editor).map(([, at]) => at)).toEqual([0, 5, 6]);
+		expect(info).not.toHaveBeenCalled();
+		// One step: Undo takes the copy away.
+		editor.command.undo();
+		expect(mainOf(editor)).toEqual([["a", 0], ["c", 5]]);
+		// Into a gap Main already had, it stays where it was put.
+		paste(3);
+		const sorted = () => mainOf(editor).map(([, at]) => at as number).sort((a, b) => a - b);
+		expect(sorted()).toEqual([0, 3, 5]);
+		// An agent's keeps its time, as on the server.
+		editor.command.asAgent(() => paste(20));
+		expect(sorted()).toEqual([0, 3, 5, 20]);
 	});
 
 	test("what an agent does there leaves gaps, as on the server", () => {
