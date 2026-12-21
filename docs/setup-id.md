@@ -66,7 +66,7 @@ Peluncur (`start-local`) memperbarui editor sendiri:
 - Pilih port lain dengan `--port=3100`.
 - Tambahkan `--open` supaya editor langsung terbuka di browser begitu jalan. Di Windows, `script\bopcut.cmd` melakukan ini, dan itulah yang dijalankan shortcut-nya.
 - Peluncur menjalankan satu editor per checkout, dan menyimpan build saat ini serta build sebelumnya yang berhasil dijalankan.
-- Salinan yang membangun editornya sendiri butuh sekitar 1,7 GB di `.git/bopencut-local` (sekitar 1,4 GB dependensi dan 110 MB build), dan beberapa menit untuk peluncuran pertama.
+- Salinan yang membangun editornya sendiri butuh sekitar 1,7 GB di `.git/bopencut-local` (sekitar 1,4 GB dependensi dan 110 MB build), dan beberapa menit untuk peluncuran pertama. Begitu salinan itu beralih mengunduh editornya, dependensi tadi dihapus sendiri, semenit setelah editor terbuka.
 - Hasil pembaruan dicatat di `.bopencut-updates.jsonl` di samping folder data.
 - Kalau pembaruan menyimpan proyek dengan cara yang lebih baru, peluncur memberi tahu sekali: perbarui juga bopcut di komputermu yang lain sebelum membuka proyek itu di sana.
 

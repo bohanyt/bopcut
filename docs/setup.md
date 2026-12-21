@@ -66,7 +66,7 @@ The launcher (`start-local`) keeps the editor up to date:
 - Choose another port with `--port=3100`.
 - Add `--open` to show the editor in your browser once it runs. On Windows, `script\bopcut.cmd` does this, and it is what the shortcut starts.
 - The launcher runs one editor per checkout, and keeps the current build and the previous working build.
-- A copy that builds its own editor needs about 1.7 GB under `.git/bopencut-local` (about 1.4 GB of dependencies and 110 MB for the build), and several minutes for the first start.
+- A copy that builds its own editor needs about 1.7 GB under `.git/bopencut-local` (about 1.4 GB of dependencies and 110 MB for the build), and several minutes for the first start. Once a copy downloads its editors instead, it clears those dependencies by itself, a minute after the editor opens.
 - It records update outcomes in `.bopencut-updates.jsonl` beside the data folder.
 - When an update saves projects in a newer way, the launcher says so once: update bopcut on your other computers too, before you open those projects there.
 
