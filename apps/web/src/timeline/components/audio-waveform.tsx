@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { useCommittedRef } from "@/hooks/use-committed-ref";
 import { useResizeObserver } from "@/hooks/use-resize-observer";
 import { TIMELINE_AUDIO_WAVEFORM_COLOR } from "./theme";
+import { useDrawInView, visiblePart } from "./visible-part";
 import {
 	buildWaveformSampleBuckets,
 	sampleSourceWaveformSummary,
@@ -185,42 +186,13 @@ export function AudioWaveform({
 			return;
 		}
 
-		const containerRect = container.getBoundingClientRect();
-		const elementWidth = containerRect.width;
-		if (elementWidth <= 0) {
+		const part = visiblePart({ container, scrollParent: scrollParentRef.current });
+		if (!part) {
 			clearCanvas();
 			return;
 		}
-
-		const scrollParent = scrollParentRef.current;
-
-		let clipLeft: number;
-		let clipRight: number;
-
-		if (scrollParent) {
-			const parentRect = scrollParent.getBoundingClientRect();
-			if (
-				parentRect.top >= containerRect.bottom ||
-				parentRect.bottom <= containerRect.top
-			) {
-				clearCanvas();
-				return;
-			}
-			clipLeft = Math.max(0, parentRect.left - containerRect.left);
-			clipRight = Math.min(elementWidth, parentRect.right - containerRect.left);
-		} else {
-			clipLeft = Math.max(0, -containerRect.left);
-			clipRight = Math.min(
-				elementWidth,
-				window.innerWidth - containerRect.left,
-			);
-		}
-
+		const { boxWidth: elementWidth, left: clipLeft, right: clipRight } = part;
 		const visibleWidth = clipRight - clipLeft;
-		if (visibleWidth <= 0) {
-			clearCanvas();
-			return;
-		}
 
 		const {
 			gainSamples: gainSamplesValue,
@@ -448,43 +420,7 @@ export function AudioWaveform({
 		words,
 	]);
 
-	useEffect(() => {
-		const container = containerRef.current;
-		if (!container) {
-			return;
-		}
-
-		scrollParentRef.current = findScrollParent({ element: container });
-		const scrollParent = scrollParentRef.current;
-		if (!scrollParent) {
-			return;
-		}
-
-		let frame: number | null = null;
-		const scheduleDraw = () => {
-			if (frame !== null) return;
-			frame = requestAnimationFrame(() => {
-				frame = null;
-				drawVisible();
-			});
-		};
-		const viewportResize = new ResizeObserver(scheduleDraw);
-		viewportResize.observe(scrollParent);
-		const visibility = new IntersectionObserver(
-			([entry]) => {
-				if (entry.isIntersecting) scheduleDraw();
-			},
-			{ root: scrollParent, threshold: [0, Number.EPSILON] },
-		);
-		visibility.observe(container);
-		scrollParent.addEventListener("scroll", scheduleDraw, { passive: true });
-		return () => {
-			scrollParent.removeEventListener("scroll", scheduleDraw);
-			viewportResize.disconnect();
-			visibility.disconnect();
-			if (frame !== null) cancelAnimationFrame(frame);
-		};
-	}, [drawVisible]);
+	useDrawInView({ containerRef, scrollParentRef, draw: drawVisible });
 
 	const onResize = useCallback(
 		(entry: ResizeObserverEntry) => {

@@ -10,6 +10,8 @@ import { modelPicture } from "@/model3d/picture";
 import { forgetSharedReads, mediaFileUrl, wholeMediaFile, type MediaFile } from "@/media/media-file";
 import { thumbnailActivity } from "@/media/thumbnail-activity";
 import { ThumbnailQueue } from "@/media/thumbnail-queue";
+import { Filmstrips, type Stretch } from "@/media/filmstrip";
+import { readFilmstrip } from "@/media/filmstrip-read";
 import type { EditorCore } from "@/core";
 import { toast } from "sonner";
 import { dismissToast } from "@/utils/toast";
@@ -140,11 +142,16 @@ export class MediaManager {
 	/** Words written to storage during a load of the project's media (see storedMediaWords): set once it ends. */
 	private wordsDuringLoad: { generation: number; projectId: string; words: Map<string, MediaAsset["words"]> } | null = null;
 	private listeners = new Set<() => void>();
-	private thumbnails?: ThumbnailQueue<MediaAsset>;
+	/** Reads pictures for the lists and the timeline while nothing else needs the decoder. */
+	private readonly thumbnails: ThumbnailQueue<object>;
+	/** The pictures of video clips on the timeline. */
+	readonly filmstrips = new Filmstrips();
 	private failedThumbnails = new WeakSet<MediaFile>();
 	private thumbnailListeners = new Map<string, Set<() => void>>();
 
-	constructor(private editor: EditorCore) {}
+	constructor(private editor: EditorCore) {
+		this.thumbnails = new ThumbnailQueue(thumbnailActivity(editor));
+	}
 
 	subscribeThumbnail(id: string, listener: () => void): () => void {
 		const listeners = this.thumbnailListeners.get(id) ?? new Set();
@@ -160,7 +167,6 @@ export class MediaManager {
 		const session = this.startImport();
 		if (this.editor.renderOnly || !session || asset.thumbnailUrl || this.failedThumbnails.has(asset.file) ||
 			(asset.type !== "video" && (asset.type !== "image" || isLottieFile(asset.file)))) return () => {};
-		this.thumbnails ??= new ThumbnailQueue(thumbnailActivity(this.editor));
 		return this.thumbnails.request(asset, async (jobSignal) => {
 			const signal = AbortSignal.any([jobSignal, session.signal]);
 			const current = () => this.assets.find(({ id, file }) => id === asset.id && file === asset.file);
@@ -199,6 +205,11 @@ export class MediaManager {
 			updated.thumbnailUrl = thumbnailUrl;
 			this.thumbnailListeners.get(updated.id)?.forEach((listener) => listener());
 		});
+	}
+
+	/** Reads the pictures of these stretches of a video into `filmstrips`, once the editor is at rest. The answer calls it off. */
+	requestFilmstrip({ id, file }: MediaAsset, stretches: Stretch[]): () => void {
+		return this.thumbnails.request({}, (signal) => readFilmstrip({ media: { id, file }, stretches, strips: this.filmstrips, signal }));
 	}
 
 	startImport(): MediaImportSession | null {
@@ -1066,7 +1077,7 @@ export class MediaManager {
 	}
 
 	clearAllAssets(): void {
-		this.thumbnails?.clear();
+		this.thumbnails.clear();
 		this.failedThumbnails = new WeakSet<MediaFile>();
 		this.loadGeneration++;
 		this.loadController?.abort();

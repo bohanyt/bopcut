@@ -17,7 +17,8 @@ export type ProxyUpdate = {
 	evicted?: string;
 };
 
-export function proxyTime(info: ProxyInfo, time: number): number | undefined {
+/** The proxy's frame for a moment of the recording: where to read it in the proxy, and from when to when the recording shows it. */
+export function proxySpan(info: ProxyInfo, time: number): { time: number; from: number; to: number } | undefined {
 	if (!info.source.length || info.source.length !== info.proxy.length) return;
 	let first = 0;
 	let last = info.source.length;
@@ -29,6 +30,12 @@ export function proxyTime(info: ProxyInfo, time: number): number | undefined {
 	const index = Math.max(0, first - 1);
 	const start = info.proxy[index];
 	const end = info.proxy[index + 1];
-	// Seek inside the presentation interval so container tick rounding cannot choose its neighbor.
-	return end === undefined ? start + 0.000001 : start + (end - start) / 2;
+	return {
+		// Seek inside the presentation interval so container tick rounding cannot choose its neighbor.
+		time: end === undefined ? start + 0.000001 : start + (end - start) / 2,
+		from: info.source[index],
+		to: info.source[index + 1] ?? info.source[index],
+	};
 }
+
+export const proxyTime = (info: ProxyInfo, time: number): number | undefined => proxySpan(info, time)?.time;
