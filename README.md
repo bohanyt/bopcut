@@ -4,11 +4,80 @@
 
 **Editor video gratis yang jalan di komputermu sendiri, dan AI bisa ikut mengedit di timeline yang sama.**
 
-Cara pakainya seperti editor yang sudah kamu kenal: masukkan video, potong, tambah teks dan musik, lalu ekspor. Kalau mau dibantu, sambungkan AI dan bilang apa yang mau diubah. Editannya muncul di timeline-mu, dan sekali Undo semuanya kembali.
+Potong video, animasikan karakter 3D, dan bentuk suaranya di satu timeline yang sama, yang biasanya butuh tiga program. Cara pakainya seperti editor yang sudah kamu kenal. Kalau mau dibantu, sambungkan AI dan bilang apa yang mau diubah: editannya muncul di timeline-mu, dan sekali Undo semuanya kembali.
 
 Tanpa AI pun bisa dipakai. Tidak perlu akun, tidak ada watermark, dan videomu tetap di komputermu.
 
 <p align="center"><img src="docs/readme/hero.gif" alt="Video tegak dengan caption diputar di editor, klip, teks, dan musiknya ada di timeline" width="760"></p>
+
+**[Pasang di Windows](#pasang)** · [Semua fiturnya](docs/features-id.md) · [Sambungkan AI-mu](#sambungkan-ai-mu)
+
+## Yang bisa kamu lakukan di sini
+
+### Seret dari Chrome, langsung jadi klip
+
+<p align="center"><img src="docs/readme/tarik.gif" alt="GIF kucing diseret dari halaman web ke timeline, dikecilkan ke pojok, lalu diputar di atas video" width="760"></p>
+
+Nemu meme, GIF, atau foto di Google Images, Pinterest, atau halaman mana pun? **Seret langsung ke timeline.** Tidak perlu disimpan dulu, tidak perlu cari di folder Downloads. GIF-nya otomatis jadi klip video, dan gambar transparan tetap transparan.
+
+Dari link juga bisa: tempel link YouTube, Twitch, atau situs lain, sebut dari menit berapa sampai berapa, dan **cuma bagian itu yang diunduh**, juga dari rekaman siaran tiga jam.
+
+### Studio 3D di dalam editor video
+
+<p align="center"><img src="docs/readme/robot3d.gif" alt="Robot 3D diberi lampu, tangannya ditarik supaya terangkat, lalu kameranya memutarinya" width="760"></p>
+
+Masukkan karakter atau benda 3D (GLB, VRM, FBX, OBJ, dan lainnya), lalu garap di tempat yang sama dengan potongan videomu:
+
+- **Tarik tulangnya seperti boneka.** Seret tangan, kaki, atau kepala langsung di gambarnya. Beri keyframe, dan posenya jadi animasi. Animasi bawaan filenya juga jalan.
+- **Tangan yang benar-benar memegang.** Gerakkan pedangnya, lengannya ikut sendiri.
+- **Kamera sungguhan.** Putar, naik turun, miring, maju mundur, dan ubah **FOV**-nya, semuanya bisa dianimasikan. Pasang beberapa kamera untuk berganti sudut.
+- **Lampu dan bayangan.** Atur sendiri lampu sorot, titik, dan arah, atau klik yang siap pakai: tiga titik, senja, neon, malam.
+- **Video, foto, dan teks ikut masuk** ke ruang 3D yang sama, dengan kamera dan cahaya yang sama.
+- **Judul jadi huruf 3D** emas, krom, atau toon dengan satu tombol, pakai font apa pun.
+
+<p align="center"><img src="docs/readme/text3d.gif" alt="Judul biasa berubah jadi huruf 3D emas yang berputar" width="760"></p>
+
+### Suara yang bisa kamu bentuk
+
+<p align="center"><img src="docs/readme/suara.gif" alt="Equalizer ditarik dengan mouse, lalu kompresor, reverb, dan suara robot ditambahkan ke satu narasi" width="760"></p>
+
+Tidak perlu pindah ke aplikasi audio. Semuanya kedengaran saat itu juga sambil videonya diputar:
+
+- **Ubah suaranya:** robot, radio, teredam, gema, atau naik turunkan nadanya dari tupai sampai monster.
+- **Bentuk warnanya:** equalizer yang ditarik langsung di grafiknya, kompresor dengan tiga karakter, saturasi tape dan tabung, serta reverb kamar, aula, dan pelat.
+- **Bersihkan:** satu klik **Jernihkan suara**, noise gate, de-esser untuk "s" yang tajam, dan limiter.
+- **Musik mengecil sendiri** saat ada yang bicara, dan kerasnya semua klip bisa disamakan.
+
+Susun efeknya sesukamu, lalu pakai di seluruh trek sekaligus.
+
+### Cari momen dari omongannya
+
+<p align="center"><img src="docs/readme/moments.gif" alt="Mencari satu kata di rekaman panjang, lalu memasukkan bagian itu saja ke timeline" width="760"></p>
+
+Punya rekaman satu atau tiga jam? Cari kata yang diucapkan, dengarkan, lalu masukkan beberapa detik itu saja ke timeline. AI-mu juga bisa membaca seluruh rekaman dan mengusulkan momennya, lalu kamu yang memilih.
+
+### AI yang bekerja di timeline-mu, bukan menggantikanmu
+
+<p align="center"><img src="docs/readme/ai.gif" alt="Kamu minta caption dan potongan yang lebih halus, perubahannya muncul di timeline, dan sekali Undo semuanya kembali" width="760"></p>
+
+Banyak alat AI memberimu video jadi: suka atau tidak, ya itu hasilnya. Di sini AI menaruh klip, caption, dan transisi biasa di timeline, dan semuanya bisa kamu ubah. Semua yang di atas, termasuk 3D dan suara, juga bisa dikerjakan AI.
+
+- Setiap perubahan dari AI cukup **sekali Undo**.
+- Yang **kamu** ubah sendiri tetap punyamu. AI tidak bisa menimpanya kecuali kamu izinkan.
+- Tunjuk satu momen atau gambar kotak di layar, lalu tulis catatan, misalnya "judul ini kebesaran". AI membaca, memperbaiki, dan membalasnya.
+- Kalau AI ragu dengan editannya, ia bertanya dulu: **Terima** atau **Tolak**.
+
+### Dan alat yang biasanya tersebar di banyak aplikasi
+
+<table>
+<tr><td width="50%"><b>Caption per kata</b> yang menyala saat diucapkan, dengan gaya yang bisa kamu simpan</td><td width="50%"><b>Multicam:</b> beberapa kamera disamakan lewat suaranya, lalu ganti kamera sambil memutar</td></tr>
+<tr><td width="50%"><b>Ikuti titik:</b> teks atau stiker menempel di wajah, tangan, atau benda yang bergerak</td><td width="50%"><b>Green screen dan mask,</b> plus potong latar di belakang orang dengan alat tambahan</td></tr>
+<tr><td width="50%"><b>Keyframe di hampir semua hal</b>, dengan kurva, pegas, dan goyangan yang jalan sendiri</td><td width="50%"><b>Speed ramp, slow motion, putar mundur,</b> dan motion blur</td></tr>
+<tr><td width="50%"><b>LUT, kurva warna,</b> dan garis tepi seperti di thumbnail</td><td width="50%"><b>Stabilkan</b> rekaman yang goyang, dan <b>ikuti wajah</b> saat 16:9 jadi 9:16</td></tr>
+<tr><td width="50%"><b>Efek ala anime:</b> ledakan, garis kecepatan, kilauan, sabetan</td><td width="50%"><b>Cari SFX, lagu, dan gambar</b> dari dalam editor, lengkap dengan kreditnya</td></tr>
+</table>
+
+[Lihat semua yang bisa dilakukan](docs/features-id.md)
 
 ## Pasang
 
@@ -38,45 +107,18 @@ Di macOS atau Linux, [pasang dengan cara manual](docs/setup-id.md#cara-manual-wi
 4. Tambah judul dari **Teks > Template**, atau musik dari **Suara**.
 5. Tekan **Ekspor**. Sebelum mulai, bopcut memberi tahu kalau ada kata yang terpotong, celah kosong, atau teks yang keluar dari gambar.
 
-## Apa bedanya dengan yang lain
-
-### Kamu tidak perlu belajar editor baru
+## Kamu tidak perlu belajar editor baru
 
 Pindah editor biasanya berarti belajar lagi dari nol: tombolnya di mana, namanya apa, pintasannya apa. Di sini sebaliknya: bopcut yang menyesuaikan diri denganmu.
 
 Klik ikon gerigi di kanan atas, buka **Gaya editor**, lalu pilih yang dulu biasa kamu pakai: **Premiere Pro, After Effects, Filmora, atau CapCut**. Letak panel, istilah, dan tombol pintasnya ikut berubah, jadi tanganmu sudah tahu harus ke mana. Baru pertama kali mengedit? Biarkan di gaya **bopcut**.
 
-### AI bekerja di timeline-mu, bukan menggantikanmu
-
-<p align="center"><img src="docs/readme/ai.gif" alt="Kamu minta caption dan potongan yang lebih halus, perubahannya muncul di timeline, dan sekali Undo semuanya kembali" width="760"></p>
-
-Banyak alat AI memberimu video jadi: suka atau tidak, ya itu hasilnya. Di sini AI menaruh klip, caption, dan transisi biasa di timeline, dan semuanya bisa kamu ubah.
-
-- Setiap perubahan dari AI cukup **sekali Undo**.
-- Yang **kamu** ubah sendiri tetap punyamu. AI tidak bisa menimpanya kecuali kamu izinkan.
-- Tunjuk satu momen atau gambar kotak di layar, lalu tulis catatan, misalnya "judul ini kebesaran". AI membaca, memperbaiki, dan membalasnya.
-- Kalau AI ragu dengan editannya, ia bertanya dulu: **Terima** atau **Tolak**.
-
-### Cari momen dari omongannya
-
-<p align="center"><img src="docs/readme/moments.gif" alt="Mencari satu kata di rekaman panjang, lalu memasukkan bagian itu saja ke timeline" width="760"></p>
-
-Punya rekaman satu atau tiga jam? Cari kata yang diucapkan, dengarkan, lalu masukkan beberapa detik itu saja ke timeline. Dari link juga begitu: yang diunduh cuma bagian yang kamu minta, bukan seluruh siarannya.
-
-### 3D di timeline biasa
-
-<p align="center"><img src="docs/readme/text3d.gif" alt="Judul biasa berubah jadi huruf 3D emas yang berputar" width="760"></p>
-
-Ubah judul jadi huruf 3D dengan satu tombol, atau masukkan model 3D lalu atur kamera, cahaya, dan gerakannya. Semuanya klip biasa seperti yang lain.
-
-### Hal-hal kecil yang membantu
+Beberapa hal kecil yang juga membantu:
 
 - **Ekspor yang berhenti bisa dilanjutkan.** Kalau laptopmu mati di tengah jalan, ekspor berikutnya meneruskan dari situ, tidak mengulang dari awal. Selama ekspor, program lain juga tetap kebagian tenaga.
 - **Kreditnya dicatatkan.** Suara dan gambar dari koleksi gratis ingat siapa pembuatnya, dan baris untuk deskripsi videomu siap disalin setelah ekspor.
 - **Proyekmu cuma folder biasa** di disk. Salin foldernya, dan kamu punya cadangan.
 - Editornya berbahasa **Indonesia dan Inggris**.
-
-[Lihat semua yang bisa dilakukan](docs/features-id.md): green screen, mask, speed ramp, multicam, mengikuti gerakan, warna, mengurangi noise, dan lainnya.
 
 ## Sambungkan AI-mu
 
@@ -92,7 +134,7 @@ Aplikasi apa pun yang bisa MCP bisa ikut: agen di terminal, editor kode dengan A
 
 - bopcut masih muda dan berubah hampir setiap hari. Ia memperbarui diri saat dijalankan.
 - Pakai di Chrome atau Edge di komputer. Di HP bisa dibuka juga, tetapi masih kasar.
-- Ini alat untuk mengedit. Untuk membuat musik atau model 3D dari nol, pakai program khususnya, lalu bawa hasilnya ke sini.
+- Ini alat untuk mengedit. Untuk menggubah musik atau memahat model 3D dari nol, pakai program khususnya, lalu bawa hasilnya ke sini.
 - Ada yang membingungkan, rusak, atau kurang? [Kasih tahu kami](https://bopcut.artiberarti.com/), atau pakai ikon masukan di kanan atas editor.
 
 ## Untuk developer
@@ -106,4 +148,4 @@ Aplikasi apa pun yang bisa MCP bisa ikut: agen di terminal, editor kode dengan A
 
 bopcut dibangun di atas **OpenCut (classic)** buatan tim [OpenCut](https://github.com/opencut-app/opencut-classic). Editor dasarnya karya mereka; README aslinya disimpan [di sini](docs/opencut-original-readme.md). Seperti OpenCut, bopcut gratis dengan lisensi MIT: lihat [LICENSE](LICENSE).
 
-Gambar Bumi di malam hari pada rekaman di atas berasal dari NASA.
+Pada rekaman di atas: Bumi di malam hari dari NASA, GIF kucing dari Wikimedia Commons (CC0), dan robotnya [RobotExpressive](https://github.com/mrdoob/three.js/tree/dev/examples/models/gltf/RobotExpressive) buatan Tomás Laulhé, dengan perubahan dari Don McCurdy (CC0).

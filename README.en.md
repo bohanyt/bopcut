@@ -4,11 +4,80 @@
 
 **A free video editor that runs on your own computer, where an AI can edit on the same timeline as you.**
 
-It works like the editors you know: drop in your videos, cut, add text and music, export. If you want help, connect an AI and tell it what to change. You see its edits appear on your timeline, and one Undo takes them back.
+Cut video, animate 3D characters and shape the sound on one timeline, which usually takes three programs. It works like the editors you know. If you want help, connect an AI and tell it what to change: its edits appear on your timeline, and one Undo takes them back.
 
 You don't need an AI to use it. You don't need an account either, there is no watermark, and your videos stay on your computer.
 
 <p align="center"><img src="docs/readme/hero.gif" alt="A short vertical video with captions plays in the editor, with its clips, text and music on the timeline" width="760"></p>
+
+**[Install on Windows](#install)** · [Everything it can do](docs/features.md) · [Connect your AI](#connect-your-ai)
+
+## What you can do here
+
+### Drag it out of Chrome and it is a clip
+
+<p align="center"><img src="docs/readme/tarik.gif" alt="A cat GIF is dragged from a web page to the timeline, shrunk into the corner and played over the video" width="760"></p>
+
+Found a meme, a GIF or a photo on Google Images, Pinterest or any other page? **Drag it straight to the timeline.** No saving it first, no digging through Downloads. A GIF becomes a video clip by itself, and a transparent picture stays transparent.
+
+Links work too: paste one from YouTube, Twitch or another site, say from which minute to which, and **only that part is downloaded**, also from the recording of a three-hour stream.
+
+### A 3D studio inside a video editor
+
+<p align="center"><img src="docs/readme/robot3d.gif" alt="A 3D robot gets lights, its arms are pulled up, and the camera goes around it" width="760"></p>
+
+Drop in a 3D character or object (GLB, VRM, FBX, OBJ and more) and work on it where you cut your video:
+
+- **Pull its bones like a puppet.** Drag an arm, a leg or the head right in the picture. Keyframe it and the pose becomes an animation. The animations in the file play too.
+- **Hands that really hold things.** Move the sword and the arm follows by itself.
+- **A real camera.** Orbit, rise, roll, dolly and change its **FOV**, all of it animated if you like. Add more cameras to cut between angles.
+- **Lights and shadows.** Set up spots, points and directional lights yourself, or click a ready-made look: three-point, sunset, neon, night.
+- **Videos, photos and text come along** into the same 3D space, with the same camera and light.
+- **Titles become 3D letters** in gold, chrome or toon with one switch, in any font.
+
+<p align="center"><img src="docs/readme/text3d.gif" alt="A flat title becomes gold 3D letters that turn" width="760"></p>
+
+### Sound you can shape
+
+<p align="center"><img src="docs/readme/suara.gif" alt="An equalizer is shaped with the mouse, then a compressor, a reverb and a robot voice are added to a narration" width="760"></p>
+
+No trip to an audio app. You hear every change at once while the video plays:
+
+- **Change the voice:** robot, radio, muffled, echo, or shift its pitch anywhere from chipmunk to monster.
+- **Shape its color:** an equalizer you drag right in its graph, a compressor with three characters, tape and tube saturation, and room, hall and plate reverb.
+- **Clean it up:** **Clean voice** in one click, a noise gate, a de-esser for sharp S sounds, and a limiter.
+- **Music steps back by itself** when somebody speaks, and all clips can be brought to the same loudness.
+
+Put the effects in any order, then use them on the whole track at once.
+
+### Find a moment by what was said
+
+<p align="center"><img src="docs/readme/moments.gif" alt="Searching a word in a long recording and adding only that passage to the timeline" width="760"></p>
+
+Have a recording of an hour or three? Search for a word somebody said, listen, and put only those seconds on the timeline. Your AI can read the whole recording and suggest moments too, and you pick.
+
+### An AI that works on your timeline, not instead of you
+
+<p align="center"><img src="docs/readme/ai.gif" alt="You ask your AI for captions and smoother cuts, the changes appear on the timeline, and one Undo takes them back" width="760"></p>
+
+Many AI tools hand you a finished video to take or leave. Here the AI puts ordinary clips, captions and transitions on the timeline, and you can change every one of them. It can do everything above as well, 3D and sound included.
+
+- Each change it makes is **one Undo**.
+- What **you** changed by hand stays yours. The AI can't overwrite it unless you allow it.
+- Point at a moment or draw a box on the picture and leave a note, such as "this title is too big". The AI reads it, fixes it and answers.
+- When it is unsure of an edit, it asks you to **Keep** or **Reject** it.
+
+### And the tools that usually live in many apps
+
+<table>
+<tr><td width="50%"><b>Word-by-word captions</b> that light up as they are said, in styles you can save</td><td width="50%"><b>Multicam:</b> cameras lined up by their sound, then switch between them while it plays</td></tr>
+<tr><td width="50%"><b>Follow a point:</b> text or a sticker sticks to a face, a hand or a moving thing</td><td width="50%"><b>Green screen and masks,</b> plus cutting a person out of the background with an extra tool</td></tr>
+<tr><td width="50%"><b>Keyframes on almost everything</b>, with curves, springs and wiggles that run by themselves</td><td width="50%"><b>Speed ramps, slow motion, reverse</b> and motion blur</td></tr>
+<tr><td width="50%"><b>LUTs, color curves</b> and an outline like on a thumbnail</td><td width="50%"><b>Stabilize</b> shaky footage, and <b>follow a face</b> when 16:9 becomes 9:16</td></tr>
+<tr><td width="50%"><b>Anime hits:</b> impact bursts, speed lines, sparkles, slashes</td><td width="50%"><b>Find sound effects, songs and pictures</b> from inside the editor, with their credits</td></tr>
+</table>
+
+[See everything it can do](docs/features.md)
 
 ## Install
 
@@ -38,45 +107,18 @@ On macOS or Linux, [install it by hand](docs/setup.md#by-hand-windows-macos-linu
 4. Add a title from **Text > Templates**, or music from **Sounds**.
 5. Press **Export**. bopcut first tells you if a word is cut off, a gap is left or text runs out of the picture.
 
-## What is different here
-
-### You don't have to learn a new editor
+## You don't have to learn a new editor
 
 Changing editors usually means starting over: where the buttons are, what things are called, which key does what. Here it is the other way round, and bopcut adapts to you.
 
 Click the gear at the top right, open **Editor style**, and pick the one you used before: **Premiere Pro, After Effects, Filmora or CapCut**. The panels, the names and the shortcuts change with it, so your hands already know the way. Never edited before? Leave it on the **bopcut** style.
 
-### The AI works on your timeline, not instead of you
-
-<p align="center"><img src="docs/readme/ai.gif" alt="You ask your AI for captions and smoother cuts, the changes appear on the timeline, and one Undo takes them back" width="760"></p>
-
-Many AI tools hand you a finished video to take or leave. Here the AI puts ordinary clips, captions and transitions on the timeline, and you can change every one of them.
-
-- Each change it makes is **one Undo**.
-- What **you** changed by hand stays yours. The AI can't overwrite it unless you allow it.
-- Point at a moment or draw a box on the picture and leave a note, such as "this title is too big". The AI reads it, fixes it and answers.
-- When it is unsure of an edit, it asks you to **Keep** or **Reject** it.
-
-### Find a moment by what was said
-
-<p align="center"><img src="docs/readme/moments.gif" alt="Searching a word in a long recording and adding only that passage to the timeline" width="760"></p>
-
-Have a recording of an hour or three? Search for a word somebody said, listen, and put only those seconds on the timeline. From a link, only the part you ask for is downloaded, not the whole stream.
-
-### 3D on a normal timeline
-
-<p align="center"><img src="docs/readme/text3d.gif" alt="A flat title becomes gold 3D letters that turn" width="760"></p>
-
-Turn a title into solid letters with one switch, or drop in a 3D model and give it a camera, lights and movement. They are clips like any other.
-
-### The small things
+A few small things help too:
 
 - **An export that stops can go on.** If your laptop shuts down halfway, the next export continues from there instead of starting over. An export also leaves room for your other programs.
 - **Credits are kept for you.** Sounds and pictures from free libraries remember who made them, and the lines for your description are ready after the export.
 - **Projects are plain folders** on your disk. Copy one and you have a backup.
 - The editor speaks **English and Indonesian**.
-
-[See everything it can do](docs/features.md): green screen, masks, speed ramps, multicam, motion tracking, colour, noise reduction and more.
 
 ## Connect your AI
 
@@ -92,7 +134,7 @@ Any app that speaks MCP can join: a command-line agent, an AI code editor, or a 
 
 - bopcut is young and changes almost every day. It updates itself when you start it.
 - Use it in Chrome or Edge on a computer. It opens on a phone too, but that is still rough.
-- It is for editing. For composing music or modelling in 3D, use a program made for that and bring the result in.
+- It is for editing. For composing music or sculpting 3D models from nothing, use a program made for that and bring the result in.
 - Something confusing, broken or missing? [Tell us](https://bopcut.artiberarti.com/), or use the feedback icon at the top right of the editor.
 
 ## For developers
@@ -106,4 +148,4 @@ Any app that speaks MCP can join: a command-line agent, an AI code editor, or a 
 
 bopcut is built on **OpenCut (classic)** by the [OpenCut](https://github.com/opencut-app/opencut-classic) team. The editor underneath is their work; their README is kept [here](docs/opencut-original-readme.md). Like OpenCut, bopcut is free under the MIT license: see [LICENSE](LICENSE).
 
-The night views of Earth in the pictures above are from NASA.
+In the recordings above: the Earth at night is from NASA, the cat GIF from Wikimedia Commons (CC0), and the robot is [RobotExpressive](https://github.com/mrdoob/three.js/tree/dev/examples/models/gltf/RobotExpressive) by Tomás Laulhé, with changes by Don McCurdy (CC0).

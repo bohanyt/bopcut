@@ -57,6 +57,17 @@
 - **Attach clips to each other.** Right-click a clip, choose **Attach to…**, and pick another clip or a new **controller**, an invisible clip that only moves others. From then on they move, turn and scale together, and one set of keyframes drives them all: a card with its picture and text, or a whole layout. **Detach** leaves a clip where you see it. [Details](agent/drafts.md)
 - **Follow a point in a video.** Select a text, sticker, picture or shape, choose **Follow a point** (or **Attach to… > A point in a video…**), then click a face, a hand or a thing in the video. The clip stays on it as the video plays and, if you like, grows and turns with it. Where the point is covered the clip waits, the timeline marks that stretch, and **Pick the point again** goes on from there. [Details](agent/visuals.md#following-a-point)
 
+## Sound
+
+- **Audio effects.** Select a clip with sound, open the **Audio effects** tab and choose **Add effect**. They run from top to bottom and can be dragged into another order, each can be switched off for a moment, and **Hear without effects** compares them with the original. You hear every change at once while it plays, and the export sounds the same. **Use on the track's other clips** copies them to the whole track. [Details](agent/audio.md)
+- **Change the voice.** Robot, radio, echo, or muffled as if through a wall, as strong as you like. **Pitch** in the Audio tab moves a voice up or down by as much as an octave, from chipmunk to monster, without changing how long the clip is.
+- **Equalizer.** Drag the dots in its graph while the sound itself moves behind the curve. It has a low and a high cut, two shelves and three bells, and presets such as clear voice, podcast, telephone and AM radio.
+- **Compressor** with three characters: **Clean** does exactly what the numbers say, **Punchy** is fast, for shouts, and **Smooth** is gentle, for narration. Its meter shows how far the sound is turned down.
+- **Saturation** (tape, tube or hard) for warmth or grit, and **reverb** as a room, a hall or a plate, from a bathroom to a cathedral.
+- **Clean up a recording.** **Clean voice** sets a noise gate, equalizer, compressor and de-esser for speech in one click, then evens out how loud it is. There is a limiter too, and an agent can take hiss and hum out of a recording.
+- **Set how loud things are.** **Normalize loudness** brings all selected clips to the same level, music steps back when somebody speaks, and an export can be set to -14 LUFS for YouTube, TikTok and Instagram.
+- **A voice apart from music or game sound**, with a separation tool you install: right-click the clip and choose **AI > Separate voice**. [How to install it](setup.md)
+
 ## Editor
 
 - Projects and media are saved in folders on your computer, not in the browser. Any browser on the same laptop can open them.
