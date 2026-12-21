@@ -160,6 +160,9 @@ export function localizeErrorDetail(detail: string, t: ReturnType<typeof createT
 	if ((match = /^section is (\d+) s; the limit is (\d+) s \(whole videos are not fetched\)$/.exec(detail))) {
 		return t("retrieval.sectionLimit", { seconds: match[1], limit: match[2] });
 	}
+	if ((match = /^nothing was downloaded: the link has no video, is a live stream that is still running, or is longer than ([\d:]+)$/.exec(detail))) {
+		return t("retrieval.noVideo", { limit: match[1] });
+	}
 	if ((match = /^the link's host could not be resolved: (.+)$/.exec(detail))) {
 		return t("retrieval.host", { host: match[1] });
 	}

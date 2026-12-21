@@ -3196,6 +3196,7 @@ export const en = {
 	"storage.saveIncomplete": "save did not finish",
 	"storage.saveRetryBackground": "save did not finish; it is retried in the background",
 	"retrieval.sectionLimit": "Section is {seconds} s. The limit is {limit} s. Whole videos are not fetched.",
+	"retrieval.noVideo": "Nothing was downloaded: the link has no video, is a live stream that is still running, or is longer than {limit}.",
 	"retrieval.host": "The link's host could not be resolved: {host}",
 	"retrieval.fileSize": "The file is larger than {size} MB",
 	"retrieval.httpStatus": "The link returned HTTP {status}",

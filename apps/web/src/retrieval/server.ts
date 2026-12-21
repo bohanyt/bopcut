@@ -12,6 +12,7 @@ import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { MAX_VIDEO_RESULTS, searchVideos } from "./video-search";
+import { fetchWholeVideo } from "./whole-video";
 import { HEIF_BRANDS, HEIF_UNSUPPORTED, VIDEO_CONTAINER_UNSUPPORTED, sniffUnreadableFormat } from "@/media/file-format";
 import {
 	type FrameRequest,
@@ -247,15 +248,21 @@ function ffmpegLocation(tools: RetrievalTools): string[] {
 	return rest.length === 0 && /[\\/]/.test(command) ? ["--ffmpeg-location", command] : [];
 }
 
+/** yt-dlp arguments every download starts with: the first video of the link that passes `filter`, and its info JSON printed. */
+export function commonDownloadArgs(tools: RetrievalTools, filter: string, progress: "--no-progress" | "--progress"): string[] {
+	return [
+		"--no-playlist", "--playlist-items", "1", "--no-warnings", progress, "--no-simulate", "-O", "%()j", "--force-overwrites", "--match-filter", filter,
+		...(tools.cookiesFromBrowser ? ["--cookies-from-browser", tools.cookiesFromBrowser] : []), ...ffmpegLocation(tools),
+	];
+}
+
 /**
  * yt-dlp arguments that download only [start, end) and print the info JSON. Video is re-encoded with key
  * frames at the cuts, so the section starts exactly at `start`. Running live streams are skipped. yt-dlp has
  * FFmpeg fetch a section, so FFmpeg reports the progress (`-progress` on stderr, which yt-dlp passes through).
  */
 export function downloadArgs({ url, start, end, height, audioOnly, tools, output }: { url: string; start: number; end: number; height: number; audioOnly?: boolean; tools: RetrievalTools; output: string }): string[] {
-	const args = ["--no-playlist", "--playlist-items", "1", "--no-warnings", "--no-progress", "--no-simulate", "-O", "%()j", "--force-overwrites", "--match-filter", "!is_live"];
-	if (tools.cookiesFromBrowser) args.push("--cookies-from-browser", tools.cookiesFromBrowser);
-	args.push(...ffmpegLocation(tools), "-f", formatSelector(height, audioOnly), "--download-sections", `*${start.toFixed(3)}-${end.toFixed(3)}`);
+	const args = [...commonDownloadArgs(tools, "!is_live", "--no-progress"), "-f", formatSelector(height, audioOnly), "--download-sections", `*${start.toFixed(3)}-${end.toFixed(3)}`];
 	if (audioOnly) {
 		args.push("-x", "--audio-format", "m4a", "--downloader-args", `ffmpeg_o:${FFMPEG_PROGRESS}`);
 	} else {
@@ -267,7 +274,8 @@ export function downloadArgs({ url, start, end, height, audioOnly, tools, output
 	return args;
 }
 
-function parseInfo(stdout: string): Probe | undefined {
+/** The info JSON yt-dlp prints for `-O "%()j"`; undefined when it printed none (nothing passed its filters). */
+export function parseInfo(stdout: string): Probe | undefined {
 	const line = stdout
 		.split(/\r?\n/)
 		.reverse()
@@ -280,11 +288,11 @@ function parseInfo(stdout: string): Probe | undefined {
 	}
 }
 
-const cacheKey = (parts: unknown[]) => createHash("sha1").update(JSON.stringify(parts)).digest("hex").slice(0, 16);
+export const cacheKey = (parts: unknown[]) => createHash("sha1").update(JSON.stringify(parts)).digest("hex").slice(0, 16);
 
 const toPosix = (rel: string) => rel.split(path.sep).join("/");
 
-function sourceInfo(info: Probe, url: string, start: number, end: number): SourceInfo {
+export function sourceInfo(info: Probe, url: string, start: number, end: number): SourceInfo {
 	const pageUrl = info.webpage_url || url;
 	return {
 		url,
@@ -366,12 +374,13 @@ export function fetchProgressReader(seconds: number, report: (progress: FetchPro
 	});
 }
 
-function cachedDownload(
+export function cachedDownload<T extends RetrievedFile = RetrievedFile>(
 	deps: RetrievalDeps, key: string, directory: string, extension: string,
-	work: (scratch: string, signal: AbortSignal) => Promise<{ file: string; result: Omit<RetrievedFile, "path" | "cached"> }>,
-): Promise<RetrievedFile> {
+	work: (scratch: string, signal: AbortSignal) => Promise<{ file: string; result: Omit<T, "path" | "cached"> }>,
+): Promise<T> {
 	const root = path.resolve(deps.filesRoot);
 	const legacyMeta = path.join(root, directory, key + ".json");
+	// One key always has one kind of result.
 	return once(root + "|" + key, deps.signal, async (signal) => {
 		const { meta, sidecars } = await cacheTargets(legacyMeta);
 		const mediaName = key + extension;
@@ -390,7 +399,7 @@ function cachedDownload(
 			if (!(await publishMedia(file, media, signal, { file: meta, value: saved }))) return reusePublished(lookup);
 			return { ...saved, cached: false };
 		});
-	});
+	}) as Promise<T>;
 }
 
 /** Fetch [start, end) and cache it by link, range, height and audio mode. */
@@ -402,22 +411,30 @@ export async function fetchSection(request: SectionRequest, deps: RetrievalDeps)
 	const height = request.height ?? tools.defaultHeight;
 	const key = cacheKey(["section", url, start, end, height, Boolean(audioOnly)]);
 	const ext = audioOnly ? ".m4a" : ".mp4";
-	// Every request for the same section shares one fetch (cachedDownload): each one waiting hears its
-	// progress, also after the one that started it was cancelled.
+	return sharedProgress(deps, key, (onFetchProgress) => cachedDownload(deps, key, "retrieved", ext, async (scratch, signal) => {
+		const { file, info } = await download({ ...validated.value, height }, scratch, signal, { ...deps, tools, onFetchProgress });
+		return { file, result: {
+			type: audioOnly ? "audio" : "video",
+			name: (info.title ?? "clip") + " " + formatTime(start) + "-" + formatTime(end),
+			source: sourceInfo(info, url, start, end),
+		} };
+	}));
+}
+
+/** The requests listening to each fetch, by its cachedDownload job. */
+const fetchListeners = new Map<string, Set<(progress: FetchProgress) => void>>();
+
+/**
+ * Runs `fetch` with a progress callback everyone hears. Every request for the same `key` shares one fetch
+ * (cachedDownload): each one waiting hears its progress, also after the one that started it was cancelled.
+ */
+export async function sharedProgress<T>(deps: RetrievalDeps, key: string, fetch: (report: (progress: FetchProgress) => void) => Promise<T>): Promise<T> {
 	const job = path.resolve(deps.filesRoot) + "|" + key;
 	const listener = deps.onFetchProgress;
 	if (listener) fetchListeners.set(job, new Set([...(fetchListeners.get(job) ?? []), listener]));
 	try {
-		return await cachedDownload(deps, key, "retrieved", ext, async (scratch, signal) => {
-			const onFetchProgress = (progress: FetchProgress) => {
-				for (const heard of fetchListeners.get(job) ?? []) heard(progress);
-			};
-			const { file, info } = await download({ ...validated.value, height }, scratch, signal, { ...deps, tools, onFetchProgress });
-			return { file, result: {
-				type: audioOnly ? "audio" : "video",
-				name: (info.title ?? "clip") + " " + formatTime(start) + "-" + formatTime(end),
-				source: sourceInfo(info, url, start, end),
-			} };
+		return await fetch((progress) => {
+			for (const heard of fetchListeners.get(job) ?? []) heard(progress);
 		});
 	} finally {
 		const left = fetchListeners.get(job);
@@ -427,9 +444,6 @@ export async function fetchSection(request: SectionRequest, deps: RetrievalDeps)
 		}
 	}
 }
-
-/** The requests listening to each section fetch, by its cachedDownload job. */
-const fetchListeners = new Map<string, Set<(progress: FetchProgress) => void>>();
 
 /** Grab the first frame of a one-second window and keep only its JPEG. */
 export async function fetchFrame(request: FrameRequest, deps: RetrievalDeps): Promise<RetrievedFile> {
@@ -619,7 +633,8 @@ async function downloadWebFile(url: string, key: string, { filesRoot, fetchImpl,
 
 /**
  * Body of POST /api/agent/retrieve: `{kind:"section", url, start, end|duration, height?, audioOnly?}`,
- * `{kind:"frame", url, time, width?}`, `{kind:"file", url}`, `{kind:"info", url}` or `{kind:"search", query, limit?}`.
+ * `{kind:"video", url, quality:"light"|"full"}` (the whole of it, see fetchWholeVideo), `{kind:"frame", url, time, width?}`,
+ * `{kind:"file", url}`, `{kind:"info", url}` or `{kind:"search", query, limit?}`.
  */
 export async function handleRetrieve(body: unknown, deps: RetrievalDeps): Promise<{ status: number; body: unknown }> {
 	const tools = deps.tools ?? toolsFromEnv(deps.env);
@@ -634,6 +649,19 @@ export async function handleRetrieve(body: unknown, deps: RetrievalDeps): Promis
 			const progress = progressReporter(deps.progressId ?? null);
 			try {
 				return { status: 200, body: await fetchSection(request.value, { ...deps, tools, onFetchProgress: deps.onFetchProgress ?? progress.report }) };
+			} finally {
+				progress.finish();
+			}
+		}
+		if (input.kind === "video") {
+			const { url, quality } = input;
+			if (!isHttpUrl(url) || url.length > 2000) return { status: 400, body: { error: "url must be an http(s) link" } };
+			if (quality !== "light" && quality !== "full") return { status: 400, body: { error: 'quality must be "light" or "full"' } };
+			if (isPlaylistOnly(url)) return { status: 400, body: { error: "this is a playlist link; use the link of one video" } };
+			await assertPublicUrl(url, deps.env, undefined, deps.signal);
+			const progress = progressReporter(deps.progressId ?? null);
+			try {
+				return { status: 200, body: await fetchWholeVideo({ url, quality }, { ...deps, tools, onFetchProgress: deps.onFetchProgress ?? progress.report }) };
 			} finally {
 				progress.finish();
 			}
@@ -665,7 +693,7 @@ export async function handleRetrieve(body: unknown, deps: RetrievalDeps): Promis
 			}
 			return { status: 200, body: await searchVideos(query, { ...deps, tools, limit }) };
 		}
-		return { status: 400, body: { error: 'kind must be "section", "frame", "file", "info" or "search"' } };
+		return { status: 400, body: { error: 'kind must be "section", "video", "frame", "file", "info" or "search"' } };
 	} catch (error) {
 		if (error instanceof RetrievalError) return { status: error instanceof Cancelled ? 499 : 502, body: { error: error.message } };
 		throw error;
