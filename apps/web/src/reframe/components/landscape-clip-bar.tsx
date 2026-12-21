@@ -81,17 +81,19 @@ export function LandscapeClipBar({ hidden = false }: { hidden?: boolean }) {
 				<div
 					role="group"
 					aria-label={t("landscapeBar.wider")}
-					className="flex flex-wrap items-center gap-2 border-t px-3 py-2 text-sm"
+					// On a phone, one row of buttons: two rows left the preview a thumbnail. The sentence is the
+					// group's label there, read out by the status above.
+					className="flex flex-wrap items-center gap-2 border-t px-3 py-2 text-sm max-sm:flex-nowrap max-sm:overflow-x-auto"
 					data-landscape-bar=""
 				>
-					<span className="text-muted-foreground mr-auto">{t("landscapeBar.wider")}</span>
-					<Button type="button" variant="outline" size="sm" onClick={fill} data-landscape-action="fill">
+					<span className="text-muted-foreground mr-auto max-sm:sr-only">{t("landscapeBar.wider")}</span>
+					<Button type="button" variant="outline" size="sm" className="shrink-0" onClick={fill} data-landscape-action="fill">
 						{t("landscapeBar.fill")}
 					</Button>
-					<Button type="button" variant="outline" size="sm" onClick={split} data-landscape-action="split">
+					<Button type="button" variant="outline" size="sm" className="shrink-0" onClick={split} data-landscape-action="split">
 						{t("landscapeBar.split")}
 					</Button>
-					<Button type="button" variant="ghost" size="sm" onClick={settle} data-landscape-action="keep">
+					<Button type="button" variant="ghost" size="sm" className="shrink-0" onClick={settle} data-landscape-action="keep">
 						{t("landscapeBar.keep")}
 					</Button>
 				</div>
