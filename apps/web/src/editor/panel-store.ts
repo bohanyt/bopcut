@@ -85,8 +85,11 @@ const preferencesOf = (state: PanelPreferences): PanelPreferences => ({
 	editingTimeline: state.editingTimeline,
 });
 
-/** The timeline height of Editing projects the first time one opens: footage work needs room. */
-export const EDITING_TIMELINE_SIZE = 62;
+/**
+ * The timeline height (%) of Editing projects the first time one opens: footage work needs room. On a small
+ * laptop screen half is enough for its tracks, and more would leave the picture and the media too little.
+ */
+export const editingTimelineSize = (windowHeight = window.innerHeight) => (windowHeight < 860 ? 50 : 62);
 type LayoutKey = "classic" | "right" | "monitors";
 
 export const createPanelStore = (

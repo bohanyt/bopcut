@@ -131,7 +131,7 @@ export function WordsHint() {
 	const long = longWithoutWords(assets, status);
 	if (!projectId || dismissed || long.length === 0) return null;
 	return (
-		<div role="note" data-words-hint className="bg-muted/50 mb-2 flex flex-col gap-1.5 rounded-md border p-2.5 text-xs">
+		<div role="note" data-words-hint className="bg-muted/50 mt-2 flex flex-col gap-1.5 rounded-md border p-2.5 text-xs">
 			<p className="font-medium">{long.length === 1 ? t("wordsHint.one", { name: long[0].name }) : t("wordsHint.many", { count: long.length })}</p>
 			<p className="text-muted-foreground">{t("wordsHint.why")} {available ? "" : t("wordsHint.setup")}</p>
 			<div className="flex flex-wrap gap-1.5">
