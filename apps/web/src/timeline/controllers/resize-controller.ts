@@ -91,6 +91,8 @@ export interface ResizeConfig {
 	/** A trim of the first Main clip's start was held at 0 (the rule in `timeline/main-start.ts`). */
 	onHeldAtMainStart?: () => void;
 	onSnapPointChange?: (snapPoint: SnapPoint | null) => void;
+	/** Beats that are shown, but those of the clips being trimmed. */
+	getBeats?: (excludeElementIds: ReadonlySet<string>) => SnapPoint[];
 	/** Spoken words of the media a clip plays (source seconds), so its edges also snap to word edges. */
 	getWords?: (ref: ElementRef) => SourceWord[] | undefined;
 	/**
@@ -378,6 +380,7 @@ export class ResizeController {
 								tracks,
 								excludeElementIds,
 							}),
+						() => this.config.getBeats?.(excludeElementIds) ?? [],
 					],
 				}),
 			};

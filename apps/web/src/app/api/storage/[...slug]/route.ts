@@ -123,7 +123,7 @@ const marker = projectMarker;
 const mediaEditorFields = {
 	id: true, name: true, fileName: true, fileType: true, type: true, size: true, lastModified: true,
 	width: true, height: true, duration: true, fps: true, hasVariableGifDelay: true, importedFrom: true, hasAudio: true,
-	ephemeral: true, staged: true, words: true, audioTrack: true, audioTracks: true, credit: true, light: true,
+	ephemeral: true, staged: true, words: true, beats: true, audioTrack: true, audioTracks: true, credit: true, light: true,
 } satisfies Record<Exclude<keyof MediaAssetData, "thumbnailUrl">, true>;
 async function names(dir: string): Promise<string[]> {
 	try {

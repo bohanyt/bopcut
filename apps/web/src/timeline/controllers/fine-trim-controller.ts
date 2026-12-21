@@ -44,6 +44,8 @@ export interface FineTrimConfig {
 	onShow: (view: FineTrimView | null) => void;
 	onRefuse: (notice: FineTrimNotice) => void;
 	onSnapPointChange?: (snapPoint: SnapPoint | null) => void;
+	/** Beats that are shown, but those of the clips that move. */
+	getBeats?: (excludeElementIds: ReadonlySet<string>) => SnapPoint[];
 }
 
 interface Session {
@@ -244,6 +246,7 @@ export class FineTrimController {
 							() => getElementEdgeSnapPoints({ tracks, excludeElementIds }),
 							() => getPlayheadSnapPoints({ playheadTime }),
 							() => getAnimationKeyframeSnapPointsForTimeline({ tracks, excludeElementIds }),
+							() => this.config.getBeats?.(excludeElementIds) ?? [],
 						],
 					}),
 				};

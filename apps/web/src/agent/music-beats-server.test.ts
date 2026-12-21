@@ -7,7 +7,7 @@ import { analyzeMusic, BEAT_SAMPLE_RATE, type MusicAnalysis } from "@/sounds/bea
 import { audio, fixture, t } from "@/timeline/__tests__/compound-fixtures";
 import type { TimelineElement } from "@/timeline";
 import { handleCli } from "./cli-api";
-import { beatsOnTimeline, ffmpegMusic, readMusicBeats } from "./music-beats-server";
+import { beatsOnTimeline, ffmpegMusic, handleBeats, readMusicBeats } from "./music-beats-server";
 
 const analysis: MusicAnalysis = {
 	duration: 12, bpm: 60, beatStrength: 0.9,
@@ -79,6 +79,30 @@ describe("reading the project's music", () => {
 			// A Mix by its id: the music on its timeline; one the project does not have is refused.
 			expect((await readMusicBeats("demo", [], signal, { decode, sceneId: "main" })).music.map(({ media }) => media.name)).toEqual(["Song"]);
 			await expect(readMusicBeats("demo", [], signal, { decode, sceneId: "nope" })).rejects.toThrow("list_mixes");
+		} finally {
+			if (data === undefined) delete process.env.BOPENCUT_DATA;
+			else process.env.BOPENCUT_DATA = data;
+			await fs.rm(workspace, { recursive: true, force: true });
+		}
+	});
+
+	test("the beats of one file for the editor's marks, with the first that starts a bar; refused without a project and a file of it", async () => {
+		const { workspace } = await project();
+		const data = process.env.BOPENCUT_DATA;
+		process.env.BOPENCUT_DATA = workspace;
+		const post = (body: unknown, decode = async () => new Float32Array(0)) => handleBeats(new Request("http://127.0.0.1:3100/api/agent/beats", { method: "POST", body: JSON.stringify(body) }), { decode });
+		try {
+			// A click every half second, each fourth one louder from the third.
+			const clicks = new Float32Array(BEAT_SAMPLE_RATE * 20);
+			for (let beat = 0; beat < 40; beat++) for (let i = 0; i < 300; i++) clicks[Math.round(beat * 0.5 * BEAT_SAMPLE_RATE) + i] = (beat % 4 === 2 ? 0.9 : 0.4) * Math.sin(i * 0.6) * Math.exp(-i / 60);
+			const found = await (await post({ projectId: "demo", mediaId: "other-1" }, async () => clicks)).json() as { beats: { at: number[]; bar: number } };
+			expect(found.beats.at.length).toBeGreaterThan(35);
+			expect(Math.round(found.beats.at[found.beats.bar] / 0.5) % 4).toBe(2);
+			expect(found.beats.bar).toBeLessThan(4);
+			expect(await (await post({ projectId: "demo", mediaId: "song-1" })).json()).toEqual({ beats: { at: [], bar: 0 } });
+			expect((await post({ projectId: "demo", mediaId: "gone" })).status).toBe(400);
+			expect((await post({ projectId: "../demo", mediaId: "song-1" })).status).toBe(400);
+			expect((await post({ projectId: "demo" })).status).toBe(400);
 		} finally {
 			if (data === undefined) delete process.env.BOPENCUT_DATA;
 			else process.env.BOPENCUT_DATA = data;

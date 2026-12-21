@@ -14,6 +14,9 @@ import {
 	useSyncExternalStore,
 } from "react";
 import { useEditor } from "@/editor/use-editor";
+import { shownBeats } from "@/media/beats";
+import { heardMediaId } from "@/timeline/clip-beats";
+import { BeatMarks } from "./beat-marks";
 import { useVisibleThumbnail } from "@/media/use-visible-thumbnail";
 import { AudioWaveform, WAVEFORM_GAIN_SAMPLE_COUNT } from "./audio-waveform";
 import { AudioVolumeLine } from "./audio-volume-line";
@@ -1565,6 +1568,7 @@ function AudioElementContent({
 	const cuts = useMemo(() => previewCuts.filter((cut) => cut.elementId === element.id), [previewCuts, element.id]);
 	const wordsStatus = useTakeWordsStatus((state) => (element.sourceType === "upload" ? state[element.mediaId] : undefined));
 	const words = mediaAsset?.words;
+	const beats = shownBeats(mediaAsset);
 	const warnings = useCutWarnings(element, words);
 	if (audioBuffer || audioUrl || sourceFile) {
 		return (
@@ -1596,6 +1600,7 @@ function AudioElementContent({
 						color={TIMELINE_TRACK_THEME.audio.waveformColor}
 						words={words}
 					/>
+					{beats && <BeatMarks element={element} beats={beats} pixelsPerSecond={pixelsPerSecond} />}
 					<AudioVolumeLine element={element} trackId={trackId} />
 				</div>
 				{/* What the open Tighten pauses dialog would cut from this take. */}
@@ -1682,6 +1687,8 @@ function TiledMediaContent({
 	const { ref, thumbnailUrl } = useVisibleThumbnail(mediaAsset);
 	const imageUrl = thumbnailUrl ?? getClipThumbnailUrl(element, mediaAsset);
 	const warnings = useCutWarnings(element.type === "video" ? element : null, mediaAsset?.words);
+	const pixelsPerSecond = useContext(PixelsPerSecondContext);
+	const beats = heardMediaId(element) !== null ? shownBeats(mediaAsset) : null;
 	const part = isTransitionPart(element);
 	// A part shows the clip before the cut going on: its name says the transition, then that clip.
 	const name = part ? [transitionPartLabel({ element, t }), mediaAsset?.name].filter(Boolean).join(" · ") : mediaAsset?.name;
@@ -1729,6 +1736,7 @@ function TiledMediaContent({
 				hasFade={true}
 			/>
 			<CutWarningEdges warnings={warnings} />
+			{beats && pixelsPerSecond !== null && <BeatMarks element={element} beats={beats} pixelsPerSecond={pixelsPerSecond} />}
 			<ShotCutMarks element={element} />
 		</div>
 	);

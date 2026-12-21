@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useState } from "react";
+import { useBeatSnapPoints } from "@/timeline/hooks/use-shown-beats";
 import { useEditor } from "@/editor/use-editor";
 import { useCommittedRef } from "@/hooks/use-committed-ref";
 import { useShiftKey } from "@/hooks/use-shift-key";
@@ -26,6 +27,7 @@ export function useTimelinePlayhead({
 }: UseTimelinePlayheadProps) {
 	const editor = useEditor();
 	const isShiftHeldRef = useShiftKey();
+	const getBeats = useBeatSnapPoints();
 	const config: PlayheadConfig = {
 		zoomLevel,
 		getDuration: () => editor.timeline.getTotalDuration(),
@@ -42,6 +44,7 @@ export function useTimelinePlayhead({
 		getPlayheadEl: () => playheadRef.current,
 		getSceneTracks: () => editor.scenes.getActiveScene().tracks,
 		getSceneBookmarks: () => editor.scenes.getActiveScene()?.bookmarks ?? [],
+		getBeats: () => getBeats(),
 		seek: (time) => editor.playback.seek({ time }),
 		pause: () => editor.playback.pause(),
 		setScrubbing: (scrubbing) =>

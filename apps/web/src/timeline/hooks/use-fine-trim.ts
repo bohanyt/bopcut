@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, useSyncExternalStore, type RefObject } from "react";
+import { useBeatSnapPoints } from "@/timeline/hooks/use-shown-beats";
 import { useEditor } from "@/editor/use-editor";
 import { useCommittedRef } from "@/hooks/use-committed-ref";
 import { useShiftKey } from "@/hooks/use-shift-key";
@@ -23,6 +24,7 @@ export function useFineTrim({ zoomLevel, tracksScrollRef, onSnapPointChange, onE
 	const editor = useEditor();
 	const isShiftHeldRef = useShiftKey();
 	const snappingEnabled = useTimelineStore((state) => state.snappingEnabled);
+	const getBeats = useBeatSnapPoints();
 	const config: FineTrimConfig = {
 		zoomLevel,
 		snappingEnabled,
@@ -43,6 +45,7 @@ export function useFineTrim({ zoomLevel, tracksScrollRef, onSnapPointChange, onE
 		onShow: (view) => (view ? showFineTrim(view) : hideFineTrim()),
 		onRefuse: refuseFineTrim,
 		onSnapPointChange,
+		getBeats,
 	};
 	const configRef = useCommittedRef(config);
 	const [controller] = useState(() => new FineTrimController({ configRef }));

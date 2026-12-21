@@ -230,9 +230,9 @@ describe("copying thumbnails only for media history or duplication", () => {
 		await new StorageService().setMediaWords({ projectId: "p", id, words: undefined });
 	});
 
-	test("choosing an audio track stores it and drops the words heard on the track before", async () => {
+	test("choosing an audio track stores it and drops the words and beats heard on the track before", async () => {
 		const written: Record<string, unknown>[] = [];
-		let stored: Record<string, unknown> = { ...metadata(1), type: "video", audioTrack: 2, audioTracks: 3, words: [{ text: "hi", start: 0, end: 1 }] };
+		let stored: Record<string, unknown> = { ...metadata(1), type: "video", audioTrack: 2, audioTracks: 3, words: [{ text: "hi", start: 0, end: 1 }], beats: { at: [1], bar: 0 } };
 		stubFetch(async (_path, init) => {
 			if (init?.method === "POST") {
 				stored = JSON.parse(String(init.body));
@@ -244,12 +244,30 @@ describe("copying thumbnails only for media history or duplication", () => {
 		const service = new StorageService();
 		await service.setMediaAudioTrack({ projectId: "p", id, track: 1, tracks: 3 });
 		await service.setMediaAudioTrack({ projectId: "p", id, track: 0, tracks: 3 });
-		expect(written.map(({ audioTrack, audioTracks, words }) => [audioTrack, audioTracks, words])).toEqual([[1, 3, undefined], [undefined, 3, undefined]]);
+		expect(written.map(({ audioTrack, audioTracks, words, beats }) => [audioTrack, audioTracks, words, beats])).toEqual([[1, 3, undefined, undefined], [undefined, 3, undefined, undefined]]);
 	});
 
-	test("the editor shows a chosen audio track at once, without the old words", () => {
+	test("beats are kept with the file and read back; ones that are damaged are left out", async () => {
+		let stored: Record<string, unknown> = metadata(1);
+		stubFetch(async (_path, init) => {
+			if (init?.method === "POST") {
+				stored = JSON.parse(String(init.body));
+				return Response.json({ ok: true });
+			}
+			return Response.json([stored]);
+		});
+		const beats = { at: [0.5, 1], bar: 1 };
+		await new StorageService().setMediaBeats({ projectId: "p", id, beats });
+		expect(stored.beats).toEqual(beats);
+		const load = async () => (await new StorageService().loadMediaAsset({ projectId: "p", id }))?.beats;
+		expect(await load()).toEqual(beats);
+		stored = { ...stored, beats: { at: "none" } };
+		expect(await load()).toBeUndefined();
+	});
+
+	test("the editor shows a chosen audio track at once, without the old words and beats", () => {
 		const { media } = EditorCore.getInstance();
-		media.setAssets({ assets: [{ ...asset(id), type: "video", words: [{ text: "hi", start: 0, end: 1 }] } as MediaAsset] });
+		media.setAssets({ assets: [{ ...asset(id), type: "video", words: [{ text: "hi", start: 0, end: 1 }], beats: { at: [1], bar: 0 } } as MediaAsset] });
 		let notified = 0;
 		const stop = media.subscribe(() => notified++);
 		media.setMediaAudioTrack({ id, track: 2, tracks: 3 });
@@ -257,6 +275,7 @@ describe("copying thumbnails only for media history or duplication", () => {
 		stop();
 		expect(media.getAssets()[0]).toMatchObject({ audioTrack: 2, audioTracks: 3 });
 		expect(media.getAssets()[0]).not.toHaveProperty("words");
+		expect(media.getAssets()[0]).not.toHaveProperty("beats");
 		expect(notified).toBe(1);
 	});
 
