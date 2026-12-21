@@ -25,6 +25,8 @@ const messageKeys = new Map<string, StaticMessageKey>([
 	["this live stream is encrypted and cannot be fetched", "retrieval.liveEncrypted"],
 	["this live stream has no playlist that can be read while it runs; use it once the replay is available", "retrieval.liveNoPlaylist"],
 	["the live stream is over; use it once its replay is available", "retrieval.liveOver"],
+	["A live stream has no captions while it runs. To read what is said in it, paste a speech-to-text key of Groq, OpenRouter or Google in the Accounts tab of the home page.", "said.needsKey"],
+	["At most an hour can be heard at once. Pass a shorter part.", "said.tooLong"],
 	["the link gave an empty file", "retrieval.emptyFile"],
 	["SVG images are not supported; use a PNG or JPEG of it", "retrieval.svg"],
 	["HEIC/HEIF photos are not supported; use a JPEG or PNG of it", "retrieval.heif"],
@@ -169,6 +171,7 @@ export function localizeErrorDetail(detail: string, t: ReturnType<typeof createT
 	if ((match = /^nothing was downloaded: the link has no video, is a live stream that is still running, or is longer than ([\d:]+)$/.exec(detail))) {
 		return t("retrieval.noVideo", { limit: match[1] });
 	}
+	if (detail.startsWith("captions unavailable.")) return t("said.noCaptions");
 	if ((match = /^the live stream has not reached ([\d:.]+) yet; it can give ([\d:]+) to ([\d:]+) now$/.exec(detail))) {
 		return t("retrieval.liveAhead", { time: match[1], from: match[2], to: match[3] });
 	}

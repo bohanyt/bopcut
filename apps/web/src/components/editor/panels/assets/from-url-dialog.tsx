@@ -24,7 +24,8 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { formatTime, isHttpUrl, normalizeSectionRequest, type SectionRequest } from "@/retrieval/time";
+import { formatTime, isHttpUrl, normalizeSectionRequest, parseTime, type SectionRequest } from "@/retrieval/time";
+import { SaidInLink } from "./said-in-link";
 import { FETCH_ID_HEADER, type FetchProgress } from "@/media/convert-progress";
 import { fetchStatus, needsSetup } from "@/media/fetch-status";
 import { generateUUID } from "@/utils/id";
@@ -52,6 +53,7 @@ export { fetchStatus, needsSetup };
  * range with yt-dlp, one after another, so a few parts of a long stream arrive without downloading the
  * whole video. Once the link is read its title and thumbnail show; Put on the timeline places the parts
  * in order once they are imported. Of a live stream that is still running, its last seconds come with one press.
+ * What is said in it can be read there, to pick a part by its words.
  */
 export function FromUrlDialog({
 	open,
@@ -152,6 +154,17 @@ export function FromUrlDialog({
 		focusAfter.current = "removed";
 		setRanges((all) => (all.length > 1 ? all.filter((range) => range.id !== id) : all));
 	};
+
+	/** The range the last lines went into: other lines go there too, until a range is added. */
+	const pickedRange = useRef<number | null>(null);
+	const takeLines = ({ start, end }: { start: number; end: number }) => {
+		const into = ranges.find((range) => !range.start && !range.end) ?? ranges.find(({ id }) => id === pickedRange.current) ?? ranges[ranges.length - 1];
+		pickedRange.current = into.id;
+		setError(null);
+		setRange(into.id, { start: formatTime(start), end: formatTime(end) });
+	};
+	const typedStart = parseTime(ranges[0].start), typedEnd = parseTime(ranges[0].end);
+	const typed = typedEnd > typedStart ? { start: typedStart, end: typedEnd } : null;
 
 	/** Fetches one range and reads it into a file; throws with the server's reason. */
 	const fetchRange = async (request: Wanted, signal: AbortSignal, controller: AbortController): Promise<File> => {
@@ -319,6 +332,9 @@ export function FromUrlDialog({
 								{t("live.rangeHint", { from: formatTime(Math.ceil(live.start)), to: formatTime(Math.floor(live.end)) })}
 							</p>
 						</div>
+					)}
+					{shown && (live || !shown.live) && (
+						<SaidInLink key={link} link={link} live={live} typed={typed} disabled={busy} projectId={editor.project.getActiveOrNull()?.metadata.id} onPick={takeLines} />
 					)}
 					<div className="flex flex-col gap-2">
 						{ranges.map((range, index) => (
