@@ -9,10 +9,9 @@ import type { SceneTracks, TScene } from "@/timeline";
 import type { MediaAsset } from "@/media/types";
 import type { MediaFile } from "@/media/media-file";
 import { TICKS_PER_SECOND } from "@/wasm";
-import { drawFrame } from "./hdr-picture";
 import { hdrTransfer } from "./hdr-tone";
-import { renderThumbnailDataUrl } from "./thumbnail";
-import { INCOMPLETE_TRACK, checkPacketTail, estimateFrameRate, getDecodableVideoTrack, withFirstSample, withFirstVideoFrame, withSoftwareRetry, withVideoInput } from "./video-probe";
+import { INCOMPLETE_TRACK, checkPacketTail, estimateFrameRate, getDecodableVideoTrack, withFirstSample, withVideoInput } from "./video-probe";
+import { videoPicture } from "./video-picture";
 
 export type VideoFileData = {
 	duration: number;
@@ -88,14 +87,14 @@ export async function readVideoFile({
 			throw new Error("The file does not have a finite video duration");
 		}
 		await checkPacketTail(videoTrack, signal);
-		// Read side by side: none waits for another. Only the first frame uses the video decoder (a phone
+		// Read side by side: none waits for another. Only the picture uses the video decoder (a phone
 		// may have just one); the frame rate comes from packet times and the sound check from the audio decoder.
 		const [fps, transfer, thumbnailUrl, audio, audioTracks] = await allInOrder([
 			estimateFrameRate(videoTrack, signal),
 			// Color metadata only feeds a notice: a file without readable metadata imports as before.
 			// The DOM type lists only SDR curves; Mediabunny also reports "pq" and "hlg".
 			Promise.resolve().then(() => videoTrack.getColorSpace()).then(({ transfer }): string | null | undefined => transfer, () => null),
-			firstFrameThumbnail(videoTrack, signal),
+			videoPicture(videoTrack, signal),
 			readVideoAudio(input, signal),
 			// Only counted: a file whose track list cannot be read is still imported, as one with a single track.
 			input.getAudioTracks().then((tracks) => tracks.length, () => 0),
@@ -127,22 +126,9 @@ async function allInOrder<T extends readonly unknown[]>(reads: { [K in keyof T]:
 	return results.map((result) => (result as PromiseFulfilledResult<unknown>).value) as unknown as T;
 }
 
-function firstFrameThumbnail(track: InputVideoTrack, signal?: AbortSignal) {
-	return withSoftwareRetry(track, signal, (decoded) => withFirstVideoFrame(decoded, signal, (frame) => {
-		try {
-			return renderThumbnailDataUrl({
-				width: track.displayWidth, height: track.displayHeight,
-				draw: ({ context, width, height }) => drawFrame(context, hdrTransfer(frame.colorSpace?.transfer), (drawn) => frame.draw(drawn, 0, 0, width, height)),
-			});
-		} catch {
-			return null;
-		}
-	}));
-}
-
 export function readVideoThumbnail(file: MediaFile, signal: AbortSignal): Promise<string | null> {
 	return withVideoInput(file, signal, async (input) =>
-		firstFrameThumbnail(await getDecodableVideoTrack(input), signal),
+		videoPicture(await getDecodableVideoTrack(input), signal),
 	);
 }
 
