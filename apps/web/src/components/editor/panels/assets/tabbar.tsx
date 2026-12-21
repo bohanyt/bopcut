@@ -81,6 +81,11 @@ export function TabBar() {
 		};
 	}, [checkScrollPosition]);
 
+	// In a narrow panel the row on top scrolls: the open tab stays in sight, also when it was opened from elsewhere.
+	useEffect(() => {
+		if (onTop) scrollRef.current?.querySelector(`[data-rail="${current.key}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+	}, [onTop, current.key]);
+
 	return (
 		<div className={cn("relative flex", onTop && "shrink-0")}>
 			<div
@@ -110,7 +115,7 @@ export function TabBar() {
 								data-rail={entry.key}
 								onClick={() => open(entry)}
 								className={cn(
-									"focus-visible:ring-ring relative flex h-12 min-w-11 flex-1 shrink-0 flex-col items-center justify-center gap-1 rounded-sm px-1 text-[0.6875rem] leading-none whitespace-nowrap outline-none focus-visible:ring-1 [&_svg]:size-4.5",
+									"focus-visible:ring-ring relative flex h-12 min-w-11 flex-auto shrink-0 flex-col items-center justify-center gap-1 rounded-sm px-1 text-[0.6875rem] leading-none whitespace-nowrap outline-none focus-visible:ring-1 [&_svg]:size-4.5",
 									selected ? "text-primary font-medium" : "text-muted-foreground hover:text-foreground",
 								)}
 							>

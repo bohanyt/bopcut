@@ -214,7 +214,7 @@ export function KindTile({ kind, label, pressed, disabled, off, params, drag, on
 				<span className="tx-fx" />
 				{isMixType(kind) && params && <ShaderStage kind={kind} params={params} playing={playing} />}
 			</span>
-			<span className="truncate px-0.5">{label}</span>
+			<span className="leading-tight text-balance break-words">{label}</span>
 		</button>
 	);
 }
