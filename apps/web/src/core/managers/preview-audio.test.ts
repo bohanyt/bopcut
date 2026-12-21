@@ -353,7 +353,7 @@ test("streaming clips cut spanning packets at both ends and place fade corners o
 	editor.playback.play();
 	await waitForStarts(2);
 
-	expect(decode.mock.calls[0]).toEqual([1, 1.4]);
+	expect(decode.mock.calls[0].slice(0, 2)).toEqual([1, 1.4]);
 	expect(starts).toHaveLength(2);
 	expect(starts[0].when).toBeCloseTo(10.5);
 	expect(starts[0].offset).toBeCloseTo(0.1);
@@ -398,16 +398,17 @@ test("pitch-preserved preview prepares short windows at a late trim and parks ah
 	Object.defineProperty(track, "sampleRate", { value: 8000 });
 
 	editor.playback.play();
-	await waitForStarts(2);
+	await waitForStarts(4);
 
-	expect(starts.map(({ when, rate }) => [when, rate])).toEqual([[10, 1], [11, 1]]);
+	// Three seconds ahead, and no further.
+	expect(starts.map(({ when, rate }) => [when, rate])).toEqual([[10, 1], [11, 1], [12, 1], [13, 1]]);
 	expect(decode.mock.calls[0][0]).toBeCloseTo(7200, 2);
 	expect(decode.mock.calls.every(([start = 0, end = Infinity]) => end - start < 1.01)).toBe(true);
-	expect(decode.mock.calls.at(-1)?.[1]).toBeLessThan(7207);
+	expect(decode.mock.calls.at(-1)?.[1]).toBeLessThan(7211);
 
 	editor.playback.pause();
 	await flush();
-	expect(starts).toHaveLength(2);
+	expect(starts).toHaveLength(4);
 });
 
 test("pitch-preserved preview seeks keep in-trim taps before the cursor", async () => {
@@ -757,10 +758,10 @@ test("rounding the preview frame to the end does not stop the last audio samples
 
 test("background audio starts future clips, feeds parked decoders and stops at timeline end without frames", async () => {
 	const { starts, audio, wakes, setHidden, advanceAudio, waitForStarts } = fakeAudio({ withVisibility: true });
-	const { editor } = setup(uploadedClip({ startTime: t(4), duration: t(5) }));
+	const { editor } = setup(uploadedClip({ startTime: t(6), duration: t(5) }));
 	const { decode } = stubDecoder(async function* () {
 		yield packet(0, 0.1);
-		yield packet(3, 0.1);
+		yield packet(4, 0.1);
 	});
 
 	editor.playback.play();
@@ -776,22 +777,22 @@ test("background audio starts future clips, feeds parked decoders and stops at t
 
 	advanceAudio(13);
 	await waitForStarts();
-	expect(starts.map((start) => start.when)).toEqual([14]);
+	expect(starts.map((start) => start.when)).toEqual([16]);
 
-	advanceAudio(16);
+	advanceAudio(17);
 	await waitForStarts(2);
-	expect(starts.map((start) => start.when)).toEqual([14, 17]);
+	expect(starts.map((start) => start.when)).toEqual([16, 20]);
 
-	advanceAudio(19);
+	advanceAudio(21);
 	expect(editor.playback.getIsPlaying()).toBe(false);
-	expect(editor.playback.getCurrentTime()).toBe(t(9));
+	expect(editor.playback.getCurrentTime()).toBe(t(11));
 	expect(audio.state).toBe("suspended");
 	expect(wakes.size).toBe(0);
 });
 
 test("background wake is cancelled when the tab returns or playback stops", async () => {
 	const { starts, wakes, setHidden, advanceAudio } = fakeAudio({ withVisibility: true });
-	const { editor } = setup(uploadedClip({ startTime: t(4), duration: t(5) }));
+	const { editor } = setup(uploadedClip({ startTime: t(6), duration: t(5) }));
 	const { decode } = stubDecoder(async function* () { yield packet(0, 0.1); });
 
 	editor.playback.play();
@@ -819,7 +820,7 @@ test("pausing releases queued audio and a parked decoder, and project close susp
 	stubDecoder(async function* () {
 		try {
 			yield packet(0, 0.1);
-			yield packet(3, 0.1);
+			yield packet(4, 0.1);
 		} finally {
 			finished();
 		}
@@ -849,9 +850,8 @@ test("pausing releases queued audio and a parked decoder, and project close susp
 });
 
 test("seeks share a pending sink and media changes cannot republish it", async () => {
-	const { editor } = setup();
+	const { editor } = setup(uploadedClip());
 	fakeAudio();
-	stubFetch();
 	const { getTrack, track, decode } = stubDecoder(async function* () {});
 	const old = deferred<InputAudioTrack>();
 	const next = deferred<InputAudioTrack>();
@@ -863,7 +863,7 @@ test("seeks share a pending sink and media changes cannot republish it", async (
 	await flush();
 	expect(getTrack).toHaveBeenCalledTimes(1);
 
-	editor.media.setAssets({ assets: [] });
+	editor.media.setAssets({ assets: [{ id: "upload", name: "Uploaded sound", type: "audio", file: new File(["another"], "audio.wav") }] });
 	await flush();
 	expect(getTrack).toHaveBeenCalledTimes(2);
 	next.resolve(track);
@@ -951,6 +951,40 @@ test("a picture moved or put on the timeline while it plays leaves the sound alo
 	editor.timeline.updateElements({ updates: [{ ...ref, patch: { params: { volume: -6 } } }] });
 	await flush();
 	expect(restarts()).toBe(1);
+});
+
+test("a file imported or its words found while a clip plays leaves the sound alone", async () => {
+	const { editor } = setup(uploadedClip());
+	const { starts, stops, waitForStarts } = fakeAudio();
+	const { decode } = stubDecoder(async function* () { yield packet(0, 0.1); });
+	editor.playback.play();
+	await waitForStarts();
+
+	const [upload] = editor.media.getAssets();
+	editor.media.setMediaWords({ id: "upload", words: [] });
+	editor.media.setAssets({ assets: [{ ...upload, thumbnailUrl: "x" }, { id: "other", name: "Other", type: "audio", file: new File(["other"], "other.wav") }] });
+	await flush();
+	expect(stops).not.toHaveBeenCalled();
+	expect(decode).toHaveBeenCalledTimes(1);
+	expect(starts).toHaveLength(1);
+});
+
+test("sound that comes too late is not caught up with: reading goes on ahead of the playhead, further each time", async () => {
+	const { editor } = setup(uploadedClip());
+	const { audio, starts, waitForStarts } = fakeAudio();
+	// Decoding falls ever further behind: a second passes for each tenth of a second read, three times.
+	const { decode } = stubDecoder(async function* (start) {
+		for (let at = start; ; at += 0.1) {
+			if (decode.mock.calls.length < 4) audio.currentTime += 1;
+			yield packet(at, 0.1);
+		}
+	});
+
+	editor.playback.play();
+	await waitForStarts();
+	expect(decode.mock.calls.map(([start]) => start)).toEqual([0, 1.25, 2.5, 5]);
+	// Heard again from there on, in its place on the timeline.
+	expect(starts[0].when).toBeCloseTo(15);
 });
 
 test("a sound that failed is tried again at the next change, even one that is not heard", async () => {
