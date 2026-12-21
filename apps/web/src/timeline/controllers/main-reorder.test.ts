@@ -98,9 +98,10 @@ function mover({ closes = true }: { closes?: boolean } = {}) {
 	return controller;
 }
 
-function drag(id: string, toSeconds: number, controller = mover()) {
+/** Drags clip `id`, held `grip` seconds into it, until the pointer is at `toSeconds`. */
+function drag(id: string, toSeconds: number, { controller = mover(), grip = 0 }: { controller?: ElementInteractionController; grip?: number } = {}) {
 	const clip = clipOf(id);
-	controller.onElementMouseDown({ event: mouseDown(clip.startTime / t(1) * pps + 10), element: clip, track: tracks().main });
+	controller.onElementMouseDown({ event: mouseDown((clip.startTime / t(1) + grip) * pps + 10), element: clip, track: tracks().main });
 	mouse("mousemove", toSeconds * pps);
 	const shown = controller.view.kind === "dragging" ? controller.view.dropTarget : undefined;
 	mouse("mouseup", toSeconds * pps);
@@ -123,6 +124,12 @@ test("the first clip dragged past the middle of the last goes in last, with no g
 	expect(order()).toEqual(["B@0", "C@3", "A@5"]);
 });
 
+test("a clip held in its middle and dragged to the very start goes in first: where it goes follows the pointer", () => {
+	// Held 1.5 s in, its start would be before 0 and stops there; the pointer is on the first half of A.
+	drag("B", 0.3, { grip: 1.5 });
+	expect(order()).toEqual(["B@0", "A@3", "C@5"]);
+});
+
 test("a clip let go where it already is, or on its own neighbour's near half, changes nothing", () => {
 	drag("B", 2.5);
 	drag("B", 4.5);
@@ -132,7 +139,7 @@ test("a clip let go where it already is, or on its own neighbour's near half, ch
 });
 
 test("with gaps left open on Main, a clip dragged onto another goes to a new track as before", () => {
-	drag("C", 0.5, mover({ closes: false }));
+	drag("C", 0.5, { controller: mover({ closes: false }) });
 	expect(tracks().main.elements.map(({ id }) => id)).toEqual(["A", "B"]);
 	expect(tracks().overlay.flatMap(({ elements }) => elements.map(({ id }) => id))).toEqual(["C"]);
 });

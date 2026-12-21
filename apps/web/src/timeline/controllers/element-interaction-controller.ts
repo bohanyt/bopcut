@@ -717,7 +717,12 @@ export class ElementInteractionController {
 			this.deps.timeline.mainCloses?.() && drag.moveGroup.members.every(({ trackId }) => trackId === tracks.main.id) &&
 			rowAtPointer({ clientY, tracks, viewport }) === mainIndex
 		) {
-			const plan = insertOnMain({ tracks, moving: drag.moveGroup.members.map(({ elementId }) => elementId), pointer: snappedTime + mousedown.clickOffsetTime });
+			// The pointer itself: the dragged clip's start stops at 0 when it is held far from its start.
+			const scrollContainer = viewport.getTracksScrollEl();
+			const pointer = scrollContainer
+				? getMouseTimeFromClientX({ clientX, containerRect: scrollContainer.getBoundingClientRect(), zoomLevel, scrollLeft: scrollContainer.scrollLeft })
+				: snappedTime + mousedown.clickOffsetTime;
+			const plan = insertOnMain({ tracks, moving: drag.moveGroup.members.map(({ elementId }) => elementId), pointer });
 			drag.mainInsert = plan;
 			drag.groupMoveResult = null;
 			drag.dropTarget = plan && { trackIndex: mainIndex, isNewTrack: false, insertPosition: null, xPosition: mediaTime({ ticks: plan.cut }), targetElement: null, atCut: true };
