@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
 import { formatTime, isHttpUrl, normalizeSectionRequest, parseTime, type SectionRequest } from "@/retrieval/time";
 import { SaidInLink } from "./said-in-link";
 import { FETCH_ID_HEADER, type FetchProgress } from "@/media/convert-progress";
@@ -82,6 +83,8 @@ export function FromUrlDialog({
 	// `range` (from 1) names the range the error is about when there are several.
 	const [error, setError] = useState<{ message: string; range: number | null } | null>(null);
 	const [info, setInfo] = useState<{ url: string; value: LinkInfo; at: number } | null>(null);
+	// The site is being asked what the link is, which can take several seconds.
+	const [looking, setLooking] = useState(false);
 	// A range just added takes focus; a range removed gives it to Add another range.
 	const focusAfter = useRef<"added" | "removed" | null>(null);
 	const addRangeButton = useRef<HTMLButtonElement>(null);
@@ -119,6 +122,7 @@ export function FromUrlDialog({
 		if (info?.url === link && !(info.value.live && Date.now() - info.at > LIVE_INFO_MS)) return;
 		const controller = new AbortController();
 		const timer = setTimeout(async () => {
+			setLooking(true);
 			try {
 				const res = await fetch("/api/agent/retrieve", {
 					method: "POST",
@@ -131,10 +135,12 @@ export function FromUrlDialog({
 			} catch {
 				// The title is a help, not a step: Add says what is wrong with the link.
 			}
+			if (!controller.signal.aborted) setLooking(false);
 		}, INFO_DELAY_MS);
 		return () => {
 			clearTimeout(timer);
 			controller.abort();
+			setLooking(false);
 		};
 	}, [open, busy, link, info]);
 	const shown = info?.url === link ? info.value : null;
@@ -300,6 +306,13 @@ export function FromUrlDialog({
 						<Label htmlFor="from-url-link">{t("assets.link")}</Label>
 						<Input id="from-url-link" placeholder="https://..." value={url} onChange={(e) => setUrl(e.target.value)} disabled={busy} />
 					</div>
+					{looking && !shown && (
+						// As large as the card that takes its place, so the fields below move once.
+						<div role="status" className="flex items-center gap-3 rounded-md border p-2" data-link-looking="">
+							<Skeleton className="aspect-video w-24 shrink-0 rounded-sm" />
+							<span className="text-muted-foreground text-sm">{t("assets.linkLooking")}</span>
+						</div>
+					)}
 					{shown?.title && (
 						<div className="flex min-w-0 items-center gap-3 rounded-md border p-2" data-link-info="">
 							{shown.thumbnail && (
