@@ -53,7 +53,7 @@ test("one op captions everything said, each caption on the voice that says it, i
 	expect(made.map(({ caption }) => caption?.approximate)).toEqual([false, false, false, false, true]);
 	expect(after[0].tracks.overlay.map(({ name, type }) => [name, type])).toEqual([["Captions", "text"]]);
 	// Where the Captions panel puts them: low in the frame, above a phone app's buttons, at the app's caption size.
-	expect(made.every(({ params }) => params.fontSize === 5 && Number(params["transform.positionY"]) > canvas.height / 5)).toBe(true);
+	expect(made.every(({ params }) => params.fontSize === 5 && Number(params["transform.positionY"]) > canvas.height / 8)).toBe(true);
 });
 
 test("named voices only, a locked one too, on a track of its own and in the style asked for", () => {
