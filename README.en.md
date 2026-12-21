@@ -28,6 +28,8 @@ Found a meme, a GIF or a photo on Google Images, Pinterest or any other page? **
 
 ### Clip a stream while it is still live
 
+<p align="center"><img src="docs/readme/live.gif" alt="A volcano live stream dragged onto the timeline, the last 30 seconds picked, and the clip playing a few seconds later" width="760"></p>
+
 Something great just happened on a stream? Drag in its link and press **the last 30 seconds**, or 1, 2, 5 or 10 minutes. The moment is on your timeline while the streamer is still talking, and nothing else gets downloaded. (How far back you can go is up to the site.)
 
 ### Search for a sentence, take only that part
@@ -166,4 +168,4 @@ Any app that speaks MCP can join: a command-line agent, an AI code editor, or a 
 
 bopcut is built on **OpenCut (classic)** by the [OpenCut](https://github.com/opencut-app/opencut-classic) team. The editor underneath is their work; their README is kept [here](docs/opencut-original-readme.md). Like OpenCut, bopcut is free under the MIT license: see [LICENSE](LICENSE).
 
-In the recordings above, the waits for downloads are cut short. The Earth at night is from NASA, the cat GIF from Wikimedia Commons (CC0), the films are [Big Buck Bunny](https://peach.blender.org/), [Sintel](https://durian.blender.org/) and [Tears of Steel](https://mango.blender.org/), © Blender Foundation (CC BY 3.0), and the robot is [RobotExpressive](https://github.com/mrdoob/three.js/tree/dev/examples/models/gltf/RobotExpressive) by Tomás Laulhé, with changes by Don McCurdy (CC0).
+In the recordings above, the waits for downloads are cut short. The Earth at night is from NASA, the live stream of the Kilauea volcano from USGS, the cat GIF from Wikimedia Commons (CC0), the films are [Big Buck Bunny](https://peach.blender.org/), [Sintel](https://durian.blender.org/) and [Tears of Steel](https://mango.blender.org/), © Blender Foundation (CC BY 3.0), and the robot is [RobotExpressive](https://github.com/mrdoob/three.js/tree/dev/examples/models/gltf/RobotExpressive) by Tomás Laulhé, with changes by Don McCurdy (CC0).
