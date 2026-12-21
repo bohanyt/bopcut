@@ -1286,6 +1286,7 @@ export const en = {
 	"assets.cancelImport": "Cancel import",
 	"assets.stoppingImport": "Stopping…",
 	"assets.tabs": "Asset categories",
+	"assets.linkLooking": "Looking up the video…",
 	"assets.sectionHint": "Only the part between start and end is downloaded. Times can be seconds, 1:02:03 or 1h2m3s; a link with t= sets the start.",
 	"assets.sort": "Sort media",
 	"assets.sortBy": "Sort by {label} ({order})",

@@ -362,6 +362,32 @@ test("once typing rests, the link is read for its title and thumbnail", async ()
 
 const wait = (ms: number) => act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); });
 const value = (id: string) => (dom.document.getElementById(id) as unknown as HTMLInputElement).value;
+test("while the site is asked about a link, a card holds its place; an answer, a failure or another link ends it", async () => {
+	const answers: ((response: Response) => void)[] = [];
+	const spy = spyOn(globalThis, "fetch").mockImplementation((() => new Promise<Response>((resolve) => { answers.push(resolve); })) as never);
+	cleanups.push(() => spy.mockRestore());
+	await mountDialog();
+	const looking = () => dom.document.querySelector("[data-link-looking]")?.textContent ?? null;
+	const rest = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 700)); });
+	await act(async () => { type("from-url-link", "https://example.com/video"); });
+	expect(looking()).toBeNull();
+	await rest();
+	expect(looking()).toBe("Looking up the video…");
+	await act(async () => { type("from-url-link", "https://example.com/other"); });
+	expect(looking()).toBeNull();
+	await rest();
+	expect(looking()).toBe("Looking up the video…");
+	await act(async () => { answers[1](Response.json({ title: "Other" })); });
+	expect(looking()).toBeNull();
+	expect(dom.document.querySelector("[data-link-info]")?.textContent).toBe("Other");
+	// Add says what is wrong with a link nobody could read.
+	await act(async () => { type("from-url-link", "https://example.com/gone"); });
+	await rest();
+	await act(async () => { answers[2](Response.json({ error: "gone" }, { status: 502 })); });
+	expect(looking()).toBeNull();
+	expect(dom.document.querySelector("[data-link-info]")).toBeNull();
+});
+
 /** Answers the link's info, and what is said with `said` (or its error). */
 function fakeSaid(info: Record<string, unknown>, said: (body: Record<string, unknown>) => Response) {
 	const asked: Record<string, unknown>[] = [];

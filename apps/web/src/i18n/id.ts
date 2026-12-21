@@ -1289,6 +1289,7 @@ export const id = {
 	"assets.cancelImport": "Batalkan impor",
 	"assets.stoppingImport": "Menghentikan…",
 	"assets.tabs": "Kategori aset",
+	"assets.linkLooking": "Mengecek videonya…",
 	"assets.sectionHint": "Hanya bagian antara waktu mulai dan akhir yang diunduh. Waktu bisa ditulis dalam detik, 1:02:03, atau 1h2m3s. Parameter t= pada tautan menentukan waktu mulai.",
 	"assets.sort": "Urutkan media",
 	"assets.sortBy": "Urutkan menurut {label} ({order})",
