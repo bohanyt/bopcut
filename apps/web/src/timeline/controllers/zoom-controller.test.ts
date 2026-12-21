@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { getTimelineZoomMin } from "@/timeline/zoom-utils";
+import { getTimelineZoomFit, getTimelineZoomMin } from "@/timeline/zoom-utils";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { ZoomController, type ZoomConfig } from "./zoom-controller";
 
@@ -35,4 +35,37 @@ test("a zoom the person chose, or that a project with clips was saved with, stay
 	lasts(0);
 	expect(lasts(90)).toBe(fit(90));
 	expect(timeline(150, fit(10)).lasts(300)).toBe(fit(10));
+});
+
+test("showing the whole timeline goes to its start, from any zoom and place", () => {
+	const minZoom = fit(600), whole = getTimelineZoomFit({ minZoom });
+	const tracks = { scrollLeft: 0, scrollWidth: 50_000, clientWidth: 1200 }, ruler = { scrollLeft: 0 };
+	const saved: { zoomLevel: number; scrollLeft: number }[] = [];
+	const configRef = { current: {
+		minZoom, getTracksScrollEl: () => tracks, getRulerScrollEl: () => ruler, getCurrentPlayheadTime: () => 400 * TICKS_PER_SECOND,
+		setTimelineViewState: (state: { zoomLevel: number; scrollLeft: number }) => { saved.push(state); },
+	} as unknown as ZoomConfig };
+	const controller = new ZoomController({ configRef, initialZoom: minZoom });
+	controller.subscribe(() => controller.applyZoomLayout(controller.zoomLevel));
+	for (const from of [minZoom, whole * 2, 5]) {
+		controller.setZoomLevel(from);
+		tracks.scrollLeft = ruler.scrollLeft = 900;
+		controller.fit();
+		expect(controller.zoomLevel).toBe(whole);
+		expect([tracks.scrollLeft, ruler.scrollLeft]).toEqual([0, 0]);
+		expect(saved.at(-1)).toMatchObject({ zoomLevel: whole, scrollLeft: 0 });
+	}
+	// Already at that zoom, scrolled away.
+	tracks.scrollLeft = 300;
+	controller.fit();
+	expect(tracks.scrollLeft).toBe(0);
+	// Zooming in afterwards keeps the playhead where it is, as before.
+	controller.setZoomLevel(whole * 8);
+	expect(tracks.scrollLeft).toBeGreaterThan(0);
+});
+
+test("showing the whole of an empty timeline does not keep that zoom for the first clip", () => {
+	const { controller, lasts } = timeline(0);
+	controller.fit();
+	expect(lasts(150)).toBe(fit(150));
 });
