@@ -38,9 +38,13 @@ Di macOS atau Linux, [pasang dengan cara manual](docs/setup-id.md#cara-manual-wi
 4. Tambah judul dari **Teks > Template**, atau musik dari **Suara**.
 5. Tekan **Ekspor**. Sebelum mulai, bopcut memberi tahu kalau ada kata yang terpotong, celah kosong, atau teks yang keluar dari gambar.
 
-Pindahan dari editor lain? Pilih gaya **Premiere Pro, After Effects, Filmora, atau CapCut**. Panel, istilah, dan tombol pintasnya ikut yang biasa kamu pakai.
-
 ## Apa bedanya dengan yang lain
+
+### Kamu tidak perlu belajar editor baru
+
+Pindah editor biasanya berarti belajar lagi dari nol: tombolnya di mana, namanya apa, pintasannya apa. Di sini sebaliknya: bopcut yang menyesuaikan diri denganmu.
+
+Klik ikon gerigi di kanan atas, buka **Gaya editor**, lalu pilih yang dulu biasa kamu pakai: **Premiere Pro, After Effects, Filmora, atau CapCut**. Letak panel, istilah, dan tombol pintasnya ikut berubah, jadi tanganmu sudah tahu harus ke mana. Baru pertama kali mengedit? Biarkan di gaya **bopcut**.
 
 ### AI bekerja di timeline-mu, bukan menggantikanmu
 
