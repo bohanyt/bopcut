@@ -129,6 +129,11 @@ interface AssetsPanelStore {
 	requestRevealMedia: (mediaId: string) => void;
 	clearHighlight: () => void;
 
+	/** The link **Add from a link** opens with, when it was asked for elsewhere (a dropped video too long to fetch whole). */
+	partOfLink: string | null;
+	openPartOfLink: (link: string) => void;
+	clearPartOfLink: () => void;
+
 	/* Media */
 	mediaViewMode: MediaViewMode;
 	setMediaViewMode: (mode: MediaViewMode) => void;
@@ -158,6 +163,9 @@ export const useAssetsPanelStore = create<AssetsPanelStore>()(
 			requestRevealMedia: (mediaId) =>
 				set((state) => ({ ...opened(state, "media"), highlightMediaId: mediaId })),
 			clearHighlight: () => set({ highlightMediaId: null }),
+			partOfLink: null,
+			openPartOfLink: (link) => set((state) => ({ ...opened(state, "media"), partOfLink: link })),
+			clearPartOfLink: () => set({ partOfLink: null }),
 			mediaViewMode: "grid",
 			setMediaViewMode: (mode) => set({ mediaViewMode: mode }),
 			mediaSortBy: "name",

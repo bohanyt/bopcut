@@ -466,6 +466,14 @@ export class DiskAdapter {
 		}
 		return { ...metadata, thumbnailUrl: response.headers.get("X-Media-Thumbnail") ?? metadata.thumbnailUrl };
 	}
+	/** The full version in the place of a light one (see server/full-version.ts); null when that is not there any more. */
+	async takeFullVersion(id: string, mediaId: string, body: { url: string; path: string } & Record<string, unknown>): Promise<MediaAssetData | null> {
+		const response = await fetch(`${this.mediaUrl(id, mediaId)}/full-version`, {
+			method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+		});
+		if (response.status === 409) return null;
+		return (await (await checked(response)).json()).media;
+	}
 	/** Replaces the metadata of stored media (its file stays). */
 	async updateMediaMetadata(id: string, metadata: MediaAssetData): Promise<void> {
 		const { thumbnailUrl: _thumbnail, ...fields } = metadata;

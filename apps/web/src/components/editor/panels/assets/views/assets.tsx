@@ -53,6 +53,7 @@ import { useFileUpload } from "@/media/use-file-upload";
 import { invokeAction } from "@/actions";
 import { MODEL_ACCEPT, isClipMedia, isDrawnFile, isModelFile } from "@/media/media-utils";
 import { clipsUsingMedia, lockedClipsUsingMedia, mediaIdsInScenes, type MediaImportSession } from "@/core/managers/media-manager";
+import { getFullVersion, useCanGetFullVersion } from "@/media/full-versions";
 import { pickReplacementMedia } from "@/media/replace-media-picker";
 import { opensLarge, opensSourceFirst, useSourceView } from "@/media/source-view";
 import { type ImportFailure, showMediaUploadToast } from "@/media/upload-toast";
@@ -108,6 +109,8 @@ export function MediaView() {
 		mediaFilter: storedFilter,
 		setMediaFilter,
 		clearMediaFilter,
+		partOfLink,
+		clearPartOfLink,
 	} = useAssetsPanelStore();
 	const projectId = activeProject.metadata.id;
 	const mediaFilter = mediaFilterIn({ filter: storedFilter, projectId });
@@ -287,8 +290,12 @@ export function MediaView() {
 		<>
 			<input {...fileInputProps} />
 			<FromUrlDialog
-				open={fromUrlOpen}
-				onOpenChange={setFromUrlOpen}
+				open={fromUrlOpen || !!partOfLink}
+				link={partOfLink}
+				onOpenChange={(open) => {
+					setFromUrlOpen(open);
+					if (!open) clearPartOfLink();
+				}}
 				onFiles={processFiles}
 			/>
 
@@ -504,6 +511,7 @@ function MediaItemMenu({ item, onRemove, onOpen }: { item: ClipMediaAsset; onRem
 			)}
 			<MediaMulticamItem ids={idsToDelete} />
 			<GetWordsItem ids={idsToDelete} />
+			{idsToDelete.length === 1 && <FullQualityItem item={item} />}
 			{idsToDelete.length === 1 && <ReplaceFileItem item={item} />}
 			{idsToDelete.length === 1 && <AudioTrackItem item={item} />}
 			{idsToDelete.length === 1 && <CreditItems item={item} />}
@@ -539,6 +547,13 @@ function GetWordsItem({ ids }: { ids: string[] }) {
 			{!targets.length ? t("assets.gettingWords") : targets.length > 1 ? t("assets.getWordsCount", { count: targets.length }) : t("assets.getWords")}
 		</ContextMenuItem>
 	);
+}
+
+/** "Get full quality", for an online video whose full version was stopped or failed (see media/full-versions). */
+function FullQualityItem({ item }: { item: ClipMediaAsset }) {
+	const { t } = useI18n();
+	if (!useCanGetFullVersion(item)) return null;
+	return <ContextMenuItem data-full-quality onClick={() => getFullVersion(item.id)}>{t("fullVersion.get")}</ContextMenuItem>;
 }
 
 /**

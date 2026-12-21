@@ -22,7 +22,7 @@ import { TICKS_PER_SECOND } from "@/wasm";
  * that timeline (for a clip inside a compound clip, the compound clip).
  */
 export type ExportCheck =
-	| { kind: "offline"; at: number; elementId: string; name: string }
+	| { kind: "offline" | "light"; at: number; elementId: string; name: string }
 	| { kind: "gap"; at: number; to: number }
 	| { kind: "cut-word"; at: number; elementId: string; word: string }
 	| { kind: "review" | "rejected"; at: number; note: string }
@@ -35,9 +35,9 @@ const TEXT_SAMPLES = [0.1, 0.5, 0.9];
 
 /**
  * What to look at in `root` (the scene the export renders) before exporting it: clips whose media is offline,
- * gaps on Main, words cut at an edit, an agent's edits the person has not answered or rejected without them being
+ * online videos still in their light version, gaps on Main, words cut at an edit, an agent's edits the person has not answered or rejected without them being
  * undone yet, and text outside the frame, at its edge, or (on a tall frame) where an
- * app's buttons sit. Offline media first, then by time.
+ * app's buttons sit. Offline and light media first, then by time.
  */
 export function checkBeforeExport({
 	root,
@@ -67,12 +67,15 @@ export function checkBeforeExport({
 	const byId = new Map(media.map((asset) => [asset.id, asset]));
 	const instances: Instance[] = Array.from(visibleRangeElements(root, scenes, { from, to, rows: 1 }));
 
-	const offline: ExportCheck[] = [];
+	// Of each file its first clip: one that could not be read, or whose full quality is not in yet.
+	const offline: ExportCheck[] = [], light: ExportCheck[] = [];
 	const named = new Set<string>();
 	for (const { element, start, chain } of instances) {
-		if (!("mediaId" in element) || !missing.has(element.mediaId) || named.has(element.mediaId)) continue;
+		if (!("mediaId" in element) || named.has(element.mediaId)) continue;
+		const isMissing = missing.has(element.mediaId);
+		if (!isMissing && !byId.get(element.mediaId)?.light) continue;
 		named.add(element.mediaId);
-		offline.push({ kind: "offline", at: start, elementId: chain[0]?.id ?? element.id, name: byId.get(element.mediaId)?.name ?? element.name });
+		(isMissing ? offline : light).push({ kind: isMissing ? "offline" : "light", at: start, elementId: chain[0]?.id ?? element.id, name: byId.get(element.mediaId)?.name ?? element.name });
 	}
 
 	const found: ExportCheck[] = trackGaps(root.tracks.main)
@@ -108,5 +111,5 @@ export function checkBeforeExport({
 			}
 		}
 	}
-	return [...offline, ...found.sort((a, b) => a.at - b.at)];
+	return [...offline, ...light, ...found.sort((a, b) => a.at - b.at)];
 }

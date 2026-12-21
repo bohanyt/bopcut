@@ -20,6 +20,7 @@ import { watchHiddenExport } from "@/agent/preview-use";
 import { onTabStreamMessage, readProjectStreamEvent } from "@/agent/tab-stream";
 import { showStoredWords } from "@/recording/take-words";
 import { startBlenderSaves } from "@/editing/open-in-blender";
+import { startFullVersions } from "@/media/full-versions";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { SOCIAL_LINKS } from "@/site/social";
@@ -87,6 +88,12 @@ export function EditorProvider({ projectId, children }: EditorProviderProps) {
 	);
 
 	useEffect(() => watchHiddenExport(), []);
+
+	// The full quality of online videos edited as a light version, in the background. A hidden page is closed too soon for it.
+	useEffect(() => {
+		const editor = EditorCore.getInstance();
+		return editor.renderOnly ? undefined : startFullVersions({ editor, projectId });
+	}, [projectId]);
 
 	// A model saved in Blender (Open in Blender on a 3D clip) comes on the same stream.
 	useEffect(() => startBlenderSaves({ editor: EditorCore.getInstance(), projectId }), [projectId]);

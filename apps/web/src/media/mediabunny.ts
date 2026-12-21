@@ -77,7 +77,7 @@ export async function readVideoFile({
 	file,
 	signal,
 }: {
-	file: File;
+	file: MediaFile;
 	signal?: AbortSignal;
 }): Promise<VideoFileData> {
 	return withVideoInput(file, signal, async (input) => {

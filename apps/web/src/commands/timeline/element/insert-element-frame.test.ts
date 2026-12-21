@@ -20,7 +20,7 @@ const sixty = { numerator: 60, denominator: 1 };
  * A project with `settings` and an empty timeline in `sceneId` ("main", or a Mix "cut" without a frame of
  * its own), then a 1280 × 720, 60 fps video, or a 3D model, put on it as the first clip.
  */
-function firstClip(settings: Partial<TProjectSettings>, sceneId: "main" | "cut" = "main", model = false) {
+function firstClip(settings: Partial<TProjectSettings>, sceneId: "main" | "cut" = "main", model = false, more: Partial<MediaAsset> = {}) {
 	EditorCore.reset();
 	const editor = EditorCore.getInstance();
 	editor.save.stop();
@@ -39,7 +39,7 @@ function firstClip(settings: Partial<TProjectSettings>, sceneId: "main" | "cut" 
 	(editor.media as unknown as { assets: MediaAsset[] }).assets = [
 		(model
 			? { id: "m-clip", name: "clip", type: "image", width: 512, height: 512, file: new File([], "robot.glb") }
-			: { id: "m-clip", name: "clip", type: "video", width: 1280, height: 720, fps: 60, file: new File([], "clip.mp4") }) as MediaAsset,
+			: { id: "m-clip", name: "clip", type: "video", width: 1280, height: 720, fps: 60, file: new File([], "clip.mp4"), ...more }) as MediaAsset,
 	];
 	editor.command.execute({ command: new InsertElementCommand({
 		element: { type: model ? "image" : "video", mediaId: "m-clip", name: "clip", startTime: t(0), duration: t(2), trimStart: t(0), trimEnd: t(0) } as never,
@@ -56,6 +56,12 @@ function firstClip(settings: Partial<TProjectSettings>, sceneId: "main" | "cut" 
 test("without a chosen frame, the first clip sizes the canvas to itself, as before", () => {
 	const { state } = firstClip({});
 	expect(state()).toEqual({ clips: 1, fps: sixty, canvasSize: { width: 1280, height: 720 }, sceneFrame: undefined });
+});
+
+test("the light copy of an online video sets the project up for its full version (#2053)", () => {
+	const light = { url: "https://youtu.be/abc", larger: { width: 1920, height: 1080, fps: 60 } };
+	const { state } = firstClip({ canvasSize: { width: 1280, height: 720 } }, "main", false, { width: 640, height: 360, fps: 30, light });
+	expect(state()).toEqual({ clips: 1, fps: sixty, canvasSize: { width: 1920, height: 1080 }, sceneFrame: undefined });
 });
 
 test("a 3D model as the first clip leaves the canvas as it is, in the project and in a Mix", () => {

@@ -1,8 +1,9 @@
 import type { FrameRate } from "opencut-wasm";
+import { finalPicture } from "@/media/light-version";
 import type { MediaAsset } from "@/media/types";
 import { TICKS_PER_SECOND } from "@/wasm/media-time";
 
-type MediaAssetFpsInput = Pick<MediaAsset, "type" | "fps">;
+type MediaAssetFpsInput = Pick<MediaAsset, "type" | "fps" | "light">;
 
 const STANDARD_FRAME_RATES: Array<{ value: number; rate: FrameRate }> = [
 	{ value: 24_000 / 1_001, rate: { numerator: 24_000, denominator: 1_001 } },
@@ -118,7 +119,8 @@ export function getRaisedProjectFpsForImportedMedia({
 	importedAssets: MediaAssetFpsInput[];
 }): FrameRate | null {
 	let highest = currentFps;
-	for (const { type, fps } of importedAssets) {
+	for (const asset of importedAssets) {
+		const { type } = asset, { fps } = finalPicture(asset);
 		if (type !== "video" || fps === undefined) continue;
 		const rate = importedVideoProjectRate(fps);
 		if (rate && frameRateToFloat(rate) > frameRateToFloat(highest)) highest = rate;

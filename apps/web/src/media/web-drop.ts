@@ -2,6 +2,8 @@
 // Data URLs are decoded here; http(s) links are fetched by the local server (no CORS limits) into
 // AGENT_FILES_ROOT/retrieved/web/ and read back.
 
+import { videoPage } from "./video-link";
+
 const MEDIA_EXT = /\.(jpe?g|png|webp|gif|avif|svg|mp4|webm|mp3|wav|ogg)(\?|#|$)/i;
 
 /** True when a drag carries a link or HTML from another page (not files, not our own timeline drags). */
@@ -115,10 +117,24 @@ export async function fetchWebMedia(links: string[], signal?: AbortSignal): Prom
 }
 
 /**
+ * The video page a drag or paste is about, if it is about one: its link, or a picture that links to it (a
+ * thumbnail stands for its video). A post that may hold pictures counts only when no picture was dragged.
+ */
+export function videoLinkFrom({ uriList, html, text }: { uriList?: string; html?: string; text?: string }): string | null {
+	const links = (uriList ?? "").split(/\r?\n/).filter((line) => line && !line.startsWith("#"));
+	if (!links.length && text && /^\S+$/.test(text.trim())) links.push(text);
+	const link = links[0]?.trim();
+	const page = link ? videoPage(link) : null;
+	return page === "video" || (page === "mixed" && !/<img\b/i.test(html ?? "")) ? link : null;
+}
+
+/**
  * Candidate links per dropped image. A selection holding several distinct images (and no search-result
  * wrapper link) gives one group per image; otherwise all candidates are fallbacks for one image.
  */
 export function mediaGroupsFrom(input: { uriList?: string; html?: string; text?: string }): string[][] {
+	const video = videoLinkFrom(input);
+	if (video) return [[video]];
 	const all = mediaLinksFrom(input);
 	if (all.length === 0) return [];
 	const uris = (input.uriList ?? "").split(/\r?\n/).filter((line) => line && !line.startsWith("#"));
@@ -134,11 +150,13 @@ export function mediaGroupsOf(data: DataTransfer | null): string[][] {
 	return mediaGroupsFrom({ uriList: data.getData("text/uri-list"), html: data.getData("text/html"), text: data.getData("text/plain") });
 }
 
-/** Links of a paste that clearly point at media: a link to a media file, or HTML holding an image. */
+/** Links of a paste that clearly point at media: a link to a media file or a video's page, or HTML holding an image. */
 export function pastedMediaLinks(data: DataTransfer | null): string[] {
 	if (!data) return [];
 	const html = data.getData("text/html");
 	const text = data.getData("text/plain").trim();
+	const video = videoLinkFrom({ html, text });
+	if (video) return [video];
 	const isLink = /^https?:\/\/\S+$/i.test(text);
 	const looksLikeMedia = /<img\b/i.test(html) || (isLink && (MEDIA_EXT.test(text) || unwrapImageLink(text) !== text)) || /^data:(image|video|audio)\//i.test(text);
 	return looksLikeMedia ? mediaLinksFrom({ html, text }) : [];

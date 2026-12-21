@@ -34,6 +34,23 @@ test("offline media first, then gaps on Main, cut words and badly placed text by
 	]);
 });
 
+test("an online video still in its light copy is named once, after offline media (#2053)", () => {
+	const [root] = fixture();
+	root.tracks.main.elements = [video("a", 0, 2), { ...video("a2", 2, 2), mediaId: "media-a" } as never, video("b", 4, 2)];
+	root.tracks.audio = [];
+	root.tracks.overlay = [];
+	const light = { url: "https://youtu.be/abc", larger: { width: 1920, height: 1080 } };
+	const check = (missing: string[], more: Partial<MediaAsset>) => checkBeforeExport({
+		root, scenes: [root], measure, assets: [asset("media-a", more), asset("media-b")], missing: new Set(missing), canvas: { width: 640, height: 360 },
+	});
+	expect(check(["media-b"], { light })).toEqual([
+		{ kind: "offline", at: 4, elementId: "b", name: "media-b" },
+		{ kind: "light", at: 0, elementId: "a", name: "media-a" },
+	]);
+	expect(check(["media-a"], { light })).toEqual([{ kind: "offline", at: 0, elementId: "a", name: "media-a" }]);
+	expect(check([], {})).toEqual([]);
+});
+
 test("on a tall frame, text where an app's buttons sit is named; an empty timeline has nothing", () => {
 	const root = scene("main", {
 		// Small and well inside the frame, so a font that measures larger elsewhere still keeps it in.

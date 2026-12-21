@@ -26,8 +26,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatTime, isHttpUrl, normalizeSectionRequest, type SectionRequest } from "@/retrieval/time";
 import { FETCH_ID_HEADER, type FetchProgress } from "@/media/convert-progress";
+import { fetchStatus, needsSetup } from "@/media/fetch-status";
 import { generateUUID } from "@/utils/id";
-import { timeLeftMessage } from "@/utils/time-left";
 
 type Retrieved = { path: string; name: string; error?: string };
 /** What the server read about the link (`{kind:"info"}`): shown above the ranges. */
@@ -39,21 +39,7 @@ export const MAX_RANGES = 10;
 /** How long the link field rests before the link is read for its title and thumbnail. */
 const INFO_DELAY_MS = 600;
 
-/** What the dialog says while a section is fetched: the percent and time left once FFmpeg reports them, else the bytes so far. */
-export function fetchStatus(t: Parameters<typeof timeLeftMessage>[0], progress: FetchProgress | null): string {
-	if (progress?.fraction != null) {
-		const percent = t("assets.fetchingPercent", { percent: Math.floor(progress.fraction * 100) });
-		return progress.secondsLeft === null ? percent : `${percent} · ${timeLeftMessage(t, progress.secondsLeft)}`;
-	}
-	if (progress?.bytes) {
-		const mb = progress.bytes / (1024 * 1024);
-		return t("assets.fetchingBytes", { size: mb < 10 ? Math.max(0.1, Math.round(mb * 10) / 10) : Math.round(mb) });
-	}
-	return t("assets.fetchingSection");
-}
-
-/** Errors the Setup checklist helps with: yt-dlp or ffmpeg missing, or a site asking to sign in. */
-export const needsSetup = (error: string) => /yt-dlp|ffmpeg|cookie|sign in|log ?in|confirm you.re not a bot/i.test(error);
+export { fetchStatus, needsSetup };
 
 /**
  * Adds sections of an online video (or only their sound) to the project. The server fetches just each
@@ -64,10 +50,13 @@ export const needsSetup = (error: string) => /yt-dlp|ffmpeg|cookie|sign in|log ?
 export function FromUrlDialog({
 	open,
 	onOpenChange,
+	link: givenLink,
 	onFiles,
 }: {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
+	/** The link it opens with, such as that of a dropped video too long to fetch whole. */
+	link?: string | null;
 	/** Imports the files; the assets it gives back (in the files' order) are what Put on the timeline places. */
 	onFiles: (files: File[], session: MediaImportSession) => Promise<MediaAsset[] | void> | MediaAsset[] | void;
 }) {
@@ -107,6 +96,10 @@ export function FromUrlDialog({
 		release(controller);
 		onOpenChange(false);
 	};
+
+	useEffect(() => {
+		if (open && givenLink) setUrl(givenLink);
+	}, [open, givenLink]);
 
 	// The link is read for its title and thumbnail once typing rests (not while fetching; once per link).
 	const link = url.trim();

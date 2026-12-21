@@ -14,6 +14,7 @@ import type { EditorCore } from "@/core";
 import { toast } from "sonner";
 import { dismissToast } from "@/utils/toast";
 import type { MediaAsset, MediaLoadFailure, MediaType } from "@/media/types";
+import { type LightVersion, lightVersionOf } from "@/media/light-version";
 import type { UndecodableVideoDetails } from "@/media/video-probe";
 import { storageService } from "@/services/storage/service";
 import { parseMediaThumbnailReference } from "@/services/storage/media-thumbnail-reference";
@@ -450,7 +451,8 @@ export class MediaManager {
 		}
 		// Read like a stored one, so its page is a web link and its texts are not too long.
 		const kept = readMediaCredit(credit);
-		const asset = { ...processed, name: name ?? processed.name, words, ...(importedFrom && { importedFrom }), ...(kept && { credit: kept }) };
+		const light = lightVersionOf(file);
+		const asset = { ...processed, name: name ?? processed.name, words, ...(importedFrom && { importedFrom }), ...(kept && { credit: kept }), ...(light && { light }) };
 		if (!stagedIds) return this.addMediaAsset({ projectId, asset, ratchetFps, namesProject, session, onUpload, cancel });
 		const saved = await this.stageMediaAsset({ projectId, asset, namesProject, onId: (id) => stagedIds.push(id) });
 		return this.isCurrentImport(session) ? saved : null;
@@ -1130,6 +1132,24 @@ export class MediaManager {
 			return { ...rest, ...(track > 0 && { audioTrack: track }), ...(tracks > 1 && { audioTracks: tracks }) };
 		});
 		this.notify();
+	}
+
+	/** Marks the full quality of a light video as wanted again, or stopped, here and in the stored project. */
+	setMediaLight({ projectId, id, light }: { projectId: string; id: string; light: LightVersion }): void {
+		if (!this.assets.some((asset) => asset.id === id && asset.light)) return;
+		this.assets = this.assets.map((asset) => (asset.id === id ? { ...asset, light } : asset));
+		this.notify();
+		void storageService.setMediaLight({ projectId, id, light }).catch((error) => console.warn("Could not store the mark of a light video:", error));
+	}
+
+	/** Shows `asset` in the place of the one with its id: its file was replaced in the stored project (see full-versions). */
+	replaceAsset({ projectId, asset }: { projectId: string; asset: MediaAsset }): void {
+		const old = this.assets.find(({ id }) => id === asset.id);
+		if (!old || this.editor.project.getActiveOrNull()?.metadata.id !== projectId) return;
+		this.assets = this.assets.map((each) => (each === old ? asset : each));
+		this.readFromDisk.add(asset.id);
+		this.notify();
+		if (old.url !== asset.url) releaseMediaAssetUrls({ url: old.url, ...(old.thumbnailUrl !== asset.thumbnailUrl && { thumbnailUrl: old.thumbnailUrl }) });
 	}
 
 	getAssets(): MediaAsset[] {

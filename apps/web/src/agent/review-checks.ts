@@ -21,7 +21,7 @@ import type { visibleRangeElements } from "./range-view-project";
 import { finding, REVIEW_LIMITS as L, type ReviewFinding } from "./review-findings";
 
 export type Canvas = { width: number; height: number };
-export type ReviewMedia = TranscriptMedia & { width?: number; height?: number; fileType?: string; present?: boolean; sourceFile?: string; type?: MediaType };
+export type ReviewMedia = TranscriptMedia & { width?: number; height?: number; fileType?: string; present?: boolean; sourceFile?: string; type?: MediaType; light?: object };
 export type Instance = ReturnType<typeof visibleRangeElements> extends Generator<infer T> ? T : never;
 export const instanceKey = (item: Instance) => [...item.chain.map((parent) => parent.id), item.element.id].join("/");
 export type Rect = { x: number; y: number; w: number; h: number };

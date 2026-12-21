@@ -212,7 +212,7 @@ async function mediaWaveformFiles(projectId: string, mediaId: string): Promise<s
 	return (await fs.readdir(dir)).filter((name) => own.test(name)).map((name) => path.join(dir, name));
 }
 
-async function removeMediaWaveforms(projectId: string, mediaId: string) {
+export async function removeMediaWaveforms(projectId: string, mediaId: string) {
 	try {
 		for (const file of await mediaWaveformFiles(projectId, mediaId)) await retryTransient(() => fs.rm(file, { force: true }));
 	} catch (error) {

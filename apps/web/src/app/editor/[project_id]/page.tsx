@@ -17,6 +17,7 @@ import { EditorHeader } from "@/components/editor/editor-header";
 import { EditorProvider } from "@/components/providers/editor-provider";
 import { MigrationDialog } from "@/project/components/migration-dialog";
 import { EditingElsewhereDialog } from "@/components/editor/editing-elsewhere-dialog";
+import { FullVersionsWindow } from "@/components/editor/full-versions-window";
 import { rememberPlayhead } from "@/project/playhead-memory";
 import { EDITING_TIMELINE_SIZE, usePanelStore, useStyleLayout } from "@/editor/panel-store";
 import { useStyleShortcuts } from "@/actions/keybindings-store";
@@ -75,6 +76,7 @@ export default function Editor() {
 					<MigrationDialog />
 					<EditingElsewhereDialog />
 					<ChangelogNotification />
+					<FullVersionsWindow />
 					<SplitLayoutHost />
 					<RemoveAreaHost />
 					<TightenPausesHost />

@@ -10,6 +10,7 @@ import type {
 } from "@/timeline";
 import { generateUUID } from "@/utils/id";
 import { requiresMediaId } from "@/timeline/element-utils";
+import { finalPicture } from "@/media/light-version";
 import { isModelFile } from "@/media/media-utils";
 import type { MediaAsset } from "@/media/types";
 import type { TCanvasSize, TProjectSettings } from "@/project/types";
@@ -154,8 +155,9 @@ export class InsertElementCommand extends Command {
 			const mix = editor.project.getActiveMix();
 			const ownFrame = !!mix && !mix.isMain && !!mix.canvasSize;
 			// A 3D model has no frame of its own: its size is only the square it is drawn in.
-			if (asset?.width && asset?.height && !ownFrame && !canvasSizeChosen && !isModelFile(asset.file)) {
-				const source = { width: asset.width, height: asset.height };
+			const { width, height } = asset ? finalPicture(asset) : {};
+			if (asset && width && height && !ownFrame && !canvasSizeChosen && !isModelFile(asset.file)) {
+				const source = { width, height };
 				const { maxSurfaceDimension } = getRendererLimits();
 				if (isValidCanvasSize(source)) {
 					if (maxSurfaceDimension === undefined && Math.max(source.width, source.height) > MIN_GPU_CANVAS_DIMENSION) {
@@ -510,7 +512,8 @@ export function firstClipFps({ asset, current, mediaAssets }: {
 	current: TProjectSettings["fps"];
 	mediaAssets: MediaAsset[];
 }): TProjectSettings["fps"] | null {
-	const source = asset?.type === "video" && asset.fps !== undefined ? importedVideoProjectRate(asset.fps) : null;
+	const fps = asset?.type === "video" ? finalPicture(asset).fps : undefined;
+	const source = fps !== undefined ? importedVideoProjectRate(fps) : null;
 	return source && shouldInitializeFps({ current, source, mediaAssets, hasVariableGifDelay: asset?.hasVariableGifDelay }) ? source : null;
 }
 

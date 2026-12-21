@@ -61,12 +61,14 @@ import { checkBeforeExport, type ExportCheck } from "@/export/check-before-expor
 import { nextClipName } from "@/timeline/mixes";
 import { exportCredits, type ExportCredits } from "@/export/export-credits";
 import { captionLines, SUBTITLE_FORMATS, subtitleFile, type SubtitleFormat, type SubtitleLine, timelineChapters } from "@/export/subtitle-file";
+import { isFullVersionComing, useFullVersions } from "@/media/full-versions";
 import type { MediaAsset } from "@/media/types";
 import type { TScene } from "@/timeline";
 import type { EditorCore } from "@/core";
 import { formatTime } from "@/retrieval/time";
 import { pictureSpan } from "@/export/still-picture";
 import { ExportPicture } from "./export-picture";
+import { Spinner } from "@/components/ui/spinner";
 import { FindingList, useVideoCheck, VideoCheckSection, videoCheckSummary } from "./export-video-check";
 
 const LOUDNESS_NAMES: Record<(typeof EXPORT_LOUDNESS_TARGETS)[number], StaticMessageKey> = {
@@ -494,6 +496,18 @@ function ExportPopover({
 	const checks = allChecks && (heard ? allChecks : allChecks.filter(({ kind }) => kind !== "cut-word"));
 	// What can be wrong with a picture: not its gaps and words, nor what an app's buttons would cover in a video.
 	const pictureChecks = allChecks?.filter(({ kind }) => kind !== "gap" && kind !== "cut-word" && kind !== "text-under-buttons");
+	// The full quality of an online video is still on its way: the export can start once it is in.
+	const fullComing = useFullVersions(isFullVersionComing);
+	const [waits, setWaits] = useState<{ sceneId?: string } | null>(null);
+	useEffect(() => () => setWaits(null), [projectId]);
+	useEffect(() => {
+		if (!waits || fullComing) return;
+		setWaits(null);
+		if (useFullVersions.getState().items.some(({ state }) => state === "failed")) toast.error(t("fullVersion.failed"));
+		// Another scene was opened meanwhile: that one was not asked for.
+		else if (waits.sceneId !== exportSceneId(editor)) toast(t("export.fullReady"));
+		else void handleExport();
+	}, [waits, fullComing]);
 	// Where the running export's pace starts, and the time it still needs from there.
 	const paceStart = useRef<ExportPaceStart | null>(null);
 	const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
@@ -960,9 +974,20 @@ function ExportPopover({
 											{t("export.otherRunning")}
 										</p>
 									)}
+									{waits ? (
+										<div data-export-waits="" className="bg-accent flex items-center gap-2 rounded-md px-3 py-2">
+											<Spinner className="size-4 shrink-0" />
+											<p role="status" className="min-w-0 flex-1 text-xs">{t("export.fullWaiting")}</p>
+											<Button variant="ghost" size="sm" onClick={() => setWaits(null)}>{t("common.cancel")}</Button>
+										</div>
+									) : fullComing && checks?.some(({ kind }) => kind === "light") && (
+										<Button variant="secondary" className="h-auto min-h-9 w-full whitespace-normal" disabled={otherExportRunning} onClick={() => setWaits({ sceneId: exportSceneId(editor) })}>
+											{t("export.whenFull")}
+										</Button>
+									)}
 									<Button
 										ref={exportButton}
-										onClick={() => handleExport()}
+										onClick={() => { setWaits(null); void handleExport(); }}
 										className="w-full gap-2"
 										disabled={otherExportRunning}
 									>
@@ -1017,6 +1042,7 @@ export function exportCheckMessage(t: ReturnType<typeof useI18n>["t"], check: Ex
 	const time = formatTime(check.at);
 	switch (check.kind) {
 		case "offline": return t("export.check.offline", { time });
+		case "light": return t("export.check.light", { time });
 		case "gap": return t("export.check.gap", { time });
 		case "cut-word": return t("export.check.cutWord", { time });
 		case "review": return t("export.check.review", { time });
@@ -1032,7 +1058,7 @@ export function ExportChecks({ checks, onGoThere }: { checks: ExportCheck[]; onG
 	const { t } = useI18n();
 	/** The media, word or note a finding is about. */
 	const about = (check: ExportCheck) =>
-		check.kind === "offline" ? check.name : check.kind === "cut-word" ? `“${check.word}”` : check.kind === "review" || check.kind === "rejected" ? check.note : "";
+		check.kind === "offline" || check.kind === "light" ? check.name : check.kind === "cut-word" ? `“${check.word}”` : check.kind === "review" || check.kind === "rejected" ? check.note : "";
 	return (
 		<Section collapsible defaultOpen={checks.length > 0} showTopBorder={false}>
 			<SectionHeader>

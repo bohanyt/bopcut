@@ -58,6 +58,8 @@ export interface MediaAssetData {
 	audioTracks?: number;
 	/** The licence and credit of a sound found online (Openverse), for the video's description. */
 	credit?: import("@/sounds/sound-credit").MediaCredit;
+	/** The file is the small copy of an online video, edited while its full quality downloads. */
+	light?: import("@/media/light-version").LightVersion;
 }
 
 export type SerializedScene = Omit<TScene, "createdAt" | "updatedAt"> & {
