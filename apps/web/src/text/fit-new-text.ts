@@ -1,8 +1,9 @@
 import type { CreateTextElement, TextElement } from "@/timeline";
+import { textWidthShare } from "./frame-room";
 import { getTextMeasurementContext, measureTextElement } from "./measure-element";
 
-/** The most of the frame's width (and height) a new text takes, like an agent caption's lines. */
-export const NEW_TEXT_MAX_SHARE = 0.8;
+/** The most of the frame's height a new text takes; of its width, textWidthShare. */
+const MAX_HEIGHT_SHARE = 0.8;
 
 /**
  * A new text at a size that stays inside the frame. The default size is set against the frame's
@@ -32,8 +33,8 @@ export function fitNewTextToCanvas<T extends CreateTextElement>({
 		const probe = { ...element, id: "", params: { ...element.params, fontSize } } as TextElement;
 		const { visualRect } = measureTextElement({ element: probe, canvasHeight: canvas.height, localTime: 0, ctx });
 		const over = Math.max(
-			(visualRect.width * scaleX) / (canvas.width * NEW_TEXT_MAX_SHARE),
-			(visualRect.height * scaleY) / (canvas.height * NEW_TEXT_MAX_SHARE),
+			(visualRect.width * scaleX) / (canvas.width * textWidthShare(canvas)),
+			(visualRect.height * scaleY) / (canvas.height * MAX_HEIGHT_SHARE),
 		);
 		if (!(over > 1)) break;
 		fontSize = Math.max(1, Math.floor((fontSize / over) * 10) / 10);

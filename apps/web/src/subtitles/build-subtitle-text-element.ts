@@ -20,6 +20,7 @@ import { type CaptionData, fittedCaption, makeCaption } from "@/text/caption";
 import { applyTextPreset, type TextStylePreset } from "@/text/presets";
 import { measureTextElement } from "@/text/measure-element";
 import { fitNewTextToCanvas } from "@/text/fit-new-text";
+import { subtitleEdgeShare, textWidthShare } from "@/text/frame-room";
 import type { TextElement } from "@/timeline";
 
 /** The file's word times when they fit the clip, else even ones keeping the words' highlights (text/caption.ts fittedCaption). */
@@ -28,16 +29,14 @@ function captionData(caption: SubtitleCue): CaptionData {
 	return makeCaption(caption.text, caption.duration);
 }
 
-const SUBTITLE_MAX_WIDTH_RATIO = 0.8;
-const SUBTITLE_BOTTOM_MARGIN_RATIO = 0.05;
 const SUBTITLE_FONT_SIZE = 5;
 
 /**
  * The width subtitles wrap at once a preset is put on them: the preset's, within the frame. A preset with
  * no width (0, taken from a title that does not wrap) keeps the cue's own width, or the frame's.
  */
-export function subtitleWrapWidth({ presetWidth, canvasWidth, ownWidth }: { presetWidth: number; canvasWidth: number; ownWidth?: number }): number {
-	const frameWidth = canvasWidth * SUBTITLE_MAX_WIDTH_RATIO;
+export function subtitleWrapWidth({ presetWidth, canvas, ownWidth }: { presetWidth: number; canvas: { width: number; height: number }; ownWidth?: number }): number {
+	const frameWidth = canvas.width * textWidthShare(canvas);
 	if (presetWidth > 0) return Math.min(presetWidth, frameWidth);
 	return ownWidth !== undefined && ownWidth > 0 ? Math.min(ownWidth, frameWidth) : frameWidth;
 }
@@ -200,20 +199,20 @@ function resolveSubtitleStyle({
 }
 
 function resolveTargetWidth({
-	canvasWidth,
+	canvas,
 	placement,
 }: {
-	canvasWidth: number;
+	canvas: { width: number; height: number };
 	placement: ReturnType<typeof resolveSubtitleStyle>["placement"];
 }): number {
 	const leftRatio = placement.marginLeftRatio ?? 0;
 	const rightRatio = placement.marginRightRatio ?? 0;
 	const hasExplicitMargins = leftRatio > 0 || rightRatio > 0;
 	if (!hasExplicitMargins) {
-		return canvasWidth * SUBTITLE_MAX_WIDTH_RATIO;
+		return canvas.width * textWidthShare(canvas);
 	}
 
-	const availableWidth = canvasWidth * (1 - leftRatio - rightRatio);
+	const availableWidth = canvas.width * (1 - leftRatio - rightRatio);
 	return Math.max(0, availableWidth);
 }
 
@@ -253,17 +252,18 @@ function resolvePositionX({
 }
 
 function resolvePositionY({
-	canvasHeight,
+	canvas,
 	placement,
 	visualRect,
 }: {
-	canvasHeight: number;
+	canvas: { width: number; height: number };
 	placement: ReturnType<typeof resolveSubtitleStyle>["placement"];
 	visualRect: { top: number; height: number };
 }): number {
+	const canvasHeight = canvas.height;
 	const margin =
 		canvasHeight *
-		(placement.marginVerticalRatio ?? SUBTITLE_BOTTOM_MARGIN_RATIO);
+		(placement.marginVerticalRatio ?? subtitleEdgeShare(canvas, placement.verticalAlign === "top" ? "top" : "bottom"));
 	const canvasCenterY = canvasHeight / 2;
 
 	if (placement.verticalAlign === "top") {
@@ -284,9 +284,9 @@ function resolvePositionY({
 
 /**
  * An imported or generated subtitle in a text preset's style (the default one, #6), placed again for
- * that style as the import places it: centred, its last line 5% above the frame's bottom. Its lines wrap
- * inside 80% of the frame's width, or the preset's narrower line width, and a cue still wider or taller
- * than 80% of the frame (a long word, many lines) is set smaller, as new text is.
+ * that style as the import places it: centred, its last line 5% above the frame's bottom (20% in a tall
+ * frame). Its lines wrap inside 80% of the frame's width (75% in a tall one), or the preset's narrower line
+ * width, and a cue still larger than that (a long word, many lines) is set smaller, as new text is.
  */
 export function styleSubtitleTextElement({
 	element,
@@ -300,8 +300,8 @@ export function styleSubtitleTextElement({
 	ctx: CanvasRenderingContext2D | null;
 }): CreateTextElement {
 	const styled = applyTextPreset(element, preset);
-	const frameWidth = canvasSize.width * SUBTITLE_MAX_WIDTH_RATIO;
-	let params = { ...styled.params, "caption.maxWidth": subtitleWrapWidth({ presetWidth: Number(styled.params["caption.maxWidth"]), canvasWidth: canvasSize.width }) };
+	const frameWidth = canvasSize.width * textWidthShare(canvasSize);
+	let params = { ...styled.params, "caption.maxWidth": subtitleWrapWidth({ presetWidth: Number(styled.params["caption.maxWidth"]), canvas: canvasSize }) };
 	if (!ctx) return { ...styled, params };
 	const measure = (values: typeof params) =>
 		measureTextElement({ element: { ...styled, id: "", params: values } as TextElement, canvasHeight: canvasSize.height, localTime: 0, ctx });
@@ -328,7 +328,7 @@ export function styleSubtitleTextElement({
 			...params,
 			"transform.positionX": -(rect.left + rect.width / 2),
 			"transform.positionY":
-				canvasSize.height / 2 - canvasSize.height * SUBTITLE_BOTTOM_MARGIN_RATIO - (rect.top + rect.height),
+				canvasSize.height / 2 - canvasSize.height * subtitleEdgeShare(canvasSize, "bottom") - (rect.top + rect.height),
 		},
 	};
 }
@@ -356,7 +356,7 @@ export function buildSubtitleTextElement({
 		scaledFontSize,
 	});
 	const maxWidth = resolveTargetWidth({
-		canvasWidth: canvasSize.width,
+		canvas: canvasSize,
 		placement: style.placement,
 	});
 
@@ -390,7 +390,7 @@ export function buildSubtitleTextElement({
 				visualRect: measurement.visualRect,
 			});
 			positionY = resolvePositionY({
-				canvasHeight: canvasSize.height,
+				canvas: canvasSize,
 				placement: style.placement,
 				visualRect: measurement.visualRect,
 			});

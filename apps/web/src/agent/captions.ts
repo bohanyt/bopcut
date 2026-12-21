@@ -11,6 +11,7 @@ import {
 	type CaptionData,
 	type CaptionWord,
 } from "@/text/caption";
+import { textWidthShare } from "@/text/frame-room";
 import { flatStyle, validateTextPreset, type TextStylePreset } from "@/text/presets";
 import type { AgentElement, PendingKeyframe } from "./elements";
 
@@ -156,7 +157,7 @@ export function buildAgentCaption({
 			...base,
 			params: {
 				...base.params,
-				"caption.maxWidth": canvas.width * 0.8,
+				"caption.maxWidth": canvas.width * textWidthShare(canvas),
 				...(!sized && { fontSize: CAPTION_SIZE }),
 				...e.params,
 			},
