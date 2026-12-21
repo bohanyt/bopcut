@@ -10,6 +10,9 @@ describe("where a timeline too tall for its view opens", () => {
 		// Little below Main: the bottom, as there is nothing to see under it.
 		expect(openingScrollTop({ content: 700, view: 300, main })).toBe(400);
 		expect(openingScrollTop({ content: 1200, view: 300, main: { top: 40, height: 60 } })).toBe(0);
+		// Main shows from the top: nothing above it is scrolled away.
+		expect(openingScrollTop({ content: 1200, view: 500, main: { top: 400, height: 60 } })).toBe(0);
+		expect(openingScrollTop({ content: 1200, view: 459, main: { top: 400, height: 60 } })).toBeGreaterThan(0);
 		// All of it fits.
 		expect(openingScrollTop({ content: 300, view: 300, main })).toBe(0);
 	});

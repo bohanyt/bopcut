@@ -19,6 +19,7 @@ const { StorageService, storageService } = await import("@/services/storage/serv
 const { CanvasRenderer } = await import("@/services/renderer/canvas-renderer");
 const { ProjectSaveConflict, SERVER_AWAY } = await import("@/services/storage/disk-adapter");
 const { rememberPlayhead } = await import("@/project/playhead-memory");
+const { rememberVisit } = await import("@/project/last-visits");
 const { beginTimelineGesture } = await import("@/timeline/gesture-state");
 const fonts = await import("@/fonts/google-fonts");
 const abortUtils = await import("@/utils/abort");
@@ -1031,8 +1032,19 @@ describe("navigation and thumbnails", () => {
 		const page = Object.assign(new EventTarget(), { hidden: false });
 		const hide = (hidden: boolean) => { page.hidden = hidden; page.dispatchEvent(new Event("visibilitychange")); };
 		const original = Object.getOwnPropertyDescriptor(globalThis, "document");
-		beforeEach(() => { page.hidden = false; Object.defineProperty(globalThis, "document", { value: page, configurable: true, writable: true }); });
-		afterEach(() => { if (original) Object.defineProperty(globalThis, "document", original); else delete (globalThis as { document?: unknown }).document; });
+		// Both projects were open in this browser before.
+		const kept = new Map<string, string>();
+		const originalStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+		beforeEach(() => {
+			page.hidden = false;
+			Object.defineProperty(globalThis, "document", { value: page, configurable: true, writable: true });
+			Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => { kept.set(key, value); } } });
+			for (const id of ["a", "b"]) rememberVisit(id);
+		});
+		afterEach(() => {
+			if (original) Object.defineProperty(globalThis, "document", original); else delete (globalThis as { document?: unknown }).document;
+			if (originalStorage) Object.defineProperty(globalThis, "localStorage", originalStorage); else delete (globalThis as { localStorage?: unknown }).localStorage;
+		});
 		async function open(stored: TProject, others: TProject[] = []) {
 			const editor = await load(stored);
 			const disk = memoryDisk([stored, ...others]);
@@ -1051,6 +1063,19 @@ describe("navigation and thumbnails", () => {
 			expect(saved()).toEqual([["a", seconds(5)]]);
 			expect(disk.viewWrites[0].navigation.timelineViewState).toMatchObject({ zoomLevel: 2, scrollLeft: 7 });
 			expect(disk.writes).toEqual([]);
+		});
+
+		test("is not taken from another computer: a project new to this browser opens at its start, and where it is left counts from then on", async () => {
+			kept.clear();
+			const { editor, leave, saved } = await open(withText("a", 30));
+			expect(editor.playback.getCurrentTime()).toBe(seconds(0));
+			editor.playback.seek({ time: seconds(4) });
+			leave();
+			await wait(5);
+			expect(saved()).toEqual([["a", seconds(4)]]);
+			const again = await open(withText("a", 4));
+			expect(again.editor.playback.getCurrentTime()).toBe(seconds(4));
+			again.leave();
 		});
 
 		test("closing with the playhead past the start finishes: the open preview's seek listener does not stop it", async () => {
