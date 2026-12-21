@@ -14,7 +14,7 @@ const { EditorCore } = await import("@/core");
 const { LocaleProvider } = await import("@/i18n/provider");
 const { canGetWords, longWithoutWords, LONG_RECORDING_SECONDS, WordsHint, WordsProgress } = await import("./media-words");
 const { requestTakeWords, resetTakeWords, useTakeWordsRuns, useTakeWordsStatus } = await import("@/recording/take-words");
-const { createPanelStore, EDITING_TIMELINE_SIZE } = await import("@/editor/panel-store");
+const { createPanelStore, editingTimelineSize } = await import("@/editor/panel-store");
 const { storageService } = await import("@/services/storage/service");
 
 const asset = (id: string, extra: Record<string, unknown> = {}) => ({ id, name: `${id}.mp4`, type: "video", duration: 20 * 60, ...extra });
@@ -42,7 +42,9 @@ describe("the Editing timeline height", () => {
 		const storage = { getItem: (key: string) => entries.get(key) ?? null, setItem: (key: string, value: string) => { entries.set(key, value); }, removeItem: (key: string) => { entries.delete(key); } };
 		const store = createPanelStore(() => storage);
 		expect(store.getState().editingTimeline).toEqual({});
-		expect(EDITING_TIMELINE_SIZE).toBeGreaterThan(PANEL_CONFIG.panels.timeline);
+		// Room for footage on a large screen; on a small laptop half, so the picture and the media stay usable.
+		expect(editingTimelineSize(1000)).toBeGreaterThan(PANEL_CONFIG.panels.timeline);
+		expect(editingTimelineSize(720)).toBe(PANEL_CONFIG.panels.timeline);
 		store.getState().setEditingTimeline({ layout: "classic", size: 66 });
 		const restored = createPanelStore(() => storage).getState();
 		expect(restored.editingTimeline).toEqual({ classic: 66 });
@@ -52,7 +54,7 @@ describe("the Editing timeline height", () => {
 	test("the editor layout reads and writes the Editing height only for Editing projects", async () => {
 		const page = await Bun.file(new URL("../app/editor/[project_id]/page.tsx", import.meta.url)).text();
 		expect(page).toContain('e.project.getActiveOrNull()?.metadata.mode === "editing"');
-		expect(page).toContain("editingTimeline[layoutKey] ?? EDITING_TIMELINE_SIZE");
+		expect(page).toContain("editingTimeline[layoutKey] ?? editingTimelineSize()");
 		expect(page).toContain("setEditingTimeline({ layout: layoutKey, size: timeline })");
 	});
 });
@@ -213,6 +215,8 @@ describe("the media bin offers Get words", () => {
 		expect(source).toContain("<GetWordsItem ids={idsToDelete} />");
 		expect(source).toContain("onClick={() => getMediaWords(editor, targets)}");
 		expect(source).toContain("<WordsHint />");
+		// The hint never pushes the recording it is about out of sight.
+		expect(source.indexOf("<WordsHint />")).toBeGreaterThan(source.indexOf("<MediaItemList"));
 		expect(source).toContain("<WordsProgress />");
 	});
 });

@@ -319,7 +319,6 @@ export function MediaView() {
 			>
 				<OfflineMedia />
 				<WordsProgress />
-				<WordsHint />
 				<WebImageSearch />
 				{view.filterBar && (
 					<MediaFilterBar
@@ -366,6 +365,8 @@ export function MediaView() {
 					</SelectableSurface>
 					</>
 				)}
+				{/* Under the media: on a small screen it would push a first recording out of sight. */}
+				<WordsHint />
 			</PanelView>
 		</>
 	);

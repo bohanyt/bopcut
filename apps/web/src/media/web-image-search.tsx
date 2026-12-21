@@ -47,7 +47,10 @@ function saveFilters(filters: WebImageFilter[]) {
 	}
 }
 
-/** Filter toggles above a search field: type and press Enter to open Google Images in a new tab. */
+/**
+ * A search field: type and press Enter to open Google Images in a new tab. The filters show once there are
+ * words, under the field, so an unused search takes one line of the bin and nothing moves on a click.
+ */
 export function WebImageSearch() {
 	const { t } = useI18n();
 	const [query, setQuery] = useState("");
@@ -62,30 +65,6 @@ export function WebImageSearch() {
 				if (ready) window.open(googleImagesUrl(query, filters), "_blank", "noopener,noreferrer");
 			}}
 		>
-			<ToggleGroup
-				type="multiple"
-				variant="outline"
-				size="sm"
-				className="justify-start"
-				aria-label={t("webSearch.filters")}
-				value={filters}
-				onValueChange={(next) => {
-					const chosen = WEB_IMAGE_FILTERS.map(({ key }) => key).filter((key) => next.includes(key));
-					setFilters(chosen);
-					saveFilters(chosen);
-				}}
-			>
-				{WEB_IMAGE_FILTERS.map(({ key, label }) => (
-					<ToggleGroupItem
-						key={key}
-						value={key}
-						data-web-filter={key}
-						className="h-7 flex-1 px-2 text-xs data-[state=on]:border-primary data-[state=on]:text-foreground"
-					>
-						{t(label)}
-					</ToggleGroupItem>
-				))}
-			</ToggleGroup>
 			<div className="flex gap-1">
 				<Input
 					type="search"
@@ -99,7 +78,35 @@ export function WebImageSearch() {
 					<HugeiconsIcon icon={Search01Icon} className="size-4" />
 				</Button>
 			</div>
-			{ready && <p className="text-muted-foreground text-xs">{t("webSearch.hint")}</p>}
+			{ready && (
+				<>
+					<ToggleGroup
+						type="multiple"
+						variant="outline"
+						size="sm"
+						className="justify-start"
+						aria-label={t("webSearch.filters")}
+						value={filters}
+						onValueChange={(next) => {
+							const chosen = WEB_IMAGE_FILTERS.map(({ key }) => key).filter((key) => next.includes(key));
+							setFilters(chosen);
+							saveFilters(chosen);
+						}}
+					>
+						{WEB_IMAGE_FILTERS.map(({ key, label }) => (
+							<ToggleGroupItem
+								key={key}
+								value={key}
+								data-web-filter={key}
+								className="h-7 flex-1 px-2 text-xs data-[state=on]:border-primary data-[state=on]:text-foreground"
+							>
+								{t(label)}
+							</ToggleGroupItem>
+						))}
+					</ToggleGroup>
+					<p className="text-muted-foreground text-xs">{t("webSearch.hint")}</p>
+				</>
+			)}
 		</form>
 	);
 }

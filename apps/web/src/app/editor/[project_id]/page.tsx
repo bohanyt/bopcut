@@ -19,7 +19,7 @@ import { MigrationDialog } from "@/project/components/migration-dialog";
 import { EditingElsewhereDialog } from "@/components/editor/editing-elsewhere-dialog";
 import { FullVersionsWindow } from "@/components/editor/full-versions-window";
 import { rememberPlayhead } from "@/project/playhead-memory";
-import { EDITING_TIMELINE_SIZE, usePanelStore, useStyleLayout } from "@/editor/panel-store";
+import { editingTimelineSize, usePanelStore, useStyleLayout } from "@/editor/panel-store";
 import { useStyleShortcuts } from "@/actions/keybindings-store";
 import { usePasteMedia } from "@/media/use-paste-media";
 import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from "react";
@@ -279,7 +279,7 @@ function MonitorsLayout({ preview }: { preview: ReactNode }) {
 	const { monitorPanels, editingTimeline, setMonitorPanels, setEditingTimeline } = usePanelStore.getState();
 	// Editing projects keep their own (taller) timeline here too.
 	const editing = useEditor((e) => e.project.getActiveOrNull()?.metadata.mode === "editing");
-	const bottomSize = editing ? editingTimeline.monitors ?? EDITING_TIMELINE_SIZE : 100 - monitorPanels.top;
+	const bottomSize = editing ? editingTimeline.monitors ?? editingTimelineSize() : 100 - monitorPanels.top;
 
 	return (
 		<ResizablePanelGroup
@@ -335,7 +335,7 @@ function EditorWorkArea({ centerPreview }: { centerPreview?: ReactNode }) {
 	const editing = useEditor((e) => e.project.getActiveOrNull()?.metadata.mode === "editing");
 	const layoutKey = isClassic ? "classic" : "right";
 	const timelineSize = editing
-		? editingTimeline[layoutKey] ?? EDITING_TIMELINE_SIZE
+		? editingTimeline[layoutKey] ?? editingTimelineSize()
 		: isClassic ? panels.timeline : rightPanels.timeline;
 
 	return (

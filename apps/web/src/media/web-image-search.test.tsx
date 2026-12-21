@@ -55,20 +55,26 @@ async function render() {
 	await act(async () => { root?.render(<LocaleProvider initialLocale="en"><WebImageSearch /></LocaleProvider>); });
 }
 const filter = (key: string) => dom.document.querySelector(`[data-web-filter="${key}"]`) as unknown as HTMLButtonElement;
+async function type(words: string) {
+	const input = dom.document.querySelector("input[type=search]") as unknown as HTMLInputElement;
+	await act(async () => {
+		Object.getOwnPropertyDescriptor(dom.HTMLInputElement.prototype, "value")!.set!.call(input, words);
+		input.dispatchEvent(new dom.Event("input", { bubbles: true }) as never);
+	});
+}
 const pressed = () => [...dom.document.querySelectorAll("[data-web-filter]")].filter((item) => item.getAttribute("data-state") === "on").map((item) => item.getAttribute("data-web-filter"));
 
 describe("the search in the Media tab", () => {
 	test("toggle filters, type, Enter: Google Images opens with them; the filters are kept for next time", async () => {
 		await render();
+		// One line until there are words; then the filters show under it.
+		expect(dom.document.querySelectorAll("[data-web-filter]")).toHaveLength(0);
+		await type("kucing");
 		expect(pressed()).toEqual(["highRes"]);
 		await act(async () => { filter("gif").click(); });
 		await act(async () => { filter("highRes").click(); });
 		expect(pressed()).toEqual(["gif"]);
-		const input = dom.document.querySelector("input[type=search]") as unknown as HTMLInputElement;
-		await act(async () => {
-			Object.getOwnPropertyDescriptor(dom.HTMLInputElement.prototype, "value")!.set!.call(input, "kucing joget");
-			input.dispatchEvent(new dom.Event("input", { bubbles: true }) as never);
-		});
+		await type("kucing joget");
 		const form = dom.document.querySelector("form") as unknown as HTMLFormElement;
 		await act(async () => { form.dispatchEvent(new dom.Event("submit", { bubbles: true, cancelable: true }) as never); });
 		expect(opened).toHaveLength(1);
@@ -79,6 +85,7 @@ describe("the search in the Media tab", () => {
 		await act(async () => { root?.unmount(); });
 		root = null;
 		await render();
+		await type("kucing");
 		expect(pressed()).toEqual(["gif"]);
 	});
 
