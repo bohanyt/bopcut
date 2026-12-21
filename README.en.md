@@ -38,6 +38,14 @@ Paste a link and press **Read what is said**. Search for a word, click the sente
 
 This works right away for videos with captions. A live stream has none yet, so bopcut listens to it instead, and for that it needs **a key of Groq, OpenRouter or Google**, pasted once in the **Setup** tab on the home page. Your AI can read streams this way too, and find the moment for you.
 
+### It looks like the editor you already know
+
+<p align="center"><img src="docs/readme/style.gif" alt="The editor style is changed from the gear menu: the panels rearrange like Premiere Pro, After Effects and then CapCut" width="760"></p>
+
+Used to another editor? Click the gear at the top right, open **Editor style**, and pick **Premiere Pro, After Effects, Filmora or CapCut**. The panels, the names and the shortcuts change with it, so your hands already know the way. Your project is not touched, and you can switch whenever you like. Never edited before? Leave it on the **bopcut** style.
+
+A dark and a light theme are in the same menu.
+
 ### A 3D studio inside a video editor
 
 <p align="center"><img src="docs/readme/robot3d.gif" alt="A 3D robot gets lights, its arms are pulled up, and the camera goes around it" width="760"></p>
@@ -123,13 +131,7 @@ On macOS or Linux, [install it by hand](docs/setup.md#by-hand-windows-macos-linu
 4. Add a title from **Text > Templates**, or music from **Sounds**.
 5. Press **Export**. bopcut first tells you if a word is cut off, a gap is left or text runs out of the picture.
 
-## You don't have to learn a new editor
-
-Changing editors usually means starting over: where the buttons are, what things are called, which key does what. Here it is the other way round, and bopcut adapts to you.
-
-Click the gear at the top right, open **Editor style**, and pick the one you used before: **Premiere Pro, After Effects, Filmora or CapCut**. The panels, the names and the shortcuts change with it, so your hands already know the way. Never edited before? Leave it on the **bopcut** style.
-
-A few small things help too:
+## Small things that help too
 
 - **An export that stops can go on.** If your laptop shuts down halfway, the next export continues from there instead of starting over. An export also leaves room for your other programs.
 - **Credits are kept for you.** Sounds and pictures from free libraries remember who made them, and the lines for your description are ready after the export.
