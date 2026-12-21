@@ -21,6 +21,8 @@ const { EditorCore } = await import("@/core");
 const { LocaleProvider } = await import("@/i18n/provider");
 const { TooltipProvider } = await import("@/components/ui/tooltip");
 const { HomePage } = await import("./home-page");
+const { en } = await import("@/i18n/en");
+const { id } = await import("@/i18n/id");
 const { useProjectsStore } = await import("./projects-store");
 const { projectList } = await import("@/project/project-list");
 const { projectListStorage } = await import("@/services/storage/project-summaries");
@@ -255,7 +257,15 @@ test("until what bopcut needs is there, the home page opens on Setup; skipping i
 	}
 });
 
-test("the old link to Accounts opens Setup; with everything there it says so", async () => {
+test("no text sends the person to the Accounts tab, which is called Setup now", () => {
+	const named = Object.entries({ ...en, ...Object.fromEntries(Object.entries(id).map(([key, text]) => [`${key} (id)`, text])) })
+		.filter(([, text]) => /\bAccounts\b/.test(String(text)));
+	expect(named).toEqual([]);
+	expect(en["captions.languageAccounts"]).toContain(en["home.setupTab"]);
+	expect(id["captions.languageAccounts"]).toContain(id["home.setupTab"]);
+});
+
+test("the old link to the Accounts tab opens Setup; with everything there it says so", async () => {
 	await show("http://127.0.0.1:3000/?tab=accounts");
 	await settle();
 	expect(tab(/^Setup$/).getAttribute("aria-selected")).toBe("true");
@@ -263,7 +273,7 @@ test("the old link to Accounts opens Setup; with everything there it says so", a
 	expect(text()).toContain("Found, version 7.1.");
 });
 
-test("the Accounts tab chooses the cookie browser and tests it", async () => {
+test("the Setup tab chooses the cookie browser and tests it", async () => {
 	accounts = { cookies: { browser: "chrome", source: "env" }, speech: noSpeech };
 	posts.length = 0;
 	await show("http://127.0.0.1:3000/?tab=accounts");
@@ -307,7 +317,7 @@ test("the Accounts tab chooses the cookie browser and tests it", async () => {
 	expect(button("Test")?.disabled).toBe(true);
 });
 
-test("the Accounts tab saves a speech-to-text key without showing it, tests it and chooses the language", async () => {
+test("the Setup tab saves a speech-to-text key without showing it, tests it and chooses the language", async () => {
 	accounts = { cookies: { browser: null, source: "none" }, speech: { key: "env", service: "groq", hint: "ab12", language: "id", languageSource: "env" } };
 	posts.length = 0;
 	await show("http://127.0.0.1:3000/?tab=accounts");

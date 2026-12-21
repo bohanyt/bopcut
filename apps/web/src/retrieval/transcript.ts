@@ -23,7 +23,7 @@ type Deps = {
 };
 
 export const captionLanguage = /^[a-z\d][a-z\d_-]{0,63}$/i;
-const unavailable = "captions unavailable. Try another language. With a speech-to-text key in Accounts, a part of up to an hour (a range) can be heard instead.";
+const unavailable = "captions unavailable. Try another language. With a speech-to-text key in Setup, a part of up to an hour (a range) can be heard instead.";
 
 /** The link is a live stream that is still running: it has no captions to read yet. */
 export class StillLive extends RetrievalError {}

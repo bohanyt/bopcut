@@ -1,4 +1,4 @@
-// The Accounts tab's test of a cookie browser: can the video downloader read its cookies?
+// The Setup tab's test of a cookie browser: can the video downloader read its cookies?
 import { runYtDlpProcess } from "@/retrieval/process";
 import { type Runner, toolsFromEnv, ytDlpJobArgs } from "@/retrieval/server";
 import type { CookieCheck } from "./types";

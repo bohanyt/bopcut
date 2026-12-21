@@ -445,7 +445,7 @@ test("a running stream is read from its last ten minutes on; without a key it sa
 	let keyed = false;
 	const asked = fakeSaid({ title: "Match", live: true, window: { start: 1000, end: 4000 } }, ({ last }) => (keyed
 		? Response.json({ source: {}, origin: "heard", live: true, coverage: [{ start: 4000 - Number(last), end: 4000 }], warnings: [], cues: [cue("Goal", 3998.5)] })
-		: Response.json({ error: "A live stream has no captions while it runs. To read what is said in it, paste a speech-to-text key of Groq, OpenRouter or Google in the Accounts tab of the home page." }, { status: 409 })));
+		: Response.json({ error: "A live stream has no captions while it runs. To read what is said in it, paste a speech-to-text key of Groq, OpenRouter or Google in the Setup tab of the home page." }, { status: 409 })));
 	await mountDialog();
 	await act(async () => { type("from-url-link", "https://example.com/live2"); });
 	await wait(700);
@@ -470,7 +470,7 @@ test("a running stream is read from its last ten minutes on; without a key it sa
 
 test("a video without captions asks for a start and end, and has that part heard", async () => {
 	const asked = fakeSaid({ title: "Talk" }, ({ start }) => (start === undefined
-		? Response.json({ error: "captions unavailable. Try another language. With a speech-to-text key in Accounts, a part of up to an hour (a range) can be heard instead." }, { status: 502 })
+		? Response.json({ error: "captions unavailable. Try another language. With a speech-to-text key in Setup, a part of up to an hour (a range) can be heard instead." }, { status: 502 })
 		: Response.json({ source: {}, origin: "heard", coverage: [{ start: 60, end: 120 }], warnings: [], cues: [] })));
 	await mountDialog();
 	await act(async () => { type("from-url-link", "https://example.com/quiet"); });

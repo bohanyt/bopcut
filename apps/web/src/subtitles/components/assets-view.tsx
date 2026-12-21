@@ -147,14 +147,14 @@ const RECOGNIZER_LABELS = { service: "captions.recognizerService", script: "capt
 /** At most this many clips are named in a note. */
 const NAMED_CLIPS = 3;
 
-/** The language chosen in Accounts (or the server's), for captions made with the service. */
+/** The language chosen in Setup (or the server's), for captions made with the service. */
 const ACCOUNTS_LANGUAGE = "accounts";
 
 export function Captions() {
 	const { t, locale } = useI18n();
 	const [selectedLanguage, setSelectedLanguage] =
 		useState<TranscriptionLanguage>("auto");
-	// The speech-to-text service of the Accounts tab, asked once when the panel opens: with it, captions
+	// The speech-to-text service of the Setup tab, asked once when the panel opens: with it, captions
 	// can be made by the service (its words keep their own times) instead of the model in this browser.
 	const [service, setService] = useState(false);
 	const [recognizer, setRecognizer] = useState<Recognizer | null>(null);

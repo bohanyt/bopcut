@@ -1,4 +1,4 @@
-// Services bopencut uses, chosen on the home page's Accounts tab. They are kept in the data folder
+// Services bopencut uses, chosen on the home page's Setup tab. They are kept in the data folder
 // (BOPENCUT_DATA/accounts.json, and the speech-to-text key in speech-to-text.key), next to the projects,
 // and read by the server only.
 import { promises as fs, readFileSync } from "node:fs";
@@ -35,7 +35,7 @@ export async function saveAccounts(change: Accounts): Promise<Accounts> {
 	return next;
 }
 
-/** The speech-to-text key saved in Accounts, read on each use (never logged), or undefined. */
+/** The speech-to-text key saved in Setup, read on each use (never logged), or undefined. */
 export function readSpeechKey(): string | undefined {
 	try {
 		const key = readFileSync(speechKeyFile(), "utf8").trim();
@@ -57,7 +57,7 @@ export async function saveSpeechKey(key: string | null): Promise<void> {
 }
 
 /**
- * The speech-to-text key and language: those saved in Accounts, otherwise GROQ_API_KEY or
+ * The speech-to-text key and language: those saved in Setup, otherwise GROQ_API_KEY or
  * BOPENCUT_GROQ_KEY_FILE and BOPENCUT_WORDS_LANGUAGE. An environment passed in explicitly is used as it is.
  */
 export function speechSettings(env: Record<string, string | undefined> = process.env): {
@@ -83,7 +83,7 @@ export function speechSettings(env: Record<string, string | undefined> = process
 }
 
 /**
- * The browser the video downloader reads cookies from: the one chosen in Accounts, otherwise
+ * The browser the video downloader reads cookies from: the one chosen in Setup, otherwise
  * BOPENCUT_YTDLP_COOKIES_FROM_BROWSER. An environment passed in explicitly (tests, tools) is used as it is.
  */
 export function cookiesFromBrowser(env: Record<string, string | undefined> = process.env): string | undefined {
