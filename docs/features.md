@@ -11,6 +11,7 @@
 - Leave a note on a time range, on a clip, or on a box you draw in the preview. The agent reads it, replies, and marks it done.
 - When the agent is unsure of an edit, it marks it **Needs review**. Play it from just before, then **Keep** or **Reject** it in the notes list. Until you answer, no agent changes those clips. A Reject undoes that edit right away and leaves the rest of the draft; one Undo brings it back. Where the editor cannot safely take it apart, it says why and the agent undoes it later; until then, **Keep it after all** withdraws the Reject.
 - The agent can look at frames of the video, so it checks its own work before reporting.
+- **Several agents at once.** Each can work on a project of its own, or on the same one: their changes wait their turn and are all applied, and no agent pushes another's change away.
 - The agent can also cut dead air, find moments in long footage, and check the exported file.
 - An agent in a chat app (over MCP) needs no access to this repository: it gets a recording's words itself, and bopcut tells it in a few lines how to do a job, such as a short from a long stream, and what each change takes, with an example. Its answers are short (the timeline one line per clip), so smaller AI models can edit too. [Details](agent/ops.md#jobs)
 - **Bring in a newer version of the files.** When the videos, 3D models or script of a project come from somewhere else and change, the agent takes the folder and replaces only what is different. Your cuts and effects stay, and what you recorded in bopcut is never touched.

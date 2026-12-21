@@ -2,21 +2,23 @@ import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { atomicWrite, projectDir, readJson } from "@/services/storage/server/files";
+import { projectDir } from "@/services/storage/server/files";
 import type { HiddenEditorState } from "./hidden-editor";
+import { projectOfDraft, queueDraft, readWorkspaceJson, supersedeDraft, waitingDraft } from "./draft-queue";
 import { draftResultFile } from "./draft-store";
-import { fileInside } from "./inside";
 import { wakeTabs } from "./wake-server";
 
 /**
- * Draft tools of the MCP server. They use the file protocol of AGENT.md: the draft goes to draft.json,
- * the open editor applies it as one Undo step and writes draft-result.json.
+ * Draft tools of the MCP server. A draft waits in the workspace's queue (draft-queue.ts); the project's open
+ * editor applies it as one Undo step and writes its result.
  */
 
 type Args = Record<string, unknown>;
 export type DraftContext = {
 	workspace: string;
 	signal: AbortSignal;
+	/** Which agent asks (its MCP session): a new draft replaces only its own waiting one. */
+	client?: string;
 	/**
 	 * Whether an editor tab of the project answered in the last few seconds; null while the editor's
 	 * server has just started, when an open tab may still be connecting again.
@@ -33,27 +35,14 @@ export type DraftContext = {
 	applyOnServer?: ((projectId: string, rev: string) => Promise<Record<string, unknown> | null>) | null;
 };
 type Outcome = { value: Record<string, unknown>; isError?: boolean };
-type Replaced = { rev: string; projectId: string | null };
+type Replaced = { rev: string; projectId: string };
 
 export const MAX_DRAFT_OPS = 10_000;
 export const MAX_DRAFT_WAIT_SECONDS = 50;
 /** The editor looks for a draft every 2 s. */
 const CHECK_MS = 500;
-/** How often a draft that waits for an open tab asks again whether that tab is still there. */
+/** How often a draft that waits asks again whether its open tab is still there, or the hidden editor is free. */
 const TAB_CHECK_MS = 2000;
-
-/** A workspace file as JSON, or null when it is missing or half written. A link out of the workspace fails. */
-async function readWorkspaceJson(workspace: string, name: string): Promise<Record<string, unknown> | null> {
-	const file = await fileInside(workspace, name);
-	if (!file) return null;
-	try {
-		const value = await readJson(file);
-		return value && typeof value === "object" ? value : null;
-	} catch (error) {
-		if (error instanceof SyntaxError) return null;
-		throw error;
-	}
-}
 
 function checkDraft(args: Args) {
 	const { ops, label, sceneId, basedOn, atomic, onConflict } = args;
@@ -82,34 +71,15 @@ function checkDraft(args: Args) {
 	};
 }
 
-/**
- * The draft that has not applied yet goes to drafts-applied/ as superseded, as when the editor finds
- * a newer draft in its place, so it can still be read.
- */
-async function setAsidePending(workspace: string): Promise<Replaced | undefined> {
-	const pending = await readWorkspaceJson(workspace, "draft.json");
-	if (!pending) return undefined;
-	const dir = path.join(workspace, "drafts-applied");
-	await fs.mkdir(dir, { recursive: true });
-	try {
-		await fs.rename(path.join(workspace, "draft.json"), path.join(dir, `superseded-${Date.now()}-${randomUUID().slice(0, 8)}.json`));
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-		throw error;
-	}
-	return { rev: String(pending.rev ?? ""), projectId: typeof pending.projectId === "string" ? pending.projectId : null };
-}
-
 export async function submitDraft(args: Args, projectId: string, context: DraftContext): Promise<Outcome> {
 	await fs.access(path.join(projectDir(projectId), "project.json")).catch(() => {
 		throw new Error("Project was not found on disk. Pass a projectId from list_projects.");
 	});
 	const fields = checkDraft(args);
 	const rev = `mcp-${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`;
-	const replaced = await setAsidePending(context.workspace);
-	await atomicWrite(path.join(context.workspace, "draft.json"),
-		JSON.stringify({ schema: "opencut-agent-draft-1", rev, projectId, ...fields }), context.signal);
-	// The open tab applies it now (the workspace watch would also tell it, a moment later).
+	const replaced = await supersedeDraft(context.workspace, projectId, context.client);
+	await queueDraft(context.workspace, { schema: "opencut-agent-draft-1", rev, projectId, ...(context.client && { client: context.client }), ...fields }, context.signal);
+	// The open tab applies it now.
 	wakeTabs("draft", projectId);
 	return draftStatus({ rev, projectId, waitMs: context.waitMs, replaced }, context);
 }
@@ -132,6 +102,7 @@ async function draftStatus({ rev, projectId, waitMs, replaced }: { rev: string; 
 	let askAgainAt = Infinity;
 	let gone = false;
 	let hidden: HiddenEditorState | undefined;
+	let askHiddenAt = 0;
 	let triedServer = false;
 	let missing = false;
 	for (;;) {
@@ -144,9 +115,7 @@ async function draftStatus({ rev, projectId, waitMs, replaced }: { rev: string; 
 			}
 			return answered(rev, projectId, result, hidden ? { ...extra, hiddenEditor: hidden } : extra);
 		}
-		const pending = await readWorkspaceJson(context.workspace, "draft.json");
-		if (pending?.rev === rev) {
-			if (pending.projectId !== projectId) throw new Error(`Draft ${rev} belongs to project ${String(pending.projectId)}.`);
+		if (await waitingDraft(context.workspace, projectId, rev)) {
 			missing = false;
 			if (open === undefined) {
 				const answer = await context.editorOpen(projectId);
@@ -177,22 +146,24 @@ async function draftStatus({ rev, projectId, waitMs, replaced }: { rev: string; 
 				});
 				if (result) return answered(rev, projectId, result, extra);
 			}
-			if (!open && !hidden && context.openHidden) {
+			if (!open && context.openHidden && (!hidden || (hidden === "busy" && Date.now() >= askHiddenAt))) {
 				hidden = await context.openHidden(projectId).catch((error) => {
 					console.error("[agent] Could not open the hidden editor:", error);
 					return undefined;
 				});
+				askHiddenAt = Date.now() + TAB_CHECK_MS;
 			}
-			const loading = !open && (hidden === "opened" || hidden === "running");
-			if ((!open && !loading) || Date.now() >= deadline) {
+			if ((!open && !hidden) || Date.now() >= deadline) {
 				return waiting(rev, projectId, open, waitMs, hidden ? { ...extra, hiddenEditor: hidden } : extra);
 			}
 		} else if (missing && Date.now() >= deadline) {
-			// Gone from draft.json without a result of its own, also after the editor had time to write one.
-			throw new Error(`Draft ${rev} is not waiting in draft.json and has no result yet. ` +
+			// Gone without a result of its own, also after the editor had time to write one.
+			throw new Error(`Draft ${rev} is not waiting and has no result yet. ` +
 				"A newer draft replaced it (see drafts-applied/superseded-*.json), or an editor that picked it up " +
 				"before that has not finished: its result then appears in draft-results/.");
 		} else {
+			const owner = missing ? undefined : await projectOfDraft(context.workspace, rev);
+			if (owner !== undefined && owner !== projectId) throw new Error(`Draft ${rev} belongs to project ${String(owner)}.`);
 			// The editor moves the draft away just before it writes the result, and an editor that picked it
 			// up before a newer draft replaced it can still be finishing it: wait as long as asked.
 			missing = true;
@@ -217,7 +188,7 @@ function answered(rev: string, projectId: string, result: Record<string, unknown
 function waiting(rev: string, projectId: string, open: boolean, waitMs: number, extra: Args): Outcome {
 	const hidden = extra.hiddenEditor;
 	const message = extra.reconnecting
-		? `Draft ${rev} waits in draft.json: the editor's server started moments ago, and a tab with project ${projectId} ` +
+		? `Draft ${rev} waits: the editor's server started moments ago, and a tab with project ${projectId} ` +
 			"may still be connecting again (it then applies the draft). Call get_draft_result again in a few seconds."
 		: open
 		? `Draft ${rev} has not applied after ${Math.round(waitMs / 1000)} s. The editor waits while media load, a save is pending ` +
@@ -227,9 +198,9 @@ function waiting(rev: string, projectId: string, open: boolean, waitMs: number, 
 				`${hidden === "opened" ? "is loading" : "has"} the saved project and applies the draft there (a project with much media ` +
 				"takes longer to load). Call get_draft_result again."
 			: hidden === "busy"
-				? `Draft ${rev} waits in draft.json: no editor tab of project ${projectId} is open, and the hidden editor is still busy ` +
+				? `Draft ${rev} waits: no editor tab of project ${projectId} is open, and the hidden editor is still busy ` +
 					"with another project's draft. Call get_draft_result again in a moment."
-				: `Draft ${rev} waits in draft.json: no editor tab of project ${projectId} answered in the last few seconds, and drafts ` +
+				: `Draft ${rev} waits: no editor tab of project ${projectId} answered in the last few seconds, and drafts ` +
 					"apply only in an open editor. Ask the person to open the project in the editor (a tab in the background can take " +
 					"a minute), then call get_draft_result.";
 	return { value: { rev, projectId, answered: false, editorOpen: open, message, ...extra } };

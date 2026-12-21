@@ -78,10 +78,11 @@ test("a browser that exits by itself is forgotten, so the next draft opens a new
 test("it stays open while its project's result is not saved, also when another project's draft reported after it", async () => {
 	await write("draft.json", { rev: "a", projectId: "p1" });
 	await open("p1");
-	await fs.rm(path.join(workspace, "draft.json"));
 	await recordDraftResult(workspace, { rev: "b", projectId: "p2", startedAt: "2026-01-01T00:00:02.000Z", applied: true, saved: true });
 	// p1's draft was queued first and reports late: draft-result.json keeps p2's.
 	await recordDraftResult(workspace, { rev: "a", projectId: "p1", startedAt: "2026-01-01T00:00:01.000Z", applied: true, saved: false });
+	// Put away only once its result is there, as the server does: in between nothing would keep the editor open.
+	await fs.rm(path.join(workspace, "draft.json"));
 	await wait(100);
 	expect(launched[0].stopped).toBe(false);
 	await recordDraftResult(workspace, { rev: "a", projectId: "p1", startedAt: "2026-01-01T00:00:01.000Z", applied: true, saved: true });

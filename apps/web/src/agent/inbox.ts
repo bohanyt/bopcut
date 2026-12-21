@@ -1,9 +1,11 @@
 // What an agent left in the workspace that the person has not opened yet, for the home page:
-// the bundle (bundle/bundle.json) until it is imported, and the draft (draft.json) until an editor answers it.
+// the bundle (bundle/bundle.json) until it is imported, and the drafts (the queue in drafts/, and draft.json)
+// until an editor answers them.
 import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { atomicWrite } from "@/services/storage/server/files";
+import { queuedDrafts } from "./draft-queue";
 import { draftResultFile } from "./draft-store";
 import { readTextLimited } from "./export-server";
 import { BUNDLE_REV_HEADER, type Inbox, type InboxBundle, type InboxDraft } from "./inbox-types";
@@ -60,15 +62,15 @@ async function readBundle(workspace: string): Promise<InboxBundle | null> {
 	};
 }
 
-async function readDraft(workspace: string): Promise<InboxDraft | null> {
-	const file = await readFile(path.join(workspace, "draft.json"));
+async function readDraft(workspace: string, name = "draft.json"): Promise<InboxDraft | null> {
+	const file = await readFile(path.join(workspace, name));
 	if (!file) return null;
 	let draft: Record<string, unknown>;
 	try {
 		draft = JSON.parse(file.bytes.toString("utf8"));
 		if (!draft || typeof draft !== "object" || Array.isArray(draft)) throw new Error("it is not a JSON object");
 	} catch (error) {
-		return { modifiedAt: file.modifiedAt, error: `draft.json cannot be read: ${message(error)}` };
+		return { modifiedAt: file.modifiedAt, error: `${path.basename(name)} cannot be read: ${message(error)}` };
 	}
 	// The editor skips a draft without a rev.
 	if (typeof draft.rev !== "string" || !draft.rev) return { modifiedAt: file.modifiedAt, error: "draft.json has no rev, so no editor applies it." };
@@ -84,11 +86,12 @@ async function readDraft(workspace: string): Promise<InboxDraft | null> {
 }
 
 export async function readInbox(workspace: string): Promise<Inbox> {
-	const [bundle, draft] = await Promise.all([
+	const [bundle, ...drafts] = await Promise.all([
 		readBundle(workspace).catch((error): InboxBundle => ({ rev: "", modifiedAt: "", error: message(error) })),
-		readDraft(workspace).catch((error): InboxDraft => ({ modifiedAt: "", error: message(error) })),
+		...[undefined, ...(await queuedDrafts(workspace)).map(({ file }) => file)].map((name) =>
+			readDraft(workspace, name).catch((error): InboxDraft => ({ modifiedAt: "", error: message(error) }))),
 	]);
-	return { bundle, draft };
+	return { bundle, drafts: drafts.filter((draft) => draft !== null).sort((a, b) => a.modifiedAt < b.modifiedAt ? -1 : a.modifiedAt > b.modifiedAt ? 1 : 0) };
 }
 
 /** GET /api/agent/bundle: bundle.json as it is, with the version it is. */

@@ -113,7 +113,7 @@ export function HomePage() {
 		else url.searchParams.set("tab", next);
 		window.history.replaceState(null, "", url);
 	};
-	const waiting = inbox ? Number(inbox.bundle !== null) + Number(inbox.draft !== null) : 0;
+	const waiting = inbox ? Number(inbox.bundle !== null) + inbox.drafts.length : 0;
 	const projects = tab === "projects";
 
 	return (

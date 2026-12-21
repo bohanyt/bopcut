@@ -2,7 +2,8 @@
 // request rewritten with an older rev (r1, r2, then r1 again) is not answered twice.
 const LIMIT = 32;
 
-function read(key: string): string[] {
+/** The revs answered last under this key, the newest last. */
+export function answeredRevs(key: string): string[] {
 	const raw = localStorage.getItem(key);
 	if (raw === null) return [];
 	try {
@@ -15,9 +16,9 @@ function read(key: string): string[] {
 }
 
 export function wasAnswered(key: string, rev: string): boolean {
-	return read(key).includes(rev);
+	return answeredRevs(key).includes(rev);
 }
 
 export function markAnswered(key: string, rev: string): void {
-	localStorage.setItem(key, JSON.stringify([...read(key).filter((seen) => seen !== rev), rev].slice(-LIMIT)));
+	localStorage.setItem(key, JSON.stringify([...answeredRevs(key).filter((seen) => seen !== rev), rev].slice(-LIMIT)));
 }

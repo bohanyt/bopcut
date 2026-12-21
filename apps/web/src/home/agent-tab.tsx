@@ -28,7 +28,7 @@ export function AgentTab({ inbox, failed, onRetry }: { inbox: Inbox | null; fail
 		);
 	}
 	if (!inbox) return <main className="text-muted-foreground mx-auto max-w-3xl px-4 py-16 text-center text-sm" role="status">{t("home.inboxLoading")}</main>;
-	if (!inbox.bundle && !inbox.draft) {
+	if (!inbox.bundle && !inbox.drafts.length) {
 		return (
 			<main className="mx-auto flex max-w-3xl flex-col items-center gap-2 px-4 py-16 text-center">
 				<div className="bg-muted/30 flex size-16 items-center justify-center rounded-full">
@@ -42,7 +42,7 @@ export function AgentTab({ inbox, failed, onRetry }: { inbox: Inbox | null; fail
 	return (
 		<main className="mx-auto flex max-w-3xl flex-col gap-4 px-4 pt-4 pb-6 sm:px-8">
 			{inbox.bundle && <BundleCard bundle={inbox.bundle} />}
-			{inbox.draft && <DraftCard draft={inbox.draft} />}
+			{inbox.drafts.map((draft, index) => <DraftCard key={"rev" in draft ? draft.rev : `unreadable-${index}`} draft={draft} />)}
 		</main>
 	);
 }

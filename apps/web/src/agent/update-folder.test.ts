@@ -4,7 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import { CURRENT_PROJECT_VERSION } from "@/services/storage/migrations";
 import { parseArgs } from "../../scripts/agent";
-import { consumeAppliedDraft } from "./draft-store";
+import { resetSyncStates } from "@/sync/op-log-server";
+import { putAwayDraft } from "./draft-queue";
 import { handleMcp, type McpOptions } from "./mcp";
 import { changeScript, matchFolder } from "./update-folder";
 
@@ -57,6 +58,8 @@ describe("on disk, over MCP", () => {
 		await fs.rm(root, { recursive: true, force: true });
 	});
 	beforeEach(async () => {
+		// Another file's tests can have left a project of the same id in memory.
+		resetSyncStates();
 		const at = await fs.mkdtemp(path.join(root, "case-"));
 		process.env.BOPENCUT_DATA = path.join(at, "data"), workspace = path.join(at, "ws"), filesRoot = path.join(at, "files");
 		const project = path.join(at, "data", "projects", "p1");
@@ -86,9 +89,9 @@ describe("on disk, over MCP", () => {
 	const editor = (result: (op: { mediaId: string }) => Record<string, unknown> = () => ({ ok: true, elements: ["x"], fits: ["kept"] })) => {
 		const drafts: { sceneId: string; label: string; ops: { op: string; mediaId: string; asset: unknown }[] }[] = [];
 		return { drafts, options: options({ applyOnServer: async (_id, rev) => {
-			const draft = JSON.parse(await fs.readFile(path.join(workspace, "draft.json"), "utf8"));
+			const draft = JSON.parse(await fs.readFile(path.join(workspace, "drafts", `p1.${rev}.json`), "utf8"));
 			drafts.push(draft);
-			await consumeAppliedDraft(workspace, rev);
+			await putAwayDraft(workspace, rev);
 			const results = draft.ops.map(result);
 			return { rev, applied: results.some(({ ok }: { ok: boolean }) => ok), results };
 		} }) };
