@@ -7,7 +7,7 @@ import { secondsLeftAtPace } from "@/utils/time-left";
 import { RetrievalError } from "./server-errors";
 import {
 	type Probe, type RetrievalDeps, type RetrievalTools, type RetrievedFile,
-	cachedDownload, cacheKey, commonDownloadArgs, defaultRunner, parseInfo, runTool, sharedProgress, sourceInfo, toolsFromEnv, ytDlpJobArgs,
+	cachedDownload, cacheKey, commonDownloadArgs, defaultRunner, parseInfo, pickFormat, runTool, sharedProgress, sourceInfo, toolsFromEnv, ytDlpJobArgs,
 } from "./server";
 import { formatTime } from "./time";
 
@@ -39,7 +39,7 @@ export function wholeVideoArgs({ url, size, maxSeconds, tools, output }: {
 }): string[] {
 	return [
 		...commonDownloadArgs(tools, `!is_live & duration<=?${maxSeconds}`, "--progress"),
-		"-f", "bv*+ba/b", "-S", `res:${size},vcodec:h264,acodec:aac`,
+		...pickFormat(size),
 		"--merge-output-format", "mp4", "--remux-video", "mp4", "--concurrent-fragments", "4",
 		"--newline", "--progress-template",
 		`download:${PROGRESS}%(progress.{status,downloaded_bytes,total_bytes,total_bytes_estimate})j %(info.{vcodec,acodec})j`,
