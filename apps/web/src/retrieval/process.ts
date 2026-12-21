@@ -103,6 +103,27 @@ export function ytDlpLimits(env: Record<string, string | undefined> = process.en
 }
 
 /**
+ * yt-dlp needs a JavaScript runtime to read all of YouTube, and only looks for Deno by itself. This names the one the
+ * editor's own server runs on, which is always there. A Deno on the computer still comes first.
+ */
+const ownRuntime = ["--js-runtimes", `${process.versions.bun ? "bun" : "node"}:${process.execPath}`];
+/** The commands whose yt-dlp is older than that option: they run without it. */
+const withoutRuntimes = new Set<string>();
+
+/** Calls `run` with the options that name our runtime, and once more without them for a yt-dlp that does not know them. */
+async function withOwnRuntime<T>({ command, args, run }: { command: string; args: string[]; run: (args: string[]) => Promise<T> }): Promise<T> {
+	if (withoutRuntimes.has(command)) return run(args);
+	try {
+		return await run(beforeLinks({ args, options: ownRuntime }));
+	} catch (error) {
+		// It stops there before it does anything.
+		if (!/no such option: --js-runtimes/.test((error as { stderr?: string }).stderr ?? "")) throw error;
+		withoutRuntimes.add(command);
+		return run(args);
+	}
+}
+
+/**
  * yt-dlp checks nothing itself: it follows redirects and opens manifest, media and caption links on its
  * own. All of that (and the ffmpeg it starts) goes through a local proxy that connects only to public
  * addresses, unless private links are allowed. The proxy also counts what the sites send, so a run stops
@@ -130,7 +151,7 @@ export function runYtDlpProcess(command: string, args: string[], signal?: AbortS
 			const toolArgs = proxy ? beforeLinks({ args, options: ["--proxy", proxy.url] }) : args;
 			const toolEnv = proxy ? { ...env, ...proxyEnv({ url: proxy.url }) } : env;
 			return await runWithPrivateCookies(toolArgs, temp, limited,
-				(privateArgs) => supervise(command, privateArgs, limited, temp, toolEnv, output));
+				(privateArgs) => withOwnRuntime({ command, args: privateArgs, run: (given) => supervise(command, given, limited, temp, toolEnv, output) }));
 		} catch (error) {
 			// A limit, not the caller, stopped the run: say which one.
 			if (!activeSignal.aborted && budget.signal.aborted) {
