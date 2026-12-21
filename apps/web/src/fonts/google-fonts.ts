@@ -1,9 +1,12 @@
 import type { FontAtlas, FontUse } from "@/fonts/types";
 import { SYSTEM_FONTS } from "@/fonts/system-fonts";
 import { loadCustomFamilies, loadCustomFontList } from "@/fonts/custom-fonts";
+import { SHIPPED_FACES } from "@/fonts/shipped-fonts";
 
 const GOOGLE_FONTS_CSS = "https://fonts.googleapis.com/css2";
 const FONT_ATLAS_PATH = "/fonts/font-atlas.json";
+/** The font files that come with bopcut. */
+const SHIPPED_FONTS_PATH = "/fonts/text/";
 /** How long a render (an export, agent frames) waits for its text's fonts before it draws without them. */
 export const FONT_WAIT_MS = 10_000;
 
@@ -200,10 +203,25 @@ function facesLoaded({ family, faces }: { family: string; faces: Face[] }): bool
 	return faces.every((face) => loadedFaces.has(faceId({ key, face })));
 }
 
-async function requestFaces({ family, key, wanted }: { family: string; key: string; wanted: Face[] }): Promise<void> {
-	const atlas = await loadFontAtlas();
-	const name = atlasFamilyName(atlas, key) ?? family;
-	const faces = fontFaces({ family: name, faces: wanted, atlas });
+/** Takes a face from the files that come with bopcut, every character they have: whether they have it. */
+async function loadShippedFace({ family, face: { weight, italic } }: { family: string; face: Face }): Promise<boolean> {
+	const shipped = SHIPPED_FACES.find((face) => face.family === family && face.weight === weight && face.italic === italic);
+	if (!shipped || typeof FontFace === "undefined") return false;
+	const parts = shipped.files.map(({ name, range }) => new FontFace(family, `url("${SHIPPED_FONTS_PATH}${name}") format("woff2")`, {
+		weight: String(weight), style: italic ? "italic" : "normal", unicodeRange: range, display: "swap",
+	}));
+	try {
+		await Promise.all(parts.map((part) => part.load()));
+	} catch {
+		// Google Fonts is asked for it instead.
+		return false;
+	}
+	for (const part of parts) document.fonts.add(part);
+	return true;
+}
+
+/** Asks Google Fonts for faces of a family, in one request: whether they came. */
+async function requestGoogleFaces({ name, faces }: { name: string; faces: Face[] }): Promise<boolean> {
 	const url = `${GOOGLE_FONTS_CSS}?family=${encodeGoogleFontsFamily(name)}:${fontQuery(faces)}&display=swap`;
 	const link = document.createElement("link");
 	link.rel = "stylesheet";
@@ -215,15 +233,29 @@ async function requestFaces({ family, key, wanted }: { family: string; key: stri
 	});
 	if (!loaded) {
 		link.remove();
-		return;
+		return false;
 	}
 	await Promise.all(
 		faces.map(({ weight, italic }) =>
 			document.fonts.load(`${italic ? "italic " : ""}${weight} 16px "${name.replace(/"/g, '\\"')}"`),
 		),
 	);
+	return true;
+}
+
+async function requestFaces({ family, key, wanted }: { family: string; key: string; wanted: Face[] }): Promise<void> {
+	const atlas = await loadFontAtlas();
+	const name = atlasFamilyName(atlas, key) ?? family;
+	const faces = fontFaces({ family: name, faces: wanted, atlas });
+	const shipped = await Promise.all(faces.map((face) => loadShippedFace({ family: name, face })));
+	const others = faces.filter((_, index) => !shipped[index]);
+	const missing = others.length > 0 && !(await requestGoogleFaces({ name, faces: others })) ? others : [];
+	if (missing.length === faces.length) return;
 	const known = !!atlas?.fonts[name]?.s?.length;
 	for (const face of wanted) {
+		// Its own face did not come, though another of the family did.
+		const [drawn] = fontFaces({ family: name, faces: [face], atlas });
+		if (missing.some(({ weight, italic }) => weight === drawn.weight && italic === drawn.italic)) continue;
 		const id = faceId({ key, face });
 		loadedFaces.add(id);
 		// The atlas said which faces the family lacks; without it, an italic not requested is a guess.

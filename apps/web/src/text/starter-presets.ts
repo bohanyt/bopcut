@@ -1,6 +1,6 @@
 // The caption and title styles a new workspace starts with (#1738). They are ordinary presets once written:
 // renamed, changed or deleted like any other. None sets a font size, so text keeps fitting its frame; the
-// fonts are Google Fonts, loaded when the styles are listed (no font file is bundled).
+// fonts come with bopcut (script/ship-fonts.mjs), loaded when the styles are listed.
 import type { TextStylePreset } from "./presets";
 
 export const STARTER_PRESETS: readonly TextStylePreset[] = [
