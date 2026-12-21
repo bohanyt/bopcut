@@ -752,11 +752,12 @@ const MediaListItem = memo(function MediaListItem({ item, isGrid, onRemove, posi
 	);
 });
 
+/** A video's length on its card: bottom left, clear of the + at bottom right (always shown on a phone). */
 function MediaDurationBadge({ duration }: { duration?: number }) {
 	if (!duration) return null;
 
 	return (
-		<div className="absolute right-1 bottom-1 rounded bg-black/70 px-1 text-xs text-white">
+		<div className="absolute bottom-1 left-1 rounded bg-black/70 px-1 text-xs text-white" data-media-duration>
 			{formatDuration({ duration })}
 		</div>
 	);
