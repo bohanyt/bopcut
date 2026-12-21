@@ -384,6 +384,10 @@ async function pruneBuilds(state, current, previous) {
 	}
 }
 
+/**
+ * Puts a copy where Next left a link to a package. A link into the checkout breaks when the checkout changes, and any
+ * link at all keeps a downloaded build from unpacking on Windows, which lets only administrators and developers make them.
+ */
 async function copyTracedAliases(directory, source, output) {
 	if (!await exists(directory)) return;
 	for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
@@ -393,7 +397,6 @@ async function copyTracedAliases(directory, source, output) {
 		} else if (entry.isSymbolicLink()) {
 			const link = await fs.readlink(file);
 			const target = path.resolve(directory, link);
-			if (!path.isAbsolute(link) && within(output, target)) continue;
 			if (!within(source, target)) throw new Error(`The standalone build links outside the checkout: ${entry.name}`);
 			const traced = within(output, target) ? target : path.join(output, path.relative(source, target));
 			await fs.unlink(file);
