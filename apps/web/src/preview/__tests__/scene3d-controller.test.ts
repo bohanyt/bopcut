@@ -186,10 +186,10 @@ describe("dragging in an open 3D scene", () => {
 
 	test("while a model is posed a drag on it turns the part under the pointer, and one next to it does what it did", async () => {
 		// A body, and a flag that hangs to the right of the middle it turns about.
-		const file = new File(["o Body\nv -1 -1 0\nv 0 -1 0\nv 0 1 0\nv -1 1 0\nf 1 2 3 4\no Flag\nv 0 -0.2 0\nv 1 -0.2 0\nv 1 0.2 0\nv 0 0.2 0\nf 5 6 7 8\n"], "robot.obj");
+		const file = new File(["o Body\nv -1.6 -1 0\nv 0 -1 0\nv 0 1 0\nv -1.6 1 0\nf 1 2 3 4\no Flag\nv 0 -0.2 0\nv 1.6 -0.2 0\nv 1.6 0.2 0\nv 0 0.2 0\nf 5 6 7 8\n"], "robot.obj");
 		const { modelPartNames } = await loadModelTools();
 		expect(await modelPartNames("posed", file)).toEqual(["Body", "Flag"]);
-		const { editor, on, element, selected, select } = setup([{ ...card("robot"), type: "image", mediaId: "posed", definitionId: undefined } as unknown as TimelineElement]);
+		const { editor, on, element, selected, select, open } = setup([{ ...card("robot"), type: "image", mediaId: "posed", definitionId: undefined } as unknown as TimelineElement]);
 		editor.media.getAssets = () => [{ id: "posed", name: "robot.obj", type: "image", file }] as unknown as ReturnType<typeof editor.media.getAssets>;
 		select("robot");
 		usePoseStore.getState().start("robot", "Body");
@@ -203,6 +203,11 @@ describe("dragging in an open 3D scene", () => {
 		expect(turned).toBeCloseTo(90, 0);
 		expect(rest).toMatchObject({ [x]: 0, [y]: 0 });
 		expect(Object.keys(rest).filter((key) => key.startsWith("part.Body"))).toEqual([]);
+		// Up there it is out of the box around the model at rest, and is taken again all the same.
+		const high = 540 - project(open().sight, [0, Math.min(...open().objects[0].corners.map((corner) => corner[1])), 0])!.y;
+		on.drag([960, 540 - high * 1.3], [1100, 540]);
+		expect(element("robot").params["part.Flag.rotationZ"]).toBeCloseTo(0, 0);
+		editor.command.undo();
 		editor.command.undo();
 		expect(element("robot").params).toEqual(before);
 		expect(editor.command.canUndo()).toBe(false);
