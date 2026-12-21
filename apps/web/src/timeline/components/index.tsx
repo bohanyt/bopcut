@@ -834,6 +834,8 @@ function TrackLabelsPanel({
 							{tracks.map((track, index) => {
 								const expandedRows = trackExpandedRowsMap[index];
 								const baseHeight = getTrackHeight({ type: track.type });
+								// CapCut's Main has the cover's button where other tracks have a name and a type.
+								const hasCover = coverOnMain(style) && !!scene?.isMain && track.id === scene.tracks.main.id;
 
 								return (
 									<div
@@ -851,20 +853,21 @@ function TrackLabelsPanel({
 											className="flex shrink-0 items-center gap-1.5 px-2"
 											style={{ height: `${baseHeight}px` }}
 										>
-											<TrackName
-												name={track.name}
-												onRename={(name) => editor.timeline.renameTrack({ trackId: track.id, name })}
-											/>
-											{coverOnMain(style) && scene?.isMain && track.id === scene.tracks.main.id && (
+											{hasCover ? (
 												<button
 													type="button"
 													data-main-cover
 													title={t("shortcuts.action.make-cover")}
-													className="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring h-6 shrink-0 rounded-sm border px-1.5 text-xs outline-none focus-visible:ring-1"
+													className="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring mr-auto h-6 min-w-0 truncate rounded-sm border px-1.5 text-xs outline-none focus-visible:ring-1"
 													onClick={() => invokeAction("make-cover", undefined, "mouseclick")}
 												>
 													{t("cover.sceneName")}
 												</button>
+											) : (
+												<TrackName
+													name={track.name}
+													onRename={(name) => editor.timeline.renameTrack({ trackId: track.id, name })}
+												/>
 											)}
 											{canTrackHaveAudio(track) && !hasOnlyPictures(track) && (
 												<TrackToggleIcon
@@ -908,7 +911,7 @@ function TrackLabelsPanel({
 												icons={{ on: SquareUnlock02Icon, off: SquareLock02Icon }}
 												onClick={() => editor.timeline.toggleTrackLock({ trackId: track.id })}
 											/>
-											<TrackIcon track={track} />
+											{!hasCover && <TrackIcon track={track} />}
 										</div>
 										{expandedRows.length > 0 && (
 											<PropertyTree rows={expandedRows} />
