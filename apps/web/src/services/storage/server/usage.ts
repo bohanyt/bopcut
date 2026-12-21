@@ -69,11 +69,12 @@ export async function appFolder(from = process.cwd()): Promise<string | null> {
 	return null;
 }
 
-export async function storageUsage({ workspace, timeLimitMs = 20_000 }: { workspace: string; timeLimitMs?: number }): Promise<StorageUsage> {
+/** `from`: a folder inside bopcut's own, where the search for it starts (the server's, by default). */
+export async function storageUsage({ workspace, timeLimitMs = 20_000, from }: { workspace: string; timeLimitMs?: number; from?: string }): Promise<StorageUsage> {
 	const data = dataRoot();
 	const deadline = Date.now() + timeLimitMs;
 	const ids = (await fs.readdir(path.join(data, "projects")).catch(() => [] as string[])).filter((id) => PROJECT_ID.test(id));
-	const app = await appFolder();
+	const app = await appFolder(from);
 	const sized = (folder: string, skip?: string[]) => folderSize(folder, { skip, deadline });
 	const [projects, proxies, frames, exports, trash, appSize] = await Promise.all([
 		Promise.all(ids.map(async (id) => {
