@@ -183,7 +183,7 @@ async function describe(job: Job, { workspace, filesRoot }: JobContext): Promise
 		const { replaced, unchanged, added, unsure, failed, recordings, script, waiting, staged } = result as FolderUpdate;
 		const count = (files: unknown[], what: string) => files.length ? [`${files.length} ${what}`] : [];
 		value.message = `${[`${replaced.length} replaced`, `${unchanged.length} unchanged`, ...count(added, "not in the project yet (place them with submit_draft)"), ...count(unsure, "unsure (the project has several files of that name)"), ...count(failed, "failed")].join(", ")}. ` +
-			`${recordings ? `The ${recordings} recordings of the project were not touched.` : ""}${script ? ` Script: ${script.state}.` : ""}${staged ? " The person reviews the change in the editor first." : ""}${waiting ? ` ${waiting.message}` : ""}`.trim();
+			`${recordings ? `${recordings === 1 ? "The recording" : `The ${recordings} recordings`} made in the editor ${recordings === 1 ? "was" : "were"} not touched.` : ""}${script ? ` Script: ${script.state}.` : ""}${staged ? " The person reviews the change in the editor first." : ""}${waiting ? ` ${waiting.message}` : ""}`.trim();
 		return { value };
 	}
 	if (job.kind === "words") {
