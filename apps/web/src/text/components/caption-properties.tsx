@@ -36,6 +36,7 @@ import { Solid3dBadge } from "@/text3d/components/solid-3d-badge";
 import { isLockedElement } from "@/timeline/lock";
 import { toastLockedClips } from "@/timeline/locked-toast";
 import { subtitleWrapWidth } from "@/subtitles/build-subtitle-text-element";
+import { textWidthShare } from "@/text/frame-room";
 
 /** Emphasis buttons shown before "Show all": about a minute of speech. */
 export const EMPHASIS_WORDS_SHOWN = 150;
@@ -211,7 +212,7 @@ export function CaptionProperties({
 			if ((target as { caption?: unknown }).caption !== undefined) {
 				patch.params = { ...patch.params, "caption.maxWidth": subtitleWrapWidth({
 					presetWidth: Number(patch.params["caption.maxWidth"]),
-					canvasWidth: editor.project.getCanvasSize().width,
+					canvas: editor.project.getCanvasSize(),
 					ownWidth: Number(target.params["caption.maxWidth"]),
 				}) };
 			}
@@ -372,7 +373,7 @@ export function CaptionProperties({
 										...element.params,
 										"caption.maxWidth":
 											editor.project.getCanvasSize().width *
-											0.8,
+											textWidthShare(editor.project.getCanvasSize()),
 									},
 								})
 							}

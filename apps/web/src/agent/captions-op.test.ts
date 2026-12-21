@@ -52,8 +52,8 @@ test("one op captions everything said, each caption on the voice that says it, i
 	expect(made[1].caption?.words).toEqual([{ text: "his", start: 0, end: 0.4 }, { text: "shop", start: 0.5, end: 0.9 }]);
 	expect(made.map(({ caption }) => caption?.approximate)).toEqual([false, false, false, false, true]);
 	expect(after[0].tracks.overlay.map(({ name, type }) => [name, type])).toEqual([["Captions", "text"]]);
-	// Where the Captions panel puts them: low in the frame, at the app's caption size.
-	expect(made.every(({ params }) => params.fontSize === 5 && Number(params["transform.positionY"]) > canvas.height / 4)).toBe(true);
+	// Where the Captions panel puts them: low in the frame, above a phone app's buttons, at the app's caption size.
+	expect(made.every(({ params }) => params.fontSize === 5 && Number(params["transform.positionY"]) > canvas.height / 8)).toBe(true);
 });
 
 test("named voices only, a locked one too, on a track of its own and in the style asked for", () => {

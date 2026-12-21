@@ -66,11 +66,13 @@ test("a cue shortened past its last word falls back to even word times", () => {
 });
 
 test("a preset's wrap width stays within the frame; without one the cue keeps its own, or the frame's", () => {
-	// The frame for subtitles is 80% of the canvas: 1536 on a 1920-wide one.
-	expect(subtitleWrapWidth({ presetWidth: 900, canvasWidth: 1920, ownWidth: 1200 })).toBe(900);
-	expect(subtitleWrapWidth({ presetWidth: 3000, canvasWidth: 1920 })).toBe(1536);
-	expect(subtitleWrapWidth({ presetWidth: 0, canvasWidth: 1920, ownWidth: 1000 })).toBe(1000);
-	expect(subtitleWrapWidth({ presetWidth: 0, canvasWidth: 1920, ownWidth: 5000 })).toBe(1536);
-	expect(subtitleWrapWidth({ presetWidth: 0, canvasWidth: 1920 })).toBe(1536);
-	expect(subtitleWrapWidth({ presetWidth: Number.NaN, canvasWidth: 1920, ownWidth: 0 })).toBe(1536);
+	const WIDE = { width: 1920, height: 1080 };
+	// The frame for subtitles is 80% of the canvas: 1536 on a 1920-wide one; 75% of a tall one.
+	expect(subtitleWrapWidth({ presetWidth: 900, canvas: WIDE, ownWidth: 1200 })).toBe(900);
+	expect(subtitleWrapWidth({ presetWidth: 3000, canvas: WIDE })).toBe(1536);
+	expect(subtitleWrapWidth({ presetWidth: 0, canvas: WIDE, ownWidth: 1000 })).toBe(1000);
+	expect(subtitleWrapWidth({ presetWidth: 0, canvas: WIDE, ownWidth: 5000 })).toBe(1536);
+	expect(subtitleWrapWidth({ presetWidth: 0, canvas: WIDE })).toBe(1536);
+	expect(subtitleWrapWidth({ presetWidth: Number.NaN, canvas: WIDE, ownWidth: 0 })).toBe(1536);
+	expect(subtitleWrapWidth({ presetWidth: 3000, canvas: { width: 1080, height: 1920 } })).toBe(810);
 });

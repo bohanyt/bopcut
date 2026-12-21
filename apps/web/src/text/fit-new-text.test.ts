@@ -5,7 +5,8 @@ import { DEFAULTS } from "@/timeline/defaults";
 import { buildTextElement } from "@/timeline/element-utils";
 import type { TextElement } from "@/timeline";
 import { ZERO_MEDIA_TIME } from "@/wasm";
-import { fitNewTextToCanvas, NEW_TEXT_MAX_SHARE } from "./fit-new-text";
+import { fitNewTextToCanvas } from "./fit-new-text";
+import { textWidthShare } from "./frame-room";
 import { getTextMeasurementContext, measureTextElement } from "./measure-element";
 
 // A font that exists on this machine: CI runners have no Arial.
@@ -36,9 +37,9 @@ test("the default text added to a vertical frame starts inside it", () => {
 	expect(widthOf(built, VERTICAL)).toBeGreaterThan(VERTICAL.width);
 	const fitted = fitNewTextToCanvas({ element: built, canvas: VERTICAL });
 	expect(fitted.params.fontSize).toBeLessThan(15);
-	expect(widthOf(fitted, VERTICAL)).toBeLessThanOrEqual(VERTICAL.width * NEW_TEXT_MAX_SHARE);
+	expect(widthOf(fitted, VERTICAL)).toBeLessThanOrEqual(VERTICAL.width * textWidthShare(VERTICAL));
 	// Smaller only as far as it has to be.
-	expect(widthOf(fitted, VERTICAL)).toBeGreaterThan(VERTICAL.width * NEW_TEXT_MAX_SHARE * 0.9);
+	expect(widthOf(fitted, VERTICAL)).toBeGreaterThan(VERTICAL.width * textWidthShare(VERTICAL) * 0.9);
 });
 
 test("a new text that already fits keeps the default size", () => {
@@ -50,7 +51,7 @@ test("a scaled-up text is fitted with its scale", () => {
 	const built = newText("Hi");
 	const scaled = { ...built, params: { ...built.params, "transform.scaleX": 6, "transform.scaleY": 6 } };
 	const fitted = fitNewTextToCanvas({ element: scaled, canvas: VERTICAL });
-	expect(widthOf(fitted, VERTICAL) * 6).toBeLessThanOrEqual(VERTICAL.width * NEW_TEXT_MAX_SHARE);
+	expect(widthOf(fitted, VERTICAL) * 6).toBeLessThanOrEqual(VERTICAL.width * textWidthShare(VERTICAL));
 });
 
 test("an agent's text left at the default size starts inside the frame; one it sized keeps its size", () => {
@@ -58,7 +59,7 @@ test("an agent's text left at the default size starts inside the frame; one it s
 		buildAgentElement({ e: { name: "Title", start: 0, duration: 2, text: "Teks bawaan", params: { fontFamily: FONT, ...params } }, trackId: "t", canvas: VERTICAL, keyframes: [], attachments: [], rules: [] });
 	const plain = build({});
 	expect(plain.params.fontSize).toBeLessThan(15);
-	expect(widthOf(plain, VERTICAL)).toBeLessThanOrEqual(VERTICAL.width * NEW_TEXT_MAX_SHARE);
+	expect(widthOf(plain, VERTICAL)).toBeLessThanOrEqual(VERTICAL.width * textWidthShare(VERTICAL));
 	expect(build({ fontSize: 15 }).params.fontSize).toBe(15);
 	expect(build({ "transform.scaleX": 0.5 }).params.fontSize).toBe(15);
 });

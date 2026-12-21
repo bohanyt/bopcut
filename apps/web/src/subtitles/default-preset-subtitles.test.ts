@@ -1,8 +1,14 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { Canvas, GlobalFonts } from "@napi-rs/canvas";
+import { checkBeforeExport } from "@/export/check-before-export";
+import { fitNewTextToCanvas } from "@/text/fit-new-text";
 import { getTextMeasurementContext, measureTextElement } from "@/text/measure-element";
 import { getTextVisualRect } from "@/text/layout";
 import type { TextElement } from "@/timeline";
+import { scene } from "@/timeline/__tests__/compound-fixtures";
+import { DEFAULTS } from "@/timeline/defaults";
+import { buildTextElement } from "@/timeline/element-utils";
+import { ZERO_MEDIA_TIME } from "@/wasm";
 import { buildSubtitleTextElement, styleSubtitleTextElement } from "./build-subtitle-text-element";
 import { replacedSubtitlePlacements } from "./replace-placement";
 
@@ -37,7 +43,7 @@ function importStyled(style: Record<string, string | number | boolean> = {}): Te
 	}));
 }
 
-test("a subtitle in the default preset keeps its words and timing and sits 5% above the bottom, centred", () => {
+test("a subtitle in the default preset keeps its words and timing and sits 20% above the bottom of a tall frame, centred", () => {
 	const track = importStyled();
 	for (const [index, element] of track.entries()) {
 		expect([element.params.content, element.startTime, element.params.fontSize, element.params.color]).toEqual([TEXTS[index], index * 2 * 120_000, 4, "#ffcc00"]);
@@ -45,18 +51,18 @@ test("a subtitle in the default preset keeps its words and timing and sits 5% ab
 		const rect = getTextVisualRect({ textAlign: measured.textAlign, block: measured.block, background: measured.resolvedBackground, fontSizeRatio: measured.fontSizeRatio });
 		const y = Number(element.params["transform.positionY"]);
 		const x = Number(element.params["transform.positionX"]);
-		expect(y + rect.top + rect.height).toBeCloseTo(CANVAS.height / 2 - CANVAS.height * 0.05, 3);
+		expect(y + rect.top + rect.height).toBeCloseTo(CANVAS.height / 2 - CANVAS.height * 0.2, 3);
 		expect(x + rect.left + rect.width / 2).toBeCloseTo(0, 3);
 	}
-	// The long one wraps in the preset's font, inside the frame's 80%.
-	expect(Number(track[1].params["caption.maxWidth"])).toBe(CANVAS.width * 0.8);
+	// The long one wraps in the preset's font, inside the frame's 75%.
+	expect(Number(track[1].params["caption.maxWidth"])).toBe(CANVAS.width * 0.75);
 	// The track re-placement (#1134) finds every subtitle already in place.
 	expect(replacedSubtitlePlacements({ elements: track, canvasHeight: CANVAS.height, ctx: getTextMeasurementContext() })).toEqual({ moves: [], kept: 0 });
 });
 
-test("the preset's line width is kept when narrower than the frame's 80%, and capped when wider", () => {
+test("the preset's line width is kept when narrower than the frame's 75%, and capped when wider", () => {
 	expect(importStyled({ "caption.maxWidth": 500 })[0].params["caption.maxWidth"]).toBe(500);
-	expect(importStyled({ "caption.maxWidth": 5000 })[0].params["caption.maxWidth"]).toBe(CANVAS.width * 0.8);
+	expect(importStyled({ "caption.maxWidth": 5000 })[0].params["caption.maxWidth"]).toBe(CANVAS.width * 0.75);
 });
 
 test("a cue too big for the frame in the preset (a long word, many lines) is set smaller and stays inside it", () => {
@@ -79,7 +85,7 @@ test("a cue too big for the frame in the preset (a long word, many lines) is set
 		const { visualRect } = measureTextElement({ element, canvasHeight: CANVAS.height, localTime: 0, ctx: getTextMeasurementContext() });
 		const x = Number(element.params["transform.positionX"]);
 		const y = Number(element.params["transform.positionY"]);
-		expect(visualRect.width).toBeLessThanOrEqual(CANVAS.width * 0.8 + 1);
+		expect(visualRect.width).toBeLessThanOrEqual(CANVAS.width * 0.75 + 1);
 		expect(x + visualRect.left).toBeGreaterThanOrEqual(-CANVAS.width / 2);
 		expect(x + visualRect.left + visualRect.width).toBeLessThanOrEqual(CANVAS.width / 2);
 		expect(y + visualRect.top).toBeGreaterThanOrEqual(-CANVAS.height / 2);
@@ -101,4 +107,24 @@ test("a default preset with an in and out animation gives every imported subtitl
 	}
 	// Without one, the subtitles have none.
 	expect(importStyled().some(({ params }) => "animation.in" in params)).toBe(false);
+});
+
+test("in a tall frame, subtitles and a new text stay clear of a phone app's buttons as they are made", () => {
+	const ctx = getTextMeasurementContext() as CanvasRenderingContext2D;
+	const plain = TEXTS.map((text, index) => ({
+		...buildSubtitleTextElement({ index, caption: { text, startTime: index * 2, duration: 2, style: { fontFamily: FONT } }, canvasSize: CANVAS, ctx }),
+		id: `plain-${index}`,
+	}));
+	const title = fitNewTextToCanvas({
+		element: buildTextElement({ raw: { ...DEFAULTS.text.element, params: { ...DEFAULTS.text.element.params, content: "Your default text", fontFamily: FONT } }, startTime: ZERO_MEDIA_TIME }),
+		canvas: CANVAS,
+	});
+	for (const elements of [plain, importStyled(), [{ ...title, id: "title" }]]) {
+		const root = scene("main", {
+			overlay: [{ id: "t-text", name: "Text", type: "text", hidden: false, elements: elements as TextElement[] }],
+			main: { id: "t-main", name: "Main", type: "video", muted: false, hidden: false, elements: [] },
+			audio: [],
+		});
+		expect(checkBeforeExport({ root, scenes: [root], assets: [], missing: new Set(), canvas: CANVAS, measure: ctx }).filter(({ kind }) => kind !== "gap")).toEqual([]);
+	}
 });
