@@ -65,6 +65,7 @@ import type {
 } from "@/timeline";
 import { isDrawnFile } from "@/media/media-utils";
 import type { MediaAsset } from "@/media/types";
+import type { Stretch } from "@/media/filmstrip";
 import { buildWaveformGainSamples, isElementMuted } from "@/timeline/audio-state";
 import { getTimelinePixelsPerSecond } from "@/timeline";
 import { buildWaveformSourceKey } from "@/media/waveform-summary";
@@ -110,6 +111,7 @@ import { isTransitionPart, transitionPartType } from "@/timeline/transition-link
 import { KEYFRAME_LANE_HEIGHT_PX, VIDEO_WAVEFORM_STRIP_PX } from "./layout";
 import { LaneCurve } from "./lane-curve";
 import { showsVideoWaveform } from "./video-waveform";
+import { ClipFilmstrip, TILE_ASPECT_RATIO, tileAspectRatio } from "./clip-filmstrip";
 import {
 	getElementExpandedRows,
 	getExpandedRows,
@@ -161,7 +163,6 @@ export function transitionPartLabel({ element, t }: { element: TimelineElementTy
 
 const PixelsPerSecondContext = createContext<number | null>(null);
 const ClipLeftContext = createContext(0);
-const THUMBNAIL_ASPECT_RATIO = 16 / 9;
 
 type KeyframeContextMenuHandler = (params: { event: React.SyntheticEvent; keyframes: SelectedKeyframeRef[] }) => void;
 
@@ -1683,7 +1684,9 @@ function TiledMediaContent({
 	track: ClipTrack;
 }) {
 	const { t } = useI18n();
+	const editor = useEditor();
 	const mediaAsset = useTimelineMediaAsset(element.mediaId);
+	const requestFilmstrip = useCallback((stretches: Stretch[]) => mediaAsset ? editor.media.requestFilmstrip(mediaAsset, stretches) : () => {}, [editor, mediaAsset]);
 	const { ref, thumbnailUrl } = useVisibleThumbnail(mediaAsset);
 	const imageUrl = thumbnailUrl ?? getClipThumbnailUrl(element, mediaAsset);
 	const warnings = useCutWarnings(element.type === "video" ? element : null, mediaAsset?.words);
@@ -1705,7 +1708,7 @@ function TiledMediaContent({
 
 	const showWaveform = showsVideoWaveform({ element, media: mediaAsset });
 	const thumbnailHeight = getTrackHeight({ type: track.type }) - (showWaveform ? VIDEO_WAVEFORM_STRIP_PX : 0);
-	const tileWidth = thumbnailHeight * THUMBNAIL_ASPECT_RATIO;
+	const tileWidth = thumbnailHeight * tileAspectRatio(mediaAsset ?? {});
 
 	return (
 		<div ref={ref} className="absolute inset-0">
@@ -1720,7 +1723,19 @@ function TiledMediaContent({
 					backgroundPosition: "left center",
 					pointerEvents: "none",
 				}}
-			/>
+			>
+				{element.type === "video" && mediaAsset?.type === "video" && pixelsPerSecond !== null && !editor.renderOnly && (
+					<ClipFilmstrip
+						element={element}
+						file={mediaAsset.file}
+						strips={editor.media.filmstrips}
+						request={requestFilmstrip}
+						tileWidth={tileWidth}
+						height={thumbnailHeight}
+						pixelsPerSecond={pixelsPerSecond}
+					/>
+				)}
+			</div>
 			{showWaveform && element.type === "video" && mediaAsset && <VideoWaveformStrip element={element} mediaAsset={mediaAsset} />}
 			{part && <span aria-hidden="true" data-transition-part="" className="pointer-events-none absolute inset-0" style={{ backgroundImage: TRANSITION_PART_STRIPES }} />}
 			<MediaElementHeader
@@ -1969,7 +1984,7 @@ function PieceThumbnails({ scene, element, trackType }: { scene: TScene; element
 	return (
 		<div
 			className="pointer-events-none absolute inset-0"
-			style={{ backgroundImage: `url(${imageUrl})`, backgroundRepeat: "repeat-x", backgroundSize: `${height * THUMBNAIL_ASPECT_RATIO}px ${height}px`, backgroundPosition: "left center" }}
+			style={{ backgroundImage: `url(${imageUrl})`, backgroundRepeat: "repeat-x", backgroundSize: `${height * TILE_ASPECT_RATIO}px ${height}px`, backgroundPosition: "left center" }}
 		/>
 	);
 }
