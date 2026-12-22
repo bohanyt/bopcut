@@ -18,6 +18,7 @@ import { movedParts, PART_CHANNELS, partParamDefinition, partParamKey } from "@/
 import type { ImageElement } from "@/timeline";
 import { ElementParamField } from "./element-params-tab";
 import { ModelHoldFields } from "./model-hold-fields";
+import { ModelMotionButtons, canAct } from "./model-motion-buttons";
 
 export function ModelPartsSection({ element, trackId, mediaAsset }: { element: ImageElement; trackId: string; mediaAsset: MediaAsset }) {
 	const { t } = useI18n();
@@ -77,6 +78,7 @@ export function ModelPartsSection({ element, trackId, mediaAsset }: { element: I
 					<p className="text-muted-foreground text-xs">{t("properties.modelPartsNone")}</p>
 				) : (
 					<SectionFields>
+						{canAct(names) && <ModelMotionButtons element={element} trackId={trackId} />}
 						<div className="flex flex-col gap-1.5" data-model-parts>
 							<Label>{t("properties.modelPart")}</Label>
 							<Select value={part} onValueChange={choose} onOpenChange={(open) => { if (open) readHidden(); }}>

@@ -44,6 +44,7 @@ import { type EvidenceOp } from "./evidence";
 import { type FreezeOp } from "./freeze";
 import { type ReplaceMediaOp } from "./replace-media-op";
 import { type MotionOp } from "./motions";
+import { applyPendingMotions, clearKeyWindows, moveClip } from "./motion-clip";
 import { type BannedSpan, bannedHits } from "./asset-facts";
 import { isLockedElement, lockedClipError } from "@/timeline/lock";
 import { type AgentAnimateSide, animateAgentElement, animateParams, parseAgentAnimate, readAnimationPresets } from "./animate";
@@ -92,7 +93,7 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[]; force?: bo
 		/** Starts the clip where this word starts / ends it where this word ends (see word-cuts `cutAtWords`). */
 		startAtWord?: WordRef; endAfterWord?: WordRef;
 		/** `merge` (default) upserts these keys; `replace` first drops every keyframe of the element. */
-		keyframes?: AgentKeyframe[]; keyframesMode?: "merge" | "replace";
+		keyframes?: AgentKeyframe[]; keyframesMode?: "merge" | "replace" | "window";
 		/** What its properties do by themselves, after `keyframes`: each path given gets its rule, or loses it with null (see agent/rules). */
 		rules?: AgentRules;
 		/** Video and audio: plays at this rate, or on this speed ramp, keeping the source span (the clip gets longer or shorter), like the editor's speed. */
@@ -592,7 +593,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 			if (!voice || (voice.type !== "audio" && voice.type !== "video")) throw new Error(`captionOf: no audio or video clip ${element.captionOf} on this timeline (${addTag})`);
 			voiceId = voice.id;
 		}
-		const ctx: BuildContext = { canvas, keyframes: [], mediaFor, existing: list, created: [], attachments: [], rules: [], warnings: [] };
+		const ctx: BuildContext = { canvas, keyframes: [], mediaFor, existing: list, created: [], attachments: [], rules: [], motions: [], warnings: [] };
 		// Placed as usual first (defaults, track, place), then its cuts move out of words.
 		const placed = editTracks(sceneId, (tracks) => placeAgentElement({
 			tracks, sceneId, e: element, ref: track, ctx,
@@ -620,6 +621,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 	const placedElement = (sceneId: string, trackName: string, placed: { element: any }, ctx: BuildContext, result: any) => {
 		list = applyAgentKeyframes({ scenes: [...list, ...ctx.created], keyframes: ctx.keyframes, defaultSceneId: sceneId, strict: true });
 		list = applyPendingRules({ scenes: list, rules: ctx.rules, defaultSceneId: sceneId });
+		list = applyPendingMotions({ scenes: list, motions: ctx.motions, defaultSceneId: sceneId, rootSceneId, wordsFor });
 		// What followed a clip that this one replaces follows this one, with its keyframes and its place.
 		list = scenesUpToDate(attachAgentClips(list, ctx.attachments));
 		touched.push({ sceneId, elementId: placed.element.id });
@@ -838,11 +840,12 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 					if (op.keyframes !== undefined || op.keyframesMode !== undefined) {
 						if (!Array.isArray(op.keyframes)) throw new Error(`set: keyframes must be a list (${hit.element.agentId ?? hit.element.name})`);
 						const mode = op.keyframesMode ?? "merge";
-						if (mode !== "merge" && mode !== "replace") throw new Error(`set: unknown keyframesMode ${mode} (${hit.element.agentId ?? hit.element.name})`);
+						if (mode !== "merge" && mode !== "replace" && mode !== "window") throw new Error(`set: unknown keyframesMode ${mode} (${hit.element.agentId ?? hit.element.name})`);
 						if (mode === "replace") {
 							const { animations: _dropped, ...rest } = next;
 							next = rest;
 						}
+						if (mode === "window") next = clearKeyWindows(next, op.keyframes.flatMap((k) => keyframeTargets(next, k).map(({ propertyPath }) => ({ propertyPath, time: k.time }))));
 						// Every key is checked against its animation target (strict) before the op counts:
 						// one invalid key fails the op, so a `replace` never ends with keys dropped.
 						for (const k of op.keyframes) {
@@ -1001,7 +1004,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				result.agentId = element.agent_id;
 				const ref = keptTrack ? { name: hit.track.name, id: hit.track.id, type: hit.track.type } : op.track ?? { name: hit.track.name, id: hit.track.id };
 				// Media were loaded for the element as given; `element` is a new object built from it.
-				const ctx: BuildContext = { canvas, keyframes: [], mediaFor: (e) => mediaFor(e === element ? given as AgentElement : e), existing: list, created: [], attachments: [], rules: [], warnings: [] };
+				const ctx: BuildContext = { canvas, keyframes: [], mediaFor: (e) => mediaFor(e === element ? given as AgentElement : e), existing: list, created: [], attachments: [], rules: [], motions: [], warnings: [] };
 				// One edit: ripple editing sees a replacement, not a removal followed by an insertion.
 				const placed = editTracks(hit.sceneId, (tracks) => {
 					(orderedTracks(tracks).find((t) => t.id === hit.track.id) as any).elements.splice(hit.index, 1);
@@ -1016,7 +1019,10 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 						const ownRules = ctx.rules.filter(({ elementId }) => elementId === candidate.id);
 						ctx.rules = ctx.rules.filter(({ elementId }) => elementId !== candidate.id);
 						const animated = ownRules.reduce((clip, { rules, label }) => applyAgentRules(clip, rules, label, { tracks: sceneOf(hit.sceneId).tracks, scenes: list }), keyed);
-						const next = merge(hit, animated, stale);
+						const ownMotions = ctx.motions.filter(({ elementId }) => elementId === candidate.id);
+						ctx.motions = ctx.motions.filter(({ elementId }) => elementId !== candidate.id);
+						const moved = ownMotions.reduce((clip, pending) => moveClip(clip, pending, hit.sceneId, { scenes: list, rootSceneId, wordsFor }), animated);
+						const next = merge(hit, moved, stale);
 						if (next === old) throw new Error("the merged clip type cannot preserve the protected fields");
 						const fitted = validateKeptFit({ before: old, element: next, track, originalTrack: hit.track, source: next.sourceDuration });
 						return track.id === hit.track.id ? fitted : withHumanFields(fitted, (fitted.humanFields ?? []).filter((field) => field !== "track"));

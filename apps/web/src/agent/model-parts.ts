@@ -32,7 +32,7 @@ export async function modelPartsForDraft({ ops, elementsOf, scenes, rootSceneId,
 	mediaIdOf: (element: AgentElement) => string | undefined; open: (mediaId: string) => ModelSource | null | Promise<ModelSource | null>;
 }): Promise<Map<string, readonly string[]>> {
 	const named = new Map<string, readonly string[]>();
-	if (!ops.some((op) => op.op === "motion" || /"(part|hold)\./.test(JSON.stringify(op)))) return named;
+	if (!ops.some((op) => op.op === "motion" || /"(part|hold)\.|"motions"/.test(JSON.stringify(op)))) return named;
 	const ids = new Set<string | undefined>();
 	for (const op of ops) {
 		for (const element of elementsOf(op)) if (element) ids.add(mediaIdOf(element));

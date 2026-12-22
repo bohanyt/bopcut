@@ -133,27 +133,45 @@ It follows the surface (smooth normals; a mesh stored without normals gets them 
 - **Look:** the skin is embedded with nearest sampling, so it stays crisp. Use it with `modelShading:"flat"` for a lit blocky look.
 - **Use your own skins,** not a game's built-in characters.
 
-**Ready-made motions.** `{op:"motion", match, motion, start?, duration?, intensity?, speed?, side?, parts?}` puts a motion of a character's parts on the clip as ordinary keyframes on `part.<node>.*`, merged with its other keys, so everything stays editable.
+**Ready-made motions.** `{op:"motion", match, motion, start?, duration?, intensity?, speed?, side?, to?, face?, voice?, parts?}` puts a motion of a character's parts on the clip as ordinary keyframes on `part.<node>.*`, so everything stays editable. A character that is added brings its own: `motions:[{motion, start?, ...}, ...]` on the element, in an `add`, a compound or 3D scene, and a bundle. They go on after its `keyframes`, in the order given, so a whole scene with its acting is one op.
 - **Motions:**
   - `wave`: an arm swings up and out and waves at the top. Right arm by default; `side:"left"` for the left.
-  - `nod`: the head nods.
-  - `walk`: legs swing against each other, arms against the legs, and the figure bobs.
+  - `idle`: breathing. The arms open a little and close, and the head tilts with them. Without a `duration` it lasts to the end of the clip. It fills only the time nothing else moves those parts, and keeps every key that is there, so give it last to everyone who stands around. Characters with different names do not breathe in step.
+  - `nod`: the head nods. `shake`: the head turns from side to side ("no").
+  - `point`: an arm comes up straight ahead (`side:"left"` for the left). Turn the character with `rotationY` to what it points at.
+  - `shrug`: both arms open and the head tilts. `cheer`: both arms up, pumping, with small hops.
+  - `walk`: legs swing against each other, arms against the legs, and the figure bobs. With `to:{x, z}` (pixels, as in `transform.positionX` and `transform.positionZ`; one is enough) the clip also goes there, turned the short way to where it walks. `face:false` keeps the way it faces.
   - `jump`: a crouch, a spring up with the arms thrown up, the landing.
   - `talk`: small head bobs and turns on a speaking rhythm, and a hand gesture.
   - `talk` with `voice:<match of a voice clip>` speaks that clip's words: a nod on every word (bigger for long words), still in the pauses, a glance aside now and then, and the right hand opening each phrase (after a pause of 0.45 s or more).
     - The words are the voice media's own (from a `words` op, `asset.words`, or Get words in the editor), placed through the voice clip's start, trim and speed. Words the voice clip cuts off are left out.
     - Without `start` and `duration`, the motion spans the spoken words. With them, only the words inside that window are used.
-    - The voice clip must be in the character's scene. It is only read, so a locked one is fine.
+    - The voice may play in the character's scene or on another timeline, such as beside the 3D scene the character stands in: the words go through the place and trim of the clips between them. It is only read, so a locked one is fine.
+    - `voice` is a match, or just the clip's `agent_id`. A bundle's voice needs its words in the asset (`words`).
     - A voice without words is refused.
 - **Timing:** `start` is in seconds into the clip (default 0). `duration` has a default per motion (wave, walk and talk 2 s; nod and jump 1 s). `intensity` (0–3) scales the moves, and `speed` (0.25–4) the tempo.
-- **At rest at both ends:** every motion starts and ends at rest, so motions in a row join cleanly.
+- **From where the part is:** every motion starts and ends on the value the part has there (at rest when nothing moved it), so motions in a row join cleanly and a motion can go on a pose. It takes over its own stretch of the properties it moves: send it again with other settings and it replaces itself.
+- **An arm that holds something up** (turned more than 30°, by a param or keys) stays there while the character walks, jumps or talks.
+- **Past the clip:** a motion stops at the clip's end. One that starts after it is refused.
 - **Part names:** the defaults are the blocky character's (`Character` for the whole figure, `Body`, `Head`, `ArmR`, `ArmL`, `LegR`, `LegL`). `parts:{head:"Kepala", armR:"Lengan_kanan", ...}` maps them onto another rig. The limbs are `character`, `body`, `head`, `armR`, `armL`, `legR` and `legL`.
 - **The result:** `motion` and the number of `keyframes` added.
+- **In the editor:** **Ready-made motions** under **Parts** in the 3D tab has a button for each. It adds the motion at the playhead, and breathing to the whole clip. The buttons show when the model has the parts named above.
 
 ```json
 [{"op":"motion","match":{"agentId":"boc"},"motion":"wave","start":0.3,"duration":2},
  {"op":"motion","match":{"agentId":"boc"},"motion":"talk","start":2.4,"duration":2},
  {"op":"motion","match":{"agentId":"boc"},"motion":"jump","start":4.6}]
+```
+
+A scene whose two characters act, one of them on a voice that plays beside the scene:
+
+```json
+{"op":"compound","agent_id":"shop","name":"Shop","start":0,"duration":6,"space":"3d","elements":[
+ {"agent_id":"ann","name":"Ann","mediaId":"media-ann","start":0,"duration":6,"track":{"name":"Ann","type":"video"},
+  "motions":[{"motion":"talk","voice":"voice-1"},{"motion":"shrug","start":4},{"motion":"idle"}]},
+ {"agent_id":"ben","name":"Ben","mediaId":"media-ben","start":0,"duration":6,"track":{"name":"Ben","type":"video"},
+  "params":{"transform.positionX":900},
+  "motions":[{"motion":"walk","to":{"x":300},"duration":1.6},{"motion":"shake","start":4.4},{"motion":"idle"}]}]}
 ```
 
 **Keeping baked colors under flat light.** A material whose glTF `extras` has `"flatLight": false` keeps its own colors when the clip uses flat light, for parts whose shading is already in their colors (a gradient baked into a cylinder). The other materials of the model are still lit.
