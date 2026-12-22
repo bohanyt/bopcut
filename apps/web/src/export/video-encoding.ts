@@ -4,17 +4,24 @@ import type { VideoExportFormat } from "./index";
 /** Encoder settings an export's video needs in this browser, beyond its codec, size and bitrate. */
 export type VideoEncoding = { hardwareAcceleration?: "prefer-software" };
 
+/** What encodes an export's video: the graphics card (or another chip made for it), or the processor. */
+export type VideoEncoderKind = "hardware" | "software";
+
 /**
  * How this browser can encode the video: as it prefers, else in software. Null when it cannot at all,
  * for example a browser built without H.264. Asked before the export starts, so it fails at once.
+ *
+ * `encoder` is hardware where the browser has a hardware encoder for this video, which it then takes by
+ * itself. It is not asked for: "prefer-hardware" gains nothing there (#1976), and it would lose the way back
+ * to software that a browser left to choose has when a graphics card's encoder does not start.
  */
 export async function findVideoEncoding({ codec, width, height, bitrate }: {
 	codec: "avc" | "vp9"; width: number; height: number; bitrate: number;
-}): Promise<VideoEncoding | null> {
+}): Promise<{ settings: VideoEncoding; encoder: VideoEncoderKind } | null> {
 	const options = { width, height, bitrate, bitrateMode: "constant" as const };
-	const can = (extra: VideoEncoding) => canEncodeVideo(codec, { ...options, ...extra }).catch(() => false);
-	if (await can({})) return {};
-	if (await can({ hardwareAcceleration: "prefer-software" })) return { hardwareAcceleration: "prefer-software" };
+	const can = (extra: Pick<VideoEncodingConfig, "hardwareAcceleration">) => canEncodeVideo(codec, { ...options, ...extra }).catch(() => false);
+	if (await can({})) return { settings: {}, encoder: await can({ hardwareAcceleration: "prefer-hardware" }) ? "hardware" : "software" };
+	if (await can({ hardwareAcceleration: "prefer-software" })) return { settings: { hardwareAcceleration: "prefer-software" }, encoder: "software" };
 	return null;
 }
 

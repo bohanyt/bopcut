@@ -717,6 +717,7 @@ describe("export requests", () => {
 		expect(flat.note).toContain("needed fewer bits");
 		// Detailed footage fills it; a preset has no requested rate.
 		expect(videoBitrateReport({ targetBps: 12_000_000, encodedBytes: (11_900_000 * 10) / 8, seconds: 10 })).toEqual({ targetMbps: 12, measuredMbps: 11.9 });
+		expect(videoBitrateReport({ targetBps: 12_000_000, encodedBytes: (11_900_000 * 10) / 8, seconds: 10, encoder: "software" }).encoder).toBe("software");
 		expect(videoBitrateReport({ targetBps: 6_000_000, encodedBytes: 100, seconds: 0 })).toMatchObject({ measuredMbps: 0 });
 	});
 
