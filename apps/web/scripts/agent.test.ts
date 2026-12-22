@@ -33,6 +33,29 @@ test("a copy without packages is started by its launcher, not by installing them
 	}
 });
 
+test("draft takes ops from a file or reads an earlier draft; guide takes one topic", async () => {
+	const folder = await mkdtemp(path.join(tmpdir(), "bopcut-ops-"));
+	const file = path.join(folder, "ops.json");
+	try {
+		await writeFile(file, JSON.stringify([{ op: "delete", match: { agentId: "A" } }]));
+		expect(parseArgs(["draft", "--project-id", "demo", "--file", file, "--label", "Cut", "--based-on", "t1", "--atomic", "--on-conflict", "keep"])).toMatchObject({
+			command: "draft", timeoutMs: 120_000,
+			input: { projectId: "demo", draft: { label: "Cut", basedOn: "t1", atomic: true, onConflict: "keep", ops: [{ op: "delete" }] } },
+		});
+		expect(parseArgs(["draft", "--project-id", "demo", "--rev", "r1", "--detail", "full"])).toMatchObject({ input: { rev: "r1", detail: "full" } });
+		for (const wrong of [["draft", "--file", file], ["draft", "--project-id", "demo"], ["draft", "--project-id", "demo", "--file", file, "--rev", "r1"]]) {
+			expect(() => parseArgs(wrong)).toThrow("Use draft --project-id ID");
+		}
+		expect(() => parseArgs(["draft", "--project-id", "demo", "--file", path.join(folder, "none.json")])).toThrow("Could not read the ops");
+	} finally {
+		await unlink(file);
+		await rmdir(folder);
+	}
+	expect(parseArgs(["guide", "cut"])).toMatchObject({ command: "guide", topic: "cut" });
+	expect(parseArgs(["projects"])).toMatchObject({ command: "projects" });
+	expect(() => parseArgs(["guide", "cut", "set"])).toThrow("Use guide [TOPIC]");
+});
+
 test("transcript CLI parses its source, language, range, timeout and project", () => {
 	expect(parseArgs(["transcript", "https://example.com/video", "--lang", "es", "--range", "1:02-1:03.5",
 		"--timeout", "12", "--project-id", "demo"])).toMatchObject({
@@ -168,7 +191,7 @@ test("mixes lists a project's Mixes, and export takes the one to render", () => 
 });
 
 test("the CLI rejects deferred commands, unexpected options, and remote addresses", () => {
-	expect(() => parseArgs(["draft"])).toThrow("status|selection|notes");
+	expect(() => parseArgs(["changes"])).toThrow("status|selection|notes");
 	expect(() => parseArgs(["prefs"])).toThrow("status|selection|notes");
 	expect(() => parseArgs(["notes", "--fps", "30"])).toThrow("Unknown option");
 	expect(() => parseArgs(["status", "--timeout", "0"])).toThrow("timeout");
