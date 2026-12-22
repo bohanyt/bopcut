@@ -743,7 +743,7 @@ export const id = {
 	"projects.modifiedOn": "Diubah {date}",
 	"handoff.open": "Lanjutkan di Premiere atau DaVinci",
 	"handoff.title": "Lanjutkan di editor lain",
-	"handoff.body": "Kamu dapat file yang membuka timeline ini di sana: potongan, track, kecepatan, zoom, volume, dan fade. Buka di komputer tempat bopcut berjalan, dan jangan hapus proyek ini: file videonya dipakai bersama.",
+	"handoff.body": "Kamu dapat file yang membuka timeline ini di sana: potongan, trek, kecepatan, zoom, volume, dan fade. Buka di komputer tempat bopcut berjalan, dan jangan hapus proyek ini: file videonya dipakai bersama.",
 	"handoff.saved": "{file} ada di unduhan",
 	"handoff.next.premiere": "Di Premiere Pro, pilih File > Import.",
 	"handoff.next.resolve": "Di DaVinci Resolve, pilih File > Import > Timeline.",
