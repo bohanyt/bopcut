@@ -65,7 +65,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			"project-id": { type: "string" }, timeout: { type: "string" },
 			...(transcript && { lang: { type: "string" }, range: { type: "string" }, last: { type: "string" } }),
 			...(!transcript && command !== "draft-check" && command !== "scorecard" && command !== "voice" && command !== "separate" && command !== "denoise" && command !== "cutout" && command !== "upscale" && command !== "remove-area" && command !== "reverse" && command !== "stabilize" && command !== "image-to-3d" && command !== "auto-rig" && command !== "convert-video" && command !== "join-recording" && command !== "candidates" && command !== "find-media" && { url: { type: "string" } }),
-			...(command === "voice" && { name: { type: "string" }, text: { type: "string" }, "text-file": { type: "string" }, replace: { type: "boolean" }, voice: { type: "string" }, style: { type: "string" } }),
+			...(command === "voice" && { name: { type: "string" }, text: { type: "string" }, "text-file": { type: "string" }, replace: { type: "boolean" }, voice: { type: "string" }, style: { type: "string" }, speed: { type: "string" } }),
 			...((command === "separate" || command === "denoise" || command === "cutout" || command === "upscale" || command === "remove-area" || command === "reverse" || command === "stabilize") && { name: { type: "string" }, file: { type: "string" }, media: { type: "string" }, start: { type: "string" }, end: { type: "string" }, replace: { type: "boolean" } }),
 			...(command === "denoise" && { strength: { type: "string" }, "noise-start": { type: "string" }, "noise-end": { type: "string" } }),
 			...(command === "upscale" && { scale: { type: "string" } }),
@@ -142,10 +142,11 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 		const text = typeof values.text === "string" ? values.text : undefined;
 		const textFile = typeof values["text-file"] === "string" ? values["text-file"] : undefined;
 		if (typeof values.name !== "string" || (text === undefined) === (textFile === undefined)) {
-			throw new Error("Use voice --name NAME (--text TEXT | --text-file PATH) [--voice VOICE] [--style WORDS] [--replace] [--timeout SECONDS].");
+			throw new Error("Use voice --name NAME (--text TEXT | --text-file PATH) [--voice VOICE] [--style WORDS] [--speed NUMBER] [--replace] [--timeout SECONDS].");
 		}
 		return { command: "voice" as const, input: { name: values.name, text, textFile, replace: values.replace === true,
-			...(typeof values.voice === "string" && { voice: values.voice }), ...(typeof values.style === "string" && { style: values.style }) }, timeoutMs };
+			...(typeof values.voice === "string" && { voice: values.voice }), ...(typeof values.style === "string" && { style: values.style }),
+			...(typeof values.speed === "string" && { speed: Number(values.speed) }) }, timeoutMs };
 	}
 	if (command === "image-to-3d") {
 		const file = typeof values.file === "string" ? values.file : undefined;

@@ -68,7 +68,7 @@ afterEach(() => {
 	EditorCore.reset();
 	resetReadAloud();
 	useClipToolRuns.setState({ running: [] });
-	useVoiceChoice.setState({ voice: "Kore", style: "" });
+	useVoiceChoice.setState({ voice: "Kore", style: "", ownVoice: "", speed: 1 });
 });
 
 describe("Read aloud", () => {
@@ -172,6 +172,15 @@ describe("Read aloud", () => {
 		expect(voices().map(({ name, startTime, duration }) => ({ name, startTime, duration }))).toEqual([{ name: "Halo semua, hari ini kita mulai… · voice", startTime: t(2.5), duration: t(1) }]);
 		editor.command.undo();
 		expect(voices()).toEqual([]);
+		// A command of the person's own is asked for its own voice and speed, and never for a style.
+		useReadAloud.setState({ available: true, by: "command" });
+		await readTyped({ editor, text: "Halo", fetchImpl: watched });
+		useVoiceChoice.setState({ ownVoice: "id-f1", speed: 1.25 });
+		await readTyped({ editor, text: "Halo", fetchImpl: watched });
+		expect(bodies.slice(1)).toEqual([{ text: "Halo" }, { text: "Halo", voice: "id-f1", speed: 1.25 }]);
+		editor.command.undo();
+		editor.command.undo();
+		imported.length = 1;
 		// Another timeline is open when the voice is there.
 		const open = editor.scenes.getActiveScene();
 		const elsewhere = server({ onPost: () => { spyOn(editor.scenes, "getActiveSceneOrNull").mockImplementation(() => ({ ...open, id: "other" })); } });

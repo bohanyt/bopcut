@@ -11,5 +11,11 @@ export const VOICE_NAME = /^[\w-]{1,64}$/;
 /** How it should sound, in words: "excited, a little fast". */
 export const MAX_VOICE_STYLE = 300;
 
+/** How fast a command of the person's own can be asked to speak, 1 being its own speed. */
+export const MIN_VOICE_SPEED = 0.5;
+export const MAX_VOICE_SPEED = 2;
+/** What a command of the person's own offers (GET /api/agent/voice?own=1): its voices, and whether it takes a speed. */
+export type OwnVoices = { voices: { id: string; name: string }[]; speed: boolean };
+
 /** GET /api/agent/voice. `by`: a command of the person's own, which has its own voice, or the service their key is of. */
 export type VoiceAvailability = { available: boolean; by?: "command" | "google" | "openrouter" };

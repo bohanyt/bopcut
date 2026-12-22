@@ -10,7 +10,7 @@ const { resetReadAloud, useVoiceChoice } = await import("@/editing/read-aloud");
 const { VoiceView } = await import("./voice-view");
 
 const dom = new Window();
-const globals = { window: dom, document: dom.document, navigator: dom.navigator, HTMLElement: dom.HTMLElement, Node: dom.Node, Element: dom.Element, MutationObserver: dom.MutationObserver, ResizeObserver: dom.ResizeObserver, IS_REACT_ACT_ENVIRONMENT: true };
+const globals = { window: dom, document: dom.document, navigator: dom.navigator, HTMLElement: dom.HTMLElement, Node: dom.Node, Element: dom.Element, DocumentFragment: dom.DocumentFragment, MutationObserver: dom.MutationObserver, ResizeObserver: dom.ResizeObserver, IS_REACT_ACT_ENVIRONMENT: true };
 const originals = Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
 let root: Root | null = null;
 let fetched: ReturnType<typeof spyOn>;
@@ -24,7 +24,7 @@ afterEach(async () => {
 	dom.document.body.innerHTML = "";
 	fetched.mockRestore();
 	resetReadAloud();
-	useVoiceChoice.setState({ voice: "Kore", style: "" });
+	useVoiceChoice.setState({ voice: "Kore", style: "", ownVoice: "", speed: 1 });
 });
 afterAll(async () => {
 	await dom.close();
@@ -35,8 +35,8 @@ afterAll(async () => {
 });
 
 const query = (selector: string) => dom.document.querySelector(selector) as unknown as HTMLElement | null;
-async function show(answer: () => unknown) {
-	fetched = spyOn(globalThis, "fetch").mockImplementation((async () => Response.json(answer())) as unknown as typeof fetch);
+async function show(answer: (url: string) => unknown) {
+	fetched = spyOn(globalThis, "fetch").mockImplementation((async (url: unknown) => Response.json(answer(String(url)))) as unknown as typeof fetch);
 	const { createRoot } = await import("react-dom/client");
 	root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as never);
 	await act(async () => { root?.render(<LocaleProvider initialLocale="en"><VoiceView /></LocaleProvider>); });
@@ -58,6 +58,13 @@ test("without a key it says what is needed and links to Setup; back from there i
 	expect(dom.document.body.textContent).toContain("Made by Google with your key");
 	// Nothing to say yet.
 	expect((query("button[type='submit']") as HTMLButtonElement).disabled).toBe(true);
+});
+
+test("a command that lists its voices and takes a speed offers both, still without a style", async () => {
+	await show((url) => (url.includes("own=1") ? { voices: [{ id: "id-f1", name: "Sari" }], speed: true } : { available: true, by: "command" }));
+	expect([...dom.document.querySelectorAll("label")].map((label) => label.textContent)).toEqual(["Voice", "Speed"]);
+	expect(dom.document.querySelectorAll("button[role='combobox']")).toHaveLength(2);
+	expect(query("input")).toBeNull();
 });
 
 test("a command of the person's own has its own voice: no voice or style to pick", async () => {

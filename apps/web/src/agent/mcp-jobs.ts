@@ -398,13 +398,14 @@ export async function readLink(args: Args, context: JobContext): Promise<JobAnsw
 const VOICE_TIMEOUT_MS = 600_000;
 
 export async function makeVoice(args: Args, context: JobContext): Promise<JobAnswer> {
-	const { name, text, replace, voice, style } = args;
+	const { name, text, replace, voice, style, speed } = args;
 	if (typeof name !== "string" || !voiceName.test(name)) throw new Error("Pass a name of 1 to 64 letters, digits, - or _.");
 	if (typeof text !== "string" || !text.trim()) throw new Error("Pass the words to speak as text.");
 	if (text.length > MAX_VOICE_TEXT) throw new Error(`The text is longer than ${MAX_VOICE_TEXT} characters. Split it into parts.`);
 	if (replace !== undefined && typeof replace !== "boolean") throw new Error("Pass replace as true or false.");
 	if (voice !== undefined && typeof voice !== "string") throw new Error("Pass voice as a name, such as Kore.");
 	if (style !== undefined && typeof style !== "string") throw new Error("Pass style as words, such as \"calm and slow\".");
+	if (speed !== undefined && typeof speed !== "number") throw new Error("Pass speed as a number, such as 1.1.");
 	if (!context.tts || (typeof context.tts === "string" && !context.tts.trim())) throw new Error(VOICE_NOT_SET_UP);
 	if (replace !== true && await fs.lstat(path.join(context.filesRoot, "voice", `${name}.wav`)).then(() => true, () => false)) {
 		throw new Error(`voice/${name}.wav already exists. Pass replace: true to make it again, or choose another name.`);
@@ -413,7 +414,7 @@ export async function makeVoice(args: Args, context: JobContext): Promise<JobAns
 	const deadline = AbortSignal.timeout(VOICE_TIMEOUT_MS);
 	const job = track("voice", null, controller, "speaking", async () => {
 		try {
-			return await voiceCommand({ name, text, replace: replace === true, voice, style }, context.filesRoot,
+			return await voiceCommand({ name, text, replace: replace === true, voice, style, speed }, context.filesRoot,
 				AbortSignal.any([controller.signal, deadline]), context.tts);
 		} catch (error) {
 			if (deadline.aborted) throw new Error(`Timed out after ${VOICE_TIMEOUT_MS / 1000} s while making the voice; the previous file is unchanged.`);

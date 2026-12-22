@@ -356,6 +356,8 @@ export const id = {
 	"readAloud.text": "Yang diucapkan",
 	"readAloud.textPlaceholder": "Ketik yang diucapkan suaranya",
 	"readAloud.voice": "Suara",
+	"readAloud.ownDefault": "Bawaan perintahnya",
+	"readAloud.speed": "Kecepatan",
 	"readAloud.style": "Gaya bicaranya",
 	"readAloud.stylePlaceholder": "semangat, agak cepat",
 	"readAloud.add": "Tambahkan suaranya",

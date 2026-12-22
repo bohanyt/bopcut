@@ -93,6 +93,7 @@ test("voice takes a name and exactly one text source", () => {
 		command: "voice", input: { name: "hook", text: "Halo", replace: false }, timeoutMs: 600_000,
 	});
 	expect(parseArgs(["voice", "--name", "hook", "--text-file", "a.txt", "--replace"])).toMatchObject({ input: { textFile: "a.txt", replace: true } });
+	expect(parseArgs(["voice", "--name", "hook", "--text", "Halo", "--voice", "id-f1", "--speed", "1.1"])).toMatchObject({ input: { voice: "id-f1", speed: 1.1 } });
 	expect(() => parseArgs(["voice", "--name", "hook"])).toThrow("Use voice --name NAME");
 	expect(() => parseArgs(["voice", "--name", "hook", "--text", "a", "--text-file", "b"])).toThrow("Use voice --name NAME");
 });

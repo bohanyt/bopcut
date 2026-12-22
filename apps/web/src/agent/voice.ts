@@ -8,7 +8,8 @@ import { commandFromSetting, type Runner } from "@/retrieval/server";
 import { atomicWrite, renameWithRetry } from "@/services/storage/server/files";
 import { type HostedVoice, hostedVoice, speakHosted } from "./hosted-voice";
 import { fileInside } from "./inside";
-import { MAX_VOICE_STYLE, VOICE_NAME } from "./voice-options";
+import { ownVoices } from "./own-voices";
+import { MAX_VOICE_SPEED, MAX_VOICE_STYLE, MIN_VOICE_SPEED, VOICE_NAME } from "./voice-options";
 
 export const MAX_VOICE_TEXT = 100_000;
 const MAX_VOICE_BYTES = 1024 * 1024 * 1024;
@@ -16,8 +17,12 @@ export const voiceName = /^[\w-]{1,64}$/;
 
 export type VoiceInput = {
 	name: string; text?: string; textFile?: string; replace: boolean;
-	/** For a hosted voice: one of the service's voices, and how it should sound, in words. */
-	voice?: string; style?: string;
+	/** One of the service's voices, or one the command lists. */
+	voice?: string;
+	/** For a hosted voice: how it should sound, in words. */
+	style?: string;
+	/** For a command that takes one: 1 is its own speed. */
+	speed?: number;
 };
 /** What speaks: the command in BOPENCUT_TTS, or the service of the key saved in Setup. */
 export type VoiceTool = string | HostedVoice;
@@ -68,8 +73,8 @@ export async function agentFilesFolder(filesRoot: string, name: string) {
 /**
  * Speaks a text with the configured text-to-speech command (BOPENCUT_TTS), or with the service of the key
  * saved in Setup, and saves `voice/<name>.wav`, plus `voice/<name>.wav.words.json` with the word times.
- * The command is called as `<BOPENCUT_TTS> --text-file IN --out OUT.wav --words OUT.json`, and may report
- * them. A service reports none: the same key's speech-to-text listens to the take for them.
+ * The command is called as `<BOPENCUT_TTS> --text-file IN --out OUT.wav --words OUT.json`, plus `--voice ID`
+ * and `--speed N` when asked for and it says it takes them (own-voices), and may report the word times. A service reports none: the same key's speech-to-text listens to the take for them.
  */
 export async function voiceCommand(input: VoiceInput, filesRoot: string, signal: AbortSignal,
 	setting: VoiceTool | undefined = voiceTool(), { runner = runHeavyTool, fetchImpl = fetch, listen = listenForWords }: {
@@ -79,9 +84,18 @@ export async function voiceCommand(input: VoiceInput, filesRoot: string, signal:
 	const hosted = typeof setting === "object" ? setting : null;
 	const tool = typeof setting === "string" && setting.trim() ? commandFromSetting(setting, "") : [];
 	if (!hosted && !tool[0]) throw new Error(VOICE_NOT_SET_UP);
-	const { voice, style = "" } = input;
-	if (!hosted && (voice !== undefined || style.trim())) throw new Error("A voice and a style are for the hosted voices: the command in BOPENCUT_TTS has its own.");
-	if (voice !== undefined && !VOICE_NAME.test(voice)) throw new Error("Pass the voice as one of the service's names, such as Kore.");
+	const { voice, style = "", speed } = input;
+	if (!hosted && style.trim()) throw new Error("A style is for the hosted voices: the command in BOPENCUT_TTS takes none.");
+	if (hosted && speed !== undefined) throw new Error("A speed is for a command in BOPENCUT_TTS. Say it in the style instead, such as \"a little fast\".");
+	if (speed !== undefined && !(speed >= MIN_VOICE_SPEED && speed <= MAX_VOICE_SPEED)) throw new Error(`Pass a speed from ${MIN_VOICE_SPEED} to ${MAX_VOICE_SPEED}; 1 is the voice's own.`);
+	if (!hosted && (voice !== undefined || speed !== undefined)) {
+		const own = await ownVoices(setting as string, signal);
+		if (voice !== undefined && !own.voices.some(({ id }) => id === voice)) {
+			throw new Error(own.voices.length ? `The command in BOPENCUT_TTS has no voice "${voice}". It has: ${own.voices.map(({ id }) => id).join(", ")}.` : "The command in BOPENCUT_TTS lists no voices to choose from (see AGENT.md, voice).");
+		}
+		if (speed !== undefined && !own.speed) throw new Error("The command in BOPENCUT_TTS does not say it takes a speed (see AGENT.md, voice).");
+	}
+	if (hosted && voice !== undefined && !VOICE_NAME.test(voice)) throw new Error("Pass the voice as one of the service's names, such as Kore.");
 	if (style.length > MAX_VOICE_STYLE) throw new Error(`Describe the style in up to ${MAX_VOICE_STYLE} characters.`);
 	let text = input.text;
 	if (input.textFile !== undefined) {
@@ -106,7 +120,8 @@ export async function voiceCommand(input: VoiceInput, filesRoot: string, signal:
 		if (hosted) await fs.writeFile(out, await speakHosted(hosted, { text, voice, style: style.trim() || undefined, signal: active, fetchImpl }));
 		else try {
 			await fs.writeFile(textFile, text, "utf8");
-			await runner(tool[0], [...tool.slice(1), "--text-file", textFile, "--out", out, "--words", wordsFile], active, filesRoot);
+			await runner(tool[0], [...tool.slice(1), "--text-file", textFile, "--out", out, "--words", wordsFile,
+				...(voice !== undefined ? ["--voice", voice] : []), ...(speed !== undefined ? ["--speed", String(speed)] : [])], active, filesRoot);
 		} catch (error) {
 			if (error instanceof Cancelled || active.aborted) throw error;
 			const e = error as NodeJS.ErrnoException & { stderr?: string };

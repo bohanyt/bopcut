@@ -353,6 +353,8 @@ export const en = {
 	"readAloud.text": "What to say",
 	"readAloud.textPlaceholder": "Type what the voice says",
 	"readAloud.voice": "Voice",
+	"readAloud.ownDefault": "The command's own",
+	"readAloud.speed": "Speed",
 	"readAloud.style": "How it should sound",
 	"readAloud.stylePlaceholder": "excited, a little fast",
 	"readAloud.add": "Add the voice",

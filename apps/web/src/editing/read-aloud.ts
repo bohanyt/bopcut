@@ -6,7 +6,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { toast } from "sonner";
 import { AddMediaAssetCommand, BatchCommand } from "@/commands";
-import { DEFAULT_VOICE, type VoiceAvailability } from "@/agent/voice-options";
+import { DEFAULT_VOICE, type OwnVoices, type VoiceAvailability } from "@/agent/voice-options";
 import type { Command } from "@/commands/base-command";
 import { InsertElementCommand } from "@/commands/timeline";
 import { UpdateElementsCommand } from "@/commands/timeline/element/update-elements";
@@ -35,13 +35,35 @@ export function loadReadAloud(fetchImpl: typeof fetch = fetch, { again = false }
 	return asked;
 }
 
-/** The voice and style last chosen in the Voice tab, for a hosted voice; the text clips' Read aloud uses them too. */
-export const useVoiceChoice = create<{ voice: string; style: string }>()(persist(() => ({ voice: DEFAULT_VOICE as string, style: "" }), { name: "voice-choice" }));
+/** What the person's own command offers: null until the Voice tab has asked. */
+export const useOwnVoices = create<{ own: OwnVoices | null }>(() => ({ own: null }));
+
+/** Asks what voices the person's own command has. It may take the command a while, so only the Voice tab asks. */
+export async function loadOwnVoices(fetchImpl: typeof fetch = fetch): Promise<void> {
+	if (useOwnVoices.getState().own) return;
+	const own = await fetchImpl("/api/agent/voice?own=1", { cache: "no-store" }).then((response) => (response.ok ? (response.json() as Promise<OwnVoices>) : null)).catch(() => null);
+	if (Array.isArray(own?.voices)) useOwnVoices.setState({ own });
+}
+
+/**
+ * What was last chosen in the Voice tab; the text clips' Read aloud uses it too. `voice` and `style` are for a
+ * hosted voice, `ownVoice` ("" is the command's default) and `speed` for a command of the person's own.
+ */
+export const useVoiceChoice = create<{ voice: string; style: string; ownVoice: string; speed: number }>()(
+	persist(() => ({ voice: DEFAULT_VOICE as string, style: "", ownVoice: "", speed: 1 }), { name: "voice-choice" }));
+
+/** What to ask of the voice in use. */
+function voiceAsked() {
+	const { voice, style, ownVoice, speed } = useVoiceChoice.getState();
+	if (useReadAloud.getState().by === "command") return { ...(ownVoice && { voice: ownVoice }), ...(speed !== 1 && { speed }) };
+	return { voice, ...(style.trim() && { style: style.trim() }) };
+}
 
 /** For tests: ask again. */
 export function resetReadAloud() {
 	asked = null;
 	useReadAloud.setState({ available: null, by: undefined });
+	useOwnVoices.setState({ own: null });
 }
 
 type SpokenWord = { text: string; start: number; end: number };
@@ -85,9 +107,8 @@ async function speak({ editor, session, text, name, signal, fetchImpl }: {
 	editor: EditorCore; session: { projectId: string; signal: AbortSignal }; text: string; name: string; signal: AbortSignal; fetchImpl: typeof fetch;
 }): Promise<{ mediaId: string; duration: number; words?: SpokenWord[] }> {
 	const t = getBrowserTranslator();
-	const { voice, style } = useVoiceChoice.getState();
 	const response = await fetchImpl("/api/agent/voice", {
-		method: "POST", headers: { "Content-Type": "application/json" }, signal, body: JSON.stringify({ text, voice, ...(style.trim() && { style: style.trim() }) }),
+		method: "POST", headers: { "Content-Type": "application/json" }, signal, body: JSON.stringify({ text, ...voiceAsked() }),
 	});
 	const answer = (await response.json().catch(() => ({ error: t("separate.failedServer") }))) as SpeechAnswer;
 	if (!response.ok || answer.error !== undefined) throw new Error(answer.error ?? t("separate.failedServer"));
