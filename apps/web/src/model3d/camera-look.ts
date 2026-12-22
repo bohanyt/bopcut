@@ -67,20 +67,20 @@ varying vec2 at;
 float widthAt(float z) { return widest * min(1.5, max(0.0, abs(z - focus) / z - 0.04)); }
 void main() {
 	float here = distanceAt(at), own = widthAt(here);
-	vec4 sum = texture2D(map, at);
-	float count = 1.0;
-	float around = widest * 1.5;
+	float around = widest * 1.5, weights = around / 224.0;
+	vec4 sum = texture2D(map, at) * weights;
 	float turn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831853;
 	for (int i = 0; i < 56; i++) {
-		float radius = around * sqrt((float(i) + 0.5) / 56.0), angle = turn + float(i) * 2.3999632;
+		// Closer together near the middle, so a slight blur has enough of them too; each counts for the ring it stands for.
+		float radius = around * (float(i) + 0.5) / 56.0, weight = radius / 28.0, angle = turn + float(i) * 2.3999632;
 		vec2 p = at + vec2(cos(angle), sin(angle)) * radius * pixel;
 		float z = distanceAt(p), width = widthAt(z);
 		// What is behind does not spill over what is sharp in front of it.
 		if (z > here) width = min(width, own * 2.0);
-		sum += mix(sum / count, textureLod(map, p, 0.0), smoothstep(radius - 1.0, radius + 1.0, width));
-		count += 1.0;
+		sum += mix(sum / weights, textureLod(map, p, 0.0), smoothstep(radius - 1.0, radius + 1.0, width)) * weight;
+		weights += weight;
 	}
-	gl_FragColor = sum / count;
+	gl_FragColor = sum / weights;
 }`;
 
 const BRIGHT = `
