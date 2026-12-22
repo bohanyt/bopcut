@@ -60,7 +60,15 @@ test("on a tall frame, text where an app's buttons sit is named; an empty timeli
 	});
 	const canvas = { width: 1080, height: 1920 };
 	expect(checkBeforeExport({ root, scenes: [root], assets: [asset("media-a")], missing: new Set(), canvas, measure }))
-		.toEqual([{ kind: "text-under-buttons", at: 0, elementId: "low" }]);
+		.toEqual([{ kind: "text-under-buttons", at: 0, elementId: "low", side: "bottom" }]);
+	// The buttons on the right start below the upper part of the frame: a wide text is under them in the middle, not up there.
+	const wide = (positionY: number) => {
+		const at = scene("main", { ...root.tracks, overlay: [{ ...root.tracks.overlay[0], elements: [placed("wide", 0, 2, { fontSize: 3, "transform.positionX": 360, "transform.positionY": positionY })] } as never] });
+		return checkBeforeExport({ root: at, scenes: [at], assets: [asset("media-a")], missing: new Set(), canvas, measure });
+	};
+	expect(wide(200)).toEqual([{ kind: "text-under-buttons", at: 0, elementId: "wide", side: "right" }]);
+	expect(wide(-470)).toEqual([]);
+	expect(wide(-840)).toEqual([{ kind: "text-under-buttons", at: 0, elementId: "wide", side: "top" }]);
 	const empty = scene("main", { overlay: [], main: { ...root.tracks.main, elements: [] }, audio: [] });
 	expect(checkBeforeExport({ root: empty, scenes: [empty], assets: [], missing: new Set(), canvas, measure })).toEqual([]);
 });

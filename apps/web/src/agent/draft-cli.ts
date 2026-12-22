@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import { callTool } from "./mcp-call";
+import { callTool, cannotReach } from "./mcp-call";
 import type { MAX_DRAFT_WAIT_SECONDS } from "./mcp-drafts";
 
 type Fields = Record<string, unknown>;
@@ -12,7 +12,7 @@ const DRAFT_FIELDS = ["label", "sceneId", "basedOn", "atomic", "onConflict"] as 
 async function ask(origin: string, name: string, args: Fields, signal: AbortSignal) {
 	return callTool({ origin, name, args, signal }).catch((error) => {
 		if (signal.aborted) throw signal.reason;
-		throw new Error(`Cannot reach the editor at ${origin}: ${error instanceof Error ? error.message : String(error)}`);
+		throw cannotReach(origin, error);
 	});
 }
 

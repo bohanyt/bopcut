@@ -15,6 +15,7 @@ export const REVIEW_LIMITS = {
 	clippedWordSeconds: 0.06, // Ignore small differences in stored word timings.
 	pauseRatio: 2, pauseDelta: 0.25, // Compare with local speech instead of a global cadence.
 	margin: 0.02, overlayBottom: 0.18, overlayRight: 0.12, overlayTop: 0.08,
+	overlayRightFrom: 0.4, // The column of buttons on the right starts about here, down from the top; above it nothing is covered.
 	phoneTextPx: 12, portraitWidth: 360, landscapeWidth: 640,
 	readCharsPerSecond: 15, minReadSeconds: 0.7,
 	overlap: 0.10, cover: 0.90, layeredBox: 0.90,

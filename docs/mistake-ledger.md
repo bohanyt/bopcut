@@ -28,6 +28,7 @@ New entries take the next ID. `apps/web/src/agent/mistake-ledger.test.ts` fails 
 | L014 | A clip dropped, moved, picked or drafted onto a locked track landed there and was stuck under the lock. | #1422 | `apps/web/src/agent/locked-track.test.ts` › an agent's clip never lands on a locked track reached by alias or by a replace |
 | L015 | A draft put a text far too big or outside the frame, and the agent was told nothing. | #1981 | `apps/web/src/agent/after-draft-checks.test.ts` › a text set far too big, and one put at Y 5000, each come back with one line that names the fix; a good draft with none |
 | L016 | A part taken from an upright video came at under half its size, so it was blurry in a vertical edit. | #2068 | `apps/web/src/retrieval/retrieval.test.ts` › video: the size is the shorter side's (an upright video keeps its own), then the encoding, cut and browser cookies |
+| L017 | A caption above the middle of a tall frame was told it was under a phone app's buttons, and the advice (nearer the centre) made it worse. | #4 | `apps/web/src/agent/after-draft-checks.test.ts` › a wide caption in a tall frame is under the app's buttons in the middle, not above them, and the fix says what helps (L017) |
 
 ## Scorecard
 

@@ -28,7 +28,9 @@ export type ExportCheck =
 	| { kind: "empty-end"; at: number; to: number }
 	| { kind: "cut-word"; at: number; elementId: string; word: string }
 	| { kind: "review" | "rejected"; at: number; note: string }
-	| { kind: "text-outside" | "text-at-edge" | "text-under-buttons"; at: number; elementId: string };
+	| { kind: "text-outside" | "text-at-edge"; at: number; elementId: string }
+	/** `side`: where the app's buttons are that cover it. */
+	| { kind: "text-under-buttons"; at: number; elementId: string; side: "bottom" | "top" | "right" };
 
 export type ExportCheckKind = ExportCheck["kind"];
 
@@ -121,7 +123,7 @@ export function checkBeforeExport({
 			if (text.kind === "text-at-edge") {
 				found.push({ ...base, kind: Number(text.values.margin) < 0 ? "text-outside" : "text-at-edge" });
 			} else if (text.kind === "text-in-app-overlay") {
-				found.push({ ...base, kind: "text-under-buttons" });
+				found.push({ ...base, kind: "text-under-buttons", side: text.values.side as "bottom" | "top" | "right" });
 			}
 		}
 	}
