@@ -22,6 +22,7 @@ import { applyTimelineOps, MAX_MCP_OPS, readChanges, readTimeline } from "./mcp-
 import { mcpOutcome, noteMcpCall, noteMcpClient } from "./mcp-presence";
 import { projectBrief } from "./brief-server";
 import { saveTakes, TakeFilesError } from "@/recording/take-files-server";
+import { EDITOR_TARGETS, isEditorTarget } from "@/export/editor-targets";
 import { addAgentSources, BriefFullError, BriefSourcesError } from "@/brief/brief-store-server";
 import { MAX_CANDIDATES } from "@/candidates/candidates";
 import { proposeCandidates, readCandidates } from "@/candidates/candidates-server";
@@ -304,6 +305,21 @@ export const MCP_TOOLS = [
 		description: "Copies the narration recorded in the editor to takes/<projectId>/ in the workspace: one sound file per script line, named by its code (A01.wav; of several takes of a line, the one on the timeline), and takes.json. " +
 			"Answers the same list: each file's lines and text, its length, the parts of it that play (at: seconds of the timeline, from: seconds of the file), and missing, the lines nobody recorded.",
 		inputSchema: { type: "object", properties: { projectId }, required: ["projectId"], additionalProperties: false },
+		annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+	},
+	{
+		name: "save_editor_timeline", title: "Save the timeline for another editor",
+		description: "Writes the timeline to exports/ in the workspace as a file Premiere Pro or DaVinci Resolve opens (Final Cut Pro 7 XML), when the person wants to go on there. " +
+			"Cuts, tracks, speed, position, size, rotation, opacity, volume, fades and compound clips go along. `left` lists what does not (texts, effects, transitions, 3D): tell the person. " +
+			"Captions are saved beside it as .srt. The file points at the project's own media files, so it opens on the computer bopcut runs on.",
+		inputSchema: {
+			type: "object", required: ["projectId", "for"], additionalProperties: false,
+			properties: {
+				projectId,
+				for: { type: "string", enum: [...EDITOR_TARGETS], description: "The editor that will open it: the two read stereo sound differently." },
+				sceneId: { type: "string", description: "A Mix from list_mixes (default the root timeline)." },
+			},
+		},
 		annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 	},
 	{
@@ -1069,6 +1085,14 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 		case "save_takes": {
 			const saved = await saveTakes({ workspace, projectId: requireProject(args) }).catch((error: unknown) => { if (error instanceof TakeFilesError) return error; throw error; });
 			return saved instanceof TakeFilesError ? failure(saved.message) : structured({ value: saved });
+		}
+		case "save_editor_timeline": {
+			if (!isEditorTarget(args.for)) throw new Error("Pass for: premiere or resolve.");
+			const { saveEditorTimeline } = await import("./editor-timeline-server");
+			return structured({ value: await saveEditorTimeline({
+				workspace, projectId: requireProject(args), target: args.for, signal: signal ?? new AbortController().signal,
+				...(typeof args.sceneId === "string" && { sceneId: args.sceneId }),
+			}) });
 		}
 		case "plan_clean_takes": {
 			const query: Record<string, string> = { projectId: requireProject(args) };

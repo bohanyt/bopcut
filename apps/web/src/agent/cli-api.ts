@@ -10,6 +10,7 @@ import { readSilencePlan, readTranscriptView } from "./transcript-view-server";
 import { DEFAULT_SILENCE_OPTIONS, planInRange } from "./silence-plan";
 import { readCleanTakesPlan } from "./clean-takes-server";
 import { saveTakes, TakeFilesError } from "@/recording/take-files-server";
+import { isEditorTarget } from "@/export/editor-targets";
 import { getStoredWords } from "@/transcription/stored-words-server";
 import { readMusicBeats } from "./music-beats-server";
 import { applyTimelineOps, readChanges, readTimeline } from "./mcp-ops";
@@ -193,6 +194,19 @@ export async function handleCli(req: Request, action: string, workspace: string)
 			} catch (error) {
 				if (error instanceof TakeFilesError) return json({ error: error.message }, error.status);
 				throw error;
+			}
+		}
+		if (action === "editor-timeline" && req.method === "POST") {
+			const body = await readJsonLimited(req, 10_000).catch(() => null) as { target?: unknown; sceneId?: unknown } | null | typeof TOO_LARGE;
+			const { target, sceneId } = body && typeof body === "object" ? body as { target?: unknown; sceneId?: unknown } : {};
+			if (!requested || !isEditorTarget(target) || (sceneId !== undefined && typeof sceneId !== "string")) {
+				return json({ error: "Use editor-timeline --project-id ID --for premiere|resolve [--scene-id ID]." }, 400);
+			}
+			try {
+				const { saveEditorTimeline } = await import("./editor-timeline-server");
+				return json(await saveEditorTimeline({ workspace, projectId: requested, sceneId, target, signal: req.signal }));
+			} catch (error) {
+				return json({ error: error instanceof Error ? error.message : "Could not write the timeline." }, 400);
 			}
 		}
 		if (action === "clean-takes" && req.method === "GET") {

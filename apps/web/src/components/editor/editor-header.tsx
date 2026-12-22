@@ -36,6 +36,7 @@ import { FeedbackButton } from "@/components/feedback-button";
 import { IconTooltip } from "@/components/ui/icon-tooltip";
 import { leaveSheetEntry } from "@/components/editor/phone-sheet";
 import { saveProjectFile } from "@/project/project-file";
+import { HandoffDialog } from "./handoff-dialog";
 
 export function EditorHeader() {
 	return (
@@ -121,7 +122,7 @@ export function LeaveWhileExporting({ onStay, onLeave }: { onStay: () => void; o
 export function ProjectDropdown() {
 	const { t } = useI18n();
 	const [openDialog, setOpenDialog] = useState<
-		"delete" | "rename" | "shortcuts" | "leave-export" | null
+		"delete" | "rename" | "shortcuts" | "leave-export" | "handoff" | null
 	>(null);
 	const [isExiting, setIsExiting] = useState(false);
 	const router = useRouter();
@@ -258,6 +259,10 @@ export function ProjectDropdown() {
 						{t("projectFile.saveWithoutMedia")}
 					</DropdownMenuItem>
 
+					<DropdownMenuItem onClick={() => setOpenDialog("handoff")} data-handoff="open">
+						{t("handoff.open")}
+					</DropdownMenuItem>
+
 					<DropdownMenuItem
 						onClick={() => setOpenDialog("shortcuts")}
 						icon={<HugeiconsIcon icon={CommandIcon} />}
@@ -289,6 +294,7 @@ export function ProjectDropdown() {
 					/>
 				</DialogContent>
 			</Dialog>
+			{openDialog === "handoff" && <HandoffDialog returnFocusTo={menuTriggerRef} onClose={() => setOpenDialog(null)} />}
 			<VersionsDialog menu={menuTriggerRef} />
 			<ShortcutsDialog
 				isOpen={openDialog === "shortcuts"}

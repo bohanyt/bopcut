@@ -17,7 +17,7 @@ import { isHttpUrl, parseTime } from "../src/retrieval/time";
 import { joinNegativeValues } from "./cli-args";
 import { loadEnvLocal } from "./retrieval-cli";
 
-const commands = ["status", "selection", "notes", "export", "frames", "transcript", "transcript-view", "words", "narration-plan", "view", "review", "draft-check", "scorecard", "voice", "separate", "denoise", "cutout", "upscale", "remove-area", "reverse", "stabilize", "image-to-3d", "auto-rig", "convert-video", "join-recording", "candidates", "find-media", "silence-plan", "beats", "clean-takes", "save-takes", "read-timeline", "apply-ops", "read-changes", "mixes", "angles", "versions", "assemble", "import", "update-project", "packs", "templates"] as const;
+const commands = ["status", "selection", "notes", "export", "frames", "transcript", "transcript-view", "words", "narration-plan", "view", "review", "draft-check", "scorecard", "voice", "separate", "denoise", "cutout", "upscale", "remove-area", "reverse", "stabilize", "image-to-3d", "auto-rig", "convert-video", "join-recording", "candidates", "find-media", "silence-plan", "beats", "clean-takes", "save-takes", "editor-timeline", "read-timeline", "apply-ops", "read-changes", "mixes", "angles", "versions", "assemble", "import", "update-project", "packs", "templates"] as const;
 type Command = typeof commands[number];
 const usage = `Use: bun run agent <${commands.join("|")}> [--project-id ID] [--timeout SECONDS]`;
 const transcriptUsage = "Use: bun run agent transcript <url> [--lang CODE] [--range START-END | --last T] [--timeout S] [--project-id ID]";
@@ -93,6 +93,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 				// The answer is always JSON; the flag is accepted like on the commands that also print text.
 				json: { type: "boolean" } }),
 			...(command === "beats" && { media: { type: "string" }, "scene-id": { type: "string" }, json: { type: "boolean" } }),
+			...(command === "editor-timeline" && { for: { type: "string" }, "scene-id": { type: "string" } }),
 			...(command === "read-timeline" && { "scene-id": { type: "string" }, "track-ids": { type: "string" }, "element-ids": { type: "string" }, json: { type: "boolean" } }),
 			...(command === "apply-ops" && { file: { type: "string" }, force: { type: "boolean" }, json: { type: "boolean" } }),
 			...(command === "read-changes" && { after: { type: "string" }, json: { type: "boolean" } }),
@@ -353,7 +354,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 		if (typeof values.after !== "string" || !/^\d+$/.test(values.after)) throw new Error("Use read-changes --project-id ID --after SEQ (the seq from read-timeline or apply-ops).");
 		return { after: values.after };
 	})() : undefined;
-	let post: { ops: unknown[]; force: boolean } | { name: string } | { media: string; language?: string; again: boolean } | Record<string, never> | undefined;
+	let post: { ops: unknown[]; force: boolean } | { name: string } | { media: string; language?: string; again: boolean } | { target: string; sceneId?: string } | Record<string, never> | undefined;
 	if (command === "words") {
 		if (!projectId || typeof values.media !== "string" || !values.media.trim()) throw new Error("Use words --project-id ID --media NAME [--language CODE] [--again] [--timeout SECONDS].");
 		post = { media: values.media, ...(typeof values.language === "string" && { language: values.language }), again: values.again === true };
@@ -362,6 +363,10 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 	if (command === "save-takes") {
 		if (!projectId) throw new Error("Use save-takes --project-id ID.");
 		post = {};
+	}
+	if (command === "editor-timeline") {
+		if (!projectId || (values.for !== "premiere" && values.for !== "resolve")) throw new Error("Use editor-timeline --project-id ID --for premiere|resolve [--scene-id ID].");
+		post = { target: values.for, ...(typeof values["scene-id"] === "string" && { sceneId: values["scene-id"] }) };
 	}
 	if (command === "apply-ops") {
 		if (typeof values.file !== "string" || !values.file.trim()) throw new Error("Use apply-ops --project-id ID --file OPS.json [--force]: a JSON list of ops, or {ops}.");
