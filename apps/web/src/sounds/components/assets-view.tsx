@@ -30,6 +30,7 @@ import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
 import { SOUNDS_NOT_SET_UP, soundSearchFailure, useSoundSearch } from "@/sounds/use-sound-search";
 import { useSoundsStore } from "@/sounds/sounds-store";
 import { MusicLibraryView, SfxLibraryView } from "@/sounds/components/library-search-view";
+import { VoiceView } from "@/sounds/components/voice-view";
 import type { SavedSound, SoundEffect } from "@/sounds/types";
 import { cn } from "@/utils/ui";
 import {
@@ -51,6 +52,7 @@ export function SoundsView() {
 						<TabsTrigger value="library">{t("sounds.library")}</TabsTrigger>
 						<TabsTrigger value="music">{t("sounds.music")}</TabsTrigger>
 						<TabsTrigger value="sound-effects">{t("sounds.effects")}</TabsTrigger>
+						<TabsTrigger value="voice">{t("readAloud.tab")}</TabsTrigger>
 						<TabsTrigger value="saved">{t("common.saved")}</TabsTrigger>
 					</TabsList>
 				</div>
@@ -72,6 +74,12 @@ export function SoundsView() {
 					className="mt-0 flex min-h-0 flex-1 flex-col p-5 pt-0"
 				>
 					<SoundEffectsView />
+				</TabsContent>
+				<TabsContent
+					value="voice"
+					className="mt-0 flex min-h-0 flex-1 flex-col p-5 pt-0"
+				>
+					<VoiceView />
 				</TabsContent>
 				<TabsContent
 					value="saved"

@@ -212,7 +212,7 @@ test("make_voice speaks with the configured command and saves the take with its 
 	expect(await call("make_voice", { name: "../hook", text: "Halo" }, voice)).toMatchObject({ isError: true, content: [{ text: expect.stringContaining("Pass a name") }] });
 	expect(await call("make_voice", { name: "intro", text: " " }, voice)).toMatchObject({ isError: true });
 	expect(await call("make_voice", { name: "intro", text: "Halo" }, { ...voice, tts: undefined }))
-		.toMatchObject({ isError: true, content: [{ text: expect.stringContaining("Set BOPENCUT_TTS") }] });
+		.toMatchObject({ isError: true, content: [{ text: expect.stringContaining("or set BOPENCUT_TTS") }] });
 });
 
 test("separate_voice splits a range of a recording into a voice and a background as a job", async () => {

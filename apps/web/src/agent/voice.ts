@@ -6,13 +6,27 @@ import { Cancelled } from "@/retrieval/jobs";
 import { runHeavyTool, withToolScratch } from "@/retrieval/process";
 import { commandFromSetting, type Runner } from "@/retrieval/server";
 import { atomicWrite, renameWithRetry } from "@/services/storage/server/files";
+import { type HostedVoice, hostedVoice, speakHosted } from "./hosted-voice";
 import { fileInside } from "./inside";
+import { MAX_VOICE_STYLE, VOICE_NAME } from "./voice-options";
 
 export const MAX_VOICE_TEXT = 100_000;
 const MAX_VOICE_BYTES = 1024 * 1024 * 1024;
 export const voiceName = /^[\w-]{1,64}$/;
 
-export type VoiceInput = { name: string; text?: string; textFile?: string; replace: boolean };
+export type VoiceInput = {
+	name: string; text?: string; textFile?: string; replace: boolean;
+	/** For a hosted voice: one of the service's voices, and how it should sound, in words. */
+	voice?: string; style?: string;
+};
+/** What speaks: the command in BOPENCUT_TTS, or the service of the key saved in Setup. */
+export type VoiceTool = string | HostedVoice;
+
+/** The command when one is set, else the saved key's voice; undefined with neither. */
+export function voiceTool(env: Record<string, string | undefined> = process.env): VoiceTool | undefined {
+	return env.BOPENCUT_TTS?.trim() || hostedVoice(env) || undefined;
+}
+export const VOICE_NOT_SET_UP = "Reading aloud is not set up: paste a key of Google or OpenRouter in the Setup tab of the home page, or set BOPENCUT_TTS to a text-to-speech command (see AGENT.md, voice).";
 
 /** Duration in seconds of a PCM or float WAV from its header, or null when the bytes are not a readable WAV. */
 export function wavDuration(header: Uint8Array, fileSize: number): number | null {
@@ -52,15 +66,23 @@ export async function agentFilesFolder(filesRoot: string, name: string) {
 }
 
 /**
- * Speaks a text with the configured text-to-speech command (BOPENCUT_TTS) and saves
- * `voice/<name>.wav`, plus `voice/<name>.wav.words.json` when the command reports word times.
- * The command is called as `<BOPENCUT_TTS> --text-file IN --out OUT.wav --words OUT.json`.
+ * Speaks a text with the configured text-to-speech command (BOPENCUT_TTS), or with the service of the key
+ * saved in Setup, and saves `voice/<name>.wav`, plus `voice/<name>.wav.words.json` with the word times.
+ * The command is called as `<BOPENCUT_TTS> --text-file IN --out OUT.wav --words OUT.json`, and may report
+ * them. A service reports none: the same key's speech-to-text listens to the take for them.
  */
 export async function voiceCommand(input: VoiceInput, filesRoot: string, signal: AbortSignal,
-	setting = process.env.BOPENCUT_TTS, runner: Runner = runHeavyTool) {
+	setting: VoiceTool | undefined = voiceTool(), { runner = runHeavyTool, fetchImpl = fetch, listen = listenForWords }: {
+		runner?: Runner; fetchImpl?: typeof fetch; listen?: typeof listenForWords;
+	} = {}) {
 	if (!voiceName.test(input.name)) throw new Error("Pass --name with 1-64 letters, digits, - or _.");
-	const tool = setting?.trim() ? commandFromSetting(setting, "") : [];
-	if (!tool[0]) throw new Error("Set BOPENCUT_TTS to a text-to-speech command first (see AGENT.md, voice).");
+	const hosted = typeof setting === "object" ? setting : null;
+	const tool = typeof setting === "string" && setting.trim() ? commandFromSetting(setting, "") : [];
+	if (!hosted && !tool[0]) throw new Error(VOICE_NOT_SET_UP);
+	const { voice, style = "" } = input;
+	if (!hosted && (voice !== undefined || style.trim())) throw new Error("A voice and a style are for the hosted voices: the command in BOPENCUT_TTS has its own.");
+	if (voice !== undefined && !VOICE_NAME.test(voice)) throw new Error("Pass the voice as one of the service's names, such as Kore.");
+	if (style.length > MAX_VOICE_STYLE) throw new Error(`Describe the style in up to ${MAX_VOICE_STYLE} characters.`);
 	let text = input.text;
 	if (input.textFile !== undefined) {
 		const file = await fileInside(filesRoot, input.textFile);
@@ -81,8 +103,9 @@ export async function voiceCommand(input: VoiceInput, filesRoot: string, signal:
 		const textFile = path.join(scratch, "text.txt");
 		const out = path.join(scratch, "voice.wav");
 		const wordsFile = path.join(scratch, "words.json");
-		await fs.writeFile(textFile, text, "utf8");
-		try {
+		if (hosted) await fs.writeFile(out, await speakHosted(hosted, { text, voice, style: style.trim() || undefined, signal: active, fetchImpl }));
+		else try {
+			await fs.writeFile(textFile, text, "utf8");
 			await runner(tool[0], [...tool.slice(1), "--text-file", textFile, "--out", out, "--words", wordsFile], active, filesRoot);
 		} catch (error) {
 			if (error instanceof Cancelled || active.aborted) throw error;
@@ -106,8 +129,15 @@ export async function voiceCommand(input: VoiceInput, filesRoot: string, signal:
 
 		const warnings: string[] = [];
 		let words: SourceWord[] | null = null;
-		const reported = await fs.readFile(wordsFile, "utf8").catch(() => null);
-		if (reported !== null) {
+		const reported = hosted ? null : await fs.readFile(wordsFile, "utf8").catch(() => null);
+		if (hosted) {
+			// The take is good without them.
+			words = await listen(out, { filesRoot, signal: active, fetchImpl }).catch((error: unknown) => {
+				if (active.aborted) throw error;
+				warnings.push(`No word times: ${error instanceof Error ? error.message : String(error)}`);
+				return null;
+			});
+		} else if (reported !== null) {
 			try {
 				words = parseSourceWords(JSON.parse(reported));
 			} catch {
@@ -139,4 +169,13 @@ export async function voiceCommand(input: VoiceInput, filesRoot: string, signal:
 			asset: { path: relative, type: "audio" as const, name: input.name, ...(words && { words }) },
 		};
 	});
+}
+
+/** The words of a spoken take with their times, heard by the speech-to-text of the key in use; null without any. */
+async function listenForWords(file: string, { filesRoot, signal, fetchImpl }: { filesRoot: string; signal: AbortSignal; fetchImpl: typeof fetch }): Promise<SourceWord[] | null> {
+	const { ffmpegSpeechEncoder, hearWords, hostedWordsConfig } = await import("@/transcription/hosted-words-server");
+	const config = hostedWordsConfig();
+	if (!config) return null;
+	const { words } = await hearWords({ file, workspace: filesRoot, config, encode: ffmpegSpeechEncoder(), fetchImpl, signal });
+	return words.length ? words : null;
 }

@@ -79,7 +79,7 @@ test("voice keeps an existing take unless --replace, and a replacement without w
 });
 
 test("voice explains a missing setting, a failing command, a non-WAV output and paths outside the files root", async () => {
-	await expect(speak({ text: "Halo" }, "")).rejects.toThrow("Set BOPENCUT_TTS");
+	await expect(speak({ text: "Halo" }, "")).rejects.toThrow("or set BOPENCUT_TTS");
 	await expect(speak({ text: "fail" })).rejects.toThrow("The text-to-speech command failed: voice model missing");
 	await expect(speak({ text: "mp3" })).rejects.toThrow("not a WAV file");
 	await expect(speak({ text: "Halo" }, `"${path.join(root, "missing-tts")}"`)).rejects.toThrow("not found");

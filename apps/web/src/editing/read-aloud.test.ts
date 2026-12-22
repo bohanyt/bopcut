@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import type { MediaAsset } from "@/media/types";
 import type { TProject } from "@/project/types";
 import type { TScene, TextElement, TimelineElement, UploadAudioElement } from "@/timeline";
@@ -9,7 +9,7 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 	gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false,
 }));
 const { EditorCore } = await import("@/core");
-const { loadReadAloud, readAloud, resetReadAloud, spokenCaption, useReadAloud } = await import("./read-aloud");
+const { loadReadAloud, readAloud, readTyped, resetReadAloud, spokenCaption, useReadAloud, useTypedVoice, useVoiceChoice } = await import("./read-aloud");
 const { useClipToolRuns } = await import("./clip-tool");
 
 const line = (id: string, start: number, duration: number, content: string, extra: Partial<TextElement> = {}) =>
@@ -68,6 +68,7 @@ afterEach(() => {
 	EditorCore.reset();
 	resetReadAloud();
 	useClipToolRuns.setState({ running: [] });
+	useVoiceChoice.setState({ voice: "Kore", style: "" });
 });
 
 describe("Read aloud", () => {
@@ -153,6 +154,31 @@ describe("Read aloud", () => {
 		const locked = server();
 		await readAloud({ editor: lockedEditor, clips: [ref("hook")], fetchImpl: locked.fetchImpl });
 		expect(locked.posted).toEqual([]);
+	});
+
+	test("typed words go to the playhead in the voice last chosen, one Undo step; not into another timeline opened meanwhile", async () => {
+		const editor = setup([]);
+		const imported = importing(editor);
+		spyOn(editor.playback, "getCurrentTime").mockImplementation(() => t(2.5));
+		useVoiceChoice.setState({ voice: "Puck", style: "  calm " });
+		const bodies: unknown[] = [];
+		const { fetchImpl } = server();
+		const watched = (async (url: string, init?: RequestInit) => {
+			if (init?.body) bodies.push(JSON.parse(String(init.body)));
+			return fetchImpl(url, init);
+		}) as unknown as typeof fetch;
+		await readTyped({ editor, text: " Halo semua, hari ini kita mulai dari yang paling gampang ", fetchImpl: watched });
+		expect(bodies).toEqual([{ text: "Halo semua, hari ini kita mulai dari yang paling gampang", voice: "Puck", style: "calm" }]);
+		expect(voices().map(({ name, startTime, duration }) => ({ name, startTime, duration }))).toEqual([{ name: "Halo semua, hari ini kita mulai… · voice", startTime: t(2.5), duration: t(1) }]);
+		editor.command.undo();
+		expect(voices()).toEqual([]);
+		// Another timeline is open when the voice is there.
+		const open = editor.scenes.getActiveScene();
+		const elsewhere = server({ onPost: () => { spyOn(editor.scenes, "getActiveSceneOrNull").mockImplementation(() => ({ ...open, id: "other" })); } });
+		await readTyped({ editor, text: "Halo", fetchImpl: elsewhere.fetchImpl });
+		expect(voices()).toEqual([]);
+		expect(imported).toHaveLength(2);
+		expect(useTypedVoice.getState().running).toBe(false);
 	});
 
 	test("a server error or a cancel places nothing and frees the texts", async () => {

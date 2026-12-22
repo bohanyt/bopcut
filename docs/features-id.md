@@ -67,6 +67,7 @@
 ## Suara
 
 - **Efek audio:** pilih klip yang ada suaranya, buka tab **Efek audio**, lalu **Tambah efek**. Efeknya berurutan dari atas ke bawah dan bisa diseret untuk ditukar, masing-masing bisa dimatikan sebentar, dan **Dengar tanpa efek** membandingkannya dengan yang asli. Semuanya kedengaran saat itu juga sambil diputar, dan sama persis di hasil ekspor. **Pakai di klip lain di jalur ini** menyalinnya ke seluruh trek. [Detail](agent/audio.md)
+- **Suara dari teks.** Ketik di tab **Narasi** panel suara, atau klik kanan teks lalu pilih **Bacakan**. Pilih satu dari dua belas suara dan tulis gaya bicaranya, misalnya "semangat, agak cepat". Butuh key Google atau OpenRouter (Google punya yang gratis), dan bisa bahasa Indonesia.
 - **Ubah suaranya:** robot, radio, gema, atau teredam seperti dari balik tembok, dengan kekuatan yang bisa diatur. **Pitch** di tab Audio menaikkan atau menurunkan nada sampai satu oktaf, dari tupai sampai monster, tanpa mengubah panjang klip.
 - **Equalizer:** seret titik di grafiknya sambil melihat isi suaranya bergerak di belakang kurva. Ada potongan bawah dan atas, dua shelf, dan tiga titik tengah, plus preset seperti suara jernih, podcast, telepon, dan radio AM.
 - **Compressor** dengan tiga karakter: **Bersih** persis seperti angkanya, **Tajam** yang cepat untuk teriakan, dan **Halus** yang lembut untuk narasi. Meterannya menunjukkan seberapa banyak suaranya ditekan.
