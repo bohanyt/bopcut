@@ -18,7 +18,7 @@ import { isForeignOrigin } from "./origin";
 import { readJsonLimited, TOO_LARGE } from "./request-body";
 import { MAX_FRAMES } from "./render-input";
 import { MAX_VOICE_TEXT, voiceTool } from "./voice";
-import { DEFAULT_VOICE, HOSTED_VOICES, MAX_VOICE_STYLE } from "./voice-options";
+import { DEFAULT_VOICE, HOSTED_VOICES, MAX_VOICE_SPEED, MAX_VOICE_STYLE, MIN_VOICE_SPEED } from "./voice-options";
 import { applyTimelineOps, MAX_MCP_OPS, readChanges, readTimeline } from "./mcp-ops";
 import { mcpOutcome, noteMcpCall, noteMcpClient } from "./mcp-presence";
 import { projectBrief } from "./brief-server";
@@ -540,8 +540,9 @@ export const MCP_TOOLS = [
 			properties: {
 				name: { type: "string", pattern: "^[\\w-]{1,64}$", description: "File name without extension: 1 to 64 letters, digits, - or _." },
 				text: { type: "string", maxLength: MAX_VOICE_TEXT, description: "The words to speak." },
-				voice: { type: "string", description: `Only with a saved key: ${HOSTED_VOICES.map(([name, character]) => `${name} (${character})`).join(", ")}. Default ${DEFAULT_VOICE}.` },
+				voice: { type: "string", description: `With a saved key: ${HOSTED_VOICES.map(([name, character]) => `${name} (${character})`).join(", ")}. Default ${DEFAULT_VOICE}. With BOPENCUT_TTS: one the command lists; a wrong one is answered with the list.` },
 				style: { type: "string", maxLength: MAX_VOICE_STYLE, description: "Only with a saved key: how it should sound, in words, such as \"excited, a little fast\"." },
+				speed: { type: "number", minimum: MIN_VOICE_SPEED, maximum: MAX_VOICE_SPEED, description: "Only with a BOPENCUT_TTS command that takes a speed; 1 is its own." },
 				replace: { type: "boolean", description: "Make a name that exists again. The old take stays until the new one is done." },
 			},
 		},

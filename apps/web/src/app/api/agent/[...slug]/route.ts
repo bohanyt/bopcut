@@ -50,7 +50,7 @@ import { handleToolGet, handleToolPost } from "@/agent/tool-route";
 import { handleBlender } from "@/agent/blender-server";
 import { handleLineUp } from "@/multicam/line-up-server";
 import { handleBeats } from "@/agent/music-beats-server";
-import { handleVoiceGet, handleVoicePost } from "@/agent/voice-route";
+import { handleOwnVoicesGet, handleVoiceGet, handleVoicePost } from "@/agent/voice-route";
 
 const WORKSPACE = path.resolve(process.env.AGENT_WORKSPACE ?? path.join(process.cwd(), "..", "..", "workspace"));
 const FILES_ROOT = path.resolve(process.env.AGENT_FILES_ROOT ?? WORKSPACE);
@@ -139,7 +139,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
 	// Open in Blender: whether this computer has it, and a model saved there (agent/blender-server.ts).
 	if (slug[0] === "blender" && slug.length <= 2) return handleBlender(req, slug[1]);
 	// Whether Read aloud can run (BOPENCUT_TTS is set).
-	if (slug[0] === "voice" && slug.length === 1) return handleVoiceGet();
+	if (slug[0] === "voice" && slug.length === 1) return new URL(req.url).searchParams.has("own") ? handleOwnVoicesGet(req) : handleVoiceGet();
 	// A bundle an agent sent, for the hidden browser that imports it (key: its import).
 	if (slug[0] === "import" && slug.length === 2) return importedBundleResponse(slug[1]);
 	try {
