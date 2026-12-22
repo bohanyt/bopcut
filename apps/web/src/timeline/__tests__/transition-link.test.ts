@@ -10,7 +10,7 @@ const { EditorCore } = await import("@/core");
 const { DeleteElementsCommand, DuplicateElementsCommand, SplitElementsCommand, ToggleTrackVisibilityCommand, UpdateElementsCommand } = await import("@/commands/timeline");
 const { computeAgentDraft } = await import("@/agent/draft");
 const { collectVisibleMedia } = await import("@/services/renderer/scene-builder");
-const { followTransitionSources, partsHiddenWithTheirClip } = await import("../transition-link");
+const { followTransitionSources, holdsLastPicture, partsHiddenWithTheirClip } = await import("../transition-link");
 const { copyClipboardEntry } = await import("@/clipboard");
 const { PasteCommand } = await import("@/commands/timeline/clipboard");
 const { freezeFrameTracks } = await import("@/timeline/freeze-frame");
@@ -483,9 +483,9 @@ describe("the clip before the cut, after other edits", () => {
 		expect(part?.transitionFrom).toBe("Z");
 	});
 
-	test("a crossfade that runs out of footage gets shorter and still fades all the way, its sound too", () => {
-		const tracks = withTransition("crossfade")[0].tracks;
-		expect(partIn(tracks)?.params.fadeOut).toBe(0.5);
+	test("a crossfade of a clip that cannot hold its last picture gets shorter where it runs out, and still fades all the way", () => {
+		const compound = { ...video({ id: "A", start: 0, duration: 2 }), type: "compound", sceneId: "inner", mediaId: undefined } as unknown as VideoElement;
+		const tracks = draft({ scenes: root([compound, video({ id: "B", start: 2, duration: 2 })]), ops: [{ op: "transition", match: { agentId: "B" }, type: "crossfade" }] })[0].tracks;
 		// A lengthened to 0.2 s before the end of its file, B moved to its new end.
 		const after = { ...tracks, main: { ...tracks.main, elements: tracks.main.elements.map((element) =>
 			element.id === "A" ? { ...element, duration: T(9.8), trimEnd: T(0.2) }
@@ -494,7 +494,26 @@ describe("the clip before the cut, after other edits", () => {
 		expect(footage(part)).toEqual([9.8, 0.2, 9.8, 0, 1]);
 		const keys = (part?.animations?.opacity as { keys: { time: number; value: number }[] } | undefined)?.keys ?? [];
 		expect(keys.map(({ time, value }) => [s(time), value])).toEqual([[0, 1], [0.2, 0]]);
-		expect(part?.params.fadeOut).toBeCloseTo(0.2, 6);
+	});
+
+	test("a video before that is lengthened up to the end of its file holds its last picture, and goes on again when shortened", () => {
+		const before = withTransition("crossfade")[0].tracks;
+		/** A ends `left` seconds before the end of its file, with B at its end. */
+		const ending = (tracks: SceneTracks, left: number): SceneTracks => ({ ...tracks, main: { ...tracks.main, elements: tracks.main.elements.map((element) =>
+			element.id === "A" ? { ...element, duration: T(10 - left), trimEnd: T(left) } : element.id === "B" ? { ...element, startTime: T(10 - left) } : element) } });
+		const follow = (tracks: SceneTracks, left: number) => followTransitionSources({ before: tracks, after: ending(tracks, left) });
+		const some = follow(before, 0.2);
+		expect(footage(partIn(some))?.slice(0, 4)).toEqual([9.8, 0.5, 9.8, 0]);
+		expect(partIn(some)).toMatchObject({ isSourceAudioEnabled: false, retime: { rate: 1, points: [{ rate: 1, easing: "hold" }, { rate: 0.01 }] } });
+		const none = follow(some, 0);
+		expect(footage(partIn(none))).toEqual([10, 0.5, 9.995, 0, 0.01]);
+		// Nothing changed: the part stays as it is.
+		expect(partIn(follow(none, 0))).toBe(partIn(none));
+		expect(partIn(follow(some, 0.2))).toBe(partIn(some));
+		// Shortened again, from either: its own footage from the cut on.
+		expect(footage(partIn(follow(none, 3)))).toEqual([7, 0.5, 7, 2.5, 1]);
+		expect(footage(partIn(follow(some, 3)))).toEqual([7, 0.5, 7, 2.5, 1]);
+		expect([before, some, none, follow(none, 3)].map((tracks) => holdsLastPicture({ tracks, elementId: "B" }))).toEqual([false, true, true, false]);
 	});
 
 	test("a crossfade starts from how the clip before looks at its new end (its own keys)", () => {

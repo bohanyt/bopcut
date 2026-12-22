@@ -3604,6 +3604,7 @@ export const id = {
 	"transitionMenu.shortened": "Dipendekkan jadi {seconds} dtk",
 	"transitionMenu.shortenedFootage": "Footage klip sebelumnya habis setelah ujungnya.",
 	"transitionMenu.shortenedClip": "Transisi tidak bisa lebih panjang dari klip setelah potongan.",
+	"transitionMenu.held": "Footage klip sebelumnya habis: frame terakhirnya ditahan.",
 	"transitionMenu.footageLimit": "Maksimal {seconds} dtk: footage klip sebelumnya habis",
 	"transitionMenu.more": "Transisi lainnya…",
 	"agentToast.retryDraft": "Baca ulang snapshot lalu kirim ulang draf.",

@@ -11,7 +11,8 @@ import type { CurveHandle, ScalarAnimationKey, ScalarChannel } from "@/animation
 import { scaleAnimationTimes } from "@/animation/keyframes";
 import { shownSpan } from "@/multicam/angles";
 import { hasMotionBlur } from "@/rendering/motion-blur";
-import { clipSourceEnd, clipSpeed, sameSpeed, speedCurve } from "@/retime";
+import { clipSourceEnd, clipSpeed, hasSpeedRamp, sameSpeed, speedCurve } from "@/retime";
+import { MIN_RETIME_RATE } from "@/retime/rate";
 import { resolveAnimationPathValueAtTime } from "@/animation/resolve";
 import { type Attachment, attachmentOfCopy } from "@/attach/follow";
 import { getNormalizedCubicBezierForScalarSegment } from "@/animation/curve-bridge";
@@ -300,11 +301,35 @@ export function footageAfterEnd(element: TimelineElement, scenes?: readonly TSce
 	return speedCurve({ retime: retimeOf(element), trimStart: end }).clipAt(Math.max(0, after));
 }
 
+/** A video holds its last picture by playing its last moment this slowly: 5 s of it take 0.05 s of footage. */
+const HOLD_RATE = MIN_RETIME_RATE;
+const isHeldPicture = (element: TimelineElement) => {
+	const retime = retimeOf(element);
+	return !hasSpeedRamp(retime) && retime?.rate === HOLD_RATE;
+};
+/** Whether the transition into the clip `elementId` holds the last picture of the clip before, for all of it or its end. */
+export const holdsLastPicture = ({ tracks, elementId }: { tracks: SceneTracks; elementId: string }) =>
+	transitionPartsOf({ tracks, elementId }).some(({ element }) => isContinuationPart(element) && (isHeldPicture(element) || retimeOf(element)?.points?.at(-1)?.rate === HOLD_RATE));
+/** Whether a clip whose footage ran out can go on with its last picture. */
+export const canHoldLastPicture = (element: TimelineElement) => element.type === "video";
+
+/**
+ * The end of a video from `from` (media ticks) as a part of `duration` that is longer than the footage left
+ * until `to`: what is left at the clip's speed, then the last picture held.
+ */
+export function heldFootage({ clip, from, to, duration }: { clip: TimelineElement; from: number; to: number; duration: number }): Pick<TimelineElement, "trimStart" | "trimEnd"> & { retime: RetimeConfig } {
+	const ticks = (value: number) => mediaTime({ ticks: Math.round(value) });
+	const rate = clipSpeed(clip).rateAt(clip.duration);
+	const plays = rate > HOLD_RATE ? (to - from - HOLD_RATE * duration) / (rate - HOLD_RATE) : 0;
+	if (plays < LAST_FRAME) return { trimStart: ticks(Math.max(0, to - HOLD_RATE * duration)), trimEnd: ticks(0), retime: { rate: HOLD_RATE } };
+	return { trimStart: ticks(from), trimEnd: ticks(0), retime: { rate, points: [{ time: ticks(from), rate, easing: "hold" }, { time: ticks(from + plays * rate), rate: HOLD_RATE }] } };
+}
+
 /**
  * How long a transition into the clip `elementId` can be, in seconds on whole frames, as the transition op
  * would make it. `any`: at most the op's longest and the clip's own length. `continuation`: for a kind that
- * continues the clip before (all but a flash or dip), also no longer than that clip's footage past its end;
- * null with no clip before. Either is 0 when it is under two frames (no transition fits). Null for a clip
+ * continues the clip before (all but a flash or dip), also no longer than that clip's footage past its end
+ * (a video holds its last picture instead); null with no clip before. Either is 0 when it is under two frames (no transition fits). Null for a clip
  * not in `tracks`.
  */
 export function transitionRoom({ tracks, scenes, elementId, fps }: {
@@ -322,7 +347,7 @@ export function transitionRoom({ tracks, scenes, elementId, fps }: {
 		if (!element) continue;
 		const any = Math.min(wholeFrames(MAX_TRANSITION_SECONDS * TICKS_PER_SECOND), wholeFrames(element.duration));
 		const before = clipBeforeCut({ track, element, frameTicks });
-		return { any: seconds(any), continuation: before ? seconds(Math.min(any, wholeFrames(footageAfterEnd(before, scenes)))) : null };
+		return { any: seconds(any), continuation: !before ? null : canHoldLastPicture(before) ? seconds(any) : seconds(Math.min(any, wholeFrames(footageAfterEnd(before, scenes)))) };
 	}
 	return null;
 }
@@ -553,22 +578,26 @@ function startedFromClipEnd({ part, clip, before, partBefore }: {
 
 /**
  * `part` going on from the new end of the clip before the cut: from the footage the clip now ends on,
- * at its speed, for as long as that footage lasts; null when none is left. The part keeps its place
+ * at its speed, for as long as that footage lasts, and a video's last picture after that; null when none is
+ * left of another clip. The part keeps its place
  * (where `followTransitionSources` put it) and, as far as the footage allows, its length; when it gets
  * shorter its keys and sound fade-out shrink with it, so it still fades or slides all the way. It
  * starts from how the clip now looks as it ends (`startedFromClipEnd`).
  */
 function continued({ part, clip, before, partBefore }: GoOn & { part: TimelineElement }): TimelineElement | null {
-	const retime = retimeOf(clip);
 	// How much later on the timeline the part started than a continuation from the clip's end would
-	// (none for a part the op made at an exact cut), kept as it was.
-	const lead = partBefore.startTime - before.startTime - clipSpeed(before).clipAt(partBefore.trimStart - before.trimStart);
-	const trimStart = Math.round(clip.trimStart + clipSpeed(clip).sourceAt(part.startTime - clip.startTime - lead));
-	const speed = speedCurve({ retime, trimStart });
+	// (none for a part the op made at an exact cut, or that holds a picture), kept as it was.
+	const lead = isHeldPicture(partBefore) ? 0 : partBefore.startTime - before.startTime - clipSpeed(before).clipAt(partBefore.trimStart - before.trimStart);
+	const from = Math.round(clip.trimStart + clipSpeed(clip).sourceAt(part.startTime - clip.startTime - lead));
+	const speed = speedCurve({ retime: retimeOf(clip), trimStart: from });
 	const total = clip.sourceDuration ?? (clip.type === "video" || clip.type === "audio" ? clipSourceEnd(clip) + clip.trimEnd : undefined);
-	const duration = total === undefined ? part.duration : Math.min(part.duration, Math.floor(speed.clipAt(total - trimStart)));
+	const lasts = total === undefined ? part.duration : Math.min(part.duration, Math.floor(speed.clipAt(total - from)));
+	const held = total !== undefined && lasts < part.duration && canHoldLastPicture(clip) ? heldFootage({ clip, from, to: total, duration: part.duration }) : undefined;
+	const duration = held ? part.duration : lasts;
 	if (duration <= 0) return null;
-	const trimEnd = total === undefined ? part.trimEnd : Math.max(0, Math.round(total - trimStart - speed.sourceAt(duration)));
+	const retime = held ? held.retime : retimeOf(clip);
+	const trimStart = held ? held.trimStart : from;
+	const trimEnd = held ? held.trimEnd : total === undefined ? part.trimEnd : Math.max(0, Math.round(total - from - speed.sourceAt(duration)));
 	const started = startedFromClipEnd({ part, clip, before, partBefore });
 	if (trimStart === part.trimStart && duration === part.duration && trimEnd === part.trimEnd && sameSpeed(retime, retimeOf(part))
 		&& part.transitionFrom === clip.id && angleIdOf(part) === angleIdOf(clip) && started.params === part.params && started.animations === part.animations) return part;
@@ -586,6 +615,8 @@ function continued({ part, clip, before, partBefore }: GoOn & { part: TimelineEl
 		duration: mediaTime({ ticks: duration }),
 		trimEnd: mediaTime({ ticks: trimEnd }),
 		transitionFrom: clip.id,
+		// A held picture has no sound of its own.
+		...(held && { isSourceAudioEnabled: false }),
 	} as TimelineElement;
 }
 

@@ -85,17 +85,19 @@ describe("mixed transitions", () => {
 	});
 	test("a transition shorter than asked says so, and transitionRoom tells the room before it is set", () => {
 		const fps = { numerator: 30, denominator: 1 };
-		// A has 0.3 s of footage past its end; B is 2 s long.
-		const scenes = pair({ trimEnd: T(0.3), sourceDuration: T(2.3) });
+		// A compound clip with 0.3 s left past its end; B is 2 s long.
+		const compound = { type: "compound", sceneId: "inner" };
+		const scenes = pair({ ...compound, trimEnd: T(0.3), sourceDuration: T(2.3) });
 		expect(transitionRoom({ tracks: scenes[0].tracks, elementId: "B", fps })).toEqual({ any: 2, continuation: 0.3 });
 		expect(run(scenes, { type: "wipe", duration: 1 }).results[0]).toMatchObject({ ok: true, duration: 0.3, shortened: true });
 		expect(run(scenes, { type: "crossfade", duration: 0.3 }).results[0]).not.toHaveProperty("shortened");
 		// A flash needs no footage: only the clip's own length holds it back.
 		expect(run(scenes, { type: "flash", duration: 1 }).results[0]).not.toHaveProperty("shortened");
 		expect(run(scenes, { type: "flash", duration: 3 }).results[0]).toMatchObject({ ok: true, duration: 2, shortened: true });
-		// No footage left; no clip before; a picture before, which never runs out.
-		expect(transitionRoom({ tracks: pair({ trimEnd: T(0), sourceDuration: T(2) })[0].tracks, elementId: "B", fps })?.continuation).toBe(0);
+		// Nothing left; no clip before; a picture before, which never runs out; a video before, which holds its last picture.
+		expect(transitionRoom({ tracks: pair({ ...compound, trimEnd: T(0), sourceDuration: T(2) })[0].tracks, elementId: "B", fps })?.continuation).toBe(0);
 		expect(transitionRoom({ tracks: scenes[0].tracks, elementId: "A", fps })).toEqual({ any: 2, continuation: null });
 		expect(transitionRoom({ tracks: pair({ type: "image", sourceDuration: undefined })[0].tracks, elementId: "B", fps })?.continuation).toBe(2);
+		expect(transitionRoom({ tracks: pair({ trimEnd: T(0), sourceDuration: T(2) })[0].tracks, elementId: "B", fps })?.continuation).toBe(2);
 	});
 });

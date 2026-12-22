@@ -25,7 +25,7 @@ import { useI18n } from "@/i18n/provider";
 import type { StaticMessageKey } from "@/i18n/translate";
 import type { TimelineElement } from "@/timeline";
 import { isCompoundScene } from "@/timeline/compound";
-import { clipTransitionOf, isTransitionPart, nextTransition, transitionRoom, type TransitionCurve, type TransitionExtras } from "@/timeline/transition-link";
+import { clipTransitionOf, holdsLastPicture, isTransitionPart, nextTransition, transitionRoom, type TransitionCurve, type TransitionExtras } from "@/timeline/transition-link";
 import { isPreviewPlaying, playSpanOnce, transitionPreviewSpan } from "@/timeline/play-span";
 import { type EditorStyle, playsTransitionOnPick } from "@/editor/editor-style";
 import { TICKS_PER_SECOND } from "@/wasm";
@@ -256,6 +256,8 @@ export function useTransitionChoices({ element, track }: { element: TimelineElem
 		hasClipBefore,
 		/** The clip before has under two frames of footage past its end: only a flash or dip fits. */
 		noFootage,
+		/** The transition the clip has holds the last picture of the clip before, whose footage ran out. */
+		held: holdsLastPicture({ tracks: scene.tracks, elementId: element.id }),
 		tooShort,
 		limitOf,
 		/** The length (seconds) and easing a pick applies now. */

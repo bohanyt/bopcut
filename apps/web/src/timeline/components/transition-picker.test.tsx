@@ -61,6 +61,9 @@ afterEach(async () => {
 });
 
 const FRAME = ticks(1 / 30);
+/** A compound clip with `left` seconds past its end: it cannot hold its last picture, as a video does. */
+const compound = (id: string, start: number, duration: number, left = 0) =>
+	({ ...video(id, start, duration), type: "compound", sceneId: "inner", trimEnd: ticks(left), sourceDuration: ticks(duration + left) }) as unknown as ReturnType<typeof video>;
 const lane = (elements: unknown[], extra: Partial<TimelineTrack> = {}) =>
 	({ id: "track-main", name: "Main", type: "video", muted: false, hidden: false, elements, ...extra }) as TimelineTrack;
 
@@ -182,7 +185,7 @@ test("the Transitions tab puts a tile at its cut with one click, says why one ca
 	const { toast: shown } = await import("sonner");
 	const failed = spyOn(shown, "error").mockImplementation(() => "" as never);
 	restore.push(() => failed.mockRestore());
-	const editor = await openTimeline();
+	const editor = await openTimeline([compound("a", 0, 2), video("b", 2, 2)]);
 	const show = () => act(async () => { root?.render(<LocaleProvider initialLocale="en" initialStyle="premiere"><TransitionsView /></LocaleProvider>); });
 	await show();
 	expect(dom.document.body.textContent).toContain("Into “b”");
@@ -191,7 +194,7 @@ test("the Transitions tab puts a tile at its cut with one click, says why one ca
 	expect(pressed()).toEqual(["White flash", "Even"]);
 	await act(async () => { editor.command.undo(); });
 	expect(spanOf(editor)).toBeUndefined();
-	// These clips have no footage past their ends: a crossfade looks off, but a click says why.
+	// The compound clip has nothing past its end: a crossfade looks off, but a click says why.
 	const crossfade = dom.document.querySelector("[data-transition-kind='crossfade']") as unknown as HTMLButtonElement;
 	expect([crossfade.disabled, crossfade.getAttribute("aria-disabled"), crossfade.getAttribute("draggable")]).toEqual([false, "true", "true"]);
 	await press("[data-transition-kind='crossfade']");
@@ -331,19 +334,24 @@ test("a transition's block opens its picker where the track can be edited and th
 });
 
 test("kinds that continue the clip before are off when it has no footage past its end, and the picker says why", async () => {
-	// The clips here end where their footage ends.
-	await openTimeline();
+	await openTimeline([compound("a", 0, 2), video("b", 2, 2)]);
 	const kind = (type: string) => dom.document.querySelector(`[data-transition-kind='${type}']`) as unknown as HTMLButtonElement;
 	expect(kind("crossfade").disabled).toBe(true);
 	expect(kind("wipe").disabled).toBe(true);
 	expect(kind("flash").disabled).toBe(false);
 	expect(dom.document.querySelector("[data-transition-off-reason]")?.textContent).toBe("The clip before has no footage past its end to continue. Use a flash or dip.");
+	// A video holds its last picture instead.
+	await openTimeline();
+	expect(kind("crossfade").disabled).toBe(false);
+	expect(dom.document.querySelector("[data-transition-held]")).toBeNull();
+	await press("[data-transition-kind='crossfade']");
+	expect(dom.document.querySelector("[data-transition-held]")?.textContent).toBe("The clip before ran out of footage: its last frame stays still.");
 });
 
 test("the length stops at the footage the clip before has left, and a longer pick is shortened with a note", async () => {
 	const info = spyOn(toast, "info").mockImplementation(() => 0);
 	restore.push(() => info.mockRestore());
-	const editor = await openTimeline([{ ...video("a", 0, 2), trimEnd: ticks(0.3) }, video("b", 2, 2)]);
+	const editor = await openTimeline([compound("a", 0, 2, 0.3), video("b", 2, 2)]);
 	await press("[data-transition-kind='crossfade']");
 	expect(spanOf(editor)).toMatchObject({ type: "crossfade", duration: ticks(0.3) });
 	expect(info).toHaveBeenCalledTimes(1);

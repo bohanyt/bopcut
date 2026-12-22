@@ -66,7 +66,7 @@ describe("changing a transition in one op", () => {
 	});
 
 	test("a new kind that cannot be made leaves the old one", () => {
-		const flash = made({ type: "flash" }, pair(video("A", 0, 2, 2)));
+		const flash = made({ type: "flash" }, pair({ ...video("A", 0, 2, 2), type: "compound", sceneId: "inner" } as unknown as TimelineElement));
 		const out = run(flash, { type: "crossfade", replace: true });
 		expect(out.results[0]).toMatchObject({ ok: false, error: expect.stringContaining("no footage after its end") });
 		expect(out.scenes).toEqual(flash);
