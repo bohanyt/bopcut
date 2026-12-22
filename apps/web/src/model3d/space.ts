@@ -14,6 +14,7 @@ import { drawOutlines } from "./outline";
 import { softenEdges } from "./soft-edge";
 import { applyTextureSampling } from "./pixel-textures";
 import { ModelGraphicsError } from "./graphics";
+import { drawCameraLook } from "./camera-look";
 import { addSpaceLights, castsShadow, drawShadows, type Extent, fadedCaster, meshExtents, spaceGround } from "./space-lights";
 import { beginCards, cardDepth, endCards, spaceCard, type SpaceBlend, type SpaceCard3d, type SpacePicture } from "./space-cards";
 
@@ -363,6 +364,7 @@ function renderSpace(gl: THREE.WebGLRenderer, { objects, camera: look, lights, g
 		gl.autoClear = false;
 		for (const model of standing) outline(model);
 		if (seeThrough.length || floor.soft) render(SEE_THROUGH);
+		if (look.look) drawCameraLook({ gl, look: look.look, camera, focus: look.distance, width, height, drawDepth: () => render(SOLID) });
 	} finally {
 		gl.setRenderTarget(null);
 		gl.autoClear = true;

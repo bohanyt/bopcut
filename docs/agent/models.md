@@ -244,6 +244,17 @@ Set any of them with `params` and `keyframes`, as usual. Outside a 3D scene they
 
 **The camera** is a clip of its own in the scene: `graphic:{definitionId:"camera3d"}`. It draws nothing. It looks at its own position (`transform.positionX/Y/Z`, default the middle of the canvas), with the camera settings of a 3D clip: `cameraOrbit`, `cameraElevation`, `cameraRoll`, `cameraDistance` (3.5 sees exactly the canvas; 7 sees twice as much) and `cameraFov`, all with keyframes. Give its settings in `graphic.params` or `params`. `transform.rotate` and camera shake roll and shake it. `motionBlur: true` on it blurs the whole picture while it moves ([Motion blur](visuals.md#motion-blur)). `attachTo` makes what it looks at go with another clip (see *Attached clips* in [Drafts](drafts.md#draft-reliability)). Where two cameras overlap the one on the higher track is used, so cameras one after another are cuts between angles. Without one, the scene is seen as the flat canvas is.
 
+**The look of the picture** is on the camera clip too, each 0 to 100 (default 0, which costs nothing) and with keyframes:
+- `cameraBlur`: what is farther or nearer than the point the camera looks at gets blurred, as with a real lens. Aim the camera at the face or thing that matters. 30 to 50 sets a person off from the background.
+- `cameraGlow`: bright things glow (lamps, windows, a white sky). A higher value also takes in lamps of a dark scene, and in a bright scene it makes everything hazy: 20 to 40 by day, 60 to 90 at night.
+- `cameraCorners`: soft dark corners where things meet or stand on the ground, so they no longer seem to float.
+
+They are drawn by the graphics card with the scene, in the preview and the export alike. A sunny outdoor scene, as the preset **Sunny day** lights it: a directional light in `#ffdca8` at 4 with `lightShadow`, and an ambient light in `#bcd2ff` at 1.1.
+
+```json
+{"op":"set","match":{"agentId":"cam"},"params":{"cameraBlur":45,"cameraGlow":30,"cameraCorners":80}}
+```
+
 **Lights** are clips too: `graphic:{definitionId:"light3d"}`. Without one, the scene has the light a 3D clip starts with. All their settings take keyframes except `lightKind` and `lightShadow`, and the clip's opacity (or an animation in or out) fades the light and its shadows.
 
 ```json
