@@ -73,7 +73,7 @@ jobs:
           if ((& $git -C "$place\bopcut" config bopcut.prebuilt) -ne "true") { throw "it would build its own editor" }
 
       # As from the shortcut: with the PATH that Windows keeps. Always the published editor, also while main does not ask for it yet.
-      - name: Start
+      - name: Start, and the agent commands
         env:
           BOPCUT_PREBUILT: "1"
         run: |
@@ -88,16 +88,11 @@ jobs:
           if ($page.StatusCode -ne 200) { throw "the editor does not answer" }
           "{0:n0} MB of files in all" -f ((Get-ChildItem $place -Recurse -File -Force | Measure-Object Length -Sum).Sum / 1MB)
 
-      # An agent that opens the installed folder: no packages there, and no Bun on the PATH that Windows keeps.
-      - name: Agent commands work in the installed copy
-        env:
-          BOPENCUT_URL: http://127.0.0.1:3111
-        run: |
-          $place = Join-Path $env:RUNNER_TEMP "place"
+          # An agent that opens the installed folder: no packages there, and no Bun on the PATH. In this step, as the runner stops the editor after it.
           $tools = Join-Path $env:GITHUB_WORKSPACE "script\tools.cmd"
           $env:Path = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
-          $env:BOPCUT_TOOLS = "$place\tools"
           $env:BUN_INSTALL_CACHE_DIR = "$place\cache"
+          $env:BOPENCUT_URL = "http://127.0.0.1:3111"
           Set-Location "$place\bopcut"
           if (Test-Path node_modules) { throw "it has packages" }
           '{"name":"Agent","width":1280,"height":720,"assets":[],"main":[],"audio":[],"overlay":[{"name":"Text","type":"video","elements":[{"agent_id":"T","name":"T","text":"Hi","start":0,"duration":2}]}]}' | Set-Content "$place\bundle.json"
