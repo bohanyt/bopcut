@@ -81,6 +81,8 @@ test("Make captions refuses a result after switching scenes", async () => {
 	const extract = spyOn(media, "extractTimelineAudio").mockResolvedValue(new Blob());
 	const decode = spyOn(audio, "decodeAudioToFloat32").mockResolvedValue({ samples: new Float32Array(16), sampleRate: 16000 });
 	const transcribe = spyOn(transcription.transcriptionService, "transcribe").mockReturnValue(pending.promise);
+	const shown: (string | null)[] = [];
+	const scroll = spyOn(dom.HTMLElement.prototype, "scrollIntoView").mockImplementation(function (this: { textContent: string | null }) { shown.push(this.textContent); });
 	try {
 		await act(async () => root.render(<Captions />));
 		const generate = [...document.querySelectorAll("button")].find((button) => button.textContent === "Make captions")!;
@@ -94,7 +96,10 @@ test("Make captions refuses a result after switching scenes", async () => {
 		expect(tracks().overlay).toEqual([]);
 		expect(editor.command.canUndo()).toBe(false);
 		expect(document.body.textContent).toContain("You opened another scene or project.");
+		// The message stands below the button, past the end of a short panel: it is scrolled to, once.
+		expect(shown).toEqual([document.querySelector('[role="alert"]')!.textContent]);
 	} finally {
+		scroll.mockRestore();
 		extract.mockRestore();
 		decode.mockRestore();
 		transcribe.mockRestore();

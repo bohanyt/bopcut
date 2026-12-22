@@ -27,6 +27,9 @@ const messageKeys = new Map<string, StaticMessageKey>([
 	["the live stream is over; use it once its replay is available", "retrieval.liveOver"],
 	["A live stream has no captions while it runs. To read what is said in it, paste a speech-to-text key of Groq, OpenRouter or Google in the Setup tab of the home page.", "said.needsKey"],
 	["At most an hour can be heard at once. Pass a shorter part.", "said.tooLong"],
+	["The recording is too long to transcribe in one request (about an hour at most).", "speech.tooLong"],
+	["The speech-to-text service took too long to answer.", "speech.tookTooLong"],
+	["The speech-to-text service sent no word timings.", "speech.noTimings"],
 	["the link gave an empty file", "retrieval.emptyFile"],
 	["SVG images are not supported; use a PNG or JPEG of it", "retrieval.svg"],
 	["HEIC/HEIF photos are not supported; use a JPEG or PNG of it", "retrieval.heif"],
@@ -175,6 +178,12 @@ export function localizeErrorDetail(detail: string, t: ReturnType<typeof createT
 		return t("retrieval.noVideo", { limit: match[1] });
 	}
 	if (detail.startsWith("captions unavailable.")) return t("said.noCaptions");
+	if ((match = /^The speech-to-text service on this computer does not answer at (\S+)\. Start it and try again\.$/.exec(detail))) {
+		return t("speech.localAway", { address: match[1] });
+	}
+	if ((match = /^The speech-to-text service answered (\d+)(?:: ([\s\S]+))?$/.exec(detail))) {
+		return match[2] ? t("speech.answeredDetail", { status: match[1], detail: match[2] }) : t("speech.answered", { status: match[1] });
+	}
 	if ((match = /^the live stream has not reached ([\d:.]+) yet; it can give ([\d:]+) to ([\d:]+) now$/.exec(detail))) {
 		return t("retrieval.liveAhead", { time: match[1], from: match[2], to: match[3] });
 	}

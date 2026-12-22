@@ -150,6 +150,9 @@ const NAMED_CLIPS = 3;
 /** The language chosen in Setup (or the server's), for captions made with the service. */
 const ACCOUNTS_LANGUAGE = "accounts";
 
+/** The messages stand below the Make captions button, often past the end of what shows: scrolled to as they appear. */
+const showMessage = (message: HTMLElement | null) => message?.scrollIntoView?.({ block: "nearest" });
+
 export function Captions() {
 	const { t, locale } = useI18n();
 	const [selectedLanguage, setSelectedLanguage] =
@@ -622,12 +625,12 @@ export function Captions() {
 					<p id={diagnosticsId} className="sr-only">{diagnosticMessages.join(" ")}</p>
 					<p role="status" className="sr-only">{isProcessing ? processingLabel : ""}</p>
 					{error && (
-						<div role="alert" className="bg-destructive/10 border-destructive/20 rounded-md border p-3">
+						<div ref={showMessage} role="alert" className="bg-destructive/10 border-destructive/20 rounded-md border p-3">
 							<p className="text-destructive text-sm">{localizeMessage(error)}</p>
 						</div>
 					)}
 					{processing.status === "duplicate" && (
-						<div role="alert" className="rounded-md border border-amber-500/20 bg-amber-500/10 p-3">
+						<div ref={showMessage} role="alert" className="rounded-md border border-amber-500/20 bg-amber-500/10 p-3">
 							<p className="text-sm text-amber-800 dark:text-amber-400">{t("captions.alreadyOnTimeline")}</p>
 							<div className="mt-2 flex gap-2">
 								<Button type="button" size="sm" onClick={handleImportAgain}>
@@ -640,7 +643,7 @@ export function Captions() {
 						</div>
 					)}
 					{warnings.length > 0 && (
-						<div role="status" className="rounded-md border border-amber-500/20 bg-amber-500/10 p-3">
+						<div ref={showMessage} role="status" className="rounded-md border border-amber-500/20 bg-amber-500/10 p-3">
 							<ul className="space-y-1 text-sm text-amber-800 dark:text-amber-400">
 								{warnings.map(localizeMessage).map((warning) => (
 									<li key={warning}>{warning}</li>

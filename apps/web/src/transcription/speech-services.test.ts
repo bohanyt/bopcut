@@ -39,6 +39,22 @@ test("each service gets its own address and model; a set endpoint stays the Open
 	});
 });
 
+test("a service on this computer needs no key, and says so when it is not running", async () => {
+	const endpoint = "http://127.0.0.1:8000/v1/audio/transcriptions";
+	const config = hostedWordsConfig({ BOPENCUT_WORDS_ENDPOINT: endpoint, BOPENCUT_WORDS_MODEL: "small", BOPENCUT_WORDS_LANGUAGE: "id" })!;
+	expect(config).toEqual({ key: "", model: "small", language: "id", endpoint });
+	const { asked, fetchImpl } = service({ json: { words: [{ word: " hi", start: 0.1, end: 0.4 }] } });
+	expect(await requestHostedWords({ config, audio, fetchImpl, signal })).toEqual([{ text: "hi", start: 0.1, end: 0.4 }]);
+	expect(asked[0].headers.has("authorization")).toBe(false);
+	const refused = (async () => { throw new TypeError("fetch failed"); }) as unknown as typeof fetch;
+	await expect(requestHostedWords({ config, audio, fetchImpl: refused, signal })).rejects.toThrow("on this computer does not answer at http://127.0.0.1:8000. Start it");
+	// Only this computer: anywhere else, no key means not set up.
+	for (const elsewhere of ["https://example.test/t", "http://192.168.1.5:8000/t", "http://localhost.example.test/t", "http://127.0.0.1.example.test/t", "nonsense"]) {
+		expect(hostedWordsConfig({ BOPENCUT_WORDS_ENDPOINT: elsewhere })).toBeNull();
+	}
+	for (const here of ["http://localhost:9/t", "http://[::1]:9/t"]) expect(hostedWordsConfig({ BOPENCUT_WORDS_ENDPOINT: here })?.key).toBe("");
+});
+
 test("OpenRouter gets the request Groq gets", async () => {
 	const { asked, fetchImpl } = service({ json: { words: [{ word: " hi", start: 0.1, end: 0.4 }] } });
 	const config = hostedWordsConfig({ GROQ_API_KEY: "sk-or-v1-fake" })!;

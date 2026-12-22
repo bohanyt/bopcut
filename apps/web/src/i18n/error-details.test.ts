@@ -148,6 +148,16 @@ test("localizes why a LUT file was refused, and the draft error around it (#1809
 		.toBe(t("agentImport.assetFailed", { path: "luts/film.cube", detail: "LUT rusak: baris 12 tidak bisa dibaca." }));
 });
 
+test("localizes what a speech-to-text service answered (#5)", () => {
+	expect(localizeErrorDetail("The speech-to-text service on this computer does not answer at http://127.0.0.1:8000. Start it and try again.", t))
+		.toBe("Program speech-to-text di komputer ini tidak menjawab di http://127.0.0.1:8000. Nyalakan dulu, lalu coba lagi.");
+	expect(localizeErrorDetail("The speech-to-text service answered 401: Invalid API Key", t)).toBe("Layanan speech-to-text menolak dengan error 401: Invalid API Key");
+	expect(localizeErrorDetail("The speech-to-text service answered 500", t)).toBe("Layanan speech-to-text menolak dengan error 500.");
+	expect(localizeErrorDetail("The speech-to-text service sent no word timings.", t)).toBe(t("speech.noTimings"));
+	expect(localizeErrorDetail("The speech-to-text service took too long to answer.", t)).toBe(t("speech.tookTooLong"));
+	expect(localizeErrorDetail("The recording is too long to transcribe in one request (about an hour at most).", t)).toBe(t("speech.tooLong"));
+});
+
 test("localizes why a project file was not opened (#1990)", () => {
 	expect(localizeErrorDetail("“Trip / day 1” is already here. Open it from the projects page, or delete it first to open this copy instead.", t))
 		.toBe("“Trip / day 1” sudah ada di sini. Buka dari halaman proyek, atau hapus dulu untuk membuka salinan ini.");

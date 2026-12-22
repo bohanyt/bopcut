@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { toolsFromEnv } from "@/retrieval/server";
 import { OFFLINE_LINK, checkCookies } from "./cookie-check";
-import { handleAccounts } from "./server";
+import { accountsStatus, handleAccounts } from "./server";
 import { hostedWordsConfig } from "@/transcription/hosted-words-server";
 import { cookiesFromBrowser, readAccounts, saveAccounts, speechSettings } from "./store";
 
@@ -91,6 +91,13 @@ test("a speech-to-text key saved in Setup comes first, is never answered back, a
 	}
 	delete process.env.GROQ_API_KEY;
 	expect(await (await call("POST", "test-speech", {})).json()).toEqual({ error: "Paste a key first." });
+});
+
+test("a speech service on this computer counts as set up without a key", () => {
+	const speech = (env: Record<string, string>) => accountsStatus(env).speech;
+	expect(speech({ BOPENCUT_WORDS_ENDPOINT: "http://localhost:8000/v1/audio/transcriptions" })).toMatchObject({ key: "none", service: null, local: true });
+	expect(speech({ BOPENCUT_WORDS_ENDPOINT: "https://example.test/t" })).not.toHaveProperty("local");
+	expect(speech({ GROQ_API_KEY: "k", BOPENCUT_WORDS_ENDPOINT: "https://example.test/t" })).not.toHaveProperty("local");
 });
 
 test("a test needs a browser, and only a known one", async () => {
