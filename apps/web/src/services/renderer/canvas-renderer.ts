@@ -4,6 +4,7 @@ import { renderTargetSize } from "./scale";
 import { buildFrameDescriptor } from "./compositor/frame-descriptor";
 import type { FrameDescriptor } from "./compositor/types";
 import { wasmCompositor } from "./compositor/wasm-compositor";
+import { isPlainFrame, PlainFrames } from "./compositor/plain-frame";
 import { resolveRenderTree } from "./resolve";
 import { takeOffBackground } from "./see-through";
 import type { ProxyInfo } from "@/services/proxies/mapping";
@@ -11,7 +12,7 @@ import { waitWithAbort } from "@/utils/abort";
 import { createFrameQueue, frameDeadline } from "./render-queue";
 import { VideoCache } from "@/services/video-cache/service";
 import { MIN_GPU_CANVAS_DIMENSION, previewCanvasSize } from "@/canvas/sizes";
-import { canvasSizeError, checkGraphicsContext, getRendererLimits, rendererDevice, rethrowGraphicsFailure } from "./renderer-device";
+import { canvasSizeError, checkGraphicsContext, getRendererLimits, rendererDevice, rendersInSoftware, rethrowGraphicsFailure } from "./renderer-device";
 import {
 	measureSpanAsync,
 	measureSpanSync,
@@ -75,6 +76,7 @@ export class CanvasRenderer {
 	readonly onMediaFailure?: CanvasRendererParams["onMediaFailure"];
 	readonly failedMediaIds = new Set<string>();
 	readonly videoCache = new VideoCache();
+	private readonly plainFrames = new PlainFrames();
 	/** Whether the last frame was drawn `quick` with fewer moments than it gets otherwise. */
 	reducedMotion = false;
 
@@ -178,6 +180,17 @@ export class CanvasRenderer {
 		signal.throwIfAborted();
 		checkPreviewTarget(preview);
 		checkGraphicsContext();
+		// Without a graphics card, frames that need no shader skip the compositor (see plain-frame.ts).
+		if (rendersInSoftware() && !this.transparent && isPlainFrame(frame, textures)) {
+			if (targetCanvas === this.outputCanvas) this.resizeOutputCanvas();
+			const ctx = targetCanvas.getContext("2d");
+			if (!ctx) throw new Error("Failed to get target canvas context");
+			measureSpanSync({ name: "drawPlain", fn: () => this.plainFrames.draw(ctx, frame, textures) });
+			rendererDevice.markFramePresented();
+			onRenderPerfFrameComplete();
+			return;
+		}
+		this.plainFrames.clear();
 		wasmCompositor.ensureInitialized({
 			width: this.outputWidth,
 			height: this.outputHeight,
