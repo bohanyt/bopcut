@@ -3,6 +3,7 @@
 // The Transitions tab: every kind as a tile, for the cut being worked on. A click puts it there, a drag
 // puts it at any other cut on the timeline; below the tiles are the length, the easing and the settings,
 // as in the picker at a cut (transition-picker.tsx).
+import { toast } from "sonner";
 import type { EditorCore } from "@/core";
 import type { TransitionType } from "@/agent/clip-transition";
 import { useEditor } from "@/editor/use-editor";
@@ -10,6 +11,9 @@ import { useI18n } from "@/i18n/provider";
 import type { ElementRef, SceneTracks, TimelineTrack } from "@/timeline";
 import { isCompoundScene } from "@/timeline/compound";
 import { TICKS_PER_SECOND } from "@/wasm";
+import { clipTransitionOf } from "@/timeline/transition-link";
+import type { EditorStyle } from "@/editor/editor-style";
+import { dropTransition, lastTransitionType, TRANSITION_MENU_GROUPS } from "./transition-menu";
 import { cutsWithoutTransition, KindTile, KindTiles, PickerBody, TileStyles } from "./transition-picker";
 
 type Cuts = ReturnType<typeof cutsWithoutTransition>;
@@ -63,6 +67,28 @@ function currentTarget(editor: EditorCore) {
 		playhead: () => editor.playback.getCurrentTime(),
 		frameTicks: (TICKS_PER_SECOND * fps.denominator) / fps.numerator,
 	});
+}
+
+/**
+ * The shortcut: the kind last picked, at the cut the tab is for (a selected clip's, else the one nearest the
+ * playhead), in place of another kind there. One Undo step. The selection stays: with the clip selected, the
+ * next press after going to another cut would still be for this one.
+ */
+export async function addLastTransition({ editor, t, style }: { editor: EditorCore; t: ReturnType<typeof useI18n>["t"]; style: EditorStyle }): Promise<void> {
+	const target = currentTarget(editor);
+	const scene = editor.scenes.getActiveSceneOrNull();
+	if (!target || !scene) {
+		toast.info(t("transitionMenu.needsTwoClips"), { id: "add-transition" });
+		return;
+	}
+	const [trackId, elementId] = target;
+	const type = lastTransitionType();
+	if (clipTransitionOf({ tracks: scene.tracks, elementId })?.type === type) {
+		const kind = TRANSITION_MENU_GROUPS.flat().find((kind) => kind.type === type);
+		toast.info(t("transitionMenu.already", { kind: kind ? t(kind.labelKey) : type }), { id: "add-transition" });
+		return;
+	}
+	await dropTransition({ editor, t, style, elementId, trackId, type, select: false });
 }
 
 export function TransitionsView() {

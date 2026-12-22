@@ -80,12 +80,15 @@ const EASINGS: Array<{ easing: TransitionEasing; labelKey: StaticMessageKey }> =
 /** "More transitions…" in a clip's menu: the clip whose picker opens at its cut (transition-picker.tsx). */
 export const useTransitionPickerRequest = create<{ clip: { trackId: string; elementId: string } | null }>(() => ({ clip: null }));
 
-/** The length and easing last chosen, for the next transition. */
-const useTransitionChoice = create<{ duration: number; easing: TransitionEasing }>(() => ({ duration: 0.5, easing: "linear" }));
+/** The kind, length and easing last chosen, for the next transition (the kind: for the shortcut's). */
+const FIRST_CHOICE = { type: "crossfade", duration: 0.5, easing: "linear" } as const;
+const useTransitionChoice = create<{ type: TransitionType; duration: number; easing: TransitionEasing }>(() => FIRST_CHOICE);
+/** The kind of transition last picked or dropped; a crossfade before the first. */
+export const lastTransitionType = () => useTransitionChoice.getState().type;
 
 /** Tests: the first length and easing again. */
 export function resetTransitionChoice(): void {
-	useTransitionChoice.setState({ duration: 0.5, easing: "linear" });
+	useTransitionChoice.setState(FIRST_CHOICE);
 }
 
 /**
@@ -118,6 +121,7 @@ export async function applyClipTransition({
 	params,
 	color,
 	preview = false,
+	select = true,
 }: TransitionExtras & {
 	editor: EditorCore;
 	t: ReturnType<typeof useI18n>["t"];
@@ -129,6 +133,8 @@ export async function applyClipTransition({
 	easing: TransitionCurve;
 	/** Play the new transition once, around its cut (unless playback is already running). */
 	preview?: boolean;
+	/** Select the clip after the cut; else the selection stays as it is. */
+	select?: boolean;
 }): Promise<void> {
 	const project = editor.project.getActiveOrNull();
 	const open = editor.scenes.getActiveSceneOrNull();
@@ -168,7 +174,7 @@ export async function applyClipTransition({
 	}
 	if (after === before) return;
 	editor.command.execute({
-		command: new TracksSnapshotCommand({ before, after, ripples: false, selectedElements: [{ trackId, elementId }] }),
+		command: new TracksSnapshotCommand({ before, after, ripples: false, ...(select && { selectedElements: [{ trackId, elementId }] }) }),
 	});
 	// Not over the person's own playback; a pick during the last one's preview plays the new one.
 	if (preview && type !== "none" && (!editor.playback.getIsPlaying() || isPreviewPlaying(editor.playback))) {
@@ -181,18 +187,20 @@ export async function applyClipTransition({
  * The transition `type` dropped at the cut into the clip `elementId`: with the length and easing a pick in
  * the menu would give it, and played once as a pick is.
  */
-export function dropTransition({ editor, t, style, elementId, trackId, type }: {
+export function dropTransition({ editor, t, style, elementId, trackId, type, select }: {
 	editor: EditorCore;
 	t: ReturnType<typeof useI18n>["t"];
 	style: EditorStyle;
 	elementId: string;
 	trackId: string;
 	type: TransitionType;
+	select?: boolean;
 }): Promise<void> {
 	const scene = editor.scenes.getActiveSceneOrNull();
 	const own = scene ? clipTransitionOf({ tracks: scene.tracks, elementId }) : null;
+	useTransitionChoice.setState({ type });
 	const kept: TransitionExtras = own?.type === type ? { ...(own.params && { params: own.params }), ...(own.color && { color: own.color }) } : {};
-	return applyClipTransition({ editor, t, elementId, trackId, type, ...nextTransition({ own, last: useTransitionChoice.getState() }), ...kept, preview: playsTransitionOnPick(style) });
+	return applyClipTransition({ editor, t, elementId, trackId, type, ...nextTransition({ own, last: useTransitionChoice.getState() }), ...kept, preview: playsTransitionOnPick(style), select });
 }
 
 /** The clip's track: only its id, kind, lock and visibility are read. */
@@ -267,7 +275,10 @@ export function useTransitionChoices({ element, track }: { element: TimelineElem
 		/** A kind that continues the clip before, with no clip before, no footage of it left, or one that cannot blur. */
 		isOff: (type: TransitionType) => tooShort || (isContinuationType(type) && (!hasClipBefore || noFootage || (!canBlur && LEAVING[type].blur !== undefined))),
 		// The same kind again keeps its settings; another kind starts from its defaults.
-		pickType: (type: TransitionType | "none") => apply({ type, ...settings(), ...(type === current ? extras : {}) }),
+		pickType: (type: TransitionType | "none") => {
+			if (type !== "none") useTransitionChoice.setState({ type });
+			return apply({ type, ...settings(), ...(type === current ? extras : {}) });
+		},
 		pickDuration: (duration: number) => {
 			useTransitionChoice.setState({ duration });
 			// A transition the clip already has takes the new length.

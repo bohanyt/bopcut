@@ -13,12 +13,13 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 // Loaded before the globals below: some modules choose their code by the presence of a document.
 const { EditorCore } = await import("@/core");
 const { LocaleProvider } = await import("@/i18n/provider");
+const { createTranslator } = await import("@/i18n/translate");
 const { buildNewProject } = await import("@/project/create");
 const { scene, t: ticks, video, text } = await import("@/timeline/__tests__/compound-fixtures");
 const { clipTransitionOf, transitionSpansByTrack } = await import("@/timeline/transition-link");
 const { CutTransitionButtons, cutsWithoutTransition, cutAt, RequestedTransitionPicker, showPicked, TransitionPicker } = await import("./transition-picker");
 const { TransitionSpans } = await import("./transition-spans");
-const { TransitionsView, transitionTarget } = await import("./transitions-view");
+const { addLastTransition, TransitionsView, transitionTarget } = await import("./transitions-view");
 const { canHaveTransition, resetTransitionChoice, useTransitionPickerRequest } = await import("./transition-menu");
 // The op the picker loads on first use, loaded now so a pick applies within one tick.
 await import("@/agent/clip-transition");
@@ -214,6 +215,40 @@ test("the Transitions tab puts a tile at its cut with one click, says why one ca
 	await act(async () => { editor.timeline.deleteElements({ elements: [{ trackId: "track-main", elementId: "b" }] }); });
 	expect(dom.document.querySelector("[data-transitions-empty]")?.textContent).toContain("Put two clips next to each other");
 	expect([...dom.document.querySelectorAll("[data-transition-kind]")].every((tile) => (tile as unknown as HTMLButtonElement).disabled)).toBe(true);
+});
+
+test("the shortcut puts the kind picked last at the nearest cut, one Undo step, and says when there is nothing to do", async () => {
+	const editor = await openTimeline([video("a", 0, 2), video("b", 2, 2), video("c", 4, 2)]);
+	const t = createTranslator("en");
+	const add = () => addLastTransition({ editor, t, style: "premiere" });
+	const kinds = () => ["b", "c"].map((elementId) => clipTransitionOf({ tracks: editor.scenes.getActiveScene().tracks, elementId })?.type ?? null);
+	const info = spyOn(toast, "info").mockImplementation(() => "");
+	const time = spyOn(editor.playback, "getCurrentTime").mockImplementation(() => ticks(3.6));
+	restore.push(() => info.mockRestore(), () => time.mockRestore());
+	// Nothing picked yet: a crossfade.
+	await add();
+	expect(kinds()).toEqual([null, "crossfade"]);
+	// Nothing gets selected: at the next cut the key is for that one.
+	expect(editor.selection.getSelectedElements()).toEqual([]);
+	await add();
+	expect(info).toHaveBeenLastCalledWith("This cut already has Crossfade.", { id: "add-transition" });
+	editor.command.undo();
+	expect(kinds()).toEqual([null, null]);
+	// The kind picked last, at a selected clip's cut before the nearest one; it takes the place of another kind.
+	await press('[data-transition-kind="dip"]');
+	editor.selection.setSelectedElements({ elements: [{ trackId: "track-main", elementId: "c" }] });
+	await add();
+	expect(kinds()).toEqual(["dip", "dip"]);
+	await press('[data-transition-kind="none"]');
+	expect(kinds()).toEqual([null, "dip"]);
+	editor.selection.clearSelection();
+	time.mockImplementation(() => 0 as never);
+	await add();
+	expect(kinds()).toEqual(["dip", "dip"]);
+	// No cut at all.
+	editor.scenes.setScenes({ scenes: [{ ...scene("main", { overlay: [], audio: [], main: lane([video("a", 0, 2)]) } as never), isMain: true }], activeSceneId: "main" });
+	await add();
+	expect(info).toHaveBeenLastCalledWith(t("transitionMenu.needsTwoClips"), { id: "add-transition" });
 });
 
 test("the ⇄ at a cut stays while its picker is open, once a transition is picked there", async () => {
