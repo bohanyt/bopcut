@@ -228,6 +228,8 @@ test("the shortcut puts the kind picked last at the nearest cut, one Undo step, 
 	// Nothing picked yet: a crossfade.
 	await add();
 	expect(kinds()).toEqual([null, "crossfade"]);
+	// Nothing gets selected: at the next cut the key is for that one.
+	expect(editor.selection.getSelectedElements()).toEqual([]);
 	await add();
 	expect(info).toHaveBeenLastCalledWith("This cut already has Crossfade.", { id: "add-transition" });
 	editor.command.undo();

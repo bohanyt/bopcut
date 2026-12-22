@@ -121,6 +121,7 @@ export async function applyClipTransition({
 	params,
 	color,
 	preview = false,
+	select = true,
 }: TransitionExtras & {
 	editor: EditorCore;
 	t: ReturnType<typeof useI18n>["t"];
@@ -132,6 +133,8 @@ export async function applyClipTransition({
 	easing: TransitionCurve;
 	/** Play the new transition once, around its cut (unless playback is already running). */
 	preview?: boolean;
+	/** Select the clip after the cut; else the selection stays as it is. */
+	select?: boolean;
 }): Promise<void> {
 	const project = editor.project.getActiveOrNull();
 	const open = editor.scenes.getActiveSceneOrNull();
@@ -171,7 +174,7 @@ export async function applyClipTransition({
 	}
 	if (after === before) return;
 	editor.command.execute({
-		command: new TracksSnapshotCommand({ before, after, ripples: false, selectedElements: [{ trackId, elementId }] }),
+		command: new TracksSnapshotCommand({ before, after, ripples: false, ...(select && { selectedElements: [{ trackId, elementId }] }) }),
 	});
 	// Not over the person's own playback; a pick during the last one's preview plays the new one.
 	if (preview && type !== "none" && (!editor.playback.getIsPlaying() || isPreviewPlaying(editor.playback))) {
@@ -184,19 +187,20 @@ export async function applyClipTransition({
  * The transition `type` dropped at the cut into the clip `elementId`: with the length and easing a pick in
  * the menu would give it, and played once as a pick is.
  */
-export function dropTransition({ editor, t, style, elementId, trackId, type }: {
+export function dropTransition({ editor, t, style, elementId, trackId, type, select }: {
 	editor: EditorCore;
 	t: ReturnType<typeof useI18n>["t"];
 	style: EditorStyle;
 	elementId: string;
 	trackId: string;
 	type: TransitionType;
+	select?: boolean;
 }): Promise<void> {
 	const scene = editor.scenes.getActiveSceneOrNull();
 	const own = scene ? clipTransitionOf({ tracks: scene.tracks, elementId }) : null;
 	useTransitionChoice.setState({ type });
 	const kept: TransitionExtras = own?.type === type ? { ...(own.params && { params: own.params }), ...(own.color && { color: own.color }) } : {};
-	return applyClipTransition({ editor, t, elementId, trackId, type, ...nextTransition({ own, last: useTransitionChoice.getState() }), ...kept, preview: playsTransitionOnPick(style) });
+	return applyClipTransition({ editor, t, elementId, trackId, type, ...nextTransition({ own, last: useTransitionChoice.getState() }), ...kept, preview: playsTransitionOnPick(style), select });
 }
 
 /** The clip's track: only its id, kind, lock and visibility are read. */

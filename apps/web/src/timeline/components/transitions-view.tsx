@@ -71,7 +71,8 @@ function currentTarget(editor: EditorCore) {
 
 /**
  * The shortcut: the kind last picked, at the cut the tab is for (a selected clip's, else the one nearest the
- * playhead), in place of another kind there. One Undo step.
+ * playhead), in place of another kind there. One Undo step. The selection stays: with the clip selected, the
+ * next press after going to another cut would still be for this one.
  */
 export async function addLastTransition({ editor, t, style }: { editor: EditorCore; t: ReturnType<typeof useI18n>["t"]; style: EditorStyle }): Promise<void> {
 	const target = currentTarget(editor);
@@ -87,7 +88,7 @@ export async function addLastTransition({ editor, t, style }: { editor: EditorCo
 		toast.info(t("transitionMenu.already", { kind: kind ? t(kind.labelKey) : type }), { id: "add-transition" });
 		return;
 	}
-	await dropTransition({ editor, t, style, elementId, trackId, type });
+	await dropTransition({ editor, t, style, elementId, trackId, type, select: false });
 }
 
 export function TransitionsView() {
