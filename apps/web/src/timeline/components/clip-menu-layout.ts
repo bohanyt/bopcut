@@ -33,7 +33,7 @@ export function arrangeClipMenu({ has, off, many, locked }: { has: ReadonlySet<s
 	const items = (...keys: string[]) => keys.filter((key) => has.has(key));
 	return [
 		items("track-locked", ...(locked ? ["lock"] : []), "relink", "open-compound", "angle"),
-		items("split", "cut", "copy", "duplicate"),
+		items("split", "cut", "copy", "paste-attributes", "duplicate"),
 		many ? items(...together) : [],
 		items("mute", "visibility", ...(locked ? [] : ["lock"])),
 		[...items("transition", "attach", "detach"), ...group("edit"), ...group("picture"), ...group("sound"), ...group("ai"), ...group("file")],

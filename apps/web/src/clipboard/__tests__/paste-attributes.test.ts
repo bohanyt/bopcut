@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { TimelineElement } from "@/timeline/types";
-import { changedAttributes, planPasteAttributes } from "../paste-attributes";
+import type { Effect } from "@/effects/types";
+import { changedAttributes, pastedNames, planPasteAttributes } from "../paste-attributes";
 
 const caption = (id: string, content: string, params: Record<string, unknown> = {}) => ({
 	id, type: "text", name: id, startTime: 0, duration: 1000, trimStart: 0, trimEnd: 0,
@@ -33,4 +34,32 @@ test("every selected clip of the same kind takes them, keeping its own text; oth
 		{ trackId: "captions", elementId: "c1", patch: { params: { "caption.reveal": true, "caption.revealFade": 0.3 } } },
 		{ trackId: "captions", elementId: "c2", patch: { params: { "caption.reveal": true } } },
 	]);
+});
+
+const video = (id: string, effects: Effect[] = [], params: Record<string, unknown> = {}) => ({
+	id, type: "video", name: id, mediaId: `m-${id}`, startTime: 0, duration: 1000, trimStart: 0, trimEnd: 0, params, effects,
+}) as unknown as TimelineElement;
+const blur = (id: string, intensity: number, enabled = true): Effect => ({ id, type: "blur", params: { intensity }, enabled });
+const glow = (id: string): Effect => ({ id, type: "glow", params: { amount: 10 }, enabled: true });
+
+test("the copied clip's effects come along: one the clip has takes its settings, another is added; pasting again changes nothing", () => {
+	const source = video("src", [blur("a", 40), glow("b")], { opacity: 0.5 });
+	const paste = (element: TimelineElement) => planPasteAttributes({ source, targets: [{ track: { id: "t" }, element }] });
+	const grain: Effect = { id: "own", type: "grain", params: {}, enabled: true };
+	const plan = paste(video("x", [grain, blur("mine", 5, false)]));
+	const patch = plan.updates[0].patch as { params: unknown; effects: Effect[] };
+	expect(plan.effects).toBe(2);
+	expect(patch.params).toEqual({ opacity: 0.5 });
+	// Its own grain stays; the blur keeps its place and id, so its keyframes stay with it; the glow is new.
+	expect(patch.effects.slice(0, 2)).toEqual([grain, blur("mine", 40)]);
+	expect(patch.effects[2]).toEqual({ ...glow("b"), id: expect.any(String) });
+	expect(patch.effects[2].id).not.toBe("b");
+	expect(paste(video("x", patch.effects, { opacity: 0.5 })).updates).toEqual([]);
+	// Two of the same kind are two on the other clip as well.
+	const twice = planPasteAttributes({ source: video("src", [blur("a", 1), blur("b", 2)]), targets: [{ track: { id: "t" }, element: video("x", [blur("mine", 9)]) }] });
+	expect((twice.updates[0].patch as { effects: Effect[] }).effects.map(({ params }) => params.intensity)).toEqual([1, 2]);
+});
+
+test("a paste is told by the names the editor shows", () => {
+	expect(pastedNames(video("src", [blur("a", 40)], { opacity: 0.5 }))).toEqual(["params.opacity", "settings.blur"]);
 });
