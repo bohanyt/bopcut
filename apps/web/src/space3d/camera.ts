@@ -15,9 +15,9 @@ export const CAMERA_3D_PARAMS: ParamDefinition[] = [
 	{ key: "cameraDistance", labelKey: "params.cameraDistance", type: "number", default: START_DISTANCE, min: 0.1, max: 200, step: 0.1, slider: { max: 20, detent: START_DISTANCE, curve: "quadratic" } },
 	{ key: "cameraFov", labelKey: "params.cameraFov", type: "number", default: START_FOV, min: 5, max: 150, step: 1, slider: { min: 15, max: 120, detent: START_FOV } },
 	// Unlike the ones above, only a scene's camera has these: they are for what stands around what it looks at.
-	{ key: "cameraBlur", labelKey: "params.cameraBlur", type: "number", default: 0, min: 0, max: 100, step: 1 },
-	{ key: "cameraGlow", labelKey: "params.cameraGlow", type: "number", default: 0, min: 0, max: 100, step: 1 },
-	{ key: "cameraCorners", labelKey: "params.cameraCorners", type: "number", default: 0, min: 0, max: 100, step: 1 },
+	{ key: "cameraBlur", labelKey: "params.cameraBlur", type: "number", default: 0, min: 0, max: 100, step: 1, slider: { detent: 0 } },
+	{ key: "cameraGlow", labelKey: "params.cameraGlow", type: "number", default: 0, min: 0, max: 100, step: 1, slider: { detent: 0 } },
+	{ key: "cameraCorners", labelKey: "params.cameraCorners", type: "number", default: 0, min: 0, max: 100, step: 1, slider: { detent: 0 } },
 ];
 
 /** What the camera adds to the picture, each 0 to 1: the blur of what is nearer or farther than what it looks at, a glow around bright things, and dark corners where things meet. */
