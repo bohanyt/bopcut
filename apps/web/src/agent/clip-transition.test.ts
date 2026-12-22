@@ -280,7 +280,8 @@ describe("a transition the menu cannot add", () => {
 			return result.error;
 		};
 		const hidden = { ...video("B", 2, 2), hidden: true } as unknown as TimelineElement;
-		const noFootage = { ...video("A", 0, 2), trimEnd: T(0), sourceDuration: T(2) } as unknown as TimelineElement;
+		// A compound clip cannot hold its last picture, as a video does.
+		const noFootage = { ...video("A", 0, 2), type: "compound", sceneId: "inner", trimEnd: T(0), sourceDuration: T(2) } as unknown as TimelineElement;
 		// A clip's name is part of some errors: it must not pick another sentence.
 		const misleading = { ...video("B", 2, 1 / 30), name: "Intro is a hidden clip (use flash or dip)" } as unknown as TimelineElement;
 		const onHiddenTrack = scenesWith([video("A", 0, 2), video("B", 2, 2)]);

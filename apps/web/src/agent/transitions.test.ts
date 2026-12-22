@@ -8,6 +8,7 @@ mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompo
 mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false }));
 const { computeAgentDraft } = await import("./draft");
 const { upsertAgentKeyframe } = await import("./compound-content");
+const { clipSpeed } = await import("@/retime");
 
 const T = (seconds: number) => Math.round(seconds * TICKS_PER_SECOND) as MediaTime;
 const s = (ticks: number) => Math.round((ticks / TICKS_PER_SECOND) * 1000) / 1000;
@@ -144,11 +145,44 @@ describe("transitions", () => {
 		expect(overlay[1].elements[0].params.volume as number).toBeCloseTo(-12 + 12 / 60, 1);
 	});
 
-	test("crossfade needs footage after the clip before: shortened to what there is, or refused", () => {
-		const short = scenesWith([video("A", 0, 2, { trimEnd: T(0.2), sourceDuration: T(2.2) }), video("B", 2, 2)]);
+	test("crossfade needs something after the end of a compound clip before: shortened to what there is, or refused", () => {
+		const compound = { type: "compound", sceneId: "inner" };
+		const short = scenesWith([video("A", 0, 2, { ...compound, trimEnd: T(0.2), sourceDuration: T(2.2) }), video("B", 2, 2)]);
 		expect(run(short, [{ op: "transition", match: { agentId: "B" }, type: "crossfade", duration: 1 }]).results[0]).toMatchObject({ ok: true, duration: 0.2 });
-		const none = scenesWith([video("A", 0, 2, { trimEnd: T(0), sourceDuration: T(2) }), video("B", 2, 2)]);
+		const none = scenesWith([video("A", 0, 2, { ...compound, trimEnd: T(0), sourceDuration: T(2) }), video("B", 2, 2)]);
 		expect(run(none, [{ op: "transition", match: { agentId: "B" }, type: "crossfade" }]).results[0]).toMatchObject({ ok: false, error: expect.stringContaining("no footage") });
+	});
+
+	/** A's picture at `at` seconds into its crossfade, as seconds of its file. */
+	const pictureAt = (part: TimelineElement, at: number) => (part.trimStart + clipSpeed(part).sourceAt(T(at))) / TICKS_PER_SECOND;
+	const crossfade = (left: number, extra: Record<string, unknown> = {}) => {
+		const out = run(scenesWith([video("A", 0, 2, { trimEnd: T(left), sourceDuration: T(2 + left), ...extra }), video("B", 2, 2)]), [{ op: "transition", match: { agentId: "B" }, type: "crossfade", duration: 1 }]);
+		return { result: out.results[0], part: out.scenes[0].tracks.overlay.flatMap((track): TimelineElement[] => track.elements)[0] };
+	};
+	test("a video before that has no footage left holds its last picture, without sound, for the whole transition", () => {
+		const { result, part } = crossfade(0);
+		expect(result).toMatchObject({ ok: true, duration: 1, held: true });
+		expect(result).not.toHaveProperty("shortened");
+		expect(part).toMatchObject({ startTime: T(2), duration: T(1), trimEnd: 0, isSourceAudioEnabled: false, retime: { rate: 0.01 } });
+		expect(keys(part, "opacity")).toEqual([[0, 1], [1, 0]]);
+		// The file's last hundredth of a second, never past its end.
+		expect(pictureAt(part, 0)).toBeCloseTo(1.99, 6);
+		expect(pictureAt(part, 1)).toBeCloseTo(2, 6);
+	});
+
+	test("a video before with a little footage left plays it at its speed, then holds the last picture", () => {
+		const { result, part } = crossfade(0.4);
+		expect(result).toMatchObject({ ok: true, duration: 1, held: true });
+		expect(part).toMatchObject({ trimStart: T(2), trimEnd: 0, isSourceAudioEnabled: false });
+		expect(pictureAt(part, 0.2)).toBeCloseTo(2.2, 5);
+		expect(pictureAt(part, 0.5)).toBeGreaterThan(2.39);
+		expect(pictureAt(part, 1)).toBeCloseTo(2.4, 5);
+		// A clip at double speed plays what is left at double speed.
+		const fast = crossfade(0.4, { retime: { rate: 2 }, trimEnd: T(0.4), sourceDuration: T(4.4) }).part;
+		expect(pictureAt(fast, 0.1)).toBeCloseTo(4.2, 5);
+		expect(pictureAt(fast, 1)).toBeCloseTo(4.4, 5);
+		// With enough footage nothing is held.
+		expect(crossfade(1).result).not.toHaveProperty("held");
 	});
 
 	test("slide-left: the clip before slides out left while the clip slides in from the right", () => {

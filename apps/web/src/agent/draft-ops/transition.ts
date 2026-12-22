@@ -11,7 +11,7 @@ import { resolveAnimationPathValueAtTime } from "@/animation";
 import { PRESET_PARAM, presetLayerAt, readPresetSettings } from "@/animation/presets";
 import type { SceneTracks, TimelineElement, TimelineTrack } from "@/timeline";
 import { buildGraphicElement, isVisualElement } from "@/timeline/element-utils";
-import { clipBeforeCut, clipTransitionOf, footageAfterEnd, MAX_TRANSITION_SECONDS, transitionPartsOf, transitionPartType } from "@/timeline/transition-link";
+import { canHoldLastPicture, clipBeforeCut, clipTransitionOf, footageAfterEnd, heldFootage, MAX_TRANSITION_SECONDS, transitionPartsOf, transitionPartType } from "@/timeline/transition-link";
 import { buildEffectParamPath } from "@/animation/effect-param-channel";
 import { effectsAt } from "@/effects/at-time";
 import { masksAt } from "@/masks/at-time";
@@ -118,6 +118,7 @@ export function transitionOp(ctx: DraftContext, given: OpOf<"transition">, resul
 	if (duration < 2 * frameTicks) throw new Error(`transition: ${incoming.name} is shorter than two frames`);
 	// Shorter than asked: the clip it leads into, or the footage the clip before has left, was shorter.
 	let shortened = duration < asked;
+	let held = false;
 	const seconds = (ticks: number) => ticks / TICKS_PER_SECOND;
 	/**
 	 * Puts a generated part on a track of `type` named `name` just above the clip's track: the track
@@ -164,9 +165,13 @@ export function transitionOp(ctx: DraftContext, given: OpOf<"transition">, resul
 		if (!previous) throw new Error("transition: no clip ends where this one starts on its track");
 		const speed = clipSpeed(previous);
 		const playedSource = speed.sourceAt(previous.duration);
-		duration = Math.min(duration, wholeFrames(footageAfterEnd(previous, ctx.list)));
+		const footage = footageAfterEnd(previous, ctx.list);
+		// A video whose footage runs out goes on with its last picture, without its sound.
+		const hold = footage < duration && canHoldLastPicture(previous);
+		if (!hold) duration = Math.min(duration, wholeFrames(footage));
 		if (duration < 2 * frameTicks) throw new Error(`transition: ${previous.name} has no footage after its end to continue (use flash or dip)`);
 		shortened = duration < asked;
+		held = hold;
 		// The continuation starts as the clip ended: its animated values at its last frame become the
 		// copy's own (no jump at the cut); its keyframes stay with the clip.
 		// The clip's last drawn frame.
@@ -177,7 +182,7 @@ export function transitionOp(ctx: DraftContext, given: OpOf<"transition">, resul
 		const shown = presetLayerAt(readPresetSettings(previous.params), lastFrame, previous.duration, canvas.height);
 		// The clip before keeps playing its own sound under the continuation, fading out over it: a video
 		// clip with its source audio on, not muted, on a track that is not muted, and not fading out itself.
-		const sound = previous.type === "video" && (previous as { isSourceAudioEnabled?: boolean }).isSourceAudioEnabled !== false
+		const sound = !hold && previous.type === "video" && (previous as { isSourceAudioEnabled?: boolean }).isSourceAudioEnabled !== false
 			&& previous.params?.muted !== true && (lane as { muted?: boolean }).muted !== true
 			&& !(typeof previous.params?.fadeOut === "number" && previous.params.fadeOut > 0);
 		// Text going out a letter or word at a time has (all but) gone at the cut: its continuation stays
@@ -203,6 +208,9 @@ export function transitionOp(ctx: DraftContext, given: OpOf<"transition">, resul
 			duration: Math.round(duration) as MediaTime,
 			trimStart: Math.round(previous.trimStart + playedSource) as MediaTime,
 			trimEnd: Math.max(0, Math.round(previous.trimEnd - (speed.sourceAt(previous.duration + duration) - playedSource))) as MediaTime,
+			...(hold && heldFootage({
+				clip: previous, from: previous.trimStart + playedSource, to: previous.sourceDuration ?? previous.trimStart + playedSource + previous.trimEnd, duration,
+			})),
 			params: {
 				// A setting of a mixed kind the clip before carried (copied from a part) is not this part's.
 				...withoutMixParams(previous.params), ...ended,
@@ -270,6 +278,7 @@ export function transitionOp(ctx: DraftContext, given: OpOf<"transition">, resul
 	result.type = type;
 	result.duration = duration / TICKS_PER_SECOND;
 	if (shortened) result.shortened = true;
+	if (held) result.held = true;
 	if (mixSettings) result.params = mixSettings;
 }
 

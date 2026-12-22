@@ -432,7 +432,7 @@ export function PickerBody({ element, track, dragOf }: { element: TimelineElemen
 		void import("@/agent/clip-transition");
 	}, []);
 	if (!choices) return null;
-	const { current, next, extras, shownEasing, hasClipBefore, noFootage, tooShort, limitOf, isOff, pickType, pickDuration, pickEasing, pickSetting } = choices;
+	const { current, next, extras, shownEasing, hasClipBefore, noFootage, held, tooShort, limitOf, isOff, pickType, pickDuration, pickEasing, pickSetting } = choices;
 	// The op keeps whole frames: the slider moves on them too, so what it shows is what is applied.
 	const frame = fps ? fps.denominator / fps.numerator : 1 / 30;
 	const step = Math.max(1, Math.round(SLIDER_STEP / frame)) * frame;
@@ -526,6 +526,7 @@ export function PickerBody({ element, track, dragOf }: { element: TimelineElemen
 							{t("transitionMenu.footageLimit", { seconds: Math.round(footageLimit * 100) / 100 })}
 						</p>
 					)}
+					{held && <p className="text-muted-foreground text-xs" data-transition-held>{t("transitionMenu.held")}</p>}
 					<div role="group" aria-label={t("transitionMenu.easing")} className="grid grid-cols-2 gap-1.5">
 						{TRANSITION_EASINGS.map(({ easing, labelKey }) => (
 							<Choice key={easing} pressed={shownEasing === easing} onClick={() => pickEasing(easing)} data-transition-easing={easing}>
