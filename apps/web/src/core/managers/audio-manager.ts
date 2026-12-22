@@ -7,6 +7,7 @@ import type { AudioClipSource, LibraryAudioRequest } from "@/media/audio";
 import { createAudioContext, fetchLibraryAudioClip, gatherAudioClips, resolvePitchSourceEnd, wakeSoundCard } from "@/media/audio";
 import { buildAudioGainAutomation, hasAnimatedVolume } from "@/timeline/audio-state";
 import { createAudioMasteringChain } from "@/media/audio-mastering";
+import { createMixMeter, type MixReading } from "@/media/mix-meter";
 import { connectClipAudio, type ClipAudioChain, type CompressorReading, type DynamicsReading, type SaturationReading } from "@/media/clip-audio-chain";
 import { readEq } from "@/media/audio-eq";
 import { compressorWorkletSource, readCompressor } from "@/media/audio-compressor";
@@ -90,6 +91,9 @@ async function loadWorkletModule(context: AudioContext): Promise<boolean> {
 export class AudioManager {
 	private audioContext: AudioContext | null = null;
 	private masterGain: GainNode | null = null;
+	/** Every sound together, before the preview's volume (`masterGain`), so the meter reads what an export gets. */
+	private mixBus: GainNode | null = null;
+	private mixMeter: ReturnType<typeof createMixMeter> | null = null;
 	/** `speed`: how many timeline seconds pass per second of the audio clock (the shuttle's speed). */
 	private playbackAnchor: { timelineTime: number; clockTime: number; speed: number } | null = null;
 	private nextScheduleTime = Infinity;
@@ -157,7 +161,7 @@ export class AudioManager {
 			this.audioContext = null;
 			this.workletModule = null;
 			this.hasWorklets = false;
-			this.masterGain = null;
+			this.masterGain = this.mixBus = this.mixMeter = null;
 		}
 	}
 
@@ -251,6 +255,13 @@ export class AudioManager {
 		entry.chain.setSaturation(readSaturation(element.params));
 		entry.chain.setReverb(readReverb(element.params));
 		for (const fx of DYNAMICS_FX) entry.chain.setDynamics(fx, readDynamics(fx, element.params));
+	}
+
+	/** The whole mix just now, for the meter (built on its first look); null before anything played. `now` in ms. */
+	mixReading(now: number): MixReading | null {
+		if (!this.mixBus) return null;
+		this.mixMeter ??= createMixMeter(this.mixBus);
+		return this.mixMeter.read(now);
 	}
 
 	/** What the clip's compressor did just now, for its meter; null when it is not playing or not on. */
@@ -414,6 +425,8 @@ export class AudioManager {
 		this.masterGain = input;
 		this.masterGain.gain.value = this.lastVolume;
 		const context = this.audioContext;
+		this.mixBus = context.createGain();
+		this.mixBus.connect(this.masterGain);
 		this.workletModule = loadWorkletModule(context).then((loaded) => {
 			if (this.audioContext === context) this.hasWorklets = loaded;
 			return loaded;
@@ -731,7 +744,7 @@ export class AudioManager {
 
 		node.connect(clipGain);
 		const clipEnd = startTimestamp + (clip.duration - startLocalTime) / anchor.speed;
-		clipGain.connect(this.clipChainInput({ clip, clipEnd }) ?? this.masterGain ?? audioContext.destination);
+		clipGain.connect(this.clipChainInput({ clip, clipEnd }) ?? this.mixBus ?? audioContext.destination);
 		node.start(startTimestamp, offset, duration);
 		this.queuedSources.set(node, clipGain);
 		node.addEventListener("ended", () => {
@@ -754,7 +767,7 @@ export class AudioManager {
 		const chain = connectClipAudio({
 			context: audioContext,
 			params: clip.timelineElement.params,
-			destination: this.masterGain ?? audioContext.destination,
+			destination: this.mixBus ?? audioContext.destination,
 			worklets: this.hasWorklets,
 		});
 		chain.end(clipEnd);

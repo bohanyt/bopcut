@@ -17,6 +17,7 @@ import { IconTooltip, ShortcutHint } from "@/components/ui/icon-tooltip";
 import { cn } from "@/utils/ui";
 import { useRippleMode } from "@/timeline/ripple-mode";
 import { useTimelineStore } from "@/timeline/timeline-store";
+import { MixMeter } from "./mix-meter";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
 	DropdownMenu,
@@ -323,6 +324,7 @@ export function ToolbarRightSection({
 
 	return (
 		<div className="flex items-center gap-1">
+			<MixMeter className="max-md:hidden" />
 			<TooltipProvider delayDuration={500}>
 				<ToolbarButton
 					icon={<HugeiconsIcon icon={MagnetIcon} />}
