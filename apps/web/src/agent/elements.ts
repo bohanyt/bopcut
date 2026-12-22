@@ -1,6 +1,7 @@
 // Agent elements (bundle/draft) -> native OpenCut timeline elements.
 import type { AgentAttachTo, PendingAttachment } from "./attach";
 import { type AgentRules, type PendingRules, pushRules } from "./rules";
+import { type AgentMotion, type PendingMotions, pushMotions } from "./motions";
 import { agentKeyframeValue } from "./keyframe-value";
 import { checkPresetParams } from "@/animation/presets";
 import { animateAgentElement } from "./animate";
@@ -84,6 +85,8 @@ export type AgentElement = {
 	keyframes?: AgentKeyframe[];
 	/** What its properties do by themselves, by path: loop, sway, wiggle or spring (see agent/rules). */
 	rules?: AgentRules;
+	/** 3D characters: ready-made motions, one after another on top of `keyframes` (see agent/motions). */
+	motions?: AgentMotion[];
 	/** In and out animation presets (see agent/animate). */
 	animate?: import("./animate").AgentAnimate;
 	/**
@@ -177,6 +180,8 @@ export function buildAgentElement(args: {
 	attachments: PendingAttachment[];
 	/** Takes the `rules`, which wait until the keyframes are in. */
 	rules: PendingRules[];
+	/** Takes the `motions`, which wait until the keyframes are in and the voices they follow are placed. */
+	motions: PendingMotions[];
 	/** Takes what is wrong with its params but does not stop it. */
 	warnings?: string[];
 }): any {
@@ -185,6 +190,7 @@ export function buildAgentElement(args: {
 	args.warnings?.push(...[args.e.graphic?.params, args.e.model3d?.params, args.e.params].flatMap((given) => paramWarnings(element, given, args.e.agent_id ?? args.e.name)));
 	pushAttachment(args.attachments, args.e, element, args.sceneId);
 	pushRules(args.rules, args.e, element, args.sceneId);
+	pushMotions(args.motions, args.e, element, args.sceneId);
 	// Animation presets written as raw params are checked like `animate`.
 	checkPresetParams(element, args.e.params);
 	checkNoEffectParams(args.e.params, args.e.agent_id ?? args.e.name);

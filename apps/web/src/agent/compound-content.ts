@@ -15,6 +15,7 @@ import { type MediaTime, maxMediaTime, minMediaTime, ZERO_MEDIA_TIME } from "@/w
 import { generateUUID } from "@/utils/id";
 import type { PendingAttachment } from "./attach";
 import { type PendingRules, pushRules } from "./rules";
+import type { PendingMotions } from "./motions";
 import { agentMaskPath, buildAgentMasks, maskedSize } from "./masks";
 import { findTrackByName } from "./track-names";
 import { orderedTracks } from "./scene-graph";
@@ -35,6 +36,8 @@ export type BuildContext = {
 	/** Clips to attach to others once all are placed (see agent/attach). */
 	attachments: PendingAttachment[];
 	rules: PendingRules[];
+	/** Ready-made motions of 3D characters, for when every clip is in (see agent/motion-clip). */
+	motions: PendingMotions[];
 	/** What is wrong with the params of the clips, for the op's result. */
 	warnings?: string[];
 };
@@ -115,7 +118,7 @@ export function placeAgentElement({ tracks, sceneId, e, ref, ctx, prepare }: {
 	if (isNew) track = createAgentTrack(type, ref.name, { muted: !e.compound });
 	// Whatever name, alias or id reached it: a clip put there would be stuck under the lock.
 	else if (track.locked) throw new Error(`locked: track ${track.name} is locked in the editor; ask the person to unlock it`);
-	element ??= buildAgentElement({ e, media: ctx.mediaFor(e), trackId: track.id, sceneId, canvas: ctx.canvas, keyframes: ctx.keyframes, trackType: type, attachments: ctx.attachments, rules: ctx.rules, warnings: ctx.warnings });
+	element ??= buildAgentElement({ e, media: ctx.mediaFor(e), trackId: track.id, sceneId, canvas: ctx.canvas, keyframes: ctx.keyframes, trackType: type, attachments: ctx.attachments, rules: ctx.rules, motions: ctx.motions, warnings: ctx.warnings });
 	if (prepare) element = prepare(element, track);
 	if (isNew) {
 		if (type === "audio") tracks.audio.push(track);
@@ -128,6 +131,7 @@ export function placeAgentElement({ tracks, sceneId, e, ref, ctx, prepare }: {
 /** Builds a compound clip element and its nested scene (pushed to ctx.created before the clips nested in it). */
 export function buildAgentCompound({ e, hostSceneId, ctx }: { e: AgentElement; hostSceneId: string; ctx: BuildContext }): CompoundElement {
 	const content = e.compound ?? {};
+	if (e.motions !== undefined) throw new Error(`motions are for a 3D character, not a compound: give them to the clip inside (${e.agent_id ?? e.name})`);
 	if (e.effects !== undefined) throw new Error(`effects are for video, image, text and graphic clips, not compound: give them to the clips inside (${e.agent_id ?? e.name})`);
 	// Unnamed content gets the editor's next "Compound clip N", like a compound made in the UI.
 	const name = e.name || getNextCompoundName({ scenes: [...ctx.existing, ...ctx.created] });
@@ -148,7 +152,7 @@ export function buildAgentCompound({ e, hostSceneId, ctx }: { e: AgentElement; h
 				trackTypeForCompound(ctx, nested, def.type);
 				track.elements.push(nested);
 			} else {
-				track.elements.push(buildAgentElement({ e: el, media: ctx.mediaFor(el), trackId: track.id, sceneId: scene.id, canvas: ctx.canvas, keyframes: ctx.keyframes, trackType: def.type, attachments: ctx.attachments, rules: ctx.rules, warnings: ctx.warnings }));
+				track.elements.push(buildAgentElement({ e: el, media: ctx.mediaFor(el), trackId: track.id, sceneId: scene.id, canvas: ctx.canvas, keyframes: ctx.keyframes, trackType: def.type, attachments: ctx.attachments, rules: ctx.rules, motions: ctx.motions, warnings: ctx.warnings }));
 			}
 		}
 	}

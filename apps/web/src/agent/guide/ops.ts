@@ -205,7 +205,7 @@ export const OP_CARDS: Record<OpName, OpCard> = {
 	},
 	motion: {
 		does: "A ready-made motion of a 3D character's body.",
-		fields: `${MATCH}; motion: wave | nod | walk | jump | talk; start? (into the clip), duration?, intensity?, speed?, voice? (for talk: the clip whose words it speaks), parts? (the rig's own names).`,
+		fields: `${MATCH}; motion: wave | nod | shake | walk | jump | talk | idle | point | shrug | cheer; start? (into the clip), duration?, intensity?, speed?, side?, to? {x?, z?} (for walk: where to), voice? (for talk: the clip whose words it speaks), parts? (the rig's own names). An added element takes the same in motions: [{motion, …}].`,
 		example: { op: "motion", match: { agentId: "hero" }, motion: "wave", start: 0.5 },
 		page: "models",
 	},

@@ -25,7 +25,7 @@ export function buildTemplate({ definition, frame, locale, values = {}, duration
 	definition: TemplateDefinition; frame: Frame; locale: Locale; values?: Record<string, unknown>; duration?: number; agentId?: string;
 }): BuiltTemplate {
 	const words = Object.fromEntries(definition.fields.flatMap(({ id, text }) => (text ? [[id, text[locale]]] : [])));
-	const context: BuildContext = { canvas: frame, keyframes: [], mediaFor: () => undefined, existing: [], created: [], attachments: [], rules: [] };
+	const context: BuildContext = { canvas: frame, keyframes: [], mediaFor: () => undefined, existing: [], created: [], attachments: [], rules: [], motions: [] };
 	const content = definition.content(frame, words);
 	const built = buildAgentCompound({
 		e: { name: definition.name[locale], start: 0, duration: definition.duration, compound: content },

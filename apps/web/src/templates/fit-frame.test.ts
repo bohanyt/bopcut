@@ -46,7 +46,7 @@ const WIDE = { width: 1920, height: 1080 }, TALL = { width: 1080, height: 1920 }
 
 /** A template of these clips, the first on top, made for `frame`. */
 function made(elements: Partial<AgentElement>[], frame: Frame = WIDE): TScene {
-	const context: BuildContext = { canvas: frame, keyframes: [], mediaFor: () => undefined, existing: [], created: [], attachments: [], rules: [] };
+	const context: BuildContext = { canvas: frame, keyframes: [], mediaFor: () => undefined, existing: [], created: [], attachments: [], rules: [], motions: [] };
 	const compound = { overlay: elements.map((element, index) => ({ name: `layer ${index}`, type: element.text !== undefined ? "text" as const : "graphic" as const, elements: [{ name: element.agent_id ?? `clip ${index}`, start: 0, duration: 2, ...element }] })) };
 	buildAgentCompound({ e: { name: "design", start: 0, duration: 2, compound }, hostSceneId: "", ctx: context });
 	let scenes = applyAgentKeyframes({ scenes: context.created, keyframes: context.keyframes, defaultSceneId: "", strict: true });

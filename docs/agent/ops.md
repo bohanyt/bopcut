@@ -411,7 +411,7 @@ A cover picture as a new scene: one frame, the person cut out, big text.
 
 A ready-made motion of a 3D character's body.
 
-- Fields: match {agentId} or {id}: the clip; motion: wave | nod | walk | jump | talk; start? (into the clip), duration?, intensity?, speed?, voice? (for talk: the clip whose words it speaks), parts? (the rig's own names).
+- Fields: match {agentId} or {id}: the clip; motion: wave | nod | shake | walk | jump | talk | idle | point | shrug | cheer; start? (into the clip), duration?, intensity?, speed?, side?, to? {x?, z?} (for walk: where to), voice? (for talk: the clip whose words it speaks), parts? (the rig's own names). An added element takes the same in motions: [{motion, …}].
 - More: [models](models.md)
 
 ```json
