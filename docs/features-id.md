@@ -73,6 +73,7 @@
 - **Saturasi** (tape, tabung, atau keras) untuk rasa hangat atau kasar, dan **reverb** kamar, aula, dan pelat, dari kamar mandi sampai katedral.
 - **Bersihkan rekaman:** **Jernihkan suara** memasang noise gate, equalizer, compressor, dan de-esser untuk suara orang bicara dalam satu klik, lalu menyamakan kerasnya. Ada juga limiter, dan agen bisa mengurangi desis atau dengung dari rekaman.
 - **Atur kerasnya:** **Samakan kenyaringan** membawa semua klip yang dipilih ke level yang sama, musik mengecil sendiri saat ada yang bicara, dan hasil ekspor bisa dipasang ke -14 LUFS untuk YouTube, TikTok, dan Instagram.
+- **Lihat kerasnya semua suara:** waktu video diputar, pengukur kecil di atas timeline menunjukkan seberapa keras semua suara digabung (LUFS), tidak ikut volume pratinjau. Merah artinya ada bagian yang kelewat keras; ekspor mengecilkannya.
 - **Potong ikut musik:** **Tampilkan ketukan** di sebuah lagu (di menu klipnya atau di alat cepat) menandai tiap ketukan di klip itu, dengan titik lebih besar di awal birama. Klip, trim, dan playhead menempel ke situ, dan tandanya tetap pas waktu lagunya ditrim, digeser, atau dipercepat. Pilih beberapa klip yang berurutan, klik kanan, lalu **Edit > Potong di ketukan**: klipnya diputar bergantian, masing-masing satu, dua, empat, atau delapan ketukan, dalam satu Undo.
 - **Pisahkan suara dari musik atau game** dengan alat pemisah yang kamu pasang sendiri: klik kanan klipnya, lalu **AI > Pisahkan suara**. [Cara memasangnya](setup-id.md)
 
