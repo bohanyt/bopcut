@@ -52,6 +52,13 @@ describe("the camera of a 3D scene", () => {
 		expect(viewDepth(camera, { x: 40, y: 70, z: -300 }, unit)).toBeCloseTo(-view.z, 6);
 	});
 
+	test("its look, each part from 0 to 1, is there only when it adds something to the picture", () => {
+		const still = { position: { x: 0, y: 0 }, rotate: 0 };
+		expect(sceneCamera({ cameraBlur: 0, cameraGlow: 0, cameraCorners: 0 }, still, 0)).toEqual(START_CAMERA);
+		expect(sceneCamera({ cameraBlur: 40 }, still, 0).look).toEqual({ blur: 0.4, glow: 0, corners: 0 });
+		expect(sceneCamera({ cameraBlur: 900, cameraGlow: -5, cameraCorners: "x" }, still, 0).look).toEqual({ blur: 1, glow: 0, corners: 0 });
+	});
+
 	test("settings a clip lacks or has wrong are the starting ones, and none leaves its range", () => {
 		const still = { position: { x: 0, y: 0 }, rotate: 0 };
 		expect(sceneCamera({}, still, 0)).toEqual(START_CAMERA);

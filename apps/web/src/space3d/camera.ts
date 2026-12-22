@@ -7,14 +7,21 @@ import { CANVAS_UNITS, START_DISTANCE, START_FOV } from "./units";
 /** The graphic a camera clip is. */
 export const CAMERA_3D_ID = "camera3d";
 
-/** The same settings as the camera of a 3D clip on its own. */
+/** The settings of the camera of a 3D clip on its own, and what only a scene's camera adds. */
 export const CAMERA_3D_PARAMS: ParamDefinition[] = [
 	{ key: "cameraOrbit", labelKey: "params.cameraOrbit", type: "number", default: 0, min: -3600, max: 3600, step: 1, slider: { min: -180, max: 180, detent: 0 } },
 	{ key: "cameraElevation", labelKey: "params.cameraElevation", type: "number", default: 0, min: -89, max: 89, step: 1, slider: { detent: 0 } },
 	{ key: "cameraRoll", labelKey: "params.cameraRoll", type: "number", default: 0, min: -3600, max: 3600, step: 1, slider: { min: -180, max: 180, detent: 0 } },
 	{ key: "cameraDistance", labelKey: "params.cameraDistance", type: "number", default: START_DISTANCE, min: 0.1, max: 200, step: 0.1, slider: { max: 20, detent: START_DISTANCE, curve: "quadratic" } },
 	{ key: "cameraFov", labelKey: "params.cameraFov", type: "number", default: START_FOV, min: 5, max: 150, step: 1, slider: { min: 15, max: 120, detent: START_FOV } },
+	// Unlike the ones above, only a scene's camera has these: they are for what stands around what it looks at.
+	{ key: "cameraBlur", labelKey: "params.cameraBlur", type: "number", default: 0, min: 0, max: 100, step: 1, slider: { detent: 0 } },
+	{ key: "cameraGlow", labelKey: "params.cameraGlow", type: "number", default: 0, min: 0, max: 100, step: 1, slider: { detent: 0 } },
+	{ key: "cameraCorners", labelKey: "params.cameraCorners", type: "number", default: 0, min: 0, max: 100, step: 1, slider: { detent: 0 } },
 ];
+
+/** What the camera adds to the picture, each 0 to 1: the blur of what is nearer or farther than what it looks at, a glow around bright things, and dark corners where things meet. */
+export type CameraLook = { blur: number; glow: number; corners: number };
 
 /** The camera a frame of a 3D scene is drawn with. Angles in radians, the target in canvas pixels (y down). */
 export type SceneCamera = {
@@ -26,6 +33,8 @@ export type SceneCamera = {
 	/** Degrees, from the top of the picture to its bottom. */
 	fov: number;
 	target: { x: number; y: number; z: number };
+	/** Only when it adds something. */
+	look?: CameraLook;
 };
 
 /** The camera of a 3D scene without a camera clip: it sees exactly the canvas. */
@@ -41,6 +50,8 @@ export function sceneCamera(params: ParamValues, transform: Pick<Transform, "pos
 		return typeof n === "number" && Number.isFinite(n) ? n : fallback;
 	};
 	const radians = (degrees: number) => (degrees * Math.PI) / 180;
+	const part = (key: string) => Math.max(0, Math.min(100, value(key, 0))) / 100;
+	const look = { blur: part("cameraBlur"), glow: part("cameraGlow"), corners: part("cameraCorners") };
 	return {
 		orbit: radians(value("cameraOrbit", 0)),
 		elevation: radians(Math.max(-89, Math.min(89, value("cameraElevation", 0)))),
@@ -48,6 +59,7 @@ export function sceneCamera(params: ParamValues, transform: Pick<Transform, "pos
 		distance: Math.max(0.1, value("cameraDistance", START_DISTANCE)),
 		fov: Math.max(5, Math.min(150, value("cameraFov", START_FOV))),
 		target: { x: transform.position.x, y: transform.position.y, z },
+		...(look.blur + look.glow + look.corners > 0 && { look }),
 	};
 }
 

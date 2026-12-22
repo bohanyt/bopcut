@@ -6,7 +6,7 @@ import type { SceneClip } from "./scene-clips";
 
 /** `from` is in canvas heights from the middle of the scene (y down, z toward the viewer). */
 type PresetLight = { nameKey: StaticMessageKey; from?: [number, number, number]; params: ParamValues };
-export type LightPreset = { id: "three-point" | "sunset" | "neon" | "night"; labelKey: StaticMessageKey; lights: PresetLight[] };
+export type LightPreset = { id: "three-point" | "day" | "sunset" | "neon" | "night"; labelKey: StaticMessageKey; lights: PresetLight[] };
 
 const ambient = (lightColor: string, lightIntensity: number): PresetLight => ({ nameKey: "params.ambientIntensity", params: { lightKind: "ambient", lightColor, lightIntensity } });
 
@@ -20,6 +20,14 @@ export const LIGHT_PRESETS: LightPreset[] = [
 			{ nameKey: "lightPresets.fill", from: [1.2, -0.2, 0.9], params: { lightColor: "#dbe7ff", lightIntensity: 0.7 } },
 			{ nameKey: "lightPresets.rim", from: [0.7, -0.8, -1.2], params: { lightColor: "#ffffff", lightIntensity: 3 } },
 			ambient("#ffffff", 0.25),
+		],
+	},
+	{
+		id: "day",
+		labelKey: "lightPresets.day",
+		lights: [
+			{ nameKey: "lightPresets.sun", from: [0.9, -1.6, 1.4], params: { lightColor: "#ffdca8", lightIntensity: 4, lightShadow: true, shadowOpacity: 0.65, shadowSoftness: 10 } },
+			ambient("#bcd2ff", 1.1),
 		],
 	},
 	{

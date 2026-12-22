@@ -46,6 +46,7 @@ const LIMITS = new Map<string, ValueLimits>([
 	...within(0, 20, "modelShadowSoftness"),
 	...within(0.1, 50, "cameraDistance"),
 	...within(5, 150, "cameraFov"),
+	...within(0, 100, "cameraBlur", "cameraGlow", "cameraCorners"),
 	...within(-89, 89, "cameraElevation"),
 ]);
 /** The size of a part of a 3D model (`part.<name>.scale`). */
