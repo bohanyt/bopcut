@@ -50,7 +50,7 @@ export type MotionClip = {
 	seed: number;
 };
 
-const DEFAULT_PARTS: Record<Limb, string> = { character: "Character", body: "Body", head: "Head", armR: "ArmR", armL: "ArmL", legR: "LegR", legL: "LegL" };
+export const DEFAULT_PARTS: Record<Limb, string> = { character: "Character", body: "Body", head: "Head", armR: "ArmR", armL: "ArmL", legR: "LegR", legL: "LegL" };
 const DEFAULT_DURATION: Record<MotionName, number> = { wave: 2, nod: 1, walk: 2, jump: 1, talk: 2, shake: 0.8, idle: 4, point: 1.5, shrug: 1.2, cheer: 1.6 };
 
 /** An arm raised further than this is posed (it holds something, say): walking, jumping and talking leave it alone. */

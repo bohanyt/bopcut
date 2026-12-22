@@ -155,6 +155,7 @@ It follows the surface (smooth normals; a mesh stored without normals gets them 
 - **Past the clip:** a motion stops at the clip's end. One that starts after it is refused.
 - **Part names:** the defaults are the blocky character's (`Character` for the whole figure, `Body`, `Head`, `ArmR`, `ArmL`, `LegR`, `LegL`). `parts:{head:"Kepala", armR:"Lengan_kanan", ...}` maps them onto another rig. The limbs are `character`, `body`, `head`, `armR`, `armL`, `legR` and `legL`.
 - **The result:** `motion` and the number of `keyframes` added.
+- **In the editor:** **Ready-made motions** under **Parts** in the 3D tab has a button for each. It adds the motion at the playhead, and breathing to the whole clip. The buttons show when the model has the parts named above.
 
 ```json
 [{"op":"motion","match":{"agentId":"boc"},"motion":"wave","start":0.3,"duration":2},
