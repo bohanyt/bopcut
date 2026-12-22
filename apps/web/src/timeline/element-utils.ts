@@ -397,14 +397,21 @@ export function getElementFonts({
 	return getFontsForElements([...tracks.overlay, tracks.main, ...tracks.audio].flatMap((track): TimelineElement[] => track.elements));
 }
 
-/** The font faces text elements and text masks are drawn in, each once: family, bold or not, italic or not. */
+/** The font faces text elements and text masks are drawn in, each once: family, bold or not, italic or not, with the letters past Latin-1. */
 export function getFontsForElements(elements: Iterable<TimelineElement>): FontUse[] {
-	const fonts = new Map<string, FontUse>();
-	const add = (params: { fontFamily?: unknown; fontWeight?: unknown; fontStyle?: unknown }) => {
+	const fonts = new Map<string, { font: FontUse; letters: Set<string> }>();
+	const add = (params: { fontFamily?: unknown; fontWeight?: unknown; fontStyle?: unknown; content?: unknown; textCase?: unknown }) => {
 		if (typeof params.fontFamily !== "string" || !params.fontFamily) return;
 		// As the text is drawn (text/primitives): anything but "bold" and "italic" is regular and upright.
 		const font = { family: params.fontFamily, bold: params.fontWeight === "bold", italic: params.fontStyle === "italic" };
-		fonts.set(`${font.family}|${font.bold}|${font.italic}`, font);
+		const key = `${font.family}|${font.bold}|${font.italic}`;
+		const known = fonts.get(key);
+		const letters = known?.letters ?? new Set<string>();
+		if (!known) fonts.set(key, { font, letters });
+		if (typeof params.content !== "string") return;
+		const shown = params.textCase === "upper" ? params.content.toUpperCase() : params.content;
+		// Most text has none, and this runs on every edit.
+		if (/[^\0-\xff]/.test(shown)) for (const letter of shown) if (letter > "\xff") letters.add(letter);
 	};
 	for (const element of elements) {
 		if (element.type === "text") add(element.params);
@@ -414,5 +421,5 @@ export function getFontsForElements(elements: Iterable<TimelineElement>): FontUs
 			}
 		}
 	}
-	return [...fonts.values()];
+	return [...fonts.values()].map(({ font, letters }) => (letters.size ? { ...font, letters: [...letters].join("") } : font));
 }

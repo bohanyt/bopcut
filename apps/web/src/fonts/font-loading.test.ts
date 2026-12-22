@@ -256,6 +256,43 @@ test("an atlas retry asks again for the italics guessed without an atlas (#1473)
 	expect(await again).toBe(true);
 });
 
+test("letters of other scripts are asked for by name, once, and the text is drawn again when they come (#158)", async () => {
+	const { getFontsForElements } = await import("@/timeline/element-utils");
+	const title = text("title", 0, 2);
+	const said = (content: string, more = {}) => ({ ...title, params: { ...title.params, fontFamily: "Lobster", content, ...more } });
+	expect(getFontsForElements([said("Hello, café"), said("Привет, мир"), said("и мир")] as never)).toEqual([{ family: "Lobster", bold: false, italic: false, letters: "Приветм" }]);
+	expect(getFontsForElements([said("ÿ", { textCase: "upper" })] as never)[0].letters).toBe("Ÿ");
+	expect(getFontsForElements([said("Hello, café")] as never)[0].letters).toBeUndefined();
+
+	const asked: [string, string | undefined][] = [];
+	let fails = false;
+	(document.fonts as { load: unknown }).load = async (font: string, letters?: string) => {
+		asked.push([font, letters]);
+		if (fails && letters) throw new Error("NetworkError");
+		return [{}];
+	};
+	let redraws = 0;
+	const unsubscribe = subscribeFontLoads(() => redraws++);
+	const use = (letters: string) => loadFontsChecked({ fonts: [{ family: "Lobster", bold: false, italic: false, letters }, { family: "Arial", bold: false, italic: false, letters }] });
+	const first = use("Приве");
+	await settle();
+	links[0].dispatchEvent(new Event("load"));
+	expect(await first).toBe(true);
+	// The face first, then the files with those letters; a system font has nothing to fetch.
+	expect(asked).toEqual([['400 16px "Lobster"', undefined], ['400 16px "Lobster"', "Приве"]]);
+	expect(redraws).toBe(2);
+	expect(await use("Приве")).toBe(true);
+	expect(asked).toHaveLength(2);
+	// Only what is new; one that did not come is asked for again.
+	fails = true;
+	expect(await use("Привет")).toBe(false);
+	fails = false;
+	expect(await use("Привет")).toBe(true);
+	expect(asked.slice(2)).toEqual([['400 16px "Lobster"', "т"], ['400 16px "Lobster"', "т"]]);
+	expect(links).toHaveLength(1);
+	unsubscribe();
+});
+
 test("text masks count with their own weight and style, and a preset's faces follow its weight (#1473)", async () => {
 	const { getFontsForElements } = await import("@/timeline/element-utils");
 	const { presetFonts } = await import("@/text/presets");
