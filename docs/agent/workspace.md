@@ -7,7 +7,7 @@ Part of the [bopcut agent guide](../../AGENT.md): `.env.local`, the workspace fo
 BOPENCUT_DATA=/path/to/data-folder      # Default: <repo>/workspace
 AGENT_WORKSPACE=/path/to/workspace      # Default: <repo>/workspace
 AGENT_FILES_ROOT=/path/to/asset-root    # Default: AGENT_WORKSPACE
-BOPENCUT_TTS="/path/to/tts-command"     # Optional, for `agent voice` and Read aloud
+BOPENCUT_TTS="/path/to/tts-command"     # Optional, for `agent voice` and Read aloud: your own voice in place of a saved key's
 BOPENCUT_SEPARATE="/path/to/separate"   # Optional, for `agent separate` (voice isolation)
 BOPENCUT_CUTOUT="/path/to/cutout"       # Optional, for `agent cutout` (subject cutout)
 BOPENCUT_UPSCALE="/path/to/upscale"     # Optional, for `agent upscale` (upscaling)

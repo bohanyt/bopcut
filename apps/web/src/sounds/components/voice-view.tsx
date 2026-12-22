@@ -1,0 +1,88 @@
+"use client";
+
+// The Voice tab of the sounds panel (#1716): typed words, spoken by the key saved in Setup or by the person's own
+// command, laid on the timeline from the playhead.
+import { useEffect, useId, useState } from "react";
+import { HOSTED_VOICES, MAX_VOICE_STYLE } from "@/agent/voice-options";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Spinner } from "@/components/ui/spinner";
+import { Textarea } from "@/components/ui/textarea";
+import { useEditor } from "@/editor/use-editor";
+import { loadReadAloud, readTyped, useReadAloud, useTypedVoice, useVoiceChoice } from "@/editing/read-aloud";
+import { useI18n } from "@/i18n/provider";
+import { SPEECH_SERVICE_INFO } from "@/transcription/speech-services";
+
+/** What one request takes. */
+const MAX_TEXT = 5000;
+
+export function VoiceView() {
+	const { t } = useI18n();
+	const editor = useEditor();
+	const { available, by } = useReadAloud();
+	const { voice, style } = useVoiceChoice();
+	const [text, setText] = useState("");
+	const { running } = useTypedVoice();
+	const id = useId();
+
+	// Asked again when the person comes back from pasting a key in Setup.
+	useEffect(() => {
+		const ask = () => {
+			if (useReadAloud.getState().available !== true) void loadReadAloud(fetch, { again: true });
+		};
+		ask();
+		window.addEventListener("focus", ask);
+		return () => window.removeEventListener("focus", ask);
+	}, []);
+
+	if (available === null) return null;
+	if (!available) {
+		return (
+			<div className="flex flex-col items-start gap-2 text-sm" data-voice-not-set-up>
+				<p className="text-muted-foreground">{t("readAloud.needsKey")}</p>
+				<a href="/?tab=setup" target="_blank" rel="noreferrer" className="text-primary underline underline-offset-2">{t("readAloud.openSetup")}</a>
+			</div>
+		);
+	}
+
+	return (
+		<ScrollArea className="min-h-0 flex-1">
+			<form
+				className="flex flex-col gap-3 p-px"
+				onSubmit={(event) => {
+					event.preventDefault();
+					void readTyped({ editor, text });
+				}}
+			>
+				<Textarea rows={5} className="field-sizing-content max-h-80" maxLength={MAX_TEXT} value={text} aria-label={t("readAloud.text")} placeholder={t("readAloud.textPlaceholder")} onChange={(event) => setText(event.target.value)} />
+				{by !== "command" && (
+					<>
+						<div className="flex flex-col gap-1.5">
+							<Label htmlFor={`${id}-voice`}>{t("readAloud.voice")}</Label>
+							<Select value={voice} onValueChange={(next) => useVoiceChoice.setState({ voice: next })}>
+								<SelectTrigger id={`${id}-voice`} className="w-full"><SelectValue /></SelectTrigger>
+								<SelectContent>
+									{HOSTED_VOICES.map(([name, character]) => <SelectItem key={name} value={name}>{name} · {t(`readAloud.character.${character}`)}</SelectItem>)}
+								</SelectContent>
+							</Select>
+						</div>
+						<div className="flex flex-col gap-1.5">
+							<Label htmlFor={`${id}-style`}>{t("readAloud.style")}</Label>
+							<Input id={`${id}-style`} value={style} maxLength={MAX_VOICE_STYLE} placeholder={t("readAloud.stylePlaceholder")} onChange={(event) => useVoiceChoice.setState({ style: event.target.value })} />
+						</div>
+					</>
+				)}
+				<Button type="submit" disabled={running || !text.trim()}>
+					{running && <Spinner className="size-4" />}
+					{t(running ? "readAloud.adding" : "readAloud.add")}
+				</Button>
+				<p className="text-muted-foreground text-xs">
+					{by === "command" || !by ? t("readAloud.usesCommand") : t("readAloud.usesKey", { service: SPEECH_SERVICE_INFO[by].name })}
+				</p>
+			</form>
+		</ScrollArea>
+	);
+}

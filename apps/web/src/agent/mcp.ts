@@ -17,7 +17,8 @@ import { applyPendingDraftOnServer } from "./server-draft";
 import { isForeignOrigin } from "./origin";
 import { readJsonLimited, TOO_LARGE } from "./request-body";
 import { MAX_FRAMES } from "./render-input";
-import { MAX_VOICE_TEXT } from "./voice";
+import { MAX_VOICE_TEXT, voiceTool } from "./voice";
+import { DEFAULT_VOICE, HOSTED_VOICES, MAX_VOICE_STYLE } from "./voice-options";
 import { applyTimelineOps, MAX_MCP_OPS, readChanges, readTimeline } from "./mcp-ops";
 import { mcpOutcome, noteMcpCall, noteMcpClient } from "./mcp-presence";
 import { projectBrief } from "./brief-server";
@@ -531,14 +532,16 @@ export const MCP_TOOLS = [
 	},
 	{
 		name: "make_voice", title: "Make narration",
-		description: "Speaks a text with the editor's text-to-speech command (BOPENCUT_TTS) and saves voice/<name>.wav under the agent files " +
-			"folder, with the spoken words' times when the command reports them. The result's asset goes into a submit_draft add op as it is; " +
+		description: "Speaks a text with the editor's text-to-speech command (BOPENCUT_TTS) or the Google or OpenRouter key saved in Setup, and saves voice/<name>.wav under the agent files " +
+			"folder, with the spoken words' times when they are known. The result's asset goes into a submit_draft add op as it is; " +
 			"its words allow cuts by word and captions. Speak one line or section per name, so each can be redone alone. Runs as a job like export_video.",
 		inputSchema: {
 			type: "object", additionalProperties: false, required: ["name", "text"],
 			properties: {
 				name: { type: "string", pattern: "^[\\w-]{1,64}$", description: "File name without extension: 1 to 64 letters, digits, - or _." },
 				text: { type: "string", maxLength: MAX_VOICE_TEXT, description: "The words to speak." },
+				voice: { type: "string", description: `Only with a saved key: ${HOSTED_VOICES.map(([name, character]) => `${name} (${character})`).join(", ")}. Default ${DEFAULT_VOICE}.` },
+				style: { type: "string", maxLength: MAX_VOICE_STYLE, description: "Only with a saved key: how it should sound, in words, such as \"excited, a little fast\"." },
 				replace: { type: "boolean", description: "Make a name that exists again. The old take stays until the new one is done." },
 			},
 		},
@@ -1212,7 +1215,8 @@ async function answer(message: JsonRpcMessage, context: ToolContext) {
 		case "tools/list": return { jsonrpc: "2.0", id, result: { tools: MCP_TOOLS.filter((tool) => {
 			if (context.few && !FEW_TOOLS.includes(tool.name)) return false;
 			const setting = OPTIONAL_TOOLS[tool.name];
-			return !setting || !!context[setting]?.trim();
+			const value = setting && context[setting];
+			return !setting || (typeof value === "string" ? !!value.trim() : !!value);
 		}) } };
 		case "tools/call": {
 			const name = params.name;
@@ -1275,7 +1279,7 @@ export async function handleMcp(req: Request, workspace: string, options: McpOpt
 		...drafts(req.signal, options.waitMs ?? DRAFT_WAIT_MS), drafts, origin: url.origin, workspace,
 		launch: options.launch ?? launchBrowser, jobWaitMs: options.jobWaitMs ?? JOB_WAIT_MS,
 		filesRoot: options.filesRoot ?? path.resolve(process.env.AGENT_FILES_ROOT ?? workspace),
-		tts: "tts" in options ? options.tts : process.env.BOPENCUT_TTS,
+		tts: "tts" in options ? options.tts : voiceTool(),
 		separate: "separate" in options ? options.separate : process.env.BOPENCUT_SEPARATE,
 		cutout: "cutout" in options ? options.cutout : process.env.BOPENCUT_CUTOUT,
 		upscale: "upscale" in options ? options.upscale : process.env.BOPENCUT_UPSCALE,

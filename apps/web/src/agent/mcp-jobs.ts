@@ -8,7 +8,7 @@ import { fileInside } from "./inside";
 import { renderFailed, runRender } from "./render-client";
 import { parseFrameInput } from "./render-input";
 import { waitingForRender } from "./render-timeout";
-import { MAX_VOICE_TEXT, voiceCommand, voiceName } from "./voice";
+import { MAX_VOICE_TEXT, VOICE_NOT_SET_UP, voiceCommand, voiceName, type VoiceTool } from "./voice";
 import { importRequested, requestedBundle } from "./bundle-import-server";
 import type { DraftContext } from "./mcp-drafts";
 import { type FolderUpdate, updateFromFolder } from "./update-folder-server";
@@ -45,8 +45,8 @@ export type JobContext = {
 	workspace: string;
 	/** AGENT_FILES_ROOT, where voices are saved. */
 	filesRoot: string;
-	/** The text-to-speech command (BOPENCUT_TTS). */
-	tts: string | undefined;
+	/** The text-to-speech command (BOPENCUT_TTS), or the hosted voice of the key saved in Setup. */
+	tts: VoiceTool | undefined;
 	/** The voice separation command (BOPENCUT_SEPARATE). */
 	separate: string | undefined;
 	/** The subject cutout command (BOPENCUT_CUTOUT). */
@@ -398,12 +398,14 @@ export async function readLink(args: Args, context: JobContext): Promise<JobAnsw
 const VOICE_TIMEOUT_MS = 600_000;
 
 export async function makeVoice(args: Args, context: JobContext): Promise<JobAnswer> {
-	const { name, text, replace } = args;
+	const { name, text, replace, voice, style } = args;
 	if (typeof name !== "string" || !voiceName.test(name)) throw new Error("Pass a name of 1 to 64 letters, digits, - or _.");
 	if (typeof text !== "string" || !text.trim()) throw new Error("Pass the words to speak as text.");
 	if (text.length > MAX_VOICE_TEXT) throw new Error(`The text is longer than ${MAX_VOICE_TEXT} characters. Split it into parts.`);
 	if (replace !== undefined && typeof replace !== "boolean") throw new Error("Pass replace as true or false.");
-	if (!context.tts?.trim()) throw new Error("Set BOPENCUT_TTS to a text-to-speech command first (see AGENT.md, voice).");
+	if (voice !== undefined && typeof voice !== "string") throw new Error("Pass voice as a name, such as Kore.");
+	if (style !== undefined && typeof style !== "string") throw new Error("Pass style as words, such as \"calm and slow\".");
+	if (!context.tts || (typeof context.tts === "string" && !context.tts.trim())) throw new Error(VOICE_NOT_SET_UP);
 	if (replace !== true && await fs.lstat(path.join(context.filesRoot, "voice", `${name}.wav`)).then(() => true, () => false)) {
 		throw new Error(`voice/${name}.wav already exists. Pass replace: true to make it again, or choose another name.`);
 	}
@@ -411,7 +413,7 @@ export async function makeVoice(args: Args, context: JobContext): Promise<JobAns
 	const deadline = AbortSignal.timeout(VOICE_TIMEOUT_MS);
 	const job = track("voice", null, controller, "speaking", async () => {
 		try {
-			return await voiceCommand({ name, text, replace: replace === true }, context.filesRoot,
+			return await voiceCommand({ name, text, replace: replace === true, voice, style }, context.filesRoot,
 				AbortSignal.any([controller.signal, deadline]), context.tts);
 		} catch (error) {
 			if (deadline.aborted) throw new Error(`Timed out after ${VOICE_TIMEOUT_MS / 1000} s while making the voice; the previous file is unchanged.`);

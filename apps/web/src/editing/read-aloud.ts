@@ -1,9 +1,12 @@
-// Read aloud (#1716): the selected text clips are spoken by the server's text-to-speech command (BOPENCUT_TTS,
-// agent/voice-route); each spoken file comes into Media, and one Undo step lays each under its text, starting
-// with it. When the command reports word times that match the text, the text's words light up with the voice.
+// Read aloud (#1716): the selected text clips, or words typed in the Voice tab, are spoken by the server
+// (BOPENCUT_TTS or the key saved in Setup, agent/voice-route); each spoken file comes into Media, and one Undo
+// step lays each under its text, starting with it, or at the playhead. When the voice's word times match the
+// text, the text's words light up with the voice.
 import { create } from "zustand";
+import { persist } from "zustand/middleware";
 import { toast } from "sonner";
 import { AddMediaAssetCommand, BatchCommand } from "@/commands";
+import { DEFAULT_VOICE, type VoiceAvailability } from "@/agent/voice-options";
 import type { Command } from "@/commands/base-command";
 import { InsertElementCommand } from "@/commands/timeline";
 import { UpdateElementsCommand } from "@/commands/timeline/element/update-elements";
@@ -15,26 +18,30 @@ import { buildElementFromMedia } from "@/timeline/element-utils";
 import { lockedRefs } from "@/timeline/lock";
 import type { ElementRef, TextElement } from "@/timeline/types";
 import { dismissToast } from "@/utils/toast";
-import { mediaTimeFromSeconds, mediaTimeToSeconds } from "@/wasm";
+import { type MediaTime, mediaTimeFromSeconds, mediaTimeToSeconds } from "@/wasm";
 import { safeFileName, useClipToolRuns } from "./clip-tool";
 
-/** Whether the server has a text-to-speech command: null until asked (once per page). */
-export const useReadAloud = create<{ available: boolean | null }>(() => ({ available: null }));
+/** Whether the server can read aloud, and by what: null until asked (once per page, or `again`). */
+export const useReadAloud = create<{ available: boolean | null; by?: VoiceAvailability["by"] }>(() => ({ available: null }));
 let asked: Promise<void> | null = null;
 
-/** Asks the server once whether it can read aloud; the menu shows Read aloud only then. */
-export function loadReadAloud(fetchImpl: typeof fetch = fetch): Promise<void> {
+/** Asks the server once whether it can read aloud; the menu shows Read aloud only then. `again`: a key may be there now. */
+export function loadReadAloud(fetchImpl: typeof fetch = fetch, { again = false } = {}): Promise<void> {
+	if (again) asked = null;
 	asked ??= fetchImpl("/api/agent/voice", { cache: "no-store" })
 		.then((response) => (response.ok ? response.json() : null))
-		.then((answer: { available?: unknown } | null) => useReadAloud.setState({ available: answer?.available === true }))
-		.catch(() => useReadAloud.setState({ available: false }));
+		.then((answer: Partial<VoiceAvailability> | null) => useReadAloud.setState({ available: answer?.available === true, by: answer?.by }))
+		.catch(() => useReadAloud.setState({ available: false, by: undefined }));
 	return asked;
 }
+
+/** The voice and style last chosen in the Voice tab, for a hosted voice; the text clips' Read aloud uses them too. */
+export const useVoiceChoice = create<{ voice: string; style: string }>()(persist(() => ({ voice: DEFAULT_VOICE as string, style: "" }), { name: "voice-choice" }));
 
 /** For tests: ask again. */
 export function resetReadAloud() {
 	asked = null;
-	useReadAloud.setState({ available: null });
+	useReadAloud.setState({ available: null, by: undefined });
 }
 
 type SpokenWord = { text: string; start: number; end: number };
@@ -72,6 +79,38 @@ export function spokenCaption(text: TextElement, words: SpokenWord[] | undefined
 		return null;
 	}
 }
+
+/** Speaks `text` on the server and takes the file into Media as `name`. */
+async function speak({ editor, session, text, name, signal, fetchImpl }: {
+	editor: EditorCore; session: { projectId: string; signal: AbortSignal }; text: string; name: string; signal: AbortSignal; fetchImpl: typeof fetch;
+}): Promise<{ mediaId: string; duration: number; words?: SpokenWord[] }> {
+	const t = getBrowserTranslator();
+	const { voice, style } = useVoiceChoice.getState();
+	const response = await fetchImpl("/api/agent/voice", {
+		method: "POST", headers: { "Content-Type": "application/json" }, signal, body: JSON.stringify({ text, voice, ...(style.trim() && { style: style.trim() }) }),
+	});
+	const answer = (await response.json().catch(() => ({ error: t("separate.failedServer") }))) as SpeechAnswer;
+	if (!response.ok || answer.error !== undefined) throw new Error(answer.error ?? t("separate.failedServer"));
+	const download = await fetchImpl(`/api/agent/file?p=${encodeURIComponent(answer.path)}`, { signal });
+	if (!download.ok) throw new Error(t("separate.failedServer"));
+	const blob = await download.blob();
+	const asset = await editor.media.importFile({
+		session, name, file: new File([blob], `${safeFileName(name)}.wav`, { type: "audio/wav" }),
+		...(answer.words?.length && { words: answer.words }),
+	});
+	signal.throwIfAborted();
+	if (!asset) throw new Error(t("readAloud.failedImport"));
+	return { mediaId: asset.id, duration: asset.duration ?? answer.duration, words: answer.words };
+}
+
+/** Lays a spoken file on an audio track from `startTime`. */
+const placeVoice = ({ projectId, mediaId, name, duration, startTime }: { projectId: string; mediaId: string; name: string; duration: number; startTime: MediaTime }): Command[] => [
+	new AddMediaAssetCommand({ projectId, assetId: mediaId }),
+	new InsertElementCommand({
+		element: buildElementFromMedia({ mediaId, mediaType: "audio", name, duration: mediaTimeFromSeconds({ seconds: duration }), startTime }),
+		placement: { mode: "auto", trackType: "audio" },
+	}),
+];
 
 /** The text clips among `clips` that have words to read, in timeline order. */
 function textsToRead(editor: EditorCore, clips: readonly ElementRef[]) {
@@ -113,23 +152,7 @@ export async function readAloud({ editor, clips, fetchImpl = fetch }: { editor: 
 		const spoken: { text: (typeof texts)[number]; mediaId: string; duration: number; words?: SpokenWord[] }[] = [];
 		const session = { projectId, signal: sessionSignal };
 		for (const text of texts) {
-			const content = String(text.element.params.content).trim();
-			const response = await fetchImpl("/api/agent/voice", {
-				method: "POST", headers: { "Content-Type": "application/json" }, signal, body: JSON.stringify({ text: content }),
-			});
-			const answer = (await response.json().catch(() => ({ error: t("separate.failedServer") }))) as SpeechAnswer;
-			if (!response.ok || answer.error !== undefined) throw new Error(answer.error ?? t("separate.failedServer"));
-			const download = await fetchImpl(`/api/agent/file?p=${encodeURIComponent(answer.path)}`, { signal });
-			if (!download.ok) throw new Error(t("separate.failedServer"));
-			const blob = await download.blob();
-			const name = `${text.element.name} · ${t("readAloud.part")}`;
-			const asset = await editor.media.importFile({
-				session, name, file: new File([blob], `${safeFileName(name)}.wav`, { type: "audio/wav" }),
-				...(answer.words?.length && { words: answer.words }),
-			});
-			signal.throwIfAborted();
-			if (!asset) throw new Error(t("readAloud.failedImport"));
-			spoken.push({ text, mediaId: asset.id, duration: asset.duration ?? answer.duration, words: answer.words });
+			spoken.push({ text, ...(await speak({ editor, session, text: String(text.element.params.content).trim(), name: `${text.element.name} · ${t("readAloud.part")}`, signal, fetchImpl })) });
 		}
 		// The texts may have been deleted, moved, trimmed, edited or locked meanwhile, or another scene opened: those stay.
 		const scene = editor.scenes.getActiveSceneOrNull();
@@ -147,14 +170,7 @@ export async function readAloud({ editor, clips, fetchImpl = fetch }: { editor: 
 		const commands: Command[] = [];
 		const timed: { trackId: string; elementId: string; patch: { caption: CaptionData } }[] = [];
 		for (const { text, mediaId, duration, words } of placed) {
-			commands.push(new AddMediaAssetCommand({ projectId, assetId: mediaId }));
-			commands.push(new InsertElementCommand({
-				element: buildElementFromMedia({
-					mediaId, mediaType: "audio", name: `${text.element.name} · ${t("readAloud.part")}`,
-					duration: mediaTimeFromSeconds({ seconds: duration }), startTime: text.element.startTime,
-				}),
-				placement: { mode: "auto", trackType: "audio" },
-			}));
+			commands.push(...placeVoice({ projectId, mediaId, name: `${text.element.name} · ${t("readAloud.part")}`, duration, startTime: text.element.startTime }));
 			const caption = spokenCaption(text.element, words);
 			if (caption) timed.push({ ...text.ref, patch: { caption } });
 		}
@@ -170,5 +186,44 @@ export async function readAloud({ editor, clips, fetchImpl = fetch }: { editor: 
 		toast.error(t("readAloud.failed"), { id, duration: 10_000, action: undefined, description: localizeErrorDetail(error instanceof Error ? error.message : String(error), t) });
 	} finally {
 		useClipToolRuns.setState(({ running }) => ({ running: running.filter((running) => !ids.includes(running)) }));
+	}
+}
+
+/** The first words of a typed text, for its clip's name. */
+const shortName = (text: string) => {
+	const line = text.replace(/\s+/g, " ").trim();
+	return line.length > 32 ? `${line.slice(0, 32).replace(/\s\S*$/, "")}…` : line;
+};
+
+/** Whether typed words are being spoken: one at a time. */
+export const useTypedVoice = create<{ running: boolean }>(() => ({ running: false }));
+
+/** Speaks typed words and lays them on an audio track from where the playhead was; the notice can cancel it. */
+export async function readTyped({ editor, text, fetchImpl = fetch }: { editor: EditorCore; text: string; fetchImpl?: typeof fetch }) {
+	const t = getBrowserTranslator();
+	const projectId = editor.project.getActiveOrNull()?.metadata.id;
+	const sceneId = editor.scenes.getActiveSceneOrNull()?.id;
+	if (!projectId || !sceneId || !text.trim() || useTypedVoice.getState().running) return;
+	const startTime = editor.playback.getCurrentTime();
+	const sessionSignal = editor.project.getSessionSignal();
+	const cancel = new AbortController();
+	const signal = AbortSignal.any([cancel.signal, sessionSignal]);
+	const id = toast.loading(t("readAloud.adding"), { duration: Number.POSITIVE_INFINITY, action: { label: t("common.cancel"), onClick: () => cancel.abort() } });
+	useTypedVoice.setState({ running: true });
+	try {
+		const name = `${shortName(text)} · ${t("readAloud.part")}`;
+		const spoken = await speak({ editor, session: { projectId, signal: sessionSignal }, text: text.trim(), name, signal, fetchImpl });
+		if (editor.scenes.getActiveSceneOrNull()?.id !== sceneId) {
+			toast.warning(t("readAloud.sceneChanged"), { id, duration: 8000, action: undefined });
+			return;
+		}
+		editor.command.execute({ command: new BatchCommand(placeVoice({ projectId, name, startTime, ...spoken })) });
+		toast.success(t("readAloud.placed"), { id, duration: 4000, action: undefined });
+	} catch (error) {
+		if (sessionSignal.aborted) dismissToast(id);
+		else if (signal.aborted) toast.info(t("readAloud.cancelled"), { id, duration: 4000, action: undefined });
+		else toast.error(t("readAloud.failed"), { id, duration: 10_000, action: undefined, description: localizeErrorDetail(error instanceof Error ? error.message : String(error), t) });
+	} finally {
+		useTypedVoice.setState({ running: false });
 	}
 }
