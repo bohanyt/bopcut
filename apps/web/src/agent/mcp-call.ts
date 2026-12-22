@@ -10,3 +10,8 @@ export async function callTool({ origin, name, args, signal }: { origin: string;
 	const failed = answer?.error?.message ?? (answer?.result?.isError || !value ? text ?? `HTTP ${response.status}` : null);
 	return { value, error: failed === null ? null : String(failed), text, failed: Boolean(answer?.error || answer?.result?.isError || text === null) };
 }
+
+/** Nothing answers at the address: says so, and how to name another one (the installed editor may run at any port). */
+export function cannotReach(origin: string, error: unknown): Error {
+	return new Error(`Cannot reach the editor at ${origin} (${error instanceof Error ? error.message : String(error)}). Start it, or if it runs at another address, pass --url with it or set BOPENCUT_URL.`);
+}

@@ -60,6 +60,13 @@ const quoted = (text: string) => JSON.stringify(text.length > 24 ? `${text.slice
 const refOf = (element: TimelineElement | undefined, id: string) =>
 	element?.agentId ? `{agentId: ${JSON.stringify(element.agentId)}}` : `{id: ${JSON.stringify(id)}}`;
 
+/** What brings a text out from under a phone app's buttons, by the side they are on. */
+const UNCOVER = {
+	bottom: "set params.transform.positionY smaller, to move it up",
+	top: "set params.transform.positionY larger, to move it down",
+	right: "make it narrower (params.caption.maxWidth on a caption, or a smaller params.fontSize), or move it above the middle of the frame",
+};
+
 type Line = { rank: number; kind: string; text: string; fix: string };
 
 type Looked = {
@@ -96,7 +103,7 @@ export function checkLines({ root, scenes, assets, canvas, fps, measure, from, t
 		} else if (check.kind === "gap") lines.push({ rank: 3, kind: check.kind, text: `Main is empty from ${time(check.at)} to ${time(check.to)}`, fix: `cut {start: ${Math.round(check.at * 1000) / 1000}, end: ${Math.round(check.to * 1000) / 1000}} closes it` });
 		else if (check.kind === "empty-end") lines.push({ rank: 3, kind: check.kind, text: `Only sound plays from ${time(check.at)} to the end at ${time(check.to)}`, fix: "trim the sound clips that run past the picture, or put a clip there" });
 		else if (check.kind === "text-at-edge") lines.push({ rank: 4, kind: check.kind, text: `${textOf(check.elementId)} at ${time(check.at)} touches the edge of the frame`, fix: place });
-		else if (check.kind === "text-under-buttons") lines.push({ rank: 5, kind: check.kind, text: `${textOf(check.elementId)} at ${time(check.at)} sits where a phone app's buttons cover it`, fix: "set params.transform.positionX/Y nearer 0" });
+		else if (check.kind === "text-under-buttons") lines.push({ rank: 5, kind: check.kind, text: `${textOf(check.elementId)} at ${time(check.at)} sits where a phone app's buttons cover it`, fix: UNCOVER[check.side] });
 	}
 	const { flashes } = inspectDraft({
 		root, scenes, media: [...assets], from: part.from, to: part.to, canvas, fps, signal: new AbortController().signal,

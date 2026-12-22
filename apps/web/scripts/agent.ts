@@ -2,6 +2,7 @@ import { parseArgs as parse } from "node:util";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { DenoiseChoice } from "../src/agent/denoise";
+import { cannotReach } from "../src/agent/mcp-call";
 import type { StabilizeStrength } from "../src/agent/stabilize";
 import type { DraftThresholds } from "../src/agent/draft-check";
 import type { PictureOptions } from "../src/agent/draft-check-pictures";
@@ -567,7 +568,7 @@ export async function main(args: string[], minRenderSeconds = minRenderTimeout) 
 				body: JSON.stringify({ bundle: options.bundle, timeoutMs: options.timeoutMs }),
 				signal: AbortSignal.any([stop.signal, AbortSignal.timeout(options.timeoutMs + 10_000)]) }).catch((error) => {
 				if (stop.signal.aborted) throw stop.signal.reason;
-				throw new Error(`Cannot reach the editor at ${options.origin}: ${error instanceof Error ? error.message : String(error)}`);
+				throw cannotReach(options.origin, error);
 			});
 			const result = await response.json().catch(() => null);
 			if (!response.ok || !result) throw new Error(result?.error ?? "The server did not answer the import. Start this version of the editor and retry.");

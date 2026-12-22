@@ -54,8 +54,14 @@ export function textFindings(samples: { at: number; bounds: Rect; fontPx: number
 	const measured = geometry(edge.bounds, dimensions, edge.at);
 	const result: ReviewFinding[] = [];
 	if (margin < L.margin) result.push(finding("text-at-edge", "warning", from, to, { margin, threshold: L.margin, ...measured }, [id]));
-	else if (portrait && visible.some(({ bounds: b }) => b.x + b.w > width * (1 - L.overlayRight) || b.y < height * L.overlayTop || b.y + b.h > height * (1 - L.overlayBottom))) {
-		result.push(finding("text-in-app-overlay", "info", from, to, { bottom: L.overlayBottom, right: L.overlayRight, top: L.overlayTop }, [id]));
+	else if (portrait) {
+		const covered = {
+			right: visible.some(({ bounds: b }) => b.x + b.w > width * (1 - L.overlayRight) && b.y + b.h > height * L.overlayRightFrom),
+			top: visible.some(({ bounds: b }) => b.y < height * L.overlayTop),
+			bottom: visible.some(({ bounds: b }) => b.y + b.h > height * (1 - L.overlayBottom)),
+		};
+		const side = (["bottom", "top", "right"] as const).find((name) => covered[name]);
+		if (side) result.push(finding("text-in-app-overlay", "info", from, to, { side, bottom: L.overlayBottom, right: L.overlayRight, top: L.overlayTop }, [id]));
 	}
 	if (smallest < L.phoneTextPx) result.push(finding("small-text", "warning", from, to, { displayPixels: smallest, threshold: L.phoneTextPx, ...measured }, [id]));
 	const characters = [...content.trim()].length;
