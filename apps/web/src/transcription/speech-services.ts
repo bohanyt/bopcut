@@ -28,6 +28,12 @@ export function speechServiceOf(key: string): SpeechService {
 	return /^(AIza|AQ\.)/.test(key) ? "google" : "groq";
 }
 
-/** The key as a service wants it in its headers. */
+/** Whether an address is of this computer: a speech service running here needs no key, and no sound leaves the computer. */
+export function onThisComputer(address: string): boolean {
+	const url = URL.parse(address);
+	return url !== null && /^https?:$/.test(url.protocol) && /^(localhost|127(\.\d{1,3}){3}|\[::1\])$/.test(url.hostname);
+}
+
+/** The key as a service wants it in its headers; none for a service on this computer without one. */
 export const speechKeyHeaders = (service: SpeechService, key: string): Record<string, string> =>
-	service === "google" ? { "x-goog-api-key": key } : { Authorization: `Bearer ${key}` };
+	!key ? {} : service === "google" ? { "x-goog-api-key": key } : { Authorization: `Bearer ${key}` };

@@ -215,7 +215,8 @@ function SpeechCard({ status, onChange }: { status: AccountsStatus; onChange: (s
 					<p className="text-muted-foreground text-sm">{t("accounts.speechDescription")}</p>
 				</div>
 				<p className="text-sm">
-					{speech.key === "accounts" ? t("accounts.speechKeySaved", { hint: speech.hint ?? "" })
+					{speech.local ? t("accounts.speechLocal")
+						: speech.key === "accounts" ? t("accounts.speechKeySaved", { hint: speech.hint ?? "" })
 						: speech.key === "env" ? t("accounts.speechKeyEnv", { hint: speech.hint ?? "" })
 						: t("accounts.speechKeyNone")}
 					{speech.service && ` ${t("accounts.speechService", { service: SPEECH_SERVICE_INFO[speech.service].name })}`}
@@ -239,7 +240,7 @@ function SpeechCard({ status, onChange }: { status: AccountsStatus; onChange: (s
 						onChange={(event) => setKey(event.target.value)}
 					/>
 					<Button type="submit" className="h-9" disabled={saving || !key.trim()}>{t("accounts.speechSave")}</Button>
-					<Button type="button" variant="outline" className="h-9" disabled={checking || saving || speech.key === "none"} onClick={() => void test()}>
+					<Button type="button" variant="outline" className="h-9" disabled={checking || saving || (speech.key === "none" && !speech.local)} onClick={() => void test()}>
 						{checking ? t("accounts.testing") : t("accounts.test")}
 					</Button>
 					{speech.key === "accounts" && (
@@ -280,10 +281,10 @@ function SpeechCard({ status, onChange }: { status: AccountsStatus; onChange: (s
 					</p>
 				)}
 				<div role="status" className="flex flex-col gap-1 text-sm">
-					{check?.ok && <p>{t("accounts.speechWorks")}</p>}
+					{check?.ok && <p>{t(speech.local ? "accounts.speechLocalWorks" : "accounts.speechWorks")}</p>}
 					{check && !check.ok && (
 						<>
-							<p className="text-destructive">{t("accounts.speechFailed")}</p>
+							<p className="text-destructive">{t(speech.local ? "accounts.speechLocalFailed" : "accounts.speechFailed")}</p>
 							<p className="text-muted-foreground break-words text-xs">{localizeErrorDetail(check.error, t)}</p>
 						</>
 					)}

@@ -5,7 +5,7 @@
 // A key saved in the Setup tab, GROQ_API_KEY, or BOPENCUT_GROQ_KEY_FILE (a file holding the key)   turns it on
 // BOPENCUT_WORDS_MODEL      default whisper-large-v3 (Google: gemini-3.5-transcribe)
 // BOPENCUT_WORDS_LANGUAGE   e.g. `id`; unset lets the service detect the language (Setup can choose it too)
-// BOPENCUT_WORDS_ENDPOINT   another service with an OpenAI-style transcription endpoint
+// BOPENCUT_WORDS_ENDPOINT   another service with an OpenAI-style transcription endpoint; one on this computer needs no key
 import { execFile } from "node:child_process";
 import { ffmpegAudioMap } from "@/media/audio-track";
 import { promises as fs } from "node:fs";
@@ -25,9 +25,9 @@ import { withJobSlot } from "@/services/jobs/job-gate";
 import { speechSettings } from "@/accounts/store";
 import { WORDS_LANGUAGE } from "@/accounts/types";
 import { googleRequest, googleWords } from "./google-words";
-import { SPEECH_SERVICE_INFO, speechKeyHeaders, type SpeechService, speechServiceOf } from "./speech-services";
+import { onThisComputer, SPEECH_SERVICE_INFO, speechKeyHeaders, type SpeechService, speechServiceOf } from "./speech-services";
 
-export type HostedWordsConfig = { key: string; model: string; language?: string; endpoint: string; /** Without it, an OpenAI-style endpoint. */ service?: SpeechService };
+export type HostedWordsConfig = { /** Empty for a service on this computer without one. */ key: string; model: string; language?: string; endpoint: string; /** Without it, an OpenAI-style endpoint. */ service?: SpeechService };
 
 /** The service takes files up to 25 MB; mono 16 kHz at 48 kbit/s is about 21 MB an hour. */
 export const MAX_UPLOAD_BYTES = 24 * 1024 * 1024;
@@ -46,15 +46,15 @@ const TOOK_TOO_LONG = "The speech-to-text service took too long to answer.";
 const MAX_ATTEMPTS = 3;
 
 /**
- * The service's settings, or null when no key is set up: the key and language saved in Setup, else
- * the environment's. The key is read on each use, never logged.
+ * The service's settings, or null when neither a key nor a service on this computer is set up: the key and
+ * language saved in Setup, else the environment's. The key is read on each use, never logged.
  */
 export function hostedWordsConfig(env: Record<string, string | undefined> = process.env): HostedWordsConfig | null {
 	const { key, language } = speechSettings(env);
-	if (!key) return null;
 	const endpoint = env.BOPENCUT_WORDS_ENDPOINT?.trim();
 	const chosen = env.BOPENCUT_WORDS_MODEL?.trim();
-	if (endpoint) return { key, model: chosen || SPEECH_SERVICE_INFO.groq.model, ...(language && { language }), endpoint };
+	if (endpoint && (key || onThisComputer(endpoint))) return { key: key ?? "", model: chosen || SPEECH_SERVICE_INFO.groq.model, ...(language && { language }), endpoint };
+	if (!key) return null;
 	const service = speechServiceOf(key);
 	const model = chosen || SPEECH_SERVICE_INFO[service].model;
 	return { key, model, ...(language && { language }), endpoint: SPEECH_SERVICE_INFO[service].endpoint(model), service };
@@ -134,7 +134,10 @@ export async function requestHostedWords({ config, audio, prompt, terms, fetchIm
 		const headers = speechKeyHeaders(service, config.key);
 		const response = await fetchImpl(config.endpoint, service === "google"
 			? { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: googleRequest({ audio, language: config.language, terms }), signal }
-			: { method: "POST", headers, body: openAiStyle(), signal });
+			: { method: "POST", headers, body: openAiStyle(), signal }).catch((error) => {
+			if (signal.aborted || !onThisComputer(config.endpoint)) throw error;
+			throw new Error(`The speech-to-text service on this computer does not answer at ${new URL(config.endpoint).origin}. Start it and try again.`);
+		});
 		if ((response.status === 429 || response.status === 503) && attempt < MAX_ATTEMPTS) {
 			await response.body?.cancel();
 			const wait = Number(response.headers.get("retry-after"));

@@ -7,6 +7,7 @@
 import { readTextLimited } from "@/agent/export-server";
 import { checkCookies } from "./cookie-check";
 import { hostedWordsConfig, checkSpeechKey } from "@/transcription/hosted-words-server";
+import { onThisComputer } from "@/transcription/speech-services";
 import { readAccounts, saveAccounts, saveSpeechKey, speechSettings } from "./store";
 import { type Accounts, type AccountsStatus, COOKIE_BROWSERS, type CookieBrowser, SPEECH_KEY, WORDS_LANGUAGE } from "./types";
 
@@ -16,9 +17,10 @@ export function accountsStatus(env: Record<string, string | undefined> = process
 	const chosen = readAccounts().cookiesFromBrowser;
 	const configured = env.BOPENCUT_YTDLP_COOKIES_FROM_BROWSER?.trim() || null;
 	const speech = speechSettings(env);
+	const words = hostedWordsConfig(env);
 	return {
 		cookies: chosen !== undefined ? { browser: chosen, source: "accounts" } : { browser: configured, source: configured ? "env" : "none" },
-		speech: { key: speech.keySource, service: hostedWordsConfig(env)?.service ?? null, hint: speech.key ? speech.key.slice(-4) : null, language: speech.language ?? null, languageSource: speech.languageSource },
+		speech: { key: speech.keySource, service: words?.service ?? null, ...(words && onThisComputer(words.endpoint) && { local: true }), hint: speech.key ? speech.key.slice(-4) : null, language: speech.language ?? null, languageSource: speech.languageSource },
 	};
 }
 

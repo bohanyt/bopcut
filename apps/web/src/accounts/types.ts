@@ -41,6 +41,8 @@ export type AccountsStatus = {
 		key: "accounts" | "env" | "none";
 		/** Whose key it is; null without one, and for another service set by BOPENCUT_WORDS_ENDPOINT. */
 		service: SpeechService | null;
+		/** The service runs on this computer (BOPENCUT_WORDS_ENDPOINT): it needs no key. */
+		local?: boolean;
 		/** The key's last 4 characters, to tell keys apart. */
 		hint: string | null;
 		/** The language asked for; null: the service detects it. */

@@ -317,6 +317,15 @@ test("the Setup tab chooses the cookie browser and tests it", async () => {
 	expect(button("Test")?.disabled).toBe(true);
 });
 
+test("the Setup tab says when a speech service on this computer is in use, and tests it without a key", async () => {
+	accounts = { cookies: { browser: null, source: "none" }, speech: { key: "none", service: null, local: true, hint: null, language: null, languageSource: "none" } };
+	await show("http://127.0.0.1:3000/?tab=accounts");
+	await settle();
+	expect(text()).toContain("The speech-to-text service on this computer is in use.");
+	expect(text()).not.toContain("No key yet.");
+	expect([...dom.document.querySelectorAll("form button")].find((found) => found.textContent === "Test")?.hasAttribute("disabled")).toBe(false);
+});
+
 test("the Setup tab saves a speech-to-text key without showing it, tests it and chooses the language", async () => {
 	accounts = { cookies: { browser: null, source: "none" }, speech: { key: "env", service: "groq", hint: "ab12", language: "id", languageSource: "env" } };
 	posts.length = 0;
