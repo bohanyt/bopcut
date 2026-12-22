@@ -36,6 +36,8 @@ export const STYLE_SHORTCUTS: Record<EditorStyle, StyleKeys> = {
 		["clear-range-marks", ["ctrl+shift+x"]],
 		["cut-marked-range", ["'"]],
 		["paste-attributes", ["ctrl+alt+v"]],
+		// Apply Default Transitions. T is its Type tool.
+		["add-transition", ["shift+d"]],
 		// Enable: a clip switched off is not shown or heard.
 		["toggle-elements-visibility-selected", ["shift+e"]],
 	],

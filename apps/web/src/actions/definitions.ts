@@ -151,6 +151,10 @@ export const ACTIONS = {
 		description: en["shortcuts.action.make-cover"],
 		category: "editing",
 	},
+	"add-transition": {
+		description: en["shortcuts.action.add-transition"],
+		category: "editing",
+	},
 	"slow-down-here": {
 		description: en["shortcuts.action.slow-down-here"],
 		category: "editing",
@@ -442,6 +446,7 @@ const ACTION_DEFAULT_SHORTCUTS = [
 	["cancel-interaction", ["escape"]],
 	["deselect-all", ["a"]],
 	["duplicate-selected", ["ctrl+d"]],
+	["add-transition", ["t"]],
 	["create-compound", ["alt+g"]],
 	["break-apart-compound", ["alt+shift+g"]],
 	// Clips that move together, as in other editors.

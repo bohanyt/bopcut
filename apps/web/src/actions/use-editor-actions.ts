@@ -3,6 +3,7 @@
 import { localizeErrorDetail } from "@/i18n/error-details";
 
 import { getBrowserTranslator } from "@/i18n/browser";
+import { useKeybindingsStore } from "@/actions/keybindings-store";
 
 import { useEffect, useState } from "react";
 import { pageEditorStyle } from "@/editor/editor-style";
@@ -441,6 +442,15 @@ export function useEditorActions() {
 		undefined,
 	);
 
+	useActionHandler(
+		"add-transition",
+		() => {
+			const { editorStyle: style } = useKeybindingsStore.getState();
+			// With the picker's tiles and the transition op: loaded on first use, as the Transitions tab is.
+			void import("@/timeline/components/transitions-view").then(({ addLastTransition }) => addLastTransition({ editor, t: getBrowserTranslator(), style }));
+		},
+		undefined,
+	);
 	useActionHandler("slow-down-here", () => slowDownHere(editor), undefined);
 	useActionHandler("make-cover", () => { void makeCover(editor); }, undefined);
 

@@ -80,12 +80,15 @@ const EASINGS: Array<{ easing: TransitionEasing; labelKey: StaticMessageKey }> =
 /** "More transitions…" in a clip's menu: the clip whose picker opens at its cut (transition-picker.tsx). */
 export const useTransitionPickerRequest = create<{ clip: { trackId: string; elementId: string } | null }>(() => ({ clip: null }));
 
-/** The length and easing last chosen, for the next transition. */
-const useTransitionChoice = create<{ duration: number; easing: TransitionEasing }>(() => ({ duration: 0.5, easing: "linear" }));
+/** The kind, length and easing last chosen, for the next transition (the kind: for the shortcut's). */
+const FIRST_CHOICE = { type: "crossfade", duration: 0.5, easing: "linear" } as const;
+const useTransitionChoice = create<{ type: TransitionType; duration: number; easing: TransitionEasing }>(() => FIRST_CHOICE);
+/** The kind of transition last picked or dropped; a crossfade before the first. */
+export const lastTransitionType = () => useTransitionChoice.getState().type;
 
 /** Tests: the first length and easing again. */
 export function resetTransitionChoice(): void {
-	useTransitionChoice.setState({ duration: 0.5, easing: "linear" });
+	useTransitionChoice.setState(FIRST_CHOICE);
 }
 
 /**
@@ -191,6 +194,7 @@ export function dropTransition({ editor, t, style, elementId, trackId, type }: {
 }): Promise<void> {
 	const scene = editor.scenes.getActiveSceneOrNull();
 	const own = scene ? clipTransitionOf({ tracks: scene.tracks, elementId }) : null;
+	useTransitionChoice.setState({ type });
 	const kept: TransitionExtras = own?.type === type ? { ...(own.params && { params: own.params }), ...(own.color && { color: own.color }) } : {};
 	return applyClipTransition({ editor, t, elementId, trackId, type, ...nextTransition({ own, last: useTransitionChoice.getState() }), ...kept, preview: playsTransitionOnPick(style) });
 }
@@ -267,7 +271,10 @@ export function useTransitionChoices({ element, track }: { element: TimelineElem
 		/** A kind that continues the clip before, with no clip before, no footage of it left, or one that cannot blur. */
 		isOff: (type: TransitionType) => tooShort || (isContinuationType(type) && (!hasClipBefore || noFootage || (!canBlur && LEAVING[type].blur !== undefined))),
 		// The same kind again keeps its settings; another kind starts from its defaults.
-		pickType: (type: TransitionType | "none") => apply({ type, ...settings(), ...(type === current ? extras : {}) }),
+		pickType: (type: TransitionType | "none") => {
+			if (type !== "none") useTransitionChoice.setState({ type });
+			return apply({ type, ...settings(), ...(type === current ? extras : {}) });
+		},
 		pickDuration: (duration: number) => {
 			useTransitionChoice.setState({ duration });
 			// A transition the clip already has takes the new length.

@@ -17,7 +17,7 @@ const ADDED_AFTER_18: [ShortcutKey, TActionWithOptionalArgs][] = [["ctrl+g", "gr
 	["1", "scene3d-move"], ["2", "scene3d-turn"], ["3", "scene3d-scale"], ["f", "scene3d-frame"], ["shift+f", "scene3d-free-view"],
 	["down", "next-cut"], ["up", "previous-cut"], ["shift+m", "next-marker"], ["ctrl+shift+m", "previous-marker"],
 	["alt+right", "nudge-right"], ["alt+left", "nudge-left"], ["alt+shift+right", "nudge-right-more"], ["alt+shift+left", "nudge-left-more"],
-	["m", "toggle-bookmark"], ["=", "timeline-zoom-in"], ["-", "timeline-zoom-out"], ["shift+z", "timeline-zoom-fit"]];
+	["m", "toggle-bookmark"], ["=", "timeline-zoom-in"], ["-", "timeline-zoom-out"], ["shift+z", "timeline-zoom-fit"], ["t", "add-transition"]];
 const withAddedAfter18 = (keybindings: ReadonlyMap<ShortcutKey, TActionWithOptionalArgs> | undefined) =>
 	keybindings && new Map([...keybindings, ...ADDED_AFTER_18.filter(([key]) => !keybindings.has(key))]);
 

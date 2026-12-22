@@ -58,6 +58,8 @@ describe("each editor style's keys", () => {
 		expect(premiere.get("alt+backspace")).toBe("ripple-delete-selected");
 		expect(premiere.has("shift+backspace")).toBe(false);
 		expect(premiere.get("'")).toBe("cut-marked-range");
+		expect(premiere.get("shift+d")).toBe("add-transition");
+		expect(premiere.has("t")).toBe(false);
 		// bopcut's own style has no keys for the tools that always ripple.
 		const bopcut = new Set(styleDefaultShortcuts("bopcut").values());
 		for (const action of ["ripple-trim-left", "ripple-trim-right", "ripple-delete-selected"] as const) expect(bopcut.has(action)).toBe(false);
