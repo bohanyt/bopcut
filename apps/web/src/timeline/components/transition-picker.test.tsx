@@ -340,9 +340,10 @@ test("kinds that continue the clip before are off when it has no footage past it
 	expect(kind("wipe").disabled).toBe(true);
 	expect(kind("flash").disabled).toBe(false);
 	expect(dom.document.querySelector("[data-transition-off-reason]")?.textContent).toBe("The clip before has no footage past its end to continue. Use a flash or dip.");
-	// A video holds its last picture instead.
+});
+
+test("a video before with no footage left holds its last frame, and the picker says so", async () => {
 	await openTimeline();
-	expect(kind("crossfade").disabled).toBe(false);
 	expect(dom.document.querySelector("[data-transition-held]")).toBeNull();
 	await press("[data-transition-kind='crossfade']");
 	expect(dom.document.querySelector("[data-transition-held]")?.textContent).toBe("The clip before ran out of footage: its last frame stays still.");
