@@ -38,6 +38,8 @@ Something great just happened on a stream? Drag in its link and press **the last
 
 Paste a link and press **Read what is said**. Search for a word, click the sentence, and **only those seconds are downloaded**, even from a three-hour video. No need to watch it all or to note the minutes.
 
+A replay of a YouTube stream? Press **Busiest chat moments** to see when viewers went wild and what they wrote. Click one and that moment is picked.
+
 This works right away for videos with captions. A live stream has none yet, so bopcut listens to it instead, and for that it needs **a key of Groq, OpenRouter or Google**, pasted once in the **Setup** tab on the home page. Your AI can read streams this way too, and find the moment for you.
 
 ### It looks like the editor you already know

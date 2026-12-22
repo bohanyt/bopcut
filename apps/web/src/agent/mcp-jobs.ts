@@ -24,7 +24,7 @@ import { reverseCommand } from "./reverse";
 import { isStabilizeStrength, stabilizeCommand } from "./stabilize";
 import { convertVideoCommand } from "./convert-video";
 import { getStoredWords } from "@/transcription/stored-words-server";
-import { linkTranscript, linkTranscriptRequest, transcriptWords } from "@/transcription/link-transcript";
+import { type LinkTranscript, linkTranscript, linkTranscriptRequest, transcriptWords } from "@/transcription/link-transcript";
 import { foldWord } from "@/media/find-moments/search";
 import { packTranscript, sourceTranscript } from "./packed-transcript";
 import { packMatches } from "./transcript-find";
@@ -369,10 +369,29 @@ export async function getWords(args: Args, projectId: string, context: JobContex
 	return describe(job, context);
 }
 
+const CHAT_BYTES = 12_000;
+
+/** A chat as lines: its busiest moments, or its messages (those with `find`) up to a size. */
+function chatText(cues: LinkTranscript["cues"], find: unknown): string {
+	const seconds = (value: number) => String(Math.round(value * 10) / 10);
+	const wanted = typeof find === "string" ? find.split(/\s+/).map(foldWord).filter(Boolean) : [];
+	const lines = cues.filter(({ text }) => {
+		if (!wanted.length) return true;
+		const said = text.split(/\s+/).map(foldWord);
+		return wanted.every((word) => said.includes(word));
+	}).map(({ start, end, people, times, text }) => (people ? `${seconds(start)}-${seconds(end)} ${people} people (${times}x usual): ${text}` : `${seconds(start)} ${text}`));
+	if (!lines.length) return wanted.length ? "No message has these words." : cues.length || find !== undefined ? "Nothing was written there." : "No moment stands out: the chat was even. Read a part with from and to.";
+	let size = 0, shown = 0;
+	while (shown < lines.length && (size += Buffer.byteLength(lines[shown]) + 1) <= CHAT_BYTES) shown++;
+	const left = lines.length - shown;
+	return [...lines.slice(0, shown), ...(left ? [`${left} more: read on with from ${lines[shown].split(" ")[0]}`] : [])].join("\n");
+}
+
 /** What is said in an online video or a running stream (see linkTranscript), as read_transcript gives a file's words. */
 export async function readLink(args: Args, context: JobContext): Promise<JobAnswer> {
 	const { find, from, to } = args;
-	const request = linkTranscriptRequest({ ...args, start: from, end: to });
+	// Words are looked for in all of a chat, not only in its busiest moments.
+	const request = linkTranscriptRequest({ ...args, start: from ?? (args.chat === true && find !== undefined ? 0 : undefined), end: to });
 	if ("error" in request) throw new Error(request.error);
 	if (find !== undefined && (typeof find !== "string" || find.length > 200 || !find.split(/\s+/).some(foldWord))) throw new Error("Pass find as the words to look for, at most 200 characters.");
 	const controller = new AbortController();
@@ -381,6 +400,9 @@ export async function readLink(args: Args, context: JobContext): Promise<JobAnsw
 			env: context.words?.env, encode: context.words?.encode, hearImpl: context.words?.fetchImpl, runner: context.runner,
 			workspace: context.workspace, filesRoot: context.filesRoot, signal: controller.signal, progress: (stage) => { running.stage = stage; },
 		});
+		if (read.origin === "chat") {
+			return { title: read.source.title ?? read.source.pageUrl, url: read.source.pageUrl, origin: read.origin, ...(read.source.duration && { duration: read.source.duration }), text: chatText(read.cues, find) };
+		}
 		const words = transcriptWords(read), name = read.source.title ?? read.source.pageUrl;
 		const range = request.range && { from: request.range.start, to: request.range.end };
 		const clip = sourceTranscript({ id: read.source.id, name, words });

@@ -478,6 +478,8 @@ export type LinkInfo = {
 	thumbnail?: string;
 	/** A live stream that is still running. */
 	live?: true;
+	/** The replay of a stream: it may have a live chat. */
+	wasLive?: true;
 	/** Of a running stream: the seconds from its start that can be fetched now. */
 	window?: LiveWindow;
 	/** Longer than BOPENCUT_RETRIEVE_MAX_SECONDS: only a part of it can be fetched. */
@@ -506,6 +508,7 @@ export function linkInfoOf(stdout: string): LinkInfo {
 		...(duration !== undefined && { duration }),
 		...(thumbnail && { thumbnail }),
 		...(isRunningLive(raw as LiveInfo) && { live: true as const }),
+		...(raw.live_status === "was_live" && { wasLive: true as const }),
 	};
 }
 

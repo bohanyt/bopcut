@@ -22,7 +22,7 @@ import { loadEnvLocal } from "./retrieval-cli";
 const commands = ["status", "selection", "notes", "projects", "guide", "export", "frames", "transcript", "transcript-view", "words", "narration-plan", "view", "review", "draft-check", "scorecard", "voice", "separate", "denoise", "cutout", "upscale", "remove-area", "reverse", "stabilize", "image-to-3d", "auto-rig", "convert-video", "join-recording", "candidates", "find-media", "silence-plan", "beats", "clean-takes", "save-takes", "editor-timeline", "read-timeline", "apply-ops", "read-changes", "mixes", "angles", "versions", "draft", "assemble", "import", "update-project", "packs", "templates"] as const;
 type Command = typeof commands[number];
 const usage = `Use: bun run agent <${commands.join("|")}> [--project-id ID] [--timeout SECONDS]`;
-const transcriptUsage = "Use: bun run agent transcript <url> [--lang CODE] [--range START-END | --last T] [--timeout S] [--project-id ID]";
+const transcriptUsage = "Use: bun run agent transcript <url> [--lang CODE] [--range START-END | --last T] [--chat] [--timeout S] [--project-id ID]";
 
 /** The GIF options of `export --format gif`: only the flags given (the others are the defaults). */
 function gifFlags(values: Record<string, unknown>): Record<string, unknown> | undefined {
@@ -64,7 +64,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 		args: joinNegativeValues(rest), allowPositionals: transcript || command === "guide",
 		options: {
 			"project-id": { type: "string" }, timeout: { type: "string" },
-			...(transcript && { lang: { type: "string" }, range: { type: "string" }, last: { type: "string" } }),
+			...(transcript && { lang: { type: "string" }, range: { type: "string" }, last: { type: "string" }, chat: { type: "boolean" } }),
 			...(!transcript && command !== "draft-check" && command !== "scorecard" && command !== "voice" && command !== "separate" && command !== "denoise" && command !== "cutout" && command !== "upscale" && command !== "remove-area" && command !== "reverse" && command !== "stabilize" && command !== "image-to-3d" && command !== "auto-rig" && command !== "convert-video" && command !== "join-recording" && command !== "candidates" && command !== "find-media" && { url: { type: "string" } }),
 			...(command === "voice" && { name: { type: "string" }, text: { type: "string" }, "text-file": { type: "string" }, replace: { type: "boolean" }, voice: { type: "string" }, style: { type: "string" }, speed: { type: "string" } }),
 			...((command === "separate" || command === "denoise" || command === "cutout" || command === "upscale" || command === "remove-area" || command === "reverse" || command === "stabilize") && { name: { type: "string" }, file: { type: "string" }, media: { type: "string" }, start: { type: "string" }, end: { type: "string" }, replace: { type: "boolean" } }),
@@ -305,7 +305,9 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 		}
 		const last = typeof values.last === "string" ? parseTime(values.last) : undefined;
 		if (last !== undefined && (range || !(last >= 1 && last <= MAX_HEARD_SECONDS))) throw new Error("Pass --last T, up to an hour, for the last part of a running live stream, in place of --range.");
-		const request: LinkTranscriptRequest = { url, language, range, last, projectId };
+		const chat = values.chat === true;
+		if (chat && last !== undefined) throw new Error("--last is for what is said. With --chat, pass --range or neither.");
+		const request: LinkTranscriptRequest = { url, language, range, last, projectId, ...(chat && { chat }) };
 		return { command: "transcript" as const, projectId, timeoutMs, request };
 	}
 	const server = typeof values.url === "string" ? values.url : process.env.BOPENCUT_URL;

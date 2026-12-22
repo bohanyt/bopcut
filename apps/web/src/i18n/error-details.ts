@@ -27,6 +27,8 @@ const messageKeys = new Map<string, StaticMessageKey>([
 	["the live stream is over; use it once its replay is available", "retrieval.liveOver"],
 	["A live stream has no captions while it runs. To read what is said in it, paste a speech-to-text key of Groq, OpenRouter or Google in the Setup tab of the home page.", "said.needsKey"],
 	["At most an hour can be heard at once. Pass a shorter part.", "said.tooLong"],
+	["This video has no live chat to read. Only the replay of a stream has one, and only when its chat was left on.", "said.noChat"],
+	["The chat of a stream can be read once the stream is over and its replay is up.", "said.chatLater"],
 	["The recording is too long to transcribe in one request (about an hour at most).", "speech.tooLong"],
 	["The speech-to-text service took too long to answer.", "speech.tookTooLong"],
 	["The speech-to-text service sent no word timings.", "speech.noTimings"],
