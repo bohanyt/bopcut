@@ -103,4 +103,5 @@ How an agent uses all of this is described in [AGENT.md](../AGENT.md).
 ## Still experimental
 
 - **Phone layout.** The editor opens in a phone browser, but it is still rough. While a clip is selected, the timeline's toolbar becomes a strip of its tools: Split, Delete, Speed, the quick tools, then Undo.
+- **Continue in Premiere Pro or DaVinci Resolve.** The project menu makes a file that opens your timeline there: cuts, tracks, speed, position, zoom, volume, fades and compound clips. It then lists what is not in it, such as texts, effects and transitions, and saves your captions as `.srt`. The file follows how Premiere writes its own, but it has not been opened in Premiere or Resolve yet: [tell us](https://github.com/bohanyt/bopcut/issues/415) how it went.
 - **Live sync between tabs.** With `BOPENCUT_LIVE_SYNC=1`, each tab shows the other tabs' changes. [Details](agent/notes.md#live-sync-between-tabs-experimental)

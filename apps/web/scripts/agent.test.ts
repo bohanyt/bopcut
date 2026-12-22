@@ -203,3 +203,10 @@ test("import reads the bundle file and sends it, waiting up to 30 minutes by def
 	}
 	expect(() => parseArgs(["import"])).toThrow("Use import --file");
 });
+
+test("editor-timeline needs a project and one of the two editors", () => {
+	expect(parseArgs(["editor-timeline", "--project-id", "p", "--for", "resolve", "--scene-id", "s"])).toMatchObject({ command: "editor-timeline", projectId: "p", post: { target: "resolve", sceneId: "s" } });
+	expect(parseArgs(["editor-timeline", "--project-id", "p", "--for", "premiere"])).toMatchObject({ post: { target: "premiere" } });
+	expect(() => parseArgs(["editor-timeline", "--project-id", "p"])).toThrow("--for premiere|resolve");
+	expect(() => parseArgs(["editor-timeline", "--for", "premiere"])).toThrow("Use editor-timeline --project-id ID");
+});

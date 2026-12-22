@@ -51,3 +51,12 @@ Write `export-request.json` to get a finished video file without a browser downl
 - `bun apps/web/scripts/assets.ts check --projects ID1,ID2,... [--json]` lists every clip that plays a banned span (any overlap, after its trim and speed) and exits with 1 when there is one: run it before exporting a series.
 - Drafts check the same facts: an op that makes a clip play a banned span (an `add`, a `replace`, a compound's contents, or a `set` that trims or speeds a clip into one) fails with an error that starts with `banned:` and gives the reason; the draft's other ops still apply unless it is `atomic`. A clip that already plays a banned span is not refused for an unrelated change. Pass `force:true` on the op only when the person agreed to show it.
 - All commands take `--url` (default `BOPENCUT_URL` or `http://127.0.0.1:3000`); they read the projects through the editor's server and need no open tab. A file is recognised by its size and its first and last megabyte.
+
+## The timeline for another editor
+
+`editor-timeline --for premiere|resolve` (MCP `save_editor_timeline`, in the editor **Continue in Premiere or DaVinci** in the project menu) writes the saved timeline as Final Cut Pro 7 XML. It has not been opened in the real programs yet; the numbers follow files Premiere wrote.
+
+- **What goes along:** cuts, tracks, hidden and muted tracks, constant speed, position, size, rotation, opacity, volume, fades, keyframes (as straight lines close to the curve), compound clips as sequences, and notes as markers.
+- **What does not** is in `left`: texts, captions, shapes, effects, masks, transitions, 3D, speed ramps (they get one average speed) and stretched or mirrored clips. A marker stands where each text and shape was. For a part that must look the same, export it as a video and lay that over it.
+- **The media are not copied.** The file names the project's own media by their full path, so it opens on the computer bopcut runs on, and only while the project is there.
+- **Pick the right editor.** Premiere and Resolve read a stereo sound in different ways; the file for one can put the sound of the other on the wrong tracks.

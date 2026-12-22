@@ -57,6 +57,7 @@ import {
 import { deleteProjectFiles, projectMarker } from "@/services/storage/server/project-delete";
 import { versionsResponse } from "@/services/storage/server/versions-route";
 import { takesZip, TakeFilesError } from "@/recording/take-files-server";
+import { isEditorTarget } from "@/export/editor-targets";
 import { openProjectFile, ProjectFileError, projectFileStream } from "@/services/storage/server/project-file";
 import { clearRemakeable, storageUsage } from "@/services/storage/server/usage";
 import { tellProjectTabs } from "@/agent/wake-server";
@@ -226,6 +227,13 @@ async function handle(
 				if (error instanceof TakeFilesError) return Response.json({ error: error.message }, { status: error.status });
 				throw error;
 			});
+		}
+		// The timeline for Premiere Pro or DaVinci Resolve, with what stays behind (#415, #1879).
+		if (s[0] === "projects" && s[1] && s[2] === "editor-timeline" && s.length === 3 && method === "GET") {
+			const target = new URL(req.url).searchParams.get("for");
+			if (!isEditorTarget(target)) return Response.json({ error: "for must be premiere or resolve" }, { status: 400 });
+			const { readEditorTimeline } = await import("@/agent/editor-timeline-server");
+			return Response.json(await readEditorTimeline({ projectId: safeId(s[1]), target, signal: req.signal }), { headers: { "Cache-Control": "no-store" } });
 		}
 		if (s[0] === "projects" && s[1]) {
 			const id = safeId(s[1]);
