@@ -11,18 +11,18 @@ import { parseRangeInput } from "../src/agent/range-view";
 import { launchBrowser } from "../src/agent/hidden-browser";
 import { renderFailed, runRender } from "../src/agent/render-client";
 import { renderTimeoutMessage, waitingForRender } from "../src/agent/render-timeout";
+import { draftCommand, type DraftInput, draftProblem, guideCommand, projectsCommand, readDraft } from "../src/agent/draft-cli";
 import { captionLanguage } from "../src/retrieval/transcript";
 import { linkTranscript, type LinkTranscriptRequest, MAX_HEARD_SECONDS } from "../src/transcription/link-transcript";
 import { isHttpUrl, parseTime } from "../src/retrieval/time";
 import { joinNegativeValues } from "./cli-args";
 import { loadEnvLocal } from "./retrieval-cli";
 
-const commands = ["status", "selection", "notes", "export", "frames", "transcript", "transcript-view", "words", "narration-plan", "view", "review", "draft-check", "scorecard", "voice", "separate", "denoise", "cutout", "upscale", "remove-area", "reverse", "stabilize", "image-to-3d", "auto-rig", "convert-video", "join-recording", "candidates", "find-media", "silence-plan", "beats", "clean-takes", "save-takes", "editor-timeline", "read-timeline", "apply-ops", "read-changes", "mixes", "angles", "versions", "assemble", "import", "update-project", "packs", "templates"] as const;
+const commands = ["status", "selection", "notes", "projects", "guide", "export", "frames", "transcript", "transcript-view", "words", "narration-plan", "view", "review", "draft-check", "scorecard", "voice", "separate", "denoise", "cutout", "upscale", "remove-area", "reverse", "stabilize", "image-to-3d", "auto-rig", "convert-video", "join-recording", "candidates", "find-media", "silence-plan", "beats", "clean-takes", "save-takes", "editor-timeline", "read-timeline", "apply-ops", "read-changes", "mixes", "angles", "versions", "draft", "assemble", "import", "update-project", "packs", "templates"] as const;
 type Command = typeof commands[number];
 const usage = `Use: bun run agent <${commands.join("|")}> [--project-id ID] [--timeout SECONDS]`;
 const transcriptUsage = "Use: bun run agent transcript <url> [--lang CODE] [--range START-END | --last T] [--timeout S] [--project-id ID]";
 
-/** No command, `--help` or `-h` anywhere, or `help` as the command: the usage is the answer, not an error. */
 /** The GIF options of `export --format gif`: only the flags given (the others are the defaults). */
 function gifFlags(values: Record<string, unknown>): Record<string, unknown> | undefined {
 	const gif = {
@@ -34,6 +34,7 @@ function gifFlags(values: Record<string, unknown>): Record<string, unknown> | un
 	return Object.keys(gif).length ? gif : undefined;
 }
 
+/** No command, `--help` or `-h` anywhere, or `help` as the command: the usage is the answer, not an error. */
 export function helpText(args: string[]): string | null {
 	if (args.length > 0 && args[0] !== "help" && !args.some((arg) => arg === "--help" || arg === "-h")) return null;
 	return `${args[0] === "transcript" ? transcriptUsage : usage}\n`;
@@ -59,7 +60,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 	const render = command === "export" || command === "frames" || command === "view";
 	const transcript = command === "transcript";
 	const { values, positionals } = parse({
-		args: joinNegativeValues(rest), allowPositionals: transcript,
+		args: joinNegativeValues(rest), allowPositionals: transcript || command === "guide",
 		options: {
 			"project-id": { type: "string" }, timeout: { type: "string" },
 			...(transcript && { lang: { type: "string" }, range: { type: "string" }, last: { type: "string" } }),
@@ -83,6 +84,8 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			...(command === "view" && { from: { type: "string" }, to: { type: "string" }, rows: { type: "string" }, file: { type: "string" } }),
 			...(command === "review" && { file: { type: "string" }, pictures: { type: "string" } }),
 			...(command === "import" && { file: { type: "string" } }),
+			...(command === "draft" && { file: { type: "string" }, rev: { type: "string" }, label: { type: "string" }, "scene-id": { type: "string" }, "based-on": { type: "string" },
+				atomic: { type: "boolean" }, "on-conflict": { type: "string" }, detail: { type: "string" }, json: { type: "boolean" } }),
 			...(command === "update-project" && { folder: { type: "string" }, check: { type: "boolean" }, json: { type: "boolean" } }),
 			...(command === "draft-check" && {
 				from: { type: "string" }, to: { type: "string" }, json: { type: "boolean" }, all: { type: "boolean" },
@@ -117,7 +120,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 		},
 	});
 	// A conversion stops itself after BOPENCUT_CONVERT_MAX_MINUTES of encoding, counted once it has its turn.
-	const seconds = Number(values.timeout ?? (command === "convert-video" || command === "join-recording" ? 86400 : command === "upscale" || command === "remove-area" || command === "reverse" || command === "stabilize" ? 3600 : command === "import" || command === "update-project" || command === "words" || command === "separate" || command === "denoise" || command === "cutout" || command === "image-to-3d" || command === "auto-rig" ? 1800 : render || command === "voice" ? 600 : command === "review" ? 180 : command === "silence-plan" || command === "beats" ? 120 : command === "transcript" ? 300 : command === "draft-check" && (values.pictures === true || values["close-gaps"] === true) ? 55 :
+	const seconds = Number(values.timeout ?? (command === "convert-video" || command === "join-recording" ? 86400 : command === "upscale" || command === "remove-area" || command === "reverse" || command === "stabilize" ? 3600 : command === "import" || command === "update-project" || command === "words" || command === "separate" || command === "denoise" || command === "cutout" || command === "image-to-3d" || command === "auto-rig" ? 1800 : render || command === "voice" ? 600 : command === "review" ? 180 : command === "silence-plan" || command === "beats" || command === "draft" ? 120 : command === "transcript" ? 300 : command === "draft-check" && (values.pictures === true || values["close-gaps"] === true) ? 55 :
 		command === "scorecard" && values.pictures === true ? 300 : 30));
 	if (!Number.isFinite(seconds) || seconds < 0.001 || seconds > 86400) throw new Error("Set --timeout to a positive number of seconds, up to 86400.");
 	if (render && !values.file && seconds < minRenderSeconds) throw new Error(`Set --timeout to at least ${minRenderSeconds} seconds for a render.`);
@@ -308,6 +311,31 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 	if (!url || !["localhost", "127.0.0.1"].includes(url.hostname) || url.protocol !== "http:" ||
 		url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
 		throw new Error("Set --url to the local editor origin, for example http://127.0.0.1:3000.");
+	}
+	if (command === "projects") return { command: "projects" as const, origin: url.origin, timeoutMs };
+	if (command === "guide") {
+		if (positionals.length > 1) throw new Error("Use guide [TOPIC]: one op, job or list, such as guide cut. Without a topic, it lists them.");
+		return { command: "guide" as const, topic: positionals[0], origin: url.origin, timeoutMs };
+	}
+	if (command === "draft") {
+		const { file, rev, detail } = values;
+		if (!projectId || (typeof file === "string") === (typeof rev === "string") || (detail !== undefined && detail !== "short" && detail !== "full")) {
+			throw new Error("Use draft --project-id ID (--file OPS.json | --file - | --rev REV) [--label TEXT] [--based-on SYNCED_AT] [--scene-id ID] [--atomic] [--on-conflict keep|refuse] [--detail full] [--timeout SECONDS]: - reads the ops from stdin; --rev reads the answer to a draft sent before.");
+		}
+		const at = { origin: url.origin, projectId, ...(detail === "full" && { detail: "full" as const }) };
+		if (typeof rev === "string") return { command: "draft" as const, input: { ...at, rev }, timeoutMs };
+		let text: string;
+		try {
+			text = readFileSync(file === "-" ? 0 : String(file), "utf8");
+		} catch (error) {
+			throw new Error(`Could not read the ops in ${file === "-" ? "stdin" : String(file)}: ${error instanceof Error ? error.message : String(error)}`);
+		}
+		const draft = readDraft(text, projectId, {
+			...(typeof values.label === "string" && { label: values.label }), ...(typeof values["scene-id"] === "string" && { sceneId: values["scene-id"] }),
+			...(typeof values["based-on"] === "string" && { basedOn: values["based-on"] }), ...(values.atomic === true && { atomic: true }),
+			...(typeof values["on-conflict"] === "string" && { onConflict: values["on-conflict"] }),
+		});
+		return { command: "draft" as const, input: { ...at, draft }, timeoutMs };
 	}
 	if (command === "import") {
 		// Read here, like apply-ops: the bundle's asset paths stay relative to AGENT_FILES_ROOT.
@@ -522,6 +550,9 @@ export async function main(args: string[], minRenderSeconds = minRenderTimeout) 
 			process.removeListener("SIGTERM", cancel);
 		}
 	}
+	if (options.command === "projects") return projectsCommand(options.origin, AbortSignal.timeout(options.timeoutMs));
+	if (options.command === "guide") return guideCommand(options.origin, options.topic, AbortSignal.timeout(options.timeoutMs));
+	if (options.command === "draft") return draftCommand(options.input as DraftInput, { timeoutMs: options.timeoutMs });
 	if (options.command === "import") {
 		// The server waits for the hidden browser's import; Ctrl+C stops it there too.
 		const stop = new AbortController();
@@ -763,10 +794,15 @@ if (import.meta.main) {
 			console.error(String(result.error ?? "No requested frame could be rendered.").replace(/\s+/g, " "));
 			process.exitCode = 1;
 		}
+		const problem = process.argv[2] === "draft" && typeof result !== "string" ? draftProblem(result) : null;
+		if (problem) {
+			console.error(problem);
+			process.exitCode = 1;
+		}
 	} catch (error) {
 		const message = (error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ").trim();
 		console.error(message);
-		if (!["export", "frames", "transcript", "transcript-view", "view"].includes(process.argv[2])) console.log(JSON.stringify({ error: message }));
+		if (!["export", "frames", "transcript", "transcript-view", "view", "guide"].includes(process.argv[2])) console.log(JSON.stringify({ error: message }));
 		process.exitCode = 1;
 	}
 }
