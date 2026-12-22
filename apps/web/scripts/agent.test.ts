@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, readdir, rmdir, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { parseArgs } from "./agent";
+import { howToStart, parseArgs } from "./agent";
 
 test("no command or --help prints the usage and exits 0; an unknown command still fails", () => {
 	const run = (...args: string[]) => {
@@ -18,6 +18,19 @@ test("no command or --help prints the usage and exits 0; an unknown command stil
 	const unknown = run("nonsense");
 	expect(unknown.code).toBe(1);
 	expect(unknown.err).toContain("Use: bun run agent <status|");
+});
+
+test("a copy without packages is started by its launcher, not by installing them", async () => {
+	const copy = await mkdtemp(path.join(tmpdir(), "bopcut-copy-"));
+	try {
+		expect(howToStart("3000", copy)).toMatch(/shortcut or .*(bopcut\.cmd|start-local\.mjs)/);
+		expect(howToStart("3000", copy)).not.toContain("next dev");
+		await mkdir(path.join(copy, "node_modules"));
+		expect(howToStart("3100", copy)).toContain("next dev --turbopack -H 127.0.0.1 -p 3100");
+	} finally {
+		await rmdir(path.join(copy, "node_modules")).catch(() => {});
+		await rmdir(copy);
+	}
 });
 
 test("transcript CLI parses its source, language, range, timeout and project", () => {

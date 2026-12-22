@@ -14,6 +14,12 @@ test("an install, the package files and CI use the same Bun", () => {
 	}
 });
 
+test("the shortcut and tools.cmd find the same downloaded tools", () => {
+	const tools = (file: string) => read(file).split(/\r?\n/).filter((line) => line.startsWith("if "));
+	expect(tools("script/tools.cmd").length).toBeGreaterThan(4);
+	expect(tools("script/tools.cmd")).toEqual(tools("script/bopcut.cmd"));
+});
+
 test("the installer takes the newest ready version from where CI publishes it", () => {
 	expect(read("script/install.ps1")).toContain("/releases/download/editor-builds/newest.txt");
 	expect(read(".github/workflows/editor-builds.yml")).toContain("gh release upload editor-builds newest.txt");

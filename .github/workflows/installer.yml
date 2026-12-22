@@ -4,7 +4,7 @@ name: Installer
 on:
   pull_request:
     branches: [main]
-    paths: ["script/install.ps1", "script/uninstall.ps1", "script/bopcut.cmd", "script/start-local.cmd", ".github/workflows/installer.yml"]
+    paths: ["script/install.ps1", "script/uninstall.ps1", "script/bopcut.cmd", "script/tools.cmd", "script/start-local.cmd", ".github/workflows/installer.yml"]
   workflow_dispatch:
 
 permissions:
@@ -87,6 +87,30 @@ jobs:
           $page = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:3111/
           if ($page.StatusCode -ne 200) { throw "the editor does not answer" }
           "{0:n0} MB of files in all" -f ((Get-ChildItem $place -Recurse -File -Force | Measure-Object Length -Sum).Sum / 1MB)
+
+      # An agent that opens the installed folder: no packages there, and no Bun on the PATH that Windows keeps.
+      - name: Agent commands work in the installed copy
+        env:
+          BOPENCUT_URL: http://127.0.0.1:3111
+        run: |
+          $place = Join-Path $env:RUNNER_TEMP "place"
+          $tools = Join-Path $env:GITHUB_WORKSPACE "script\tools.cmd"
+          $env:Path = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+          $env:BOPCUT_TOOLS = "$place\tools"
+          $env:BUN_INSTALL_CACHE_DIR = "$place\cache"
+          Set-Location "$place\bopcut"
+          if (Test-Path node_modules) { throw "it has packages" }
+          '{"name":"Agent","width":1280,"height":720,"assets":[],"main":[],"audio":[],"overlay":[{"name":"Text","type":"video","elements":[{"agent_id":"T","name":"T","text":"Hi","start":0,"duration":2}]}]}' | Set-Content "$place\bundle.json"
+          $made = & $tools bun run agent import --file "$place\bundle.json"
+          "$made"
+          if ($LASTEXITCODE) { throw "import failed" }
+          $id = ($made | Select-Object -Last 1 | ConvertFrom-Json).projectId
+          foreach ($command in "status", "notes", "draft-check", "silence-plan") {
+            & $tools bun run agent $command --project-id $id
+            if ($LASTEXITCODE) { throw "$command failed" }
+          }
+          & $tools bun apps/web/scripts/assets.ts list --projects $id
+          if ($LASTEXITCODE) { throw "assets.ts failed" }
 
       - name: Installing again keeps a copy with an editor as it is
         run: |
