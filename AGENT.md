@@ -3,6 +3,9 @@
 **bopcut** is a fork of [OpenCut](https://github.com/opencut-app/opencut-classic) by the OpenCut team (MIT license; see `LICENSE`). All credit for the base editor belongs to them; this fork adds an agent bridge and a few small improvements. It can be used for any video project. Humans edit in the UI as usual; agents (AI/scripts) can read and modify the same timeline without overwriting human edits.
 
 ## Running
+**A copy made by the Windows installer** (`git config bopcut.prebuilt` says `true`) needs none of the commands below, and no `bun install`: that would add about 2 GB. Start it with the person's bopcut shortcut or `script\bopcut.cmd`. The commands in this guide work there as written, from the bopcut folder; Bun fetches the few packages they use the first time (up to about 90 MB). If `bun`, `ffmpeg` or `yt-dlp` is not found, put `script\tools.cmd` in front: `script\tools.cmd bun run agent status`.
+
+**A copy for development:**
 ```
 bun install
 cd apps/web && bunx next dev --turbopack -H 127.0.0.1 -p 3000

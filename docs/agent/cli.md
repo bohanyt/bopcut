@@ -4,7 +4,7 @@ Part of the [bopcut agent guide](../../AGENT.md): every `bun run agent` command,
 
 ## Agent CLI
 
-With the editor server running, use these commands from the repository root:
+With the editor server running, use these commands from the repository root. They need no `bun install`, and on a computer without Bun, `script\tools.cmd bun run agent status` uses the one the installer downloaded ([Running](../../AGENT.md#running)).
 
 ```sh
 bun run agent status

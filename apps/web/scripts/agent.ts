@@ -1,5 +1,5 @@
 import { parseArgs as parse } from "node:util";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { DenoiseChoice } from "../src/agent/denoise";
 import type { StabilizeStrength } from "../src/agent/stabilize";
@@ -37,6 +37,14 @@ function gifFlags(values: Record<string, unknown>): Record<string, unknown> | un
 export function helpText(args: string[]): string | null {
 	if (args.length > 0 && args[0] !== "help" && !args.some((arg) => arg === "--help" || arg === "-h")) return null;
 	return `${args[0] === "transcript" ? transcriptUsage : usage}\n`;
+}
+
+/** What to do when no editor answers. A copy without packages downloads its editor: installing them there would add 2 GB for nothing. */
+export function howToStart(port: string, repo = path.resolve(import.meta.dir, "../../..")) {
+	const start = existsSync(path.join(repo, "node_modules"))
+		? `Start it from apps/web with bunx next dev --turbopack -H 127.0.0.1 -p ${port}`
+		: `Start it with the bopcut shortcut or ${process.platform === "win32" ? "script\\bopcut.cmd" : "bun script/start-local.mjs"}`;
+	return `${start}, then retry. If it runs at another address, pass --url with it.`;
 }
 
 /** Renders report progress at most every two seconds, so a shorter stall limit would stop a working job. */
@@ -722,7 +730,7 @@ export async function main(args: string[], minRenderSeconds = minRenderTimeout) 
 			...(options.post && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(options.post) }),
 		}).catch(() => {
 			signal.throwIfAborted();
-			throw new Error(`Cannot reach the editor at ${origin}. Start it from apps/web with bunx next dev --turbopack -H 127.0.0.1 -p ${target.port || "80"}, then retry.`);
+			throw new Error(`Cannot reach the editor at ${origin}. ${howToStart(target.port || "80")}`);
 		});
 		if (deadline && response.ok) {
 			clearTimeout(deadline);
