@@ -219,7 +219,7 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 		return this.keptShare;
 	}
 
-	/** The video bitrate the last finished export was given and used. */
+	/** The video bitrate the last finished export was given and used, and what encoded it. */
 	videoReport(): VideoBitrateReport | null {
 		return this.lastVideo;
 	}
@@ -289,7 +289,7 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 			signal?.throwIfAborted();
 			let videoBytes = 0;
 			const canvas = this.renderer.getOutputCanvas();
-			const config: VideoEncodingConfig = { codec, bitrate: video.bitrate, bitrateMode: video.mode, ...encoding };
+			const config: VideoEncodingConfig = { codec, bitrate: video.bitrate, bitrateMode: video.mode, ...encoding.settings };
 			const onEncodedPacket = (packet: EncodedPacket, meta?: EncodedVideoChunkMetadata) => {
 				videoBytes += packet.byteLength;
 				kept?.add(packet, meta);
@@ -458,7 +458,7 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 				this.emit("error", new Error("Failed to export video"));
 				return null;
 			}
-			this.lastVideo = videoBitrateReport({ requestedMbps: this.bitrate, targetBps: video.bitrate, encodedBytes: videoBytes, seconds: duration });
+			this.lastVideo = videoBitrateReport({ requestedMbps: this.bitrate, targetBps: video.bitrate, encodedBytes: videoBytes, seconds: duration, encoder: encoding.encoder });
 
 			this.emit("complete", file);
 			return file;
