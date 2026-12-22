@@ -9,6 +9,7 @@ import {
 	AudioWave01Icon,
 	Bone01Icon,
 	ClipboardIcon,
+	PaintBrush01Icon,
 	Copy01Icon,
 	CubeIcon,
 	DashboardSpeed02Icon,
@@ -76,6 +77,7 @@ import { reverseClip } from "@/editing/reverse-clip";
 import { canDuckMusic } from "@/editing/duck-music";
 import { makeModelFromPicture } from "@/editing/make-model";
 import { loadBlender, openInBlender, useBlender } from "@/editing/open-in-blender";
+import { canTakeAttributes } from "@/clipboard/paste-attributes";
 import { loadReadAloud, readAloud, useReadAloud } from "@/editing/read-aloud";
 import { addSkeletonToModel } from "@/editing/rig-model";
 import { isSeparableClip, separateClipVoice } from "@/editing/separate-voice";
@@ -131,7 +133,7 @@ const GROUP_ROWS: Record<ClipMenuGroup, { icon: typeof Edit03Icon; label: "clipM
  * What only reads the clip stays on (Copy, Show in Media), and so does unlocking.
  */
 const LOCKED_OFF = [
-	"split", "cut", "delete", "group", "ungroup", "compound", "line-up", "create-multicam", "mute", "visibility", "angle",
+	"split", "cut", "paste-attributes", "delete", "group", "ungroup", "compound", "line-up", "create-multicam", "mute", "visibility", "angle",
 	"split-shots", "slow-down", "reverse", "fine-trim", "cut-on-beats", "put-in-3d-scene", "break-apart", "make-normal", "split-layout", "follow-face", "remove-area", "stabilize",
 	"pauses", "clean-voice", "duck-music", "source-audio", "normalize", "denoise", "new-voice",
 	"cutout", "upscale", "make-model", "rig", "separate", "read-aloud", "relink", "replace", "save-template",
@@ -198,6 +200,9 @@ export function ClipMenu({ element, track, hasLanes, isExpanded, offline, onFocu
 	const canGroup = many && !(groupIds.size === 1 && [...groupIds][0]);
 	const content = isCompoundElement(element) ? scenes.find(({ id }) => id === element.sceneId) : undefined;
 	const isPiece = isMulticamScene(content);
+	const copied = editor.clipboard.getEntry();
+	const source = copied?.type === "elements" ? copied.items[0] : undefined;
+	const canPaste = !!source && selected.some(({ element: clip }) => clip.id !== source.copiedId && canTakeAttributes(source.element, clip));
 	const isPieceClip = (clip: TimelineElement) => isCompoundElement(clip) && isMulticamScene(scenes.find(({ id }) => id === clip.sceneId));
 	// The selected pieces of multicam clips when this one is among them, else this one; not the locked ones.
 	const pieces = isPiece ? selected.filter(({ track: owner, element: clip }) => isPieceClip(clip) && !isLockedElement(owner, clip)).map(({ track: owner, element: clip }) => ({ trackId: owner.id, elementId: clip.id })) : [];
@@ -244,6 +249,8 @@ export function ClipMenu({ element, track, hasLanes, isExpanded, offline, onFocu
 		cut: action("cut", "cut-selected", ClipboardIcon, t("common.cut")),
 		copy: action("copy", "copy-selected", Copy01Icon, t("common.copy")),
 		duplicate: action("duplicate", "duplicate-selected", Copy01Icon, t("common.duplicate")),
+		// The look and sound of the clip copied before, for others of its kind.
+		"paste-attributes": canPaste && action("paste-attributes", "paste-attributes", PaintBrush01Icon, t("clipMenu.pasteAttributes")),
 
 		group: canGroup && action("group", "group-selected", GroupItemsIcon, t("timeline.group")),
 		ungroup: selected.some(({ element: clip }) => clip.groupId) && action("ungroup", "ungroup-selected", UngroupItemsIcon, t("timeline.ungroup")),

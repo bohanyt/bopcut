@@ -18,6 +18,8 @@ test("a video's most-used items are one press away, the rest is in five groups",
 		"transition attach edit(split-shots slow-down reverse fine-trim compound put-in-3d-scene) picture(split-layout follow-face remove-area stabilize) sound(clean-voice source-audio normalize denoise) ai(cutout upscale separate / agent-check) file(reveal replace save-template)",
 		"delete",
 	].join(" | "));
+	// After another clip was copied.
+	expect(menu(`${VIDEO} paste-attributes`)).toStartWith("split cut copy paste-attributes duplicate | ");
 	// Its file is missing.
 	expect(menu(`${VIDEO} relink`)).toStartWith("relink | split cut copy duplicate | ");
 });

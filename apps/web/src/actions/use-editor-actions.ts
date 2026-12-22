@@ -53,7 +53,7 @@ import { toast } from "sonner";
 import { cutMarkedRangeInEditor, markRangeIn, markRangeOut } from "@/editing/cut-marked-range";
 import { useRangeMarksStore } from "@/editing/range-marks-store";
 import { nextShuttleRate, shuttleLabel } from "./shuttle";
-import { planPasteAttributes } from "@/clipboard/paste-attributes";
+import { pastedNames, planPasteAttributes } from "@/clipboard/paste-attributes";
 import { planPasteEasing } from "@/clipboard/paste-easing";
 import { freezeFrameAtPlayhead } from "@/timeline/freeze-frame-action";
 import { slowDownHere } from "@/speed/components/slow-down-here";
@@ -803,13 +803,13 @@ export function useEditorActions() {
 			const targets = editor.timeline.getElementsWithTracks({ elements: selected.filter((ref) => !locked.includes(ref)) });
 			if (!targets.length && locked.length) return;
 			const plan = planPasteAttributes({ source, targets });
-			if (!plan.keys.length) {
+			if (!plan.keys.length && !plan.effects) {
 				toast.info(t("clipboard.attributesNothing"));
 				return;
 			}
-			editor.timeline.updateElements({ updates: plan.updates });
+			editor.command.named("history.pasteAttributes", () => editor.timeline.updateElements({ updates: plan.updates }));
 			toast.success(t("clipboard.attributesPasted", { updated: plan.updated.length, skipped: plan.skipped.length }), {
-				description: plan.keys.join(", "),
+				description: pastedNames(source).map((name) => t(name)).join(", "),
 			});
 		},
 		undefined,
