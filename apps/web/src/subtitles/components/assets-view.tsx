@@ -17,7 +17,7 @@ import { extractTimelineAudio } from "@/media/mediabunny";
 import { useEditor } from "@/editor/use-editor";
 import { TRANSCRIPTION_DIAGNOSTICS_SCOPE, TRANSCRIPTION_NO_AUDIO, TRANSCRIPTION_SOUND_OFF } from "@/transcription/diagnostics";
 import { DEFAULT_TRANSCRIPTION_SAMPLE_RATE } from "@/transcription/audio";
-import { TRANSCRIPTION_LANGUAGES } from "@/transcription/supported-languages";
+import { isRecognizerLanguage, recognizerLanguages } from "@/transcription/languages";
 import type {
 	TranscriptionLanguage,
 	TranscriptionProgress,
@@ -328,6 +328,7 @@ export function Captions() {
 				const result = await transcriptionService.transcribe({
 					audioData: samples,
 					language: selectedLanguage === "auto" ? undefined : selectedLanguage,
+					own: locale,
 					onProgress: handleProgress,
 					signal,
 				});
@@ -462,11 +463,7 @@ export function Captions() {
 			return;
 		}
 
-		const matchedLanguage = TRANSCRIPTION_LANGUAGES.find(
-			(language) => language.code === value,
-		);
-		if (!matchedLanguage) return;
-		setSelectedLanguage(matchedLanguage.code);
+		if (isRecognizerLanguage(value)) setSelectedLanguage(value);
 	};
 
 	const error = processing.status === "idle" ? processing.error : null;
@@ -582,10 +579,8 @@ export function Captions() {
 								</SelectTrigger>
 								<SelectContent>
 									<SelectItem value="auto">{t("captions.autoDetect")}</SelectItem>
-									{TRANSCRIPTION_LANGUAGES.map((language) => (
-										<SelectItem key={language.code} value={language.code}>
-											{t(`captions.lang.${language.code}`)}
-										</SelectItem>
+									{recognizerLanguages(locale).map(({ code, name }) => (
+										<SelectItem key={code} value={code}>{name}</SelectItem>
 									))}
 								</SelectContent>
 							</Select>
