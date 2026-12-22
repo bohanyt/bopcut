@@ -3,12 +3,15 @@ import { DeviceLifecycle, GraphicsDeviceError } from "./device-lifecycle";
 import { wasmCompositor } from "./compositor/wasm-compositor";
 import { isValidCanvasSize } from "@/canvas/sizes";
 import type { TCanvasSize } from "@/project/types";
+import { isSoftwareRenderer } from "@/agent/render-gpu";
 
 let gl: WebGL2RenderingContext | null = null;
 let detachContextListener: (() => void) | undefined;
 let notifyLoss: (() => void) | undefined;
 const noLimits: { maxTextureDimension?: number; maxSurfaceDimension?: number } = {};
 let limits = noLimits;
+/** The browser draws the compositor's shaders on the processor: there is no graphics card it can use. */
+let software = false;
 
 export class RecoverableSurfaceError extends GraphicsDeviceError {
 	constructor(message: string, options?: ErrorOptions) {
@@ -22,6 +25,7 @@ function disposeGpu() {
 	notifyLoss = undefined;
 	gl = null;
 	limits = noLimits;
+	software = false;
 	wasmCompositor.reset();
 	resetGpu();
 }
@@ -41,8 +45,13 @@ export const rendererDevice = new DeviceLifecycle({
 		const maxTextureDimension = getMaxTextureDimension2D();
 		limits = { maxTextureDimension, maxSurfaceDimension: maxTextureDimension };
 		const canvas = getGpuWebGlCanvas();
-		if (!canvas) return;
+		// Known a moment later: until then frames go the usual way.
+		const noteAdapter = () => void getRendererAdapter().then((adapter) => {
+			if (notifyLoss === lost) software = isSoftwareRenderer(adapter);
+		});
+		if (!canvas) return noteAdapter();
 		gl = canvas.getContext("webgl2");
+		noteAdapter();
 		if (gl && !gl.isContextLost() && maxTextureDimension !== undefined) {
 			const viewport: Int32Array | null = gl.getParameter(gl.MAX_VIEWPORT_DIMS);
 			const renderbuffer: number | null = gl.getParameter(gl.MAX_RENDERBUFFER_SIZE);
@@ -63,6 +72,10 @@ export const rendererDevice = new DeviceLifecycle({
 
 export function getRendererLimits() {
 	return rendererDevice.status.state === "ready" ? limits : noLimits;
+}
+
+export function rendersInSoftware() {
+	return software;
 }
 
 type NavigatorWithGpu = Navigator & {
