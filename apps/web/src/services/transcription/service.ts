@@ -64,12 +64,15 @@ class TranscriptionService {
 	async transcribe({
 		audioData,
 		language = "auto",
+		own,
 		modelId = DEFAULT_TRANSCRIPTION_MODEL,
 		onProgress,
 		signal,
 	}: {
 		audioData: Float32Array;
 		language?: TranscriptionLanguage;
+		/** The page's language: `auto` takes it when the speech could be either. */
+		own?: string;
 		modelId?: TranscriptionModelId;
 		onProgress?: ProgressCallback;
 		signal?: AbortSignal;
@@ -79,7 +82,7 @@ class TranscriptionService {
 		signal?.addEventListener("abort", stop, { once: true });
 		try {
 			await this.ensureWorker({ modelId, onProgress });
-			return await this.recognize({ audioData, language, onProgress });
+			return await this.recognize({ audioData, language, own, onProgress });
 		} finally {
 			signal?.removeEventListener("abort", stop);
 		}
@@ -88,10 +91,12 @@ class TranscriptionService {
 	private recognize({
 		audioData,
 		language,
+		own,
 		onProgress,
 	}: {
 		audioData: Float32Array;
 		language: TranscriptionLanguage;
+		own?: string;
 		onProgress?: ProgressCallback;
 	}): Promise<TranscriptionResult> {
 		return this.untilWorker((resolve, reject) => {
@@ -117,7 +122,7 @@ class TranscriptionService {
 						resolve({
 							text: response.text,
 							segments: response.segments,
-							language,
+							language: response.language,
 						});
 						break;
 
@@ -141,6 +146,7 @@ class TranscriptionService {
 				type: "transcribe",
 				audio: audioData,
 				language,
+				...(own && { own }),
 			} satisfies WorkerMessage);
 		});
 	}

@@ -44,16 +44,18 @@ const audioData = new Float32Array(16);
 
 test("the share heard reaches the caller as the worker reports it, from 0 once the model is loaded (#1647)", async () => {
 	const progress: TranscriptionProgress[] = [];
-	const running = transcriptionService.transcribe({ audioData, onProgress: (step) => progress.push(step) });
+	const running = transcriptionService.transcribe({ audioData, own: "id", onProgress: (step) => progress.push(step) });
 	await settle();
 	const worker = FakeWorker.made[0];
 	worker.reply({ type: "init-progress", progress: 50 });
 	worker.reply({ type: "init-complete" });
 	await settle();
 	expect(worker.posted.map(({ type }) => type)).toEqual(["init", "transcribe"]);
+	expect(worker.posted[1]).toMatchObject({ language: "auto", own: "id" });
 	for (const share of [33, 66, 100]) worker.reply({ type: "transcribe-progress", progress: share });
-	worker.reply({ type: "transcribe-complete", text: "halo", segments: [] });
-	expect(await running).toMatchObject({ text: "halo" });
+	worker.reply({ type: "transcribe-complete", text: "halo", segments: [], language: "id" });
+	// Not the "auto" that was asked for: the language the worker heard.
+	expect(await running).toMatchObject({ text: "halo", language: "id" });
 	expect(progress.map(({ status, progress }) => [status, progress])).toEqual([
 		["loading-model", 50], ["transcribing", 0], ["transcribing", 33], ["transcribing", 66], ["transcribing", 100],
 	]);

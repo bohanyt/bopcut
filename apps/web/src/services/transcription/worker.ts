@@ -1,5 +1,6 @@
 import {
 	pipeline,
+	Tensor,
 	type AutomaticSpeechRecognitionPipeline,
 	type AutomaticSpeechRecognitionOutput,
 	type TextStreamer,
@@ -9,11 +10,12 @@ import {
 	DEFAULT_CHUNK_LENGTH_SECONDS,
 	DEFAULT_STRIDE_SECONDS,
 } from "@/transcription/audio";
+import { likeliestLanguage, loudestWindows } from "@/transcription/detect-language";
 import { chunkProgressStreamer, transcriptionChunkCount } from "@/transcription/progress";
 
 export type WorkerMessage =
 	| { type: "init"; modelId: string }
-	| { type: "transcribe"; audio: Float32Array; language: string }
+	| { type: "transcribe"; audio: Float32Array; language: string; /** The page's language, for speech that could be either. */ own?: string }
 	| { type: "cancel" };
 
 export type WorkerResponse =
@@ -25,6 +27,8 @@ export type WorkerResponse =
 			type: "transcribe-complete";
 			text: string;
 			segments: TranscriptionSegment[];
+			/** The language heard: the one asked for, or the one found with `auto`. */
+			language: string;
 	  }
 	| { type: "transcribe-error"; error: string }
 	| { type: "cancelled" };
@@ -45,6 +49,7 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
 			await handleTranscribe({
 				audio: message.audio,
 				language: message.language,
+				own: message.own,
 			});
 			break;
 		case "cancel":
@@ -118,12 +123,35 @@ async function handleInit({ modelId }: { modelId: string }) {
 	}
 }
 
+/**
+ * The language spoken, from the model itself: after "start of transcript", its next token names one. The library
+ * takes English when no language is given, which writes down other languages as made-up English.
+ */
+async function detectLanguage(heard: AutomaticSpeechRecognitionPipeline, audio: Float32Array, own?: string): Promise<string | null> {
+	const model = heard.model as unknown as {
+		(inputs: Record<string, unknown>): Promise<{ logits: { data: Float32Array; dims: number[]; dispose?: () => void } }>;
+		generation_config: { lang_to_id?: Record<string, number> | null; decoder_start_token_id: number };
+	};
+	const { lang_to_id: languages, decoder_start_token_id: start } = model.generation_config;
+	if (!languages) return null; // A model for English only.
+	const logits: Float32Array[] = [];
+	for (const window of loudestWindows(audio)) {
+		if (cancelled) return null;
+		const { input_features } = await heard.processor(window);
+		const answer = await model({ input_features, decoder_input_ids: new Tensor("int64", [BigInt(start)], [1, 1]) });
+		logits.push(answer.logits.data.slice(-answer.logits.dims[2]));
+	}
+	return likeliestLanguage({ logits, languages, own });
+}
+
 async function handleTranscribe({
 	audio,
-	language,
+	language: asked,
+	own,
 }: {
 	audio: Float32Array;
 	language: string;
+	own?: string;
 }) {
 	if (!transcriber) {
 		self.postMessage({
@@ -136,6 +164,11 @@ async function handleTranscribe({
 	cancelled = false;
 
 	try {
+		const language = asked === "auto" ? await detectLanguage(transcriber, audio, own).catch((error) => {
+			console.warn("Could not find the language spoken", error);
+			return null;
+		}) ?? own ?? "en" : asked;
+		if (cancelled) return;
 		// The model hears the audio in overlapping windows, one after another: each one heard is a share done.
 		const streamer = chunkProgressStreamer({
 			total: transcriptionChunkCount({
@@ -150,7 +183,7 @@ async function handleTranscribe({
 		const rawResult = await transcriber(audio, {
 			chunk_length_s: DEFAULT_CHUNK_LENGTH_SECONDS,
 			stride_length_s: DEFAULT_STRIDE_SECONDS,
-			language: language === "auto" ? undefined : language,
+			language,
 			return_timestamps: true,
 			// Passed on to each window's generation, which calls only `put` and `end` (when the window is done);
 			// the type asks for a whole TextStreamer.
@@ -181,6 +214,7 @@ async function handleTranscribe({
 			type: "transcribe-complete",
 			text: result.text,
 			segments,
+			language,
 		} satisfies WorkerResponse);
 	} catch (error) {
 		if (cancelled) return;
