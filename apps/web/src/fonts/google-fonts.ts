@@ -24,6 +24,8 @@ function forgetGuessedFaces(): void {
 	for (const id of guessedFaces) loadedFaces.delete(id);
 	guessedFaces.clear();
 }
+/** The letters past Latin-1 that are in, by face. */
+const loadedLetters = new Map<string, Set<string>>();
 const loadListeners = new Set<() => void>();
 
 /** Calls `listener` each time a font finished loading, so text drawn with its fallback is drawn again. */
@@ -57,6 +59,7 @@ export function forgetLoadedFonts(): void {
 	loadedFaces.clear();
 	loadingFaces.clear();
 	guessedFaces.clear();
+	loadedLetters.clear();
 }
 
 /** CSS matches family names without regard to case: one request per family, with the atlas's spelling. */
@@ -220,6 +223,30 @@ async function loadShippedFace({ family, face: { weight, italic } }: { family: s
 	return true;
 }
 
+const cssFont = (family: string, { weight, italic }: Face) => `${italic ? "italic " : ""}${weight} 16px "${family.replace(/"/g, '\\"')}"`;
+
+/**
+ * Loads the files of a face that hold these letters. Without it, a canvas draws them in a fallback font while
+ * the browser starts to fetch the file: an export would keep that. Whether they came.
+ */
+async function loadLetters({ family, face, letters }: { family: string; face: Face; letters: string }): Promise<boolean> {
+	const id = faceId({ key: familyKey(family), face });
+	const known = loadedLetters.get(id) ?? new Set<string>();
+	const missing = [...letters].filter((letter) => !known.has(letter));
+	if (!missing.length) return true;
+	let files: FontFace[];
+	try {
+		files = await document.fonts.load(cssFont(family, face), missing.join(""));
+	} catch {
+		return false;
+	}
+	for (const letter of missing) known.add(letter);
+	loadedLetters.set(id, known);
+	// No file has them: the fallback is what they are drawn in.
+	if (files.length) for (const listener of [...loadListeners]) listener();
+	return true;
+}
+
 /** Asks Google Fonts for faces of a family, in one request: whether they came. */
 async function requestGoogleFaces({ name, faces }: { name: string; faces: Face[] }): Promise<boolean> {
 	const url = `${GOOGLE_FONTS_CSS}?family=${encodeGoogleFontsFamily(name)}:${fontQuery(faces)}&display=swap`;
@@ -236,9 +263,7 @@ async function requestGoogleFaces({ name, faces }: { name: string; faces: Face[]
 		return false;
 	}
 	await Promise.all(
-		faces.map(({ weight, italic }) =>
-			document.fonts.load(`${italic ? "italic " : ""}${weight} 16px "${name.replace(/"/g, '\\"')}"`),
-		),
+		faces.map((face) => document.fonts.load(cssFont(name, face))),
 	);
 	return true;
 }
@@ -284,6 +309,7 @@ export async function loadFontsChecked({
 }): Promise<boolean> {
 	// One request per family for all the faces it is asked for.
 	const wanted = new Map<string, { family: string; faces: Face[] }>();
+	const lettered: { family: string; face: Face; letters: string }[] = [];
 	const want = ({ family, faces }: { family: string; faces: Face[] }) => {
 		if (SYSTEM_FONTS.has(family)) return;
 		const entry = wanted.get(familyKey(family));
@@ -291,11 +317,17 @@ export async function loadFontsChecked({
 		else wanted.set(familyKey(family), { family, faces: [...faces] });
 	};
 	for (const family of families) want({ family, faces: allFaces([400, 700]) });
-	for (const { family, bold, italic } of fonts) want({ family, faces: [{ weight: bold ? 700 : 400, italic }] });
+	for (const { family, bold, italic, letters } of fonts) {
+		const face = { weight: bold ? 700 : 400, italic };
+		want({ family, faces: [face] });
+		if (letters && !SYSTEM_FONTS.has(family)) lettered.push({ family, face, letters });
+	}
 	if (wanted.size === 0) return true;
 	const { custom, loaded, complete } = await loadCustomFamilies([...wanted.values()].map(({ family }) => family));
 	if (loaded) for (const listener of [...loadListeners]) listener();
 	const googleFonts = [...wanted.values()].filter(({ family }) => !custom.has(familyKey(family)));
 	await Promise.all(googleFonts.map((use) => loadFaces(use)));
-	return complete && googleFonts.every((use) => facesLoaded(use));
+	const lettersIn = await Promise.all(lettered.map((use) =>
+		custom.has(familyKey(use.family)) || (facesLoaded({ family: use.family, faces: [use.face] }) && loadLetters(use))));
+	return complete && lettersIn.every(Boolean) && googleFonts.every((use) => facesLoaded(use));
 }
