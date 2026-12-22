@@ -253,7 +253,7 @@ export const MCP_TOOLS = [
 		name: "read_link", title: "Read what is said in an online video",
 		description: "What is said in an online video, from its captions, or in a live stream that is still running, with times in seconds from its start: to choose the part a draft then adds with an asset {url, start, end}, so only that part is downloaded. " +
 			"A running stream has no captions: the part asked for (its last 10 minutes by default) is heard by the speech-to-text service chosen in Setup, at most an hour at once; so is a part of a video without captions. " +
-			"Use find first in a long video, then read around the matches with from and to. Runs as a job like export_video.",
+			"Use find first in a long video, then read around the matches with from and to. With chat, the live chat of a stream that is over: where viewers reacted most. Runs as a job like export_video.",
 		inputSchema: {
 			type: "object", additionalProperties: false, required: ["url"],
 			properties: {
@@ -262,6 +262,7 @@ export const MCP_TOOLS = [
 				last: { type: "number", minimum: 1, maximum: 3600, description: "Of a running stream, in place of from and to: its last seconds." },
 				find: { type: "string", description: "Only where these words are said, with the lines around them. Other spellings and near misses are found too." },
 				language: { type: "string", description: "Language code such as id or en (default: the video's own)." },
+				chat: { type: "boolean", description: "Its live chat instead, once the stream is over: the moments most people wrote and what they wrote, or every message between from and to, or with find. Chat reacts some seconds after the moment itself. Minutes for a long busy stream." },
 				projectId: { ...projectId, description: "Its glossary helps to spell names in what is heard." },
 			},
 		},

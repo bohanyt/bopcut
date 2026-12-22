@@ -14,7 +14,7 @@ describe("what a link is, for Add from link (#1733)", () => {
 	test("keeps the title, channel, length, an https thumbnail and a running live; leaves out the rest", () => {
 		const read = (fields: Record<string, unknown>) => linkInfoOf(`[info] something\n${JSON.stringify(fields)}\n`);
 		expect(read({ title: " A talk ", channel: "Ann", duration: 3725.5, thumbnail: "https://i.example/t.jpg", live_status: "was_live" }))
-			.toEqual({ title: "A talk", channel: "Ann", duration: 3725.5, thumbnail: "https://i.example/t.jpg" });
+			.toEqual({ title: "A talk", channel: "Ann", duration: 3725.5, thumbnail: "https://i.example/t.jpg", wasLive: true });
 		expect(read({ title: "Live", uploader: "Bo", live_status: "is_live" })).toEqual({ title: "Live", channel: "Bo", live: true });
 		expect(read({ title: "", duration: -1, thumbnail: "http://i.example/t.jpg" })).toEqual({});
 		expect(read({ thumbnail: "javascript:alert(1)", duration: "long" })).toEqual({});

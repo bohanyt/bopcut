@@ -441,6 +441,30 @@ test("what is said in a video is listed, and the lines picked fill the start and
 	expect(dom.document.querySelectorAll("[data-said-lines] button")).toHaveLength(3);
 });
 
+test("the replay of a stream also offers its busiest chat moments: one picked comes with what happened before it", async () => {
+	const asked = fakeSaid({ title: "Match", duration: 1800, wasLive: true }, ({ chat }) => Response.json(chat
+		? { source: {}, origin: "chat", coverage: [{ start: 0, end: 1800 }], warnings: [], cues: [{ start: 10, end: 30, people: 12, times: 2, text: "hi" }, { start: 900, end: 920, people: 48, times: 6, text: "GOAL ×30" }] }
+		: { source: {}, origin: "creator", coverage: [{ start: 0, end: 1800 }], warnings: [], cues: [cue("Good evening", 5)] }));
+	await mountDialog();
+	await act(async () => { type("from-url-link", "https://example.com/replay"); });
+	await wait(700);
+	await press(button("Busiest chat moments")!);
+	await wait(20);
+	expect(asked).toEqual([{ url: "https://example.com/replay", chat: true }]);
+	expect(line("GOAL").textContent).toBe("15:0048 people, 6× usual: GOAL ×30");
+	await press(line("GOAL"));
+	expect([value("from-url-start"), value("from-url-end")]).toEqual(["14:35", "15:25"]);
+	expect(dom.document.querySelector("[data-said] input")).toBeNull();
+	await press(line("hi"));
+	expect(value("from-url-start")).toBe("0:00");
+	// The one takes the place of the other.
+	expect(button("Busiest chat moments")).toBeUndefined();
+	await press(button("Read what is said")!);
+	await wait(20);
+	expect(line("Good evening")).toBeDefined();
+	expect(button("Busiest chat moments")).toBeDefined();
+});
+
 test("a running stream is read from its last ten minutes on; without a key it says which are needed", async () => {
 	let keyed = false;
 	const asked = fakeSaid({ title: "Match", live: true, window: { start: 1000, end: 4000 } }, ({ last }) => (keyed

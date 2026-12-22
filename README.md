@@ -38,6 +38,8 @@ Barusan ada momen seru di live? Seret link-nya, lalu tekan **30 detik terakhir**
 
 Tempel link, lalu tekan **Baca yang diucapkan**. Cari satu kata, klik kalimatnya, dan **hanya beberapa detik itu yang diunduh**, walau videonya tiga jam. Tidak perlu nonton semuanya atau mencatat menitnya.
 
+Rekaman live YouTube? Tekan **Momen chat paling ramai**: kelihatan kapan penonton paling heboh dan apa yang mereka tulis. Klik satu, momennya langsung terpilih.
+
 Untuk video yang punya caption, ini langsung jalan. Siaran live belum punya caption, jadi bopcut yang mendengarkannya, dan untuk itu perlu **key dari Groq, OpenRouter, atau Google**, ditempel sekali saja di tab **Persiapan** di halaman awal. AI-mu juga bisa membaca siaran dengan cara ini, lalu mencarikan momennya.
 
 ### Tampilannya ikut editor yang kamu mau

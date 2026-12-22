@@ -33,7 +33,7 @@ import { generateUUID } from "@/utils/id";
 
 type Retrieved = { path: string; name: string; error?: string };
 /** What the server read about the link (`{kind:"info"}`): shown above the ranges. */
-type LinkInfo = { title?: string; channel?: string; duration?: number; thumbnail?: string; live?: boolean; window?: { start: number; end: number } };
+type LinkInfo = { title?: string; channel?: string; duration?: number; thumbnail?: string; live?: boolean; wasLive?: boolean; window?: { start: number; end: number } };
 /** A range, or the last seconds of a live stream that is still running. */
 type Wanted = SectionRequest | { url: string; last: number; audioOnly?: boolean };
 type Range = { id: number; start: string; end: string };
@@ -347,7 +347,7 @@ export function FromUrlDialog({
 						</div>
 					)}
 					{shown && (live || !shown.live) && (
-						<SaidInLink key={link} link={link} live={live} typed={typed} disabled={busy} projectId={editor.project.getActiveOrNull()?.metadata.id} onPick={takeLines} />
+						<SaidInLink key={link} link={link} live={live} wasLive={shown.wasLive} typed={typed} disabled={busy} projectId={editor.project.getActiveOrNull()?.metadata.id} onPick={takeLines} />
 					)}
 					<div className="flex flex-col gap-2">
 						{ranges.map((range, index) => (
