@@ -124,7 +124,9 @@ jobs:
 
   publish:
     needs: build
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    # What passed is published also when one system's build did not: at times no macOS runner is free for hours.
+    if: >-
+      !cancelled() && needs.build.result != 'skipped' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -140,7 +142,7 @@ jobs:
           merge-multiple: true
 
       # A checksum says that its archive is there: it comes after it, and goes before it.
-      - name: Publish, and keep the newest five
+      - name: Publish, and keep the newest five of each system
         run: |
           gh release view editor-builds > /dev/null 2>&1 || gh release create editor-builds --prerelease --latest=false \
             --title "Ready editor builds" \
@@ -150,11 +152,14 @@ jobs:
           # What an install or an update takes while the last commit is still being built. Checks can finish out of order.
           commit=$(ls ready/*.sha256 | head -1 | sed -E 's/.*bopcut-([0-9a-f]{40})-.*/\1/')
           newest=$(gh release download editor-builds --pattern newest.txt --output - 2> /dev/null || true)
-          if [ -z "$newest" ] || [ "$(gh api "repos/$GH_REPO/compare/$newest...$commit" --jq .status)" = ahead ]; then
+          # The Windows installer takes the version named here, so it is one with an editor for Windows.
+          if ! ls ready/*-win32-x64.tar.gz.sha256 > /dev/null 2>&1; then
+            echo "No editor for Windows: newest.txt stays."
+          elif [ -z "$newest" ] || [ "$(gh api "repos/$GH_REPO/compare/$newest...$commit" --jq .status)" = ahead ]; then
             echo "$commit" > newest.txt
             gh release upload editor-builds newest.txt --clobber
           fi
           gh release view editor-builds --json assets --jq '
-            [.assets[] | select(.name | test("^bopcut-[0-9a-f]{40}-")) | { name, at: .createdAt, commit: .name[7:47] }]
-            | group_by(.commit) | sort_by(map(.at) | max) | .[:-5] | flatten | sort_by(.name | endswith(".tar.gz")) | .[].name' |
+            [.assets[] | select(.name | test("^bopcut-[0-9a-f]{40}-")) | { name, at: .createdAt, commit: .name[7:47], system: (.name[48:] | split(".")[0]) }]
+            | group_by(.system) | map(group_by(.commit) | sort_by(map(.at) | max) | .[:-5]) | flatten | sort_by(.name | endswith(".tar.gz")) | .[].name' |
           while read -r name; do gh release delete-asset editor-builds "$name" --yes; done
