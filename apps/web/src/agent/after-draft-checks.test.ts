@@ -36,7 +36,7 @@ test("a wide caption in a tall frame is under the app's buttons in the middle, n
 	const tall = { width: 1080, height: 1920 };
 	const at = (positionY: number) => {
 		const before = timeline(main());
-		const after = timeline(main(), [caption("wide", 1, { fontSize: 3, "transform.positionX": 360, "transform.positionY": positionY })]);
+		const after = timeline(main(), [caption("wide", 1, { content: "Hi", fontSize: 3, "transform.positionX": 440, "transform.positionY": positionY })]);
 		return afterDraftChecks({ before: { root: before, scenes: [before] }, after: { root: after, scenes: [after] }, assets, canvas: tall, fps: 30, measure });
 	};
 	expect(at(-470)).toEqual([]);
