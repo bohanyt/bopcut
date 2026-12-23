@@ -6,7 +6,7 @@ import type { DraftOp } from "./draft";
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false }));
 const { computeAgentDraft } = await import("./draft");
-const { touching } = await import("./touching");
+const { framed, touching } = await import("./touching");
 
 const fps = { numerator: 30, denominator: 1 };
 const project = (): TScene[] => [scene("main", { ...fixture()[0].tracks, overlay: [], main: { id: "t-main", name: "Main Track", type: "video", muted: false, hidden: false, elements: [] }, audio: [] } as never)];
@@ -39,4 +39,25 @@ test("footage made shorter keeps its place in the recording; a clip that overlap
 	expect(touching(rect("free", 0, 1), [next], fps)).toEqual(rect("free", 0, 1));
 	const alone = rect("free", 0, 1);
 	expect(touching(alone, [next], fps)).toBe(alone);
+});
+
+test("rounded seconds stand for a frame: a clip that follows a shot on another track starts and ends with it, without a flash (L022)", () => {
+	const frame = 4000;
+	// Frame 539 is at 17.966666… s, so 17.9667 would miss it; 18.9334 and 0.9667 end on frame 568.
+	const { clips } = run(box("a", 17.9667, 0.9667));
+	expect(clips).toEqual([["a", 539 * frame, 568 * frame]]);
+	const shot = { ...rect("shot", 0, 1), startTime: 540 * frame, duration: 28 * frame } as TimelineElement;
+	const [scenes] = [project()];
+	(scenes[0].tracks.main.elements as TimelineElement[]).push({ ...video("v", 0, 3), agentId: "v" } as never);
+	const set = computeAgentDraft({ scenes, rootSceneId: "main", ops: [{ op: "set", match: { agentId: "v" }, duration: 1.9667 }] as DraftOp[], canvas: { width: 1920, height: 1080 }, fps, ripple: false, mediaFor: () => undefined });
+	expect(set.scenes[0].tracks.main.elements[0].duration).toBe(59 * frame as never);
+	// On a frame already, or meant to be between two: left alone.
+	expect(framed(shot, fps)).toBe(shot);
+	const between = { ...shot, startTime: 540 * frame + 400 } as TimelineElement;
+	expect(framed(between, fps)).toBe(between);
+});
+
+test("footage put on its frames keeps what is left of the recording right", () => {
+	const clip = { ...video("v", 0, 2), startTime: t(1) + 4, duration: t(2) - 8, trimStart: t(1), trimEnd: t(7) + 8, sourceDuration: t(10) } as TimelineElement;
+	expect(framed(clip, fps)).toMatchObject({ startTime: t(1), duration: t(2), trimStart: t(1), trimEnd: t(7) });
 });

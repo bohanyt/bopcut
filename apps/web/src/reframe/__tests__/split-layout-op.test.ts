@@ -44,3 +44,16 @@ test.each([
 	expect(out.results[0].error).toContain(message);
 	expect(getHost(out.scenes).tracks.overlay).toEqual([]);
 });
+
+test("a clip added in the same draft can be split: its size comes with its file (L023)", () => {
+	const list = scenes();
+	getHost(list).tracks.main.elements = [];
+	const add = { op: "add", track: { name: "Main" }, element: { agent_id: "new", name: "new", asset: { path: "new.mp4" }, start: 0, duration: 10 } };
+	const out = computeAgentDraft({
+		scenes: list, rootSceneId: "main", ops: [add, { op: "split-layout", match: { agentId: "new" }, facecam, split: 0.6 }] as never,
+		mediaFor: () => ({ id: "m-new", type: "video", width: 1920, height: 1080, duration: 10 }), canvas: { width: 1080, height: 1920 },
+		fps: { numerator: 30, denominator: 1 }, ripple: false, sizeOf: () => undefined,
+	});
+	expect(out.results.map(({ ok, error }) => [ok, error])).toEqual([[true, undefined], [true, undefined]]);
+	expect(getHost(out.scenes).tracks.overlay[0].elements[0].agentId).toBe("new~facecam");
+});
