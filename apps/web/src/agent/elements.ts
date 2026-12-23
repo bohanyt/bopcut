@@ -154,8 +154,8 @@ export function inferTrackType(e: AgentElement, media?: LoadedMedia): AgentTrack
 	return media?.type === "audio" ? "audio" : e.effect ? "effect" : (e.graphic || e.icon) ? "graphic" : e.text !== undefined ? "text" : "video";
 }
 
-/** Empty agent track. Video tracks for footage are muted (source audio stays off); compound hosts pass muted: false. */
-export function createAgentTrack(type: AgentTrackType, name: string, { muted = true }: { muted?: boolean } = {}): any {
+/** Empty agent track. It is not muted: each clip says itself whether its own sound plays (`sourceAudio`). */
+export function createAgentTrack(type: AgentTrackType, name: string, { muted = false }: { muted?: boolean } = {}): any {
 	if (type === "audio") return { id: generateUUID(), name, type, muted: false, elements: [] };
 	if (type === "effect") return { id: generateUUID(), name, type, hidden: false, elements: [] };
 	if (type === "graphic" || type === "text") return { id: generateUUID(), name, type, hidden: false, elements: [] };

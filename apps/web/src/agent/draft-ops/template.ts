@@ -58,7 +58,7 @@ function trackFor(tracks: SceneTracks, track: OpOf<"template">["track"], clip: T
 		if (!canPlaceTimeSpansOnTrack({ track: found, timeSpans: [clip] })) throw new Error(`template: the clip would overlap another clip on ${found.name}; give another start or track, or leave track out`);
 		return found;
 	}
-	const added = createAgentTrack("video", track?.name ?? "Templates", { muted: false }) as (typeof tracks.overlay)[number];
+	const added = createAgentTrack("video", track?.name ?? "Templates") as (typeof tracks.overlay)[number];
 	tracks.overlay.splice(Math.max(0, Math.min(track?.index ?? 0, tracks.overlay.length)), 0, added);
 	return added;
 }

@@ -87,8 +87,7 @@ export function buildBundleScenes({ bundle, media, sceneId }: { bundle: Bundle; 
 	const tracks: SceneTracks = {
 		main: { id: mainId, name: "Main", type: "video", muted: false, hidden: false, elements: (bundle.main ?? []).map((e) => build(e, mainId, "video", "video")) } as VideoTrack,
 		overlay: (bundle.overlay ?? []).map((t) => {
-			// A compound's own audio plays only on an unmuted track.
-			const track = createAgentTrack(t.type, t.name, { muted: !(t.elements ?? []).some((e) => e.compound) });
+			const track = createAgentTrack(t.type, t.name);
 			track.elements = (t.elements ?? []).map((e) => build(e, track.id, overlayAllows(t.type), t.type));
 			return track;
 		}) as OverlayTrack[],
