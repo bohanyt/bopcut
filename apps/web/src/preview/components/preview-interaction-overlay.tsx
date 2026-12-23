@@ -46,7 +46,6 @@ export function PreviewInteractionOverlay() {
 		editText,
 		editingText,
 		commitTextEdit,
-		cancelTextEdit,
 		previewTextEdit,
 	} = usePreviewInteraction({
 		onSnapLinesChange: setSnapLines,
@@ -69,7 +68,6 @@ export function PreviewInteractionOverlay() {
 				place={place}
 				onPreview={previewTextEdit}
 				onCommit={commitTextEdit}
-				onCancel={cancelTextEdit}
 			/>
 		)
 		: null;

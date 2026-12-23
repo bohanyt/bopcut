@@ -291,7 +291,6 @@ export class PreviewInteractionController {
 		this.onPointerMove = this.onPointerMove.bind(this);
 		this.onPointerUp = this.onPointerUp.bind(this);
 		this.commitTextEdit = this.commitTextEdit.bind(this);
-		this.cancelTextEdit = this.cancelTextEdit.bind(this);
 		this.editText = this.editText.bind(this);
 		this.previewTextEdit = this.previewTextEdit.bind(this);
 		this.handlePlaybackChange = this.handlePlaybackChange.bind(this);
@@ -361,16 +360,7 @@ export class PreviewInteractionController {
 		]);
 	}
 
-	/** Escape: the typed text is discarded and nothing reaches the history. */
-	cancelTextEdit(): void {
-		if (!this.editingTextState) return;
-		this.editingTextState = null;
-		this.gestureOwner?.cancel();
-		this.gestureOwner = null;
-		this.endPointerGesture();
-		this.notify();
-	}
-
+	/** The typed text stays, as one Undo step; unchanged text makes none. */
 	commitTextEdit(): void {
 		if (!this.editingTextState) return;
 

@@ -48,7 +48,7 @@ afterEach(async () => {
 });
 
 /** The field over a text, and where it is put: the canvas's middle is 0, and a canvas pixel is a screen pixel. */
-async function field({ params, caption = false, content = "one two three four" }: { params?: TextElement["params"]; caption?: boolean; content?: string }) {
+async function field({ params, caption = false, content = "one two three four", onCommit = () => {} }: { params?: TextElement["params"]; caption?: boolean; content?: string; onCommit?: () => void }) {
 	EditorCore.reset();
 	const editor = EditorCore.getInstance();
 	editor.save.stop();
@@ -71,12 +71,12 @@ async function field({ params, caption = false, content = "one two three four" }
 	await act(async () => {
 		root.render(
 			<LocaleProvider initialLocale="en">
-				<PreviewViewportProvider value={viewport as never}><TextEditOverlay element={element} onPreview={() => {}} onCommit={() => {}} onCancel={() => {}} /></PreviewViewportProvider>
+				<PreviewViewportProvider value={viewport as never}><TextEditOverlay element={element} onPreview={() => {}} onCommit={onCommit} /></PreviewViewportProvider>
 			</LocaleProvider>,
 		);
 	});
 	const box = dom.document.querySelector("[contenteditable]") as unknown as HTMLElement;
-	return { style: box.style, left: box.parentElement?.style.left };
+	return { box, style: box.style, left: box.parentElement?.style.left };
 }
 
 test("a caption's field wraps at the caption's limit, as it is drawn", async () => {
@@ -84,6 +84,18 @@ test("a caption's field wraps at the caption's limit, as it is drawn", async () 
 	expect([style.whiteSpace, style.width, style.wordSpacing, left]).toEqual(["pre-wrap", "101px", "0.2em", "0px"]);
 	// A word wider than the limit is not broken.
 	expect([style.overflowWrap, style.wordBreak]).toEqual(["normal", "keep-all"]);
+});
+
+test("Escape in the field keeps the typed text; one meant for an input method's window does nothing", async () => {
+	let kept = 0;
+	const { box } = await field({ onCommit: () => { kept += 1; } });
+	const press = (isComposing: boolean) => {
+		const event = new dom.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+		Object.defineProperty(event, "isComposing", { value: isComposing });
+		box.dispatchEvent(event as never);
+		return [kept, event.defaultPrevented];
+	};
+	expect([press(true), press(false)]).toEqual([[0, false], [1, true]]);
 });
 
 test("an aligned caption's field starts where its lines do", async () => {

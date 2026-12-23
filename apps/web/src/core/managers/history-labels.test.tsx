@@ -139,11 +139,15 @@ test("the toolbar's Undo and Redo say the step, in the style's words", async () 
 
 		// The cuts other than Split sit under the arrow beside it; CapCut keeps Delete left and right in view.
 		const names = () => [...dom.document.querySelectorAll("button[aria-label]")].map((button) => button.getAttribute("aria-label"));
+		await act(async () => { editor.selection.clearSelection(); });
 		for (const style of ["bopcut", "premiere", "capcut"] as const) {
 			const tr = createTranslator("en", style);
 			await labels(style);
 			const shown = names();
 			expect(shown).toContain(tr("timeline.splitElement"));
+			// With nothing selected, Split cuts every clip; CapCut's does nothing.
+			const split = [...dom.document.querySelectorAll("button[aria-label]")].find((button) => button.getAttribute("aria-label") === tr("timeline.splitElement"));
+			expect(split?.hasAttribute("disabled")).toBe(style === "capcut");
 			expect(shown).toContain(tr("timeline.moreSplits"));
 			for (const gone of ["timeline.splitLeftClose", "timeline.freezeFrame", "pauses.menu", "timeline.extractAudio", "timeline.recoverAudio"] as const) {
 				expect(shown).not.toContain(tr(gone));

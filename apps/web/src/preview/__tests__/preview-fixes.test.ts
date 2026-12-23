@@ -117,7 +117,7 @@ test("the mark of the controller a selected clip is attached to is dragged and c
 	}
 });
 
-test("Escape while editing text on the canvas discards the typed text and leaves no Undo step", () => {
+test("leaving a text field on the canvas keeps the typed text as one Undo step", () => {
 	const { editor, scenes, setTracks } = previewEditor();
 	const title = text("title", 0, 10);
 	title.params.content = "before";
@@ -132,14 +132,13 @@ test("Escape while editing text on the canvas discards the typed text and leaves
 		internals.gestureOwner = editor.timeline.beginPreviewGesture(() => {});
 		internals.editingTextState = { trackId: "t-text", elementId: "title", element: title };
 		controller.previewTextEdit("after edit");
-		controller.cancelTextEdit();
-		expect(editor.timeline.isPreviewActive()).toBe(false);
-		expect(editor.scenes.getActiveScene().tracks.overlay[0].elements[0]).toMatchObject({ params: { content: "before" } });
-		expect(editor.command.canUndo()).toBe(false);
-		expect(controller.editingText).toBeNull();
-		// The blur that follows the Escape commits nothing.
 		controller.commitTextEdit();
-		expect(editor.command.canUndo()).toBe(false);
+		const shown = () => editor.scenes.getActiveScene().tracks.overlay[0].elements[0].params.content;
+		expect([editor.timeline.isPreviewActive(), shown(), controller.editingText]).toEqual([false, "after edit", null]);
+		// The blur that follows an Escape adds no second step.
+		controller.commitTextEdit();
+		editor.command.undo();
+		expect([shown(), editor.command.canUndo()]).toEqual(["before", false]);
 	} finally {
 		controller.destroy();
 	}

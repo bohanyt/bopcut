@@ -82,12 +82,11 @@ test.each([["as it is placed", {}], ["moved, stretched and turned", MOVED]])("a 
 	h.controller.destroy();
 });
 
-test("Escape leaves the words as they were", () => {
+test("leaving a field with nothing typed changes nothing", () => {
 	const h = open();
 	const before = h.editor.scenes.getScenes()[1];
 	doubleClick(h, spot(h, "label"));
-	h.controller.previewTextEdit("Something");
-	h.controller.cancelTextEdit();
+	h.controller.commitTextEdit();
 	expect([h.controller.editingText, h.content() === before, h.editor.command.canUndo(), h.editor.timeline.isPreviewActive()]).toEqual([null, true, false, false]);
 	h.controller.destroy();
 });
@@ -98,7 +97,7 @@ test("a press just beside the letters means them; one that is not on a field's t
 	const { width, height } = part(h, "title").bounds;
 	doubleClick(h, spot(h, "title", 0.5 + (0.3 * height) / width));
 	expect(h.controller.editingText?.field?.id).toBe("title");
-	h.controller.cancelTextEdit();
+	h.controller.commitTextEdit();
 	// The corner of the color, with the letters a tenth as large: far from them in any font.
 	const small = open({ design: "slab-title", change: (content) => ({ ...content, tracks: { ...content.tracks, overlay: content.tracks.overlay.map((track) => ({ ...track, elements: track.elements.map((element) =>
 		element.type === "text" ? { ...element, params: { ...element.params, "transform.scaleX": 0.1, "transform.scaleY": 0.1 }, animations: undefined } : element) })) as typeof content.tracks.overlay } }) });

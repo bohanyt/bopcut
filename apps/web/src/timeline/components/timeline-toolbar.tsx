@@ -149,10 +149,10 @@ function ToolbarLeftSection() {
 	// The step each one takes back or does again, by name where it has one ("Undo Split").
 	const undoLabel = useEditor((e) => e.command.getUndoLabel());
 	const redoLabel = useEditor((e) => e.command.getRedoLabel());
-	// With a selection, Split cuts only the selected clips (as W does); without, every clip (as S does).
-	const splitAction = hasSelection ? "split-selected" : "split";
 	// CapCut's row is undo, redo, the cuts, Delete and the marker: what it has not comes after, and its microphone is at the right.
 	const capcut = style === "capcut" && !phone;
+	// With a selection, Split cuts only the selected clips (as W does); without, every clip (as S does). CapCut's needs a selection.
+	const splitAction = hasSelection || capcut ? "split-selected" : "split";
 
 	const handleAction = ({
 		action,
@@ -228,6 +228,7 @@ function ToolbarLeftSection() {
 					icon={capcut ? <CutIcon /> : <HugeiconsIcon icon={ScissorIcon} />}
 					tooltip={t("timeline.splitElement")}
 					action={splitAction}
+					disabled={capcut && !hasSelection}
 					onClick={({ event }) => handleAction({ action: splitAction, event })}
 				/>
 				{!capcut && moreSplits}

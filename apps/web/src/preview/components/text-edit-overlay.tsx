@@ -53,7 +53,6 @@ export function TextEditOverlay({
 	inside,
 	onPreview,
 	onCommit,
-	onCancel,
 }: {
 	element: TextElement;
 	place?: TextPlace | null;
@@ -61,7 +60,6 @@ export function TextEditOverlay({
 	inside?: TextInside;
 	onPreview: (text: string) => void;
 	onCommit: () => void;
-	onCancel: () => void;
 }) {
 	const { t } = useI18n();
 	const canvasSize = useEditor((editor) => editor.project.getCanvasSize());
@@ -95,14 +93,13 @@ export function TextEditOverlay({
 
 	const handleKeyDown = useCallback(
 		({ event }: { event: React.KeyboardEvent }) => {
-			const { key } = event;
-			if (key === "Escape") {
-				event.preventDefault();
-				onCancel();
-				return;
-			}
+			// In an input method's window, Escape is that window's.
+			if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+			event.preventDefault();
+			// As in other editors, Escape ends the typing and keeps what was typed; Undo takes it back.
+			onCommit();
 		},
-		[onCancel],
+		[onCommit],
 	);
 
 	if (!canvasSize) return null;
