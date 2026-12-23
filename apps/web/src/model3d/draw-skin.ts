@@ -73,7 +73,7 @@ export function drawSkin(look: CharacterLook = {}): Uint8Array {
 	// The head: the skin, then the hair, then the face.
 	paint(HEAD, all, () => skin);
 	const covered = { front: 2, right: 4, left: 4, back: 6 };
-	if (hairStyle !== "bald") {
+	if (hairStyle !== "bald" && hairStyle !== "hijab") {
 		paint(HEAD, ["top"], () => hair);
 		paint(HEAD, AROUND, (column, row, side) => row < covered[side as keyof typeof covered] || (hairStyle === "long" && side !== "front") || (side === "front" && row === 2 && (column === 0 || column === 7)) ? hair : null);
 	}
@@ -84,6 +84,7 @@ export function drawSkin(look: CharacterLook = {}): Uint8Array {
 	if (look.beard) for (let x = 0; x < 8; x++) for (const y of [6, 7]) if (!(y === 6 && (x === 3 || x === 4))) face(x, y, hair);
 	if (hairStyle === "long") {
 		paint(HAT, ["right", "left", "back", "top"], () => hair);
+		paint(HAT, ["front"], (column, row) => (row === 0 || column === 0 || column === 7 ? hair : null));
 		paint(JACKET, ["back"], (column, row) => (row < 4 && column > 0 && column < 7 ? hair : null));
 	}
 	if (hairStyle === "cap") {
