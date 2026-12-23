@@ -19,11 +19,12 @@ export const slabHook: TemplateDefinition = {
 		{ id: "paper", name: { en: "Strip", id: "Alas" }, set: [{ element: "title", param: "background.color" }, { element: "title", param: "color", as: "ink" }] },
 	],
 	content: (frame, words) => {
-		const { W, H, tall, text } = kit(frame);
+		const { W, H, u, tall, text } = kit(frame);
 		const title = text({
-			id: "title", text: words.title, font: "Anton", color: "#111111", size: tall ? 0.1 : 0.09, lineHeight: 1.35,
+			id: "title", text: words.title, font: "Anton", color: "#111111", size: tall ? 0.1 : 0.09, lineHeight: 1.3,
 			center: 0.5 * W, top: (tall ? 0.13 : 0.08) * H, width: (tall ? 0.84 : 0.7) * W, lines: tall ? 3 : 2,
-			box: { color: PAPER, x: 0.024, y: 0.006, shape: "line" }, params: { textCase: "upper" },
+			box: { color: PAPER, x: 0.024, y: 0.006, shape: "line" }, // Anton sits high in its line: the strip goes up with it.
+			params: { textCase: "upper", "background.offsetY": Math.round(-0.014 * u) },
 		});
 		return {
 			overlay: [{ name: "title", type: "text", elements: [clip(title, LENGTH, move("scale", [0, 1.12], [0.2, 1], SETTLE), wipeOut(LENGTH - 0.16, LENGTH))] }],
