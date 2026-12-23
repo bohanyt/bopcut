@@ -7,8 +7,14 @@ export const SHOTS = ["wide", "two", "close", "face", "over-shoulder"] as const;
 export type ShotName = (typeof SHOTS)[number];
 export const MOVES = ["still", "in", "out", "orbit-left", "orbit-right", "handheld", "jolt"] as const;
 export type MoveName = (typeof MOVES)[number];
+/** How a shot feels. wide: near and stretched, pushy. long: from afar and flat, calm. */
+export const LENSES = { natural: 40, wide: 62, long: 24 } as const;
+export type LensName = keyof typeof LENSES;
+/** low looks up at somebody strong, high down on somebody small; in degrees added to the height of the shot. */
+export const ANGLES = { level: 0, low: -13, high: 20 } as const;
+export type AngleName = keyof typeof ANGLES;
 /** Times in seconds of the scene. */
-export type Shot = { shot: ShotName; on: string[]; from: number; to: number; move: MoveName };
+export type Shot = { shot: ShotName; on: string[]; from: number; to: number; move: MoveName; lens?: LensName; angle?: AngleName };
 /** Somebody in the scene: where they are at a time, where they look (degrees, 0: the camera's side), and whether they sit. */
 export type Person = { name: string; at: (time: number) => { x: number; z: number }; facing: (time: number) => number; low: (time: number) => boolean };
 
@@ -33,8 +39,10 @@ const upright = (value: number) => ((((value + 180) % 360) + 360) % 360) - 180;
 type View = { x: number; y: number; z: number; distance: number; orbit: number; elevation: number };
 
 /** Where the camera of a shot looks and stands. `blocked`: somebody else is in front of everything it tried. */
-export function viewOf({ shot, on, from, to }: Shot, people: readonly Person[], canvas: { width: number; height: number }, walls?: { side: number; back: number }): View & { blocked: boolean } {
-	const time = (from + to) / 2, aspect = canvas.width / canvas.height, { pad, near, y, elevation } = FRAMES[shot];
+export function viewOf({ shot, on, from, to, lens = "natural", angle = "level" }: Shot, people: readonly Person[], canvas: { width: number; height: number }, walls?: { side: number; back: number }): View & { blocked: boolean } {
+	const time = (from + to) / 2, aspect = canvas.width / canvas.height, { pad, near, y } = FRAMES[shot], elevation = FRAMES[shot].elevation + ANGLES[angle];
+	// Another lens stands nearer or further, so the people stay as large.
+	const lensed = HALF / Math.tan((LENSES[lens] * Math.PI) / 360);
 	const seen = on.map((name) => people.find((person) => person.name === name)!), places = seen.map((person) => person.at(time));
 	const xs = places.map(({ x }) => x), zs = places.map(({ z }) => z), across = Math.max(...xs) - Math.min(...xs);
 	const x = (Math.max(...xs) + Math.min(...xs)) / 2, z = zs.reduce((sum, value) => sum + value, 0) / zs.length;
@@ -45,9 +53,9 @@ export function viewOf({ shot, on, from, to }: Shot, people: readonly Person[], 
 		// The nearer they stand, the further to the side, or one hides the other.
 		const apart = Math.hypot(behind.x - other.x, behind.z - other.z), aside = Math.max(16, degrees(Math.asin(Math.min(0.88, 0.8 / Math.max(0.1, apart)))));
 		const straight = degrees(Math.atan2(behind.x - other.x, behind.z - other.z)), orbit = upright(straight + (straight > 0 ? -aside : aside));
-		return { x: (behind.x + other.x) / 2, z: (behind.z + other.z) / 2, y: y - low, distance: apart / 2 + 2.4, orbit, elevation, blocked: false };
+		return { x: (behind.x + other.x) / 2, z: (behind.z + other.z) / 2, y: y - low, distance: apart / 2 + 2.4 * lensed, orbit, elevation, blocked: false };
 	}
-	const distance = Math.max((across + pad) / (2 * HALF * aspect) + Math.max(0, Math.max(...zs) - z), near[aspect > 1 ? 1 : 0]);
+	const distance = Math.max((across + pad) / (2 * HALF * aspect) + Math.max(0, Math.max(...zs) - z), near[aspect > 1 ? 1 : 0]) * lensed;
 	const plain = { x, z, y: y - low, distance, orbit: shot === "two" ? -6 : 0, elevation, blocked: false };
 	if (on.length > 1 || shot === "wide" || shot === "two") return plain;
 	// One person: from where they look, less a little, and past everybody else.
@@ -84,45 +92,54 @@ export function cameraClips(shots: readonly Shot[], people: readonly Person[], {
 		}
 		return {
 			agent_id: `${id}-camera-${i + 1}`, name: `Camera ${i + 1}: ${shot.shot}`, start: shot.from, duration: length,
-			graphic: { definitionId: "camera3d", params: { cameraDistance: Math.round(view.distance * 100) / 100, cameraOrbit: Math.round(view.orbit), cameraElevation: view.elevation, cameraFov: FOV, cameraBlur: FRAMES[shot.shot].blur, cameraGlow: 22, cameraCorners: 70 } },
+			graphic: { definitionId: "camera3d", params: { cameraDistance: Math.round(view.distance * 100) / 100, cameraOrbit: Math.round(view.orbit), cameraElevation: view.elevation, cameraFov: LENSES[shot.lens ?? "natural"], cameraBlur: FRAMES[shot.shot].blur, cameraGlow: 22, cameraCorners: 70 } },
 			params: place, ...(keyframes.length && { keyframes }),
 		};
 	});
 }
 
-/** Shots for a scene nobody planned: everyone first, then whoever speaks, closer when it gets loud, and never long on one picture. */
-export function planShots({ length, people, lines, loud, first }: { length: number; people: readonly string[]; lines: readonly Line[]; loud: readonly { who: string; at: number }[]; first: boolean }): Shot[] {
-	const cuts: { at: number; shot: ShotName; on: string[]; move: MoveName }[] = [];
-	const room = (at: number) => at < length - 0.7 && (!cuts.length || at - cuts[cuts.length - 1].at >= 0.7);
-	const speaking = lines.filter(({ who }) => people.includes(who));
-	const opening = speaking[0];
+/**
+ * Shots for a scene nobody planned. Each has a reason: where we are, who speaks, a shout (near, wide and from below), and
+ * slowly nearer on the last line. The camera stands still otherwise. On a tall picture two people side by side are too
+ * small, so they are seen over a shoulder.
+ */
+export function planShots({ length, people, lines, loud, first, tall }: { length: number; people: readonly string[]; lines: readonly Line[]; loud: readonly { who: string; at: number }[]; first: boolean; tall: boolean }): Shot[] {
+	type Cut = Omit<Shot, "from" | "to"> & { at: number };
+	const cuts: Cut[] = [], SHOUT = { shot: "face", move: "jolt", lens: "wide", angle: "low" } as const;
+	const speaking = lines.filter(({ who }) => people.includes(who)), opening = speaking[0], closing = speaking[speaking.length - 1];
+	const both = (who: string): Pick<Cut, "shot" | "on"> => (tall ? { shot: "over-shoulder", on: [people.find((name) => name !== who)!, who] } : { shot: "two", on: [...people] });
 	// The voice starts at once: open on the speaker, and show everybody later.
-	if (opening && opening.from < 0.5) cuts.push({ at: 0, shot: "close", on: [opening.who], move: "in" });
-	else cuts.push({ at: 0, shot: people.length > 1 ? (first ? "wide" : "two") : "close", on: [...people], move: "in" });
-	let turn = cuts[0].shot === "close" ? 1 : 0;
+	if (opening && opening.from < 0.5) cuts.push({ at: 0, shot: "close", on: [opening.who], move: "still" });
+	else if (people.length > 1 && !first && opening) cuts.push({ at: 0, ...both(opening.who), move: "still" });
+	else cuts.push({ at: 0, shot: people.length > 1 ? "wide" : "close", on: [...people], move: "still" });
+	let shownBoth = cuts[0].shot !== "close" || people.length !== 2;
 	const events = [
-		...speaking.flatMap(({ who, from, to, words }) => {
-			const inner = words.filter(({ start }, i) => i > 0 && start - from > 1.8 && to - start > 0.8 && start - words[i - 1].end > 0.05).map(({ start }) => start);
-			const kept: number[] = [];
-			for (const at of inner) if (at - (kept.at(-1) ?? from) > 1.8) kept.push(at);
-			return [{ at: from - 0.06, who, loud: false }, ...kept.map((at) => ({ at: at - 0.04, who, loud: false }))];
+		...speaking.flatMap((line) => {
+			const { who, from, to, words } = line, kept: number[] = [];
+			// A long line is cut nearer once at a phrase.
+			for (const [i, { start }] of words.entries()) if (!kept.length && i > 0 && start - from > 2.2 && to - start > 0.8 && start - words[i - 1].end > 0.05) kept.push(start);
+			return [{ at: from - 0.06, who, loud: false, near: false, line }, ...kept.map((at) => ({ at: at - 0.04, who, loud: false, near: true, line }))];
 		}),
-		...loud.map(({ who, at }) => ({ at: at - 0.04, who, loud: true })),
+		...loud.map(({ who, at }) => ({ at: at - 0.04, who, loud: true, near: true, line: undefined })),
 	].sort((a, b) => a.at - b.at);
 	let loudAt = -9;
 	for (const event of events) {
 		// A shout keeps its picture for a moment, whoever is shocked by it.
 		if (event.at - loudAt < 0.9) continue;
 		if (event.loud) loudAt = event.at;
-		if (event.at < 0.3 || !room(event.at)) {
+		const last = cuts[cuts.length - 1];
+		if (event.at < 0.3 || event.at >= length - 0.7 || event.at - last.at < 0.7) {
 			// A loud moment just after a cut takes that cut over.
-			const last = cuts[cuts.length - 1];
-			if (event.loud && event.at - last.at < 0.7) Object.assign(last, { shot: "face", on: [event.who], move: "jolt" });
+			if (event.loud && event.at - last.at < 0.7) Object.assign(last, SHOUT, { on: [event.who] });
 			continue;
 		}
-		const turns: { shot: ShotName; move: MoveName }[] = [{ shot: "close", move: "in" }, { shot: "face", move: "in" }, people.length > 1 ? { shot: "two", move: "orbit-right" } : { shot: "close", move: "orbit-left" }, { shot: "close", move: "handheld" }];
-		const pick = event.loud ? { shot: "face", move: "jolt" } as const : turns[turn++ % 4];
-		cuts.push({ at: event.at, shot: pick.shot, move: pick.move, on: pick.shot === "two" ? [...people] : [event.who] });
+		if (event.loud) { cuts.push({ at: event.at, on: [event.who], ...SHOUT }); continue; }
+		if (event.line === closing && speaking.length > 1) { if (!event.near) cuts.push({ at: event.at, shot: "close", on: [event.who], move: "in", lens: "long" }); continue; }
+		if (event.near) { cuts.push({ at: event.at, shot: "face", on: [event.who], move: "still" }); continue; }
+		if (!shownBoth && speaking.length > 2) { shownBoth = true; cuts.push({ at: event.at, ...both(event.who), move: "still" }); continue; }
+		// The same person again, still in the picture: nothing new to show.
+		if (last.on.length === 1 && last.on[0] === event.who && last.shot !== "face") continue;
+		cuts.push({ at: event.at, shot: "close", on: [event.who], move: "still" });
 	}
 	return cuts.map(({ at, ...cut }, i): Shot => ({ ...cut, from: at, to: cuts[i + 1]?.at ?? length }));
 }

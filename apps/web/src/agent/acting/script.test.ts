@@ -6,6 +6,7 @@ import { findSaid, type Heard } from "./said";
 import { GESTURE_NAMES } from "./gestures";
 import { LIGHT_NAMES } from "./lights";
 import { ACTIONS, buildAnimation, propsUsed, readAnimation, readCharacters } from "./script";
+import { tightenVoice } from "./tighten";
 import { type Person, planShots, SHOTS, viewOf } from "./shots";
 
 const heard = (text: string, step = 0.4): Heard[] => text.split(" ").map((word, i) => ({ text: word, start: 0.3 + i * step, end: 0.3 + i * step + step * 0.8 }));
@@ -106,14 +107,36 @@ test("the camera goes round whoever stands in front, and shots nobody planned fo
 	expect(viewOf({ ...shot, on: ["Ann"] }, [stands("Ann", 0, 0)], canvas)).toMatchObject({ orbit: 0, blocked: false });
 	expect(Math.abs(viewOf({ ...shot, on: ["Ann"] }, [stands("Ann", 0, 0), stands("Dad", 0, 1.4)], canvas).orbit)).toBeGreaterThan(15);
 	const { animation } = read(example);
-	const shots = planShots({ length, people: ["Ann", "Dad"], lines: animation.lines, loud: [{ who: "Dad", at: 4 }], first: true });
+	const shots = planShots({ length, people: ["Ann", "Dad"], lines: animation.lines, loud: [{ who: "Dad", at: 4 }], first: true, tall: true });
 	expect(shots[0]).toMatchObject({ shot: "close", on: ["Dad"], from: 0 });
 	expect(shots.map(({ on }) => on).flat()).toContain("Ann");
-	expect(shots.find(({ move }) => move === "jolt")).toMatchObject({ shot: "face", on: ["Dad"] });
+	expect(shots.find(({ move }) => move === "jolt")).toMatchObject({ shot: "face", on: ["Dad"], lens: "wide", angle: "low" });
+	// Nobody side by side on a tall picture, and a camera that moves only for the shout.
+	expect(shots.map(({ shot: name }) => name)).not.toContain("two");
+	expect(shots.filter(({ move }) => move !== "still" && move !== "jolt")).toEqual([]);
 	expect(shots.every(({ from, to }) => to - from >= 0.4)).toBe(true);
 });
 
 test("a shout keeps its picture when somebody else is shocked by it", () => {
-	const { animation } = read(example), shots = planShots({ length, people: ["Ann", "Dad"], lines: animation.lines, loud: [{ who: "Dad", at: 4 }, { who: "Ann", at: 4.3 }], first: true });
+	const { animation } = read(example), shots = planShots({ length, people: ["Ann", "Dad"], lines: animation.lines, loud: [{ who: "Dad", at: 4 }, { who: "Ann", at: 4.3 }], first: true, tall: true });
 	expect(shots[shots.length - 1]).toMatchObject({ on: ["Dad"], move: "jolt" });
+});
+
+test("pauses, fillers and left out words go, every word moves along, and a pause for a joke stays", () => {
+	// 0.3 so, 0.7 um, 2.0 the dog the dog ate it, 6.0 my homework
+	const at = (text: string, start: number) => text.split(" ").map((word, i) => ({ text: word, start: start + i * 0.4, end: start + i * 0.4 + 0.3 }));
+	const words = [...at("so um", 0.3), ...at("the cat the dog ate it", 2), ...at("my homework", 6)], voice = { words, length: 8, fps: 30 };
+	const quiet: [number, number][] = words.map(({ end }, i): [number, number] => [end, words[i + 1]?.start ?? 8]);
+	const tight = tightenVoice({ ...voice, pauses: [[0, 0.3], ...quiet], leaveOut: ["the cat"] });
+	expect(tight.problems).toEqual([]);
+	expect(tight.words.map(({ text }) => text).join(" ")).toBe("so the dog ate it my homework");
+	expect(tight.length).toBeLessThan(4);
+	expect(tight.parts.reduce((sum, { from, to }) => sum + to - from, 0)).toBeCloseTo(tight.length, 6);
+	// Each word is whole in a part, and none starts before the one before it ends.
+	for (const { text, start, end } of words) if (!["um", "cat"].includes(text) && !(text === "the" && start === 2)) expect(tight.parts.some(({ from, to }) => from <= start && to >= end)).toBe(true);
+	tight.words.forEach(({ start }, i) => expect(start).toBeGreaterThanOrEqual((tight.words[i - 1]?.end ?? 0) - 0.01));
+	const joke = tightenVoice({ ...voice, pauses: quiet, pauseAfter: ["ate it"] }).words;
+	expect(joke[joke.length - 2].start - joke[joke.length - 3].end).toBeCloseTo(6 - 4.3, 1);
+	expect(tightenVoice({ ...voice, pauses: quiet, cut: false })).toMatchObject({ length: 8, parts: [{ from: 0, to: 8 }] });
+	expect(tightenVoice({ ...voice, pauses: null, leaveOut: ["a bird"] }).problems).toEqual(['voice.leaveOut: "a bird" is not said']);
 });
