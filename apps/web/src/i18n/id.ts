@@ -2522,7 +2522,7 @@ export const id = {
 	"scene3d.viewGivenNew": "Kamera dengan tampilan ini ditambahkan",
 	"scene3d.outside": "Di luar gambar: lihat",
 	"scene3d.lookingThrough": "Kamu melihat lewat kamera ini. Aktifkan tampilan bebas untuk menggesernya.",
-	"scene3d.noPlace": "Cahaya sekitar datang dari semua arah: tidak ada yang bisa digeser.",
+	"scene3d.noPlace": "Cahaya ini datang dari semua arah: tidak ada yang bisa digeser.",
 	"shapes.star": "Bintang",
 	"shapes.hitBurst": "Ledakan hantaman",
 	"shapes.speedLines": "Garis kecepatan",

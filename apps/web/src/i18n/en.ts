@@ -2519,7 +2519,7 @@ export const en = {
 	"scene3d.viewGivenNew": "Added a camera with this view",
 	"scene3d.outside": "Outside the picture: show it",
 	"scene3d.lookingThrough": "You are looking through this camera. Turn on the free view to move it.",
-	"scene3d.noPlace": "Ambient light comes from all sides: nothing to move.",
+	"scene3d.noPlace": "This light comes from all sides: nothing to move.",
 	"shapes.star": "Star",
 	"shapes.hitBurst": "Impact burst",
 	"shapes.speedLines": "Speed lines",
