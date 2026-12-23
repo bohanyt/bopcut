@@ -956,7 +956,7 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	const checks = changedSceneIds.length && rootAfter ? checksOrNone({
 		// The root as the draft found it: `root` was read before the media loaded.
 		before: { root: before.find(({ id }) => id === root.id) ?? root, scenes: before }, after: { root: rootAfter, scenes: outcome.scenes }, assets: editor.media.getAssets(),
-		canvas: mixCanvas(rootAfter, project.settings.canvasSize), fps: frameRateToFloat(project.settings.fps),
+		canvas: mixCanvas(rootAfter, project.settings.canvasSize), fps: frameRateToFloat(project.settings.fps), background: project.settings.background,
 	}) : [];
 	const advice = checks.length > 0 && { checks };
 	if (!saveSession) {

@@ -25,7 +25,7 @@ export async function checkProject(projectId: string, { from, to, sceneId }: { f
 		root: scene, scenes,
 		// The stored type is the editor's media type.
 		assets: media as ReviewMedia[],
-		canvas: mixCanvas(scene, project.settings.canvasSize), fps: frameRateToFloat(project.settings.fps),
+		canvas: mixCanvas(scene, project.settings.canvasSize), fps: frameRateToFloat(project.settings.fps), background: project.settings.background,
 		measure: createCanvas(1, 1).getContext("2d") as unknown as CanvasRenderingContext2D,
 		from: start, to: end, max: CHECK_LINES,
 	}) : [];

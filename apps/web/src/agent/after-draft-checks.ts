@@ -2,6 +2,8 @@
 // part of the timeline the draft changed, as at most five lines that each name the op that fixes it. Advice only:
 // nothing here stops or changes a draft. Data only, so it costs about what opening the Export panel costs.
 import { checkBeforeExport, type ExportCheck } from "@/export/check-before-export";
+import { getElementBounds } from "@/preview/element-bounds";
+import type { TBackground } from "@/project/types";
 import { calculateTotalDuration, type TimelineElement, type TScene } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { inspectDraft } from "./draft-check";
@@ -75,6 +77,8 @@ type Looked = {
 	assets: readonly ReviewMedia[];
 	canvas: { width: number; height: number };
 	fps: number;
+	/** What shows where no clip is: a blurred picture fills the frame, a color leaves it empty. */
+	background?: TBackground;
 	/** Measures text; the browser's own measuring canvas when left out (the server and tests give one). */
 	measure?: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 };
@@ -106,12 +110,48 @@ function leftWithBars({ root, assets, canvas, from, to }: Pick<Looked, "root" | 
 	});
 }
 
+/** Cells across and down the frame when it is counted how much of it is filled. */
+const CELLS = 24;
+
+/**
+ * The wide videos between `from` and `to` in a tall frame of which more than half is empty: a recording put into a
+ * short as it is. `share` of the frame is filled halfway the clip, by it and all that shows with it; `scale` fills it.
+ */
+function mostlyEmpty({ root, assets, canvas, background, measure, from, to }: Looked & { from: number; to: number }) {
+	if (canvas.height <= canvas.width || background?.type === "blur" || root.space === "3d") return [];
+	const tracks = orderedTracks(root.tracks).filter((track) => !("hidden" in track && track.hidden));
+	const clips = tracks.flatMap(({ elements }): TimelineElement[] => elements);
+	return clips.flatMap((clip) => {
+		const at = clip.startTime / TICKS_PER_SECOND;
+		if (clip.type !== "video" || clip.hidden || at >= to || at + clip.duration / TICKS_PER_SECOND <= from) return [];
+		const media = assets.find(({ id }) => id === clip.mediaId);
+		if (!media?.width || !media.height || media.width <= media.height) return [];
+		const middle = clip.startTime + clip.duration / 2;
+		const boxes = clips.flatMap((shown) => {
+			if (shown.type === "text" || middle < shown.startTime || middle >= shown.startTime + shown.duration) return [];
+			const bounds = getElementBounds({
+				element: shown, canvasSize: canvas, localTime: middle - shown.startTime, includeCompound: true, tracks: root.tracks, textContext: measure,
+				mediaAsset: "mediaId" in shown ? assets.find(({ id }) => id === shown.mediaId) : undefined,
+			});
+			return bounds ? [bounds] : [];
+		});
+		let filled = 0;
+		for (let cell = 0; cell < CELLS * CELLS; cell++) {
+			const x = (((cell % CELLS) + 0.5) / CELLS) * canvas.width, y = ((Math.floor(cell / CELLS) + 0.5) / CELLS) * canvas.height;
+			if (boxes.some(({ cx, cy, width, height }) => Math.abs(x - cx) <= width / 2 && Math.abs(y - cy) <= height / 2)) filled++;
+		}
+		const share = filled / (CELLS * CELLS);
+		const across = canvas.width / media.width, down = canvas.height / media.height;
+		return share < 0.5 ? [{ clip, at, share, scale: Math.ceil((Math.max(across, down) / Math.min(across, down)) * 100) / 100 }] : [];
+	});
+}
+
 /**
  * What to look at in seconds `from`–`to` of `root`, as lines that each name the op that fixes it: text outside the
- * frame or at its edge (only of the clips in `texts` when given), a piece that does not fill the frame, words cut at an edit, flashes of a frame or two,
+ * frame or at its edge (only of the clips in `texts` when given), a piece that does not fill the frame, a wide video that leaves a tall frame mostly empty, words cut at an edit, flashes of a frame or two,
  * gaps on Main, and an end with only sound. At most `max` lines; three or more alike are folded into one line. Empty when all is right.
  */
-export function checkLines({ root, scenes, assets, canvas, fps, measure, from, to, texts, max = MAX_CHECK_LINES }: Looked & {
+export function checkLines({ root, scenes, assets, canvas, background, fps, measure, from, to, texts, max = MAX_CHECK_LINES }: Looked & {
 	from: number; to: number; texts?: ReadonlySet<string>; max?: number;
 }): string[] {
 	const part = { from, to };
@@ -141,7 +181,14 @@ export function checkLines({ root, scenes, assets, canvas, fps, measure, from, t
 		else if (check.kind === "text-under-buttons") lines.push({ rank: 5, kind: check.kind, text: `${textOf(check.elementId)} at ${time(check.at)} sits where a phone app's buttons cover it`, fix: UNCOVER[check.side], id: check.elementId });
 	}
 	for (const { clip, at, scale } of leftWithBars({ root, assets, canvas, from, to })) {
-		lines.push({ rank: 1, kind: "bars", text: `The clip ${refOf(clip, clip.id)} at ${time(at)} has bars around it, the one beside it fills the frame`, fix: `face-follow it, or set params.transform.scaleX and scaleY ${scale}` });
+		lines.push({ rank: 1, kind: "bars", text: `The clip ${refOf(clip, clip.id)} at ${time(at)} has bars around it, the one beside it fills the frame`, fix: `face-follow it, or set params.transform.scaleX and scaleY ${scale}`, id: clip.id });
+	}
+	for (const { clip, at, share, scale } of mostlyEmpty({ root, scenes, assets, canvas, background, fps, measure, from, to })) {
+		if (lines.some(({ kind, id }) => kind === "bars" && id === clip.id)) continue;
+		lines.push({
+			rank: 1, kind: "empty-frame", id: clip.id, text: `Only ${Math.round(share * 100)}% of the tall frame is filled at ${time(at)}, by the wide video ${refOf(clip, clip.id)}; the rest is empty`,
+			fix: `fill it with the op face-follow (one person) or split-layout (a game and a facecam), or set params.transform.scaleX and scaleY ${scale}`,
+		});
 	}
 	const { flashes } = inspectDraft({
 		root, scenes, media: [...assets], from: part.from, to: part.to, canvas, fps, signal: new AbortController().signal,
