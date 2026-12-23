@@ -46,7 +46,7 @@ This works right away for videos with captions. A live stream has none yet, so b
 
 <p align="center"><img src="docs/readme/style.gif" alt="The editor style is changed from the gear menu: the panels rearrange like Premiere Pro, After Effects, Filmora and then CapCut" width="760"></p>
 
-Used to another editor? Click the gear at the top right, open **Editor style**, and pick **Premiere Pro, After Effects, Filmora or CapCut**. The panels, the names and the shortcuts change with it, so your hands already know the way. Your project is not touched, and you can switch whenever you like. Never edited before? Leave it on the **bopcut** style.
+Used to another editor? Click the gear at the top right, open **Editor style**, and pick **Premiere Pro, After Effects, DaVinci Resolve, Filmora or CapCut**. The panels, the names and the shortcuts change with it, so your hands already know the way. Your project is not touched, and you can switch whenever you like. Never edited before? Leave it on the **bopcut** style.
 
 A dark and a light theme are in the same menu.
 

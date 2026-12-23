@@ -4,7 +4,7 @@ import { useI18n } from "@/i18n/provider";
 import { memo } from "react";
 import { useEditor } from "@/editor/use-editor";
 import { invokeAction } from "@/actions";
-import { CurrentTimecode } from "@/components/current-timecode";
+import { CurrentTimecode, TotalTime } from "@/components/current-timecode";
 import { scrubsUnderPreview } from "@/editor/editor-style";
 import type { StaticMessageKey } from "@/i18n/translate";
 import { PreviewScrubber } from "./preview-scrubber";
@@ -37,7 +37,6 @@ import { BookmarkAreaButton } from "./bookmark-area";
 import { AnglesButton } from "@/multicam/components/angles-panel";
 import { usePreviewStore } from "@/preview/preview-store";
 import { isPreviewQuality } from "@/preview/quality";
-import { formatMediaTimecode } from "@/wasm";
 import { TIMELINE_COMPOUND_THEME } from "@/timeline/components/theme";
 import { is3dScene } from "@/timeline/scene3d";
 import { Hand, MoreHorizontal, PanelRight } from "lucide-react";
@@ -101,11 +100,15 @@ export const PreviewToolbar = memo(function PreviewToolbar({
 	);
 	if (!narrow && scrubsUnderPreview(style)) {
 		// Filmora: the bar and the time on one line. Premiere Pro: the times at both ends, the bar under them.
+		// DaVinci Resolve: the bar alone, the times are in the panel's title (which fullscreen does not have).
+		const titled = style === "resolve";
 		const inline = style === "filmora";
 		return (
 			<div data-preview-bar={style} className="flex shrink-0 flex-col gap-1.5 px-3 pt-2 pb-2">
 				{inline ? (
 					<div className="flex items-center gap-3"><PreviewScrubber /><TimecodeDisplay /></div>
+				) : titled ? (
+					<div className="flex items-center"><PreviewScrubber /></div>
 				) : (
 					<>
 						<div className="flex items-center gap-3">
@@ -120,7 +123,7 @@ export const PreviewToolbar = memo(function PreviewToolbar({
 					</>
 				)}
 				<div className={cn("items-center", inline ? "flex flex-wrap justify-between gap-y-1" : "grid grid-cols-[1fr_auto_1fr]")}>
-					{inline ? null : <span />}
+					{titled ? <div className="flex items-center gap-2">{isFullscreen && <TimecodeDisplay />}<ZoomSelect /><QualitySelect /><CompoundSceneLabel /></div> : inline ? null : <span />}
 					<Transport />
 					<div className="ml-auto flex min-w-0 items-center justify-self-end gap-2">
 						{inline && <><CompoundSceneLabel /><QualitySelect /><ZoomSelect /></>}
@@ -273,12 +276,6 @@ function TimecodeDisplay() {
 			<TotalTime />
 		</div>
 	);
-}
-
-function TotalTime() {
-	const total = useEditor((e) => e.timeline.getTotalDuration());
-	const fps = useEditor((e) => e.project.getActive().settings.fps);
-	return <span data-total-time="" className="text-muted-foreground font-mono text-xs">{formatMediaTimecode({ time: total, format: "HH:MM:SS:FF", fps })}</span>;
 }
 
 /** The buttons around Play that Premiere Pro and Filmora have under the picture: the ends, and one frame back or on. */

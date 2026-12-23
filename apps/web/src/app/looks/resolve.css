@@ -1,0 +1,511 @@
+/* DaVinci Resolve: blue-grey panels with black lines between them, red for what is on, names under the clips. */
+@media (min-width: 768px) and (not ((pointer: coarse) and (max-height: 499px))) {
+  html[data-editor-style="resolve"]:has(.editor-chrome) {
+    --primary: #c0342a;
+    --primary-foreground: #fff;
+    --clip-video: #2f78a5;
+    --clip-audio: #2d7253;
+    --clip-text: #c3b89c;
+    --clip-graphic: #c3b89c;
+    --clip-effect: #153ba0;
+    --clip-ring: #f04845;
+    --look-radius-lg: 3px;
+    --look-radius-md: 2px;
+    --look-radius-sm: 2px;
+    --look-export: transparent;
+    --look-export-text: var(--foreground);
+    --look-export-radius: 2px;
+    --look-lane: #ececee;
+    --work-pad: 0px;
+    --work-gap: 0px;
+    --line: #c9c9cd;
+    --around: #dcdce0;
+    --track: #b4b4b9;
+    --knob: #6e6e74;
+    --pill: #8a8a90;
+    --open: #b52f25;
+    --off: #85858b;
+    --divide: #8f8f95;
+    --strip-video: #36668a;
+    --strip-audio: #239a64;
+
+    .panel {
+      border: 0;
+      border-radius: 0;
+    }
+    /* Seen as the thin lines between the panels. */
+    .editor-chrome {
+      background: var(--line);
+    }
+    [data-export-button] {
+      > div {
+        padding-inline: 0.375rem;
+      }
+      span {
+        font-size: 0.8125rem;
+      }
+    }
+    [data-project-name],
+    [data-panel-title="properties"] [data-panel-title-name] {
+      font-weight: 600;
+    }
+
+    /* The row of panels: a line between two names. */
+    [data-named-tabs] {
+      gap: 0;
+      padding: 0;
+      border-bottom: 1px solid var(--line);
+      [role="tab"] {
+        @media (pointer: fine) {
+          height: 1.75rem;
+        }
+        padding-inline: 0.5rem;
+        border-right: 1px solid var(--line);
+      }
+    }
+    /* Inside one: its parts by name, as a bin's name is above its clips. */
+    [data-place-switch] {
+      gap: 0;
+      padding: 0;
+    }
+    [data-place-tab] {
+      flex: 0 1 auto;
+      @media (pointer: fine) {
+        height: 1.75rem;
+      }
+      padding-inline: 0.75rem;
+      border-radius: 0;
+      font-size: 0.75rem;
+      &[aria-selected="true"] {
+        background: var(--accent);
+        font-weight: 600;
+      }
+    }
+    [data-panel-bar] {
+      height: 2.25rem;
+    }
+    [data-audio-thumb] {
+      border: 0;
+      background: var(--clip-audio);
+      color: #daf4e7;
+    }
+
+    /* Times are plain light figures. */
+    [data-panel-title] :is([data-total-time], button, input),
+    [data-timeline-time] :is(button, input) {
+      font-family: var(--font-inter), sans-serif;
+      font-weight: 600;
+      color: var(--foreground);
+    }
+    [data-timeline-time] {
+      justify-content: center;
+      background: linear-gradient(var(--line), var(--line)) 0 calc(100% - 2px) / 100% 1px no-repeat;
+      :is(button, input) {
+        font-size: 1rem;
+      }
+    }
+
+    /* The open timeline's name is red, in a tab under the tools and over the picture. */
+    [data-panel-title="preview"] [data-panel-title-name],
+    [data-panel-title="timeline"] [data-panel-title-name] {
+      color: var(--open);
+    }
+    [data-panel-title="timeline"] {
+      @media (pointer: fine) {
+        height: 1.5rem;
+      }
+      padding: 0;
+    }
+    [data-panel-title="timeline"] [data-panel-title-name] {
+      padding-inline: 0.75rem;
+      border-right: 1px solid var(--line);
+    }
+    [data-timeline-tools] {
+      order: -1;
+    }
+
+    /* Around the picture it is darker than the bars. */
+    .panel:has(> [data-panel-title="preview"]) {
+      background: var(--around);
+    }
+    [data-panel-title="preview"],
+    [data-preview-bar] {
+      background: var(--background);
+    }
+
+    /* Under the picture: a thin line with a small upright marker, then grey icons without boxes. */
+    [data-preview-scrubber] {
+      background: linear-gradient(var(--track), var(--track)) center / 100% 1px no-repeat;
+      &::-webkit-slider-thumb {
+        width: 3px;
+        height: 10px;
+        border-radius: 1px;
+        background: var(--foreground);
+      }
+      &::-moz-range-thumb {
+        width: 3px;
+        height: 10px;
+        border-radius: 1px;
+        background: var(--foreground);
+      }
+    }
+    [data-preview-bar] {
+      button {
+        color: var(--muted-foreground);
+      }
+      [role="combobox"] {
+        @media (pointer: fine) {
+          height: 1.375rem;
+        }
+        padding-inline: 0.25rem;
+        background: none;
+        font-size: 0.75rem;
+        &:not(:focus-visible) {
+          border-color: transparent;
+        }
+      }
+    }
+    [data-transport] > :is(:first-child, :nth-child(3), :last-child) svg path {
+      fill: currentcolor;
+    }
+    /* Red while it plays (the pause icon is two bars). */
+    [data-transport] > :nth-child(3):has(path + path) {
+      color: var(--open);
+    }
+
+    /* Tools have no boxes: white is on, and a trim tool that is on is red. */
+    [data-timeline-tools] button {
+      color: var(--muted-foreground);
+      &.bg-secondary {
+        border-color: transparent;
+        background: none;
+        color: var(--foreground);
+      }
+      &[aria-pressed="false"] {
+        color: var(--off);
+      }
+      &[data-fine-trim-menu].bg-secondary {
+        color: var(--open);
+      }
+    }
+
+    /* Sliders are a dark line with a grey knob. */
+    [data-slider] {
+      > span:first-child {
+        background: var(--track);
+        > span {
+          background: none;
+        }
+      }
+      [role="slider"] {
+        width: 0.5625rem;
+        height: 0.5625rem;
+        background: var(--knob);
+      }
+    }
+    /* Switches: a small dark track, the dot is red when on. */
+    [role="switch"] {
+      width: 1.75rem;
+      height: 0.875rem;
+      background: var(--muted);
+      > span {
+        width: 0.625rem;
+        height: 0.625rem;
+        background: var(--knob);
+      }
+      &[data-state="checked"] > span {
+        translate: 0.875rem 0;
+        background: var(--open);
+      }
+    }
+
+    /* The Inspector: names at the right of their half, values in small dark boxes, the keyframe's diamond at the end. */
+    [data-properties-tabs] {
+      padding-inline: 0.25rem;
+      button {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 0.25rem;
+        height: 2.75rem;
+        font-size: 0.75rem;
+        font-weight: 400;
+      }
+    }
+    [data-section-header] {
+      height: 2.25rem;
+      > :first-child span {
+        font-size: 0.8125rem;
+        color: var(--foreground);
+      }
+    }
+    [data-field] label {
+      font-size: 0.75rem;
+      color: var(--muted-foreground);
+    }
+    [data-field-pair] {
+      grid-template-columns: minmax(0, 1fr);
+      > [data-rules-panel] {
+        grid-column: auto;
+      }
+    }
+    [data-field]:has(> [role="combobox"], > [data-number-field], > div > div > [data-slider]):not(:has([data-field-after])):not(:has(> :nth-child(3))) {
+      position: relative;
+      flex-direction: row;
+      align-items: center;
+      padding-right: 2.75rem;
+      > :first-child {
+        flex: 0 0 40%;
+        justify-content: flex-end;
+        text-align: right;
+        > div {
+          position: absolute;
+          right: 0;
+          flex-direction: row-reverse;
+        }
+      }
+      > :last-child {
+        flex: 1 1 0;
+        min-width: 0;
+        /* The number beside a slider. */
+        > :last-child:has(> [data-number-field]) {
+          width: 4.75rem;
+        }
+      }
+    }
+    /* In a small window a slider keeps a line of its own, under its name. */
+    @media (max-width: 1279px) {
+      [data-field]:has(> div > div > [data-slider]):not(:has([data-field-after])):not(:has(> :nth-child(3))) {
+        flex-direction: column;
+        align-items: stretch;
+        padding-right: 0;
+        > :first-child {
+          flex: none;
+          justify-content: flex-start;
+          > div {
+            position: static;
+            flex-direction: row;
+          }
+        }
+        > :last-child {
+          flex: none;
+        }
+      }
+    }
+    [data-number-field] {
+      @media (pointer: fine) {
+        height: 1.375rem;
+      }
+      background: var(--input);
+      > :first-child:not(:last-child) {
+        padding-left: 0.375rem;
+      }
+      :is(input, span) {
+        font-size: 0.75rem;
+      }
+    }
+    [data-field] [role="combobox"] {
+      @media (pointer: fine) {
+        height: 1.375rem;
+      }
+      background: var(--input);
+      font-size: 0.75rem;
+    }
+    :is([data-quick-tool], [data-layout-action]) {
+      @media (pointer: fine) {
+        height: 1.5rem;
+      }
+      gap: 0.375rem;
+      padding-inline: 0.5rem;
+      border-color: var(--pill);
+      border-radius: 1rem;
+      background: none;
+      font-size: 0.75rem;
+      font-weight: 400;
+    }
+
+    /* The ruler: lines hang from its top, a time stands beside each long one. */
+    [data-ruler] {
+      > [data-tick="label"] {
+        top: 0;
+        height: 22px;
+        padding: 9px 0 0 5px;
+        border-left: 1px solid var(--track);
+        color: var(--muted-foreground);
+      }
+      > [data-tick=""] {
+        top: 0;
+        height: 6px;
+        border-color: var(--track);
+      }
+    }
+    /* The playhead: a red line under a shield. */
+    [data-playhead-line] {
+      background: #ff3a39;
+    }
+    [data-playhead-grip] {
+      top: 0;
+      border: 0;
+      border-radius: 1px;
+      background: #fa382f;
+      clip-path: polygon(0 0, 100% 0, 100% 45%, 58% 100%, 42% 100%, 0 45%);
+    }
+
+    /* Tracks: a thin line between two, a thicker one between pictures and sound. */
+    [data-timeline-tracks] {
+      background: var(--look-lane);
+      box-shadow: 0 -1px var(--line);
+    }
+    [data-track-head] {
+      position: relative;
+      background: none;
+      > div:first-child {
+        position: relative;
+        padding-left: 0.625rem;
+        /* A line after its number. */
+        &::after {
+          content: "";
+          position: absolute;
+          inset: -2px auto -3px 2.5625rem;
+          width: 1px;
+          background: var(--line);
+        }
+      }
+      /* The strip in the track's colour. */
+      &::before {
+        content: "";
+        position: absolute;
+        inset: -3px auto -3px 0;
+        width: 3px;
+        background: var(--strip-video);
+      }
+      &[data-track-head="audio"]::before {
+        background: var(--strip-audio);
+      }
+    }
+    :is([data-track-row], [data-track-head])::after {
+      content: "";
+      position: absolute;
+      inset-inline: 0;
+      bottom: -4px;
+      height: 1px;
+      background: var(--line);
+      pointer-events: none;
+    }
+    [data-track-head]:not([data-track-head="audio"]):has(+ [data-track-head="audio"])::after,
+    [data-timeline-track-id]:has(+ [data-timeline-track-id] > * > [data-track-row="audio"], + [data-timeline-track-id] > [data-track-row="audio"]) [data-track-row]:not([data-track-row="audio"])::after {
+      height: 2px;
+      background: var(--divide);
+    }
+    [data-track-number] {
+      display: grid;
+      place-items: center;
+      width: 1.75rem;
+      height: 1.125rem;
+      border: 1px solid transparent;
+      border-radius: 1px;
+      font-size: 0.6875rem;
+      font-weight: 600;
+    }
+    /* A red box around the number of the track that is worked on. */
+    [data-chosen] [data-track-number] {
+      border-color: #e43635;
+    }
+    [data-track-head] > div:first-child > button:not([aria-pressed]) {
+      padding-left: 0.25rem;
+      color: var(--foreground);
+    }
+    /* On a tall track the switches are under its name, with a line between them. */
+    [data-track-head="video"] > div:first-child {
+      flex-wrap: wrap;
+      align-content: flex-start;
+      padding-top: 0.25rem;
+      row-gap: 0.75rem;
+      background: linear-gradient(var(--line), var(--line)) 0 1.75rem / 100% 1px no-repeat;
+      &::after {
+        bottom: auto;
+        height: 1.875rem;
+      }
+      > button:not([aria-pressed]) {
+        flex-basis: calc(100% - 2.5rem);
+      }
+    }
+
+    /* Clips: the name in its bar under the picture, dark on a title's sand; the sound stands above its name. */
+    [data-clip-name] {
+      top: auto;
+      bottom: 0;
+      height: 14px;
+      > span {
+        padding-inline: 0;
+        font-weight: 600;
+      }
+    }
+    :is([data-track-row="text"], [data-track-row="graphic"]) .text-white {
+      color: #1a1a1a;
+      font-size: 0.6875rem;
+      font-weight: 500;
+    }
+    [data-track-row="video"] [data-clip-name] {
+      box-shadow: 0 -1px rgb(20 20 22 / 0.8);
+    }
+    [data-track-row="audio"] [data-clip-name] ~ .overflow-hidden {
+      top: 4px;
+      bottom: 15px;
+    }
+    [data-selection-line] {
+      box-shadow: inset 0 0 0 1px var(--clip-ring);
+    }
+    [data-timeline-element-id]:has([data-selection-line]) {
+      --clip-video: #467297;
+    }
+
+    /* A transition: a white box over the pictures of a cut, one half lighter. */
+    [data-transition-span] {
+      bottom: 14px;
+      border-color: #fff;
+      border-radius: 0;
+      background: linear-gradient(to top left, rgb(255 255 255 / 0.5) calc(50% - 0.5px), #fff calc(50% - 0.5px) calc(50% + 0.5px), rgb(255 255 255 / 0.15) calc(50% + 0.5px));
+    }
+    [data-transition-open]:not(:hover, :focus-visible, [data-state="open"]),
+    [data-transition-handle]:not(:focus-visible) {
+      background: transparent;
+    }
+  }
+  html.dark[data-editor-style="resolve"]:has(.editor-chrome) {
+    --look-lane: #303136;
+    --line: #16151a;
+    --divide: #4a4a4d;
+    --around: #1a1a1a;
+    --track: #55565c;
+    --knob: #a2a2a6;
+    --pill: #6a6a70;
+    --open: #ff6558;
+    --off: #7f7f85;
+    &,
+    .panel {
+      --background: #28292e;
+      --card: #28292e;
+      --popover: #313036;
+      --popover-hover: #1f2024;
+      --foreground: #e6e6e8;
+      --muted: #1f1f1f;
+      --muted-foreground: #a5a5a8;
+      --accent: #1f2024;
+      --accent-foreground: #fff;
+      --secondary: #303136;
+      --secondary-foreground: #fff;
+      --border: #16151a;
+      --input: #1f1f1f;
+      --primary: #f0594c;
+      --primary-foreground: #1c0705;
+    }
+    .editor-chrome {
+      background: #121116;
+    }
+    [data-editor-header] {
+      background: #18191b;
+    }
+  }
+}

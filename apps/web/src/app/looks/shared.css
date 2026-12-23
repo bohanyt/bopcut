@@ -1,6 +1,6 @@
-/* What the four styles share. */
+/* What the styles share. */
 @media (min-width: 768px) and (not ((pointer: coarse) and (max-height: 499px))) {
-  html:is([data-editor-style="premiere"], [data-editor-style="after-effects"], [data-editor-style="filmora"], [data-editor-style="capcut"]):has(.editor-chrome) {
+  html:is([data-editor-style="premiere"], [data-editor-style="after-effects"], [data-editor-style="resolve"], [data-editor-style="filmora"], [data-editor-style="capcut"]):has(.editor-chrome) {
     --clip-ring: #fff;
     --look-thumb: #6b7278;
 
@@ -92,7 +92,7 @@
       }
     }
   }
-  html.dark:is([data-editor-style="premiere"], [data-editor-style="after-effects"], [data-editor-style="filmora"], [data-editor-style="capcut"]):has(.editor-chrome) {
+  html.dark:is([data-editor-style="premiere"], [data-editor-style="after-effects"], [data-editor-style="resolve"], [data-editor-style="filmora"], [data-editor-style="capcut"]):has(.editor-chrome) {
     --look-thumb: #e2e2e2;
   }
 }

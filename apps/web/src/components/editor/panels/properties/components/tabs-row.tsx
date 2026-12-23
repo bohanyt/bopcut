@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { cn } from "@/utils/ui";
 
-/** The properties tabs by name in a row on top, as CapCut and Filmora have them. One tab needs no row: its sections carry their own titles. */
-export function TabsRow({ tabs, active, onPick }: { tabs: readonly { id: string; label: string }[]; active: string; onPick: (id: string) => void }) {
+/** The properties tabs by name in a row on top, as CapCut and Filmora have them; DaVinci Resolve has an icon over each. One tab needs no row: its sections carry their own titles. */
+export function TabsRow({ tabs, active, onPick }: { tabs: readonly { id: string; label: string; icon?: ReactNode }[]; active: string; onPick: (id: string) => void }) {
 	const row = useRef<HTMLDivElement>(null);
 	// A tab opened from elsewhere (a menu, a shortcut) comes into view.
 	useEffect(() => {
@@ -19,7 +19,7 @@ export function TabsRow({ tabs, active, onPick }: { tabs: readonly { id: string;
 			// A mouse wheel moves the row sideways.
 			onWheel={(event) => { if (!event.deltaX) event.currentTarget.scrollLeft += event.deltaY; }}
 		>
-			{tabs.map(({ id, label }) => (
+			{tabs.map(({ id, label, icon }) => (
 				<button
 					key={id}
 					type="button"
@@ -32,6 +32,7 @@ export function TabsRow({ tabs, active, onPick }: { tabs: readonly { id: string;
 						id === active ? "border-primary text-foreground font-medium" : "text-muted-foreground hover:text-foreground border-transparent",
 					)}
 				>
+					{icon}
 					{label}
 				</button>
 			))}

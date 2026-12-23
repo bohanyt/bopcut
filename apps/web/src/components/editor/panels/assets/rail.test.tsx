@@ -102,6 +102,8 @@ test("every style's rail holds every tab once; bopcut, Premiere Pro and After Ef
 	}
 	// CapCut and Filmora have theirs in their own order; CapCut's text templates are in Text.
 	expect(railFor("capcut").map((entry) => entry.tabs.join("+"))).toEqual(["media", "sounds", "text+templates", "stickers", "effects", "transitions", "captions", "brief+candidates"]);
+	// DaVinci Resolve's Effects library has the transitions and titles too.
+	expect(railFor("resolve").map((entry) => entry.tabs.join("+"))).toEqual(["media+stickers", "transitions+templates+text+effects", "sounds", "captions", "brief+candidates"]);
 	expect(railFor("filmora").map((entry) => entry.tabs.join("+"))).toEqual(["media", "sounds", "text", "templates", "transitions", "effects", "stickers", "captions", "brief+candidates"]);
 	expect(railEntryOf(railFor("bopcut"), "captions").key).toBe("text");
 });

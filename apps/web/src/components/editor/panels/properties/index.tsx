@@ -160,7 +160,7 @@ export function PropertiesPanel() {
 		<div className="panel bg-background flex h-full flex-col overflow-hidden rounded-sm border">
 			<PanelTitle panel="properties" detail={element.name} />
 			<TabsRow
-				tabs={visibleTabs.map(({ id, labelKey }) => ({ id, label: t(labelKey) }))}
+				tabs={visibleTabs.map(({ id, labelKey, icon }) => ({ id, label: t(labelKey), icon: style === "resolve" ? icon : undefined }))}
 				active={activeTab.id}
 				onPick={(tabId) => setActiveTab({ elementType: element.type, tabId })}
 			/>

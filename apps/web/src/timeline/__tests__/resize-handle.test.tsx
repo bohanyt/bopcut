@@ -76,7 +76,7 @@ test("the trim handles come after the keyframe marks in the clip, with no layer 
 });
 
 test("Premiere Pro, After Effects and Filmora trim any clip at its edge; bopcut and CapCut only the selected one (#1420)", async () => {
-	expect(EDITOR_STYLES.filter(trimsAnyClipEdge)).toEqual(["premiere", "after-effects", "filmora"]);
+	expect(EDITOR_STYLES.filter(trimsAnyClipEdge)).toEqual(["premiere", "after-effects", "resolve", "filmora"]);
 	const { createRoot } = await import("react-dom/client");
 	const host = dom.document.createElement("div");
 	dom.document.body.appendChild(host);
