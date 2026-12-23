@@ -136,7 +136,7 @@ export async function makeAnimation(args: Args, context: Context) {
 		stage("hearing the words");
 		await getStoredWords({ projectId, media: mediaId, signal, onStage: stage }, { ...context.words, workspace: context.workspace }).catch((error: Error) => {
 			signal.throwIfAborted();
-			notes.push(`The words of the voice are not known: ${error.message} Until then give each line from and to.`);
+			notes.push(`The words of the voice${seconds ? ` (${seconds.toFixed(1)} s long)` : ""} are not known: ${error.message} Without them, give each line from and to in seconds.`);
 		});
 		const media = (await readReviewableProject(projectId, signal, { timeline: false })).media.find((each) => each.id === mediaId);
 		const all = parseSourceWords(media?.words), end = Math.min(voice.to ?? Number.POSITIVE_INFINITY, seconds ?? media?.duration ?? all?.at(-1)?.end ?? MAX_SECONDS);

@@ -255,9 +255,9 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 			mouth(body, words, loud);
 			for (const [name, { body: other }] of stage) {
 				if (name === who || doing(name, from, to).some((action) => action.do !== "sit")) continue;
-				// Whoever listens looks at who speaks.
+				// Whoever listens looks at who speaks, but not so far that the viewer sees only an ear.
 				const me = other.placeAt(from), them = body.placeAt(from), away = (Math.atan2(them.x - me.x, them.z - me.z) * 180) / Math.PI - other.headingAt(from);
-				other.pose(from + 0.12, { head: [2, Math.max(-42, Math.min(42, ((((away + 180) % 360) + 360) % 360) - 180)), 2] });
+				other.pose(from + 0.12, { head: [2, Math.max(-24, Math.min(24, ((((away + 180) % 360) + 360) % 360) - 180)), 2] });
 				other.back(Math.min(length, to + 0.1), "head");
 			}
 		} });

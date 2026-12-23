@@ -112,3 +112,8 @@ test("the camera goes round whoever stands in front, and shots nobody planned fo
 	expect(shots.find(({ move }) => move === "jolt")).toMatchObject({ shot: "face", on: ["Dad"] });
 	expect(shots.every(({ from, to }) => to - from >= 0.4)).toBe(true);
 });
+
+test("a shout keeps its picture when somebody else is shocked by it", () => {
+	const { animation } = read(example), shots = planShots({ length, people: ["Ann", "Dad"], lines: animation.lines, loud: [{ who: "Dad", at: 4 }, { who: "Ann", at: 4.3 }], first: true });
+	expect(shots[shots.length - 1]).toMatchObject({ on: ["Dad"], move: "jolt" });
+});

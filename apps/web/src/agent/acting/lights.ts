@@ -9,7 +9,7 @@ const around = (color: string, strength: number): Lamp => ({ name: "Around", col
 
 export const LIGHTS = {
 	day: { what: "sunny", sky: "day", lamps: [{ name: "Sun", at: [5, 9, 12], color: "#fff0d2", strength: 2.9, shadow: true }, around("#dbe6ff", 1.4)] },
-	sunset: { what: "warm and low", sky: "sunset", lamps: [{ name: "Sun", at: [-8, 4, 8], color: "#ffab5e", strength: 3.2, shadow: true }, { name: "Sky", at: [7, 6, 6], color: "#8f86ff", strength: 0.7 }, around("#e0b6d6", 0.85)] },
+	sunset: { what: "warm and low", sky: "sunset", lamps: [{ name: "Sun", at: [-4, 4.5, 9], color: "#ffb066", strength: 3, shadow: true }, { name: "Sky", at: [7, 6, 6], color: "#8f86ff", strength: 1.1 }, around("#e8c2d4", 1.15)] },
 	night: { what: "blue moonlight", sky: "night", lamps: [{ name: "Moon", at: [-4, 9, 6], color: "#8fa8ff", strength: 1.2, shadow: true }, around("#8c9ce0", 0.6)] },
 	room: { what: "a warm lamp indoors", sky: "day", lamps: [{ name: "Lamp", at: [2, 8, 7], color: "#ffe6bd", strength: 2.4, shadow: true }, around("#e6e4ff", 1.25)] },
 	tense: { what: "red, for a fight or a scolding", sky: "night", lamps: [{ name: "Red", at: [3, 5, 7], color: "#ff6a52", strength: 3, shadow: true }, { name: "Blue", at: [-6, 2, 3], color: "#7f8dff", strength: 1 }, around("#d98a98", 0.95)] },

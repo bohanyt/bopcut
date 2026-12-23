@@ -109,9 +109,9 @@ export function planShots({ length, people, lines, loud, first }: { length: numb
 	].sort((a, b) => a.at - b.at);
 	for (const event of events) {
 		if (event.at < 0.3 || !room(event.at)) {
-			// A loud moment just after a cut takes that cut over.
+			// A loud moment just after a cut takes that cut over, unless that one is loud too.
 			const last = cuts[cuts.length - 1];
-			if (event.loud && last && event.at - last.at < 0.7) Object.assign(last, { shot: "face", on: [event.who], move: "jolt" });
+			if (event.loud && last.move !== "jolt" && event.at - last.at < 0.7) Object.assign(last, { shot: "face", on: [event.who], move: "jolt" });
 			continue;
 		}
 		const turns: { shot: ShotName; move: MoveName }[] = [{ shot: "close", move: "in" }, { shot: "face", move: "in" }, people.length > 1 ? { shot: "two", move: "orbit-right" } : { shot: "close", move: "orbit-left" }, { shot: "close", move: "handheld" }];
