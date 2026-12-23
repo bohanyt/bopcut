@@ -128,14 +128,14 @@ export const OP_CARDS: Record<OpName, OpCard> = {
 	},
 	"split-layout": {
 		does: "The game on top and the facecam below, from one video clip, in a vertical project.",
-		fields: `${MATCH}; facecam {x, y, width, height}: its part of the picture in fractions from the top left (look with get_frames); split? (share of the height for the game), gameX?.`,
-		example: { op: "split-layout", match: { agentId: "talk-1" }, facecam: { x: 0.72, y: 0.6, width: 0.26, height: 0.36 } },
+		fields: `${MATCH}; seen {x, y, width, height}: where the facecam is in the picture get_frames shows of the timeline now, in fractions from its top left (or facecam, the same in the video's own whole picture); at?: the second of that picture; split? (share of the height for the game), gameX?.`,
+		example: { op: "split-layout", match: { agentId: "talk-1" }, seen: { x: 0.72, y: 0.53, width: 0.26, height: 0.11 }, at: 1 },
 		page: "visuals",
 	},
 	"face-follow": {
 		does: "Keeps a face in the middle of the frame as the video plays, for a wide video in a vertical project. Pieces cut off the clip (talk-1~after, …) follow with it.",
-		fields: `${MATCH}; point {x, y}: the nose, in fractions of the clip's picture from the top left (look with get_frames); at?: the second where that is so.`,
-		example: { op: "face-follow", match: { agentId: "talk-1" }, point: { x: 0.5, y: 0.4 }, at: 1 },
+		fields: `${MATCH}; seen {x, y}: the nose in the picture get_frames shows of the timeline now, in fractions from its top left (or point, the same in the video's own whole picture); at?: the second of that picture.`,
+		example: { op: "face-follow", match: { agentId: "talk-1" }, seen: { x: 0.5, y: 0.4 }, at: 1 },
 		page: "visuals",
 	},
 	"follow-point": {

@@ -172,15 +172,15 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[]; force?: bo
 	 * leaves out (the kind too) stays as it was. `type: "none"` removes it.
 	 */
 	| { op: "transition"; match: AgentMatch; type?: TransitionType | "none"; replace?: boolean; duration?: number; color?: string; easing?: AgentEasing; params?: Record<string, string | number> }
-	/** The game on top and the facecam below, from one video clip (a vertical canvas): see AGENT.md, *Split layout*. */
-	| { op: "split-layout"; match: AgentMatch; facecam: { x: number; y: number; width: number; height: number }; split?: number; gameX?: number }
+	/** The game on top and the facecam below, from one video clip (a vertical canvas): see AGENT.md, *Split layout*. `facecam` is in fractions of the clip's picture, `seen` in those of the frame at `at`. */
+	| { op: "split-layout"; match: AgentMatch; facecam?: { x: number; y: number; width: number; height: number }; seen?: { x: number; y: number; width: number; height: number }; at?: number; split?: number; gameX?: number }
 	/**
-	 * The matched video clip follows the face at `point` (fractions of its picture, from the top left) as
+	 * The matched video clip follows the face at `point` (fractions of its picture, from the top left; or `seen`, in those of the frame) as
 	 * seen at `at` (root seconds, default the clip's start): behind a canvas-locked window (split-layout's
 	 * facecam) it moves inside the window, otherwise it fills the frame. See AGENT.md, *Following a face*.
 	 * The frames are read before the draft runs: by the editor, or by the server with ffmpeg.
 	 */
-	| { op: "face-follow"; match: AgentMatch; point: { x: number; y: number }; at?: number }
+	| { op: "face-follow"; match: AgentMatch; point?: { x: number; y: number }; seen?: { x: number; y: number }; at?: number }
 	/**
 	 * The matched clip stays on the `point` of the `video` clip's picture (fractions of it, from the top left) as seen at
 	 * `at` (root seconds, default the first moment both are there), as far from it as it is then, or by `offset` (canvas
@@ -666,6 +666,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor: mediaOf,
 	// What the op handlers in draft-ops read and change.
 	const ctx: DraftContext = {
 		rootSceneId, canvas, fps, ripple, base, now, mediaFor, sizeOf, isModel, mediaType, groundUnder, followOf, pointOf, shotsOf, coverOf, captionsOf, lineUpOf, templateOf, hasSound, touched, pieces, finish, draftWords,
+		before: scenes,
 		get list() { return list; },
 		set list(next) { list = next; },
 		get keep() { return operation.keep; },

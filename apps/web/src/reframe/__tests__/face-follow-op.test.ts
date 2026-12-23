@@ -113,13 +113,71 @@ test("following finds the face from a point in the picture, and refuses a point 
 	expect((found as FollowedClip[])[0].plan.keys.length).toBeGreaterThan(2);
 
 	const reason = (op: { point?: unknown; at?: unknown }, read: FrameReader | null = readFrames) => followForDraft({ op, clip: clip(), track: { elements: [clip()] }, media: asset, canvas, readFrames: read });
-	expect(await reason({ point: { x: 1.2, y: 0.5 } })).toBe("point must be {x, y} in fractions of the clip's picture, from its top left");
+	expect(await reason({ point: { x: 1.2, y: 0.5 } })).toBe("point must be {x, y} in fractions of the clip's picture, from its top left; or give seen {x, y}, in fractions of the frame that get_frames shows");
 	expect(await reason({ point: inPicture(0), at: 9 })).toBe("at must be root timeline seconds inside the clip, from 0 to 8");
 	expect(await reason({ point: inPicture(0) }, null)).toBe("the clip's media is not loaded");
 	// The game part of the picture is outside what the facecam window may show.
 	expect(await reason({ point: { x: 0.3, y: 0.3 } })).toContain("point is outside the part of the picture the clip may show");
 	expect(await reason({ point: inPicture(0) }, flat)).toBe("too little detail at point to follow; point at the nose or an eye");
 	expect(await reason({ point: inPicture(0) }, async () => { throw new Error("decoder closed"); })).toBe("the clip's frames could not be read: decoder closed");
+});
+
+test("the nose is given where it is seen in the frame, also of a clip that was made larger and moved, and is the same point of the video (L032)", async () => {
+	const { editor } = setup();
+	const media = editor.media.getAssets()[0];
+	const wide = { ...video("stream", 0, 8), agentId: "stream" } as VideoElement;
+	const placed = (params: Record<string, number>) => ({ ...wide, params: { ...wide.params, ...params } }) as VideoElement;
+	let crops: unknown[] = [];
+	const follow = (clip: VideoElement, op: Record<string, unknown>) => {
+		crops = [];
+		return followForDraft({ op, clip, track: { elements: [clip] }, media, canvas, readFrames: async ({ crop, times }) => {
+			crops.push(crop);
+			// The nose is at (0.72, 0.4) of the video: the frames show the part `crop` of it.
+			return times.map((time) => {
+				const width = 160, height = 90, next = random(5);
+				const data = Uint8Array.from({ length: width * height }, () => 70 + next() * 70);
+				const cx = Math.round(((0.72 - crop.x) / crop.width) * width), cy = Math.round(((0.4 - crop.y) / crop.height) * height);
+				for (let y = 0; y < 13; y++) for (let x = 0; x < 13; x++) data[(cy - 6 + y) * width + cx - 6 + x] = pattern[y * 13 + x];
+				return { time, width, height, data };
+			});
+		} });
+	};
+	const byPoint = await follow(wide, { point: { x: 0.72, y: 0.4 } });
+	expect(byPoint).toMatchObject([{ plan: { lostShare: 0 } }]);
+	// As it is put in: 1080 wide and 607.5 high in the middle of the frame.
+	expect(await follow(wide, { seen: { x: 0.72, y: (960 + (0.4 - 0.5) * 607.5) / 1920 } })).toEqual(byPoint);
+	// Made to fill the frame and moved to the left: the nose is somewhere else in the frame, not in the video.
+	const large = placed({ "transform.scaleX": 3.2, "transform.scaleY": 3.2, "transform.positionX": -400 });
+	const seen = { x: (540 - 400 + 0.22 * 1080 * 3.2) / 1080, y: (960 - 0.1 * 607.5 * 3.2) / 1920 };
+	const [there] = (await follow(large, { seen })) as FollowedClip[], [asPoint] = (await follow(large, { point: { x: 0.72, y: 0.4 } })) as FollowedClip[];
+	expect(there.plan).toEqual(asPoint.plan);
+	expect(await follow(wide, { seen: { x: 0.5, y: 0.1 } })).toBe("the clip does not show at seen; look at the picture of that second again");
+	expect(crops).toEqual([]);
+	expect(await follow(wide, { seen: { x: 0.5, y: 0.5 }, point: { x: 0.5, y: 0.5 } })).toContain("not both");
+	expect(await follow(wide, { seen: { x: 50, y: 0.5 } })).toContain("seen must be {x, y} in fractions of the frame");
+});
+
+test("a split layout takes the facecam where it is seen in the frame, of the picture from before the draft (L032)", () => {
+	const scenes = fixture();
+	getHost(scenes).tracks.main.elements = [{ ...video("stream", 2, 8), agentId: "stream" }];
+	getHost(scenes).tracks.overlay = [];
+	const split = (...ops: Record<string, unknown>[]) => computeAgentDraft({
+		scenes, rootSceneId: "main", ops: ops as never, mediaFor: () => undefined, canvas, sizeOf: () => ({ width: 1920, height: 1080 }),
+		fps: { numerator: 30, denominator: 1 }, ripple: false,
+	});
+	const cam = (out: ReturnType<typeof split>) => getHost(out.scenes).tracks.overlay[0].elements[0] as VideoElement & { reframe?: { facecam: SourceRect } };
+	const inFrame = { x: facecam.x, y: (960 + (facecam.y - 0.5) * 607.5) / 1920, width: facecam.width, height: (facecam.height * 607.5) / 1920 };
+	const seen = split({ op: "split-layout", match: { agentId: "stream" }, seen: inFrame, at: 3 });
+	expect(seen.results[0]).toMatchObject({ ok: true });
+	for (const [key, value] of Object.entries(facecam)) expect(cam(seen).reframe!.facecam[key as keyof SourceRect]).toBeCloseTo(value, 3);
+	// Moved in the same draft first: the picture that was looked at is the one from before it.
+	const moved = split({ op: "set", match: { agentId: "stream" }, params: { "transform.positionY": 300 } }, { op: "split-layout", match: { agentId: "stream" }, seen: inFrame });
+	expect(cam(moved).reframe!.facecam).toEqual(cam(seen).reframe!.facecam);
+	const error = (op: Record<string, unknown>) => split({ op: "split-layout", match: { agentId: "stream" }, ...op }).results[0].error;
+	expect(error({ seen: { x: 0.1, y: 0.02, width: 0.3, height: 0.1 } })).toContain("the clip does not show at seen");
+	expect(error({ seen: inFrame, at: 1 })).toContain("at must be a second of the timeline inside the clip");
+	expect(error({ seen: inFrame, facecam })).toContain("not both");
+	expect(error({})).toContain("or give seen");
 });
 
 test("a face-follow draft reads the frames in the editor and keeps the nose centred, in one Undo step", async () => {
