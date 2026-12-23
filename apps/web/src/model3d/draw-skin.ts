@@ -59,7 +59,7 @@ export function drawSkin(look: CharacterLook = {}): Uint8Array {
 	const rgba = new Uint8Array(64 * 64 * 4);
 	const dot = (x: number, y: number, [r, g, b]: Rgb, share = 1) => {
 		// A little unevenness, the same every time, so large faces do not look like plastic.
-		const uneven = share * (0.965 + 0.07 * ((((x * 7919) ^ (y * 104_729)) >>> 3) % 11) / 10);
+		const uneven = share * (0.965 + (plain ? 0.02 : 0.07) * ((((x * 7919) ^ (y * 104_729)) >>> 3) % 11) / 10);
 		rgba.set([r, g, b].map((value) => Math.max(0, Math.min(255, Math.round(value * uneven)))).concat(255), (y * 64 + x) * 4);
 	};
 	/** Paints rows (and columns) of a face; `pick` may leave a square out with null. */

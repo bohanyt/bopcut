@@ -12,7 +12,7 @@ export const FREE_CHARACTERS = {
 	cap: { nameKey: "characters.cap", look: { hairStyle: "cap", headwear: "red", shirt: "white", pattern: "stripes", patternColor: "red", skin: "tan" }, words: "cap hat kid topi anak" },
 	"long-hair": { nameKey: "characters.longHair", look: { hairStyle: "long", hair: "#5a3322", shirt: "yellow", trousers: "#5b6b8c" }, words: "long hair girl woman rambut panjang cewek perempuan" },
 	hijab: { nameKey: "characters.hijab", look: { hairStyle: "hijab", headwear: "#7fb8ad", shirt: "#f2e8da", sleeves: "long", trousers: "#7a6a58", skin: "tan" }, words: "hijab woman kerudung jilbab perempuan" },
-	suit: { nameKey: "characters.suit", look: { hair: "black", shirt: "#2b2f3a", sleeves: "long", tie: "red", trousers: "#2b2f3a", glasses: true, skin: "light" }, words: "suit tie office boss jas dasi kantor bos" },
+	suit: { nameKey: "characters.suit", look: { hair: "black", shirt: "#2b2f3a", sleeves: "long", tie: "red", trousers: "#2b2f3a", skin: "light" }, words: "suit tie office boss jas dasi kantor bos" },
 } as const satisfies Record<string, FreeCharacter>;
 export type FreeCharacterName = keyof typeof FREE_CHARACTERS;
 

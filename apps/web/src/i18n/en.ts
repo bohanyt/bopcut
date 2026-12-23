@@ -2604,7 +2604,7 @@ export const en = {
 	"sounds.sourceError": "{source}: {message}",
 
 	"stickers.categories": "Sticker categories",
-	"stickers.characters": "3D characters",
+	"stickers.characters": "3D",
 	"stickers.clear": "Clear",
 	"characters.plain": "Plain",
 	"characters.casual": "Casual",

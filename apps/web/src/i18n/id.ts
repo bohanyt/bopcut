@@ -2607,7 +2607,7 @@ export const id = {
 	"sounds.sourceError": "{source}: {message}",
 
 	"stickers.categories": "Kategori stiker",
-	"stickers.characters": "Karakter 3D",
+	"stickers.characters": "3D",
 	"stickers.clear": "Bersihkan",
 	"characters.plain": "Polos",
 	"characters.casual": "Santai",
