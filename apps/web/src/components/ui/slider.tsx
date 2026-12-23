@@ -15,6 +15,7 @@ const Slider = React.forwardRef<
 >(({ className, valueText, "aria-label": label, "aria-labelledby": labelledBy, ...props }, ref) => (
 	<SliderPrimitive.Root
 		ref={ref}
+		data-slider=""
 		className={cn(
 			"relative flex w-full touch-none items-center select-none",
 			className,

@@ -2,6 +2,7 @@ import { ThemeProvider } from "next-themes";
 import { getServerI18n } from "@/i18n/server";
 import { LocaleProvider } from "@/i18n/provider";
 import "./globals.css";
+import "./editor-looks.css";
 import { Toaster } from "../components/ui/sonner";
 import { TooltipProvider } from "../components/ui/tooltip";
 import { baseMetaData, pageMetadata } from "./metadata";

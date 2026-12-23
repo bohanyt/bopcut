@@ -179,7 +179,7 @@ export const TimelineTrackContent = memo(function TimelineTrackContent({
 	}, []);
 
 	return (
-		<div className="relative size-full">
+		<div data-track-row={track.type} className="relative size-full">
 			<button
 				type="button"
 				data-timeline-track-button

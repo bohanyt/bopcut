@@ -40,7 +40,7 @@ import { HandoffDialog } from "./handoff-dialog";
 
 export function EditorHeader() {
 	return (
-		<header className="bg-background flex h-[3.4rem] items-center justify-between px-3 pt-0.5">
+		<header data-editor-header="" className="bg-background relative flex h-[3.4rem] items-center justify-between px-3 pt-0.5">
 			<div className="flex min-w-0 items-center gap-1">
 				<ProjectDropdown />
 				<EditableProjectName />
@@ -384,6 +384,7 @@ export function EditableProjectName() {
 			ref={inputRef}
 			type="text"
 			defaultValue={projectName}
+			data-project-name=""
 			aria-label={t("common.name")}
 			readOnly={!isEditing}
 			onClick={startEditing}

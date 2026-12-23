@@ -38,6 +38,7 @@ import { createScrubSettle } from "@/preview/scrub-settle";
 import { useFreeView } from "@/preview/free-view-store";
 import { Scene3dBar } from "./scene3d-bar";
 import { PreviewToolbar } from "./toolbar";
+import { PanelTitle } from "@/components/editor/panel-title";
 import { isNarrowPreview } from "@/preview/toolbar-layout";
 import { BookmarkAreaLayer } from "./bookmark-area";
 import { KeyColorPickLayer } from "@/effects/green-screen/pick-color";
@@ -109,6 +110,7 @@ export function PreviewPanel({
 			ref={handleContainerRef}
 			className="panel bg-background relative flex size-full min-h-0 min-w-0 flex-col rounded-sm border"
 		>
+			{!isFullscreen && <PanelTitle panel="preview" />}
 			<PreviewCanvas
 				container={container}
 				fitRenderToViewport={fitRenderToViewport}
@@ -502,7 +504,7 @@ function PreviewCanvas({
 
 	return (
 		<PreviewViewportProvider value={viewport}>
-			<div ref={panelRef} className="flex size-full min-h-0 min-w-0 flex-col">
+			<div ref={panelRef} className="flex min-h-0 w-full min-w-0 flex-1 flex-col">
 				<div className="flex min-h-0 min-w-0 flex-1 p-2 pb-0">
 					<ContextMenu>
 						<ContextMenuTrigger asChild>
@@ -574,6 +576,7 @@ function PreviewCanvas({
 				{!isNarrowPreview(viewportSize.width) && <Scene3dBar />}
 				<PreviewToolbar
 					compact={fitRenderToViewport || isNarrowPreview(viewportSize.width)}
+					narrow={isNarrowPreview(viewportSize.width)}
 					isFullscreen={isFullscreen}
 					onToggleFullscreen={onToggleFullscreen}
 					overlayControls={overlayControls}

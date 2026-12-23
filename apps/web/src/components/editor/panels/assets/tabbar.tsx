@@ -9,7 +9,7 @@ import {
 } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/utils/ui";
-import { tabsOnTop } from "@/editor/editor-style";
+import { isAdobeStyle, tabsOnTop } from "@/editor/editor-style";
 import {
 	type RailEntry,
 	railEntryOf,
@@ -33,6 +33,8 @@ export function TabBar() {
 	const { t, style } = useI18n();
 	const { activeTab, setActiveTab, lastInPlace } = useAssetsPanelStore();
 	const onTop = tabsOnTop(style);
+	// Adobe's panels name their tabs in words alone.
+	const words = isAdobeStyle(style);
 	const [showStartFade, setShowStartFade] = useState(false);
 	const [showEndFade, setShowEndFade] = useState(false);
 	const scrollRef = useRef<HTMLDivElement>(null);
@@ -96,7 +98,8 @@ export function TabBar() {
 				onKeyDown={onTabKeyDown}
 				// A mouse wheel moves the row on top sideways.
 				onWheel={(event) => { if (onTop && !event.deltaX) event.currentTarget.scrollLeft += event.deltaY; }}
-				className={cn("scrollbar-hidden relative flex size-full p-1 justify-start gap-0.5", onTop ? "flex-row overflow-x-auto" : "flex-col items-center overflow-y-auto")}
+				data-named-tabs={onTop ? "" : undefined}
+				className={cn("scrollbar-hidden relative flex size-full justify-start gap-0.5", words ? "px-1" : "p-1", onTop ? "flex-row overflow-x-auto" : "flex-col items-center overflow-y-auto")}
 			>
 				{rail.map((entry) => {
 					const label = t(entry.labelKey);
@@ -115,11 +118,12 @@ export function TabBar() {
 								data-rail={entry.key}
 								onClick={() => open(entry)}
 								className={cn(
-									"focus-visible:ring-ring relative flex h-12 min-w-11 flex-auto shrink-0 flex-col items-center justify-center gap-1 rounded-sm px-1 text-[0.6875rem] leading-none whitespace-nowrap outline-none focus-visible:ring-1 [&_svg]:size-4.5",
-									selected ? "text-primary font-medium" : "text-muted-foreground hover:text-foreground",
+									"focus-visible:ring-ring relative flex shrink-0 items-center justify-center whitespace-nowrap outline-none focus-visible:ring-1",
+									words ? "h-7 px-2 text-xs" : "h-12 min-w-11 flex-auto flex-col gap-1 rounded-sm px-1 text-[0.6875rem] leading-none [&_svg]:size-4.5",
+									selected ? cn(words ? "text-foreground" : "text-primary font-medium") : "text-muted-foreground hover:text-foreground",
 								)}
 							>
-								<entry.icon />
+								{!words && <entry.icon />}
 								{label}
 								{badge > 0 && <CountBadge count={badge} className="absolute top-0.5 right-1" />}
 							</button>

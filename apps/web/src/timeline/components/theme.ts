@@ -1,22 +1,31 @@
 import type { TrackType } from "@/timeline";
+import type { EditorStyle } from "@/editor/editor-style";
 
 export const TIMELINE_AUDIO_WAVEFORM_COLOR = "rgba(255, 255, 255, 0.7)";
 
+/** On a canvas, so not a CSS variable: the waveform in each editor style's own colour. */
+const STYLE_WAVEFORM_COLORS: Partial<Record<EditorStyle, string>> = {
+	premiere: "#6cc3f4",
+	"after-effects": "rgba(255, 255, 255, 0.55)",
+	filmora: "#63c7e6",
+	capcut: "#4a92d6",
+};
+export const waveformColor = (style: EditorStyle): string => STYLE_WAVEFORM_COLORS[style] ?? TIMELINE_AUDIO_WAVEFORM_COLOR;
+
+/** A clip's colour: bopcut's own, or the editor style's where its look sets one (editor-looks.css). */
 export const TIMELINE_TRACK_THEME: Record<
 	TrackType,
 	{
 		elementClassName: string;
-		waveformColor?: string;
 	}
 > = {
-	video: { elementClassName: "transparent" },
-	text: { elementClassName: "bg-[#5DBAA0]" },
+	video: { elementClassName: "bg-(--clip-video)" },
+	text: { elementClassName: "bg-[var(--clip-text,#5DBAA0)]" },
 	audio: {
-		elementClassName: "bg-[#8F5DBA]",
-		waveformColor: TIMELINE_AUDIO_WAVEFORM_COLOR,
+		elementClassName: "bg-[var(--clip-audio,#8F5DBA)]",
 	},
-	graphic: { elementClassName: "bg-[#BA5D7A]" },
-	effect: { elementClassName: "bg-[#5d93ba]" },
+	graphic: { elementClassName: "bg-[var(--clip-graphic,#BA5D7A)]" },
+	effect: { elementClassName: "bg-[var(--clip-effect,#5d93ba)]" },
 } as const;
 
 /** Compound clips look the same on video and audio tracks: amber, with a layers icon. */

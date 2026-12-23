@@ -14,6 +14,9 @@ type Terms = Partial<Record<MessageKey, string>>;
 export const STYLE_TERMS: Record<Exclude<EditorStyle, "bopcut">, Record<Locale, Terms>> = {
 	premiere: sameInBoth(
 		{
+			"panelTitle.properties": "Effect Controls",
+			"panelTitle.preview": "Program",
+			"assets.media": "Project",
 			"timeline.splitElement": "Add Edit",
 			"timeline.split": "Add Edit",
 			"timeline.splitLeft": "Trim Previous Edit to Playhead",
@@ -78,6 +81,9 @@ export const STYLE_TERMS: Record<Exclude<EditorStyle, "bopcut">, Record<Locale, 
 	),
 	"after-effects": sameInBoth(
 		{
+			"panelTitle.properties": "Effect Controls",
+			"panelTitle.preview": "Composition",
+			"assets.media": "Project",
 			"timeline.splitElement": "Split Layer",
 			"timeline.split": "Split Layer",
 			"timeline.splitLeft": "Trim In Point to Current Time",
@@ -124,6 +130,7 @@ export const STYLE_TERMS: Record<Exclude<EditorStyle, "bopcut">, Record<Locale, 
 	),
 	filmora: sameInBoth(
 		{
+			"panelTitle.preview": "Player",
 			"assets.templates": "Titles",
 			"timeline.splitElement": "Split",
 			"timeline.split": "Split",
@@ -155,6 +162,7 @@ export const STYLE_TERMS: Record<Exclude<EditorStyle, "bopcut">, Record<Locale, 
 	),
 	capcut: {
 		en: {
+			"panelTitle.preview": "Player",
 			"assets.templates": "Text templates",
 			"timeline.splitElement": "Split",
 			"timeline.splitLeft": "Delete left",
@@ -178,6 +186,7 @@ export const STYLE_TERMS: Record<Exclude<EditorStyle, "bopcut">, Record<Locale, 
 			"shortcuts.action.mark-out": "Out point",
 		},
 		id: {
+			"panelTitle.preview": "Pemutar",
 			"assets.templates": "Template teks",
 			"timeline.splitElement": "Bagi",
 			"timeline.splitLeft": "Hapus kiri",

@@ -112,7 +112,10 @@ import { useTimelinePlayhead } from "@/timeline/hooks/use-timeline-playhead";
 import { TIMELINE_LAYERS } from "./layers";
 import { DragLine } from "./drag-line";
 import { invokeAction } from "@/actions";
-import { coverOnMain, tabsOnTop } from "@/editor/editor-style";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { CurrentTimecode } from "@/components/current-timecode";
+import { PanelTitle } from "@/components/editor/panel-title";
+import { coverOnMain, isAdobeStyle, tabsOnTop, trackNumber } from "@/editor/editor-style";
 import { useActionShortcut } from "@/actions/shortcut-label";
 import { resolveTimelineElementIntersections } from "./selection-hit-testing";
 import { cn } from "@/utils/ui";
@@ -589,6 +592,7 @@ export function Timeline() {
 			{...dragProps}
 			aria-label={t("shortcuts.category.timeline")}
 		>
+			<PanelTitle panel="timeline" />
 			<TimelineToolbar
 				zoomLevel={zoomLevel}
 				minZoom={minZoomLevel}
@@ -787,8 +791,11 @@ function TrackLabelsPanel({
 	getTrackExpansionHeight: (trackIndex: number) => number;
 }) {
 	const { t, style } = useI18n();
-	// CapCut and Filmora always show what a track can be switched to; the others on hover.
+	// The other apps always show what a track can be switched to; bopcut on hover.
 	const quiet = !tabsOnTop(style);
+	// Adobe's apps have the time here, beside the ruler; a tool that is on takes its place.
+	const isPhone = useIsMobile();
+	const showsTime = useFineTrimStore((state) => state.tool === null) && isAdobeStyle(style) && !isPhone;
 	const editor = useEditor();
 	const scene = useEditor((e) => e.scenes.getActiveSceneOrNull());
 	const tracks = useMemo<TimelineTrack[]>(
@@ -822,7 +829,11 @@ function TrackLabelsPanel({
 				className="shrink-0"
 				style={{ height: timelineHeaderHeight || 48 }}
 			>
-				<FineTrimToolMark narrow={trackLabelsColumnWidth() < NARROW_LABELS_PX} />
+				{showsTime ? (
+					<div data-timeline-time="" className="flex size-full items-center px-2"><CurrentTimecode /></div>
+				) : (
+					<FineTrimToolMark narrow={trackLabelsColumnWidth() < NARROW_LABELS_PX} />
+				)}
 			</div>
 			<div ref={trackLabelsRef} className="flex-1 overflow-hidden">
 				<div ref={trackLabelsScrollRef} className="size-full overflow-hidden">
@@ -835,11 +846,13 @@ function TrackLabelsPanel({
 								const expandedRows = trackExpandedRowsMap[index];
 								const baseHeight = getTrackHeight({ type: track.type });
 								// CapCut's Main has the cover's button where other tracks have a name and a type.
+								const number = isPhone ? null : trackNumber(style, { index, main: scene?.tracks.overlay.length ?? 0 });
 								const hasCover = coverOnMain(style) && !!scene?.isMain && track.id === scene.tracks.main.id;
 
 								return (
 									<div
 										key={track.id}
+										data-track-head={track.type}
 										className={cn(
 											"group flex flex-col",
 											tracksWithSelection.has(track.id) &&
@@ -853,6 +866,7 @@ function TrackLabelsPanel({
 											className="flex shrink-0 items-center gap-1.5 px-2"
 											style={{ height: `${baseHeight}px` }}
 										>
+											{number && <span aria-hidden="true" data-track-number="" className="shrink-0 text-center text-[0.625rem] leading-none tabular-nums">{number}</span>}
 											{hasCover ? (
 												<button
 													type="button"
@@ -911,7 +925,7 @@ function TrackLabelsPanel({
 												icons={{ on: SquareUnlock02Icon, off: SquareLock02Icon }}
 												onClick={() => editor.timeline.toggleTrackLock({ trackId: track.id })}
 											/>
-											{!hasCover && <TrackIcon track={track} />}
+											{!hasCover && !number && <TrackIcon track={track} />}
 										</div>
 										{expandedRows.length > 0 && (
 											<PropertyTree rows={expandedRows} />

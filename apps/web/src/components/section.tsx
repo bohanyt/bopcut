@@ -249,7 +249,7 @@ export function SectionFields({
 
 /** Two fields side by side; the panel one of them opens goes under both, as wide as the two. */
 export function FieldPair({ children }: { children: React.ReactNode }) {
-	return <div className="grid grid-cols-2 gap-2 [&>[data-rules-panel]]:order-1 [&>[data-rules-panel]]:col-span-2">{children}</div>;
+	return <div data-field-pair="" className="grid grid-cols-2 gap-2 [&>[data-rules-panel]]:order-1 [&>[data-rules-panel]]:col-span-2">{children}</div>;
 }
 
 export function SectionField({
@@ -267,7 +267,7 @@ export function SectionField({
 	className?: string;
 }) {
 	return (
-		<div className={cn("flex flex-col gap-2", className)}>
+		<div data-field="" className={cn("flex flex-col gap-2", className)}>
 			<div className="flex min-h-4 items-center gap-1.5">
 				{/* On touch, far enough apart that the areas around two buttons do not meet. */}
 				{beforeLabel && <div className="flex items-center gap-1.5 pointer-coarse:gap-5.5">{beforeLabel}</div>}
