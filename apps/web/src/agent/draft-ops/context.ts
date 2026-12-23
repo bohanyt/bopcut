@@ -52,6 +52,8 @@ export type DraftContext = {
 	readonly templateOf: OwnTemplateOf | undefined;
 	/** Whether a project media file has sound. */
 	readonly hasSound: (mediaId: string) => boolean;
+	/** The scenes as they were before the draft: what a picture of the timeline showed. */
+	readonly before: TScene[];
 	/** The scenes as the draft has changed them so far. */
 	list: TScene[];
 	/** The current op keeps what the person changed (`onConflict: "keep"`). */

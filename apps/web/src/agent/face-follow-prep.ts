@@ -6,6 +6,7 @@ import { traceFaces } from "@/reframe/follow-trace";
 import { piecesOf } from "@/timeline/range-cut";
 import type { TimelineElement, VideoElement } from "@/timeline/types";
 import { TICKS_PER_SECOND } from "@/wasm";
+import { isFraction, seenPoint } from "./seen-point";
 
 const REASONS: Record<FollowFailure, string> = {
 	"not-video": "the clip is not a video",
@@ -16,7 +17,6 @@ const REASONS: Record<FollowFailure, string> = {
 };
 
 const round = (value: number) => Math.round(value * 1000) / 1000;
-const fraction = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1;
 
 /**
  * What following the face of `op` on `clip` (a root video clip) and the pieces cuts split off it on its `track`
@@ -24,16 +24,22 @@ const fraction = (value: unknown): value is number => typeof value === "number" 
  * `media` is the size of the clip's picture; `readFrames` reads its frames (null: its file is not there).
  */
 export async function followForDraft({ op, clip, track, media, canvas, readFrames }: {
-	op: { point?: unknown; at?: unknown }; clip: VideoElement; track: { elements: readonly TimelineElement[] }; media: { width?: number; height?: number } | undefined;
+	op: { point?: unknown; seen?: unknown; at?: unknown }; clip: VideoElement; track: { elements: readonly TimelineElement[] }; media: { width?: number; height?: number } | undefined;
 	canvas: { width: number; height: number }; readFrames: FrameReader | null;
 }): Promise<FollowedClip[] | string> {
-	const point = op.point as { x?: unknown; y?: unknown } | undefined;
-	if (!point || typeof point !== "object" || !fraction(point.x) || !fraction(point.y)) return "point must be {x, y} in fractions of the clip's picture, from its top left";
+	const given = op.point as { x?: unknown; y?: unknown } | undefined;
+	if (op.seen === undefined && (!given || typeof given !== "object" || !isFraction(given.x) || !isFraction(given.y))) {
+		return "point must be {x, y} in fractions of the clip's picture, from its top left; or give seen {x, y}, in fractions of the frame that get_frames shows";
+	}
+	if (op.seen !== undefined && op.point !== undefined) return "give seen (in the frame) or point (in the clip's own picture), not both";
 	const start = clip.startTime / TICKS_PER_SECOND;
 	const end = start + clip.duration / TICKS_PER_SECOND;
 	const at = op.at === undefined ? start : op.at;
 	if (typeof at !== "number" || !Number.isFinite(at) || at < start || at > end) return `at must be root timeline seconds inside the clip, from ${round(start)} to ${round(end)}`;
 	if (!readFrames || !media?.width || !media.height) return "the clip's media is not loaded";
+	const point = op.seen === undefined ? (given as { x: number; y: number })
+		: seenPoint({ seen: op.seen, clip, media: { width: media.width, height: media.height }, canvas, seconds: at - start });
+	if (typeof point === "string") return point;
 	try {
 		const clips = piecesOf(track, clip).sort((a, b) => a.trimStart - b.trimStart);
 		const plans = await traceFaces({
