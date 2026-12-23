@@ -122,7 +122,8 @@ export async function traceFaces({ clips, seedClip, media, canvas, seed, seedLoc
 	const { width: frameWidth, height: frameHeight } = frames[0];
 	const seedIndex = starts[seedClip] + Math.max(0, Math.min(parts[seedClip].times.length - 1, Math.round(seedLocal * FOLLOW_FPS)));
 	const start = { index: seedIndex, x: ((seed.x - allowed.x) / allowed.width) * frameWidth, y: ((seed.y - allowed.y) / allowed.height) * frameHeight };
-	const patch = Math.max(4, Math.round(frameWidth * 0.03));
+	// Large enough for both eyes of a face that fills a part of the picture: one eye alone looks like the other.
+	const patch = Math.max(4, Math.round(frameWidth * 0.05));
 	if (patchDetail({ frame: frames[seedIndex], x: start.x, y: start.y, half: patch }) < MIN_DETAIL) return "no-detail";
 	const track = trackPoint({ frames, seed: start, options: { patch, search: Math.max(8, Math.round(frameWidth * 0.06)) } });
 	const samples = parts.map(({ localTimes }, part): FollowSample[] => track.slice(starts[part], starts[part] + localTimes.length).map((sample, index) => ({

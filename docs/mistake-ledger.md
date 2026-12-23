@@ -39,6 +39,7 @@ New entries take the next ID. `apps/web/src/agent/mistake-ledger.test.ts` fails 
 | L025 | Cuts and sounds were placed at times of the long video, not of the short: `sceneId` was left out without a word by the tools that read. | #2149 | `apps/web/src/agent/mcp.test.ts` › get_status of a Mix lists that Mix, not the timeline that is open, and an argument no tool has is told (L025) |
 | L026 | No pictures of the things that are named, because an icon needed its exact library name: "cat" was refused. | #2151 | `apps/web/src/agent/icons.test.ts` › a thing becomes its colour emoji, at a sticker's size (L026) |
 | L027 | Captions missing from the video: the last word ended a rounding error after its caption, the caption was refused, and the answer only said the draft was applied. | #2154 | `apps/web/src/text/caption.test.ts` › small misfits of real speech times are put right, and what is refused is named (L027) |
+| L028 | A followed face sat beside the middle of a vertical video: the point given was right, but on a plainly drawn face it moved over to an eye within a second. | #2155 | `apps/web/src/reframe/__tests__/point-track.test.ts` › the nose of a plain drawn face stays the nose: it does not wander off to an eye (L028) |
 
 ## Scorecard
 

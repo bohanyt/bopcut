@@ -49,9 +49,49 @@ test("a frame without the face holds the point and marks it lost; it is found ag
 	}
 });
 
-test("a seed whose patch leaves the frame tracks nothing", () => {
+test("a seed outside the frame tracks nothing", () => {
 	const frames = [frame(0, path(0)), frame(0.1, path(1))];
-	expect(trackPoint({ frames, seed: { index: 0, x: 2, y: 2 } }).every(({ lost }) => lost)).toBe(true);
+	expect(trackPoint({ frames, seed: { index: 0, x: -2, y: 2 } }).every(({ lost }) => lost)).toBe(true);
+});
+
+/** A plain drawn face: flat skin, two eyes alike that blink, a mouth that opens and shuts. */
+function drawn(index: number, at: { x: number; y: number }): GrayFrame {
+	const data = new Uint8Array(W * H).fill(190);
+	const oval = (cx: number, cy: number, rx: number, ry: number, value: number) => {
+		for (let y = 0; y < H; y++) {
+			for (let x = 0; x < W; x++) {
+				// The edge is soft, as it is in a small copy of a video frame.
+				const inside = Math.min(1, Math.max(0, 0.5 + (1 - Math.hypot((x - cx) / rx, (y - cy) / ry)) * Math.min(rx, ry)));
+				data[y * W + x] = Math.round(data[y * W + x] * (1 - inside) + value * inside);
+			}
+		}
+	};
+	const blink = index % 25 > 21;
+	oval(at.x, at.y, 19, 24, 205);
+	for (const side of [-7.8, 7.8]) {
+		oval(at.x + side, at.y - 5, 3, blink ? 0.6 : 2.6, 255);
+		if (!blink) oval(at.x + side, at.y - 5, 1.2, 1.4, 20);
+	}
+	oval(at.x, at.y + 7, 6.5, 0.6 + 3.4 * Math.abs(Math.sin(index * 1.3)), 70);
+	return { time: index / 10, width: W, height: H, data };
+}
+
+test("the nose of a plain drawn face stays the nose: it does not wander off to an eye (L028)", () => {
+	const at = (index: number) => ({ x: 60 + 4 * Math.sin(index / 7), y: 45 + 2 * Math.sin(index / 5) });
+	const frames = Array.from({ length: 60 }, (_, index) => drawn(index, at(index)));
+	for (const [dx, dy] of [[0, 0], [-2, 0], [2, 1], [-1, 3], [1, -2]]) {
+		const samples = trackPoint({ frames, seed: { index: 0, x: at(0).x + dx, y: at(0).y + dy }, options: { patch: 12, search: 14 } });
+		const off = samples.map(({ x, y }, index) => Math.hypot(x - dx - at(index).x, y - dy - at(index).y));
+		expect(Math.max(...off)).toBeLessThanOrEqual(3);
+	}
+});
+
+test("a face in the corner of the picture is followed", () => {
+	const at = (index: number) => ({ x: W - 9 + Math.round(2 * Math.sin(index / 4)), y: H - 8 + Math.round(Math.sin(index / 3)) });
+	const frames = Array.from({ length: 30 }, (_, index) => drawn(index, at(index)));
+	const samples = trackPoint({ frames, seed: { index: 0, ...at(0) }, options: { patch: 12, search: 8 } });
+	expect(samples.some(({ lost }) => lost)).toBe(false);
+	for (const [index, { x, y }] of samples.entries()) expect(Math.hypot(x - at(index).x, y - at(index).y)).toBeLessThanOrEqual(2);
 });
 
 const sample = (time: number, x: number, y = 0, lost = false): TrackSample => ({ time, x, y, score: 1, lost });
