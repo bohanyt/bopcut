@@ -36,6 +36,7 @@ New entries take the next ID. `apps/web/src/agent/mistake-ledger.test.ts` fails 
 | L022 | One frame of the shot below flashed at a cut shared by two tracks: the seconds of one clip were rounded up, a hair past the frame. | #2145 | `apps/web/src/agent/touching.test.ts` › rounded seconds stand for a frame: a clip that follows a shot on another track starts and ends with it, without a flash (L022) |
 | L023 | A clip could not be split into the game and the facecam in the draft that added it: the size of its picture was looked up in the project only. | #2145 | `apps/web/src/reframe/__tests__/split-layout-op.test.ts` › a clip added in the same draft can be split: its size comes with its file (L023) |
 | L024 | Captions grew and moved with a zoom on the face: the zoom was put above every track, with `index: 0`. | #2148 | `apps/web/src/agent/when.test.ts` › a clip starts as its words are said and lasts as long as they do, and a zoom leaves the captions their size (L024) |
+| L025 | Cuts and sounds were placed at times of the long video, not of the short: `sceneId` was left out without a word by the tools that read. | #2149 | `apps/web/src/agent/mcp.test.ts` › get_status of a Mix lists that Mix, not the timeline that is open, and an argument no tool has is told (L025) |
 
 ## Scorecard
 

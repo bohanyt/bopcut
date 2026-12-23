@@ -97,7 +97,9 @@ test("initialize negotiates the protocol version and lists the tools, marking th
 	const optional = ["make_voice", "separate_voice", "cut_out_subject", "upscale_clip", "image_to_3d", "rig_model"];
 	const all = MCP_TOOLS.map(({ name }) => name);
 	const offered = async () => (await rpc("tools/list")).result.tools.map(({ name }: { name: string }) => name);
-	const plus = (...names: string[]) => all.filter((name) => names.includes(name) || !optional.includes(name));
+	// The small ops need live sync; without it they could only refuse.
+	const live = ["read_timeline", "apply_ops", "read_changes"];
+	const plus = (...names: string[]) => all.filter((name) => names.includes(name) || (!optional.includes(name) && !live.includes(name)));
 	expect(tools.map(({ name }: { name: string }) => name)).toEqual(plus());
 	options = { ...closedEditor, tts: "speak" };
 	expect(await offered()).toEqual(plus("make_voice"));
@@ -110,7 +112,15 @@ test("initialize negotiates the protocol version and lists the tools, marking th
 	options = { ...closedEditor, autoRig: "unirig" };
 	expect(await offered()).toEqual(plus("rig_model"));
 	options = { ...closedEditor, tts: "speak", separate: "split", cutout: "matte", upscale: "esrgan", imageTo3d: "trellis", autoRig: "unirig" };
-	expect(await offered()).toEqual(all);
+	expect(await offered()).toEqual(plus(...optional));
+	expect(known.result.instructions).not.toContain("apply_ops");
+	process.env.BOPENCUT_LIVE_SYNC = "1";
+	try {
+		expect(await offered()).toEqual(all);
+		expect((await rpc("initialize", {})).result.instructions).toContain("apply_ops");
+	} finally {
+		delete process.env.BOPENCUT_LIVE_SYNC;
+	}
 	for (const name of optional) expect(MCP_TOOLS.find((tool) => tool.name === name)?.annotations.destructiveHint).toBe(true);
 	options = closedEditor;
 	const writers = ["create_project", "make_character", "add_to_brief", "propose_candidates", "set_script", "set_glossary", "get_words", "read_link", "save_takes", "save_editor_timeline", "plan_clean_takes", "submit_draft", "export_video", "get_frames", "save_version", "reduce_noise", "remove_area", "reverse_clip", "stabilize_clip", "convert_video", "join_recording", "apply_ops", "import_bundle", "update_project", "make_animation", "cancel_job"];
@@ -119,7 +129,7 @@ test("initialize negotiates the protocol version and lists the tools, marking th
 	}
 	const destructive = tools.filter(({ annotations }: { annotations: { destructiveHint: boolean } }) => annotations.destructiveHint);
 	// reduce_noise, remove_area, reverse_clip and stabilize_clip need nothing installed, and replace overwrites an earlier file, as separate_voice does.
-	expect(destructive.map(({ name }: { name: string }) => name)).toEqual(["set_script", "set_glossary", "submit_draft", "apply_ops", "reduce_noise", "remove_area", "reverse_clip", "stabilize_clip", "make_character", "make_animation", "cancel_job"]);
+	expect(destructive.map(({ name }: { name: string }) => name)).toEqual(["set_script", "set_glossary", "submit_draft", "reduce_noise", "remove_area", "reverse_clip", "stabilize_clip", "make_character", "make_animation", "cancel_job"]);
 	const notified = await post({ jsonrpc: "2.0", method: "notifications/initialized" });
 	expect(notified.status).toBe(202);
 	const batch = await (await post([{ jsonrpc: "2.0", id: "a", method: "ping" }, { jsonrpc: "2.0", method: "notifications/initialized" }])).json();
@@ -293,6 +303,62 @@ test("get_status answers in short by default, a part with from and to, clips in 
 		expect((await call("list_versions", { projectId: "demo" }, "http://127.0.0.1:3000/api/mcp?tools=few")).isError).toBeUndefined();
 	} finally {
 		await fs.rm(path.join(workspace, "sync"), { recursive: true, force: true });
+	}
+});
+
+test("get_status of a Mix lists that Mix, not the timeline that is open, and an argument no tool has is told (L025)", async () => {
+	const project = path.join(workspace, "projects", "mixed");
+	const [root] = fixture();
+	const [short] = fixture();
+	short.tracks.overlay = [];
+	await fs.mkdir(project, { recursive: true });
+	await fs.writeFile(path.join(project, "project.json"), JSON.stringify({ version: CURRENT_PROJECT_VERSION,
+		metadata: { id: "mixed", name: "My week", mode: "editing", createdAt: "2026-11-01T00:00:00.000Z", updatedAt: "2026-11-02T00:00:00.000Z" },
+		settings: { canvasSize: { width: 1920, height: 1080 }, fps: { numerator: 30, denominator: 1 } },
+		scenes: [{ ...root, isMain: true }, { ...short, id: "mix-tall", name: "Short", isMain: false, canvasSize: { width: 1080, height: 1920 } }], currentSceneId: root.id }));
+	try {
+		const { structuredContent, content: [{ text }] } = await call("get_status", { projectId: "mixed", sceneId: "mix-tall" });
+		expect(text).toContain('"My week" (mixed) · Mix "Short" (mix-tall) · 1080x1920 · 30 fps');
+		expect(text).toContain("- bg video 0–10 s");
+		expect(text).not.toContain("- title text");
+		expect(structuredContent).toEqual({ projectId: "mixed", syncedAt: null });
+		expect((await call("get_status", { projectId: "mixed", sceneId: "mix-tall", ids: ["bg", "title"] })).structuredContent).toMatchObject({ clips: [{ id: "bg" }], missing: ["title"] });
+		expect((await call("get_status", { projectId: "mixed", sceneId: "gone" })).content[0].text).toBe('No Mix "gone" in this project: list_mixes names them.');
+		expect((await call("read_transcript", { projectId: "mixed", sceneId: "mix-tall", media: "talk" })).content[0].text).toContain("Pass media or sceneId, not both");
+		const wrong = await call("get_status", { projectId: "mixed", scene: "mix-tall" });
+		expect(wrong).toMatchObject({ isError: true, content: [{ text: "get_status takes no scene. It takes projectId, sceneId, from, to, ids, detail." }] });
+		// One that picks nothing is left out, and told after the answer.
+		const extra = await call("get_status", { projectId: "mixed", sceneId: "mix-tall", waitSeconds: 5 });
+		expect(extra.isError).toBeUndefined();
+		expect(extra.content.map(({ text }: { text: string }) => text)).toEqual([text, "get_status takes no waitSeconds: left out. It takes projectId, sceneId, from, to, ids, detail."]);
+	} finally {
+		await fs.rm(project, { recursive: true, force: true });
+	}
+});
+
+test("an empty open timeline names the Mix that has the clips, and a recording is found without its file's ending", async () => {
+	const project = path.join(workspace, "projects", "elsewhere"), metadata = path.join(project, "media", "_metadata");
+	const [root] = fixture();
+	const { params: _params, ...clip } = audio("voice", 0, 8);
+	const none = { overlay: [], main: { ...root.tracks.main, elements: [] }, audio: [] };
+	await fs.mkdir(metadata, { recursive: true });
+	await fs.writeFile(path.join(metadata, "media-voice.json"), JSON.stringify({ name: "my week.mp4", duration: 8, words: [{ text: "hello", start: 1, end: 2 }, { text: "world", start: 3, end: 4 }] }));
+	await fs.writeFile(path.join(project, "project.json"), JSON.stringify({ version: CURRENT_PROJECT_VERSION,
+		metadata: { id: "elsewhere", name: "My week", mode: "editing", createdAt: "2026-11-01T00:00:00.000Z", updatedAt: "2026-11-02T00:00:00.000Z" },
+		settings: { canvasSize: { width: 1920, height: 1080 }, fps: { numerator: 30, denominator: 1 } },
+		scenes: [{ ...root, isMain: true, tracks: none }, { ...root, id: "mix-tall", name: "Short", isMain: false, tracks: { ...none, audio: [{ ...root.tracks.audio[0], elements: [clip] }] } }], currentSceneId: root.id }));
+	try {
+		const projectId = "elsewhere", note = 'This timeline is empty. The clips are in "Short": pass sceneId "mix-tall".';
+		expect((await call("plan_silence_cuts", { projectId, audioCheck: false })).structuredContent).toMatchObject({ ops: [], note });
+		expect((await call("check", { projectId })).structuredContent).toMatchObject({ checks: [], note });
+		expect((await call("read_transcript", { projectId })).content[0].text).toBe(note);
+		expect((await call("get_status", { projectId })).content[0].text).toStartWith(note);
+		expect((await call("read_transcript", { projectId, sceneId: "mix-tall" })).content[0].text).toContain("hello");
+		expect((await call("plan_silence_cuts", { projectId, sceneId: "mix-tall", audioCheck: false })).structuredContent.note).toBeUndefined();
+		expect((await call("read_transcript", { projectId, media: "My week" })).content[0].text).toContain("hello");
+		expect((await call("read_transcript", { projectId, media: "holiday" })).content[0].text).toBe('No project media matches this name or media ID. The project has "my week.mp4".');
+	} finally {
+		await fs.rm(project, { recursive: true, force: true });
 	}
 });
 

@@ -99,8 +99,8 @@ export function shortStatus(snapshot: Snapshot | null, { from = 0, to = Infinity
 	const open = (snapshot.notes ?? []).filter((note: { resolved?: boolean }) => !note.resolved).length;
 	const state = [snapshot.ready === false && "not ready", snapshot.missingMedia?.length && `${snapshot.missingMedia.length} media missing`, snapshot.saveError && `save failed: ${snapshot.saveError}`].filter(Boolean);
 	const lines = [
-		`${shown(snapshot.projectName ?? snapshot.projectId)} (${snapshot.projectId}) · ${snapshot.canvas?.width}x${snapshot.canvas?.height} · ${snapshot.fps ? round(snapshot.fps.numerator / snapshot.fps.denominator) : "?"} fps · ${round(end)} s${state.length ? ` · ${state.join(", ")}` : ""}`,
-		`basedOn ${snapshot.syncedAt} · ${open} open note${open === 1 ? "" : "s"} (get_notes)${snapshot.selection?.selected?.length ? ` · selected ${snapshot.selection.selected.map((clip: Clip) => nameOf(clip)).join(", ")}` : ""}${typeof snapshot.selection?.playhead === "number" ? ` · playhead ${round(snapshot.selection.playhead)} s` : ""}`,
+		`${shown(snapshot.projectName ?? snapshot.projectId)} (${snapshot.projectId})${snapshot.sceneName ? ` · Mix ${shown(snapshot.sceneName)} (${snapshot.sceneId})` : ""} · ${snapshot.canvas?.width}x${snapshot.canvas?.height} · ${snapshot.fps ? round(snapshot.fps.numerator / snapshot.fps.denominator) : "?"} fps · ${round(end)} s${state.length ? ` · ${state.join(", ")}` : ""}`,
+		`${snapshot.syncedAt ? `basedOn ${snapshot.syncedAt} · ` : ""}${open} open note${open === 1 ? "" : "s"} (get_notes)${snapshot.selection?.selected?.length ? ` · selected ${snapshot.selection.selected.map((clip: Clip) => nameOf(clip)).join(", ")}` : ""}${typeof snapshot.selection?.playhead === "number" ? ` · playhead ${round(snapshot.selection.playhead)} s` : ""}`,
 		`Times in seconds; positions are pixels from the centre. ${from > 0 || to < Infinity ? `Only clips in ${span(from, Math.min(to, end))}. ` : ""}Tracks, top first:`,
 	];
 	for (const lane of tracks) lines.push(...laneLines(lane, from, to, ""));
