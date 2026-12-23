@@ -31,6 +31,9 @@ export type CutoutInput = ToolSource & {
 	replace: boolean;
 };
 
+/** Makes the matte of a video in place of the command; `still` is a picture held for a second. */
+export type MatteMaker = (files: { range: string; matte: string; still: boolean }, signal: AbortSignal) => Promise<void>;
+
 /** A picture is cut out at no more than this on its long side; its matte is scaled up to a larger one. */
 const MAX_PICTURE_SIDE = { long: 1920, short: 1920 };
 /**
@@ -42,22 +45,22 @@ const HELD = { fps: 25, seconds: 1, matteAt: 0.5 };
 /**
  * Cuts the subject out of a range of a video, or out of a picture, with the configured command (BOPENCUT_CUTOUT), called as
  * `<BOPENCUT_CUTOUT> --in IN.mp4 --matte MATTE.mp4` (a picture as a second of video). A failed, cancelled or timed-out run leaves an
- * earlier file of the same name as it was.
+ * earlier file of the same name as it was. A `maker` makes the matte in place of the command (character-cutout.ts).
  */
 export async function cutoutCommand(input: CutoutInput, filesRoot: string, signal: AbortSignal, {
-	setting = process.env.BOPENCUT_CUTOUT, runner = runHeavyTool, ffmpeg = toolsFromEnv().ffmpeg, ffprobe = fileProbeCommand(ffmpeg[0]),
-}: { setting?: string; runner?: Runner; ffmpeg?: string[]; ffprobe?: string[] } = {}) {
+	setting = process.env.BOPENCUT_CUTOUT, runner = runHeavyTool, ffmpeg = toolsFromEnv().ffmpeg, ffprobe = fileProbeCommand(ffmpeg[0]), maker, maxSeconds = MAX_CUTOUT_SECONDS,
+}: { maker?: MatteMaker; maxSeconds?: number; setting?: string; runner?: Runner; ffmpeg?: string[]; ffprobe?: string[] } = {}) {
 	if (!cutoutName.test(input.name)) throw new Error("Pass --name with 1-64 letters, digits, - or _.");
-	const tool = setting?.trim() ? commandFromSetting(setting, "") : [];
-	if (!tool[0]) throw new Error("Set BOPENCUT_CUTOUT to a subject cutout command first (see AGENT.md, subject cutout).");
+	const tool = !maker && setting?.trim() ? commandFromSetting(setting, "") : [];
+	if (!maker && !tool[0]) throw new Error("Set BOPENCUT_CUTOUT to a subject cutout command first (see AGENT.md, subject cutout).");
 	if (!hasOneSource(input)) throw new Error("Pass a file under AGENT_FILES_ROOT (--file), or a project's media (--project-id with --media).");
 	const ranged = input.start !== undefined || input.end !== undefined;
 	const start = input.start ?? 0;
 	if (!(Number.isFinite(start) && start >= 0) || (input.end !== undefined && !(Number.isFinite(input.end) && input.end > start))) {
 		throw new Error("Pass --start from 0 and an --end after it, in seconds of the source.");
 	}
-	const tooLong = `Cut out at most ${MAX_CUTOUT_SECONDS / 60} minutes at a time: pass --start and --end.`;
-	if (input.end !== undefined && input.end - start > MAX_CUTOUT_SECONDS) throw new Error(tooLong);
+	const tooLong = `Cut out at most ${maxSeconds / 60} minutes at a time: pass --start and --end.`;
+	if (input.end !== undefined && input.end - start > maxSeconds) throw new Error(tooLong);
 
 	const source = await toolSourceFile(input, filesRoot);
 	const { base, folder } = await agentFilesFolder(filesRoot, "cutouts");
@@ -76,14 +79,14 @@ export async function cutoutCommand(input: CutoutInput, filesRoot: string, signa
 		if (!original || (!original.still && original.seconds === null)) throw new Error(`No picture in ${source.label}.`);
 		if (original.still && ranged) throw new Error(`${source.label} is a picture: leave out --start and --end.`);
 		// A whole file longer than one run is refused before anything is encoded.
-		if (input.end === undefined && original.seconds !== null && original.seconds - start > MAX_CUTOUT_SECONDS) throw new Error(tooLong);
+		if (input.end === undefined && original.seconds !== null && original.seconds - start > maxSeconds) throw new Error(tooLong);
 		const ext = original.still ? "png" : "webm";
 		const target = path.join(folder, `${input.name}.${ext}`);
 		if (!input.replace && await exists(target)) {
 			throw new Error(`cutouts/${input.name}.${ext} already exists. Pass --replace to make it again, or choose another --name.`);
 		}
 		const range = path.join(scratch, "in.mp4"), matte = path.join(scratch, "matte.mp4"), whole = path.join(scratch, "whole.png"), out = path.join(scratch, `cutout.${ext}`);
-		const length = input.end === undefined ? MAX_CUTOUT_SECONDS : input.end - start;
+		const length = input.end === undefined ? maxSeconds : input.end - start;
 		// Even sizes for H.264; the tool and the cutout get the same picture.
 		const h264 = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "12", "-pix_fmt", "yuv420p"];
 		let still: Probed | null = null;
@@ -100,7 +103,8 @@ export async function cutoutCommand(input: CutoutInput, filesRoot: string, signa
 		}
 		const picture = await probePicture(ffprobe, range, runner, active, filesRoot);
 		if (!picture || picture.seconds === null) throw new Error(`No picture in ${source.label}${ranged ? " in that range" : ""}.`);
-		await run(tool, ["--in", range, "--matte", matte], "subject cutout command", "BOPENCUT_CUTOUT");
+		if (maker) await maker({ range, matte, still: original.still }, active);
+		else await run(tool, ["--in", range, "--matte", matte], "subject cutout command", "BOPENCUT_CUTOUT");
 		const made = await probePicture(ffprobe, matte, runner, active, filesRoot);
 		if (!made || made.seconds === null) throw new Error("The subject cutout command finished without writing a video to --matte.");
 		const round2 = (value: number) => Math.round(value * 100) / 100;

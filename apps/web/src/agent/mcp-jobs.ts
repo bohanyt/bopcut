@@ -14,6 +14,7 @@ import type { DraftContext } from "./mcp-drafts";
 import { type FolderUpdate, updateFromFolder } from "./update-folder-server";
 import { separateCommand, separateName } from "./separate";
 import { denoiseCommand, isDenoiseChoice } from "./denoise";
+import { cutOutCharacter as cutOutCharacterOf } from "./character-cutout";
 import { cutoutCommand } from "./cutout";
 import { isUpscaleFactor, upscaleCommand } from "./upscale";
 import { imageTo3dCommand } from "./image-to-3d";
@@ -483,6 +484,13 @@ export const cutOutSubject = (args: Args, context: JobContext) => {
 	return rangeJob("cutout", input, tool.stage, tool.doing, (signal) => tool.run(input, context.filesRoot, signal, { setting }), context);
 };
 
+/** cut_out_character: the hidden browser runs the model, so it needs no setting; a slow graphics card gets an hour. */
+export const cutOutCharacter = (args: Args, context: JobContext) => {
+	const input = rangeInput(args);
+	return rangeJob("cutout", input, "cutting out", "cutting out the character",
+		(signal, says) => cutOutCharacterOf(input, context.filesRoot, signal, { origin: context.origin, launch: context.launch, stage: says }), context, UPSCALE_TIMEOUT_MS);
+};
+
 export const upscaleClip = (args: Args, context: JobContext) => {
 	const input = rangeInput(args);
 	const { scale } = args;
@@ -586,12 +594,12 @@ function rangeInput(args: Args): RangeInput {
 
 /** Runs a tool on a source as a job; one that takes longer than the CLI's default --timeout is stopped, and earlier files stay. */
 async function rangeJob(kind: "separate" | "denoise" | "cutout" | "upscale" | "remove" | "reverse" | "stabilize" | "model" | "rig", input: SourceInput, stage: string, doing: string,
-	run: (signal: AbortSignal) => Promise<Record<string, unknown>>, context: JobContext, timeoutMs = RANGE_TOOL_TIMEOUT_MS): Promise<JobAnswer> {
+	run: (signal: AbortSignal, says: (stage: string) => void) => Promise<Record<string, unknown>>, context: JobContext, timeoutMs = RANGE_TOOL_TIMEOUT_MS): Promise<JobAnswer> {
 	const controller = new AbortController();
 	const deadline = AbortSignal.timeout(timeoutMs);
-	const job = track(kind, input.media !== undefined ? input.projectId ?? null : null, controller, stage, async () => {
+	const job = track(kind, input.media !== undefined ? input.projectId ?? null : null, controller, stage, async (running) => {
 		try {
-			return await run(AbortSignal.any([controller.signal, deadline]));
+			return await run(AbortSignal.any([controller.signal, deadline]), (now) => { running.stage = now; });
 		} catch (error) {
 			if (deadline.aborted) throw new Error(`Timed out after ${timeoutMs / 1000} s while ${doing}; earlier files are unchanged.`);
 			throw error;

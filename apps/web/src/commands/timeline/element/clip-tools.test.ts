@@ -16,6 +16,7 @@ const { CutOutSubjectCommand, SeparateVoiceCommand } = await import("@/commands/
 const { clipSourceRange } = await import("./separate-voice");
 const { separateClipVoice } = await import("@/editing/separate-voice");
 const { cutOutClipSubject } = await import("@/editing/cut-out-subject");
+const { characterStage, cutOutClipCharacter } = await import("@/editing/cut-out-character");
 const { denoiseClip, loadDenoiseAi, resetDenoiseAi, useDenoiseAi } = await import("@/editing/denoise-clip");
 const { upscaleClip } = await import("@/editing/upscale-clip");
 const { reverseClip } = await import("@/editing/reverse-clip");
@@ -349,6 +350,44 @@ describe("Cut out subject", () => {
 		expect(fetched[1]).toBe("/api/agent/file?p=cutouts%2Fclip-1.webm");
 		expect(imported).toEqual(["cam cutout.webm | video/webm | cam · cutout"]);
 		expect(tracks().overlay.map((track) => track.elements.map((element) => (element as VideoElement).mediaId))).toEqual([["imported-cut"]]);
+	});
+});
+
+describe("Cut out character from the editor", () => {
+	test("sends the clip's source range with the run's id, asks how far that run is, and lays the cutout above the clip", async () => {
+		const clip = { ...video("cam", 3, 5), trimStart: t(2), trimEnd: t(13), sourceDuration: t(20) } as VideoElement;
+		const editor = setup(clip, true);
+		editor.media.importFile = (async () => ({ id: "imported-cut", duration: 5 }) as MediaAsset) as unknown as typeof editor.media.importFile;
+		const sent: Record<string, unknown>[] = [], followed: string[] = [];
+		let done: () => void = () => {};
+		const working = new Promise<void>((resolve) => { done = resolve; });
+		const fetchImpl = (async (url: string, init?: RequestInit) => {
+			if (url.startsWith("/api/agent/character?run=")) {
+				followed.push(url.split("=")[1]);
+				if (followed.length === 2) done();
+				return Response.json({ stage: "cutting out (40%)" });
+			}
+			if (url !== "/api/agent/character") return new Response(new Uint8Array(8));
+			sent.push(JSON.parse(String(init?.body)));
+			await working;
+			return Response.json({ cutout: "cutouts/clip-1-character.webm", duration: 5 });
+		}) as unknown as typeof fetch;
+		await cutOutClipCharacter({ editor, clip: { trackId: "t-main", elementId: "cam" }, fetchImpl, everyMs: 1 });
+		expect(sent).toEqual([{ run: expect.any(String), projectId: "p", mediaId: "media-cam", start: 2, end: 7 }]);
+		expect(new Set(followed)).toEqual(new Set([String(sent[0].run)]));
+		expect(tracks().overlay.map((track) => track.elements.map((element) => (element as VideoElement).mediaId))).toEqual([["imported-cut"]]);
+		// Nothing is asked once the server has answered.
+		const asked = followed.length;
+		await new Promise((resolve) => setTimeout(resolve, 10));
+		expect(followed.length).toBe(asked);
+	});
+
+	test("the notice says how far the download and the cutout are, in the person's language", () => {
+		const id = createTranslator("id");
+		expect(characterStage("downloading the model, once (42 of 176 MB)", "cam", id)).toBe("Mengunduh model pemotong, sekali ini saja: 42 dari 176 MB");
+		expect(characterStage("cutting out (40%)", "cam", id)).toBe("Memotong karakter dari cam: 40%");
+		expect(characterStage("putting the cutout together", "cam", id)).toStartWith("Hampir selesai");
+		expect(characterStage("opening the hidden browser", "cam", id)).toBeNull();
 	});
 });
 

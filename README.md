@@ -99,7 +99,7 @@ Banyak alat AI memberimu video jadi: suka atau tidak, ya itu hasilnya. Di sini A
 
 <table>
 <tr><td width="50%"><b>Caption per kata</b> yang menyala saat diucapkan, dengan gaya yang bisa kamu simpan</td><td width="50%"><b>Multicam:</b> beberapa kamera disamakan lewat suaranya, lalu ganti kamera sambil memutar</td></tr>
-<tr><td width="50%"><b>Ikuti titik:</b> teks atau stiker menempel di wajah, tangan, atau benda yang bergerak</td><td width="50%"><b>Green screen dan mask,</b> plus potong latar di belakang orang dengan alat tambahan</td></tr>
+<tr><td width="50%"><b>Ikuti titik:</b> teks atau stiker menempel di wajah, tangan, atau benda yang bergerak</td><td width="50%"><b>Green screen dan mask,</b> plus potong VTuber dari rekaman biasa, tanpa green screen</td></tr>
 <tr><td width="50%"><b>Keyframe di hampir semua hal</b>, dengan kurva, pegas, dan goyangan yang jalan sendiri</td><td width="50%"><b>Speed ramp, slow motion, putar mundur,</b> dan motion blur</td></tr>
 <tr><td width="50%"><b>LUT, kurva warna,</b> dan garis tepi seperti di thumbnail</td><td width="50%"><b>Stabilkan</b> rekaman yang goyang, dan <b>ikuti wajah</b> saat 16:9 jadi 9:16</td></tr>
 <tr><td width="50%"><b>Efek ala anime:</b> ledakan, garis kecepatan, kilauan, sabetan</td><td width="50%"><b>Cari SFX, lagu, dan gambar</b> dari dalam editor, lengkap dengan kreditnya</td></tr>

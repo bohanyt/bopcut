@@ -10,7 +10,7 @@ import { runClipTool, safeFileName } from "./clip-tool";
 
 type CutoutAnswer = { cutout: string; duration?: number };
 
-const hasSubject = (element: TimelineElement): element is VideoElement | ImageElement => element.type === "video" || element.type === "image";
+export const hasSubject = (element: TimelineElement): element is VideoElement | ImageElement => element.type === "video" || element.type === "image";
 
 /** Cuts the subject out of a video clip or a picture and lays the cutout above it. */
 export function cutOutClipSubject({ editor, clip, fetchImpl }: { editor: EditorCore; clip: ElementRef; fetchImpl?: typeof fetch }) {

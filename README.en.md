@@ -99,7 +99,7 @@ Many AI tools hand you a finished video to take or leave. Here the AI puts ordin
 
 <table>
 <tr><td width="50%"><b>Word-by-word captions</b> that light up as they are said, in styles you can save</td><td width="50%"><b>Multicam:</b> cameras lined up by their sound, then switch between them while it plays</td></tr>
-<tr><td width="50%"><b>Follow a point:</b> text or a sticker sticks to a face, a hand or a moving thing</td><td width="50%"><b>Green screen and masks,</b> plus cutting a person out of the background with an extra tool</td></tr>
+<tr><td width="50%"><b>Follow a point:</b> text or a sticker sticks to a face, a hand or a moving thing</td><td width="50%"><b>Green screen and masks,</b> plus cutting a VTuber out of a normal recording, no green screen needed</td></tr>
 <tr><td width="50%"><b>Keyframes on almost everything</b>, with curves, springs and wiggles that run by themselves</td><td width="50%"><b>Speed ramps, slow motion, reverse</b> and motion blur</td></tr>
 <tr><td width="50%"><b>LUTs, color curves</b> and an outline like on a thumbnail</td><td width="50%"><b>Stabilize</b> shaky footage, and <b>follow a face</b> when 16:9 becomes 9:16</td></tr>
 <tr><td width="50%"><b>Anime hits:</b> impact bursts, speed lines, sparkles, slashes</td><td width="50%"><b>Find sound effects, songs and pictures</b> from inside the editor, with their credits</td></tr>

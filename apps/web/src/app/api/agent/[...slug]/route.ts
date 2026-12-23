@@ -32,6 +32,7 @@ import { inside as resolveInsideRoot } from "@/agent/inside";
 import { renderPresence, renderRequest, renderWorker } from "@/agent/render-server";
 import { bundleResponse, markBundleImported, readInbox } from "@/agent/inbox";
 import { importReportResponse, importedBundleResponse } from "@/agent/bundle-import-server";
+import { handleCharacterGet, handleCharacterPost, matteFileResponse, matteReportResponse } from "@/agent/character-cutout";
 import { handleAccounts } from "@/accounts/server";
 import { handleScriptGet, handleScriptPut } from "@/agent/script-server";
 import { bannedMediaOf } from "@/agent/asset-facts-server";
@@ -139,6 +140,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
 	if (slug[0] === "glossary" && slug.length === 1) return handleGlossaryGet(req, WORKSPACE);
 	// Whether Separate voice, Cut out subject, Upscale, Make 3D model and Add a skeleton can run (their commands are set).
 	if ((slug[0] === "separate" || slug[0] === "cutout" || slug[0] === "upscale" || slug[0] === "model3d" || slug[0] === "rig" || slug[0] === "denoise" || slug[0] === "remove-area" || slug[0] === "reverse" || slug[0] === "stabilize") && slug.length === 1) return handleToolGet(slug[0]);
+	// What a running Cut out character is doing, and the files its hidden browser reads (agent/character-cutout.ts).
+	if (slug[0] === "character" && slug.length === 1) return handleCharacterGet(req);
+	if (slug[0] === "matte" && slug.length === 2) return matteFileResponse(req, slug[1]);
 	// Open in Blender: whether this computer has it, and a model saved there (agent/blender-server.ts).
 	if (slug[0] === "blender" && slug.length <= 2) return handleBlender(req, slug[1]);
 	// Whether Read aloud can run (BOPENCUT_TTS is set).
@@ -219,6 +223,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 	if (slug[0] === "glossary" && slug.length === 1) return handleGlossaryPost(req, WORKSPACE);
 	// Separate voice, cut out the subject, upscale a clip, make a 3D model of a picture or give a model a skeleton through the tool (agent/tool-route.ts).
 	if ((slug[0] === "separate" || slug[0] === "cutout" || slug[0] === "upscale" || slug[0] === "model3d" || slug[0] === "rig" || slug[0] === "denoise" || slug[0] === "remove-area" || slug[0] === "reverse" || slug[0] === "stabilize") && slug.length === 1) return handleToolPost(req, slug[0], { filesRoot: FILES_ROOT });
+	// Cut out character: an anime character or a VTuber out of a clip, and the answers of the hidden browser that does it.
+	if (slug[0] === "character" && slug.length === 1) return handleCharacterPost(req, { filesRoot: FILES_ROOT });
+	if (slug[0] === "matte" && slug.length === 2) return matteReportResponse(req, slug[1]);
 	// Line up by sound: which recordings match, and where each one starts.
 	if (slug[0] === "line-up" && slug.length === 1) return handleLineUp(req);
 	// The beats of a media file's music, for the marks on its clips.
