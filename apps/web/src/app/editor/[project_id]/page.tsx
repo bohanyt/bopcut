@@ -227,6 +227,9 @@ function PhoneLayout({ preview }: { preview: ReactNode }) {
 	const setSheet = usePhoneSheet((state) => state.setSheet);
 	// The Script panel shares the preview's part of the screen: open, it gets more of it.
 	const script = useScriptPanel((state) => state.open);
+	const upright = useEditor((e) => { const size = e.project.getActiveOrNull()?.settings.canvasSize; return !!size && size.height > size.width; });
+	// An upright video needs the height; a wide one is held by the screen's width. A sheet over the lower part leaves less room.
+	const share = script ? "basis-[66%]" : sheet ? "basis-[36%]" : upright ? "basis-[50%]" : "basis-[43%]";
 	// Closed when the layout goes (a wider window, another page), as a state of its own would be.
 	useEffect(() => () => usePhoneSheet.getState().setSheet(null), []);
 	const sheetSwitch = useRef<HTMLDivElement>(null);
@@ -235,7 +238,7 @@ function PhoneLayout({ preview }: { preview: ReactNode }) {
 	const closeSheet = useBackClosesSheet({ open: sheet !== null, close: () => setSheet(null), sheetRef: sheetContent });
 	return (
 		<div className="flex size-full flex-col gap-1.5 px-2 pb-2">
-			<div className={cn("min-h-0 shrink-0", script ? "basis-[66%]" : "basis-[36%]")} data-phone-preview="">{preview}</div>
+			<div className={cn("min-h-0 shrink-0", share)} data-phone-preview="">{preview}</div>
 			<PhoneAngles>
 				<Button variant="outline" size="sm" className="flex-1" onClick={() => setSheet("assets")}>{t("editor.phone.assets")}</Button>
 				<Button variant="outline" size="sm" className="flex-1" onClick={() => setSheet("properties")}>{t("editor.phone.properties")}</Button>

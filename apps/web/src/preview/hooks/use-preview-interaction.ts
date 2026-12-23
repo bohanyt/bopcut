@@ -94,7 +94,6 @@ export function usePreviewInteraction({
 		editingText: controller.editingText,
 		editText: controller.editText,
 		commitTextEdit: controller.commitTextEdit,
-		cancelTextEdit: controller.cancelTextEdit,
 		previewTextEdit: controller.previewTextEdit,
 	};
 }
