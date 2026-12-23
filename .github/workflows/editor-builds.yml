@@ -75,6 +75,10 @@ jobs:
           curl -fsS -o /dev/null http://127.0.0.1:3111/
           curl -fsS http://127.0.0.1:3111/api/mcp -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" \
             -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | grep -q submit_draft
+          # Text drawn by the server: on Windows, a pack without the canvas library's data file ends the process here.
+          (cd .git/bopencut-local/builds/*/ && node -e 'const { createCanvas } = require("./node_modules/@napi-rs/canvas");
+            const context = createCanvas(200, 50).getContext("2d"); context.font = "20px sans-serif"; context.fillText("Text", 5, 30);
+            console.log("The packed editor measures text:", context.measureText("Text").width);')
           du -sm .git/bopencut-local/builds ready
 
       # How everyone gets a new version: a copy that runs a published one finds this one when it starts.
