@@ -92,7 +92,7 @@
       }
     }
   }
-  html.dark:is([data-editor-style="premiere"], [data-editor-style="after-effects"], [data-editor-style="filmora"], [data-editor-style="capcut"]):has(.editor-chrome) {
+  html.dark:is([data-editor-style="premiere"], [data-editor-style="after-effects"], [data-editor-style="resolve"], [data-editor-style="filmora"], [data-editor-style="capcut"]):has(.editor-chrome) {
     --look-thumb: #e2e2e2;
   }
 }

@@ -119,13 +119,8 @@ export function TabBar() {
 								onClick={() => open(entry)}
 								className={cn(
 									"focus-visible:ring-ring relative flex shrink-0 items-center justify-center whitespace-nowrap outline-none focus-visible:ring-1",
-<<<<<<< HEAD
-									words ? "h-7 px-2 text-xs pointer-coarse:h-9" : "h-12 min-w-11 flex-auto shrink-0 flex-col gap-1 rounded-sm px-1 text-[0.6875rem] leading-none [&_svg]:size-4.5",
-									selected ? cn(words ? "text-foreground" : "text-primary font-medium") : "text-muted-foreground hover:text-foreground",
-=======
-									low ? "h-7 gap-1.5 px-2 text-xs [&_svg]:size-3.5" : "h-12 min-w-11 flex-auto shrink-0 flex-col gap-1 rounded-sm px-1 text-[0.6875rem] leading-none [&_svg]:size-4.5",
+									low ? "h-7 gap-1.5 px-2 text-xs pointer-coarse:h-9 [&_svg]:size-3.5" : "h-12 min-w-11 flex-auto shrink-0 flex-col gap-1 rounded-sm px-1 text-[0.6875rem] leading-none [&_svg]:size-4.5",
 									selected ? cn(low ? "text-foreground" : "text-primary font-medium") : "text-muted-foreground hover:text-foreground",
->>>>>>> 0646e18d0 (WIP resolve style)
 								)}
 							>
 								{look !== "words" && <entry.icon />}

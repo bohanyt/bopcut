@@ -215,7 +215,12 @@
     [data-properties-tabs] {
       padding-inline: 0.25rem;
       button {
-        height: 2rem;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 0.25rem;
+        height: 2.75rem;
         font-size: 0.75rem;
         font-weight: 400;
       }

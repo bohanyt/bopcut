@@ -122,13 +122,8 @@ export const PreviewToolbar = memo(function PreviewToolbar({
 						<div className="flex items-center"><PreviewScrubber /></div>
 					</>
 				)}
-<<<<<<< HEAD
 				<div className={cn("items-center", inline ? "flex flex-wrap justify-between gap-y-1" : "grid grid-cols-[1fr_auto_1fr]")}>
-					{inline ? null : <span />}
-=======
-				<div className={cn("items-center", inline ? "flex justify-between" : "grid grid-cols-[1fr_auto_1fr]")}>
 					{titled ? <div className="flex items-center gap-2">{isFullscreen && <TimecodeDisplay />}<ZoomSelect /><QualitySelect /><CompoundSceneLabel /></div> : inline ? null : <span />}
->>>>>>> 0646e18d0 (WIP resolve style)
 					<Transport />
 					<div className="ml-auto flex min-w-0 items-center justify-self-end gap-2">
 						{inline && <><CompoundSceneLabel /><QualitySelect /><ZoomSelect /></>}
