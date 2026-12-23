@@ -42,8 +42,10 @@ export function viewOf({ shot, on, from, to }: Shot, people: readonly Person[], 
 	const inside = (orbit: number, distance: number) => !walls || (Math.abs(x + Math.sin(radians(orbit)) * distance) < walls.side && z + Math.cos(radians(orbit)) * distance > walls.back);
 	if (shot === "over-shoulder") {
 		const [behind] = places, other = places[1] ?? people.find(({ name }) => name !== on[0])?.at(time) ?? { x: behind.x, z: behind.z + 1.5 };
-		const orbit = upright(degrees(Math.atan2(behind.x - other.x, behind.z - other.z)) + 16);
-		return { x: (behind.x + other.x) / 2, z: (behind.z + other.z) / 2, y: y - low, distance: Math.hypot(behind.x - other.x, behind.z - other.z) / 2 + 2.4, orbit, elevation, blocked: false };
+		// The nearer they stand, the further to the side, or one hides the other.
+		const apart = Math.hypot(behind.x - other.x, behind.z - other.z), aside = Math.max(16, degrees(Math.asin(Math.min(0.88, 0.8 / Math.max(0.1, apart)))));
+		const straight = degrees(Math.atan2(behind.x - other.x, behind.z - other.z)), orbit = upright(straight + (straight > 0 ? -aside : aside));
+		return { x: (behind.x + other.x) / 2, z: (behind.z + other.z) / 2, y: y - low, distance: apart / 2 + 2.4, orbit, elevation, blocked: false };
 	}
 	const distance = Math.max((across + pad) / (2 * HALF * aspect) + Math.max(0, Math.max(...zs) - z), near[aspect > 1 ? 1 : 0]);
 	const plain = { x, z, y: y - low, distance, orbit: shot === "two" ? -6 : 0, elevation, blocked: false };

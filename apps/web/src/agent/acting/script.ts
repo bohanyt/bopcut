@@ -201,6 +201,8 @@ export function readAnimation(input: AnimationInput, names: string[], { heard, l
 
 const capital = (value: unknown) => (typeof value === "string" ? value.charAt(0).toUpperCase() + value.slice(1).toLowerCase() : value);
 const usesHands = (name: ActionName) => name in HANDS || ((GESTURE_NAMES as readonly string[]).includes(name) && gesture(name as GestureName).hands === true);
+/** As on a stage: whoever looks to the side is turned a little to the viewer, so the face is seen. */
+const cheat = (heading: number, most: number) => (Math.abs(heading) > most && Math.abs(heading) < 125 ? Math.sign(heading) * most : heading);
 const HANDS: Partial<Record<ActionName, true>> = { "take-out": true, "put-away": true };
 
 /** What each character ever holds: the parts its model needs. */
@@ -234,7 +236,7 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 		const heading = (who: string, faces: string, at: (name: string) => { x: number; z: number }): number => {
 			if (Object.hasOwn(HEADINGS, faces)) return HEADINGS[faces as keyof typeof HEADINGS];
 			const from = at(who), to = at(faces);
-			return Math.round((Math.atan2(to.x - from.x, to.z - from.z) * 180) / Math.PI);
+			return cheat(Math.round((Math.atan2(to.x - from.x, to.z - from.z) * 180) / Math.PI), 72);
 		};
 		for (const [order, { who, at, faces, holds }] of scene.cast.entries()) {
 			const spot = spotOf(at), others = scene.cast.filter((each) => each.who !== who).map((each) => spotOf(each.at)).filter(({ x }) => Math.abs(x) < 4);
@@ -271,7 +273,7 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 				const target = spotOf(action.spot!), taken = [...stage].find(([name, { body: other }]) => name !== action.who && Math.hypot(other.x - target.x, other.z - target.z) < 0.55);
 				if (taken) notes.push(`${action.label}: ${taken[0]} is already at ${action.spot}`);
 				if (mine.sits.at(-1)?.low) { gesture("stand").act(body, from, from + 0.3, [], !!mine.holds); mine.sits.push({ from, low: false }); }
-				body.turn(from, (Math.atan2(target.x - body.x, target.z - body.z) * 180) / Math.PI);
+				body.turn(from, cheat((Math.atan2(target.x - body.x, target.z - body.z) * 180) / Math.PI, 80));
 				body.go(from, to, target.x, target.z, action.do === "run");
 				if (action.faces) body.turn(to, facing(action.faces));
 				else if (Math.abs(target.x) < 4) body.turn(to, Math.max(-48, Math.min(48, -target.x * 40)));
@@ -353,7 +355,7 @@ function captionsOf({ lines, names, length }: Animation, { canvas, id, start }: 
 				text: words.map(({ text }) => text).join(" "),
 				words: words.map(({ text, start: at }, w) => ({ text, start: Math.max(0, at - from), end: Math.max(at - from + 0.02, (words[w + 1]?.start ?? to) - from - 0.001) })),
 				style: {
-					fontFamily: "Montserrat", fontWeight: "bold", fontSize: tall ? 5.4 : 5, color: "#ffffff", textAlign: "center", "stroke.inner.color": "#000000", "stroke.inner.width": 0.09,
+					fontFamily: "Montserrat", fontWeight: "bold", fontSize: tall ? 5.4 : 6.4, color: "#ffffff", textAlign: "center", "stroke.inner.color": "#000000", "stroke.inner.width": 0.09,
 					"stroke.outer.color": order < 0 ? NARRATOR_OUTLINE : OUTLINES[order % OUTLINES.length], "stroke.outer.width": 0.22, "caption.reveal": true, "caption.revealFade": 0.1, "caption.maxWidth": Math.round(canvas.width * 0.85), "caption.noOrphan": true,
 				},
 			},
