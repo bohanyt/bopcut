@@ -28,7 +28,8 @@ export type ExportCheck =
 	| { kind: "empty-end"; at: number; to: number }
 	| { kind: "cut-word"; at: number; elementId: string; word: string }
 	| { kind: "review" | "rejected"; at: number; note: string }
-	| { kind: "text-outside" | "text-at-edge"; at: number; elementId: string }
+	/** `over`: how many times too large the text is for the frame; left out when it would fit elsewhere. */
+	| { kind: "text-outside" | "text-at-edge"; at: number; elementId: string; over?: number }
 	/** `side`: where the app's buttons are that cover it. */
 	| { kind: "text-under-buttons"; at: number; elementId: string; side: "bottom" | "top" | "right" };
 
@@ -42,6 +43,9 @@ const EMPTY_END_MIN = 0.1;
 
 /** Moments sampled across each text clip: enough to see it sit outside the frame, few enough to stay quick. */
 const TEXT_SAMPLES = [0.1, 0.5, 0.9];
+
+/** The most of the frame's width or height a text takes without touching its edge. */
+const TEXT_ROOM = 0.9;
 
 /**
  * What to look at in `root` (the scene the export renders) before exporting it: clips whose media is offline,
@@ -121,7 +125,8 @@ export function checkBeforeExport({
 		for (const text of textFindings(samples, canvas, item.start, item.end, item.element.id, "", true)) {
 			const base = { at: item.start, elementId: item.chain[0]?.id ?? item.element.id };
 			if (text.kind === "text-at-edge") {
-				found.push({ ...base, kind: Number(text.values.margin) < 0 ? "text-outside" : "text-at-edge" });
+				const over = Math.max(Number(text.values.boundsWidth) / canvas.width, Number(text.values.boundsHeight) / canvas.height) / TEXT_ROOM;
+				found.push({ ...base, kind: Number(text.values.margin) < 0 ? "text-outside" : "text-at-edge", ...(over > 1 && { over }) });
 			} else if (text.kind === "text-in-app-overlay") {
 				found.push({ ...base, kind: "text-under-buttons", side: text.values.side as "bottom" | "top" | "right" });
 			}

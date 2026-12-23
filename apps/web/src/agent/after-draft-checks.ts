@@ -122,15 +122,22 @@ export function checkLines({ root, scenes, assets, canvas, fps, measure, from, t
 		const element = elements.get(id);
 		return element?.type === "text" ? `Text ${quoted(String(element.params.content ?? ""))} ${refOf(element, id)}` : `The clip ${refOf(element, id)}`;
 	};
-	const place = "set params.fontSize smaller, or params.transform.positionX/Y nearer 0";
+	// The size that fits, so it is not looked for draft after draft; a text that is not too large only sits wrong.
+	const placeOf = (id: string, over: number | undefined) => {
+		const element = elements.get(id);
+		if (over === undefined) return "set params.transform.positionX/Y nearer 0";
+		if (element?.type !== "text") return "make its text smaller or shorter";
+		const size = Math.max(0.1, Math.floor((Number(element.params.fontSize ?? 15) / over) * 10) / 10);
+		return `set params.fontSize ${size}, or keep it large and break the line in params.content with \\n`;
+	};
 	for (const check of found as ExportCheck[]) {
 		if (texts && "elementId" in check && check.kind.startsWith("text-") && !texts.has(check.elementId)) continue;
-		if (check.kind === "text-outside") lines.push({ rank: 0, kind: check.kind, text: `${textOf(check.elementId)} at ${time(check.at)} goes outside the frame`, fix: place });
+		if (check.kind === "text-outside") lines.push({ rank: 0, kind: check.kind, text: `${textOf(check.elementId)} at ${time(check.at)} goes outside the frame`, fix: placeOf(check.elementId, check.over) });
 		else if (check.kind === "cut-word") {
 			lines.push({ rank: 1, kind: check.kind, text: `The word ${quoted(check.word)} is cut at ${time(check.at)} by ${refOf(elements.get(check.elementId), check.elementId)}`, fix: `set cut: "words" on it, or move its edge off the word` });
 		} else if (check.kind === "gap") lines.push({ rank: 3, kind: check.kind, text: `Main is empty from ${time(check.at)} to ${time(check.to)}`, fix: `cut {start: ${Math.round(check.at * 1000) / 1000}, end: ${Math.round(check.to * 1000) / 1000}} closes it` });
 		else if (check.kind === "empty-end") lines.push({ rank: 3, kind: check.kind, text: `Only sound plays from ${time(check.at)} to the end at ${time(check.to)}`, fix: "trim the sound clips that run past the picture, or put a clip there" });
-		else if (check.kind === "text-at-edge") lines.push({ rank: 4, kind: check.kind, text: `${textOf(check.elementId)} at ${time(check.at)} touches the edge of the frame`, fix: place });
+		else if (check.kind === "text-at-edge") lines.push({ rank: 4, kind: check.kind, text: `${textOf(check.elementId)} at ${time(check.at)} touches the edge of the frame`, fix: placeOf(check.elementId, check.over) });
 		else if (check.kind === "text-under-buttons") lines.push({ rank: 5, kind: check.kind, text: `${textOf(check.elementId)} at ${time(check.at)} sits where a phone app's buttons cover it`, fix: UNCOVER[check.side] });
 	}
 	for (const { clip, at, scale } of leftWithBars({ root, assets, canvas, from, to })) {

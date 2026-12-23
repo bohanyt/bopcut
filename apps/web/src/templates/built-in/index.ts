@@ -4,6 +4,7 @@ import { marginPlace } from "./margin-place";
 import { marginQuote } from "./margin-quote";
 import { marginTitle } from "./margin-title";
 import { slabEnd } from "./slab-end";
+import { slabHook } from "./slab-hook";
 import { slabName } from "./slab-name";
 import { slabNumber } from "./slab-number";
 import { slabTitle } from "./slab-title";
@@ -18,5 +19,5 @@ import { ticketName } from "./ticket-name";
 export const BUILT_IN_TEMPLATES: readonly TemplateDefinition[] = [
 	marginName, marginPlace, marginTitle, marginQuote,
 	ticketName, ticketChapter, ticketFollow,
-	slabName, slabTitle, slabNumber, slabEnd,
+	slabName, slabHook, slabTitle, slabNumber, slabEnd,
 ];
