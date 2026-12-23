@@ -119,7 +119,7 @@ test("a file changed since it was read is refused, and nothing of it is kept", a
 
 test("a full disk is named, with what is left on it", async () => {
 	const asset = await prepare("long.wav");
-	const copy = spyOn(fs, "copyFile").mockRejectedValue(Object.assign(new Error("no space left on device"), { code: "ENOSPC" }));
+	const copy = spyOn(fs, "copyFile").mockImplementation(async () => { throw Object.assign(new Error("no space left on device"), { code: "ENOSPC" }); });
 	try {
 		await expect(save("full", asset)).rejects.toThrow(/The disk with the projects folder is full \(\d+ MB free\): .*Free some space/);
 	} finally {
