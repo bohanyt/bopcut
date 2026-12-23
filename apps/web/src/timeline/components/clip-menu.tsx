@@ -151,7 +151,7 @@ export function ClipMenu({ element, track, hasLanes, isExpanded, offline, onFocu
 	/** An item moves focus elsewhere (the agent panel, the transition picker): the menu gives none back to the clip. */
 	onFocusElsewhere: () => void;
 }) {
-	const { t } = useI18n();
+	const { t, style } = useI18n();
 	const editor = useEditor();
 	const mediaId = hasMediaId(element) ? element.mediaId : null;
 	const mediaAsset = useTimelineMediaAsset(mediaId) ?? null;
@@ -362,7 +362,7 @@ export function ClipMenu({ element, track, hasLanes, isExpanded, offline, onFocu
 			</ContextMenuSub>
 		);
 	};
-	return <MenuSections sections={arrangeClipMenu({ has, off, many, locked: !!element.locked }).map((part) => part.map(show))} />;
+	return <MenuSections sections={arrangeClipMenu({ has, off, many, locked: !!element.locked, style }).map((part) => part.map(show))} />;
 }
 
 /** A menu in parts: a line between the parts that have something to show, none around empty ones. */

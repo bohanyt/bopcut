@@ -316,6 +316,20 @@ export const STYLE_TERMS: Record<Exclude<EditorStyle, "bopcut">, Record<Locale, 
 			"timeline.addBookmark": "Add marker",
 			"timeline.removeBookmark": "Delete marker",
 			"timeline.breakApart": "Undo compound clip",
+			"timeline.rippleMain": "Main track magnet",
+			"timeline.replaceMedia": "Replace clip",
+			"timeline.relinkMedia": "Link to media",
+			"timeline.hide": "Deactivate clip",
+			"timeline.show": "Activate clip",
+			"timeline.deleteClip": "Delete",
+			"timeline.deleteText": "Delete",
+			"timeline.deleteElement": "Delete",
+			"clipMenu.pasteAttributes": "Paste attributes",
+			"properties.masks": "Mask",
+			"properties.speedRamp": "Curve",
+			"shortcuts.action.toggle-ripple-editing": "Main track magnet",
+			"shortcuts.action.toggle-elements-visibility-selected": "Activate or deactivate the selected clips",
+			"shortcuts.action.pointer-tool": "Select mode",
 			"timeline.markInHere": "In point",
 			"timeline.markOutHere": "Out point",
 			"shortcuts.action.split": "Split all",
@@ -340,6 +354,21 @@ export const STYLE_TERMS: Record<Exclude<EditorStyle, "bopcut">, Record<Locale, 
 			"timeline.freezeFrame": "Beku",
 			"timeline.snapping": "Auto snapping",
 			"timeline.breakApart": "Urungkan klip gabungan",
+			"timeline.rippleMain": "Magnet trek utama",
+			"timeline.replaceMedia": "Ganti klip",
+			"timeline.relinkMedia": "Tautkan ke media",
+			"timeline.hide": "Nonaktifkan klip",
+			"timeline.show": "Aktifkan klip",
+			"timeline.group": "Grup",
+			"timeline.deleteClip": "Hapus",
+			"timeline.deleteText": "Hapus",
+			"timeline.deleteElement": "Hapus",
+			"clipMenu.pasteAttributes": "Tempelkan atribut",
+			"assets.captions": "Keterangan",
+			"properties.speedRamp": "Kurva",
+			"shortcuts.action.toggle-ripple-editing": "Magnet trek utama",
+			"shortcuts.action.toggle-elements-visibility-selected": "Aktifkan atau nonaktifkan klip terpilih",
+			"shortcuts.action.pointer-tool": "Pilih mode",
 			"timeline.markInHere": "Poin masuk",
 			"timeline.markOutHere": "Poin keluar",
 			"shortcuts.action.split": "Pisahkan semua",
@@ -418,8 +447,9 @@ export function withStylePhrases(text: string, phrases: Phrases): string {
 	let result = text;
 	for (const [from, to] of phrases) {
 		const escaped = from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-		result = result.replace(new RegExp(`\\{[^{}]+\\}|\\b${escaped}(?=s?\\b)`, "gi"), (match) => {
-			if (match[0] === "{") return match;
+		result = result.replace(new RegExp(`\\{[^{}]+\\}|\\b(?:3D scenes?|adegan 3D)\\b|\\b${escaped}(?=s?\\b)`, "gi"), (match) => {
+			// A 3D scene is no scene of the timeline: it keeps its name.
+			if (match[0] === "{" || match.toLowerCase().includes("3d")) return match;
 			if (match.length > 1 && match === match.toUpperCase()) return to.toUpperCase();
 			return match[0] === match[0].toLowerCase() ? to : to[0].toUpperCase() + to.slice(1);
 		});

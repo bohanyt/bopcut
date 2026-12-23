@@ -55,8 +55,8 @@ test("every item of the clip menu has a place in it, once", () => {
 	const table = source.slice(source.indexOf("const items: Record<string, ReactNode> = {"), source.indexOf("const has = new Set("));
 	const keys = [...table.matchAll(/^\t\t"?([a-z0-9-]+)"?: /gm)].map(([, key]) => key);
 	expect(keys.length).toBeGreaterThan(45);
-	for (const many of [false, true]) {
-		const placed = arrangeClipMenu({ has: new Set(keys), off: new Set(), many, locked: false }).flat().flatMap((entry) => typeof entry === "string" ? [entry] : entry.parts.flat());
+	for (const [many, style] of [[false, undefined], [true, undefined], [false, "capcut"], [true, "capcut"]] as const) {
+		const placed = arrangeClipMenu({ has: new Set(keys), off: new Set(), many, locked: false, style }).flat().flatMap((entry) => typeof entry === "string" ? [entry] : entry.parts.flat());
 		// Grouping and lining up take several clips.
 		const alone = ["group", "line-up", "create-multicam"];
 		expect([...placed].sort()).toEqual(keys.filter((key) => many || !alone.includes(key)).sort());

@@ -16,7 +16,7 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 const { EditorCore } = await import("@/core");
 const { useEditor } = await import("@/editor/use-editor");
 const { LocaleProvider } = await import("@/i18n/provider");
-const { CAPTION_GROUPS, CAPTION_WORD_GROUPS, MODEL3D_GROUPS, TEXT3D_GROUPS, TEXT_GROUPS, TRANSFORM_GROUPS, getPropertiesConfig } = await import("./registry");
+const { CAPTION_GROUPS, CAPTION_WORD_GROUPS, MODEL3D_GROUPS, TEXT3D_GROUPS, TEXT_GROUPS, TRANSFORM_GROUPS, getPropertiesConfig, styleTabs } = await import("./registry");
 const { EFFECT_TARGET_ELEMENT_TYPES } = await import("@/effects");
 const { MASKABLE_ELEMENT_TYPES } = await import("@/timeline");
 const { rowKeys } = await import("./components/element-params-tab");
@@ -173,6 +173,12 @@ describe("the tab strip", () => {
 	test("an audio clip's sound and speed are one tab, its effects another; a video clip keeps its strip", async () => {
 		const editor = await show("t-music", "music", "audio");
 		const music = editor.scenes.getActiveScene().tracks.audio[0].elements[0];
+		// CapCut's order and first name; the other styles keep bopcut's.
+		const video = getPropertiesConfig({ element: { id: "v", type: "video", name: "v", params: {} } as never, mediaAssets: [] }).tabs;
+		expect(styleTabs(video, { style: "premiere", type: "video" })).toBe(video);
+		const capcut = styleTabs(video, { style: "capcut", type: "video" });
+		expect(capcut.map((tab) => tab.id).filter((id) => id !== "audioEffects")).toEqual(["transform", "audio", "speed", "animation", "masks", "effects"]);
+		expect(capcut[0].labelKey).toBe("properties.videoTab");
 		expect(getPropertiesConfig({ element: music, mediaAssets: [] }).tabs.map((tab) => tab.id)).toEqual(["audio", "audioEffects"]);
 		const panel = (trackId: string, elementId: string) => act(async () => {
 			editor.selection.setSelectedElements({ elements: [{ trackId, elementId }] });

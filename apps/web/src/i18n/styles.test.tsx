@@ -39,6 +39,9 @@ test("a style's word replaces bopcut's whole words, plurals too, in the same cas
 	expect(withStylePhrases("penandaan, klip gabungannya", STYLE_PHRASES.premiere.id)).toBe("penandaan, klip gabungannya");
 	// A placeholder keeps its name, and a longer phrase wins over the word inside it.
 	expect(withStylePhrases("In {scene}, open that scene's compound scene", premiere)).toBe("In {scene}, open that sequence's nested sequence");
+	// A 3D scene is no scene of the timeline.
+	expect(withStylePhrases("Open 3D scene in this scene; 3D scenes", premiere)).toBe("Open 3D scene in this sequence; 3D scenes");
+	expect(withStylePhrases("Buka adegan 3D di adegan ini", STYLE_PHRASES.premiere.id)).toBe("Buka adegan 3D di sequence ini");
 	expect(withStylePhrases("Scene klip gabungan, scene, adegan", STYLE_PHRASES["after-effects"].id)).toBe("Pre-comp, composition, composition");
 });
 
@@ -77,7 +80,7 @@ test("a style's words reach every other text, after its names, keeping the place
 				expect(placeholders(result), where).toEqual(placeholders(text));
 				expect(gone[style], `${style} needs its words listed here`).toBeDefined();
 				const word = gone[style][locale];
-				if (word) expect(result.replace(placeholderPattern, ""), where).not.toMatch(word);
+				if (word) expect(result.replace(placeholderPattern, "").replace(/3D scenes?|adegan 3D/gi, ""), where).not.toMatch(word);
 			}
 		}
 	}

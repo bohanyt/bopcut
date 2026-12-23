@@ -151,6 +151,15 @@
       }
     }
 
+    /* Import stands at the left of the media bar. */
+    [data-panel-bar] > :has(> [data-import-media]) {
+      width: 100%;
+    }
+    [data-import-media] {
+      order: -1;
+      margin-right: auto;
+    }
+
     /* A sound in the media list is navy, as its clip is. */
     [data-audio-thumb] {
       border: 0;
@@ -171,13 +180,20 @@
       background: rgb(255 255 255 / 0.12);
     }
 
-    /* The type, the switches, then the name; Main's cover button stands beside its clips. */
+    /* The type, lock, eye and speaker, then the name; Main's cover button stands beside its clips. */
     [data-track-head] {
       > div > button:not([aria-pressed]) {
+        order: 2;
+      }
+      > div > button[aria-pressed]:last-of-type {
+        order: -1;
+      }
+      /* The speaker, on a track that also has an eye. */
+      > div > button[aria-pressed]:has(~ button[aria-pressed] ~ button[aria-pressed]) {
         order: 1;
       }
       > div > svg:last-child {
-        order: -1;
+        order: -2;
         width: 0.875rem;
         height: 0.875rem;
       }

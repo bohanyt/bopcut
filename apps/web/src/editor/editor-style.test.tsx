@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { LocaleProvider, useI18n } from "@/i18n/provider";
 import {
-	clipNameBar, clipsAsBars, coverOnMain, EDITOR_STYLE_NAMES, EDITOR_STYLES, hasPanelTitle, pageEditorStyle,
+	clipNameBar, clipsAsBars, clipShowsLength, coverOnMain, EDITOR_STYLE_NAMES, EDITOR_STYLES, hasPanelTitle, pageEditorStyle,
 	resolveEditorStyle, scrubsUnderPreview, splitsOnPlayhead, tabsOnTop, timeBesideRuler, trackNumber,
 } from "./editor-style";
 
@@ -47,6 +47,7 @@ test("bopcut's own style has no panel titles, no bar under the preview and no ot
 	expect(EDITOR_STYLES.filter((style) => hasPanelTitle(style, "preview"))).toEqual(["premiere", "after-effects", "resolve", "filmora", "capcut"]);
 	expect(EDITOR_STYLES.filter((style) => hasPanelTitle(style, "timeline"))).toEqual(["premiere", "after-effects", "resolve"]);
 	expect(EDITOR_STYLES.filter(scrubsUnderPreview)).toEqual(["premiere", "resolve", "filmora"]);
+	expect(EDITOR_STYLES.filter(clipShowsLength)).toEqual(["capcut"]);
 	expect(EDITOR_STYLES.map(clipNameBar)).toEqual([null, "top", null, "bottom", "top", "top"]);
 	expect(EDITOR_STYLES.filter(timeBesideRuler)).toEqual(["premiere", "after-effects", "resolve"]);
 	expect(EDITOR_STYLES.filter(clipsAsBars)).toEqual(["after-effects"]);

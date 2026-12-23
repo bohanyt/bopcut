@@ -87,6 +87,11 @@ export function clipNameBar(style: EditorStyle): "top" | "bottom" | null {
 	return style === "premiere" || style === "filmora" || style === "capcut" ? "top" : null;
 }
 
+/** Whether a clip has its length after its name, as CapCut's do. */
+export function clipShowsLength(style: EditorStyle): boolean {
+	return style === "capcut";
+}
+
 /** Whether a picture or video is a plain thin bar on the timeline, as After Effects' layers are. */
 export function clipsAsBars(style: EditorStyle): boolean {
 	return style === "after-effects";

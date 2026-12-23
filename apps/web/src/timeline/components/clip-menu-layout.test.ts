@@ -2,8 +2,8 @@ import { expect, test } from "bun:test";
 import { arrangeClipMenu } from "./clip-menu-layout";
 
 /** The menu as text: parts by " | ", a group as "edit(a b / c)" (with ! when it is off). */
-function menu(keys: string, { many = false, locked = false, off = "" } = {}) {
-	return arrangeClipMenu({ has: new Set(keys.split(" ")), off: new Set(off.split(" ")), many, locked })
+function menu(keys: string, { many = false, locked = false, off = "", style }: { many?: boolean; locked?: boolean; off?: string; style?: "capcut" } = {}) {
+	return arrangeClipMenu({ has: new Set(keys.split(" ")), off: new Set(off.split(" ")), many, locked, style })
 		.filter((part) => part.length > 0)
 		.map((part) => part.map((entry) => typeof entry === "string" ? entry
 			: `${entry.group}${entry.off ? "!" : ""}(${entry.parts.filter((keys) => keys.length > 0).map((keys) => keys.join(" ")).join(" / ")})`).join(" "))
@@ -45,6 +45,15 @@ test("several clips: what puts them together is in the first level", () => {
 		"split cut copy duplicate | group compound line-up create-multicam | mute visibility lock | attach detach edit(slow-down fine-trim) sound(normalize) ai(agent-check) save-template | delete");
 	// One clip of a group: in Edit.
 	expect(menu(`${ALWAYS} ungroup`)).toContain("edit(ungroup compound)");
+});
+
+test("CapCut's menu has Delete beside Copy and Cut, and more of its items one press away", () => {
+	expect(menu(`${VIDEO} paste-attributes`, { style: "capcut" })).toBe([
+		"copy cut delete paste-attributes duplicate", "compound", "split split-shots source-audio replace", "mute visibility lock",
+		"transition attach edit(slow-down reverse fine-trim put-in-3d-scene) picture(split-layout follow-face remove-area stabilize) sound(clean-voice normalize denoise) ai(agent-check) file(reveal save-template)",
+	].join(" | "));
+	expect(menu(`${ALWAYS} group line-up`, { many: true, style: "capcut" })).toStartWith("copy cut delete duplicate | group compound line-up | split | ");
+	expect(menu(VIDEO, { locked: true, style: "capcut" })).toStartWith("lock | copy cut delete duplicate | ");
 });
 
 test("a locked clip is unlocked from the first row, and a group with nothing left to do is off", () => {

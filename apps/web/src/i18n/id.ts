@@ -2424,6 +2424,7 @@ export const id = {
 	"rules.leftOutStill": "Dilewati: {count}. Butuh dua keyframe dulu.",
 	"properties.toggleKeyframe": "Aktifkan atau nonaktifkan keyframe untuk {property}",
 	"properties.transform": "Transformasi",
+	"properties.videoTab": "Video",
 	"properties.transformAll": "Skala dan posisi {count} klip, masing-masing dari aslinya (geser, atau tombol panah)",
 	"properties.transformAllHandle": "Geser untuk mengubah {name} semua klip yang dipilih",
 	"properties.transformKeyframed": "{count} klip dengan keyframe pada skala atau posisi mendapat keyframe di playhead. Jika playhead tidak ada di klip itu, semua keyframe-nya ikut berubah.",
