@@ -1,0 +1,223 @@
+// The MCP tool make_animation: finds or makes the project, puts the voice in it and hears its words, builds the
+// characters and places, and sends the animation (script.ts) as one draft. Made again under the same name, it takes the
+// place of the one before.
+import { createHash, randomUUID } from "node:crypto";
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import { parseSourceWords } from "@/media/words";
+import { buildBlockyCharacter, skinOfCharacter } from "@/model3d/blocky-character";
+import { buildPlace, buildSky } from "@/model3d/blocky-place";
+import type { PropName } from "@/model3d/blocky-props";
+import { type CharacterLook, drawSkin } from "@/model3d/draw-skin";
+import { hasSlimArms, readSkin } from "@/model3d/skin-face";
+import { runHeavyTool } from "@/retrieval/process";
+import { fileProbeCommand, type Runner, toolsFromEnv } from "@/retrieval/server";
+import { renameWithRetry, storedMediaFile } from "@/services/storage/server/files";
+import type { TimelineElement } from "@/timeline";
+import { sceneCanvas } from "@/timeline/mixes";
+import type { WordsOptions } from "@/transcription/hosted-words-server";
+import { getStoredWords } from "@/transcription/stored-words-server";
+import { fingerprintBytes, fingerprintFile, FINGERPRINT_EDGE } from "../asset-fingerprint";
+import { skinBytes } from "../character";
+import type { AgentAsset, AgentElement } from "../elements";
+import { type DraftContext, submitDraft } from "../mcp-drafts";
+import { createProject } from "../new-project";
+import { toolSourceFile } from "../tool-source";
+import { mediaNamed, readReviewableProject } from "../transcript-view-server";
+import { agentFilesFolder, relativeOut } from "../voice";
+import { LIGHTS } from "./lights";
+import type { Heard } from "./said";
+import { type AnimationInput, buildAnimation, MAX_SECONDS, propsUsed, readAnimation, readCharacters } from "./script";
+
+type Args = Record<string, unknown>;
+type Context = { filesRoot: string; workspace: string; words?: Omit<WordsOptions, "workspace">; drafts: DraftContext; signal: AbortSignal; stage: (text: string) => void; runner?: Runner };
+/** Colors for people described without one, so that no two look the same. */
+const SHIRTS = ["blue", "red", "green", "yellow", "purple", "orange"];
+
+const slug = (name: string) => name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "animation";
+const isNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+
+/** Everything wrong, in one answer, with where to go on. */
+const refused = (problems: readonly string[], projectId?: string) => new Error(`Nothing was placed. Change ${problems.length === 1 ? "this" : `these ${problems.length} things`} and call make_animation again${projectId ? ` with projectId ${projectId}` : ""}:\n${problems.map((problem) => `- ${problem}`).join("\n")}`);
+
+async function soundSeconds(file: string, context: Context): Promise<number> {
+	const probe = fileProbeCommand(toolsFromEnv().ffmpeg[0]);
+	const { stdout } = await (context.runner ?? runHeavyTool)(probe[0], [...probe.slice(1), "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_type:format=duration", "-of", "json", file], context.signal, context.filesRoot);
+	const { streams, format } = JSON.parse(stdout) as { streams?: unknown[]; format?: { duration?: string } }, seconds = Number(format?.duration);
+	if (!streams?.length || !(seconds > 0)) throw new Error("it has no sound");
+	return seconds;
+}
+
+/** The project's media that is this file already, by its name and bytes. */
+async function sameMedia(projectId: string, name: string, print: string, signal: AbortSignal): Promise<string | undefined> {
+	const { media } = await readReviewableProject(projectId, signal, { timeline: false });
+	for (const item of media.filter((each) => each.name === name)) {
+		const stored = await storedMediaFile(projectId, item.id);
+		if (stored && await fingerprintFile(stored.file).catch(() => null) === print) return item.id;
+	}
+	return undefined;
+}
+
+type VoiceInput = { path?: string; media?: string; from: number; to?: number };
+function readVoice(value: unknown): { voice?: VoiceInput; problems: string[] } {
+	if (value === undefined) return { problems: [] };
+	const raw = (value && typeof value === "object" && !Array.isArray(value) ? value : {}) as Args, { path: file, media, from = 0, to } = raw;
+	const problems = Object.keys(raw).filter((key) => !["path", "media", "from", "to"].includes(key)).map((key) => `voice has no ${key}: it takes path or media, from, to`);
+	if ((typeof file === "string" && !!file) === (typeof media === "string" && !!media)) problems.push("voice: {path: a sound file under the agent files folder} or {media: its name in the project}");
+	if (!isNumber(from) || from < 0 || (to !== undefined && !(isNumber(to) && to > from))) problems.push("voice: from and to are seconds of the recording, to after from");
+	return problems.length ? { problems } : { voice: { ...(typeof file === "string" && { path: file }), ...(typeof media === "string" && { media }), from: from as number, ...(to !== undefined && { to: to as number }) }, problems };
+}
+
+async function sent(ops: Args[], label: string, projectId: string, sceneId: string, context: Context) {
+	const { value } = await submitDraft({ ops, label, sceneId }, projectId, context.drafts);
+	if (value.answered !== true) throw new Error(`${String(value.message)} (get_draft_result with projectId ${projectId} and rev ${String(value.rev)})`);
+	const result = value.result as { error?: unknown; staged?: unknown; warnings?: unknown; results?: { ok?: boolean; error?: unknown }[] };
+	const failed = (result.results ?? []).flatMap((each, i) => (each.ok === false ? [`${String(ops[i]?.op)} ${String((ops[i]?.element as AgentElement | undefined)?.agent_id ?? "")}: ${String(each.error)}`] : []));
+	if (value.applied !== true) throw new Error(`${String(value.message)}${failed.length ? ` ${failed.join("; ")}` : ""} The project is ${projectId}.`);
+	return { failed, staged: result.staged === true };
+}
+
+export async function makeAnimation(args: Args, context: Context) {
+	const { signal, stage, filesRoot } = context, { name = "Animation", shape, start = 0 } = args;
+	const input: AnimationInput = args, people = readCharacters(args.characters), { voice, problems } = readVoice(args.voice);
+	problems.push(...people.problems);
+	if (typeof name !== "string" || !name.trim() || name.length > 100) problems.push("name: up to 100 letters");
+	if (!isNumber(start) || start < 0) problems.push("start: seconds of the timeline");
+	if (args.projectId !== undefined && typeof args.projectId !== "string") problems.push("projectId: from list_projects, or leave it out for a new project");
+	if (args.projectId !== undefined && shape !== undefined) problems.push("shape: only for a new project; this one has its size");
+	const names = people.characters.map((each) => each.name);
+	// Without a voice nothing waits for its words: everything is told before a project is made.
+	if (!voice && args.voice === undefined) problems.push(...readAnimation(input, names, { heard: null, length: null }).problems);
+	const skins = new Map<string, Uint8Array>();
+	const given = typeof args.projectId === "string" ? args.projectId : undefined;
+	for (const [i, character] of people.characters.entries()) {
+		try {
+			skins.set(character.name, character.skin === undefined ? drawSkin({ shirt: SHIRTS[i % SHIRTS.length], ...character.look } as CharacterLook) : await skinOf(character.skin, given, filesRoot));
+		} catch (error) {
+			// What is wrong with a look is told already.
+			if (character.skin !== undefined) problems.push(`characters[${i}].skin: ${(error as Error).message}`);
+		}
+	}
+	let sound: { file: string; seconds: number } | undefined;
+	if (voice?.path) {
+		try {
+			const { file } = await toolSourceFile({ file: voice.path }, filesRoot);
+			sound = { file, seconds: await soundSeconds(file, context) };
+		} catch (error) { problems.push(`voice.path: ${(error as Error).message}`); }
+	}
+	if (voice?.media && !given) problems.push("voice.media: only with the projectId it is in; use path for a file");
+	if (problems.length) throw refused(problems, given);
+
+	const id = slug(name as string);
+	const projectId = given ?? (await createProject({ name, shape: shape ?? "tall" })).projectId;
+	const before = await readReviewableProject(projectId, signal, { includeStaged: false });
+	if (!before.root) throw new Error("The project has no timeline.");
+	const sceneId = before.root.id;
+	let heard: Heard[] | null = null, length: number | null = null, voiceElement: AgentElement | undefined;
+	const notes: string[] = [];
+	if (voice) {
+		let mediaId: string, seconds: number | undefined;
+		if (sound) {
+			seconds = sound.seconds;
+			const label = path.basename(voice.path!);
+			const known = await sameMedia(projectId, label, await fingerprintFile(sound.file), signal);
+			if (!known) {
+				stage("adding the voice");
+				const own = before.root.tracks.audio.flatMap(({ elements }) => elements).filter(({ agentId }) => agentId === `${id}-voice`);
+				await sent([...own.map(() => ({ op: "delete", match: { agentId: `${id}-voice` } })), { op: "add", element: { agent_id: `${id}-voice`, name: label, asset: { path: voice.path, type: "audio", name: label }, start, duration: Math.max(0.1, Math.min(seconds, voice.to ?? seconds) - voice.from), trimStart: voice.from }, track: { name: "Voice", type: "audio" } }], `Voice of ${String(name)}`, projectId, sceneId, context);
+			}
+			mediaId = known ?? await sameMedia(projectId, label, await fingerprintFile(sound.file), signal) ?? "";
+			if (!mediaId) throw new Error(`The voice is in the project ${projectId}, but not saved yet. Call make_animation again with this projectId.`);
+		} else {
+			const found = mediaNamed((await readReviewableProject(projectId, signal, { timeline: false, includeStaged: false })).media, voice.media!);
+			mediaId = found.id;
+			seconds = found.duration;
+		}
+		stage("hearing the words");
+		await getStoredWords({ projectId, media: mediaId, signal, onStage: stage }, { ...context.words, workspace: context.workspace }).catch((error: Error) => {
+			signal.throwIfAborted();
+			notes.push(`The words of the voice${seconds ? ` (${seconds.toFixed(1)} s long)` : ""} are not known: ${error.message} Without them, give each line from and to in seconds.`);
+		});
+		const media = (await readReviewableProject(projectId, signal, { timeline: false })).media.find((each) => each.id === mediaId);
+		const all = parseSourceWords(media?.words), end = Math.min(voice.to ?? Number.POSITIVE_INFINITY, seconds ?? media?.duration ?? all?.at(-1)?.end ?? MAX_SECONDS);
+		if (end - voice.from < 0.5) throw refused([`voice.from: the recording ends at ${end.toFixed(1)} s`], projectId);
+		length = end - voice.from;
+		heard = all?.filter((word) => word.start >= voice.from - 0.02 && word.start < end).map((word) => ({ text: word.text, start: Math.max(0, word.start - voice.from), end: Math.min(length!, word.end - voice.from) })) ?? null;
+		voiceElement = { agent_id: `${id}-voice`, name: media?.name ?? "Voice", mediaId, start: start as number, duration: length, trimStart: voice.from };
+	}
+	const { animation, problems: wrong } = readAnimation(input, names, { heard, length });
+	if (wrong.length) throw refused([...notes, ...wrong], projectId);
+
+	stage("building the characters and places");
+	const props = propsUsed(animation), models = new Map<string, Partial<AgentElement>>();
+	const { base, folder } = await agentFilesFolder(filesRoot, "animation");
+	const add = async (key: string, label: string, glb: Uint8Array) => {
+		signal.throwIfAborted();
+		const edge = 2 * FINGERPRINT_EDGE, print = glb.length <= edge ? fingerprintBytes(glb.length, glb, new Uint8Array()) : fingerprintBytes(glb.length, glb.subarray(0, FINGERPRINT_EDGE), glb.subarray(-FINGERPRINT_EDGE));
+		const mediaId = await sameMedia(projectId, label, print, signal);
+		if (mediaId) { models.set(key, { mediaId }); return; }
+		// Named by what is in it, so one animation never changes the file of another.
+		const file = path.join(folder, `${slug(label)}-${createHash("sha256").update(glb).digest("hex").slice(0, 10)}.glb`);
+		if (!await fs.stat(file).catch(() => null)) {
+			const staged = `${file}.${randomUUID()}.tmp`;
+			try {
+				await fs.writeFile(staged, glb);
+				await renameWithRetry(staged, file);
+			} finally {
+				await fs.rm(staged, { force: true });
+			}
+		}
+		models.set(key, { asset: { path: relativeOut(base, file), type: "model", name: label } satisfies AgentAsset });
+	};
+	const cast = new Set(animation.scenes.flatMap((scene) => scene.cast.map(({ who }) => who)));
+	for (const { name: who, slim } of people.characters) {
+		if (!cast.has(who)) { notes.push(`${who} is in no scene's cast, so nobody sees them.`); continue; }
+		const skin = skins.get(who)!, picture = readSkin(skin);
+		await add(`character ${who}`, who, buildBlockyCharacter(skin, { slim: slim ?? (picture !== null && hasSlimArms(picture)), props: props.get(who) as PropName[] | undefined }));
+	}
+	for (const place of new Set(animation.scenes.map((scene) => scene.place))) await add(`place ${place}`, `Place ${place}`, buildPlace(place));
+	for (const sky of new Set(animation.scenes.map((scene) => LIGHTS[scene.light].sky))) await add(`sky ${sky}`, `Sky ${sky}`, buildSky(sky));
+
+	const now = await readReviewableProject(projectId, signal, { includeStaged: false }), root = now.root!;
+	const canvas = sceneCanvas({ scenes: now.scenes, sceneId: root.id, projectCanvas: now.project.settings.canvasSize });
+	const built = buildAnimation(animation, { canvas, id, start: start as number, assets: { character: (who) => models.get(`character ${who}`)!, place: (place) => models.get(`place ${place}`)!, sky: (sky) => models.get(`sky ${sky}`)! } });
+	const mine = new RegExp(`^${id}-(voice|scene-\\d+|caption-\\d+)$`);
+	const clips = [root.tracks.main, ...root.tracks.overlay, ...root.tracks.audio].flatMap((track): readonly TimelineElement[] => track.elements);
+	const old = [...new Set(clips.flatMap(({ agentId }) => (agentId && mine.test(agentId) ? [agentId] : [])))];
+	// Main starts at 0 and has no gaps, so an animation goes there only when it is the first thing on it.
+	const onMain = start === 0 && root.tracks.main.elements.every(({ agentId }) => !!agentId && mine.test(agentId));
+	const ops: Args[] = [
+		...old.map((agentId) => ({ op: "delete", match: { agentId } })),
+		...built.scenes.map((element) => ({ op: "add", element, track: { name: onMain ? "Main" : "Animation", type: "video" } })),
+		...(voiceElement ? [{ op: "add", element: voiceElement, track: { name: "Voice", type: "audio" } }] : []),
+		...built.captions.map((element) => ({ op: "add", element, track: { name: "Captions", type: "text", index: 0 } })),
+	];
+	stage("placing it on the timeline");
+	const { failed, staged } = await sent(ops, `Animation ${String(name)}`, projectId, root.id, context);
+	const at = (time: number) => Math.round((time + (start as number)) * 100) / 100;
+	return {
+		projectId, name: String(name), start, seconds: Math.round(animation.length * 100) / 100, scenes: animation.scenes.length, captions: built.captions.length,
+		...(old.length && { replaced: true }), ...(staged && { staged: true }),
+		lines: animation.lines.map(({ who, from, to, words }) => ({ who, from: at(from), to: at(to), says: words.map(({ text }) => text).join(" ") })),
+		shots: built.shots.map(({ at: from, shot, on }) => `${at(from)} ${shot}${on.length ? ` ${on.join("+")}` : ""}`),
+		look: { times: framesToSee(built.shots.map(({ at: from }) => from), animation.length).map(at) },
+		...((notes.length || built.notes.length || failed.length) && { notes: [...notes, ...built.notes, ...failed] }),
+	};
+}
+
+/** Up to six moments, one inside each of the shots that tell most. */
+function framesToSee(starts: readonly number[], length: number): number[] {
+	const middles = starts.map((from, i) => (from + (starts[i + 1] ?? length)) / 2), step = Math.max(1, middles.length / 6);
+	return Array.from({ length: Math.min(6, middles.length) }, (_, i) => Math.round(middles[Math.floor(i * step)] * 100) / 100);
+}
+
+async function skinOf(skin: string, projectId: string | undefined, filesRoot: string): Promise<Uint8Array> {
+	const source = await toolSourceFile({ file: skin }, filesRoot).then(() => ({ file: skin }), (error: Error) => {
+		if (!projectId) throw error;
+		return { projectId, media: skin };
+	});
+	if (!/\.glb$/i.test(skin)) return (await skinBytes(source, filesRoot)).png;
+	const { file } = await toolSourceFile(source, filesRoot), png = skinOfCharacter(new Uint8Array(await fs.readFile(file)));
+	if (!png) throw new Error(`${skin} is not a character of make_character. Pass the skin's PNG, or look.`);
+	return png;
+}

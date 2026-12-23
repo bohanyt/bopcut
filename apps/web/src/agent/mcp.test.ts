@@ -111,13 +111,13 @@ test("initialize negotiates the protocol version and lists the tools, marking th
 	expect(await offered()).toEqual(all);
 	for (const name of optional) expect(MCP_TOOLS.find((tool) => tool.name === name)?.annotations.destructiveHint).toBe(true);
 	options = closedEditor;
-	const writers = ["create_project", "make_character", "add_to_brief", "propose_candidates", "set_script", "set_glossary", "get_words", "read_link", "save_takes", "save_editor_timeline", "plan_clean_takes", "submit_draft", "export_video", "get_frames", "save_version", "reduce_noise", "remove_area", "reverse_clip", "stabilize_clip", "convert_video", "join_recording", "apply_ops", "import_bundle", "update_project", "cancel_job"];
+	const writers = ["create_project", "make_character", "add_to_brief", "propose_candidates", "set_script", "set_glossary", "get_words", "read_link", "save_takes", "save_editor_timeline", "plan_clean_takes", "submit_draft", "export_video", "get_frames", "save_version", "reduce_noise", "remove_area", "reverse_clip", "stabilize_clip", "convert_video", "join_recording", "apply_ops", "import_bundle", "update_project", "make_animation", "cancel_job"];
 	for (const tool of tools) {
 		expect(tool).toMatchObject({ inputSchema: { type: "object" }, annotations: { readOnlyHint: !writers.includes(tool.name) } });
 	}
 	const destructive = tools.filter(({ annotations }: { annotations: { destructiveHint: boolean } }) => annotations.destructiveHint);
 	// reduce_noise, remove_area, reverse_clip and stabilize_clip need nothing installed, and replace overwrites an earlier file, as separate_voice does.
-	expect(destructive.map(({ name }: { name: string }) => name)).toEqual(["set_script", "set_glossary", "submit_draft", "apply_ops", "reduce_noise", "remove_area", "reverse_clip", "stabilize_clip", "make_character", "cancel_job"]);
+	expect(destructive.map(({ name }: { name: string }) => name)).toEqual(["set_script", "set_glossary", "submit_draft", "apply_ops", "reduce_noise", "remove_area", "reverse_clip", "stabilize_clip", "make_character", "make_animation", "cancel_job"]);
 	const notified = await post({ jsonrpc: "2.0", method: "notifications/initialized" });
 	expect(notified.status).toBe(202);
 	const batch = await (await post([{ jsonrpc: "2.0", id: "a", method: "ping" }, { jsonrpc: "2.0", method: "notifications/initialized" }])).json();
@@ -153,6 +153,47 @@ test("make_character builds a character from a skin or from words, and says what
 		[{ name: "x", look: { hairStyle: "shorts", shirt: "bleu", hat: "red" } }, "did you mean short?"], [{ name: "a b" }, "Pass a name"], [{ name: "x", path: "none.png" }, "No file at none.png"],
 	] as const) expect(await call("make_character", args)).toMatchObject({ isError: true, content: [{ text: expect.stringContaining(message) }] });
 	for (const file of ["ben.png", "photo.png", "models"]) await fs.rm(path.join(workspace, file), { recursive: true, force: true });
+});
+
+test("make_animation makes a project with the scenes in it, once more in their place, and nothing when the description is wrong", async () => {
+	options = { ...closedEditor, filesRoot: workspace };
+	const story = { name: "The cup", characters: [{ name: "Ann", look: { shirt: "red" } }, { name: "Ben" }], lines: [{ who: "Ann", says: "is that my cup", from: 0.4, to: 1.6 }, { who: "Ben", says: "no", from: 2, to: 2.4 }],
+		scenes: [{ place: "room", cast: [{ who: "Ann", at: "left" }, { who: "Ben", at: "right", holds: "Cup" }], actions: [{ who: "Ben", do: "shake-head", when: "no" }] }] };
+	const before = (await call("list_projects")).structuredContent.projects.length;
+	const wrong = await call("make_animation", { ...story, voice: undefined, scenes: [{ place: "rom", cast: [{ who: "Bem", at: "left" }] }, { place: "yard", light: "sun" }] });
+	expect(wrong.isError).toBe(true);
+	for (const part of ["Nothing was placed. Change these 4 things", "did you mean Ben?", "scenes[0].place", "scenes[1].from", 'no "sun"']) expect(wrong.structuredContent.message).toContain(part);
+	expect((await call("make_animation", { ...story, characters: [{ name: "Ann", skin: "none.png" }, { name: "Ben" }] })).structuredContent.message).toContain("characters[0].skin: No file at none.png");
+	expect((await call("list_projects")).structuredContent.projects).toHaveLength(before);
+
+	// Stands in for the editor, which loads the new characters and places.
+	const sent: { projectId: string; ops: { op: string; track: { name: string }; element: { agent_id: string; compound?: { elements: { name: string; asset?: { path: string } }[] } } }[] }[] = [];
+	options = { ...options, applyOnServer: async (projectId, rev) => {
+		const [file] = await waiting(), draft = await readWorkspace(path.join("drafts", file));
+		sent.push(draft);
+		await putAwayDraft(workspace, rev);
+		return { rev, projectId, applied: true, saved: true, results: draft.ops.map(() => ({ ok: true })) };
+	} };
+	const { result, message } = (await call("make_animation", story)).structuredContent;
+	expect(result).toMatchObject({ scenes: 1, captions: 2, seconds: 3, lines: [{ who: "Ann", says: "is that my cup" }, { who: "Ben" }] });
+	expect(message).toContain(`get_frames with times ${JSON.stringify(result.look.times)}`);
+	expect(sent).toHaveLength(1);
+	const [{ projectId, ops }] = sent;
+	expect(projectId).toBe(result.projectId);
+	expect(ops.map(({ op, element, track }) => [op, element.agent_id, track.name])).toEqual([["add", "the-cup-scene-1", "Main"], ["add", "the-cup-caption-1", "Captions"], ["add", "the-cup-caption-2", "Captions"]]);
+	const models = ops[0].element.compound!.elements.filter(({ asset }) => asset);
+	expect(models.map(({ name }) => name)).toEqual(["Ann", "Ben", "Place", "Sky"]);
+	for (const { asset } of models) expect((await fs.stat(path.join(workspace, asset!.path))).size).toBeGreaterThan(1000);
+	const stored = JSON.parse(await fs.readFile(path.join(workspace, "projects", projectId, "project.json"), "utf8"));
+	expect(stored.settings.canvasSize).toEqual({ width: 1080, height: 1920 });
+	// In a project that has the same name on its timeline already, the earlier one goes first.
+	stored.scenes[0].tracks.overlay = [{ id: "o", name: "Captions", type: "text", hidden: false, elements: ["the-cup-caption-1", "the-cup-caption-7", "the-cup-2-caption-1", null].map((agentId, i) => ({ id: `c${i}`, type: "text", name: "c", agentId, startTime: i * 4000, duration: 4000, trimStart: 0, trimEnd: 0, params: {} })) }];
+	await fs.writeFile(path.join(workspace, "projects", projectId, "project.json"), JSON.stringify(stored));
+	expect((await call("make_animation", { ...story, projectId, captions: false })).structuredContent.result).toMatchObject({ replaced: true, captions: 0 });
+	expect(sent[1].ops.slice(0, 2)).toEqual([{ op: "delete", match: { agentId: "the-cup-caption-1" } }, { op: "delete", match: { agentId: "the-cup-caption-7" } }] as never);
+	expect(sent[1].ops).toHaveLength(3);
+	await fs.rm(path.join(workspace, "projects", projectId), { recursive: true, force: true });
+	await fs.rm(path.join(workspace, "animation"), { recursive: true, force: true });
 });
 
 test("import_bundle names an asset without a key", async () => {

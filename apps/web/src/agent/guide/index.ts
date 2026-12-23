@@ -49,6 +49,11 @@ const LISTS = {
 	masks: { what: "the shapes of a mask", text: async () => `In masks of set or add: [{type, params?, mode?: add|subtract|intersect}]: params over the shape's own (centerX, centerY, width, height, rotation, feather, inverted), as get_status shows them on a clip. type: ${(await import("../masks")).MASK_TYPES.join(", ")}.` },
 };
 
+/** What people call things that have another name here. */
+const ALSO: Record<string, string> = Object.fromEntries(Object.entries({
+	animation: "animate-3d animated cartoon character characters minecraft skin skins blocky 3d scene scenes light3d camera3d light lights lighting camera cameras gesture gestures pose poses walk roblox make_animation make_character",
+}).flatMap(([topic, words]) => words.split(" ").map((word) => [word, topic])));
+
 const index = () => [
 	"guide {topic} for more. A change is submit_draft with ops: [{op, …}], times in seconds.",
 	`Jobs: ${Object.entries(JOBS).map(([name, { what }]) => `${name} (${what})`).join("; ")}.`,
@@ -74,6 +79,7 @@ export async function guideText(topic?: string): Promise<string> {
 		...(kind !== "job" && kind !== "op" && Object.hasOwn(LISTS, name) ? [await LISTS[name as keyof typeof LISTS].text()] : []),
 	];
 	if (texts.length) return texts.join("\n\n");
+	if (!kind && Object.hasOwn(ALSO, name)) return guideText(ALSO[name]);
 	const near = nearest(name, [...Object.keys(JOBS), ...OP_NAMES, ...Object.keys(LISTS)]);
 	throw new Error(`No topic ${topic}.${near ? ` Did you mean ${near}?` : ""}\n${index()}`);
 }

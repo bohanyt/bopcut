@@ -1,0 +1,364 @@
+// An animation described in names (who, where, which light, which gesture, which shot, at which words), and the
+// timeline made of it: one 3D scene per scene with characters, lights and cameras, plus captions. Everything wrong with
+// a description is told at once, each with what to pick instead.
+import { PLACE_NAMES, type PlaceName, type SkyName, placeOf } from "@/model3d/blocky-place";
+import { PROPS, type PropName } from "@/model3d/blocky-props";
+import { lookProblems } from "@/model3d/draw-skin";
+import { CANVAS_UNITS } from "@/space3d/units";
+import type { AgentElement } from "../elements";
+import { nearest } from "../guide/ops";
+import { Body, CARRY, RATE, SIT } from "./body";
+import { GESTURE_NAMES, type GestureName, blink, brows, gesture, mouth, speak } from "./gestures";
+import { LIGHTS, LIGHT_NAMES, type LightName, lightClips } from "./lights";
+import { type Heard, type Line, type LineInput, momentOf, timeLines } from "./said";
+import { MOVES, type MoveName, type Person, SHORTEST_SHOT, SHOTS, type Shot, type ShotName, cameraClips, planShots, viewOf } from "./shots";
+
+export const ACTIONS = [...GESTURE_NAMES, "walk", "run", "turn", "take-out", "put-away"] as const;
+export type ActionName = (typeof ACTIONS)[number];
+export const FACES = ["camera", "left", "right", "half-left", "half-right", "back"] as const;
+const HEADINGS: Record<(typeof FACES)[number], number> = { camera: 0, left: -90, right: 90, "half-left": -45, "half-right": 45, back: 180 };
+/** Whoever speaks without being seen. */
+export const NARRATOR = "narrator";
+export const NAME = /^[\p{L}\p{N}_-]{1,32}$/u;
+const MAX_SCENES = 40, MAX_CAST = 6;
+export const MAX_SECONDS = 600;
+/** The outlines of the captions, a color for each speaker in the order of `characters`. */
+const OUTLINES = ["#7a3d12", "#a3245f", "#2f6b2a", "#1f4e8c", "#5b2a8c", "#8c1f2b"], NARRATOR_OUTLINE = "#1b2a55";
+
+const FIELDS = {
+	character: ["name", "skin", "look", "slim"], line: ["who", "says", "from", "to"], scene: ["from", "place", "light", "cast", "actions", "shots"],
+	cast: ["who", "at", "faces", "holds"], action: ["who", "do", "when", "until", "to", "faces", "what"], shot: ["shot", "on", "when", "move"],
+} as const;
+export type AnimationInput = { characters?: unknown; lines?: unknown; scenes?: unknown; captions?: unknown };
+type Raw = Record<string, unknown>;
+type Cast = { who: string; at: string; faces?: string; holds?: PropName };
+type Action = { who: string; do: ActionName; from: number; to: number; spot?: string; faces?: string; what?: PropName; label: string };
+type Scene = { from: number; to: number; place: PlaceName; light: LightName; cast: Cast[]; actions: Action[]; shots: Shot[] | null; label: string };
+export type Animation = { names: string[]; lines: Line[]; scenes: Scene[]; captions: boolean; length: number };
+
+const isRaw = (value: unknown): value is Raw => !!value && typeof value === "object" && !Array.isArray(value);
+const frame = (time: number) => Math.round(time * RATE) / RATE;
+
+/** The characters as given, checked: they are needed before the voice is known. */
+export function readCharacters(input: unknown): { characters: { name: string; skin?: string; look?: Raw; slim?: boolean }[]; problems: string[] } {
+	if (!Array.isArray(input) || !input.length) return { characters: [], problems: ["characters: a list with at least one {name, skin: a skin file} or {name, look: {…}}"] };
+	const problems: string[] = [], seen = new Set<string>();
+	const characters = input.flatMap((raw, i) => {
+		const label = `characters[${i}]`;
+		if (!isRaw(raw)) { problems.push(`${label}: an object {name, skin or look}`); return []; }
+		problems.push(...unknownFields(raw, FIELDS.character, label));
+		const { name, skin, look, slim } = raw;
+		if (typeof name !== "string" || !NAME.test(name)) { problems.push(`${label}: name is one word of letters, digits, - or _`); return []; }
+		if (seen.has(name) || name === NARRATOR) problems.push(`${label}: another name than ${name}, ${name === NARRATOR ? "which is for a voice nobody is seen with" : "which is taken"}`);
+		seen.add(name);
+		if (skin !== undefined && (typeof skin !== "string" || !skin.trim())) problems.push(`${label}: skin is a file under the agent files folder, or the name of a media of the project`);
+		if (skin !== undefined && look !== undefined) problems.push(`${label}: skin or look, not both`);
+		if (look !== undefined) problems.push(...lookProblems(look).map((problem) => `${label}: ${problem}`));
+		if (slim !== undefined && typeof slim !== "boolean") problems.push(`${label}: slim is true or false`);
+		return [{ name, ...(typeof skin === "string" && { skin }), ...(isRaw(look) && { look }), ...(typeof slim === "boolean" && { slim }) }];
+	});
+	return { characters, problems };
+}
+
+function unknownFields(raw: Raw, fields: readonly string[], label: string): string[] {
+	return Object.keys(raw).filter((key) => !fields.includes(key)).map((key) => { const near = nearest(key, fields); return `${label} has no ${key}${near ? ` (did you mean ${near}?)` : ""}: it takes ${fields.join(", ")}`; });
+}
+
+/** The whole description with its times known. `length`: of the voice, null without one. */
+export function readAnimation(input: AnimationInput, names: string[], { heard, length }: { heard: readonly Heard[] | null; length: number | null }): { animation: Animation; problems: string[] } {
+	const problems: string[] = [];
+	const pick = <T extends string>(value: unknown, list: readonly T[], label: string): T | undefined => {
+		if (list.includes(value as T)) return value as T;
+		const near = value === undefined ? undefined : nearest(String(value), list);
+		problems.push(`${label}: ${value === undefined ? "missing" : `no ${JSON.stringify(value)}${near ? ` (did you mean ${near}?)` : ""}`}. Pick one of ${list.join(", ")}`);
+		return undefined;
+	};
+	const objects = (value: unknown, fields: readonly string[], label: string, needed = false): Raw[] => {
+		if (value === undefined && !needed) return [];
+		if (!Array.isArray(value) || (needed && !value.length)) { problems.push(`${label}: a list of {${fields.join(", ")}}`); return []; }
+		return value.flatMap((raw, i) => {
+			if (!isRaw(raw)) { problems.push(`${label}[${i}]: an object {${fields.join(", ")}}`); return []; }
+			problems.push(...unknownFields(raw, fields, `${label}[${i}]`));
+			return [raw];
+		});
+	};
+
+	const given = objects(input.lines, FIELDS.line, "lines").flatMap((raw, i): LineInput[] => {
+		const who = pick(raw.who, [...names, NARRATOR], `lines[${i}].who`);
+		for (const key of ["from", "to"] as const) if (raw[key] !== undefined && typeof raw[key] !== "number") problems.push(`lines[${i}].${key}: seconds, as a number`);
+		if (raw.says !== undefined && typeof raw.says !== "string") problems.push(`lines[${i}].says: the words, as text`);
+		return who ? [{ who, ...(typeof raw.says === "string" && { says: raw.says }), ...(typeof raw.from === "number" && { from: raw.from }), ...(typeof raw.to === "number" && { to: raw.to }) }] : [];
+	});
+	// Without a voice, the animation ends where its last line or moment does.
+	const numbers: number[] = [];
+	const collect = (value: unknown, key = ""): void => {
+		if (typeof value === "number" && ["from", "to", "when", "until"].includes(key)) numbers.push(value);
+		else if (Array.isArray(value)) for (const each of value) collect(each);
+		else if (isRaw(value)) for (const [name, each] of Object.entries(value)) collect(each, name);
+	};
+	collect(input.lines);
+	collect(input.scenes);
+	const end = frame(length ?? Math.min(MAX_SECONDS, Math.max(2, ...numbers) + 0.6));
+	if (end > MAX_SECONDS) problems.push(`the voice is ${Math.round(end)} s long; an animation is at most ${MAX_SECONDS} s: pass voice with from and to`);
+	const spoken = timeLines(given, heard, end, names);
+	if (!given.length && Array.isArray(input.lines) && input.lines.length) spoken.problems.length = 0;
+	problems.push(...spoken.problems);
+	const said = heard?.length ? heard : spoken.lines.flatMap(({ words }) => words);
+	const moment = (value: unknown, label: string, after: number): number | undefined => {
+		const found = momentOf(value, label, said, { after, end });
+		if ("time" in found) return found.time;
+		problems.push(found.problem);
+		return undefined;
+	};
+
+	const raws = objects(input.scenes, FIELDS.scene, "scenes", true);
+	if (raws.length > MAX_SCENES) problems.push(`scenes: at most ${MAX_SCENES}`);
+	let last = 0;
+	const starts = raws.slice(0, MAX_SCENES).map((raw, i) => {
+		if (i === 0) {
+			if (raw.from !== undefined && raw.from !== 0) problems.push("scenes[0].from: the first scene starts at 0; leave it out");
+			return 0;
+		}
+		if (raw.from === undefined) { problems.push(`scenes[${i}].from: when it starts, in seconds or as the words said there`); return last; }
+		const from = moment(raw.from, `scenes[${i}].from`, last);
+		// Named by a word, it starts just before it.
+		const start = frame(from === undefined ? last : typeof raw.from === "string" ? Math.max(0, from - 0.08) : from);
+		if (from !== undefined && start < last + 0.5) problems.push(`scenes[${i}].from: ${start} s is not at least half a second after the scene before it (${last} s). Scenes go in order`);
+		last = start;
+		return start;
+	});
+	const scenes = starts.flatMap((from, i): Scene[] => {
+		const raw = raws[i], label = `scenes[${i}]`, next = starts[i + 1] ?? end;
+		if (i === starts.length - 1 && end - from < 0.5) problems.push(`${label}.from: ${from} s leaves it less than half a second; the animation ends at ${end} s`);
+		// A scene whose time is wrong is told already; the rest of it is checked all the same.
+		const to = next > from ? next : Math.max(end, from + 1);
+		const place = pick(raw.place, PLACE_NAMES, `${label}.place`);
+		const light = raw.light === undefined ? (place ? placeOf(place).light as LightName : undefined) : pick(raw.light, LIGHT_NAMES, `${label}.light`);
+		// The spots of a place that is not there cannot be checked; everything else can.
+		const spotNamed = (value: unknown, where: string) => (place ? pick(value, Object.keys(placeOf(place).spots), `${where} (in ${place})`) : "");
+		const cast = objects(raw.cast, FIELDS.cast, `${label}.cast`).flatMap((each, at): Cast[] => {
+			const here = `${label}.cast[${at}]`, who = pick(each.who, names, `${here}.who`), spot = spotNamed(each.at, `${here}.at`);
+			const holds = each.holds === undefined || each.holds === null ? undefined : pick(capital(each.holds), PROPS, `${here}.holds`);
+			const faces = each.faces === undefined ? undefined : pick(each.faces, [...FACES, ...names.filter((name) => name !== who)], `${here}.faces`);
+			return who && spot !== undefined ? [{ who, at: spot, ...(faces && { faces }), ...(holds && { holds }) }] : [];
+		});
+		if (cast.length > MAX_CAST) problems.push(`${label}.cast: at most ${MAX_CAST} people`);
+		const here = [...new Set(cast.map(({ who }) => who))];
+		if (here.length < cast.length) problems.push(`${label}.cast: somebody is in it twice`);
+		cast.forEach(({ at, who }, index) => { const other = at ? cast.slice(0, index).find((each) => each.at === at) : undefined; if (other) problems.push(`${label}.cast: ${who} and ${other.who} both stand at ${at}`); });
+		const inScene = (value: unknown, where: string): number | undefined => {
+			const time = moment(value, where, from);
+			if (time === undefined) return undefined;
+			if (time < from - 0.1 || time > to + 0.05) { problems.push(`${where}: ${time.toFixed(2)} s is outside this scene, which goes from ${from} to ${to} s (all times count from the start of the animation)`); return undefined; }
+			return Math.max(0, time - from);
+		};
+		const actions = objects(raw.actions, FIELDS.action, `${label}.actions`).flatMap((each, at): Action[] => {
+			const where = `${label}.actions[${at}]`, who = pick(each.who, here, `${where}.who (in this scene)`), what = pick(each.do, ACTIONS, `${where}.do`);
+			const when = each.when === undefined ? 0 : inScene(each.when, `${where}.when`), until = each.until === undefined ? undefined : inScene(each.until, `${where}.until`);
+			if (!who || !what || when === undefined) return [];
+			const goes = what === "walk" || what === "run", spot = goes ? spotNamed(each.to, `${where}.to`) : undefined;
+			if (goes && spot === undefined) return [];
+			if (!goes && each.to !== undefined) problems.push(`${where}.to: only for walk and run; use until for an end`);
+			const faces = each.faces === undefined ? undefined : pick(each.faces, [...FACES, ...here.filter((name) => name !== who)], `${where}.faces`);
+			if (what === "turn" && !faces) { if (each.faces === undefined) problems.push(`${where}.faces: whom or where they turn to`); return []; }
+			const prop = what === "take-out" ? pick(capital(each.what), PROPS, `${where}.what`) : undefined;
+			if (what === "take-out" && !prop) return [];
+			const length = what === "walk" ? 1.2 : what === "run" ? 0.8 : what === "turn" || what === "take-out" || what === "put-away" ? 0.3 : gesture(what as GestureName).length;
+			// A gesture is seen a little before its word is heard.
+			const starts = Math.max(0, when - (typeof each.when === "string" ? 0.1 : 0)), ends = Math.min(to - from, until ?? starts + length);
+			if (until !== undefined && until <= when) { problems.push(`${where}.until: after when`); return []; }
+			if (ends - starts < 0.15) { problems.push(`${where}: no time left in the scene, which ends at ${to} s`); return []; }
+			return [{ who, do: what, from: starts, to: ends, ...(spot && { spot }), ...(faces && { faces }), ...(prop && { what: prop }), label: where }];
+		}).sort((a, b) => a.from - b.from);
+		const busy = new Map<string, Action>();
+		for (const action of actions) {
+			if (!usesHands(action.do)) continue;
+			const before = busy.get(action.who);
+			if (before && action.from < before.to - 0.05) problems.push(`${action.label}: ${action.who} still does ${before.do} until ${(from + before.to).toFixed(1)} s. Start later, or give that an until`);
+			busy.set(action.who, action);
+		}
+		const shots = objects(raw.shots, FIELDS.shot, `${label}.shots`).flatMap((each, at): Shot[] => {
+			const where = `${label}.shots[${at}]`, shot = pick(each.shot, SHOTS, `${where}.shot`), move = each.move === undefined ? "in" as MoveName : pick(each.move, MOVES, `${where}.move`);
+			const asked = each.on === undefined ? here : Array.isArray(each.on) ? each.on : [each.on];
+			const on = asked.flatMap((name) => pick(name, here, `${where}.on (in this scene)`) ?? []);
+			const when = at === 0 && each.when === undefined ? 0 : each.when === undefined ? undefined : inScene(each.when, `${where}.when`);
+			if (each.when === undefined && at > 0) problems.push(`${where}.when: when this shot starts, in seconds or as the words said there`);
+			if (!shot || !move || when === undefined) return [];
+			if (!here.length && shot !== "wide") problems.push(`${where}: nobody is in this scene, so only wide`);
+			return [{ shot, on, move, from: Math.max(0, when - (typeof each.when === "string" ? 0.05 : 0)), to: to - from }];
+		}).sort((a, b) => a.from - b.from);
+		if (shots.length) shots[0].from = 0;
+		shots.forEach((shot, at) => {
+			const next = shots[at + 1];
+			if (next) shot.to = next.from;
+			if (shot.to - shot.from < SHORTEST_SHOT) problems.push(`${label}.shots: a shot of ${(shot.to - shot.from).toFixed(2)} s at ${(from + shot.from).toFixed(2)} s is too short; give each at least ${SHORTEST_SHOT} s`);
+		});
+		return place && light ? [{ from, to, place, light, cast, actions, shots: shots.length ? shots : null, label }] : [];
+	});
+	if (input.captions !== undefined && typeof input.captions !== "boolean") problems.push("captions: true or false");
+	return { animation: { names, lines: spoken.lines, scenes, captions: input.captions !== false, length: end }, problems };
+}
+
+const capital = (value: unknown) => (typeof value === "string" ? value.charAt(0).toUpperCase() + value.slice(1).toLowerCase() : value);
+const usesHands = (name: ActionName) => name in HANDS || ((GESTURE_NAMES as readonly string[]).includes(name) && gesture(name as GestureName).hands === true);
+/** As on a stage: whoever looks to the side is turned a little to the viewer, so the face is seen. */
+const cheat = (heading: number, most: number) => (Math.abs(heading) > most && Math.abs(heading) < 125 ? Math.sign(heading) * most : heading);
+const HANDS: Partial<Record<ActionName, true>> = { "take-out": true, "put-away": true };
+
+/** What each character ever holds: the parts its model needs. */
+export function propsUsed({ scenes }: Animation): Map<string, PropName[]> {
+	const used = new Map<string, Set<PropName>>();
+	const add = (who: string, prop: PropName | undefined) => { if (prop) used.set(who, (used.get(who) ?? new Set()).add(prop)); };
+	for (const { cast, actions } of scenes) {
+		for (const { who, holds } of cast) add(who, holds);
+		for (const { who, what } of actions) add(who, what);
+	}
+	return new Map([...used].map(([who, props]) => [who, PROPS.filter((prop) => props.has(prop))]));
+}
+
+/** A model as a new file or as media of the project. */
+type Source = Pick<AgentElement, "asset" | "mediaId">;
+type Assets = { character: (name: string) => Source; place: (name: PlaceName) => Source; sky: (name: SkyName) => Source };
+type Built = { scenes: AgentElement[]; captions: AgentElement[]; shots: { at: number; shot: ShotName; on: string[] }[]; notes: string[] };
+
+/** The timeline of an animation without problems. `id` starts every agent_id, so making it again replaces it; `start`: where it goes. */
+export function buildAnimation(animation: Animation, { canvas, assets, id, start = 0 }: { canvas: { width: number; height: number }; assets: Assets; id: string; start?: number }): Built {
+	const pixels = canvas.height / CANVAS_UNITS, notes: string[] = [], shown: Built["shots"] = [];
+	const props = propsUsed(animation);
+	const scenes = animation.scenes.map((scene, index): AgentElement => {
+		const length = frame(scene.to - scene.from), place = placeOf(scene.place), key = `${id}-scene-${index + 1}`;
+		const lines = animation.lines.filter(({ from, to }) => to > scene.from + 0.05 && from < scene.to - 0.05).map((line): Line => ({
+			...line, from: Math.max(0, line.from - scene.from), to: Math.min(length, line.to - scene.from),
+			words: line.words.filter((word) => word.start >= scene.from - 0.05 && word.start < scene.to - 0.05).map((word) => ({ ...word, start: Math.max(0, word.start - scene.from), end: Math.min(length, word.end - scene.from) })),
+		}));
+		const stage = new Map<string, { body: Body; holds: PropName | undefined; sits: { from: number; low: boolean }[] }>();
+		const spotOf = (name: string) => place.spots[name];
+		const heading = (who: string, faces: string, at: (name: string) => { x: number; z: number }): number => {
+			if (Object.hasOwn(HEADINGS, faces)) return HEADINGS[faces as keyof typeof HEADINGS];
+			const from = at(who), to = at(faces);
+			return cheat(Math.round((Math.atan2(to.x - from.x, to.z - from.z) * 180) / Math.PI), 72);
+		};
+		for (const [order, { who, at, faces, holds }] of scene.cast.entries()) {
+			const spot = spotOf(at), others = scene.cast.filter((each) => each.who !== who).map((each) => spotOf(each.at)).filter(({ x }) => Math.abs(x) < 4);
+			// Nobody said: half to the others, and half to the viewer, who wants to see the face.
+			const middle = others.length ? { x: others.reduce((sum, { x }) => sum + x, 0) / others.length, z: others.reduce((sum, { z }) => sum + z, 0) / others.length } : null;
+			const towards = middle ? Math.max(-48, Math.min(48, (Math.atan2(middle.x - spot.x, Math.abs(middle.z - spot.z) + 0.6) * 180) / Math.PI)) : 0;
+			const turned = faces ? heading(who, faces, (name) => spotOf(scene.cast.find((each) => each.who === name)?.at ?? at)) : Math.round(towards);
+			stage.set(who, { body: new Body(length, { ...spot, turned }, { ...(spot.sit && SIT), ...(holds && CARRY) }, index * 1.7 + order * 2.3), holds, sits: [{ from: 0, low: spot.sit === true }] });
+		}
+
+		const here = (name: string) => stage.get(name)!.body;
+		const speaks = lines.filter(({ who }) => stage.has(who));
+		const doing = (who: string, from: number, to: number) => scene.actions.filter((action) => action.who === who && action.from < to - 0.05 && action.to > from + 0.05);
+		// Everything in the order it happens, as a gesture ends in the pose the ones before it left.
+		const events: { at: number; run: () => void }[] = [];
+		for (const { who, from, to, words } of speaks) events.push({ at: from, run: () => {
+			const { body, holds, sits } = stage.get(who)!, loud = doing(who, from, to).some((action) => action.do === "shout");
+			const acts = doing(who, from, to).some((action) => usesHands(action.do)), head = doing(who, from, to).some((action) => ["nod", "shake-head", "laugh", "shout", "angry"].includes(action.do));
+			if (!head) speak(body, words.map(({ start }) => start), Math.min(length, to + 0.15), { hands: !acts && !holds && !sits.at(-1)?.low && !stays(who, from) });
+			mouth(body, words, loud);
+			for (const [name, { body: other }] of stage) {
+				if (name === who || doing(name, from, to).some((action) => action.do !== "sit")) continue;
+				// Whoever listens looks at who speaks, but not so far that the viewer sees only an ear.
+				const me = other.placeAt(from), them = body.placeAt(from), away = (Math.atan2(them.x - me.x, them.z - me.z) * 180) / Math.PI - other.headingAt(from);
+				other.pose(from + 0.12, { head: [2, Math.max(-24, Math.min(24, ((((away + 180) % 360) + 360) % 360) - 180)), 2] });
+				other.back(Math.min(length, to + 0.1), "head");
+			}
+		} });
+		const stays = (who: string, from: number) => scene.actions.filter((action) => action.who === who && action.from <= from && usesHands(action.do)).some((action, i, list) => i === list.length - 1 && action.do !== "relax" && (GESTURE_NAMES as readonly string[]).includes(action.do) && gesture(action.do as GestureName).stays === true);
+		for (const action of scene.actions) events.push({ at: action.from, run: () => {
+			const mine = stage.get(action.who)!, { body } = mine, { from, to } = action;
+			const facing = (faces: string) => heading(action.who, faces, (name) => ({ x: here(name).x, z: here(name).z }));
+			if (action.do === "walk" || action.do === "run") {
+				const target = spotOf(action.spot!), taken = [...stage].find(([name, { body: other }]) => name !== action.who && Math.hypot(other.x - target.x, other.z - target.z) < 0.55);
+				if (taken) notes.push(`${action.label}: ${taken[0]} is already at ${action.spot}`);
+				if (mine.sits.at(-1)?.low) { gesture("stand").act(body, from, from + 0.3, [], !!mine.holds); mine.sits.push({ from, low: false }); }
+				body.turn(from, cheat((Math.atan2(target.x - body.x, target.z - body.z) * 180) / Math.PI, 80));
+				body.go(from, to, target.x, target.z, action.do === "run");
+				if (action.faces) body.turn(to, facing(action.faces));
+				else if (Math.abs(target.x) < 4) body.turn(to, Math.max(-48, Math.min(48, -target.x * 40)));
+				if (target.sit) { body.settle(to, SIT); mine.sits.push({ from: to, low: true }); }
+				return;
+			}
+			if (action.do === "turn") { body.turn(from, facing(action.faces!)); return; }
+			if (action.do === "take-out" || action.do === "put-away") {
+				if (action.do === "put-away" && !mine.holds) notes.push(`${action.label}: ${action.who} holds nothing`);
+				mine.holds = action.what;
+				for (const prop of props.get(action.who) ?? []) body.set(`part.${prop}.visible`, from + 0.06, prop === action.what);
+				if (action.what) gesture("hold-up").act(body, from, to, [], true); else gesture("relax").act(body, from, to, [], false);
+				return;
+			}
+			if ((action.do === "hold-out" || action.do === "hold-up") && !mine.holds) notes.push(`${action.label}: ${action.who} holds nothing; give cast holds, or take-out first`);
+			const words = speaks.filter(({ who }) => who === action.who).flatMap((line) => line.words).filter(({ start }) => start >= from - 0.1 && start < to).map(({ start }) => start);
+			if (action.faces) body.turn(from, facing(action.faces));
+			gesture(action.do).act(body, from, to, words, !!mine.holds);
+			if (action.do === "angry" || action.do === "shout") brows(body, from, to, 18);
+			if (action.do === "shocked" || action.do === "head-down") brows(body, from, Math.min(length, from + 1.6), -12);
+			if (action.do === "sit" || action.do === "stand") mine.sits.push({ from, low: action.do === "sit" });
+		} });
+		events.sort((a, b) => a.at - b.at).forEach(({ run }) => run());
+
+		const people: Person[] = [...stage].map(([name, { body, sits }]) => ({ name, at: (time) => body.placeAt(time), facing: (time) => body.headingAt(time), low: (time) => sits.reduce((low, step) => (step.from <= time ? step.low : low), false) }));
+		const loud = scene.actions.filter((action) => action.do === "shout" || action.do === "shocked").map(({ who, from }) => ({ who, at: from }));
+		const shots = scene.shots ?? planShots({ length, people: people.map(({ name }) => name), lines: speaks, loud, first: index === 0 });
+		for (const shot of shots) {
+			shown.push({ at: Math.round((scene.from + shot.from) * 100) / 100, shot: shot.shot, on: shot.on });
+			if (shot.on.length && viewOf(shot, people, canvas, place.walls).blocked) notes.push(`${scene.label}: at ${(scene.from + shot.from).toFixed(1)} s somebody stands in front of ${shot.on.join(", ")}; move one of them, or use two or wide`);
+		}
+		const track = (element: AgentElement, name: string) => ({ ...element, track: { name } });
+		const model = (part: string, name: string, source: Source, more: Partial<AgentElement> = {}, turned = 0) => track({
+			agent_id: `${key}-${part}`, name, ...source, start: 0, duration: length, model3d: { params: { modelPlacement: "file", modelTexture: "pixel", rotationY: turned } }, ...more,
+		} as AgentElement, name);
+		const sky = LIGHTS[scene.light].sky;
+		return {
+			agent_id: key, name: `${index + 1} ${scene.place}`, start: start + scene.from, duration: length,
+			compound: { space: "3d", elements: [
+				...cameraClips(shots.length ? shots : [{ shot: "wide", on: [], from: 0, to: length, move: "in" }], people.length ? people : [{ name: "", at: () => ({ x: 0, z: 0 }), facing: () => 0, low: () => false }], { canvas, pixels, id: key, seed: index * 3.1, walls: place.walls }).map((clip) => track(clip, "Camera")),
+				...lightClips(scene.light, { id: key, length, pixels }).map((clip) => track(clip, `Light ${clip.name}`)),
+				...[...stage].map(([name, { body }], order) => {
+					blink(body, index + order * 1.3);
+					const own = props.get(name) ?? [], held = scene.cast.find(({ who }) => who === name)?.holds;
+					return model(`${order + 1}-${name.toLowerCase()}`, name, assets.character(name), {
+						params: { "transform.positionX": Math.round(body.start.x * pixels), "transform.positionY": 0, "transform.positionZ": Math.round(body.start.z * pixels), "transform.castShadow": true, ...Object.fromEntries(own.map((prop) => [`part.${prop}.visible`, prop === held])) },
+						keyframes: body.keyframes(pixels),
+					}, body.start.turned);
+				}),
+				model("place", "Place", assets.place(scene.place), { params: { "transform.castShadow": true } }),
+				model("sky", "Sky", assets.sky(sky), { params: { "transform.castShadow": false } }),
+			] },
+		};
+	});
+	return { scenes, captions: animation.captions ? captionsOf(animation, { canvas, id, start }) : [], shots: shown, notes };
+}
+
+/** A few words at a time, each word as it is said, outlined in its speaker's color. */
+function captionsOf({ lines, names, length }: Animation, { canvas, id, start }: { canvas: { width: number; height: number }; id: string; start: number }): AgentElement[] {
+	const groups = lines.flatMap(({ who, words }) => {
+		const out: { who: string; words: Heard[] }[] = [];
+		for (const word of words) {
+			const last = out.at(-1), before = last?.words.at(-1);
+			if (last && before && word.start - before.end < 0.8 && last.words.map(({ text }) => text).join(" ").length + word.text.length < 16 && !/[,.?!…]$/.test(before.text)) last.words.push(word);
+			else out.push({ who, words: [word] });
+		}
+		return out;
+	}).sort((a, b) => a.words[0].start - b.words[0].start);
+	const tall = canvas.height > canvas.width;
+	return groups.flatMap(({ who, words }, i): AgentElement[] => {
+		const from = frame(words[0].start), next = groups[i + 1]?.words[0].start ?? length;
+		const to = frame(Math.min(next, words[words.length - 1].end + 0.35, length));
+		if (to - from < 1 / RATE) return [];
+		const order = names.indexOf(who);
+		return [{
+			agent_id: `${id}-caption-${i + 1}`, name: words.map(({ text }) => text).join(" ").slice(0, 40), start: start + from, duration: to - from,
+			params: { "transform.positionY": Math.round(canvas.height * (tall ? 0.25 : 0.36)) },
+			caption: {
+				text: words.map(({ text }) => text).join(" "),
+				words: words.map(({ text, start: at }, w) => ({ text, start: Math.max(0, at - from), end: Math.max(at - from + 0.02, (words[w + 1]?.start ?? to) - from - 0.001) })),
+				style: {
+					fontFamily: "Montserrat", fontWeight: "bold", fontSize: tall ? 5.4 : 6.4, color: "#ffffff", textAlign: "center", "stroke.inner.color": "#000000", "stroke.inner.width": 0.09,
+					"stroke.outer.color": order < 0 ? NARRATOR_OUTLINE : OUTLINES[order % OUTLINES.length], "stroke.outer.width": 0.22, "caption.reveal": true, "caption.revealFade": 0.1, "caption.maxWidth": Math.round(canvas.width * 0.85), "caption.noOrphan": true,
+				},
+			},
+		}];
+	});
+}
