@@ -17,6 +17,8 @@ export const STARTER_PRESETS: readonly TextStylePreset[] = [
 			"caption.activeEnabled": true,
 			"caption.activeColor": "#ffd60a",
 			"caption.activeScale": 1.1,
+			// Room for the word that grows, so it does not touch its neighbours.
+			"caption.wordSpacing": 0.15,
 		},
 	},
 	{
