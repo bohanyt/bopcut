@@ -41,6 +41,32 @@ export function distributeWordTimings(
 	};
 }
 
+/** How far the last word may end after its caption: rounded times, or a caption ended on a frame. */
+const LAST_WORD_OVERRUN = 0.25;
+
+/**
+ * The words with the small misfits of real speech times put right: a word that runs into the next one ends
+ * where that starts, and one that ends a little after the caption ends with it. Anything else is refused, by name.
+ */
+function fittingWords({ tokens, duration, words }: { tokens: readonly string[]; duration: number; words: readonly CaptionWord[] }): CaptionWord[] {
+	if (tokens.length !== words.length) {
+		throw new Error(`caption: the text has ${tokens.length} words and words has ${words.length} entries. Give one entry for each word of the text, in order`);
+	}
+	const shown = (value: number) => `${Math.round(value * 1000) / 1000} s`;
+	return words.map((word, i) => {
+		const refuse = (what: string) => new Error(`caption: word ${i + 1} ("${word.text}") ${what}. Times are seconds from the start of the caption`);
+		if (word.text !== tokens[i]) throw refuse(`does not match the text, which has "${tokens[i]}" there`);
+		if (!Number.isFinite(word.start) || !Number.isFinite(word.end) || word.start < 0) throw refuse("needs a start and an end of 0 or later");
+		if (word.end <= word.start) throw refuse(`ends at ${shown(word.end)}, not after its start at ${shown(word.start)}`);
+		if (word.start >= duration || word.end > duration + LAST_WORD_OVERRUN) {
+			throw refuse(`plays from ${shown(word.start)} to ${shown(word.end)}, past the end of the caption at ${shown(duration)}`);
+		}
+		const next = words[i + 1]?.start ?? Number.POSITIVE_INFINITY;
+		if (next <= word.start) throw refuse(`starts at ${shown(word.start)}, and the word after it no later (${shown(next)})`);
+		return { ...word, end: Math.min(word.end, next, duration) };
+	});
+}
+
 export function makeCaption(
 	text: string,
 	duration: number,
@@ -49,26 +75,8 @@ export function makeCaption(
 	if (!Number.isFinite(duration) || duration <= 0)
 		throw new Error("Caption duration must be positive");
 	if (!words) return distributeWordTimings(text, duration);
-	const tokens = captionTokens(text);
-	if (
-		tokens.length !== words.length ||
-		words.some(
-			(word, i) =>
-				word.text !== tokens[i] ||
-				!Number.isFinite(word.start) ||
-				!Number.isFinite(word.end) ||
-				word.start < 0 ||
-				word.end <= word.start ||
-				word.end > duration + 1e-6 ||
-				(i > 0 && word.start < words[i - 1].end),
-		)
-	) {
-		throw new Error(
-			"Caption words must match the text and have ordered, non-overlapping timings within the duration",
-		);
-	}
 	return {
-		words: words.map((word) => ({ ...word })),
+		words: fittingWords({ tokens: captionTokens(text), duration, words }),
 		approximate: words.some((word) => word.approximate === true),
 	};
 }

@@ -38,6 +38,7 @@ New entries take the next ID. `apps/web/src/agent/mistake-ledger.test.ts` fails 
 | L024 | Captions grew and moved with a zoom on the face: the zoom was put above every track, with `index: 0`. | #2148 | `apps/web/src/agent/when.test.ts` › a clip starts as its words are said and lasts as long as they do, and a zoom leaves the captions their size (L024) |
 | L025 | Cuts and sounds were placed at times of the long video, not of the short: `sceneId` was left out without a word by the tools that read. | #2149 | `apps/web/src/agent/mcp.test.ts` › get_status of a Mix lists that Mix, not the timeline that is open, and an argument no tool has is told (L025) |
 | L026 | No pictures of the things that are named, because an icon needed its exact library name: "cat" was refused. | #2151 | `apps/web/src/agent/icons.test.ts` › a thing becomes its colour emoji, at a sticker's size (L026) |
+| L027 | Captions missing from the video: the last word ended a rounding error after its caption, the caption was refused, and the answer only said the draft was applied. | #2154 | `apps/web/src/text/caption.test.ts` › small misfits of real speech times are put right, and what is refused is named (L027) |
 
 ## Scorecard
 

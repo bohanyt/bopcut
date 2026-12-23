@@ -416,6 +416,15 @@ test("with the project open, submit_draft returns the editor's result, and a ref
 	expect(await fs.readdir(path.join(workspace, "drafts-applied"))).toEqual([expect.stringMatching(new RegExp(`^${draft.rev}-\\d+\\.json$`))]);
 	expect((await call("get_draft_result", { projectId: "demo", rev: draft.rev })).structuredContent).toMatchObject({ answered: true, applied: true });
 
+	// An op that was refused is said beside the good news, not only in the list.
+	options = { waitMs: 5000, editorOpen: async () => {
+		draft = await editorAnswers({ applied: true, saved: true, results: [{ op: "cut", ok: true }, { op: "add", ok: false, error: "caption: word 2 is wrong" }] });
+		return true;
+	} };
+	const partly = await call("submit_draft", { projectId: "demo", ops: [{ op: "cut", start: 0, end: 0.9 }, { op: "add" }] });
+	expect(partly.structuredContent.message).toBe(`Draft ${draft.rev} applied as one Undo step and was saved. 1 of its 2 ops was refused and is NOT on the timeline: ` +
+		"ops[1] (add): caption: word 2 is wrong. Fix it and send only that op again.");
+
 	options = { waitMs: 5000, editorOpen: async () => {
 		draft = await editorAnswers({ applied: true, saved: true, timelineChanged: false, results: [{ op: "line-up", ok: true }] });
 		return true;

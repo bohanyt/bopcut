@@ -172,6 +172,16 @@ async function draftStatus({ rev, projectId, waitMs, replaced }: { rev: string; 
 	}
 }
 
+/** The ops an applied draft left out, said with the good news: an agent that reads only "applied" would miss them. */
+function leftOut(result: Record<string, unknown>): string {
+	const ops = Array.isArray(result.results) ? result.results as ({ ok?: boolean; op?: string; error?: string } | null)[] : [];
+	const at = ops.findIndex((op) => op?.ok !== true);
+	if (at < 0) return "";
+	const count = ops.filter((op) => op?.ok !== true).length;
+	return ` ${count} of its ${ops.length} ops ${count === 1 ? "was" : "were"} refused and ${count === 1 ? "is" : "are"} NOT on the timeline: ` +
+		`${count > 1 ? "the first, " : ""}ops[${at}] (${ops[at]?.op}): ${(ops[at]?.error ?? "not applied").slice(0, 300)}. Fix ${count === 1 ? "it" : "them"} and send only ${count === 1 ? "that op" : "those ops"} again.`;
+}
+
 function answered(rev: string, projectId: string, result: Record<string, unknown>, extra: Args): Outcome {
 	const applied = result.applied === true;
 	const saved = result.saved === true;
@@ -182,7 +192,7 @@ function answered(rev: string, projectId: string, result: Record<string, unknown
 		: applied
 		? `Draft ${rev} applied as one Undo step${saved ? " and was saved" : `; the project is not saved yet${result.saveError ? `: ${String(result.saveError)}` : ""}`}.`
 		: `Draft ${rev} was not applied${result.error ? `: ${String(result.error)}` : ""}.${result.stale ? " Read get_status again and send a new draft." : ""}`;
-	return { value: { rev, projectId, answered: true, applied, message, ...extra, result }, isError: !applied };
+	return { value: { rev, projectId, answered: true, applied, message: applied ? message + leftOut(result) : message, ...extra, result }, isError: !applied };
 }
 
 function waiting(rev: string, projectId: string, open: boolean, waitMs: number, extra: Args): Outcome {

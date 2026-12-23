@@ -89,6 +89,25 @@ describe("caption word timing", () => {
 		])
 			expect(() => makeCaption("One", 3, invalid)).toThrow();
 	});
+	test("small misfits of real speech times are put right, and what is refused is named (L027)", () => {
+		// The last word ends 0.3 ms after its caption: both were rounded.
+		expect(makeCaption("jalan yuk", 0.8667, [{ text: "jalan", start: 0, end: 0.17 }, { text: "yuk", start: 0.17, end: 0.867 }]).words)
+			.toEqual([{ text: "jalan", start: 0, end: 0.17 }, { text: "yuk", start: 0.17, end: 0.8667 }]);
+		// A word that runs into the next one.
+		expect(makeCaption("so I left", 0.6, [
+			{ text: "so", start: 0, end: 0.233 }, { text: "I", start: 0.233, end: 0.596 }, { text: "left", start: 0.57, end: 0.596, highlight: true },
+		]).words).toEqual([
+			{ text: "so", start: 0, end: 0.233 }, { text: "I", start: 0.233, end: 0.57 }, { text: "left", start: 0.57, end: 0.596, highlight: true },
+		]);
+		const refused = (words: { text: string; start: number; end: number }[]) => () => makeCaption("One two", 3, words);
+		const one = { text: "One", start: 0, end: 1 };
+		expect(refused([one])).toThrow("the text has 2 words and words has 1 entries");
+		expect(refused([one, { text: "tow", start: 1, end: 2 }])).toThrow('word 2 ("tow") does not match the text, which has "two" there');
+		// Seconds of the timeline instead of the caption's own.
+		expect(refused([one, { text: "two", start: 12.5, end: 13 }])).toThrow('word 2 ("two") plays from 12.5 s to 13 s, past the end of the caption at 3 s');
+		expect(refused([one, { text: "two", start: 1, end: 1 }])).toThrow('word 2 ("two") ends at 1 s, not after its start at 1 s');
+		expect(refused([{ ...one, start: 0.5 }, { text: "two", start: 0.2, end: 2 }])).toThrow('word 1 ("One") starts at 0.5 s, and the word after it no later (0.2 s)');
+	});
 	test("edits preserve matching timings and emphasis, estimate only changed spans", () => {
 		const source = makeCaption("One two three", 3, [
 			{ text: "One", start: 0, end: 1 },
