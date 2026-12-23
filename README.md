@@ -148,6 +148,7 @@ Aplikasi apa pun yang bisa MCP bisa ikut: agen di terminal, editor kode dengan A
 
 1. Jalankan bopcut.
 2. Tambahkan di aplikasi AI-mu sebagai server MCP dengan alamat ini: `http://127.0.0.1:3000/api/mcp`
+   Aplikasi chat di komputermu tidak menerima alamat? Buka **Persiapan** > **Hubungkan AI kamu** > **Aplikasi chat di komputer**, unduh ekstensinya, lalu pasang di pengaturan aplikasi itu.
 3. Buka proyekmu di bopcut, lalu bilang maumu apa. Misalnya: *"Buang jeda kosong di proyek bopcut yang sedang kubuka, lalu tambahkan caption."*
 
 **Persiapan** di halaman depan menunjukkan apakah AI-mu sudah tersambung. Kalau agenmu bekerja di dalam folder, kamu juga bisa membuka folder bopcut dan bilang: *baca `AGENTS.md`, lalu bantu aku bikin video dari file-file ini.* [Selengkapnya untuk agen](AGENT.md)

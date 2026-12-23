@@ -39,6 +39,7 @@ import { handleTimelineWords, handleWords } from "@/transcription/hosted-words-s
 import { handleLinkTranscript } from "@/transcription/link-transcript";
 import { handleGlossaryGet, handleGlossaryPost } from "@/transcription/glossary-server";
 import { handleSetup } from "@/setup/setup-server";
+import { handleExtension } from "@/agent/desktop-extension";
 import { mcpPresence, projectActivity } from "@/agent/mcp-presence";
 import { handleBriefGet, handleBriefPost } from "@/brief/brief-route";
 import { handleCandidatesGet, handleCandidatesPost } from "@/candidates/candidates-route";
@@ -110,6 +111,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
 	if (slug[0] === "accounts" && slug.length <= 2) return handleAccounts(req, slug[1], FILES_ROOT);
 	// What bopcut needs on this computer and whether it is there (the home page's Setup checklist).
 	if (slug[0] === "setup" && slug.length === 1) return handleSetup(req);
+	// The file that connects a desktop chat app to this editor.
+	if (slug[0] === "extension" && slug.length === 1) return handleExtension(req, WORKSPACE);
 	// How a video conversion an import started is getting on (an event stream; see convert-progress), or
 	// without `progress` whether FFmpeg is there, asked before a file is sent for conversion.
 	if (slug[0] === "video-convert" && slug.length === 1) {

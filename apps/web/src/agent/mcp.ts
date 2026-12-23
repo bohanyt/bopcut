@@ -59,8 +59,8 @@ import { PROPS } from "@/model3d/blocky-props";
  */
 
 const SUPPORTED_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"];
-const SERVER_INFO = { name: "bopcut", title: "bopcut video editor", version: "0.1.0" };
-const INSTRUCTIONS = "Tools for a local bopcut editor. Start a project's work with get_brief: what the person wants to make, its sources, pipeline, script and preferences, and the next step. " +
+export const SERVER_INFO = { name: "bopcut", title: "bopcut video editor", version: "0.1.0" };
+export const INSTRUCTIONS = "Tools for a local bopcut editor. Start a project's work with get_brief: what the person wants to make, its sources, pipeline, script and preferences, and the next step. " +
 	"guide says in a few lines how to do a job (an animation, a short from a long recording, captions, music) and what each draft op takes, with an example. " +
 	"No project yet? create_project. Then list projects, read a project's status, notes, " +
 	"selection and timeline transcript, and plan dead-air cuts. A recording without words gets them with get_words. Times are seconds on the root timeline. " +
