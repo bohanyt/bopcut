@@ -52,6 +52,12 @@ const nextConfig: NextConfig = {
 		turbopack: { root: repositoryRoot },
 		// The Lottie player and 3D decoder routes read their files from node_modules by path, which tracing cannot see.
 		outputFileTracingIncludes: {
+			// On Windows the canvas library reads its text data from beside its .node file: without it, the first text the
+			// server measures or draws ends the whole process.
+			"/**": [
+				"./node_modules/@napi-rs/canvas-win32-*/icudtl.dat",
+				"../../node_modules/@napi-rs/canvas-win32-*/icudtl.dat",
+			],
 			"/api/lottie/player.wasm": [
 				"./node_modules/@lottiefiles/dotlottie-web/dist/dotlottie-player.wasm",
 				"../../node_modules/@lottiefiles/dotlottie-web/dist/dotlottie-player.wasm",

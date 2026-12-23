@@ -43,3 +43,18 @@ test("a standalone build keeps the Lottie player's WebAssembly, which its route 
 		else process.env.BOPENCUT_STANDALONE = prev;
 	}
 });
+
+test("a standalone build keeps the text data the canvas library reads from beside itself on Windows", async () => {
+	const prev = process.env.BOPENCUT_STANDALONE;
+	try {
+		process.env.BOPENCUT_STANDALONE = "1";
+		const files = (await loadNextConfig()).outputFileTracingIncludes?.["/**"] ?? [];
+		const wanted = "node_modules/@napi-rs/canvas-win32-x64-msvc/icudtl.dat";
+		expect(files.some((file) => new Bun.Glob(file.replace(/^[./]+/, "")).match(wanted))).toBe(true);
+		if (process.platform !== "win32" || process.arch !== "x64") return;
+		expect(await Bun.file(path.resolve(import.meta.dir, "../../..", wanted)).exists()).toBe(true);
+	} finally {
+		if (prev === undefined) delete process.env.BOPENCUT_STANDALONE;
+		else process.env.BOPENCUT_STANDALONE = prev;
+	}
+});
