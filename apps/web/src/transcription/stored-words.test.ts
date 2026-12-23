@@ -159,3 +159,24 @@ test("the command line asks the same of the server", async () => {
 	expect((await post("?projectId=demo", {})).status).toBe(400);
 	expect((await post("", { media: "talk" })).status).toBe(400);
 });
+
+test("without media, the only recording with sound is meant; with several, they are named", async () => {
+	expect((await call("get_words", {}, service(["Halo"]))).structuredContent).toMatchObject({ status: "done", result: { media: "Talk.mp4", words: 1 } });
+	await fs.writeFile(metadataFile("second"), JSON.stringify({ name: "Voice.wav", type: "audio", duration: 5 }));
+	try {
+		const { structuredContent } = await call("get_words", {}, service(["Halo"]));
+		expect(structuredContent.status).toBe("failed");
+		expect(JSON.stringify(structuredContent)).toContain("Voice.wav");
+		expect(JSON.stringify(structuredContent)).not.toContain("Mute.mp4");
+	} finally {
+		await fs.rm(metadataFile("second"));
+	}
+});
+
+test("a guide topic under another name is answered, not the index", async () => {
+	const answer = async (args: Record<string, unknown>) => (await call("guide", { projectId: undefined, ...args })).content[0].text as string;
+	const steps = await answer({ topic: "captions" });
+	expect(await answer({ items: ["topic.captions"] })).toBe(steps);
+	expect(await answer({ topic: "topic: captions" })).toBe(steps);
+	expect(await answer({})).toContain("Jobs:");
+});

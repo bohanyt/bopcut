@@ -263,9 +263,9 @@ export const MCP_TOOLS = [
 			"The recording's sound is sent to the speech-to-text service the person chose in Setup; without one, the error says how to set it up. A recording that has words keeps them. " +
 			"Runs as a job like export_video (about a minute per hour of recording); its result says how many words there are, not the words.",
 		inputSchema: {
-			type: "object", additionalProperties: false, required: ["projectId", "media"],
+			type: "object", additionalProperties: false, required: ["projectId"],
 			properties: {
-				projectId, media: { type: "string", description: "The name or ID of the recording in the project." },
+				projectId, media: { type: "string", description: "The name or ID of the recording in the project (default: the only one with sound)." },
 				language: { type: "string", pattern: "^[a-z]{2,3}$", description: "The language spoken, such as id or en (default: the one chosen in Setup, else detected)." },
 				again: { type: "boolean", description: "Hear it again although it has words, for example after the glossary or the audio track changed. The new words replace the old." },
 			},
@@ -1036,7 +1036,8 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 		case "guide": {
 			if (args.topic !== undefined && typeof args.topic !== "string") return failure("Pass topic as a word, such as cut or captions.");
 			try {
-				return text(await guideText(args.topic));
+				// A topic under another name (`items: ["cut"]`, `name: "cut"`) is still asked for.
+				return text(await guideText(args.topic ?? Object.values(args).flat().find((value): value is string => typeof value === "string")));
 			} catch (error) {
 				return failure(error instanceof Error ? error.message : String(error));
 			}
