@@ -11,6 +11,7 @@ import { poseGesturePatch, type PoseSession, startScenePose } from "@/preview/po
 import { SNAP_THRESHOLD_SCREEN_PIXELS, snapRotation } from "@/preview/preview-snap";
 import { buildTransformGesturePatch, captureGestureTarget, type GestureTarget } from "@/preview/transform-gesture";
 import type { SceneCamera } from "@/space3d/camera";
+import { isEverywhere } from "@/space3d/lights";
 import { arrowOf, asideDrag, AXES, type Axis, floorDrag, moveDrag, scaleDrag, sizeFor, turnDrag, turnsOf } from "@/space3d/drags";
 import { footOf } from "@/space3d/floor";
 import { aimedAt, cameraShape, orbited, panned, viewValues, zoomedAt } from "@/space3d/free-view";
@@ -52,7 +53,7 @@ export function grabOf(target: EventTarget | null): Grab | null {
 export function aimOf(object: SceneObject, time: number): Vec | null {
 	if (object.kind === "camera") return object.at;
 	const light = lightOf(object, time);
-	if (!light || light.kind === "ambient" || light.kind === "point") return null;
+	if (!light || light.kind === "ambient" || light.kind === "surroundings" || light.kind === "point") return null;
 	return [light.target.x, light.target.y, light.target.z];
 }
 
@@ -66,9 +67,9 @@ export function handlePoint(object: SceneObject, canvas: Sight["canvas"], time: 
 	return object.kind === "camera" ? cameraShape({ camera: cameraOf(object, time), canvas }).eye : object.pivot;
 }
 
-/** Whether a clip has a place of its own: ambient light comes from everywhere. */
+/** Whether a clip has a place of its own: ambient light and surroundings come from everywhere. */
 export const hasPlace = (object: SceneObject): boolean =>
-	object.kind !== "light" || object.element.params.lightKind !== "ambient";
+	object.kind !== "light" || !isEverywhere(object.element.params.lightKind);
 
 type Numbers = Record<string, number>;
 type Moved = { object: SceneObject; target: GestureTarget<Numbers> };

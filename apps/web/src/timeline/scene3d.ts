@@ -5,7 +5,7 @@ import { isController } from "@/attach/controller";
 import { carried, elementsById, type Follow, followOf, ownPoseAt } from "@/attach/follow";
 import type { ParamValue, ParamValues } from "@/params";
 import { CAMERA_3D_ID, CAMERA_3D_PARAMS } from "@/space3d/camera";
-import { GROUND_3D_ID, LIGHT_3D_ID } from "@/space3d/lights";
+import { GROUND_3D_ID, isEverywhere, LIGHT_3D_ID } from "@/space3d/lights";
 import { isSceneClip } from "@/space3d/scene-roles";
 import { calculateTotalDuration, type ElementRef, type GraphicElement, type TimelineElement, type TScene } from "@/timeline";
 import { isCompoundElement, sceneHasVisualContent } from "@/timeline/compound";
@@ -75,6 +75,6 @@ export function newSceneClip(scene: TScene, definitionId: string, playhead: Medi
 	}
 	// Until a scene has a light of its own, the starting one casts a shadow once there is a ground: the
 	// first light goes on doing so.
-	const firstLight = definitionId === LIGHT_3D_ID && sceneClipsOf(scene, LIGHT_3D_ID).every(({ element }) => element.params.lightKind === "ambient");
+	const firstLight = definitionId === LIGHT_3D_ID && sceneClipsOf(scene, LIGHT_3D_ID).every(({ element }) => isEverywhere(element.params.lightKind));
 	return { startTime: ZERO_MEDIA_TIME, params: firstLight && sceneClipsOf(scene, GROUND_3D_ID).length > 0 ? { lightShadow: true } : {} };
 }

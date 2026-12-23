@@ -59,6 +59,13 @@ describe("the camera of a 3D scene", () => {
 		expect(sceneCamera({ cameraBlur: 900, cameraGlow: -5, cameraCorners: "x" }, still, 0).look).toEqual({ blur: 1, glow: 0, corners: 0 });
 	});
 
+	test("its tone and exposure are there only when set, and within their range", () => {
+		const tone = (params: Parameters<typeof sceneCamera>[0]) => sceneCamera(params, { position: { x: 0, y: 0 }, rotate: 0 }, 0).tone;
+		expect([tone({}), tone({ cameraTone: "none", cameraExposure: 0 }), tone({ cameraTone: "sepia" })]).toEqual([undefined, undefined, undefined]);
+		expect(tone({ cameraTone: "film", cameraExposure: 0.5 })).toEqual({ kind: "film", exposure: 0.5 });
+		expect(tone({ cameraExposure: 40 })).toEqual({ kind: "none", exposure: 5 });
+	});
+
 	test("settings a clip lacks or has wrong are the starting ones, and none leaves its range", () => {
 		const still = { position: { x: 0, y: 0 }, rotate: 0 };
 		expect(sceneCamera({}, still, 0)).toEqual(START_CAMERA);

@@ -229,7 +229,7 @@ describe("clips put in a 3D scene", () => {
 		expect((camera.animations?.["params.cameraOrbit"] as ReturnType<typeof keys>).keys.map(({ time, value }) => [time, value])).toEqual([[t(0.5), -30], [t(3.5), 30]]);
 		expect(cameraAt(camera, 3.5).target.x * unit).toBeCloseTo(1, 3);
 		const shines = sceneLight({ ...light.params, lightIntensity: 5 }, { ...at(light, 3.5).position, z: at(light, 3.5).place.z }, 1);
-		if (shines.kind === "ambient") throw new Error("not ambient");
+		if (shines.kind === "ambient" || shines.kind === "surroundings") throw new Error("an aimed light");
 		const length = Math.hypot(-1, 2, 1);
 		for (const [i, value] of towardLight(shines.from, shines.target).entries()) expect(value).toBeCloseTo([-1, 2, 1][i] / length, 2);
 		expect(shines.color).toBe("#ff8800");
