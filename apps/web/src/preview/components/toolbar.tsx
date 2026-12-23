@@ -1,19 +1,27 @@
 "use client";
 
 import { useI18n } from "@/i18n/provider";
-import { memo, useState, useEffect } from "react";
+import { memo } from "react";
 import { useEditor } from "@/editor/use-editor";
 import { invokeAction } from "@/actions";
-import { EditableTimecode } from "@/components/editable-timecode";
+import { CurrentTimecode } from "@/components/current-timecode";
+import { scrubsUnderPreview } from "@/editor/editor-style";
+import type { StaticMessageKey } from "@/i18n/translate";
+import { PreviewScrubber } from "./preview-scrubber";
 import { Button } from "@/components/ui/button";
+import { useIsMobile } from "@/hooks/use-mobile";
 import {
+	ArrowLeft01Icon,
+	ArrowRight01Icon,
 	FullScreenIcon,
 	Layers01Icon,
+	NextIcon,
 	PauseIcon,
 	PlayIcon,
+	PreviousIcon,
 	ThreeDViewIcon,
 } from "@hugeicons/core-free-icons";
-import { HugeiconsIcon } from "@hugeicons/react";
+import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { Separator } from "@/components/ui/separator";
 import {
 	Select,
@@ -29,7 +37,7 @@ import { BookmarkAreaButton } from "./bookmark-area";
 import { AnglesButton } from "@/multicam/components/angles-panel";
 import { usePreviewStore } from "@/preview/preview-store";
 import { isPreviewQuality } from "@/preview/quality";
-import { formatMediaTimecode, type MediaTime } from "@/wasm";
+import { formatMediaTimecode } from "@/wasm";
 import { TIMELINE_COMPOUND_THEME } from "@/timeline/components/theme";
 import { is3dScene } from "@/timeline/scene3d";
 import { Hand, MoreHorizontal, PanelRight } from "lucide-react";
@@ -61,16 +69,67 @@ type OverlayProps = {
 /** Not drawn again with the preview's picture, which changes on every move of a drag: each control follows what it shows. */
 export const PreviewToolbar = memo(function PreviewToolbar({
 	compact,
+	narrow = compact,
 	isFullscreen = false,
 	onToggleFullscreen,
 	overlayControls = [],
 	onOverlayVisibilityChange,
 }: {
 	compact: boolean;
+	/** Too narrow for a bar across it: the same controls in rows. */
+	narrow?: boolean;
 	isFullscreen?: boolean;
 	onToggleFullscreen: () => void;
 } & OverlayProps) {
-	const { t } = useI18n();
+	const { t, style: chosen } = useI18n();
+	// The phone layout keeps bopcut's controls.
+	const style = useIsMobile() ? "bopcut" : chosen;
+	const view = (
+		<>
+			<HandToolToggle />
+			<BookmarkAreaButton />
+			<AnglesButton className={TOUCH_TARGET} />
+			<PreviewMoreMenu overlayControls={overlayControls} onOverlayVisibilityChange={onOverlayVisibilityChange} />
+			<Separator orientation="vertical" className="h-4" />
+			{!isFullscreen && <PreviewLayoutToggle />}
+			<IconTooltip label={t("preview.fullscreen")}>
+				<Button variant="text" className={TOUCH_TARGET} onClick={onToggleFullscreen} aria-label={t("preview.fullscreen")}>
+					<HugeiconsIcon icon={FullScreenIcon} />
+				</Button>
+			</IconTooltip>
+		</>
+	);
+	if (!narrow && scrubsUnderPreview(style)) {
+		// Filmora: the bar and the time on one line. Premiere Pro: the times at both ends, the bar under them.
+		const inline = style === "filmora";
+		return (
+			<div data-preview-bar={style} className="flex shrink-0 flex-col gap-1.5 px-3 pt-2 pb-2">
+				{inline ? (
+					<div className="flex items-center gap-3"><PreviewScrubber /><TimecodeDisplay /></div>
+				) : (
+					<>
+						<div className="flex items-center gap-3">
+							<CurrentTimecode />
+							<ZoomSelect />
+							<CompoundSceneLabel />
+							<span className="ml-auto" />
+							<QualitySelect />
+							<TotalTime />
+						</div>
+						<div className="flex items-center"><PreviewScrubber /></div>
+					</>
+				)}
+				<div className={cn("items-center", inline ? "flex flex-wrap justify-between gap-y-1" : "grid grid-cols-[1fr_auto_1fr]")}>
+					{inline ? null : <span />}
+					<Transport />
+					<div className="ml-auto flex min-w-0 items-center justify-self-end gap-2">
+						{inline && <><CompoundSceneLabel /><QualitySelect /><ZoomSelect /></>}
+						{view}
+					</div>
+				</div>
+			</div>
+		);
+	}
 	return (
 		<div className={
 			compact
@@ -81,34 +140,11 @@ export const PreviewToolbar = memo(function PreviewToolbar({
 				<TimecodeDisplay />
 				<CompoundSceneLabel />
 			</div>
-			<PlayPauseButton />
+			{style === "after-effects" && !compact ? <Transport /> : <PlayPauseButton />}
 			<div className="ml-auto justify-self-end flex flex-wrap items-center justify-end gap-2.5">
 				<QualitySelect />
 				<ZoomSelect />
-				<HandToolToggle />
-				<BookmarkAreaButton />
-				<AnglesButton className={TOUCH_TARGET} />
-				<PreviewMoreMenu overlayControls={overlayControls} onOverlayVisibilityChange={onOverlayVisibilityChange} />
-				<Separator orientation="vertical" className="h-4" />
-				{/* v0.4.0 */}
-				{/* <GridPopover>
-					<Button
-						variant={activeGuideDefinition ? "secondary" : "text"}
-						size="icon"
-					>
-						{activeGuideDefinition ? (
-							activeGuideDefinition.renderTriggerIcon()
-						) : (
-							<HugeiconsIcon icon={GridTableIcon} />
-						)}
-					</Button>
-				</GridPopover> */}
-				{!isFullscreen && <PreviewLayoutToggle />}
-				<IconTooltip label={t("preview.fullscreen")}>
-					<Button variant="text" className={TOUCH_TARGET} onClick={onToggleFullscreen} aria-label={t("preview.fullscreen")}>
-						<HugeiconsIcon icon={FullScreenIcon} />
-					</Button>
-				</IconTooltip>
+				{view}
 			</div>
 		</div>
 	);
@@ -230,42 +266,41 @@ function CompoundSceneLabel() {
 }
 
 function TimecodeDisplay() {
-	const editor = useEditor();
-	const totalDuration = useEditor((e) => e.timeline.getTotalDuration());
-	const fps = useEditor((e) => e.project.getActive().settings.fps);
-	const [currentTime, setCurrentTime] = useState<MediaTime>(() =>
-		editor.playback.getCurrentTime(),
-	);
-
-	useEffect(() => {
-		// The saved position is restored after the first render and before this subscription.
-		setCurrentTime(editor.playback.getCurrentTime());
-		const unsubscribeUpdate = editor.playback.onUpdate(setCurrentTime);
-		const unsubscribeSeek = editor.playback.onSeek(setCurrentTime);
-		return () => {
-			unsubscribeUpdate();
-			unsubscribeSeek();
-		};
-	}, [editor.playback]);
-
 	return (
 		<div className="flex items-center">
-			<EditableTimecode
-				time={currentTime}
-				duration={totalDuration}
-				format="HH:MM:SS:FF"
-				fps={fps}
-				onTimeChange={({ time }) => editor.playback.seek({ time })}
-				className="text-center"
-			/>
+			<CurrentTimecode className="text-center" />
 			<span className="text-muted-foreground px-2 font-mono text-xs">/</span>
-			<span className="text-muted-foreground font-mono text-xs">
-				{formatMediaTimecode({
-					time: totalDuration,
-					format: "HH:MM:SS:FF",
-					fps,
-				})}
-			</span>
+			<TotalTime />
+		</div>
+	);
+}
+
+function TotalTime() {
+	const total = useEditor((e) => e.timeline.getTotalDuration());
+	const fps = useEditor((e) => e.project.getActive().settings.fps);
+	return <span data-total-time="" className="text-muted-foreground font-mono text-xs">{formatMediaTimecode({ time: total, format: "HH:MM:SS:FF", fps })}</span>;
+}
+
+/** The buttons around Play that Premiere Pro and Filmora have under the picture: the ends, and one frame back or on. */
+function TransportButton({ action, icon, labelKey }: { action: "goto-start" | "frame-step-backward" | "frame-step-forward" | "goto-end"; icon: IconSvgElement; labelKey: StaticMessageKey }) {
+	const { t } = useI18n();
+	return (
+		<IconTooltip label={t(labelKey)} action={action}>
+			<Button variant="text" size="icon" className={TOUCH_TARGET} aria-label={t(labelKey)} onClick={() => invokeAction(action, undefined, "mouseclick")}>
+				<HugeiconsIcon icon={icon} />
+			</Button>
+		</IconTooltip>
+	);
+}
+
+function Transport() {
+	return (
+		<div data-transport="" className="flex items-center gap-1">
+			<TransportButton action="goto-start" icon={PreviousIcon} labelKey="shortcuts.action.goto-start" />
+			<TransportButton action="frame-step-backward" icon={ArrowLeft01Icon} labelKey="shortcuts.action.frame-step-backward" />
+			<PlayPauseButton />
+			<TransportButton action="frame-step-forward" icon={ArrowRight01Icon} labelKey="shortcuts.action.frame-step-forward" />
+			<TransportButton action="goto-end" icon={NextIcon} labelKey="shortcuts.action.goto-end" />
 		</div>
 	);
 }

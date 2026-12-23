@@ -63,6 +63,7 @@ import { WholeMovement } from "./graph-editor/whole-movement";
 import { ScriptToggle, VoiceOverControl } from "@/recording/voice-over-control";
 import { ClipToolStrip } from "@/editing/components/quick-tools";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { usePanelStore } from "@/editor/panel-store";
 import { useFineTrimStore } from "@/timeline/fine-trim-store";
 import { FINE_TRIM_TOOLS, FineTrimIcon, FineTrimToolItem } from "./fine-trim-tools";
 
@@ -94,7 +95,7 @@ export function TimelineToolbar({
 
 	// On a narrow screen the tools run past the edge: an arrow on that side shows there are more.
 	return (
-		<div className="relative border-b">
+		<div data-timeline-tools="" className="relative border-b">
 			<ScrollArea ref={scrollRef} className="scrollbar-hidden">
 				<div ref={contentRef} className={cn("flex h-10 pointer-coarse:h-12 w-max min-w-full", strip ? "items-stretch px-1" : "items-center justify-between gap-2 px-2 py-1")}>
 					{strip ? (
@@ -136,6 +137,9 @@ function ToolbarLeftSection() {
 		e.scenes.isBookmarked({ time: e.playback.getCurrentTime() }),
 	);
 	const hasSelection = selectedElements.length > 0;
+	// Premiere Pro's layout has these tools in a strip beside the timeline.
+	const phone = useIsMobile();
+	const hasToolStrip = usePanelStore((state) => state.layout === "monitors") && !phone;
 
 	const canUndo = useEditor((e) => e.command.canUndo());
 	// With older steps let go, Undo past the kept ones says so instead of doing nothing.
@@ -227,7 +231,7 @@ function ToolbarLeftSection() {
 					</>
 				)}
 
-				<FineTrimMenu />
+				{!hasToolStrip && <FineTrimMenu />}
 
 				<ToolbarButton
 					icon={<HugeiconsIcon icon={Copy01Icon} />}

@@ -1,0 +1,14 @@
+/*
+  How each editor style looks: the colours, corners and spacing of the app it follows, so someone from that
+  app recognises the editor at a glance. bopcut's own style is not here: globals.css is all of it. No app's
+  logo or icons are used. A phone keeps bopcut's look, as it keeps bopcut's layout (PHONE_LAYOUT_QUERY).
+
+  The styles' differences in what is on the screen are in editor/editor-style.ts; here is only how it looks.
+  The dark colours follow the person's theme: in the light one a style brings its accent, shapes and clips.
+*/
+@import "./looks/shared.css";
+@import "./looks/adobe.css";
+@import "./looks/premiere.css";
+@import "./looks/after-effects.css";
+@import "./looks/filmora.css";
+@import "./looks/capcut.css";

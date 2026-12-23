@@ -23,7 +23,7 @@ export function MediaFilterBar({ filter, hasModels, onChange }: {
 }) {
 	const { t } = useI18n();
 	return (
-		<div className="flex flex-wrap items-center gap-1.5 px-2 pb-2">
+		<div className="flex flex-wrap items-center gap-1.5 pb-2">
 			<Input
 				type="search"
 				size="sm"

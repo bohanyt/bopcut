@@ -1,0 +1,246 @@
+/* Filmora. */
+@media (min-width: 768px) and (not ((pointer: coarse) and (max-height: 499px))) {
+  html[data-editor-style="filmora"]:has(.editor-chrome) {
+    --primary: #0b7d62;
+    --primary-foreground: #fff;
+    --look-radius-lg: 8px;
+    --look-radius-md: 6px;
+    --look-radius-sm: 4px;
+    --look-export: linear-gradient(90deg, #4be3bf, #5ad7f2);
+    --look-export-text: #04211b;
+    --look-export-radius: 6px;
+    --look-scrub: #8b9198;
+    --look-tab: var(--foreground);
+    --look-thumb: #6b7278;
+    --look-lane: #eff2f4;
+    --clip-ring: #20262b;
+    --look-bar: #f1f3f4;
+    --look-field: #eceff1;
+    --look-button: #e4e8ea;
+    --look-line: #d5dadd;
+    --work-pad: 0px;
+    --work-gap: 1px;
+    --clip-video: #22785f;
+    --clip-audio: #1b5674;
+    --clip-text: #5b4b9e;
+    --clip-graphic: #a05a2c;
+    --clip-effect: #7d4a86;
+
+    .panel {
+      border: 0;
+      border-radius: 0;
+      --secondary: #dcf3ec;
+      --secondary-border: #dcf3ec;
+      --secondary-foreground: #0b7d62;
+    }
+
+    /* The window's top and the timeline's tools are a step lighter than the panels. */
+    [data-editor-header],
+    [data-timeline-tools] {
+      --background: var(--look-bar);
+      background: var(--look-bar);
+      border-color: var(--look-line);
+    }
+
+    /* One line under the three top rows: the tabs, the player's title and the clip's tabs. */
+    [data-named-tabs] {
+      gap: 0;
+      padding: 0 0.25rem;
+    }
+    [data-named-tabs] > button {
+      height: 2.75rem;
+      gap: 0.3125rem;
+      padding-inline: 0.1875rem;
+      font-weight: 400;
+    }
+    [data-named-tabs] > button:not([aria-selected="true"]) {
+      color: var(--look-tab);
+    }
+    [data-panel-title] {
+      height: calc(2.75rem + 1px);
+      font-size: 0.8125rem;
+    }
+    [data-panel-title-name] {
+      color: var(--primary);
+      font-weight: 500;
+    }
+    [data-properties-tabs] {
+      gap: 0.5rem;
+    }
+    [data-properties-tabs] > button {
+      height: 2.75rem;
+      font-size: 0.8125rem;
+    }
+    [data-properties-tabs] > button[aria-current] {
+      border-color: transparent;
+      color: var(--primary);
+    }
+
+    /* Solid tab icons, their details cut out. */
+    [data-named-tabs] svg {
+      width: 1.25rem;
+      height: 1.25rem;
+    }
+    [data-rail="sounds"] circle,
+    [data-rail="transitions"] path:not(:last-child),
+    [data-rail="effects"] path,
+    :is([data-rail="media"], [data-rail="templates"], [data-rail="stickers"], [data-rail="captions"]) svg > :first-child {
+      fill: currentColor;
+    }
+    :is([data-rail="templates"], [data-rail="stickers"], [data-rail="captions"]) svg > :not(:first-child) {
+      stroke: var(--background);
+    }
+    :is([data-rail="text"], [data-rail="transitions"], [data-rail="sounds"]) path {
+      stroke-width: 2.25;
+    }
+
+    /* Fields are wells darker than the panel, buttons are filled, and neither has a line. */
+    .panel :is(input.bg-input, .bg-accent.cursor-text, [role="combobox"]):not(:focus, :focus-within, [aria-invalid="true"]) {
+      border-color: transparent;
+      box-shadow: none;
+    }
+    .panel .bg-accent.cursor-text {
+      background: var(--look-field);
+    }
+    /* The search over the media has its glass inside. */
+    .panel div:has(+ [role="group"]) > input[type="search"] {
+      padding-left: 1.75rem;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23858c92' stroke-width='1.5' stroke-linecap='round'%3E%3Ccircle cx='7' cy='7' r='4.5'/%3E%3Cpath d='m10.5 10.5 3.5 3.5'/%3E%3C/svg%3E");
+      background-position: 0.5rem center;
+      background-repeat: no-repeat;
+      background-size: 0.875rem;
+    }
+    .panel button.border.bg-background {
+      border-color: transparent;
+      background: var(--look-button);
+    }
+    .panel button.border.bg-background:hover {
+      background: var(--accent);
+    }
+
+    /* Sliders are grey, only switches are mint. */
+    [data-slider] > span:first-child > span {
+      background: var(--look-scrub);
+    }
+    [data-slider] [role="slider"] {
+      background: var(--look-thumb);
+    }
+
+    /* The player: a thick grey bar, the time in a dark box. */
+    [data-preview-bar] [data-preview-scrubber] {
+      background-size: 100% 4px;
+      border-radius: 2px;
+    }
+    [data-preview-bar] .font-mono {
+      font-family: inherit;
+      font-size: 0.8125rem;
+      font-variant-numeric: tabular-nums;
+    }
+    [data-preview-bar] button.font-mono {
+      padding: 0.25rem 0.5rem;
+      border-radius: 4px;
+      background: var(--look-field);
+      color: var(--foreground);
+    }
+
+    /* Tracks lie against each other, a hairline between them, their heads part of the row. */
+    [data-track-row],
+    [data-track-head] {
+      box-shadow: 0 -2px 0 var(--look-lane), 0 3px 0 var(--look-lane);
+    }
+    [data-track-head]:not([data-chosen]) {
+      background: var(--look-lane);
+    }
+
+    /* The ruler's marks hang from its edge, the time beside a taller one. */
+    [data-tick] {
+      top: 0;
+    }
+    [data-tick="label"] {
+      padding: 7px 0 0 4px;
+      border-left: 1px solid var(--muted-foreground);
+    }
+
+    /* A tall track has its name above its buttons. */
+    [data-track-head]:is([data-track-head="video"], [data-track-head="audio"]) > div:first-child {
+      flex-wrap: wrap;
+      align-content: center;
+      gap: 0.375rem 0.625rem;
+    }
+    [data-track-head]:is([data-track-head="video"], [data-track-head="audio"]) > div:first-child > :first-child {
+      flex: 0 0 100%;
+    }
+    [data-clip-name] {
+      font-weight: 400;
+    }
+
+    /* Red, a flat-topped grip at the ruler's edge. The scissors are in a capsule low on the line: under the tracks
+       while there is room, and never over a marker, whose double-click it would take. */
+    [data-playhead-line],
+    [data-playhead-split] {
+      background: #fa5a57;
+    }
+    [data-playhead-line] {
+      width: 1.5px;
+      left: 0.25px;
+    }
+    [data-playhead-grip] {
+      top: 0;
+      border: 0;
+      border-radius: 1px 1px 0 0;
+      box-shadow: none;
+      background: linear-gradient(#fa5a57, #fa5a57) top / 100% 7px no-repeat, conic-gradient(from -50deg at 50% 100%, #fa5a57 100deg, transparent 0) bottom / 100% 5px no-repeat;
+    }
+    [data-playhead-split] {
+      top: auto;
+      bottom: 0.75rem;
+      width: 20px;
+      height: 30px;
+      border-radius: 999px;
+      color: #fff;
+      box-shadow: none;
+    }
+    [data-playhead-split] svg {
+      width: 1rem;
+      height: 1rem;
+      transform: rotate(90deg);
+    }
+  }
+  html.dark[data-editor-style="filmora"]:has(.editor-chrome) {
+    --look-lane: #202427;
+    --look-bar: #202427;
+    --look-field: #101417;
+    --look-button: #2b3034;
+    --look-line: #06080b;
+    --look-tab: #c3c7ca;
+    --look-thumb: #dfe2e4;
+    --clip-ring: #fff;
+    --look-scrub: #a3a7ab;
+    &,
+    .panel {
+      --background: #181c1f;
+      --card: #181c1f;
+      --popover: #15181d;
+      --popover-hover: #2b3034;
+      --foreground: #e3e6e8;
+      --muted: #3a3e41;
+      --muted-foreground: #9aa0a5;
+      --accent: #2b3034;
+      --accent-foreground: #f4f6f7;
+      --secondary: #2b3034;
+      --secondary-border: #2b3034;
+      --secondary-foreground: #55e5c5;
+      --border: #30363a;
+      --input: #101417;
+      --primary: #55e5c5;
+      --primary-foreground: #04211b;
+    }
+    /* Inside the panels a line is a dark cut; menus keep a light edge. */
+    .panel {
+      --border: #0c0f12;
+    }
+    .editor-chrome {
+      background: #06080b;
+    }
+  }
+}

@@ -1,0 +1,258 @@
+/* CapCut: dark panels with a lighter strip on top, grey buttons without lines, aqua only for what is on. */
+@media (min-width: 768px) and (not ((pointer: coarse) and (max-height: 499px))) {
+  html[data-editor-style="capcut"]:has(.editor-chrome) {
+    --primary: #00747d;
+    --primary-foreground: #fff;
+    --clip-ring: var(--foreground);
+    --look-radius-lg: 8px;
+    --look-radius-md: 4px;
+    --look-radius-sm: 4px;
+    --look-export: #00c1cd;
+    --look-export-text: #041c1e;
+    --look-export-radius: 4px;
+    --look-strip: #ededee;
+    --look-button: #e4e4e6;
+    --look-field: #f1f1f2;
+    --look-lane: #f4f4f5;
+    --work-pad: 4px;
+    --work-gap: 3px;
+    --clip-video: #12545a;
+    --clip-audio: #15305a;
+    --clip-text: #9f4b3b;
+    --clip-graphic: #9c6115;
+    --clip-effect: #734b81;
+
+    .panel {
+      --secondary-foreground: var(--primary);
+      border: 0;
+      border-radius: 6px;
+    }
+    [data-export-button] span {
+      font-size: 0.8125rem;
+      font-weight: 600;
+    }
+
+    /* The strip on top of each panel. */
+    :has(> [data-named-tabs]),
+    [data-panel-title],
+    [data-properties-tabs] {
+      --background: var(--look-strip);
+      border-bottom: 0;
+      background: var(--look-strip);
+    }
+    :has(> [data-named-tabs]) + [data-orientation] {
+      display: none;
+    }
+    [data-panel-title] {
+      height: 2.5rem;
+    }
+    [data-panel-title-name] {
+      font-size: 0.8125rem;
+    }
+
+    [data-panel-bar],
+    [data-timeline-tools] {
+      border-bottom: 0;
+    }
+
+    /* An icon over its name. The names share the row by their length, and touch at no width. */
+    [data-named-tabs] {
+      gap: 0;
+      padding: 0 0.25rem;
+      [role="tab"] {
+        min-width: 0;
+        height: 3rem;
+        padding-inline: 0.25rem;
+        font-size: 0.65625rem;
+        font-weight: 400;
+      }
+      [aria-selected="false"] {
+        color: var(--foreground);
+      }
+    }
+
+    [data-properties-tabs] {
+      gap: 0.5rem;
+      button {
+        height: 3rem;
+        border: 0;
+        font-size: 0.8125rem;
+        font-weight: 400;
+        color: var(--foreground);
+      }
+      button[aria-current] {
+        color: var(--primary);
+      }
+    }
+
+    /* Buttons are grey, values stand in a darker box: neither has a line around it. */
+    .panel :is(button, input).border:not(:focus) {
+      border-color: transparent;
+    }
+    .panel button.border {
+      background: var(--look-button);
+      &:hover {
+        filter: brightness(1.12);
+      }
+    }
+    /* What is chosen among several: aqua. */
+    .panel button.border:is([aria-pressed="true"], [aria-checked="true"], [data-state="on"]) {
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+    [data-timeline-tools] button.border[aria-pressed="true"] {
+      border-color: transparent;
+      background: none;
+    }
+    [data-number-field] {
+      background: var(--look-field);
+      &:not(:focus-within) {
+        border-color: transparent;
+      }
+    }
+    [data-slider] > span:first-child {
+      background: var(--muted);
+      > span {
+        background: var(--foreground);
+      }
+    }
+    [data-field] label {
+      color: var(--foreground);
+    }
+
+    /* Under the picture: the times in plain figures, the size and quality as small outlined words. */
+    .panel :has(> [data-total-time]) > * {
+      font-family: var(--font-inter), sans-serif;
+      font-variant-numeric: tabular-nums;
+    }
+    .panel [data-total-time] {
+      color: var(--foreground);
+    }
+    .panel div:has(> div > [data-total-time]) {
+      + button svg {
+        fill: currentcolor;
+      }
+      ~ div [role="combobox"] {
+        @media (pointer: fine) {
+          height: 1.125rem;
+        }
+        gap: 0.125rem;
+        padding-inline: 0.25rem;
+        border-radius: 2px;
+        background: none;
+        font-size: 0.6875rem;
+        &:not(:focus) {
+          border-color: var(--muted-foreground);
+        }
+        svg {
+          width: 0.625rem;
+          height: 0.625rem;
+        }
+      }
+    }
+
+    /* A sound in the media list is navy, as its clip is. */
+    [data-audio-thumb] {
+      border: 0;
+      background: var(--clip-audio);
+      color: #a9cdf0;
+    }
+
+    /* The ruler's times each begin with a line. */
+    [data-tick="label"] {
+      padding-left: 3px;
+      border-left: 1px solid currentcolor;
+    }
+
+    /* The clip's name on a slightly lighter piece of its bar. */
+    [data-clip-name] > span {
+      margin: 0;
+      border-radius: 0 0 4px 0;
+      background: rgb(255 255 255 / 0.12);
+    }
+
+    /* The type, the switches, then the name; Main's cover button stands beside its clips. */
+    [data-track-head] {
+      > div > button:not([aria-pressed]) {
+        order: 1;
+      }
+      > div > svg:last-child {
+        order: -1;
+        width: 0.875rem;
+        height: 0.875rem;
+      }
+      [aria-pressed="false"] svg {
+        color: var(--foreground);
+        opacity: 0.8;
+      }
+    }
+    [data-main-cover] {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0.1875rem;
+      height: 2.375rem;
+      min-width: 2.375rem;
+      margin: 0 0 0 auto;
+      padding-inline: 0.25rem;
+      border: 0;
+      background: var(--look-button);
+      color: var(--foreground);
+      font-size: 0.625rem;
+      line-height: 1;
+      /* A small pencil. */
+      &::before {
+        content: "";
+        width: 12px;
+        height: 12px;
+        background: currentcolor;
+        mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23000' stroke-linejoin='round'%3E%3Cpath d='M2 7.5 8 1.5l2 2-6 6H2zM1.5 11.4h9'/%3E%3C/svg%3E") center / contain no-repeat;
+      }
+    }
+
+    /* A white line with an open head. */
+    [data-playhead-line] {
+      width: 1px;
+      left: 0.5px;
+      background: var(--foreground);
+    }
+    [data-playhead-grip] {
+      top: 3px;
+      height: 14px;
+      width: 10px;
+      border: 2px solid var(--foreground);
+      border-radius: 3px 3px 5px 5px;
+      background: var(--background);
+    }
+  }
+  html.dark[data-editor-style="capcut"]:has(.editor-chrome) {
+    --look-strip: #303031;
+    --look-button: #3b3b3c;
+    --look-field: #111112;
+    --look-lane: #242425;
+    &,
+    .panel {
+      --background: #1b1b1c;
+      --card: #1b1b1c;
+      --popover: #262627;
+      --popover-hover: #3b3b3c;
+      --foreground: #e8e8e8;
+      --muted: #3b3b3c;
+      --muted-foreground: #9c9c9f;
+      --accent: #2c2c2e;
+      --accent-foreground: #f5f5f5;
+      --secondary: #3b3b3c;
+      --secondary-border: #3b3b3c;
+      --secondary-foreground: #4fd3de;
+      --border: #28282a;
+      --input: #111112;
+      --primary: #4fd3de;
+      --primary-foreground: #041c1e;
+    }
+    .editor-chrome {
+      --background: #111112;
+      background: #111112;
+    }
+  }
+}

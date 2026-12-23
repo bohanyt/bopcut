@@ -13,6 +13,9 @@ export const TIMELINE_TRACK_HEIGHTS_PX: Record<TrackType, number> = {
 /** Height of the waveform strip at the bottom of a video clip that has sound. */
 export const VIDEO_WAVEFORM_STRIP_PX = 14;
 
+/** Height of the bar with a clip's name above its picture, in the editor styles that have one. */
+export const CLIP_NAME_BAR_PX = 14;
+
 export const KEYFRAME_LANE_HEIGHT_PX = 20;
 export const KEYFRAME_DIAMOND_SIZE_PX = 14;
 export const EXPANDED_GROUP_HEADER_HEIGHT_PX = 18;

@@ -139,7 +139,7 @@ test("the CapCut and Filmora styles name their tabs in a row on top; left and ri
 	const list = () => dom.document.querySelector("[role='tablist']")!;
 	const names = () => [...dom.document.querySelectorAll("[data-rail]")].map((tab) => tab.textContent);
 	expect(list().getAttribute("aria-orientation")).toBe("horizontal");
-	expect(names()).toEqual(["Media", "Sounds", "Text", "Stickers", "Effects", "Transitions", "Captions", "AI"]);
+	expect(names()).toEqual(["Media", "Audio", "Text", "Stickers", "Effects", "Transitions", "Captions", "AI"]);
 	const press = (key: string) => act(async () => { list().dispatchEvent(new dom.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }) as never); });
 	await press("ArrowRight");
 	expect(useAssetsPanelStore.getState().activeTab).toBe("sounds");
@@ -151,7 +151,7 @@ test("the CapCut and Filmora styles name their tabs in a row on top; left and ri
 	expect(useAssetsPanelStore.getState().activeTab).toBe("captions");
 	await act(async () => { root?.unmount(); });
 	await mount(<TabBar />, "filmora");
-	expect(names()).toEqual(["Media", "Sounds", "Text", "Titles", "Transitions", "Effects", "Stickers", "Captions", "AI"]);
+	expect(names()).toEqual(["Media", "Audio", "Text", "Titles", "Transitions", "Effects", "Stickers", "Captions", "AI"]);
 	await act(async () => { root?.unmount(); });
 	await mount(<TabBar />);
 	expect(list().getAttribute("aria-orientation")).toBe("vertical");

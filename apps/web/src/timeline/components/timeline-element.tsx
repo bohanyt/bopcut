@@ -1,7 +1,7 @@
 "use client";
 
 import { useI18n } from "@/i18n/provider";
-import { trimsAnyClipEdge } from "@/editor/editor-style";
+import { clipsAsBars, type EditorStyle, namesAboveClips, trimsAnyClipEdge } from "@/editor/editor-style";
 import { audioTrackOf } from "@/media/audio-track";
 import {
 	createContext,
@@ -38,11 +38,11 @@ import {
 	timelineTimeToPixels,
 	timelineTimeToSnappedPixels,
 } from "@/timeline";
-import { getTrackHeight } from "./track-layout";
+import { drawnStyle, getTrackHeight } from "./track-layout";
 import {
 	getTimelineElementClassName,
 	TIMELINE_COMPOUND_THEME,
-	TIMELINE_TRACK_THEME,
+	waveformColor,
 } from "./theme";
 import { isCompoundElement } from "@/timeline/compound";
 import { rendererDevice } from "@/services/renderer/renderer-device";
@@ -108,7 +108,7 @@ import { usePropertiesStore } from "@/components/editor/panels/properties/stores
 import { useTimelineStore } from "@/timeline/timeline-store";
 import { selectClipOnMenuOpen } from "@/timeline/clip-menu-selection";
 import { isTransitionPart, transitionPartType } from "@/timeline/transition-link";
-import { KEYFRAME_LANE_HEIGHT_PX, VIDEO_WAVEFORM_STRIP_PX } from "./layout";
+import { CLIP_NAME_BAR_PX, KEYFRAME_LANE_HEIGHT_PX, VIDEO_WAVEFORM_STRIP_PX } from "./layout";
 import { LaneCurve } from "./lane-curve";
 import { showsVideoWaveform } from "./video-waveform";
 import { ClipFilmstrip, TILE_ASPECT_RATIO, tileAspectRatio } from "./clip-filmstrip";
@@ -751,7 +751,7 @@ function ElementInner({
 				style={
 					isSelected
 						? {
-								boxShadow: `0 0 0 ${ELEMENT_RING_WIDTH_PX}px var(--primary)`,
+								boxShadow: `0 0 0 ${ELEMENT_RING_WIDTH_PX}px var(--clip-ring, var(--primary))`,
 							}
 						: undefined
 				}
@@ -1531,6 +1531,12 @@ function GraphicElementContent({
 	);
 }
 
+/** The style a clip is drawn in, drawn again when the person picks another. */
+function useDrawnStyle(): EditorStyle {
+	useI18n();
+	return drawnStyle();
+}
+
 function AudioElementContent({
 	element,
 	trackId,
@@ -1538,6 +1544,7 @@ function AudioElementContent({
 	element: AudioElement;
 	trackId: string;
 }) {
+	const style = useDrawnStyle();
 	const pixelsPerSecond = useContext(PixelsPerSecondContext);
 	const timelineLeft = useContext(ClipLeftContext);
 	if (pixelsPerSecond === null) {
@@ -1602,7 +1609,7 @@ function AudioElementContent({
 						clipDurationSec={element.duration / TICKS_PER_SECOND}
 						retime={element.retime}
 						sourceStartSec={element.trimStart / TICKS_PER_SECOND}
-						color={TIMELINE_TRACK_THEME.audio.waveformColor}
+						color={waveformColor(style)}
 						words={words}
 					/>
 					{beats && <BeatMarks element={element} beats={beats} pixelsPerSecond={pixelsPerSecond} />}
@@ -1688,6 +1695,7 @@ function TiledMediaContent({
 	track: ClipTrack;
 }) {
 	const { t } = useI18n();
+	const style = useDrawnStyle();
 	const editor = useEditor();
 	const mediaAsset = useTimelineMediaAsset(element.mediaId);
 	const requestFilmstrip = useCallback((stretches: Stretch[]) => mediaAsset ? editor.media.requestFilmstrip(mediaAsset, stretches) : () => {}, [editor, mediaAsset]);
@@ -1710,15 +1718,19 @@ function TiledMediaContent({
 		);
 	}
 
-	const showWaveform = showsVideoWaveform({ element, media: mediaAsset });
-	const thumbnailHeight = getTrackHeight({ type: track.type }) - (showWaveform ? VIDEO_WAVEFORM_STRIP_PX : 0);
+	// After Effects' layers are bars in the layer's colour: no pictures, no waveform.
+	const asBar = clipsAsBars(style);
+	const nameBar = namesAboveClips(style) ? CLIP_NAME_BAR_PX : 0;
+	const showWaveform = !asBar && showsVideoWaveform({ element, media: mediaAsset });
+	const thumbnailHeight = getTrackHeight({ type: track.type }) - nameBar - (showWaveform ? VIDEO_WAVEFORM_STRIP_PX : 0);
 	const tileWidth = thumbnailHeight * tileAspectRatio(mediaAsset ?? {});
 
 	return (
 		<div ref={ref} className="absolute inset-0">
-			<div
-				className="absolute inset-x-0 top-0"
+			{!asBar && <div
+				className="absolute inset-x-0"
 				style={{
+					top: nameBar,
 					bottom: showWaveform ? VIDEO_WAVEFORM_STRIP_PX : 0,
 					backgroundColor: "var(--muted)",
 					backgroundImage: `url(${imageUrl})`,
@@ -1739,7 +1751,7 @@ function TiledMediaContent({
 						pixelsPerSecond={pixelsPerSecond}
 					/>
 				)}
-			</div>
+			</div>}
 			{showWaveform && element.type === "video" && mediaAsset && <VideoWaveformStrip element={element} mediaAsset={mediaAsset} />}
 			{part && <span aria-hidden="true" data-transition-part="" className="pointer-events-none absolute inset-0" style={{ backgroundImage: TRANSITION_PART_STRIPES }} />}
 			<MediaElementHeader
@@ -1783,6 +1795,7 @@ export function ShotCutMarks({ element }: { element: VideoElement | ImageElement
 
 /** The sound of a video clip, as in the audio rows: dimmed while the clip is muted. */
 function VideoWaveformStrip({ element, mediaAsset }: { element: VideoElement; mediaAsset: MediaAsset }) {
+	const style = useDrawnStyle();
 	const pixelsPerSecond = useContext(PixelsPerSecondContext);
 	const timelineLeft = useContext(ClipLeftContext);
 	const gainSamples = useMemo(
@@ -1806,7 +1819,7 @@ function VideoWaveformStrip({ element, mediaAsset }: { element: VideoElement; me
 				clipDurationSec={element.duration / TICKS_PER_SECOND}
 				retime={element.retime}
 				sourceStartSec={element.trimStart / TICKS_PER_SECOND}
-				color={TIMELINE_TRACK_THEME.audio.waveformColor}
+				color={waveformColor(style)}
 			/>
 		</div>
 	);
@@ -1882,6 +1895,7 @@ function MediaElementHeader({
 
 	return (
 		<div
+			data-clip-name=""
 			className={cn(
 				"absolute top-0 left-0 flex h-5 w-full bg-linear-to-b pt-1",
 				hasFade && "from-black/30 to-transparent",

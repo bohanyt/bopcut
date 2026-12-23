@@ -63,6 +63,8 @@ export const en = {
 	"editor.resizeAssets": "Resize assets panel",
 	"editor.resizeProperties": "Resize properties panel",
 	"editor.resizeTimeline": "Resize timeline",
+	"panelTitle.properties": "Properties",
+	"panelTitle.preview": "Preview",
 	"editorStyle.label": "Editor style",
 	"editorStyle.default": "Default",
 	"editorStyle.resetLayout": "Reset layout",

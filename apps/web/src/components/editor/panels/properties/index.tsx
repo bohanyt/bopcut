@@ -22,6 +22,7 @@ import { isLockedElement } from "@/timeline/lock";
 import { is3dScene } from "@/timeline/scene3d";
 import { Scene3dSection } from "@/timeline/components/scene3d-tools";
 import { TightenPausesSection } from "@/editing/components/tighten-pauses-dialog";
+import { PanelTitle } from "@/components/editor/panel-title";
 import { propertiesAsList } from "@/editor/editor-style";
 import { PropertiesList } from "./components/properties-list";
 import { TabsRow } from "./components/tabs-row";
@@ -42,6 +43,7 @@ export function PropertiesPanel() {
 	if (selectedElements.length === 0 && scene && in3dScene) {
 		return (
 			<div className="panel bg-background flex h-full flex-col overflow-auto rounded-sm border">
+				<PanelTitle panel="properties" />
 				<Scene3dSection sceneId={scene.id} />
 				<div className="flex shrink-0 grow flex-col justify-center">
 					<EmptyView>
@@ -54,10 +56,13 @@ export function PropertiesPanel() {
 
 	if (selectedElements.length === 0) {
 		return (
-			<div className="panel bg-background flex h-full flex-col items-center justify-center overflow-hidden rounded-sm border">
-				<EmptyView>
-					<ProjectFrameSummary />
-				</EmptyView>
+			<div className="panel bg-background flex h-full flex-col overflow-hidden rounded-sm border">
+				<PanelTitle panel="properties" />
+				<div className="flex min-h-0 w-full flex-1 flex-col items-center justify-center overflow-hidden">
+					<EmptyView>
+						<ProjectFrameSummary />
+					</EmptyView>
+				</div>
 			</div>
 		);
 	}
@@ -70,6 +75,7 @@ export function PropertiesPanel() {
 		const loud = normalizableClips(editor, selectedElements);
 		return (
 			<div className="panel bg-background flex h-full flex-col overflow-auto rounded-sm border">
+				<PanelTitle panel="properties" />
 				{text?.element.type === "text" && <CaptionProperties element={text.element} trackId={text.track.id} presetsOnly />}
 				<MultiTemplateSection refs={selectedElements} />
 				<MultiAnimationSection refs={selectedElements} />
@@ -132,6 +138,7 @@ export function PropertiesPanel() {
 	if (propertiesAsList(style) && visibleTabs.length > 1) {
 		return (
 			<div className="panel bg-background flex h-full flex-col overflow-hidden rounded-sm border">
+				<PanelTitle panel="properties" detail={element.name} />
 				{quickTools}
 				<div className="flex min-h-0 flex-1">
 				<PropertiesList
@@ -151,6 +158,7 @@ export function PropertiesPanel() {
 
 	return (
 		<div className="panel bg-background flex h-full flex-col overflow-hidden rounded-sm border">
+			<PanelTitle panel="properties" detail={element.name} />
 			<TabsRow
 				tabs={visibleTabs.map(({ id, labelKey }) => ({ id, label: t(labelKey) }))}
 				active={activeTab.id}

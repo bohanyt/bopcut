@@ -66,6 +66,8 @@ export const id = {
 	"editor.resizeAssets": "Ubah ukuran panel aset",
 	"editor.resizeProperties": "Ubah ukuran panel properti",
 	"editor.resizeTimeline": "Ubah tinggi timeline",
+	"panelTitle.properties": "Properti",
+	"panelTitle.preview": "Pratinjau",
 	"editorStyle.label": "Gaya editor",
 	"editorStyle.default": "Bawaan",
 	"editorStyle.resetLayout": "Kembalikan tata letak",

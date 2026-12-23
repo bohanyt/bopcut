@@ -60,12 +60,42 @@ export function trimsAnyClipEdge(style: EditorStyle): boolean {
 	return TRIM_ANY_CLIP_EDGE.includes(style);
 }
 
-/** The styles whose panels carry their tabs in a row on top, by name, as CapCut and Filmora do; the others keep a strip of icons beside them. */
-const TABS_ON_TOP: readonly EditorStyle[] = ["filmora", "capcut"];
-
-/** Whether the Assets and Properties tabs are a named row on top. Those apps also always show a track's mute, hide and lock. */
+/** Whether the Assets tabs are a named row on top, as in every app but bopcut (a strip of icons beside them). Those apps also always show a track's mute, hide and lock. */
 export function tabsOnTop(style: EditorStyle): boolean {
-	return TABS_ON_TOP.includes(style);
+	return style !== "bopcut";
+}
+
+/** Adobe's apps: panel titles as underlined words, a layer or clip's values in blue, the time beside the ruler. */
+export function isAdobeStyle(style: EditorStyle): boolean {
+	return style === "premiere" || style === "after-effects";
+}
+
+/** Whether a clip has its name in a bar above its picture, as Premiere Pro's, Filmora's and CapCut's do; bopcut writes it on the picture. */
+export function namesAboveClips(style: EditorStyle): boolean {
+	return style === "premiere" || style === "filmora" || style === "capcut";
+}
+
+/** Whether a picture or video is a plain thin bar on the timeline, as After Effects' layers are. */
+export function clipsAsBars(style: EditorStyle): boolean {
+	return style === "after-effects";
+}
+
+/** A track's number as the style's app writes it: V1 (Main), V2… and A1… in Premiere Pro, 1, 2… from the top in After Effects. */
+export function trackNumber(style: EditorStyle, { index, main }: { index: number; main: number }): string | null {
+	if (style === "premiere") return index > main ? `A${index - main}` : `V${main - index + 1}`;
+	return style === "after-effects" ? String(index + 1) : null;
+}
+
+export type EditorPanel = "properties" | "preview" | "timeline";
+
+/** Whether the style's app writes this panel's name above it: Adobe's on every panel, Filmora and CapCut on the player. */
+export function hasPanelTitle(style: EditorStyle, panel: EditorPanel): boolean {
+	return isAdobeStyle(style) || (panel === "preview" && style !== "bopcut");
+}
+
+/** Whether a bar to scrub the whole video is under the picture, as in Premiere Pro and Filmora. */
+export function scrubsUnderPreview(style: EditorStyle): boolean {
+	return style === "premiere" || style === "filmora";
 }
 
 /** Whether the playhead carries a scissors button that splits there, as Filmora's does. */

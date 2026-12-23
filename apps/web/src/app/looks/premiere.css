@@ -1,0 +1,284 @@
+/* Premiere Pro. */
+@media (min-width: 768px) and (not ((pointer: coarse) and (max-height: 499px))) {
+  html[data-editor-style="premiere"]:has(.editor-chrome) {
+    --clip-video: #004b65;
+    --clip-audio: #004b65;
+    --clip-text: #84589c;
+    --clip-graphic: #84589c;
+    --clip-effect: #9a4f6d;
+    --clip-ring: #1473e6;
+    --work-gap: 2px;
+    --well: #fff;
+    --chosen: #d4d4d4;
+    --hairline: #d0d0d0;
+    --tick: #8a8a8a;
+
+    /* Over the timeline: a grey box behind what is on (Snap). */
+    [data-timeline-tools] {
+      border-bottom: 0;
+      [aria-pressed="true"] {
+        border-color: transparent;
+        background: var(--chosen);
+      }
+    }
+    [data-tool] {
+      border-radius: 4px;
+    }
+    [data-tool="pointer"] svg path,
+    [data-transport] svg path {
+      fill: currentcolor;
+    }
+
+    /* Under the picture: small dark menus, and a ruler to drag along. */
+    [data-preview-bar] [role="combobox"] {
+      @media (pointer: fine) {
+        height: 1.375rem;
+      }
+      padding-inline: 0.5rem 0.25rem;
+      background: var(--well);
+      font-size: 0.75rem;
+    }
+    [data-preview-scrubber] {
+      height: 18px;
+      background:
+        repeating-linear-gradient(to right, var(--tick) 0 1px, transparent 1px 80px) 5px 100% / 100% 11px no-repeat,
+        repeating-linear-gradient(to right, var(--tick) 0 1px, transparent 1px 8px) 5px 100% / 100% 6px no-repeat;
+      &::-webkit-slider-thumb {
+        width: 11px;
+        height: 13px;
+        margin-bottom: 5px;
+        border-radius: 0;
+        background: var(--primary);
+        clip-path: polygon(0 0, 100% 0, 100% 62%, 50% 100%, 0 62%);
+      }
+      &::-moz-range-thumb {
+        width: 11px;
+        height: 13px;
+        border-radius: 0;
+        background: var(--primary);
+        clip-path: polygon(0 0, 100% 0, 100% 62%, 50% 100%, 0 62%);
+      }
+    }
+
+    /* The timeline's ruler: times above, ticks below them, on the yellow line of the work area. */
+    [data-ruler] {
+      background: linear-gradient(#e1e273, #e1e273) 0 100% / var(--content-width, 100%) 2px no-repeat;
+      > [data-tick="label"] {
+        top: 0;
+        height: 20px;
+        color: var(--muted-foreground);
+        &:not(:first-child) {
+          transform: translateX(-50%);
+        }
+        &::after {
+          content: "";
+          position: absolute;
+          bottom: 0;
+          left: 50%;
+          height: 8px;
+          border-left: 1px solid var(--tick);
+        }
+        &:first-child::after {
+          left: 0;
+        }
+      }
+      > [data-tick=""] {
+        top: auto;
+        bottom: 2px;
+        height: 5px;
+        border-color: var(--tick);
+      }
+    }
+    /* The playhead: a flag that stands on that line. */
+    [data-playhead-line] {
+      top: 12px;
+      height: calc(100% - 12px);
+    }
+    [data-playhead-grip] {
+      top: 9px;
+      width: 11px;
+      background: none;
+      box-shadow: none;
+      &::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: var(--primary);
+        clip-path: polygon(0 0, 100% 0, 100% 60%, 50% 100%, 0 60%);
+      }
+    }
+
+    /* Tracks: a thin line between them, their names (V1, A1) on a plate as tall as the track. */
+    [data-track-head] {
+      position: relative;
+    }
+    [data-track-row],
+    [data-track-head] {
+      &::after {
+        content: "";
+        position: absolute;
+        inset-inline: 0;
+        bottom: -4px;
+        height: 1px;
+        background: var(--hairline);
+        pointer-events: none;
+      }
+    }
+    [data-track-number] {
+      display: grid;
+      place-items: center;
+      align-self: stretch;
+      width: 1.5rem;
+      border-radius: 3px;
+      background: var(--accent);
+      font-size: 0.6875rem;
+    }
+    [data-track-head]:where([data-track-head="video"], [data-track-head="audio"]) [data-track-number] {
+      background: #045cc9;
+      color: #fff;
+    }
+
+    /* Clips: the thin line under the name; a transition is a grey block with a diagonal. */
+    [data-track-row="video"] [data-clip-name] {
+      border-bottom: 1px solid rgb(255 255 255 / 0.6);
+    }
+    [data-clip-name] > span {
+      font-weight: 400;
+      font-size: 0.6875rem;
+    }
+    [data-transition-span] {
+      border-color: rgb(0 0 0 / 0.5);
+      border-radius: 1px;
+      background: linear-gradient(to top right, transparent calc(50% - 1px), rgb(0 0 0 / 0.7) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)), rgb(190 190 190 / 0.8);
+    }
+    [data-transition-handle]:not(:focus-visible) {
+      background: transparent;
+    }
+    [data-transition-label] {
+      color: #111;
+      text-shadow: none;
+    }
+
+    /* Settings: name, blue value with its unit in grey, the keyframe's diamond at the end of the line. */
+    [data-field]:has([data-number-field]) {
+      position: relative;
+      padding-right: 3.25rem;
+      > div:first-child > div:first-child:not([data-field-after]) {
+        position: absolute;
+        right: 0;
+        flex-direction: row-reverse;
+      }
+    }
+    [data-field] label {
+      font-size: 0.75rem;
+    }
+    /* A menu is on its name's line too, small and dark. */
+    [data-field]:has(> [role="combobox"]):not(:has([data-field-after])) {
+      flex-direction: row;
+      align-items: center;
+      > div:first-child {
+        flex: 0 0 48%;
+        min-width: 0;
+      }
+      > [role="combobox"] {
+        flex: 1 1 0;
+        min-width: 0;
+        @media (pointer: fine) {
+          height: 1.5rem;
+        }
+        background: var(--well);
+        font-size: 0.75rem;
+      }
+    }
+    /* Buttons among the settings are dark, as its "Adjust speed" is. */
+    :is([data-quick-tool], [data-layout-action]) {
+      @media (pointer: fine) {
+        height: 1.5rem;
+      }
+      background: var(--well);
+      font-size: 0.75rem;
+      font-weight: 400;
+    }
+    [data-number-field] {
+      :is(input, span) {
+        font-size: 0.75rem;
+      }
+      > span > span:last-child {
+        color: var(--muted-foreground);
+      }
+    }
+    [data-section-header] {
+      height: 2.25rem;
+      > :first-child span {
+        font-size: 0.8125rem;
+        font-weight: 600;
+        color: var(--foreground);
+      }
+      /* The arrow that folds a section is before its name. */
+      > button[aria-expanded] + div {
+        display: contents;
+        > button[aria-hidden="true"] {
+          order: -1;
+          width: 1rem;
+        }
+      }
+    }
+
+    /* The Project panel: a small two-part switch, then the search, then pictures with square corners. */
+    [data-place-switch] {
+      gap: 0;
+      padding: 0.5rem 0.5rem 0.25rem;
+      border-bottom: 0;
+    }
+    [data-place-tab] {
+      flex: 0 1 auto;
+      @media (pointer: fine) {
+        height: 1.5rem;
+      }
+      padding-inline: 0.625rem;
+      border: 1px solid var(--border);
+      border-radius: 0;
+      background: var(--well);
+      font-size: 0.75rem;
+      &[aria-selected="true"] {
+        background: var(--chosen);
+      }
+      &:first-child {
+        border-radius: 4px 0 0 4px;
+      }
+      &:last-child {
+        border-radius: 0 4px 4px 0;
+      }
+      & + & {
+        border-left: 0;
+      }
+    }
+    [data-panel-bar] {
+      height: 2rem;
+      border-bottom: 0;
+    }
+    [data-window-item] :is(img, [data-media-duration]) {
+      border-radius: 0;
+    }
+    [data-media-duration] {
+      font-size: 0.6875rem;
+    }
+  }
+  html.dark[data-editor-style="premiere"]:has(.editor-chrome) {
+    --clip-ring: #f1f1f1;
+    --look-lane: #1d1d1d;
+    --well: #0e0e0e;
+    --chosen: #4b4b4b;
+    --hairline: #2f2f2f;
+    --tick: #797979;
+    &,
+    .panel {
+      --input: #0e0e0e;
+      --muted-foreground: #b4b4b4;
+      --primary: #4a9bf7;
+    }
+    [role="switch"][data-state="unchecked"] {
+      background: #4b4b4b;
+    }
+  }
+}

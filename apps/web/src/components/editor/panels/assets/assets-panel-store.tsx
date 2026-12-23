@@ -6,11 +6,13 @@ import { persist } from "zustand/middleware";
 import {
 	ClosedCaptionIcon,
 	Exchange01Icon,
+	FlipHorizontalIcon,
 	Folder03Icon,
 	Happy01Icon,
 	HeadphonesIcon,
 	LayoutTopIcon,
 	MagicWand05Icon,
+	MusicNote03Icon,
 	TextIcon,
 	ColorsIcon,
 	Idea01Icon,
@@ -110,7 +112,15 @@ const GROUPED_RAIL: readonly RailEntry[] = [
 /** CapCut's and Filmora's tabs in their own order (CapCut has its text templates in Text); the AI's brief and picks come last. */
 const APP_RAILS: Partial<Record<EditorStyle, readonly RailEntry[]>> = {
 	capcut: [single("media"), single("sounds"), { ...single("text"), tabs: ["text", "templates"] }, single("stickers"), single("effects"), single("transitions"), single("captions"), AI_PLACE],
-	filmora: [...(["media", "sounds", "text", "templates", "transitions", "effects", "stickers", "captions"] as const).map(single), AI_PLACE],
+	filmora: [
+		single("media"),
+		{ ...single("sounds"), icon: createHugeiconsIcon({ icon: MusicNote03Icon }) },
+		single("text"),
+		single("templates"),
+		{ ...single("transitions"), icon: createHugeiconsIcon({ icon: FlipHorizontalIcon }) },
+		...(["effects", "stickers", "captions"] as const).map(single),
+		AI_PLACE,
+	],
 };
 
 /** The left rail in `style`. Every tab is on it once. */

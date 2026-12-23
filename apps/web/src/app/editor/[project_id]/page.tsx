@@ -12,6 +12,7 @@ import {
 import { AssetsPanel } from "@/components/editor/panels/assets";
 import { PropertiesPanel } from "@/components/editor/panels/properties";
 import { Timeline } from "@/timeline/components";
+import { TimelineToolStrip } from "@/timeline/components/tool-strip";
 import { EditorPreviewFraming, PreviewPanel } from "@/preview/components";
 import { EditorHeader } from "@/components/editor/editor-header";
 import { EditorProvider } from "@/components/providers/editor-provider";
@@ -193,7 +194,7 @@ function EditorLayout() {
 		<ResizablePanelGroup
 			key={layoutVersion}
 			direction="horizontal"
-			className="gap-[0.19rem] px-3 pb-3"
+			className="gap-(--work-gap) px-(--work-pad) pb-(--work-pad)"
 			onLayout={([, previewWidth]) =>
 				setRightPanel({ panel: "preview", size: previewWidth })
 			}
@@ -284,7 +285,7 @@ function MonitorsLayout({ preview }: { preview: ReactNode }) {
 	return (
 		<ResizablePanelGroup
 			direction="vertical"
-			className="size-full gap-[0.18rem] px-3 pb-3"
+			className="size-full gap-(--work-gap) px-(--work-pad) pb-(--work-pad)"
 			onLayout={([top, bottom]) => {
 				if (editing) setEditingTimeline({ layout: "monitors", size: bottom });
 				else setMonitorPanels({ top });
@@ -293,7 +294,7 @@ function MonitorsLayout({ preview }: { preview: ReactNode }) {
 			<ResizablePanel defaultSize={100 - bottomSize} minSize={30} maxSize={75} className="min-h-0">
 				<ResizablePanelGroup
 					direction="horizontal"
-					className="gap-[0.19rem]"
+					className="gap-(--work-gap)"
 					onLayout={([properties]) => setMonitorPanels({ properties })}
 				>
 					<ResizablePanel defaultSize={monitorPanels.properties} minSize={20} maxSize={60} className="min-w-0">
@@ -311,15 +312,16 @@ function MonitorsLayout({ preview }: { preview: ReactNode }) {
 			<ResizablePanel defaultSize={bottomSize} minSize={25} maxSize={70} className="min-h-0">
 				<ResizablePanelGroup
 					direction="horizontal"
-					className="gap-[0.19rem]"
+					className="gap-(--work-gap)"
 					onLayout={([assets]) => setMonitorPanels({ assets })}
 				>
 					<ResizablePanel defaultSize={monitorPanels.assets} minSize={15} maxSize={45} className="min-w-0">
 						<AssetsPanel />
 					</ResizablePanel>
 					<ResizableHandle withHandle aria-label={t("editor.resizeAssets")} />
-					<ResizablePanel defaultSize={100 - monitorPanels.assets} minSize={55} className="min-h-0 min-w-0">
-						<Timeline />
+					<ResizablePanel defaultSize={100 - monitorPanels.assets} minSize={55} className="flex min-h-0 min-w-0 gap-(--work-gap)">
+						<TimelineToolStrip />
+						<div className="min-w-0 flex-1"><Timeline /></div>
 					</ResizablePanel>
 				</ResizablePanelGroup>
 			</ResizablePanel>
@@ -341,7 +343,7 @@ function EditorWorkArea({ centerPreview }: { centerPreview?: ReactNode }) {
 	return (
 		<ResizablePanelGroup
 			direction="vertical"
-			className="size-full gap-[0.18rem]"
+			className="size-full gap-(--work-gap)"
 			onLayout={([mainContent, timeline]) => {
 				if (editing) {
 					setEditingTimeline({ layout: layoutKey, size: timeline });
@@ -360,7 +362,7 @@ function EditorWorkArea({ centerPreview }: { centerPreview?: ReactNode }) {
 			>
 				<ResizablePanelGroup
 					direction="horizontal"
-					className={isClassic ? "gap-[0.19rem] px-3" : "gap-[0.19rem]"}
+					className={isClassic ? "gap-(--work-gap) px-(--work-pad)" : "gap-(--work-gap)"}
 					onLayout={([tools, second, third]) => {
 						if (isClassic) {
 							setPanels({ tools, preview: second, properties: third });
@@ -410,7 +412,7 @@ function EditorWorkArea({ centerPreview }: { centerPreview?: ReactNode }) {
 				defaultSize={timelineSize}
 				minSize={isClassic ? 15 : 25}
 				maxSize={70}
-				className={isClassic ? "min-h-0 px-3 pb-3" : "min-h-0"}
+				className={isClassic ? "min-h-0 px-(--work-pad) pb-(--work-pad)" : "min-h-0"}
 			>
 				<Timeline />
 			</ResizablePanel>

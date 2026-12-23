@@ -1,0 +1,363 @@
+/* After Effects. */
+@media (min-width: 768px) and (not ((pointer: coarse) and (max-height: 499px))) {
+  /* Everything a little smaller and closer together, as in its panels. */
+  @media (pointer: fine) {
+    html[data-editor-style="after-effects"]:has(.editor-chrome) {
+      font-size: 93.75%;
+
+      .panel [role="combobox"] {
+        height: 1.375rem;
+      }
+      [data-place-tab],
+      [data-properties-list] [data-section-header] {
+        height: 1.5rem;
+      }
+      [role="switch"] {
+        width: 1.75rem;
+        height: 1rem;
+        > span {
+          width: 0.75rem;
+          height: 0.75rem;
+        }
+        &[data-state="checked"] > span {
+          translate: 0.75rem 0;
+        }
+      }
+    }
+  }
+
+  html[data-editor-style="after-effects"]:has(.editor-chrome) {
+    /* Layers in its label colours, as dull as it draws them: aqua, sea foam, red, blue, lavender. */
+    --clip-video: #56716e;
+    --clip-audio: #5b705d;
+    --clip-text: #96404b;
+    --clip-graphic: #4d5da3;
+    --clip-effect: #66667f;
+    --clip-ring: transparent;
+    --label: #a9cbc7;
+    --look-well: var(--accent);
+    --look-band: var(--accent);
+    --look-line: var(--border);
+    --look-chosen: var(--muted);
+
+    /* Panel names on a low bar; a composition's has the small square of its label colour. */
+    [data-panel-title] {
+      height: 1.625rem;
+      padding-inline: 0.625rem;
+    }
+    :is([data-panel-title="preview"], [data-panel-title="timeline"]) [data-panel-title-name]::before {
+      content: "";
+      flex: none;
+      width: 9px;
+      height: 9px;
+      margin-right: 0.45rem;
+      background: #a89677;
+    }
+
+    /* A thin blue line around the panel in use: the timeline, until another is worked in. */
+    .panel:has(> [data-panel-title]) {
+      position: relative;
+    }
+    .panel:has(> [data-panel-title]):focus-within::after,
+    &:not(:has(.panel:focus-within)) .panel:has(> [data-panel-title="timeline"])::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: 60;
+      border: 1px solid #2f6da8;
+      pointer-events: none;
+    }
+
+    /* Lists to choose from are dark wells with no line around them. */
+    .panel [role="combobox"] {
+      border-color: transparent;
+      border-radius: 2px;
+      background: var(--look-well);
+      font-size: 0.72rem;
+      &:focus-visible {
+        border-color: var(--primary);
+      }
+    }
+    [data-place-tab] {
+      font-size: 0.72rem;
+    }
+    [data-named-tabs] [role="tab"] {
+      padding-inline: 0.375rem;
+    }
+
+    /* Under the picture, from the left: size, resolution, the view's buttons; Play and the time at the right end. */
+    [data-panel-title="preview"] ~ * .grid:has(> * > * > [data-total-time]) {
+      grid-template-columns: 1fr auto auto;
+      padding: 0.25rem 0.625rem;
+      border-top: 1px solid var(--border);
+      > :last-child {
+        grid-area: 1 / 1;
+        justify-self: start;
+        justify-content: start;
+        margin: 0;
+        gap: 0.25rem 0.625rem;
+        > [role="combobox"] {
+          min-width: 4.25rem;
+        }
+      }
+      > :nth-child(2) {
+        grid-area: 1 / 2;
+        margin-right: 0.5rem;
+        svg {
+          fill: currentcolor;
+        }
+      }
+      > :first-child {
+        grid-area: 1 / 3;
+        padding: 0.2rem 0.5rem;
+        border-radius: 2px;
+        background: var(--look-well);
+        :is(button, input, span) {
+          font-family: var(--font-inter), sans-serif;
+          font-size: 0.72rem;
+          font-variant-numeric: tabular-nums;
+        }
+        span:not([data-total-time]) {
+          padding-inline: 0.3rem;
+        }
+      }
+    }
+
+    /* The time, large and blue, over the layers' columns. */
+    [data-timeline-time] {
+      flex-direction: column;
+      align-items: start;
+      justify-content: center;
+      padding-left: 0.625rem;
+      :is(button, input) {
+        font-size: 1.0625rem;
+        letter-spacing: 0.01em;
+      }
+    }
+    /* The grey work area under the ruler, with its blue end (bookmarks lie on it). */
+    :has(+ [data-timeline-tracks]) > div > :last-child {
+      background:
+        linear-gradient(#4a9df8, #4a9df8) 0 50% / 4px 10px no-repeat,
+        linear-gradient(var(--look-chosen), var(--look-chosen)) 0 50% / 100% 10px no-repeat;
+    }
+
+    /* A layer: its switches in dark boxes, its label colour, its number, its name. */
+    [data-track-head] {
+      --switch: 1.0625rem;
+      @media (pointer: coarse) {
+        --switch: 1.75rem;
+      }
+      background: var(--look-band);
+      box-shadow: 0 2px 0 0 var(--look-band), 0 3px 0 0 var(--look-line), 0 -3px 0 0 var(--look-band);
+      &[data-track-head="audio"] { --label: #b3c7b3; }
+      &[data-track-head="text"] { --label: #c8434e; }
+      &[data-track-head="graphic"] { --label: #7186e6; }
+      &[data-track-head="effect"] { --label: #a9a9ca; }
+
+      > div:first-child {
+        display: grid;
+        grid-template-columns: repeat(3, var(--switch)) 0.75rem 0.875rem minmax(0, 1fr);
+        gap: 0 2px;
+        padding-inline: 0.25rem 0.375rem;
+        &::before {
+          content: "";
+          grid-area: 1 / 4;
+          height: 0.75rem;
+          margin-left: 2px;
+          background: var(--label);
+        }
+        > [data-track-number] {
+          grid-area: 1 / 5;
+          width: auto;
+        }
+        > :is(button:not([aria-pressed]), input) {
+          grid-area: 1 / 6;
+          padding: 1px 0.25rem;
+          color: var(--foreground);
+        }
+        > button[aria-pressed] {
+          grid-row: 1;
+          width: 100%;
+          height: var(--switch);
+          border-radius: 1px;
+          background: var(--look-well);
+          svg {
+            width: 0.8125rem;
+            height: 0.8125rem;
+          }
+          &:last-child { grid-column: 3; }
+          &:nth-last-child(2) { grid-column: 1; }
+          &:nth-last-child(3) { grid-column: 2; }
+        }
+      }
+      &[data-track-head="audio"] > div:first-child > button[aria-pressed]:nth-last-child(2) {
+        grid-column: 2;
+      }
+
+      /* The chosen layer: a lighter row, its name on a light box. */
+      &[data-chosen] {
+        --look-band: var(--look-chosen);
+        [data-track-number] {
+          color: var(--foreground);
+        }
+        > div:first-child > button:not([aria-pressed]) {
+          background: #b4b4b4;
+          color: #101010;
+        }
+      }
+    }
+    /* The rows meet, with a line between them. */
+    [data-track-row] {
+      box-shadow: 0 2px 0 0 var(--look-lane), 0 3px 0 0 var(--look-line), 0 -3px 0 0 var(--look-lane);
+    }
+
+    /* Layer bars: square, the chosen one bright. */
+    [data-timeline-element-id] {
+      .rounded-sm {
+        border-radius: 0;
+      }
+      span {
+        font-size: 0.6875rem;
+      }
+      &:has([data-selection-line]) {
+        --clip-video: #a9cbc7;
+        --clip-audio: #b3c7b3;
+        --clip-text: #c23e4a;
+        --clip-graphic: #5a6ed0;
+        --clip-effect: #71719a;
+        --clip-name: #101414;
+        /* The marks on it are dark too. */
+        :is([data-clip-name] .text-white, [data-locked] svg, svg.drop-shadow) {
+          color: #101414;
+          filter: none;
+        }
+        [data-volume-line] {
+          border-color: rgb(16 20 20 / 0.7);
+        }
+      }
+    }
+    [data-clip-name] {
+      container-type: inline-size;
+      height: 100%;
+      align-items: center;
+      /* Two letters of a name say nothing. */
+      @container (max-width: 2.75rem) {
+        > span {
+          display: none;
+        }
+      }
+    }
+    [data-keyframe-lanes] {
+      top: 4px;
+    }
+
+    /* A transition: a ramp on its layer, and a thin edge to drag. */
+    [data-transition-part] {
+      opacity: 0.45;
+    }
+    [data-transition-span] {
+      border-color: transparent;
+      border-radius: 0;
+      background: linear-gradient(to bottom right, rgb(0 0 0 / 0.3) calc(50% - 0.5px), rgb(255 255 255 / 0.5) calc(50% - 0.5px) calc(50% + 0.5px), transparent calc(50% + 0.5px));
+    }
+    [data-transition-open] {
+      border-radius: 0;
+      &:not(:hover, [data-state="open"]) {
+        background: none;
+      }
+      &:is(:hover, [data-state="open"]) {
+        background: rgb(255 255 255 / 0.25);
+      }
+    }
+    [data-transition-label="icon"] {
+      display: none;
+    }
+    [data-transition-label="name"] {
+      inset: 0 0.5rem 0 auto;
+      max-width: 60%;
+      svg {
+        display: none;
+      }
+    }
+    [data-transition-handle] {
+      border-radius: 0;
+      &:not(:hover, :focus-visible) {
+        background: linear-gradient(rgb(255 255 255 / 0.8) 0 0) 50% / 1px 100% no-repeat;
+      }
+    }
+
+    [data-playhead-line] {
+      background: var(--primary);
+    }
+
+    /* Settings: the names of parts on bands, with their arrow in front, and a low row for each value. */
+    [data-quick-tools] {
+      padding: 0.375rem 0.625rem;
+    }
+    [data-properties-list] {
+      [data-section-header] {
+        padding-inline: 0.625rem;
+        border-bottom: 1px solid var(--look-line);
+        background: var(--look-band);
+        color: var(--foreground);
+        > div:has(> button[aria-hidden]) {
+          order: -1;
+          margin-right: -0.25rem;
+          > button[aria-hidden] {
+            width: 1rem;
+            height: 1rem;
+          }
+        }
+        .text-sm {
+          font-size: 0.72rem;
+          color: inherit;
+        }
+      }
+      div.p-4 {
+        padding: 0.5rem 0.625rem;
+        button:not([aria-label], [role]) {
+          max-width: 100%;
+          padding-inline: 0.375rem;
+          font-size: 0.72rem;
+        }
+      }
+      /* What stands beside a name goes under it where there is no room. */
+      div:has(> [data-field-after]) {
+        flex-wrap: wrap;
+        white-space: nowrap;
+      }
+      :has(> [data-field]) {
+        gap: 0.25rem;
+      }
+    }
+    /* The values stand in one column. */
+    [data-field]:has([data-field-after]) > :has([data-number-field]) {
+      margin-left: calc(48% + 0.5rem);
+    }
+    [data-field]:not(:has([data-field-after])):has(> [role="combobox"]) {
+      flex-direction: row;
+      align-items: center;
+      > :first-child {
+        flex: 0 0 48%;
+      }
+      > [role="combobox"] {
+        flex: 1 1 0;
+        min-width: 0;
+      }
+    }
+  }
+
+  html.dark[data-editor-style="after-effects"]:has(.editor-chrome) {
+    --look-lane: #202020;
+    --look-band: #2c2c2c;
+    --look-well: #101010;
+    --look-line: #121212;
+    --look-chosen: #4a4a4a;
+    .panel {
+      --input: #101010;
+    }
+    [data-track-head] button[aria-pressed="true"] svg {
+      color: #f2665f;
+    }
+  }
+}
