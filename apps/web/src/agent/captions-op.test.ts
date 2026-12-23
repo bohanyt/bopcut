@@ -66,7 +66,7 @@ test("named voices only, a locked one too, on a track of its own and in the styl
 });
 
 test("captions nobody chose a look for are not plain letters: a starter look is taken and named, a style of any kind is kept", () => {
-	const look = (op: object) => { const { result, made } = run(op); return [result.preset, made[0].params["stroke.inner.width"], made[0].params["caption.activeColor"]]; };
+	const look = (op: Record<string, unknown>) => { const { result, made } = run(op); return [result.preset, made[0].params["stroke.inner.width"], made[0].params["caption.activeColor"]]; };
 	expect(look({})).toEqual(["Bold", 0.12, "#ffd60a"]);
 	expect(look({ highlight: { color: "#ff0000" } })).toEqual(["Bold", 0.12, "#ff0000"]);
 	expect(look({ style: {} })).toEqual([undefined, 0, "#ffff00"]);
