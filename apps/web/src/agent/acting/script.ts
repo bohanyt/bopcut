@@ -16,7 +16,7 @@ import { type AngleName, ANGLES, type LensName, LENSES, MOVES, type MoveName, ty
 export const ACTIONS = [...GESTURE_NAMES, "walk", "run", "turn", "take-out", "put-away"] as const;
 export type ActionName = (typeof ACTIONS)[number];
 export const FACES = ["camera", "left", "right", "half-left", "half-right", "back"] as const;
-const HEADINGS: Record<(typeof FACES)[number], number> = { camera: 0, left: -90, right: 90, "half-left": -45, "half-right": 45, back: 180 };
+const HEADINGS: Record<(typeof FACES)[number], number> = { camera: 0, left: -75, right: 75, "half-left": -45, "half-right": 45, back: 180 };
 /** Whoever speaks without being seen. */
 export const NARRATOR = "narrator";
 export const NAME = /^[\p{L}\p{N}_-]{1,32}$/u;

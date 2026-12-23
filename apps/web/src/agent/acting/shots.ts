@@ -11,7 +11,7 @@ export type MoveName = (typeof MOVES)[number];
 export const LENSES = { natural: 40, wide: 62, long: 24 } as const;
 export type LensName = keyof typeof LENSES;
 /** low looks up at somebody strong, high down on somebody small; in degrees added to the height of the shot. */
-export const ANGLES = { level: 0, low: -13, high: 20 } as const;
+export const ANGLES = { level: 0, low: -10, high: 20 } as const;
 export type AngleName = keyof typeof ANGLES;
 /** Times in seconds of the scene. */
 export type Shot = { shot: ShotName; on: string[]; from: number; to: number; move: MoveName; lens?: LensName; angle?: AngleName };
