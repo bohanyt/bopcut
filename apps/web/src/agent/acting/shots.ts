@@ -107,11 +107,15 @@ export function planShots({ length, people, lines, loud, first }: { length: numb
 		}),
 		...loud.map(({ who, at }) => ({ at: at - 0.04, who, loud: true })),
 	].sort((a, b) => a.at - b.at);
+	let loudAt = -9;
 	for (const event of events) {
+		// A shout keeps its picture for a moment, whoever is shocked by it.
+		if (event.at - loudAt < 0.9) continue;
+		if (event.loud) loudAt = event.at;
 		if (event.at < 0.3 || !room(event.at)) {
-			// A loud moment just after a cut takes that cut over, unless that one is loud too.
+			// A loud moment just after a cut takes that cut over.
 			const last = cuts[cuts.length - 1];
-			if (event.loud && last.move !== "jolt" && event.at - last.at < 0.7) Object.assign(last, { shot: "face", on: [event.who], move: "jolt" });
+			if (event.loud && event.at - last.at < 0.7) Object.assign(last, { shot: "face", on: [event.who], move: "jolt" });
 			continue;
 		}
 		const turns: { shot: ShotName; move: MoveName }[] = [{ shot: "close", move: "in" }, { shot: "face", move: "in" }, people.length > 1 ? { shot: "two", move: "orbit-right" } : { shot: "close", move: "orbit-left" }, { shot: "close", move: "handheld" }];

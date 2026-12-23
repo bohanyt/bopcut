@@ -128,22 +128,24 @@ export function readAnimation(input: AnimationInput, names: string[], { heard, l
 		return start;
 	});
 	const scenes = starts.flatMap((from, i): Scene[] => {
-		const raw = raws[i], label = `scenes[${i}]`, to = starts[i + 1] ?? end;
-		if (to <= from) return [];
+		const raw = raws[i], label = `scenes[${i}]`, next = starts[i + 1] ?? end;
+		if (i === starts.length - 1 && end - from < 0.5) problems.push(`${label}.from: ${from} s leaves it less than half a second; the animation ends at ${end} s`);
+		// A scene whose time is wrong is told already; the rest of it is checked all the same.
+		const to = next > from ? next : Math.max(end, from + 1);
 		const place = pick(raw.place, PLACE_NAMES, `${label}.place`);
-		if (!place) return [];
-		const light = raw.light === undefined ? placeOf(place).light as LightName : pick(raw.light, LIGHT_NAMES, `${label}.light`);
-		const spots = Object.keys(placeOf(place).spots);
+		const light = raw.light === undefined ? (place ? placeOf(place).light as LightName : undefined) : pick(raw.light, LIGHT_NAMES, `${label}.light`);
+		// The spots of a place that is not there cannot be checked; everything else can.
+		const spotNamed = (value: unknown, where: string) => (place ? pick(value, Object.keys(placeOf(place).spots), `${where} (in ${place})`) : "");
 		const cast = objects(raw.cast, FIELDS.cast, `${label}.cast`).flatMap((each, at): Cast[] => {
-			const here = `${label}.cast[${at}]`, who = pick(each.who, names, `${here}.who`), spot = pick(each.at, spots, `${here}.at (in ${place})`);
+			const here = `${label}.cast[${at}]`, who = pick(each.who, names, `${here}.who`), spot = spotNamed(each.at, `${here}.at`);
 			const holds = each.holds === undefined || each.holds === null ? undefined : pick(capital(each.holds), PROPS, `${here}.holds`);
 			const faces = each.faces === undefined ? undefined : pick(each.faces, [...FACES, ...names.filter((name) => name !== who)], `${here}.faces`);
-			return who && spot ? [{ who, at: spot, ...(faces && { faces }), ...(holds && { holds }) }] : [];
+			return who && spot !== undefined ? [{ who, at: spot, ...(faces && { faces }), ...(holds && { holds }) }] : [];
 		});
 		if (cast.length > MAX_CAST) problems.push(`${label}.cast: at most ${MAX_CAST} people`);
 		const here = [...new Set(cast.map(({ who }) => who))];
 		if (here.length < cast.length) problems.push(`${label}.cast: somebody is in it twice`);
-		cast.forEach(({ at, who }, index) => { const other = cast.slice(0, index).find((each) => each.at === at); if (other) problems.push(`${label}.cast: ${who} and ${other.who} both stand at ${at}`); });
+		cast.forEach(({ at, who }, index) => { const other = at ? cast.slice(0, index).find((each) => each.at === at) : undefined; if (other) problems.push(`${label}.cast: ${who} and ${other.who} both stand at ${at}`); });
 		const inScene = (value: unknown, where: string): number | undefined => {
 			const time = moment(value, where, from);
 			if (time === undefined) return undefined;
@@ -154,8 +156,8 @@ export function readAnimation(input: AnimationInput, names: string[], { heard, l
 			const where = `${label}.actions[${at}]`, who = pick(each.who, here, `${where}.who (in this scene)`), what = pick(each.do, ACTIONS, `${where}.do`);
 			const when = each.when === undefined ? 0 : inScene(each.when, `${where}.when`), until = each.until === undefined ? undefined : inScene(each.until, `${where}.until`);
 			if (!who || !what || when === undefined) return [];
-			const goes = what === "walk" || what === "run", spot = goes ? pick(each.to, spots, `${where}.to (in ${place})`) : undefined;
-			if (goes && !spot) return [];
+			const goes = what === "walk" || what === "run", spot = goes ? spotNamed(each.to, `${where}.to`) : undefined;
+			if (goes && spot === undefined) return [];
 			if (!goes && each.to !== undefined) problems.push(`${where}.to: only for walk and run; use until for an end`);
 			const faces = each.faces === undefined ? undefined : pick(each.faces, [...FACES, ...here.filter((name) => name !== who)], `${where}.faces`);
 			if (what === "turn" && !faces) { if (each.faces === undefined) problems.push(`${where}.faces: whom or where they turn to`); return []; }
@@ -191,7 +193,7 @@ export function readAnimation(input: AnimationInput, names: string[], { heard, l
 			if (next) shot.to = next.from;
 			if (shot.to - shot.from < SHORTEST_SHOT) problems.push(`${label}.shots: a shot of ${(shot.to - shot.from).toFixed(2)} s at ${(from + shot.from).toFixed(2)} s is too short; give each at least ${SHORTEST_SHOT} s`);
 		});
-		return light ? [{ from, to, place, light, cast, actions, shots: shots.length ? shots : null, label }] : [];
+		return place && light ? [{ from, to, place, light, cast, actions, shots: shots.length ? shots : null, label }] : [];
 	});
 	if (input.captions !== undefined && typeof input.captions !== "boolean") problems.push("captions: true or false");
 	return { animation: { names, lines: spoken.lines, scenes, captions: input.captions !== false, length: end }, problems };
