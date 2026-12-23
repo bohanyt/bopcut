@@ -18,10 +18,27 @@ export const CAMERA_3D_PARAMS: ParamDefinition[] = [
 	{ key: "cameraBlur", labelKey: "params.cameraBlur", type: "number", default: 0, min: 0, max: 100, step: 1, slider: { detent: 0 } },
 	{ key: "cameraGlow", labelKey: "params.cameraGlow", type: "number", default: 0, min: 0, max: 100, step: 1, slider: { detent: 0 } },
 	{ key: "cameraCorners", labelKey: "params.cameraCorners", type: "number", default: 0, min: 0, max: 100, step: 1, slider: { detent: 0 } },
+	{
+		key: "cameraTone",
+		labelKey: "params.cameraTone",
+		type: "select",
+		default: "none",
+		keyframable: false,
+		options: [
+			{ value: "none", labelKey: "params.cameraToneNone" },
+			{ value: "natural", labelKey: "params.cameraToneNatural" },
+			{ value: "film", labelKey: "params.cameraToneFilm" },
+		],
+	},
+	{ key: "cameraExposure", labelKey: "params.cameraExposure", type: "number", default: 0, min: -5, max: 5, step: 0.1, slider: { min: -3, max: 3, detent: 0 } },
 ];
 
 /** What the camera adds to the picture, each 0 to 1: the blur of what is nearer or farther than what it looks at, a glow around bright things, and dark corners where things meet. */
 export type CameraLook = { blur: number; glow: number; corners: number };
+
+/** How the light of models becomes a picture: `none` cuts off what is brighter than white, the others keep it. `exposure` in stops. */
+export const TONES = ["none", "natural", "film"] as const;
+export type CameraTone = { kind: (typeof TONES)[number]; exposure: number };
 
 /** The camera a frame of a 3D scene is drawn with. Angles in radians, the target in canvas pixels (y down). */
 export type SceneCamera = {
@@ -35,6 +52,7 @@ export type SceneCamera = {
 	target: { x: number; y: number; z: number };
 	/** Only when it adds something. */
 	look?: CameraLook;
+	tone?: CameraTone;
 };
 
 /** The camera of a 3D scene without a camera clip: it sees exactly the canvas. */
@@ -52,6 +70,7 @@ export function sceneCamera(params: ParamValues, transform: Pick<Transform, "pos
 	const radians = (degrees: number) => (degrees * Math.PI) / 180;
 	const part = (key: string) => Math.max(0, Math.min(100, value(key, 0))) / 100;
 	const look = { blur: part("cameraBlur"), glow: part("cameraGlow"), corners: part("cameraCorners") };
+	const tone: CameraTone = { kind: TONES.find((kind) => kind === params.cameraTone) ?? "none", exposure: Math.max(-5, Math.min(5, value("cameraExposure", 0))) };
 	return {
 		orbit: radians(value("cameraOrbit", 0)),
 		elevation: radians(Math.max(-89, Math.min(89, value("cameraElevation", 0)))),
@@ -60,6 +79,7 @@ export function sceneCamera(params: ParamValues, transform: Pick<Transform, "pos
 		fov: Math.max(5, Math.min(150, value("cameraFov", START_FOV))),
 		target: { x: transform.position.x, y: transform.position.y, z },
 		...(look.blur + look.glow + look.corners > 0 && { look }),
+		...((tone.kind !== "none" || tone.exposure !== 0) && { tone }),
 	};
 }
 

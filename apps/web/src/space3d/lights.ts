@@ -8,9 +8,11 @@ import { CANVAS_UNITS } from "./units";
 export const LIGHT_3D_ID = "light3d";
 export const GROUND_3D_ID = "ground3d";
 
-const AIMED: ParamDefinition["dependencies"] = [{ param: "lightKind", notEquals: "point" }, { param: "lightKind", notEquals: "ambient" }];
+const SOMEWHERE = [{ param: "lightKind", notEquals: "ambient" }, { param: "lightKind", notEquals: "surroundings" }] satisfies ParamDefinition["dependencies"];
+const AIMED: ParamDefinition["dependencies"] = [{ param: "lightKind", notEquals: "point" }, ...SOMEWHERE];
+const AROUND: ParamDefinition["dependencies"] = [{ param: "lightKind", equals: "surroundings" }];
 const SPOT: ParamDefinition["dependencies"] = [{ param: "lightKind", equals: "spot" }];
-const SHADOW: ParamDefinition["dependencies"] = [{ param: "lightKind", notEquals: "ambient" }, { param: "lightShadow", equals: true }];
+const SHADOW: ParamDefinition["dependencies"] = [...SOMEWHERE, { param: "lightShadow", equals: true }];
 
 export const LIGHT_3D_PARAMS: ParamDefinition[] = [
 	{
@@ -24,16 +26,30 @@ export const LIGHT_3D_PARAMS: ParamDefinition[] = [
 			{ value: "point", labelKey: "params.lightPoint" },
 			{ value: "spot", labelKey: "params.lightSpot" },
 			{ value: "ambient", labelKey: "params.ambientIntensity" },
+			{ value: "surroundings", labelKey: "params.lightSurroundings" },
 		],
 	},
+	{
+		key: "lightRoom",
+		labelKey: "params.lightRoom",
+		type: "select",
+		default: "sky",
+		keyframable: false,
+		options: [
+			{ value: "sky", labelKey: "params.lightRoomSky" },
+			{ value: "studio", labelKey: "params.lightRoomStudio" },
+		],
+		dependencies: AROUND,
+	},
 	{ key: "lightColor", labelKey: "params.lightColor", type: "color", default: "#ffffff" },
+	{ key: "lightGround", labelKey: "params.lightGround", type: "color", default: "#8a7a68", dependencies: AROUND },
 	{ key: "lightIntensity", labelKey: "params.lightIntensity", type: "number", default: 2, min: 0, max: 100, step: 0.1, slider: { max: 10, detent: 2 } },
 	{ key: "lightTargetX", labelKey: "params.lightTargetX", type: "number", default: 0, min: -100_000, max: 100_000, step: 1, scrubPerPixel: 2, slider: { min: -2000, max: 2000, detent: 0 }, dependencies: AIMED },
 	{ key: "lightTargetY", labelKey: "params.lightTargetY", type: "number", default: 0, min: -100_000, max: 100_000, step: 1, scrubPerPixel: 2, slider: { min: -2000, max: 2000, detent: 0 }, dependencies: AIMED },
 	{ key: "lightTargetZ", labelKey: "params.lightTargetZ", type: "number", default: 0, min: -100_000, max: 100_000, step: 1, scrubPerPixel: 2, slider: { min: -2000, max: 2000, detent: 0 }, dependencies: AIMED },
 	{ key: "lightAngle", labelKey: "params.lightAngle", type: "number", default: 45, min: 1, max: 160, step: 1, slider: { max: 120, detent: 45 }, dependencies: SPOT },
 	{ key: "lightEdge", labelKey: "params.lightEdge", type: "number", default: 0.3, min: 0, max: 1, step: 0.01, slider: {}, dependencies: SPOT },
-	{ key: "lightShadow", labelKey: "params.lightShadow", type: "boolean", default: false, keyframable: false, dependencies: [{ param: "lightKind", notEquals: "ambient" }] },
+	{ key: "lightShadow", labelKey: "params.lightShadow", type: "boolean", default: false, keyframable: false, dependencies: SOMEWHERE },
 	{ key: "shadowOpacity", labelKey: "params.modelShadowOpacity", type: "number", default: 0.5, min: 0, max: 1, step: 0.01, slider: {}, dependencies: SHADOW },
 	{ key: "shadowSoftness", labelKey: "params.modelShadowSoftness", type: "number", default: 10, min: 0, max: 200, step: 1, slider: { max: 100 }, dependencies: SHADOW },
 ];
@@ -77,8 +93,15 @@ export type SceneLight = {
 };
 /** Light that reaches every side alike. */
 export type SceneAmbient = { color: string; strength: number };
+/**
+ * Light from everything around the scene: `color` from above, `ground` from below. Glossy things mirror it, an open sky
+ * or a studio with lamps. As strong as an ambient light of its strength.
+ */
+export type SceneSurroundings = { color: string; ground: string; room: "sky" | "studio"; strength: number };
 /** What lights a frame, from the top track down. */
-export type SceneLights = { lights: SceneLight[]; ambient: SceneAmbient[] };
+export type SceneLights = { lights: SceneLight[]; ambient: SceneAmbient[]; surroundings?: SceneSurroundings };
+/** Whether a light clip's light comes from no place of its own. */
+export const isEverywhere = (lightKind: unknown): boolean => lightKind === "ambient" || lightKind === "surroundings";
 
 export type SceneGround = {
 	/** Its middle; it is flat. */
@@ -111,12 +134,13 @@ function reader(params: ParamValues) {
 }
 
 /** A light clip's settings at a moment, with its keyframes applied already; `opacity` is the clip's. */
-export function sceneLight(params: ParamValues, from: ScenePoint, opacity: number): SceneLight | ({ kind: "ambient" } & SceneAmbient) {
+export function sceneLight(params: ParamValues, from: ScenePoint, opacity: number): SceneLight | ({ kind: "ambient" } & SceneAmbient) | ({ kind: "surroundings" } & SceneSurroundings) {
 	const { number, color } = reader(params);
 	const intensity = number("lightIntensity", 2, 0);
 	const shared = { color: color("lightColor", "#ffffff"), strength: intensity * opacity };
 	const kind = params.lightKind;
 	if (kind === "ambient") return { kind, ...shared };
+	if (kind === "surroundings") return { kind, ...shared, ground: color("lightGround", "#8a7a68"), room: params.lightRoom === "studio" ? "studio" : "sky" };
 	return {
 		kind: kind === "point" || kind === "spot" ? kind : "directional", ...shared, from,
 		target: { x: number("lightTargetX", 0), y: number("lightTargetY", 0), z: number("lightTargetZ", 0) },
@@ -141,19 +165,21 @@ const START_LIGHT: SceneLight = { kind: "directional", color: "#ffffff", strengt
 const START_AMBIENT: SceneAmbient = { color: "#ffffff", strength: 0.5 };
 
 /**
- * What lights a frame: the light clips shown then, from the top track down. Without an ambient one it has the
- * ambient light a 3D clip starts with, and without any other its light, which casts a shadow once there is a
+ * What lights a frame: the light clips shown then, from the top track down (of surroundings, the topmost). Without
+ * an ambient one or surroundings it has the ambient light a 3D clip starts with, and without any other its light, which casts a shadow once there is a
  * ground for it.
  */
 export function lightsOf(clips: readonly ReturnType<typeof sceneLight>[], ground: SceneGround | null): SceneLights {
 	const ambient = clips.flatMap((clip) => (clip.kind === "ambient" ? [{ color: clip.color, strength: clip.strength }] : []));
-	const lights = clips.filter((clip): clip is SceneLight => clip.kind !== "ambient").slice(0, MOST_LIGHTS);
+	const lights = clips.filter((clip): clip is SceneLight => clip.kind !== "ambient" && clip.kind !== "surroundings").slice(0, MOST_LIGHTS);
+	const around = clips.find((clip) => clip.kind === "surroundings");
 	let shadows = 0;
 	return {
 		lights: lights.length === 0
 			? [ground ? { ...START_LIGHT, shadow: { opacity: 0.5, softness: 10 } } : START_LIGHT]
 			: lights.map((light) => (light.shadow && ++shadows > MOST_SHADOWS ? { ...light, shadow: null } : light)),
-		ambient: ambient.length ? ambient : [START_AMBIENT],
+		ambient: ambient.length || around ? ambient : [START_AMBIENT],
+		...(around && { surroundings: { color: around.color, ground: around.ground, room: around.room, strength: around.strength } }),
 	};
 }
 
@@ -193,7 +219,9 @@ export type ShadingLight = {
  * The one light that flat and toon shading work from, for a model at `at`: the topmost directional light,
  * else the topmost other one as it reaches the model.
  */
-export function shadingLight({ lights, ambient }: SceneLights, at: ScenePoint, canvasHeight: number): ShadingLight {
+export function shadingLight({ lights, ambient: even, surroundings }: SceneLights, at: ScenePoint, canvasHeight: number): ShadingLight {
+	// They mirror nothing: of surroundings they get the light from above and below, evenly.
+	const ambient = surroundings ? [...even, ...[surroundings.color, surroundings.ground].map((color) => ({ color, strength: surroundings.strength / 2 }))] : even;
 	const light = lights.find(({ kind }) => kind === "directional") ?? lights[0];
 	const sum = (channel: number) => ambient.reduce((all, { color, strength }) => all + (Number.parseInt(color.slice(1 + channel * 2, 3 + channel * 2), 16) / 255) * (strength / START_AMBIENT.strength), 0);
 	return {

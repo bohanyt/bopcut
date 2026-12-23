@@ -26,17 +26,19 @@ varying vec2 at;
 vec3 placeAt(vec2 p) { float z = distanceAt(p); return vec3((p * 2.0 - 1.0) * spread * z, -z); }
 void main() {
 	if (texture2D(depthMap, at).x >= 1.0) { gl_FragColor = vec4(1.0); return; }
-	vec3 here = placeAt(at);
+	// This picture is half as large, so its pixels lie between those of the depth: from one of them, or flat ground gets stripes.
+	vec2 own = (floor(at / pixel) + 0.5) * pixel;
+	vec3 here = placeAt(own);
 	// The side that changes less: across an edge the other would mix two surfaces.
-	vec3 r = placeAt(at + vec2(pixel.x, 0.0)) - here, l = here - placeAt(at - vec2(pixel.x, 0.0));
-	vec3 u = placeAt(at + vec2(0.0, pixel.y)) - here, d = here - placeAt(at - vec2(0.0, pixel.y));
+	vec3 r = placeAt(own + vec2(pixel.x, 0.0)) - here, l = here - placeAt(own - vec2(pixel.x, 0.0));
+	vec3 u = placeAt(own + vec2(0.0, pixel.y)) - here, d = here - placeAt(own - vec2(0.0, pixel.y));
 	vec3 normal = normalize(cross(abs(r.z) < abs(l.z) ? r : l, abs(u.z) < abs(d.z) ? u : d));
 	float turn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831853;
 	float hidden = 0.0;
 	for (int i = 0; i < 20; i++) {
 		float share = (float(i) + 0.5) / 20.0, angle = turn + float(i) * 2.3999632;
 		vec2 step = vec2(cos(angle), sin(angle)) * reach * sqrt(share) / (spread * -here.z * 2.0);
-		vec3 to = placeAt(clamp(at + step, vec2(0.0), vec2(1.0))) - here;
+		vec3 to = placeAt((floor(clamp(own + step, vec2(0.0), vec2(0.9999)) / pixel) + 0.5) * pixel) - here;
 		float away = length(to);
 		hidden += max(0.0, dot(normal, to) / max(away, 1e-4) - 0.12) * smoothstep(1.0, 0.0, away / (reach * 1.5));
 	}

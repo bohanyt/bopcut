@@ -15,6 +15,7 @@ import { softenEdges } from "./soft-edge";
 import { applyTextureSampling } from "./pixel-textures";
 import { ModelGraphicsError } from "./graphics";
 import { drawCameraLook } from "./camera-look";
+import { surroundingsMap } from "./surroundings";
 import { addSpaceLights, castsShadow, drawShadows, type Extent, fadedCaster, meshExtents, spaceGround } from "./space-lights";
 import { beginCards, cardDepth, endCards, spaceCard, type SpaceBlend, type SpaceCard3d, type SpacePicture } from "./space-cards";
 
@@ -94,6 +95,8 @@ export function spaceKey({ objects, camera, lights, ground, canvas, width, heigh
 }
 
 const START = model3dState({});
+
+const TONE_MAPPING = { none: THREE.LinearToneMapping, natural: THREE.NeutralToneMapping, film: THREE.ACESFilmicToneMapping } as const;
 
 /** A clip's 3D settings with the scene's light in place of its own (for flat and toon shading), and nothing drawn behind it. */
 function inScene(state: Model3dState, light: ShadingLight): Model3dState {
@@ -219,8 +222,20 @@ function renderSpace(gl: THREE.WebGLRenderer, { objects, camera: look, lights, g
 		seeThrough.push({ depth, order, objects: [card.soft] });
 	};
 
+	const { surroundings } = lights;
+	if (surroundings && surroundings.strength > 0) {
+		scene.environment = surroundingsMap(gl, surroundings);
+		// An ambient light of this strength lights as much.
+		scene.environmentIntensity = surroundings.strength / Math.PI;
+	}
 	gl.autoClear = true;
 	gl.shadowMap.autoUpdate = false;
+	const { toneMapping, toneMappingExposure } = gl;
+	if (look.tone) {
+		// Only what the lights shine on: flat cards, flat and toon models keep their colors (their materials say so).
+		gl.toneMapping = TONE_MAPPING[look.tone.kind];
+		gl.toneMappingExposure = 2 ** look.tone.exposure;
+	}
 	try {
 		// One model shown by several clips: each gets a copy with a pose of its own. Made before any is posed.
 		const clips = new Map<PreparedModel, number>();
@@ -367,6 +382,8 @@ function renderSpace(gl: THREE.WebGLRenderer, { objects, camera: look, lights, g
 		if (look.look) drawCameraLook({ gl, look: look.look, camera, focus: look.distance, width, height, drawDepth: () => render(SOLID) });
 	} finally {
 		gl.setRenderTarget(null);
+		Object.assign(gl, { toneMapping, toneMappingExposure });
+		scene.environment = null;
 		gl.autoClear = true;
 		gl.shadowMap.autoUpdate = true;
 		for (const restore of undo) restore();

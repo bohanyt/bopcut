@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { GROUND_3D_ID, GROUND_3D_PARAMS, LIGHT_3D_ID, LIGHT_3D_PARAMS, lightsOf, MOST_LIGHTS, MOST_SHADOWS, reaches, type SceneLight, sceneGround, sceneLight, shadingLight, startPlace, towardLight } from "./lights";
+import { GROUND_3D_ID, GROUND_3D_PARAMS, isEverywhere, LIGHT_3D_ID, LIGHT_3D_PARAMS, lightsOf, MOST_LIGHTS, MOST_SHADOWS, reaches, type SceneLight, sceneGround, sceneLight, shadingLight, startPlace, towardLight } from "./lights";
 
 const origin = { x: 0, y: 0, z: 0 };
 const light = (params: Parameters<typeof sceneLight>[0] = {}, from = origin, opacity = 1) => sceneLight(params, from, opacity);
@@ -30,6 +30,12 @@ describe("a light of a 3D scene", () => {
 	test("an ambient one has only a color and a strength", () => {
 		expect(light({ lightKind: "ambient", lightColor: "#00ff0080", lightShadow: true })).toEqual({ kind: "ambient", color: "#00ff00", strength: 2 });
 	});
+
+	test("surroundings have a color from above and one from below, an open sky or a studio, and no place", () => {
+		expect(light({ lightKind: "surroundings", lightColor: "#a0c0ff", lightGround: "#604020", lightIntensity: 1.5, lightShadow: true }, { x: 5, y: 5, z: 5 }, 0.5)).toEqual({ kind: "surroundings", color: "#a0c0ff", ground: "#604020", room: "sky", strength: 0.75 });
+		expect(light({ lightKind: "surroundings", lightRoom: "studio" })).toMatchObject({ room: "studio" });
+		expect(["directional", "point", "spot", "ambient", "surroundings", undefined].filter(isEverywhere)).toEqual(["ambient", "surroundings"]);
+	});
 });
 
 describe("what lights a 3D scene", () => {
@@ -48,6 +54,16 @@ describe("what lights a 3D scene", () => {
 		const dim = lightsOf([light({ lightKind: "ambient", lightIntensity: 0.1 })], null);
 		expect(dim.lights).toEqual(lightsOf([], null).lights);
 		expect(dim.ambient).toEqual([{ color: "#ffffff", strength: 0.1 }]);
+	});
+
+	test("surroundings take the place of the starting ambient light, and leave the starting light", () => {
+		const { lights, ambient, surroundings } = lightsOf([light({ lightKind: "surroundings", lightIntensity: 1 }), light({ lightKind: "surroundings", lightIntensity: 3 })], null);
+		expect(lights).toEqual(lightsOf([], null).lights);
+		expect(ambient).toEqual([]);
+		expect(surroundings?.strength).toBe(1);
+		expect(lightsOf([light({ lightKind: "surroundings" }), light({ lightKind: "ambient", lightIntensity: 0.2 })], null).ambient).toEqual([{ color: "#ffffff", strength: 0.2 }]);
+		// Every other scene is drawn as before.
+		expect(lightsOf([light()], ground)).not.toHaveProperty("surroundings");
 	});
 
 	test("only so many lights count, and only so many of them cast shadows: the ones on top", () => {
@@ -87,6 +103,11 @@ describe("the one light for flat and toon shading", () => {
 	test("else the topmost other one, from the side and as strongly as it reaches the model", () => {
 		const scene = lightsOf([light({ lightKind: "point", lightColor: "#0000ff" }, { x: -1000, y: 0, z: 0 }), light({ lightKind: "ambient", lightColor: "#ff0000", lightIntensity: 0.25 }), light({ lightKind: "ambient", lightColor: "#ff00ff", lightIntensity: 0.5 })], null);
 		expect(shadingLight(scene, { x: 1000, y: 0, z: 0 }, height)).toEqual({ direction: [-1, 0, 0], color: "#0000ff", strength: 0.25, ambient: [1.5, 0, 1] });
+	});
+
+	test("gets as much from surroundings as from an ambient light of their strength, half from above and half from below", () => {
+		const { ambient } = shadingLight(lightsOf([light({ lightKind: "surroundings", lightColor: "#ffffff", lightGround: "#000000", lightIntensity: 1 })], null), origin, height);
+		expect(ambient).toEqual([1, 1, 1]);
 	});
 
 	test("in a scene without lights is the starting one at its strength", () => {

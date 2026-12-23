@@ -240,7 +240,7 @@ describe("a compound clip's 3D scene", () => {
 		expect(sceneClipsOf(sceneOf(editor, sceneId), GROUND_3D_ID).length).toBe(1);
 		expect(dom.document.querySelector(`[data-scene3d-add=${GROUND_3D_ID}]`)?.hasAttribute("disabled")).toBe(true);
 		await click("[data-light-preset=neon]");
-		expect(sceneClipsOf(sceneOf(editor, sceneId), LIGHT_3D_ID).map(({ element }) => element.name)).toEqual(["Neon left", "Neon right", "Ambient light"]);
+		expect(sceneClipsOf(sceneOf(editor, sceneId), LIGHT_3D_ID).map(({ element }) => element.name)).toEqual(["Neon left", "Neon right", "Surroundings"]);
 		expect(editor.selection.getSelectedElements()).toEqual([{ trackId: host.trackId, elementId: host.element.id }]);
 	});
 });

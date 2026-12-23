@@ -259,13 +259,16 @@ Set any of them with `params` and `keyframes`, as usual. Outside a 3D scene they
 - `cameraGlow`: bright things glow (lamps, windows, a white sky). A higher value also takes in lamps of a dark scene, and in a bright scene it makes everything hazy: 20 to 40 by day, 60 to 90 at night.
 - `cameraCorners`: soft dark corners where things meet or stand on the ground, so they no longer seem to float.
 
-They are drawn by the graphics card with the scene, in the preview and the export alike. A sunny outdoor scene, as the preset **Sunny day** lights it: a directional light in `#ffdca8` at 4 with `lightShadow`, and an ambient light in `#bcd2ff` at 1.1.
+- `cameraTone` (no keyframes): how light becomes color. `"none"` (default) cuts off everything brighter than white, so strong light leaves flat white patches. `"natural"` keeps the detail in them and the colors rich; `"film"` has more contrast and paler highlights, as a film camera. Flat and toon models and flat clips keep their colors.
+- `cameraExposure` (-5 to 5, default 0): lighter or darker in stops, so 1 is twice as much light. It works on what `cameraTone` works on.
+
+They are drawn by the graphics card with the scene, in the preview and the export alike. A sunny outdoor scene, as the preset **Sunny day** lights it: a directional light in `#ffdca8` at 4 with `lightShadow`, and surroundings in `#bcd2ff` with `lightGround` `#94907c` at 1.3.
 
 ```json
-{"op":"set","match":{"agentId":"cam"},"params":{"cameraBlur":45,"cameraGlow":30,"cameraCorners":80}}
+{"op":"set","match":{"agentId":"cam"},"params":{"cameraBlur":45,"cameraGlow":30,"cameraCorners":80, "cameraTone":"natural"}}
 ```
 
-**Lights** are clips too: `graphic:{definitionId:"light3d"}`. Without one, the scene has the light a 3D clip starts with. All their settings take keyframes except `lightKind` and `lightShadow`, and the clip's opacity (or an animation in or out) fades the light and its shadows.
+**Lights** are clips too: `graphic:{definitionId:"light3d"}`. Without one, the scene has the light a 3D clip starts with. All their settings take keyframes except `lightKind`, `lightRoom` and `lightShadow`, and the clip's opacity (or an animation in or out) fades the light and its shadows.
 
 ```json
 {"op":"compound", "agent_id":"stage", "name":"Stage", "start":0, "space":"3d", "track":{"name":"Main"}, "elements":[
@@ -278,7 +281,8 @@ They are drawn by the graphics card with the scene, in the preview and the expor
   {"agent_id":"dim", "name":"Ambient", "graphic":{"definitionId":"light3d", "params":{"lightKind":"ambient", "lightIntensity":0.15}}, "start":0, "duration":4, "track":{"name":"Ambient"}}]}
 ```
 
-- `lightKind`: `"directional"` (default; the same from everywhere, as the sun), `"point"` (shines every way, as a bulb), `"spot"` (a cone) or `"ambient"` (reaches every side alike). Until the scene has an ambient light it keeps the one a 3D clip starts with (white, 0.5): give it one of 0.1 or less for a dark scene.
+- `lightKind`: `"directional"` (default; the same from everywhere, as the sun), `"point"` (shines every way, as a bulb), `"spot"` (a cone), `"ambient"` (reaches every side alike) or `"surroundings"`. Until the scene has an ambient light or surroundings it keeps the one a 3D clip starts with (white, 0.5): give it one of 0.1 or less for a dark scene.
+- `"surroundings"` is light from everything around the scene: `lightColor` from above, `lightGround` (default `#8a7a68`) from below. Metal and glossy materials mirror it; without it metal is nearly black. `lightRoom`: `"sky"` (default) for outdoors, `"studio"` for lamps that shine as bright shapes in metal, glass and paint. It is as strong as an ambient light of the same `lightIntensity`, so use it in place of one: 1 to 1.5 by day, 0.5 at night, with a directional light for the shadows. It is not seen behind the scene. With the camera's `cameraTone:"natural"` black and dark colors stay deep. One counts at a moment, the one on the highest track.
 - **Where it is:** `transform.positionX/Y/Z`, in canvas pixels. A new light is above, to the right and in front (0.6, -0.8 and 1 canvas heights). A directional and a spot light shine at `lightTargetX/Y/Z` (default the middle of the scene); for a directional light only the direction counts, not how far away it is.
 - `lightColor` (`#rrggbb`) and `lightIntensity` (0–100, default 2). A point or spot light is as strong as a directional one at one canvas height from it, and four times as strong at half of that: lower the strength of a lamp close to a model.
 - `lightAngle` (1–160 degrees, default 45) is how wide a spot light's cone is, `lightEdge` (0–1, default 0.3) how soft its edge.
