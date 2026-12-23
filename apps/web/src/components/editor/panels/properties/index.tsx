@@ -26,7 +26,9 @@ import { PanelTitle } from "@/components/editor/panel-title";
 import { propertiesAsList } from "@/editor/editor-style";
 import { PropertiesList } from "./components/properties-list";
 import { TabsRow } from "./components/tabs-row";
-import type { ReactNode } from "react";
+import { TrackSoundPanel } from "./components/track-sound-panel";
+import { canTrackHaveAudio } from "@/timeline/track-capabilities";
+import { useEffect, type ReactNode } from "react";
 import { QuickToolsBar } from "@/editing/components/quick-tools";
 
 export function PropertiesPanel() {
@@ -35,10 +37,18 @@ export function PropertiesPanel() {
 	useEditor((e) => e.media.getAssets());
 	const { t, style } = useI18n();
 	const { selectedElements } = useElementSelection();
-	const { activeTabPerType, setActiveTab, request } = usePropertiesStore();
+	const { activeTabPerType, setActiveTab, request, soundTrackId, showTrackSound } = usePropertiesStore();
+	// A clip selected takes the panel back from a track's sound effects, also once it is no longer selected.
+	const hasSelection = selectedElements.length > 0;
+	useEffect(() => {
+		if (hasSelection) showTrackSound(null);
+	}, [hasSelection, showTrackSound]);
 
 	const scene = editor.scenes.getActiveSceneOrNull();
 	const in3dScene = is3dScene(scene);
+
+	const soundTrack = !hasSelection && scene && soundTrackId ? [...scene.tracks.overlay, scene.tracks.main, ...scene.tracks.audio].find(({ id }) => id === soundTrackId) : undefined;
+	if (soundTrack && canTrackHaveAudio(soundTrack)) return <TrackSoundPanel track={soundTrack} />;
 
 	if (selectedElements.length === 0 && scene && in3dScene) {
 		return (

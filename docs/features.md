@@ -69,6 +69,7 @@
 ## Sound
 
 - **Audio effects.** Select a clip with sound, open the **Audio effects** tab and choose **Add effect**. They run from top to bottom and can be dragged into another order, each can be switched off for a moment, and **Hear without effects** compares them with the original. You hear every change at once while it plays, and the export sounds the same. **Use on the track's other clips** copies them to the whole track. [Details](agent/audio.md)
+- **Effects for a whole track.** Right-click a track and choose **Track sound effects**, or use the link at the bottom of a clip's **Audio effects** tab. All clips on the track go through the same effects together, after their own, and a small **fx** on the track shows that it has some. [Details](agent/audio.md)
 - **A voice from text.** Type it in the **Voice** tab of the sounds panel, or right-click a text and choose **Read aloud**. Pick one of twelve voices and say how it should sound, such as "excited, a little fast". It needs a Google or OpenRouter key (Google has a free one), and speaks Indonesian too.
 - **Change the voice.** Robot, radio, echo, or muffled as if through a wall, as strong as you like. **Pitch** in the Audio tab moves a voice up or down by as much as an octave, from chipmunk to monster, without changing how long the clip is.
 - **Equalizer.** Drag the dots in its graph while the sound itself moves behind the curve. It has a low and a high cut, two shelves and three bells, and presets such as clear voice, podcast, telephone and AM radio.

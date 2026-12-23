@@ -25,9 +25,9 @@ import {
 	type ReverbType,
 } from "@/media/audio-reverb";
 import type { ParamValue } from "@/params";
-import type { SceneTracks, TimelineElement } from "@/timeline";
 import { cn } from "@/utils/ui";
 import { PropertyParamField } from "./property-param-field";
+import { type SoundOwner, useSoundSettings } from "./use-sound-settings";
 
 const PRESET_LABELS: Record<ReverbPreset, StaticMessageKey> = {
 	smallRoom: "properties.revPresetSmallRoom",
@@ -64,39 +64,23 @@ export function reverbPicture(settings: ReverbSettings): { dry: number; area: st
 	return { dry: down(Math.min(1, 2 - 2 * share)), area: `M${across(wait).toFixed(2)} 100 ${points.join(" ")} L${across(wait + settings.decay).toFixed(2)} 100 Z` };
 }
 
-function findElement(tracks: SceneTracks | null, id: string): TimelineElement | null {
-	if (!tracks) return null;
-	for (const track of [...tracks.overlay, tracks.main, ...tracks.audio]) {
-		const found = track.elements.find((element) => element.id === id);
-		if (found) return found;
-	}
-	return null;
-}
-
 /**
  * A clip's reverb: what it does in one line, presets to start from, the kind of place, a picture of how the sound
  * dies away in it, its settings and a switch to hear the clip without it. Each change is heard at once while the clip
  * plays. In the clip's effect chain, `controls` (its grip and menu) sit before the switch, and `open` unfolds it even
  * if it was folded before (just added).
  */
-export function ReverbSection({ element, trackId, controls, open }: {
-	element: TimelineElement;
-	trackId: string;
+export function ReverbSection({ controls, open, ...owner }: SoundOwner & {
 	controls?: ReactNode;
 	open?: boolean;
 }) {
 	const { t } = useI18n();
 	const editor = useEditor();
 	// The clip as preview shows it, so a drag in progress moves the picture too.
-	const live = useEditor(useCallback((e) => findElement(e.timeline.getPreviewTracks(), element.id) ?? element, [element]));
-	const params = "params" in live ? live.params : {};
+	const { id, params, preview, commit } = useSoundSettings(owner);
 	const settings = useMemo(() => readReverb(params), [params]);
 	const name = t("properties.reverb");
 
-	const preview = useCallback((patch: Record<string, ParamValue>) => {
-		editor.timeline.previewElements({ updates: [{ trackId, elementId: element.id, updates: { params: patch } as Partial<TimelineElement> }] });
-	}, [editor, trackId, element.id]);
-	const commit = useCallback(() => editor.timeline.commitPreview(), [editor]);
 	const apply = useCallback((patch: Record<string, ParamValue>) => {
 		preview(patch);
 		commit();
@@ -108,7 +92,7 @@ export function ReverbSection({ element, trackId, controls, open }: {
 	const picture = useMemo(() => reverbPicture(settings), [settings]);
 
 	return (
-		<Section sectionKey={`${element.id}:audio:rev`} collapsible defaultOpen={reverbIsActive(settings)} forceOpen={open} className="border-t">
+		<Section sectionKey={`${id}:audio:rev`} collapsible defaultOpen={reverbIsActive(settings)} forceOpen={open} className="border-t">
 			<SectionHeader
 				trailing={
 					<>

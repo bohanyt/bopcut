@@ -25,9 +25,9 @@ import {
 	type SaturationStyle,
 } from "@/media/audio-saturation";
 import type { ParamValue } from "@/params";
-import type { SceneTracks, TimelineElement } from "@/timeline";
 import { cn } from "@/utils/ui";
 import { PropertyParamField } from "./property-param-field";
+import { type SoundOwner, useSoundSettings } from "./use-sound-settings";
 import { formatDb } from "./equalizer-view";
 import { GRAPH_MIN_DB, levelToX, meterFall } from "./compressor-view";
 import { useLive } from "./compressor-section";
@@ -49,15 +49,6 @@ const CURVE_POINTS = 96;
 /** The graph's reach: full level is ±1, with room above for a raised output. */
 const GRAPH_REACH = 1.25;
 
-function findElement(tracks: SceneTracks | null, id: string): TimelineElement | null {
-	if (!tracks) return null;
-	for (const track of [...tracks.overlay, tracks.main, ...tracks.audio]) {
-		const found = track.elements.find((element) => element.id === id);
-		if (found) return found;
-	}
-	return null;
-}
-
 /**
  * A clip's saturation: what it does in one line, presets to start from, its style, its curve (the
  * sound in across, out up, full level at the edges' inner lines), meters of the level in and out while
@@ -65,24 +56,17 @@ function findElement(tracks: SceneTracks | null, id: string): TimelineElement | 
  * while the clip plays. In the clip's effect chain, `controls` (its grip and menu) sit before the
  * switch, and `open` unfolds it even if it was folded before (just added).
  */
-export function SaturationSection({ element, trackId, controls, open }: {
-	element: TimelineElement;
-	trackId: string;
+export function SaturationSection({ controls, open, ...owner }: SoundOwner & {
 	controls?: ReactNode;
 	open?: boolean;
 }) {
 	const { t } = useI18n();
 	const editor = useEditor();
 	// The clip as preview shows it, so a drag in progress moves the curve too.
-	const live = useEditor(useCallback((e) => findElement(e.timeline.getPreviewTracks(), element.id) ?? element, [element]));
-	const params = "params" in live ? live.params : {};
+	const { id, params, preview, commit } = useSoundSettings(owner);
 	const settings = useMemo(() => readSaturation(params), [params]);
 	const name = t("properties.saturation");
 
-	const preview = useCallback((patch: Record<string, ParamValue>) => {
-		editor.timeline.previewElements({ updates: [{ trackId, elementId: element.id, updates: { params: patch } as Partial<TimelineElement> }] });
-	}, [editor, trackId, element.id]);
-	const commit = useCallback(() => editor.timeline.commitPreview(), [editor]);
 	const apply = useCallback((patch: Record<string, ParamValue>) => {
 		preview(patch);
 		commit();
@@ -102,7 +86,7 @@ export function SaturationSection({ element, trackId, controls, open }: {
 	const fullLevel = ((1 / GRAPH_REACH + 1) / 2) * 100;
 
 	return (
-		<Section sectionKey={`${element.id}:audio:sat`} collapsible defaultOpen={saturationIsActive(settings)} forceOpen={open} className="border-t">
+		<Section sectionKey={`${id}:audio:sat`} collapsible defaultOpen={saturationIsActive(settings)} forceOpen={open} className="border-t">
 			<SectionHeader
 				trailing={
 					<>
@@ -172,7 +156,7 @@ export function SaturationSection({ element, trackId, controls, open }: {
 								<path d={curve} fill="none" className="stroke-primary" strokeWidth={2} vectorEffect="non-scaling-stroke" data-saturation-path="" />
 							</svg>
 						</div>
-						<SaturationMeters elementId={element.id} active={settings.on} />
+						<SaturationMeters elementId={id} active={settings.on} />
 					</div>
 					<div className="grid grid-cols-2 gap-2">
 						{SAT_FIELDS.map((field) => {

@@ -175,6 +175,10 @@
           padding: 1px 0.25rem;
           color: var(--foreground);
         }
+        > [data-track-effects] {
+          grid-area: 1 / 6;
+          justify-self: end;
+        }
         > button[aria-pressed] {
           grid-row: 1;
           width: 100%;

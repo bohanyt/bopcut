@@ -14,10 +14,13 @@ import {
 	TextIcon,
 	ViewIcon,
 	ViewOffSlashIcon,
+	SlidersVerticalIcon,
 	VolumeHighIcon,
 	VolumeOffIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
+import { openTrackSound, trackEffectNames } from "@/components/editor/panels/properties/components/track-sound-panel";
+import { trackHasEffects } from "@/media/track-sound";
 import { OcShapesIcon, OcVideoIcon } from "@/components/icons";
 import {
 	ContextMenu,
@@ -884,6 +887,20 @@ function TrackLabelsPanel({
 													onRename={(name) => editor.timeline.renameTrack({ trackId: track.id, name })}
 												/>
 											)}
+											{trackHasEffects(track) && (
+												// In a span: the looks place the buttons of a head by their order.
+												<span data-track-effects="" className="flex shrink-0">
+													<button
+														type="button"
+														aria-label={t("trackSound.menu")}
+														title={`${t("trackSound.menu")}: ${trackEffectNames(track, t)}`}
+														className="text-primary hover:bg-accent focus-visible:ring-ring relative rounded-sm px-1 text-[0.625rem] leading-4 font-semibold outline-none before:absolute before:-inset-1 before:content-[''] focus-visible:ring-2"
+														onClick={() => openTrackSound(editor, track.id)}
+													>
+														fx
+													</button>
+												</span>
+											)}
 											{canTrackHaveAudio(track) && !hasOnlyPictures(track) && (
 												<TrackToggleIcon
 													quietWhenOn={quiet}
@@ -1192,6 +1209,18 @@ function TimelineTrackRows({
 								}}
 							>
 								{track.muted ? t("timeline.unmuteTrack") : t("timeline.muteTrack")}
+							</ContextMenuItem>
+						)}
+						{canTrackHaveAudio(track) && !hasOnlyPictures(track) && (
+							<ContextMenuItem
+								data-track-sound-menu
+								icon={<HugeiconsIcon icon={SlidersVerticalIcon} />}
+								onClick={(event: React.MouseEvent) => {
+									event.stopPropagation();
+									openTrackSound(editor, track.id);
+								}}
+							>
+								{t("trackSound.menu")}
 							</ContextMenuItem>
 						)}
 						{canTrackBeHidden(track) && (
