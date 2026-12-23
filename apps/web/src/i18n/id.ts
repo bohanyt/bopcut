@@ -2609,6 +2609,7 @@ export const id = {
 	"stickers.categories": "Kategori stiker",
 	"stickers.characters": "3D",
 	"stickers.clear": "Bersihkan",
+	"characters.streamer": "Streamer",
 	"characters.plain": "Polos",
 	"characters.casual": "Santai",
 	"characters.cap": "Topi",
