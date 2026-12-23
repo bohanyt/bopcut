@@ -81,7 +81,7 @@ export function volumeShiftPatch(element: TimelineElement, shift: number): Parti
 
 /**
  * The tracks with only the clip on them, heard: its track and the clip unmuted and shown, every other
- * clip gone. Null when the clip is not there.
+ * clip gone, and without the track's effects, which hear all its clips together. Null when the clip is not there.
  */
 export function clipAlone(tracks: SceneTracks, clip: ElementRef, shift = 0): SceneTracks | null {
 	let found = false;
@@ -93,7 +93,7 @@ export function clipAlone(tracks: SceneTracks, clip: ElementRef, shift = 0): Sce
 		// As the timeline applies a change: its params go over the clip's.
 		const patch = shift ? volumeShiftPatch(element, shift) : {};
 		const heard = { ...element, ...patch, params: { ...element.params, ...patch.params, muted: false } } as TimelineElement;
-		return { ...track, ...("muted" in track && { muted: false }), ...("hidden" in track && { hidden: false }), elements: [heard] } as T;
+		return { ...track, ...("muted" in track && { muted: false }), ...("hidden" in track && { hidden: false }), ...("audioFx" in track && { audioFx: undefined }), elements: [heard] } as T;
 	};
 	const alone = { overlay: tracks.overlay.map(keep), main: keep(tracks.main), audio: tracks.audio.map(keep) };
 	return found ? alone : null;

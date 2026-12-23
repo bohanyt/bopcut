@@ -7,11 +7,13 @@ import { sameValue } from "@/sync/ops";
 import { type AudioCapableElement, volumeCurvesOf } from "@/timeline/audio-state";
 import type { SceneTracks, TimelineElement, TimelineTrack, TScene } from "@/timeline/types";
 import type { AudioClipSource, LibraryAudioRequest } from "./audio";
+import { readAudioChain } from "./audio-chain";
 import { EQ_PARAM_KEYS } from "./audio-eq";
 import { COMP_PARAM_KEYS } from "./audio-compressor";
 import { DYNAMICS_PARAM_KEYS } from "./audio-dynamics";
 import { REV_PARAM_KEYS } from "./audio-reverb";
 import { SAT_PARAM_KEYS } from "./audio-saturation";
+import { trackAudioFx, type TrackBus, trackSoundId } from "./track-sound";
 
 export function isLiveAudioParam(key: string): boolean {
 	return EQ_PARAM_KEYS.has(key) || COMP_PARAM_KEYS.has(key) || SAT_PARAM_KEYS.has(key) || REV_PARAM_KEYS.has(key) || DYNAMICS_PARAM_KEYS.has(key);
@@ -37,9 +39,14 @@ function elementDiffersOnlyLive(a: TimelineElement, b: TimelineElement): boolean
 	return sameExcept(left, right, isLiveAudioParam);
 }
 
+/** The same effects in the same order: only settings that follow while the sound plays may differ. */
+function sameTrackChain(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
+	return a === b || (sameExcept(a, b, isLiveAudioParam) && readAudioChain(a).join() === readAudioChain(b).join());
+}
+
 function trackDiffersOnlyLive(a: TimelineTrack, b: TimelineTrack): boolean {
 	if (a === b) return true;
-	if (!sameExcept(a, b, (key) => key === "elements") || a.elements.length !== b.elements.length) return false;
+	if (!sameExcept(a, b, (key) => key === "elements" || key === "audioFx") || !sameTrackChain(trackAudioFx(a), trackAudioFx(b)) || a.elements.length !== b.elements.length) return false;
 	return a.elements.every((element, index) => elementDiffersOnlyLive(element, b.elements[index]));
 }
 
@@ -79,6 +86,11 @@ function sameSettings(a: AudioCapableElement, b: AudioCapableElement): boolean {
 		&& sameValue(volumeCurvesOf(a), volumeCurvesOf(b)));
 }
 
+/** Whether a clip goes to the mix through the effects of the same tracks. */
+function sameBuses(a: readonly TrackBus[] = [], b: readonly TrackBus[] = []): boolean {
+	return a.length === b.length && a.every((bus, index) => playedElementId(bus.id) === playedElementId(b[index].id) && sameTrackChain(bus.params, b[index].params));
+}
+
 /**
  * Whether the timeline still sounds as it did when its sound was gathered, apart from live settings: the same
  * parts of the same files at the same times, as loud. A title added, a picture moved or a compound clip cut
@@ -89,22 +101,23 @@ export function soundsTheSame(before: GatheredSound, after: GatheredSound): bool
 	return a.clips.length === b.clips.length && a.library.length === b.library.length
 		&& a.clips.every((clip, index) => {
 			const other = b.clips[index];
-			return playedElementId(clip.id) === playedElementId(other.id) && clip.file === other.file && sameRetime(clip.retime, other.retime)
+			return playedElementId(clip.id) === playedElementId(other.id) && clip.file === other.file && sameRetime(clip.retime, other.retime) && sameBuses(clip.buses, other.buses)
 				&& (["sourceKey", "startTime", "duration", "trimStart", "trimEnd", "volume", "audioTrack"] as const).every((key) => clip[key] === other[key])
 				&& sameSettings(clip.timelineElement, other.timelineElement);
 		})
-		&& a.library.every(({ element, volume }, index) => {
+		&& a.library.every(({ element, volume, buses }, index) => {
 			const other = b.library[index];
-			return playedElementId(element.id) === playedElementId(other.element.id) && volume === other.volume && sameRetime(element.retime, other.element.retime)
+			return playedElementId(element.id) === playedElementId(other.element.id) && volume === other.volume && sameRetime(element.retime, other.element.retime) && sameBuses(buses, other.buses)
 				&& (["sourceUrl", "startTime", "duration", "trimStart", "trimEnd"] as const).every((key) => element[key] === other.element[key])
 				&& sameSettings(element, other.element);
 		});
 }
 
-/** Every clip of the tracks by id, added to `into`. */
-export function collectElementsById(tracks: SceneTracks, into = new Map<string, TimelineElement>()): Map<string, TimelineElement> {
+/** The settings of every clip of the tracks by its id, and of every track's effects by its trackSoundId, added to `into`. */
+export function collectSoundSettings(tracks: SceneTracks, into = new Map<string, Record<string, unknown>>()): Map<string, Record<string, unknown>> {
 	for (const track of [...tracks.overlay, tracks.main, ...tracks.audio]) {
-		for (const element of track.elements) into.set(element.id, element);
+		into.set(trackSoundId(track.id), trackAudioFx(track));
+		for (const element of track.elements) if ("params" in element) into.set(element.id, element.params);
 	}
 	return into;
 }

@@ -1048,6 +1048,43 @@ test("a picture moved or put on the timeline while it plays leaves the sound alo
 	expect(restarts()).toBe(1);
 });
 
+test("clips of a track with effects play through them together; a changed setting follows, another track's effects start again", async () => {
+	const { editor } = setup([uploadedClip({ duration: t(8) }), uploadedClip({ id: "other", mediaId: "other", duration: t(8) })]);
+	const { audio, waitForStarts } = fakeAudio();
+	// Where each node's sound goes.
+	const links = new Map<object, object[]>();
+	const linked = <T extends object>(node: T): T => Object.assign(node, { connect: (to: object) => { links.set(node, [...(links.get(node) ?? []), to]); }, disconnect: () => { links.delete(node); } });
+	const param = () => ({ value: 0, setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime(value: number) { this.value = value; } });
+	const filters: { gain: { value: number } }[] = [];
+	Object.assign(audio, {
+		createGain: () => linked({ gain: param() }),
+		createBiquadFilter: () => { const node = linked({ type: "peaking", frequency: param(), Q: param(), gain: param() }); filters.push(node); return node; },
+	});
+	const { decode } = stubDecoder(async function* (start) { yield packet(start, 0.1); });
+	const { tracks } = editor.scenes.getActiveScene();
+	const [first, second] = tracks.audio;
+	const both = { ...first, audioFx: { eqLowDb: 6 }, elements: [{ ...first.elements[0], duration: t(2) }, { ...second.elements[0], startTime: t(2), duration: t(2) }] };
+	editor.timeline.updateTracks({ ...tracks, audio: [both, { ...second, elements: [], audioFx: { eqLowDb: -6 } }] } as typeof tracks);
+	editor.playback.play();
+	await waitForStarts(2);
+	// One set of filters for the track: the sound of both clips goes into it.
+	const bands = filters.length;
+	const entry = [...links.keys()].find((node) => links.get(node)?.includes(filters[0]))!;
+	expect([...links.values()].filter((to) => to.includes(entry))).toHaveLength(2);
+	expect(filters.some(({ gain }) => gain.value === 6)).toBe(true);
+
+	editor.timeline.previewTrackAudio({ trackId: first.id, params: { eqLowDb: 3 } });
+	expect(filters.some(({ gain }) => gain.value === 3)).toBe(true);
+	editor.timeline.commitPreview();
+	await flush();
+	expect([decode.mock.calls.length, filters.length]).toEqual([2, bands]);
+
+	const now = editor.scenes.getActiveScene().tracks;
+	editor.timeline.updateTracks({ ...now, audio: [{ ...now.audio[0], elements: now.audio[0].elements.slice(0, 1) }, { ...now.audio[1], elements: now.audio[0].elements.slice(1) }] } as typeof now);
+	await waitForStarts(4);
+	expect([decode.mock.calls.length, filters.length]).toEqual([4, 3 * bands]);
+});
+
 test("the file under the playhead opens while the sound card starts, not after it; later and muted ones wait", async () => {
 	const clips = [uploadedClip(), uploadedClip({ id: "later", mediaId: "later", startTime: t(10) })];
 	const { editor } = setup(clips);

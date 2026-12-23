@@ -385,6 +385,17 @@ Which sound track of a file is heard (a recorder can keep the microphone apart).
 {"op":"audio-track","mediaId":"media-talk","track":1}
 ```
 
+### `track-sound`
+
+Sound effects for a whole track: every clip on it goes through them together, after its own.
+
+- Fields: track: its name or id; params: a clip's effect settings (compOn, compThreshold, eqLowDb, revOn, audioEffect, …), only what changes; clear? true (take off what it has first).
+- More: [audio](audio.md)
+
+```json
+{"op":"track-sound","track":"Voice","params":{"compOn":true,"compThreshold":-20,"compRatio":3}}
+```
+
 ### `evidence`
 
 A screenshot that zooms to one box after another, with a marker stroke over each.

@@ -191,6 +191,12 @@ export const OP_CARDS: Record<OpName, OpCard> = {
 		example: { op: "audio-track", mediaId: "media-talk", track: 1 },
 		page: "audio",
 	},
+	"track-sound": {
+		does: "Sound effects for a whole track: every clip on it goes through them together, after its own.",
+		fields: "track: its name or id; params: a clip's effect settings (compOn, compThreshold, eqLowDb, revOn, audioEffect, …), only what changes; clear? true (take off what it has first).",
+		example: { op: "track-sound", track: "Voice", params: { compOn: true, compThreshold: -20, compRatio: 3 } },
+		page: "audio",
+	},
 	evidence: {
 		does: "A screenshot that zooms to one box after another, with a marker stroke over each.",
 		fields: "image: a file, or mediaId; start, duration; boxes [{x, y, w, h: shares of the picture from its top left, at: second into the clip, hold?}]; agent_id?, track?, style?.",

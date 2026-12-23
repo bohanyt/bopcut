@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { SceneTracks, TimelineElement, UploadAudioElement, VideoElement } from "@/timeline/types";
 import { gatherAudioClips } from "./audio";
-import { collectElementsById, scenesDifferOnlyLive, soundsTheSame, tracksDifferOnlyLive } from "./live-audio";
+import { collectSoundSettings, scenesDifferOnlyLive, soundsTheSame, tracksDifferOnlyLive } from "./live-audio";
 import type { MediaAsset } from "./types";
 import { audio, fixture, t, text, video } from "@/timeline/__tests__/compound-fixtures";
 
@@ -35,9 +35,19 @@ test("scenes count as unchanged when only their equalizers and save times differ
 	expect(scenesDifferOnlyLive(scenes, [eq, eq])).toBe(false);
 });
 
+test("a track's effects follow while the sound plays; another effect on it starts the sound again", () => {
+	const [{ tracks }] = fixture();
+	const withFx = (audioFx?: Record<string, number | boolean | string>) => ({ ...tracks, main: { ...tracks.main, ...(audioFx && { audioFx }) } });
+	expect(tracksDifferOnlyLive(withFx({ compOn: true, compRatio: 2 }), withFx({ compOn: true, compRatio: 4 }))).toBe(true);
+	// The first effect needs a new way to the mix, also when only its settings are written.
+	expect(tracksDifferOnlyLive(withFx(), withFx({ compOn: true }))).toBe(false);
+	expect(tracksDifferOnlyLive(withFx({ audioChain: "comp,eq", compOn: true, eqLowDb: 3 }), withFx({ audioChain: "eq,comp", compOn: true, eqLowDb: 3 }))).toBe(false);
+	expect(collectSoundSettings(withFx({ compOn: true })).get(`track:${tracks.main.id}`)).toEqual({ compOn: true });
+});
+
 test("clips are found by id across all tracks", () => {
 	const [main] = fixture();
-	expect([...collectElementsById(main.tracks).keys()].sort()).toEqual(["bg", "box", "music", "title"]);
+	expect([...collectSoundSettings(main.tracks).keys()].filter((id) => !id.startsWith("track:")).sort()).toEqual(["bg", "box", "music", "title"]);
 });
 
 describe("whether the timeline still sounds the same", () => {

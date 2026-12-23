@@ -22,6 +22,8 @@ import type {
 import { calculateTotalDuration } from "@/timeline";
 import { TimelineDragSource } from "@/timeline/drag-source";
 import { findTrackInSceneTracks } from "@/timeline/track-element-update";
+import { canTrackHaveAudio } from "@/timeline/track-capabilities";
+import { trackAudioFx } from "@/media/track-sound";
 import { applyElementRetime, applyElementUpdates, type ElementUpdate } from "@/timeline/update-pipeline";
 import { applyRippleAdjustments, computeRippleAdjustments } from "@/ripple";
 import { rippleMain } from "@/timeline/track-gaps";
@@ -135,6 +137,8 @@ export class TimelineManager {
 	private listeners = new Set<() => void>();
 	private previewOverlay = new Map<string, Partial<TimelineElement>>();
 	private previewTracks: SceneTracks | null = null;
+	/** Settings of tracks' sound effects being changed, by track id. */
+	private previewTrackFx = new Map<string, ParamValues>();
 	/** What a field of a template does to the content of these while it is typed in or dragged. */
 	private previewContent: TemplateChange | null = null;
 	private shownScenes: { from: TScene[]; tracks: SceneTracks | null; content: TemplateChange | null; scenes: TScene[] } | null = null;
@@ -1226,7 +1230,21 @@ export class TimelineManager {
 	}
 
 	isPreviewActive(): boolean {
-		return this.previewOverlay.size > 0 || this.previewContent !== null;
+		return this.previewOverlay.size > 0 || this.previewTrackFx.size > 0 || this.previewContent !== null;
+	}
+
+	/**
+	 * Changes a track's sound effects (media/track-sound), heard at once while it plays and saved by commitPreview.
+	 * False when the track cannot be changed.
+	 */
+	previewTrackAudio({ trackId, params }: { trackId: string; params: ParamValues }): boolean {
+		const tracks = this.editor.scenes.getActiveSceneOrNull()?.tracks;
+		const track = tracks && findTrackInSceneTracks({ tracks, trackId });
+		if (!tracks || !track || !canTrackHaveAudio(track) || track.locked) return false;
+		this.previewTrackFx.set(trackId, { ...this.previewTrackFx.get(trackId), ...params });
+		this.previewTracks = followProperties({ before: tracks, after: this.applyPreviewOverlay(tracks) });
+		this.notify();
+		return true;
 	}
 
 	/**
@@ -1380,14 +1398,14 @@ export class TimelineManager {
 		this.lockedPreviewNotified = false;
 		const content = this.previewContent;
 		this.previewContent = null;
-		const onTracks = this.previewOverlay.size > 0;
+		const onTracks = this.previewOverlay.size > 0 || this.previewTrackFx.size > 0;
 		this.commitPreviewOverlay(along);
 		// After it: either one replaces the tracks, which drops what is still previewed.
 		if (content) this.changeTemplates(content, onTracks ? [] : along);
 	}
 
 	private commitPreviewOverlay(along: readonly Command[]): void {
-		if (this.previewOverlay.size === 0) return;
+		if (this.previewOverlay.size === 0 && this.previewTrackFx.size === 0) return;
 		const scene = this.editor.scenes.getActiveSceneOrNull();
 		if (!scene) {
 			return;
@@ -1411,6 +1429,7 @@ export class TimelineManager {
 			apply: () => {
 				// The preview goes first, so nothing sees the tracks from before the edit once more.
 				this.previewOverlay.clear();
+				this.previewTrackFx.clear();
 				this.previewTracks = null;
 				this.retimePreviewTargets = undefined;
 				this.updateTracks(afterTracks);
@@ -1422,6 +1441,7 @@ export class TimelineManager {
 		this.lockedPreviewNotified = false;
 		if (!this.isPreviewActive()) return;
 		this.previewOverlay.clear();
+		this.previewTrackFx.clear();
 		this.previewTracks = null;
 		this.previewContent = null;
 		this.retimePreviewTargets = undefined;
@@ -1429,11 +1449,13 @@ export class TimelineManager {
 	}
 
 	private applyPreviewOverlay(tracks: SceneTracks): SceneTracks {
-		if (this.previewOverlay.size === 0) return tracks;
+		if (this.previewOverlay.size === 0 && this.previewTrackFx.size === 0) return tracks;
 
 		const applyTrackOverlay = <TTrack extends TimelineTrack>(
-			track: TTrack,
+			saved: TTrack,
 		): TTrack => {
+			const fx = this.previewTrackFx.get(saved.id);
+			const track = fx ? { ...saved, audioFx: { ...trackAudioFx(saved), ...fx } } : saved;
 			const hasOverlay = track.elements.some((element) =>
 				this.previewOverlay.has(element.id),
 			);
@@ -1606,6 +1628,7 @@ export class TimelineManager {
 	updateTracks(newTracks: SceneTracks): void {
 		this.cancelPreviewGesture();
 		this.previewOverlay.clear();
+		this.previewTrackFx.clear();
 		this.previewTracks = null;
 		this.previewContent = null;
 		this.retimePreviewTargets = undefined;

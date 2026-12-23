@@ -20,6 +20,7 @@ import { hasKeyframesForPath } from "@/animation/keyframe-query";
 import { calledIn } from "./follow";
 import { rulesOf } from "./rules";
 import { templateFacts } from "@/templates/fields";
+import { trackAudioFx, trackHasEffects } from "@/media/track-sound";
 
 /** Ticks → seconds (3 decimals); other values pass through. */
 export const s = (ticks: unknown) => (typeof ticks === "number" ? Math.round((ticks / TICKS_PER_SECOND) * 1000) / 1000 : ticks);
@@ -125,6 +126,8 @@ export function buildSceneSnapshot({ scenes, rootSceneId, mediaName, wordsOf }: 
 	const lane = (track: TimelineTrack, group: string, index: number, sceneId: string) => ({
 		group, index, id: track.id, name: track.name, type: track.type, hidden: "hidden" in track ? track.hidden ?? false : false, muted: "muted" in track ? track.muted ?? false : false,
 		...(track.locked ? { locked: true } : {}),
+		// The sound effects of the whole track, as op track-sound takes them.
+		...(trackHasEffects(track) ? { audioFx: trackAudioFx(track) } : {}),
 		elements: track.elements.map((e: TimelineElement) => element(e, sceneId)),
 	});
 	const lanes = (scene: TScene) => [
