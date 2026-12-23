@@ -23,6 +23,8 @@ const LUMA_FLOOR: f32 = 0.6;
 // The chroma direction of skin, of every tone. Skin and fair hair mixed with the screen at an edge
 // lie between it and the key.
 const SKIN: vec2f = vec2f(-0.6, 0.8);
+// A key with less chroma than this is black, white or gray: it has no hue to look for.
+const GRAY: f32 = 0.05;
 
 fn luma_of(color: vec3f) -> f32 {
     return dot(color, vec3f(0.2126, 0.7152, 0.0722));
@@ -55,9 +57,18 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4f {
 
     let key_chroma = chroma_of(key);
     let key_strength = length(key_chroma);
-    // A gray key has no color to look for: nothing is removed.
-    if (key_strength < 0.02) {
-        return select(texel, vec4f(vec3f(texel.a), texel.a), show_mask > 0.5);
+    // A black, white or gray background goes by how far each pixel is from it, in any channel.
+    if (key_strength < GRAY) {
+        let own = texel.rgb / texel.a;
+        let away = abs(own - key);
+        let farthest = max(away.r, max(away.g, away.b));
+        let kept = clamp((farthest - 0.4 * similarity) / max(0.3 * softness, 0.02), 0.0, 1.0);
+        if (show_mask > 0.5) {
+            return vec4f(vec3f(kept * texel.a), texel.a);
+        }
+        // An edge pixel is part background: that part is taken out of its color.
+        let unmixed = clamp((own - (1.0 - kept) * key) / max(kept, 0.001), vec3f(0.0), vec3f(1.0));
+        return vec4f(unmixed * kept * texel.a, kept * texel.a);
     }
     let key_direction = key_chroma / key_strength;
 
