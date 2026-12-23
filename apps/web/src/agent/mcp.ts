@@ -40,6 +40,8 @@ import { projectVersions, saveProjectVersion } from "./versions-server";
 import { glossarySummary, readGlossary, writeGlossary } from "@/transcription/glossary-server";
 import { MAX_GLOSSARY_BYTES } from "@/transcription/glossary";
 import { guideText } from "./guide";
+import { liveSyncEnabled } from "@/sync/op-log-server";
+import { mixStatus } from "./mix-status-server";
 import { clipsNamed, shortDraftResult, shortStatus } from "./short-answers";
 import { readDefaultPreset, readPresets } from "@/text/preset-files";
 import { CHECK_LINES, checkProject } from "./check-server";
@@ -76,8 +78,8 @@ export const INSTRUCTIONS = "Tools for a local bopcut editor. Start a project's 
 	"image_to_3d, when it has an image to 3D command, makes a 3D model of a picture to go on the timeline as a 3D clip, " +
 	"make_animation makes a whole blocky (Minecraft-style) animation from names of characters, places, gestures and shots, make_character one character for your own 3D scene, " +
 	"and rig_model, when it has a rigging command, gives a 3D model without bones a skeleton to pose and keyframe. " +
-	"convert_video converts a video the browser cannot play (an NDI recording, ProRes, HEVC) before a draft adds it, and join_recording joins a recording split into many files. " +
-	"With live sync on the server, apply_ops changes the stored timeline with small ops (each carries the value it replaces, from read_timeline); " +
+	"convert_video converts a video the browser cannot play (an NDI recording, ProRes, HEVC) before a draft adds it, and join_recording joins a recording split into many files.";
+const LIVE_INSTRUCTIONS = " With live sync on the server, apply_ops changes the stored timeline with small ops (each carries the value it replaces, from read_timeline); " +
 	"they reach every open tab at once, and read_changes says what changed since a seq.";
 
 type JsonRpcId = string | number | null;
@@ -226,6 +228,7 @@ export const MCP_TOOLS = [
 			"from and to show only the clips of a part; ids gives those clips in full; detail full the whole snapshot (large).",
 		inputSchema: { type: "object", properties: {
 			projectId,
+			sceneId: { type: "string", description: "A Mix from list_mixes, such as a 9:16 one (default the timeline open in the editor)." },
 			from: { type: "number", minimum: 0, description: "Only clips after this second." },
 			to: { type: "number", minimum: 0, description: "Only clips before this second." },
 			ids: { type: "array", minItems: 1, maxItems: 50, items: { type: "string" }, description: "Agent IDs or IDs of clips to give in full." },
@@ -1132,10 +1135,14 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 			const full = wantsFull(args);
 			for (const key of ["from", "to"] as const) if (args[key] !== undefined && (typeof args[key] !== "number" || !(args[key] >= 0))) return failure(`Pass ${key} as seconds.`);
 			const { ids } = args;
+			const ofMix = args.sceneId !== undefined;
+			if (ofMix && typeof args.sceneId !== "string") return failure("Pass sceneId from list_mixes.");
 			if (ids !== undefined && (!Array.isArray(ids) || !ids.length || ids.length > 50 || ids.some((each) => typeof each !== "string"))) return failure("Pass ids as a list of 1 to 50 agent IDs or IDs.");
 			const answer = await cli("status", { projectId: id }, workspace, signal);
-			if (answer.isError || (full && ids === undefined)) return answer;
-			const snapshot = (answer.structuredContent as { snapshot?: Record<string, any> | null } | undefined)?.snapshot ?? null;
+			if (answer.isError || (full && ids === undefined && !ofMix)) return answer;
+			const synced = (answer.structuredContent as { snapshot?: Record<string, any> | null } | undefined)?.snapshot ?? null;
+			const snapshot = ofMix && synced?.sceneId !== args.sceneId ? await mixStatus(id, args.sceneId as string, synced, signal) : synced;
+			if (full && ids === undefined) return structured({ value: { projectId: id, snapshot } });
 			if (ids !== undefined) {
 				const { found, missing } = clipsNamed(snapshot, ids as string[]);
 				return structured({ value: { projectId: id, syncedAt: snapshot?.syncedAt ?? null, clips: found, ...(missing.length && { missing }) } });
@@ -1307,6 +1314,19 @@ const OPTIONAL_TOOLS: Partial<Record<string, "tts" | "separate" | "cutout" | "up
 	make_voice: "tts", separate_voice: "separate", cut_out_subject: "cutout", upscale_clip: "upscale", image_to_3d: "imageTo3d", rig_model: "autoRig",
 };
 
+/** The timeline as small ops: only with live sync. Without it get_status reads and submit_draft changes, in far fewer words. */
+const LIVE_TOOLS: readonly string[] = ["read_timeline", "apply_ops", "read_changes"];
+
+/** A misspelled or made-up argument is told, never left out: an answer about another part than was asked for looks right. */
+function unknownArgument(name: string, args: Args): string | null {
+	const schema = MCP_TOOLS.find((tool) => tool.name === name)?.inputSchema as { properties?: object; additionalProperties?: boolean } | undefined;
+	if (!schema || schema.additionalProperties !== false) return null;
+	const known = Object.keys(schema.properties ?? {});
+	// compare and state belong to the CLI: the tools say what to do instead.
+	const unknown = Object.keys(args).filter((key) => !known.includes(key) && key !== "compare" && key !== "state");
+	return unknown.length ? `${name} takes no ${unknown.join(", ")}. ${known.length ? `It takes ${known.join(", ")}.` : "It takes nothing."}` : null;
+}
+
 function rpcError(id: JsonRpcId, code: number, message: string) {
 	return { jsonrpc: "2.0", id, error: { code, message } };
 }
@@ -1322,13 +1342,14 @@ async function answer(message: JsonRpcMessage, context: ToolContext) {
 			return { jsonrpc: "2.0", id, result: {
 				protocolVersion: SUPPORTED_VERSIONS.includes(requested) ? requested : SUPPORTED_VERSIONS[0],
 				capabilities: { tools: { listChanged: false } },
-				serverInfo: SERVER_INFO, instructions: INSTRUCTIONS,
+				serverInfo: SERVER_INFO, instructions: liveSyncEnabled() ? INSTRUCTIONS + LIVE_INSTRUCTIONS : INSTRUCTIONS,
 			} };
 		}
 		case "ping": return { jsonrpc: "2.0", id, result: {} };
 		// Narration, voice isolation, cutout, upscaling, 3D models and skeletons each need their command; without it the tool is not offered.
 		case "tools/list": return { jsonrpc: "2.0", id, result: { tools: MCP_TOOLS.filter((tool) => {
 			if (context.few && !FEW_TOOLS.includes(tool.name)) return false;
+			if (LIVE_TOOLS.includes(tool.name) && !liveSyncEnabled()) return false;
 			const setting = OPTIONAL_TOOLS[tool.name];
 			const value = setting && context[setting];
 			return !setting || (typeof value === "string" ? !!value.trim() : !!value);
@@ -1339,7 +1360,8 @@ async function answer(message: JsonRpcMessage, context: ToolContext) {
 			if (typeof name !== "string") return rpcError(id, -32602, "Pass the tool name.");
 			noteMcpCall(name, args.projectId);
 			try {
-				const result = await callTool(name, args, context);
+				const unknown = unknownArgument(name, args);
+				const result = unknown ? failure(unknown) : await callTool(name, args, context);
 				// A confirmed change shows in the editor's indicator as applied (or not), not only as a call.
 				const outcome = mcpOutcome(name, result);
 				if (outcome) noteMcpCall(name, args.projectId, Date.now(), outcome);
