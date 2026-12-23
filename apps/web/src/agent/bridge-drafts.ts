@@ -768,8 +768,8 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 		});
 		return own?.file.pictures ? { ...own, media: (await addTemplatePictures({ editor, file: own.file, stagedIds: staged })).media } : own;
 	});
-	// The part names of models whose parts the draft moves.
-	const partsOf = failures.some(Boolean) ? undefined : await modelPartsForDraft({
+	// What the files say of the models whose parts the draft moves, or that it lights.
+	const models = failures.some(Boolean) ? undefined : await modelPartsForDraft({
 		ops, elementsOf, scenes: editor.scenes.getScenes(), rootSceneId: rootBefore, mediaIdOf: (element) => media.get(element)?.id,
 		open: (id) => {
 			const file = editor.media.findAsset(id)?.file;
@@ -858,7 +858,7 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 		bannedOf: bannedMedia ? (id) => bannedMedia[id] : undefined,
 		followOf: (op) => follows.get(op), pointOf: (op) => points.get(op),
 		shotsOf: (op) => shots.get(op), coverOf: (op) => covers.get(op), captionsOf: (op) => captionPreps?.get(op),
-		lineUpOf: (op) => lineUps.get(op), templateOf, partsOf, hasSound,
+		lineUpOf: (op) => lineUps.get(op), templateOf, models, hasSound,
 	});
 	// The open scene stays open unless the draft removed the compound being edited: then the root opens.
 	// A draft for another Mix than the open one leaves the editor where it is.

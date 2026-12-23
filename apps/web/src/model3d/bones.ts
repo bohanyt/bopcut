@@ -38,6 +38,12 @@ export function gltfNames(text: Uint8Array): string[] {
 	return [...new Set(names.filter(Boolean))];
 }
 
+/** Whether every material of a glTF is unlit: no light reaches the model while it keeps its file's own shading. */
+export function gltfUnlit(text: Uint8Array): boolean {
+	const materials = list<{ extensions?: Record<string, unknown> } | null>((JSON.parse(new TextDecoder().decode(text)) as Record<string, unknown>).materials);
+	return materials.length > 0 && materials.every((material) => material?.extensions?.KHR_materials_unlit !== undefined);
+}
+
 /**
  * The bones of a GLB or glTF that already passed checkModelFile. A skeleton no mesh hangs on (a rigging
  * tool's bones without their skin) moves nothing, so it counts as none.

@@ -59,6 +59,25 @@ describe("blocky characters from a skin", () => {
 		expect(json.meshes.every((mesh: { primitives: unknown[] }) => mesh.primitives.length === 2)).toBe(true);
 	});
 
+	test("the lights of a 3D scene reach it: no unlit material, and a normal straight out of every face", () => {
+		const { json, bin } = readGlb(buildBlockyCharacter(png(64, 64)));
+		expect(JSON.stringify(json)).not.toContain("KHR_materials_unlit");
+		const read = (index: number) => {
+			const accessor = json.accessors[index], view = json.bufferViews[accessor.bufferView];
+			return new Float32Array(bin.buffer.slice(bin.byteOffset + view.byteOffset, bin.byteOffset + view.byteOffset + view.byteLength));
+		};
+		for (const mesh of json.meshes) for (const { attributes } of mesh.primitives) {
+			const pos = read(attributes.POSITION), normal = read(attributes.NORMAL);
+			expect(normal).toHaveLength(pos.length);
+			for (let i = 0; i < pos.length; i += 12) {
+				const at = (k: number) => [0, 1, 2].map((axis) => pos[i + k * 3 + axis]);
+				const [a, b, c] = [at(0), at(1), at(2)], u = b.map((value, k) => value - a[k]), v = c.map((value, k) => value - a[k]);
+				const out = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], length = Math.hypot(...out);
+				out.forEach((value, k) => expect(normal[i + k]).toBeCloseTo(value / length, 5));
+			}
+		}
+	});
+
 	test("the head's front face takes the front square of the head's unwrap (8..16 across, 8..16 down)", () => {
 		const { json, bin } = readGlb(buildBlockyCharacter(png(64, 64)));
 		const head = json.meshes[json.nodes.findIndex((node: { name: string }) => node.name === "Head") - 1];
