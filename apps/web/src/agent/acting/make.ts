@@ -8,6 +8,7 @@ import { parseSourceWords } from "@/media/words";
 import { buildBlockyCharacter, skinOfCharacter } from "@/model3d/blocky-character";
 import { buildPlace, buildSky } from "@/model3d/blocky-place";
 import type { PropName } from "@/model3d/blocky-props";
+import { isGlb, type OwnCharacter, readOwnCharacter } from "@/model3d/own-character";
 import { type CharacterLook, drawSkin } from "@/model3d/draw-skin";
 import { hasSlimArms, readSkin } from "@/model3d/skin-face";
 import { runHeavyTool } from "@/retrieval/process";
@@ -101,11 +102,12 @@ export async function makeAnimation(args: Args, context: Context) {
 	const names = people.characters.map((each) => each.name);
 	// Without a voice nothing waits for its words: everything is told before a project is made.
 	if (!voice && args.voice === undefined) problems.push(...readAnimation(input, names, { heard: null, length: null }).problems);
-	const skins = new Map<string, Uint8Array>();
+	const skins = new Map<string, Uint8Array>(), owns = new Map<string, OwnCharacter>();
 	const given = typeof args.projectId === "string" ? args.projectId : undefined;
 	for (const [i, character] of people.characters.entries()) {
 		try {
-			skins.set(character.name, character.skin === undefined ? drawSkin({ shirt: SHIRTS[i % SHIRTS.length], ...character.look } as CharacterLook) : await skinOf(character.skin, given, filesRoot));
+			const skin = character.skin === undefined ? drawSkin({ shirt: SHIRTS[i % SHIRTS.length], ...character.look } as CharacterLook) : await skinOf(character.skin, character.parts, given, filesRoot);
+			if (skin instanceof Uint8Array) skins.set(character.name, skin); else owns.set(character.name, skin);
 		} catch (error) {
 			// What is wrong with a look is told already.
 			if (character.skin !== undefined) problems.push(`characters[${i}].skin: ${(error as Error).message}`);
@@ -222,15 +224,22 @@ export async function makeAnimation(args: Args, context: Context) {
 	const cast = new Set(animation.scenes.flatMap((scene) => scene.cast.map(({ who }) => who)));
 	for (const { name: who, slim } of people.characters) {
 		if (!cast.has(who)) { notes.push(`${who} is in no scene's cast, so nobody sees them.`); continue; }
+		const own = owns.get(who), holds = props.get(who) as PropName[] | undefined;
+		if (own) {
+			if (own.missing.length) notes.push(`The model of ${who} has no ${own.missing.join(", ")}, so what these do is not seen. Called otherwise in the file? Say so with parts.`);
+			if (holds && !own.joints.has("HandR")) notes.push(`${who} has no HandR, so nobody sees them hold the ${holds.join(", ")}.`);
+			await add(`character ${who}`, who, own.build(holds));
+			continue;
+		}
 		const skin = skins.get(who)!, picture = readSkin(skin);
-		await add(`character ${who}`, who, buildBlockyCharacter(skin, { slim: slim ?? (picture !== null && hasSlimArms(picture)), props: props.get(who) as PropName[] | undefined }));
+		await add(`character ${who}`, who, buildBlockyCharacter(skin, { slim: slim ?? (picture !== null && hasSlimArms(picture)), props: holds }));
 	}
 	for (const place of new Set(animation.scenes.map((scene) => scene.place))) await add(`place ${place}`, `Place ${place}`, buildPlace(place));
 	for (const sky of new Set(animation.scenes.map((scene) => LIGHTS[scene.light].sky))) await add(`sky ${sky}`, `Sky ${sky}`, buildSky(sky));
 
 	const now = await readReviewableProject(projectId, signal, { includeStaged: false }), root = now.root!;
 	const canvas = sceneCanvas({ scenes: now.scenes, sceneId: root.id, projectCanvas: now.project.settings.canvasSize });
-	const built = buildAnimation(animation, { canvas, id, start: start as number, assets: { character: (who) => models.get(`character ${who}`)!, place: (place) => models.get(`place ${place}`)!, sky: (sky) => models.get(`sky ${sky}`)! } });
+	const built = buildAnimation(animation, { canvas, id, start: start as number, assets: { character: (who) => ({ ...models.get(`character ${who}`)!, ...(owns.has(who) && { own: owns.get(who) }) }), place: (place) => models.get(`place ${place}`)!, sky: (sky) => models.get(`sky ${sky}`)! } });
 	const mine = new RegExp(`^${id}-(voice(-\\d+)?|scene-\\d+|caption-\\d+)$`);
 	const clips = [root.tracks.main, ...root.tracks.overlay, ...root.tracks.audio].flatMap((track): readonly TimelineElement[] => track.elements);
 	const old = [...new Set(clips.flatMap(({ agentId }) => (agentId && mine.test(agentId) ? [agentId] : [])))];
@@ -261,13 +270,19 @@ function framesToSee(starts: readonly number[], length: number): number[] {
 	return Array.from({ length: Math.min(6, middles.length) }, (_, i) => Math.round(middles[Math.floor(i * step)] * 100) / 100);
 }
 
-async function skinOf(skin: string, projectId: string | undefined, filesRoot: string): Promise<Uint8Array> {
+/** A skin's PNG; or a model that acts as it is, when the file is one. */
+async function skinOf(skin: string, parts: Record<string, string> | undefined, projectId: string | undefined, filesRoot: string): Promise<Uint8Array | OwnCharacter> {
 	const source = await toolSourceFile({ file: skin }, filesRoot).then(() => ({ file: skin }), (error: Error) => {
 		if (!projectId) throw error;
 		return { projectId, media: skin };
 	});
-	if (!/\.glb$/i.test(skin)) return (await skinBytes(source, filesRoot)).png;
-	const { file } = await toolSourceFile(source, filesRoot), png = skinOfCharacter(new Uint8Array(await fs.readFile(file)));
-	if (!png) throw new Error(`${skin} is not a character of make_character. Pass the skin's PNG, or look.`);
-	return png;
+	const { file } = await toolSourceFile(source, filesRoot), handle = await fs.open(file);
+	const start = new Uint8Array(24);
+	try { await handle.read(start, 0, 24, 0); } finally { await handle.close(); }
+	if (!isGlb(start)) {
+		if (/\.(gltf|fbx|obj|dae|stl|ply)$/i.test(skin)) throw new Error(`${skin}: a model has to be a GLB to act. Export it as one`);
+		return (await skinBytes(source, filesRoot)).png;
+	}
+	const glb = new Uint8Array(await fs.readFile(file));
+	return skinOfCharacter(glb) ?? readOwnCharacter(glb, parts);
 }

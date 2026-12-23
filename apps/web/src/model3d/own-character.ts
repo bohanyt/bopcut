@@ -1,0 +1,204 @@
+// A character somebody made elsewhere (a GLB from a 3D program), made ready to act like the blocky ones: its bones are
+// found by name, or by the names given for them, and each gets a joint that stands as a blocky character's does. So it
+// does not matter how the bones lie in the file, whether the arms are spread, which way it faces or how large it is.
+// The model itself, its skin weights and its pictures stay as they are. Read and written without three.js: the server does it.
+import { propPrimitives } from "./blocky-character";
+import { glbJsonRange, partName } from "./bones";
+import type { PropName } from "./blocky-props";
+import { GlbWriter, glbOf } from "./glb-writer";
+
+type Vec3 = [number, number, number];
+/** Column by column, as glTF has them. */
+type Matrix = readonly number[];
+type Node = { name?: string; children?: number[]; mesh?: number; skin?: number; matrix?: number[]; translation?: number[]; rotation?: number[]; scale?: number[] };
+type Gltf = {
+	scene?: number; scenes?: { nodes?: number[] }[]; nodes?: Node[]; meshes?: { name?: string; primitives?: { attributes?: Record<string, number>; indices?: number; material?: number }[] }[];
+	skins?: { joints: number[]; inverseBindMatrices?: number }[]; accessors?: { bufferView?: number; min?: number[]; max?: number[] }[]; bufferViews?: { buffer: number; byteOffset?: number }[]; buffers?: { byteLength: number; uri?: string }[];
+	materials?: unknown[]; animations?: unknown;
+};
+
+/** What each joint hangs on: the first of these the model has, or else the character itself. */
+const JOINTS = {
+	Body: [], Chest: ["Body"], Head: ["Chest", "Body"], ArmR: ["Chest", "Body"], ForearmR: ["ArmR"], HandR: ["ForearmR", "ArmR"], ArmL: ["Chest", "Body"], ForearmL: ["ArmL"], HandL: ["ForearmL", "ArmL"],
+	LegR: [], ShinR: ["LegR"], LegL: [], ShinL: ["LegL"], Mouth: ["Head"], Eyelids: ["Head"], BrowR: ["Head"], BrowL: ["Head"],
+} as const satisfies Record<string, readonly string[]>;
+export type JointName = keyof typeof JOINTS;
+export const JOINT_NAMES = Object.keys(JOINTS) as JointName[];
+/** Without these it hardly acts, so an answer names the ones that are missing. */
+const EXPECTED: readonly JointName[] = ["Body", "Head", "ArmR", "ForearmR", "HandR", "ArmL", "ForearmL", "LegR", "ShinR", "LegL", "ShinL", "Mouth"];
+/** The end of each limb that hangs straight down at rest. */
+const HANGS: Partial<Record<JointName, readonly JointName[]>> = { ArmR: ["ForearmR", "HandR"], ArmL: ["ForearmL", "HandL"], ForearmR: ["HandR"], ForearmL: ["HandL"], LegR: ["ShinR"], LegL: ["ShinL"] };
+/** Degrees a limb may stand off from straight down before it is brought there. */
+const LOOSE = 25;
+/** The height of a blocky character's neck and hips, in units; a person in metres has them there too. */
+export const NECK = 1.5, HIPS = 0.75;
+/** Neck heights that are kept: smaller or larger than this, the file is in other units. */
+const KEPT = [0.8, 2.4] as const;
+/** How far the feet may be off the floor, and the hips off the middle, as somebody may want it. */
+const OFF = 0.15;
+
+const times = (a: Matrix, b: Matrix): number[] => Array.from({ length: 16 }, (_, i) => [0, 1, 2, 3].reduce((sum, k) => sum + a[k * 4 + (i % 4)] * b[Math.floor(i / 4) * 4 + k], 0));
+const IDENTITY: Matrix = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+const at = (m: Matrix, [x, y, z]: Vec3): Vec3 => [0, 1, 2].map((i) => m[i] * x + m[4 + i] * y + m[8 + i] * z + m[12 + i]) as Vec3;
+const placeOf = (m: Matrix): Vec3 => [m[12], m[13], m[14]];
+const minus = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+/** The matrix without its place. */
+const unplaced = (m: Matrix): number[] => [...m.slice(0, 12), 0, 0, 0, 1];
+
+function localOf({ matrix, translation: [x, y, z] = [0, 0, 0], rotation: [a, b, c, d] = [0, 0, 0, 1], scale: [i, j, k] = [1, 1, 1] }: Node): Matrix {
+	if (matrix) return matrix;
+	return [
+		(1 - 2 * (b * b + c * c)) * i, 2 * (a * b + c * d) * i, 2 * (a * c - b * d) * i, 0,
+		2 * (a * b - c * d) * j, (1 - 2 * (a * a + c * c)) * j, 2 * (b * c + a * d) * j, 0,
+		2 * (a * c + b * d) * k, 2 * (b * c - a * d) * k, (1 - 2 * (a * a + b * b)) * k, 0, x, y, z, 1,
+	];
+}
+
+/** The shortest turn that brings a direction straight down. */
+function turnDown(direction: Vec3): Matrix {
+	const length = Math.hypot(...direction), [x, y, z] = direction.map((value) => value / length) as Vec3;
+	// About the axis (z, 0, -x), which is level.
+	const cos = -y, sin = Math.hypot(x, z);
+	if (sin < 1e-6) return cos > 0 ? IDENTITY : [1, 0, 0, 0, 0, -1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1];
+	const u = z / sin, w = -x / sin, t = 1 - cos;
+	return [t * u * u + cos, w * sin, t * u * w, 0, -w * sin, cos, u * sin, 0, t * u * w, -u * sin, t * w * w + cos, 0, 0, 0, 0, 1];
+}
+
+export type OwnCharacter = {
+	/** The file, with the things it holds in its right hand (see buildBlockyCharacter). */
+	build: (props?: readonly PropName[]) => Uint8Array;
+	/** The joints it has, and those it is worth telling about that it has not. */
+	joints: ReadonlySet<string>; missing: JointName[];
+	/** How high its neck and hips are, in units. */
+	neck: number; hips: number;
+};
+
+/** Whether a file starts as a GLB does. */
+export const isGlb = (bytes: Uint8Array) => bytes.length > 20 && new DataView(bytes.buffer, bytes.byteOffset).getUint32(0, true) === 0x46546c67;
+
+/**
+ * A model as a character that acts. `parts`: the model's own names for joints that are called otherwise. Throws with
+ * the names there are when it cannot act.
+ */
+export function readOwnCharacter(glb: Uint8Array, parts: Readonly<Record<string, string>> = {}): OwnCharacter {
+	const { from, to } = glbJsonRange(glb), read = (): Gltf => JSON.parse(new TextDecoder().decode(glb.subarray(from, to))) as Gltf;
+	const json = read(), nodes = json.nodes ?? [], roots = json.scenes?.[json.scene ?? 0]?.nodes ?? [];
+	const known = [...new Set(nodes.flatMap((node) => (node.name ? [partName(node.name)] : [])))], list = `${known.slice(0, 60).join(", ")}${known.length > 60 ? ` and ${known.length - 60} more` : ""}`;
+	const joints = new Set((json.skins ?? []).flatMap((skin) => skin.joints));
+
+	const worlds = new Map<number, Matrix>();
+	const walk = (index: number, above: Matrix) => {
+		if (worlds.has(index) || !nodes[index]) return;
+		const world = times(above, localOf(nodes[index]));
+		worlds.set(index, world);
+		for (const child of nodes[index].children ?? []) walk(child, world);
+	};
+	for (const root of roots) walk(root, IDENTITY);
+
+	const found = new Map<JointName, number>(), wrong: string[] = [];
+	for (const name of JOINT_NAMES) {
+		const wanted = partName(parts[name] ?? name), same = [...worlds.keys()].filter((index) => nodes[index].name && partName(nodes[index].name!) === wanted);
+		// Of several of one name, the bone.
+		const index = same.find((each) => joints.has(each)) ?? same[0];
+		if (index !== undefined && ![...found.values()].includes(index)) found.set(name, index);
+		else if (parts[name]) wrong.push(`${name}: ${index === undefined ? `the model has no ${parts[name]}` : `${parts[name]} is another joint already`}`);
+	}
+	if (wrong.length) throw new Error(`parts: ${wrong.join("; ")}. Its names: ${list || "none"}`);
+	if (!(["Head", "ArmR", "ArmL"] as const).some((name) => found.has(name))) {
+		throw new Error(known.length > 1 ? `none of its parts is called Head, ArmR or ArmL. Say which is which with parts, such as {"Head": "…", "ArmR": "…"} (${JOINT_NAMES.join(", ")}). Its names: ${list}` : "the model is one piece without bones, so it cannot act. rig_model gives a model bones");
+	}
+
+	// Which way it faces, how large it is and where it stands.
+	const where = (name: JointName): Vec3 | undefined => { const index = found.get(name); return index === undefined ? undefined : placeOf(worlds.get(index)!); };
+	const pair = ([["ArmR", "ArmL"], ["LegR", "LegL"]] as const).flatMap(([right, left]) => { const r = where(right), l = where(left); return r && l && Math.hypot(l[0] - r[0], l[2] - r[2]) > 1e-4 ? [minus(l, r)] : []; })[0];
+	const quarter = pair ? Math.round(Math.atan2(pair[2], pair[0]) / (Math.PI / 2)) : 0, [cos, sin] = [[1, 0], [0, 1], [-1, 0], [0, -1]][((quarter % 4) + 4) % 4];
+	const turn: Matrix = [cos, 0, -sin, 0, 0, 1, 0, 0, sin, 0, cos, 0, 0, 0, 0, 1];
+	let lowest = Number.POSITIVE_INFINITY;
+	for (const [index, world] of worlds) {
+		const { mesh, skin } = nodes[index];
+		if (mesh === undefined) continue;
+		// What hangs on bones stands where they put it.
+		const first = skin === undefined ? undefined : json.skins?.[skin], own = first ? skinned(glb, to, json, first, worlds) : world;
+		for (const primitive of json.meshes?.[mesh]?.primitives ?? []) {
+			const { min, max } = json.accessors?.[primitive.attributes?.POSITION ?? -1] ?? {};
+			if (min && max && own) for (let corner = 0; corner < 8; corner++) lowest = Math.min(lowest, at(own, [0, 1, 2].map((i) => (corner >> i & 1 ? max : min)[i]) as Vec3)[1]);
+		}
+	}
+	if (!Number.isFinite(lowest)) lowest = 0;
+	const top = where("Head") ?? where("ArmR") ?? where("ArmL")!, tall = top[1] - lowest;
+	const size = tall >= KEPT[0] && tall <= KEPT[1] ? 1 : tall > 0 ? NECK / tall : 1;
+	const [hx, , hz] = at(turn, middle(where("LegR"), where("LegL")) ?? where("Body") ?? top).map((value) => value * size), floor = lowest * size;
+	const placed = times([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, Math.abs(hx) > OFF ? -hx : 0, Math.abs(floor) > OFF ? -floor : 0, Math.abs(hz) > OFF ? -hz : 0, 1], times([size, 0, 0, 0, 0, size, 0, 0, 0, 0, size, 0, 0, 0, 0, 1], turn));
+
+	// Each joint: where it is, how what hangs on it is turned to hang straight, and on what it hangs.
+	const stands = new Map<JointName, { place: Vec3; turned: Matrix; on?: JointName }>();
+	for (const [name, index] of found) {
+		const place = placeOf(times(placed, worlds.get(index)!)), on = (JOINTS[name] as readonly JointName[]).find((each) => found.has(each)), above = on ? stands.get(on)!.turned : IDENTITY;
+		const end = HANGS[name]?.find((each) => found.has(each)), limb = end && at(above, minus(placeOf(times(placed, worlds.get(found.get(end)!)!)), place));
+		const off = limb && Math.hypot(...limb) > 1e-4 ? (Math.acos(Math.max(-1, Math.min(1, -limb[1] / Math.hypot(...limb)))) * 180) / Math.PI : 0;
+		stands.set(name, { place, turned: off > LOOSE ? times(turnDown(limb!), above) : above, ...(on && { on }) });
+	}
+	const hip = middle(stands.get("LegR")?.place, stands.get("LegL")?.place)?.[1] ?? HIPS;
+
+	return {
+		joints: new Set(found.keys()), missing: EXPECTED.filter((name) => !found.has(name)), neck: stands.get("Head")?.place[1] ?? NECK, hips: hip > 0.05 ? hip : HIPS,
+		build: (props = []) => {
+			const out = read(), list = (out.nodes ??= []), taken = new Set<string>([...JOINT_NAMES, "Character", ...props]);
+			// The names are the joints' now.
+			for (const each of [...list, ...(out.meshes ?? [])]) if (each.name && taken.has(partName(each.name))) each.name = `${each.name}_of_file`;
+			const add = (node: Node): number => list.push(node) - 1;
+			const moved = new Set(found.values());
+			for (const node of list) if (node.children) { node.children = node.children.filter((child) => !moved.has(child)); if (!node.children.length) delete node.children; }
+			const mine = new Map<JointName, number>(), top: number[] = roots.filter((index) => !moved.has(index));
+			const base = top.length ? [add({ name: "Rest", children: top, matrix: placed as number[] })] : [], root = { name: "Character", children: base };
+			for (const [name, { place, turned, on }] of stands) {
+				const index = found.get(name)!, node = list[index], above = on && stands.get(on)!;
+				node.matrix = times(turned, unplaced(times(placed, worlds.get(index)!)));
+				for (const key of ["translation", "rotation", "scale"] as const) delete node[key];
+				const joint = add({ name, translation: above ? at(above.turned, minus(place, above.place)) : place, children: [index] });
+				mine.set(name, joint);
+				(on ? list[mine.get(on)!].children! : root.children).push(joint);
+			}
+			out.scenes = [{ nodes: [add(root)] }];
+			out.scene = 0;
+			// Its own animations would move the bones too.
+			delete out.animations;
+			const hand = mine.get("HandR");
+			return joined(glb, to, out, hand === undefined ? [] : props, (node) => list[hand!].children!.push(add(node)));
+		},
+	};
+}
+
+const middle = (a?: Vec3, b?: Vec3): Vec3 | undefined => (a && b ? (a.map((value, i) => (value + b[i]) / 2) as Vec3) : a ?? b);
+
+/** Where a skinned mesh stands before any bone moved: as its first bone has it. */
+function skinned(glb: Uint8Array, jsonEnd: number, json: Gltf, skin: { joints: number[]; inverseBindMatrices?: number }, worlds: ReadonlyMap<number, Matrix>): Matrix | null {
+	const bone = worlds.get(skin.joints[0]), accessor = json.accessors?.[skin.inverseBindMatrices ?? -1] as { bufferView?: number; byteOffset?: number } | undefined;
+	if (!bone) return null;
+	if (!accessor) return bone;
+	const view = json.bufferViews?.[accessor.bufferView ?? -1];
+	if (!view || json.buffers?.[view.buffer]?.uri !== undefined) return null;
+	const start = glb.byteOffset + jsonEnd + 8 + (view.byteOffset ?? 0) + (accessor.byteOffset ?? 0), data = new DataView(glb.buffer);
+	return start + 64 <= glb.byteOffset + glb.length ? times(bone, Array.from({ length: 16 }, (_, i) => data.getFloat32(start + i * 4, true))) : null;
+}
+
+/** The file with other JSON, and with things made by code behind its own data. */
+function joined(glb: Uint8Array, jsonEnd: number, json: Gltf, props: readonly PropName[], add: (node: Node) => void): Uint8Array {
+	const data = glb.subarray(Math.min(glb.length, jsonEnd + 8));
+	if (!props.length) return glbOf(json, data);
+	const file = new GlbWriter(), accessors = (json.accessors ??= []), views = (json.bufferViews ??= []), materials = (json.materials ??= []), meshes = (json.meshes ??= []);
+	const accessor = accessors.length, view = views.length;
+	for (const name of props) {
+		const { primitives, colors } = propPrimitives(file, name, materials.length);
+		materials.push(...colors);
+		meshes.push({ name, primitives: primitives.map((each) => ({ ...each, indices: each.indices + accessor, attributes: Object.fromEntries(Object.entries(each.attributes).map(([key, value]) => [key, value + accessor])) })) });
+		add({ name, mesh: meshes.length - 1 });
+	}
+	const more = file.data(), start = Math.ceil(data.length / 4) * 4, all = new Uint8Array(start + more.data.length);
+	all.set(data);
+	all.set(more.data, start);
+	accessors.push(...file.accessors.map((each) => ({ ...each, bufferView: (each.bufferView as number) + view })));
+	views.push(...more.views.map((each) => ({ ...each, byteOffset: each.byteOffset + start })));
+	if (json.buffers?.length) json.buffers[0].byteLength = all.length; else json.buffers = [{ byteLength: all.length }];
+	return glbOf(json, all);
+}

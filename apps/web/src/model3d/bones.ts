@@ -18,7 +18,7 @@ type Skin = { joints?: unknown } | null;
 const list = <T>(value: unknown): T[] => (Array.isArray(value) ? value : []);
 
 /** A node's name as three.js reads it: spaces become `_`; `.`, `:`, `/`, `[` and `]` are dropped. */
-const partName = (name: string) => name.replace(/\s/g, "_").replace(/[[\].:/]/g, "");
+export const partName = (name: string) => name.replace(/\s/g, "_").replace(/[[\].:/]/g, "");
 
 /** Where a GLB's JSON is, from its first 20 bytes. */
 export function glbJsonRange(head: Uint8Array): { from: number; to: number } {

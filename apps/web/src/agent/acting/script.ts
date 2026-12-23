@@ -4,6 +4,7 @@
 import { PLACE_NAMES, type PlaceName, type SkyName, placeOf } from "@/model3d/blocky-place";
 import { PROPS, type PropName } from "@/model3d/blocky-props";
 import { lookProblems } from "@/model3d/draw-skin";
+import { HIPS, JOINT_NAMES, NECK, type OwnCharacter } from "@/model3d/own-character";
 import { CANVAS_UNITS } from "@/space3d/units";
 import type { AgentElement } from "../elements";
 import { nearest } from "../guide/ops";
@@ -27,7 +28,7 @@ export const MAX_SECONDS = 600;
 const OUTLINES = ["#7a3d12", "#a3245f", "#2f6b2a", "#1f4e8c", "#5b2a8c", "#8c1f2b"], NARRATOR_OUTLINE = "#1b2a55";
 
 const FIELDS = {
-	character: ["name", "skin", "look", "slim"], line: ["who", "says", "from", "to"], scene: ["from", "place", "light", "cast", "actions", "shots"],
+	character: ["name", "skin", "parts", "look", "slim"], line: ["who", "says", "from", "to"], scene: ["from", "place", "light", "cast", "actions", "shots"],
 	cast: ["who", "at", "faces", "holds"], action: ["who", "do", "when", "until", "to", "faces", "what"], shot: ["shot", "on", "when", "move", "lens", "angle"],
 } as const;
 export type AnimationInput = { characters?: unknown; lines?: unknown; scenes?: unknown; captions?: unknown };
@@ -41,22 +42,26 @@ const isRaw = (value: unknown): value is Raw => !!value && typeof value === "obj
 const frame = (time: number) => Math.round(time * RATE) / RATE;
 
 /** The characters as given, checked: they are needed before the voice is known. */
-export function readCharacters(input: unknown): { characters: { name: string; skin?: string; look?: Raw; slim?: boolean }[]; problems: string[] } {
-	if (!Array.isArray(input) || !input.length) return { characters: [], problems: ["characters: a list with at least one {name, skin: a skin file} or {name, look: {…}}"] };
+export function readCharacters(input: unknown): { characters: { name: string; skin?: string; parts?: Record<string, string>; look?: Raw; slim?: boolean }[]; problems: string[] } {
+	if (!Array.isArray(input) || !input.length) return { characters: [], problems: ["characters: a list with at least one {name, skin: a skin PNG or a character's GLB} or {name, look: {…}}"] };
 	const problems: string[] = [], seen = new Set<string>();
 	const characters = input.flatMap((raw, i) => {
 		const label = `characters[${i}]`;
 		if (!isRaw(raw)) { problems.push(`${label}: an object {name, skin or look}`); return []; }
 		problems.push(...unknownFields(raw, FIELDS.character, label));
-		const { name, skin, look, slim } = raw;
+		const { name, skin, parts, look, slim } = raw;
 		if (typeof name !== "string" || !NAME.test(name)) { problems.push(`${label}: name is one word of letters, digits, - or _`); return []; }
 		if (seen.has(name) || name === NARRATOR) problems.push(`${label}: another name than ${name}, ${name === NARRATOR ? "which is for a voice nobody is seen with" : "which is taken"}`);
 		seen.add(name);
 		if (skin !== undefined && (typeof skin !== "string" || !skin.trim())) problems.push(`${label}: skin is a file under the agent files folder, or the name of a media of the project`);
 		if (skin !== undefined && look !== undefined) problems.push(`${label}: skin or look, not both`);
+		const named = isRaw(parts) && Object.values(parts).every((part) => typeof part === "string" && part.trim());
+		if (parts !== undefined && !named) problems.push(`${label}: parts says what the model of skin calls its joints, such as {"ArmR": "RightArm"}`);
+		else if (named) problems.push(...unknownFields(parts, JOINT_NAMES, `${label}.parts`));
+		if (parts !== undefined && skin === undefined) problems.push(`${label}: parts goes with skin, a character's GLB`);
 		if (look !== undefined) problems.push(...lookProblems(look).map((problem) => `${label}: ${problem}`));
 		if (slim !== undefined && typeof slim !== "boolean") problems.push(`${label}: slim is true or false`);
-		return [{ name, ...(typeof skin === "string" && { skin }), ...(isRaw(look) && { look }), ...(typeof slim === "boolean" && { slim }) }];
+		return [{ name, ...(typeof skin === "string" && { skin }), ...(named && { parts: parts as Record<string, string> }), ...(isRaw(look) && { look }), ...(typeof slim === "boolean" && { slim }) }];
 	});
 	return { characters, problems };
 }
@@ -251,7 +256,7 @@ export function propsUsed({ scenes }: Animation): Map<string, PropName[]> {
 
 /** A model as a new file or as media of the project. */
 type Source = Pick<AgentElement, "asset" | "mediaId">;
-type Assets = { character: (name: string) => Source; place: (name: PlaceName) => Source; sky: (name: SkyName) => Source };
+type Assets = { character: (name: string) => Source & { /** Somebody else's model (own-character.ts). */ own?: Pick<OwnCharacter, "joints" | "neck" | "hips"> }; place: (name: PlaceName) => Source; sky: (name: SkyName) => Source };
 type Built = { scenes: AgentElement[]; captions: AgentElement[]; shots: { at: number; shot: ShotName; on: string[] }[]; notes: string[] };
 
 /** The timeline of an animation without problems. `id` starts every agent_id, so making it again replaces it; `start`: where it goes. */
@@ -331,7 +336,7 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 		} });
 		events.sort((a, b) => a.at - b.at).forEach(({ run }) => run());
 
-		const people: Person[] = [...stage].map(([name, { body, sits }]) => ({ name, at: (time) => body.placeAt(time), facing: (time) => body.headingAt(time), low: (time) => sits.reduce((low, step) => (step.from <= time ? step.low : low), false) }));
+		const people: Person[] = [...stage].map(([name, { body, sits }]) => ({ name, tall: (assets.character(name).own?.neck ?? NECK) / NECK, at: (time) => body.placeAt(time), facing: (time) => body.headingAt(time), low: (time) => sits.reduce((low, step) => (step.from <= time ? step.low : low), false) }));
 		const loud = scene.actions.filter((action) => action.do === "shout" || action.do === "shocked").map(({ who, from }) => ({ who, at: from }));
 		const given = scene.shots && nearerShots(scene.shots, speaks);
 		if (given?.cuts.length) notes.push(`${scene.label}: at ${given.cuts.map((at) => (scene.from + at).toFixed(1)).join(" and ")} s the camera goes nearer, as one shot would stand still for several lines. To hold it, give that shot move: "still"`);
@@ -356,9 +361,12 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 				...[...stage].map(([name, { body }], order) => {
 					blink(body, index + order * 1.3);
 					const own = props.get(name) ?? [], held = scene.cast.find(({ who }) => who === name)?.holds;
-					return model(`${order + 1}-${name.toLowerCase()}`, name, assets.character(name), {
+					const { own: joints, ...source } = assets.character(name), has = (path: string) => { const part = /^part\.([^.]+)/.exec(path)?.[1]; return !joints || !part || joints.joints.has(part) || (joints.joints.has("HandR") && (own as string[]).includes(part)); };
+					return model(`${order + 1}-${name.toLowerCase()}`, name, source, {
+						// Its pictures are no skin of large pixels.
+						...(joints && { model3d: { params: { modelPlacement: "file", rotationY: body.start.turned } } }),
 						params: { "transform.positionX": Math.round(body.start.x * pixels), "transform.positionY": 0, "transform.positionZ": Math.round(body.start.z * pixels), "transform.castShadow": true, ...Object.fromEntries(own.map((prop) => [`part.${prop}.visible`, prop === held])) },
-						keyframes: body.keyframes(pixels),
+						keyframes: body.keyframes(pixels, (joints?.hips ?? HIPS) / 2).filter(({ path }) => has(path)),
 					}, body.start.turned);
 				}),
 				model("place", "Place", assets.place(scene.place), { params: { "transform.castShadow": true } }),

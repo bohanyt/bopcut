@@ -6,7 +6,9 @@ import { CURRENT_PROJECT_VERSION } from "@/services/storage/migrations";
 import { audio, fixture } from "@/timeline/__tests__/compound-fixtures";
 import { importedBundleResponse, importReportResponse } from "./bundle-import-server";
 import { handleCli } from "./cli-api";
+import { buildBlockyCharacter } from "@/model3d/blocky-character";
 import { drawSkin } from "@/model3d/draw-skin";
+import { glbOf } from "@/model3d/glb-writer";
 import { encodePng } from "@/model3d/png";
 import { putAwayDraft } from "./draft-queue";
 import { recordDraftResult } from "./draft-store";
@@ -174,6 +176,23 @@ test("make_animation makes a project with the scenes in it, once more in their p
 		await putAwayDraft(workspace, rev);
 		return { rev, projectId, applied: true, saved: true, results: draft.ops.map(() => ({ ok: true })) };
 	} };
+	// Ben is a model somebody made: his joints have other names, his hands and his face are not there.
+	const { json, bin } = (() => { const glb = buildBlockyCharacter(drawSkin({})), end = 20 + new DataView(glb.buffer).getUint32(12, true); return { json: JSON.parse(new TextDecoder().decode(glb.subarray(20, end))), bin: glb.subarray(end + 8) }; })();
+	json.asset.generator = "Another program";
+	for (const node of json.nodes) if (node.name) node.name = /Hand|Mouth/.test(node.name) ? "Extra" : `His${node.name}`;
+	await fs.writeFile(path.join(workspace, "robot.glb"), glbOf(json, bin));
+	const robot = (parts?: object) => ({ ...story, characters: [story.characters[0], { name: "Ben", skin: "robot.glb", parts }] });
+	expect((await call("make_animation", robot())).structuredContent.message).toContain("characters[1].skin: none of its parts is called Head, ArmR or ArmL");
+	expect((await call("make_animation", robot({ ArmRight: "HisArmR" }))).structuredContent.message).toContain("characters[1].parts has no ArmRight");
+	const acted = (await call("make_animation", robot({ Head: "HisHead", ArmR: "HisArmR", LegR: "HisLegR", ShinR: "HisShinR", LegL: "HisLegL", ShinL: "HisShinL" }))).structuredContent.result;
+	expect(acted.notes.join(" ")).toContain("The model of Ben has no Body, ForearmR, HandR, ArmL, ForearmL, Mouth");
+	expect(acted.notes.join(" ")).toContain("nobody sees them hold the Cup");
+	const ben = sent.pop()!.ops[0].element.compound!.elements.find(({ name }) => name === "Ben")! as unknown as { keyframes: { path: string }[]; model3d: { params: object } };
+	expect([...new Set(ben.keyframes.flatMap(({ path: key }) => /^part\.([^.]+)/.exec(key)?.[1] ?? []))].sort()).toEqual(["ArmR", "Head", "LegL", "LegR", "ShinL", "ShinR"].filter((name) => ben.keyframes.some(({ path: key }) => key.startsWith(`part.${name}.`))));
+	expect(ben.model3d.params).not.toHaveProperty("modelTexture");
+	await fs.rm(path.join(workspace, "robot.glb"));
+	await fs.rm(path.join(workspace, "projects", acted.projectId), { recursive: true, force: true });
+
 	const { result, message } = (await call("make_animation", story)).structuredContent;
 	expect(result).toMatchObject({ scenes: 1, captions: 2, seconds: 3, lines: [{ who: "Ann", says: "is that my cup" }, { who: "Ben" }] });
 	expect(message).toContain(`get_frames with times ${JSON.stringify(result.look.times)}`);

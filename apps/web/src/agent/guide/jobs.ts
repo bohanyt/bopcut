@@ -4,9 +4,10 @@ export type Job = { what: string; steps: string[] };
 
 export const JOBS = {
 	animation: {
-		what: "a Minecraft-style 3D animation or animated short, from skins or described characters",
+		what: "a Minecraft-style 3D animation or animated short, from skins, 3D characters or described ones",
 		steps: [
 			"One call of make_animation makes it all: project, characters, places, light, camera, captions. Do not place skins, models or cameras yourself.",
+			"Characters: a skin PNG, a look in words, or a 3D character that is there already (find_media type model; its GLB goes in skin). No bones with the usual names? The answer lists its names: say which is which in parts.",
 			"With a voice recording: find_media for its path. You do not know the words yet? Call make_animation with the voice, the characters and one scene: its answer lists the words heard. Then give lines, who says what, in order. It says a key is missing? Pass its message on to the person and wait: they set it once. Never guess the seconds.",
 			"Cut before you animate: pauses go by themselves, but put repeats, half sentences and asides in voice.leaveOut. Aim for 20–40 s with one point and the punchline last.",
 			"Everything has a reason. One gesture on the word it belongs to, none to fill time. A new scene when they retell another place or time, and back when they talk now. Leave shots out, or give each what the viewer must get from it: a face for a feeling, a prop for a thing, wide for where.",

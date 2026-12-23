@@ -15,8 +15,8 @@ export const ANGLES = { level: 0, low: -10, high: 20 } as const;
 export type AngleName = keyof typeof ANGLES;
 /** Times in seconds of the scene. */
 export type Shot = { shot: ShotName; on: string[]; from: number; to: number; move: MoveName; lens?: LensName; angle?: AngleName; /** Its move was asked for: it stays as it is. */ sure?: true };
-/** Somebody in the scene: where they are at a time, where they look (degrees, 0: the camera's side), and whether they sit. */
-export type Person = { name: string; at: (time: number) => { x: number; z: number }; facing: (time: number) => number; low: (time: number) => boolean };
+/** Somebody in the scene: where they are at a time, where they look (degrees, 0: the camera's side), whether they sit, and how tall they are beside a blocky character (1). */
+export type Person = { name: string; at: (time: number) => { x: number; z: number }; facing: (time: number) => number; low: (time: number) => boolean; tall?: number };
 
 const FOV = 40;
 const HALF = Math.tan((FOV * Math.PI) / 360);
@@ -40,13 +40,14 @@ type View = { x: number; y: number; z: number; distance: number; orbit: number; 
 
 /** Where the camera of a shot looks and stands. `blocked`: somebody else is in front of everything it tried. */
 export function viewOf({ shot, on, from, to, lens = "natural", angle = "level" }: Shot, people: readonly Person[], canvas: { width: number; height: number }, walls?: { side: number; back: number }): View & { blocked: boolean } {
-	const time = (from + to) / 2, aspect = canvas.width / canvas.height, { pad, near, y } = FRAMES[shot], elevation = FRAMES[shot].elevation + ANGLES[angle];
+	const time = (from + to) / 2, aspect = canvas.width / canvas.height, { pad, near } = FRAMES[shot], elevation = FRAMES[shot].elevation + ANGLES[angle];
 	// Another lens stands nearer or further, so the people stay as large.
 	const lensed = HALF / Math.tan((LENSES[lens] * Math.PI) / 360);
 	const seen = on.map((name) => people.find((person) => person.name === name)!), places = seen.map((person) => person.at(time));
 	const xs = places.map(({ x }) => x), zs = places.map(({ z }) => z), across = Math.max(...xs) - Math.min(...xs);
 	const x = (Math.max(...xs) + Math.min(...xs)) / 2, z = zs.reduce((sum, value) => sum + value, 0) / zs.length;
 	const low = seen.filter((person) => person.low(time)).length / seen.length * SITS;
+	const y = FRAMES[shot].y * (seen.length ? seen.reduce((sum, { tall = 1 }) => sum + tall, 0) / seen.length : 1);
 	const inside = (orbit: number, distance: number) => !walls || (Math.abs(x + Math.sin(radians(orbit)) * distance) < walls.side && z + Math.cos(radians(orbit)) * distance > walls.back);
 	if (shot === "over-shoulder") {
 		const [behind] = places, other = places[1] ?? people.find(({ name }) => name !== on[0])?.at(time) ?? { x: behind.x, z: behind.z + 1.5 };
