@@ -29,9 +29,9 @@ import {
 } from "@/media/audio-eq";
 import type { ParamValue } from "@/params";
 import type { PreviewGesture } from "@/core/managers/timeline-manager";
-import type { SceneTracks, TimelineElement } from "@/timeline";
 import { cn } from "@/utils/ui";
 import { PropertyParamField } from "./property-param-field";
+import { type SoundOwner, useSoundSettings } from "./use-sound-settings";
 import {
 	bandOnly,
 	dbToY,
@@ -89,15 +89,6 @@ const LABEL_DB: [number, string][] = [[12, "+12"], [0, "0"], [-12, "−12"]];
 /** A wheel change is one Undo step once the wheel rests this long. */
 const WHEEL_COMMIT_MS = 400;
 
-function findElement(tracks: SceneTracks | null, id: string): TimelineElement | null {
-	if (!tracks) return null;
-	for (const track of [...tracks.overlay, tracks.main, ...tracks.audio]) {
-		const found = track.elements.find((element) => element.id === id);
-		if (found) return found;
-	}
-	return null;
-}
-
 function curvePath(db: readonly number[]): string {
 	return db.map((value, i) => `${i === 0 ? "M" : "L"}${((i / CURVE_POINTS) * 1000).toFixed(1)} ${(dbToY(value) * GRAPH_HEIGHT).toFixed(1)}`).join(" ");
 }
@@ -114,24 +105,16 @@ function areaPath(db: readonly number[]): string {
  * heard at once while the clip plays. In a clip's effect chain, `controls` (its grip and menu) sit
  * before the switch and `open` unfolds it even if it was folded before (just added).
  */
-export function EqualizerSection({ element, trackId, controls, open }: {
-	element: TimelineElement;
-	trackId: string;
+export function EqualizerSection({ controls, open, ...owner }: SoundOwner & {
 	controls?: ReactNode;
 	open?: boolean;
 }) {
 	const { t } = useI18n();
-	const editor = useEditor();
 	// The clip as preview shows it, so a drag in progress moves the curve too.
-	const live = useEditor(useCallback((e) => findElement(e.timeline.getPreviewTracks(), element.id) ?? element, [element]));
-	const params = "params" in live ? live.params : {};
+	const { id, params, preview, commit } = useSoundSettings(owner);
 	const settings = useMemo(() => readEq(params), [params]);
 	const [selected, setSelected] = useState<EqBand>(() => EQ_BANDS.find((band) => settings.bands[band].on) ?? "mid2");
 
-	const preview = useCallback((patch: Record<string, ParamValue>) => {
-		editor.timeline.previewElements({ updates: [{ trackId, elementId: element.id, updates: { params: patch } as Partial<TimelineElement> }] });
-	}, [editor, trackId, element.id]);
-	const commit = useCallback(() => editor.timeline.commitPreview(), [editor]);
 	const apply = useCallback((patch: Record<string, ParamValue>) => {
 		preview(patch);
 		commit();
@@ -139,7 +122,7 @@ export function EqualizerSection({ element, trackId, controls, open }: {
 
 	const preset = matchingPreset(settings);
 	const enabled = !settings.bypass;
-	const sectionKey = `${element.id}:audio:equalizer`;
+	const sectionKey = `${id}:audio:equalizer`;
 	const label = t("properties.equalizer");
 
 	return (
@@ -172,7 +155,7 @@ export function EqualizerSection({ element, trackId, controls, open }: {
 						</SelectContent>
 					</Select>
 					<EqualizerGraph
-						elementId={element.id}
+						elementId={id}
 						settings={settings}
 						selected={selected}
 						onSelect={setSelected}

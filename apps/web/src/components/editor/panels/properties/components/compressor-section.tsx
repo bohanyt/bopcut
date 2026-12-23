@@ -34,9 +34,9 @@ import {
 } from "@/media/audio-compressor";
 import type { ParamDefinition, ParamValue } from "@/params";
 import type { PreviewGesture } from "@/core/managers/timeline-manager";
-import type { SceneTracks, TimelineElement } from "@/timeline";
 import { cn } from "@/utils/ui";
 import { PropertyParamField } from "./property-param-field";
+import { type SoundOwner, useSoundSettings } from "./use-sound-settings";
 import { formatDb, wheelNotches } from "./equalizer-view";
 import {
 	GRAPH_MIN_DB,
@@ -110,15 +110,6 @@ const LABEL_DB: [number, string][] = [[-48, "−48"], [-24, "−24"]];
 /** A wheel change is one Undo step once the wheel rests this long. */
 const WHEEL_COMMIT_MS = 400;
 
-function findElement(tracks: SceneTracks | null, id: string): TimelineElement | null {
-	if (!tracks) return null;
-	for (const track of [...tracks.overlay, tracks.main, ...tracks.audio]) {
-		const found = track.elements.find((element) => element.id === id);
-		if (found) return found;
-	}
-	return null;
-}
-
 /** A share of the graph (0–1) as a CSS position that keeps a 24 px dot whole inside it. */
 function inside(share: number): string {
 	return `clamp(0.75rem, ${(share * 100).toFixed(2)}%, calc(100% - 0.75rem))`;
@@ -135,30 +126,23 @@ function pathOf(points: readonly [number, number][]): string {
  * it. Each change is heard at once while the clip plays. In a clip's effect chain, `controls` (its grip
  * and menu) sit before the switch and `open` unfolds it even if it was folded before (just added).
  */
-export function CompressorSection({ element, trackId, controls, open }: {
-	element: TimelineElement;
-	trackId: string;
+export function CompressorSection({ controls, open, ...owner }: SoundOwner & {
 	controls?: ReactNode;
 	open?: boolean;
 }) {
 	const { t } = useI18n();
 	const editor = useEditor();
 	// The clip as preview shows it, so a drag in progress moves the curve too.
-	const live = useEditor(useCallback((e) => findElement(e.timeline.getPreviewTracks(), element.id) ?? element, [element]));
-	const params = "params" in live ? live.params : {};
+	const { id, params, preview, commit } = useSoundSettings(owner);
 	const settings = useMemo(() => readCompressor(params), [params]);
 
-	const preview = useCallback((patch: Record<string, ParamValue>) => {
-		editor.timeline.previewElements({ updates: [{ trackId, elementId: element.id, updates: { params: patch } as Partial<TimelineElement> }] });
-	}, [editor, trackId, element.id]);
-	const commit = useCallback(() => editor.timeline.commitPreview(), [editor]);
 	const apply = useCallback((patch: Record<string, ParamValue>) => {
 		preview(patch);
 		commit();
 	}, [preview, commit]);
 
 	const preset = settings.on ? matchingCompPreset(settings) : null;
-	const sectionKey = `${element.id}:audio:compressor`;
+	const sectionKey = `${id}:audio:compressor`;
 	// Checked once: whether this page can run it in preview at all.
 	const [previewable] = useState(() => editor.audio.canPreviewCompressor());
 
@@ -216,7 +200,7 @@ export function CompressorSection({ element, trackId, controls, open }: {
 						<p className="text-muted-foreground text-xs" data-compressor-unheard="">{t("properties.compressorNoPreview")}</p>
 					)}
 					<CompressorGraph
-						elementId={element.id}
+						elementId={id}
 						settings={settings}
 						onlyThreshold={settings.style !== "clean"}
 						onPreview={(change) => preview(writeCompressor(change))}

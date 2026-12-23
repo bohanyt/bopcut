@@ -17,9 +17,9 @@ import {
 	type DynamicsFx,
 } from "@/media/audio-dynamics";
 import type { ParamValue } from "@/params";
-import type { SceneTracks, TimelineElement } from "@/timeline";
 import { cn } from "@/utils/ui";
 import { PropertyParamField } from "./property-param-field";
+import { type SoundOwner, useSoundSettings } from "./use-sound-settings";
 import { formatDb } from "./equalizer-view";
 import { GRAPH_MIN_DB, REDUCTION_METER_DB, levelToX, meterFall } from "./compressor-view";
 import { useLive } from "./compressor-section";
@@ -65,15 +65,6 @@ export function dynamicsNameKey(fx: DynamicsFx): StaticMessageKey {
 	return TITLES[fx];
 }
 
-function findElement(tracks: SceneTracks | null, id: string): TimelineElement | null {
-	if (!tracks) return null;
-	for (const track of [...tracks.overlay, tracks.main, ...tracks.audio]) {
-		const found = track.elements.find((element) => element.id === id);
-		if (found) return found;
-	}
-	return null;
-}
-
 /**
  * A clip's noise gate, de-esser or limiter: what it does in one line, presets to start from, a meter of
  * what it hears (with its threshold or ceiling as a line) and how far it turns the sound down, its
@@ -81,26 +72,19 @@ function findElement(tracks: SceneTracks | null, id: string): TimelineElement | 
  * plays. In the clip's effect chain, `controls` (its grip and menu) sit before the switch, and `open`
  * unfolds it even if it was folded before (just added).
  */
-export function DynamicsSection({ fx, element, trackId, controls, open }: {
+export function DynamicsSection({ fx, controls, open, ...owner }: SoundOwner & {
 	fx: DynamicsFx;
-	element: TimelineElement;
-	trackId: string;
 	controls?: ReactNode;
 	open?: boolean;
 }) {
 	const { t } = useI18n();
 	const editor = useEditor();
 	// The clip as preview shows it, so a drag in progress moves the meter's line too.
-	const live = useEditor(useCallback((e) => findElement(e.timeline.getPreviewTracks(), element.id) ?? element, [element]));
-	const params = "params" in live ? live.params : {};
+	const { id, params, preview, commit } = useSoundSettings(owner);
 	const settings = useMemo(() => readDynamics(fx, params), [fx, params]);
 	const spec = DYNAMICS_SPECS[fx];
 	const name = t(TITLES[fx]);
 
-	const preview = useCallback((patch: Record<string, ParamValue>) => {
-		editor.timeline.previewElements({ updates: [{ trackId, elementId: element.id, updates: { params: patch } as Partial<TimelineElement> }] });
-	}, [editor, trackId, element.id]);
-	const commit = useCallback(() => editor.timeline.commitPreview(), [editor]);
 	const apply = useCallback((patch: Record<string, ParamValue>) => {
 		preview(patch);
 		commit();
@@ -112,7 +96,7 @@ export function DynamicsSection({ fx, element, trackId, controls, open }: {
 	const [previewable] = useState(() => editor.audio.canPreviewCompressor());
 
 	return (
-		<Section sectionKey={`${element.id}:audio:${fx}`} collapsible defaultOpen={dynamicsIsActive(fx, settings)} forceOpen={open} className="border-t">
+		<Section sectionKey={`${id}:audio:${fx}`} collapsible defaultOpen={dynamicsIsActive(fx, settings)} forceOpen={open} className="border-t">
 			<SectionHeader
 				trailing={
 					<>
@@ -144,7 +128,7 @@ export function DynamicsSection({ fx, element, trackId, controls, open }: {
 					{!previewable && settings.on && (
 						<p className="text-muted-foreground text-xs" data-dynamics-unheard="">{t("properties.dynamicsNoPreview", { name })}</p>
 					)}
-					<DynamicsMeter fx={fx} elementId={element.id} line={settings.values[METERS[fx].line] ?? 0} active={settings.on} />
+					<DynamicsMeter fx={fx} elementId={id} line={settings.values[METERS[fx].line] ?? 0} active={settings.on} />
 					<div className="grid grid-cols-2 gap-2">
 						{spec.fields.map((field, index) => {
 							const param = dynamicsParamDefinition(field.key);

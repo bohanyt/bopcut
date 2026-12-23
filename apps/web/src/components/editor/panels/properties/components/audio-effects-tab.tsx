@@ -36,19 +36,21 @@ import {
 } from "@/media/audio-chain";
 import { isDynamicsFx } from "@/media/audio-dynamics";
 import type { ParamValue } from "@/params";
-import { getElementParam } from "@/params/registry";
+import { trackSoundParam } from "@/params/registry";
 import { usePropertiesStore } from "@/components/editor/panels/properties/stores/properties-store";
 import { InPropertiesList } from "@/components/editor/panels/properties/in-list";
 import { otherSoundClips, planTrackAudioEffects } from "@/editing/track-audio-effects";
-import type { SceneTracks, TimelineElement } from "@/timeline";
+import type { TimelineElement } from "@/timeline";
 import { toastLockedClips } from "@/timeline/locked-toast";
 import { cn } from "@/utils/ui";
 import { CompressorSection } from "./compressor-section";
 import { DynamicsSection, dynamicsNameKey } from "./dynamics-section";
 import { EqualizerSection } from "./equalizer-section";
 import { ReverbSection } from "./reverb-section";
+import { TrackSoundLink } from "./track-sound-panel";
 import { SaturationSection } from "./saturation-section";
 import { PropertyParamField } from "./property-param-field";
+import { type SoundOwner, useSoundSettings } from "./use-sound-settings";
 
 /** What a drag of an effect in the chain carries, so other drags (files, clips) pass by. */
 const DRAG_TYPE = "application/x-bopcut-audio-effect";
@@ -70,27 +72,17 @@ export function audioFxNameKey(fx: AudioFx, params: Record<string, unknown>): St
 	return CHARACTER_NAMES[characterOf(params) ?? "echo"];
 }
 
-function findElement(tracks: SceneTracks | null, id: string): TimelineElement | null {
-	if (!tracks) return null;
-	for (const track of [...tracks.overlay, tracks.main, ...tracks.audio]) {
-		const found = track.elements.find((element) => element.id === id);
-		if (found) return found;
-	}
-	return null;
-}
-
 /**
- * The effects on a clip's sound as a chain, the way sound apps show them: only the ones added, top to
+ * The effects on a clip's sound, or on that of a whole track, as a chain, the way sound apps show them: only the ones added, top to
  * bottom in the order they run, each with a switch, a fold, a grip to drag it to another place and a
  * menu. A new effect goes where it usually belongs; an order that changes the sound a lot gets a note,
  * never a block. "Hear without effects" compares in preview only.
  */
-export function AudioEffectsTab({ element, trackId }: { element: TimelineElement; trackId: string }) {
+export function AudioEffectsTab(owner: SoundOwner) {
+	const { element, trackId, track } = owner;
 	const { t } = useI18n();
 	const editor = useEditor();
-	// The clip as preview shows it, so a drag in a section shows here too.
-	const live = useEditor(useCallback((e) => findElement(e.timeline.getPreviewTracks(), element.id) ?? element, [element]));
-	const params = "params" in live ? live.params : {};
+	const { id, params, preview, commit } = useSoundSettings(owner);
 	const chain = useMemo(() => readAudioChain(params), [params]);
 	const unusual = unusualOrder(chain, params);
 	// The one just added opens, whatever its section remembered.
@@ -101,18 +93,18 @@ export function AudioEffectsTab({ element, trackId }: { element: TimelineElement
 	const inList = useContext(InPropertiesList);
 
 	// The comparison is for while this tab is open: leaving it (or the clip) hears the effects again.
-	useEffect(() => () => editor.audio.setClipEffectsBypassed(element.id, false), [editor, element.id]);
+	useEffect(() => () => editor.audio.setClipEffectsBypassed(id, false), [editor, id]);
 	// With no effect left (removed, or undone) there is nothing to compare, and its button is gone.
 	useEffect(() => {
 		if (chain.length > 0 || !bypassed) return;
 		setBypassed(false);
-		editor.audio.setClipEffectsBypassed(element.id, false);
-	}, [chain.length, bypassed, editor, element.id]);
+		editor.audio.setClipEffectsBypassed(id, false);
+	}, [chain.length, bypassed, editor, id]);
 
 	const apply = useCallback((patch: Record<string, ParamValue>) => {
-		editor.timeline.previewElements({ updates: [{ trackId, elementId: element.id, updates: { params: patch } as Partial<TimelineElement> }] });
-		editor.timeline.commitPreview();
-	}, [editor, trackId, element.id]);
+		preview(patch);
+		commit();
+	}, [preview, commit]);
 
 	const move = (from: number, to: number) => apply(writeAudioChain(moveInChain(chain, from, to)));
 	const add = (fx: AudioFx, character?: CharacterEffect) => {
@@ -120,13 +112,15 @@ export function AudioEffectsTab({ element, trackId }: { element: TimelineElement
 		setAdded(fx);
 	};
 	// How many other clips on its track can have its effects.
+	const clipId = element?.id;
 	const others = useEditor(useCallback((e) => {
 		const scene = e.scenes.getActiveSceneOrNull();
-		return scene ? otherSoundClips({ tracks: scene.tracks, source: { trackId, elementId: element.id }, mediaAssets: e.media.getAssets() }).clips.length : 0;
-	}, [trackId, element.id]));
+		return scene && trackId !== undefined && clipId !== undefined ? otherSoundClips({ tracks: scene.tracks, source: { trackId, elementId: clipId }, mediaAssets: e.media.getAssets() }).clips.length : 0;
+	}, [trackId, clipId]));
 	const giveToTrack = () => {
+		if (trackId === undefined || clipId === undefined) return;
 		const { tracks } = editor.scenes.getActiveScene();
-		const plan = planTrackAudioEffects({ tracks, source: { trackId, elementId: element.id }, mediaAssets: editor.media.getAssets() });
+		const plan = planTrackAudioEffects({ tracks, source: { trackId, elementId: clipId }, mediaAssets: editor.media.getAssets() });
 		if (plan.locked) toastLockedClips(plan.locked);
 		if (!plan.updates.length) {
 			toast.info(t("properties.audioEffectsToTrackSame"));
@@ -138,7 +132,7 @@ export function AudioEffectsTab({ element, trackId }: { element: TimelineElement
 	const toggleBypass = () => {
 		const next = !bypassed;
 		setBypassed(next);
-		editor.audio.setClipEffectsBypassed(element.id, next);
+		editor.audio.setClipEffectsBypassed(id, next);
 	};
 
 	const endDrag = () => {
@@ -188,7 +182,7 @@ export function AudioEffectsTab({ element, trackId }: { element: TimelineElement
 					<HugeiconsIcon icon={SlidersVerticalIcon} className="text-muted-foreground size-9" strokeWidth={1} />
 					<div className="flex flex-col gap-1.5">
 						<h3 className="text-foreground text-sm font-medium">{t("properties.noEffects")}</h3>
-						<p className="text-muted-foreground max-w-56 text-xs text-balance">{t("properties.audioEffectsHint")}</p>
+						<p className="text-muted-foreground max-w-56 text-xs text-balance">{t(track ? "trackSound.empty" : "properties.audioEffectsHint")}</p>
 					</div>
 					<AddEffectMenu chain={chain} onAdd={add} primary />
 				</div>
@@ -233,13 +227,13 @@ export function AudioEffectsTab({ element, trackId }: { element: TimelineElement
 									onDragOver={onDragOver(index)}
 									onDrop={onDrop(index)}
 								>
-									{fx === "eq" && <EqualizerSection element={element} trackId={trackId} controls={controls} open={added === "eq" || undefined} />}
-									{fx === "comp" && <CompressorSection element={element} trackId={trackId} controls={controls} open={added === "comp" || undefined} />}
-									{fx === "sat" && <SaturationSection element={element} trackId={trackId} controls={controls} open={added === "sat" || undefined} />}
-									{fx === "rev" && <ReverbSection element={element} trackId={trackId} controls={controls} open={added === "rev" || undefined} />}
-									{isDynamicsFx(fx) && <DynamicsSection fx={fx} element={element} trackId={trackId} controls={controls} open={added === fx || undefined} />}
+									{fx === "eq" && <EqualizerSection {...owner} controls={controls} open={added === "eq" || undefined} />}
+									{fx === "comp" && <CompressorSection {...owner} controls={controls} open={added === "comp" || undefined} />}
+									{fx === "sat" && <SaturationSection {...owner} controls={controls} open={added === "sat" || undefined} />}
+									{fx === "rev" && <ReverbSection {...owner} controls={controls} open={added === "rev" || undefined} />}
+									{isDynamicsFx(fx) && <DynamicsSection fx={fx} {...owner} controls={controls} open={added === fx || undefined} />}
 									{fx === "fx" && (
-										<CharacterEffectSection element={element} params={params} name={name} controls={controls} open={added === "fx" || undefined} apply={apply} trackId={trackId} />
+										<CharacterEffectSection id={id} params={params} name={name} controls={controls} open={added === "fx" || undefined} preview={preview} commit={commit} />
 									)}
 								</li>
 							);
@@ -265,6 +259,7 @@ export function AudioEffectsTab({ element, trackId }: { element: TimelineElement
 					</div>
 				</>
 			)}
+			{trackId !== undefined && <TrackSoundLink trackId={trackId} />}
 		</div>
 	);
 }
@@ -372,27 +367,23 @@ function AddEffectMenu({ chain, onAdd, primary, compact }: {
 }
 
 /** Muffled, echo, radio or robot: which one and how much, with a switch to hear the clip without it. */
-function CharacterEffectSection({ element, trackId, params, name, controls, open, apply }: {
-	element: TimelineElement;
-	trackId: string;
+function CharacterEffectSection({ id, params, name, controls, open, preview, commit }: {
+	id: string;
 	params: Record<string, unknown>;
 	name: string;
 	controls: ReactNode;
 	open?: boolean;
-	apply: (patch: Record<string, ParamValue>) => void;
+	preview: (patch: Record<string, ParamValue>) => void;
+	commit: () => void;
 }) {
 	const { t } = useI18n();
-	const editor = useEditor();
 	const on = audioFxOn("fx", params);
-	const kind = getElementParam({ element, key: "audioEffect" });
-	const amount = getElementParam({ element, key: "audioEffectAmount" });
+	const kind = trackSoundParam("audioEffect");
+	const amount = trackSoundParam("audioEffectAmount");
 	// Taking it off is the menu's Remove: the list offers only the kinds.
 	const kinds = useMemo(() => (kind?.type === "select" ? { ...kind, options: kind.options.filter((option) => option.value !== "none") } : null), [kind]);
-	const preview = (patch: Record<string, ParamValue>) =>
-		editor.timeline.previewElements({ updates: [{ trackId, elementId: element.id, updates: { params: patch } as Partial<TimelineElement> }] });
-	const commit = () => editor.timeline.commitPreview();
 	return (
-		<Section sectionKey={`${element.id}:audio:character`} collapsible forceOpen={open} className="border-t">
+		<Section sectionKey={`${id}:audio:character`} collapsible forceOpen={open} className="border-t">
 			<SectionHeader
 				trailing={
 					<>
@@ -400,7 +391,7 @@ function CharacterEffectSection({ element, trackId, params, name, controls, open
 						<Switch
 							checked={on}
 							aria-label={t("properties.audioEffectOn", { name })}
-							onCheckedChange={(checked) => apply(audioFxOnPatch("fx", checked))}
+							onCheckedChange={(checked) => { preview(audioFxOnPatch("fx", checked)); commit(); }}
 						/>
 					</>
 				}

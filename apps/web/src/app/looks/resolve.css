@@ -416,6 +416,10 @@
       padding-left: 0.25rem;
       color: var(--foreground);
     }
+    /* Its accent is red, which on a track reads as muted. */
+    [data-track-effects] > button {
+      color: var(--foreground);
+    }
     /* On a tall track the switches are under its name, with a line between them. */
     [data-track-head="video"] > div:first-child {
       flex-wrap: wrap;

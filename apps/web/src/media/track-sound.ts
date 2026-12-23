@@ -18,10 +18,12 @@ export const TRACK_SOUND_PARAM_KEYS: ReadonlySet<string> = new Set([
 	...EQ_PARAM_KEYS, ...COMP_PARAM_KEYS, ...SAT_PARAM_KEYS, ...REV_PARAM_KEYS, ...DYNAMICS_PARAM_KEYS, ...AUDIO_CHAIN_PARAM_KEYS, "audioEffect", "audioEffectAmount",
 ]);
 
+const NONE: Record<string, ParamValue> = Object.freeze({});
+
 /** The track's effect settings; none for a track without them. */
 export function trackAudioFx(track: TimelineTrack): Record<string, ParamValue> {
 	const stored = "audioFx" in track ? track.audioFx : undefined;
-	return stored && typeof stored === "object" && !Array.isArray(stored) ? stored : {};
+	return stored && typeof stored === "object" && !Array.isArray(stored) ? stored : NONE;
 }
 
 export const trackHasEffects = (track: TimelineTrack): boolean => readAudioChain(trackAudioFx(track)).length > 0;

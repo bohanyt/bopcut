@@ -185,6 +185,9 @@
       > div > button:not([aria-pressed]) {
         order: 2;
       }
+      > div > [data-track-effects] {
+        order: 3;
+      }
       > div > button[aria-pressed]:last-of-type {
         order: -1;
       }
