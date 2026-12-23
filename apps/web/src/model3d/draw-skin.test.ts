@@ -20,6 +20,14 @@ test("the same look draws the same skin, and the words change it", () => {
 	expect(g > 200 && r < 20 && b < 20).toBe(true);
 });
 
+test("a plain one is a single color with eyes, and still takes a cap", () => {
+	const { rgba, ...size } = readSkin(drawSkin({ plain: "#c0c0c0" }))!, spots = [[8, 0], [10, 10], [24, 24], [24, 31], [46, 30], [6, 30]].map(([x, y]) => rgba[(y * 64 + x) * 4]);
+	expect(Math.max(...spots) - Math.min(...spots)).toBeLessThan(16);
+	expect(findFace({ rgba, ...size })).toMatchObject({ eyes: { row: 4, rows: 1, left: 2, right: 5, columns: 1 } });
+	expect(drawSkin({ plain: "#c0c0c0", hairStyle: "cap" })).not.toEqual(drawSkin({ plain: "#c0c0c0" }));
+	expect(lookProblems({ plain: "greyish" })).toEqual([expect.stringContaining("look.plain is a color")]);
+});
+
 test("each thing wrong with a look is named, with what to pick", () => {
 	expect(lookProblems({ hairStyle: "long", shirt: "#aabbcc", beard: true, skin: "tan" })).toEqual([]);
 	expect(lookProblems("tall")).toEqual([expect.stringContaining("look is an object of skin, eyes")]);

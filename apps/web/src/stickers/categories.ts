@@ -5,4 +5,5 @@ export const STICKER_CATEGORIES = {
 	flags: "stickers.flags",
 	icons: "stickers.icons",
 	shapes: "stickers.shapes",
+	characters: "stickers.characters",
 } as const;
