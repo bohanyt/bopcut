@@ -86,7 +86,7 @@ export const OP_CARDS: Record<OpName, OpCard> = {
 	},
 	captions: {
 		does: "Makes captions from the words that the timeline's clips have. A recording without words needs get_words first.",
-		fields: "count? (words in each, default 3), preset? (a text style by name), style? (text params), highlight? {color}, match? (only these voices), track?, params? (place).",
+		fields: "count? (words in each, default 3), preset? (a text style from list_presets; default the person's, else Bold), style? (text params), highlight? {color}, match? (only these voices), track?, params? (place).",
 		example: { op: "captions", count: 3, highlight: { color: "#ffd400" } },
 		page: "captions",
 	},

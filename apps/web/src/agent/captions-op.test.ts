@@ -44,7 +44,7 @@ const run = (op: Record<string, unknown>, { scenes = project(), prep = { preset:
 
 test("one op captions everything said, each caption on the voice that says it, in a short answer", () => {
 	const { result, made, after } = run({ count: 3 });
-	expect(result).toEqual({ op: "captions", ok: true, captions: 5, track: "Captions", seconds: [0, 7.4], guessedTimes: 1, withoutWords: ["bed"] });
+	expect(result).toEqual({ op: "captions", ok: true, captions: 5, track: "Captions", preset: "Bold", seconds: [0, 7.4], guessedTimes: 1, withoutWords: ["bed"] });
 	expect(made.map(({ agentId, params, startTime, captionOf }) => [agentId, params.content, startTime, captionOf])).toEqual([
 		["cap-1", "the baker opens", 0, "v1"], ["cap-2", "his shop", t(1.5), "v1"], ["cap-3", "and then it", t(3), "v2"], ["cap-4", "rains", t(4.5), "v2"], ["cap-5", "see you soon", t(6), "v3"],
 	]);
@@ -63,6 +63,15 @@ test("named voices only, a locked one too, on a track of its own and in the styl
 	expect(result).toEqual({ op: "captions", match: ["vo-2"], ok: true, captions: 2, track: "Subs", seconds: [3, 4.9] });
 	expect(after[0].tracks.overlay[0].name).toBe("Subs");
 	expect(made.every(({ params }) => params.color === "#ffee00" && params["caption.activeColor"] === "#ff0000" && params["caption.activeEnabled"] === true && params["transform.positionY"] === 0)).toBe(true);
+});
+
+test("captions nobody chose a look for are not plain letters: a starter look is taken and named, a style of any kind is kept", () => {
+	const look = (op: Record<string, unknown>) => { const { result, made } = run(op); return [result.preset, made[0].params["stroke.inner.width"], made[0].params["caption.activeColor"]]; };
+	expect(look({})).toEqual(["Bold", 0.12, "#ffd60a"]);
+	expect(look({ highlight: { color: "#ff0000" } })).toEqual(["Bold", 0.12, "#ff0000"]);
+	expect(look({ style: {} })).toEqual([undefined, 0, "#ffff00"]);
+	// The person's own default goes first.
+	expect(run({}, { prep: { preset: { name: "Mine", style: { color: "#00ff00" } }, glossary: noGlossary } }).result.preset).toBe("Mine");
 });
 
 test("the project's glossary and the preset read for it are used, and a style goes on top of the preset", () => {

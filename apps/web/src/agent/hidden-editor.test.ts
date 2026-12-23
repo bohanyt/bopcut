@@ -20,6 +20,8 @@ const open = (projectId: string, idleMs = 40) =>
 	openHiddenEditor({ projectId, origin: "http://127.0.0.1:3000", workspace, launch, profileRoot: workspace, idleMs, maxMs: 5000 });
 const write = (name: string, value: unknown) => fs.writeFile(path.join(workspace, name), JSON.stringify(value));
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** It looks every idleMs; a busy machine takes longer than that. */
+const closed = async () => { for (let i = 0; i < 100 && !launched[0].stopped; i++) await wait(20); };
 
 beforeEach(async () => {
 	workspace = await fs.mkdtemp(path.join(os.tmpdir(), "hidden-editor-"));
@@ -51,7 +53,7 @@ test("it stays open while a draft waits or its result is not saved, then closes 
 	await wait(100);
 	expect(launched[0].stopped).toBe(false);
 	await write("draft-result.json", { rev: "a", projectId: "p1", applied: true, saved: true });
-	await wait(100);
+	await closed();
 	expect(launched[0].stopped).toBe(true);
 	expect(hiddenEditorProject()).toBeUndefined();
 });
@@ -86,7 +88,7 @@ test("it stays open while its project's result is not saved, also when another p
 	await wait(100);
 	expect(launched[0].stopped).toBe(false);
 	await recordDraftResult(workspace, { rev: "a", projectId: "p1", startedAt: "2026-01-01T00:00:01.000Z", applied: true, saved: true });
-	await wait(100);
+	await closed();
 	expect(launched[0].stopped).toBe(true);
 });
 
