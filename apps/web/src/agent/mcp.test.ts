@@ -306,7 +306,7 @@ test("get_status answers in short by default, a part with from and to, clips in 
 	}
 });
 
-test("get_status of a Mix lists that Mix, not the timeline that is open, and an argument no tool has is told", async () => {
+test("get_status of a Mix lists that Mix, not the timeline that is open, and an argument no tool has is told (L025)", async () => {
 	const project = path.join(workspace, "projects", "mixed");
 	const [root] = fixture();
 	const [short] = fixture();
