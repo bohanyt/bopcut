@@ -42,6 +42,7 @@ New entries take the next ID. `apps/web/src/agent/mistake-ledger.test.ts` fails 
 | L028 | A followed face sat beside the middle of a vertical video: the point given was right, but on a plainly drawn face it moved over to an eye within a second. | #2155 | `apps/web/src/reframe/__tests__/point-track.test.ts` › the nose of a plain drawn face stays the nose: it does not wander off to an eye (L028) |
 | L029 | A small picture that should pop in smoothly grew until it covered the face: its size keyframes went to 1, the size of the whole file, not to the clip's own. | #2158 | `apps/web/src/agent/scale-keys.test.ts` › a small picture whose size keyframes blow it up is said so, with the path that keeps its size (L029) |
 | L030 | A wide video was put into a tall short as it is, small in the middle with two thirds of the frame empty, and no check said so. | #2159 | `apps/web/src/agent/after-draft-checks.test.ts` › a wide video put into a tall frame as it is, most of it empty, is told of with the ops that fill it (L030) |
+| L031 | The hook of a short was a thin line in the plain default font, because only its words, size and color were given. | #2160 | `apps/web/src/agent/plain-text.test.ts` › a title added with only words, a size and a color is told of once, with the op that gives it a design (L031) |
 
 ## Scorecard
 

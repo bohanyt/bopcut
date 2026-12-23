@@ -128,7 +128,8 @@ function mostlyEmpty({ root, assets, canvas, background, measure, from, to }: Lo
 		if (!media?.width || !media.height || media.width <= media.height) return [];
 		const middle = clip.startTime + clip.duration / 2;
 		const boxes = clips.flatMap((shown) => {
-			if (shown.type === "text" || middle < shown.startTime || middle >= shown.startTime + shown.duration) return [];
+			// A plain shape behind it all is a colored bar, not a picture that fills the frame.
+			if (shown.type === "text" || (shown.type === "graphic" && shown.definitionId !== "icon") || middle < shown.startTime || middle >= shown.startTime + shown.duration) return [];
 			const bounds = getElementBounds({
 				element: shown, canvasSize: canvas, localTime: middle - shown.startTime, includeCompound: true, tracks: root.tracks, textContext: measure,
 				mediaAsset: "mediaId" in shown ? assets.find(({ id }) => id === shown.mediaId) : undefined,

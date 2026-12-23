@@ -126,6 +126,9 @@ test("a wide video put into a tall frame as it is, most of it empty, is told of 
 	expect(told[0]).toContain("scaleX and scaleY 3.17");
 	// Cut into pieces it is said once.
 	expect(look(timeline([0, 4, 8, 12].map((at) => piece(`p${at}`, at))))).toHaveLength(1);
+	// A dark box behind it only colors the bars.
+	const box = { ...piece("box", 0, { "transform.scaleX": 2, "transform.scaleY": 2 }), type: "graphic", definitionId: "rectangle", mediaId: undefined } as never;
+	expect(look(timeline([piece("a", 0)], [box]))).toEqual(told);
 	// Made to fill it, over a blurred copy, in a wide frame, or two that share the frame: nothing to say.
 	expect(look(timeline([piece("a", 0, { "transform.scaleX": 3.2, "transform.scaleY": 3.2 })]))).toEqual([]);
 	expect(look(timeline([piece("a", 0)]), { background: { type: "blur", blurIntensity: 20 } })).toEqual([]);

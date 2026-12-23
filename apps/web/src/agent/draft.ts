@@ -60,6 +60,7 @@ import { followPointOp } from "./draft-ops/follow-point";
 import { splitShotsOp } from "./draft-ops/split-shots";
 import { lineUpOp } from "./draft-ops/line-up";
 import { rulesOp } from "./draft-ops/rules";
+import { plainTextWarning } from "./plain-text";
 import { scaleKeysWarning } from "./scale-keys";
 import { anglesOp } from "./draft-ops/angles";
 import { askedAngle, multicamOp } from "./draft-ops/multicam";
@@ -628,7 +629,12 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor: mediaOf,
 		if (words) placed.element = snapPlaced(sceneId, placed.element.id, words, atWords ? { startWord: element.startAtWord, endWord: element.endAfterWord, result } : undefined);
 		placedElement(sceneId, track.name, placed, ctx, result);
 		warn(result, scaleKeysWarning({ params: placed.element.params ?? {}, keyframes: element.keyframes, label: element.agent_id ?? element.name }));
+		// Said once: a draft of many plain texts has one look to choose.
+		const plain = saidPlain ? [] : plainTextWarning({ element: placed.element, params: element.params, label: element.agent_id ?? element.name });
+		if (plain.length) saidPlain = true;
+		warn(result, plain);
 	};
+	let saidPlain = false;
 	/** Told with the op's result; nothing is added when all is right. */
 	const warn = (result: any, warnings: readonly string[]) => {
 		if (warnings.length) result.warnings = [...(result.warnings ?? []), ...warnings];
