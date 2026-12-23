@@ -10,8 +10,9 @@ import { nearest } from "../guide/ops";
 import { Body, CARRY, RATE, SIT } from "./body";
 import { GESTURE_NAMES, type GestureName, blink, brows, gesture, mouth, speak } from "./gestures";
 import { LIGHTS, LIGHT_NAMES, type LightName, lightClips } from "./lights";
-import { type Heard, type Line, type LineInput, momentOf, timeLines } from "./said";
+import { type Heard, type Line, type LineInput, momentOf, spreadWords, timeLines } from "./said";
 import { type AngleName, ANGLES, type LensName, LENSES, MOVES, type MoveName, type Person, SHORTEST_SHOT, SHOTS, type Shot, type ShotName, cameraClips, planShots, viewOf } from "./shots";
+import { type Part, timeAfter } from "./tighten";
 
 export const ACTIONS = [...GESTURE_NAMES, "walk", "run", "turn", "take-out", "put-away"] as const;
 export type ActionName = (typeof ACTIONS)[number];
@@ -140,7 +141,8 @@ export function readAnimation(input: AnimationInput, names: string[], { heard, l
 			const here = `${label}.cast[${at}]`, who = pick(each.who, names, `${here}.who`), spot = spotNamed(each.at, `${here}.at`);
 			const holds = each.holds === undefined || each.holds === null ? undefined : pick(capital(each.holds), PROPS, `${here}.holds`);
 			const faces = each.faces === undefined ? undefined : pick(each.faces, [...FACES, ...names.filter((name) => name !== who)], `${here}.faces`);
-			return who && spot !== undefined ? [{ who, at: spot, ...(faces && { faces }), ...(holds && { holds }) }] : [];
+			// Somewhere that is not there: they are in the scene all the same, so nothing else is wrong because of it.
+			return who ? [{ who, at: spot ?? "", ...(faces && { faces }), ...(holds && { holds }) }] : [];
 		});
 		if (cast.length > MAX_CAST) problems.push(`${label}.cast: at most ${MAX_CAST} people`);
 		const here = [...new Set(cast.map(({ who }) => who))];
@@ -198,6 +200,36 @@ export function readAnimation(input: AnimationInput, names: string[], { heard, l
 	});
 	if (input.captions !== undefined && typeof input.captions !== "boolean") problems.push("captions: true or false");
 	return { animation: { names, lines: spoken.lines, scenes, captions: input.captions !== false, length: end }, problems };
+}
+
+/** The scenes in which nothing is said: whoever asked for them wants to see them, so their silence stays. */
+export const silentScenes = ({ scenes, lines }: Animation): Part[] => scenes.filter(({ from, to }) => !lines.some(({ words }) => words.some(({ start }) => start >= from - 0.05 && start < to))).map(({ from, to }) => ({ from, to }));
+
+/** The animation once only `parts` of the recording are left. `spread`: the times of its words are a guess from the lines. */
+export function squeezeAnimation(animation: Animation, parts: readonly Part[], spread = false): Animation {
+	const at = (time: number) => timeAfter(parts, time), length = frame(at(animation.length));
+	const lines = animation.lines.map((line): Line => {
+		const from = at(line.from), to = Math.max(from + 0.04, at(line.to));
+		return { ...line, from, to, words: spread ? spreadWords(line.words.map(({ text }) => text).join(" "), from, to) : line.words.map(({ text, start, end }) => ({ text, start: at(start), end: Math.max(at(start) + 0.04, at(end)) })) };
+	});
+	const scenes = animation.scenes.map((scene, i): Scene => {
+		const from = i ? frame(at(scene.from)) : 0, to = i === animation.scenes.length - 1 ? length : frame(at(scene.to)), here = (time: number) => Math.min(to - from, Math.max(0, at(scene.from + time) - from));
+		// A gesture keeps its length over a cut, up to the next one of the same hands.
+		const actions = scene.actions.map((action, order): Action => {
+			const starts = Math.max(0, Math.min(here(action.from), to - from - 0.15)), next = usesHands(action.do) ? scene.actions.slice(order + 1).find((each) => each.who === action.who && usesHands(each.do)) : undefined;
+			return { ...action, from: starts, to: Math.max(here(action.to), starts + 0.15, Math.min(to - from, starts + action.to - action.from, next ? here(next.from) : Infinity)) };
+		});
+		const shots = scene.shots?.reduce<Shot[]>((kept, shot) => {
+			const starts = kept.length ? here(shot.from) : 0, last = kept.at(-1);
+			if (last && to - from - starts < SHORTEST_SHOT) return kept;
+			// What was seen only while nobody spoke is gone with the pause.
+			if (last && starts - last.from < SHORTEST_SHOT) kept.pop();
+			return [...kept, { ...shot, from: kept.length ? starts : 0 }];
+		}, []) ?? null;
+		shots?.forEach((shot, order) => { shot.to = shots[order + 1]?.from ?? to - from; });
+		return { ...scene, from, to, actions, shots };
+	});
+	return { ...animation, lines, scenes, length };
 }
 
 const capital = (value: unknown) => (typeof value === "string" ? value.charAt(0).toUpperCase() + value.slice(1).toLowerCase() : value);
@@ -306,6 +338,11 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 			shown.push({ at: Math.round((scene.from + shot.from) * 100) / 100, shot: shot.shot, on: shot.on });
 			if (shot.on.length && viewOf(shot, people, canvas, place.walls).blocked) notes.push(`${scene.label}: at ${(scene.from + shot.from).toFixed(1)} s somebody stands in front of ${shot.on.join(", ")}; move one of them, or use two or wide`);
 		}
+		for (const { shot, from, to } of scene.shots ?? []) {
+			const said = lines.filter((line) => line.from >= from - 0.1 && line.from < to - 0.1).length, when = `${(scene.from + from).toFixed(1)} to ${(scene.from + to).toFixed(1)} s`;
+			if (to - from > 3.5 && said > 1) notes.push(`${scene.label}: one ${shot} shot from ${when} while ${said} lines are said. Cut nearer or to whoever listens, or leave shots out`);
+			if (shot === "two" && canvas.height > canvas.width && to - from > 1.5) notes.push(`${scene.label}: two from ${when} makes them small on a tall picture; over-shoulder or close shows the faces`);
+		}
 		const track = (element: AgentElement, name: string) => ({ ...element, track: { name } });
 		const model = (part: string, name: string, source: Source, more: Partial<AgentElement> = {}, turned = 0) => track({
 			agent_id: `${key}-${part}`, name, ...source, start: 0, duration: length, model3d: { params: { modelPlacement: "file", modelTexture: "pixel", rotationY: turned } }, ...more,
@@ -332,32 +369,37 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 	return { scenes, captions: animation.captions ? captionsOf(animation, { canvas, id, start }) : [], shots: shown, notes };
 }
 
-/** A few words at a time, each word as it is said, outlined in its speaker's color. */
+/** About how wide a text is in the bold caption font, in font sizes. */
+const widthOf = (text: string) => [...text].reduce((sum, letter) => sum + (/[mw]/i.test(letter) ? 1 : /[\p{Lu}\p{N}]/u.test(letter) ? 0.74 : /[iljtfr.,'!:; ]/.test(letter) ? 0.38 : 0.63), 0);
+
+/** A few words at a time on one line, each word as it is said, outlined in its speaker's color. */
 function captionsOf({ lines, names, length }: Animation, { canvas, id, start }: { canvas: { width: number; height: number }; id: string; start: number }): AgentElement[] {
+	const tall = canvas.height > canvas.width, size = tall ? 5.4 : 6.4, room = Math.round(canvas.width * 0.85);
+	// On one line: a second one would jump in when its first word is said, and jump the first one up.
+	const fits = (room * 0.96) / ((size * canvas.height) / 90), most = Math.min(11, fits);
 	const groups = lines.flatMap(({ who, words }) => {
 		const out: { who: string; words: Heard[] }[] = [];
 		for (const word of words) {
 			const last = out.at(-1), before = last?.words.at(-1);
-			if (last && before && word.start - before.end < 0.8 && last.words.map(({ text }) => text).join(" ").length + word.text.length < 16 && !/[,.?!…]$/.test(before.text)) last.words.push(word);
+			if (last && before && word.start - before.end < 0.8 && widthOf([...last.words, word].map(({ text }) => text).join(" ")) <= most && !/[,.?!…]$/.test(before.text)) last.words.push(word);
 			else out.push({ who, words: [word] });
 		}
 		return out;
 	}).sort((a, b) => a.words[0].start - b.words[0].start);
-	const tall = canvas.height > canvas.width;
 	return groups.flatMap(({ who, words }, i): AgentElement[] => {
 		const from = frame(words[0].start), next = groups[i + 1]?.words[0].start ?? length;
 		const to = frame(Math.min(next, words[words.length - 1].end + 0.35, length));
 		if (to - from < 1 / RATE) return [];
-		const order = names.indexOf(who);
+		const order = names.indexOf(who), text = words.map((word) => word.text).join(" ");
 		return [{
-			agent_id: `${id}-caption-${i + 1}`, name: words.map(({ text }) => text).join(" ").slice(0, 40), start: start + from, duration: to - from,
+			agent_id: `${id}-caption-${i + 1}`, name: text.slice(0, 40), start: start + from, duration: to - from,
 			params: { "transform.positionY": Math.round(canvas.height * (tall ? 0.25 : 0.36)) },
 			caption: {
-				text: words.map(({ text }) => text).join(" "),
-				words: words.map(({ text, start: at }, w) => ({ text, start: Math.max(0, at - from), end: Math.max(at - from + 0.02, (words[w + 1]?.start ?? to) - from - 0.001) })),
+				text,
+				words: words.map(({ text: word, start: at }, w) => ({ text: word, start: Math.max(0, at - from), end: Math.max(at - from + 0.02, (words[w + 1]?.start ?? to) - from - 0.001) })),
 				style: {
-					fontFamily: "Montserrat", fontWeight: "bold", fontSize: tall ? 5.4 : 6.4, color: "#ffffff", textAlign: "center", "stroke.inner.color": "#000000", "stroke.inner.width": 0.09,
-					"stroke.outer.color": order < 0 ? NARRATOR_OUTLINE : OUTLINES[order % OUTLINES.length], "stroke.outer.width": 0.22, "caption.reveal": true, "caption.revealFade": 0.1, "caption.maxWidth": Math.round(canvas.width * 0.85), "caption.noOrphan": true,
+					fontFamily: "Montserrat", fontWeight: "bold", fontSize: Math.round(size * Math.min(1, fits / widthOf(text)) * 100) / 100, color: "#ffffff", textAlign: "center", "stroke.inner.color": "#000000", "stroke.inner.width": 0.09,
+					"stroke.outer.color": order < 0 ? NARRATOR_OUTLINE : OUTLINES[order % OUTLINES.length], "stroke.outer.width": 0.22, "caption.reveal": true, "caption.revealFade": 0.1, "caption.maxWidth": room, "caption.noOrphan": true,
 				},
 			},
 		}];

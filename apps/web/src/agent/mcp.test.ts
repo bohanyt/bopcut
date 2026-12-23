@@ -175,12 +175,12 @@ test("make_animation makes a project with the scenes in it, once more in their p
 		return { rev, projectId, applied: true, saved: true, results: draft.ops.map(() => ({ ok: true })) };
 	} };
 	const { result, message } = (await call("make_animation", story)).structuredContent;
-	expect(result).toMatchObject({ scenes: 1, captions: 2, seconds: 3, lines: [{ who: "Ann", says: "is that my cup" }, { who: "Ben" }] });
+	expect(result).toMatchObject({ scenes: 1, captions: 3, seconds: 3, lines: [{ who: "Ann", says: "is that my cup" }, { who: "Ben" }] });
 	expect(message).toContain(`get_frames with times ${JSON.stringify(result.look.times)}`);
 	expect(sent).toHaveLength(1);
 	const [{ projectId, ops }] = sent;
 	expect(projectId).toBe(result.projectId);
-	expect(ops.map(({ op, element, track }) => [op, element.agent_id, track.name])).toEqual([["add", "the-cup-scene-1", "Main"], ["add", "the-cup-caption-1", "Captions"], ["add", "the-cup-caption-2", "Captions"]]);
+	expect(ops.map(({ op, element, track }) => [op, element.agent_id, track.name])).toEqual([["add", "the-cup-scene-1", "Main"], ["add", "the-cup-caption-1", "Captions"], ["add", "the-cup-caption-2", "Captions"], ["add", "the-cup-caption-3", "Captions"]]);
 	const models = ops[0].element.compound!.elements.filter(({ asset }) => asset);
 	expect(models.map(({ name }) => name)).toEqual(["Ann", "Ben", "Place", "Sky"]);
 	for (const { asset } of models) expect((await fs.stat(path.join(workspace, asset!.path))).size).toBeGreaterThan(1000);
@@ -189,7 +189,8 @@ test("make_animation makes a project with the scenes in it, once more in their p
 	// In a project that has the same name on its timeline already, the earlier one goes first.
 	stored.scenes[0].tracks.overlay = [{ id: "o", name: "Captions", type: "text", hidden: false, elements: ["the-cup-caption-1", "the-cup-caption-7", "the-cup-2-caption-1", null].map((agentId, i) => ({ id: `c${i}`, type: "text", name: "c", agentId, startTime: i * 4000, duration: 4000, trimStart: 0, trimEnd: 0, params: {} })) }];
 	await fs.writeFile(path.join(workspace, "projects", projectId, "project.json"), JSON.stringify(stored));
-	expect((await call("make_animation", { ...story, projectId, captions: false })).structuredContent.result).toMatchObject({ replaced: true, captions: 0 });
+	expect((await call("make_animation", { ...story, projectId, shape: "wide" })).structuredContent.message).toContain("shape: this project is 1080 × 1920, and stays so");
+	expect((await call("make_animation", { ...story, projectId, shape: "tall", captions: false })).structuredContent.result).toMatchObject({ replaced: true, captions: 0 });
 	expect(sent[1].ops.slice(0, 2)).toEqual([{ op: "delete", match: { agentId: "the-cup-caption-1" } }, { op: "delete", match: { agentId: "the-cup-caption-7" } }] as never);
 	expect(sent[1].ops).toHaveLength(3);
 	await fs.rm(path.join(workspace, "projects", projectId), { recursive: true, force: true });

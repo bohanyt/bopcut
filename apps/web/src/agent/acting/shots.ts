@@ -111,6 +111,7 @@ export function planShots({ length, people, lines, loud, first, tall }: { length
 	// The voice starts at once: open on the speaker, and show everybody later.
 	if (opening && opening.from < 0.5) cuts.push({ at: 0, shot: "close", on: [opening.who], move: "still" });
 	else if (people.length > 1 && !first && opening) cuts.push({ at: 0, ...both(opening.who), move: "still" });
+	else if (tall && people.length === 2) cuts.push({ at: 0, ...both(opening?.who ?? people[0]), move: "still" });
 	else cuts.push({ at: 0, shot: people.length > 1 ? "wide" : "close", on: [...people], move: "still" });
 	let shownBoth = cuts[0].shot !== "close" || people.length !== 2;
 	const events = [
@@ -138,7 +139,11 @@ export function planShots({ length, people, lines, loud, first, tall }: { length
 		if (event.near) { cuts.push({ at: event.at, shot: "face", on: [event.who], move: "still" }); continue; }
 		if (!shownBoth && speaking.length > 2) { shownBoth = true; cuts.push({ at: event.at, ...both(event.who), move: "still" }); continue; }
 		// The same person again, still in the picture: nothing new to show.
-		if (last.on.length === 1 && last.on[0] === event.who && last.shot !== "face") continue;
+		if (last.on.length === 1 && last.on[0] === event.who && last.shot !== "face") {
+			// Unless they go on for long: then what they say next is seen nearer.
+			if (event.at - last.at > 2.2) cuts.push({ at: event.at, shot: "face", on: [event.who], move: "still" });
+			continue;
+		}
 		cuts.push({ at: event.at, shot: "close", on: [event.who], move: "still" });
 	}
 	return cuts.map(({ at, ...cut }, i): Shot => ({ ...cut, from: at, to: cuts[i + 1]?.at ?? length }));
