@@ -96,7 +96,7 @@ export function spaceKey({ objects, camera, lights, ground, canvas, width, heigh
 
 const START = model3dState({});
 
-const TONE_MAPPING = { none: THREE.LinearToneMapping, natural: THREE.NeutralToneMapping, film: THREE.ACESFilmicToneMapping, soft: THREE.AgXToneMapping } as const;
+const TONE_MAPPING = { none: THREE.LinearToneMapping, natural: THREE.NeutralToneMapping, film: THREE.ACESFilmicToneMapping } as const;
 
 /** A clip's 3D settings with the scene's light in place of its own (for flat and toon shading), and nothing drawn behind it. */
 function inScene(state: Model3dState, light: ShadingLight): Model3dState {

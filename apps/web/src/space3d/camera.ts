@@ -28,7 +28,6 @@ export const CAMERA_3D_PARAMS: ParamDefinition[] = [
 			{ value: "none", labelKey: "params.cameraToneNone" },
 			{ value: "natural", labelKey: "params.cameraToneNatural" },
 			{ value: "film", labelKey: "params.cameraToneFilm" },
-			{ value: "soft", labelKey: "params.cameraToneSoft" },
 		],
 	},
 	{ key: "cameraExposure", labelKey: "params.cameraExposure", type: "number", default: 0, min: -5, max: 5, step: 0.1, slider: { min: -3, max: 3, detent: 0 } },
@@ -38,7 +37,7 @@ export const CAMERA_3D_PARAMS: ParamDefinition[] = [
 export type CameraLook = { blur: number; glow: number; corners: number };
 
 /** How the light of models becomes a picture: `none` cuts off what is brighter than white, the others keep it. `exposure` in stops. */
-export const TONES = ["none", "natural", "film", "soft"] as const;
+export const TONES = ["none", "natural", "film"] as const;
 export type CameraTone = { kind: (typeof TONES)[number]; exposure: number };
 
 /** The camera a frame of a 3D scene is drawn with. Angles in radians, the target in canvas pixels (y down). */

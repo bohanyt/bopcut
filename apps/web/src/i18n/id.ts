@@ -1600,7 +1600,6 @@ export const id = {
 	"params.cameraToneNone": "Apa adanya",
 	"params.cameraToneNatural": "Natural",
 	"params.cameraToneFilm": "Film",
-	"params.cameraToneSoft": "Lembut",
 	"params.cameraExposure": "Terang-gelap",
 	"params.cameraFov": "FOV kamera",
 	"params.cameraOrbit": "Orbit kamera",

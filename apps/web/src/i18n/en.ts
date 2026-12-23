@@ -1597,7 +1597,6 @@ export const en = {
 	"params.cameraToneNone": "As it is",
 	"params.cameraToneNatural": "Natural",
 	"params.cameraToneFilm": "Film",
-	"params.cameraToneSoft": "Soft",
 	"params.cameraExposure": "Exposure",
 	"params.cameraFov": "Camera FOV",
 	"params.cameraOrbit": "Camera orbit",
