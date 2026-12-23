@@ -23,7 +23,8 @@ const draft = (ops: DraftOp[], words: SourceWord[] | undefined = WORDS) => compu
 		audio: [],
 	} as never)],
 	rootSceneId: "main", ops, canvas: { width: 1080, height: 1920 }, fps: { numerator: 30, denominator: 1 }, ripple: false,
-	mediaFor: (element) => typeof element.asset === "object" ? { id: "boom", type: "audio", duration: 0.7 } : undefined,
+	// As the editor does it: a file is loaded for the very element that was sent.
+	mediaFor: (element) => ops.some((op) => op.op === "add" && op.element === element) && typeof element.asset === "object" ? { id: "boom", type: "audio", duration: 0.7 } : undefined,
 	wordsOf: () => words, mediaType: (id) => (id === "rec" ? "video" : undefined),
 });
 const zoom = (more: object): DraftOp => ({ op: "add", track: { name: "Zoom", type: "effect" }, element: { agent_id: "z", name: "Zoom", effect: "zoom", effectParams: { amount: 130 }, ...more } }) as unknown as DraftOp;
@@ -36,6 +37,9 @@ test("a clip starts as its words are said on the timeline and lasts as long as t
 	// A zoom made without an index is under the title and the captions: only the picture gets larger.
 	expect(overlay.map(({ name }) => name)).toEqual(["Titles", "Captions", "Zoom", "Pictures"]);
 	expect(seconds(overlay[2].elements[0])).toEqual([4, 1.9]);
+	// Also when a ready-made title lies over the captions.
+	const titled = draft([{ op: "template", template: "slab-hook", track: { name: "Hook" }, start: 0, fields: { title: "my cat" } }, zoom({ when: "again" })]).scenes[0].tracks.overlay;
+	expect(titled.map(({ name }) => name)).toEqual(["Hook", "Titles", "Captions", "Zoom", "Pictures"]);
 	expect(draft([{ ...zoom({ when: "again" }), track: { name: "Zoom", type: "effect", index: 0 } } as DraftOp]).scenes[0].tracks.overlay[0].name).toBe("Zoom");
 });
 

@@ -45,7 +45,6 @@ export function saidOnTimeline(ctx: DraftContext, when: unknown, result: any): {
 
 /** The element with the time its `when` names; without a duration it lasts as long as the words, a file as long as it is. */
 export function atSaid(ctx: DraftContext, element: AgentElement, track: DraftTrackRef | undefined, result: any): AgentElement {
-	if (element?.when === undefined) return element;
 	const { when, ...rest } = element;
 	if (rest.start !== undefined) throw new Error(`when gives the start: leave start out (${rest.agent_id ?? rest.name})`);
 	if (track?.compound !== undefined) throw new Error("when is for the timeline itself, not inside a compound: give start");

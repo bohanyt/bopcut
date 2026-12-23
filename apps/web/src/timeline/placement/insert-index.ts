@@ -18,9 +18,14 @@ export function getDefaultInsertIndexForTrack({
 	return tracks.overlay.length;
 }
 
-/** Where the track of a new zoom goes: under the titles, captions and shapes on top, so only the picture gets larger. */
+/**
+ * Where the track of a new zoom goes, so only the picture gets larger: under the lowest titles or captions, and where there
+ * are none under the shapes on top.
+ */
 export function underTitles({ overlay }: Pick<SceneTracks, "overlay">): number {
-	const first = overlay.findIndex(({ type }) => type !== "text" && type !== "graphic");
+	const lowest = overlay.findLastIndex(({ type }) => type === "text");
+	if (lowest >= 0) return lowest + 1;
+	const first = overlay.findIndex(({ type }) => type !== "graphic");
 	return first < 0 ? overlay.length : first;
 }
 

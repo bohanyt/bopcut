@@ -396,8 +396,10 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor: mediaOf,
 	let list = scenes;
 	// Media this draft brings in are not in the project yet: their size comes with the clip that uses them.
 	const newSizes = new Map<string, { width: number; height: number }>();
+	/** An element with the time of its `when`, and what the draft sent: its file was loaded for that very object. */
+	const timed = new Map<AgentElement, AgentElement>();
 	const mediaFor = (e: AgentElement) => {
-		const loaded = mediaOf(e);
+		const loaded = mediaOf(timed.get(e) ?? e);
 		if (loaded?.width && loaded.height) newSizes.set(loaded.id, { width: loaded.width, height: loaded.height });
 		return loaded;
 	};
@@ -701,7 +703,11 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor: mediaOf,
 		switch (op.op) {
 			case "add":
 				result.agentId = op.element?.agent_id;
-				add(op.track, atSaid(ctx, op.element, op.track, result), result);
+				if (op.element?.when !== undefined) {
+					const element = atSaid(ctx, op.element, op.track, result);
+					timed.set(element, op.element);
+					add(op.track, element, result);
+				} else add(op.track, op.element, result);
 				return;
 			case "compound": {
 				const { op: _op, track, agent_id, name, start, duration, trimStart, params, keyframes, rules, masks, group, attachTo, space, main, overlay, audio, elements } = op;
