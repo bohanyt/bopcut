@@ -43,6 +43,10 @@ import { guideText } from "./guide";
 import { clipsNamed, shortDraftResult, shortStatus } from "./short-answers";
 import { readDefaultPreset, readPresets } from "@/text/preset-files";
 import { CHECK_LINES, checkProject } from "./check-server";
+import { PROJECT_MODES } from "@/project/types";
+import { HAIR_STYLES, PATTERNS, SKIN_TONES, SLEEVES } from "@/model3d/draw-skin";
+import { makeCharacter } from "./character";
+import { createProject } from "./new-project";
 
 /**
  * A Model Context Protocol server over Streamable HTTP, stateless with JSON answers (no event
@@ -53,7 +57,7 @@ const SUPPORTED_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"];
 const SERVER_INFO = { name: "bopcut", title: "bopcut video editor", version: "0.1.0" };
 const INSTRUCTIONS = "Tools for a local bopcut editor. Start a project's work with get_brief: what the person wants to make, its sources, pipeline, script and preferences, and the next step. " +
 	"guide says in a few lines how to do a job (a short from a long recording, captions, music) and what each draft op takes, with an example. " +
-	"Then list projects, read a project's status, notes, " +
+	"No project yet? create_project. Then list projects, read a project's status, notes, " +
 	"selection and timeline transcript, and plan dead-air cuts. A recording without words gets them with get_words. Times are seconds on the root timeline. " +
 	"Change a project with submit_draft: its ops apply in the open editor (or a hidden one when no tab is open) as one Undo step, which the person can undo. " +
 	"Put the snapshot's syncedAt from get_status in basedOn, so ops on clips the person changed since are refused. " +
@@ -64,6 +68,7 @@ const INSTRUCTIONS = "Tools for a local bopcut editor. Start a project's work wi
 	"upscale_clip, when it has an upscaling command, makes a low-resolution video or picture larger, " +
 	"remove_area takes a still logo or timestamp out of a video or picture, reverse_clip writes a video's range backwards, stabilize_clip steadies shaky footage, " +
 	"image_to_3d, when it has an image to 3D command, makes a 3D model of a picture to go on the timeline as a 3D clip, " +
+	"make_character makes a blocky (Minecraft-style) character from a skin or a description, " +
 	"and rig_model, when it has a rigging command, gives a 3D model without bones a skeleton to pose and keyframe. " +
 	"convert_video converts a video the browser cannot play (an NDI recording, ProRes, HEVC) before a draft adds it, and join_recording joins a recording split into many files. " +
 	"With live sync on the server, apply_ops changes the stored timeline with small ops (each carries the value it replaces, from read_timeline); " +
@@ -102,6 +107,19 @@ export const MCP_TOOLS = [
 		description: "Projects saved in this editor, newest first, with their IDs, names and last change. A project's mode (editing, creating or generating) says what it is for; archived projects (hidden from the home page's list) have archived: true.",
 		inputSchema: { type: "object", properties: {}, additionalProperties: false },
 		annotations: readOnly,
+	},
+	{
+		name: "create_project", title: "Make an empty project",
+		description: "Makes a new, empty project and answers its projectId, for the other tools. Fill it with submit_draft.",
+		inputSchema: { type: "object", additionalProperties: false, required: ["name"], properties: {
+			name: { type: "string", minLength: 1, maxLength: 200 },
+			shape: { type: "string", enum: ["tall", "wide", "square"], description: "tall for a short (1080 × 1920), wide (1920 × 1080, the default) or square (1080 × 1080)." },
+			width: { type: "integer", minimum: 16, maximum: 8192, description: "Another size, with height, in place of shape." },
+			height: { type: "integer", minimum: 16, maximum: 8192 },
+			fps: { type: "number", minimum: 1, maximum: 240, description: "Default 30." },
+			mode: { type: "string", enum: [...PROJECT_MODES], description: "What the project is for; leave it out when unsure." },
+		} },
+		annotations: writesFiles,
 	},
 	{
 		name: "get_brief", title: "Read the brief",
@@ -727,6 +745,34 @@ export const MCP_TOOLS = [
 		annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
 	},
 	{
+		name: "make_character", title: "Make a blocky 3D character",
+		description: "Makes a blocky (Minecraft-style) 3D character that can move, bend its arms and legs and show a face, and saves models/<name>.glb under the agent files folder. " +
+			"From a skin picture (a PNG of 64 × 64 pixels: path, or projectId and media), or, without one, from look: a few words about how they look. " +
+			"The result's asset (type model) goes into a submit_draft add op as it is, best inside a compound with space 3d; motions on that element make it act. Never put a skin PNG itself on the timeline.",
+		inputSchema: {
+			type: "object", additionalProperties: false, required: ["name"],
+			properties: {
+				name: { type: "string", pattern: "^[\\w-]{1,64}$", description: "Names the file: 1 to 64 letters, digits, - or _." },
+				path: { type: "string", description: "The skin: a PNG under the agent files folder." },
+				projectId: { type: "string", description: "The project whose stored media is the skin, with media." },
+				media: { type: "string", description: "A media name or ID of the project." },
+				look: {
+					type: "object", additionalProperties: false, description: "In place of a skin. Colors: #rrggbb or a name (black, white, grey, red, blue, green, pink, brown, …). Everything is optional.",
+					properties: {
+						skin: { type: "string", description: `${Object.keys(SKIN_TONES).join(", ")}, or a color.` }, eyes: { type: "string" },
+						hairStyle: { type: "string", enum: [...HAIR_STYLES] }, hair: { type: "string", description: "Its color." }, headwear: { type: "string", description: "The color of the cap or hijab." },
+						beard: { type: "boolean" }, glasses: { type: "boolean" },
+						shirt: { type: "string", description: "Its color." }, sleeves: { type: "string", enum: [...SLEEVES] }, pattern: { type: "string", enum: [...PATTERNS] }, patternColor: { type: "string" }, tie: { type: "string", description: "The color of a tie." },
+						trousers: { type: "string" }, shoes: { type: "string" },
+					},
+				},
+				slim: { type: "boolean", description: "Arms three pixels wide; read from the skin when left out." },
+				replace: { type: "boolean", description: "Make a name that exists again." },
+			},
+		},
+		annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+	},
+	{
 		name: "rig_model", title: "Give a 3D model a skeleton",
 		description: "Gives a 3D model without bones (a character from an image to 3D tool, a scan, a sculpt) a skeleton and skin weights with the editor's rigging command (BOPENCUT_AUTO_RIG), " +
 			"and saves models/<name>.glb under the agent files folder; the source model stays as it is. The result's asset (type model) goes into a submit_draft add op as it is, " +
@@ -858,7 +904,7 @@ const JOB_WAIT_MS = 20_000;
 /** few: the client asked for the everyday tools only (`/api/mcp?tools=few`), for a small model; guide names the others, which still answer. */
 type ToolContext = DraftContext & JobContext & { few?: boolean };
 /** The tools a small model lists with `?tools=few`: enough to read, cut, caption, look and export. */
-export const FEW_TOOLS: readonly string[] = ["guide", "list_projects", "get_brief", "get_status", "get_notes", "read_transcript", "get_words", "plan_silence_cuts", "submit_draft", "get_draft_result", "export_video", "get_frames", "get_job"];
+export const FEW_TOOLS: readonly string[] = ["guide", "list_projects", "create_project", "get_brief", "get_status", "get_notes", "read_transcript", "get_words", "plan_silence_cuts", "submit_draft", "get_draft_result", "export_video", "get_frames", "make_character", "get_job"];
 export type McpOptions = Partial<Pick<ToolContext, "editorOpen" | "openHidden" | "applyOnServer" | "words" | "runner" | "waitMs" | "launch" | "jobWaitMs" | "filesRoot" | "tts" | "separate" | "cutout" | "upscale" | "imageTo3d" | "autoRig">>;
 
 /**
@@ -924,6 +970,20 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 	const { workspace, signal } = context;
 	switch (name) {
 		case "list_projects": return listProjects();
+		case "create_project": return structured({ value: { ...await createProject(args) } });
+		case "make_character": {
+			const { path: file, look, slim } = args;
+			const { replace, name, ...given } = args;
+			if (slim !== undefined && typeof slim !== "boolean") return failure("Pass slim as true or false.");
+			if (replace !== undefined && typeof replace !== "boolean") return failure("Pass replace as true or false.");
+			if ((file !== undefined && typeof file !== "string") || (given.media !== undefined && (typeof given.media !== "string" || typeof given.projectId !== "string")) || (file !== undefined && given.media !== undefined)) {
+				return failure("Pass the skin as a path under the agent files folder, or as projectId with media (a media name or ID), or pass look.");
+			}
+			return structured({ value: { ...await makeCharacter({
+				name: String(name ?? ""), replace: replace === true, ...(look !== undefined && { look }), ...(slim !== undefined && { slim }),
+				...(typeof file === "string" && { file }), ...(typeof given.media === "string" && { projectId: given.projectId as string, media: given.media }),
+			}, context.filesRoot) } });
+		}
 		case "guide": {
 			if (args.topic !== undefined && typeof args.topic !== "string") return failure("Pass topic as a word, such as cut or captions.");
 			try {
@@ -997,7 +1057,8 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 			if (!await readProjectSummary(id).catch(() => null)) return failure("No such project.");
 			const { updatedAt } = await writeProjectScript(workspace, id, text);
 			const lines = scriptLines(text);
-			return structured({ value: { lines: lines.length, coded: lines.filter((line) => line.code).length, updatedAt } });
+			const coded = lines.filter((line) => line.code).length;
+			return structured({ value: { lines: lines.length, coded, updatedAt, ...(!coded && /^\s*[A-Za-z]{1,3}\d+\b/m.test(text) && { note: "No line has a code: a code ends with a dot, as in \"A01. Text\"." }) } });
 		}
 		case "get_glossary": {
 			const id = requireProject(args);

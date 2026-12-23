@@ -108,3 +108,10 @@ export function findFace({ width, rgba }: SkinPicture): SkinFace {
 	else if (found && more(row - 1)) { row -= 1; rows = 2; }
 	return { eyes: { row, rows, left, right: 8 - left - columns, columns }, mouth: Math.min(7.4, row + rows + 1.5), skin, hair: at(3, 0) };
 }
+
+/** Whether a skin is drawn for arms three pixels wide: the column a fourth one would need is empty. */
+export function hasSlimArms({ width, height, rgba }: SkinPicture): boolean {
+	if (height < 64) return false;
+	for (let row = 20; row < 32; row++) for (const column of [54, 55]) if (rgba[(row * width + column) * 4 + 3] > 0) return false;
+	return true;
+}

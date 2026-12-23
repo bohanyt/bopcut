@@ -51,6 +51,10 @@ export function checkBundle(bundle: unknown): Record<string, unknown> {
 	for (const key of ["main", "audio", "overlay"] as const) {
 		if (bundle[key] !== undefined && !Array.isArray(bundle[key])) throw new Error(`The bundle's ${key} must be a list.`);
 	}
+	const keyless = bundle.assets.findIndex((asset) => !isObject(asset) || typeof asset.key !== "string" || !asset.key.trim());
+	if (keyless >= 0) {
+		throw new Error(`The bundle's assets[${keyless}] has no key. Each asset is {key, path, type: video|image|audio|model, name}: key is a short name of your own, and an element shows the asset with asset: "that key".`);
+	}
 	return bundle;
 }
 

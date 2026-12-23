@@ -29,6 +29,15 @@ const LISTS = {
 			return `In effects of set or add: [{type, params}].\n${effectsRegistry.getAll().map(({ type, params }) => `- ${type}: ${params.map(setting).join(", ") || "no settings"}`).join("\n")}`;
 		},
 	},
+	bundle: {
+		what: "a whole project in one file, for import_bundle",
+		text: async () => [
+			"{name, width, height, fps, assets, main, audio, overlay}. For a project you fill bit by bit, create_project and submit_draft are easier.",
+			"assets: [{key, path, type: video|image|audio|model, name}]: key is a short name of your own, path a file from find_media.",
+			"main and audio: lists of elements. overlay: [{name, type: video|graphic|text|effect, elements}], the first one on top.",
+			"An element as in the list element, but asset is an asset's key: {\"agent_id\": \"a1\", \"name\": \"Intro\", \"asset\": \"intro\", \"start\": 0, \"duration\": 3}.",
+		].join("\n"),
+	},
 	transitions: { what: "the kinds of transition", text: async () => `type of the op transition: ${(await import("@/timeline/transition-types")).TRANSITION_TYPES.join(", ")}; none takes it off.` },
 	animations: {
 		what: "how a clip comes in and goes out",
