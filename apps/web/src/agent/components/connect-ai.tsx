@@ -6,13 +6,14 @@ import { useI18n } from "@/i18n/provider";
 import type { StaticMessageKey as MessageKey } from "@/i18n/translate";
 import { cn } from "@/utils/ui";
 
-/** One way to add the editor's MCP server to an AI app; `code` gets the MCP address. */
-type AppSetup = { id: string; name?: string; nameKey?: MessageKey; where: MessageKey; code?: (url: string) => string; note?: MessageKey };
+/** One way to add the editor's MCP server to an AI app; `code` gets the MCP address, `file` is one to download and install there. */
+type AppSetup = { id: string; name?: string; nameKey?: MessageKey; where: MessageKey; code?: (url: string) => string; file?: string; note?: MessageKey };
 
 const json = (value: unknown) => JSON.stringify(value, null, 2);
 
 // Checked against each app's MCP docs: they say where the server goes and which key holds the address.
 export const AI_APPS: AppSetup[] = [
+	{ id: "desktop", nameKey: "connectAi.desktop", where: "connectAi.desktopWhere", file: "/api/agent/extension", note: "connectAi.desktopNote" },
 	{ id: "codex", name: "Codex", where: "connectAi.codexWhere", code: (url) => `codex mcp add bopcut --url ${url}`, note: "connectAi.codexNote" },
 	{ id: "cursor", name: "Cursor", where: "connectAi.cursorWhere", code: (url) => json({ mcpServers: { bopcut: { url } } }) },
 	{ id: "antigravity", name: "Antigravity", where: "connectAi.antigravityWhere", code: (url) => json({ mcpServers: { bopcut: { serverUrl: url } } }) },
@@ -104,6 +105,11 @@ export function ConnectAi({ address, project = null }: { address: string; projec
 			</div>
 			<div role="tabpanel" className="flex flex-col gap-2">
 				<p className="text-sm">{t(app.where)}</p>
+				{app.file && (
+					<Button variant="outline" size="sm" className="h-8 self-start" asChild>
+						<a href={app.file} download>{t("connectAi.download")}</a>
+					</Button>
+				)}
 				{code && <CopyBlock text={code} multiline={code.includes("\n")} />}
 				{app.note && <p className="text-muted-foreground text-xs">{t(app.note)}</p>}
 			</div>

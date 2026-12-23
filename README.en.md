@@ -148,6 +148,7 @@ Any app that speaks MCP can join: a command-line agent, an AI code editor, or a 
 
 1. Start bopcut.
 2. Add it to your AI app as an MCP server with this address: `http://127.0.0.1:3000/api/mcp`
+   Your desktop chat app does not take an address? Open **Setup** > **Connect your AI** > **Desktop chat app**, download the extension, and install it in that app's settings.
 3. Open your project in bopcut and say what you want, for example: *"Cut the silences in my open bopcut project and add captions."*
 
 **Setup** on the home page shows whether it is connected. With an agent that works in folders, you can also open the bopcut folder and say: *read `AGENTS.md`, then help me make a video from these files.* [More for agents](AGENT.md)
