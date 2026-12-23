@@ -46,7 +46,7 @@ Untuk video yang punya caption, ini langsung jalan. Siaran live belum punya capt
 
 <p align="center"><img src="docs/readme/style.gif" alt="Gaya editor diganti dari menu gerigi: susunan panelnya berubah jadi seperti Premiere Pro, After Effects, Filmora, lalu CapCut" width="760"></p>
 
-Biasa pakai editor lain? Klik gerigi di kanan atas, buka **Gaya editor**, lalu pilih **Premiere Pro, After Effects, Filmora, atau CapCut**. Letak panel, istilah, dan tombol pintasnya ikut berubah, jadi tanganmu sudah tahu harus ke mana. Proyeknya tidak tersentuh, dan kamu bisa pindah gaya kapan saja. Baru pertama kali mengedit? Biarkan di gaya **bopcut**.
+Biasa pakai editor lain? Klik gerigi di kanan atas, buka **Gaya editor**, lalu pilih **Premiere Pro, After Effects, DaVinci Resolve, Filmora, atau CapCut**. Letak panel, istilah, dan tombol pintasnya ikut berubah, jadi tanganmu sudah tahu harus ke mana. Proyeknya tidak tersentuh, dan kamu bisa pindah gaya kapan saja. Baru pertama kali mengedit? Biarkan di gaya **bopcut**.
 
 Tema gelap dan terang ada di menu yang sama.
 

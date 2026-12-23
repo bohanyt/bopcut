@@ -485,7 +485,7 @@ export const TimelineElement = memo(function TimelineElement({
 			{held ? <ReviewHeldMark height={baseTrackHeight} dimmed={isClipDimmed({ element: displayElement, track, isDropTarget })} /> : null}
 			{indicators}
 			{!isSelected && trimsAnyClipEdge(style) && !(element.locked || track.locked) && elementWidth >= EDGE_TRIM_MIN_WIDTH_PX && (
-				// Premiere Pro, After Effects and Filmora trim any clip at its edge with a mouse, selected or not.
+				// Premiere Pro, After Effects, DaVinci Resolve and Filmora trim any clip at its edge with a mouse, selected or not.
 				// Inside the clip's own edges: at a cut, the selected neighbour's handle keeps its side of the seam.
 				<div className="pointer-events-none absolute inset-x-0 top-0 bottom-0 pointer-coarse:hidden">
 					<EdgeTrimZone side="left" element={element} height={baseTrackHeight} onResizeStart={onResizeStart} onElementClick={onElementClick} onElementMouseDown={onElementMouseDown} />
