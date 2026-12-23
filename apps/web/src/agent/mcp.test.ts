@@ -327,6 +327,10 @@ test("get_status of a Mix lists that Mix, not the timeline that is open, and an 
 		expect((await call("read_transcript", { projectId: "mixed", sceneId: "mix-tall", media: "talk" })).content[0].text).toContain("Pass media or sceneId, not both");
 		const wrong = await call("get_status", { projectId: "mixed", scene: "mix-tall" });
 		expect(wrong).toMatchObject({ isError: true, content: [{ text: "get_status takes no scene. It takes projectId, sceneId, from, to, ids, detail." }] });
+		// One that picks nothing is left out, and told after the answer.
+		const extra = await call("get_status", { projectId: "mixed", sceneId: "mix-tall", waitSeconds: 5 });
+		expect(extra.isError).toBeUndefined();
+		expect(extra.content.map(({ text }: { text: string }) => text)).toEqual([text, "get_status takes no waitSeconds: left out. It takes projectId, sceneId, from, to, ids, detail."]);
 	} finally {
 		await fs.rm(project, { recursive: true, force: true });
 	}

@@ -1325,15 +1325,24 @@ const OPTIONAL_TOOLS: Partial<Record<string, "tts" | "separate" | "cutout" | "up
 /** The timeline as small ops: only with live sync. Without it get_status reads and submit_draft changes, in far fewer words. */
 const LIVE_TOOLS: readonly string[] = ["read_timeline", "apply_ops", "read_changes"];
 
-/** A misspelled or made-up argument is told, never left out: an answer about another part than was asked for looks right. */
-function unknownArgument(name: string, args: Args): string | null {
+/**
+ * Arguments a tool does not have. One that picks what to work on (an ID, or a known argument's name nearly right) is
+ * refused: an answer about something else than was asked for looks right. Another is left out, and the answer says so.
+ */
+function unknownArguments(name: string, args: Args): { refused?: string; leftOut?: string } {
 	const schema = MCP_TOOLS.find((tool) => tool.name === name)?.inputSchema as { properties?: object; additionalProperties?: boolean } | undefined;
-	// guide finds its topic under other names by itself.
-	if (!schema || schema.additionalProperties !== false || name === "guide") return null;
+	// guide finds its topic under other names by itself; compare and state belong to the CLI, and the tools say what to do instead.
+	if (!schema || schema.additionalProperties !== false || name === "guide") return {};
 	const known = Object.keys(schema.properties ?? {});
-	// compare and state belong to the CLI: the tools say what to do instead.
 	const unknown = Object.keys(args).filter((key) => !known.includes(key) && key !== "compare" && key !== "state");
-	return unknown.length ? `${name} takes no ${unknown.join(", ")}. ${known.length ? `It takes ${known.join(", ")}.` : "It takes nothing."}` : null;
+	if (!unknown.length) return {};
+	const near = (key: string) => known.some((other) => {
+		const [a, b] = [key, other].map((each) => each.toLowerCase().replace(/[^a-z0-9]/g, ""));
+		return a.length > 1 && (b.includes(a) || a.includes(b));
+	});
+	const takes = known.length ? `It takes ${known.join(", ")}.` : "It takes nothing.";
+	const wrong = unknown.filter((key) => /ids?$/i.test(key) || near(key));
+	return wrong.length ? { refused: `${name} takes no ${wrong.join(", ")}. ${takes}` } : { leftOut: `${name} takes no ${unknown.join(", ")}: left out. ${takes}` };
 }
 
 function rpcError(id: JsonRpcId, code: number, message: string) {
@@ -1369,8 +1378,9 @@ async function answer(message: JsonRpcMessage, context: ToolContext) {
 			if (typeof name !== "string") return rpcError(id, -32602, "Pass the tool name.");
 			noteMcpCall(name, args.projectId);
 			try {
-				const unknown = unknownArgument(name, args);
-				const result = unknown ? failure(unknown) : await callTool(name, args, context);
+				const { refused, leftOut } = unknownArguments(name, args);
+				const answered = refused ? failure(refused) : await callTool(name, args, context);
+				const result = leftOut ? { ...answered, content: [...answered.content, { type: "text" as const, text: leftOut }] } : answered;
 				// A confirmed change shows in the editor's indicator as applied (or not), not only as a call.
 				const outcome = mcpOutcome(name, result);
 				if (outcome) noteMcpCall(name, args.projectId, Date.now(), outcome);
