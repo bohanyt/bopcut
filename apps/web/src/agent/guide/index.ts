@@ -10,7 +10,7 @@ const ELEMENT = `An element, in add and replace:
 - What it shows, one of: asset {path, type: video|image|audio|model, name} (a path from find_media), mediaId (already in the project), text, icon {name}, graphic {definitionId: rectangle|ellipse|…}, effect: zoom|… with effectParams (it changes all that is under it). A sound effect: asset {sfx: whoosh, type: audio, name}.
 - sourceAudio: true plays a video's own sound. cut: "words" never cuts through a word.
 - params: content, fontSize (5 a caption, 10 a title), color, opacity 0–1, volume (dB, 0 as it is), fadeIn, fadeOut (seconds), transform.positionX/Y (pixels from the centre, down is +), transform.scaleX/Y (1 as it is), transform.rotate (degrees).
-- keyframes: [{path: a param, time: seconds from the clip's start, value, easing?: ease-in-out|out-back|…}].
+- keyframes: [{path: a param, time: seconds from the clip's start, value, easing?: ease-in-out|out-back|…}]. Path scale is times the clip's own size: 1 as it is, 1.2 a fifth larger.
 - speed: 1.5, animate {in, out}, effects [{type, params}], masks [{type, params}], captionOf or attachTo: the clip it goes with.`;
 
 const setting = (param: ParamDefinition): string => {
