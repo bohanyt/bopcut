@@ -65,6 +65,7 @@ test("a style's words reach every other text, after its names, keeping the place
 	const gone: Record<string, Record<"en" | "id", RegExp | null>> = {
 		premiere: { en: /compound (clip|scene)|bookmark|nested nested|scene/i, id: /klip gabungan|penanda|scene|adegan|sequence nested/i },
 		"after-effects": { en: /compound (clip|scene)|bookmark|scene/i, id: /klip gabungan|penanda|scene|adegan|composition pre-comp/i },
+		resolve: { en: /bookmark/i, id: /klip gabungan|penanda/i },
 		filmora: { en: /bookmark/i, id: /klip gabungan|penanda/i },
 		capcut: { en: /bookmark/i, id: null },
 	};

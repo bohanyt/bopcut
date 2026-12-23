@@ -2,8 +2,8 @@ import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { LocaleProvider, useI18n } from "@/i18n/provider";
 import {
-	clipsAsBars, coverOnMain, EDITOR_STYLE_NAMES, EDITOR_STYLES, hasPanelTitle, namesAboveClips, pageEditorStyle,
-	resolveEditorStyle, scrubsUnderPreview, splitsOnPlayhead, tabsOnTop, trackNumber,
+	clipNameBar, clipsAsBars, coverOnMain, EDITOR_STYLE_NAMES, EDITOR_STYLES, hasPanelTitle, pageEditorStyle,
+	resolveEditorStyle, scrubsUnderPreview, splitsOnPlayhead, tabsOnTop, timeBesideRuler, trackNumber,
 } from "./editor-style";
 
 test("a missing or unknown cookie gives bopcut's own style", () => {
@@ -14,7 +14,7 @@ test("a missing or unknown cookie gives bopcut's own style", () => {
 
 test("bopcut's own style comes first, and every style has its product's name", () => {
 	expect(EDITOR_STYLES[0]).toBe("bopcut");
-	expect(EDITOR_STYLES.map((style) => EDITOR_STYLE_NAMES[style])).toEqual(["bopcut", "Premiere Pro", "After Effects", "Filmora", "CapCut"]);
+	expect(EDITOR_STYLES.map((style) => EDITOR_STYLE_NAMES[style])).toEqual(["bopcut", "Premiere Pro", "After Effects", "DaVinci Resolve", "Filmora", "CapCut"]);
 });
 
 test("the first render uses the style from the request", () => {
@@ -29,24 +29,26 @@ test("the first render uses the style from the request", () => {
 });
 
 test("every style but bopcut has named tabs on top; Filmora splits on the playhead and CapCut has its cover on Main", () => {
-	expect(EDITOR_STYLES.filter(tabsOnTop)).toEqual(["premiere", "after-effects", "filmora", "capcut"]);
+	expect(EDITOR_STYLES.filter(tabsOnTop)).toEqual(["premiere", "after-effects", "resolve", "filmora", "capcut"]);
 	expect(EDITOR_STYLES.filter(splitsOnPlayhead)).toEqual(["filmora"]);
 	expect(EDITOR_STYLES.filter(coverOnMain)).toEqual(["capcut"]);
 });
 
 test("tracks are numbered as in Adobe's apps: V and A counted away from Main, or layers from the top", () => {
 	// Two tracks over Main (index 2), two of sound under it.
-	const numbers = (style: "premiere" | "after-effects" | "capcut") => [0, 1, 2, 3, 4].map((index) => trackNumber(style, { index, main: 2 }));
+	const numbers = (style: "premiere" | "after-effects" | "resolve" | "capcut") => [0, 1, 2, 3, 4].map((index) => trackNumber(style, { index, main: 2 }));
 	expect(numbers("premiere")).toEqual(["V3", "V2", "V1", "A1", "A2"]);
+	expect(numbers("resolve")).toEqual(numbers("premiere"));
 	expect(numbers("after-effects")).toEqual(["1", "2", "3", "4", "5"]);
 	expect(numbers("capcut")).toEqual([null, null, null, null, null]);
 });
 
 test("bopcut's own style has no panel titles, no bar under the preview and no other clips", () => {
-	expect(EDITOR_STYLES.filter((style) => hasPanelTitle(style, "preview"))).toEqual(["premiere", "after-effects", "filmora", "capcut"]);
-	expect(EDITOR_STYLES.filter((style) => hasPanelTitle(style, "timeline"))).toEqual(["premiere", "after-effects"]);
-	expect(EDITOR_STYLES.filter(scrubsUnderPreview)).toEqual(["premiere", "filmora"]);
-	expect(EDITOR_STYLES.filter(namesAboveClips)).toEqual(["premiere", "filmora", "capcut"]);
+	expect(EDITOR_STYLES.filter((style) => hasPanelTitle(style, "preview"))).toEqual(["premiere", "after-effects", "resolve", "filmora", "capcut"]);
+	expect(EDITOR_STYLES.filter((style) => hasPanelTitle(style, "timeline"))).toEqual(["premiere", "after-effects", "resolve"]);
+	expect(EDITOR_STYLES.filter(scrubsUnderPreview)).toEqual(["premiere", "resolve", "filmora"]);
+	expect(EDITOR_STYLES.map(clipNameBar)).toEqual([null, "top", null, "bottom", "top", "top"]);
+	expect(EDITOR_STYLES.filter(timeBesideRuler)).toEqual(["premiere", "after-effects", "resolve"]);
 	expect(EDITOR_STYLES.filter(clipsAsBars)).toEqual(["after-effects"]);
 });
 

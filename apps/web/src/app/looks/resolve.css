@@ -1,0 +1,79 @@
+/* DaVinci Resolve: blue-grey panels with black lines between them, red for what is on, names under the clips. */
+@media (min-width: 768px) and (not ((pointer: coarse) and (max-height: 499px))) {
+  html[data-editor-style="resolve"]:has(.editor-chrome) {
+    --primary: #c0342a;
+    --primary-foreground: #fff;
+    --clip-video: #3b7dad;
+    --clip-audio: #2d7253;
+    --clip-text: #c3b89c;
+    --clip-graphic: #c3b89c;
+    --clip-effect: #153ba0;
+    --clip-ring: #f04845;
+    --look-radius-lg: 3px;
+    --look-radius-md: 2px;
+    --look-radius-sm: 2px;
+    --look-export: transparent;
+    --look-export-text: var(--foreground);
+    --look-export-radius: 2px;
+    --look-scrub: var(--muted-foreground);
+    --look-lane: #ececee;
+    --work-pad: 0px;
+    --work-gap: 1px;
+
+    .panel {
+      border: 0;
+      border-radius: 0;
+    }
+
+    /* The clip's name in its bar under the picture. */
+    [data-clip-name] {
+      top: auto;
+      bottom: 0;
+      height: 14px;
+    }
+    :is([data-track-row="text"], [data-track-row="graphic"]) {
+      --clip-name: #1a1a1a;
+    }
+    [data-selection-line] {
+      box-shadow: inset 0 0 0 1px var(--clip-ring);
+    }
+
+    /* The playhead: a red line under a shield. */
+    [data-playhead-line] {
+      background: #ff3a39;
+    }
+    [data-playhead-grip] {
+      border: 0;
+      border-radius: 1px;
+      background: #fa382f;
+      clip-path: polygon(0 0, 100% 0, 100% 45%, 58% 100%, 42% 100%, 0 45%);
+    }
+  }
+  html.dark[data-editor-style="resolve"]:has(.editor-chrome) {
+    --look-lane: #303136;
+    &,
+    .panel {
+      --background: #28292e;
+      --card: #28292e;
+      --popover: #313036;
+      --popover-hover: #1f2024;
+      --foreground: #e6e6e8;
+      --muted: #1f1f1f;
+      --muted-foreground: #a5a5a8;
+      --accent: #1f2024;
+      --accent-foreground: #fff;
+      --secondary: #303136;
+      --secondary-foreground: #fff;
+      --border: #16151a;
+      --input: #1f1f1f;
+      --primary: #f0594c;
+      --primary-foreground: #1c0705;
+    }
+    .editor-chrome {
+      background: #121116;
+    }
+    [data-editor-header] {
+      background: #18191b;
+    }
+  }
+}

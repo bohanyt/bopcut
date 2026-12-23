@@ -1,7 +1,7 @@
 "use client";
 
 import { useI18n } from "@/i18n/provider";
-import { clipsAsBars, type EditorStyle, namesAboveClips, trimsAnyClipEdge } from "@/editor/editor-style";
+import { clipNameBar, clipsAsBars, type EditorStyle, trimsAnyClipEdge } from "@/editor/editor-style";
 import { audioTrackOf } from "@/media/audio-track";
 import {
 	createContext,
@@ -1720,7 +1720,9 @@ function TiledMediaContent({
 
 	// After Effects' layers are bars in the layer's colour: no pictures, no waveform.
 	const asBar = clipsAsBars(style);
-	const nameBar = namesAboveClips(style) ? CLIP_NAME_BAR_PX : 0;
+	const nameSide = clipNameBar(style);
+	const nameBar = nameSide ? CLIP_NAME_BAR_PX : 0;
+	const below = nameSide === "bottom" ? nameBar : 0;
 	const showWaveform = !asBar && showsVideoWaveform({ element, media: mediaAsset });
 	const thumbnailHeight = getTrackHeight({ type: track.type }) - nameBar - (showWaveform ? VIDEO_WAVEFORM_STRIP_PX : 0);
 	const tileWidth = thumbnailHeight * tileAspectRatio(mediaAsset ?? {});
@@ -1730,8 +1732,8 @@ function TiledMediaContent({
 			{!asBar && <div
 				className="absolute inset-x-0"
 				style={{
-					top: nameBar,
-					bottom: showWaveform ? VIDEO_WAVEFORM_STRIP_PX : 0,
+					top: nameBar - below,
+					bottom: below + (showWaveform ? VIDEO_WAVEFORM_STRIP_PX : 0),
 					backgroundColor: "var(--muted)",
 					backgroundImage: `url(${imageUrl})`,
 					backgroundRepeat: "repeat-x",
@@ -1752,7 +1754,7 @@ function TiledMediaContent({
 					/>
 				)}
 			</div>}
-			{showWaveform && element.type === "video" && mediaAsset && <VideoWaveformStrip element={element} mediaAsset={mediaAsset} />}
+			{showWaveform && element.type === "video" && mediaAsset && <VideoWaveformStrip element={element} mediaAsset={mediaAsset} bottom={below} />}
 			{part && <span aria-hidden="true" data-transition-part="" className="pointer-events-none absolute inset-0" style={{ backgroundImage: TRANSITION_PART_STRIPES }} />}
 			<MediaElementHeader
 				name={name}
@@ -1794,7 +1796,7 @@ export function ShotCutMarks({ element }: { element: VideoElement | ImageElement
 }
 
 /** The sound of a video clip, as in the audio rows: dimmed while the clip is muted. */
-function VideoWaveformStrip({ element, mediaAsset }: { element: VideoElement; mediaAsset: MediaAsset }) {
+function VideoWaveformStrip({ element, mediaAsset, bottom }: { element: VideoElement; mediaAsset: MediaAsset; bottom: number }) {
 	const style = useDrawnStyle();
 	const pixelsPerSecond = useContext(PixelsPerSecondContext);
 	const timelineLeft = useContext(ClipLeftContext);
@@ -1805,8 +1807,8 @@ function VideoWaveformStrip({ element, mediaAsset }: { element: VideoElement; me
 	if (pixelsPerSecond === null) return null;
 	return (
 		<div
-			className={cn("pointer-events-none absolute inset-x-0 bottom-0 overflow-hidden bg-black/35", isElementMuted({ element }) && "opacity-40")}
-			style={{ height: VIDEO_WAVEFORM_STRIP_PX }}
+			className={cn("pointer-events-none absolute inset-x-0 overflow-hidden bg-black/35", isElementMuted({ element }) && "opacity-40")}
+			style={{ height: VIDEO_WAVEFORM_STRIP_PX, bottom }}
 		>
 			<AudioWaveform
 				sourceKey={buildWaveformSourceKey({ kind: "media", id: element.mediaId, track: audioTrackOf(mediaAsset) })}

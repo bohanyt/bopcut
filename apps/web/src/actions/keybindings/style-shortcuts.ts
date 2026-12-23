@@ -48,6 +48,40 @@ export const STYLE_SHORTCUTS: Record<EditorStyle, StyleKeys> = {
 		["split-right", ["alt+]"]],
 		["create-compound", ["ctrl+shift+c"]],
 	],
+	resolve: [
+		// Razor. Split Clip is Ctrl+\, a key bopcut cannot read yet: split keeps S.
+		["split-selected", ["ctrl+b"]],
+		// Trim Start and Trim End, and Trim > Ripple > Start and End to Playhead.
+		["split-left", ["shift+["]],
+		["split-right", ["shift+]"]],
+		["ripple-trim-left", ["ctrl+shift+["]],
+		["ripple-trim-right", ["ctrl+shift+]"]],
+		// On Windows Backspace leaves the gap and Delete closes it. Shift+Delete and Shift+Backspace stay on
+		// bopcut's marked range (or the selection), which is what they do there too.
+		["delete-selected", ["backspace"]],
+		["ripple-delete-selected", ["delete"]],
+		// Selection Mode. A was bopcut's deselect: Resolve has it on Ctrl+Shift+A, Chrome's tab search.
+		["pointer-tool", ["a"]],
+		["deselect-all", ["alt+a"]],
+		// Trim Edit Mode: dragging a clip there slips it.
+		["slip-tool", ["t"]],
+		// Select Clips Forward and Backward, on this track and on all tracks. Redo stays on Ctrl+Shift+Z.
+		["select-right-on-selected-tracks", ["y"]],
+		["select-left-on-selected-tracks", ["ctrl+y"]],
+		["select-right-of-playhead", ["alt+y"]],
+		["select-left-of-playhead", ["ctrl+alt+y"]],
+		// Next and Previous Marker.
+		["next-marker", ["shift+down"]],
+		["previous-marker", ["shift+up"]],
+		["paste-attributes", ["alt+v"]],
+		// Add Video Only Transition: Add Transition is Ctrl+T, which the browser keeps.
+		["add-transition", ["alt+t"]],
+		// Enable Clip.
+		["toggle-elements-visibility-selected", ["d"]],
+		// Freeze Frame. Recording a voice gives way.
+		["freeze-frame", ["shift+r"]],
+		["record-voice-over", ["alt+r"]],
+	],
 	filmora: [
 		["split-selected", ["ctrl+b"]],
 		// Trim Start and Trim End to Playhead.

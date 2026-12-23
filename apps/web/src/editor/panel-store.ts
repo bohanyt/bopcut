@@ -53,7 +53,7 @@ type PanelPreferences = Pick<PanelState, "layout" | "panels" | "rightPanels" | "
 
 /**
  * How each editor style arranges the panels. Premiere Pro's Editing workspace has its monitors on top
- * and the Project panel beside the timeline; After Effects, Filmora and CapCut have the media on the
+ * and the Project panel beside the timeline; After Effects, DaVinci Resolve, Filmora and CapCut have the media on the
  * left, the viewer in the middle, the settings on the right and the timeline across the bottom, each
  * with its own proportions.
  */
@@ -61,6 +61,7 @@ const STYLE_LAYOUTS: Record<EditorStyle, Pick<PanelPreferences, "layout"> & { pa
 	bopcut: { layout: "classic" },
 	premiere: { layout: "monitors" },
 	"after-effects": { layout: "classic", panels: { tools: 20, preview: 58, properties: 22, mainContent: 60, timeline: 40 } },
+	resolve: { layout: "classic", panels: { tools: 24, preview: 52, properties: 24, mainContent: 52, timeline: 48 } },
 	filmora: { layout: "classic", panels: { tools: 30, preview: 45, properties: 25, mainContent: 55, timeline: 45 } },
 	capcut: { layout: "classic", panels: { tools: 26, preview: 48, properties: 26, mainContent: 55, timeline: 45 } },
 };

@@ -8,6 +8,7 @@ const STYLE_WAVEFORM_COLORS: Partial<Record<EditorStyle, string>> = {
 	premiere: "#60c0fb",
 	// Dark: a chosen layer turns pale.
 	"after-effects": "rgba(16, 30, 18, 0.6)",
+	resolve: "#daf4e7",
 	filmora: "#63c7e6",
 	capcut: "#4a86b8",
 };

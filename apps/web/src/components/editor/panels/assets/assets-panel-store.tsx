@@ -109,9 +109,11 @@ const GROUPED_RAIL: readonly RailEntry[] = [
 	AI_PLACE,
 ];
 
-/** CapCut's and Filmora's tabs in their own order (CapCut has its text templates in Text); the AI's brief and picks come last. */
+/** CapCut's, Filmora's and DaVinci Resolve's tabs in their own order (CapCut has its text templates in Text); the AI's brief and picks come last. */
 const APP_RAILS: Partial<Record<EditorStyle, readonly RailEntry[]>> = {
 	capcut: [single("media"), single("sounds"), { ...single("text"), tabs: ["text", "templates"] }, single("stickers"), single("effects"), single("transitions"), single("captions"), AI_PLACE],
+	// Its Effects library holds the transitions, the titles and the effects.
+	resolve: [GROUPED_RAIL[0], { ...single("effects"), tabs: ["transitions", "templates", "text", "effects"] }, single("sounds"), single("captions"), AI_PLACE],
 	filmora: [
 		single("media"),
 		{ ...single("sounds"), icon: createHugeiconsIcon({ icon: MusicNote03Icon }) },

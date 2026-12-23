@@ -14,6 +14,7 @@ export const TOUCH_TRACK_HEIGHTS_PX: Record<TrackType, number> = { video: 52, te
 export const STYLE_TRACK_HEIGHTS_PX: Record<Exclude<EditorStyle, "bopcut">, Record<TrackType, number>> = {
 	premiere: { video: 56, text: 26, audio: 46, graphic: 26, effect: 26 },
 	"after-effects": { video: 24, text: 24, audio: 32, graphic: 24, effect: 24 },
+	resolve: { video: 64, text: 28, audio: 44, graphic: 28, effect: 28 },
 	filmora: { video: 60, text: 26, audio: 48, graphic: 26, effect: 26 },
 	capcut: { video: 60, text: 22, audio: 46, graphic: 22, effect: 22 },
 };

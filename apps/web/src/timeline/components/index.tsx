@@ -115,7 +115,7 @@ import { invokeAction } from "@/actions";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { CurrentTimecode } from "@/components/current-timecode";
 import { PanelTitle } from "@/components/editor/panel-title";
-import { coverOnMain, isAdobeStyle, tabsOnTop, trackNumber } from "@/editor/editor-style";
+import { coverOnMain, tabsOnTop, timeBesideRuler, trackNumber } from "@/editor/editor-style";
 import { useActionShortcut } from "@/actions/shortcut-label";
 import { resolveTimelineElementIntersections } from "./selection-hit-testing";
 import { cn } from "@/utils/ui";
@@ -793,9 +793,9 @@ function TrackLabelsPanel({
 	const { t, style } = useI18n();
 	// The other apps always show what a track can be switched to; bopcut on hover.
 	const quiet = !tabsOnTop(style);
-	// Adobe's apps have the time here, beside the ruler; a tool that is on takes its place.
+	// Some apps have the time here, beside the ruler; a tool that is on takes its place.
 	const isPhone = useIsMobile();
-	const showsTime = useFineTrimStore((state) => state.tool === null) && isAdobeStyle(style) && !isPhone;
+	const showsTime = useFineTrimStore((state) => state.tool === null) && timeBesideRuler(style) && !isPhone;
 	const editor = useEditor();
 	const scene = useEditor((e) => e.scenes.getActiveSceneOrNull());
 	const tracks = useMemo<TimelineTrack[]>(

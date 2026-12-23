@@ -73,6 +73,11 @@ describe("each editor style's keys", () => {
 			expect(["n", "u", "shift+n", "y", "shift+u", "v"].map((key) => keys.get(key as never))).toEqual(["toggle-snapping", "toggle-keyframe-lanes", "roll-tool", "slip-tool", "slide-tool", "pointer-tool"]);
 		}
 
+		// DaVinci Resolve on Windows: Delete closes the gap, Backspace leaves it.
+		const resolve = styleDefaultShortcuts("resolve");
+		expect([resolve.get("delete"), resolve.get("backspace")]).toEqual(["ripple-delete-selected", "delete-selected"]);
+		expect([resolve.get("ctrl+b"), resolve.get("a"), resolve.get("n"), resolve.get("ctrl+shift+z")]).toEqual(["split-selected", "pointer-tool", "toggle-snapping", "redo"]);
+
 		const capcut = styleDefaultShortcuts("capcut");
 		expect(capcut.get("ctrl+b")).toBe("split-selected");
 		expect(capcut.get("q")).toBe("split-left");

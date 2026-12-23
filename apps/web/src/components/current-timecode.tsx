@@ -3,7 +3,14 @@
 import { useEffect, useState } from "react";
 import { EditableTimecode } from "@/components/editable-timecode";
 import { useEditor } from "@/editor/use-editor";
-import { type MediaTime, TICKS_PER_SECOND } from "@/wasm";
+import { formatMediaTimecode, type MediaTime, TICKS_PER_SECOND } from "@/wasm";
+
+/** How long the whole video is. */
+export function TotalTime() {
+	const total = useEditor((e) => e.timeline.getTotalDuration());
+	const fps = useEditor((e) => e.project.getActive().settings.fps);
+	return <span data-total-time="" className="text-muted-foreground font-mono text-xs">{formatMediaTimecode({ time: total, format: "HH:MM:SS:FF", fps })}</span>;
+}
 
 /** The playhead's time, typed over to move it: under the preview, and beside the ruler in Adobe's styles, in After Effects with its frame under it. */
 export function CurrentTimecode({ className, frames = false }: { className?: string; frames?: boolean }) {
