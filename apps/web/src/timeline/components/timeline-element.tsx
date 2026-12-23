@@ -1,7 +1,7 @@
 "use client";
 
 import { useI18n } from "@/i18n/provider";
-import { clipNameBar, clipsAsBars, type EditorStyle, trimsAnyClipEdge } from "@/editor/editor-style";
+import { clipNameBar, clipsAsBars, clipShowsLength, type EditorStyle, trimsAnyClipEdge } from "@/editor/editor-style";
 import { audioTrackOf } from "@/media/audio-track";
 import {
 	createContext,
@@ -69,7 +69,7 @@ import type { Stretch } from "@/media/filmstrip";
 import { buildWaveformGainSamples, isElementMuted } from "@/timeline/audio-state";
 import { getTimelinePixelsPerSecond } from "@/timeline";
 import { buildWaveformSourceKey } from "@/media/waveform-summary";
-import { type MediaTime, TICKS_PER_SECOND } from "@/wasm";
+import { formatMediaTimecode, type MediaTime, TICKS_PER_SECOND } from "@/wasm";
 import { shortcutOf } from "@/actions/shortcut-label";
 import { useKeybindingsStore } from "@/actions/keybindings-store";
 import { resolveStickerId } from "@/stickers";
@@ -1767,6 +1767,7 @@ function TiledMediaContent({
 					) : null
 				}
 				hasFade={true}
+				length={clipShowsLength(style) ? element.duration : undefined}
 			/>
 			<CutWarningEdges warnings={warnings} />
 			{beats && pixelsPerSecond !== null && <BeatMarks element={element} beats={beats} pixelsPerSecond={pixelsPerSecond} />}
@@ -1886,10 +1887,13 @@ function MediaElementHeader({
 	name,
 	leading,
 	hasFade,
+	length,
 }: {
 	name?: string | null;
 	leading?: ReactNode;
 	hasFade?: boolean;
+	/** The clip's length, written after the name. */
+	length?: MediaTime;
 }) {
 	if (!name && !leading) {
 		return null;
@@ -1910,7 +1914,18 @@ function MediaElementHeader({
 					{name}
 				</span>
 			)}
+			{length !== undefined && <ClipLength length={length} />}
 		</div>
+	);
+}
+
+function ClipLength({ length }: { length: MediaTime }) {
+	const fps = useEditor((e) => e.project.getActiveOrNull()?.settings.fps);
+	if (!fps) return null;
+	return (
+		<span data-clip-length="" className="min-w-0 shrink-[99] overflow-hidden whitespace-nowrap text-[0.625rem] leading-3.5 text-white/75 tabular-nums">
+			{formatMediaTimecode({ time: length, format: "HH:MM:SS:FF", fps })}
+		</span>
 	);
 }
 

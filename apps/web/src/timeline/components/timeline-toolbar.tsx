@@ -46,6 +46,7 @@ import {
 	ArrowShrinkIcon,
 	ArrowDown01Icon,
 	Note01Icon,
+	ArrowExpandIcon,
 	ArrowLeft01Icon,
 	ArrowRight01Icon,
 } from "@hugeicons/core-free-icons";
@@ -150,6 +151,8 @@ function ToolbarLeftSection() {
 	const redoLabel = useEditor((e) => e.command.getRedoLabel());
 	// With a selection, Split cuts only the selected clips (as W does); without, every clip (as S does).
 	const splitAction = hasSelection ? "split-selected" : "split";
+	// CapCut's row is undo, redo, the cuts, Delete and the marker: what it has not comes after, and its microphone is at the right.
+	const capcut = style === "capcut" && !phone;
 
 	const handleAction = ({
 		action,
@@ -162,10 +165,46 @@ function ToolbarLeftSection() {
 		invokeAction(action);
 	};
 
+	// The other cuts at the playhead, one click behind Split.
+	const moreSplits = (
+		<DropdownMenu modal={false}>
+			<ToolbarButton
+				icon={<HugeiconsIcon icon={ArrowDown01Icon} />}
+				tooltip={t("timeline.moreSplits")}
+				narrow
+				buttonWrapper={(button) => <DropdownMenuTrigger asChild data-split-more>{button}</DropdownMenuTrigger>}
+			/>
+			<DropdownMenuContent align="start" className="min-w-60" data-split-more>
+				{splitMenuActions(capcut ? style : "bopcut").map((action) => {
+					const { icon, labelKey, needsSelection } = SPLIT_MENU_ITEMS[action];
+					return (
+						<Fragment key={action}>
+							{action === "freeze-frame" && <DropdownMenuSeparator />}
+							<SplitMenuItem action={action} icon={icon} label={t(labelKey)} disabled={needsSelection && !hasSelection} />
+						</Fragment>
+					);
+				})}
+			</DropdownMenuContent>
+		</DropdownMenu>
+	);
+	const more = (
+		<>
+			{!hasToolStrip && <FineTrimMenu />}
+			<ToolbarButton
+				icon={<HugeiconsIcon icon={Copy01Icon} />}
+				tooltip={t("timeline.duplicateElement")}
+				action="duplicate-selected"
+				onClick={({ event }) =>
+					handleAction({ action: "duplicate-selected", event })
+				}
+			/>
+		</>
+	);
+
 	return (
 		<div className="flex items-center gap-1">
-			<VoiceOverControl />
-			<ScriptToggle />
+			{!capcut && <VoiceOverControl />}
+			{!capcut && <ScriptToggle />}
 			<TooltipProvider delayDuration={500}>
 				{/* Visible buttons for touch screens, where there are no keyboard shortcuts. */}
 				<ToolbarButton
@@ -186,43 +225,24 @@ function ToolbarLeftSection() {
 				<div className="bg-border mx-1 h-6 w-px" />
 
 				<ToolbarButton
-					icon={<HugeiconsIcon icon={ScissorIcon} />}
+					icon={capcut ? <CutIcon /> : <HugeiconsIcon icon={ScissorIcon} />}
 					tooltip={t("timeline.splitElement")}
 					action={splitAction}
 					onClick={({ event }) => handleAction({ action: splitAction, event })}
 				/>
-				{/* The other cuts at the playhead, one click behind Split. */}
-				<DropdownMenu modal={false}>
-					<ToolbarButton
-						icon={<HugeiconsIcon icon={ArrowDown01Icon} />}
-						tooltip={t("timeline.moreSplits")}
-						narrow
-						buttonWrapper={(button) => <DropdownMenuTrigger asChild data-split-more>{button}</DropdownMenuTrigger>}
-					/>
-					<DropdownMenuContent align="start" className="min-w-60" data-split-more>
-						{splitMenuActions(style).map((action) => {
-							const { icon, labelKey, needsSelection } = SPLIT_MENU_ITEMS[action];
-							return (
-								<Fragment key={action}>
-									{action === "freeze-frame" && <DropdownMenuSeparator />}
-									<SplitMenuItem action={action} icon={icon} label={t(labelKey)} disabled={needsSelection && !hasSelection} />
-								</Fragment>
-							);
-						})}
-					</DropdownMenuContent>
-				</DropdownMenu>
+				{!capcut && moreSplits}
 				{/* CapCut keeps Delete left and Delete right beside Split. */}
-				{style === "capcut" && (
+				{capcut && (
 					<>
 						<ToolbarButton
-							icon={<HugeiconsIcon icon={AlignLeftIcon} />}
+							icon={<CutIcon gone="left" />}
 							tooltip={t("timeline.splitLeft")}
 							action="split-left"
 							disabled={!hasSelection}
 							onClick={({ event }) => handleAction({ action: "split-left", event })}
 						/>
 						<ToolbarButton
-							icon={<HugeiconsIcon icon={AlignRightIcon} />}
+							icon={<CutIcon gone="right" />}
 							tooltip={t("timeline.splitRight")}
 							action="split-right"
 							disabled={!hasSelection}
@@ -231,16 +251,7 @@ function ToolbarLeftSection() {
 					</>
 				)}
 
-				{!hasToolStrip && <FineTrimMenu />}
-
-				<ToolbarButton
-					icon={<HugeiconsIcon icon={Copy01Icon} />}
-					tooltip={t("timeline.duplicateElement")}
-					action="duplicate-selected"
-					onClick={({ event }) =>
-						handleAction({ action: "duplicate-selected", event })
-					}
-				/>
+				{!capcut && more}
 
 				<ToolbarButton
 					icon={<HugeiconsIcon icon={Delete02Icon} />}
@@ -265,10 +276,19 @@ function ToolbarLeftSection() {
 					/>
 				</Tooltip>
 
+				{capcut && (
+					<>
+						<div className="bg-border mx-1 h-6 w-px" />
+						{moreSplits}
+						{more}
+					</>
+				)}
+
 				<NotesButton />
 
 				<GraphEditorButton />
 			</TooltipProvider>
+			{capcut && <ScriptToggle />}
 		</div>
 	);
 }
@@ -321,37 +341,57 @@ export function ToolbarRightSection({
 	minZoom: number;
 	onZoomChange: (zoom: number) => void;
 }) {
-	const { t } = useI18n();
+	const { t, style } = useI18n();
+	const phone = useIsMobile();
+	const capcut = style === "capcut" && !phone;
 	const snappingEnabled = useTimelineStore((s) => s.snappingEnabled);
 	const toggleSnapping = useTimelineStore((s) => s.toggleSnapping);
 	const ripple = useRippleMode();
 
+	const snaps = (
+		<ToolbarButton
+			icon={<HugeiconsIcon icon={MagnetIcon} />}
+			isActive={snappingEnabled}
+			pressed={snappingEnabled}
+			tooltip={t("timeline.snapping")}
+			action="toggle-snapping"
+			onClick={() => toggleSnapping()}
+		/>
+	);
+	const ripplesMain = (
+		<ToolbarButton
+			icon={<OcRippleIcon size={24} className="scale-110" />}
+			isActive={ripple.scope !== "off"}
+			pressed={ripple.scope !== "off"}
+			tooltip={t(ripple.onMain ? "timeline.rippleMain" : "timeline.ripple")}
+			action="toggle-ripple-editing"
+			onClick={ripple.toggle}
+		/>
+	);
+
 	return (
 		<div className="flex items-center gap-1">
 			<MixMeter className="max-md:hidden" />
+			{capcut && <VoiceOverControl />}
 			<TooltipProvider delayDuration={500}>
-				<ToolbarButton
-					icon={<HugeiconsIcon icon={MagnetIcon} />}
-					isActive={snappingEnabled}
-					pressed={snappingEnabled}
-					tooltip={t("timeline.snapping")}
-					action="toggle-snapping"
-					onClick={() => toggleSnapping()}
-				/>
-
-				<ToolbarButton
-					icon={<OcRippleIcon size={24} className="scale-110" />}
-					isActive={ripple.scope !== "off"}
-					pressed={ripple.scope !== "off"}
-					tooltip={t(ripple.onMain ? "timeline.rippleMain" : "timeline.ripple")}
-					action="toggle-ripple-editing"
-					onClick={ripple.toggle}
-				/>
+				{capcut ? <>{ripplesMain}{snaps}</> : <>{snaps}{ripplesMain}</>}
 			</TooltipProvider>
 
 			<div className="bg-border mx-1 h-6 w-px" />
 
 			<div className="flex items-center gap-1">
+				{capcut && (
+					<IconTooltip label={t("shortcuts.action.timeline-zoom-fit")} action="timeline-zoom-fit">
+						<Button
+							variant="text"
+							size="icon"
+							aria-label={t("shortcuts.action.timeline-zoom-fit")}
+							onClick={() => invokeAction("timeline-zoom-fit", undefined, "mouseclick")}
+						>
+							<HugeiconsIcon icon={ArrowExpandIcon} />
+						</Button>
+					</IconTooltip>
+				)}
 				{/* As - and = do: the timeline handles both (timeline-zoom-out, timeline-zoom-in). */}
 				<IconTooltip label={t("timeline.zoomOut")} action="timeline-zoom-out">
 					<Button
@@ -386,6 +426,17 @@ export function ToolbarRightSection({
 				</IconTooltip>
 			</div>
 		</div>
+	);
+}
+
+/** Two halves with a gap, as CapCut draws its cuts; the half that goes is dashed. */
+function CutIcon({ gone }: { gone?: "left" | "right" }) {
+	const half = (side: "left" | "right") => gone === side ? "2 2.4" : undefined;
+	return (
+		<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+			<path d="M4.5 4.5H9v15H4.5" strokeDasharray={half("left")} />
+			<path d="M19.5 4.5H15v15h4.5" strokeDasharray={half("right")} />
+		</svg>
 	);
 }
 

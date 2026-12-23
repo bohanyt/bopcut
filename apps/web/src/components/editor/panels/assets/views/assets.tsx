@@ -1054,6 +1054,7 @@ function MediaActions({
 				</Tooltip>
 			</TooltipProvider>
 			<Button
+				data-import-media=""
 				variant="outline"
 				onClick={onImport}
 				disabled={isProcessing}

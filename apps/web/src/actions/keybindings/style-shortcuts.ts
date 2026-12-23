@@ -90,10 +90,23 @@ export const STYLE_SHORTCUTS: Record<EditorStyle, StyleKeys> = {
 		["toggle-bookmark", ["m"]],
 	],
 	capcut: [
+		// Split, and Split all: S is no tool of its timeline.
 		["split-selected", ["ctrl+b"]],
+		["split", ["ctrl+shift+b"]],
 		// Delete left and Delete right.
 		["split-left", ["q"]],
 		["split-right", ["w"]],
+		// Select mode. Deselect moves off it.
+		["pointer-tool", ["a"]],
+		["deselect-all", ["alt+a"]],
+		// Deactivate clip.
+		["toggle-elements-visibility-selected", ["v"]],
+		// Main track magnet.
+		["toggle-ripple-editing", ["p"]],
+		["toggle-source-audio", ["ctrl+shift+s"]],
+		["timeline-zoom-in", ["ctrl+=", "="]],
+		["timeline-zoom-out", ["ctrl+-", "-"]],
+		["toggle-keyframe-lanes", ["alt+k", "u"]],
 		["toggle-bookmark", ["m"]],
 	],
 };

@@ -68,7 +68,7 @@ describe("each editor style's keys", () => {
 		expect(premiere.get("space")).toBe("toggle-play");
 
 		// The other styles take no key from snapping or the keyframe lanes for them.
-		for (const style of ["bopcut", "after-effects", "filmora", "capcut"] as const) {
+		for (const style of ["bopcut", "after-effects", "filmora"] as const) {
 			const keys = styleDefaultShortcuts(style);
 			expect(["n", "u", "shift+n", "y", "shift+u", "v"].map((key) => keys.get(key as never))).toEqual(["toggle-snapping", "toggle-keyframe-lanes", "roll-tool", "slip-tool", "slide-tool", "pointer-tool"]);
 		}
@@ -83,7 +83,11 @@ describe("each editor style's keys", () => {
 		expect(capcut.get("q")).toBe("split-left");
 		expect(capcut.get("w")).toBe("split-right");
 		expect(capcut.has("e")).toBe(false);
-		expect(capcut.get("s")).toBe("split");
+		// Select mode is A, V switches a clip off, P is the main track's magnet; S is no tool of the timeline.
+		expect(["a", "v", "p", "n", "u", "ctrl+shift+b", "ctrl+="].map((key) => capcut.get(key as never))).toEqual([
+			"pointer-tool", "toggle-elements-visibility-selected", "toggle-ripple-editing", "toggle-snapping", "toggle-keyframe-lanes", "split", "timeline-zoom-in",
+		]);
+		expect(capcut.has("s")).toBe(false);
 	});
 });
 

@@ -1,3 +1,4 @@
+import type { EditorStyle } from "@/editor/editor-style";
 import type { StaticMessageKey } from "@/i18n/translate";
 import { TightenPausesSection } from "@/editing/components/tighten-pauses-dialog";
 import type { ReactNode } from "react";
@@ -667,6 +668,18 @@ function getCompoundConfig({
 			buildMasksTab({ element }),
 		],
 	};
+}
+
+/** CapCut's tabs: Video, Audio, Speed, Animation and Mask, then what it has elsewhere. A tab not listed goes before them. */
+const CAPCUT_TABS = ["transform", "audio", "audioEffects", "speed", "animation", "masks", "effects"];
+
+/** A clip's tabs in the order, and with the first name, of the style's app. */
+export function styleTabs(tabs: PropertiesTabDef[], { style, type }: { style: EditorStyle; type: TimelineElement["type"] }): PropertiesTabDef[] {
+	if (style !== "capcut") return tabs;
+	const picture = type === "video" || type === "image" || type === "compound";
+	return tabs
+		.map((tab) => picture && tab.id === "transform" ? { ...tab, labelKey: "properties.videoTab" as const } : tab)
+		.sort((a, b) => CAPCUT_TABS.indexOf(a.id) - CAPCUT_TABS.indexOf(b.id));
 }
 
 export function getPropertiesConfig({

@@ -2421,6 +2421,7 @@ export const en = {
 	"rules.leftOutStill": "Left out: {count}. They need two keyframes first.",
 	"properties.toggleKeyframe": "Toggle {property} keyframe",
 	"properties.transform": "Transform",
+	"properties.videoTab": "Video",
 	"properties.transformAll": "Scale and place of {count} clips, each from its own (drag, or arrow keys)",
 	"properties.transformAllHandle": "Drag to change {name} of all selected clips",
 	"properties.transformKeyframed": "{count} clip(s) with keyframes on scale or place get a keyframe at the playhead. Where the playhead is not in the clip, all its keyframes change.",

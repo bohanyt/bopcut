@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { useEditor } from "@/editor/use-editor";
 import { useElementSelection } from "@/timeline/hooks/element/use-element-selection";
 import { usePropertiesStore } from "./stores/properties-store";
-import { getPropertiesConfig } from "./registry";
+import { getPropertiesConfig, styleTabs } from "./registry";
 import { EmptyView, ProjectFrameSummary } from "./empty-view";
 import { CaptionProperties } from "@/text/components/caption-properties";
 import { MultiVolumeControl } from "./components/multi-volume";
@@ -105,7 +105,7 @@ export function PropertiesPanel() {
 	const { element, track } = elementWithTrack;
 	const isTemplate = element.type === "compound" && editor.scenes.getScenes().some(({ id, template }) => id === element.sceneId && template);
 	const config = getPropertiesConfig({ element, mediaAssets, in3dScene, isTemplate });
-	const visibleTabs = config.tabs;
+	const visibleTabs = styleTabs(config.tabs, { style, type: element.type });
 
 	const storedTabId = activeTabPerType[element.type];
 	const isStoredTabVisible = visibleTabs.some((t) => t.id === storedTabId);
