@@ -37,9 +37,10 @@ test("a text set far too big, and one put at Y 5000, each come back with one lin
 
 test("a wide caption in a tall frame is under the app's buttons in the middle, not above them, and the fix says what helps (L017)", () => {
 	const tall = { width: 1080, height: 1920 };
+	const filled = () => main().map((clip) => ({ ...clip, params: { "transform.scaleX": 3.2, "transform.scaleY": 3.2 } }) as TimelineElement);
 	const at = (positionY: number) => {
-		const before = timeline(main());
-		const after = timeline(main(), [caption("wide", 1, { content: "i", fontSize: 1, "transform.positionX": 440, "transform.positionY": positionY })]);
+		const before = timeline(filled());
+		const after = timeline(filled(), [caption("wide", 1, { content: "i", fontSize: 1, "transform.positionX": 440, "transform.positionY": positionY })]);
 		return afterDraftChecks({ before: { root: before, scenes: [before] }, after: { root: after, scenes: [after] }, assets, canvas: tall, fps: 30, measure });
 	};
 	expect(at(-470)).toEqual([]);
@@ -108,7 +109,28 @@ test("a piece left with bars beside a clip of the same recording that fills the 
 	expect(told[0]).toStartWith(`The clip {agentId: "a~after"} at 4 s has bars around it`);
 	expect(told[0]).toContain("face-follow it, or set params.transform.scaleX and scaleY 3.17");
 	// All of them with bars, another recording, or one the person made small on purpose: as wanted.
-	expect(look(piece("a", 0), piece("a~after", 4))).toEqual([]);
-	expect(look(piece("a", 0, fill), piece("b", 4, {}, "media-b"))).toEqual([]);
-	expect(look(piece("a", 0, fill), piece("a~after", 4, { "transform.scaleX": 0.6, "transform.scaleY": 0.6 }))).toEqual([]);
+	const bars = (lines: string[]) => lines.filter((line) => line.includes("bars around it"));
+	expect(bars(look(piece("a", 0), piece("a~after", 4)))).toEqual([]);
+	expect(bars(look(piece("a", 0, fill), piece("b", 4, {}, "media-b")))).toEqual([]);
+	expect(bars(look(piece("a", 0, fill), piece("a~after", 4, { "transform.scaleX": 0.6, "transform.scaleY": 0.6 })))).toEqual([]);
+});
+
+test("a wide video put into a tall frame as it is, most of it empty, is told of with the ops that fill it (L030)", () => {
+	const tall = { width: 360, height: 640 }, wide = { width: 640, height: 360 };
+	const empty = { root: timeline([]), scenes: [timeline([])] };
+	const piece = (id: string, start: number, params = {}) => ({ ...video(id, start, 4), agentId: id, mediaId: "media-a", params }) as TimelineElement;
+	const look = (root: TScene, more = {}) => afterDraftChecks({ before: empty, after: { root, scenes: [root] }, assets, canvas: tall, fps: 30, measure, ...more });
+	const told = look(timeline([piece("a", 0)]));
+	expect(told).toHaveLength(1);
+	expect(told[0]).toMatch(/^Only 3\d% of the tall frame is filled at 0 s, by the wide video \{agentId: "a"\}; the rest is empty: fill it with the op face-follow/);
+	expect(told[0]).toContain("scaleX and scaleY 3.17");
+	// Cut into pieces it is said once.
+	expect(look(timeline([0, 4, 8, 12].map((at) => piece(`p${at}`, at))))).toHaveLength(1);
+	// Made to fill it, over a blurred copy, in a wide frame, or two that share the frame: nothing to say.
+	expect(look(timeline([piece("a", 0, { "transform.scaleX": 3.2, "transform.scaleY": 3.2 })]))).toEqual([]);
+	expect(look(timeline([piece("a", 0)]), { background: { type: "blur", blurIntensity: 20 } })).toEqual([]);
+	expect(look(timeline([piece("a", 0)]), { canvas: wide })).toEqual([]);
+	const half = { "transform.scaleX": 1.6, "transform.scaleY": 1.6 };
+	const shared = timeline([piece("game", 0, { ...half, "transform.positionY": -160 })], [piece("cam", 0, { ...half, "transform.positionY": 160 })]);
+	expect(look(shared)).toEqual([]);
 });

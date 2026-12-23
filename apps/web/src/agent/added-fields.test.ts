@@ -38,6 +38,7 @@ test("the clips inside a compound are checked too, and those name their track th
 });
 
 test("replace refuses it as add does", () => {
+	expect(run({ op: "set", match: { agentId: "title" }, animate: { in: "pop" } })[0].error).toContain("unknown field animate (how it comes in and goes out has its own op");
 	expect(run({ op: "replace", match: { agentId: "title" }, element: { text: "New", colour: "#fff" } })[0].error).toContain("unknown field colour;");
 	expect(run({ op: "replace", match: { agentId: "title" }, element: { text: "New" } })[0]).toMatchObject({ ok: true });
 });

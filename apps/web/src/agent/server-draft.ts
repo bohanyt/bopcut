@@ -384,7 +384,7 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 	const checks = change.length && rootAfter ? checksOrNone({
 		before: { root: scene, scenes: before }, after: { root: rootAfter, scenes: outcome.scenes },
 		// The stored type is the editor's media type.
-		assets: media as ReviewMedia[], canvas, fps: frameRateToFloat(project.settings.fps),
+		assets: media as ReviewMedia[], canvas, fps: frameRateToFloat(project.settings.fps), background: project.settings.background,
 		measure: createCanvas(1, 1).getContext("2d") as unknown as CanvasRenderingContext2D,
 	}) : [];
 	return finish({

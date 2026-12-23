@@ -91,7 +91,7 @@ Part of the [bopcut agent guide](../../AGENT.md): every draft op in a few lines 
 
 ### `add`
 
-Puts a new clip on a track: a file, a text, a shape or an icon. The track is made when there is none with that name. It must not overlap another clip there.
+Puts a new clip on a track: a file, a text, a shape or an icon. The track is made when there is none with that name. It must not overlap another clip there. A hook or title: the op template looks designed, plain text does not.
 
 - Fields: track {name, type? video|audio|text|graphic|effect, index? (0 = on top)}; element {agent_id, name, start or when (the words said then), duration, trimStart?, and one of asset {path, type, name} | mediaId | text | icon {name: cat, money, …: a colour emoji} | graphic {definitionId} | effect, sourceAudio? (a video's own sound), params?, keyframes?, animate?, effects?, speed?}. See topic element.
 - More: [workspace](workspace.md)

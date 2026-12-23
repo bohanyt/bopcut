@@ -260,6 +260,7 @@ const SET_INSTEAD: Record<string, string> = {
 	asset: "another file: replace-media",
 	text: "send params.content, or caption.text for a caption",
 	effectParams: "an effect's settings go in params on an adjustment layer, and in effects: [{type, params}] on a clip",
+	animate: 'how it comes in and goes out has its own op: {"op": "animate", match, in, out}',
 	type: "another kind of clip: replace",
 	effectType: "another kind of clip: replace",
 	id: "name the clip in match",
