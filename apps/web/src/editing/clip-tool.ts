@@ -19,7 +19,7 @@ import { type MediaTime, mediaTimeFromSeconds, mediaTimeToSeconds } from "@/wasm
 
 export type ClipTool = "separate" | "cutout" | "upscale" | "model3d" | "rig";
 /** The server routes a clip tool runs on: the optional tools, and what FFmpeg does by itself. */
-export type ClipToolRoute = ClipTool | "denoise" | "remove-area" | "reverse" | "stabilize";
+export type ClipToolRoute = ClipTool | "denoise" | "remove-area" | "reverse" | "stabilize" | "character";
 
 /** Whether the server has each tool's command: null until asked (once per page). */
 export const useClipTools = create<Record<ClipTool, boolean | null>>(() => ({ separate: null, cutout: null, upscale: null, model3d: null, rig: null }));
@@ -100,7 +100,7 @@ export function sentRange(element: SeparableClip | ImageElement, handles = 0): S
  * its answer into Media, and executes `command` with them if the clip still plays the same range of the
  * same media. `command` may give null: the files hold nothing to put in.
  */
-export async function runClipTool<Answer extends { duration?: number }>({ editor, clip, sceneId, tool, t, accepts, files, command, fetchImpl = fetch, texts, options, handles = 0 }: {
+export async function runClipTool<Answer extends { duration?: number }>({ editor, clip, sceneId, tool, t, accepts, files, command, fetchImpl = fetch, texts, options, handles = 0, follow }: {
 	editor: EditorCore; clip: ElementRef; tool: ClipToolRoute; t: Translate; fetchImpl?: typeof fetch;
 	/** The clip's scene, when the person may open another one meanwhile and `command` still changes this one. */
 	sceneId?: string;
@@ -112,6 +112,8 @@ export async function runClipTool<Answer extends { duration?: number }>({ editor
 	files: (answer: Answer, clipName: string) => ClipToolFile[];
 	command: (parts: ImportedPart[], answer: Answer, sent: SentRange) => Command | null | Promise<Command | null>;
 	texts: (name: string) => ClipToolTexts;
+	/** For a run of minutes: what it is doing now, read this often while the server works; null leaves the notice as it is. */
+	follow?: { everyMs: number; read: (name: string, signal: AbortSignal) => Promise<string | null> };
 }) {
 	const tracksOfClip = () => (sceneId ? editor.scenes.getScenes().find(({ id }) => id === sceneId) : editor.scenes.getActiveSceneOrNull())?.tracks;
 	const find = () => {
@@ -135,13 +137,18 @@ export async function runClipTool<Answer extends { duration?: number }>({ editor
 	const sessionSignal = editor.project.getSessionSignal();
 	const cancel = new AbortController();
 	const signal = AbortSignal.any([cancel.signal, sessionSignal]);
-	const id = toast.loading(say.running, {
-		duration: Number.POSITIVE_INFINITY,
-		action: { label: t("common.cancel"), onClick: () => cancel.abort() },
-	});
+	const notice = { duration: Number.POSITIVE_INFINITY, action: { label: t("common.cancel"), onClick: () => cancel.abort() } };
+	const id = toast.loading(say.running, notice);
 	markRunning(clip.elementId, true);
+	let asking = true, reading = false;
+	const followed = follow && setInterval(() => {
+		if (reading) return;
+		reading = true;
+		void follow.read(element.name, signal).then((text) => { if (asking && text) toast.loading(text, { ...notice, id }); }, () => {}).finally(() => { reading = false; });
+	}, follow.everyMs);
 	try {
-		const answer = await askClipTool<Answer>({ tool, body: { ...options, projectId, mediaId, ...sent }, signal, failed: say.failedServer, fetchImpl });
+		const answer = await askClipTool<Answer>({ tool, body: { ...options, projectId, mediaId, ...sent }, signal, failed: say.failedServer, fetchImpl })
+			.finally(() => { asking = false; clearInterval(followed); });
 		// Into Media, as files the person could have dropped there.
 		const session = { projectId, signal: sessionSignal };
 		const parts: ImportedPart[] = [];
