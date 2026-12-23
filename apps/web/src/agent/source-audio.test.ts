@@ -6,6 +6,7 @@ mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompo
 mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false }));
 const { buildBundleScenes } = await import("./importer");
 const { computeAgentDraft } = await import("./draft");
+const { audibleClips } = await import("./packed-transcript");
 
 const clip = (agent_id: string, extra: Record<string, unknown> = {}) => ({ agent_id, name: agent_id, start: 0, duration: 2, asset: "clip", ...extra });
 
@@ -19,6 +20,33 @@ describe("a video's own sound", () => {
 		const [quiet, loud] = tracks.main.elements as VideoElement[];
 		expect(quiet.isSourceAudioEnabled).toBe(false);
 		expect(loud.isSourceAudioEnabled).toBe(true);
+	});
+
+	const video = { id: "m", name: "clip", type: "video", width: 1920, height: 1080, duration: 10, hasAudio: true } as const;
+	const scene = (overlay: unknown[] = []) => [{
+		id: "main", name: "main", isMain: true, bookmarks: [], createdAt: new Date(0), updatedAt: new Date(0),
+		tracks: { main: { id: "t-main", name: "Main", type: "video", muted: false, hidden: false, elements: [] }, overlay, audio: [] },
+	}] as unknown as TScene[];
+	const add = (scenes: TScene[], extra: Record<string, unknown> = {}) => computeAgentDraft({
+		scenes, rootSceneId: "main", ripple: false, canvas: { width: 1080, height: 1920 }, fps: { numerator: 30, denominator: 1 },
+		ops: [{ op: "add", track: { name: "Clip" }, element: clip("talk", extra) }] as never, mediaFor: () => video as never,
+	});
+	const heard = (scenes: TScene[]) => audibleClips(scenes[0], scenes, [video]).map(({ element }) => element.agentId);
+
+	test("a clip added with its sound on is heard, also on a new track (L020)", () => {
+		expect(heard(add(scene(), { sourceAudio: true }).scenes)).toEqual(["talk"]);
+		expect(heard(add(scene()).scenes)).toEqual([]);
+		const { tracks } = buildBundleScenes({
+			bundle: { name: "t", width: 1920, height: 1080, assets: [], audio: [], main: [], overlay: [{ name: "Clip", type: "video", elements: [clip("quiet"), { ...clip("loud", { sourceAudio: true }), start: 2 }] }] } as never,
+			media: new Map([["clip", video]]), sceneId: "main",
+		});
+		expect(heard([{ ...scene()[0], tracks }])).toEqual(["loud"]);
+	});
+
+	test("a clip added with its sound on to a muted track is told of", () => {
+		const muted = () => scene([{ id: "t-clip", name: "Clip", type: "video", muted: true, hidden: false, elements: [] }]);
+		expect(add(muted(), { sourceAudio: true }).results[0]).toMatchObject({ ok: true, warnings: [expect.stringContaining("track Clip is muted")] });
+		expect(add(muted()).results[0].warnings).toBeUndefined();
 	});
 });
 

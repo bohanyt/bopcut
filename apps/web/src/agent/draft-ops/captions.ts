@@ -78,6 +78,7 @@ export function captionsOp(ctx: DraftContext, op: OpOf<"captions">, result: any)
 		}));
 		clips = clips.filter(({ element }) => chosen.has(element.id));
 	}
+	if (!clips.length) throw new Error("captions: nothing is heard here: a video plays its sound only when it was added with sourceAudio: true, on a track that is not muted");
 	const heard = heardWords(clips, true);
 	if (!heard) throw new Error("captions: no clip heard here has words with their times; get their words first, or give them with words ops");
 

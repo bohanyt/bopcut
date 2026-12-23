@@ -114,10 +114,10 @@ export function placeAgentElement({ tracks, sceneId, e, ref, ctx, prepare }: {
 	// A track id (replace keeps the element's own track) wins when the type fits.
 	let track: any = (ref.id ? orderedTracks(tracks).find((t) => t.id === ref.id && t.type === type) : undefined) ?? findTrackByName(orderedTracks(tracks), ref.name, type);
 	const isNew = !track;
-	// A compound's own audio plays only on an unmuted track.
-	if (isNew) track = createAgentTrack(type, ref.name, { muted: !e.compound });
+	if (isNew) track = createAgentTrack(type, ref.name);
 	// Whatever name, alias or id reached it: a clip put there would be stuck under the lock.
 	else if (track.locked) throw new Error(`locked: track ${track.name} is locked in the editor; ask the person to unlock it`);
+	else if (type === "video" && track.muted && e.sourceAudio === true) ctx.warnings?.push(`track ${track.name} is muted, so the sound of ${e.agent_id ?? e.name} is not heard: put it on another track, or ask the person to unmute it`);
 	element ??= buildAgentElement({ e, media: ctx.mediaFor(e), trackId: track.id, sceneId, canvas: ctx.canvas, keyframes: ctx.keyframes, trackType: type, attachments: ctx.attachments, rules: ctx.rules, motions: ctx.motions, warnings: ctx.warnings });
 	if (prepare) element = prepare(element, track);
 	if (isNew) {
@@ -144,7 +144,7 @@ export function buildAgentCompound({ e, hostSceneId, ctx }: { e: AgentElement; h
 	const place = (el: AgentElement, ref: AgentTrackRef) => placeAgentElement({ tracks, sceneId: scene.id, e: el, ref, ctx });
 	for (const el of content.main ?? []) place(el, { name: "Main", type: "video" });
 	for (const def of content.overlay ?? []) {
-		const track = createAgentTrack(def.type, def.name, { muted: !(def.elements ?? []).some((el) => el.compound) });
+		const track = createAgentTrack(def.type, def.name);
 		tracks.overlay.push(track);
 		for (const el of def.elements ?? []) {
 			if (el.compound) {

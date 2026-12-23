@@ -152,7 +152,7 @@ function place({ rootSceneId, editTracks }: DraftContext, op: MulticamOp, piece:
 		let track = findTrackByName(orderedTracks(tracks), name, "video");
 		if (track?.locked) throw new Error(`locked: track ${track.name} is locked in the editor; ask the person to unlock it`);
 		if (!track) {
-			track = createAgentTrack("video", name, { muted: false }) as TimelineTrack;
+			track = createAgentTrack("video", name) as TimelineTrack;
 			tracks.overlay.splice(Math.max(0, Math.min(index, tracks.overlay.length)), 0, track as (typeof tracks.overlay)[number]);
 		}
 		if (!canPlaceTimeSpansOnTrack({ track, timeSpans: [piece] })) throw new Error(`multicam: the clip would overlap another clip on ${track.name}; give another start or track`);
