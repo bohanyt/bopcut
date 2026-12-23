@@ -11,7 +11,7 @@ import type { AgentElement } from "./elements";
 
 /** Every field of an added element (the type keeps this list complete). */
 const ELEMENT_FIELDS: Record<keyof AgentElement, true> = {
-	agent_id: true, name: true, start: true, duration: true, trimStart: true, sourceAudio: true, asset: true, mediaId: true, cut: true, startAtWord: true, endAfterWord: true,
+	agent_id: true, name: true, start: true, duration: true, trimStart: true, when: true, sourceAudio: true, asset: true, mediaId: true, cut: true, startAtWord: true, endAfterWord: true,
 	model3d: true, effect: true, effectParams: true, graphic: true, icon: true, text: true, group: true, params: true, size: true, caption: true, keyframes: true, rules: true, motions: true,
 	animate: true, speed: true, maintainPitch: true, muteRamp: true, masks: true, effects: true, compound: true, captionOf: true, attachTo: true,
 };

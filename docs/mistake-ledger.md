@@ -35,6 +35,7 @@ New entries take the next ID. `apps/web/src/agent/mistake-ledger.test.ts` fails 
 | L021 | The end of a vertical short had bars above and below: after the pauses were cut, the face was followed on the first piece only, and no check saw it. | #2138 | `apps/web/src/reframe/__tests__/face-follow-op.test.ts` › the pieces cut off a clip follow the face with it, cut before the draft or in it (L021) |
 | L022 | One frame of the shot below flashed at a cut shared by two tracks: the seconds of one clip were rounded up, a hair past the frame. | #2145 | `apps/web/src/agent/touching.test.ts` › rounded seconds stand for a frame: a clip that follows a shot on another track starts and ends with it, without a flash (L022) |
 | L023 | A clip could not be split into the game and the facecam in the draft that added it: the size of its picture was looked up in the project only. | #2145 | `apps/web/src/reframe/__tests__/split-layout-op.test.ts` › a clip added in the same draft can be split: its size comes with its file (L023) |
+| L024 | Captions grew and moved with a zoom on the face: the zoom was put above every track, with `index: 0`. | #2148 | `apps/web/src/agent/when.test.ts` › a clip starts as its words are said and lasts as long as they do, and a zoom leaves the captions their size (L024) |
 
 ## Scorecard
 

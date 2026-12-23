@@ -80,8 +80,10 @@ test("three alike fold into one line, and more than five kinds of finding end wi
 	const before = timeline(main());
 	const many = timeline(main(), [1, 3, 5, 7].map((at) => caption(`c${at}`, at, { "transform.positionX": 700 })));
 	expect(checks(before, many)).toEqual([
-		`4 like this, the first: Text "Hello there" {agentId: "c1"} at 1 s goes outside the frame: set params.transform.positionX/Y nearer 0.`,
+		`4 like this, the first: Text "Hello there" {agentId: "c1"} at 1 s goes outside the frame: set params.transform.positionX/Y nearer 0. All of them at once: match {track: "Text"}.`,
 	]);
+	// One that sits right on that track would be moved too, so it is not proposed.
+	expect(checks(before, timeline(main(), [...[1, 3, 5, 7].map((at) => caption(`c${at}`, at, { "transform.positionX": 700 })), caption("fine", 9)]))[0]).not.toContain("at once");
 	// Six lines, past the limit: two texts outside, a flash of one frame, a gap, two texts at the edge.
 	const frame = 1 / 30;
 	const busy = timeline([video("a", 0, 4), video("c", 8, 2), video("b", 10, frame), video("d", 10 + frame, 2 - frame)], [

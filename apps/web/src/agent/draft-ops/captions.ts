@@ -1,7 +1,7 @@
 // The captions op: captions made from the words the timeline's clips have, as Make captions in the Captions panel does
 // it, so an agent does not write out every caption with its words.
 import type { DraftContext, OpOf } from "./context";
-import { audibleClips } from "../packed-transcript";
+import { heardClips } from "./heard";
 import { captionStyle, type AgentCaption } from "../captions";
 import { type AgentMatch, orderedTracks, resolveMatch } from "../scene-graph";
 import type { ParamValues } from "@/params";
@@ -40,7 +40,7 @@ const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, 
 const record = (value: unknown) => value === undefined || (typeof value === "object" && value !== null && !Array.isArray(value));
 
 export function captionsOp(ctx: DraftContext, op: OpOf<"captions">, result: any): void {
-	const { rootSceneId, canvas, wordsFor, scriptWordsOf, hasSound, sceneOf } = ctx;
+	const { rootSceneId, canvas, sceneOf } = ctx;
 	const unknown = Object.keys(op).filter((key) => !(key in FIELDS) && !COMMON.has(key));
 	if (unknown.length) throw new Error(`captions: unknown field${unknown.length > 1 ? "s" : ""} ${unknown.join(", ")}; it takes count, match, track, preset, style, highlight and params`);
 	const { count = DEFAULT_WORDS_PER_CAPTION, track: trackName = "Captions" } = op;
@@ -53,14 +53,8 @@ export function captionsOp(ctx: DraftContext, op: OpOf<"captions">, result: any)
 
 	// What is heard, and its words: the clip's own, else what the script says a take of it says.
 	const root = sceneOf(rootSceneId);
-	const guessed = new Set<string>();
-	const media = [...new Set(ctx.list.flatMap(({ tracks }) => orderedTracks(tracks).flatMap((track): TimelineElement[] => track.elements).flatMap((element) => ("mediaId" in element && element.mediaId ? [element.mediaId] : []))))].map((id) => {
-		// An empty list is a recording that was listened to, with no speech in it.
-		const own = wordsFor(id), script = own ? undefined : scriptWordsOf?.(id);
-		if (script) guessed.add(id);
-		return { id, name: id, hasAudio: hasSound(id), words: script ? [...script] : own };
-	});
-	let clips = audibleClips(root, ctx.list, media);
+	const { clips: all, guessed } = heardClips(ctx);
+	let clips = all;
 	const nameOf = (element: TimelineElement) => element.agentId ?? element.name;
 	if (op.match !== undefined) {
 		const list = Array.isArray(op.match) ? op.match : [op.match];
@@ -90,14 +84,14 @@ export function captionsOp(ctx: DraftContext, op: OpOf<"captions">, result: any)
 		.map((cue) => ({ ...cue, captionOf: cue.captionOf !== undefined && own.has(cue.captionOf) ? cue.captionOf : undefined }));
 	const cues = inOrder(highlightCueKeywords({ cues: spoken, keywords })).map(({ caption }) => caption);
 
-	const shown = orderedTracks(root.tracks).flatMap((track) => (track.type !== "text" || track.hidden ? [] : track.elements)).flatMap((element) => (element.type === "text" && element.caption
-		? [{ element, start: element.startTime / TICKS_PER_SECOND, end: (element.startTime + element.duration) / TICKS_PER_SECOND, words: new Set(plain(String(element.params.content ?? ""))) }] : []));
+	const shown = orderedTracks(root.tracks).flatMap((track) => (track.type !== "text" || track.hidden ? [] : track.elements.map((element) => ({ element, track: track.name })))).flatMap(({ element, track }) => (element.type === "text" && element.caption
+		? [{ element, track, start: element.startTime / TICKS_PER_SECOND, end: (element.startTime + element.duration) / TICKS_PER_SECOND, words: new Set(plain(String(element.params.content ?? ""))) }] : []));
 	if (!cues.length) throw new Error("captions: the words of these clips are empty");
 	const there = cues.flatMap((cue) => {
 		const saying = plain(cue.text);
 		return (saying.length && shown.find(({ start, end, words }) => start < cue.startTime + cue.duration && end > cue.startTime && saying.every((word) => words.has(word)))) || [];
 	});
-	if (there.length * 2 > cues.length) throw new Error(`captions: these words have captions already (${nameOf(there[0].element)} and others); words-per-caption makes them shorter, or delete them first`);
+	if (there.length * 2 > cues.length) throw new Error(`captions: these words have captions already (${nameOf(there[0].element)} and others); words-per-caption makes them shorter, {op: "set", match: {track: ${JSON.stringify(there[0].track)}}, params} moves or restyles them all`);
 
 	const style = captionStyle({ style: op.style, highlight: op.highlight });
 	const preset = Object.keys(style).length ? { ...prep?.preset, name: prep?.preset?.name ?? "Style", style: { ...prep?.preset?.style, ...style } } : prep?.preset;

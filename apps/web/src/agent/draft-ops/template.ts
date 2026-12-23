@@ -1,6 +1,7 @@
 // The template op puts a ready-made design on the timeline, filled in; `fields` and `template` of a set op change one later.
 import type { DraftContext, OpOf } from "./context";
 import { checkAgentDuration, createAgentTrack, secs } from "../elements";
+import { saidOnTimeline } from "./heard";
 import { mergeHumanFields } from "../human-conflicts";
 import { type ElementHit, orderedTracks, resolveCompoundTarget } from "../scene-graph";
 import { assertNotStale, StaleError } from "../stale";
@@ -20,7 +21,7 @@ import { isLockedElement, lockedClipError } from "@/timeline/lock";
 import { canPlaceTimeSpansOnTrack } from "@/timeline/placement/overlap";
 import { generateUUID } from "@/utils/id";
 
-const FIELDS = ["template", "start", "duration", "fields", "agent_id", "name", "track"];
+const FIELDS = ["template", "start", "when", "duration", "fields", "agent_id", "name", "track"];
 const ANY_OP = ["op", "onConflict", "take", "force"];
 
 function valuesOf(fields: unknown): Record<string, unknown> {
@@ -72,7 +73,9 @@ export function templateOp(ctx: DraftContext, op: OpOf<"template">, result: any)
 		const meant = unknown.filter((key) => (own?.file ?? definition)!.fields.some(({ id }) => id === key));
 		throw new Error(`template: unknown field${unknown.length > 1 ? "s" : ""} ${unknown.join(", ")}${meant.length ? ` (what is filled in goes in fields: {"${meant[0]}": …})` : ""}; template takes ${FIELDS.join(", ")}`);
 	}
-	if (typeof op.start !== "number" || !(op.start >= 0 && Number.isFinite(op.start))) throw new Error("template: start must be 0 or more");
+	const start = op.when === undefined ? op.start : saidOnTimeline(ctx, op.when, result).start;
+	if (op.when !== undefined && op.start !== undefined) throw new Error("template: when gives the start: leave start out");
+	if (typeof start !== "number" || !(start >= 0 && Number.isFinite(start))) throw new Error("template: start must be 0 or more, or when: the words said there");
 	if (op.name !== undefined && (typeof op.name !== "string" || !op.name.trim())) throw new Error("template: name must be text that is not empty");
 	if (op.track !== undefined && typeof op.track?.name !== "string") throw new Error("template: track needs {name}");
 	checkAgentDuration({ agent_id: op.agent_id, name: op.name ?? op.template, duration: op.duration });
@@ -84,7 +87,7 @@ export function templateOp(ctx: DraftContext, op: OpOf<"template">, result: any)
 	const { scene, element } = definition ? buildTemplate({ definition, locale: "en", ...given }) : buildOwnTemplate({ ...own!, ...given });
 	checkPictures(ctx, scene, values);
 	const name = op.name?.trim() ?? element.name;
-	const clip = { ...element, id: generateUUID(), name, startTime: secs(op.start), ...(op.agent_id && { agentId: op.agent_id }) };
+	const clip = { ...element, id: generateUUID(), name, startTime: secs(start), ...(op.agent_id && { agentId: op.agent_id }) };
 	ctx.list = [...ctx.list, { ...scene, name }];
 	result.track = ctx.editTracks(target.sceneId, (tracks) => {
 		const track = trackFor(tracks, op.track, clip);

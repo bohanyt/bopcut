@@ -19,6 +19,8 @@ import type { PendingMotions } from "./motions";
 import { agentMaskPath, buildAgentMasks, maskedSize } from "./masks";
 import type { FrameRate } from "opencut-wasm";
 import { framed } from "./touching";
+import { ZOOM_EFFECT } from "@/effects/definitions/looks";
+import { underTitles } from "@/timeline/placement/insert-index";
 import { findTrackByName } from "./track-names";
 import { orderedTracks } from "./scene-graph";
 import { checkAddedFields, paramWarnings } from "./added-fields";
@@ -127,7 +129,7 @@ export function placeAgentElement({ tracks, sceneId, e, ref, ctx, prepare }: {
 	if (prepare) element = prepare(element, track);
 	if (isNew) {
 		if (type === "audio") tracks.audio.push(track);
-		else tracks.overlay.splice(Math.max(0, Math.min(ref.index ?? 0, tracks.overlay.length)), 0, track);
+		else tracks.overlay.splice(Math.max(0, Math.min(ref.index || (e.effect === ZOOM_EFFECT ? underTitles(tracks) : 0), tracks.overlay.length)), 0, track);
 	}
 	track.elements.push(element);
 	return { trackId: track.id, element };

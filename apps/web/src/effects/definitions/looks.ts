@@ -3,6 +3,7 @@ import type { ParamValues } from "@/params";
 
 export const RGB_SPLIT_EFFECT = "rgb-split";
 export const PIXELATE_EFFECT = "pixelate";
+export const ZOOM_EFFECT = "zoom";
 
 /** Sizes are in pixels of a frame whose short side is 1080, so a 4K export looks like the preview. */
 const REFERENCE_SHORT_SIDE = 1080;
@@ -44,6 +45,17 @@ export function buildPixelatePasses({ effectParams, width, height }: Frame): Eff
 export function buildMirrorPasses({ effectParams }: Frame): EffectPass[] {
 	const side = Math.max(0, MIRROR_SIDES.findIndex((value) => value === effectParams.side));
 	return [{ shader: "mirror", uniforms: { u_side: side, u_position: within(effectParams.position, 50, 0, 100) / 100 } }];
+}
+
+/**
+ * One pass of `zoom.wgsl`: `amount` is the size in percent, reached `ease` seconds after the clip or layer starts, slow at
+ * both ends of the way. The point at `centerX` and `centerY` stays where it is. None at 100.
+ */
+export function buildZoomPasses({ effectParams, time = 0 }: Frame): EffectPass[] {
+	const ease = within(effectParams.ease, 0.2, 0, 60), way = ease ? Math.max(0, Math.min(1, time / ease)) : 1;
+	const times = 1 + (within(effectParams.amount, 120, 100, 400) / 100 - 1) * way * way * (3 - 2 * way);
+	if (times <= 1) return [];
+	return [{ shader: "zoom", uniforms: { u_times: times, u_across: within(effectParams.centerX, 50, 0, 100) / 100, u_down: within(effectParams.centerY, 50, 0, 100) / 100 } }];
 }
 
 /** One pass of `old_film.wgsl`, or none with both settings at 0. `time` is seconds since the clip or layer started. */
@@ -119,6 +131,20 @@ export const mirrorEffectDefinition: EffectDefinition = {
 		{ key: "position", labelKey: "params.mirrorPosition", default: 50, ...PERCENT },
 	],
 	renderer: drawnBy(buildMirrorPasses),
+};
+
+export const zoomEffectDefinition: EffectDefinition = {
+	type: ZOOM_EFFECT,
+	name: "Zoom",
+	nameKey: "settings.zoomEffect",
+	keywords: ["zoom", "punch in", "push in", "zoom in", "close-up", "emphasis", "camera", "perbesar", "dekatkan", "tekankan", "kamera"],
+	params: [
+		{ key: "amount", labelKey: "params.zoomAmount", type: "number", default: 120, min: 100, max: 400, step: 1, slider: { max: 200 } },
+		{ key: "ease", labelKey: "params.zoomEase", type: "number", default: 0.2, min: 0, max: 60, step: 0.05, slider: { max: 3 } },
+		{ key: "centerX", labelKey: "params.zoomCenterX", default: 50, ...PERCENT },
+		{ key: "centerY", labelKey: "params.zoomCenterY", default: 50, ...PERCENT },
+	],
+	renderer: drawnBy(buildZoomPasses),
 };
 
 export const oldFilmEffectDefinition: EffectDefinition = {

@@ -9,7 +9,7 @@
         "@types/react-dom": "^19.2.3",
         "better-auth": "^1.7.25",
         "next": "16.4.6",
-        "opencut-wasm": "file:rust/wasm/opencut-wasm-0.2.10-bopencut.35.tgz",
+        "opencut-wasm": "file:rust/wasm/opencut-wasm-0.2.10-bopencut.36.tgz",
       },
       "devDependencies": {
         "@eslint/js": "^9.39.4",
@@ -59,7 +59,7 @@
         "motion": "^12.18.1",
         "next": "16.4.6",
         "next-themes": "^0.4.4",
-        "opencut-wasm": "file:../../rust/wasm/opencut-wasm-0.2.10-bopencut.35.tgz",
+        "opencut-wasm": "file:../../rust/wasm/opencut-wasm-0.2.10-bopencut.36.tgz",
         "pg": "^8.16.2",
         "postgres": "^3.4.5",
         "radix-ui": "^1.4.3",
@@ -1693,7 +1693,7 @@
 
     "onnxruntime-web": ["onnxruntime-web@1.22.0-dev.20250409-89f8206ba4", "", { "dependencies": { "flatbuffers": "^25.1.24", "guid-typescript": "^1.0.9", "long": "^5.2.3", "onnxruntime-common": "1.22.0-dev.20250409-89f8206ba4", "platform": "^1.3.6", "protobufjs": "^7.2.4" } }, "sha512-0uS76OPgH0hWCPrFKlL8kYVV7ckM7t/36HfbgoFw6Nd0CZVVbQC4PkrR8mBX8LtNUFZO25IQBqV2Hx2ho3FlbQ=="],
 
-    "opencut-wasm": ["opencut-wasm@rust/wasm/opencut-wasm-0.2.10-bopencut.35.tgz", {}, "sha512-OL0g1WYYzRS0mfcKz6G+cBlphhGor1+D4fMGIdRv+Ty4BoEFmyhn16XJ2w3EA6ELG/0iBvzXJeFQ/PBY+ovIXg=="],
+    "opencut-wasm": ["opencut-wasm@rust/wasm/opencut-wasm-0.2.10-bopencut.36.tgz", {}, "sha512-lsaH/D7P62eMWZpgQjpm7qUmy8Dl/gsbuNewY3ZTr5fURDtk8kgUdvAltxnohCutXFsesPI3qBsyzdOK6AoA0A=="],
 
     "optionator": ["optionator@0.9.4", "", { "dependencies": { "deep-is": "^0.1.3", "fast-levenshtein": "^2.0.6", "levn": "^0.4.1", "prelude-ls": "^1.2.1", "type-check": "^0.4.0", "word-wrap": "^1.2.5" } }, "sha512-6IpQ7mKUxRcZNLIObR0hz7lxsapSSIYNZJwXPGeF0mTVqGKFIXj1DQcMoT22S3ROcLyY/rz0PWaWZ9ayWmad9g=="],
 
@@ -2143,7 +2143,7 @@
 
     "@opencut/web/@content-collections/core": ["@content-collections/core@0.14.3", "", { "dependencies": { "@standard-schema/spec": "^1.0.0", "camelcase": "^8.0.0", "chokidar": "^4.0.3", "esbuild": "^0.25.11", "gray-matter": "^4.0.3", "p-limit": "^6.1.0", "picomatch": "^4.0.2", "pluralize": "^8.0.0", "serialize-javascript": "^7.0.3", "tinyglobby": "^0.2.5", "yaml": "^2.4.5" }, "peerDependencies": { "typescript": "^5.0.2" } }, "sha512-nbgfRswxudlKDBEO2AXVGGfsFMlenV2iVjNDddQGWD0qk3lBDkTRJy0AqdBvBOccB8/cj95nJyXEVocRRNyUcA=="],
 
-    "@opencut/web/opencut-wasm": ["opencut-wasm@../../rust/wasm/opencut-wasm-0.2.10-bopencut.35.tgz", {}, "sha512-OL0g1WYYzRS0mfcKz6G+cBlphhGor1+D4fMGIdRv+Ty4BoEFmyhn16XJ2w3EA6ELG/0iBvzXJeFQ/PBY+ovIXg=="],
+    "@opencut/web/opencut-wasm": ["opencut-wasm@../../rust/wasm/opencut-wasm-0.2.10-bopencut.36.tgz", {}, "sha512-lsaH/D7P62eMWZpgQjpm7qUmy8Dl/gsbuNewY3ZTr5fURDtk8kgUdvAltxnohCutXFsesPI3qBsyzdOK6AoA0A=="],
 
     "@opencut/web/typescript": ["typescript@5.9.3", "", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw=="],
 

@@ -5,7 +5,8 @@ import type { CompoundElement, ElementRef, SceneTracks, TScene, TimelineElement,
 import { isCompoundElement, isCompoundScene, sceneReachesScene } from "@/timeline/compound";
 import { uncutAgentId } from "@/timeline/range-cut";
 
-export type AgentMatch = { agentId?: string; id?: string; sceneId?: string; scene?: string; path?: string[]; strict?: boolean };
+/** `track` names a whole track, in the ops that can change one at once (draft-ops/whole-track). */
+export type AgentMatch = { agentId?: string; id?: string; track?: string; sceneId?: string; scene?: string; path?: string[]; strict?: boolean };
 export type SceneInstance = { sceneId: string; path: string[]; chain: CompoundElement[] };
 export type ElementHit = { sceneId: string; track: TimelineTrack; index: number; element: TimelineElement };
 export type ElementAddress = { sceneId: string; trackId: string | null; id: string; agentId: string | null; path: string[] | null };
@@ -175,7 +176,7 @@ const isMatch = (value: unknown): value is AgentMatch =>
  */
 export function resolveMatch(scenes: TScene[], rootSceneId: string, match: unknown): { hit: ElementHit } | { error: string } {
 	if (!isMatch(match) || !((typeof match.id === "string" && match.id) || (typeof match.agentId === "string" && match.agentId))) {
-		return { error: "invalid match: give agentId or id" };
+		return { error: `invalid match: give agentId or id${isMatch(match) && match.track !== undefined ? " (only set, animate and delete take a whole track)" : ""}` };
 	}
 	let sceneIds: string[];
 	const strict = match.strict === true;
