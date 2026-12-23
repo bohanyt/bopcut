@@ -214,7 +214,7 @@ Splits a video clip where its picture changes shot.
 
 Makes captions from the words that the timeline's clips have. A recording without words needs get_words first.
 
-- Fields: count? (words in each, default 3), preset? (a text style by name), style? (text params), highlight? {color}, match? (only these voices), track?, params? (place).
+- Fields: count? (words in each, default 3), preset? (a text style from list_presets; default the person's, else Bold), style? (text params), highlight? {color}, match? (only these voices), track?, params? (place).
 - More: [captions](captions.md)
 
 ```json

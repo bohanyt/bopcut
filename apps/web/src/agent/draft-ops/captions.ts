@@ -13,6 +13,7 @@ import { heardWords, markGuessed, withoutWords, wordAt } from "@/subtitles/store
 import { linkCuesToSpeakers } from "@/subtitles/voice-link";
 import { getTextMeasurementContext } from "@/text/measure-element";
 import type { TextStylePreset } from "@/text/presets";
+import { STARTER_PRESETS } from "@/text/starter-presets";
 import type { TimelineElement } from "@/timeline";
 import { DEFAULT_WORDS_PER_CAPTION } from "@/transcription/caption-defaults";
 import { fixWords } from "@/transcription/glossary";
@@ -21,7 +22,8 @@ import { TICKS_PER_SECOND } from "@/wasm";
 
 /**
  * At most `count` words each, of the clips of `match` (without it, everything heard), on the text track named `track`.
- * `preset`, `style` and `highlight` as in a caption's own; without a preset, the person's default text preset. `params`
+ * `preset`, `style` and `highlight` as in a caption's own; without a preset, the person's default text preset, and with
+ * neither that nor a `style`, a starter one: Bold in a tall frame, Keyword in another. `params`
  * go on every caption after it is placed (a position, a size).
  */
 export type CaptionsOp = {
@@ -94,7 +96,9 @@ export function captionsOp(ctx: DraftContext, op: OpOf<"captions">, result: any)
 	if (there.length * 2 > cues.length) throw new Error(`captions: these words have captions already (${nameOf(there[0].element)} and others); words-per-caption makes them shorter, {op: "set", match: {track: ${JSON.stringify(there[0].track)}}, params} moves or restyles them all`);
 
 	const style = captionStyle({ style: op.style, highlight: op.highlight });
-	const preset = Object.keys(style).length ? { ...prep?.preset, name: prep?.preset?.name ?? "Style", style: { ...prep?.preset?.style, ...style } } : prep?.preset;
+	// Nobody chose a look: one that reads on any picture, not plain white letters. A style of any kind, {} too, is a choice.
+	const look = prep?.preset ?? (op.style === undefined ? STARTER_PRESETS.find(({ name }) => name === (canvas.height > canvas.width ? "Bold" : "Keyword")) : undefined);
+	const preset = Object.keys(style).length ? { ...look, name: look?.name ?? "Style", style: { ...look?.style, ...style } } : look;
 	const taken = new Set(ctx.list.flatMap((scene) => orderedTracks(scene.tracks).flatMap((track) => track.elements.flatMap(({ agentId }: TimelineElement) => agentId ?? []))));
 	const measuring = getTextMeasurementContext() as CanvasRenderingContext2D;
 	// Captions that start together go on a track each: clips on one track cannot overlap.
@@ -119,6 +123,7 @@ export function captionsOp(ctx: DraftContext, op: OpOf<"captions">, result: any)
 
 	result.captions = cues.length;
 	result.track = trackName;
+	if (!op.preset && look) result.preset = look.name;
 	result.seconds = [cues[0].startTime, Math.round((cues[cues.length - 1].startTime + cues[cues.length - 1].duration) * 1000) / 1000];
 	if (guesses) result.guessedTimes = guesses;
 	if (warnings.size) result.warnings = [...(result.warnings ?? []), ...[...warnings].slice(0, NAMED)];
