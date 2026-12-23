@@ -191,6 +191,10 @@ test("make_animation makes a project with the scenes in it, once more in their p
 	expect([...new Set(ben.keyframes.flatMap(({ path: key }) => /^part\.([^.]+)/.exec(key)?.[1] ?? []))].sort()).toEqual(["ArmR", "Head", "LegL", "LegR", "ShinL", "ShinR"].filter((name) => ben.keyframes.some(({ path: key }) => key.startsWith(`part.${name}.`))));
 	expect(ben.model3d.params).not.toHaveProperty("modelTexture");
 	await fs.rm(path.join(workspace, "robot.glb"));
+	// A free character that comes with bopcut, by its name: it has every joint.
+	const free = (await call("make_animation", { ...story, projectId: acted.projectId, characters: [story.characters[0], { name: "Ben", skin: "streamer" }] })).structuredContent.result;
+	expect((free.notes ?? []).join(" ")).not.toContain("The model of Ben has no");
+	expect(sent.pop()!.ops.find(({ element }) => element?.compound)!.element.compound!.elements.map(({ name }) => name)).toContain("Ben");
 	await fs.rm(path.join(workspace, "projects", acted.projectId), { recursive: true, force: true });
 
 	const { result, message } = (await call("make_animation", story)).structuredContent;

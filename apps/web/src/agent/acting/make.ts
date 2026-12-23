@@ -8,6 +8,8 @@ import { parseSourceWords } from "@/media/words";
 import { buildBlockyCharacter, skinOfCharacter } from "@/model3d/blocky-character";
 import { buildPlace, buildSky } from "@/model3d/blocky-place";
 import type { PropName } from "@/model3d/blocky-props";
+import { freeCharacterFile } from "@/model3d/free-character-file";
+import { FREE_CHARACTERS, isFreeCharacter } from "@/model3d/free-characters";
 import { isGlb, type OwnCharacter, readOwnCharacter } from "@/model3d/own-character";
 import { type CharacterLook, drawSkin } from "@/model3d/draw-skin";
 import { hasSlimArms, readSkin } from "@/model3d/skin-face";
@@ -270,8 +272,12 @@ function framesToSee(starts: readonly number[], length: number): number[] {
 	return Array.from({ length: Math.min(6, middles.length) }, (_, i) => Math.round(middles[Math.floor(i * step)] * 100) / 100);
 }
 
-/** A skin's PNG; or a model that acts as it is, when the file is one. */
+/** A free character by its name, a skin's PNG, or a model that acts as it is, when the file is one. */
 async function skinOf(skin: string, parts: Record<string, string> | undefined, projectId: string | undefined, filesRoot: string): Promise<Uint8Array | OwnCharacter> {
+	if (isFreeCharacter(skin)) {
+		const free = FREE_CHARACTERS[skin];
+		return "look" in free ? drawSkin(free.look) : readOwnCharacter(await freeCharacterFile(skin, "glb"));
+	}
 	const source = await toolSourceFile({ file: skin }, filesRoot).then(() => ({ file: skin }), (error: Error) => {
 		if (!projectId) throw error;
 		return { projectId, media: skin };

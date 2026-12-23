@@ -2606,6 +2606,7 @@ export const en = {
 	"stickers.categories": "Sticker categories",
 	"stickers.characters": "3D",
 	"stickers.clear": "Clear",
+	"characters.streamer": "Streamer",
 	"characters.plain": "Plain",
 	"characters.casual": "Casual",
 	"characters.cap": "Cap",

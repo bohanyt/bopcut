@@ -2,16 +2,20 @@ import { expect, mock, test } from "bun:test";
 import { GET } from "@/app/api/model3d/characters/[file]/route";
 import { pngSize, skinOfCharacter } from "@/model3d/blocky-character";
 import { FREE_CHARACTERS, freeCharacterUrl } from "@/model3d/free-characters";
+import { readOwnCharacter } from "@/model3d/own-character";
 import { charactersProvider, parseCharacterStickerId } from "../providers/characters";
 
 const get = (file: string) => GET(new Request("http://localhost/"), { params: Promise.resolve({ file }) });
 
 test("every free character has a model and a picture, and nothing else is served", async () => {
-	for (const name of Object.keys(FREE_CHARACTERS)) {
+	for (const [name, character] of Object.entries(FREE_CHARACTERS)) {
 		const model = await get(`${name}.glb`), picture = await get(`${name}.png`);
-		expect(skinOfCharacter(new Uint8Array(await model.arrayBuffer()))).not.toBeNull();
+		const glb = new Uint8Array(await model.arrayBuffer()), { joints, missing } = readOwnCharacter(glb);
+		// Whatever it looks like, it has the joints a gesture, a word and a blink move.
+		expect([missing, joints.has("Eyelids")]).toEqual([[], true]);
+		expect(skinOfCharacter(glb) !== null).toBe("look" in character);
 		expect([model.headers.get("content-type"), picture.headers.get("content-type")]).toEqual(["model/gltf-binary", "image/png"]);
-		expect(pngSize(new Uint8Array(await picture.arrayBuffer()))).toEqual({ width: 96, height: 192 });
+		expect(pngSize(new Uint8Array(await picture.arrayBuffer()))).toEqual("look" in character ? { width: 96, height: 192 } : { width: 256, height: 384 });
 	}
 	for (const file of ["nobody.glb", "plain.gltf", "toString.glb", "../plain.glb"]) expect((await get(file)).status).toBe(404);
 });
@@ -19,9 +23,10 @@ test("every free character has a model and a picture, and nothing else is served
 test("they are found by what they are, in both languages", async () => {
 	const { sections: [all] } = await charactersProvider.browse({ options: { limit: 4 } });
 	expect([all.items.length, all.hasMore]).toEqual([4, true]);
-	expect(all.items[0]).toMatchObject({ id: "characters:plain", previewUrl: "/api/model3d/characters/plain.png" });
+	expect(all.items[1]).toMatchObject({ id: "characters:plain", previewUrl: "/api/model3d/characters/plain.png" });
 	const names = async (query: string) => (await charactersProvider.search({ query })).items.map(({ name }) => name);
-	expect(await names("minecraft")).toHaveLength(Object.keys(FREE_CHARACTERS).length);
+	expect(await names("minecraft")).toHaveLength(Object.keys(FREE_CHARACTERS).length - 1);
+	expect(await names("vtuber")).toEqual(["streamer"]);
 	expect(await names("Polos")).toEqual(["plain"]);
 	expect(await names("long hair")).toEqual(["long-hair"]);
 	expect(parseCharacterStickerId("characters:suit")).toBe("suit");

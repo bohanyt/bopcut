@@ -794,7 +794,7 @@ export const MCP_TOOLS = [
 					pauses: { type: "string", enum: ["cut", "keep"], description: "Pauses and umms are cut (default); times move along." }, pauseAfter: { type: "array", items: { type: "string" }, description: "Words whose pause stays, for a joke." },
 				} },
 				characters: { type: "array", minItems: 1, description: `Everyone who is seen. A voice nobody sees is ${NARRATOR} in lines, not here.`, items: { type: "object", additionalProperties: false, required: ["name"], properties: {
-					name: { type: "string", description: "One word." }, skin: { type: "string", description: "A Minecraft skin PNG under the agent files folder, or a character's GLB (find_media type model) whose bones are named as make_character names them." },
+					name: { type: "string", description: "One word." }, skin: { type: "string", description: "A Minecraft skin PNG under the agent files folder, or a character's GLB (find_media type model) whose bones are named as make_character names them. Or streamer: a free one, an anime streamer in a hoodie." },
 					parts: { type: "object", additionalProperties: { type: "string" }, description: `Only for a GLB that names its bones otherwise: {"ArmR": "its name", …}, of ${JOINT_NAMES.join(", ")}. R is the character's own right.` }, look: { type: "object", description: `Without a skin, any of: ${LOOK_FIELDS.join(", ")} (as in make_character).` }, slim: { type: "boolean" },
 				} } },
 				lines: { type: "array", description: "Who says what, in the order it is said.", items: { type: "object", additionalProperties: false, required: ["who"], properties: {
