@@ -17,6 +17,8 @@ import type { PendingAttachment } from "./attach";
 import { type PendingRules, pushRules } from "./rules";
 import type { PendingMotions } from "./motions";
 import { agentMaskPath, buildAgentMasks, maskedSize } from "./masks";
+import type { FrameRate } from "opencut-wasm";
+import { framed } from "./touching";
 import { findTrackByName } from "./track-names";
 import { orderedTracks } from "./scene-graph";
 import { checkAddedFields, paramWarnings } from "./added-fields";
@@ -26,6 +28,8 @@ import {
 } from "./elements";
 
 export type BuildContext = {
+	/** The project's frame rate: clips go on the frames their rounded seconds stand for. */
+	fps?: FrameRate;
 	canvas: { width: number; height: number };
 	keyframes: PendingKeyframe[];
 	mediaFor: (e: AgentElement) => LoadedMedia | undefined;
@@ -119,6 +123,7 @@ export function placeAgentElement({ tracks, sceneId, e, ref, ctx, prepare }: {
 	else if (track.locked) throw new Error(`locked: track ${track.name} is locked in the editor; ask the person to unlock it`);
 	else if (type === "video" && track.muted && e.sourceAudio === true) ctx.warnings?.push(`track ${track.name} is muted, so the sound of ${e.agent_id ?? e.name} is not heard: put it on another track, or ask the person to unmute it`);
 	element ??= buildAgentElement({ e, media: ctx.mediaFor(e), trackId: track.id, sceneId, canvas: ctx.canvas, keyframes: ctx.keyframes, trackType: type, attachments: ctx.attachments, rules: ctx.rules, motions: ctx.motions, warnings: ctx.warnings });
+	if (ctx.fps) element = framed(element, ctx.fps);
 	if (prepare) element = prepare(element, track);
 	if (isNew) {
 		if (type === "audio") tracks.audio.push(track);
@@ -150,9 +155,10 @@ export function buildAgentCompound({ e, hostSceneId, ctx }: { e: AgentElement; h
 			if (el.compound) {
 				const nested = buildAgentCompound({ e: el, hostSceneId: scene.id, ctx });
 				trackTypeForCompound(ctx, nested, def.type);
-				track.elements.push(nested);
+				track.elements.push(ctx.fps ? framed(nested, ctx.fps) : nested);
 			} else {
-				track.elements.push(buildAgentElement({ e: el, media: ctx.mediaFor(el), trackId: track.id, sceneId: scene.id, canvas: ctx.canvas, keyframes: ctx.keyframes, trackType: def.type, attachments: ctx.attachments, rules: ctx.rules, motions: ctx.motions, warnings: ctx.warnings }));
+				const built = buildAgentElement({ e: el, media: ctx.mediaFor(el), trackId: track.id, sceneId: scene.id, canvas: ctx.canvas, keyframes: ctx.keyframes, trackType: def.type, attachments: ctx.attachments, rules: ctx.rules, motions: ctx.motions, warnings: ctx.warnings });
+				track.elements.push(ctx.fps ? framed(built, ctx.fps) : built);
 			}
 		}
 	}

@@ -15,6 +15,7 @@ import { buildNewProject } from "@/project/create";
 import { isProjectMode, type TProjectSettings } from "@/project/types";
 import { storageService } from "@/services/storage/service";
 import { getProjectDurationFromScenes } from "@/timeline/scenes";
+import { framed } from "./touching";
 import { type AgentAsset, type AgentElement, type AgentTrackType, type LoadedMedia, buildAgentElement, checkAgentDuration, checkAgentTrim, createAgentTrack, fittedTextFamily } from "./elements";
 import { FONT_WAIT_MS, loadFonts } from "@/fonts/google-fonts";
 import { waitAtMost, waitWithAbort } from "@/utils/abort";
@@ -72,14 +73,15 @@ export function checkBundleAssetKeys(bundle: Pick<Bundle, "assets">): void {
 
 /** Root tracks and nested compound scenes of a bundle (pure, given its loaded media). */
 export function buildBundleScenes({ bundle, media, sceneId }: { bundle: Bundle; media: Map<string, LoadedMedia>; sceneId: string }): { tracks: SceneTracks; scenes: TScene[] } {
+	const fps = bundleProjectSettings(bundle)?.fps ?? floatToFrameRate(30);
 	const ctx: BuildContext = {
-		canvas: { width: bundle.width, height: bundle.height }, keyframes: [], created: [], existing: [], attachments: [], rules: [], motions: [],
+		fps, canvas: { width: bundle.width, height: bundle.height }, keyframes: [], created: [], existing: [], attachments: [], rules: [], motions: [],
 		mediaFor: (e) => (typeof e.asset === "string" ? media.get(e.asset) : undefined),
 	};
 	const build = (e: AgentElement, trackId: string, allowed: "video" | "audio" | null, trackType: AgentTrackType) => {
-		if (!e.compound) return buildAgentElement({ e, media: ctx.mediaFor(e), trackId, sceneId, canvas: ctx.canvas, keyframes: ctx.keyframes, trackType, attachments: ctx.attachments, rules: ctx.rules, motions: ctx.motions });
+		if (!e.compound) return framed(buildAgentElement({ e, media: ctx.mediaFor(e), trackId, sceneId, canvas: ctx.canvas, keyframes: ctx.keyframes, trackType, attachments: ctx.attachments, rules: ctx.rules, motions: ctx.motions }), fps);
 		if (!allowed) throw new Error(`compound clip ${e.name} must be on the main, a video overlay, or the audio track`);
-		return buildAgentCompound({ e, hostSceneId: sceneId, ctx });
+		return framed(buildAgentCompound({ e, hostSceneId: sceneId, ctx }), fps);
 	};
 	const overlayAllows = (type: Bundle["overlay"][number]["type"]) => (type === "video" ? "video" : null);
 	const mainId = generateUUID();

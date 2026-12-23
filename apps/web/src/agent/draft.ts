@@ -74,7 +74,7 @@ import { coverOp } from "./draft-ops/cover";
 import { cutOp, freezeOp } from "./draft-ops/cut";
 import { deleteOp, groupOp, ungroupOp } from "./draft-ops/structure";
 import { replaceVoiceOp, type ReplaceVoiceOp } from "./draft-ops/replace-voice";
-import { overlapped, touching } from "./touching";
+import { framedLength, framedStart, overlapped, touching } from "./touching";
 import { wordsPerCaptionOp, type WordsPerCaptionOp } from "./draft-ops/words-per-caption";
 import { captionsOp, type CaptionsOp } from "./draft-ops/captions";
 import { audioTrackOp, evidenceOp, motionOp, replaceMediaOp, wordsOp } from "./draft-ops/media";
@@ -354,7 +354,7 @@ function keepUntouchedElements(before: SceneTracks, tracks: SceneTracks): void {
 	}
 }
 
-export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, fps, ripple, atomic = false, results: initial = [], base, wordsOf, scriptWordsOf, onConflict, sizeOf, isModel = () => false, mediaType = () => undefined, groundUnder, bannedOf, followOf, pointOf, shotsOf, coverOf, captionsOf, lineUpOf, templateOf, models, hasSound = () => true }: {
+export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor: mediaOf, canvas, fps, ripple, atomic = false, results: initial = [], base, wordsOf, scriptWordsOf, onConflict, sizeOf: projectSizeOf, isModel = () => false, mediaType = () => undefined, groundUnder, bannedOf, followOf, pointOf, shotsOf, coverOf, captionsOf, lineUpOf, templateOf, models, hasSound = () => true }: {
 	scenes: TScene[]; rootSceneId: string; ops: DraftOp[]; mediaFor: (e: AgentElement) => LoadedMedia | undefined;
 	/** What following the face of each `face-follow` op found (the editor reads the frames first), or why it could not. */
 	followOf?: (op: DraftOp) => FollowedClip[] | string | undefined;
@@ -393,6 +393,14 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 	bannedOf?: (mediaId: string) => { name: string; banned: BannedSpan[] } | undefined;
 }): { scenes: TScene[]; results: any[]; touched: Touched[]; applied: boolean; words: Map<string, SourceWord[] | null> } {
 	let list = scenes;
+	// Media this draft brings in are not in the project yet: their size comes with the clip that uses them.
+	const newSizes = new Map<string, { width: number; height: number }>();
+	const mediaFor = (e: AgentElement) => {
+		const loaded = mediaOf(e);
+		if (loaded?.width && loaded.height) newSizes.set(loaded.id, { width: loaded.width, height: loaded.height });
+		return loaded;
+	};
+	const sizeOf = (mediaId: string) => projectSizeOf?.(mediaId) ?? newSizes.get(mediaId);
 	// Words set by `words` ops of this draft (the bridge stores them once it commits); null: removed by an
 	// `audio-track` op, since they were heard on another track.
 	const draftWords = new Map<string, SourceWord[] | null>();
@@ -596,7 +604,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 			if (!voice || (voice.type !== "audio" && voice.type !== "video")) throw new Error(`captionOf: no audio or video clip ${element.captionOf} on this timeline (${addTag})`);
 			voiceId = voice.id;
 		}
-		const ctx: BuildContext = { canvas, keyframes: [], mediaFor, existing: list, created: [], attachments: [], rules: [], motions: [], warnings: [] };
+		const ctx: BuildContext = { canvas, fps, keyframes: [], mediaFor, existing: list, created: [], attachments: [], rules: [], motions: [], warnings: [] };
 		// Placed as usual first (defaults, track, place), then its cuts move out of words.
 		const placed = editTracks(sceneId, (tracks) => placeAgentElement({
 			tracks, sceneId, e: element, ref: track, ctx,
@@ -769,8 +777,9 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 					const patch: any = {};
 					const timing = keepTiming({ start: op.start, duration: op.duration, trimStart: op.trimStart }, el, protectedFields, kept);
 					reportKept();
-					if (timing.start !== undefined) patch.startTime = secs(timing.start);
-					if (timing.duration !== undefined) patch.duration = secs(timing.duration);
+					const startTime = timing.start === undefined ? el.startTime : secs(timing.start);
+					if (timing.start !== undefined) patch.startTime = framedStart(startTime, fps);
+					if (timing.duration !== undefined) patch.duration = framedLength({ start: patch.startTime ?? startTime, startTime, duration: secs(timing.duration) }, fps);
 					if (timing.trimStart !== undefined) patch.trimStart = secs(timing.trimStart);
 					if (!keepSet && from.sourceDuration !== undefined && (patch.duration !== undefined || patch.trimStart !== undefined)) {
 						// A clip at another speed shows more or less of its source than its duration.
@@ -1009,7 +1018,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				result.agentId = element.agent_id;
 				const ref = keptTrack ? { name: hit.track.name, id: hit.track.id, type: hit.track.type } : op.track ?? { name: hit.track.name, id: hit.track.id };
 				// Media were loaded for the element as given; `element` is a new object built from it.
-				const ctx: BuildContext = { canvas, keyframes: [], mediaFor: (e) => mediaFor(e === element ? given as AgentElement : e), existing: list, created: [], attachments: [], rules: [], motions: [], warnings: [] };
+				const ctx: BuildContext = { canvas, fps, keyframes: [], mediaFor: (e) => mediaFor(e === element ? given as AgentElement : e), existing: list, created: [], attachments: [], rules: [], motions: [], warnings: [] };
 				// One edit: ripple editing sees a replacement, not a removal followed by an insertion.
 				const placed = editTracks(hit.sceneId, (tracks) => {
 					(orderedTracks(tracks).find((t) => t.id === hit.track.id) as any).elements.splice(hit.index, 1);
