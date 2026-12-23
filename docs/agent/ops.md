@@ -29,8 +29,19 @@ Part of the [bopcut agent guide](../../AGENT.md): every draft op in a few lines 
 3. add the moment: element {mediaId, start: 0, duration, trimStart: where it begins in the recording, sourceAudio: true, cut: words}.
 4. Fill the tall frame: split-layout (game above, facecam below) or face-follow (one person). get_frames shows where the face is.
 5. Job edit-talk for its pauses, then captions.
-6. The hook, what makes them stay, in a few words: {op: template, template: slab-hook, start: 0, duration: 3, fields: {title}}.
-7. get_frames, then export_video.
+6. Job punch-up, so it is not flat.
+7. The hook, what makes them stay, in a few words: {op: template, template: slab-hook, start: 0, duration: 3, fields: {title}}.
+8. get_frames, then export_video.
+
+### punch-up: make a flat edit lively: zooms, pictures and sounds on the words that matter
+
+1. Cuts and captions first. read_transcript and pick 3 to 6 moments: the turn, a thing that is named, the punchline. Each gets one help that makes it clearer or funnier; between them the picture rests.
+2. Every add below takes when: the words said there, as they are in the transcript, instead of start.
+3. A strong word: track {name: Zoom, type: effect}, element {name, when, effect: zoom, effectParams: {amount: 125, centerX, centerY: the face, in % of the frame}}. 150 only for the punchline. Rising tension: ease as long as duration.
+4. A thing that is named: its picture (find_media), an icon or 1 to 3 big words, animate {in: pop}, beside the face, 1 to 2 s.
+5. A hit: track {name: SFX, type: audio}, asset {sfx: vine boom, type: audio, name: Boom}, params {volume: -8}. Two or three in a short.
+6. Right before the punchline nothing moves.
+7. get_frames in the middle of each: the face is seen, no words covered.
 
 ### captions: captions from what is said
 
@@ -82,7 +93,7 @@ Part of the [bopcut agent guide](../../AGENT.md): every draft op in a few lines 
 
 Puts a new clip on a track: a file, a text, a shape or an icon. The track is made when there is none with that name. It must not overlap another clip there.
 
-- Fields: track {name, type? video|audio|text|graphic|effect, index? (0 = on top)}; element {agent_id, name, start, duration, trimStart?, and one of asset {path, type, name} | mediaId | text | icon {name} | graphic {definitionId}, sourceAudio? (a video's own sound), params?, keyframes?, animate?, effects?, speed?}. See topic element.
+- Fields: track {name, type? video|audio|text|graphic|effect, index? (0 = on top)}; element {agent_id, name, start or when (the words said then), duration, trimStart?, and one of asset {path, type, name} | mediaId | text | icon {name} | graphic {definitionId} | effect, sourceAudio? (a video's own sound), params?, keyframes?, animate?, effects?, speed?}. See topic element.
 - More: [workspace](workspace.md)
 
 ```json
@@ -269,7 +280,7 @@ Gives clips a movement that goes on by itself.
 
 Places a ready-made design (a name, a title, an end card), filled in. list_templates names the designs and their fields.
 
-- Fields: template: its id; start; fields {id: value}; agent_id?, duration?, track?.
+- Fields: template: its id; start, or when: the words said then; fields {id: value}; agent_id?, duration?, track?.
 - More: [compounds](compounds.md)
 
 ```json

@@ -25,6 +25,8 @@ const PIXELATE_SHADER_ID: &str = "pixelate";
 const PIXELATE_SHADER_SOURCE: &str = include_str!("shaders/pixelate.wgsl");
 const MIRROR_SHADER_ID: &str = "mirror";
 const MIRROR_SHADER_SOURCE: &str = include_str!("shaders/mirror.wgsl");
+const ZOOM_SHADER_ID: &str = "zoom";
+const ZOOM_SHADER_SOURCE: &str = include_str!("shaders/zoom.wgsl");
 const OLD_FILM_SHADER_ID: &str = "old-film";
 const OLD_FILM_SHADER_SOURCE: &str = include_str!("shaders/old_film.wgsl");
 const GLOW_THRESHOLD_SHADER_ID: &str = "glow-threshold";
@@ -112,6 +114,12 @@ const NUMBER_EFFECT_SHADERS: [(&str, &str, &str, &str); 10] = [
         MIRROR_SHADER_SOURCE,
         "effects-mirror-shader",
         "effects-mirror-pipeline",
+    ),
+    (
+        ZOOM_SHADER_ID,
+        ZOOM_SHADER_SOURCE,
+        "effects-zoom-shader",
+        "effects-zoom-pipeline",
     ),
     (
         OLD_FILM_SHADER_ID,
@@ -1087,6 +1095,7 @@ fn number_uniforms(shader: &str) -> Option<&'static [&'static str]> {
         RGB_SPLIT_SHADER_ID => Some(&["u_across", "u_down"]),
         PIXELATE_SHADER_ID => Some(&["u_size"]),
         MIRROR_SHADER_ID => Some(&["u_side", "u_position"]),
+        ZOOM_SHADER_ID => Some(&["u_times", "u_across", "u_down"]),
         OLD_FILM_SHADER_ID => Some(&["u_faded", "u_wear", "u_seed", "u_unit"]),
         GLOW_THRESHOLD_SHADER_ID => Some(&["u_threshold"]),
         GLOW_COMPOSITE_SHADER_ID => Some(&["u_amount"]),

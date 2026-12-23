@@ -5,13 +5,14 @@ import { curvesEffectDefinition } from "./curves";
 import { glowEffectDefinition } from "./glow";
 import { grainEffectDefinition } from "./grain";
 import { greenScreenEffectDefinition } from "./green-screen";
-import { blackWhiteEffectDefinition, mirrorEffectDefinition, oldFilmEffectDefinition, pixelateEffectDefinition, rgbSplitEffectDefinition, vignetteEffectDefinition } from "./looks";
+import { blackWhiteEffectDefinition, mirrorEffectDefinition, oldFilmEffectDefinition, pixelateEffectDefinition, rgbSplitEffectDefinition, vignetteEffectDefinition, zoomEffectDefinition } from "./looks";
 import { lutEffectDefinition } from "./lut";
 import { outlineEffectDefinition } from "./outline";
 import { sharpenEffectDefinition } from "./sharpen";
 
 const defaultEffects = [
 	blurEffectDefinition,
+	zoomEffectDefinition,
 	colorAdjustEffectDefinition,
 	curvesEffectDefinition,
 	lutEffectDefinition,

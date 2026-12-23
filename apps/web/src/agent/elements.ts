@@ -69,6 +69,8 @@ export function agentEasingCurve(easing: unknown): [number, number, number, numb
 }
 export type AgentElement = {
 	agent_id?: string; name: string; start: number; duration: number; trimStart?: number;
+	/** Instead of `start`, in a top-level add: the words said on the timeline as it starts (see draft-ops/heard). */
+	when?: string;
 	/** Video only: play the video's own sound (off by default). */
 	sourceAudio?: boolean;
 	asset?: string | AgentAsset;

@@ -40,8 +40,21 @@ export const JOBS = {
 			"add the moment: element {mediaId, start: 0, duration, trimStart: where it begins in the recording, sourceAudio: true, cut: words}.",
 			"Fill the tall frame: split-layout (game above, facecam below) or face-follow (one person). get_frames shows where the face is.",
 			"Job edit-talk for its pauses, then captions.",
+			"Job punch-up, so it is not flat.",
 			"The hook, what makes them stay, in a few words: {op: template, template: slab-hook, start: 0, duration: 3, fields: {title}}.",
 			"get_frames, then export_video.",
+		],
+	},
+	"punch-up": {
+		what: "make a flat edit lively: zooms, pictures and sounds on the words that matter",
+		steps: [
+			"Cuts and captions first. read_transcript and pick 3 to 6 moments: the turn, a thing that is named, the punchline. Each gets one help that makes it clearer or funnier; between them the picture rests.",
+			"Every add below takes when: the words said there, as they are in the transcript, instead of start.",
+			"A strong word: track {name: Zoom, type: effect}, element {name, when, effect: zoom, effectParams: {amount: 125, centerX, centerY: the face, in % of the frame}}. 150 only for the punchline. Rising tension: ease as long as duration.",
+			"A thing that is named: its picture (find_media), an icon or 1 to 3 big words, animate {in: pop}, beside the face, 1 to 2 s.",
+			"A hit: track {name: SFX, type: audio}, asset {sfx: vine boom, type: audio, name: Boom}, params {volume: -8}. Two or three in a short.",
+			"Right before the punchline nothing moves.",
+			"get_frames in the middle of each: the face is seen, no words covered.",
 		],
 	},
 	captions: {

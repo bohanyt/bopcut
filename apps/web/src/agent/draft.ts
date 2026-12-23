@@ -54,6 +54,7 @@ import type { DraftContext } from "./draft-ops/context";
 import { TRANSITION_TYPES, type TransitionType, transitionOp } from "./draft-ops/transition";
 import { splitLayoutOp } from "./draft-ops/split-layout";
 import { faceFollowOp } from "./draft-ops/face-follow";
+import { atSaid } from "./draft-ops/heard";
 import { followPointOp } from "./draft-ops/follow-point";
 import { splitShotsOp } from "./draft-ops/split-shots";
 import { lineUpOp } from "./draft-ops/line-up";
@@ -210,7 +211,7 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[]; force?: bo
 	 * A ready-made design (`list_templates`) as a clip, with what is filled in by field id, on a free layer above the
 	 * pictures unless `track` names one. The clips inside are named `<agent_id>.<part>`, such as `guest.title`.
 	 */
-	| { op: "template"; template: string; agent_id?: string; name?: string; start: number; duration?: number; track?: DraftTrackRef; fields?: Record<string, unknown> }
+	| { op: "template"; template: string; agent_id?: string; name?: string; start?: number; when?: string; duration?: number; track?: DraftTrackRef; fields?: Record<string, unknown> }
 	/** The same rules (see agent/rules) for a list of clips, each by a match or only its agentId or id; a wiggle goes its own way on each. */
 	| { op: "rules"; match: (AgentMatch | string)[]; rules: AgentRules; /** Seconds that each next clip follows later than the one before. */ step?: number }
 	/** In and out animation presets on the matched clip (see agent/animate). */
@@ -490,6 +491,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor: mediaOf,
 	const refuseNestedCut = (elements: unknown[]) => {
 		for (const e of elements as AgentElement[]) {
 			if (!e || typeof e !== "object") continue;
+			if (e.when !== undefined) throw new Error("when works on a top-level add or template, not inside a compound or a replace: give start");
 			if (e.cut !== undefined || e.startAtWord !== undefined || e.endAfterWord !== undefined) throw new Error("cut, startAtWord and endAfterWord work on a top-level add or set, not inside a compound or a replace");
 			const content = e.compound;
 			if (content) refuseNestedCut([...(content.main ?? []), ...(content.overlay ?? []).flatMap((t) => t.elements ?? []), ...(content.audio ?? []), ...(content.elements ?? [])]);
@@ -699,7 +701,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor: mediaOf,
 		switch (op.op) {
 			case "add":
 				result.agentId = op.element?.agent_id;
-				add(op.track, op.element, result);
+				add(op.track, atSaid(ctx, op.element, op.track, result), result);
 				return;
 			case "compound": {
 				const { op: _op, track, agent_id, name, start, duration, trimStart, params, keyframes, rules, masks, group, attachTo, space, main, overlay, audio, elements } = op;

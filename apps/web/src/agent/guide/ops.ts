@@ -19,7 +19,7 @@ const MATCH = "match {agentId} or {id}: the clip";
 export const OP_CARDS: Record<OpName, OpCard> = {
 	add: {
 		does: "Puts a new clip on a track: a file, a text, a shape or an icon. The track is made when there is none with that name. It must not overlap another clip there.",
-		fields: "track {name, type? video|audio|text|graphic|effect, index? (0 = on top)}; element {agent_id, name, start, duration, trimStart?, and one of asset {path, type, name} | mediaId | text | icon {name} | graphic {definitionId}, sourceAudio? (a video's own sound), params?, keyframes?, animate?, effects?, speed?}. See topic element.",
+		fields: "track {name, type? video|audio|text|graphic|effect, index? (0 = on top)}; element {agent_id, name, start or when (the words said then), duration, trimStart?, and one of asset {path, type, name} | mediaId | text | icon {name} | graphic {definitionId} | effect, sourceAudio? (a video's own sound), params?, keyframes?, animate?, effects?, speed?}. See topic element.",
 		example: { op: "add", track: { name: "Hook", type: "text", index: 0 }, element: { agent_id: "hook", name: "Hook", text: "Nobody saw it coming", start: 0, duration: 2.5, params: { fontSize: 9, color: "#ffffff", "transform.positionY": -300 }, animate: { in: "pop" } } },
 		page: "workspace",
 	},
@@ -121,7 +121,7 @@ export const OP_CARDS: Record<OpName, OpCard> = {
 	},
 	template: {
 		does: "Places a ready-made design (a name, a title, an end card), filled in. list_templates names the designs and their fields.",
-		fields: "template: its id; start; fields {id: value}; agent_id?, duration?, track?.",
+		fields: "template: its id; start, or when: the words said then; fields {id: value}; agent_id?, duration?, track?.",
 		example: { op: "template", template: "margin-name", agent_id: "guest", start: 2, duration: 4, fields: { title: "Sari Wulandari", subtitle: "Marine biologist" } },
 		page: "compounds",
 	},
@@ -261,7 +261,7 @@ const INSTEAD: Record<string, string> = {
 	split: "cut takes a range out; to keep both parts, set the clip's duration and add the rest with the same mediaId and a later trimStart",
 	text: "add with element.text", title: "template, or add with element.text", subtitle: "captions", subtitles: "captions", caption: "captions",
 	speed: "set with speed", volume: "set with params.volume (dB)", mute: "set with params.volume", fade: "set with params.fadeIn and params.fadeOut, or animate", effect: "set with effects",
-	filter: "set with effects", crop: "set with masks, or split-layout", keyframe: "set with keyframes", insert: "add", create: "add", import: "add with element.asset", zoom: "set with keyframes of transform.scaleX and transform.scaleY",
+	filter: "set with effects", crop: "set with masks, or split-layout", keyframe: "set with keyframes", insert: "add", create: "add", import: "add with element.asset", zoom: "add on a track {name: Zoom, type: effect} with element {effect: zoom, effectParams: {amount: 130, centerY: 40}, when: the words}, or set with keyframes of scale",
 };
 
 function distance(a: string, b: string): number {
