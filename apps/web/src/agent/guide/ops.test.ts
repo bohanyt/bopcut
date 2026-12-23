@@ -119,6 +119,8 @@ test("the guide answers in a few lines: an index, an op, a job, a list", async (
 	for (const topic of index.match(/^Jobs: .*$/m)![0].matchAll(/([a-z-]+) \(/g)) expect((await guideText(`job:${topic[1]}`)).length).toBeLessThan(topic[1] === "animation" ? 2048 : 1024);
 	// Everyday words lead to the job that makes them.
 	for (const word of ["character", "minecraft", "3D", "skin", "camera3d"]) expect(await guideText(word)).toStartWith("animation: ");
+	for (const word of ["keyframes", "easing", "ease-in-out", "smooth"]) expect(await guideText(word)).toContain("1 leaves it as it was");
+	expect((await guideText("keyframes")).length).toBeLessThan(1200);
 	for (const name of OP_NAMES) expect((await guideText(`op:${name}`)).length).toBeLessThan(1200);
 });
 
