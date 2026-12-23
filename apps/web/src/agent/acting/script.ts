@@ -11,12 +11,12 @@ import { Body, CARRY, RATE, SIT } from "./body";
 import { GESTURE_NAMES, type GestureName, blink, brows, gesture, mouth, speak } from "./gestures";
 import { LIGHTS, LIGHT_NAMES, type LightName, lightClips } from "./lights";
 import { type Heard, type Line, type LineInput, momentOf, timeLines } from "./said";
-import { MOVES, type MoveName, type Person, SHORTEST_SHOT, SHOTS, type Shot, type ShotName, cameraClips, planShots, viewOf } from "./shots";
+import { type AngleName, ANGLES, type LensName, LENSES, MOVES, type MoveName, type Person, SHORTEST_SHOT, SHOTS, type Shot, type ShotName, cameraClips, planShots, viewOf } from "./shots";
 
 export const ACTIONS = [...GESTURE_NAMES, "walk", "run", "turn", "take-out", "put-away"] as const;
 export type ActionName = (typeof ACTIONS)[number];
 export const FACES = ["camera", "left", "right", "half-left", "half-right", "back"] as const;
-const HEADINGS: Record<(typeof FACES)[number], number> = { camera: 0, left: -90, right: 90, "half-left": -45, "half-right": 45, back: 180 };
+const HEADINGS: Record<(typeof FACES)[number], number> = { camera: 0, left: -75, right: 75, "half-left": -45, "half-right": 45, back: 180 };
 /** Whoever speaks without being seen. */
 export const NARRATOR = "narrator";
 export const NAME = /^[\p{L}\p{N}_-]{1,32}$/u;
@@ -27,7 +27,7 @@ const OUTLINES = ["#7a3d12", "#a3245f", "#2f6b2a", "#1f4e8c", "#5b2a8c", "#8c1f2
 
 const FIELDS = {
 	character: ["name", "skin", "look", "slim"], line: ["who", "says", "from", "to"], scene: ["from", "place", "light", "cast", "actions", "shots"],
-	cast: ["who", "at", "faces", "holds"], action: ["who", "do", "when", "until", "to", "faces", "what"], shot: ["shot", "on", "when", "move"],
+	cast: ["who", "at", "faces", "holds"], action: ["who", "do", "when", "until", "to", "faces", "what"], shot: ["shot", "on", "when", "move", "lens", "angle"],
 } as const;
 export type AnimationInput = { characters?: unknown; lines?: unknown; scenes?: unknown; captions?: unknown };
 type Raw = Record<string, unknown>;
@@ -178,14 +178,15 @@ export function readAnimation(input: AnimationInput, names: string[], { heard, l
 			busy.set(action.who, action);
 		}
 		const shots = objects(raw.shots, FIELDS.shot, `${label}.shots`).flatMap((each, at): Shot[] => {
-			const where = `${label}.shots[${at}]`, shot = pick(each.shot, SHOTS, `${where}.shot`), move = each.move === undefined ? "in" as MoveName : pick(each.move, MOVES, `${where}.move`);
+			const where = `${label}.shots[${at}]`, shot = pick(each.shot, SHOTS, `${where}.shot`), move = each.move === undefined ? "still" as MoveName : pick(each.move, MOVES, `${where}.move`);
+			const lens = each.lens === undefined ? undefined : pick(each.lens, Object.keys(LENSES) as LensName[], `${where}.lens`), angle = each.angle === undefined ? undefined : pick(each.angle, Object.keys(ANGLES) as AngleName[], `${where}.angle`);
 			const asked = each.on === undefined ? here : Array.isArray(each.on) ? each.on : [each.on];
 			const on = asked.flatMap((name) => pick(name, here, `${where}.on (in this scene)`) ?? []);
 			const when = at === 0 && each.when === undefined ? 0 : each.when === undefined ? undefined : inScene(each.when, `${where}.when`);
 			if (each.when === undefined && at > 0) problems.push(`${where}.when: when this shot starts, in seconds or as the words said there`);
 			if (!shot || !move || when === undefined) return [];
 			if (!here.length && shot !== "wide") problems.push(`${where}: nobody is in this scene, so only wide`);
-			return [{ shot, on, move, from: Math.max(0, when - (typeof each.when === "string" ? 0.05 : 0)), to: to - from }];
+			return [{ shot, on, move, ...(lens && { lens }), ...(angle && { angle }), from: Math.max(0, when - (typeof each.when === "string" ? 0.05 : 0)), to: to - from }];
 		}).sort((a, b) => a.from - b.from);
 		if (shots.length) shots[0].from = 0;
 		shots.forEach((shot, at) => {
@@ -300,7 +301,7 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 
 		const people: Person[] = [...stage].map(([name, { body, sits }]) => ({ name, at: (time) => body.placeAt(time), facing: (time) => body.headingAt(time), low: (time) => sits.reduce((low, step) => (step.from <= time ? step.low : low), false) }));
 		const loud = scene.actions.filter((action) => action.do === "shout" || action.do === "shocked").map(({ who, from }) => ({ who, at: from }));
-		const shots = scene.shots ?? planShots({ length, people: people.map(({ name }) => name), lines: speaks, loud, first: index === 0 });
+		const shots = scene.shots ?? planShots({ length, people: people.map(({ name }) => name), lines: speaks, loud, first: index === 0, tall: canvas.height > canvas.width });
 		for (const shot of shots) {
 			shown.push({ at: Math.round((scene.from + shot.from) * 100) / 100, shot: shot.shot, on: shot.on });
 			if (shot.on.length && viewOf(shot, people, canvas, place.walls).blocked) notes.push(`${scene.label}: at ${(scene.from + shot.from).toFixed(1)} s somebody stands in front of ${shot.on.join(", ")}; move one of them, or use two or wide`);
@@ -313,7 +314,7 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 		return {
 			agent_id: key, name: `${index + 1} ${scene.place}`, start: start + scene.from, duration: length,
 			compound: { space: "3d", elements: [
-				...cameraClips(shots.length ? shots : [{ shot: "wide", on: [], from: 0, to: length, move: "in" }], people.length ? people : [{ name: "", at: () => ({ x: 0, z: 0 }), facing: () => 0, low: () => false }], { canvas, pixels, id: key, seed: index * 3.1, walls: place.walls }).map((clip) => track(clip, "Camera")),
+				...cameraClips(shots.length ? shots : [{ shot: "wide", on: [], from: 0, to: length, move: "still" }], people.length ? people : [{ name: "", at: () => ({ x: 0, z: 0 }), facing: () => 0, low: () => false }], { canvas, pixels, id: key, seed: index * 3.1, walls: place.walls }).map((clip) => track(clip, "Camera")),
 				...lightClips(scene.light, { id: key, length, pixels }).map((clip) => track(clip, `Light ${clip.name}`)),
 				...[...stage].map(([name, { body }], order) => {
 					blink(body, index + order * 1.3);

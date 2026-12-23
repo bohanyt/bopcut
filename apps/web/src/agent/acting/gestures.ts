@@ -112,12 +112,17 @@ export type GestureName = keyof typeof GESTURES;
 export const GESTURE_NAMES = Object.keys(GESTURES) as GestureName[];
 export const gesture = (name: GestureName): Gesture => GESTURES[name];
 
-/** Speaking: a hand opens at each phrase, the head goes along with the words. Hands that are busy stay. */
+/** Speaking: the head goes along with the words; a hand opens as the line begins, and again only in a long one. Hands that are busy stay. */
 export function speak(body: Body, words: readonly number[], to: number, { hands }: { hands: boolean }): void {
 	const phrases = words.filter((at, i) => i === 0 || at - words[i - 1] > 0.42 || i % 4 === 0);
+	let handAt = -9;
 	phrases.forEach((at, i) => {
 		const size = 0.8 + 0.2 * ((i * 7 + 3) % 3), right = i % 2 === 0;
-		if (hands) body.pose(at - 0.12, right ? { armR: [-22 * size, 12, -12], foreR: [-72 * size, 0, 0] } : { armL: [-20 * size, -12, 12], foreL: [-68 * size, 0, 0] });
+		if (hands && at - handAt > 2) {
+			handAt = at;
+			body.back(Math.min(to, at + 0.9), "armR", "armL", "foreR", "foreL");
+			body.pose(at - 0.12, right ? { armR: [-22 * size, 12, -12], foreR: [-72 * size, 0, 0] } : { armL: [-20 * size, -12, 12], foreL: [-68 * size, 0, 0] });
+		}
 		body.pose(at - 0.05, { chest: [3.5, right ? -6 : 6, 0] });
 	});
 	words.forEach((at, i) => {

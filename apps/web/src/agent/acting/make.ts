@@ -22,15 +22,17 @@ import { skinBytes } from "../character";
 import type { AgentAsset, AgentElement } from "../elements";
 import { type DraftContext, submitDraft } from "../mcp-drafts";
 import { createProject } from "../new-project";
+import { ffmpegPauses, type ReadPauses } from "../silence-audio-server";
 import { toolSourceFile } from "../tool-source";
 import { mediaNamed, readReviewableProject } from "../transcript-view-server";
 import { agentFilesFolder, relativeOut } from "../voice";
 import { LIGHTS } from "./lights";
 import type { Heard } from "./said";
 import { type AnimationInput, buildAnimation, MAX_SECONDS, propsUsed, readAnimation, readCharacters } from "./script";
+import { tightenVoice } from "./tighten";
 
 type Args = Record<string, unknown>;
-type Context = { filesRoot: string; workspace: string; words?: Omit<WordsOptions, "workspace">; drafts: DraftContext; signal: AbortSignal; stage: (text: string) => void; runner?: Runner };
+type Context = { filesRoot: string; workspace: string; words?: Omit<WordsOptions, "workspace">; drafts: DraftContext; signal: AbortSignal; stage: (text: string) => void; runner?: Runner; /** Stands in for ffmpeg in tests. */ pauses?: ReadPauses };
 /** Colors for people described without one, so that no two look the same. */
 const SHIRTS = ["blue", "red", "green", "yellow", "purple", "orange"];
 
@@ -58,14 +60,17 @@ async function sameMedia(projectId: string, name: string, print: string, signal:
 	return undefined;
 }
 
-type VoiceInput = { path?: string; media?: string; from: number; to?: number };
+type VoiceInput = { path?: string; media?: string; from: number; to?: number; leaveOut: string[]; pauseAfter: string[]; pauses: "cut" | "keep" };
 function readVoice(value: unknown): { voice?: VoiceInput; problems: string[] } {
 	if (value === undefined) return { problems: [] };
-	const raw = (value && typeof value === "object" && !Array.isArray(value) ? value : {}) as Args, { path: file, media, from = 0, to } = raw;
-	const problems = Object.keys(raw).filter((key) => !["path", "media", "from", "to"].includes(key)).map((key) => `voice has no ${key}: it takes path or media, from, to`);
+	const raw = (value && typeof value === "object" && !Array.isArray(value) ? value : {}) as Args, { path: file, media, from = 0, to, leaveOut = [], pauseAfter = [], pauses = "cut" } = raw;
+	const problems = Object.keys(raw).filter((key) => !["path", "media", "from", "to", "leaveOut", "pauseAfter", "pauses"].includes(key)).map((key) => `voice has no ${key}: it takes path or media, from, to, leaveOut, pauseAfter, pauses`);
+	const texts = (list: unknown): list is string[] => Array.isArray(list) && list.every((text) => typeof text === "string" && text.trim());
+	if (!texts(leaveOut) || !texts(pauseAfter)) problems.push("voice: leaveOut and pauseAfter are lists of words that are said");
+	if (pauses !== "cut" && pauses !== "keep") problems.push("voice.pauses: cut or keep");
 	if ((typeof file === "string" && !!file) === (typeof media === "string" && !!media)) problems.push("voice: {path: a sound file under the agent files folder} or {media: its name in the project}");
 	if (!isNumber(from) || from < 0 || (to !== undefined && !(isNumber(to) && to > from))) problems.push("voice: from and to are seconds of the recording, to after from");
-	return problems.length ? { problems } : { voice: { ...(typeof file === "string" && { path: file }), ...(typeof media === "string" && { media }), from: from as number, ...(to !== undefined && { to: to as number }) }, problems };
+	return problems.length ? { problems } : { voice: { ...(typeof file === "string" && { path: file }), ...(typeof media === "string" && { media }), from: from as number, ...(to !== undefined && { to: to as number }), leaveOut: leaveOut as string[], pauseAfter: pauseAfter as string[], pauses: pauses as "cut" | "keep" }, problems };
 }
 
 async function sent(ops: Args[], label: string, projectId: string, sceneId: string, context: Context) {
@@ -113,8 +118,8 @@ export async function makeAnimation(args: Args, context: Context) {
 	const before = await readReviewableProject(projectId, signal, { includeStaged: false });
 	if (!before.root) throw new Error("The project has no timeline.");
 	const sceneId = before.root.id;
-	let heard: Heard[] | null = null, length: number | null = null, voiceElement: AgentElement | undefined;
-	const notes: string[] = [];
+	let heard: Heard[] | null = null, length: number | null = null, voiceElements: AgentElement[] = [];
+	const notes: string[] = [], voiceProblems: string[] = [];
 	if (voice) {
 		let mediaId: string, seconds: number | undefined;
 		if (sound) {
@@ -143,10 +148,26 @@ export async function makeAnimation(args: Args, context: Context) {
 		if (end - voice.from < 0.5) throw refused([`voice.from: the recording ends at ${end.toFixed(1)} s`], projectId);
 		length = end - voice.from;
 		heard = all?.filter((word) => word.start >= voice.from - 0.02 && word.start < end).map((word) => ({ text: word.text, start: Math.max(0, word.start - voice.from), end: Math.min(length!, word.end - voice.from) })) ?? null;
-		voiceElement = { agent_id: `${id}-voice`, name: media?.name ?? "Voice", mediaId, start: start as number, duration: length, trimStart: voice.from };
+		let parts = [{ from: 0, to: length }];
+		if (heard?.length) {
+			stage("cutting the pauses");
+			const file = await storedMediaFile(projectId, mediaId), { numerator, denominator } = before.project.settings.fps;
+			const quiet = file && await (context.pauses ?? ffmpegPauses())(file.file, signal, file.audioTrack).catch(() => { signal.throwIfAborted(); return null; });
+			const tight = tightenVoice({ words: heard, length, fps: numerator / denominator, leaveOut: voice.leaveOut, pauseAfter: voice.pauseAfter, cut: voice.pauses === "cut",
+				pauses: quiet?.map(([from, to]) => [from - voice.from, to - voice.from] as const).filter(([, to]) => to > 0) as [number, number][] ?? null });
+			if (tight.problems.length) voiceProblems.push(...tight.problems);
+			if (length - tight.length > 0.2) notes.push(`${(length - tight.length).toFixed(1)} s of pauses and left out words are cut from the voice; all times count without them.`);
+			({ parts, words: heard, length } = tight);
+		} else if (voice.leaveOut.length || voice.pauseAfter.length) voiceProblems.push("voice.leaveOut and pauseAfter need the words of the voice");
+		let at = start as number;
+		voiceElements = parts.map(({ from, to }, i) => {
+			const element: AgentElement = { agent_id: `${id}-voice-${i + 1}`, name: media?.name ?? "Voice", mediaId, start: at, duration: to - from, trimStart: voice.from + from };
+			at += to - from;
+			return element;
+		});
 	}
 	const { animation, problems: wrong } = readAnimation(input, names, { heard, length });
-	if (wrong.length) throw refused([...notes, ...wrong], projectId);
+	if (wrong.length + voiceProblems.length) throw refused([...notes, ...voiceProblems, ...wrong], projectId);
 
 	stage("building the characters and places");
 	const props = propsUsed(animation), models = new Map<string, Partial<AgentElement>>();
@@ -181,7 +202,7 @@ export async function makeAnimation(args: Args, context: Context) {
 	const now = await readReviewableProject(projectId, signal, { includeStaged: false }), root = now.root!;
 	const canvas = sceneCanvas({ scenes: now.scenes, sceneId: root.id, projectCanvas: now.project.settings.canvasSize });
 	const built = buildAnimation(animation, { canvas, id, start: start as number, assets: { character: (who) => models.get(`character ${who}`)!, place: (place) => models.get(`place ${place}`)!, sky: (sky) => models.get(`sky ${sky}`)! } });
-	const mine = new RegExp(`^${id}-(voice|scene-\\d+|caption-\\d+)$`);
+	const mine = new RegExp(`^${id}-(voice(-\\d+)?|scene-\\d+|caption-\\d+)$`);
 	const clips = [root.tracks.main, ...root.tracks.overlay, ...root.tracks.audio].flatMap((track): readonly TimelineElement[] => track.elements);
 	const old = [...new Set(clips.flatMap(({ agentId }) => (agentId && mine.test(agentId) ? [agentId] : [])))];
 	// Main starts at 0 and has no gaps, so an animation goes there only when it is the first thing on it.
@@ -189,7 +210,7 @@ export async function makeAnimation(args: Args, context: Context) {
 	const ops: Args[] = [
 		...old.map((agentId) => ({ op: "delete", match: { agentId } })),
 		...built.scenes.map((element) => ({ op: "add", element, track: { name: onMain ? "Main" : "Animation", type: "video" } })),
-		...(voiceElement ? [{ op: "add", element: voiceElement, track: { name: "Voice", type: "audio" } }] : []),
+		...voiceElements.map((element) => ({ op: "add", element, track: { name: "Voice", type: "audio" } })),
 		...built.captions.map((element) => ({ op: "add", element, track: { name: "Captions", type: "text", index: 0 } })),
 	];
 	stage("placing it on the timeline");

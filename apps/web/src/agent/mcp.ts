@@ -49,7 +49,7 @@ import { makeCharacter } from "./character";
 import { createProject, SHAPES } from "./new-project";
 import { ACTIONS, FACES, NARRATOR } from "./acting/script";
 import { LIGHT_NAMES } from "./acting/lights";
-import { MOVES, SHOTS } from "./acting/shots";
+import { ANGLES, LENSES, MOVES, SHOTS } from "./acting/shots";
 import { PLACE_NAMES, placeOf } from "@/model3d/blocky-place";
 import { PROPS } from "@/model3d/blocky-props";
 
@@ -789,6 +789,8 @@ export const MCP_TOOLS = [
 				shape: { type: "string", enum: Object.keys(SHAPES), description: "Of a new project: tall (default) for shorts." },
 				voice: { type: "object", additionalProperties: false, description: "The recording they speak with. Without one, give each line from and to.", properties: {
 					path: { type: "string", description: "A file under the agent files folder (find_media)." }, media: { type: "string", description: "Or a media name of the project." }, from: { type: "number", minimum: 0 }, to: { type: "number" },
+					leaveOut: { type: "array", items: { type: "string" }, description: "Words to cut out of the voice: repeats, half sentences, asides." },
+					pauses: { type: "string", enum: ["cut", "keep"], description: "Pauses and umms are cut (default)." }, pauseAfter: { type: "array", items: { type: "string" }, description: "Words whose pause stays, for a joke." },
 				} },
 				characters: { type: "array", minItems: 1, items: { type: "object", additionalProperties: false, required: ["name"], properties: {
 					name: { type: "string", description: "One word." }, skin: { type: "string", description: "A Minecraft skin PNG under the agent files folder." }, look: { type: "object", description: "Without a skin: how they look, as in make_character." }, slim: { type: "boolean" },
@@ -808,7 +810,8 @@ export const MCP_TOOLS = [
 						to: { type: "string", description: "walk, run: the spot." }, faces: { type: "string" }, what: { type: "string", enum: [...PROPS], description: "take-out." },
 					} } },
 					shots: { type: "array", description: "Leave out to have the camera follow who speaks.", items: { type: "object", additionalProperties: false, required: ["shot"], properties: {
-						shot: { type: "string", enum: [...SHOTS] }, on: { type: ["string", "array"], items: { type: "string" } }, when: { type: ["number", "string"] }, move: { type: "string", enum: [...MOVES] },
+						shot: { type: "string", enum: [...SHOTS] }, on: { type: ["string", "array"], items: { type: "string" } }, when: { type: ["number", "string"] }, move: { type: "string", enum: [...MOVES], description: "Default still." },
+						lens: { type: "string", enum: Object.keys(LENSES), description: "wide is near and pushy, long calm." }, angle: { type: "string", enum: Object.keys(ANGLES), description: "low makes them strong, high small." },
 					} } },
 				} } },
 				captions: { type: "boolean", description: "The words as they are said (default true)." },
