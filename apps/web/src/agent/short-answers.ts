@@ -121,17 +121,21 @@ export function clipsNamed(snapshot: Snapshot | null, ids: readonly string[]): {
 	return { found, missing: ids.filter((id) => !found.some((clip) => clip.id === id || clip.agentId === id)) };
 }
 
-/** A draft's result in short: how many ops, which failed and why, warnings, and the scenes it made. A small draft keeps each op's result. */
+/**
+ * A draft's result in short: how many ops, which failed and why, warnings, and the scenes it made. A small
+ * draft keeps each op's result. Ops that nothing was wrong with, held back by another one, are only counted.
+ */
 export function shortDraftResult(result: Record<string, unknown>): Record<string, unknown> {
 	const { results, staged: _staged, ...rest } = result;
 	if (!Array.isArray(results)) return rest;
 	const each = results as (Record<string, any> | null)[];
-	const failed = each.flatMap((op, index) => (op?.ok ? [] : [{ index, op: op?.op, ...(op?.match !== undefined && { match: op.match }), error: op?.error ?? "not applied" }]));
+	const failed = each.flatMap((op, index) => (op?.ok || op?.skipped ? [] : [{ index, op: op?.op, ...(op?.match !== undefined && { match: op.match }), error: op?.error ?? "not applied" }]));
 	const warnings = each.flatMap((op, index) => (op?.warnings?.length ? [{ index, op: op.op, warnings: op.warnings }] : []));
 	const made = each.flatMap((op, index) => (op?.ok && typeof op.sceneId === "string" ? [{ index, op: op.op, sceneId: op.sceneId }] : []));
+	const heldBack = each.filter((op) => !op?.ok && op?.skipped).length;
 	return {
-		...rest, ops: each.length, ok: each.length - failed.length,
-		...(failed.length && { failed }), ...(warnings.length && { warnings }), ...(made.length && { made }),
+		...rest, ops: each.length, ok: each.length - failed.length - heldBack,
+		...(failed.length && { failed }), ...(heldBack && { heldBack }), ...(warnings.length && { warnings }), ...(made.length && { made }),
 		...(each.length <= 3 ? { results: each } : { more: 'Each op\'s result: get_draft_result with detail "full".' }),
 	};
 }

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { TScene, TextElement, TimelineElement } from "@/timeline";
 import { audio, scene, t, video } from "@/timeline/__tests__/compound-fixtures";
+import { assetFailureReport } from "./asset-failures";
 import { clipsNamed, shortDraftResult, shortStatus } from "./short-answers";
 import { buildSceneSnapshot } from "./snapshot";
 
@@ -64,6 +65,12 @@ test("the result of 134 cuts is under 1 KB: counts, the failed op and its reason
 		warnings: [{ index: 3, op: "cut", warnings: ["the cut goes through a word: hello"] }],
 		more: 'Each op\'s result: get_draft_result with detail "full".',
 	});
+	// A missing file holds back every other op of the draft: said once, not once per op.
+	const labels = Array.from({ length: 60 }, (_, i) => ({ op: "add", name: `clip ${i + 1}` }));
+	const missing = assetFailureReport(labels, ["barrel: Cannot read asset: props/barrel.glb"]);
+	const refused = shortDraftResult({ applied: false, ...missing });
+	expect(refused).toMatchObject({ ops: 60, ok: 0, heldBack: 59, failed: [{ index: 0, op: "add", error: "barrel: Cannot read asset: props/barrel.glb" }] });
+	expect(JSON.stringify(refused).length).toBeLessThan(700);
 	const mix = shortDraftResult({ applied: true, results: [{ op: "mix", ok: true, sceneId: "s2", name: "Short" }] });
 	expect(mix).toEqual({ applied: true, ops: 1, ok: 1, made: [{ index: 0, op: "mix", sceneId: "s2" }], results: [{ op: "mix", ok: true, sceneId: "s2", name: "Short" }] });
 });

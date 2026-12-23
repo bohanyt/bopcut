@@ -127,6 +127,10 @@ test("a full disk is named, with what is left on it", async () => {
 	}
 });
 
+test("a file that is not there is said to be missing, and where it was looked for", async () => {
+	await expect(prepare("set/none.wav")).rejects.toThrow("Cannot read asset: set/none.wav (there is no such file in the files folder");
+});
+
 test("only a file under the files root is copied", async () => {
 	const { size, mtimeMs } = await fs.stat(path.join(root, "outside.wav"));
 	const answer = await storage.PUT(new Request("http://127.0.0.1:3021/api/storage/projects/out/media/m", {
