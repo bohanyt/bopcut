@@ -21,7 +21,7 @@ function library(names: string[], status = 200) {
 const element = (more: Partial<AgentElement>): AgentElement => ({ name: "Icon", start: 0, duration: 1, ...more }) as AgentElement;
 
 describe("an icon by the word for a thing", () => {
-	test("a thing becomes its colour emoji, at a sticker's size", async () => {
+	test("a thing becomes its colour emoji, at a sticker's size (L026)", async () => {
 		library(["cat", "cat-face", "black-cat"]);
 		const cat = element({ icon: { name: "Cat" }, params: { opacity: 0.9 } });
 		await loadElementIcon(cat);
