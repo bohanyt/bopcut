@@ -19,8 +19,13 @@ export class RemoteMediaFile {
 	 * when known. A read that finds another time, or another size, is of a file changed since.
 	 */
 	readonly modified?: number;
+	/**
+	 * Its path under AGENT_FILES_ROOT when it is a file an agent named that no project has stored yet:
+	 * saving it copies it on the server (see StorageService.saveMediaAsset).
+	 */
+	readonly agentPath?: string;
 
-	constructor({ name, type, size, lastModified, url, revision, modified }: {
+	constructor({ name, type, size, lastModified, url, revision, modified, agentPath }: {
 		name: string;
 		type: string;
 		size: number;
@@ -28,6 +33,7 @@ export class RemoteMediaFile {
 		url: string;
 		revision?: string;
 		modified?: number;
+		agentPath?: string;
 	}) {
 		this.name = name;
 		this.type = type;
@@ -36,6 +42,7 @@ export class RemoteMediaFile {
 		this.url = url;
 		this.revision = revision;
 		this.modified = modified;
+		this.agentPath = agentPath;
 	}
 }
 

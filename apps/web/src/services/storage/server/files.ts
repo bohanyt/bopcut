@@ -1,5 +1,5 @@
 import path from "node:path";
-import { promises as fs, createWriteStream, type Stats } from "node:fs";
+import { constants, promises as fs, createWriteStream, type Stats } from "node:fs";
 import { audioTrackOf } from "@/media/audio-track";
 import { randomUUID, createHash } from "node:crypto";
 import { Readable, Transform } from "node:stream";
@@ -334,14 +334,8 @@ export async function receiveMedia(
 	body: ReadableStream<Uint8Array>,
 	expectedBytes?: number,
 ): Promise<ReceivedMedia> {
-	const paths = mediaPaths(id, mediaId, metadata);
-	if (await isMediaStored(paths, mediaId, metadata, await readJson(paths.metaFile))) return { ...paths, temp: null };
-	// Same volume as the projects, so the commit is a rename; never inside a project that may be deleted meanwhile.
-	const uploads = path.join(dataRoot(), "uploads");
-	await fs.mkdir(uploads, { recursive: true });
-	const temp = path.join(uploads, `${safeId(id)}.${mediaId}.${randomUUID()}.tmp`);
 	let bytes = 0;
-	try {
+	return receiveInto(id, mediaId, metadata, async (temp) => {
 		await pipeline(
 			Readable.fromWeb(
 				body as unknown as import("node:stream/web").ReadableStream,
@@ -356,6 +350,45 @@ export async function receiveMedia(
 		);
 		if (expectedBytes !== undefined && bytes !== expectedBytes)
 			throw new UploadIncomplete(`The upload ended after ${bytes} of ${expectedBytes} bytes`);
+	});
+}
+
+/** A file on this computer that is not the one the editor read any more. */
+export class SourceChanged extends Error {}
+
+/**
+ * Copies a file of this computer in the place of an upload, as receiveMedia. `size` and `modified` (ms)
+ * are what the editor read of it: a file changed since, or while it is copied, is refused.
+ */
+export async function receiveMediaCopy(
+	id: string,
+	mediaId: string,
+	metadata: any,
+	{ file, size, modified }: { file: string; size: number; modified: number },
+): Promise<ReceivedMedia> {
+	const checkSource = async () => {
+		const stat = await statFile(file);
+		if (!stat) throw new SourceChanged("The file is not there any more");
+		if (stat.size !== size || Math.floor(stat.mtimeMs) !== modified) throw new SourceChanged("The file changed while it was imported. Import it again.");
+	};
+	return receiveInto(id, mediaId, metadata, async (temp) => {
+		await checkSource();
+		// Not a second name of the file (a hard link): writing over it later would change the project's media.
+		await retryTransient(() => fs.copyFile(file, temp, constants.COPYFILE_FICLONE));
+		await checkSource();
+	});
+}
+
+/** Has `write` make the received file, unless the media is stored already; a failed write leaves nothing. */
+async function receiveInto(id: string, mediaId: string, metadata: any, write: (temp: string) => Promise<void>): Promise<ReceivedMedia> {
+	const paths = mediaPaths(id, mediaId, metadata);
+	if (await isMediaStored(paths, mediaId, metadata, await readJson(paths.metaFile))) return { ...paths, temp: null };
+	// Same volume as the projects, so the commit is a rename; never inside a project that may be deleted meanwhile.
+	const uploads = path.join(dataRoot(), "uploads");
+	await fs.mkdir(uploads, { recursive: true });
+	const temp = path.join(uploads, `${safeId(id)}.${mediaId}.${randomUUID()}.tmp`);
+	try {
+		await write(temp);
 	} catch (error) {
 		await fs.rm(temp, { force: true });
 		throw error;

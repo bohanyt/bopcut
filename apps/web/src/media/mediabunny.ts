@@ -28,7 +28,7 @@ export type VideoFileData = {
 };
 
 /** The audio track's length read from the file itself, NaN when it cannot be read. */
-export function readAudioDuration({ file, signal }: { file: File; signal?: AbortSignal }): Promise<number> {
+export function readAudioDuration({ file, signal }: { file: MediaFile; signal?: AbortSignal }): Promise<number> {
 	return withVideoInput(file, signal, async (input) => {
 		const track = await input.getPrimaryAudioTrack();
 		return track ? await track.computeDuration() : Number.NaN;
@@ -51,7 +51,7 @@ const NO_AUDIO_TRACK = "No audio track found";
  * reports its full length while the end is missing. That family's packets are checked to the end, since
  * its index lists data the file must hold.
  */
-export async function audioFileProblem({ file, signal }: { file: File; signal?: AbortSignal }): Promise<string | null> {
+export async function audioFileProblem({ file, signal }: { file: MediaFile; signal?: AbortSignal }): Promise<string | null> {
 	try {
 		return await withVideoInput(file, signal, async (input) => {
 			const track = await input.getPrimaryAudioTrack();

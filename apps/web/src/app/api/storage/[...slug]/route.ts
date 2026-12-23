@@ -17,6 +17,8 @@ import {
 	declaredBodyBytes,
 	discardReceivedMedia,
 	receiveMedia,
+	receiveMediaCopy,
+	SourceChanged,
 	statFile,
 	withProjectLock,
 } from "@/services/storage/server/files";
@@ -61,6 +63,9 @@ import { isEditorTarget } from "@/export/editor-targets";
 import { openProjectFile, ProjectFileError, projectFileStream } from "@/services/storage/server/project-file";
 import { clearRemakeable, storageUsage } from "@/services/storage/server/usage";
 import { tellProjectTabs } from "@/agent/wake-server";
+import { insidePath } from "@/agent/inside";
+import { isDiskFull } from "@/media/convert-disk";
+import { servedFile } from "@/retrieval/tool-scratch";
 
 /** The largest project (or sound list) saved: generous, but a body is never held in memory without end. */
 const MAX_PROJECT_BYTES = 256 * 1024 * 1024;
@@ -427,7 +432,7 @@ async function handle(
 			if (s[2] === "media" && s[3] && s[4] === "full-version" && s.length === 5 && method === "POST") {
 				const body = await jsonUpTo<Record<string, unknown>>(req, MAX_SMALL_BYTES);
 				if (body instanceof Response) return body;
-				return await takeFullVersion({ id, mediaId: safeId(s[3]), body: body.value ?? {}, filesRoot: path.resolve(process.env.AGENT_FILES_ROOT ?? WORKSPACE) });
+				return await takeFullVersion({ id, mediaId: safeId(s[3]), body: body.value ?? {}, filesRoot: agentFilesRoot() });
 			}
 			if (s[2] === "media" && s[3] && s.length === 4) {
 				const mediaId = safeId(s[3]);
@@ -456,15 +461,20 @@ async function handle(
 					});
 				}
 				if (method === "PUT") {
-					if (!req.body) return new Response(null, { status: 400 });
+					const named = req.headers.get("x-media-agent-file");
+					if (!req.body && !named) return new Response(null, { status: 400 });
 					const metadata = JSON.parse(
 						decodeURIComponent(req.headers.get("x-media-metadata") ?? ""),
 					);
 					// The body streams without the project lock: timeline saves do not wait for a large upload.
 					let received: Awaited<ReturnType<typeof receiveMedia>>;
 					try {
-						received = await receiveMedia(id, mediaId, metadata, req.body, declaredBodyBytes(req.headers));
+						received = named
+							? await receiveMediaCopy(id, mediaId, metadata, await agentFile(named))
+							: await receiveMedia(id, mediaId, metadata, req.body as ReadableStream<Uint8Array>, declaredBodyBytes(req.headers));
 					} catch (error) {
+						if (error instanceof SourceChanged) return Response.json({ error: error.message }, { status: 409 });
+						if (isDiskFull(error)) return Response.json({ error: await diskFullMessage() }, { status: 507 });
 						// The client's media save fails with this message, rather than a cut file being kept as whole.
 						if (error instanceof UploadIncomplete) return Response.json({ error: error.message }, { status: 400 });
 						throw error;
@@ -540,6 +550,24 @@ async function handle(
 		return Response.json({ error: String(error) }, { status: 400 });
 	}
 }
+const agentFilesRoot = () => path.resolve(process.env.AGENT_FILES_ROOT ?? WORKSPACE);
+
+/** The file an import names in X-Media-Agent-File (see DiskAdapter.copyAgentFile): one `/api/agent/file` serves too. */
+async function agentFile(header: string): Promise<{ file: string; size: number; modified: number }> {
+	const { path: named, size, modified } = JSON.parse(decodeURIComponent(header)) as Record<string, unknown>;
+	if (typeof named !== "string" || typeof size !== "number" || typeof modified !== "number") throw new Error("Invalid file");
+	const file = await servedFile(insidePath(agentFilesRoot(), named));
+	if (!file) throw new Error("Invalid file");
+	return { file, size, modified };
+}
+
+/** Says which disk is full, and what is left on it. */
+async function diskFullMessage(): Promise<string> {
+	const root = dataRoot();
+	const free = await fs.statfs(root).then((stats) => ` (${Math.round((stats.bavail * stats.bsize) / 1024 ** 2)} MB free)`, () => "");
+	return `The disk with the projects folder is full${free}: ${root}. Free some space, then import the file again.`;
+}
+
 /** A file made while it is sent, for the browser to save under its name. */
 function downloadResponse({ fileName, size, stream }: { fileName: string; size: number; stream: ReadableStream<Uint8Array> }, type: string): Response {
 	return new Response(stream, {

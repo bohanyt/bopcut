@@ -16,7 +16,8 @@ import { renderThumbnailDataUrl, thumbnailSize } from "./thumbnail";
 import { waitWithAbort } from "@/utils/abort";
 import { timeLeftMessage } from "@/utils/time-left";
 import { releaseMediaAssetUrls } from "./url-release";
-import { sniffUnreadableFormat, unreadableFormatReason } from "./file-format";
+import { type FileParts, sniffUnreadableFormat, unreadableFormatReason } from "./file-format";
+import { isRemoteMediaFile, type MediaFile, mediaFileUrl, readMediaBytes, wholeMediaFile } from "./media-file";
 import { importedFileOf, joinedFrom } from "./imported-file";
 import { joinBody, type JoinManifest } from "./split-upload";
 import type { ImportedFile } from "@/services/storage/types";
@@ -215,12 +216,13 @@ export async function processMediaFile(options: Parameters<typeof readMediaFile>
 }
 
 async function readMediaFile({
-	file: original,
+	file: named,
 	signal,
 	onFailure,
 	quiet = false,
 }: {
-	file: File;
+	/** A video or sound may be on the server still (RemoteMediaFile): only the parts needed are read. */
+	file: MediaFile;
 	signal: AbortSignal;
 	/**
 	 * Why the file was not imported (an English detail, as agents read it), besides the toast. Not called when
@@ -232,6 +234,8 @@ async function readMediaFile({
 }): Promise<ProcessedMediaAsset | null> {
 	if (signal.aborted) return null;
 	const refuse: typeof toast.error = (...args) => (quiet ? "" : toast.error(...args));
+	const inParts = isRemoteMediaFile(named) && ["video", "audio"].includes(getMediaTypeFromFile({ file: named }) ?? "");
+	const original = inParts ? named : await wholeMediaFile(named, signal);
 	// Convert GIF to video on the local server to preserve animation and transparency.
 	let file = original;
 	let gifSourceFps: number | undefined;
@@ -240,7 +244,7 @@ async function readMediaFile({
 	// Why the GIF stayed a still picture, from the server's answer (none when no server answered).
 	let gifReason: string | null = null;
 	let importedFrom: ImportedFile | undefined = joinedFrom(original);
-	if (original.type === "image/gif" || (hasGenericMediaMimeType(original) && /\.gif$/i.test(original.name))) {
+	if (!isRemoteMediaFile(original) && (original.type === "image/gif" || (hasGenericMediaMimeType(original) && /\.gif$/i.test(original.name)))) {
 		const endGifTurn = await gifTurn(signal);
 		if (!endGifTurn) return null;
 		try {
@@ -270,7 +274,7 @@ async function readMediaFile({
 	}
 	// Why a HEIC photo was not converted. Safari shows it as it is; elsewhere this is why it is refused.
 	let photoReason: string | null = null;
-	if (await isHeifPhoto(original)) {
+	if (!isRemoteMediaFile(original) && await isHeifPhoto(original)) {
 		const endTurn = await gifTurn(signal);
 		if (!endTurn) return null;
 		try {
@@ -292,7 +296,7 @@ async function readMediaFile({
 
 	if (!fileType) {
 		// A HEIC photo or an AVI the system gave no type says what it is and what to convert it to.
-		const formatReason = await unreadableFormatReason(file);
+		const formatReason = await unreadableFormatReason(partsOf(file));
 		if (signal.aborted) return null;
 		refuse(getBrowserTranslator()("media.unsupportedType", { name: file.name }), formatReason ? { description: localizeErrorDetail(formatReason, getBrowserTranslator()) } : undefined);
 		onFailure?.(formatReason ?? UNSUPPORTED_TYPE);
@@ -325,7 +329,10 @@ async function readMediaFile({
 	let audioTracks: number | undefined;
 
 	try {
-		if (isLottieFile(file)) {
+		// Every kind but video and sound was read whole above.
+		if (isRemoteMediaFile(file)) {
+			url = file.url;
+		} else if (isLottieFile(file)) {
 			// The player comes with the first Lottie. It checks the file, reads its size and length (a new clip
 			// of it is as long as the animation) and draws the thumbnail, which keeps its transparency.
 			const { probeLottie } = await waitWithAbort(loadLottieTools(), signal);
@@ -360,13 +367,14 @@ async function readMediaFile({
 			const result = await generateImageThumbnail({ url, file, signal }).catch(async (error: unknown) => {
 				// A HEIC photo in a browser that cannot decode it says so, and what to use instead.
 				const unreadable = !signal.aborted && error instanceof Error && error.message === "Could not load image";
-				const reason = unreadable ? photoReason ?? await unreadableFormatReason(file) : null;
+				const reason = unreadable ? photoReason ?? await unreadableFormatReason(partsOf(file)) : null;
 				throw reason ? new Error(reason) : error;
 			});
 			thumbnailUrl = result.thumbnailUrl;
 			width = result.width;
 			height = result.height;
-		} else if (fileType === "video") {
+		}
+		if (fileType === "video") {
 			// A codec the browser cannot decode, and whether the editor's server could convert it (null: not asked,
 			// or no answer). A GIF it converted already says its FFmpeg is there.
 			let undecodable: UndecodableVideo | undefined;
@@ -382,7 +390,7 @@ async function readMediaFile({
 					// on the editor's server; without FFmpeg there, the file is refused with the codec's reason.
 					// Without WebCodecs no video decodes at all, converted or not.
 					if (!(error instanceof UndecodableVideo) || file !== original || signal.aborted || typeof VideoDecoder === "undefined") throw error;
-					const converted = await convertVideo({ file, signal }).catch((failed: unknown) => {
+					const converted = await wholeMediaFile(file, signal).then((whole) => convertVideo({ file: whole, signal })).catch((failed: unknown) => {
 						// No FFmpeg there, or one that cannot convert, is said before anything is sent.
 						ffmpegAvailable = !(failed instanceof Error && isFfmpegSetupProblem(failed.message));
 						conversionFailed = true;
@@ -395,6 +403,7 @@ async function readMediaFile({
 						throw again instanceof UndecodableVideo ? error : again;
 					});
 					file = converted;
+					url = undefined;
 					// Choosing the same file again reuses this asset instead of converting it again.
 					importedFrom = importedFileOf(original);
 				}
@@ -429,7 +438,7 @@ async function readMediaFile({
 					// A conversion cancelled from its toast closes that toast and says no more; the caller still learns why.
 					const cancelled = error instanceof Error && error.message === CONVERSION_CANCELLED;
 					// A container the reader does not open (AVI, FLV, WMV, MPG) says so, instead of "no video track".
-					const formatReason = signal.aborted || cancelled ? null : await unreadableFormatReason(file);
+					const formatReason = signal.aborted || cancelled ? null : await unreadableFormatReason(partsOf(file));
 					const message = formatReason ?? (
 						error instanceof Error
 							? error.message
@@ -466,7 +475,7 @@ async function readMediaFile({
 				}
 				return null;
 			}
-			url = URL.createObjectURL(file);
+			url = mediaFileUrl(file);
 			// The browser's player reads the length, or the file itself where the player cannot: a stream
 			// without a duration header (WebM/Opus, Ogg, some MP3s) reports Infinity.
 			duration = await getAudioDuration({ url, signal }).catch((error: unknown) => {
@@ -484,7 +493,7 @@ async function readMediaFile({
 			releaseMediaAssetUrls({ url, thumbnailUrl });
 			return null;
 		}
-		url ??= URL.createObjectURL(file);
+		url ??= mediaFileUrl(file);
 		if (stillGif) {
 			const t = getBrowserTranslator();
 			toast.error(t("media.gifFallback", { name: original.name }), gifReason ? { description: localizeErrorDetail(gifReason, t) } : undefined);
@@ -695,11 +704,16 @@ async function onServer({ name, url, body, signal, joining = false }: { name: st
 	}
 }
 
+/** The file's parts for unreadableFormatReason: read from the server for a file that is there still. */
+const partsOf = (file: MediaFile): FileParts => isRemoteMediaFile(file)
+	? { size: file.size, slice: (start, end) => ({ arrayBuffer: async () => (await readMediaBytes(file, start, end)).buffer }) }
+	: file;
+
 /**
  * True for a file with sound and no picture track at all. A video whose picture cannot be decoded
  * (a codec the browser lacks) still has its track, so it is not taken for sound.
  */
-async function isSoundOnly({ file, signal }: { file: File; signal: AbortSignal }): Promise<boolean> {
+async function isSoundOnly({ file, signal }: { file: MediaFile; signal: AbortSignal }): Promise<boolean> {
 	const input = openAudioInput(file);
 	try {
 		const [video, audio] = await waitWithAbort(Promise.all([input.getPrimaryVideoTrack(), input.getPrimaryAudioTrack()]), signal);

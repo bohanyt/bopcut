@@ -39,12 +39,15 @@ const FIRST_BOXES = new Set(["ftyp", "wide", "mdat", "free", "skip", "junk", "mo
 /** A walk this long without reaching the end gives up: the file is not judged. */
 const MAX_BOXES = 64;
 
+/** What is read of a file here: a Blob, or a file on the server read in parts. */
+export type FileParts = { size: number; slice(start: number, end: number): { arrayBuffer(): Promise<ArrayBuffer> } };
+
 /**
  * Whether an MP4 or MOV file ends without its index (the `moov` box): a recording stopped before it was
  * finished, or a file cut short before its index. It keeps its data, but its tracks cannot be read.
  * Walks the top-level box headers to the end of the file, reading 16 bytes for each.
  */
-export async function missesMovieIndex(file: Blob): Promise<boolean> {
+export async function missesMovieIndex(file: FileParts): Promise<boolean> {
 	let offset = 0;
 	for (let count = 0; count < MAX_BOXES; count++) {
 		if (offset >= file.size) return count > 0;
@@ -66,7 +69,7 @@ export async function missesMovieIndex(file: Blob): Promise<boolean> {
 }
 
 /** The reason to give for a file the editor could not read, when its format explains it; null otherwise. */
-export async function unreadableFormatReason(file: Blob): Promise<string | null> {
+export async function unreadableFormatReason(file: FileParts): Promise<string | null> {
 	// A file that cannot be read now (moved, revoked) keeps the reason it already failed with.
 	const bytes = await file.slice(0, 48).arrayBuffer().then((buffer) => new Uint8Array(buffer), () => null);
 	if (!bytes) return null;

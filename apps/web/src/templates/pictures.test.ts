@@ -222,7 +222,7 @@ describe("placing one", () => {
 		spyOn(editor.media, "importFile").mockImplementation(async ({ file: given, credit, namesProject }) => {
 			expect(namesProject).toBe(false);
 			const added = { id: `new-${imported.length}`, name: given.name, type: "image", file: given, width: 40, height: 20, credit } as MediaAsset;
-			imported.push(given);
+			imported.push(given as File);
 			editor.media.setAssets({ assets: [...editor.media.getAssets(), added] });
 			return added;
 		});

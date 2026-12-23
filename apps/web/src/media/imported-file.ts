@@ -5,7 +5,7 @@ const joins = new WeakMap<object, ImportedFile>();
 export function markJoined(file: File, from: ImportedFile): void {
 	joins.set(file, from);
 }
-export const joinedFrom = (file: File): ImportedFile | undefined => joins.get(file);
+export const joinedFrom = (file: object): ImportedFile | undefined => joins.get(file);
 
 /** The disk identity of `file`, or of the parts it was joined from; undefined when it has no modification time to tell copies apart. */
 export function importedFileOf(file: Pick<File, "name" | "size" | "lastModified">): ImportedFile | undefined {

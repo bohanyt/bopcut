@@ -414,7 +414,7 @@ export class MediaManager {
 
 	private async readAndSave({ session, file, processed: reading, name, words, credit, ratchetFps = true, stagedIds, importedFrom, reuseConversion = false, namesProject, onFailure, quiet, onUpload, cancel }: {
 		session: MediaImportSession;
-		file: File;
+		file: MediaFile;
 		/** `file` already being read (see importFiles). */
 		processed?: Promise<ProcessedMediaAsset | null>;
 		name?: string;
