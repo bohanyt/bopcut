@@ -23,8 +23,9 @@ import { removeAreaCommand } from "./remove-area";
 import { reverseCommand } from "./reverse";
 import { isStabilizeStrength, stabilizeCommand } from "./stabilize";
 import { convertVideoCommand } from "./convert-video";
+import { askForKey } from "@/transcription/key-request";
 import { getStoredWords } from "@/transcription/stored-words-server";
-import { type LinkTranscript, linkTranscript, linkTranscriptRequest, transcriptWords } from "@/transcription/link-transcript";
+import { type LinkTranscript, NEEDS_KEY, linkTranscript, linkTranscriptRequest, transcriptWords } from "@/transcription/link-transcript";
 import { foldWord } from "@/media/find-moments/search";
 import { packTranscript, sourceTranscript } from "./packed-transcript";
 import { packMatches } from "./transcript-find";
@@ -406,6 +407,8 @@ export async function readLink(args: Args, context: JobContext): Promise<JobAnsw
 		const read = await linkTranscript(request, {
 			env: context.words?.env, encode: context.words?.encode, hearImpl: context.words?.fetchImpl, runner: context.runner,
 			workspace: context.workspace, filesRoot: context.filesRoot, signal: controller.signal, progress: (stage) => { running.stage = stage; },
+		}).catch((error: unknown) => {
+			throw error instanceof Error && error.message === NEEDS_KEY ? askForKey() : error;
 		});
 		if (read.origin === "chat") {
 			return { title: read.source.title ?? read.source.pageUrl, url: read.source.pageUrl, origin: read.origin, ...(read.source.duration && { duration: read.source.duration }), text: chatText(read.cues, find) };

@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { type AccountsStatus, COOKIE_BROWSERS, type CookieBrowser, type CookieCheck, type SpeechCheck, WORDS_LANGUAGES, wordsLanguageName } from "@/accounts/types";
 import { SPEECH_SERVICE_INFO, SPEECH_SERVICES } from "@/transcription/speech-services";
+import { accountsRequest as request } from "@/accounts/client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { localizeErrorDetail } from "@/i18n/error-details";
@@ -18,15 +19,7 @@ const BROWSER_NAMES: Record<CookieBrowser, string> = {
 const browserName = (browser: string) => BROWSER_NAMES[browser as CookieBrowser] ?? browser;
 /** The select's value while the browser comes from .env.local. */
 const FROM_ENV = "env";
-
-async function request<T>(url: string, body?: unknown): Promise<T> {
-	const response = await fetch(url, body === undefined
-		? { cache: "no-store" }
-		: { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-	const data = await response.json().catch(() => null);
-	if (!response.ok) throw new Error(data?.error ?? `HTTP ${response.status}`);
-	return data as T;
-}
+const KEY_FIELD = "speech-key";
 
 /**
  * Setup: what bopcut needs on this computer (a checklist), and the services it uses, connected once
@@ -54,6 +47,15 @@ export function AccountsTab({ active, onSkip }: { active: boolean; onSkip?: () =
 	useEffect(() => {
 		if (active && !loaded) load();
 	});
+	// A link to the key's field (transcription/key-request.ts): shown once what stands above it is there.
+	const shownField = useRef(false);
+	useEffect(() => {
+		if (!active || !status || checking || shownField.current || window.location.hash !== `#${KEY_FIELD}`) return;
+		shownField.current = true;
+		const field = document.getElementById(KEY_FIELD);
+		field?.scrollIntoView({ block: "center" });
+		field?.focus({ preventScroll: true });
+	}, [active, status, checking]);
 
 	if (failed !== null && !status) {
 		return (
@@ -229,6 +231,7 @@ function SpeechCard({ status, onChange }: { status: AccountsStatus; onChange: (s
 					}}
 				>
 					<input
+						id={KEY_FIELD}
 						type="password"
 						autoComplete="off"
 						spellCheck={false}

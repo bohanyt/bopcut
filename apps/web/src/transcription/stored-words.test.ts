@@ -110,13 +110,38 @@ test("an open tab is told, and shows the words without a reload", async () => {
 	expect(shown).toHaveLength(1);
 });
 
+test("without a key, or with one the service refuses, the agent gets words for the person, and the open tab asks too", async () => {
+	const told: unknown[] = [];
+	const remove = addWakeTab(workspace, { projectId: "demo", id: "tab1", mode: "editor", wake: () => {}, send: (event, data) => { if (event === "speech-key") told.push(data); } });
+	const port = process.env.PORT;
+	process.env.PORT = "3004";
+	try {
+		const answers = (status: number, message: string): McpOptions => {
+			const heard = service([]);
+			return { ...heard, words: { ...heard.words, fetchImpl: (async () => Response.json({ error: { message } }, { status })) as unknown as typeof fetch } };
+		};
+		const missing = (await call("get_words", { media: "talk" }, { jobWaitMs: 5000 })).structuredContent.message;
+		for (const part of ["https://aistudio.google.com/apikey", "https://console.groq.com/keys", "http://127.0.0.1:3004/?tab=setup#speech-key", "stop and wait", "not in this chat"]) expect(missing).toContain(part);
+		expect((await call("get_words", { media: "talk" }, answers(401, "Invalid API Key"))).structuredContent.message).toContain("refused the key saved");
+		expect((await call("get_words", { media: "talk" }, answers(400, "API key not valid."))).structuredContent.message).toContain("refused the key saved");
+		// Another refusal is not about the key.
+		expect((await call("get_words", { media: "talk" }, answers(400, "Too noisy"))).structuredContent.message).toContain("Too noisy");
+	} finally {
+		remove();
+		if (port === undefined) delete process.env.PORT;
+		else process.env.PORT = port;
+	}
+	expect(told).toEqual([{ refused: false }, { refused: true }, { refused: true }]);
+	expect((await metadata("talk")).words).toBeUndefined();
+});
+
 test("what cannot be heard says why, and stores nothing", async () => {
 	const refused = async (args: Record<string, unknown>, options?: McpOptions) => {
 		const { isError, structuredContent } = await call("get_words", args, { jobWaitMs: 5000, ...options });
 		expect(isError).toBe(true);
 		return structuredContent.message as string;
 	};
-	expect(await refused({ media: "talk" })).toContain("paste a key of Groq, OpenRouter or Google in the Setup tab");
+	expect(await refused({ media: "talk" })).toContain("speech-to-text key");
 	expect(await refused({ media: "Nope.mp4" })).toContain("No project media matches");
 	expect(await refused({ media: "Still.png" })).toContain("has no sound");
 	expect(await refused({ media: "mute" })).toContain("has no sound");

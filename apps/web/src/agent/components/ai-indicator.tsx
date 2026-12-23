@@ -8,6 +8,7 @@ import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
 import type { StaticMessageKey as MessageKey } from "@/i18n/translate";
 import { Check } from "lucide-react";
+import { SpeechKeyRequest } from "@/accounts/speech-key-dialog";
 import { cn } from "@/utils/ui";
 import { type AiActivity, presenceState, useAiPresence } from "../use-ai-presence";
 import { ConnectAi } from "./connect-ai";
@@ -159,6 +160,7 @@ export function AiIndicator() {
 				</TooltipTrigger>
 				<TooltipContent className="max-w-72">{detail}</TooltipContent>
 			</Tooltip>
+			{project && <SpeechKeyRequest projectId={project.metadata.id} />}
 			<Dialog open={open} onOpenChange={setOpen}>
 				<DialogContent className="max-w-xl">
 					<DialogHeader>
