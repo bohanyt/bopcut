@@ -100,6 +100,10 @@
       border-color: var(--primary);
       color: var(--primary);
     }
+    [data-timeline-tools] button.border[aria-pressed="true"] {
+      border-color: transparent;
+      background: none;
+    }
     [data-number-field] {
       background: var(--look-field);
       &:not(:focus-within) {
