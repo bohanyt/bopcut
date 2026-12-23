@@ -43,30 +43,35 @@ export class GlbWriter {
 		return { attributes, indices, material };
 	}
 
-	/** The file: `json` is the glTF without its accessors and buffers. */
-	finish(json: Record<string, unknown>): Uint8Array {
-		const pad = (bytes: Uint8Array, fill: number) => {
-			const out = new Uint8Array(Math.ceil(bytes.length / 4) * 4).fill(fill);
-			out.set(bytes);
-			return out;
-		};
+	/** Everything written so far, one after another, and where each view of it is. */
+	data(): { data: Uint8Array; views: { buffer: 0; byteOffset: number; byteLength: number; target?: number }[] } {
 		const data = new Uint8Array(this.offset);
 		for (const [i, chunk] of this.chunks.entries()) data.set(chunk, this.views[i].byteOffset);
-		const text = pad(new TextEncoder().encode(JSON.stringify({
-			...json, accessors: this.accessors, buffers: [{ byteLength: this.offset }], bufferViews: this.views.map((view) => ({ buffer: 0, ...view })),
-		})), 0x20);
-		const glb = new Uint8Array(12 + 8 + text.length + 8 + data.length), view = new DataView(glb.buffer);
-		view.setUint32(0, 0x46546c67, true);
-		view.setUint32(4, 2, true);
-		view.setUint32(8, glb.length, true);
-		view.setUint32(12, text.length, true);
-		view.setUint32(16, 0x4e4f534a, true);
-		glb.set(text, 20);
-		view.setUint32(20 + text.length, data.length, true);
-		view.setUint32(24 + text.length, 0x004e4942, true);
-		glb.set(data, 28 + text.length);
-		return glb;
+		return { data, views: this.views.map((view) => ({ buffer: 0, ...view })) };
 	}
+
+	/** The file: `json` is the glTF without its accessors and buffers. */
+	finish(json: Record<string, unknown>): Uint8Array {
+		const { data, views } = this.data();
+		return glbOf({ ...json, accessors: this.accessors, buffers: [{ byteLength: this.offset }], bufferViews: views }, data);
+	}
+}
+
+/** A GLB from its whole glTF JSON and its binary data. */
+export function glbOf(json: object, data: Uint8Array): Uint8Array {
+	const text = new TextEncoder().encode(JSON.stringify(json)), whole = (length: number) => Math.ceil(length / 4) * 4, start = 20 + whole(text.length);
+	const glb = new Uint8Array(start + 8 + whole(data.length)), view = new DataView(glb.buffer);
+	view.setUint32(0, 0x46546c67, true);
+	view.setUint32(4, 2, true);
+	view.setUint32(8, glb.length, true);
+	view.setUint32(12, start - 20, true);
+	view.setUint32(16, 0x4e4f534a, true);
+	glb.fill(0x20, 20, start);
+	glb.set(text, 20);
+	view.setUint32(start, whole(data.length), true);
+	view.setUint32(start + 4, 0x004e4942, true);
+	glb.set(data, start + 8);
+	return glb;
 }
 
 /** Linear color factors of an sRGB color, as glTF materials take them. */

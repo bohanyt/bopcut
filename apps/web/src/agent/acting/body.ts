@@ -24,7 +24,7 @@ const SPRINGS: Record<Joint, readonly [number, number, number]> = {
 	armR: [4.6, 0.58, 2], armL: [4.6, 0.58, 2], foreR: [4, 0.48, 1], foreL: [4, 0.48, 1], head: [7, 0.66, 2], body: [3.4, 0.7, 2], chest: [4, 0.6, 2],
 	legR: [7.5, 0.8, 1], legL: [7.5, 0.8, 1], shinR: [7.5, 0.76, 1], shinL: [7.5, 0.76, 1],
 };
-/** Half a leg, in units. */
+/** Half a blocky leg, in units. */
 const HALF_LEG = 0.375;
 
 function spring(goals: readonly number[], [swings, calm, ahead]: readonly [number, number, number]): number[] {
@@ -131,8 +131,8 @@ export class Body {
 		return this.turns.reduce((value, step) => (step.time <= time + 0.05 ? step.value : value), this.turns[0].value);
 	}
 
-	/** `pixels`: canvas pixels in one unit. */
-	keyframes(pixels: number): AgentKeyframe[] {
+	/** `pixels`: canvas pixels in one unit. `halfLeg`: of whoever it is, in units. */
+	keyframes(pixels: number, halfLeg = HALF_LEG): AgentKeyframe[] {
 		const frames = Math.max(2, Math.round(this.length * RATE) + 1), times = Array.from({ length: frames }, (_, i) => i / RATE);
 		const held = (steps: readonly Step[]) => {
 			const sorted = [...steps].sort((a, b) => a.time - b.time);
@@ -194,8 +194,8 @@ export class Body {
 		// Bent knees lower the hips, so the feet stay on the floor.
 		const radians = (degrees: number) => (degrees * Math.PI) / 180;
 		times.forEach((_, i) => {
-			const reach = (["R", "L"] as const).map((side) => { const thigh = radians(moved[`leg${side}`][0][i]); return HALF_LEG * (Math.cos(thigh) + Math.cos(thigh + radians(moved[`shin${side}`][0][i]))); });
-			up[i] -= 2 * HALF_LEG - Math.max(...reach);
+			const reach = (["R", "L"] as const).map((side) => { const thigh = radians(moved[`leg${side}`][0][i]); return halfLeg * (Math.cos(thigh) + Math.cos(thigh + radians(moved[`shin${side}`][0][i]))); });
+			up[i] -= 2 * halfLeg - Math.max(...reach);
 		});
 
 		const keys: AgentKeyframe[] = [];

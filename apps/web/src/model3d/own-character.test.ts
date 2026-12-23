@@ -1,0 +1,101 @@
+import { expect, test } from "bun:test";
+import { buildBlockyCharacter } from "./blocky-character";
+import { drawSkin } from "./draw-skin";
+import { emptyGeometry, GlbWriter } from "./glb-writer";
+import { isGlb, readOwnCharacter } from "./own-character";
+
+type Node = { name?: string; children?: number[]; mesh?: number; skin?: number; matrix?: number[]; translation?: number[]; rotation?: number[]; scale?: number[] };
+const jsonOf = (glb: Uint8Array) => JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + new DataView(glb.buffer, glb.byteOffset).getUint32(12, true))));
+
+type V = [number, number, number];
+type Q = [number, number, number, number];
+const turn = ([x, y, z, w]: Q, [a, b, c]: V): V => {
+	const t = [2 * (y * c - z * b), 2 * (z * a - x * c), 2 * (x * b - y * a)];
+	return [a + w * t[0] + y * t[2] - z * t[1], b + w * t[1] + z * t[0] - x * t[2], c + w * t[2] + x * t[1] - y * t[0]];
+};
+const times = ([a, b, c, d]: Q, [e, f, g, h]: Q): Q => [d * e + a * h + b * g - c * f, d * f - a * g + b * h + c * e, d * g + a * f - b * e + c * h, d * h - a * e - b * f - c * g];
+const back = ([x, y, z, w]: Q): Q => [-x, -y, -z, w];
+
+/**
+ * Somebody with the arms spread, in centimetres, seen from behind, whose bones each lie another way, as a 3D program
+ * writes them. A small box hangs on each bone.
+ */
+function rig(names: Record<string, string> = {}): Uint8Array {
+	const bones: [string, string | null, V, Q][] = [
+		["Body", null, [0, 90, 0], [0.5, 0.5, 0.5, 0.5]], ["Head", "Body", [0, 150, 0], [Math.SQRT1_2, 0, 0, Math.SQRT1_2]],
+		// It looks to -z, so its right is at +x.
+		["ArmR", "Body", [20, 140, 0], [0, 0, Math.SQRT1_2, Math.SQRT1_2]], ["ForearmR", "ArmR", [50, 140, 0], [0, Math.SQRT1_2, 0, Math.SQRT1_2]], ["HandR", "ForearmR", [75, 140, 0], [0, 0, 0, 1]],
+		["ArmL", "Body", [-20, 140, 0], [0.5, -0.5, 0.5, 0.5]], ["LegR", "Body", [10, 90, 0], [1, 0, 0, 0]], ["ShinR", "LegR", [10, 45, 0], [0, 0, 0, 1]], ["LegL", "Body", [-10, 90, 0], [0, 0, 0, 1]],
+	];
+	const file = new GlbWriter(), geometry = emptyGeometry();
+	for (const [x, y, z] of [[-1, 0, -1], [1, 0, -1], [0, 180, 1]]) { geometry.pos.push(x, y, z); geometry.normal.push(0, 0, 1); geometry.uv.push(0, 0); }
+	geometry.idx.push(0, 1, 2);
+	const nodes: Node[] = [{ name: "Armature", children: [] }];
+	for (const [name, on, place, turned] of bones) {
+		const above = on ? bones.findIndex(([each]) => each === on) : -1, [from, by] = above < 0 ? [[0, 0, 0] as V, [0, 0, 0, 1] as Q] : [bones[above][2], bones[above][3]];
+		nodes.push({ name: names[name] ?? name, translation: turn(back(by), place.map((value, i) => value - from[i]) as V), rotation: times(back(by), turned), children: [] });
+		nodes[above < 0 ? 0 : above + 1].children!.push(nodes.length - 1);
+	}
+	nodes.push({ name: "Skin", mesh: 0 });
+	return file.finish({ asset: { version: "2.0" }, scene: 0, scenes: [{ nodes: [0, nodes.length - 1] }], nodes, meshes: [{ name: "Head", primitives: [file.primitive(geometry, 0)] }], materials: [{ name: "One" }], animations: [{ channels: [], samplers: [] }] });
+}
+
+/** Where each named node of a file is, down to the first one that is turned. */
+function standing(glb: Uint8Array) {
+	const json = jsonOf(glb), nodes = json.nodes as Node[], places: Record<string, V> = {};
+	const walk = (index: number, [x, y, z]: V) => {
+		const node = nodes[index], [a, b, c] = node.translation ?? [0, 0, 0], here: V = [x + a, y + b, z + c];
+		if (node.matrix || node.rotation) return;
+		if (node.name) places[node.name] = here.map((value) => Math.round(value * 1000) / 1000 + 0) as V;
+		for (const child of node.children ?? []) walk(child, here);
+	};
+	for (const root of json.scenes[json.scene].nodes) walk(root, [0, 0, 0]);
+	return { json, places };
+}
+
+test("a rig from a 3D program stands as a blocky character does: facing the camera, arms down, in units", () => {
+	const own = readOwnCharacter(rig()), { json, places } = standing(own.build());
+	expect(own.missing).toEqual(["ForearmL", "ShinL", "Mouth"]);
+	// Its head is 30 cm high, less than a blocky one.
+	expect([own.neck, own.hips, own.head]).toEqual([expect.closeTo(1.5), expect.closeTo(0.9), 1]);
+	expect(places).toMatchObject({ Character: [0, 0, 0], Body: [0, 0.9, 0], Head: [0, 1.5, 0], ArmR: [-0.2, 1.4, 0], ForearmR: [-0.2, 1.1, 0], HandR: [-0.2, 0.85, 0], ArmL: [0.2, 1.4, 0], LegR: [-0.1, 0.9, 0], ShinR: [-0.1, 0.45, 0] });
+	// The joints have the names alone, and nothing else moves them.
+	const names = json.nodes.map(({ name }: Node) => name);
+	for (const name of ["Head", "ArmR", "ShinR"]) expect(names.filter((each: string) => each === name)).toHaveLength(1);
+	expect(json.meshes[0].name).toBe("Head_of_file");
+	expect(json.animations).toBeUndefined();
+	// The hand's own bone: turned with the arm, and small.
+	const hand = json.nodes[json.nodes.find(({ name }: Node) => name === "HandR").children[0]] as Node;
+	expect(Math.hypot(...hand.matrix!.slice(0, 3))).toBeCloseTo(0.01);
+	// It pointed along the arm in the file (to the picture's left once it faces the camera): now it points down.
+	expect(hand.matrix!.slice(0, 3).map((value) => Math.round(value * 1000) / 1000 + 0)).toEqual([0, -0.01, 0]);
+});
+
+test("joints under other names are told with parts, and a model that cannot act says what it has", () => {
+	const named = rig({ Head: "mixamorig:Head", ArmR: "Right Arm", ArmL: "Left Arm" });
+	expect(() => readOwnCharacter(named)).toThrow("none of its parts is called Head, ArmR or ArmL");
+	expect(() => readOwnCharacter(named)).toThrow("mixamorigHead");
+	const own = readOwnCharacter(named, { Head: "mixamorig:Head", ArmR: "Right_Arm", ArmL: "Left Arm" });
+	expect([...own.joints]).toEqual(expect.arrayContaining(["Head", "ArmR", "ArmL"]));
+	expect(() => readOwnCharacter(named, { Head: "Skull" })).toThrow("Head: the model has no Skull. Its names: Armature, Body");
+	expect(() => readOwnCharacter(named, { Head: "Body", Body: "Body" })).toThrow("Head: Body is another joint already");
+	const file = new GlbWriter();
+	expect(() => readOwnCharacter(file.finish({ asset: { version: "2.0" }, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }], meshes: [{ primitives: [] }] }))).toThrow("one piece without bones");
+});
+
+test("one that stands right already keeps its place and size, and gets what it holds", () => {
+	const blocky = buildBlockyCharacter(drawSkin({})), own = readOwnCharacter(blocky);
+	expect(isGlb(blocky)).toBe(true);
+	expect(own.missing).toEqual([]);
+	const plain = standing(own.build()), before = standing(blocky);
+	for (const name of ["Head", "ArmR", "ForearmL", "HandR", "ShinL", "Mouth", "BrowL"]) plain.places[name].forEach((value, i) => expect(value).toBeCloseTo(before.places[name][i], 2));
+	const held = own.build(["Cup"]), { json } = standing(held), hand = json.nodes.find(({ name }: Node) => name === "HandR") as Node;
+	const cup = json.nodes[hand.children!.at(-1)!] as Node;
+	expect(cup.name).toBe("Cup");
+	// Its shape is read from behind the file's own data.
+	const made = standing(buildBlockyCharacter(drawSkin({}), { props: ["Cup"] })).json, shape = (all: ReturnType<typeof jsonOf>, mesh: number) => all.meshes[mesh].primitives.map((each: { attributes: { POSITION: number }; material: number }) => [all.accessors[each.attributes.POSITION].min, all.materials[each.material].pbrMetallicRoughness.baseColorFactor]);
+	expect(shape(json, cup.mesh!)).toEqual(shape(made, made.nodes.find(({ name }: Node) => name === "Cup").mesh));
+	const last = json.bufferViews.at(-1);
+	expect(last.byteOffset + last.byteLength).toBeLessThanOrEqual(json.buffers[0].byteLength);
+	expect(held.length).toBe(28 + new DataView(held.buffer).getUint32(12, true) + json.buffers[0].byteLength);
+});

@@ -197,16 +197,8 @@ export function buildBlockyCharacter(skin: Uint8Array, { slim = false, props = [
 	}
 
 	for (const name of props) {
-		const byColor = new Map<string, Geometry>();
-		for (const { from, to, color } of propBoxes(name)) {
-			const key = color.join(), geometry = byColor.get(key) ?? emptyGeometry();
-			byColor.set(key, geometry);
-			boxFaces({ size: to.map((value, i) => value - from[i]) as Vec3, min: from, uv: [0, 0] }, [0, 0, 0], size, geometry);
-		}
-		const primitives = [...byColor].map(([key, geometry]) => {
-			materials.push({ name, pbrMetallicRoughness: { baseColorFactor: [...linearColor(key.split(",").map(Number)), 1], metallicFactor: 0, roughnessFactor: 1 } });
-			return file.primitive(geometry, materials.length + 1);
-		});
+		const { primitives, colors } = propPrimitives(file, name, materials.length + 2);
+		materials.push(...colors);
 		meshes.push({ name, primitives });
 		addNode({ name, mesh: meshes.length - 1 }, "HandR");
 	}
@@ -226,6 +218,20 @@ export function buildBlockyCharacter(skin: Uint8Array, { slim = false, props = [
 		textures: [{ source: 0, sampler: 0 }],
 		images: [{ bufferView: image, mimeType: "image/png" }],
 	});
+}
+
+/** A thing to hold, in the space of the right wrist: a piece for each of its colors, whose materials are to follow from `material` on. */
+export function propPrimitives(file: GlbWriter, name: PropName, material: number) {
+	const byColor = new Map<string, Geometry>();
+	for (const { from, to, color } of propBoxes(name)) {
+		const key = color.join(), geometry = byColor.get(key) ?? emptyGeometry();
+		byColor.set(key, geometry);
+		boxFaces({ size: to.map((value, i) => value - from[i]) as Vec3, min: from, uv: [0, 0] }, [0, 0, 0], { width: 64, height: 64 }, geometry);
+	}
+	return {
+		primitives: [...byColor.values()].map((geometry, i) => file.primitive(geometry, material + i)),
+		colors: [...byColor.keys()].map((key) => ({ name, pbrMetallicRoughness: { baseColorFactor: [...linearColor(key.split(",").map(Number)), 1], metallicFactor: 0, roughnessFactor: 1 } })),
+	};
 }
 
 /** The skin a character of buildBlockyCharacter was made from; null for any other file. */
