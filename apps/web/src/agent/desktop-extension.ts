@@ -81,7 +81,7 @@ async function ask(message, signal) {
 		if (signal.aborted) throw error;
 		open = false;
 		// Nothing took the message: bopcut was closed, or opened again on another port.
-		if ((error.cause || error).code === "ECONNREFUSED") {
+		if (["ECONNREFUSED", "ConnectionRefused"].includes((error.cause || error).code)) {
 			if (!(open = await find())) throw new Closed();
 			answer = await post(message, signal);
 		} else throw error;
