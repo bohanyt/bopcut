@@ -6,7 +6,7 @@ import { getBrowserTranslator } from "@/i18n/browser";
 import { EditorCore } from "@/core";
 import type { AudioTrack, OverlayTrack, SceneTracks, TScene, VideoTrack } from "@/timeline";
 import { relocateVisualCompounds, syncCompoundDurations } from "@/timeline/compound";
-import { loadIcon } from "@/stickers/providers/iconify";
+import { loadElementIcon } from "./icons";
 import { generateUUID } from "@/utils/id";
 import { floatToFrameRate } from "@/fps/utils";
 import { SHUTTER_ANGLE } from "@/rendering/motion-blur";
@@ -184,7 +184,7 @@ export async function createProjectFromBundle({ bundle, onStatus, projectId: id 
 		const textFamilies = new Set<string>();
 		for (const e of allElements()) {
 			signal.throwIfAborted();
-			if (e.icon) e.icon.svg = await loadIcon(e.icon.name);
+			if (e.icon) await loadElementIcon(e);
 			const family = fittedTextFamily(e);
 			if (family) textFamilies.add(family);
 		}

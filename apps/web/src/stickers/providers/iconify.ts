@@ -8,8 +8,19 @@ export function iconUrl(name: string): string {
 }
 export async function loadIcon(name: string): Promise<string> {
 	const response = await fetch(iconUrl(name));
-	if (!response.ok) throw new Error(`Icon not available: ${name}`);
+	if (response.status === 404) throw new Error(`Icon not available: ${name}`);
+	if (!response.ok) throw new Error(`The icon library did not answer for ${name} (${response.status}). Try again in a moment.`);
 	return response.text();
+}
+/** Flat colour emoji (Fluent Emoji Flat, MIT). Plain fills only: the icon drawing has no gradients. */
+export const EMOJI_SET = "fluent-emoji-flat";
+/** The full names of a set's icons that a search finds. */
+export async function searchIcons(query: string, prefix: string, limit = 32): Promise<string[]> {
+	const response = await fetch(`${API}/search?query=${encodeURIComponent(query)}&prefixes=${prefix}&limit=${limit}`);
+	if (!response.ok) throw new Error("Icon search failed");
+	const data = await response.json() as { icons?: unknown };
+	const found = Array.isArray(data.icons) ? data.icons : [];
+	return found.filter((name): name is string => typeof name === "string" && name.startsWith(`${prefix}:`) && /^[a-z0-9-]+:[a-z0-9-]+$/.test(name));
 }
 function item(name: string): StickerItem {
 	return { id: buildStickerId({ providerId: "icons", providerValue: name }), provider: "icons", name, previewUrl: iconUrl(name), metadata: {} };

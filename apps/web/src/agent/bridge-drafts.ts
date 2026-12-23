@@ -47,7 +47,7 @@ import { audioTrackOf } from "@/media/audio-track";
 import { countAudioTracks } from "@/media/audio-track-choice";
 import { isAudioTrackIndex } from "./draft-ops/media";
 import { toast } from "sonner";
-import { loadIcon } from "@/stickers/providers/iconify";
+import { loadElementIcon } from "./icons";
 import { type AgentElement, type LoadedMedia, assetKey, fittedTextFamily } from "./elements";
 import { AssetLoadError, checkExistingMediaReadable, existingAgentMedia, loadAgentAsset } from "./asset-loading";
 import { assetFailureReport, type UndecodableVideo } from "./asset-failures";
@@ -639,7 +639,7 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 			}
 			try {
 				if (e.caption?.preset) e.caption = resolveCaptionPreset(e.caption, await (presets ??= loadTextPresets()));
-				if (e.icon) e.icon = { ...e.icon, svg: await loadIcon(e.icon.name) };
+				if (e.icon) await loadElementIcon(e);
 				if (e.mediaId !== undefined) {
 					if (typeof e.mediaId !== "string") throw new Error("mediaId must be a string");
 					const loaded = existingAgentMedia(e);
