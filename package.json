@@ -25,7 +25,7 @@
     "@types/react-dom": "^19.2.3",
     "better-auth": "^1.7.25",
     "next": "16.4.6",
-    "opencut-wasm": "file:rust/wasm/opencut-wasm-0.2.10-bopencut.35.tgz"
+    "opencut-wasm": "file:rust/wasm/opencut-wasm-0.2.10-bopencut.36.tgz"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.4",

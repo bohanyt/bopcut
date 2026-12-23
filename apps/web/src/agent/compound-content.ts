@@ -20,6 +20,7 @@ import { agentMaskPath, buildAgentMasks, maskedSize } from "./masks";
 import type { FrameRate } from "opencut-wasm";
 import { framed } from "./touching";
 import { ZOOM_EFFECT } from "@/effects/definitions/looks";
+import { underTitles } from "@/timeline/placement/insert-index";
 import { findTrackByName } from "./track-names";
 import { orderedTracks } from "./scene-graph";
 import { checkAddedFields, paramWarnings } from "./added-fields";
@@ -82,12 +83,6 @@ function trackTypeForCompound(ctx: BuildContext, element: CompoundElement, reque
 	throw new Error(type === "audio" ? "a compound clip with visual content cannot go on an audio track" : `a compound clip cannot go on a ${type} track`);
 }
 
-/** Where a new zoom goes when nobody says: under the titles, captions and shapes on top, so only the picture gets larger. */
-const underWords = (overlay: SceneTracks["overlay"]): number => {
-	const first = overlay.findIndex(({ type }) => type !== "text" && type !== "graphic");
-	return first < 0 ? overlay.length : first;
-};
-
 /**
  * With no track type given, a video file sent to an existing audio track goes there as its sound
  * (#1153): its own track on a replace, or an audio track of that name when no video track has it.
@@ -134,7 +129,7 @@ export function placeAgentElement({ tracks, sceneId, e, ref, ctx, prepare }: {
 	if (prepare) element = prepare(element, track);
 	if (isNew) {
 		if (type === "audio") tracks.audio.push(track);
-		else tracks.overlay.splice(Math.max(0, Math.min(ref.index ?? (e.effect === ZOOM_EFFECT ? underWords(tracks.overlay) : 0), tracks.overlay.length)), 0, track);
+		else tracks.overlay.splice(Math.max(0, Math.min(ref.index ?? (e.effect === ZOOM_EFFECT ? underTitles(tracks) : 0), tracks.overlay.length)), 0, track);
 	}
 	track.elements.push(element);
 	return { trackId: track.id, element };

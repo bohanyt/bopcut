@@ -6,9 +6,11 @@ import { PanelView } from "@/components/editor/panels/assets/views/base-panel";
 import { DraggableItem } from "@/components/editor/panels/assets/draggable-item";
 import { effectClipTypes, effectsRegistry } from "@/effects";
 import { addEffectFromEditor } from "@/effects/add-to-clips";
+import { ZOOM_EFFECT } from "@/effects/definitions/looks";
 import { effectPreviewService } from "@/services/renderer/effect-preview";
 import { useEditor } from "@/editor/use-editor";
 import { buildEffectElement } from "@/timeline/element-utils";
+import { underTitles } from "@/timeline/placement/insert-index";
 import type { EffectDefinition } from "@/effects/types";
 import type { EditorCore } from "@/core";
 
@@ -87,7 +89,7 @@ function EffectItem({ effect }: { effect: EffectDefinition }) {
 		});
 
 		editor.timeline.insertElement({
-			placement: { mode: "auto", trackType: "effect" },
+			placement: { mode: "auto", trackType: "effect", ...(effect.type === ZOOM_EFFECT && { insertIndex: underTitles(editor.scenes.getActiveScene().tracks) }) },
 			element,
 		});
 	}, [editor, effect]);

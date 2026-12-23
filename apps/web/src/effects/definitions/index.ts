@@ -12,13 +12,13 @@ import { sharpenEffectDefinition } from "./sharpen";
 
 const defaultEffects = [
 	blurEffectDefinition,
-	zoomEffectDefinition,
 	colorAdjustEffectDefinition,
 	curvesEffectDefinition,
 	lutEffectDefinition,
 	sharpenEffectDefinition,
 	grainEffectDefinition,
 	glowEffectDefinition,
+	zoomEffectDefinition,
 	vignetteEffectDefinition,
 	blackWhiteEffectDefinition,
 	oldFilmEffectDefinition,
