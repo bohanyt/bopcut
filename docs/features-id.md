@@ -13,6 +13,7 @@
 - Agen bisa melihat frame videonya, jadi ia memeriksa hasil kerjanya sendiri sebelum melapor.
 - **Beberapa agen sekaligus.** Tiap agen bisa mengerjakan proyeknya sendiri, atau proyek yang sama: perubahannya antre dan semuanya diterapkan, dan tidak ada agen yang menggusur perubahan agen lain.
 - Agen juga bisa membuang jeda kosong, mencari momen di rekaman panjang, dan memeriksa file hasil export.
+- Kalau AI-mu perlu mendengar rekaman dan key speech-to-text belum ada, bopcut memintanya di editor dan memberi tahu AI-mu apa yang harus disampaikan: di mana membuat key gratis, dan di mana menempelnya. Cukup sekali.
 - Aplikasi chat di komputer tersambung dengan satu file: unduh ekstensinya di **Persiapan > Hubungkan AI kamu**, lalu pasang. Tidak perlu file config atau program lain.
 - Agen di aplikasi chat (lewat MCP) tidak perlu akses ke repo ini: ia mengambil kata-kata rekaman sendiri, dan bopcut menjelaskan dalam beberapa baris cara mengerjakan sesuatu, misalnya Short dari live panjang, serta apa yang dibutuhkan tiap perubahan, lengkap dengan contoh. Jawabannya ringkas (timeline satu baris per klip), jadi model AI yang lebih kecil pun bisa ikut ngedit. [Detail](agent/ops.md#jobs)
 - **Masukkan versi file yang lebih baru:** kalau video, model 3D, atau naskah proyekmu datang dari tempat lain lalu berubah, agen cukup ambil foldernya dan mengganti yang beda saja. Potongan dan efekmu tetap, dan rekaman suaramu di bopcut tidak pernah disentuh.

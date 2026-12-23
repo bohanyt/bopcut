@@ -7,7 +7,8 @@ import { tellProjectTabs } from "@/agent/wake-server";
 import { audioTrackOf } from "@/media/audio-track";
 import { parseSourceWords } from "@/media/words";
 import { atomicWrite, projectDir, readJson, storedMediaFile, withProjectLock } from "@/services/storage/server/files";
-import { ffmpegSpeechEncoder, hearWords, hostedWordsConfig, WORDS_NOT_SET_UP, type WordsOptions } from "./hosted-words-server";
+import { ffmpegSpeechEncoder, hearWords, hostedWordsConfig, type WordsOptions } from "./hosted-words-server";
+import { askForKey, refusesKey } from "./key-request";
 
 export type StoredWords = {
 	media: string; mediaId: string;
@@ -35,13 +36,20 @@ export async function getStoredWords({ projectId, media: asked, language, again 
 	const before = parseSourceWords(had);
 	if (before?.length && !again) return { media: name, mediaId: id, words: before.length, already: true };
 	const config = hostedWordsConfig(env);
-	if (!config) throw new Error(WORDS_NOT_SET_UP);
+	/** Asks for the key: in the project's open tabs, and through the agent that called. */
+	const needsKey = (refused: boolean) => {
+		tellProjectTabs(projectId, "speech-key", { refused });
+		return askForKey({ refused });
+	};
+	if (!config) throw needsKey(false);
 	const stored = await storedMediaFile(projectId, id);
 	if (!stored) throw new Error(`The file of ${name} is not in the project's folder.`);
 	const heard = await hearWords({
 		file: stored.file, track: stored.audioTrack, duration: stored.duration, projectId, name: name.slice(0, 200), workspace,
 		config: typeof language === "string" ? { ...config, language } : config, encode, fetchImpl, signal,
 		onPart: ({ part, parts }) => onStage?.(`hearing part ${part} of ${parts}`),
+	}).catch((error: unknown) => {
+		throw refusesKey(error) ? needsKey(true) : error;
 	});
 	await withProjectLock(projectId, async () => {
 		signal.throwIfAborted();

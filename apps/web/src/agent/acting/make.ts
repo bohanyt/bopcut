@@ -16,6 +16,7 @@ import { renameWithRetry, storedMediaFile } from "@/services/storage/server/file
 import type { TimelineElement } from "@/timeline";
 import { sceneCanvas } from "@/timeline/mixes";
 import type { WordsOptions } from "@/transcription/hosted-words-server";
+import { NeedsSpeechKey } from "@/transcription/key-request";
 import { getStoredWords } from "@/transcription/stored-words-server";
 import { fingerprintBytes, fingerprintFile, FINGERPRINT_EDGE } from "../asset-fingerprint";
 import { skinBytes } from "../character";
@@ -129,7 +130,7 @@ export async function makeAnimation(args: Args, context: Context) {
 	/** What is left of the voice, given the parts nobody may cut; and the clips that play it. */
 	let tighten = (_keep: readonly Part[]): Part[] => [], clipsOf = (_parts: readonly Part[]): AgentElement[] => [];
 	const notes: string[] = [], voiceProblems: string[] = [];
-	let unheard: string | undefined, sounds: Part[] | undefined;
+	let unheard: string | undefined, needsKey = false, sounds: Part[] | undefined;
 	if (voice) {
 		let mediaId: string, seconds: number | undefined;
 		if (sound) {
@@ -152,6 +153,7 @@ export async function makeAnimation(args: Args, context: Context) {
 		await getStoredWords({ projectId, media: mediaId, signal, onStage: stage }, { ...context.words, workspace: context.workspace }).catch((error: Error) => {
 			signal.throwIfAborted();
 			unheard = error.message;
+			needsKey = error instanceof NeedsSpeechKey;
 		});
 		const media = (await readReviewableProject(projectId, signal, { timeline: false })).media.find((each) => each.id === mediaId);
 		const all = parseSourceWords(media?.words), end = Math.min(voice.to ?? Number.POSITIVE_INFINITY, seconds ?? media?.duration ?? all?.at(-1)?.end ?? MAX_SECONDS);
@@ -173,8 +175,11 @@ export async function makeAnimation(args: Args, context: Context) {
 			tighten = (keep) => tightenSilence({ length: whole, fps, pauses: (cut && pauses) || [], keep });
 			sounds = pauses ? soundsBetween(pauses, whole) : undefined;
 			const timed = Array.isArray(input.lines) && input.lines.length > 0 && input.lines.every((line: Args | null) => isNumber(line?.from));
-			if (timed) notes.push(`The lines go by your from and to, each line's words spread evenly over it: the words of the voice are not known (${unheard ?? "it has none"}).`);
-			else voiceProblems.push(`The words of the voice (${whole.toFixed(1)} s long) are not known: ${unheard ?? "none were heard."} Do not guess when each line is said: ask the person to set up speech-to-text, or for the seconds each line starts and ends, and give them as from and to.${sounds?.length ? ` The voice sounds at ${listSounds(sounds)} s and is quiet in between.` : ""}`);
+			if (timed) notes.push(`The lines go by your from and to, each line's words spread evenly over it: the words of the voice are not known (${needsKey ? "speech-to-text has no working key" : unheard ?? "it has none"}).`);
+			else {
+				const missing = needsKey ? `are not known yet. ${unheard} If they do not want a key, ask` : `are not known: ${unheard ?? "none were heard."} Ask the person`;
+				voiceProblems.push(`The words of the voice (${whole.toFixed(1)} s long) ${missing} for the seconds each line starts and ends, and give them as from and to. Never guess them.${sounds?.length ? ` The voice sounds at ${listSounds(sounds)} s and is quiet in between.` : ""}`);
+			}
 		}
 		clipsOf = (parts) => parts.map(({ from, to }, i) => ({ agent_id: `${id}-voice-${i + 1}`, name: media?.name ?? "Voice", mediaId, start: (start as number) + timeAfter(parts, from), duration: to - from, trimStart: voice.from + from }));
 	}

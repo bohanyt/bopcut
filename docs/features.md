@@ -13,6 +13,7 @@
 - The agent can look at frames of the video, so it checks its own work before reporting.
 - **Several agents at once.** Each can work on a project of its own, or on the same one: their changes wait their turn and are all applied, and no agent pushes another's change away.
 - The agent can also cut dead air, find moments in long footage, and check the exported file.
+- When your AI needs to hear a recording and there is no speech-to-text key yet, bopcut asks you for one in the editor and tells your AI what to say: where to make a free key, and where to paste it. You do this once.
 - A desktop chat app connects with one file: download the extension under **Setup > Connect your AI** and install it. It needs no config file and no other program.
 - An agent in a chat app (over MCP) needs no access to this repository: it gets a recording's words itself, and bopcut tells it in a few lines how to do a job, such as a short from a long stream, and what each change takes, with an example. Its answers are short (the timeline one line per clip), so smaller AI models can edit too. [Details](agent/ops.md#jobs)
 - **Bring in a newer version of the files.** When the videos, 3D models or script of a project come from somewhere else and change, the agent takes the folder and replaces only what is different. Your cuts and effects stay, and what you recorded in bopcut is never touched.

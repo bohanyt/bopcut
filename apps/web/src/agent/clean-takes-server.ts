@@ -16,6 +16,7 @@ import { toolsFromEnv } from "@/retrieval/server";
 import { atomicWrite, storedMediaFile } from "@/services/storage/server/files";
 import { parseSilences } from "@/transcription/hosted-words";
 import { hostedWordsConfig, requestHostedWords } from "@/transcription/hosted-words-server";
+import { askForKey } from "@/transcription/key-request";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { applyLineGains, type CleanLine, type CleanTakesOptions, DEFAULT_CLEAN_TAKES_OPTIONS, type LinePlacement, planCleanTakes, splitUnheard, type TakeSound, unwordedSpeech, VERIFY_CONTEXT, VERIFY_GAP, verifyLayout, verifyLine } from "./clean-takes";
 import { noteId } from "./notes";
@@ -146,7 +147,7 @@ export async function renderVerifyAudio(lines: VerifyPiece[][], signal: AbortSig
 export function hostedVerifyWords(env: Record<string, string | undefined> = process.env): VerifyWords {
 	return async (lines, signal) => {
 		const config = hostedWordsConfig(env);
-		if (!config) throw new Error("Verifying needs speech-to-text: paste a key in the Setup tab of the home page, or set GROQ_API_KEY.");
+		if (!config) throw askForKey();
 		const ffmpeg = toolsFromEnv(env).ffmpeg;
 		const words: SourceWord[] = [];
 		let offset = 0;
