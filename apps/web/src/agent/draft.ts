@@ -26,7 +26,7 @@ import { getSourceSpanAtClipTime, getTimelineDurationForSourceSpan } from "@/ret
 import { clipSourceEnd, isRetimed } from "@/retime/curve";
 import { agentRetime } from "./speed";
 import { paramWarnings } from "./added-fields";
-import { unknownParts } from "./model-parts";
+import { type ModelFacts, unknownParts, unlitModels } from "./model-parts";
 import { type BuildContext, applyAgentKeyframes, checkAllAddedFields, cloneTracks, easeAgentKeyframe, placeAgentElement, upsertAgentKeyframe } from "./compound-content";
 import { type AgentMatch, type ElementHit, addressOf, getReachableScenes, getScenePaths, orderedTracks, resolveCompoundTarget, resolveMatch } from "./scene-graph";
 import { updateAgentCaption, type AgentCaption } from "./captions";
@@ -354,7 +354,7 @@ function keepUntouchedElements(before: SceneTracks, tracks: SceneTracks): void {
 	}
 }
 
-export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, fps, ripple, atomic = false, results: initial = [], base, wordsOf, scriptWordsOf, onConflict, sizeOf, isModel = () => false, mediaType = () => undefined, groundUnder, bannedOf, followOf, pointOf, shotsOf, coverOf, captionsOf, lineUpOf, templateOf, partsOf, hasSound = () => true }: {
+export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, fps, ripple, atomic = false, results: initial = [], base, wordsOf, scriptWordsOf, onConflict, sizeOf, isModel = () => false, mediaType = () => undefined, groundUnder, bannedOf, followOf, pointOf, shotsOf, coverOf, captionsOf, lineUpOf, templateOf, models, hasSound = () => true }: {
 	scenes: TScene[]; rootSceneId: string; ops: DraftOp[]; mediaFor: (e: AgentElement) => LoadedMedia | undefined;
 	/** What following the face of each `face-follow` op found (the editor reads the frames first), or why it could not. */
 	followOf?: (op: DraftOp) => FollowPlan | string | undefined;
@@ -371,8 +371,8 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 	/** The person's own templates that `template` ops name (read first), or why one cannot be used. */
 	templateOf?: OwnTemplateOf;
 	hasSound?: (mediaId: string) => boolean;
-	/** The part names of the models whose parts the draft moves, by media id (their files are read first). */
-	partsOf?: ReadonlyMap<string, readonly string[]>;
+	/** What the files of the models the draft moves or lights say, by media id (read first). */
+	models?: ReadonlyMap<string, ModelFacts>;
 	/** The picture size of a project media file, if known. */
 	sizeOf?: (mediaId: string) => { width: number; height: number } | undefined;
 	/** Whether a project media file is a 3D model. */
@@ -1178,7 +1178,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 					return !origin || !cutBefore(origin, mediaId, edge, exact, SPLIT_END);
 				});
 			})();
-			if (partsOf) warn(result, unknownParts({ before: saved.list, after: list, partsOf }));
+			if (models) warn(result, [...unknownParts({ before: saved.list, after: list, models }), ...unlitModels({ before: saved.list, after: list, models })]);
 			if (fresh.length) result.cutWarnings = fresh.map(({ sceneId: _scene, mediaId: _media, exact: _exact, ...warning }) => warning);
 			for (const { id, fields } of operation.releases) if (fields.size) released.set(id, new Set([...(released.get(id) ?? []), ...fields]));
 		} catch (error) {

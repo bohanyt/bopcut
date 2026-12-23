@@ -62,7 +62,7 @@ export function blockyParts({ slim = false, legacy = false }: { slim?: boolean; 
  * One box's faces with the box unwrap: top and bottom above, then right, front, left and back side by
  * side. Positions are relative to `origin` (the part's pivot), in units.
  */
-function boxFaces(box: Box, origin: Vec3, texture: { width: number; height: number }, out: { pos: number[]; uv: number[]; idx: number[] }): void {
+function boxFaces(box: Box, origin: Vec3, texture: { width: number; height: number }, out: { pos: number[]; normal: number[]; uv: number[]; idx: number[] }): void {
 	const [w, h, d] = box.size;
 	const grow = box.inflate ?? 0;
 	const lo = box.min.map((value, i) => (value - grow - origin[i]) * PX) as Vec3;
@@ -70,12 +70,13 @@ function boxFaces(box: Box, origin: Vec3, texture: { width: number; height: numb
 	const [u, v] = box.uv;
 	const uvOf = (x: number, y: number): [number, number] => [x / texture.width, y / texture.height];
 	// Each face: four corners (as [x, y, z] picks of lo/hi) and the skin rectangle's matching corners.
-	const face = (corners: Vec3[], rect: [number, number, number, number]) => {
+	const face = (corners: Vec3[], rect: [number, number, number, number], normal: Vec3) => {
 		const [rx, ry, rw, rh] = rect;
 		const base = out.pos.length / 3;
 		const texCorners: [number, number][] = [[rx, ry + rh], [rx + rw, ry + rh], [rx + rw, ry], [rx, ry]];
 		corners.forEach((corner, i) => {
 			out.pos.push(...corner);
+			out.normal.push(...normal);
 			out.uv.push(...uvOf(...texCorners[i]));
 		});
 		out.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
@@ -83,12 +84,12 @@ function boxFaces(box: Box, origin: Vec3, texture: { width: number; height: numb
 	const [x0, y0, z0] = lo;
 	const [x1, y1, z1] = hi;
 	// Corners in order: bottom-left, bottom-right, top-right, top-left as the face is seen from outside.
-	face([[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], [u + d, v + d, w, h]); // front (+z)
-	face([[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]], [u + 2 * d + w, v + d, w, h]); // back (-z)
-	face([[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]], [u, v + d, d, h]); // right side (-x)
-	face([[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]], [u + d + w, v + d, d, h]); // left side (+x)
-	face([[x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]], [u + d, v, w, d]); // top: its lower edge meets the front
-	face([[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]], [u + d + w, v, w, d]); // bottom
+	face([[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], [u + d, v + d, w, h], [0, 0, 1]); // front (+z)
+	face([[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]], [u + 2 * d + w, v + d, w, h], [0, 0, -1]); // back (-z)
+	face([[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]], [u, v + d, d, h], [-1, 0, 0]); // right side (-x)
+	face([[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]], [u + d + w, v + d, d, h], [1, 0, 0]); // left side (+x)
+	face([[x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]], [u + d, v, w, d], [0, 1, 0]); // top: its lower edge meets the front
+	face([[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]], [u + d + w, v, w, d], [0, -1, 0]); // bottom
 }
 
 /** The character as GLB bytes, from a skin PNG (64 × 64, or 64 × 32 for the older layout). */
@@ -118,18 +119,20 @@ export function buildBlockyCharacter(skin: Uint8Array, { slim = false }: { slim?
 		const primitives = [false, true].flatMap((outer) => {
 			const boxes = part.boxes.filter((box) => !!box.outer === outer);
 			if (!boxes.length) return [];
-			const geometry = { pos: [] as number[], uv: [] as number[], idx: [] as number[] };
+			const geometry = { pos: [] as number[], normal: [] as number[], uv: [] as number[], idx: [] as number[] };
 			for (const box of boxes) boxFaces(box, part.pivot, size, geometry);
 			const pos = new Float32Array(geometry.pos);
 			const min = [0, 1, 2].map((axis) => Math.min(...geometry.pos.filter((_, i) => i % 3 === axis)));
 			const max = [0, 1, 2].map((axis) => Math.max(...geometry.pos.filter((_, i) => i % 3 === axis)));
 			const posView = addView(new Uint8Array(pos.buffer), 34962);
+			const normalView = addView(new Uint8Array(new Float32Array(geometry.normal).buffer), 34962);
 			const uvView = addView(new Uint8Array(new Float32Array(geometry.uv).buffer), 34962);
 			const idxView = addView(new Uint8Array(new Uint16Array(geometry.idx).buffer), 34963);
 			accessors.push({ bufferView: posView, componentType: 5126, count: pos.length / 3, type: "VEC3", min, max });
+			accessors.push({ bufferView: normalView, componentType: 5126, count: pos.length / 3, type: "VEC3" });
 			accessors.push({ bufferView: uvView, componentType: 5126, count: geometry.uv.length / 2, type: "VEC2" });
 			accessors.push({ bufferView: idxView, componentType: 5123, count: geometry.idx.length, type: "SCALAR" });
-			return [{ attributes: { POSITION: accessors.length - 3, TEXCOORD_0: accessors.length - 2 }, indices: accessors.length - 1, material: outer ? 1 : 0 }];
+			return [{ attributes: { POSITION: accessors.length - 4, NORMAL: accessors.length - 3, TEXCOORD_0: accessors.length - 2 }, indices: accessors.length - 1, material: outer ? 1 : 0 }];
 		});
 		meshes.push({ name: part.name, primitives });
 		const parentPivot = part.parent ? pivots.get(part.parent)! : [0, 0, 0];
@@ -146,10 +149,10 @@ export function buildBlockyCharacter(skin: Uint8Array, { slim = false }: { slim?
 	const gltf = {
 		asset: { version: "2.0", generator: "bopcut blocky character" },
 		scene: 0, scenes: [{ nodes: [0] }], nodes, meshes, accessors,
-		extensionsUsed: ["KHR_materials_unlit"],
+		// Not unlit: the lights of a 3D scene, and the shadows on the character itself, need a lit material.
 		materials: [
-			{ name: "Skin", pbrMetallicRoughness: { baseColorTexture: { index: 0 }, metallicFactor: 0, roughnessFactor: 1 }, extensions: { KHR_materials_unlit: {} }, alphaMode: "MASK", alphaCutoff: 0.5 },
-			{ name: "Outer layer", pbrMetallicRoughness: { baseColorTexture: { index: 0 }, metallicFactor: 0, roughnessFactor: 1 }, extensions: { KHR_materials_unlit: {} }, alphaMode: "MASK", alphaCutoff: 0.5, doubleSided: true },
+			{ name: "Skin", pbrMetallicRoughness: { baseColorTexture: { index: 0 }, metallicFactor: 0, roughnessFactor: 1 }, alphaMode: "MASK", alphaCutoff: 0.5 },
+			{ name: "Outer layer", pbrMetallicRoughness: { baseColorTexture: { index: 0 }, metallicFactor: 0, roughnessFactor: 1 }, alphaMode: "MASK", alphaCutoff: 0.5, doubleSided: true },
 		],
 		// Nearest sampling: the skin's pixels stay crisp.
 		samplers: [{ magFilter: 9728, minFilter: 9728, wrapS: 33071, wrapT: 33071 }],

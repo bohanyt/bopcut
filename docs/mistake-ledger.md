@@ -29,6 +29,7 @@ New entries take the next ID. `apps/web/src/agent/mistake-ledger.test.ts` fails 
 | L015 | A draft put a text far too big or outside the frame, and the agent was told nothing. | #1981 | `apps/web/src/agent/after-draft-checks.test.ts` › a text set far too big, and one put at Y 5000, each come back with one line that names the fix; a good draft with none |
 | L016 | A part taken from an upright video came at under half its size, so it was blurry in a vertical edit. | #2068 | `apps/web/src/retrieval/retrieval.test.ts` › video: the size is the shorter side's (an upright video keeps its own), then the encoding, cut and browser cookies |
 | L017 | A caption above the middle of a tall frame was told it was under a phone app's buttons, and the advice (nearer the centre) made it worse. | #4 | `apps/web/src/agent/after-draft-checks.test.ts` › a wide caption in a tall frame is under the app's buttons in the middle, not above them, and the fix says what helps (L017) |
+| L018 | A 3D scene was lit with lamps, but its characters looked flat: their file said they take no light, and nothing told the agent. | #2126 | `apps/web/src/agent/model-parts.test.ts` › a model whose file says it takes no light is told of once, when its 3D scene has lights |
 
 ## Scorecard
 

@@ -326,7 +326,7 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 			},
 		});
 	}
-	const partsOf = await modelPartsForDraft({
+	const models = await modelPartsForDraft({
 		ops, elementsOf, scenes: before, rootSceneId: scene.id, mediaIdOf: (element) => loaded.get(element)?.id,
 		open: async (id) => {
 			const name = assets.get(id)?.diskFile, stored = name && isModelFile({ name }) ? await storedMediaFile(projectId, id) : null;
@@ -353,7 +353,7 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 		},
 		// A freshly opened editor has ripple off: so does the server.
 		canvas, fps: project.settings.fps, ripple: false, followOf: (op) => follows.get(op), pointOf: (op) => points.get(op), shotsOf: (op) => shots.get(op), lineUpOf: (op) => lineUps.get(op), hasSound,
-		templateOf, partsOf,
+		templateOf, models,
 		wordsOf: (id) => parseSourceWords(assets.get(id)?.words) ?? undefined,
 		bannedOf: (id) => banned[id],
 	});

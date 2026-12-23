@@ -18,13 +18,13 @@ function glb(json: object, junk = 200): Uint8Array {
 }
 const reads: number[] = [];
 const source = (name: string, bytes: Uint8Array): ModelSource => ({ name, size: bytes.length, read: async (from, to) => { reads.push(to - from); return bytes.slice(from, to); } });
-const FILES: Record<string, ModelSource> = { miner: source("miner.glb", glb(FILE)), plain: source("plain.gltf", new TextEncoder().encode(JSON.stringify(FILE))), old: source("old.fbx", new Uint8Array(50)), broken: source("broken.glb", new Uint8Array(30)) };
+const FILES: Record<string, ModelSource> = { miner: source("miner.glb", glb(FILE)), plain: source("plain.gltf", new TextEncoder().encode(JSON.stringify(FILE))), old: source("old.fbx", new Uint8Array(50)), unlit: source("unlit.glb", glb({ nodes: [{ name: "Body" }], materials: [{ extensions: { KHR_materials_unlit: {} } }] })), half: source("half.glb", glb({ materials: [{ extensions: { KHR_materials_unlit: {} } }, {}] })), broken: source("broken.glb", new Uint8Array(30)) };
 
 const model = (id: string, mediaId = "miner", params: Record<string, unknown> = {}) => ({ ...rect(id, 0, 4), type: "image", definitionId: undefined, mediaId, agentId: id, params: { "transform.positionX": 0, ...params } });
 const project = (...clips: object[]): TScene[] => [scene("main", { ...fixture()[0].tracks, overlay: [{ id: "t-models", name: "Models", type: "video", muted: false, hidden: false, elements: clips }] } as never)];
 async function run(scenes: TScene[], ...ops: unknown[]) {
-	const partsOf = await modelPartsForDraft({ ops: ops as DraftOp[], elementsOf: () => [], scenes, rootSceneId: "main", mediaIdOf: () => undefined, open: (id) => FILES[id] ?? null });
-	return computeAgentDraft({ scenes, rootSceneId: "main", ops: ops as DraftOp[], mediaFor: () => undefined, partsOf, canvas: { width: 1920, height: 1080 }, fps: { numerator: 30, denominator: 1 }, ripple: false }).results as { ok: boolean; error?: string; warnings?: string[] }[];
+	const models = await modelPartsForDraft({ ops: ops as DraftOp[], elementsOf: () => [], scenes, rootSceneId: "main", mediaIdOf: () => undefined, open: (id) => FILES[id] ?? null });
+	return computeAgentDraft({ scenes, rootSceneId: "main", ops: ops as DraftOp[], mediaFor: () => undefined, models, canvas: { width: 1920, height: 1080 }, fps: { numerator: 30, denominator: 1 }, ripple: false }).results as { ok: boolean; error?: string; warnings?: string[] }[];
 }
 const set = (params: Record<string, unknown>, agentId = "miner") => ({ op: "set", match: { agentId }, params });
 
@@ -59,4 +59,19 @@ test("only the file's description is read, and only for a draft that moves parts
 	expect(reads).toEqual([20, new TextEncoder().encode(JSON.stringify(FILE)).length]);
 	const results = await run(scenes, ...["plain", "old", "broken", "gone"].map((id) => set({ "part.Nose.scale": 2 }, id)));
 	expect(results.map(({ ok, warnings }) => [ok, warnings?.length ?? 0])).toEqual([[true, 1], [true, 0], [true, 0], [true, 0]]);
+});
+
+test("a model whose file says it takes no light is told of once, when its 3D scene has lights", async () => {
+	const lamp = { ...rect("lamp", 0, 4), agentId: "lamp", definitionId: "light3d" };
+	const space = (...clips: object[]): TScene[] => project(...clips).map((made) => ({ ...made, space: "3d" }) as TScene);
+	const add = { op: "add", track: { name: "Lights" }, element: { agent_id: "lamp2", name: "lamp2", graphic: { definitionId: "light3d" }, start: 0, duration: 4 } };
+	// The scene's first light: every unlit model in it, but not one shaded by bopcut or one with a lit material.
+	const [first] = await run(space(model("miner", "unlit"), model("flat", "unlit", { modelShading: "flat" }), model("half", "half")), add);
+	expect(first.ok).toBe(true);
+	expect(first.warnings).toEqual(['miner: the materials in this model\'s file are unlit, so the scene\'s lights do not change it; set params.modelShading to "flat" or "toon"']);
+	const [again] = await run(space(model("miner", "unlit"), lamp), add);
+	expect(again.ok).toBe(true);
+	expect(again).not.toHaveProperty("warnings");
+	const [outside] = await run(project(model("miner", "unlit")), add);
+	expect(outside.warnings ?? []).toEqual([]);
 });
