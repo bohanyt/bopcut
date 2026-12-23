@@ -6,7 +6,8 @@ export const TIMELINE_AUDIO_WAVEFORM_COLOR = "rgba(255, 255, 255, 0.7)";
 /** On a canvas, so not a CSS variable: the waveform in each editor style's own colour. */
 const STYLE_WAVEFORM_COLORS: Partial<Record<EditorStyle, string>> = {
 	premiere: "#60c0fb",
-	"after-effects": "rgba(255, 255, 255, 0.55)",
+	// Dark: a chosen layer turns pale.
+	"after-effects": "rgba(16, 30, 18, 0.6)",
 	filmora: "#63c7e6",
 	capcut: "#4a86b8",
 };

@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useCommittedRef } from "@/hooks/use-committed-ref";
 import { useResizeObserver } from "@/hooks/use-resize-observer";
-import { pageEditorStyle } from "@/editor/editor-style";
 import { TIMELINE_AUDIO_WAVEFORM_COLOR } from "./theme";
+import { drawnStyle } from "./track-layout";
 import { useDrawInView, visiblePart } from "./visible-part";
 import {
 	buildWaveformSampleBuckets,
@@ -297,7 +297,7 @@ export function AudioWaveform({
 
 			const barLeft = i * BAR_STEP;
 			// Premiere Pro's waveform is one shape, without gaps.
-			const barRight = barLeft + (pageEditorStyle() === "premiere" ? BAR_STEP : BAR_WIDTH);
+			const barRight = barLeft + (drawnStyle() === "premiere" ? BAR_STEP : BAR_WIDTH);
 			const deviceLeft = Math.round(barLeft * backingScaleX);
 			const deviceRight = Math.max(
 				deviceLeft + 1,

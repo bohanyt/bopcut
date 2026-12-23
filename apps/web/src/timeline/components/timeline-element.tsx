@@ -1,7 +1,7 @@
 "use client";
 
 import { useI18n } from "@/i18n/provider";
-import { clipsAsBars, namesAboveClips, trimsAnyClipEdge } from "@/editor/editor-style";
+import { clipsAsBars, type EditorStyle, namesAboveClips, trimsAnyClipEdge } from "@/editor/editor-style";
 import { audioTrackOf } from "@/media/audio-track";
 import {
 	createContext,
@@ -38,7 +38,7 @@ import {
 	timelineTimeToPixels,
 	timelineTimeToSnappedPixels,
 } from "@/timeline";
-import { getTrackHeight } from "./track-layout";
+import { drawnStyle, getTrackHeight } from "./track-layout";
 import {
 	getTimelineElementClassName,
 	TIMELINE_COMPOUND_THEME,
@@ -1531,6 +1531,12 @@ function GraphicElementContent({
 	);
 }
 
+/** The style a clip is drawn in, drawn again when the person picks another. */
+function useDrawnStyle(): EditorStyle {
+	useI18n();
+	return drawnStyle();
+}
+
 function AudioElementContent({
 	element,
 	trackId,
@@ -1538,7 +1544,7 @@ function AudioElementContent({
 	element: AudioElement;
 	trackId: string;
 }) {
-	const { style } = useI18n();
+	const style = useDrawnStyle();
 	const pixelsPerSecond = useContext(PixelsPerSecondContext);
 	const timelineLeft = useContext(ClipLeftContext);
 	if (pixelsPerSecond === null) {
@@ -1688,7 +1694,8 @@ function TiledMediaContent({
 	element: VideoElement | ImageElement;
 	track: ClipTrack;
 }) {
-	const { t, style } = useI18n();
+	const { t } = useI18n();
+	const style = useDrawnStyle();
 	const editor = useEditor();
 	const mediaAsset = useTimelineMediaAsset(element.mediaId);
 	const requestFilmstrip = useCallback((stretches: Stretch[]) => mediaAsset ? editor.media.requestFilmstrip(mediaAsset, stretches) : () => {}, [editor, mediaAsset]);
@@ -1788,7 +1795,7 @@ export function ShotCutMarks({ element }: { element: VideoElement | ImageElement
 
 /** The sound of a video clip, as in the audio rows: dimmed while the clip is muted. */
 function VideoWaveformStrip({ element, mediaAsset }: { element: VideoElement; mediaAsset: MediaAsset }) {
-	const { style } = useI18n();
+	const style = useDrawnStyle();
 	const pixelsPerSecond = useContext(PixelsPerSecondContext);
 	const timelineLeft = useContext(ClipLeftContext);
 	const gainSamples = useMemo(

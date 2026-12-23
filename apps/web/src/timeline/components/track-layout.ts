@@ -38,10 +38,13 @@ export function resetTrackPointerQuery(): void {
 	phoneLayout = undefined;
 }
 
+/** The style the timeline is drawn in, for what CSS cannot reach: a phone keeps bopcut's look in every style. */
+export const drawnStyle = (): EditorStyle => (onPhone() ? "bopcut" : pageEditorStyle());
+
 function rowHeights(): Record<TrackType, number> {
 	if (isCoarsePointer()) return TOUCH_TRACK_HEIGHTS_PX;
-	const style = pageEditorStyle();
-	return style === "bopcut" || onPhone() ? TIMELINE_TRACK_HEIGHTS_PX : STYLE_TRACK_HEIGHTS_PX[style];
+	const style = drawnStyle();
+	return style === "bopcut" ? TIMELINE_TRACK_HEIGHTS_PX : STYLE_TRACK_HEIGHTS_PX[style];
 }
 
 export function getTrackHeight({ type }: { type: TrackType }): number {
