@@ -91,7 +91,7 @@ async function readAgentAsset(asset: AgentAsset, signal: AbortSignal, reuse?: Re
 	signal.throwIfAborted();
 	const url = `/api/agent/file?p=${encodeURIComponent(filePath)}`;
 	const res = await fetch(url, { signal });
-	if (!res.ok) throw new Error("Cannot read asset: " + filePath);
+	if (!res.ok) throw new Error(`Cannot read asset: ${filePath}${res.status === 404 ? " (there is no such file in the files folder, AGENT_FILES_ROOT)" : ""}`);
 	const fileName = filePath.split("/").pop() ?? asset.name;
 	const read = { filePath, name: asset.name || retrieved?.name || sfx?.name || music?.name || fileName, retrieved, sfx, music, words };
 	const importedFrom = agentFileOf(filePath, res.headers);
