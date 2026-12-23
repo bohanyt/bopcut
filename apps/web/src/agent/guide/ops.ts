@@ -15,6 +15,7 @@ export type OpCard = {
 };
 
 const MATCH = "match {agentId} or {id}: the clip";
+const MATCH_ANY = `${MATCH}, or {track: Captions}: every clip on that track`;
 
 export const OP_CARDS: Record<OpName, OpCard> = {
 	add: {
@@ -25,13 +26,13 @@ export const OP_CARDS: Record<OpName, OpCard> = {
 	},
 	set: {
 		does: "Changes a clip: place, length, settings, keyframes, speed, effects, masks or name. Only the fields you send change.",
-		fields: `${MATCH}; start?, duration?, trimStart?, name?, params? {content, fontSize, color, opacity, volume (dB), transform.positionX/Y (pixels from the centre), transform.scaleX/Y (below 0 mirrors), …}, keyframes? [{path, time, value, easing?}], speed?, effects?, masks?, rules?, attachTo?, cut? "words" (never through a word).`,
+		fields: `${MATCH_ANY}; start?, duration?, trimStart?, name?, params? {content, fontSize, color, opacity, volume (dB), transform.positionX/Y (pixels from the centre), transform.scaleX/Y (below 0 mirrors), …}, keyframes? [{path, time, value, easing?}], speed?, effects?, masks?, rules?, attachTo?, cut? "words" (never through a word).`,
 		example: { op: "set", match: { agentId: "title" }, start: 1.5, duration: 3, params: { content: "It was the baker", fontSize: 8 } },
 		page: "drafts",
 	},
 	delete: {
 		does: "Removes a clip. What comes after it stays where it is: use cut to close the gap.",
-		fields: `${MATCH}.`,
+		fields: `${MATCH_ANY}.`,
 		example: { op: "delete", match: { agentId: "photo" } },
 		page: "workspace",
 	},
@@ -109,7 +110,7 @@ export const OP_CARDS: Record<OpName, OpCard> = {
 	},
 	animate: {
 		does: "How a clip comes in and goes out.",
-		fields: `${MATCH}; in?, out?: a name, or {type, duration}; "none" removes it. Names: topic animations.`,
+		fields: `${MATCH_ANY}; in?, out?: a name, or {type, duration}; "none" removes it. Names: topic animations.`,
 		example: { op: "animate", match: { agentId: "title" }, in: "pop", out: { type: "fade", duration: 0.4 } },
 		page: "visuals",
 	},

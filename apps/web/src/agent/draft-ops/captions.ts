@@ -84,14 +84,14 @@ export function captionsOp(ctx: DraftContext, op: OpOf<"captions">, result: any)
 		.map((cue) => ({ ...cue, captionOf: cue.captionOf !== undefined && own.has(cue.captionOf) ? cue.captionOf : undefined }));
 	const cues = inOrder(highlightCueKeywords({ cues: spoken, keywords })).map(({ caption }) => caption);
 
-	const shown = orderedTracks(root.tracks).flatMap((track) => (track.type !== "text" || track.hidden ? [] : track.elements)).flatMap((element) => (element.type === "text" && element.caption
-		? [{ element, start: element.startTime / TICKS_PER_SECOND, end: (element.startTime + element.duration) / TICKS_PER_SECOND, words: new Set(plain(String(element.params.content ?? ""))) }] : []));
+	const shown = orderedTracks(root.tracks).flatMap((track) => (track.type !== "text" || track.hidden ? [] : track.elements.map((element) => ({ element, track: track.name })))).flatMap(({ element, track }) => (element.type === "text" && element.caption
+		? [{ element, track, start: element.startTime / TICKS_PER_SECOND, end: (element.startTime + element.duration) / TICKS_PER_SECOND, words: new Set(plain(String(element.params.content ?? ""))) }] : []));
 	if (!cues.length) throw new Error("captions: the words of these clips are empty");
 	const there = cues.flatMap((cue) => {
 		const saying = plain(cue.text);
 		return (saying.length && shown.find(({ start, end, words }) => start < cue.startTime + cue.duration && end > cue.startTime && saying.every((word) => words.has(word)))) || [];
 	});
-	if (there.length * 2 > cues.length) throw new Error(`captions: these words have captions already (${nameOf(there[0].element)} and others); words-per-caption makes them shorter, or delete them first`);
+	if (there.length * 2 > cues.length) throw new Error(`captions: these words have captions already (${nameOf(there[0].element)} and others); words-per-caption makes them shorter, {op: "set", match: {track: ${JSON.stringify(there[0].track)}}, params} moves or restyles them all`);
 
 	const style = captionStyle({ style: op.style, highlight: op.highlight });
 	const preset = Object.keys(style).length ? { ...prep?.preset, name: prep?.preset?.name ?? "Style", style: { ...prep?.preset?.style, ...style } } : prep?.preset;

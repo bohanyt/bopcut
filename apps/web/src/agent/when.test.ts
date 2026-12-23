@@ -30,7 +30,7 @@ const draft = (ops: DraftOp[], words: SourceWord[] | undefined = WORDS) => compu
 const zoom = (more: object): DraftOp => ({ op: "add", track: { name: "Zoom", type: "effect" }, element: { agent_id: "z", name: "Zoom", effect: "zoom", effectParams: { amount: 130 }, ...more } }) as unknown as DraftOp;
 const seconds = (element: { startTime: number; duration: number }) => [element.startTime, element.duration].map((ticks) => Math.round((ticks / t(1)) * 1000) / 1000);
 
-test("a clip starts as its words are said on the timeline and lasts as long as they do", () => {
+test("a clip starts as its words are said and lasts as long as they do, and a zoom leaves the captions their size (L024)", () => {
 	const { scenes, results } = draft([zoom({ when: "she pressed it again" })]);
 	expect(results[0]).toMatchObject({ ok: true, said: { from: 4, to: 5.9 } });
 	const { overlay } = scenes[0].tracks;
@@ -40,7 +40,10 @@ test("a clip starts as its words are said on the timeline and lasts as long as t
 	// Also when a ready-made title lies over the captions.
 	const titled = draft([{ op: "template", template: "slab-hook", track: { name: "Hook" }, start: 0, fields: { title: "my cat" } }, zoom({ when: "again" })]).scenes[0].tracks.overlay;
 	expect(titled.map(({ name }) => name)).toEqual(["Hook", "Titles", "Captions", "Zoom", "Pictures"]);
-	expect(draft([{ ...zoom({ when: "again" }), track: { name: "Zoom", type: "effect", index: 0 } } as DraftOp]).scenes[0].tracks.overlay[0].name).toBe("Zoom");
+	// Index 0 is what is sent for "no matter where"; a number above it is a choice.
+	const at = (index: number) => draft([{ ...zoom({ when: "again" }), track: { name: "Zoom", type: "effect", index } } as DraftOp]).scenes[0].tracks.overlay.map(({ name }) => name);
+	expect(at(0)).toEqual(["Titles", "Captions", "Zoom", "Pictures"]);
+	expect(at(1)).toEqual(["Titles", "Zoom", "Captions", "Pictures"]);
 });
 
 test("one word shows for a second, and a given length and a sound's own length stay", () => {

@@ -55,6 +55,7 @@ import { TRANSITION_TYPES, type TransitionType, transitionOp } from "./draft-ops
 import { splitLayoutOp } from "./draft-ops/split-layout";
 import { faceFollowOp } from "./draft-ops/face-follow";
 import { atSaid } from "./draft-ops/heard";
+import { wholeTrack, wholeTrackOp } from "./draft-ops/whole-track";
 import { followPointOp } from "./draft-ops/follow-point";
 import { splitShotsOp } from "./draft-ops/split-shots";
 import { lineUpOp } from "./draft-ops/line-up";
@@ -665,6 +666,8 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor: mediaOf,
 		run: (op, result) => run(op, result),
 	};
 	const run = (op: DraftOp, result: any) => {
+		const all = wholeTrack(op);
+		if (all) return wholeTrackOp(ctx, all, result);
 		const keep = operation.keep;
 		activeKeep = false;
 		// The fields of a template belong to the clips inside it: they go to whatever fills them in.

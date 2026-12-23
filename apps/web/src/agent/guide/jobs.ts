@@ -48,10 +48,10 @@ export const JOBS = {
 	"punch-up": {
 		what: "make a flat edit lively: zooms, pictures and sounds on the words that matter",
 		steps: [
-			"Cuts and captions first. read_transcript and pick 3 to 6 moments: the turn, a thing that is named, the punchline. Each gets one help that makes it clearer or funnier; between them the picture rests.",
-			"Every add below takes when: the words said there, as they are in the transcript, instead of start.",
+			"Cuts and captions first. read_transcript and pick 3 to 6 moments: the turn, a thing that is named, the punchline. One help each; between them the picture rests.",
+			"Every op below takes when: the words said there, instead of start.",
 			"A strong word: track {name: Zoom, type: effect}, element {name, when, effect: zoom, effectParams: {amount: 125, centerX, centerY: the face, in % of the frame}}. 150 only for the punchline. Rising tension: ease as long as duration.",
-			"A thing that is named: its picture (find_media), an icon or 1 to 3 big words, animate {in: pop}, beside the face, 1 to 2 s.",
+			"A thing that is named: its picture (find_media), or its word, big: {op: template, template: slab-hook, when, duration: 1.2, fields {title}}. Not over the face.",
 			"A hit: track {name: SFX, type: audio}, asset {sfx: vine boom, type: audio, name: Boom}, params {volume: -8}. Two or three in a short.",
 			"Right before the punchline nothing moves.",
 			"get_frames in the middle of each: the face is seen, no words covered.",
@@ -63,7 +63,7 @@ export const JOBS = {
 			"read_transcript. No words? get_words on each recording that speaks.",
 			"Do the cuts first: captions follow their clips, but new words are easier.",
 			"{op: captions, count: 3}; with a colour for the word that is said: highlight {color}.",
-			"Another place: params {transform.positionY: 500} (pixels below the centre). A word heard wrong: set the caption's params.content, or set_glossary for every next time.",
+			"Another place, for all: {op: set, match: {track: Captions}, params: {transform.positionY: 400}} (pixels below the centre). A word heard wrong: set the caption's params.content, or set_glossary for every next time.",
 			"get_frames at two captions: inside the frame, not over a face.",
 		],
 	},

@@ -68,7 +68,7 @@ const UNCOVER = {
 	right: "make it narrower (params.caption.maxWidth on a caption, or a smaller params.fontSize), or move it above the middle of the frame",
 };
 
-type Line = { rank: number; kind: string; text: string; fix: string };
+type Line = { rank: number; kind: string; text: string; fix: string; id?: string };
 
 type Looked = {
 	root: TScene; scenes: TScene[];
@@ -132,13 +132,13 @@ export function checkLines({ root, scenes, assets, canvas, fps, measure, from, t
 	};
 	for (const check of found as ExportCheck[]) {
 		if (texts && "elementId" in check && check.kind.startsWith("text-") && !texts.has(check.elementId)) continue;
-		if (check.kind === "text-outside") lines.push({ rank: 0, kind: check.kind, text: `${textOf(check.elementId)} at ${time(check.at)} goes outside the frame`, fix: placeOf(check.elementId, check.over) });
+		if (check.kind === "text-outside") lines.push({ rank: 0, kind: check.kind, text: `${textOf(check.elementId)} at ${time(check.at)} goes outside the frame`, fix: placeOf(check.elementId, check.over), id: check.elementId });
 		else if (check.kind === "cut-word") {
 			lines.push({ rank: 1, kind: check.kind, text: `The word ${quoted(check.word)} is cut at ${time(check.at)} by ${refOf(elements.get(check.elementId), check.elementId)}`, fix: `set cut: "words" on it, or move its edge off the word` });
 		} else if (check.kind === "gap") lines.push({ rank: 3, kind: check.kind, text: `Main is empty from ${time(check.at)} to ${time(check.to)}`, fix: `cut {start: ${Math.round(check.at * 1000) / 1000}, end: ${Math.round(check.to * 1000) / 1000}} closes it` });
 		else if (check.kind === "empty-end") lines.push({ rank: 3, kind: check.kind, text: `Only sound plays from ${time(check.at)} to the end at ${time(check.to)}`, fix: "trim the sound clips that run past the picture, or put a clip there" });
-		else if (check.kind === "text-at-edge") lines.push({ rank: 4, kind: check.kind, text: `${textOf(check.elementId)} at ${time(check.at)} touches the edge of the frame`, fix: placeOf(check.elementId, check.over) });
-		else if (check.kind === "text-under-buttons") lines.push({ rank: 5, kind: check.kind, text: `${textOf(check.elementId)} at ${time(check.at)} sits where a phone app's buttons cover it`, fix: UNCOVER[check.side] });
+		else if (check.kind === "text-at-edge") lines.push({ rank: 4, kind: check.kind, text: `${textOf(check.elementId)} at ${time(check.at)} touches the edge of the frame`, fix: placeOf(check.elementId, check.over), id: check.elementId });
+		else if (check.kind === "text-under-buttons") lines.push({ rank: 5, kind: check.kind, text: `${textOf(check.elementId)} at ${time(check.at)} sits where a phone app's buttons cover it`, fix: UNCOVER[check.side], id: check.elementId });
 	}
 	for (const { clip, at, scale } of leftWithBars({ root, assets, canvas, from, to })) {
 		lines.push({ rank: 1, kind: "bars", text: `The clip ${refOf(clip, clip.id)} at ${time(at)} has bars around it, the one beside it fills the frame`, fix: `face-follow it, or set params.transform.scaleX and scaleY ${scale}` });
@@ -154,8 +154,14 @@ export function checkLines({ root, scenes, assets, canvas, fps, measure, from, t
 	// Alike findings fold into one line that names the first.
 	const kinds = new Map<string, Line[]>();
 	for (const line of lines.sort((a, b) => a.rank - b.rank)) kinds.set(line.kind, [...(kinds.get(line.kind) ?? []), line]);
+	/** When every clip of a track sits wrong alike, one op puts them right. */
+	const together = (alike: readonly Line[]) => {
+		const ids = new Set(alike.map(({ id }) => id));
+		const track = orderedTracks(root.tracks).find(({ elements }) => elements.length === ids.size && elements.every(({ id }: TimelineElement) => ids.has(id)));
+		return track ? ` All of them at once: match {track: ${JSON.stringify(track.name)}}.` : "";
+	};
 	const folded = [...kinds.values()].flatMap((alike) => alike.length >= 3
-		? [`${alike.length} like this, the first: ${alike[0].text}: ${alike[0].fix}.`]
+		? [`${alike.length} like this, the first: ${alike[0].text}: ${alike[0].fix}.${together(alike)}`]
 		: alike.map((line) => `${line.text}: ${line.fix}.`));
 	if (folded.length <= max) return folded;
 	return [...folded.slice(0, max - 1), `${folded.length - max + 1} more between ${time(part.from)} and ${time(part.to)}.`];
