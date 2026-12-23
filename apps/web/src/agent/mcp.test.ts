@@ -633,7 +633,7 @@ test("find_media finds files under AGENT_FILES_ROOT by the words of their name a
 	expect(found.structuredContent).toMatchObject({ found: 1, truncated: false, results: [{ path: "footage/crowd/night.mp4", type: "video", matched: 1 }] });
 	expect((await call("find_media", { type: "image" })).structuredContent.results).toMatchObject([{ path: "footage/beach.png" }]);
 	expect(await call("find_media", { folder: "../up" })).toMatchObject({ isError: true, content: [{ text: "The folder ../up is not under AGENT_FILES_ROOT." }] });
-	expect(await call("find_media", { type: "gif" })).toMatchObject({ isError: true, content: [{ text: "type must be video, image, audio or lut." }] });
+	expect(await call("find_media", { type: "gif" })).toMatchObject({ isError: true, content: [{ text: "type must be video, image, audio, model or lut." }] });
 	expect(await call("find_media", { limit: 0 })).toMatchObject({ isError: true });
 	await fs.rm(path.join(workspace, "footage"), { recursive: true, force: true });
 });

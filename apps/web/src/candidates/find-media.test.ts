@@ -103,3 +103,25 @@ test("LUTs are found by name and by type, without reading them for a length (#18
 	]);
 	expect((await findMedia({ filesRoot: root, input: { query: "warm" }, probe })).found).toBe(2);
 });
+
+/** A GLB with only its description. */
+function glb(json: unknown): Uint8Array {
+	const text = new TextEncoder().encode(JSON.stringify(json)), bytes = new Uint8Array(20 + text.length), head = new DataView(bytes.buffer);
+	[0x46546c67, 2, bytes.length, text.length, 0x4e4f534a].forEach((value, index) => head.setUint32(index * 4, value, true));
+	bytes.set(text, 20);
+	return bytes;
+}
+
+test("3D models are found by their name and by the note beside them, with their parts and animations", async () => {
+	await files("props/chair-01.glb", "props/lamp.fbx", "props/broken.glb", "props/chair-01.json", "props/lamp.json", "city.mp4");
+	await fs.writeFile(path.join(root, "props/chair-01.glb"), glb({ nodes: [{ name: "Seat" }, { name: "Wheel.L" }, ...Array.from({ length: 40 }, (_, i) => ({ name: `Bolt${i}` }))], animations: [{ name: "Spin" }, {}] }));
+	await fs.writeFile(path.join(root, "props/chair-01.json"), JSON.stringify({ name: "Office seat", about: "Swivels on wheels", tags: ["furniture", 3], other: true }));
+	await fs.writeFile(path.join(root, "props/lamp.json"), "not json");
+	const search = async (input: Parameters<typeof findMedia>[0]["input"]) => (await findMedia({ filesRoot: root, input })).results;
+	const [chair] = await search({ query: "furniture" });
+	expect(chair).toMatchObject({ path: "props/chair-01.glb", type: "model", matched: 1, title: "Office seat", about: "Swivels on wheels", tags: ["furniture"], animations: ["Spin"], moreParts: 12 });
+	expect(chair.parts!.slice(0, 3)).toEqual(["Seat", "WheelL", "Bolt0"]);
+	// A note that is no JSON and a file that is no model take nothing from the search.
+	expect((await search({ type: "model" })).map(({ path }) => path).sort()).toEqual(["props/broken.glb", "props/chair-01.glb", "props/lamp.fbx"]);
+	expect((await search({ query: "lamp" }))[0]).toEqual({ path: "props/lamp.fbx", type: "model", size: 1, modified: expect.any(String), matched: 1 });
+});
