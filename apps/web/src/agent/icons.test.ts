@@ -65,6 +65,8 @@ describe("an icon by the word for a thing", () => {
 		library([]);
 		await expect(loadElementIcon(element({ icon: { name: "gadget" } }))).rejects.toThrow('no emoji is called "gadget". Use a plain English word');
 		library([], 429);
-		await expect(loadElementIcon(element({ icon: { name: "car" } }))).rejects.toThrow("Try again in a moment");
+		await expect(loadElementIcon(element({ icon: { name: "car" } }))).rejects.toThrow("Try again in a minute");
+		fetchSpy!.mockRejectedValue(new TypeError("Failed to fetch") as never);
+		await expect(loadElementIcon(element({ icon: { name: "car" } }))).rejects.toThrow("Try again in a minute");
 	});
 });

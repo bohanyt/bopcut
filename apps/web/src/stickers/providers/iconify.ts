@@ -6,18 +6,23 @@ export function iconUrl(name: string): string {
 	if (!/^[a-z0-9-]+:[a-z0-9-]+$/.test(name)) throw new Error("Invalid icon name");
 	return `${API}/${name.replace(":", "/")}.svg`;
 }
+/** Asks the icon library. When it is busy it answers without letting the page read that, which looks like being offline. */
+async function ask(url: string): Promise<Response> {
+	const response = await fetch(url).catch(() => null);
+	if (!response || (!response.ok && response.status !== 404)) throw new Error("The icon library (api.iconify.design) is busy or cannot be reached. Try again in a minute, or leave the icon out.");
+	return response;
+}
 export async function loadIcon(name: string): Promise<string> {
-	const response = await fetch(iconUrl(name));
-	if (response.status === 404) throw new Error(`Icon not available: ${name}`);
-	if (!response.ok) throw new Error(`The icon library did not answer for ${name} (${response.status}). Try again in a moment.`);
+	const response = await ask(iconUrl(name));
+	if (!response.ok) throw new Error(`Icon not available: ${name}`);
 	return response.text();
 }
 /** Flat colour emoji (Fluent Emoji Flat, MIT). Plain fills only: the icon drawing has no gradients. */
 export const EMOJI_SET = "fluent-emoji-flat";
 /** The full names of a set's icons that a search finds. */
 export async function searchIcons(query: string, prefix: string, limit = 32): Promise<string[]> {
-	const response = await fetch(`${API}/search?query=${encodeURIComponent(query)}&prefixes=${prefix}&limit=${limit}`);
-	if (!response.ok) throw new Error("Icon search failed");
+	const response = await ask(`${API}/search?query=${encodeURIComponent(query)}&prefixes=${prefix}&limit=${limit}`);
+	if (!response.ok) return [];
 	const data = await response.json() as { icons?: unknown };
 	const found = Array.isArray(data.icons) ? data.icons : [];
 	return found.filter((name): name is string => typeof name === "string" && name.startsWith(`${prefix}:`) && /^[a-z0-9-]+:[a-z0-9-]+$/.test(name));
