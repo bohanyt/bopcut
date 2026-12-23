@@ -30,6 +30,7 @@ New entries take the next ID. `apps/web/src/agent/mistake-ledger.test.ts` fails 
 | L016 | A part taken from an upright video came at under half its size, so it was blurry in a vertical edit. | #2068 | `apps/web/src/retrieval/retrieval.test.ts` › video: the size is the shorter side's (an upright video keeps its own), then the encoding, cut and browser cookies |
 | L017 | A caption above the middle of a tall frame was told it was under a phone app's buttons, and the advice (nearer the centre) made it worse. | #4 | `apps/web/src/agent/after-draft-checks.test.ts` › a wide caption in a tall frame is under the app's buttons in the middle, not above them, and the fix says what helps (L017) |
 | L018 | A 3D scene was lit with lamps, but its characters looked flat: their file said they take no light, and nothing told the agent. | #2126 | `apps/web/src/agent/model-parts.test.ts` › a model whose file says it takes no light is told of once, when its 3D scene has lights |
+| L019 | An animation kept its dead air when the words of the voice were not known: pauses were asked to be cut, nothing was, and nobody was told. | #2132 | `apps/web/src/agent/acting/script.test.ts` › when nobody knows the words, silence is cut, and what was timed in the recording moves along |
 
 ## Scorecard
 

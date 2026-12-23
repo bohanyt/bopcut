@@ -5,8 +5,8 @@ import { JOBS } from "../guide/jobs";
 import { findSaid, type Heard } from "./said";
 import { GESTURE_NAMES } from "./gestures";
 import { LIGHT_NAMES } from "./lights";
-import { ACTIONS, buildAnimation, propsUsed, readAnimation, readCharacters } from "./script";
-import { tightenVoice } from "./tighten";
+import { ACTIONS, buildAnimation, propsUsed, readAnimation, readCharacters, silentScenes, squeezeAnimation } from "./script";
+import { tightenSilence, tightenVoice, timeAfter } from "./tighten";
 import { type Person, planShots, SHOTS, viewOf } from "./shots";
 
 const heard = (text: string, step = 0.4): Heard[] => text.split(" ").map((word, i) => ({ text: word, start: 0.3 + i * step, end: 0.3 + i * step + step * 0.8 }));
@@ -122,7 +122,7 @@ test("a shout keeps its picture when somebody else is shocked by it", () => {
 	expect(shots[shots.length - 1]).toMatchObject({ on: ["Dad"], move: "jolt" });
 });
 
-test("pauses, fillers and left out words go, every word moves along, and a pause for a joke stays", () => {
+test("pauses, fillers and left out words go, whole words stay, and a pause for a joke stays", () => {
 	// 0.3 so, 0.7 um, 2.0 the dog the dog ate it, 6.0 my homework
 	const at = (text: string, start: number) => text.split(" ").map((word, i) => ({ text: word, start: start + i * 0.4, end: start + i * 0.4 + 0.3 }));
 	const words = [...at("so um", 0.3), ...at("the cat the dog ate it", 2), ...at("my homework", 6)], voice = { words, length: 8, fps: 30 };
@@ -130,13 +130,58 @@ test("pauses, fillers and left out words go, every word moves along, and a pause
 	const tight = tightenVoice({ ...voice, pauses: [[0, 0.3], ...quiet], leaveOut: ["the cat"] });
 	expect(tight.problems).toEqual([]);
 	expect(tight.words.map(({ text }) => text).join(" ")).toBe("so the dog ate it my homework");
-	expect(tight.length).toBeLessThan(4);
-	expect(tight.parts.reduce((sum, { from, to }) => sum + to - from, 0)).toBeCloseTo(tight.length, 6);
+	expect(timeAfter(tight.parts, 8)).toBeLessThan(4);
 	// Each word is whole in a part, and none starts before the one before it ends.
 	for (const { text, start, end } of words) if (!["um", "cat"].includes(text) && !(text === "the" && start === 2)) expect(tight.parts.some(({ from, to }) => from <= start && to >= end)).toBe(true);
-	tight.words.forEach(({ start }, i) => expect(start).toBeGreaterThanOrEqual((tight.words[i - 1]?.end ?? 0) - 0.01));
-	const joke = tightenVoice({ ...voice, pauses: quiet, pauseAfter: ["ate it"] }).words;
-	expect(joke[joke.length - 2].start - joke[joke.length - 3].end).toBeCloseTo(6 - 4.3, 1);
-	expect(tightenVoice({ ...voice, pauses: quiet, cut: false })).toMatchObject({ length: 8, parts: [{ from: 0, to: 8 }] });
+	const joke = tightenVoice({ ...voice, pauses: quiet, pauseAfter: ["ate it"] }).parts;
+	expect(timeAfter(joke, 6) - timeAfter(joke, 4.3)).toBeCloseTo(6 - 4.3, 1);
+	expect(tightenVoice({ ...voice, pauses: quiet, cut: false })).toMatchObject({ parts: [{ from: 0, to: 8 }] });
 	expect(tightenVoice({ ...voice, pauses: null, leaveOut: ["a bird"] }).problems).toEqual(['voice.leaveOut: "a bird" is not said']);
+});
+
+// Mistake ledger L019.
+test("when nobody knows the words, silence is cut, and what was timed in the recording moves along", () => {
+	const lines = [{ who: "Ann", says: "is that mine", from: 0.5, to: 2 }, { who: "Dad", says: "no it is not", from: 6, to: 7 }];
+	const cast = [{ who: "Ann", at: "left" }, { who: "Dad", at: "right" }];
+	const { animation, problems } = read({ lines, scenes: [{ place: "yard", cast, actions: [{ who: "Dad", do: "shrug", when: 6 }, { who: "Ann", do: "wave", when: 1.8 }], shots: [{ shot: "close", on: "Ann" }, { shot: "face", on: "Ann", when: 3 }, { shot: "close", on: "Dad", when: 5.9 }] }] }, undefined, { heard: null, length: 8 });
+	expect(problems).toEqual([]);
+	const pauses: [number, number][] = [[0, 0.5], [2, 6], [7, Number.POSITIVE_INFINITY]], parts = tightenSilence({ length: 8, pauses, fps: 30, keep: silentScenes(animation) });
+	expect(parts).toHaveLength(2);
+	const { length: after, lines: said, scenes: [scene] } = squeezeAnimation(animation, parts, true);
+	expect(after).toBeLessThan(3.6);
+	expect(said[1].from - said[0].to).toBeCloseTo(0.33, 1);
+	expect(said[1].words).toHaveLength(4);
+	expect(scene.actions.find(({ who }) => who === "Dad")!.from).toBeCloseTo(said[1].from, 1);
+	// The look at Ann while nobody spoke is gone with the pause; the shots left follow one another to the end.
+	expect(scene.shots!.map(({ on }) => on)).toEqual([["Ann"], ["Dad"]]);
+	expect([scene.shots![0].to, scene.shots![1].to]).toEqual([scene.shots![1].from, after]);
+	for (const element of inside(buildAnimation({ ...animation, scenes: [scene], length: after, lines: said }, { canvas, assets, id: "a" }).scenes[0])) for (const { time } of element.keyframes ?? []) expect(time).toBeLessThanOrEqual(element.duration + 1e-3);
+});
+
+test("a scene in which nothing is said keeps its silence", () => {
+	const { animation } = read({ lines: [{ who: "Ann", says: "here", from: 3, to: 4 }], scenes: [{ place: "house", cast: [] }, { from: 2, place: "room", cast: [{ who: "Ann", at: "left" }] }] }, ["Ann"], { heard: null, length: 4 });
+	expect(silentScenes(animation)).toEqual([{ from: 0, to: 2 }]);
+	const { scenes } = squeezeAnimation(animation, tightenSilence({ length: 4, pauses: [[0, 3]], fps: 30, keep: silentScenes(animation) }), true);
+	expect(scenes[0]).toMatchObject({ from: 0, to: 2 });
+	expect(scenes[1].to).toBeCloseTo(3.17, 1);
+});
+
+test("one mistake is told once, and a long shot over several lines is noticed", () => {
+	const lines = [{ who: "Dad", says: "go home", from: 0.2, to: 1.4 }, { who: "Dad", says: "go home", from: 1.8, to: 3 }, { who: "Dad", says: "go home", from: 3.4, to: 4.6 }], shots = [{ shot: "face", on: "Dad" }];
+	const story = (at: string, more = {}) => ({ lines, scenes: [{ place: "yard", cast: [{ who: "Ann", at }, { who: "Dad", at: "right" }], actions: [{ who: "Ann", do: "nod", when: 1 }], ...more }] });
+	expect(read(story("back-rihgt", { shots: [{ shot: "close", on: "Ann" }] }), undefined, { heard: null, length: 5 }).problems).toHaveLength(1);
+	const notes = (more = {}) => buildAnimation(read(story("left", more), undefined, { heard: null, length: 5 }).animation, { canvas, assets, id: "a" });
+	expect(notes({ shots }).notes).toEqual([expect.stringContaining("one face shot from 0.0 to 5.0 s while 3 lines are said")]);
+	expect(notes().notes).toEqual([]);
+	// Nobody planned: it opens on the speaker, shows both, and goes nearer when he goes on.
+	expect(notes().shots.length).toBeGreaterThan(1);
+});
+
+test("captions stay on one line", () => {
+	const lines = [{ who: "Ann", says: "aku mau di rumah saja menyelesaikannyasendiri dong", from: 0, to: 4 }];
+	const { captions } = buildAnimation(read({ lines, scenes: [{ place: "yard", cast: [{ who: "Ann", at: "left" }] }] }, ["Ann"], { heard: null, length: 4 }).animation, { canvas, assets, id: "a" });
+	expect(captions.map(({ caption }) => caption!.text)).toEqual(["aku mau di", "rumah saja", "menyelesaikannyasendiri", "dong"]);
+	const sizes = captions.map(({ caption }) => (caption!.style as { fontSize: number }).fontSize);
+	expect(sizes[0]).toBe(5.4);
+	expect(sizes[2]).toBeLessThan(3.5);
 });

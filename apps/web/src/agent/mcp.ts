@@ -44,7 +44,7 @@ import { clipsNamed, shortDraftResult, shortStatus } from "./short-answers";
 import { readDefaultPreset, readPresets } from "@/text/preset-files";
 import { CHECK_LINES, checkProject } from "./check-server";
 import { PROJECT_MODES } from "@/project/types";
-import { HAIR_STYLES, PATTERNS, SKIN_TONES, SLEEVES } from "@/model3d/draw-skin";
+import { HAIR_STYLES, LOOK_FIELDS, PATTERNS, SKIN_TONES, SLEEVES } from "@/model3d/draw-skin";
 import { makeCharacter } from "./character";
 import { createProject, SHAPES } from "./new-project";
 import { ACTIONS, FACES, NARRATOR } from "./acting/script";
@@ -790,15 +790,15 @@ export const MCP_TOOLS = [
 				voice: { type: "object", additionalProperties: false, description: "The recording they speak with. Without one, give each line from and to.", properties: {
 					path: { type: "string", description: "A file under the agent files folder (find_media)." }, media: { type: "string", description: "Or a media name of the project." }, from: { type: "number", minimum: 0 }, to: { type: "number" },
 					leaveOut: { type: "array", items: { type: "string" }, description: "Words to cut out of the voice: repeats, half sentences, asides." },
-					pauses: { type: "string", enum: ["cut", "keep"], description: "Pauses and umms are cut (default)." }, pauseAfter: { type: "array", items: { type: "string" }, description: "Words whose pause stays, for a joke." },
+					pauses: { type: "string", enum: ["cut", "keep"], description: "Pauses and umms are cut (default); times move along." }, pauseAfter: { type: "array", items: { type: "string" }, description: "Words whose pause stays, for a joke." },
 				} },
-				characters: { type: "array", minItems: 1, items: { type: "object", additionalProperties: false, required: ["name"], properties: {
-					name: { type: "string", description: "One word." }, skin: { type: "string", description: "A Minecraft skin PNG under the agent files folder." }, look: { type: "object", description: "Without a skin: how they look, as in make_character." }, slim: { type: "boolean" },
+				characters: { type: "array", minItems: 1, description: `Everyone who is seen. A voice nobody sees is ${NARRATOR} in lines, not here.`, items: { type: "object", additionalProperties: false, required: ["name"], properties: {
+					name: { type: "string", description: "One word." }, skin: { type: "string", description: "A Minecraft skin PNG under the agent files folder." }, look: { type: "object", description: `Without a skin, any of: ${LOOK_FIELDS.join(", ")} (as in make_character).` }, slim: { type: "boolean" },
 				} } },
 				lines: { type: "array", description: "Who says what, in the order it is said.", items: { type: "object", additionalProperties: false, required: ["who"], properties: {
 					who: { type: "string", description: `A character, or ${NARRATOR}: heard, not seen.` }, says: { type: "string" }, from: { type: "number" }, to: { type: "number" },
 				} } },
-				scenes: { type: "array", minItems: 1, description: "In order. Every time counts from the start of the animation: seconds, or the words said then.", items: { type: "object", additionalProperties: false, required: ["place"], properties: {
+				scenes: { type: "array", minItems: 1, description: "In order. A time is the words said then, or seconds: of the voice as it was recorded, even where its pauses are cut.", items: { type: "object", additionalProperties: false, required: ["place"], properties: {
 					from: { type: ["number", "string"], description: "When it starts; the first one at 0." },
 					place: { type: "string", enum: [...PLACE_NAMES] }, light: { type: "string", enum: [...LIGHT_NAMES] },
 					cast: { type: "array", items: { type: "object", additionalProperties: false, required: ["who", "at"], properties: {

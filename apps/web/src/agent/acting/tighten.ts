@@ -1,17 +1,38 @@
 // The voice of an animation without its dead air: pauses and fillers go (as plan_silence_cuts finds them), and so do the
-// words an agent leaves out. The rest plays back to back, and every word moves along.
+// words an agent leaves out. The rest plays back to back, and everything timed in the recording moves along (timeAfter).
 import type { Silence } from "@/transcription/hosted-words";
 import { pausesHeard, planSilenceCuts } from "../silence-plan";
 import { findSaid, type Heard } from "./said";
 
-type Part = { from: number; to: number };
+export type Part = { from: number; to: number };
 /** Kept next to each word, in seconds: more when only the words say where the voice is. */
 const PAD = 0.1, UNSURE_PAD = 0.16, MIN_GAP = 0.35;
 
-/** `parts`: what plays, in seconds of the voice before; `words` and `length`: of the voice after. */
-export function tightenVoice({ words, length, pauses, fps, leaveOut = [], pauseAfter = [], cut = true }: {
-	words: readonly Heard[]; length: number; pauses: readonly Silence[] | null; fps: number; leaveOut?: readonly string[]; pauseAfter?: readonly string[]; cut?: boolean;
-}): { parts: Part[]; words: Heard[]; length: number; problems: string[] } {
+/** When a moment of the recording plays, once only `parts` of it are left. */
+export const timeAfter = (parts: readonly Part[], time: number) => parts.reduce((sum, { from, to }) => sum + Math.max(0, Math.min(to, time) - from), 0);
+
+/** What plays when `cuts` go, except where they lie in `keep`. */
+function partsLeft(cuts: readonly Silence[], length: number, keep: readonly Part[]): Part[] {
+	const gone = keep.reduce((left, { from, to }) => left.flatMap(([start, end]): Silence[] => [[start, Math.min(end, from)], [Math.max(start, to), end]]).filter(([start, end]) => end > start + 1e-6), [...cuts]).sort((a, b) => a[0] - b[0]);
+	const parts: Part[] = [];
+	let at = 0;
+	for (const [start, end] of gone) { if (start > at + 1e-6) parts.push({ from: at, to: start }); at = Math.max(at, end); }
+	if (length > at + 1e-6) parts.push({ from: at, to: length });
+	return parts;
+}
+
+/** The same for a voice whose words nobody knows: only what is silent in the sound itself goes. */
+export function tightenSilence({ length, pauses, fps, keep = [] }: { length: number; pauses: readonly Silence[]; fps: number; keep?: readonly Part[] }): Part[] {
+	return partsLeft(pauses.flatMap(([from, to]): Silence[] => {
+		const start = from <= 0.02 ? 0 : Math.ceil((from + UNSURE_PAD) * fps) / fps, end = to >= length - 0.02 ? length : Math.floor((to - UNSURE_PAD) * fps) / fps;
+		return Math.min(to, length) - from >= MIN_GAP && end > start ? [[start, end]] : [];
+	}), length, keep);
+}
+
+/** `parts`: what plays; `words`: those that stay. Both in seconds of the recording. `keep`: what is not cut. */
+export function tightenVoice({ words, length, pauses, fps, leaveOut = [], pauseAfter = [], cut = true, keep = [] }: {
+	words: readonly Heard[]; length: number; pauses: readonly Silence[] | null; fps: number; leaveOut?: readonly string[]; pauseAfter?: readonly string[]; cut?: boolean; keep?: readonly Part[];
+}): { parts: Part[]; words: Heard[]; problems: string[] } {
 	const problems: string[] = [], out = new Set<number>(), gone: Silence[] = [], kept: Part[] = [];
 	const find = (text: string, field: string) => {
 		const found = findSaid(text, words);
@@ -29,7 +50,7 @@ export function tightenVoice({ words, length, pauses, fps, leaveOut = [], pauseA
 		if (found) kept.push({ from: words[found.last].end, to: words[found.last + 1]?.start ?? length });
 	}
 	const said = words.filter((_, i) => !out.has(i));
-	if (!said.length) return { parts: [{ from: 0, to: length }], words: [...words], length, problems: [...problems, "voice.leaveOut leaves nothing said"] };
+	if (!said.length) return { parts: [{ from: 0, to: length }], words: [...words], problems: [...problems, "voice.leaveOut leaves nothing said"] };
 	const sure = pauses !== null && pausesHeard(words, pauses);
 	const plan = planSilenceCuts({
 		clips: [{ id: "voice", mediaId: "voice", media: "voice", name: "voice", start: 0, end: length, sourceStart: 0, sourceEnd: length, known: true, phrases: said.map((word) => ({ ...word, sourceStart: word.start, sourceEnd: word.end })) }],
@@ -38,13 +59,7 @@ export function tightenVoice({ words, length, pauses, fps, leaveOut = [], pauseA
 	});
 	const wanted = cut ? plan.cuts : plan.cuts.filter((each) => gone.some(([from, to]) => each.start < to && each.end > from));
 	const cuts = wanted.filter((each) => !kept.some(({ from, to }) => each.start < to && each.end > from)).sort((a, b) => a.start - b.start);
-	const parts: Part[] = [];
-	let at = 0;
-	for (const { start, end } of cuts) { if (start > at + 1e-6) parts.push({ from: at, to: start }); at = Math.max(at, end); }
-	if (length > at + 1e-6) parts.push({ from: at, to: length });
-	const after = (time: number) => parts.reduce((sum, { from, to }) => sum + Math.max(0, Math.min(to, time) - from), 0);
 	const fillers = cuts.flatMap((each) => ("fillers" in each && each.fillers ? [each] : []));
-	const moved = said.filter((word) => !fillers.some(({ start, end }) => word.start >= start - 0.02 && word.end <= end + 0.02))
-		.map(({ text, start, end }) => ({ text, start: after(start), end: Math.max(after(start) + 0.04, after(end)) }));
-	return { parts, words: moved, length: after(length), problems };
+	const stay = said.filter((word) => !fillers.some(({ start, end }) => word.start >= start - 0.02 && word.end <= end + 0.02));
+	return { parts: partsLeft(cuts.map(({ start, end }): Silence => [start, end]), length, keep), words: stay, problems };
 }
