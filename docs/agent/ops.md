@@ -38,7 +38,7 @@ Part of the [bopcut agent guide](../../AGENT.md): every draft op in a few lines 
 1. Cuts and captions first. read_transcript and pick 3 to 6 moments: the turn, a thing that is named, the punchline. One help each; between them the picture rests.
 2. Every op below takes when: the words said there, instead of start.
 3. A strong word: track {name: Zoom, type: effect}, element {name, when, effect: zoom, effectParams: {amount: 125, centerX, centerY: the face, in % of the frame}}. 150 only for the punchline. Rising tension: ease as long as duration.
-4. A thing that is named: show it beside the face, not over it: track {name: Pictures}, element {name, when, duration: 1.5, icon {name: cat}, params {transform.positionX, transform.positionY}, animate {in: pop, out: pop}} (an emoji; or its photo, find_media).
+4. A thing that is named: show it beside the face: track {name: Pictures}, element {name, when, duration: 1.5, icon {name: cat}, params {transform.positionX/Y}, animate {in: pop}} (emoji) or a photo (find_media).
 5. A hit: track {name: SFX, type: audio}, asset {sfx: vine boom, type: audio, name: Boom}, params {volume: -8}. Two or three in a short.
 6. Right before the punchline nothing moves.
 7. get_frames in the middle of each: the face is seen, no words covered.
