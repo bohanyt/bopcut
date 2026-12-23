@@ -1,0 +1,25 @@
+/* After Effects. */
+@media (min-width: 768px) and (not ((pointer: coarse) and (max-height: 499px))) {
+  html[data-editor-style="after-effects"]:has(.editor-chrome) {
+    --clip-video: #3f7074;
+    --clip-audio: #45705f;
+    --clip-text: #96404b;
+    --clip-graphic: #47609f;
+    --clip-effect: #66648c;
+
+    [data-clip-name] {
+      height: 100%;
+      align-items: center;
+    }
+    [data-track-number] {
+      width: 1rem;
+      color: var(--muted-foreground);
+    }
+    [data-timeline-time] button {
+      font-size: 0.9375rem;
+    }
+    [data-playhead-line] {
+      background: #e0555c;
+    }
+  }
+}

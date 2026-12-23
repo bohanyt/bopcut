@@ -1,0 +1,94 @@
+/* What the four styles share. */
+@media (min-width: 768px) and (not ((pointer: coarse) and (max-height: 499px))) {
+  html:is([data-editor-style="premiere"], [data-editor-style="after-effects"], [data-editor-style="filmora"], [data-editor-style="capcut"]):has(.editor-chrome) {
+    --clip-ring: #fff;
+
+    [data-editor-header] {
+      height: 2.5rem;
+      padding-top: 0;
+    }
+
+    /* The project's name in the middle of the window, where there is room beside the buttons. */
+    @media (min-width: 1000px) {
+      [data-project-name] {
+        position: absolute;
+        left: 50%;
+        max-width: 24rem;
+        transform: translateX(-50%);
+        text-align: center;
+        font-size: 0.8125rem;
+      }
+    }
+
+    /* A flat export button. */
+    [data-export-button],
+    [data-export-button] > div {
+      background: var(--look-export);
+      color: var(--look-export-text);
+      border-radius: var(--look-export-radius);
+      box-shadow: none;
+    }
+    [data-export-button] [data-export-shine] {
+      display: none;
+    }
+    [data-export-button] > div {
+      padding-block: 0.125rem;
+      padding-inline: 0.8rem;
+    }
+
+    /* The clip's name in a bar of the clip's own colour, not on a dark chip. */
+    [data-clip-name] {
+      height: 14px;
+      padding-top: 0;
+      background: none;
+    }
+    [data-clip-name] > span {
+      background: none;
+      line-height: 14px;
+      color: var(--clip-name, #fff);
+    }
+
+    /* One line around a selected clip, not a line in a ring. */
+    [data-selection-line] {
+      box-shadow: inset 0 0 0 1px #fff;
+    }
+
+    [data-track-row] {
+      background: var(--look-lane);
+    }
+
+    [data-slider] > span:first-child {
+      height: 2px;
+    }
+    [data-slider] [role="slider"] {
+      width: 0.7rem;
+      height: 0.7rem;
+      border: 0;
+      background: #e6e6e6;
+    }
+    [role="switch"] > span {
+      background: #fff;
+    }
+
+    [data-preview-scrubber] {
+      appearance: none;
+      height: 14px;
+      cursor: pointer;
+      background: linear-gradient(to right, var(--look-scrub) var(--at, 0%), var(--muted) var(--at, 0%)) center / 100% 2px no-repeat;
+      &::-webkit-slider-thumb {
+        appearance: none;
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: #d9d9d9;
+      }
+      &::-moz-range-thumb {
+        width: 10px;
+        height: 10px;
+        border: 0;
+        border-radius: 50%;
+        background: #d9d9d9;
+      }
+    }
+  }
+}

@@ -1,0 +1,82 @@
+/* Filmora. */
+@media (min-width: 768px) and (not ((pointer: coarse) and (max-height: 499px))) {
+  html[data-editor-style="filmora"]:has(.editor-chrome) {
+    --primary: #0b7d62;
+    --primary-foreground: #fff;
+    --look-radius-lg: 8px;
+    --look-radius-md: 6px;
+    --look-radius-sm: 4px;
+    --look-export: linear-gradient(90deg, #4be3bf, #5ad7f2);
+    --look-export-text: #04211b;
+    --look-export-radius: 6px;
+    --look-scrub: #8b9198;
+    --work-pad: 0px;
+    --work-gap: 1px;
+    --clip-video: #217059;
+    --clip-audio: #1b5674;
+    --clip-text: #5b4b9e;
+    --clip-graphic: #a05a2c;
+    --clip-effect: #7d4a86;
+
+    .panel {
+      border: 0;
+      border-radius: 0;
+    }
+    [data-panel-title-name] {
+      color: var(--primary);
+      font-weight: 600;
+    }
+    [data-preview-bar] button.font-mono {
+      padding: 0.125rem 0.5rem;
+      border-radius: 4px;
+      background: var(--accent);
+      color: var(--foreground);
+    }
+
+    /* Red, with its scissors in a capsule on the line. */
+    [data-playhead-line],
+    [data-playhead-grip],
+    [data-playhead-split] {
+      background: #f2595c;
+      color: #fff;
+    }
+    [data-playhead-grip] {
+      border: 0;
+      border-radius: 2px 2px 6px 6px;
+    }
+    [data-playhead-line] {
+      width: 1.5px;
+      left: 0.25px;
+    }
+    [data-playhead-split] {
+      top: 2.75rem;
+      height: 1.625rem;
+      border-radius: 999px;
+    }
+  }
+  html.dark[data-editor-style="filmora"]:has(.editor-chrome) {
+    --look-lane: #20252a;
+    &,
+    .panel {
+      --background: #181c1f;
+      --card: #181c1f;
+      --popover: #1f2428;
+      --popover-hover: #2c3238;
+      --foreground: #e3e6e8;
+      --muted: #3a4147;
+      --muted-foreground: #9aa2a9;
+      --accent: #262b30;
+      --accent-foreground: #f4f6f7;
+      --secondary: #2c3339;
+      --secondary-border: #2c3339;
+      --secondary-foreground: #55e5c5;
+      --border: #282e33;
+      --input: #39414a;
+      --primary: #55e5c5;
+      --primary-foreground: #04211b;
+    }
+    .editor-chrome {
+      background: #0a0d0f;
+    }
+  }
+}

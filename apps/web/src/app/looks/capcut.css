@@ -1,0 +1,72 @@
+/* CapCut. */
+@media (min-width: 768px) and (not ((pointer: coarse) and (max-height: 499px))) {
+  html[data-editor-style="capcut"]:has(.editor-chrome) {
+    --primary: #00808a;
+    --primary-foreground: #fff;
+    --look-radius-lg: 8px;
+    --look-radius-md: 4px;
+    --look-radius-sm: 4px;
+    --look-export: #00c1cd;
+    --look-export-text: #041c1e;
+    --look-export-radius: 4px;
+    --work-pad: 4px;
+    --work-gap: 1.5px;
+    --clip-video: #1f5559;
+    --clip-audio: #17305a;
+    --clip-text: #9c4f3c;
+    --clip-graphic: #a8641e;
+    --clip-effect: #6d467c;
+
+    .panel {
+      border: 0;
+      border-radius: 6px;
+    }
+    [data-panel-title-name] {
+      color: var(--foreground);
+    }
+    [data-properties-tabs] button[aria-current] {
+      color: var(--primary);
+      border-color: transparent;
+    }
+
+    /* A white line with an open head. */
+    [data-playhead-line] {
+      width: 1px;
+      left: 0.5px;
+      background: var(--foreground);
+    }
+    [data-playhead-grip] {
+      top: 3px;
+      height: 14px;
+      width: 10px;
+      border: 2px solid var(--foreground);
+      border-radius: 3px 3px 5px 5px;
+      background: var(--background);
+    }
+  }
+  html.dark[data-editor-style="capcut"]:has(.editor-chrome) {
+    --look-lane: #222;
+    &,
+    .panel {
+      --background: #1b1b1c;
+      --card: #1b1b1c;
+      --popover: #262627;
+      --popover-hover: #333335;
+      --foreground: #e8e8e8;
+      --muted: #3a3a3c;
+      --muted-foreground: #9c9c9f;
+      --accent: #2a2a2c;
+      --accent-foreground: #f5f5f5;
+      --secondary: #2f2f31;
+      --secondary-border: #2f2f31;
+      --secondary-foreground: #4fd3de;
+      --border: #2c2c2e;
+      --input: #3a3a3c;
+      --primary: #4fd3de;
+      --primary-foreground: #041c1e;
+    }
+    .editor-chrome {
+      background: #0e0e0f;
+    }
+  }
+}

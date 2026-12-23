@@ -272,7 +272,7 @@ export function SectionField({
 				{/* On touch, far enough apart that the areas around two buttons do not meet. */}
 				{beforeLabel && <div className="flex items-center gap-1.5 pointer-coarse:gap-5.5">{beforeLabel}</div>}
 				<Label>{label}</Label>
-				{afterLabel && <div className="ml-auto flex items-center gap-1.5">{afterLabel}</div>}
+				{afterLabel && <div data-field-after="" className="ml-auto flex items-center gap-1.5">{afterLabel}</div>}
 			</div>
 			{children}
 		</div>

@@ -119,7 +119,7 @@ export function TabBar() {
 								onClick={() => open(entry)}
 								className={cn(
 									"focus-visible:ring-ring relative flex shrink-0 items-center justify-center whitespace-nowrap outline-none focus-visible:ring-1",
-									words ? "h-7 px-2 text-xs" : "h-12 min-w-11 flex-auto flex-col gap-1 rounded-sm px-1 text-[0.6875rem] leading-none [&_svg]:size-4.5",
+									words ? "h-7 px-2 text-xs" : "h-12 min-w-11 flex-auto shrink-0 flex-col gap-1 rounded-sm px-1 text-[0.6875rem] leading-none [&_svg]:size-4.5",
 									selected ? cn(words ? "text-foreground" : "text-primary font-medium") : "text-muted-foreground hover:text-foreground",
 								)}
 							>

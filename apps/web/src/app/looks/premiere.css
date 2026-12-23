@@ -1,0 +1,22 @@
+/* Premiere Pro. */
+@media (min-width: 768px) and (not ((pointer: coarse) and (max-height: 499px))) {
+  html[data-editor-style="premiere"]:has(.editor-chrome) {
+    --clip-video: #165a72;
+    --clip-audio: #165a72;
+    --clip-text: #84589c;
+    --clip-graphic: #84589c;
+    --clip-effect: #9a4f6d;
+
+    /* Its tracks are named V1 and A1 on a plate. */
+    [data-track-number] {
+      width: 1.375rem;
+      padding-block: 0.25rem;
+      border-radius: 2px;
+      background: var(--accent);
+    }
+    [data-track-head]:where([data-track-head="video"], [data-track-head="audio"]) [data-track-number] {
+      background: #0d57b0;
+      color: #fff;
+    }
+  }
+}
