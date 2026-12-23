@@ -6,7 +6,7 @@ import { upsertAgentKeyframe } from "@/agent/compound-content";
 import { maskAt } from "@/masks/at-time";
 import { isCanvasLocked } from "@/masks/canvas-lock";
 import { drawnMasks } from "@/masks/modes";
-import { clipSpeed } from "@/retime/curve";
+import { clipSpeed, hasSpeedRamp } from "@/retime/curve";
 import type { VideoElement } from "@/timeline/types";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { FOLLOW_ZOOM, planFaceFollow, sourceInWindow, type CanvasWindow, type FollowSample } from "./face-follow";
@@ -28,6 +28,8 @@ export type FrameReader = (request: FrameRequest) => Promise<GrayFrame[]>;
  * moves behind a canvas-locked window; otherwise it fills the whole frame.
  */
 export type FollowPlan = { scale: number; zoom: number; keys: { time: number; positionX: number; positionY: number }[]; lostShare: number; inWindow: boolean };
+/** What was found for a clip as it was when its frames were read. */
+export type FollowedClip = { clip: VideoElement; plan: FollowPlan };
 
 /**
  * Whether a clip can follow a face: any video. Behind a canvas-locked window (a split layout's facecam)
@@ -76,38 +78,84 @@ export function followFrame({ element, media, canvas, localTime }: { element: Vi
  * outside the part the window may show or too flat to follow. A clip without a window first fills the frame
  * (cover), then moves so the point stays at the frame's centre, as far as the picture reaches.
  */
-export async function traceFace({ element, media, canvas, seed, seedLocal, readFrames, signal, onProgress }: {
-	element: VideoElement; media: { width: number; height: number }; canvas: { width: number; height: number };
+export async function traceFace({ element, ...rest }: Omit<Parameters<typeof traceFaces>[0], "clips" | "seedClip"> & { element: VideoElement }): Promise<FollowPlan | FollowFailure> {
+	const plans = await traceFaces({ clips: [element], seedClip: 0, ...rest });
+	return typeof plans === "string" ? plans : plans[0];
+}
+
+/**
+ * As traceFace, through several clips of one recording (the pieces a cut left), in the order of the recording:
+ * the point goes on from each to the next, and all get the same zoom. `seedClip` is the one `seed` is on.
+ */
+export async function traceFaces({ clips, seedClip, media, canvas, seed, seedLocal, readFrames, signal, onProgress }: {
+	clips: readonly VideoElement[]; seedClip: number; media: { width: number; height: number }; canvas: { width: number; height: number };
 	seed: { x: number; y: number }; seedLocal: number; readFrames: FrameReader; signal?: AbortSignal; onProgress?: (done: number, total: number) => void;
-}): Promise<FollowPlan | FollowFailure> {
+}): Promise<FollowPlan[] | FollowFailure> {
+	const element = clips[seedClip];
 	const { window, shown, allowed } = followFrame({ element, media, canvas, localTime: seedLocal * TICKS_PER_SECOND });
 	if (seed.x < allowed.x || seed.x > allowed.x + allowed.width || seed.y < allowed.y || seed.y > allowed.y + allowed.height) return "outside";
 	const base = { shown, ...framePart({ part: allowed, window: { top: window.cy - window.height / 2, height: window.height }, media, canvas }) };
 
-	const duration = element.duration / TICKS_PER_SECOND;
-	const speed = clipSpeed(element, TICKS_PER_SECOND);
-	const trim = element.trimStart / TICKS_PER_SECOND;
-	const localTimes = Array.from({ length: Math.floor(duration * FOLLOW_FPS) + 1 }, (_, index) => Math.min(duration, index / FOLLOW_FPS));
-	const frames = await readFrames({ crop: allowed, times: localTimes.map((local) => trim + speed.sourceAt(local)), signal, onProgress });
-	if (!frames.length) return "no-media";
+	const parts = clips.map((clip) => {
+		const duration = clip.duration / TICKS_PER_SECOND;
+		const speed = clipSpeed(clip, TICKS_PER_SECOND);
+		const localTimes = Array.from({ length: Math.floor(duration * FOLLOW_FPS) + 1 }, (_, index) => Math.min(duration, index / FOLLOW_FPS));
+		return { localTimes, times: localTimes.map((local) => clip.trimStart / TICKS_PER_SECOND + speed.sourceAt(local)) };
+	});
+	const total = parts.reduce((sum, { times }) => sum + times.length, 0);
+	const frames: GrayFrame[] = [];
+	const starts: number[] = [];
+	for (const { times } of parts) {
+		const read = frames.length;
+		starts.push(read);
+		const part = await readFrames({ crop: allowed, times, signal, onProgress: (done) => onProgress?.(read + done, total) });
+		if (!part.length) return "no-media";
+		frames.push(...part);
+	}
 	const { width: frameWidth, height: frameHeight } = frames[0];
-	const seedIndex = Math.max(0, Math.min(frames.length - 1, Math.round(seedLocal * FOLLOW_FPS)));
+	const seedIndex = starts[seedClip] + Math.max(0, Math.min(parts[seedClip].times.length - 1, Math.round(seedLocal * FOLLOW_FPS)));
 	const start = { index: seedIndex, x: ((seed.x - allowed.x) / allowed.width) * frameWidth, y: ((seed.y - allowed.y) / allowed.height) * frameHeight };
 	const patch = Math.max(4, Math.round(frameWidth * 0.03));
 	if (patchDetail({ frame: frames[seedIndex], x: start.x, y: start.y, half: patch }) < MIN_DETAIL) return "no-detail";
-	const track = trackPoint({ frames, seed: start, options: { patch, search: Math.max(8, Math.round(frameWidth * 0.06)) } });
-	const samples: FollowSample[] = track.map((sample, index) => ({
+	const track = trackPoint({ frames, seed: start, options: { patch, search: Math.max(8, Math.round(frameWidth * 0.06)), jumps: starts.slice(1) } });
+	const samples = parts.map(({ localTimes }, part): FollowSample[] => track.slice(starts[part], starts[part + 1]).map((sample, index) => ({
 		time: localTimes[index] ?? sample.time,
 		x: allowed.x + (sample.x / frameWidth) * allowed.width,
 		y: allowed.y + (sample.y / frameHeight) * allowed.height,
 		lost: sample.lost,
-	}));
+	})));
 	// A clip that fills the frame is not zoomed in when the picture is wider (or taller) than the frame, as a
 	// landscape talking head on a vertical frame is: it already has room to move. Otherwise a little zoom gives it room.
 	const inWindow = behindWindow(element);
 	const room = base.shown.width * base.scale > window.width + 1 || base.shown.height * base.scale > window.height + 1;
-	const plan = planFaceFollow({ samples, base, allowed, window, canvas, zoom: inWindow ? undefined : room ? 1 : FOLLOW_ZOOM });
-	return { scale: plan.scale, zoom: plan.zoom, keys: plan.keys, lostShare: samples.filter(({ lost }) => lost).length / samples.length, inWindow };
+	const plan = (of: FollowSample[], zoom?: number) => planFaceFollow({ samples: of, base, allowed, window, canvas, zoom });
+	const zoom = inWindow ? plan(samples.flat()).zoom : room ? 1 : FOLLOW_ZOOM;
+	return samples.map((of) => ({ ...plan(of, zoom), lostShare: of.filter(({ lost }) => lost).length / of.length, inWindow }));
+}
+
+/**
+ * The plan for `clip` out of what was found before it was cut or trimmed: its own when it is as it was, else the
+ * part of the one that played the same seconds of the recording. Undefined when none did.
+ */
+export function planForClip(clip: VideoElement, found: readonly FollowedClip[]): FollowPlan | undefined {
+	const same = found.find(({ clip: was }) => was.mediaId === clip.mediaId && was.trimStart === clip.trimStart && was.duration === clip.duration && JSON.stringify(was.retime) === JSON.stringify(clip.retime));
+	if (same) return same.plan;
+	if (hasSpeedRamp(clip.retime)) return undefined;
+	const rate = clipSpeed(clip).maxRate, length = clip.duration / TICKS_PER_SECOND;
+	for (const { clip: was, plan } of found) {
+		if (was.mediaId !== clip.mediaId || hasSpeedRamp(was.retime) || clipSpeed(was).maxRate !== rate) continue;
+		const from = (clip.trimStart - was.trimStart) / rate / TICKS_PER_SECOND;
+		if (from < -0.001 || from + length > was.duration / TICKS_PER_SECOND + 0.001 || !plan.keys.length) continue;
+		const at = (time: number) => {
+			const next = plan.keys.findIndex((key) => key.time >= time);
+			const b = plan.keys[next < 0 ? plan.keys.length - 1 : next], a = plan.keys[next < 0 ? plan.keys.length - 1 : Math.max(0, next - 1)];
+			const share = b.time > a.time ? (time - a.time) / (b.time - a.time) : 0;
+			return { time: time - from, positionX: a.positionX + (b.positionX - a.positionX) * share, positionY: a.positionY + (b.positionY - a.positionY) * share };
+		};
+		const inside = plan.keys.filter(({ time }) => time > from && time < from + length).map((key) => ({ ...key, time: key.time - from }));
+		return { ...plan, keys: [{ ...at(from), time: 0 }, ...inside, { ...at(from + length), time: length }] };
+	}
+	return undefined;
 }
 
 /**

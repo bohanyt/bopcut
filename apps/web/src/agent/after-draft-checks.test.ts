@@ -92,3 +92,18 @@ test("three alike fold into one line, and more than five kinds of finding end wi
 	]);
 	expect(lines[4]).toBe("2 more between 1 s and 12 s.");
 });
+
+test("a piece left with bars beside a clip of the same recording that fills the frame is told of, with the zoom that fills it", () => {
+	const tall = { width: 360, height: 640 };
+	const piece = (id: string, start: number, params = {}, mediaId = "media-a") => ({ ...video(id, start, 4), agentId: id, mediaId, params }) as TimelineElement;
+	const fill = { "transform.scaleX": 3.2, "transform.scaleY": 3.2 };
+	const look = (...clips: TimelineElement[]) => afterDraftChecks({ before: { root: timeline([]), scenes: [timeline([])] }, after: { root: timeline(clips), scenes: [timeline(clips)] }, assets, canvas: tall, fps: 30, measure });
+	const told = look(piece("a", 0, fill), piece("a~after", 4));
+	expect(told).toHaveLength(1);
+	expect(told[0]).toStartWith(`The clip {agentId: "a~after"} at 4 s has bars around it`);
+	expect(told[0]).toContain("face-follow it, or set params.transform.scaleX and scaleY 3.17");
+	// All of them with bars, another recording, or one the person made small on purpose: as wanted.
+	expect(look(piece("a", 0), piece("a~after", 4))).toEqual([]);
+	expect(look(piece("a", 0, fill), piece("b", 4, {}, "media-b"))).toEqual([]);
+	expect(look(piece("a", 0, fill), piece("a~after", 4, { "transform.scaleX": 0.6, "transform.scaleY": 0.6 }))).toEqual([]);
+});

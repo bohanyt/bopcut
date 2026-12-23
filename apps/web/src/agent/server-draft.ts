@@ -17,7 +17,7 @@ import type { TScene } from "@/timeline";
 import { getRootScene, resolveMatch } from "./scene-graph";
 import { atomicWrite, statFile, storedMediaFile } from "@/services/storage/server/files";
 import { deleteVersion, keepVersionQuietly, noteDraft } from "@/services/storage/server/versions";
-import { canFollowFace, type FollowPlan } from "@/reframe/follow-trace";
+import { canFollowFace, type FollowedClip } from "@/reframe/follow-trace";
 import { ffmpegGrayFrames, fileGray } from "@/reframe/read-frames-server";
 import { followForDraft } from "./face-follow-prep";
 import { pointForDraft, type PointSeen } from "./point-follow-prep";
@@ -267,17 +267,17 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 
 	// Face follows: the clip's frames are read with ffmpeg and the point followed, as the editor does. A match
 	// that is not such a clip is left to the op itself, which then fails alone.
-	const follows = new Map<DraftOp, FollowPlan | string>();
+	const follows = new Map<DraftOp, FollowedClip[] | string>();
 	for (const op of ops) {
 		if (op.op !== "face-follow") continue;
 		const found = resolveMatch(before, scene.id, op.match);
-		const clip = "hit" in found && found.hit.sceneId === scene.id && canFollowFace(found.hit.element) ? found.hit.element : null;
-		if (!clip) continue;
+		if (!("hit" in found) || found.hit.sceneId !== scene.id || !canFollowFace(found.hit.element)) continue;
+		const { element: clip, track } = found.hit;
 		const size = assets.get(clip.mediaId);
 		const file = await storedMediaFile(projectId, clip.mediaId);
 		const picture = size?.width && size.height ? { width: size.width, height: size.height } : undefined;
 		follows.set(op, await followForDraft({
-			op, clip, media: picture, canvas,
+			op, clip, track, media: picture, canvas,
 			readFrames: file && picture ? (request) => ffmpegGrayFrames({ ...request, file: file.file, media: picture, signal: request.signal ?? signal }) : null,
 		}));
 	}

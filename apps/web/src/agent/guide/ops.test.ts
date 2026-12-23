@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, mock, test } from "bun:test";
 import { Canvas } from "@napi-rs/canvas";
 import type { SourceWord } from "@/media/words";
-import type { TScene, TimelineElement } from "@/timeline";
+import type { TScene, TimelineElement, VideoElement } from "@/timeline";
 import { audio, scene, t, text, video } from "@/timeline/__tests__/compound-fixtures";
 import type { DraftOp } from "../draft";
 import { videoTiming } from "../point-follow-prep";
@@ -71,7 +71,7 @@ function run(ops: DraftOp[]) {
 			: element.mediaId ? { id: element.mediaId, type: TYPE[element.mediaId] as never, ...SIZE[element.mediaId], duration: 40 } : undefined,
 		wordsOf: (id) => WORDS[id], sizeOf: (id) => SIZE[id], mediaType: (id) => TYPE[id], isModel: (id) => id === "loaded-Hero",
 		captionsOf: () => ({ preset: null, glossary: { fixes: [], keywords: [] } }),
-		followOf: () => ({ scale: 1.6, zoom: 1, keys: [{ time: 0, positionX: 0, positionY: 0 }, { time: 2, positionX: 40, positionY: 0 }], lostShare: 0, inWindow: false }),
+		followOf: () => [{ clip: talk1 as VideoElement, plan: { scale: 1.6, zoom: 1, keys: [{ time: 0, positionX: 0, positionY: 0 }, { time: 2, positionX: 40, positionY: 0 }], lostShare: 0, inWindow: false } }],
 		// Seen at every frame it is looked for.
 		pointOf: () => ({ at: t(1), point: { x: 0.5, y: 0.4 }, seen: { get: () => ({ x: 0.5, y: 0.4, lost: false }) } as never, timing: videoTiming(talk1), media: SIZE["media-talk"] }),
 		shotsOf: () => ({ cuts: [t(4)], found: 1, read: talk1 as never }),

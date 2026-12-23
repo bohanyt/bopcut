@@ -105,6 +105,18 @@ export function agentIdsOf(scenes: Iterable<SceneTracks>, into = new Set<string>
 	return into;
 }
 
+/** The agentId a clip had before cuts split it: `talk` for `talk~after2`. */
+export const uncutAgentId = (agentId: string): string => agentId.replace(/(?:~after\d*)+$/, "");
+
+/** The clip and the other clips of its track that cuts split off it: none when it is such a piece itself. */
+export function piecesOf<T extends TimelineElement>(track: { elements: readonly TimelineElement[] }, clip: T): T[] {
+	const name = clip.agentId;
+	if (!name || uncutAgentId(name) !== name) return [clip];
+	const mediaId = "mediaId" in clip ? clip.mediaId : undefined;
+	return [clip, ...track.elements.filter((element): element is T => element.type === clip.type && element.id !== clip.id && !!element.agentId && element.agentId !== name
+		&& uncutAgentId(element.agentId) === name && ("mediaId" in element ? element.mediaId : undefined) === mediaId)];
+}
+
 /**
  * `wanted`, or the first of `wanted2`, `wanted3`, … not in `taken`; noted as taken, so the parts of one
  * clip cut several times can each be addressed (#1160).
