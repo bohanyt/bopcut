@@ -4,4 +4,7 @@
  */
 export const COMPACT_TOOLBAR_WIDTH = 520;
 
-export const isNarrowPreview = (width: number) => width > 0 && width < COMPACT_TOOLBAR_WIDTH;
+/** Premiere Pro's and Filmora's controls stand in two rows, which fit in less. */
+export const STACKED_TOOLBAR_WIDTH = 460;
+
+export const isNarrowPreview = (width: number, limit = COMPACT_TOOLBAR_WIDTH) => width > 0 && width < limit;

@@ -29,7 +29,7 @@
 
     /* A setting on one line: its name, then its value in blue with no box around it. */
     [data-field-pair] {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
       gap: 0.25rem;
       > [data-rules-panel] {
         grid-column: auto;
@@ -40,7 +40,7 @@
       margin-left: 48%;
     }
     /* The value is dragged itself: no slider beside it. */
-    [data-field] > div:has([data-number-field]) > [data-slider] {
+    [data-field] :has(> [data-slider]):has(~ * [data-number-field]) {
       display: none;
     }
     [data-field]:not(:has([data-field-after])):has(> [data-number-field], > div > div > [data-number-field]) {

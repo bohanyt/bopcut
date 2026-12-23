@@ -192,6 +192,7 @@ export function SectionHeader({
 
 	return (
 		<div
+			data-section-header=""
 			className={cn("flex h-11 w-full items-center gap-2 px-3.5", className)}
 		>
 			{innerContent}

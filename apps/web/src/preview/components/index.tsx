@@ -39,7 +39,7 @@ import { useFreeView } from "@/preview/free-view-store";
 import { Scene3dBar } from "./scene3d-bar";
 import { PreviewToolbar } from "./toolbar";
 import { PanelTitle } from "@/components/editor/panel-title";
-import { isNarrowPreview } from "@/preview/toolbar-layout";
+import { isNarrowPreview, STACKED_TOOLBAR_WIDTH } from "@/preview/toolbar-layout";
 import { BookmarkAreaLayer } from "./bookmark-area";
 import { KeyColorPickLayer } from "@/effects/green-screen/pick-color";
 import { FacePickLayer } from "@/reframe/components/face-pick";
@@ -576,7 +576,7 @@ function PreviewCanvas({
 				{!isNarrowPreview(viewportSize.width) && <Scene3dBar />}
 				<PreviewToolbar
 					compact={fitRenderToViewport || isNarrowPreview(viewportSize.width)}
-					narrow={isNarrowPreview(viewportSize.width)}
+					narrow={isNarrowPreview(viewportSize.width, STACKED_TOOLBAR_WIDTH)}
 					isFullscreen={isFullscreen}
 					onToggleFullscreen={onToggleFullscreen}
 					overlayControls={overlayControls}

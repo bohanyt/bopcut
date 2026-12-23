@@ -95,7 +95,7 @@ export function TimelineToolbar({
 
 	// On a narrow screen the tools run past the edge: an arrow on that side shows there are more.
 	return (
-		<div className="relative border-b">
+		<div data-timeline-tools="" className="relative border-b">
 			<ScrollArea ref={scrollRef} className="scrollbar-hidden">
 				<div ref={contentRef} className={cn("flex h-10 pointer-coarse:h-12 w-max min-w-full", strip ? "items-stretch px-1" : "items-center justify-between gap-2 px-2 py-1")}>
 					{strip ? (

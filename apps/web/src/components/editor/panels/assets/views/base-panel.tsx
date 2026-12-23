@@ -41,7 +41,7 @@ export function PanelView({
 			{...rest}
 		>
 			{!noHeader && (
-				<div className={cn("@container bg-background h-11 shrink-0 pl-3 pr-2 flex items-center justify-between border-b", headerClassName)}>
+				<div data-panel-bar="" className={cn("@container bg-background h-11 shrink-0 pl-3 pr-2 flex items-center justify-between border-b", headerClassName)}>
 					{shownTitle ? (
 						<span className="text-muted-foreground text-sm">{shownTitle}</span>
 					) : shared && <span />}

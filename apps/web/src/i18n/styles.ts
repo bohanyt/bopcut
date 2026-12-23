@@ -131,6 +131,7 @@ export const STYLE_TERMS: Record<Exclude<EditorStyle, "bopcut">, Record<Locale, 
 	filmora: sameInBoth(
 		{
 			"panelTitle.preview": "Player",
+			"assets.sounds": "Audio",
 			"assets.templates": "Titles",
 			"timeline.splitElement": "Split",
 			"timeline.split": "Split",
@@ -163,6 +164,7 @@ export const STYLE_TERMS: Record<Exclude<EditorStyle, "bopcut">, Record<Locale, 
 	capcut: {
 		en: {
 			"panelTitle.preview": "Player",
+			"assets.sounds": "Audio",
 			"assets.templates": "Text templates",
 			"timeline.splitElement": "Split",
 			"timeline.splitLeft": "Delete left",
@@ -187,6 +189,7 @@ export const STYLE_TERMS: Record<Exclude<EditorStyle, "bopcut">, Record<Locale, 
 		},
 		id: {
 			"panelTitle.preview": "Pemutar",
+			"assets.sounds": "Audio",
 			"assets.templates": "Template teks",
 			"timeline.splitElement": "Bagi",
 			"timeline.splitLeft": "Hapus kiri",

@@ -803,6 +803,7 @@ function MediaTypePlaceholder({
 
 	return (
 		<div
+			data-audio-thumb={variant === "bordered" ? "" : undefined}
 			className={cn(
 				"text-muted-foreground flex size-full flex-col items-center justify-center rounded",
 				variant === "muted" ? "bg-muted/30" : "border",

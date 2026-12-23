@@ -147,11 +147,14 @@ export function TimelineRuler({
 				>
 					<div
 						role="none"
+						data-ruler=""
 						ref={rulerRef}
 						className="relative cursor-default touch-none select-none"
 						style={{
 							height: TIMELINE_RULER_HEIGHT_PX,
 							width: `${dynamicTimelineWidth}px`,
+							// Where the video ends, for a style that marks it (Premiere Pro's work area).
+							["--content-width" as string]: `${durationSeconds * pixelsPerSecond}px`,
 						}}
 						onPointerDown={handleRulerPointerDown}
 					>

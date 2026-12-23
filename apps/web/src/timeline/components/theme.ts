@@ -5,10 +5,10 @@ export const TIMELINE_AUDIO_WAVEFORM_COLOR = "rgba(255, 255, 255, 0.7)";
 
 /** On a canvas, so not a CSS variable: the waveform in each editor style's own colour. */
 const STYLE_WAVEFORM_COLORS: Partial<Record<EditorStyle, string>> = {
-	premiere: "#6cc3f4",
+	premiere: "#60c0fb",
 	"after-effects": "rgba(255, 255, 255, 0.55)",
 	filmora: "#63c7e6",
-	capcut: "#4a92d6",
+	capcut: "#4a86b8",
 };
 export const waveformColor = (style: EditorStyle): string => STYLE_WAVEFORM_COLORS[style] ?? TIMELINE_AUDIO_WAVEFORM_COLOR;
 

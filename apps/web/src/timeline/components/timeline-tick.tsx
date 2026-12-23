@@ -25,6 +25,7 @@ export function TimelineTick({
 		const label = formatRulerLabel({ timeInSeconds, fps });
 		return (
 			<span
+				data-tick="label"
 				className="text-muted-foreground/85 absolute top-1 select-none text-[10px] leading-none"
 				style={{ left: `${leftPosition}px` }}
 			>
@@ -35,6 +36,7 @@ export function TimelineTick({
 
 	return (
 		<div
+			data-tick=""
 			className="border-muted-foreground/25 absolute top-1.5 h-1.5 border-l"
 			style={{ left: `${leftPosition}px` }}
 		/>

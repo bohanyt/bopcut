@@ -830,7 +830,7 @@ function TrackLabelsPanel({
 				style={{ height: timelineHeaderHeight || 48 }}
 			>
 				{showsTime ? (
-					<div data-timeline-time="" className="flex size-full items-center px-2"><CurrentTimecode /></div>
+					<div data-timeline-time="" className="flex size-full items-center px-2"><CurrentTimecode frames={style === "after-effects"} /></div>
 				) : (
 					<FineTrimToolMark narrow={trackLabelsColumnWidth() < NARROW_LABELS_PX} />
 				)}
@@ -845,7 +845,7 @@ function TrackLabelsPanel({
 							{tracks.map((track, index) => {
 								const expandedRows = trackExpandedRowsMap[index];
 								const baseHeight = getTrackHeight({ type: track.type });
-								// CapCut's Main has the cover's button where other tracks have a name and a type.
+								// CapCut's Main has the cover's button where other tracks have a name.
 								const number = isPhone ? null : trackNumber(style, { index, main: scene?.tracks.overlay.length ?? 0 });
 								const hasCover = coverOnMain(style) && !!scene?.isMain && track.id === scene.tracks.main.id;
 
@@ -853,6 +853,7 @@ function TrackLabelsPanel({
 									<div
 										key={track.id}
 										data-track-head={track.type}
+										data-chosen={tracksWithSelection.has(track.id) || undefined}
 										className={cn(
 											"group flex flex-col",
 											tracksWithSelection.has(track.id) &&
@@ -925,7 +926,7 @@ function TrackLabelsPanel({
 												icons={{ on: SquareUnlock02Icon, off: SquareLock02Icon }}
 												onClick={() => editor.timeline.toggleTrackLock({ trackId: track.id })}
 											/>
-											{!hasCover && !number && <TrackIcon track={track} />}
+											{!number && <TrackIcon track={track} />}
 										</div>
 										{expandedRows.length > 0 && (
 											<PropertyTree rows={expandedRows} />

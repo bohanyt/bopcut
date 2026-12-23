@@ -87,6 +87,7 @@ export const PreviewToolbar = memo(function PreviewToolbar({
 			<BookmarkAreaButton />
 			<AnglesButton className={TOUCH_TARGET} />
 			<PreviewMoreMenu overlayControls={overlayControls} onOverlayVisibilityChange={onOverlayVisibilityChange} />
+			<Separator orientation="vertical" className="h-4" />
 			{!isFullscreen && <PreviewLayoutToggle />}
 			<IconTooltip label={t("preview.fullscreen")}>
 				<Button variant="text" className={TOUCH_TARGET} onClick={onToggleFullscreen} aria-label={t("preview.fullscreen")}>
@@ -136,34 +137,11 @@ export const PreviewToolbar = memo(function PreviewToolbar({
 				<TimecodeDisplay />
 				<CompoundSceneLabel />
 			</div>
-			<PlayPauseButton />
+			{style === "after-effects" && !compact ? <Transport /> : <PlayPauseButton />}
 			<div className="ml-auto justify-self-end flex flex-wrap items-center justify-end gap-2.5">
 				<QualitySelect />
 				<ZoomSelect />
-				<HandToolToggle />
-				<BookmarkAreaButton />
-				<AnglesButton className={TOUCH_TARGET} />
-				<PreviewMoreMenu overlayControls={overlayControls} onOverlayVisibilityChange={onOverlayVisibilityChange} />
-				<Separator orientation="vertical" className="h-4" />
-				{/* v0.4.0 */}
-				{/* <GridPopover>
-					<Button
-						variant={activeGuideDefinition ? "secondary" : "text"}
-						size="icon"
-					>
-						{activeGuideDefinition ? (
-							activeGuideDefinition.renderTriggerIcon()
-						) : (
-							<HugeiconsIcon icon={GridTableIcon} />
-						)}
-					</Button>
-				</GridPopover> */}
-				{!isFullscreen && <PreviewLayoutToggle />}
-				<IconTooltip label={t("preview.fullscreen")}>
-					<Button variant="text" className={TOUCH_TARGET} onClick={onToggleFullscreen} aria-label={t("preview.fullscreen")}>
-						<HugeiconsIcon icon={FullScreenIcon} />
-					</Button>
-				</IconTooltip>
+				{view}
 			</div>
 		</div>
 	);
