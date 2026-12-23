@@ -25,7 +25,7 @@ const { CLAIM_MS, handleExportFile, handleExportResult, readTextLimited, saveExp
 const { holdMediaUrls, revokeMediaUrl } = await import("@/media/url-release");
 const { EditorCore } = await import("@/core");
 const { pollExport, retryMissingMedia } = await import("./bridge");
-const { exportGraphicsChanged } = await import("./bridge-export");
+const { exportGraphicsChanged, isExportBusy } = await import("./bridge-export");
 const { storageService } = await import("@/services/storage/service");
 const { CanvasRenderer } = await import("@/services/renderer/canvas-renderer");
 const { RootNode } = await import("@/services/renderer/nodes/root-node");
@@ -2332,7 +2332,8 @@ describe("the export poller", () => {
 			expect(await log.result()).toBeNull();
 
 			editor.timeline.discardPreview();
-			for (let i = 0; i < 100 && (await log.result())?.status !== "done"; i++) await Bun.sleep(10);
+			// The file says done a moment before the tab is: the next test's export would be passed over until then.
+			for (let i = 0; i < 100 && ((await log.result())?.status !== "done" || isExportBusy()); i++) await Bun.sleep(10);
 			expect(reads.at(-1)).toBeNull();
 			expect(log.exports.length).toBe(1);
 			expect(log.exports[0].duration).toBe(T(2));

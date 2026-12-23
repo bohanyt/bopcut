@@ -14,7 +14,7 @@ export type LensName = keyof typeof LENSES;
 export const ANGLES = { level: 0, low: -10, high: 20 } as const;
 export type AngleName = keyof typeof ANGLES;
 /** Times in seconds of the scene. */
-export type Shot = { shot: ShotName; on: string[]; from: number; to: number; move: MoveName; lens?: LensName; angle?: AngleName };
+export type Shot = { shot: ShotName; on: string[]; from: number; to: number; move: MoveName; lens?: LensName; angle?: AngleName; /** Its move was asked for: it stays as it is. */ sure?: true };
 /** Somebody in the scene: where they are at a time, where they look (degrees, 0: the camera's side), and whether they sit. */
 export type Person = { name: string; at: (time: number) => { x: number; z: number }; facing: (time: number) => number; low: (time: number) => boolean };
 
@@ -96,6 +96,27 @@ export function cameraClips(shots: readonly Shot[], people: readonly Person[], {
 			params: place, ...(keyframes.length && { keyframes }),
 		};
 	});
+}
+
+/**
+ * A shot that would stand still for long while several lines are said goes nearer at each of them: to whoever speaks,
+ * then to their face, then from below. `cuts`: when.
+ */
+export function nearerShots(shots: readonly Shot[], lines: readonly Line[]): { shots: Shot[]; cuts: number[] } {
+	const cuts: number[] = [], out = shots.flatMap((shot): Shot[] => {
+		if (shot.sure || shot.to - shot.from <= 3.5) return [shot];
+		const pieces: Shot[] = [{ ...shot }];
+		for (const { who, from } of lines) {
+			const last = pieces[pieces.length - 1], at = from - 0.06;
+			if (pieces.length > 2 || at - last.from < 1 || shot.to - at < 0.8) continue;
+			const alone = last.on.length === 1 && last.on[0] === who, near = alone && last.shot === "face";
+			last.to = at;
+			pieces.push({ shot: alone ? "face" : "close", on: [who], move: "still", from: at, to: shot.to, ...(near && { lens: "wide", angle: "low" }) });
+			cuts.push(at);
+		}
+		return pieces;
+	});
+	return { shots: out, cuts };
 }
 
 /**

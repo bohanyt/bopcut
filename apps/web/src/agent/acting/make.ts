@@ -22,6 +22,7 @@ import { skinBytes } from "../character";
 import type { AgentAsset, AgentElement } from "../elements";
 import { type DraftContext, submitDraft } from "../mcp-drafts";
 import { createProject, SHAPES } from "../new-project";
+import { ffmpegScan } from "../clean-takes-server";
 import { ffmpegPauses, type ReadPauses } from "../silence-audio-server";
 import { toolSourceFile } from "../tool-source";
 import { mediaNamed, readReviewableProject } from "../transcript-view-server";
@@ -29,9 +30,11 @@ import { agentFilesFolder, relativeOut } from "../voice";
 import { LIGHTS } from "./lights";
 import type { Heard } from "./said";
 import { type AnimationInput, buildAnimation, MAX_SECONDS, propsUsed, readAnimation, readCharacters, silentScenes, squeezeAnimation } from "./script";
-import { type Part, tightenSilence, tightenVoice, timeAfter } from "./tighten";
+import { doubtfulTimes, listSounds, type Part, soundsBetween, tightenSilence, tightenVoice, timeAfter } from "./tighten";
 
 type Args = Record<string, unknown>;
+/** Over a noisy background, a pause is measured against that background. */
+const scanPauses: ReadPauses = async (file, signal, track) => (await ffmpegScan(file, { loudness: false, track }, signal)).pauses;
 type Context = { filesRoot: string; workspace: string; words?: Omit<WordsOptions, "workspace">; drafts: DraftContext; signal: AbortSignal; stage: (text: string) => void; runner?: Runner; /** Stands in for ffmpeg in tests. */ pauses?: ReadPauses };
 /** Colors for people described without one, so that no two look the same. */
 const SHIRTS = ["blue", "red", "green", "yellow", "purple", "orange"];
@@ -126,6 +129,7 @@ export async function makeAnimation(args: Args, context: Context) {
 	/** What is left of the voice, given the parts nobody may cut; and the clips that play it. */
 	let tighten = (_keep: readonly Part[]): Part[] => [], clipsOf = (_parts: readonly Part[]): AgentElement[] => [];
 	const notes: string[] = [], voiceProblems: string[] = [];
+	let unheard: string | undefined, sounds: Part[] | undefined;
 	if (voice) {
 		let mediaId: string, seconds: number | undefined;
 		if (sound) {
@@ -147,8 +151,7 @@ export async function makeAnimation(args: Args, context: Context) {
 		stage("hearing the words");
 		await getStoredWords({ projectId, media: mediaId, signal, onStage: stage }, { ...context.words, workspace: context.workspace }).catch((error: Error) => {
 			signal.throwIfAborted();
-			const timed = Array.isArray(input.lines) && input.lines.length > 0 && input.lines.every((line: Args | null) => isNumber(line?.from));
-			notes.push(timed ? `Your from and to are used for the lines, and each line's words are spread evenly over it: no word times (${error.message})` : `The words of the voice${seconds ? ` (${seconds.toFixed(1)} s long)` : ""} are not known: ${error.message} Without them, give each line from and to in seconds.`);
+			unheard = error.message;
 		});
 		const media = (await readReviewableProject(projectId, signal, { timeline: false })).media.find((each) => each.id === mediaId);
 		const all = parseSourceWords(media?.words), end = Math.min(voice.to ?? Number.POSITIVE_INFINITY, seconds ?? media?.duration ?? all?.at(-1)?.end ?? MAX_SECONDS);
@@ -157,7 +160,7 @@ export async function makeAnimation(args: Args, context: Context) {
 		heard = all?.filter((word) => word.start >= voice.from - 0.02 && word.start < end).map((word) => ({ text: word.text, start: Math.max(0, word.start - voice.from), end: Math.min(length!, word.end - voice.from) })) ?? null;
 		stage("cutting the pauses");
 		const file = await storedMediaFile(projectId, mediaId), fps = before.project.settings.fps.numerator / before.project.settings.fps.denominator, cut = voice.pauses === "cut", words = heard, whole = length;
-		const quiet = file && await (context.pauses ?? ffmpegPauses())(file.file, signal, file.audioTrack).catch(() => { signal.throwIfAborted(); return null; });
+		const quiet = file && await (context.pauses ?? (words?.length ? ffmpegPauses() : scanPauses))(file.file, signal, file.audioTrack).catch(() => { signal.throwIfAborted(); return null; });
 		const pauses = quiet?.map(([from, to]): [number, number] => [Math.max(0, from - voice.from), to - voice.from]).filter(([, to]) => to > 0) ?? null;
 		if (words?.length) {
 			const tight = (keep: readonly Part[]) => tightenVoice({ words, length: whole, fps, leaveOut: voice.leaveOut, pauseAfter: voice.pauseAfter, cut, pauses, keep });
@@ -168,18 +171,26 @@ export async function makeAnimation(args: Args, context: Context) {
 		} else {
 			if (voice.leaveOut.length || voice.pauseAfter.length) voiceProblems.push("voice.leaveOut and pauseAfter need the words of the voice");
 			tighten = (keep) => tightenSilence({ length: whole, fps, pauses: (cut && pauses) || [], keep });
-			if (cut && !pauses?.some(([from, to]) => from > 0.02 && to < whole)) notes.push("No pauses were cut from the voice: it is never quiet. Dead air in it stays; leave it out with from and to, or cut the recording first.");
+			sounds = pauses ? soundsBetween(pauses, whole) : undefined;
+			const timed = Array.isArray(input.lines) && input.lines.length > 0 && input.lines.every((line: Args | null) => isNumber(line?.from));
+			if (timed) notes.push(`The lines go by your from and to, each line's words spread evenly over it: the words of the voice are not known (${unheard ?? "it has none"}).`);
+			else voiceProblems.push(`The words of the voice (${whole.toFixed(1)} s long) are not known: ${unheard ?? "none were heard."} Do not guess when each line is said: ask the person to set up speech-to-text, or for the seconds each line starts and ends, and give them as from and to.${sounds?.length ? ` The voice sounds at ${listSounds(sounds)} s and is quiet in between.` : ""}`);
 		}
 		clipsOf = (parts) => parts.map(({ from, to }, i) => ({ agent_id: `${id}-voice-${i + 1}`, name: media?.name ?? "Voice", mediaId, start: (start as number) + timeAfter(parts, from), duration: to - from, trimStart: voice.from + from }));
 	}
 	const read = readAnimation(input, names, { heard, length });
-	if (read.problems.length + voiceProblems.length) throw refused([...notes, ...voiceProblems, ...read.problems], projectId);
+	// Without words every line lacks its time: told once, above.
+	const wrong = voiceProblems.length && !heard?.length && voice ? read.problems.filter((problem) => !/^lines\[\d+\]: give from and to/.test(problem)) : read.problems;
+	if (wrong.length + voiceProblems.length) throw refused([...notes, ...voiceProblems, ...wrong], projectId);
 	let { animation } = read;
 	if (length !== null) {
+		const doubts = sounds ? doubtfulTimes(animation.lines, sounds) : [];
+		if (doubts.length) notes.unshift(`The times of the lines do not fit the voice, so the wrong one may be seen talking: ${doubts.join("; ")}. The voice sounds at ${listSounds(sounds!)} s. If the times are a guess, ask the person for them, or to set up speech-to-text.`);
 		const parts = tighten(silentScenes(animation)), cut = length - timeAfter(parts, length);
 		animation = squeezeAnimation(animation, parts, !heard?.length);
 		voiceElements = clipsOf(parts);
 		if (cut > 0.2) notes.push(`${cut.toFixed(1)} s of pauses${voice?.leaveOut.length ? " and left out words" : ""} are cut from the voice. The numbers you give stay seconds of the recording; the times in this answer are on the timeline.`);
+		else if (voice?.pauses === "cut" && !heard?.length) notes.push("No pauses were cut: the voice is never quiet for long enough.");
 	}
 
 	stage("building the characters and places");

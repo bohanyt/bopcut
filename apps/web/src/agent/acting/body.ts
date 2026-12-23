@@ -161,15 +161,16 @@ export class Body {
 				up[i] += Math.abs(Math.cos(phase)) * (run ? 0.09 : 0.045) * share;
 			});
 		}
-		// Breathing, and the weight going from leg to leg.
+		// Breathing, the weight going from leg to leg, and a head that is never quite still: seen most while nothing is said.
 		times.forEach((time, i) => {
-			const breath = Math.sin(2 * Math.PI * 0.27 * time + this.seed), sway = Math.sin(2 * Math.PI * 0.13 * time + this.seed * 2.1);
-			goal.chest[0][i] += 1.1 * breath;
-			goal.head[0][i] -= 0.7 * breath;
-			goal.body[2][i] += 1.1 * sway;
-			goal.head[2][i] -= 1.2 * sway;
-			goal.armR[2][i] -= 0.9 * breath;
-			goal.armL[2][i] += 0.9 * breath;
+			const breath = Math.sin(2 * Math.PI * 0.27 * time + this.seed), sway = Math.sin(2 * Math.PI * 0.13 * time + this.seed * 2.1), look = Math.sin(2 * Math.PI * 0.21 * time + this.seed * 3.3);
+			goal.chest[0][i] += 1.8 * breath;
+			goal.head[0][i] -= 1.4 * breath;
+			goal.head[1][i] += 3.5 * look;
+			goal.body[2][i] += 1.6 * sway;
+			goal.head[2][i] -= 1.8 * sway;
+			goal.armR[2][i] -= 2 * breath;
+			goal.armL[2][i] += 2 * breath;
 		});
 		const moved = Object.fromEntries((Object.keys(JOINTS) as Joint[]).map((joint) => [joint, goal[joint].map((values) => spring(values, SPRINGS[joint]))])) as Record<Joint, number[][]>;
 		for (const side of ["R", "L"] as const) {
