@@ -104,7 +104,7 @@ Puts a new clip on a track: a file, a text, a shape or an icon. The track is mad
 
 Changes a clip: place, length, settings, keyframes, speed, effects, masks or name. Only the fields you send change.
 
-- Fields: match {agentId} or {id}: the clip, or {track: Captions}: every clip on that track; start?, duration?, trimStart?, name?, params? {content, fontSize, color, opacity, volume (dB), transform.positionX/Y (pixels from the centre), transform.scaleX/Y (below 0 mirrors), …}, keyframes? [{path, time, value, easing?}], speed?, effects?, masks?, rules?, attachTo?, cut? "words" (never through a word).
+- Fields: match {agentId} or {id}: the clip, or {track: Captions}: every clip on that track; start?, duration?, trimStart?, name?, params? {content, fontSize, color, opacity, volume (dB), transform.positionX/Y (pixels from the centre), transform.scaleX/Y (below 0 mirrors), …}, keyframes? [{path, time, value, easing?}] (topic keyframes), speed?, effects?, masks?, rules?, attachTo?, cut? "words" (never through a word).
 - More: [drafts](drafts.md)
 
 ```json

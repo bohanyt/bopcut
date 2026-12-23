@@ -26,7 +26,7 @@ export const OP_CARDS: Record<OpName, OpCard> = {
 	},
 	set: {
 		does: "Changes a clip: place, length, settings, keyframes, speed, effects, masks or name. Only the fields you send change.",
-		fields: `${MATCH_ANY}; start?, duration?, trimStart?, name?, params? {content, fontSize, color, opacity, volume (dB), transform.positionX/Y (pixels from the centre), transform.scaleX/Y (below 0 mirrors), …}, keyframes? [{path, time, value, easing?}], speed?, effects?, masks?, rules?, attachTo?, cut? "words" (never through a word).`,
+		fields: `${MATCH_ANY}; start?, duration?, trimStart?, name?, params? {content, fontSize, color, opacity, volume (dB), transform.positionX/Y (pixels from the centre), transform.scaleX/Y (below 0 mirrors), …}, keyframes? [{path, time, value, easing?}] (topic keyframes), speed?, effects?, masks?, rules?, attachTo?, cut? "words" (never through a word).`,
 		example: { op: "set", match: { agentId: "title" }, start: 1.5, duration: 3, params: { content: "It was the baker", fontSize: 8 } },
 		page: "drafts",
 	},

@@ -60,6 +60,7 @@ import { followPointOp } from "./draft-ops/follow-point";
 import { splitShotsOp } from "./draft-ops/split-shots";
 import { lineUpOp } from "./draft-ops/line-up";
 import { rulesOp } from "./draft-ops/rules";
+import { scaleKeysWarning } from "./scale-keys";
 import { anglesOp } from "./draft-ops/angles";
 import { askedAngle, multicamOp } from "./draft-ops/multicam";
 import type { LinedRecording } from "@/multicam/line-up-answer";
@@ -625,6 +626,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor: mediaOf,
 		}));
 		if (words) placed.element = snapPlaced(sceneId, placed.element.id, words, atWords ? { startWord: element.startAtWord, endWord: element.endAfterWord, result } : undefined);
 		placedElement(sceneId, track.name, placed, ctx, result);
+		warn(result, scaleKeysWarning({ params: placed.element.params ?? {}, keyframes: element.keyframes, label: element.agent_id ?? element.name }));
 	};
 	/** Told with the op's result; nothing is added when all is right. */
 	const warn = (result: any, warnings: readonly string[]) => {
@@ -868,6 +870,10 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor: mediaOf,
 					if (op.keyframes !== undefined || op.keyframesMode !== undefined) {
 						if (!Array.isArray(op.keyframes)) throw new Error(`set: keyframes must be a list (${hit.element.agentId ?? hit.element.name})`);
 						const mode = op.keyframesMode ?? "merge";
+						// A size that was keyed before is not the one in params.
+						if (!next.animations?.["transform.scaleX"] && !next.animations?.["transform.scaleY"]) {
+							warn(result, scaleKeysWarning({ params: next.params, keyframes: op.keyframes, label: el.agentId ?? el.name }));
+						}
 						if (mode !== "merge" && mode !== "replace" && mode !== "window") throw new Error(`set: unknown keyframesMode ${mode} (${hit.element.agentId ?? hit.element.name})`);
 						if (mode === "replace") {
 							const { animations: _dropped, ...rest } = next;

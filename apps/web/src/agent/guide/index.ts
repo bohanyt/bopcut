@@ -46,12 +46,24 @@ const LISTS = {
 			return `For the op animate, or animate of an element.\nin: ${ANIMATION_IN_TYPES.join(", ")}\nout: ${ANIMATION_OUT_TYPES.join(", ")}\nOnly for text: ${[...TEXT_ONLY_PRESETS].join(", ")}.`;
 		},
 	},
+	keyframes: {
+		what: "smooth movement of your own: ease in, ease out",
+		text: async () => [
+			"In set or add: keyframes [{path, time, value, easing?}]. time: seconds from the clip's start. easing: the way from that key to the next.",
+			"easing: ease-in-out (a smooth move), ease-out (comes in and settles), ease-in (leaves), out-back (a small overshoot), linear, bounce.",
+			"path: scale (times the clip's own size: 1 leaves it as it was), transform.positionX/Y (pixels from the centre), transform.rotate, opacity, volume, or an effect's own setting.",
+			"A picture that grows in, stays and shrinks away over 2 s: " + JSON.stringify({ op: "set", match: { agentId: "cat" }, keyframes: [
+				{ path: "scale", time: 0, value: 0, easing: "ease-out" }, { path: "scale", time: 0.4, value: 1 }, { path: "scale", time: 1.6, value: 1, easing: "ease-in" }, { path: "scale", time: 2, value: 0 }] }),
+			"Ready-made ones, simpler: topic animations.",
+		].join("\n"),
+	},
 	masks: { what: "the shapes of a mask", text: async () => `In masks of set or add: [{type, params?, mode?: add|subtract|intersect}]: params over the shape's own (centerX, centerY, width, height, rotation, feather, inverted), as get_status shows them on a clip. type: ${(await import("../masks")).MASK_TYPES.join(", ")}.` },
 };
 
 /** What people call things that have another name here. */
 const ALSO: Record<string, string> = Object.fromEntries(Object.entries({
 	animation: "animate-3d animated cartoon character characters minecraft skin skins blocky 3d scene scenes light3d camera3d light lights lighting camera cameras gesture gestures pose poses walk roblox make_animation make_character",
+	keyframes: "keyframe key keys ease easing easings ease-in ease-out ease-in-out smooth motion-path",
 }).flatMap(([topic, words]) => words.split(" ").map((word) => [word, topic])));
 
 const index = () => [
