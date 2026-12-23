@@ -73,6 +73,8 @@ export interface VideoTrack extends BaseTrack {
 	type: "video";
 	elements: (VideoElement | ImageElement | CompoundElement)[];
 	muted: boolean;
+	/** The sound effects all its clips go through together (media/track-sound), as a clip's sound settings. */
+	audioFx?: ParamValues;
 	hidden: boolean;
 }
 
@@ -86,6 +88,8 @@ export interface AudioTrack extends BaseTrack {
 	type: "audio";
 	elements: (AudioElement | CompoundElement)[];
 	muted: boolean;
+	/** As on a video track. */
+	audioFx?: ParamValues;
 }
 
 export interface GraphicTrack extends BaseTrack {

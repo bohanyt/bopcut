@@ -6,6 +6,7 @@ import type {
 	SceneTracks,
 	TScene,
 } from "@/timeline";
+import { trackBuses, type TrackBus } from "@/media/track-sound";
 import { expandCompoundAudioTracks, isCompoundElement } from "@/timeline/compound";
 import { audioTrackKey, audioTrackOf } from "@/media/audio-track";
 import type { MediaAsset } from "@/media/types";
@@ -110,6 +111,8 @@ export async function decodeAudioToFloat32({
 export interface AudibleElementCandidate<T = MediaAsset> {
 	element: AudioElement | VideoElement;
 	mediaAsset: T | null;
+	/** The tracks with effects its sound goes through, the innermost first. */
+	buses?: TrackBus[];
 }
 
 export function collectAudibleCandidates<T extends Pick<MediaAsset, "id" | "type" | "hasAudio">>({
@@ -138,6 +141,7 @@ export function collectAudibleCandidates<T extends Pick<MediaAsset, "id" | "type
 
 	for (const track of allTracks) {
 		if (isTrackSilent(track)) continue;
+		const buses = trackBuses(track);
 
 		for (const element of track.elements) {
 			if (!canElementHaveAudio(element)) continue;
@@ -151,7 +155,7 @@ export function collectAudibleCandidates<T extends Pick<MediaAsset, "id" | "type
 				: doesElementHaveEnabledAudio({ element, mediaAsset });
 			if (!enabled) continue;
 
-			candidates.push({ element, mediaAsset });
+			candidates.push({ element, mediaAsset, ...(buses.length > 0 && { buses }) });
 		}
 	}
 
@@ -269,6 +273,8 @@ export interface AudioClipSource {
 	muted: boolean;
 	retime?: RetimeConfig;
 	audioTrack?: number;
+	/** The tracks with effects it goes through, the innermost first. */
+	buses?: TrackBus[];
 }
 
 async function fetchLibraryAudioSource({
@@ -312,16 +318,18 @@ export interface LibraryAudioRequest {
 	element: LibraryAudioElement;
 	muted: boolean;
 	volume: number;
+	buses?: TrackBus[];
 }
 
 export async function fetchLibraryAudioClip({
 	element,
 	muted,
 	volume,
+	buses,
 	signal,
 }: LibraryAudioRequest & { signal?: AbortSignal }): Promise<AudioClipSource | null> {
 	const source = await fetchLibraryAudioSource({ element, volume, signal });
-	return source && { ...source, id: element.id, sourceKey: element.id, muted };
+	return source && { ...source, id: element.id, sourceKey: element.id, muted, ...(buses && { buses }) };
 }
 
 function collectMediaAudioSource({
@@ -404,6 +412,8 @@ export function gatherAudioClips({
 
 	for (const track of orderedTracks) {
 		const isTrackMuted = isTrackSilent(track);
+		const path = trackBuses(track);
+		const through = path.length > 0 && { buses: path };
 
 		for (const element of track.elements) {
 			if (!canElementHaveAudio(element)) continue;
@@ -425,30 +435,16 @@ export function gatherAudioClips({
 					const mediaAsset = mediaMap.get(element.mediaId);
 					if (!mediaAsset) continue;
 
-					clips.push(
-						collectMediaAudioClip({
-							element,
-							mediaAsset,
-							muted,
-							volume,
-						}),
-					);
+					clips.push({ ...collectMediaAudioClip({ element, mediaAsset, muted, volume }), ...through });
 				} else {
-					library.push({ element, muted, volume });
+					library.push({ element, muted, volume, ...through });
 				}
 				continue;
 			}
 
 			if (element.type === "video") {
 				if (mediaAsset && mediaSupportsAudio({ media: mediaAsset })) {
-					clips.push(
-						collectMediaAudioClip({
-							element,
-							mediaAsset,
-							muted,
-							volume,
-						}),
-					);
+					clips.push({ ...collectMediaAudioClip({ element, mediaAsset, muted, volume }), ...through });
 				}
 			}
 		}

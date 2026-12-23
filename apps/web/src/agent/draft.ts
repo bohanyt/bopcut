@@ -69,6 +69,7 @@ import type { CoverOp, CoverParts } from "./cover-prep";
 import type { FollowPlan } from "@/reframe/follow-trace";
 import { deleteNoteOp, noteOp, replyNoteOp, resolveNoteOp } from "./draft-ops/notes";
 import { mixOp } from "./draft-ops/mix";
+import { trackSoundOp, type TrackSoundOp } from "./draft-ops/track-sound";
 import { coverOp } from "./draft-ops/cover";
 import { cutOp, freezeOp } from "./draft-ops/cut";
 import { deleteOp, groupOp, ungroupOp } from "./draft-ops/structure";
@@ -147,6 +148,8 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[]; force?: bo
 	| { op: "words"; mediaId: string; words: SourceWord[] }
 	/** The audio track (from 0) a project media file is heard on; its stored words go (see audio-track). */
 	| { op: "audio-track"; mediaId: string; track: number }
+	/** The sound effects all clips of a track go through together (see draft-ops/track-sound). */
+	| TrackSoundOp
 	/** Cuts [start, end) (root timeline seconds) out of every track; everything after moves up. */
 	| { op: "cut"; start: number; end: number }
 	/** A screenshot zoomed to each box in turn, with a highlighter stroke across it (see agent/evidence). */
@@ -955,6 +958,8 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				return wordsOp(ctx, op, result);
 			case "audio-track":
 				return audioTrackOp(ctx, op, result);
+			case "track-sound":
+				return trackSoundOp(ctx, op, result);
 			case "replace": {
 				const hit = find(op.match);
 				const old = hit.element;

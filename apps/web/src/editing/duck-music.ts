@@ -55,10 +55,10 @@ export function speakingClips(tracks: SceneTracks, music: TimelineElement, media
 		.map((element) => ({ trackId: track.id, elementId: element.id })));
 }
 
-/** The tracks with only the clip on them, its track's mute and the clip's own as they are. */
+/** The tracks with only the clip on them, its track's mute and the clip's own as they are, without the track's effects. */
 function onlyClip(tracks: SceneTracks, clip: ElementRef): SceneTracks {
 	const keep = <T extends TimelineTrack>(track: T): T =>
-		({ ...track, elements: track.id === clip.trackId ? track.elements.filter(({ id }) => id === clip.elementId) : [] }) as T;
+		({ ...track, ...("audioFx" in track && { audioFx: undefined }), elements: track.id === clip.trackId ? track.elements.filter(({ id }) => id === clip.elementId) : [] }) as T;
 	return { overlay: tracks.overlay.map(keep), main: keep(tracks.main), audio: tracks.audio.map(keep) };
 }
 

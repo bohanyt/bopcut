@@ -24,6 +24,7 @@ import { contentOfPiece } from "@/multicam/flatten";
 import { canTrackHaveAudio, isTrackSilent } from "@/timeline/track-capabilities";
 import { keepAudioFadeTiming, withCompoundVolume } from "@/timeline/audio-state";
 import { heardCompounds } from "@/timeline/compound-sound";
+import { type HeardTrack, sameTrackEffects, trackBuses, trackHasEffects } from "@/media/track-sound";
 import { cloneAnimations, splitAnimationsAtTime } from "@/animation";
 import { isLeafChannelData } from "@/animation/channel-data";
 import { channelActs, getNormalizedScalarValueAtTime, isScalarChannel, normalizeScalarChannel } from "@/animation/interpolation";
@@ -336,19 +337,19 @@ function isTrackHidden(track: TimelineTrack): boolean {
 /**
  * A host track the compound can sit on without changing how its content looks or sounds.
  * The selected elements' own track flags travel with their nested tracks, so only a
- * plain (unmuted, visible) track is safe to reuse.
+ * plain (unmuted, visible, no sound effects) track is safe to reuse.
  */
 function isNeutralTrack(track: TimelineTrack): boolean {
-	return !(canTrackHaveAudio(track) && track.muted) && !isTrackHidden(track);
+	return !(canTrackHaveAudio(track) && track.muted) && !isTrackHidden(track) && !trackHasEffects(track);
 }
 
 function isTrackMuted(track: TimelineTrack): boolean {
 	return canTrackHaveAudio(track) && track.muted;
 }
 
-/** Same mute and hide state, so moving elements between the two tracks changes nothing. */
+/** Same mute and hide state and sound effects, so moving elements between the two tracks changes nothing. */
 function haveSameTrackState(a: TimelineTrack, b: TimelineTrack): boolean {
-	return isTrackMuted(a) === isTrackMuted(b) && isTrackHidden(a) === isTrackHidden(b);
+	return isTrackMuted(a) === isTrackMuted(b) && isTrackHidden(a) === isTrackHidden(b) && sameTrackEffects(a, b);
 }
 
 function findTrackIn(tracks: SceneTracks, trackId: string): TimelineTrack | undefined {
@@ -791,6 +792,7 @@ export function ungroupCompoundElement({
 						...buildEmptyTrack({ id, type: "video" }),
 						muted: nested.tracks.main.muted,
 						hidden: nested.tracks.main.hidden,
+						...(nested.tracks.main.audioFx && { audioFx: nested.tracks.main.audioFx }),
 						elements,
 					}
 				: { ...nestedTrack, id, elements }
@@ -1103,8 +1105,8 @@ export function expandCompoundAudioTracks({
 	scenes: TScene[];
 	stack?: string[];
 }): SceneTracks {
-	const extraOverlay: VideoTrack[] = [];
-	const extraAudio: AudioTrack[] = [];
+	const extraOverlay: (VideoTrack & HeardTrack)[] = [];
+	const extraAudio: (AudioTrack & HeardTrack)[] = [];
 
 	for (const track of getOrderedTracks(tracks)) {
 		if (isTrackSilent(track)) continue;
@@ -1126,8 +1128,11 @@ export function expandCompoundAudioTracks({
 			const offset = compound.startTime - compound.trimStart;
 			const rangeEnd = (compound.trimStart + compound.duration) as MediaTime;
 
-			for (const nestedTrack of getOrderedTracks(nestedTracks)) {
+			for (const nestedTrack of getOrderedTracks(nestedTracks) as HeardTrack[]) {
 				if (!canTrackHaveAudio(nestedTrack) || isTrackSilent(nestedTrack)) continue;
+				// Its sound goes on through the effects of the track the compound clip is on.
+				const outerBuses = [...(nestedTrack.outerBuses ?? []).map((bus) => ({ ...bus, id: `${compound.id}/${bus.id}` })), ...trackBuses(track)];
+				const heard = outerBuses.length > 0 && { outerBuses };
 				const elements = nestedTrack.elements.flatMap((element) => {
 					if (!canElementHaveAudio(element)) return [];
 					const clipped = clipElementToRange({
@@ -1151,9 +1156,9 @@ export function expandCompoundAudioTracks({
 				if (elements.length === 0) continue;
 				const id = `${compound.id}/${nestedTrack.id}`;
 				if (nestedTrack.type === "audio") {
-					extraAudio.push({ ...nestedTrack, id, elements: elements as AudioTrack["elements"] });
+					extraAudio.push({ ...nestedTrack, ...heard, id, elements: elements as AudioTrack["elements"] });
 				} else {
-					extraOverlay.push({ ...nestedTrack, id, elements: elements as VideoTrack["elements"] });
+					extraOverlay.push({ ...nestedTrack, ...heard, id, elements: elements as VideoTrack["elements"] });
 				}
 			}
 		}

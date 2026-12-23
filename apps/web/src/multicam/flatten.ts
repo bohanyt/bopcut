@@ -17,7 +17,7 @@ function soundOf(track: VideoTrack): AudioTrack | null {
 	if (isTrackSilent(track)) return null;
 	const elements = track.elements.flatMap((element): AudioElement[] => (element.type === "video" && isSourceAudioEnabled({ element }) && element.params.muted !== true
 		? [{ ...buildSeparatedAudioElement({ sourceElement: element }), id: generateUUID() } as AudioElement] : []));
-	return elements.length > 0 ? { ...buildEmptyTrack({ id: `${track.id}-sound`, type: "audio" }), name: track.name, elements } : null;
+	return elements.length > 0 ? { ...buildEmptyTrack({ id: `${track.id}-sound`, type: "audio" }), name: track.name, ...(track.audioFx && { audioFx: track.audioFx }), elements } : null;
 }
 
 /**

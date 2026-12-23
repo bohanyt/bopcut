@@ -756,6 +756,15 @@ export function getBuiltInElementParams({
 
 const VISUAL_TYPES: ReadonlySet<ElementType> = new Set<ElementType>(["video", "image", "text", "sticker", "graphic", "compound"]);
 
+/** A setting of the sound effects a clip, or a whole track (media/track-sound), stores only once it is set. */
+const soundEffectParam = (key: string) =>
+	eqParamDefinition(key) ?? compParamDefinition(key) ?? satParamDefinition(key) ?? revParamDefinition(key) ?? dynamicsParamDefinition(key) ?? audioChainParamDefinition(key);
+
+/** Any setting of the sound effects of a whole track; null for another param, such as the volume. */
+export function trackSoundParam(key: string): ParamDefinition | null {
+	return soundEffectParam(key) ?? (key === "audioEffect" || key === "audioEffectAmount" ? getBuiltInElementParams({ type: "audio" }).find((param) => param.key === key) ?? null : null);
+}
+
 export function getElementParam({
 	element,
 	key,
@@ -768,7 +777,7 @@ export function getElementParam({
 	// The equalizer, compressor and effect chain of a clip with sound (media/audio-eq,
 	// media/audio-compressor, media/audio-chain): stored only once set, shown by the Audio effects tab.
 	if (element.type === "audio" || element.type === "video") {
-		const sound = eqParamDefinition(key) ?? compParamDefinition(key) ?? satParamDefinition(key) ?? revParamDefinition(key) ?? dynamicsParamDefinition(key) ?? audioChainParamDefinition(key);
+		const sound = soundEffectParam(key);
 		if (sound) return sound;
 	}
 	// A clip's place in a 3D scene (space3d/place): stored only once set.

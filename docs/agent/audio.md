@@ -132,6 +132,12 @@ People can set clips to a loudness target with Normalize loudness, in the clip m
 
 Clean voice, in the Audio tab and the clip menu of an audio clip (not a library sound) or a video clip with its own sound, sets a voice chain in one step: the noise gate's Soften the room settings (`gateThreshold` -50, `gateReduction` -12), the equalizer's Clear voice settings, the compressor's Podcast voice settings and the de-esser's Gentle settings, each on. Effects the clip already has stay (the four it sets take these settings), one already in `audioChain` keeps its place, and a new one takes its usual place. The clip is then measured with that chain and its volume set as Normalize loudness sets it for Voice (-16 LUFS). The chain and the volume change in one Undo step, and each effect stays in the Audio effects tab to change. A silent clip, or one whose file cannot be read, gets the chain and keeps its volume; a locked clip, or one changed while it was measured, is left as it is. The noise gate only lowers the room between words; Reduce noise (below) takes noise out under the words too and stays its own tool, since it makes a new clip. Agents set the same parameters directly.
 
+## Effects on a whole track
+
+A track with sound takes the same effect settings as a clip, for all its clips together: `{"op":"track-sound","track":"Voice","params":{"compOn":true,"compThreshold":-20}}`. `track` is its name or id. `params` change only what they name, `clear: true` takes the effects it has off first, and the volume, fades and pitch stay the clips' own. A clip's sound goes through its own effects first, then the track's, and for a clip inside a compound clip also through those of the track the compound clip is on.
+
+Use it when several clips are one voice or one song: a compressor then hears them as one recording and does not start afresh at every cut, one change sets them all, and an echo or reverb rings on past a clip's end. Settings for one clip alone stay on the clip. The snapshot shows a track's effects as `audioFx`; `Normalize loudness` measures a clip without them.
+
 ## Line up by sound
 
 Two cameras, or a camera and a separate microphone, that recorded the same moment can be put in place by what they heard. In the editor the person selects the clips and picks **Line up by sound** in the clip menu. An agent does the same with one op:

@@ -6,6 +6,7 @@ import { createBlockMastering } from "@/media/audio-mastering";
 import { createAudioEffectProcessor, designClipAudio, soundTailSeconds, type AudioEffectDesign } from "@/media/audio-effects";
 import { createAudioCheckpoint, decodeAudioWindow, openAudioInput, sliceAudioWindow, STEREO_CHANNELS, yieldAudioTask, type DecodedAudioWindow } from "@/media/audio-window";
 import { mediaSupportsAudio } from "@/media/media-utils";
+import type { TrackBus } from "@/media/track-sound";
 import type { MediaAsset, MediaLoadFailure } from "@/media/types";
 import type { MediaFile } from "@/media/media-file";
 import { createSpeedReader, clampRetimeRate, MAX_RETIME_RATE, needsSpeedReader } from "@/retime";
@@ -46,7 +47,27 @@ interface MixClip {
 	sound: AudioEffectDesign | null;
 	/** Changes one stereo sample in place, called in time order across blocks. */
 	effect?: (stereo: Float64Array) => void;
+	/** The effects of its track, or of a track its compound clip is on; none: right into the mix. */
+	bus: MixBus | null;
 }
+
+/** The effects of a whole track (media/track-sound): the block's sound of its clips, added up, goes through them. */
+interface MixBus {
+	run: (stereo: Float64Array) => void;
+	/** Where it goes on to; none: the mix. */
+	into: MixBus | null;
+	/** How many it goes on through: the inner ones run first. */
+	depth: number;
+	/** Output samples after its last sound until nothing rings on and its levels have settled. It then waits as it is. */
+	settle: number;
+	/** Output samples since its last sound. */
+	quiet: number;
+	/** The sound of the block. */
+	sound?: AudioBuffer;
+}
+
+/** Longer than any release of a compressor or gate. */
+const SETTLE_SECONDS = 5;
 
 interface MixSource {
 	failure: Omit<MediaLoadFailure, "error">;
@@ -151,7 +172,22 @@ export async function* mixTimelineAudio({
 }): AsyncGenerator<AudioBuffer, void, unknown> {
 	const sources = new Map<string, MixSource>();
 	const clips: Array<MixClip & { source: MixSource }> = [];
-	for (const { element, mediaAsset } of collectAudibleCandidates({ tracks, mediaAssets, scenes, rangeStart, duration })) {
+	const buses = new Map<string, MixBus | null>();
+	/** The first of them that does something, with those after it. */
+	const busOf = (path: readonly TrackBus[] = []) => path.reduceRight<MixBus | null>((into, { id, params }) => {
+		let bus = buses.get(id);
+		if (bus === undefined) {
+			const design = designClipAudio({ params, sampleRate });
+			const echo = design?.echo ? design.echo.repeats * design.echo.delaySeconds : 0;
+			bus = design && {
+				run: createAudioEffectProcessor({ design, sampleRate }), into, depth: into ? into.depth + 1 : 0,
+				settle: (soundTailSeconds(design) + echo + SETTLE_SECONDS) * sampleRate, quiet: Infinity,
+			};
+			buses.set(id, bus);
+		}
+		return bus ?? into;
+	}, null);
+	for (const { element, mediaAsset, buses: path } of collectAudibleCandidates({ tracks, mediaAssets, scenes, rangeStart, duration })) {
 		if (isElementMuted({ element })) continue;
 		const library = element.type === "audio" && element.sourceType === "library" ? element : null;
 		const asset = mediaAsset?.file && mediaSupportsAudio({ media: mediaAsset }) ? mediaAsset : null;
@@ -189,6 +225,7 @@ export async function* mixTimelineAudio({
 			animated: hasAnimatedVolume({ element }),
 			gainAt: createAudioGainResolver({ element }),
 			sound,
+			bus: busOf(path),
 		});
 	}
 	if (!clips.length) return;
@@ -292,7 +329,19 @@ export async function* mixTimelineAudio({
 			blockSources = new Set(playing.map((clip) => clip.source));
 			closeIdleInputs(MAX_OPEN_INPUTS);
 
-			if (!active.length) {
+			// The tracks' effects that get sound in this block, and those that still ring on.
+			const allBuses = [...buses.values()].filter((bus) => bus !== null);
+			const sounding = new Set<MixBus>();
+			const addAll = (from: MixBus | null) => { for (let bus = from; bus; bus = bus.into) sounding.add(bus); };
+			for (const clip of active) addAll(clip.bus);
+			for (const bus of allBuses) if (bus.quiet < bus.settle) addAll(bus.into);
+			const running = allBuses.filter((bus) => sounding.has(bus) || bus.quiet < bus.settle).sort((a, b) => b.depth - a.depth);
+			for (const bus of running) {
+				if (bus.sound?.length === end - start) for (let channel = 0; channel < STEREO_CHANNELS; channel++) bus.sound.getChannelData(channel).fill(0);
+				else bus.sound = new AudioBuffer({ numberOfChannels: STEREO_CHANNELS, length: end - start, sampleRate });
+			}
+
+			if (!active.length && !running.length) {
 				master.advanceSilence(end - start);
 				if (silentBlock?.length !== end - start) {
 					silentBlock = new AudioBuffer({ numberOfChannels: STEREO_CHANNELS, length: end - start, sampleRate });
@@ -320,7 +369,7 @@ export async function* mixTimelineAudio({
 					const window = await decode(source, request);
 					if (!window) break;
 					for (const clip of request.clips) {
-						await mixClip({ clip, window, output, start, end, checkpoint });
+						await mixClip({ clip, window, output: clip.bus?.sound ?? output, start, end, checkpoint });
 					}
 				}
 			}
@@ -342,9 +391,13 @@ export async function* mixTimelineAudio({
 				}
 				const buffer = await read(Math.min(clip.end, end) - from);
 				const window = { buffer, start: 0 };
-				await mixClip({ clip, window, output, start, end, checkpoint });
+				await mixClip({ clip, window, output: clip.bus?.sound ?? output, start, end, checkpoint });
 			}
-			for (const clip of active) await mixTail({ clip, output, start, end, checkpoint });
+			for (const clip of active) await mixTail({ clip, output: clip.bus?.sound ?? output, start, end, checkpoint });
+			for (const bus of running) {
+				await mixBus({ bus, output: bus.into?.sound ?? output, checkpoint });
+				bus.quiet = sounding.has(bus) ? 0 : bus.quiet + end - start;
+			}
 
 			onMixed?.(output);
 			if (gain !== 1) {
@@ -359,6 +412,24 @@ export async function* mixTimelineAudio({
 		}
 	} finally {
 		for (const input of inputs.values()) input.dispose();
+	}
+}
+
+/** The block's sound of a track through its effects, added to where it goes on to. */
+async function mixBus({ bus, output, checkpoint }: { bus: MixBus; output: AudioBuffer; checkpoint: ReturnType<typeof createAudioCheckpoint> }): Promise<void> {
+	if (!bus.sound) return;
+	const [inLeft, inRight, left, right] = [bus.sound, output].flatMap((buffer) => [buffer.getChannelData(0), buffer.getChannelData(1)]);
+	const stereo = new Float64Array(2);
+	for (let block = 0; block < inLeft.length; block += 4096) {
+		const pause = checkpoint();
+		if (pause) await pause;
+		for (let index = block; index < Math.min(block + 4096, inLeft.length); index++) {
+			stereo[0] = inLeft[index];
+			stereo[1] = inRight[index];
+			bus.run(stereo);
+			left[index] += stereo[0];
+			right[index] += stereo[1];
+		}
 	}
 }
 

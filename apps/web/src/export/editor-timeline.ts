@@ -11,6 +11,7 @@ import { NO_PRESET_LAYER, presetLayerAt, readPresetSettings } from "@/animation/
 import { resolveOpacityAtTime } from "@/animation/values";
 import { frameRateToFloat } from "@/fps/utils";
 import { designClipAudio } from "@/media/audio-effects";
+import { trackHasEffects } from "@/media/track-sound";
 import { isDrawnFile } from "@/media/media-utils";
 import { sceneShownBy } from "@/multicam/angles";
 import { type BlendMode, buildTransformFromParams, readBlendModeFromParams, readOpacityFromParams } from "@/rendering";
@@ -300,6 +301,7 @@ export function editorTimeline({ target, name, root, scenes, media, fps, canvas,
 		const pictureTracks = [main, ...overlay.toReversed()].map((track) => {
 			const heard = { enabled: !("muted" in track && track.muted), clips: [] as (typeof sounds)[number]["clips"] };
 			sounds.push(heard);
+			if (trackHasEffects(track) && track.elements.length > 0) leave("sound-effects", track.name);
 			const clips = (track.elements as TimelineElement[]).toSorted((a, b) => a.startTime - b.startTime).map((element) =>
 				pictureXml({ element, track, heard }) ?? "").join("");
 			return clips && `<track>${clips}${tag("enabled", !("hidden" in track && track.hidden))}${tag("locked", false)}</track>`;
@@ -355,6 +357,7 @@ export function editorTimeline({ target, name, root, scenes, media, fps, canvas,
 		}
 
 		for (const track of audio) {
+			if (trackHasEffects(track) && track.elements.length > 0) leave("sound-effects", track.name);
 			const heard = { enabled: !track.muted, clips: [] as (typeof sounds)[number]["clips"] };
 			sounds.push(heard);
 			for (const element of track.elements.toSorted((a, b) => a.startTime - b.startTime)) {

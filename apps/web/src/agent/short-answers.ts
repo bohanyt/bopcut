@@ -1,10 +1,11 @@
 // Short answers for MCP clients (#1979): a small model reads a timeline of many clips, or the result of a draft of
 // many ops, in a few kilobytes. `detail: "full"` keeps the whole answer, and the CLI always gives it.
 import { getBuiltInElementParams } from "@/params/registry";
+import { readAudioChain } from "@/media/audio-chain";
 import type { ElementType } from "@/timeline";
 
 type Clip = Record<string, any> & { id: string; type: string; start: number; end: number };
-type Lane = { name: string; id: string; type: string; group: string; hidden?: boolean; muted?: boolean; locked?: boolean; elements: Clip[] };
+type Lane = { name: string; id: string; type: string; group: string; hidden?: boolean; muted?: boolean; locked?: boolean; audioFx?: Record<string, unknown>; elements: Clip[] };
 type Snapshot = Record<string, any> & { tracks?: Lane[]; compounds?: (Record<string, any> & { tracks: Lane[] })[] };
 
 /** A run of so many clips that look alike is one line. */
@@ -78,7 +79,7 @@ const inRange = (clip: Clip, from: number, to: number) =>
 
 function laneLines(lane: Lane, from: number, to: number, indent: string): string[] {
 	const clips = lane.elements.filter((clip) => inRange(clip, from, to));
-	const flags = [lane.type, lane.id, lane.hidden && "hidden", lane.muted && "muted", lane.locked && "locked"].filter(Boolean).join(", ");
+	const flags = [lane.type, lane.id, lane.hidden && "hidden", lane.muted && "muted", lane.locked && "locked", lane.audioFx && `effects ${readAudioChain(lane.audioFx).join("+")}`].filter(Boolean).join(", ");
 	const lines = [`${indent}${shown(lane.name)} (${flags})${clips.length ? ":" : ": empty"}`];
 	for (let i = 0; i < clips.length;) {
 		let j = i + 1;
