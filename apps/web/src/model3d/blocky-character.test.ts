@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { deflateSync } from "node:zlib";
 import { blockyParts, buildBlockyCharacter, pngIsWhole, pngSize } from "./blocky-character";
+import { type Rgb, findFace, readSkin } from "./skin-face";
 
 /** A minimal PNG of the given size: its header, one (empty) picture data chunk and its end. The builder only reads the chunks and embeds the bytes. */
 function png(width: number, height: number, { pixels = true } = {}): Uint8Array {
@@ -14,6 +16,22 @@ function png(width: number, height: number, { pixels = true } = {}): Uint8Array 
 		at += 12;
 	}
 	bytes.set([0x49, 0x45, 0x4e, 0x44], at + 4); // IEND
+	return bytes;
+}
+
+/** A real skin with a face: hair on top and at the sides, eyes in white and dark. */
+function painted({ eyeRows = [4], eyeColumns = [1, 2], beard = false }: { eyeRows?: number[]; eyeColumns?: number[]; beard?: boolean } = {}): Uint8Array {
+	const raw = new Uint8Array((64 * 4 + 1) * 64);
+	const paint = (column: number, row: number, color: Rgb) => raw.set([...color, 255], (8 + row) * 257 + 1 + (8 + column) * 4);
+	for (let row = 0; row < 8; row++) for (let column = 0; column < 8; column++) paint(column, row, row < 2 || (row < 5 && (column === 0 || column === 7)) || (beard && row > 5) ? [40, 26, 20] : [224, 172, 130]);
+	for (const row of eyeRows) for (const column of eyeColumns) for (const x of [column, 7 - column]) paint(x, row, column === eyeColumns[0] && eyeColumns.length > 1 ? [255, 255, 255] : [30, 60, 90]);
+	const data = deflateSync(raw), bytes = new Uint8Array(33 + 12 + data.length + 12), view = new DataView(bytes.buffer);
+	bytes.set(png(64, 64).slice(0, 33));
+	bytes.set([8, 6, 0, 0, 0], 24);
+	view.setUint32(33, data.length);
+	bytes.set([0x49, 0x44, 0x41, 0x54], 37);
+	bytes.set(data, 41);
+	bytes.set([0x49, 0x45, 0x4e, 0x44], 41 + data.length + 4 + 4);
 	return bytes;
 }
 
@@ -44,14 +62,16 @@ describe("blocky characters from a skin", () => {
 
 	test("the GLB: named parts in a body hierarchy, pivots as node offsets, crisp see-through skin", () => {
 		const { json } = readGlb(buildBlockyCharacter(png(64, 64)));
-		const names = json.nodes.map((node: { name: string }) => node.name);
-		expect(names).toEqual(["Character", "Body", "Head", "ArmR", "ArmL", "LegR", "LegL"]);
+		const names = json.nodes.map((node: { name?: string }) => node.name);
+		expect(names.filter(Boolean)).toEqual(["Character", "Body", "Chest", "Head", "ArmR", "ForearmR", "HandR", "ArmL", "ForearmL", "HandL", "LegR", "ShinR", "LegL", "ShinL"]);
 		const node = (name: string) => json.nodes[names.indexOf(name)];
-		expect(node("Body").children.map((i: number) => names[i])).toEqual(["Head", "ArmR", "ArmL"]);
-		expect(node("Character").children.map((i: number) => names[i])).toEqual(["Body", "LegR", "LegL"]);
-		// The head turns at the neck: 12 skin pixels above the body's pivot at the hips.
-		expect(node("Head").translation).toEqual([0, 12 / 16, 0]);
-		expect(node("ArmR").translation).toEqual([-6 / 16, 10 / 16, 0]);
+		const below = (name: string) => (node(name).children ?? []).map((i: number) => names[i]).filter(Boolean);
+		expect(below("Character")).toEqual(["Body", "LegR", "LegL"]);
+		expect([below("Body"), below("Chest"), below("ArmR"), below("ForearmR"), below("LegL")]).toEqual([["Chest"], ["Head", "ArmR", "ArmL"], ["ForearmR"], ["HandR"], ["ShinL"]]);
+		// The head turns at the neck: 6 skin pixels above the chest's joint in the middle of the body.
+		expect(node("Head").translation).toEqual([0, 6 / 16, 0]);
+		expect(node("ArmR").translation).toEqual([-6 / 16, 4 / 16, 0]);
+		expect(node("ShinR").translation).toEqual([0, -6 / 16, 0]);
 		expect(json.samplers[0]).toMatchObject({ magFilter: 9728, minFilter: 9728 });
 		expect(json.materials.map((material: { alphaMode: string }) => material.alphaMode)).toEqual(["MASK", "MASK"]);
 		expect(json.images[0].mimeType).toBe("image/png");
@@ -80,7 +100,7 @@ describe("blocky characters from a skin", () => {
 
 	test("the head's front face takes the front square of the head's unwrap (8..16 across, 8..16 down)", () => {
 		const { json, bin } = readGlb(buildBlockyCharacter(png(64, 64)));
-		const head = json.meshes[json.nodes.findIndex((node: { name: string }) => node.name === "Head") - 1];
+		const head = json.meshes[json.nodes.find((node: { name: string }) => node.name === "Head").mesh];
 		const uvAccessor = json.accessors[head.primitives[0].attributes.TEXCOORD_0];
 		const view = json.bufferViews[uvAccessor.bufferView];
 		const uv = new Float32Array(bin.buffer.slice(bin.byteOffset + view.byteOffset, bin.byteOffset + view.byteOffset + view.byteLength));
@@ -88,12 +108,65 @@ describe("blocky characters from a skin", () => {
 		expect([...uv.slice(0, 8)].map((value) => value * 64)).toEqual([8, 16, 16, 16, 16, 8, 8, 8]);
 	});
 
+	test("the body, arms and legs bend at their second joint: what is past it follows that one, and the skin meets at every row", () => {
+		const { json, bin } = readGlb(buildBlockyCharacter(png(64, 64)));
+		const floats = (index: number, size: number) => {
+			const accessor = json.accessors[index], view = json.bufferViews[accessor.bufferView];
+			const all = [...new Float32Array(bin.buffer.slice(bin.byteOffset + view.byteOffset, bin.byteOffset + view.byteOffset + view.byteLength))];
+			return Array.from({ length: accessor.count }, (_, i) => all.slice(i * size, i * size + size));
+		};
+		const joints = json.skins.map((skin: { joints: number[] }) => skin.joints.map((i) => json.nodes[i].name));
+		expect(joints).toEqual([["Body", "Chest"], ["ArmR", "ForearmR"], ["ArmL", "ForearmL"], ["LegR", "ShinR"], ["LegL", "ShinL"]]);
+		json.nodes.filter((node: { skin?: number }) => node.skin !== undefined).forEach((node: { mesh: number; skin: number }) => {
+			const up = node.skin === 0, bend = node.skin === 0 || node.skin < 3 ? 18 / 16 : 6 / 16;
+			for (const { attributes } of json.meshes[node.mesh].primitives) {
+				const at = floats(attributes.POSITION, 3), weights = floats(attributes.WEIGHTS_0, 4);
+				at.forEach(([, y], i) => {
+					expect(weights[i][0] + weights[i][1]).toBeCloseTo(1, 5);
+					if (Math.abs(y - bend) > 0.21) expect(weights[i][1]).toBe(y > bend === up ? 1 : 0);
+				});
+			}
+			// Each joint starts from where it stands.
+			const inverse = floats(json.skins[node.skin].inverseBindMatrices, 16);
+			expect(inverse[1][13]).toBeCloseTo(-bend, 5);
+		});
+	});
+
+	test("the face of the skin: a mouth, eyelids over its eyes and brows, inside the head until they come forward", () => {
+		const { json } = readGlb(buildBlockyCharacter(painted()));
+		const node = (name: string) => json.nodes.find((each: { name?: string }) => each.name === name);
+		expect(node("Head").children.map((i: number) => json.nodes[i].name)).toEqual(["Mouth", "Eyelids", "BrowR", "BrowL"]);
+		// Behind the front of the head (4 pixels from its middle), and in front of it one pixel further.
+		for (const name of ["Mouth", "Eyelids", "BrowR", "BrowL"]) {
+			expect(node(name).translation[2]).toBeLessThan(4 / 16);
+			expect(node(name).translation[2] + 1 / 16).toBeGreaterThan(4 / 16);
+		}
+		expect(node("BrowR").translation[0]).toBeLessThan(0);
+		expect(node("BrowL").translation[0]).toBeCloseTo(-node("BrowR").translation[0], 6);
+		const { min, max } = json.accessors[json.meshes[node("Eyelids").mesh].primitives[0].attributes.POSITION];
+		expect([min[0], max[0], max[1] - min[1]].map((value) => value * 16)).toEqual([-3, 3, 1]);
+		// A skin whose picture cannot be read has none.
+		expect(JSON.stringify(readGlb(buildBlockyCharacter(png(64, 64))).json)).not.toContain("Eyelids");
+	});
+
+	test("the eyes are found where the skin has them, also two rows high, beside hair and over a beard", () => {
+		const eyes = (skin: Uint8Array) => findFace(readSkin(skin)!).eyes;
+		expect(eyes(painted())).toEqual({ row: 4, rows: 1, left: 1, right: 5, columns: 2 });
+		expect(eyes(painted({ eyeRows: [3, 4], eyeColumns: [2] }))).toEqual({ row: 3, rows: 2, left: 2, right: 5, columns: 1 });
+		expect(eyes(painted({ eyeRows: [5], beard: true }))).toMatchObject({ row: 5, rows: 1 });
+		// No eyes to be seen: the usual place.
+		expect(eyes(painted({ eyeRows: [] }))).toEqual({ row: 4, rows: 1, left: 1, right: 5, columns: 2 });
+		const face = findFace(readSkin(painted())!);
+		expect(face.skin).toEqual([224, 172, 130]);
+		expect(face.hair).toEqual([40, 26, 20]);
+	});
+
 	test("only PNG skins of 64 × 64 or 64 × 32", () => {
 		expect(pngSize(png(64, 32))).toEqual({ width: 64, height: 32 });
 		expect(pngSize(new Uint8Array(30))).toBeNull();
 		expect(() => buildBlockyCharacter(new Uint8Array(40))).toThrow("the skin must be a PNG");
 		expect(() => buildBlockyCharacter(png(128, 128))).toThrow("must be 64 × 64");
-		expect(readGlb(buildBlockyCharacter(png(64, 32))).json.nodes).toHaveLength(7);
+		expect(readGlb(buildBlockyCharacter(png(64, 32))).json.skins).toHaveLength(5);
 	});
 
 	test("a skin with a header but no picture data, or cut off, is refused instead of drawing a blank unwrap", () => {
