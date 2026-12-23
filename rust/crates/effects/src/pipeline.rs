@@ -60,7 +60,7 @@ const COMPOSITE_SHADERS: [(&str, &str, &str, &str); 2] = [
 ];
 /// The effects whose uniforms are plain numbers (see `number_uniforms`): id, WGSL, and the labels of
 /// its shader module and pipeline.
-const NUMBER_EFFECT_SHADERS: [(&str, &str, &str, &str); 10] = [
+const NUMBER_EFFECT_SHADERS: [(&str, &str, &str, &str); 11] = [
     (
         COLOR_ADJUST_SHADER_ID,
         COLOR_ADJUST_SHADER_SOURCE,
