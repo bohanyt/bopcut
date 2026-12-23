@@ -550,6 +550,10 @@ describe("speed and masks on added clips", () => {
 		expect(fast.trimStart + Math.round(fast.duration * 1.5) + fast.trimEnd).toBeGreaterThanOrEqual(T(6) - 1);
 		expect(fast.trimStart + Math.round(fast.duration * 1.5) + fast.trimEnd).toBeLessThanOrEqual(T(6));
 		expect(fast.trimEnd).toBeLessThan(T(0.001));
+		// Less than a frame too long is a rounded length: the clip plays to its end instead of being refused.
+		expect((await set({ duration: 3.35 })).results[0]).toMatchObject({ ok: true });
+		expect(find(editor, "fast")!.duration).toBeLessThanOrEqual(T(3.3334));
+		expect(find(editor, "fast")!.duration).toBeGreaterThan(T(3.332));
 	});
 
 	test("speed and masks the editor cannot use fail the op with the reason, and nothing changes", async () => {

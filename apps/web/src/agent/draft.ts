@@ -10,7 +10,7 @@ import { withHumanFields, isHumanFieldPath, equalHumanValue } from "@/timeline/h
 import type { ParamValues } from "@/params";
 import { type ElementRecord, StaleError, assertNotStale, assertRippleNotStale, fieldsMapOf, humanFieldsSince, touchedFields } from "./stale";
 import { calculateTotalDuration, type Bookmark, type SceneTracks, type TScene, type TimelineElement } from "@/timeline";
-import { type MediaTime, TICKS_PER_SECOND } from "@/wasm";
+import { mediaTime, type MediaTime, TICKS_PER_SECOND } from "@/wasm";
 import { isCompoundElement, relocateVisualCompounds, sceneHasVisualContent, syncCompoundDurations } from "@/timeline/compound";
 import { applyRippleAdjustments, computeRippleAdjustments } from "@/ripple";
 import { hasPlace } from "@/attach/links";
@@ -797,12 +797,17 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor: mediaOf,
 						const retime = "retime" in from ? from.retime : undefined;
 						const trimStart = patch.trimStart ?? from.trimStart;
 						const span = getSourceSpanAtClipTime({ clipTime: patch.duration ?? from.duration, trimStart, retime });
-						const remaining = from.sourceDuration - trimStart - span;
+						let remaining = from.sourceDuration - trimStart - span;
 						// A clip cannot play past the end of its file (the editor's handles stop there too).
 						// Rounding from splits and speed (up to 1 ms, as preview and export allow) still fits.
 						if ((el.type === "video" || el.type === "audio") && remaining < -SOURCE_DRIFT) {
 							const fits = getTimelineDurationForSourceSpan({ sourceSpan: from.sourceDuration - trimStart, trimStart, retime });
-							throw new Error(`set: ${round3(seconds(patch.duration ?? from.duration))} s from trimStart ${round3(seconds(trimStart))} s plays ${round3(seconds(-remaining))} s past the end of the media; at most ${Math.floor(seconds(fits) * 1000) / 1000} s fits (${hit.element.agentId ?? hit.element.name})`);
+							const asked = patch.duration ?? from.duration;
+							// Less than a frame too long (a file of 1.097 s asked for as 1.1 s): it plays to its end.
+							if (fits > 0 && asked - fits < (TICKS_PER_SECOND * fps.denominator) / fps.numerator) {
+								patch.duration = mediaTime({ ticks: Math.floor(fits) });
+								remaining = 0;
+							} else throw new Error(`set: ${round3(seconds(patch.duration ?? from.duration))} s from trimStart ${round3(seconds(trimStart))} s plays ${round3(seconds(-remaining))} s past the end of the media; at most ${Math.floor(seconds(fits) * 1000) / 1000} s fits (${hit.element.agentId ?? hit.element.name})`);
 						}
 						patch.trimEnd = Math.max(0, Math.round(remaining));
 					}
