@@ -41,7 +41,7 @@ import { glossarySummary, readGlossary, writeGlossary } from "@/transcription/gl
 import { MAX_GLOSSARY_BYTES } from "@/transcription/glossary";
 import { guideText } from "./guide";
 import { liveSyncEnabled } from "@/sync/op-log-server";
-import { mixStatus } from "./mix-status-server";
+import { emptyTimelineNote, mixStatus } from "./mix-status-server";
 import { clipsNamed, shortDraftResult, shortStatus } from "./short-answers";
 import { readDefaultPreset, readPresets } from "@/text/preset-files";
 import { CHECK_LINES, checkProject } from "./check-server";
@@ -255,6 +255,7 @@ export const MCP_TOOLS = [
 			type: "object", additionalProperties: false, required: ["projectId"],
 			properties: {
 				projectId, media: { type: "string", description: "A media name or ID for the whole source instead of the timeline." },
+				sceneId: { type: "string", description: "A Mix from list_mixes, in the seconds of its own timeline (default the root timeline)." },
 				from: { type: "number", minimum: 0, description: "Read from this second on." }, to: { type: "number", minimum: 0, description: "Read up to this second." },
 				find: { type: "string", description: "With media: only where these words are said, with the lines around them. Other spellings and near misses are found too." },
 			},
@@ -1147,7 +1148,10 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 				const { found, missing } = clipsNamed(snapshot, ids as string[]);
 				return structured({ value: { projectId: id, syncedAt: snapshot?.syncedAt ?? null, clips: found, ...(missing.length && { missing }) } });
 			}
-			return text(shortStatus(snapshot, { from: args.from as number | undefined, to: args.to as number | undefined }), { structuredContent: { projectId: id, syncedAt: snapshot?.syncedAt ?? null } });
+			// The open timeline is empty and the person's or agent's clips are in another Mix: say which.
+			const elsewhere = !ofMix && !(snapshot?.tracks as { elements: unknown[] }[] | undefined)?.some(({ elements }) => elements.length)
+				? await emptyTimelineNote(id, signal) : undefined;
+			return text((elsewhere ? `${elsewhere}\n` : "") + shortStatus(snapshot, { from: args.from as number | undefined, to: args.to as number | undefined }), { structuredContent: { projectId: id, syncedAt: snapshot?.syncedAt ?? null } });
 		}
 		case "get_notes": return cli("notes", { projectId: requireProject(args) }, workspace, signal);
 		case "get_selection":
@@ -1166,6 +1170,10 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 			if (args.find !== undefined) {
 				if (typeof args.find !== "string") throw new Error("Pass find as the words to look for.");
 				query.find = args.find;
+			}
+			if (args.sceneId !== undefined) {
+				if (typeof args.sceneId !== "string") throw new Error("Pass sceneId from list_mixes.");
+				query.sceneId = args.sceneId;
 			}
 			return cli("transcript-view", query, workspace, signal);
 		}
@@ -1320,7 +1328,8 @@ const LIVE_TOOLS: readonly string[] = ["read_timeline", "apply_ops", "read_chang
 /** A misspelled or made-up argument is told, never left out: an answer about another part than was asked for looks right. */
 function unknownArgument(name: string, args: Args): string | null {
 	const schema = MCP_TOOLS.find((tool) => tool.name === name)?.inputSchema as { properties?: object; additionalProperties?: boolean } | undefined;
-	if (!schema || schema.additionalProperties !== false) return null;
+	// guide finds its topic under other names by itself.
+	if (!schema || schema.additionalProperties !== false || name === "guide") return null;
 	const known = Object.keys(schema.properties ?? {});
 	// compare and state belong to the CLI: the tools say what to do instead.
 	const unknown = Object.keys(args).filter((key) => !known.includes(key) && key !== "compare" && key !== "state");

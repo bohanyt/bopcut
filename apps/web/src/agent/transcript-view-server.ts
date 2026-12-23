@@ -6,6 +6,7 @@ import { migrateProject } from "@/services/storage/project-migration";
 import { isRecord } from "@/services/storage/migrations/transformers/utils";
 import type { SerializedProject } from "@/services/storage/types";
 import { calculateTotalDuration, type TScene } from "@/timeline";
+import { getUserScenes } from "@/timeline/compound";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { fileInside } from "./inside";
 import { getRootScene } from "./scene-graph";
@@ -100,21 +101,35 @@ export function timelineOf(root: TScene | null, scenes: TScene[], sceneId?: stri
 	return scene;
 }
 
-/** The one media file with this ID or name; two with the same name are told apart by ID. */
+/** What to say when the timeline that was read has no clips and another Mix has: an empty answer looks like a finished one. */
+export function clipsElsewhere(read: TScene, scenes: TScene[]): string | undefined {
+	const seconds = (scene: TScene) => calculateTotalDuration({ tracks: scene.tracks }) / TICKS_PER_SECOND;
+	if (seconds(read) > 0) return undefined;
+	const filled = getUserScenes({ scenes }).filter((scene) => scene.id !== read.id && seconds(scene) > 0);
+	if (!filled.length) return undefined;
+	return `This timeline is empty. The clips are in ${filled.slice(0, 5).map((scene) => `${JSON.stringify(scene.name)}: pass sceneId ${JSON.stringify(scene.id)}`).join("; or ")}.`;
+}
+
+/** The one media file with this ID or name (a file name's ending may be there or not); two with the same name are told apart by ID. */
 export function mediaNamed<T extends { id: string; name: string }>(media: readonly T[], name: string): T {
 	const exact = media.find(({ id }) => id === name);
-	const matches = exact ? [exact] : media.filter((asset) => asset.name === name);
+	const stem = (text: string) => text.trim().replace(/\.[a-z0-9]{1,5}$/i, "").toLowerCase();
+	const same = media.filter((asset) => asset.name === name);
+	const matches = exact ? [exact] : same.length ? same : media.filter((asset) => stem(asset.name) === stem(name));
 	if (matches.length !== 1) throw new Error(matches.length
 		? `More than one media file has this name. Use a media ID: ${matches.map(({ id }) => id).join(", ")}.`
-		: "No project media matches this name or media ID.");
+		: `No project media matches this name or media ID. ${media.length
+			? `The project has ${media.slice(0, 8).map((asset) => JSON.stringify(asset.name)).join(", ")}${media.length > 8 ? ` and ${media.length - 8} more` : ""}.`
+			: "The project has no media yet: add the file to a timeline first (submit_draft, op add)."}`);
 	return matches[0];
 }
 
 /** A stored transcript: of the timeline, or of one media file; a part of it, or (of a file) where `find` is said. */
 export async function readTranscriptView(projectId: string, name: string | null, signal: AbortSignal,
-	{ find, ...range }: TranscriptRange & { find?: string } = {}): Promise<string> {
+	{ find, sceneId, ...range }: TranscriptRange & { find?: string; sceneId?: string } = {}): Promise<string> {
 	const { from = 0, to = Infinity } = range;
 	if (!(from >= 0 && to > from)) throw new Error("Pass from and to as seconds, from 0 on, with to after from.");
+	if (sceneId !== undefined && name !== null) throw new Error("Pass media or sceneId, not both: a recording's transcript is the same in every Mix.");
 	if (find !== undefined && name === null) throw new Error("Pass media with find: the recording to search.");
 	if (find !== undefined && (find.length > 200 || !find.split(/\s+/).some(foldWord))) throw new Error("Pass find as the words to look for, at most 200 characters.");
 	const inside = (end: number) => {
@@ -128,10 +143,12 @@ export async function readTranscriptView(projectId: string, name: string | null,
 		if (find === undefined) return packTranscript([clip], "source", clip.end, range);
 		return packMatches({ name: asset.name, words: parseSourceWords(asset.words) ?? [], query: find, end: clip.end, ...range });
 	}
-	if (!root) throw new Error("No timeline was saved for this project.");
-	const end = calculateTotalDuration({ tracks: root.tracks }) / TICKS_PER_SECOND;
+	const timeline = timelineOf(root, scenes, sceneId);
+	const elsewhere = clipsElsewhere(timeline, scenes);
+	if (elsewhere) return elsewhere;
+	const end = calculateTotalDuration({ tracks: timeline.tracks }) / TICKS_PER_SECOND;
 	inside(end);
-	return packTranscript(timelineTranscript(root, scenes, media), "timeline", end, range);
+	return packTranscript(timelineTranscript(timeline, scenes, media), "timeline", end, range);
 }
 
 /** Pauses shorter than this do not move a word's edge (as for recorded takes); shorter ones still keep voice out of cuts. */
@@ -182,8 +199,9 @@ export async function readSilencePlan(projectId: string, options: SilenceOptions
 	});
 	const plan = planSilenceCuts({ clips: timelineTranscript(root, scenes, refined, { groupWords: false }),
 		duration: calculateTotalDuration({ tracks: root.tracks }) / TICKS_PER_SECOND, fps, options, pauses: found });
+	const elsewhere = clipsElsewhere(root, scenes);
 	return {
-		...plan, ...(sceneId !== undefined && { sceneId }),
+		...plan, ...(sceneId !== undefined && { sceneId }), ...(elsewhere && { note: elsewhere }),
 		audio: audioCheck ? { checked, ...(noisy.length && { noisy }), ...(failed.length && { failed }) } : "off" as const,
 	};
 }

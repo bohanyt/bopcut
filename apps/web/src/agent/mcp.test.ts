@@ -324,8 +324,35 @@ test("get_status of a Mix lists that Mix, not the timeline that is open, and an 
 		expect(structuredContent).toEqual({ projectId: "mixed", syncedAt: null });
 		expect((await call("get_status", { projectId: "mixed", sceneId: "mix-tall", ids: ["bg", "title"] })).structuredContent).toMatchObject({ clips: [{ id: "bg" }], missing: ["title"] });
 		expect((await call("get_status", { projectId: "mixed", sceneId: "gone" })).content[0].text).toBe('No Mix "gone" in this project: list_mixes names them.');
+		expect((await call("read_transcript", { projectId: "mixed", sceneId: "mix-tall", media: "talk" })).content[0].text).toContain("Pass media or sceneId, not both");
 		const wrong = await call("get_status", { projectId: "mixed", scene: "mix-tall" });
 		expect(wrong).toMatchObject({ isError: true, content: [{ text: "get_status takes no scene. It takes projectId, sceneId, from, to, ids, detail." }] });
+	} finally {
+		await fs.rm(project, { recursive: true, force: true });
+	}
+});
+
+test("an empty open timeline names the Mix that has the clips, and a recording is found without its file's ending", async () => {
+	const project = path.join(workspace, "projects", "elsewhere"), metadata = path.join(project, "media", "_metadata");
+	const [root] = fixture();
+	const { params: _params, ...clip } = audio("voice", 0, 8);
+	const none = { overlay: [], main: { ...root.tracks.main, elements: [] }, audio: [] };
+	await fs.mkdir(metadata, { recursive: true });
+	await fs.writeFile(path.join(metadata, "media-voice.json"), JSON.stringify({ name: "my week.mp4", duration: 8, words: [{ text: "hello", start: 1, end: 2 }, { text: "world", start: 3, end: 4 }] }));
+	await fs.writeFile(path.join(project, "project.json"), JSON.stringify({ version: CURRENT_PROJECT_VERSION,
+		metadata: { id: "elsewhere", name: "My week", mode: "editing", createdAt: "2026-11-01T00:00:00.000Z", updatedAt: "2026-11-02T00:00:00.000Z" },
+		settings: { canvasSize: { width: 1920, height: 1080 }, fps: { numerator: 30, denominator: 1 } },
+		scenes: [{ ...root, isMain: true, tracks: none }, { ...root, id: "mix-tall", name: "Short", isMain: false, tracks: { ...none, audio: [{ ...root.tracks.audio[0], elements: [clip] }] } }], currentSceneId: root.id }));
+	try {
+		const projectId = "elsewhere", note = 'This timeline is empty. The clips are in "Short": pass sceneId "mix-tall".';
+		expect((await call("plan_silence_cuts", { projectId, audioCheck: false })).structuredContent).toMatchObject({ ops: [], note });
+		expect((await call("check", { projectId })).structuredContent).toMatchObject({ checks: [], note });
+		expect((await call("read_transcript", { projectId })).content[0].text).toBe(note);
+		expect((await call("get_status", { projectId })).content[0].text).toStartWith(note);
+		expect((await call("read_transcript", { projectId, sceneId: "mix-tall" })).content[0].text).toContain("hello");
+		expect((await call("plan_silence_cuts", { projectId, sceneId: "mix-tall", audioCheck: false })).structuredContent.note).toBeUndefined();
+		expect((await call("read_transcript", { projectId, media: "My week" })).content[0].text).toContain("hello");
+		expect((await call("read_transcript", { projectId, media: "holiday" })).content[0].text).toBe('No project media matches this name or media ID. The project has "my week.mp4".');
 	} finally {
 		await fs.rm(project, { recursive: true, force: true });
 	}

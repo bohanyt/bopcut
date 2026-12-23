@@ -7,7 +7,7 @@ import { mixCanvas } from "@/timeline/mixes";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { checkLines } from "./after-draft-checks";
 import type { ReviewMedia } from "./review-checks";
-import { readReviewableProject, timelineOf } from "./transcript-view-server";
+import { clipsElsewhere, readReviewableProject, timelineOf } from "./transcript-view-server";
 
 /** Lines a check answers at most: more than after a draft, which looks at less. */
 export const CHECK_LINES = 12;
@@ -29,5 +29,6 @@ export async function checkProject(projectId: string, { from, to, sceneId }: { f
 		measure: createCanvas(1, 1).getContext("2d") as unknown as CanvasRenderingContext2D,
 		from: start, to: end, max: CHECK_LINES,
 	}) : [];
-	return { sceneId: scene.id, from: start, to: end, checks };
+	const elsewhere = clipsElsewhere(scene, scenes);
+	return { sceneId: scene.id, from: start, to: end, checks, ...(elsewhere && { note: elsewhere }) };
 }

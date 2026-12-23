@@ -4,9 +4,15 @@ import { parseSourceWords } from "@/media/words";
 import { mixCanvas } from "@/timeline/mixes";
 import { snapshotNotes } from "./notes";
 import { buildSceneSnapshot } from "./snapshot";
-import { readReviewableProject, timelineOf } from "./transcript-view-server";
+import { clipsElsewhere, readReviewableProject, timelineOf } from "./transcript-view-server";
 
 type LastSync = { syncedAt?: string; sceneId?: string; projectName?: string } | null;
+
+/** Where the clips are when the project's root timeline has none; nothing for a project that was not saved yet. */
+export async function emptyTimelineNote(projectId: string, signal: AbortSignal): Promise<string | undefined> {
+	const saved = await readReviewableProject(projectId, signal).catch(() => null);
+	return saved?.root ? clipsElsewhere(saved.root, saved.scenes) : undefined;
+}
 
 /** A snapshot of the Mix. `basedOn` for a draft stays the last sync's, as the project has one history for all its scenes. */
 export async function mixStatus(projectId: string, sceneId: string, last: LastSync, signal: AbortSignal): Promise<Record<string, any>> {
