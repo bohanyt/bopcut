@@ -41,7 +41,7 @@ test("preroll retains the active VFR frame and missing media does not stop other
 		return { stdout: "#tb 0: 1/1000000\n0,0,200000,0,15552,0\n0,0,300000,33000,15552,0\n0,0,420000,0,15552,0\n", stderr: "" };
 	});
 	try {
-		for (const id of ids) await fs.writeFile(file(id), "synthetic fixture");
+		for (const id of ids) await fs.writeFile(file(id), `synthetic fixture ${id}`); // Files that are the same share one read.
 		const report = await inspect(scene([element("vanished", 0), element("vfr", 0.2)]));
 		expect(seeks).toHaveLength(1);
 		expect(seeks[0]).toBeCloseTo(0.85);
