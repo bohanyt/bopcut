@@ -65,6 +65,24 @@ test("a range view bypasses the visible editor and accepts one bounded PNG from 
 	}
 });
 
+test("a render that has nothing to report still sends something, running or in the queue, so its connection is not given up", async () => {
+	const workspace = await mkdtemp(path.join(tmpdir(), "agent-render-alive-"));
+	const readers: ReadableStreamDefaultReader<string>[] = [];
+	try {
+		for (const first of ["waiting for a tab", "waiting in the render queue (1 ahead; the running render is waiting for a tab)"]) {
+			const response = await startRender(begin(), workspace, async () => "project", { profileRoot: workspace, grace: 60_000, seen: 60_000, keepAlive: 10 });
+			const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+			readers.push(reader);
+			const next = async () => JSON.parse((await reader.read()).value!);
+			expect(await next()).toEqual({ stage: first });
+			expect([await next(), await next()]).toEqual([{}, {}]);
+		}
+	} finally {
+		for (const reader of readers.reverse()) await reader.cancel();
+		await rm(workspace, { recursive: true, force: true });
+	}
+});
+
 test("a hidden browser that goes down while it draws an export is started again, once", async () => {
 	const workspace = await mkdtemp(path.join(tmpdir(), "agent-render-again-"));
 	let reader: ReadableStreamDefaultReader<string> | undefined;

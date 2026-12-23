@@ -157,7 +157,9 @@ export async function renderRequest(req: Request, kind: Exclude<Kind, "view">, w
 	return json(request, { headers: { "Cache-Control": "no-store" } });
 }
 
-type RenderOptions = { grace?: number; seen?: number; editWait?: number; claim?: number; watchRegistration?: number; profileRoot?: string };
+/** A render's answer is never silent for longer than this: `fetch` gives up on an answer after 5 silent minutes. */
+const KEEP_ALIVE_MS = 60_000;
+type RenderOptions = { keepAlive?: number; grace?: number; seen?: number; editWait?: number; claim?: number; watchRegistration?: number; profileRoot?: string };
 
 /**
  * Starts a CLI render, or puts it in the queue behind the one that runs: the queued render's stream
@@ -185,7 +187,9 @@ export async function startRender(req: Request, workspace: string, resolveProjec
 	const send = (event: object) => {
 		if (!done) output.enqueue(new TextEncoder().encode(JSON.stringify(event) + "\n"));
 	};
+	const keepAlive = setInterval(() => send({}), options.keepAlive ?? KEEP_ALIVE_MS);
 	const finish = () => {
+		clearInterval(keepAlive);
 		if (done) return;
 		done = true;
 		const index = queue.indexOf(waiting);
@@ -204,6 +208,8 @@ export async function startRender(req: Request, workspace: string, resolveProjec
 			send({ stage });
 		},
 		async grant() {
+			// The render itself keeps it alive from here on.
+			clearInterval(keepAlive);
 			if (done || req.signal.aborted) {
 				done = true;
 				release();
@@ -245,7 +251,7 @@ export async function startRender(req: Request, workspace: string, resolveProjec
 
 /** Runs a render that holds the slot (`reserved`); the slot passes on when it ends. */
 async function beginRender(req: Request, workspace: string, resolveProject: () => Promise<string>,
-	{ grace = 2500, seen = presenceMs, editWait = EDIT_WAIT_MS, claim = CLAIM_MS, watchRegistration = 5000, profileRoot }: RenderOptions) {
+	{ grace = 2500, seen = presenceMs, editWait = EDIT_WAIT_MS, claim = CLAIM_MS, watchRegistration = 5000, profileRoot, keepAlive = KEEP_ALIVE_MS }: RenderOptions) {
 	let running = false;
 	try {
 		const handshake = AbortSignal.any([req.signal, AbortSignal.timeout(10_000)]);
@@ -274,6 +280,7 @@ async function beginRender(req: Request, workspace: string, resolveProject: () =
 		const writes = new Set<Promise<Response>>();
 		let closed = false;
 		let handoff: ReturnType<typeof setTimeout>;
+		let alive: ReturnType<typeof setInterval>;
 		let expiry: ReturnType<typeof setTimeout>;
 		let registration: ReturnType<typeof setTimeout>;
 		let deadline: ReturnType<typeof setTimeout>;
@@ -287,6 +294,7 @@ async function beginRender(req: Request, workspace: string, resolveProject: () =
 			if (closed) return cleanup;
 			closed = true;
 			controller.abort();
+			clearInterval(alive);
 			clearTimeout(handoff);
 			clearTimeout(expiry);
 			clearTimeout(registration);
@@ -410,6 +418,7 @@ async function beginRender(req: Request, workspace: string, resolveProject: () =
 			start(output) {
 				stream = output;
 				job.reportStage(waitingForRender);
+				alive = setInterval(() => job.send({}), keepAlive);
 				const recentlySeen = isProjectOpen(projectId);
 				handoff = setTimeout(() => void offer(), kind === "view" ? 0 : recentlySeen ? seen : grace);
 				// An open tab of the project takes it at once instead of on its next read.

@@ -4,7 +4,7 @@ import { EMOJI_SET, loadIcon, searchIcons } from "@/stickers/providers/iconify";
 import type { AgentElement } from "./elements";
 import { emojiFor } from "./emoji-words";
 
-/** An emoji fills the frame's height at 1; this leaves the picture under it to be seen. */
+/** An emoji fills the frame's shorter side at 1; this leaves the picture under it to be seen. */
 export const EMOJI_SCALE = 0.35;
 const TONES = /-(light|medium-light|medium|medium-dark|dark)$/;
 
