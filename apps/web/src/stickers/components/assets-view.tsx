@@ -23,6 +23,9 @@ import { getRegionLabelKey } from "@/stickers";
 import { loadIcon } from "@/stickers/providers/iconify";
 import { parseStickerId } from "@/stickers/sticker-id";
 import { parseShapeStickerId } from "@/stickers/providers/shapes";
+import { parseCharacterStickerId } from "@/stickers/providers/characters";
+import { addFreeCharacter } from "@/stickers/free-character";
+import { FREE_CHARACTERS } from "@/model3d/free-characters";
 import type { TimelineDragData } from "@/timeline/drag";
 import type {
 	StickerBrowseSection,
@@ -374,11 +377,17 @@ function StickerItem({
 
 	const shapePreset =
 		item.provider === "shapes" ? parseShapeStickerId({ stickerId: item.id }) : null;
-	const displayName = shapePreset ? t(shapePreset.nameKey) : item.name;
+	const character = item.provider === "characters" ? parseCharacterStickerId(item.id) : null;
+	const displayName = shapePreset ? t(shapePreset.nameKey) : character ? t(FREE_CHARACTERS[character].nameKey) : item.name;
 
 	const handleAdd = async () => {
 		setIsAdding(true);
 		try {
+			if (character) {
+				if (!await addFreeCharacter({ editor, character, name: displayName })) return false;
+				addToRecentStickers({ stickerId: item.id });
+				return true;
+			}
 			const currentTime = editor.playback.getCurrentTime();
 
 			let element:
@@ -478,6 +487,8 @@ function StickerItem({
 				aspectRatio={1}
 				shouldShowLabel={false}
 				isRounded
+				// Its model is made when it is added, so there is nothing to drop yet.
+				isDraggable={!character}
 				variant="card"
 				containerClassName={containerClassName ?? "w-full"}
 			/>

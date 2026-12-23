@@ -12,13 +12,15 @@ export const SLEEVES = ["short", "long"] as const;
 
 /** Every field is optional. Colors are `#rrggbb` or names of COLORS (skin: also SKIN_TONES). */
 export type CharacterLook = {
+	/** One color all over, without hair or clothes: a mannequin. What else is given goes on top. */
+	plain?: string;
 	skin?: string; eyes?: string;
 	hair?: string; hairStyle?: (typeof HAIR_STYLES)[number]; /** The cap's or the hijab's. */ headwear?: string;
 	beard?: boolean; glasses?: boolean;
 	shirt?: string; pattern?: (typeof PATTERNS)[number]; patternColor?: string; sleeves?: (typeof SLEEVES)[number]; tie?: string;
 	trousers?: string; shoes?: string;
 };
-export const LOOK_FIELDS = ["skin", "eyes", "hair", "hairStyle", "headwear", "beard", "glasses", "shirt", "pattern", "patternColor", "sleeves", "tie", "trousers", "shoes"] as const satisfies readonly (keyof CharacterLook)[];
+export const LOOK_FIELDS = ["skin", "eyes", "hair", "hairStyle", "headwear", "beard", "glasses", "shirt", "pattern", "patternColor", "sleeves", "tie", "trousers", "shoes", "plain"] as const satisfies readonly (keyof CharacterLook)[];
 
 /** Where a box's faces are on the skin: its unwrap's corner and its size (see blocky-character). */
 type Unwrap = { at: [number, number]; size: [number, number, number] };
@@ -50,14 +52,14 @@ export function lookProblems(look: unknown): string[] {
 /** The skin as a PNG. The look must have no `lookProblems`. */
 export function drawSkin(look: CharacterLook = {}): Uint8Array {
 	const color = (value: string | undefined, fallback: string): Rgb => readColor(value ?? fallback) ?? readColor(SKIN_TONES[value as keyof typeof SKIN_TONES])!;
-	const { hairStyle = "short", pattern = "plain", sleeves = "short" } = look;
-	const skin = color(look.skin, SKIN_TONES.light), hair = color(look.hair, "#2f2119"), shirt = color(look.shirt, "blue"), trousers = color(look.trousers, "navy"), shoes = color(look.shoes, "black");
+	const { plain, hairStyle = plain ? "bald" : "short", pattern = "plain", sleeves = "short" } = look;
+	const skin = color(look.skin, plain ?? SKIN_TONES.light), hair = color(look.hair, "#2f2119"), shirt = color(look.shirt, plain ?? "blue"), trousers = color(look.trousers, plain ?? "navy"), shoes = color(look.shoes, plain ?? "black");
 	const second = look.patternColor ? color(look.patternColor, "white") : ((shirt[0] + shirt[1] + shirt[2]) > 420 ? shirt.map((value) => value * 0.72) : shirt.map((value) => value + (255 - value) * 0.45)) as Rgb;
 	const headwear = color(look.headwear, hairStyle === "hijab" ? "pink" : "red"), eyes = color(look.eyes, "#1c1512");
 	const rgba = new Uint8Array(64 * 64 * 4);
 	const dot = (x: number, y: number, [r, g, b]: Rgb, share = 1) => {
 		// A little unevenness, the same every time, so large faces do not look like plastic.
-		const uneven = share * (0.965 + 0.07 * ((((x * 7919) ^ (y * 104_729)) >>> 3) % 11) / 10);
+		const uneven = share * (0.965 + (plain ? 0.02 : 0.07) * ((((x * 7919) ^ (y * 104_729)) >>> 3) % 11) / 10);
 		rgba.set([r, g, b].map((value) => Math.max(0, Math.min(255, Math.round(value * uneven)))).concat(255), (y * 64 + x) * 4);
 	};
 	/** Paints rows (and columns) of a face; `pick` may leave a square out with null. */
@@ -79,7 +81,7 @@ export function drawSkin(look: CharacterLook = {}): Uint8Array {
 	}
 	const shade = (share: number) => skin.map((value) => value * share) as Rgb;
 	const face = (x: number, y: number, what: Rgb) => dot(8 + x, 8 + y, what);
-	for (const [white, dark] of [[1, 2], [6, 5]]) { face(white, 4, [244, 244, 246]); face(dark, 4, eyes); }
+	for (const [white, dark] of [[1, 2], [6, 5]]) { if (!plain) face(white, 4, [244, 244, 246]); face(dark, 4, eyes); }
 	for (const x of [3, 4]) { face(x, 5, shade(0.88)); face(x, 6, shade(0.66)); }
 	if (look.beard) for (let x = 0; x < 8; x++) for (const y of [6, 7]) if (!(y === 6 && (x === 3 || x === 4))) face(x, y, hair);
 	if (hairStyle === "long") {
@@ -104,7 +106,7 @@ export function drawSkin(look: CharacterLook = {}): Uint8Array {
 		const tie = color(look.tie, "red");
 		paint(BODY, ["front"], (column, row) => ((column === 3 || column === 4) && row < 8 ? tie : row === 0 && column > 1 && column < 6 ? [240, 240, 240] : null));
 	}
-	paint(BODY, AROUND, (_, row) => (row === 11 ? trousers : null), 0.7);
+	paint(BODY, AROUND, (_, row) => (row === 11 ? trousers : null), plain && !look.trousers ? 1 : 0.7);
 	for (const arm of ARMS) paint(arm, all, (column, row, side) => (side === "bottom" || (side !== "top" && row >= (sleeves === "long" ? 10 : 6)) ? skin : cloth(column, row)));
 	for (const leg of LEGS) paint(leg, all, (_, row, side) => (side === "bottom" || (side !== "top" && row >= 10) ? shoes : trousers));
 	return encodePng({ width: 64, height: 64, rgba });
