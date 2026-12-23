@@ -6,7 +6,7 @@ import { upsertAgentKeyframe } from "@/agent/compound-content";
 import { maskAt } from "@/masks/at-time";
 import { isCanvasLocked } from "@/masks/canvas-lock";
 import { drawnMasks } from "@/masks/modes";
-import { clipSpeed, hasSpeedRamp } from "@/retime/curve";
+import { clipSourceEnd, clipSpeed, hasSpeedRamp } from "@/retime/curve";
 import type { VideoElement } from "@/timeline/types";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { FOLLOW_ZOOM, planFaceFollow, sourceInWindow, type CanvasWindow, type FollowSample } from "./face-follow";
@@ -16,6 +16,8 @@ import { framePart, type SourceRect } from "./split-layout";
 /** Samples a second: enough to follow a face, few enough to read a long clip quickly. */
 const FOLLOW_FPS = 10;
 const TRANSFORM_KEYS = ["transform.positionX", "transform.positionY", "transform.scaleX", "transform.scaleY", "transform.rotate"];
+/** What was cut out between two clips is watched too, up to this many seconds, so the point is not lost over the cut. */
+const WATCHED_GAP = 20;
 /** Less grey-value spread than this around the point is too flat to follow. */
 const MIN_DETAIL = 3;
 
@@ -96,29 +98,34 @@ export async function traceFaces({ clips, seedClip, media, canvas, seed, seedLoc
 	if (seed.x < allowed.x || seed.x > allowed.x + allowed.width || seed.y < allowed.y || seed.y > allowed.y + allowed.height) return "outside";
 	const base = { shown, ...framePart({ part: allowed, window: { top: window.cy - window.height / 2, height: window.height }, media, canvas }) };
 
-	const parts = clips.map((clip) => {
+	const parts = clips.map((clip, index) => {
 		const duration = clip.duration / TICKS_PER_SECOND;
 		const speed = clipSpeed(clip, TICKS_PER_SECOND);
+		const end = clipSourceEnd(clip) / TICKS_PER_SECOND, gap = index < clips.length - 1 ? clips[index + 1].trimStart / TICKS_PER_SECOND - end : 0;
+		const between = gap <= WATCHED_GAP ? Array.from({ length: Math.max(0, Math.ceil(gap * FOLLOW_FPS) - 1) }, (_, step) => end + (step + 1) / FOLLOW_FPS) : [];
 		const localTimes = Array.from({ length: Math.floor(duration * FOLLOW_FPS) + 1 }, (_, index) => Math.min(duration, index / FOLLOW_FPS));
-		return { localTimes, times: localTimes.map((local) => clip.trimStart / TICKS_PER_SECOND + speed.sourceAt(local)) };
+		return { localTimes, between, times: localTimes.map((local) => clip.trimStart / TICKS_PER_SECOND + speed.sourceAt(local)) };
 	});
-	const total = parts.reduce((sum, { times }) => sum + times.length, 0);
+	const total = parts.reduce((sum, { times, between }) => sum + times.length + between.length, 0);
 	const frames: GrayFrame[] = [];
 	const starts: number[] = [];
-	for (const { times } of parts) {
-		const read = frames.length;
-		starts.push(read);
-		const part = await readFrames({ crop: allowed, times, signal, onProgress: (done) => onProgress?.(read + done, total) });
-		if (!part.length) return "no-media";
-		frames.push(...part);
+	const read = async (times: number[]) => {
+		const before = frames.length;
+		frames.push(...await readFrames({ crop: allowed, times, signal, onProgress: (done) => onProgress?.(before + done, total) }));
+		return frames.length > before;
+	};
+	for (const { times, between } of parts) {
+		starts.push(frames.length);
+		if (!await read(times)) return "no-media";
+		if (between.length) await read(between);
 	}
 	const { width: frameWidth, height: frameHeight } = frames[0];
 	const seedIndex = starts[seedClip] + Math.max(0, Math.min(parts[seedClip].times.length - 1, Math.round(seedLocal * FOLLOW_FPS)));
 	const start = { index: seedIndex, x: ((seed.x - allowed.x) / allowed.width) * frameWidth, y: ((seed.y - allowed.y) / allowed.height) * frameHeight };
 	const patch = Math.max(4, Math.round(frameWidth * 0.03));
 	if (patchDetail({ frame: frames[seedIndex], x: start.x, y: start.y, half: patch }) < MIN_DETAIL) return "no-detail";
-	const track = trackPoint({ frames, seed: start, options: { patch, search: Math.max(8, Math.round(frameWidth * 0.06)), jumps: starts.slice(1) } });
-	const samples = parts.map(({ localTimes }, part): FollowSample[] => track.slice(starts[part], starts[part + 1]).map((sample, index) => ({
+	const track = trackPoint({ frames, seed: start, options: { patch, search: Math.max(8, Math.round(frameWidth * 0.06)) } });
+	const samples = parts.map(({ localTimes }, part): FollowSample[] => track.slice(starts[part], starts[part] + localTimes.length).map((sample, index) => ({
 		time: localTimes[index] ?? sample.time,
 		x: allowed.x + (sample.x / frameWidth) * allowed.width,
 		y: allowed.y + (sample.y / frameHeight) * allowed.height,
