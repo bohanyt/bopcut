@@ -132,7 +132,7 @@ export const OP_CARDS: Record<OpName, OpCard> = {
 		page: "visuals",
 	},
 	"face-follow": {
-		does: "Keeps a face in the middle of the frame as the video plays, for a wide video in a vertical project.",
+		does: "Keeps a face in the middle of the frame as the video plays, for a wide video in a vertical project. Pieces cut off the clip (talk-1~after, …) follow with it.",
 		fields: `${MATCH}; point {x, y}: the nose, in fractions of the clip's picture from the top left (look with get_frames); at?: the second where that is so.`,
 		example: { op: "face-follow", match: { agentId: "talk-1" }, point: { x: 0.5, y: 0.4 }, at: 1 },
 		page: "visuals",

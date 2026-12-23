@@ -66,7 +66,7 @@ import type { OwnTemplateOf } from "./own-templates";
 import type { FollowPointOp, PointSeen } from "./point-follow-prep";
 import type { ShotPlan } from "./split-shots-prep";
 import type { CoverOp, CoverParts } from "./cover-prep";
-import type { FollowPlan } from "@/reframe/follow-trace";
+import type { FollowedClip } from "@/reframe/follow-trace";
 import { deleteNoteOp, noteOp, replyNoteOp, resolveNoteOp } from "./draft-ops/notes";
 import { mixOp } from "./draft-ops/mix";
 import { trackSoundOp, type TrackSoundOp } from "./draft-ops/track-sound";
@@ -357,7 +357,7 @@ function keepUntouchedElements(before: SceneTracks, tracks: SceneTracks): void {
 export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, fps, ripple, atomic = false, results: initial = [], base, wordsOf, scriptWordsOf, onConflict, sizeOf, isModel = () => false, mediaType = () => undefined, groundUnder, bannedOf, followOf, pointOf, shotsOf, coverOf, captionsOf, lineUpOf, templateOf, models, hasSound = () => true }: {
 	scenes: TScene[]; rootSceneId: string; ops: DraftOp[]; mediaFor: (e: AgentElement) => LoadedMedia | undefined;
 	/** What following the face of each `face-follow` op found (the editor reads the frames first), or why it could not. */
-	followOf?: (op: DraftOp) => FollowPlan | string | undefined;
+	followOf?: (op: DraftOp) => FollowedClip[] | string | undefined;
 	/** Where the point of each `follow-point` op was found (the editor reads the frames first), or why it could not be followed. */
 	pointOf?: (op: DraftOp) => PointSeen | string | undefined;
 	/** Where each `split-shots` op's clip changes shot (the editor reads the frames first), or why it could not be found. */

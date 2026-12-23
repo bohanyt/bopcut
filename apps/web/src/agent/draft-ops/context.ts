@@ -9,7 +9,7 @@ import type { AgentElement, LoadedMedia } from "../elements";
 import type { ElementHit } from "../scene-graph";
 import type { ElementRecord } from "../stale";
 import type { ParamValues } from "@/params";
-import type { FollowPlan } from "@/reframe/follow-trace";
+import type { FollowedClip } from "@/reframe/follow-trace";
 import type { OwnTemplateOf } from "../own-templates";
 import type { PointSeen } from "../point-follow-prep";
 import type { ShotPlan } from "../split-shots-prep";
@@ -37,7 +37,7 @@ export type DraftContext = {
 	/** How high the ground under a model with these settings is, in its units, where the model is loaded (the editor). */
 	readonly groundUnder: ((mediaId: string, params: ParamValues) => number | undefined) | undefined;
 	/** What following the face of a `face-follow` op found before the draft ran (why not, as a message). */
-	readonly followOf: ((op: DraftOp) => FollowPlan | string | undefined) | undefined;
+	readonly followOf: ((op: DraftOp) => FollowedClip[] | string | undefined) | undefined;
 	/** Where the point of a `follow-point` op was found before the draft ran (why not, as a message). */
 	readonly pointOf: ((op: DraftOp) => PointSeen | string | undefined) | undefined;
 	/** Where a `split-shots` op's clip changes shot, found before the draft ran (why not, as a message). */

@@ -4,7 +4,7 @@ import { getVisibleElementsWithBounds } from "@/preview/element-bounds";
 import type { TScene, VideoElement } from "@/timeline";
 import type { GrayFrame } from "../point-track";
 import type { SourceRect } from "../split-layout";
-import type { FollowPlan, FrameReader } from "../follow-trace";
+import type { FollowedClip, FollowPlan, FrameReader } from "../follow-trace";
 import * as frameReading from "../read-frames";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
@@ -76,7 +76,7 @@ function setup() {
 }
 
 const plan: FollowPlan = { scale: 2, zoom: 1.2, keys: [{ time: 0, positionX: 10, positionY: 20 }, { time: 1, positionX: 30, positionY: 40 }], lostShare: 0.1, inWindow: true };
-const run = (scenes: TScene[], op: Record<string, unknown>, followOf?: () => FollowPlan | string | undefined) => computeAgentDraft({
+const run = (scenes: TScene[], op: Record<string, unknown>, followOf?: () => FollowedClip[] | string | undefined) => computeAgentDraft({
 	scenes, rootSceneId: "main", ops: [{ op: "face-follow", ...op }] as never, mediaFor: () => undefined, canvas,
 	fps: { numerator: 30, denominator: 1 }, ripple: false, followOf,
 });
@@ -84,7 +84,8 @@ const run = (scenes: TScene[], op: Record<string, unknown>, followOf?: () => Fol
 test("the op writes the zoom and position keys the editor found, or says why it cannot", () => {
 	const { editor, cam } = setup();
 	const scenes = editor.scenes.getScenes();
-	const out = run(scenes, { match: { id: cam.elementId }, point: inPicture(0) }, () => plan);
+	const camera = getHost(scenes).tracks.overlay[0].elements[0] as VideoElement;
+	const out = run(scenes, { match: { id: cam.elementId }, point: inPicture(0) }, () => [{ clip: camera, plan }]);
 	expect(out.results[0]).toMatchObject({ ok: true, follow: { keys: 2, zoom: 1.2, lost: 0.1, fills: false } });
 	const followed = getHost(out.scenes).tracks.overlay[0].elements[0] as VideoElement;
 	expect(followed.params).toMatchObject({ "transform.scaleX": 2, "transform.scaleY": 2, "transform.rotate": 0 });
@@ -99,20 +100,19 @@ test("the op writes the zoom and position keys the editor found, or says why it 
 	const plain = fixture();
 	getHost(plain).tracks.main.elements = [{ ...video("stream", 0, 8), agentId: "stream" }];
 	getHost(plain).tracks.overlay[0].elements = [{ ...text("title", 0, 3), agentId: "title" }];
-	expect(run(plain, { match: { agentId: "stream" }, point: { x: 0.5, y: 0.5 } }, () => ({ ...plan, zoom: 1, inWindow: false })).results[0])
+	expect(run(plain, { match: { agentId: "stream" }, point: { x: 0.5, y: 0.5 } }, () => [{ clip: getHost(plain).tracks.main.elements[0] as VideoElement, plan: { ...plan, zoom: 1, inWindow: false } }]).results[0])
 		.toMatchObject({ ok: true, follow: { zoom: 1, fills: true } });
-	expect(run(plain, { match: { agentId: "title" }, point: { x: 0.5, y: 0.5 } }, () => plan).results[0].error).toBe("face-follow needs a video clip");
+	expect(run(plain, { match: { agentId: "title" }, point: { x: 0.5, y: 0.5 } }, () => []).results[0].error).toBe("face-follow needs a video clip");
 });
 
 test("following finds the face from a point in the picture, and refuses a point it cannot follow", async () => {
 	const { editor, clip } = setup();
 	const asset = editor.media.getAssets()[0];
-	const found = await followForDraft({ op: { point: inPicture(2), at: 2 }, clip: clip(), media: asset, canvas, readFrames });
-	expect(typeof found).toBe("object");
-	expect(found).toMatchObject({ zoom: 1.15, lostShare: 0 });
-	expect((found as FollowPlan).keys.length).toBeGreaterThan(2);
+	const found = await followForDraft({ op: { point: inPicture(2), at: 2 }, clip: clip(), track: { elements: [clip()] }, media: asset, canvas, readFrames });
+	expect(found).toMatchObject([{ plan: { zoom: 1.15, lostShare: 0 } }]);
+	expect((found as FollowedClip[])[0].plan.keys.length).toBeGreaterThan(2);
 
-	const reason = (op: { point?: unknown; at?: unknown }, read: FrameReader | null = readFrames) => followForDraft({ op, clip: clip(), media: asset, canvas, readFrames: read });
+	const reason = (op: { point?: unknown; at?: unknown }, read: FrameReader | null = readFrames) => followForDraft({ op, clip: clip(), track: { elements: [clip()] }, media: asset, canvas, readFrames: read });
 	expect(await reason({ point: { x: 1.2, y: 0.5 } })).toBe("point must be {x, y} in fractions of the clip's picture, from its top left");
 	expect(await reason({ point: inPicture(0), at: 9 })).toBe("at must be root timeline seconds inside the clip, from 0 to 8");
 	expect(await reason({ point: inPicture(0) }, null)).toBe("the clip's media is not loaded");
@@ -222,4 +222,59 @@ test("an agent turns a landscape talking head into a 9:16 Mix that keeps the spe
 	const main = getHost(editor.scenes.getScenes()).tracks.main.elements[0] as VideoElement;
 	expect(main.params["transform.scaleX"]).toBeUndefined();
 	expect(main.animations).toBeUndefined();
+});
+
+/** A talking head cut in pieces in a tall frame, and how far from its middle the nose is at a second of the timeline. */
+function pieces(scenes: TScene[]) {
+	const clips = [...getHost(scenes).tracks.main.elements].sort((a, b) => a.startTime - b.startTime) as VideoElement[];
+	const offCentre = (seconds: number) => {
+		const clip = clips.find((each) => each.startTime <= t(seconds) && each.startTime + each.duration > t(seconds))!;
+		const [{ bounds: { cx, width } }] = getVisibleElementsWithBounds({
+			tracks: getHost(scenes).tracks, currentTime: t(seconds), canvasSize: canvas, mediaAssets: [{ id: "media-talk", name: "Talk", type: "video", width: 1920, height: 1080 } as never],
+			onlyElements: [{ trackId: getHost(scenes).tracks.main.id, elementId: clip.id }],
+		});
+		const shown = (clip.trimStart - 0) / t(1) + seconds - clip.startTime / t(1);
+		return Math.abs(cx - Math.abs(width) / 2 + speaker(shown).x * Math.abs(width) - 540);
+	};
+	return { clips, offCentre };
+}
+
+test("the pieces cut off a clip follow the face with it, cut before the draft or in it (L021)", async () => {
+	const start = fixture();
+	getHost(start).tracks.main.elements = [{ ...video("talk", 0, 12), agentId: "talk" }];
+	getHost(start).tracks.overlay = [];
+	const cuts = [{ op: "cut", start: 8, end: 9 }, { op: "cut", start: 5, end: 5.5 }, { op: "cut", start: 2, end: 3 }];
+	const follow = { op: "face-follow", match: { agentId: "talk" }, point: speaker(1), at: 1 };
+	const draft = async (scenes: TScene[], ops: unknown[]) => {
+		const track = getHost(scenes).tracks.main;
+		const clip = track.elements.find(({ agentId }) => agentId === "talk") as VideoElement;
+		const found = await followForDraft({ op: follow, clip, track, media: { width: 1920, height: 1080 }, canvas, readFrames: readWhole });
+		return computeAgentDraft({ scenes, rootSceneId: "main", ops: ops as never, mediaFor: () => undefined, canvas, fps: { numerator: 30, denominator: 1 }, ripple: false, followOf: () => found });
+	};
+	const cutFirst = await draft((await draft(start, cuts)).scenes, [follow]);
+	const cutInIt = await draft(start, [...cuts, follow]);
+	for (const [name, out] of Object.entries({ cutFirst, cutInIt })) {
+		expect([name, out.results.at(-1)]).toMatchObject([name, { ok: true, follow: { clips: 4, fills: true, lost: 0 } }]);
+		const { clips, offCentre } = pieces(out.scenes);
+		expect(clips).toHaveLength(4);
+		expect(new Set(clips.map(({ params }) => params["transform.scaleX"])).size).toBe(1);
+		for (const seconds of [0.5, 1.9, 2.1, 3.8, 4.2, 6, 7, 9]) expect([name, seconds, offCentre(seconds) < 20]).toEqual([name, seconds, true]);
+	}
+
+	// One piece by its own name, and a name no piece has.
+	const { scenes } = await draft(start, cuts);
+	const names = pieces(scenes).clips.map(({ agentId }) => agentId);
+	const one = names[2]!;
+	const track = getHost(scenes).tracks.main;
+	const piece = track.elements.find(({ agentId }) => agentId === one) as VideoElement;
+	const found = await followForDraft({ op: { point: speaker(6), at: 4.5 }, clip: piece, track, media: { width: 1920, height: 1080 }, canvas, readFrames: readWhole });
+	expect(found).toHaveLength(1);
+	expect(run(scenes, { match: { agentId: "talk~after9" }, point: speaker(0) }).results[0].error).toContain(names.slice(0, 2).join(", "));
+
+	// A locked piece stays as it is, and is named.
+	const locked = structuredClone(scenes);
+	getHost(locked).tracks.main.elements = getHost(locked).tracks.main.elements.map((element) => (element.agentId === one ? { ...element, locked: true } : element)) as never;
+	const out = await draft(locked, [follow]);
+	expect(out.results[0]).toMatchObject({ ok: true, follow: { clips: 3, skipped: [one] } });
+	expect(pieces(out.scenes).clips.find(({ agentId }) => agentId === one)?.animations).toBeUndefined();
 });

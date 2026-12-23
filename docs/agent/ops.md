@@ -287,7 +287,7 @@ The game on top and the facecam below, from one video clip, in a vertical projec
 
 ### `face-follow`
 
-Keeps a face in the middle of the frame as the video plays, for a wide video in a vertical project.
+Keeps a face in the middle of the frame as the video plays, for a wide video in a vertical project. Pieces cut off the clip (talk-1~after, …) follow with it.
 
 - Fields: match {agentId} or {id}: the clip; point {x, y}: the nose, in fractions of the clip's picture from the top left (look with get_frames); at?: the second where that is so.
 - More: [visuals](visuals.md)

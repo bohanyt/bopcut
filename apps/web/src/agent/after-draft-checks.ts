@@ -5,6 +5,7 @@ import { checkBeforeExport, type ExportCheck } from "@/export/check-before-expor
 import { calculateTotalDuration, type TimelineElement, type TScene } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { inspectDraft } from "./draft-check";
+import { orderedTracks } from "./scene-graph";
 import type { ReviewMedia } from "./review-checks";
 import { visibleRangeElements } from "./range-view-project";
 
@@ -79,8 +80,35 @@ type Looked = {
 };
 
 /**
+ * The video clips between `from` and `to` left as they came in, with bars around them, right beside a clip of the
+ * same recording that was enlarged to fill the frame: a piece a cut left, forgotten. `scale` fills the frame.
+ */
+function leftWithBars({ root, assets, canvas, from, to }: Pick<Looked, "root" | "assets" | "canvas"> & { from: number; to: number }) {
+	const num = (element: TimelineElement, key: string, fallback: number) => (typeof element.params[key] === "number" ? element.params[key] : fallback);
+	return orderedTracks(root.tracks).flatMap((track) => {
+		if (track.type !== "video" || track.hidden) return [];
+		const clips = [...track.elements].sort((a, b) => a.startTime - b.startTime);
+		return clips.flatMap((clip, index) => {
+			const at = clip.startTime / TICKS_PER_SECOND;
+			if (clip.type !== "video" || at >= to || at + clip.duration / TICKS_PER_SECOND <= from || clip.masks?.length || clip.attachedTo) return [];
+			const media = assets.find(({ id }) => id === clip.mediaId);
+			if (!media?.width || !media.height) return [];
+			const across = canvas.width / media.width, down = canvas.height / media.height;
+			const scale = Math.max(across, down) / Math.min(across, down);
+			const placed = Object.keys(clip.animations ?? {}).some((path) => path.startsWith("transform.")) || num(clip, "transform.scaleX", 1) !== 1 || num(clip, "transform.scaleY", 1) !== 1
+				|| num(clip, "transform.positionX", 0) !== 0 || num(clip, "transform.positionY", 0) !== 0;
+			if (scale < 1.02 || placed) return [];
+			const before = clips[index - 1], after = clips[index + 1];
+			const filled = [before && before.startTime + before.duration === clip.startTime ? before : undefined, after?.startTime === clip.startTime + clip.duration ? after : undefined]
+				.some((beside) => beside?.type === "video" && beside.mediaId === clip.mediaId && num(beside, "transform.scaleX", 1) >= scale - 0.01);
+			return filled ? [{ clip, at, scale: Math.ceil(scale * 100) / 100 }] : [];
+		});
+	});
+}
+
+/**
  * What to look at in seconds `from`–`to` of `root`, as lines that each name the op that fixes it: text outside the
- * frame or at its edge (only of the clips in `texts` when given), words cut at an edit, flashes of a frame or two,
+ * frame or at its edge (only of the clips in `texts` when given), a piece that does not fill the frame, words cut at an edit, flashes of a frame or two,
  * gaps on Main, and an end with only sound. At most `max` lines; three or more alike are folded into one line. Empty when all is right.
  */
 export function checkLines({ root, scenes, assets, canvas, fps, measure, from, to, texts, max = MAX_CHECK_LINES }: Looked & {
@@ -104,6 +132,9 @@ export function checkLines({ root, scenes, assets, canvas, fps, measure, from, t
 		else if (check.kind === "empty-end") lines.push({ rank: 3, kind: check.kind, text: `Only sound plays from ${time(check.at)} to the end at ${time(check.to)}`, fix: "trim the sound clips that run past the picture, or put a clip there" });
 		else if (check.kind === "text-at-edge") lines.push({ rank: 4, kind: check.kind, text: `${textOf(check.elementId)} at ${time(check.at)} touches the edge of the frame`, fix: place });
 		else if (check.kind === "text-under-buttons") lines.push({ rank: 5, kind: check.kind, text: `${textOf(check.elementId)} at ${time(check.at)} sits where a phone app's buttons cover it`, fix: UNCOVER[check.side] });
+	}
+	for (const { clip, at, scale } of leftWithBars({ root, assets, canvas, from, to })) {
+		lines.push({ rank: 1, kind: "bars", text: `The clip ${refOf(clip, clip.id)} at ${time(at)} has bars around it, the one beside it fills the frame`, fix: `face-follow it, or set params.transform.scaleX and scaleY ${scale}` });
 	}
 	const { flashes } = inspectDraft({
 		root, scenes, media: [...assets], from: part.from, to: part.to, canvas, fps, signal: new AbortController().signal,

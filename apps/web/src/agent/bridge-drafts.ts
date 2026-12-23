@@ -13,7 +13,7 @@ import type { TimelineElement } from "@/timeline";
 import { getFontsForElements } from "@/timeline/element-utils";
 import { readFrameImage } from "@/timeline/freeze-frame-action";
 import { stillFileName } from "@/timeline/freeze-frame";
-import { canFollowFace, type FollowPlan } from "@/reframe/follow-trace";
+import { canFollowFace, type FollowedClip } from "@/reframe/follow-trace";
 import { openGray, readGrayFrames } from "@/reframe/read-frames";
 import { followForDraft } from "./face-follow-prep";
 import { pointForDraft, type PointSeen } from "./point-follow-prep";
@@ -422,7 +422,7 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	// Each op's videos the browser could not decode, by path: the codec, alpha and target as data.
 	const undecodable: Map<string, UndecodableVideo>[] = [];
 	// What following the face of each face-follow op found, or why not (the op then fails alone).
-	const follows = new Map<DraftOp, FollowPlan | string>();
+	const follows = new Map<DraftOp, FollowedClip[] | string>();
 	// Where the point of each follow-point op was found, or why not (the op then fails alone).
 	const points = new Map<DraftOp, PointSeen | string>();
 	// Where each split-shots op's clip changes shot, or why not (the op then fails alone).
@@ -539,12 +539,12 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 			// The clip's frames are read and the point followed now. A match that is not such a clip is left
 			// to the op itself, which then fails alone.
 			const found = resolveMatch(editor.scenes.getScenes(), rootBefore, op.match);
-			const clip = "hit" in found && found.hit.sceneId === rootBefore && canFollowFace(found.hit.element) ? found.hit.element : null;
-			if (!clip) continue;
+			if (!("hit" in found) || found.hit.sceneId !== rootBefore || !canFollowFace(found.hit.element)) continue;
+			const { element: clip, track } = found.hit;
 			const asset = editor.media.getAssets().find(({ id }) => id === clip.mediaId);
 			const file = asset?.file;
 			follows.set(op, await followForDraft({
-				op, clip, media: asset, readFrames: file ? (request) => readGrayFrames({ ...request, file }) : null,
+				op, clip, track, media: asset, readFrames: file ? (request) => readGrayFrames({ ...request, file }) : null,
 				canvas: sceneCanvas({ scenes: editor.scenes.getScenes(), sceneId: rootBefore, projectCanvas: project.settings.canvasSize }),
 			}));
 			continue;

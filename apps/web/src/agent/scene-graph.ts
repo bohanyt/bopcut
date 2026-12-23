@@ -3,6 +3,7 @@
 // nested scene are relative to that scene; `toRootInterval` maps them to the root timeline.
 import type { CompoundElement, ElementRef, SceneTracks, TScene, TimelineElement, TimelineTrack } from "@/timeline";
 import { isCompoundElement, isCompoundScene, sceneReachesScene } from "@/timeline/compound";
+import { uncutAgentId } from "@/timeline/range-cut";
 
 export type AgentMatch = { agentId?: string; id?: string; sceneId?: string; scene?: string; path?: string[]; strict?: boolean };
 export type SceneInstance = { sceneId: string; path: string[]; chain: CompoundElement[] };
@@ -195,7 +196,12 @@ export function resolveMatch(scenes: TScene[], rootSceneId: string, match: unkno
 	const search = (test: (element: TimelineElement) => boolean) => candidates.flatMap((scene) => findInScene(scene, test, strict));
 	let hits = match.id ? search((element) => element.id === match.id) : [];
 	if (hits.length === 0 && match.agentId) hits = search((element) => element.agentId === match.agentId);
-	if (hits.length === 0) return { error: "item not found (it may have been deleted in the editor)" };
+	if (hits.length === 0) {
+		// A clip cut in pieces has other names than an agent guesses: `talk~after`, `talk~after2`.
+		const name = typeof match.agentId === "string" ? uncutAgentId(match.agentId) : "";
+		const pieces = !name ? [] : candidates.flatMap((scene) => orderedTracks(scene.tracks)).flatMap((track) => track.elements.flatMap(({ agentId }) => (agentId && uncutAgentId(agentId) === name ? [agentId] : [])));
+		return { error: `item not found (it may have been deleted in the editor)${pieces.length ? `; there are ${pieces.slice(0, 6).join(", ")}${pieces.length > 6 ? ` and ${pieces.length - 6} more` : ""}` : ""}` };
+	}
 	if (hits.length > 1) {
 		if (strict) return ambiguousMatch(hits);
 		return { error: `ambiguous match: found in scenes ${hits.map((hit) => hit.sceneId).join(", ")}; add sceneId or path` };
