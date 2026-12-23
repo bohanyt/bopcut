@@ -20,6 +20,14 @@ export type StoredWords = {
 	parts?: number; dropped?: number; fixed?: number; model?: string;
 };
 
+/** The recording meant when none is named: the only one with sound. */
+function onlyRecording<T extends { name: string; type?: string; hasAudio?: boolean }>(media: readonly T[]): T {
+	const heard = media.filter(({ type, hasAudio }) => (type === undefined || type === "video" || type === "audio") && hasAudio !== false);
+	if (heard.length === 1) return heard[0];
+	const names = heard.slice(0, 12).map(({ name }) => JSON.stringify(name)).join(", ");
+	throw new Error(heard.length ? `Pass media: the name or ID of the recording, one of ${names}${heard.length > 12 ? ` and ${heard.length - 12} more` : ""}.` : "The project has no recording with sound yet.");
+}
+
 /**
  * Gets the words of a recording in the project and stores them with it. A recording that has words keeps
  * them, unless `again`. Open tabs of the project are told, and show them without a reload.
@@ -27,11 +35,11 @@ export type StoredWords = {
 export async function getStoredWords({ projectId, media: asked, language, again = false, signal, onStage }: {
 	projectId: string; media: unknown; language?: unknown; again?: unknown; signal: AbortSignal; onStage?: (stage: string) => void;
 }, { workspace, env = process.env, encode = ffmpegSpeechEncoder(env), fetchImpl = fetch }: WordsOptions): Promise<StoredWords> {
-	if (typeof asked !== "string" || !asked.trim()) throw new Error("Pass media: the name or ID of a recording in the project.");
+	if (asked !== undefined && (typeof asked !== "string" || !asked.trim())) throw new Error("Pass media: the name or ID of a recording in the project.");
 	if (language !== undefined && (typeof language !== "string" || !WORDS_LANGUAGE.test(language))) throw new Error("Pass language as 2 or 3 lowercase letters, such as id.");
 	if (typeof again !== "boolean") throw new Error("Pass again as true or false.");
 	const { media } = await readReviewableProject(projectId, signal, { timeline: false, includeStaged: false });
-	const { id, name, type, hasAudio, words: had } = mediaNamed(media, asked);
+	const { id, name, type, hasAudio, words: had } = asked === undefined ? onlyRecording(media) : mediaNamed(media, asked);
 	if ((type !== undefined && type !== "video" && type !== "audio") || hasAudio === false) throw new Error(`${name} has no sound to hear words in.`);
 	const before = parseSourceWords(had);
 	if (before?.length && !again) return { media: name, mediaId: id, words: before.length, already: true };

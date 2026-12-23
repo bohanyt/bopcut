@@ -69,7 +69,7 @@ const jobText = (name: JobName) => `${name}: ${JOBS[name].what}\n${JOBS[name].st
 
 /** One topic's text. An unknown one throws, with the nearest name and the index. */
 export async function guideText(topic?: string): Promise<string> {
-	const asked = (topic ?? "").trim().toLowerCase();
+	const asked = (topic ?? "").trim().toLowerCase().replace(/^topic[.:/ ]\s*/, "");
 	if (!asked || asked === "index") return index();
 	const [, kind, name] = /^(?:(op|job|list)[:/ ]\s*)?(.+)$/.exec(asked) ?? [];
 	// "captions" is an op and a job: both, for whoever does not say which.
