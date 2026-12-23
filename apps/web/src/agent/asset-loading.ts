@@ -12,7 +12,7 @@ import type { MusicFile } from "@/sounds/music-types";
 import type { MediaCredit } from "@/sounds/sound-credit";
 import { parseSourceWords, type SourceWord } from "@/media/words";
 import { isImportedFile } from "@/media/imported-file";
-import { checkMediaFileReadable } from "@/media/media-file";
+import { checkMediaFileReadable, RemoteMediaFile } from "@/media/media-file";
 import type { ImportedFile } from "@/services/storage/types";
 import type { AgentAsset, AgentElement, LoadedMedia, RetrievedAsset } from "./elements";
 
@@ -70,6 +70,13 @@ export async function retrieveAgentAsset(asset: AgentAsset, signal?: AbortSignal
 }
 
 /**
+ * A video or sound of this size or more is read from the server in parts, and copied into the project
+ * there. Held whole in the page instead, it is copied twice more, and Chrome refuses it ("Failed to
+ * fetch") when the disk with its profile has little room left.
+ */
+export const READ_IN_PARTS_BYTES = 16 * 1024 * 1024;
+
+/**
  * Where an asset's file is: a file from AGENT_FILES_ROOT, or, for a `url` asset,
  * the section the retrieve endpoint fetched first, or, for an `sfx`/`music` asset, the best match.
  */
@@ -82,7 +89,8 @@ async function readAgentAsset(asset: AgentAsset, signal: AbortSignal, reuse?: Re
 	const music = asset.path || asset.url || sfx || !asset.music?.trim() ? undefined : await findAgentMusic(asset, signal);
 	const filePath = asset.path ?? retrieved?.path ?? sfx?.path ?? (music as MusicFile).path;
 	signal.throwIfAborted();
-	const res = await fetch(`/api/agent/file?p=${encodeURIComponent(filePath)}`, { signal });
+	const url = `/api/agent/file?p=${encodeURIComponent(filePath)}`;
+	const res = await fetch(url, { signal });
 	if (!res.ok) throw new Error("Cannot read asset: " + filePath);
 	const fileName = filePath.split("/").pop() ?? asset.name;
 	const read = { filePath, name: asset.name || retrieved?.name || sfx?.name || music?.name || fileName, retrieved, sfx, music, words };
@@ -92,6 +100,13 @@ async function readAgentAsset(asset: AgentAsset, signal: AbortSignal, reuse?: Re
 	if (existing && await stillReadable(existing.file, signal)) {
 		void res.body?.cancel().catch(() => {});
 		return { ...read, existing };
+	}
+	const type = res.headers.get("Content-Type") ?? "";
+	if (importedFrom && importedFrom.size >= READ_IN_PARTS_BYTES && /^(video|audio)\//.test(type)) {
+		void res.body?.cancel().catch(() => {});
+		const { size, lastModified } = importedFrom;
+		const file = new RemoteMediaFile({ name: fileName, type, size, lastModified, url, modified: lastModified, agentPath: filePath });
+		return { ...read, file, importedFrom };
 	}
 	const blob = await res.blob();
 	const file = new File([blob], fileName, { type: blob.type, ...(importedFrom && { lastModified: importedFrom.lastModified }) });

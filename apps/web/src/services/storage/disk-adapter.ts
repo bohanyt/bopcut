@@ -1,3 +1,4 @@
+import { RemoteMediaFile } from "@/media/media-file";
 import { recordMediaFileVersion } from "./media-file-version";
 import { syncSaveHook } from "@/sync/save-hook";
 import { claimKeepalive } from "@/utils/keepalive";
@@ -448,6 +449,25 @@ export class DiskAdapter {
 		await checked(upload);
 		recordMediaFileVersion(file, upload.headers.get("X-Media-Revision"), url);
 		return this.saveMediaMetadata(id, metadata, restore);
+	}
+	/**
+	 * Stores a file an agent named (`agentPath`): the server copies it, so its bytes never pass through the
+	 * page. Refused when it is not the file that was read any more. Returns the project's own copy too.
+	 */
+	async copyAgentFile(id: string, metadata: MediaAssetData, file: RemoteMediaFile): Promise<{ stored: MediaAssetData; file: RemoteMediaFile }> {
+		const url = this.mediaUrl(id, metadata.id);
+		const { fileName, fileType } = metadata;
+		const response = await checked(await fetch(url, {
+			method: "PUT",
+			headers: {
+				"X-Media-Metadata": encodeURIComponent(JSON.stringify({ id: metadata.id, fileName, fileType })),
+				"X-Media-Agent-File": encodeURIComponent(JSON.stringify({ path: file.agentPath, size: file.size, modified: file.modified })),
+			},
+		}));
+		const revision = response.headers.get("X-Media-Revision");
+		const { name, type, size, lastModified } = file;
+		const copy = new RemoteMediaFile({ name, type, size, lastModified, url, ...(revision && { revision }) });
+		return { stored: await this.saveMediaMetadata(id, metadata), file: copy };
 	}
 	/** Writes the metadata of media whose file is stored (saveMedia, restoreKeptMedia). */
 	async saveMediaMetadata(id: string, metadata: MediaAssetData, restore = false): Promise<MediaAssetData> {

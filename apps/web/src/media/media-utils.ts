@@ -67,14 +67,14 @@ const MEDIA_EXTENSIONS: Record<ClipMediaType, RegExp> = {
 	image: /\.(png|jpe?g|webp|avif|gif|heic|heif|hif)$/i,
 };
 
-export function hasGenericMediaMimeType({ type }: File): boolean {
+export function hasGenericMediaMimeType({ type }: Pick<File, "type">): boolean {
 	return type === "" || type === "application/octet-stream";
 }
 
 export const getMediaTypeFromFile = ({
 	file,
 }: {
-	file: File;
+	file: Pick<File, "name" | "type">;
 }): MediaType | null => {
 	const { type } = file;
 

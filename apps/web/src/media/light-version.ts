@@ -22,11 +22,11 @@ export function readLightVersion(value: unknown): LightVersion | undefined {
 }
 
 /** Files fetched as a light version, from the fetch until they are imported. */
-const fetched = new WeakMap<File, LightVersion>();
+const fetched = new WeakMap<object, LightVersion>();
 export function markLight(file: File, light: LightVersion): void {
 	fetched.set(file, light);
 }
-export const lightVersionOf = (file: File): LightVersion | undefined => fetched.get(file);
+export const lightVersionOf = (file: object): LightVersion | undefined => fetched.get(file);
 
 /**
  * The picture size and frame rate a project is set up for: the full version's while the media is still

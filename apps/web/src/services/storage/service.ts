@@ -454,6 +454,12 @@ class StorageService {
 		if (kept !== null) {
 			if (!isRemoteMediaFile(mediaAsset.file)) recordMediaFileVersion(mediaAsset.file, kept || null, this.projectsAdapter.mediaUrl(projectId, mediaAsset.id));
 			stored = await this.projectsAdapter.saveMediaMetadata(projectId, metadata, true);
+		} else if (isRemoteMediaFile(mediaAsset.file) && mediaAsset.file.agentPath) {
+			const copied = await this.projectsAdapter.copyAgentFile(projectId, metadata, mediaAsset.file);
+			stored = copied.stored;
+			// From now on the project's own copy is read: the agent's file can change or go.
+			mediaAsset.file = copied.file;
+			mediaAsset.url = copied.file.url;
 		} else {
 			// Its bytes on the server are gone too: nothing could be read to upload.
 			if (restore && isRemoteMediaFile(mediaAsset.file)) throw new RemovedMediaGone(mediaAsset.name);
