@@ -11,7 +11,7 @@ import { Body, CARRY, RATE, SIT } from "./body";
 import { GESTURE_NAMES, type GestureName, blink, brows, gesture, mouth, speak } from "./gestures";
 import { LIGHTS, LIGHT_NAMES, type LightName, lightClips } from "./lights";
 import { type Heard, type Line, type LineInput, momentOf, spreadWords, timeLines } from "./said";
-import { type AngleName, ANGLES, type LensName, LENSES, MOVES, type MoveName, type Person, SHORTEST_SHOT, SHOTS, type Shot, type ShotName, cameraClips, planShots, viewOf } from "./shots";
+import { type AngleName, ANGLES, type LensName, LENSES, MOVES, type MoveName, type Person, SHORTEST_SHOT, SHOTS, type Shot, type ShotName, cameraClips, nearerShots, planShots, viewOf } from "./shots";
 import { type Part, timeAfter } from "./tighten";
 
 export const ACTIONS = [...GESTURE_NAMES, "walk", "run", "turn", "take-out", "put-away"] as const;
@@ -188,7 +188,7 @@ export function readAnimation(input: AnimationInput, names: string[], { heard, l
 			if (each.when === undefined && at > 0) problems.push(`${where}.when: when this shot starts, in seconds or as the words said there`);
 			if (!shot || !move || when === undefined) return [];
 			if (!here.length && shot !== "wide") problems.push(`${where}: nobody is in this scene, so only wide`);
-			return [{ shot, on, move, ...(lens && { lens }), ...(angle && { angle }), from: Math.max(0, when - (typeof each.when === "string" ? 0.05 : 0)), to: to - from }];
+			return [{ shot, on, move, ...(each.move !== undefined && { sure: true as const }), ...(lens && { lens }), ...(angle && { angle }), from: Math.max(0, when - (typeof each.when === "string" ? 0.05 : 0)), to: to - from }];
 		}).sort((a, b) => a.from - b.from);
 		if (shots.length) shots[0].from = 0;
 		shots.forEach((shot, at) => {
@@ -294,7 +294,7 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 				if (name === who || doing(name, from, to).some((action) => action.do !== "sit")) continue;
 				// Whoever listens looks at who speaks, but not so far that the viewer sees only an ear.
 				const me = other.placeAt(from), them = body.placeAt(from), away = (Math.atan2(them.x - me.x, them.z - me.z) * 180) / Math.PI - other.headingAt(from);
-				other.pose(from + 0.12, { head: [2, Math.max(-24, Math.min(24, ((((away + 180) % 360) + 360) % 360) - 180)), 2] });
+				other.pose(from + 0.12, { head: [2, Math.max(-14, Math.min(14, ((((away + 180) % 360) + 360) % 360) - 180)), 2] });
 				other.back(Math.min(length, to + 0.1), "head");
 			}
 		} });
@@ -333,15 +333,15 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 
 		const people: Person[] = [...stage].map(([name, { body, sits }]) => ({ name, at: (time) => body.placeAt(time), facing: (time) => body.headingAt(time), low: (time) => sits.reduce((low, step) => (step.from <= time ? step.low : low), false) }));
 		const loud = scene.actions.filter((action) => action.do === "shout" || action.do === "shocked").map(({ who, from }) => ({ who, at: from }));
-		const shots = scene.shots ?? planShots({ length, people: people.map(({ name }) => name), lines: speaks, loud, first: index === 0, tall: canvas.height > canvas.width });
+		const given = scene.shots && nearerShots(scene.shots, speaks);
+		if (given?.cuts.length) notes.push(`${scene.label}: at ${given.cuts.map((at) => (scene.from + at).toFixed(1)).join(" and ")} s the camera goes nearer, as one shot would stand still for several lines. To hold it, give that shot move: "still"`);
+		const shots = given?.shots ?? planShots({ length, people: people.map(({ name }) => name), lines: speaks, loud, first: index === 0, tall: canvas.height > canvas.width });
 		for (const shot of shots) {
 			shown.push({ at: Math.round((scene.from + shot.from) * 100) / 100, shot: shot.shot, on: shot.on });
 			if (shot.on.length && viewOf(shot, people, canvas, place.walls).blocked) notes.push(`${scene.label}: at ${(scene.from + shot.from).toFixed(1)} s somebody stands in front of ${shot.on.join(", ")}; move one of them, or use two or wide`);
 		}
 		for (const { shot, from, to } of scene.shots ?? []) {
-			const said = lines.filter((line) => line.from >= from - 0.1 && line.from < to - 0.1).length, when = `${(scene.from + from).toFixed(1)} to ${(scene.from + to).toFixed(1)} s`;
-			if (to - from > 3.5 && said > 1) notes.push(`${scene.label}: one ${shot} shot from ${when} while ${said} lines are said. Cut nearer or to whoever listens, or leave shots out`);
-			if (shot === "two" && canvas.height > canvas.width && to - from > 1.5) notes.push(`${scene.label}: two from ${when} makes them small on a tall picture; over-shoulder or close shows the faces`);
+			if (shot === "two" && canvas.height > canvas.width && to - from > 1.5) notes.push(`${scene.label}: two from ${(scene.from + from).toFixed(1)} to ${(scene.from + to).toFixed(1)} s makes them small on a tall picture; over-shoulder or close shows the faces`);
 		}
 		const track = (element: AgentElement, name: string) => ({ ...element, track: { name } });
 		const model = (part: string, name: string, source: Source, more: Partial<AgentElement> = {}, turned = 0) => track({
@@ -374,7 +374,7 @@ const widthOf = (text: string) => [...text].reduce((sum, letter) => sum + (/[mw]
 
 /** A few words at a time on one line, each word as it is said, outlined in its speaker's color. */
 function captionsOf({ lines, names, length }: Animation, { canvas, id, start }: { canvas: { width: number; height: number }; id: string; start: number }): AgentElement[] {
-	const tall = canvas.height > canvas.width, size = tall ? 5.4 : 6.4, room = Math.round(canvas.width * 0.85);
+	const tall = canvas.height > canvas.width, size = tall ? 4.8 : 6.4, room = Math.round(canvas.width * 0.85);
 	// On one line: a second one would jump in when its first word is said, and jump the first one up.
 	const fits = (room * 0.96) / ((size * canvas.height) / 90), most = Math.min(11, fits);
 	const groups = lines.flatMap(({ who, words }) => {
@@ -396,10 +396,10 @@ function captionsOf({ lines, names, length }: Animation, { canvas, id, start }: 
 			params: { "transform.positionY": Math.round(canvas.height * (tall ? 0.25 : 0.36)) },
 			caption: {
 				text,
-				words: words.map(({ text: word, start: at }, w) => ({ text: word, start: Math.max(0, at - from), end: Math.max(at - from + 0.02, (words[w + 1]?.start ?? to) - from - 0.001) })),
+				words: words.map(({ text: word, start: at }, w) => ({ text: word, start: w ? Math.max(0, at - from) : 0, end: Math.max(at - from + 0.02, (words[w + 1]?.start ?? to) - from - 0.001) })),
 				style: {
 					fontFamily: "Montserrat", fontWeight: "bold", fontSize: Math.round(size * Math.min(1, fits / widthOf(text)) * 100) / 100, color: "#ffffff", textAlign: "center", "stroke.inner.color": "#000000", "stroke.inner.width": 0.09,
-					"stroke.outer.color": order < 0 ? NARRATOR_OUTLINE : OUTLINES[order % OUTLINES.length], "stroke.outer.width": 0.22, "caption.reveal": true, "caption.revealFade": 0.1, "caption.maxWidth": room, "caption.noOrphan": true,
+					"stroke.outer.color": order < 0 ? NARRATOR_OUTLINE : OUTLINES[order % OUTLINES.length], "stroke.outer.width": 0.22, "caption.reveal": true, "caption.revealFade": 0, "caption.maxWidth": room, "caption.noOrphan": true,
 				},
 			},
 		}];

@@ -6,7 +6,7 @@ import { findSaid, type Heard } from "./said";
 import { GESTURE_NAMES } from "./gestures";
 import { LIGHT_NAMES } from "./lights";
 import { ACTIONS, buildAnimation, propsUsed, readAnimation, readCharacters, silentScenes, squeezeAnimation } from "./script";
-import { tightenSilence, tightenVoice, timeAfter } from "./tighten";
+import { doubtfulTimes, soundsBetween, tightenSilence, tightenVoice, timeAfter } from "./tighten";
 import { type Person, planShots, SHOTS, viewOf } from "./shots";
 
 const heard = (text: string, step = 0.4): Heard[] => text.split(" ").map((word, i) => ({ text: word, start: 0.3 + i * step, end: 0.3 + i * step + step * 0.8 }));
@@ -166,12 +166,15 @@ test("a scene in which nothing is said keeps its silence", () => {
 	expect(scenes[1].to).toBeCloseTo(3.17, 1);
 });
 
-test("one mistake is told once, and a long shot over several lines is noticed", () => {
+test("one mistake is told once, and a long shot over several lines goes nearer unless it was to hold", () => {
 	const lines = [{ who: "Dad", says: "go home", from: 0.2, to: 1.4 }, { who: "Dad", says: "go home", from: 1.8, to: 3 }, { who: "Dad", says: "go home", from: 3.4, to: 4.6 }], shots = [{ shot: "face", on: "Dad" }];
 	const story = (at: string, more = {}) => ({ lines, scenes: [{ place: "yard", cast: [{ who: "Ann", at }, { who: "Dad", at: "right" }], actions: [{ who: "Ann", do: "nod", when: 1 }], ...more }] });
 	expect(read(story("back-rihgt", { shots: [{ shot: "close", on: "Ann" }] }), undefined, { heard: null, length: 5 }).problems).toHaveLength(1);
 	const notes = (more = {}) => buildAnimation(read(story("left", more), undefined, { heard: null, length: 5 }).animation, { canvas, assets, id: "a" });
-	expect(notes({ shots }).notes).toEqual([expect.stringContaining("one face shot from 0.0 to 5.0 s while 3 lines are said")]);
+	const nearer = notes({ shots: [{ shot: "close", on: "Dad" }] });
+	expect(nearer.notes).toEqual([expect.stringContaining("at 1.7 and 3.3 s the camera goes nearer")]);
+	expect(nearer.shots.map(({ shot, at }) => [shot, at])).toEqual([["close", 0], ["face", 1.74], ["face", 3.34]]);
+	expect(notes({ shots: [{ ...shots[0], move: "still" }] })).toMatchObject({ notes: [], shots: [{ shot: "face" }] });
 	expect(notes().notes).toEqual([]);
 	// Nobody planned: it opens on the speaker, shows both, and goes nearer when he goes on.
 	expect(notes().shots.length).toBeGreaterThan(1);
@@ -182,6 +185,16 @@ test("captions stay on one line", () => {
 	const { captions } = buildAnimation(read({ lines, scenes: [{ place: "yard", cast: [{ who: "Ann", at: "left" }] }] }, ["Ann"], { heard: null, length: 4 }).animation, { canvas, assets, id: "a" });
 	expect(captions.map(({ caption }) => caption!.text)).toEqual(["aku mau di", "rumah saja", "menyelesaikannyasendiri", "dong"]);
 	const sizes = captions.map(({ caption }) => (caption!.style as { fontSize: number }).fontSize);
-	expect(sizes[0]).toBe(5.4);
+	expect(sizes[0]).toBe(4.8);
 	expect(sizes[2]).toBeLessThan(3.5);
+});
+
+test("guessed times are noticed: another speaker in the middle of a sound, a line in a pause, a sound nobody says", () => {
+	const sounds = soundsBetween([[0, 0.2], [2, 2.6], [3.5, 3.6], [6, 7], [9, 10]], 10);
+	expect(sounds).toEqual([{ from: 0, to: 2 }, { from: 2.6, to: 6 }, { from: 7, to: 9 }]);
+	const line = (who: string, from: number, to: number) => ({ who, from, to });
+	expect(doubtfulTimes([line("Ann", 0.2, 2), line("Dad", 2.5, 6.1), line("Dad", 7, 8), line("Dad", 8, 9)], sounds)).toEqual([]);
+	expect(doubtfulTimes([line("Ann", 0.2, 4), line("Dad", 4, 6), line("Ann", 6, 7)], sounds)).toEqual([
+		"lines[1] (Dad, 4.0–6.0 s) starts in the middle of a sound that goes from 2.6–6.0 s", "lines[2] (Ann, 6.0–7.0 s) is mostly where the voice is quiet", "the voice sounds from 7.0–9.0 s, but no line is there",
+	]);
 });

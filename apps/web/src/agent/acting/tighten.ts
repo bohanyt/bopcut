@@ -29,6 +29,27 @@ export function tightenSilence({ length, pauses, fps, keep = [] }: { length: num
 	}), length, keep);
 }
 
+/** Where a voice sounds, between pauses long enough to tell sentences apart. */
+export function soundsBetween(pauses: readonly Silence[], length: number): Part[] {
+	return partsLeft(pauses.filter(([from, to]) => to - from >= 0.25).map(([from, to]): Silence => [Math.max(0, from), Math.min(length, to)]), length, []).filter(({ from, to }) => to - from >= 0.1);
+}
+
+const said = ({ from, to }: Part) => `${from.toFixed(1)}–${to.toFixed(1)}`;
+export const listSounds = (sounds: readonly Part[]) => sounds.slice(0, 40).map(said).join(", ") + (sounds.length > 40 ? " …" : "");
+
+/** What tells that the times of lines were guessed: another speaker in the middle of a sound, a line where it is quiet, a sound in no line. */
+export function doubtfulTimes(lines: readonly { who: string; from: number; to: number }[], sounds: readonly Part[]): string[] {
+	const shared = (a: Part, b: Part) => Math.max(0, Math.min(a.to, b.to) - Math.max(a.from, b.from));
+	return [
+		...lines.flatMap((line, i) => {
+			const label = `lines[${i}] (${line.who}, ${said(line)} s)`, inside = sounds.find(({ from, to }) => line.from > from + 0.35 && line.from < to - 0.35);
+			if (sounds.reduce((sum, sound) => sum + shared(line, sound), 0) < (line.to - line.from) * 0.4) return [`${label} is mostly where the voice is quiet`];
+			return inside && i > 0 && lines[i - 1].who !== line.who ? [`${label} starts in the middle of a sound that goes from ${said(inside)} s`] : [];
+		}),
+		...sounds.filter((sound) => sound.to - sound.from >= 0.4 && lines.reduce((sum, line) => sum + shared(line, sound), 0) < (sound.to - sound.from) * 0.4).map((sound) => `the voice sounds from ${said(sound)} s, but no line is there`),
+	];
+}
+
 /** `parts`: what plays; `words`: those that stay. Both in seconds of the recording. `keep`: what is not cut. */
 export function tightenVoice({ words, length, pauses, fps, leaveOut = [], pauseAfter = [], cut = true, keep = [] }: {
 	words: readonly Heard[]; length: number; pauses: readonly Silence[] | null; fps: number; leaveOut?: readonly string[]; pauseAfter?: readonly string[]; cut?: boolean; keep?: readonly Part[];
