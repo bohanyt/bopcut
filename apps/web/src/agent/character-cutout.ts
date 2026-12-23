@@ -29,8 +29,8 @@ type Progress = (stage: string) => void;
 type Launch = (url: string, profile: string) => RunningBrowser;
 type Pending = { range: string; matte: string; model: string; still: boolean; stage: Progress; settle: (error: string | null) => void };
 // Route modules can be separate copies: what waits is kept on the process.
-const store = globalThis as typeof globalThis & { __bopcutMattes?: { pending: Map<string, Pending>; tail: Promise<unknown>; runs: Map<string, string>; model: Promise<string> | null } };
-const state = (store.__bopcutMattes ??= { pending: new Map(), tail: Promise.resolve(), runs: new Map(), model: null });
+const store = globalThis as typeof globalThis & { __bopcutMattes?: { pending: Map<string, Pending>; tail: Promise<unknown>; queued: number; runs: Map<string, string> } };
+const state = (store.__bopcutMattes ??= { pending: new Map(), tail: Promise.resolve(), queued: 0, runs: new Map() });
 
 const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -71,10 +71,8 @@ export async function characterModel({ signal, stage = () => {}, folder = path.j
 
 /** Runs one at a time: two would only share the graphics card. */
 async function inTurn<T>(signal: AbortSignal, stage: Progress, run: () => Promise<T>): Promise<T> {
-	const ahead = state.tail;
-	let waiting = true;
-	void Promise.resolve().then(() => { if (waiting) stage("waiting for another cutout"); });
-	const mine = ahead.then(() => { waiting = false; signal.throwIfAborted(); return run(); });
+	if (state.queued++) stage("waiting for another cutout");
+	const mine = state.tail.then(() => { signal.throwIfAborted(); return run(); }).finally(() => { state.queued--; });
 	state.tail = mine.catch(() => {});
 	return mine;
 }
@@ -117,7 +115,13 @@ export function cutOutCharacter(input: CutoutInput, filesRoot: string, signal: A
 	if (input.start !== undefined && input.end !== undefined && input.end - input.start > MAX_CHARACTER_SECONDS) {
 		throw new Error(`Cut a character out of at most ${MAX_CHARACTER_SECONDS / 60} minutes at a time: pass start and end.`);
 	}
-	return cutoutCommand(input, filesRoot, signal, { ...tools, maker: characterMatteMaker({ origin, stage, launch, model }), maxSeconds: MAX_CHARACTER_SECONDS });
+	// ffmpeg reads the range first and writes the cutout last; each may wait for other work on this computer.
+	stage?.("getting the clip ready");
+	const matteOf = characterMatteMaker({ origin, stage, launch, model });
+	return cutoutCommand(input, filesRoot, signal, { ...tools, maxSeconds: MAX_CHARACTER_SECONDS, maker: async (files, active) => {
+		await matteOf(files, active);
+		stage?.("putting the cutout together");
+	} });
 }
 
 /** GET /api/agent/matte/<key>?file=video|model, for the hidden browser. */

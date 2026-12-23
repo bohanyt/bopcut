@@ -33,6 +33,16 @@ The person fills them in and changes them in the editor too. Build by hand what 
 - **Lining up:** second 0 is `start` of the source. A clip that plays the source from `trimStart` T at timeline second S for D seconds: cut out `--start T --end T+D` and add the cutout at `start: S` on a new track right above the clip, with the clip's transform, speed and keyframes. Then put the text on a track between the two. Matting runs on every frame, so cut out only the range a clip plays.
 - **Safety:** an existing name is kept unless you pass `--replace`. A failed, cancelled or timed-out run (default 1800 s, `--timeout SECONDS`) leaves the earlier file unchanged. A matte of another length than the input fails the run, because it would not line up.
 
+## Character cutout
+
+A drawn character (an anime character, a VTuber) comes out of a normal recording with no green screen, no setting and nothing to install. It does not find real people: they need the subject cutout above.
+
+- **In the editor:** right-click a video clip or a picture, then **AI**, **Cut out character (VTuber, anime)**. The cutout goes into Media and on a new track right above the clip, as a copy of it, in one Undo step. The notice shows how far it is and can cancel it.
+- **For agents:** the MCP tool `cut_out_character`, with the arguments and the answer of `cut_out_subject`. Its `asset` goes into a draft `add` element as it is: over the clip with the clip's transform, before another background, or in a 3D scene. Two characters side by side come out together; hide one with a mask.
+- **How it works:** a hidden browser (as for exports) looks at six frames to find where the character is, so a small one in a corner is cut out as finely as a large one, then runs the model on every frame, on every second one above 30 frames a second. ffmpeg joins the matte with the picture into the VP9 WebM of the subject cutout, `cutouts/<name>.webm`, or a `.png` for a picture.
+- **How long it takes:** 6 to 12 seconds for each second of video on a laptop RTX 3060, and minutes on graphics built into the processor. Cut out only the seconds you use, at most 5 minutes at a time. Runs wait for each other.
+- **The model:** ISNet trained on anime characters ([skytnt/anime-seg](https://huggingface.co/skytnt/anime-seg), Apache-2.0). The server downloads its 176 MB the first time, checks the file and keeps it in the data folder as `.models/anime-seg.onnx`. Delete that file to free the space; it comes back when it is needed. The video itself never leaves the computer.
+
 ## Upscaling
 
 `upscale` makes a low-resolution video, a range of it, or a picture 2 or 4 times as large with a model you install, so an old recording, a meme or a screenshot looks sharper in a 1080p or 4K export.

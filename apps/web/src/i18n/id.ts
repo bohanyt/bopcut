@@ -415,6 +415,8 @@ export const id = {
 	"denoise.failedImport": "Suara bersihnya tidak bisa dimasukkan ke Media.",
 	"character.menu": "Potong karakter (VTuber, anime)",
 	"character.running": "Memotong karakter dari {name}…",
+	"character.preparing": "Menyiapkan {name}. Kalau komputer sedang sibuk, ini menunggu dulu.",
+	"character.joining": "Hampir selesai: menyusun potongan {name}. Kalau komputer sedang sibuk, ini menunggu dulu.",
 	"character.downloading": "Mengunduh model pemotong, sekali ini saja: {done} dari {total} MB",
 	"character.percent": "Memotong karakter dari {name}: {percent}%",
 	"character.part": "karakter",

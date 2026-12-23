@@ -412,6 +412,8 @@ export const en = {
 	"denoise.failedImport": "The clean sound could not be added to Media.",
 	"character.menu": "Cut out character (VTuber, anime)",
 	"character.running": "Cutting the character out of {name}…",
+	"character.preparing": "Getting {name} ready. This waits while the computer is busy with other work.",
+	"character.joining": "Almost done: putting the cutout of {name} together. This waits while the computer is busy.",
 	"character.downloading": "Downloading the cutout model, only this once: {done} of {total} MB",
 	"character.percent": "Cutting the character out of {name}: {percent}%",
 	"character.part": "character",

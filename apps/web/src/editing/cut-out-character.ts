@@ -17,7 +17,9 @@ export function characterStage(stage: string, name: string, t: Translate): strin
 	const download = /\((\d+) of (\d+) MB\)/.exec(stage), percent = /\((\d+)%\)/.exec(stage);
 	if (download) return t("character.downloading", { done: download[1], total: download[2] });
 	if (percent) return t("character.percent", { name, percent: percent[1] });
-	return null;
+	if (stage === "getting the clip ready") return t("character.preparing", { name });
+	if (stage === "putting the cutout together") return t("character.joining", { name });
+	return stage === "looking for the character" ? t("character.running", { name }) : null;
 }
 
 /** Cuts the character out of a video clip or a picture and lays the cutout above it. */

@@ -629,7 +629,7 @@ export const MCP_TOOLS = [
 		description: "Cuts drawn characters (a VTuber, an anime character; not real people) out of a normal video, a range of it, or a picture, with no green screen, " +
 			"and saves cutouts/<name>.webm with a transparent background (a picture: .png) under the agent files folder. The result's asset goes into a submit_draft add op as it is, " +
 			"with the clip's timing and transform to stand exactly over it, or anywhere else: before another background, in a 3D scene. Cut out only the seconds you use: every frame goes through a model on the graphics card, " +
-			"about 6 seconds for each second of video on a good one. The first run downloads the model (176 MB). Runs as a job like export_video.",
+			"roughly 10 seconds for each second of video on a good one. The first run downloads the model (176 MB). Runs as a job like export_video.",
 		inputSchema: {
 			type: "object", additionalProperties: false, required: ["name"],
 			properties: {
