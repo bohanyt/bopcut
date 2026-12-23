@@ -1,0 +1,73 @@
+// Writes a small GLB from geometry made by code: vertices, indices and pictures go into one binary chunk.
+
+/** Flat lists: three numbers a vertex for places and normals, two for the texture. */
+export type Geometry = { pos: number[]; normal: number[]; uv: number[]; idx: number[] };
+export const emptyGeometry = (): Geometry => ({ pos: [], normal: [], uv: [], idx: [] });
+
+const VERTICES = 34962, INDICES = 34963, FLOAT = 5126, BYTE = 5121, UINT = 5125;
+
+export class GlbWriter {
+	readonly accessors: Record<string, unknown>[] = [];
+	private readonly views: { byteOffset: number; byteLength: number; target?: number }[] = [];
+	private readonly chunks: Uint8Array[] = [];
+	private offset = 0;
+
+	view(bytes: Uint8Array, target?: number): number {
+		this.views.push({ byteOffset: this.offset, byteLength: bytes.byteLength, ...(target ? { target } : {}) });
+		this.chunks.push(bytes);
+		this.offset += Math.ceil(bytes.byteLength / 4) * 4;
+		return this.views.length - 1;
+	}
+
+	private accessor(value: Record<string, unknown>): number {
+		this.accessors.push(value);
+		return this.accessors.length - 1;
+	}
+
+	/** Matrices are for skins, which are no vertex data. */
+	floats(values: readonly number[], type: "VEC2" | "VEC3" | "VEC4" | "MAT4", more: object = {}): number {
+		const size = { VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 }[type];
+		return this.accessor({ bufferView: this.view(new Uint8Array(new Float32Array(values).buffer), type === "MAT4" ? undefined : VERTICES), componentType: FLOAT, count: values.length / size, type, ...more });
+	}
+
+	/** `second`: how far each vertex follows the second joint of a skin with two (the first has the rest). */
+	primitive({ pos, normal, uv, idx }: Geometry, material: number, second?: readonly number[]) {
+		const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+		new Float32Array(pos).forEach((value, i) => { min[i % 3] = Math.min(min[i % 3], value); max[i % 3] = Math.max(max[i % 3], value); });
+		const attributes: Record<string, number> = { POSITION: this.floats(pos, "VEC3", { min, max }), NORMAL: this.floats(normal, "VEC3"), TEXCOORD_0: this.floats(uv, "VEC2") };
+		if (second) {
+			attributes.JOINTS_0 = this.accessor({ bufferView: this.view(new Uint8Array(second.flatMap(() => [0, 1, 0, 0])), VERTICES), componentType: BYTE, count: second.length, type: "VEC4" });
+			attributes.WEIGHTS_0 = this.floats(second.flatMap((share) => [1 - share, share, 0, 0]), "VEC4");
+		}
+		const indices = this.accessor({ bufferView: this.view(new Uint8Array(new Uint32Array(idx).buffer), INDICES), componentType: UINT, count: idx.length, type: "SCALAR" });
+		return { attributes, indices, material };
+	}
+
+	/** The file: `json` is the glTF without its accessors and buffers. */
+	finish(json: Record<string, unknown>): Uint8Array {
+		const pad = (bytes: Uint8Array, fill: number) => {
+			const out = new Uint8Array(Math.ceil(bytes.length / 4) * 4).fill(fill);
+			out.set(bytes);
+			return out;
+		};
+		const data = new Uint8Array(this.offset);
+		for (const [i, chunk] of this.chunks.entries()) data.set(chunk, this.views[i].byteOffset);
+		const text = pad(new TextEncoder().encode(JSON.stringify({
+			...json, accessors: this.accessors, buffers: [{ byteLength: this.offset }], bufferViews: this.views.map((view) => ({ buffer: 0, ...view })),
+		})), 0x20);
+		const glb = new Uint8Array(12 + 8 + text.length + 8 + data.length), view = new DataView(glb.buffer);
+		view.setUint32(0, 0x46546c67, true);
+		view.setUint32(4, 2, true);
+		view.setUint32(8, glb.length, true);
+		view.setUint32(12, text.length, true);
+		view.setUint32(16, 0x4e4f534a, true);
+		glb.set(text, 20);
+		view.setUint32(20 + text.length, data.length, true);
+		view.setUint32(24 + text.length, 0x004e4942, true);
+		glb.set(data, 28 + text.length);
+		return glb;
+	}
+}
+
+/** Linear color factors of an sRGB color, as glTF materials take them. */
+export const linearColor = (rgb: readonly number[]): number[] => rgb.map((value) => { const c = value / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });

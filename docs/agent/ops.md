@@ -4,6 +4,15 @@ Part of the [bopcut agent guide](../../AGENT.md): every draft op in a few lines 
 
 ## Jobs
 
+### animation: a Minecraft-style 3D animation or animated short, from skins or described characters
+
+1. One call of make_animation makes it all: project, characters, places, light, camera, captions. Do not place skins, models or cameras yourself.
+2. With a voice recording: find_media for its path. You do not know the words yet? Call make_animation with the voice, the characters and one scene: its answer lists the words heard. Then give lines, who says what, in order.
+3. Make a story of it: a new scene (another place or light) when the subject changes, a gesture at each strong word, take-out for a thing they talk about. Leave shots out unless you want a certain one.
+4. Example: {"name":"Homework","voice":{"path":"talk.mp3"},"characters":[{"name":"Ann","skin":"ann.png"},{"name":"Dad","look":{"hair":"black","beard":true,"shirt":"green"}}],"lines":[{"who":"Dad","says":"where is your homework"},{"who":"Ann","says":"the dog ate it"},{"who":"Dad","says":"we have no dog"}],"scenes":[{"place":"room","cast":[{"who":"Ann","at":"left"},{"who":"Dad","at":"right","holds":"Paper"}],"actions":[{"who":"Dad","do":"hold-out","when":"homework"},{"who":"Ann","do":"shrug","when":"the dog"}]},{"from":"we have","place":"yard","light":"tense","cast":[{"who":"Dad","at":"right"},{"who":"Ann","at":"left"}],"actions":[{"who":"Dad","do":"angry","when":"we have"},{"who":"Ann","do":"shocked","when":"no dog"}],"shots":[{"shot":"face","on":"Dad"},{"shot":"two","when":"no dog","move":"jolt"}]}]}
+5. get_frames at the times it names: faces seen, nobody hidden. To change something, send the whole description again with projectId and the same name.
+6. export_video.
+
 ### edit-talk: cut dead air and bad takes out of somebody talking
 
 1. read_transcript. No words? get_words on the recording, then read it again.

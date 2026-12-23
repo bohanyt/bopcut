@@ -30,6 +30,7 @@ import { packTranscript, sourceTranscript } from "./packed-transcript";
 import { packMatches } from "./transcript-find";
 import type { WordsOptions } from "@/transcription/hosted-words-server";
 import type { Runner } from "@/retrieval/server";
+import { makeAnimation } from "./acting/make";
 import { type JoinedRecording, joinRecordingCommand, PLANNED } from "./join-recording";
 
 /**
@@ -68,7 +69,7 @@ export type JobContext = {
 	/** The draft tools for work that outlives its request: with a signal and a wait of its own. */
 	drafts: (signal: AbortSignal, waitMs: number) => DraftContext;
 };
-type Kind = "export" | "frames" | "words" | "link" | "voice" | "separate" | "denoise" | "cutout" | "upscale" | "remove" | "reverse" | "stabilize" | "model" | "rig" | "convert" | "join" | "import" | "update";
+type Kind = "export" | "frames" | "words" | "link" | "voice" | "separate" | "denoise" | "cutout" | "upscale" | "remove" | "reverse" | "stabilize" | "model" | "rig" | "convert" | "join" | "import" | "update" | "animation";
 type Job = {
 	id: string; kind: Kind; projectId: string | null; startedAt: number; finishedAt?: number; stage: string;
 	status: "running" | "done" | "failed" | "cancelled"; result?: Record<string, unknown>; error?: string;
@@ -184,6 +185,12 @@ async function describe(job: Job, { workspace, filesRoot }: JobContext): Promise
 		const count = (files: unknown[], what: string) => files.length ? [`${files.length} ${what}`] : [];
 		value.message = `${[`${replaced.length} replaced`, `${unchanged.length} unchanged`, ...count(added, "not in the project yet (place them with submit_draft)"), ...count(unsure, "unsure (the project has several files of that name)"), ...count(failed, "failed")].join(", ")}. ` +
 			`${recordings ? `${recordings === 1 ? "The recording" : `The ${recordings} recordings`} made in the editor ${recordings === 1 ? "was" : "were"} not touched.` : ""}${script ? ` Script: ${script.state}.` : ""}${staged ? " The person reviews the change in the editor first." : ""}${waiting ? ` ${waiting.message}` : ""}`.trim();
+		return { value };
+	}
+	if (job.kind === "animation") {
+		const { times } = result.look as { times: number[] };
+		value.message = `The animation is on the timeline of ${String(result.projectId)}: ${String(result.seconds)} s in ${String(result.scenes)} ${result.scenes === 1 ? "scene" : "scenes"}. ` +
+			`Look at it: get_frames with times ${JSON.stringify(times)}. To change something, call make_animation again with this projectId, the same name and the whole description: it takes the place of this one.`;
 		return { value };
 	}
 	if (job.kind === "words") {
@@ -662,6 +669,24 @@ export async function updateProjectJob(args: Args, projectId: string, context: J
 	if (check === true) return { value: { check: true, ...await update(context.signal) } };
 	const controller = new AbortController();
 	const job = track("update", projectId, controller, "comparing the folder with the project", (running) => update(controller.signal, (stage) => { running.stage = stage; }));
+	await waitFor(job, context.jobWaitMs, context.signal);
+	return describe(job, context);
+}
+
+/** How long an animation waits for the editor: a tab loads the characters and places first. */
+const ANIMATION_WAIT_MS = 5 * 60_000;
+
+/** Makes a whole blocky animation from names (see acting/make). */
+export async function makeAnimationJob(args: Args, context: JobContext): Promise<JobAnswer> {
+	const controller = new AbortController(), { signal } = controller;
+	const job = track("animation", typeof args.projectId === "string" ? args.projectId : null, controller, "reading the description", async (running) => {
+		const result = await makeAnimation(args, {
+			filesRoot: context.filesRoot, workspace: context.workspace, words: context.words, runner: context.runner, signal,
+			drafts: context.drafts(signal, ANIMATION_WAIT_MS), stage: (stage) => { running.stage = stage; },
+		});
+		running.projectId = result.projectId;
+		return result;
+	});
 	await waitFor(job, context.jobWaitMs, context.signal);
 	return describe(job, context);
 }

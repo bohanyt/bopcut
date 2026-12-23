@@ -8,6 +8,9 @@
 // the camera). The skin is embedded as it is and sampled at its nearest texel, so pixels stay crisp.
 // The head also carries a mouth, eyelids and brows, plain shapes that wait inside it: moved forward by
 // FACE_FORWARD they show on the face.
+import { type Geometry, GlbWriter, emptyGeometry, linearColor } from "./glb-writer";
+import { glbJsonRange } from "./bones";
+import { type PropName, propBoxes } from "./blocky-props";
 import { type Rgb, findFace, readSkin } from "./skin-face";
 
 type Vec3 = [number, number, number];
@@ -18,6 +21,7 @@ type Bend = { name: string; y: number; reach: number; /** The joint moves what i
 type Part = { name: string; parent?: string; pivot: Vec3; boxes: Box[]; bend?: Bend };
 
 const PX = 1 / 16;
+const GENERATOR = "bopcut blocky character";
 /** How far `part.Mouth`, `part.Eyelids` and the brows come forward (positionZ) to show. */
 export const FACE_FORWARD = PX;
 /** Rows a part that bends is cut into: two per skin pixel. */
@@ -69,8 +73,6 @@ export function blockyParts({ slim = false, legacy = false }: { slim?: boolean; 
 	];
 }
 
-type Geometry = { pos: number[]; normal: number[]; uv: number[]; idx: number[] };
-
 /**
  * One box's faces with the box unwrap: top and bottom above, then right, front, left and back side by
  * side. Positions are relative to `origin` (the part's pivot), in units. The sides are cut into `rows`.
@@ -112,8 +114,8 @@ function boxFaces(box: Box, origin: Vec3, texture: { width: number; height: numb
 	face([[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]], [u + d + w, v, w, d], [0, -1, 0]); // bottom
 }
 
-/** The character as GLB bytes, from a skin PNG (64 × 64, or 64 × 32 for the older layout). */
-export function buildBlockyCharacter(skin: Uint8Array, { slim = false }: { slim?: boolean } = {}): Uint8Array {
+/** The character as GLB bytes, from a skin PNG (64 × 64, or 64 × 32 for the older layout). `props` are parts in the right hand, all of them shown until `part.<name>.visible` is false. */
+export function buildBlockyCharacter(skin: Uint8Array, { slim = false, props = [] }: { slim?: boolean; props?: readonly PropName[] } = {}): Uint8Array {
 	const size = pngSize(skin);
 	if (!size) throw new Error("the skin must be a PNG");
 	if (size.width !== 64 || (size.height !== 64 && size.height !== 32)) throw new Error(`the skin must be 64 × 64 (or 64 × 32), not ${size.width} × ${size.height}`);
@@ -121,16 +123,7 @@ export function buildBlockyCharacter(skin: Uint8Array, { slim = false }: { slim?
 	const parts = blockyParts({ slim, legacy: size.height === 32 });
 	const pivots = new Map<string, Vec3>(parts.flatMap(({ name, pivot, bend }): [string, Vec3][] => [[name, pivot], ...(bend ? [[bend.name, [pivot[0], bend.y, pivot[2]]] as [string, Vec3]] : [])]));
 
-	const chunks: Uint8Array[] = [];
-	const views: { byteOffset: number; byteLength: number; target?: number }[] = [];
-	let offset = 0;
-	const addView = (bytes: Uint8Array, target?: number) => {
-		views.push({ byteOffset: offset, byteLength: bytes.byteLength, ...(target ? { target } : {}) });
-		chunks.push(bytes);
-		offset += Math.ceil(bytes.byteLength / 4) * 4;
-		return views.length - 1;
-	};
-	const accessors: Record<string, unknown>[] = [];
+	const file = new GlbWriter();
 	const meshes: Record<string, unknown>[] = [];
 	const skins: Record<string, unknown>[] = [];
 	const nodes: { name?: string; mesh?: number; skin?: number; translation?: number[]; children?: number[] }[] = [];
@@ -145,24 +138,6 @@ export function buildBlockyCharacter(skin: Uint8Array, { slim = false }: { slim?
 		const from = pivots.get(parent) ?? [0, 0, 0];
 		addNode({ name, ...(mesh === undefined ? {} : { mesh }), translation: at.map((value, i) => (value - from[i]) * PX) }, parent);
 	};
-	const floats = (values: readonly number[], type: "SCALAR" | "VEC2" | "VEC3" | "VEC4" | "MAT4", size: number, more: object = {}, target = 34962) => {
-		accessors.push({ bufferView: addView(new Uint8Array(new Float32Array(values).buffer), target), componentType: 5126, count: values.length / size, type, ...more });
-		return accessors.length - 1;
-	};
-	const primitive = ({ pos, normal, uv, idx }: Geometry, material: number, joints?: { weights: number[] }) => {
-		const stored = [...new Float32Array(pos)], along = (axis: number) => stored.filter((_, i) => i % 3 === axis);
-		const attributes: Record<string, number> = {
-			POSITION: floats(pos, "VEC3", 3, { min: [0, 1, 2].map((axis) => Math.min(...along(axis))), max: [0, 1, 2].map((axis) => Math.max(...along(axis))) }),
-			NORMAL: floats(normal, "VEC3", 3), TEXCOORD_0: floats(uv, "VEC2", 2),
-		};
-		if (joints) {
-			accessors.push({ bufferView: addView(new Uint8Array(joints.weights.flatMap(() => [0, 1, 0, 0])), 34962), componentType: 5121, count: joints.weights.length, type: "VEC4" });
-			attributes.JOINTS_0 = accessors.length - 1;
-			attributes.WEIGHTS_0 = floats(joints.weights.flatMap((second) => [1 - second, second, 0, 0]), "VEC4", 4);
-		}
-		accessors.push({ bufferView: addView(new Uint8Array(new Uint16Array(idx).buffer), 34963), componentType: 5123, count: idx.length, type: "SCALAR" });
-		return { attributes, indices: accessors.length - 1, material };
-	};
 
 	addNode({ name: "Character" });
 	const skinned: { mesh: number; skin: number }[] = [];
@@ -170,14 +145,14 @@ export function buildBlockyCharacter(skin: Uint8Array, { slim = false }: { slim?
 		const primitives = [false, true].flatMap((outer) => {
 			const layer = boxes.filter((box) => !!box.outer === outer);
 			if (!layer.length) return [];
-			const geometry: Geometry = { pos: [], normal: [], uv: [], idx: [] };
+			const geometry = emptyGeometry();
 			// What bends is stored where it stands; the joints move it from there.
 			for (const box of layer) boxFaces(box, bend ? [0, 0, 0] : pivot, size, geometry, bend ? ROWS : 1);
 			const weights = bend && geometry.pos.filter((_, i) => i % 3 === 1).map((y) => {
 				const below = Math.min(1, Math.max(0, (bend.y + bend.reach - y / PX) / (2 * bend.reach))), soft = below * below * (3 - 2 * below);
 				return bend.up ? 1 - soft : soft;
 			});
-			return [primitive(geometry, outer ? 1 : 0, weights && { weights })];
+			return [file.primitive(geometry, outer ? 1 : 0, weights || undefined)];
 		});
 		// The mesh of a part that bends has no name: the joints are the parts.
 		meshes.push(bend ? { primitives } : { name, primitives });
@@ -185,7 +160,7 @@ export function buildBlockyCharacter(skin: Uint8Array, { slim = false }: { slim?
 		if (!bend) continue;
 		addJoint(bend.name, pivots.get(bend.name)!, name);
 		const inverse = [name, bend.name].flatMap((joint) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, ...pivots.get(joint)!.map((value) => -value * PX), 1]);
-		skins.push({ inverseBindMatrices: floats(inverse, "MAT4", 16, {}, 0), joints: [nodeIndex.get(name), nodeIndex.get(bend.name)], skeleton: nodeIndex.get(name) });
+		skins.push({ inverseBindMatrices: file.floats(inverse, "MAT4"), joints: [nodeIndex.get(name), nodeIndex.get(bend.name)], skeleton: nodeIndex.get(name) });
 		skinned.push({ mesh: meshes.length - 1, skin: skins.length - 1 });
 		// The wrist, for what the character holds.
 		if (name.startsWith("Arm")) addJoint(name.replace("Arm", "Hand"), [pivot[0], 13, pivot[2]], bend.name);
@@ -199,7 +174,7 @@ export function buildBlockyCharacter(skin: Uint8Array, { slim = false }: { slim?
 		const neck = pivots.get("Head")!, inside = 3.1;
 		/** A flat shape on the face: rectangles in squares of the face around its middle, one color. */
 		const shape = (name: string, middle: [number, number], rects: [number, number, number, number][], color: Rgb) => {
-			const geometry: Geometry = { pos: [], normal: [], uv: [], idx: [] };
+			const geometry = emptyGeometry();
 			for (const [x, y, w, h] of rects) {
 				const base = geometry.pos.length / 3;
 				for (const [cx, cy] of [[x, y + h], [x + w, y + h], [x + w, y], [x, y]]) {
@@ -209,9 +184,8 @@ export function buildBlockyCharacter(skin: Uint8Array, { slim = false }: { slim?
 				}
 				geometry.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
 			}
-			const linear = color.map((value) => { const c = value / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
-			materials.push({ name, pbrMetallicRoughness: { baseColorFactor: [...linear, 1], metallicFactor: 0, roughnessFactor: 1 } });
-			meshes.push({ name, primitives: [primitive(geometry, materials.length + 1)] });
+			materials.push({ name, pbrMetallicRoughness: { baseColorFactor: [...linearColor(color), 1], metallicFactor: 0, roughnessFactor: 1 } });
+			meshes.push({ name, primitives: [file.primitive(geometry, materials.length + 1)] });
 			addJoint(name, [neck[0] - 4 + middle[0], neck[1] + 8 - middle[1], neck[2] + inside], "Head", meshes.length - 1);
 		};
 		const dark = (color: Rgb, share: number) => color.map((value) => value * share) as Rgb;
@@ -222,10 +196,25 @@ export function buildBlockyCharacter(skin: Uint8Array, { slim = false }: { slim?
 		for (const [name, x] of [["BrowR", left], ["BrowL", right]] as const) shape(name, [x + columns / 2, row - 0.35], [[x - 0.15, row - 0.7, columns + 0.3, 0.7]], dark(face.hair, 0.6));
 	}
 
-	const image = addView(skin);
-	const gltf = {
-		asset: { version: "2.0", generator: "bopcut blocky character" },
-		scene: 0, scenes: [{ nodes: [0] }], nodes, meshes, skins, accessors,
+	for (const name of props) {
+		const byColor = new Map<string, Geometry>();
+		for (const { from, to, color } of propBoxes(name)) {
+			const key = color.join(), geometry = byColor.get(key) ?? emptyGeometry();
+			byColor.set(key, geometry);
+			boxFaces({ size: to.map((value, i) => value - from[i]) as Vec3, min: from, uv: [0, 0] }, [0, 0, 0], size, geometry);
+		}
+		const primitives = [...byColor].map(([key, geometry]) => {
+			materials.push({ name, pbrMetallicRoughness: { baseColorFactor: [...linearColor(key.split(",").map(Number)), 1], metallicFactor: 0, roughnessFactor: 1 } });
+			return file.primitive(geometry, materials.length + 1);
+		});
+		meshes.push({ name, primitives });
+		addNode({ name, mesh: meshes.length - 1 }, "HandR");
+	}
+
+	const image = file.view(skin);
+	return file.finish({
+		asset: { version: "2.0", generator: GENERATOR },
+		scene: 0, scenes: [{ nodes: [0] }], nodes, meshes, skins,
 		// Not unlit: the lights of a 3D scene, and the shadows on the character itself, need a lit material.
 		materials: [
 			{ name: "Skin", pbrMetallicRoughness: { baseColorTexture: { index: 0 }, metallicFactor: 0, roughnessFactor: 1 }, alphaMode: "MASK", alphaCutoff: 0.5 },
@@ -236,28 +225,18 @@ export function buildBlockyCharacter(skin: Uint8Array, { slim = false }: { slim?
 		samplers: [{ magFilter: 9728, minFilter: 9728, wrapS: 33071, wrapT: 33071 }],
 		textures: [{ source: 0, sampler: 0 }],
 		images: [{ bufferView: image, mimeType: "image/png" }],
-		buffers: [{ byteLength: offset }],
-		bufferViews: views.map((view) => ({ buffer: 0, ...view })),
-	};
-	const bin = new Uint8Array(offset);
-	for (const [i, chunk] of chunks.entries()) bin.set(chunk, views[i].byteOffset);
-	const pad = (bytes: Uint8Array, fill: number) => {
-		const out = new Uint8Array(Math.ceil(bytes.length / 4) * 4).fill(fill);
-		out.set(bytes);
-		return out;
-	};
-	const json = pad(new TextEncoder().encode(JSON.stringify(gltf)), 0x20);
-	const data = pad(bin, 0);
-	const glb = new Uint8Array(12 + 8 + json.length + 8 + data.length);
-	const view = new DataView(glb.buffer);
-	view.setUint32(0, 0x46546c67, true);
-	view.setUint32(4, 2, true);
-	view.setUint32(8, glb.length, true);
-	view.setUint32(12, json.length, true);
-	view.setUint32(16, 0x4e4f534a, true);
-	glb.set(json, 20);
-	view.setUint32(20 + json.length, data.length, true);
-	view.setUint32(24 + json.length, 0x004e4942, true);
-	glb.set(data, 28 + json.length);
-	return glb;
+	});
+}
+
+/** The skin a character of buildBlockyCharacter was made from; null for any other file. */
+export function skinOfCharacter(glb: Uint8Array): Uint8Array | null {
+	try {
+		const { from, to } = glbJsonRange(glb);
+		const json = JSON.parse(new TextDecoder().decode(glb.subarray(from, to))) as { asset?: { generator?: string }; images?: { bufferView: number }[]; bufferViews: { byteOffset: number; byteLength: number }[] };
+		if (json.asset?.generator !== GENERATOR || !json.images?.length) return null;
+		const { byteOffset, byteLength } = json.bufferViews[json.images[0].bufferView];
+		return glb.slice(to + 8 + byteOffset, to + 8 + byteOffset + byteLength);
+	} catch {
+		return null;
+	}
 }

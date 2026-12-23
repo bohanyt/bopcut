@@ -10,7 +10,7 @@ import { readArchivedProjectIds } from "@/services/storage/server/archive";
 import { handleCli } from "./cli-api";
 import { launchBrowser } from "./hidden-browser";
 import { type DraftContext, draftResult, MAX_DRAFT_OPS, MAX_DRAFT_WAIT_SECONDS, submitDraft } from "./mcp-drafts";
-import { cancelJob, exportVideo, getWords, readLink, importBundleJob, type JobAnswer, type JobContext, jobStatus, makeVoice, MAX_JOB_WAIT_SECONDS, renderFrames, separateVoice, reduceNoise, cutOutSubject, upscaleClip, removeArea, reverseClip, stabilizeClip, imageTo3d, rigModel, convertVideoJob, joinRecordingJob, updateProjectJob } from "./mcp-jobs";
+import { cancelJob, exportVideo, getWords, readLink, importBundleJob, type JobAnswer, type JobContext, jobStatus, makeVoice, MAX_JOB_WAIT_SECONDS, makeAnimationJob, renderFrames, separateVoice, reduceNoise, cutOutSubject, upscaleClip, removeArea, reverseClip, stabilizeClip, imageTo3d, rigModel, convertVideoJob, joinRecordingJob, updateProjectJob } from "./mcp-jobs";
 import { openHiddenEditor } from "./hidden-editor";
 import { REMOVE_FILLS } from "@/editing/remove-area-fill";
 import { applyPendingDraftOnServer } from "./server-draft";
@@ -46,7 +46,12 @@ import { CHECK_LINES, checkProject } from "./check-server";
 import { PROJECT_MODES } from "@/project/types";
 import { HAIR_STYLES, PATTERNS, SKIN_TONES, SLEEVES } from "@/model3d/draw-skin";
 import { makeCharacter } from "./character";
-import { createProject } from "./new-project";
+import { createProject, SHAPES } from "./new-project";
+import { ACTIONS, FACES, NARRATOR } from "./acting/script";
+import { LIGHT_NAMES } from "./acting/lights";
+import { MOVES, SHOTS } from "./acting/shots";
+import { PLACE_NAMES, placeOf } from "@/model3d/blocky-place";
+import { PROPS } from "@/model3d/blocky-props";
 
 /**
  * A Model Context Protocol server over Streamable HTTP, stateless with JSON answers (no event
@@ -56,7 +61,7 @@ import { createProject } from "./new-project";
 const SUPPORTED_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"];
 const SERVER_INFO = { name: "bopcut", title: "bopcut video editor", version: "0.1.0" };
 const INSTRUCTIONS = "Tools for a local bopcut editor. Start a project's work with get_brief: what the person wants to make, its sources, pipeline, script and preferences, and the next step. " +
-	"guide says in a few lines how to do a job (a short from a long recording, captions, music) and what each draft op takes, with an example. " +
+	"guide says in a few lines how to do a job (an animation, a short from a long recording, captions, music) and what each draft op takes, with an example. " +
 	"No project yet? create_project. Then list projects, read a project's status, notes, " +
 	"selection and timeline transcript, and plan dead-air cuts. A recording without words gets them with get_words. Times are seconds on the root timeline. " +
 	"Change a project with submit_draft: its ops apply in the open editor (or a hidden one when no tab is open) as one Undo step, which the person can undo. " +
@@ -68,7 +73,7 @@ const INSTRUCTIONS = "Tools for a local bopcut editor. Start a project's work wi
 	"upscale_clip, when it has an upscaling command, makes a low-resolution video or picture larger, " +
 	"remove_area takes a still logo or timestamp out of a video or picture, reverse_clip writes a video's range backwards, stabilize_clip steadies shaky footage, " +
 	"image_to_3d, when it has an image to 3D command, makes a 3D model of a picture to go on the timeline as a 3D clip, " +
-	"make_character makes a blocky (Minecraft-style) character from a skin or a description, " +
+	"make_animation makes a whole blocky (Minecraft-style) animation from names of characters, places, gestures and shots, make_character one character for your own 3D scene, " +
 	"and rig_model, when it has a rigging command, gives a 3D model without bones a skeleton to pose and keyframe. " +
 	"convert_video converts a video the browser cannot play (an NDI recording, ProRes, HEVC) before a draft adds it, and join_recording joins a recording split into many files. " +
 	"With live sync on the server, apply_ops changes the stored timeline with small ops (each carries the value it replaces, from read_timeline); " +
@@ -88,14 +93,14 @@ const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: t
 const changesProject = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true };
 /** Renders write new files into the workspace and leave the project as it is. */
 const writesFiles = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
-const jobId = { type: "string", description: "The jobId that export_video, get_frames, get_words, make_voice, separate_voice, reduce_noise, cut_out_subject, upscale_clip, remove_area, reverse_clip, stabilize_clip, image_to_3d, rig_model, convert_video or join_recording returned." };
+const jobId = { type: "string", description: "The jobId that export_video, get_frames, get_words, make_voice, separate_voice, reduce_noise, cut_out_subject, upscale_clip, remove_area, reverse_clip, stabilize_clip, image_to_3d, rig_model, convert_video, join_recording or make_animation returned." };
 /** Pictures for a client to look at: smaller than a full frame unless asked for. */
 const MCP_FRAME_WIDTH = 960;
 
 export const MCP_TOOLS = [
 	{
 		name: "guide", title: "How to",
-		description: "A few lines on how to do something here: without topic, the jobs, ops and lists there are; a job (short-from-stream, edit-talk, captions, title, music, narrated, notes, check-export) gives its steps with the tools to call; " +
+		description: "A few lines on how to do something here: without topic, the jobs, ops and lists there are; a job (animation, short-from-stream, edit-talk, captions, title, music, narrated, notes, check-export) gives its steps with the tools to call; " +
 			"an op (cut, add, set, captions, …) what it does, its fields and an example to send to submit_draft; a list (element, effects, transitions, animations, masks) the names you can use. Answers plain text.",
 		inputSchema: { type: "object", additionalProperties: false, properties: {
 			topic: { type: "string", maxLength: 80, description: "A job, an op or a list, such as short-from-stream, cut or effects; op: or job: in front picks one of two with the same name." },
@@ -773,6 +778,46 @@ export const MCP_TOOLS = [
 		annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
 	},
 	{
+		name: "make_animation", title: "Make a blocky 3D animation",
+		description: "Makes a whole Minecraft-style animated scene, or a short of several, from names: who, where, which light, which gesture, which shot. bopcut works out the coordinates, the walking, the talking mouths, the lights, the camera and the captions, and places it on the timeline. " +
+			"With a voice recording, its words are heard first; then a time can be the words said there (when: \"but why\") instead of seconds. Everything wrong with the description is told at once, with what to pick. " +
+			"The same name in the same project takes the place of the earlier one, so change it by sending the whole description again. guide animation has an example. Runs as a job like export_video.",
+		inputSchema: {
+			type: "object", additionalProperties: false, required: ["characters", "scenes"],
+			properties: {
+				projectId: { type: "string", description: "Leave out to make a new project." }, name: { type: "string", maxLength: 100 },
+				shape: { type: "string", enum: Object.keys(SHAPES), description: "Of a new project: tall (default) for shorts." },
+				voice: { type: "object", additionalProperties: false, description: "The recording they speak with. Without one, give each line from and to.", properties: {
+					path: { type: "string", description: "A file under the agent files folder (find_media)." }, media: { type: "string", description: "Or a media name of the project." }, from: { type: "number", minimum: 0 }, to: { type: "number" },
+				} },
+				characters: { type: "array", minItems: 1, items: { type: "object", additionalProperties: false, required: ["name"], properties: {
+					name: { type: "string", description: "One word." }, skin: { type: "string", description: "A Minecraft skin PNG under the agent files folder." }, look: { type: "object", description: "Without a skin: how they look, as in make_character." }, slim: { type: "boolean" },
+				} } },
+				lines: { type: "array", description: "Who says what, in the order it is said.", items: { type: "object", additionalProperties: false, required: ["who"], properties: {
+					who: { type: "string", description: `A character, or ${NARRATOR}: heard, not seen.` }, says: { type: "string" }, from: { type: "number" }, to: { type: "number" },
+				} } },
+				scenes: { type: "array", minItems: 1, description: "In order. Every time counts from the start of the animation: seconds, or the words said then.", items: { type: "object", additionalProperties: false, required: ["place"], properties: {
+					from: { type: ["number", "string"], description: "When it starts; the first one at 0." },
+					place: { type: "string", enum: [...PLACE_NAMES] }, light: { type: "string", enum: [...LIGHT_NAMES] },
+					cast: { type: "array", items: { type: "object", additionalProperties: false, required: ["who", "at"], properties: {
+						who: { type: "string" }, at: { type: "string", description: `Where they are at the start. ${PLACE_NAMES.map((name) => `${name}: ${Object.keys(placeOf(name).spots).join(", ")}`).join("; ")}.` },
+						faces: { type: "string", description: `A name, or ${FACES.join(", ")}. Left out: each other, half to the camera.` }, holds: { type: "string", enum: [...PROPS] },
+					} } },
+					actions: { type: "array", items: { type: "object", additionalProperties: false, required: ["who", "do"], properties: {
+						who: { type: "string" }, do: { type: "string", enum: [...ACTIONS] }, when: { type: ["number", "string"] }, until: { type: ["number", "string"] },
+						to: { type: "string", description: "walk, run: the spot." }, faces: { type: "string" }, what: { type: "string", enum: [...PROPS], description: "take-out." },
+					} } },
+					shots: { type: "array", description: "Leave out to have the camera follow who speaks.", items: { type: "object", additionalProperties: false, required: ["shot"], properties: {
+						shot: { type: "string", enum: [...SHOTS] }, on: { type: ["string", "array"], items: { type: "string" } }, when: { type: ["number", "string"] }, move: { type: "string", enum: [...MOVES] },
+					} } },
+				} } },
+				captions: { type: "boolean", description: "The words as they are said (default true)." },
+				start: { type: "number", minimum: 0, description: "Where on the timeline (default 0)." },
+			},
+		},
+		annotations: changesProject,
+	},
+	{
 		name: "rig_model", title: "Give a 3D model a skeleton",
 		description: "Gives a 3D model without bones (a character from an image to 3D tool, a scan, a sculpt) a skeleton and skin weights with the editor's rigging command (BOPENCUT_AUTO_RIG), " +
 			"and saves models/<name>.glb under the agent files folder; the source model stays as it is. The result's asset (type model) goes into a submit_draft add op as it is, " +
@@ -904,7 +949,7 @@ const JOB_WAIT_MS = 20_000;
 /** few: the client asked for the everyday tools only (`/api/mcp?tools=few`), for a small model; guide names the others, which still answer. */
 type ToolContext = DraftContext & JobContext & { few?: boolean };
 /** The tools a small model lists with `?tools=few`: enough to read, cut, caption, look and export. */
-export const FEW_TOOLS: readonly string[] = ["guide", "list_projects", "create_project", "get_brief", "get_status", "get_notes", "read_transcript", "get_words", "plan_silence_cuts", "submit_draft", "get_draft_result", "export_video", "get_frames", "make_character", "get_job"];
+export const FEW_TOOLS: readonly string[] = ["guide", "list_projects", "create_project", "get_brief", "get_status", "get_notes", "read_transcript", "get_words", "plan_silence_cuts", "submit_draft", "get_draft_result", "export_video", "get_frames", "make_character", "make_animation", "get_job"];
 export type McpOptions = Partial<Pick<ToolContext, "editorOpen" | "openHidden" | "applyOnServer" | "words" | "runner" | "waitMs" | "launch" | "jobWaitMs" | "filesRoot" | "tts" | "separate" | "cutout" | "upscale" | "imageTo3d" | "autoRig">>;
 
 /**
@@ -984,6 +1029,7 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 				...(typeof file === "string" && { file }), ...(typeof given.media === "string" && { projectId: given.projectId as string, media: given.media }),
 			}, context.filesRoot) } });
 		}
+		case "make_animation": return structured(await makeAnimationJob(args, context));
 		case "guide": {
 			if (args.topic !== undefined && typeof args.topic !== "string") return failure("Pass topic as a word, such as cut or captions.");
 			try {
