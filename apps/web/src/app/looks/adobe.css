@@ -57,7 +57,9 @@
       }
     }
     [data-number-field] {
-      height: 1.5rem;
+      @media (pointer: fine) {
+        height: 1.5rem;
+      }
       border-color: transparent;
       background: transparent;
       color: var(--primary);

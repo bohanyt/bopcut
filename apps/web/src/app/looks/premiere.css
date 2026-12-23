@@ -31,7 +31,9 @@
 
     /* Under the picture: small dark menus, and a ruler to drag along. */
     [data-preview-bar] [role="combobox"] {
-      height: 1.375rem;
+      @media (pointer: fine) {
+        height: 1.375rem;
+      }
       padding-inline: 0.5rem 0.25rem;
       background: var(--well);
       font-size: 0.75rem;
@@ -181,14 +183,18 @@
       > [role="combobox"] {
         flex: 1 1 0;
         min-width: 0;
-        height: 1.5rem;
+        @media (pointer: fine) {
+          height: 1.5rem;
+        }
         background: var(--well);
         font-size: 0.75rem;
       }
     }
     /* Buttons among the settings are dark, as its "Adjust speed" is. */
     :is([data-quick-tool], [data-layout-action]) {
-      height: 1.5rem;
+      @media (pointer: fine) {
+        height: 1.5rem;
+      }
       background: var(--well);
       font-size: 0.75rem;
       font-weight: 400;
@@ -226,7 +232,9 @@
     }
     [data-place-tab] {
       flex: 0 1 auto;
-      height: 1.5rem;
+      @media (pointer: fine) {
+        height: 1.5rem;
+      }
       padding-inline: 0.625rem;
       border: 1px solid var(--border);
       border-radius: 0;

@@ -31,7 +31,8 @@ export function TimelineToolStrip() {
 		</IconTooltip>
 	);
 	return (
-		<div role="toolbar" aria-orientation="vertical" aria-label={t("fineTrim.menu")} data-tool-strip="" className="panel bg-background scrollbar-hidden flex w-9 shrink-0 flex-col items-center gap-1 overflow-y-auto rounded-sm border py-1.5 pointer-coarse:w-11">
+		// A group, not a toolbar: the arrow keys keep moving the playhead and the cut.
+		<div role="group" aria-label={t("fineTrim.menu")} data-tool-strip="" className="panel bg-background scrollbar-hidden flex w-9 shrink-0 flex-col items-center gap-1 overflow-y-auto rounded-sm border py-1.5 pointer-coarse:w-11">
 			{FINE_TRIM_TOOLS.map((entry) => button(entry.tool ?? "pointer", t(entry.nameKey), entry.action, entry.tool ? <FineTrimIcon kind={entry.tool} /> : <HugeiconsIcon icon={Cursor01Icon} />, tool === entry.tool))}
 			{button("split", t("timeline.splitElement"), "split", <HugeiconsIcon icon={ScissorIcon} />)}
 		</div>

@@ -158,6 +158,7 @@ export function PropertiesPanel() {
 
 	return (
 		<div className="panel bg-background flex h-full flex-col overflow-hidden rounded-sm border">
+			<PanelTitle panel="properties" detail={element.name} />
 			<TabsRow
 				tabs={visibleTabs.map(({ id, labelKey }) => ({ id, label: t(labelKey) }))}
 				active={activeTab.id}

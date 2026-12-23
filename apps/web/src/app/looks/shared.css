@@ -2,6 +2,7 @@
 @media (min-width: 768px) and (not ((pointer: coarse) and (max-height: 499px))) {
   html:is([data-editor-style="premiere"], [data-editor-style="after-effects"], [data-editor-style="filmora"], [data-editor-style="capcut"]):has(.editor-chrome) {
     --clip-ring: #fff;
+    --look-thumb: #6b7278;
 
     [data-editor-header] {
       height: 2.5rem;
@@ -64,7 +65,7 @@
       width: 0.7rem;
       height: 0.7rem;
       border: 0;
-      background: #e6e6e6;
+      background: var(--look-thumb);
     }
     [role="switch"] > span {
       background: #fff;
@@ -80,15 +81,18 @@
         width: 10px;
         height: 10px;
         border-radius: 50%;
-        background: #d9d9d9;
+        background: var(--look-thumb);
       }
       &::-moz-range-thumb {
         width: 10px;
         height: 10px;
         border: 0;
         border-radius: 50%;
-        background: #d9d9d9;
+        background: var(--look-thumb);
       }
     }
+  }
+  html.dark:is([data-editor-style="premiere"], [data-editor-style="after-effects"], [data-editor-style="filmora"], [data-editor-style="capcut"]):has(.editor-chrome) {
+    --look-thumb: #e2e2e2;
   }
 }

@@ -260,6 +260,7 @@ export function AudioVolumeLine({
 		<div className="pointer-events-none absolute inset-0">
 			<div ref={surfaceRef} className="absolute inset-0">
 				<div
+					data-volume-line=""
 					className={cn(
 						"pointer-events-none absolute inset-x-0 -translate-y-1/2 border-t transition-colors",
 						isDragging

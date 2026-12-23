@@ -9,6 +9,7 @@ import { scrubsUnderPreview } from "@/editor/editor-style";
 import type { StaticMessageKey } from "@/i18n/translate";
 import { PreviewScrubber } from "./preview-scrubber";
 import { Button } from "@/components/ui/button";
+import { useIsMobile } from "@/hooks/use-mobile";
 import {
 	ArrowLeft01Icon,
 	ArrowRight01Icon,
@@ -80,7 +81,9 @@ export const PreviewToolbar = memo(function PreviewToolbar({
 	isFullscreen?: boolean;
 	onToggleFullscreen: () => void;
 } & OverlayProps) {
-	const { t, style } = useI18n();
+	const { t, style: chosen } = useI18n();
+	// The phone layout keeps bopcut's controls.
+	const style = useIsMobile() ? "bopcut" : chosen;
 	const view = (
 		<>
 			<HandToolToggle />
@@ -116,10 +119,10 @@ export const PreviewToolbar = memo(function PreviewToolbar({
 						<div className="flex items-center"><PreviewScrubber /></div>
 					</>
 				)}
-				<div className={cn("items-center", inline ? "flex justify-between" : "grid grid-cols-[1fr_auto_1fr]")}>
+				<div className={cn("items-center", inline ? "flex flex-wrap justify-between gap-y-1" : "grid grid-cols-[1fr_auto_1fr]")}>
 					{inline ? null : <span />}
 					<Transport />
-					<div className="flex items-center justify-self-end gap-2">
+					<div className="ml-auto flex min-w-0 items-center justify-self-end gap-2">
 						{inline && <><CompoundSceneLabel /><QualitySelect /><ZoomSelect /></>}
 						{view}
 					</div>

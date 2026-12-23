@@ -273,6 +273,8 @@ export function AudioWaveform({
 
 		const clipBottom = canvasH;
 
+		// Premiere Pro's waveform is one shape, without gaps.
+		const barWidth = drawnStyle() === "premiere" ? BAR_STEP : BAR_WIDTH;
 		for (let i = 0; i < barCount; i++) {
 			const barCenterPx = clipLeft + i * BAR_STEP + BAR_WIDTH * 0.5;
 			const clipCenterSec = Math.max(
@@ -296,8 +298,7 @@ export function AudioWaveform({
 			}
 
 			const barLeft = i * BAR_STEP;
-			// Premiere Pro's waveform is one shape, without gaps.
-			const barRight = barLeft + (drawnStyle() === "premiere" ? BAR_STEP : BAR_WIDTH);
+			const barRight = barLeft + barWidth;
 			const deviceLeft = Math.round(barLeft * backingScaleX);
 			const deviceRight = Math.max(
 				deviceLeft + 1,
