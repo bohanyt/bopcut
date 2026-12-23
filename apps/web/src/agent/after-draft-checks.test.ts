@@ -26,7 +26,8 @@ test("a text set far too big, and one put at Y 5000, each come back with one lin
 	const before = timeline(main(), [caption("fine", 1)]);
 	expect(checks(before, timeline(main(), [caption("fine", 1), caption("ok", 5, { content: "Nice" })]))).toEqual([]);
 	const big = checks(before, timeline(main(), [caption("fine", 1), caption("big", 5, { fontSize: 60 })]));
-	expect(big).toEqual([`Text "Hello there" {agentId: "big"} at 5 s goes outside the frame: set params.fontSize smaller, or params.transform.positionX/Y nearer 0.`]);
+	expect(big).toEqual([`Text "Hello there" {agentId: "big"} at 5 s goes outside the frame: set params.fontSize 29.7, or keep it large and break the line in params.content with \\n.`]);
+	expect(checks(before, timeline(main(), [caption("fine", 1), caption("big", 5, { fontSize: 29.7 })]))).toEqual([]);
 	const low = checks(before, timeline(main(), [caption("fine", 1), caption("low", 5, { "transform.positionY": 5000 })]));
 	expect(low).toHaveLength(1);
 	expect(low[0]).toStartWith(`Text "Hello there" {agentId: "low"} at 5 s goes outside the frame`);
@@ -77,7 +78,7 @@ test("three alike fold into one line, and more than five kinds of finding end wi
 	const before = timeline(main());
 	const many = timeline(main(), [1, 3, 5, 7].map((at) => caption(`c${at}`, at, { "transform.positionX": 700 })));
 	expect(checks(before, many)).toEqual([
-		`4 like this, the first: Text "Hello there" {agentId: "c1"} at 1 s goes outside the frame: set params.fontSize smaller, or params.transform.positionX/Y nearer 0.`,
+		`4 like this, the first: Text "Hello there" {agentId: "c1"} at 1 s goes outside the frame: set params.transform.positionX/Y nearer 0.`,
 	]);
 	// Six lines, past the limit: two texts outside, a flash of one frame, a gap, two texts at the edge.
 	const frame = 1 / 30;

@@ -27,8 +27,9 @@ Part of the [bopcut agent guide](../../AGENT.md): every draft op in a few lines 
 2. submit_draft {op: mix, name: Short, width: 1080, height: 1920, empty: true}. Its answer has the sceneId: pass it to every next call.
 3. add the moment: element {mediaId, start: 0, duration, trimStart: where it begins in the recording, sourceAudio: true, cut: words}.
 4. Fill the tall frame: split-layout (game above, facecam below) or face-follow (one person). get_frames shows where the face is.
-5. Job edit-talk for its pauses, then captions. A hook text in the first 2 seconds: add.
-6. get_frames, then export_video.
+5. Job edit-talk for its pauses, then captions.
+6. The hook, what makes them stay, in a few words: {op: template, template: slab-hook, start: 0, duration: 3, fields: {title}}.
+7. get_frames, then export_video.
 
 ### captions: captions from what is said
 

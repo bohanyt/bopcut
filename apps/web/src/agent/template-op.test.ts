@@ -200,7 +200,7 @@ test("the list says in few tokens what each design is for and what fits", () => 
 	});
 	// About 4 characters per token: 80 tokens each.
 	for (const template of templates) expect(JSON.stringify(template).length).toBeLessThan(330);
-	expect(listTemplates("titles").templates.map(({ id }) => id)).toEqual(["margin-title", "ticket-chapter", "slab-title"]);
+	expect(listTemplates("titles").templates.map(({ id }) => id)).toEqual(["margin-title", "ticket-chapter", "slab-hook", "slab-title"]);
 	expect(() => listTemplates("intros")).toThrow("group is one of names, titles, cards");
 });
 
@@ -336,7 +336,7 @@ describe("a template of the person's own", () => {
 			templates: [{ id: "my-host", own: true, name: "My host", group: "names", about: "Each guest", len: 5, min: 1.3, fields: { title: "text 20: Who" } }],
 			problems: given.problems,
 		} as never);
-		expect([ids()[0], ids("names"), ids("titles")]).toEqual(["my-host", ["my-host", "margin-name", "margin-place", "ticket-name", "slab-name"], ["margin-title", "ticket-chapter", "slab-title"]]);
+		expect([ids()[0], ids("names"), ids("titles")]).toEqual(["my-host", ["my-host", "margin-name", "margin-place", "ticket-name", "slab-name"], ["margin-title", "ticket-chapter", "slab-hook", "slab-title"]]);
 		expect(listTemplates("names", given)).not.toHaveProperty("problems");
 		expect(listTemplates()).not.toHaveProperty("problems");
 	});

@@ -154,13 +154,13 @@ describe("drafts the server applies when no tab has the project open", () => {
 		expect(good).not.toHaveProperty("checks");
 		const result = await submit([{ op: "set", match: { id: "title" }, params: { "transform.positionY": 5000 } }]);
 		expect(result).toMatchObject({ ok: true, applied: true });
-		expect(result!.checks).toEqual([`Text "title" {id: "title"} at 2 s goes outside the frame: set params.fontSize smaller, or params.transform.positionX/Y nearer 0.`]);
+		expect(result!.checks).toEqual([`Text "title" {id: "title"} at 2 s goes outside the frame: set params.transform.positionX/Y nearer 0.`]);
 	});
 
 	test("check answers the same lines for a part of the saved timeline, any part, and says what it cannot take", async () => {
 		await submit([{ op: "set", match: { id: "title" }, params: { "transform.positionY": 5000 } }]);
 		const signal = AbortSignal.timeout(10_000);
-		const line = `Text "title" {id: "title"} at 2 s goes outside the frame: set params.fontSize smaller, or params.transform.positionX/Y nearer 0.`;
+		const line = `Text "title" {id: "title"} at 2 s goes outside the frame: set params.transform.positionX/Y nearer 0.`;
 		expect(await checkProject(ID, {}, signal)).toEqual({ sceneId: "main", from: 0, to: 10, checks: [line] });
 		expect(await checkProject(ID, { from: 6, to: 8 }, signal)).toEqual({ sceneId: "main", from: 6, to: 8, checks: [] });
 		await expect(checkProject(ID, { from: 6, to: 2 }, signal)).rejects.toThrow("to must be after from");
