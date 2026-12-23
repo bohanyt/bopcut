@@ -32,6 +32,8 @@ const HANGS: Partial<Record<JointName, readonly JointName[]>> = { ArmR: ["Forear
 const LOOSE = 25;
 /** The height of a blocky character's neck and hips, in units; a person in metres has them there too. */
 export const NECK = 1.5, HIPS = 0.75;
+/** The height of a blocky head. */
+const HEAD = 0.5;
 /** Neck heights that are kept: smaller or larger than this, the file is in other units. */
 const KEPT = [0.8, 2.4] as const;
 /** How far the feet may be off the floor, and the hips off the middle, as somebody may want it. */
@@ -69,8 +71,8 @@ export type OwnCharacter = {
 	build: (props?: readonly PropName[]) => Uint8Array;
 	/** The joints it has, and those it is worth telling about that it has not. */
 	joints: ReadonlySet<string>; missing: JointName[];
-	/** How high its neck and hips are, in units. */
-	neck: number; hips: number;
+	/** How high its neck and hips are, in units; and its head beside a blocky one, 1 (as large, or smaller) to 2. */
+	neck: number; hips: number; head: number;
 };
 
 /** Whether a file starts as a GLB does. */
@@ -113,7 +115,7 @@ export function readOwnCharacter(glb: Uint8Array, parts: Readonly<Record<string,
 	const pair = ([["ArmR", "ArmL"], ["LegR", "LegL"]] as const).flatMap(([right, left]) => { const r = where(right), l = where(left); return r && l && Math.hypot(l[0] - r[0], l[2] - r[2]) > 1e-4 ? [minus(l, r)] : []; })[0];
 	const quarter = pair ? Math.round(Math.atan2(pair[2], pair[0]) / (Math.PI / 2)) : 0, [cos, sin] = [[1, 0], [0, 1], [-1, 0], [0, -1]][((quarter % 4) + 4) % 4];
 	const turn: Matrix = [cos, 0, -sin, 0, 0, 1, 0, 0, sin, 0, cos, 0, 0, 0, 0, 1];
-	let lowest = Number.POSITIVE_INFINITY;
+	let lowest = Number.POSITIVE_INFINITY, highest = Number.NEGATIVE_INFINITY;
 	for (const [index, world] of worlds) {
 		const { mesh, skin } = nodes[index];
 		if (mesh === undefined) continue;
@@ -121,7 +123,11 @@ export function readOwnCharacter(glb: Uint8Array, parts: Readonly<Record<string,
 		const first = skin === undefined ? undefined : json.skins?.[skin], own = first ? skinned(glb, to, json, first, worlds) : world;
 		for (const primitive of json.meshes?.[mesh]?.primitives ?? []) {
 			const { min, max } = json.accessors?.[primitive.attributes?.POSITION ?? -1] ?? {};
-			if (min && max && own) for (let corner = 0; corner < 8; corner++) lowest = Math.min(lowest, at(own, [0, 1, 2].map((i) => (corner >> i & 1 ? max : min)[i]) as Vec3)[1]);
+			if (min && max && own) for (let corner = 0; corner < 8; corner++) {
+				const [, y] = at(own, [0, 1, 2].map((i) => (corner >> i & 1 ? max : min)[i]) as Vec3);
+				lowest = Math.min(lowest, y);
+				highest = Math.max(highest, y);
+			}
 		}
 	}
 	if (!Number.isFinite(lowest)) lowest = 0;
@@ -141,7 +147,7 @@ export function readOwnCharacter(glb: Uint8Array, parts: Readonly<Record<string,
 	const hip = middle(stands.get("LegR")?.place, stands.get("LegL")?.place)?.[1] ?? HIPS;
 
 	return {
-		joints: new Set(found.keys()), missing: EXPECTED.filter((name) => !found.has(name)), neck: stands.get("Head")?.place[1] ?? NECK, hips: hip > 0.05 ? hip : HIPS,
+		joints: new Set(found.keys()), missing: EXPECTED.filter((name) => !found.has(name)), neck: stands.get("Head")?.place[1] ?? NECK, hips: hip > 0.05 ? hip : HIPS, head: found.has("Head") && highest > top[1] ? Math.min(2, Math.max(1, ((highest - top[1]) * size) / HEAD)) : 1,
 		build: (props = []) => {
 			const out = read(), list = (out.nodes ??= []), taken = new Set<string>([...JOINT_NAMES, "Character", ...props]);
 			// The names are the joints' now.

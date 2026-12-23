@@ -226,7 +226,7 @@ export async function makeAnimation(args: Args, context: Context) {
 		if (!cast.has(who)) { notes.push(`${who} is in no scene's cast, so nobody sees them.`); continue; }
 		const own = owns.get(who), holds = props.get(who) as PropName[] | undefined;
 		if (own) {
-			if (own.missing.length) notes.push(`The model of ${who} has no ${own.missing.join(", ")}, so what these do is not seen. Called otherwise in the file? Say so with parts.`);
+			if (own.missing.length) notes.push(`The model of ${who} has no ${own.missing.join(", ")}, so these stay still. Called otherwise in the file? Say so with parts.`);
 			if (holds && !own.joints.has("HandR")) notes.push(`${who} has no HandR, so nobody sees them hold the ${holds.join(", ")}.`);
 			await add(`character ${who}`, who, own.build(holds));
 			continue;

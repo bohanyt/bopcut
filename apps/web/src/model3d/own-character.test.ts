@@ -56,7 +56,8 @@ function standing(glb: Uint8Array) {
 test("a rig from a 3D program stands as a blocky character does: facing the camera, arms down, in units", () => {
 	const own = readOwnCharacter(rig()), { json, places } = standing(own.build());
 	expect(own.missing).toEqual(["ForearmL", "ShinL", "Mouth"]);
-	expect([own.neck, own.hips]).toEqual([expect.closeTo(1.5), expect.closeTo(0.9)]);
+	// Its head is 30 cm high, less than a blocky one.
+	expect([own.neck, own.hips, own.head]).toEqual([expect.closeTo(1.5), expect.closeTo(0.9), 1]);
 	expect(places).toMatchObject({ Character: [0, 0, 0], Body: [0, 0.9, 0], Head: [0, 1.5, 0], ArmR: [-0.2, 1.4, 0], ForearmR: [-0.2, 1.1, 0], HandR: [-0.2, 0.85, 0], ArmL: [0.2, 1.4, 0], LegR: [-0.1, 0.9, 0], ShinR: [-0.1, 0.45, 0] });
 	// The joints have the names alone, and nothing else moves them.
 	const names = json.nodes.map(({ name }: Node) => name);

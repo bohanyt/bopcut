@@ -198,3 +198,17 @@ test("guessed times are noticed: another speaker in the middle of a sound, a lin
 		"lines[1] (Dad, 4.0–6.0 s) starts in the middle of a sound that goes from 2.6–6.0 s", "lines[2] (Ann, 6.0–7.0 s) is mostly where the voice is quiet", "the voice sounds from 7.0–9.0 s, but no line is there",
 	]);
 });
+
+test("the camera looks at the neck of somebody else's model, and stands back for a large head", () => {
+	const person = (more: object): Person[] => [{ name: "Ann", at: () => ({ x: 0, z: 0 }), facing: () => 0, low: () => false, ...more }], shot = (name: "wide" | "face") => ({ shot: name, on: ["Ann"], from: 0, to: 2, move: "still" as const });
+	const blocky = viewOf(shot("face"), person({}), canvas), small = viewOf(shot("face"), person({ neck: 1, head: 2 }), canvas);
+	expect(small.distance).toBeCloseTo(blocky.distance * 2);
+	expect(small.y - 1).toBeCloseTo((blocky.y - 1.5) * 2);
+	expect(viewOf(shot("wide"), person({ neck: 1, head: 2 }), canvas).distance).toBe(viewOf(shot("wide"), person({}), canvas).distance);
+	// Only joints it has are moved, its legs bend by their own length, and its pictures are not made into pixels.
+	const { animation } = read(example), own = { joints: new Set(["Head", "LegR"]), neck: 1, hips: 0.5, head: 2 };
+	const ann = inside(buildAnimation(animation, { canvas, id: "x", assets: { ...assets, character: (name: string) => ({ mediaId: name, ...(name === "Ann" && { own }) }) } }).scenes[0]).find(({ name }) => name === "Ann")!;
+	expect([...new Set(ann.keyframes!.flatMap(({ path }) => /^part\.([^.]+)/.exec(path)?.[1] ?? []))].sort()).toEqual(["Head", "LegR"]);
+	expect(ann.model3d!.params).toEqual({ modelPlacement: "file", rotationY: expect.any(Number) });
+	expect(ann).not.toHaveProperty("own");
+});

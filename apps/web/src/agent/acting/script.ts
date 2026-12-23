@@ -4,7 +4,7 @@
 import { PLACE_NAMES, type PlaceName, type SkyName, placeOf } from "@/model3d/blocky-place";
 import { PROPS, type PropName } from "@/model3d/blocky-props";
 import { lookProblems } from "@/model3d/draw-skin";
-import { HIPS, JOINT_NAMES, NECK, type OwnCharacter } from "@/model3d/own-character";
+import { HIPS, JOINT_NAMES, type OwnCharacter } from "@/model3d/own-character";
 import { CANVAS_UNITS } from "@/space3d/units";
 import type { AgentElement } from "../elements";
 import { nearest } from "../guide/ops";
@@ -256,7 +256,7 @@ export function propsUsed({ scenes }: Animation): Map<string, PropName[]> {
 
 /** A model as a new file or as media of the project. */
 type Source = Pick<AgentElement, "asset" | "mediaId">;
-type Assets = { character: (name: string) => Source & { /** Somebody else's model (own-character.ts). */ own?: Pick<OwnCharacter, "joints" | "neck" | "hips"> }; place: (name: PlaceName) => Source; sky: (name: SkyName) => Source };
+type Assets = { character: (name: string) => Source & { /** Somebody else's model (own-character.ts). */ own?: Pick<OwnCharacter, "joints" | "neck" | "hips" | "head"> }; place: (name: PlaceName) => Source; sky: (name: SkyName) => Source };
 type Built = { scenes: AgentElement[]; captions: AgentElement[]; shots: { at: number; shot: ShotName; on: string[] }[]; notes: string[] };
 
 /** The timeline of an animation without problems. `id` starts every agent_id, so making it again replaces it; `start`: where it goes. */
@@ -336,7 +336,7 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 		} });
 		events.sort((a, b) => a.at - b.at).forEach(({ run }) => run());
 
-		const people: Person[] = [...stage].map(([name, { body, sits }]) => ({ name, tall: (assets.character(name).own?.neck ?? NECK) / NECK, at: (time) => body.placeAt(time), facing: (time) => body.headingAt(time), low: (time) => sits.reduce((low, step) => (step.from <= time ? step.low : low), false) }));
+		const people: Person[] = [...stage].map(([name, { body, sits }]) => ({ name, neck: assets.character(name).own?.neck, head: assets.character(name).own?.head, at: (time) => body.placeAt(time), facing: (time) => body.headingAt(time), low: (time) => sits.reduce((low, step) => (step.from <= time ? step.low : low), false) }));
 		const loud = scene.actions.filter((action) => action.do === "shout" || action.do === "shocked").map(({ who, from }) => ({ who, at: from }));
 		const given = scene.shots && nearerShots(scene.shots, speaks);
 		if (given?.cuts.length) notes.push(`${scene.label}: at ${given.cuts.map((at) => (scene.from + at).toFixed(1)).join(" and ")} s the camera goes nearer, as one shot would stand still for several lines. To hold it, give that shot move: "still"`);
