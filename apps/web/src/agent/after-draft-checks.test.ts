@@ -26,8 +26,10 @@ test("a text set far too big, and one put at Y 5000, each come back with one lin
 	const before = timeline(main(), [caption("fine", 1)]);
 	expect(checks(before, timeline(main(), [caption("fine", 1), caption("ok", 5, { content: "Nice" })]))).toEqual([]);
 	const big = checks(before, timeline(main(), [caption("fine", 1), caption("big", 5, { fontSize: 60 })]));
-	expect(big).toEqual([`Text "Hello there" {agentId: "big"} at 5 s goes outside the frame: set params.fontSize 29.7, or keep it large and break the line in params.content with \\n.`]);
-	expect(checks(before, timeline(main(), [caption("fine", 1), caption("big", 5, { fontSize: 29.7 })]))).toEqual([]);
+	expect(big).toEqual([expect.stringMatching(/^Text "Hello there" \{agentId: "big"\} at 5 s goes outside the frame: set params\.fontSize [\d.]+, or keep it large and break the line in params\.content with \\n\.$/)]);
+	// The size it names is one that fits, whatever font this machine measures with.
+	const fits = Number(/fontSize ([\d.]+),/.exec(big[0])![1]);
+	expect(checks(before, timeline(main(), [caption("fine", 1), caption("big", 5, { fontSize: fits })]))).toEqual([]);
 	const low = checks(before, timeline(main(), [caption("fine", 1), caption("low", 5, { "transform.positionY": 5000 })]));
 	expect(low).toHaveLength(1);
 	expect(low[0]).toStartWith(`Text "Hello there" {agentId: "low"} at 5 s goes outside the frame`);
