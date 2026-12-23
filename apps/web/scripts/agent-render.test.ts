@@ -3,7 +3,7 @@ import { mkdtempSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { main, parseArgs, renderFailed } from "./agent";
-import { launchBrowser, type RunningBrowser } from "../src/agent/hidden-browser";
+import { type BrowserExit, launchBrowser, type RunningBrowser } from "../src/agent/hidden-browser";
 import { runRender, hiddenBrowserExitMessage } from "../src/agent/render-client";
 import { isRenderAdapterStage, renderAdapterStage } from "../src/agent/render-gpu";
 
@@ -247,6 +247,54 @@ test("without an answer from the server an export whose hidden browser went down
 	const run = runRender(response, { timeoutMs: 5000, signal: new AbortController().signal, progress: () => {}, startAgainMs: 20,
 		launch: () => ({ exited: Bun.sleep(5).then(() => ({ code: 1, signal: null, afterMs: 9000 })), stop: async () => {} }) });
 	await expect(run).rejects.toThrow("(exit code 1 after 9.0 s)");
+});
+
+/** A render stream the test writes to, and the hidden browsers launched for it. */
+function hiddenRender(options: { profileRetry?: { everyMs: number; forMs: number }; pageMs?: number }, onLaunch: (count: number) => BrowserExit | undefined) {
+	const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+	const writer = writable.getWriter();
+	const send = (event: object) => writer.write(new TextEncoder().encode(JSON.stringify(event) + "\n"));
+	const urls: string[] = [];
+	let stops = 0;
+	const run = runRender(new Response(readable), { timeoutMs: 5000, signal: new AbortController().signal, progress: () => {}, ...options,
+		launch: (url) => {
+			urls.push(url);
+			const ended = Promise.withResolvers<BrowserExit | void>();
+			const exit = onLaunch(urls.length);
+			if (exit) ended.resolve(exit);
+			return { exited: ended.promise, stop: async () => { stops++; ended.resolve(); } };
+		} });
+	void send({ launch: "http://localhost/worker", profile: "profile" });
+	return { run, send, urls, stops: () => stops };
+}
+const until = async (ready: () => boolean) => { while (!ready()) await Bun.sleep(2); };
+
+test("a profile the browser before it still holds is tried again until it is free", async () => {
+	const inUse = { code: 21, signal: null, afterMs: 400 };
+	const { run, send, urls } = hiddenRender({ profileRetry: { everyMs: 5, forMs: 3000 } }, (count) => count < 3 ? inUse : undefined);
+	await until(() => urls.length === 3);
+	await send({ stage: "loading project" });
+	await send({ result: { rev: "test", files: ["1.jpg"] } });
+	expect(await run).toEqual({ rev: "test", files: ["1.jpg"] });
+	expect(new Set(urls)).toEqual(new Set(["http://localhost/worker"]));
+
+	const held = hiddenRender({ profileRetry: { everyMs: 5, forMs: 30 } }, () => inUse);
+	await expect(held.run).rejects.toThrow("another one still runs on its profile");
+});
+
+test("a hidden browser whose page never comes up is replaced once, then the render fails", async () => {
+	const second = hiddenRender({ pageMs: 20 }, () => undefined);
+	await until(() => second.urls.length === 2);
+	await second.send({ stage: "loading project" });
+	// It asked for its job, so it may take its time from here on.
+	await Bun.sleep(80);
+	await second.send({ result: { rev: "test", files: ["1.jpg"] } });
+	expect(await second.run).toEqual({ rev: "test", files: ["1.jpg"] });
+	expect([second.urls.length, second.stops()]).toEqual([2, 2]);
+
+	const never = hiddenRender({ pageMs: 10 }, () => undefined);
+	await expect(never.run).rejects.toThrow("started twice without opening its page");
+	expect([never.urls.length, never.stops()]).toEqual([2, 2]);
 });
 
 test("export --no-audio asks for a video-only file; loudness then has no audio to measure", () => {
