@@ -261,6 +261,16 @@ test("the pieces cut off a clip follow the face with it, cut before the draft or
 		for (const seconds of [0.5, 1.9, 2.1, 3.8, 4.2, 6, 7, 9]) expect([name, seconds, offCentre(seconds) < 20]).toEqual([name, seconds, true]);
 	}
 
+	// Something else in the picture that looks like the nose does not take it over at a cut.
+	const decoy = async (request: Parameters<typeof readWhole>[0]) => (await readWhole(request)).map((frame) => {
+		for (let y = 0; y < 13; y++) for (let x = 0; x < 13; x++) frame.data[(10 + y) * frame.width + 8 + x] = pattern[y * 13 + x];
+		return frame;
+	});
+	const cut = getHost((await draft(start, cuts)).scenes).tracks.main;
+	const beside = await followForDraft({ op: follow, clip: cut.elements.find(({ agentId }) => agentId === "talk") as VideoElement, track: cut, media: { width: 1920, height: 1080 }, canvas, readFrames: decoy });
+	const alone = await followForDraft({ op: follow, clip: cut.elements.find(({ agentId }) => agentId === "talk") as VideoElement, track: cut, media: { width: 1920, height: 1080 }, canvas, readFrames: readWhole });
+	expect(beside).toEqual(alone);
+
 	// One piece by its own name, and a name no piece has.
 	const { scenes } = await draft(start, cuts);
 	const names = pieces(scenes).clips.map(({ agentId }) => agentId);

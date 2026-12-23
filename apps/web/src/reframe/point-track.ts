@@ -32,13 +32,9 @@ export interface TrackOptions {
 	minScore?: number;
 	/** How much of a confident match goes into the patch (it follows slow changes of the face). */
 	adapt?: number;
-	/** Frames that do not go on from the one before them (a cut): the point is looked for in the whole frame there. */
-	jumps?: readonly number[];
 }
 
-const DEFAULTS: Required<TrackOptions> = { patch: 6, search: 12, minScore: 0.6, adapt: 0.1, jumps: [] };
-/** How sure a match near the last place must be across a jump, before the rest of the frame is looked at. */
-const SURE = 0.85;
+const DEFAULTS: Required<TrackOptions> = { patch: 6, search: 12, minScore: 0.6, adapt: 0.1 };
 
 type Patch = { values: Float32Array; mean: number; norm: number; size: number };
 
@@ -103,7 +99,7 @@ export function trackPoint({ frames, seed, options = {} }: {
 	seed: { index: number; x: number; y: number };
 	options?: TrackOptions;
 }): TrackSample[] {
-	const { patch, search, minScore, adapt, jumps } = { ...DEFAULTS, ...options };
+	const { patch, search, minScore, adapt } = { ...DEFAULTS, ...options };
 	const start = frames[seed.index];
 	const seedX = Math.round(seed.x), seedY = Math.round(seed.y);
 	const first = start && readPatch(start, seedX, seedY, patch);
@@ -118,16 +114,12 @@ export function trackPoint({ frames, seed, options = {} }: {
 			const frame = frames[index];
 			let best = -Infinity, bestX = x, bestY = y;
 			// Every pixel of the search square: a sharp patch's peak is one pixel wide, so a coarser step misses it.
-			const look = (left: number, top: number, right: number, bottom: number) => {
-				for (let atY = top; atY <= bottom; atY++) {
-					for (let atX = left; atX <= right; atX++) {
-						const score = correlate(frame, template, atX, atY);
-						if (score !== null && score > best) [best, bestX, bestY] = [score, atX, atY];
-					}
+			for (let dy = -search; dy <= search; dy++) {
+				for (let dx = -search; dx <= search; dx++) {
+					const score = correlate(frame, template, x + dx, y + dy);
+					if (score !== null && score > best) [best, bestX, bestY] = [score, x + dx, y + dy];
 				}
-			};
-			look(x - search, y - search, x + search, y + search);
-			if (best < SURE && jumps.includes(step > 0 ? index : index + 1)) look(0, 0, frame.width - 1, frame.height - 1);
+			}
 			const found = best >= minScore;
 			if (found) {
 				[x, y] = [bestX, bestY];
