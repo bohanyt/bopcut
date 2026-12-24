@@ -40,7 +40,7 @@ const upright = (value: number) => ((((value + 180) % 360) + 360) % 360) - 180;
 type View = { x: number; y: number; z: number; distance: number; orbit: number; elevation: number };
 
 /** Where the camera of a shot looks and stands. `blocked`: somebody else is in front of everything it tried. */
-export function viewOf({ shot, on, from, to, lens = "natural", angle = "level" }: Shot, people: readonly Person[], canvas: { width: number; height: number }, walls?: { side: number; back: number }): View & { blocked: boolean } {
+export function viewOf({ shot, on, from, to, move, lens = "natural", angle = "level" }: Shot, people: readonly Person[], canvas: { width: number; height: number }, walls?: { side: number; back: number }): View & { blocked: boolean } {
 	const time = (from + to) / 2, aspect = canvas.width / canvas.height, { pad, near } = FRAMES[shot], elevation = FRAMES[shot].elevation + ANGLES[angle];
 	// Another lens stands nearer or further, so the people stay as large.
 	const lensed = HALF / Math.tan((LENSES[lens] * Math.PI) / 360);
@@ -60,10 +60,14 @@ export function viewOf({ shot, on, from, to, lens = "natural", angle = "level" }
 		const room = (1 + Math.max(1, seen[0].head ?? 1, faced?.head ?? 1)) / 2;
 		// The nearer they stand, the further to the side, or one hides the other.
 		const apart = Math.hypot(behind.x - other.x, behind.z - other.z), aside = Math.max(16, degrees(Math.asin(Math.min(0.88, (0.8 * room) / Math.max(0.1, apart)))));
-		const straight = degrees(Math.atan2(behind.x - other.x, behind.z - other.z)), orbit = upright(straight + (straight > 0 ? -aside : aside)), from = { x: (behind.x + other.x) / 2, z: (behind.z + other.z) / 2 };
+		const straight = degrees(Math.atan2(behind.x - other.x, behind.z - other.z)), orbit = upright(straight + (straight > 0 ? -aside : aside)), whole = apart / 2 + 2.4 * room * lensed;
+		// On a narrow picture it looks nearer to the one who is seen, so that their whole head is in it; of the other one the shoulder is enough.
+		const [right, ahead] = [{ x: Math.cos(radians(orbit)), z: -Math.sin(radians(orbit)) }, { x: Math.sin(radians(orbit)), z: Math.cos(radians(orbit)) }], half = { x: (other.x - behind.x) / 2, z: (other.z - behind.z) / 2 };
+		const off = half.x * right.x + half.z * right.z, wide = ((whole * (move === "in" ? 0.88 : 1) - half.x * ahead.x - half.z * ahead.z) * HALF * aspect) / lensed;
+		const nearer = Math.sign(off) * Math.min(Math.abs(off), Math.max(0, Math.abs(off) + 0.34 * (faced?.head ?? 1) - wide * 0.94)), from = { x: behind.x + half.x + right.x * nearer, z: behind.z + half.z + right.z * nearer };
 		// Between walls it comes nearer rather than go through one.
 		const stands = (away: number) => !walls || (Math.abs(from.x + Math.sin(radians(orbit)) * away) < walls.side && from.z + Math.cos(radians(orbit)) * away > walls.back);
-		const whole = apart / 2 + 2.4 * room * lensed, distance = [1, 0.92, 0.84, 0.76, 0.68].map((share) => whole * share).find(stands) ?? whole * 0.6;
+		const distance = [1, 0.92, 0.84, 0.76, 0.68].map((share) => whole * share).find(stands) ?? whole * 0.6;
 		return { ...from, y: y - low, distance, orbit, elevation, blocked: false };
 	}
 	const distance = Math.max((across + pad) / (2 * HALF * aspect) + Math.max(0, Math.max(...zs) - z), near[aspect > 1 ? 1 : 0] * large) * lensed;

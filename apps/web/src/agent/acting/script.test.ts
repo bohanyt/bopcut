@@ -201,6 +201,13 @@ test("guessed times are noticed: another speaker in the middle of a sound, a lin
 
 test("the camera looks at the neck of somebody else's model, and stands back for a large head", () => {
 	const person = (more: object): Person[] => [{ name: "Ann", at: () => ({ x: 0, z: 0 }), facing: () => 0, low: () => false, ...more }], shot = (name: "wide" | "face") => ({ shot: name, on: ["Ann"], from: 0, to: 2, move: "still" as const });
+	// Over a shoulder on a tall picture the whole head of the one who is seen is in it, also when the camera comes nearer.
+	for (const head of [1, 1.5, 2]) for (const move of ["still", "in"] as const) for (const [x, z] of [[1.1, 0], [1.6, 0.5], [-1.4, -0.3]]) {
+		const two = [{ ...person({ head })[0], name: "Back", at: () => ({ x: -x / 2, z: -z / 2 }) }, { ...person({ head })[0], name: "Seen", at: () => ({ x: x / 2, z: z / 2 }) }];
+		const over = viewOf({ shot: "over-shoulder", on: ["Back", "Seen"], move, from: 0, to: 2 }, two, { width: 1080, height: 1920 }), turn = (over.orbit * Math.PI) / 180;
+		const across = Math.abs((x / 2 - over.x) * Math.cos(turn) - (z / 2 - over.z) * Math.sin(turn)), away = over.distance * (move === "in" ? 0.88 : 1) - (x / 2 - over.x) * Math.sin(turn) - (z / 2 - over.z) * Math.cos(turn);
+		expect(across + 0.3 * head).toBeLessThan(away * Math.tan(Math.PI / 9) * (1080 / 1920));
+	}
 	const blocky = viewOf(shot("face"), person({}), canvas), small = viewOf(shot("face"), person({ neck: 1, head: 2 }), canvas);
 	expect(small.distance).toBeCloseTo(blocky.distance * 2);
 	expect(small.y - 1).toBeCloseTo((blocky.y - 1.5) * 2);

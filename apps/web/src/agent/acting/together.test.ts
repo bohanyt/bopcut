@@ -76,6 +76,10 @@ test("what they hold is known along the way, and what cannot be is told with wha
 	expect(problem({ who: "Dad", do: "look", at: "dor", when: 1 })).toContain('no "dor". Pick one of Ann, Phone, left');
 	expect(problem({ who: "Ann", do: "nod", at: "Dad", when: 1 })).toContain("at: only for offer, give, take, tap, check, look, lean-in, point");
 	expect(problem({ who: "Dad", do: "wave", when: 1 }, { who: "Ann", do: "give", when: 1.5 })).toContain("Dad still does wave until 2.4 s");
+	// An offer lasts until it is taken; only an end that was asked for stays.
+	const taken = read([{ who: "Ann", do: "offer", when: 1 }, { who: "Dad", do: "take", when: 1.7 }]);
+	expect([taken.problems, taken.animation.scenes[0].actions[0].to]).toEqual([[], 1.7]);
+	expect(problem({ who: "Ann", do: "offer", when: 1, until: 3 }, { who: "Dad", do: "take", when: 1.7 })).toContain("Ann still does offer until 3.0 s");
 	expect(problem({ who: "Ann", do: "give", when: 5.6 })).toContain("give needs 0.8 s");
 	// Somebody alone has nobody to offer it to.
 	expect(read([{ who: "Ann", do: "offer", when: 1 }], { cast: [cast[0]] }).problems).toEqual(["scenes[0].actions[0].at: missing. Nobody else is in this scene"]);
