@@ -5,7 +5,7 @@ import { storedMediaFile } from "@/services/storage/server/files";
 import type { TScene } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { placeInstances } from "../review-checks";
-import { checkScene, type Model, type Over, type Problem, readModel } from "./check";
+import { checkScene, type Model, type Over, type Problem, readModel, readSurface } from "./check";
 import { type Clip, contentOf } from "./kept";
 
 /** Lines at most. */
@@ -21,7 +21,7 @@ async function modelOf(projectId: string, mediaId: string): Promise<Model | null
 	const key = `${stored.file} ${info.size} ${info.mtimeMs}`;
 	if (!known.has(key)) {
 		let model: Model | null = null;
-		try { model = readModel(new Uint8Array(await fs.readFile(stored.file))); } catch { /* No GLB, or a broken one: the editor says so. */ }
+		try { const glb = new Uint8Array(await fs.readFile(stored.file)); model = readModel(glb); model = readSurface(glb, model); } catch { /* No GLB, or a broken one: the editor says so. */ }
 		if (known.size >= 60) known.delete(known.keys().next().value!);
 		known.set(key, model);
 	}
@@ -29,9 +29,11 @@ async function modelOf(projectId: string, mediaId: string): Promise<Model | null
 }
 
 const seconds = (value: number) => Math.round(value * 100) / 100;
-const lineOf = ({ from, to, says }: Problem) => `${seconds(from)}${to - from > 0.05 ? `–${seconds(to)}` : ""} s: ${says}.`;
+const lineOf = ({ from, to, says, unseen }: Problem) => `${seconds(from)}${to - from > 0.05 ? `–${seconds(to)}` : ""} s: ${says}${unseen ? " (no camera sees it)" : ""}.`;
 
-/** What an animator would see in the 3D scenes between `from` and `to`, the longest first when there is too much. */
+/** What no camera sees matters least. */
+const first = (a: Problem, b: Problem) => Number(a.unseen ?? false) - Number(b.unseen ?? false);
+/** What an animator would see in the 3D scenes between `from` and `to`, the longest first when there is too much; what no camera sees comes last. */
 export async function actingLines({ projectId, scene, scenes, canvas, from = 0, to = Number.POSITIVE_INFINITY, measure, signal }: {
 	projectId: string; scene: TScene; scenes: readonly TScene[]; canvas: { width: number; height: number }; from?: number; to?: number; measure?: CanvasRenderingContext2D; signal: AbortSignal;
 }): Promise<string[]> {
@@ -72,8 +74,9 @@ export async function actingLines({ projectId, scene, scenes, canvas, from = 0, 
 	const told = new Map<string, Problem & { times: number }>();
 	for (const problem of found) {
 		const key = problem.says.replace(/[\d.]+/g, "0"), was = told.get(key);
-		if (was) was.times++; else told.set(key, { ...problem, times: 1 });
+		if (was) { was.times++; if (!problem.unseen) delete was.unseen; } else told.set(key, { ...problem, times: 1 });
 	}
-	const list = [...told.values()], most = list.length > ACTING_LINES ? [...list].sort((a, b) => b.to - b.from - (a.to - a.from)).slice(0, ACTING_LINES).sort((a, b) => a.from - b.from) : list;
+	const list = [...told.values()], most = list.length > ACTING_LINES ? [...list].sort((a, b) => first(a, b) || b.to - b.from - (a.to - a.from)).slice(0, ACTING_LINES).sort((a, b) => a.from - b.from) : list;
+	most.sort(first);
 	return most.map(({ times, ...problem }) => `${lineOf(problem)}${times > 1 ? ` (${times} times)` : ""}`);
 }

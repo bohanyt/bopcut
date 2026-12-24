@@ -10,7 +10,7 @@ const GAP = 0.05;
 /** 2 is a ball, 1 a box. */
 const CORNERS = 1.4;
 /** How long before it is needed somebody makes room, and keeps it after, in frames; and how softly. */
-const EARLY = 12, SOFTLY = 9, ROUNDS = 3;
+const EARLY = 24, SOFTLY = 15, ROUNDS = 3;
 
 /** The middle of a head on a frame, and how far it reaches from there one way, tipped as it is. */
 function headOf(body: Body, frame: number): { middle: Vec3; reach: (way: Vec3) => number } {

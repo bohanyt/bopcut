@@ -68,8 +68,9 @@ export const overPath = (what: string) => `${isProp(what) ? "part" : "thing"}.${
 /** Turns a thing made elsewhere over in the hand, or back: its front to whoever holds it (180), or to the others (0). */
 export function turnOver({ body, over }: Player, what: string | undefined, time: number, to: 0 | 180): void {
 	if (!what || isProp(what) || (over.get(what) ?? 0) === to) return;
+	// What is turned over right away was so before anybody looked.
+	if (time < 0.3 && !over.has(what)) body.begins(overPath(what), to); else body.ease(overPath(what), time, to);
 	over.set(what, to);
-	body.ease(overPath(what), time, to);
 }
 /** How thick a thing is between the fingers, in units. */
 export const thickOf = (what: string, space: Space): number => { if (space.thick !== undefined) return space.thick; const [grip] = isProp(what) ? propBoxes(what) : [space]; return Math.min(...[0, 1].map((axis) => grip.to[axis] - grip.from[axis])) * (isProp(what) ? PIXEL : 1); };
@@ -81,7 +82,7 @@ export function freely({ body, own }: Pick<Player, "body" | "own">, what: string
 	if (!free) return null;
 	const { place, turn } = body.placed("HandR", frame), { hand, fingers } = body.rig, palm = free.grip === "palm";
 	// A blocky fist is as thick as the arm.
-	return { place: add(add(place, turned(turn, [0, -(palm ? 0.55 : 0.75) * hand, 0])), [0, palm ? (fingers ? 0.02 : 0.125) : 0, 0]), turn: turnOf(0, body.headingOn(frame) + body.easedAt(overPath(what), frame), 0), pivot: free.pivot };
+	return { place: add(add(place, turned(turn, [0, -(palm ? 0.55 : 0.75) * hand, 0])), [0, palm ? (fingers ? body.rig.palm ?? 0.02 : 0.125) : 0, 0]), turn: turnOf(0, body.headingOn(frame) + body.easedAt(overPath(what), frame), 0), pivot: free.pivot };
 }
 /** A place on a thing somebody holds, turned over or not. */
 const onThing = (them: Player, what: string, at: Vec3, frame: number): Vec3 => {

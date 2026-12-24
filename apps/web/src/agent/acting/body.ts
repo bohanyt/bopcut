@@ -146,6 +146,8 @@ export class Body {
 	reach(reach: Reach): Reach { this.reaches.push(reach); return reach; }
 	/** Turns a hand, when it has fingers: a blocky fist looks the same from every side. `way` may ask for anything but the place of this hand. */
 	wrist(wrist: Wrist): void { if (this.rig.fingers) this.wrists.push(wrist); }
+	/** The same, wherever nothing else turns it. */
+	carries(wrist: Wrist): void { if (this.rig.fingers) this.wrists.unshift(wrist); }
 	/** When a hand taps with its finger. */
 	get points(): { side: Side; from: number; to: number }[] { return this.reaches.filter(({ tip }) => tip).map(({ side, from, to }) => ({ side, from, to })); }
 	/** Whether the right hand is held out at a time. */
@@ -158,6 +160,8 @@ export class Body {
 		list.push({ time: Math.max(0, time), value });
 		this.eased.set(path, list);
 	}
+	/** A setting that is so from the start. */
+	begins(path: string, value: number): void { this.eased.set(path, [{ time: 0, value }]); }
 	/** A setting that is known only once the hands are where they go, such as how a phone is turned to the eyes. */
 	aim(path: string, from: number, to: number, angle: (frame: number) => number): void { this.aims.push({ path, from, to, angle }); }
 	aimedAt(path: string, frame: number): number {

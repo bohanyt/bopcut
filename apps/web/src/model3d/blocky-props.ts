@@ -34,9 +34,9 @@ export function inHand({ from, to, thick = to[0] - from[0], edge, pinch }: Space
 	const middle = [0, 1, 2].map((axis) => (from[axis] + to[axis]) / 2), wide = to[0] - from[0];
 	// From between thumb and fingers it goes on past the palm's side, and nearly all of it is seen.
 	if (pinch && thin) {
-		const deep = to[1] - from[1], { at } = pinchAround(thin, deep);
-		// Something thick is held further in, or the thumb would be behind it.
-		return { at: [at[0] + wide / 2 - Math.min(0.25 * wide, 0.16 * hand + 0.7 * deep), at[1], at[2]], shift: [-middle[0], -middle[1], -middle[2]] };
+		const deep = to[1] - from[1], { at, of } = pinchAround(thin, deep);
+		// Something thick is held further in, or the thumb would be behind it, but not in the palm.
+		return { at: [at[0] + wide / 2 - Math.min(0.25 * wide, 0.16 * hand + 0.7 * deep, Math.max(0.02, at[0] - (of?.palm ?? 0))), at[1], at[2]], shift: [-middle[0], -middle[1], -middle[2]] };
 	}
 	return { at: [0.12 * hand + thick / 2, -0.52 * hand, 0], shift: [-middle[0], -middle[1], edge ? Math.max(0, 0.4 * hand + 0.5 * (to[2] - from[2]) - to[2]) : 0] };
 }
