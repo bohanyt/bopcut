@@ -7,10 +7,13 @@ import { isRecord } from "@/services/storage/migrations/transformers/utils";
 import type { SerializedProject } from "@/services/storage/types";
 import { calculateTotalDuration, type TScene } from "@/timeline";
 import { getUserScenes } from "@/timeline/compound";
+import { speedCurve } from "@/retime/curve";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { fileInside } from "./inside";
 import { getRootScene } from "./scene-graph";
-import { packTranscript, sourceTranscript, timelineTranscript, type TranscriptMedia, type TranscriptRange } from "./packed-transcript";
+import { packTranscript, sourceTranscript, timelineTranscript, type TranscriptClip, type TranscriptMedia, type TranscriptRange } from "./packed-transcript";
+import { packSounds, type SoundPart } from "./sound-map";
+import { listenTo, type ListenTo } from "./sound-map-server";
 import { packMatches } from "./transcript-find";
 import { parseSourceWords } from "@/media/words";
 import { foldWord } from "@/media/find-moments/search";
@@ -124,10 +127,46 @@ export function mediaNamed<T extends { id: string; name: string }>(media: readon
 	return matches[0];
 }
 
-/** A stored transcript: of the timeline, or of one media file; a part of it, or (of a file) where `find` is said. */
+type Stored = Awaited<ReturnType<typeof readReviewableProject>>;
+/** The file of a media record in the project's folder, or null when it is not stored there. */
+const fileOf = async (dir: string, { id, diskFile }: Stored["media"][number]) =>
+	(diskFile && /^[\w-]+\.[a-z0-9]{1,10}$/.test(diskFile) && diskFile.startsWith(`${id}.`) ? await fileInside(dir, "media", diskFile) : null);
+
+/** What is heard in clips where no word is stored: silence, laughs and voices, in the seconds the clips are read in. Each file is listened to once, only as far as it is used. */
+async function soundsOf(clips: TranscriptClip[], { dir, media }: Stored, mode: "timeline" | "source", { from = 0, to = Infinity }: TranscriptRange, listen: ListenTo, signal: AbortSignal): Promise<string> {
+	const parts: SoundPart[] = [], notes = new Set<string>(), used = new Map<string, { clip: TranscriptClip; at: (second: number) => number; range: [number, number] }[]>();
+	for (const clip of clips) {
+		if (!clip.mediaId || clip.end <= from || clip.start >= to) continue;
+		const speed = speedCurve({ retime: clip.retime ?? { rate: (clip.sourceEnd - clip.sourceStart) / (clip.end - clip.start) }, trimStart: clip.sourceStart, unit: TICKS_PER_SECOND });
+		const source = (second: number) => clip.sourceStart + speed.sourceAt(second - clip.start);
+		used.set(clip.mediaId, [...(used.get(clip.mediaId) ?? []), { clip, at: (second) => clip.start + speed.clipAt(second - clip.sourceStart), range: [source(Math.max(from, clip.start)), source(Math.min(to, clip.end))] }]);
+	}
+	for (const [id, uses] of used) {
+		const asset = media.find((each) => each.id === id), words = parseSourceWords(asset?.words) ?? [];
+		if (!asset || asset.hasAudio === false) continue;
+		const file = await fileOf(dir, asset);
+		if (!file) { notes.add(`${asset.name} is not stored with the project, so it was not heard.`); continue; }
+		if (!words.length) notes.add(`${asset.name} has no words, so only its silence is told: get_words first.`);
+		try {
+			const { spans, music } = await listen(file, words, { from: Math.min(...uses.map(({ range }) => range[0])), to: Math.max(...uses.map(({ range }) => range[1])), track: asset.audioTrack, signal });
+			for (const { clip, at, range } of uses) parts.push({ name: asset.name, music: music && words.length > 0,
+				words: clip.phrases.flatMap((phrase) => phrase.words ?? [phrase]),
+				spans: spans.filter(({ kind, start, end }) => (kind === "silent" || words.length > 0) && end > range[0] && start < range[1])
+					.map((span) => ({ ...span, start: at(Math.max(span.start, range[0])), end: at(Math.min(span.end, range[1])) })) });
+		} catch (error) {
+			signal.throwIfAborted();
+			notes.add(`${asset.name} could not be heard: ${error instanceof Error ? error.message : String(error)}`);
+		}
+	}
+	if (!parts.length && !notes.size) notes.add("Nothing with sound is there.");
+	return packSounds(parts, { mode, from, to, notes: [...notes] });
+}
+
+/** A stored transcript: of the timeline, or of one media file; a part of it, or (of a file) where `find` is said. With `sounds`, what is heard between the words instead. */
 export async function readTranscriptView(projectId: string, name: string | null, signal: AbortSignal,
-	{ find, sceneId, ...range }: TranscriptRange & { find?: string; sceneId?: string } = {}): Promise<string> {
+	{ find, sceneId, sounds = false, listen = listenTo, ...range }: TranscriptRange & { find?: string; sceneId?: string; sounds?: boolean; listen?: ListenTo } = {}): Promise<string> {
 	const { from = 0, to = Infinity } = range;
+	if (sounds && find !== undefined) throw new Error("Pass sounds or find, not both.");
 	if (!(from >= 0 && to > from)) throw new Error("Pass from and to as seconds, from 0 on, with to after from.");
 	if (sceneId !== undefined && name !== null) throw new Error("Pass media or sceneId, not both: a recording's transcript is the same in every Mix.");
 	if (find !== undefined && name === null) throw new Error("Pass media with find: the recording to search.");
@@ -135,11 +174,12 @@ export async function readTranscriptView(projectId: string, name: string | null,
 	const inside = (end: number) => {
 		if (from > 0 && from >= end) throw new Error(`Nothing is there from ${from}s on: it ends at ${Number(end.toFixed(2))}s.`);
 	};
-	const { root, scenes, media } = await readReviewableProject(projectId, signal, { includeStaged: name === null, timeline: name === null });
+	const stored = await readReviewableProject(projectId, signal, { includeStaged: name === null, timeline: name === null }), { root, scenes, media } = stored;
 	if (name !== null) {
 		const asset = mediaNamed(media, name);
 		const clip = sourceTranscript(asset, media.some((other) => other.id !== asset.id && other.name === asset.name));
 		inside(clip.end);
+		if (sounds) return soundsOf([clip], stored, "source", range, listen, signal);
 		if (find === undefined) return packTranscript([clip], "source", clip.end, range);
 		return packMatches({ name: asset.name, words: parseSourceWords(asset.words) ?? [], query: find, end: clip.end, ...range });
 	}
@@ -148,7 +188,8 @@ export async function readTranscriptView(projectId: string, name: string | null,
 	if (elsewhere) return elsewhere;
 	const end = calculateTotalDuration({ tracks: timeline.tracks }) / TICKS_PER_SECOND;
 	inside(end);
-	return packTranscript(timelineTranscript(timeline, scenes, media), "timeline", end, range);
+	const clips = timelineTranscript(timeline, scenes, media);
+	return sounds ? soundsOf(clips, stored, "timeline", range, listen, signal) : packTranscript(clips, "timeline", end, range);
 }
 
 /** Pauses shorter than this do not move a word's edge (as for recorded takes); shorter ones still keep voice out of cuts. */
@@ -179,8 +220,7 @@ export async function readSilencePlan(projectId: string, options: SilenceOptions
 			if (!used.has(asset.id) || ignored.has(asset.id) || ignored.has(asset.name) || !asset.words?.length || asset.hasAudio === false) continue;
 			signal.throwIfAborted();
 			try {
-				const file = asset.diskFile && /^[\w-]+\.[a-z0-9]{1,10}$/.test(asset.diskFile) && asset.diskFile.startsWith(`${asset.id}.`)
-					? await fileInside(dir, "media", asset.diskFile) : null;
+				const file = await fileOf(dir, asset);
 				if (!file) throw new Error("Its file is not stored with the project.");
 				const pauses = await readPauses(file, signal, asset.audioTrack);
 				if (pausesHeard(asset.words, pauses)) {

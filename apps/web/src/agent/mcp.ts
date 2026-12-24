@@ -298,6 +298,7 @@ export const MCP_TOOLS = [
 				sceneId: { type: "string", description: "A Mix from list_mixes, in the seconds of its own timeline (default the root timeline)." },
 				from: { type: "number", minimum: 0, description: "Read from this second on." }, to: { type: "number", minimum: 0, description: "Read up to this second." },
 				find: { type: "string", description: "With media: only where these words are said, with the lines around them. Other spellings and near misses are found too." },
+				sounds: { type: "boolean", description: "What is heard between the words instead: silence, laughs, and a voice without words (a laugh, a shout, a missed word). Before cutting something funny, so that the reaction stays." },
 			},
 		},
 		annotations: readOnly,
@@ -1321,6 +1322,7 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 				if (typeof args.sceneId !== "string") throw new Error("Pass sceneId from list_mixes.");
 				query.sceneId = args.sceneId;
 			}
+			if (args.sounds === true) query.sounds = "true";
 			return cli("transcript-view", query, workspace, signal);
 		}
 		case "read_link": return structured(await readLink(args, context));

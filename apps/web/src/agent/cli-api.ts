@@ -98,7 +98,7 @@ export async function handleCli(req: Request, action: string, workspace: string)
 					return value === null ? undefined : value.trim() ? Number(value) : NaN;
 				};
 				const result = await readTranscriptView(requested, url.searchParams.get("media"), req.signal,
-					{ from: seconds("from"), to: seconds("to"), find: url.searchParams.get("find") ?? undefined, sceneId: url.searchParams.get("sceneId") ?? undefined });
+					{ from: seconds("from"), to: seconds("to"), find: url.searchParams.get("find") ?? undefined, sceneId: url.searchParams.get("sceneId") ?? undefined, sounds: url.searchParams.get("sounds") === "true" });
 				return new Response(result, { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
 			} catch (error) {
 				return json({ error: error instanceof Error ? error.message : "Could not read the saved transcript." }, 400);
