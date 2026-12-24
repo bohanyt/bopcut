@@ -203,12 +203,25 @@ const handy = (() => {
 	const digits = { fingers: { Index: finger(0.064), Middle: finger(0, 1.1), Pinky: finger(-0.064, 0.85) }, thumb, palm: [[0.03, -0.09, 0.03], [0.03, -0.09, -0.03], [0.03, -0.06, 0]] as Vec3[] }, pinch = pinchOf(digits.fingers.Index.joints, thumb.joints, 0.026)!;
 	return { joints: new Set([...Object.keys(BLOCKY_RIG.joints), "IndexR", "MiddleR", "PinkyR", "ThumbR"]), neck: 1.5, hips: 0.75, head: 1, rig: { ...BLOCKY_RIG, hand: 0.24, fingers: true, pinch, digits } };
 })();
+/** How far the right wrist of a clip is bent, in degrees. */
+const wristOf = (clip: AgentElement, time: number) => { const [x, y, z] = ["X", "Y", "Z"].map((axis) => valueAt(clip, `part.HandR.rotation${axis}`, time)); return Math.round((Math.acos(-turned(turnOf(x, y, z), [0, -1, 0])[1]) * 180) / Math.PI); };
+test("money is held out level in line with the arm, and taken so from its other end (L058)", () => {
+	const money = readOwnThing(boxFile([0.24, 0.11, 0.004]), { grip: "level" });
+	for (const actions of [[{ who: "Ann", do: "offer", when: 1 }, { who: "Dad", do: "take", when: 3 }], [{ who: "Ann", do: "give", at: "Dad", when: 2.6 }]]) for (const [one, other] of [["left", "right"], ["right", "left"]]) {
+		const { animation, problems } = read({ cast: [{ who: "Ann", at: one, holds: "Ticket" }, { who: "Dad", at: other }], actions });
+		files = { Ticket: money };
+		const { scenes, notes } = buildAnimation(animation, { canvas, assets: { ...assets, character: (name: string) => ({ mediaId: name, own: handy }), thing: () => ({ mediaId: "t", own: money }) }, id: "a" }), clips = scenes[0].compound!.elements!, [clip, ann, dad] = ["Ticket", "Ann", "Dad"].map((name) => clips.find((each) => each.name === name)!);
+		expect([problems, notes]).toEqual([[], []]);
+		for (const [who, times] of [[ann, actions.length > 1 ? [1.8, 2.4, 3.1] : [2.9, 3.1]], [dad, [3.45, 3.6]]] as const) for (const time of times) expect([who.name, time, wristOf(who, time) < 45]).toEqual([who.name, time, true]);
+		const front = (time: number) => minus(placeOn(clip, [0, 0.055, 1], time), placeOn(clip, [0, 0.055, 0], time))[1];
+		for (const time of [3.1, 3.35, 3.5]) expect([time, front(time) > 0.7]).toEqual([time, true]);
+	}
+});
 test("the forearm runs straight on into the hand that puts a card in, wherever they come from (L055)", () => {
 	for (const [at, machineAt] of [["left", "right"], ["middle", "right"], ["middle", "left"], ["right", "left"]]) {
 		const { problems, build } = withCabinet({ cast: [{ who: "Ann", at, holds: "Ticket" }], things: [{ what: "Machine", at: machineAt }], actions: [{ who: "Ann", do: "insert", at: "machine.slot", when: 2.5 }] }, readOwnThing(boxFile([0.17, 0.107, 0.005])), { character: (name: string) => ({ mediaId: name, own: handy }) });
 		expect(problems).toEqual([]);
-		const ann = build().named("Ann"), bent = (time: number) => { const [x, y, z] = ["X", "Y", "Z"].map((axis) => valueAt(ann, `part.HandR.rotation${axis}`, time)); return Math.round((Math.acos(-turned(turnOf(x, y, z), [0, -1, 0])[1]) * 180) / Math.PI); };
-		const most = Math.max(...[2.5, 2.7, 2.9].map(bent));
+		const ann = build().named("Ann"), most = Math.max(...[2.5, 2.7, 2.9].map((time) => wristOf(ann, time)));
 		expect([at, machineAt, most, most < 40]).toEqual([at, machineAt, most, true]);
 	}
 });

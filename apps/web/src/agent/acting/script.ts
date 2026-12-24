@@ -507,7 +507,7 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 			const turned = faces ? heading(who, faces, (name) => spotOf(scene.cast.find((each) => each.who === name)?.at ?? at)) : spotOf(at).turned ?? Math.round(towards);
 			const { own } = assets.character(who), low = [{ from: 0, low: spot.sit === true }];
 			const body = new Body(length, { x: spot.x, z: spot.z, y: spotOf(at).y, turned }, { ...(spotOf(at).sit && SIT), ...(holds && CARRY) }, index * 1.7 + order * 2.3, { rig: own?.rig ?? BLOCKY_RIG, legs: own?.legs ?? legsOf(own?.hips), skull: own?.skull, alive: animation.alive });
-			stage.set(who, { body, head: own?.head ?? 1, holds, low, space, own: ownOf, over: new Map(), held: [{ from: 0, what: holds }], puts: [], pulls: [], grips: [], sits: (time) => low.reduce((sits, step) => (step.from <= time ? step.low : sits), false) });
+			stage.set(who, { body, head: own?.head ?? 1, holds, low, space, own: ownOf, over: new Map(), held: [{ from: 0, what: holds }], puts: [], pulls: [], grips: [], lines: [], sits: (time) => low.reduce((sits, step) => (step.from <= time ? step.low : sits), false) });
 		}
 
 		const here = (name: string) => stage.get(name)!.body;
