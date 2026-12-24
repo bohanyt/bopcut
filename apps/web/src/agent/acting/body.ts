@@ -4,9 +4,10 @@
 // A hand can also reach for something in the scene, and the head look at it: solved on every frame, after the body has
 // moved, so the hand stays there while the character leans, and the arm swings past and settles as the rest does.
 import type { AgentKeyframe } from "../elements";
+import { dips, enliven, RATE, spring } from "./alive";
 import { add, after, anglesOf, back, between, BLOCKY_RIG, minus, nearestAngles, type Placed, type Rig, type RigJoint, type Side, size, solveArm, turned, turnOf, unit, type Vec3 } from "./rig";
 
-export const RATE = 30;
+export { RATE };
 type Angles = readonly [number, number, number];
 /** Joints by a short name: upper arms, forearms, thighs, shins, chest, body, head; r and l are the character's own right and left. */
 const JOINTS = { armR: "ArmR", armL: "ArmL", foreR: "ForearmR", foreL: "ForearmL", legR: "LegR", legL: "LegL", shinR: "ShinR", shinL: "ShinL", chest: "Chest", body: "Body", head: "Head" } as const;
@@ -29,20 +30,6 @@ const SPRINGS: Record<Joint, readonly [number, number, number]> = {
 };
 /** Half a blocky leg, in units. */
 const HALF_LEG = 0.375;
-
-function spring(goals: readonly number[], [swings, calm, ahead]: readonly [number, number, number]): number[] {
-	const speed = 2 * Math.PI * swings, steps = 4, dt = 1 / RATE / steps, out = [goals[0]];
-	let value = goals[0], moving = 0;
-	for (let i = 1; i < goals.length; i++) {
-		const goal = goals[Math.min(goals.length - 1, i + ahead)];
-		for (let step = 0; step < steps; step++) {
-			moving += (speed * speed * (goal - value) - 2 * calm * speed * moving) * dt;
-			value += moving * dt;
-		}
-		out.push(value);
-	}
-	return out;
-}
 
 /** The frames to keep, so that straight lines between them stay within `off` of every value. */
 export function thin(values: readonly number[], off: number): number[] {
@@ -90,13 +77,18 @@ export class Body {
 	private done = false;
 	readonly rig: Rig;
 	private readonly halfLeg: number;
+	/** How much of it moves without being asked: see alive.ts. */
+	private readonly alive: number;
+	/** When the head turns quickly, in seconds. */
+	quick: number[] = [];
 	/** What the character goes back to after a gesture. */
 	private base: Required<Pose>;
 	x: number; z: number;
 	turned: number;
 
-	/** `seed` keeps characters side by side from breathing in step. */
-	constructor(readonly length: number, readonly start: { x: number; z: number; turned: number }, base: Pose, private readonly seed: number, { rig = BLOCKY_RIG, halfLeg = HALF_LEG }: { rig?: Rig; /** In units. */ halfLeg?: number } = {}) {
+	/** `seed` keeps characters side by side from moving in step. */
+	constructor(readonly length: number, readonly start: { x: number; z: number; turned: number }, base: Pose, private readonly seed: number, { rig = BLOCKY_RIG, halfLeg = HALF_LEG, alive = 1 }: { rig?: Rig; /** In units. */ halfLeg?: number; /** 0 to 2. */ alive?: number } = {}) {
+		this.alive = alive;
 		this.rig = rig;
 		this.halfLeg = halfLeg;
 		this.base = { ...REST, ...base };
@@ -209,16 +201,23 @@ export class Body {
 				up[i] += Math.abs(Math.cos(phase)) * (run ? 0.09 : 0.045) * share;
 			});
 		}
-		// Breathing, the weight going from leg to leg, and a head that is never quite still: seen most while nothing is said.
+		const { alive } = this, sits = (i: number) => goal.legR[0][i] < -50, walks = times.map((time) => this.strides.some(({ from, to }) => time > from - 0.1 && time < to + 0.1));
 		times.forEach((time, i) => {
-			const breath = Math.sin(2 * Math.PI * 0.27 * time + this.seed), sway = Math.sin(2 * Math.PI * 0.13 * time + this.seed * 2.1), look = Math.sin(2 * Math.PI * 0.21 * time + this.seed * 3.3);
+			const breath = alive * Math.sin(2 * Math.PI * 0.27 * time + this.seed);
 			goal.chest[0][i] += 1.8 * breath;
 			goal.head[0][i] -= 1.4 * breath;
-			goal.head[1][i] += 3.5 * look;
-			goal.body[2][i] += 1.6 * sway;
-			goal.head[2][i] -= 1.8 * sway;
 			goal.armR[2][i] -= 2 * breath;
 			goal.armL[2][i] += 2 * breath;
+		});
+		// Whoever turns takes two small steps, the foot on that side first.
+		this.turns.forEach(({ time: start, value }, n) => {
+			const by = value - (this.turns[n - 1]?.value ?? value);
+			if (Math.abs(by) > 18) (by > 0 ? ["L", "R"] as const : ["R", "L"] as const).forEach((side, order) => times.forEach((time, i) => {
+				const share = (time - start - 0.17 * order) / 0.2;
+				if (share <= 0 || share >= 1 || walks[i] || sits(i)) return;
+				goal[`leg${side}`][0][i] -= 18 * Math.sin(Math.PI * share);
+				goal[`shin${side}`][0][i] += 36 * Math.sin(Math.PI * share);
+			}));
 		});
 		const moved = Object.fromEntries((Object.keys(JOINTS) as Joint[]).map((joint) => [joint, goal[joint].map((values, axis) => {
 			const more = extra(`${joint}.${AXES[axis]}`);
@@ -238,6 +237,11 @@ export class Body {
 			moved.head[1][i] += ahead;
 			moved.chest[1][i] += ahead * 0.18;
 		});
+		const soft = (on: (i: number) => boolean) => spring(times.map((_, i) => (on(i) ? 1 : 0)), [2, 1, 3]), hand = (side: Side) => {
+			const [arm, fore] = [goal[`arm${side}`], goal[`fore${side}`]], elbow = this.rig.joints[`Forearm${side}`]?.at ?? [0, 0, 0], wrist = this.rig.joints[`Hand${side}`]?.at ?? [0, 0, 0];
+			return times.map((_, i) => turned(turnOf(arm[0][i], arm[1][i], arm[2][i]), add(elbow, turned(turnOf(fore[0][i], fore[1][i], fore[2][i]), wrist))));
+		};
+		const aside = alive ? enliven({ joints: moved, heading, hands: { R: hand("R"), L: hand("L") }, still: soft((i) => !walks[i]), stands: soft((i) => !sits(i)), hips: 2 * halfLeg, seed: this.seed, strength: alive }) : times.map(() => 0);
 		for (const { at, height, length } of this.hops) times.forEach((time, i) => {
 			const share = (time - at) / length;
 			if (share >= 0 && share <= 1) up[i] += 4 * height * share * (1 - share);
@@ -249,7 +253,10 @@ export class Body {
 			up[i] -= 2 * halfLeg - Math.max(...reach);
 		});
 		const along = (axis: "x" | "z") => (this.places.length ? spring(times.map((time) => this.placeAt(time)[axis]), [6, 0.95, 2]) : times.map(() => this.start[axis]));
-		this.motion = { times, joints: moved, heading, up, x: along("x"), z: along("z"), eased: new Map([...this.eased].map(([path, steps]) => [path, spring(held(steps), [3.6, 0.8, 1])])) };
+		this.motion = {
+			times, joints: moved, heading, up, x: along("x").map((x, i) => x + aside[i] * Math.cos(radians(heading[i]))), z: along("z").map((z, i) => z - aside[i] * Math.sin(radians(heading[i]))),
+			eased: new Map([...this.eased].map(([path, steps]) => [path, spring(held(steps), [3.6, 0.8, 1])])),
+		};
 		return this.motion;
 	}
 
@@ -268,7 +275,8 @@ export class Body {
 	headingOn(frame: number): number { const { heading } = this.moves(); return heading[Math.max(0, Math.min(heading.length - 1, frame))]; }
 
 	private share(from: number, to: number, springs: readonly [number, number, number]): number[] {
-		return spring(this.held([{ time: -1, value: 0 }, { time: from <= 0.05 ? 0 : from, value: 1 }, { time: to, value: 0 }], this.moves().times), springs);
+		// A hand is quick to get there, and in no hurry to leave.
+		return spring(this.moves().times.map((time) => (time < from && from > 0.05 ? 0 : 1 - Math.min(1, Math.max(0, (time - to) / 0.18)))), springs);
 	}
 	/** Turns an arm to what it reaches for. What it reaches for may hang on another arm, which is solved first; two that wait for each other see the pose. */
 	private solve(side: Side, i: number): void {
@@ -313,7 +321,7 @@ export class Body {
 				times.forEach((_, i) => { last = nearestAngles([joints[joint][0][i], joints[joint][1][i], joints[joint][2][i]], last); last.forEach((angle, axis) => { joints[joint][axis][i] = angle; }); });
 			}
 		}
-		if (!this.looks.length || !this.rig.joints.Head) return;
+		if (!this.rig.joints.Head) return;
 		const looks = this.looks.map((look) => ({ ...look, share: this.share(look.from, look.to, LOOKS) }));
 		times.forEach((_, i) => {
 			const head = this.rig.joints.Head!, above = head.on ? this.placed(head.on, i) : { place: [0, 0, 0] as Vec3, turn: turnOf(0, this.headingOn(i), 0) }, eyes = add(this.placed("Head", i).place, [0, 0.25, 0]);
@@ -330,6 +338,9 @@ export class Body {
 			joints.head[0][i] = limit(joints.head[0][i] + up, 48);
 			joints.head[1][i] = limit(joints.head[1][i] * (1 - 0.8 * most) + aside, 76);
 		});
+		const { dip, quick } = dips(times.map((_, i) => this.headingOn(i) + joints.chest[1][i] + joints.head[1][i]));
+		dip.forEach((by, i) => { joints.head[0][i] += this.alive * by; });
+		this.quick = quick;
 	}
 
 	/** `pixels`: canvas pixels in one unit. */
@@ -342,11 +353,11 @@ export class Body {
 		};
 		for (const joint of Object.keys(JOINTS) as Joint[]) AXES.forEach((axis, i) => {
 			const values = moved[joint][i];
-			if (Math.max(...values) - Math.min(...values) > 0.15 || Math.abs(values[0]) > 0.15) write(`part.${JOINTS[joint]}.rotation${axis}`, values, 0.45);
+			if (Math.max(...values) - Math.min(...values) > 0.15 || Math.abs(values[0]) > 0.15) write(`part.${JOINTS[joint]}.rotation${axis}`, values, 0.65);
 		});
 		write("rotationY", heading, 0.4);
 		write("transform.positionY", up.map((value) => -value * pixels), 0.8);
-		if (this.places.length) for (const [axis, values] of [["X", x], ["Z", z]] as const) write(`transform.position${axis}`, values.map((value) => value * pixels), 0.8);
+		if (this.places.length || this.alive) for (const [axis, values] of [["X", x], ["Z", z]] as const) write(`transform.position${axis}`, values.map((value) => value * pixels), 1.2);
 		for (const [path, values] of eased) write(path, values, 0.4);
 		for (const [path, list] of this.shown) {
 			const sorted = [...list].sort((a, b) => a.time - b.time).filter(({ time }) => time < this.length);

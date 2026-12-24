@@ -55,7 +55,7 @@ test("somebody offers what they hold, the other looks at it and takes it", () =>
 	// The one who offers steps nearer, winds up and leans past where they stay.
 	expect(Number(valueAt(ann, "transform.positionX", 2))).toBeGreaterThan(Number(valueAt(ann, "transform.positionX", 0)) + 200);
 	const lean = (time: number) => Number(valueAt(ann, "part.Chest.rotationX", time));
-	expect(Math.min(...[0.8, 0.85, 0.9, 0.95].map(lean))).toBeLessThan(lean(0.7) - 2);
+	expect(Math.min(...[0.8, 0.85, 0.9, 0.95].map(lean))).toBeLessThan(Math.max(...[0.5, 0.6, 0.7].map(lean)) - 2);
 	expect(lean(1.25)).toBeGreaterThan(lean(2.2) + 2);
 	// The other one looks down at it a moment later, without being asked.
 	expect(Number(valueAt(dad, "part.Head.rotationX", 0.9))).toBeLessThan(6);

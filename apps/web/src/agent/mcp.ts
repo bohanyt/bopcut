@@ -846,6 +846,7 @@ export const MCP_TOOLS = [
 					} } },
 				} } },
 				captions: { type: "boolean", description: "The words as they are said (default true)." },
+				alive: { type: "number", minimum: 0, maximum: 2, description: "How much everybody moves by themselves: weight from leg to leg, breath, blinks, a body that leads its hands. Default 1; 0 for statues, 1.5 for restless people." },
 				start: { type: "number", minimum: 0, description: "Where on the timeline (default 0)." },
 			},
 		},
