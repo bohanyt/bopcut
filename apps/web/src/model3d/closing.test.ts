@@ -5,7 +5,7 @@ import type { Clip } from "@/agent/acting/kept";
 import { freely } from "@/agent/acting/together";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { inHand, propSpace, solidsIn } from "./blocky-props";
-import { bent, type Closed, closedOn, closedOver, type Digit, digitOf, type Digits, type FingerName, handleIn, toLine } from "./closing";
+import { bent, type Closed, closedOn, closedOver, type Digit, digitOf, type Digits, type FingerName, handleIn, piecesIn, toLine } from "./closing";
 import { emptyGeometry, GlbWriter } from "./glb-writer";
 
 /** A short, thick hand with three fingers of three pieces. */
@@ -38,14 +38,26 @@ test("a thicker thing leaves the fingers further open, and corners count", () =>
 
 const FIST: Closed["fingers"] = { Index: [74, 80, 52], Middle: [80, 86, 56], Pinky: [90, 97, 63] };
 test("the thumb of a fist lies over the fingers, on their outside (L044)", () => {
-	const { thumb } = closedOver(digits, FIST, ["Middle", "Index"]), pieces = names.flatMap((name) => bent(digits.fingers[name]!, FIST[name]!)), lines = thumbOf(thumb!), [, end] = lines[2];
-	const middle = bent(digits.fingers.Middle!, FIST.Middle!)[1];
+	const fist = closedOver(digits, FIST, ["Middle", "Index"]), { thumb } = fist, pieces = names.flatMap((name) => piecesIn(digits, fist, name)), lines = thumbOf(thumb!), [, end] = lines[2];
+	const middle = piecesIn(digits, fist, "Middle")[1];
 	expect(toLine(end, middle.a, middle.b)).toBeLessThan(0.08);
 	expect(end[0]).toBeGreaterThan(Math.max(middle.a[0], middle.b[0]) + 0.01);
 	expect(Math.min(...lines.slice(1).flatMap((line) => pieces.map((piece) => between(line, piece))))).toBeGreaterThan(0.045);
 	// The same hand and shape are worked out once.
 	expect(closedOver(digits, FIST, ["Middle", "Index"]).thumb).toBe(thumb);
-	expect(closedOver(digits, FIST, ["Ring"])).toEqual({ fingers: FIST });
+	expect(closedOver(digits, FIST, ["Ring"]).thumb).toBeUndefined();
+});
+
+test("the fingers of a fist lie against each other, on a hand whose fingers stand apart (L046)", () => {
+	const wide = (z: number, slant: number): Digit => { const own = finger(z); return { ...own, joints: own.joints.map(([x, y], i) => [x, y, z + slant * i] as Vec3) }; };
+	const spread: Digits = { ...digits, fingers: { Index: wide(0.064, 0.02), Middle: wide(0, 0), Pinky: wide(-0.072, -0.022) } }, bends = { Index: [86, 100, 66], Middle: [88, 104, 68], Pinky: [92, 106, 70] }, fist = closedOver(spread, bends, ["Middle", "Index"]);
+	const near = (closed: Closed, name: FingerName) => { const [, own] = piecesIn(spread, closed, name), [, middle] = piecesIn(spread, closed, "Middle"); return Math.max(toLine(own.a, middle.a, middle.b), toLine(own.b, middle.a, middle.b)); };
+	for (const name of ["Index", "Pinky"] as const) {
+		// Two thicknesses are 0.06; bent alone, they go on standing apart.
+		expect([name, near(fist, name) < 0.075, near(fist, name) > 0.04, near({ fingers: bends }, name) > 0.1]).toEqual([name, true, true, true]);
+	}
+	// One finger alone has nothing to lie against.
+	expect(closedOver(spread, { Index: [2, 2, 2], Middle: [2, 2, 2], Pinky: [90, 97, 63] }, ["Pinky"]).turns).toBeUndefined();
 });
 
 test("what hangs from a hand hangs in its fingers, not beside them (L045)", () => {
@@ -81,13 +93,13 @@ test("a thumb in its own fingers is told about, and one that lies over them is n
 	const glb = file.finish({ asset: { version: "2.0" }, scene: 0, scenes: [{ nodes: top }], nodes: nodes as never, meshes: meshes as never, materials: [{}] }), model = readSurface(glb, readModel(glb));
 	const look = (thumb: readonly Vec3[]) => {
 		const params: Record<string, number> = {}, joint = (name: string, angles: readonly number[]) => ["X", "Y", "Z"].forEach((axis, i) => { params[`part.${name}.rotation${axis}`] = angles[i]; });
-		for (const name of names) FIST[name]!.forEach((bend, i) => joint(`${name}R${i ? i + 1 : ""}`, [0, 0, bend]));
+		for (const name of names) closedOver(digits, FIST, ["Middle", "Index"]).turns![name]!.forEach((angles, i) => joint(`${name}R${i ? i + 1 : ""}`, angles));
 		thumb.forEach((angles, i) => joint(`ThumbR${i ? i + 1 : ""}`, angles));
 		const clip = { id: "a", name: "Ann", mediaId: "a", startTime: 0, duration: 2 * TICKS_PER_SECOND, params, animations: {} } as unknown as Clip;
 		return checkScene({ clips: [clip], models: new Map([["a", model]]), canvas: { width: 1080, height: 1920 }, length: 2 }).map(({ says }) => says).filter((says) => says.includes("thumb"));
 	};
 	expect(look(closedOver(digits, FIST, ["Middle", "Index"]).thumb!)).toEqual([]);
-	// Its ends bent half as far again go into them.
-	const inside = closedOver(digits, FIST, ["Middle", "Index"]).thumb!.map((angles, i) => angles.map((value) => value * (i ? 1.5 : 0.9)) as Vec3);
+	// The thumb of a hand whose fingers are only bones goes into them.
+	const inside = closedOver({ ...digits, fingers: Object.fromEntries(names.map((name) => [name, { ...digits.fingers[name]!, thick: 0.002 }])), thumb: { ...digits.thumb!, thick: 0.002 } }, FIST, ["Middle", "Index"]).thumb!;
 	expect(look(inside)).toEqual([expect.stringContaining("the thumb of Ann's right hand goes into its own fingers. Turn it off with part.ThumbR")]);
 });

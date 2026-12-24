@@ -57,6 +57,7 @@ New entries take the next ID. `apps/web/src/agent/mistake-ledger.test.ts` fails 
 | L043 | A sword and a microphone hung before the hand that held them: fingers were bent by how thick the whole thing is, up to its guard or head, and not until they touched it. | #2187 | `apps/web/src/model3d/closing.test.ts` › fingers bend until they are around a stick, neither in it nor beside it, whatever is wider above (L043) |
 | L044 | The thumb of a fist stuck out to the camera: it turned by the same angles on every hand, wherever its bones lie. | #2187 | `apps/web/src/model3d/closing.test.ts` › the thumb of a fist lies over the fingers, on their outside (L044) |
 | L045 | A bag floated beside the fist that carried it: it hung from the middle of the hand and not from its bent fingers. | #2188 | `apps/web/src/model3d/closing.test.ts` › what hangs from a hand hangs in its fingers, not beside them (L045) |
+| L046 | A fist opened like a fan, its little finger off by itself and its thumb hooked in the air: every finger bent about one axis, so it kept the slant it has in an open hand. | #2189 | `apps/web/src/model3d/closing.test.ts` › the fingers of a fist lie against each other, on a hand whose fingers stand apart (L046) |
 
 ## Scorecard
 
