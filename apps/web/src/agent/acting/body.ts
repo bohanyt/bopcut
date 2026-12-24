@@ -5,6 +5,7 @@
 // moved, so the hand stays there while the character leans, and the arm swings past and settles as the rest does.
 import type { AgentKeyframe } from "../elements";
 import { dips, enliven, RATE, spring } from "./alive";
+import type { Skull } from "@/model3d/own-character";
 import { hipsFor, type Legs, legsOf, planFeet, solveLeg } from "./feet";
 import { add, after, anglesOf, back, between, BLOCKY_RIG, minus, nearestAngles, type Placed, type Rig, type RigJoint, type Side, size, solveArm, turned, turnOf, unit, type Vec3 } from "./rig";
 
@@ -49,6 +50,8 @@ type Step = { time: number; value: number };
 /** A hand that goes to a place in the scene and stays there. `goal`: where, at a frame, for its wrist or, with `tip`, for the end of the hand. */
 export type Reach = { side: Side; from: number; to: number; goal: (frame: number, shoulder: Vec3) => Vec3; tip?: boolean; /** It stops there, instead of swinging past. */ calm?: boolean; /** How near it came, in units. */ off?: number };
 type Look = { from: number; to: number; at: (frame: number) => Vec3; /** How much of the way up or down the head goes; the eyes do the rest. */ nods: number };
+/** A blocky head. */
+const SKULL: Skull = { from: [-0.25, 0, -0.25], to: [0.25, 0.5, 0.25] };
 /** Every value on every frame. */
 type Motion = { times: number[]; joints: Record<Joint, number[][]>; heading: number[]; up: number[]; x: number[]; z: number[]; eased: Map<string, number[]> };
 const REACHES = [2.1, 0.68, 4] as const, REACHES_CALMLY = [4.4, 0.92, 3] as const, LOOKS = [6, 0.72, 2] as const;
@@ -73,10 +76,15 @@ export class Body {
 	private readonly eased = new Map<string, Step[]>();
 	private readonly reaches: (Reach & { share?: number[] })[] = [];
 	private readonly looks: Look[] = [];
+	private readonly aims: { path: string; from: number; to: number; angle: (frame: number) => number }[] = [];
+	private aimed = new Map<string, Map<number, number>>();
+	/** How far it keeps off on each frame, so that heads do not meet (see apart.ts). */
+	private off?: { x: number[]; z: number[] };
 	private readonly solved = { R: new Set<number>(), L: new Set<number>() };
 	private motion?: Motion;
 	private done = false;
 	readonly rig: Rig;
+	readonly skull: Skull;
 	private readonly legs: Legs;
 	/** How much of it moves without being asked: see alive.ts. */
 	readonly alive: number;
@@ -90,10 +98,11 @@ export class Body {
 	turned: number;
 
 	/** `seed` keeps characters side by side from moving in step. */
-	constructor(readonly length: number, readonly start: { x: number; z: number; turned: number }, base: Pose, private readonly seed: number, { rig = BLOCKY_RIG, legs = legsOf(), alive = 1 }: { rig?: Rig; legs?: Legs; /** 0 to 2. */ alive?: number } = {}) {
+	constructor(readonly length: number, readonly start: { x: number; z: number; turned: number }, base: Pose, private readonly seed: number, { rig = BLOCKY_RIG, legs = legsOf(), skull = SKULL, alive = 1 }: { rig?: Rig; legs?: Legs; skull?: Skull; /** 0 to 2. */ alive?: number } = {}) {
 		this.alive = alive;
 		this.rig = rig;
 		this.legs = legs;
+		this.skull = skull;
 		this.base = { ...REST, ...base };
 		({ x: this.x, z: this.z, turned: this.turned } = start);
 		this.turns = [{ time: 0, value: start.turned }];
@@ -140,6 +149,32 @@ export class Body {
 		list.push({ time: Math.max(0, time), value });
 		this.eased.set(path, list);
 	}
+	/** A setting that is known only once the hands are where they go, such as how a phone is turned to the eyes. */
+	aim(path: string, from: number, to: number, angle: (frame: number) => number): void { this.aims.push({ path, from, to, angle }); }
+	aimedAt(path: string, frame: number): number {
+		const mine = this.aims.filter((aim) => aim.path === path);
+		if (!mine.length) return 0;
+		const known = this.aimed.get(path) ?? new Map<number, number>(), before = known.get(frame);
+		if (before !== undefined) return before;
+		this.aimed.set(path, known);
+		// Whoever asks on the way to the answer sees it straight.
+		known.set(frame, 0);
+		const value = mine.reduce((sum, { from, to, angle }) => { const share = this.share(from, to, REACHES_CALMLY)[Math.max(0, Math.min(this.moves().times.length - 1, frame))]; return share > 1e-3 ? sum + (angle(frame) - sum) * Math.min(1, share) : sum; }, 0);
+		known.set(frame, value);
+		return value;
+	}
+	/** Everything again, further off by this much on each frame. */
+	again({ x, z }: { x: readonly number[]; z: readonly number[] }): void {
+		this.off = { x: x.map((value, i) => value + (this.off?.x[i] ?? 0)), z: z.map((value, i) => value + (this.off?.z[i] ?? 0)) };
+		this.motion = undefined;
+		this.done = false;
+		this.solved.R.clear();
+		this.solved.L.clear();
+		this.aimed.clear();
+		for (const reach of this.reaches) delete reach.off;
+	}
+	/** How many frames there are. */
+	get frames(): number { return this.moves().times.length; }
 	hop(at: number, height: number, length: number): void { this.hops.push({ at, height, length }); }
 	/** Turns to face `heading` (0: the camera, 90: the picture's right), the short way. */
 	turn(time: number, heading: number): void {
@@ -197,7 +232,7 @@ export class Body {
 		// The head turns first, the rest follows.
 		const wanted = held(this.turns), heading = spring(wanted, [3.3, 0.74, 1]);
 		const along = (axis: "x" | "z") => (this.places.length ? spring(times.map((time) => this.placeAt(time)[axis]), [6, 0.95, 2]) : times.map(() => this.start[axis]));
-		const [x, z] = [along("x"), along("z")], feet = planFeet({ x, z, heading, legs, runs: (i) => this.strides.some(({ from, to, run }) => run && times[i] >= from && times[i] <= to) });
+		const [x, z] = (["x", "z"] as const).map((axis) => { const way = along(axis); return this.off ? way.map((value, i) => value + this.off![axis][i]) : way; }), feet = planFeet({ x, z, heading, legs, runs: (i) => this.strides.some(({ from, to, run }) => run && times[i] >= from && times[i] <= to) });
 		for (const { from, to, run } of this.strides) {
 			const arm = run ? 50 : 26;
 			times.forEach((time, i) => {
@@ -215,6 +250,8 @@ export class Body {
 				goal.head[0][i] -= (run ? 9 : 2) * share;
 			});
 		}
+		// In a skirt the knees stay together.
+		if (legs.skirt) for (const joint of ["legR", "legL", "shinR", "shinL"] as const) goal[joint][0] = goal[joint][0].map((value, i) => (goal.legR[0][i] < -50 || goal.legL[0][i] < -50 ? value : value * 0.35));
 		const { alive } = this, sits = (i: number) => goal.legR[0][i] < -50, walks = times.map((time) => this.strides.some(({ from, to }) => time > from - 0.1 && time < to + 0.1));
 		times.forEach((time, i) => {
 			const breath = alive * Math.sin(2 * Math.PI * 0.27 * time + this.seed);
@@ -378,6 +415,7 @@ export class Body {
 	keyframes(pixels: number): AgentKeyframe[] {
 		this.settleAll();
 		const { times, joints: moved, heading, up, x, z, eased } = this.moves();
+		for (const path of new Set(this.aims.map((aim) => aim.path))) eased.set(path, times.map((_, i) => this.aimedAt(path, i)));
 		const keys: AgentKeyframe[] = [];
 		const write = (path: string, values: readonly number[], off: number) => {
 			for (const i of thin(values, off)) keys.push({ path, time: Math.round(times[i] * 1e4) / 1e4, value: Math.round(values[i] * 1000) / 1000, easing: "linear" });
@@ -388,7 +426,7 @@ export class Body {
 		});
 		write("rotationY", heading, 0.4);
 		write("transform.positionY", up.map((value) => -value * pixels), 0.8);
-		if (this.places.length || this.alive) for (const [axis, values] of [["X", x], ["Z", z]] as const) write(`transform.position${axis}`, values.map((value) => value * pixels), 1.2);
+		if (this.places.length || this.alive || this.off) for (const [axis, values] of [["X", x], ["Z", z]] as const) write(`transform.position${axis}`, values.map((value) => value * pixels), 1.2);
 		for (const [path, values] of eased) write(path, values, 0.4);
 		for (const [path, list] of this.shown) {
 			const sorted = [...list].sort((a, b) => a.time - b.time).filter(({ time }) => time < this.length);

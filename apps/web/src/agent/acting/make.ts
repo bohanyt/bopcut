@@ -297,7 +297,7 @@ export async function makeAnimation(args: Args, context: Context) {
 	const { failed, staged } = await sent(ops, `Animation ${String(name)}`, projectId, root.id, context);
 	const changes = await keepEdits();
 	stage("looking over the acting");
-	const check = await lookOver();
+	const check = [...built.unseen, ...await lookOver()];
 	const at = (time: number) => Math.round((time + (start as number)) * 100) / 100;
 
 	/** Remembers how this version was made, and does again on it what was changed on the one before. */

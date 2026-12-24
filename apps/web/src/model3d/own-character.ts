@@ -82,7 +82,10 @@ const RIG: readonly RigJoint[] = ["Body", "Chest", "Head", "ArmR", "ForearmR", "
 
 /** A leg that hangs straight down: where its hip is, seen from between the feet, and how long it is above and below the knee (0: it has none). */
 export type Leg = { hip: Vec3; upper: number; lower: number };
-export type Legs = Record<"R" | "L", Leg>;
+/** `skirt`: a skirt or a sarong hangs on both, so they part little. */
+export type Legs = Record<"R" | "L", Leg> & { skirt?: true };
+/** The space a head takes with its hair, hat and glasses, seen from its joint (units). */
+export type Skull = { from: Vec3; to: Vec3 };
 
 export type OwnCharacter = {
 	/** The file, with the things it holds in its right hand (see buildBlockyCharacter). */
@@ -91,7 +94,7 @@ export type OwnCharacter = {
 	joints: ReadonlySet<string>; missing: JointName[];
 	/** How high its neck and hips are, in units; and its head beside a blocky one, 1 (as large, or smaller) to 2. */
 	neck: number; hips: number; head: number;
-	rig: Rig; legs?: Legs;
+	rig: Rig; legs?: Legs; skull?: Skull;
 	/** The mouth it has while nothing else is asked for, when that is a part of its own. */
 	rest?: string;
 };
@@ -168,7 +171,9 @@ export function readOwnCharacter(glb: Uint8Array, parts: Readonly<Record<string,
 	}
 	const hip = middle(stands.get("LegR")?.place, stands.get("LegL")?.place)?.[1] ?? HIPS;
 
-	const leg = (side: "R" | "L"): Leg | null => { const hip = stands.get(`Leg${side}`)?.place, knee = stands.get(`Shin${side}`)?.place[1]; return hip && hip[1] > 0.05 ? { hip, upper: hip[1] - (knee ?? 0), lower: knee ?? 0 } : null; }, right = leg("R"), left = leg("L"), legs = right && left ? { R: right, L: left } : undefined;
+	const leg = (side: "R" | "L"): Leg | null => { const hip = stands.get(`Leg${side}`)?.place, knee = stands.get(`Shin${side}`)?.place[1]; return hip && hip[1] > 0.05 ? { hip, upper: hip[1] - (knee ?? 0), lower: knee ?? 0 } : null; }, right = leg("R"), left = leg("L"), legs: Legs | undefined = right && left ? { R: right, L: left } : undefined;
+	const { skull, skirt } = shapeOfSkin(glb, to, json, worlds, { placed, head: found.get("Head"), legs: [found.get("LegR"), found.get("LegL")], neck: stands.get("Head")?.place, knee: stands.get("ShinR")?.place[1] ?? 0 });
+	if (legs && skirt) legs.skirt = true;
 	const rig: Rig = { joints: {}, hand: 0.08 };
 	for (const name of RIG) {
 		const stand = stands.get(name), above = stand?.on && stands.get(stand.on);
@@ -186,7 +191,7 @@ export function readOwnCharacter(glb: Uint8Array, parts: Readonly<Record<string,
 	if (found.has("FingersR") || found.has("FingersL")) rig.hand = Math.max(rig.hand, 0.16);
 
 	return {
-		rig, ...(rests.length && { rest: rests[0] }), joints: new Set(found.keys()), legs, missing: EXPECTED.filter((name) => !found.has(name)), neck: stands.get("Head")?.place[1] ?? NECK, hips: hip > 0.05 ? hip : HIPS, head: found.has("Head") && highest > top[1] ? Math.min(2, Math.max(1, ((highest - top[1]) * size) / HEAD)) : 1,
+		rig, ...(rests.length && { rest: rests[0] }), joints: new Set(found.keys()), legs, ...(skull && { skull }), missing: EXPECTED.filter((name) => !found.has(name)), neck: stands.get("Head")?.place[1] ?? NECK, hips: hip > 0.05 ? hip : HIPS, head: found.has("Head") && highest > top[1] ? Math.min(2, Math.max(1, ((highest - top[1]) * size) / HEAD)) : 1,
 		build: (props = []) => {
 			const out = read(), list = (out.nodes ??= []), taken = new Set<string>([...JOINT_NAMES, ...found.keys(), "Character", ...props]);
 			// The names are the joints' now.
@@ -217,6 +222,49 @@ export function readOwnCharacter(glb: Uint8Array, parts: Readonly<Record<string,
 			});
 		},
 	};
+}
+
+/** The numbers of an accessor, item by item; null for what is stored in a way this does not read. */
+function reader(glb: Uint8Array, jsonEnd: number, json: Gltf, index: number | undefined): { count: number; at: (item: number, part: number) => number } | null {
+	const accessor = json.accessors?.[index ?? -1] as { bufferView?: number; byteOffset?: number; componentType?: number; count?: number; type?: string; sparse?: unknown } | undefined, view = json.bufferViews?.[accessor?.bufferView ?? -1] as { buffer: number; byteOffset?: number; byteLength?: number; byteStride?: number } | undefined;
+	if (!accessor?.count || !view || accessor.sparse || json.buffers?.[view.buffer]?.uri !== undefined) return null;
+	const wide = accessor.type === "VEC4" ? 4 : accessor.type === "VEC3" ? 3 : 1, size = accessor.componentType === 5126 ? 4 : accessor.componentType === 5123 ? 2 : accessor.componentType === 5121 ? 1 : 0;
+	const step = view.byteStride ?? wide * size, start = glb.byteOffset + jsonEnd + 8 + (view.byteOffset ?? 0) + (accessor.byteOffset ?? 0);
+	if (!size || start + step * (accessor.count - 1) + wide * size > glb.byteOffset + glb.length) return null;
+	const data = new DataView(glb.buffer);
+	return { count: accessor.count, at: (item, part) => { const place = start + item * step + part * size; return size === 4 ? data.getFloat32(place, true) : size === 2 ? data.getUint16(place, true) : data.getUint8(place); } };
+}
+
+/** What only the surface of a model tells: how large its head is with all that is on it, and whether something hangs on both legs below the knees. */
+function shapeOfSkin(glb: Uint8Array, jsonEnd: number, json: Gltf, worlds: ReadonlyMap<number, Matrix>, { placed, head, legs, neck, knee }: { placed: Matrix; head?: number; legs: readonly (number | undefined)[]; neck?: Vec3; knee: number }): { skull?: Skull; skirt: boolean } {
+	const nodes = json.nodes ?? [], under = (root: number | undefined): Set<number> => { const all = new Set<number>(), walk = (index: number) => { if (all.has(index) || !nodes[index]) return; all.add(index); nodes[index].children?.forEach(walk); }; if (root !== undefined) walk(root); return all; };
+	const ofHead = under(head), [ofRight, ofLeft] = legs.map(under), from: Vec3 = [Infinity, Infinity, Infinity], to: Vec3 = [-Infinity, -Infinity, -Infinity];
+	const grow = (place: Vec3) => place.forEach((value, axis) => { from[axis] = Math.min(from[axis], value); to[axis] = Math.max(to[axis], value); });
+	let skirt = false;
+	for (const [index, world] of worlds) {
+		const { mesh, skin } = nodes[index], bones = skin === undefined ? undefined : json.skins?.[skin];
+		for (const { attributes = {} } of json.meshes?.[mesh ?? -1]?.primitives ?? []) {
+			if (!bones) {
+				const { min, max } = json.accessors?.[attributes.POSITION ?? -1] ?? {};
+				if (ofHead.has(index) && min && max) for (let corner = 0; corner < 8; corner++) grow(at(times(placed, world), [0, 1, 2].map((i) => (corner >> i & 1 ? max : min)[i]) as Vec3));
+				continue;
+			}
+			const own = skinned(glb, jsonEnd, json, bones, worlds), [places, joints, weights] = [attributes.POSITION, attributes.JOINTS_0, attributes.WEIGHTS_0].map((each) => reader(glb, jsonEnd, json, each));
+			if (!own || !places || !joints || !weights || weights.count < places.count || joints.count < places.count) continue;
+			const stands = times(placed, own), side = bones.joints.map((joint) => (ofHead.has(joint) ? 1 : ofRight.has(joint) ? 2 : ofLeft.has(joint) ? 3 : 0));
+			let both = 0;
+			for (let item = 0; item < places.count; item++) {
+				const share = [0, 0, 0, 0];
+				for (let i = 0; i < 4; i++) share[side[joints.at(item, i)] ?? 0] += weights.at(item, i);
+				const all = share[0] + share[1] + share[2] + share[3];
+				if (!all || (share[1] <= all / 2 && !(share[2] && share[3]))) continue;
+				const place = at(stands, [places.at(item, 0), places.at(item, 1), places.at(item, 2)]);
+				if (share[1] > all / 2) grow(place); else if (Math.min(share[2], share[3]) > 0.08 * all && place[1] < knee) both++;
+			}
+			if (both > places.count * 0.05) skirt = true;
+		}
+	}
+	return { skirt, ...(neck && from[0] < to[0] && { skull: { from: minus(from, neck), to: minus(to, neck) } }) };
 }
 
 /** Where every node of the file's scene is. */

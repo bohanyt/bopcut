@@ -88,7 +88,7 @@ export const GESTURES = {
 		act: (body, from, to) => { every(from, to - 0.1, 0.13).forEach((at, i) => body.pose(at, { chest: [i % 2 ? -14 : -8, 0, 0], head: [i % 2 ? -18 : -11, 0, 4] })); body.back(to, "chest", "head"); },
 	},
 	type: {
-		what: "types on a keyboard", hands: true, length: 2,
+		what: "types on a keyboard, or on what they hold", hands: true, length: 2,
 		act: (body, from, to) => { every(from, to, 0.11).forEach((at, i) => { const side = i % 2 ? -9 : 9; body.pose(at, { armR: [-30, 8, 4], armL: [-30, -8, -4], foreR: [-58 - side, 0, 0], foreL: [-58 + side, 0, 0], head: [8, side / 4, 0] }); }); body.back(to); },
 	},
 	"hold-out": {

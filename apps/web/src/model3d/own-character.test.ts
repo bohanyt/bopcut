@@ -139,3 +139,25 @@ test("the fingers of a hand are joints of their own, and what it holds lies in t
 	expect(places.Phone[1]).toBeLessThan(0.8);
 	expect((json.nodes as Node[]).filter(({ name }) => name === "Phone")).toHaveLength(1);
 });
+
+test("a skirt around both legs is noticed, and the head is as wide as its hair", () => {
+	/** Two rows of points under the hips; `share`: how far those on each side follow the other leg. */
+	const dressed = (share: number) => {
+		const file = new GlbWriter(), skirt = emptyGeometry(), hair = emptyGeometry(), follows: number[] = [];
+		const point = (into: typeof skirt, place: V) => { into.pos.push(...place); into.normal.push(0, 0, 1); into.uv.push(0, 0); into.idx.push(into.idx.length); };
+		// Seen from the first bone of each skin, where the file has no matrices for it.
+		for (const y of [-0.2, -0.6, -0.8]) for (const left of [0, 1]) { point(skirt, [left * 0.2, y, 0.1]); follows.push(left ? 1 - share : share); }
+		for (const place of [[-0.4, 0, -0.3], [0.4, 0.7, 0.35], [0, 0.2, 0]] as V[]) point(hair, place);
+		const nodes: Node[] = [
+			{ name: "Head", translation: [0, 1.5, 0], children: [7] }, { name: "ArmR", translation: [-0.3, 1.4, 0] }, { name: "ArmL", translation: [0.3, 1.4, 0] },
+			{ name: "LegR", translation: [-0.1, 0.9, 0], children: [5] }, { name: "LegL", translation: [0.1, 0.9, 0], children: [6] }, { name: "ShinR", translation: [0, -0.45, 0] }, { name: "ShinL", translation: [0, -0.45, 0] },
+			{ name: "Hair", translation: [0, 0, 0] }, { name: "Cloth", mesh: 0, skin: 0 }, { name: "Locks", mesh: 1, skin: 1 },
+		];
+		const meshes = [{ primitives: [file.primitive(skirt, 0, follows)] }, { primitives: [file.primitive(hair, 0, [0, 0, 0])] }];
+		return readOwnCharacter(file.finish({ asset: { version: "2.0" }, scene: 0, scenes: [{ nodes: [0, 1, 2, 3, 4, 8, 9] }], nodes, meshes, skins: [{ joints: [3, 4] }, { joints: [0, 7] }], materials: [{ name: "One" }] }));
+	};
+	const skirt = dressed(0.4), trousers = dressed(0);
+	expect([skirt.legs?.skirt, trousers.legs?.skirt]).toEqual([true, undefined]);
+	expect(trousers.skull!.from).toEqual([-0.4, 0, -0.3].map((value) => expect.closeTo(value, 2)) as unknown as V);
+	expect(trousers.skull!.to).toEqual([0.4, 0.7, 0.35].map((value) => expect.closeTo(value, 2)) as unknown as V);
+});

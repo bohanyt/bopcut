@@ -65,7 +65,8 @@ test("a thing goes from hand to hand as one clip, upright, without a jump, its f
 	expect(front(2.4)[0]).toBeGreaterThan(0.5);
 	expect(front(4)[0]).toBeGreaterThan(0.5);
 	// To read it, they half turn to the viewer; its front still looks at them.
-	expect(front(5.8)[2]).toBeLessThan(-0.7);
+	const [ahead, up, back] = front(5.8);
+	expect([ahead * 0.64 + back * 0.77 < 0, up > 0.5, Math.hypot(ahead, up, back)]).toEqual([true, true, expect.closeTo(1)]);
 	for (let time = 0.1; time < 6.9; time += 1 / 30) expect([time, size(minus(foot(time + 1 / 30), foot(time))) < 0.42]).toEqual([time, true]);
 	// Nothing is written on the characters for it.
 	expect(clips.flatMap(({ keyframes = [] }) => keyframes).some(({ path }) => /Ticket|^thing/.test(path))).toBe(false);
