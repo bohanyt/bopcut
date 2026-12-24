@@ -232,7 +232,7 @@ export function checkLines({ root, scenes, assets, canvas, background, fps, meas
 	if (uncaptioned) {
 		lines.push({
 			rank: 2, kind: "no-captions", text: `${uncaptioned} words are spoken in this tall video and no captions show them`,
-			fix: 'add {"op":"captions","count":3} once the cuts are done; leave it only if the person wants none, or the recording already shows its words',
+			fix: 'send {"op":"captions","count":3} after the last cut. A talking short needs them also when nobody asked for them: many watch without sound. Skip them only if the person said no captions, or the recording already shows its words',
 		});
 	}
 	if (!lines.length) return [];

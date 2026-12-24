@@ -148,7 +148,7 @@ test("a tall video in which somebody talks without captions is told of until it 
 	const look = (root: TScene, more = {}) => afterDraftChecks({ before: { root: empty, scenes: [empty] }, after: { root, scenes: [root] }, assets: heard, canvas: tall, fps: 30, measure, ...more });
 	const hook = caption("hook", 0, { content: "THE PRINTER", fontSize: 1.5 });
 	expect(look(timeline([talk()], [hook]))).toEqual([
-		'15 words are spoken in this tall video and no captions show them: add {"op":"captions","count":3} once the cuts are done; leave it only if the person wants none, or the recording already shows its words.',
+		'15 words are spoken in this tall video and no captions show them: send {"op":"captions","count":3} after the last cut. A talking short needs them also when nobody asked for them: many watch without sound. Skip them only if the person said no captions, or the recording already shows its words.',
 	]);
 	// Captioned, by the op or by texts put there by hand; a wide frame; a muted recording; one whose words nobody heard; a few words.
 	expect(look(timeline([talk()], [{ ...hook, captionOf: "a" } as TextElement]))).toEqual([]);
