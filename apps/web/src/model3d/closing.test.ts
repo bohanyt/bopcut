@@ -2,9 +2,10 @@ import { expect, test } from "bun:test";
 import { add, after, LEVEL, minus, size, turned, turnOf, type Turn, type Vec3 } from "@/agent/acting/rig";
 import { checkScene, readModel, readSurface } from "@/agent/acting/check";
 import type { Clip } from "@/agent/acting/kept";
+import { freely } from "@/agent/acting/together";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { inHand, propSpace, solidsIn } from "./blocky-props";
-import { bent, type Closed, closedOn, closedOver, type Digit, digitOf, type Digits, type FingerName, toLine } from "./closing";
+import { bent, type Closed, closedOn, closedOver, type Digit, digitOf, type Digits, type FingerName, handleIn, toLine } from "./closing";
 import { emptyGeometry, GlbWriter } from "./glb-writer";
 
 /** A short, thick hand with three fingers of three pieces. */
@@ -45,6 +46,16 @@ test("the thumb of a fist lies over the fingers, on their outside (L044)", () =>
 	// The same hand and shape are worked out once.
 	expect(closedOver(digits, FIST, ["Middle", "Index"]).thumb).toBe(thumb);
 	expect(closedOver(digits, FIST, ["Ring"])).toEqual({ fingers: FIST });
+});
+
+test("what hangs from a hand hangs in its fingers, not beside them (L045)", () => {
+	const { fingers } = closedOn(digits, [handleIn(digits)]), body = { rig: hand, placed: () => ({ place: [0, 1, 0], turn: LEVEL }), headingOn: () => 0, easedAt: () => 0 };
+	const { place } = freely({ body, own: () => ({ free: { grip: "hang", pivot: [0, 0.4, 0] } }) } as never, "Bag", 0)!, off = minus(place, [0, 1, 0]);
+	for (const name of names) {
+		const { joints, thick } = digits.fingers[name]!, z = joints[0][2], near = bent(digits.fingers[name]!, fingers[name]!).map(({ a, b }) => toLine([off[0], off[1], z], a, b));
+		// Every finger lies on the handle, and more than one piece of it goes around.
+		expect([name, Math.min(...near) > thick + 0.018 - 0.005, near.filter((far) => far < thick + 0.03).length > 1]).toEqual([name, true, true]);
+	}
 });
 
 test("a finger is as thick as its skin says, and ends in the middle of its round end", () => {

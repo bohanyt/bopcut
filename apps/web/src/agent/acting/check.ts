@@ -154,7 +154,8 @@ export class Actor {
 	get talks(): number[] { return Object.entries(this.clip.animations).filter(([path]) => /^part\.Mouth.*\.(position|scale|rotation)/.test(path)).flatMap(([, { keys }]) => (keys.length > 2 ? keys.map(({ time }) => this.from + time / TICKS_PER_SECOND) : [])); }
 }
 
-export type Problem = { from: number; to: number; says: string; /** No camera sees it. */ unseen?: true };
+export type Problem = { from: number; to: number; says: string; /** No camera sees it. */ unseen?: true; /** Where it is seen best: a time, and that part of the picture (see FrameArea). */ look?: Look };
+export type Look = { at: number; area: [number, number, number, number] };
 /** What stands over the picture: a caption or a title. Its middle and its size, where 0 is the middle of the picture and 1 its right or lower edge. */
 export type Over = { name: string; from: number; to: number; x: number; y: number; wide: number; high: number };
 
@@ -169,13 +170,13 @@ export function checkScene({ clips, models, canvas, length, over = [] }: { clips
 	const cameras = clips.filter(({ definitionId }) => definitionId === "camera3d").map((clip) => ({ clip, value: numbers(clip), from: clip.startTime / TICKS_PER_SECOND, to: (clip.startTime + clip.duration) / TICKS_PER_SECOND }));
 	const cuts = cameras.map(({ from }) => from), last = Math.min(length, LONGEST);
 	/** Each run of frames for which `wrong` says something, if it is at least `least` seconds long. */
-	const watch = (from: number, to: number, least: number, wrong: (time: number) => number | false, says: (most: number, from: number, to: number) => string) => {
+	const watch = (from: number, to: number, least: number, wrong: (time: number) => number | false, says: (most: number, from: number, to: number) => string, spot?: (time: number) => Vec3 | null | undefined) => {
 		let start = -1, most = 0;
 		const first = Math.max(0, Math.ceil(from * RATE - 1e-6)), end = Math.floor(Math.min(to, last) * RATE + 1e-6) - 1;
 		for (let frame = first; frame <= end + 1; frame++) {
 			const off = frame <= end && wrong(frame / RATE);
 			if (off !== false) { if (start < 0) { start = frame; most = 0; } most = Math.max(most, off); continue; }
-			if (start >= 0 && (frame - start) / RATE >= least - 1e-6) problems.push({ from: start / RATE, to: (frame - 1) / RATE, says: says(most, start / RATE, (frame - 1) / RATE) });
+			if (start >= 0 && (frame - start) / RATE >= least - 1e-6) problems.push({ from: start / RATE, to: (frame - 1) / RATE, says: says(most, start / RATE, (frame - 1) / RATE), ...(spot && lookAt((start + ((frame - 1 - start) >> 1)) / RATE, spot((start + ((frame - 1 - start) >> 1)) / RATE))) });
 			start = -1;
 		}
 	};
@@ -198,6 +199,14 @@ export function checkScene({ clips, models, canvas, length, over = [] }: { clips
 		if (!camera) return null;
 		const [x, y, z, orbit, elevation, distance] = ([["transform.positionX", 0], ["transform.positionY", 0], ["transform.positionZ", 0], ["cameraOrbit", 0], ["cameraElevation", 0], ["cameraDistance", 3.5]] as const).map(([path, rest]) => camera.value(path, rest)(time));
 		return add([x / pixels, -y / pixels, z / pixels], turned(after(turnOf(0, orbit, 0), turnOf(-elevation, 0, 0)), [0, 0, distance]));
+	};
+	/** The part of the picture around this place, a square so many units long; nothing where it is out of the picture. */
+	const lookAt = (at: number, place: Vec3 | null | undefined, long = 1): { look?: Look } => {
+		const spot = place && seen(place, at);
+		if (!spot || Math.abs(spot.x) > 0.98 || Math.abs(spot.y) > 0.98) return {};
+		const wide = canvas.width / canvas.height, high = Math.min(1, Math.max(0.08, (long * spot.scale) / 2)), side = Math.min(1, high / wide);
+		const from = (middle: number, long: number) => Math.min(1 - long, Math.max(0, (middle + 1) / 2 - long / 2));
+		return { look: { at: Math.round(at * 100) / 100, area: [from(spot.x, side), from(spot.y, high), side, high].map((value) => Math.floor(value * 100) / 100) as Look["area"] } };
 	};
 	const faceSeen = (actor: Actor, time: number) => { const { place } = actor.face(time), at = seen(place, time); return !!at && Math.abs(at.x) < 0.97 && Math.abs(at.y) < 0.97; };
 
@@ -222,14 +231,14 @@ export function checkScene({ clips, models, canvas, length, over = [] }: { clips
 				if (stands) { if (!slid) start = time - step; slid += moved; }
 				if ((!stands || time + step >= Math.min(to, last)) && slid) { if (slid > 0.3) problems.push({ from: start, to: time, says: `${name}'s ${word} foot slides ${units(slid)} over the floor while it stands on it. More or fewer steps for that way: give the walk another end, or a nearer spot` }); slid = 0; }
 			}
-			const bends = (joint: string, least: number, wrong: (turn: Turn) => number | false, says: string) => { if (model.upright.has(joint)) watch(from, to, least, (time) => { const turn = actor.bend(joint, time); return turn ? wrong(turn) : false; }, () => `${name}'s ${word} ${says}`); };
+			const bends = (joint: string, least: number, wrong: (turn: Turn) => number | false, says: string) => { if (model.upright.has(joint)) watch(from, to, least, (time) => { const turn = actor.bend(joint, time); return turn ? wrong(turn) : false; }, () => `${name}'s ${word} ${says}`, (time) => actor.at(joint, time)?.place); };
 			bends(`Forearm${side}`, 0.1, (turn) => upOf(turn, [0, -1, 0])[2] < -0.3 && 1, `elbow bends backwards. part.Forearm${side}.rotationX bends it forwards below 0`);
 			bends(`Shin${side}`, 0.1, (turn) => upOf(turn, [0, -1, 0])[2] > 0.3 && 1, `knee bends forwards. part.Shin${side}.rotationX bends it backwards above 0`);
 			bends(`Hand${side}`, 0.1, (turn) => angleBetween([1, 0, 0, 0, 1, 0, 0, 0, 1], turn) > WRIST_MOST + 2 && 1, `wrist is turned further than a wrist goes. Turn the forearm instead: part.Forearm${side}.rotationY`);
 		}
 		for (const { side, joint, lies } of actor.model.pupils ?? []) {
 			const [x, y, z, ...turns] = ["positionX", "positionY", "positionZ", "rotationX", "rotationY"].map((what) => actor.value(`part.${joint}.${what}`)), lacks = (time: number) => lies(x(time), y(time)) - z(time);
-			watch(from, to, 0.2, (time) => !turns.some((turn) => turn(time)) && lacks(time) > SUNK && lacks(time), (most) => `the ${side === "R" ? "right" : "left"} pupil of ${name} goes behind the white of the eye, which is round. Bring it ${Math.ceil(most * 1000) / 1000} further to the front there: part.${joint}.positionZ`);
+			watch(from, to, 0.2, (time) => !turns.some((turn) => turn(time)) && lacks(time) > SUNK && lacks(time), (most) => `the ${side === "R" ? "right" : "left"} pupil of ${name} goes behind the white of the eye, which is round. Bring it ${Math.ceil(most * 1000) / 1000} further to the front there: part.${joint}.positionZ`, (time) => actor.face(time).place);
 		}
 		if (SIDES.every(([side]) => actor.sole(side, from))) {
 			const lowest = (time: number) => Math.min(...SIDES.map(([side]) => actor.sole(side, time)![1])) - floor;
@@ -315,7 +324,7 @@ export function checkScene({ clips, models, canvas, length, over = [] }: { clips
 			return Math.max(...thumb.flatMap(({ part, points }) => { const { place, turn } = actor.part(part, time); return points.filter((_, i) => i % 3 === 0).map((point) => { const at = add(place, turned(turn, point)); return Math.max(...lines.map(({ a, b, thick }) => thick - toLine(at, a, b))); }); }));
 		};
 		let known = -1, deep = 0;
-		watch(actor.from, actor.to, 0.3, (time) => { const step = Math.floor(time / LOOKS); if (step !== known) { known = step; deep = deepest(time); } return deep > least && deep; }, () => `the thumb of ${actor.name}'s ${side === "R" ? "right" : "left"} hand goes into its own fingers. Turn it off with part.Thumb${side}, or let "hand" of an action close the hand: fist, point, peace, ok`);
+		watch(actor.from, actor.to, 0.3, (time) => { const step = Math.floor(time / LOOKS); if (step !== known) { known = step; deep = deepest(time); } return deep > least && deep; }, () => `the thumb of ${actor.name}'s ${side === "R" ? "right" : "left"} hand goes into its own fingers. Turn it off with part.Thumb${side}, or let "hand" of an action close the hand: fist, point, peace, ok`, (time) => actor.at(`Hand${side}`, time)?.place);
 	}
 	// Whether the fingers are on what a hand holds: neither beside it nor in it.
 	for (const thing of things) if (thing.model.surface) for (const actor of people) for (const hand of actor.model.hands ?? []) {
@@ -367,7 +376,7 @@ export function checkScene({ clips, models, canvas, length, over = [] }: { clips
 			for (let i = 0; i < times.length; i++) {
 				let to = i, most = 0, who = "";
 				for (; to < times.length; to++) { const each = looked[to], by = each ? wrong(each, to) : 0; if (by <= 0) break; if (by > most) { most = by; who = each!.who; } }
-				if ((to - i) * LOOKS >= least) problems.push({ from: times[i], to: times[to - 1], says: says(most, who), ...(!times.slice(i, to).some((time) => { const at = seen(actor.at(joint, time)!.place, time); return !!at && Math.abs(at.x) < 1 && Math.abs(at.y) < 1; }) && cameras.length > 0 && { unseen: true as const }) });
+				if ((to - i) * LOOKS >= least) problems.push({ from: times[i], to: times[to - 1], says: says(most, who), ...lookAt(times[i + ((to - i) >> 1)], actor.at(joint, times[i + ((to - i) >> 1)])?.place), ...(!times.slice(i, to).some((time) => { const at = seen(actor.at(joint, time)!.place, time); return !!at && Math.abs(at.x) < 1 && Math.abs(at.y) < 1; }) && cameras.length > 0 && { unseen: true as const }) });
 				i = Math.max(i, to);
 			}
 		};

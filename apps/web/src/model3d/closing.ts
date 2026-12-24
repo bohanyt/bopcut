@@ -151,6 +151,15 @@ export function placeIn(digits: Digits, solids: readonly Solid[]): [number, numb
 	return best;
 }
 
+/** As thick as the handle of a bag, half of it. */
+const HANDLE = 0.018, hooks = new WeakMap<Digits, Solid>();
+/** Where the handle of what hangs from the hand lies in it. */
+export function handleIn(digits: Digits): Solid {
+	const had = hooks.get(digits), bar: Solid = { from: [-HANDLE, -HANDLE, -0.15], to: [HANDLE, HANDLE, 0.15], round: true }, made = had ?? moved(bar, [...placeIn(digits, [bar]), 0]);
+	hooks.set(digits, made);
+	return made;
+}
+
 /** The hand closed around something that is there. */
 export const closedOn = (digits: Digits, solids: readonly Solid[]): Closed => once(digits, JSON.stringify(solids), () => {
 	const named = FINGERS.filter((name) => digits.fingers[name]), all = named.map((name) => ({ name, on: solids.some((solid) => { const z = digits.fingers[name]!.joints[0][2]; return z > solid.from[2] - 0.02 && z < solid.to[2] + 0.02; }), ...close(digits.fingers[name]!, solids, digits.palm) }));

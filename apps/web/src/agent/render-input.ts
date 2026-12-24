@@ -8,7 +8,16 @@ export function pictureKindError({ format, transparent, angles }: { format?: unk
 	return transparent && angles ? "A picture of the angles has no transparency: leave out transparent or angles." : null;
 }
 
-export function parseFrameInput({ times, elements, noteId, sceneId, width, angles, format, transparent, allowMissing }: Record<string, unknown>) {
+/** The part of a picture somebody asks for: how far from its left and its top it begins, and how wide and high it is, each as a share of the whole. */
+export type FrameArea = readonly [x: number, y: number, width: number, height: number];
+/** What is wrong with it, or null. */
+export function areaError(area: unknown): string | null {
+	if (area === undefined) return null;
+	const fits = Array.isArray(area) && area.length === 4 && area.every((value) => typeof value === "number" && value >= 0 && value <= 1) && area[2] >= 0.01 && area[3] >= 0.01 && area[0] + area[2] <= 1.0001 && area[1] + area[3] <= 1.0001;
+	return fits ? null : "area is [x, y, width, height] as shares of the picture from 0 to 1, such as [0.25, 0.4, 0.5, 0.3].";
+}
+
+export function parseFrameInput({ times, elements, noteId, sceneId, width, area, angles, format, transparent, allowMissing }: Record<string, unknown>) {
 	if (times !== undefined && (!Array.isArray(times) || !times.length || times.length > MAX_FRAMES ||
 		times.some((time) => typeof time !== "number" || !Number.isFinite(time) || time < 0))) {
 		throw new Error("Pass up to 64 non-negative times in seconds to --times.");
@@ -23,9 +32,12 @@ export function parseFrameInput({ times, elements, noteId, sceneId, width, angle
 	if (width !== undefined && (typeof width !== "number" || !Number.isInteger(width) || width < 1 || width > 4096)) {
 		throw new Error("Set --width to a whole number between 1 and 4096.");
 	}
+	const part = areaError(area);
+	if (part) throw new Error(part);
+	if (area !== undefined && (angles === true || noteId !== undefined)) throw new Error("Use area with times or elements, without angles.");
 	if (angles !== undefined && typeof angles !== "boolean") throw new Error("angles must be true or false.");
 	if (angles && noteId !== undefined) throw new Error("Use --angles with --times or --element.");
 	const kind = pictureKindError({ format, transparent, angles });
 	if (kind) throw new Error(kind);
-	return { ...(times !== undefined && { times }), ...(elements !== undefined && { elements }), ...(noteId !== undefined && { noteId }), ...(sceneId !== undefined && { sceneId }), ...(width !== undefined && { width }), ...(angles === true && { angles }), ...(format === "png" && { format }), ...(transparent === true && { transparent }), allowMissing: allowMissing === true };
+	return { ...(times !== undefined && { times }), ...(elements !== undefined && { elements }), ...(noteId !== undefined && { noteId }), ...(sceneId !== undefined && { sceneId }), ...(width !== undefined && { width }), ...(area !== undefined && { area }), ...(angles === true && { angles }), ...(format === "png" && { format }), ...(transparent === true && { transparent }), allowMissing: allowMissing === true };
 }
