@@ -1,19 +1,22 @@
 import { expect, test } from "bun:test";
 import { inHand, propSpace } from "@/model3d/blocky-props";
 import { emptyGeometry, GlbWriter } from "@/model3d/glb-writer";
-import { readOwnThing } from "@/model3d/own-thing";
+import { readStanding } from "@/model3d/own-character";
+import { type OwnThing, readOwnThing } from "@/model3d/own-thing";
 import { pinchOf } from "@/model3d/pinch";
 import { CANVAS_UNITS } from "@/space3d/units";
 import type { AgentElement } from "../elements";
-import { back, BLOCKY_RIG, minus, size, turnOf, turned, type Vec3 } from "./rig";
+import { add, after, back, BLOCKY_RIG, minus, size, turnOf, turned, type Vec3 } from "./rig";
 import { buildAnimation, readAnimation, readThings, thingsHeld } from "./script";
+import { type Person, viewOf } from "./shots";
+import { placingOf } from "./stage";
 
 /** A box as a file: its size and where its middle is, in the file's units. */
-function boxFile([width, height, depth]: Vec3, middle: Vec3 = [0, height / 2, 0]): Uint8Array {
+function boxFile([width, height, depth]: Vec3, middle: Vec3 = [0, height / 2, 0], rotation = [0, 0, 0, 1]): Uint8Array {
 	const file = new GlbWriter(), geometry = emptyGeometry();
 	for (const x of [-0.5, 0.5]) for (const y of [-0.5, 0.5]) for (const z of [-0.5, 0.5]) { geometry.pos.push(x, y, z); geometry.normal.push(0, 0, 1); geometry.uv.push(0, 0); }
 	geometry.idx.push(0, 1, 2, 5, 6, 7);
-	return file.finish({ asset: { version: "2.0" }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ name: "Box", mesh: 0, translation: middle, scale: [width, height, depth] }], meshes: [{ primitives: [file.primitive(geometry, 0)] }], materials: [{}] });
+	return file.finish({ asset: { version: "2.0" }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ name: "Box", mesh: 0, translation: middle, rotation, scale: [width, height, depth] }], meshes: [{ primitives: [file.primitive(geometry, 0)] }], materials: [{}] });
 }
 const ticket = readOwnThing(boxFile([0.2, 0.36, 0.01])), machine = readOwnThing(boxFile([0.8, 1.7, 0.6], [2, 0.85, 1]), { stands: true });
 const canvas = { width: 1080, height: 1920 }, pixels = canvas.height / CANVAS_UNITS;
@@ -21,6 +24,7 @@ const assets = { character: (name: string) => ({ mediaId: name }), place: (name:
 const read = (scene: object) => readAnimation({ scenes: [{ place: "yard", ...scene }] }, ["Ann", "Dad"], { heard: null, length: 7, things: ["Ticket", "Machine"] });
 const built = (scene: object) => {
 	const { animation, problems } = read(scene);
+	files = { Ticket: ticket, Machine: machine };
 	expect(problems).toEqual([]);
 	const { scenes, notes } = buildAnimation(animation, { canvas, assets, id: "a" });
 	return { notes, clips: scenes[0].compound!.elements!, animation };
@@ -32,10 +36,12 @@ const valueAt = ({ keyframes = [], params = {}, model3d }: AgentElement, path: s
 	const [a, b] = [keys[next - 1], keys[next]];
 	return Number(a.value) + ((Number(b.value) - Number(a.value)) * (time - a.time)) / (b.time - a.time);
 };
-/** Where a place of the file is in the scene, as the clip has it. */
+/** The files of the scene that was made last. */
+let files: Record<string, OwnThing> = { Ticket: ticket, Machine: machine };
+/** Where a place of the file is in the scene, as the clip has it: turned and grown about the top node of the file. */
 const placeOn = (clip: AgentElement, at: Vec3, time: number): Vec3 => {
-	const turn = turnOf(...(["X", "Y", "Z"].map((axis) => valueAt(clip, `rotation${axis}`, time)) as Vec3)), scale = Number(clip.model3d!.params!.modelScale), [x, y, z] = ["X", "Y", "Z"].map((axis) => valueAt(clip, `transform.position${axis}`, time) / pixels);
-	const [a, b, c] = turned(turn, at.map((value) => value * scale) as Vec3);
+	const { top } = files[clip.name!], turn = after(top.turn, after(turnOf(...(["X", "Y", "Z"].map((axis) => valueAt(clip, `rotation${axis}`, time)) as Vec3)), back(top.turn))), scale = Number(clip.model3d!.params!.modelScale), [x, y, z] = ["X", "Y", "Z"].map((axis) => valueAt(clip, `transform.position${axis}`, time) / pixels);
+	const [a, b, c] = add(top.place, turned(turn, minus(at, top.place)), scale);
 	return [x + a, -y + b, z + c];
 };
 
@@ -134,6 +140,107 @@ test("a card is held between thumb and fingers: its front to who reads it, then 
 	// No further than a wrist goes, and it does go somewhere.
 	const wrist = (who: AgentElement, time: number) => { const m = turnOf(...(["X", "Y", "Z"].map((axis) => valueAt(who, `part.HandR.rotation${axis}`, time)) as Vec3)); return (Math.acos(Math.max(-1, Math.min(1, (m[0] + m[4] + m[8] - 1) / 2))) * 180) / Math.PI; };
 	for (const who of [ann, dad]) { const all = Array.from({ length: 200 }, (_, i) => wrist(who, i / 30)); expect([Math.max(...all) > 20, Math.max(...all) < 108]).toEqual([true, true]); }
+});
+
+/** A machine of two boxes, off the middle of its file: a body, and a slot and a door on its front and its side. */
+const cabinet = (() => {
+	const file = new GlbWriter(), geometry = emptyGeometry();
+	for (const x of [-0.5, 0.5]) for (const y of [-0.5, 0.5]) for (const z of [-0.5, 0.5]) { geometry.pos.push(x, y, z); geometry.normal.push(0, 0, 1); geometry.uv.push(0, 0); }
+	geometry.idx.push(0, 1, 2, 5, 6, 7);
+	return file.finish({ asset: { version: "2.0" }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ name: "Cabinet", translation: [1, 0, 0], children: [1, 2, 3] }, { mesh: 0, translation: [0, 0.9, 0], scale: [0.8, 1.8, 0.6] }, { name: "Slot_front", mesh: 0, translation: [0.1, 1.2, 0.3], scale: [0.2, 0.04, 0.02] }, { name: "Door", mesh: 0, translation: [-0.4, 0.8, 0], scale: [0.02, 0.6, 0.3] }], meshes: [{ primitives: [file.primitive(geometry, 0)] }], materials: [{}] } as never);
+})();
+const cabinetOwn = readOwnThing(cabinet, { stands: true }), partNames = [...cabinetOwn.parts!.keys()];
+const withCabinet = (scene: object, held = ticket, more: object = {}) => {
+	const { animation, problems } = readAnimation({ scenes: [{ place: "yard", cast: [{ who: "Ann", at: "middle", holds: "Ticket" }, { who: "Dad", at: "left" }], things: [{ what: "Machine", at: "right" }], ...scene }] }, ["Ann", "Dad"], { heard: null, length: 7, things: ["Ticket", "Machine"], partsOf: (thing) => (thing === "Machine" ? partNames : []) });
+	const build = () => { files = { Ticket: held, Machine: cabinetOwn }; const { scenes, notes } = buildAnimation(animation, { canvas, assets: { ...assets, thing: (name: string) => ({ mediaId: name, own: name === "Ticket" ? held : cabinetOwn }), ...more }, id: "a" }), clips = scenes[0].compound!.elements!; return { notes, clips, named: (name: string) => clips.find((clip) => clip.name === name)! }; };
+	return { problems, animation, build };
+};
+
+test("what is held goes into a part of a machine: level, straight, and gone when it is in", () => {
+	const pinch = pinchOf([[0, -0.12, 0.07], [0, -0.2, 0.07]], [[0.015, -0.05, 0.075], [0.026, -0.08, 0.125]], 0.035)!, joints = new Set([...Object.keys(BLOCKY_RIG.joints), "IndexR", "ThumbR"]), fingered = { joints, neck: 1.5, hips: 0.75, head: 1, rig: { ...BLOCKY_RIG, hand: 0.24, fingers: true, pinch } };
+	for (const [held, character] of [[ticket, undefined], [readOwnThing(boxFile([0.17, 0.107, 0.005])), fingered]] as const) for (const tries of [1, 3]) {
+		const { problems, build } = withCabinet({ actions: [{ who: "Ann", do: "insert", at: "machine.slot", when: 2, tries }] }, held, character && { character: (name: string) => ({ mediaId: name, own: character }) });
+		expect(problems).toEqual([]);
+		const { notes, named } = build(), clip = named("Ticket"), machineClip = named("Machine"), slot = placeOn(machineClip, [1.1, 1.2, 0.31], 0), [width, height] = held.size, side = character ? width : height;
+		expect(notes).toEqual([]);
+		// How far each end of it is from the slot, along the way in, which is where the front of the machine looks.
+		const front = minus(placeOn(machineClip, [0, 0, 1], 0), placeOn(machineClip, [0, 0, 0], 0)), ends = (time: number) => (character ? [[-width / 2, height / 2, 0], [width / 2, height / 2, 0]] : [[0, 0, 0], [0, height, 0]]).map((at) => minus(placeOn(clip, at as Vec3, time), slot)).map((at) => ({ out: at[0] * front[0] + at[1] * front[1] + at[2] * front[2], off: size(minus(at, front.map((each) => each * (at[0] * front[0] + at[2] * front[2])) as Vec3)) })).sort((a, b) => a.out - b.out);
+		const last = clip.start + clip.duration, [first, end] = ends(2);
+		expect([Math.abs(first.out) < 0.03, Math.abs(end.out - side) < 0.03]).toEqual([true, true]);
+		for (let time = 2; time < last; time += 0.05) for (const { off } of ends(time)) expect([time, off < 0.03]).toEqual([time, true]);
+		// Nothing of it is left outside, and it is no longer there.
+		expect(ends(last)[1].out).toBeLessThan(0.01);
+		expect([last > 2.6 + 0.4 * (tries - 1), last < 3.4 + 0.6 * (tries - 1)]).toEqual([true, true]);
+		// It comes back before it goes in.
+		const way = Array.from({ length: Math.round((last - 2) * 30) }, (_, i) => ends(2 + i / 30)[0].out), backs = way.filter((value, i) => i > 0 && value > way[i - 1] + 0.004).length;
+		expect(backs > 3).toBe(tries > 1);
+		for (let time = 0.1; time < last - 0.05; time += 1 / 30) expect([time, size(minus(placeOn(clip, [0, 0, 0], time + 1 / 30), placeOn(clip, [0, 0, 0], time))) < 0.42]).toEqual([time, true]);
+	}
+});
+
+test("a file with its one node off its zero, turned and too large, stands and is held where it should be, as the editor draws it (L038)", () => {
+	// Lying on its back in the file, 10 times too large: its height goes along z, and a quarter about x brings it up.
+	const lying = boxFile([8, 17, 6], [3, 8.5, -4], [Math.SQRT1_2, 0, 0, Math.SQRT1_2]), leaning = boxFile([0.2, 0.36, 0.01], [0.3, 0.5, 0.2], [0, Math.sin(0.4), 0, Math.cos(0.4)]), own: Record<string, OwnThing> = { Machine: readOwnThing(lying, { stands: true, size: 1.7, front: "top" }), Ticket: readOwnThing(leaning) };
+	const { animation, problems } = read({ cast: [{ who: "Ann", at: "middle", holds: "Ticket" }], things: [{ what: "Machine", at: "right", faces: "left" }] });
+	expect(problems).toEqual([]);
+	const clips = buildAnimation(animation, { canvas, assets: { ...assets, thing: (name: string) => ({ mediaId: name, own: own[name] }) }, id: "a" }).scenes[0].compound!.elements!;
+	/** The box around it as it is drawn at its start. */
+	const drawn = (name: string, glb: Uint8Array) => {
+		const clip = clips.find((each) => each.name === name)!, file = readStanding(glb), first = Object.fromEntries(["transform.positionX", "transform.positionY", "transform.positionZ", "rotationX", "rotationY", "rotationZ"].map((path) => [path, valueAt(clip, path, 0)]));
+		const { at } = placingOf({ params: { ...clip.model3d!.params, ...first }, animations: {}, startTime: 0, duration: 1 } as never, file, canvas), { from, to } = file.box!, corners = Array.from({ length: 8 }, (_, corner) => at([0, 1, 2].map((i) => (corner >> i & 1 ? to : from)[i]) as Vec3));
+		return [0, 1, 2].map((i) => [Math.min(...corners.map((corner) => corner[i])), Math.max(...corners.map((corner) => corner[i]))]);
+	};
+	const [, up] = drawn("Machine", lying), hand = drawn("Ticket", leaning).map(([least, most]) => (least + most) / 2);
+	expect(up[0]).toBeCloseTo(0, 2);
+	expect(Math.abs(hand[0]) < 0.8 && hand[1] > 0.5 && hand[1] < 1.6 && Math.abs(hand[2]) < 0.8).toBe(true);
+});
+
+test("a key stays in the lock, and what stands there is touched where its part is", () => {
+	const { build } = withCabinet({ actions: [{ who: "Ann", do: "insert", at: "Machine.Slot_front", when: 1.5 }, { who: "Ann", do: "tap", at: "Machine.door", when: 4 }] }, readOwnThing(boxFile([0.04, 0.3, 0.04]))), { named, clips } = build(), key = named("Ticket");
+	expect(key.start + key.duration).toBeCloseTo(7, 1);
+	expect(size(minus(placeOn(key, [0, 0.1, 0], 3.5), placeOn(key, [0, 0.1, 0], 6.5)))).toBeLessThan(0.01);
+	expect(size(minus(placeOn(key, [0, 0.3, 0], 5), placeOn(named("Machine"), [1.1, 1.2, 0.31], 0)))).toBeLessThan(0.3);
+	expect(clips.filter(({ name }) => name === "Ticket")).toHaveLength(1);
+});
+
+test("what cannot be put in is told, with the parts there are", () => {
+	const problem = (scene: object) => withCabinet(scene).problems.join("\n");
+	expect(problem({ actions: [{ who: "Ann", do: "insert", at: "Machine.lid", when: 1 }] })).toBe('scenes[0].actions[0].at: Machine has no part "lid", or several. Pick one of Machine.Cabinet, Machine.Slot_front, Machine.Door');
+	expect(problem({ actions: [{ who: "Dad", do: "insert", when: 1 }] })).toContain("Dad holds nothing at 1.0 s");
+	expect(problem({ things: [], actions: [{ who: "Ann", do: "insert", when: 1 }] })).toContain("nothing stands in this scene");
+	expect(problem({ actions: [{ who: "Ann", do: "insert", at: "Dad", when: 1 }] })).toContain("Pick one of Machine");
+	expect(problem({ actions: [{ who: "Ann", do: "insert", when: 1 }, { who: "Ann", do: "take-out", what: "Ticket", when: 4 }] })).toBe("scenes[0].actions[1]: there is one Ticket, and Machine has it at 4.0 s");
+	expect(problem({ actions: [{ who: "Ann", do: "check", when: 1, tries: 2 }, { who: "Ann", do: "insert", when: 3, tries: 9 }] })).toBe("scenes[0].actions[0].tries: only for insert\nscenes[0].actions[1].tries: how often it is pushed until it goes in, 1 to 4");
+});
+
+test("the end of the finger is on the key it presses, whichever hand it is", () => {
+	const finger: Vec3 = [0.02, -0.2, 0.07], joints = new Set([...Object.keys(BLOCKY_RIG.joints), "IndexR"]), own = { joints, neck: 1.5, hips: 0.75, head: 1, rig: { ...BLOCKY_RIG, hand: 0.2, fingers: true, finger } };
+	for (const holds of [undefined, "Phone"]) {
+		const { build } = withCabinet({ cast: [{ who: "Ann", at: "middle", ...(holds && { holds }) }], actions: [{ who: "Ann", do: "tap", at: "Machine.slot", when: 3 }] }, ticket, { character: (name: string) => ({ mediaId: name, own }) }), { named, notes } = build(), ann = named("Ann"), side = holds ? "L" : "R";
+		expect(notes).toEqual([]);
+		const joint = (name: string): { place: Vec3; turn: readonly number[] } => {
+			const { on, at } = (own.rig.joints as Record<string, { on?: string; at: Vec3 }>)[name], above = on ? joint(on) : { place: ["X", "Y", "Z"].map((axis) => (valueAt(ann, `transform.position${axis}`, 3.34) / pixels) * (axis === "Y" ? -1 : 1)) as Vec3, turn: turnOf(0, valueAt(ann, "rotationY", 3.34), 0) };
+			return { place: add(above.place, turned(above.turn, at)), turn: after(above.turn, turnOf(...(["X", "Y", "Z"].map((axis) => valueAt(ann, `part.${name}.rotation${axis}`, 3.34)) as Vec3))) };
+		};
+		const wrist = joint(`Hand${side}`), tip = add(wrist.place, turned(wrist.turn, [side === "R" ? finger[0] : -finger[0], finger[1], finger[2]]));
+		expect(size(minus(tip, placeOn(named("Machine"), [1.1, 1.2, 0.31], 0)))).toBeLessThan(0.06);
+	}
+});
+
+test("a shot of a hand is near it and goes along with it, and nobody stands in between", () => {
+	const { problems, build } = withCabinet({ actions: [{ who: "Ann", do: "insert", at: "Machine.slot", when: 2.4 }], shots: [{ shot: "close", on: "Ann", when: 0 }, { shot: "hand", when: 1.4 }] });
+	expect(problems).toEqual([]);
+	const { notes, clips, named } = build(), camera = clips.filter(({ name }) => name.startsWith("Camera"))[1], ticketAt = (time: number) => placeOn(named("Ticket"), [0, 0.18, 0], time);
+	expect([notes, camera.name, camera.keyframes!.some(({ path }) => path === "transform.positionX")]).toEqual([[], "Camera 2: hand", true]);
+	const looks = (time: number): Vec3 => { const [x, y, z] = ["X", "Y", "Z"].map((axis) => valueAt(camera, `transform.position${axis}`, time - 1.4) / pixels); return [x, -y, z]; };
+	for (const time of [1.6, 2.2, 2.9]) expect([time, size(minus(looks(time), ticketAt(time))) < 0.45]).toEqual([time, true]);
+	for (let time = 1.4; time < 6.8; time += 1 / 30) expect(size(minus(looks(time + 1 / 30), looks(time)))).toBeLessThan(0.12);
+	expect(Number(camera.graphic!.params!.cameraDistance)).toBeLessThan(1.6);
+	// From the side of the machine, or the hand would hide what goes in.
+	const machineClip = named("Machine"), front = minus(placeOn(machineClip, [0, 0, 1], 0), placeOn(machineClip, [0, 0, 0], 0)), orbit = (Number(camera.graphic!.params!.cameraOrbit) * Math.PI) / 180, before = Math.abs(front[0] * Math.sin(orbit) + front[2] * Math.cos(orbit));
+	expect(before).toBeLessThan(0.55);
+	const stands = (name: string, x: number, z: number): Person => ({ name, at: () => ({ x, z }), facing: () => 0, low: () => false, hand: () => ({ x: x - 0.2, y: 1.1, z: z + 0.4 }) });
+	expect(Math.abs(viewOf({ shot: "hand", on: ["Ann"], from: 0, to: 2, move: "still" }, [stands("Ann", 0, 0), stands("Dad", 0, 1.2)], canvas).orbit)).toBeGreaterThan(10);
 });
 
 test("it is there only while it is out", () => {

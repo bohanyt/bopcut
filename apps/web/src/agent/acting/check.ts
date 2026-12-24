@@ -9,7 +9,7 @@ import { type Gltf, spaceOf, worldsOf } from "@/model3d/own-character";
 import { CANVAS_UNITS } from "@/space3d/units";
 import { TICKS_PER_SECOND } from "@/wasm";
 import type { Clip } from "./kept";
-import { add, after, back, minus, type Placed, size, turned, turnOf, type Turn, type Vec3 } from "./rig";
+import { add, after, back, minus, type Placed, size, turned, turnOf, type Turn, type Vec3, WRIST_MOST } from "./rig";
 
 /** Pictures a second it looks at. */
 const RATE = 30;
@@ -187,7 +187,7 @@ export function checkScene({ clips, models, canvas, length, over = [] }: { clips
 			const bends = (joint: string, least: number, wrong: (turn: Turn) => number | false, says: string) => { if (model.upright.has(joint)) watch(from, to, least, (time) => { const turn = actor.bend(joint, time); return turn ? wrong(turn) : false; }, () => `${name}'s ${word} ${says}`); };
 			bends(`Forearm${side}`, 0.1, (turn) => upOf(turn, [0, -1, 0])[2] < -0.3 && 1, `elbow bends backwards. part.Forearm${side}.rotationX bends it forwards below 0`);
 			bends(`Shin${side}`, 0.1, (turn) => upOf(turn, [0, -1, 0])[2] > 0.3 && 1, `knee bends forwards. part.Shin${side}.rotationX bends it backwards above 0`);
-			bends(`Hand${side}`, 0.1, (turn) => angleBetween([1, 0, 0, 0, 1, 0, 0, 0, 1], turn) > 100 && 1, `wrist is turned further than a wrist goes. Turn the forearm instead: part.Forearm${side}.rotationY`);
+			bends(`Hand${side}`, 0.1, (turn) => angleBetween([1, 0, 0, 0, 1, 0, 0, 0, 1], turn) > WRIST_MOST + 2 && 1, `wrist is turned further than a wrist goes. Turn the forearm instead: part.Forearm${side}.rotationY`);
 		}
 		if (SIDES.every(([side]) => actor.sole(side, from))) {
 			const lowest = (time: number) => Math.min(...SIDES.map(([side]) => actor.sole(side, time)![1])) - floor;
@@ -219,7 +219,19 @@ export function checkScene({ clips, models, canvas, length, over = [] }: { clips
 	for (const [i, one] of people.entries()) for (const other of people.slice(i + 1)) {
 		watch(Math.max(one.from, other.from), Math.min(one.to, other.to), 0.2, (time) => { return size(minus(one.skull(time), other.skull(time))) < (one.face(time).radius + other.face(time).radius) * 0.75 && 1; }, () => `the heads of ${one.name} and ${other.name} go into each other. Put them further apart`);
 	}
-	if (cameras.length && people.length) watch(0, last, 1.2, (time) => !people.some((actor) => time >= actor.from && time < actor.to && faceSeen(actor, time)) && 1, () => "nobody's face is in the picture");
+	/** Whether the picture is of a hand, from near: then nobody looks for a face. */
+	const ofHand = (time: number) => people.some((actor) => time >= actor.from && time < actor.to && SIDES.some(([side]) => { const hand = actor.hand(side, time), at = hand && seen(hand, time); return !!at && Math.abs(at.x) < 0.7 && Math.abs(at.y) < 0.5 && at.scale > 1.4; }));
+	if (cameras.length && people.length) watch(0, last, 1.2, (time) => !ofHand(time) && !people.some((actor) => time >= actor.from && time < actor.to && faceSeen(actor, time)) && 1, () => "nobody's face is in the picture");
+	/** Whether something is in or at something else that stands there, such as a key in its lock. */
+	const isIn = (thing: Actor, time: number) => {
+		const { place, turn } = thing.root(time), box = thing.model.box!, middle = add(place, turned(turn, box.from.map((each, i) => (each + box.to[i]) / 2) as Vec3));
+		return actors.some((other) => {
+			if (other === thing || other.model.acts || !other.model.box || time < other.from || time >= other.to) return false;
+			const { from: least, to: most } = other.model.box, root = other.root(time), large = Math.hypot(root.turn[0], root.turn[3], root.turn[6]) || 1, at = turned(back(root.turn), minus(middle, root.place)).map((value) => value / large / large);
+			// A room is no thing something is put into.
+			return Math.max(...most.map((each, i) => each - least[i])) * large < 5 && at.every((value, i) => value > least[i] - 0.15 / large && value < most[i] + 0.15 / large);
+		});
+	};
 	for (const thing of things) {
 		const box = thing.model.box!, holders = people.flatMap((actor) => SIDES.map(([side]) => ({ actor, side })));
 		if (!holders.length || Math.max(...box.to.map((value, i) => value - box.from[i])) * size(turned(thing.root(thing.from).turn, [1, 0, 0])) > 2.5) continue;
@@ -249,7 +261,7 @@ export function checkScene({ clips, models, canvas, length, over = [] }: { clips
 			}
 			return near < far && 1;
 		}, () => `${thing.name} hides the mouth of ${actor.name}. Hold it lower or to the side, or let the camera look from the other side`);
-		watch(thing.from, thing.to, 0.2, (time) => { const away = off(time); return away > 0.2 && lowest(time) > 0.12 && away; }, (most) => `${thing.name} hangs in the air${Number.isFinite(most) ? `, ${units(most)} from the nearest hand` : ""}. Move it to the hand, or change the arm back`);
+		watch(thing.from, thing.to, 0.2, (time) => { const away = off(time); return away > 0.2 && lowest(time) > 0.12 && !isIn(thing, time) && away; }, (most) => `${thing.name} hangs in the air${Number.isFinite(most) ? `, ${units(most)} from the nearest hand` : ""}. Move it to the hand, or change the arm back`);
 	}
 	return problems.sort((a, b) => a.from - b.from);
 }

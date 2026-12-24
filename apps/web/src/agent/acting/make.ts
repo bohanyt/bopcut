@@ -13,6 +13,7 @@ import { freeCharacterFile } from "@/model3d/free-character-file";
 import { FREE_CHARACTERS, isFreeCharacter } from "@/model3d/free-characters";
 import { isGlb, type OwnCharacter, readOwnCharacter } from "@/model3d/own-character";
 import { type OwnThing, readOwnThing } from "@/model3d/own-thing";
+import { partsOf as partsOfFile } from "@/model3d/named-parts";
 import { type CharacterLook, drawSkin } from "@/model3d/draw-skin";
 import { hasSlimArms, readSkin } from "@/model3d/skin-face";
 import { runHeavyTool } from "@/retrieval/process";
@@ -149,11 +150,11 @@ export async function makeAnimation(args: Args, context: Context) {
 		} catch (error) { problems.push(`things[${i}].model: ${(error as Error).message}`); }
 	}
 	const things = given3d.things.map((each) => each.name);
-	const mouths = (who: string) => mouthsOf(owns.get(who));
+	const mouths = (who: string) => mouthsOf(owns.get(who)), partsOf = (thing: string) => { const glb = thingFiles.get(thing); return glb ? [...partsOfFile(glb).keys()] : []; };
 	const { moves, problems: moveProblems, keep } = await movesFor(args.moves, { workspace: context.workspace, projectId: given, signal });
 	problems.push(...moveProblems);
 	// Without a voice nothing waits for its words: everything is told before a project is made.
-	if (!voice && args.voice === undefined) problems.push(...readAnimation(input, names, { heard: null, length: null, mouths, things, moves }).problems);
+	if (!voice && args.voice === undefined) problems.push(...readAnimation(input, names, { heard: null, length: null, mouths, things, partsOf, moves }).problems);
 	let sound: { file: string; seconds: number } | undefined;
 	if (voice?.path) {
 		try {
@@ -226,7 +227,7 @@ export async function makeAnimation(args: Args, context: Context) {
 		}
 		clipsOf = (parts) => parts.map(({ from, to }, i) => ({ agent_id: `${id}-voice-${i + 1}`, name: media?.name ?? "Voice", mediaId, start: (start as number) + timeAfter(parts, from), duration: to - from, trimStart: voice.from + from }));
 	}
-	const read = readAnimation(input, names, { heard, length, mouths, things, moves });
+	const read = readAnimation(input, names, { heard, length, mouths, things, partsOf, moves });
 	// Without words every line lacks its time: told once, above.
 	const wrong = voiceProblems.length && !heard?.length && voice ? read.problems.filter((problem) => !/^lines\[\d+\]: give from and to/.test(problem)) : read.problems;
 	if (wrong.length + voiceProblems.length) throw refused([...notes, ...voiceProblems, ...wrong], projectId);

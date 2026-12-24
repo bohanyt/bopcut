@@ -1,19 +1,22 @@
 // Things made elsewhere, in an acting scene: a clip of their own that goes with the hand that holds them, on every frame,
 // and from hand to hand without a jump; or one that stands somewhere. Ordinary keyframes, so anybody can change them.
 import type { OwnThing } from "@/model3d/own-thing";
+import type { Box } from "@/model3d/named-parts";
 import type { AgentKeyframe } from "../elements";
 import { RATE, thin } from "./body";
-import { add, after, anglesOf, between, inThere, nearestAngles, type Placed, turned, turnOf, type Vec3, type Where } from "./rig";
-import { freely, heldAt, isProp, LIES, overPath, tiltPath, type Player } from "./together";
+import { add, after, anglesOf, back, between, inThere, nearestAngles, type Placed, turned, turnOf, type Vec3, type Where } from "./rig";
+import { freely, heldAt, isProp, LIES, overPath, type Put, tiltPath, type Player } from "./together";
 
 type Holder = Player & { held: readonly { from: number; what?: string }[] };
+/** Seconds in which a thing leaves the way of the hand for the way into a slot. */
+const AIMS = 0.3;
 export type Carried = { what: string; /** Who has it first. */ holder: Holder; scale: number; start: number; duration: number; /** Degrees about x, y and z at its start. */ turned: Vec3; params: Record<string, number | boolean>; keyframes: AgentKeyframe[] };
 
 /** Frames from one hand to the other. */
 const PASSES = 5;
 
 /** A clip for every time a thing is out, however often it changes hands meanwhile. All bodies have settled. */
-export function carried(people: readonly Holder[], length: number, pixels: number, own: (what: string) => OwnThing, where?: Where): Carried[] {
+export function carried(people: readonly Holder[], length: number, pixels: number, own: (what: string) => OwnThing, where?: Where & { /** How large a unit of the stage is in it. */ scale: number }): Carried[] {
 	const spans = people.flatMap((holder) => holder.held.flatMap(({ from, what }, i) => (what && !isProp(what) ? [{ what, holder, from, to: holder.held[i + 1]?.from ?? length }] : []))).filter(({ from, to }) => to - from > 0.5 / RATE).sort((a, b) => a.from - b.from);
 	const runs: (typeof spans)[] = [];
 	for (const span of spans) {
@@ -21,7 +24,7 @@ export function carried(people: readonly Holder[], length: number, pixels: numbe
 		if (last) last.push(span); else runs.push([span]);
 	}
 	return runs.map((run): Carried => {
-		const { what } = run[0], { offset, scale, turn: stands } = own(what), first = Math.round(run[0].from * RATE), last = Math.max(first + 1, Math.round(run.at(-1)!.to * RATE)), places: Vec3[] = [], angles: Vec3[] = [];
+		const { what } = run[0], thing = own(what), { offset, scale, turn: stands } = thing, first = Math.round(run[0].from * RATE), { holder: lets, to: until } = run.at(-1)!, put = lets.puts.find((each) => each.what === what && Math.abs(each.to - until) < 1 / RATE), last = Math.max(first + 1, Math.round((put ? Math.min(put.ends, length) : until) * RATE)), places: Vec3[] = [], angles: Vec3[] = [];
 		let before: Placed | undefined, passed = 0;
 		for (let frame = first; frame <= last; frame++) {
 			const at = run.findLastIndex(({ from }) => Math.round(from * RATE) <= frame), { holder, from } = run[Math.max(0, at)], over = holder.body.easedAt(overPath(what), frame), tilt = holder.body.aimedAt(tiltPath(what), frame), hand = holder.body.placed("HandR", frame);
@@ -30,9 +33,11 @@ export function carried(people: readonly Holder[], length: number, pixels: numbe
 			if (at > 0 && Math.round(from * RATE) === frame) passed = frame;
 			const share = passed ? (frame - passed + 1) / (PASSES + 1) : 1;
 			if (before && share < 1) { place = add(before.place, add(place, before.place, -1), share); turn = between(before.turn, turn, share); }
+			if (put && at === run.length - 1) ({ place, turn } = into(put, { place, turn }, stands, frame));
 			before = { place, turn };
-			places.push(where ? inThere(where, place) : place);
-			angles.push(nearestAngles(anglesOf(where ? after(turnOf(0, where.turned, 0), turn) : turn), angles.at(-1) ?? [0, 0, 0]));
+			const clip = asClip(thing, where ? { place: inThere(where, place), turn: after(turnOf(0, where.turned, 0), turn) } : before, where?.scale);
+			places.push(clip.place);
+			angles.push(nearestAngles(anglesOf(clip.turn), angles.at(-1) ?? [0, 0, 0]));
 		}
 		const keyframes: AgentKeyframe[] = [], start = first / RATE;
 		const write = (path: string, values: readonly number[], off: number) => { for (const i of thin(values, off)) keyframes.push({ path, time: Math.round((i / RATE) * 1e4) / 1e4, value: Math.round(values[i] * 1000) / 1000, easing: "linear" }); };
@@ -48,13 +53,35 @@ export function carried(people: readonly Holder[], length: number, pixels: numbe
 	});
 }
 
+/** Where the clip goes, for the file's own zero to be at a place and turned so: the editor turns and grows it about its top node. `grown`: how large a unit is. */
+export function asClip({ top, scale }: Pick<OwnThing, "top" | "scale">, { place, turn }: Placed, grown = 1): Placed {
+	return { place: add(add(place, turned(turn, top.place), scale), top.place, -1 / grown), turn: after(back(top.turn), after(turn, top.turn)) };
+}
+
+/** A thing on its way into something goes straight there, whatever is left of the turn of the hand. */
+function into(put: Put, held: Placed, stands: OwnThing["turn"], frame: number): Placed {
+	const part = Math.min(1, Math.max(0, (frame / RATE - put.from) / AIMS)), share = part * part * (3 - 2 * part), goes = put.way(frame);
+	return { place: add(held.place, add(goes.place, held.place, -1), share), turn: between(held.turn, after(goes.turn, stands), share) };
+}
+
 /** A thing on the floor of a spot: where its file's own zero goes, and how it is turned. */
-export function standing({ foot, scale, turn }: OwnThing, spot: { x: number; z: number }, heading: number): { place: Vec3; turned: Vec3 } {
+export function standing({ foot, scale, turn }: OwnThing, spot: { x: number; z: number }, heading: number): Placed {
 	const [x, , z] = turned(turnOf(0, heading, 0), [foot[0] * scale, 0, foot[2] * scale]);
-	return { place: [spot.x - x, -foot[1] * scale, spot.z - z], turned: anglesOf(after(turnOf(0, heading, 0), turn)) };
+	return { place: [spot.x - x, -foot[1] * scale, spot.z - z], turn: after(turnOf(0, heading, 0), turn) };
 }
 /** Where one taps or looks at a thing that stands there: its front, at the height of a chest or lower. */
 export function frontOf({ size: [, height, depth] }: OwnThing, spot: { x: number; z: number }, heading: number): { x: number; y: number; z: number; front: Vec3 } {
 	const front = turned(turnOf(0, heading, 0), [0, 0, 1]);
 	return { x: spot.x + (front[0] * depth) / 2, y: Math.min(1.15, height * 0.7), z: spot.z + (front[2] * depth) / 2, front };
+}
+/** The front of a part of a thing that stands there: its middle, where a finger or a card gets to it. */
+export function partFront(own: OwnThing, { from, to }: Box, spot: { x: number; z: number }, heading: number): { x: number; y: number; z: number; front: Vec3 } {
+	const { place, turn } = standing(own, spot, heading);
+	return frontOfBox(Array.from({ length: 8 }, (_, corner) => add(place, turned(turn, [0, 1, 2].map((i) => (corner >> i & 1 ? to : from)[i]) as Vec3), own.scale)), turned(turnOf(0, heading, 0), [0, 0, 1]));
+}
+/** The middle of the side of a box that looks to `front`, by its corners. */
+export function frontOfBox(corners: readonly Vec3[], front: Vec3): { x: number; y: number; z: number; front: Vec3 } {
+	const middle = [0, 1, 2].map((i) => (Math.min(...corners.map((corner) => corner[i])) + Math.max(...corners.map((corner) => corner[i]))) / 2) as Vec3;
+	const out = Math.max(...corners.map((corner) => (corner[0] - middle[0]) * front[0] + (corner[2] - middle[2]) * front[2]));
+	return { x: middle[0] + front[0] * out, y: middle[1], z: middle[2] + front[2] * out, front };
 }

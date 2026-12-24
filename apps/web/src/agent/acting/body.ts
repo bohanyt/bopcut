@@ -47,8 +47,8 @@ export function thin(values: readonly number[], off: number): number[] {
 }
 
 type Step = { time: number; value: number };
-/** A hand that goes to a place in the scene and stays there. `goal`: where, at a frame, for its wrist or, with `tip`, for the end of the hand. */
-export type Reach = { side: Side; from: number; to: number; goal: (frame: number, shoulder: Vec3) => Vec3; tip?: boolean; /** It stops there, instead of swinging past. */ calm?: boolean; /** How near it came, in units. */ off?: number };
+/** A hand that goes to a place in the scene and stays there. `goal`: where, at a frame, for its wrist, with `tip` for the end of the hand, or with `grip` for that place of it, as the wrist has it. */
+export type Reach = { side: Side; from: number; to: number; goal: (frame: number, shoulder: Vec3) => Vec3; tip?: boolean; grip?: Vec3; /** It stops there, instead of swinging past. */ calm?: boolean; /** How near it came, in units. */ off?: number };
 /** Which way a hand is turned for a while, as far as its wrist goes. */
 type Wrist = { side: Side; from: number; to: number; way: (frame: number) => HandWay; share?: number[] };
 type Look = { from: number; to: number; at: (frame: number) => Vec3; /** How much of the way up or down the head goes; the eyes do the rest. */ nods: number };
@@ -380,11 +380,17 @@ export class Body {
 			const { x, z, heading } = this.motion!, to = (Math.atan2(goal[0] - x[i], goal[2] - z[i]) * 180) / Math.PI, off = (frame: number) => Math.abs(((((to - heading[frame]) % 360) + 540) % 360) - 180);
 			const faces = (1 - Math.min(1, Math.max(0, (off(i) - off(Math.min(heading.length - 1, Math.max(i, Math.round((reach.from + 0.5) * RATE)))))) / 90)) ** 1.5;
 			let stop = goal, way = unit(minus(goal, shoulder));
-			for (let step = 0; reach.tip && step < 4; step++) {
+			const { finger } = this.rig, grip = reach.grip ?? (reach.tip && finger ? [side === "R" ? finger[0] : -finger[0], finger[1], finger[2]] as Vec3 : undefined);
+			for (let step = 0; reach.tip && !grip && step < 4; step++) {
 				stop = add(goal, way, -this.rig.hand);
 				const { arm: turn, bend } = solveArm(this.rig, side, inside(stop));
 				const fore = after(above.turn, after(turn, turnOf(-bend, 0, 0)));
 				way = wrists.length ? turned(after(fore, hangs(fore)), [0, -1, 0]) : turned(fore, unit(hand));
+			}
+			// How the wrist gets turned depends on where the arm goes for it, and the other way round.
+			for (let step = 0; grip && step < 6; step++) {
+				const { arm: turn, bend } = solveArm(this.rig, side, inside(stop)), fore = after(above.turn, after(turn, turnOf(-bend, 0, 0)));
+				stop = add(stop, minus(goal, add(stop, turned(after(fore, hangs(fore)), grip))), step ? 0.7 : 1);
 			}
 			// The arm swings there from wherever it was, and a little past it.
 			const full = Math.min(1.2, reach.share![i]), share = full * faces, { arm: turn, bend } = solveArm(this.rig, side, inside(stop));

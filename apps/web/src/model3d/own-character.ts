@@ -78,7 +78,7 @@ function turnDown(direction: Vec3): Matrix {
 
 /** The joints that say where a character's hands and head are, each with the one it hangs on and its place there (units), and how far the fingers reach past the wrist. */
 export type RigJoint = "Body" | "Chest" | "Head" | "ArmR" | "ForearmR" | "HandR" | "ArmL" | "ForearmL" | "HandL";
-export type Rig = { joints: Partial<Record<RigJoint, { on?: RigJoint; at: [number, number, number] }>>; hand: number; /** Whether its right hand has fingers that close around something. */ fingers?: boolean; /** How its right hand holds something thin. */ pinch?: Pinch };
+export type Rig = { joints: Partial<Record<RigJoint, { on?: RigJoint; at: [number, number, number] }>>; hand: number; /** Whether its right hand has fingers that close around something. */ fingers?: boolean; /** How its right hand holds something thin. */ pinch?: Pinch; /** The end of its right index finger, stretched, as its wrist has it. */ finger?: [number, number, number] };
 const RIG: readonly RigJoint[] = ["Body", "Chest", "Head", "ArmR", "ForearmR", "HandR", "ArmL", "ForearmL", "HandL"];
 
 /** A leg that hangs straight down: where its hip is, seen from between the feet, and how long it is above and below the knee (0: it has none). */
@@ -195,6 +195,8 @@ export function readOwnCharacter(glb: Uint8Array, parts: Readonly<Record<string,
 	const handR = stands.get("HandR"), row = (finger: Finger) => (["", "2", "3"] as const).flatMap((joint) => { const stand = stands.get(`${finger}R${joint}`); return stand && handR ? [at(handR.turned, minus(stand.place, handR.place))] : []; });
 	const pinch = pinchOf([row("Index"), row("Middle"), row("Fingers")].find(({ length }) => length > 1) ?? [], row("Thumb"), 0.13 * rig.hand);
 	if (pinch) rig.pinch = pinch;
+	const index = found.get("IndexR"), end = index !== undefined && handR && endOf(glb, to, json, worlds, index, placed);
+	if (end) { const tip = at(handR.turned, minus(end, handR.place)); if (Math.hypot(...tip) < 2 * rig.hand) rig.finger = tip; }
 
 	return {
 		rig, ...(rests.length && { rest: rests[0] }), joints: new Set(found.keys()), legs, ...(skull && { skull }), missing: EXPECTED.filter((name) => !found.has(name)), neck: stands.get("Head")?.place[1] ?? NECK, hips: hip > 0.05 ? hip : HIPS, head: found.has("Head") && highest > top[1] ? Math.min(2, Math.max(1, ((highest - top[1]) * size) / HEAD)) : 1,
@@ -280,6 +282,31 @@ function shapeOfSkin(glb: Uint8Array, jsonEnd: number, json: Gltf, worlds: Reado
 	return { skirt, ...(neck && from[0] < to[0] && { skull: { from: minus(from, neck), to: minus(to, neck) } }) };
 }
 
+/** The place of a finger, or of anything that hangs on a node, that is furthest from the node. */
+function endOf(glb: Uint8Array, jsonEnd: number, json: Gltf, worlds: ReadonlyMap<number, Matrix>, root: number, placed: Matrix): Vec3 | null {
+	const nodes = json.nodes ?? [], mine = new Set<number>(), walk = (index: number) => { if (mine.has(index) || !nodes[index]) return; mine.add(index); nodes[index].children?.forEach(walk); };
+	walk(root);
+	const start = placeOf(times(placed, worlds.get(root)!));
+	let end: Vec3 | null = null, far = 0;
+	const see = (place: Vec3) => { const away = Math.hypot(...minus(place, start)); if (away > far) { far = away; end = place; } };
+	for (const [index, world] of worlds) {
+		const { mesh, skin } = nodes[index], bones = skin === undefined ? undefined : json.skins?.[skin], hangs = bones ? bones.joints.some((joint) => mine.has(joint)) : mine.has(index);
+		if (!hangs) continue;
+		// The file may show it in another pose than the one its surface was made in: each bone says where its own part is.
+		const stands = (bones ? bones.joints.map((joint, nth) => (mine.has(joint) ? skinned(glb, jsonEnd, json, bones, worlds, nth) : null)) : [world]).map((each) => each && times(placed, each));
+		for (const { attributes = {} } of json.meshes?.[mesh ?? -1]?.primitives ?? []) {
+			const [places, joints, weights] = [attributes.POSITION, attributes.JOINTS_0, attributes.WEIGHTS_0].map((each) => reader(glb, jsonEnd, json, each));
+			if (!places || (bones && (!joints || !weights || weights.count < places.count || joints.count < places.count))) continue;
+			for (let item = 0; item < places.count; item++) {
+				let most = 0, own = bones ? null : stands[0];
+				for (let i = 0; bones && i < 4; i++) if (weights!.at(item, i) > most) { most = weights!.at(item, i); own = stands[joints!.at(item, i)]; }
+				if (own) see(at(own, [places.at(item, 0), places.at(item, 1), places.at(item, 2)]));
+			}
+		}
+	}
+	return end;
+}
+
 /** Where every node of the file's scene is. */
 export function worldsOf({ nodes = [], scenes, scene }: Gltf): Map<number, Matrix> {
 	const worlds = new Map<number, Matrix>();
@@ -318,14 +345,14 @@ export function readStanding(glb: Uint8Array): { box: { from: Vec3; to: Vec3 } |
 
 const middle = (a?: Vec3, b?: Vec3): Vec3 | undefined => (a && b ? (a.map((value, i) => (value + b[i]) / 2) as Vec3) : a ?? b);
 
-/** Where a skinned mesh stands before any bone moved: as its first bone has it. */
-function skinned(glb: Uint8Array, jsonEnd: number, json: Gltf, skin: { joints: number[]; inverseBindMatrices?: number }, worlds: ReadonlyMap<number, Matrix>): Matrix | null {
-	const bone = worlds.get(skin.joints[0]), accessor = json.accessors?.[skin.inverseBindMatrices ?? -1] as { bufferView?: number; byteOffset?: number } | undefined;
+/** Where a skinned mesh stands before any bone moved: as its first bone has it, or the one at `nth`. */
+function skinned(glb: Uint8Array, jsonEnd: number, json: Gltf, skin: { joints: number[]; inverseBindMatrices?: number }, worlds: ReadonlyMap<number, Matrix>, nth = 0): Matrix | null {
+	const bone = worlds.get(skin.joints[nth]), accessor = json.accessors?.[skin.inverseBindMatrices ?? -1] as { bufferView?: number; byteOffset?: number } | undefined;
 	if (!bone) return null;
 	if (!accessor) return bone;
 	const view = json.bufferViews?.[accessor.bufferView ?? -1];
 	if (!view || json.buffers?.[view.buffer]?.uri !== undefined) return null;
-	const start = glb.byteOffset + jsonEnd + 8 + (view.byteOffset ?? 0) + (accessor.byteOffset ?? 0), data = new DataView(glb.buffer);
+	const start = glb.byteOffset + jsonEnd + 8 + (view.byteOffset ?? 0) + (accessor.byteOffset ?? 0) + nth * 64, data = new DataView(glb.buffer);
 	return start + 64 <= glb.byteOffset + glb.length ? times(bone, Array.from({ length: 16 }, (_, i) => data.getFloat32(start + i * 4, true))) : null;
 }
 

@@ -18,7 +18,7 @@ import { readReviewableProject } from "../transcript-view-server";
 import { act } from "./act";
 import { Actor, readModel } from "./check";
 import { type Clip, contentOf } from "./kept";
-import { minus, size, type Vec3 } from "./rig";
+import { add, minus, size, turned, type Vec3 } from "./rig";
 import { keysOfClip, namesOf, placingOf } from "./stage";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
@@ -38,13 +38,14 @@ const foreign = (() => {
 	json.scenes[0].nodes = [json.nodes.length - 1];
 	return glbOf(json, bin);
 })();
-function box([width, height, depth]: Vec3): Uint8Array {
+/** `parts`: more boxes with a name, each by its foot and its size. */
+function box([width, height, depth]: Vec3, parts: Record<string, [Vec3, Vec3]> = {}): Uint8Array {
 	const file = new GlbWriter(), geometry = emptyGeometry();
 	for (const x of [-0.5, 0.5]) for (const y of [0, 1]) for (const z of [-0.5, 0.5]) { geometry.pos.push(x, y, z); geometry.normal.push(0, 0, 1); geometry.uv.push(0, 0); }
 	geometry.idx.push(0, 1, 2, 5, 6, 7);
-	return file.finish({ asset: { version: "2.0" }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ name: "Box", mesh: 0, scale: [width, height, depth] }], meshes: [{ primitives: [file.primitive(geometry, 0)] }], materials: [{ name: "One" }] } as never);
+	return file.finish({ asset: { version: "2.0" }, scene: 0, scenes: [{ nodes: [0, ...Object.keys(parts).map((_, i) => i + 1)] }], nodes: [{ name: "Box", mesh: 0, scale: [width, height, depth] }, ...Object.entries(parts).map(([name, [translation, scale]]) => ({ name, mesh: 0, translation, scale }))], meshes: [{ primitives: [file.primitive(geometry, 0)] }], materials: [{ name: "One" }] } as never);
 }
-const FILES: Record<string, Uint8Array> = { kos: buildBlockyCharacter(drawSkin({ shirt: "green" })), tenant: foreign, machine: box([0.8, 1.7, 0.6]), room: box([12, 3, 12]) };
+const FILES: Record<string, Uint8Array> = { kos: buildBlockyCharacter(drawSkin({ shirt: "green" })), tenant: foreign, machine: box([0.8, 1.7, 0.6], { Slot: [[0.4, 1.1, 0.1], [0.02, 0.04, 0.2]], Bell: [[-0.4, 1.3, 0], [0.02, 0.05, 0.05]] }), room: box([12, 3, 12]) };
 const model = (name: string, mediaId: string, params: object, more: object = {}) => ({ name, mediaId, start: 0, duration: 6, params, ...more, track: { name } });
 const X = 400, CONTENT = [
 	{ agent_id: "cam", name: "Camera", graphic: { definitionId: "camera3d", params: { cameraOrbit: 90, cameraElevation: 10, cameraDistance: 6 } }, start: 0, duration: 6, params: { "transform.positionX": X }, keyframes: [{ path: "cameraDistance", time: 0, value: 6 }, { path: "cameraDistance", time: 6, value: 5 }], track: { name: "Camera" } },
@@ -155,6 +156,21 @@ test("asked again, they start from where they stood and act anew", async () => {
 	await doing(id, { actions: [{ who: "tenant", do: "wave", when: 3 }] });
 	expect((await inside(id)).clips.filter(({ name }) => name === "Card")).toEqual([]);
 	expect(sent.map(({ op }) => op)).toEqual(["delete", "replace-media", "set"]);
+});
+
+test("a card goes into the slot of a machine that is there, on the side the slot is on", async () => {
+	const id = await project();
+	await fs.writeFile(path.join(workspace, "card.glb"), box([0.3, 0.2, 0.01]));
+	const story = { things: [{ name: "Card", model: "card.glb" }], characters: [{ name: "pak kos", holds: "card" }], actions: [{ who: "pak kos", do: "insert", at: "machine.slot", when: 4 }] }, result = await doing(id, story);
+	expect(result.notes ?? []).toEqual([]);
+	const card = named((await inside(id)).clips, "Card"), actor = new Actor(card, readModel(await glbOfClip(id, card)), pixels), end = (card.startTime + card.duration) / T;
+	const slot: Vec3 = [(X - 700) / pixels + 0.41, -300 / pixels + 1.12, 0.1];
+	// Its end is at the slot at the second that was named (4 s of the timeline is 2.5 s of the scene), and it is all inside at the end.
+	const ends = (time: number) => { const { place, turn } = actor.root(time); return [0, 0.2].map((y) => add(place, turned(turn, [0, y, 0]))).sort((a, b) => a[0] - b[0]); };
+	expect(near(ends(2.5)[0], slot)).toBeLessThan(0.08);
+	expect(ends(end - 0.01)[1][0]).toBeLessThan(slot[0] + 0.02);
+	expect(end).toBeLessThan(4);
+	await expect(doing(id, { ...story, actions: [{ who: "pak kos", do: "insert", at: "Machine.lid", when: 4 }] })).rejects.toThrow('Machine has no part "lid", or several. Pick one of Machine.Box, Machine.Slot, Machine.Bell');
 });
 
 test("what is wrong is told at once, in the names of the scene", async () => {

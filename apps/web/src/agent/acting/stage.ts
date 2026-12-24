@@ -7,10 +7,12 @@ import { JOINT_NAMES, type OwnCharacter, readStanding } from "@/model3d/own-char
 import { CANVAS_UNITS, fittedModelScale, START_DISTANCE } from "@/space3d/units";
 import type { TScene } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
+import type { Box } from "@/model3d/named-parts";
 import type { AgentElement, AgentKeyframe } from "../elements";
+import { frontOfBox } from "./carry";
 import { Actor, numbers, readModel } from "./check";
 import { agentKeys, byType, type Clip, contentOf } from "./kept";
-import { add, after, back, size, turned, turnOf, type Turn, type Vec3 } from "./rig";
+import { add, after, back, size, turned, turnIn, turnOf, type Turn, unit, type Vec3 } from "./rig";
 import type { Ground } from "./script";
 
 type Canvas = { width: number; height: number };
@@ -72,7 +74,7 @@ export function placingOf(clip: Clip, file: Standing, canvas: Canvas): Placing {
 		return { turn: after(holder, turn), scale: scale * sizes[1], at: (place) => put(turned(turn, add(place, centre, -1)).map((each) => each * scale) as Vec3) };
 	}
 	// Placed as in the file, it turns and grows about its one top node.
-	const m = file.top.turned, long = [0, 4, 8].map((i) => Math.hypot(m[i], m[i + 1], m[i + 2]) || 1), own: Turn = [m[0], m[4], m[8], m[1], m[5], m[9], m[2], m[6], m[10]].map((each, i) => each / long[i % 3]), way = after(own, after(turn, back(own))), scale = read("modelScale", 1);
+	const own = turnIn(file.top.turned), way = after(own, after(turn, back(own))), scale = read("modelScale", 1);
 	return { turn: after(holder, way), scale: scale * sizes[1], at: (place) => put(add(file.top.place, turned(way, add(place, file.top.place, -1)), scale)) };
 }
 
@@ -110,7 +112,7 @@ const BESIDE = 0.5;
 const WAYS = { left: [-1.3, 0], right: [1.3, 0], front: [0, 1.3], back: [0, -1.3], "far-left": [-4, 0], "far-right": [4, 0] } as const;
 
 /** The stage for these people, with what stands around them, and each of them made as large as they are on it. */
-export function groundOf({ clips, zero, from, to }: Stage3d, people: readonly Actor3d[], around: readonly { name: string; clip: Clip; file?: Standing }[], canvas: Canvas): { ground: Ground; people: (Actor3d & { stands: Stands; /** A unit of the file it becomes, beside one of the stage. */ share: number })[] } {
+export function groundOf({ clips, zero, from, to }: Stage3d, people: readonly Actor3d[], around: readonly { name: string; clip: Clip; file?: Standing; /** Its named parts, when somebody does something to one. */ parts?: ReadonlyMap<string, Box> }[], canvas: Canvas): { ground: Ground; people: (Actor3d & { stands: Stands; /** A unit of the file it becomes, beside one of the stage. */ share: number })[] } {
 	const there = people.map((each) => ({ ...each, stands: standsOf(each, canvas) })), scale = there.reduce((sum, { stands }) => sum + stands.scale, 0) / there.length;
 	const middle = level(there.reduce((sum, { stands }) => add(sum, stands.ground, 1 / there.length), [0, 0, 0] as Vec3));
 	// The camera that is seen the longest says where the front is.
@@ -119,9 +121,10 @@ export function groundOf({ clips, zero, from, to }: Stage3d, people: readonly Ac
 	const where = { turned: turnedBy, x: middle[0] / scale, z: middle[2] / scale }, onStage = (place: Vec3): Vec3 => turned(turnOf(0, -turnedBy, 0), add(place, middle, -1)).map((each) => each / scale) as Vec3;
 	const spots: Ground["spots"] = {}, points: Ground["points"] = {}, feet = there.map(({ stands }) => onStage(stands.ground)), floor = Math.min(...feet.map(([, y]) => y));
 	there.forEach(({ name, stands }, i) => { const [x, y, z] = feet[i]; spots[name] = { x, y, z, turned: ((((stands.heading - turnedBy) % 360) + 540) % 360) - 180, ...(stands.sits && { sit: true }) }; });
-	const things = around.flatMap(({ name, clip, file }) => {
+	const things = around.flatMap(({ name, clip, file, parts }) => {
 		const box = file?.box, put = file && placingOf(clip, file, canvas), pixels = canvas.height / CANVAS_UNITS, place = ["X", "Y", "Z"].map((axis) => numbers(clip)(`transform.position${axis}`)(startOf(clip)) / pixels);
-		const corners = box && put ? Array.from({ length: 8 }, (_, corner) => onStage(put.at([0, 1, 2].map((i) => (corner >> i & 1 ? box.to : box.from)[i]) as Vec3))) : [onStage([place[0], -place[1], place[2]])];
+		const cornersOf = ({ from: a, to: b }: Box) => Array.from({ length: 8 }, (_, corner) => onStage(put!.at([0, 1, 2].map((i) => (corner >> i & 1 ? b : a)[i]) as Vec3)));
+		const corners = box && put ? cornersOf(box) : [onStage([place[0], -place[1], place[2]])];
 		const least = [0, 1, 2].map((i) => Math.min(...corners.map((corner) => corner[i]))), most = [0, 1, 2].map((i) => Math.max(...corners.map((corner) => corner[i])));
 		const holds = ([x, , z]: Vec3) => x > least[0] && x < most[0] && z > least[2] && z < most[2];
 		// What all of them stand on or in is the place itself.
@@ -130,7 +133,14 @@ export function groundOf({ clips, zero, from, to }: Stage3d, people: readonly Ac
 		const front: Vec3 = [(near[0] - x) / away, 0, (near[2] - z) / away], half = [(most[0] - least[0]) / 2, (most[2] - least[2]) / 2];
 		// To where the way to whoever is nearest leaves its box.
 		const out = Math.min(...[0, 1].map((i) => (Math.abs(front[i * 2]) > 1e-6 ? half[i] / Math.abs(front[i * 2]) : Number.POSITIVE_INFINITY)));
-		return [{ name, away, point: { x: x + front[0] * out, y: Math.max(least[1], Math.min(most[1], Math.min(floor + 1.15, least[1] + (most[1] - least[1]) * 0.7))), z: z + front[2] * out, front } }];
+		// A part is on the side it is nearest to, of those that look to somebody.
+		const sides = put ? [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]].map((side) => unit(level(turned(turnOf(0, -turnedBy, 0), turned(put.turn, side as Vec3))))).filter((side) => size(side) > 0.5) : [];
+		const partOf = (part: Box) => {
+			const own = cornersOf(part), reach = (all: readonly Vec3[], side: Vec3) => Math.max(...all.map((corner) => corner[0] * side[0] + corner[2] * side[2])), wide = (side: Vec3) => reach(corners, side) + reach(corners, side.map((each) => -each) as Vec3) || 1;
+			const good = (side: Vec3) => side[0] * front[0] + side[2] * front[2] - (2 * (reach(corners, side) - reach(own, side))) / wide(side);
+			return frontOfBox(own, [...sides].sort((a, b) => good(b) - good(a))[0] ?? front);
+		};
+		return [{ name, away, point: { ...(parts && put && { parts: Object.fromEntries([...parts].map(([part, each]) => [part, partOf(each)])) }), x: x + front[0] * out, y: Math.max(least[1], Math.min(most[1], Math.min(floor + 1.15, least[1] + (most[1] - least[1]) * 0.7))), z: z + front[2] * out, front } }];
 	}).sort((a, b) => a.away - b.away).slice(0, MOST_THINGS);
 	for (const { name, point } of things) { points[name] = point; spots[name] = { x: point.x + point.front[0] * BESIDE, z: point.z + point.front[2] * BESIDE }; }
 	const centre = feet.reduce((sum, foot) => add(sum, foot, 1 / feet.length), [0, 0, 0] as Vec3);
@@ -143,7 +153,7 @@ export function sized(own: OwnCharacter, share: number): OwnCharacter {
 	const grown = (place: Vec3) => place.map((each) => each * share) as Vec3, { rig, legs, skull } = own;
 	return {
 		...own, neck: own.neck * share, hips: own.hips * share, head: Math.max(0.6, own.head * share),
-		rig: { ...rig, hand: rig.hand * share, ...(rig.pinch && { pinch: { ...rig.pinch, at: grown(rig.pinch.at) } }), joints: Object.fromEntries(Object.entries(rig.joints).map(([name, joint]) => [name, { ...joint, at: grown(joint.at) }])) },
+		rig: { ...rig, hand: rig.hand * share, ...(rig.pinch && { pinch: { ...rig.pinch, at: grown(rig.pinch.at) } }), ...(rig.finger && { finger: grown(rig.finger) }), joints: Object.fromEntries(Object.entries(rig.joints).map(([name, joint]) => [name, { ...joint, at: grown(joint.at) }])) },
 		...(legs && { legs: { ...legs, ...Object.fromEntries((["R", "L"] as const).map((side) => [side, { hip: grown(legs[side].hip), upper: legs[side].upper * share, lower: legs[side].lower * share }])) } }),
 		...(skull && { skull: { from: grown(skull.from), to: grown(skull.to) } }),
 	};

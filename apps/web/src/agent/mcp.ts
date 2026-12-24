@@ -105,8 +105,8 @@ const ACTING = {
 	actions: { type: "array", items: { type: "object", additionalProperties: false, required: ["who", "do"], properties: {
 		who: { type: "string" }, do: { type: "string", description: `One of ${ACTIONS.join(", ")}, or a name from moves. offer holds out what they hold, and it stays there until somebody takes it; check reads it. The other person looks and leans in by themselves.` },
 		side: { type: "string", enum: ["left", "right"], description: "The arm of a gesture, their own left or right. One gesture with each arm can go on at once." }, strength: { type: "number", minimum: 0.2, maximum: 2, description: "Of a gesture: 0.5 small, 1 as it is, 1.6 overdone." }, speed: { type: "number", minimum: 0.25, maximum: 3, description: "Of a gesture." },
-		at: { type: "string", description: "offer, give, take, tap, look, lean-in, point: a person, a thing somebody holds (Phone), one of your things that stands there, or for look a spot or camera. Left out: the only other person." }, when: { type: ["number", "string"] }, until: { type: ["number", "string"] },
-		to: { type: "string", description: "walk, run: the spot." }, faces: { type: "string" }, what: { type: "string", description: "take-out: as in holds." },
+		at: { type: "string", description: "offer, give, take, tap, insert, look, lean-in, point: a person, a thing somebody holds (Phone), one of your things that stands there, one part of it by its name in the GLB (Machine.Slot; a wrong name gets you the list), or for look a spot or camera. Left out: the only other person." }, when: { type: ["number", "string"] }, until: { type: ["number", "string"] },
+		to: { type: "string", description: "walk, run: the spot." }, faces: { type: "string" }, what: { type: "string", description: "take-out: as in holds." }, tries: { type: "integer", minimum: 1, maximum: 4, description: "insert: 2 and more, it sticks first." },
 		face: { type: "string", description: `What the face says from then on: ${FEELING_NAMES.join(", ")}, or a mouth of their model (Mouth_Grin: Grin). With any action, or do: feel for the face alone. angry, shocked, laugh and such bring their own.` },
 		hand: { type: "string", enum: [...HAND_NAMES], description: "What the fingers of the arm it uses do meanwhile (of an action without arms, the right hand), such as hold-up with thumbs-up. Left out, they fit the action and what is held." },
 	} } },
@@ -869,7 +869,7 @@ export const MCP_TOOLS = [
 					things: { type: "array", description: "Your things that stand here, on a spot nobody stands on.", items: { type: "object", additionalProperties: false, required: ["what", "at"], properties: { what: { type: "string" }, at: { type: "string", description: "A spot of the place." }, faces: { type: "string", enum: [...FACES] } } } },
 					actions: ACTING.actions,
 					shots: { type: "array", description: "Leave out to have the camera follow who speaks.", items: { type: "object", additionalProperties: false, required: ["shot"], properties: {
-						shot: { type: "string", enum: [...SHOTS] }, on: { type: ["string", "array"], items: { type: "string" } }, when: { type: ["number", "string"] }, move: { type: "string", enum: [...MOVES], description: "Default still." },
+						shot: { type: "string", enum: [...SHOTS], description: "hand: near what a hand does, going along with it." }, on: { type: ["string", "array"], items: { type: "string" } }, when: { type: ["number", "string"] }, move: { type: "string", enum: [...MOVES], description: "Default still." },
 						lens: { type: "string", enum: Object.keys(LENSES), description: "wide is near and pushy, long calm." }, angle: { type: "string", enum: Object.keys(ANGLES), description: "low makes them strong, high small." },
 					} } },
 				} } },

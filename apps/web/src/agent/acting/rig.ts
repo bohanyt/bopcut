@@ -22,6 +22,12 @@ export const unit = (a: Vec3): Vec3 => { const length = size(a) || 1; return [a[
 /** `a` without what goes along `axis` (of length 1); `other` when nothing is left. */
 const across = (a: Vec3, axis: Vec3, other: Vec3): Vec3 => { const left = add(a, axis, -dot(a, axis)); return size(left) > 1e-5 ? unit(left) : across(other, axis, [other[1], other[2], other[0]]); };
 
+/** How a joint of a file is turned, whatever it is made larger by; its numbers are column by column. */
+export function turnIn(matrix: readonly number[]): Turn {
+	const long = [0, 4, 8].map((i) => Math.hypot(matrix[i], matrix[i + 1], matrix[i + 2]) || 1);
+	return [0, 4, 8, 1, 5, 9, 2, 6, 10].map((at, i) => matrix[at] / long[i % 3]);
+}
+
 /** Where a stage lies in a scene that is there already: turned about its middle, and then moved. */
 export type Where = { turned: number; x: number; z: number };
 export const inThere = ({ turned: way, x, z }: Where, place: Vec3): Vec3 => add(turned(turnOf(0, way, 0), place), [x, 0, z]);
@@ -66,6 +72,8 @@ export function handTurn(side: Side, { point, palm }: HandWay): Turn {
 }
 /** How far a wrist bends, and how far a hand turns about its forearm. */
 const WRIST = [62, 88] as const;
+/** The largest turn of a hand in its forearm that comes of both. */
+export const WRIST_MOST = 2 * Math.acos(Math.cos((WRIST[0] / 2) * RADIANS) * Math.cos((WRIST[1] / 2) * RADIANS)) / RADIANS;
 /** The turn of a hand in its forearm, no further than a wrist goes. */
 export function wristOf(turn: Turn): Turn {
 	const down: Vec3 = [0, -1, 0], bends = turnTo(down, turned(turn, down)), angle = Math.acos(clamp(turn[4], -1, 1)) / RADIANS, [, twist] = anglesAbout(after(back(bends), turn));
