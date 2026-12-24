@@ -49,6 +49,7 @@ New entries take the next ID. `apps/web/src/agent/mistake-ledger.test.ts` fails 
 | L035 | Somebody peeked over a shoulder while the camera showed only the other person, and nothing said that nobody saw it. | #2176 | `apps/web/src/agent/acting/together.test.ts` › something done outside the picture is told with the shot that shows it, and a planned shot shows it (L035) |
 | L036 | A `set` with keyframes that show or hide a part was refused, though an `add` took them. | #2177 | `apps/web/src/agent/acting/act.test.ts` › a set shows and hides a part with keyframes, as an add does (L036) |
 | L037 | With `act`, a phone was in the hand of whoever takes it later from the first moment on, and never in the hand that offers it. | #2180 | `apps/web/src/agent/acting/act.test.ts` › characters of a scene act where they stand, as large as they are, and nothing else of it changes (L037) |
+| L038 | A finger touched the air beside the button of a machine, and a card went in beside its slot: a file whose one node is not at its zero was drawn elsewhere once it was turned or made larger. | #2183 | `apps/web/src/agent/acting/things.test.ts` › a file with its one node off its zero, turned and too large, stands and is held where it should be, as the editor draws it (L038) |
 
 ## Scorecard
 

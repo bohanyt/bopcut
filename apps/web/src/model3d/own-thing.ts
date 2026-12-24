@@ -2,8 +2,9 @@
 // in a hand, found from its shape. In the file it stands upright, its front to +z, as a person who shows it would hold it.
 import { glbJsonRange } from "./bones";
 import type { Space } from "./blocky-props";
-import { type Gltf, spaceOf, type Vec3, worldsOf } from "./own-character";
-import { turned, turnOf } from "@/agent/acting/rig";
+import { type Gltf, readStanding, spaceOf, type Vec3, worldsOf } from "./own-character";
+import { type Box, partsOf } from "./named-parts";
+import { turned, turnIn, turnOf } from "@/agent/acting/rig";
 
 /** Lengths, of the longest side, that are kept: other ones are in other units. */
 const HELD = [0.12, 1.6] as const, STANDS = [0.12, 12] as const;
@@ -30,8 +31,12 @@ export type OwnThing = {
 	size: Vec3; foot: Vec3;
 	/** What the file is turned by so that it stands upright with its front to +z. */
 	turn: readonly number[];
+	/** Where the file has its one top node, and how that is turned: the editor turns and grows the model about it. */
+	top: { place: Vec3; turn: readonly number[] };
 	/** It stays upright whatever the hand does, held where `pivot` is (units, from the file's zero, turned). */
 	free?: { grip: "palm" | "hang"; pivot: Vec3 };
+	/** Of one that stands: its named parts, in the file's own units, not turned. */
+	parts?: ReadonlyMap<string, Box>;
 };
 
 /** `size`: how long its longest side is to be, in units; `stands`: it is not held. */
@@ -45,9 +50,9 @@ export function readOwnThing(glb: Uint8Array, { size, stands = false, grip, fron
 	// A stick is held by its lower part, inside the fist; a flat thing at its lower edge, in front of it; anything else in between.
 	const long = grip ? grip === "handle" : height > 2.6 * Math.max(width, depth) && Math.max(width, depth) < 0.22, flat = depth < 0.45 * width;
 	const y = long ? -1.1 * PIXEL : flat ? -2.1 * PIXEL - depth / 2 : -0.2 * PIXEL - depth / 2, z = at !== undefined ? -at * height : long ? -Math.min(0.16, 0.3 * height) : -Math.min(PIXEL, 0.2 * height);
-	const pinch = grip ? grip === "pinch" : flat && !long && at === undefined && depth < 0.04 && height < 0.26 && width < 0.36;
+	const { top } = readStanding(glb), pinch = grip ? grip === "pinch" : flat && !long && at === undefined && depth < 0.04 && height < 0.26 && width < 0.36;
 	return {
-		scale, size: [width, height, depth], foot, turn,
+		scale, size: [width, height, depth], foot, turn, top: { place: top.place, turn: turnIn(top.turned) }, ...(stands && { parts: partsOf(glb) }),
 		...((grip === "palm" || grip === "hang") && { free: { grip, pivot: [foot[0] * scale, foot[1] * scale + height * (at ?? (grip === "palm" ? 0 : 0.97)), foot[2] * scale] as Vec3 } }),
 		space: { from: [-width / 2, y - depth / 2, z], to: [width / 2, y + depth / 2, z + height], ...(grip === "handle" && { thick: Math.min(width, depth, 0.06) }), ...(flat && !long && at === undefined && { edge: true }), ...(pinch && { pinch }) },
 		// A quarter turn about x takes the file's up to forward, and its front down along the arm.

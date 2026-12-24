@@ -140,6 +140,22 @@ test("the fingers of a hand are joints of their own, and what it holds lies in t
 	expect((json.nodes as Node[]).filter(({ name }) => name === "Phone")).toHaveLength(1);
 });
 
+test("the end of the index finger is found on its surface, also when that was made with the arm in another pose", () => {
+	const file = new GlbWriter(), finger = emptyGeometry(), boots = emptyGeometry(), point = (into: typeof finger, place: V) => { into.pos.push(...place); into.normal.push(0, 0, 1); into.uv.push(0, 0); into.idx.push(into.idx.length); };
+	// Made with the arm out to the side: the finger lies along -x there, and its end is 0.07 from its joint. One point more is of the hand alone.
+	for (const place of [[-0.9, 1.4, 0.02], [-0.97, 1.39, 0.02], [-2, 1.4, 0]] as V[]) point(finger, place);
+	for (const place of [[-0.1, 0, 0], [0.1, 0, 0], [0, 0.1, 0]] as V[]) point(boots, place);
+	const nodes: Node[] = [
+		{ name: "Head", translation: [0, 1.5, 0] }, { name: "ArmR", translation: [-0.3, 1.4, 0], children: [3] }, { name: "ArmL", translation: [0.3, 1.4, 0] },
+		{ name: "ForearmR", translation: [0, -0.3, 0], children: [4] }, { name: "HandR", translation: [0, -0.3, 0], children: [5] }, { name: "Index1.R", translation: [0, -0.06, 0.02], children: [6] }, { name: "Index2.R", translation: [0, -0.04, 0] },
+		{ name: "Boots", mesh: 1 }, { name: "Skin", mesh: 0, skin: 0 },
+	];
+	const meshes = [{ primitives: [file.primitive(finger, 0, [1, 1, 0])] }, { primitives: [file.primitive(boots, 0)] }], inverse = [0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 1.4, 0.9, -0.02, 1];
+	const own = readOwnCharacter(file.finish({ asset: { version: "2.0" }, scene: 0, scenes: [{ nodes: [0, 1, 2, 7, 8] }], nodes, meshes, skins: [{ joints: [4, 5], inverseBindMatrices: file.floats([...inverse, ...inverse], "MAT4") }], materials: [{ name: "One" }] }));
+	expect(own.rig.finger).toEqual([0.01, -0.13, 0.02].map((value) => expect.closeTo(value, 3)) as unknown as V);
+	expect(readOwnCharacter(buildBlockyCharacter(drawSkin({}))).rig.finger).toBeUndefined();
+});
+
 test("a skirt around both legs is noticed, and the head is as wide as its hair", () => {
 	/** Two rows of points under the hips; `share`: how far those on each side follow the other leg. */
 	const dressed = (share: number) => {

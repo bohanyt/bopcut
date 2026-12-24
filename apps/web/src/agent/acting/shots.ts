@@ -2,9 +2,10 @@
 // where people stand and face; nobody else stands in the way, and the camera stays inside the walls.
 import { NECK } from "@/model3d/own-character";
 import type { AgentElement } from "../elements";
+import { thin } from "./body";
 import type { Line } from "./said";
 
-export const SHOTS = ["wide", "two", "close", "face", "over-shoulder"] as const;
+export const SHOTS = ["wide", "two", "close", "face", "over-shoulder", "hand"] as const;
 export type ShotName = (typeof SHOTS)[number];
 export const MOVES = ["still", "in", "out", "orbit-left", "orbit-right", "handheld", "jolt"] as const;
 export type MoveName = (typeof MOVES)[number];
@@ -15,9 +16,9 @@ export type LensName = keyof typeof LENSES;
 export const ANGLES = { level: 0, low: -10, high: 20 } as const;
 export type AngleName = keyof typeof ANGLES;
 /** Times in seconds of the scene. */
-export type Shot = { shot: ShotName; on: string[]; from: number; to: number; move: MoveName; lens?: LensName; angle?: AngleName; /** Its move was asked for: it stays as it is. */ sure?: true; /** What the one it is on uses meanwhile, such as a machine: seen from the side, with it. */ uses?: { x: number; z: number } };
+export type Shot = { shot: ShotName; on: string[]; from: number; to: number; move: MoveName; lens?: LensName; angle?: AngleName; /** Its move was asked for: it stays as it is. */ sure?: true; /** What the one it is on uses meanwhile, such as a machine: seen from the side, with it. */ uses?: { x: number; z: number; /** Which way its front looks. */ front?: readonly number[] } };
 /** Somebody in the scene: where they are at a time, where they look (degrees, 0: the camera's side), whether they sit, and, when it is no blocky character, how high the neck is (units) and how large the head (1: as a blocky one). */
-export type Person = { name: string; at: (time: number) => { x: number; z: number }; facing: (time: number) => number; low: (time: number) => boolean; neck?: number; head?: number };
+export type Person = { name: string; at: (time: number) => { x: number; z: number }; facing: (time: number) => number; low: (time: number) => boolean; neck?: number; head?: number; /** The hand that does something then. */ hand?: (time: number) => { x: number; y: number; z: number } };
 
 const FOV = 40;
 const HALF = Math.tan((FOV * Math.PI) / 360);
@@ -28,6 +29,7 @@ const FRAMES = {
 	close: { pad: 1, near: [3.3, 2.5], y: 1.33, elevation: 4, blur: 38 },
 	face: { pad: 0.75, near: [2.1, 1.75], y: 1.56, elevation: 3, blur: 45 },
 	"over-shoulder": { pad: 0, near: [0, 0], y: 1.43, elevation: 8, blur: 25 },
+	hand: { pad: 0, near: [1.5, 1.1], y: 1, elevation: 16, blur: 45 },
 } as const satisfies Record<ShotName, object>;
 const SITS = 0.3;
 /** The shortest shot, in seconds. */
@@ -51,6 +53,8 @@ export function viewOf({ shot, on, from, to, move, lens = "natural", angle = "le
 	const x = (Math.max(...xs) + Math.min(...xs)) / 2, z = zs.reduce((sum, value) => sum + value, 0) / zs.length;
 	const low = seen.filter((person) => person.low(time)).length / seen.length * SITS;
 	// Seen from as far as their head is large, around the neck.
+	const hand = shot === "hand" ? seen[0]?.hand : undefined;
+	if (hand) return viewOfHand(followed(hand, time), seen[0], { time, distance: near[aspect > 1 ? 1 : 0] * lensed, elevation, uses, others: people.filter(({ name }) => name !== on[0]).map((person) => person.at(time)), walls });
 	const large = shot === "face" || shot === "close" ? Math.max(1, ...seen.map(({ head = 1 }) => (shot === "face" ? head : (1 + head) / 2))) : 1;
 	const y = (seen.length ? seen.reduce((sum, { neck = NECK }) => sum + neck, 0) / seen.length : NECK) + (FRAMES[shot].y - NECK) * large;
 	const inside = (orbit: number, distance: number) => !walls || (Math.abs(x + Math.sin(radians(orbit)) * distance) < walls.side && z + Math.cos(radians(orbit)) * distance > walls.back);
@@ -90,6 +94,29 @@ export function viewOf({ shot, on, from, to, move, lens = "natural", angle = "le
 	return { ...plain, orbit: start, blocked: true };
 }
 
+/** Seconds over which a camera that goes along with a hand evens out where it was, so that it does not shake with it. */
+const EVENS = 0.35;
+type Spot = { x: number; y: number; z: number };
+function followed(hand: (time: number) => Spot, time: number): Spot {
+	const all = Array.from({ length: 9 }, (_, i) => hand(Math.max(0, time + ((i - 4) / 4) * EVENS))), mean = (axis: keyof Spot) => all.reduce((sum, each) => sum + each[axis], 0) / all.length;
+	return { x: mean("x"), y: mean("y"), z: mean("z") };
+}
+/** How far from straight before a machine the camera of a hand stands, in degrees. */
+const ALONG = 76;
+/** Near a hand and what it holds: from the side when it is at something that stands there, or else from the viewer's side, past everybody. */
+function viewOfHand(at: Spot, who: Person, { time, distance, elevation, uses, others, walls }: { time: number; distance: number; elevation: number; uses?: Shot["uses"]; others: readonly { x: number; z: number }[]; walls?: { side: number; back: number } }): View & { blocked: boolean } {
+	const body = who.at(time), way = uses ? degrees(Math.atan2(uses.x - body.x, uses.z - body.z)) : upright(who.facing(time));
+	// Along the front of a machine, which is not where they stand from it: from behind them, the hand would hide what it holds.
+	const front = uses?.front ? degrees(Math.atan2(uses.front[0], uses.front[2])) : way + 180;
+	const start = uses || Math.abs(way) > 100 ? [front + ALONG, front - ALONG].map(upright).sort((a, b) => Math.abs(a) - Math.abs(b))[0] : way * 0.4;
+	const clear = (orbit: number, away: number) => {
+		const dx = Math.sin(radians(orbit)), dz = Math.cos(radians(orbit));
+		return (!walls || (Math.abs(at.x + dx * away) < walls.side && at.z + dz * away > walls.back)) && ![body, ...others].some((other) => { const ahead = (other.x - at.x) * dx + (other.z - at.z) * dz; return ahead > 0.05 && ahead < away + 0.4 && Math.abs((other.x - at.x) * dz - (other.z - at.z) * dx) < 0.42; });
+	};
+	for (const share of [1, 0.8]) for (const turn of [0, 15, -15, 30, -30, 45, -45, 60, -60]) if (clear(start + turn, distance * share)) return { ...at, distance: distance * share, orbit: start + turn, elevation, blocked: false };
+	return { ...at, distance, orbit: start, elevation, blocked: true };
+}
+
 /** Whether the head of somebody at this place is in the picture, across. */
 export function inPicture(shot: Shot, { x, z, distance, orbit }: View, canvas: { width: number; height: number }, at: { x: number; z: number }): boolean {
 	const [sin, cos] = [Math.sin(radians(orbit)), Math.cos(radians(orbit))], away = distance * (shot.move === "in" ? 0.92 : 1) - (at.x - x) * sin - (at.z - z) * cos;
@@ -103,6 +130,16 @@ export function cameraClips(shots: readonly Shot[], people: readonly Person[], {
 		const place = { "transform.positionX": Math.round(view.x * pixels), "transform.positionY": Math.round(-view.y * pixels), "transform.positionZ": Math.round(view.z * pixels) };
 		const keyframes: NonNullable<AgentElement["keyframes"]> = [];
 		const glide = (path: string, from: number, to: number) => keyframes.push({ path, time: 0, value: Math.round(from * 1000) / 1000, easing: "linear" }, { path, time: last, value: Math.round(to * 1000) / 1000 });
+		const hand = shot.shot === "hand" ? people.find(({ name }) => name === shot.on[0])?.hand : undefined;
+		// It goes along with the hand.
+		if (hand) {
+			const times = Array.from({ length: Math.max(2, Math.ceil(last * 10) + 1) }, (_, at) => Math.min(last, at / 10)), spots = times.map((time) => followed(hand, shot.from + time));
+			for (const [path, axis, way] of [["transform.positionX", "x", 1], ["transform.positionY", "y", -1], ["transform.positionZ", "z", 1]] as const) {
+				const values = spots.map((spot) => way * spot[axis] * pixels);
+				place[path] = Math.round(values[0]);
+				for (const at of thin(values, 1.5)) keyframes.push({ path, time: Math.round(times[at] * 1e4) / 1e4, value: Math.round(values[at]), easing: "linear" });
+			}
+		}
 		if (shot.move === "in") glide("cameraDistance", view.distance, view.distance * 0.88);
 		if (shot.move === "out") glide("cameraDistance", view.distance, view.distance * 1.12);
 		if (shot.move === "orbit-left" || shot.move === "orbit-right") glide("cameraOrbit", view.orbit, view.orbit + (shot.move === "orbit-left" ? -14 : 14));
@@ -112,7 +149,7 @@ export function cameraClips(shots: readonly Shot[], people: readonly Person[], {
 			for (let time = 0; time < last; time += 1 / 10) {
 				const at = Math.round(time * 1000) / 1000, moment = time + seed + shot.from;
 				keyframes.push({ path: "cameraRoll", time: at, value: Math.round(80 * wave(moment, 3.1, 1)) / 100, easing: "linear" });
-				for (const [path, speed, off, size] of [["transform.positionX", 3.7, 2, 0.02], ["transform.positionY", 4.3, 4, 0.016]] as const) keyframes.push({ path, time: at, value: Math.round(place[path] + size * pixels * wave(moment, speed, off)), easing: "linear" });
+				if (!hand) for (const [path, speed, off, size] of [["transform.positionX", 3.7, 2, 0.02], ["transform.positionY", 4.3, 4, 0.016]] as const) keyframes.push({ path, time: at, value: Math.round(place[path] + size * pixels * wave(moment, speed, off)), easing: "linear" });
 			}
 		}
 		return {

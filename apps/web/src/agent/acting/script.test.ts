@@ -1,4 +1,7 @@
 import { expect, test } from "bun:test";
+import { buildBlockyCharacter } from "@/model3d/blocky-character";
+import { drawSkin } from "@/model3d/draw-skin";
+import { readOwnThing } from "@/model3d/own-thing";
 import { PLACE_NAMES, placeOf } from "@/model3d/blocky-place";
 import type { AgentElement } from "../elements";
 import { JOBS } from "../guide/jobs";
@@ -12,6 +15,8 @@ import { type Person, planShots, SHOTS, viewOf } from "./shots";
 const heard = (text: string, step = 0.4): Heard[] => text.split(" ").map((word, i) => ({ text: word, start: 0.3 + i * step, end: 0.3 + i * step + step * 0.8 }));
 const canvas = { width: 1080, height: 1920 };
 const assets = { character: (name: string) => ({ mediaId: name }), place: (name: string) => ({ mediaId: name }), sky: (name: string) => ({ mediaId: name }) };
+/** Something that stands there: any file does. */
+const box = readOwnThing(buildBlockyCharacter(drawSkin({})), { stands: true });
 const inside = (scene: AgentElement) => scene.compound!.elements!;
 /** The example guide shows, with the words its recording would have. */
 const example = JSON.parse(JOBS.animation.steps.find((step) => step.startsWith("Example: "))!.slice(9));
@@ -81,12 +86,13 @@ test("every place, light, gesture and shot builds, and nothing moves by a value 
 		const spots = Object.keys(placeOf(place).spots);
 		for (const [i, name] of ACTIONS.entries()) {
 			const { animation, problems } = read({ lines: example.lines, scenes: [{
-				place, light: LIGHT_NAMES[i % LIGHT_NAMES.length], cast: [{ who: "Ann", at: spots[0], ...(["offer", "give", "check"].includes(name) && { holds: "Paper" }) }, { who: "Dad", at: spots[1], ...(!["offer", "give"].includes(name) && { holds: "Phone" }) }],
+				place, light: LIGHT_NAMES[i % LIGHT_NAMES.length], cast: [{ who: "Ann", at: spots[0], ...(["offer", "give", "check", "insert"].includes(name) && { holds: "Paper" }) }, { who: "Dad", at: spots[1], ...(!["offer", "give"].includes(name) && { holds: "Phone" }) }],
+				things: name === "insert" ? [{ what: "Box", at: spots[2 % spots.length] }] : [],
 				actions: [{ who: "Ann", do: name, when: 1, ...((name === "walk" || name === "run") && { to: spots[2 % spots.length] }), ...(name === "turn" && { faces: "camera" }), ...(name === "take-out" && { what: "Cup" }), ...(name === "feel" && { face: "happy" }) }],
 				shots: [{ shot: SHOTS[i % SHOTS.length], on: SHOTS[i % SHOTS.length] === "over-shoulder" ? ["Ann", "Dad"] : "Ann" }],
-			}] });
+			}] }, undefined, { heard: words, length, things: ["Box"] });
 			expect([place, name, problems]).toEqual([place, name, []]);
-			for (const element of inside(buildAnimation(animation, { canvas, assets, id: "a" }).scenes[0])) for (const { value, time } of element.keyframes ?? []) {
+			for (const element of inside(buildAnimation(animation, { canvas, assets: { ...assets, thing: () => ({ mediaId: "box", own: box }) }, id: "a" }).scenes[0])) for (const { value, time } of element.keyframes ?? []) {
 				if (!Number.isFinite(Number(value)) || !(time >= 0 && time <= element.duration + 1e-3)) throw new Error(`${place} ${name}: ${element.name} has ${value} at ${time}`);
 			}
 		}

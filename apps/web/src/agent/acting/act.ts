@@ -4,6 +4,7 @@
 import { promises as fs } from "node:fs";
 import { isGlb, readOwnCharacter, readStanding } from "@/model3d/own-character";
 import { type OwnThing, readOwnThing } from "@/model3d/own-thing";
+import { partsOf } from "@/model3d/named-parts";
 import type { PropName } from "@/model3d/blocky-props";
 import { PLACE_NAMES } from "@/model3d/blocky-place";
 import { storedMediaFile } from "@/services/storage/server/files";
@@ -92,7 +93,10 @@ export async function act(args: Args, context: Context) {
 	problems.push(...moveProblems);
 	if (!people.length) throw refused(problems.length ? problems : [`actions: nobody in them is a character of ${stage.name}. There: ${few(figures) || "none"}`]);
 
-	const around = await Promise.all([...named].filter(([name]) => !people.some((each) => each.name === name)).map(async ([name, clip]) => ({ name, clip, file: (await read(clip))?.file })));
+	// Machine.Slot: a part of something that stands there. Only then its parts are looked for.
+	const inParts = (value: unknown): [string, string] | undefined => { const [, whole, part] = (text(value) && ![...named.values()].some((clip) => clip.name === value) && /^([^.]+)\.(.+)$/.exec(value)) || [], known = whole && find(whole); return known && part ? [known, part] : undefined; };
+	const parted = new Set(actions.flatMap(({ at: aim }) => inParts(aim)?.[0] ?? []));
+	const around = await Promise.all([...named].filter(([name]) => !people.some((each) => each.name === name)).map(async ([name, clip]) => { const known = await read(clip); return { name, clip, file: known?.file, ...(known && parted.has(name) && { parts: partsOf(known.glb) }) }; }));
 	const { ground, people: cast } = groundOf(stage, people, around, canvas);
 	for (const { name, stands } of cast) if (stands.leans) problems.push(`${name} leans or lies. Stand them upright first: rotationX and rotationZ of the clip 0, transform.rotateX and transform.rotate too`);
 	const given3d = readThings(args.things, [...named.keys()]), things = new Map<string, { glb: Uint8Array; own: OwnThing }>();
@@ -104,7 +108,7 @@ export async function act(args: Args, context: Context) {
 	const end = stage.zero + stage.length, spoken = timelineTranscript(root, scenes, media, { from: Math.max(0, stage.zero), to: end, groupWords: false });
 	const heard = spoken.flatMap(({ phrases }) => phrases.map(({ text: word, start, end: stop }): Heard => ({ text: word, start, end: stop }))).sort((a, b) => a.start - b.start), unheard = [...new Set(spoken.flatMap(({ known, media: name }) => (known ? [] : [name])))];
 	// The same names everywhere, however they were written.
-	const same = (raw: Args, ...keys: string[]) => ({ ...raw, ...Object.fromEntries(keys.flatMap((key) => { const known = find(raw[key]); return known ? [[key, known]] : []; })) });
+	const same = (raw: Args, ...keys: string[]) => ({ ...raw, ...Object.fromEntries(keys.flatMap((key) => { const part = key === "at" ? inParts(raw.at) : undefined, known = part ? part.join(".") : find(raw[key]); return known ? [[key, known]] : []; })) });
 	const names = people.map(({ name }) => name), byName = new Map(cast.map((each) => [each.name, { ...each, own: sized(each.own, each.share) }])), mouths = (who: string) => mouthsOf(byName.get(who)?.own);
 	const input = {
 		...(args.lines !== undefined && { lines: Array.isArray(args.lines) ? args.lines.map((each) => (isRaw(each) ? same(each, "who") : each)) : args.lines }), alive: args.alive ?? 1, captions: false,

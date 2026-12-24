@@ -10,18 +10,19 @@ import { CANVAS_UNITS } from "@/space3d/units";
 import type { AgentElement } from "../elements";
 import { nearest } from "../guide/ops";
 import { Body, CARRY, RATE, SIT } from "./body";
-import { carried, frontOf, standing } from "./carry";
+import { partNamed } from "@/model3d/named-parts";
+import { asClip, carried, frontOf, partFront, standing } from "./carry";
 import { BLOCKY_MOUTHS, changesOf, eyes, FEELING_NAMES, FELT, type Felt, readFace, wear } from "./faces";
 import { grip, HAND_NAMES, type HandName, HANDS, hasFingers, moveFingers, pinching } from "./hands";
 import { type Gesture, GESTURE_NAMES, type GestureName, gesture, mouth, speak } from "./gestures";
 import { gestureOfMove, inManner, type Manner, type Move } from "./moves";
-import { inThere, type Side, type Vec3, type Where } from "./rig";
+import { anglesOf, inThere, type Side, type Vec3, type Where } from "./rig";
 import { legsOf } from "./feet";
 import { LIGHTS, LIGHT_NAMES, type LightName, lightClips } from "./lights";
 import { type Heard, type Line, type LineInput, momentOf, spreadWords, timeLines } from "./said";
 import { type AngleName, ANGLES, type LensName, LENSES, MOVES, type MoveName, type Person, SHORTEST_SHOT, SHOTS, type Shot, type ShotName, cameraClips, inPicture, nearerShots, planShots, viewOf } from "./shots";
 import { type Part, timeAfter } from "./tighten";
-import { actTogether, isProp, isTogether, type Player, pointAt, type Target, thickOf, roomFor, apartOf, turnOver, TOGETHER, TOGETHER_NAMES, hasScreen, typeOn, pinches, showThin } from "./together";
+import { actTogether, insertLength, isProp, isTogether, type Player, pointAt, type Target, thickOf, roomFor, apartOf, turnOver, TOGETHER, TOGETHER_NAMES, hasScreen, typeOn, pinches, showThin } from "./together";
 import type { Reach } from "./body";
 import { BLOCKY_RIG } from "./rig";
 import { keepApart } from "./apart";
@@ -41,18 +42,19 @@ const OUTLINES = ["#7a3d12", "#a3245f", "#2f6b2a", "#1f4e8c", "#5b2a8c", "#8c1f2
 
 const FIELDS = {
 	character: ["name", "skin", "parts", "look", "slim"], line: ["who", "says", "from", "to"], scene: ["from", "place", "light", "cast", "things", "actions", "shots"], thing: ["name", "model", "size", "grip", "at", "front"], stands: ["what", "at", "faces"],
-	cast: ["who", "at", "faces", "holds", "face"], action: ["who", "do", "at", "when", "until", "to", "faces", "what", "face", "hand", "side", "strength", "speed"], shot: ["shot", "on", "when", "move", "lens", "angle"],
+	cast: ["who", "at", "faces", "holds", "face"], action: ["who", "do", "at", "when", "until", "to", "faces", "what", "face", "hand", "side", "strength", "speed", "tries"], shot: ["shot", "on", "when", "move", "lens", "angle"],
 } as const;
 export type AnimationInput = { characters?: unknown; things?: unknown; lines?: unknown; scenes?: unknown; captions?: unknown; alive?: unknown };
 type Raw = Record<string, unknown>;
 type Cast = { who: string; at: string; faces?: string; holds?: string; face?: string };
-type Action = { who: string; do: ActionName; from: number; to: number; spot?: string; faces?: string; what?: string; at?: Target; /** What the face says from then on. */ face?: string; /** Its end was asked for. */ ends?: true; label: string; manner?: Manner; /** What its hand does, by name. */ hand?: HandName; /** The arms it needs. */ arms: readonly Side[]; /** A move of one's own, under the name in `do`. */ own?: Gesture };
+type Action = { who: string; do: ActionName; from: number; to: number; spot?: string; faces?: string; what?: string; at?: Target; /** What the face says from then on. */ face?: string; /** Its end was asked for. */ ends?: true; label: string; manner?: Manner; /** What its hand does, by name. */ hand?: HandName; /** How often something is pushed until it goes in. */ tries?: number; /** The arms it needs. */ arms: readonly Side[]; /** A move of one's own, under the name in `do`. */ own?: Gesture };
 /** A thing that stands in the scene. */
 export type Stands = { what: string; at: string; faces?: string };
+type Point = { x: number; y: number; z: number; front: Vec3 };
 /** Where everybody stands in a scene that is there already (scene.ts), as the stage has it: the camera in front, in units of a person's size. */
 export type Ground = {
 	/** Each character, and a place beside each thing. */ spots: Record<string, { x: number; z: number; y?: number; turned?: number; sit?: boolean }>;
-	/** What stands there: where one looks at it and touches it. */ points: Record<string, { x: number; y: number; z: number; front: Vec3 }>;
+	/** What stands there: where one looks at it and touches it. */ points: Record<string, Point & { /** The same of its named parts. */ parts?: Readonly<Record<string, Point>> }>;
 	/** Where the camera is, by the seconds of the timeline. */ eye: (time: number) => { x: number; y: number; z: number }; where: Where;
 	/** How large a unit of the stage is in the scene. */ scale: number;
 };
@@ -116,7 +118,7 @@ function unknownFields(raw: Raw, fields: readonly string[], label: string): stri
 }
 
 /** The whole description with its times known. `length`: of the voice, null without one. */
-export function readAnimation(input: AnimationInput, names: string[], { heard, length, mouths = () => BLOCKY_MOUTHS, things = [], moves = {}, within }: { /** Acting in a scene that is there, from its start to its end on the timeline. */ within?: { from: number; to: number; ground: Ground }; /** Moves of one's own by their names (moves.ts). */ moves?: Readonly<Record<string, Move>>; /** The names of the things made elsewhere. */ things?: readonly string[]; heard: readonly Heard[] | null; length: number | null; /** The mouths each character has for feelings. */ mouths?: (who: string) => readonly string[] }): { animation: Animation; problems: string[] } {
+export function readAnimation(input: AnimationInput, names: string[], { heard, length, mouths = () => BLOCKY_MOUTHS, things = [], partsOf, moves = {}, within }: { /** The named parts of one of the things made elsewhere. */ partsOf?: (thing: string) => readonly string[]; /** Acting in a scene that is there, from its start to its end on the timeline. */ within?: { from: number; to: number; ground: Ground }; /** Moves of one's own by their names (moves.ts). */ moves?: Readonly<Record<string, Move>>; /** The names of the things made elsewhere. */ things?: readonly string[]; heard: readonly Heard[] | null; length: number | null; /** The mouths each character has for feelings. */ mouths?: (who: string) => readonly string[] }): { animation: Animation; problems: string[] } {
 	const problems: string[] = [], holdable = [...PROPS, ...things];
 	const pick = <T extends string>(value: unknown, list: readonly T[], label: string): T | undefined => {
 		if (list.includes(value as T)) return value as T;
@@ -251,18 +253,21 @@ export function readAnimation(input: AnimationInput, names: string[], { heard, l
 			if (what === "feel" && !face) { if (each.face === undefined) problems.push(`${where}.face: what the face says. Pick one of ${FEELING_NAMES.join(", ")}`); return []; }
 			const own = Object.hasOwn(moves, what) ? gestureOfMove(moves[what]) : undefined, acted = !!own || (GESTURE_NAMES as readonly string[]).includes(what), manner = mannerOf(each, where, what, acted);
 			const hand = each.hand === undefined ? undefined : pick(each.hand, HAND_NAMES, `${where}.hand`);
-			const length = what === "walk" ? 1.2 : what === "run" ? 0.8 : what === "turn" || what === "take-out" || what === "put-away" || what === "feel" ? 0.3 : isTogether(what) ? TOGETHER[what].length : (own ?? gesture(what as GestureName)).length / (manner?.speed ?? 1);
+			if (each.tries !== undefined && what !== "insert") problems.push(`${where}.tries: only for insert`);
+			const tries = what !== "insert" || each.tries === undefined ? undefined : [1, 2, 3, 4].find((many) => many === each.tries);
+			if (what === "insert" && each.tries !== undefined && !tries) problems.push(`${where}.tries: how often it is pushed until it goes in, 1 to 4`);
+			const length = what === "walk" ? 1.2 : what === "run" ? 0.8 : what === "turn" || what === "take-out" || what === "put-away" || what === "feel" ? 0.3 : what === "insert" ? insertLength(tries) : isTogether(what) ? TOGETHER[what].length : (own ?? gesture(what as GestureName)).length / (manner?.speed ?? 1);
 			// A gesture is seen a little before its word is heard.
 			const starts = Math.max(0, when - (typeof each.when === "string" ? 0.1 : 0)), ends = Math.min(to - from, until ?? starts + length);
 			if (until !== undefined && until <= when) { problems.push(`${where}.until: after when`); return []; }
 			if (ends - starts < 0.15) { problems.push(`${where}: no time left in the scene, which ends at ${to} s`); return []; }
-			if ((what === "give" || what === "take") && ends - starts < 0.75) { problems.push(`${where}: ${what} needs 0.8 s, and the scene ends at ${to} s. Start earlier`); return []; }
-			return [{ who, do: what, from: starts, to: ends, ...(spot && { spot }), ...(faces && { faces }), ...(prop && { what: prop }), ...(face && { face }), ...(until !== undefined && { ends: true as const }), ...(aimed && { aim }), ...(manner && { manner }), ...(own && { own }), ...(hand && { hand }), arms: armsOf(what, own, manner?.side), label: where }];
+			if ((what === "give" || what === "take" || what === "insert") && ends - starts < 0.75) { problems.push(`${where}: ${what} needs 0.8 s, and the scene ends at ${to} s. Start earlier`); return []; }
+			return [{ who, do: what, from: starts, to: ends, ...(spot && { spot }), ...(faces && { faces }), ...(prop && { what: prop }), ...(face && { face }), ...(until !== undefined && { ends: true as const }), ...(aimed && { aim }), ...(manner && { manner }), ...(own && { own }), ...(hand && { hand }), ...(tries && { tries }), arms: armsOf(what, own, manner?.side), label: where }];
 		}).sort((a, b) => a.from - b.from).map(({ aim, ...action }: Action & { aim?: unknown }) => ({ action, aim }));
 		// Who holds what changes along the way, so what each is done to is found in the order they happen.
-		const held = new Map(cast.map(({ who, holds }) => [who, holds])), passed = new Map<string, string>(), busy = new Map<string, Action>();
+		const held = new Map(cast.map(({ who, holds }) => [who, holds])), passed = new Map<string, string>(), inside = new Map<string, string>(), busy = new Map<string, Action>();
 		const actions = asked.flatMap(({ action, aim }): Action[] => {
-			const done = aimAction(action, aim, { here, held, passed, spots: spotsOf(place), eye: within?.ground.eye(from + action.from), stands, holdable, time: from + action.from });
+			const done = aimAction(action, aim, { here, held, passed, inside, partsOf: (thing) => within ? Object.keys(within.ground.points[thing]?.parts ?? {}) : partsOf?.(thing) ?? [], spots: spotsOf(place), eye: within?.ground.eye(from + action.from), stands, holdable, time: from + action.from });
 			if ("done" in done) return action.face ? [{ ...action, do: "feel", arms: [] }] : [];
 			if ("problem" in done) { problems.push(`${action.label}${done.problem}`); return []; }
 			// Whose right hand is full waves and points with the left one.
@@ -303,11 +308,14 @@ export function readAnimation(input: AnimationInput, names: string[], { heard, l
 	return { animation: { names, lines: spoken.lines, scenes, captions: input.captions !== false, alive: lively ? alive : 1, length: end }, problems };
 }
 
+/** So many parts are listed when one is not found. */
+const MOST_PARTS = 40;
+
 /** What an action is done to, and with: `held` follows who holds what. Left out, it is the only other person there. */
-function aimAction(action: Action, aim: unknown, { here, held, passed, spots, eye = { x: 0, y: 1.6, z: 6 }, stands, holdable, time }: { eye?: { x: number; y: number; z: number }; /** Who got what they hold from whom. */ passed: Map<string, string>; stands: readonly Stands[]; holdable: readonly string[]; here: readonly string[]; held: Map<string, string | undefined>; spots: Record<string, { x: number; z: number }>; time: number }): { action: Action; hands: string[] } | { problem: string } | { /** It happened already. */ done: true } {
+function aimAction(action: Action, aim: unknown, { here, held, passed, inside, partsOf, spots, eye = { x: 0, y: 1.6, z: 6 }, stands, holdable, time }: { eye?: { x: number; y: number; z: number }; /** Who got what they hold from whom. */ passed: Map<string, string>; /** What was put into what stands there. */ inside: Map<string, string>; /** The named parts of a thing that stands there. */ partsOf: (thing: string) => readonly string[]; stands: readonly Stands[]; holdable: readonly string[]; here: readonly string[]; held: Map<string, string | undefined>; spots: Record<string, { x: number; z: number }>; time: number }): { action: Action; hands: string[] } | { problem: string } | { /** It happened already. */ done: true } {
 	const { who, do: what } = action, mine = held.get(who), others = here.filter((name) => name !== who), at = time.toFixed(1);
 	if (what === "take-out") {
-		const other = !(PROPS as readonly string[]).includes(action.what!) && ([...held].find(([name, thing]) => name !== who && thing === action.what)?.[0] ?? (stands.some((each) => each.what === action.what) ? "the scene" : undefined));
+		const other = !(PROPS as readonly string[]).includes(action.what!) && ([...held].find(([name, thing]) => name !== who && thing === action.what)?.[0] ?? inside.get(action.what!) ?? (stands.some((each) => each.what === action.what) ? "the scene" : undefined));
 		if (other) return { problem: `: there is one ${action.what}, and ${other} has it at ${time.toFixed(1)} s` };
 		held.set(who, action.what);
 	}
@@ -319,12 +327,18 @@ function aimAction(action: Action, aim: unknown, { here, held, passed, spots, ey
 	if (what === "check") return mine ? { action: { ...action, what: mine }, hands: [who] } : { problem: lacks };
 	const things = [...held].flatMap(([, thing]) => thing ?? []), exchange = what === "offer" || what === "give" || what === "take";
 	const there = stands.map((each) => each.what);
-	const list = exchange ? others : what === "tap" ? [...others, ...things, ...there] : [...others, ...things, ...there, ...Object.keys(spots), "camera"];
+	if (what === "insert" && !mine) return { problem: lacks };
+	if (what === "insert" && !there.length) return { problem: ": nothing stands in this scene to put it into. Name it in things, and put it in things of the scene" };
+	const list = exchange ? others : what === "insert" ? there : what === "tap" ? [...others, ...things, ...there] : [...others, ...things, ...there, ...Object.keys(spots), "camera"];
 	if (aim === undefined) {
 		if (what === "point") return { action, hands: [who] };
-		aim = what === "tap" ? things[0] ?? there[0] ?? (others.length === 1 ? others[0] : undefined) : others.length === 1 ? others[0] : undefined;
+		aim = what === "insert" ? (there.length === 1 ? there[0] : undefined) : what === "tap" ? things[0] ?? there[0] ?? (others.length === 1 ? others[0] : undefined) : others.length === 1 ? others[0] : undefined;
 	}
-	const name = list.find((each) => each === aim) ?? list.find((each) => each.toLowerCase() === String(aim).toLowerCase());
+	const among = (wanted: unknown) => list.find((each) => each === wanted) ?? list.find((each) => each.toLowerCase() === String(wanted).toLowerCase());
+	// Machine.Slot: a part of what stands there.
+	const [, whole, asked] = /^([^.]+)\.(.+)$/.exec(among(aim) ? "" : String(aim)) ?? [], base = whole === undefined ? undefined : there.find((each) => each === among(whole)), name = base ?? among(aim);
+	const names = base ? partsOf(base) : [], part = base ? partNamed(names, asked) : undefined;
+	if (base && !part) return { problem: `.at: ${names.length ? `${base} has no part ${JSON.stringify(asked)}, or several. Pick one of ${names.slice(0, MOST_PARTS).map((each) => `${base}.${each}`).join(", ")}${names.length > MOST_PARTS ? " …" : ""}` : `the file of ${base} names no parts; use ${base} alone`}` };
 	if (!name) {
 		const prop = holdable.find((each) => each === named(aim, holdable));
 		return { problem: `.at: ${aim === undefined ? "missing" : prop && !exchange ? `nobody holds a ${prop} at ${at} s` : `no ${JSON.stringify(aim)}`}. ${list.length ? `Pick one of ${[...new Set(list)].join(", ")}` : "Nobody else is in this scene"}` };
@@ -344,7 +358,8 @@ function aimAction(action: Action, aim: unknown, { here, held, passed, spots, ey
 		return { action: { ...action, at: { who: name }, what: thing }, hands: what === "offer" ? [who] : [who, name] };
 	}
 	const at3 = stands.find((each) => each.what === name);
-	if (at3) return { action: { ...action, at: { x: spots[at3.at]?.x ?? 0, y: 1, z: spots[at3.at]?.z ?? 0, thing: name } }, hands: [who] };
+	if (what === "insert") { held.set(who, undefined); passed.delete(who); inside.set(mine!, name); }
+	if (at3) return { action: { ...action, ...(what === "insert" && { what: mine }), at: { x: spots[at3.at]?.x ?? 0, y: 1, z: spots[at3.at]?.z ?? 0, thing: name, ...(part && { part }) } }, hands: [who] };
 	const spot = spots[name], thing = things.find((each) => each === name), holder = [...held].filter(([, each]) => each === thing).map(([each]) => each);
 	// Of several, somebody else's: that is what one looks at.
 	const target: Target = here.includes(name) ? { who: name, ...(what === "lean-in" && hasScreen(held.get(name)) && { what: held.get(name) }) } : thing ? { who: holder.find((each) => each !== who) ?? who, what: thing } : name === "camera" ? eye : { x: spot.x, y: 1, z: spot.z };
@@ -430,7 +445,7 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 	const props = propsUsed(animation);
 	const scenes = animation.scenes.map((described, index): AgentElement => {
 		// What stands there is touched and looked at where its front is.
-		const scene = { ...described, actions: described.actions.map((action) => { const at = action.at, point = at && "thing" in at && described.ground?.points[at.thing!], stands = !point && at && "thing" in at ? described.things.find(({ what }) => what === at.thing) : undefined; return point ? { ...action, at: point } : stands ? { ...action, at: frontOf(assets.thing!(stands.what).own, placeOf(described.place).spots[stands.at], headingOf(stands)) } : action; }) };
+		const scene = { ...described, actions: described.actions.map((action) => { const at = action.at, whole = at && "thing" in at ? described.ground?.points[at.thing!] : undefined, point = whole && at && "part" in at ? whole.parts?.[at.part!] ?? whole : whole, stands = !point && at && "thing" in at ? described.things.find(({ what }) => what === at.thing) : undefined; if (point) { const { x, y, z, front } = point; return { ...action, at: { x, y, z, front } }; } if (!stands) return action; const { own } = assets.thing!(stands.what), box = at && "part" in at ? own.parts?.get(at.part!) : undefined, spot = placeOf(described.place).spots[stands.at]; return { ...action, at: box ? partFront(own, box, spot, headingOf(stands)) : frontOf(own, spot, headingOf(stands)) }; }) };
 		const length = frame(scene.to - scene.from), { ground } = scene, place = placeOf(scene.place), spots: Ground["spots"] = ground?.spots ?? place.spots, key = `${id}-scene-${index + 1}`;
 		const lines = animation.lines.filter(({ from, to }) => to > scene.from + 0.05 && from < scene.to - 0.05).map((line): Line => ({
 			...line, from: Math.max(0, line.from - scene.from), to: Math.min(length, line.to - scene.from),
@@ -455,7 +470,7 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 			const turned = faces ? heading(who, faces, (name) => spotOf(scene.cast.find((each) => each.who === name)?.at ?? at)) : spotOf(at).turned ?? Math.round(towards);
 			const { own } = assets.character(who), low = [{ from: 0, low: spot.sit === true }];
 			const body = new Body(length, { x: spot.x, z: spot.z, y: spotOf(at).y, turned }, { ...(spotOf(at).sit && SIT), ...(holds && CARRY) }, index * 1.7 + order * 2.3, { rig: own?.rig ?? BLOCKY_RIG, legs: own?.legs ?? legsOf(own?.hips), skull: own?.skull, alive: animation.alive });
-			stage.set(who, { body, head: own?.head ?? 1, holds, low, space, own: ownOf, over: new Map(), held: [{ from: 0, what: holds }], sits: (time) => low.reduce((sits, step) => (step.from <= time ? step.low : sits), false) });
+			stage.set(who, { body, head: own?.head ?? 1, holds, low, space, own: ownOf, over: new Map(), held: [{ from: 0, what: holds }], puts: [], sits: (time) => low.reduce((sits, step) => (step.from <= time ? step.low : sits), false) });
 		}
 
 		const here = (name: string) => stage.get(name)!.body;
@@ -577,11 +592,17 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 					keyframes: body.keyframes(px, ground?.where).filter(({ path }) => has(path)),
 				}, turned);
 			}),
-			...carried([...stage.values()], length, px, (what) => assets.thing!(what).own, ground?.where).map(({ what, holder, scale, turned: [x, y, z], ...clip }, i) => { const { own: _, ...source } = assets.thing!(what); return track({ agent_id: `${ground ? heldBy(id, [...stage].find(([, each]) => each === holder)![0]) : `${key}-thing-`}${what.toLowerCase()}-${i + 1}`, name: what, ...source, model3d: { params: { modelPlacement: "file", modelScale: scale * (ground?.scale ?? 1), rotationX: x, rotationY: y, rotationZ: z } }, ...clip } as AgentElement, what); }),
+			...carried([...stage.values()], length, px, (what) => assets.thing!(what).own, ground && { ...ground.where, scale: ground.scale }).map(({ what, holder, scale, turned: [x, y, z], ...clip }, i) => { const { own: _, ...source } = assets.thing!(what); return track({ agent_id: `${ground ? heldBy(id, [...stage].find(([, each]) => each === holder)![0]) : `${key}-thing-`}${what.toLowerCase()}-${i + 1}`, name: what, ...source, model3d: { params: { modelPlacement: "file", modelScale: scale * (ground?.scale ?? 1), rotationX: x, rotationY: y, rotationZ: z } }, ...clip } as AgentElement, what); }),
 		];
 		// The scene that is there keeps its camera, its lights and its place.
 		if (ground) return { agent_id: key, name: key, start: start + scene.from, duration: length, compound: { space: "3d", elements: acting } };
-		const people: Person[] = [...stage].map(([name, { body, sits }]) => ({ name, neck: assets.character(name).own?.neck, head: assets.character(name).own?.head, at: (time) => body.placeAt(time), facing: (time) => body.headingAt(time), low: sits }));
+		/** The middle of the hand that does something, or else of the right one. */
+		const handAt = (name: string, time: number) => {
+			const { body } = stage.get(name)!, busy = scene.actions.findLast((action) => action.who === name && action.from < time + 0.4 && action.to > time - 0.2 && action.arms.length === 1), side = body.points.find(({ from, to }) => time > from - 0.4 && time < to + 0.2)?.side ?? busy?.arms[0] ?? "R";
+			const [x, y, z] = body.from(`Hand${side}`, [0, -0.5 * body.rig.hand, 0], Math.max(0, Math.min(body.frames - 1, Math.round(time * RATE))));
+			return { x, y, z };
+		};
+		const people: Person[] = [...stage].map(([name, { body, sits }]) => ({ name, neck: assets.character(name).own?.neck, head: assets.character(name).own?.head, at: (time) => body.placeAt(time), facing: (time) => body.headingAt(time), low: sits, hand: (time) => handAt(name, time) }));
 		const loud = scene.actions.filter((action) => action.do === "shout" || action.do === "shocked").map(({ who, from }) => ({ who, at: from }));
 		const given = scene.shots && nearerShots(scene.shots, speaks);
 		if (given?.cuts.length) notes.push(`${scene.label}: at ${given.cuts.map((at) => (scene.from + at).toFixed(1)).join(" and ")} s the camera goes nearer, as one shot would stand still for several lines. To hold it, give that shot move: "still"`);
@@ -589,10 +610,12 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 		// Over the shoulder of a large head there is little left to see, and two of them fill a tall picture side by side.
 		const large = tall && people.some(({ head = 1 }) => head > 1.5), beside = (on: readonly string[]): ShotName => (tall && on.length === 2 && !large ? "over-shoulder" : "two");
 		if (!given && large) for (const shot of shots) if (shot.shot === "over-shoulder") shot.shot = "two";
+		// Of several, the hand that does something.
+		for (const shot of shots) if (shot.shot === "hand" && shot.on.length > 1) shot.on = [scene.actions.find(({ who, from, to, arms }) => arms.length && shot.on.includes(who) && from < shot.to - 0.2 && to > shot.from + 0.2)?.who ?? shot.on[0]];
 		// What nobody sees was asked for in vain: a planned shot shows them after all, and of a given one it is told.
 		for (const { who, do: does, from, to } of scene.actions) if (!UNSEEN.has(does)) {
 			const me = people.find(({ name }) => name === who)!, times = Array.from({ length: Math.max(1, Math.round((Math.min(to, from + 1.5, length) - from) * 10)) }, (_, i) => from + i / 10);
-			const missing = new Set<Shot>(), hidden = times.filter((time) => { const shot = shots.findLast((each) => each.from <= time + 1e-6), sees = !shot || (shot.shot === "over-shoulder" && shot.on.includes(who)) || inPicture(shot, viewOf(shot, people, canvas, place.walls), canvas, me.at(time)); if (!sees) missing.add(shot); return !sees; });
+			const missing = new Set<Shot>(), hidden = times.filter((time) => { const shot = shots.findLast((each) => each.from <= time + 1e-6), sees = !shot || (shot.shot === "hand" && shot.on[0] === who) || (shot.shot === "over-shoulder" && shot.on.includes(who)) || inPicture(shot, viewOf(shot, people, canvas, place.walls), canvas, me.at(time)); if (!sees) missing.add(shot); return !sees; });
 			if (hidden.length < times.length * 0.65) continue;
 			for (const shot of missing) {
 				const on = [...shot.on.filter((name) => name !== who), who];
@@ -603,8 +626,8 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 		}
 		// Whoever uses a machine is seen from the side, with the machine.
 		for (const shot of shots) {
-			const used = shot.on.length === 1 && shot.shot === "close" ? scene.actions.find(({ who, do: does, at, from, to }) => who === shot.on[0] && does === "tap" && at && "front" in at && Math.min(to, shot.to) - Math.max(from, shot.from) > Math.min(0.5, (shot.to - shot.from) / 2)) : undefined;
-			if (used) shot.uses = used.at as { x: number; z: number };
+			const used = shot.on.length === 1 && (shot.shot === "close" || shot.shot === "hand") ? scene.actions.find(({ who, do: does, at, from, to }) => who === shot.on[0] && (does === "tap" || does === "insert") && at && "front" in at && Math.min(to, shot.to) - Math.max(from, shot.from) > Math.min(0.5, (shot.to - shot.from) / 2)) : undefined;
+			if (used) shot.uses = used.at as Shot["uses"];
 			shown.push({ at: Math.round((scene.from + shot.from) * 100) / 100, shot: shot.shot, on: shot.on });
 			if (shot.on.length && viewOf(shot, people, canvas, place.walls).blocked) notes.push(`${scene.label}: at ${(scene.from + shot.from).toFixed(1)} s somebody stands in front of ${shot.on.join(", ")}; move one of them, or use two or wide`);
 		}
@@ -618,7 +641,7 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 				...cameraClips(shots.length ? shots : [{ shot: "wide", on: [], from: 0, to: length, move: "still" }], people.length ? people : [{ name: "", at: () => ({ x: 0, z: 0 }), facing: () => 0, low: () => false }], { canvas, pixels, id: key, seed: index * 3.1, walls: place.walls }).map((clip) => track(clip, "Camera")),
 				...lightClips(scene.light, { id: key, length, pixels }).map((clip) => track(clip, `Light ${clip.name}`)),
 				...acting,
-				...scene.things.map(({ what, at, faces }) => { const { own, ...source } = assets.thing!(what), { place: [x, y, z], turned } = standing(own, spotOf(at), headingOf({ faces })); return model(`thing-${what.toLowerCase()}`, what, source, { model3d: { params: { modelPlacement: "file", modelScale: own.scale, rotationX: turned[0], rotationY: turned[1], rotationZ: turned[2] } }, params: { "transform.positionX": Math.round(x * pixels), "transform.positionY": Math.round(-y * pixels), "transform.positionZ": Math.round(z * pixels), "transform.castShadow": true } }); }),
+				...scene.things.map(({ what, at, faces }) => { const { own, ...source } = assets.thing!(what), { place: [x, y, z], turn } = asClip(own, standing(own, spotOf(at), headingOf({ faces }))), turned = anglesOf(turn); return model(`thing-${what.toLowerCase()}`, what, source, { model3d: { params: { modelPlacement: "file", modelScale: own.scale, rotationX: turned[0], rotationY: turned[1], rotationZ: turned[2] } }, params: { "transform.positionX": Math.round(x * pixels), "transform.positionY": Math.round(-y * pixels), "transform.positionZ": Math.round(z * pixels), "transform.castShadow": true } }); }),
 				model("place", "Place", assets.place(scene.place), { params: { "transform.castShadow": true } }),
 				model("sky", "Sky", assets.sky(sky), { params: { "transform.castShadow": false } }),
 			] },
