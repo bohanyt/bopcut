@@ -24,7 +24,7 @@ import { legsOf } from "./feet";
 import { LIGHTS, LIGHT_NAMES, type LightName, lightClips } from "./lights";
 import { type Heard, type Line, type LineInput, momentOf, spreadWords, timeLines } from "./said";
 import { type AngleName, ANGLES, type LensName, LENSES, MOVES, type MoveName, type Person, SHORTEST_SHOT, SHOTS, type Shot, type ShotName, cameraClips, inPicture, nearerShots, planShots, viewOf } from "./shots";
-import { type Solid, solidOf } from "./sight";
+import { meets, type Solid, solidOf } from "./sight";
 import { type Part, timeAfter } from "./tighten";
 import { actTogether, insertLength, isProp, isTogether, placeOfTarget, type Player, pointAt, type Target, thickOf, roomFor, apartOf, turnOver, TOGETHER, TOGETHER_NAMES, hasScreen, typeOn, pinches, showThin } from "./together";
 import type { Reach } from "./body";
@@ -52,7 +52,7 @@ type Cast = { who: string; at: string; faces?: string; holds?: string; face?: st
 type Action = { who: string; do: ActionName; from: number; to: number; spot?: string; faces?: string; what?: string; at?: Target; /** What the face says from then on. */ face?: string; /** Its end was asked for. */ ends?: true; label: string; manner?: Manner; /** What its hand does, by name. */ hand?: HandName; /** How often something is pushed until it goes in. */ tries?: number; /** The arms it needs. */ arms: readonly Side[]; /** A move of one's own, under the name in `do`. */ own?: Gesture };
 /** A thing that stands in the scene. */
 export type Stands = { what: string; at: string; faces?: string };
-type Point = { x: number; y: number; z: number; front: Vec3 };
+type Point = { x: number; y: number; z: number; front: Vec3; /** How large the part is, when only a part is meant. */ size?: number };
 /** Where everybody stands in a scene that is there already (scene.ts), as the stage has it: the camera in front, in units of a person's size. */
 export type Ground = {
 	/** Each character, and a place beside each thing. */ spots: Record<string, { x: number; z: number; y?: number; turned?: number; sit?: boolean; looks?: { x: number; y: number; z: number } }>;
@@ -483,9 +483,20 @@ const EASY = 22, STANCES = 8;
 export function buildAnimation(animation: Animation, { canvas, assets, id, start = 0 }: { canvas: { width: number; height: number }; assets: Assets; id: string; start?: number }): Built {
 	const pixels = canvas.height / CANVAS_UNITS, notes: string[] = [], unseen: string[] = [], shown: Built["shots"] = [];
 	const props = propsUsed(animation);
+	/** The triangles of something that stands in a scene, worked out once. */
+	const solidsAt = new Map<string, Solid>(), solidAt = (scene: Scene, { what, at, faces }: Scene["things"][number]): Solid | undefined => {
+		const key = `${scene.label} ${what}`, { own, shape } = assets.thing!(what);
+		if (shape && !solidsAt.has(key)) solidsAt.set(key, solidOf(shape, what, standing(own, scene.set.spots[at], headingOf({ faces })), own.scale));
+		return solidsAt.get(key);
+	};
+	/** Where a finger that goes straight to this place gets to what is there: something may lean back behind its front edge. */
+	const onSurface = (point: Point, solid: Solid | undefined): Point => {
+		const { x, y, z, front } = point, off = (by: number): Vec3 => [x + front[0] * by, y, z + front[2] * by], met = solid && meets([solid], off(0.01), off(-0.2));
+		return met ? { ...point, x: met[0], z: met[2] } : point;
+	};
 	const make = (described: Scene, index: number, stances: { picks: ReadonlyMap<string, number>; strains: Map<string, () => number>; /** Only how the arms do, without fingers, faces and a camera. */ trial?: boolean }): AgentElement | null => {
 		// What stands there is touched and looked at where its front is.
-		const scene = { ...described, actions: described.actions.map((action) => { const at = action.at, whole = at && "thing" in at ? described.ground?.points[at.thing!] : undefined, point = whole && at && "part" in at ? whole.parts?.[at.part!] ?? whole : whole, stands = !point && at && "thing" in at ? described.things.find(({ what }) => what === at.thing) : undefined; if (point) { const { x, y, z, front } = point; return { ...action, at: { x, y, z, front } }; } if (!stands) return action; const { own } = assets.thing!(stands.what), box = at && "part" in at ? own.parts?.get(at.part!) : undefined, spot = described.set.spots[stands.at]; return { ...action, at: box ? partFront(own, box, spot, headingOf(stands)) : frontOf(own, spot, headingOf(stands)) }; }) };
+		const scene = { ...described, actions: described.actions.map((action) => { const at = action.at, whole = at && "thing" in at ? described.ground?.points[at.thing!] : undefined, point = whole && at && "part" in at ? whole.parts?.[at.part!] ?? whole : whole, stands = !point && at && "thing" in at ? described.things.find(({ what }) => what === at.thing) : undefined; if (point) { const { x, y, z, front } = point; return { ...action, at: { x, y, z, front } }; } if (!stands) return action; const { own } = assets.thing!(stands.what), box = at && "part" in at ? own.parts?.get(at.part!) : undefined, spot = described.set.spots[stands.at]; const before: Point = box ? { ...partFront(own, box, spot, headingOf(stands)), size: Math.min(...[0, 1, 2].map((i) => box.to[i] - box.from[i]).sort((a, b) => b - a).slice(0, 2)) * own.scale } : frontOf(own, spot, headingOf(stands)); return { ...action, at: action.do === "tap" ? onSurface(before, solidAt(described, stands)) : before }; }) };
 		const length = frame(scene.to - scene.from), { ground } = scene, place = scene.set, spots: Ground["spots"] = ground?.spots ?? place.spots, key = `${id}-scene-${index + 1}`;
 		const lines = animation.lines.filter(({ from, to }) => to > scene.from + 0.05 && from < scene.to - 0.05).map((line): Line => ({
 			...line, from: Math.max(0, line.from - scene.from), to: Math.min(length, line.to - scene.from),
@@ -623,8 +634,8 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 		keepApart([...stage.values()].map(({ body, sits }) => ({ body, stays: sits })));
 		if (stances.trial) return null;
 		// Large heads keep further apart than short arms go, and make what is missing look small.
-		// A finger is on what it taps or it is not; a whole hand is as good as there a little before.
-		for (const { reach: { off = 0, tip }, action } of reaches) if (off > (tip ? 0.05 : 0.16) * Math.max(1, stage.get(action.who)!.head)) notes.push(`${action.label}: the ${tip ? "finger" : "hand"} stays ${off.toFixed(tip ? 2 : 1)} short of it${action.at && "who" in action.at && stage.get(action.who)!.sits(action.from) ? ", as they sit" : ""}; let them stand nearer`);
+		// A finger is on what it taps or it is not, and on that key and not the next one; a whole hand is as good as there a little before.
+		for (const { reach: { off = 0, tip }, action } of reaches) if (off > Math.min((tip ? 0.05 : 0.16) * Math.max(1, stage.get(action.who)!.head), tip && action.at && "size" in action.at ? Math.max(0.015, Number(action.at.size) / 2) : 1)) notes.push(`${action.label}: the ${tip ? "finger" : "hand"} stays ${off.toFixed(tip ? 2 : 1)} short of it${action.at && "who" in action.at && stage.get(action.who)!.sits(action.from) ? ", as they sit" : ""}; let them stand nearer`);
 
 		const track = (element: AgentElement, name: string) => ({ ...element, track: { name } });
 		const model = (part: string, name: string, source: Source, more: Partial<AgentElement> = {}, turned = 0) => track({
@@ -659,6 +670,9 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 			// Between the hand and what it holds, or what it puts something into or takes it out of.
 			const what = sideAt(name, time) === "R" ? holderAt(name, time) : undefined, used = scene.actions.find(({ who, do: does, at, from, to }) => who === name && (does === "insert" || does === "take") && at && "front" in at && time >= from - 0.3 && time <= to)?.at as Point | undefined;
 			const other: Vec3 | undefined = used ? [used.x, used.y, used.z] : !what ? undefined : placeOfTarget({ who: name, what }, (who) => stage.get(who)!)(onFrame(body, time));
+			// A finger that taps goes to and fro; the camera stays before what it taps.
+			const taps = scene.actions.find(({ who, do: does, at, from, to }) => who === name && does === "tap" && at && "front" in at && time >= from - 0.5 && time <= to + 0.45)?.at as Point | undefined;
+			if (taps) return { x: taps.x + taps.front[0] * 0.1, y: taps.y, z: taps.z + taps.front[2] * 0.1 };
 			const off = other ? minus(other, hand) : [0, 0, 0] as Vec3, [x, y, z] = add(hand, off, Math.min(0.6, 0.2 / (size(off) || 1)));
 			return { x, y, z };
 		};
@@ -674,7 +688,7 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 		const people: Person[] = [...stage].map(([name, { body, sits }]) => ({ busy: busyOf(name), name, neck: assets.character(name).own?.neck, head: assets.character(name).own?.head, at: (time) => body.placeAt(time), facing: (time) => body.headingAt(time), low: sits, hand: (time) => handAt(name, time), holds: (time) => { const what = holderAt(name, time); if (!what) return 0; const { from, to } = space(what); return Math.max(...to.map((value, i) => value - from[i])); }, arm: (time) => armAt(name, time) }));
 		const loud = scene.actions.filter((action) => action.do === "shout" || action.do === "shocked").map(({ who, from }) => ({ who, at: from }));
 		const solids: Solid[] = ground ? [] : [
-			...scene.things.flatMap(({ what, at, faces }) => { const { own, shape } = assets.thing!(what); return shape ? [solidOf(shape, what, standing(own, spotOf(at), headingOf({ faces })), own.scale)] : []; }),
+			...scene.things.flatMap((thing) => solidAt(scene, thing) ?? []),
 			...[assets.place(scene.place).shape ?? []].flat().map((shape) => solidOf(shape)),
 		];
 		const given = scene.shots && nearerShots(scene.shots, speaks);

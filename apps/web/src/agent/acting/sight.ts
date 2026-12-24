@@ -16,6 +16,15 @@ export function solidOf(triangles: Float32Array, name?: string, { place, turn }:
 	return { ...(name && { name }), from, to, triangles: out };
 }
 
+/** Where the straight way from one place to another first meets these. */
+export function meets(solids: readonly Solid[], from: Vec3, to: Vec3): Vec3 | undefined {
+	const at = (share: number) => from.map((value, i) => value + (to[i] - value) * share) as Vec3;
+	if (!between(solids, from, to)) return undefined;
+	let [clear, through] = [0, 1];
+	for (let step = 0; step < 9; step++) { const half = (clear + through) / 2; if (between(solids, from, at(half))) through = half; else clear = half; }
+	return at(through);
+}
+
 /** The first of these that the straight way from one place to another goes through. */
 export function between(solids: readonly Solid[], a: Vec3, b: Vec3): Solid | undefined {
 	const [dx, dy, dz] = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];

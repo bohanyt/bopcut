@@ -10,7 +10,7 @@ import type { AgentElement } from "../elements";
 import { add, after, back, BLOCKY_RIG, minus, size, turnOf, turned, type Vec3 } from "./rig";
 import { buildAnimation, readAnimation, readThings, thingsHeld } from "./script";
 import { cameraClips, type Person, viewOf } from "./shots";
-import { between, solidOf } from "./sight";
+import { between, meets, solidOf } from "./sight";
 import { placingOf } from "./stage";
 import { bareOf, type Player } from "./together";
 
@@ -404,6 +404,25 @@ test("the camera of a hand stays where the hand was of use and does not go down 
 	}
 	// A hand that does nothing at all in a shot of it is told about.
 	expect(notes.join("; ")).toContain("at 6.4 s the hand shot shows a hand of Ann that does nothing and holds nothing until");
+});
+
+test("a finger gets to a key that leans back, and the camera is still until the last tap is over (L066)", () => {
+	// A slope from z 0.4 below to 0.2 above: straight ahead at its middle there is something only at 0.3.
+	const slope = new Float32Array([0, 1, 0.4, 2, 1, 0.4, 2, 1.4, 0.2, 0, 1, 0.4, 2, 1.4, 0.2, 0, 1.4, 0.2]);
+	expect(meets([solidOf(slope)], [1.1, 1.2, 0.45], [1.1, 1.2, 0])![2]).toBeCloseTo(0.3, 2);
+	expect(meets([solidOf(slope)], [1.1, 1.6, 0.45], [1.1, 1.6, 0])).toBeUndefined();
+	const tapped = (shape?: Float32Array) => {
+		const { problems, build } = withCabinet({ actions: [{ who: "Ann", do: "tap", at: "Machine.slot", when: 3, until: 4.2 }], shots: [{ shot: "wide" }, { shot: "hand", on: "Ann", when: 2.4 }] }, ticket, { thing: (name: string) => ({ mediaId: name, own: name === "Ticket" ? ticket : cabinetOwn, ...(name === "Machine" && { shape }) }) });
+		expect(problems).toEqual([]);
+		const { clips, notes } = build();
+		expect(notes).toEqual([]);
+		return clips.filter(({ name }) => name.startsWith("Camera"))[1];
+	};
+	// The front of its part is at 0.31, what is really there 0.05 behind that.
+	const camera = tapped(), at = (of: typeof camera, time: number): Vec3 => ["X", "Y", "Z"].map((axis) => valueAt(of, `transform.position${axis}`, time - 2.4) / pixels) as Vec3;
+	for (let time = 3.2; time < 4.2; time += 0.1) expect(size(minus(at(camera, time), at(camera, 3.6)))).toBeLessThan(0.04);
+	const back = new Float32Array([0, 0, 0.26, 3, 0, 0.26, 3, 3, 0.26, 0, 0, 0.26, 3, 3, 0.26, 0, 3, 0.26]);
+	expect(size(minus(at(tapped(back), 3.6), at(camera, 3.6)))).toBeCloseTo(0.05 * cabinetOwn.scale, 2);
 });
 
 test("the shot of a hand gives way to the next one when its body turns away, not after the camera went through it (L057)", () => {
