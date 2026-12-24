@@ -14,10 +14,10 @@ import { partNamed } from "@/model3d/named-parts";
 import { pinchAround } from "@/model3d/pinch";
 import { asClip, carried, frontOf, partFront, standing } from "./carry";
 import { BLOCKY_MOUTHS, changesOf, eyes, FEELING_NAMES, FELT, type Felt, readFace, wear } from "./faces";
-import { grip, HAND_NAMES, type HandName, HANDS, hasFingers, moveFingers, pinching } from "./hands";
+import { grip, HAND_NAMES, type HandName, hasFingers, moveFingers, pinching, TRAY } from "./hands";
 import { type Gesture, GESTURE_NAMES, type GestureName, gesture, mouth, speak } from "./gestures";
 import { gestureOfMove, inManner, type Manner, type Move } from "./moves";
-import { anglesOf, inThere, type Side, type Vec3, type Where } from "./rig";
+import { anglesOf, inThere, type Side, turned, turnOf, type Vec3, type Where } from "./rig";
 import { legsOf } from "./feet";
 import { LIGHTS, LIGHT_NAMES, type LightName, lightClips } from "./lights";
 import { type Heard, type Line, type LineInput, momentOf, spreadWords, timeLines } from "./said";
@@ -565,10 +565,12 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 			const { own } = assets.character(name);
 			const asked = scene.actions.find((action) => action.who === name && action.hand);
 			if (asked && !(own && hasFingers(own.joints))) notes.push(`${asked.label}: the model of ${name} has no fingers, so nobody sees hand: ${asked.hand}`);
+			// What stands on a palm needs it level, whatever the arm does.
+			for (const [i, { from, what }] of held.entries()) if (what && !isProp(what) && assets.thing!(what).own.free?.grip === "palm") body.carries({ side: "R", from: from - 0.2, to: held[i + 1]?.from ?? length, way: (frame) => ({ point: turned(turnOf(0, body.headingOn(frame), 0), [0, 0, 1]), palm: [0, 1, 0] }) });
 			if (own) moveFingers(body, own.joints, {
 				seed: index * 1.9 + order * 0.7, talks: speaks.filter(({ who }) => who === name),
 				doing: scene.actions.filter((action) => action.who === name && (action.arms.length > 0 || action.do === "run" || action.hand)).map((action) => ({ do: action.do, from: action.from, to: action.to, ...(action.hand && { hand: action.hand }), arms: action.do === "run" ? BOTH : action.arms.length ? action.arms : ["R"], flips: action.manner?.side === "left", stays: staysPut(action) })),
-				held: held.flatMap(({ from, what }, i) => (what ? [{ from, to: held[i + 1]?.from ?? length, ...(pinches(stage.get(name)!, what) ? { shape: pinching(pinchAround(body.rig.pinch!, thickOf(what, space(what)))), opens: pinching(pinchAround(body.rig.pinch!, thickOf(what, space(what))), 1) } : { shape: !isProp(what) && assets.thing!(what).own.free?.grip === "palm" ? HANDS["palm-up"] : grip(thickOf(what, space(what)), body.rig.hand) }) }] : [])),
+				held: held.flatMap(({ from, what }, i) => (what ? [{ from, to: held[i + 1]?.from ?? length, ...(pinches(stage.get(name)!, what) ? { shape: pinching(pinchAround(body.rig.pinch!, thickOf(what, space(what)))), opens: pinching(pinchAround(body.rig.pinch!, thickOf(what, space(what))), 1) } : { shape: !isProp(what) && assets.thing!(what).own.free?.grip === "palm" ? TRAY : grip(thickOf(what, space(what)), body.rig.hand) }) }] : [])),
 			});
 		}
 		for (const [name, { body, head }] of stage) {

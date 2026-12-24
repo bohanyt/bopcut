@@ -31,6 +31,15 @@ test("around something thicker they stay as far apart as it is thick, and hold i
 	expect(held(0.05)).toBeGreaterThan(held(0.005) + 0.02);
 });
 
+test("the end of the thumb lies on what is held, by its skin, also on something thick", () => {
+	const [base, joint] = THUMB, way = minus(joint, base), skin = [0.4, 0.8, 1.2, 1.6, 2, 2.1].flatMap((far) => [[0, 0], [0.03, 0], [-0.03, 0], [0, 0.03], [0, -0.03]].map(([x, y]) => add(add(base, way, far), [x, y, 0] as Vec3)));
+	for (const deep of [0, 0.02, 0.05]) {
+		const { at, thumb } = pinchOf(INDEX, THUMB, THICK, deep, { skin })!, turn = turnOf(...thumb), lies = skin.map((point) => add(base, turned(turn, minus(point, base)))), top = at[1] + deep / 2, end = lies.slice(-10);
+		expect(Math.min(...lies.slice(5).filter(([x]) => x > 0).map(([, y]) => y))).toBeGreaterThan(top - 0.004);
+		expect(Math.min(...end.map(([, y]) => y))).toBeLessThan(top + 0.01);
+	}
+});
+
 test("a hand without a thumb, or with a finger in one piece, does not pinch", () => {
 	expect([pinchOf(INDEX, [], THICK), pinchOf(INDEX.slice(1), THUMB, THICK)]).toEqual([undefined, undefined]);
 });

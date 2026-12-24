@@ -5,12 +5,15 @@
 import { getNormalizedScalarValueAtTime, normalizeScalarChannel } from "@/animation/interpolation";
 import type { ScalarAnimationChannel } from "@/animation/types";
 import { glbJsonRange, partName } from "@/model3d/bones";
-import { type Gltf, spaceOf, worldsOf } from "@/model3d/own-character";
+import { type Gltf, readStanding, spaceOf, worldsOf } from "@/model3d/own-character";
+import { skinOf, Surface, trianglesOf } from "@/model3d/surface";
 import { CANVAS_UNITS } from "@/space3d/units";
 import { TICKS_PER_SECOND } from "@/wasm";
 import type { Clip } from "./kept";
-import { add, after, back, minus, type Placed, size, turned, turnOf, type Turn, type Vec3, WRIST_MOST } from "./rig";
+import { add, after, back, LEVEL, minus, type Placed, size, turned, turnIn, turnOf, type Turn, type Vec3, WRIST_MOST } from "./rig";
 
+/** How often fingers are looked at, in seconds; how near a hand is to what it may hold; how far off it a finger is beside it, and how deep in it; and what is as thin as a card. In units. */
+const LOOKS = 0.1, NEAR = 0.25, BESIDE = 0.02, WITHIN = 0.02, THIN = 0.03;
 /** Pictures a second it looks at. */
 const RATE = 30;
 /** The longest scene it looks at, in seconds. */
@@ -19,12 +22,31 @@ const SIDES = [["R", "right"], ["L", "left"]] as const;
 
 /** What the file of a model has to be known for: its joints, and the space it takes. */
 export type Model = {
-	parts: { name: string; on: number; at: Placed }[]; named: Map<string, number>; box: { from: Vec3; to: Vec3 } | null;
+	parts: { name: string; on: number; at: Placed; /** Its place in the file's list. */ node: number }[]; named: Map<string, number>; box: { from: Vec3; to: Vec3 } | null;
 	/** It has a head and limbs. */ acts: boolean;
 	/** The joints that stand as a blocky character's do, so that it is known which way they bend. */ upright: Set<string>;
 	/** Where each joint is at rest. */ rest: Map<string, Vec3>;
 	/** A blocky head is 0.5 high. */ head: number;
+	/** Its one top node, about which the editor turns and grows it. */ top: Placed;
+	/** The skin of its hands that have fingers, by the part that moves it; and the surface of a thing. */ hands?: Hand[]; surface?: Surface;
 };
+type Hand = { side: "R" | "L"; pieces: { part: number; name: string; points: Vec3[]; /** How thick it is, in the space of its bone. */ thick: number }[] };
+
+/** The joint that a bone hangs on, by the name keyframes give it. */
+function jointOf({ parts }: Model, part: number): string { for (let at = part; at >= 0; at = parts[at].on) if (/^(Thumb|Index|Middle|Ring|Pinky|Fingers|Hand)[RL][23]?$/.test(parts[at].name)) return parts[at].name; return parts[part].name; }
+/** What the hands of somebody, or the surface of a thing, have to be known for: whether they touch. It takes longer than the joints. */
+export function readSurface(glb: Uint8Array, model: Model): Model {
+	if (!model.acts) { const triangles = trianglesOf(glb); return triangles ? { ...model, surface: new Surface(triangles) } : model; }
+	const hands = SIDES.flatMap(([side]): Hand[] => {
+		const root = model.named.get(`Hand${side}`), under = (part: number): boolean => part >= 0 && (part === root || under(model.parts[part].on));
+		if (root === undefined) return [];
+		const mine = new Map(model.parts.flatMap(({ node }, part) => (under(part) ? [[node, part] as const] : [])));
+		if (mine.size < 3) return [];
+		const pieces = skinOf(glb, new Set(mine.keys())).map(({ node, points }) => ({ part: mine.get(node)!, name: jointOf(model, mine.get(node)!), points: Array.from({ length: points.length / 3 }, (_, i) => [points[i * 3], points[i * 3 + 1], points[i * 3 + 2]] as Vec3) }));
+		return pieces.some(({ part }) => part !== root) ? [{ side, pieces: pieces.map((piece) => ({ ...piece, thick: Math.min(...[0, 1, 2].map((axis) => Math.max(...piece.points.map((at) => at[axis])) - Math.min(...piece.points.map((at) => at[axis])))) })) }] : [];
+	});
+	return hands.length ? { ...model, hands } : model;
+}
 
 export function readModel(glb: Uint8Array): Model {
 	const { from, to } = glbJsonRange(glb), json = JSON.parse(new TextDecoder().decode(glb.subarray(from, to))) as Gltf, nodes = json.nodes ?? [], worlds = worldsOf(json);
@@ -34,7 +56,7 @@ export function readModel(glb: Uint8Array): Model {
 		const at: Placed = m ? { place: [m[12], m[13], m[14]], turn: [m[0], m[4], m[8], m[1], m[5], m[9], m[2], m[6], m[10]] } : { place: translation as Vec3, turn: [
 			(1 - 2 * (y * y + z * z)) * i, 2 * (x * y - z * w) * j, 2 * (x * z + y * w) * k, 2 * (x * y + z * w) * i, (1 - 2 * (x * x + z * z)) * j, 2 * (y * z - x * w) * k, 2 * (x * z - y * w) * i, 2 * (y * z + x * w) * j, (1 - 2 * (x * x + y * y)) * k,
 		] };
-		const mine = parts.push({ name: partName(name ?? ""), on, at }) - 1, world = worlds.get(index)!, joint = parts[mine].name;
+		const mine = parts.push({ name: partName(name ?? ""), on, at, node: index }) - 1, world = worlds.get(index)!, joint = parts[mine].name;
 		if (joint && !named.has(joint)) {
 			named.set(joint, mine);
 			rest.set(joint, [world[12], world[13], world[14]]);
@@ -45,7 +67,8 @@ export function readModel(glb: Uint8Array): Model {
 	};
 	for (const root of json.scenes?.[json.scene ?? 0]?.nodes ?? []) if (nodes[root]) walk(root, -1);
 	const box = spaceOf(glb, to, json, worlds), top = rest.get("Head")?.[1];
-	return { parts, named, box, upright, rest, acts: named.has("Head") && ["ArmR", "ArmL", "LegR", "LegL"].some((name) => named.has(name)), head: box && top !== undefined && box.to[1] > top ? Math.min(2, Math.max(1, (box.to[1] - top) / 0.5)) : 1 };
+	const { top: { place, turned: own } } = readStanding(glb);
+	return { parts, named, box, upright, rest, top: { place, turn: turnIn(own) }, acts: named.has("Head") && ["ArmR", "ArmL", "LegR", "LegL"].some((name) => named.has(name)), head: box && top !== undefined && box.to[1] > top ? Math.min(2, Math.max(1, (box.to[1] - top) / 0.5)) : 1 };
 }
 
 const angleBetween = (a: Turn, b: Turn) => { const c = after(back(a), b), large = Math.hypot(a[0], a[3], a[6]) * Math.hypot(b[0], b[3], b[6]) || 1; return (Math.acos(Math.max(-1, Math.min(1, ((c[0] + c[4] + c[8]) / large - 1) / 2))) * 180) / Math.PI; };
@@ -69,6 +92,7 @@ export function numbers(clip: Clip): (path: string, rest?: number) => (time: num
 	};
 }
 
+const HERE: Placed = { place: [0, 0, 0], turn: LEVEL };
 /** A model of the scene, frame by frame. */
 export class Actor {
 	readonly from: number; readonly to: number;
@@ -82,14 +106,16 @@ export class Actor {
 	get name() { return this.clip.name; }
 	root(time: number): Placed {
 		const [x, y, z, a, b, c, scale, grown] = ["transform.positionX", "transform.positionY", "transform.positionZ", "rotationX", "rotationY", "rotationZ", "modelScale", "transform.scaleX"].map((path, i) => this.value(path, i > 5 ? 1 : 0)(time));
-		return { place: [x / this.pixels, -y / this.pixels, z / this.pixels], turn: turnOf(a, b, c).map((each) => each * scale * grown) };
+		// Its file turns and grows about its one top node.
+		const { place, turn: own } = this.clip.params.modelPlacement === "file" ? this.model.top : HERE, turn = after(own, after(turnOf(a, b, c), back(own))).map((each) => each * scale * grown);
+		return { place: minus(add([x / this.pixels, -y / this.pixels, z / this.pixels], place, grown), turned(turn, place)), turn };
 	}
 	private own(part: Model["parts"][number], time: number): Placed {
 		if (!part.name) return part.at;
 		const [x, y, z] = ["X", "Y", "Z"].map((axis) => this.value(`part.${part.name}.rotation${axis}`)(time));
 		return x || y || z ? { place: part.at.place, turn: after(part.at.turn, turnOf(x, y, z)) } : part.at;
 	}
-	private part(index: number, time: number): Placed {
+	part(index: number, time: number): Placed {
 		const key = `${index} ${time}`, known = this.placed.get(key);
 		if (known) return known;
 		const part = this.model.parts[index], above = part.on < 0 ? this.root(time) : this.part(part.on, time), own = this.own(part, time), placed = { place: add(above.place, turned(above.turn, own.place)), turn: after(above.turn, own.turn) };
@@ -116,7 +142,7 @@ export class Actor {
 	get talks(): number[] { return Object.entries(this.clip.animations).filter(([path]) => /^part\.Mouth.*\.(position|scale|rotation)/.test(path)).flatMap(([, { keys }]) => (keys.length > 2 ? keys.map(({ time }) => this.from + time / TICKS_PER_SECOND) : [])); }
 }
 
-export type Problem = { from: number; to: number; says: string };
+export type Problem = { from: number; to: number; says: string; /** No camera sees it. */ unseen?: true };
 /** What stands over the picture: a caption or a title. Its middle and its size, where 0 is the middle of the picture and 1 its right or lower edge. */
 export type Over = { name: string; from: number; to: number; x: number; y: number; wide: number; high: number };
 
@@ -263,5 +289,60 @@ export function checkScene({ clips, models, canvas, length, over = [] }: { clips
 		}, () => `${thing.name} hides the mouth of ${actor.name}. Hold it lower or to the side, or let the camera look from the other side`);
 		watch(thing.from, thing.to, 0.2, (time) => { const away = off(time); return away > 0.2 && lowest(time) > 0.12 && !isIn(thing, time) && away; }, (most) => `${thing.name} hangs in the air${Number.isFinite(most) ? `, ${units(most)} from the nearest hand` : ""}. Move it to the hand, or change the arm back`);
 	}
+	// Whether the fingers are on what a hand holds: neither beside it nor in it.
+	for (const thing of things) if (thing.model.surface) for (const actor of people) for (const hand of actor.model.hands ?? []) {
+		const { surface, box } = thing.model as Model & { surface: Surface; box: { from: Vec3; to: Vec3 } }, joint = `Hand${hand.side}`, word = hand.side === "R" ? "right" : "left", start = Math.max(thing.from, actor.from), end = Math.min(thing.to, actor.to, last);
+		const middle = box.from.map((each, i) => (each + box.to[i]) / 2) as Vec3, sides = box.to.map((each, i) => each - box.from[i]), thin = sides.indexOf(Math.min(...sides)), large = size(turned(thing.root(start).turn, [1, 0, 0])) || 1;
+		if (Math.max(...sides) * large > 2.5) continue;
+		// A mitten gives way more than a finger does.
+		const thick = Math.min(...hand.pieces.filter(({ name }) => !name.startsWith("Hand")).map(({ part, thick }) => thick * size(turned(actor.part(part, start).turn, [1, 0, 0])))), beside = Math.max(BESIDE, 0.2 * thick), within = Math.max(WITHIN, 0.35 * thick);
+		/** How long a centimetre is, on somebody of this size. */
+		const cm = (value: number) => Math.round((value / (Math.max(0.1, (actor.model.rest.get("Head")?.[1] ?? 1.5) - (actor.model.rest.get("Head") ? floorOf(actor.model) : 0)) * (size(turned(actor.root(start).turn, [1, 0, 0])) || 1))) * 1350) / 10;
+		const inHand = (time: number): Vec3 => { const { place, turn } = actor.at(joint, time)!, at = thing.root(time), by = Math.hypot(turn[0], turn[3], turn[6]) || 1; return turned(back(turn), minus(add(at.place, turned(at.turn, middle)), place)).map((value) => value / by) as Vec3; };
+		const into = (time: number) => { const { place, turn } = thing.root(time); return (at: Vec3) => turned(back(turn), minus(at, place)).map((value) => value / large / large) as Vec3; };
+		const near = (time: number) => { const at = into(time)(actor.at(joint, time)!.place); return Math.hypot(...at.map((value, i) => Math.max(box.from[i] - value, 0, value - box.to[i]))) * large < NEAR + thick; };
+		const times = Array.from({ length: Math.max(0, Math.floor((end - start) / LOOKS)) }, (_, i) => start + (i + 0.5) * LOOKS), close = times.map(near);
+		// It is held while it goes along with the hand, and somewhere.
+		const goes = times.map((time, i) => close[i] && size(minus(inHand(Math.min(end, time + LOOKS / 2)), inHand(Math.max(start, time - LOOKS / 2)))) < 0.012), held = times.map(() => false);
+		for (let i = 0; i < times.length; i++) {
+			let to = i;
+			while (to < times.length && goes[to]) to++;
+			const run = times.slice(i, to).map((time) => { const at = thing.root(time); return add(at.place, turned(at.turn, middle)); });
+			if (run.length > 2 && [0, 1, 2].some((axis) => Math.max(...run.map((at) => at[axis])) - Math.min(...run.map((at) => at[axis])) > 0.05)) held.fill(true, i, to);
+			i = Math.max(i, to - 1);
+		}
+		const looked = times.map((time, i) => {
+			if (!close[i]) return undefined;
+			const here = into(time);
+			let gap = held[i] ? 0.3 / large : 0, deep = 0, who = "";
+			for (const { part, name, points } of hand.pieces) {
+				const { place, turn } = actor.part(part, time), [low, high] = [[0], [0]];
+				for (const point of points) {
+					const at = here(add(place, turned(turn, point)));
+					if (gap > 0) gap = Math.min(gap, surface.distance(at, gap));
+					if (sides[thin] * large < THIN) { if (at.every((value, axis) => axis === thin || (value > box.from[axis] && value < box.to[axis]))) (at[thin] > middle[thin] ? high : low).push(Math.abs(at[thin] - middle[thin]) - sides[thin] / 2); }
+					else if (surface.inside(at)) { const by = surface.distance(at, 0.3 / large); if (by > deep) { deep = by; who = name; } }
+				}
+				const through = Math.min(Math.max(...low), Math.max(...high));
+				if (through > deep) { deep = through; who = name; }
+			}
+			return { gap: gap * large, deep: deep * large, who };
+		});
+		const tell = (wrong: (at: { gap: number; deep: number; who: string }, i: number) => number, least: number, says: (most: number, who: string) => string) => {
+			for (let i = 0; i < times.length; i++) {
+				let to = i, most = 0, who = "";
+				for (; to < times.length; to++) { const each = looked[to], by = each ? wrong(each, to) : 0; if (by <= 0) break; if (by > most) { most = by; who = each!.who; } }
+				if ((to - i) * LOOKS >= least) problems.push({ from: times[i], to: times[to - 1], says: says(most, who), ...(!times.slice(i, to).some((time) => { const at = seen(actor.at(joint, time)!.place, time); return !!at && Math.abs(at.x) < 1 && Math.abs(at.y) < 1; }) && cameras.length > 0 && { unseen: true as const }) });
+				i = Math.max(i, to);
+			}
+		};
+		tell(({ gap }, i) => (held[i] && gap > beside && !isIn(thing, times[i]) ? gap : 0), 0.3, (most) => `no finger of ${actor.name}'s ${word} hand touches ${thing.name}, which goes along ${cm(most)} cm beside it. Move it between the fingers`);
+		tell(({ deep }) => (deep > within ? deep : 0), 0.3, (most, who) => `the ${fingerOf(who)} of ${actor.name}'s ${word} hand ${fingerOf(who) === "fingers" ? "go" : "goes"} ${cm(most)} cm into ${thing.name}. ${who.startsWith("Hand") ? "Move" : `Turn it off with part.${who}, or move`} ${thing.name} out of it`);
+	}
 	return problems.sort((a, b) => a.from - b.from);
 }
+
+/** How high the lowest joint of its legs is at rest. */
+const floorOf = ({ box }: Model) => box?.from[1] ?? 0;
+/** A name of a finger, as people say it. */
+const fingerOf = (name: string): string => { const known = /(thumb|index|middle|ring|pinky|little)/i.exec(name)?.[1].toLowerCase(); return known ? (known === "thumb" ? "thumb" : `${known === "pinky" ? "little" : known} finger`) : /finger/i.test(name) ? "fingers" : "palm"; };

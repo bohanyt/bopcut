@@ -19,6 +19,8 @@ export const HANDS = {
 	peace: { fingers: [2, 2, 84, 88], thumb: 50, apart: 8 }, ok: { fingers: [58, 14, 8, 4], thumb: 46, apart: 5 },
 	"palm-up": { ...all(8, -2), roll: 85 }, "palm-down": { ...all(6, 4), roll: -75 },
 } as const satisfies Record<string, HandShape>;
+/** Under what stands on it, the thumb out of its way. */
+export const TRAY: HandShape = all(1, -24);
 export type HandName = keyof typeof HANDS;
 export const HAND_NAMES = Object.keys(HANDS) as HandName[];
 /** Whether there is any finger to move. */
@@ -37,9 +39,9 @@ export function grip(thick: number, long: number): HandShape {
 }
 
 /** Thumb and fingers on both sides of something thin; `open`: 0 closed on it, 1 as it gets there. */
-export function pinching({ bend, ends, thumb }: Pinch, open = 0): HandShape {
+export function pinching({ bend, ends, thumb, clear }: Pinch, open = 0): HandShape {
 	const by = bend - 20 * open;
-	return { fingers: [by, by + 2, by + 6, by + 10], thumb: 0, ends, thumbAt: thumb.map((angle) => angle * (1 - 0.55 * open)) as [number, number, number] };
+	return { fingers: [by, by + 2, by + 6, by + 10], thumb: 0, ends, thumbAt: thumb.map((angle, i) => angle + (clear[i] - angle) * open) as [number, number, number] };
 }
 
 type Held = { from: number; to: number; shape: HandShape; /** How the hand is before it closes, and after it lets go. */ opens?: HandShape };

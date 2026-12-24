@@ -6,6 +6,7 @@ import { propPrimitives } from "./blocky-character";
 import { glbJsonRange, partName } from "./bones";
 import { inHand, type PropName, PROPS, propSpace } from "./blocky-props";
 import { type Pinch, pinchOf } from "./pinch";
+import { skinOf } from "./surface";
 import { GlbWriter, glbOf } from "./glb-writer";
 
 export type Vec3 = [number, number, number];
@@ -78,7 +79,7 @@ function turnDown(direction: Vec3): Matrix {
 
 /** The joints that say where a character's hands and head are, each with the one it hangs on and its place there (units), and how far the fingers reach past the wrist. */
 export type RigJoint = "Body" | "Chest" | "Head" | "ArmR" | "ForearmR" | "HandR" | "ArmL" | "ForearmL" | "HandL";
-export type Rig = { joints: Partial<Record<RigJoint, { on?: RigJoint; at: [number, number, number] }>>; hand: number; /** Whether its right hand has fingers that close around something. */ fingers?: boolean; /** How its right hand holds something thin. */ pinch?: Pinch; /** The end of its right index finger, stretched, as its wrist has it. */ finger?: [number, number, number] };
+export type Rig = { joints: Partial<Record<RigJoint, { on?: RigJoint; at: [number, number, number] }>>; hand: number; /** Whether its right hand has fingers that close around something. */ fingers?: boolean; /** How its right hand holds something thin. */ pinch?: Pinch; /** The end of its right index finger, stretched, as its wrist has it. */ finger?: [number, number, number]; /** How far its palm comes out to its side. */ palm?: number };
 const RIG: readonly RigJoint[] = ["Body", "Chest", "Head", "ArmR", "ForearmR", "HandR", "ArmL", "ForearmL", "HandL"];
 
 /** A leg that hangs straight down: where its hip is, seen from between the feet, and how long it is above and below the knee (0: it has none). */
@@ -193,8 +194,12 @@ export function readOwnCharacter(glb: Uint8Array, parts: Readonly<Record<string,
 	// The bones of a mitten often end long before it does.
 	if (found.has("FingersR") || found.has("FingersL")) rig.hand = Math.max(rig.hand, 0.16);
 	const handR = stands.get("HandR"), row = (finger: Finger) => (["", "2", "3"] as const).flatMap((joint) => { const stand = stands.get(`${finger}R${joint}`); return stand && handR ? [at(handR.turned, minus(stand.place, handR.place))] : []; });
-	const pinch = pinchOf([row("Index"), row("Middle"), row("Fingers")].find(({ length }) => length > 1) ?? [], row("Thumb"), 0.13 * rig.hand);
+	const skinAt = (bones: Set<number>): Vec3[] => {
+		return bones.size && handR ? skinOf(glb, bones).flatMap(({ node, points }) => { const world = times(placed, worlds.get(node)!); return Array.from({ length: Math.floor(points.length / 3) }, (_, i) => at(handR.turned, minus(at(world, [points[i * 3], points[i * 3 + 1], points[i * 3 + 2]]), handR.place))); }) : [];
+	}, skin = skinAt(new Set((["", "2", "3"] as const).flatMap((joint) => found.has("ThumbR2") ? found.get(`ThumbR${joint}`) ?? [] : []))), palm = skinAt(new Set((found.has("FingersR") ? (["FingersR", "FingersR2"] as const) : rig.fingers ? (["HandR"] as const) : []).flatMap((joint) => found.get(joint) ?? []))).map(([x]) => x);
+	const pinch = pinchOf([row("Index"), row("Middle"), row("Fingers")].find(({ length }) => length > 1) ?? [], row("Thumb"), 0.13 * rig.hand, 0, { skin, ...(palm.length && { palm: Math.max(...palm) }) });
 	if (pinch) rig.pinch = pinch;
+	if (palm.length) rig.palm = Math.max(...palm);
 	const index = found.get("IndexR"), end = index !== undefined && handR && endOf(glb, to, json, worlds, index, placed);
 	if (end) { const tip = at(handR.turned, minus(end, handR.place)); if (Math.hypot(...tip) < 2 * rig.hand) rig.finger = tip; }
 
@@ -240,14 +245,14 @@ export function readOwnCharacter(glb: Uint8Array, parts: Readonly<Record<string,
 }
 
 /** The numbers of an accessor, item by item; null for what is stored in a way this does not read. */
-function reader(glb: Uint8Array, jsonEnd: number, json: Gltf, index: number | undefined): { count: number; at: (item: number, part: number) => number } | null {
+export function reader(glb: Uint8Array, jsonEnd: number, json: Gltf, index: number | undefined): { count: number; at: (item: number, part: number) => number } | null {
 	const accessor = json.accessors?.[index ?? -1] as { bufferView?: number; byteOffset?: number; componentType?: number; count?: number; type?: string; sparse?: unknown } | undefined, view = json.bufferViews?.[accessor?.bufferView ?? -1] as { buffer: number; byteOffset?: number; byteLength?: number; byteStride?: number } | undefined;
 	if (!accessor?.count || !view || accessor.sparse || json.buffers?.[view.buffer]?.uri !== undefined) return null;
-	const wide = accessor.type === "VEC4" ? 4 : accessor.type === "VEC3" ? 3 : 1, size = accessor.componentType === 5126 ? 4 : accessor.componentType === 5123 ? 2 : accessor.componentType === 5121 ? 1 : 0;
+	const wide = accessor.type === "MAT4" ? 16 : accessor.type === "VEC4" ? 4 : accessor.type === "VEC3" ? 3 : 1, whole = accessor.componentType === 5125, size = whole || accessor.componentType === 5126 ? 4 : accessor.componentType === 5123 ? 2 : accessor.componentType === 5121 ? 1 : 0;
 	const step = view.byteStride ?? wide * size, start = glb.byteOffset + jsonEnd + 8 + (view.byteOffset ?? 0) + (accessor.byteOffset ?? 0);
 	if (!size || start + step * (accessor.count - 1) + wide * size > glb.byteOffset + glb.length) return null;
 	const data = new DataView(glb.buffer);
-	return { count: accessor.count, at: (item, part) => { const place = start + item * step + part * size; return size === 4 ? data.getFloat32(place, true) : size === 2 ? data.getUint16(place, true) : data.getUint8(place); } };
+	return { count: accessor.count, at: (item, part) => { const place = start + item * step + part * size; return whole ? data.getUint32(place, true) : size === 4 ? data.getFloat32(place, true) : size === 2 ? data.getUint16(place, true) : data.getUint8(place); } };
 }
 
 /** What only the surface of a model tells: how large its head is with all that is on it, and whether something hangs on both legs below the knees. */
