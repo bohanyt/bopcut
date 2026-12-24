@@ -122,7 +122,7 @@ test("a wide video put into a tall frame as it is, most of it empty, is told of 
 	const look = (root: TScene, more = {}) => afterDraftChecks({ before: empty, after: { root, scenes: [root] }, assets, canvas: tall, fps: 30, measure, ...more });
 	const told = look(timeline([piece("a", 0)]));
 	expect(told).toHaveLength(1);
-	expect(told[0]).toMatch(/^Only 3\d% of the tall frame is filled at 0 s, by the wide video \{agentId: "a"\}; the rest is empty: fill it with the op face-follow/);
+	expect(told[0]).toMatch(/^Only 3\d% of the tall frame is filled at 0 s, by the wide video \{agentId: "a"\}; the empty bars look unfinished: look at get_frames of 2 s and send \{"op":"face-follow","match":\{"agentId":"a"\},"seen":/);
 	expect(told[0]).toContain("scaleX and scaleY 3.17");
 	// Cut into pieces it is said once.
 	expect(look(timeline([0, 4, 8, 12].map((at) => piece(`p${at}`, at))))).toHaveLength(1);
@@ -136,6 +136,26 @@ test("a wide video put into a tall frame as it is, most of it empty, is told of 
 	const half = { "transform.scaleX": 1.6, "transform.scaleY": 1.6 };
 	const shared = timeline([piece("game", 0, { ...half, "transform.positionY": -160 })], [piece("cam", 0, { ...half, "transform.positionY": 160 })]);
 	expect(look(shared)).toEqual([]);
+});
+
+test("an icon as large as the frame is told of with the size that suits one, a small one is not (L034)", () => {
+	const tall = { width: 1080, height: 1920 };
+	const empty = timeline([]);
+	const icon = (id: string, start: number, params = {}, more = {}) =>
+		({ ...video(id, start, 2), type: "graphic", definitionId: "icon", mediaId: undefined, agentId: id, params, ...more }) as unknown as TimelineElement;
+	const filled = { ...video("a", 0, 4), agentId: "talk", params: { "transform.scaleX": 3.2, "transform.scaleY": 3.2 } } as TimelineElement;
+	const look = (...icons: TimelineElement[]) => {
+		const root = timeline([filled], icons);
+		return afterDraftChecks({ before: { root: empty, scenes: [empty] }, after: { root, scenes: [root] }, assets, canvas: tall, fps: 30, measure });
+	};
+	const size = (scale: number) => ({ "transform.scaleX": scale, "transform.scaleY": scale });
+	expect(look(icon("cat", 1, size(0.9)))).toEqual([
+		'The icon {agentId: "cat"} at 1 s is 90% as wide as the frame and covers what is behind it: set params.transform.scaleX and scaleY about 0.25, beside the face and clear of the captions.',
+	]);
+	// No size given is size 1; a shape is a panel, not an icon.
+	expect(look(icon("cat", 1))[0]).toContain("is 100% as wide");
+	expect(look(icon("cat", 1, size(0.3)))).toEqual([]);
+	expect(look(icon("panel", 1, {}, { definitionId: "rectangle" }))).toEqual([]);
 });
 
 test("a tall video in which somebody talks without captions is told of until it has them (L033)", () => {
