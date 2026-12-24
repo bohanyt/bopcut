@@ -122,7 +122,7 @@ test("a wide video put into a tall frame as it is, most of it empty, is told of 
 	const look = (root: TScene, more = {}) => afterDraftChecks({ before: empty, after: { root, scenes: [root] }, assets, canvas: tall, fps: 30, measure, ...more });
 	const told = look(timeline([piece("a", 0)]));
 	expect(told).toHaveLength(1);
-	expect(told[0]).toMatch(/^Only 3\d% of the tall frame is filled at 0 s, by the wide video \{agentId: "a"\}; the rest is empty: fill it with the op face-follow/);
+	expect(told[0]).toMatch(/^Only 3\d% of the tall frame is filled at 0 s, by the wide video \{agentId: "a"\}; the rest is empty bars: send \{"op":"face-follow","match":\{"agentId":"a"\},"seen":.*"at":2\}, seen being the nose in get_frames of 2 s\./);
 	expect(told[0]).toContain("scaleX and scaleY 3.17");
 	// Cut into pieces it is said once.
 	expect(look(timeline([0, 4, 8, 12].map((at) => piece(`p${at}`, at))))).toHaveLength(1);
@@ -138,6 +138,26 @@ test("a wide video put into a tall frame as it is, most of it empty, is told of 
 	expect(look(shared)).toEqual([]);
 });
 
+test("an icon as large as the frame is told of with the size that suits one, a small one is not (L034)", () => {
+	const tall = { width: 1080, height: 1920 };
+	const empty = timeline([]);
+	const icon = (id: string, start: number, params = {}, more = {}) =>
+		({ ...video(id, start, 2), type: "graphic", definitionId: "icon", mediaId: undefined, agentId: id, params, ...more }) as unknown as TimelineElement;
+	const filled = { ...video("a", 0, 4), agentId: "talk", params: { "transform.scaleX": 3.2, "transform.scaleY": 3.2 } } as TimelineElement;
+	const look = (...icons: TimelineElement[]) => {
+		const root = timeline([filled], icons);
+		return afterDraftChecks({ before: { root: empty, scenes: [empty] }, after: { root, scenes: [root] }, assets, canvas: tall, fps: 30, measure });
+	};
+	const size = (scale: number) => ({ "transform.scaleX": scale, "transform.scaleY": scale });
+	expect(look(icon("cat", 1, size(0.9)))).toEqual([
+		'The icon {agentId: "cat"} at 1 s is 90% as wide as the frame and covers what is behind it: set params.transform.scaleX and scaleY about 0.25, beside the face and clear of the captions.',
+	]);
+	// No size given is size 1; a shape is a panel, not an icon.
+	expect(look(icon("cat", 1))[0]).toContain("is 100% as wide");
+	expect(look(icon("cat", 1, size(0.3)))).toEqual([]);
+	expect(look(icon("panel", 1, {}, { definitionId: "rectangle" }))).toEqual([]);
+});
+
 test("a tall video in which somebody talks without captions is told of until it has them (L033)", () => {
 	const tall = { width: 1080, height: 1920 };
 	const said = "so my printer broke on monday and the cat sat down on it until friday";
@@ -148,7 +168,7 @@ test("a tall video in which somebody talks without captions is told of until it 
 	const look = (root: TScene, more = {}) => afterDraftChecks({ before: { root: empty, scenes: [empty] }, after: { root, scenes: [root] }, assets: heard, canvas: tall, fps: 30, measure, ...more });
 	const hook = caption("hook", 0, { content: "THE PRINTER", fontSize: 1.5 });
 	expect(look(timeline([talk()], [hook]))).toEqual([
-		'15 words are spoken in this tall video and no captions show them: add {"op":"captions","count":3} once the cuts are done; leave it only if the person wants none, or the recording already shows its words.',
+		'15 words are spoken in this tall video and no captions show them: send {"op":"captions","count":3} after the last cut. A talking short needs them also when nobody asked for them: many watch without sound. Skip them only if the person said no captions, or the recording already shows its words.',
 	]);
 	// Captioned, by the op or by texts put there by hand; a wide frame; a muted recording; one whose words nobody heard; a few words.
 	expect(look(timeline([talk()], [{ ...hook, captionOf: "a" } as TextElement]))).toEqual([]);

@@ -63,6 +63,8 @@ const time = (seconds: number) => `${Math.round(seconds * 100) / 100} s`;
 const quoted = (text: string) => JSON.stringify(text.length > 24 ? `${text.slice(0, 23)}…` : text);
 const refOf = (element: TimelineElement | undefined, id: string) =>
 	element?.agentId ? `{agentId: ${JSON.stringify(element.agentId)}}` : `{id: ${JSON.stringify(id)}}`;
+/** The same as JSON, for an op that is sent as it is written. */
+const jsonRefOf = (element: TimelineElement) => JSON.stringify(element.agentId ? { agentId: element.agentId } : { id: element.id });
 
 /** What brings a text out from under a phone app's buttons, by the side they are on. */
 const UNCOVER = {
@@ -144,7 +146,29 @@ function mostlyEmpty({ root, assets, canvas, background, measure, from, to }: Lo
 		}
 		const share = filled / (CELLS * CELLS);
 		const across = canvas.width / media.width, down = canvas.height / media.height;
-		return share < 0.5 ? [{ clip, at, share, scale: Math.ceil((Math.max(across, down) / Math.min(across, down)) * 100) / 100 }] : [];
+		return share < 0.5 ? [{ clip, at, middle: Math.round((middle / TICKS_PER_SECOND) * 10) / 10, share, scale: Math.ceil((Math.max(across, down) / Math.min(across, down)) * 100) / 100 }] : [];
+	});
+}
+
+/** An icon larger than this share of the frame's short side is a poster, not a picture beside somebody. */
+const LARGE_ICON = 0.55;
+const ICON_SIZE = 0.25;
+
+/**
+ * The icons between `from` and `to` that fill much of the frame halfway their time: at scale 1 an icon is as wide as
+ * the frame's short side, which whoever writes "scale 1" for "its own size" does not expect.
+ */
+function largeIcons({ root, canvas, measure, from, to }: Pick<Looked, "root" | "canvas" | "measure"> & { from: number; to: number }) {
+	if (root.space === "3d") return [];
+	const short = Math.min(canvas.width, canvas.height);
+	return orderedTracks(root.tracks).flatMap((track) => ("hidden" in track && track.hidden ? [] : track.elements as TimelineElement[])).flatMap((clip) => {
+		const at = clip.startTime / TICKS_PER_SECOND;
+		if (clip.type !== "graphic" || clip.definitionId !== "icon" || clip.hidden || at >= to || at + clip.duration / TICKS_PER_SECOND <= from) return [];
+		const bounds = getElementBounds({ element: clip, canvasSize: canvas, localTime: clip.duration / 2, tracks: root.tracks, textContext: measure });
+		if (!bounds) return [];
+		const share = Math.max(Math.abs(bounds.width), Math.abs(bounds.height)) / short;
+		const keyed = Object.keys(clip.animations ?? {}).some((path) => path.startsWith("transform.scale"));
+		return share > LARGE_ICON ? [{ clip, at, share, keyed }] : [];
 	});
 }
 
@@ -179,7 +203,7 @@ function wordsWithoutCaptions({ root, scenes, assets, canvas }: Pick<Looked, "ro
 
 /**
  * What to look at in seconds `from`–`to` of `root`, as lines that each name the op that fixes it: text outside the
- * frame or at its edge (only of the clips in `texts` when given), a piece that does not fill the frame, a wide video that leaves a tall frame mostly empty, words cut at an edit, flashes of a frame or two,
+ * frame or at its edge (only of the clips in `texts` when given), a piece that does not fill the frame, a wide video that leaves a tall frame mostly empty, an icon as large as the frame, words cut at an edit, flashes of a frame or two,
  * gaps on Main, an end with only sound, and a talking short without captions. At most `max` lines; three or more alike are folded into one line. Empty when all is right.
  */
 export function checkLines({ root, scenes, assets, canvas, background, fps, measure, from, to, texts, max = MAX_CHECK_LINES }: Looked & {
@@ -214,11 +238,12 @@ export function checkLines({ root, scenes, assets, canvas, background, fps, meas
 	for (const { clip, at, scale } of leftWithBars({ root, assets, canvas, from, to })) {
 		lines.push({ rank: 1, kind: "bars", text: `The clip ${refOf(clip, clip.id)} at ${time(at)} has bars around it, the one beside it fills the frame`, fix: `face-follow it, or set params.transform.scaleX and scaleY ${scale}`, id: clip.id });
 	}
-	for (const { clip, at, share, scale } of mostlyEmpty({ root, scenes, assets, canvas, background, fps, measure, from, to })) {
+	for (const { clip, at, middle, share, scale } of mostlyEmpty({ root, scenes, assets, canvas, background, fps, measure, from, to })) {
 		if (lines.some(({ kind, id }) => kind === "bars" && id === clip.id)) continue;
 		lines.push({
-			rank: 1, kind: "empty-frame", id: clip.id, text: `Only ${Math.round(share * 100)}% of the tall frame is filled at ${time(at)}, by the wide video ${refOf(clip, clip.id)}; the rest is empty`,
-			fix: `fill it with the op face-follow (one person) or split-layout (a game and a facecam), or set params.transform.scaleX and scaleY ${scale}`,
+			rank: 1, kind: "empty-frame", id: clip.id, text: `Only ${Math.round(share * 100)}% of the tall frame is filled at ${time(at)}, by the wide video ${refOf(clip, clip.id)}; the rest is empty bars`,
+			fix: `send {"op":"face-follow","match":${jsonRefOf(clip)},"seen":{"x":<0-1>,"y":<0-1>},"at":${middle}}, seen being the nose in get_frames of ${time(middle)}. It fills the frame and keeps the face in the middle, so the face is not cut off. ` +
+				`A short fills its frame also when nobody asked for it: keep the bars only if the person said so. A game with a facecam: split-layout instead. Nobody in it: set params.transform.scaleX and scaleY ${scale}`,
 		});
 	}
 	const { flashes } = inspectDraft({
@@ -228,11 +253,17 @@ export function checkLines({ root, scenes, assets, canvas, background, fps, meas
 		const what = flash.kind === "flash" ? `${flash.frames}-frame flash` : `${flash.frames}-frame sliver`;
 		lines.push({ rank: 2, kind: flash.kind, text: `A ${what} at ${time(flash.from)}`, fix: "lengthen the clip before or after it, or delete the short piece" });
 	}
+	for (const { clip, at, share, keyed } of largeIcons({ root, canvas, measure, from, to })) {
+		lines.push({
+			rank: 1, kind: "large-icon", id: clip.id, text: `The icon ${refOf(clip, clip.id)} at ${time(at)} is ${Math.round(share * 100)}% as wide as the frame and covers what is behind it`,
+			fix: `set params.transform.scaleX and scaleY about ${ICON_SIZE}${keyed ? ", and its size keyframes to match (the path scale counts from that size)" : ""}, beside the face and clear of the captions`,
+		});
+	}
 	const uncaptioned = wordsWithoutCaptions({ root, scenes, assets, canvas });
 	if (uncaptioned) {
 		lines.push({
 			rank: 2, kind: "no-captions", text: `${uncaptioned} words are spoken in this tall video and no captions show them`,
-			fix: 'add {"op":"captions","count":3} once the cuts are done; leave it only if the person wants none, or the recording already shows its words',
+			fix: 'send {"op":"captions","count":3} after the last cut. A talking short needs them also when nobody asked for them: many watch without sound. Skip them only if the person said no captions, or the recording already shows its words',
 		});
 	}
 	if (!lines.length) return [];
