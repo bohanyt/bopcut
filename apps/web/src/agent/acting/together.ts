@@ -2,6 +2,7 @@
 // goes past and settles, steps nearer when it has to, and whoever it is done to reacts by themselves a moment later.
 import { inHand, propBoxes, PROPS, propSpace, type PropName, type Space } from "@/model3d/blocky-props";
 import type { OwnThing } from "@/model3d/own-thing";
+import { pinchAround } from "@/model3d/pinch";
 import { type Body, CARRY, type Pose, RATE, type Reach } from "./body";
 import { add, armLength, back, minus, size, type Side, type Turn, turned, turnOf, unit, type Vec3 } from "./rig";
 
@@ -71,7 +72,7 @@ export function turnOver({ body, over }: Player, what: string | undefined, time:
 	body.ease(overPath(what), time, to);
 }
 /** How thick a thing is between the fingers, in units. */
-export const thickOf = (what: string, space: Space): number => { if (space.thick !== undefined) return space.thick; const [grip] = isProp(what) ? propBoxes(what) : [space]; return Math.min(...[0, 1].map((axis) => grip.to[axis] - grip.from[axis])) * PIXEL; };
+export const thickOf = (what: string, space: Space): number => { if (space.thick !== undefined) return space.thick; const [grip] = isProp(what) ? propBoxes(what) : [space]; return Math.min(...[0, 1].map((axis) => grip.to[axis] - grip.from[axis])) * (isProp(what) ? PIXEL : 1); };
 /** The file stands upright; along an arm that hangs, its up is forward. */
 export const LIES = turnOf(90, 0, 0);
 /** What stands on the palm or hangs from the hand is upright, whatever the hand does: which place of it (units, from the file's zero, turned) is where, and how it is turned. */
@@ -177,7 +178,10 @@ function holdOut(stage: Stage, who: string, other: string, from: number, to: num
 	turnOver(me, me.holds, from - 0.1, 0);
 	stepUp(me, them.body, reachable(me, them), from);
 	stage.face(who, from - 0.12, them.body);
-	if (pinches(me, me.holds)) {
+	if (pinches(me, me.holds) && me.space(me.holds).level) {
+		// Level, the thumb on top, its free end to the other one.
+		me.body.wrist({ side: "R", from, to, way: (frame) => ({ point: [0, -1, 0], palm: unit(level(minus(standsAt(them, frame), standsAt(me, frame)))) }) });
+	} else if (pinches(me, me.holds)) {
 		// Its front goes to the other one, a little up and to the side, where the viewer sees it too.
 		me.body.wrist({ side: "R", from, to, way: (frame) => { const [a, b] = [standsAt(me, frame), standsAt(them, frame)], way = turnOf(0, (Math.atan2(b[0] - a[0], b[2] - a[2]) * 180) / Math.PI, 0); return { point: turned(way, [-0.4, -0.35, 0.85]), palm: turned(way, [0.9, 0, 0.4]) }; } });
 	}
@@ -196,7 +200,7 @@ function holdOut(stage: Stage, who: string, other: string, from: number, to: num
 function handOver(stage: Stage, giver: string, taker: string, what: string, from: number, out: boolean): void {
 	const [gives, takes] = [stage.player(giver), stage.player(taker)], starts = out ? from : from + 0.24, meet = Math.min(starts + 0.42, stage.length - 0.12), met = frameOf(meet), { middle } = shapeOf(gives.space(what));
 	// An arm that is held out has the thing upright beyond its fist: a hand on the other side holds it in the very same place.
-	const [mine, theirs] = [heldAt(gives, what, middle), heldAt(takes, what, middle)], free = !isProp(what) && !!gives.own(what).free;
+	const [mine, theirs] = [heldAt(gives, what, middle), heldAt(takes, what, middle)], free = !isProp(what) && !!gives.own(what).free, thin = pinches(gives, what) && pinches(takes, what), flat = thin && !!gives.space(what).level;
 	// What is upright anyway gets a hand from the other side, in the same place.
 	const other: Vec3 = free ? [0, 0, 0] : [mine[0] + theirs[0], mine[1] + theirs[1], mine[2] - theirs[2]];
 	if (!out) holdOut(stage, giver, taker, from, meet + 0.12);
@@ -207,9 +211,11 @@ function handOver(stage: Stage, giver: string, taker: string, what: string, from
 	for (const { body, head } of [gives, takes]) if (!body.looksAt(starts, meet)) body.look(starts - 0.12, meet + 0.45, thing, 1 / head);
 	takes.body.lean([[starts - 0.12, { chest: [-4, -5, 0], armR: [12, 0, 0] }], [starts, towards(LUNGE, takes, gives.body)], [meet, { chest: [-5, 0, 0] }], [meet + 0.24, {}]]);
 	// Once it is theirs, the hand no longer goes where the other one does.
-	stage.watch(takes.body.reach({ side: "R", from: starts, to: meet + 0.1, calm: true, goal: (frame) => { const at = gives.body.from("HandR", other, Math.min(frame, met)); return free ? add(at, unit(level(minus(standsAt(takes, Math.min(frame, met)), at))), 0.4 * takes.body.rig.hand) : at; } }));
+	// Its other end comes between thumb and fingers, however far a wrist lets them turn to it.
+	if (thin) stage.watch(takes.body.reach({ side: "R", from: starts, to: meet + (flat ? 0.4 : 0.1), calm: true, grip: theirs, goal: (frame) => onThing(gives, what, middle, Math.min(frame, met)) }));
+	else stage.watch(takes.body.reach({ side: "R", from: starts, to: meet + 0.1, calm: true, goal: (frame) => { const at = gives.body.from("HandR", other, Math.min(frame, met)); return free ? add(at, unit(level(minus(standsAt(takes, Math.min(frame, met)), at))), 0.4 * takes.body.rig.hand) : at; } }));
 	// Thumb and fingers go to the end that is free, from the other side.
-	if (pinches(gives, what) && pinches(takes, what)) takes.body.wrist({ side: "R", from: starts, to: meet + 0.12, way: (frame) => { const { turn } = gives.body.placed("HandR", Math.min(frame, met)); return { point: turned(turn, [0, 1, 0]), palm: turned(turn, [-1, 0, 0]) }; } });
+	if (thin) takes.body.wrist({ side: "R", from: starts, to: meet + (flat ? 0.5 : 0.12), way: (frame) => { const { turn } = gives.body.placed("HandR", Math.min(frame, met)); return { point: turned(turn, [0, 1, 0]), palm: turned(turn, [-1, 0, 0]) }; } });
 	// It stays as it is, so who takes it sees the side that was held out to them.
 	turnOver(takes, what, Math.max(0, meet - 0.7), gives.over.get(what) ? 0 : 180);
 	// A bag or a plate goes round in the hand again, its front to where they look.
@@ -311,12 +317,13 @@ export const insertLength = (tries = 1): number => TOGETHER.insert.length + 0.55
 function putInto(stage: Stage, me: Player, { who, from, to, what, tries = 1 }: Doing & { what: string }, at: { x: number; y: number; z: number; front?: Vec3 }): void {
 	const { body } = me, { rig } = body, front = at.front ?? [0, 0, 1], ahead = minus([0, 0, 0], front), slot: Vec3 = [at.x, at.y, at.z], up: Vec3 = [0, 1, 0], right: Vec3 = [ahead[1] * up[2] - ahead[2] * up[1], ahead[2] * up[0] - ahead[0] * up[2], ahead[0] * up[1] - ahead[1] * up[0]];
 	const own = isProp(what) ? undefined : me.own(what), space = me.space(what), thin = pinches(me, what), free = own?.free, starts = Math.max(0, from - GETS_THERE), lets = Math.max(from + 0.3, to - SLIDES);
+	const pinched = thin ? pinchAround(rig.pinch!, space.to[1] - space.from[1]) : undefined;
 	/** The end that goes in first, in the space it is held in. */
 	const { middle } = shapeOf(space), tip: Vec3 = thin ? [space.to[0], middle[1], middle[2]] : [middle[0], middle[1], space.to[2]];
 	turnOver(me, what, starts - 0.1, thin ? 0 : 180);
 	const inHere = heldAt(me, what, tip, thin ? 0 : 180), long = free ? own!.size[2] : thin ? space.to[0] - space.from[0] : space.to[2] - space.from[2];
 	/** How far it goes in until the fingers are at the slot. */
-	const beyond = free ? long : Math.max(0.02, thin ? inHere[0] - rig.pinch!.at[0] - 0.02 : rig.fingers ? inHere[2] - 0.35 * rig.hand : space.to[2]);
+	const beyond = free ? long : Math.max(0.02, thin ? inHere[0] - pinched!.at[0] - 0.02 : rig.fingers ? inHere[2] - 0.35 * rig.hand : space.to[2]);
 	/** How far the end of it is from the slot, on a frame; below 0: inside. */
 	const gap = (frame: number): number => {
 		const time = frame / RATE, smooth = (part: number) => { const share = Math.min(1, Math.max(0, part)); return share * share * (3 - 2 * share); };
@@ -339,7 +346,7 @@ function putInto(stage: Stage, me: Player, { who, from, to, what, tries = 1 }: D
 	}
 	const way = thin ? { point: add(up, ahead, 0.25), palm: ahead } : free ? { point: ahead, palm: free.grip === "palm" ? up : minus([0, 0, 0], right) } : { point: add(minus([0, 0, 0], up), ahead, 0.5), palm: minus([0, 0, 0], right) };
 	/** The place of the hand that goes along with the thing, and how far behind the end of it that is. */
-	const grip: Vec3 = thin ? [rig.pinch!.at[0], inHere[1], inHere[2]] : [inHere[0], inHere[1], 0], behind = thin ? inHere[0] - grip[0] : rig.fingers ? inHere[2] : beyond;
+	const grip: Vec3 = thin ? [pinched!.at[0], inHere[1], inHere[2]] : [inHere[0], inHere[1], 0], behind = thin ? inHere[0] - grip[0] : rig.fingers ? inHere[2] : beyond;
 	const last = frameOf(lets), goal = (frame: number): Vec3 => {
 		const now = end(Math.min(frame, last));
 		if (free) return add(add(now, front, long / 2 + 0.55 * rig.hand), [0, (free.pivot[1] - own!.foot[1] * own!.scale) + (free.grip === "palm" ? -0.05 : 0), 0]);

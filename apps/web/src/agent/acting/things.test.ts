@@ -131,6 +131,7 @@ test("a card is held between thumb and fingers: its front to who reads it, then 
 	expect([card.space.pinch, readOwnThing(boxFile([0.17, 0.107, 0.005]), { grip: "edge" }).space.pinch, ticket.space.pinch, readOwnThing(boxFile([0.2, 0.36, 0.01]), { grip: "pinch" }).space.pinch]).toEqual([true, undefined, undefined, true]);
 	const { animation } = read({ cast: [{ who: "Ann", at: "left", holds: "Ticket" }, { who: "Dad", at: "right" }], actions: [{ who: "Ann", do: "check", when: 0.6 }, { who: "Ann", do: "offer", when: 2 }, { who: "Dad", do: "take", when: 3.4 }, { who: "Dad", do: "check", when: 4.8 }] });
 	const { scenes, notes } = buildAnimation(animation, { canvas, assets: { ...assets, character: (name: string) => ({ mediaId: name, own }), thing: () => ({ mediaId: "t", own: card }) }, id: "a" }), clips = scenes[0].compound!.elements!, named = (name: string) => clips.find((clip) => clip.name === name)!, [clip, ann, dad] = ["Ticket", "Ann", "Dad"].map(named);
+	files = { Ticket: card };
 	expect(notes).toEqual([]);
 	const middle = (time: number) => placeOn(clip, [0, 0.0535, 0], time), front = (time: number) => minus(placeOn(clip, [0, 0.0535, 1], time), middle(time));
 	const from = (who: AgentElement, time: number): Vec3 => { const [x, y, z] = middle(time); return turned(back(turnOf(0, valueAt(who, "rotationY", time), 0)), [valueAt(who, "transform.positionX", time) / pixels - x, 1.6 - y, valueAt(who, "transform.positionZ", time) / pixels - z]); };
@@ -140,6 +141,23 @@ test("a card is held between thumb and fingers: its front to who reads it, then 
 	// No further than a wrist goes, and it does go somewhere.
 	const wrist = (who: AgentElement, time: number) => { const m = turnOf(...(["X", "Y", "Z"].map((axis) => valueAt(who, `part.HandR.rotation${axis}`, time)) as Vec3)); return (Math.acos(Math.max(-1, Math.min(1, (m[0] + m[4] + m[8] - 1) / 2))) * 180) / Math.PI; };
 	for (const who of [ann, dad]) { const all = Array.from({ length: 200 }, (_, i) => wrist(who, i / 30)); expect([Math.max(...all) > 20, Math.max(...all) < 108]).toEqual([true, true]); }
+});
+
+test("a book is held out level, its other end is taken, and it stays level on its way", () => {
+	const pinch = pinchOf([[0, -0.12, 0.07], [0, -0.2, 0.07]], [[0.015, -0.05, 0.075], [0.026, -0.08, 0.125]], 0.035)!, joints = new Set([...Object.keys(BLOCKY_RIG.joints), "IndexR", "IndexR2", "ThumbR", "ThumbR2"]);
+	const own = { joints, neck: 1.5, hips: 0.75, head: 1, rig: { ...BLOCKY_RIG, hand: 0.24, fingers: true, pinch } }, book = readOwnThing(boxFile([0.3, 0.22, 0.04]), { grip: "level" });
+	const { animation, problems } = read({ cast: [{ who: "Ann", at: "left", holds: "Ticket" }, { who: "Dad", at: "right" }], actions: [{ who: "Ann", do: "offer", when: 1 }, { who: "Dad", do: "take", when: 2.4 }, { who: "Dad", do: "check", when: 4.5 }] });
+	const { scenes, notes } = buildAnimation(animation, { canvas, assets: { ...assets, character: (name: string) => ({ mediaId: name, own }), thing: () => ({ mediaId: "t", own: book }) }, id: "a" }), clips = scenes[0].compound!.elements!, named = (name: string) => clips.find((clip) => clip.name === name)!, [clip, ann, dad] = ["Ticket", "Ann", "Dad"].map(named);
+	files = { Ticket: book };
+	expect([problems, notes, clips.filter(({ name }) => name === "Ticket").length]).toEqual([[], [], 1]);
+	const at = (x: number, time: number) => placeOn(clip, [x, 0.11, 0], time), front = (time: number) => minus(placeOn(clip, [0, 0.11, 1], time), at(0, time));
+	const off = (who: AgentElement, place: Vec3, time: number) => Math.hypot(place[0] - valueAt(who, "transform.positionX", time) / pixels, place[2] - valueAt(who, "transform.positionZ", time) / pixels);
+	// As level as a wrist lets it be, while it is held out and when it is taken.
+	for (const time of [1.9, 2.3, 2.85, 3]) expect([time, Math.abs(front(time)[1]) > 0.8]).toEqual([time, true]);
+	// The end that is free is the one that Dad gets.
+	const near = [0.15, -0.15].sort((a, b) => off(ann, at(a, 2.2), 2.2) - off(ann, at(b, 2.2), 2.2))[0];
+	expect([off(dad, at(-near, 2.2), 2.2) < off(dad, at(near, 2.2), 2.2), off(dad, at(-near, 3), 3) < off(dad, at(near, 3), 3)]).toEqual([true, true]);
+	for (let time = 0.1; time < 6.9; time += 1 / 30) expect([time, size(minus(at(0, time + 1 / 30), at(0, time))) < 0.35, size(minus(front(time + 1 / 30), front(time))) < 0.6]).toEqual([time, true, true]);
 });
 
 /** A machine of two boxes, off the middle of its file: a body, and a slot and a door on its front and its side. */

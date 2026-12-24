@@ -13,7 +13,7 @@ const HELD_SIZE = 0.38, STANDS_SIZE = 1.8;
 const PIXEL = 1 / 16;
 
 /** How a hand holds something. */
-export const GRIPS = { pinch: "between thumb and fingers, by its side, as a card", edge: "between the fingers, at its lower edge", handle: "in the fist, as a stick or a cup's handle", palm: "it stands on the open palm", hang: "it hangs down from the hand, as a bag or keys" } as const;
+export const GRIPS = { pinch: "between thumb and fingers, by its side, as a card", level: "as pinch, and lying level when it is handed over, the thumb on top, as a book or money", edge: "between the fingers, at its lower edge", handle: "in the fist, as a stick or a cup's handle", palm: "it stands on the open palm", hang: "it hangs down from the hand, as a bag or keys" } as const;
 export type GripName = keyof typeof GRIPS;
 /** Which side of the file is its front, and the turn that brings that side to +z, upright. */
 const FRONTS = { front: [0, 0, 0], back: [0, 180, 0], right: [0, -90, 0], left: [0, 90, 0], top: [90, 0, 0] } as const satisfies Record<string, Vec3>;
@@ -50,11 +50,11 @@ export function readOwnThing(glb: Uint8Array, { size, stands = false, grip, fron
 	// A stick is held by its lower part, inside the fist; a flat thing at its lower edge, in front of it; anything else in between.
 	const long = grip ? grip === "handle" : height > 2.6 * Math.max(width, depth) && Math.max(width, depth) < 0.22, flat = depth < 0.45 * width;
 	const y = long ? -1.1 * PIXEL : flat ? -2.1 * PIXEL - depth / 2 : -0.2 * PIXEL - depth / 2, z = at !== undefined ? -at * height : long ? -Math.min(0.16, 0.3 * height) : -Math.min(PIXEL, 0.2 * height);
-	const { top } = readStanding(glb), pinch = grip ? grip === "pinch" : flat && !long && at === undefined && depth < 0.04 && height < 0.26 && width < 0.36;
+	const { top } = readStanding(glb), pinch = grip ? grip === "pinch" || grip === "level" : flat && !long && at === undefined && depth < 0.04 && height < 0.26 && width < 0.36;
 	return {
 		scale, size: [width, height, depth], foot, turn, top: { place: top.place, turn: turnIn(top.turned) }, ...(stands && { parts: partsOf(glb) }),
 		...((grip === "palm" || grip === "hang") && { free: { grip, pivot: [foot[0] * scale, foot[1] * scale + height * (at ?? (grip === "palm" ? 0 : 0.97)), foot[2] * scale] as Vec3 } }),
-		space: { from: [-width / 2, y - depth / 2, z], to: [width / 2, y + depth / 2, z + height], ...(grip === "handle" && { thick: Math.min(width, depth, 0.06) }), ...(flat && !long && at === undefined && { edge: true }), ...(pinch && { pinch }) },
+		space: { from: [-width / 2, y - depth / 2, z], to: [width / 2, y + depth / 2, z + height], ...(grip === "handle" && { thick: Math.min(width, depth, 0.06) }), ...(flat && !long && at === undefined && { edge: true }), ...(pinch && { pinch }), ...(grip === "level" && { level: true }) },
 		// A quarter turn about x takes the file's up to forward, and its front down along the arm.
 		offset: [-foot[0] * scale, y + foot[2] * scale, z - foot[1] * scale],
 	};

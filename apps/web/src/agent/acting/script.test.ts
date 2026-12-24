@@ -225,3 +225,11 @@ test("the camera looks at the neck of somebody else's model, and stands back for
 	expect(ann.model3d!.params).toEqual({ modelPlacement: "file", rotationY: expect.any(Number) });
 	expect(ann).not.toHaveProperty("own");
 });
+
+test("without a voice there is time for what is done last (L039)", () => {
+	const cast = [{ who: "Ann", at: "left", holds: "Phone" }, { who: "Dad", at: "right" }];
+	const { animation, problems } = read({ scenes: [{ place: "yard", cast, actions: [{ who: "Ann", do: "offer", when: 1 }, { who: "Dad", do: "take", when: 3 }] }] }, ["Ann", "Dad"], { heard: null, length: null });
+	expect(problems).toEqual([]);
+	const [scene] = animation.scenes, take = scene.actions[1];
+	expect([take.to - take.from, scene.to - take.to >= 0.15]).toEqual([expect.closeTo(0.9, 2), true]);
+});
