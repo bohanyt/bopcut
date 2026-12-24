@@ -241,9 +241,9 @@ export function checkLines({ root, scenes, assets, canvas, background, fps, meas
 	for (const { clip, at, middle, share, scale } of mostlyEmpty({ root, scenes, assets, canvas, background, fps, measure, from, to })) {
 		if (lines.some(({ kind, id }) => kind === "bars" && id === clip.id)) continue;
 		lines.push({
-			rank: 1, kind: "empty-frame", id: clip.id, text: `Only ${Math.round(share * 100)}% of the tall frame is filled at ${time(at)}, by the wide video ${refOf(clip, clip.id)}; the empty bars look unfinished`,
-			fix: `look at get_frames of ${time(middle)} and send {"op":"face-follow","match":${jsonRefOf(clip)},"seen":{"x":<nose, across>,"y":<nose, down>},"at":${middle}}, the nose in fractions of that picture. ` +
-				`A game with a facecam: the op split-layout. Nobody in it: set params.transform.scaleX and scaleY ${scale}. Leave the bars only if the person wants them`,
+			rank: 1, kind: "empty-frame", id: clip.id, text: `Only ${Math.round(share * 100)}% of the tall frame is filled at ${time(at)}, by the wide video ${refOf(clip, clip.id)}; the rest is empty bars`,
+			fix: `send {"op":"face-follow","match":${jsonRefOf(clip)},"seen":{"x":<0-1>,"y":<0-1>},"at":${middle}}, seen being the nose in get_frames of ${time(middle)}. It fills the frame and keeps the face in the middle, so the face is not cut off. ` +
+				`A short fills its frame also when nobody asked for it: keep the bars only if the person said so. A game with a facecam: split-layout instead. Nobody in it: set params.transform.scaleX and scaleY ${scale}`,
 		});
 	}
 	const { flashes } = inspectDraft({

@@ -122,7 +122,7 @@ test("a wide video put into a tall frame as it is, most of it empty, is told of 
 	const look = (root: TScene, more = {}) => afterDraftChecks({ before: empty, after: { root, scenes: [root] }, assets, canvas: tall, fps: 30, measure, ...more });
 	const told = look(timeline([piece("a", 0)]));
 	expect(told).toHaveLength(1);
-	expect(told[0]).toMatch(/^Only 3\d% of the tall frame is filled at 0 s, by the wide video \{agentId: "a"\}; the empty bars look unfinished: look at get_frames of 2 s and send \{"op":"face-follow","match":\{"agentId":"a"\},"seen":/);
+	expect(told[0]).toMatch(/^Only 3\d% of the tall frame is filled at 0 s, by the wide video \{agentId: "a"\}; the rest is empty bars: send \{"op":"face-follow","match":\{"agentId":"a"\},"seen":.*"at":2\}, seen being the nose in get_frames of 2 s\./);
 	expect(told[0]).toContain("scaleX and scaleY 3.17");
 	// Cut into pieces it is said once.
 	expect(look(timeline([0, 4, 8, 12].map((at) => piece(`p${at}`, at))))).toHaveLength(1);
