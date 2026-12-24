@@ -154,6 +154,20 @@ function followed(hand: (time: number) => Spot, time: number): Spot {
 	const all = Array.from({ length: 9 }, (_, i) => hand(Math.max(0, time + ((i - 4) / 4) * EVENS))), mean = (axis: keyof Spot) => all.reduce((sum, each) => sum + each[axis], 0) / all.length;
 	return { x: mean("x"), y: mean("y"), z: mean("z") };
 }
+/** A hand that is somewhere else for less than this, in seconds, such as at a pocket, is waited for. */
+const AWAY = 1.2;
+/** Where a hand is for a while, on each axis the middle one of the places around then: a camera that goes there does not hunt after a hand that comes right back. */
+function steady(hand: (time: number) => Spot, from: number, to: number): (time: number) => Spot {
+	const known = new Map<number, Spot>(), step = 0.1, many = Math.round(AWAY / step / 2) * 2 + 1;
+	const at = (nth: number): Spot => {
+		const had = known.get(nth);
+		if (had) return had;
+		const near = Array.from({ length: many }, (_, i) => hand(Math.max(from, Math.min(to, (nth + i - (many - 1) / 2) * step)))), middle = (axis: keyof Spot) => near.map((each) => each[axis]).sort((a, b) => a - b)[(many - 1) / 2], spot = { x: middle("x"), y: middle("y"), z: middle("z") };
+		known.set(nth, spot);
+		return spot;
+	};
+	return (time) => { const nth = Math.floor(time / step), share = time / step - nth, [a, b] = [at(nth), at(nth + 1)]; return { x: a.x + (b.x - a.x) * share, y: a.y + (b.y - a.y) * share, z: a.z + (b.z - a.z) * share }; };
+}
 /** So long before the next thing a hand does the camera goes there, and so long it waits there for the first one, in seconds. */
 const GOES = 0.7, AWAITS = 1.5;
 /**
@@ -162,15 +176,15 @@ const GOES = 0.7, AWAITS = 1.5;
  */
 function handOf(who: Person | undefined, { from, to }: { from: number; to: number }): ((time: number) => Spot) | undefined {
 	const hand = who?.hand, busy = who?.busy?.filter((span) => span.to > from - 0.1 && span.from < to) ?? [];
-	if (!hand || !busy.length) return hand;
-	return (time) => {
+	if (!hand || !busy.length) return hand && steady(hand, from, to);
+	return steady((time) => {
 		const next = busy.find((span) => span.to > time), last = busy.findLast((span) => span.to <= time);
 		if (next && next.from <= time) return hand(time);
 		if (!last) return next!.from - from > AWAITS ? hand(time) : hand(next!.from);
 		if (!next) return hand(last.to);
 		const share = Math.min(1, Math.max(0, 1 - (next.from - time) / Math.min(GOES, next.from - last.to))), way = share * share * (3 - 2 * share), [a, b] = [hand(last.to), hand(next.from)];
 		return { x: a.x + (b.x - a.x) * way, y: a.y + (b.y - a.y) * way, z: a.z + (b.z - a.z) * way };
-	};
+	}, from, to);
 }
 /** Moments of a shot in which nothing may hide what it is of. */
 const momentsOf = (from: number, to: number): number[] => { const many = Math.min(7, Math.max(2, Math.ceil((to - from) / 0.5))); return Array.from({ length: many }, (_, i) => from + ((i + 0.5) / many) * (to - from)); };

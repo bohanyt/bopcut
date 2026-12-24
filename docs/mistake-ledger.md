@@ -70,6 +70,7 @@ New entries take the next ID. `apps/web/src/agent/mistake-ledger.test.ts` fails 
 | L056 | An elbow was 14 cm inside a round belly for three seconds, so the forearm looked cut off, and nothing told about it. | #2197 | `apps/web/src/agent/acting/things.test.ts` › no elbow goes into a round belly, whatever the hand does before it, and it does not jump out of the way (L056) |
 | L057 | The camera of a hand went through the shirt of whoever turned away from a machine, just before the next shot. | #2198 | `apps/web/src/agent/acting/things.test.ts` › the shot of a hand gives way to the next one when its body turns away, not after the camera went through it (L057) |
 | L058 | The hand hung down from the arm, bent like the neck of a swan, when money or a book was held out level. | #2199 | `apps/web/src/agent/acting/things.test.ts` › money is held out level in line with the arm, and taken so from its other end (L058) |
+| L059 | The camera of a hand hunted after it down to a pocket and up again, and had it out of the picture both times. | #2201 | `apps/web/src/agent/acting/things.test.ts` › the camera of a hand waits for one that is at a pocket for a moment, and goes along with one that stays elsewhere (L059) |
 
 ## Scorecard
 
