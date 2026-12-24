@@ -64,6 +64,19 @@ test("somebody in the air, and a statue", () => {
 	expect(found).toContain("Ben does not move at all for");
 });
 
+test("the floor is where the scene has it: a whole scene lower than 0, walking, and one of them in the air there", () => {
+	const lower = (list: Clip[], by: number, who?: string) => {
+		for (const clip of list) if (!who || clip.name === who) {
+			clip.params["transform.positionY"] = ((clip.params["transform.positionY"] as number | undefined) ?? 0) + by;
+			for (const key of clip.animations["transform.positionY"]?.keys ?? []) (key as { value: number }).value += by;
+		}
+		return list;
+	};
+	const walks = { actions: [{ who: "Ann", do: "walk", to: "middle", when: 1 }] };
+	expect(says(lower(scene(walks), 662))).toEqual([]);
+	expect(says(lower(lower(scene(walks), 662), -300, "Ben")).map((each) => each.says).join("; ")).toContain("Ben hangs 0.4");
+});
+
 test("a text over a face, a face out of the picture, and two in one place", () => {
 	const clips = scene();
 	const text = (y: number): Over => ({ name: "Sale", from: 1, to: 3, x: 0, y, wide: 1.8, high: 0.5 });

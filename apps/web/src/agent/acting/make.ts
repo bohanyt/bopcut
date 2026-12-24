@@ -36,20 +36,19 @@ import { agentFilesFolder, relativeOut } from "../voice";
 import { actingLines } from "./check-timeline";
 import { type Clip, madeBefore, pieceOf, readMade, redoEdits, rememberMade } from "./kept";
 import { LIGHTS } from "./lights";
-import { type Move, readMoves } from "./moves";
-import { keepMoves, keptMoves, moveFrom } from "./moves-server";
+import { movesFor } from "./moves-server";
 import type { Heard } from "./said";
-import { ACTIONS, type AnimationInput, buildAnimation, MAX_SECONDS, propsUsed, readAnimation, readCharacters, readThings, mouthsOf, silentScenes, squeezeAnimation, thingsHeld } from "./script";
+import { type AnimationInput, buildAnimation, MAX_SECONDS, propsUsed, readAnimation, readCharacters, readThings, mouthsOf, silentScenes, squeezeAnimation, thingsHeld } from "./script";
 import { doubtfulTimes, listSounds, type Part, soundsBetween, tightenSilence, tightenVoice, timeAfter } from "./tighten";
 
-type Args = Record<string, unknown>;
+export type Args = Record<string, unknown>;
 /** Over a noisy background, a pause is measured against that background. */
 const scanPauses: ReadPauses = async (file, signal, track) => (await ffmpegScan(file, { loudness: false, track }, signal)).pauses;
-type Context = { filesRoot: string; workspace: string; words?: Omit<WordsOptions, "workspace">; drafts: DraftContext; signal: AbortSignal; stage: (text: string) => void; runner?: Runner; /** Stands in for ffmpeg in tests. */ pauses?: ReadPauses };
+export type Context = { filesRoot: string; workspace: string; words?: Omit<WordsOptions, "workspace">; drafts: DraftContext; signal: AbortSignal; stage: (text: string) => void; runner?: Runner; /** Stands in for ffmpeg in tests. */ pauses?: ReadPauses };
 /** Colors for people described without one, so that no two look the same. */
 const SHIRTS = ["blue", "red", "green", "yellow", "purple", "orange"];
 
-const slug = (name: string) => name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "animation";
+export const slug = (name: string) => name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "animation";
 const isNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 
 /** Everything wrong, in one answer, with where to go on. */
@@ -86,13 +85,33 @@ function readVoice(value: unknown): { voice?: VoiceInput; problems: string[] } {
 	return problems.length ? { problems } : { voice: { ...(typeof file === "string" && { path: file }), ...(typeof media === "string" && { media }), from: from as number, ...(to !== undefined && { to: to as number }), leaveOut: leaveOut as string[], pauseAfter: pauseAfter as string[], pauses: pauses as "cut" | "keep" }, problems };
 }
 
-async function sent(ops: Args[], label: string, projectId: string, sceneId: string, context: Context) {
+export async function sent(ops: Args[], label: string, projectId: string, sceneId: string, context: Context) {
 	const { value } = await submitDraft({ ops, label, sceneId }, projectId, context.drafts);
 	if (value.answered !== true) throw new Error(`${String(value.message)} (get_draft_result with projectId ${projectId} and rev ${String(value.rev)})`);
 	const result = value.result as { error?: unknown; staged?: unknown; warnings?: unknown; results?: { ok?: boolean; error?: unknown }[] };
 	const failed = (result.results ?? []).flatMap((each, i) => (each.ok === false ? [`${String(ops[i]?.op)} ${String((ops[i]?.element as AgentElement | undefined)?.agent_id ?? "")}: ${String(each.error)}`] : []));
 	if (value.applied !== true) throw new Error(`${String(value.message)}${failed.length ? ` ${failed.join("; ")}` : ""} The project is ${projectId}.`);
 	return { failed, staged: result.staged === true };
+}
+
+/** A model as an element takes it: media the project has already, or a new file. */
+export async function modelSource(projectId: string, label: string, glb: Uint8Array, { signal, filesRoot }: Pick<Context, "signal" | "filesRoot">): Promise<{ mediaId: string } | { asset: AgentAsset }> {
+	signal.throwIfAborted();
+	const edge = 2 * FINGERPRINT_EDGE, print = glb.length <= edge ? fingerprintBytes(glb.length, glb, new Uint8Array()) : fingerprintBytes(glb.length, glb.subarray(0, FINGERPRINT_EDGE), glb.subarray(-FINGERPRINT_EDGE));
+	const mediaId = await sameMedia(projectId, label, print, signal);
+	if (mediaId) return { mediaId };
+	// Named by what is in it, so one animation never changes the file of another.
+	const { base, folder } = await agentFilesFolder(filesRoot, "animation"), file = path.join(folder, `${slug(label)}-${createHash("sha256").update(glb).digest("hex").slice(0, 10)}.glb`);
+	if (!await fs.stat(file).catch(() => null)) {
+		const staged = `${file}.${randomUUID()}.tmp`;
+		try {
+			await fs.writeFile(staged, glb);
+			await renameWithRetry(staged, file);
+		} finally {
+			await fs.rm(staged, { force: true });
+		}
+	}
+	return { asset: { path: relativeOut(base, file), type: "model", name: label } };
 }
 
 export async function makeAnimation(args: Args, context: Context) {
@@ -131,14 +150,8 @@ export async function makeAnimation(args: Args, context: Context) {
 	}
 	const things = given3d.things.map((each) => each.name);
 	const mouths = (who: string) => mouthsOf(owns.get(who));
-	const own = readMoves(args.moves, ACTIONS), known = await keptMoves(context.workspace, ACTIONS), moves: Record<string, Move> = { ...known, ...own.moves };
-	problems.push(...own.problems);
-	for (const [move, { projectId: of = given, stays, repeat, ...from }] of Object.entries(own.wanted)) {
-		try {
-			if (!of) throw new Error("give it the projectId it is in");
-			moves[move] = { keys: await moveFrom(from, of, signal), ...((stays ?? from.to === undefined) && { stays: true }), ...(repeat && { repeat }) };
-		} catch (error) { signal.throwIfAborted(); problems.push(`moves ${move}.from: ${(error as Error).message}`); }
-	}
+	const { moves, problems: moveProblems, keep } = await movesFor(args.moves, { workspace: context.workspace, projectId: given, signal });
+	problems.push(...moveProblems);
 	// Without a voice nothing waits for its words: everything is told before a project is made.
 	if (!voice && args.voice === undefined) problems.push(...readAnimation(input, names, { heard: null, length: null, mouths, things, moves }).problems);
 	let sound: { file: string; seconds: number } | undefined;
@@ -228,32 +241,10 @@ export async function makeAnimation(args: Args, context: Context) {
 		else if (voice?.pauses === "cut" && !heard?.length) notes.push("No pauses were cut: the voice is never quiet for long enough.");
 	}
 
-	const fresh = Object.keys(moves).filter((move) => JSON.stringify(moves[move]) !== JSON.stringify(known[move]));
-	if (fresh.length) {
-		await keepMoves(context.workspace, moves);
-		notes.push(`${fresh.join(", ")} ${fresh.length === 1 ? "is" : "are"} kept: from now on ask for ${fresh.length === 1 ? "it" : "them"} by name with do, in any project, without moves.`);
-	}
+	notes.push(...await keep());
 	stage("building the characters and places");
 	const props = propsUsed(animation), models = new Map<string, Partial<AgentElement>>();
-	const { base, folder } = await agentFilesFolder(filesRoot, "animation");
-	const add = async (key: string, label: string, glb: Uint8Array) => {
-		signal.throwIfAborted();
-		const edge = 2 * FINGERPRINT_EDGE, print = glb.length <= edge ? fingerprintBytes(glb.length, glb, new Uint8Array()) : fingerprintBytes(glb.length, glb.subarray(0, FINGERPRINT_EDGE), glb.subarray(-FINGERPRINT_EDGE));
-		const mediaId = await sameMedia(projectId, label, print, signal);
-		if (mediaId) { models.set(key, { mediaId }); return; }
-		// Named by what is in it, so one animation never changes the file of another.
-		const file = path.join(folder, `${slug(label)}-${createHash("sha256").update(glb).digest("hex").slice(0, 10)}.glb`);
-		if (!await fs.stat(file).catch(() => null)) {
-			const staged = `${file}.${randomUUID()}.tmp`;
-			try {
-				await fs.writeFile(staged, glb);
-				await renameWithRetry(staged, file);
-			} finally {
-				await fs.rm(staged, { force: true });
-			}
-		}
-		models.set(key, { asset: { path: relativeOut(base, file), type: "model", name: label } satisfies AgentAsset });
-	};
+	const add = async (key: string, label: string, glb: Uint8Array) => { models.set(key, await modelSource(projectId, label, glb, context)); };
 	const cast = new Set(animation.scenes.flatMap((scene) => scene.cast.map(({ who }) => who)));
 	for (const { name: who, slim } of people.characters) {
 		if (!cast.has(who)) { notes.push(`${who} is in no scene's cast, so nobody sees them.`); continue; }
@@ -332,7 +323,7 @@ export async function makeAnimation(args: Args, context: Context) {
 	async function lookOver(): Promise<string[]> {
 		try {
 			const { root: scene, scenes } = await readReviewableProject(projectId, signal);
-			return scene ? await actingLines({ projectId, scene, scenes, canvas, from: start as number, to: (start as number) + animation.length, measure: createCanvas(1, 1).getContext("2d") as unknown as CanvasRenderingContext2D, signal }) : [];
+			return scene ? await actingLines({ projectId, scene, scenes, canvas, from: start as number, to: (start as number) + animation.length, measure: textMeasure(), signal }) : [];
 		} catch (error) {
 			signal.throwIfAborted();
 			console.warn("The acting was not looked over.", error);
@@ -350,8 +341,10 @@ export async function makeAnimation(args: Args, context: Context) {
 	};
 }
 
+export const textMeasure = () => createCanvas(1, 1).getContext("2d") as unknown as CanvasRenderingContext2D;
+
 /** A list that stays short. */
-const few = (list: readonly string[]) => [...list.slice(0, 12), ...(list.length > 12 ? [`${list.length - 12} more`] : [])].join("; ");
+export const few = (list: readonly string[]) => [...list.slice(0, 12), ...(list.length > 12 ? [`${list.length - 12} more`] : [])].join("; ");
 
 /** Up to six moments, one inside each of the shots that tell most. */
 function framesToSee(starts: readonly number[], length: number): number[] {
@@ -360,7 +353,7 @@ function framesToSee(starts: readonly number[], length: number): number[] {
 }
 
 /** The GLB of a thing: a file, or a media of the project. */
-async function glbOf(model: string, projectId: string | undefined, filesRoot: string): Promise<Uint8Array> {
+export async function glbOf(model: string, projectId: string | undefined, filesRoot: string): Promise<Uint8Array> {
 	const { file } = await toolSourceFile({ file: model }, filesRoot).catch((error: Error) => { if (!projectId) throw error; return toolSourceFile({ projectId, media: model }, filesRoot); });
 	const glb = new Uint8Array(await fs.readFile(file));
 	if (!isGlb(glb)) throw new Error(`${model} is no GLB. Export it as one`);

@@ -7,7 +7,7 @@ import type { AgentKeyframe } from "../elements";
 import { dips, enliven, RATE, spring } from "./alive";
 import type { Skull } from "@/model3d/own-character";
 import { hipsFor, type Legs, legsOf, planFeet, solveLeg } from "./feet";
-import { add, after, anglesOf, back, between, BLOCKY_RIG, minus, nearestAngles, type Placed, type Rig, type RigJoint, type Side, size, solveArm, turned, turnOf, unit, type Vec3 } from "./rig";
+import { add, after, anglesOf, back, between, BLOCKY_RIG, inThere, minus, nearestAngles, type Placed, type Rig, type RigJoint, type Side, size, solveArm, turned, turnOf, unit, type Vec3, type Where } from "./rig";
 
 export { RATE };
 type Angles = readonly [number, number, number];
@@ -98,7 +98,7 @@ export class Body {
 	turned: number;
 
 	/** `seed` keeps characters side by side from moving in step. */
-	constructor(readonly length: number, readonly start: { x: number; z: number; turned: number }, base: Pose, private readonly seed: number, { rig = BLOCKY_RIG, legs = legsOf(), skull = SKULL, alive = 1 }: { rig?: Rig; legs?: Legs; skull?: Skull; /** 0 to 2. */ alive?: number } = {}) {
+	constructor(readonly length: number, readonly start: { x: number; z: number; turned: number; /** How high the floor is under it. */ y?: number }, base: Pose, private readonly seed: number, { rig = BLOCKY_RIG, legs = legsOf(), skull = SKULL, alive = 1 }: { rig?: Rig; legs?: Legs; skull?: Skull; /** 0 to 2. */ alive?: number } = {}) {
 		this.alive = alive;
 		this.rig = rig;
 		this.legs = legs;
@@ -288,7 +288,7 @@ export class Body {
 			if (share >= 0 && share <= 1) up[i] += 4 * height * share * (1 - share);
 		});
 		this.motion = {
-			times, joints: moved, heading, up, x: x.map((value, i) => value + turned(turnOf(0, heading[i], 0), [aside[i], 0, 0])[0]), z: z.map((value, i) => value + turned(turnOf(0, heading[i], 0), [aside[i], 0, 0])[2]),
+			times, joints: moved, heading, up: up.map((value) => value + (this.start.y ?? 0)), x: x.map((value, i) => value + turned(turnOf(0, heading[i], 0), [aside[i], 0, 0])[0]), z: z.map((value, i) => value + turned(turnOf(0, heading[i], 0), [aside[i], 0, 0])[2]),
 			eased: new Map([...this.eased].map(([path, steps]) => [path, spring(held(steps), [3.6, 0.8, 1])])),
 		};
 		return this.motion;
@@ -412,9 +412,10 @@ export class Body {
 	}
 
 	/** `pixels`: canvas pixels in one unit. */
-	keyframes(pixels: number): AgentKeyframe[] {
+	keyframes(pixels: number, where?: Where): AgentKeyframe[] {
 		this.settleAll();
-		const { times, joints: moved, heading, up, x, z, eased } = this.moves();
+		const { times, joints: moved, heading: way, up, x: across, z: near, eased } = this.moves(), places = across.map((x, i): Vec3 => (where ? inThere(where, [x, 0, near[i]]) : [x, 0, near[i]]));
+		const heading = where ? way.map((value) => value + where.turned) : way, [x, z] = [0, 2].map((axis) => places.map((place) => place[axis]));
 		for (const path of new Set(this.aims.map((aim) => aim.path))) eased.set(path, times.map((_, i) => this.aimedAt(path, i)));
 		const keys: AgentKeyframe[] = [];
 		const write = (path: string, values: readonly number[], off: number) => {

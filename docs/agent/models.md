@@ -163,6 +163,14 @@ It follows the surface (smooth normals; a mesh stored without normals gets them 
   - A scene is found again by the words said in it, a caption by its words, a shot by its kind. What has no place in the new version, and when a scene or the voice starts and ends on the timeline, is not kept: `notes` says so, clip by clip.
   - How a version was made is kept in the project's folder, in `animations/`.
 
+**Acting in a scene that is there.** The MCP tool `act` makes characters act that stand in a 3D scene of the timeline already, with its own camera, lights and room, which stay exactly as they are. `guide act` has an example.
+- **Who:** the names of their clips, however they are written (`Pak Kos.glb` is also `pak kos` or `Pak-Kos`). Everybody named acts, also when something is only done to them; the others stay as they are. The scene is the one these characters are in, or `scene`: the name of its clip.
+- **What:** the `actions`, `lines`, `things`, `moves` and `alive` of `make_animation`. A time is the words said then, in the voice that is on the timeline, or seconds of the timeline.
+- **Where:** everybody starts where they stand, as large as they are and turned as they are; the front is where the camera of the scene looks from. Whoever sits stays seated (seen from the bent legs, or `sits: true` in `characters`). `at` can be a thing of the scene by the name of its clip: a finger that taps it gets to its side. `walk` goes to a person, to a thing, back to their own place (their own name), or `left`, `right`, `front`, `back`, `far-left` and `far-right` as the camera sees it. Nobody knows of walls: look at the frames.
+- **Your own GLB** is read as in `make_animation` (`parts` for bones with other names), whichever way it was placed. Its clip shows a copy that has the joints, and keeps its place, timing, name, opacity, effects and masks. Whoever leans or lies has to be stood upright first.
+- **Asked again,** they act anew from where they stand: send everything they do each time. What was changed by hand on their keyframes since is not kept; one Undo takes the acting back.
+- **`check`** in the answer looks it over as for `make_animation`.
+
 **Ready-made motions.** `{op:"motion", match, motion, start?, duration?, intensity?, speed?, side?, to?, face?, voice?, parts?}` puts a motion of a character's parts on the clip as ordinary keyframes on `part.<node>.*`, so everything stays editable. A character that is added brings its own: `motions:[{motion, start?, ...}, ...]` on the element, in an `add`, a compound or 3D scene, and a bundle. They go on after its `keyframes`, in the order given, so a whole scene with its acting is one op.
 - **Motions:**
   - `wave`: an arm swings up and out and waves at the top. Right arm by default; `side:"left"` for the left.

@@ -4,7 +4,7 @@
 // The model itself, its skin weights and its pictures stay as they are. Read and written without three.js: the server does it.
 import { propPrimitives } from "./blocky-character";
 import { glbJsonRange, partName } from "./bones";
-import { inHand, type PropName, propSpace } from "./blocky-props";
+import { inHand, type PropName, PROPS, propSpace } from "./blocky-props";
 import { GlbWriter, glbOf } from "./glb-writer";
 
 export type Vec3 = [number, number, number];
@@ -97,6 +97,8 @@ export type OwnCharacter = {
 	rig: Rig; legs?: Legs; skull?: Skull;
 	/** The mouth it has while nothing else is asked for, when that is a part of its own. */
 	rest?: string;
+	/** How it stands in the file as it came: the place between its feet, how many quarters it is turned to face +z, how much larger it is made, and its joints by what the file calls them. */
+	came: { ground: Vec3; turned: number; size: number; names: ReadonlyMap<string, string> };
 };
 
 /** Whether a file starts as a GLB does. */
@@ -192,8 +194,15 @@ export function readOwnCharacter(glb: Uint8Array, parts: Readonly<Record<string,
 
 	return {
 		rig, ...(rests.length && { rest: rests[0] }), joints: new Set(found.keys()), legs, ...(skull && { skull }), missing: EXPECTED.filter((name) => !found.has(name)), neck: stands.get("Head")?.place[1] ?? NECK, hips: hip > 0.05 ? hip : HIPS, head: found.has("Head") && highest > top[1] ? Math.min(2, Math.max(1, ((highest - top[1]) * size) / HEAD)) : 1,
+		came: {
+			ground: at([cos, 0, sin, 0, 0, 1, 0, 0, -sin, 0, cos, 0, 0, 0, 0, 1], minus([0, 0, 0], placeOf(placed))).map((value) => value / size) as Vec3,
+			turned: quarter * 90, size, names: new Map([...found].map(([name, index]) => [partName(nodes[index].name ?? ""), name])),
+		},
 		build: (props = []) => {
-			const out = read(), list = (out.nodes ??= []), taken = new Set<string>([...JOINT_NAMES, ...found.keys(), "Character", ...props]);
+			const out = read(), list = (out.nodes ??= []);
+			// What a character made here held before is not in its hand for good.
+			if (list[(out.scenes?.[out.scene ?? 0]?.nodes ?? [])[0]]?.name === "Character") { const old = (index: number): boolean => PROPS.some((prop) => prop === list[index].name) || !!list[index].children?.some(old); for (const node of list) if (node.name === "HandR" && node.children) node.children = node.children.filter((child) => !old(child)); }
+			const taken = new Set<string>([...JOINT_NAMES, ...found.keys(), "Character", ...props]);
 			// The names are the joints' now.
 			for (const each of [...list, ...(out.meshes ?? [])]) if (each.name && taken.has(partName(each.name))) each.name = `${each.name}_of_file`;
 			const add = (node: Node): number => list.push(node) - 1;
@@ -294,6 +303,13 @@ export function spaceOf(glb: Uint8Array, jsonEnd: number, json: Gltf, worlds: Re
 		}
 	}
 	return Number.isFinite(from[1]) ? { from, to } : null;
+}
+
+/** What a clip needs to know of a file to put it somewhere: the box around it, and where its one top node is, how it is turned and what it is called. */
+export function readStanding(glb: Uint8Array): { box: { from: Vec3; to: Vec3 } | null; top: { place: Vec3; turned: Matrix; name?: string }; /** It has bones. */ bones: boolean } {
+	const { from, to } = glbJsonRange(glb), json = JSON.parse(new TextDecoder().decode(glb.subarray(from, to))) as Gltf, worlds = worldsOf(json), roots = json.scenes?.[json.scene ?? 0]?.nodes ?? [];
+	const only = roots.length === 1 ? worlds.get(roots[0]) : undefined;
+	return { box: spaceOf(glb, to, json, worlds), top: only ? { place: placeOf(only), turned: unplaced(only), name: json.nodes?.[roots[0]].name } : { place: [0, 0, 0], turned: IDENTITY }, bones: !!json.skins?.length };
 }
 
 const middle = (a?: Vec3, b?: Vec3): Vec3 | undefined => (a && b ? (a.map((value, i) => (value + b[i]) / 2) as Vec3) : a ?? b);

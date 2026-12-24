@@ -337,9 +337,9 @@ function relocatedCompounds(before: TScene[], after: TScene[]): ElementHit[] {
 }
 
 /** Property paths (and values) one `set` keyframe writes: `scale` = both axes, relative to the element's own scale. */
-function keyframeTargets(el: any, k: AgentKeyframe): { propertyPath: string; value: number | string }[] {
+function keyframeTargets(el: any, k: AgentKeyframe): { propertyPath: string; value: AgentKeyframe["value"] }[] {
 	if (!k || typeof k !== "object" || typeof k.path !== "string" || !k.path || typeof k.time !== "number" || !Number.isFinite(k.time)
-		|| !((typeof k.value === "number" && Number.isFinite(k.value)) || typeof k.value === "string")
+		|| !((typeof k.value === "number" && Number.isFinite(k.value)) || typeof k.value === "string" || typeof k.value === "boolean")
 		|| (k.interpolation !== undefined && !INTERPOLATIONS.includes(k.interpolation))) {
 		throw new Error(`invalid keyframe: ${JSON.stringify(k)} (${el.agentId ?? el.name})`);
 	}

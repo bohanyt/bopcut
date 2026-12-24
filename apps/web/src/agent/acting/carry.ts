@@ -3,11 +3,11 @@
 import type { OwnThing } from "@/model3d/own-thing";
 import type { AgentKeyframe } from "../elements";
 import { RATE, thin } from "./body";
-import { add, after, anglesOf, between, nearestAngles, type Placed, turned, turnOf, type Vec3 } from "./rig";
+import { add, after, anglesOf, between, inThere, nearestAngles, type Placed, turned, turnOf, type Vec3, type Where } from "./rig";
 import { heldAt, isProp, overPath, tiltPath, type Player } from "./together";
 
 type Holder = Player & { held: readonly { from: number; what?: string }[] };
-export type Carried = { what: string; scale: number; start: number; duration: number; /** Degrees about x, y and z at its start. */ turned: Vec3; params: Record<string, number | boolean>; keyframes: AgentKeyframe[] };
+export type Carried = { what: string; /** Who has it first. */ holder: Holder; scale: number; start: number; duration: number; /** Degrees about x, y and z at its start. */ turned: Vec3; params: Record<string, number | boolean>; keyframes: AgentKeyframe[] };
 
 /** The file stands upright; along an arm that hangs, its up is forward. */
 const LIES = turnOf(90, 0, 0);
@@ -15,7 +15,7 @@ const LIES = turnOf(90, 0, 0);
 const PASSES = 5;
 
 /** A clip for every time a thing is out, however often it changes hands meanwhile. All bodies have settled. */
-export function carried(people: readonly Holder[], length: number, pixels: number, own: (what: string) => OwnThing): Carried[] {
+export function carried(people: readonly Holder[], length: number, pixels: number, own: (what: string) => OwnThing, where?: Where): Carried[] {
 	const spans = people.flatMap((holder) => holder.held.flatMap(({ from, what }, i) => (what && !isProp(what) ? [{ what, holder, from, to: holder.held[i + 1]?.from ?? length }] : []))).filter(({ from, to }) => to - from > 0.5 / RATE).sort((a, b) => a.from - b.from);
 	const runs: (typeof spans)[] = [];
 	for (const span of spans) {
@@ -32,8 +32,8 @@ export function carried(people: readonly Holder[], length: number, pixels: numbe
 			const share = passed ? (frame - passed + 1) / (PASSES + 1) : 1;
 			if (before && share < 1) { place = add(before.place, add(place, before.place, -1), share); turn = between(before.turn, turn, share); }
 			before = { place, turn };
-			places.push(place);
-			angles.push(nearestAngles(anglesOf(turn), angles.at(-1) ?? [0, 0, 0]));
+			places.push(where ? inThere(where, place) : place);
+			angles.push(nearestAngles(anglesOf(where ? after(turnOf(0, where.turned, 0), turn) : turn), angles.at(-1) ?? [0, 0, 0]));
 		}
 		const keyframes: AgentKeyframe[] = [], start = first / RATE;
 		const write = (path: string, values: readonly number[], off: number) => { for (const i of thin(values, off)) keyframes.push({ path, time: Math.round((i / RATE) * 1e4) / 1e4, value: Math.round(values[i] * 1000) / 1000, easing: "linear" }); };
@@ -43,7 +43,7 @@ export function carried(people: readonly Holder[], length: number, pixels: numbe
 			write(`rotation${axis}`, angles.map((each) => each[i]), 0.6);
 		});
 		return {
-			what, scale, start, duration: Math.min(length - start, (last - first) / RATE), turned: angles[0].map((angle) => Math.round(angle * 10) / 10) as Vec3, keyframes,
+			what, holder: run[0].holder, scale, start, duration: Math.min(length - start, (last - first) / RATE), turned: angles[0].map((angle) => Math.round(angle * 10) / 10) as Vec3, keyframes,
 			params: { "transform.positionX": Math.round(moved[0][0]), "transform.positionY": Math.round(moved[0][1]), "transform.positionZ": Math.round(moved[0][2]), "transform.castShadow": true },
 		};
 	});
