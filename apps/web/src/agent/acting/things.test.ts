@@ -269,6 +269,10 @@ test("what cannot be put in is told, with the parts there are", () => {
 	expect(problem({ things: [], actions: [{ who: "Ann", do: "insert", when: 1 }] })).toContain("nothing stands in this scene");
 	expect(problem({ actions: [{ who: "Ann", do: "insert", at: "Dad", when: 1 }] })).toContain("Pick one of Machine");
 	expect(problem({ actions: [{ who: "Ann", do: "take", at: "Machine.slot", when: 1 }] })).toContain("nothing was put into Machine before 1.0 s");
+	// What stands on the floor: nobody bends down for it, and the answer says what does work.
+	const floor = { cast: [{ who: "Ann", at: "middle" }], things: [{ what: "Ticket", at: "right" }] }, instead = 'Take it out of the scene\'s things, and it is in their hand from {"do": "take-out", "what": "Ticket"} on';
+	for (const action of [{ do: "take", at: "Ticket" }, { do: "take-out", what: "Ticket" }]) expect(problem({ ...floor, actions: [{ who: "Ann", ...action, when: 1 }] })).toContain(instead);
+	expect(problem({ actions: [{ who: "Ann", do: "insert", when: 1 }, { who: "Ann", do: "take-out", what: "Ticket", at: "Machine.slot", when: 3 }] })).toBe("");
 	expect(problem({ actions: [{ who: "Ann", do: "insert", when: 1 }, { who: "Ann", do: "take-out", what: "Ticket", when: 6.5 }] })).toContain("scenes[0].actions[1]: take needs 0.9 s, and the scene ends at");
 	expect(problem({ actions: [{ who: "Ann", do: "insert", side: "right", when: 1 }] })).toBe("");
 	expect(problem({ actions: [{ who: "Ann", do: "insert", side: "left", when: 1 }] })).toContain("insert does not take them");
