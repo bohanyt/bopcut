@@ -72,6 +72,7 @@ New entries take the next ID. `apps/web/src/agent/mistake-ledger.test.ts` fails 
 | L058 | The hand hung down from the arm, bent like the neck of a swan, when money or a book was held out level. | #2199 | `apps/web/src/agent/acting/things.test.ts` › money is held out level in line with the arm, and taken so from its other end (L058) |
 | L059 | The camera of a hand hunted after it down to a pocket and up again, and had it out of the picture both times. | #2201 | `apps/web/src/agent/acting/things.test.ts` › the camera of a hand waits for one that is at a pocket for a moment, and goes along with one that stays elsewhere (L059) |
 | L060 | A clip was moved to mend a word that its cut only touched, and lost its last word. | #2202 | `apps/web/src/agent/review.test.ts` › a cut that comes a frame's rounding into a word is no cut word, as cut: words would leave it (L060) |
+| L061 | A project was read right after a draft, and seemed as empty as before it. | #2203 | `apps/web/src/agent/mcp.test.ts` › get_status right after a draft waits for the snapshot that shows it, and not for one that never comes (L061) |
 
 ## Scorecard
 

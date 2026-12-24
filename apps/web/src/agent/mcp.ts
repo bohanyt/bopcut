@@ -9,7 +9,7 @@ import { readProjectSummary } from "@/services/storage/server/projects";
 import { readArchivedProjectIds } from "@/services/storage/server/archive";
 import { handleCli } from "./cli-api";
 import { launchBrowser } from "./hidden-browser";
-import { type DraftContext, draftResult, MAX_DRAFT_OPS, MAX_DRAFT_WAIT_SECONDS, submitDraft } from "./mcp-drafts";
+import { afterDraft, type DraftContext, draftResult, MAX_DRAFT_OPS, MAX_DRAFT_WAIT_SECONDS, submitDraft } from "./mcp-drafts";
 import { actJob, cancelJob, exportVideo, getFileWords, getWords, readLink, importBundleJob, type JobAnswer, type JobContext, jobStatus, makeVoice, MAX_JOB_WAIT_SECONDS, makeAnimationJob, makeStoryJob, renderFrames, separateVoice, reduceNoise, cutOutCharacter, cutOutSubject, upscaleClip, removeArea, reverseClip, stabilizeClip, imageTo3d, rigModel, convertVideoJob, joinRecordingJob, updateProjectJob } from "./mcp-jobs";
 import { openHiddenEditor } from "./hidden-editor";
 import { REMOVE_FILLS } from "@/editing/remove-area-fill";
@@ -1263,7 +1263,7 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 			const ofMix = args.sceneId !== undefined;
 			if (ofMix && typeof args.sceneId !== "string") return failure("Pass sceneId from list_mixes.");
 			if (ids !== undefined && (!Array.isArray(ids) || !ids.length || ids.length > 50 || ids.some((each) => typeof each !== "string"))) return failure("Pass ids as a list of 1 to 50 agent IDs or IDs.");
-			const answer = await cli("status", { projectId: id }, workspace, signal);
+			const answer = await afterDraft(() => cli("status", { projectId: id }, workspace, signal), ({ structuredContent }) => (structuredContent as { snapshot?: { syncedAt?: string } } | undefined)?.snapshot?.syncedAt, { workspace, projectId: id, signal });
 			if (answer.isError || (full && ids === undefined && !ofMix)) return answer;
 			const synced = (answer.structuredContent as { snapshot?: Record<string, any> | null } | undefined)?.snapshot ?? null;
 			const snapshot = ofMix && synced?.sceneId !== args.sceneId ? await mixStatus(id, args.sceneId as string, synced, signal) : synced;
