@@ -68,6 +68,8 @@ const messageKeys = new Map<string, StaticMessageKey>([
 	["Opening HEIC photos needs FFmpeg, which was not found. Install it, or use a JPEG or PNG of the photo.", "media.photoNeedsFfmpeg"],
 	["The FFmpeg on this computer is too old to open HEIC photos. Update it to 7.1 or newer, or use a JPEG or PNG of the photo.", "media.photoOldFfmpeg"],
 	["The file is not a HEIC photo this editor can read; use a JPEG or PNG of it", "media.photoUnreadable"],
+	["Minecraft: Java Edition was not found on this computer. The looks of the blocks come from it: install it and start the newest version once, or set BOPENCUT_MINECRAFT to a version's .jar file.", "media.buildingNeedsMinecraft"],
+	["Nothing of this building can be shown.", "media.buildingEmpty"],
 	["Converting this video needs FFmpeg, which was not found. Install it, restart the editor, then import the file again.", "media.convertNeedsFfmpeg"],
 	["This video's file format (AVI, FLV, WMV or MPG) is not supported; convert it to MP4", "media.videoContainerUnsupported"],
 	["Could not load image", "media.imageUnreadable"],
@@ -201,6 +203,8 @@ export function localizeErrorDetail(detail: string, t: ReturnType<typeof createT
 	if ((match = /^the link's host could not be resolved: (.+)$/.exec(detail))) {
 		return t("retrieval.host", { host: match[1] });
 	}
+	if (/^This (?:is no building from Litematica|building is damaged)\b/.test(detail)) return t("media.buildingDamaged");
+	if (/^This building (?:is too large|has more than)\b/.test(detail)) return t("media.buildingTooLarge");
 	if ((match = /^the file is larger than (\d+) MB$/.exec(detail))) {
 		return t("retrieval.fileSize", { size: match[1] });
 	}

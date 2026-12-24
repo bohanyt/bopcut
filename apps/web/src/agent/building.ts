@@ -3,24 +3,22 @@
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import { type Area, areasOf } from "@/minecraft/areas";
-import { type Building, readLitematic } from "@/minecraft/building";
+import type { Building } from "@/minecraft/building";
 import { buildingGlb } from "@/minecraft/building-glb";
-import { findMinecraft, type Looks, looksOf, NO_MINECRAFT, readPack } from "@/minecraft/jar";
+import { dressBuilding, MAX_BUILDING_BYTES } from "@/minecraft/building-server";
+import type { Looks } from "@/minecraft/jar";
 import { renameWithRetry } from "@/services/storage/server/files";
 import { modelName, modelTarget } from "./model-tool";
 import { toolSourceFile } from "./tool-source";
 
-const MAX_FILE_BYTES = 64 * 1024 * 1024;
 type Env = Record<string, string | undefined>;
 
 export type OpenBuilding = { building: Building & { name: string; mobs: number }; looks: Looks; label: string; /** Where people can act in it, in front of it first. */ areas: Area[] };
 /** A building with the looks of the game on this computer, or why it cannot be shown. */
 export async function openBuilding(from: string, filesRoot: string, env: Env = process.env): Promise<OpenBuilding> {
 	const { file, label } = await toolSourceFile({ file: from }, filesRoot);
-	if ((await fs.stat(file)).size > MAX_FILE_BYTES) throw new Error(`${label} is too large.`);
-	const building = readLitematic(new Uint8Array(await fs.readFile(file))), game = await findMinecraft({ env });
-	if (!game) throw new Error(NO_MINECRAFT);
-	const looks = looksOf(`Minecraft ${game.version}`, [readPack(new Uint8Array(await fs.readFile(game.file)))]);
+	if ((await fs.stat(file)).size > MAX_BUILDING_BYTES) throw new Error(`${label} is too large.`);
+	const { building, looks } = await dressBuilding(new Uint8Array(await fs.readFile(file)), env);
 	return { building, looks, label, areas: areasOf(building, looks) };
 }
 

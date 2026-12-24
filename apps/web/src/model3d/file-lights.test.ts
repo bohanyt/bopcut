@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { AmbientLight, BoxGeometry, DirectionalLight, Group, type Light, Mesh, Object3D, PointLight, SpotLight, Vector3 } from "three";
-import { type FileLamp, lightWithFiles } from "./file-lights";
+import { type FileLamp, fitLamps, lightWithFiles } from "./file-lights";
 import { modelCopy, poseModel, type PreparedModel, prepareModel } from "./render";
 import { model3dState } from "./state";
 
@@ -86,4 +86,17 @@ describe("the lamps in the files of a 3D scene's models", () => {
 		expect(shines[1].y).toBeCloseTo(shines[0].y, 5);
 		expect(shines[1].z).toBeCloseTo(-shines[0].z, 5);
 	});
+});
+
+test("a lamp of a building lights as many blocks around it at every size, another file's stays as it is", () => {
+	const lamp = new PointLight("#ffaa55", 40, 16), other = new PointLight("#ffffff", 40, 16), holder = new Group().add(lamp, other);
+	lamp.userData.perBlock = true;
+	const lights = (scale: number) => { holder.scale.setScalar(scale); fitLamps(holder); return [lamp, other].map(({ intensity, distance }) => [intensity, distance]); };
+	expect(lights(1)).toEqual([[40, 16], [40, 16]]);
+	const [[intensity, distance], still] = lights(0.1);
+	expect(intensity).toBeCloseTo(0.4, 6);
+	expect(distance).toBeCloseTo(1.6, 6);
+	expect(still).toEqual([40, 16]);
+	// Not a little smaller again on each picture.
+	expect(lights(1)[0].map((each) => Math.round(each * 1e6) / 1e6)).toEqual([40, 16]);
 });

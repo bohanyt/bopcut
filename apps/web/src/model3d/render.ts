@@ -10,6 +10,7 @@ import { wholeMediaFile, type MediaFile } from "@/media/media-file";
 import {
 	ModelGraphicsError, isModelContextLost, modelGraphicsGeneration, onModelGraphicsRetry, setModelContextLost,
 } from "./graphics";
+import { fitLamps } from "./file-lights";
 import { applyShading, ownMaterials, releaseShading } from "./flat-light";
 import { releaseCards } from "./space-cards";
 import { releaseSpaceLights } from "./space-lights";
@@ -669,6 +670,7 @@ function drawPose(gl: THREE.WebGLRenderer, model: PreparedModel, { state, time, 
 	applyShading(model.root, state);
 	applyTextureSampling(model.root, state.pixelTextures);
 	scene.add(posed);
+	fitLamps(posed);
 	const camera = modelCamera(state, width / height);
 	scene.add(ambientLight(state));
 	const ground = addStageLight({ scene, root: posed, state, box: standingBox(model.rest, model.fileNode.node) });

@@ -6,7 +6,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { filesInFolder } from "@/candidates/find-media";
 import { isImportedFile } from "@/media/imported-file";
-import { getMediaTypeFromFile, isModelFile } from "@/media/media-utils";
+import { getMediaTypeFromFile, isBuildingFile, isModelFile } from "@/media/media-utils";
 import { isTake, planTakeFiles } from "@/recording/take-files";
 import { safeId } from "@/services/storage/server/files";
 import { usedMediaIds } from "@/services/storage/server/project-move";
@@ -136,7 +136,7 @@ export async function updateFromFolder({ projectId, folder, check = false, files
 			continue;
 		}
 		const known = byId.get(mediaId)!;
-		const type = isModelFile({ name: file }) ? "model" : getMediaTypeFromFile({ file: { name: file, type: "" } as File })!;
+		const type = isModelFile({ name: file }) || isBuildingFile({ name: file }) ? "model" : getMediaTypeFromFile({ file: { name: file, type: "" } as File })!;
 		changed.push({ file, mediaId, asset: { path: file, type, name: nameOf(known) || path.posix.basename(file) } });
 	}
 	for (const { file, ids } of unsure) {
