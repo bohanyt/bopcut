@@ -3,12 +3,12 @@
 // character is. character-cutout.ts starts it and joins the matte with the picture.
 import { AutoModel, env, Tensor } from "@huggingface/transformers";
 import { ALL_FORMATS, BlobSource, BufferTarget, CanvasSource, getFirstEncodableVideoCodec, Input, Mp4OutputFormat, Output, QUALITY_VERY_HIGH, VideoSampleSink, WebMOutputFormat } from "mediabunny";
-import { characterView, cleanMask, evenPooling, MASK_SIDE, maskBox, type Square, wholeView } from "./matte-shape";
+import { type Area, areaBox, characterView, cleanMask, evenPooling, MASK_SIDE, maskBoxes, overlaidBoxes, type Square, squareAround, steadyMask, wholeView, within } from "./matte-shape";
 
 /** The longest side of the matte: ffmpeg scales it to the picture. */
 const MATTE_SIDE = 1920;
-/** Frames looked at first, over the whole range, to find where the character is. */
-const LOOKS = 6;
+/** Frames looked at first, over the whole range, to find where the character is: at least the first number, and one for every LOOK_EVERY seconds up to the second. */
+const LOOKS = [6, 12] as const, LOOK_EVERY = 5;
 /** Above this many frames a second, every second frame keeps the mask before it. */
 const MOST_FPS = 31;
 
@@ -81,8 +81,8 @@ function drawView(context: OffscreenCanvasRenderingContext2D, picture: CanvasIma
 	context.setTransform(1, 0, 0, 1, 0, 0);
 }
 
-/** The matte of a video. `still` is a picture held for a moment: one mask is enough for it. */
-export async function characterMatte({ video, modelUrl, still, report }: { video: Blob; modelUrl: string; still: boolean; report: Report }): Promise<Uint8Array> {
+/** The matte of a video. `still` is a picture held for a moment: one mask is enough for it. `area` is the part of the picture to cut out of; the rest is background. */
+export async function characterMatte({ video, modelUrl, still, area, report }: { video: Blob; modelUrl: string; still: boolean; area: Area | null; report: Report }): Promise<Uint8Array> {
 	report({ stage: "loading the model" });
 	const maskOf = await loadModel(modelUrl);
 	const input = new Input({ source: new BlobSource(video), formats: ALL_FORMATS });
@@ -94,15 +94,18 @@ export async function characterMatte({ video, modelUrl, still, report }: { video
 	const frame = new OffscreenCanvas(width, height), onFrame = frame.getContext("2d", { alpha: false })!;
 
 	report({ stage: "looking for the character" });
-	const whole = wholeView(width, height), boxes = [];
-	for (let look = 0; look < (still ? 1 : LOOKS); look++) {
-		const sample = await sink.getSample(first + ((look + 0.5) / LOOKS) * (end - first));
+	const part = area && areaBox(area, width, height), wide = part ? squareAround(part) : wholeView(width, height), looks = [];
+	const times = still ? 1 : Math.min(LOOKS[1], Math.max(LOOKS[0], Math.ceil((end - first) / LOOK_EVERY)));
+	for (let look = 0; look < times; look++) {
+		const sample = await sink.getSample(first + ((look + 0.5) / times) * (end - first));
 		if (!sample) continue;
 		sample.draw(onFrame, 0, 0, width, height);
 		sample.close();
-		boxes.push(maskBox(await maskOf((context) => drawView(context, frame, whole, width, height, false)), whole));
+		looks.push(maskBoxes(await maskOf((context) => drawView(context, frame, wide, width, height, false)), wide));
 	}
-	const view = characterView(boxes, width, height);
+	// In an area the person chose, everything is meant; otherwise a VTuber over a game goes before the game's own characters.
+	const found = part ? looks.flat().map((box) => within(box, part)).filter((box) => box !== null) : overlaidBoxes(looks, width, height);
+	const view = characterView(found, width, height);
 	if (!view) throw new Error("No drawn character was found in this part. This finds anime characters and VTubers, not real people.");
 
 	const shrink = Math.min(1, MATTE_SIDE / Math.max(width, height)), even = (size: number) => Math.max(2, Math.round((size * shrink) / 2) * 2);
@@ -115,28 +118,49 @@ export async function characterMatte({ video, modelUrl, still, report }: { video
 	output.addVideoTrack(source);
 	await output.start();
 
-	let done = 0, masked = Number.NEGATIVE_INFINITY;
+	// A mask is written once the next one is known, which shows what was wrong in it alone (`steadyMask`).
+	type Held = { mask: Float32Array; times: { timestamp: number; duration: number }[] };
+	let before: Float32Array | null = null, held: Held | null = null, done = 0, masked = Number.NEGATIVE_INFINITY;
+	const across = matte.width / width, down = matte.height / height;
+	const write = async ({ mask, times }: Held) => {
+		for (let i = 0; i < mask.length; i++) {
+			grey.data[i * 4] = grey.data[i * 4 + 1] = grey.data[i * 4 + 2] = Math.round(mask[i] * 255);
+			grey.data[i * 4 + 3] = 255;
+		}
+		onPatch.putImageData(grey, 0, 0);
+		onMatte.fillStyle = "#000";
+		onMatte.fillRect(0, 0, matte.width, matte.height);
+		onMatte.save();
+		if (part) {
+			onMatte.beginPath();
+			onMatte.rect(part.left * across, part.top * down, (part.right - part.left) * across, (part.bottom - part.top) * down);
+			onMatte.clip();
+		}
+		onMatte.drawImage(patch, view.x * across, view.y * down, view.side * across, view.side * down);
+		onMatte.restore();
+		for (const { timestamp, duration } of times) {
+			await source.add(timestamp, duration);
+			done++;
+			if (done % 5 === 0 || done === total) report({ done, total });
+		}
+	};
 	for await (const sample of sink.samples()) {
 		const { timestamp, duration } = sample;
-		if (still ? done === 0 : timestamp - masked > 1 / MOST_FPS) {
+		if (still ? !held : timestamp - masked > 1 / MOST_FPS) {
 			masked = timestamp;
 			sample.draw(onFrame, 0, 0, width, height);
-			const mask = await maskOf((context) => drawView(context, frame, view, width, height, true));
-			for (let i = 0; i < mask.length; i++) {
-				grey.data[i * 4] = grey.data[i * 4 + 1] = grey.data[i * 4 + 2] = Math.round(mask[i] * 255);
-				grey.data[i * 4 + 3] = 255;
+			const mask: Float32Array = await maskOf((context) => drawView(context, frame, view, width, height, true));
+			if (held) {
+				if (before) steadyMask(before, held.mask, mask);
+				await write(held);
+				before = held.mask;
 			}
-			onPatch.putImageData(grey, 0, 0);
-			onMatte.fillStyle = "#000";
-			onMatte.fillRect(0, 0, matte.width, matte.height);
-			const across = matte.width / width, down = matte.height / height;
-			onMatte.drawImage(patch, view.x * across, view.y * down, view.side * across, view.side * down);
+			held = { mask, times: [] };
 		}
 		sample.close();
-		await source.add(timestamp, duration);
-		done++;
-		if (done % 5 === 0 || done === total) report({ done, total });
+		held?.times.push({ timestamp, duration });
 	}
+	if (held) await write(held);
 	await output.finalize();
 	return new Uint8Array(target.buffer!);
 }

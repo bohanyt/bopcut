@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { characterView, cleanMask, evenPooling, maskBox, wholeView } from "./matte-shape";
+import { areaBox, characterView, cleanMask, evenPooling, maskBoxes, overlaidBoxes, squareAround, steadyMask, wholeView, within } from "./matte-shape";
 
 const SIDE = 100;
 function mask(draw: (set: (x: number, y: number, value: number) => void) => void) {
@@ -29,20 +29,56 @@ test("a mask is firm with a soft edge, and loses specks and pinholes but no real
 	expect(at(cleaned, 83, 81)).toBe(0);
 });
 
-test("the character's box is in the picture's pixels, and an empty mask has none", () => {
+test("each character's box is in the picture's pixels, and an empty mask has none", () => {
 	const view = wholeView(2000, 1000);
 	expect(view).toEqual({ x: 0, y: -500, side: 2000 });
-	expect(maskBox(mask((set) => block(set, 80, 50, 10)), view, SIDE)).toEqual({ left: 1600, top: 500, right: 1800, bottom: 700 });
-	expect(maskBox(new Float32Array(SIDE * SIDE), view, SIDE)).toBeNull();
+	expect(maskBoxes(mask((set) => { block(set, 80, 50, 10); block(set, 10, 30, 5); }), view, SIDE)).toEqual([
+		{ left: 200, top: 100, right: 300, bottom: 200 }, { left: 1600, top: 500, right: 1800, bottom: 700 },
+	]);
+	expect(maskBoxes(new Float32Array(SIDE * SIDE), view, SIDE)).toEqual([]);
 });
 
 test("a small character in a corner fills the model's view with room to move, over every frame looked at", () => {
-	const view = characterView([{ left: 1600, top: 500, right: 1800, bottom: 700 }, null, { left: 1700, top: 600, right: 2000, bottom: 1000 }], 2000, 1000)!;
+	const view = characterView([{ left: 1600, top: 500, right: 1800, bottom: 700 }, { left: 1700, top: 600, right: 2000, bottom: 1000 }], 2000, 1000)!;
 	expect(view.side).toBeCloseTo(500 * 1.36);
 	expect(view.x + view.side / 2).toBe(1800);
 	expect(view.y + view.side / 2).toBe(750);
 	expect(characterView([{ left: 0, top: 0, right: 1700, bottom: 1000 }], 2000, 1000)).toEqual(wholeView(2000, 1000));
-	expect(characterView([null, null], 2000, 1000)).toBeNull();
+	expect(characterView([], 2000, 1000)).toBeNull();
+});
+
+test("a character gone for one frame is put back, a flash of background goes, and a moving edge stays as it is", () => {
+	const there = () => mask((set) => block(set, 20, 20, 30));
+	const gone = steadyMask(there(), new Float32Array(SIDE * SIDE), there(), SIDE);
+	expect([at(gone, 25, 25), at(gone, 49, 49), at(gone, 55, 55)]).toEqual([1, 1, 0]);
+	const flash = steadyMask(there(), mask((set) => { block(set, 20, 20, 30); block(set, 60, 60, 20); }), there(), SIDE);
+	expect([at(flash, 25, 25), at(flash, 70, 70)]).toEqual([1, 0]);
+	// It moves to the right by two pixels in each frame.
+	const moves = steadyMask(mask((set) => block(set, 20, 20, 30)), mask((set) => block(set, 22, 20, 30)), mask((set) => block(set, 24, 20, 30)), SIDE);
+	expect([at(moves, 21, 30), at(moves, 22, 30), at(moves, 51, 30), at(moves, 52, 30)]).toEqual([0, 1, 1, 0]);
+	// One that leaves, and is gone in the next frame too, is not put back.
+	expect(at(steadyMask(there(), new Float32Array(SIDE * SIDE), new Float32Array(SIDE * SIDE), SIDE), 25, 25)).toBe(0);
+});
+
+test("a VTuber in the corner is meant, not the drawn characters of the game behind", () => {
+	const box = (left: number, top: number, width: number, height: number) => ({ left, top, right: left + width, bottom: top + height });
+	const streamer = (move = 0) => box(1600 + move, 700, 250, 300), guest = box(1880, 760, 120, 240), hero = (x: number) => box(x, 300, 200, 450);
+	const found = overlaidBoxes([[streamer(), hero(300)], [streamer(20), hero(600)], [streamer(5), guest, hero(900)], [hero(900)], [streamer(), hero(700)], [streamer(), hero(100)]], 2000, 1000);
+	// The guest came later and stands beside it.
+	expect(found).toEqual([streamer(), streamer(20), streamer(5), guest, streamer(), streamer()]);
+	expect(characterView(found, 2000, 1000)!.side).toBeCloseTo(400 * 1.36);
+	// Nobody stays at the edge, or the one there fills the picture: everyone is meant, as in an anime.
+	expect(overlaidBoxes([[hero(300)], [hero(600)], [hero(1800)]], 2000, 1000)).toHaveLength(3);
+	expect(overlaidBoxes([[box(0, 0, 1200, 1000), hero(1500)], [box(0, 0, 1200, 1000), hero(1500)]], 2000, 1000)).toHaveLength(4);
+	expect(overlaidBoxes([[streamer(), hero(300)]], 2000, 1000)).toHaveLength(2);
+});
+
+test("an area the person chose is looked at by itself, and what reaches out of it is cut off", () => {
+	const part = areaBox({ x: 0.5, y: 0.5, width: 0.25, height: 0.5 }, 2000, 1000);
+	expect(part).toEqual({ left: 1000, top: 500, right: 1500, bottom: 1000 });
+	expect(squareAround(part)).toEqual({ x: 1000, y: 500, side: 500 });
+	expect(within({ left: 900, top: 600, right: 1200, bottom: 1100 }, part)).toEqual({ left: 1000, top: 600, right: 1200, bottom: 1000 });
+	expect(within({ left: 0, top: 0, right: 900, bottom: 400 }, part)).toBeNull();
 });
 
 test("only the pooling layers' rounding up is turned off in the model", () => {

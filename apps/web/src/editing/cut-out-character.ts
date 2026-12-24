@@ -4,7 +4,8 @@
 import { CutOutSubjectCommand } from "@/commands/timeline";
 import type { EditorCore } from "@/core";
 import { getBrowserTranslator } from "@/i18n/browser";
-import type { ElementRef } from "@/timeline/types";
+import { maskMode } from "@/masks/modes";
+import type { ElementRef, TimelineElement } from "@/timeline/types";
 import { generateUUID } from "@/utils/id";
 import { hasSubject } from "./cut-out-subject";
 import { runClipTool, safeFileName } from "./clip-tool";
@@ -22,11 +23,29 @@ export function characterStage(stage: string, name: string, t: Translate): strin
 	return stage === "looking for the character" ? t("character.running", { name }) : null;
 }
 
+/**
+ * The part of its picture that a clip shows through one upright rectangle mask, in fractions: the person framed the
+ * character with it, so only what is in there is cut out. Undefined for any other clip.
+ */
+export function framedArea(element: TimelineElement) {
+	if (element.type !== "video" && element.type !== "image") return undefined;
+	const masks = (element.masks ?? []).filter((mask, index) => maskMode(mask, index) !== "none"), [mask] = masks;
+	if (masks.length !== 1 || mask.type !== "rectangle" || mask.params.inverted || mask.mode === "subtract") return undefined;
+	// A facecam's window moves over its picture: its layout remembers the part.
+	const { centerX, centerY, width, height, rotation, canvasLocked } = mask.params;
+	const facecam = element.type === "video" ? element.reframe?.facecam : undefined;
+	if (canvasLocked) return facecam && { x: facecam.x, y: facecam.y, width: facecam.width, height: facecam.height };
+	if (rotation % 360 !== 0 || Object.keys(element.animations ?? {}).some((path) => path.startsWith("masks."))) return undefined;
+	const left = Math.max(0, 0.5 + centerX - width / 2), top = Math.max(0, 0.5 + centerY - height / 2);
+	const area = { x: left, y: top, width: Math.min(1, 0.5 + centerX + width / 2) - left, height: Math.min(1, 0.5 + centerY + height / 2) - top };
+	return area.width < 0.02 || area.height < 0.02 ? undefined : area;
+}
+
 /** Cuts the character out of a video clip or a picture and lays the cutout above it. */
 export function cutOutClipCharacter({ editor, clip, fetchImpl = fetch, everyMs = 1500 }: { editor: EditorCore; clip: ElementRef; fetchImpl?: typeof fetch; everyMs?: number }) {
 	const t = getBrowserTranslator(), run = generateUUID();
 	return runClipTool<CharacterAnswer>({
-		editor, clip, tool: "character", t, fetchImpl, accepts: hasSubject, options: { run },
+		editor, clip, tool: "character", t, fetchImpl, accepts: hasSubject, options: (element) => { const area = framedArea(element); return { run, ...(area && { area }) }; },
 		files: (answer, name) => {
 			const picture = answer.cutout.endsWith(".png");
 			return [{

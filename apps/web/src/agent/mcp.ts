@@ -629,7 +629,7 @@ export const MCP_TOOLS = [
 		description: "Cuts drawn characters (a VTuber, an anime character; not real people) out of a normal video, a range of it, or a picture, with no green screen, " +
 			"and saves cutouts/<name>.webm with a transparent background (a picture: .png) under the agent files folder. The result's asset goes into a submit_draft add op as it is, " +
 			"with the clip's timing and transform to stand exactly over it, or anywhere else: before another background, in a 3D scene. Cut out only the seconds you use: every frame goes through a model on the graphics card, " +
-			"roughly 10 seconds for each second of video on a good one. The first run downloads the model (176 MB). Runs as a job like export_video.",
+			"roughly 10 seconds for each second of video on a good one. A VTuber at the edge of a game is cut out alone, without the game's own drawn characters; pass area to choose yourself. The first run downloads the model (176 MB). Runs as a job like export_video.",
 		inputSchema: {
 			type: "object", additionalProperties: false, required: ["name"],
 			properties: {
@@ -639,6 +639,8 @@ export const MCP_TOOLS = [
 				media: { type: "string", description: "A media name or ID of the project." },
 				start: { type: "number", minimum: 0, description: "Source seconds where the range starts (default 0); not for a picture." },
 				end: { type: "number", minimum: 0, description: "Source seconds where it ends (at most 5 minutes after start)." },
+				area: { type: "object", additionalProperties: false, required: ["x", "y", "width", "height"], description: "Only what is in this part of the picture, in fractions of its width and height from its top left: one of two characters, or one that was missed.",
+					properties: { x: { type: "number" }, y: { type: "number" }, width: { type: "number" }, height: { type: "number" } } },
 				replace: { type: "boolean", description: "Make a name that exists again. The old file stays until the new one is done." },
 			},
 		},

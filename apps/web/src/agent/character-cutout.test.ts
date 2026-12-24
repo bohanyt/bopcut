@@ -4,7 +4,7 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fakePicture, fakeVideo, writeFakeVideoTools } from "./__tests__/fake-video-tools";
-import { characterModel, cutOutCharacter, handleCharacterGet, handleCharacterPost, matteFileResponse, matteReportResponse } from "./character-cutout";
+import { characterModel, cutOutCharacter, handleCharacterGet, handleCharacterPost, matteFileResponse, matteReportResponse, readArea } from "./character-cutout";
 import type { BrowserExit } from "./hidden-browser";
 
 let root: string, data: string;
@@ -71,6 +71,17 @@ test("a picture becomes a transparent picture, and the page is told that it hold
 	const { launch } = browser(async (key) => { still.push((await file(key, "video")).headers.get("x-bopcut-still")); await works(key); });
 	expect(await cut({ file: "art.png" }, launch)).toMatchObject({ cutout: "cutouts/vt.png", width: 800, height: 600 });
 	expect(still).toEqual(["1"]);
+});
+
+test("the page is told which part of the picture to cut out of, and a part outside it is refused", async () => {
+	const told: (string | null)[] = [];
+	const page = () => browser(async (key) => { told.push((await file(key, "video")).headers.get("x-bopcut-area")); await works(key); }).launch;
+	const area = { x: 0.7, y: 0.6, width: 0.3, height: 0.4 };
+	await cut({ file: "stream.mp4", area }, page());
+	await cut({ file: "stream.mp4" }, page());
+	expect(told.map((text) => text && JSON.parse(text))).toEqual([area, null]);
+	expect(readArea(undefined)).toBeUndefined();
+	for (const wrong of [null, "left", { x: 0.7, y: 0 }, { ...area, x: 0.8 }, { ...area, width: 0 }, { ...area, y: Number.NaN }]) expect(() => readArea(wrong)).toThrow("Pass area as");
 });
 
 test("the page's reason, a browser that closes, a cancel and a range too long end the run and stop the browser", async () => {

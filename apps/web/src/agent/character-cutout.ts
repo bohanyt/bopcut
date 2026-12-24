@@ -12,6 +12,7 @@ import type { Runner } from "@/retrieval/server";
 import { dataRoot, renameWithRetry } from "@/services/storage/server/files";
 import { cutoutCommand, type CutoutInput, type MatteMaker } from "./cutout";
 import { launchBrowser, type RunningBrowser } from "./hidden-browser";
+import type { Area } from "./matte-shape";
 import { readJsonLimited, TOO_LARGE } from "./request-body";
 import { clipOutputName } from "./tool-route";
 
@@ -27,7 +28,7 @@ const MAX_MATTE_BYTES = 2 * 1024 ** 3;
 
 type Progress = (stage: string) => void;
 type Launch = (url: string, profile: string) => RunningBrowser;
-type Pending = { range: string; matte: string; model: string; still: boolean; stage: Progress; settle: (error: string | null) => void };
+type Pending = { range: string; matte: string; model: string; still: boolean; area?: Area; stage: Progress; settle: (error: string | null) => void };
 // Route modules can be separate copies: what waits is kept on the process.
 const store = globalThis as typeof globalThis & { __bopcutMattes?: { pending: Map<string, Pending>; tail: Promise<unknown>; queued: number; runs: Map<string, string> } };
 const state = (store.__bopcutMattes ??= { pending: new Map(), tail: Promise.resolve(), queued: 0, runs: new Map() });
@@ -69,6 +70,17 @@ export async function characterModel({ signal, stage = () => {}, folder = path.j
 	return file;
 }
 
+/** An area to cut out of, in fractions of the picture; throws for what is not one. */
+export function readArea(value: unknown): Area | undefined {
+	if (value === undefined) return undefined;
+	const { x, y, width, height } = isObject(value) ? value : {};
+	const each = [x, y, width, height];
+	if (!each.every((part): part is number => typeof part === "number" && part >= 0 && part <= 1) || each[2] < 0.02 || each[3] < 0.02 || each[0] + each[2] > 1.0001 || each[1] + each[3] > 1.0001) {
+		throw new Error("Pass area as {x, y, width, height} in fractions of the picture from its top left, inside it.");
+	}
+	return { x: each[0], y: each[1], width: each[2], height: each[3] };
+}
+
 /** Runs one at a time: two would only share the graphics card. */
 async function inTurn<T>(signal: AbortSignal, stage: Progress, run: () => Promise<T>): Promise<T> {
 	if (state.queued++) stage("waiting for another cutout");
@@ -78,8 +90,8 @@ async function inTurn<T>(signal: AbortSignal, stage: Progress, run: () => Promis
 }
 
 /** Makes the matte of a range in a hidden browser. */
-export function characterMatteMaker({ origin, stage = () => {}, launch = launchBrowser, model = characterModel, profileRoot = dataRoot() }: {
-	origin: string; stage?: Progress; launch?: Launch; model?: typeof characterModel; profileRoot?: string;
+export function characterMatteMaker({ origin, area, stage = () => {}, launch = launchBrowser, model = characterModel, profileRoot = dataRoot() }: {
+	origin: string; area?: Area; stage?: Progress; launch?: Launch; model?: typeof characterModel; profileRoot?: string;
 }): MatteMaker {
 	return ({ range, matte, still }, signal) => inTurn(signal, stage, async () => {
 		const file = await model({ signal, stage });
@@ -87,7 +99,7 @@ export function characterMatteMaker({ origin, stage = () => {}, launch = launchB
 		let browser: RunningBrowser | undefined, onAbort = () => {};
 		try {
 			const answer = new Promise<string | null>((resolve) => {
-				state.pending.set(key, { range, matte, model: file, still, stage, settle: resolve });
+				state.pending.set(key, { range, matte, model: file, still, area, stage, settle: resolve });
 				onAbort = () => resolve("Cancelled.");
 				signal.addEventListener("abort", onAbort, { once: true });
 			});
@@ -108,8 +120,8 @@ export function characterMatteMaker({ origin, stage = () => {}, launch = launchB
 	});
 }
 
-/** Cuts the character out of a range of a video, or out of a picture: cutouts/<name>.webm or .png, as `cutoutCommand` writes them. */
-export function cutOutCharacter(input: CutoutInput, filesRoot: string, signal: AbortSignal, { origin, stage, launch, model, ...tools }: {
+/** Cuts the character out of a range of a video, or out of a picture (or an `area` of it): cutouts/<name>.webm or .png, as `cutoutCommand` writes them. */
+export function cutOutCharacter({ area, ...input }: CutoutInput & { area?: Area }, filesRoot: string, signal: AbortSignal, { origin, stage, launch, model, ...tools }: {
 	origin: string; stage?: Progress; launch?: Launch; model?: typeof characterModel; runner?: Runner; ffmpeg?: string[]; ffprobe?: string[];
 }) {
 	if (input.start !== undefined && input.end !== undefined && input.end - input.start > MAX_CHARACTER_SECONDS) {
@@ -117,7 +129,7 @@ export function cutOutCharacter(input: CutoutInput, filesRoot: string, signal: A
 	}
 	// ffmpeg reads the range first and writes the cutout last; each may wait for other work on this computer.
 	stage?.("getting the clip ready");
-	const matteOf = characterMatteMaker({ origin, stage, launch, model });
+	const matteOf = characterMatteMaker({ origin, area, stage, launch, model });
 	return cutoutCommand(input, filesRoot, signal, { ...tools, maxSeconds: MAX_CHARACTER_SECONDS, maker: async (files, active) => {
 		await matteOf(files, active);
 		stage?.("putting the cutout together");
@@ -132,7 +144,7 @@ export async function matteFileResponse(req: Request, key: string): Promise<Resp
 	const { size } = await fs.stat(file);
 	return new Response(Readable.toWeb(createReadStream(file)) as never, { headers: {
 		"Content-Type": wanted === "video" ? "video/mp4" : "application/octet-stream", "Content-Length": String(size), "Cache-Control": "no-store",
-		...(pending.still && { "X-Bopcut-Still": "1" }),
+		...(pending.still && { "X-Bopcut-Still": "1" }), ...(pending.area && { "X-Bopcut-Area": JSON.stringify(pending.area) }),
 	} });
 }
 
@@ -166,11 +178,11 @@ export function handleCharacterGet(req: Request): Response {
 	return Response.json({ stage: state.runs.get(new URL(req.url).searchParams.get("run") ?? "") ?? null }, { headers: { "Cache-Control": "no-store" } });
 }
 
-/** POST /api/agent/character `{projectId, mediaId, start?, end?, run?}` (source seconds; no range for a picture): the editor's Cut out character. */
+/** POST /api/agent/character `{projectId, mediaId, start?, end?, area?, run?}` (source seconds; no range for a picture): the editor's Cut out character. */
 export async function handleCharacterPost(req: Request, { filesRoot, ...options }: {
 	filesRoot: string; launch?: Launch; model?: typeof characterModel; runner?: Runner; ffmpeg?: string[]; ffprobe?: string[];
 }): Promise<Response> {
-	const read = await readJsonLimited(req, 64 * 1024), { projectId, mediaId, start, end, run } = isObject(read) ? read : {};
+	const read = await readJsonLimited(req, 64 * 1024), { projectId, mediaId, start, end, area, run } = isObject(read) ? read : {};
 	const picture = start === undefined && end === undefined;
 	if (typeof projectId !== "string" || !ID.test(projectId) || typeof mediaId !== "string" || !ID.test(mediaId) || (run !== undefined && (typeof run !== "string" || !ID.test(run))) ||
 		(!picture && (typeof start !== "number" || !(start >= 0) || typeof end !== "number" || !(end > start)))) {
@@ -180,7 +192,7 @@ export async function handleCharacterPost(req: Request, { filesRoot, ...options 
 	try {
 		const result = await cutOutCharacter({
 			name: `${clipOutputName(projectId, mediaId, picture ? -1 : start as number, picture ? -1 : end as number)}-character`,
-			projectId, media: mediaId, ...(!picture && { start: start as number, end: end as number }), replace: true,
+			projectId, media: mediaId, ...(!picture && { start: start as number, end: end as number }), area: readArea(area), replace: true,
 		}, filesRoot, req.signal, { runner: background, ...options, origin: new URL(req.url).origin, stage: (stage) => { if (typeof run === "string") state.runs.set(run, stage); } });
 		return Response.json(result, { headers: { "Cache-Control": "no-store" } });
 	} catch (error) {
