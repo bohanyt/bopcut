@@ -9,7 +9,7 @@ import { CANVAS_UNITS } from "@/space3d/units";
 import type { AgentElement } from "../elements";
 import { add, after, back, BLOCKY_RIG, minus, size, turnOf, turned, type Vec3 } from "./rig";
 import { buildAnimation, readAnimation, readThings, thingsHeld } from "./script";
-import { type Person, viewOf } from "./shots";
+import { cameraClips, type Person, viewOf } from "./shots";
 import { placingOf } from "./stage";
 
 /** A box as a file: its size and where its middle is, in the file's units. */
@@ -381,6 +381,16 @@ test("the shot of a hand gives way to the next one when its body turns away, not
 	expect(close.start).toBeCloseTo(hand.start + hand.duration, 3);
 	expect(close.start).toBeLessThan(4.7);
 	expect(Math.abs(heading(4.8) - heading(4)) > 35 && Math.abs(heading(close.start) - heading(4)) < 25).toBe(true);
+});
+
+test("the camera of a hand waits for one that is at a pocket for a moment, and goes along with one that stays elsewhere (L059)", () => {
+	const looks = (back: number) => {
+		const hand = (time: number) => ({ x: 0, y: time < 1.5 || time > back ? 1.3 : 0.6, z: 0.4 }), ann: Person = { name: "Ann", at: () => ({ x: 0, z: 0 }), facing: () => 0, low: () => false, hand, busy: [{ from: 0, to: 4 }] };
+		const [camera] = cameraClips([{ shot: "hand", on: ["Ann"], from: 0, to: 4, move: "still" }], [ann], { canvas, pixels, id: "a", seed: 0 });
+		return [0.5, 1.8, 3.4].map((time) => Math.round((-valueAt(camera, "transform.positionY", time) / pixels) * 10) / 10);
+	};
+	expect(looks(2)).toEqual([1.3, 1.3, 1.3]);
+	expect(looks(9)).toEqual([1.3, 0.6, 0.6]);
 });
 
 test("it is there only while it is out", () => {
