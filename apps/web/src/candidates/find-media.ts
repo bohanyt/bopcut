@@ -18,9 +18,9 @@ const DEFAULT_RESULTS = 20;
 /** Folders the agent workspace makes for itself (frames, proxies...): not footage, when the workspace is inside the root. */
 const WORKSPACE_OWN = new Set(["frames", "exports", "proxies", "trash", "migrated", "sync", "edits", "drafts-applied", "draft-results", "projects"]);
 
-/** What it finds: the files of clips, 3D models, and LUTs for the `lut` effect. */
-export type FoundType = CandidateType | "model" | "lut";
-export const FOUND_TYPES = ["video", "image", "audio", "model", "lut"] as const satisfies readonly FoundType[];
+/** What it finds: the files of clips, 3D models, buildings saved in Minecraft (for make_building), and LUTs for the `lut` effect. */
+export type FoundType = CandidateType | "model" | "building" | "lut";
+export const FOUND_TYPES = ["video", "image", "audio", "model", "building", "lut"] as const satisfies readonly FoundType[];
 
 export type FindMediaInput = { query?: string; type?: FoundType; folder?: string; limit?: number };
 
@@ -67,7 +67,7 @@ export function pathWords(text: string): string[] {
 /** The length of a video or audio file, and a video's picture size. Nothing for a file it cannot read. */
 export const probeMedia: MediaProbe = async (file, type) => {
 	if (type === "model") return probeModel(file).catch(() => ({}));
-	if (type === "image" || type === "lut") return {};
+	if (type === "image" || type === "lut" || type === "building") return {};
 	const input = new Input({ source: new FilePathSource(file), formats: ALL_FORMATS });
 	try {
 		const duration = await input.computeDuration();
@@ -129,7 +129,7 @@ async function noteBeside(file: string): Promise<Note> {
 type Entry = { path: string; type: FoundType; size: number; mtimeMs: number; name: string[]; folders: string[]; note?: Note };
 
 /** The type of a file by its name; null for one that is not looked for. */
-const foundType = (name: string): FoundType | null => candidateType(name) ?? (isModelFile({ name }) ? "model" : isLutFile({ name }) ? "lut" : null);
+const foundType = (name: string): FoundType | null => candidateType(name) ?? (isModelFile({ name }) ? "model" : isLutFile({ name }) ? "lut" : /\.litematic$/i.test(name) ? "building" : null);
 
 /** The files of a folder and the folders in it, those `typeOf` knows. Hidden files, links and the agent workspace's own folders are left out. */
 async function walk<Type extends string>(root: string, start: string, skip: Set<string>, typeOf: (name: string) => Type | null): Promise<{ entries: (Omit<Entry, "type"> & { type: Type })[]; truncated: boolean }> {

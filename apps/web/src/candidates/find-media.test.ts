@@ -31,6 +31,11 @@ test("path words are lower case, without accents, split at punctuation, camelCas
 	expect(pathWords("a1b2")).toEqual(["a", "1", "b", "2"]);
 });
 
+test("a building saved in Minecraft is found, for make_building", async () => {
+	await files("schematics/old_house.litematic", "models/old_house.glb");
+	expect((await findMedia({ filesRoot: root, input: { query: "house", type: "building" } })).results).toMatchObject([{ path: "schematics/old_house.litematic", type: "building" }]);
+});
+
 test("files whose name or folders have words starting with the query's words come first, newest first among equals", async () => {
 	await files("footage/city/crowd_night.mp4", "footage/crowd/day.mp4", "footage/beach.mov", "sfx/whoosh.wav", "notes.txt", "footage/city/night_crowd2.mp4");
 	const { results, found, truncated } = await findMedia({ filesRoot: root, input: { query: "crowd night" }, probe });

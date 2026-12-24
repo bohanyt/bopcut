@@ -223,10 +223,10 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 		return { command: "candidates" as const, projectId, ...(typeof values.media === "string" && { media: values.media }), ...(typeof values.propose === "string" && { propose: values.propose }), timeoutMs };
 	}
 	if (command === "find-media") {
-		const use = "Use find-media [--query WORDS] [--type video|image|audio|model|lut] [--folder PATH] [--limit N]: media files under AGENT_FILES_ROOT, best match first.";
+		const use = "Use find-media [--query WORDS] [--type video|image|audio|model|building|lut] [--folder PATH] [--limit N]: media files under AGENT_FILES_ROOT, best match first.";
 		const text = (value: unknown) => typeof value === "string" ? value : undefined;
 		const type = text(values.type);
-		if (type !== undefined && type !== "video" && type !== "image" && type !== "audio" && type !== "model" && type !== "lut") throw new Error(use);
+		if (type !== undefined && type !== "video" && type !== "image" && type !== "audio" && type !== "model" && type !== "building" && type !== "lut") throw new Error(use);
 		const limit = values.limit === undefined ? undefined : Number(values.limit);
 		if (limit !== undefined && !(Number.isInteger(limit) && limit >= 1)) throw new Error(use);
 		const search: import("../src/candidates/find-media").FindMediaInput = { query: text(values.query), type, folder: text(values.folder), limit };

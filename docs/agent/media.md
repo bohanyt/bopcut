@@ -5,7 +5,7 @@ Part of the [bopcut agent guide](../../AGENT.md): footage candidates, sections f
 ## Footage candidates
 
 For one moment of a project (a goal: a script line, a beat, a highlight), propose a few files that could fill it instead of placing one. The person sees them as cards in the editor's **Candidates** tab and picks:
-- **Find what is there:** `find_media` (MCP) or `bun run agent find-media` lists the media under `AGENT_FILES_ROOT`: the person's footage folder, fetched sections, music, sound effects, 3D models and LUTs (`.cube`, for the `lut` effect).
+- **Find what is there:** `find_media` (MCP) or `bun run agent find-media` lists the media under `AGENT_FILES_ROOT`: the person's footage folder, fetched sections, music, sound effects, 3D models, buildings saved in Minecraft (`.litematic`, for `make_building`) and LUTs (`.cube`, for the `lut` effect).
   - **Input:** `{query?, type?, folder?, limit?}` (CLI flags `--query`, `--type`, `--folder` and `--limit`). `type` is `video`, `image`, `audio`, `model` or `lut`.
   - **Matching:** a file matches when words of its name or folders start with the query's words. Words are split at punctuation, camelCase and digits, and accents are ignored, so a folder name works as a tag.
   - **Order:** more of the query's words first, then words in the file name before words in its folders, then the newest. Without a query, the newest files come first.
