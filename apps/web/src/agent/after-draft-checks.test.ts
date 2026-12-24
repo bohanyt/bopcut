@@ -146,13 +146,13 @@ test("a tall video in which somebody talks without captions is told of until it 
 	const talk = (more = {}) => ({ ...video("a", 0, 4), agentId: "talk", params: { "transform.scaleX": 3.2, "transform.scaleY": 3.2 }, ...more }) as TimelineElement;
 	const empty = timeline([]);
 	const look = (root: TScene, more = {}) => afterDraftChecks({ before: { root: empty, scenes: [empty] }, after: { root, scenes: [root] }, assets: heard, canvas: tall, fps: 30, measure, ...more });
-	const hook = caption("hook", 0, { content: "THE PRINTER", fontSize: 4 });
+	const hook = caption("hook", 0, { content: "THE PRINTER", fontSize: 1.5 });
 	expect(look(timeline([talk()], [hook]))).toEqual([
 		'15 words are spoken in this tall video and no captions show them: add {"op":"captions","count":3} once the cuts are done; leave it only if the person wants none, or the recording already shows its words.',
 	]);
 	// Captioned, by the op or by texts put there by hand; a wide frame; a muted recording; one whose words nobody heard; a few words.
 	expect(look(timeline([talk()], [{ ...hook, captionOf: "a" } as TextElement]))).toEqual([]);
-	const byHand = [0, 1, 2, 3].map((at) => ({ ...caption(`t${at}`, at, { content: words.slice(at * 4, at * 4 + 4).map(({ text }) => text.toUpperCase()).join(" "), fontSize: 3 }) }));
+	const byHand = [0, 1, 2, 3].map((at) => ({ ...caption(`t${at}`, at, { content: words.slice(at * 4, at * 4 + 4).map(({ text }) => text.toUpperCase()).join(" "), fontSize: 1.5 }) }));
 	expect(look(timeline([talk()], byHand))).toEqual([]);
 	expect(look(timeline([talk({ params: {} })]), { canvas })).toEqual([]);
 	expect(look(timeline([talk({ isSourceAudioEnabled: false })]))).toEqual([]);
