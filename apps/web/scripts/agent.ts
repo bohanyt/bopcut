@@ -97,7 +97,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 				"close-gaps": { type: "boolean" },
 			}),
 			...(command === "scorecard" && { against: { type: "string" }, pictures: { type: "boolean" }, usage: { type: "string" }, json: { type: "boolean" } }),
-			...(command === "transcript-view" && { media: { type: "string" }, timeline: { type: "boolean" }, from: { type: "string" }, to: { type: "string" }, find: { type: "string" }, "scene-id": { type: "string" } }),
+			...(command === "transcript-view" && { media: { type: "string" }, timeline: { type: "boolean" }, from: { type: "string" }, to: { type: "string" }, find: { type: "string" }, "scene-id": { type: "string" }, sounds: { type: "boolean" } }),
 			...(command === "words" && { media: { type: "string" }, language: { type: "string" }, again: { type: "boolean" }, json: { type: "boolean" } }),
 			...(command === "silence-plan" && { "min-gap": { type: "string" }, pad: { type: "string" }, "keep-fillers": { type: "boolean" },
 				"keep-lead": { type: "boolean" }, tail: { type: "boolean" }, "ignore-media": { type: "string" }, "no-audio-check": { type: "boolean" },
@@ -273,10 +273,10 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 	}
 	const media = typeof values.media === "string" ? values.media : undefined;
 	const part = command === "transcript-view" ? { ...(typeof values.from === "string" && { from: values.from }), ...(typeof values.to === "string" && { to: values.to }),
-		...(typeof values.find === "string" && { find: values.find }), ...(typeof values["scene-id"] === "string" && { sceneId: values["scene-id"] }) } : undefined;
-	if (part && (!projectId || (media !== undefined && (!media.trim() || values.timeline)) || (part.find !== undefined && media === undefined) || (part.sceneId !== undefined && media !== undefined) ||
+		...(typeof values.find === "string" && { find: values.find }), ...(typeof values["scene-id"] === "string" && { sceneId: values["scene-id"] }), ...(values.sounds === true && { sounds: "true" }) } : undefined;
+	if (part && (!projectId || (media !== undefined && (!media.trim() || values.timeline)) || (part.find !== undefined && media === undefined) || (part.sceneId !== undefined && media !== undefined) || (part.sounds !== undefined && part.find !== undefined) ||
 		[part.from, part.to].some((value) => value !== undefined && !(value.trim() && Number(value) >= 0)))) {
-		throw new Error("Use transcript-view --project-id ID [--media NAME [--find WORDS] | --timeline [--scene-id ID]] [--from SECONDS] [--to SECONDS].");
+		throw new Error("Use transcript-view --project-id ID [--media NAME [--find WORDS] | --timeline [--scene-id ID]] [--from SECONDS] [--to SECONDS] [--sounds].");
 	}
 	const file = typeof values.file === "string" ? values.file : undefined;
 	const rangeView = command === "view" ? parseRangeInput({

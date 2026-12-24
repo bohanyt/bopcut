@@ -105,6 +105,14 @@ Users are responsible for having the rights to the music they use. Openverse res
 
 **With words:** search the stored words (`read_transcript` or `transcript-view` with `media` and `find`), then read the parts around the good matches with `from` and `to`. A 3-hour recording costs a few short answers this way, instead of its whole transcript.
 
+**What is heard between the words:** `read_transcript` with `sounds: true` (`transcript-view --sounds`) listens to the recording, or to the clips on the timeline, and answers with one line for each place where no word is stored, with the words before and after it:
+
+- `silent`: nothing for 1 second or longer. In a noisy room, that is nothing over its own background.
+- `laugh`: the words write it out (`hahaha`, `wkwk`, `[laughter]`), together with the voice right beside them.
+- `voice, no words`: somebody is heard and no word is stored: a laugh, a shout, a gasp, or a word that speech-to-text missed. `loud` is clearly louder than they speak. Sound alone does not say which of them it is, so look at a frame there, or have that part heard again.
+
+It needs the stored words to tell a voice from what is said; without them only the silence is told. Music or a game under the voice can count as a voice, and the answer says so when it is most of it. It runs on your computer with FFmpeg, needs no model and sends nothing. Two hours take under a minute, and `from` and `to` keep it to a part.
+
 **Proposing moments:** for a recording that is in the project's media, show the person the passages instead of cutting them yourself. They play each one, move its ends, add it to the timeline or reject it, under **Moments** in **Find moments** (right-click the recording in Media). A row in the Candidates tab leads there, and the badge on AI counts the recording while something waits.
 - **Propose:** `propose_candidates` with `{projectId, media, items: [{title, start, end, why?}]}`: `media` is the recording's name or ID, `start` and `end` are its seconds, 1 to 12 items, without `goalId`, `label` or `target`. Start where the situation is set up and end right after the payoff, on whole words. An open editor shows them at once.
 - **The answer** has a `state` per item. `waiting`: the person will see it. `rejected`, `added` or `kept`: they already judged that passage, or marked it themselves, and it is not shown again; the same passage is one that shares at least 80% of the longer one. `repeated`: it is twice in your list.

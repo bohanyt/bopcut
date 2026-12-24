@@ -45,7 +45,7 @@ export const JOBS = {
 	"short-from-stream": {
 		what: "one short vertical video out of a long recording",
 		steps: [
-			"get_words on the recording, then read_transcript. Look for one moment with a setup and a payoff. Not sure? propose_candidates with media, and the person picks.",
+			"get_words on the recording, then read_transcript. Look for one moment with a setup and a payoff; with sounds: true it shows where they laugh or shout. Not sure? propose_candidates with media, and the person picks.",
 			"submit_draft {op: mix, name: Short, width: 1080, height: 1920, empty: true}. Its answer has the sceneId: pass it to every next call. A new, empty project with shape tall needs no Mix: skip this.",
 			"add the moment: element {mediaId, start: 0, duration, trimStart: where it begins in the recording, sourceAudio: true, cut: words}.",
 			"Fill the tall frame: split-layout (game above, facecam below) or face-follow (one person). get_frames shows where the face is.",

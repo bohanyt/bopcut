@@ -210,6 +210,8 @@ test("range view validates limits and requires exactly one source", () => {
 	expect(() => parseArgs(["transcript-view", "--project-id", "demo", "--media", "name", "--timeline"])).toThrow("transcript-view");
 	expect(parseArgs(["transcript-view", "--project-id", "demo", "--media", "name", "--find", "gol gol", "--from", "3600"])).toMatchObject({ media: "name", silence: { find: "gol gol", from: "3600" } });
 	expect(() => parseArgs(["transcript-view", "--project-id", "demo", "--find", "gol"])).toThrow("--media NAME [--find WORDS]");
+	expect(parseArgs(["transcript-view", "--project-id", "demo", "--sounds"])).toMatchObject({ silence: { sounds: "true" } });
+	expect(() => parseArgs(["transcript-view", "--project-id", "demo", "--media", "name", "--find", "gol", "--sounds"])).toThrow("[--sounds]");
 	expect(() => parseArgs(["transcript-view", "--project-id", "demo", "--from", "soon"])).toThrow("--from SECONDS");
 });
 
