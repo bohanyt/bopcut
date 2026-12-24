@@ -358,6 +358,15 @@ test("the camera of a hand stays where the hand was of use and does not go down 
 	expect(notes.join("; ")).toContain("at 6.4 s the hand shot shows a hand of Ann that does nothing and holds nothing until");
 });
 
+test("the shot of a hand gives way to the next one when its body turns away, not after the camera went through it (L057)", () => {
+	const { problems, build } = withCabinet({ actions: [{ who: "Ann", do: "insert", at: "Machine.slot", when: 1.5 }, { who: "Ann", do: "take-out", what: "Ticket", when: 3.6 }, { who: "Ann", do: "turn", faces: "camera", when: 4.4 }], shots: [{ shot: "wide", when: 0 }, { shot: "hand", on: "Ann", when: 1.2 }, { shot: "close", on: "Ann", when: 4.8 }] });
+	expect(problems).toEqual([]);
+	const { clips, named } = build(), [, hand, close] = clips.filter(({ name }) => name.startsWith("Camera")), ann = named("Ann"), heading = (time: number) => valueAt(ann, "rotationY", time);
+	expect(close.start).toBeCloseTo(hand.start + hand.duration, 3);
+	expect(close.start).toBeLessThan(4.7);
+	expect(Math.abs(heading(4.8) - heading(4)) > 35 && Math.abs(heading(close.start) - heading(4)) < 25).toBe(true);
+});
+
 test("it is there only while it is out", () => {
 	const { clips } = built({ cast: [{ who: "Ann", at: "left" }], actions: [{ who: "Ann", do: "take-out", what: "Ticket", when: 1 }, { who: "Ann", do: "put-away", when: 3 }, { who: "Ann", do: "take-out", what: "Ticket", when: 5 }] });
 	expect(clips.filter(({ name }) => name === "Ticket").map(({ start, duration }) => [start, duration].map((value) => Math.round(Number(value) * 10) / 10))).toEqual([[1.1, 2], [5.1, 1.9]]);
