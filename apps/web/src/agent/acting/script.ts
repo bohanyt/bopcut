@@ -623,7 +623,8 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 		keepApart([...stage.values()].map(({ body, sits }) => ({ body, stays: sits })));
 		if (stances.trial) return null;
 		// Large heads keep further apart than short arms go, and make what is missing look small.
-		for (const { reach: { off = 0 }, action } of reaches) if (off > 0.16 * Math.max(1, stage.get(action.who)!.head)) notes.push(`${action.label}: the hand stays ${off.toFixed(1)} short of it${action.at && "who" in action.at && stage.get(action.who)!.sits(action.from) ? ", as they sit" : ""}; let them stand nearer`);
+		// A finger is on what it taps or it is not; a whole hand is as good as there a little before.
+		for (const { reach: { off = 0, tip }, action } of reaches) if (off > (tip ? 0.05 : 0.16) * Math.max(1, stage.get(action.who)!.head)) notes.push(`${action.label}: the ${tip ? "finger" : "hand"} stays ${off.toFixed(tip ? 2 : 1)} short of it${action.at && "who" in action.at && stage.get(action.who)!.sits(action.from) ? ", as they sit" : ""}; let them stand nearer`);
 
 		const track = (element: AgentElement, name: string) => ({ ...element, track: { name } });
 		const model = (part: string, name: string, source: Source, more: Partial<AgentElement> = {}, turned = 0) => track({
@@ -665,6 +666,7 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 			].sort((a, b) => a.from - b.from);
 			return spans.reduce<{ from: number; to: number }[]>((all, span) => { const last = all.at(-1); if (last && span.from <= last.to + 0.05) last.to = Math.max(last.to, span.to); else all.push({ ...span }); return all; }, []);
 		};
+		const holderAt = (name: string, time: number) => [...stage.get(name)!.held].sort((a, b) => a.from - b.from).findLast(({ from }) => from <= time)?.what;
 		const people: Person[] = [...stage].map(([name, { body, sits }]) => ({ busy: busyOf(name), name, neck: assets.character(name).own?.neck, head: assets.character(name).own?.head, at: (time) => body.placeAt(time), facing: (time) => body.headingAt(time), low: sits, hand: (time) => handAt(name, time), arm: (time) => armAt(name, time) }));
 		const loud = scene.actions.filter((action) => action.do === "shout" || action.do === "shocked").map(({ who, from }) => ({ who, at: from }));
 		const solids: Solid[] = ground ? [] : [
@@ -677,18 +679,22 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 		// Over the shoulder of a large head there is little left to see, and two of them fill a tall picture side by side.
 		const large = tall && people.some(({ head = 1 }) => head > 1.5), beside = (on: readonly string[]): ShotName => (tall && on.length === 2 && !large ? "over-shoulder" : "two");
 		if (!given && large) for (const shot of shots) if (shot.shot === "over-shoulder") shot.shot = "two";
-		// Of several, the hand that does something.
-		for (const shot of shots) if (shot.shot === "hand" && shot.on.length > 1) shot.on = [scene.actions.find(({ who, from, to, arms }) => arms.length && shot.on.includes(who) && from < shot.to - 0.2 && to > shot.from + 0.2)?.who ?? shot.on[0]];
+		// Of several, the hand that has what goes from one to the other, or the one that does something.
+		for (const shot of shots) if (shot.shot === "hand" && shot.on.length > 1) {
+			const then = shot.on.flatMap((who) => stage.get(who)!.held.flatMap(({ from: at, what }) => { const giver = what && at > shot.from + 0.1 && at < shot.to - 0.1 ? shot.on.find((name) => name !== who && holderAt(name, at - 0.02) === what) : undefined; return giver ? [{ who, at, giver }] : []; })).sort((a, b) => a.at - b.at);
+			if (then.length) { shot.on = [then[0].giver]; shot.then = then.map(({ who, at }) => ({ who, at })); continue; }
+			shot.on = [scene.actions.find(({ who, from, to, arms }) => arms.length && shot.on.includes(who) && from < shot.to - 0.2 && to > shot.from + 0.2)?.who ?? shot.on[0]];
+		}
 		// What nobody sees was asked for in vain: a planned shot shows them after all, and of a given one it is told.
 		for (const { who, do: does, at, from, to } of scene.actions) if (!UNSEEN.has(does)) {
 			const me = people.find(({ name }) => name === who)!, times = Array.from({ length: Math.max(1, Math.round((Math.min(to, from + 1.5, length) - from) * 10)) }, (_, i) => from + i / 10);
-			const missing = new Set<Shot>(), hidden = times.filter((time) => { const shot = shots.findLast((each) => each.from <= time + 1e-6), sees = !shot || (shot.shot === "hand" && (shot.on[0] === who || ((does === "give" || does === "take") && !!at && "who" in at && at.who === shot.on[0]))) || (shot.shot === "over-shoulder" && shot.on.includes(who)) || inPicture(shot, viewOf(shot, people, canvas, place.walls, solids, place.rises), canvas, me.at(time)); if (!sees) missing.add(shot); return !sees; });
+			const missing = new Set<Shot>(), hidden = times.filter((time) => { const shot = shots.findLast((each) => each.from <= time + 1e-6), sees = !shot || (shot.shot === "hand" && (shot.on[0] === who || shot.then?.some((each) => each.who === who) || ((does === "give" || does === "take") && !!at && "who" in at && at.who === shot.on[0]))) || (shot.shot === "over-shoulder" && shot.on.includes(who)) || inPicture(shot, viewOf(shot, people, canvas, place.walls, solids, place.rises), canvas, me.at(time)); if (!sees) missing.add(shot); return !sees; });
 			if (hidden.length < times.length * 0.65) continue;
 			for (const shot of missing) {
 				const on = [...shot.on.filter((name) => name !== who), who];
 				if (!given) { if (shot.move !== "jolt") Object.assign(shot, { on, shot: beside(on) }); continue; }
 				// One shot of two who stand far apart shows both small, or one of them not at all: then they get their own.
-				const mine = me.at(from), both = !shot.on.includes(who) && shot.on.every((name) => { const { x, z } = people.find((each) => each.name === name)!.at(from); return Math.hypot(x - mine.x, z - mine.z) < 3; });
+				const mine = me.at(from), both = shot.shot !== "hand" && !shot.on.includes(who) && shot.on.every((name) => { const { x, z } = people.find((each) => each.name === name)!.at(from); return Math.hypot(x - mine.x, z - mine.z) < 3; });
 				unseen.push(`${Math.round((start + scene.from + from) * 100) / 100} s: nobody sees ${who} ${does}, as ${shot.on.includes(who) ? `they are out of the picture of the ${shot.shot} shot` : `the ${shot.shot} shot`} from ${Math.round((start + scene.from + shot.from) * 100) / 100} s${shot.on.includes(who) ? "" : ` shows only ${shot.on.join(" and ")}`}. In ${scene.label}.shots ${both ? `give that shot "on": ${JSON.stringify(on)}` : `add {"shot":"close","on":${JSON.stringify(who)}} with the "when" of that ${does}`}.`);
 				break;
 			}
@@ -713,7 +719,7 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 				const first = Math.ceil(Math.max(shot.to - TURNS_AWAY, shot.from + SHORTEST_SHOT) * RATE), last = Math.floor(shot.to * RATE), off = (frame: number) => Math.abs(((((me.facing(frame / RATE) - me.facing(first / RATE)) % 360) + 540) % 360) - 180);
 				if (first < last && off(last) > 35) for (let frame = first; frame < last; frame++) if (off(frame) > 12) { shot.to = next.from = frame / RATE; break; }
 			}
-			shown.push({ at: Math.round((scene.from + shot.from) * 100) / 100, shot: shot.shot, on: shot.on });
+			shown.push({ at: Math.round((scene.from + shot.from) * 100) / 100, shot: shot.shot, on: [...new Set([...shot.on, ...(shot.then ?? []).map(({ who }) => who)])] });
 			const idle = given && shot.shot === "hand" && shot.to - shot.from > 0.5 && !people.find(({ name }) => name === shot.on[0])?.busy?.some(({ from, to }) => from < shot.to && to > shot.from - 0.1);
 			if (idle) notes.push(`${scene.label}: at ${(scene.from + shot.from).toFixed(1)} s the hand shot shows a hand of ${shot.on[0]} that does nothing and holds nothing until ${(scene.from + shot.to).toFixed(1)} s. Give it something to do then, or another shot`);
 			const { blocked } = shot.on.length ? viewOf(shot, people, canvas, place.walls, solids, place.rises) : { blocked: false };
