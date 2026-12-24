@@ -5,6 +5,7 @@
 import { propPrimitives } from "./blocky-character";
 import { glbJsonRange, partName } from "./bones";
 import { inHand, type PropName, PROPS, propSpace } from "./blocky-props";
+import { type Pinch, pinchOf } from "./pinch";
 import { GlbWriter, glbOf } from "./glb-writer";
 
 export type Vec3 = [number, number, number];
@@ -77,7 +78,7 @@ function turnDown(direction: Vec3): Matrix {
 
 /** The joints that say where a character's hands and head are, each with the one it hangs on and its place there (units), and how far the fingers reach past the wrist. */
 export type RigJoint = "Body" | "Chest" | "Head" | "ArmR" | "ForearmR" | "HandR" | "ArmL" | "ForearmL" | "HandL";
-export type Rig = { joints: Partial<Record<RigJoint, { on?: RigJoint; at: [number, number, number] }>>; hand: number; /** Whether its right hand has fingers that close around something. */ fingers?: boolean };
+export type Rig = { joints: Partial<Record<RigJoint, { on?: RigJoint; at: [number, number, number] }>>; hand: number; /** Whether its right hand has fingers that close around something. */ fingers?: boolean; /** How its right hand holds something thin. */ pinch?: Pinch };
 const RIG: readonly RigJoint[] = ["Body", "Chest", "Head", "ArmR", "ForearmR", "HandR", "ArmL", "ForearmL", "HandL"];
 
 /** A leg that hangs straight down: where its hip is, seen from between the feet, and how long it is above and below the knee (0: it has none). */
@@ -191,6 +192,9 @@ export function readOwnCharacter(glb: Uint8Array, parts: Readonly<Record<string,
 	if ([...found.keys()].some((name) => /^(Index|Middle|Ring|Pinky|Fingers)R$/.test(name))) rig.fingers = true;
 	// The bones of a mitten often end long before it does.
 	if (found.has("FingersR") || found.has("FingersL")) rig.hand = Math.max(rig.hand, 0.16);
+	const handR = stands.get("HandR"), row = (finger: Finger) => (["", "2", "3"] as const).flatMap((joint) => { const stand = stands.get(`${finger}R${joint}`); return stand && handR ? [at(handR.turned, minus(stand.place, handR.place))] : []; });
+	const pinch = pinchOf([row("Index"), row("Middle"), row("Fingers")].find(({ length }) => length > 1) ?? [], row("Thumb"), 0.13 * rig.hand);
+	if (pinch) rig.pinch = pinch;
 
 	return {
 		rig, ...(rests.length && { rest: rests[0] }), joints: new Set(found.keys()), legs, ...(skull && { skull }), missing: EXPECTED.filter((name) => !found.has(name)), neck: stands.get("Head")?.place[1] ?? NECK, hips: hip > 0.05 ? hip : HIPS, head: found.has("Head") && highest > top[1] ? Math.min(2, Math.max(1, ((highest - top[1]) * size) / HEAD)) : 1,

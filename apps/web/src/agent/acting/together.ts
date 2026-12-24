@@ -26,7 +26,7 @@ type Stage = {
 	length: number;
 	player: (name: string) => Player;
 	/** Turns somebody to a place, as far as the viewer still sees the face. */
-	face: (name: string, time: number, place: { x: number; z: number }) => void;
+	face: (name: string, time: number, place: { x: number; z: number }, most?: number) => void;
 	/** When their arms are needed for something else, at the latest when the scene ends; a moment later when somebody takes what they hold. */
 	free: (name: string, after: number) => number;
 	/** They hold this from now on, or nothing. */
@@ -51,6 +51,12 @@ function shapeOf({ from, to }: Space): { middle: Vec3; front: Vec3 } {
 export const heldAt = ({ body: { rig }, space }: Pick<Player, "body" | "space">, what: string, place: Vec3, over = 0, tilt = 0): Vec3 => { const { at, shift } = inHand(space(what), rig); return add(at, turned(turnOf(tilt, 0, over), add(place, shift))); };
 /** Whether it is one of the things made by code, which are parts of whoever holds them. */
 export const isProp = (what: string): what is PropName => (PROPS as readonly string[]).includes(what);
+/** Whether they hold it between thumb and fingers. */
+export const pinches = ({ body, own }: Pick<Player, "body" | "own">, what: string | undefined): what is string => !!what && !isProp(what) && !!own(what).space.pinch && !!body.rig.pinch;
+/** Turns the right hand of whoever holds something thin, seen from how they stand: x to their left, z ahead. */
+export function showThin({ body }: Player, from: number, to: number, point: Vec3, palm: Vec3): void {
+	body.wrist({ side: "R", from, to, way: (frame) => { const way = turnOf(0, body.headingOn(frame), 0); return { point: turned(way, point), palm: turned(way, palm) }; } });
+}
 /** The setting that tilts a thing in a hand, up to the eyes. */
 export const tiltPath = (what: string) => `${isProp(what) ? "part" : "thing"}.${what}.rotationX`;
 /** The setting that turns a thing over in a hand. */
@@ -123,6 +129,19 @@ function stepUp(me: Player, them: { x: number; z: number }, near: number, from: 
 	const start = Math.max(0, from - 0.24);
 	body.go(start, start + Math.max(0.36, Math.abs(way) / 2.6), body.x + ((them.x - body.x) * way) / apart, body.z + ((them.z - body.z) * way) / apart, way > 1);
 }
+/** Steps to where one uses something that stands there: before its front, a little to the side they come from, so that the viewer sees both. */
+function standBefore(me: Player, at: { x: number; z: number }, front: Vec3, near: number, from: number): void {
+	const { body } = me, way = Math.atan2(front[0], front[2]), comes = Math.atan2(body.x - at.x, body.z - at.z), aside = Math.atan2(Math.sin(comes - way), Math.cos(comes - way));
+	/** How much there is against standing this far aside: the way there, a grip from the edge, and a back to the viewer. */
+	const against = (by: number) => Math.abs(by - aside) * 0.5 + Math.abs(by) * 0.3 + Math.max(0, 1.4 - Math.abs(Math.atan2(Math.sin(way + by), Math.cos(way + by)))) * 3;
+	const angle = way + Array.from({ length: 15 }, (_, i) => ((i - 7) / 7) * ASIDE).sort((a, b) => against(a) - against(b))[0];
+	const [x, z] = [at.x + Math.sin(angle) * near, at.z + Math.cos(angle) * near], far = Math.hypot(x - body.x, z - body.z);
+	if (far < 0.12 || me.sits(from)) return;
+	const start = Math.max(0, from - 0.24 - Math.max(0, far - 0.6) / 2.6);
+	body.go(start, start + Math.max(0.36, far / 2.6), x, z, far > 1.6);
+}
+/** How far from straight before a thing one stands, in radians. */
+const ASIDE = 1.2;
 /** How far in front of them somebody's right hand gets to the middle, leaning a little. */
 const ahead = ({ body: { rig } }: Player) => 0.95 * Math.sqrt(Math.max(0, armLength(rig, "R") ** 2 - (rig.joints.ArmR?.at[0] ?? 0) ** 2)) + 0.1;
 /** A lean whose chest also turns the rest of the way to somebody: the feet stay half to the viewer. A large head leans less, as it would meet the other one. */
@@ -147,6 +166,10 @@ function holdOut(stage: Stage, who: string, other: string, from: number, to: num
 	turnOver(me, me.holds, from - 0.1, 0);
 	stepUp(me, them.body, reachable(me, them), from);
 	stage.face(who, from - 0.12, them.body);
+	if (pinches(me, me.holds)) {
+		// Its front goes to the other one, a little up and to the side, where the viewer sees it too.
+		me.body.wrist({ side: "R", from, to, way: (frame) => { const [a, b] = [standsAt(me, frame), standsAt(them, frame)], way = turnOf(0, (Math.atan2(b[0] - a[0], b[2] - a[2]) * 180) / Math.PI, 0); return { point: turned(way, [-0.4, -0.35, 0.85]), palm: turned(way, [0.9, 0, 0.4]) }; } });
+	}
 	me.body.lean([[from - 0.24, DRAWN], [from, towards(LUNGE, me, them.body)], [from + 0.42, towards(LEANS, me, them.body)], [to, {}]]);
 	stage.watch(me.body.reach({
 		side: "R", from, to,
@@ -174,6 +197,8 @@ function handOver(stage: Stage, giver: string, taker: string, what: string, from
 	takes.body.lean([[starts - 0.12, { chest: [-4, -5, 0], armR: [12, 0, 0] }], [starts, towards(LUNGE, takes, gives.body)], [meet, { chest: [-5, 0, 0] }], [meet + 0.24, {}]]);
 	// Once it is theirs, the hand no longer goes where the other one does.
 	stage.watch(takes.body.reach({ side: "R", from: starts, to: meet + 0.1, calm: true, goal: (frame) => { const at = gives.body.from("HandR", other, Math.min(frame, met)); return free ? add(at, unit(level(minus(standsAt(takes, Math.min(frame, met)), at))), 0.4 * takes.body.rig.hand) : at; } }));
+	// Thumb and fingers go to the end that is free, from the other side.
+	if (pinches(gives, what) && pinches(takes, what)) takes.body.wrist({ side: "R", from: starts, to: meet + 0.12, way: (frame) => { const { turn } = gives.body.placed("HandR", Math.min(frame, met)); return { point: turned(turn, [0, 1, 0]), palm: turned(turn, [-1, 0, 0]) }; } });
 	// It stays as it is, so who takes it sees the side that was held out to them.
 	turnOver(takes, what, Math.max(0, meet - 0.7), gives.over.get(what) ? 0 : 180);
 	// A bag or a plate goes round in the hand again, its front to where they look.
@@ -231,10 +256,11 @@ export function actTogether(stage: Stage, name: TogetherName, { who, from, to, a
 			const away = hover(from, to), starts = from - 0.26;
 			if (at && !("who" in at)) {
 				// Something that stands there: its front, a little above the elbow.
-				const front = at.front ?? [0, 0, 1], spot: Vec3 = [at.x, at.y, at.z];
-				stepUp(me, at, armLength(body.rig, "R") * 0.8 + 0.2, starts);
-				stage.face(who, starts, at);
-				stage.watch(body.reach({ side: me.holds ? "L" : "R", from: starts, to, tip: true, calm: true, goal: (frame) => add(spot, front, away(frame)) }));
+				const front = at.front ?? [0, 0, 1], spot: Vec3 = [at.x, at.y, at.z], side = me.holds ? "L" : "R";
+				standBefore(me, at, front, armLength(body.rig, "R") * 0.8 + 0.2, starts);
+				stage.face(who, starts, at, 112);
+				body.wrist({ side, from: starts, to, way: (frame) => ({ point: add([0, -0.2, 0], front, -1), palm: add([0, -0.7, 0], turned(turnOf(0, body.headingOn(frame), 0), [side === "R" ? 1 : -1, 0, 0])) }) });
+				stage.watch(body.reach({ side, from: starts, to, tip: true, calm: true, goal: (frame) => add(spot, front, away(frame)) }));
 				body.lean([[starts - 0.1, { chest: [-3, 0, 0] }], [starts + 0.05, { chest: [6, me.holds ? -10 : 10, 0] }], [to, {}]]);
 				if (!body.looksAt(starts, to)) body.look(starts, to, placeOfTarget(at, stage.player));
 				return;
@@ -271,6 +297,7 @@ function reads(me: Player, what: string, from: number, to: number): void {
 	turnOver(me, what, from, 180);
 	if (READ.has(what)) { body.ease(overPath(what), Math.max(0, from), 180); body.ease(overPath(what), to, 0); }
 	if (!isProp(what) && me.own(what).free) return;
+	if (pinches(me, what)) { showThin(me, from, to, [0, -0.6, 0.8], [1, 0, 0]); return; }
 	body.aim(tiltPath(what), from, to, (frame) => {
 		const { place, turn } = body.placed("HandR", frame), { place: neck, turn: way } = body.placed("Head", frame), { from: low, to: high } = body.skull, eyes = add(neck, turned(way, [0, (low[1] + high[1]) * 0.45, high[2] * 0.8]));
 		const [, y, z] = turned(back(turn), minus(eyes, add(place, turned(turn, heldAt(me, what, shapeOf(me.space(what)).middle, 180)))));

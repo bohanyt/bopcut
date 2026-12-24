@@ -1,6 +1,7 @@
 // Things a blocky character can hold, as boxes in the space of the right wrist (skin pixels: x to the character's
 // left, y up along the hanging arm, z forward). With the forearm raised, z points up and -y away from the character.
 import { COLORS, readColor } from "./colors";
+import type { Pinch } from "./pinch";
 import type { Rgb } from "./skin-face";
 
 type PropBox = { from: [number, number, number]; to: [number, number, number]; color: Rgb };
@@ -19,7 +20,7 @@ const BOXES = {
 export type PropName = keyof typeof BOXES;
 export const PROPS = Object.keys(BOXES) as PropName[];
 /** The space a thing takes, in units, seen from the wrist. */
-export type Space = { from: [number, number, number]; to: [number, number, number]; /** How thick it is where the hand closes around it, when that is not its whole width. */ thick?: number; /** Held by its lower edge: something small still comes out over the hand. */ edge?: boolean };
+export type Space = { from: [number, number, number]; to: [number, number, number]; /** How thick it is where the hand closes around it, when that is not its whole width. */ thick?: number; /** Held by its lower edge: something small still comes out over the hand. */ edge?: boolean; /** Held by its side, between thumb and fingers, where a hand has them. */ pinch?: boolean };
 export function propSpace(name: PropName): Space {
 	const boxes: readonly PropBox[] = BOXES[name], end = (side: "from" | "to", pick: (...values: number[]) => number) => [0, 1, 2].map((axis) => pick(...boxes.map((each) => each[side][axis])) / 16) as [number, number, number];
 	return { from: end("from", Math.min), to: end("to", Math.max) };
@@ -28,9 +29,11 @@ export function propSpace(name: PropName): Space {
  * Where a thing hangs in a hand: `at` from the wrist, turning about it, `shift` what is drawn there. At the end of a
  * blocky fist; in a hand with fingers, something flat has its edge in them and anything else lies in the palm.
  */
-export function inHand({ from, to, thick = to[0] - from[0], edge }: Space, { hand, fingers }: { /** How long the hand is, in units. */ hand: number; fingers?: boolean }): { at: [number, number, number]; shift: [number, number, number] } {
+export function inHand({ from, to, thick = to[0] - from[0], edge, pinch }: Space, { hand, fingers, pinch: thin }: { /** How long the hand is, in units. */ hand: number; fingers?: boolean; pinch?: Pinch }): { at: [number, number, number]; shift: [number, number, number] } {
 	if (!fingers) return { at: [0, 0, 0], shift: [0, 0, 0] };
-	const middle = [0, 1].map((axis) => (from[axis] + to[axis]) / 2);
+	const middle = [0, 1, 2].map((axis) => (from[axis] + to[axis]) / 2), wide = to[0] - from[0];
+	// From between thumb and fingers it goes on past the palm's side, and nearly all of it is seen.
+	if (pinch && thin) return { at: [thin.at[0] + wide / 2 - Math.min(0.25 * wide, 0.16 * hand), thin.at[1], thin.at[2]], shift: [-middle[0], -middle[1], -middle[2]] };
 	return { at: [0.12 * hand + thick / 2, -0.52 * hand, 0], shift: [-middle[0], -middle[1], edge ? Math.max(0, 0.4 * hand + 0.5 * (to[2] - from[2]) - to[2]) : 0] };
 }
 export const propBoxes = (name: PropName): readonly PropBox[] => BOXES[name];

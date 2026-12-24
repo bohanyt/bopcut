@@ -2,9 +2,10 @@ import { expect, test } from "bun:test";
 import { inHand, propSpace } from "@/model3d/blocky-props";
 import { emptyGeometry, GlbWriter } from "@/model3d/glb-writer";
 import { readOwnThing } from "@/model3d/own-thing";
+import { pinchOf } from "@/model3d/pinch";
 import { CANVAS_UNITS } from "@/space3d/units";
 import type { AgentElement } from "../elements";
-import { minus, size, turnOf, turned, type Vec3 } from "./rig";
+import { back, BLOCKY_RIG, minus, size, turnOf, turned, type Vec3 } from "./rig";
 import { buildAnimation, readAnimation, readThings, thingsHeld } from "./script";
 
 /** A box as a file: its size and where its middle is, in the file's units. */
@@ -98,6 +99,41 @@ test("a small card comes out over the hand that holds its edge, and a larger one
 	expect(over(0.17)).toBeGreaterThan(0.18);
 	expect(over(0.4)).toBeCloseTo(0.4 - 1 / 16);
 	expect(over(0.17, { at: 0.5 })).toBeCloseTo(0.085);
+});
+
+test("whoever taps a machine stands before it, turned to it, and the camera sees both from the side", () => {
+	const { animation } = read({ cast: [{ who: "Ann", at: "middle" }, { who: "Dad", at: "left" }], things: [{ what: "Machine", at: "right" }], actions: [{ who: "Ann", do: "tap", at: "Machine", when: 1.5, until: 3 }, { who: "Ann", do: "look", at: "Dad", when: 4 }], shots: [{ shot: "close", on: "Ann", when: 0 }, { shot: "close", on: "Ann", when: 1.4 }, { shot: "close", on: "Ann", when: 3.5 }] });
+	const { scenes, notes } = buildAnimation(animation, { canvas, assets, id: "a" }), clips = scenes[0].compound!.elements!, named = (name: string) => clips.find((clip) => clip.name === name)!;
+	expect(notes).toEqual([]);
+	const ann = named("Ann"), foot = placeOn(named("Machine"), [2, 0, 1], 0), place = (time: number) => ["X", "Z"].map((axis) => valueAt(ann, `transform.position${axis}`, time) / pixels), [x, z] = place(2.4);
+	const way = [foot[0] - x, foot[2] - z], heading = (valueAt(ann, "rotationY", 2.4) * Math.PI) / 180;
+	// She faces it, with an arm's length between them.
+	expect((way[0] * Math.sin(heading) + way[1] * Math.cos(heading)) / Math.hypot(...way)).toBeGreaterThan(0.75);
+	expect([Math.hypot(...way) > 0.5, Math.hypot(...way) < 1.6]).toEqual([true, true]);
+	// The second shot looks across, from the viewer's side, at a spot between the two.
+	const camera = clips.filter(({ name }) => name.startsWith("Camera"))[1], orbit = (Number(camera.graphic!.params!.cameraOrbit) * Math.PI) / 180;
+	expect(Math.abs(way[0] * Math.sin(orbit) + way[1] * Math.cos(orbit)) / Math.hypot(...way)).toBeLessThan(0.65);
+	expect(Math.cos(orbit)).toBeGreaterThan(0);
+	expect(Math.abs(Number(camera.params!["transform.positionX"]) / pixels - x)).toBeGreaterThan(0.1);
+	// Dad is behind her by then: the head comes round with the body.
+	for (let time = 0.1; time < 6.9; time += 1 / 30) expect([time, Math.abs(valueAt(ann, "part.Head.rotationY", time + 1 / 30) - valueAt(ann, "part.Head.rotationY", time)) < 25]).toEqual([time, true]);
+});
+
+test("a card is held between thumb and fingers: its front to who reads it, then to who gets it, and the wrist does the turning", () => {
+	const pinch = pinchOf([[0, -0.12, 0.07], [0, -0.2, 0.07]], [[0.015, -0.05, 0.075], [0.026, -0.08, 0.125]], 0.035)!, joints = new Set([...Object.keys(BLOCKY_RIG.joints), "IndexR", "IndexR2", "ThumbR", "ThumbR2"]);
+	const own = { joints, neck: 1.5, hips: 0.75, head: 1, rig: { ...BLOCKY_RIG, hand: 0.24, fingers: true, pinch } }, card = readOwnThing(boxFile([0.17, 0.107, 0.005]));
+	expect([card.space.pinch, readOwnThing(boxFile([0.17, 0.107, 0.005]), { grip: "edge" }).space.pinch, ticket.space.pinch, readOwnThing(boxFile([0.2, 0.36, 0.01]), { grip: "pinch" }).space.pinch]).toEqual([true, undefined, undefined, true]);
+	const { animation } = read({ cast: [{ who: "Ann", at: "left", holds: "Ticket" }, { who: "Dad", at: "right" }], actions: [{ who: "Ann", do: "check", when: 0.6 }, { who: "Ann", do: "offer", when: 2 }, { who: "Dad", do: "take", when: 3.4 }, { who: "Dad", do: "check", when: 4.8 }] });
+	const { scenes, notes } = buildAnimation(animation, { canvas, assets: { ...assets, character: (name: string) => ({ mediaId: name, own }), thing: () => ({ mediaId: "t", own: card }) }, id: "a" }), clips = scenes[0].compound!.elements!, named = (name: string) => clips.find((clip) => clip.name === name)!, [clip, ann, dad] = ["Ticket", "Ann", "Dad"].map(named);
+	expect(notes).toEqual([]);
+	const middle = (time: number) => placeOn(clip, [0, 0.0535, 0], time), front = (time: number) => minus(placeOn(clip, [0, 0.0535, 1], time), middle(time));
+	const from = (who: AgentElement, time: number): Vec3 => { const [x, y, z] = middle(time); return turned(back(turnOf(0, valueAt(who, "rotationY", time), 0)), [valueAt(who, "transform.positionX", time) / pixels - x, 1.6 - y, valueAt(who, "transform.positionZ", time) / pixels - z]); };
+	const looksAt = (who: AgentElement, time: number) => { const way = from(who, time), [x, y, z] = turned(back(turnOf(0, valueAt(who, "rotationY", time), 0)), front(time)); return (x * way[0] + y * way[1] + z * way[2]) / size(way); };
+	expect([looksAt(ann, 1.7) > 0.7, looksAt(dad, 3.1) > 0.4, looksAt(dad, 6) > 0.7]).toEqual([true, true, true]);
+	for (let time = 0.1; time < 6.9; time += 1 / 30) expect([time, size(minus(middle(time + 1 / 30), middle(time))) < 0.25]).toEqual([time, true]);
+	// No further than a wrist goes, and it does go somewhere.
+	const wrist = (who: AgentElement, time: number) => { const m = turnOf(...(["X", "Y", "Z"].map((axis) => valueAt(who, `part.HandR.rotation${axis}`, time)) as Vec3)); return (Math.acos(Math.max(-1, Math.min(1, (m[0] + m[4] + m[8] - 1) / 2))) * 180) / Math.PI; };
+	for (const who of [ann, dad]) { const all = Array.from({ length: 200 }, (_, i) => wrist(who, i / 30)); expect([Math.max(...all) > 20, Math.max(...all) < 108]).toEqual([true, true]); }
 });
 
 test("it is there only while it is out", () => {

@@ -2,12 +2,13 @@
 // closed around what is held, as far as that is thick. A blocky hand has none, and nothing here is written for it.
 import type { FingerJoint } from "@/model3d/own-character";
 import { randomOf } from "./alive";
+import type { Pinch } from "@/model3d/pinch";
 import type { Body } from "./body";
 import type { Side } from "./rig";
 import type { ActionName } from "./script";
 
 /** How far the fingers bend from the index to the little one, in degrees; the thumb across the palm; `apart`: spread. */
-export type HandShape = { /** Degrees the palm is turned up from beside the body (below 0: down). */ roll?: number; fingers: readonly [number, number, number, number]; thumb: number; apart?: number; /** How much the ends bend beside that; 1: a little more. */ ends?: number };
+export type HandShape = { /** Degrees the palm is turned up from beside the body (below 0: down). */ roll?: number; fingers: readonly [number, number, number, number]; thumb: number; apart?: number; /** How much the ends bend beside that; 1: a little more. */ ends?: number; /** How the thumb turns at its base instead, in a right hand (degrees). */ thumbAt?: readonly [number, number, number] };
 const all = (bend: number, thumb: number, more: Omit<HandShape, "fingers" | "thumb"> = {}): HandShape => ({ fingers: [bend * 0.92, bend, bend * 1.06, bend * 1.12], thumb, ...more });
 const LOOSE = all(17, 9), OPEN = all(3, -6, { apart: 7 }), POINTS: HandShape = { fingers: [2, 78, 82, 86], thumb: 46 }, FIST = all(80, 48);
 
@@ -35,7 +36,13 @@ export function grip(thick: number, long: number): HandShape {
 	return all(bend, bend * 0.5, { ends: 0.8 });
 }
 
-type Held = { from: number; to: number; shape: HandShape };
+/** Thumb and fingers on both sides of something thin; `open`: 0 closed on it, 1 as it gets there. */
+export function pinching({ bend, ends, thumb }: Pinch, open = 0): HandShape {
+	const by = bend - 20 * open;
+	return { fingers: [by, by + 2, by + 6, by + 10], thumb: 0, ends, thumbAt: thumb.map((angle) => angle * (1 - 0.55 * open)) as [number, number, number] };
+}
+
+type Held = { from: number; to: number; shape: HandShape; /** How the hand is before it closes, and after it lets go. */ opens?: HandShape };
 type Doing = { do: ActionName; from: number; to: number; /** The arms it needs; `flips`: each does what the other one would. */ arms: readonly Side[]; flips?: boolean; /** Until these hands do something else. */ stays: boolean; /** Asked for by name. */ hand?: HandName };
 
 /**
@@ -51,13 +58,13 @@ export function moveFingers(body: Body, joints: ReadonlySet<string>, { doing, he
 			if (shape) steps.push({ from: each.from - 0.08, to: each.stays ? doing.slice(i + 1).find(({ arms }) => arms.includes(side))?.from ?? body.length : each.to, shape });
 		});
 		for (const { from, to } of body.points.filter((point) => point.side === side)) steps.push({ from: from - 0.05, to, shape: POINTS });
-		if (side === "R") for (const { from, to, shape } of held) {
+		if (side === "R") for (const { from, to, shape, opens = OPEN } of held) {
 			// The hand opens before it closes on something, and after it lets go.
-			if (from > 0.05) steps.push({ from: from - 0.36, to: from - 0.03, shape: OPEN });
+			if (from > 0.05) steps.push({ from: from - 0.36, to: from - 0.03, shape: opens });
 			steps.push({ from: from > 0.05 ? from - 0.03 : 0, to, shape });
-			if (to < body.length) steps.push({ from: to, to: to + 0.3, shape: OPEN });
+			if (to < body.length) steps.push({ from: to, to: to + 0.3, shape: opens });
 		}
-		const rolls = steps.some(({ shape }) => shape.roll);
+		const rolls = steps.some(({ shape }) => shape.roll), thumbs = steps.some(({ shape }) => shape.thumbAt);
 		const times = [0, ...steps.flatMap(({ from, to }) => [from, to])], random = randomOf(seed + (side === "R" ? 0.2 : 0.8));
 		// A hand nobody asks anything of still changes now and then.
 		for (let time = 0.4 + random(); time < body.length && body.alive; time += (1.3 + 1.9 * random()) / Math.max(0.5, body.alive)) times.push(time);
@@ -67,14 +74,14 @@ export function moveFingers(body: Body, joints: ReadonlySet<string>, { doing, he
 			if (now && before === `${now.from}`) continue;
 			before = now ? `${now.from}` : "";
 			const by = (random() - 0.5) * (speaks ? 26 : 18) * body.alive, one = (random() - 0.5) * 9 * body.alive;
-			put(body, joints, side, at, now?.shape ?? { ...LOOSE, fingers: LOOSE.fingers.map((bend, i) => Math.max(3, bend + by + one * (i - 1.5) * 0.6)) as [number, number, number, number], thumb: LOOSE.thumb + by * 0.4 }, rolls);
+			put(body, joints, side, at, now?.shape ?? { ...LOOSE, fingers: LOOSE.fingers.map((bend, i) => Math.max(3, bend + by + one * (i - 1.5) * 0.6)) as [number, number, number, number], thumb: LOOSE.thumb + by * 0.4 }, rolls, thumbs);
 		}
 	}
 }
 
 /** Fingers bend about z, to the palm, which looks to the body. */
-function put(body: Body, joints: ReadonlySet<string>, side: Side, time: number, { fingers, thumb, apart = 0, ends = 1, roll }: HandShape, rolls: boolean): void {
-	const sign = side === "R" ? 1 : -1, set = (joint: FingerJoint, axis: "X" | "Z", value: number) => { if (joints.has(joint)) body.ease(`part.${joint}.rotation${axis}`, time, Math.round(value * 10) / 10); };
+function put(body: Body, joints: ReadonlySet<string>, side: Side, time: number, { fingers, thumb, apart = 0, ends = 1, roll, thumbAt }: HandShape, rolls: boolean, thumbs: boolean): void {
+	const sign = side === "R" ? 1 : -1, set = (joint: FingerJoint, axis: "X" | "Y" | "Z", value: number) => { if (joints.has(joint)) body.ease(`part.${joint}.rotation${axis}`, time, Math.round(value * 10) / 10); };
 	if (rolls && joints.has(`Hand${side}`)) body.ease(`part.Hand${side}.rotationY`, time, -sign * (roll ?? 0));
 	// A mitten goes with most of its fingers.
 	const most = (fingers[1] + fingers[2] + fingers[3]) / 3, mitten = fingers[1] - fingers[0] > 30 ? (fingers[0] + most) / 2 : most;
@@ -85,8 +92,10 @@ function put(body: Body, joints: ReadonlySet<string>, side: Side, time: number, 
 		set(`${finger}${side}2`, "Z", sign * bend * 1.08 * ends);
 		set(`${finger}${side}3`, "Z", sign * bend * 0.7 * ends);
 	});
-	set(`Thumb${side}`, "Z", sign * thumb * 0.8);
-	set(`Thumb${side}`, "X", Math.max(0, thumb) * 0.3);
+	const [x, y, z] = thumbAt ?? [Math.max(0, thumb) * 0.3, 0, thumb * 0.8];
+	set(`Thumb${side}`, "Z", sign * z);
+	set(`Thumb${side}`, "X", x);
+	if (thumbs) set(`Thumb${side}`, "Y", sign * y);
 	set(`Thumb${side}2`, "Z", sign * thumb * 0.6);
 	set(`Thumb${side}3`, "Z", sign * thumb * 0.4);
 }

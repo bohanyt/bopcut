@@ -7,7 +7,7 @@ import type { AgentKeyframe } from "../elements";
 import { dips, enliven, RATE, spring } from "./alive";
 import type { Skull } from "@/model3d/own-character";
 import { hipsFor, type Legs, legsOf, planFeet, solveLeg } from "./feet";
-import { add, after, anglesOf, back, between, BLOCKY_RIG, inThere, minus, nearestAngles, type Placed, type Rig, type RigJoint, type Side, size, solveArm, turned, turnOf, unit, type Vec3, type Where } from "./rig";
+import { add, after, anglesOf, back, between, BLOCKY_RIG, handTurn, type HandWay, inThere, LEVEL, minus, nearestAngles, type Placed, type Rig, type RigJoint, type Side, size, solveArm, type Turn, turned, turnOf, unit, type Vec3, type Where, wristOf } from "./rig";
 
 export { RATE };
 type Angles = readonly [number, number, number];
@@ -49,6 +49,8 @@ export function thin(values: readonly number[], off: number): number[] {
 type Step = { time: number; value: number };
 /** A hand that goes to a place in the scene and stays there. `goal`: where, at a frame, for its wrist or, with `tip`, for the end of the hand. */
 export type Reach = { side: Side; from: number; to: number; goal: (frame: number, shoulder: Vec3) => Vec3; tip?: boolean; /** It stops there, instead of swinging past. */ calm?: boolean; /** How near it came, in units. */ off?: number };
+/** Which way a hand is turned for a while, as far as its wrist goes. */
+type Wrist = { side: Side; from: number; to: number; way: (frame: number) => HandWay; share?: number[] };
 type Look = { from: number; to: number; at: (frame: number) => Vec3; /** How much of the way up or down the head goes; the eyes do the rest. */ nods: number };
 /** A blocky head. */
 const SKULL: Skull = { from: [-0.25, 0, -0.25], to: [0.25, 0.5, 0.25] };
@@ -57,6 +59,8 @@ type Motion = { times: number[]; joints: Record<Joint, number[][]>; heading: num
 const REACHES = [2.1, 0.68, 4] as const, REACHES_CALMLY = [4.4, 0.92, 3] as const, LOOKS = [6, 0.72, 2] as const;
 /** No joint turns faster than this, in degrees a second: a long way takes longer, it does not snap. */
 const FASTEST = 900;
+/** A whole body comes round slower, and its head goes just before it. */
+const BODY_FASTEST = 480, HEAD_FASTEST = 620;
 /** How far a head turns aside and up or down, in degrees. */
 const HEAD_ASIDE = 68, HEAD_UP = 34;
 const NAMED = Object.fromEntries(Object.entries(JOINT_KEYS).map(([joint, name]) => [name, joint])) as Partial<Record<RigJoint, Joint>>;
@@ -75,6 +79,9 @@ export class Body {
 	private readonly added = new Map<string, Step[][]>();
 	private readonly eased = new Map<string, Step[]>();
 	private readonly reaches: (Reach & { share?: number[] })[] = [];
+	private readonly wrists: Wrist[] = [];
+	/** How each hand is turned in its forearm on the frames where something asks for it. */
+	private readonly bent = { R: new Map<number, Turn>(), L: new Map<number, Turn>() };
 	private readonly looks: Look[] = [];
 	private readonly aims: { path: string; from: number; to: number; angle: (frame: number) => number }[] = [];
 	private aimed = new Map<string, Map<number, number>>();
@@ -137,6 +144,8 @@ export class Body {
 		});
 	}
 	reach(reach: Reach): Reach { this.reaches.push(reach); return reach; }
+	/** Turns a hand, when it has fingers: a blocky fist looks the same from every side. `way` may ask for anything but the place of this hand. */
+	wrist(wrist: Wrist): void { if (this.rig.fingers) this.wrists.push(wrist); }
 	/** When a hand taps with its finger. */
 	get points(): { side: Side; from: number; to: number }[] { return this.reaches.filter(({ tip }) => tip).map(({ side, from, to }) => ({ side, from, to })); }
 	/** Whether the right hand is held out at a time. */
@@ -170,8 +179,11 @@ export class Body {
 		this.done = false;
 		this.solved.R.clear();
 		this.solved.L.clear();
+		this.bent.R.clear();
+		this.bent.L.clear();
 		this.aimed.clear();
 		for (const reach of this.reaches) delete reach.off;
+		for (const each of [...this.wrists, ...this.reaches]) delete each.share;
 	}
 	/** How many frames there are. */
 	get frames(): number { return this.moves().times.length; }
@@ -230,7 +242,7 @@ export class Body {
 		const goal = {} as Record<Joint, number[][]>;
 		for (const joint of Object.keys(JOINT_KEYS) as Joint[]) goal[joint] = AXES.map((axis) => held(this.goals.get(`${joint}.${axis}`) ?? []));
 		// The head turns first, the rest follows.
-		const wanted = held(this.turns), heading = spring(wanted, [3.3, 0.74, 1]);
+		const wanted = held(this.turns), heading = spring(wanted, [3.3, 0.74, 1], BODY_FASTEST);
 		const along = (axis: "x" | "z") => (this.places.length ? spring(times.map((time) => this.placeAt(time)[axis]), [6, 0.95, 2]) : times.map(() => this.start[axis]));
 		const [x, z] = (["x", "z"] as const).map((axis) => { const way = along(axis); return this.off ? way.map((value, i) => value + this.off![axis][i]) : way; }), feet = planFeet({ x, z, heading, legs, runs: (i) => this.strides.some(({ from, to, run }) => run && times[i] >= from && times[i] <= to) });
 		for (const { from, to, run } of this.strides) {
@@ -271,7 +283,7 @@ export class Body {
 			moved[`fore${side}`][0] = spring(dragged, SPRINGS[`fore${side}`], FASTEST).map((value) => Math.min(3, Math.max(-128, value)));
 			moved[`shin${side}`][0] = moved[`shin${side}`][0].map((value) => Math.max(-2, value));
 		}
-		const first = spring(wanted, [6, 0.85, 3], FASTEST);
+		const first = spring(wanted, [6, 0.85, 3], HEAD_FASTEST);
 		times.forEach((_, i) => {
 			const ahead = limit((first[i] - heading[i]) * 0.9, 50);
 			moved.head[1][i] += ahead;
@@ -328,9 +340,15 @@ export class Body {
 		const { joints, heading, up, x, z } = this.moves(), i = Math.max(0, Math.min(heading.length - 1, frame)), own = this.rig.joints[joint];
 		const above: Placed = own?.on ? this.placed(own.on, i) : { place: [x[i], up[i], z[i]], turn: turnOf(0, heading[i], 0) }, place = add(above.place, turned(above.turn, own?.at ?? BLOCKY_RIG.joints[joint]!.at));
 		const mine = NAMED[joint];
+		if (own && (joint === "HandR" || joint === "HandL")) return { place, turn: after(above.turn, this.handOn(joint === "HandR" ? "R" : "L", i)) };
 		if (!own || !mine) return { place, turn: above.turn };
 		if (joint !== "Body" && joint !== "Chest" && joint !== "Head") this.solve(joint.endsWith("R") ? "R" : "L", i);
 		return { place, turn: after(above.turn, turnOf(joints[mine][0][i], joints[mine][1][i], joints[mine][2][i])) };
+	}
+	/** How a hand is turned in its forearm: by its wrist, and palm up or down as its shape asks. */
+	private handOn(side: Side, frame: number): Turn {
+		const roll = this.moves().eased.get(`part.Hand${side}.rotationY`)?.[frame] ?? 0, bent = this.bent[side].get(frame) ?? LEVEL;
+		return roll ? after(bent, turnOf(0, roll, 0)) : bent;
 	}
 	/** A place seen from a joint that is turned with the character, such as a thing in its hand. */
 	from(joint: RigJoint, at: Vec3, frame: number): Vec3 { const { place, turn } = this.placed(joint, frame); return add(place, turned(turn, at)); }
@@ -347,11 +365,14 @@ export class Body {
 		this.solved[side].add(i);
 		const { joints } = this.moves(), own = this.rig.joints[`Arm${side}`], arm = joints[`arm${side}`], fore = joints[`fore${side}`];
 		const near = this.reaches.filter((reach) => reach.side === side && (reach.share ??= this.share(reach.from, reach.to, reach.calm ? REACHES_CALMLY : REACHES))[i] > 1e-3);
-		if (!own || !near.length) return;
+		const wrists = this.wrists.filter((wrist) => wrist.side === side && (wrist.share ??= this.share(wrist.from, wrist.to, REACHES_CALMLY))[i] > 1e-3);
+		if (!own || (!near.length && !wrists.length)) return;
 		const above: Placed = own.on ? this.placed(own.on, i) : { place: [this.motion!.x[i], this.motion!.up[i], this.motion!.z[i]], turn: turnOf(0, this.motion!.heading[i], 0) };
 		const shoulder = add(above.place, turned(above.turn, own.at)), inside = (at: Vec3) => turned(back(above.turn), minus(at, shoulder));
 		const forearm = this.rig.joints[`Forearm${side}`]?.at ?? [0, 0, 0], hand = this.rig.joints[`Hand${side}`]?.at ?? [0, -0.1, 0];
 		const wrist = (upper: readonly number[], lower: readonly number[]) => add(shoulder, turned(above.turn, turned(upper, add(forearm, turned(lower, hand)))));
+		/** The hand on a forearm that is turned so. */
+		const hangs = (fore: Turn) => wrists.reduce<Turn>((turn, { way, share }) => between(turn, wristOf(after(back(fore), handTurn(side, way(i)))), Math.min(1, share![i])), LEVEL);
 		let both = [turnOf(arm[0][i], arm[1][i], arm[2][i]), turnOf(fore[0][i], fore[1][i], fore[2][i])] as const;
 		const goals = near.map((reach) => {
 			const goal = reach.goal(i, shoulder);
@@ -362,7 +383,8 @@ export class Body {
 			for (let step = 0; reach.tip && step < 4; step++) {
 				stop = add(goal, way, -this.rig.hand);
 				const { arm: turn, bend } = solveArm(this.rig, side, inside(stop));
-				way = turned(above.turn, turned(after(turn, turnOf(-bend, 0, 0)), unit(hand)));
+				const fore = after(above.turn, after(turn, turnOf(-bend, 0, 0)));
+				way = wrists.length ? turned(after(fore, hangs(fore)), [0, -1, 0]) : turned(fore, unit(hand));
 			}
 			// The arm swings there from wherever it was, and a little past it.
 			const full = Math.min(1.2, reach.share![i]), share = full * faces, { arm: turn, bend } = solveArm(this.rig, side, inside(stop));
@@ -370,6 +392,7 @@ export class Body {
 			return { reach, stop, full };
 		});
 		both.forEach((each, joint) => anglesOf(each).forEach((angle, axis) => { (joint ? fore : arm)[axis][i] = angle; }));
+		if (wrists.length) this.bent[side].set(i, hangs(after(above.turn, after(...both))));
 		const there = wrist(...both);
 		for (const { reach, stop, full } of goals) if (Math.abs(full - 1) < 0.06) reach.off = Math.min(reach.off ?? Number.POSITIVE_INFINITY, size(minus(there, stop)));
 	}
@@ -395,7 +418,9 @@ export class Body {
 			for (const { at, share, nods } of looks) {
 				if (Math.abs(share[i]) < 1e-3) continue;
 				const [x, y, z] = turned(back(above.turn), minus(at(i), eyes));
-				aside += (limit((Math.atan2(x, z) * 180) / Math.PI, HEAD_ASIDE) * 0.9 - aside) * share[i];
+				// What is right behind them is on neither side: the head waits for the body to come round.
+				const way = (Math.atan2(x, z) * 180) / Math.PI;
+				aside += (limit(way, HEAD_ASIDE) * Math.min(1, (180 - Math.abs(way)) / 50) * 0.9 - aside) * share[i];
 				// The eyes do the rest of the way down, so the face stays seen.
 				up += (limit((Math.atan2(-y, Math.hypot(x, z)) * 180) / Math.PI, HEAD_UP / 0.65) * 0.65 * nods - up) * share[i];
 				most = Math.max(most, Math.min(1, share[i]));
@@ -428,6 +453,12 @@ export class Body {
 		write("rotationY", heading, 0.4);
 		write("transform.positionY", up.map((value) => -value * pixels), 0.8);
 		if (this.places.length || this.alive || this.off) for (const [axis, values] of [["X", x], ["Z", z]] as const) write(`transform.position${axis}`, values.map((value) => value * pixels), 1.2);
+		for (const side of ["R", "L"] as const) if (this.bent[side].size) {
+			let last: Vec3 = [0, 0, 0];
+			const angles = times.map((_, i) => (last = nearestAngles(anglesOf(this.handOn(side, i)), last)));
+			AXES.forEach((axis, i) => write(`part.Hand${side}.rotation${axis}`, angles.map((each) => each[i]), 0.65));
+			eased.delete(`part.Hand${side}.rotationY`);
+		}
 		for (const [path, values] of eased) write(path, values, 0.4);
 		for (const [path, list] of this.shown) {
 			const sorted = [...list].sort((a, b) => a.time - b.time).filter(({ time }) => time < this.length);

@@ -15,7 +15,7 @@ export type LensName = keyof typeof LENSES;
 export const ANGLES = { level: 0, low: -10, high: 20 } as const;
 export type AngleName = keyof typeof ANGLES;
 /** Times in seconds of the scene. */
-export type Shot = { shot: ShotName; on: string[]; from: number; to: number; move: MoveName; lens?: LensName; angle?: AngleName; /** Its move was asked for: it stays as it is. */ sure?: true };
+export type Shot = { shot: ShotName; on: string[]; from: number; to: number; move: MoveName; lens?: LensName; angle?: AngleName; /** Its move was asked for: it stays as it is. */ sure?: true; /** What the one it is on uses meanwhile, such as a machine: seen from the side, with it. */ uses?: { x: number; z: number } };
 /** Somebody in the scene: where they are at a time, where they look (degrees, 0: the camera's side), whether they sit, and, when it is no blocky character, how high the neck is (units) and how large the head (1: as a blocky one). */
 export type Person = { name: string; at: (time: number) => { x: number; z: number }; facing: (time: number) => number; low: (time: number) => boolean; neck?: number; head?: number };
 
@@ -40,7 +40,7 @@ const upright = (value: number) => ((((value + 180) % 360) + 360) % 360) - 180;
 type View = { x: number; y: number; z: number; distance: number; orbit: number; elevation: number };
 
 /** Where the camera of a shot looks and stands. `blocked`: somebody else is in front of everything it tried. */
-export function viewOf({ shot, on, from, to, move, lens = "natural", angle = "level" }: Shot, people: readonly Person[], canvas: { width: number; height: number }, walls?: { side: number; back: number }): View & { blocked: boolean } {
+export function viewOf({ shot, on, from, to, move, lens = "natural", angle = "level", uses }: Shot, people: readonly Person[], canvas: { width: number; height: number }, walls?: { side: number; back: number }): View & { blocked: boolean } {
 	const time = (from + to) / 2, aspect = canvas.width / canvas.height, { pad, near } = FRAMES[shot], elevation = FRAMES[shot].elevation + ANGLES[angle];
 	// Another lens stands nearer or further, so the people stay as large.
 	const lensed = HALF / Math.tan((LENSES[lens] * Math.PI) / 360);
@@ -79,6 +79,10 @@ export function viewOf({ shot, on, from, to, move, lens = "natural", angle = "le
 		const dx = Math.sin(radians(orbit)), dz = Math.cos(radians(orbit)), ahead = (other.x - x) * dx + (other.z - z) * dz;
 		return ahead > 0.1 && ahead < away + 0.5 && Math.abs((other.x - x) * dz - (other.z - z) * dx) < 0.62;
 	});
+	if (uses) {
+		const way = degrees(Math.atan2(uses.x - x, uses.z - z)), side = [way + 90, way - 90].map(upright).sort((a, b) => Math.abs(a) - Math.abs(b))[0], mine = { x: x + (uses.x - x) * 0.4, z: z + (uses.z - z) * 0.4 };
+		for (const turn of [0, 12, -12, 24, -24, 36, -36]) if (clear(side + turn, distance)) return { ...plain, ...mine, orbit: side + turn };
+	}
 	const start = Math.max(-95, Math.min(95, upright(seen[0].facing(time)) * 0.72));
 	for (const share of [1, 0.8, 0.65]) for (const turn of [0, 18, -18, 32, -32, 46, -46, 60, -60]) {
 		if (Math.abs(start + turn) <= 100 && clear(start + turn, distance * share)) return { ...plain, orbit: start + turn, distance: distance * share };
