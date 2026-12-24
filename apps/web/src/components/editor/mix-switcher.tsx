@@ -171,13 +171,13 @@ export function MixSwitcher() {
 						ref={trigger}
 						variant="ghost"
 						size="sm"
-						className="h-8 min-w-0 shrink gap-1 px-2"
+						className="h-8 min-w-0 shrink gap-1 px-1 sm:px-2"
 						aria-label={`${t("mixes.menu")}: ${open.name}, ${ratio}`}
 						data-mix-switcher
 					>
 						{several && <span className="hidden max-w-[10rem] truncate sm:inline">{open.name}</span>}
-						<span className="text-muted-foreground text-xs tabular-nums">{ratio}</span>
-						<ChevronDown className="size-3.5 opacity-60" />
+						<span className="text-muted-foreground min-w-0 truncate text-xs tabular-nums">{ratio}</span>
+						<ChevronDown className="size-3.5 shrink-0 opacity-60 max-[359px]:hidden" />
 					</Button>
 				</PopoverTrigger>
 				<PopoverContent
