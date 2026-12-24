@@ -315,9 +315,9 @@ function handOver(stage: Stage, giver: string, taker: string, what: string, from
 
 /** How far before what somebody holds out a hand stops until it takes it, in units. */
 const BEFORE = 0.08;
-/** How far a tapping finger is from what it taps: on it at every tap. */
+/** How far a tapping finger is from what it taps: on it at every tap, for long enough to be seen there. */
 const hover = (from: number, to: number) => (frame: number) => {
-	const time = frame / RATE, taps = Math.max(1, Math.floor((to - from - 0.2) / 0.34) + 1), next = Math.max(0, Math.min(taps - 1, Math.round((time - from) / 0.34))), apart = Math.min(1, Math.abs(time - from - next * 0.34) / 0.15);
+	const time = frame / RATE, taps = Math.max(1, Math.floor((to - from - 0.2) / 0.34) + 1), next = Math.max(0, Math.min(taps - 1, Math.round((time - from) / 0.34))), apart = Math.min(1, Math.max(0, Math.abs(time - from - next * 0.34) - 0.04) / 0.12);
 	return 0.15 * apart * apart * (3 - 2 * apart);
 };
 
