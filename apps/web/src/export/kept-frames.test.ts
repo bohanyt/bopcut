@@ -168,10 +168,11 @@ describe("kept frames", () => {
 		expect([...fakes.files.keys()]).toEqual(["b.0"]);
 	});
 
-	test("encoders are told apart by their codec header", () => {
+	test("encoders are told apart by their codec header and color range", () => {
 		expect(sameDecoder(config, { ...config, description: new Uint8Array([1, 100, 0, 10]).buffer })).toBe(true);
 		expect(sameDecoder(config, { ...config, description: new Uint8Array([1, 100, 0, 11]) })).toBe(false);
 		expect(sameDecoder(config, { ...config, codec: "avc1.4d000a" })).toBe(false);
 		expect(sameDecoder({ codec: "vp09.00.10.08" }, { codec: "vp09.00.10.08" })).toBe(true);
+		expect(sameDecoder({ codec: "vp09.00.10.08", colorSpace: { fullRange: true } }, { codec: "vp09.00.10.08", colorSpace: { fullRange: false } })).toBe(false);
 	});
 });

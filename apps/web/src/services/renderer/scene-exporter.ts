@@ -4,7 +4,6 @@ import {
 	Output,
 	Mp4OutputFormat,
 	WebMOutputFormat,
-	CanvasSource,
 	AudioBufferSource,
 	EncodedVideoPacketSource,
 	NullTarget,
@@ -29,6 +28,7 @@ import { waitWithAbort } from "@/utils/abort";
 import { createExportOutput } from "@/export/output-file";
 import { VideoEncoderUnsupported, decoderConfigOf, findVideoEncoding } from "@/export/video-encoding";
 import { type KeptFrames, sameDecoder } from "@/export/kept-frames";
+import { canvasFrames } from "@/export/tv-range";
 import { GraphicsDeviceError } from "./device-lifecycle";
 
 type ExportParams = {
@@ -88,27 +88,31 @@ type FrameEncoder = {
  * Encodes the canvas into `track`, which already has packets from a stopped export. A track has one source, so
  * the encoder runs in an output of its own that writes nowhere, and its packets go on to the track.
  */
-async function encodeInto({ track, kept, canvas, config, format, metadata }: {
-	track: EncodedVideoPacketSource; kept: VideoDecoderConfig; canvas: HTMLCanvasElement; config: VideoEncodingConfig; format: VideoExportFormat; metadata: { frameRate?: number };
+async function encodeInto({ track, kept, canvas, config, format, metadata, tvRange }: {
+	track: EncodedVideoPacketSource; kept: VideoDecoderConfig; canvas: HTMLCanvasElement; config: VideoEncodingConfig; format: VideoExportFormat; metadata: { frameRate?: number }; tvRange: boolean;
 }): Promise<FrameEncoder> {
 	const output = new Output({ format: format === "webm" ? new WebMOutputFormat() : new Mp4OutputFormat({ fastStart: false }), target: new NullTarget() });
 	let passed: Promise<void> = Promise.resolve();
-	const source = new CanvasSource(canvas, {
-		...config,
-		onEncodedPacket: (packet, meta) => {
-			config.onEncodedPacket?.(packet, meta);
-			passed = passed.then(() => {
-				if (meta?.decoderConfig && !sameDecoder(meta.decoderConfig, kept)) throw new OtherEncoder();
-				return track.add(packet, meta);
-			});
-			passed.catch(() => {}); // Said by the next add or close.
+	const { source, add } = canvasFrames({
+		canvas,
+		tvRange,
+		config: {
+			...config,
+			onEncodedPacket: (packet, meta) => {
+				config.onEncodedPacket?.(packet, meta);
+				passed = passed.then(() => {
+					if (meta?.decoderConfig && !sameDecoder(meta.decoderConfig, kept)) throw new OtherEncoder();
+					return track.add(packet, meta);
+				});
+				passed.catch(() => {}); // Said by the next add or close.
+			},
 		},
 	});
 	output.addVideoTrack(source, metadata);
 	await output.start();
 	return {
 		async add(timestamp, duration) {
-			await source.add(timestamp, duration);
+			await add(timestamp, duration);
 			await passed;
 		},
 		async close() {
@@ -296,26 +300,33 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 			};
 			const metadata = this.format === "webm" ? { frameRate: fpsFloat } : {};
 
+			/** What the encoder's video looks like, or null when it cannot be found out in time. */
+			const tryEncoder = (tvRange: boolean) => {
+				const { promise: none, resolve: giveUp } = Promise.withResolvers<null>();
+				const limit = setTimeout(() => giveUp(null), PROBE_MS);
+				return waitWithAbort(Promise.race([decoderConfigOf({ config, width, height, metadata, tvRange }), none]), signal).catch((error) => {
+					signal?.throwIfAborted();
+					console.warn("The encoder could not be tried before the export.", error);
+					return null;
+				}).finally(() => clearTimeout(limit));
+			};
+			// A browser without a graphics card writes full range colors by itself (see tv-range.ts).
+			const tvRange = encoding.encoder === "software" && (await tryEncoder(false))?.colorSpace?.fullRange === true;
+
 			// The frames a stopped export left are used when this encoder's go into one track with them.
 			const keptConfig = kept?.decoderConfig;
 			if (kept && keptConfig) {
-				const { promise: none, resolve: giveUp } = Promise.withResolvers<null>();
-				const limit = setTimeout(() => giveUp(null), PROBE_MS);
-				const mine = await waitWithAbort(Promise.race([decoderConfigOf({ config, width, height, metadata }), none]), signal).catch((error) => {
-					signal?.throwIfAborted();
-					console.warn("The encoder could not be compared with the stopped export's.", error);
-					return null;
-				}).finally(() => clearTimeout(limit));
+				const mine = await tryEncoder(tvRange);
 				if (!mine || !sameDecoder(mine, keptConfig) || kept.frames >= frameCount) await kept.restart();
 			}
 			const firstNew = kept?.frames ?? 0;
 			const track = firstNew > 0 ? new EncodedVideoPacketSource(codec) : null;
-			const canvasSource = track ? null : new CanvasSource(canvas, { ...config, onEncodedPacket });
+			const drawn = track ? null : canvasFrames({ canvas, config: { ...config, onEncodedPacket }, tvRange });
 
 			// WebM writes a default duration for its blocks. MP4 can time a shorter last sample;
 			// omitting the fixed-rate metadata lets it use a finer timescale for that sample.
 			// One packet per frame.
-			output.addVideoTrack(track ?? canvasSource!, reserve ? { ...metadata, maximumPacketCount: frameCount + 8 } : metadata);
+			output.addVideoTrack(track ?? drawn!.source, reserve ? { ...metadata, maximumPacketCount: frameCount + 8 } : metadata);
 
 			let audioSource: AudioBufferSource | null = null;
 			if (this.audio) {
@@ -402,8 +413,8 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 					continue;
 				}
 				frameEncoder ??= track
-					? await step("starting", encodeInto({ track, kept: keptConfig!, canvas, config: { ...config, onEncodedPacket }, format: this.format, metadata }))
-					: { add: (timestamp, duration) => canvasSource!.add(timestamp, duration), close: async () => canvasSource!.close(), cancel: () => {} };
+					? await step("starting", encodeInto({ track, kept: keptConfig!, canvas, config: { ...config, onEncodedPacket }, format: this.format, metadata, tvRange }))
+					: { add: drawn!.add, close: async () => drawn!.source.close(), cancel: () => {} };
 				const began = performance.now();
 				await step("rendering", this.renderer.render({ node: rootNode, time: timeTicks, signal: workSignal }));
 				signal?.throwIfAborted();
