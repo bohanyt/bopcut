@@ -24,7 +24,7 @@ export function grip(thick: number, long: number): HandShape {
 }
 
 type Held = { from: number; to: number; shape: HandShape };
-type Doing = { do: ActionName; from: number; to: number; /** Until the hands do something else. */ stays: boolean };
+type Doing = { do: ActionName; from: number; to: number; /** The arms it needs; `flips`: each does what the other one would. */ arms: readonly Side[]; flips?: boolean; /** Until these hands do something else. */ stays: boolean };
 
 /**
  * The fingers of one character over a scene. `held`: when its right hand holds something, and how; `talks`: when it
@@ -35,8 +35,8 @@ export function moveFingers(body: Body, joints: ReadonlySet<string>, { doing, he
 		if (![...joints].some((name) => new RegExp(`^(Thumb|Index|Middle|Ring|Pinky|Fingers)${side}`).test(name))) continue;
 		const steps: { from: number; to: number; shape: HandShape }[] = [];
 		doing.forEach((each, i) => {
-			const shape = SHAPES[each.do]?.[side];
-			if (shape) steps.push({ from: each.from - 0.08, to: each.stays ? doing[i + 1]?.from ?? body.length : each.to, shape });
+			const shape = each.arms.includes(side) ? SHAPES[each.do]?.[each.flips ? (side === "R" ? "L" : "R") : side] : undefined;
+			if (shape) steps.push({ from: each.from - 0.08, to: each.stays ? doing.slice(i + 1).find(({ arms }) => arms.includes(side))?.from ?? body.length : each.to, shape });
 		});
 		for (const { from, to } of body.points.filter((point) => point.side === side)) steps.push({ from: from - 0.05, to, shape: POINTS });
 		if (side === "R") for (const { from, to, shape } of held) {

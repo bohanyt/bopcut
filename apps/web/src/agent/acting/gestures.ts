@@ -1,15 +1,16 @@
 // The gestures of a blocky character by name: what each does to the body (see body.ts), and to the face.
 import { FACE_FORWARD } from "@/model3d/blocky-character";
 import type { Body, Pose } from "./body";
+import type { Mover } from "./moves";
 import { CARRY, SIT } from "./body";
 
 /** `hands`: it needs the arms, so two at once cannot be. `length`: seconds, when no end is given. `stays`: it holds until something else. */
-type Gesture = { what: string; hands?: boolean; length: number; stays?: boolean; act: (body: Body, from: number, to: number, words: readonly number[], carries: boolean) => void };
+export type Gesture = { what: string; hands?: boolean; /** Only the right arm, or the left one when asked. */ arm?: true; length: number; stays?: boolean; act: (body: Mover, from: number, to: number, words: readonly number[], carries: boolean) => void };
 
 const every = (from: number, to: number, step: number) => Array.from({ length: Math.max(0, Math.ceil((to - from) / step - 1e-6)) }, (_, i) => from + i * step);
 const crouch: Pose = { chest: [14, 0, 0], legR: [-24, 0, -3], legL: [-24, 0, 3], shinR: [48, 0, 0], shinL: [48, 0, 0] };
 /** Hops with this pose in the air. */
-function hops(body: Body, from: number, to: number, height: number, air: Pose): void {
+function hops(body: Mover, from: number, to: number, height: number, air: Pose): void {
 	const starts = every(from, Math.max(to - 0.3, from + 0.05), 0.56);
 	for (const at of starts) {
 		body.hop(at, height, 0.42);
@@ -36,9 +37,9 @@ export const GESTURES = {
 		},
 	},
 	shrug: strikes("does not know or care", { chest: [5, 0, 0] }, { armR: [-8, -28, -26], armL: [-8, 28, 26], foreR: [-88, 0, -24], foreL: [-88, 0, 24], chest: [-5, 0, 3], head: [5, 0, 13] }, 1.1),
-	point: strikes("an arm straight ahead, at whoever they face", { armR: [-28, 0, -8], foreR: [-112, 0, 0], chest: [-4, -12, 0] }, { armR: [-86, 0, 3], foreR: [-3, 0, 0], chest: [8, 12, 0], head: [4, -6, 0] }, 1),
+	point: { arm: true, ...strikes("an arm straight ahead, at whoever they face", { armR: [-28, 0, -8], foreR: [-112, 0, 0], chest: [-4, -12, 0] }, { armR: [-86, 0, 3], foreR: [-3, 0, 0], chest: [8, 12, 0], head: [4, -6, 0] }, 1) },
 	wave: {
-		what: "hello or bye", hands: true, length: 1.4,
+		what: "hello or bye", hands: true, arm: true, length: 1.4,
 		act: (body, from, to) => {
 			body.pose(from, { armR: [-20, 0, -138], head: [0, 0, 8] });
 			every(from + 0.12, to - 0.15, 0.17).forEach((at, i) => body.pose(at, { foreR: [-10, 0, i % 2 ? -40 : 14] }));
@@ -91,11 +92,11 @@ export const GESTURES = {
 		act: (body, from, to) => { every(from, to, 0.11).forEach((at, i) => { const side = i % 2 ? -9 : 9; body.pose(at, { armR: [-30, 8, 4], armL: [-30, -8, -4], foreR: [-58 - side, 0, 0], foreL: [-58 + side, 0, 0], head: [8, side / 4, 0] }); }); body.back(to); },
 	},
 	"hold-out": {
-		what: "hands over what they hold, and stays", hands: true, length: 0.6, stays: true,
+		what: "hands over what they hold, and stays", hands: true, arm: true, length: 0.6, stays: true,
 		act: (body, from) => { body.pose(from - 0.1, { armR: [-10, 0, -8], foreR: [-108, 0, 0], chest: [-6, -10, 0] }); body.settle(from + 0.05, { armR: [-72, 0, 4], foreR: [-14, 0, 0], chest: [7, 0, 0] }); },
 	},
 	"hold-up": {
-		what: "lifts what they hold for all to see, and stays", hands: true, length: 0.6, stays: true,
+		what: "lifts what they hold for all to see, and stays", hands: true, arm: true, length: 0.6, stays: true,
 		act: (body, from) => { body.pose(from - 0.06, { armR: [12, 0, -8], foreR: [-52, 0, 0], chest: [5, 0, 0] }); body.settle(from + 0.06, { armR: [-62, 0, -14], foreR: [-58, 0, 0] }); body.pose(from + 0.06, { chest: [-6, 0, 0], head: [-5, 0, 5] }); body.back(from + 0.4, "chest", "head"); },
 	},
 	"cross-arms": holds("arms crossed, and stays", { armR: [-109, 59, 64], foreR: [-50, 0, 0], armL: [-65, -66, -41], foreL: [-42, 0, 0], chest: [-6, 0, 0], head: [-5, 0, 6] }),
