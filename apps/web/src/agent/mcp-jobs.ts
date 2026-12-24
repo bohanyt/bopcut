@@ -34,6 +34,8 @@ import type { WordsOptions } from "@/transcription/hosted-words-server";
 import type { Runner } from "@/retrieval/server";
 import { act } from "./acting/act";
 import { makeAnimation } from "./acting/make";
+import { makeStory } from "./story/make";
+import { hearSource, sourceOf } from "./story/source";
 import { type JoinedRecording, joinRecordingCommand, PLANNED } from "./join-recording";
 
 /**
@@ -72,7 +74,7 @@ export type JobContext = {
 	/** The draft tools for work that outlives its request: with a signal and a wait of its own. */
 	drafts: (signal: AbortSignal, waitMs: number) => DraftContext;
 };
-type Kind = "export" | "frames" | "words" | "link" | "voice" | "separate" | "denoise" | "cutout" | "upscale" | "remove" | "reverse" | "stabilize" | "model" | "rig" | "convert" | "join" | "import" | "update" | "animation" | "acting";
+type Kind = "export" | "frames" | "words" | "link" | "voice" | "separate" | "denoise" | "cutout" | "upscale" | "remove" | "reverse" | "stabilize" | "model" | "rig" | "convert" | "join" | "import" | "update" | "animation" | "acting" | "story";
 type Job = {
 	id: string; kind: Kind; projectId: string | null; startedAt: number; finishedAt?: number; stage: string;
 	status: "running" | "done" | "failed" | "cancelled"; result?: Record<string, unknown>; error?: string;
@@ -197,12 +199,19 @@ async function describe(job: Job, { workspace, filesRoot }: JobContext): Promise
 			`${Array.isArray(result.check) ? " check says what looks wrong in it, and when: put that right first." : ""}`;
 		return { value };
 	}
+	if (job.kind === "story") {
+		const need = result.need as unknown[] | undefined;
+		value.message = `The story is on the timeline of ${String(result.projectId)}: ${String(result.seconds)} s. Look at it: get_frames with times ${JSON.stringify((result.look as { times: number[] }).times)}. ` +
+			`To change something, call make_story again with this projectId, the same name and the whole plan: it takes the place of this one, and changes by hand stay.${need ? ` ${need.length === 1 ? "One picture is" : `${need.length} pictures are`} still to be found (need): give them a file, or ask the person.` : ""}`;
+		return { value };
+	}
 	if (job.kind === "acting") {
 		value.message = `${(result.acting as string[]).join(", ")} act in ${String(result.scene)} now. Look at it: get_frames with times ${JSON.stringify((result.look as { times: number[] }).times)}. To change something, call act again with everything they do: they act anew. ` +
 			`One Undo takes it back.${Array.isArray(result.check) ? " check says what looks wrong in it, and when: put that right first." : ""}`;
 		return { value };
 	}
 	if (job.kind === "words") {
+		if (result.file) return { value };
 		value.message = result.already
 			? `${String(result.media)} already has its words (${String(result.words)}). Pass again: true to have them heard again.`
 			: !result.words ? `Nobody speaks in ${String(result.media)}, as far as the service could hear.`
@@ -371,6 +380,28 @@ export async function renderFrames(args: Args, projectId: string, context: JobCo
 	const request = parseFrameInput({ times: args.times, elements: args.elements, noteId: args.noteId, sceneId: args.sceneId,
 		width: args.width, area: args.area, angles: args.angles, format: args.format, transparent: args.transparent, allowMissing: args.allowMissing });
 	const job = await startRender("frames", projectId, request, context);
+	await waitFor(job, context.jobWaitMs, context.signal);
+	return describe(job, context);
+}
+
+/** What is said in a file of the media folder that is in no project yet, or in a part of it, as read_link gives it. */
+export async function getFileWords({ file, from, to, projectId, media, ...rest }: Args, context: JobContext): Promise<JobAnswer> {
+	const time = (value: unknown) => value === undefined || (typeof value === "number" && Number.isFinite(value) && value >= 0);
+	if (typeof file !== "string" || !file.trim()) throw new Error("Pass file as a path from find_media.");
+	if (media !== undefined || Object.keys(rest).length) throw new Error(`file goes with from and to only: leave out ${[...(media !== undefined ? ["media"] : []), ...Object.keys(rest)].join(", ")}.`);
+	if (!time(from) || !time(to)) throw new Error("Pass from and to as seconds of the file.");
+	const controller = new AbortController(), { signal } = controller;
+	const job = track("words", typeof projectId === "string" ? projectId : null, controller, "hearing the words", async () => {
+		const source = await sourceOf(file, null, { filesRoot: context.filesRoot, signal });
+		if (source.type === "image") throw new Error(`${file} is a picture: nobody speaks in it.`);
+		if (!source.seconds) throw new Error(`How long ${file} is cannot be read.`);
+		const start = (from as number | undefined) ?? 0, end = Math.min(source.seconds, (to as number | undefined) ?? Infinity);
+		if (end <= start) throw new Error(`${file} is ${source.seconds.toFixed(1)} s long: nothing lies between ${start} and ${String(to ?? end)}.`);
+		const { words, key, failed } = await hearSource(source, { from: start, to: end }, { ...context, signal });
+		if (!words) throw new Error(key ?? `The words of ${file} could not be heard: ${failed}`);
+		const clip = sourceTranscript({ id: file, name: source.name, duration: source.seconds, words: words.map((word) => ({ ...word, start: word.start + start, end: word.end + start })) });
+		return { file, seconds: Math.round(source.seconds * 10) / 10, words: words.length, text: words.length ? packTranscript([clip], "source", clip.end, { from: start, to: end }) : "Nobody speaks there, as far as could be heard." };
+	});
 	await waitFor(job, context.jobWaitMs, context.signal);
 	return describe(job, context);
 }
@@ -707,6 +738,20 @@ export async function actJob(args: Args, context: JobContext): Promise<JobAnswer
 }
 
 /** Makes a whole blocky animation from names (see acting/make). */
+export async function makeStoryJob(args: Args, context: JobContext): Promise<JobAnswer> {
+	const controller = new AbortController(), { signal } = controller;
+	const job = track("story", typeof args.projectId === "string" ? args.projectId : null, controller, "reading the plan", async (running) => {
+		const result = await makeStory(args, {
+			filesRoot: context.filesRoot, workspace: context.workspace, words: context.words, tts: context.tts, signal,
+			drafts: context.drafts(signal, ANIMATION_WAIT_MS), stage: (stage) => { running.stage = stage; },
+		});
+		running.projectId = result.projectId;
+		return result;
+	});
+	await waitFor(job, context.jobWaitMs, context.signal);
+	return describe(job, context);
+}
+
 export async function makeAnimationJob(args: Args, context: JobContext): Promise<JobAnswer> {
 	const controller = new AbortController(), { signal } = controller;
 	const job = track("animation", typeof args.projectId === "string" ? args.projectId : null, controller, "reading the description", async (running) => {

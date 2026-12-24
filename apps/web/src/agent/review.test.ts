@@ -210,6 +210,17 @@ test("reviews reserve the renderer and microphone before starting", async () => 
 	expect(reserveReview(true)).toBeNull();
 });
 
+test("a cut that comes a frame's rounding into a word is no cut word, as cut: words would leave it (L060)", () => {
+	const [root] = fixture();
+	root.tracks.overlay = [];
+	root.tracks.main.elements = [];
+	root.tracks.audio = [{ id: "voice", name: "Voice", type: "audio", muted: false, elements: [audio("clip", 1, 3)] }];
+	const cuts = (start: number) => inspectTimeline(root, [root], [{ id: "media-clip", name: "Voice", words: [{ text: "word", start, end: start + 0.4 }] }], { width: 640, height: 360 }, 12, 30).findings.filter(({ kind }) => kind === "cut-word");
+	const { trimStart, duration } = root.tracks.audio[0].elements[0], ends = (trimStart + duration) / t(1);
+	expect(cuts(ends - 0.013)).toEqual([]);
+	expect(cuts(ends - 0.1)).toHaveLength(1);
+});
+
 test("a nested cut reports the selected root time and the actual clip ID", () => {
 	const [root] = fixture();
 	root.tracks.overlay = [];

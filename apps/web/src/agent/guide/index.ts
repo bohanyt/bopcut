@@ -63,6 +63,7 @@ const LISTS = {
 /** What people call things that have another name here. */
 const ALSO: Record<string, string> = Object.fromEntries(Object.entries({
 	animation: "animate-3d animated cartoon character characters minecraft skin skins blocky 3d scene scenes light3d camera3d light lights lighting camera cameras gesture gestures pose poses walk roblox make_animation make_character",
+	narrated: "make_story story storytelling narration narrator narrate recap explainer documentary script voiceover voice-over",
 	act: "acting perform gesturing own-scene character-acting",
 	keyframes: "keyframe key keys ease easing easings ease-in ease-out ease-in-out smooth motion-path",
 }).flatMap(([topic, words]) => words.split(" ").map((word) => [word, topic])));

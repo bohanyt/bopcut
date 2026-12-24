@@ -15,6 +15,7 @@ import { textNumber } from "@/text/style";
 import { FONT_SIZE_SCALE_REFERENCE } from "@/text/typography";
 import { createAudioGainResolver, getElementFades, isElementMuted } from "@/timeline/audio-state";
 import type { TimelineElement, TScene } from "@/timeline";
+import { WORD_TOLERANCE } from "@/timeline/word-cuts";
 import { TICKS_PER_SECOND } from "@/wasm";
 import type { TranscriptMedia } from "./packed-transcript";
 import type { visibleRangeElements } from "./range-view-project";
@@ -185,7 +186,8 @@ export function cutWordFindings(sounds: AudibleSound[], assets: Map<string, Revi
 			if (at < windowStart || at > windowEnd) continue;
 			const source = entering ? sound.src : sound.srcEnd;
 			if (!sound.audible(at + (entering ? 0.005 : -0.005))) continue;
-			const word = words.find((w) => w.start + 0.001 < source && source < w.end - 0.001);
+			// As close to a word as a cut on a frame comes is not in it, as for cut: "words", which this sends to.
+			const word = words.find((w) => w.start + WORD_TOLERANCE < source && source < w.end - WORD_TOLERANCE);
 			if (!word) continue;
 			const continued = sounds.some((other) => other !== sound && other.mediaId === sound.mediaId &&
 				Math.abs((entering ? other.to : other.from) - at) < 1e-5 &&

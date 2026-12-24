@@ -42,8 +42,8 @@ const QUIET_GAIN = 12;
 
 /** `pauseLevel`: the level (dBFS) the pauses are under, above PAUSE_LEVEL over a louder background. */
 export type AudioScan = { pauses: [number, number][]; frames: FrameLoudness | null; pauseLevel?: number };
-/** Reads one audio track of the file (`track`, 0-based among its audio tracks; the first by default). */
-export type Scan = (file: string, options: { loudness: boolean; track?: number }, signal: AbortSignal) => Promise<AudioScan>;
+/** Reads one audio track of the file (`track`, 0-based among its audio tracks; the first by default), or of a `span` of it, whose times then start at 0. */
+export type Scan = (file: string, options: { loudness: boolean; track?: number; span?: { from: number; to: number } }, signal: AbortSignal) => Promise<AudioScan>;
 
 /**
  * A file's pauses of 0.1 s or more and, when asked, its loudness every 0.1 s as the editor's stereo mix
@@ -57,11 +57,11 @@ export const ffmpegScan: Scan = (file, options, signal) => scanOnce(file, option
 
 class NoPeakFilters extends Error {}
 
-function scanOnce(file: string, { loudness, track = 0 }: { loudness: boolean; track?: number }, signal: AbortSignal, peaks: boolean): Promise<AudioScan> {
+function scanOnce(file: string, { loudness, track = 0, span }: Parameters<Scan>[1], signal: AbortSignal, peaks: boolean): Promise<AudioScan> {
 	const [exe, ...args] = toolsFromEnv().ffmpeg;
 	const filter = `${peaks ? `${PEAK_FILTERS},` : ""}silencedetect=noise=${PAUSE_LEVEL}dB:d=0.1${loudness ? ",ebur128=peak=true:framelog=info" : ""}`;
 	return withJobSlot(signal, () => new Promise((resolve, reject) => {
-		const child = inBackground(spawn(exe, [...args, "-hide_banner", "-nostats", "-loglevel", "info", "-i", file, ...ffmpegAudioMap(track), "-af", filter, "-f", "null", "-"],
+		const child = inBackground(spawn(exe, [...args, "-hide_banner", "-nostats", "-loglevel", "info", ...(span ? ["-ss", span.from.toFixed(3)] : []), "-i", file, ...(span ? ["-t", (span.to - span.from).toFixed(3)] : []), ...ffmpegAudioMap(track), "-af", filter, "-f", "null", "-"],
 			{ windowsHide: true, signal, stdio: ["ignore", "ignore", "pipe"] }));
 		const frames = frameCollector();
 		const windows = peakCollector();

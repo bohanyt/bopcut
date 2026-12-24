@@ -123,13 +123,13 @@ test("initialize negotiates the protocol version and lists the tools, marking th
 	}
 	for (const name of optional) expect(MCP_TOOLS.find((tool) => tool.name === name)?.annotations.destructiveHint).toBe(true);
 	options = closedEditor;
-	const writers = ["create_project", "make_character", "add_to_brief", "propose_candidates", "set_script", "set_glossary", "get_words", "read_link", "save_takes", "save_editor_timeline", "plan_clean_takes", "submit_draft", "export_video", "get_frames", "save_version", "reduce_noise", "cut_out_character", "remove_area", "reverse_clip", "stabilize_clip", "convert_video", "join_recording", "apply_ops", "import_bundle", "update_project", "make_animation", "act", "cancel_job"];
+	const writers = ["create_project", "make_character", "add_to_brief", "propose_candidates", "set_script", "set_glossary", "get_words", "read_link", "save_takes", "save_editor_timeline", "plan_clean_takes", "submit_draft", "export_video", "get_frames", "save_version", "reduce_noise", "cut_out_character", "remove_area", "reverse_clip", "stabilize_clip", "convert_video", "join_recording", "apply_ops", "import_bundle", "update_project", "make_animation", "make_story", "act", "cancel_job"];
 	for (const tool of tools) {
 		expect(tool).toMatchObject({ inputSchema: { type: "object" }, annotations: { readOnlyHint: !writers.includes(tool.name) } });
 	}
 	const destructive = tools.filter(({ annotations }: { annotations: { destructiveHint: boolean } }) => annotations.destructiveHint);
 	// reduce_noise, cut_out_character, remove_area, reverse_clip and stabilize_clip need nothing installed, and replace overwrites an earlier file, as separate_voice does.
-	expect(destructive.map(({ name }: { name: string }) => name)).toEqual(["set_script", "set_glossary", "submit_draft", "reduce_noise", "cut_out_character", "remove_area", "reverse_clip", "stabilize_clip", "make_character", "make_animation", "act", "cancel_job"]);
+	expect(destructive.map(({ name }: { name: string }) => name)).toEqual(["set_script", "set_glossary", "submit_draft", "reduce_noise", "cut_out_character", "remove_area", "reverse_clip", "stabilize_clip", "make_character", "make_animation", "make_story", "act", "cancel_job"]);
 	const notified = await post({ jsonrpc: "2.0", method: "notifications/initialized" });
 	expect(notified.status).toBe(202);
 	const batch = await (await post([{ jsonrpc: "2.0", id: "a", method: "ping" }, { jsonrpc: "2.0", method: "notifications/initialized" }])).json();
@@ -240,6 +240,47 @@ test("make_animation makes a project with the scenes in it, once more in their p
 	expect(sent[1].ops).toHaveLength(3);
 	await fs.rm(path.join(workspace, "projects", projectId), { recursive: true, force: true });
 	await fs.rm(path.join(workspace, "animation"), { recursive: true, force: true });
+});
+
+test("make_story makes a project from a plan, once more in its place, and nothing when the plan is wrong", async () => {
+	options = { ...closedEditor, filesRoot: workspace, tts: undefined, words: { env: {} } };
+	const wav = (seconds: number) => { const data = new Uint8Array(44 + 16_000 * seconds), view = new DataView(data.buffer), put = (at: number, text: string) => { for (const [i, letter] of [...text].entries()) data[at + i] = letter.charCodeAt(0); }; put(0, "RIFF"); view.setUint32(4, data.length - 8, true); put(8, "WAVEfmt "); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true); view.setUint32(24, 8000, true); view.setUint32(28, 16_000, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true); put(36, "data"); view.setUint32(40, data.length - 44, true); return data; };
+	await fs.writeFile(path.join(workspace, "take.wav"), wav(8));
+	await fs.writeFile(path.join(workspace, "take.wav.words.json"), JSON.stringify("um this is a castle but nobody lives there so long".split(" ").map((text, i) => ({ text, start: 0.5 + i * 0.5, end: 0.9 + i * 0.5 }))));
+	await fs.writeFile(path.join(workspace, "castle.png"), new Uint8Array(8));
+	// What the narrator says is read from the file, before there is a project.
+	const heard = (await call("get_words", { file: "take.wav" })).structuredContent.result;
+	expect(heard).toMatchObject({ file: "take.wav", seconds: 8, words: 11, text: expect.stringContaining("um this is a castle") });
+	const partly = (await call("get_words", { file: "take.wav", from: 2.4, to: 4 })).structuredContent.result.text;
+	expect(partly).toContain("castle but nobody"); expect(partly).not.toContain("um this"); expect(partly).toContain("2.5");
+	expect((await call("get_words", { file: "castle.png" })).structuredContent.message).toContain("is a picture");
+	expect((await call("get_words", { file: "take.wav", again: true })).content[0].text).toContain("leave out again");
+	const story = { name: "The castle", voice: "take.wav", parts: [{ say: "This is a castle, but nobody lives there.", show: ["castle.png", { need: "an empty hall", when: "nobody" }] }, { say: "So long!", show: "castle.png" }] };
+	const before = (await call("list_projects")).structuredContent.projects.length;
+	const wrong = await call("make_story", { ...story, music: "none.mp3", parts: [{ ...story.parts[0], show: ["castel.png"] }, { clip: "castle.png", from: 0, to: 2 }] });
+	expect(wrong.isError).toBe(true);
+	for (const part of ["Change these 3 things and call make_story again", "music: No file at none.mp3", "parts[0].show[0]: No file at castel.png", "parts[1].clip: castle.png is a picture, and this takes a video"]) expect(wrong.structuredContent.message).toContain(part);
+	expect((await call("make_story", { ...story, parts: [{ say: "Somebody else entirely spoke" }] })).structuredContent.message).toContain("was not heard");
+	expect((await call("list_projects")).structuredContent.projects).toHaveLength(before);
+
+	const sent: { ops: { op: string; track: { name: string }; element: { agent_id: string; start: number; duration: number; trimStart?: number } }[] }[] = [];
+	options = { ...options, applyOnServer: async (projectId, rev) => {
+		const [file] = await waiting(), draft = await readWorkspace(path.join("drafts", file));
+		sent.push(draft);
+		await putAwayDraft(workspace, rev);
+		return { rev, projectId, applied: true, saved: true, results: draft.ops.map(() => ({ ok: true })) };
+	} };
+	const { result, message } = (await call("make_story", story)).structuredContent, [{ ops }] = sent;
+	expect(ops.map(({ element, track }) => `${track.name} ${element.agent_id}`).filter((each) => !each.startsWith("Captions"))).toEqual([
+		"Main story-the-castle-shot-castle", "Main story-the-castle-need-an-empty-hall", "Main story-the-castle-shot-castle-2", "Voice story-the-castle-voice-line-1", "Voice story-the-castle-voice-line-2",
+	]);
+	// The "um" is left out, and the second line starts between the two in the recording.
+	expect(ops.find(({ element }) => element.agent_id.endsWith("line-1"))!.element.trimStart).toBeCloseTo(0.92, 2);
+	expect(result.need).toMatchObject([{ what: "an empty hall" }]);
+	expect(message).toContain("One picture is still to be found");
+	expect((await call("make_story", { ...story, voice: undefined, projectId: result.projectId })).structuredContent.result.notes[0]).toContain("Nobody speaks yet");
+	await fs.rm(path.join(workspace, "projects", result.projectId), { recursive: true, force: true });
+	for (const file of ["take.wav", "take.wav.words.json", "castle.png"]) await fs.rm(path.join(workspace, file));
 });
 
 test("import_bundle names an asset without a key", async () => {

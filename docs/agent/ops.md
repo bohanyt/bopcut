@@ -72,13 +72,13 @@ Part of the [bopcut agent guide](../../AGENT.md): every draft op in a few lines 
 3. add on a track {name: Music, type: audio}: params {volume: -20, fadeIn: 1, fadeOut: 2} (dB, seconds), duration as long as the video.
 4. Louder where nobody speaks: volume keyframes on it, times from read_transcript: [{path: volume, time, value}], counted from the clip's start.
 
-### narrated: a video from a script, with a voice and pictures
+### narrated: a narrated video from a script: a story, a recap, an explainer
 
-1. get_brief and get_script: what the person wants, the lines and their codes.
-2. The voice: a recording in the project, or make_voice for each line when it is set up.
-3. submit_draft: add each voice clip on a track {name: Voice, type: audio}, one after the other.
-4. A picture or video for each line on Main: find_media, or propose_candidates so the person picks. Each as long as its line.
-5. captions, then job music, then job check-export.
+1. One call of make_story makes it all: times, captions, loudness, music. Place no clips yourself.
+2. find_media for what the person did not name. get_words {file} tells what is said in the voice or a clip, and when: say is what the voice says, word for word.
+3. parts, in order: {say, show}, or a real clip with its own sound. Example: {"name":"The heist","voice":"vo.wav","music":"calm.mp3","parts":[{"say":"They planned it for weeks. But one of them talked.","show":["map.png",{"file":"phone.mp4","when":"But one"}]},{"clip":"meeting.mp4","from":52.3,"to":55,"crop":{"bottom":20},"said":[{"who":"Ann","says":"we go tonight"}]},{"say":"Nobody came.","show":{"need":"an empty street"}}]}
+4. No voice yet? Leave it out: the lines are read aloud or their times are a guess.
+5. get_frames at its times. To change it, send all again with projectId and the same name. Then job check-export.
 
 ### notes: do what the person's notes ask
 

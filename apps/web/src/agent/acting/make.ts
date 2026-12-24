@@ -21,7 +21,6 @@ import { hasSlimArms, readSkin } from "@/model3d/skin-face";
 import { runHeavyTool } from "@/retrieval/process";
 import { fileProbeCommand, type Runner, toolsFromEnv } from "@/retrieval/server";
 import { renameWithRetry, storedMediaFile } from "@/services/storage/server/files";
-import type { TimelineElement } from "@/timeline";
 import { sceneCanvas } from "@/timeline/mixes";
 import type { WordsOptions } from "@/transcription/hosted-words-server";
 import { NeedsSpeechKey } from "@/transcription/key-request";
@@ -29,7 +28,7 @@ import { getStoredWords } from "@/transcription/stored-words-server";
 import { fingerprintBytes, fingerprintFile, FINGERPRINT_EDGE } from "../asset-fingerprint";
 import { skinBytes } from "../character";
 import type { AgentAsset, AgentElement } from "../elements";
-import { type DraftContext, submitDraft } from "../mcp-drafts";
+import type { DraftContext } from "../mcp-drafts";
 import { createProject, SHAPES } from "../new-project";
 import { ffmpegScan } from "../clean-takes-server";
 import { ffmpegPauses, type ReadPauses } from "../silence-audio-server";
@@ -37,10 +36,10 @@ import { toolSourceFile } from "../tool-source";
 import { mediaNamed, readReviewableProject } from "../transcript-view-server";
 import { agentFilesFolder, relativeOut } from "../voice";
 import { actingLines } from "./check-timeline";
-import { type Clip, madeBefore, pieceOf, readMade, redoEdits, rememberMade } from "./kept";
 import { LIGHTS } from "./lights";
 import { movesFor } from "./moves-server";
 import type { Heard } from "./said";
+import { earlierVersion, few, keepEdits, sent } from "./remake";
 import { type AnimationInput, buildAnimation, MAX_SECONDS, propsUsed, readAnimation, readCharacters, readThings, mouthsOf, silentScenes, squeezeAnimation, thingsHeld } from "./script";
 import { doubtfulTimes, listSounds, type Part, soundsBetween, tightenSilence, tightenVoice, timeAfter } from "./tighten";
 
@@ -86,15 +85,6 @@ function readVoice(value: unknown): { voice?: VoiceInput; problems: string[] } {
 	if ((typeof file === "string" && !!file) === (typeof media === "string" && !!media)) problems.push("voice: {path: a sound file under the agent files folder} or {media: its name in the project}");
 	if (!isNumber(from) || from < 0 || (to !== undefined && !(isNumber(to) && to > from))) problems.push("voice: from and to are seconds of the recording, to after from");
 	return problems.length ? { problems } : { voice: { ...(typeof file === "string" && { path: file }), ...(typeof media === "string" && { media }), from: from as number, ...(to !== undefined && { to: to as number }), leaveOut: leaveOut as string[], pauseAfter: pauseAfter as string[], pauses: pauses as "cut" | "keep" }, problems };
-}
-
-export async function sent(ops: Args[], label: string, projectId: string, sceneId: string, context: Context) {
-	const { value } = await submitDraft({ ops, label, sceneId }, projectId, context.drafts);
-	if (value.answered !== true) throw new Error(`${String(value.message)} (get_draft_result with projectId ${projectId} and rev ${String(value.rev)})`);
-	const result = value.result as { error?: unknown; staged?: unknown; warnings?: unknown; results?: { ok?: boolean; error?: unknown }[] };
-	const failed = (result.results ?? []).flatMap((each, i) => (each.ok === false ? [`${String(ops[i]?.op)} ${String((ops[i]?.element as AgentElement | undefined)?.agent_id ?? "")}: ${String(each.error)}`] : []));
-	if (value.applied !== true) throw new Error(`${String(value.message)}${failed.length ? ` ${failed.join("; ")}` : ""} The project is ${projectId}.`);
-	return { failed, staged: result.staged === true };
 }
 
 /** A model as an element takes it: media the project has already, or a new file. */
@@ -277,53 +267,21 @@ export async function makeAnimation(args: Args, context: Context) {
 	const now = await readReviewableProject(projectId, signal, { includeStaged: false }), root = now.root!;
 	const canvas = sceneCanvas({ scenes: now.scenes, sceneId: root.id, projectCanvas: now.project.settings.canvasSize });
 	const built = buildAnimation(animation, { canvas, id, start: start as number, assets: { character: (who) => ({ ...models.get(`character ${who}`)!, ...(owns.has(who) && { own: owns.get(who) }) }), place: (place) => ({ ...models.get(`place ${place}`)!, shape: shapes.get(`place ${place}`) }), thing: (thing) => ({ ...models.get(`thing ${thing}`)!, own: ownThings.get(thing)!, shape: shapes.get(`thing ${thing}`) }), sky: (sky) => models.get(`sky ${sky}`)! } });
-	const mine = new RegExp(`^${id}-(voice(-\\d+)?|scene-\\d+|caption-\\d+)$`);
-	const made = await madeBefore(projectId, id), clips = [root.tracks.main, ...root.tracks.overlay, ...root.tracks.audio].flatMap((track): readonly TimelineElement[] => track.elements);
-	const old = [...new Set(clips.flatMap(({ agentId }) => (agentId && mine.test(agentId) ? [agentId] : [])))];
-	const theirs = readMade({ root, scenes: now.scenes, mine: () => true }), pieces = made ? theirs.clips.filter((clip) => pieceOf(made, clip)).map((clip) => clip.id) : [];
-	// Main starts at 0 and has no gaps, so an animation goes there only when it is the first thing on it.
-	const onMain = start === 0 && root.tracks.main.elements.every(({ id: own, agentId }) => (!!agentId && mine.test(agentId)) || pieces.includes(own));
+	const mine = new RegExp(`^${id}-(voice(-\\d+)?|scene-\\d+|caption-\\d+)$`), earlier = await earlierVersion({ projectId, id, mine, root, scenes: now.scenes }), onMain = start === 0 && earlier.mainIsFree;
 	const ops: Args[] = [
-		...old.map((agentId) => ({ op: "delete", match: { agentId } })), ...pieces.map((piece) => ({ op: "delete", match: { id: piece } })),
+		...earlier.gone,
 		...built.scenes.map((element) => ({ op: "add", element, track: { name: onMain ? "Main" : "Animation", type: "video" } })),
 		...voiceElements.map((element) => ({ op: "add", element, track: { name: "Voice", type: "audio" } })),
 		...built.captions.map((element) => ({ op: "add", element, track: { name: "Captions", type: "text", index: 0 } })),
 	];
 	stage("placing it on the timeline");
 	const { failed, staged } = await sent(ops, `Animation ${String(name)}`, projectId, root.id, context);
-	const changes = await keepEdits();
+	const said = Object.fromEntries(animation.scenes.map((scene, i) => [`${id}-scene-${i + 1}`, animation.lines.filter(({ from }) => from >= scene.from - 0.05 && from < scene.to - 0.05).map(({ words }) => words.map(({ text }) => text).join(" ")).join(" / ")]));
+	const changes = await keepEdits(earlier, { name: String(name), said, keep: args.keepEdits !== false, notes, context });
 	stage("looking over the acting");
 	const check = [...await drawnInstead(people.characters, context), ...built.unseen, ...await lookOver()];
 	const at = (time: number) => Math.round((time + (start as number)) * 100) / 100;
 
-	/** Remembers how this version was made, and does again on it what was changed on the one before. */
-	async function keepEdits(): Promise<string[]> {
-		const said = Object.fromEntries(animation.scenes.map((scene, i) => [`${id}-scene-${i + 1}`, animation.lines.filter(({ from }) => from >= scene.from - 0.05 && from < scene.to - 0.05).map(({ words }) => words.map(({ text }) => text).join(" ")).join(" / ")]));
-		const placed = await readReviewableProject(projectId, signal, { includeStaged: false }), next = readMade({ root: placed.root!, scenes: placed.scenes, mine: ({ agentId }: Clip) => !!agentId && mine.test(agentId), said });
-		await rememberMade(projectId, id, next.clips.length ? next : null);
-		if (!old.length) return [];
-		if (!made || !made.clips.some((clip) => theirs.clips.some((each) => each.id === clip.id))) {
-			// Made before this was remembered: only that something was changed is known.
-			const marked = [root, ...now.scenes.filter((scene) => clips.some((clip) => clip.type === "compound" && clip.sceneId === scene.id && !!clip.agentId && mine.test(clip.agentId)))]
-				.flatMap(({ id: of, tracks }) => [tracks.main, ...tracks.overlay, ...tracks.audio].flatMap((track): readonly TimelineElement[] => track.elements).filter((clip) => clip.humanFields?.length && (of !== root.id || (!!clip.agentId && mine.test(clip.agentId)))).map((clip) => clip.name));
-			if (marked.length) notes.push(`The earlier version had changes by hand on ${[...new Set(marked)].slice(0, 8).join(", ")}, which are gone: how it was made is not known. Tell the person; Undo brings it back.`);
-			return [];
-		}
-		const { ops: again, kept, lost } = redoEdits({ made, now: theirs, next });
-		if (pieces.length) lost.push("scenes or voice that had been cut in pieces");
-		if (args.keepEdits === false) { if (kept.length + lost.length) notes.push(`Gone, as keepEdits is false: ${few([...kept, ...lost])}.`); return []; }
-		if (again.length) {
-			stage("doing again what was changed by hand");
-			try {
-				lost.push(...(await sent(again, `Changes kept in ${String(name)}`, projectId, root.id, context)).failed);
-			} catch (error) {
-				signal.throwIfAborted();
-				lost.push(...kept.splice(0), (error as Error).message);
-			}
-		}
-		if (lost.length) notes.push(`Changed on the earlier version and not kept: ${few(lost)}. Do these again with submit_draft where they still make sense, or tell the person.`);
-		return kept;
-	}
 	/** What still looks wrong in it. It is made by then: what goes wrong here takes nothing away. */
 	async function lookOver(): Promise<string[]> {
 		try {
@@ -337,7 +295,7 @@ export async function makeAnimation(args: Args, context: Context) {
 	}
 	return {
 		projectId, name: String(name), start, seconds: Math.round(animation.length * 100) / 100, scenes: animation.scenes.length, captions: built.captions.length,
-		...(old.length && { replaced: true }), ...(staged && { staged: true }), ...(changes.length && { kept: few(changes) }),
+		...(earlier.old.length && { replaced: true }), ...(staged && { staged: true }), ...(changes.length && { kept: few(changes) }),
 		lines: animation.lines.map(({ who, from, to, words }) => ({ who, from: at(from), to: at(to), says: words.map(({ text }) => text).join(" ") })),
 		shots: built.shots.map(({ at: from, shot, on }) => `${at(from)} ${shot}${on.length ? ` ${on.join("+")}` : ""}`),
 		look: { times: framesToSee(built.shots.map(({ at: from }) => from), animation.length).map(at) },
@@ -357,9 +315,6 @@ export async function drawnInstead(characters: ReturnType<typeof readCharacters>
 	}));
 	return lines.flat();
 }
-
-/** A list that stays short. */
-export const few = (list: readonly string[]) => [...list.slice(0, 12), ...(list.length > 12 ? [`${list.length - 12} more`] : [])].join("; ");
 
 /** Up to six moments, one inside each of the shots that tell most. */
 function framesToSee(starts: readonly number[], length: number): number[] {

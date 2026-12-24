@@ -10,7 +10,7 @@ import { readArchivedProjectIds } from "@/services/storage/server/archive";
 import { handleCli } from "./cli-api";
 import { launchBrowser } from "./hidden-browser";
 import { type DraftContext, draftResult, MAX_DRAFT_OPS, MAX_DRAFT_WAIT_SECONDS, submitDraft } from "./mcp-drafts";
-import { actJob, cancelJob, exportVideo, getWords, readLink, importBundleJob, type JobAnswer, type JobContext, jobStatus, makeVoice, MAX_JOB_WAIT_SECONDS, makeAnimationJob, renderFrames, separateVoice, reduceNoise, cutOutCharacter, cutOutSubject, upscaleClip, removeArea, reverseClip, stabilizeClip, imageTo3d, rigModel, convertVideoJob, joinRecordingJob, updateProjectJob } from "./mcp-jobs";
+import { actJob, cancelJob, exportVideo, getFileWords, getWords, readLink, importBundleJob, type JobAnswer, type JobContext, jobStatus, makeVoice, MAX_JOB_WAIT_SECONDS, makeAnimationJob, makeStoryJob, renderFrames, separateVoice, reduceNoise, cutOutCharacter, cutOutSubject, upscaleClip, removeArea, reverseClip, stabilizeClip, imageTo3d, rigModel, convertVideoJob, joinRecordingJob, updateProjectJob } from "./mcp-jobs";
 import { openHiddenEditor } from "./hidden-editor";
 import { REMOVE_FILLS } from "@/editing/remove-area-fill";
 import { applyPendingDraftOnServer } from "./server-draft";
@@ -82,7 +82,7 @@ export const INSTRUCTIONS = "Tools for a local bopcut editor. Start a project's 
 	"upscale_clip, when it has an upscaling command, makes a low-resolution video or picture larger, " +
 	"remove_area takes a still logo or timestamp out of a video or picture, reverse_clip writes a video's range backwards, stabilize_clip steadies shaky footage, " +
 	"image_to_3d, when it has an image to 3D command, makes a 3D model of a picture to go on the timeline as a 3D clip, " +
-	"make_animation makes a whole blocky (Minecraft-style) animation from names of characters, places, gestures and shots, act makes characters act that are in a 3D scene of the timeline already, make_character one character for your own 3D scene, " +
+	"make_story makes a whole narrated video from its script, make_animation makes a whole blocky (Minecraft-style) animation from names of characters, places, gestures and shots, act makes characters act that are in a 3D scene of the timeline already, make_character one character for your own 3D scene, " +
 	"and rig_model, when it has a rigging command, gives a 3D model without bones a skeleton to pose and keyframe. " +
 	"convert_video converts a video the browser cannot play (an NDI recording, ProRes, HEVC) before a draft adds it, and join_recording joins a recording split into many files.";
 const LIVE_INSTRUCTIONS = " With live sync on the server, apply_ops changes the stored timeline with small ops (each carries the value it replaces, from read_timeline); " +
@@ -125,9 +125,15 @@ const ACTING = {
 	} } },
 	alive: { type: "number", minimum: 0, maximum: 2, description: "How much everybody moves by themselves: weight from leg to leg, breath, blinks, a body that leads its hands. Default 1; 0 for statues, 1.5 for restless people." },
 };
+/** Which part of a picture is seen. */
+const FRAMING = {
+	crop: { type: "object", description: "Percent of the picture to take off a side, of top, bottom, left, right. What is left fills the frame. Subtitles in it: {\"bottom\": 20}, then look whether they are gone." },
+	at: { type: "array", items: { type: "number" }, description: "[x, y] in percent of the picture: the spot to keep in the middle." },
+	whole: { type: "boolean", description: "true: all of the picture, with bars beside it." },
+};
 /** Renders write new files into the workspace and leave the project as it is. */
 const writesFiles = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
-const jobId = { type: "string", description: "The jobId that export_video, get_frames, get_words, make_voice, separate_voice, reduce_noise, cut_out_subject, cut_out_character, upscale_clip, remove_area, reverse_clip, stabilize_clip, image_to_3d, rig_model, convert_video, join_recording, make_animation or act returned." };
+const jobId = { type: "string", description: "The jobId that export_video, get_frames, get_words, make_voice, separate_voice, reduce_noise, cut_out_subject, cut_out_character, upscale_clip, remove_area, reverse_clip, stabilize_clip, image_to_3d, rig_model, convert_video, join_recording, make_animation, make_story or act returned." };
 /** Pictures for a client to look at: smaller than a full frame unless asked for. */
 const MCP_FRAME_WIDTH = 960;
 /** And a part of one, which is enlarged anyway. */
@@ -299,11 +305,13 @@ export const MCP_TOOLS = [
 		name: "get_words", title: "Get a recording's words",
 		description: "Hears what is said in a video or sound of the project, with the time of each word, and stores the words with it: read_transcript, plan_silence_cuts, plan_clean_takes and captions need them. " +
 			"The recording's sound is sent to the speech-to-text service the person chose in Setup; without one, the error says how to set it up. A recording that has words keeps them. " +
-			"Runs as a job like export_video (about a minute per hour of recording); its result says how many words there are, not the words.",
+			"Runs as a job like export_video (about a minute per hour of recording); its result says how many words there are, not the words. " +
+			"With file, a recording that is in no project yet: the answer is what is said in it, with times.",
 		inputSchema: {
-			type: "object", additionalProperties: false, required: ["projectId"],
+			type: "object", additionalProperties: false,
 			properties: {
-				projectId, media: { type: "string", description: "The name or ID of the recording in the project (default: the only one with sound)." },
+				projectId, file: { type: "string", description: "Instead of projectId: a video or sound from find_media." }, from: { type: "number", description: "With file: only from this second of it." }, to: { type: "number" },
+				media: { type: "string", description: "The name or ID of the recording in the project (default: the only one with sound)." },
 				language: { type: "string", pattern: "^[a-z]{2,3}$", description: "The language spoken, such as id or en (default: the one chosen in Setup, else detected)." },
 				again: { type: "boolean", description: "Hear it again although it has words, for example after the glossary or the audio track changed. The new words replace the old." },
 			},
@@ -886,6 +894,38 @@ export const MCP_TOOLS = [
 		annotations: changesProject,
 	},
 	{
+		name: "make_story", title: "Make a narrated video from its script",
+		description: "Makes a whole narrated video from a short plan: what the narrator says, which picture or video is seen on which word, and real clips in between that play with their own sound. bopcut works out every time, the captions (an outline for each speaker), how loud each voice and clip is, and the music, which stops while a clip plays. " +
+			"The narrator is one recording (voice), one per line, or read aloud when make_voice is set up; without any, the times are a guess until the person records. Everything wrong with the plan is told at once. The same name in the same project takes the place of the earlier one, and changes by hand stay. guide narrated has an example. Runs as a job like export_video.",
+		inputSchema: {
+			type: "object", additionalProperties: false, required: ["parts"],
+			properties: {
+				projectId: { type: "string", description: "Leave out to make a new project." }, name: { type: "string", maxLength: 100 },
+				shape: { type: "string", enum: Object.keys(SHAPES), description: "Of a new project: tall (default) for shorts, wide for YouTube." },
+				voice: { type: "string", description: "One recording with every line of the narrator in it, in order (find_media). Pauses and what is not in the plan are left out." },
+				reader: { type: "object", description: "Who reads the lines aloud when there is no recording: {voice, style, speed} as in make_voice." },
+				music: { type: ["string", "object"], description: "A song under the narrator (find_media): it is already soft under the voice, and silent under a clip. Or {file, from: seconds into it, volume: dB louder or softer than that}." },
+				parts: { type: "array", minItems: 1, description: "In the order they are seen. Each is a line of the narrator (say, show) or a real clip (clip, from, to).", items: { type: "object", additionalProperties: false, properties: {
+					say: { type: "string", description: "The narrator's words." }, voice: { type: "string", description: "A recording of this line alone." },
+					show: { type: ["string", "array", "object"], description: "What is seen meanwhile: a picture or video, or a list, each after the first with the words it comes on: [\"map.png\", {\"file\": \"castle.mp4\", \"when\": \"but then\"}].", items: { type: ["string", "object"], properties: {
+						file: { type: "string", description: "A path from find_media, or a media name of the project." }, need: { type: "string", description: "Instead of file: what is still to be found, in words. Its place is kept." },
+						from: { type: "number", description: "Seconds into the video." }, when: { type: ["string", "number"], description: "The words of the line it comes on." }, ...FRAMING,
+					} } },
+					pause: { type: "number", description: "Seconds of quiet after the line (default 0.2)." }, music: { type: ["number", "boolean"], description: "false: none under this line. A number: go on from that second of the song." },
+					clip: { type: "string", description: "A video that plays with its own sound; the narrator waits." }, from: { type: "number", description: "Seconds of the video." }, to: { type: "number" },
+					said: { type: "array", description: "Who says what in it, for the captions. Left out: the words heard. [] for none.", items: { type: "object", additionalProperties: false, required: ["says"], properties: {
+						who: { type: "string" }, says: { type: "string" }, from: { type: "number", description: "The second of the video it starts at. Only needed when the words cannot be heard." }, to: { type: "number" },
+					} } },
+					volume: { type: "number", description: "dB louder or softer than bopcut makes the clip." }, ...FRAMING,
+				} } },
+				captions: { type: "boolean", description: "The words as they are said (default true)." },
+				start: { type: "number", minimum: 0, description: "Where on the timeline (default 0)." },
+				keepEdits: { type: "boolean", description: "false: made again without the changes on the earlier version. Only when the person wants them gone." },
+			},
+		},
+		annotations: changesProject,
+	},
+	{
 		name: "act", title: "Make characters of a 3D scene act",
 		description: "Characters (GLB) that stand in a 3D scene of the timeline already act there: who does what, on which word. They talk, gesture, hand each other things, walk and breathe; their camera, lights and room stay as they are, and all of it is ordinary keyframes on their own clips. " +
 			"Everybody named acts; the others stay as they are. Whatever they did before is replaced, so send everything they do each time. A time is the words said then (when: \"help me\") or seconds of the timeline. Everything wrong is told at once, with what to pick. " +
@@ -1040,7 +1080,7 @@ const JOB_WAIT_MS = 20_000;
 /** few: the client asked for the everyday tools only (`/api/mcp?tools=few`), for a small model; guide names the others, which still answer. */
 type ToolContext = DraftContext & JobContext & { few?: boolean };
 /** The tools a small model lists with `?tools=few`: enough to read, cut, caption, look and export. */
-export const FEW_TOOLS: readonly string[] = ["guide", "list_projects", "create_project", "get_brief", "get_status", "get_notes", "read_transcript", "get_words", "plan_silence_cuts", "submit_draft", "get_draft_result", "export_video", "get_frames", "make_character", "make_animation", "act", "get_job"];
+export const FEW_TOOLS: readonly string[] = ["guide", "list_projects", "create_project", "get_brief", "get_status", "get_notes", "read_transcript", "get_words", "plan_silence_cuts", "submit_draft", "get_draft_result", "export_video", "get_frames", "make_character", "make_animation", "make_story", "act", "get_job"];
 export type McpOptions = Partial<Pick<ToolContext, "editorOpen" | "openHidden" | "applyOnServer" | "words" | "runner" | "waitMs" | "launch" | "jobWaitMs" | "filesRoot" | "tts" | "separate" | "cutout" | "upscale" | "imageTo3d" | "autoRig">>;
 
 /**
@@ -1121,6 +1161,7 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 			}, context.filesRoot) } });
 		}
 		case "act": return structured(await actJob(args, context));
+		case "make_story": return structured(await makeStoryJob(args, context));
 		case "make_animation": return structured(await makeAnimationJob(args, context));
 		case "guide": {
 			if (args.topic !== undefined && typeof args.topic !== "string") return failure("Pass topic as a word, such as cut or captions.");
@@ -1261,7 +1302,7 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 			return cli("transcript-view", query, workspace, signal);
 		}
 		case "read_link": return structured(await readLink(args, context));
-		case "get_words": return structured(await getWords(args, requireProject(args), context));
+		case "get_words": return structured(args.file !== undefined ? await getFileWords(args, context) : await getWords(args, requireProject(args), context));
 		case "analyze_music": {
 			const query: Record<string, string> = { projectId: requireProject(args) };
 			if (args.media !== undefined) {
