@@ -5,6 +5,7 @@
 // moved, so the hand stays there while the character leans, and the arm swings past and settles as the rest does.
 import type { AgentKeyframe } from "../elements";
 import { dips, enliven, RATE, spring } from "./alive";
+import { hipsFor, type Legs, legsOf, planFeet, solveLeg } from "./feet";
 import { add, after, anglesOf, back, between, BLOCKY_RIG, minus, nearestAngles, type Placed, type Rig, type RigJoint, type Side, size, solveArm, turned, turnOf, unit, type Vec3 } from "./rig";
 
 export { RATE };
@@ -28,8 +29,6 @@ const SPRINGS: Record<Joint, readonly [number, number, number]> = {
 	armR: [4.6, 0.58, 2], armL: [4.6, 0.58, 2], foreR: [4, 0.48, 1], foreL: [4, 0.48, 1], head: [7, 0.66, 2], body: [3.4, 0.7, 2], chest: [4, 0.6, 2],
 	legR: [7.5, 0.8, 1], legL: [7.5, 0.8, 1], shinR: [7.5, 0.76, 1], shinL: [7.5, 0.76, 1],
 };
-/** Half a blocky leg, in units. */
-const HALF_LEG = 0.375;
 
 /** The frames to keep, so that straight lines between them stay within `off` of every value. */
 export function thin(values: readonly number[], off: number): number[] {
@@ -76,7 +75,7 @@ export class Body {
 	private motion?: Motion;
 	private done = false;
 	readonly rig: Rig;
-	private readonly halfLeg: number;
+	private readonly legs: Legs;
 	/** How much of it moves without being asked: see alive.ts. */
 	readonly alive: number;
 	/** When the head turns quickly, in seconds. */
@@ -89,10 +88,10 @@ export class Body {
 	turned: number;
 
 	/** `seed` keeps characters side by side from moving in step. */
-	constructor(readonly length: number, readonly start: { x: number; z: number; turned: number }, base: Pose, private readonly seed: number, { rig = BLOCKY_RIG, halfLeg = HALF_LEG, alive = 1 }: { rig?: Rig; /** In units. */ halfLeg?: number; /** 0 to 2. */ alive?: number } = {}) {
+	constructor(readonly length: number, readonly start: { x: number; z: number; turned: number }, base: Pose, private readonly seed: number, { rig = BLOCKY_RIG, legs = legsOf(), alive = 1 }: { rig?: Rig; legs?: Legs; /** 0 to 2. */ alive?: number } = {}) {
 		this.alive = alive;
 		this.rig = rig;
-		this.halfLeg = halfLeg;
+		this.legs = legs;
 		this.base = { ...REST, ...base };
 		({ x: this.x, z: this.z, turned: this.turned } = start);
 		this.turns = [{ time: 0, value: start.turned }];
@@ -187,19 +186,21 @@ export class Body {
 	/** The body on every frame, before any hand reaches for something. */
 	private moves(): Motion {
 		if (this.motion) return this.motion;
-		const { halfLeg } = this, frames = Math.max(2, Math.round(this.length * RATE) + 1), times = Array.from({ length: frames }, (_, i) => i / RATE), held = (steps: readonly Step[]) => this.held(steps, times);
+		const { legs } = this, frames = Math.max(2, Math.round(this.length * RATE) + 1), times = Array.from({ length: frames }, (_, i) => i / RATE), held = (steps: readonly Step[]) => this.held(steps, times);
 		const extra = (key: string) => this.added.get(key)?.map(held).reduce((sum, values) => sum.map((value, i) => value + values[i]));
 		const goal = {} as Record<Joint, number[][]>;
 		for (const joint of Object.keys(JOINTS) as Joint[]) goal[joint] = AXES.map((axis) => held(this.goals.get(`${joint}.${axis}`) ?? []));
-		const up = times.map(() => 0);
+		// The head turns first, the rest follows.
+		const wanted = held(this.turns), heading = spring(wanted, [3.3, 0.74, 1]);
+		const along = (axis: "x" | "z") => (this.places.length ? spring(times.map((time) => this.placeAt(time)[axis]), [6, 0.95, 2]) : times.map(() => this.start[axis]));
+		const [x, z] = [along("x"), along("z")], feet = planFeet({ x, z, heading, legs, runs: (i) => this.strides.some(({ from, to, run }) => run && times[i] >= from && times[i] <= to) });
 		for (const { from, to, run } of this.strides) {
-			const step = run ? 0.36 : 0.56, [thigh, knee, arm] = run ? [46, 64, 50] : [28, 34, 26];
+			const arm = run ? 50 : 26;
 			times.forEach((time, i) => {
 				if (time < from || time > to) return;
-				const share = Math.min(1, (time - from) / 0.09, (to - time) / 0.12), phase = (2 * Math.PI * (time - from)) / step, swing = Math.sin(phase);
+				// The arms go against the legs: how far the right foot is ahead of the left one.
+				const share = Math.min(1, (time - from) / 0.09, (to - time) / 0.12), ahead = turned(turnOf(0, -heading[i], 0), minus(feet.R.place[i], feet.L.place[i]))[2], swing = limit(ahead / (0.6 * legs.R.hip[1]), 1);
 				for (const [side, sign] of [["R", 1], ["L", -1]] as const) {
-					goal[`leg${side}`][0][i] = -sign * swing * thigh * share;
-					goal[`shin${side}`][0][i] = Math.max(4, knee * Math.max(0, Math.cos(phase) * sign)) * share;
 					// An arm that carries or holds a pose stays as it is.
 					if (this.base[`arm${side}`][0] < -30 || this.base[`fore${side}`][0] < -30) continue;
 					goal[`arm${side}`][0][i] = sign * swing * arm * share;
@@ -208,7 +209,6 @@ export class Body {
 				goal.chest[0][i] += (run ? 15 : 4) * share;
 				goal.chest[1][i] -= swing * 9 * share;
 				goal.head[0][i] -= (run ? 9 : 2) * share;
-				up[i] += Math.abs(Math.cos(phase)) * (run ? 0.09 : 0.045) * share;
 			});
 		}
 		const { alive } = this, sits = (i: number) => goal.legR[0][i] < -50, walks = times.map((time) => this.strides.some(({ from, to }) => time > from - 0.1 && time < to + 0.1));
@@ -218,16 +218,6 @@ export class Body {
 			goal.head[0][i] -= 1.4 * breath;
 			goal.armR[2][i] -= 2 * breath;
 			goal.armL[2][i] += 2 * breath;
-		});
-		// Whoever turns takes two small steps, the foot on that side first.
-		this.turns.forEach(({ time: start, value }, n) => {
-			const by = value - (this.turns[n - 1]?.value ?? value);
-			if (Math.abs(by) > 18) (by > 0 ? ["L", "R"] as const : ["R", "L"] as const).forEach((side, order) => times.forEach((time, i) => {
-				const share = (time - start - 0.17 * order) / 0.2;
-				if (share <= 0 || share >= 1 || walks[i] || sits(i)) return;
-				goal[`leg${side}`][0][i] -= 18 * Math.sin(Math.PI * share);
-				goal[`shin${side}`][0][i] += 36 * Math.sin(Math.PI * share);
-			}));
 		});
 		const moved = Object.fromEntries((Object.keys(JOINTS) as Joint[]).map((joint) => [joint, goal[joint].map((values, axis) => {
 			const more = extra(`${joint}.${AXES[axis]}`);
@@ -240,8 +230,6 @@ export class Body {
 			moved[`fore${side}`][0] = spring(dragged, SPRINGS[`fore${side}`]).map((value) => Math.min(3, Math.max(-128, value)));
 			moved[`shin${side}`][0] = moved[`shin${side}`][0].map((value) => Math.max(-2, value));
 		}
-		// The head turns first, the rest follows.
-		const wanted = held(this.turns), heading = spring(wanted, [3.3, 0.74, 1]);
 		times.forEach((_, i) => {
 			const ahead = Math.max(-50, Math.min(50, (wanted[Math.min(frames - 1, i + 2)] - heading[i]) * 0.75));
 			moved.head[1][i] += ahead;
@@ -251,23 +239,46 @@ export class Body {
 			const [arm, fore] = [goal[`arm${side}`], goal[`fore${side}`]], elbow = this.rig.joints[`Forearm${side}`]?.at ?? [0, 0, 0], wrist = this.rig.joints[`Hand${side}`]?.at ?? [0, 0, 0];
 			return times.map((_, i) => turned(turnOf(arm[0][i], arm[1][i], arm[2][i]), add(elbow, turned(turnOf(fore[0][i], fore[1][i], fore[2][i]), wrist))));
 		};
-		const aside = alive ? enliven({ joints: moved, heading, hands: { R: hand("R"), L: hand("L") }, still: soft((i) => !walks[i]), stands: soft((i) => !sits(i)), hips: 2 * halfLeg, seed: this.seed, strength: alive }) : times.map(() => 0);
+		const aside = alive ? enliven({ joints: moved, heading, hands: { R: hand("R"), L: hand("L") }, still: soft((i) => !walks[i]), stands: soft((i) => !sits(i)), hips: legs.R.hip[1], seed: this.seed, strength: alive }) : times.map(() => 0);
+		const up = this.stand({ moved, feet, heading, x, z, aside, runs: (i) => walks[i] && feet.lifted[i] > 0 && this.strides.some(({ from, to, run }) => run && times[i] >= from && times[i] <= to) });
 		for (const { at, height, length } of this.hops) times.forEach((time, i) => {
 			const share = (time - at) / length;
 			if (share >= 0 && share <= 1) up[i] += 4 * height * share * (1 - share);
 		});
-		// Bent knees lower the hips, so the feet stay on the floor.
-		const radians = (degrees: number) => (degrees * Math.PI) / 180;
-		times.forEach((_, i) => {
-			const reach = (["R", "L"] as const).map((side) => { const thigh = radians(moved[`leg${side}`][0][i]); return halfLeg * (Math.cos(thigh) + Math.cos(thigh + radians(moved[`shin${side}`][0][i]))); });
-			up[i] -= 2 * halfLeg - Math.max(...reach);
-		});
-		const along = (axis: "x" | "z") => (this.places.length ? spring(times.map((time) => this.placeAt(time)[axis]), [6, 0.95, 2]) : times.map(() => this.start[axis]));
 		this.motion = {
-			times, joints: moved, heading, up, x: along("x").map((x, i) => x + aside[i] * Math.cos(radians(heading[i]))), z: along("z").map((z, i) => z - aside[i] * Math.sin(radians(heading[i]))),
+			times, joints: moved, heading, up, x: x.map((value, i) => value + turned(turnOf(0, heading[i], 0), [aside[i], 0, 0])[0]), z: z.map((value, i) => value + turned(turnOf(0, heading[i], 0), [aside[i], 0, 0])[2]),
 			eased: new Map([...this.eased].map(([path, steps]) => [path, spring(held(steps), [3.6, 0.8, 1])])),
 		};
 		return this.motion;
+	}
+
+	/** Turns the legs so that each foot is where it stands, with what the pose does to it on top. Answers how much higher or lower the hips are. */
+	private stand({ moved, feet, heading, x, z, aside, runs }: { moved: Record<Joint, number[][]>; feet: ReturnType<typeof planFeet>; heading: readonly number[]; x: readonly number[]; z: readonly number[]; aside: readonly number[]; runs: (frame: number) => boolean }): number[] {
+		const { legs } = this, SIDES = ["R", "L"] as const;
+		/** The foot under its hip as the pose has it. */
+		const posed = (side: Side, i: number) => { const [a, b, c] = moved[`leg${side}`].map((values) => values[i]); return turned(turnOf(a, b, c), add([0, -legs[side].upper, 0], turned(turnOf(moved[`shin${side}`][0][i], 0, 0), [0, -legs[side].lower, 0]))); };
+		const poses = { R: heading.map((_, i) => posed("R", i)), L: heading.map((_, i) => posed("L", i)) };
+		// Bent knees lower the hips, so the lower foot stays on the floor.
+		const bent = heading.map((_, i) => Math.min(0, -legs.R.hip[1] - Math.min(poses.R[i][1], poses.L[i][1])));
+		const hips = {} as Record<Side, Vec3[]>, goals = {} as Record<Side, Vec3[]>;
+		for (const side of SIDES) {
+			const { hip } = legs[side];
+			hips[side] = heading.map((way, i) => add([x[i], 0, z[i]], turned(turnOf(0, way, 0), [hip[0] + aside[i], 0, hip[2]])));
+			goals[side] = heading.map((way, i) => { const [px, py, pz] = poses[side][i], rx = Math.sign(hip[0]) * 0.035 * hip[1]; return add(feet[side].place[i], add(turned(turnOf(0, way, 0), [px - rx, 0, pz]), [0, Math.max(0, py + hip[1] + bent[i]), 0])); });
+		}
+		const low = hipsFor(goals, hips, legs);
+		return heading.map((way, i) => {
+			// Whoever sits has the legs as the pose does. Whoever runs goes down on the foot that carries, and up between two steps.
+			const sits = Math.min(1, Math.max(0, (-Math.max(moved.legR[0][i], moved.legL[0][i]) - 30) / 35)), height = Math.min(low[i], bent[i]) - (runs(i) ? 0.08 * legs.R.hip[1] * feet.lifted[i] : 0);
+			for (const side of SIDES) {
+				const [hx, , hz] = hips[side][i], from: Vec3 = [hx, legs[side].hip[1] + height, hz], goal = turned(turnOf(0, -way, 0), minus(goals[side][i], from));
+				const { thigh, knee } = solveLeg(legs[side], goal, feet[side].heading[i] - way);
+				thigh.forEach((angle, axis) => { moved[`leg${side}`][axis][i] = angle + (moved[`leg${side}`][axis][i] - angle) * sits; });
+				moved[`shin${side}`][0][i] = knee + (moved[`shin${side}`][0][i] - knee) * sits;
+				for (const axis of [1, 2]) moved[`shin${side}`][axis][i] *= sits;
+			}
+			return height + (bent[i] - height) * sits;
+		});
 	}
 
 	/** Where a joint is at a frame, its hand already where it reaches. A joint it has not is where it would be. */
