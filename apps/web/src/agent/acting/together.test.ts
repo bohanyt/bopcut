@@ -131,6 +131,17 @@ test("what is told about a shot does not lead back to the same complaint, and a 
 	expect(built([], { shots: [{ shot: "far" }, { shot: "close", on: "Dad", when: "sure" }] }).unseen).toEqual([]);
 });
 
+test("a hand shot of two goes along with what is handed over, and it is never the advice to give it both of them (L064)", () => {
+	const takes = [{ who: "Ann", do: "offer", when: 1 }, { who: "Dad", do: "take", when: 2.4 }, { who: "Dad", do: "check", when: 3.6 }], shot = (on: string | string[]) => ({ shots: [{ shot: "hand", on, move: "still" }] });
+	const { shots, unseen, notes, person } = built(takes, shot(["Ann", "Dad"])), alone = built(takes, shot("Ann")), at = (of: typeof person, time: number) => Number(valueAt(of("Camera 1: hand"), "transform.positionX", time)), dad = Number(valueAt(person("Dad"), "transform.positionX", 4.5));
+	expect([shots[0].on, unseen, notes]).toEqual([["Ann", "Dad"], [], []]);
+	// Until then it is on the hand that holds it out, and after that on the one that took it.
+	expect(at(person, 1)).toBeCloseTo(at(alone.person, 1), 0);
+	expect(Math.abs(at(person, 4.5) - dad)).toBeLessThan(Math.abs(at(alone.person, 4.5) - dad) - 60);
+	for (let time = 0; time < 5.5; time += 1 / 30) expect(Math.abs(at(person, time + 1 / 30) - at(person, time))).toBeLessThan(50);
+	expect(alone.unseen).toEqual(['3.6 s: nobody sees Dad check, as the hand shot from 0 s shows only Ann. In scenes[0].shots add {"shot":"close","on":"Dad"} with the "when" of that check.']);
+});
+
 test("something done outside the picture is told with the shot that shows it, and a planned shot shows it (L035)", () => {
 	const peeks = [{ who: "Dad", do: "lean-in", when: 3.4 }], close = (on: string | string[]) => ({ shots: [{ shot: "two" }, { shot: "close", on, when: 3 }] });
 	expect(built(peeks, close("Ann")).unseen).toEqual(['3.4 s: nobody sees Dad lean-in, as the close shot from 3 s shows only Ann. In scenes[0].shots give that shot "on": ["Ann","Dad"].']);

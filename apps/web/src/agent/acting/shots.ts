@@ -18,7 +18,7 @@ export type LensName = keyof typeof LENSES;
 export const ANGLES = { level: 0, low: -10, high: 20 } as const;
 export type AngleName = keyof typeof ANGLES;
 /** Times in seconds of the scene. */
-export type Shot = { shot: ShotName; on: string[]; from: number; to: number; move: MoveName; lens?: LensName; angle?: AngleName; /** Its move was asked for: it stays as it is. */ sure?: true; /** What the one it is on uses meanwhile, such as a machine: seen from the side, with it. */ uses?: { x: number; z: number; /** Which way its front looks. */ front?: readonly number[]; /** From when to when their hand is at it. */ from?: number; to?: number } };
+export type Shot = { shot: ShotName; on: string[]; from: number; to: number; move: MoveName; lens?: LensName; angle?: AngleName; /** Its move was asked for: it stays as it is. */ sure?: true; /** What the one it is on uses meanwhile, such as a machine: seen from the side, with it. */ uses?: { x: number; z: number; /** Which way its front looks. */ front?: readonly number[]; /** From when to when their hand is at it. */ from?: number; to?: number }; /** Of a hand: whose hand it is of from then on, as what the one before held is in it. */ then?: { who: string; at: number }[] };
 /** Somebody in the scene: where they are at a time, where they look (degrees, 0: the camera's side), whether they sit, and, when it is no blocky character, how high the neck is (units) and how large the head (1: as a blocky one). */
 export type Person = { name: string; at: (time: number) => { x: number; z: number }; facing: (time: number) => number; low: (time: number) => boolean; neck?: number; head?: number; /** The hand that does something then. */ hand?: (time: number) => { x: number; y: number; z: number }; /** The arm of that hand: its shoulder, its elbow and its wrist. */ arm?: (time: number) => readonly Vec3[]; /** When that hand does something or holds something, one after another. */ busy?: { from: number; to: number }[] };
 
@@ -110,7 +110,7 @@ function wholeOf(rises: number, aspect: number): { y: number; distance: number }
 }
 
 /** Where the camera of a shot looks and stands. `solids`: what stands there and may hide one person. */
-export function viewOf({ shot, on, from, to, move, lens = "natural", angle = "level", uses }: Shot, people: readonly Person[], canvas: { width: number; height: number }, walls?: Walls, solids: readonly Solid[] = [], rises?: number): Stood {
+export function viewOf({ shot, on, from, to, move, lens = "natural", angle = "level", uses, then }: Shot, people: readonly Person[], canvas: { width: number; height: number }, walls?: Walls, solids: readonly Solid[] = [], rises?: number): Stood {
 	const time = (from + to) / 2, aspect = canvas.width / canvas.height, { pad, near } = FRAMES[shot], elevation = FRAMES[shot].elevation + ANGLES[angle];
 	// Another lens stands nearer or further, so the people stay as large.
 	const lensed = HALF / Math.tan((LENSES[lens] * Math.PI) / 360);
@@ -126,11 +126,11 @@ export function viewOf({ shot, on, from, to, move, lens = "natural", angle = "le
 	const x = (Math.max(...xs) + Math.min(...xs)) / 2, z = zs.reduce((sum, value) => sum + value, 0) / zs.length;
 	const low = seen.filter((person) => person.low(time)).length / seen.length * SITS;
 	// Seen from as far as their head is large, around the neck.
-	const hand = shot === "hand" ? handOf(seen[0], { from, to }) : undefined;
+	const mine = shot === "hand" ? passedOn(seen[0], people, then) : seen[0], hand = shot === "hand" ? handOf(mine, { from, to }) : undefined;
 	if (hand) {
 		const crowd = (at: number) => people.map((person) => ({ name: person.name === on[0] ? "their own body" : person.name, ...person.at(at), high: (person.neck ?? NECK) + 0.5 * (person.head ?? 1) - (person.low(at) ? SITS : 0) }));
-		const looks = momentsOf(Math.max(from, (uses?.from ?? from) - 0.2), Math.min(to, uses?.to ?? to)).map((at) => ({ ...followed(hand, at), crowd: crowd(at), arm: seen[0].arm?.(at) }));
-		return viewOfHand(followed(hand, time), seen[0], { time, distance: near[aspect > 1 ? 1 : 0] * lensed, elevation, uses, walls, solids, looks });
+		const looks = momentsOf(Math.max(from, (uses?.from ?? from) - 0.2), Math.min(to, uses?.to ?? to)).map((at) => ({ ...followed(hand, at), crowd: crowd(at), arm: mine.arm?.(at) }));
+		return viewOfHand(followed(hand, time), mine, { time, distance: near[aspect > 1 ? 1 : 0] * lensed, elevation, uses, walls, solids, looks });
 	}
 	const large = shot === "face" || shot === "close" ? Math.max(1, ...seen.map(({ head = 1 }) => (shot === "face" ? head : (1 + head) / 2))) : 1;
 	const y = (seen.length ? seen.reduce((sum, { neck = NECK }) => sum + neck, 0) / seen.length : NECK) + (FRAMES[shot].y - NECK) * large;
@@ -169,6 +169,14 @@ export function viewOf({ shot, on, from, to, move, lens = "natural", angle = "le
 	const stands = [1, 0.8, 0.65].flatMap((share) => [0, 18, -18, 32, -32, 46, -46, 60, -60].filter((turn) => Math.abs(start + turn) <= 100 && clear(start + turn, distance * share)).map((turn) => ({ distance: distance * share, orbit: start + turn, elevation })));
 	const found = clearest(stands, momentsOf(from, to).map((at) => ({ ...seen[0].at(at), y: plain.y })).filter((at) => Math.hypot(at.x - x, at.z - z) < 0.8), 0.3 * large, solids);
 	return found ? { ...plain, ...found.stand, blocked: found.blocked } : { ...plain, orbit: start, blocked: true };
+}
+
+/** Somebody whose hand is, from a handover on, the one of whoever took the thing. */
+function passedOn(first: Person, people: readonly Person[], then: Shot["then"] = []): Person {
+	if (!then.length) return first;
+	const turns = [{ who: first, at: Number.NEGATIVE_INFINITY }, ...then.flatMap(({ who, at }) => { const next = people.find(({ name }) => name === who); return next ? [{ who: next, at }] : []; })], whose = (time: number) => turns.findLast(({ at }) => at <= time)!.who;
+	const busy = turns.flatMap(({ who, at }, i) => (who.busy ?? []).map((span) => ({ from: Math.max(span.from, at), to: Math.min(span.to, turns[i + 1]?.at ?? span.to) })).filter(({ from, to }) => to > from));
+	return { ...first, busy, ...(turns.every(({ who }) => who.hand) && { hand: (time: number) => whose(time).hand!(time) }), ...(first.arm && { arm: (time: number) => (whose(time).arm ?? first.arm!)(time) }) };
 }
 
 /** Seconds over which a camera that goes along with a hand evens out where it was, so that it does not shake with it. */
@@ -242,7 +250,7 @@ export function cameraClips(shots: readonly Shot[], people: readonly Person[], {
 		const place = { "transform.positionX": Math.round(view.x * pixels), "transform.positionY": Math.round(-view.y * pixels), "transform.positionZ": Math.round(view.z * pixels) };
 		const keyframes: NonNullable<AgentElement["keyframes"]> = [];
 		const glide = (path: string, from: number, to: number) => keyframes.push({ path, time: 0, value: Math.round(from * 1000) / 1000, easing: "linear" }, { path, time: last, value: Math.round(to * 1000) / 1000 });
-		const hand = shot.shot === "hand" ? handOf(people.find(({ name }) => name === shot.on[0]), shot) : undefined;
+		const hand = shot.shot === "hand" ? handOf(passedOn(people.find(({ name }) => name === shot.on[0])!, people, shot.then), shot) : undefined;
 		// It goes along with the hand.
 		if (hand) {
 			const times = Array.from({ length: Math.max(2, Math.ceil(last * 10) + 1) }, (_, at) => Math.min(last, at / 10)), spots = times.map((time) => followed(hand, shot.from + time));

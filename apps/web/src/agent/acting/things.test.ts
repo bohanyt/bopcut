@@ -11,6 +11,7 @@ import { add, after, back, BLOCKY_RIG, minus, size, turnOf, turned, type Vec3 } 
 import { buildAnimation, readAnimation, readThings, thingsHeld } from "./script";
 import { cameraClips, type Person, viewOf } from "./shots";
 import { placingOf } from "./stage";
+import { bareOf, type Player } from "./together";
 
 /** A box as a file: its size and where its middle is, in the file's units. */
 function boxFile([width, height, depth]: Vec3, middle: Vec3 = [0, height / 2, 0], rotation = [0, 0, 0, 1]): Uint8Array {
@@ -203,6 +204,15 @@ const handy = (() => {
 	const digits = { fingers: { Index: finger(0.064), Middle: finger(0, 1.1), Pinky: finger(-0.064, 0.85) }, thumb, palm: [[0.03, -0.09, 0.03], [0.03, -0.09, -0.03], [0.03, -0.06, 0]] as Vec3[] }, pinch = pinchOf(digits.fingers.Index.joints, thumb.joints, 0.026)!;
 	return { joints: new Set([...Object.keys(BLOCKY_RIG.joints), "IndexR", "MiddleR", "PinkyR", "ThumbR"]), neck: 1.5, hips: 0.75, head: 1, rig: { ...BLOCKY_RIG, hand: 0.24, fingers: true, pinch, digits } };
 })();
+test("a finger taps a screen where no finger of the hand around it is (L063)", () => {
+	const space = propSpace("Phone"), bare = (rig: Player["body"]["rig"]) => bareOf({ body: { rig } as Player["body"], space: () => space, own: () => { throw new Error("made by code"); } }, "Phone");
+	// A blocky fist is below it: its middle.
+	expect(bare(BLOCKY_RIG).at).toEqual([(space.from[0] + space.to[0]) / 2, space.from[1], (space.from[2] + space.to[2]) / 2]);
+	const { at, high } = bare(handy.rig), { at: held, shift } = inHand(space, handy.rig), index = 0.064 + 0.026 / 2 - held[2] - shift[2];
+	expect(at[2] - high / 2).toBeCloseTo(index, 5);
+	expect(at[2] + high / 2).toBeCloseTo(space.to[2], 5);
+	expect(at[2]).toBeGreaterThan(index + 0.05);
+});
 /** How far the right wrist of a clip is bent, in degrees. */
 const wristOf = (clip: AgentElement, time: number) => { const [x, y, z] = ["X", "Y", "Z"].map((axis) => valueAt(clip, `part.HandR.rotation${axis}`, time)); return Math.round((Math.acos(-turned(turnOf(x, y, z), [0, -1, 0])[1]) * 180) / Math.PI); };
 test("money is held out level in line with the arm, and taken so from its other end (L058)", () => {

@@ -55,6 +55,14 @@ function shapeOf({ from, to }: Space): { middle: Vec3; front: Vec3 } {
 	const middle = [0, 1, 2].map((axis) => (from[axis] + to[axis]) / 2) as Vec3;
 	return { middle, front: [middle[0], from[1], middle[2]] };
 }
+/** The middle of its front where no finger of the hand around it is, and how high that part is. */
+export function bareOf(me: Pick<Player, "body" | "space" | "own">, what: string): { at: Vec3; high: number } {
+	const space = me.space(what), { front } = shapeOf(space), { digits } = me.body.rig, top = space.to[2], whole = top - space.from[2], index = digits?.fingers.Index ?? digits?.fingers.Middle;
+	if (!index || pinches(me, what) || (!isProp(what) && me.own(what).free)) return { at: front, high: whole };
+	// The fingers close around it across its width, the index the highest.
+	const { at, shift } = inHand(space, me.body.rig), covered = Math.max(...index.joints.map(([, , z]) => z)) + index.thick / 2 - at[2] - shift[2], high = top - covered;
+	return high < 0.06 || covered < space.from[2] ? { at: front, high: whole } : { at: [front[0], front[1], covered + high / 2], high };
+}
 /** The same place in the space of the wrist that holds it, `turned` over by so many degrees. */
 export const heldAt = ({ body: { rig }, space }: Pick<Player, "body" | "space">, what: string, place: Vec3, over = 0, tilt = 0): Vec3 => { const { at, shift } = inHand(space(what), rig); return add(at, turned(turnOf(tilt, 0, over), add(place, shift))); };
 /** Whether it is one of the things made by code, which are parts of whoever holds them. */
@@ -369,12 +377,18 @@ export function actTogether(stage: Stage, name: TogetherName, { who, from, to, a
 			else body.reach({ side: "R", from: starts - 0.12, to: to + 0.1, calm: true, goal: inFront(me, 0.66, 0.55) });
 			// The hand that is free, and nearer.
 			const heading = (body.headingAt(from) * Math.PI) / 180, aside = (them.body.x - body.x) * Math.cos(heading) - (them.body.z - body.z) * Math.sin(heading), side = own || me.holds || aside > 0.35 ? "L" : "R";
-			const spot = thing ? shapeOf(them.space(thing)).front : undefined;
+			const spot = thing ? bareOf(them, thing).at : undefined;
 			const goal = (frame: number, mine: Vec3): Vec3 => {
 				if (spot) return onThing(them, thing!, add(spot, [0, -away(frame), 0]), frame);
 				const shoulder = (["ArmR", "ArmL"] as const).map((joint) => them.body.placed(joint, frame).place).sort((a, b) => size(minus(a, mine)) - size(minus(b, mine)))[0];
 				return add(shoulder, unit(add(level(minus(mine, shoulder)), [0, 0.1, 0])), 0.13 + away(frame));
 			};
+			// Straight to a screen, so that only that finger gets to it and the others stay clear of the hand that holds it.
+			if (spot && !own) body.wrist({ side, from: starts, to, way: (frame) => {
+				const into = unit(minus(onThing(them, thing!, spot, frame), onThing(them, thing!, add(spot, [0, -1, 0]), frame)));
+				// Half from where they stand, as far as a wrist goes.
+				return { point: add(into, unit(level(minus(onThing(them, thing!, spot, frame), standsAt(me, frame)))), 0.8), palm: add([0, -0.7, 0], turned(turnOf(0, body.headingOn(frame), 0), [side === "R" ? 1 : -1, 0, 0])) };
+			} });
 			stage.watch(body.reach({ side, from: starts, to, tip: true, calm: true, goal }));
 			body.lean([[starts - 0.1, { chest: [-3, 0, 0] }], [starts + 0.05, { chest: [thing && !own ? 8 : 3, side === "R" ? 10 : -10, 0] }], [to, {}]]);
 			if (!body.looksAt(starts, to)) body.look(starts, to, placeOfTarget(at!, stage.player));
@@ -506,12 +520,12 @@ function reads(me: Player, what: string, from: number, to: number): void {
 
 /** Types on what is held: it comes up in front of the chest, a finger of the other hand goes over it, and the eyes stay on it. */
 export function typeOn(stage: Stage, { who, from, to, what }: Doing & { what: string }): void {
-	const me = stage.player(who), { body } = me, space = me.space(what), { front } = shapeOf(space), pressed = keys(from);
+	const me = stage.player(who), { body } = me, space = me.space(what), { at: front, high } = bareOf(me, what), pressed = keys(from);
 	if (!me.sits(from) && Math.abs(body.turned) > 40 && Math.abs(body.turned) < 125) body.turn(Math.max(0, from - 0.05), Math.sign(body.turned) * 40);
 	body.lean([[from - 0.1, { chest: [-3, 0, 0] }], [from + 0.1, { chest: [6, -5, 0] }], [to, {}]]);
 	reads(me, what, from - 0.1, to + 0.1);
 	stage.watch(body.reach({ side: "L", from, to, tip: true, calm: true, goal: (frame) => {
-		const [x, off, z] = pressed(frame), wide = space.to[0] - space.from[0], high = space.to[2] - space.from[2];
+		const [x, off, z] = pressed(frame), wide = space.to[0] - space.from[0];
 		return onThing(me, what, add(front, [x * wide, -off, z * high]), frame);
 	} }));
 	body.look(from, to, placeOfTarget({ who, what }, stage.player));
