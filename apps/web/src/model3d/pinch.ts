@@ -12,8 +12,14 @@ const ACROSS = 102, EASY = 66;
 /** The joints of a finger, from the wrist, and as much again as its last piece for its end. */
 const withEnd = (joints: readonly Vec3[]): Vec3[] => { const last = joints[joints.length - 1], before = joints[joints.length - 2]; return [...joints, add(last, minus(last, before), 0.9)]; };
 
-/** The same hand around something this thick (units). */
-export const pinchAround = (pinch: Pinch, apart: number): Pinch => (pinch.of && apart > 0.002 ? pinchOf(pinch.of.finger, pinch.of.thumb, pinch.of.thick, apart, pinch.of) ?? pinch : pinch);
+const around = new WeakMap<Pinch, Map<number, Pinch>>();
+/** The same hand around something this thick (units). It is asked for on every frame of every reach, so it is worked out once. */
+export function pinchAround(pinch: Pinch, apart: number): Pinch {
+	if (!pinch.of || apart <= 0.002) return pinch;
+	const mine = around.get(pinch) ?? new Map<number, Pinch>(), made = mine.get(apart) ?? pinchOf(pinch.of.finger, pinch.of.thumb, pinch.of.thick, apart, pinch.of) ?? pinch;
+	around.set(pinch, mine.set(apart, made));
+	return made;
+}
 
 /** `finger`: the one that meets the thumb. `thick`: half of how thick a finger is; `between`: how thick what lies between them is; `skin`: points of the thumb, whose bones often end long before it does and lie deeper in it than those of a finger. */
 export function pinchOf(finger: readonly Vec3[], thumb: readonly Vec3[], thick: number, between = 0, { skin = [], palm }: Pick<Bones, "skin" | "palm"> = {}): Pinch | undefined {

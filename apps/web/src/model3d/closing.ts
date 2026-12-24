@@ -167,7 +167,7 @@ export const closedOver = (digits: Digits, bends: Closed["fingers"], over: reado
 const moved = ({ from, to, round }: Solid, by: Vec3): Solid => ({ from: add(from, by), to: add(to, by), ...(round && { round }) });
 const middleOf = ({ from, to }: Solid): Vec3 => [0, 1, 2].map((axis) => (from[axis] + to[axis]) / 2) as Vec3;
 /** Where the middle of a thing (x and y) lies in the hand so that its fingers get around it best. `solids`: the first is where it is held. */
-export function placeIn(digits: Digits, solids: readonly Solid[]): [number, number] {
+export const placeIn = (digits: Digits, solids: readonly Solid[]): readonly [number, number] => once(digits, JSON.stringify(["place", solids]), () => {
 	const [x, y] = middleOf(solids[0]), [from, to] = [solids[0].from, solids[0].to], bases = FINGERS.flatMap((name) => digits.fingers[name] ?? []), base = bases.reduce((sum, { joints }) => sum + joints[0][1] / bases.length, 0), wide = to[0] - from[0], deep = to[1] - from[1];
 	const sides = bases.map(({ joints }) => joints[0][2]), [least, most] = [Math.min(...sides), Math.max(...sides)];
 	let best: [number, number] = [0, 0], good = Number.NEGATIVE_INFINITY;
@@ -180,7 +180,7 @@ export function placeIn(digits: Digits, solids: readonly Solid[]): [number, numb
 		if (worth > good + 1e-6) { good = worth; best = [flesh + wide / 2, at]; }
 	}
 	return best;
-}
+});
 
 /** As thick as the handle of a bag, half of it. */
 const HANDLE = 0.018, hooks = new WeakMap<Digits, Solid>();
