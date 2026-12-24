@@ -52,7 +52,7 @@ export type Reach = { side: Side; from: number; to: number; goal: (frame: number
 type Look = { from: number; to: number; at: (frame: number) => Vec3; /** How much of the way up or down the head goes; the eyes do the rest. */ nods: number };
 /** Every value on every frame. */
 type Motion = { times: number[]; joints: Record<Joint, number[][]>; heading: number[]; up: number[]; x: number[]; z: number[]; eased: Map<string, number[]> };
-const REACHES = [3.4, 0.55, 2] as const, REACHES_CALMLY = [4.4, 0.92, 3] as const, LOOKS = [6, 0.72, 2] as const;
+const REACHES = [2.1, 0.68, 4] as const, REACHES_CALMLY = [4.4, 0.92, 3] as const, LOOKS = [6, 0.72, 2] as const;
 /** How far a head turns aside and up or down, in degrees. */
 const HEAD_ASIDE = 68, HEAD_UP = 34;
 const NAMED = Object.fromEntries(Object.entries(JOINTS).map(([joint, name]) => [name, joint])) as Partial<Record<RigJoint, Joint>>;

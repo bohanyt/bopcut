@@ -4,6 +4,7 @@ import type { AgentElement } from "../elements";
 import { Body, CARRY, RATE } from "./body";
 import { armLength, BLOCKY_RIG, minus, nearestAngles, anglesOf, size, turnOf, type Vec3 } from "./rig";
 import { buildAnimation, propsUsed, readAnimation, squeezeAnimation } from "./script";
+import { roomFor } from "./together";
 
 const canvas = { width: 1080, height: 1920 };
 const assets = { character: (name: string) => ({ mediaId: name }), place: (name: string) => ({ mediaId: name }), sky: (name: string) => ({ mediaId: name }) };
@@ -114,4 +115,12 @@ test("other people's characters reach each other too, and large heads keep apart
 		const at = (name: string, time: number) => Number(valueAt(scenes[0].compound!.elements!.find((element) => element.name === name)!, "transform.positionX", time)) / (canvas.height / CANVAS_UNITS);
 		expect(at("Dad", 3) - at("Ann", 3)).toBeGreaterThan(large * 0.5 + 0.2);
 	}
+});
+
+test("large heads get the room they need, and whoever sits stays", () => {
+	const place = (x: number, head: number, stays = false) => ({ place: { x, z: 0 }, head, stays });
+	expect(roomFor([place(-0.95, 1), place(0, 1)])).toEqual([{ x: -0.95, z: 0 }, { x: 0, z: 0 }]);
+	const [left, right] = roomFor([place(-0.95, 2), place(0, 2)]);
+	expect([right.x - left.x, right.x + left.x]).toEqual([expect.closeTo(1.38), expect.closeTo(-0.95)]);
+	expect(roomFor([place(-0.95, 2, true), place(0, 2)])[0]).toEqual({ x: -0.95, z: 0 });
 });

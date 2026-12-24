@@ -11,6 +11,7 @@ import type { PropName } from "@/model3d/blocky-props";
 import { freeCharacterFile } from "@/model3d/free-character-file";
 import { FREE_CHARACTERS, isFreeCharacter } from "@/model3d/free-characters";
 import { isGlb, type OwnCharacter, readOwnCharacter } from "@/model3d/own-character";
+import { type OwnThing, readOwnThing } from "@/model3d/own-thing";
 import { type CharacterLook, drawSkin } from "@/model3d/draw-skin";
 import { hasSlimArms, readSkin } from "@/model3d/skin-face";
 import { runHeavyTool } from "@/retrieval/process";
@@ -33,7 +34,7 @@ import { mediaNamed, readReviewableProject } from "../transcript-view-server";
 import { agentFilesFolder, relativeOut } from "../voice";
 import { LIGHTS } from "./lights";
 import type { Heard } from "./said";
-import { type AnimationInput, buildAnimation, MAX_SECONDS, propsUsed, readAnimation, readCharacters, mouthsOf, silentScenes, squeezeAnimation } from "./script";
+import { type AnimationInput, buildAnimation, MAX_SECONDS, propsUsed, readAnimation, readCharacters, readThings, mouthsOf, silentScenes, squeezeAnimation, thingsHeld } from "./script";
 import { doubtfulTimes, listSounds, type Part, soundsBetween, tightenSilence, tightenVoice, timeAfter } from "./tighten";
 
 type Args = Record<string, unknown>;
@@ -113,9 +114,19 @@ export async function makeAnimation(args: Args, context: Context) {
 			if (character.skin !== undefined) problems.push(`characters[${i}].skin: ${(error as Error).message}`);
 		}
 	}
+	const given3d = readThings(args.things, names), thingFiles = new Map<string, Uint8Array>();
+	problems.push(...given3d.problems);
+	for (const [i, thing] of given3d.things.entries()) {
+		try {
+			const glb = await glbOf(thing.model, given, filesRoot);
+			readOwnThing(glb);
+			thingFiles.set(thing.name, glb);
+		} catch (error) { problems.push(`things[${i}].model: ${(error as Error).message}`); }
+	}
+	const things = given3d.things.map((each) => each.name);
 	const mouths = (who: string) => mouthsOf(owns.get(who));
 	// Without a voice nothing waits for its words: everything is told before a project is made.
-	if (!voice && args.voice === undefined) problems.push(...readAnimation(input, names, { heard: null, length: null, mouths }).problems);
+	if (!voice && args.voice === undefined) problems.push(...readAnimation(input, names, { heard: null, length: null, mouths, things }).problems);
 	let sound: { file: string; seconds: number } | undefined;
 	if (voice?.path) {
 		try {
@@ -188,7 +199,7 @@ export async function makeAnimation(args: Args, context: Context) {
 		}
 		clipsOf = (parts) => parts.map(({ from, to }, i) => ({ agent_id: `${id}-voice-${i + 1}`, name: media?.name ?? "Voice", mediaId, start: (start as number) + timeAfter(parts, from), duration: to - from, trimStart: voice.from + from }));
 	}
-	const read = readAnimation(input, names, { heard, length, mouths });
+	const read = readAnimation(input, names, { heard, length, mouths, things });
 	// Without words every line lacks its time: told once, above.
 	const wrong = voiceProblems.length && !heard?.length && voice ? read.problems.filter((problem) => !/^lines\[\d+\]: give from and to/.test(problem)) : read.problems;
 	if (wrong.length + voiceProblems.length) throw refused([...notes, ...voiceProblems, ...wrong], projectId);
@@ -237,12 +248,20 @@ export async function makeAnimation(args: Args, context: Context) {
 		const skin = skins.get(who)!, picture = readSkin(skin);
 		await add(`character ${who}`, who, buildBlockyCharacter(skin, { slim: slim ?? (picture !== null && hasSlimArms(picture)), props: holds }));
 	}
+	const held = thingsHeld(animation), ownThings = new Map<string, OwnThing>();
+	for (const { name: thing, size } of given3d.things) {
+		if (!held.has(thing) && !animation.scenes.some((scene) => scene.things.some(({ what }) => what === thing))) { notes.push(`${thing} is in no scene: give it to somebody with holds or take-out, or put it in things of a scene.`); continue; }
+		const glb = thingFiles.get(thing)!, own = readOwnThing(glb, { size, stands: !held.has(thing) });
+		ownThings.set(thing, own);
+		if (own.scale !== 1 && size === undefined) notes.push(`${thing} is made ${Math.max(...own.size).toFixed(2)} long, as its file is in other units. Give it a size to change that: a person is 1.9 tall, a phone 0.38.`);
+		await add(`thing ${thing}`, thing, glb);
+	}
 	for (const place of new Set(animation.scenes.map((scene) => scene.place))) await add(`place ${place}`, `Place ${place}`, buildPlace(place));
 	for (const sky of new Set(animation.scenes.map((scene) => LIGHTS[scene.light].sky))) await add(`sky ${sky}`, `Sky ${sky}`, buildSky(sky));
 
 	const now = await readReviewableProject(projectId, signal, { includeStaged: false }), root = now.root!;
 	const canvas = sceneCanvas({ scenes: now.scenes, sceneId: root.id, projectCanvas: now.project.settings.canvasSize });
-	const built = buildAnimation(animation, { canvas, id, start: start as number, assets: { character: (who) => ({ ...models.get(`character ${who}`)!, ...(owns.has(who) && { own: owns.get(who) }) }), place: (place) => models.get(`place ${place}`)!, sky: (sky) => models.get(`sky ${sky}`)! } });
+	const built = buildAnimation(animation, { canvas, id, start: start as number, assets: { character: (who) => ({ ...models.get(`character ${who}`)!, ...(owns.has(who) && { own: owns.get(who) }) }), place: (place) => models.get(`place ${place}`)!, thing: (thing) => ({ ...models.get(`thing ${thing}`)!, own: ownThings.get(thing)! }), sky: (sky) => models.get(`sky ${sky}`)! } });
 	const mine = new RegExp(`^${id}-(voice(-\\d+)?|scene-\\d+|caption-\\d+)$`);
 	const clips = [root.tracks.main, ...root.tracks.overlay, ...root.tracks.audio].flatMap((track): readonly TimelineElement[] => track.elements);
 	const old = [...new Set(clips.flatMap(({ agentId }) => (agentId && mine.test(agentId) ? [agentId] : [])))];
@@ -271,6 +290,14 @@ export async function makeAnimation(args: Args, context: Context) {
 function framesToSee(starts: readonly number[], length: number): number[] {
 	const middles = starts.map((from, i) => (from + (starts[i + 1] ?? length)) / 2), step = Math.max(1, middles.length / 6);
 	return Array.from({ length: Math.min(6, middles.length) }, (_, i) => Math.round(middles[Math.floor(i * step)] * 100) / 100);
+}
+
+/** The GLB of a thing: a file, or a media of the project. */
+async function glbOf(model: string, projectId: string | undefined, filesRoot: string): Promise<Uint8Array> {
+	const { file } = await toolSourceFile({ file: model }, filesRoot).catch((error: Error) => { if (!projectId) throw error; return toolSourceFile({ projectId, media: model }, filesRoot); });
+	const glb = new Uint8Array(await fs.readFile(file));
+	if (!isGlb(glb)) throw new Error(`${model} is no GLB. Export it as one`);
+	return glb;
 }
 
 /** A free character by its name, a skin's PNG, or a model that acts as it is, when the file is one. */

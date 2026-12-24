@@ -19,7 +19,8 @@ const BOXES = {
 export type PropName = keyof typeof BOXES;
 export const PROPS = Object.keys(BOXES) as PropName[];
 /** The space a thing takes, in units, seen from the wrist. */
-export function propSpace(name: PropName): { from: [number, number, number]; to: [number, number, number] } {
+export type Space = { from: [number, number, number]; to: [number, number, number] };
+export function propSpace(name: PropName): Space {
 	const boxes: readonly PropBox[] = BOXES[name], end = (side: "from" | "to", pick: (...values: number[]) => number) => [0, 1, 2].map((axis) => pick(...boxes.map((each) => each[side][axis])) / 16) as [number, number, number];
 	return { from: end("from", Math.min), to: end("to", Math.max) };
 }
@@ -27,9 +28,9 @@ export function propSpace(name: PropName): { from: [number, number, number]; to:
  * Where a thing hangs in a hand: `at` from the wrist, turning about it, `shift` what is drawn there. At the end of a
  * blocky fist; in a hand with fingers, something flat has its edge in them and anything else lies in the palm.
  */
-export function inHand(name: PropName, { hand, fingers }: { /** How long the hand is, in units. */ hand: number; fingers?: boolean }): { at: [number, number, number]; shift: [number, number, number] } {
+export function inHand({ from, to }: Space, { hand, fingers }: { /** How long the hand is, in units. */ hand: number; fingers?: boolean }): { at: [number, number, number]; shift: [number, number, number] } {
 	if (!fingers) return { at: [0, 0, 0], shift: [0, 0, 0] };
-	const { from, to } = propSpace(name), middle = [0, 1].map((axis) => (from[axis] + to[axis]) / 2);
+	const middle = [0, 1].map((axis) => (from[axis] + to[axis]) / 2);
 	return { at: [0.12 * hand + (to[0] - from[0]) / 2, -0.52 * hand, 0], shift: [-middle[0], -middle[1], 0] };
 }
 export const propBoxes = (name: PropName): readonly PropBox[] => BOXES[name];
