@@ -212,7 +212,7 @@ export const MCP_TOOLS = [
 		name: "find_media", title: "Find media files",
 		description: "Finds video, image, audio, 3D model (.glb, .fbx, …) and LUT (.cube) files under AGENT_FILES_ROOT (the person's footage folder, fetched sections, music, sound effects) whose path has words starting with the query's words: the file name and its folders, so a folder name works as a tag. " +
 			"Best first: more of the query's words, then words in the file name, then the newest; without a query, the newest files. Each result has the path to use in propose_candidates, drafts and assemble plans, its type, size, modified time, " +
-			"for video and audio its length in seconds (a video also its width and height), and for a model its parts, animations and what the .json beside it says (name, about, tags; also searched). found is how many files matched; truncated means the folder holds more media than one search looks at, so narrow it with folder.",
+			"for video and audio its length in seconds (a video also its width and height), and for a model its parts, animations, acts (a character: give its path as skin to make_animation) and what the .json beside it says (name, about, tags; also searched). found is how many files matched; when none did, others are the files there are; truncated means the folder holds more media than one search looks at, so narrow it with folder.",
 		inputSchema: { type: "object", additionalProperties: false, properties: {
 			query: { type: "string", description: "Words to find, such as crowd night or whoosh." },
 			type: { type: "string", enum: FOUND_TYPES },

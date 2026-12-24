@@ -61,6 +61,7 @@ New entries take the next ID. `apps/web/src/agent/mistake-ledger.test.ts` fails 
 | L047 | A card went into a slot with the wrist bent as far as it goes: it stood out of the side of the palm, so the hand had to be upright. | #2190 | `apps/web/src/model3d/closing.test.ts` › a card that goes into a slot lies in line with the fingers, between the index and the thumb (L047) |
 | L048 | Fingers lay over half of the card somebody showed: it was held by the middle of its side. | #2190 | `apps/web/src/model3d/pinch.test.ts` › thumb and finger meet on both sides of something thin, which goes on past the palm's side (L048) |
 | L049 | A fingertip went 2 cm into what it held: the many points of its nail pulled the way it points to the back of the hand. | #2190 | `apps/web/src/model3d/closing.test.ts` › a finger is as thick as its skin says, and ends in the middle of its round end (L049) |
+| L050 | A blocky character was drawn for a name while the files had a character of that name, so its hands had no fingers. | #2191 | `apps/web/src/agent/acting/make.test.ts` › a character in the files is told about when one was drawn in its place (L050) |
 
 ## Scorecard
 
