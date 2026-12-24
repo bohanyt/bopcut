@@ -202,16 +202,17 @@ export const closedOn = (digits: Digits, solids: readonly Solid[]): Closed => on
 
 /** Something flat held in line with the fingers, as a key is: along the index, the thumb on its other face, the rest folded out of its way. From the wrist: `at`: the middle of it where it is held, `deep` in from its near edge; `ahead`: where it goes on to; `over`: the side of the thumb. */
 export type InLine = { closed: Closed; at: Vec3; ahead: Vec3; over: Vec3; deep: number };
-/** `long`: how far it goes on; `high`: across that; `thick`: between its faces. Nothing without a finger and a thumb of their own. */
-export const heldInLine = (digits: Digits, { long, high, thick }: { long: number; high: number; thick: number }): InLine | undefined => once(digits, JSON.stringify(["line", long, high, thick]), () => {
+/** `long`: how far it goes on; `high`: across that; `thick`: between its faces; `side`: where the face for the thumb looks; `leans`: how far it stands off the finger, away from the thumb, in degrees. Nothing without a finger and a thumb of their own. */
+export const heldInLine = (digits: Digits, { long, high, thick }: { long: number; high: number; thick: number }, side: Vec3 = [0.72, 0, 0.69], leans = 0): InLine | undefined => once(digits, JSON.stringify(["line", long, high, thick, side, leans]), () => {
 	const first = FINGERS.find((name) => digits.fingers[name]), own = first && digits.fingers[first];
 	if (!own || !digits.thumb) return undefined;
 	let best: InLine | undefined, least = Number.POSITIVE_INFINITY;
 	for (const bend of [10, 18, 26, 34]) {
 		const bends = [bend, bend * 0.4, bend * 0.35].slice(0, own.joints.length - 1), pieces = bent(own, bends), last = pieces[pieces.length - 1], back = pieces[Math.max(0, pieces.length - 2)];
 		// It lies on the line from the middle of the finger to its end, on the side that is half the palm's and half the thumb's.
-		const ahead = unit(minus(last.b, back.a)), half: Vec3 = [0.72, 0, 0.69], over = unit(add(half, ahead, -dot(half, ahead))), across = cross(over, ahead), deep = Math.min(1.75 * own.thick, long * 0.4);
-		const pad = add(last.a, minus(last.b, last.a), 0.6), face = Math.max(...[back, last].flatMap(({ a, b }) => LOOKS.map((share) => dot(add(a, minus(b, a), share), over)))) + own.thick * GIVES, at = add(pad, over, face - dot(pad, over) + thick / 2);
+		const along = unit(minus(last.b, back.a)), off = unit(add(side, along, -dot(side, along))), [cos, sin] = [Math.cos((leans * Math.PI) / 180), Math.sin((leans * Math.PI) / 180)];
+		const ahead = unit(add(along.map((value) => value * cos) as Vec3, off, -sin)), over = unit(add(off.map((value) => value * cos) as Vec3, along, sin)), across = cross(over, ahead), deep = Math.min(1.75 * own.thick, long * 0.4);
+		const pad = add(last.a, minus(last.b, last.a), 0.6), face = Math.max(...[back, last].flatMap(({ a, b }) => LOOKS.map((share) => dot(add(a, minus(b, a), share), over)))) + own.thick * (thick < own.thick / 2 ? 1.05 : GIVES), at = add(pad, over, face - dot(pad, over) + thick / 2);
 		const inIt = ({ a, b, thick: by }: Piece): Piece => { const [p, q] = [a, b].map((point) => { const off = minus(point, at); return [dot(off, ahead), dot(off, across), dot(off, over)] as Vec3; }); return { a: p, b: q, thick: by }; }, slab: Solid = { from: [-deep, -high / 2, -thick / 2], to: [long - deep, high / 2, thick / 2] };
 		const fingers: Closed["fingers"] = { [first]: bends };
 		for (const name of FINGERS.filter((each) => each !== first && digits.fingers[each])) {

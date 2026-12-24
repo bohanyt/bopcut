@@ -15,6 +15,7 @@ export const TOGETHER = {
 	tap: { what: "taps a thing somebody holds or that stands there, or a person's shoulder (at)", hands: true, length: 0.9 },
 	insert: { what: "puts what they hold into a thing that stands there, or its part (at), such as a slot, and lets go", hands: true, length: 0.95 },
 	check: { what: "raises what they hold and reads it, and stays", hands: true, length: 0.8, stays: true },
+	show: { what: "turns the front of what they hold to somebody (at), or to the viewer when at is left out, and stays; with back: true they turn it round to its back and to its front again", hands: true, length: 0.8, stays: true },
 	look: { what: "looks at a person or a thing (at)", hands: false, length: 1.6 },
 	"lean-in": { what: "leans over to look closely (at)", hands: false, length: 1.6 },
 } as const satisfies Record<string, { what: string; hands: boolean; length: number; stays?: boolean }>;
@@ -26,7 +27,7 @@ export const isTogether = (name: string): name is TogetherName => Object.hasOwn(
 export type Target = { who: string; what?: string } | { x: number; y: number; z: number; front?: Vec3; /** The thing that stands there, and which part of it. */ thing?: string; part?: string };
 /** A thing on its way into something: on it from `from`, let go at `to`, and there until `ends`. `way`: where its file's zero is and how it is turned, upright as it is, on a frame. */
 export type Put = { what: string; from: number; to: number; ends: number; way: (frame: number) => { place: Vec3; turn: Turn } };
-export type Player = { body: Body; /** How large the head is; 1: as a blocky one. */ head: number; holds: string | undefined; sits: (time: number) => boolean; /** The room each thing takes in a hand. */ space: (what: string) => Space; /** What a thing made elsewhere is like. */ own: (what: string) => OwnThing; /** How far things made elsewhere are turned over in this hand, at the end of what is planned. */ over: Map<string, number>; /** What they put into something. */ puts: Put[]; /** What they take out of something: on its way until `to`. */ pulls: Put[]; /** How their right hand closes for a while instead of around what it holds. */ grips: { from: number; to: number; closed: Closed }[]; /** When something level goes on in line with their fingers; `far`: held at its other end. */ lines: { what: string; from: number; to: number; far: boolean }[] };
+export type Player = { body: Body; /** How large the head is; 1: as a blocky one. */ head: number; holds: string | undefined; sits: (time: number) => boolean; /** The room each thing takes in a hand. */ space: (what: string) => Space; /** What a thing made elsewhere is like. */ own: (what: string) => OwnThing; /** How far things made elsewhere are turned over in this hand, at the end of what is planned. */ over: Map<string, number>; /** What they put into something. */ puts: Put[]; /** What they take out of something: on its way until `to`. */ pulls: Put[]; /** How their right hand closes for a while instead of around what it holds. */ grips: { from: number; to: number; closed: Closed }[]; /** When something level goes on in line with their fingers; `far`: held at its other end; `up`: it stands on them, held at its lower edge, and is to be turned so. */ lines: { what: string; from: number; to: number; far: boolean; up?: (frame: number) => Turn }[] };
 type Stage = {
 	length: number;
 	player: (name: string) => Player;
@@ -42,7 +43,7 @@ type Stage = {
 	/** Which of the places to stand it is this time, the best one first; `strain`: how the arm did there, once all have settled. */
 	stance: (strain: () => number) => number;
 };
-type Doing = { who: string; from: number; to: number; at?: Target; what?: string; /** How often it is pushed until it goes in. */ tries?: number };
+type Doing = { who: string; from: number; to: number; at?: Target; what?: string; /** How often it is pushed until it goes in. */ tries?: number; /** Its back is shown too. */ back?: boolean };
 
 const frameOf = (time: number) => Math.round(time * RATE);
 /** Things with a side to read, which points away from whoever holds them up. */
@@ -84,6 +85,10 @@ export function turnOver({ body, over }: Player, what: string | undefined, time:
 	if (time < 0.3 && !over.has(what)) body.begins(overPath(what), to); else body.ease(overPath(what), time, to);
 	over.set(what, to);
 }
+/** The same while somebody looks at it: round in steps, as the hand goes, not in a flick of its own. */
+function comesRound({ body }: Player, what: string, time: number, to: 0 | 180): void {
+	for (const share of [0.25, 0.5, 0.75, 1]) body.ease(overPath(what), time + share * 0.32 - 0.08, 180 - to + (2 * to - 180) * share);
+}
 /** How thick a thing is between the fingers, in units. */
 export const thickOf = (what: string, space: Space): number => { if (space.thick !== undefined) return space.thick; const [grip] = isProp(what) ? propBoxes(what) : [space]; return Math.min(...[0, 1].map((axis) => grip.to[axis] - grip.from[axis])) * (isProp(what) ? PIXEL : 1); };
 /** The file stands upright; along an arm that hangs, its up is forward. */
@@ -113,16 +118,46 @@ function lineUp(me: Player, what: string, line: InLine, far: boolean): { held: V
 	const { from, to } = me.space(what), { middle } = shapeOf({ from, to }), [a, b, c] = [far ? minus([0, 0, 0], line.ahead) : line.ahead, minus([0, 0, 0], line.over), crossed(line.over, far ? minus([0, 0, 0], line.ahead) : line.ahead)];
 	return { held: [far ? to[0] - line.deep : from[0] + line.deep, middle[1], middle[2]], turn: [a[0], b[0], c[0], a[1], b[1], c[1], a[2], b[2], c[2]] };
 }
+/** Where the face for the thumb looks then: as the palm does, so that a forearm gets it to both sides. */
+const FACES: Vec3 = [1, 0, 0.15];
+/** How far something turns between thumb and fingers where the forearm goes no further, in degrees. */
+const ROLLS = 15;
+/** So much less a hand is bent back than what stands on its fingers, in degrees. */
+const LEANS_ON = 35;
+/** How something flat is held up to be seen: at its lower edge, standing on in line with the fingers, by a hand that can. */
+const uprightOf = (me: Player, what: string | undefined): InLine | undefined => {
+	const { digits } = me.body.rig;
+	if (!what || isProp(what) || !digits || me.own(what).free) return undefined;
+	const { from, to } = me.space(what), [wide, thick, high] = minus(to, from);
+	return pinches(me, what) || thick < Math.min(wide, high) / 3 ? heldInLine(digits, { long: high, high: wide, thick }, FACES, LEANS_ON) : undefined;
+};
+/** Where it is held then, and how its space is turned in the hand: its height along the fingers, its front to the thumb. */
+function standUp(me: Player, what: string, line: InLine): { held: Vec3; turn: Turn } {
+	const { from, to } = me.space(what), { middle } = shapeOf({ from, to }), b = minus([0, 0, 0], line.over), a = crossed(b, line.ahead), c = line.ahead;
+	return { held: [middle[0], middle[1], from[2] + line.deep], turn: [a[0], b[0], c[0], a[1], b[1], c[1], a[2], b[2], c[2]] };
+}
+/** The same, turned in the fingers for what the hand is short of. */
+function rolled({ held, turn }: { held: Vec3; turn: Turn }, { body }: Player, wanted: (frame: number) => Turn, frame: number): { held: Vec3; turn: Turn } {
+	const all = after(back(body.placed("HandR", frame).turn), wanted(frame)), rest = after(back(turn), all), off = (Math.acos(limit((rest[0] + rest[4] + rest[8] - 1) / 2, 1)) * 180) / Math.PI;
+	return { held, turn: between(turn, all, Math.min(1, ROLLS / Math.max(1e-3, off))) };
+}
 /** Seconds in which something goes over from the way it is held to the way in line with the fingers, or back. */
 const LINES_UP = 0.3;
 /** How the space a thing is made in lies in the hand that holds it, on a frame. */
 export function liesIn(me: Player, what: string, frame: number): Placed {
-	const over = me.body.easedAt(overPath(what), frame), tilt = me.body.aimedAt(tiltPath(what), frame), zero = heldAt(me, what, [0, 0, 0], over, tilt), plain = turnOf(tilt, 0, over), time = frame / RATE;
-	const lined = me.lines.findLast((each) => each.what === what && time > each.from - LINES_UP && time < each.to + LINES_UP), line = lined && lineOf(me, what);
-	if (!line) return { place: zero, turn: plain };
-	const { held, turn: along } = lineUp(me, what, line, lined.far), part = Math.min(1, 1 - (lined.from - time) / LINES_UP, 1 - (time - lined.to) / LINES_UP), share = part * part * (3 - 2 * part), { middle } = shapeOf(me.space(what));
-	const turn = between(plain, along, share), one = add(zero, turned(plain, middle)), other = add(line.at, turned(along, minus(middle, held)));
-	return { place: minus(add(one, minus(other, one), share), turned(turn, middle)), turn };
+	const over = me.body.easedAt(overPath(what), frame), tilt = me.body.aimedAt(tiltPath(what), frame), time = frame / RATE, { middle } = shapeOf(me.space(what)), smooth = (part: number) => { const share = Math.min(1, Math.max(0, part)); return share * share * (3 - 2 * share); };
+	let now: Placed = { place: heldAt(me, what, [0, 0, 0], over, tilt), turn: turnOf(tilt, 0, over) };
+	const mine = me.lines.filter((each) => each.what === what);
+	// From one such way to the next it goes straight over, not back to how it is held otherwise.
+	for (const [i, lined] of mine.entries()) {
+		const goes = mine[i + 1] && mine[i + 1].from < lined.to + LINES_UP, share = smooth(1 - (lined.from - time) / LINES_UP) * (goes ? 1 : smooth(1 - (time - lined.to) / LINES_UP));
+		const line = share > 0 && (!goes || time < mine[i + 1].from + 1 / RATE) ? (lined.up ? uprightOf : lineOf)(me, what) : undefined;
+		if (!line) continue;
+		const { held, turn: along } = lined.up ? rolled(standUp(me, what, line), me, lined.up, frame) : lineUp(me, what, line, lined.far);
+		const turn = between(now.turn, along, share), one = add(now.place, turned(now.turn, middle)), other = add(line.at, turned(along, minus(middle, held)));
+		now = { place: minus(add(one, minus(other, one), share), turned(turn, middle)), turn };
+	}
+	return now;
 }
 /** A place on a thing somebody holds, turned over or not. */
 const onThing = (them: Player, what: string, at: Vec3, frame: number): Vec3 => {
@@ -321,7 +356,49 @@ const hover = (from: number, to: number) => (frame: number) => {
 	return 0.15 * apart * apart * (3 - 2 * apart);
 };
 
-export function actTogether(stage: Stage, name: TogetherName, { who, from, to, at, what, tries }: Doing): void {
+/** So long the front is seen before it is turned round, and so long a turn takes. */
+const SEEN = 0.75, ROUND = 0.5;
+/** Seconds it takes to show both sides. */
+export const SHOWS_BOTH = 0.42 + 3 * SEEN + 2 * ROUND;
+/**
+ * The front of what they hold goes to somebody, or to the viewer, and stays there. Something flat stands on their fingers for
+ * that beside their face, held at its lower edge: its back is then seen by a turn of the forearm, and the hand never lets go.
+ * Anything else, and in a hand without fingers, stands in a fist that is held out.
+ */
+function show(stage: Stage, { who, from, what, at, back: round }: Doing & { what: string; at: Target }): void {
+	const me = stage.player(who), { body } = me, ends = stage.free(who, from), person = "who" in at ? stage.player(at.who) : undefined, seen = placeOfTarget(at, stage.player), thing = placeOfTarget({ who, what }, stage.player);
+	const line = uprightOf(me, what), there = from + 0.42, away = there + SEEN, comes = Math.max(away + ROUND + SEEN, Math.min(ends - ROUND - SEEN, away + ROUND + 2 * SEEN));
+	/** Half turns so far, a little past and back at each. */
+	const turns = (time: number) => { const part = (start: number) => { const share = Math.min(1, Math.max(0, (time - start) / ROUND)); return share * share * (3 - 2 * share) + 0.05 * Math.sin(Math.PI * share) * share; }; return round ? part(away) - part(comes) : 0; };
+	if (person) stage.face(who, from - 0.1, person.body);
+	else if (!me.sits(from) && Math.abs(body.turned) > 35) body.turn(Math.max(0, from - 0.15), Math.sign(body.turned) * 20);
+	// Read until now, it comes round along with the hand, not in a flick of its own.
+	if (me.over.get(what)) comesRound(me, what, from - 0.1, 0);
+	me.over.set(what, 0);
+	/** Which way its front looks before it is turned: to who sees it, and never quite away from the viewer; hardly up or down. */
+	const front = (frame: number): Vec3 => { const way = minus(seen(frame), standsAt(me, frame)), flat = unit(level(way)), to = unit(add(flat, [0, 0, 1], person ? 0.6 : 0)); return unit(add(to, [0, 0.06, 0])); };
+	const stands = (frame: number): Turn => {
+		const y = minus([0, 0, 0], front(frame)), z = unit(add([0, 1, 0], y, -y[1])), x = crossed(y, z);
+		return after([x[0], y[0], z[0], x[1], y[1], z[1], x[2], y[2], z[2]], turnOf(0, 0, line ? 180 * turns(frame / RATE) : 0));
+	};
+	const placed = line && standUp(me, what, line), held = line ? inFront(me, 0.45, -0.4, -0.12) : inFront(me, 0.8, 0.45, -0.08);
+	/** Before their shoulder as it hangs: one that goes up with the elbow does not take the thing past their face. */
+	const goal = (frame: number): Vec3 => { const { place, turn } = body.placed("Body", frame); return held(frame, add(place, turned(turn, minus(shoulderAt(body.rig, "R"), body.rig.joints.Body?.at ?? [0, 0, 0])))); };
+	if (line) {
+		me.lines.push({ what, from: from + 0.05, to: ends, far: false, up: stands });
+		me.grips.push({ from: Math.max(0, from - 0.1), to: ends, closed: line.closed });
+	} else if (round) for (const [time, over] of [[away, 180], [comes, 0]] as const) comesRound(me, what, time, over);
+	body.wrist({ side: "R", from, to: ends, slow: true, way: (frame) => {
+		const hand = placed ? after(stands(frame), back(placed.turn)) : stands(frame);
+		return { point: turned(hand, [0, -1, 0]), palm: turned(hand, [1, 0, 0]) };
+	} });
+	stage.watch(body.reach({ side: "R", from, to: ends, calm: true, slow: true, ...(line && { grip: line.at }), goal }));
+	body.lean([[from - 0.14, { chest: [-4, 6, 0] }], [from + 0.1, { chest: [6, -4, 0] }], [from + 0.5, { chest: [3, 0, 0] }], [ends, {}]]);
+	if (!body.looksAt(from, ends)) { body.look(Math.max(0, from - 0.05), from + 0.55, thing); body.look(from + 0.55, ends, seen); }
+	if (person) react(person, thing, from + 0.25, ends, 7);
+}
+
+export function actTogether(stage: Stage, name: TogetherName, { who, from, to, at, what, tries, back: round }: Doing): void {
 	const me = stage.player(who), { body } = me;
 	// Out of a pose that stays, such as crossed arms.
 	if (TOGETHER[name].hands && !me.sits(from)) body.settle(Math.max(0, from - 0.2), { armR: [3, 0, -5], armL: [3, 0, 5], foreR: [-14, 0, 0], foreL: [-14, 0, 0], ...(me.holds && CARRY) });
@@ -347,6 +424,7 @@ export function actTogether(stage: Stage, name: TogetherName, { who, from, to, a
 			body.look(from + 0.06, ends, placeOfTarget({ who, what }, stage.player));
 			return;
 		}
+		case "show": return show(stage, { who, from, to, what: what!, at: at!, back: round });
 		case "insert": if (what && at && !("who" in at)) throughSlot(stage, me, { who, from, to, what, tries }, at); return;
 		case "look":
 		case "lean-in": {

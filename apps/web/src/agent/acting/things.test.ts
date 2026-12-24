@@ -163,6 +163,34 @@ test("a book is held out level, its other end is taken, and it stays level on it
 	for (let time = 0.1; time < 6.9; time += 1 / 30) expect([time, size(minus(at(0, time + 1 / 30), at(0, time))) < 0.35, size(minus(front(time + 1 / 30), front(time))) < 0.6]).toEqual([time, true, true]);
 });
 
+test("what is shown has its front to the viewer, then its back, then its front to a person, and the hand never lets go of it", () => {
+	const pinch = pinchOf([[0, -0.12, 0.07], [0, -0.2, 0.07]], [[0.015, -0.05, 0.075], [0.026, -0.08, 0.125]], 0.035)!, joints = new Set([...Object.keys(BLOCKY_RIG.joints), "IndexR", "IndexR2", "ThumbR", "ThumbR2"]);
+	const own = { joints, neck: 1.5, hips: 0.75, head: 1, rig: { ...BLOCKY_RIG, hand: 0.24, fingers: true, pinch } }, scene = { cast: [{ who: "Ann", at: "left", holds: "Ticket" }, { who: "Dad", at: "right" }], actions: [{ who: "Ann", do: "check", when: 0.4 }, { who: "Ann", do: "show", back: true, when: 1.4 }, { who: "Ann", do: "show", at: "Dad", when: 5 }] };
+	const { animation, problems } = read(scene);
+	// A card in the fingers, and a thicker thing in a hand without any.
+	for (const [thing, character] of [[readOwnThing(boxFile([0.17, 0.107, 0.005])), own], [readOwnThing(boxFile([0.2, 0.36, 0.1])), undefined]] as const) {
+		const { scenes, notes } = buildAnimation(animation, { canvas, assets: { ...assets, character: (name: string) => ({ mediaId: name, ...(character && { own: character }) }), thing: () => ({ mediaId: "t", own: thing }) }, id: "a" }), clips = scenes[0].compound!.elements!, named = (name: string) => clips.find((clip) => clip.name === name)!, [clip, ann, dad] = ["Ticket", "Ann", "Dad"].map(named);
+		files = { Ticket: thing };
+		expect([problems, notes]).toEqual([[], []]);
+		const [, high] = minus(thing.space.to, thing.space.from), at = (time: number) => placeOn(clip, [0, high / 2, 0], time), side = (way: Vec3, time: number) => minus(placeOn(clip, add([0, high / 2, 0], way), time), at(time));
+		const front = (time: number) => side([0, 0, 1], time), up = (time: number) => side([0, 1, 0], time)[1];
+		expect([2.4, 4.8].map((time) => [front(time)[2] > 0.8, up(time) > 0.9])).toEqual([[true, true], [true, true]]);
+		expect([front(3.4)[2] < -0.8, up(3.4) > 0.9]).toEqual([true, true]);
+		// To Dad, and still not away from the viewer.
+		const [x, , z] = front(6.3);
+		expect([Math.sign(x) === Math.sign(valueAt(dad, "transform.positionX", 6.3) - valueAt(ann, "transform.positionX", 6.3)), Math.abs(x) > 0.5, z > 0.2]).toEqual([true, true, true]);
+		for (let time = 1; time < 6.9; time += 1 / 30) expect([time, size(minus(at(time + 1 / 30), at(time))) < 0.25, size(minus(front(time + 1 / 30), front(time))) < 0.6]).toEqual([time, true, true]);
+	}
+});
+
+test("showing something needs something in the hand, and somebody who is there", () => {
+	const told = (action: object, holds?: string) => read({ cast: [{ who: "Ann", at: "left", ...(holds && { holds }) }, { who: "Dad", at: "right" }], actions: [{ who: "Ann", when: 1, ...action }] }).problems.join(" ");
+	expect(told({ do: "show" })).toContain("Ann holds nothing at 1.0 s");
+	expect(told({ do: "show", at: "Bob" }, "Ticket")).toContain('nobody called "Bob" is there to show it to. Pick one of Dad, camera');
+	expect(told({ do: "check", back: true }, "Ticket")).toContain(".back");
+	expect([told({ do: "show" }, "Ticket"), told({ do: "show", at: "camera", back: true }, "Ticket")]).toEqual(["", ""]);
+});
+
 /** A machine of two boxes, off the middle of its file: a body, and a slot and a door on its front and its side. */
 const cabinet = (() => {
 	const file = new GlbWriter(), geometry = emptyGeometry();
@@ -245,6 +273,18 @@ test("no elbow goes into a round belly, whatever the hand does before it, and it
 	for (let time = 0.2; time < 6.8; time += 0.1) {
 		expect([time, depthIn(trunk, elbow(time)) < 0.04]).toEqual([time, true]);
 		expect([time, size(minus(elbow(time + 1 / 30), elbow(time))) < 0.12]).toEqual([time, true]);
+	}
+});
+
+test("an arm goes straight from one thing to the next, also when its elbow was swung out for a round belly (L067)", () => {
+	const belt = { wide: 0.34, front: 0.33, back: -0.25 }, trunk = { from: -0.35, step: 0.09, belts: Array.from({ length: 10 }, () => belt), arm: 0.07 }, own = { ...handy, rig: { ...handy.rig, trunk } }, { ArmR, ForearmR, HandR } = BLOCKY_RIG.joints;
+	const { problems, build } = withCabinet({ cast: [{ who: "Ann", at: "middle", holds: "Ticket" }], actions: [{ who: "Ann", do: "check", when: 0.3 }, { who: "Ann", do: "show", when: 1.6 }] }, readOwnThing(boxFile([0.17, 0.107, 0.005])), { character: (name: string) => ({ mediaId: name, own }) });
+	expect(problems).toEqual([]);
+	const ann = build().named("Ann"), turn = (part: string, time: number) => turnOf(...(["X", "Y", "Z"].map((axis) => valueAt(ann, `part.${part}.rotation${axis}`, time)) as Vec3)), hand = (time: number) => add(ArmR!.at, turned(turn("ArmR", time), add(ForearmR!.at, turned(turn("ForearmR", time), HandR!.at))));
+	const [from, to] = [hand(1.4), hand(2.4)], way = minus(to, from), long = size(way);
+	for (let time = 1.4; time < 2.4; time += 1 / 30) {
+		const off = minus(hand(time), from), along = off.reduce((sum, value, axis) => sum + (value * way[axis]) / long, 0);
+		expect([time, size(minus(hand(time + 1 / 30), hand(time))) < 0.2, size(add(off, way, -along / long)) < 0.2]).toEqual([time, true, true]);
 	}
 });
 

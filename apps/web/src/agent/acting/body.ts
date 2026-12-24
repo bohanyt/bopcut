@@ -48,9 +48,9 @@ export function thin(values: readonly number[], off: number): number[] {
 
 type Step = { time: number; value: number };
 /** A hand that goes to a place in the scene and stays there. `goal`: where, at a frame, for its wrist, with `tip` for the end of the hand, or with `grip` for that place of it, as the wrist has it. */
-export type Reach = { side: Side; from: number; to: number; goal: (frame: number, shoulder: Vec3) => Vec3; tip?: boolean; grip?: Vec3; /** It stops there, instead of swinging past. */ calm?: boolean; /** How near it came, in units. */ off?: number; /** Where the wrist is from what the hand reaches for, on each frame. */ apart?: Vec3[] };
+export type Reach = { side: Side; from: number; to: number; goal: (frame: number, shoulder: Vec3) => Vec3; tip?: boolean; grip?: Vec3; /** It stops there, instead of swinging past. */ calm?: boolean; /** The same, in no hurry: the whole hand turns on its way. */ slow?: boolean; /** How near it came, in units. */ off?: number; /** Where the wrist is from what the hand reaches for, on each frame. */ apart?: Vec3[] };
 /** Which way a hand is turned for a while, as far as its wrist goes. */
-type Wrist = { side: Side; from: number; to: number; way: (frame: number) => HandWay; /** The forearm runs straight on into the hand, as far as the arm lets it. */ straight?: boolean; share?: number[] };
+type Wrist = { side: Side; from: number; to: number; way: (frame: number) => HandWay; slow?: boolean; /** The forearm runs straight on into the hand, as far as the arm lets it. */ straight?: boolean; share?: number[] };
 type Look = { from: number; to: number; at: (frame: number) => Vec3; /** How much of the way up or down the head goes; the eyes do the rest. */ nods: number };
 /** How much of the turn of a hand the skin before its wrist takes. */
 const TWISTS = 0.55;
@@ -58,7 +58,7 @@ const TWISTS = 0.55;
 const SKULL: Skull = { from: [-0.25, 0, -0.25], to: [0.25, 0.5, 0.25] };
 /** Every value on every frame. */
 type Motion = { times: number[]; joints: Record<Joint, number[][]>; heading: number[]; up: number[]; x: number[]; z: number[]; eased: Map<string, number[]> };
-const REACHES = [2.1, 0.68, 4] as const, REACHES_CALMLY = [4.4, 0.92, 3] as const, LOOKS = [6, 0.72, 2] as const;
+const REACHES = [2.1, 0.68, 4] as const, REACHES_CALMLY = [4.4, 0.92, 3] as const, REACHES_SLOWLY = [2.4, 0.95, 3] as const, LOOKS = [6, 0.72, 2] as const;
 /** No wrist moves about what its hand is at faster than this, in units a frame. */
 const WRIST_FASTEST = 0.035;
 /** No joint turns faster than this, in degrees a second: a long way takes longer, it does not snap. */
@@ -405,8 +405,8 @@ export class Body {
 		if (this.solved[side].has(i)) return;
 		this.solved[side].add(i);
 		const { joints } = this.moves(), own = this.rig.joints[`Arm${side}`], arm = joints[`arm${side}`], fore = joints[`fore${side}`];
-		const near = this.reaches.filter((reach) => reach.side === side && (reach.share ??= this.share(reach.from, reach.to, reach.calm ? REACHES_CALMLY : REACHES))[i] > 1e-3);
-		const wrists = this.wrists.filter((wrist) => wrist.side === side && (wrist.share ??= this.share(wrist.from, wrist.to, REACHES_CALMLY))[i] > 1e-3);
+		const near = this.reaches.filter((reach) => reach.side === side && (reach.share ??= this.share(reach.from, reach.to, reach.slow ? REACHES_SLOWLY : reach.calm ? REACHES_CALMLY : REACHES))[i] > 1e-3);
+		const wrists = this.wrists.filter((wrist) => wrist.side === side && (wrist.share ??= this.share(wrist.from, wrist.to, wrist.slow ? REACHES_SLOWLY : REACHES_CALMLY))[i] > 1e-3);
 		const collar = own?.on === `Shoulder${side}` ? this.rig.joints[own.on] : undefined;
 		if (!own || (!near.length && !wrists.length && !collar && !this.swings[side][i])) return;
 		const asked = turnOf(arm[0][i], arm[1][i], arm[2][i]), hung = collar ? collar.on : own.on, chest: Placed = hung ? this.placed(hung, i) : { place: [this.motion!.x[i], this.motion!.up[i], this.motion!.z[i]], turn: turnOf(0, this.motion!.heading[i], 0) };
@@ -437,8 +437,9 @@ export class Body {
 		/** Where the fingers go, as the shoulder has it, as long as that counts. Under a palm that looks up the elbow stays down. */
 		const along = wrists.reduce<Vec3>((sum, { way, share, straight }) => { const { point, palm } = way(i), most = Math.min(1, share![i]); return add(sum.map((value) => value * (1 - most)) as Vec3, turned(back(above.turn), unit(point)), most * (straight ? 1 : 1 - Math.max(0, unit(palm)[1]))); }, [0, 0, 0]);
 		const straight = wrists.reduce((most, wrist) => most + ((wrist.straight ? 0.95 : 0.65) - most) * Math.min(1, wrist.share![i]), 0.65);
-		const clear = (turn: Turn, lower: Turn) => swung(this.rig, side, turn, lower, this.swings[side][i] ?? 0), reachTo = (goal: Vec3) => { const { arm: turn, bend } = solveArm(this.rig, side, inside(goal), along, straight); return { arm: clear(turn, turnOf(-bend, 0, 0)), bend }; };
-		let both = posed;
+		const clear = (turn: Turn, lower: Turn) => swung(this.rig, side, turn, lower, this.swings[side][i] ?? 0), reachTo = (goal: Vec3) => { const { arm: turn, bend } = solveArm(this.rig, side, inside(goal), along, straight); return { arm: clear(turn, turnOf(-bend, 0, 0)), bend, plain: turn }; };
+		/** Where the hand goes with all it reaches for so far, and how much that counts. It goes straight from one to the next: two arms can be too far apart to turn one into the other. */
+		let aim: Vec3 | undefined, counts = 0;
 		const goals = near.map((reach) => {
 			const goal = reach.goal(i, shoulder);
 			// Whoever still turns to it brings the hand along with the body, not behind their back.
@@ -466,13 +467,14 @@ export class Body {
 				stop = add(goal, reach.apart[i]);
 			}
 			// The arm swings there from wherever it was, and a little past it.
-			const full = Math.min(1.2, reach.share![i]), share = full * faces * leaves, { arm: turn, bend } = reachTo(stop);
-			both = [between(both[0], turn, share), between(both[1], turnOf(-bend, 0, 0), Math.min(1.05, share))];
+			const full = Math.min(1.2, reach.share![i]), share = full * faces * leaves, rest = counts * Math.max(0, 1 - share);
+			counts = rest + share;
+			aim = aim && counts ? add(stop, minus(aim, stop), rest / counts) : stop;
 			return { reach, stop, full: leaves < 1 ? 0 : full };
 		});
-		// A reach has the swing in it already, as far as it counts.
-		const swings = near.reduce((rest, reach) => rest * (1 - Math.min(1, reach.share![i])), 1);
-		both = [swung(this.rig, side, both[0], both[1], (this.swings[side][i] ?? 0) * swings), both[1]];
+		let both = posed;
+		if (aim) { const { plain, bend } = reachTo(aim); both = [between(both[0], plain, counts), between(both[1], turnOf(-bend, 0, 0), Math.min(1.05, counts))]; }
+		both = [clear(...both), both[1]];
 		return {
 			upper: both[0],
 			finish: () => {

@@ -74,7 +74,7 @@ test("what they hold is known along the way, and what cannot be is told with wha
 	expect(problem({ who: "Ann", do: "take", when: 1 })).toContain("Dad holds nothing at 1.0 s to take");
 	expect(problem({ who: "Dad", do: "tap", at: "Book", when: 1 })).toBe("scenes[0].actions[0].at: nobody holds a Book at 1.0 s. Pick one of Ann, Phone");
 	expect(problem({ who: "Dad", do: "look", at: "dor", when: 1 })).toContain('no "dor". Pick one of Ann, Phone, left');
-	expect(problem({ who: "Ann", do: "nod", at: "Dad", when: 1 })).toContain("at: only for offer, give, take, tap, insert, check, look, lean-in, point");
+	expect(problem({ who: "Ann", do: "nod", at: "Dad", when: 1 })).toContain("at: only for offer, give, take, tap, insert, check, show, look, lean-in, point");
 	expect(problem({ who: "Dad", do: "wave", when: 1 }, { who: "Ann", do: "give", when: 1.5 })).toContain("Dad still does wave until 2.4 s");
 	// An offer lasts until it is taken; only an end that was asked for stays.
 	const taken = read([{ who: "Ann", do: "offer", when: 1 }, { who: "Dad", do: "take", when: 1.7 }]);
