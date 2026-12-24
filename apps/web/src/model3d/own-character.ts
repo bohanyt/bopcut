@@ -21,8 +21,10 @@ type Gltf = {
 const JOINTS = {
 	Body: [], Chest: ["Body"], Head: ["Chest", "Body"], ArmR: ["Chest", "Body"], ForearmR: ["ArmR"], HandR: ["ForearmR", "ArmR"], ArmL: ["Chest", "Body"], ForearmL: ["ArmL"], HandL: ["ForearmL", "ArmL"],
 	LegR: [], ShinR: ["LegR"], LegL: [], ShinL: ["LegL"], Mouth: ["Head"], Eyelids: ["Head"], BrowR: ["Head"], BrowL: ["Head"],
+	LidR: ["Head"], LidL: ["Head"], EyebrowR: ["Head"], EyebrowL: ["Head"], PupilR: ["Head"], PupilL: ["Head"],
 } as const satisfies Record<string, readonly string[]>;
-export type JointName = keyof typeof JOINTS;
+/** `Mouth_Happy`: a mouth for a feeling, beside the one that talks. */
+export type JointName = keyof typeof JOINTS | `Mouth_${string}`;
 export const JOINT_NAMES = Object.keys(JOINTS) as JointName[];
 /** Without these it hardly acts, so an answer names the ones that are missing. */
 const EXPECTED: readonly JointName[] = ["Body", "Head", "ArmR", "ForearmR", "HandR", "ArmL", "ForearmL", "LegR", "ShinR", "LegL", "ShinL", "Mouth"];
@@ -36,6 +38,8 @@ export const NECK = 1.5, HIPS = 0.75;
 const HEAD = 0.5;
 /** Neck heights that are kept: smaller or larger than this, the file is in other units. */
 const KEPT = [0.8, 2.4] as const;
+/** What waits 0.0625 inside the head, in the size the file is in, until it is brought forward. */
+const HIDDEN = /^(Mouth(_.+)?|Eyelids|Lid[RL]|Brow[RL])$/;
 /** How far the feet may be off the floor, and the hips off the middle, as somebody may want it. */
 const OFF = 0.15;
 
@@ -79,6 +83,8 @@ export type OwnCharacter = {
 	/** How high its neck and hips are, in units; and its head beside a blocky one, 1 (as large, or smaller) to 2. */
 	neck: number; hips: number; head: number;
 	rig: Rig;
+	/** The mouth it has while nothing else is asked for, when that is a part of its own. */
+	rest?: string;
 };
 
 /** Whether a file starts as a GLB does. */
@@ -104,7 +110,8 @@ export function readOwnCharacter(glb: Uint8Array, parts: Readonly<Record<string,
 	for (const root of roots) walk(root, IDENTITY);
 
 	const found = new Map<JointName, number>(), wrong: string[] = [];
-	for (const name of JOINT_NAMES) {
+	const mouths = known.filter((name) => /^Mouth_./.test(name)) as JointName[];
+	for (const name of [...JOINT_NAMES, ...mouths]) {
 		const wanted = partName(parts[name] ?? name), same = [...worlds.keys()].filter((index) => nodes[index].name && partName(nodes[index].name!) === wanted);
 		// Of several of one name, the bone.
 		const index = same.find((each) => joints.has(each)) ?? same[0];
@@ -145,11 +152,14 @@ export function readOwnCharacter(glb: Uint8Array, parts: Readonly<Record<string,
 	// Each joint: where it is, how what hangs on it is turned to hang straight, and on what it hangs.
 	const stands = new Map<JointName, { place: Vec3; turned: Matrix; on?: JointName }>();
 	for (const [name, index] of found) {
-		const place = placeOf(times(placed, worlds.get(index)!)), on = (JOINTS[name] as readonly JointName[]).find((each) => found.has(each)), above = on ? stands.get(on)!.turned : IDENTITY;
+		const place = placeOf(times(placed, worlds.get(index)!)), on = ((name in JOINTS ? JOINTS[name as keyof typeof JOINTS] : JOINTS.Mouth) as readonly JointName[]).find((each) => found.has(each)), above = on ? stands.get(on)!.turned : IDENTITY;
 		const end = HANGS[name]?.find((each) => found.has(each)), limb = end && at(above, minus(placeOf(times(placed, worlds.get(found.get(end)!)!)), place));
 		const off = limb && Math.hypot(...limb) > 1e-4 ? (Math.acos(Math.max(-1, Math.min(1, -limb[1] / Math.hypot(...limb)))) * 180) / Math.PI : 0;
 		stands.set(name, { place, turned: off > LOOSE ? times(turnDown(limb!), above) : above, ...(on && { on }) });
 	}
+	// The mouth it has at rest is on the face already; the others wait inside, as the one that talks does.
+	const waits = stands.get("Mouth")?.place[2], rests = mouths.filter((name) => waits !== undefined && (stands.get(name)?.place[2] ?? waits) > waits + 0.03);
+	for (const name of rests.slice(1)) { stands.delete(name); found.delete(name); }
 	const hip = middle(stands.get("LegR")?.place, stands.get("LegL")?.place)?.[1] ?? HIPS;
 
 	const rig: Rig = { joints: {}, hand: 0.08 };
@@ -165,9 +175,9 @@ export function readOwnCharacter(glb: Uint8Array, parts: Readonly<Record<string,
 	}
 
 	return {
-		rig, joints: new Set(found.keys()), missing: EXPECTED.filter((name) => !found.has(name)), neck: stands.get("Head")?.place[1] ?? NECK, hips: hip > 0.05 ? hip : HIPS, head: found.has("Head") && highest > top[1] ? Math.min(2, Math.max(1, ((highest - top[1]) * size) / HEAD)) : 1,
+		rig, ...(rests.length && { rest: rests[0] }), joints: new Set(found.keys()), missing: EXPECTED.filter((name) => !found.has(name)), neck: stands.get("Head")?.place[1] ?? NECK, hips: hip > 0.05 ? hip : HIPS, head: found.has("Head") && highest > top[1] ? Math.min(2, Math.max(1, ((highest - top[1]) * size) / HEAD)) : 1,
 		build: (props = []) => {
-			const out = read(), list = (out.nodes ??= []), taken = new Set<string>([...JOINT_NAMES, "Character", ...props]);
+			const out = read(), list = (out.nodes ??= []), taken = new Set<string>([...JOINT_NAMES, ...found.keys(), "Character", ...props]);
 			// The names are the joints' now.
 			for (const each of [...list, ...(out.meshes ?? [])]) if (each.name && taken.has(partName(each.name))) each.name = `${each.name}_of_file`;
 			const add = (node: Node): number => list.push(node) - 1;
@@ -177,11 +187,13 @@ export function readOwnCharacter(glb: Uint8Array, parts: Readonly<Record<string,
 			const base = top.length ? [add({ name: "Rest", children: top, matrix: placed as number[] })] : [], root = { name: "Character", children: base };
 			for (const [name, { place, turned, on }] of stands) {
 				const index = found.get(name)!, node = list[index], above = on && stands.get(on)!;
-				node.matrix = times(turned, unplaced(times(placed, worlds.get(index)!)));
+				// A small model that is made as tall as the others hides its parts that much deeper.
+				const deep = HIDDEN.test(name) && name !== rests[0] && size > 0.25 && size < 4 ? size : 1, own = times(turned, unplaced(times(placed, worlds.get(index)!)));
+				node.matrix = deep === 1 ? own : own.map((value, i) => (i < 12 ? value / deep : value));
 				for (const key of ["translation", "rotation", "scale"] as const) delete node[key];
-				const joint = add({ name, translation: above ? at(above.turned, minus(place, above.place)) : place, children: [index] });
+				const from = above ? at(above.turned, minus(place, above.place)) : place, joint = add({ name, ...(deep === 1 && { translation: from }), children: [index] });
 				mine.set(name, joint);
-				(on ? list[mine.get(on)!].children! : root.children).push(joint);
+				(on ? list[mine.get(on)!].children! : root.children).push(deep === 1 ? joint : add({ translation: from, scale: [deep, deep, deep], children: [joint] }));
 			}
 			out.scenes = [{ nodes: [add(root)] }];
 			out.scene = 0;

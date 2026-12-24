@@ -1,6 +1,5 @@
 // The gestures of a blocky character by name: what each does to the body (see body.ts), and to the face.
 import { FACE_FORWARD } from "@/model3d/blocky-character";
-import { blinks } from "./alive";
 import type { Body, Pose } from "./body";
 import { CARRY, SIT } from "./body";
 
@@ -146,21 +145,4 @@ export function mouth(body: Body, words: readonly { start: number; end: number }
 		// A long word: once more.
 		if (Math.min(end, next) - start > 0.42) { show(start + 0.27, true); show(Math.min(start + 0.4, next - 0.04), false); }
 	});
-}
-
-export function brows(body: Body, from: number, to: number, tilt: number): void {
-	for (const [part, sign] of [["BrowR", -1], ["BrowL", 1]] as const) {
-		body.set(`part.${part}.positionZ`, 0, 0);
-		body.set(`part.${part}.rotationZ`, from, tilt * sign);
-		body.set(`part.${part}.positionZ`, from, FACE_FORWARD);
-		body.set(`part.${part}.positionZ`, to, 0);
-	}
-}
-
-export function blink(body: Body, seed: number): void {
-	body.set("part.Eyelids.positionZ", 0, 0);
-	for (const time of blinks(body.length, seed, body.quick)) {
-		body.set("part.Eyelids.positionZ", time, FACE_FORWARD);
-		body.set("part.Eyelids.positionZ", time + 0.1, 0);
-	}
 }

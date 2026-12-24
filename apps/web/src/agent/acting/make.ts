@@ -33,7 +33,7 @@ import { mediaNamed, readReviewableProject } from "../transcript-view-server";
 import { agentFilesFolder, relativeOut } from "../voice";
 import { LIGHTS } from "./lights";
 import type { Heard } from "./said";
-import { type AnimationInput, buildAnimation, MAX_SECONDS, propsUsed, readAnimation, readCharacters, silentScenes, squeezeAnimation } from "./script";
+import { type AnimationInput, buildAnimation, MAX_SECONDS, propsUsed, readAnimation, readCharacters, mouthsOf, silentScenes, squeezeAnimation } from "./script";
 import { doubtfulTimes, listSounds, type Part, soundsBetween, tightenSilence, tightenVoice, timeAfter } from "./tighten";
 
 type Args = Record<string, unknown>;
@@ -102,8 +102,6 @@ export async function makeAnimation(args: Args, context: Context) {
 		if (Math.abs(width / height - wanted.width / wanted.height) > 0.01) problems.push(`shape: this project is ${width} × ${height}, and stays so; leave shape out`);
 	}
 	const names = people.characters.map((each) => each.name);
-	// Without a voice nothing waits for its words: everything is told before a project is made.
-	if (!voice && args.voice === undefined) problems.push(...readAnimation(input, names, { heard: null, length: null }).problems);
 	const skins = new Map<string, Uint8Array>(), owns = new Map<string, OwnCharacter>();
 	const given = typeof args.projectId === "string" ? args.projectId : undefined;
 	for (const [i, character] of people.characters.entries()) {
@@ -115,6 +113,9 @@ export async function makeAnimation(args: Args, context: Context) {
 			if (character.skin !== undefined) problems.push(`characters[${i}].skin: ${(error as Error).message}`);
 		}
 	}
+	const mouths = (who: string) => mouthsOf(owns.get(who));
+	// Without a voice nothing waits for its words: everything is told before a project is made.
+	if (!voice && args.voice === undefined) problems.push(...readAnimation(input, names, { heard: null, length: null, mouths }).problems);
 	let sound: { file: string; seconds: number } | undefined;
 	if (voice?.path) {
 		try {
@@ -187,7 +188,7 @@ export async function makeAnimation(args: Args, context: Context) {
 		}
 		clipsOf = (parts) => parts.map(({ from, to }, i) => ({ agent_id: `${id}-voice-${i + 1}`, name: media?.name ?? "Voice", mediaId, start: (start as number) + timeAfter(parts, from), duration: to - from, trimStart: voice.from + from }));
 	}
-	const read = readAnimation(input, names, { heard, length });
+	const read = readAnimation(input, names, { heard, length, mouths });
 	// Without words every line lacks its time: told once, above.
 	const wrong = voiceProblems.length && !heard?.length && voice ? read.problems.filter((problem) => !/^lines\[\d+\]: give from and to/.test(problem)) : read.problems;
 	if (wrong.length + voiceProblems.length) throw refused([...notes, ...voiceProblems, ...wrong], projectId);

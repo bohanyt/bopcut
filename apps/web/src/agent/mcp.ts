@@ -50,6 +50,7 @@ import { HAIR_STYLES, LOOK_FIELDS, PATTERNS, SKIN_TONES, SLEEVES } from "@/model
 import { JOINT_NAMES } from "@/model3d/own-character";
 import { makeCharacter } from "./character";
 import { createProject, SHAPES } from "./new-project";
+import { FEELING_NAMES } from "./acting/faces";
 import { ACTIONS, FACES, NARRATOR } from "./acting/script";
 import { LIGHT_NAMES } from "./acting/lights";
 import { ANGLES, LENSES, MOVES, SHOTS } from "./acting/shots";
@@ -833,12 +834,13 @@ export const MCP_TOOLS = [
 					place: { type: "string", enum: [...PLACE_NAMES] }, light: { type: "string", enum: [...LIGHT_NAMES] },
 					cast: { type: "array", items: { type: "object", additionalProperties: false, required: ["who", "at"], properties: {
 						who: { type: "string" }, at: { type: "string", description: `Where they are at the start. ${PLACE_NAMES.map((name) => `${name}: ${Object.keys(placeOf(name).spots).join(", ")}`).join("; ")}.` },
-						faces: { type: "string", description: `A name, or ${FACES.join(", ")}. Left out: each other, half to the camera.` }, holds: { type: "string", enum: [...PROPS] },
+						faces: { type: "string", description: `A name, or ${FACES.join(", ")}. Left out: each other, half to the camera.` }, holds: { type: "string", enum: [...PROPS] }, face: { type: "string", description: `From the start: ${FEELING_NAMES.join(", ")}.` },
 					} } },
 					actions: { type: "array", items: { type: "object", additionalProperties: false, required: ["who", "do"], properties: {
 						who: { type: "string" }, do: { type: "string", enum: [...ACTIONS], description: "offer holds out what they hold, and it stays there until somebody takes it; check reads it. The other person looks and leans in by themselves." },
 						at: { type: "string", description: "offer, give, take, tap, look, lean-in, point: a person, a thing somebody holds (Phone), or for look a spot or camera. Left out: the only other person." }, when: { type: ["number", "string"] }, until: { type: ["number", "string"] },
 						to: { type: "string", description: "walk, run: the spot." }, faces: { type: "string" }, what: { type: "string", enum: [...PROPS], description: "take-out." },
+						face: { type: "string", description: `What the face says from then on: ${FEELING_NAMES.join(", ")}, or a mouth of their model (Mouth_Grin: Grin). With any action, or do: feel for the face alone. angry, shocked, laugh and such bring their own.` },
 					} } },
 					shots: { type: "array", description: "Leave out to have the camera follow who speaks.", items: { type: "object", additionalProperties: false, required: ["shot"], properties: {
 						shot: { type: "string", enum: [...SHOTS] }, on: { type: ["string", "array"], items: { type: "string" } }, when: { type: ["number", "string"] }, move: { type: "string", enum: [...MOVES], description: "Default still." },

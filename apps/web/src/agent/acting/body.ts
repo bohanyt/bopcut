@@ -78,9 +78,11 @@ export class Body {
 	readonly rig: Rig;
 	private readonly halfLeg: number;
 	/** How much of it moves without being asked: see alive.ts. */
-	private readonly alive: number;
+	readonly alive: number;
 	/** When the head turns quickly, in seconds. */
 	quick: number[] = [];
+	/** When the head sets off to look at something, and how far it turns (degrees; above 0 to its left). */
+	glances: { time: number; by: number }[] = [];
 	/** What the character goes back to after a gesture. */
 	private base: Required<Pose>;
 	x: number; z: number;
@@ -153,6 +155,12 @@ export class Body {
 		this.shown.set(path, list);
 	}
 
+	/** From when to when a part is brought forward, such as an open mouth. */
+	shows(path: string): { from: number; to: number }[] {
+		const steps = [...(this.shown.get(path) ?? [])].sort((a, b) => a.time - b.time), out: { from: number; to: number }[] = [];
+		for (const { time, value } of steps) { const last = out.at(-1); if (value && last?.to !== Number.POSITIVE_INFINITY) out.push({ from: time, to: Number.POSITIVE_INFINITY }); else if (!value && last?.to === Number.POSITIVE_INFINITY) last.to = time; }
+		return out;
+	}
 	/** Where the character stands at a time. */
 	placeAt(time: number): { x: number; z: number } {
 		let at = { x: this.start.x, z: this.start.z };
@@ -338,6 +346,8 @@ export class Body {
 			joints.head[0][i] = limit(joints.head[0][i] + up, 48);
 			joints.head[1][i] = limit(joints.head[1][i] * (1 - 0.8 * most) + aside, 76);
 		});
+		const turnsTo = (time: number) => joints.head[1][Math.max(0, Math.min(times.length - 1, Math.round(time * RATE)))];
+		this.glances = this.looks.filter(({ from, to }) => to - from > 0.3).map(({ from }) => ({ time: from, by: turnsTo(from + 0.4) - turnsTo(from - 0.1) })).filter(({ by }) => Math.abs(by) > 8).sort((a, b) => a.time - b.time);
 		const { dip, quick } = dips(times.map((_, i) => this.headingOn(i) + joints.chest[1][i] + joints.head[1][i]));
 		dip.forEach((by, i) => { joints.head[0][i] += this.alive * by; });
 		this.quick = quick;

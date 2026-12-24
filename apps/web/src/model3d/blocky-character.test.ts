@@ -135,9 +135,9 @@ describe("blocky characters from a skin", () => {
 	test("the face of the skin: a mouth, eyelids over its eyes and brows, inside the head until they come forward", () => {
 		const { json } = readGlb(buildBlockyCharacter(painted()));
 		const node = (name: string) => json.nodes.find((each: { name?: string }) => each.name === name);
-		expect(node("Head").children.map((i: number) => json.nodes[i].name)).toEqual(["Mouth", "Eyelids", "BrowR", "BrowL"]);
+		expect(node("Head").children.map((i: number) => json.nodes[i].name)).toEqual(["Mouth", "Mouth_Happy", "Mouth_Sad", "Mouth_O", "Eyelids", "BrowR", "BrowL"]);
 		// Behind the front of the head (4 pixels from its middle), and in front of it one pixel further.
-		for (const name of ["Mouth", "Eyelids", "BrowR", "BrowL"]) {
+		for (const name of ["Mouth", "Mouth_Happy", "Mouth_Sad", "Mouth_O", "Eyelids", "BrowR", "BrowL"]) {
 			expect(node(name).translation[2]).toBeLessThan(4 / 16);
 			expect(node(name).translation[2] + 1 / 16).toBeGreaterThan(4 / 16);
 		}
