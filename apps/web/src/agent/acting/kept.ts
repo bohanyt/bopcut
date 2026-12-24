@@ -38,7 +38,8 @@ const slim = ({ keys, rule, follow }: Channel): Channel => ({
 	...(rule && { rule }), ...(follow !== undefined && { follow }),
 });
 
-function contentOf(tracks: SceneTracks): Content {
+/** The clips of a timeline as they are compared here. */
+export function contentOf(tracks: SceneTracks): Content {
 	const all = [...tracks.overlay, tracks.main, ...tracks.audio];
 	return {
 		off: all.filter((track) => ("hidden" in track && track.hidden) || ("muted" in track && track.muted)).map(({ name }) => name),

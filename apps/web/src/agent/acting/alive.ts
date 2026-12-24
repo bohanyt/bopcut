@@ -10,13 +10,14 @@ type Angles = Record<"armR" | "armL" | "foreR" | "foreL" | "legR" | "legL" | "sh
 const limit = (value: number, most: number) => Math.max(-most, Math.min(most, value));
 
 /** Follows its goals: swings a second, how fast it calms (1: no overshoot), and how many frames ahead it aims. */
-export function spring(goals: readonly number[], [swings, calm, ahead]: readonly [number, number, number]): number[] {
+export function spring(goals: readonly number[], [swings, calm, ahead]: readonly [number, number, number], /** The fastest it goes, a second. */ fastest = Number.POSITIVE_INFINITY): number[] {
 	const speed = 2 * Math.PI * swings, steps = 4, dt = 1 / RATE / steps, out = [goals[0]];
 	let value = goals[0], moving = 0;
 	for (let i = 1; i < goals.length; i++) {
 		const goal = goals[Math.min(goals.length - 1, i + ahead)];
 		for (let step = 0; step < steps; step++) {
 			moving += (speed * speed * (goal - value) - 2 * calm * speed * moving) * dt;
+			moving = Math.max(-fastest, Math.min(fastest, moving));
 			value += moving * dt;
 		}
 		out.push(value);

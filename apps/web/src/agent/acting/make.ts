@@ -4,6 +4,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { createCanvas } from "@napi-rs/canvas";
 import { parseSourceWords } from "@/media/words";
 import { buildBlockyCharacter, skinOfCharacter } from "@/model3d/blocky-character";
 import { buildPlace, buildSky } from "@/model3d/blocky-place";
@@ -32,6 +33,7 @@ import { ffmpegPauses, type ReadPauses } from "../silence-audio-server";
 import { toolSourceFile } from "../tool-source";
 import { mediaNamed, readReviewableProject } from "../transcript-view-server";
 import { agentFilesFolder, relativeOut } from "../voice";
+import { actingLines } from "./check-timeline";
 import { type Clip, madeBefore, pieceOf, readMade, redoEdits, rememberMade } from "./kept";
 import { LIGHTS } from "./lights";
 import type { Heard } from "./said";
@@ -279,6 +281,8 @@ export async function makeAnimation(args: Args, context: Context) {
 	stage("placing it on the timeline");
 	const { failed, staged } = await sent(ops, `Animation ${String(name)}`, projectId, root.id, context);
 	const changes = await keepEdits();
+	stage("looking over the acting");
+	const check = await lookOver();
 	const at = (time: number) => Math.round((time + (start as number)) * 100) / 100;
 
 	/** Remembers how this version was made, and does again on it what was changed on the one before. */
@@ -309,12 +313,24 @@ export async function makeAnimation(args: Args, context: Context) {
 		if (lost.length) notes.push(`Changed on the earlier version and not kept: ${few(lost)}. Do these again with submit_draft where they still make sense, or tell the person.`);
 		return kept;
 	}
+	/** What still looks wrong in it. It is made by then: what goes wrong here takes nothing away. */
+	async function lookOver(): Promise<string[]> {
+		try {
+			const { root: scene, scenes } = await readReviewableProject(projectId, signal);
+			return scene ? await actingLines({ projectId, scene, scenes, canvas, from: start as number, to: (start as number) + animation.length, measure: createCanvas(1, 1).getContext("2d") as unknown as CanvasRenderingContext2D, signal }) : [];
+		} catch (error) {
+			signal.throwIfAborted();
+			console.warn("The acting was not looked over.", error);
+			return [];
+		}
+	}
 	return {
 		projectId, name: String(name), start, seconds: Math.round(animation.length * 100) / 100, scenes: animation.scenes.length, captions: built.captions.length,
 		...(old.length && { replaced: true }), ...(staged && { staged: true }), ...(changes.length && { kept: few(changes) }),
 		lines: animation.lines.map(({ who, from, to, words }) => ({ who, from: at(from), to: at(to), says: words.map(({ text }) => text).join(" ") })),
 		shots: built.shots.map(({ at: from, shot, on }) => `${at(from)} ${shot}${on.length ? ` ${on.join("+")}` : ""}`),
 		look: { times: framesToSee(built.shots.map(({ at: from }) => from), animation.length).map(at) },
+		...(check.length && { check }),
 		...((notes.length || built.notes.length || failed.length) && { notes: [...notes, ...built.notes, ...failed] }),
 	};
 }

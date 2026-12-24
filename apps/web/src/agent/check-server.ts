@@ -5,6 +5,7 @@ import { frameRateToFloat } from "@/fps/utils";
 import { calculateTotalDuration } from "@/timeline";
 import { mixCanvas } from "@/timeline/mixes";
 import { TICKS_PER_SECOND } from "@/wasm";
+import { actingLines } from "./acting/check-timeline";
 import { checkLines } from "./after-draft-checks";
 import type { ReviewMedia } from "./review-checks";
 import { clipsElsewhere, readReviewableProject, timelineOf } from "./transcript-view-server";
@@ -21,14 +22,16 @@ export async function checkProject(projectId: string, { from, to, sceneId }: { f
 	const duration = calculateTotalDuration({ tracks: scene.tracks }) / TICKS_PER_SECOND;
 	const start = Math.min(from ?? 0, duration), end = Math.min(to ?? duration, duration);
 	if (to !== undefined && from !== undefined && to <= from) throw new Error("to must be after from.");
+	const canvas = mixCanvas(scene, project.settings.canvasSize), measure = createCanvas(1, 1).getContext("2d") as unknown as CanvasRenderingContext2D;
 	const checks = end > start ? checkLines({
 		root: scene, scenes,
 		// The stored type is the editor's media type.
 		assets: media as ReviewMedia[],
-		canvas: mixCanvas(scene, project.settings.canvasSize), fps: frameRateToFloat(project.settings.fps), background: project.settings.background,
-		measure: createCanvas(1, 1).getContext("2d") as unknown as CanvasRenderingContext2D,
+		canvas, fps: frameRateToFloat(project.settings.fps), background: project.settings.background,
+		measure,
 		from: start, to: end, max: CHECK_LINES,
 	}) : [];
+	if (end > start) checks.push(...await actingLines({ projectId, scene, scenes, canvas, from: start, to: end, measure, signal }));
 	const elsewhere = clipsElsewhere(scene, scenes);
 	return { sceneId: scene.id, from: start, to: end, checks, ...(elsewhere && { note: elsewhere }) };
 }
