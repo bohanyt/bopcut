@@ -1,6 +1,7 @@
 // What a face says: brows and a mouth for each feeling, eyes that go ahead of the head and dart about, and blinks. Each
 // is written for every kind of face there is (a blocky one, one made elsewhere); the parts a character has not are left out.
 import { FACE_FORWARD } from "@/model3d/blocky-character";
+import type { OwnCharacter } from "@/model3d/own-character";
 import { nearest } from "../guide/ops";
 import { blinks, randomOf } from "./alive";
 import type { Body } from "./body";
@@ -80,13 +81,13 @@ export function wear(body: Body, felt: readonly Felt[], { mouths, rest, talks, h
 }
 
 /** Blinks, and eyes that go ahead of the head and are never quite still. After the head has its turns. */
-export function eyes(body: Body, seed: number): void {
+export function eyes(body: Body, seed: number, pupils: OwnCharacter["pupils"] = {}): void {
 	for (const part of ["Eyelids", "LidR", "LidL"]) {
 		body.set(`part.${part}.positionZ`, 0, 0);
 		for (const time of blinks(body.length, seed, body.quick)) { body.set(`part.${part}.positionZ`, time, FACE_FORWARD); body.set(`part.${part}.positionZ`, time + 0.1, 0); }
 	}
 	if (!body.alive) return;
-	const random = randomOf(seed + 0.75), put = (time: number, x: number, y: number) => { for (const side of ["R", "L"]) { body.set(`part.Pupil${side}.positionX`, time, Math.round(x * 1e5) / 1e5); body.set(`part.Pupil${side}.positionY`, time, Math.round(y * 1e5) / 1e5); } };
+	const random = randomOf(seed + 0.75), put = (time: number, x: number, y: number) => { for (const side of ["R", "L"] as const) { body.set(`part.Pupil${side}.positionX`, time, Math.round(x * 1e5) / 1e5); body.set(`part.Pupil${side}.positionY`, time, Math.round(y * 1e5) / 1e5); const follows = pupils[side]; if (follows) body.set(`part.Pupil${side}.positionZ`, time, Math.round(follows(x, y) * 1e5) / 1e5); } };
 	const ahead = body.glances.map(({ time, by }) => ({ from: Math.max(0, time - 0.07), to: time + 0.16, x: Math.max(-0.011, Math.min(0.011, by * 0.0003)) }));
 	for (let time = 0; time < body.length; time += 0.35 + 0.9 * random()) {
 		const x = (random() - 0.5) * 0.0058 * body.alive, y = (random() - 0.5) * 0.0032 * body.alive;

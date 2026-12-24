@@ -443,7 +443,7 @@ export const mouthsOf = (own?: Pick<OwnCharacter, "joints" | "rest">): readonly 
 
 /** A model as a new file or as media of the project. */
 type Source = Pick<AgentElement, "asset" | "mediaId">;
-type Assets = { character: (name: string) => Source & { /** Somebody else's model (own-character.ts). */ own?: Pick<OwnCharacter, "joints" | "neck" | "hips" | "head"> & Partial<Pick<OwnCharacter, "rig" | "rest" | "legs" | "skull">> }; place: (name: PlaceName) => Source; thing?: (name: string) => Source & { own: OwnThing }; sky: (name: SkyName) => Source };
+type Assets = { character: (name: string) => Source & { /** Somebody else's model (own-character.ts). */ own?: Pick<OwnCharacter, "joints" | "neck" | "hips" | "head"> & Partial<Pick<OwnCharacter, "pupils" | "rig" | "rest" | "legs" | "skull">> }; place: (name: PlaceName) => Source; thing?: (name: string) => Source & { own: OwnThing }; sky: (name: SkyName) => Source };
 type Built = { scenes: AgentElement[]; captions: AgentElement[]; shots: { at: number; shot: ShotName; on: string[] }[]; notes: string[]; /** What somebody does and no shot shows, each with its second. */ unseen: string[] };
 
 /** The timeline of an animation without problems. `id` starts every agent_id, so making it again replaces it; `start`: where it goes. */
@@ -590,7 +590,7 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 		} as AgentElement, name);
 		const px = pixels * (ground?.scale ?? 1), acting = [
 			...[...stage].map(([name, { body }], order) => {
-				eyes(body, index + order * 1.3);
+				eyes(body, index + order * 1.3, assets.character(name).own?.pupils);
 				const at: Vec3 = [body.start.x, body.start.y ?? 0, body.start.z], [x, y, z] = ground ? inThere(ground.where, at) : at, turned = body.start.turned + (ground?.where.turned ?? 0);
 				const own = props.get(name) ?? [], held = scene.cast.find(({ who }) => who === name)?.holds;
 				const { own: joints, ...source } = assets.character(name), has = (path: string) => { if (path.startsWith("thing.")) return false; const part = /^part\.([^.]+)/.exec(path)?.[1]; return !part || (joints ? joints.joints.has(part) : !/^(Lid|Pupil|Eyebrow)[RL]$/.test(part)) || (!!joints?.joints.has("HandR") && (own as string[]).includes(part)); };

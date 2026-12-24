@@ -55,21 +55,28 @@ export function skinOf(glb: Uint8Array, nodes: ReadonlySet<number>): Skin[] {
 /** Triangles at most of a thing that is looked at this closely. */
 const TRIANGLES = 60_000;
 /** All triangles of a thing as its file has it, nine numbers each; null when they are stored in a way this does not read, or too many. */
-export function trianglesOf(glb: Uint8Array): Float32Array | null {
-	const { json, end } = jsonOf(glb), all: number[] = [];
+export function trianglesOf(glb: Uint8Array): Float32Array | null { const all: number[] = []; return trianglesInto(glb, () => all) && all.length ? Float32Array.from(all) : null; }
+/** The triangles of each of these nodes, of those that this reads. */
+export function trianglesOfEach(glb: Uint8Array, nodes: ReadonlySet<number>): Map<number, Float32Array> {
+	const found = new Map<number, number[]>();
+	return trianglesInto(glb, (index) => { if (!nodes.has(index)) return undefined; const own: number[] = []; found.set(index, own); return own; }) ? new Map([...found].map(([index, own]) => [index, Float32Array.from(own)])) : new Map();
+}
+function trianglesInto(glb: Uint8Array, into: (node: number) => number[] | undefined): boolean {
+	const { json, end } = jsonOf(glb);
 	for (const [index, world] of worldsOf(json)) {
 		const { mesh, skin } = json.nodes![index];
-		if (mesh === undefined) continue;
-		if (skin !== undefined) return null;
+		const all = mesh === undefined ? undefined : into(index);
+		if (mesh === undefined || !all) continue;
+		if (skin !== undefined) return false;
 		for (const primitive of json.meshes?.[mesh]?.primitives ?? []) {
 			const { attributes = {}, indices, mode = 4 } = primitive as { attributes?: Record<string, number>; indices?: number; mode?: number }, places = reader(glb, end, json, attributes.POSITION), order = indices === undefined ? undefined : reader(glb, end, json, indices);
-			if (mode !== 4 || !places || order === null) return null;
+			if (mode !== 4 || !places || order === null) return false;
 			const many = order?.count ?? places.count;
-			if (all.length / 9 + many / 3 > TRIANGLES) return null;
+			if (all.length / 9 + many / 3 > TRIANGLES) return false;
 			for (let i = 0; i + 2 < many; i += 3) for (const corner of [i, i + 1, i + 2]) { const item = order ? order.at(corner, 0) : corner; all.push(...through(world, [places.at(item, 0), places.at(item, 1), places.at(item, 2)])); }
 		}
 	}
-	return all.length ? Float32Array.from(all) : null;
+	return true;
 }
 
 /** Cells along the longest side. */

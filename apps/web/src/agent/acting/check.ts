@@ -5,15 +5,20 @@
 import { getNormalizedScalarValueAtTime, normalizeScalarChannel } from "@/animation/interpolation";
 import type { ScalarAnimationChannel } from "@/animation/types";
 import { glbJsonRange, partName } from "@/model3d/bones";
-import { type Gltf, readStanding, spaceOf, worldsOf } from "@/model3d/own-character";
+import { type Gltf, readOwnCharacter, readStanding, spaceOf, worldsOf } from "@/model3d/own-character";
+import type { Follows } from "@/model3d/eyes";
 import { skinOf, Surface, trianglesOf } from "@/model3d/surface";
 import { CANVAS_UNITS } from "@/space3d/units";
 import { TICKS_PER_SECOND } from "@/wasm";
 import type { Clip } from "./kept";
 import { add, after, back, LEVEL, minus, type Placed, size, turned, turnIn, turnOf, type Turn, type Vec3, WRIST_MOST } from "./rig";
 
-/** How often fingers are looked at, in seconds; how near a hand is to what it may hold; how far off it a finger is beside it, and how deep in it; and what is as thin as a card. In units. */
-const LOOKS = 0.1, NEAR = 0.25, BESIDE = 0.02, WITHIN = 0.02, THIN = 0.03;
+/** How often fingers are looked at, in seconds; how near a hand is to what it may hold; how far off it a finger is beside it, or on it, and how deep in it; and what is as thin as a card, and as a book. In units. */
+const LOOKS = 0.1, NEAR = 0.25, BESIDE = 0.02, TOUCH = 0.016, WITHIN = 0.02, THIN = 0.03, FLAT = 0.1;
+/** How far the side of a thing that is touched looks down for the thing to lie on the hand. */
+const DOWN = 0.5;
+/** How far a pupil may be in the white of its eye, in units. */
+const SUNK = 0.0015;
 /** Pictures a second it looks at. */
 const RATE = 30;
 /** The longest scene it looks at, in seconds. */
@@ -29,11 +34,17 @@ export type Model = {
 	/** A blocky head is 0.5 high. */ head: number;
 	/** Its one top node, about which the editor turns and grows it. */ top: Placed;
 	/** The skin of its hands that have fingers, by the part that moves it; and the surface of a thing. */ hands?: Hand[]; surface?: Surface;
+	/** How far each pupil has to come to the front to stay before the white of its eye, moved by x and y. */ pupils?: { side: "R" | "L"; joint: string; lies: Follows }[];
 };
 type Hand = { side: "R" | "L"; pieces: { part: number; name: string; points: Vec3[]; /** How thick it is, in the space of its bone. */ thick: number }[] };
 
 /** The joint that a bone hangs on, by the name keyframes give it. */
 function jointOf({ parts }: Model, part: number): string { for (let at = part; at >= 0; at = parts[at].on) if (/^(Thumb|Index|Middle|Ring|Pinky|Fingers|Hand)[RL][23]?$/.test(parts[at].name)) return parts[at].name; return parts[part].name; }
+function pupilsOf(glb: Uint8Array): Model["pupils"] {
+	const { pupils = {}, came: { turned, size, names } } = readOwnCharacter(glb, {});
+	// One that looks to the side in its file moves its eyes along other axes.
+	return turned ? [] : SIDES.flatMap(([side]) => { const lies = pupils[side], joint = [...names].find(([, name]) => name === `Pupil${side}`)?.[0]; return lies && joint ? [{ side, joint, lies: (x: number, y: number) => lies(x * size, y * size) / size }] : []; });
+}
 /** What the hands of somebody, or the surface of a thing, have to be known for: whether they touch. It takes longer than the joints. */
 export function readSurface(glb: Uint8Array, model: Model): Model {
 	if (!model.acts) { const triangles = trianglesOf(glb); return triangles ? { ...model, surface: new Surface(triangles) } : model; }
@@ -45,7 +56,7 @@ export function readSurface(glb: Uint8Array, model: Model): Model {
 		const pieces = skinOf(glb, new Set(mine.keys())).map(({ node, points }) => ({ part: mine.get(node)!, name: jointOf(model, mine.get(node)!), points: Array.from({ length: points.length / 3 }, (_, i) => [points[i * 3], points[i * 3 + 1], points[i * 3 + 2]] as Vec3) }));
 		return pieces.some(({ part }) => part !== root) ? [{ side, pieces: pieces.map((piece) => ({ ...piece, thick: Math.min(...[0, 1, 2].map((axis) => Math.max(...piece.points.map((at) => at[axis])) - Math.min(...piece.points.map((at) => at[axis])))) })) }] : [];
 	});
-	return hands.length ? { ...model, hands } : model;
+	return { ...model, ...(hands.length && { hands }), ...([...model.named.keys()].some((name) => /pupil/i.test(name)) && { pupils: pupilsOf(glb) }) };
 }
 
 export function readModel(glb: Uint8Array): Model {
@@ -96,7 +107,7 @@ const HERE: Placed = { place: [0, 0, 0], turn: LEVEL };
 /** A model of the scene, frame by frame. */
 export class Actor {
 	readonly from: number; readonly to: number;
-	private readonly value: ReturnType<typeof numbers>;
+	readonly value: ReturnType<typeof numbers>;
 	private readonly placed = new Map<string, Placed>();
 	constructor(readonly clip: Clip, readonly model: Model, private readonly pixels: number) {
 		this.from = clip.startTime / TICKS_PER_SECOND;
@@ -215,6 +226,10 @@ export function checkScene({ clips, models, canvas, length, over = [] }: { clips
 			bends(`Shin${side}`, 0.1, (turn) => upOf(turn, [0, -1, 0])[2] > 0.3 && 1, `knee bends forwards. part.Shin${side}.rotationX bends it backwards above 0`);
 			bends(`Hand${side}`, 0.1, (turn) => angleBetween([1, 0, 0, 0, 1, 0, 0, 0, 1], turn) > WRIST_MOST + 2 && 1, `wrist is turned further than a wrist goes. Turn the forearm instead: part.Forearm${side}.rotationY`);
 		}
+		for (const { side, joint, lies } of actor.model.pupils ?? []) {
+			const [x, y, z, ...turns] = ["positionX", "positionY", "positionZ", "rotationX", "rotationY"].map((what) => actor.value(`part.${joint}.${what}`)), lacks = (time: number) => lies(x(time), y(time)) - z(time);
+			watch(from, to, 0.2, (time) => !turns.some((turn) => turn(time)) && lacks(time) > SUNK && lacks(time), (most) => `the ${side === "R" ? "right" : "left"} pupil of ${name} goes behind the white of the eye, which is round. Bring it ${Math.ceil(most * 1000) / 1000} further to the front there: part.${joint}.positionZ`);
+		}
 		if (SIDES.every(([side]) => actor.sole(side, from))) {
 			const lowest = (time: number) => Math.min(...SIDES.map(([side]) => actor.sole(side, time)![1])) - floor;
 			watch(from, to, 0.8, (time) => !sits(time) && lowest(time) > 0.08 && lowest(time), (most) => `${name} hangs ${units(most)} above the floor. transform.positionY goes down as it grows, ${Math.round(pixels)} for 1`);
@@ -296,6 +311,7 @@ export function checkScene({ clips, models, canvas, length, over = [] }: { clips
 		if (Math.max(...sides) * large > 2.5) continue;
 		// A mitten gives way more than a finger does.
 		const thick = Math.min(...hand.pieces.filter(({ name }) => !name.startsWith("Hand")).map(({ part, thick }) => thick * size(turned(actor.part(part, start).turn, [1, 0, 0])))), beside = Math.max(BESIDE, 0.2 * thick), within = Math.max(WITHIN, 0.35 * thick);
+		const thumbs = hand.pieces.some(({ name }) => name.startsWith("Thumb"));
 		/** How long a centimetre is, on somebody of this size. */
 		const cm = (value: number) => Math.round((value / (Math.max(0.1, (actor.model.rest.get("Head")?.[1] ?? 1.5) - (actor.model.rest.get("Head") ? floorOf(actor.model) : 0)) * (size(turned(actor.root(start).turn, [1, 0, 0])) || 1))) * 1350) / 10;
 		const inHand = (time: number): Vec3 => { const { place, turn } = actor.at(joint, time)!, at = thing.root(time), by = Math.hypot(turn[0], turn[3], turn[6]) || 1; return turned(back(turn), minus(add(at.place, turned(at.turn, middle)), place)).map((value) => value / by) as Vec3; };
@@ -311,24 +327,30 @@ export function checkScene({ clips, models, canvas, length, over = [] }: { clips
 			if (run.length > 2 && [0, 1, 2].some((axis) => Math.max(...run.map((at) => at[axis])) - Math.min(...run.map((at) => at[axis])) > 0.05)) held.fill(true, i, to);
 			i = Math.max(i, to - 1);
 		}
+		// A quick turn of the hand is no letting go.
+		for (let i = 1; i < times.length; i++) if (!held[i] && held[i - 1]) { const next = held.indexOf(true, i); if (next > 0 && (next - i) * LOOKS < 0.55 && close.slice(i, next).every(Boolean)) held.fill(true, i, next); }
 		const looked = times.map((time, i) => {
 			if (!close[i]) return undefined;
 			const here = into(time);
+			const flat = held[i] && thumbs && sides[thin] * large < FLAT && sides[thin] < 0.5 * [...sides].sort((a, b) => a - b)[1], touches = [false, false];
 			let gap = held[i] ? 0.3 / large : 0, deep = 0, who = "";
 			for (const { part, name, points } of hand.pieces) {
 				const { place, turn } = actor.part(part, time), [low, high] = [[0], [0]];
 				for (const point of points) {
 					const at = here(add(place, turned(turn, point)));
 					if (gap > 0) gap = Math.min(gap, surface.distance(at, gap));
+					if (flat && !name.startsWith("Hand") && !touches[Number(at[thin] > middle[thin])] && surface.distance(at, TOUCH / large) < TOUCH / large) touches[Number(at[thin] > middle[thin])] = true;
 					if (sides[thin] * large < THIN) { if (at.every((value, axis) => axis === thin || (value > box.from[axis] && value < box.to[axis]))) (at[thin] > middle[thin] ? high : low).push(Math.abs(at[thin] - middle[thin]) - sides[thin] / 2); }
 					else if (surface.inside(at)) { const by = surface.distance(at, 0.3 / large); if (by > deep) { deep = by; who = name; } }
 				}
 				const through = Math.min(Math.max(...low), Math.max(...high));
 				if (through > deep) { deep = through; who = name; }
 			}
-			return { gap: gap * large, deep: deep * large, who };
+			// What lies on a hand is held by that; anything else flat needs a finger on both sides.
+			const other = touches[0] !== touches[1] && turned(thing.root(time).turn, [0, 1, 2].map((axis) => (axis === thin ? (touches[1] ? 1 : -1) : 0)) as Vec3)[1] / large;
+			return { gap: gap * large, deep: deep * large, who, loose: other !== false && other > -DOWN };
 		});
-		const tell = (wrong: (at: { gap: number; deep: number; who: string }, i: number) => number, least: number, says: (most: number, who: string) => string) => {
+		const tell = (wrong: (at: { gap: number; deep: number; who: string; loose: boolean }, i: number) => number, least: number, says: (most: number, who: string) => string) => {
 			for (let i = 0; i < times.length; i++) {
 				let to = i, most = 0, who = "";
 				for (; to < times.length; to++) { const each = looked[to], by = each ? wrong(each, to) : 0; if (by <= 0) break; if (by > most) { most = by; who = each!.who; } }
@@ -337,6 +359,7 @@ export function checkScene({ clips, models, canvas, length, over = [] }: { clips
 			}
 		};
 		tell(({ gap }, i) => (held[i] && gap > beside && !isIn(thing, times[i]) ? gap : 0), 0.3, (most) => `no finger of ${actor.name}'s ${word} hand touches ${thing.name}, which goes along ${cm(most)} cm beside it. Move it between the fingers`);
+		tell(({ loose }, i) => (loose && held[i] && !isIn(thing, times[i]) ? 1 : 0), 0.4, () => `${actor.name}'s ${word} hand is on one side of ${thing.name} only, so nothing holds it. Bring the thumb to the other side with part.Thumb${hand.side}, or move ${thing.name} between them`);
 		tell(({ deep }) => (deep > within ? deep : 0), 0.3, (most, who) => `the ${fingerOf(who)} of ${actor.name}'s ${word} hand ${fingerOf(who) === "fingers" ? "go" : "goes"} ${cm(most)} cm into ${thing.name}. ${who.startsWith("Hand") ? "Move" : `Turn it off with part.${who}, or move`} ${thing.name} out of it`);
 	}
 	return problems.sort((a, b) => a.from - b.from);
