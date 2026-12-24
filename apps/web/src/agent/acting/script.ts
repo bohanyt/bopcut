@@ -26,7 +26,7 @@ import { type Heard, type Line, type LineInput, momentOf, spreadWords, timeLines
 import { type AngleName, ANGLES, type LensName, LENSES, MOVES, type MoveName, type Person, SHORTEST_SHOT, SHOTS, type Shot, type ShotName, cameraClips, inPicture, nearerShots, planShots, viewOf } from "./shots";
 import { meets, type Solid, solidOf } from "./sight";
 import { type Part, timeAfter } from "./tighten";
-import { actTogether, insertLength, isProp, isTogether, placeOfTarget, type Player, pointAt, type Target, thickOf, roomFor, apartOf, turnOver, TOGETHER, TOGETHER_NAMES, hasScreen, typeOn, pinches, showThin } from "./together";
+import { actTogether, insertLength, SHOWS_BOTH, isProp, isTogether, placeOfTarget, type Player, pointAt, type Target, thickOf, roomFor, apartOf, turnOver, TOGETHER, TOGETHER_NAMES, hasScreen, typeOn, pinches, showThin } from "./together";
 import type { Reach } from "./body";
 import { BLOCKY_RIG } from "./rig";
 import { keepApart } from "./apart";
@@ -44,12 +44,12 @@ export const MAX_SECONDS = 600;
 
 const FIELDS = {
 	character: ["name", "skin", "parts", "look", "slim"], line: ["who", "says", "from", "to"], scene: ["from", "place", "area", "light", "cast", "things", "actions", "shots"], thing: ["name", "model", "size", "grip", "at", "front"], stands: ["what", "at", "faces"],
-	cast: ["who", "at", "faces", "holds", "face"], action: ["who", "do", "at", "when", "until", "to", "faces", "what", "face", "hand", "side", "strength", "speed", "tries"], shot: ["shot", "on", "when", "move", "lens", "angle"],
+	cast: ["who", "at", "faces", "holds", "face"], action: ["who", "do", "at", "when", "until", "to", "faces", "what", "face", "hand", "side", "strength", "speed", "tries", "back"], shot: ["shot", "on", "when", "move", "lens", "angle"],
 } as const;
 export type AnimationInput = { characters?: unknown; things?: unknown; lines?: unknown; scenes?: unknown; captions?: unknown; alive?: unknown };
 type Raw = Record<string, unknown>;
 type Cast = { who: string; at: string; faces?: string; holds?: string; face?: string };
-type Action = { who: string; do: ActionName; from: number; to: number; spot?: string; faces?: string; what?: string; at?: Target; /** What the face says from then on. */ face?: string; /** Its end was asked for. */ ends?: true; label: string; manner?: Manner; /** What its hand does, by name. */ hand?: HandName; /** How often something is pushed until it goes in. */ tries?: number; /** The arms it needs. */ arms: readonly Side[]; /** A move of one's own, under the name in `do`. */ own?: Gesture };
+type Action = { who: string; do: ActionName; from: number; to: number; spot?: string; faces?: string; what?: string; at?: Target; /** What the face says from then on. */ face?: string; /** Its end was asked for. */ ends?: true; label: string; manner?: Manner; /** What its hand does, by name. */ hand?: HandName; /** How often something is pushed until it goes in. */ tries?: number; /** What is shown is turned round too. */ back?: true; /** The arms it needs. */ arms: readonly Side[]; /** A move of one's own, under the name in `do`. */ own?: Gesture };
 /** A thing that stands in the scene. */
 export type Stands = { what: string; at: string; faces?: string };
 type Point = { x: number; y: number; z: number; front: Vec3; /** How large the part is, when only a part is meant. */ size?: number };
@@ -164,7 +164,7 @@ export function readAnimation(input: AnimationInput, names: string[], { heard, l
 		return who ? [{ who, ...(typeof raw.says === "string" && { says: raw.says }), ...(typeof raw.from === "number" && { from: raw.from }), ...(typeof raw.to === "number" && { to: raw.to }) }] : [];
 	});
 	/** How long something takes that is done, unless it is said. */
-	const lengthOf = (what: string, tries?: number, speed = 1): number => (what === "walk" ? 1.2 : what === "run" ? 0.8 : what === "turn" || what === "take-out" || what === "put-away" || what === "feel" ? 0.3 : what === "insert" ? insertLength(tries) : isTogether(what) ? TOGETHER[what].length : (Object.hasOwn(moves, what) ? gestureOfMove(moves[what]) : gesture(what as GestureName)).length / speed);
+	const lengthOf = (what: string, tries?: number, speed = 1): number => (what === "walk" ? 1.2 : what === "run" ? 0.8 : what === "turn" || what === "take-out" || what === "put-away" || what === "feel" ? 0.3 : what === "insert" ? insertLength(tries) : what === "show" && tries ? SHOWS_BOTH : isTogether(what) ? TOGETHER[what].length : (Object.hasOwn(moves, what) ? gestureOfMove(moves[what]) : gesture(what as GestureName)).length / speed);
 	// Without a voice, the animation ends where its last line or moment does, and what is done last is done by then.
 	const numbers: number[] = [], done: number[] = [];
 	const collect = (value: unknown, key = ""): void => {
@@ -172,7 +172,7 @@ export function readAnimation(input: AnimationInput, names: string[], { heard, l
 		else if (Array.isArray(value)) for (const each of value) collect(each);
 		else if (isRaw(value)) {
 			const { do: what, when, tries, speed } = value;
-			if (typeof when === "number" && typeof what === "string" && value.until === undefined && ((ACTIONS as readonly string[]).includes(what) || Object.hasOwn(moves, what))) done.push(when + Math.min(4, lengthOf(what, typeof tries === "number" ? Math.min(4, tries) : undefined, typeof speed === "number" ? Math.max(0.25, speed) : 1)) + 0.2);
+			if (typeof when === "number" && typeof what === "string" && value.until === undefined && ((ACTIONS as readonly string[]).includes(what) || Object.hasOwn(moves, what))) done.push(when + Math.min(4, lengthOf(what, value.back === true ? 1 : typeof tries === "number" ? Math.min(4, tries) : undefined, typeof speed === "number" ? Math.max(0.25, speed) : 1)) + 0.2);
 			for (const [name, each] of Object.entries(value)) collect(each, name);
 		}
 	};
@@ -268,13 +268,14 @@ export function readAnimation(input: AnimationInput, names: string[], { heard, l
 			if (each.tries !== undefined && what !== "insert") problems.push(`${where}.tries: only for insert`);
 			const tries = what !== "insert" || each.tries === undefined ? undefined : [1, 2, 3, 4].find((many) => many === each.tries);
 			if (what === "insert" && each.tries !== undefined && !tries) problems.push(`${where}.tries: how often it is pushed until it goes in, 1 to 4`);
-			const length = lengthOf(what, tries, manner?.speed);
+			if (each.back !== undefined && (what !== "show" || typeof each.back !== "boolean")) problems.push(`${where}.back: only for show, true to turn its back to them too`);
+			const round = what === "show" && each.back === true, length = lengthOf(what, round ? 1 : tries, manner?.speed);
 			// A gesture is seen a little before its word is heard.
 			const starts = Math.max(0, when - (typeof each.when === "string" ? 0.1 : 0)), ends = Math.min(to - from, until ?? starts + length);
 			if (until !== undefined && until <= when) { problems.push(`${where}.until: after when`); return []; }
 			if (ends - starts < 0.15) { problems.push(`${where}: no time left in the scene, which ends at ${to} s`); return []; }
 			if ((what === "give" || what === "take" || what === "insert") && ends - starts < 0.75) { problems.push(`${where}: ${what} needs 0.8 s, and the scene ends at ${to} s. Start earlier`); return []; }
-			return [{ who, do: what, from: starts, to: ends, ...(spot && { spot }), ...(faces && { faces }), ...(prop && { what: prop }), ...(face && { face }), ...(until !== undefined && { ends: true as const }), ...(aimed && { aim }), ...(manner && { manner }), ...(own && { own }), ...(hand && { hand }), ...(tries && { tries }), arms: armsOf(what, own, manner?.side), label: where }];
+			return [{ who, do: what, from: starts, to: ends, ...(spot && { spot }), ...(faces && { faces }), ...(prop && { what: prop }), ...(face && { face }), ...(until !== undefined && { ends: true as const }), ...(aimed && { aim }), ...(manner && { manner }), ...(own && { own }), ...(hand && { hand }), ...(tries && { tries }), ...(round && { back: true as const }), arms: armsOf(what, own, manner?.side), label: where }];
 		}).sort((a, b) => a.from - b.from).map(({ aim, ...action }: Action & { aim?: unknown }) => ({ action, aim }));
 		// Who holds what changes along the way, so what each is done to is found in the order they happen.
 		const held = new Map(cast.map(({ who, holds }) => [who, holds])), passed = new Map<string, string>(), inside = new Map<string, { name: string; at: string }>(), busy = new Map<string, Action>();
@@ -347,6 +348,12 @@ function aimed(action: Action, aim: unknown, { here, held, passed, inside, parts
 	if (what === "type" && hasScreen(mine)) return { action: { ...action, what: mine }, hands: [who] };
 	if (!isTogether(what) && what !== "point") return { action, hands: [who] };
 	const lacks = `: ${who} holds nothing at ${at} s. Give them holds in cast, or take-out before`;
+	if (what === "show") {
+		const to = aim === undefined ? "camera" : [...others, "camera"].find((each) => each.toLowerCase() === String(aim).toLowerCase());
+		if (!mine) return { problem: lacks };
+		if (!to) return { problem: `.at: nobody called ${JSON.stringify(aim)} is there to show it to. Pick one of ${[...others, "camera"].join(", ")}` };
+		return { action: { ...action, what: mine, at: to === "camera" ? eye : { who: to } }, hands: [who] };
+	}
 	if (what === "check") return mine ? { action: { ...action, what: mine }, hands: [who] } : { problem: lacks };
 	const things = [...held].flatMap(([, thing]) => thing ?? []), exchange = what === "offer" || what === "give" || what === "take";
 	const there = stands.map((each) => each.what);
