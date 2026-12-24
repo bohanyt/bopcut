@@ -28,6 +28,8 @@ export function propSpace(name: PropName): Space {
 	return { from: end("from", Math.min), to: end("to", Math.max), ...(STICKS.has(name) && { solids: boxes.map((each) => ({ from: each.from.map((value) => value / 16) as Solid["from"], to: each.to.map((value) => value / 16) as Solid["to"] })) }) };
 }
 const STICKS: ReadonlySet<PropName> = new Set(["Mic", "Sword", "Shovel"]);
+/** How far below its middle a thing between thumb and fingers is held, as a share of how high it is. */
+const LOW = 0.25;
 const middleOf = ({ from, to }: Solid) => [0, 1, 2].map((axis) => (from[axis] + to[axis]) / 2) as Solid["from"];
 /** What of it a hand closes around, about the middle of its box. */
 function solidsOf({ from, to, thick, solids, round }: Space): Solid[] {
@@ -49,8 +51,8 @@ export function inHand(space: Space, { hand, fingers, pinch: thin, digits }: { /
 	// From between thumb and fingers it goes on past the palm's side, and nearly all of it is seen.
 	if (pinch && thin) {
 		const deep = to[1] - from[1], { at, of } = pinchAround(thin, deep);
-		// Something thick is held further in, or the thumb would be behind it, but not in the palm.
-		return { at: [at[0] + wide / 2 - Math.min(0.25 * wide, 0.16 * hand + 0.7 * deep, Math.max(0.02, at[0] - (of?.palm ?? 0))), at[1], at[2]], shift: [-middle[0], -middle[1], -middle[2]] };
+		// Something thick is held further in, or the thumb would be behind it, but not in the palm. Held low, a card shows what is on it above the fingers.
+		return { at: [at[0] + wide / 2 - Math.min(0.25 * wide, 0.16 * hand + 0.7 * deep, Math.max(0.02, at[0] - (of?.palm ?? 0))), at[1], at[2] + LOW * (to[2] - from[2])], shift: [-middle[0], -middle[1], -middle[2]] };
 	}
 	const shift: [number, number, number] = [-middle[0], -middle[1], edge ? Math.max(0, 0.4 * hand + 0.5 * (to[2] - from[2]) - to[2]) : 0], high = middle[2] + shift[2];
 	const [x, y] = digits ? placeIn(digits, solidsOf(space).map((each) => ({ ...each, from: [each.from[0], each.from[1], each.from[2] + high], to: [each.to[0], each.to[1], each.to[2] + high] }))) : [0.12 * hand + thick / 2, -0.52 * hand];

@@ -58,6 +58,9 @@ New entries take the next ID. `apps/web/src/agent/mistake-ledger.test.ts` fails 
 | L044 | The thumb of a fist stuck out to the camera: it turned by the same angles on every hand, wherever its bones lie. | #2187 | `apps/web/src/model3d/closing.test.ts` › the thumb of a fist lies over the fingers, on their outside (L044) |
 | L045 | A bag floated beside the fist that carried it: it hung from the middle of the hand and not from its bent fingers. | #2188 | `apps/web/src/model3d/closing.test.ts` › what hangs from a hand hangs in its fingers, not beside them (L045) |
 | L046 | A fist opened like a fan, its little finger off by itself and its thumb hooked in the air: every finger bent about one axis, so it kept the slant it has in an open hand. | #2189 | `apps/web/src/model3d/closing.test.ts` › the fingers of a fist lie against each other, on a hand whose fingers stand apart (L046) |
+| L047 | A card went into a slot with the wrist bent as far as it goes: it stood out of the side of the palm, so the hand had to be upright. | #2190 | `apps/web/src/model3d/closing.test.ts` › a card that goes into a slot lies in line with the fingers, between the index and the thumb (L047) |
+| L048 | Fingers lay over half of the card somebody showed: it was held by the middle of its side. | #2190 | `apps/web/src/model3d/pinch.test.ts` › thumb and finger meet on both sides of something thin, which goes on past the palm's side (L048) |
+| L049 | A fingertip went 2 cm into what it held: the many points of its nail pulled the way it points to the back of the hand. | #2190 | `apps/web/src/model3d/closing.test.ts` › a finger is as thick as its skin says, and ends in the middle of its round end (L049) |
 
 ## Scorecard
 

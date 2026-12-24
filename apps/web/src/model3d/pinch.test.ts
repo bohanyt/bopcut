@@ -7,7 +7,7 @@ import { pinchAround, pinchOf } from "./pinch";
 const INDEX: Vec3[] = [[0, -0.12, 0.07], [0, -0.2, 0.07]], THUMB: Vec3[] = [[0.015, -0.05, 0.075], [0.026, -0.08, 0.125]], THICK = 0.035;
 const pinch = pinchOf(INDEX, THUMB, THICK)!;
 
-test("thumb and finger meet on both sides of something thin, which goes on past the palm's side", () => {
+test("thumb and finger meet on both sides of something thin, which goes on past the palm's side (L048)", () => {
 	const { at, bend, ends, thumb } = pinch;
 	expect([bend > 40, bend < 81, bend * (1 + 1.08 * ends)]).toEqual([true, true, expect.closeTo(102, 0)]);
 	// The end of the thumb, turned at its base, is a thumb's thickness from the spot, on the wrist's side of it.
@@ -19,7 +19,10 @@ test("thumb and finger meet on both sides of something thin, which goes on past 
 	const card = { from: [-0.085, -0.137, -0.02] as Vec3, to: [0.085, -0.131, 0.086] as Vec3, pinch: true }, held = inHand(card, { hand: 0.27, fingers: true, pinch });
 	// Both stay on its near end, and most of it is seen.
 	const near = held.at[0] - 0.085;
-	expect([at[0] - near > 0.02, at[0] - near < 0.06, size(minus([at[1], at[2], 0], [held.at[1], held.at[2], 0])) < 0.004]).toEqual([true, true, true]);
+	expect([at[0] - near > 0.02, at[0] - near < 0.06, Math.abs(at[1] - held.at[1]) < 0.004]).toEqual([true, true, true]);
+	// Its middle is above them, so that what is written on it is seen, and they still have it well above its lower edge (L048).
+	const above = held.at[2] - at[2];
+	expect([above > 0.02, above < 0.106 / 2 - 0.02]).toEqual([true, true]);
 	expect(inHand(card, { hand: 0.27, fingers: true }).at).not.toEqual(held.at);
 });
 

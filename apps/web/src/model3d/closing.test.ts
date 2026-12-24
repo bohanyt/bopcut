@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
-import { add, after, LEVEL, minus, size, turned, turnOf, type Turn, type Vec3 } from "@/agent/acting/rig";
+import { add, after, BLOCKY_RIG, LEVEL, minus, size, solveArm, turned, turnOf, unit, type Turn, type Vec3 } from "@/agent/acting/rig";
 import { checkScene, readModel, readSurface } from "@/agent/acting/check";
 import type { Clip } from "@/agent/acting/kept";
 import { freely } from "@/agent/acting/together";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { inHand, propSpace, solidsIn } from "./blocky-props";
-import { bent, type Closed, closedOn, closedOver, type Digit, digitOf, type Digits, type FingerName, handleIn, piecesIn, toLine } from "./closing";
+import { bent, type Closed, closedOn, closedOver, type Digit, digitOf, type Digits, type FingerName, handleIn, heldInLine, piecesIn, toLine } from "./closing";
 import { emptyGeometry, GlbWriter } from "./glb-writer";
 
 /** A short, thick hand with three fingers of three pieces. */
@@ -70,11 +70,40 @@ test("what hangs from a hand hangs in its fingers, not beside them (L045)", () =
 	}
 });
 
-test("a finger is as thick as its skin says, and ends in the middle of its round end", () => {
+const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+test("a card that goes into a slot lies in line with the fingers, between the index and the thumb (L047)", () => {
+	const thick = 0.005, { closed, at, ahead, over, deep } = heldInLine(digits, { long: 0.17, high: 0.107, thick })!, lines = thumbOf(closed.thumb!), end = lines[2][1];
+	// It goes on where the fingers point, and not out of the palm's side.
+	expect([ahead[1] < -0.6, Math.abs(dot(ahead, over)) < 1e-6, deep > 0.03, deep < 0.07]).toEqual([true, true, true, true]);
+	const off = (point: Vec3) => dot(minus(point, at), over), index = piecesIn(digits, closed, "Index").flatMap(({ a, b }) => [a, b]);
+	// The thumb is on one face of it, as near as it is thick, and the index on the other.
+	expect([off(end) > 0.032 * 0.85, off(end) < 0.032 * 1.3, Math.max(...index.slice(2).map(off)) < -0.03 * 0.85, Math.max(...index.slice(2).map(off)) > -0.03 * 1.2]).toEqual([true, true, true, true]);
+	// The others are out of its way.
+	const across: Vec3 = [over[1] * ahead[2] - over[2] * ahead[1], over[2] * ahead[0] - over[0] * ahead[2], over[0] * ahead[1] - over[1] * ahead[0]];
+	for (const name of ["Middle", "Pinky"] as const) for (const { a, b } of piecesIn(digits, closed, name)) for (const share of [0, 0.25, 0.5, 0.75, 1]) {
+		const from = minus(add(a, minus(b, a), share), at), far = Math.hypot(Math.max(0, -deep - dot(from, ahead), dot(from, ahead) - 0.17 + deep), Math.max(0, Math.abs(dot(from, across)) - 0.107 / 2), Math.max(0, Math.abs(dot(from, over)) - thick / 2));
+		expect([name, share, far > 0.03 * 0.85]).toEqual([name, share, true]);
+	}
+	expect(heldInLine({ ...digits, thumb: undefined }, { long: 0.17, high: 0.107, thick })).toBeUndefined();
+});
+
+test("an elbow goes to where the forearm runs on into the hand, and never flips over", () => {
+	const goal: Vec3 = [0.05, -0.1, 0.42], upper = BLOCKY_RIG.joints.ForearmR!.at, lower = BLOCKY_RIG.joints.HandR!.at, arm = (hand?: Vec3) => { const { arm: turn, bend } = solveArm(BLOCKY_RIG, "R", goal, hand); return { elbow: turned(turn, upper), wrist: add(turned(turn, upper), turned(after(turn, turnOf(-bend, 0, 0)), lower)) }; };
+	const along = (hand: Vec3, { elbow, wrist }: ReturnType<typeof arm>) => dot(unit(minus(wrist, elbow)), unit(hand)), aside: Vec3 = [0.9, 0, 0.3], down = arm();
+	expect(size(minus(arm(aside).wrist, down.wrist))).toBeLessThan(1e-6);
+	expect(along(aside, arm(aside))).toBeGreaterThan(along(aside, down) + 0.05);
+	const round = Array.from({ length: 181 }, (_, i) => arm([Math.sin((i * Math.PI) / 90), Math.cos((i * Math.PI) / 90), 0.2]).elbow);
+	expect(Math.max(...round.slice(1).map((each, i) => size(minus(each, round[i]))))).toBeLessThan(0.04);
+});
+
+test("a finger is as thick as its skin says, and ends in the middle of its round end (L049)", () => {
 	const ring = (y: number, wide: number): Vec3[] => Array.from({ length: 8 }, (_, i) => [Math.cos((i * Math.PI) / 4) * wide, y, Math.sin((i * Math.PI) / 4) * wide]);
 	const own = digitOf([[0, 0, 0], [0, -0.1, 0]], [[...ring(-0.02, 0.03), ...ring(-0.08, 0.03)], [...ring(-0.12, 0.03), ...ring(-0.17, 0.03), [0, -0.2, 0]]])!;
 	expect(own.thick).toBeCloseTo(0.03, 3);
 	expect(own.joints[2][1]).toBeCloseTo(-0.17, 2);
+	// A nail is many points on the back of it, and turns it nowhere (L049).
+	const nail = Array.from({ length: 200 }, (_, i): Vec3 => [-0.029, -0.15 - (i % 20) * 0.001, ((i % 10) - 5) * 0.001]), nailed = digitOf([[0, 0, 0], [0, -0.1, 0]], [[...ring(-0.02, 0.03), ...ring(-0.08, 0.03)], [...ring(-0.12, 0.03), ...ring(-0.17, 0.03), [0, -0.2, 0], ...nail]])!;
+	expect(Math.abs(nailed.joints[2][0])).toBeLessThan(0.002);
 	expect([digitOf([[0, 0, 0]], [[]]), digitOf([[0, 0, 0], [0, -1, 0]], [[], []])]).toEqual([undefined, undefined]);
 });
 

@@ -377,6 +377,9 @@ export class Body {
 		const wrist = (upper: readonly number[], lower: readonly number[]) => add(shoulder, turned(above.turn, turned(upper, add(forearm, turned(lower, hand)))));
 		/** The hand on a forearm that is turned so. */
 		const hangs = (fore: Turn) => wrists.reduce<Turn>((turn, { way, share }) => between(turn, wristOf(after(back(fore), handTurn(side, way(i)))), Math.min(1, share![i])), LEVEL);
+		/** Where the fingers go, as the shoulder has it, as long as that counts. Under a palm that looks up the elbow stays down. */
+		const along = wrists.reduce<Vec3>((sum, { way, share }) => { const { point, palm } = way(i), most = Math.min(1, share![i]); return add(sum.map((value) => value * (1 - most)) as Vec3, turned(back(above.turn), unit(point)), most * (1 - Math.max(0, unit(palm)[1]))); }, [0, 0, 0]);
+		const reachTo = (at: Vec3) => solveArm(this.rig, side, inside(at), along);
 		let both = [turnOf(arm[0][i], arm[1][i], arm[2][i]), turnOf(fore[0][i], fore[1][i], fore[2][i])] as const;
 		const goals = near.map((reach) => {
 			const goal = reach.goal(i, shoulder);
@@ -387,17 +390,17 @@ export class Body {
 			const { finger } = this.rig, grip = reach.grip ?? (reach.tip && finger ? [side === "R" ? finger[0] : -finger[0], finger[1], finger[2]] as Vec3 : undefined);
 			for (let step = 0; reach.tip && !grip && step < 4; step++) {
 				stop = add(goal, way, -this.rig.hand);
-				const { arm: turn, bend } = solveArm(this.rig, side, inside(stop));
+				const { arm: turn, bend } = reachTo(stop);
 				const fore = after(above.turn, after(turn, turnOf(-bend, 0, 0)));
 				way = wrists.length ? turned(after(fore, hangs(fore)), [0, -1, 0]) : turned(fore, unit(hand));
 			}
 			// How the wrist gets turned depends on where the arm goes for it, and the other way round.
 			for (let step = 0; grip && step < 6; step++) {
-				const { arm: turn, bend } = solveArm(this.rig, side, inside(stop)), fore = after(above.turn, after(turn, turnOf(-bend, 0, 0)));
+				const { arm: turn, bend } = reachTo(stop), fore = after(above.turn, after(turn, turnOf(-bend, 0, 0)));
 				stop = add(stop, minus(goal, add(stop, turned(after(fore, hangs(fore)), grip))), step ? 0.7 : 1);
 			}
 			// The arm swings there from wherever it was, and a little past it.
-			const full = Math.min(1.2, reach.share![i]), share = full * faces, { arm: turn, bend } = solveArm(this.rig, side, inside(stop));
+			const full = Math.min(1.2, reach.share![i]), share = full * faces, { arm: turn, bend } = reachTo(stop);
 			both = [between(both[0], turn, share), between(both[1], turnOf(-bend, 0, 0), Math.min(1.05, share))];
 			return { reach, stop, full };
 		});
