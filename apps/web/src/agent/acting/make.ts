@@ -5,6 +5,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { createCanvas } from "@napi-rs/canvas";
+import { findMedia, pathWords } from "@/candidates/find-media";
 import { parseSourceWords } from "@/media/words";
 import { buildBlockyCharacter, skinOfCharacter } from "@/model3d/blocky-character";
 import { buildPlace, buildSky } from "@/model3d/blocky-place";
@@ -290,7 +291,7 @@ export async function makeAnimation(args: Args, context: Context) {
 	const { failed, staged } = await sent(ops, `Animation ${String(name)}`, projectId, root.id, context);
 	const changes = await keepEdits();
 	stage("looking over the acting");
-	const check = [...built.unseen, ...await lookOver()];
+	const check = [...await drawnInstead(people.characters, context), ...built.unseen, ...await lookOver()];
 	const at = (time: number) => Math.round((time + (start as number)) * 100) / 100;
 
 	/** Remembers how this version was made, and does again on it what was changed on the one before. */
@@ -344,6 +345,16 @@ export async function makeAnimation(args: Args, context: Context) {
 }
 
 export const textMeasure = () => createCanvas(1, 1).getContext("2d") as unknown as CanvasRenderingContext2D;
+
+/** Who was drawn though the files have a character of that name, and what to send for it. */
+export async function drawnInstead(characters: ReturnType<typeof readCharacters>["characters"], { filesRoot, workspace }: Pick<Context, "filesRoot" | "workspace">): Promise<string[]> {
+	const lines = await Promise.all(characters.filter((each) => each.skin === undefined).map(async ({ name }) => {
+		const words = pathWords(name).length, { results } = await findMedia({ filesRoot, workspace, input: { query: name, type: "model" } });
+		const file = results.find((each) => each.acts && each.matched === words);
+		return file ? [`${name} is a drawn, blocky character without fingers, and the files have ${file.path}. Send ${JSON.stringify({ name, skin: file.path })} in characters`] : [];
+	}));
+	return lines.flat();
+}
 
 /** A list that stays short. */
 export const few = (list: readonly string[]) => [...list.slice(0, 12), ...(list.length > 12 ? [`${list.length - 12} more`] : [])].join("; ");

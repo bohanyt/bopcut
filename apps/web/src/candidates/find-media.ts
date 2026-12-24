@@ -38,14 +38,18 @@ export type FoundMedia = {
 	parts?: string[];
 	moreParts?: number;
 	animations?: string[];
+	/** It has a head and arms by the names they act by: a character for make_animation. */
+	acts?: true;
 	/** What the .json file beside a 3D model says of it. */
 	title?: string;
 	about?: string;
 	tags?: string[];
 };
 
-export type MediaProbe = (file: string, type: FoundType) => Promise<Pick<FoundMedia, "duration" | "width" | "height" | "parts" | "moreParts" | "animations">>;
+export type MediaProbe = (file: string, type: FoundType) => Promise<Pick<FoundMedia, "duration" | "width" | "height" | "parts" | "moreParts" | "animations" | "acts">>;
 
+/** What make_animation wrote for itself: the drawn characters and the like of one animation. */
+const MADE = /^animation\/.+-[0-9a-f]{10}\.glb$/;
 const MAX_PARTS = 30, MAX_ANIMATIONS = 20, MAX_NAME = 60;
 /** A model's description, or the note beside it, above this is not read. */
 const MAX_DESCRIPTION = 16 * 1024 * 1024, MAX_NOTE = 64 * 1024;
@@ -99,6 +103,7 @@ async function probeModel(file: string): ReturnType<MediaProbe> {
 		return {
 			...(names.length > 0 && { parts: names.slice(0, MAX_PARTS) }), ...(names.length > MAX_PARTS && { moreParts: names.length - MAX_PARTS }),
 			...(moves.length > 0 && { animations: moves.slice(0, MAX_ANIMATIONS) }),
+			...(names.includes("Head") && names.some((name) => name === "ArmR" || name === "ArmL") && { acts: true as const }),
 		};
 	} finally {
 		await handle.close();
@@ -202,21 +207,21 @@ export async function filesInFolder<Type extends string>({ filesRoot, workspace,
 /**
  * Media files under `filesRoot` whose path words start with the query's words, best first: more of the
  * query's words, words in the file name before words in its folders, then the newest. Without a query,
- * the newest files first.
+ * the newest files first. When nothing matches, `others` are the newest there are.
  */
 export async function findMedia({ filesRoot, workspace, input, probe = probeMedia }: {
 	filesRoot: string;
 	workspace?: string;
 	input: FindMediaInput;
 	probe?: MediaProbe;
-}): Promise<{ results: FoundMedia[]; found: number; truncated: boolean }> {
+}): Promise<{ results: FoundMedia[]; found: number; truncated: boolean; others?: string[] }> {
 	const { root, start } = await folderUnderRoot(filesRoot, input.folder);
 	const { entries, truncated } = await walk(root, start, await workspaceOwn(workspace), foundType);
 	const words = pathWords(input.query ?? "");
 	const limit = Math.min(MAX_RESULTS, Math.max(1, Math.floor(input.limit ?? DEFAULT_RESULTS)));
 
-	const ranked = entries
-		.filter((entry) => !input.type || entry.type === input.type)
+	const wanted = entries.filter((entry) => (!input.type || entry.type === input.type) && !MADE.test(entry.path));
+	const ranked = wanted
 		.map((entry) => {
 			let matched = 0, score = 0;
 			for (const word of words) {
@@ -243,5 +248,6 @@ export async function findMedia({ filesRoot, workspace, input, probe = probeMedi
 			};
 		}
 	}));
-	return { results, found: ranked.length, truncated };
+	const others = ranked.length ? [] : wanted.sort((a, b) => b.mtimeMs - a.mtimeMs).slice(0, limit).map((entry) => entry.path);
+	return { results, found: ranked.length, truncated, ...(others.length > 0 && { others }) };
 }

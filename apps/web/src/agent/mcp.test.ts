@@ -207,7 +207,19 @@ test("make_animation makes a project with the scenes in it, once more in their p
 	expect(sent.pop()!.ops.find(({ element }) => element?.compound)!.element.compound!.elements.map(({ name }) => name)).toContain("Ben");
 	await fs.rm(path.join(workspace, "projects", acted.projectId), { recursive: true, force: true });
 
+	// The files have a character called Ben, and he was drawn: what to send is told, in the words to send it with.
+	await fs.writeFile(path.join(workspace, "ben.glb"), glbOf({ ...json, nodes: json.nodes.map((node: { name?: string }) => ({ ...node, ...(node.name && { name: node.name.replace(/^His/, "") }) })) }, bin));
+	const drawn = (await call("make_animation", story)).structuredContent;
+	expect(drawn.result.check[0]).toBe('Ben is a drawn, blocky character without fingers, and the files have ben.glb. Send {"name":"Ben","skin":"ben.glb"} in characters');
+	expect(drawn.message).toContain("put that right first");
+	const own = (await call("make_animation", { ...story, projectId: drawn.result.projectId, characters: [story.characters[0], { name: "Ben", skin: "ben.glb" }] })).structuredContent.result;
+	expect((own.check ?? []).join(" ")).not.toContain("drawn");
+	await fs.rm(path.join(workspace, "projects", drawn.result.projectId), { recursive: true, force: true });
+	await fs.rm(path.join(workspace, "ben.glb"));
+	sent.length = 0;
+
 	const { result, message } = (await call("make_animation", story)).structuredContent;
+	expect((result.check ?? []).join(" ")).not.toContain("drawn");
 	expect(result).toMatchObject({ scenes: 1, captions: 2, seconds: 3, lines: [{ who: "Ann", says: "is that my cup" }, { who: "Ben" }] });
 	expect(message).toContain(`get_frames with times ${JSON.stringify(result.look.times)}`);
 	expect(sent).toHaveLength(1);

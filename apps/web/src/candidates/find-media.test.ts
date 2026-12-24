@@ -124,4 +124,11 @@ test("3D models are found by their name and by the note beside them, with their 
 	// A note that is no JSON and a file that is no model take nothing from the search.
 	expect((await search({ type: "model" })).map(({ path }) => path).sort()).toEqual(["props/broken.glb", "props/chair-01.glb", "props/lamp.fbx"]);
 	expect((await search({ query: "lamp" }))[0]).toEqual({ path: "props/lamp.fbx", type: "model", size: 1, modified: expect.any(String), matched: 1 });
+	// Who can act is told, and what an animation drew for itself is not found; when no word matches, what there is.
+	await files("dad.glb", "animation/dad-0123456789.glb");
+	await fs.writeFile(path.join(root, "dad.glb"), glb({ nodes: [{ name: "Head" }, { name: "ArmR" }] }));
+	expect(await search({ query: "dad" })).toMatchObject([{ path: "dad.glb", acts: true }]);
+	expect(chair.acts).toBeUndefined();
+	expect(await findMedia({ filesRoot: root, input: { query: "kursi", type: "model" } })).toEqual({ results: [], found: 0, truncated: false, others: ["dad.glb", expect.any(String), expect.any(String), expect.any(String)] });
+	expect((await findMedia({ filesRoot: root, input: { query: "dad" } })).others).toBeUndefined();
 });
