@@ -5,6 +5,7 @@
 import { propPrimitives } from "./blocky-character";
 import { glbJsonRange, partName } from "./bones";
 import { inHand, type PropName, PROPS, propSpace } from "./blocky-props";
+import { type Digits, digitOf, FINGERS } from "./closing";
 import { type Pinch, pinchOf } from "./pinch";
 import { type Follows, followsEye } from "./eyes";
 import { skinOf, trianglesOfEach } from "./surface";
@@ -80,7 +81,7 @@ function turnDown(direction: Vec3): Matrix {
 
 /** The joints that say where a character's hands and head are, each with the one it hangs on and its place there (units), and how far the fingers reach past the wrist. */
 export type RigJoint = "Body" | "Chest" | "Head" | "ArmR" | "ForearmR" | "HandR" | "ArmL" | "ForearmL" | "HandL";
-export type Rig = { joints: Partial<Record<RigJoint, { on?: RigJoint; at: [number, number, number] }>>; hand: number; /** Whether its right hand has fingers that close around something. */ fingers?: boolean; /** How its right hand holds something thin. */ pinch?: Pinch; /** The end of its right index finger, stretched, as its wrist has it. */ finger?: [number, number, number]; /** How far its palm comes out to its side. */ palm?: number };
+export type Rig = { joints: Partial<Record<RigJoint, { on?: RigJoint; at: [number, number, number] }>>; hand: number; /** Whether its right hand has fingers that close around something. */ fingers?: boolean; /** How its right hand holds something thin. */ pinch?: Pinch; /** The end of its right index finger, stretched, as its wrist has it. */ finger?: [number, number, number]; /** How far its palm comes out to its side. */ palm?: number; /** Its right hand, when that has fingers of their own that bend. */ digits?: Digits };
 const RIG: readonly RigJoint[] = ["Body", "Chest", "Head", "ArmR", "ForearmR", "HandR", "ArmL", "ForearmL", "HandL"];
 
 /** A leg that hangs straight down: where its hip is, seen from between the feet, and how long it is above and below the knee (0: it has none). */
@@ -197,10 +198,14 @@ export function readOwnCharacter(glb: Uint8Array, parts: Readonly<Record<string,
 	// The bones of a mitten often end long before it does.
 	if (found.has("FingersR") || found.has("FingersL")) rig.hand = Math.max(rig.hand, 0.16);
 	const handR = stands.get("HandR"), row = (finger: Finger) => (["", "2", "3"] as const).flatMap((joint) => { const stand = stands.get(`${finger}R${joint}`); return stand && handR ? [at(handR.turned, minus(stand.place, handR.place))] : []; });
+	// The file is gone through once for all of the hand.
+	const flesh = handR ? skinOf(glb, new Set([...found].flatMap(([name, index]) => (/^(Hand|Thumb|Index|Middle|Ring|Pinky|Fingers)R[23]?$/.test(name) && rig.fingers ? [index] : [])))) : [];
 	const skinAt = (bones: Set<number>): Vec3[] => {
-		return bones.size && handR ? skinOf(glb, bones).flatMap(({ node, points }) => { const world = times(placed, worlds.get(node)!); return Array.from({ length: Math.floor(points.length / 3) }, (_, i) => at(handR.turned, minus(at(world, [points[i * 3], points[i * 3 + 1], points[i * 3 + 2]]), handR.place))); }) : [];
+		return bones.size && handR ? flesh.filter(({ node }) => bones.has(node)).flatMap(({ node, points }) => { const world = times(placed, worlds.get(node)!); return Array.from({ length: Math.floor(points.length / 3) }, (_, i) => at(handR.turned, minus(at(world, [points[i * 3], points[i * 3 + 1], points[i * 3 + 2]]), handR.place))); }) : [];
 	}, skin = skinAt(new Set((["", "2", "3"] as const).flatMap((joint) => found.has("ThumbR2") ? found.get(`ThumbR${joint}`) ?? [] : []))), palm = skinAt(new Set((found.has("FingersR") ? (["FingersR", "FingersR2"] as const) : rig.fingers ? (["HandR"] as const) : []).flatMap((joint) => found.get(joint) ?? []))).map(([x]) => x);
-	const pinch = pinchOf([row("Index"), row("Middle"), row("Fingers")].find(({ length }) => length > 1) ?? [], row("Thumb"), 0.13 * rig.hand, 0, { skin, ...(palm.length && { palm: Math.max(...palm) }) });
+	const digit = (finger: Finger) => { const joints = row(finger); return digitOf(joints, joints.map((_, i) => skinAt(new Set([found.get(`${finger}R${(["", "2", "3"] as const)[i]}`)!])))); }, own = FINGERS.flatMap((name) => { const each = digit(name); return each ? [[name, each] as const] : []; }), opposed = digit("Thumb");
+	if (own.length > 1) { const inside = skinAt(new Set([found.get("HandR")!])), every = Math.max(1, Math.floor(inside.length / 40)); rig.digits = { fingers: Object.fromEntries(own), ...(opposed && { thumb: opposed }), palm: inside.filter((_, i) => i % every === 0) }; }
+	const pinch = pinchOf([row("Index"), row("Middle"), row("Fingers")].find(({ length }) => length > 1) ?? [], row("Thumb"), (rig.digits?.fingers.Index ?? rig.digits?.fingers.Middle)?.thick ?? 0.13 * rig.hand, 0, { skin, ...(palm.length && { palm: Math.max(...palm) }) });
 	if (pinch) rig.pinch = pinch;
 	if (palm.length) rig.palm = Math.max(...palm);
 	const index = found.get("IndexR"), end = index !== undefined && handR && endOf(glb, to, json, worlds, index, placed);

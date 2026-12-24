@@ -1,0 +1,161 @@
+// How a hand with fingers closes: each finger bends piece by piece until it is on what the hand holds, and the thumb lies
+// over it or over the fingers, neither in them nor beside them. Every piece of a finger is a line with a thickness. Seen
+// from the wrist of a right hand that hangs: fingers down, palm to +x, thumb to +z. Units and degrees.
+import { add, after, anglesOf, LEVEL, minus, size, turned, turnOf, turnTo, type Turn, unit, type Vec3 } from "@/agent/acting/rig";
+
+export type FingerName = "Index" | "Middle" | "Ring" | "Pinky";
+export const FINGERS: readonly FingerName[] = ["Index", "Middle", "Ring", "Pinky"];
+/** The joints of a finger, and at last the middle of its round end; `thick`: how far its skin is from that line. */
+export type Digit = { joints: readonly Vec3[]; thick: number };
+/** `palm`: points of its skin. */
+export type Digits = { fingers: Partial<Record<FingerName, Digit>>; thumb?: Digit; palm: readonly Vec3[] };
+/** What a hand closes around, from the wrist; `round`: not square, seen along z. */
+export type Solid = { from: Vec3; to: Vec3; round?: boolean };
+/** How each joint of the fingers bends to the palm, and how those of the thumb turn. */
+export type Closed = { fingers: Partial<Record<FingerName, readonly number[]>>; thumb?: readonly Vec3[] };
+
+type Piece = { a: Vec3; b: Vec3; thick: number };
+const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const about = (axis: Vec3, angle: number): Turn => {
+	const [x, y, z] = axis, sin = Math.sin((angle * Math.PI) / 180), cos = Math.cos((angle * Math.PI) / 180), rest = 1 - cos;
+	return [cos + x * x * rest, x * y * rest - z * sin, x * z * rest + y * sin, y * x * rest + z * sin, cos + y * y * rest, y * z * rest - x * sin, z * x * rest - y * sin, z * y * rest + x * sin, cos + z * z * rest];
+};
+
+/** A finger as its skin shows it: `skin`: the points of each of its joints. */
+export function digitOf(joints: readonly Vec3[], skin: readonly (readonly Vec3[])[]): Digit | undefined {
+	const last = skin[joints.length - 1];
+	if (joints.length < 2 || !last?.length) return undefined;
+	const base = joints[joints.length - 1], way = unit(minus(last.reduce((sum, point) => add(sum, point, 1 / last.length), [0, 0, 0] as Vec3), base)), far = Math.max(...last.map((point) => dot(minus(point, base), way)));
+	const line = [...joints, add(base, way, far)], off = skin.flat().map((point) => Math.min(...line.slice(1).map((end, i) => toLine(point, line[i], end)))).sort((a, b) => a - b), thick = off[Math.floor(off.length * 0.6)];
+	return { joints: [...joints, add(base, way, Math.max(0.2 * far, far - thick))], thick };
+}
+/** How far a point is from a line that ends. */
+export const toLine = (point: Vec3, a: Vec3, b: Vec3): number => { const way = minus(b, a), share = Math.min(1, Math.max(0, dot(minus(point, a), way) / (dot(way, way) || 1))); return size(minus(point, add(a, way, share))); };
+/** How near two lines come to each other. */
+function apart(p: Piece, q: Piece): number {
+	const u = minus(p.b, p.a), v = minus(q.b, q.a), w = minus(p.a, q.a), [a, b, c, d, e] = [dot(u, u), dot(u, v), dot(v, v), dot(u, w), dot(v, w)], whole = a * c - b * b;
+	const s = whole > 1e-12 ? (b * e - c * d) / whole : 0, t = whole > 1e-12 ? (a * e - b * d) / whole : 0;
+	if (whole > 1e-12 && s >= 0 && s <= 1 && t >= 0 && t <= 1) return size(minus(add(p.a, u, s), add(q.a, v, t)));
+	return Math.min(toLine(p.a, q.a, q.b), toLine(p.b, q.a, q.b), toLine(q.a, p.a, p.b), toLine(q.b, p.a, p.b));
+}
+/** How far a point is from a thing; below 0 in it. */
+function toSolid([x, y, z]: Vec3, { from, to, round }: Solid): number {
+	const [i, j, k] = [x, y, z].map((value, axis) => Math.abs(value - (from[axis] + to[axis]) / 2) - (to[axis] - from[axis]) / 2);
+	if (!round) return Math.hypot(Math.max(0, i), Math.max(0, j), Math.max(0, k)) + Math.min(0, Math.max(i, j, k));
+	const [p, q] = [(to[0] - from[0]) / 2, (to[1] - from[1]) / 2], side = (Math.hypot((x - (from[0] + to[0]) / 2) / p, (y - (from[1] + to[1]) / 2) / q) - 1) * Math.min(p, q);
+	return Math.hypot(Math.max(0, side), Math.max(0, k)) + Math.min(0, Math.max(side, k));
+}
+const LOOKS = [0, 0.25, 0.5, 0.75, 1];
+const pieceTo = ({ a, b }: Piece, solids: readonly Solid[]): number => Math.min(...solids.flatMap((solid) => LOOKS.map((share) => toSolid(add(a, minus(b, a), share), solid))));
+
+/** The pieces of a finger when its joints turn so. */
+function piecesOf({ joints, thick }: Digit, turns: readonly Turn[]): Piece[] {
+	let turn: Turn = LEVEL, at = joints[0];
+	return joints.slice(1).map((joint, i) => { turn = after(turn, turns[i] ?? LEVEL); const a = at; at = add(at, turned(turn, minus(joint, joints[i]))); return { a, b: at, thick }; });
+}
+export const bent = (digit: Digit, bends: readonly number[]): Piece[] => piecesOf(digit, bends.map((bend) => turnOf(0, 0, bend)));
+
+/** The furthest each joint of a finger bends; how much flesh gives way; and how many steps a finger closes in. */
+const MOST = [86, 100, 62], GIVES = 0.93, STEPS = 44;
+/** A finger bends until it is on something: `touches`: how many of its pieces are; `into`: how deep it is in it before it bends at all. */
+function close(digit: Digit, solids: readonly Solid[], palm: readonly Vec3[]): { bends: number[]; touches: number; into: number } {
+	const many = digit.joints.length - 1, bends = Array.from({ length: many }, () => 0), stands = bends.map(() => false), on = bends.map(() => false);
+	const hits = (at: readonly number[]) => bent(digit, at).map((piece, i) => pieceTo(piece, solids) < digit.thick * GIVES || (i > 0 && palm.some((point) => toLine(point, piece.a, piece.b) < digit.thick * 0.8)));
+	const into = Math.max(0, ...bent(digit, bends).map((piece) => digit.thick * GIVES - pieceTo(piece, solids)));
+	for (let step = 1; step <= STEPS && stands.includes(false); step++) {
+		// A piece that is on it already holds the joints up to it; the ones behind go on.
+		for (let round = 0; round < many; round++) {
+			const next = bends.map((bend, i) => (stands[i] ? bend : Math.min(MOST[i], bend + MOST[i] / STEPS))), first = hits(next).findIndex((hit, i) => hit && stands.slice(0, i + 1).includes(false));
+			if (first < 0) { next.forEach((bend, i) => { bends[i] = bend; }); break; }
+			on[first] = true;
+			stands.fill(true, 0, first + 1);
+		}
+	}
+	return { bends, touches: bent(digit, bends).filter((piece) => pieceTo(piece, solids) < digit.thick * 1.15).length, into };
+}
+
+/** Where the thumb goes: its end on one of `on`, best the first, or on the first of `solids`, on the side away from the palm. `over`: it has to lie out over them. */
+type Goal = { on: readonly Piece[]; solids: readonly Solid[]; over: boolean };
+/** How far the last joints of a thumb bend. */
+const THUMB = [48, 62];
+/** How the thumb turns so that it lies there, neither in the fingers nor in what is held. */
+function thumbTo(digit: Digit, fingers: readonly Piece[], palm: readonly Vec3[], { on, solids, over }: Goal): Vec3[] {
+	const { joints, thick } = digit, many = joints.length - 1, way = unit(minus(joints[many], joints[0])), pad0: Vec3 = [0.62, 0, -0.78], pad = unit(add(pad0, way, -dot(pad0, way))), hinge = cross(way, pad), long = size(minus(joints[many], joints[0]));
+	const turnsOf = (p: readonly number[]): Turn[] => { const angle = Math.hypot(p[0], p[1], p[2]); return [angle < 1e-6 ? LEVEL : about([p[0] / angle, p[1] / angle, p[2] / angle], angle), ...p.slice(3, many + 2).map((bend) => about(hinge, bend))]; };
+	const cost = (p: readonly number[]): number => {
+		const turns = turnsOf(p), pieces = piecesOf(digit, turns), end = pieces[many - 1], tip: Piece = { a: end.b, b: end.b, thick };
+		let sum = 0;
+		pieces.forEach((piece, i) => {
+			// Its first piece begins in the palm.
+			const free = i ? piece : { ...piece, a: add(piece.a, minus(piece.b, piece.a), 0.6) };
+			for (const finger of fingers) sum += 5 * Math.max(0, ((thick + finger.thick) * GIVES - apart(free, finger)) / thick) ** 2;
+			if (solids.length) sum += 5 * Math.max(0, (thick * GIVES - pieceTo(free, solids)) / thick) ** 2;
+			if (i) for (const point of palm) sum += 0.6 * Math.max(0, (thick * 0.8 - toLine(point, piece.a, piece.b)) / thick) ** 2;
+		});
+		const gaps = [...on.map((piece, i) => apart(tip, piece) - thick - piece.thick + (over ? 0.6 * i * thick : 0)), ...solids.slice(0, 1).map((solid) => toSolid(end.b, solid) - thick)], gap = Math.min(...gaps);
+		sum += (Math.max(0, gap) / long) ** 2 * 30;
+		if (over && on.length) { const { a, b } = on[gaps.indexOf(gap)], out = Math.max(a[0], b[0]); sum += 4 * Math.max(0, (out + thick - end.b[0]) / thick) ** 2; }
+		// Its soft side looks at what it lies on, and it turns no more than it has to.
+		const looks = turned(turns.reduce(after), pad), nearest = on[gaps.indexOf(gap)] ?? on[0], to = nearest ? unit(minus(add(nearest.a, minus(nearest.b, nearest.a), 0.5), end.b)) : unit(minus(solids[0].from.map((value, i) => (value + solids[0].to[i]) / 2) as Vec3, end.b));
+		sum += 0.25 * (1 - dot(looks, to));
+		const twist = (p[0] * way[0] + p[1] * way[1] + p[2] * way[2]) / 60;
+		sum += 0.05 * (Math.hypot(p[0], p[1], p[2]) / 60) ** 2 + 0.15 * twist ** 2;
+		p.slice(3).forEach((bend, i) => { sum += 3 * (Math.max(0, -bend - 5, bend - THUMB[many > 2 ? i : 1]) / 20) ** 2 + 0.02 * ((bend - 22) / 30) ** 2; });
+		return sum;
+	};
+	const target = on.length ? add(on[0].a, minus(on[0].b, on[0].a), 0.5) : (solids[0].from.map((value, i) => (value + solids[0].to[i]) / 2) as Vec3);
+	const goal = turnTo(way, minus(add(target, [1, 0, 0], thick * 2), joints[0])), angle = Math.acos(Math.max(-1, Math.min(1, (goal[0] + goal[4] + goal[8] - 1) / 2))), spins = Math.sin(angle) || 1, straight = [goal[7] - goal[5], goal[2] - goal[6], goal[3] - goal[1]].map((value) => (value / (2 * spins)) * angle * (180 / Math.PI));
+	let best: number[] = [], least = Number.POSITIVE_INFINITY;
+	for (const [share, bend] of [[1, 10], [0.6, 30], [0.2, 15]]) {
+		let at = [...straight.map((value) => value * share), ...Array.from({ length: many - 1 }, () => bend)], now = cost(at);
+		for (let step = 24; step > 0.6; step /= 2) for (let again = 0, better = true; better && again < 14; again++) {
+			better = false;
+			for (let i = 0; i < at.length; i++) for (const by of [step, -step]) { const next = [...at]; next[i] += by; const each = cost(next); if (each < now - 1e-9) { at = next; now = each; better = true; } }
+		}
+		if (now < least) { least = now; best = at; }
+	}
+	return turnsOf(best).map((turn) => anglesOf(turn).map((value) => Math.round(value * 10) / 10) as Vec3);
+}
+
+const known = new WeakMap<Digits, Map<string, Closed>>();
+function once(digits: Digits, key: string, make: () => Closed): Closed {
+	const mine = known.get(digits) ?? new Map<string, Closed>();
+	known.set(digits, mine);
+	const had = mine.get(key) ?? make();
+	mine.set(key, had);
+	return had;
+}
+
+/** The fingers bent so, and the thumb over the ones in `over`, or the last of them there is. */
+export const closedOver = (digits: Digits, bends: Closed["fingers"], over: readonly FingerName[]): Closed => once(digits, JSON.stringify([bends, over]), () => {
+	const pieces = FINGERS.flatMap((name) => (digits.fingers[name] && bends[name] ? [{ name, own: bent(digits.fingers[name]!, bends[name]!) }] : [])), on = over.flatMap((name) => pieces.filter((each) => each.name === name).map(({ own }) => own[1]));
+	return { fingers: bends, ...(digits.thumb && on.length && { thumb: thumbTo(digits.thumb, pieces.flatMap(({ own }) => own), digits.palm, { on, solids: [], over: true }) }) };
+});
+
+const moved = ({ from, to, round }: Solid, by: Vec3): Solid => ({ from: add(from, by), to: add(to, by), ...(round && { round }) });
+const middleOf = ({ from, to }: Solid): Vec3 => [0, 1, 2].map((axis) => (from[axis] + to[axis]) / 2) as Vec3;
+/** Where the middle of a thing (x and y) lies in the hand so that its fingers get around it best. `solids`: the first is where it is held. */
+export function placeIn(digits: Digits, solids: readonly Solid[]): [number, number] {
+	const [x, y] = middleOf(solids[0]), [from, to] = [solids[0].from, solids[0].to], bases = FINGERS.flatMap((name) => digits.fingers[name] ?? []), base = bases.reduce((sum, { joints }) => sum + joints[0][1] / bases.length, 0), wide = to[0] - from[0], deep = to[1] - from[1];
+	const sides = bases.map(({ joints }) => joints[0][2]), [least, most] = [Math.min(...sides), Math.max(...sides)];
+	let best: [number, number] = [0, 0], good = Number.NEGATIVE_INFINITY;
+	for (let step = 0; step <= 12; step++) {
+		const at = base * 0.5 + (step / 12) * (1.5 * base - base * 0.5);
+		// It lies on the palm, or on the fingers where they begin.
+		const under = digits.palm.filter((point) => Math.abs(point[1] - at) < deep / 2 + 0.01 && point[2] > least && point[2] < most).map(([out]) => out).sort((a, b) => a - b), flesh = Math.max(under.length ? under[Math.floor(under.length * 0.9)] : 0, ...bases.filter(({ joints }) => at - deep / 2 < joints[0][1]).map(({ joints, thick }) => joints[0][0] + thick * GIVES));
+		const there = solids.map((solid) => moved(solid, [flesh + wide / 2 - x, at - y, 0])), on = bases.filter(({ joints }) => there.some((solid) => joints[0][2] > solid.from[2] - 0.02 && joints[0][2] < solid.to[2] + 0.02)), all = (on.length ? on : bases).map((digit) => close(digit, there, digits.palm));
+		const worth = all.reduce((sum, { bends, touches, into }) => sum + touches + bends.reduce((a, b) => a + b, 0) / 90 - into * 60, 0) / all.length;
+		if (worth > good + 1e-6) { good = worth; best = [flesh + wide / 2, at]; }
+	}
+	return best;
+}
+
+/** The hand closed around something that is there. */
+export const closedOn = (digits: Digits, solids: readonly Solid[]): Closed => once(digits, JSON.stringify(solids), () => {
+	const named = FINGERS.filter((name) => digits.fingers[name]), all = named.map((name) => ({ name, on: solids.some((solid) => { const z = digits.fingers[name]!.joints[0][2]; return z > solid.from[2] - 0.02 && z < solid.to[2] + 0.02; }), ...close(digits.fingers[name]!, solids, digits.palm) }));
+	// One that has nothing before it goes along with the one beside it.
+	const fingers = Object.fromEntries(all.map(({ name, bends, on }, i) => { const beside = on ? undefined : [...all].filter((each) => each.on).sort((a, b) => Math.abs(all.indexOf(a) - i) - Math.abs(all.indexOf(b) - i))[0]; return [name, bends.map((bend, joint) => Math.round(Math.min(bend, beside ? beside.bends[joint] + 16 : bend) * 10) / 10)]; })) as Closed["fingers"];
+	const pieces = named.map((name) => bent(digits.fingers[name]!, fingers[name]!));
+	return { fingers, ...(digits.thumb && { thumb: thumbTo(digits.thumb, pieces.flat(), digits.palm, { on: pieces.slice(0, 2).map((own) => own[own.length - 1]), solids, over: false }) }) };
+});
