@@ -41,13 +41,13 @@ import { HandoffDialog } from "./handoff-dialog";
 export function EditorHeader() {
 	return (
 		<header data-editor-header="" className="bg-background relative flex h-[3.4rem] items-center justify-between px-3 pt-0.5">
-			<div className="flex min-w-0 items-center gap-1">
+			<div className="flex min-w-0 items-center sm:gap-1">
 				<ProjectDropdown />
 				<EditableProjectName />
 				<SaveStatus />
 				<MixSwitcher />
 			</div>
-			<nav className="flex shrink-0 items-center gap-1 sm:gap-2">
+			<nav className="flex shrink-0 items-center sm:gap-2">
 				<OpenTabsNote />
 				<AiIndicator />
 				<ExportButton />
@@ -392,7 +392,8 @@ export function EditableProjectName() {
 			onKeyDown={handleKeyDown}
 			style={{ fieldSizing: "content" }}
 			className={cn(
-				"text-[0.9rem] h-8 min-w-0 max-w-full px-2 py-1 rounded-sm bg-transparent truncate outline-none cursor-pointer hover:bg-accent hover:text-accent-foreground",
+				// It gives up its width before the frame button beside it does, which else shrinks by a hair and cuts "9:16".
+				"text-[0.9rem] h-8 min-w-0 max-w-full shrink-[99999] px-2 py-1 rounded-sm bg-transparent truncate outline-none cursor-pointer hover:bg-accent hover:text-accent-foreground",
 				isEditing && "ring-1 ring-ring cursor-text hover:bg-transparent",
 			)}
 		/>

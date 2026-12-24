@@ -295,7 +295,7 @@ export function ExportButton() {
 						}
 					}}
 				>
-					<div className="relative flex items-center gap-1.5 rounded-[0.6rem] bg-linear-270 from-[#2567EC] to-[#37B6F7] px-4 py-1 shadow-[0_1px_3px_0px_rgba(0,0,0,0.65)]">
+					<div className="relative flex items-center gap-1.5 rounded-[0.6rem] bg-linear-270 from-[#2567EC] to-[#37B6F7] px-3 sm:px-4 py-1 shadow-[0_1px_3px_0px_rgba(0,0,0,0.65)]">
 						{isExporting && !isExportPopoverOpen && (
 							// The button fills as the export goes, under its text: readable at a glance.
 							<span
@@ -305,8 +305,9 @@ export function ExportButton() {
 								style={{ transform: `scaleX(${Math.min(1, Math.max(0, progress))})` }}
 							/>
 						)}
-						<HugeiconsIcon icon={TransitionTopIcon} className="z-50 size-3.5" />
-						<span className="z-50 text-[0.875rem]">{t("export.action")}</span>
+						<HugeiconsIcon icon={TransitionTopIcon} className="z-50 size-3.5 max-sm:hidden" />
+						{/* On a phone the running percent takes the word's place: the header has no room for both. */}
+						<span className={cn("z-50 text-[0.875rem]", isExporting && !isExportPopoverOpen && "max-sm:sr-only")}>{t("export.action")}</span>
 						{isExporting && !isExportPopoverOpen && (
 							// No percent before the frames (checks, loudness passes): the open panel says what it is doing.
 							<span className="z-50 text-[0.75rem] tabular-nums">{encoding || progress > 0 ? `${Math.round(progress * 100)}%` : "…"}</span>
