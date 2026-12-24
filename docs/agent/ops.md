@@ -15,6 +15,14 @@ Part of the [bopcut agent guide](../../AGENT.md): every draft op in a few lines 
 7. Put right what check names. get_frames at its times: faces seen. To change it, send all again with projectId and same name: hand edits stay.
 8. export_video.
 
+### act: make characters act that stand in a 3D scene of the timeline already
+
+1. One call of act. Its camera, lights and room stay as they are; you give no angles and no keyframes.
+2. Who: the names of their clips in the scene. Words not known yet? get_words on the voice first.
+3. What: one gesture on its word, none to fill time; between two people offer, take, tap, look. walk goes to a person, a thing there, left, right, front or back.
+4. Example: {"projectId":"…","lines":[{"who":"Ann","says":"can you help me"},{"who":"Dad","says":"give it here"}],"characters":[{"name":"Ann","holds":"Phone"}],"actions":[{"who":"Ann","do":"offer","at":"Dad","when":"help me"},{"who":"Dad","do":"take","at":"Ann","when":"give it"},{"who":"Dad","do":"type","when":4.5},{"who":"Ann","do":"lean-in","at":"Dad","when":5}]}
+5. Put right what check names, then get_frames at its times. To change it, send all of it again: they act anew.
+
 ### edit-talk: cut dead air and bad takes out of somebody talking
 
 1. read_transcript. No words? get_words on the recording, then read it again.

@@ -70,7 +70,7 @@ export function numbers(clip: Clip): (path: string, rest?: number) => (time: num
 }
 
 /** A model of the scene, frame by frame. */
-class Actor {
+export class Actor {
 	readonly from: number; readonly to: number;
 	private readonly value: ReturnType<typeof numbers>;
 	private readonly placed = new Map<string, Placed>();
@@ -156,6 +156,14 @@ export function checkScene({ clips, models, canvas, length, over = [] }: { clips
 	};
 	const faceSeen = (actor: Actor, time: number) => { const { place } = actor.face(time), at = seen(place, time); return !!at && Math.abs(at.x) < 0.97 && Math.abs(at.y) < 0.97; };
 
+	// The floor is where the scene has it: its ground, else 0 as in a place made here, else where the lowest of them stands most of the time.
+	const ground = clips.find(({ definitionId, hidden }) => definitionId === "ground3d" && !hidden);
+	const heights = people.flatMap((actor) => {
+		const end = Math.min(actor.to, last), low = Array.from({ length: 9 }, (_, i) => SIDES.flatMap(([side]) => actor.sole(side, actor.from + ((end - actor.from) * i) / 9)?.[1] ?? [])).filter((soles) => soles.length > 1).map((soles) => Math.min(...soles)).sort((a, b) => a - b);
+		return low.length ? [low[low.length >> 1]] : [];
+	});
+	const floor = ground ? -numbers(ground)("transform.positionY")(0) / pixels : !heights.length || heights.some((each) => Math.abs(each) < 0.1) ? 0 : Math.min(...heights);
+
 	for (const actor of people) {
 		const { name, model, from, to } = actor, sits = (time: number) => SIDES.some(([side]) => { const leg = actor.at(`Leg${side}`, time); return !!leg && upOf(leg.turn, [0, -1, 0])[1] > -0.5; });
 		for (const [side, word] of SIDES) {
@@ -165,7 +173,7 @@ export function checkScene({ clips, models, canvas, length, over = [] }: { clips
 			for (let time = Math.ceil(from * RATE) / RATE + step; time < Math.min(to, last); time += step) {
 				const [was, is] = [actor.sole(side, time - step), actor.sole(side, time)];
 				if (!was || !is) break;
-				const moved = Math.hypot(is[0] - was[0], is[2] - was[2]), stands = is[1] < 0.045 && was[1] < 0.045 && !sits(time) && moved > 0.35 * step && !cut(time);
+				const moved = Math.hypot(is[0] - was[0], is[2] - was[2]), stands = is[1] - floor < 0.045 && was[1] - floor < 0.045 && !sits(time) && moved > 0.35 * step && !cut(time);
 				if (stands) { if (!slid) start = time - step; slid += moved; }
 				if ((!stands || time + step >= Math.min(to, last)) && slid) { if (slid > 0.3) problems.push({ from: start, to: time, says: `${name}'s ${word} foot slides ${units(slid)} over the floor while it stands on it. More or fewer steps for that way: give the walk another end, or a nearer spot` }); slid = 0; }
 			}
@@ -175,7 +183,7 @@ export function checkScene({ clips, models, canvas, length, over = [] }: { clips
 			bends(`Hand${side}`, 0.1, (turn) => angleBetween([1, 0, 0, 0, 1, 0, 0, 0, 1], turn) > 100 && 1, `wrist is turned further than a wrist goes. Turn the forearm instead: part.Forearm${side}.rotationY`);
 		}
 		if (SIDES.every(([side]) => actor.sole(side, from))) {
-			const lowest = (time: number) => Math.min(...SIDES.map(([side]) => actor.sole(side, time)![1]));
+			const lowest = (time: number) => Math.min(...SIDES.map(([side]) => actor.sole(side, time)![1])) - floor;
 			watch(from, to, 0.8, (time) => !sits(time) && lowest(time) > 0.08 && lowest(time), (most) => `${name} hangs ${units(most)} above the floor. transform.positionY goes down as it grows, ${Math.round(pixels)} for 1`);
 			watch(from, to, 0.3, (time) => !sits(time) && lowest(time) < -0.1 && -lowest(time), (most) => `${name}'s feet are ${units(most)} under the floor`);
 		}
@@ -218,7 +226,7 @@ export function checkScene({ clips, models, canvas, length, over = [] }: { clips
 				return Math.hypot(...inside.map((value, i) => Math.max(box.from[i] - value, 0, value - box.to[i]))) * large;
 			}));
 		};
-		const lowest = (time: number) => { const { place, turn } = thing.root(time); return Math.min(...Array.from({ length: 8 }, (_, corner) => add(place, turned(turn, [0, 1, 2].map((i) => (corner >> i & 1 ? box.to : box.from)[i]) as Vec3))[1])); };
+		const lowest = (time: number) => { const { place, turn } = thing.root(time); return Math.min(...Array.from({ length: 8 }, (_, corner) => add(place, turned(turn, [0, 1, 2].map((i) => (corner >> i & 1 ? box.to : box.from)[i]) as Vec3))[1])) - floor; };
 		watch(thing.from, thing.to, 0.2, (time) => { const away = off(time); return away > 0.2 && lowest(time) > 0.12 && away; }, (most) => `${thing.name} hangs in the air${Number.isFinite(most) ? `, ${units(most)} from the nearest hand` : ""}. Move it to the hand, or change the arm back`);
 	}
 	return problems.sort((a, b) => a.from - b.from);

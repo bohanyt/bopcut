@@ -82,14 +82,14 @@ export const pieceOf = (made: Made, clip: Clip) => made.clips.some((whole) => !c
 	(!!clip.mediaId && clip.mediaId === whole.mediaId && clip.type === whole.type && clip.startTime >= whole.startTime - FRAME && clip.startTime + clip.duration <= whole.startTime + whole.duration + FRAME)));
 
 /** Effects and masks have new ids in the new version: their keyframes name them by type. */
-function byType(clip: Clip, key: string): string {
+export function byType(clip: Clip, key: string): string {
 	const [, kind, id, rest] = /^(effects|masks)\.([^.]+)\.(.+)$/.exec(key) ?? [];
 	const type = kind && clip[kind as "effects" | "masks"]?.find((each) => each.id === id)?.type;
 	return type ? `${kind}.${type}.${rest}` : key;
 }
 
 /** The keys of a channel as a draft takes them. */
-function agentKeys(key: string, { keys }: Channel): AgentKeyframe[] {
+export function agentKeys(key: string, { keys }: Channel): AgentKeyframe[] {
 	return keys.map((from, i) => {
 		const to = keys[i + 1], curve = from.segmentToNext === "bezier" && to ? getNormalizedCubicBezierForScalarSegment({ leftKey: from as ScalarAnimationKey, rightKey: to as ScalarAnimationKey }) : null;
 		return { path: key, time: seconds(from.time), value: from.value as number, ...(from.segmentToNext === "step" && { interpolation: "hold" as const }), ...(curve && { easing: curve.map((n) => Math.round(n * 1e4) / 1e4) as [number, number, number, number] }) };

@@ -22,6 +22,9 @@ export const unit = (a: Vec3): Vec3 => { const length = size(a) || 1; return [a[
 /** `a` without what goes along `axis` (of length 1); `other` when nothing is left. */
 const across = (a: Vec3, axis: Vec3, other: Vec3): Vec3 => { const left = add(a, axis, -dot(a, axis)); return size(left) > 1e-5 ? unit(left) : across(other, axis, [other[1], other[2], other[0]]); };
 
+/** Where a stage lies in a scene that is there already: turned about its middle, and then moved. */
+export type Where = { turned: number; x: number; z: number };
+export const inThere = ({ turned: way, x, z }: Where, place: Vec3): Vec3 => add(turned(turnOf(0, way, 0), place), [x, 0, z]);
 export const LEVEL: Turn = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 export const after = (a: Turn, b: Turn): Turn => Array.from({ length: 9 }, (_, i) => { const row = Math.floor(i / 3) * 3, column = i % 3; return a[row] * b[column] + a[row + 1] * b[column + 3] + a[row + 2] * b[column + 6]; });
 export const back = (m: Turn): Turn => [m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]];

@@ -7,6 +7,7 @@ import { TICKS_PER_SECOND } from "@/wasm";
 import { readReviewableProject } from "../transcript-view-server";
 import { contentOf } from "./kept";
 import { type Move, moveOf, type MoveFrom, readMoves } from "./moves";
+import { ACTIONS } from "./script";
 
 const fileOf = (workspace: string) => path.join(workspace, "moves.json");
 
@@ -18,6 +19,23 @@ export async function keptMoves(workspace: string, taken: readonly string[]): Pr
 }
 export async function keepMoves(workspace: string, moves: Record<string, Move>): Promise<void> {
 	await atomicWrite(fileOf(workspace), `${JSON.stringify(moves, null, "\t")}\n`);
+}
+
+/** The moves an animation may ask for: those given with it (`input`), and those kept from before. `keep` writes the new ones down and says so. */
+export async function movesFor(input: unknown, { workspace, projectId, signal }: { workspace: string; projectId?: string; signal: AbortSignal }): Promise<{ moves: Record<string, Move>; problems: string[]; keep: () => Promise<string[]> }> {
+	const own = readMoves(input, ACTIONS), known = await keptMoves(workspace, ACTIONS), moves: Record<string, Move> = { ...known, ...own.moves }, problems = [...own.problems];
+	for (const [move, { projectId: of = projectId, stays, repeat, ...from }] of Object.entries(own.wanted)) {
+		try {
+			if (!of) throw new Error("give it the projectId it is in");
+			moves[move] = { keys: await moveFrom(from, of, signal), ...((stays ?? from.to === undefined) && { stays: true }), ...(repeat && { repeat }) };
+		} catch (error) { signal.throwIfAborted(); problems.push(`moves ${move}.from: ${(error as Error).message}`); }
+	}
+	return { moves, problems, keep: async () => {
+		const fresh = Object.keys(moves).filter((move) => JSON.stringify(moves[move]) !== JSON.stringify(known[move]));
+		if (!fresh.length) return [];
+		await keepMoves(workspace, moves);
+		return [`${fresh.join(", ")} ${fresh.length === 1 ? "is" : "are"} kept: from now on ask for ${fresh.length === 1 ? "it" : "them"} by name with do, in any project, without moves.`];
+	} };
 }
 
 /** The pose or the movement of the character `who` on a timeline. */

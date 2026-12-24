@@ -47,6 +47,7 @@ New entries take the next ID. `apps/web/src/agent/mistake-ledger.test.ts` fails 
 | L033 | A short of somebody talking was handed over without captions, and no check said so. | #2163 | `apps/web/src/agent/after-draft-checks.test.ts` › a tall video in which somebody talks without captions is told of until it has them (L033) |
 | L034 | An icon was put in at size 1, which is as wide as the frame: a cat larger than the person, over the captions. | #2164 | `apps/web/src/agent/after-draft-checks.test.ts` › an icon as large as the frame is told of with the size that suits one, a small one is not (L034) |
 | L035 | Somebody peeked over a shoulder while the camera showed only the other person, and nothing said that nobody saw it. | #2176 | `apps/web/src/agent/acting/together.test.ts` › something done outside the picture is told with the shot that shows it, and a planned shot shows it (L035) |
+| L036 | A `set` with keyframes that show or hide a part was refused, though an `add` took them. | #2177 | `apps/web/src/agent/acting/act.test.ts` › a set shows and hides a part with keyframes, as an add does (L036) |
 
 ## Scorecard
 

@@ -96,8 +96,8 @@ function phrases(heard: readonly Heard[], who: string): Line[] {
 }
 
 /** A moment: seconds, or the words said there. */
-export function momentOf(value: unknown, label: string, words: readonly Heard[], { after, end }: { after: number; end: number }): { time: number } | { problem: string } {
-	if (typeof value === "number") return value >= 0 && value <= end + 0.05 ? { time: Math.min(value, end) } : { problem: `${label}: ${value} is not inside 0 to ${end.toFixed(1)} s (seconds of the whole animation)` };
+export function momentOf(value: unknown, label: string, words: readonly Heard[], { after, end, start }: { after: number; end: number; /** Of a scene on the timeline; none: of an animation, which starts at 0. */ start?: number }): { time: number } | { problem: string } {
+	if (typeof value === "number") return value >= (start ?? 0) - (start === undefined ? 0 : 0.05) && value <= end + 0.05 ? { time: Math.min(value, end) } : { problem: `${label}: ${value} is not inside ${Math.max(0, start ?? 0)} to ${end.toFixed(1)} s (seconds of the ${start === undefined ? "whole animation" : "timeline"})` };
 	if (typeof value !== "string" || !foldWord(value)) return { problem: `${label}: a time is seconds, or the words that are said there` };
 	const found = findSaid(value, words, after) ?? findSaid(value, words);
 	if (found) return { time: words[found.first].start };

@@ -10,7 +10,7 @@ import { readArchivedProjectIds } from "@/services/storage/server/archive";
 import { handleCli } from "./cli-api";
 import { launchBrowser } from "./hidden-browser";
 import { type DraftContext, draftResult, MAX_DRAFT_OPS, MAX_DRAFT_WAIT_SECONDS, submitDraft } from "./mcp-drafts";
-import { cancelJob, exportVideo, getWords, readLink, importBundleJob, type JobAnswer, type JobContext, jobStatus, makeVoice, MAX_JOB_WAIT_SECONDS, makeAnimationJob, renderFrames, separateVoice, reduceNoise, cutOutCharacter, cutOutSubject, upscaleClip, removeArea, reverseClip, stabilizeClip, imageTo3d, rigModel, convertVideoJob, joinRecordingJob, updateProjectJob } from "./mcp-jobs";
+import { actJob, cancelJob, exportVideo, getWords, readLink, importBundleJob, type JobAnswer, type JobContext, jobStatus, makeVoice, MAX_JOB_WAIT_SECONDS, makeAnimationJob, renderFrames, separateVoice, reduceNoise, cutOutCharacter, cutOutSubject, upscaleClip, removeArea, reverseClip, stabilizeClip, imageTo3d, rigModel, convertVideoJob, joinRecordingJob, updateProjectJob } from "./mcp-jobs";
 import { openHiddenEditor } from "./hidden-editor";
 import { REMOVE_FILLS } from "@/editing/remove-area-fill";
 import { applyPendingDraftOnServer } from "./server-draft";
@@ -80,7 +80,7 @@ export const INSTRUCTIONS = "Tools for a local bopcut editor. Start a project's 
 	"upscale_clip, when it has an upscaling command, makes a low-resolution video or picture larger, " +
 	"remove_area takes a still logo or timestamp out of a video or picture, reverse_clip writes a video's range backwards, stabilize_clip steadies shaky footage, " +
 	"image_to_3d, when it has an image to 3D command, makes a 3D model of a picture to go on the timeline as a 3D clip, " +
-	"make_animation makes a whole blocky (Minecraft-style) animation from names of characters, places, gestures and shots, make_character one character for your own 3D scene, " +
+	"make_animation makes a whole blocky (Minecraft-style) animation from names of characters, places, gestures and shots, act makes characters act that are in a 3D scene of the timeline already, make_character one character for your own 3D scene, " +
 	"and rig_model, when it has a rigging command, gives a 3D model without bones a skeleton to pose and keyframe. " +
 	"convert_video converts a video the browser cannot play (an NDI recording, ProRes, HEVC) before a draft adds it, and join_recording joins a recording split into many files.";
 const LIVE_INSTRUCTIONS = " With live sync on the server, apply_ops changes the stored timeline with small ops (each carries the value it replaces, from read_timeline); " +
@@ -98,9 +98,30 @@ const draftDetail = { ...detail, description: "short (default): how many ops app
 const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 /** Clients ask the person before a tool that changes a project. Draft assets can come from links. */
 const changesProject = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true };
+/** What people do in a 3D scene, in one made from names (make_animation) and in one that is there (act). */
+const ACTING = {
+	actions: { type: "array", items: { type: "object", additionalProperties: false, required: ["who", "do"], properties: {
+		who: { type: "string" }, do: { type: "string", description: `One of ${ACTIONS.join(", ")}, or a name from moves. offer holds out what they hold, and it stays there until somebody takes it; check reads it. The other person looks and leans in by themselves.` },
+		side: { type: "string", enum: ["left", "right"], description: "The arm of a gesture, their own left or right. One gesture with each arm can go on at once." }, strength: { type: "number", minimum: 0.2, maximum: 2, description: "Of a gesture: 0.5 small, 1 as it is, 1.6 overdone." }, speed: { type: "number", minimum: 0.25, maximum: 3, description: "Of a gesture." },
+		at: { type: "string", description: "offer, give, take, tap, look, lean-in, point: a person, a thing somebody holds (Phone), one of your things that stands there, or for look a spot or camera. Left out: the only other person." }, when: { type: ["number", "string"] }, until: { type: ["number", "string"] },
+		to: { type: "string", description: "walk, run: the spot." }, faces: { type: "string" }, what: { type: "string", description: "take-out: as in holds." },
+		face: { type: "string", description: `What the face says from then on: ${FEELING_NAMES.join(", ")}, or a mouth of their model (Mouth_Grin: Grin). With any action, or do: feel for the face alone. angry, shocked, laugh and such bring their own.` },
+	} } },
+	things: { type: "array", description: "3D models of your own (GLB, standing upright, front to +z) that somebody holds or that stand in a scene. Each is there once; use its name wherever a thing is asked for.", items: { type: "object", additionalProperties: false, required: ["name", "model"], properties: {
+		name: { type: "string", description: "One word, such as Receipt." }, model: { type: "string", description: "A GLB under the agent files folder (find_media type model), or a media name of the project." },
+		size: { type: "number", description: "How long its longest side is. A person is 1.9 tall, a phone 0.38. Left out: as in the file when that fits." },
+	} } },
+	moves: { type: "array", description: "Poses and movements of your own, asked for by name with do. Kept for every project once given.", items: { type: "object", additionalProperties: false, required: ["name"], properties: {
+		name: { type: "string", description: "Small letters, such as proud." }, pose: { type: "object", description: `Joints with [x, y, z] in degrees, such as {"ArmR": [-90, 0, 0]}: below 0 x brings an arm or leg forward, z opens the right arm. Joints: ${MOVE_JOINTS.join(", ")}.` },
+		keys: { type: "array", items: { type: "object" }, description: "Or a movement: [{at: 0, ArmR: …}, {at: 0.4, ArmR: …}], at in seconds." },
+		from: { type: "object", additionalProperties: false, required: ["who", "at"], description: "Or taken from a character on a timeline, such as one the person posed by hand.", properties: { who: { type: "string", description: "The name of its clip." }, at: { type: "number", description: "Seconds on the timeline." }, to: { type: "number", description: "For a movement: its end." }, projectId: { type: "string", description: "Left out: this project." } } },
+		stays: { type: "boolean", description: "Stays until another gesture (a pose does)." }, repeat: { type: "boolean", description: "Again and again until its until." },
+	} } },
+	alive: { type: "number", minimum: 0, maximum: 2, description: "How much everybody moves by themselves: weight from leg to leg, breath, blinks, a body that leads its hands. Default 1; 0 for statues, 1.5 for restless people." },
+};
 /** Renders write new files into the workspace and leave the project as it is. */
 const writesFiles = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
-const jobId = { type: "string", description: "The jobId that export_video, get_frames, get_words, make_voice, separate_voice, reduce_noise, cut_out_subject, cut_out_character, upscale_clip, remove_area, reverse_clip, stabilize_clip, image_to_3d, rig_model, convert_video, join_recording or make_animation returned." };
+const jobId = { type: "string", description: "The jobId that export_video, get_frames, get_words, make_voice, separate_voice, reduce_noise, cut_out_subject, cut_out_character, upscale_clip, remove_area, reverse_clip, stabilize_clip, image_to_3d, rig_model, convert_video, join_recording, make_animation or act returned." };
 /** Pictures for a client to look at: smaller than a full frame unless asked for. */
 const MCP_FRAME_WIDTH = 960;
 
@@ -828,10 +849,7 @@ export const MCP_TOOLS = [
 					name: { type: "string", description: "One word." }, skin: { type: "string", description: "A Minecraft skin PNG under the agent files folder, or a character's GLB (find_media type model) whose bones are named as make_character names them. Or streamer: a free one, an anime streamer in a hoodie." },
 					parts: { type: "object", additionalProperties: { type: "string" }, description: `Only for a GLB that names its bones otherwise: {"ArmR": "its name", …}, of ${JOINT_NAMES.join(", ")}. R is the character's own right.` }, look: { type: "object", description: `Without a skin, any of: ${LOOK_FIELDS.join(", ")} (as in make_character).` }, slim: { type: "boolean" },
 				} } },
-				things: { type: "array", description: "3D models of your own (GLB, standing upright, front to +z) that somebody holds or that stand in a scene. Each is there once; use its name wherever a thing is asked for.", items: { type: "object", additionalProperties: false, required: ["name", "model"], properties: {
-					name: { type: "string", description: "One word, such as Receipt." }, model: { type: "string", description: "A GLB under the agent files folder (find_media type model), or a media name of the project." },
-					size: { type: "number", description: "How long its longest side is. A person is 1.9 tall, a phone 0.38. Left out: as in the file when that fits." },
-				} } },
+				things: ACTING.things,
 				lines: { type: "array", description: "Who says what, in the order it is said.", items: { type: "object", additionalProperties: false, required: ["who"], properties: {
 					who: { type: "string", description: `A character, or ${NARRATOR}: heard, not seen.` }, says: { type: "string" }, from: { type: "number" }, to: { type: "number" },
 				} } },
@@ -843,28 +861,40 @@ export const MCP_TOOLS = [
 						faces: { type: "string", description: `A name, or ${FACES.join(", ")}. Left out: each other, half to the camera.` }, holds: { type: "string", description: `${PROPS.join(", ")}, or one of your things.` }, face: { type: "string", description: `From the start: ${FEELING_NAMES.join(", ")}.` },
 					} } },
 					things: { type: "array", description: "Your things that stand here, on a spot nobody stands on.", items: { type: "object", additionalProperties: false, required: ["what", "at"], properties: { what: { type: "string" }, at: { type: "string", description: "A spot of the place." }, faces: { type: "string", enum: [...FACES] } } } },
-					actions: { type: "array", items: { type: "object", additionalProperties: false, required: ["who", "do"], properties: {
-						who: { type: "string" }, do: { type: "string", description: `One of ${ACTIONS.join(", ")}, or a name from moves. offer holds out what they hold, and it stays there until somebody takes it; check reads it. The other person looks and leans in by themselves.` },
-						side: { type: "string", enum: ["left", "right"], description: "The arm of a gesture, their own left or right. One gesture with each arm can go on at once." }, strength: { type: "number", minimum: 0.2, maximum: 2, description: "Of a gesture: 0.5 small, 1 as it is, 1.6 overdone." }, speed: { type: "number", minimum: 0.25, maximum: 3, description: "Of a gesture." },
-						at: { type: "string", description: "offer, give, take, tap, look, lean-in, point: a person, a thing somebody holds (Phone), one of your things that stands there, or for look a spot or camera. Left out: the only other person." }, when: { type: ["number", "string"] }, until: { type: ["number", "string"] },
-						to: { type: "string", description: "walk, run: the spot." }, faces: { type: "string" }, what: { type: "string", description: "take-out: as in holds." },
-						face: { type: "string", description: `What the face says from then on: ${FEELING_NAMES.join(", ")}, or a mouth of their model (Mouth_Grin: Grin). With any action, or do: feel for the face alone. angry, shocked, laugh and such bring their own.` },
-					} } },
+					actions: ACTING.actions,
 					shots: { type: "array", description: "Leave out to have the camera follow who speaks.", items: { type: "object", additionalProperties: false, required: ["shot"], properties: {
 						shot: { type: "string", enum: [...SHOTS] }, on: { type: ["string", "array"], items: { type: "string" } }, when: { type: ["number", "string"] }, move: { type: "string", enum: [...MOVES], description: "Default still." },
 						lens: { type: "string", enum: Object.keys(LENSES), description: "wide is near and pushy, long calm." }, angle: { type: "string", enum: Object.keys(ANGLES), description: "low makes them strong, high small." },
 					} } },
 				} } },
 				captions: { type: "boolean", description: "The words as they are said (default true)." },
-				moves: { type: "array", description: "Poses and movements of your own, asked for by name with do. Kept for every project once given.", items: { type: "object", additionalProperties: false, required: ["name"], properties: {
-					name: { type: "string", description: "Small letters, such as proud." }, pose: { type: "object", description: `Joints with [x, y, z] in degrees, such as {"ArmR": [-90, 0, 0]}: below 0 x brings an arm or leg forward, z opens the right arm. Joints: ${MOVE_JOINTS.join(", ")}.` },
-					keys: { type: "array", items: { type: "object" }, description: "Or a movement: [{at: 0, ArmR: …}, {at: 0.4, ArmR: …}], at in seconds." },
-					from: { type: "object", additionalProperties: false, required: ["who", "at"], description: "Or taken from a character on a timeline, such as one the person posed by hand.", properties: { who: { type: "string", description: "The name of its clip." }, at: { type: "number", description: "Seconds on the timeline." }, to: { type: "number", description: "For a movement: its end." }, projectId: { type: "string", description: "Left out: this project." } } },
-					stays: { type: "boolean", description: "Stays until another gesture (a pose does)." }, repeat: { type: "boolean", description: "Again and again until its until." },
-				} } },
-				alive: { type: "number", minimum: 0, maximum: 2, description: "How much everybody moves by themselves: weight from leg to leg, breath, blinks, a body that leads its hands. Default 1; 0 for statues, 1.5 for restless people." },
+				moves: ACTING.moves,
+				alive: ACTING.alive,
 				start: { type: "number", minimum: 0, description: "Where on the timeline (default 0)." },
 				keepEdits: { type: "boolean", description: "false: made again without the changes on the earlier version. Only when the person wants them gone." },
+			},
+		},
+		annotations: changesProject,
+	},
+	{
+		name: "act", title: "Make characters of a 3D scene act",
+		description: "Characters (GLB) that stand in a 3D scene of the timeline already act there: who does what, on which word. They talk, gesture, hand each other things, walk and breathe; their camera, lights and room stay as they are, and all of it is ordinary keyframes on their own clips. " +
+			"Everybody named acts; the others stay as they are. Whatever they did before is replaced, so send everything they do each time. A time is the words said then (when: \"help me\") or seconds of the timeline. Everything wrong is told at once, with what to pick. " +
+			"No scene yet? make_animation makes one with everything in it. guide act has an example. Runs as a job like export_video.",
+		inputSchema: {
+			type: "object", additionalProperties: false, required: ["projectId", "actions"],
+			properties: {
+				projectId: { type: "string" }, scene: { type: "string", description: "The name of the 3D scene's clip. Left out: the one these characters are in." },
+				actions: { ...ACTING.actions, description: "who is the name of a character's clip in the scene. at can also be a thing that stands there, by the name of its clip; to of walk is a person, such a thing, or left, right, front, back, far-left, far-right as the camera sees it, or their own name to go back." },
+				lines: { type: "array", description: "Who says what, in the order it is said in the voice on the timeline: their mouths move and the others look at them. Without a voice give from and to.", items: { type: "object", additionalProperties: false, required: ["who"], properties: {
+					who: { type: "string", description: `A character, or ${NARRATOR}: heard, not seen.` }, says: { type: "string" }, from: { type: "number" }, to: { type: "number" },
+				} } },
+				characters: { type: "array", description: "Only for whoever needs more than their place in the scene says.", items: { type: "object", additionalProperties: false, required: ["name"], properties: {
+					name: { type: "string", description: "The name of their clip." }, holds: { type: "string", description: `From the start: ${PROPS.join(", ")}, or one of your things.` }, face: { type: "string", description: `From the start: ${FEELING_NAMES.join(", ")}.` },
+					faces: { type: "string", description: `A name, or ${FACES.join(", ")}. Left out: as they stand.` }, sits: { type: "boolean", description: "They sit where they are. Left out: seen from how their legs are bent." },
+					parts: { type: "object", additionalProperties: { type: "string" }, description: `Only for a GLB that names its bones otherwise: {"ArmR": "its name", …}, of ${JOINT_NAMES.join(", ")}. R is the character's own right.` },
+				} } },
+				things: ACTING.things, moves: ACTING.moves, alive: ACTING.alive,
 			},
 		},
 		annotations: changesProject,
@@ -1001,7 +1031,7 @@ const JOB_WAIT_MS = 20_000;
 /** few: the client asked for the everyday tools only (`/api/mcp?tools=few`), for a small model; guide names the others, which still answer. */
 type ToolContext = DraftContext & JobContext & { few?: boolean };
 /** The tools a small model lists with `?tools=few`: enough to read, cut, caption, look and export. */
-export const FEW_TOOLS: readonly string[] = ["guide", "list_projects", "create_project", "get_brief", "get_status", "get_notes", "read_transcript", "get_words", "plan_silence_cuts", "submit_draft", "get_draft_result", "export_video", "get_frames", "make_character", "make_animation", "get_job"];
+export const FEW_TOOLS: readonly string[] = ["guide", "list_projects", "create_project", "get_brief", "get_status", "get_notes", "read_transcript", "get_words", "plan_silence_cuts", "submit_draft", "get_draft_result", "export_video", "get_frames", "make_character", "make_animation", "act", "get_job"];
 export type McpOptions = Partial<Pick<ToolContext, "editorOpen" | "openHidden" | "applyOnServer" | "words" | "runner" | "waitMs" | "launch" | "jobWaitMs" | "filesRoot" | "tts" | "separate" | "cutout" | "upscale" | "imageTo3d" | "autoRig">>;
 
 /**
@@ -1081,6 +1111,7 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 				...(typeof file === "string" && { file }), ...(typeof given.media === "string" && { projectId: given.projectId as string, media: given.media }),
 			}, context.filesRoot) } });
 		}
+		case "act": return structured(await actJob(args, context));
 		case "make_animation": return structured(await makeAnimationJob(args, context));
 		case "guide": {
 			if (args.topic !== undefined && typeof args.topic !== "string") return failure("Pass topic as a word, such as cut or captions.");
