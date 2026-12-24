@@ -30,6 +30,9 @@ test("around something thicker they stay as far apart as it is thick, and hold i
 	const deep = 0.05, wider = pinchAround(pinch, deep), [root, joint] = THUMB, tip = add(root, turned(turnOf(...wider.thumb), minus(add(joint, minus(joint, root), 0.9), root)));
 	expect(Math.hypot(tip[0] - wider.at[0], tip[1] - wider.at[1] - THICK - deep / 2)).toBeLessThan(0.025);
 	expect(pinchAround(pinch, 0)).toBe(pinch);
+	// Asked for on every frame: worked out once for a hand and a thickness.
+	expect(pinchAround(pinch, deep)).toBe(wider);
+	expect(pinchAround(pinch, deep / 2)).not.toBe(wider);
 	const held = (depth: number) => { const at = inHand({ from: [-0.15, -depth / 2, 0], to: [0.15, depth / 2, 0.2], pinch: true }, { hand: 0.27, fingers: true, pinch }).at[0] - 0.15; return pinchAround(pinch, depth).at[0] - at; };
 	expect(held(0.05)).toBeGreaterThan(held(0.005) + 0.02);
 });
