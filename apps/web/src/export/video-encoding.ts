@@ -1,5 +1,6 @@
-import { CanvasSource, Mp4OutputFormat, NullTarget, Output, type VideoEncodingConfig, WebMOutputFormat, canEncodeVideo } from "mediabunny";
+import { Mp4OutputFormat, NullTarget, Output, type VideoEncodingConfig, WebMOutputFormat, canEncodeVideo } from "mediabunny";
 import type { VideoExportFormat } from "./index";
+import { canvasFrames } from "./tv-range";
 
 /** Encoder settings an export's video needs in this browser, beyond its codec, size and bitrate. */
 export type VideoEncoding = { hardwareAcceleration?: "prefer-software" };
@@ -26,18 +27,20 @@ export async function findVideoEncoding({ codec, width, height, bitrate }: {
 }
 
 /** What a decoder has to know about this encoder's video, from one black frame of it (null: it did not say). */
-export async function decoderConfigOf({ config, width, height, metadata }: {
-	config: VideoEncodingConfig; width: number; height: number; metadata: { frameRate?: number };
+export async function decoderConfigOf({ config, width, height, metadata, tvRange }: {
+	config: VideoEncodingConfig; width: number; height: number; metadata: { frameRate?: number }; tvRange: boolean;
 }): Promise<VideoDecoderConfig | null> {
 	const canvas = new OffscreenCanvas(width, height);
 	canvas.getContext("2d")?.fillRect(0, 0, width, height);
 	let found: VideoDecoderConfig | null = null;
-	const source = new CanvasSource(canvas, { ...config, onEncodedPacket: (_packet, meta) => { found ??= meta?.decoderConfig ?? null; } });
+	const { source, add } = canvasFrames({
+		canvas, tvRange, config: { ...config, onEncodedPacket: (_packet, meta) => { found ??= meta?.decoderConfig ?? null; } },
+	});
 	const output = new Output({ format: config.codec === "vp9" ? new WebMOutputFormat() : new Mp4OutputFormat({ fastStart: false }), target: new NullTarget() });
 	output.addVideoTrack(source, metadata);
 	try {
 		await output.start();
-		await source.add(0, 1 / (metadata.frameRate ?? 30));
+		await add(0, 1 / (metadata.frameRate ?? 30));
 		source.close();
 		await output.finalize();
 		return found;

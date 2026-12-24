@@ -49,10 +49,11 @@ const storedConfig = (config: VideoDecoderConfig): Config => {
 	};
 };
 
-/** Whether one track can hold what two encoders made: the same codec string and the same codec header. */
+/** Whether one track can hold what two encoders made: the same codec string, codec header and color range. */
 export function sameDecoder(a: VideoDecoderConfig, b: VideoDecoderConfig): boolean {
 	const [one, two] = [storedConfig(a), storedConfig(b)];
 	return one.codec === two.codec && one.codedWidth === two.codedWidth && one.codedHeight === two.codedHeight &&
+		!!one.colorSpace?.fullRange === !!two.colorSpace?.fullRange &&
 		JSON.stringify(one.description) === JSON.stringify(two.description);
 }
 
