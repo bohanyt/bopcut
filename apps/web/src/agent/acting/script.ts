@@ -19,14 +19,14 @@ import { BLOCKY_MOUTHS, changesOf, eyes, FEELING_NAMES, FELT, type Felt, readFac
 import { around, grip, HAND_NAMES, type HandName, hasFingers, moveFingers, pinching, TRAY } from "./hands";
 import { type Gesture, GESTURE_NAMES, type GestureName, gesture, mouth, speak } from "./gestures";
 import { gestureOfMove, inManner, type Manner, type Move } from "./moves";
-import { anglesOf, inThere, type RigJoint, type Side, turned, turnOf, type Vec3, type Where } from "./rig";
+import { add, anglesOf, inThere, minus, type RigJoint, type Side, size, turned, turnOf, type Vec3, type Where } from "./rig";
 import { legsOf } from "./feet";
 import { LIGHTS, LIGHT_NAMES, type LightName, lightClips } from "./lights";
 import { type Heard, type Line, type LineInput, momentOf, spreadWords, timeLines } from "./said";
 import { type AngleName, ANGLES, type LensName, LENSES, MOVES, type MoveName, type Person, SHORTEST_SHOT, SHOTS, type Shot, type ShotName, cameraClips, inPicture, nearerShots, planShots, viewOf } from "./shots";
 import { type Solid, solidOf } from "./sight";
 import { type Part, timeAfter } from "./tighten";
-import { actTogether, insertLength, isProp, isTogether, type Player, pointAt, type Target, thickOf, roomFor, apartOf, turnOver, TOGETHER, TOGETHER_NAMES, hasScreen, typeOn, pinches, showThin } from "./together";
+import { actTogether, insertLength, isProp, isTogether, placeOfTarget, type Player, pointAt, type Target, thickOf, roomFor, apartOf, turnOver, TOGETHER, TOGETHER_NAMES, hasScreen, typeOn, pinches, showThin } from "./together";
 import type { Reach } from "./body";
 import { BLOCKY_RIG } from "./rig";
 import { keepApart } from "./apart";
@@ -647,6 +647,7 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 		];
 		// The scene that is there keeps its camera, its lights and its place.
 		if (ground) return { agent_id: key, name: key, start: start + scene.from, duration: length, compound: { space: "3d", elements: acting } };
+		const holderAt = (name: string, time: number) => [...stage.get(name)!.held].sort((a, b) => a.from - b.from).findLast(({ from }) => from <= time)?.what;
 		/** The middle of the hand that does something, or else of the right one. */
 		const sideAt = (name: string, time: number): Side => {
 			const { body } = stage.get(name)!, busy = scene.actions.findLast((action) => action.who === name && action.from < time + 0.4 && action.to > time - 0.2 && action.arms.length === 1);
@@ -654,7 +655,11 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 		};
 		const onFrame = ({ frames }: Body, time: number) => Math.max(0, Math.min(frames - 1, Math.round(time * RATE)));
 		const handAt = (name: string, time: number) => {
-			const { body } = stage.get(name)!, [x, y, z] = body.from(`Hand${sideAt(name, time)}`, [0, -0.5 * body.rig.hand, 0], onFrame(body, time));
+			const { body } = stage.get(name)!, hand = body.from(`Hand${sideAt(name, time)}`, [0, (body.points.some(({ from, to }) => time > from && time < to) ? -0.85 : -0.5) * body.rig.hand, 0], onFrame(body, time));
+			// Between the hand and what it holds, or what it puts something into or takes it out of.
+			const what = sideAt(name, time) === "R" ? holderAt(name, time) : undefined, used = scene.actions.find(({ who, do: does, at, from, to }) => who === name && (does === "insert" || does === "take") && at && "front" in at && time >= from - 0.3 && time <= to)?.at as Point | undefined;
+			const other: Vec3 | undefined = used ? [used.x, used.y, used.z] : !what ? undefined : placeOfTarget({ who: name, what }, (who) => stage.get(who)!)(onFrame(body, time));
+			const off = other ? minus(other, hand) : [0, 0, 0] as Vec3, [x, y, z] = add(hand, off, Math.min(0.6, 0.2 / (size(off) || 1)));
 			return { x, y, z };
 		};
 		const armAt = (name: string, time: number) => { const { body } = stage.get(name)!, side = sideAt(name, time); const joints: RigJoint[] = [`Arm${side}`, body.rig.joints[`Forearm${side}`] ? `Forearm${side}` : `Hand${side}`, `Hand${side}`]; return joints.map((joint) => body.from(joint, [0, 0, 0], onFrame(body, time))); };
@@ -666,8 +671,7 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 			].sort((a, b) => a.from - b.from);
 			return spans.reduce<{ from: number; to: number }[]>((all, span) => { const last = all.at(-1); if (last && span.from <= last.to + 0.05) last.to = Math.max(last.to, span.to); else all.push({ ...span }); return all; }, []);
 		};
-		const holderAt = (name: string, time: number) => [...stage.get(name)!.held].sort((a, b) => a.from - b.from).findLast(({ from }) => from <= time)?.what;
-		const people: Person[] = [...stage].map(([name, { body, sits }]) => ({ busy: busyOf(name), name, neck: assets.character(name).own?.neck, head: assets.character(name).own?.head, at: (time) => body.placeAt(time), facing: (time) => body.headingAt(time), low: sits, hand: (time) => handAt(name, time), arm: (time) => armAt(name, time) }));
+		const people: Person[] = [...stage].map(([name, { body, sits }]) => ({ busy: busyOf(name), name, neck: assets.character(name).own?.neck, head: assets.character(name).own?.head, at: (time) => body.placeAt(time), facing: (time) => body.headingAt(time), low: sits, hand: (time) => handAt(name, time), holds: (time) => { const what = holderAt(name, time); if (!what) return 0; const { from, to } = space(what); return Math.max(...to.map((value, i) => value - from[i])); }, arm: (time) => armAt(name, time) }));
 		const loud = scene.actions.filter((action) => action.do === "shout" || action.do === "shocked").map(({ who, from }) => ({ who, at: from }));
 		const solids: Solid[] = ground ? [] : [
 			...scene.things.flatMap(({ what, at, faces }) => { const { own, shape } = assets.thing!(what); return shape ? [solidOf(shape, what, standing(own, spotOf(at), headingOf({ faces })), own.scale)] : []; }),
@@ -712,7 +716,9 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 		// Whoever uses a machine is seen from the side, with the machine.
 		for (const [order, shot] of shots.entries()) {
 			const used = shot.on.length === 1 && (shot.shot === "close" || shot.shot === "hand") ? scene.actions.filter(({ who, do: does, at, from, to }) => who === shot.on[0] && (does === "tap" || does === "insert" || does === "take") && at && "front" in at && Math.min(to, shot.to) - Math.max(from, shot.from) > Math.min(0.5, (shot.to - shot.from) / 2)) : [];
-			if (used.length) shot.uses = { ...used[0].at as NonNullable<Shot["uses"]>, from: used[0].from, to: Math.max(...used.map(({ to }) => to)) };
+			if (used.length) shot.uses = { ...used[0].at as NonNullable<Shot["uses"]>, taps: used.some(({ do: does }) => does === "tap"), from: used[0].from, to: Math.max(...used.map(({ to }) => to)) };
+			// What somebody looks at stays up until the hand does something else.
+			if (shot.shot === "hand" && scene.actions.some(({ who, do: does, from }) => who === shot.on[0] && (does === "check" || does === "type") && holderAt(who, from) && Math.min(shot.to, ...scene.actions.filter((next) => next.who === who && next.arms.length && next.from > from).map((next) => next.from)) - Math.max(from, shot.from) > (shot.to - shot.from) / 2)) shot.reads = true;
 			// The camera of a hand would go through the body that turns away at the end of it: the next shot begins there.
 			const next = shots[order + 1], me = people.find(({ name }) => name === shot.on[0]);
 			if (next && me && shot.shot === "hand" && shot.uses) {
@@ -723,7 +729,7 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 			const idle = given && shot.shot === "hand" && shot.to - shot.from > 0.5 && !people.find(({ name }) => name === shot.on[0])?.busy?.some(({ from, to }) => from < shot.to && to > shot.from - 0.1);
 			if (idle) notes.push(`${scene.label}: at ${(scene.from + shot.from).toFixed(1)} s the hand shot shows a hand of ${shot.on[0]} that does nothing and holds nothing until ${(scene.from + shot.to).toFixed(1)} s. Give it something to do then, or another shot`);
 			const { blocked } = shot.on.length ? viewOf(shot, people, canvas, place.walls, solids, place.rises) : { blocked: false };
-			if (typeof blocked === "string") unseen.push(`${Math.round((start + scene.from + shot.from) * 100) / 100} s: ${blocked} hides ${shot.on.join(", ")} in the ${shot.shot} shot, from every side it was tried. Give them or ${blocked} another place, or that shot "shot": "wide".`);
+			if (typeof blocked === "string") unseen.push(`${Math.round((start + scene.from + shot.from) * 100) / 100} s: ${blocked} hides ${shot.uses?.taps && shot.shot === "hand" ? `what ${shot.on[0]} taps` : shot.on.join(", ")} in the ${shot.shot} shot, from every side it was tried. ${blocked.startsWith("their own") ? `Turn them with "faces", or give that shot "shot": "close"` : `Give them or ${blocked} another place, or that shot "shot": "wide"`}.`);
 			else if (blocked) notes.push(`${scene.label}: at ${(scene.from + shot.from).toFixed(1)} s somebody stands in front of ${shot.on.join(", ")}; move one of them, or use two or wide`);
 		}
 		for (const { shot, from, to } of scene.shots ?? []) {
