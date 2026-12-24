@@ -255,7 +255,7 @@ export function readAnimation(input: AnimationInput, names: string[], { heard, l
 			// Whom or what it is done to: at, or to as one says of an offer.
 			const aimed = isTogether(what) || what === "point", aim = each.at ?? (aimed ? each.to : undefined);
 			if (!goes && !aimed && each.to !== undefined) problems.push(`${where}.to: only for walk and run; use until for an end`);
-			if (!aimed && each.at !== undefined) problems.push(`${where}.at: only for ${[...TOGETHER_NAMES, "point"].join(", ")}`);
+			if (!aimed && each.at !== undefined && what !== "take-out") problems.push(`${where}.at: only for ${[...TOGETHER_NAMES, "point"].join(", ")}`);
 			const faces = each.faces === undefined ? undefined : pick(each.faces, [...FACES, ...here.filter((name) => name !== who)], `${where}.faces`);
 			if (what === "turn" && !faces) { if (each.faces === undefined) problems.push(`${where}.faces: whom or where they turn to`); return []; }
 			const prop = what === "take-out" ? pick(named(each.what, holdable), holdable, `${where}.what`) : undefined;
@@ -322,6 +322,9 @@ export function readAnimation(input: AnimationInput, names: string[], { heard, l
 /** So many parts are listed when one is not found. */
 const MOST_PARTS = 40;
 
+/** Nobody bends down for a thing: it comes into their hand. */
+const picksUp = (what: string) => `: ${what} stands in the scene, and nobody can pick it up there. Take it out of the scene's things, and it is in their hand from {"do": "take-out", "what": ${JSON.stringify(what)}} on`;
+
 /** What an action is done to, and with: `held` follows who holds what. Left out, it is the only other person there. */
 function aimAction(action: Action, aim: unknown, known: Known): ReturnType<typeof aimed> {
 	// Taken out of the machine it was put into, as anybody would say it.
@@ -333,7 +336,7 @@ function aimed(action: Action, aim: unknown, { here, held, passed, inside, parts
 	const { who, do: what } = action, mine = held.get(who), others = here.filter((name) => name !== who), at = time.toFixed(1);
 	if (what === "take-out") {
 		const other = !(PROPS as readonly string[]).includes(action.what!) && ([...held].find(([name, thing]) => name !== who && thing === action.what)?.[0] ?? (stands.some((each) => each.what === action.what) ? "the scene" : undefined));
-		if (other) return { problem: `: there is one ${action.what}, and ${other} has it at ${time.toFixed(1)} s` };
+		if (other) return { problem: other === "the scene" ? picksUp(action.what!) : `: there is one ${action.what}, and ${other} has it at ${time.toFixed(1)} s` };
 		held.set(who, action.what);
 	}
 	if (what === "take-out" || what === "put-away") passed.delete(who);
@@ -370,7 +373,7 @@ function aimed(action: Action, aim: unknown, { here, held, passed, inside, parts
 	if (base && !part) return { problem: `.at: ${names.length ? `${base} has no part ${JSON.stringify(asked)}, or several. Pick one of ${names.slice(0, MOST_PARTS).map((each) => `${base}.${each}`).join(", ")}${names.length > MOST_PARTS ? " …" : ""}` : `the file of ${base} names no parts; use ${base} alone`}` };
 	if (!name) {
 		const prop = holdable.find((each) => each === named(aim, holdable)), empty = what === "take" ? there.find((each) => String(aim).split(".")[0].toLowerCase() === each.toLowerCase()) : undefined;
-		if (empty) return { problem: `: nothing was put into ${empty} before ${at} s. insert puts what they hold into it` };
+		if (empty) return { problem: String(aim).includes(".") ? `: nothing was put into ${empty} before ${at} s. insert puts what they hold into it` : `${picksUp(empty)}. And nothing was put into it before ${at} s` };
 		return { problem: `.at: ${aim === undefined ? "missing" : prop && !exchange ? `nobody holds a ${prop} at ${at} s` : `no ${JSON.stringify(aim)}`}. ${list.length ? `Pick one of ${[...new Set(list)].join(", ")}` : "Nobody else is in this scene"}` };
 	}
 	if (exchange) {

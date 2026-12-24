@@ -10,6 +10,8 @@ import { freely, heldAt, isProp, LIES, overPath, type Put, tiltPath, type Player
 type Holder = Player & { held: readonly { from: number; what?: string }[] };
 /** Seconds in which a thing leaves the way of the hand for the way into a slot. */
 const AIMS = 0.3;
+/** And the way out of it for the way of the hand, which has it already. */
+const LEAVES = 0.26;
 export type Carried = { what: string; /** Who has it first. */ holder: Holder; scale: number; start: number; duration: number; /** Degrees about x, y and z at its start. */ turned: Vec3; params: Record<string, number | boolean>; keyframes: AgentKeyframe[] };
 
 /** Frames from one hand to the other. */
@@ -34,7 +36,7 @@ export function carried(people: readonly Holder[], length: number, pixels: numbe
 			const share = passed ? (frame - passed + 1) / (PASSES + 1) : 1;
 			if (before && share < 1) { place = add(before.place, add(place, before.place, -1), share); turn = between(before.turn, turn, share); }
 			if (put && at === run.length - 1) ({ place, turn } = into(put, { place, turn }, stands, frame));
-			if (pull && frame / RATE < pull.to + AIMS) { const goes = pull.way(frame), gone = Math.min(1, Math.max(0, (frame / RATE - pull.to) / AIMS)); place = add(goes.place, add(place, goes.place, -1), gone); turn = between(after(goes.turn, stands), turn, gone); }
+			if (pull && frame / RATE < pull.to + LEAVES) { const goes = pull.way(frame), gone = Math.min(1, Math.max(0, (frame / RATE - pull.to) / LEAVES)); place = add(goes.place, add(place, goes.place, -1), gone); turn = between(after(goes.turn, stands), turn, gone); }
 			before = { place, turn };
 			const clip = asClip(thing, where ? { place: inThere(where, place), turn: after(turnOf(0, where.turned, 0), turn) } : before, where?.scale);
 			places.push(clip.place);
