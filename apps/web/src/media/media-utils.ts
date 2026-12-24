@@ -24,11 +24,14 @@ export function mediaSupportsAudio({
 export const MODEL_EXTENSIONS = ["glb", "gltf", "vrm", "fbx", "obj", "dae", "stl", "ply"] as const;
 /** How a model file is read: a VRM is a GLB. */
 export type ModelFormat = "glb" | "gltf" | "fbx" | "obj" | "dae" | "stl" | "ply";
-/** The model extensions for a file picker. */
-export const MODEL_ACCEPT = MODEL_EXTENSIONS.map((extension) => `.${extension}`).join(",");
+/** The model extensions for a file picker, with the buildings that become models. */
+export const MODEL_ACCEPT = MODEL_EXTENSIONS.map((extension) => `.${extension}`).join(",") + ",.litematic";
 const MODEL_FILE = new RegExp(`\\.(${MODEL_EXTENSIONS.join("|")})$`, "i");
 
 export const isModelFile = (file: { name: string }): boolean => MODEL_FILE.test(file.name);
+
+/** A Minecraft building saved with the Litematica mod: it becomes a GLB when it is imported (see processing). */
+export const isBuildingFile = (file: { name: string }): boolean => /\.litematic$/i.test(file.name);
 
 /** How a model file is read, by its name; null for a file that is not a model. */
 export function modelFormat(name: string): ModelFormat | null {
@@ -80,6 +83,7 @@ export const getMediaTypeFromFile = ({
 
 	if (isDrawnFile(file)) return "image";
 	if (isLutFile(file)) return "lut";
+	if (isBuildingFile(file)) return "image";
 
 	if (type.startsWith("image/")) {
 		return "image";

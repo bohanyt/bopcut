@@ -211,7 +211,7 @@ function write(parts: readonly { tile: Tile; geometry: Geometry; shade: number[]
 		// Crisp from near and calm from afar, as in the game.
 		samplers: [{ magFilter: 9728, minFilter: 9987, wrapS: 10497, wrapT: 10497 }],
 		...((lamps.length || glows) && { extensionsUsed: [...(lamps.length ? ["KHR_lights_punctual"] : []), ...(glows ? ["KHR_materials_emissive_strength"] : [])] }),
-		...(lamps.length && { extensions: { KHR_lights_punctual: { lights: lamps.map(({ color, level }) => ({ type: "point", color: linearColor(hexOf(color)), intensity: (STRONGEST * level) / 15, range: level + 2 })) } } }),
+		...(lamps.length && { extensions: { KHR_lights_punctual: { lights: lamps.map(({ color, level }) => ({ type: "point", color: linearColor(hexOf(color)), intensity: (STRONGEST * level) / 15, range: level + 2, extras: { perBlock: true } })) } } }),
 	});
 	return { glb, lamps: lamps.length, ...told };
 }

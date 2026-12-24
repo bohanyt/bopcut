@@ -9,6 +9,7 @@ import { handleRetrieve, streamRetrieve } from "@/retrieval/server";
 import { RETRIEVE_STREAM } from "@/retrieval/client";
 import { handleGif } from "@/media/gif-server";
 import { handlePhoto } from "@/media/photo-server";
+import { handleBuilding } from "@/minecraft/building-server";
 import { handleGifExport } from "@/export/gif-export-server";
 import { handleVideoJoin } from "@/media/split-upload-server";
 import { handleConvertCheck, handleVideoConvert } from "@/media/video-convert-server";
@@ -339,6 +340,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 	if (slug[0] === "gif") return handleGif(req);
 	// A phone's HEIC photo as a JPEG.
 	if (slug[0] === "photo") return handlePhoto(req);
+	// A building saved in Minecraft as a 3D model.
+	if (slug[0] === "building" && slug.length === 1) return handleBuilding(req);
 	// An exported video made into a GIF (see export/gif.ts).
 	if (slug[0] === "gif-export") return handleGifExport(req);
 	if (slug[0] === "video-convert") return handleVideoConvert(req);

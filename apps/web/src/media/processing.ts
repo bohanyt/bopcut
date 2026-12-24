@@ -1,7 +1,7 @@
 import { localizeErrorDetail } from "@/i18n/error-details";
 import { getBrowserTranslator } from "@/i18n/browser";
 import { toast } from "sonner";
-import { GIF_SOURCE_FPS_HEADER, GIF_VARIABLE_DELAY_HEADER, VIDEO_TARGET_HEADER, getMediaTypeFromFile, hasGenericMediaMimeType, isDrawnFile, isLottieFile, isModelFile } from "@/media/media-utils";
+import { GIF_SOURCE_FPS_HEADER, GIF_VARIABLE_DELAY_HEADER, VIDEO_TARGET_HEADER, getMediaTypeFromFile, hasGenericMediaMimeType, isBuildingFile, isDrawnFile, isLottieFile, isModelFile } from "@/media/media-utils";
 import { CONVERT_ID_HEADER, type ConvertProgress } from "@/media/convert-progress";
 import { formatStorageBytes } from "@/services/storage/quota";
 import { storageService } from "@/services/storage/service";
@@ -181,7 +181,7 @@ async function gifTurn(signal: AbortSignal): Promise<(() => void) | null> {
 
 /** A HEIC/HEIF photo, by its first bytes: it may come without a type, or named as a JPEG. */
 async function isHeifPhoto(file: File): Promise<boolean> {
-	if (getMediaTypeFromFile({ file }) !== "image" || isDrawnFile(file)) return false;
+	if (getMediaTypeFromFile({ file }) !== "image" || isDrawnFile(file) || isBuildingFile(file)) return false;
 	const bytes = await file.slice(0, 48).arrayBuffer().then((buffer) => new Uint8Array(buffer), () => null);
 	return bytes !== null && sniffUnreadableFormat(bytes) === "heif";
 }
@@ -200,6 +200,16 @@ async function photoAsJpeg(photo: File, signal: AbortSignal): Promise<File | nul
 	}
 	const jpeg = await res.blob();
 	return jpeg.type === "image/jpeg" ? new File([jpeg], `${withoutExtension(photo.name)}.jpg`, { type: jpeg.type, lastModified: photo.lastModified }) : null;
+}
+
+/** A Minecraft building as a 3D model from the editor's server, which has the game's own looks of the blocks. Throws why it could not. */
+async function buildingAsModel(building: File, signal: AbortSignal): Promise<File> {
+	const res = await fetch("/api/agent/building", { method: "POST", body: building, signal }).catch((error: unknown) => {
+		signal.throwIfAborted();
+		throw new Error(NO_SERVER, { cause: error });
+	});
+	if (!res.ok) throw new Error(res.status === 404 ? NO_SERVER : await answerReason(res));
+	return new File([await res.blob()], `${withoutExtension(building.name)}.glb`, { type: "model/gltf-binary", lastModified: building.lastModified });
 }
 
 /**
@@ -287,6 +297,23 @@ async function readMediaFile({
 		} catch (error) {
 			if (signal.aborted) return null;
 			photoReason = error instanceof Error ? error.message : null;
+		} finally {
+			endTurn();
+		}
+	}
+	if (!isRemoteMediaFile(original) && isBuildingFile(original)) {
+		const endTurn = await gifTurn(signal);
+		if (!endTurn) return null;
+		try {
+			file = await buildingAsModel(original, signal);
+			// Choosing the same building again reuses this asset instead of making it again.
+			importedFrom = importedFileOf(original);
+		} catch (error) {
+			if (signal.aborted) return null;
+			const reason = error instanceof Error ? error.message : "Could not process the file";
+			refuse(getBrowserTranslator()("media.processFileFailed", { name: original.name }), { description: localizeErrorDetail(reason, getBrowserTranslator()) });
+			onFailure?.(reason);
+			return null;
 		} finally {
 			endTurn();
 		}

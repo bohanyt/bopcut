@@ -29,7 +29,7 @@ describe("model files", () => {
 		expect(modelFormat("Avatar.vrm")).toBe("glb");
 		expect(modelFormat("rig.FBX")).toBe("fbx");
 		expect(modelFormat("clip.mp4")).toBeNull();
-		expect(MODEL_ACCEPT).toBe(".glb,.gltf,.vrm,.fbx,.obj,.dae,.stl,.ply");
+		expect(MODEL_ACCEPT).toBe(".glb,.gltf,.vrm,.fbx,.obj,.dae,.stl,.ply,.litematic");
 	});
 
 	test("in another format must start as that format does", async () => {

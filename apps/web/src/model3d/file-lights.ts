@@ -14,6 +14,23 @@ type Lamp = {
 	inFile: THREE.Vector3 | null;
 };
 
+/**
+ * Lamps that belong to the blocks of a building (minecraft/building-glb writes `perBlock` on them) light as many blocks
+ * around them at every size: seen small, such a model would burn out in lamps made for its real size. For a posed
+ * model that stands in its scene.
+ */
+export function fitLamps(posed: THREE.Object3D): void {
+	const size = new THREE.Vector3();
+	posed.traverse((part) => {
+		if (!(part instanceof THREE.PointLight) || !part.userData.perBlock) return;
+		const own = (part.userData.own ??= { intensity: part.intensity, distance: part.distance }) as { intensity: number; distance: number };
+		part.updateWorldMatrix(true, false);
+		const scale = Math.cbrt(Math.abs(part.getWorldScale(size).x * size.y * size.z));
+		part.intensity = own.intensity * scale * scale;
+		part.distance = own.distance * scale;
+	});
+}
+
 /** Strengths, cones and places (in the 3D code's units) this near are the same: files round them. */
 const NEAR = 0.01;
 const SAME_WAY = Math.cos(THREE.MathUtils.degToRad(1));

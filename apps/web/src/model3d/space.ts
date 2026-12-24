@@ -9,7 +9,7 @@ import { animationMoment, checkModelContext, isModelLoaded, modelCopy, modelRend
 import { model3dState, type Model3dState } from "./state";
 import { applyShading } from "./flat-light";
 import { drawAverage } from "./average";
-import { type FileLamp, lightWithFiles } from "./file-lights";
+import { type FileLamp, fitLamps, lightWithFiles } from "./file-lights";
 import { drawOutlines } from "./outline";
 import { softenEdges } from "./soft-edge";
 import { applyTextureSampling } from "./pixel-textures";
@@ -282,6 +282,7 @@ function renderSpace(gl: THREE.WebGLRenderer, { objects, camera: look, lights, g
 			applyShading(model.root, state, light);
 			const holder = standModel(posed, { ...object, state }, canvas, camera);
 			scene.add(holder);
+			fitLamps(posed);
 			const meshes: Standing["meshes"] = [];
 			posed.traverse((part) => {
 				if (isDrawn(part)) meshes.push(part);
