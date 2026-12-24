@@ -52,6 +52,28 @@ export function between(a: Turn, b: Turn, share: number): Turn {
 	return after(a, [cos + x * x * rest, x * y * rest - z * sin, x * z * rest + y * sin, y * x * rest + z * sin, cos + y * y * rest, y * z * rest - x * sin, z * x * rest - y * sin, z * y * rest + x * sin, cos + z * z * rest]);
 }
 
+/** The shortest turn from one direction to another. */
+export function turnTo(from: Vec3, to: Vec3): Turn {
+	const [a, b] = [unit(from), unit(to)], [x, y, z] = cross(a, b), cos = dot(a, b), rest = 1 / (1 + Math.max(-0.9999, cos));
+	return [cos + x * x * rest, x * y * rest - z, x * z * rest + y, y * x * rest + z, cos + y * y * rest, y * z * rest - x, z * x * rest - y, z * y * rest + x, cos + z * z * rest];
+}
+/** Which way a hand is to be: where its fingers point, and where its palm looks. */
+export type HandWay = { point: Vec3; palm: Vec3 };
+/** A hand turned so, in the space these directions are in. Its fingers point down and its palm looks to the body when it hangs. */
+export function handTurn(side: Side, { point, palm }: HandWay): Turn {
+	const up = unit(add([0, 0, 0], point, -1)), inner = across(palm, up, [1, 0, 0]), x = side === "R" ? inner : add([0, 0, 0], inner, -1), z = cross(x, up);
+	return [x[0], up[0], z[0], x[1], up[1], z[1], x[2], up[2], z[2]];
+}
+/** How far a wrist bends, and how far a hand turns about its forearm. */
+const WRIST = [62, 88] as const;
+/** The turn of a hand in its forearm, no further than a wrist goes. */
+export function wristOf(turn: Turn): Turn {
+	const down: Vec3 = [0, -1, 0], bends = turnTo(down, turned(turn, down)), angle = Math.acos(clamp(turn[4], -1, 1)) / RADIANS, [, twist] = anglesAbout(after(back(bends), turn));
+	return after(between(LEVEL, bends, Math.min(1, WRIST[0] / Math.max(1e-3, angle))), turnOf(0, clamp(twist, -WRIST[1], WRIST[1]), 0));
+}
+/** Of a turn about y alone. */
+const anglesAbout = (m: Turn): Vec3 => [0, Math.atan2(m[2], m[0]) / RADIANS, 0];
+
 /** The joints of a blocky character: see blockyParts. */
 export const BLOCKY_RIG: Rig = (() => {
 	const places = new Map<string, { on?: string; at: Vec3 }>();
