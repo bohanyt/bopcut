@@ -344,6 +344,9 @@ test("a shot of a hand is near it and goes along with it, and nobody stands in b
 	expect(before).toBeLessThan(0.55);
 	const stands = (name: string, x: number, z: number): Person => ({ name, at: () => ({ x, z }), facing: () => 0, low: () => false, hand: () => ({ x: x - 0.2, y: 1.1, z: z + 0.4 }) });
 	expect(Math.abs(viewOf({ shot: "hand", on: ["Ann"], from: 0, to: 2, move: "still" }, [stands("Ann", 0, 0), stands("Dad", 0, 1.2)], canvas).orbit)).toBeGreaterThan(10);
+	// Nor from behind the elbow of that arm.
+	const alone = viewOf({ shot: "hand", on: ["Ann"], from: 0, to: 2, move: "still" }, [stands("Ann", 0, 0)], canvas).orbit, elbow: Vec3 = [-0.2 + 0.5 * Math.sin((alone * Math.PI) / 180), 1.22, 0.4 + 0.5 * Math.cos((alone * Math.PI) / 180)];
+	expect(Math.abs(viewOf({ shot: "hand", on: ["Ann"], from: 0, to: 2, move: "still" }, [{ ...stands("Ann", 0, 0), arm: () => [[-0.3, 1.4, 0], elbow, [-0.2, 1.12, 0.45]] }], canvas).orbit - alone)).toBeGreaterThan(10);
 });
 
 test("the camera of a hand stays where the hand was of use and does not go down with it (L054)", () => {
