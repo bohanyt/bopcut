@@ -109,7 +109,7 @@ const STORY = {
 	actions: [{ who: "tenant", do: "offer", at: "Pak Kos", when: 3 }, { who: "pak kos", do: "take", at: "tenant", when: 4.4 }, { who: "pak-kos", do: "tap", at: "machine", when: 6 }],
 };
 
-test("characters of a scene act where they stand, as large as they are, and nothing else of it changes", async () => {
+test("characters of a scene act where they stand, as large as they are, and nothing else of it changes (L037)", async () => {
 	const id = await project(), before = await inside(id), was = { kos: await jointOf(id, named(before.clips, "Pak Kos.glb"), "Head"), tenant: await jointOf(id, named(before.clips, "tenant"), "Head") };
 	const result = await doing(id, STORY), after = await inside(id);
 	expect(result).toMatchObject({ scene: "The yard", from: 2, to: 7.5, acting: ["tenant", "Pak-Kos"], does: ["3 tenant offer", "4.4 Pak-Kos take", "6 Pak-Kos tap"] });
@@ -122,6 +122,10 @@ test("characters of a scene act where they stand, as large as they are, and noth
 	expect(near(await jointOf(id, tenant, "Head"), was.tenant)).toBeLessThan(0.02);
 	expect(tenant.params).toMatchObject({ modelPlacement: "file", opacity: 0.9, "part.ArmR.rotationX": 0, "part.Phone.visible": true });
 	expect(kos.params["part.Phone.visible"]).toBe(false);
+	// The phone is in one hand at a time, from the first moment on (L037).
+	const shown = (clip: Clip) => clip.animations["part.Phone.visible"].keys.map(({ time, value }) => [Math.round(((clip.startTime + time) / T) * 10) / 10, value] as unknown[]);
+	expect([shown(tenant)[0], shown(kos)[0]]).toEqual([[1, true], [0, false]]);
+	expect([shown(tenant).at(-1)![1], shown(kos).at(-1)![1], shown(tenant).at(-1)![0]]).toEqual([false, true, shown(kos).at(-1)![0]]);
 	// The hand of whoever takes it gets to the one who holds it out, and later to the machine.
 	const actor = async (clip: Clip) => new Actor(clip, readModel(await glbOfClip(id, clip)), pixels), [he, she] = [await actor(kos), await actor(tenant)];
 	expect(Math.min(...[3, 3.1, 3.2, 3.3, 3.4, 3.5, 3.6].map((time) => near(he.hand("R", time)!, she.hand("R", time)!)))).toBeLessThan(0.45);

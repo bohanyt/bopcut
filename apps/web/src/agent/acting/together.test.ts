@@ -79,6 +79,9 @@ test("what they hold is known along the way, and what cannot be is told with wha
 	// An offer lasts until it is taken; only an end that was asked for stays.
 	const taken = read([{ who: "Ann", do: "offer", when: 1 }, { who: "Dad", do: "take", when: 1.7 }]);
 	expect([taken.problems, taken.animation.scenes[0].actions[0].to]).toEqual([[], 1.7]);
+	const typed = read([{ who: "Dad", do: "take", when: 2.6 }, { who: "Dad", do: "type", when: 3.2, until: 5.4 }]);
+	expect([typed.problems, typed.animation.scenes[0].actions[1].from]).toEqual([[], 3.5]);
+	expect(problem({ who: "Dad", do: "take", when: 2.6 }, { who: "Dad", do: "type", when: 2.8, until: 5.4 })).toContain("Dad still does take until 3.5 s");
 	expect(problem({ who: "Ann", do: "offer", when: 1, until: 3 }, { who: "Dad", do: "take", when: 1.7 })).toContain("Ann still does offer until 3.0 s");
 	expect(problem({ who: "Ann", do: "give", when: 5.6 })).toContain("give needs 0.8 s");
 	// Somebody alone has nobody to offer it to.

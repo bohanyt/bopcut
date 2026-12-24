@@ -149,14 +149,15 @@ export function sized(own: OwnCharacter, share: number): OwnCharacter {
 	};
 }
 
-/** The keys as a clip has them that starts `from` seconds into the scene and lasts `length`: every path from its first moment to its last. */
-export function keysOfClip(keys: readonly AgentKeyframe[], from: number, length: number): AgentKeyframe[] {
+/** The keys as a clip has them that starts `from` seconds into the scene and lasts `length`: every path from its first moment to its last. `still`: what a setting that jumps is before its first key. */
+export function keysOfClip(keys: readonly AgentKeyframe[], from: number, length: number, still: Readonly<Record<string, unknown>> = {}): AgentKeyframe[] {
 	const paths = new Map<string, AgentKeyframe[]>();
 	for (const key of keys) paths.set(key.path, [...(paths.get(key.path) ?? []), key]);
 	return [...paths].flatMap(([path, list]) => {
 		const sorted = [...list].sort((a, b) => a.time - b.time), inside = sorted.filter(({ time }) => time > from + 1e-4 && time < from + length - 1e-4);
 		const at = (time: number): AgentKeyframe | undefined => {
 			const last = sorted.findLast((each) => each.time <= time + 1e-4), next = sorted.find((each) => each.time > time + 1e-4);
+			if (!last && next?.interpolation === "hold" && still[path] !== undefined) return { ...next, value: still[path] as AgentKeyframe["value"] };
 			if (!last || !next || last.interpolation === "hold" || typeof last.value !== "number" || typeof next.value !== "number") return last ?? next;
 			return { ...last, value: Math.round((last.value + ((next.value - last.value) * (time - last.time)) / (next.time - last.time)) * 1000) / 1000 };
 		};
@@ -186,7 +187,7 @@ export function actingClip({ clip, own, stands }: Pick<Actor3d, "clip" | "own"> 
 	const others = Object.entries(clip.animations).filter(([key, { follow }]) => !ours(key) && !follow), rules = others.flatMap(([key, { rule }]) => (rule ? [[byType(clip, key), rule]] : []));
 	return {
 		params, ...(rules.length && { rules: Object.fromEntries(rules) }),
-		keyframes: [...others.flatMap(([key, channel]) => agentKeys(byType(clip, key), channel)), ...keysOfClip(acting.keyframes ?? [], startOf(clip), seconds(clip.duration))],
+		keyframes: [...others.flatMap(([key, channel]) => agentKeys(byType(clip, key), channel)), ...keysOfClip(acting.keyframes ?? [], startOf(clip), seconds(clip.duration), { ...acting.params, ...acting.model3d?.params })],
 	};
 }
 
