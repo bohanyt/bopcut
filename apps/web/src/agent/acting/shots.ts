@@ -45,7 +45,9 @@ export function viewOf({ shot, on, from, to, lens = "natural", angle = "level" }
 	// Another lens stands nearer or further, so the people stay as large.
 	const lensed = HALF / Math.tan((LENSES[lens] * Math.PI) / 360);
 	const seen = on.map((name) => people.find((person) => person.name === name)!), places = seen.map((person) => person.at(time));
-	const xs = places.map(({ x }) => x), zs = places.map(({ z }) => z), across = Math.max(...xs) - Math.min(...xs);
+	// Somebody who walks during a shot of several is in the picture from its first moment to its last, unless they come from outside.
+	const wholly = shot === "wide" || on.length > 1 ? seen.flatMap((person) => [from + 0.05, to - 0.05].map((at) => person.at(at))).filter(({ x }) => Math.abs(x) < 4) : [];
+	const xs = [...places, ...wholly].map(({ x }) => x), zs = places.map(({ z }) => z), across = Math.max(...xs) - Math.min(...xs);
 	const x = (Math.max(...xs) + Math.min(...xs)) / 2, z = zs.reduce((sum, value) => sum + value, 0) / zs.length;
 	const low = seen.filter((person) => person.low(time)).length / seen.length * SITS;
 	// Seen from as far as their head is large, around the neck.

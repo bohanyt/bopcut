@@ -191,6 +191,11 @@ export function buildBlockyCharacter(skin: Uint8Array, { slim = false, props = [
 		const dark = (color: Rgb, share: number) => color.map((value) => value * share) as Rgb;
 		const { row, rows, left, right, columns } = face.eyes;
 		shape("Mouth", [4, face.mouth], [[3, face.mouth - 0.6, 2, 1.2]], [74, 20, 24]);
+		// Mouths for feelings, a pixel's line each: corners up, corners down, and open.
+		const lip: Rgb = [92, 34, 34], under = face.mouth;
+		shape("Mouth_Happy", [4, under], [[2.7, under - 0.1, 2.6, 0.6], [2.2, under - 0.6, 0.6, 0.6], [5.2, under - 0.6, 0.6, 0.6]], lip);
+		shape("Mouth_Sad", [4, under], [[2.8, under - 0.5, 2.4, 0.6], [2.3, under, 0.6, 0.6], [5.1, under, 0.6, 0.6]], lip);
+		shape("Mouth_O", [4, under], [[3.3, under - 0.8, 1.4, 1.5]], [74, 20, 24]);
 		shape("Eyelids", [4, row + rows / 2], [left, right].map((x): [number, number, number, number] => [x, row, columns, rows]), dark(face.skin, 0.86));
 		// The character's right is on the viewer's left.
 		for (const [name, x] of [["BrowR", left], ["BrowL", right]] as const) shape(name, [x + columns / 2, row - 0.35], [[x - 0.15, row - 0.7, columns + 0.3, 0.7]], dark(face.hair, 0.6));

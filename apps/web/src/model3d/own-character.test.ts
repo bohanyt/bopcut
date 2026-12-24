@@ -99,3 +99,23 @@ test("one that stands right already keeps its place and size, and gets what it h
 	expect(last.byteOffset + last.byteLength).toBeLessThanOrEqual(json.buffers[0].byteLength);
 	expect(held.length).toBe(28 + new DataView(held.buffer).getUint32(12, true) + json.buffers[0].byteLength);
 });
+
+test("a mouth for a feeling waits inside the head, and the one it has at rest stays as it is", () => {
+	const nodes: Node[] = [
+		{ name: "Head", translation: [0, 1.5, 0], children: [3, 4, 5, 6] }, { name: "ArmR", translation: [-0.3, 1.4, 0] }, { name: "ArmL", translation: [0.3, 1.4, 0] },
+		{ name: "Mouth", translation: [0, 0.1, 0.14] }, { name: "Mouth_Smile", translation: [0, 0.1, 0.2] }, { name: "Mouth_Grin", translation: [0, 0.1, 0.14] }, { name: "Eye.R", translation: [-0.09, 0.2, 0.18], children: [7] }, { name: "Pupil.R", translation: [0, 0, 0.01] },
+	];
+	const own = readOwnCharacter(new GlbWriter().finish({ asset: { version: "2.0" }, scene: 0, scenes: [{ nodes: [0, 1, 2] }], nodes }));
+	expect([...own.joints].filter((name) => /Mouth|Pupil/.test(name)).sort()).toEqual(["Mouth", "Mouth_Grin", "Mouth_Smile", "PupilR"]);
+	expect(own.rest).toBe("Mouth_Smile");
+	const out = jsonOf(own.build()), joint = (name: string) => (out.nodes as Node[]).find((node) => node.name === name)!;
+	expect(joint("Mouth_Grin").translation![2]).toBeCloseTo(0.14, 5);
+	// Half as tall: made as tall as the others, it brings its mouth forward twice as far with the same number.
+	const small = nodes.map((node) => ({ ...node, translation: node.translation!.map((value) => value / 2) })), half = jsonOf(readOwnCharacter(new GlbWriter().finish({ asset: { version: "2.0" }, scene: 0, scenes: [{ nodes: [0, 1, 2] }], nodes: small })).build());
+	const list = half.nodes as Node[], at = list.findIndex(({ name }) => name === "Mouth_Grin"), above = list.find(({ children }) => children?.includes(at))!;
+	expect([above.scale, above.translation![2]]).toEqual([[2, 2, 2], expect.closeTo(0.14, 5)]);
+	expect(joint("PupilR").translation).toEqual([-0.09, 0.2, 0.19].map((value) => expect.closeTo(value, 5)));
+	// Its own name goes to the joint, so an animation moves that and nothing else.
+	expect((out.nodes as Node[]).filter(({ name }) => name === "Mouth_Grin")).toHaveLength(1);
+	expect(joint("Mouth_Smile").translation![2]).toBeCloseTo(0.2, 5);
+});
