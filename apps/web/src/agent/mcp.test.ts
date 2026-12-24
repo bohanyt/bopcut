@@ -359,6 +359,29 @@ test("get_status answers in short by default, a part with from and to, clips in 
 	}
 });
 
+test("get_status right after a draft waits for the snapshot that shows it, and not for one that never comes (L061)", async () => {
+	const file = path.join(workspace, "sync", "demo.json"), kept = await fs.readFile(file, "utf8").catch(() => null), now = Date.now(), at = (ms: number) => new Date(now + ms).toISOString();
+	const shows = (syncedAt: string) => fs.writeFile(file, JSON.stringify({ projectId: "demo", syncedAt, tracks: [] }));
+	await fs.mkdir(path.dirname(file), { recursive: true });
+	const status = async () => (await call("get_status", { projectId: "demo" })).structuredContent.syncedAt;
+	try {
+		await fs.writeFile(path.join(workspace, "draft-result.json"), JSON.stringify({ rev: "r", projectId: "demo", applied: true, savedAt: at(0) }));
+		await shows(at(-9000));
+		const asked = status();
+		setTimeout(() => void shows(at(600)), 300);
+		expect(await asked).toBe(at(600));
+		// Applied long ago: what there is, is told at once.
+		await shows(at(-90_000));
+		await fs.writeFile(path.join(workspace, "draft-result.json"), JSON.stringify({ rev: "r", projectId: "demo", applied: true, savedAt: at(-60_000) }));
+		const before = Date.now();
+		expect(await status()).toBe(at(-90_000));
+		expect(Date.now() - before).toBeLessThan(400);
+	} finally {
+		await fs.rm(path.join(workspace, "draft-result.json"), { force: true });
+		if (kept === null) await fs.rm(file, { force: true }); else await fs.writeFile(file, kept);
+	}
+});
+
 test("get_status of a Mix lists that Mix, not the timeline that is open, and an argument no tool has is told (L025)", async () => {
 	const project = path.join(workspace, "projects", "mixed");
 	const [root] = fixture();

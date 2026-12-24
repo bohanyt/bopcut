@@ -84,6 +84,18 @@ export async function submitDraft(args: Args, projectId: string, context: DraftC
 	return draftStatus({ rev, projectId, waitMs: context.waitMs, replaced }, context);
 }
 
+/** How long the editor may take from a draft's result to the snapshot that shows it, at most. */
+const SNAPSHOT_AFTER_MS = 4000;
+/** Reads a project's snapshot again until it shows the draft that was just applied: an editor writes it shortly after the draft's result. */
+export async function afterDraft<T>(read: () => Promise<T>, syncedAt: (answer: T) => unknown, { workspace, projectId, signal }: { workspace: string; projectId: string; signal: AbortSignal }): Promise<T> {
+	const result = await readWorkspaceJson(workspace, "draft-result.json"), applied = result?.projectId === projectId && result.applied === true ? Date.parse(String(result.savedAt ?? result.appliedAt)) : NaN;
+	for (;;) {
+		const answer = await read(), shown = Date.parse(String(syncedAt(answer)));
+		if (Number.isNaN(applied) || shown >= applied || Date.now() - applied > SNAPSHOT_AFTER_MS) return answer;
+		await sleep(CHECK_MS, undefined, { signal });
+	}
+}
+
 export function draftResult(args: Args, projectId: string, context: DraftContext): Promise<Outcome> {
 	const { rev, waitSeconds } = args;
 	if (typeof rev !== "string" || !/^[\w-]{1,128}$/.test(rev)) throw new Error("Pass the rev that submit_draft returned.");
