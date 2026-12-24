@@ -67,6 +67,27 @@ test("another project waits while the open one still has a draft, and replaces i
 	expect(launched.map(({ url, stopped }) => [new URL(url).pathname.split("/").pop(), stopped])).toEqual([["p1", true], ["p2", false]]);
 });
 
+test("a browser that never shows the project is started once more, and one that does is left alone", async () => {
+	await write("draft.json", { rev: "a", projectId: "p1" });
+	let there = false;
+	const start = () => openHiddenEditor({ projectId: "p1", origin: "http://localhost:3000", workspace, launch, profileRoot: workspace, idleMs: 1000, maxMs: 5000, startMs: 40, isThere: () => there });
+	expect(await start()).toBe("opened");
+	await closed();
+	expect(launched.map(({ url, stopped }) => [url, stopped])).toEqual([["http://localhost:3000/editor/p1?as=agent", true], ["http://127.0.0.1:3000/editor/p1?as=agent", false]]);
+	expect(launched[1].profile).not.toBe(launched[0].profile);
+	expect(hiddenEditorProject()).toBe("p1");
+	await wait(120);
+	expect(launched).toHaveLength(2);
+
+	await closeHiddenEditor();
+	expect(launched[1].stopped).toBe(true);
+	there = true;
+	await start();
+	await wait(120);
+	expect(launched).toHaveLength(3);
+	expect(launched[2].stopped).toBe(false);
+});
+
 test("a browser that exits by itself is forgotten, so the next draft opens a new one", async () => {
 	await write("draft.json", { rev: "a", projectId: "p1" });
 	await open("p1", 5000);
