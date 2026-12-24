@@ -76,6 +76,7 @@ New entries take the next ID. `apps/web/src/agent/mistake-ledger.test.ts` fails 
 | L062 | A building was seen from afar for seven seconds while people talked, and the advice about a shot led back to the same complaint. | #2207 | `apps/web/src/agent/acting/together.test.ts` › what is told about a shot does not lead back to the same complaint, and a far shot does not stay while people talk (L062) |
 | L063 | A finger that tapped a phone stopped at the fingers of the hand that held it, not on the screen. | #2208 | `apps/web/src/agent/acting/things.test.ts` › a finger taps a screen where no finger of the hand around it is (L063) |
 | L064 | A shot of a hand stayed on the empty one after a handover, and was told to be given both people, which changed nothing. | #2208 | `apps/web/src/agent/acting/together.test.ts` › a hand shot of two goes along with what is handed over, and it is never the advice to give it both of them (L064) |
+| L065 | In a shot of a hand nobody saw which key it pressed or what was read, and the hand was small in the picture. | #2209 | `apps/web/src/agent/acting/things.test.ts` › a camera sees the key that is tapped past what stands out beside it and past the hand, and reads along over a shoulder (L065) |
 
 ## Scorecard
 

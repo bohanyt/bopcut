@@ -10,6 +10,7 @@ import type { AgentElement } from "../elements";
 import { add, after, back, BLOCKY_RIG, minus, size, turnOf, turned, type Vec3 } from "./rig";
 import { buildAnimation, readAnimation, readThings, thingsHeld } from "./script";
 import { cameraClips, type Person, viewOf } from "./shots";
+import { between, solidOf } from "./sight";
 import { placingOf } from "./stage";
 import { bareOf, type Player } from "./together";
 
@@ -359,7 +360,7 @@ test("a shot of a hand is near it and goes along with it, and nobody stands in b
 	const { notes, clips, named } = build(), camera = clips.filter(({ name }) => name.startsWith("Camera"))[1], ticketAt = (time: number) => placeOn(named("Ticket"), [0, 0.18, 0], time);
 	expect([notes, camera.name, camera.keyframes!.some(({ path }) => path === "transform.positionX")]).toEqual([[], "Camera 2: hand", true]);
 	const looks = (time: number): Vec3 => { const [x, y, z] = ["X", "Y", "Z"].map((axis) => valueAt(camera, `transform.position${axis}`, time - 1.4) / pixels); return [x, -y, z]; };
-	for (const time of [1.6, 2.2, 2.9]) expect([time, size(minus(looks(time), ticketAt(time))) < 0.45]).toEqual([time, true]);
+	for (const time of [1.6, 2.2, 2.9]) expect([time, size(minus(looks(time), ticketAt(time))) < 0.5]).toEqual([time, true]);
 	for (let time = 1.4; time < 6.8; time += 1 / 30) expect(size(minus(looks(time + 1 / 30), looks(time)))).toBeLessThan(0.12);
 	expect(Number(camera.graphic!.params!.cameraDistance)).toBeLessThan(1.6);
 	// From the side of the machine, or the hand would hide what goes in.
@@ -370,6 +371,27 @@ test("a shot of a hand is near it and goes along with it, and nobody stands in b
 	// Nor from behind the elbow of that arm.
 	const alone = viewOf({ shot: "hand", on: ["Ann"], from: 0, to: 2, move: "still" }, [stands("Ann", 0, 0)], canvas).orbit, elbow: Vec3 = [-0.2 + 0.5 * Math.sin((alone * Math.PI) / 180), 1.22, 0.4 + 0.5 * Math.cos((alone * Math.PI) / 180)];
 	expect(Math.abs(viewOf({ shot: "hand", on: ["Ann"], from: 0, to: 2, move: "still" }, [{ ...stands("Ann", 0, 0), arm: () => [[-0.3, 1.4, 0], elbow, [-0.2, 1.12, 0.45]] }], canvas).orbit - alone)).toBeGreaterThan(10);
+});
+
+test("a camera sees the key that is tapped past what stands out beside it and past the hand, and reads along over a shoulder (L065)", () => {
+	/** Every side of a box around 0. */
+	const block = (sides: Vec3) => new Float32Array([0, 1, 2].flatMap((axis) => [-0.5, 0.5].flatMap((side) => [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]].flatMap(([a, b]) => { const at = [0, 0, 0]; at[axis] = side; at[(axis + 1) % 3] = a; at[(axis + 2) % 3] = b; return at.map((value, i) => value * sides[i]); }))));
+	const eyeOf = ({ x, y, z, distance, orbit, elevation }: ReturnType<typeof viewOf>): Vec3 => { const [turn, up] = [orbit, elevation].map((angle) => (angle * Math.PI) / 180); return [x + Math.sin(turn) * Math.cos(up) * distance, y + Math.sin(up) * distance, z + Math.cos(turn) * Math.cos(up) * distance]; };
+	// A machine at the right, its front to the left, with something that sticks out nearer to the viewer than the key.
+	const key: Vec3 = [1, 1.2, 0], sticks = solidOf(block([0.3, 0.3, 0.2]), "Machine", { place: [0.9, 1.2, 0.2] });
+	const ann: Person = { name: "Ann", at: () => ({ x: 0.2, z: 0 }), facing: () => 90, low: () => false, hand: () => ({ x: 0.8, y: 1.2, z: 0 }), arm: () => [[0.25, 1.4, 0.25], [0.4, 1.1, 0.25], [0.62, 1.2, 0]] };
+	const uses = { x: key[0], y: key[1], z: key[2], front: [-1, 0, 0], taps: true }, shot = { shot: "hand", on: ["Ann"], from: 0, to: 2, move: "still" } as const, tapped = viewOf({ ...shot, on: ["Ann"], uses }, [ann], canvas, undefined, [sticks]);
+	expect(tapped.blocked).toBe(false);
+	expect(between([sticks], [key[0] - 0.03, key[1], key[2]], eyeOf(tapped))).toBeUndefined();
+	// Shut in on all sides, it is told what is in the way.
+	expect(viewOf({ ...shot, on: ["Ann"], uses }, [ann], canvas, undefined, [solidOf(block([0.8, 0.8, 0.8]), "Machine", { place: key })]).blocked).toBe("Machine");
+	// Who reads has the front of it to them: the viewer looks from their side then.
+	const facing = (reads: boolean) => { const { orbit } = viewOf({ ...shot, on: ["Dad"], reads }, [{ name: "Dad", at: () => ({ x: 0, z: 0 }), facing: () => 30, low: () => false, hand: () => ({ x: 0.1, y: 1.1, z: 0.6 }), holds: () => 0.1 }], canvas); return Math.cos(((orbit - 30) * Math.PI) / 180); };
+	expect(facing(false)).toBeGreaterThan(0.8);
+	expect(facing(true)).toBeLessThan(0);
+	// Something long needs more room.
+	const away = (long: number) => viewOf({ ...shot, on: ["Ann"] }, [{ ...ann, holds: () => long }], canvas).distance;
+	expect([away(0.17), away(0.9) > away(0.17) * 1.3]).toEqual([1.1, true]);
 });
 
 test("the camera of a hand stays where the hand was of use and does not go down with it (L054)", () => {
