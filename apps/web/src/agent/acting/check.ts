@@ -154,6 +154,13 @@ export function checkScene({ clips, models, canvas, length, over = [] }: { clips
 		const high = away * Math.tan((fov * Math.PI) / 360), angle = ((roll + turn) * Math.PI) / 180, [a, b] = [inside[0] * Math.cos(angle) - inside[1] * Math.sin(angle), inside[0] * Math.sin(angle) + inside[1] * Math.cos(angle)];
 		return { x: (a / high) * (canvas.height / canvas.width), y: -b / high, scale: 1 / high };
 	};
+	/** Where the camera stands. */
+	const eyeOf = (time: number): Vec3 | null => {
+		const camera = cameras.find(({ from, to }) => time >= from - 1e-6 && time < to - 1e-6);
+		if (!camera) return null;
+		const [x, y, z, orbit, elevation, distance] = ([["transform.positionX", 0], ["transform.positionY", 0], ["transform.positionZ", 0], ["cameraOrbit", 0], ["cameraElevation", 0], ["cameraDistance", 3.5]] as const).map(([path, rest]) => camera.value(path, rest)(time));
+		return add([x / pixels, -y / pixels, z / pixels], turned(after(turnOf(0, orbit, 0), turnOf(-elevation, 0, 0)), [0, 0, distance]));
+	};
 	const faceSeen = (actor: Actor, time: number) => { const { place } = actor.face(time), at = seen(place, time); return !!at && Math.abs(at.x) < 0.97 && Math.abs(at.y) < 0.97; };
 
 	// The floor is where the scene has it: its ground, else 0 as in a place made here, else where the lowest of them stands most of the time.
@@ -227,6 +234,21 @@ export function checkScene({ clips, models, canvas, length, over = [] }: { clips
 			}));
 		};
 		const lowest = (time: number) => { const { place, turn } = thing.root(time); return Math.min(...Array.from({ length: 8 }, (_, corner) => add(place, turned(turn, [0, 1, 2].map((i) => (corner >> i & 1 ? box.to : box.from)[i]) as Vec3))[1])) - floor; };
+		for (const actor of people) if (cameras.length && actor.model.upright.has("Head")) watch(Math.max(thing.from, actor.from), Math.min(thing.to, actor.to), 0.6, (time) => {
+			const eye = eyeOf(time);
+			if (!eye || !faceSeen(actor, time)) return false;
+			// The line from the camera to the mouth, in the space of the thing.
+			const head = actor.at("Head", time)!, { radius } = actor.face(time), mouth = add(head.place, upOf(head.turn, [0, 0.55, 0.84]), radius), { place, turn } = thing.root(time), large = Math.hypot(turn[0], turn[3], turn[6]) || 1;
+			const [a, b] = [eye, mouth].map((at) => turned(back(turn), minus(at, place)).map((value) => value / large / large));
+			let [near, far] = [0, 0.98];
+			for (const i of [0, 1, 2]) {
+				const way = b[i] - a[i], ends = [(box.from[i] - a[i]) / way, (box.to[i] - a[i]) / way];
+				if (Math.abs(way) < 1e-9) { if (a[i] < box.from[i] || a[i] > box.to[i]) return false; continue; }
+				near = Math.max(near, Math.min(...ends));
+				far = Math.min(far, Math.max(...ends));
+			}
+			return near < far && 1;
+		}, () => `${thing.name} hides the mouth of ${actor.name}. Hold it lower or to the side, or let the camera look from the other side`);
 		watch(thing.from, thing.to, 0.2, (time) => { const away = off(time); return away > 0.2 && lowest(time) > 0.12 && away; }, (most) => `${thing.name} hangs in the air${Number.isFinite(most) ? `, ${units(most)} from the nearest hand` : ""}. Move it to the hand, or change the arm back`);
 	}
 	return problems.sort((a, b) => a.from - b.from);

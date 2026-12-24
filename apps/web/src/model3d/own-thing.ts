@@ -3,6 +3,7 @@
 import { glbJsonRange } from "./bones";
 import type { Space } from "./blocky-props";
 import { type Gltf, spaceOf, type Vec3, worldsOf } from "./own-character";
+import { turned, turnOf } from "@/agent/acting/rig";
 
 /** Lengths, of the longest side, that are kept: other ones are in other units. */
 const HELD = [0.12, 1.6] as const, STANDS = [0.12, 12] as const;
@@ -10,28 +11,44 @@ const HELD = [0.12, 1.6] as const, STANDS = [0.12, 12] as const;
 const HELD_SIZE = 0.38, STANDS_SIZE = 1.8;
 const PIXEL = 1 / 16;
 
+/** How a hand holds something. */
+export const GRIPS = { edge: "between the fingers, at its lower edge", handle: "in the fist, as a stick or a cup's handle", palm: "it stands on the open palm", hang: "it hangs down from the hand, as a bag or keys" } as const;
+export type GripName = keyof typeof GRIPS;
+/** Which side of the file is its front, and the turn that brings that side to +z, upright. */
+const FRONTS = { front: [0, 0, 0], back: [0, 180, 0], right: [0, -90, 0], left: [0, 90, 0], top: [90, 0, 0] } as const satisfies Record<string, Vec3>;
+export type FrontName = keyof typeof FRONTS;
+export const FRONT_NAMES = Object.keys(FRONTS) as FrontName[];
+/** How it is held, where its shape does not say it. `at`: how far up from its foot, 0 to 1. */
+export type HeldHow = { grip?: GripName; front?: FrontName; at?: number };
+
 export type OwnThing = {
 	/** What its own size is multiplied by. */
 	scale: number;
 	/** The space it takes in a hand (see propBoxes: x to the holder's left, y up along the hanging arm, z forward), and what is added to a place in the file, scaled and turned a quarter about x, to get there. */
 	space: Space; offset: Vec3;
-	/** Its width, height and depth, in units; and the middle of its foot, in the file's own units. */
+	/** Its width, height and depth, in units; and the middle of its foot, in the file's own units. Both as it is turned: */
 	size: Vec3; foot: Vec3;
+	/** What the file is turned by so that it stands upright with its front to +z. */
+	turn: readonly number[];
+	/** It stays upright whatever the hand does, held where `pivot` is (units, from the file's zero, turned). */
+	free?: { grip: "palm" | "hang"; pivot: Vec3 };
 };
 
 /** `size`: how long its longest side is to be, in units; `stands`: it is not held. */
-export function readOwnThing(glb: Uint8Array, { size, stands = false }: { size?: number; stands?: boolean } = {}): OwnThing {
-	const { from: start, to: end } = glbJsonRange(glb), json = JSON.parse(new TextDecoder().decode(glb.subarray(start, end))) as Gltf, own = spaceOf(glb, end, json, worldsOf(json));
+export function readOwnThing(glb: Uint8Array, { size, stands = false, grip, front = "front", at }: { size?: number; stands?: boolean } & HeldHow = {}): OwnThing {
+	const { from: start, to: end } = glbJsonRange(glb), json = JSON.parse(new TextDecoder().decode(glb.subarray(start, end))) as Gltf, lies = spaceOf(glb, end, json, worldsOf(json)), turn = turnOf(FRONTS[front][0], FRONTS[front][1], FRONTS[front][2]);
+	const ends = lies && [turned(turn, lies.from), turned(turn, lies.to)], own = ends && { from: ends[0].map((value, i) => Math.min(value, ends[1][i])) as Vec3, to: ends[0].map((value, i) => Math.max(value, ends[1][i])) as Vec3 };
 	const sides = own ? own.to.map((value, i) => value - own.from[i]) as Vec3 : null, longest = sides ? Math.max(...sides) : 0;
 	if (!own || !sides || !(longest > 0)) throw new Error("the model shows nothing");
 	const [least, most] = stands ? STANDS : HELD, scale = size ? size / longest : longest >= least && longest <= most ? 1 : (stands ? STANDS_SIZE : HELD_SIZE) / longest;
 	const [width, height, depth] = sides.map((side) => side * scale), foot: Vec3 = [(own.from[0] + own.to[0]) / 2, own.from[1], (own.from[2] + own.to[2]) / 2];
 	// A stick is held by its lower part, inside the fist; a flat thing at its lower edge, in front of it; anything else in between.
-	const long = height > 2.6 * Math.max(width, depth) && Math.max(width, depth) < 0.22, flat = depth < 0.45 * width;
-	const y = long ? -1.1 * PIXEL : flat ? -2.1 * PIXEL - depth / 2 : -0.2 * PIXEL - depth / 2, z = long ? -Math.min(0.16, 0.3 * height) : -Math.min(PIXEL, 0.2 * height);
+	const long = grip ? grip === "handle" : height > 2.6 * Math.max(width, depth) && Math.max(width, depth) < 0.22, flat = depth < 0.45 * width;
+	const y = long ? -1.1 * PIXEL : flat ? -2.1 * PIXEL - depth / 2 : -0.2 * PIXEL - depth / 2, z = at !== undefined ? -at * height : long ? -Math.min(0.16, 0.3 * height) : -Math.min(PIXEL, 0.2 * height);
 	return {
-		scale, size: [width, height, depth], foot,
-		space: { from: [-width / 2, y - depth / 2, z], to: [width / 2, y + depth / 2, z + height] },
+		scale, size: [width, height, depth], foot, turn,
+		...((grip === "palm" || grip === "hang") && { free: { grip, pivot: [foot[0] * scale, foot[1] * scale + height * (at ?? (grip === "palm" ? 0 : 0.97)), foot[2] * scale] as Vec3 } }),
+		space: { from: [-width / 2, y - depth / 2, z], to: [width / 2, y + depth / 2, z + height], ...(grip === "handle" && { thick: Math.min(width, depth, 0.06) }), ...(flat && !long && at === undefined && { edge: true }) },
 		// A quarter turn about x takes the file's up to forward, and its front down along the arm.
 		offset: [-foot[0] * scale, y + foot[2] * scale, z - foot[1] * scale],
 	};

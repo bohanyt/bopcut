@@ -45,11 +45,13 @@ import { emptyTimelineNote, mixStatus } from "./mix-status-server";
 import { clipsNamed, shortDraftResult, shortStatus } from "./short-answers";
 import { readDefaultPreset, readPresets } from "@/text/preset-files";
 import { ACTING_LINES } from "./acting/check-timeline";
+import { HAND_NAMES } from "./acting/hands";
 import { MOVE_JOINTS } from "./acting/moves";
 import { CHECK_LINES, checkProject } from "./check-server";
 import { PROJECT_MODES } from "@/project/types";
 import { HAIR_STYLES, LOOK_FIELDS, PATTERNS, SKIN_TONES, SLEEVES } from "@/model3d/draw-skin";
 import { JOINT_NAMES } from "@/model3d/own-character";
+import { FRONT_NAMES, GRIPS } from "@/model3d/own-thing";
 import { makeCharacter } from "./character";
 import { createProject, SHAPES } from "./new-project";
 import { FEELING_NAMES } from "./acting/faces";
@@ -106,10 +108,14 @@ const ACTING = {
 		at: { type: "string", description: "offer, give, take, tap, look, lean-in, point: a person, a thing somebody holds (Phone), one of your things that stands there, or for look a spot or camera. Left out: the only other person." }, when: { type: ["number", "string"] }, until: { type: ["number", "string"] },
 		to: { type: "string", description: "walk, run: the spot." }, faces: { type: "string" }, what: { type: "string", description: "take-out: as in holds." },
 		face: { type: "string", description: `What the face says from then on: ${FEELING_NAMES.join(", ")}, or a mouth of their model (Mouth_Grin: Grin). With any action, or do: feel for the face alone. angry, shocked, laugh and such bring their own.` },
+		hand: { type: "string", enum: [...HAND_NAMES], description: "What the fingers of the arm it uses do meanwhile (of an action without arms, the right hand), such as hold-up with thumbs-up. Left out, they fit the action and what is held." },
 	} } },
 	things: { type: "array", description: "3D models of your own (GLB, standing upright, front to +z) that somebody holds or that stand in a scene. Each is there once; use its name wherever a thing is asked for.", items: { type: "object", additionalProperties: false, required: ["name", "model"], properties: {
 		name: { type: "string", description: "One word, such as Receipt." }, model: { type: "string", description: "A GLB under the agent files folder (find_media type model), or a media name of the project." },
 		size: { type: "number", description: "How long its longest side is. A person is 1.9 tall, a phone 0.38. Left out: as in the file when that fits." },
+		grip: { type: "string", enum: Object.keys(GRIPS), description: `Only when its shape does not say it: ${Object.entries(GRIPS).map(([name, how]) => `${name} (${how})`).join(", ")}.` },
+		at: { type: "number", minimum: 0, maximum: 1, description: "How far up from its foot it is held." },
+		front: { type: "string", enum: [...FRONT_NAMES], description: "Which side of the file is its front, when that is not +z." },
 	} } },
 	moves: { type: "array", description: "Poses and movements of your own, asked for by name with do. Kept for every project once given.", items: { type: "object", additionalProperties: false, required: ["name"], properties: {
 		name: { type: "string", description: "Small letters, such as proud." }, pose: { type: "object", description: `Joints with [x, y, z] in degrees, such as {"ArmR": [-90, 0, 0]}: below 0 x brings an arm or leg forward, z opens the right arm. Joints: ${MOVE_JOINTS.join(", ")}.` },

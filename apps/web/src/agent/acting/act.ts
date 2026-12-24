@@ -97,8 +97,8 @@ export async function act(args: Args, context: Context) {
 	for (const { name, stands } of cast) if (stands.leans) problems.push(`${name} leans or lies. Stand them upright first: rotationX and rotationZ of the clip 0, transform.rotateX and transform.rotate too`);
 	const given3d = readThings(args.things, [...named.keys()]), things = new Map<string, { glb: Uint8Array; own: OwnThing }>();
 	problems.push(...given3d.problems);
-	for (const [i, { name, model, size }] of given3d.things.entries()) {
-		try { const glb = await glbOf(model, projectId, filesRoot); things.set(name, { glb, own: readOwnThing(glb, { size }) }); } catch (error) { problems.push(`things[${i}].model: ${(error as Error).message}`); }
+	for (const [i, { name, model, ...how }] of given3d.things.entries()) {
+		try { const glb = await glbOf(model, projectId, filesRoot); things.set(name, { glb, own: readOwnThing(glb, how) }); } catch (error) { problems.push(`things[${i}].model: ${(error as Error).message}`); }
 	}
 
 	const end = stage.zero + stage.length, spoken = timelineTranscript(root, scenes, media, { from: Math.max(0, stage.zero), to: end, groupWords: false });

@@ -7,9 +7,21 @@ import type { Side } from "./rig";
 import type { ActionName } from "./script";
 
 /** How far the fingers bend from the index to the little one, in degrees; the thumb across the palm; `apart`: spread. */
-export type HandShape = { fingers: readonly [number, number, number, number]; thumb: number; apart?: number; /** How much the ends bend beside that; 1: a little more. */ ends?: number };
+export type HandShape = { /** Degrees the palm is turned up from beside the body (below 0: down). */ roll?: number; fingers: readonly [number, number, number, number]; thumb: number; apart?: number; /** How much the ends bend beside that; 1: a little more. */ ends?: number };
 const all = (bend: number, thumb: number, more: Omit<HandShape, "fingers" | "thumb"> = {}): HandShape => ({ fingers: [bend * 0.92, bend, bend * 1.06, bend * 1.12], thumb, ...more });
 const LOOSE = all(17, 9), OPEN = all(3, -6, { apart: 7 }), POINTS: HandShape = { fingers: [2, 78, 82, 86], thumb: 46 }, FIST = all(80, 48);
+
+/** Hands to ask for by name, on any action. */
+export const HANDS = {
+	loose: LOOSE, open: OPEN, flat: all(3, 16), fist: FIST, point: POINTS,
+	pinch: { fingers: [50, 40, 30, 24], thumb: 44 }, claw: all(46, 24, { apart: 6 }), "thumbs-up": { fingers: [84, 86, 88, 90], thumb: -28 },
+	peace: { fingers: [2, 2, 84, 88], thumb: 50, apart: 8 }, ok: { fingers: [58, 14, 8, 4], thumb: 46, apart: 5 },
+	"palm-up": { ...all(8, -2), roll: 85 }, "palm-down": { ...all(6, 4), roll: -75 },
+} as const satisfies Record<string, HandShape>;
+export type HandName = keyof typeof HANDS;
+export const HAND_NAMES = Object.keys(HANDS) as HandName[];
+/** Whether there is any finger to move. */
+export const hasFingers = (joints: ReadonlySet<string>) => [...joints].some((name) => /^(Thumb|Index|Middle|Ring|Pinky|Fingers)[RL]/.test(name));
 
 /** What a hand does during an action: both hands, or the right one alone. */
 const SHAPES: Partial<Record<ActionName, { R?: HandShape; L?: HandShape }>> = {
@@ -24,7 +36,7 @@ export function grip(thick: number, long: number): HandShape {
 }
 
 type Held = { from: number; to: number; shape: HandShape };
-type Doing = { do: ActionName; from: number; to: number; /** The arms it needs; `flips`: each does what the other one would. */ arms: readonly Side[]; flips?: boolean; /** Until these hands do something else. */ stays: boolean };
+type Doing = { do: ActionName; from: number; to: number; /** The arms it needs; `flips`: each does what the other one would. */ arms: readonly Side[]; flips?: boolean; /** Until these hands do something else. */ stays: boolean; /** Asked for by name. */ hand?: HandName };
 
 /**
  * The fingers of one character over a scene. `held`: when its right hand holds something, and how; `talks`: when it
@@ -35,7 +47,7 @@ export function moveFingers(body: Body, joints: ReadonlySet<string>, { doing, he
 		if (![...joints].some((name) => new RegExp(`^(Thumb|Index|Middle|Ring|Pinky|Fingers)${side}`).test(name))) continue;
 		const steps: { from: number; to: number; shape: HandShape }[] = [];
 		doing.forEach((each, i) => {
-			const shape = each.arms.includes(side) ? SHAPES[each.do]?.[each.flips ? (side === "R" ? "L" : "R") : side] : undefined;
+			const shape = !each.arms.includes(side) ? undefined : each.hand ? HANDS[each.hand] : SHAPES[each.do]?.[each.flips ? (side === "R" ? "L" : "R") : side];
 			if (shape) steps.push({ from: each.from - 0.08, to: each.stays ? doing.slice(i + 1).find(({ arms }) => arms.includes(side))?.from ?? body.length : each.to, shape });
 		});
 		for (const { from, to } of body.points.filter((point) => point.side === side)) steps.push({ from: from - 0.05, to, shape: POINTS });
@@ -45,6 +57,7 @@ export function moveFingers(body: Body, joints: ReadonlySet<string>, { doing, he
 			steps.push({ from: from > 0.05 ? from - 0.03 : 0, to, shape });
 			if (to < body.length) steps.push({ from: to, to: to + 0.3, shape: OPEN });
 		}
+		const rolls = steps.some(({ shape }) => shape.roll);
 		const times = [0, ...steps.flatMap(({ from, to }) => [from, to])], random = randomOf(seed + (side === "R" ? 0.2 : 0.8));
 		// A hand nobody asks anything of still changes now and then.
 		for (let time = 0.4 + random(); time < body.length && body.alive; time += (1.3 + 1.9 * random()) / Math.max(0.5, body.alive)) times.push(time);
@@ -54,14 +67,15 @@ export function moveFingers(body: Body, joints: ReadonlySet<string>, { doing, he
 			if (now && before === `${now.from}`) continue;
 			before = now ? `${now.from}` : "";
 			const by = (random() - 0.5) * (speaks ? 26 : 18) * body.alive, one = (random() - 0.5) * 9 * body.alive;
-			put(body, joints, side, at, now?.shape ?? { ...LOOSE, fingers: LOOSE.fingers.map((bend, i) => Math.max(3, bend + by + one * (i - 1.5) * 0.6)) as [number, number, number, number], thumb: LOOSE.thumb + by * 0.4 });
+			put(body, joints, side, at, now?.shape ?? { ...LOOSE, fingers: LOOSE.fingers.map((bend, i) => Math.max(3, bend + by + one * (i - 1.5) * 0.6)) as [number, number, number, number], thumb: LOOSE.thumb + by * 0.4 }, rolls);
 		}
 	}
 }
 
 /** Fingers bend about z, to the palm, which looks to the body. */
-function put(body: Body, joints: ReadonlySet<string>, side: Side, time: number, { fingers, thumb, apart = 0, ends = 1 }: HandShape): void {
+function put(body: Body, joints: ReadonlySet<string>, side: Side, time: number, { fingers, thumb, apart = 0, ends = 1, roll }: HandShape, rolls: boolean): void {
 	const sign = side === "R" ? 1 : -1, set = (joint: FingerJoint, axis: "X" | "Z", value: number) => { if (joints.has(joint)) body.ease(`part.${joint}.rotation${axis}`, time, Math.round(value * 10) / 10); };
+	if (rolls && joints.has(`Hand${side}`)) body.ease(`part.Hand${side}.rotationY`, time, -sign * (roll ?? 0));
 	// A mitten goes with most of its fingers.
 	const most = (fingers[1] + fingers[2] + fingers[3]) / 3, mitten = fingers[1] - fingers[0] > 30 ? (fingers[0] + most) / 2 : most;
 	(["Index", "Middle", "Ring", "Pinky", "Fingers"] as const).forEach((finger, i) => {

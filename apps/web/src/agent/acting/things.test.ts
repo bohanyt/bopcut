@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { propSpace } from "@/model3d/blocky-props";
+import { inHand, propSpace } from "@/model3d/blocky-props";
 import { emptyGeometry, GlbWriter } from "@/model3d/glb-writer";
 import { readOwnThing } from "@/model3d/own-thing";
 import { CANVAS_UNITS } from "@/space3d/units";
@@ -72,6 +72,34 @@ test("a thing goes from hand to hand as one clip, upright, without a jump, its f
 	expect(clips.flatMap(({ keyframes = [] }) => keyframes).some(({ path }) => /Ticket|^thing/.test(path))).toBe(false);
 });
 
+test("what stands on the palm or hangs from the hand stays upright from hand to hand, and any side of a file can be its front", () => {
+	const lies = boxFile([0.26, 0.01, 0.17]), card = readOwnThing(lies, { front: "top" });
+	[0.26, 0.17, 0.01].forEach((side, i) => expect(card.size[i]).toBeCloseTo(side));
+	expect(readOwnThing(boxFile([0.1, 0.4, 0.3]), { front: "right" }).size.map((side) => Math.round(side * 10) / 10)).toEqual([0.3, 0.4, 0.1]);
+	for (const [grip, box] of [["palm", [0.3, 0.2, 0.3]], ["hang", [0.3, 0.5, 0.1]]] as const) {
+		const own = readOwnThing(boxFile([...box]), { grip }), { animation } = read({ cast: [{ who: "Ann", at: "left", holds: "Ticket" }, { who: "Dad", at: "right" }], actions: [{ who: "Ann", do: "offer", when: 1 }, { who: "Dad", do: "take", when: 3 }] });
+		const { scenes, notes } = buildAnimation(animation, { canvas, assets: { ...assets, thing: () => ({ mediaId: "t", own }) }, id: "a" }), clips = scenes[0].compound!.elements!, [clip] = clips.filter(({ name }) => name === "Ticket");
+		expect(notes).toEqual([]);
+		const top = (time: number) => placeOn(clip, [0, box[1], 0], time), foot = (time: number) => placeOn(clip, [0, 0, 0], time);
+		for (const time of [0.5, 2.4, 3.3, 3.6, 5]) { const [x, y, z] = minus(top(time), foot(time)); expect([time, y > box[1] * 0.97, Math.hypot(x, z) < 0.05]).toEqual([time, true, true]); }
+		for (let time = 0.1; time < 6.9; time += 1 / 30) expect([time, size(minus(foot(time + 1 / 30), foot(time))) < 0.42]).toEqual([time, true]);
+		// From Ann, on the left, to Dad.
+		expect(foot(5)[0]).toBeGreaterThan(foot(0.5)[0] + 0.4);
+		// Who took it sees the side that was held out, then turns its front away from themselves again.
+		const front = (time: number) => minus(placeOn(clip, [0, 0, 0.1], time), foot(time));
+		expect(front(6.5)[2]).toBeGreaterThan(0.05);
+	}
+	expect(readThings([{ name: "Cake", model: "a.glb", grip: "palm", at: 0, front: "back" }], []).things).toEqual([{ name: "Cake", model: "a.glb", grip: "palm", at: 0, front: "back" }]);
+	expect(readThings([{ name: "Cake", model: "a.glb", grip: "plam", at: 3, front: "up" }], []).problems.map((problem) => problem.slice(0, 16))).toEqual(["things[0].at: how", "things[0].grip: ", "things[0].front:"].map((each) => each.slice(0, 16)));
+});
+
+test("a small card comes out over the hand that holds its edge, and a larger one stays where it was", () => {
+	const over = (height: number, more: object = {}) => { const { space } = readOwnThing(boxFile([0.26, height, 0.01]), more); return space.to[2] + inHand(space, { hand: 0.25, fingers: true }).shift[2]; };
+	expect(over(0.17)).toBeGreaterThan(0.18);
+	expect(over(0.4)).toBeCloseTo(0.4 - 1 / 16);
+	expect(over(0.17, { at: 0.5 })).toBeCloseTo(0.085);
+});
+
 test("it is there only while it is out", () => {
 	const { clips } = built({ cast: [{ who: "Ann", at: "left" }], actions: [{ who: "Ann", do: "take-out", what: "Ticket", when: 1 }, { who: "Ann", do: "put-away", when: 3 }, { who: "Ann", do: "take-out", what: "Ticket", when: 5 }] });
 	expect(clips.filter(({ name }) => name === "Ticket").map(({ start, duration }) => [start, duration].map((value) => Math.round(Number(value) * 10) / 10))).toEqual([[1.1, 2], [5.1, 1.9]]);
@@ -88,9 +116,9 @@ test("a thing that stands there is on the floor of its spot, and a finger taps i
 });
 
 test("what cannot be is told with what to do", () => {
-	expect(readThings([{ name: "Phone", model: "a.glb" }, { name: "Ann", model: "a.glb" }, { name: "Box" }, { name: "Bag", model: "b.glb", size: 90, at: 1 }], ["Ann"]).problems).toEqual([
+	expect(readThings([{ name: "Phone", model: "a.glb" }, { name: "Ann", model: "a.glb" }, { name: "Box" }, { name: "Bag", model: "b.glb", size: 90, colour: 1 }], ["Ann"]).problems).toEqual([
 		"things[0]: another name than Phone, which is a thing that is there already", "things[1]: another name than Ann, which is taken", "things[2]: model is a GLB under the agent files folder, or the name of a media of the project",
-		"things[3] has no at: it takes name, model, size", "things[3]: size is how long its longest side is, 0.02 to 30; a person is 1.9 tall, a phone 0.38",
+		"things[3] has no colour: it takes name, model, size, grip, at, front", "things[3]: size is how long its longest side is, 0.02 to 30; a person is 1.9 tall, a phone 0.38",
 	]);
 	const cast = [{ who: "Ann", at: "left", holds: "Ticket" }, { who: "Dad", at: "right" }], problem = (scene: object) => read({ cast, ...scene }).problems.join("\n");
 	expect(problem({ actions: [{ who: "Dad", do: "take-out", what: "Ticket", when: 1 }] })).toBe("scenes[0].actions[0]: there is one Ticket, and Ann has it at 1.0 s");

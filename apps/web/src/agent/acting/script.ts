@@ -5,14 +5,14 @@ import { PLACE_NAMES, type PlaceName, type SkyName, placeOf } from "@/model3d/bl
 import { PROPS, type PropName, propSpace } from "@/model3d/blocky-props";
 import { lookProblems } from "@/model3d/draw-skin";
 import { JOINT_NAMES, type OwnCharacter } from "@/model3d/own-character";
-import type { OwnThing } from "@/model3d/own-thing";
+import { FRONT_NAMES, type GripName, GRIPS, type HeldHow, type OwnThing } from "@/model3d/own-thing";
 import { CANVAS_UNITS } from "@/space3d/units";
 import type { AgentElement } from "../elements";
 import { nearest } from "../guide/ops";
 import { Body, CARRY, RATE, SIT } from "./body";
 import { carried, frontOf, standing } from "./carry";
 import { BLOCKY_MOUTHS, changesOf, eyes, FEELING_NAMES, FELT, type Felt, readFace, wear } from "./faces";
-import { grip, moveFingers } from "./hands";
+import { grip, HAND_NAMES, type HandName, HANDS, hasFingers, moveFingers } from "./hands";
 import { type Gesture, GESTURE_NAMES, type GestureName, gesture, mouth, speak } from "./gestures";
 import { gestureOfMove, inManner, type Manner, type Move } from "./moves";
 import { inThere, type Side, type Vec3, type Where } from "./rig";
@@ -40,13 +40,13 @@ export const MAX_SECONDS = 600;
 const OUTLINES = ["#7a3d12", "#a3245f", "#2f6b2a", "#1f4e8c", "#5b2a8c", "#8c1f2b"], NARRATOR_OUTLINE = "#1b2a55";
 
 const FIELDS = {
-	character: ["name", "skin", "parts", "look", "slim"], line: ["who", "says", "from", "to"], scene: ["from", "place", "light", "cast", "things", "actions", "shots"], thing: ["name", "model", "size"], stands: ["what", "at", "faces"],
-	cast: ["who", "at", "faces", "holds", "face"], action: ["who", "do", "at", "when", "until", "to", "faces", "what", "face", "side", "strength", "speed"], shot: ["shot", "on", "when", "move", "lens", "angle"],
+	character: ["name", "skin", "parts", "look", "slim"], line: ["who", "says", "from", "to"], scene: ["from", "place", "light", "cast", "things", "actions", "shots"], thing: ["name", "model", "size", "grip", "at", "front"], stands: ["what", "at", "faces"],
+	cast: ["who", "at", "faces", "holds", "face"], action: ["who", "do", "at", "when", "until", "to", "faces", "what", "face", "hand", "side", "strength", "speed"], shot: ["shot", "on", "when", "move", "lens", "angle"],
 } as const;
 export type AnimationInput = { characters?: unknown; things?: unknown; lines?: unknown; scenes?: unknown; captions?: unknown; alive?: unknown };
 type Raw = Record<string, unknown>;
 type Cast = { who: string; at: string; faces?: string; holds?: string; face?: string };
-type Action = { who: string; do: ActionName; from: number; to: number; spot?: string; faces?: string; what?: string; at?: Target; /** What the face says from then on. */ face?: string; /** Its end was asked for. */ ends?: true; label: string; manner?: Manner; /** The arms it needs. */ arms: readonly Side[]; /** A move of one's own, under the name in `do`. */ own?: Gesture };
+type Action = { who: string; do: ActionName; from: number; to: number; spot?: string; faces?: string; what?: string; at?: Target; /** What the face says from then on. */ face?: string; /** Its end was asked for. */ ends?: true; label: string; manner?: Manner; /** What its hand does, by name. */ hand?: HandName; /** The arms it needs. */ arms: readonly Side[]; /** A move of one's own, under the name in `do`. */ own?: Gesture };
 /** A thing that stands in the scene. */
 export type Stands = { what: string; at: string; faces?: string };
 /** Where everybody stands in a scene that is there already (scene.ts), as the stage has it: the camera in front, in units of a person's size. */
@@ -88,7 +88,7 @@ export function readCharacters(input: unknown): { characters: { name: string; sk
 }
 
 /** The things made elsewhere, as given: they are read before the voice is known, too. `taken`: the names of the characters. */
-export function readThings(input: unknown, taken: readonly string[]): { things: { name: string; model: string; size?: number }[]; problems: string[] } {
+export function readThings(input: unknown, taken: readonly string[]): { things: ({ name: string; model: string; size?: number } & HeldHow)[]; problems: string[] } {
 	if (input === undefined) return { things: [], problems: [] };
 	if (!Array.isArray(input)) return { things: [], problems: ["things: a list of {name, model: a GLB, size?}"] };
 	const problems: string[] = [], seen = new Set([...taken, ...PROPS].map((name) => name.toLowerCase()));
@@ -96,13 +96,17 @@ export function readThings(input: unknown, taken: readonly string[]): { things: 
 		const label = `things[${i}]`;
 		if (!isRaw(raw)) { problems.push(`${label}: an object {name, model, size?}`); return []; }
 		problems.push(...unknownFields(raw, FIELDS.thing, label));
-		const { name, model, size } = raw;
+		const { name, model, size, grip: held, at, front } = raw;
 		if (typeof name !== "string" || !NAME.test(name)) { problems.push(`${label}: name is one word of letters, digits, - or _`); return []; }
 		if (seen.has(name.toLowerCase())) problems.push(`${label}: another name than ${name}, which is ${PROPS.some((prop) => prop.toLowerCase() === name.toLowerCase()) ? "a thing that is there already" : "taken"}`);
 		seen.add(name.toLowerCase());
 		if (typeof model !== "string" || !model.trim()) { problems.push(`${label}: model is a GLB under the agent files folder, or the name of a media of the project`); return []; }
 		if (size !== undefined && !(typeof size === "number" && size >= 0.02 && size <= 30)) problems.push(`${label}: size is how long its longest side is, 0.02 to 30; a person is 1.9 tall, a phone 0.38`);
-		return [{ name, model, ...(typeof size === "number" && { size }) }];
+		const grips = Object.keys(GRIPS) as GripName[], how: HeldHow = { ...(at !== undefined && { at: at as number }) };
+		if (at !== undefined && !(typeof at === "number" && at >= 0 && at <= 1)) problems.push(`${label}.at: how far up from its foot it is held, 0 to 1`);
+		if (held !== undefined && !(how.grip = grips.find((each) => each === held))) problems.push(`${label}.grip: ${grips.map((each) => `${each} (${GRIPS[each]})`).join(", ")}`);
+		if (front !== undefined && !(how.front = FRONT_NAMES.find((each) => each === front))) problems.push(`${label}.front: which side of the file is its front, one of ${FRONT_NAMES.join(", ")}`);
+		return [{ name, model, ...(typeof size === "number" && { size }), ...how }];
 	});
 	return { things, problems };
 }
@@ -246,13 +250,14 @@ export function readAnimation(input: AnimationInput, names: string[], { heard, l
 			const face = faceOf(each.face, who, `${where}.face`);
 			if (what === "feel" && !face) { if (each.face === undefined) problems.push(`${where}.face: what the face says. Pick one of ${FEELING_NAMES.join(", ")}`); return []; }
 			const own = Object.hasOwn(moves, what) ? gestureOfMove(moves[what]) : undefined, acted = !!own || (GESTURE_NAMES as readonly string[]).includes(what), manner = mannerOf(each, where, what, acted);
+			const hand = each.hand === undefined ? undefined : pick(each.hand, HAND_NAMES, `${where}.hand`);
 			const length = what === "walk" ? 1.2 : what === "run" ? 0.8 : what === "turn" || what === "take-out" || what === "put-away" || what === "feel" ? 0.3 : isTogether(what) ? TOGETHER[what].length : (own ?? gesture(what as GestureName)).length / (manner?.speed ?? 1);
 			// A gesture is seen a little before its word is heard.
 			const starts = Math.max(0, when - (typeof each.when === "string" ? 0.1 : 0)), ends = Math.min(to - from, until ?? starts + length);
 			if (until !== undefined && until <= when) { problems.push(`${where}.until: after when`); return []; }
 			if (ends - starts < 0.15) { problems.push(`${where}: no time left in the scene, which ends at ${to} s`); return []; }
 			if ((what === "give" || what === "take") && ends - starts < 0.75) { problems.push(`${where}: ${what} needs 0.8 s, and the scene ends at ${to} s. Start earlier`); return []; }
-			return [{ who, do: what, from: starts, to: ends, ...(spot && { spot }), ...(faces && { faces }), ...(prop && { what: prop }), ...(face && { face }), ...(until !== undefined && { ends: true as const }), ...(aimed && { aim }), ...(manner && { manner }), ...(own && { own }), arms: armsOf(what, own, manner?.side), label: where }];
+			return [{ who, do: what, from: starts, to: ends, ...(spot && { spot }), ...(faces && { faces }), ...(prop && { what: prop }), ...(face && { face }), ...(until !== undefined && { ends: true as const }), ...(aimed && { aim }), ...(manner && { manner }), ...(own && { own }), ...(hand && { hand }), arms: armsOf(what, own, manner?.side), label: where }];
 		}).sort((a, b) => a.from - b.from).map(({ aim, ...action }: Action & { aim?: unknown }) => ({ action, aim }));
 		// Who holds what changes along the way, so what each is done to is found in the order they happen.
 		const held = new Map(cast.map(({ who, holds }) => [who, holds])), passed = new Map<string, string>(), busy = new Map<string, Action>();
@@ -432,6 +437,7 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 			words: line.words.filter((word) => word.start >= scene.from - 0.05 && word.start < scene.to - 0.05).map((word) => ({ ...word, start: Math.max(0, word.start - scene.from), end: Math.min(length, word.end - scene.from) })),
 		}));
 		const space = (what: string) => (isProp(what) ? propSpace(what) : assets.thing!(what).own.space);
+		const ownOf = (what: string) => assets.thing!(what).own;
 		const stage = new Map<string, Player & { low: { from: number; low: boolean }[]; held: { from: number; what?: string }[] }>(), reaches: { reach: Reach; action: Action }[] = [];
 		const spotOf = (name: string) => spots[name], headOf = (who: string) => assets.character(who).own?.head ?? 1;
 		// Large heads need more room than the spots have between them.
@@ -449,7 +455,7 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 			const turned = faces ? heading(who, faces, (name) => spotOf(scene.cast.find((each) => each.who === name)?.at ?? at)) : spotOf(at).turned ?? Math.round(towards);
 			const { own } = assets.character(who), low = [{ from: 0, low: spot.sit === true }];
 			const body = new Body(length, { x: spot.x, z: spot.z, y: spotOf(at).y, turned }, { ...(spotOf(at).sit && SIT), ...(holds && CARRY) }, index * 1.7 + order * 2.3, { rig: own?.rig ?? BLOCKY_RIG, legs: own?.legs ?? legsOf(own?.hips), skull: own?.skull, alive: animation.alive });
-			stage.set(who, { body, head: own?.head ?? 1, holds, low, space, over: new Map(), held: [{ from: 0, what: holds }], sits: (time) => low.reduce((sits, step) => (step.from <= time ? step.low : sits), false) });
+			stage.set(who, { body, head: own?.head ?? 1, holds, low, space, own: ownOf, over: new Map(), held: [{ from: 0, what: holds }], sits: (time) => low.reduce((sits, step) => (step.from <= time ? step.low : sits), false) });
 		}
 
 		const here = (name: string) => stage.get(name)!.body;
@@ -518,7 +524,7 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 			}
 			if (action.do === "type" && action.what) { typeOn(directed(action), { ...action, what: action.what }); return; }
 			if (isTogether(action.do)) { actTogether(directed(action), action.do, action); return; }
-			if ((action.do === "hold-out" || action.do === "hold-up") && !mine.holds) notes.push(`${action.label}: ${action.who} holds nothing; give cast holds, or take-out first`);
+			if ((action.do === "hold-out" || action.do === "hold-up") && !mine.holds && !action.hand) notes.push(`${action.label}: ${action.who} holds nothing; give cast holds, or take-out first`);
 			if (action.do === "hold-out" || action.do === "hold-up") turnOver(mine, mine.holds, from - 0.1, 0);
 			const words = speaks.filter(({ who }) => who === action.who).flatMap((line) => line.words).filter(({ start }) => start >= from - 0.1 && start < to).map(({ start }) => start);
 			if (action.faces) body.turn(from, facing(action.faces));
@@ -531,10 +537,12 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 		events.sort((a, b) => a.at - b.at).forEach(({ run }) => run());
 		for (const [order, [name, { body, held }]] of [...stage].entries()) {
 			const { own } = assets.character(name);
+			const asked = scene.actions.find((action) => action.who === name && action.hand);
+			if (asked && !(own && hasFingers(own.joints))) notes.push(`${asked.label}: the model of ${name} has no fingers, so nobody sees hand: ${asked.hand}`);
 			if (own) moveFingers(body, own.joints, {
 				seed: index * 1.9 + order * 0.7, talks: speaks.filter(({ who }) => who === name),
-				doing: scene.actions.filter((action) => action.who === name && (action.arms.length > 0 || action.do === "run")).map((action) => ({ do: action.do, from: action.from, to: action.to, arms: action.do === "run" ? BOTH : action.arms, flips: action.manner?.side === "left", stays: staysPut(action) })),
-				held: held.flatMap(({ from, what }, i) => (what ? [{ from, to: held[i + 1]?.from ?? length, shape: grip(thickOf(what, space(what)), body.rig.hand) }] : [])),
+				doing: scene.actions.filter((action) => action.who === name && (action.arms.length > 0 || action.do === "run" || action.hand)).map((action) => ({ do: action.do, from: action.from, to: action.to, ...(action.hand && { hand: action.hand }), arms: action.do === "run" ? BOTH : action.arms.length ? action.arms : ["R"], flips: action.manner?.side === "left", stays: staysPut(action) })),
+				held: held.flatMap(({ from, what }, i) => (what ? [{ from, to: held[i + 1]?.from ?? length, shape: !isProp(what) && assets.thing!(what).own.free?.grip === "palm" ? HANDS["palm-up"] : grip(thickOf(what, space(what)), body.rig.hand) }] : [])),
 			});
 		}
 		for (const [name, { body, head }] of stage) {
@@ -603,7 +611,7 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 				...cameraClips(shots.length ? shots : [{ shot: "wide", on: [], from: 0, to: length, move: "still" }], people.length ? people : [{ name: "", at: () => ({ x: 0, z: 0 }), facing: () => 0, low: () => false }], { canvas, pixels, id: key, seed: index * 3.1, walls: place.walls }).map((clip) => track(clip, "Camera")),
 				...lightClips(scene.light, { id: key, length, pixels }).map((clip) => track(clip, `Light ${clip.name}`)),
 				...acting,
-				...scene.things.map(({ what, at, faces }) => { const { own, ...source } = assets.thing!(what), { place: [x, y, z], turned } = standing(own, spotOf(at), headingOf({ faces })); return model(`thing-${what.toLowerCase()}`, what, source, { model3d: { params: { modelPlacement: "file", modelScale: own.scale, rotationY: turned } }, params: { "transform.positionX": Math.round(x * pixels), "transform.positionY": Math.round(-y * pixels), "transform.positionZ": Math.round(z * pixels), "transform.castShadow": true } }); }),
+				...scene.things.map(({ what, at, faces }) => { const { own, ...source } = assets.thing!(what), { place: [x, y, z], turned } = standing(own, spotOf(at), headingOf({ faces })); return model(`thing-${what.toLowerCase()}`, what, source, { model3d: { params: { modelPlacement: "file", modelScale: own.scale, rotationX: turned[0], rotationY: turned[1], rotationZ: turned[2] } }, params: { "transform.positionX": Math.round(x * pixels), "transform.positionY": Math.round(-y * pixels), "transform.positionZ": Math.round(z * pixels), "transform.castShadow": true } }); }),
 				model("place", "Place", assets.place(scene.place), { params: { "transform.castShadow": true } }),
 				model("sky", "Sky", assets.sky(sky), { params: { "transform.castShadow": false } }),
 			] },
