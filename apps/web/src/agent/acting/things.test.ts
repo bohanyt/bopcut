@@ -221,13 +221,57 @@ test("a key stays in the lock, and what stands there is touched where its part i
 	expect(clips.filter(({ name }) => name === "Ticket")).toHaveLength(1);
 });
 
+test("what went into a machine comes out of it again, into the hand, and is there once (L052)", () => {
+	const pinch = pinchOf([[0, -0.12, 0.07], [0, -0.2, 0.07]], [[0.015, -0.05, 0.075], [0.026, -0.08, 0.125]], 0.035)!, joints = new Set([...Object.keys(BLOCKY_RIG.joints), "IndexR", "ThumbR"]), fingered = { joints, neck: 1.5, hips: 0.75, head: 1, rig: { ...BLOCKY_RIG, hand: 0.24, fingers: true, pinch } };
+	const key = readOwnThing(boxFile([0.06, 0.16, 0.05])), card = readOwnThing(boxFile([0.17, 0.107, 0.005]));
+	for (const [held, character] of [[ticket, undefined], [key, undefined], [card, fingered]] as const) for (const again of [{ do: "take", at: "Machine" }, { do: "take-out", what: "Ticket" }]) {
+		const { problems, animation, build } = withCabinet({ actions: [{ who: "Ann", do: "insert", at: "machine.slot", when: 1.5 }, { who: "Ann", ...again, when: 4 }] }, held, character && { character: (name: string) => ({ mediaId: name, own: character }) });
+		expect(problems).toEqual([]);
+		// Said either way, it is the same, from the part it went into.
+		expect(animation.scenes[0].actions[1]).toMatchObject({ do: "take", what: "Ticket", from: 4, at: { thing: "Machine", part: "Slot_front" } });
+		const { notes, clips, named } = build(), [goes, comes] = clips.filter(({ name }) => name === "Ticket"), machineClip = named("Machine"), slot = placeOn(machineClip, [1.1, 1.2, 0.31], 0);
+		expect(notes).toEqual([]);
+		expect(goes.start + goes.duration).toBeLessThanOrEqual(comes.start + 1e-6);
+		expect([comes.start < 3.7, comes.start + comes.duration > 6.9]).toEqual([true, true]);
+		const front = minus(placeOn(machineClip, [0, 0, 1], 0), placeOn(machineClip, [0, 0, 0], 0)), [width, height] = held.size;
+		/** How far the ends of it are before the machine. */
+		const ends = (time: number) => (character ? [[-width / 2, height / 2, 0], [width / 2, height / 2, 0]] : [[0, 0, 0], [0, height, 0]]).map((at) => minus(placeOn(comes, at as Vec3, time - comes.start), slot)).map((at) => at[0] * front[0] + at[1] * front[1] + at[2] * front[2]).sort((a, b) => a - b);
+		expect(ends(comes.start)[1]).toBeLessThan(0.01);
+		// It waits a little way out, and then the hand has it, all of it.
+		const [inner, outer] = ends(3.95);
+		expect([inner < 0, outer > 0]).toEqual([true, true]);
+		expect(ends(4.85)[0]).toBeGreaterThan(0.05);
+		for (let time = comes.start; time < 4.7; time += 1 / 30) expect(ends(time + 1 / 30)[1]).toBeGreaterThan(ends(time)[1] - 0.004);
+		for (let time = comes.start; time < 6.9; time += 1 / 30) expect([time, size(minus(placeOn(comes, [0, 0, 0], time - comes.start + 1 / 30), placeOn(comes, [0, 0, 0], time - comes.start))) < 0.09]).toEqual([time, true]);
+	}
+});
+
+test("a thing with a handle is as thick as it is where the hand is (L053)", () => {
+	const thick = (glb: Uint8Array) => readOwnThing(glb, { grip: "handle" }).space.thick!;
+	expect(thick(boxFile([0.1, 0.42, 0.1]))).toBeCloseTo(0.1, 5);
+	expect(thick(boxFile([0.03, 0.42, 0.04]))).toBeCloseTo(0.03, 5);
+});
+
+test("what they had in their hand is not gone without a word, and nobody hides what they show from the viewer", () => {
+	const scene = (actions: object[]) => withCabinet({ cast: [{ who: "Ann", at: "middle", faces: "right", holds: "Phone" }], actions });
+	const { animation } = scene([{ who: "Ann", do: "take-out", what: "Ticket", when: 1 }, { who: "Ann", do: "hold-up", when: 2 }]), built = (from: typeof animation) => buildAnimation(from, { canvas, assets: { ...assets, thing: (name: string) => ({ mediaId: name, own: name === "Ticket" ? ticket : cabinetOwn }) }, id: "a" });
+	files = { Ticket: ticket, Machine: cabinetOwn };
+	const { unseen, scenes } = built(animation), ann = scenes[0].compound!.elements!.find(({ name }) => name === "Ann")!;
+	expect(unseen[0]).toBe('1 s: Ann takes out the Ticket, so the Phone is gone from their hand. To have it again later: {"who": "Ann", "do": "take-out", "what": "Phone", "when": …}.');
+	expect(built(scene([{ who: "Ann", do: "take-out", what: "Ticket", when: 1 }, { who: "Ann", do: "take-out", what: "Phone", when: 3 }]).animation).unseen).toEqual([]);
+	expect([valueAt(ann, "rotationY", 1) > 60, Math.abs(valueAt(ann, "rotationY", 2.8)) < 35]).toEqual([true, true]);
+});
+
 test("what cannot be put in is told, with the parts there are", () => {
 	const problem = (scene: object) => withCabinet(scene).problems.join("\n");
 	expect(problem({ actions: [{ who: "Ann", do: "insert", at: "Machine.lid", when: 1 }] })).toBe('scenes[0].actions[0].at: Machine has no part "lid", or several. Pick one of Machine.Cabinet, Machine.Slot_front, Machine.Door');
 	expect(problem({ actions: [{ who: "Dad", do: "insert", when: 1 }] })).toContain("Dad holds nothing at 1.0 s");
 	expect(problem({ things: [], actions: [{ who: "Ann", do: "insert", when: 1 }] })).toContain("nothing stands in this scene");
 	expect(problem({ actions: [{ who: "Ann", do: "insert", at: "Dad", when: 1 }] })).toContain("Pick one of Machine");
-	expect(problem({ actions: [{ who: "Ann", do: "insert", when: 1 }, { who: "Ann", do: "take-out", what: "Ticket", when: 4 }] })).toBe("scenes[0].actions[1]: there is one Ticket, and Machine has it at 4.0 s");
+	expect(problem({ actions: [{ who: "Ann", do: "take", at: "Machine.slot", when: 1 }] })).toContain("nothing was put into Machine before 1.0 s");
+	expect(problem({ actions: [{ who: "Ann", do: "insert", when: 1 }, { who: "Ann", do: "take-out", what: "Ticket", when: 6.5 }] })).toContain("scenes[0].actions[1]: take needs 0.9 s, and the scene ends at");
+	expect(problem({ actions: [{ who: "Ann", do: "insert", side: "right", when: 1 }] })).toBe("");
+	expect(problem({ actions: [{ who: "Ann", do: "insert", side: "left", when: 1 }] })).toContain("insert does not take them");
 	expect(problem({ actions: [{ who: "Ann", do: "check", when: 1, tries: 2 }, { who: "Ann", do: "insert", when: 3, tries: 9 }] })).toBe("scenes[0].actions[0].tries: only for insert\nscenes[0].actions[1].tries: how often it is pushed until it goes in, 1 to 4");
 });
 

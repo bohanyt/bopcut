@@ -15,6 +15,7 @@ import { FREE_CHARACTERS, isFreeCharacter } from "@/model3d/free-characters";
 import { isGlb, type OwnCharacter, readOwnCharacter } from "@/model3d/own-character";
 import { type OwnThing, readOwnThing } from "@/model3d/own-thing";
 import { partsOf as partsOfFile } from "@/model3d/named-parts";
+import { trianglesOf } from "@/model3d/surface";
 import { type CharacterLook, drawSkin } from "@/model3d/draw-skin";
 import { hasSlimArms, readSkin } from "@/model3d/skin-face";
 import { runHeavyTool } from "@/retrieval/process";
@@ -260,21 +261,22 @@ export async function makeAnimation(args: Args, context: Context) {
 		const skin = skins.get(who)!, picture = readSkin(skin);
 		await add(`character ${who}`, who, buildBlockyCharacter(skin, { slim: slim ?? (picture !== null && hasSlimArms(picture)), props: holds }));
 	}
-	const held = thingsHeld(animation), ownThings = new Map<string, OwnThing>();
+	const held = thingsHeld(animation), ownThings = new Map<string, OwnThing>(), shapes = new Map<string, Float32Array | null>();
 	for (const { name: thing, model: _, ...how } of given3d.things) {
 		const { size } = how;
 		if (!held.has(thing) && !animation.scenes.some((scene) => scene.things.some(({ what }) => what === thing))) { notes.push(`${thing} is in no scene: give it to somebody with holds or take-out, or put it in things of a scene.`); continue; }
 		const glb = thingFiles.get(thing)!, own = readOwnThing(glb, { ...how, stands: !held.has(thing) });
 		ownThings.set(thing, own);
 		if (own.scale !== 1 && size === undefined) notes.push(`${thing} is made ${Math.max(...own.size).toFixed(2)} long, as its file is in other units. Give it a size to change that: a person is 1.9 tall, a phone 0.38.`);
+		if (!held.has(thing)) shapes.set(`thing ${thing}`, trianglesOf(glb));
 		await add(`thing ${thing}`, thing, glb);
 	}
-	for (const place of new Set(animation.scenes.map((scene) => scene.place))) await add(`place ${place}`, `Place ${place}`, buildPlace(place));
+	for (const place of new Set(animation.scenes.map((scene) => scene.place))) { const glb = buildPlace(place); shapes.set(`place ${place}`, trianglesOf(glb)); await add(`place ${place}`, `Place ${place}`, glb); }
 	for (const sky of new Set(animation.scenes.map((scene) => LIGHTS[scene.light].sky))) await add(`sky ${sky}`, `Sky ${sky}`, buildSky(sky));
 
 	const now = await readReviewableProject(projectId, signal, { includeStaged: false }), root = now.root!;
 	const canvas = sceneCanvas({ scenes: now.scenes, sceneId: root.id, projectCanvas: now.project.settings.canvasSize });
-	const built = buildAnimation(animation, { canvas, id, start: start as number, assets: { character: (who) => ({ ...models.get(`character ${who}`)!, ...(owns.has(who) && { own: owns.get(who) }) }), place: (place) => models.get(`place ${place}`)!, thing: (thing) => ({ ...models.get(`thing ${thing}`)!, own: ownThings.get(thing)! }), sky: (sky) => models.get(`sky ${sky}`)! } });
+	const built = buildAnimation(animation, { canvas, id, start: start as number, assets: { character: (who) => ({ ...models.get(`character ${who}`)!, ...(owns.has(who) && { own: owns.get(who) }) }), place: (place) => ({ ...models.get(`place ${place}`)!, shape: shapes.get(`place ${place}`) }), thing: (thing) => ({ ...models.get(`thing ${thing}`)!, own: ownThings.get(thing)!, shape: shapes.get(`thing ${thing}`) }), sky: (sky) => models.get(`sky ${sky}`)! } });
 	const mine = new RegExp(`^${id}-(voice(-\\d+)?|scene-\\d+|caption-\\d+)$`);
 	const made = await madeBefore(projectId, id), clips = [root.tracks.main, ...root.tracks.overlay, ...root.tracks.audio].flatMap((track): readonly TimelineElement[] => track.elements);
 	const old = [...new Set(clips.flatMap(({ agentId }) => (agentId && mine.test(agentId) ? [agentId] : [])))];

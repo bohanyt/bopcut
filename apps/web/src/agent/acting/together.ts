@@ -11,7 +11,7 @@ import { add, after, armLength, back, minus, size, type Side, type Turn, turned,
 export const TOGETHER = {
 	offer: { what: "holds out what they hold to somebody (at), who looks at it, and stays", hands: true, length: 0.8, stays: true },
 	give: { what: "hands over what they hold to somebody (at), who takes it", hands: true, length: 1 },
-	take: { what: "takes what somebody (at) holds", hands: true, length: 0.9 },
+	take: { what: "takes what somebody (at) holds, or takes out again what was put into a thing that stands there (at)", hands: true, length: 0.9 },
 	tap: { what: "taps a thing somebody holds or that stands there, or a person's shoulder (at)", hands: true, length: 0.9 },
 	insert: { what: "puts what they hold into a thing that stands there, or its part (at), such as a slot, and lets go", hands: true, length: 0.95 },
 	check: { what: "raises what they hold and reads it, and stays", hands: true, length: 0.8, stays: true },
@@ -26,10 +26,11 @@ export const isTogether = (name: string): name is TogetherName => Object.hasOwn(
 export type Target = { who: string; what?: string } | { x: number; y: number; z: number; front?: Vec3; /** The thing that stands there, and which part of it. */ thing?: string; part?: string };
 /** A thing on its way into something: on it from `from`, let go at `to`, and there until `ends`. `way`: where its file's zero is and how it is turned, upright as it is, on a frame. */
 export type Put = { what: string; from: number; to: number; ends: number; way: (frame: number) => { place: Vec3; turn: Turn } };
-export type Player = { body: Body; /** How large the head is; 1: as a blocky one. */ head: number; holds: string | undefined; sits: (time: number) => boolean; /** The room each thing takes in a hand. */ space: (what: string) => Space; /** What a thing made elsewhere is like. */ own: (what: string) => OwnThing; /** How far things made elsewhere are turned over in this hand, at the end of what is planned. */ over: Map<string, number>; /** What they put into something. */ puts: Put[]; /** How their right hand closes for a while instead of around what it holds. */ grips: { from: number; to: number; closed: Closed }[] };
+export type Player = { body: Body; /** How large the head is; 1: as a blocky one. */ head: number; holds: string | undefined; sits: (time: number) => boolean; /** The room each thing takes in a hand. */ space: (what: string) => Space; /** What a thing made elsewhere is like. */ own: (what: string) => OwnThing; /** How far things made elsewhere are turned over in this hand, at the end of what is planned. */ over: Map<string, number>; /** What they put into something. */ puts: Put[]; /** What they take out of something: on its way until `to`. */ pulls: Put[]; /** How their right hand closes for a while instead of around what it holds. */ grips: { from: number; to: number; closed: Closed }[] };
 type Stage = {
 	length: number;
 	player: (name: string) => Player;
+	players: () => Iterable<Player>;
 	/** Turns somebody to a place, as far as the viewer still sees the face. */
 	face: (name: string, time: number, place: { x: number; z: number }, most?: number) => void;
 	/** When their arms are needed for something else, at the latest when the scene ends; a moment later when somebody takes what they hold. */
@@ -253,7 +254,7 @@ export function actTogether(stage: Stage, name: TogetherName, { who, from, to, a
 			return;
 		}
 		case "give": return handOver(stage, who, person!, what!, from, body.reachesOut(from));
-		case "take": return handOver(stage, person!, who, what!, from, stage.player(person!).body.reachesOut(from));
+		case "take": if (what && at && !("who" in at)) return throughSlot(stage, me, { who, from, to, what }, at, true); return handOver(stage, person!, who, what!, from, stage.player(person!).body.reachesOut(from));
 		case "check": {
 			const ends = stage.free(who, from);
 			// Opened to the viewer, who would see the back of a head that looks down at the far hand.
@@ -263,7 +264,7 @@ export function actTogether(stage: Stage, name: TogetherName, { who, from, to, a
 			body.look(from + 0.06, ends, placeOfTarget({ who, what }, stage.player));
 			return;
 		}
-		case "insert": if (what && at && !("who" in at)) putInto(stage, me, { who, from, to, what, tries }, at); return;
+		case "insert": if (what && at && !("who" in at)) throughSlot(stage, me, { who, from, to, what, tries }, at); return;
 		case "look":
 		case "lean-in": {
 			if (!at) return;
@@ -313,6 +314,8 @@ const crossed = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b
 const GETS_THERE = 0.42, SLIDES = 0.24;
 /** The longest a thing is pushed without a pause. */
 const PUSH = 0.7;
+/** So long before it is taken a thing begins to come out of a slot. */
+const COMES_OUT = 0.5;
 /** The seconds it takes to put something in, pushed so often. */
 export const insertLength = (tries = 1): number => TOGETHER.insert.length + 0.55 * (tries - 1);
 
@@ -320,21 +323,27 @@ export const insertLength = (tries = 1): number => TOGETHER.insert.length + 0.55
  * What is held goes into something that stands there: a card or a letter wholly, level and front up; a key or a stick until
  * the fingers are there; what stands on the palm with the hand. It goes straight in, and the hand goes with it as far as a wrist does.
  */
-function putInto(stage: Stage, me: Player, { who, from, to, what, tries = 1 }: Doing & { what: string }, at: { x: number; y: number; z: number; front?: Vec3 }): void {
+function throughSlot(stage: Stage, me: Player, { who, from, to, what, tries = 1 }: Doing & { what: string }, at: { x: number; y: number; z: number; front?: Vec3 }, out = false): void {
 	const { body } = me, { rig } = body, front = at.front ?? [0, 0, 1], ahead = minus([0, 0, 0], front), slot: Vec3 = [at.x, at.y, at.z], up: Vec3 = [0, 1, 0], right: Vec3 = [ahead[1] * up[2] - ahead[2] * up[1], ahead[2] * up[0] - ahead[0] * up[2], ahead[0] * up[1] - ahead[1] * up[0]];
-	const own = isProp(what) ? undefined : me.own(what), space = me.space(what), thin = pinches(me, what), free = own?.free, starts = Math.max(0, from - GETS_THERE), lets = Math.max(from + 0.3, to - SLIDES);
+	const own = isProp(what) ? undefined : me.own(what), space = me.space(what), thin = pinches(me, what), free = own?.free, starts = Math.max(0, from - GETS_THERE), lets = out ? Math.max(from + 0.5, to - 0.18) : Math.max(from + 0.3, to - SLIDES);
 	// A card goes in as a key does: in line with the fingers, so that the arm runs on into it.
 	const line = thin && rig.digits ? heldInLine(rig.digits, { long: space.to[0] - space.from[0], high: space.to[2] - space.from[2], thick: space.to[1] - space.from[1] }) : undefined;
 	const pinched = thin ? pinchAround(rig.pinch!, space.to[1] - space.from[1]) : undefined;
 	/** The end that goes in first, in the space it is held in. */
 	const { middle } = shapeOf(space), tip: Vec3 = thin ? [space.to[0], middle[1], middle[2]] : [middle[0], middle[1], space.to[2]];
 	turnOver(me, what, starts - 0.1, thin ? 0 : 180);
+	if (out) turnOver(me, what, lets + 0.1, 0);
 	const inHere = heldAt(me, what, tip, thin ? 0 : 180), long = free ? own!.size[2] : thin ? space.to[0] - space.from[0] : space.to[2] - space.from[2];
 	/** How far it goes in until the fingers are at the slot. */
 	const beyond = free ? long : Math.max(0.02, line ? long - line.deep - 1.4 * rig.digits!.thumb!.thick : thin ? inHere[0] - pinched!.at[0] - 0.02 : rig.fingers ? inHere[2] - 0.35 * rig.hand : space.to[2]);
 	/** How far the end of it is from the slot, on a frame; below 0: inside. */
 	const gap = (frame: number): number => {
 		const time = frame / RATE, smooth = (part: number) => { const share = Math.min(1, Math.max(0, part)); return share * share * (3 - 2 * share); };
+		if (out) {
+			// It comes out until the fingers can take it, waits for them, and goes with them.
+			if (time < from) return Math.min(-beyond, -(long + 0.02) + (long + 0.02 - beyond) * smooth((time - from + COMES_OUT) / SLIDES));
+			return -beyond + (beyond + 0.1) * smooth((time - from - 0.1) / (lets - from - 0.12));
+		}
 		if (time < from) return 0.07 * smooth((from - time) / 0.22);
 		const push = Math.min((lets - from) / tries, PUSH), last = lets - push;
 		if (time >= last) { const been = tries > 1 ? 0.1 : 0; return -beyond * (been + (1 - been) * smooth((time - last) / (push * 0.75))) - (time > lets ? (long - beyond + 0.02) * smooth((time - lets) / SLIDES) : 0); }
@@ -350,14 +359,19 @@ function putInto(stage: Stage, me: Player, { who, from, to, what, tries = 1 }: D
 		const [turn, first] = thin ? [columns(ahead, minus([0, 0, 0], right), up), add(low, [width / 2, height / 2, 0])] : free ? [columns(right, up, front), add(low, [0, 0, -depth / 2])] : [columns(right, ahead, up), add(low, [0, height, 0])];
 		// A card and a letter are gone; a key stays in the lock.
 		const gone = !free && (thin || !!space.edge);
-		me.puts.push({ what, from: starts + 0.08, to: lets, ends: gone ? Math.min(stage.length, lets + SLIDES) : stage.length, way: (frame) => { const still = gone ? frame : Math.min(frame, frameOf(lets)); return { place: minus(end(still), turned(turn, first)), turn }; } });
+		if (out) {
+			// What stayed in the lock is not there twice.
+			for (const each of stage.players()) for (const put of each.puts) if (put.what === what && put.to < from) put.ends = Math.min(put.ends, Math.max(put.to, from - COMES_OUT));
+			me.pulls.push({ what, from: Math.max(0, from - COMES_OUT), to: lets, ends: lets, way: (frame) => ({ place: minus(end(frame), turned(turn, first)), turn }) });
+		} else me.puts.push({ what, from: starts + 0.08, to: lets, ends: gone ? Math.min(stage.length, lets + SLIDES) : stage.length, way: (frame) => { const still = gone ? frame : Math.min(frame, frameOf(lets)); return { place: minus(end(still), turned(turn, first)), turn }; } });
 	}
 	const inLine = line && after(columns(ahead, minus([0, 0, 0], right), up), back(columns(line.ahead, crossed(line.over, line.ahead), line.over)));
 	const way = inLine ? { point: turned(inLine, [0, -1, 0]), palm: turned(inLine, [1, 0, 0]) } : thin ? { point: add(up, ahead, 0.25), palm: ahead } : free ? { point: ahead, palm: free.grip === "palm" ? up : minus([0, 0, 0], right) } : { point: add(minus([0, 0, 0], up), ahead, 0.5), palm: minus([0, 0, 0], right) };
 	/** The place of the hand that goes along with the thing, and how far behind the end of it that is. */
 	const grip: Vec3 = line ? line.at : thin ? [pinched!.at[0], inHere[1], inHere[2]] : [inHere[0], inHere[1], 0], behind = line ? long - line.deep : thin ? inHere[0] - grip[0] : rig.fingers ? inHere[2] : beyond;
 	const last = frameOf(lets), hook = free?.grip === "hang" ? hookOf(rig) : undefined, goal = (frame: number): Vec3 => {
-		const now = end(Math.min(frame, last));
+		// An empty hand comes from before it, and is there when it takes it.
+		const now = out ? add(end(Math.min(last, Math.max(frame, frameOf(from)))), front, 0.12 * Math.min(1, Math.max(0, (from - frame / RATE) / 0.2))) : end(Math.min(frame, last));
 		if (free) return add(add(now, front, long / 2 + (hook ? -hook[1] : 0.55 * rig.hand)), [0, (free.pivot[1] - own!.foot[1] * own!.scale) + (free.grip === "palm" ? -0.05 : hook ? hook[0] : 0), 0]);
 		return add(now, front, behind);
 	};
@@ -365,11 +379,12 @@ function putInto(stage: Stage, me: Player, { who, from, to, what, tries = 1 }: D
 	const comes = Math.max(0, starts - 0.3);
 	standBefore(me, at, front, withinReach(me, armLength(rig, "R") * (rig.fingers ? 0.66 : 0.78) + 0.16 + beyond * 0.5, at.y), comes);
 	stage.face(who, comes, at, 112);
-	if (line) me.grips.push({ from: Math.max(0, starts - 0.05), to: lets, closed: line.closed });
+	if (line) me.grips.push({ from: out ? Math.max(0, from - 0.1) : Math.max(0, starts - 0.05), to: lets, closed: line.closed });
 	if (!free || free.grip === "palm") body.wrist({ side: "R", from: starts, to: lets + 0.05, way: () => way });
 	stage.watch(body.reach({ side: "R", from: starts, to: lets + 0.04, calm: true, ...(!free && (rig.fingers ? { grip } : { tip: true })), goal }));
 	body.lean([[starts - 0.1, { chest: [-3, 0, 0] }], [from, { chest: [7, 8, 0] }], [lets, { chest: [9, 10, 0] }], [lets + 0.3, {}]]);
 	if (!body.looksAt(starts, to)) body.look(starts, Math.min(stage.length, to + 0.25), () => slot);
+	if (out) { body.settle(lets, CARRY); stage.hold(who, from, what); return; }
 	body.settle(lets + 0.05, { armR: [3, 0, -5], foreR: [-14, 0, 0] });
 	stage.hold(who, lets, undefined);
 }

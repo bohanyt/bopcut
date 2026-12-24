@@ -55,10 +55,23 @@ export function readOwnThing(glb: Uint8Array, { size, stands = false, grip, fron
 	return {
 		scale, size: [width, height, depth], foot, turn, top: { place: top.place, turn: turnIn(top.turned) }, ...(stands && { parts: partsOf(glb) }),
 		...((grip === "palm" || grip === "hang") && { free: { grip, pivot: [foot[0] * scale, foot[1] * scale + height * (at ?? (grip === "palm" ? 0 : 0.97)), foot[2] * scale] as Vec3 } }),
-		space: { from: [-width / 2, y - depth / 2, z], to: [width / 2, y + depth / 2, z + height], ...(grip === "handle" && { thick: Math.min(width, depth, 0.06) }), ...(flat && !long && at === undefined && { edge: true }), ...(pinch && { pinch }), ...(grip === "level" && { level: true }), ...(!stands && !flat && !pinch && isRound(glb, turn, own) && { round: true }) },
+		space: { from: [-width / 2, y - depth / 2, z], to: [width / 2, y + depth / 2, z + height], ...(grip === "handle" && { thick: thickAt(glb, turn, own.from[1] - z / scale) * scale || Math.min(width, depth, 0.06) }), ...(flat && !long && at === undefined && { edge: true }), ...(pinch && { pinch }), ...(grip === "level" && { level: true }), ...(!stands && !flat && !pinch && isRound(glb, turn, own) && { round: true }) },
 		// A quarter turn about x takes the file's up to forward, and its front down along the arm.
 		offset: [-foot[0] * scale, y + foot[2] * scale, z - foot[1] * scale],
 	};
+}
+
+/** How thick it is at a height, in the file's own units, both as it is turned; 0 when that cannot be told. */
+function thickAt(glb: Uint8Array, turn: readonly number[], height: number): number {
+	const all = trianglesOf(glb), from = [Infinity, Infinity], to = [-Infinity, -Infinity];
+	for (let i = 0; all && i < all.length; i += 9) {
+		const corners = [0, 3, 6].map((corner) => turned(turn, [all[i + corner], all[i + corner + 1], all[i + corner + 2]]));
+		for (const [a, b] of [[0, 1], [1, 2], [2, 0]].map((pair) => pair.map((corner) => corners[corner]))) if ((a[1] - height) * (b[1] - height) < 0) {
+			const part = (height - a[1]) / (b[1] - a[1]);
+			[a[0] + (b[0] - a[0]) * part, a[2] + (b[2] - a[2]) * part].forEach((value, axis) => { from[axis] = Math.min(from[axis], value); to[axis] = Math.max(to[axis], value); });
+		}
+	}
+	return Math.max(0, Math.min(to[0] - from[0], to[1] - from[1]));
 }
 
 /** Whether it has no corners, seen from above. */
