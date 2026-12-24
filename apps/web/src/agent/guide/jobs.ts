@@ -6,9 +6,9 @@ export const JOBS = {
 	animation: {
 		what: "a Minecraft-style 3D animation or animated short, from skins or described characters",
 		steps: [
-			"One call of make_animation makes it all: project, characters, places, light, camera, captions. Place no models or cameras yourself.",
-			"find_media {type: model} first: what acts is a skin, the rest things.",
-			"With a voice recording, give its path. No words yet? Call make_animation with the voice, the characters and one scene: its answer lists the words heard. Then give lines, who says what, in order. A key is missing? Pass its message on and wait. Never guess seconds.",
+			"One make_animation makes it all: project, characters, places, light, camera, captions. Place no models or cameras yourself.",
+			"find_media {type: model} first: what acts is a skin, the rest things. {type: building}: a place.",
+			"With a voice recording, give its path. No words yet? Call make_animation with the voice, the characters and one scene: its answer lists the words heard. Then give lines: who says what. A key is missing? Pass its message on and wait. Never guess seconds.",
 			"Cut before you animate: pauses go by themselves, but put repeats, half sentences and asides in voice.leaveOut. Aim for 20–40 s with one point and the punchline last.",
 			"One gesture on its word, none to fill time. Between two: offer, take, tap, look. side, strength, speed vary it; moves: your own. The mood changes? feel, with a face. A new scene when they retell another place or time. Leave shots out, or give each what the viewer must get: a feeling, a place.",
 			`Example: ${JSON.stringify({

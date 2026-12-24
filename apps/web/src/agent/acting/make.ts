@@ -8,7 +8,8 @@ import { createCanvas } from "@napi-rs/canvas";
 import { findMedia, pathWords } from "@/candidates/find-media";
 import { parseSourceWords } from "@/media/words";
 import { buildBlockyCharacter, skinOfCharacter } from "@/model3d/blocky-character";
-import { buildPlace, buildSky } from "@/model3d/blocky-place";
+import { buildingGlb } from "@/minecraft/building-glb";
+import { buildPlace, buildSky, PLACE_NAMES } from "@/model3d/blocky-place";
 import type { PropName } from "@/model3d/blocky-props";
 import { freeCharacterFile } from "@/model3d/free-character-file";
 import { FREE_CHARACTERS, isFreeCharacter } from "@/model3d/free-characters";
@@ -26,6 +27,7 @@ import type { WordsOptions } from "@/transcription/hosted-words-server";
 import { NeedsSpeechKey } from "@/transcription/key-request";
 import { getStoredWords } from "@/transcription/stored-words-server";
 import { fingerprintBytes, fingerprintFile, FINGERPRINT_EDGE } from "../asset-fingerprint";
+import { type OpenBuilding, openBuilding } from "../building";
 import { skinBytes } from "../character";
 import type { AgentAsset, AgentElement } from "../elements";
 import type { DraftContext } from "../mcp-drafts";
@@ -107,6 +109,17 @@ export async function modelSource(projectId: string, label: string, glb: Uint8Ar
 	return { asset: { path: relativeOut(base, file), type: "model", name: label } };
 }
 
+/** The buildings that are the place of a scene, by the files as they were given; null for one that cannot be read, which is told. */
+async function buildingsOf(scenes: unknown, filesRoot: string, problems: string[]): Promise<Map<string, OpenBuilding | null>> {
+	const found = new Map<string, OpenBuilding | null>();
+	for (const [i, scene] of (Array.isArray(scenes) ? scenes as unknown[] : []).entries()) {
+		const file = (scene as Args | null)?.place;
+		if (typeof file !== "string" || !/\.litematic$/i.test(file) || found.has(file)) continue;
+		found.set(file, await openBuilding(file, filesRoot).catch((error: Error) => { problems.push(`scenes[${i}].place: ${error.message}`); return null; }));
+	}
+	return found;
+}
+
 export async function makeAnimation(args: Args, context: Context) {
 	const { signal, stage, filesRoot } = context, { name = "Animation", shape, start = 0 } = args;
 	const input: AnimationInput = args, people = readCharacters(args.characters), { voice, problems } = readVoice(args.voice);
@@ -143,10 +156,11 @@ export async function makeAnimation(args: Args, context: Context) {
 	}
 	const things = given3d.things.map((each) => each.name);
 	const mouths = (who: string) => mouthsOf(owns.get(who)), partsOf = (thing: string) => { const glb = thingFiles.get(thing); return glb ? [...partsOfFile(glb).keys()] : []; };
+	const opened = await buildingsOf(args.scenes, filesRoot, problems), buildings = new Map([...opened].map(([file, found]) => [file, found && found.areas.map((area) => ({ ...area, light: area.inside ? "room" : "day" }))]));
 	const { moves, problems: moveProblems, keep } = await movesFor(args.moves, { workspace: context.workspace, projectId: given, signal });
 	problems.push(...moveProblems);
 	// Without a voice nothing waits for its words: everything is told before a project is made.
-	if (!voice && args.voice === undefined) problems.push(...readAnimation(input, names, { heard: null, length: null, mouths, things, partsOf, moves }).problems);
+	if (!voice && args.voice === undefined) problems.push(...readAnimation(input, names, { heard: null, length: null, mouths, things, partsOf, moves, buildings }).problems);
 	let sound: { file: string; seconds: number } | undefined;
 	if (voice?.path) {
 		try {
@@ -219,7 +233,7 @@ export async function makeAnimation(args: Args, context: Context) {
 		}
 		clipsOf = (parts) => parts.map(({ from, to }, i) => ({ agent_id: `${id}-voice-${i + 1}`, name: media?.name ?? "Voice", mediaId, start: (start as number) + timeAfter(parts, from), duration: to - from, trimStart: voice.from + from }));
 	}
-	const read = readAnimation(input, names, { heard, length, mouths, things, partsOf, moves });
+	const read = readAnimation(input, names, { heard, length, mouths, things, partsOf, moves, buildings });
 	// Without words every line lacks its time: told once, above.
 	const wrong = voiceProblems.length && !heard?.length && voice ? read.problems.filter((problem) => !/^lines\[\d+\]: give from and to/.test(problem)) : read.problems;
 	if (wrong.length + voiceProblems.length) throw refused([...notes, ...voiceProblems, ...wrong], projectId);
@@ -251,7 +265,7 @@ export async function makeAnimation(args: Args, context: Context) {
 		const skin = skins.get(who)!, picture = readSkin(skin);
 		await add(`character ${who}`, who, buildBlockyCharacter(skin, { slim: slim ?? (picture !== null && hasSlimArms(picture)), props: holds }));
 	}
-	const held = thingsHeld(animation), ownThings = new Map<string, OwnThing>(), shapes = new Map<string, Float32Array | null>();
+	const held = thingsHeld(animation), ownThings = new Map<string, OwnThing>(), shapes = new Map<string, Float32Array | null>(), solids = new Map<string, readonly Float32Array[]>();
 	for (const { name: thing, model: _, ...how } of given3d.things) {
 		const { size } = how;
 		if (!held.has(thing) && !animation.scenes.some((scene) => scene.things.some(({ what }) => what === thing))) { notes.push(`${thing} is in no scene: give it to somebody with holds or take-out, or put it in things of a scene.`); continue; }
@@ -261,12 +275,21 @@ export async function makeAnimation(args: Args, context: Context) {
 		if (!held.has(thing)) shapes.set(`thing ${thing}`, trianglesOf(glb));
 		await add(`thing ${thing}`, thing, glb);
 	}
-	for (const place of new Set(animation.scenes.map((scene) => scene.place))) { const glb = buildPlace(place); shapes.set(`place ${place}`, trianglesOf(glb)); await add(`place ${place}`, `Place ${place}`, glb); }
+	for (const place of new Set(animation.scenes.map((scene) => scene.place))) {
+		const own = PLACE_NAMES.find((name) => name === place), triangles = own && buildPlace(own);
+		if (triangles) { solids.set(place, [trianglesOf(triangles)!]); await add(`place ${place}`, `Place ${place}`, triangles); continue; }
+		const [file, found] = [...opened].find(([file]) => place.startsWith(`${file} `))!, { building, looks, areas } = found!, made = buildingGlb(building, looks, areas.find(({ name }) => place === `${file} ${name}`));
+		solids.set(place, made.solids);
+		await add(`place ${place}`, `Place ${path.basename(place).replace(/\.litematic/i, "")}`, made.glb);
+		const left = Object.keys(made.left);
+		if (left.length) notes.push(`${file}: the looks of ${few(left)} are not known, so ${left.length > 1 ? "they are" : "it is"} left out.`);
+	}
+	for (const [file, found] of opened) if (found && found.areas.length > 1 && !(args.scenes as Args[]).some((scene) => scene.place === file && scene.area !== undefined)) notes.push(`${file}: seen from the front. It has other areas: ${found.areas.slice(1).map(({ name, what }) => `${name} (${what})`).join("; ")}.`);
 	for (const sky of new Set(animation.scenes.map((scene) => LIGHTS[scene.light].sky))) await add(`sky ${sky}`, `Sky ${sky}`, buildSky(sky));
 
 	const now = await readReviewableProject(projectId, signal, { includeStaged: false }), root = now.root!;
 	const canvas = sceneCanvas({ scenes: now.scenes, sceneId: root.id, projectCanvas: now.project.settings.canvasSize });
-	const built = buildAnimation(animation, { canvas, id, start: start as number, assets: { character: (who) => ({ ...models.get(`character ${who}`)!, ...(owns.has(who) && { own: owns.get(who) }) }), place: (place) => ({ ...models.get(`place ${place}`)!, shape: shapes.get(`place ${place}`) }), thing: (thing) => ({ ...models.get(`thing ${thing}`)!, own: ownThings.get(thing)!, shape: shapes.get(`thing ${thing}`) }), sky: (sky) => models.get(`sky ${sky}`)! } });
+	const built = buildAnimation(animation, { canvas, id, start: start as number, assets: { character: (who) => ({ ...models.get(`character ${who}`)!, ...(owns.has(who) && { own: owns.get(who) }) }), place: (place) => ({ ...models.get(`place ${place}`)!, shape: solids.get(place) }), thing: (thing) => ({ ...models.get(`thing ${thing}`)!, own: ownThings.get(thing)!, shape: shapes.get(`thing ${thing}`) }), sky: (sky) => models.get(`sky ${sky}`)! } });
 	const mine = new RegExp(`^${id}-(voice(-\\d+)?|scene-\\d+|caption-\\d+)$`), earlier = await earlierVersion({ projectId, id, mine, root, scenes: now.scenes }), onMain = start === 0 && earlier.mainIsFree;
 	const ops: Args[] = [
 		...earlier.gone,

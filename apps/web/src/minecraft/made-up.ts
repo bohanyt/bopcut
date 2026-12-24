@@ -55,6 +55,18 @@ export function madeJar(files: Record<string, Uint8Array | object>, padding = 0)
 
 const cube = (texture: string, more: object = {}) => ({ textures: { it: texture }, elements: [{ from: [0, 0, 0], to: [16, 16, 16], faces: Object.fromEntries(["down", "up", "north", "south", "west", "east"].map((side) => [side, { texture: "#it", cullface: side, ...more }])) }] });
 
+/** A small house on a field: a door to the south, a chest in its corner, a window to the west. Fifteen blocks each way, the field at 0, the floor at 1. */
+export const madeHouse = (): Uint8Array => madeLitematic({ house: { size: [15, 6, 15], block: (x, y, z) => {
+	const wall = (x === 3 || x === 11) && z >= 3 && z <= 9 || (z === 3 || z === 9) && x >= 3 && x <= 11, within = x >= 3 && x <= 11 && z >= 3 && z <= 9;
+	if (y === 0) return "minecraft:brick";
+	if (!within || y > 4) return null;
+	if (y === 4) return "minecraft:brick";
+	if (x === 7 && z === 9 && y < 3) return `minecraft:oak_door[facing=south,half=${y === 1 ? "lower" : "upper"}]`;
+	if (x === 3 && z === 6 && y === 2) return "minecraft:gem_glass";
+	if (x === 4 && z === 4 && y === 1) return "minecraft:chest[facing=south]";
+	return wall ? "minecraft:brick" : null;
+} } });
+
 /** A game with a few blocks nobody has seen: brick, half (a slab), gem (see-through), moss (takes the place's green), lamp, stairs that turn. */
 export const MADE_GAME: Record<string, Uint8Array | object> = {
 	"blockstates/brick.json": { variants: { "": { model: "minecraft:block/brick" } } }, "models/block/brick.json": cube("minecraft:block/brick"), "textures/block/brick.png": madePicture((x) => [160 + x, 60, 40, 255]),

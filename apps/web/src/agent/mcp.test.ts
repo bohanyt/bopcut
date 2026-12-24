@@ -9,6 +9,7 @@ import { handleCli } from "./cli-api";
 import { buildBlockyCharacter } from "@/model3d/blocky-character";
 import { drawSkin } from "@/model3d/draw-skin";
 import { glbOf } from "@/model3d/glb-writer";
+import { MADE_GAME, madeHouse, madeJar } from "@/minecraft/made-up";
 import { encodePng } from "@/model3d/png";
 import { putAwayDraft } from "./draft-queue";
 import { recordDraftResult } from "./draft-store";
@@ -216,6 +217,30 @@ test("make_animation makes a project with the scenes in it, once more in their p
 	expect((own.check ?? []).join(" ")).not.toContain("drawn");
 	await fs.rm(path.join(workspace, "projects", drawn.result.projectId), { recursive: true, force: true });
 	await fs.rm(path.join(workspace, "ben.glb"));
+	sent.length = 0;
+
+	// A building from Minecraft is a place too, with a room of its own.
+	const home = process.env.BOPENCUT_MINECRAFT;
+	try {
+		process.env.BOPENCUT_MINECRAFT = path.join(workspace, "made.jar");
+		await fs.writeFile(process.env.BOPENCUT_MINECRAFT, madeJar(MADE_GAME));
+		await fs.writeFile(path.join(workspace, "hut.litematic"), madeHouse());
+		const inHut = (scene: object) => call("make_animation", { ...story, scenes: [{ ...story.scenes[0], place: "hut.litematic", ...scene }] });
+		expect((await inHut({ area: "attic" })).structuredContent.message).toContain('scenes[0].area: no "attic". Pick one of front, inside');
+		expect((await inHut({ area: "inside", cast: [{ who: "Ann", at: "bed" }] })).structuredContent.message).toContain("scenes[0].cast[0].at (in hut.litematic inside)");
+		expect((await inHut({ place: "gone.litematic" })).structuredContent.message).toContain("scenes[0].place: No file at gone.litematic");
+		expect((await inHut({ place: "room", area: "inside" })).structuredContent.message).toContain("scenes[0].area: only for a building");
+		const outside = (await inHut({})).structuredContent.result;
+		expect(outside.notes.join(" ")).toContain("hut.litematic: seen from the front. It has other areas: inside (a room: 34 blocks of floor");
+		await fs.rm(path.join(workspace, "projects", outside.projectId), { recursive: true, force: true });
+		const { projectId: hut } = (await inHut({ area: "inside", actions: [{ who: "Ben", do: "walk", to: "chest", when: 1 }] })).structuredContent.result, [{ element }] = sent.pop()!.ops;
+		expect((element as unknown as { name: string }).name).toBe("1 hut inside");
+		expect(element.compound!.elements.find(({ name }) => name === "Place")!.asset!.path).toMatch(/^animation\/place-hut-inside-/);
+		await fs.rm(path.join(workspace, "projects", hut), { recursive: true, force: true });
+	} finally {
+		if (home === undefined) delete process.env.BOPENCUT_MINECRAFT; else process.env.BOPENCUT_MINECRAFT = home;
+		for (const file of ["made.jar", "hut.litematic"]) await fs.rm(path.join(workspace, file), { force: true });
+	}
 	sent.length = 0;
 
 	const { result, message } = (await call("make_animation", story)).structuredContent;

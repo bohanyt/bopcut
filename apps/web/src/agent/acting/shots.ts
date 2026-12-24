@@ -1,12 +1,13 @@
 // The camera of an animated scene by name: which shot of whom, and how it moves. Places, distances and angles come from
 // where people stand and face; nobody else stands in the way, and the camera stays inside the walls.
+import type { Setting } from "@/model3d/blocky-place";
 import { NECK, type Vec3 } from "@/model3d/own-character";
 import type { AgentElement } from "../elements";
 import { thin } from "./body";
 import type { Line } from "./said";
 import { between, type Solid } from "./sight";
 
-export const SHOTS = ["wide", "two", "close", "face", "over-shoulder", "hand"] as const;
+export const SHOTS = ["far", "wide", "two", "close", "face", "over-shoulder", "hand"] as const;
 export type ShotName = (typeof SHOTS)[number];
 export const MOVES = ["still", "in", "out", "orbit-left", "orbit-right", "handheld", "jolt"] as const;
 export type MoveName = (typeof MOVES)[number];
@@ -25,6 +26,7 @@ const FOV = 40;
 const HALF = Math.tan((FOV * Math.PI) / 360);
 /** For each shot: room beside the people (units), the nearest the camera comes on a tall and on a wide picture, how high it looks, how high it stands (degrees) and its blur. */
 const FRAMES = {
+	far: { pad: 1.9, near: [5.6, 5.4], y: 1.38, elevation: 2, blur: 0 },
 	wide: { pad: 1.9, near: [5.6, 5.4], y: 1.38, elevation: 7, blur: 0 },
 	two: { pad: 1.15, near: [4, 3.4], y: 1.33, elevation: 4, blur: 18 },
 	close: { pad: 1, near: [3.3, 2.5], y: 1.33, elevation: 4, blur: 38 },
@@ -90,11 +92,33 @@ function clearest(stands: readonly Stand[], looks: readonly Look[], size: number
 	return best && { stand: best.stand, blocked: best.share > GONE && best.blocked };
 }
 
+type Walls = NonNullable<Setting["walls"]>;
+/** Whether a camera can stand there. */
+const withinWalls = (walls: Walls | undefined, x: number, z: number) => !walls || (z > walls.back && (Math.abs(x) < walls.side || (walls.open !== undefined && z > walls.open)));
+
+/**
+ * From where something `rises` high is seen whole behind the people, whose feet are at 0. Captions stay off them: on a wide picture
+ * and before something low the people are above the words, on a tall one before something high below them.
+ */
+function wholeOf(rises: number, aspect: number): { y: number; distance: number } {
+	const seen = (y: number, distance: number) => ({ y: Math.round(y * 100) / 100, distance: Math.round(distance * 100) / 100 });
+	if (aspect >= 1) { const distance = Math.max(9, Math.min(24, rises / (HALF * 1.55))); return seen(distance * HALF * 0.55, distance); }
+	const near = Math.max(9, rises / (HALF * 1.42));
+	if (near < 17) return seen(near * HALF * 0.42, near);
+	const distance = Math.max(17, Math.min(23, (rises - 2.1) / (HALF * 1.61)));
+	return seen(2.1 + distance * HALF * 0.61, distance);
+}
+
 /** Where the camera of a shot looks and stands. `solids`: what stands there and may hide one person. */
-export function viewOf({ shot, on, from, to, move, lens = "natural", angle = "level", uses }: Shot, people: readonly Person[], canvas: { width: number; height: number }, walls?: { side: number; back: number }, solids: readonly Solid[] = []): Stood {
+export function viewOf({ shot, on, from, to, move, lens = "natural", angle = "level", uses }: Shot, people: readonly Person[], canvas: { width: number; height: number }, walls?: Walls, solids: readonly Solid[] = [], rises?: number): Stood {
 	const time = (from + to) / 2, aspect = canvas.width / canvas.height, { pad, near } = FRAMES[shot], elevation = FRAMES[shot].elevation + ANGLES[angle];
 	// Another lens stands nearer or further, so the people stay as large.
 	const lensed = HALF / Math.tan((LENSES[lens] * Math.PI) / 360);
+	if (shot === "far") {
+		if (rises !== undefined) { const { y, distance } = wholeOf(rises, aspect); return { x: 0, z: 0, y, distance: distance * lensed, orbit: 0, elevation, blocked: false }; }
+		// Of a place that is no more than what is around them.
+		return viewOf({ shot: "wide", on, from, to, move, lens, angle }, people, canvas, walls, solids);
+	}
 	const seen = on.map((name) => people.find((person) => person.name === name)!), places = seen.map((person) => person.at(time));
 	// Somebody who walks during a shot of several is in the picture from its first moment to its last, unless they come from outside.
 	const wholly = shot === "wide" || on.length > 1 ? seen.flatMap((person) => [from + 0.05, to - 0.05].map((at) => person.at(at))).filter(({ x }) => Math.abs(x) < 4) : [];
@@ -110,7 +134,7 @@ export function viewOf({ shot, on, from, to, move, lens = "natural", angle = "le
 	}
 	const large = shot === "face" || shot === "close" ? Math.max(1, ...seen.map(({ head = 1 }) => (shot === "face" ? head : (1 + head) / 2))) : 1;
 	const y = (seen.length ? seen.reduce((sum, { neck = NECK }) => sum + neck, 0) / seen.length : NECK) + (FRAMES[shot].y - NECK) * large;
-	const inside = (orbit: number, distance: number) => !walls || (Math.abs(x + Math.sin(radians(orbit)) * distance) < walls.side && z + Math.cos(radians(orbit)) * distance > walls.back);
+	const inside = (orbit: number, distance: number) => withinWalls(walls, x + Math.sin(radians(orbit)) * distance, z + Math.cos(radians(orbit)) * distance);
 	if (shot === "over-shoulder") {
 		const [behind] = places, faced = seen[1] ?? people.find(({ name }) => name !== on[0]), other = faced?.at(time) ?? { x: behind.x, z: behind.z + 1.5 };
 		// Past a large head one sees nobody from as near as past a small one.
@@ -123,7 +147,7 @@ export function viewOf({ shot, on, from, to, move, lens = "natural", angle = "le
 		const off = half.x * right.x + half.z * right.z, wide = ((whole * (move === "in" ? 0.88 : 1) - half.x * ahead.x - half.z * ahead.z) * HALF * aspect) / lensed;
 		const nearer = Math.sign(off) * Math.min(Math.abs(off), Math.max(0, Math.abs(off) + 0.34 * (faced?.head ?? 1) - wide * 0.94)), from = { x: behind.x + half.x + right.x * nearer, z: behind.z + half.z + right.z * nearer };
 		// Between walls it comes nearer rather than go through one.
-		const stands = (away: number) => !walls || (Math.abs(from.x + Math.sin(radians(orbit)) * away) < walls.side && from.z + Math.cos(radians(orbit)) * away > walls.back);
+		const stands = (away: number) => withinWalls(walls, from.x + Math.sin(radians(orbit)) * away, from.z + Math.cos(radians(orbit)) * away);
 		const distance = [1, 0.92, 0.84, 0.76, 0.68].map((share) => whole * share).find(stands) ?? whole * 0.6;
 		return { ...from, y: y - low, distance, orbit, elevation, blocked: false };
 	}
@@ -191,14 +215,13 @@ const momentsOf = (from: number, to: number): number[] => { const many = Math.mi
 /** How far from straight before a machine the camera of a hand stands, in degrees. */
 const ALONG = 76;
 /** Near a hand and what it holds: from the side when it is at something that stands there, or else from the viewer's side, past everybody. */
-function viewOfHand(at: Spot, who: Person, { time, distance, elevation, uses, walls, solids, looks }: { solids: readonly Solid[]; /** Where the hand is during the shot. */ looks: readonly Look[]; time: number; distance: number; elevation: number; uses?: Shot["uses"]; walls?: { side: number; back: number } }): Stood {
+function viewOfHand(at: Spot, who: Person, { time, distance, elevation, uses, walls, solids, looks }: { solids: readonly Solid[]; /** Where the hand is during the shot. */ looks: readonly Look[]; time: number; distance: number; elevation: number; uses?: Shot["uses"]; walls?: Walls }): Stood {
 	const body = who.at(time), way = uses ? degrees(Math.atan2(uses.x - body.x, uses.z - body.z)) : upright(who.facing(time));
 	// Along the front of a machine, which is not where they stand from it: from behind them, the hand would hide what it holds.
 	const front = uses?.front ? degrees(Math.atan2(uses.front[0], uses.front[2])) : way + 180;
 	const [start, other] = uses || Math.abs(way) > 100 ? [front + ALONG, front - ALONG].map(upright).sort((a, b) => Math.abs(a) - Math.abs(b)) : [way * 0.4];
 	const clear = (orbit: number, away: number) => {
-		const dx = Math.sin(radians(orbit)), dz = Math.cos(radians(orbit));
-		return !walls || (Math.abs(at.x + dx * away) < walls.side && at.z + dz * away > walls.back);
+		return withinWalls(walls, at.x + Math.sin(radians(orbit)) * away, at.z + Math.cos(radians(orbit)) * away);
 	};
 	// From above when it is hidden from all around, and last from the other side.
 	const stands = [[start, 0], [start, 20], ...(other === undefined ? [] : [[other, 0]])].flatMap(([from, up]) => [1, 0.8].flatMap((share) => [0, 15, -15, 30, -30, 45, -45, 60, -60].filter((turn) => clear(from + turn, distance * share)).map((turn) => ({ distance: distance * share, orbit: from + turn, elevation: elevation + up }))));
@@ -213,9 +236,9 @@ export function inPicture(shot: Shot, { x, z, distance, orbit }: View, canvas: {
 }
 
 /** The camera clips of a scene, one after another. `pixels`: canvas pixels in one unit. */
-export function cameraClips(shots: readonly Shot[], people: readonly Person[], { canvas, pixels, id, seed, walls, solids }: { solids?: readonly Solid[]; canvas: { width: number; height: number }; pixels: number; id: string; seed: number; walls?: { side: number; back: number } }): AgentElement[] {
+export function cameraClips(shots: readonly Shot[], people: readonly Person[], { canvas, pixels, id, seed, walls, solids, rises }: { solids?: readonly Solid[]; rises?: number; canvas: { width: number; height: number }; pixels: number; id: string; seed: number; walls?: Walls }): AgentElement[] {
 	return shots.map((shot, i) => {
-		const view = viewOf(shot, people, canvas, walls, solids), length = shot.to - shot.from, last = Math.round((length - 1 / 30) * 1e4) / 1e4;
+		const view = viewOf(shot, people, canvas, walls, solids, rises), length = shot.to - shot.from, last = Math.round((length - 1 / 30) * 1e4) / 1e4;
 		const place = { "transform.positionX": Math.round(view.x * pixels), "transform.positionY": Math.round(-view.y * pixels), "transform.positionZ": Math.round(view.z * pixels) };
 		const keyframes: NonNullable<AgentElement["keyframes"]> = [];
 		const glide = (path: string, from: number, to: number) => keyframes.push({ path, time: 0, value: Math.round(from * 1000) / 1000, easing: "linear" }, { path, time: last, value: Math.round(to * 1000) / 1000 });
@@ -270,12 +293,14 @@ export function nearerShots(shots: readonly Shot[], lines: readonly Line[]): { s
 	return { shots: out, cuts };
 }
 
+/** How long a building is seen whole before anything else, in seconds. */
+const OPENING = 1.5;
 /**
  * Shots for a scene nobody planned. Each has a reason: where we are, who speaks, a shout (near, wide and from below), and
  * slowly nearer on the last line. The camera stands still otherwise. On a tall picture two people side by side are too
- * small, so they are seen over a shoulder.
+ * small, so they are seen over a shoulder. `opens`: a building nobody has seen yet, which is shown whole first.
  */
-export function planShots({ length, people, lines, loud, first, tall }: { length: number; people: readonly string[]; lines: readonly Line[]; loud: readonly { who: string; at: number }[]; first: boolean; tall: boolean }): Shot[] {
+export function planShots({ length, people, lines, loud, first, tall, opens }: { opens?: boolean; length: number; people: readonly string[]; lines: readonly Line[]; loud: readonly { who: string; at: number }[]; first: boolean; tall: boolean }): Shot[] {
 	type Cut = Omit<Shot, "from" | "to"> & { at: number };
 	const cuts: Cut[] = [], SHOUT = { shot: "face", move: "jolt", lens: "wide", angle: "low" } as const;
 	const speaking = lines.filter(({ who }) => people.includes(who)), opening = speaking[0], closing = speaking[speaking.length - 1];
@@ -318,5 +343,8 @@ export function planShots({ length, people, lines, loud, first, tall }: { length
 		}
 		cuts.push({ at: event.at, shot: "close", on: [event.who], move: "still" });
 	}
-	return cuts.map(({ at, ...cut }, i): Shot => ({ ...cut, from: at, to: cuts[i + 1]?.at ?? length }));
+	const shots = cuts.map(({ at, ...cut }, i): Shot => ({ ...cut, from: at, to: cuts[i + 1]?.at ?? length }));
+	if (!opens || shots[0].to < OPENING) return shots;
+	const until = shots[0].to < OPENING + 1 ? shots[0].to : OPENING;
+	return [{ shot: "far", on: [...people], move: "still", from: 0, to: until }, ...(until < shots[0].to ? [{ ...shots[0], from: until }] : []), ...shots.slice(1)];
 }

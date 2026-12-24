@@ -4,10 +4,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { makeBuilding } from "@/agent/building";
 import { glbJsonRange } from "@/model3d/bones";
+import { areasOf, onStage, setOf } from "./areas";
 import { readLitematic } from "./building";
 import { brightest, buildingGlb } from "./building-glb";
 import { findMinecraft, looksOf, readPack } from "./jar";
-import { MADE_GAME, madeJar, madeLitematic, madePicture } from "./made-up";
+import { MADE_GAME, madeHouse, madeJar, madeLitematic, madePicture } from "./made-up";
 import { blockFaces } from "./shapes";
 
 const looks = looksOf("made up", [readPack(madeJar(MADE_GAME))]);
@@ -73,6 +74,43 @@ test("only faces that can be seen are in the model, glass beside glass is one pa
 	expect(brightest(Array.from({ length: 40 }, (_, i) => ({ at: [i * 9, 0, 0], color: "#ffffff", level: 14 }))).length).toBeLessThanOrEqual(12);
 });
 
+test("people can act before the door of a building and in its room, with nothing between them and the camera", () => {
+	const house = readLitematic(madeHouse()), [front, inside, ...more] = areasOf(house, looks);
+	expect(more).toHaveLength(0);
+	// Before the door, which is behind them, on the field.
+	expect(front).toMatchObject({ name: "front", inside: false, faces: "south", ground: { y: 1, block: { name: "brick" } } });
+	const [doorX, , doorZ] = onStage(front, [7.5, 1, 9.5]);
+	expect(Math.abs(doorX)).toBeLessThanOrEqual(2);
+	expect(doorZ).toBeLessThan(-2);
+	expect(front.at[1]).toBe(1);
+	expect(inside).toMatchObject({ name: "inside", inside: true, floor: 34 });
+	expect(inside.what).toContain("chest");
+	expect(Object.keys(inside.spots)).toEqual(expect.arrayContaining(["left", "middle", "right", "chest", "door", "off-left"]));
+	// Every spot in the room is on its floor, and whoever stands at the chest is beside it.
+	const [dx, dz] = { south: [0, 1], north: [0, -1], east: [1, 0], west: [-1, 0] }[inside.faces], place = ({ x, z }: { x: number; z: number }) => [inside.at[0] + x * dz + z * dx, inside.at[2] - x * dx + z * dz];
+	for (const [name, spot] of Object.entries(inside.spots)) if (!name.startsWith("off-")) { const [x, z] = place(spot); expect(x > 4 && x < 11 && z > 4 && z < 9 && !(x < 5 && z < 5)).toBe(true); }
+	const [x, z] = place(inside.spots.chest);
+	expect(Math.hypot(x - 4.5, z - 4.5)).toBeLessThan(1.1);
+	// Whoever looks at the chest looks at the chest, not at where one stands beside it.
+	const chest = inside.spots.chest.looks!, [chestX, chestZ] = place(chest);
+	expect(Math.hypot(chestX - 4.5, chestZ - 4.5)).toBeLessThan(0.1);
+	expect(chest.y).toBe(0.5);
+	// The front knows how high the building is; a room does not.
+	expect(front.rises).toBeGreaterThan(2);
+	expect(inside.rises).toBeUndefined();
+	// The wall on the camera's side is gone, its floor is not.
+	const set = setOf(house, inside);
+	set.each((_, ...at) => { const [, y, near] = onStage(inside, at.map((each) => each + 0.5) as [number, number, number]); expect(y > 0 && near > inside.front).toBe(false); });
+	expect(set.at(7, 0, 14)?.name).toBe("brick");
+	const { glb, solids } = buildingGlb(house, looks, inside), { from, to } = glbJsonRange(glb.subarray(0, 20)), json = JSON.parse(new TextDecoder().decode(glb.subarray(from, to)));
+	expect(json.nodes[0].rotation).toHaveLength(4);
+	expect(solids.length).toBeGreaterThan(1);
+	// The field goes on around it, out to the sky.
+	expect(Math.max(...json.meshes[0].primitives.map(({ attributes }: { attributes: { POSITION: number } }) => json.accessors[attributes.POSITION].max[0]))).toBeGreaterThan(40);
+	// A block in the air has no room, and still somewhere to stand before it.
+	expect(areasOf(one("minecraft:brick"), looks)).toMatchObject([{ name: "front" }]);
+});
+
 test("the newest game on the computer is found, a resource pack comes before it, and nothing else is opened", async () => {
 	const versions = path.join(folder, "home", ".minecraft", "versions"), jar = madeJar(MADE_GAME, 1_100_000);
 	for (const [version, body] of [["1.9.4", jar], ["1.20.10", jar], ["1.20.9", jar], ["1.21", new Uint8Array(20)], ["1.22-fabric", jar]] as const) {
@@ -96,6 +134,8 @@ test("make_building saves the model and says what it could not show, or what is 
 	const env = { BOPENCUT_MINECRAFT: game }, made = await makeBuilding({ name: "hut", file: "hut.litematic", replace: false }, files, env);
 	expect(made).toMatchObject({ model: "models/hut.glb", looks: "Minecraft made", size: { wide: 2, high: 2, deep: 2 }, blocks: 6, left: "2 never_seen", asset: { path: "models/hut.glb", type: "model", name: "hut" } });
 	expect(made.entities).toContain("1 left out");
+	expect(made.areas.front).toContain("Spots: left, middle, right");
+	expect(made.act).toContain('the scene place "hut.litematic"');
 	expect((await fs.stat(path.join(files, "models", "hut.glb"))).size).toBe(made.bytes);
 	await expect(makeBuilding({ name: "hut", file: "hut.litematic", replace: false }, files, env)).rejects.toThrow("Pass replace: true");
 	await expect(makeBuilding({ name: "b", file: "hut.litematic", replace: false }, files, { BOPENCUT_MINECRAFT: path.join(folder, "gone.jar") })).rejects.toThrow("was not found on this computer");

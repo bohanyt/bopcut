@@ -9,7 +9,7 @@ export type ColorName = keyof typeof COLORS;
 
 /** `#rrggbb` or a name of COLORS; null for anything else. */
 export function readColor(value: unknown): Rgb | null {
-	const hex = typeof value === "string" ? (Object.hasOwn(COLORS, value) ? COLORS[value as ColorName] : value) : "";
+	const hex = value === "gray" ? COLORS.grey : typeof value === "string" ? (Object.hasOwn(COLORS, value) ? COLORS[value as ColorName] : value) : "";
 	const [, digits] = /^#([0-9a-f]{6})$/i.exec(hex) ?? [];
 	return digits ? [0, 2, 4].map((at) => Number.parseInt(digits.slice(at, at + 2), 16)) as Rgb : null;
 }
