@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { areaBox, characterView, cleanMask, evenPooling, maskBoxes, overlaidBoxes, squareAround, steadyMask, wholeView, within } from "./matte-shape";
+import { areaBox, characterView, cleanMask, dropSpecks, evenPooling, maskBoxes, overlaidBoxes, squareAround, steadyMask, wholeView, within } from "./matte-shape";
 
 const SIDE = 100;
 function mask(draw: (set: (x: number, y: number, value: number) => void) => void) {
@@ -27,6 +27,11 @@ test("a mask is firm with a soft edge, and loses specks and pinholes but no real
 	expect(at(cleaned, 42, 42)).toBe(0);
 	expect(at(cleaned, 81, 81)).toBe(0);
 	expect(at(cleaned, 83, 81)).toBe(0);
+});
+
+test("a thin line left of another character goes, and the character stays", () => {
+	const left = dropSpecks(mask((set) => { block(set, 20, 20, 30); set(19, 25, 0.4); for (let y = 60; y < 80; y++) set(70, y, 0.9); }), SIDE);
+	expect([at(left, 25, 25), at(left, 19, 25), at(left, 70, 70)]).toEqual([1, expect.closeTo(0.4), 0]);
 });
 
 test("each character's box is in the picture's pixels, and an empty mask has none", () => {

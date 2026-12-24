@@ -8,7 +8,8 @@ import { maskMode } from "@/masks/modes";
 import type { ElementRef, TimelineElement } from "@/timeline/types";
 import { generateUUID } from "@/utils/id";
 import { hasSubject } from "./cut-out-subject";
-import { runClipTool, safeFileName } from "./clip-tool";
+import { runClipTool, safeFileName, sentRange } from "./clip-tool";
+import type { SourceRect } from "@/reframe/split-layout";
 
 type CharacterAnswer = { cutout: string; duration?: number };
 type Translate = ReturnType<typeof getBrowserTranslator>;
@@ -22,6 +23,9 @@ export function characterStage(stage: string, name: string, t: Translate): strin
 	if (stage === "putting the cutout together") return t("character.joining", { name });
 	return stage === "looking for the character" ? t("character.running", { name }) : null;
 }
+
+/** Whether a part of the picture is large enough to look for a character in. */
+export const usableBox = ({ width, height }: { width: number; height: number }) => width >= 0.02 && height >= 0.02;
 
 /**
  * The part of its picture that a clip shows through one upright rectangle mask, in fractions: the person framed the
@@ -38,14 +42,27 @@ export function framedArea(element: TimelineElement) {
 	if (rotation % 360 !== 0 || Object.keys(element.animations ?? {}).some((path) => path.startsWith("masks."))) return undefined;
 	const left = Math.max(0, 0.5 + centerX - width / 2), top = Math.max(0, 0.5 + centerY - height / 2);
 	const area = { x: left, y: top, width: Math.min(1, 0.5 + centerX + width / 2) - left, height: Math.min(1, 0.5 + centerY + height / 2) - top };
-	return area.width < 0.02 || area.height < 0.02 ? undefined : area;
+	return usableBox(area) ? area : undefined;
 }
 
-/** Cuts the character out of a video clip or a picture and lays the cutout above it. */
-export function cutOutClipCharacter({ editor, clip, fetchImpl = fetch, everyMs = 1500 }: { editor: EditorCore; clip: ElementRef; fetchImpl?: typeof fetch; everyMs?: number }) {
+/**
+ * Cuts the character out of a video clip or a picture and lays the cutout above it. `picked`: only the one that `area` (in
+ * fractions of the picture) is around at the second `at` of the file, wherever they go in the clip.
+ */
+export function cutOutClipCharacter({ editor, clip, picked, fetchImpl = fetch, everyMs = 1500 }: {
+	editor: EditorCore; clip: ElementRef; picked?: { area: SourceRect; at: number }; fetchImpl?: typeof fetch; everyMs?: number;
+}) {
 	const t = getBrowserTranslator(), run = generateUUID();
 	return runClipTool<CharacterAnswer>({
-		editor, clip, tool: "character", t, fetchImpl, accepts: hasSubject, options: (element) => { const area = framedArea(element); return { run, ...(area && { area }) }; },
+		editor, clip, tool: "character", t, fetchImpl, accepts: hasSubject, options: (element) => {
+			if (picked) {
+				// The clip may have been trimmed while the box was drawn.
+				const range = sentRange(element);
+				return { run, area: picked.area, at: range ? Math.min(range.end, Math.max(range.start, picked.at)) : 0 };
+			}
+			const area = framedArea(element);
+			return { run, ...(area && { area }) };
+		},
 		files: (answer, name) => {
 			const picture = answer.cutout.endsWith(".png");
 			return [{

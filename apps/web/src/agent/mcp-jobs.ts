@@ -14,7 +14,7 @@ import type { DraftContext } from "./mcp-drafts";
 import { type FolderUpdate, updateFromFolder } from "./update-folder-server";
 import { separateCommand, separateName } from "./separate";
 import { denoiseCommand, isDenoiseChoice } from "./denoise";
-import { cutOutCharacter as cutOutCharacterOf, readArea } from "./character-cutout";
+import { cutOutCharacter as cutOutCharacterOf, readArea, readPicked } from "./character-cutout";
 import { cutoutCommand } from "./cutout";
 import { isUpscaleFactor, upscaleCommand } from "./upscale";
 import { imageTo3dCommand } from "./image-to-3d";
@@ -486,7 +486,9 @@ export const cutOutSubject = (args: Args, context: JobContext) => {
 
 /** cut_out_character: the hidden browser runs the model, so it needs no setting; a slow graphics card gets an hour. */
 export const cutOutCharacter = (args: Args, context: JobContext) => {
-	const input = { ...rangeInput(args), area: readArea(args.area) };
+	const range = rangeInput(args), area = readArea(args.area);
+	readPicked(args.at, { ...range, area });
+	const input = { ...range, area, at: args.at as number | undefined };
 	return rangeJob("cutout", input, "cutting out", "cutting out the character",
 		(signal, says) => cutOutCharacterOf(input, context.filesRoot, signal, { origin: context.origin, launch: context.launch, stage: says }), context, UPSCALE_TIMEOUT_MS);
 };

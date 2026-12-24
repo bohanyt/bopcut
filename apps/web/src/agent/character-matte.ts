@@ -1,9 +1,12 @@
 // The page of the hidden browser that cuts a drawn character (an anime character, a VTuber) out of a video: it runs the
 // model on every frame on the graphics card and answers with a matte, a video as long as the one it read, white where the
 // character is. character-cutout.ts starts it and joins the matte with the picture.
-import { AutoModel, env, Tensor } from "@huggingface/transformers";
+import { Tensor } from "@huggingface/transformers";
 import { ALL_FORMATS, BlobSource, BufferTarget, CanvasSource, getFirstEncodableVideoCodec, Input, Mp4OutputFormat, Output, QUALITY_VERY_HIGH, VideoSampleSink, WebMOutputFormat } from "mediabunny";
-import { type Area, areaBox, characterView, cleanMask, evenPooling, MASK_SIDE, maskBoxes, overlaidBoxes, type Square, squareAround, steadyMask, wholeView, within } from "./matte-shape";
+import { followCharacter } from "./character-follow";
+import { type Followed, type FollowFile, followViews, keepFollowed, SHAPE_SIDE, shapeColors, shapesAt } from "./follow-shape";
+import { loadGraph, needGraphicsCard } from "./hidden-model";
+import { type Area, areaBox, characterView, cleanMask, dropSpecks, evenPooling, MASK_SIDE, maskBoxes, overlaidBoxes, type Square, squareAround, steadyMask, wholeView, within } from "./matte-shape";
 
 /** The longest side of the matte: ffmpeg scales it to the picture. */
 const MATTE_SIDE = 1920;
@@ -11,39 +14,15 @@ const MATTE_SIDE = 1920;
 const LOOKS = [6, 12] as const, LOOK_EVERY = 5;
 /** Above this many frames a second, every second frame keeps the mask before it. */
 const MOST_FPS = 31;
+/** The fine model has at least this share of a picked character that is drawn. */
+const LEAST_DRAWN = 0.3;
 
 type Report = (body: { stage: string } | { done: number; total: number }) => void;
 type Mask = (draw: (context: OffscreenCanvasRenderingContext2D) => void) => Promise<Float32Array>;
 
-/** Reads the model file. */
-async function readBytes(url: string): Promise<Uint8Array<ArrayBuffer>> {
-	const response = await fetch(url, { cache: "no-store" });
-	if (!response.ok) throw new Error(`The model could not be read (HTTP ${response.status}).`);
-	return new Uint8Array(await response.arrayBuffer());
-}
-
 /** The model, ready on the graphics card. */
 async function loadModel(modelUrl: string): Promise<Mask> {
-	const { gpu } = navigator as Navigator & { gpu?: { requestAdapter(options: object): Promise<{ info?: { isFallbackAdapter?: boolean } } | null> } };
-	const adapter = await gpu?.requestAdapter({ powerPreference: "high-performance" });
-	// A fallback adapter draws on the processor, minutes for every second of video.
-	if (!adapter || adapter.info?.isFallbackAdapter) throw new Error("This needs a graphics card that Chrome or Edge can use, and the hidden browser found none.");
-	// The server has the model file: nothing is asked of the model hub, and nothing is kept in the browser.
-	env.allowLocalModels = true;
-	env.allowRemoteModels = false;
-	env.useBrowserCache = false;
-	env.useCustomCache = true;
-	env.customCache = {
-		async match(url: string) {
-			if (!String(url).endsWith(".onnx")) return undefined;
-			const bytes = await readBytes(modelUrl);
-			evenPooling(bytes);
-			return new Response(bytes, { headers: { "Content-Length": String(bytes.length) } });
-		},
-		async put() {},
-	};
-	const options = { config: { model_type: "custom" }, model_file_name: "model", subfolder: "", dtype: "fp32", device: "webgpu" };
-	const model = await AutoModel.from_pretrained("character", options as unknown as Parameters<typeof AutoModel.from_pretrained>[1]);
+	const model = await loadGraph("fine", { url: modelUrl, change: evenPooling });
 	const side = MASK_SIDE, count = side * side;
 	const context = new OffscreenCanvas(side, side).getContext("2d", { willReadFrequently: true })!;
 	const pixels = new Float32Array(3 * count);
@@ -58,7 +37,7 @@ async function loadModel(modelUrl: string): Promise<Mask> {
 			pixels[i + count] = data[i * 4 + 1] / 255;
 			pixels[i + 2 * count] = data[i * 4 + 2] / 255;
 		}
-		const result = await model({ img: new Tensor("float32", pixels, [1, 3, side, side]) }) as { mask: Tensor };
+		const result = await model({ img: new Tensor("float32", pixels, [1, 3, side, side]) });
 		return cleanMask(Float32Array.from(result.mask.data as Float32Array));
 	};
 }
@@ -81,8 +60,33 @@ function drawView(context: OffscreenCanvasRenderingContext2D, picture: CanvasIma
 	context.setTransform(1, 0, 0, 1, 0, 0);
 }
 
-/** The matte of a video. `still` is a picture held for a moment: one mask is enough for it. `area` is the part of the picture to cut out of; the rest is background. */
-export async function characterMatte({ video, modelUrl, still, area, report }: { video: Blob; modelUrl: string; still: boolean; area: Area | null; report: Report }): Promise<Uint8Array> {
+/** Draws the part `view` of a followed shape at a mask's size, and keeps of the mask what belongs to it. */
+function shapeKeeper(followed: Followed, width: number, height: number) {
+	const small = new OffscreenCanvas(SHAPE_SIDE, SHAPE_SIDE), onSmall = small.getContext("2d")!, colors = onSmall.createImageData(SHAPE_SIDE, SHAPE_SIDE);
+	const large = new OffscreenCanvas(MASK_SIDE, MASK_SIDE).getContext("2d", { willReadFrequently: true })!;
+	large.imageSmoothingQuality = "high";
+	return (mask: Float32Array, view: Square, time: number) => {
+		shapeColors(shapesAt(followed, time), colors.data);
+		onSmall.putImageData(colors, 0, 0);
+		large.fillStyle = "#000";
+		large.fillRect(0, 0, MASK_SIDE, MASK_SIDE);
+		drawView(large, small, view, width, height, false);
+		const kept = keepFollowed(mask, large.getImageData(0, 0, MASK_SIDE, MASK_SIDE).data, MASK_SIDE);
+		// While the character is out of sight, the edge of another one can be left.
+		dropSpecks(mask);
+		return kept;
+	};
+}
+
+/**
+ * The matte of a video. `still` is a picture held for a moment: one mask is enough for it. `area` is the part of the
+ * picture to cut out of; the rest is background. With `at`, a second of the video, `area` is a box around one character at that
+ * moment, who is followed from there wherever they go; `followUrl` has the files for it.
+ */
+export async function characterMatte({ video, modelUrl, followUrl, still, area, at, report }: {
+	video: Blob; modelUrl: string; followUrl: (file: FollowFile) => string; still: boolean; area: Area | null; at: number | null; report: Report;
+}): Promise<Uint8Array> {
+	await needGraphicsCard();
 	report({ stage: "loading the model" });
 	const maskOf = await loadModel(modelUrl);
 	const input = new Input({ source: new BlobSource(video), formats: ALL_FORMATS });
@@ -94,19 +98,42 @@ export async function characterMatte({ video, modelUrl, still, area, report }: {
 	const frame = new OffscreenCanvas(width, height), onFrame = frame.getContext("2d", { alpha: false })!;
 
 	report({ stage: "looking for the character" });
-	const part = area && areaBox(area, width, height), wide = part ? squareAround(part) : wholeView(width, height), looks = [];
-	const times = still ? 1 : Math.min(LOOKS[1], Math.max(LOOKS[0], Math.ceil((end - first) / LOOK_EVERY)));
-	for (let look = 0; look < times; look++) {
-		const sample = await sink.getSample(first + ((look + 0.5) / times) * (end - first));
-		if (!sample) continue;
-		sample.draw(onFrame, 0, 0, width, height);
-		sample.close();
-		looks.push(maskBoxes(await maskOf((context) => drawView(context, frame, wide, width, height, false)), wide));
+	const picked = area && at !== null ? (still ? first : first + Math.min(Math.max(0, at), Math.max(0, end - first - 0.001))) : null;
+	// A look of the model that follows takes about twice as long as a mask.
+	let ahead = 0;
+	const followed = area && picked !== null
+		? await followCharacter({ sink, first, end: still ? first : end, at: picked, box: area, url: followUrl, report: (done, looks) => { ahead = 2 * looks; report({ done: 2 * done, total: ahead + total }); }, check: async (shape) => {
+			const one = { from: picked, shapes: [shape] }, view = followViews(one, width, height)?.at(picked);
+			if (!view) throw new Error("No character was found in this box. Draw it around one whole character.");
+			// The fine model knows drawn characters only: told now, before minutes of work.
+			const sample = await sink.getSample(picked);
+			sample?.draw(onFrame, 0, 0, width, height);
+			sample?.close();
+			const mask = await maskOf((context) => drawView(context, frame, view, width, height, true));
+			if (shapeKeeper(one, width, height)(mask, view, picked) < LEAST_DRAWN) throw new Error("No drawn character was found in this box. This finds anime characters and VTubers, not real people.");
+		} })
+		: null;
+	const keep = followed && shapeKeeper(followed, width, height), views = followed && followViews(followed, width, height);
+	const part = area && !followed ? areaBox(area, width, height) : null;
+	let viewAt: (time: number) => Square;
+	if (views) {
+		viewAt = views.at;
+	} else {
+		const wide = part ? squareAround(part) : wholeView(width, height), looks = [];
+		const times = still ? 1 : Math.min(LOOKS[1], Math.max(LOOKS[0], Math.ceil((end - first) / LOOK_EVERY)));
+		for (let look = 0; look < times; look++) {
+			const sample = await sink.getSample(first + ((look + 0.5) / times) * (end - first));
+			if (!sample) continue;
+			sample.draw(onFrame, 0, 0, width, height);
+			sample.close();
+			looks.push(maskBoxes(await maskOf((context) => drawView(context, frame, wide, width, height, false)), wide));
+		}
+		// In an area the person chose, everything is meant; otherwise a VTuber over a game goes before the game's own characters.
+		const found = part ? looks.flat().map((box) => within(box, part)).filter((box) => box !== null) : overlaidBoxes(looks, width, height);
+		const view = characterView(found, width, height);
+		if (!view) throw new Error("No drawn character was found in this part. This finds anime characters and VTubers, not real people.");
+		viewAt = () => view;
 	}
-	// In an area the person chose, everything is meant; otherwise a VTuber over a game goes before the game's own characters.
-	const found = part ? looks.flat().map((box) => within(box, part)).filter((box) => box !== null) : overlaidBoxes(looks, width, height);
-	const view = characterView(found, width, height);
-	if (!view) throw new Error("No drawn character was found in this part. This finds anime characters and VTubers, not real people.");
 
 	const shrink = Math.min(1, MATTE_SIDE / Math.max(width, height)), even = (size: number) => Math.max(2, Math.round((size * shrink) / 2) * 2);
 	const matte = new OffscreenCanvas(even(width), even(height)), onMatte = matte.getContext("2d", { alpha: false })!;
@@ -119,10 +146,10 @@ export async function characterMatte({ video, modelUrl, still, area, report }: {
 	await output.start();
 
 	// A mask is written once the next one is known, which shows what was wrong in it alone (`steadyMask`).
-	type Held = { mask: Float32Array; times: { timestamp: number; duration: number }[] };
+	type Held = { mask: Float32Array; view: Square; times: { timestamp: number; duration: number }[] };
 	let before: Float32Array | null = null, held: Held | null = null, done = 0, masked = Number.NEGATIVE_INFINITY;
 	const across = matte.width / width, down = matte.height / height;
-	const write = async ({ mask, times }: Held) => {
+	const write = async ({ mask, view, times }: Held) => {
 		for (let i = 0; i < mask.length; i++) {
 			grey.data[i * 4] = grey.data[i * 4 + 1] = grey.data[i * 4 + 2] = Math.round(mask[i] * 255);
 			grey.data[i * 4 + 3] = 255;
@@ -141,7 +168,7 @@ export async function characterMatte({ video, modelUrl, still, area, report }: {
 		for (const { timestamp, duration } of times) {
 			await source.add(timestamp, duration);
 			done++;
-			if (done % 5 === 0 || done === total) report({ done, total });
+			if (done % 5 === 0 || done === total) report({ done: ahead + done, total: ahead + total });
 		}
 	};
 	for await (const sample of sink.samples()) {
@@ -149,13 +176,15 @@ export async function characterMatte({ video, modelUrl, still, area, report }: {
 		if (still ? !held : timestamp - masked > 1 / MOST_FPS) {
 			masked = timestamp;
 			sample.draw(onFrame, 0, 0, width, height);
-			const mask: Float32Array = await maskOf((context) => drawView(context, frame, view, width, height, true));
+			const view = viewAt(timestamp), mask: Float32Array = await maskOf((context) => drawView(context, frame, view, width, height, true));
+			keep?.(mask, view, timestamp);
 			if (held) {
-				if (before) steadyMask(before, held.mask, mask);
+				// Masks of a square that moves do not line up.
+				if (before && !views?.moves) steadyMask(before, held.mask, mask);
 				await write(held);
 				before = held.mask;
 			}
-			held = { mask, times: [] };
+			held = { mask, view, times: [] };
 		}
 		sample.close();
 		held?.times.push({ timestamp, duration });
