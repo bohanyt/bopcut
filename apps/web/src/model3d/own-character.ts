@@ -80,6 +80,10 @@ export type RigJoint = "Body" | "Chest" | "Head" | "ArmR" | "ForearmR" | "HandR"
 export type Rig = { joints: Partial<Record<RigJoint, { on?: RigJoint; at: [number, number, number] }>>; hand: number; /** Whether its right hand has fingers that close around something. */ fingers?: boolean };
 const RIG: readonly RigJoint[] = ["Body", "Chest", "Head", "ArmR", "ForearmR", "HandR", "ArmL", "ForearmL", "HandL"];
 
+/** A leg that hangs straight down: where its hip is, seen from between the feet, and how long it is above and below the knee (0: it has none). */
+export type Leg = { hip: Vec3; upper: number; lower: number };
+export type Legs = Record<"R" | "L", Leg>;
+
 export type OwnCharacter = {
 	/** The file, with the things it holds in its right hand (see buildBlockyCharacter). */
 	build: (props?: readonly PropName[]) => Uint8Array;
@@ -87,7 +91,7 @@ export type OwnCharacter = {
 	joints: ReadonlySet<string>; missing: JointName[];
 	/** How high its neck and hips are, in units; and its head beside a blocky one, 1 (as large, or smaller) to 2. */
 	neck: number; hips: number; head: number;
-	rig: Rig;
+	rig: Rig; legs?: Legs;
 	/** The mouth it has while nothing else is asked for, when that is a part of its own. */
 	rest?: string;
 };
@@ -164,6 +168,7 @@ export function readOwnCharacter(glb: Uint8Array, parts: Readonly<Record<string,
 	}
 	const hip = middle(stands.get("LegR")?.place, stands.get("LegL")?.place)?.[1] ?? HIPS;
 
+	const leg = (side: "R" | "L"): Leg | null => { const hip = stands.get(`Leg${side}`)?.place, knee = stands.get(`Shin${side}`)?.place[1]; return hip && hip[1] > 0.05 ? { hip, upper: hip[1] - (knee ?? 0), lower: knee ?? 0 } : null; }, right = leg("R"), left = leg("L"), legs = right && left ? { R: right, L: left } : undefined;
 	const rig: Rig = { joints: {}, hand: 0.08 };
 	for (const name of RIG) {
 		const stand = stands.get(name), above = stand?.on && stands.get(stand.on);
@@ -181,7 +186,7 @@ export function readOwnCharacter(glb: Uint8Array, parts: Readonly<Record<string,
 	if (found.has("FingersR") || found.has("FingersL")) rig.hand = Math.max(rig.hand, 0.16);
 
 	return {
-		rig, ...(rests.length && { rest: rests[0] }), joints: new Set(found.keys()), missing: EXPECTED.filter((name) => !found.has(name)), neck: stands.get("Head")?.place[1] ?? NECK, hips: hip > 0.05 ? hip : HIPS, head: found.has("Head") && highest > top[1] ? Math.min(2, Math.max(1, ((highest - top[1]) * size) / HEAD)) : 1,
+		rig, ...(rests.length && { rest: rests[0] }), joints: new Set(found.keys()), legs, missing: EXPECTED.filter((name) => !found.has(name)), neck: stands.get("Head")?.place[1] ?? NECK, hips: hip > 0.05 ? hip : HIPS, head: found.has("Head") && highest > top[1] ? Math.min(2, Math.max(1, ((highest - top[1]) * size) / HEAD)) : 1,
 		build: (props = []) => {
 			const out = read(), list = (out.nodes ??= []), taken = new Set<string>([...JOINT_NAMES, ...found.keys(), "Character", ...props]);
 			// The names are the joints' now.

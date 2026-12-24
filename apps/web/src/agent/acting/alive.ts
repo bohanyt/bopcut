@@ -63,7 +63,7 @@ type Living = {
 	hips: number; seed: number; strength: number;
 };
 
-/** Adds it to the joints. Answers how far the hips go to the character's left on each frame (units); the legs lean against that already. */
+/** Adds it to the joints. Answers how far the hips go to the character's left on each frame (units); the feet stay (see feet.ts). */
 export function enliven({ joints, heading, hands, still, stands, hips, seed, strength }: Living): number[] {
 	const frames = heading.length, on = weight(frames, seed), more = (joint: keyof Angles, axis: 0 | 1 | 2, by: (i: number) => number) => { const values = joints[joint][axis]; for (let i = 0; i < frames; i++) values[i] += strength * by(i); };
 	// The body answers to where the hands go, a moment before they do.
@@ -93,13 +93,12 @@ export function enliven({ joints, heading, hands, still, stands, hips, seed, str
 		more(`fore${side}`, 0, (i) => -3.5 * (1 + drift(time(i), 0.58, seed + 4 * sign)) - Math.abs(0.12 * swing[i]));
 	}
 
-	// The hips go over the leg that carries, and both legs lean back to where the feet are; the other knee is loose.
+	// The hips go over the leg that carries; the other knee is loose.
 	const side = shift.map((value, i) => 0.032 * strength * value * stands[i] * (hips / 0.75));
 	for (const leg of ["R", "L"] as const) {
 		const loose = (i: number) => Math.max(0, leg === "R" ? shift[i] : -shift[i]) * stands[i];
 		more(`leg${leg}`, 0, (i) => -5 * loose(i));
 		more(`shin${leg}`, 0, (i) => 11 * loose(i));
-		joints[`leg${leg}`][2].forEach((value, i, values) => { values[i] = value - (Math.asin(limit(side[i] / hips, 0.5)) * 180) / Math.PI; });
 	}
 	return side;
 }

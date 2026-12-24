@@ -4,7 +4,7 @@
 import { PLACE_NAMES, type PlaceName, type SkyName, placeOf } from "@/model3d/blocky-place";
 import { PROPS, type PropName, propSpace } from "@/model3d/blocky-props";
 import { lookProblems } from "@/model3d/draw-skin";
-import { HIPS, JOINT_NAMES, type OwnCharacter } from "@/model3d/own-character";
+import { JOINT_NAMES, type OwnCharacter } from "@/model3d/own-character";
 import type { OwnThing } from "@/model3d/own-thing";
 import { CANVAS_UNITS } from "@/space3d/units";
 import type { AgentElement } from "../elements";
@@ -14,6 +14,7 @@ import { carried, frontOf, standing } from "./carry";
 import { BLOCKY_MOUTHS, changesOf, eyes, FEELING_NAMES, FELT, type Felt, readFace, wear } from "./faces";
 import { grip, moveFingers } from "./hands";
 import { GESTURE_NAMES, type GestureName, gesture, mouth, speak } from "./gestures";
+import { legsOf } from "./feet";
 import { LIGHTS, LIGHT_NAMES, type LightName, lightClips } from "./lights";
 import { type Heard, type Line, type LineInput, momentOf, spreadWords, timeLines } from "./said";
 import { type AngleName, ANGLES, type LensName, LENSES, MOVES, type MoveName, type Person, SHORTEST_SHOT, SHOTS, type Shot, type ShotName, cameraClips, nearerShots, planShots, viewOf } from "./shots";
@@ -366,7 +367,7 @@ export const mouthsOf = (own?: Pick<OwnCharacter, "joints" | "rest">): readonly 
 
 /** A model as a new file or as media of the project. */
 type Source = Pick<AgentElement, "asset" | "mediaId">;
-type Assets = { character: (name: string) => Source & { /** Somebody else's model (own-character.ts). */ own?: Pick<OwnCharacter, "joints" | "neck" | "hips" | "head"> & Partial<Pick<OwnCharacter, "rig" | "rest">> }; place: (name: PlaceName) => Source; thing?: (name: string) => Source & { own: OwnThing }; sky: (name: SkyName) => Source };
+type Assets = { character: (name: string) => Source & { /** Somebody else's model (own-character.ts). */ own?: Pick<OwnCharacter, "joints" | "neck" | "hips" | "head"> & Partial<Pick<OwnCharacter, "rig" | "rest" | "legs">> }; place: (name: PlaceName) => Source; thing?: (name: string) => Source & { own: OwnThing }; sky: (name: SkyName) => Source };
 type Built = { scenes: AgentElement[]; captions: AgentElement[]; shots: { at: number; shot: ShotName; on: string[] }[]; notes: string[] };
 
 /** The timeline of an animation without problems. `id` starts every agent_id, so making it again replaces it; `start`: where it goes. */
@@ -398,7 +399,7 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 			const towards = middle ? Math.max(-48, Math.min(48, (Math.atan2(middle.x - spot.x, Math.abs(middle.z - spot.z) + 0.6) * 180) / Math.PI)) : 0;
 			const turned = faces ? heading(who, faces, (name) => spotOf(scene.cast.find((each) => each.who === name)?.at ?? at)) : Math.round(towards);
 			const { own } = assets.character(who), low = [{ from: 0, low: spot.sit === true }];
-			const body = new Body(length, { ...spot, turned }, { ...(spot.sit && SIT), ...(holds && CARRY) }, index * 1.7 + order * 2.3, { rig: own?.rig ?? BLOCKY_RIG, halfLeg: (own?.hips ?? HIPS) / 2, alive: animation.alive });
+			const body = new Body(length, { ...spot, turned }, { ...(spot.sit && SIT), ...(holds && CARRY) }, index * 1.7 + order * 2.3, { rig: own?.rig ?? BLOCKY_RIG, legs: own?.legs ?? legsOf(own?.hips), alive: animation.alive });
 			stage.set(who, { body, head: own?.head ?? 1, holds, low, space, over: new Map(), held: [{ from: 0, what: holds }], sits: (time) => low.reduce((sits, step) => (step.from <= time ? step.low : sits), false) });
 		}
 
