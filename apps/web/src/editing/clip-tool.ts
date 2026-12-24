@@ -105,7 +105,7 @@ export async function runClipTool<Answer extends { duration?: number }>({ editor
 	/** The clip's scene, when the person may open another one meanwhile and `command` still changes this one. */
 	sceneId?: string;
 	/** More for the server, beside the clip's range (Reduce noise's strength, Upscale's scale). */
-	options?: Record<string, string | number | boolean>;
+	options?: Record<string, string | number | boolean> | ((element: SeparableClip | ImageElement) => Record<string, unknown>);
 	/** Seconds of the source to send on each side of the clip's range, so the clip can still be trimmed a little longer. */
 	handles?: number;
 	accepts: (element: TimelineElement) => element is SeparableClip | ImageElement;
@@ -147,7 +147,7 @@ export async function runClipTool<Answer extends { duration?: number }>({ editor
 		void follow.read(element.name, signal).then((text) => { if (asking && text) toast.loading(text, { ...notice, id }); }, () => {}).finally(() => { reading = false; });
 	}, follow.everyMs);
 	try {
-		const answer = await askClipTool<Answer>({ tool, body: { ...options, projectId, mediaId, ...sent }, signal, failed: say.failedServer, fetchImpl })
+		const answer = await askClipTool<Answer>({ tool, body: { ...(typeof options === "function" ? options(element) : options), projectId, mediaId, ...sent }, signal, failed: say.failedServer, fetchImpl })
 			.finally(() => { asking = false; clearInterval(followed); });
 		// Into Media, as files the person could have dropped there.
 		const session = { projectId, signal: sessionSignal };

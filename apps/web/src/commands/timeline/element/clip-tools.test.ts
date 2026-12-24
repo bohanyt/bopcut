@@ -16,7 +16,7 @@ const { CutOutSubjectCommand, SeparateVoiceCommand } = await import("@/commands/
 const { clipSourceRange } = await import("./separate-voice");
 const { separateClipVoice } = await import("@/editing/separate-voice");
 const { cutOutClipSubject } = await import("@/editing/cut-out-subject");
-const { characterStage, cutOutClipCharacter } = await import("@/editing/cut-out-character");
+const { characterStage, cutOutClipCharacter, framedArea } = await import("@/editing/cut-out-character");
 const { denoiseClip, loadDenoiseAi, resetDenoiseAi, useDenoiseAi } = await import("@/editing/denoise-clip");
 const { upscaleClip } = await import("@/editing/upscale-clip");
 const { reverseClip } = await import("@/editing/reverse-clip");
@@ -380,6 +380,18 @@ describe("Cut out character from the editor", () => {
 		const asked = followed.length;
 		await new Promise((resolve) => setTimeout(resolve, 10));
 		expect(followed.length).toBe(asked);
+	});
+
+	test("a clip framed by a rectangle mask sends that part of its picture", () => {
+		const box = { centerX: 0.35, centerY: 0.3, width: 0.3, height: 0.4, rotation: 0, scale: 1, feather: 0, inverted: false, strokeColor: "#fff", strokeWidth: 0, strokeAlign: "inside" };
+		const framed = (params: object = {}, more: object = {}) => framedArea({ ...video("cam", 0, 5), masks: [{ id: "m", type: "rectangle", params: { ...box, ...params } }], ...more } as VideoElement);
+		const area = framed()!;
+		expect([area.x, area.y, area.width, area.height].map((part) => Math.round(part * 1000) / 1000)).toEqual([0.7, 0.6, 0.3, 0.4]);
+		// A window past the picture's edge ends there.
+		expect(framed({ centerX: 0.5 })!.width).toBeCloseTo(0.15);
+		const facecam = { x: 0.1, y: 0.2, width: 0.3, height: 0.3 };
+		expect(framed({ canvasLocked: true }, { reframe: { facecam } })).toEqual(facecam);
+		for (const other of [framed({ canvasLocked: true }), framed({ rotation: 20 }), framed({ inverted: true }), framedArea(video("cam", 0, 5))]) expect(other).toBeUndefined();
 	});
 
 	test("the notice says how far the download and the cutout are, in the person's language", () => {
