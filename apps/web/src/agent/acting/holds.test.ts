@@ -60,6 +60,14 @@ test("pupils that glance stay before the white of a round eye, and one that is m
 	expect(all(clips).join("; ")).toMatch(/the right pupil of Ann goes behind the white of the eye, which is round\. Bring it 0\.00\d further to the front there: part\.PupilR\.positionZ/);
 });
 
+test("an elbow that is moved into its own body is told about, and one that holds, gives and takes is not in there", () => {
+	const { clips, all } = scene(box([0.17, 0.107, 0.004])), ann = clips.find(({ name }) => name === "Ann")!;
+	expect(all(clips).filter((says) => says.includes("elbow"))).toEqual([]);
+	const still = (value: number) => ({ keys: [{ time: 0, value, segmentToNext: "linear" }] }) as unknown as Clip["animations"][string];
+	Object.assign(ann.animations, { "part.ArmR.rotationX": still(-25), "part.ArmR.rotationY": still(0), "part.ArmR.rotationZ": still(65) });
+	expect(all(clips).join("; ")).toMatch(/Ann's right elbow is 0\.\d+ inside their body\. Swing it out: part\.ArmR\.rotationZ below 0/);
+});
+
 test("a thing nobody holds is not told about", () => {
 	const { clips, look } = scene(box([0.17, 0.107, 0.004])), thing = clips.find(({ name }) => name === "Thing")!;
 	thing.animations = {};

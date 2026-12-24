@@ -9,6 +9,7 @@ import { type Gltf, readOwnCharacter, readStanding, spaceOf, worldsOf } from "@/
 import { FINGERS, toLine } from "@/model3d/closing";
 import type { Follows } from "@/model3d/eyes";
 import { skinOf, Surface, trianglesOf } from "@/model3d/surface";
+import { depthIn, grownTrunk, type Trunk } from "@/model3d/trunk";
 import { CANVAS_UNITS } from "@/space3d/units";
 import { TICKS_PER_SECOND } from "@/wasm";
 import type { Clip } from "./kept";
@@ -36,15 +37,16 @@ export type Model = {
 	/** Its one top node, about which the editor turns and grows it. */ top: Placed;
 	/** The skin of its hands that have fingers, by the part that moves it; and the surface of a thing. */ hands?: Hand[]; surface?: Surface;
 	/** How far each pupil has to come to the front to stay before the white of its eye, moved by x and y. */ pupils?: { side: "R" | "L"; joint: string; lies: Follows }[];
+	/** Its body, as its chest has it. */ trunk?: Trunk;
 };
 type Hand = { side: "R" | "L"; pieces: { part: number; name: string; points: Vec3[]; /** How thick it is, in the space of its bone. */ thick: number }[] };
 
 /** The joint that a bone hangs on, by the name keyframes give it. */
 function jointOf({ parts }: Model, part: number): string { for (let at = part; at >= 0; at = parts[at].on) if (/^(Thumb|Index|Middle|Ring|Pinky|Fingers|Hand)[RL][23]?$/.test(parts[at].name)) return parts[at].name; return parts[part].name; }
-function pupilsOf(glb: Uint8Array): Model["pupils"] {
-	const { pupils = {}, came: { turned, size, names } } = readOwnCharacter(glb, {});
+function bodyOf(glb: Uint8Array): Pick<Model, "pupils" | "trunk"> {
+	const { rig, pupils = {}, came: { turned, size, names } } = readOwnCharacter(glb, {});
 	// One that looks to the side in its file moves its eyes along other axes.
-	return turned ? [] : SIDES.flatMap(([side]) => { const lies = pupils[side], joint = [...names].find(([, name]) => name === `Pupil${side}`)?.[0]; return lies && joint ? [{ side, joint, lies: (x: number, y: number) => lies(x * size, y * size) / size }] : []; });
+	return turned ? {} : { ...(rig.trunk && { trunk: grownTrunk(rig.trunk, 1 / size) }), pupils: SIDES.flatMap(([side]) => { const lies = pupils[side], joint = [...names].find(([, name]) => name === `Pupil${side}`)?.[0]; return lies && joint ? [{ side, joint, lies: (x: number, y: number) => lies(x * size, y * size) / size }] : []; }) };
 }
 /** What the hands of somebody, or the surface of a thing, have to be known for: whether they touch. It takes longer than the joints. */
 export function readSurface(glb: Uint8Array, model: Model): Model {
@@ -57,7 +59,7 @@ export function readSurface(glb: Uint8Array, model: Model): Model {
 		const pieces = skinOf(glb, new Set(mine.keys())).map(({ node, points }) => ({ part: mine.get(node)!, name: jointOf(model, mine.get(node)!), points: Array.from({ length: points.length / 3 }, (_, i) => [points[i * 3], points[i * 3 + 1], points[i * 3 + 2]] as Vec3) }));
 		return pieces.some(({ part }) => part !== root) ? [{ side, pieces: pieces.map((piece) => ({ ...piece, thick: Math.min(...[0, 1, 2].map((axis) => Math.max(...piece.points.map((at) => at[axis])) - Math.min(...piece.points.map((at) => at[axis])))) })) }] : [];
 	});
-	return { ...model, ...(hands.length && { hands }), ...([...model.named.keys()].some((name) => /pupil/i.test(name)) && { pupils: pupilsOf(glb) }) };
+	return { ...model, ...(hands.length && { hands }), ...bodyOf(glb) };
 }
 
 export function readModel(glb: Uint8Array): Model {
@@ -237,6 +239,11 @@ export function checkScene({ clips, models, canvas, length, over = [] }: { clips
 			}
 			const bends = (joint: string, least: number, wrong: (turn: Turn) => number | false, says: string | ((most: number) => string), when?: (time: number) => boolean) => { if (model.upright.has(joint)) watch(from, to, least, (time) => { const turn = (!when || when(time)) && actor.bend(joint, time); return turn ? wrong(turn) : false; }, (most) => `${name}'s ${word} ${typeof says === "string" ? says : says(most)}`, (time) => actor.at(joint, time)?.place); };
 			bends(`Forearm${side}`, 0.1, (turn) => upOf(turn, [0, -1, 0])[2] < -0.3 && 1, `elbow bends backwards. part.Forearm${side}.rotationX bends it forwards below 0`);
+			const { trunk } = model, elbowIn = (time: number) => {
+				const [chest, elbow] = [actor.at("Chest", time) ?? actor.at("Body", time), actor.at(`Forearm${side}`, time)], large = chest && Math.hypot(chest.turn[0], chest.turn[3], chest.turn[6]);
+				return trunk && chest && elbow && large ? depthIn(trunk, turned(back(chest.turn), minus(elbow.place, chest.place)).map((value) => value / large ** 2) as Vec3) * large : 0;
+			};
+			if (trunk) watch(from, to, 0.3, (time) => elbowIn(time) > 0.04 && elbowIn(time), (most) => `${name}'s ${word} elbow is ${units(most)} inside their body. Swing it out: part.Arm${side}.rotationZ ${side === "R" ? "below" : "above"} 0, or the hand further from the body`, (time) => actor.at(`Forearm${side}`, time)?.place);
 			bends(`Shin${side}`, 0.1, (turn) => upOf(turn, [0, -1, 0])[2] > 0.3 && 1, `knee bends forwards. part.Shin${side}.rotationX bends it backwards above 0`);
 			// Seen from near, an arm that breaks off at the wrist looks like the neck of a swan.
 			if (cameras.length) bends(`Hand${side}`, 0.5, (turn) => { const by = (Math.acos(Math.max(-1, Math.min(1, -upOf(turn, [0, -1, 0])[1]))) * 180) / Math.PI; return by > KINKED && by; }, (most) => `wrist is bent by ${Math.round(most)} degrees, and it is seen from near. Bring the elbow to where the forearm runs straight on into the hand`, (time) => nearHand(actor, side, time));

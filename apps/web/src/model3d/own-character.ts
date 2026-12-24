@@ -9,6 +9,7 @@ import { type Digits, digitOf, FINGERS } from "./closing";
 import { type Pinch, pinchOf } from "./pinch";
 import { type Follows, followsEye } from "./eyes";
 import { skinOf, trianglesOfEach } from "./surface";
+import { type Trunk, trunkOf } from "./trunk";
 import { GlbWriter, glbOf } from "./glb-writer";
 
 export type Vec3 = [number, number, number];
@@ -84,7 +85,7 @@ function turnDown(direction: Vec3): Matrix {
 
 /** The joints that say where a character's hands and head are, each with the one it hangs on and its place there (units), and how far the fingers reach past the wrist. */
 export type RigJoint = "Body" | "Chest" | "Head" | "ShoulderR" | "ArmR" | "ForearmR" | "HandR" | "ShoulderL" | "ArmL" | "ForearmL" | "HandL";
-export type Rig = { joints: Partial<Record<RigJoint, { on?: RigJoint; at: [number, number, number] }>>; hand: number; /** Whether its right hand has fingers that close around something. */ fingers?: boolean; /** The forearms whose skin turns with the hand. */ twists?: readonly ("R" | "L")[]; /** How its right hand holds something thin. */ pinch?: Pinch; /** The end of its right index finger, stretched, as its wrist has it. */ finger?: [number, number, number]; /** How far its palm comes out to its side. */ palm?: number; /** Its right hand, when that has fingers of their own that bend. */ digits?: Digits };
+export type Rig = { joints: Partial<Record<RigJoint, { on?: RigJoint; at: [number, number, number] }>>; hand: number; /** Whether its right hand has fingers that close around something. */ fingers?: boolean; /** The forearms whose skin turns with the hand. */ twists?: readonly ("R" | "L")[]; /** How its right hand holds something thin. */ pinch?: Pinch; /** The end of its right index finger, stretched, as its wrist has it. */ finger?: [number, number, number]; /** How far its palm comes out to its side. */ palm?: number; /** Its right hand, when that has fingers of their own that bend. */ digits?: Digits; /** Its body, which no elbow goes into. */ trunk?: Trunk };
 const RIG: readonly RigJoint[] = ["Body", "Chest", "Head", "ShoulderR", "ArmR", "ForearmR", "HandR", "ShoulderL", "ArmL", "ForearmL", "HandL"];
 
 /** A leg that hangs straight down: where its hip is, seen from between the feet, and how long it is above and below the knee (0: it has none). */
@@ -223,6 +224,16 @@ export function readOwnCharacter(glb: Uint8Array, parts: Readonly<Record<string,
 	if (palm.length) rig.palm = Math.max(...palm);
 	const index = found.get("IndexR"), end = index !== undefined && handR && endOf(glb, to, json, worlds, index, placed);
 	if (end) { const tip = at(handR.turned, minus(end, handR.place)); if (Math.hypot(...tip) < 2 * rig.hand) rig.finger = tip; }
+
+	// Every bone between the hips and the neck carries the body, whatever it is called.
+	const chest = stands.get("Chest") ?? stands.get("Body"), upper = found.get("ForearmR") ?? found.get("ForearmL"), elbow = stands.get(found.has("ForearmR") ? "ForearmR" : "ForearmL"), shoulder = stands.get("ArmR") ?? stands.get("ArmL");
+	if (chest && shoulder) {
+		const others = new Set([...found].flatMap(([name, index]) => (name === "Body" || name === "Chest" ? [] : [index]))), body = new Set<number>(), walk = (index: number): void => { if (others.has(index) || body.has(index)) return; body.add(index); nodes[index].children?.forEach(walk); };
+		for (const name of ["Body", "Chest"] as const) if (found.has(name)) walk(found.get(name)!);
+		const points = (bones: ReadonlySet<number>, { place, turned }: { place: Vec3; turned: Matrix }) => skinOf(glb, bones).flatMap(({ node, points: own }) => { const world = times(placed, worlds.get(node)!); return Array.from({ length: Math.floor(own.length / 3) }, (_, i) => at(turned, minus(at(world, [own[i * 3], own[i * 3 + 1], own[i * 3 + 2]]), place))); });
+		const trunk = trunkOf(points(body, chest), upper !== undefined && elbow ? points(new Set([upper]), elbow) : [], at(chest.turned, minus(shoulder.place, chest.place)));
+		if (trunk) rig.trunk = trunk;
+	}
 
 	const pupils: OwnCharacter["pupils"] = {};
 	if (found.has("Head") && (found.has("PupilR") || found.has("PupilL"))) {

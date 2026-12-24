@@ -4,6 +4,7 @@ import { emptyGeometry, GlbWriter } from "@/model3d/glb-writer";
 import { readStanding } from "@/model3d/own-character";
 import { type OwnThing, readOwnThing } from "@/model3d/own-thing";
 import { pinchOf } from "@/model3d/pinch";
+import { depthIn } from "@/model3d/trunk";
 import { CANVAS_UNITS } from "@/space3d/units";
 import type { AgentElement } from "../elements";
 import { add, after, back, BLOCKY_RIG, minus, size, turnOf, turned, type Vec3 } from "./rig";
@@ -196,16 +197,30 @@ test("what is held goes into a part of a machine: level, straight, and gone when
 	}
 });
 
-test("the forearm runs straight on into the hand that puts a card in, wherever they come from (L055)", () => {
+/** Somebody whose right hand has a thumb and three fingers that bend. */
+const handy = (() => {
 	const finger = (z: number, long = 1) => ({ joints: [[0, -0.1, z], [0, -0.1 - 0.05 * long, z], [0, -0.1 - 0.09 * long, z], [0, -0.1 - 0.12 * long, z]] as Vec3[], thick: 0.026 }), thumb = { joints: [[0.011, -0.025, 0.039], [0.023, -0.074, 0.092], [0.03, -0.116, 0.126], [0.026, -0.14, 0.147]] as Vec3[], thick: 0.032 };
 	const digits = { fingers: { Index: finger(0.064), Middle: finger(0, 1.1), Pinky: finger(-0.064, 0.85) }, thumb, palm: [[0.03, -0.09, 0.03], [0.03, -0.09, -0.03], [0.03, -0.06, 0]] as Vec3[] }, pinch = pinchOf(digits.fingers.Index.joints, thumb.joints, 0.026)!;
-	const own = { joints: new Set([...Object.keys(BLOCKY_RIG.joints), "IndexR", "MiddleR", "PinkyR", "ThumbR"]), neck: 1.5, hips: 0.75, head: 1, rig: { ...BLOCKY_RIG, hand: 0.24, fingers: true, pinch, digits } };
+	return { joints: new Set([...Object.keys(BLOCKY_RIG.joints), "IndexR", "MiddleR", "PinkyR", "ThumbR"]), neck: 1.5, hips: 0.75, head: 1, rig: { ...BLOCKY_RIG, hand: 0.24, fingers: true, pinch, digits } };
+})();
+test("the forearm runs straight on into the hand that puts a card in, wherever they come from (L055)", () => {
 	for (const [at, machineAt] of [["left", "right"], ["middle", "right"], ["middle", "left"], ["right", "left"]]) {
-		const { problems, build } = withCabinet({ cast: [{ who: "Ann", at, holds: "Ticket" }], things: [{ what: "Machine", at: machineAt }], actions: [{ who: "Ann", do: "insert", at: "machine.slot", when: 2.5 }] }, readOwnThing(boxFile([0.17, 0.107, 0.005])), { character: (name: string) => ({ mediaId: name, own }) });
+		const { problems, build } = withCabinet({ cast: [{ who: "Ann", at, holds: "Ticket" }], things: [{ what: "Machine", at: machineAt }], actions: [{ who: "Ann", do: "insert", at: "machine.slot", when: 2.5 }] }, readOwnThing(boxFile([0.17, 0.107, 0.005])), { character: (name: string) => ({ mediaId: name, own: handy }) });
 		expect(problems).toEqual([]);
 		const ann = build().named("Ann"), bent = (time: number) => { const [x, y, z] = ["X", "Y", "Z"].map((axis) => valueAt(ann, `part.HandR.rotation${axis}`, time)); return Math.round((Math.acos(-turned(turnOf(x, y, z), [0, -1, 0])[1]) * 180) / Math.PI); };
 		const most = Math.max(...[2.5, 2.7, 2.9].map(bent));
 		expect([at, machineAt, most, most < 40]).toEqual([at, machineAt, most, true]);
+	}
+});
+
+test("no elbow goes into a round belly, whatever the hand does before it, and it does not jump out of the way (L056)", () => {
+	const belt = { wide: 0.34, front: 0.33, back: -0.25 }, trunk = { from: -0.35, step: 0.09, belts: Array.from({ length: 10 }, () => belt), arm: 0.07 }, own = { ...handy, rig: { ...handy.rig, trunk } }, { ArmR, ForearmR } = BLOCKY_RIG.joints;
+	const { problems, build } = withCabinet({ cast: [{ who: "Ann", at: "middle", holds: "Ticket" }], actions: [{ who: "Ann", do: "check", when: 0.3 }, { who: "Ann", do: "insert", at: "machine.slot", when: 3 }, { who: "Ann", do: "take-out", what: "Ticket", when: 5 }] }, readOwnThing(boxFile([0.17, 0.107, 0.005])), { character: (name: string) => ({ mediaId: name, own }) });
+	expect(problems).toEqual([]);
+	const ann = build().named("Ann"), arm = (time: number) => turnOf(...(["X", "Y", "Z"].map((axis) => valueAt(ann, `part.ArmR.rotation${axis}`, time)) as Vec3)), elbow = (time: number) => add(ArmR!.at, turned(arm(time), ForearmR!.at));
+	for (let time = 0.2; time < 6.8; time += 0.1) {
+		expect([time, depthIn(trunk, elbow(time)) < 0.04]).toEqual([time, true]);
+		expect([time, size(minus(elbow(time + 1 / 30), elbow(time))) < 0.12]).toEqual([time, true]);
 	}
 });
 
