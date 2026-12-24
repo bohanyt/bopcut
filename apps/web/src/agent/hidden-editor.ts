@@ -26,12 +26,16 @@ export const HIDDEN_EDITOR_MAX_MS = 15 * 60_000;
 export const HAND_OVER_WAIT_MS = { first: 300, again: 10_000 };
 /** After its result, a draft's last small writes (its media's marks) get this long before the hidden editor closes. */
 const LAST_WRITES_MS = 400;
+/** A browser that does not go away holds the next one up no longer than this. */
+const GONE_MS = 10_000;
 
 export type HiddenEditorState = "opened" | "running" | "busy";
 type Session = { projectId: string; browser: RunningBrowser; idle?: ReturnType<typeof setTimeout>; cap: ReturnType<typeof setTimeout> };
 
-// Route modules can be separate copies: the open session is kept on the process.
-const store = globalThis as typeof globalThis & { __bopcutHiddenEditor?: { session?: Session } };
+// Route modules can be separate copies: the open session is kept on the process. `turn` is the last request to open
+// one: they go one after another. `closing` is the browser that is going away. Two browsers on the one profile are
+// never both there: the second would hand its page to the first and end, and nothing would close that first one.
+const store = globalThis as typeof globalThis & { __bopcutHiddenEditor?: { session?: Session; turn?: Promise<unknown>; closing?: Promise<void> } };
 const state = (store.__bopcutHiddenEditor ??= {});
 
 /** Whether a draft of the project still waits, or its result is not saved yet. */
@@ -47,7 +51,9 @@ function stop(session: Session) {
 	clearTimeout(session.idle);
 	clearTimeout(session.cap);
 	if (state.session === session) state.session = undefined;
-	return session.browser.stop().catch(() => {});
+	const closing = session.browser.stop().catch(() => {});
+	state.closing = closing;
+	return closing;
 }
 
 function arm(session: Session, workspace: string, idleMs: number) {
@@ -63,12 +69,20 @@ function arm(session: Session, workspace: string, idleMs: number) {
  * Opens the project in the hidden editor, or keeps the one already open for it. Another project's
  * hidden editor is closed first when nothing of it waits; otherwise the answer is "busy".
  */
-export async function openHiddenEditor({ projectId, origin, workspace, launch = launchBrowser, profileRoot = dataRoot(),
-	idleMs = HIDDEN_EDITOR_IDLE_MS, maxMs = HIDDEN_EDITOR_MAX_MS }: {
+export function openHiddenEditor(options: OpenOptions): Promise<HiddenEditorState> {
+	const opening = (state.turn ?? Promise.resolve()).then(() => openNow(options));
+	state.turn = opening.catch(() => {});
+	return opening;
+}
+
+type OpenOptions = {
 	projectId: string; origin: string; workspace: string;
 	launch?: (url: string, profile: string) => RunningBrowser;
 	profileRoot?: string; idleMs?: number; maxMs?: number;
-}): Promise<HiddenEditorState> {
+};
+
+async function openNow({ projectId, origin, workspace, launch = launchBrowser, profileRoot = dataRoot(),
+	idleMs = HIDDEN_EDITOR_IDLE_MS, maxMs = HIDDEN_EDITOR_MAX_MS }: OpenOptions): Promise<HiddenEditorState> {
 	const current = state.session;
 	if (current?.projectId === projectId) {
 		arm(current, workspace, idleMs);
@@ -76,8 +90,9 @@ export async function openHiddenEditor({ projectId, origin, workspace, launch = 
 	}
 	if (current) {
 		if (await stillNeeded(workspace, current.projectId)) return "busy";
-		await stop(current);
+		void stop(current);
 	}
+	await Promise.race([state.closing, sleep(GONE_MS, undefined, { ref: false })]);
 	const profile = path.join(profileRoot, ".draft-browser");
 	await fs.mkdir(profile, { recursive: true });
 	// `as=agent`: it applies drafts beside whatever tab edits the project (one editor per project is for people's tabs).

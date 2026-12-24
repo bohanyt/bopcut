@@ -67,6 +67,33 @@ test("another project waits while the open one still has a draft, and replaces i
 	expect(launched.map(({ url, stopped }) => [new URL(url).pathname.split("/").pop(), stopped])).toEqual([["p1", true], ["p2", false]]);
 });
 
+test("two projects that ask at the same moment get one hidden editor, and the second waits its turn", async () => {
+	const drafts = path.join(workspace, "drafts");
+	await fs.mkdir(drafts);
+	for (const project of ["p1", "p2"]) await fs.writeFile(path.join(drafts, `${project}.rev-${project}.json`), JSON.stringify({ rev: `rev-${project}`, projectId: project }));
+	expect(await Promise.all([open("p1", 5000), open("p2", 5000)])).toEqual(["opened", "busy"]);
+	expect(launched).toHaveLength(1);
+	expect(hiddenEditorProject()).toBe("p1");
+	await fs.rm(path.join(drafts, "p1.rev-p1.json"));
+	expect(await open("p2", 5000)).toBe("opened");
+	expect(launched.map(({ stopped }) => stopped)).toEqual([true, false]);
+});
+
+test("a new hidden editor starts only once the one before it is gone, as both use one browser profile", async () => {
+	let gone!: () => void;
+	const slow = new Promise<void>((resolve) => { gone = resolve; });
+	await openHiddenEditor({ projectId: "p1", origin: "http://127.0.0.1:3000", workspace, profileRoot: workspace, idleMs: 5000, maxMs: 5000,
+		launch: (url, profile) => ({ ...launch(url, profile), stop: () => slow }) });
+	const closing = closeHiddenEditor();
+	const next = open("p2", 5000);
+	await wait(50);
+	expect(launched).toHaveLength(1);
+	gone();
+	await closing;
+	expect(await next).toBe("opened");
+	expect(launched).toHaveLength(2);
+});
+
 test("a browser that exits by itself is forgotten, so the next draft opens a new one", async () => {
 	await write("draft.json", { rev: "a", projectId: "p1" });
 	await open("p1", 5000);
