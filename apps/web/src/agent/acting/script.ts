@@ -18,7 +18,7 @@ import { BLOCKY_MOUTHS, changesOf, eyes, FEELING_NAMES, FELT, type Felt, readFac
 import { around, grip, HAND_NAMES, type HandName, hasFingers, moveFingers, pinching, TRAY } from "./hands";
 import { type Gesture, GESTURE_NAMES, type GestureName, gesture, mouth, speak } from "./gestures";
 import { gestureOfMove, inManner, type Manner, type Move } from "./moves";
-import { anglesOf, inThere, type Side, turned, turnOf, type Vec3, type Where } from "./rig";
+import { anglesOf, inThere, type RigJoint, type Side, turned, turnOf, type Vec3, type Where } from "./rig";
 import { legsOf } from "./feet";
 import { LIGHTS, LIGHT_NAMES, type LightName, lightClips } from "./lights";
 import { type Heard, type Line, type LineInput, momentOf, spreadWords, timeLines } from "./said";
@@ -470,6 +470,8 @@ export const mouthsOf = (own?: Pick<OwnCharacter, "joints" | "rest">): readonly 
 /** A model as a new file or as media of the project. */
 type Source = Pick<AgentElement, "asset" | "mediaId">;
 type Assets = { character: (name: string) => Source & { /** Somebody else's model (own-character.ts). */ own?: Pick<OwnCharacter, "joints" | "neck" | "hips" | "head"> & Partial<Pick<OwnCharacter, "pupils" | "rig" | "rest" | "legs" | "skull">> }; place: (name: PlaceName) => Source & { /** Its triangles, for the camera to see past them. */ shape?: Float32Array | null }; thing?: (name: string) => Source & { own: OwnThing; shape?: Float32Array | null }; sky: (name: SkyName) => Source };
+/** So long before its end a hand shot may give way to the next one, in seconds. */
+const TURNS_AWAY = 0.6;
 type Built = { scenes: AgentElement[]; captions: AgentElement[]; shots: { at: number; shot: ShotName; on: string[] }[]; notes: string[]; /** What somebody does and no shot shows, each with its second. */ unseen: string[] };
 
 /** How bent a wrist may be, in degrees, before another place to stand is tried, and how many are. */
@@ -640,11 +642,16 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 		// The scene that is there keeps its camera, its lights and its place.
 		if (ground) return { agent_id: key, name: key, start: start + scene.from, duration: length, compound: { space: "3d", elements: acting } };
 		/** The middle of the hand that does something, or else of the right one. */
+		const sideAt = (name: string, time: number): Side => {
+			const { body } = stage.get(name)!, busy = scene.actions.findLast((action) => action.who === name && action.from < time + 0.4 && action.to > time - 0.2 && action.arms.length === 1);
+			return body.points.find(({ from, to }) => time > from - 0.4 && time < to + 0.2)?.side ?? busy?.arms[0] ?? "R";
+		};
+		const onFrame = ({ frames }: Body, time: number) => Math.max(0, Math.min(frames - 1, Math.round(time * RATE)));
 		const handAt = (name: string, time: number) => {
-			const { body } = stage.get(name)!, busy = scene.actions.findLast((action) => action.who === name && action.from < time + 0.4 && action.to > time - 0.2 && action.arms.length === 1), side = body.points.find(({ from, to }) => time > from - 0.4 && time < to + 0.2)?.side ?? busy?.arms[0] ?? "R";
-			const [x, y, z] = body.from(`Hand${side}`, [0, -0.5 * body.rig.hand, 0], Math.max(0, Math.min(body.frames - 1, Math.round(time * RATE))));
+			const { body } = stage.get(name)!, [x, y, z] = body.from(`Hand${sideAt(name, time)}`, [0, -0.5 * body.rig.hand, 0], onFrame(body, time));
 			return { x, y, z };
 		};
+		const armAt = (name: string, time: number) => { const { body } = stage.get(name)!, side = sideAt(name, time); const joints: RigJoint[] = [`Arm${side}`, body.rig.joints[`Forearm${side}`] ? `Forearm${side}` : `Hand${side}`, `Hand${side}`]; return joints.map((joint) => body.from(joint, [0, 0, 0], onFrame(body, time))); };
 		/** When a hand of theirs does something, until it lets go of what it gives away or puts in, or holds something. */
 		const busyOf = (name: string): { from: number; to: number }[] => {
 			const held = [...stage.get(name)!.held].sort((a, b) => a.from - b.from), spans = [
@@ -653,7 +660,7 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 			].sort((a, b) => a.from - b.from);
 			return spans.reduce<{ from: number; to: number }[]>((all, span) => { const last = all.at(-1); if (last && span.from <= last.to + 0.05) last.to = Math.max(last.to, span.to); else all.push({ ...span }); return all; }, []);
 		};
-		const people: Person[] = [...stage].map(([name, { body, sits }]) => ({ busy: busyOf(name), name, neck: assets.character(name).own?.neck, head: assets.character(name).own?.head, at: (time) => body.placeAt(time), facing: (time) => body.headingAt(time), low: sits, hand: (time) => handAt(name, time) }));
+		const people: Person[] = [...stage].map(([name, { body, sits }]) => ({ busy: busyOf(name), name, neck: assets.character(name).own?.neck, head: assets.character(name).own?.head, at: (time) => body.placeAt(time), facing: (time) => body.headingAt(time), low: sits, hand: (time) => handAt(name, time), arm: (time) => armAt(name, time) }));
 		const loud = scene.actions.filter((action) => action.do === "shout" || action.do === "shocked").map(({ who, from }) => ({ who, at: from }));
 		const solids: Solid[] = ground ? [] : [
 			...scene.things.flatMap(({ what, at, faces }) => { const { own, shape } = assets.thing!(what); return shape ? [solidOf(shape, what, standing(own, spotOf(at), headingOf({ faces })), own.scale)] : []; }),
@@ -661,7 +668,7 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 		];
 		const given = scene.shots && nearerShots(scene.shots, speaks);
 		if (given?.cuts.length) notes.push(`${scene.label}: at ${given.cuts.map((at) => (scene.from + at).toFixed(1)).join(" and ")} s the camera goes nearer, as one shot would stand still for several lines. To hold it, give that shot move: "still"`);
-		const tall = canvas.height > canvas.width, shots = given?.shots ?? planShots({ length, people: people.map(({ name }) => name), lines: speaks, loud, first: index === 0, tall });
+		const tall = canvas.height > canvas.width, shots = (given?.shots ?? planShots({ length, people: people.map(({ name }) => name), lines: speaks, loud, first: index === 0, tall })).map((shot) => ({ ...shot }));
 		// Over the shoulder of a large head there is little left to see, and two of them fill a tall picture side by side.
 		const large = tall && people.some(({ head = 1 }) => head > 1.5), beside = (on: readonly string[]): ShotName => (tall && on.length === 2 && !large ? "over-shoulder" : "two");
 		if (!given && large) for (const shot of shots) if (shot.shot === "over-shoulder") shot.shot = "two";
@@ -680,9 +687,15 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 			}
 		}
 		// Whoever uses a machine is seen from the side, with the machine.
-		for (const shot of shots) {
+		for (const [order, shot] of shots.entries()) {
 			const used = shot.on.length === 1 && (shot.shot === "close" || shot.shot === "hand") ? scene.actions.filter(({ who, do: does, at, from, to }) => who === shot.on[0] && (does === "tap" || does === "insert" || does === "take") && at && "front" in at && Math.min(to, shot.to) - Math.max(from, shot.from) > Math.min(0.5, (shot.to - shot.from) / 2)) : [];
 			if (used.length) shot.uses = { ...used[0].at as NonNullable<Shot["uses"]>, from: used[0].from, to: Math.max(...used.map(({ to }) => to)) };
+			// The camera of a hand would go through the body that turns away at the end of it: the next shot begins there.
+			const next = shots[order + 1], me = people.find(({ name }) => name === shot.on[0]);
+			if (next && me && shot.shot === "hand" && shot.uses) {
+				const first = Math.ceil(Math.max(shot.to - TURNS_AWAY, shot.from + SHORTEST_SHOT) * RATE), last = Math.floor(shot.to * RATE), off = (frame: number) => Math.abs(((((me.facing(frame / RATE) - me.facing(first / RATE)) % 360) + 540) % 360) - 180);
+				if (first < last && off(last) > 35) for (let frame = first; frame < last; frame++) if (off(frame) > 12) { shot.to = next.from = frame / RATE; break; }
+			}
 			shown.push({ at: Math.round((scene.from + shot.from) * 100) / 100, shot: shot.shot, on: shot.on });
 			const idle = given && shot.shot === "hand" && shot.to - shot.from > 0.5 && !people.find(({ name }) => name === shot.on[0])?.busy?.some(({ from, to }) => from < shot.to && to > shot.from - 0.1);
 			if (idle) notes.push(`${scene.label}: at ${(scene.from + shot.from).toFixed(1)} s the hand shot shows a hand of ${shot.on[0]} that does nothing and holds nothing until ${(scene.from + shot.to).toFixed(1)} s. Give it something to do then, or another shot`);

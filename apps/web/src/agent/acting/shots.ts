@@ -19,7 +19,7 @@ export type AngleName = keyof typeof ANGLES;
 /** Times in seconds of the scene. */
 export type Shot = { shot: ShotName; on: string[]; from: number; to: number; move: MoveName; lens?: LensName; angle?: AngleName; /** Its move was asked for: it stays as it is. */ sure?: true; /** What the one it is on uses meanwhile, such as a machine: seen from the side, with it. */ uses?: { x: number; z: number; /** Which way its front looks. */ front?: readonly number[]; /** From when to when their hand is at it. */ from?: number; to?: number } };
 /** Somebody in the scene: where they are at a time, where they look (degrees, 0: the camera's side), whether they sit, and, when it is no blocky character, how high the neck is (units) and how large the head (1: as a blocky one). */
-export type Person = { name: string; at: (time: number) => { x: number; z: number }; facing: (time: number) => number; low: (time: number) => boolean; neck?: number; head?: number; /** The hand that does something then. */ hand?: (time: number) => { x: number; y: number; z: number }; /** When that hand does something or holds something, one after another. */ busy?: { from: number; to: number }[] };
+export type Person = { name: string; at: (time: number) => { x: number; z: number }; facing: (time: number) => number; low: (time: number) => boolean; neck?: number; head?: number; /** The hand that does something then. */ hand?: (time: number) => { x: number; y: number; z: number }; /** The arm of that hand: its shoulder, its elbow and its wrist. */ arm?: (time: number) => readonly Vec3[]; /** When that hand does something or holds something, one after another. */ busy?: { from: number; to: number }[] };
 
 const FOV = 40;
 const HALF = Math.tan((FOV * Math.PI) / 360);
@@ -47,13 +47,23 @@ type Stood = View & { blocked: boolean | string };
 /** Where the camera stands, seen from what it looks at. */
 type Stand = Pick<View, "distance" | "orbit" | "elevation">;
 /** A place a camera looks at, and who stands around it then. */
-type Look = Spot & { crowd?: readonly { name: string; x: number; z: number; high: number }[] };
+type Look = Spot & { crowd?: readonly { name: string; x: number; z: number; high: number }[]; /** The arm of the hand it looks at. */ arm?: readonly Vec3[] };
 /** How far from the middle of somebody their body goes. */
 const THICK = 0.36;
 /** Whether somebody stands in the way from one place to another. */
 function hiddenBy({ x, z, high }: { x: number; z: number; high: number }, a: Vec3, b: Vec3): boolean {
 	const [dx, dz] = [b[0] - a[0], b[2] - a[2]], part = Math.min(1, Math.max(0, ((x - a[0]) * dx + (z - a[2]) * dz) / (dx * dx + dz * dz || 1)));
 	return part > 0 && Math.hypot(a[0] + dx * part - x, a[2] + dz * part - z) < THICK && a[1] + (b[1] - a[1]) * part < high;
+}
+/** How thick an arm is, from its middle, and how much of the forearm may be before the hand. */
+const ARM_THICK = 0.11, FOREARM = 0.55;
+/** Whether an arm is between its own hand and the camera. */
+function behindArm([shoulder, elbow, wrist]: readonly Vec3[], a: Vec3, b: Vec3): boolean {
+	const mix = (from: Vec3, to: Vec3, share: number) => from.map((value, i) => value + (to[i] - value) * share) as Vec3, line = mix(a, b, 1).map((value, i) => value - a[i]) as Vec3, long = line.reduce((sum, value) => sum + value * value, 0) || 1;
+	return [...[0.2, 0.4, 0.6, 0.8, 1].map((share) => mix(shoulder, elbow, share)), ...[0.2, 0.4, FOREARM].map((share) => mix(elbow, wrist, share))].some((point) => {
+		const part = Math.min(1, Math.max(0, point.reduce((sum, value, i) => sum + (value - a[i]) * line[i], 0) / long));
+		return part > 0 && Math.hypot(...point.map((value, i) => value - a[i] - line[i] * part)) < ARM_THICK;
+	});
 }
 /** So much of what a shot is of may be hidden, of 1; and above this much nobody sees it. */
 const HIDES = 0.12, GONE = 0.45;
@@ -70,7 +80,7 @@ function clearest(stands: readonly Stand[], looks: readonly Look[], size: number
 		for (const look of looks) for (const [across, high] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
 			// What it looks at stands on something, or is in it.
 			const at: Vec3 = [look.x + cos * across * size + to[0] * 0.08, look.y + high * size + to[1] * 0.08, look.z - sin * across * size + to[2] * 0.08];
-			const eye: Vec3 = [look.x + to[0] * distance, look.y + to[1] * distance, look.z + to[2] * distance], who = look.crowd?.find((body) => hiddenBy(body, at, eye))?.name ?? between(solids, at, eye);
+			const eye: Vec3 = [look.x + to[0] * distance, look.y + to[1] * distance, look.z + to[2] * distance], who = look.crowd?.find((body) => hiddenBy(body, at, eye))?.name ?? (look.arm && behindArm(look.arm, at, eye) ? "their own arm" : undefined) ?? between(solids, at, eye);
 			if (who) { const name = typeof who === "string" ? who : who.name ?? "the place"; hidden++; by.set(name, (by.get(name) ?? 0) + 1); }
 		}
 		const share = hidden / (looks.length * 5);
@@ -95,7 +105,7 @@ export function viewOf({ shot, on, from, to, move, lens = "natural", angle = "le
 	const hand = shot === "hand" ? handOf(seen[0], { from, to }) : undefined;
 	if (hand) {
 		const crowd = (at: number) => people.map((person) => ({ name: person.name === on[0] ? "their own body" : person.name, ...person.at(at), high: (person.neck ?? NECK) + 0.5 * (person.head ?? 1) - (person.low(at) ? SITS : 0) }));
-		const looks = momentsOf(Math.max(from, (uses?.from ?? from) - 0.2), Math.min(to, uses?.to ?? to)).map((at) => ({ ...followed(hand, at), crowd: crowd(at) }));
+		const looks = momentsOf(Math.max(from, (uses?.from ?? from) - 0.2), Math.min(to, uses?.to ?? to)).map((at) => ({ ...followed(hand, at), crowd: crowd(at), arm: seen[0].arm?.(at) }));
 		return viewOfHand(followed(hand, time), seen[0], { time, distance: near[aspect > 1 ? 1 : 0] * lensed, elevation, uses, walls, solids, looks });
 	}
 	const large = shot === "face" || shot === "close" ? Math.max(1, ...seen.map(({ head = 1 }) => (shot === "face" ? head : (1 + head) / 2))) : 1;
