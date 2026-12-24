@@ -81,7 +81,7 @@ test("every place, light, gesture and shot builds, and nothing moves by a value 
 		const spots = Object.keys(placeOf(place).spots);
 		for (const [i, name] of ACTIONS.entries()) {
 			const { animation, problems } = read({ lines: example.lines, scenes: [{
-				place, light: LIGHT_NAMES[i % LIGHT_NAMES.length], cast: [{ who: "Ann", at: spots[0] }, { who: "Dad", at: spots[1], holds: "Phone" }],
+				place, light: LIGHT_NAMES[i % LIGHT_NAMES.length], cast: [{ who: "Ann", at: spots[0], ...(["offer", "give", "check"].includes(name) && { holds: "Paper" }) }, { who: "Dad", at: spots[1], ...(!["offer", "give"].includes(name) && { holds: "Phone" }) }],
 				actions: [{ who: "Ann", do: name, when: 1, ...((name === "walk" || name === "run") && { to: spots[2 % spots.length] }), ...(name === "turn" && { faces: "camera" }), ...(name === "take-out" && { what: "Cup" }) }],
 				shots: [{ shot: SHOTS[i % SHOTS.length], on: SHOTS[i % SHOTS.length] === "over-shoulder" ? ["Ann", "Dad"] : "Ann" }],
 			}] });

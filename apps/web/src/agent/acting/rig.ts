@@ -1,0 +1,83 @@
+// Where the hands and the head of an acting character are, and how an arm turns to put its hand somewhere: the arithmetic
+// of a few joints, without three.js, as the server does it. Turns are 3 × 3 matrices, row by row; angles are degrees, in
+// the order the editor applies them (x, y, z).
+import { blockyParts } from "@/model3d/blocky-character";
+import type { Rig, RigJoint } from "@/model3d/own-character";
+
+export type Vec3 = [number, number, number];
+export type Turn = readonly number[];
+/** A joint in the scene: where it is and how it is turned. */
+export type Placed = { place: Vec3; turn: Turn };
+export type Side = "R" | "L";
+
+const RADIANS = Math.PI / 180;
+const clamp = (value: number, least: number, most: number) => Math.min(most, Math.max(least, value));
+
+export const add = (a: Vec3, b: Vec3, share = 1): Vec3 => [a[0] + b[0] * share, a[1] + b[1] * share, a[2] + b[2] * share];
+export const minus = (a: Vec3, b: Vec3): Vec3 => add(a, b, -1);
+export const size = (a: Vec3) => Math.hypot(...a);
+const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+export const unit = (a: Vec3): Vec3 => { const length = size(a) || 1; return [a[0] / length, a[1] / length, a[2] / length]; };
+/** `a` without what goes along `axis` (of length 1); `other` when nothing is left. */
+const across = (a: Vec3, axis: Vec3, other: Vec3): Vec3 => { const left = add(a, axis, -dot(a, axis)); return size(left) > 1e-5 ? unit(left) : across(other, axis, [other[1], other[2], other[0]]); };
+
+export const LEVEL: Turn = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+export const after = (a: Turn, b: Turn): Turn => Array.from({ length: 9 }, (_, i) => { const row = Math.floor(i / 3) * 3, column = i % 3; return a[row] * b[column] + a[row + 1] * b[column + 3] + a[row + 2] * b[column + 6]; });
+export const back = (m: Turn): Turn => [m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]];
+export const turned = (m: Turn, [x, y, z]: Vec3): Vec3 => [m[0] * x + m[1] * y + m[2] * z, m[3] * x + m[4] * y + m[5] * z, m[6] * x + m[7] * y + m[8] * z];
+export function turnOf(x: number, y: number, z: number): Turn {
+	const [a, b, c] = [Math.cos(x * RADIANS), Math.cos(y * RADIANS), Math.cos(z * RADIANS)], [d, e, f] = [Math.sin(x * RADIANS), Math.sin(y * RADIANS), Math.sin(z * RADIANS)];
+	return [b * c, -b * f, e, a * f + d * e * c, a * c - d * e * f, -d * b, d * f - a * e * c, d * c + a * e * f, a * b];
+}
+export function anglesOf(m: Turn): Vec3 {
+	const y = Math.asin(clamp(m[2], -1, 1));
+	return (Math.abs(m[2]) < 0.99999 ? [Math.atan2(-m[5], m[8]), y, Math.atan2(-m[1], m[0])] : [Math.atan2(m[7], m[4]), y, 0]).map((angle) => angle / RADIANS) as Vec3;
+}
+/** The same turn in the angles nearest to `near`, so that they never jump from one frame to the next. */
+export function nearestAngles([x, y, z]: Vec3, near: Vec3): Vec3 {
+	const round = (angles: Vec3) => angles.map((angle, i) => angle + 360 * Math.round((near[i] - angle) / 360)) as Vec3, off = (angles: Vec3) => angles.reduce((sum, angle, i) => sum + (angle - near[i]) ** 2, 0);
+	const one = round([x, y, z]), other = round([x + 180, 180 - y, z + 180]);
+	return off(other) < off(one) ? other : one;
+}
+/** From one turn to another, by the shortest way; a `share` over 1 goes past it. */
+export function between(a: Turn, b: Turn, share: number): Turn {
+	if (share <= 0) return a;
+	const way = after(back(a), b), angle = Math.acos(clamp((way[0] + way[4] + way[8] - 1) / 2, -1, 1));
+	if (angle < 1e-5 || angle > Math.PI - 1e-3) return share < 0.5 ? a : b;
+	const [x, y, z] = unit([way[7] - way[5], way[2] - way[6], way[3] - way[1]]), sin = Math.sin(angle * share), cos = Math.cos(angle * share), rest = 1 - cos;
+	return after(a, [cos + x * x * rest, x * y * rest - z * sin, x * z * rest + y * sin, y * x * rest + z * sin, cos + y * y * rest, y * z * rest - x * sin, z * x * rest - y * sin, z * y * rest + x * sin, cos + z * z * rest]);
+}
+
+/** The joints of a blocky character: see blockyParts. */
+export const BLOCKY_RIG: Rig = (() => {
+	const places = new Map<string, { on?: string; at: Vec3 }>();
+	for (const { name, parent, pivot, bend } of blockyParts()) {
+		places.set(name, { on: parent, at: pivot });
+		if (bend) places.set(bend.name, { on: name, at: [pivot[0], bend.y, pivot[2]] });
+		if (name.startsWith("Arm")) places.set(name.replace("Arm", "Hand"), { on: bend!.name, at: [pivot[0], 13, pivot[2]] });
+	}
+	return { joints: Object.fromEntries([...places].map(([name, { on, at }]) => [name, { ...(on && { on }), at: minus(at, on ? places.get(on)!.at : [0, 0, 0]).map((value) => value / 16) }])) as Rig["joints"], hand: 0.08 };
+})();
+
+/** How far a hand gets from its shoulder; 0 without an arm. */
+export const armLength = ({ joints }: Rig, side: Side) => (joints[`Arm${side}`] ? size(joints[`Forearm${side}`]?.at ?? [0, 0, 0]) + size(joints[`Hand${side}`]?.at ?? [0, 0, 0]) : 0);
+
+/** The least and the most an elbow bends, in degrees. */
+const BENDS = [6, 142] as const;
+/**
+ * How an arm turns so that its wrist gets to `goal`, or as near as it can: both seen from the shoulder, in the space the
+ * arm hangs in. The elbow goes down, a little back and to its own side.
+ */
+export function solveArm({ joints }: Rig, side: Side, goal: Vec3): { arm: Turn; bend: number } {
+	const upper = joints[`Forearm${side}`]?.at ?? [0, 0, 0], lower = joints[`Hand${side}`]?.at ?? [0, -0.1, 0], bends = joints[`Forearm${side}`] !== undefined;
+	const wrist = (bend: number) => add(upper, turned(turnOf(-bend, 0, 0), lower));
+	let [least, most]: number[] = bends ? [...BENDS] : [0, 0];
+	const far = size(goal);
+	for (let step = 0; step < 18 && bends; step++) { const middle = (least + most) / 2; if (size(wrist(middle)) > far) least = middle; else most = middle; }
+	const bend = (least + most) / 2, own = unit(wrist(bend)), way = far > 1e-4 ? unit(goal) : own;
+	const ownElbow = across(upper, own, [0, 0, -1]), elbow = across([side === "R" ? -0.3 : 0.3, -1, -0.45], way, [0, 0, -1]);
+	const frame = (x: Vec3, y: Vec3): Turn => { const z = cross(x, y); return [x[0], y[0], z[0], x[1], y[1], z[1], x[2], y[2], z[2]]; };
+	return { arm: after(frame(way, elbow), back(frame(own, ownElbow))), bend };
+}
+export type { Rig, RigJoint };
