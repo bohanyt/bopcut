@@ -11,8 +11,8 @@ import { add, after, anglesOf, back, between, BLOCKY_RIG, minus, nearestAngles, 
 export { RATE };
 type Angles = readonly [number, number, number];
 /** Joints by a short name: upper arms, forearms, thighs, shins, chest, body, head; r and l are the character's own right and left. */
-const JOINTS = { armR: "ArmR", armL: "ArmL", foreR: "ForearmR", foreL: "ForearmL", legR: "LegR", legL: "LegL", shinR: "ShinR", shinL: "ShinL", chest: "Chest", body: "Body", head: "Head" } as const;
-type Joint = keyof typeof JOINTS;
+export const JOINT_KEYS = { armR: "ArmR", armL: "ArmL", foreR: "ForearmR", foreL: "ForearmL", legR: "LegR", legL: "LegL", shinR: "ShinR", shinL: "ShinL", chest: "Chest", body: "Body", head: "Head" } as const;
+export type Joint = keyof typeof JOINT_KEYS;
 /** Degrees about x (below 0: an arm or leg comes forward), y (turn) and z (below 0: the right arm opens). Shins bend back above 0. */
 export type Pose = Partial<Record<Joint, Angles>>;
 const AXES = ["X", "Y", "Z"] as const;
@@ -56,7 +56,7 @@ const REACHES = [2.1, 0.68, 4] as const, REACHES_CALMLY = [4.4, 0.92, 3] as cons
 const FASTEST = 900;
 /** How far a head turns aside and up or down, in degrees. */
 const HEAD_ASIDE = 68, HEAD_UP = 34;
-const NAMED = Object.fromEntries(Object.entries(JOINTS).map(([joint, name]) => [name, joint])) as Partial<Record<RigJoint, Joint>>;
+const NAMED = Object.fromEntries(Object.entries(JOINT_KEYS).map(([joint, name]) => [name, joint])) as Partial<Record<RigJoint, Joint>>;
 const limit = (value: number, most: number) => Math.max(-most, Math.min(most, value));
 /** A walk or a run between two times. */
 type Stride = { from: number; to: number; run: boolean };
@@ -117,9 +117,11 @@ export class Body {
 	back(time: number, ...joints: Joint[]): void {
 		this.pose(time, joints.length ? Object.fromEntries(joints.map((joint) => [joint, this.base[joint]])) : this.base);
 	}
+	/** Where a joint goes back to. */
+	restOf(joint: Joint): Angles { return this.base[joint]; }
 	/** Adds these poses to whatever the joints do, each from its time on. Several go on at once. */
 	lean(poses: readonly (readonly [number, Pose])[]): void {
-		for (const joint of Object.keys(JOINTS) as Joint[]) AXES.forEach((axis, i) => {
+		for (const joint of Object.keys(JOINT_KEYS) as Joint[]) AXES.forEach((axis, i) => {
 			if (!poses.some(([, pose]) => pose[joint]?.[i])) return;
 			const key = `${joint}.${axis}`, steps = [{ time: 0, value: 0 }, ...poses.map(([time, pose]) => ({ time: Math.max(0, time), value: pose[joint]?.[i] ?? 0 }))];
 			this.added.set(key, [...(this.added.get(key) ?? []), steps]);
@@ -191,7 +193,7 @@ export class Body {
 		const { legs } = this, frames = Math.max(2, Math.round(this.length * RATE) + 1), times = Array.from({ length: frames }, (_, i) => i / RATE), held = (steps: readonly Step[]) => this.held(steps, times);
 		const extra = (key: string) => this.added.get(key)?.map(held).reduce((sum, values) => sum.map((value, i) => value + values[i]));
 		const goal = {} as Record<Joint, number[][]>;
-		for (const joint of Object.keys(JOINTS) as Joint[]) goal[joint] = AXES.map((axis) => held(this.goals.get(`${joint}.${axis}`) ?? []));
+		for (const joint of Object.keys(JOINT_KEYS) as Joint[]) goal[joint] = AXES.map((axis) => held(this.goals.get(`${joint}.${axis}`) ?? []));
 		// The head turns first, the rest follows.
 		const wanted = held(this.turns), heading = spring(wanted, [3.3, 0.74, 1]);
 		const along = (axis: "x" | "z") => (this.places.length ? spring(times.map((time) => this.placeAt(time)[axis]), [6, 0.95, 2]) : times.map(() => this.start[axis]));
@@ -221,7 +223,7 @@ export class Body {
 			goal.armR[2][i] -= 2 * breath;
 			goal.armL[2][i] += 2 * breath;
 		});
-		const moved = Object.fromEntries((Object.keys(JOINTS) as Joint[]).map((joint) => [joint, goal[joint].map((values, axis) => {
+		const moved = Object.fromEntries((Object.keys(JOINT_KEYS) as Joint[]).map((joint) => [joint, goal[joint].map((values, axis) => {
 			const more = extra(`${joint}.${AXES[axis]}`);
 			return spring(more ? values.map((value, i) => value + more[i]) : values, SPRINGS[joint], FASTEST);
 		})])) as Record<Joint, number[][]>;
@@ -380,9 +382,9 @@ export class Body {
 		const write = (path: string, values: readonly number[], off: number) => {
 			for (const i of thin(values, off)) keys.push({ path, time: Math.round(times[i] * 1e4) / 1e4, value: Math.round(values[i] * 1000) / 1000, easing: "linear" });
 		};
-		for (const joint of Object.keys(JOINTS) as Joint[]) AXES.forEach((axis, i) => {
+		for (const joint of Object.keys(JOINT_KEYS) as Joint[]) AXES.forEach((axis, i) => {
 			const values = moved[joint][i];
-			if (Math.max(...values) - Math.min(...values) > 0.15 || Math.abs(values[0]) > 0.15) write(`part.${JOINTS[joint]}.rotation${axis}`, values, 0.65);
+			if (Math.max(...values) - Math.min(...values) > 0.15 || Math.abs(values[0]) > 0.15) write(`part.${JOINT_KEYS[joint]}.rotation${axis}`, values, 0.65);
 		});
 		write("rotationY", heading, 0.4);
 		write("transform.positionY", up.map((value) => -value * pixels), 0.8);

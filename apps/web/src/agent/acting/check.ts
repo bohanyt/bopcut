@@ -52,7 +52,7 @@ const angleBetween = (a: Turn, b: Turn) => { const c = after(back(a), b), large 
 const upOf = (turn: Turn, way: Vec3): Vec3 => { const to = turned(turn, way), length = size(to) || 1; return [to[0] / length, to[1] / length, to[2] / length]; };
 
 /** A clip's numbers at a time in seconds of the scene. */
-function numbers(clip: Clip): (path: string, rest?: number) => (time: number) => number {
+export function numbers(clip: Clip): (path: string, rest?: number) => (time: number) => number {
 	const read = new Map<string, (time: number) => number>(), start = clip.startTime / TICKS_PER_SECOND;
 	return (path, rest = 0) => {
 		let value = read.get(path);

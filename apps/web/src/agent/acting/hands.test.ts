@@ -42,7 +42,7 @@ test("a hand closes around what it holds and opens to take it and to let go", ()
 
 test("a mitten bends as most of its fingers do, and statues keep still", () => {
 	const body = new Body(4, { x: 0, z: 0, turned: 0 }, {}, 1, { alive: 0 });
-	moveFingers(body, new Set(["FingersR"]), { doing: [{ do: "cheer", from: 1, to: 2, stays: false }], held: [], talks: [], seed: 1 });
+	moveFingers(body, new Set(["FingersR"]), { doing: [{ do: "cheer", from: 1, to: 2, arms: ["R", "L"], stays: false }], held: [], talks: [], seed: 1 });
 	const keys = body.keyframes(100).filter(({ path }) => path === "part.FingersR.rotationZ");
 	expect(Math.max(...keys.map(({ value }) => Number(value)))).toBeGreaterThan(70);
 	expect(new Set(keys.filter(({ time }) => time > 3.2).map(({ value }) => Math.round(Number(value)))).size).toBe(1);

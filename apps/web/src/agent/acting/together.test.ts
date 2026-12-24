@@ -93,7 +93,8 @@ test("a tap touches the thing at the moment it was asked for, with the free hand
 test("an arm points at whoever is named, and a hand that cannot get there is told", () => {
 	const { person, notes } = built([{ who: "Ann", do: "point", at: "Dad", when: 1 }]);
 	expect(notes).toEqual([]);
-	expect(Number(valueAt(person("Ann"), "part.ArmR.rotationX", 1.5))).toBeLessThan(-60);
+	// Her right hand holds the phone.
+	expect(Number(valueAt(person("Ann"), "part.ArmL.rotationX", 1.5))).toBeLessThan(-60);
 	const seats = [{ who: "Ann", at: "seat-left", holds: "Cup" }, { who: "Dad", at: "seat-right" }];
 	expect(built([{ who: "Dad", do: "take", when: 1 }], { place: "studio", cast: seats }).notes.join()).toContain("as they sit; let them stand nearer");
 });

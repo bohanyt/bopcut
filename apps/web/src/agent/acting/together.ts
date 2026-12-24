@@ -2,7 +2,7 @@
 // goes past and settles, steps nearer when it has to, and whoever it is done to reacts by themselves a moment later.
 import { inHand, propBoxes, PROPS, propSpace, type PropName, type Space } from "@/model3d/blocky-props";
 import { type Body, CARRY, type Pose, RATE, type Reach } from "./body";
-import { add, armLength, minus, size, turned, turnOf, unit, type Vec3 } from "./rig";
+import { add, armLength, minus, size, type Side, turned, turnOf, unit, type Vec3 } from "./rig";
 
 /** What each does, whether it takes the arms and how long it lasts; `stays`: until the arms do something else. */
 export const TOGETHER = {
@@ -239,11 +239,11 @@ export function actTogether(stage: Stage, name: TogetherName, { who, from, to, a
 }
 
 /** An arm that points goes to what it points at, wherever that moves, and a person who is pointed at notices. */
-export function pointAt(stage: Stage, { who, from, to, at }: Doing): void {
+export function pointAt(stage: Stage, { who, from, to, at }: Doing, side: Side = "R"): void {
 	if (!at) return;
-	const { body } = stage.player(who), seen = placeOfTarget(at, stage.player), long = armLength(body.rig, "R") * 0.985;
+	const { body } = stage.player(who), seen = placeOfTarget(at, stage.player), long = armLength(body.rig, side) * 0.985;
 	stage.face(who, from - 0.1, "who" in at ? stage.player(at.who).body : at);
-	body.reach({ side: "R", from, to, goal: (frame, shoulder) => add(shoulder, unit(minus(seen(frame), shoulder)), long) });
+	body.reach({ side, from, to, goal: (frame, shoulder) => add(shoulder, unit(minus(seen(frame), shoulder)), long) });
 	body.look(from - 0.08, to, seen);
 	if ("who" in at && at.who !== who && !at.what) react(stage.player(at.who), placeOfTarget({ who }, stage.player), from + 0.16, Math.min(stage.length, to + 0.4), -8);
 }

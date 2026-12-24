@@ -45,6 +45,7 @@ import { emptyTimelineNote, mixStatus } from "./mix-status-server";
 import { clipsNamed, shortDraftResult, shortStatus } from "./short-answers";
 import { readDefaultPreset, readPresets } from "@/text/preset-files";
 import { ACTING_LINES } from "./acting/check-timeline";
+import { MOVE_JOINTS } from "./acting/moves";
 import { CHECK_LINES, checkProject } from "./check-server";
 import { PROJECT_MODES } from "@/project/types";
 import { HAIR_STYLES, LOOK_FIELDS, PATTERNS, SKIN_TONES, SLEEVES } from "@/model3d/draw-skin";
@@ -843,7 +844,8 @@ export const MCP_TOOLS = [
 					} } },
 					things: { type: "array", description: "Your things that stand here, on a spot nobody stands on.", items: { type: "object", additionalProperties: false, required: ["what", "at"], properties: { what: { type: "string" }, at: { type: "string", description: "A spot of the place." }, faces: { type: "string", enum: [...FACES] } } } },
 					actions: { type: "array", items: { type: "object", additionalProperties: false, required: ["who", "do"], properties: {
-						who: { type: "string" }, do: { type: "string", enum: [...ACTIONS], description: "offer holds out what they hold, and it stays there until somebody takes it; check reads it. The other person looks and leans in by themselves." },
+						who: { type: "string" }, do: { type: "string", description: `One of ${ACTIONS.join(", ")}, or a name from moves. offer holds out what they hold, and it stays there until somebody takes it; check reads it. The other person looks and leans in by themselves.` },
+						side: { type: "string", enum: ["left", "right"], description: "The arm of a gesture, their own left or right. One gesture with each arm can go on at once." }, strength: { type: "number", minimum: 0.2, maximum: 2, description: "Of a gesture: 0.5 small, 1 as it is, 1.6 overdone." }, speed: { type: "number", minimum: 0.25, maximum: 3, description: "Of a gesture." },
 						at: { type: "string", description: "offer, give, take, tap, look, lean-in, point: a person, a thing somebody holds (Phone), one of your things that stands there, or for look a spot or camera. Left out: the only other person." }, when: { type: ["number", "string"] }, until: { type: ["number", "string"] },
 						to: { type: "string", description: "walk, run: the spot." }, faces: { type: "string" }, what: { type: "string", description: "take-out: as in holds." },
 						face: { type: "string", description: `What the face says from then on: ${FEELING_NAMES.join(", ")}, or a mouth of their model (Mouth_Grin: Grin). With any action, or do: feel for the face alone. angry, shocked, laugh and such bring their own.` },
@@ -854,6 +856,12 @@ export const MCP_TOOLS = [
 					} } },
 				} } },
 				captions: { type: "boolean", description: "The words as they are said (default true)." },
+				moves: { type: "array", description: "Poses and movements of your own, asked for by name with do. Kept for every project once given.", items: { type: "object", additionalProperties: false, required: ["name"], properties: {
+					name: { type: "string", description: "Small letters, such as proud." }, pose: { type: "object", description: `Joints with [x, y, z] in degrees, such as {"ArmR": [-90, 0, 0]}: below 0 x brings an arm or leg forward, z opens the right arm. Joints: ${MOVE_JOINTS.join(", ")}.` },
+					keys: { type: "array", items: { type: "object" }, description: "Or a movement: [{at: 0, ArmR: …}, {at: 0.4, ArmR: …}], at in seconds." },
+					from: { type: "object", additionalProperties: false, required: ["who", "at"], description: "Or taken from a character on a timeline, such as one the person posed by hand.", properties: { who: { type: "string", description: "The name of its clip." }, at: { type: "number", description: "Seconds on the timeline." }, to: { type: "number", description: "For a movement: its end." }, projectId: { type: "string", description: "Left out: this project." } } },
+					stays: { type: "boolean", description: "Stays until another gesture (a pose does)." }, repeat: { type: "boolean", description: "Again and again until its until." },
+				} } },
 				alive: { type: "number", minimum: 0, maximum: 2, description: "How much everybody moves by themselves: weight from leg to leg, breath, blinks, a body that leads its hands. Default 1; 0 for statues, 1.5 for restless people." },
 				start: { type: "number", minimum: 0, description: "Where on the timeline (default 0)." },
 				keepEdits: { type: "boolean", description: "false: made again without the changes on the earlier version. Only when the person wants them gone." },
