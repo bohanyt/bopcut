@@ -7,7 +7,6 @@ import { hiddenDraftDone, hiddenDraftsOf } from "./draft-claims";
 import { hasDraftForEditor } from "./draft-queue";
 import { draftResultFile, projectResultFile } from "./draft-store";
 import { launchBrowser, type RunningBrowser } from "./hidden-browser";
-import { hasWakeStream } from "./wake-server";
 
 /**
  * The editor in a hidden browser, for drafts sent while no tab has their project open: it loads the
@@ -18,11 +17,6 @@ import { hasWakeStream } from "./wake-server";
 
 /** How long it stays open with no draft waiting, for the agent's next draft. */
 export const HIDDEN_EDITOR_IDLE_MS = 60_000;
-/**
- * How long its page may take to say it is there (it opens its stream once the project is loaded). A browser that shows
- * nothing by then has hung on its way, seen at the first start of a new profile: it is started once more.
- */
-export const HIDDEN_EDITOR_START_MS = 75_000;
 /** The longest it stays open. */
 export const HIDDEN_EDITOR_MAX_MS = 15 * 60_000;
 /**
@@ -34,7 +28,7 @@ export const HAND_OVER_WAIT_MS = { first: 300, again: 10_000 };
 const LAST_WRITES_MS = 400;
 
 export type HiddenEditorState = "opened" | "running" | "busy";
-type Session = { projectId: string; browser: RunningBrowser; idle?: ReturnType<typeof setTimeout>; cap: ReturnType<typeof setTimeout>; start?: ReturnType<typeof setTimeout> };
+type Session = { projectId: string; browser: RunningBrowser; idle?: ReturnType<typeof setTimeout>; cap: ReturnType<typeof setTimeout> };
 
 // Route modules can be separate copies: the open session is kept on the process.
 const store = globalThis as typeof globalThis & { __bopcutHiddenEditor?: { session?: Session } };
@@ -52,7 +46,6 @@ async function stillNeeded(workspace: string, projectId: string) {
 function stop(session: Session) {
 	clearTimeout(session.idle);
 	clearTimeout(session.cap);
-	clearTimeout(session.start);
 	if (state.session === session) state.session = undefined;
 	return session.browser.stop().catch(() => {});
 }
@@ -71,10 +64,10 @@ function arm(session: Session, workspace: string, idleMs: number) {
  * hidden editor is closed first when nothing of it waits; otherwise the answer is "busy".
  */
 export async function openHiddenEditor({ projectId, origin, workspace, launch = launchBrowser, profileRoot = dataRoot(),
-	idleMs = HIDDEN_EDITOR_IDLE_MS, maxMs = HIDDEN_EDITOR_MAX_MS, startMs = HIDDEN_EDITOR_START_MS, isThere = hasWakeStream }: {
+	idleMs = HIDDEN_EDITOR_IDLE_MS, maxMs = HIDDEN_EDITOR_MAX_MS }: {
 	projectId: string; origin: string; workspace: string;
 	launch?: (url: string, profile: string) => RunningBrowser;
-	profileRoot?: string; idleMs?: number; maxMs?: number; startMs?: number; isThere?: (projectId: string) => boolean;
+	profileRoot?: string; idleMs?: number; maxMs?: number;
 }): Promise<HiddenEditorState> {
 	const current = state.session;
 	if (current?.projectId === projectId) {
@@ -85,42 +78,20 @@ export async function openHiddenEditor({ projectId, origin, workspace, launch = 
 		if (await stillNeeded(workspace, current.projectId)) return "busy";
 		await stop(current);
 	}
+	const profile = path.join(profileRoot, ".draft-browser");
+	await fs.mkdir(profile, { recursive: true });
 	// `as=agent`: it applies drafts beside whatever tab edits the project (one editor per project is for people's tabs).
-	const url = new URL(`/editor/${encodeURIComponent(projectId)}?as=agent`, origin);
-	const start = async (folder: string) => {
-		const profile = path.join(profileRoot, folder);
-		await fs.mkdir(profile, { recursive: true });
-		return launch(url.href, profile);
-	};
-	const session: Session = { projectId, browser: await start(".draft-browser"), cap: setTimeout(() => void stop(session), maxMs) };
+	const browser = launch(new URL(`/editor/${encodeURIComponent(projectId)}?as=agent`, origin).href, profile);
+	const session: Session = { projectId, browser, cap: setTimeout(() => void stop(session), maxMs) };
 	state.session = session;
-	const watch = (browser: RunningBrowser) => void browser.exited.then(() => {
-		if (state.session !== session || session.browser !== browser) return;
-		clearTimeout(session.idle);
-		clearTimeout(session.cap);
-		clearTimeout(session.start);
-		state.session = undefined;
-	});
-	watch(session.browser);
-	arm(session, workspace, idleMs);
-	session.start = setTimeout(async () => {
-		if (state.session !== session || isThere(projectId)) return;
-		console.warn("[agent] The hidden editor did not load the project; starting it once more.");
-		// Another profile and the plain address: whatever held the first one up is not met again.
-		if (url.hostname === "localhost") url.hostname = "127.0.0.1";
-		const hung = session.browser;
-		try {
-			const browser = await start(".draft-browser-2");
-			session.browser = browser;
-			watch(browser);
-			// Closed while this one was starting.
-			if (state.session !== session) await browser.stop();
-		} catch (error) {
-			console.error("[agent] Could not start the hidden editor once more:", error);
-			await stop(session);
+	void browser.exited.then(() => {
+		if (state.session === session) {
+			clearTimeout(session.idle);
+			clearTimeout(session.cap);
+			state.session = undefined;
 		}
-		await hung.stop().catch(() => {});
-	}, startMs);
+	});
+	arm(session, workspace, idleMs);
 	return "opened";
 }
 

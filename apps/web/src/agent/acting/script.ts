@@ -264,7 +264,9 @@ export function readAnimation(input: AnimationInput, names: string[], { heard, l
 			if ((action.do === "wave" || action.do === "point") && !action.manner?.side && held.get(action.who)) Object.assign(done.action, { manner: { ...action.manner, side: "left" }, arms: ["L"] });
 			for (const who of done.hands) {
 				const mine = who === action.who ? done.action.arms : BOTH, before = mine.map((arm) => busy.get(`${who} ${arm}`)).find((each) => each && action.from < each.to - 0.05);
-				if (before) problems.push(`${action.label}: ${who} still does ${before.do} until ${(from + before.to).toFixed(1)} s${before.arms.length + mine.length < 4 ? " with that arm. Give one of them the other side, start" : ". Start"} later, or give that an until`);
+				// How long that one takes was not asked for: it makes room, as an offer does when it is taken.
+				if (before && !before.ends && before.do !== "give" && before.do !== "take" && action.from - before.from >= 0.6) before.to = action.from;
+				else if (before) problems.push(`${action.label}: ${who} still does ${before.do} until ${(from + before.to).toFixed(1)} s${before.arms.length + mine.length < 4 ? " with that arm. Give one of them the other side, start" : ". Start"} later, or give that an until`);
 				for (const arm of mine) busy.set(`${who} ${arm}`, done.action);
 			}
 			return [done.action];
