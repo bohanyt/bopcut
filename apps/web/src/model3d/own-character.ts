@@ -4,7 +4,7 @@
 // The model itself, its skin weights and its pictures stay as they are. Read and written without three.js: the server does it.
 import { propPrimitives } from "./blocky-character";
 import { glbJsonRange, partName } from "./bones";
-import type { PropName } from "./blocky-props";
+import { inHand, type PropName } from "./blocky-props";
 import { GlbWriter, glbOf } from "./glb-writer";
 
 type Vec3 = [number, number, number];
@@ -24,10 +24,15 @@ const JOINTS = {
 	LidR: ["Head"], LidL: ["Head"], EyebrowR: ["Head"], EyebrowL: ["Head"], PupilR: ["Head"], PupilL: ["Head"],
 } as const satisfies Record<string, readonly string[]>;
 /** `Mouth_Happy`: a mouth for a feeling, beside the one that talks. */
-export type JointName = keyof typeof JOINTS | `Mouth_${string}`;
+export type JointName = keyof typeof JOINTS | `Mouth_${string}` | FingerJoint;
 export const JOINT_NAMES = Object.keys(JOINTS) as JointName[];
 /** Without these it hardly acts, so an answer names the ones that are missing. */
 const EXPECTED: readonly JointName[] = ["Body", "Head", "ArmR", "ForearmR", "HandR", "ArmL", "ForearmL", "LegR", "ShinR", "LegL", "ShinL", "Mouth"];
+/** The fingers of a hand and what files call them. A mitten has them in one piece. */
+const FINGER_NAMES = { Thumb: /thumb|jempol/i, Index: /index|telunjuk/i, Middle: /middle|tengah/i, Ring: /ring|manis/i, Pinky: /pinky|little|kelingking/i, Fingers: /finger|jari/i } as const;
+export type Finger = keyof typeof FINGER_NAMES;
+/** `IndexR`, `IndexR2`, `IndexR3`: the joints of a finger, from the hand out. */
+export type FingerJoint = `${Finger}${"R" | "L"}${"" | "2" | "3"}`;
 /** The end of each limb that hangs straight down at rest. */
 const HANGS: Partial<Record<JointName, readonly JointName[]>> = { ArmR: ["ForearmR", "HandR"], ArmL: ["ForearmL", "HandL"], ForearmR: ["HandR"], ForearmL: ["HandL"], LegR: ["ShinR"], LegL: ["ShinL"] };
 /** Degrees a limb may stand off from straight down before it is brought there. */
@@ -72,7 +77,7 @@ function turnDown(direction: Vec3): Matrix {
 
 /** The joints that say where a character's hands and head are, each with the one it hangs on and its place there (units), and how far the fingers reach past the wrist. */
 export type RigJoint = "Body" | "Chest" | "Head" | "ArmR" | "ForearmR" | "HandR" | "ArmL" | "ForearmL" | "HandL";
-export type Rig = { joints: Partial<Record<RigJoint, { on?: RigJoint; at: [number, number, number] }>>; hand: number };
+export type Rig = { joints: Partial<Record<RigJoint, { on?: RigJoint; at: [number, number, number] }>>; hand: number; /** Whether its right hand has fingers that close around something. */ fingers?: boolean };
 const RIG: readonly RigJoint[] = ["Body", "Chest", "Head", "ArmR", "ForearmR", "HandR", "ArmL", "ForearmL", "HandL"];
 
 export type OwnCharacter = {
@@ -160,6 +165,25 @@ export function readOwnCharacter(glb: Uint8Array, parts: Readonly<Record<string,
 	// The mouth it has at rest is on the face already; the others wait inside, as the one that talks does.
 	const waits = stands.get("Mouth")?.place[2], rests = mouths.filter((name) => waits !== undefined && (stands.get(name)?.place[2] ?? waits) > waits + 0.03);
 	for (const name of rests.slice(1)) { stands.delete(name); found.delete(name); }
+	// Its fingers, each joint on the one before it.
+	for (const side of ["R", "L"] as const) {
+		const hand = found.get(`Hand${side}`), rows = new Map<Finger, number[]>();
+		const follow = (index: number, finger?: Finger): void => {
+			for (const child of nodes[index].children ?? []) {
+				const name = nodes[child].name ?? "", mine = (Object.keys(FINGER_NAMES) as Finger[]).find((each) => FINGER_NAMES[each].test(name)) ?? finger;
+				if (mine && worlds.has(child) && (nodes[child].mesh === undefined || mine !== finger)) rows.set(mine, [...(rows.get(mine) ?? []), child]);
+				follow(child, mine);
+			}
+		};
+		if (hand !== undefined) follow(hand);
+		// What holds the fingers together is no finger.
+		if ((["Index", "Middle", "Ring", "Pinky"] as const).some((name) => rows.has(name))) rows.delete("Fingers");
+		for (const [finger, row] of rows) row.slice(0, 3).forEach((index, i) => {
+			const name: FingerJoint = `${finger}${side}${(["", "2", "3"] as const)[i]}`;
+			found.set(name, index);
+			stands.set(name, { place: placeOf(times(placed, worlds.get(index)!)), turned: stands.get(`Hand${side}`)!.turned, on: i ? `${finger}${side}${i > 1 ? "2" : ""}` : `Hand${side}` });
+		});
+	}
 	const hip = middle(stands.get("LegR")?.place, stands.get("LegL")?.place)?.[1] ?? HIPS;
 
 	const rig: Rig = { joints: {}, hand: 0.08 };
@@ -173,6 +197,10 @@ export function readOwnCharacter(glb: Uint8Array, parts: Readonly<Record<string,
 		const fingers = (index: number): number => Math.max(Math.hypot(...minus(placeOf(worlds.get(index) ?? worlds.get(wrist)!), wristAt)), ...(nodes[index].children ?? []).map(fingers));
 		rig.hand = Math.min(0.3, Math.max(rig.hand, fingers(wrist) * size * 1.25));
 	}
+
+	if ([...found.keys()].some((name) => /^(Index|Middle|Ring|Pinky|Fingers)R$/.test(name))) rig.fingers = true;
+	// The bones of a mitten often end long before it does.
+	if (found.has("FingersR") || found.has("FingersL")) rig.hand = Math.max(rig.hand, 0.16);
 
 	return {
 		rig, ...(rests.length && { rest: rests[0] }), joints: new Set(found.keys()), missing: EXPECTED.filter((name) => !found.has(name)), neck: stands.get("Head")?.place[1] ?? NECK, hips: hip > 0.05 ? hip : HIPS, head: found.has("Head") && highest > top[1] ? Math.min(2, Math.max(1, ((highest - top[1]) * size) / HEAD)) : 1,
@@ -200,7 +228,10 @@ export function readOwnCharacter(glb: Uint8Array, parts: Readonly<Record<string,
 			// Its own animations would move the bones too.
 			delete out.animations;
 			const hand = mine.get("HandR");
-			return joined(glb, to, out, hand === undefined ? [] : props, (node) => list[hand!].children!.push(add(node)));
+			return joined(glb, to, out, hand === undefined ? [] : props, (node) => {
+				const { at: from, shift } = inHand(node.name as PropName, rig);
+				list[hand!].children!.push(add(rig.fingers ? { translation: from, children: [add({ name: node.name, children: [add({ mesh: node.mesh, translation: shift })] })] } : node));
+			});
 		},
 	};
 }
