@@ -2,13 +2,14 @@
 // part of the timeline the draft changed, as at most five lines that each name the op that fixes it. Advice only:
 // nothing here stops or changes a draft. Data only, so it costs about what opening the Export panel costs.
 import { checkBeforeExport, type ExportCheck } from "@/export/check-before-export";
+import { parseSourceWords } from "@/media/words";
 import { getElementBounds } from "@/preview/element-bounds";
 import type { TBackground } from "@/project/types";
 import { calculateTotalDuration, type TimelineElement, type TScene } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { inspectDraft } from "./draft-check";
 import { orderedTracks } from "./scene-graph";
-import type { ReviewMedia } from "./review-checks";
+import { audibleSounds, type ReviewMedia } from "./review-checks";
 import { visibleRangeElements } from "./range-view-project";
 
 export const MAX_CHECK_LINES = 5;
@@ -147,10 +148,39 @@ function mostlyEmpty({ root, assets, canvas, background, measure, from, to }: Lo
 	});
 }
 
+/** A short with fewer words than this says something in passing; it is not somebody talking. */
+const SPOKEN_WORDS = 12;
+const plainWord = (word: string) => word.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+
+/**
+ * How many words are heard on a tall timeline that shows none of them: a talking short without captions. 0 when it
+ * has captions, when texts put there by hand say much of it, or when no recording's words are known.
+ */
+function wordsWithoutCaptions({ root, scenes, assets, canvas }: Pick<Looked, "root" | "scenes" | "assets" | "canvas">): number {
+	if (canvas.height <= canvas.width || !assets.some(({ words }) => words)) return 0;
+	const texts = [...shown(root, scenes).values()].flatMap(({ start, end, element }) => (element.type === "text" ? [{ start, end, element }] : []));
+	if (texts.some(({ element }) => element.caption || element.captionOf)) return 0;
+	const written = texts.map(({ start, end, element }) => ({ start, end, words: new Set(String(element.params.content ?? "").split(/\s+/).map(plainWord)) }));
+	let spoken = 0, seen = 0;
+	const duration = calculateTotalDuration({ tracks: root.tracks }) / TICKS_PER_SECOND;
+	for (const sound of audibleSounds(root, scenes, [...assets], 0, duration)) {
+		if (sound.srcEnd <= sound.src) continue;
+		for (const word of parseSourceWords(assets.find(({ id }) => id === sound.mediaId)?.words) ?? []) {
+			const middle = (word.start + word.end) / 2;
+			if (middle < sound.src || middle > sound.srcEnd || !plainWord(word.text)) continue;
+			const at = sound.from + ((middle - sound.src) / (sound.srcEnd - sound.src)) * (sound.to - sound.from);
+			if (!sound.audible(at)) continue;
+			spoken++;
+			if (written.some(({ start, end, words }) => at >= start - 0.5 && at <= end + 0.5 && words.has(plainWord(word.text)))) seen++;
+		}
+	}
+	return spoken >= SPOKEN_WORDS && seen < spoken * 0.4 ? spoken : 0;
+}
+
 /**
  * What to look at in seconds `from`–`to` of `root`, as lines that each name the op that fixes it: text outside the
  * frame or at its edge (only of the clips in `texts` when given), a piece that does not fill the frame, a wide video that leaves a tall frame mostly empty, words cut at an edit, flashes of a frame or two,
- * gaps on Main, and an end with only sound. At most `max` lines; three or more alike are folded into one line. Empty when all is right.
+ * gaps on Main, an end with only sound, and a talking short without captions. At most `max` lines; three or more alike are folded into one line. Empty when all is right.
  */
 export function checkLines({ root, scenes, assets, canvas, background, fps, measure, from, to, texts, max = MAX_CHECK_LINES }: Looked & {
 	from: number; to: number; texts?: ReadonlySet<string>; max?: number;
@@ -197,6 +227,13 @@ export function checkLines({ root, scenes, assets, canvas, background, fps, meas
 	for (const flash of flashes) {
 		const what = flash.kind === "flash" ? `${flash.frames}-frame flash` : `${flash.frames}-frame sliver`;
 		lines.push({ rank: 2, kind: flash.kind, text: `A ${what} at ${time(flash.from)}`, fix: "lengthen the clip before or after it, or delete the short piece" });
+	}
+	const uncaptioned = wordsWithoutCaptions({ root, scenes, assets, canvas });
+	if (uncaptioned) {
+		lines.push({
+			rank: 2, kind: "no-captions", text: `${uncaptioned} words are spoken in this tall video and no captions show them`,
+			fix: 'add {"op":"captions","count":3} once the cuts are done; leave it only if the person wants none, or the recording already shows its words',
+		});
 	}
 	if (!lines.length) return [];
 	// Alike findings fold into one line that names the first.
