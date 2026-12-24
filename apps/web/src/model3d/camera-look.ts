@@ -8,6 +8,8 @@ import type { CameraLook } from "@/space3d/camera";
 const WIDEST_BLUR = 0.03;
 /** How far around it a corner darkens a surface, in the 3D code's units (the canvas is about 2.9 high). */
 const CORNER_REACH = 0.35;
+/** And at most this part of the picture's height: seen from very near, a flat surface would take in all that stands before it, as grey cloth. */
+const WIDEST_CORNER = 0.15;
 /** The pictures of the glow, each half as large as the one before. */
 const GLOW_SIZES = 5;
 const eye = new THREE.Camera();
@@ -21,7 +23,7 @@ float distanceAt(vec2 p) { float d = textureLod(depthMap, p, 0.0).x; return near
 
 const CORNERS = `
 ${DEPTH}
-uniform vec2 pixel; uniform vec2 spread; uniform float reach;
+uniform vec2 pixel; uniform vec2 spread; uniform float reach; uniform float widest;
 varying vec2 at;
 vec3 placeAt(vec2 p) { float z = distanceAt(p); return vec3((p * 2.0 - 1.0) * spread * z, -z); }
 void main() {
@@ -34,13 +36,13 @@ void main() {
 	vec3 u = placeAt(own + vec2(0.0, pixel.y)) - here, d = here - placeAt(own - vec2(0.0, pixel.y));
 	vec3 normal = normalize(cross(abs(r.z) < abs(l.z) ? r : l, abs(u.z) < abs(d.z) ? u : d));
 	float turn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831853;
-	float hidden = 0.0;
+	float around = min(reach, widest * 2.0 * spread.y * -here.z), hidden = 0.0;
 	for (int i = 0; i < 20; i++) {
 		float share = (float(i) + 0.5) / 20.0, angle = turn + float(i) * 2.3999632;
-		vec2 step = vec2(cos(angle), sin(angle)) * reach * sqrt(share) / (spread * -here.z * 2.0);
+		vec2 step = vec2(cos(angle), sin(angle)) * around * sqrt(share) / (spread * -here.z * 2.0);
 		vec3 to = placeAt((floor(clamp(own + step, vec2(0.0), vec2(0.9999)) / pixel) + 0.5) * pixel) - here;
 		float away = length(to);
-		hidden += max(0.0, dot(normal, to) / max(away, 1e-4) - 0.12) * smoothstep(1.0, 0.0, away / (reach * 1.5));
+		hidden += max(0.0, dot(normal, to) / max(away, 1e-4) - 0.12) * smoothstep(1.0, 0.0, away / (around * 1.5));
 	}
 	gl_FragColor = vec4(vec3(clamp(1.0 - hidden / 20.0 * 3.6, 0.0, 1.0)), 1.0);
 }`;
@@ -139,7 +141,7 @@ function pass(fragmentShader: string, uniforms: Record<string, unknown>, adds = 
 function thePasses(): NonNullable<typeof passes> {
 	const depth = { depthMap: null, near: 1, far: 1, pixel: new THREE.Vector2() };
 	return (passes ??= {
-		corners: pass(CORNERS, { ...depth, pixel: new THREE.Vector2(), spread: new THREE.Vector2(), reach: CORNER_REACH }),
+		corners: pass(CORNERS, { ...depth, pixel: new THREE.Vector2(), spread: new THREE.Vector2(), reach: CORNER_REACH, widest: WIDEST_CORNER }),
 		darken: pass(DARKEN, { ...depth, pixel: new THREE.Vector2(), map: null, corners: null, amount: 1 }),
 		blur: pass(BLUR, { ...depth, pixel: new THREE.Vector2(), map: null, focus: 1, widest: 1 }),
 		bright: pass(BRIGHT, { map: null, from: 1 }),

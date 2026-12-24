@@ -302,7 +302,7 @@ Set any of them with `params` and `keyframes`, as usual. Outside a 3D scene they
 **The look of the picture** is on the camera clip too, each 0 to 100 (default 0, which costs nothing) and with keyframes:
 - `cameraBlur`: what is farther or nearer than the point the camera looks at gets blurred, as with a real lens. Aim the camera at the face or thing that matters. 30 to 50 sets a person off from the background.
 - `cameraGlow`: bright things glow (lamps, windows, a white sky). A higher value also takes in lamps of a dark scene, and in a bright scene it makes everything hazy: 20 to 40 by day, 60 to 90 at night.
-- `cameraCorners`: soft dark corners where things meet or stand on the ground, so they no longer seem to float.
+- `cameraCorners`: soft dark corners where things meet or stand on the ground, so they no longer seem to float. Seen from very near they get smaller, so a flat surface stays clean.
 
 - `cameraTone` (no keyframes): how light becomes color. `"none"` (default) cuts off everything brighter than white, so strong light leaves flat white patches. `"natural"` keeps the detail in them and the colors rich; `"film"` has more contrast and paler highlights, as a film camera. Flat and toon models and flat clips keep their colors.
 - `cameraExposure` (-5 to 5, default 0): lighter or darker in stops, so 1 is twice as much light. It works on what `cameraTone` works on.
