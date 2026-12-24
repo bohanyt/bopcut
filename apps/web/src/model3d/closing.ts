@@ -11,8 +11,8 @@ export type Digit = { joints: readonly Vec3[]; thick: number };
 export type Digits = { fingers: Partial<Record<FingerName, Digit>>; thumb?: Digit; palm: readonly Vec3[] };
 /** What a hand closes around, from the wrist; `round`: not square, seen along z. */
 export type Solid = { from: Vec3; to: Vec3; round?: boolean };
-/** How each joint of the fingers bends to the palm, and how those of the thumb turn. */
-export type Closed = { fingers: Partial<Record<FingerName, readonly number[]>>; thumb?: readonly Vec3[] };
+/** How each joint of the fingers bends to the palm, and how those of the thumb turn. `turns`: how the joints of a finger turn where a bend alone does not do. */
+export type Closed = { fingers: Partial<Record<FingerName, readonly number[]>>; turns?: Partial<Record<FingerName, readonly Vec3[]>>; thumb?: readonly Vec3[] };
 
 type Piece = { a: Vec3; b: Vec3; thick: number };
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -55,9 +55,13 @@ function piecesOf({ joints, thick }: Digit, turns: readonly Turn[]): Piece[] {
 	return joints.slice(1).map((joint, i) => { turn = after(turn, turns[i] ?? LEVEL); const a = at; at = add(at, turned(turn, minus(joint, joints[i]))); return { a, b: at, thick }; });
 }
 export const bent = (digit: Digit, bends: readonly number[]): Piece[] => piecesOf(digit, bends.map((bend) => turnOf(0, 0, bend)));
+/** The pieces of a finger of a closed hand. */
+export const piecesIn = (digits: Digits, { fingers, turns }: Closed, name: FingerName): Piece[] => (turns?.[name] ? piecesOf(digits.fingers[name]!, turns[name]!.map((angles) => turnOf(...angles))) : bent(digits.fingers[name]!, fingers[name]!));
 
 /** The furthest each joint of a finger bends; how much flesh gives way; and how many steps a finger closes in. */
 const MOST = [86, 100, 62], GIVES = 0.93, STEPS = 44;
+/** How near the fingers of a fist come to each other, and its thumb to them, as a share of how thick both are. */
+const SOFT = 0.8, PRESSED = 0.89;
 /** A finger bends until it is on something: `touches`: how many of its pieces are; `into`: how deep it is in it before it bends at all. */
 function close(digit: Digit, solids: readonly Solid[], palm: readonly Vec3[]): { bends: number[]; touches: number; into: number } {
 	const many = digit.joints.length - 1, bends = Array.from({ length: many }, () => 0), stands = bends.map(() => false), on = bends.map(() => false);
@@ -75,8 +79,9 @@ function close(digit: Digit, solids: readonly Solid[], palm: readonly Vec3[]): {
 	return { bends, touches: bent(digit, bends).filter((piece) => pieceTo(piece, solids) < digit.thick * 1.15).length, into };
 }
 
-/** Where the thumb goes: its end on one of `on`, best the first, or on the first of `solids`, on the side away from the palm. `over`: it has to lie out over them. */
-type Goal = { on: readonly Piece[]; solids: readonly Solid[]; over: boolean };
+const rounded = (turn: Turn): Vec3 => anglesOf(turn).map((value) => Math.round(value * 10) / 10) as Vec3;
+/** Where the thumb goes: its end on one of `on`, best the first, or on the first of `solids`, on the side away from the palm. `over`: it has to lie out over them, this near (see PRESSED). */
+type Goal = { on: readonly Piece[]; solids: readonly Solid[]; over?: number };
 /** How far the last joints of a thumb bend. */
 const THUMB = [48, 62];
 /** How the thumb turns so that it lies there, neither in the fingers nor in what is held. */
@@ -89,13 +94,13 @@ function thumbTo(digit: Digit, fingers: readonly Piece[], palm: readonly Vec3[],
 		pieces.forEach((piece, i) => {
 			// Its first piece begins in the palm.
 			const free = i ? piece : { ...piece, a: add(piece.a, minus(piece.b, piece.a), 0.6) };
-			for (const finger of fingers) sum += 5 * Math.max(0, ((thick + finger.thick) * GIVES - apart(free, finger)) / thick) ** 2;
+			for (const finger of fingers) sum += 5 * Math.max(0, ((thick + finger.thick) * (over ?? GIVES) - apart(free, finger)) / thick) ** 2;
 			if (solids.length) sum += 5 * Math.max(0, (thick * GIVES - pieceTo(free, solids)) / thick) ** 2;
 			if (i) for (const point of palm) sum += 0.6 * Math.max(0, (thick * 0.8 - toLine(point, piece.a, piece.b)) / thick) ** 2;
 		});
-		const gaps = [...on.map((piece, i) => apart(tip, piece) - thick - piece.thick + (over ? 0.6 * i * thick : 0)), ...solids.slice(0, 1).map((solid) => toSolid(end.b, solid) - thick)], gap = Math.min(...gaps);
+		const gaps = [...on.map((piece, i) => apart(tip, piece) - (thick + piece.thick) * (over ?? 1) + (over ? 0.6 * i * thick : 0)), ...solids.slice(0, 1).map((solid) => toSolid(end.b, solid) - thick)], gap = Math.min(...gaps);
 		sum += (Math.max(0, gap) / long) ** 2 * 30;
-		if (over && on.length) { const { a, b } = on[gaps.indexOf(gap)], out = Math.max(a[0], b[0]); sum += 4 * Math.max(0, (out + thick - end.b[0]) / thick) ** 2; }
+		if (over && on.length) { const { a, b } = on[gaps.indexOf(gap)], out = Math.max(a[0], b[0]); sum += 4 * Math.max(0, (out + thick * (over ?? 1) - end.b[0]) / thick) ** 2; }
 		// Its soft side looks at what it lies on, and it turns no more than it has to.
 		const looks = turned(turns.reduce(after), pad), nearest = on[gaps.indexOf(gap)] ?? on[0], to = nearest ? unit(minus(add(nearest.a, minus(nearest.b, nearest.a), 0.5), end.b)) : unit(minus(solids[0].from.map((value, i) => (value + solids[0].to[i]) / 2) as Vec3, end.b));
 		sum += 0.25 * (1 - dot(looks, to));
@@ -115,7 +120,7 @@ function thumbTo(digit: Digit, fingers: readonly Piece[], palm: readonly Vec3[],
 		}
 		if (now < least) { least = now; best = at; }
 	}
-	return turnsOf(best).map((turn) => anglesOf(turn).map((value) => Math.round(value * 10) / 10) as Vec3);
+	return turnsOf(best).map(rounded);
 }
 
 const known = new WeakMap<Digits, Map<string, Closed>>();
@@ -127,10 +132,34 @@ function once(digits: Digits, key: string, make: () => Closed): Closed {
 	return had;
 }
 
+/** How a finger leans to the side and then bends. */
+const leant = (digit: Digit, [first, ...rest]: readonly number[], lean: number): Turn[] => {
+	// It folds in its own plane, however far it stands apart from the others.
+	const [, y, z] = unit(minus(digit.joints[1], digit.joints[0])), across = unit([0, -z, y] as Vec3), axis = (across[2] < 0 ? minus([0, 0, 0], across) : across) as Vec3;
+	return [after(turnOf(lean, 0, 0), about(axis, first)), ...rest.map((bend) => about(axis, bend))];
+};
+/** Bent this far at its first joint, a finger belongs to a fist. */
+const SHUT = 55, LEANS = 16;
+/** The bent fingers of a fist lie against each other: each turns to the one beside it, from the middle one out, until they touch. */
+function gathered({ fingers }: Digits, bends: Closed["fingers"]): Partial<Record<FingerName, Turn[]>> {
+	const shut = FINGERS.filter((name) => fingers[name] && (bends[name]?.[0] ?? 0) > SHUT), first = Math.max(0, shut.indexOf("Middle")), made: Partial<Record<FingerName, Turn[]>> = {};
+	if (shut.length < 2) return made;
+	made[shut[first]] = leant(fingers[shut[first]]!, bends[shut[first]]!, 0);
+	for (const i of [...shut.keys()].filter((each) => each !== first).sort((a, b) => Math.abs(a - first) - Math.abs(b - first))) {
+		const name = shut[i], beside = shut[i < first ? i + 1 : i - 1], own = fingers[name]!, next = piecesOf(fingers[beside]!, made[beside]!), wanted = (own.thick + fingers[beside]!.thick) * SOFT;
+		let best = 0, least = Number.POSITIVE_INFINITY;
+		for (let lean = -LEANS; lean <= LEANS; lean += 0.5) {
+			const gaps = piecesOf(own, leant(own, bends[name]!, lean)).slice(0, 2).map((piece, joint) => apart(piece, next[joint] ?? piece) - wanted), cost = gaps.reduce((sum, gap) => sum + (gap / own.thick) ** 2, 0) + (lean / 60) ** 2;
+			if (cost < least) { least = cost; best = lean; }
+		}
+		made[name] = leant(own, bends[name]!, best);
+	}
+	return made;
+}
 /** The fingers bent so, and the thumb over the ones in `over`, or the last of them there is. */
 export const closedOver = (digits: Digits, bends: Closed["fingers"], over: readonly FingerName[]): Closed => once(digits, JSON.stringify([bends, over]), () => {
-	const pieces = FINGERS.flatMap((name) => (digits.fingers[name] && bends[name] ? [{ name, own: bent(digits.fingers[name]!, bends[name]!) }] : [])), on = over.flatMap((name) => pieces.filter((each) => each.name === name).map(({ own }) => own[1]));
-	return { fingers: bends, ...(digits.thumb && on.length && { thumb: thumbTo(digits.thumb, pieces.flatMap(({ own }) => own), digits.palm, { on, solids: [], over: true }) }) };
+	const turns = gathered(digits, bends), pieces = FINGERS.flatMap((name) => (digits.fingers[name] && bends[name] ? [{ name, own: turns[name] ? piecesOf(digits.fingers[name]!, turns[name]!) : bent(digits.fingers[name]!, bends[name]!) }] : [])), on = over.flatMap((name) => pieces.filter((each) => each.name === name).map(({ own }) => own[1]));
+	return { fingers: bends, ...(Object.keys(turns).length && { turns: Object.fromEntries(Object.entries(turns).map(([name, each]) => [name, each.map(rounded)])) }), ...(digits.thumb && on.length && { thumb: thumbTo(digits.thumb, pieces.flatMap(({ own }) => own), digits.palm, { on, solids: [], over: Object.keys(turns).length ? PRESSED : GIVES }) }) };
 });
 
 const moved = ({ from, to, round }: Solid, by: Vec3): Solid => ({ from: add(from, by), to: add(to, by), ...(round && { round }) });
@@ -166,5 +195,5 @@ export const closedOn = (digits: Digits, solids: readonly Solid[]): Closed => on
 	// One that has nothing before it goes along with the one beside it.
 	const fingers = Object.fromEntries(all.map(({ name, bends, on }, i) => { const beside = on ? undefined : [...all].filter((each) => each.on).sort((a, b) => Math.abs(all.indexOf(a) - i) - Math.abs(all.indexOf(b) - i))[0]; return [name, bends.map((bend, joint) => Math.round(Math.min(bend, beside ? beside.bends[joint] + 16 : bend) * 10) / 10)]; })) as Closed["fingers"];
 	const pieces = named.map((name) => bent(digits.fingers[name]!, fingers[name]!));
-	return { fingers, ...(digits.thumb && { thumb: thumbTo(digits.thumb, pieces.flat(), digits.palm, { on: pieces.slice(0, 2).map((own) => own[own.length - 1]), solids, over: false }) }) };
+	return { fingers, ...(digits.thumb && { thumb: thumbTo(digits.thumb, pieces.flat(), digits.palm, { on: pieces.slice(0, 2).map((own) => own[own.length - 1]), solids }) }) };
 });
