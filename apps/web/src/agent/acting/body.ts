@@ -50,7 +50,7 @@ type Step = { time: number; value: number };
 /** A hand that goes to a place in the scene and stays there. `goal`: where, at a frame, for its wrist, with `tip` for the end of the hand, or with `grip` for that place of it, as the wrist has it. */
 export type Reach = { side: Side; from: number; to: number; goal: (frame: number, shoulder: Vec3) => Vec3; tip?: boolean; grip?: Vec3; /** It stops there, instead of swinging past. */ calm?: boolean; /** How near it came, in units. */ off?: number };
 /** Which way a hand is turned for a while, as far as its wrist goes. */
-type Wrist = { side: Side; from: number; to: number; way: (frame: number) => HandWay; share?: number[] };
+type Wrist = { side: Side; from: number; to: number; way: (frame: number) => HandWay; /** The forearm runs straight on into the hand, as far as the arm lets it. */ straight?: boolean; share?: number[] };
 type Look = { from: number; to: number; at: (frame: number) => Vec3; /** How much of the way up or down the head goes; the eyes do the rest. */ nods: number };
 /** How much of the turn of a hand the skin before its wrist takes. */
 const TWISTS = 0.55;
@@ -410,7 +410,8 @@ export class Body {
 		const hangs = (fore: Turn) => wrists.reduce<Turn>((turn, { way, share }) => between(turn, wristOf(after(back(fore), handTurn(side, way(i)))), Math.min(1, share![i])), LEVEL);
 		/** Where the fingers go, as the shoulder has it, as long as that counts. Under a palm that looks up the elbow stays down. */
 		const along = wrists.reduce<Vec3>((sum, { way, share }) => { const { point, palm } = way(i), most = Math.min(1, share![i]); return add(sum.map((value) => value * (1 - most)) as Vec3, turned(back(above.turn), unit(point)), most * (1 - Math.max(0, unit(palm)[1]))); }, [0, 0, 0]);
-		const reachTo = (at: Vec3) => solveArm(this.rig, side, inside(at), along);
+		const straight = wrists.reduce((most, wrist) => most + ((wrist.straight ? 0.95 : 0.65) - most) * Math.min(1, wrist.share![i]), 0.65);
+		const reachTo = (at: Vec3) => solveArm(this.rig, side, inside(at), along, straight);
 		let both = posed;
 		const goals = near.map((reach) => {
 			const goal = reach.goal(i, shoulder);

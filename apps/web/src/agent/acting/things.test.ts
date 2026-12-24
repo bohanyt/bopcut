@@ -196,6 +196,19 @@ test("what is held goes into a part of a machine: level, straight, and gone when
 	}
 });
 
+test("the forearm runs straight on into the hand that puts a card in, wherever they come from (L055)", () => {
+	const finger = (z: number, long = 1) => ({ joints: [[0, -0.1, z], [0, -0.1 - 0.05 * long, z], [0, -0.1 - 0.09 * long, z], [0, -0.1 - 0.12 * long, z]] as Vec3[], thick: 0.026 }), thumb = { joints: [[0.011, -0.025, 0.039], [0.023, -0.074, 0.092], [0.03, -0.116, 0.126], [0.026, -0.14, 0.147]] as Vec3[], thick: 0.032 };
+	const digits = { fingers: { Index: finger(0.064), Middle: finger(0, 1.1), Pinky: finger(-0.064, 0.85) }, thumb, palm: [[0.03, -0.09, 0.03], [0.03, -0.09, -0.03], [0.03, -0.06, 0]] as Vec3[] }, pinch = pinchOf(digits.fingers.Index.joints, thumb.joints, 0.026)!;
+	const own = { joints: new Set([...Object.keys(BLOCKY_RIG.joints), "IndexR", "MiddleR", "PinkyR", "ThumbR"]), neck: 1.5, hips: 0.75, head: 1, rig: { ...BLOCKY_RIG, hand: 0.24, fingers: true, pinch, digits } };
+	for (const [at, machineAt] of [["left", "right"], ["middle", "right"], ["middle", "left"], ["right", "left"]]) {
+		const { problems, build } = withCabinet({ cast: [{ who: "Ann", at, holds: "Ticket" }], things: [{ what: "Machine", at: machineAt }], actions: [{ who: "Ann", do: "insert", at: "machine.slot", when: 2.5 }] }, readOwnThing(boxFile([0.17, 0.107, 0.005])), { character: (name: string) => ({ mediaId: name, own }) });
+		expect(problems).toEqual([]);
+		const ann = build().named("Ann"), bent = (time: number) => { const [x, y, z] = ["X", "Y", "Z"].map((axis) => valueAt(ann, `part.HandR.rotation${axis}`, time)); return Math.round((Math.acos(-turned(turnOf(x, y, z), [0, -1, 0])[1]) * 180) / Math.PI); };
+		const most = Math.max(...[2.5, 2.7, 2.9].map(bent));
+		expect([at, machineAt, most, most < 40]).toEqual([at, machineAt, most, true]);
+	}
+});
+
 test("a file with its one node off its zero, turned and too large, stands and is held where it should be, as the editor draws it (L038)", () => {
 	// Lying on its back in the file, 10 times too large: its height goes along z, and a quarter about x brings it up.
 	const lying = boxFile([8, 17, 6], [3, 8.5, -4], [Math.SQRT1_2, 0, 0, Math.SQRT1_2]), leaning = boxFile([0.2, 0.36, 0.01], [0.3, 0.5, 0.2], [0, Math.sin(0.4), 0, Math.cos(0.4)]), own: Record<string, OwnThing> = { Machine: readOwnThing(lying, { stands: true, size: 1.7, front: "top" }), Ticket: readOwnThing(leaning) };
@@ -316,6 +329,18 @@ test("a shot of a hand is near it and goes along with it, and nobody stands in b
 	expect(before).toBeLessThan(0.55);
 	const stands = (name: string, x: number, z: number): Person => ({ name, at: () => ({ x, z }), facing: () => 0, low: () => false, hand: () => ({ x: x - 0.2, y: 1.1, z: z + 0.4 }) });
 	expect(Math.abs(viewOf({ shot: "hand", on: ["Ann"], from: 0, to: 2, move: "still" }, [stands("Ann", 0, 0), stands("Dad", 0, 1.2)], canvas).orbit)).toBeGreaterThan(10);
+});
+
+test("the camera of a hand stays where the hand was of use and does not go down with it (L054)", () => {
+	const shots = [{ shot: "wide", when: 0 }, { shot: "hand", on: "Ann", when: 1.2 }, { shot: "hand", on: "Ann", when: 6.4 }], { problems, build } = withCabinet({ actions: [{ who: "Ann", do: "insert", at: "Machine.slot", when: 1.5 }, { who: "Ann", do: "tap", at: "Machine.slot", when: 5, until: 6 }], shots });
+	expect(problems).toEqual([]);
+	const { notes, clips, named } = build(), camera = clips.filter(({ name }) => name.startsWith("Camera"))[1], slot = placeOn(named("Machine"), [1.1, 1.2, 0.31], 0);
+	for (const time of [1.8, 2.6, 3.2, 4, 5.4]) {
+		const [x, y, z] = ["X", "Y", "Z"].map((axis) => valueAt(camera, `transform.position${axis}`, time - 1.2) / pixels);
+		expect([time, size(minus([x, -y, z], slot)) < 0.5]).toEqual([time, true]);
+	}
+	// A hand that does nothing at all in a shot of it is told about.
+	expect(notes.join("; ")).toContain("at 6.4 s the hand shot shows a hand of Ann that does nothing and holds nothing until");
 });
 
 test("it is there only while it is out", () => {

@@ -181,6 +181,7 @@ test("what is wrong is told at once, in the names of the scene", async () => {
 	expect(wrong).not.toContain("scenes[0]");
 	expect(await told({ scene: "garden", actions: [{ who: "tenant", do: "wave" }] })).toContain('no "garden". There: The yard (yard), 2–7.5 s, with');
 	expect(await told({ actions: [{ who: "Machine", do: "wave" }] })).toContain("Machine: ");
+	expect(await told({ actions: [{ who: "Machine", do: "wave" }] })).toContain("act moves one character to a clip");
 	expect(await told({})).toContain("actions: a list");
 	expect(JSON.stringify(await inside(id))).toBe(before);
 	const lying = await project(CONTENT.map((each) => (each.name === "tenant" ? { ...each, params: { ...each.params, rotationX: 80 } } : each)));

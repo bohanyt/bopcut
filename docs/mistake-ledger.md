@@ -65,6 +65,8 @@ New entries take the next ID. `apps/web/src/agent/mistake-ledger.test.ts` fails 
 | L051 | A shot of a hand showed the side of the machine it was at, and a close shot a lamp post, as the camera knew only of people. | #2192 | `apps/web/src/agent/acting/sight.test.ts` › the camera stands where no machine and no lamp post hides one person or their hand (L051) |
 | L052 | A card that went into a machine could not be taken out again, so the same animation was sent four times and refused. | #2192 | `apps/web/src/agent/acting/things.test.ts` › what went into a machine comes out of it again, into the hand, and is there once (L052) |
 | L053 | Fingers went 4 cm into a roll of paper with `grip: handle`, as every handle was taken for 6 cm thick at most. | #2192 | `apps/web/src/agent/acting/things.test.ts` › a thing with a handle is as thick as it is where the hand is (L053) |
+| L054 | The camera of a hand went down with it to the knees while the card came out of the machine. | #2196 | `apps/web/src/agent/acting/things.test.ts` › the camera of a hand stays where the hand was of use and does not go down with it (L054) |
+| L055 | The wrist was bent by 62 degrees while a card went into a machine, as the body stood on the wrong side of the hand. | #2196 | `apps/web/src/agent/acting/things.test.ts` › the forearm runs straight on into the hand that puts a card in, wherever they come from (L055) |
 
 ## Scorecard
 

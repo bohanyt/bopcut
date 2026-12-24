@@ -84,6 +84,8 @@ export function readModel(glb: Uint8Array): Model {
 }
 
 const angleBetween = (a: Turn, b: Turn) => { const c = after(back(a), b), large = Math.hypot(a[0], a[3], a[6]) * Math.hypot(b[0], b[3], b[6]) || 1; return (Math.acos(Math.max(-1, Math.min(1, ((c[0] + c[4] + c[8]) / large - 1) / 2))) * 180) / Math.PI; };
+/** A wrist that is bent by more than this, in degrees, looks broken off from near. */
+const KINKED = 52;
 const upOf = (turn: Turn, way: Vec3): Vec3 => { const to = turned(turn, way), length = size(to) || 1; return [to[0] / length, to[1] / length, to[2] / length]; };
 
 /** A clip's numbers at a time in seconds of the scene. */
@@ -210,6 +212,8 @@ export function checkScene({ clips, models, canvas, length, over = [] }: { clips
 	};
 	const faceSeen = (actor: Actor, time: number) => { const { place } = actor.face(time), at = seen(place, time); return !!at && Math.abs(at.x) < 0.97 && Math.abs(at.y) < 0.97; };
 
+	const nearHand = (actor: Actor, side: "R" | "L", time: number) => { const hand = actor.hand(side, time), at = hand && seen(hand, time); return !!at && Math.abs(at.x) < 0.7 && Math.abs(at.y) < 0.5 && at.scale > 1.4; };
+
 	// The floor is where the scene has it: its ground, else 0 as in a place made here, else where the lowest of them stands most of the time.
 	const ground = clips.find(({ definitionId, hidden }) => definitionId === "ground3d" && !hidden);
 	const heights = people.flatMap((actor) => {
@@ -231,9 +235,11 @@ export function checkScene({ clips, models, canvas, length, over = [] }: { clips
 				if (stands) { if (!slid) start = time - step; slid += moved; }
 				if ((!stands || time + step >= Math.min(to, last)) && slid) { if (slid > 0.3) problems.push({ from: start, to: time, says: `${name}'s ${word} foot slides ${units(slid)} over the floor while it stands on it. More or fewer steps for that way: give the walk another end, or a nearer spot` }); slid = 0; }
 			}
-			const bends = (joint: string, least: number, wrong: (turn: Turn) => number | false, says: string) => { if (model.upright.has(joint)) watch(from, to, least, (time) => { const turn = actor.bend(joint, time); return turn ? wrong(turn) : false; }, () => `${name}'s ${word} ${says}`, (time) => actor.at(joint, time)?.place); };
+			const bends = (joint: string, least: number, wrong: (turn: Turn) => number | false, says: string | ((most: number) => string), when?: (time: number) => boolean) => { if (model.upright.has(joint)) watch(from, to, least, (time) => { const turn = (!when || when(time)) && actor.bend(joint, time); return turn ? wrong(turn) : false; }, (most) => `${name}'s ${word} ${typeof says === "string" ? says : says(most)}`, (time) => actor.at(joint, time)?.place); };
 			bends(`Forearm${side}`, 0.1, (turn) => upOf(turn, [0, -1, 0])[2] < -0.3 && 1, `elbow bends backwards. part.Forearm${side}.rotationX bends it forwards below 0`);
 			bends(`Shin${side}`, 0.1, (turn) => upOf(turn, [0, -1, 0])[2] > 0.3 && 1, `knee bends forwards. part.Shin${side}.rotationX bends it backwards above 0`);
+			// Seen from near, an arm that breaks off at the wrist looks like the neck of a swan.
+			if (cameras.length) bends(`Hand${side}`, 0.5, (turn) => { const by = (Math.acos(Math.max(-1, Math.min(1, -upOf(turn, [0, -1, 0])[1]))) * 180) / Math.PI; return by > KINKED && by; }, (most) => `wrist is bent by ${Math.round(most)} degrees, and it is seen from near. Bring the elbow to where the forearm runs straight on into the hand`, (time) => nearHand(actor, side, time));
 			bends(`Hand${side}`, 0.1, (turn) => angleBetween([1, 0, 0, 0, 1, 0, 0, 0, 1], turn) > WRIST_MOST + 2 && 1, `wrist is turned further than a wrist goes. Turn the forearm instead: part.Forearm${side}.rotationY`);
 		}
 		for (const { side, joint, lies } of actor.model.pupils ?? []) {
@@ -271,7 +277,7 @@ export function checkScene({ clips, models, canvas, length, over = [] }: { clips
 		watch(Math.max(one.from, other.from), Math.min(one.to, other.to), 0.2, (time) => { return size(minus(one.skull(time), other.skull(time))) < (one.face(time).radius + other.face(time).radius) * 0.75 && 1; }, () => `the heads of ${one.name} and ${other.name} go into each other. Put them further apart`);
 	}
 	/** Whether the picture is of a hand, from near: then nobody looks for a face. */
-	const ofHand = (time: number) => people.some((actor) => time >= actor.from && time < actor.to && SIDES.some(([side]) => { const hand = actor.hand(side, time), at = hand && seen(hand, time); return !!at && Math.abs(at.x) < 0.7 && Math.abs(at.y) < 0.5 && at.scale > 1.4; }));
+	const ofHand = (time: number) => people.some((actor) => time >= actor.from && time < actor.to && SIDES.some(([side]) => nearHand(actor, side, time)));
 	if (cameras.length && people.length) watch(0, last, 1.2, (time) => !ofHand(time) && !people.some((actor) => time >= actor.from && time < actor.to && faceSeen(actor, time)) && 1, () => "nobody's face is in the picture");
 	/** Whether something is in or at something else that stands there, such as a key in its lock. */
 	const isIn = (thing: Actor, time: number) => {

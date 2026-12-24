@@ -60,12 +60,15 @@ export async function act(args: Args, context: Context) {
 
 	tell("reading the scene");
 	const files = new Map<string, { glb: Uint8Array; file: ReturnType<typeof readStanding> } | null>();
+	/** Why a clip has no model that can be read, by its name in the files. */
+	const unread = new Map<string, string>();
 	const read = async ({ mediaId }: Clip) => {
 		if (!mediaId) return null;
 		if (!files.has(mediaId)) {
 			const stored = await storedMediaFile(projectId, mediaId).catch(() => null), info = stored && await fs.stat(stored.file).catch(() => null);
 			let known: { glb: Uint8Array; file: ReturnType<typeof readStanding> } | null = null;
-			if (stored && info && info.size <= LARGEST) try { const glb = new Uint8Array(await fs.readFile(stored.file)); if (isGlb(glb)) known = { glb, file: readStanding(glb) }; } catch { /* Not a file one can read: nobody acts with it. */ }
+			if (stored && info && info.size > LARGEST) unread.set(mediaId, `its file is ${Math.round(info.size / 1024 / 1024)} MB, and act reads up to ${LARGEST / 1024 / 1024} MB`);
+			else if (stored && info) try { const glb = new Uint8Array(await fs.readFile(stored.file)); if (isGlb(glb)) known = { glb, file: readStanding(glb) }; } catch (error) { unread.set(mediaId, `its .glb cannot be read here (${(error as Error).message})`); }
 			files.set(mediaId, known);
 		}
 		signal.throwIfAborted();
@@ -84,9 +87,9 @@ export async function act(args: Args, context: Context) {
 		if (given?.sits !== undefined && typeof given.sits !== "boolean") problems.push(`${label}.sits: true or false`);
 		const parts = isRaw(given?.parts) ? given.parts as Record<string, string> : {};
 		if (given?.parts !== undefined && !(isRaw(given.parts) && Object.values(parts).every(text))) { problems.push(`${label}.parts: what its model calls its joints, such as {"ArmR": "RightArm"}`); continue; }
-		if (!known) { if (doers.some((who) => find(who) === name)) problems.push(`${name} is no character: its clip shows no GLB`); continue; }
+		if (!known) { if (doers.some((who) => find(who) === name)) problems.push(`${name} cannot act: ${unread.get(clip.mediaId ?? "") ?? "its clip shows no .glb"}`); continue; }
 		try { people.push({ name, clip, own: readOwnCharacter(known.glb, parts), ...known, ...(typeof given?.sits === "boolean" && { sits: given.sits }) }); } catch (error) {
-			if (doers.some((who) => find(who) === name)) problems.push(`${name}: ${(error as Error).message}`);
+			if (doers.some((who) => find(who) === name)) problems.push(`${name}: ${(error as Error).message}. When its file holds a whole scene, export each character and each thing as a .glb of its own and put them in as clips: act moves one character to a clip`);
 		}
 	}
 	const { moves, problems: moveProblems, keep } = await movesFor(args.moves, { workspace: context.workspace, projectId, signal });

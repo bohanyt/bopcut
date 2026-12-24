@@ -118,8 +118,8 @@ export function shoulderAt({ joints }: Rig, side: Side): Vec3 {
 }
 
 /** An elbow on its way around the line to the wrist to where `ideal` is. One that would have to go right over to the other side stays, so it never flips. */
-function raised(down: Vec3, way: Vec3, ideal: Vec3, share: number): Vec3 {
-	const flat = add(ideal, way, -dot(ideal, way)), far = size(flat), side = cross(way, down), angle = Math.atan2(dot(flat, side), dot(flat, down)), goes = 0.65 * angle * share * Math.min(1, far / 0.1) * Math.min(1, Math.max(0, (Math.PI - Math.abs(angle)) / 0.9));
+function raised(down: Vec3, way: Vec3, ideal: Vec3, share: number, most: number): Vec3 {
+	const flat = add(ideal, way, -dot(ideal, way)), far = size(flat), side = cross(way, down), angle = Math.atan2(dot(flat, side), dot(flat, down)), goes = most * angle * share * Math.min(1, far / 0.1) * Math.min(1, Math.max(0, (Math.PI - Math.abs(angle)) / 0.9));
 	return down.map((value, i) => value * Math.cos(goes) + side[i] * Math.sin(goes)) as Vec3;
 }
 
@@ -128,16 +128,16 @@ const BENDS = [6, 142] as const;
 /**
  * How an arm turns so that its wrist gets to `goal`, or as near as it can: both seen from the shoulder, in the space the
  * arm hangs in. The elbow goes down, a little back and to its own side, and from there some of the way to where the
- * forearm runs on into a hand whose fingers go along `hand` (0 to 1 long: how much that counts).
+ * forearm runs on into a hand whose fingers go along `hand` (0 to 1 long: how much that counts); `straight`: how much of that way.
  */
-export function solveArm({ joints }: Rig, side: Side, goal: Vec3, hand?: Vec3): { arm: Turn; bend: number } {
+export function solveArm({ joints }: Rig, side: Side, goal: Vec3, hand?: Vec3, straight = 0.65): { arm: Turn; bend: number } {
 	const upper = joints[`Forearm${side}`]?.at ?? [0, 0, 0], lower = joints[`Hand${side}`]?.at ?? [0, -0.1, 0], bends = joints[`Forearm${side}`] !== undefined;
 	const wrist = (bend: number) => add(upper, turned(turnOf(-bend, 0, 0), lower));
 	let [least, most]: number[] = bends ? [...BENDS] : [0, 0];
 	const far = size(goal);
 	for (let step = 0; step < 18 && bends; step++) { const middle = (least + most) / 2; if (size(wrist(middle)) > far) least = middle; else most = middle; }
 	const bend = (least + most) / 2, own = unit(wrist(bend)), way = far > 1e-4 ? unit(goal) : own;
-	const ownElbow = across(upper, own, [0, 0, -1]), down = across([side === "R" ? -0.3 : 0.3, -1, -0.45], way, [0, 0, -1]), elbow = hand && size(hand) > 1e-3 ? raised(down, way, add(goal, unit(hand), -size(lower)), Math.min(1, size(hand))) : down;
+	const ownElbow = across(upper, own, [0, 0, -1]), down = across([side === "R" ? -0.3 : 0.3, -1, -0.45], way, [0, 0, -1]), elbow = hand && size(hand) > 1e-3 ? raised(down, way, add(goal, unit(hand), -size(lower)), Math.min(1, size(hand)), straight) : down;
 	const frame = (x: Vec3, y: Vec3): Turn => { const z = cross(x, y); return [x[0], y[0], z[0], x[1], y[1], z[1], x[2], y[2], z[2]]; };
 	return { arm: after(frame(way, elbow), back(frame(own, ownElbow))), bend };
 }
