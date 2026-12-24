@@ -119,3 +119,23 @@ test("a mouth for a feeling waits inside the head, and the one it has at rest st
 	expect((out.nodes as Node[]).filter(({ name }) => name === "Mouth_Grin")).toHaveLength(1);
 	expect(joint("Mouth_Smile").translation![2]).toBeCloseTo(0.2, 5);
 });
+
+test("the fingers of a hand are joints of their own, and what it holds lies in them", () => {
+	const nodes: Node[] = [
+		{ name: "Head", translation: [0, 1.5, 0] }, { name: "ArmR", translation: [-0.3, 1.4, 0], children: [3] }, { name: "ArmL", translation: [0.3, 1.4, 0], children: [12] },
+		{ name: "ForearmR", translation: [0, -0.3, 0], children: [4] }, { name: "HandR", translation: [0, -0.3, 0], children: [5, 10] }, { name: "Fingers.R", children: [6, 8] },
+		{ name: "Index1.R", translation: [0, -0.06, 0.02], children: [7] }, { name: "Index2.R", translation: [0, -0.04, 0] }, { name: "Pinky1.R", translation: [0, -0.06, -0.02], children: [9] }, { name: "Pinky2.R", translation: [0, -0.03, 0] },
+		{ name: "Thumb1.R", translation: [0, -0.02, 0.04], children: [11] }, { name: "Thumb2.R", translation: [0, -0.02, 0.01] },
+		{ name: "HandL", translation: [0, -0.6, 0], children: [13] }, { name: "Mitten_Fingers", translation: [0, -0.05, 0] },
+	];
+	const own = readOwnCharacter(new GlbWriter().finish({ asset: { version: "2.0" }, scene: 0, scenes: [{ nodes: [0, 1, 2] }], nodes }));
+	expect([...own.joints].filter((name) => /Thumb|Index|Pinky|Fingers/.test(name)).sort()).toEqual(["FingersL", "IndexR", "IndexR2", "PinkyR", "PinkyR2", "ThumbR", "ThumbR2"]);
+	expect(own.rig.fingers).toBe(true);
+	const { json, places } = standing(own.build(["Phone"]));
+	// Each finger turns where it does in the file.
+	expect(places.IndexR2).toEqual([-0.3, 0.7, 0.02]);
+	// The phone has its near edge at the palm and stands across the fingers, not in the middle of the hand.
+	expect(places.Phone[0]).toBeGreaterThan(-0.3 + 0.1);
+	expect(places.Phone[1]).toBeLessThan(0.8);
+	expect((json.nodes as Node[]).filter(({ name }) => name === "Phone")).toHaveLength(1);
+});

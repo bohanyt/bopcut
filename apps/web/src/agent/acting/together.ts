@@ -1,6 +1,6 @@
 // What characters do with each other and with what they hold: offer, give, take, tap, look, lean in, check. Each winds up,
 // goes past and settles, steps nearer when it has to, and whoever it is done to reacts by themselves a moment later.
-import { propBoxes, type PropName } from "@/model3d/blocky-props";
+import { inHand, propBoxes, propSpace, type PropName } from "@/model3d/blocky-props";
 import { type Body, CARRY, type Pose, RATE, type Reach } from "./body";
 import { add, armLength, minus, size, turned, turnOf, unit, type Vec3 } from "./rig";
 
@@ -39,17 +39,17 @@ const frameOf = (time: number) => Math.round(time * RATE);
 /** Things with a side to read, which points away from whoever holds them up. */
 const READ: ReadonlySet<PropName> = new Set(["Phone", "Paper"]);
 const PIXEL = 1 / 16;
-/**
- * The middle of a thing and of the side that is read, in the space of the wrist. An arm that is held out has the thing
- * upright beyond the fist, so a fist as far on its other side (`beyond`) holds it in the very same place.
- */
-function shapeOf(what: PropName): { middle: Vec3; front: Vec3; beyond: number } {
-	const boxes = propBoxes(what), least = (axis: number) => Math.min(...boxes.map(({ from }) => from[axis])) * PIXEL, most = (axis: number) => Math.max(...boxes.map(({ to }) => to[axis])) * PIXEL;
-	const middle = [0, 1, 2].map((axis) => (least(axis) + most(axis)) / 2) as Vec3;
-	return { middle, front: [middle[0], least(1), middle[2]], beyond: -2 * middle[1] };
+/** The middle of a thing and of the side that is read, in the space it is made in. */
+function shapeOf(what: PropName): { middle: Vec3; front: Vec3 } {
+	const { from, to } = propSpace(what), middle = [0, 1, 2].map((axis) => (from[axis] + to[axis]) / 2) as Vec3;
+	return { middle, front: [middle[0], from[1], middle[2]] };
 }
+/** The same place in the space of the wrist that holds it, `turned` over by so many degrees. */
+const heldAt = ({ body: { rig } }: Player, what: PropName, place: Vec3, over = 0): Vec3 => { const { at, shift } = inHand(what, rig); return add(at, turned(turnOf(0, 0, over), add(place, shift))); };
+/** How thick a thing is between the fingers, in units. */
+export const thickOf = (what: PropName): number => { const [grip] = propBoxes(what); return Math.min(...[0, 1].map((axis) => grip.to[axis] - grip.from[axis])) * PIXEL; };
 /** A place on a thing somebody holds, turned over or not. */
-const onThing = ({ body }: Player, what: PropName, at: Vec3, frame: number): Vec3 => body.from("HandR", turned(turnOf(0, 0, body.easedAt(`part.${what}.rotationZ`, frame)), at), frame);
+const onThing = (them: Player, what: PropName, at: Vec3, frame: number): Vec3 => them.body.from("HandR", heldAt(them, what, at, them.body.easedAt(`part.${what}.rotationZ`, frame)), frame);
 
 /** Where a target is seen: a face, the middle of a thing, a place. */
 export function placeOfTarget(target: Target, player: Stage["player"]): (frame: number) => Vec3 {
@@ -65,8 +65,10 @@ const DRAWN: Pose = { chest: [-7, -7, 0], armR: [20, 0, -4], foreR: [-26, 0, 0],
 
 /** How far from the middle of somebody a thing is held out to them: clear of their head. */
 const clear = ({ head }: Player) => 0.5 + 0.26 * head;
+/** How far apart two heads need their bodies to be, also when both bend over the same thing; less when an arm is too short for that. */
+const headroom = (me: Player, them: Player) => Math.min((me.head + them.head) * 0.33 + 0.42, armLength(me.body.rig, "R") * 0.95 + clear(them));
 /** How far apart two stand when one reaches for the other or for what they hold, so that neither heads meet nor an arm is quite straight. */
-const reachable = (me: Player, them: Player) => Math.max(armLength(me.body.rig, "R") * 0.8 + clear(them), (me.head + them.head) * 0.25 + 0.42);
+const reachable = (me: Player, them: Player) => Math.max(armLength(me.body.rig, "R") * 0.8 + clear(them), headroom(me, them));
 
 /** How far apart they stand when one taps the other: an arm that is bent a little, between shoulders that are turned to each other. */
 const beside = (me: Player, them: Player) => Math.max(armLength(me.body.rig, "R") * 0.8 + 0.13 + 0.8 * (wide(me) + wide(them)), (me.head + them.head) * 0.25 + 0.25);
@@ -84,12 +86,13 @@ const ahead = ({ body: { rig } }: Player) => 0.95 * Math.sqrt(Math.max(0, armLen
 /** A lean whose chest also turns the rest of the way to somebody: the feet stay half to the viewer. A large head leans less, as it would meet the other one. */
 function towards(pose: Pose, { body, head }: Player, them: { x: number; z: number }): Pose {
 	const rest = (((((Math.atan2(them.x - body.x, them.z - body.z) * 180) / Math.PI - body.turned + 180) % 360) + 360) % 360) - 180, [x, y, z] = pose.chest ?? [0, 0, 0];
-	return { ...pose, chest: [x / head ** 1.5, y + 0.75 * Math.max(-40, Math.min(40, rest)), z] };
+	return { ...pose, chest: [x / head ** 3, y + 0.75 * Math.max(-40, Math.min(40, rest)), z] };
 }
 /** Whoever something is done to: a start, then they look, and lean to it or away. */
 function react(them: Player, at: (frame: number) => Vec3, from: number, to: number, lean: number): void {
 	if (them.body.looksAt(from, to) || to - from < 0.2) return;
-	them.body.look(from, to, at);
+	// A large head that bends far would meet the other one.
+	them.body.look(from, to, at, lean > 0 ? 1 / them.head : 1);
 	const near = lean > 0 ? lean / them.head ** 1.5 : lean;
 	them.body.lean([[from, { chest: [near * -0.45, 0, 0] }], [from + 0.13, { chest: [near, 0, 0] }], [to, {}]]);
 }
@@ -114,16 +117,18 @@ function holdOut(stage: Stage, who: string, other: string, from: number, to: num
 
 /** What is held goes from one hand to the other. `out`: it is held out already. */
 function handOver(stage: Stage, giver: string, taker: string, what: PropName, from: number, out: boolean): void {
-	const [gives, takes] = [stage.player(giver), stage.player(taker)], starts = out ? from : from + 0.24, meet = Math.min(starts + 0.42, stage.length - 0.12), met = frameOf(meet), { middle, beyond } = shapeOf(what);
+	const [gives, takes] = [stage.player(giver), stage.player(taker)], starts = out ? from : from + 0.24, meet = Math.min(starts + 0.42, stage.length - 0.12), met = frameOf(meet), { middle } = shapeOf(what);
+	// An arm that is held out has the thing upright beyond its fist: a hand on the other side holds it in the very same place.
+	const [mine, theirs] = [heldAt(gives, what, middle), heldAt(takes, what, middle)], other: Vec3 = [mine[0] + theirs[0], mine[1] + theirs[1], mine[2] - theirs[2]];
 	if (!out) holdOut(stage, giver, taker, from, meet + 0.12);
 	const apart = Math.min(reachable(gives, takes), Math.hypot(gives.body.x - takes.body.x, gives.body.z - takes.body.z));
-	stepUp(takes, gives.body, apart - Math.max(0, clear(takes) - 0.04 - beyond - ahead(takes)), starts);
+	stepUp(takes, gives.body, apart - Math.max(0, clear(takes) - 0.04 + other[1] - ahead(takes)), starts);
 	stage.face(taker, starts - 0.1, gives.body);
 	const thing = (frame: number) => (frame <= met ? onThing(gives, what, middle, frame) : onThing(takes, what, middle, frame));
-	for (const { body } of [gives, takes]) if (!body.looksAt(starts, meet)) body.look(starts - 0.12, meet + 0.45, thing);
+	for (const { body, head } of [gives, takes]) if (!body.looksAt(starts, meet)) body.look(starts - 0.12, meet + 0.45, thing, 1 / head);
 	takes.body.lean([[starts - 0.12, { chest: [-4, -5, 0], armR: [12, 0, 0] }], [starts, towards(LUNGE, takes, gives.body)], [meet, { chest: [-5, 0, 0] }], [meet + 0.24, {}]]);
 	// Once it is theirs, the hand no longer goes where the other one does.
-	stage.watch(takes.body.reach({ side: "R", from: starts, to: meet + 0.1, calm: true, goal: (frame) => gives.body.from("HandR", [0, -beyond, 0], Math.min(frame, met)) }));
+	stage.watch(takes.body.reach({ side: "R", from: starts, to: meet + 0.1, calm: true, goal: (frame) => gives.body.from("HandR", other, Math.min(frame, met)) }));
 	takes.body.settle(meet, { armR: CARRY.armR, foreR: CARRY.foreR });
 	gives.body.settle(meet, { armR: [3, 0, -5], foreR: [-14, 0, 0] });
 	stage.hold(giver, meet, undefined);

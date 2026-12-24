@@ -49,7 +49,7 @@ export function thin(values: readonly number[], off: number): number[] {
 type Step = { time: number; value: number };
 /** A hand that goes to a place in the scene and stays there. `goal`: where, at a frame, for its wrist or, with `tip`, for the end of the hand. */
 export type Reach = { side: Side; from: number; to: number; goal: (frame: number, shoulder: Vec3) => Vec3; tip?: boolean; /** It stops there, instead of swinging past. */ calm?: boolean; /** How near it came, in units. */ off?: number };
-type Look = { from: number; to: number; at: (frame: number) => Vec3 };
+type Look = { from: number; to: number; at: (frame: number) => Vec3; /** How much of the way up or down the head goes; the eyes do the rest. */ nods: number };
 /** Every value on every frame. */
 type Motion = { times: number[]; joints: Record<Joint, number[][]>; heading: number[]; up: number[]; x: number[]; z: number[]; eased: Map<string, number[]> };
 const REACHES = [3.4, 0.55, 2] as const, REACHES_CALMLY = [4.4, 0.92, 3] as const, LOOKS = [6, 0.72, 2] as const;
@@ -125,9 +125,11 @@ export class Body {
 		});
 	}
 	reach(reach: Reach): Reach { this.reaches.push(reach); return reach; }
+	/** When a hand taps with its finger. */
+	get points(): { side: Side; from: number; to: number }[] { return this.reaches.filter(({ tip }) => tip).map(({ side, from, to }) => ({ side, from, to })); }
 	/** Whether the right hand is held out at a time. */
 	reachesOut(time: number): boolean { return this.reaches.some(({ side, from, to, calm }) => side === "R" && !calm && from < time - 0.2 && to > time); }
-	look(from: number, to: number, at: (frame: number) => Vec3): void { this.looks.push({ from, to, at }); }
+	look(from: number, to: number, at: (frame: number) => Vec3, nods = 1): void { this.looks.push({ from, to, at, nods }); }
 	looksAt(from: number, to: number): boolean { return this.looks.some((look) => look.from < to && look.to > from); }
 	/** A setting that goes softly from value to value. */
 	ease(path: string, time: number, value: number): void {
@@ -334,12 +336,12 @@ export class Body {
 		times.forEach((_, i) => {
 			const head = this.rig.joints.Head!, above = head.on ? this.placed(head.on, i) : { place: [0, 0, 0] as Vec3, turn: turnOf(0, this.headingOn(i), 0) }, eyes = add(this.placed("Head", i).place, [0, 0.25, 0]);
 			let aside = 0, up = 0, most = 0;
-			for (const { at, share } of looks) {
+			for (const { at, share, nods } of looks) {
 				if (Math.abs(share[i]) < 1e-3) continue;
 				const [x, y, z] = turned(back(above.turn), minus(at(i), eyes));
 				aside += (limit((Math.atan2(x, z) * 180) / Math.PI, HEAD_ASIDE) * 0.9 - aside) * share[i];
 				// The eyes do the rest of the way down, so the face stays seen.
-				up += (limit((Math.atan2(-y, Math.hypot(x, z)) * 180) / Math.PI, HEAD_UP / 0.65) * 0.65 - up) * share[i];
+				up += (limit((Math.atan2(-y, Math.hypot(x, z)) * 180) / Math.PI, HEAD_UP / 0.65) * 0.65 * nods - up) * share[i];
 				most = Math.max(most, Math.min(1, share[i]));
 			}
 			// A nod goes on while it looks; a glance aside does not.
