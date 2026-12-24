@@ -826,6 +826,10 @@ export const MCP_TOOLS = [
 					name: { type: "string", description: "One word." }, skin: { type: "string", description: "A Minecraft skin PNG under the agent files folder, or a character's GLB (find_media type model) whose bones are named as make_character names them. Or streamer: a free one, an anime streamer in a hoodie." },
 					parts: { type: "object", additionalProperties: { type: "string" }, description: `Only for a GLB that names its bones otherwise: {"ArmR": "its name", …}, of ${JOINT_NAMES.join(", ")}. R is the character's own right.` }, look: { type: "object", description: `Without a skin, any of: ${LOOK_FIELDS.join(", ")} (as in make_character).` }, slim: { type: "boolean" },
 				} } },
+				things: { type: "array", description: "3D models of your own (GLB, standing upright, front to +z) that somebody holds or that stand in a scene. Each is there once; use its name wherever a thing is asked for.", items: { type: "object", additionalProperties: false, required: ["name", "model"], properties: {
+					name: { type: "string", description: "One word, such as Receipt." }, model: { type: "string", description: "A GLB under the agent files folder (find_media type model), or a media name of the project." },
+					size: { type: "number", description: "How long its longest side is. A person is 1.9 tall, a phone 0.38. Left out: as in the file when that fits." },
+				} } },
 				lines: { type: "array", description: "Who says what, in the order it is said.", items: { type: "object", additionalProperties: false, required: ["who"], properties: {
 					who: { type: "string", description: `A character, or ${NARRATOR}: heard, not seen.` }, says: { type: "string" }, from: { type: "number" }, to: { type: "number" },
 				} } },
@@ -834,12 +838,13 @@ export const MCP_TOOLS = [
 					place: { type: "string", enum: [...PLACE_NAMES] }, light: { type: "string", enum: [...LIGHT_NAMES] },
 					cast: { type: "array", items: { type: "object", additionalProperties: false, required: ["who", "at"], properties: {
 						who: { type: "string" }, at: { type: "string", description: `Where they are at the start. ${PLACE_NAMES.map((name) => `${name}: ${Object.keys(placeOf(name).spots).join(", ")}`).join("; ")}.` },
-						faces: { type: "string", description: `A name, or ${FACES.join(", ")}. Left out: each other, half to the camera.` }, holds: { type: "string", enum: [...PROPS] }, face: { type: "string", description: `From the start: ${FEELING_NAMES.join(", ")}.` },
+						faces: { type: "string", description: `A name, or ${FACES.join(", ")}. Left out: each other, half to the camera.` }, holds: { type: "string", description: `${PROPS.join(", ")}, or one of your things.` }, face: { type: "string", description: `From the start: ${FEELING_NAMES.join(", ")}.` },
 					} } },
+					things: { type: "array", description: "Your things that stand here, on a spot nobody stands on.", items: { type: "object", additionalProperties: false, required: ["what", "at"], properties: { what: { type: "string" }, at: { type: "string", description: "A spot of the place." }, faces: { type: "string", enum: [...FACES] } } } },
 					actions: { type: "array", items: { type: "object", additionalProperties: false, required: ["who", "do"], properties: {
 						who: { type: "string" }, do: { type: "string", enum: [...ACTIONS], description: "offer holds out what they hold, and it stays there until somebody takes it; check reads it. The other person looks and leans in by themselves." },
-						at: { type: "string", description: "offer, give, take, tap, look, lean-in, point: a person, a thing somebody holds (Phone), or for look a spot or camera. Left out: the only other person." }, when: { type: ["number", "string"] }, until: { type: ["number", "string"] },
-						to: { type: "string", description: "walk, run: the spot." }, faces: { type: "string" }, what: { type: "string", enum: [...PROPS], description: "take-out." },
+						at: { type: "string", description: "offer, give, take, tap, look, lean-in, point: a person, a thing somebody holds (Phone), one of your things that stands there, or for look a spot or camera. Left out: the only other person." }, when: { type: ["number", "string"] }, until: { type: ["number", "string"] },
+						to: { type: "string", description: "walk, run: the spot." }, faces: { type: "string" }, what: { type: "string", description: "take-out: as in holds." },
 						face: { type: "string", description: `What the face says from then on: ${FEELING_NAMES.join(", ")}, or a mouth of their model (Mouth_Grin: Grin). With any action, or do: feel for the face alone. angry, shocked, laugh and such bring their own.` },
 					} } },
 					shots: { type: "array", description: "Leave out to have the camera follow who speaks.", items: { type: "object", additionalProperties: false, required: ["shot"], properties: {

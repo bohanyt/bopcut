@@ -4,14 +4,14 @@
 // The model itself, its skin weights and its pictures stay as they are. Read and written without three.js: the server does it.
 import { propPrimitives } from "./blocky-character";
 import { glbJsonRange, partName } from "./bones";
-import { inHand, type PropName } from "./blocky-props";
+import { inHand, type PropName, propSpace } from "./blocky-props";
 import { GlbWriter, glbOf } from "./glb-writer";
 
-type Vec3 = [number, number, number];
+export type Vec3 = [number, number, number];
 /** Column by column, as glTF has them. */
 type Matrix = readonly number[];
 type Node = { name?: string; children?: number[]; mesh?: number; skin?: number; matrix?: number[]; translation?: number[]; rotation?: number[]; scale?: number[] };
-type Gltf = {
+export type Gltf = {
 	scene?: number; scenes?: { nodes?: number[] }[]; nodes?: Node[]; meshes?: { name?: string; primitives?: { attributes?: Record<string, number>; indices?: number; material?: number }[] }[];
 	skins?: { joints: number[]; inverseBindMatrices?: number }[]; accessors?: { bufferView?: number; min?: number[]; max?: number[] }[]; bufferViews?: { buffer: number; byteOffset?: number }[]; buffers?: { byteLength: number; uri?: string }[];
 	materials?: unknown[]; animations?: unknown;
@@ -105,14 +105,7 @@ export function readOwnCharacter(glb: Uint8Array, parts: Readonly<Record<string,
 	const known = [...new Set(nodes.flatMap((node) => (node.name ? [partName(node.name)] : [])))], list = `${known.slice(0, 60).join(", ")}${known.length > 60 ? ` and ${known.length - 60} more` : ""}`;
 	const joints = new Set((json.skins ?? []).flatMap((skin) => skin.joints));
 
-	const worlds = new Map<number, Matrix>();
-	const walk = (index: number, above: Matrix) => {
-		if (worlds.has(index) || !nodes[index]) return;
-		const world = times(above, localOf(nodes[index]));
-		worlds.set(index, world);
-		for (const child of nodes[index].children ?? []) walk(child, world);
-	};
-	for (const root of roots) walk(root, IDENTITY);
+	const worlds = worldsOf(json);
 
 	const found = new Map<JointName, number>(), wrong: string[] = [];
 	const mouths = known.filter((name) => /^Mouth_./.test(name)) as JointName[];
@@ -133,22 +126,7 @@ export function readOwnCharacter(glb: Uint8Array, parts: Readonly<Record<string,
 	const pair = ([["ArmR", "ArmL"], ["LegR", "LegL"]] as const).flatMap(([right, left]) => { const r = where(right), l = where(left); return r && l && Math.hypot(l[0] - r[0], l[2] - r[2]) > 1e-4 ? [minus(l, r)] : []; })[0];
 	const quarter = pair ? Math.round(Math.atan2(pair[2], pair[0]) / (Math.PI / 2)) : 0, [cos, sin] = [[1, 0], [0, 1], [-1, 0], [0, -1]][((quarter % 4) + 4) % 4];
 	const turn: Matrix = [cos, 0, -sin, 0, 0, 1, 0, 0, sin, 0, cos, 0, 0, 0, 0, 1];
-	let lowest = Number.POSITIVE_INFINITY, highest = Number.NEGATIVE_INFINITY;
-	for (const [index, world] of worlds) {
-		const { mesh, skin } = nodes[index];
-		if (mesh === undefined) continue;
-		// What hangs on bones stands where they put it.
-		const first = skin === undefined ? undefined : json.skins?.[skin], own = first ? skinned(glb, to, json, first, worlds) : world;
-		for (const primitive of json.meshes?.[mesh]?.primitives ?? []) {
-			const { min, max } = json.accessors?.[primitive.attributes?.POSITION ?? -1] ?? {};
-			if (min && max && own) for (let corner = 0; corner < 8; corner++) {
-				const [, y] = at(own, [0, 1, 2].map((i) => (corner >> i & 1 ? max : min)[i]) as Vec3);
-				lowest = Math.min(lowest, y);
-				highest = Math.max(highest, y);
-			}
-		}
-	}
-	if (!Number.isFinite(lowest)) lowest = 0;
+	const space = spaceOf(glb, to, json, worlds), lowest = space?.from[1] ?? 0, highest = space?.to[1] ?? Number.NEGATIVE_INFINITY;
 	const top = where("Head") ?? where("ArmR") ?? where("ArmL")!, tall = top[1] - lowest;
 	const size = tall >= KEPT[0] && tall <= KEPT[1] ? 1 : tall > 0 ? NECK / tall : 1;
 	const [hx, , hz] = at(turn, middle(where("LegR"), where("LegL")) ?? where("Body") ?? top).map((value) => value * size), floor = lowest * size;
@@ -229,11 +207,40 @@ export function readOwnCharacter(glb: Uint8Array, parts: Readonly<Record<string,
 			delete out.animations;
 			const hand = mine.get("HandR");
 			return joined(glb, to, out, hand === undefined ? [] : props, (node) => {
-				const { at: from, shift } = inHand(node.name as PropName, rig);
+				const { at: from, shift } = inHand(propSpace(node.name as PropName), rig);
 				list[hand!].children!.push(add(rig.fingers ? { translation: from, children: [add({ name: node.name, children: [add({ mesh: node.mesh, translation: shift })] })] } : node));
 			});
 		},
 	};
+}
+
+/** Where every node of the file's scene is. */
+export function worldsOf({ nodes = [], scenes, scene }: Gltf): Map<number, Matrix> {
+	const worlds = new Map<number, Matrix>();
+	const walk = (index: number, above: Matrix) => {
+		if (worlds.has(index) || !nodes[index]) return;
+		const world = times(above, localOf(nodes[index]));
+		worlds.set(index, world);
+		for (const child of nodes[index].children ?? []) walk(child, world);
+	};
+	for (const root of scenes?.[scene ?? 0]?.nodes ?? []) walk(root, IDENTITY);
+	return worlds;
+}
+
+/** The space all of the model takes, in the file's units; null when it shows nothing. */
+export function spaceOf(glb: Uint8Array, jsonEnd: number, json: Gltf, worlds: ReadonlyMap<number, Matrix>): { from: Vec3; to: Vec3 } | null {
+	const from: Vec3 = [Infinity, Infinity, Infinity], to: Vec3 = [-Infinity, -Infinity, -Infinity];
+	for (const [index, world] of worlds) {
+		const { mesh, skin } = json.nodes![index];
+		if (mesh === undefined) continue;
+		// What hangs on bones stands where they put it.
+		const first = skin === undefined ? undefined : json.skins?.[skin], own = first ? skinned(glb, jsonEnd, json, first, worlds) : world;
+		for (const primitive of json.meshes?.[mesh]?.primitives ?? []) {
+			const { min, max } = json.accessors?.[primitive.attributes?.POSITION ?? -1] ?? {};
+			if (min && max && own) for (let corner = 0; corner < 8; corner++) at(own, [0, 1, 2].map((i) => (corner >> i & 1 ? max : min)[i]) as Vec3).forEach((value, axis) => { from[axis] = Math.min(from[axis], value); to[axis] = Math.max(to[axis], value); });
+		}
+	}
+	return Number.isFinite(from[1]) ? { from, to } : null;
 }
 
 const middle = (a?: Vec3, b?: Vec3): Vec3 | undefined => (a && b ? (a.map((value, i) => (value + b[i]) / 2) as Vec3) : a ?? b);

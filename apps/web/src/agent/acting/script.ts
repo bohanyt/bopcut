@@ -2,13 +2,15 @@
 // timeline made of it: one 3D scene per scene with characters, lights and cameras, plus captions. Everything wrong with
 // a description is told at once, each with what to pick instead.
 import { PLACE_NAMES, type PlaceName, type SkyName, placeOf } from "@/model3d/blocky-place";
-import { PROPS, type PropName } from "@/model3d/blocky-props";
+import { PROPS, type PropName, propSpace } from "@/model3d/blocky-props";
 import { lookProblems } from "@/model3d/draw-skin";
 import { HIPS, JOINT_NAMES, type OwnCharacter } from "@/model3d/own-character";
+import type { OwnThing } from "@/model3d/own-thing";
 import { CANVAS_UNITS } from "@/space3d/units";
 import type { AgentElement } from "../elements";
 import { nearest } from "../guide/ops";
 import { Body, CARRY, RATE, SIT } from "./body";
+import { carried, frontOf, standing } from "./carry";
 import { BLOCKY_MOUTHS, changesOf, eyes, FEELING_NAMES, FELT, type Felt, readFace, wear } from "./faces";
 import { grip, moveFingers } from "./hands";
 import { GESTURE_NAMES, type GestureName, gesture, mouth, speak } from "./gestures";
@@ -16,7 +18,7 @@ import { LIGHTS, LIGHT_NAMES, type LightName, lightClips } from "./lights";
 import { type Heard, type Line, type LineInput, momentOf, spreadWords, timeLines } from "./said";
 import { type AngleName, ANGLES, type LensName, LENSES, MOVES, type MoveName, type Person, SHORTEST_SHOT, SHOTS, type Shot, type ShotName, cameraClips, nearerShots, planShots, viewOf } from "./shots";
 import { type Part, timeAfter } from "./tighten";
-import { actTogether, isTogether, type Player, pointAt, type Target, thickOf, TOGETHER, TOGETHER_NAMES } from "./together";
+import { actTogether, isProp, isTogether, type Player, pointAt, type Target, thickOf, roomFor, apartOf, turnOver, TOGETHER, TOGETHER_NAMES } from "./together";
 import type { Reach } from "./body";
 import { BLOCKY_RIG } from "./rig";
 
@@ -24,6 +26,7 @@ export const ACTIONS = [...GESTURE_NAMES, ...TOGETHER_NAMES, "walk", "run", "tur
 export type ActionName = (typeof ACTIONS)[number];
 export const FACES = ["camera", "left", "right", "half-left", "half-right", "back"] as const;
 const HEADINGS: Record<(typeof FACES)[number], number> = { camera: 0, left: -75, right: 75, "half-left": -45, "half-right": 45, back: 180 };
+const headingOf = ({ faces = "camera" }: { faces?: string }) => HEADINGS[faces as keyof typeof HEADINGS];
 /** Whoever speaks without being seen. */
 export const NARRATOR = "narrator";
 export const NAME = /^[\p{L}\p{N}_-]{1,32}$/u;
@@ -33,14 +36,16 @@ export const MAX_SECONDS = 600;
 const OUTLINES = ["#7a3d12", "#a3245f", "#2f6b2a", "#1f4e8c", "#5b2a8c", "#8c1f2b"], NARRATOR_OUTLINE = "#1b2a55";
 
 const FIELDS = {
-	character: ["name", "skin", "parts", "look", "slim"], line: ["who", "says", "from", "to"], scene: ["from", "place", "light", "cast", "actions", "shots"],
+	character: ["name", "skin", "parts", "look", "slim"], line: ["who", "says", "from", "to"], scene: ["from", "place", "light", "cast", "things", "actions", "shots"], thing: ["name", "model", "size"], stands: ["what", "at", "faces"],
 	cast: ["who", "at", "faces", "holds", "face"], action: ["who", "do", "at", "when", "until", "to", "faces", "what", "face"], shot: ["shot", "on", "when", "move", "lens", "angle"],
 } as const;
-export type AnimationInput = { characters?: unknown; lines?: unknown; scenes?: unknown; captions?: unknown; alive?: unknown };
+export type AnimationInput = { characters?: unknown; things?: unknown; lines?: unknown; scenes?: unknown; captions?: unknown; alive?: unknown };
 type Raw = Record<string, unknown>;
-type Cast = { who: string; at: string; faces?: string; holds?: PropName; face?: string };
-type Action = { who: string; do: ActionName; from: number; to: number; spot?: string; faces?: string; what?: PropName; at?: Target; /** What the face says from then on. */ face?: string; /** Its end was asked for. */ ends?: true; label: string };
-type Scene = { from: number; to: number; place: PlaceName; light: LightName; cast: Cast[]; actions: Action[]; shots: Shot[] | null; label: string };
+type Cast = { who: string; at: string; faces?: string; holds?: string; face?: string };
+type Action = { who: string; do: ActionName; from: number; to: number; spot?: string; faces?: string; what?: string; at?: Target; /** What the face says from then on. */ face?: string; /** Its end was asked for. */ ends?: true; label: string };
+/** A thing that stands in the scene. */
+export type Stands = { what: string; at: string; faces?: string };
+type Scene = { from: number; to: number; place: PlaceName; light: LightName; cast: Cast[]; things: Stands[]; actions: Action[]; shots: Shot[] | null; label: string };
 export type Animation = { names: string[]; lines: Line[]; scenes: Scene[]; captions: boolean; /** How much they move without being asked, 0 to 2 (alive.ts). */ alive: number; length: number };
 
 const isRaw = (value: unknown): value is Raw => !!value && typeof value === "object" && !Array.isArray(value);
@@ -71,13 +76,33 @@ export function readCharacters(input: unknown): { characters: { name: string; sk
 	return { characters, problems };
 }
 
+/** The things made elsewhere, as given: they are read before the voice is known, too. `taken`: the names of the characters. */
+export function readThings(input: unknown, taken: readonly string[]): { things: { name: string; model: string; size?: number }[]; problems: string[] } {
+	if (input === undefined) return { things: [], problems: [] };
+	if (!Array.isArray(input)) return { things: [], problems: ["things: a list of {name, model: a GLB, size?}"] };
+	const problems: string[] = [], seen = new Set([...taken, ...PROPS].map((name) => name.toLowerCase()));
+	const things = input.flatMap((raw, i) => {
+		const label = `things[${i}]`;
+		if (!isRaw(raw)) { problems.push(`${label}: an object {name, model, size?}`); return []; }
+		problems.push(...unknownFields(raw, FIELDS.thing, label));
+		const { name, model, size } = raw;
+		if (typeof name !== "string" || !NAME.test(name)) { problems.push(`${label}: name is one word of letters, digits, - or _`); return []; }
+		if (seen.has(name.toLowerCase())) problems.push(`${label}: another name than ${name}, which is ${PROPS.some((prop) => prop.toLowerCase() === name.toLowerCase()) ? "a thing that is there already" : "taken"}`);
+		seen.add(name.toLowerCase());
+		if (typeof model !== "string" || !model.trim()) { problems.push(`${label}: model is a GLB under the agent files folder, or the name of a media of the project`); return []; }
+		if (size !== undefined && !(typeof size === "number" && size >= 0.02 && size <= 30)) problems.push(`${label}: size is how long its longest side is, 0.02 to 30; a person is 1.9 tall, a phone 0.38`);
+		return [{ name, model, ...(typeof size === "number" && { size }) }];
+	});
+	return { things, problems };
+}
+
 function unknownFields(raw: Raw, fields: readonly string[], label: string): string[] {
 	return Object.keys(raw).filter((key) => !fields.includes(key)).map((key) => { const near = nearest(key, fields); return `${label} has no ${key}${near ? ` (did you mean ${near}?)` : ""}: it takes ${fields.join(", ")}`; });
 }
 
 /** The whole description with its times known. `length`: of the voice, null without one. */
-export function readAnimation(input: AnimationInput, names: string[], { heard, length, mouths = () => BLOCKY_MOUTHS }: { heard: readonly Heard[] | null; length: number | null; /** The mouths each character has for feelings. */ mouths?: (who: string) => readonly string[] }): { animation: Animation; problems: string[] } {
-	const problems: string[] = [];
+export function readAnimation(input: AnimationInput, names: string[], { heard, length, mouths = () => BLOCKY_MOUTHS, things = [] }: { /** The names of the things made elsewhere. */ things?: readonly string[]; heard: readonly Heard[] | null; length: number | null; /** The mouths each character has for feelings. */ mouths?: (who: string) => readonly string[] }): { animation: Animation; problems: string[] } {
+	const problems: string[] = [], holdable = [...PROPS, ...things];
 	const pick = <T extends string>(value: unknown, list: readonly T[], label: string): T | undefined => {
 		if (list.includes(value as T)) return value as T;
 		const near = value === undefined ? undefined : nearest(String(value), list);
@@ -156,13 +181,23 @@ export function readAnimation(input: AnimationInput, names: string[], { heard, l
 		const spotNamed = (value: unknown, where: string) => (place ? pick(value, Object.keys(placeOf(place).spots), `${where} (in ${place})`) : "");
 		const cast = objects(raw.cast, FIELDS.cast, `${label}.cast`).flatMap((each, at): Cast[] => {
 			const here = `${label}.cast[${at}]`, who = pick(each.who, names, `${here}.who`), spot = spotNamed(each.at, `${here}.at`);
-			const holds = each.holds === undefined || each.holds === null ? undefined : pick(capital(each.holds), PROPS, `${here}.holds`);
+			const holds = each.holds === undefined || each.holds === null ? undefined : pick(named(each.holds, holdable), holdable, `${here}.holds`);
 			const faces = each.faces === undefined ? undefined : pick(each.faces, [...FACES, ...names.filter((name) => name !== who)], `${here}.faces`);
 			// Somewhere that is not there: they are in the scene all the same, so nothing else is wrong because of it.
 			const face = who && faceOf(each.face, who, `${here}.face`);
 			return who ? [{ who, at: spot ?? "", ...(faces && { faces }), ...(holds && { holds }), ...(face && { face }) }] : [];
 		});
 		if (cast.length > MAX_CAST) problems.push(`${label}.cast: at most ${MAX_CAST} people`);
+		const stands = objects(raw.things, FIELDS.stands, `${label}.things`).flatMap((each, at): Stands[] => {
+			const where = `${label}.things[${at}]`;
+			if (!things.length) { problems.push(`${where}: first name it in things at the top, with its model`); return []; }
+			const what = pick(named(each.what, things), things, `${where}.what`), spot = spotNamed(each.at, `${where}.at`), faces = each.faces === undefined ? undefined : pick(each.faces, FACES, `${where}.faces`);
+			const other = spot && cast.find((person) => person.at === spot);
+			if (other) problems.push(`${where}.at: ${other.who} stands at ${spot} already`);
+			return what && spot !== undefined ? [{ what, at: spot, ...(faces && { faces }) }] : [];
+		});
+		stands.forEach(({ what }, at) => { if (cast.some(({ holds }) => holds === what) || stands.findIndex((each) => each.what === what) < at) problems.push(`${label}.things[${at}]: there is one ${what}. Give another one its own name in things`); });
+		cast.forEach(({ who, holds }, at) => { const other = holds && things.includes(holds) && cast.slice(0, at).find((each) => each.holds === holds); if (other) problems.push(`${label}.cast: there is one ${holds}, and ${other.who} holds it already`); });
 		const here = [...new Set(cast.map(({ who }) => who))];
 		if (here.length < cast.length) problems.push(`${label}.cast: somebody is in it twice`);
 		cast.forEach(({ at, who }, index) => { const other = at ? cast.slice(0, index).find((each) => each.at === at) : undefined; if (other) problems.push(`${label}.cast: ${who} and ${other.who} both stand at ${at}`); });
@@ -184,7 +219,7 @@ export function readAnimation(input: AnimationInput, names: string[], { heard, l
 			if (!aimed && each.at !== undefined) problems.push(`${where}.at: only for ${[...TOGETHER_NAMES, "point"].join(", ")}`);
 			const faces = each.faces === undefined ? undefined : pick(each.faces, [...FACES, ...here.filter((name) => name !== who)], `${where}.faces`);
 			if (what === "turn" && !faces) { if (each.faces === undefined) problems.push(`${where}.faces: whom or where they turn to`); return []; }
-			const prop = what === "take-out" ? pick(capital(each.what), PROPS, `${where}.what`) : undefined;
+			const prop = what === "take-out" ? pick(named(each.what, holdable), holdable, `${where}.what`) : undefined;
 			if (what === "take-out" && !prop) return [];
 			const face = faceOf(each.face, who, `${where}.face`);
 			if (what === "feel" && !face) { if (each.face === undefined) problems.push(`${where}.face: what the face says. Pick one of ${FEELING_NAMES.join(", ")}`); return []; }
@@ -199,7 +234,7 @@ export function readAnimation(input: AnimationInput, names: string[], { heard, l
 		// Who holds what changes along the way, so what each is done to is found in the order they happen.
 		const held = new Map(cast.map(({ who, holds }) => [who, holds])), busy = new Map<string, { action: Action; who: string }>();
 		const actions = asked.flatMap(({ action, aim }): Action[] => {
-			const done = aimAction(action, aim, { here, held, spots: place ? placeOf(place).spots : {}, time: from + action.from });
+			const done = aimAction(action, aim, { here, held, spots: place ? placeOf(place).spots : {}, stands, holdable, time: from + action.from });
 			if ("problem" in done) { problems.push(`${action.label}${done.problem}`); return []; }
 			if (usesHands(action.do)) for (const who of done.hands) {
 				const before = busy.get(who);
@@ -225,7 +260,7 @@ export function readAnimation(input: AnimationInput, names: string[], { heard, l
 			if (next) shot.to = next.from;
 			if (shot.to - shot.from < SHORTEST_SHOT) problems.push(`${label}.shots: a shot of ${(shot.to - shot.from).toFixed(2)} s at ${(from + shot.from).toFixed(2)} s is too short; give each at least ${SHORTEST_SHOT} s`);
 		});
-		return place && light ? [{ from, to, place, light, cast, actions, shots: shots.length ? shots : null, label }] : [];
+		return place && light ? [{ from, to, place, light, cast, things: stands, actions, shots: shots.length ? shots : null, label }] : [];
 	});
 	if (input.captions !== undefined && typeof input.captions !== "boolean") problems.push("captions: true or false");
 	const { alive = 1 } = input, moves = typeof alive === "number" && alive >= 0 && alive <= 2;
@@ -234,22 +269,27 @@ export function readAnimation(input: AnimationInput, names: string[], { heard, l
 }
 
 /** What an action is done to, and with: `held` follows who holds what. Left out, it is the only other person there. */
-function aimAction(action: Action, aim: unknown, { here, held, spots, time }: { here: readonly string[]; held: Map<string, PropName | undefined>; spots: Record<string, { x: number; z: number }>; time: number }): { action: Action; hands: string[] } | { problem: string } {
+function aimAction(action: Action, aim: unknown, { here, held, spots, stands, holdable, time }: { stands: readonly Stands[]; holdable: readonly string[]; here: readonly string[]; held: Map<string, string | undefined>; spots: Record<string, { x: number; z: number }>; time: number }): { action: Action; hands: string[] } | { problem: string } {
 	const { who, do: what } = action, mine = held.get(who), others = here.filter((name) => name !== who), at = time.toFixed(1);
-	if (what === "take-out") held.set(who, action.what);
+	if (what === "take-out") {
+		const other = !(PROPS as readonly string[]).includes(action.what!) && ([...held].find(([name, thing]) => name !== who && thing === action.what)?.[0] ?? (stands.some((each) => each.what === action.what) ? "the scene" : undefined));
+		if (other) return { problem: `: there is one ${action.what}, and ${other} has it at ${time.toFixed(1)} s` };
+		held.set(who, action.what);
+	}
 	if (what === "put-away") held.set(who, undefined);
 	if (!isTogether(what) && what !== "point") return { action, hands: [who] };
 	const lacks = `: ${who} holds nothing at ${at} s. Give them holds in cast, or take-out before`;
 	if (what === "check") return mine ? { action: { ...action, what: mine }, hands: [who] } : { problem: lacks };
 	const things = [...held].flatMap(([, thing]) => thing ?? []), exchange = what === "offer" || what === "give" || what === "take";
-	const list = exchange ? others : what === "tap" ? [...others, ...things] : [...others, ...things, ...Object.keys(spots), "camera"];
+	const there = stands.map((each) => each.what);
+	const list = exchange ? others : what === "tap" ? [...others, ...things, ...there] : [...others, ...things, ...there, ...Object.keys(spots), "camera"];
 	if (aim === undefined) {
 		if (what === "point") return { action, hands: [who] };
-		aim = what === "tap" ? things[0] ?? (others.length === 1 ? others[0] : undefined) : others.length === 1 ? others[0] : undefined;
+		aim = what === "tap" ? things[0] ?? there[0] ?? (others.length === 1 ? others[0] : undefined) : others.length === 1 ? others[0] : undefined;
 	}
 	const name = list.find((each) => each === aim) ?? list.find((each) => each.toLowerCase() === String(aim).toLowerCase());
 	if (!name) {
-		const prop = PROPS.find((each) => each === capital(aim));
+		const prop = holdable.find((each) => each === named(aim, holdable));
 		return { problem: `.at: ${aim === undefined ? "missing" : prop && !exchange ? `nobody holds a ${prop} at ${at} s` : `no ${JSON.stringify(aim)}`}. ${list.length ? `Pick one of ${[...new Set(list)].join(", ")}` : "Nobody else is in this scene"}` };
 	}
 	if (exchange) {
@@ -262,7 +302,9 @@ function aimAction(action: Action, aim: unknown, { here, held, spots, time }: { 
 		}
 		return { action: { ...action, at: { who: name }, what: thing }, hands: what === "offer" ? [who] : [who, name] };
 	}
-	const spot = spots[name], thing = PROPS.find((each) => each === name), holder = [...held].filter(([, each]) => each === thing).map(([each]) => each);
+	const at3 = stands.find((each) => each.what === name);
+	if (at3) return { action: { ...action, at: { x: spots[at3.at]?.x ?? 0, y: 1, z: spots[at3.at]?.z ?? 0, thing: name } }, hands: [who] };
+	const spot = spots[name], thing = things.find((each) => each === name), holder = [...held].filter(([, each]) => each === thing).map(([each]) => each);
 	// Of several, somebody else's: that is what one looks at.
 	const target: Target = here.includes(name) ? { who: name } : thing ? { who: holder.find((each) => each !== who) ?? who, what: thing } : name === "camera" ? { x: 0, y: 1.6, z: 6 } : { x: spot.x, y: 1, z: spot.z };
 	return { action: { ...action, at: target }, hands: [who] };
@@ -298,7 +340,8 @@ export function squeezeAnimation(animation: Animation, parts: readonly Part[], s
 	return { ...animation, lines, scenes, length };
 }
 
-const capital = (value: unknown) => (typeof value === "string" ? value.charAt(0).toUpperCase() + value.slice(1).toLowerCase() : value);
+/** A name as the list has it, however it is written. */
+const named = (value: unknown, list: readonly string[]) => (typeof value === "string" ? list.find((each) => each.toLowerCase() === value.toLowerCase()) ?? value.charAt(0).toUpperCase() + value.slice(1) : value);
 const usesHands = (name: ActionName) => name in HANDS || (isTogether(name) && TOGETHER[name].hands) || ((GESTURE_NAMES as readonly string[]).includes(name) && gesture(name as GestureName).hands === true);
 /** As on a stage: whoever looks to the side is turned a little to the viewer, so the face is seen. */
 const cheat = (heading: number, most: number) => (Math.abs(heading) > most && Math.abs(heading) < 125 ? Math.sign(heading) * most : heading);
@@ -306,8 +349,8 @@ const HANDS: Partial<Record<ActionName, true>> = { "take-out": true, "put-away":
 
 /** What each character ever holds: the parts its model needs. */
 export function propsUsed({ scenes }: Animation): Map<string, PropName[]> {
-	const used = new Map<string, Set<PropName>>();
-	const add = (who: string, prop: PropName | undefined) => { if (prop) used.set(who, (used.get(who) ?? new Set()).add(prop)); };
+	const used = new Map<string, Set<string>>();
+	const add = (who: string, prop: string | undefined) => { if (prop) used.set(who, (used.get(who) ?? new Set()).add(prop)); };
 	for (const { cast, actions } of scenes) {
 		for (const { who, holds } of cast) add(who, holds);
 		for (const { who, do: does, what, at } of actions) { add(who, what); if ((does === "give" || does === "take") && at && "who" in at) add(at.who, what); }
@@ -315,40 +358,48 @@ export function propsUsed({ scenes }: Animation): Map<string, PropName[]> {
 	return new Map([...used].map(([who, props]) => [who, PROPS.filter((prop) => props.has(prop))]));
 }
 
+/** The things made elsewhere that somebody holds at some time; the others only stand there. */
+export const thingsHeld = ({ scenes }: Animation): Set<string> => new Set(scenes.flatMap(({ cast, actions }) => [...cast.map(({ holds }) => holds), ...actions.map(({ what }) => what)]).filter((what): what is string => !!what && !(PROPS as readonly string[]).includes(what)));
+
 /** The mouths a character has for feelings. */
 export const mouthsOf = (own?: Pick<OwnCharacter, "joints" | "rest">): readonly string[] => (own ? [...own.joints].flatMap((name) => (name.startsWith("Mouth_") && name !== own.rest ? [name.slice(6)] : [])) : BLOCKY_MOUTHS);
 
 /** A model as a new file or as media of the project. */
 type Source = Pick<AgentElement, "asset" | "mediaId">;
-type Assets = { character: (name: string) => Source & { /** Somebody else's model (own-character.ts). */ own?: Pick<OwnCharacter, "joints" | "neck" | "hips" | "head"> & Partial<Pick<OwnCharacter, "rig" | "rest">> }; place: (name: PlaceName) => Source; sky: (name: SkyName) => Source };
+type Assets = { character: (name: string) => Source & { /** Somebody else's model (own-character.ts). */ own?: Pick<OwnCharacter, "joints" | "neck" | "hips" | "head"> & Partial<Pick<OwnCharacter, "rig" | "rest">> }; place: (name: PlaceName) => Source; thing?: (name: string) => Source & { own: OwnThing }; sky: (name: SkyName) => Source };
 type Built = { scenes: AgentElement[]; captions: AgentElement[]; shots: { at: number; shot: ShotName; on: string[] }[]; notes: string[] };
 
 /** The timeline of an animation without problems. `id` starts every agent_id, so making it again replaces it; `start`: where it goes. */
 export function buildAnimation(animation: Animation, { canvas, assets, id, start = 0 }: { canvas: { width: number; height: number }; assets: Assets; id: string; start?: number }): Built {
 	const pixels = canvas.height / CANVAS_UNITS, notes: string[] = [], shown: Built["shots"] = [];
 	const props = propsUsed(animation);
-	const scenes = animation.scenes.map((scene, index): AgentElement => {
+	const scenes = animation.scenes.map((described, index): AgentElement => {
+		// What stands there is touched and looked at where its front is.
+		const scene = { ...described, actions: described.actions.map((action) => { const at = action.at, stands = at && "thing" in at ? described.things.find(({ what }) => what === at.thing) : undefined; return stands ? { ...action, at: frontOf(assets.thing!(stands.what).own, placeOf(described.place).spots[stands.at], headingOf(stands)) } : action; }) };
 		const length = frame(scene.to - scene.from), place = placeOf(scene.place), key = `${id}-scene-${index + 1}`;
 		const lines = animation.lines.filter(({ from, to }) => to > scene.from + 0.05 && from < scene.to - 0.05).map((line): Line => ({
 			...line, from: Math.max(0, line.from - scene.from), to: Math.min(length, line.to - scene.from),
 			words: line.words.filter((word) => word.start >= scene.from - 0.05 && word.start < scene.to - 0.05).map((word) => ({ ...word, start: Math.max(0, word.start - scene.from), end: Math.min(length, word.end - scene.from) })),
 		}));
-		const stage = new Map<string, Player & { low: { from: number; low: boolean }[]; held: { from: number; what?: PropName }[] }>(), reaches: { reach: Reach; action: Action }[] = [];
-		const spotOf = (name: string) => place.spots[name];
+		const space = (what: string) => (isProp(what) ? propSpace(what) : assets.thing!(what).own.space);
+		const stage = new Map<string, Player & { low: { from: number; low: boolean }[]; held: { from: number; what?: string }[] }>(), reaches: { reach: Reach; action: Action }[] = [];
+		const spotOf = (name: string) => place.spots[name], headOf = (who: string) => assets.character(who).own?.head ?? 1;
+		// Large heads need more room than the spots have between them.
+		const stands = roomFor(scene.cast.map(({ who, at }) => ({ place: spotOf(at), head: headOf(who), stays: spotOf(at).sit === true || Math.abs(spotOf(at).x) > 4 })));
 		const heading = (who: string, faces: string, at: (name: string) => { x: number; z: number }): number => {
 			if (Object.hasOwn(HEADINGS, faces)) return HEADINGS[faces as keyof typeof HEADINGS];
 			const from = at(who), to = at(faces);
 			return cheat(Math.round((Math.atan2(to.x - from.x, to.z - from.z) * 180) / Math.PI), 72);
 		};
 		for (const [order, { who, at, faces, holds }] of scene.cast.entries()) {
-			const spot = spotOf(at), others = scene.cast.filter((each) => each.who !== who).map((each) => spotOf(each.at)).filter(({ x }) => Math.abs(x) < 4);
+			const spot = stands[order], others = scene.cast.filter((each) => each.who !== who).map((each) => spotOf(each.at)).filter(({ x }) => Math.abs(x) < 4);
 			// Nobody said: half to the others, and half to the viewer, who wants to see the face.
 			const middle = others.length ? { x: others.reduce((sum, { x }) => sum + x, 0) / others.length, z: others.reduce((sum, { z }) => sum + z, 0) / others.length } : null;
 			const towards = middle ? Math.max(-48, Math.min(48, (Math.atan2(middle.x - spot.x, Math.abs(middle.z - spot.z) + 0.6) * 180) / Math.PI)) : 0;
 			const turned = faces ? heading(who, faces, (name) => spotOf(scene.cast.find((each) => each.who === name)?.at ?? at)) : Math.round(towards);
 			const { own } = assets.character(who), low = [{ from: 0, low: spot.sit === true }];
 			const body = new Body(length, { ...spot, turned }, { ...(spot.sit && SIT), ...(holds && CARRY) }, index * 1.7 + order * 2.3, { rig: own?.rig ?? BLOCKY_RIG, halfLeg: (own?.hips ?? HIPS) / 2, alive: animation.alive });
-			stage.set(who, { body, head: own?.head ?? 1, holds, low, held: [{ from: 0, what: holds }], sits: (time) => low.reduce((sits, step) => (step.from <= time ? step.low : sits), false) });
+			stage.set(who, { body, head: own?.head ?? 1, holds, low, space, over: new Map(), held: [{ from: 0, what: holds }], sits: (time) => low.reduce((sits, step) => (step.from <= time ? step.low : sits), false) });
 		}
 
 		const here = (name: string) => stage.get(name)!.body;
@@ -371,7 +422,7 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 		} });
 		const stays = (who: string, from: number) => scene.actions.filter((action) => action.who === who && action.from <= from && usesHands(action.do)).some((action, i, list) => i === list.length - 1 && action.do !== "relax" && (isTogether(action.do) ? "stays" in TOGETHER[action.do] : (GESTURE_NAMES as readonly string[]).includes(action.do) && gesture(action.do as GestureName).stays === true));
 		const involves = (action: Action, who: string) => action.who === who || ((action.do === "give" || action.do === "take") && !!action.at && "who" in action.at && action.at.who === who);
-		const hold = (who: string, time: number, what: PropName | undefined) => { const mine = stage.get(who)!; mine.holds = what; mine.held.push({ from: time, what }); for (const prop of props.get(who) ?? []) mine.body.set(`part.${prop}.visible`, time, prop === what); };
+		const hold = (who: string, time: number, what: string | undefined) => { const mine = stage.get(who)!; mine.holds = what; mine.held.push({ from: time, what }); for (const prop of props.get(who) ?? []) mine.body.set(`part.${prop}.visible`, time, prop === what); };
 		const directed = (action: Action) => ({
 			length, hold, player: (name: string) => stage.get(name)!, watch: (reach: Reach) => { reaches.push({ reach, action }); },
 			face: (who: string, time: number, { x, z }: { x: number; z: number }) => {
@@ -388,7 +439,10 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 			const mine = stage.get(action.who)!, { body } = mine, { from, to } = action;
 			const facing = (faces: string) => heading(action.who, faces, (name) => ({ x: here(name).x, z: here(name).z }));
 			if (action.do === "walk" || action.do === "run") {
-				const target = spotOf(action.spot!), taken = [...stage].find(([name, { body: other }]) => name !== action.who && Math.hypot(other.x - target.x, other.z - target.z) < 0.55);
+				const asked = spotOf(action.spot!), others = [...stage].filter(([name]) => name !== action.who), target = { ...asked, ...others.reduce((spot, [name, { body: other }]) => {
+					const near = apartOf(headOf(action.who), headOf(name)), apart = Math.hypot(spot.x - other.x, spot.z - other.z);
+					return apart < near && apart >= 0.55 && !asked.sit ? { x: other.x + ((spot.x - other.x) * near) / apart, z: other.z + ((spot.z - other.z) * near) / apart } : spot;
+				}, { x: asked.x, z: asked.z }) }, taken = [...stage].find(([name, { body: other }]) => name !== action.who && Math.hypot(other.x - target.x, other.z - target.z) < 0.55);
 				if (taken) notes.push(`${action.label}: ${taken[0]} is already at ${action.spot}`);
 				if (mine.low.at(-1)?.low) { gesture("stand").act(body, from, from + 0.3, [], !!mine.holds); mine.low.push({ from, low: false }); }
 				body.turn(from, cheat((Math.atan2(target.x - body.x, target.z - body.z) * 180) / Math.PI, 80));
@@ -403,11 +457,13 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 			if (action.do === "take-out" || action.do === "put-away") {
 				if (action.do === "put-away" && !mine.holds) notes.push(`${action.label}: ${action.who} holds nothing`);
 				hold(action.who, from + 0.06, action.what);
+				turnOver(mine, action.what, Math.max(0, from - 0.5), 0);
 				if (action.what) gesture("hold-up").act(body, from, to, [], true); else gesture("relax").act(body, from, to, [], false);
 				return;
 			}
 			if (isTogether(action.do)) { actTogether(directed(action), action.do, action); return; }
 			if ((action.do === "hold-out" || action.do === "hold-up") && !mine.holds) notes.push(`${action.label}: ${action.who} holds nothing; give cast holds, or take-out first`);
+			if (action.do === "hold-out" || action.do === "hold-up") turnOver(mine, mine.holds, from - 0.1, 0);
 			const words = speaks.filter(({ who }) => who === action.who).flatMap((line) => line.words).filter(({ start }) => start >= from - 0.1 && start < to).map(({ start }) => start);
 			if (action.faces) body.turn(from, facing(action.faces));
 			gesture(action.do).act(body, from, to, words, !!mine.holds);
@@ -420,7 +476,7 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 			if (own) moveFingers(body, own.joints, {
 				seed: index * 1.9 + order * 0.7, talks: speaks.filter(({ who }) => who === name),
 				doing: scene.actions.filter((action) => action.who === name && (usesHands(action.do) || action.do === "run")).map((action, _, list) => ({ do: action.do, from: action.from, to: action.to, stays: stays(name, action.from) && list.filter(({ from }) => from <= action.from).at(-1) === action })),
-				held: held.flatMap(({ from, what }, i) => (what ? [{ from, to: held[i + 1]?.from ?? length, shape: grip(thickOf(what), body.rig.hand) }] : [])),
+				held: held.flatMap(({ from, what }, i) => (what ? [{ from, to: held[i + 1]?.from ?? length, shape: grip(thickOf(what, space(what)), body.rig.hand) }] : [])),
 			});
 		}
 		for (const [name, { body, head }] of stage) {
@@ -458,7 +514,7 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 				...[...stage].map(([name, { body }], order) => {
 					eyes(body, index + order * 1.3);
 					const own = props.get(name) ?? [], held = scene.cast.find(({ who }) => who === name)?.holds;
-					const { own: joints, ...source } = assets.character(name), has = (path: string) => { const part = /^part\.([^.]+)/.exec(path)?.[1]; return !part || (joints ? joints.joints.has(part) : !/^(Lid|Pupil|Eyebrow)[RL]$/.test(part)) || (!!joints?.joints.has("HandR") && (own as string[]).includes(part)); };
+					const { own: joints, ...source } = assets.character(name), has = (path: string) => { if (path.startsWith("thing.")) return false; const part = /^part\.([^.]+)/.exec(path)?.[1]; return !part || (joints ? joints.joints.has(part) : !/^(Lid|Pupil|Eyebrow)[RL]$/.test(part)) || (!!joints?.joints.has("HandR") && (own as string[]).includes(part)); };
 					return model(`${order + 1}-${name.toLowerCase()}`, name, source, {
 						// Its pictures are no skin of large pixels.
 						...(joints && { model3d: { params: { modelPlacement: "file", rotationY: body.start.turned } } }),
@@ -466,6 +522,8 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 						keyframes: body.keyframes(pixels).filter(({ path }) => has(path)),
 					}, body.start.turned);
 				}),
+				...carried([...stage.values()], length, pixels, (what) => assets.thing!(what).own).map(({ what, scale, turned: [x, y, z], ...clip }, i) => { const { own: _, ...source } = assets.thing!(what); return track({ agent_id: `${key}-thing-${what.toLowerCase()}-${i + 1}`, name: what, ...source, model3d: { params: { modelPlacement: "file", modelScale: scale, rotationX: x, rotationY: y, rotationZ: z } }, ...clip } as AgentElement, what); }),
+				...scene.things.map(({ what, at, faces }) => { const { own, ...source } = assets.thing!(what), { place: [x, y, z], turned } = standing(own, spotOf(at), headingOf({ faces })); return model(`thing-${what.toLowerCase()}`, what, source, { model3d: { params: { modelPlacement: "file", modelScale: own.scale, rotationY: turned } }, params: { "transform.positionX": Math.round(x * pixels), "transform.positionY": Math.round(-y * pixels), "transform.positionZ": Math.round(z * pixels), "transform.castShadow": true } }); }),
 				model("place", "Place", assets.place(scene.place), { params: { "transform.castShadow": true } }),
 				model("sky", "Sky", assets.sky(sky), { params: { "transform.castShadow": false } }),
 			] },
