@@ -11,6 +11,7 @@ import type { AgentElement } from "../elements";
 import { nearest } from "../guide/ops";
 import { Body, CARRY, RATE, SIT } from "./body";
 import { partNamed } from "@/model3d/named-parts";
+import { pinchAround } from "@/model3d/pinch";
 import { asClip, carried, frontOf, partFront, standing } from "./carry";
 import { BLOCKY_MOUTHS, changesOf, eyes, FEELING_NAMES, FELT, type Felt, readFace, wear } from "./faces";
 import { grip, HAND_NAMES, type HandName, HANDS, hasFingers, moveFingers, pinching } from "./hands";
@@ -159,16 +160,22 @@ export function readAnimation(input: AnimationInput, names: string[], { heard, l
 		if (raw.says !== undefined && typeof raw.says !== "string") problems.push(`lines[${i}].says: the words, as text`);
 		return who ? [{ who, ...(typeof raw.says === "string" && { says: raw.says }), ...(typeof raw.from === "number" && { from: raw.from }), ...(typeof raw.to === "number" && { to: raw.to }) }] : [];
 	});
-	// Without a voice, the animation ends where its last line or moment does.
-	const numbers: number[] = [];
+	/** How long something takes that is done, unless it is said. */
+	const lengthOf = (what: string, tries?: number, speed = 1): number => (what === "walk" ? 1.2 : what === "run" ? 0.8 : what === "turn" || what === "take-out" || what === "put-away" || what === "feel" ? 0.3 : what === "insert" ? insertLength(tries) : isTogether(what) ? TOGETHER[what].length : (Object.hasOwn(moves, what) ? gestureOfMove(moves[what]) : gesture(what as GestureName)).length / speed);
+	// Without a voice, the animation ends where its last line or moment does, and what is done last is done by then.
+	const numbers: number[] = [], done: number[] = [];
 	const collect = (value: unknown, key = ""): void => {
 		if (typeof value === "number" && ["from", "to", "when", "until"].includes(key)) numbers.push(value);
 		else if (Array.isArray(value)) for (const each of value) collect(each);
-		else if (isRaw(value)) for (const [name, each] of Object.entries(value)) collect(each, name);
+		else if (isRaw(value)) {
+			const { do: what, when, tries, speed } = value;
+			if (typeof when === "number" && typeof what === "string" && value.until === undefined && ((ACTIONS as readonly string[]).includes(what) || Object.hasOwn(moves, what))) done.push(when + Math.min(4, lengthOf(what, typeof tries === "number" ? Math.min(4, tries) : undefined, typeof speed === "number" ? Math.max(0.25, speed) : 1)) + 0.2);
+			for (const [name, each] of Object.entries(value)) collect(each, name);
+		}
 	};
 	collect(input.lines);
 	collect(input.scenes);
-	const end = within?.to ?? frame(length ?? Math.min(MAX_SECONDS, Math.max(2, ...numbers) + 0.6));
+	const end = within?.to ?? frame(length ?? Math.min(MAX_SECONDS, Math.max(2, Math.max(2, ...numbers) + 0.6, ...done)));
 	if (!within && end > MAX_SECONDS) problems.push(`the voice is ${Math.round(end)} s long; an animation is at most ${MAX_SECONDS} s: pass voice with from and to`);
 	const spoken = within && !given.length ? { lines: [], problems: [] as string[] } : timeLines(given, heard, end, names);
 	if (!given.length && Array.isArray(input.lines) && input.lines.length) spoken.problems.length = 0;
@@ -256,7 +263,7 @@ export function readAnimation(input: AnimationInput, names: string[], { heard, l
 			if (each.tries !== undefined && what !== "insert") problems.push(`${where}.tries: only for insert`);
 			const tries = what !== "insert" || each.tries === undefined ? undefined : [1, 2, 3, 4].find((many) => many === each.tries);
 			if (what === "insert" && each.tries !== undefined && !tries) problems.push(`${where}.tries: how often it is pushed until it goes in, 1 to 4`);
-			const length = what === "walk" ? 1.2 : what === "run" ? 0.8 : what === "turn" || what === "take-out" || what === "put-away" || what === "feel" ? 0.3 : what === "insert" ? insertLength(tries) : isTogether(what) ? TOGETHER[what].length : (own ?? gesture(what as GestureName)).length / (manner?.speed ?? 1);
+			const length = lengthOf(what, tries, manner?.speed);
 			// A gesture is seen a little before its word is heard.
 			const starts = Math.max(0, when - (typeof each.when === "string" ? 0.1 : 0)), ends = Math.min(to - from, until ?? starts + length);
 			if (until !== undefined && until <= when) { problems.push(`${where}.until: after when`); return []; }
@@ -561,7 +568,7 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 			if (own) moveFingers(body, own.joints, {
 				seed: index * 1.9 + order * 0.7, talks: speaks.filter(({ who }) => who === name),
 				doing: scene.actions.filter((action) => action.who === name && (action.arms.length > 0 || action.do === "run" || action.hand)).map((action) => ({ do: action.do, from: action.from, to: action.to, ...(action.hand && { hand: action.hand }), arms: action.do === "run" ? BOTH : action.arms.length ? action.arms : ["R"], flips: action.manner?.side === "left", stays: staysPut(action) })),
-				held: held.flatMap(({ from, what }, i) => (what ? [{ from, to: held[i + 1]?.from ?? length, ...(pinches(stage.get(name)!, what) ? { shape: pinching(body.rig.pinch!), opens: pinching(body.rig.pinch!, 1) } : { shape: !isProp(what) && assets.thing!(what).own.free?.grip === "palm" ? HANDS["palm-up"] : grip(thickOf(what, space(what)), body.rig.hand) }) }] : [])),
+				held: held.flatMap(({ from, what }, i) => (what ? [{ from, to: held[i + 1]?.from ?? length, ...(pinches(stage.get(name)!, what) ? { shape: pinching(pinchAround(body.rig.pinch!, thickOf(what, space(what)))), opens: pinching(pinchAround(body.rig.pinch!, thickOf(what, space(what))), 1) } : { shape: !isProp(what) && assets.thing!(what).own.free?.grip === "palm" ? HANDS["palm-up"] : grip(thickOf(what, space(what)), body.rig.hand) }) }] : [])),
 			});
 		}
 		for (const [name, { body, head }] of stage) {

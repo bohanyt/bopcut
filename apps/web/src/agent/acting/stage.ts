@@ -153,7 +153,7 @@ export function sized(own: OwnCharacter, share: number): OwnCharacter {
 	const grown = (place: Vec3) => place.map((each) => each * share) as Vec3, { rig, legs, skull } = own;
 	return {
 		...own, neck: own.neck * share, hips: own.hips * share, head: Math.max(0.6, own.head * share),
-		rig: { ...rig, hand: rig.hand * share, ...(rig.pinch && { pinch: { ...rig.pinch, at: grown(rig.pinch.at) } }), ...(rig.finger && { finger: grown(rig.finger) }), joints: Object.fromEntries(Object.entries(rig.joints).map(([name, joint]) => [name, { ...joint, at: grown(joint.at) }])) },
+		rig: { ...rig, hand: rig.hand * share, ...(rig.pinch && { pinch: { ...rig.pinch, at: grown(rig.pinch.at), ...(rig.pinch.of && { of: { finger: rig.pinch.of.finger.map(grown), thumb: rig.pinch.of.thumb.map(grown), thick: rig.pinch.of.thick * share } }) } }), ...(rig.finger && { finger: grown(rig.finger) }), joints: Object.fromEntries(Object.entries(rig.joints).map(([name, joint]) => [name, { ...joint, at: grown(joint.at) }])) },
 		...(legs && { legs: { ...legs, ...Object.fromEntries((["R", "L"] as const).map((side) => [side, { hip: grown(legs[side].hip), upper: legs[side].upper * share, lower: legs[side].lower * share }])) } }),
 		...(skull && { skull: { from: grown(skull.from), to: grown(skull.to) } }),
 	};

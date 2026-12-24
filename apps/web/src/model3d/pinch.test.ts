@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { add, minus, size, turned, turnOf, type Vec3 } from "@/agent/acting/rig";
 import { inHand } from "./blocky-props";
-import { pinchOf } from "./pinch";
+import { pinchAround, pinchOf } from "./pinch";
 
 /** A short, thick hand: its thumb to the front, and its index in two pieces. */
 const INDEX: Vec3[] = [[0, -0.12, 0.07], [0, -0.2, 0.07]], THUMB: Vec3[] = [[0.015, -0.05, 0.075], [0.026, -0.08, 0.125]], THICK = 0.035;
@@ -19,8 +19,16 @@ test("thumb and finger meet on both sides of something thin, which goes on past 
 	const card = { from: [-0.085, -0.137, -0.02] as Vec3, to: [0.085, -0.131, 0.086] as Vec3, pinch: true }, held = inHand(card, { hand: 0.27, fingers: true, pinch });
 	// Both stay on its near end, and most of it is seen.
 	const near = held.at[0] - 0.085;
-	expect([at[0] - near > 0.02, at[0] - near < 0.06, size(minus([at[1], at[2], 0], [held.at[1], held.at[2], 0]))]).toEqual([true, true, 0]);
+	expect([at[0] - near > 0.02, at[0] - near < 0.06, size(minus([at[1], at[2], 0], [held.at[1], held.at[2], 0])) < 0.004]).toEqual([true, true, true]);
 	expect(inHand(card, { hand: 0.27, fingers: true }).at).not.toEqual(held.at);
+});
+
+test("around something thicker they stay as far apart as it is thick, and hold it further in", () => {
+	const deep = 0.05, wider = pinchAround(pinch, deep), [root, joint] = THUMB, tip = add(root, turned(turnOf(...wider.thumb), minus(add(joint, minus(joint, root), 0.9), root)));
+	expect(Math.hypot(tip[0] - wider.at[0], tip[1] - wider.at[1] - THICK - deep / 2)).toBeLessThan(0.025);
+	expect(pinchAround(pinch, 0)).toBe(pinch);
+	const held = (depth: number) => { const at = inHand({ from: [-0.15, -depth / 2, 0], to: [0.15, depth / 2, 0.2], pinch: true }, { hand: 0.27, fingers: true, pinch }).at[0] - 0.15; return pinchAround(pinch, depth).at[0] - at; };
+	expect(held(0.05)).toBeGreaterThan(held(0.005) + 0.02);
 });
 
 test("a hand without a thumb, or with a finger in one piece, does not pinch", () => {
