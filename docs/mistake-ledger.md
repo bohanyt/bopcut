@@ -73,6 +73,7 @@ New entries take the next ID. `apps/web/src/agent/mistake-ledger.test.ts` fails 
 | L059 | The camera of a hand hunted after it down to a pocket and up again, and had it out of the picture both times. | #2201 | `apps/web/src/agent/acting/things.test.ts` › the camera of a hand waits for one that is at a pocket for a moment, and goes along with one that stays elsewhere (L059) |
 | L060 | A clip was moved to mend a word that its cut only touched, and lost its last word. | #2202 | `apps/web/src/agent/review.test.ts` › a cut that comes a frame's rounding into a word is no cut word, as cut: words would leave it (L060) |
 | L061 | A project was read right after a draft, and seemed as empty as before it. | #2203 | `apps/web/src/agent/mcp.test.ts` › get_status right after a draft waits for the snapshot that shows it, and not for one that never comes (L061) |
+| L062 | A building was seen from afar for seven seconds while people talked, and the advice about a shot led back to the same complaint. | #2207 | `apps/web/src/agent/acting/together.test.ts` › what is told about a shot does not lead back to the same complaint, and a far shot does not stay while people talk (L062) |
 
 ## Scorecard
 

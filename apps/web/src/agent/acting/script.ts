@@ -687,9 +687,21 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 			for (const shot of missing) {
 				const on = [...shot.on.filter((name) => name !== who), who];
 				if (!given) { if (shot.move !== "jolt") Object.assign(shot, { on, shot: beside(on) }); continue; }
-				unseen.push(`${Math.round((start + scene.from + from) * 100) / 100} s: nobody sees ${who} ${does}, as the ${shot.shot} shot from ${Math.round((start + scene.from + shot.from) * 100) / 100} s shows only ${shot.on.join(" and ")}. In ${scene.label}.shots give that shot "on": ${JSON.stringify(on)}.`);
+				// One shot of two who stand far apart shows both small, or one of them not at all: then they get their own.
+				const mine = me.at(from), both = !shot.on.includes(who) && shot.on.every((name) => { const { x, z } = people.find((each) => each.name === name)!.at(from); return Math.hypot(x - mine.x, z - mine.z) < 3; });
+				unseen.push(`${Math.round((start + scene.from + from) * 100) / 100} s: nobody sees ${who} ${does}, as ${shot.on.includes(who) ? `they are out of the picture of the ${shot.shot} shot` : `the ${shot.shot} shot`} from ${Math.round((start + scene.from + shot.from) * 100) / 100} s${shot.on.includes(who) ? "" : ` shows only ${shot.on.join(" and ")}`}. In ${scene.label}.shots ${both ? `give that shot "on": ${JSON.stringify(on)}` : `add {"shot":"close","on":${JSON.stringify(who)}} with the "when" of that ${does}`}.`);
 				break;
 			}
+		}
+		// A building is seen whole for a moment, not for as long as people talk before it.
+		for (const { shot, from, to } of given ? shots : []) if (shot === "far" && to - from > 3.5) {
+			// Best where somebody begins to speak.
+			const fits = ({ start }: { start: number }) => start >= from + 1.5 && start < to - 0.8, line = speaks.find(({ words }) => words[0] && fits(words[0])) ?? speaks.find(({ words }) => words.some(fits)), next = line?.words.findIndex(fits) ?? 0;
+			if (line) unseen.push(`${Math.round((start + scene.from + from) * 100) / 100}–${Math.round((start + scene.from + to) * 100) / 100} s: the far shot stays for ${(to - from).toFixed(1)} s, too far away to see who speaks. In ${scene.label}.shots add {"shot":"close","on":${JSON.stringify(line.who)},"when":${JSON.stringify(line.words.slice(next, next + 3).map(({ text }) => text).join(" "))}}.`);
+		}
+		// The room of a building ends behind the camera: from too far away its cut side and the ground outside are seen.
+		for (const shot of given && place.walls?.open !== undefined ? shots : []) if (shot.on.length > 1 && (shot.shot === "two" || shot.shot === "wide" || shot.shot === "close") && viewOf(shot, people, canvas, place.walls, solids, place.rises).distance > 10) {
+			unseen.push(`${Math.round((start + scene.from + shot.from) * 100) / 100} s: ${shot.on.join(" and ")} stand far apart, so the ${shot.shot} shot is taken from outside the room. In ${scene.label}.shots give that shot "on": ${JSON.stringify(shot.on[0])}, or let them stand side by side, as at left and right.`);
 		}
 		// Whoever uses a machine is seen from the side, with the machine.
 		for (const [order, shot] of shots.entries()) {
