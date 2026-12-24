@@ -7,7 +7,7 @@ import type { AgentKeyframe } from "../elements";
 import { dips, enliven, RATE, spring } from "./alive";
 import type { Skull } from "@/model3d/own-character";
 import { hipsFor, type Legs, legsOf, planFeet, solveLeg } from "./feet";
-import { add, after, anglesOf, back, between, BLOCKY_RIG, handTurn, type HandWay, inThere, LEVEL, minus, nearestAngles, type Placed, type Rig, type RigJoint, shoulderFor, type Side, size, solveArm, type Turn, turned, turnOf, twistOf, unit, type Vec3, type Where, wristOf } from "./rig";
+import { acrossBy, add, after, anglesOf, back, between, BLOCKY_RIG, elbowOut, handTurn, type HandWay, inThere, LEVEL, minus, nearestAngles, type Placed, type Rig, type RigJoint, shoulderFor, type Side, size, solveArm, swingCost, swung, type Swing, type Turn, turned, turnOf, twistOf, unit, type Vec3, type Where, wristOf } from "./rig";
 
 export { RATE };
 type Angles = readonly [number, number, number];
@@ -48,7 +48,7 @@ export function thin(values: readonly number[], off: number): number[] {
 
 type Step = { time: number; value: number };
 /** A hand that goes to a place in the scene and stays there. `goal`: where, at a frame, for its wrist, with `tip` for the end of the hand, or with `grip` for that place of it, as the wrist has it. */
-export type Reach = { side: Side; from: number; to: number; goal: (frame: number, shoulder: Vec3) => Vec3; tip?: boolean; grip?: Vec3; /** It stops there, instead of swinging past. */ calm?: boolean; /** How near it came, in units. */ off?: number };
+export type Reach = { side: Side; from: number; to: number; goal: (frame: number, shoulder: Vec3) => Vec3; tip?: boolean; grip?: Vec3; /** It stops there, instead of swinging past. */ calm?: boolean; /** How near it came, in units. */ off?: number; /** Where the wrist is from what the hand reaches for, on each frame. */ apart?: Vec3[] };
 /** Which way a hand is turned for a while, as far as its wrist goes. */
 type Wrist = { side: Side; from: number; to: number; way: (frame: number) => HandWay; /** The forearm runs straight on into the hand, as far as the arm lets it. */ straight?: boolean; share?: number[] };
 type Look = { from: number; to: number; at: (frame: number) => Vec3; /** How much of the way up or down the head goes; the eyes do the rest. */ nods: number };
@@ -59,6 +59,8 @@ const SKULL: Skull = { from: [-0.25, 0, -0.25], to: [0.25, 0.5, 0.25] };
 /** Every value on every frame. */
 type Motion = { times: number[]; joints: Record<Joint, number[][]>; heading: number[]; up: number[]; x: number[]; z: number[]; eased: Map<string, number[]> };
 const REACHES = [2.1, 0.68, 4] as const, REACHES_CALMLY = [4.4, 0.92, 3] as const, LOOKS = [6, 0.72, 2] as const;
+/** No wrist moves about what its hand is at faster than this, in units a frame. */
+const WRIST_FASTEST = 0.035;
 /** No joint turns faster than this, in degrees a second: a long way takes longer, it does not snap. */
 const FASTEST = 900;
 /** A whole body comes round slower, and its head goes just before it. */
@@ -67,6 +69,24 @@ const BODY_FASTEST = 480, HEAD_FASTEST = 620;
 const HEAD_ASIDE = 68, HEAD_UP = 34;
 const NAMED = Object.fromEntries(Object.entries(JOINT_KEYS).map(([joint, name]) => [name, joint])) as Partial<Record<RigJoint, Joint>>;
 const limit = (value: number, most: number) => Math.max(-most, Math.min(most, value));
+/** Of the two ways round, for as long as an elbow has to swing without a stop, the one that takes it less far. */
+function nearer(ways: readonly (readonly [Swing, Swing] | undefined)[]): number[] {
+	const needs = ways.map((each) => (each && swingCost(each[0]) ? each : undefined));
+	const angles = needs.map(() => 0);
+	for (let from = 0; from < needs.length; from++) if (needs[from]) {
+		let to = from + 1;
+		for (let next = to; next < needs.length && next < to + 12; next++) if (needs[next]) to = next + 1;
+		const all = (way: 0 | 1) => needs.slice(from, to).reduce((sum, each) => sum + (each ? swingCost(each[way]) : 0), 0), way = all(1) < all(0) ? 1 : 0;
+		for (; from < to; from++) angles[from] = needs[from]?.[way].angle ?? 0;
+	}
+	return angles;
+}
+/** The largest of the frames around each, then smooth. */
+function eased(values: readonly number[]): number[] {
+	const around = (list: readonly number[], far: number, of: (near: number[]) => number) => list.map((_, i) => of(list.slice(Math.max(0, i - far), i + far + 1)));
+	const mean = (near: number[]) => near.reduce((sum, value) => sum + value, 0) / near.length;
+	return around(around(around(values, 6, (near) => near.reduce((most, value) => (Math.abs(value) > Math.abs(most) ? value : most), 0)), 3, mean), 3, mean);
+}
 /** A walk or a run between two times. */
 type Stride = { from: number; to: number; run: boolean };
 
@@ -93,6 +113,11 @@ export class Body {
 	private off?: { x: number[]; z: number[] };
 	private readonly solved = { R: new Set<number>(), L: new Set<number>() };
 	private motion?: Motion;
+	/** How far the elbow would have to swing out of the body on a frame, and how far it does. */
+	private needs: Record<Side, (readonly [Swing, Swing])[]> = { R: [], L: [] };
+	private swings: Record<Side, number[]> = { R: [], L: [] };
+	/** How much the arm is strained on a frame: a bent or turned wrist, a hand that does not get there, and an elbow in the body or before the chest. */
+	private strain: Record<Side, number[]> = { R: [], L: [] };
 	private done = false;
 	readonly rig: Rig;
 	readonly skull: Skull;
@@ -191,6 +216,7 @@ export class Body {
 		this.bent.L.clear();
 		this.girdle.R.clear();
 		this.girdle.L.clear();
+		for (const side of ["R", "L"] as const) { this.needs[side] = []; this.swings[side] = []; this.strain[side] = []; }
 		this.aimed.clear();
 		for (const reach of this.reaches) delete reach.off;
 		for (const each of [...this.wrists, ...this.reaches]) delete each.share;
@@ -382,13 +408,13 @@ export class Body {
 		const near = this.reaches.filter((reach) => reach.side === side && (reach.share ??= this.share(reach.from, reach.to, reach.calm ? REACHES_CALMLY : REACHES))[i] > 1e-3);
 		const wrists = this.wrists.filter((wrist) => wrist.side === side && (wrist.share ??= this.share(wrist.from, wrist.to, REACHES_CALMLY))[i] > 1e-3);
 		const collar = own?.on === `Shoulder${side}` ? this.rig.joints[own.on] : undefined;
-		if (!own || (!near.length && !wrists.length && !collar)) return;
+		if (!own || (!near.length && !wrists.length && !collar && !this.swings[side][i])) return;
 		const asked = turnOf(arm[0][i], arm[1][i], arm[2][i]), hung = collar ? collar.on : own.on, chest: Placed = hung ? this.placed(hung, i) : { place: [this.motion!.x[i], this.motion!.up[i], this.motion!.z[i]], turn: turnOf(0, this.motion!.heading[i], 0) };
 		/** Where the collarbone is when the arm goes there, and how the arm then turns on it to go the same way. */
 		let bone: Turn = LEVEL;
 		const raise = (upper: Turn) => { bone = shoulderFor(side, turned(upper, [0, -1, 0])); this.girdle[side].set(i, bone); };
 		if (collar) raise(asked);
-		if (!near.length && !wrists.length) {
+		if (!near.length && !wrists.length && !this.swings[side][i]) {
 			if (bone.some((value, at) => Math.abs(value - LEVEL[at]) > 1e-6)) anglesOf(after(back(bone), asked)).forEach((angle, axis) => { arm[axis][i] = angle; });
 			return;
 		}
@@ -409,15 +435,17 @@ export class Body {
 		/** The hand on a forearm that is turned so. */
 		const hangs = (fore: Turn) => wrists.reduce<Turn>((turn, { way, share }) => between(turn, wristOf(after(back(fore), handTurn(side, way(i)))), Math.min(1, share![i])), LEVEL);
 		/** Where the fingers go, as the shoulder has it, as long as that counts. Under a palm that looks up the elbow stays down. */
-		const along = wrists.reduce<Vec3>((sum, { way, share }) => { const { point, palm } = way(i), most = Math.min(1, share![i]); return add(sum.map((value) => value * (1 - most)) as Vec3, turned(back(above.turn), unit(point)), most * (1 - Math.max(0, unit(palm)[1]))); }, [0, 0, 0]);
+		const along = wrists.reduce<Vec3>((sum, { way, share, straight }) => { const { point, palm } = way(i), most = Math.min(1, share![i]); return add(sum.map((value) => value * (1 - most)) as Vec3, turned(back(above.turn), unit(point)), most * (straight ? 1 : 1 - Math.max(0, unit(palm)[1]))); }, [0, 0, 0]);
 		const straight = wrists.reduce((most, wrist) => most + ((wrist.straight ? 0.95 : 0.65) - most) * Math.min(1, wrist.share![i]), 0.65);
-		const reachTo = (at: Vec3) => solveArm(this.rig, side, inside(at), along, straight);
+		const clear = (turn: Turn, lower: Turn) => swung(this.rig, side, turn, lower, this.swings[side][i] ?? 0), reachTo = (goal: Vec3) => { const { arm: turn, bend } = solveArm(this.rig, side, inside(goal), along, straight); return { arm: clear(turn, turnOf(-bend, 0, 0)), bend }; };
 		let both = posed;
 		const goals = near.map((reach) => {
 			const goal = reach.goal(i, shoulder);
 			// Whoever still turns to it brings the hand along with the body, not behind their back.
 			const { x, z, heading } = this.motion!, to = (Math.atan2(goal[0] - x[i], goal[2] - z[i]) * 180) / Math.PI, off = (frame: number) => Math.abs(((((to - heading[frame]) % 360) + 540) % 360) - 180);
 			const faces = (1 - Math.min(1, Math.max(0, (off(i) - off(Math.min(heading.length - 1, Math.max(i, Math.round((reach.from + 0.5) * RATE)))))) / 90)) ** 1.5;
+			// Whoever turns away from it lets go of it, not drags the arm behind.
+			const mid = Math.min(heading.length - 1, Math.round(((reach.from + reach.to) / 2) * RATE)), leaves = i > mid ? (1 - Math.min(1, Math.max(0, (off(i) - off(mid) - 10) / 45))) ** 1.5 : 1;
 			let stop = goal, way = unit(minus(goal, shoulder));
 			const { finger } = this.rig, grip = reach.grip ?? (reach.tip && finger ? [side === "R" ? finger[0] : -finger[0], finger[1], finger[2]] as Vec3 : undefined);
 			for (let step = 0; reach.tip && !grip && step < 4; step++) {
@@ -431,29 +459,58 @@ export class Body {
 				const { arm: turn, bend } = reachTo(stop), fore = after(above.turn, after(turn, turnOf(-bend, 0, 0)));
 				stop = add(stop, minus(goal, add(stop, turned(after(fore, hangs(fore)), grip))), step ? 0.7 : 1);
 			}
+			// Close to the body there can be two ways to hold it there: from one to the other goes over a few frames.
+			if (grip) {
+				const before = (reach.apart ??= [])[i - 1], apart = minus(stop, goal), moved = before ? minus(apart, before) : [0, 0, 0] as Vec3, far = size(moved);
+				reach.apart[i] = before && far > WRIST_FASTEST ? add(before, moved, WRIST_FASTEST / far) : apart;
+				stop = add(goal, reach.apart[i]);
+			}
 			// The arm swings there from wherever it was, and a little past it.
-			const full = Math.min(1.2, reach.share![i]), share = full * faces, { arm: turn, bend } = reachTo(stop);
+			const full = Math.min(1.2, reach.share![i]), share = full * faces * leaves, { arm: turn, bend } = reachTo(stop);
 			both = [between(both[0], turn, share), between(both[1], turnOf(-bend, 0, 0), Math.min(1.05, share))];
-			return { reach, stop, full };
+			return { reach, stop, full: leaves < 1 ? 0 : full };
 		});
+		// A reach has the swing in it already, as far as it counts.
+		const swings = near.reduce((rest, reach) => rest * (1 - Math.min(1, reach.share![i])), 1);
+		both = [swung(this.rig, side, both[0], both[1], (this.swings[side][i] ?? 0) * swings), both[1]];
 		return {
 			upper: both[0],
 			finish: () => {
+				if (this.swings[side].length === 0) this.needs[side][i] = elbowOut(this.rig, side, at, ...both);
 				both.forEach((each, joint) => anglesOf(joint ? each : after(back(bone), each)).forEach((angle, axis) => { (joint ? fore : arm)[axis][i] = angle; }));
-				if (wrists.length) this.bent[side].set(i, hangs(after(above.turn, after(...both))));
+				if (wrists.length) {
+					const lower = after(above.turn, after(...both)), hangs1 = hangs(lower), last = wrists.at(-1)!, off = size(minus(turned(after(lower, hangs1), [1, 0, 0]), turned(handTurn(side, last.way(i)), [1, 0, 0])));
+					this.bent[side].set(i, hangs1);
+					this.strain[side][i] = (Math.acos(Math.max(-1, Math.min(1, hangs1[4]))) * 180) / Math.PI + 60 * off * Math.min(1, last.share![i]) + 1000 * Math.min(...elbowOut(this.rig, side, at, ...both).map(({ left }) => left)) + 300 * acrossBy(side, turned(both[0], forearm)) + 1200 * Math.max(0, ...goals.filter(({ full }) => Math.abs(full - 1) < 0.06).map(({ stop }) => size(minus(wrist(...both), stop)) - 0.005));
+				}
 				const there = wrist(...both);
 				for (const { reach, stop, full } of goals) if (Math.abs(full - 1) < 0.06) reach.off = Math.min(reach.off ?? Number.POSITIVE_INFINITY, size(minus(there, stop)));
 			},
 		};
 	}
 
+	/** How strained an arm is between two moments, but for the worst tenth of them: about the degrees its wrist is bent. */
+	strainOf(side: Side, from: number, to: number): number {
+		this.settleAll();
+		const all = this.strain[side].slice(Math.round(from * RATE), Math.round(to * RATE) + 1).filter((value) => value !== undefined).sort((a, b) => a - b);
+		return all[Math.floor(all.length * 0.9)] ?? 0;
+	}
 	/** Every hand and the head where they belong. All bodies of a scene have moved by then, as one may reach for another. */
 	settleAll(): void {
 		if (this.done) return;
 		this.done = true;
 		const { times, joints } = this.moves();
 		for (const side of ["R", "L"] as const) {
+			// Where an elbow would be in the body it swings out, a little before and after too, so that it does not jump.
+			const before = [joints[`arm${side}`], joints[`fore${side}`]].map((each) => each.map((track) => [...track]));
 			times.forEach((_, i) => this.solve(side, i));
+			const needs = times.map((_, i) => this.needs[side][i]);
+			if (needs.some((ways) => ways && swingCost(ways[0]) > 0.5)) {
+				this.swings[side] = eased(nearer(needs));
+				for (const each of [this.solved, this.bent, this.girdle]) each[side].clear();
+				[joints[`arm${side}`], joints[`fore${side}`]].forEach((each, joint) => each.forEach((track, axis) => before[joint][axis].forEach((value, i) => { track[i] = value; })));
+				times.forEach((_, i) => this.solve(side, i));
+			}
 			if (!this.girdle[side].size && !this.reaches.some((reach) => reach.side === side)) continue;
 			for (const joint of [`arm${side}`, `fore${side}`] as const) {
 				let last: Vec3 = [...REST[joint]];

@@ -67,6 +67,7 @@ New entries take the next ID. `apps/web/src/agent/mistake-ledger.test.ts` fails 
 | L053 | Fingers went 4 cm into a roll of paper with `grip: handle`, as every handle was taken for 6 cm thick at most. | #2192 | `apps/web/src/agent/acting/things.test.ts` › a thing with a handle is as thick as it is where the hand is (L053) |
 | L054 | The camera of a hand went down with it to the knees while the card came out of the machine. | #2196 | `apps/web/src/agent/acting/things.test.ts` › the camera of a hand stays where the hand was of use and does not go down with it (L054) |
 | L055 | The wrist was bent by 62 degrees while a card went into a machine, as the body stood on the wrong side of the hand. | #2196 | `apps/web/src/agent/acting/things.test.ts` › the forearm runs straight on into the hand that puts a card in, wherever they come from (L055) |
+| L056 | An elbow was 14 cm inside a round belly for three seconds, so the forearm looked cut off, and nothing told about it. | #2197 | `apps/web/src/agent/acting/things.test.ts` › no elbow goes into a round belly, whatever the hand does before it, and it does not jump out of the way (L056) |
 
 ## Scorecard
 

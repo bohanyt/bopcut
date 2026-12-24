@@ -3,6 +3,7 @@
 // the order the editor applies them (x, y, z).
 import { blockyParts } from "@/model3d/blocky-character";
 import type { Rig, RigJoint } from "@/model3d/own-character";
+import { depthIn, type Trunk } from "@/model3d/trunk";
 
 export type Vec3 = [number, number, number];
 export type Turn = readonly number[];
@@ -110,10 +111,10 @@ export function shoulderFor(side: Side, arm: Vec3): Turn {
 	const [, y, z] = unit(arm), raised = Math.acos(clamp(-y, -1, 1)) / RADIANS, out = side === "R" ? -1 : 1;
 	return turnOf(0, -out * 16 * Math.max(-0.5, z) * soft(raised, 25, 95), out * 38 * soft(raised, 18, 165));
 }
-/** Where the shoulder of an arm is while it hangs, seen from the hips' middle on the floor's level of the character. */
-export function shoulderAt({ joints }: Rig, side: Side): Vec3 {
+/** Where the shoulder of an arm is while it hangs, seen from the hips' middle on the floor's level of the character, or from its chest. */
+export function shoulderAt({ joints }: Rig, side: Side, from?: "Chest"): Vec3 {
 	let at: Vec3 = [0, 0, 0];
-	for (let joint: RigJoint | undefined = `Arm${side}`; joint; joint = joints[joint]?.on) at = add(at, joints[joint]?.at ?? [0, 0, 0]);
+	for (let joint: RigJoint | undefined = `Arm${side}`; joint && joint !== from; joint = joints[joint]?.on) at = add(at, joints[joint]?.at ?? [0, 0, 0]);
 	return at;
 }
 
@@ -125,6 +126,55 @@ function raised(down: Vec3, way: Vec3, ideal: Vec3, share: number, most: number)
 
 /** The least and the most an elbow bends, in degrees. */
 const BENDS = [6, 142] as const;
+/** How far the skin of an arm gives way against the body, in units. */
+const PRESSED = 0.02;
+/** The line from the shoulder to the wrist, about which an elbow swings; null when the two are in one place. */
+function lineOf({ joints }: Rig, side: Side, arm: Turn, fore: Turn): { axis: Vec3; elbow: Vec3; wrist: Vec3 } | null {
+	const upper = joints[`Forearm${side}`]?.at ?? [0, 0, 0], elbow = turned(arm, upper), wrist = turned(arm, add(upper, turned(fore, joints[`Hand${side}`]?.at ?? [0, -0.1, 0])));
+	return size(wrist) < 0.05 ? null : { axis: unit(wrist), elbow, wrist };
+}
+/** An arm whose elbow swings round by so many degrees, while its wrist stays. */
+export function swung(rig: Rig, side: Side, arm: Turn, fore: Turn, degrees: number): Turn {
+	const line = degrees ? lineOf(rig, side, arm, fore) : null;
+	return line ? after(about(line.axis, degrees), arm) : arm;
+}
+/** A way round for an elbow: how far, in degrees, how deep in the body it still is then, and how far before the chest, in units. */
+export type Swing = { angle: number; left: number; across: number };
+const STAYS: Swing = { angle: 0, left: 0, across: 0 };
+/** How far an upper arm goes over to the other side beyond what looks easy; `elbow` from its shoulder. */
+export const acrossBy = (side: Side, elbow: Vec3) => Math.max(0, (side === "R" ? elbow[0] : -elbow[0]) - 0.25 * size(elbow));
+/** How much there is against it: as far as it goes, and above all what stays in there, or lies across the chest. */
+export const swingCost = ({ angle, left, across }: Swing) => Math.abs(angle) + 1500 * left + 800 * across;
+/**
+ * How far an elbow has to swing to be out of its own body, in degrees, one way round and the other: just as far as it takes.
+ * `at`: the shoulder, as the chest has it, which is the space `arm` turns in; `fore`: the forearm on it.
+ */
+export function elbowOut(rig: Rig, side: Side, at: Vec3, arm: Turn, fore: Turn): readonly [Swing, Swing] {
+	const { trunk } = rig, line = trunk && lineOf(rig, side, arm, fore);
+	if (!line) return [STAYS, STAYS];
+	const { axis, elbow, wrist } = line, places = [elbow.map((value) => value * 0.8) as Vec3, elbow, add(elbow, minus(wrist, elbow), 0.3)];
+	const way = (sign: number): Swing => { const found = outBy(trunk, at, axis, places, sign); return found ? { ...found, across: acrossBy(side, turned(about(axis, found.angle), elbow)) } : STAYS; };
+	return [way(1), way(-1)];
+}
+function outBy(trunk: Trunk, at: Vec3, axis: Vec3, places: readonly Vec3[], sign: number): Omit<Swing, "across"> | null {
+	const deep = (angle: number) => { const by = about(axis, sign * angle); return Math.max(...places.map((place) => depthIn(trunk, add(at, turned(by, place)), 0.6 * trunk.arm))) - PRESSED; };
+	let last = deep(0), best = { angle: 0, left: last };
+	if (last <= 0) return null;
+	for (let angle = SWIVEL; angle <= 132; angle += SWIVEL) {
+		const now = deep(angle);
+		if (now <= 0) return { angle: sign * (angle - (SWIVEL * now) / (now - last)), left: 0 };
+		// Where it cannot get out it does not go far for little.
+		if (swingCost({ angle, left: now, across: 0 }) < swingCost({ ...best, across: 0 })) best = { angle: sign * angle, left: now };
+		last = now;
+	}
+	return best;
+}
+const SWIVEL = 6;
+/** A turn about an axis that is 1 long, in degrees. */
+function about([x, y, z]: Vec3, degrees: number): Turn {
+	const cos = Math.cos(degrees * RADIANS), sin = Math.sin(degrees * RADIANS), t = 1 - cos;
+	return [cos + x * x * t, x * y * t - z * sin, x * z * t + y * sin, y * x * t + z * sin, cos + y * y * t, y * z * t - x * sin, z * x * t - y * sin, z * y * t + x * sin, cos + z * z * t];
+}
 /**
  * How an arm turns so that its wrist gets to `goal`, or as near as it can: both seen from the shoulder, in the space the
  * arm hangs in. The elbow goes down, a little back and to its own side, and from there some of the way to where the
