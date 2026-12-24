@@ -40,6 +40,7 @@ import { PreviewWithScript } from "@/recording/script-panel";
 import { PHONE_SCRIPT_SHARE } from "@/recording/script-place";
 import { useScriptPanel } from "@/recording/script-store";
 import { cn } from "@/utils/ui";
+import { PickCharacterHost } from "@/editing/components/pick-character-dialog";
 import { RemoveAreaHost } from "@/editing/components/remove-area-dialog";
 import { SplitLayoutHost } from "@/reframe/components/split-layout-dialog";
 import { PhoneAngles } from "@/multicam/components/angles-panel";
@@ -79,6 +80,7 @@ export default function Editor() {
 					<ChangelogNotification />
 					<FullVersionsWindow />
 					<SplitLayoutHost />
+					<PickCharacterHost />
 					<RemoveAreaHost />
 					<TightenPausesHost />
 					<SaveTemplateHost />

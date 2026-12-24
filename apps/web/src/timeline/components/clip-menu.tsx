@@ -27,6 +27,7 @@ import {
 	Image02Icon,
 	KeyframeIcon,
 	LayerAddIcon,
+	CursorAddSelection01Icon,
 	LayoutTopIcon,
 	LayoutTwoRowIcon,
 	Link01Icon,
@@ -70,6 +71,7 @@ import { DenoiseMenu } from "@/editing/components/denoise-section";
 import { NormalizeLoudnessMenu } from "@/editing/components/normalize-loudness-section";
 import { useTightenPausesRequest } from "@/editing/components/tighten-pauses-dialog";
 import { useRemoveAreaRequest } from "@/editing/components/remove-area-dialog";
+import { usePickCharacterRequest } from "@/editing/components/pick-character-dialog";
 import { StabilizeMenu } from "@/editing/components/stabilize-menu";
 import { UpscaleMenu } from "@/editing/components/upscale-menu";
 import { CleanVoiceMenuItem, DuckMusicMenuItem } from "@/editing/components/voice-tools-section";
@@ -138,7 +140,7 @@ const LOCKED_OFF = [
 	"split", "cut", "paste-attributes", "delete", "group", "ungroup", "compound", "line-up", "create-multicam", "mute", "visibility", "angle",
 	"split-shots", "slow-down", "reverse", "fine-trim", "cut-on-beats", "put-in-3d-scene", "break-apart", "make-normal", "split-layout", "follow-face", "remove-area", "stabilize",
 	"pauses", "clean-voice", "duck-music", "source-audio", "normalize", "denoise", "new-voice",
-	"character", "cutout", "upscale", "make-model", "rig", "separate", "read-aloud", "relink", "replace", "save-template",
+	"character", "pick-character", "cutout", "upscale", "make-model", "rig", "separate", "read-aloud", "relink", "replace", "save-template",
 ];
 
 const stop = (event: MouseEvent) => event.stopPropagation();
@@ -314,6 +316,7 @@ export function ClipMenu({ element, track, hasLanes, isExpanded, offline, onFocu
 		denoise: !many && canSeparate && <DenoiseMenu key="denoise" clip={thisClip} disabled={off.has("denoise")} />,
 
 		character: !many && (isVideo || isPicture) && !isPart && !offline && item("character", MagicWand05Icon, t("character.menu"), () => void cutOutClipCharacter({ editor, clip: thisClip })),
+		"pick-character": !many && (isVideo || isPicture) && !isPart && !offline && item("pick-character", CursorAddSelection01Icon, t("character.pickMenu"), () => usePickCharacterRequest.setState({ clip: thisClip })),
 		cutout: !many && (isVideo || isPicture) && !!tools.cutout && item("cutout", UserSquareIcon, t("cutout.menu"), () => void cutOutClipSubject({ editor, clip: thisClip })),
 		stabilize: !many && isVideo && !isPart && !offline && <StabilizeMenu key="stabilize" clip={thisClip} disabled={off.has("stabilize")} />,
 		upscale: !many && (isVideo || isPicture) && !!tools.upscale && <UpscaleMenu key="upscale" clip={thisClip} disabled={off.has("upscale")} />,

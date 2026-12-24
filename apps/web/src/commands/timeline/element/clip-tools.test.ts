@@ -382,6 +382,26 @@ describe("Cut out character from the editor", () => {
 		expect(followed.length).toBe(asked);
 	});
 
+	test("why it failed is said in the person's language", async () => {
+		const { localizeErrorDetail } = await import("@/i18n/error-details");
+		const { MAX_CHARACTER_SECONDS, MAX_FOLLOW_SECONDS } = await import("@/agent/character-cutout");
+		const id = createTranslator("id");
+		for (const [start, seconds] of [["Cut a character out of", MAX_CHARACTER_SECONDS], ["Follow a character through", MAX_FOLLOW_SECONDS]] as const) {
+			expect(localizeErrorDetail(`${start} at most ${seconds / 60} minutes at a time: pass start and end.`, id)).toStartWith(`Paling lama ${seconds / 60} menit`);
+		}
+	});
+
+	test("a picked character is sent as the box and the moment in the file, kept inside the clip", async () => {
+		const clip = { ...video("cam", 3, 5), trimStart: t(2), trimEnd: t(13), sourceDuration: t(20) } as VideoElement, area = { x: 0.2, y: 0.1, width: 0.3, height: 0.8 };
+		const sent: Record<string, unknown>[] = [];
+		const fetchImpl = (async (url: string, init?: RequestInit) => {
+			if (url === "/api/agent/character") sent.push(JSON.parse(String(init?.body)));
+			return Response.json({ error: "enough" }, { status: 400 });
+		}) as unknown as typeof fetch;
+		for (const at of [4.5, 9]) await cutOutClipCharacter({ editor: setup(clip, true), clip: { trackId: "t-main", elementId: "cam" }, picked: { area, at }, fetchImpl });
+		expect(sent.map(({ area: box, at, start, end }) => ({ box, at, start, end }))).toEqual([{ box: area, at: 4.5, start: 2, end: 7 }, { box: area, at: 7, start: 2, end: 7 }]);
+	});
+
 	test("a clip framed by a rectangle mask sends that part of its picture", () => {
 		const box = { centerX: 0.35, centerY: 0.3, width: 0.3, height: 0.4, rotation: 0, scale: 1, feather: 0, inverted: false, strokeColor: "#fff", strokeWidth: 0, strokeAlign: "inside" };
 		const framed = (params: object = {}, more: object = {}) => framedArea({ ...video("cam", 0, 5), masks: [{ id: "m", type: "rectangle", params: { ...box, ...params } }], ...more } as VideoElement);

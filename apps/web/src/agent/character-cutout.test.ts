@@ -4,7 +4,7 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fakePicture, fakeVideo, writeFakeVideoTools } from "./__tests__/fake-video-tools";
-import { characterModel, cutOutCharacter, handleCharacterGet, handleCharacterPost, matteFileResponse, matteReportResponse, readArea } from "./character-cutout";
+import { characterModel, cutOutCharacter, FOLLOW_MODEL, handleCharacterGet, handleCharacterPost, matteFileResponse, matteReportResponse, readArea, readPicked } from "./character-cutout";
 import type { BrowserExit } from "./hidden-browser";
 
 let root: string, data: string;
@@ -82,6 +82,33 @@ test("the page is told which part of the picture to cut out of, and a part outsi
 	expect(told.map((text) => text && JSON.parse(text))).toEqual([area, null]);
 	expect(readArea(undefined)).toBeUndefined();
 	for (const wrong of [null, "left", { x: 0.7, y: 0 }, { ...area, x: 0.8 }, { ...area, width: 0 }, { ...area, y: Number.NaN }]) expect(() => readArea(wrong)).toThrow("Pass area as");
+});
+
+test("to follow a character the page is told the moment in the range, and is given the parts of the model that follows", async () => {
+	const told: unknown[] = [], stages: string[] = [], asked: string[] = [], area = { x: 0.2, y: 0.1, width: 0.3, height: 0.8 };
+	const { launch } = browser(async (key) => {
+		const { headers } = await file(key, "video");
+		told.push(headers.get("x-bopcut-at"), JSON.parse(headers.get("x-bopcut-area")!), await (await file(key, "mask_decoder")).text(), (await file(key, "toString")).status);
+		await works(key);
+	});
+	const models = (async ({ model: wanted, of, stage }: { model?: { file: string }; of?: { before: number; total: number }; stage?: (text: string) => void } = {}) => {
+		asked.push(wanted?.file ?? "main");
+		if (of) stage?.(`${of.before} of ${of.total}`);
+		const name = path.join(root, wanted ? "part.onnx" : "model.onnx");
+		if (wanted) await fs.writeFile(name, "a part");
+		return name;
+	}) as typeof characterModel;
+	await cutOutCharacter({ name: "vt", replace: true, file: "stream.mp4", start: 0.5, end: 2, area, at: 1.25 }, root, AbortSignal.timeout(60_000),
+		{ origin: at, launch, model: models, stage: (text) => stages.push(text), ffmpeg: tools.ffmpeg, ffprobe: tools.ffprobe });
+	expect(told).toEqual(["0.75", area, "a part", 404]);
+	expect(asked).toEqual(["main", ...["vision_encoder", "memory_attention", "memory_encoder", "mask_decoder"].map((name) => `edgetam-${name}.onnx`)]);
+	const total = Object.values(FOLLOW_MODEL).reduce((sum, { bytes }) => sum + bytes, 0);
+	expect(stages).toContain(`${FOLLOW_MODEL.vision_encoder.bytes} of ${total}`);
+	// A picture, and what is not a moment of the range.
+	expect(readPicked(0, { area })).toBe(0);
+	expect(() => readPicked(1, {})).toThrow("Pass area too");
+	for (const wrong of [0.4, 2.1, "1", Number.NaN]) expect(() => readPicked(wrong, { area, start: 0.5, end: 2 })).toThrow("Pass at in seconds");
+	expect(() => cutOutCharacter({ name: "vt", replace: true, file: "stream.mp4", start: 0, end: 121, area, at: 1 }, root, AbortSignal.timeout(1000), { origin: at, launch })).toThrow("Follow a character through at most 2 minutes");
 });
 
 test("the page's reason, a browser that closes, a cancel and a range too long end the run and stop the browser", async () => {

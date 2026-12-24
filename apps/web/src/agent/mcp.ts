@@ -629,7 +629,7 @@ export const MCP_TOOLS = [
 		description: "Cuts drawn characters (a VTuber, an anime character; not real people) out of a normal video, a range of it, or a picture, with no green screen, " +
 			"and saves cutouts/<name>.webm with a transparent background (a picture: .png) under the agent files folder. The result's asset goes into a submit_draft add op as it is, " +
 			"with the clip's timing and transform to stand exactly over it, or anywhere else: before another background, in a 3D scene. Cut out only the seconds you use: every frame goes through a model on the graphics card, " +
-			"roughly 10 seconds for each second of video on a good one. A VTuber at the edge of a game is cut out alone, without the game's own drawn characters; pass area to choose yourself. The first run downloads the model (176 MB). Runs as a job like export_video.",
+			"roughly 10 seconds for each second of video on a good one. A VTuber at the edge of a game is cut out alone, without the game's own drawn characters; pass area to choose yourself, and at to follow one character who moves or stands among others (roughly 30 seconds for each second of video). The first run downloads the model (176 MB, and 65 MB to follow). Runs as a job like export_video.",
 		inputSchema: {
 			type: "object", additionalProperties: false, required: ["name"],
 			properties: {
@@ -641,6 +641,7 @@ export const MCP_TOOLS = [
 				end: { type: "number", minimum: 0, description: "Source seconds where it ends (at most 5 minutes after start)." },
 				area: { type: "object", additionalProperties: false, required: ["x", "y", "width", "height"], description: "Only what is in this part of the picture, in fractions of its width and height from its top left: one of two characters, or one that was missed.",
 					properties: { x: { type: "number" }, y: { type: "number" }, width: { type: "number" }, height: { type: "number" } } },
+				at: { type: "number", minimum: 0, description: "Follows one character: at most 2 minutes, and area is then a close box around all of them at this source second (0 for a picture), and they come out alone wherever they go. Choose a moment when the whole character shows." },
 				replace: { type: "boolean", description: "Make a name that exists again. The old file stays until the new one is done." },
 			},
 		},

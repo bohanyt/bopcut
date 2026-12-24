@@ -1,20 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { create } from "zustand";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import type { EditorCore } from "@/core";
 import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
-import { wholeMediaFile } from "@/media/media-file";
-import { pictureWidth, type SourceRect } from "@/reframe/split-layout";
-import { sourceSecondsAt } from "@/timeline/freeze-frame";
-import { readFrameImage } from "@/timeline/freeze-frame-action";
+import type { SourceRect } from "@/reframe/split-layout";
 import type { ElementRef } from "@/timeline/types";
 import { cn } from "@/utils/ui";
 import { findBackground, type FoundBackground, removeAreaFromClip } from "../remove-area";
+import { PictureBox, PictureCanvas, readClipPicture, useClipPicture } from "./picture-box";
 import { drawWithoutArea, fitArea, REMOVE_FILLS, type RemoveArea, type RemoveFill } from "../remove-area-fill";
 
 /** The clip something is being taken out of, or null. */
@@ -27,49 +24,18 @@ const LONGEST = 1280;
 /** How long the box stays as it is before its background is looked for. */
 const SETTLED_MS = 250;
 
-const clamp = (value: number, most: number) => Math.min(most, Math.max(0, value));
-
-/** The clip's picture: the frame at the playhead when it is on the clip, else the clip's first; a picture whole. */
-async function readPicture(editor: EditorCore, clip: ElementRef): Promise<ImageBitmap | null> {
-	const element = editor.timeline.getElementsWithTracks({ elements: [clip] })[0]?.element;
-	if (element?.type !== "video" && element?.type !== "image") return null;
-	const file = editor.media.getAssets().find(({ id }) => id === element.mediaId)?.file;
-	if (!file) return null;
-	if (element.type === "image") return createImageBitmap(await wholeMediaFile(file));
-	const playhead = editor.playback.getCurrentTime();
-	const at = playhead >= element.startTime && playhead < element.startTime + element.duration ? playhead : element.startTime;
-	return createImageBitmap(await readFrameImage({ file, time: sourceSecondsAt(element, at) }));
-}
-
 /** Asks what to take out of the clip and how to fill it, then runs it. Mounted once in the editor. */
-export function RemoveAreaHost({ read = readPicture }: { read?: typeof readPicture }) {
+export function RemoveAreaHost({ read = readClipPicture }: { read?: typeof readClipPicture }) {
 	const clip = useRemoveAreaRequest((state) => state.clip);
 	const editor = useEditor();
 	const { t } = useI18n();
-	const [picture, setPicture] = useState<ImageBitmap | null>(null);
 	const find = useCallback((area: RemoveArea, signal: AbortSignal) => findBackground({ editor, clip: clip!, area, signal }), [editor, clip]);
-	useEffect(() => {
-		if (!clip) return;
-		let current = true;
-		let opened: ImageBitmap | null = null;
-		const failed = () => {
-			if (!current) return;
-			useRemoveAreaRequest.setState({ clip: null });
-			toast.error(t("removeArea.noPicture"));
-		};
-		read(editor, clip).then((bitmap) => {
-			if (!current) bitmap?.close();
-			else if (!bitmap) failed();
-			else setPicture(opened = bitmap);
-		}, failed);
-		return () => {
-			current = false;
-			setPicture(null);
-			opened?.close();
-		};
-	}, [clip, editor, read, t]);
-	if (!clip || !picture) return null;
 	const close = () => useRemoveAreaRequest.setState({ clip: null });
+	const picture = useClipPicture({ editor, clip, read, failed: () => {
+		close();
+		toast.error(t("removeArea.noPicture"));
+	} })?.picture;
+	if (!clip || !picture) return null;
 	return (
 		<RemoveAreaDialog
 			key={`${clip.trackId}:${clip.elementId}`}
@@ -94,8 +60,6 @@ export function RemoveAreaDialog({ picture, findBackground, onCancel, onConfirm 
 	onConfirm: (choice: { area: RemoveArea; fill: RemoveFill }) => void;
 }) {
 	const { t } = useI18n();
-	const canvas = useRef<HTMLCanvasElement>(null);
-	const drag = useRef<{ id: number; from: { x: number; y: number }; moving: SourceRect | null } | null>(null);
 	const [box, setBox] = useState<SourceRect | null>(null);
 	const [fill, setFill] = useState<RemoveFill>("delogo");
 	const [dragging, setDragging] = useState(false);
@@ -124,29 +88,9 @@ export function RemoveAreaDialog({ picture, findBackground, onCancel, onConfirm 
 	}, [wanted, findBackground]);
 
 	const background = found !== "failed" && wanted ? found : null;
-	useEffect(() => {
-		if (canvas.current) drawWithoutArea({ canvas: canvas.current, picture, size: picture, area, fill, background: background?.picture });
+	const draw = useCallback((canvas: HTMLCanvasElement) => {
+		drawWithoutArea({ canvas, picture, size: picture, area, fill, background: background?.picture });
 	}, [picture, area, fill, background]);
-
-	const point = (event: React.PointerEvent) => {
-		const rect = event.currentTarget.getBoundingClientRect();
-		return { x: clamp((event.clientX - rect.left) / rect.width, 1), y: clamp((event.clientY - rect.top) / rect.height, 1) };
-	};
-	const follow = (event: React.PointerEvent) => {
-		const held = drag.current;
-		if (held?.id !== event.pointerId) return;
-		const { from, moving } = held;
-		const to = point(event);
-		setBox(moving
-			? { ...moving, x: clamp(moving.x + to.x - from.x, 1 - moving.width), y: clamp(moving.y + to.y - from.y, 1 - moving.height) }
-			: { x: Math.min(from.x, to.x), y: Math.min(from.y, to.y), width: Math.abs(to.x - from.x), height: Math.abs(to.y - from.y) });
-	};
-
-	const letGo = (event: React.PointerEvent) => {
-		if (drag.current?.id !== event.pointerId) return;
-		drag.current = null;
-		setDragging(false);
-	};
 
 	return (
 		<Dialog open onOpenChange={(open) => { if (!open) onCancel(); }}>
@@ -157,37 +101,9 @@ export function RemoveAreaDialog({ picture, findBackground, onCancel, onConfirm 
 					<DialogDescription>{t("removeArea.draw")}</DialogDescription>
 				</DialogHeader>
 				<DialogBody className="min-h-0 gap-4 overflow-y-auto">
-					<div
-						role="application"
-						aria-label={t("removeArea.area")}
-						className="bg-muted relative mx-auto shrink-0 cursor-crosshair touch-none overflow-hidden rounded-md select-none"
-						style={{ aspectRatio: `${width} / ${height}`, width: pictureWidth(width / height) }}
-						onPointerDown={(event) => {
-							if (event.button !== 0 || !event.isPrimary) return;
-							event.preventDefault();
-							const from = point(event);
-							const inside = box && usable && from.x >= box.x && from.x <= box.x + box.width && from.y >= box.y && from.y <= box.y + box.height;
-							drag.current = { id: event.pointerId, from, moving: inside ? box : null };
-							setDragging(true);
-							event.currentTarget.setPointerCapture?.(event.pointerId);
-							follow(event);
-						}}
-						onPointerMove={follow}
-						onPointerUp={(event) => {
-							follow(event);
-							letGo(event);
-						}}
-						onPointerCancel={letGo}
-					>
-						<canvas ref={canvas} width={Math.round(width * scale)} height={Math.round(height * scale)} className="pointer-events-none absolute inset-0 size-full" />
-						{box && (
-							<div
-								data-remove-box
-								className={cn("absolute outline-2 outline-cyan-300 shadow-[0_0_0_3px_#1118]", usable ? "cursor-move" : "pointer-events-none")}
-								style={{ left: `${box.x * 100}%`, top: `${box.y * 100}%`, width: `${box.width * 100}%`, height: `${box.height * 100}%` }}
-							/>
-						)}
-					</div>
+					<PictureBox label={t("removeArea.area")} width={width} height={height} box={box} onBox={setBox} usable={!!usable} onDragging={setDragging}>
+						<PictureCanvas width={Math.round(width * scale)} height={Math.round(height * scale)} draw={draw} />
+					</PictureBox>
 					<div role="group" aria-label={t("removeArea.fill")} className={cn("grid gap-1.5", findBackground ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3")}>
 						{REMOVE_FILLS.filter((each) => each !== "background" || findBackground).map((each) => (
 							<Button key={each} type="button" variant="outline" aria-pressed={fill === each} data-remove-fill={each} onClick={() => setFill(each)}

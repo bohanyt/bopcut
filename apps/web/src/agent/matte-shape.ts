@@ -5,7 +5,7 @@
 export const MASK_SIDE = 1024;
 /** A square of the picture in its pixels; it may reach past the picture's edges. */
 export type Square = { x: number; y: number; side: number };
-type Box = { left: number; top: number; right: number; bottom: number };
+export type Box = { left: number; top: number; right: number; bottom: number };
 /** A part of the picture in fractions of its width and height, from its top left. */
 export type Area = { x: number; y: number; width: number; height: number };
 
@@ -21,7 +21,7 @@ const CORNER = 0.5, MOSTLY = 2 / 3;
 const AT_EDGE = 0.004;
 
 /** The pixels of each connected patch of `value` in `inside`, one list after another. */
-function patches(inside: Uint8Array, value: 0 | 1, side: number, visit: (pixels: Int32Array, edge: boolean) => void) {
+export function patches(inside: Uint8Array, value: 0 | 1, side: number, visit: (pixels: Int32Array, edge: boolean) => void) {
 	const seen = new Uint8Array(inside.length), queue = new Int32Array(inside.length);
 	for (let from = 0; from < inside.length; from++) {
 		if (seen[from] || inside[from] !== value) continue;
@@ -48,21 +48,27 @@ export function cleanMask(mask: Float32Array, side = MASK_SIDE): Float32Array {
 		inside[i] = mask[i] > INSIDE ? 1 : 0;
 		mask[i] = Math.min(1, Math.max(0, (mask[i] - 0.2) / 0.5));
 	}
-	const least = SPECK * mask.length, hole = HOLE * mask.length;
+	const hole = HOLE * mask.length;
 	patches(inside, 0, side, (pixels, edge) => { if (!edge && pixels.length < hole) for (const pixel of pixels) { inside[pixel] = 1; mask[pixel] = 1; } });
-	const specks = new Uint8Array(mask.length);
+	return dropSpecks(mask, side, inside);
+}
+
+/** Takes away what is too small to be the character, with the faint rim around it. Changes the mask in place. */
+export function dropSpecks(mask: Float32Array, side = MASK_SIDE, inside = Uint8Array.from(mask, (value) => (value >= 0.5 ? 1 : 0))): Float32Array {
+	const least = SPECK * mask.length, specks = new Uint8Array(mask.length);
 	patches(inside, 1, side, (pixels) => { if (pixels.length < least) for (const pixel of pixels) specks[pixel] = 1; });
+	const kept = inside.map((value, i) => (specks[i] ? 0 : value));
 	// The faint rim of a speck goes with it: what is not inside keeps its opacity only beside something that stays.
-	for (let i = 0; i < mask.length; i++) if (specks[i] || (!inside[i] && mask[i] > 0 && !nearKept(inside, specks, i, side))) mask[i] = 0;
+	for (let i = 0; i < mask.length; i++) if (specks[i] || (!inside[i] && mask[i] > 0 && !near(kept, i, side))) mask[i] = 0;
 	return mask;
 }
 
-function nearKept(inside: Uint8Array, specks: Uint8Array, pixel: number, side: number): boolean {
+/** Whether something of `inside` is at most three pixels away. */
+export function near(inside: Uint8Array, pixel: number, side: number): boolean {
 	const x = pixel % side, y = (pixel - x) / side;
 	for (let down = Math.max(0, y - 3); down <= Math.min(side - 1, y + 3); down++) {
 		for (let across = Math.max(0, x - 3); across <= Math.min(side - 1, x + 3); across++) {
-			const near = down * side + across;
-			if (inside[near] && !specks[near]) return true;
+			if (inside[down * side + across]) return true;
 		}
 	}
 	return false;
