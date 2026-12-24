@@ -12,7 +12,7 @@ Part of the [bopcut agent guide](../../AGENT.md): every draft op in a few lines 
 4. Cut before you animate: pauses go by themselves, but put repeats, half sentences and asides in voice.leaveOut. Aim for 20–40 s with one point and the punchline last.
 5. One gesture on the word it belongs to, none to fill time. Between two: offer, take, tap, look. The mood changes? feel, with a face. A new scene when they retell another place or time, and back when they talk now. Leave shots out, or give each what the viewer must get: a feeling, a thing, where we are.
 6. Example: {"name":"Homework","voice":{"path":"talk.mp3"},"characters":[{"name":"Ann","skin":"ann.png"},{"name":"Dad","look":{"hair":"black","beard":true,"shirt":"green"}}],"lines":[{"who":"Dad","says":"where is your homework"},{"who":"Ann","says":"the dog ate it"},{"who":"Dad","says":"we have no dog"}],"scenes":[{"place":"room","cast":[{"who":"Ann","at":"left"},{"who":"Dad","at":"right","holds":"Paper"}],"actions":[{"who":"Dad","do":"offer","at":"Ann","when":"homework"},{"who":"Ann","do":"shrug","face":"smug","when":"the dog"}]},{"from":"we have","place":"yard","light":"tense","cast":[{"who":"Dad","at":"right"},{"who":"Ann","at":"left"}],"actions":[{"who":"Dad","do":"angry","when":"we have"},{"who":"Ann","do":"shocked","when":"no dog"}],"shots":[{"shot":"face","on":"Dad"},{"shot":"two","when":"no dog","move":"jolt"}]}]}
-7. get_frames at the times it names: faces seen, nobody hidden. To change it, send it all again with projectId and same name: hand edits stay.
+7. Put right what check names. get_frames at its times: faces seen. To change it, send all again with projectId and same name: hand edits stay.
 8. export_video.
 
 ### edit-talk: cut dead air and bad takes out of somebody talking

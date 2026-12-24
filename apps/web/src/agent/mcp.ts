@@ -44,6 +44,7 @@ import { liveSyncEnabled } from "@/sync/op-log-server";
 import { emptyTimelineNote, mixStatus } from "./mix-status-server";
 import { clipsNamed, shortDraftResult, shortStatus } from "./short-answers";
 import { readDefaultPreset, readPresets } from "@/text/preset-files";
+import { ACTING_LINES } from "./acting/check-timeline";
 import { CHECK_LINES, checkProject } from "./check-server";
 import { PROJECT_MODES } from "@/project/types";
 import { HAIR_STYLES, LOOK_FIELDS, PATTERNS, SKIN_TONES, SLEEVES } from "@/model3d/draw-skin";
@@ -499,8 +500,8 @@ export const MCP_TOOLS = [
 	},
 	{
 		name: "check", title: "Check a part of the timeline",
-		description: "Looks a saved timeline over as the Export panel does, without drawing frames: text outside the frame or at its edge, words cut at an edit, flashes of a frame or two, and gaps on Main. " +
-			`Answers at most ${CHECK_LINES} lines, each with the op that fixes it; checks is empty when all is right. A draft's result already has checks for the part it changed: use this for a part the person names, or before exporting.`,
+		description: "Looks a saved timeline over as the Export panel does, without drawing frames: text outside the frame or at its edge, words cut at an edit, flashes of a frame or two, and gaps on Main. In 3D scenes with characters also the acting: feet that slide, joints that bend wrong or jump, a thing away from its hand, somebody still as a statue, a face out of the picture or under a text. " +
+			`Answers at most ${CHECK_LINES} lines, and ${ACTING_LINES} on the acting, each with what fixes it; checks is empty when all is right. A draft's result already has checks for the part it changed: use this for a part the person names, or before exporting.`,
 		inputSchema: { type: "object", properties: {
 			projectId,
 			from: { type: "number", description: "Seconds on the timeline (default 0)." },

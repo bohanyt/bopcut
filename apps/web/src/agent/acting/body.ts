@@ -52,6 +52,8 @@ type Look = { from: number; to: number; at: (frame: number) => Vec3; /** How muc
 /** Every value on every frame. */
 type Motion = { times: number[]; joints: Record<Joint, number[][]>; heading: number[]; up: number[]; x: number[]; z: number[]; eased: Map<string, number[]> };
 const REACHES = [2.1, 0.68, 4] as const, REACHES_CALMLY = [4.4, 0.92, 3] as const, LOOKS = [6, 0.72, 2] as const;
+/** No joint turns faster than this, in degrees a second: a long way takes longer, it does not snap. */
+const FASTEST = 900;
 /** How far a head turns aside and up or down, in degrees. */
 const HEAD_ASIDE = 68, HEAD_UP = 34;
 const NAMED = Object.fromEntries(Object.entries(JOINTS).map(([joint, name]) => [name, joint])) as Partial<Record<RigJoint, Joint>>;
@@ -221,17 +223,18 @@ export class Body {
 		});
 		const moved = Object.fromEntries((Object.keys(JOINTS) as Joint[]).map((joint) => [joint, goal[joint].map((values, axis) => {
 			const more = extra(`${joint}.${AXES[axis]}`);
-			return spring(more ? values.map((value, i) => value + more[i]) : values, SPRINGS[joint]);
+			return spring(more ? values.map((value, i) => value + more[i]) : values, SPRINGS[joint], FASTEST);
 		})])) as Record<Joint, number[][]>;
 		for (const side of ["R", "L"] as const) {
 			// The forearm trails the upper arm's speed; elbows and knees do not bend the wrong way.
 			const upper = moved[`arm${side}`][0], more = extra(`fore${side}.X`);
 			const dragged = goal[`fore${side}`][0].map((value, i) => value + (more?.[i] ?? 0) - Math.max(-26, Math.min(26, (upper[i] - upper[Math.max(0, i - 1)]) * RATE * 0.045)));
-			moved[`fore${side}`][0] = spring(dragged, SPRINGS[`fore${side}`]).map((value) => Math.min(3, Math.max(-128, value)));
+			moved[`fore${side}`][0] = spring(dragged, SPRINGS[`fore${side}`], FASTEST).map((value) => Math.min(3, Math.max(-128, value)));
 			moved[`shin${side}`][0] = moved[`shin${side}`][0].map((value) => Math.max(-2, value));
 		}
+		const first = spring(wanted, [6, 0.85, 3], FASTEST);
 		times.forEach((_, i) => {
-			const ahead = Math.max(-50, Math.min(50, (wanted[Math.min(frames - 1, i + 2)] - heading[i]) * 0.75));
+			const ahead = limit((first[i] - heading[i]) * 0.9, 50);
 			moved.head[1][i] += ahead;
 			moved.chest[1][i] += ahead * 0.18;
 		});
@@ -313,6 +316,9 @@ export class Body {
 		let both = [turnOf(arm[0][i], arm[1][i], arm[2][i]), turnOf(fore[0][i], fore[1][i], fore[2][i])] as const;
 		const goals = near.map((reach) => {
 			const goal = reach.goal(i, shoulder);
+			// Whoever still turns to it brings the hand along with the body, not behind their back.
+			const { x, z, heading } = this.motion!, to = (Math.atan2(goal[0] - x[i], goal[2] - z[i]) * 180) / Math.PI, off = (frame: number) => Math.abs(((((to - heading[frame]) % 360) + 540) % 360) - 180);
+			const faces = (1 - Math.min(1, Math.max(0, (off(i) - off(Math.min(heading.length - 1, Math.max(i, Math.round((reach.from + 0.5) * RATE)))))) / 90)) ** 1.5;
 			let stop = goal, way = unit(minus(goal, shoulder));
 			for (let step = 0; reach.tip && step < 4; step++) {
 				stop = add(goal, way, -this.rig.hand);
@@ -320,13 +326,13 @@ export class Body {
 				way = turned(above.turn, turned(after(turn, turnOf(-bend, 0, 0)), unit(hand)));
 			}
 			// The arm swings there from wherever it was, and a little past it.
-			const share = Math.min(1.2, reach.share![i]), { arm: turn, bend } = solveArm(this.rig, side, inside(stop));
+			const full = Math.min(1.2, reach.share![i]), share = full * faces, { arm: turn, bend } = solveArm(this.rig, side, inside(stop));
 			both = [between(both[0], turn, share), between(both[1], turnOf(-bend, 0, 0), Math.min(1.05, share))];
-			return { reach, stop, share };
+			return { reach, stop, full };
 		});
 		both.forEach((each, joint) => anglesOf(each).forEach((angle, axis) => { (joint ? fore : arm)[axis][i] = angle; }));
 		const there = wrist(...both);
-		for (const { reach, stop, share } of goals) if (Math.abs(share - 1) < 0.06) reach.off = Math.min(reach.off ?? Number.POSITIVE_INFINITY, size(minus(there, stop)));
+		for (const { reach, stop, full } of goals) if (Math.abs(full - 1) < 0.06) reach.off = Math.min(reach.off ?? Number.POSITIVE_INFINITY, size(minus(there, stop)));
 	}
 
 	/** Every hand and the head where they belong. All bodies of a scene have moved by then, as one may reach for another. */

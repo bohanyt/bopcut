@@ -19,7 +19,7 @@ export const JOBS = {
 					{ from: "we have", place: "yard", light: "tense", cast: [{ who: "Dad", at: "right" }, { who: "Ann", at: "left" }], actions: [{ who: "Dad", do: "angry", when: "we have" }, { who: "Ann", do: "shocked", when: "no dog" }], shots: [{ shot: "face", on: "Dad" }, { shot: "two", when: "no dog", move: "jolt" }] },
 				],
 			})}`,
-			"get_frames at the times it names: faces seen, nobody hidden. To change it, send it all again with projectId and same name: hand edits stay.",
+			"Put right what check names. get_frames at its times: faces seen. To change it, send all again with projectId and same name: hand edits stay.",
 			"export_video.",
 		],
 	},

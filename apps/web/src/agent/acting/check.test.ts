@@ -1,0 +1,106 @@
+import { afterAll, expect, mock, test } from "bun:test";
+import { promises as fs } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { buildBlockyCharacter } from "@/model3d/blocky-character";
+import { drawSkin } from "@/model3d/draw-skin";
+import { CANVAS_UNITS } from "@/space3d/units";
+import { buildDefaultScene } from "@/timeline/scenes";
+import { TICKS_PER_SECOND } from "@/wasm";
+import { checkScene, type Over, readModel } from "./check";
+import { actingLines } from "./check-timeline";
+import { type Clip, readMade } from "./kept";
+import { buildAnimation, readAnimation } from "./script";
+
+mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
+mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false }));
+const { computeAgentDraft } = await import("../draft");
+
+const canvas = { width: 1080, height: 1920 }, T = TICKS_PER_SECOND, LENGTH = 5;
+const person = readModel(buildBlockyCharacter(drawSkin({}))), models = new Map([["Ann", person], ["Ben", person]]);
+/** A scene on the timeline as make_animation places it. */
+function placed(more: object = {}, start = 0) {
+	const { animation, problems } = readAnimation({ lines: [{ who: "Ann", says: "is that my cup over there", from: 0.6, to: 4.2 }], scenes: [{ place: "yard", cast: [{ who: "Ann", at: "left" }, { who: "Ben", at: "right" }], shots: [{ shot: "two" }], ...more }] } as never, ["Ann", "Ben"], { heard: null, length: LENGTH });
+	expect(problems).toEqual([]);
+	const media = (name: string) => ({ mediaId: name });
+	const { scenes } = buildAnimation(animation, { canvas, assets: { character: media, place: media, sky: media }, id: "a", start }), root = buildDefaultScene({ name: "Main", isMain: true });
+	const result = computeAgentDraft({
+		scenes: [root], rootSceneId: root.id, ops: scenes.map((element) => ({ op: "add", element, track: { name: "Main", type: "video" } })) as never, canvas, fps: { numerator: 30, denominator: 1 }, ripple: false,
+		mediaFor: (element) => (element.mediaId ? { id: element.mediaId, type: "model" } : undefined), isModel: () => true,
+	});
+	return result.scenes;
+}
+const scene = (more?: object): Clip[] => { const scenes = placed(more); return Object.values(readMade({ root: scenes[0], scenes, mine: () => true }).scenes)[0].clips; };
+const says = (clips: Clip[], over?: Over[]) => checkScene({ clips, models, canvas, length: LENGTH, over });
+const named = (clips: Clip[], name: string) => clips.find((clip) => clip.name === name)!;
+const keys = (...list: [number, number][]) => ({ keys: list.map(([time, value]) => ({ time: Math.round(time * T), value, segmentToNext: "linear" as const })) }) as unknown as Clip["animations"][string];
+
+test("what make_animation makes has nothing to say about it: walking, turning, running, sitting down", () => {
+	expect(says(scene())).toEqual([]);
+	expect(says(scene({ actions: [{ who: "Ann", do: "walk", to: "middle", when: 1 }, { who: "Ben", do: "wave", when: 2 }, { who: "Ann", do: "tap", at: "Ben", when: 3.4 }] }))).toEqual([]);
+	expect(says(scene({ place: "room", cast: [{ who: "Ann", at: "left" }, { who: "Ben", at: "door" }], shots: [{ shot: "wide" }], actions: [{ who: "Ben", do: "run", to: "bed", when: 1 }] }))).toEqual([]);
+});
+
+test("a foot that slides, a knee and an elbow the wrong way, and a jump, each with its time and what to change", () => {
+	const clips = scene(), ann = named(clips, "Ann");
+	const from = ann.params["transform.positionX"] as number, pixels = canvas.height / CANVAS_UNITS;
+	ann.animations["transform.positionX"] = keys([0, from], [1, from], [2, from + pixels], [5, from + pixels]);
+	ann.animations["part.ForearmL.rotationX"] = keys([0, 0], [3, 0], [3.3, 70], [3.8, 70], [4, 0]);
+	ann.animations["part.Head.rotationY"] = keys([0, 0], [4.5, 0], [4.52, 80], [5, 80]);
+	const found = says(clips), one = (text: string) => found.find((each) => each.says.includes(text))!;
+	expect(one("Ann's right foot slides")).toBeDefined();
+	expect(one("Ann's left foot slides").from).toBeCloseTo(1, 0);
+	expect(one("Ann's left elbow bends backwards. part.ForearmL.rotationX").from).toBeGreaterThan(2.9);
+	expect(one("Ann's Head jumps").from).toBeCloseTo(4.5, 1);
+	expect(found.some((each) => each.says.includes("Ben"))).toBe(false);
+});
+
+test("somebody in the air, and a statue", () => {
+	const clips = scene(), ben = named(clips, "Ben");
+	ben.params["transform.positionY"] = -300;
+	ben.animations = {};
+	const found = says(clips).map((each) => each.says).join("; ");
+	expect(found).toContain("Ben hangs");
+	expect(found).toContain("Ben does not move at all for");
+});
+
+test("a text over a face, a face out of the picture, and two in one place", () => {
+	const clips = scene();
+	const text = (y: number): Over => ({ name: "Sale", from: 1, to: 3, x: 0, y, wide: 1.8, high: 0.5 });
+	expect(says(clips, [text(0.8)])).toEqual([]);
+	const covered = says(clips, [text(-0.05)]).filter((each) => each.says.includes('the text "Sale" lies over'));
+	expect(covered.length).toBeGreaterThan(0);
+	expect(covered[0].from).toBeCloseTo(1, 1);
+	// Beside the face there is room.
+	expect(says(clips, [{ ...text(-0.05), x: 0, wide: 0.01 }])).toEqual([]);
+
+	const camera = clips.find(({ definitionId }) => definitionId === "camera3d")!;
+	camera.animations["transform.positionX"] = keys([0, 6000], [5, 6000]);
+	expect(says(clips).map((each) => each.says).join("; ")).toContain("Ann talks, and their face is not in the picture");
+
+	const close = scene(), [ann, ben] = [named(close, "Ann"), named(close, "Ben")];
+	for (const axis of ["X", "Z"]) { ben.params[`transform.position${axis}`] = ann.params[`transform.position${axis}`]; ben.animations[`transform.position${axis}`] = ann.animations[`transform.position${axis}`]; }
+	expect(says(close).some((each) => each.says.includes("the heads of Ben and Ann go into each other"))).toBe(true);
+});
+
+const data = process.env.BOPENCUT_DATA;
+afterAll(() => { if (data === undefined) delete process.env.BOPENCUT_DATA; else process.env.BOPENCUT_DATA = data; });
+test("a saved timeline is looked over by its own seconds, only where it is asked", async () => {
+	const folder = await fs.mkdtemp(path.join(os.tmpdir(), "acting-")), media = path.join(folder, "projects", "p1", "media");
+	process.env.BOPENCUT_DATA = folder;
+	try {
+		await fs.mkdir(path.join(media, "_metadata"), { recursive: true });
+		for (const name of ["Ann", "Ben"]) {
+			await fs.writeFile(path.join(media, `${name}.glb`), buildBlockyCharacter(drawSkin({})));
+			await fs.writeFile(path.join(media, "_metadata", `${name}.json`), JSON.stringify({ name, type: "model", diskFile: `${name}.glb` }));
+		}
+		const scenes = placed({ shots: [{ shot: "two" }] }, 2), inside = scenes.find(({ space }) => space === "3d")!;
+		const look = (part: { from?: number; to?: number } = {}) => actingLines({ projectId: "p1", scene: scenes[0], scenes, canvas, signal: AbortSignal.timeout(10_000), ...part });
+		expect(await look()).toEqual([]);
+		const ann = [inside.tracks.main, ...inside.tracks.overlay].flatMap((track): { name: string; animations?: unknown }[] => track.elements).find(({ name }) => name === "Ann")!;
+		ann.animations = { ...(ann.animations as object), "part.ForearmL.rotationX": keys([0, 0], [1, 0], [1.3, 70], [1.8, 70], [2, 0]) };
+		// Second 1 of the scene is second 3 of the timeline.
+		expect(await look()).toEqual([expect.stringMatching(/^3\.\d+–3\.\d+ s: Ann's left elbow bends backwards\. .+\.$/)]);
+		expect(await look({ from: 5 })).toEqual([]);
+	} finally { await fs.rm(folder, { recursive: true, force: true }); }
+});

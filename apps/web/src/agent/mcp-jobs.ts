@@ -192,7 +192,8 @@ async function describe(job: Job, { workspace, filesRoot }: JobContext): Promise
 	if (job.kind === "animation") {
 		const { times } = result.look as { times: number[] };
 		value.message = `The animation is on the timeline of ${String(result.projectId)}: ${String(result.seconds)} s in ${String(result.scenes)} ${result.scenes === 1 ? "scene" : "scenes"}. ` +
-			`Look at it: get_frames with times ${JSON.stringify(times)}. To change something, call make_animation again with this projectId, the same name and the whole description: it takes the place of this one.`;
+			`Look at it: get_frames with times ${JSON.stringify(times)}. To change something, call make_animation again with this projectId, the same name and the whole description: it takes the place of this one.` +
+			`${Array.isArray(result.check) ? " check says what looks wrong in it, and when: put that right first." : ""}`;
 		return { value };
 	}
 	if (job.kind === "words") {
