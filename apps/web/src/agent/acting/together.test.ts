@@ -119,6 +119,18 @@ test("a handover told from both sides happens once, and the face that came with 
 	expect(read([{ who: "Ann", do: "give", when: 1 }, { who: "Dad", do: "put-away", when: 2.5 }, { who: "Dad", do: "take-out", what: "Cup", when: 3 }, { who: "Dad", do: "take", when: 4 }]).problems.join()).toContain("Ann holds nothing at 4.0 s to take");
 });
 
+test("what is told about a shot does not lead back to the same complaint, and a far shot does not stay while people talk (L062)", () => {
+	const wide = { cast: [{ who: "Ann", at: "off-left" }, { who: "Dad", at: "off-right" }] }, waves = [{ who: "Dad", do: "wave", when: 3.4 }];
+	// Too far apart for one close shot: that is not the advice, neither before it was tried nor after it.
+	for (const on of ["Ann", ["Ann", "Dad"]]) {
+		const [told, ...more] = built(waves, { ...wide, shots: [{ shot: "two" }, { shot: "close", on, when: 3, move: "in" }] }).unseen;
+		expect(more).toEqual([]);
+		expect(told).toContain('scenes[0].shots add {"shot":"close","on":"Dad"} with the "when" of that wave');
+	}
+	expect(built([], { shots: [{ shot: "far", move: "still" }] }).unseen).toEqual(['0–6 s: the far shot stays for 6.0 s, too far away to see who speaks. In scenes[0].shots add {"shot":"close","on":"Dad","when":"sure"}.']);
+	expect(built([], { shots: [{ shot: "far" }, { shot: "close", on: "Dad", when: "sure" }] }).unseen).toEqual([]);
+});
+
 test("something done outside the picture is told with the shot that shows it, and a planned shot shows it (L035)", () => {
 	const peeks = [{ who: "Dad", do: "lean-in", when: 3.4 }], close = (on: string | string[]) => ({ shots: [{ shot: "two" }, { shot: "close", on, when: 3 }] });
 	expect(built(peeks, close("Ann")).unseen).toEqual(['3.4 s: nobody sees Dad lean-in, as the close shot from 3 s shows only Ann. In scenes[0].shots give that shot "on": ["Ann","Dad"].']);

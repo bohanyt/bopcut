@@ -237,6 +237,10 @@ test("make_animation makes a project with the scenes in it, once more in their p
 		expect((element as unknown as { name: string }).name).toBe("1 hut inside");
 		expect(element.compound!.elements.find(({ name }) => name === "Place")!.asset!.path).toMatch(/^animation\/place-hut-inside-/);
 		await fs.rm(path.join(workspace, "projects", hut), { recursive: true, force: true });
+		// Two who stand at both ends of a room are not seen from outside of it without a word.
+		const ends = (await inHut({ area: "inside", cast: [{ who: story.scenes[0].cast[0].who, at: "off-left" }, { who: story.scenes[0].cast[1].who, at: "off-right" }], actions: [], shots: [{ shot: "two" }] })).structuredContent.result;
+		expect(ends.check.join(" ")).toContain("stand far apart, so the two shot is taken from outside the room");
+		await fs.rm(path.join(workspace, "projects", ends.projectId), { recursive: true, force: true });
 	} finally {
 		if (home === undefined) delete process.env.BOPENCUT_MINECRAFT; else process.env.BOPENCUT_MINECRAFT = home;
 		for (const file of ["made.jar", "hut.litematic"]) await fs.rm(path.join(workspace, file), { force: true });
