@@ -34,12 +34,12 @@ const FIELDS = {
 	character: ["name", "skin", "parts", "look", "slim"], line: ["who", "says", "from", "to"], scene: ["from", "place", "light", "cast", "actions", "shots"],
 	cast: ["who", "at", "faces", "holds"], action: ["who", "do", "at", "when", "until", "to", "faces", "what"], shot: ["shot", "on", "when", "move", "lens", "angle"],
 } as const;
-export type AnimationInput = { characters?: unknown; lines?: unknown; scenes?: unknown; captions?: unknown };
+export type AnimationInput = { characters?: unknown; lines?: unknown; scenes?: unknown; captions?: unknown; alive?: unknown };
 type Raw = Record<string, unknown>;
 type Cast = { who: string; at: string; faces?: string; holds?: PropName };
 type Action = { who: string; do: ActionName; from: number; to: number; spot?: string; faces?: string; what?: PropName; at?: Target; /** Its end was asked for. */ ends?: true; label: string };
 type Scene = { from: number; to: number; place: PlaceName; light: LightName; cast: Cast[]; actions: Action[]; shots: Shot[] | null; label: string };
-export type Animation = { names: string[]; lines: Line[]; scenes: Scene[]; captions: boolean; length: number };
+export type Animation = { names: string[]; lines: Line[]; scenes: Scene[]; captions: boolean; /** How much they move without being asked, 0 to 2 (alive.ts). */ alive: number; length: number };
 
 const isRaw = (value: unknown): value is Raw => !!value && typeof value === "object" && !Array.isArray(value);
 const frame = (time: number) => Math.round(time * RATE) / RATE;
@@ -216,7 +216,9 @@ export function readAnimation(input: AnimationInput, names: string[], { heard, l
 		return place && light ? [{ from, to, place, light, cast, actions, shots: shots.length ? shots : null, label }] : [];
 	});
 	if (input.captions !== undefined && typeof input.captions !== "boolean") problems.push("captions: true or false");
-	return { animation: { names, lines: spoken.lines, scenes, captions: input.captions !== false, length: end }, problems };
+	const { alive = 1 } = input, moves = typeof alive === "number" && alive >= 0 && alive <= 2;
+	if (!moves) problems.push("alive: 0 (still between actions) to 2 (restless), 1 when left out");
+	return { animation: { names, lines: spoken.lines, scenes, captions: input.captions !== false, alive: moves ? alive : 1, length: end }, problems };
 }
 
 /** What an action is done to, and with: `held` follows who holds what. Left out, it is the only other person there. */
@@ -330,7 +332,7 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 			const towards = middle ? Math.max(-48, Math.min(48, (Math.atan2(middle.x - spot.x, Math.abs(middle.z - spot.z) + 0.6) * 180) / Math.PI)) : 0;
 			const turned = faces ? heading(who, faces, (name) => spotOf(scene.cast.find((each) => each.who === name)?.at ?? at)) : Math.round(towards);
 			const { own } = assets.character(who), low = [{ from: 0, low: spot.sit === true }];
-			const body = new Body(length, { ...spot, turned }, { ...(spot.sit && SIT), ...(holds && CARRY) }, index * 1.7 + order * 2.3, { rig: own?.rig ?? BLOCKY_RIG, halfLeg: (own?.hips ?? HIPS) / 2 });
+			const body = new Body(length, { ...spot, turned }, { ...(spot.sit && SIT), ...(holds && CARRY) }, index * 1.7 + order * 2.3, { rig: own?.rig ?? BLOCKY_RIG, halfLeg: (own?.hips ?? HIPS) / 2, alive: animation.alive });
 			stage.set(who, { body, head: own?.head ?? 1, holds, low, sits: (time) => low.reduce((sits, step) => (step.from <= time ? step.low : sits), false) });
 		}
 
