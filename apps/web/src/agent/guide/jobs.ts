@@ -95,13 +95,15 @@ export const JOBS = {
 		],
 	},
 	narrated: {
-		what: "a video from a script, with a voice and pictures",
+		what: "a narrated video from a script: a story, a recap, an explainer",
 		steps: [
-			"get_brief and get_script: what the person wants, the lines and their codes.",
-			"The voice: a recording in the project, or make_voice for each line when it is set up.",
-			"submit_draft: add each voice clip on a track {name: Voice, type: audio}, one after the other.",
-			"A picture or video for each line on Main: find_media, or propose_candidates so the person picks. Each as long as its line.",
-			"captions, then job music, then job check-export.",
+			"One call of make_story makes it all: times, captions, loudness, music. Place no clips yourself.",
+			"find_media for what the person did not name. get_words {file} tells what is said in the voice or a clip, and when: say is what the voice says, word for word.",
+			`parts, in order: {say, show}, or a real clip with its own sound. Example: ${JSON.stringify({ name: "The heist", voice: "vo.wav", music: "calm.mp3", parts: [
+				{ say: "They planned it for weeks. But one of them talked.", show: ["map.png", { file: "phone.mp4", when: "But one" }] },
+				{ clip: "meeting.mp4", from: 52.3, to: 55, crop: { bottom: 20 }, said: [{ who: "Ann", says: "we go tonight" }] }, { say: "Nobody came.", show: { need: "an empty street" } }] })}`,
+			"No voice yet? Leave it out: the lines are read aloud or their times are a guess.",
+			"get_frames at its times. To change it, send all again with projectId and the same name. Then job check-export.",
 		],
 	},
 	notes: {
