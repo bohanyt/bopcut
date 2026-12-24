@@ -6,9 +6,9 @@ export const JOBS = {
 	animation: {
 		what: "a Minecraft-style 3D animation or animated short, from skins or described characters",
 		steps: [
-			"One call of make_animation makes it all: project, characters, places, light, camera, captions. Do not place skins, models or cameras yourself.",
+			"One call of make_animation makes it all: project, characters, places, light, camera, captions. Place no skins, models or cameras yourself.",
 			"skin takes a GLB; things: GLBs to hold.",
-			"With a voice recording: find_media for its path. You do not know the words yet? Call make_animation with the voice, the characters and one scene: its answer lists the words heard. Then give lines, who says what, in order. It says a key is missing? Pass its message on and wait. Never guess the seconds.",
+			"With a voice recording: find_media for its path. You do not know the words yet? Call make_animation with the voice, the characters and one scene: its answer lists the words heard. Then give lines, who says what, in order. A key is missing? Pass its message on and wait. Never guess seconds.",
 			"Cut before you animate: pauses go by themselves, but put repeats, half sentences and asides in voice.leaveOut. Aim for 20–40 s with one point and the punchline last.",
 			"One gesture on the word it belongs to, none to fill time. Between two: offer, take, tap, look. The mood changes? feel, with a face. A new scene when they retell another place or time, and back when they talk now. Leave shots out, or give each what the viewer must get: a feeling, a thing, where we are.",
 			`Example: ${JSON.stringify({
@@ -19,7 +19,7 @@ export const JOBS = {
 					{ from: "we have", place: "yard", light: "tense", cast: [{ who: "Dad", at: "right" }, { who: "Ann", at: "left" }], actions: [{ who: "Dad", do: "angry", when: "we have" }, { who: "Ann", do: "shocked", when: "no dog" }], shots: [{ shot: "face", on: "Dad" }, { shot: "two", when: "no dog", move: "jolt" }] },
 				],
 			})}`,
-			"get_frames at the times it names: faces seen, nobody hidden. To change it, send it all again with projectId and the same name.",
+			"get_frames at the times it names: faces seen, nobody hidden. To change it, send it all again with projectId and same name: hand edits stay.",
 			"export_video.",
 		],
 	},

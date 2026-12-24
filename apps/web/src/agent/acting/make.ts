@@ -32,6 +32,7 @@ import { ffmpegPauses, type ReadPauses } from "../silence-audio-server";
 import { toolSourceFile } from "../tool-source";
 import { mediaNamed, readReviewableProject } from "../transcript-view-server";
 import { agentFilesFolder, relativeOut } from "../voice";
+import { type Clip, madeBefore, pieceOf, readMade, redoEdits, rememberMade } from "./kept";
 import { LIGHTS } from "./lights";
 import type { Heard } from "./said";
 import { type AnimationInput, buildAnimation, MAX_SECONDS, propsUsed, readAnimation, readCharacters, readThings, mouthsOf, silentScenes, squeezeAnimation, thingsHeld } from "./script";
@@ -96,6 +97,7 @@ export async function makeAnimation(args: Args, context: Context) {
 	problems.push(...people.problems);
 	if (typeof name !== "string" || !name.trim() || name.length > 100) problems.push("name: up to 100 letters");
 	if (!isNumber(start) || start < 0) problems.push("start: seconds of the timeline");
+	if (args.keepEdits !== undefined && typeof args.keepEdits !== "boolean") problems.push("keepEdits: true or false");
 	if (args.projectId !== undefined && typeof args.projectId !== "string") problems.push("projectId: from list_projects, or leave it out for a new project");
 	if (shape !== undefined && !(typeof shape === "string" && Object.hasOwn(SHAPES, shape))) problems.push(`shape: ${Object.keys(SHAPES).join(", ")}`);
 	else if (shape !== undefined && typeof args.projectId === "string") {
@@ -263,28 +265,62 @@ export async function makeAnimation(args: Args, context: Context) {
 	const canvas = sceneCanvas({ scenes: now.scenes, sceneId: root.id, projectCanvas: now.project.settings.canvasSize });
 	const built = buildAnimation(animation, { canvas, id, start: start as number, assets: { character: (who) => ({ ...models.get(`character ${who}`)!, ...(owns.has(who) && { own: owns.get(who) }) }), place: (place) => models.get(`place ${place}`)!, thing: (thing) => ({ ...models.get(`thing ${thing}`)!, own: ownThings.get(thing)! }), sky: (sky) => models.get(`sky ${sky}`)! } });
 	const mine = new RegExp(`^${id}-(voice(-\\d+)?|scene-\\d+|caption-\\d+)$`);
-	const clips = [root.tracks.main, ...root.tracks.overlay, ...root.tracks.audio].flatMap((track): readonly TimelineElement[] => track.elements);
+	const made = await madeBefore(projectId, id), clips = [root.tracks.main, ...root.tracks.overlay, ...root.tracks.audio].flatMap((track): readonly TimelineElement[] => track.elements);
 	const old = [...new Set(clips.flatMap(({ agentId }) => (agentId && mine.test(agentId) ? [agentId] : [])))];
+	const theirs = readMade({ root, scenes: now.scenes, mine: () => true }), pieces = made ? theirs.clips.filter((clip) => pieceOf(made, clip)).map((clip) => clip.id) : [];
 	// Main starts at 0 and has no gaps, so an animation goes there only when it is the first thing on it.
-	const onMain = start === 0 && root.tracks.main.elements.every(({ agentId }) => !!agentId && mine.test(agentId));
+	const onMain = start === 0 && root.tracks.main.elements.every(({ id: own, agentId }) => (!!agentId && mine.test(agentId)) || pieces.includes(own));
 	const ops: Args[] = [
-		...old.map((agentId) => ({ op: "delete", match: { agentId } })),
+		...old.map((agentId) => ({ op: "delete", match: { agentId } })), ...pieces.map((piece) => ({ op: "delete", match: { id: piece } })),
 		...built.scenes.map((element) => ({ op: "add", element, track: { name: onMain ? "Main" : "Animation", type: "video" } })),
 		...voiceElements.map((element) => ({ op: "add", element, track: { name: "Voice", type: "audio" } })),
 		...built.captions.map((element) => ({ op: "add", element, track: { name: "Captions", type: "text", index: 0 } })),
 	];
 	stage("placing it on the timeline");
 	const { failed, staged } = await sent(ops, `Animation ${String(name)}`, projectId, root.id, context);
+	const changes = await keepEdits();
 	const at = (time: number) => Math.round((time + (start as number)) * 100) / 100;
+
+	/** Remembers how this version was made, and does again on it what was changed on the one before. */
+	async function keepEdits(): Promise<string[]> {
+		const said = Object.fromEntries(animation.scenes.map((scene, i) => [`${id}-scene-${i + 1}`, animation.lines.filter(({ from }) => from >= scene.from - 0.05 && from < scene.to - 0.05).map(({ words }) => words.map(({ text }) => text).join(" ")).join(" / ")]));
+		const placed = await readReviewableProject(projectId, signal, { includeStaged: false }), next = readMade({ root: placed.root!, scenes: placed.scenes, mine: ({ agentId }: Clip) => !!agentId && mine.test(agentId), said });
+		await rememberMade(projectId, id, next.clips.length ? next : null);
+		if (!old.length) return [];
+		if (!made || !made.clips.some((clip) => theirs.clips.some((each) => each.id === clip.id))) {
+			// Made before this was remembered: only that something was changed is known.
+			const marked = [root, ...now.scenes.filter((scene) => clips.some((clip) => clip.type === "compound" && clip.sceneId === scene.id && !!clip.agentId && mine.test(clip.agentId)))]
+				.flatMap(({ id: of, tracks }) => [tracks.main, ...tracks.overlay, ...tracks.audio].flatMap((track): readonly TimelineElement[] => track.elements).filter((clip) => clip.humanFields?.length && (of !== root.id || (!!clip.agentId && mine.test(clip.agentId)))).map((clip) => clip.name));
+			if (marked.length) notes.push(`The earlier version had changes by hand on ${[...new Set(marked)].slice(0, 8).join(", ")}, which are gone: how it was made is not known. Tell the person; Undo brings it back.`);
+			return [];
+		}
+		const { ops: again, kept, lost } = redoEdits({ made, now: theirs, next });
+		if (pieces.length) lost.push("scenes or voice that had been cut in pieces");
+		if (args.keepEdits === false) { if (kept.length + lost.length) notes.push(`Gone, as keepEdits is false: ${few([...kept, ...lost])}.`); return []; }
+		if (again.length) {
+			stage("doing again what was changed by hand");
+			try {
+				lost.push(...(await sent(again, `Changes kept in ${String(name)}`, projectId, root.id, context)).failed);
+			} catch (error) {
+				signal.throwIfAborted();
+				lost.push(...kept.splice(0), (error as Error).message);
+			}
+		}
+		if (lost.length) notes.push(`Changed on the earlier version and not kept: ${few(lost)}. Do these again with submit_draft where they still make sense, or tell the person.`);
+		return kept;
+	}
 	return {
 		projectId, name: String(name), start, seconds: Math.round(animation.length * 100) / 100, scenes: animation.scenes.length, captions: built.captions.length,
-		...(old.length && { replaced: true }), ...(staged && { staged: true }),
+		...(old.length && { replaced: true }), ...(staged && { staged: true }), ...(changes.length && { kept: few(changes) }),
 		lines: animation.lines.map(({ who, from, to, words }) => ({ who, from: at(from), to: at(to), says: words.map(({ text }) => text).join(" ") })),
 		shots: built.shots.map(({ at: from, shot, on }) => `${at(from)} ${shot}${on.length ? ` ${on.join("+")}` : ""}`),
 		look: { times: framesToSee(built.shots.map(({ at: from }) => from), animation.length).map(at) },
 		...((notes.length || built.notes.length || failed.length) && { notes: [...notes, ...built.notes, ...failed] }),
 	};
 }
+
+/** A list that stays short. */
+const few = (list: readonly string[]) => [...list.slice(0, 12), ...(list.length > 12 ? [`${list.length - 12} more`] : [])].join("; ");
 
 /** Up to six moments, one inside each of the shots that tell most. */
 function framesToSee(starts: readonly number[], length: number): number[] {

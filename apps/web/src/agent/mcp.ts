@@ -811,7 +811,7 @@ export const MCP_TOOLS = [
 		name: "make_animation", title: "Make a blocky 3D animation",
 		description: "Makes a whole Minecraft-style animated scene, or a short of several, from names: who, where, which light, which gesture, which shot. bopcut works out the coordinates, the walking, the talking mouths, the lights, the camera and the captions, and places it on the timeline. " +
 			"With a voice recording, its words are heard first; then a time can be the words said there (when: \"but why\") instead of seconds. Everything wrong with the description is told at once, with what to pick. " +
-			"The same name in the same project takes the place of the earlier one, so change it by sending the whole description again. guide animation has an example. Runs as a job like export_video.",
+			"The same name in the same project takes the place of the earlier one, so change it by sending the whole description again; what was changed on its clips since, by the person or with submit_draft, is done again on the new version (kept in the answer). guide animation has an example. Runs as a job like export_video.",
 		inputSchema: {
 			type: "object", additionalProperties: false, required: ["characters", "scenes"],
 			properties: {
@@ -855,6 +855,7 @@ export const MCP_TOOLS = [
 				captions: { type: "boolean", description: "The words as they are said (default true)." },
 				alive: { type: "number", minimum: 0, maximum: 2, description: "How much everybody moves by themselves: weight from leg to leg, breath, blinks, a body that leads its hands. Default 1; 0 for statues, 1.5 for restless people." },
 				start: { type: "number", minimum: 0, description: "Where on the timeline (default 0)." },
+				keepEdits: { type: "boolean", description: "false: made again without the changes on the earlier version. Only when the person wants them gone." },
 			},
 		},
 		annotations: changesProject,
