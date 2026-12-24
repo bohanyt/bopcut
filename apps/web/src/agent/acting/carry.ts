@@ -24,7 +24,7 @@ export function carried(people: readonly Holder[], length: number, pixels: numbe
 		if (last) last.push(span); else runs.push([span]);
 	}
 	return runs.map((run): Carried => {
-		const { what } = run[0], thing = own(what), { offset, scale, turn: stands } = thing, first = Math.round(run[0].from * RATE), { holder: lets, to: until } = run.at(-1)!, put = lets.puts.find((each) => each.what === what && Math.abs(each.to - until) < 1 / RATE), last = Math.max(first + 1, Math.round((put ? Math.min(put.ends, length) : until) * RATE)), places: Vec3[] = [], angles: Vec3[] = [];
+		const { what } = run[0], thing = own(what), { offset, scale, turn: stands } = thing, pull = run[0].holder.pulls.find((each) => each.what === what && Math.abs(run[0].from - each.to) < 3 && run[0].from >= each.from && run[0].from <= each.to), first = Math.round((pull?.from ?? run[0].from) * RATE), { holder: lets, to: until } = run.at(-1)!, put = lets.puts.find((each) => each.what === what && Math.abs(each.to - until) < 1 / RATE), last = Math.max(first + 1, Math.round((put ? Math.min(put.ends, length) : until) * RATE)), places: Vec3[] = [], angles: Vec3[] = [];
 		let before: Placed | undefined, passed = 0;
 		for (let frame = first; frame <= last; frame++) {
 			const at = run.findLastIndex(({ from }) => Math.round(from * RATE) <= frame), { holder, from } = run[Math.max(0, at)], over = holder.body.easedAt(overPath(what), frame), tilt = holder.body.aimedAt(tiltPath(what), frame), hand = holder.body.placed("HandR", frame);
@@ -34,6 +34,7 @@ export function carried(people: readonly Holder[], length: number, pixels: numbe
 			const share = passed ? (frame - passed + 1) / (PASSES + 1) : 1;
 			if (before && share < 1) { place = add(before.place, add(place, before.place, -1), share); turn = between(before.turn, turn, share); }
 			if (put && at === run.length - 1) ({ place, turn } = into(put, { place, turn }, stands, frame));
+			if (pull && frame / RATE < pull.to + AIMS) { const goes = pull.way(frame), gone = Math.min(1, Math.max(0, (frame / RATE - pull.to) / AIMS)); place = add(goes.place, add(place, goes.place, -1), gone); turn = between(after(goes.turn, stands), turn, gone); }
 			before = { place, turn };
 			const clip = asClip(thing, where ? { place: inThere(where, place), turn: after(turnOf(0, where.turned, 0), turn) } : before, where?.scale);
 			places.push(clip.place);
