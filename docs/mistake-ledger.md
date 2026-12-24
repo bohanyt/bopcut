@@ -56,6 +56,7 @@ New entries take the next ID. `apps/web/src/agent/mistake-ledger.test.ts` fails 
 | L042 | Small glances were never seen: the place of a part was kept in steps of 0.01, and a pupil goes 0.003. | #2186 | `apps/web/src/model3d/parts.test.ts` › a part keeps a small move and a part of a degree (L042) |
 | L043 | A sword and a microphone hung before the hand that held them: fingers were bent by how thick the whole thing is, up to its guard or head, and not until they touched it. | #2187 | `apps/web/src/model3d/closing.test.ts` › fingers bend until they are around a stick, neither in it nor beside it, whatever is wider above (L043) |
 | L044 | The thumb of a fist stuck out to the camera: it turned by the same angles on every hand, wherever its bones lie. | #2187 | `apps/web/src/model3d/closing.test.ts` › the thumb of a fist lies over the fingers, on their outside (L044) |
+| L045 | A bag floated beside the fist that carried it: it hung from the middle of the hand and not from its bent fingers. | #2188 | `apps/web/src/model3d/closing.test.ts` › what hangs from a hand hangs in its fingers, not beside them (L045) |
 
 ## Scorecard
 

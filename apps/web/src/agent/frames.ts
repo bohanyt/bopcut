@@ -9,7 +9,7 @@ import { isForOtherProject, parseStateRef, resolveState, type TimelineState } fr
 import { markAnswered, wasAnswered } from "./answered";
 import { readRenderRequest, renderTransport, reportEditInProgress, type RenderFetch, type RenderTransport } from "./render-transport";
 import { readWhenEditEnds } from "./edit-wait";
-import { MAX_FRAMES, pictureKindError } from "./render-input";
+import { areaError, type FrameArea, MAX_FRAMES, pictureKindError } from "./render-input";
 import { noteId } from "./notes";
 import type { BookmarkBox } from "@/timeline/bookmarks/area";
 import { generateUUID } from "@/utils/id";
@@ -96,7 +96,7 @@ export async function pollFrames(readiness: () => { ready: boolean; missingMedia
 	try {
 		const response = source ?? await readRenderRequest("frames", before?.metadata.id ?? "", !pendingCancellation);
 		const request = await response.json() as {
-			rev?: string; times?: unknown; elements?: string[]; noteId?: string; sceneId?: string; width?: number; angles?: unknown; format?: unknown; transparent?: unknown; projectId?: unknown; allowMissing?: boolean; state?: unknown; compare?: unknown;
+			rev?: string; times?: unknown; elements?: string[]; noteId?: string; sceneId?: string; width?: number; area?: unknown; angles?: unknown; format?: unknown; transparent?: unknown; projectId?: unknown; allowMissing?: boolean; state?: unknown; compare?: unknown;
 		} | null;
 		if (!request || typeof request.rev !== "string" || !/^[a-zA-Z0-9_-]{1,100}$/.test(request.rev)) return;
 		// The workspace has a single result file. Retry a failed cancellation while its request is current.
@@ -148,12 +148,16 @@ export async function pollFrames(readiness: () => { ready: boolean; missingMedia
 		if (width !== undefined && (!Number.isInteger(width) || width < 1 || width > 4096)) {
 			return await finish({ files: [], error: "width must be a whole number between 1 and 4096" }, switchKey);
 		}
+		const badArea = areaError(request.area);
+		if (badArea) return await finish({ files: [], error: badArea }, switchKey);
+		const area = request.area as FrameArea | undefined;
 		const kind = pictureKindError(request);
 		if (kind) return await finish({ files: [], error: kind }, switchKey);
 		const png = request.format === "png", transparent = request.transparent === true;
 		if (request.angles !== undefined && typeof request.angles !== "boolean") return await finish({ files: [], error: "angles must be true or false" }, switchKey);
 		const angles = request.angles === true;
 		if (angles && (requestedNote || (request.compare !== undefined && request.compare !== null))) return await refuse("Use angles with times or elements, without noteId or compare");
+		if (area && (angles || requestedNote)) return await refuse("Use area with times or elements, without noteId or angles");
 		if (missingMedia.length && request.allowMissing !== true) {
 			// The same request may run after the missing assets have been reloaded.
 			const missingKey = JSON.stringify([projectId, rev]);
@@ -248,7 +252,7 @@ export async function pollFrames(readiness: () => { ready: boolean; missingMedia
 					const captured = await renderFrame({
 						// A clip this browser cannot decode fails its frame, as it fails an export: the picture
 						// would be without it. `allowMissing:true` takes the picture anyway.
-						request: { rev, width, angles, png, transparent, attempt, strict: request.allowMissing !== true }, time, state, variant, box, settings: state.settings ?? settings, signal, send,
+						request: { rev, width, area, angles, png, transparent, attempt, strict: request.allowMissing !== true }, time, state, variant, box, settings: state.settings ?? settings, signal, send,
 						checkMedia: () => editor.media.getAssets() === before ? null : missing(state),
 					});
 					(variant ? compared : files).push(captured.file);
@@ -315,7 +319,7 @@ export function removedMedia(state: TimelineState, onlyPreviouslyPresent = false
 
 /** Renders and saves one frame from the state chosen for this pass. */
 async function renderFrame({ request, time, state, variant, box, settings, signal, checkMedia, send }: {
-	request: { rev: string; width?: number; angles?: boolean; png?: boolean; transparent?: boolean; attempt?: string; strict?: boolean }; time: number; state: TimelineState; variant?: string;
+	request: { rev: string; width?: number; area?: FrameArea; angles?: boolean; png?: boolean; transparent?: boolean; attempt?: string; strict?: boolean }; time: number; state: TimelineState; variant?: string;
 	box?: BookmarkBox; settings: NonNullable<TimelineState["settings"]>; signal: AbortSignal; checkMedia: () => string | null; send: RenderFetch;
 }): Promise<{ file: string; crop?: string }> {
 	const { scenes, rootSceneId } = state;
@@ -338,16 +342,19 @@ async function renderFrame({ request, time, state, variant, box, settings, signa
 	} else {
 		const image = await capture(scenes);
 		try {
+			// Only the part that was asked for, or all of it.
+			const [left, top, wide, high] = request.area ?? [0, 0, 1, 1], [sw, sh] = [Math.max(1, wide * image.width), Math.max(1, high * image.height)];
 			const { width, height } = fitSurfaceSize(
 				requestedWidth,
-				(requestedWidth * image.height) / image.width,
+				(requestedWidth * sh) / sw,
 				maxSurfaceDimension,
 			);
 			canvas.width = width;
 			canvas.height = height;
 			const context = canvas.getContext("2d");
 			if (!context) throw new Error("Canvas unavailable");
-			context.drawImage(image, 0, 0, canvas.width, canvas.height);
+			if (request.area) context.drawImage(image, left * image.width, top * image.height, sw, sh, 0, 0, canvas.width, canvas.height);
+			else context.drawImage(image, 0, 0, canvas.width, canvas.height);
 			if (box) {
 				crop = document.createElement("canvas");
 				const sw = box.width * image.width, sh = box.height * image.height;

@@ -130,6 +130,8 @@ const writesFiles = { readOnlyHint: false, destructiveHint: false, idempotentHin
 const jobId = { type: "string", description: "The jobId that export_video, get_frames, get_words, make_voice, separate_voice, reduce_noise, cut_out_subject, cut_out_character, upscale_clip, remove_area, reverse_clip, stabilize_clip, image_to_3d, rig_model, convert_video, join_recording, make_animation or act returned." };
 /** Pictures for a client to look at: smaller than a full frame unless asked for. */
 const MCP_FRAME_WIDTH = 960;
+/** And a part of one, which is enlarged anyway. */
+const MCP_AREA_WIDTH = 512;
 
 export const MCP_TOOLS = [
 	{
@@ -495,7 +497,8 @@ export const MCP_TOOLS = [
 				elements: { type: "array", minItems: 1, maxItems: MAX_FRAMES, items: { type: "string" }, description: "Clip IDs or agent IDs from get_status." },
 				noteId: { type: "string", description: "A note from get_notes; an area note also gives a crop of its box." },
 				sceneId: { type: "string", description: "With times or elements: a Mix from list_mixes, rendered at its own frame instead of the one open in the editor. With noteId: the note's scene, when its ID is shared by copies." },
-				width: { type: "integer", minimum: 1, maximum: 4096, description: `Picture width in pixels (default ${MCP_FRAME_WIDTH}, or the full frame for a png).` },
+				width: { type: "integer", minimum: 1, maximum: 4096, description: `Picture width in pixels (default ${MCP_FRAME_WIDTH}, ${MCP_AREA_WIDTH} with area, or the full frame for a png).` },
+				area: { type: "array", minItems: 4, maxItems: 4, items: { type: "number", minimum: 0, maximum: 1 }, description: "Only this part, enlarged: [x, y, width, height] as shares of the picture, from its top left. For a hand or a face that is small in it." },
 				angles: { type: "boolean", description: "With times or elements: per time one picture with every angle of the multicam clip there, numbered, and a border around the one that shows." },
 				format: { type: "string", enum: ["jpeg", "png"], description: "png saves a picture to keep, such as a cover, at full size, and returns only its path (default jpeg, to look at)." },
 				transparent: { type: "boolean", description: "With format png: without the canvas background, see-through where no clip is." },
@@ -1344,7 +1347,7 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 			return structured(inShort(await draftResult(args, requireProject(args), context), full));
 		}
 		case "export_video": return structured(await exportVideo(args, requireProject(args), context));
-		case "get_frames": return structured(await renderFrames({ ...(args.format !== "png" && { width: MCP_FRAME_WIDTH }), ...args }, requireProject(args), context));
+		case "get_frames": return structured(await renderFrames({ ...(args.format !== "png" && { width: args.area ? MCP_AREA_WIDTH : MCP_FRAME_WIDTH }), ...args }, requireProject(args), context));
 		case "get_job": return structured(await jobStatus(args, context));
 		case "cancel_job": return structured(await cancelJob(args, context));
 		case "make_voice": return structured(await makeVoice(args, context));

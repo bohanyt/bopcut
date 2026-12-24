@@ -29,7 +29,7 @@ async function modelOf(projectId: string, mediaId: string): Promise<Model | null
 }
 
 const seconds = (value: number) => Math.round(value * 100) / 100;
-const lineOf = ({ from, to, says, unseen }: Problem) => `${seconds(from)}${to - from > 0.05 ? `–${seconds(to)}` : ""} s: ${says}${unseen ? " (no camera sees it)" : ""}.`;
+const lineOf = ({ from, to, says, unseen, look }: Problem, times: number) => `${seconds(from)}${to - from > 0.05 ? `–${seconds(to)}` : ""} s: ${says}${unseen ? " (no camera sees it)" : ""}.${times > 1 ? ` (${times} times)` : ""}${look && !unseen ? ` See it: get_frames ${JSON.stringify({ times: [seconds(look.at)], area: look.area })}` : ""}`;
 
 /** What no camera sees matters least. */
 const first = (a: Problem, b: Problem) => Number(a.unseen ?? false) - Number(b.unseen ?? false);
@@ -67,7 +67,7 @@ export async function actingLines({ projectId, scene, scenes, canvas, from = 0, 
 		const over = texts.map((text) => ({ ...text, from: text.from - each.zero, to: text.to - each.zero }));
 		for (const problem of checkScene({ clips: each.clips, models, canvas, length: each.to - each.zero, over })) {
 			const [a, b] = [problem.from + each.zero, problem.to + each.zero];
-			if (b >= Math.max(from, each.from) && a <= Math.min(to, each.to)) found.push({ ...problem, from: Math.max(a, each.from), to: b });
+			if (b >= Math.max(from, each.from) && a <= Math.min(to, each.to)) { const at = problem.look && problem.look.at + each.zero; found.push({ ...problem, from: Math.max(a, each.from), to: b, ...(problem.look && { look: at! >= each.from && at! < each.to ? { ...problem.look, at: at! } : undefined }) }); }
 		}
 	}
 	// The same thing again and again is told once, with how often.
@@ -78,5 +78,5 @@ export async function actingLines({ projectId, scene, scenes, canvas, from = 0, 
 	}
 	const list = [...told.values()], most = list.length > ACTING_LINES ? [...list].sort((a, b) => first(a, b) || b.to - b.from - (a.to - a.from)).slice(0, ACTING_LINES).sort((a, b) => a.from - b.from) : list;
 	most.sort(first);
-	return most.map(({ times, ...problem }) => `${lineOf(problem)}${times > 1 ? ` (${times} times)` : ""}`);
+	return most.map(({ times, ...problem }) => lineOf(problem, times));
 }

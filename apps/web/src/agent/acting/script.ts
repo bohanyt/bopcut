@@ -2,6 +2,7 @@
 // timeline made of it: one 3D scene per scene with characters, lights and cameras, plus captions. Everything wrong with
 // a description is told at once, each with what to pick instead.
 import { PLACE_NAMES, type PlaceName, type SkyName, placeOf } from "@/model3d/blocky-place";
+import { handleIn } from "@/model3d/closing";
 import { PROPS, type PropName, propSpace, solidsIn } from "@/model3d/blocky-props";
 import { lookProblems } from "@/model3d/draw-skin";
 import { JOINT_NAMES, type OwnCharacter } from "@/model3d/own-character";
@@ -565,12 +566,12 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 			const { own } = assets.character(name);
 			const asked = scene.actions.find((action) => action.who === name && action.hand);
 			if (asked && !(own && hasFingers(own.joints))) notes.push(`${asked.label}: the model of ${name} has no fingers, so nobody sees hand: ${asked.hand}`);
-			// What stands on a palm needs it level, whatever the arm does.
-			for (const [i, { from, what }] of held.entries()) if (what && !isProp(what) && assets.thing!(what).own.free?.grip === "palm") body.carries({ side: "R", from: from - 0.2, to: held[i + 1]?.from ?? length, way: (frame) => ({ point: turned(turnOf(0, body.headingOn(frame), 0), [0, 0, 1]), palm: [0, 1, 0] }) });
+			// What stands on a palm needs it level, whatever the arm does, and a handle lies in fingers that look down.
+			for (const [i, { from, what }] of held.entries()) { const freely = what && !isProp(what) ? assets.thing!(what).own.free?.grip : undefined; if (freely === "palm" || (freely && body.rig.digits)) body.carries({ side: "R", from: from - 0.2, to: held[i + 1]?.from ?? length, way: (frame) => ({ point: turned(turnOf(0, body.headingOn(frame), 0), [0, 0, 1]), palm: [0, freely === "palm" ? 1 : -1, 0] }) }); }
 			if (own) moveFingers(body, own.joints, {
 				seed: index * 1.9 + order * 0.7, talks: speaks.filter(({ who }) => who === name),
 				doing: scene.actions.filter((action) => action.who === name && (action.arms.length > 0 || action.do === "run" || action.hand)).map((action) => ({ do: action.do, from: action.from, to: action.to, ...(action.hand && { hand: action.hand }), arms: action.do === "run" ? BOTH : action.arms.length ? action.arms : ["R"], flips: action.manner?.side === "left", stays: staysPut(action) })),
-				held: held.flatMap(({ from, what }, i) => (what ? [{ from, to: held[i + 1]?.from ?? length, ...(pinches(stage.get(name)!, what) ? { shape: pinching(pinchAround(body.rig.pinch!, thickOf(what, space(what)))), opens: pinching(pinchAround(body.rig.pinch!, thickOf(what, space(what))), 1) } : { shape: !isProp(what) && assets.thing!(what).own.free?.grip === "palm" ? TRAY : body.rig.digits && (isProp(what) || !assets.thing!(what).own.free) ? around(body.rig.digits, solidsIn(space(what), body.rig)) : grip(thickOf(what, space(what)), body.rig.hand) }) }] : [])),
+				held: held.flatMap(({ from, what }, i) => (what ? [{ from, to: held[i + 1]?.from ?? length, ...(pinches(stage.get(name)!, what) ? { shape: pinching(pinchAround(body.rig.pinch!, thickOf(what, space(what)))), opens: pinching(pinchAround(body.rig.pinch!, thickOf(what, space(what))), 1) } : { shape: !isProp(what) && assets.thing!(what).own.free?.grip === "palm" ? TRAY : body.rig.digits ? around(body.rig.digits, !isProp(what) && assets.thing!(what).own.free ? [handleIn(body.rig.digits)] : solidsIn(space(what), body.rig)) : grip(thickOf(what, space(what)), body.rig.hand) }) }] : [])),
 			});
 		}
 		for (const [name, { body, head }] of stage) {

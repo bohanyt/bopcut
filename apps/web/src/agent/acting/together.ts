@@ -1,5 +1,6 @@
 // What characters do with each other and with what they hold: offer, give, take, tap, look, lean in, check. Each winds up,
 // goes past and settles, steps nearer when it has to, and whoever it is done to reacts by themselves a moment later.
+import { handleIn } from "@/model3d/closing";
 import { inHand, propBoxes, PROPS, propSpace, type PropName, type Space } from "@/model3d/blocky-props";
 import type { OwnThing } from "@/model3d/own-thing";
 import { pinchAround } from "@/model3d/pinch";
@@ -76,13 +77,16 @@ export function turnOver({ body, over }: Player, what: string | undefined, time:
 export const thickOf = (what: string, space: Space): number => { if (space.thick !== undefined) return space.thick; const [grip] = isProp(what) ? propBoxes(what) : [space]; return Math.min(...[0, 1].map((axis) => grip.to[axis] - grip.from[axis])) * (isProp(what) ? PIXEL : 1); };
 /** The file stands upright; along an arm that hangs, its up is forward. */
 export const LIES = turnOf(90, 0, 0);
+/** Where the handle of what hangs from a hand with fingers lies in them, from the wrist. */
+const hookOf = ({ digits }: Player["body"]["rig"]): Vec3 | undefined => { const bar = digits && handleIn(digits); return bar && [(bar.from[0] + bar.to[0]) / 2, (bar.from[1] + bar.to[1]) / 2, 0]; };
 /** What stands on the palm or hangs from the hand is upright, whatever the hand does: which place of it (units, from the file's zero, turned) is where, and how it is turned. */
 export function freely({ body, own }: Pick<Player, "body" | "own">, what: string, frame: number): { place: Vec3; turn: Turn; pivot: Vec3 } | null {
 	const free = isProp(what) ? undefined : own(what).free;
 	if (!free) return null;
 	const { place, turn } = body.placed("HandR", frame), { hand, fingers } = body.rig, palm = free.grip === "palm";
 	// A blocky fist is as thick as the arm.
-	return { place: add(add(place, turned(turn, [0, -(palm ? 0.55 : 0.75) * hand, 0])), [0, palm ? (fingers ? body.rig.palm ?? 0.02 : 0.125) : 0, 0]), turn: turnOf(0, body.headingOn(frame) + body.easedAt(overPath(what), frame), 0), pivot: free.pivot };
+	const at: Vec3 = (!palm && hookOf(body.rig)) || [0, -(palm ? 0.55 : 0.75) * hand, 0];
+	return { place: add(add(place, turned(turn, at)), [0, palm ? (fingers ? body.rig.palm ?? 0.02 : 0.125) : 0, 0]), turn: turnOf(0, body.headingOn(frame) + body.easedAt(overPath(what), frame), 0), pivot: free.pivot };
 }
 /** A place on a thing somebody holds, turned over or not. */
 const onThing = (them: Player, what: string, at: Vec3, frame: number): Vec3 => {
@@ -348,9 +352,9 @@ function putInto(stage: Stage, me: Player, { who, from, to, what, tries = 1 }: D
 	const way = thin ? { point: add(up, ahead, 0.25), palm: ahead } : free ? { point: ahead, palm: free.grip === "palm" ? up : minus([0, 0, 0], right) } : { point: add(minus([0, 0, 0], up), ahead, 0.5), palm: minus([0, 0, 0], right) };
 	/** The place of the hand that goes along with the thing, and how far behind the end of it that is. */
 	const grip: Vec3 = thin ? [pinched!.at[0], inHere[1], inHere[2]] : [inHere[0], inHere[1], 0], behind = thin ? inHere[0] - grip[0] : rig.fingers ? inHere[2] : beyond;
-	const last = frameOf(lets), goal = (frame: number): Vec3 => {
+	const last = frameOf(lets), hook = free?.grip === "hang" ? hookOf(rig) : undefined, goal = (frame: number): Vec3 => {
 		const now = end(Math.min(frame, last));
-		if (free) return add(add(now, front, long / 2 + 0.55 * rig.hand), [0, (free.pivot[1] - own!.foot[1] * own!.scale) + (free.grip === "palm" ? -0.05 : 0), 0]);
+		if (free) return add(add(now, front, long / 2 + (hook ? -hook[1] : 0.55 * rig.hand)), [0, (free.pivot[1] - own!.foot[1] * own!.scale) + (free.grip === "palm" ? -0.05 : hook ? hook[0] : 0), 0]);
 		return add(now, front, behind);
 	};
 	// They stand there before the arm comes up.

@@ -167,6 +167,15 @@ test("an area note captures its own scene and uploads the annotated frame and cl
 	expect(results).toEqual([{ rev: "area-frame", projectId: "p", files: ["frame-1.jpg"], crop: "note-crop.jpg", box }]);
 });
 
+test("only the asked part of a frame is drawn, enlarged to the width", async () => {
+	const { results, render, uploads, drawImage } = setup({ pauseAt: "", imageSize: { width: 1080, height: 1920 } });
+	await pollFrames(() => ({ ready: true, missingMedia: [] }), Response.json({ rev: "part", times: [0], width: 512, area: [0.25, 0.5, 0.5, 0.25] }));
+	expect([render.mock.calls.length, uploads.length, uploads[0].get("crop")]).toEqual([1, 1, null]);
+	expect(drawImage.mock.calls.map((args) => args.slice(1))).toEqual([[270, 960, 540, 480, 0, 0, 512, 455]]);
+	await pollFrames(() => ({ ready: true, missingMedia: [] }), Response.json({ rev: "bad", times: [0], area: [0.5, 0, 0.9, 1] }));
+	expect(results.at(-1)).toMatchObject({ rev: "bad", files: [], error: expect.stringContaining("area is [x, y, width, height]") });
+});
+
 test("frames of another Mix render its timeline at its own frame, as does a note on it and a past state of it", async () => {
 	const { editor, scenes, results, render } = setup({ pauseAt: "" });
 	const vertical = { width: 1080, height: 1920 };

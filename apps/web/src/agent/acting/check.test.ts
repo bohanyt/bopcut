@@ -129,7 +129,7 @@ test("a saved timeline is looked over by its own seconds, only where it is asked
 		const ann = [inside.tracks.main, ...inside.tracks.overlay].flatMap((track): { name: string; animations?: unknown }[] => track.elements).find(({ name }) => name === "Ann")!;
 		ann.animations = { ...(ann.animations as object), "part.ForearmL.rotationX": keys([0, 0], [1, 0], [1.3, 70], [1.8, 70], [2, 0]) };
 		// Second 1 of the scene is second 3 of the timeline.
-		expect(await look()).toEqual([expect.stringMatching(/^3\.\d+–3\.\d+ s: Ann's left elbow bends backwards\. .+\.$/)]);
+		expect(await look()).toEqual([expect.stringMatching(/^3\.\d+–3\.\d+ s: Ann's left elbow bends backwards\. .+\. See it: get_frames \{"times":\[3\.5\],"area":\[0\.1,0\.44,0\.31,0\.17\]\}$/)]);
 		expect(await look({ from: 5 })).toEqual([]);
 	} finally { await fs.rm(folder, { recursive: true, force: true }); }
 });
