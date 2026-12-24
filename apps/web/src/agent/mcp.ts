@@ -52,6 +52,7 @@ import { PROJECT_MODES } from "@/project/types";
 import { HAIR_STYLES, LOOK_FIELDS, PATTERNS, SKIN_TONES, SLEEVES } from "@/model3d/draw-skin";
 import { JOINT_NAMES } from "@/model3d/own-character";
 import { FRONT_NAMES, GRIPS } from "@/model3d/own-thing";
+import { makeBuilding } from "./building";
 import { makeCharacter } from "./character";
 import { createProject, SHAPES } from "./new-project";
 import { FEELING_NAMES } from "./acting/faces";
@@ -82,7 +83,7 @@ export const INSTRUCTIONS = "Tools for a local bopcut editor. Start a project's 
 	"upscale_clip, when it has an upscaling command, makes a low-resolution video or picture larger, " +
 	"remove_area takes a still logo or timestamp out of a video or picture, reverse_clip writes a video's range backwards, stabilize_clip steadies shaky footage, " +
 	"image_to_3d, when it has an image to 3D command, makes a 3D model of a picture to go on the timeline as a 3D clip, " +
-	"make_story makes a whole narrated video from its script, make_animation makes a whole blocky (Minecraft-style) animation from names of characters, places, gestures and shots, act makes characters act that are in a 3D scene of the timeline already, make_character one character for your own 3D scene, " +
+	"make_story makes a whole narrated video from its script, make_animation makes a whole blocky (Minecraft-style) animation from names of characters, places, gestures and shots, act makes characters act that are in a 3D scene of the timeline already, make_character one character for your own 3D scene, make_building a building saved in Minecraft as its set, " +
 	"and rig_model, when it has a rigging command, gives a 3D model without bones a skeleton to pose and keyframe. " +
 	"convert_video converts a video the browser cannot play (an NDI recording, ProRes, HEVC) before a draft adds it, and join_recording joins a recording split into many files.";
 const LIVE_INSTRUCTIONS = " With live sync on the server, apply_ops changes the stored timeline with small ops (each carries the value it replaces, from read_timeline); " +
@@ -216,7 +217,7 @@ export const MCP_TOOLS = [
 	},
 	{
 		name: "find_media", title: "Find media files",
-		description: "Finds video, image, audio, 3D model (.glb, .fbx, …) and LUT (.cube) files under AGENT_FILES_ROOT (the person's footage folder, fetched sections, music, sound effects) whose path has words starting with the query's words: the file name and its folders, so a folder name works as a tag. " +
+		description: "Finds video, image, audio, 3D model (.glb, .fbx, …), building (.litematic, for make_building) and LUT (.cube) files under AGENT_FILES_ROOT (the person's footage folder, fetched sections, music, sound effects) whose path has words starting with the query's words: the file name and its folders, so a folder name works as a tag. " +
 			"Best first: more of the query's words, then words in the file name, then the newest; without a query, the newest files. Each result has the path to use in propose_candidates, drafts and assemble plans, its type, size, modified time, " +
 			"for video and audio its length in seconds (a video also its width and height), and for a model its parts, animations, acts (a character: give its path as skin to make_animation) and what the .json beside it says (name, about, tags; also searched). found is how many files matched; when none did, others are the files there are; truncated means the folder holds more media than one search looks at, so narrow it with folder.",
 		inputSchema: { type: "object", additionalProperties: false, properties: {
@@ -848,6 +849,21 @@ export const MCP_TOOLS = [
 		annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
 	},
 	{
+		name: "make_building", title: "Make a 3D model of a building from Minecraft",
+		description: "Makes a 3D model of a building the person built and saved in Minecraft (a Litematica file, .litematic), with every block's real shape and picture and its torches and lamps lit, and saves models/<name>.glb under the agent files folder. " +
+			"The blocks' looks are read from the Minecraft: Java Edition on this computer; without it, the answer says so. One unit is one block, a blocky character is two tall; the ground is at 0, the middle at x 0 and z 0, south is +z. " +
+			"The result's asset (type model) goes into a submit_draft add op as it is, inside a compound with space 3d and with model3d params modelPlacement file. left names blocks whose looks are not known.",
+		inputSchema: {
+			type: "object", additionalProperties: false, required: ["name", "path"],
+			properties: {
+				name: { type: "string", pattern: "^[\\w-]{1,64}$", description: "Names the file: 1 to 64 letters, digits, - or _." },
+				path: { type: "string", description: "The .litematic under the agent files folder (find_media type building)." },
+				replace: { type: "boolean", description: "Make a name that exists again." },
+			},
+		},
+		annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+	},
+	{
 		name: "make_animation", title: "Make a blocky 3D animation",
 		description: "Makes a whole Minecraft-style animated scene, or a short of several, from names: who, where, which light, which gesture, which shot. bopcut works out the coordinates, the walking, the talking mouths, the lights, the camera and the captions, and places it on the timeline. " +
 			"With a voice recording, its words are heard first; then a time can be the words said there (when: \"but why\") instead of seconds. Everything wrong with the description is told at once, with what to pick. " +
@@ -1160,6 +1176,12 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 				...(typeof file === "string" && { file }), ...(typeof given.media === "string" && { projectId: given.projectId as string, media: given.media }),
 			}, context.filesRoot) } });
 		}
+		case "make_building": {
+			const { name, path: file, replace } = args;
+			if (replace !== undefined && typeof replace !== "boolean") return failure("Pass replace as true or false.");
+			if (typeof file !== "string") return failure("Pass the building's path under the agent files folder; find_media with type building lists them.");
+			return structured({ value: { ...await makeBuilding({ name: String(name ?? ""), replace: replace === true, file }, context.filesRoot) } });
+		}
 		case "act": return structured(await actJob(args, context));
 		case "make_story": return structured(await makeStoryJob(args, context));
 		case "make_animation": return structured(await makeAnimationJob(args, context));
@@ -1200,7 +1222,7 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 		case "find_media": {
 			const { query, type, folder, limit } = args;
 			if (query !== undefined && typeof query !== "string") return failure("query must be text.");
-			if (type !== undefined && type !== "video" && type !== "image" && type !== "audio" && type !== "model" && type !== "lut") return failure("type must be video, image, audio, model or lut.");
+			if (type !== undefined && type !== "video" && type !== "image" && type !== "audio" && type !== "model" && type !== "building" && type !== "lut") return failure("type must be video, image, audio, model, building or lut.");
 			if (folder !== undefined && typeof folder !== "string") return failure("folder must be a path under AGENT_FILES_ROOT.");
 			if (limit !== undefined && !(Number.isInteger(limit) && (limit as number) >= 1 && (limit as number) <= MAX_RESULTS)) return failure(`limit must be a whole number from 1 to ${MAX_RESULTS}.`);
 			const found = await findMedia({ filesRoot: context.filesRoot, workspace, input: { query, type, folder, limit: limit as number | undefined } })

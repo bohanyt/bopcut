@@ -30,8 +30,8 @@ export class GlbWriter {
 		return this.accessor({ bufferView: this.view(new Uint8Array(new Float32Array(values).buffer), type === "MAT4" ? undefined : VERTICES), componentType: FLOAT, count: values.length / size, type, ...more });
 	}
 
-	/** `second`: how far each vertex follows the second joint of a skin with two (the first has the rest). */
-	primitive({ pos, normal, uv, idx }: Geometry, material: number, second?: readonly number[]) {
+	/** `second`: how far each vertex follows the second joint of a skin with two (the first has the rest). `shade`: how light each vertex is, 0 to 255. */
+	primitive({ pos, normal, uv, idx }: Geometry, material: number, second?: readonly number[], shade?: readonly number[]) {
 		const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
 		new Float32Array(pos).forEach((value, i) => { min[i % 3] = Math.min(min[i % 3], value); max[i % 3] = Math.max(max[i % 3], value); });
 		const attributes: Record<string, number> = { POSITION: this.floats(pos, "VEC3", { min, max }), NORMAL: this.floats(normal, "VEC3"), TEXCOORD_0: this.floats(uv, "VEC2") };
@@ -39,6 +39,7 @@ export class GlbWriter {
 			attributes.JOINTS_0 = this.accessor({ bufferView: this.view(new Uint8Array(second.flatMap(() => [0, 1, 0, 0])), VERTICES), componentType: BYTE, count: second.length, type: "VEC4" });
 			attributes.WEIGHTS_0 = this.floats(second.flatMap((share) => [1 - share, share, 0, 0]), "VEC4");
 		}
+		if (shade) attributes.COLOR_0 = this.accessor({ bufferView: this.view(new Uint8Array(shade.flatMap((value) => [value, value, value, 255])), VERTICES), componentType: BYTE, normalized: true, count: shade.length, type: "VEC4" });
 		const indices = this.accessor({ bufferView: this.view(new Uint8Array(new Uint32Array(idx).buffer), INDICES), componentType: UINT, count: idx.length, type: "SCALAR" });
 		return { attributes, indices, material };
 	}

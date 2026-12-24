@@ -11,6 +11,7 @@ BOPENCUT_TTS="/path/to/tts-command"     # Optional, for `agent voice` and Read a
 BOPENCUT_SEPARATE="/path/to/separate"   # Optional, for `agent separate` (voice isolation)
 BOPENCUT_CUTOUT="/path/to/cutout"       # Optional, for `agent cutout` (subject cutout)
 BOPENCUT_UPSCALE="/path/to/upscale"     # Optional, for `agent upscale` (upscaling)
+BOPENCUT_MINECRAFT="/path/to/1.21.jar"  # Optional, for `make_building`: the game whose blocks it shows (default: the newest found)
 BOPENCUT_IMAGE_TO_3D="/path/to/model"   # Optional, for `agent image-to-3d` (3D models from a picture)
 BOPENCUT_AUTO_RIG="/path/to/rigger"     # Optional, for `agent auto-rig` (a skeleton for a 3D model)
 BOPENCUT_BLENDER="/path/to/blender"     # Optional: Blender for Open in Blender, when it is not found by itself
