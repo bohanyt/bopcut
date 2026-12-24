@@ -83,7 +83,7 @@ export const INSTRUCTIONS = "Tools for a local bopcut editor. Start a project's 
 	"upscale_clip, when it has an upscaling command, makes a low-resolution video or picture larger, " +
 	"remove_area takes a still logo or timestamp out of a video or picture, reverse_clip writes a video's range backwards, stabilize_clip steadies shaky footage, " +
 	"image_to_3d, when it has an image to 3D command, makes a 3D model of a picture to go on the timeline as a 3D clip, " +
-	"make_story makes a whole narrated video from its script, make_animation makes a whole blocky (Minecraft-style) animation from names of characters, places, gestures and shots, act makes characters act that are in a 3D scene of the timeline already, make_character one character for your own 3D scene, make_building a building saved in Minecraft as its set, " +
+	"make_story makes a whole narrated video from its script, make_animation makes a whole blocky (Minecraft-style) animation from names of characters, places, gestures and shots, act makes characters act that are in a 3D scene of the timeline already, make_character one character for your own 3D scene, make_building a building saved in Minecraft as its set (make_animation takes its .litematic as a place), " +
 	"and rig_model, when it has a rigging command, gives a 3D model without bones a skeleton to pose and keyframe. " +
 	"convert_video converts a video the browser cannot play (an NDI recording, ProRes, HEVC) before a draft adds it, and join_recording joins a recording split into many files.";
 const LIVE_INSTRUCTIONS = " With live sync on the server, apply_ops changes the stored timeline with small ops (each carries the value it replaces, from read_timeline); " +
@@ -888,15 +888,15 @@ export const MCP_TOOLS = [
 				} } },
 				scenes: { type: "array", minItems: 1, description: "In order. A time is the words said then, or seconds: of the voice as it was recorded, even where its pauses are cut.", items: { type: "object", additionalProperties: false, required: ["place"], properties: {
 					from: { type: ["number", "string"], description: "When it starts; the first one at 0." },
-					place: { type: "string", enum: [...PLACE_NAMES] }, light: { type: "string", enum: [...LIGHT_NAMES] },
+					place: { type: "string", description: `${PLACE_NAMES.join(", ")}, or a building saved in Minecraft: the path of its .litematic (find_media type building).` }, area: { type: "string", description: "Of a building: front (default), inside, inside-2 and so on, by size. make_building lists them with their spots." }, light: { type: "string", enum: [...LIGHT_NAMES] },
 					cast: { type: "array", items: { type: "object", additionalProperties: false, required: ["who", "at"], properties: {
-						who: { type: "string" }, at: { type: "string", description: `Where they are at the start. ${PLACE_NAMES.map((name) => `${name}: ${Object.keys(placeOf(name).spots).join(", ")}`).join("; ")}.` },
+						who: { type: "string" }, at: { type: "string", description: `Where they are at the start. ${PLACE_NAMES.map((name) => `${name}: ${Object.keys(placeOf(name).spots).join(", ")}`).join("; ")}. A building: left, middle, right, and beside what is there, such as door, chest, bed.` },
 						faces: { type: "string", description: `A name, or ${FACES.join(", ")}. Left out: each other, half to the camera.` }, holds: { type: "string", description: `${PROPS.join(", ")}, or one of your things.` }, face: { type: "string", description: `From the start: ${FEELING_NAMES.join(", ")}.` },
 					} } },
 					things: { type: "array", description: "Your things that stand here, on a spot nobody stands on.", items: { type: "object", additionalProperties: false, required: ["what", "at"], properties: { what: { type: "string" }, at: { type: "string", description: "A spot of the place." }, faces: { type: "string", enum: [...FACES] } } } },
 					actions: ACTING.actions,
 					shots: { type: "array", description: "Leave out to have the camera follow who speaks.", items: { type: "object", additionalProperties: false, required: ["shot"], properties: {
-						shot: { type: "string", enum: [...SHOTS], description: "hand: near what a hand does, going along with it." }, on: { type: ["string", "array"], items: { type: "string" } }, when: { type: ["number", "string"] }, move: { type: "string", enum: [...MOVES], description: "Default still." },
+						shot: { type: "string", enum: [...SHOTS], description: "far: a building whole, with them small before it. hand: near what a hand does, going along with it. over-shoulder: on is who is seen." }, on: { type: ["string", "array"], items: { type: "string" } }, when: { type: ["number", "string"] }, move: { type: "string", enum: [...MOVES], description: "Default still." },
 						lens: { type: "string", enum: Object.keys(LENSES), description: "wide is near and pushy, long calm." }, angle: { type: "string", enum: Object.keys(ANGLES), description: "low makes them strong, high small." },
 					} } },
 				} } },

@@ -25,6 +25,7 @@ test("a plain one is a single color with eyes, and still takes a cap", () => {
 	expect(Math.max(...spots) - Math.min(...spots)).toBeLessThan(16);
 	expect(findFace({ rgba, ...size })).toMatchObject({ eyes: { row: 4, rows: 1, left: 2, right: 5, columns: 1 } });
 	expect(drawSkin({ plain: "#c0c0c0", hairStyle: "cap" })).not.toEqual(drawSkin({ plain: "#c0c0c0" }));
+	expect(lookProblems({ plain: "gray" })).toEqual([]);
 	expect(lookProblems({ plain: "greyish" })).toEqual([expect.stringContaining("look.plain is a color")]);
 });
 

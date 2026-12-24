@@ -111,9 +111,10 @@ const field = (b: Blocks) => b.box([-24, -1, -24], [24, 0, 12], { top: "grass", 
 const hills = (b: Blocks) => b.box([-24, 0, -24], [-9, 1, -14], { top: "grass", side: "grassSide" }).box([-20, 1, -24], [-12, 2, -17], { top: "grass", side: "grassSide" })
 	.box([8, 0, -24], [24, 1, -15], { top: "grass", side: "grassSide" }).box([13, 1, -24], [24, 3, -18], { top: "grass", side: "grassSide" });
 
-type Spots = Record<string, { x: number; z: number; sit?: boolean }>;
-/** `walls`: how far to the sides, and back, a camera can stand. */
-type Place = { what: string; light: string; walls?: { side: number; back: number }; spots: Spots; build: (b: Blocks) => void };
+type Spots = Record<string, { x: number; z: number; sit?: boolean; /** Which way one looks there alone, in degrees; 0 is the camera. */ turned?: number; /** The thing it is beside, for whoever looks or points at it. */ looks?: { x: number; y: number; z: number } }>;
+/** `walls`: how far to the sides, and back, a camera can stand, and from where on it is open to the sides too. */
+export type Setting = { what: string; light: string; walls?: { side: number; back: number; open?: number }; /** How high what stands there rises over the people, in units (the shot far shows all of it). */ rises?: number; spots: Spots };
+type Place = Setting & { build: (b: Blocks) => void };
 const OUT: Spots = { "off-left": { x: -5, z: 0 }, "off-right": { x: 5, z: 0 } };
 const OPEN: Spots = { left: { x: -0.95, z: 0 }, middle: { x: 0, z: 0 }, right: { x: 0.95, z: 0 }, "back-left": { x: -1.3, z: -1.7 }, back: { x: 0, z: -1.9 }, "back-right": { x: 1.3, z: -1.7 }, front: { x: 0, z: 1.4 }, ...OUT };
 

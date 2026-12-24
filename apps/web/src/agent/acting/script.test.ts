@@ -123,6 +123,31 @@ test("the camera goes round whoever stands in front, and shots nobody planned fo
 	expect(shots.every(({ from, to }) => to - from >= 0.4)).toBe(true);
 });
 
+test("a building is shown whole before anything else, and one name over a shoulder is who is seen", () => {
+	const { animation } = read(example), asked = { length: 8, people: ["Ann", "Dad"], lines: animation.lines, loud: [], first: true, tall: true };
+	const [opening, next, ...rest] = planShots({ ...asked, opens: true }), plain = planShots(asked);
+	expect(opening).toMatchObject({ shot: "far", from: 0, move: "still" });
+	expect(next.from).toBe(opening.to);
+	expect([next, ...rest].at(-1)!.to).toBe(8);
+	expect(plain[0].shot).not.toBe("far");
+
+	const two: Person[] = [["Ann", -0.9], ["Dad", 0.9]].map(([name, x]) => ({ name: String(name), at: () => ({ x: Number(x), z: 0 }), facing: () => 0, low: () => false })), tall = { width: 1080, height: 1920 };
+	const far = { shot: "far" as const, on: ["Ann", "Dad"], move: "still" as const, from: 0, to: 2 };
+	// All of the building is in the picture, and no caption (in shares of half the picture under its middle) lies over the people.
+	for (const rises of [3, 6, 9, 12]) for (const [picture, over, under] of [[tall, 0.45, 0.58], [{ width: 1920, height: 1080 }, 0.6, 0.8]] as const) {
+		const { y, distance } = viewOf(far, two, picture, undefined, [], rises), half = distance * Math.tan(Math.PI / 9), head = (y - 2.1) / half, feet = y / half;
+		expect(rises).toBeLessThanOrEqual(y + half + 0.01);
+		expect(feet).toBeLessThan(1);
+		expect(feet < over || head > under).toBe(true);
+	}
+	// Where there is no building, it is the wide shot.
+	expect(viewOf(far, two, tall)).toEqual(viewOf({ ...far, shot: "wide" }, two, tall));
+
+	const scene = { ...example.scenes[0], shots: [{ shot: "over-shoulder", on: "Dad" }] }, over = read({ ...example, scenes: [scene, ...example.scenes.slice(1)] }).animation.scenes[0].shots!;
+	expect(over[0].on.at(-1)).toBe("Dad");
+	expect(over[0].on).toHaveLength(2);
+});
+
 test("a shout keeps its picture when somebody else is shocked by it", () => {
 	const { animation } = read(example), shots = planShots({ length, people: ["Ann", "Dad"], lines: animation.lines, loud: [{ who: "Dad", at: 4 }, { who: "Ann", at: 4.3 }], first: true, tall: true });
 	expect(shots[shots.length - 1]).toMatchObject({ on: ["Dad"], move: "jolt" });

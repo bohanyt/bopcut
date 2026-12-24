@@ -6,9 +6,9 @@ Part of the [bopcut agent guide](../../AGENT.md): every draft op in a few lines 
 
 ### animation: a Minecraft-style 3D animation or animated short, from skins or described characters
 
-1. One call of make_animation makes it all: project, characters, places, light, camera, captions. Place no models or cameras yourself.
-2. find_media {type: model} first: what acts is a skin, the rest things.
-3. With a voice recording, give its path. No words yet? Call make_animation with the voice, the characters and one scene: its answer lists the words heard. Then give lines, who says what, in order. A key is missing? Pass its message on and wait. Never guess seconds.
+1. One make_animation makes it all: project, characters, places, light, camera, captions. Place no models or cameras yourself.
+2. find_media {type: model} first: what acts is a skin, the rest things. {type: building}: a place.
+3. With a voice recording, give its path. No words yet? Call make_animation with the voice, the characters and one scene: its answer lists the words heard. Then give lines: who says what. A key is missing? Pass its message on and wait. Never guess seconds.
 4. Cut before you animate: pauses go by themselves, but put repeats, half sentences and asides in voice.leaveOut. Aim for 20–40 s with one point and the punchline last.
 5. One gesture on its word, none to fill time. Between two: offer, take, tap, look. side, strength, speed vary it; moves: your own. The mood changes? feel, with a face. A new scene when they retell another place or time. Leave shots out, or give each what the viewer must get: a feeling, a place.
 6. Example: {"name":"Homework","voice":{"path":"talk.mp3"},"characters":[{"name":"Ann","skin":"ann.png"},{"name":"Dad","look":{"hair":"black","beard":true,"shirt":"green"}}],"lines":[{"who":"Dad","says":"where is your homework"},{"who":"Ann","says":"the dog ate it"},{"who":"Dad","says":"we have no dog"}],"scenes":[{"place":"room","cast":[{"who":"Ann","at":"left"},{"who":"Dad","at":"right","holds":"Paper"}],"actions":[{"who":"Dad","do":"offer","at":"Ann","when":"homework"},{"who":"Ann","do":"shrug","face":"smug","when":"the dog"}]},{"from":"we have","place":"yard","light":"tense","cast":[{"who":"Dad","at":"right"},{"who":"Ann","at":"left"}],"actions":[{"who":"Dad","do":"angry","when":"we have"},{"who":"Ann","do":"shocked","when":"no dog"}],"shots":[{"shot":"face","on":"Dad"},{"shot":"two","when":"no dog","move":"jolt"}]}]}
