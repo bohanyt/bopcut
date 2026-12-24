@@ -1,8 +1,9 @@
 // What characters do with each other and with what they hold: offer, give, take, tap, look, lean in, check. Each winds up,
 // goes past and settles, steps nearer when it has to, and whoever it is done to reacts by themselves a moment later.
 import { inHand, propBoxes, PROPS, propSpace, type PropName, type Space } from "@/model3d/blocky-props";
+import type { OwnThing } from "@/model3d/own-thing";
 import { type Body, CARRY, type Pose, RATE, type Reach } from "./body";
-import { add, armLength, back, minus, size, type Side, turned, turnOf, unit, type Vec3 } from "./rig";
+import { add, armLength, back, minus, size, type Side, type Turn, turned, turnOf, unit, type Vec3 } from "./rig";
 
 /** What each does, whether it takes the arms and how long it lasts; `stays`: until the arms do something else. */
 export const TOGETHER = {
@@ -20,7 +21,7 @@ export const isTogether = (name: string): name is TogetherName => Object.hasOwn(
 
 /** Somebody, a thing in somebody's hand, or a place (units), such as a thing that stands there with its `front` to this side. */
 export type Target = { who: string; what?: string } | { x: number; y: number; z: number; front?: Vec3; /** The thing that stands there. */ thing?: string };
-export type Player = { body: Body; /** How large the head is; 1: as a blocky one. */ head: number; holds: string | undefined; sits: (time: number) => boolean; /** The room each thing takes in a hand. */ space: (what: string) => Space; /** How far things made elsewhere are turned over in this hand, at the end of what is planned. */ over: Map<string, number> };
+export type Player = { body: Body; /** How large the head is; 1: as a blocky one. */ head: number; holds: string | undefined; sits: (time: number) => boolean; /** The room each thing takes in a hand. */ space: (what: string) => Space; /** What a thing made elsewhere is like. */ own: (what: string) => OwnThing; /** How far things made elsewhere are turned over in this hand, at the end of what is planned. */ over: Map<string, number> };
 type Stage = {
 	length: number;
 	player: (name: string) => Player;
@@ -61,9 +62,23 @@ export function turnOver({ body, over }: Player, what: string | undefined, time:
 	body.ease(overPath(what), time, to);
 }
 /** How thick a thing is between the fingers, in units. */
-export const thickOf = (what: string, space: Space): number => { const [grip] = isProp(what) ? propBoxes(what) : [space]; return Math.min(...[0, 1].map((axis) => grip.to[axis] - grip.from[axis])) * PIXEL; };
+export const thickOf = (what: string, space: Space): number => { if (space.thick !== undefined) return space.thick; const [grip] = isProp(what) ? propBoxes(what) : [space]; return Math.min(...[0, 1].map((axis) => grip.to[axis] - grip.from[axis])) * PIXEL; };
+/** The file stands upright; along an arm that hangs, its up is forward. */
+export const LIES = turnOf(90, 0, 0);
+/** What stands on the palm or hangs from the hand is upright, whatever the hand does: which place of it (units, from the file's zero, turned) is where, and how it is turned. */
+export function freely({ body, own }: Pick<Player, "body" | "own">, what: string, frame: number): { place: Vec3; turn: Turn; pivot: Vec3 } | null {
+	const free = isProp(what) ? undefined : own(what).free;
+	if (!free) return null;
+	const { place, turn } = body.placed("HandR", frame), { hand, fingers } = body.rig, palm = free.grip === "palm";
+	// A blocky fist is as thick as the arm.
+	return { place: add(add(place, turned(turn, [0, -(palm ? 0.55 : 0.75) * hand, 0])), [0, palm ? (fingers ? 0.02 : 0.125) : 0, 0]), turn: turnOf(0, body.headingOn(frame) + body.easedAt(overPath(what), frame), 0), pivot: free.pivot };
+}
 /** A place on a thing somebody holds, turned over or not. */
-const onThing = (them: Player, what: string, at: Vec3, frame: number): Vec3 => them.body.from("HandR", heldAt(them, what, at, them.body.easedAt(overPath(what), frame), them.body.aimedAt(tiltPath(what), frame)), frame);
+const onThing = (them: Player, what: string, at: Vec3, frame: number): Vec3 => {
+	const free = freely(them, what, frame);
+	if (free) return add(free.place, turned(free.turn, minus(turned(back(LIES), minus(at, them.own(what).offset)), free.pivot)));
+	return them.body.from("HandR", heldAt(them, what, at, them.body.easedAt(overPath(what), frame), them.body.aimedAt(tiltPath(what), frame)), frame);
+};
 
 /** Where a target is seen: a face, the middle of a thing, a place. */
 export function placeOfTarget(target: Target, player: Stage["player"]): (frame: number) => Vec3 {
@@ -147,7 +162,9 @@ function holdOut(stage: Stage, who: string, other: string, from: number, to: num
 function handOver(stage: Stage, giver: string, taker: string, what: string, from: number, out: boolean): void {
 	const [gives, takes] = [stage.player(giver), stage.player(taker)], starts = out ? from : from + 0.24, meet = Math.min(starts + 0.42, stage.length - 0.12), met = frameOf(meet), { middle } = shapeOf(gives.space(what));
 	// An arm that is held out has the thing upright beyond its fist: a hand on the other side holds it in the very same place.
-	const [mine, theirs] = [heldAt(gives, what, middle), heldAt(takes, what, middle)], other: Vec3 = [mine[0] + theirs[0], mine[1] + theirs[1], mine[2] - theirs[2]];
+	const [mine, theirs] = [heldAt(gives, what, middle), heldAt(takes, what, middle)], free = !isProp(what) && !!gives.own(what).free;
+	// What is upright anyway gets a hand from the other side, in the same place.
+	const other: Vec3 = free ? [0, 0, 0] : [mine[0] + theirs[0], mine[1] + theirs[1], mine[2] - theirs[2]];
 	if (!out) holdOut(stage, giver, taker, from, meet + 0.12);
 	const apart = Math.min(reachable(gives, takes), Math.hypot(gives.body.x - takes.body.x, gives.body.z - takes.body.z));
 	stepUp(takes, gives.body, apart - Math.max(0, clear(takes) - 0.04 + other[1] - ahead(takes)), starts);
@@ -156,9 +173,11 @@ function handOver(stage: Stage, giver: string, taker: string, what: string, from
 	for (const { body, head } of [gives, takes]) if (!body.looksAt(starts, meet)) body.look(starts - 0.12, meet + 0.45, thing, 1 / head);
 	takes.body.lean([[starts - 0.12, { chest: [-4, -5, 0], armR: [12, 0, 0] }], [starts, towards(LUNGE, takes, gives.body)], [meet, { chest: [-5, 0, 0] }], [meet + 0.24, {}]]);
 	// Once it is theirs, the hand no longer goes where the other one does.
-	stage.watch(takes.body.reach({ side: "R", from: starts, to: meet + 0.1, calm: true, goal: (frame) => gives.body.from("HandR", other, Math.min(frame, met)) }));
+	stage.watch(takes.body.reach({ side: "R", from: starts, to: meet + 0.1, calm: true, goal: (frame) => { const at = gives.body.from("HandR", other, Math.min(frame, met)); return free ? add(at, unit(level(minus(standsAt(takes, Math.min(frame, met)), at))), 0.4 * takes.body.rig.hand) : at; } }));
 	// It stays as it is, so who takes it sees the side that was held out to them.
 	turnOver(takes, what, Math.max(0, meet - 0.7), gives.over.get(what) ? 0 : 180);
+	// A bag or a plate goes round in the hand again, its front to where they look.
+	if (free) turnOver(takes, what, meet + 0.4, 0);
 	takes.body.settle(meet, { armR: CARRY.armR, foreR: CARRY.foreR });
 	gives.body.settle(meet, { armR: [3, 0, -5], foreR: [-14, 0, 0] });
 	stage.hold(giver, meet, undefined);
@@ -251,6 +270,7 @@ function reads(me: Player, what: string, from: number, to: number): void {
 	body.reach({ side: "R", from, to: to, calm: true, goal: inFront(me, 0.6 - 0.04 * large, 0.58 + 0.01 * large, 0.5 - 0.12 * large) });
 	turnOver(me, what, from, 180);
 	if (READ.has(what)) { body.ease(overPath(what), Math.max(0, from), 180); body.ease(overPath(what), to, 0); }
+	if (!isProp(what) && me.own(what).free) return;
 	body.aim(tiltPath(what), from, to, (frame) => {
 		const { place, turn } = body.placed("HandR", frame), { place: neck, turn: way } = body.placed("Head", frame), { from: low, to: high } = body.skull, eyes = add(neck, turned(way, [0, (low[1] + high[1]) * 0.45, high[2] * 0.8]));
 		const [, y, z] = turned(back(turn), minus(eyes, add(place, turned(turn, heldAt(me, what, shapeOf(me.space(what)).middle, 180)))));

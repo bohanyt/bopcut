@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { buildBlockyCharacter } from "@/model3d/blocky-character";
 import { drawSkin } from "@/model3d/draw-skin";
+import { emptyGeometry, GlbWriter } from "@/model3d/glb-writer";
 import { CANVAS_UNITS } from "@/space3d/units";
 import { buildDefaultScene } from "@/timeline/scenes";
 import { TICKS_PER_SECOND } from "@/wasm";
@@ -94,6 +95,21 @@ test("a text over a face, a face out of the picture, and two in one place", () =
 	const close = scene(), [ann, ben] = [named(close, "Ann"), named(close, "Ben")];
 	for (const axis of ["X", "Z"]) { ben.params[`transform.position${axis}`] = ann.params[`transform.position${axis}`]; ben.animations[`transform.position${axis}`] = ann.animations[`transform.position${axis}`]; }
 	expect(says(close).some((each) => each.says.includes("the heads of Ben and Ann go into each other"))).toBe(true);
+});
+
+test("a thing before the mouth, and one in the air away from every hand", () => {
+	const file = new GlbWriter(), board = emptyGeometry(), pixels = canvas.height / CANVAS_UNITS;
+	for (const x of [-0.4, 0.4]) for (const y of [-0.3, 0.3]) for (const z of [-0.01, 0.01]) { board.pos.push(x, y, z); board.normal.push(0, 0, 1); board.uv.push(0, 0); }
+	board.idx.push(0, 1, 2, 5, 6, 7);
+	const model = readModel(file.finish({ asset: { version: "2.0" }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ name: "Board", mesh: 0 }], meshes: [{ primitives: [file.primitive(board, 0)] }], materials: [{}] }));
+	const held = (up: number) => {
+		const clips = scene(), ann = named(clips, "Ann"), x = ann.params["transform.positionX"] as number, y = -up * pixels, z = 0.7 * pixels;
+		const clip: Clip = { ...ann, id: "board", name: "Board", mediaId: "Board", params: { "transform.positionX": x, "transform.positionY": y, "transform.positionZ": z }, animations: { "transform.positionY": keys([0, y], [5, y]) } };
+		return checkScene({ clips: [...clips, clip], models: new Map([...models, ["Board", model]]), canvas, length: LENGTH }).map((each) => each.says).join("; ");
+	};
+	expect(held(1.5)).toContain("Board hides the mouth of Ann");
+	expect(held(1.5)).toContain("Board hangs in the air");
+	expect(held(0.7)).not.toContain("hides");
 });
 
 const data = process.env.BOPENCUT_DATA;

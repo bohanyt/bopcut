@@ -259,9 +259,10 @@ export async function makeAnimation(args: Args, context: Context) {
 		await add(`character ${who}`, who, buildBlockyCharacter(skin, { slim: slim ?? (picture !== null && hasSlimArms(picture)), props: holds }));
 	}
 	const held = thingsHeld(animation), ownThings = new Map<string, OwnThing>();
-	for (const { name: thing, size } of given3d.things) {
+	for (const { name: thing, model: _, ...how } of given3d.things) {
+		const { size } = how;
 		if (!held.has(thing) && !animation.scenes.some((scene) => scene.things.some(({ what }) => what === thing))) { notes.push(`${thing} is in no scene: give it to somebody with holds or take-out, or put it in things of a scene.`); continue; }
-		const glb = thingFiles.get(thing)!, own = readOwnThing(glb, { size, stands: !held.has(thing) });
+		const glb = thingFiles.get(thing)!, own = readOwnThing(glb, { ...how, stands: !held.has(thing) });
 		ownThings.set(thing, own);
 		if (own.scale !== 1 && size === undefined) notes.push(`${thing} is made ${Math.max(...own.size).toFixed(2)} long, as its file is in other units. Give it a size to change that: a person is 1.9 tall, a phone 0.38.`);
 		await add(`thing ${thing}`, thing, glb);

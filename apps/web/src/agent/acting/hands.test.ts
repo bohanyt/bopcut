@@ -40,6 +40,19 @@ test("a hand closes around what it holds and opens to take it and to let go", ()
 	expect(grip(0.02, 0.2).fingers[1]).toBeGreaterThan(grip(0.2, 0.2).fingers[1] + 15);
 });
 
+test("a hand does what is asked for by name, with any action, on the arm that acts", () => {
+	const ann = people([{ who: "Ann", do: "hold-up", hand: "thumbs-up", when: 1, until: 2 }, { who: "Ann", do: "nod", hand: "peace", when: 3, until: 4 }, { who: "Ann", do: "hold-out", hand: "palm-up", side: "left", when: 4.6, until: 5.8 }])("Ann");
+	expect([bend(ann, "IndexR", 1.7) > 65, bend(ann, "ThumbR", 1.7) < -10]).toEqual([true, true]);
+	expect([bend(ann, "IndexR", 3.7) < 12, bend(ann, "MiddleR", 3.7) < 12, bend(ann, "RingR", 3.7) > 65]).toEqual([true, true, true]);
+	const turn = (side: string, time: number) => { const keys = (ann.keyframes ?? []).filter(({ path }) => path === `part.Hand${side}.rotationY`); return Number(keys.findLast((key) => key.time <= time)?.value ?? 0); };
+	// The left palm is turned up, and back again.
+	expect([turn("L", 5.5) > 60, Math.abs(turn("L", 3)) < 5, turn("R", 5.5)]).toEqual([true, true, 0]);
+	// Dad is a blocky character without fingers.
+	const { animation, problems } = readAnimation({ scenes: [{ place: "yard", cast: [{ who: "Dad", at: "left" }], actions: [{ who: "Dad", do: "hold-up", hand: "fist", when: 1 }] }] }, ["Dad"], { heard: null, length: 3 });
+	expect([problems, buildAnimation(animation, { canvas: { width: 1080, height: 1920 }, assets, id: "a" }).notes]).toEqual([[], ["scenes[0].actions[0]: the model of Dad has no fingers, so nobody sees hand: fist"]]);
+	expect(readAnimation({ scenes: [{ place: "yard", cast: [{ who: "Dad", at: "left" }], actions: [{ who: "Dad", do: "wave", hand: "thumb-up", when: 1 }] }] }, ["Dad"], { heard: null, length: 3 }).problems.join()).toContain("did you mean thumbs-up?");
+});
+
 test("a mitten bends as most of its fingers do, and statues keep still", () => {
 	const body = new Body(4, { x: 0, z: 0, turned: 0 }, {}, 1, { alive: 0 });
 	moveFingers(body, new Set(["FingersR"]), { doing: [{ do: "cheer", from: 1, to: 2, arms: ["R", "L"], stays: false }], held: [], talks: [], seed: 1 });
