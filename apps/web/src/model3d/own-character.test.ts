@@ -71,6 +71,22 @@ test("a rig from a 3D program stands as a blocky character does: facing the came
 	expect(hand.matrix!.slice(0, 3).map((value) => Math.round(value * 1000) / 1000 + 0)).toEqual([0, -0.01, 0]);
 });
 
+/** The spread rig with a node called ShoulderR: its arm hangs on it, or it lies on the arm as something worn does. */
+function shouldered(worn: boolean): Uint8Array {
+	const glb = rig(), json = jsonOf(glb), nodes = json.nodes as Node[], body = nodes.find(({ name }) => name === "Body")!, arm = nodes.findIndex(({ name }) => name === "ArmR"), at = nodes.push({ name: "ShoulderR", ...(!worn && { children: [arm] }) }) - 1;
+	if (worn) nodes[arm].children!.push(at);
+	else body.children = body.children!.map((child) => (child === arm ? at : child));
+	return new GlbWriter().finish({ ...json, meshes: [], nodes: nodes.map(({ mesh: _, ...node }) => node) } as never);
+}
+
+test("an arm hangs on its collarbone, and what is only worn on a shoulder is none", () => {
+	const [bone, worn] = [false, true].map((each) => readOwnCharacter(shouldered(each)));
+	expect(bone.rig.joints.ShoulderR?.on).toBe("Body");
+	expect(bone.rig.joints.ArmR?.on).toBe("ShoulderR");
+	expect(standing(bone.build()).places.ArmR).toEqual(standing(worn.build()).places.ArmR);
+	expect([worn.rig.joints.ShoulderR, worn.rig.joints.ArmR?.on, worn.joints.has("ShoulderR")]).toEqual([undefined, "Body", false]);
+});
+
 test("joints under other names are told with parts, and a model that cannot act says what it has", () => {
 	const named = rig({ Head: "mixamorig:Head", ArmR: "Right Arm", ArmL: "Left Arm" });
 	expect(() => readOwnCharacter(named)).toThrow("none of its parts is called Head, ArmR or ArmL");
