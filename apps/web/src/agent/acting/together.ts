@@ -317,6 +317,8 @@ const GETS_THERE = 0.42, SLIDES = 0.24;
 const PUSH = 0.7;
 /** So long before it is taken a thing begins to come out of a slot. */
 const COMES_OUT = 0.5;
+/** So long somebody waits with the hand before a slot for what comes out of it again, in seconds. */
+const WAITS = 1.6;
 /** The seconds it takes to put something in, pushed so often. */
 export const insertLength = (tries = 1): number => TOGETHER.insert.length + 0.55 * (tries - 1);
 
@@ -385,6 +387,13 @@ function throughSlot(stage: Stage, me: Player, { who, from, to, what, tries = 1 
 	stage.watch(body.reach({ side: "R", from: starts, to: lets + 0.04, calm: true, ...(!free && (rig.fingers ? { grip } : { tip: true })), goal }));
 	body.lean([[starts - 0.1, { chest: [-3, 0, 0] }], [from, { chest: [7, 8, 0] }], [lets, { chest: [9, 10, 0] }], [lets + 0.3, {}]]);
 	if (!body.looksAt(starts, to)) body.look(starts, Math.min(stage.length, to + 0.25), () => slot);
+	// Whoever has just put something in there waits for it with the hand before the slot.
+	const put = out ? me.puts.findLast((each) => each.to <= starts && starts - each.to < WAITS && size(minus(each.way(frameOf(each.to)).place, slot)) < 0.5) : undefined;
+	if (put) {
+		if (!free) body.wrist({ side: "R", from: put.to, to: starts + 0.1, way: () => way });
+		body.reach({ side: "R", from: put.to, to: starts + 0.1, calm: true, ...(!free && (rig.fingers ? { grip } : { tip: true })), goal: () => add(add(slot, front, behind + 0.09), [0, -0.03, 0]) });
+		body.lean([[put.to + 0.1, { chest: [7, 8, 0] }], [starts, {}]]);
+	}
 	if (out) { body.settle(lets, CARRY); stage.hold(who, from, what); return; }
 	body.settle(lets + 0.05, { armR: [3, 0, -5], foreR: [-14, 0, 0] });
 	stage.hold(who, lets, undefined);
