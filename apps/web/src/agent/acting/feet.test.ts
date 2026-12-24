@@ -67,3 +67,13 @@ test("a leg turns so that the sole is where it should be, the knee to the front"
 	// Too far: it is straight that way, and nothing breaks.
 	expect(solveLeg(leg, [0, -2, 0], 0).knee).toBeLessThan(6);
 });
+
+test("in a skirt the legs part little and the steps are more and lower", () => {
+	const walk = (skirt?: true) => soles({ ...legsOf(), ...(skirt && { skirt }) }, (body) => body.go(0.4, 2.6, 1.6, 0, false), { x: 0, z: 0, turned: 90 }), [free, dressed] = [walk(), walk(true)];
+	const apart = ({ R, L }: typeof free) => Math.max(...R.map(([x], i) => Math.abs(x - L[i][0]))), high = ({ R, L }: typeof free) => Math.max(...[...R, ...L].map(([, y]) => y));
+	expect(apart(dressed)).toBeLessThan(apart(free) * 0.75);
+	expect(high(dressed)).toBeLessThan(high(free));
+	expect(steps(dressed.R) + steps(dressed.L)).toBeGreaterThan(steps(free.R) + steps(free.L));
+	expect(dressed.x.at(-1)).toBeCloseTo(1.6, 1);
+	expect(Math.max(slides(dressed.R), slides(dressed.L))).toBeLessThan(0.03);
+});

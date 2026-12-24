@@ -55,11 +55,16 @@ export function viewOf({ shot, on, from, to, lens = "natural", angle = "level" }
 	const y = (seen.length ? seen.reduce((sum, { neck = NECK }) => sum + neck, 0) / seen.length : NECK) + (FRAMES[shot].y - NECK) * large;
 	const inside = (orbit: number, distance: number) => !walls || (Math.abs(x + Math.sin(radians(orbit)) * distance) < walls.side && z + Math.cos(radians(orbit)) * distance > walls.back);
 	if (shot === "over-shoulder") {
-		const [behind] = places, other = places[1] ?? people.find(({ name }) => name !== on[0])?.at(time) ?? { x: behind.x, z: behind.z + 1.5 };
+		const [behind] = places, faced = seen[1] ?? people.find(({ name }) => name !== on[0]), other = faced?.at(time) ?? { x: behind.x, z: behind.z + 1.5 };
+		// Past a large head one sees nobody from as near as past a small one.
+		const room = (1 + Math.max(1, seen[0].head ?? 1, faced?.head ?? 1)) / 2;
 		// The nearer they stand, the further to the side, or one hides the other.
-		const apart = Math.hypot(behind.x - other.x, behind.z - other.z), aside = Math.max(16, degrees(Math.asin(Math.min(0.88, 0.8 / Math.max(0.1, apart)))));
-		const straight = degrees(Math.atan2(behind.x - other.x, behind.z - other.z)), orbit = upright(straight + (straight > 0 ? -aside : aside));
-		return { x: (behind.x + other.x) / 2, z: (behind.z + other.z) / 2, y: y - low, distance: apart / 2 + 2.4 * lensed, orbit, elevation, blocked: false };
+		const apart = Math.hypot(behind.x - other.x, behind.z - other.z), aside = Math.max(16, degrees(Math.asin(Math.min(0.88, (0.8 * room) / Math.max(0.1, apart)))));
+		const straight = degrees(Math.atan2(behind.x - other.x, behind.z - other.z)), orbit = upright(straight + (straight > 0 ? -aside : aside)), from = { x: (behind.x + other.x) / 2, z: (behind.z + other.z) / 2 };
+		// Between walls it comes nearer rather than go through one.
+		const stands = (away: number) => !walls || (Math.abs(from.x + Math.sin(radians(orbit)) * away) < walls.side && from.z + Math.cos(radians(orbit)) * away > walls.back);
+		const whole = apart / 2 + 2.4 * room * lensed, distance = [1, 0.92, 0.84, 0.76, 0.68].map((share) => whole * share).find(stands) ?? whole * 0.6;
+		return { ...from, y: y - low, distance, orbit, elevation, blocked: false };
 	}
 	const distance = Math.max((across + pad) / (2 * HALF * aspect) + Math.max(0, Math.max(...zs) - z), near[aspect > 1 ? 1 : 0] * large) * lensed;
 	const plain = { x, z, y: y - low, distance, orbit: shot === "two" ? -6 : 0, elevation, blocked: false };
@@ -75,6 +80,12 @@ export function viewOf({ shot, on, from, to, lens = "natural", angle = "level" }
 		if (Math.abs(start + turn) <= 100 && clear(start + turn, distance * share)) return { ...plain, orbit: start + turn, distance: distance * share };
 	}
 	return { ...plain, orbit: start, blocked: true };
+}
+
+/** Whether the head of somebody at this place is in the picture, across. */
+export function inPicture(shot: Shot, { x, z, distance, orbit }: View, canvas: { width: number; height: number }, at: { x: number; z: number }): boolean {
+	const [sin, cos] = [Math.sin(radians(orbit)), Math.cos(radians(orbit))], away = distance * (shot.move === "in" ? 0.92 : 1) - (at.x - x) * sin - (at.z - z) * cos;
+	return away > 0.3 && Math.abs((at.x - x) * cos - (at.z - z) * sin) < 0.95 * away * Math.tan((LENSES[shot.lens ?? "natural"] * Math.PI) / 360) * (canvas.width / canvas.height);
 }
 
 /** The camera clips of a scene, one after another. `pixels`: canvas pixels in one unit. */

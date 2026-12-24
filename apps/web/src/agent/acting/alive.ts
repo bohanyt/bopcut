@@ -44,6 +44,17 @@ export function smooth(values: readonly number[], reach: number): number[] {
 	});
 }
 
+/** What an arm with nothing to do does now and then: the elbow bends, the hand comes forward a little and goes back. 0 to 1. */
+function fidgets(frames: number, seed: number): number[] {
+	const random = randomOf(seed + 0.9), goals = new Array<number>(frames).fill(0);
+	for (let from = Math.round((0.4 + 1.6 * random()) * RATE); from < frames;) {
+		const long = Math.round((0.7 + 1.3 * random()) * RATE), how = 0.45 + 0.55 * random();
+		for (let i = from; i < Math.min(frames, from + long); i++) goals[i] = how;
+		from += long + Math.round((0.9 + 2.2 * random()) * RATE);
+	}
+	return spring(goals, [1.1, 0.8, 0]);
+}
+
 /** On which leg the weight is, 1 the left and -1 the right: it changes when it likes. */
 function weight(frames: number, seed: number): number[] {
 	const random = randomOf(seed + 0.5), goals: number[] = [];
@@ -89,6 +100,11 @@ export function enliven({ joints, heading, hands, still, stands, hips, seed, str
 	const behind = (values: number[], most: number) => spring(values, [1.75, 0.36, 0]).map((value, i) => limit(value - values[i], most));
 	const pitch = behind(sum(0), 13), swing = behind(sum(1), 45), roll = behind(sum(2), 13);
 	for (const [side, sign] of [["R", -1], ["L", 1]] as const) {
+		// Only an arm that hangs: one that holds a pose is at work.
+		const hangs = spring(joints[`fore${side}`][0].map((value, i) => (value > -34 && Math.abs(joints[`arm${side}`][0][i]) < 24 && Math.abs(joints[`arm${side}`][2][i]) < 24 ? still[i] : 0)), [2, 1, 3]), idle = fidgets(frames, seed + 2.3 * sign);
+		more(`fore${side}`, 0, (i) => -(7 + 24 * idle[i]) * hangs[i]);
+		more(`arm${side}`, 0, (i) => -8 * idle[i] * hangs[i]);
+		more(`arm${side}`, 1, (i) => sign * -10 * idle[i] * hangs[i]);
 		more(`arm${side}`, 0, (i) => 0.85 * pitch[i] + sign * 0.24 * swing[i] + 2.6 * drift(time(i), 0.5, seed + sign));
 		more(`arm${side}`, 2, (i) => 0.85 * roll[i] + sign * 1.9 * (1 + drift(time(i), 0.43, seed + 2 * sign)));
 		more(`fore${side}`, 0, (i) => -3.5 * (1 + drift(time(i), 0.58, seed + 4 * sign)) - Math.abs(0.12 * swing[i]));

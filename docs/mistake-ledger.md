@@ -46,6 +46,7 @@ New entries take the next ID. `apps/web/src/agent/mistake-ledger.test.ts` fails 
 | L032 | It took five tries to put a face in the middle: the nose was read off the tall frame, while the op wanted its place in the whole video. | #2161 | `apps/web/src/reframe/__tests__/face-follow-op.test.ts` › the nose is given where it is seen in the frame, also of a clip that was made larger and moved, and is the same point of the video (L032) |
 | L033 | A short of somebody talking was handed over without captions, and no check said so. | #2163 | `apps/web/src/agent/after-draft-checks.test.ts` › a tall video in which somebody talks without captions is told of until it has them (L033) |
 | L034 | An icon was put in at size 1, which is as wide as the frame: a cat larger than the person, over the captions. | #2164 | `apps/web/src/agent/after-draft-checks.test.ts` › an icon as large as the frame is told of with the size that suits one, a small one is not (L034) |
+| L035 | Somebody peeked over a shoulder while the camera showed only the other person, and nothing said that nobody saw it. | #2176 | `apps/web/src/agent/acting/together.test.ts` › something done outside the picture is told with the shot that shows it, and a planned shot shows it (L035) |
 
 ## Scorecard
 

@@ -4,7 +4,7 @@ import type { OwnThing } from "@/model3d/own-thing";
 import type { AgentKeyframe } from "../elements";
 import { RATE, thin } from "./body";
 import { add, after, anglesOf, between, nearestAngles, type Placed, turned, turnOf, type Vec3 } from "./rig";
-import { heldAt, isProp, overPath, type Player } from "./together";
+import { heldAt, isProp, overPath, tiltPath, type Player } from "./together";
 
 type Holder = Player & { held: readonly { from: number; what?: string }[] };
 export type Carried = { what: string; scale: number; start: number; duration: number; /** Degrees about x, y and z at its start. */ turned: Vec3; params: Record<string, number | boolean>; keyframes: AgentKeyframe[] };
@@ -26,8 +26,8 @@ export function carried(people: readonly Holder[], length: number, pixels: numbe
 		const { what } = run[0], { offset, scale } = own(what), first = Math.round(run[0].from * RATE), last = Math.max(first + 1, Math.round(run.at(-1)!.to * RATE)), places: Vec3[] = [], angles: Vec3[] = [];
 		let before: Placed | undefined, passed = 0;
 		for (let frame = first; frame <= last; frame++) {
-			const at = run.findLastIndex(({ from }) => Math.round(from * RATE) <= frame), { holder, from } = run[Math.max(0, at)], over = holder.body.easedAt(overPath(what), frame), hand = holder.body.placed("HandR", frame);
-			let place = add(hand.place, turned(hand.turn, heldAt(holder, what, offset, over))), turn = after(hand.turn, after(turnOf(0, 0, over), LIES));
+			const at = run.findLastIndex(({ from }) => Math.round(from * RATE) <= frame), { holder, from } = run[Math.max(0, at)], over = holder.body.easedAt(overPath(what), frame), tilt = holder.body.aimedAt(tiltPath(what), frame), hand = holder.body.placed("HandR", frame);
+			let place = add(hand.place, turned(hand.turn, heldAt(holder, what, offset, over, tilt))), turn = after(hand.turn, after(turnOf(tilt, 0, over), LIES));
 			if (at > 0 && Math.round(from * RATE) === frame) passed = frame;
 			const share = passed ? (frame - passed + 1) / (PASSES + 1) : 1;
 			if (before && share < 1) { place = add(before.place, add(place, before.place, -1), share); turn = between(before.turn, turn, share); }

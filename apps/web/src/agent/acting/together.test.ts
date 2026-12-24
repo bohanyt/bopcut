@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { CANVAS_UNITS } from "@/space3d/units";
 import type { AgentElement } from "../elements";
+import { keepApart } from "./apart";
 import { Body, CARRY, RATE } from "./body";
 import { armLength, BLOCKY_RIG, minus, nearestAngles, anglesOf, size, turnOf, type Vec3 } from "./rig";
 import { buildAnimation, propsUsed, readAnimation, squeezeAnimation } from "./script";
@@ -14,8 +15,8 @@ const read = (actions: object[], more: object = {}) => readAnimation({ lines, sc
 const built = (actions: object[], more: object = {}) => {
 	const { animation, problems } = read(actions, more);
 	expect(problems).toEqual([]);
-	const { scenes, notes } = buildAnimation(animation, { canvas, assets, id: "a" });
-	return { notes, person: (name: string) => scenes[0].compound!.elements!.find((element) => element.name === name)! };
+	const { scenes, notes, unseen, shots } = buildAnimation(animation, { canvas, assets, id: "a" });
+	return { notes, unseen, shots, person: (name: string) => scenes[0].compound!.elements!.find((element) => element.name === name)! };
 };
 /** The value of a setting at a time, as the timeline plays it. */
 const valueAt = ({ keyframes = [], params = {} }: AgentElement, path: string, time: number) => {
@@ -90,6 +91,40 @@ test("a tap touches the thing at the moment it was asked for, with the free hand
 	}
 });
 
+test("whoever types with a phone in the hand types on it and looks at it, not on a keyboard in the air", () => {
+	const type = { who: "Ann", do: "type", when: 1, until: 4 }, { person, notes } = built([type]), ann = person("Ann"), at = (path: string, time: number) => Number(valueAt(ann, path, time) ?? 0);
+	expect(notes).toEqual([]);
+	expect(at("part.Head.rotationX", 2.5)).toBeGreaterThan(15);
+	// Its screen is on her side, and only while she types.
+	expect([0.5, 2.5, 5.5].map((time) => Math.abs(Math.round(at("part.Phone.rotationZ", time))))).toEqual([0, 180, 0]);
+	// The hand that holds it is calm, the other one goes over the keys.
+	const way = (joint: string) => { let sum = 0; for (let time = 2; time < 3.6; time += 1 / RATE) sum += Math.abs(at(`part.${joint}.rotationX`, time + 1 / RATE) - at(`part.${joint}.rotationX`, time)); return sum; };
+	expect(way("ForearmL")).toBeGreaterThan(way("ForearmR") * 2);
+	const { person: bare } = built([type], { cast: [{ who: "Ann", at: "left" }, cast[1]] });
+	expect(Number(valueAt(bare("Ann"), "part.Head.rotationX", 2.5))).toBeLessThan(15);
+});
+
+test("a handover told from both sides happens once, and the face that came with it stays", () => {
+	const told = read([{ who: "Ann", do: "give", when: 1 }, { who: "Dad", do: "take", when: 1.2, face: "happy" }]);
+	expect(told.problems).toEqual([]);
+	expect(told.animation.scenes[0].actions.map(({ who, do: does, face }) => [who, does, face])).toEqual([["Ann", "give", undefined], ["Dad", "feel", "happy"]]);
+	// Something else in that hand by then is not what was given.
+	expect(read([{ who: "Ann", do: "give", when: 1 }, { who: "Dad", do: "put-away", when: 2.5 }, { who: "Dad", do: "take-out", what: "Cup", when: 3 }, { who: "Dad", do: "take", when: 4 }]).problems.join()).toContain("Ann holds nothing at 4.0 s to take");
+});
+
+test("something done outside the picture is told with the shot that shows it, and a planned shot shows it (L035)", () => {
+	const peeks = [{ who: "Dad", do: "lean-in", when: 3.4 }], close = (on: string | string[]) => ({ shots: [{ shot: "two" }, { shot: "close", on, when: 3 }] });
+	expect(built(peeks, close("Ann")).unseen).toEqual(['3.4 s: nobody sees Dad lean-in, as the close shot from 3 s shows only Ann. In scenes[0].shots give that shot "on": ["Ann","Dad"].']);
+	expect(built(peeks, close(["Ann", "Dad"])).unseen).toEqual([]);
+	expect(built(peeks, close("Dad")).unseen).toEqual([]);
+	// Where somebody looks need not be seen.
+	expect(built([{ who: "Dad", do: "look", when: 3.4 }], close("Ann")).unseen).toEqual([]);
+	// Nobody chose the shots: the one of whoever speaks shows the other one as well.
+	const { unseen, shots } = built([{ who: "Ann", do: "shrug", when: 3.8 }]);
+	expect(unseen).toEqual([]);
+	expect(shots.findLast(({ at }) => at <= 3.8)!.on).toContain("Ann");
+});
+
 test("an arm points at whoever is named, and a hand that cannot get there is told", () => {
 	const { person, notes } = built([{ who: "Ann", do: "point", at: "Dad", when: 1 }]);
 	expect(notes).toEqual([]);
@@ -111,8 +146,10 @@ test("other people's characters reach each other too, and large heads keep apart
 		const joints = Object.fromEntries(Object.entries(BLOCKY_RIG.joints).map(([name, joint]) => [name, { ...joint!, at: /Arm|Forearm|Hand/.test(name) ? joint!.at.map((value) => value * long) as Vec3 : joint!.at }])) as typeof BLOCKY_RIG.joints;
 		const own = { joints: new Set(Object.keys(joints)), neck: 1.5, hips: 0.75, head: large, rig: { joints, hand: 0.1 } };
 		const { animation } = read([{ who: "Ann", do: "offer", when: 0.5 }, { who: "Dad", do: "tap", at: "Phone", when: 2 }, { who: "Dad", do: "take", when: 3.4 }]);
-		const { scenes, notes } = buildAnimation(animation, { canvas, assets: { ...assets, character: (name: string) => ({ mediaId: name, own }) }, id: "a" });
+		const { scenes, notes, shots } = buildAnimation(animation, { canvas, assets: { ...assets, character: (name: string) => ({ mediaId: name, own }) }, id: "a" });
 		expect([large, long, notes]).toEqual([large, long, []]);
+		// Over the shoulder of a large head, there is only that head.
+		expect(shots.some(({ shot }) => shot === "over-shoulder")).toBe(large === 1);
 		const at = (name: string, time: number) => Number(valueAt(scenes[0].compound!.elements!.find((element) => element.name === name)!, "transform.positionX", time)) / (canvas.height / CANVAS_UNITS);
 		expect(at("Dad", 3) - at("Ann", 3)).toBeGreaterThan(large * 0.5 + 0.2);
 	}
@@ -124,4 +161,29 @@ test("large heads get the room they need, and whoever sits stays", () => {
 	const [left, right] = roomFor([place(-0.95, 2), place(0, 2)]);
 	expect([right.x - left.x, right.x + left.x]).toEqual([expect.closeTo(1.38), expect.closeTo(-0.95)]);
 	expect(roomFor([place(-0.95, 2, true), place(0, 2)])[0]).toEqual({ x: -0.95, z: 0 });
+});
+
+test("heads do not go into each other while they lean, and whoever sits does not move for it", () => {
+	const skull = { from: [-0.45, 0, -0.4] as Vec3, to: [0.45, 0.75, 0.45] as Vec3 };
+	const meet = (stays: boolean) => {
+		const people = [{ x: -0.5, turned: 90 }, { x: 0.5, turned: -90 }].map(({ x, turned: way }, i) => ({ body: new Body(4, { x, z: 0, turned: way }, {}, i, { skull }), stays: () => stays && !i }));
+		for (const { body } of people) body.lean([[1.5, { chest: [25, 0, 0] }], [3, {}]]);
+		keepApart(people);
+		return people.map(({ body }) => (time: number) => body.placed("Head", Math.round(time * RATE)).place);
+	};
+	const [one, other] = meet(false);
+	// 0.45 from the neck to the front of each.
+	expect(other(2)[0] - one(2)[0]).toBeGreaterThan(0.85);
+	const [seated, stands] = meet(true), before = seated(0.2)[0];
+	expect(stands(2)[0] - seated(2)[0]).toBeGreaterThan(0.85);
+	expect(Math.abs(seated(3.8)[0] - before)).toBeLessThan(0.06);
+	expect(stands(2)[0] - other(2)[0]).toBeGreaterThan(0.1);
+});
+
+test("a phone is read with its screen to the eyes, and still looks like a phone", () => {
+	const { person, notes } = built([{ who: "Ann", do: "check", when: 1, until: 4 }]), ann = person("Ann"), tilt = Math.abs(Number(valueAt(ann, "part.Phone.rotationX", 2.5)));
+	expect(notes).toEqual([]);
+	expect(tilt).toBeGreaterThan(5);
+	expect(tilt).toBeLessThanOrEqual(50);
+	expect(Math.abs(Number(valueAt(ann, "part.Phone.rotationX", 5.8)))).toBeLessThan(2);
 });

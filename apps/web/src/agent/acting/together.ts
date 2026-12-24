@@ -2,7 +2,7 @@
 // goes past and settles, steps nearer when it has to, and whoever it is done to reacts by themselves a moment later.
 import { inHand, propBoxes, PROPS, propSpace, type PropName, type Space } from "@/model3d/blocky-props";
 import { type Body, CARRY, type Pose, RATE, type Reach } from "./body";
-import { add, armLength, minus, size, type Side, turned, turnOf, unit, type Vec3 } from "./rig";
+import { add, armLength, back, minus, size, type Side, turned, turnOf, unit, type Vec3 } from "./rig";
 
 /** What each does, whether it takes the arms and how long it lasts; `stays`: until the arms do something else. */
 export const TOGETHER = {
@@ -38,6 +38,8 @@ type Doing = { who: string; from: number; to: number; at?: Target; what?: string
 const frameOf = (time: number) => Math.round(time * RATE);
 /** Things with a side to read, which points away from whoever holds them up. */
 const READ: ReadonlySet<string> = new Set<PropName>(["Phone", "Paper"]);
+/** Whether one reads it or types on it: a phone, a paper, or something made elsewhere. */
+export const hasScreen = (what: string | undefined): what is string => !!what && (READ.has(what) || !isProp(what));
 const PIXEL = 1 / 16;
 /** The middle of a thing and of the side that is read, in the space it is made in. */
 function shapeOf({ from, to }: Space): { middle: Vec3; front: Vec3 } {
@@ -45,9 +47,11 @@ function shapeOf({ from, to }: Space): { middle: Vec3; front: Vec3 } {
 	return { middle, front: [middle[0], from[1], middle[2]] };
 }
 /** The same place in the space of the wrist that holds it, `turned` over by so many degrees. */
-export const heldAt = ({ body: { rig }, space }: Pick<Player, "body" | "space">, what: string, place: Vec3, over = 0): Vec3 => { const { at, shift } = inHand(space(what), rig); return add(at, turned(turnOf(0, 0, over), add(place, shift))); };
+export const heldAt = ({ body: { rig }, space }: Pick<Player, "body" | "space">, what: string, place: Vec3, over = 0, tilt = 0): Vec3 => { const { at, shift } = inHand(space(what), rig); return add(at, turned(turnOf(tilt, 0, over), add(place, shift))); };
 /** Whether it is one of the things made by code, which are parts of whoever holds them. */
 export const isProp = (what: string): what is PropName => (PROPS as readonly string[]).includes(what);
+/** The setting that tilts a thing in a hand, up to the eyes. */
+export const tiltPath = (what: string) => `${isProp(what) ? "part" : "thing"}.${what}.rotationX`;
 /** The setting that turns a thing over in a hand. */
 export const overPath = (what: string) => `${isProp(what) ? "part" : "thing"}.${what}.rotationZ`;
 /** Turns a thing made elsewhere over in the hand, or back: its front to whoever holds it (180), or to the others (0). */
@@ -59,7 +63,7 @@ export function turnOver({ body, over }: Player, what: string | undefined, time:
 /** How thick a thing is between the fingers, in units. */
 export const thickOf = (what: string, space: Space): number => { const [grip] = isProp(what) ? propBoxes(what) : [space]; return Math.min(...[0, 1].map((axis) => grip.to[axis] - grip.from[axis])) * PIXEL; };
 /** A place on a thing somebody holds, turned over or not. */
-const onThing = (them: Player, what: string, at: Vec3, frame: number): Vec3 => them.body.from("HandR", heldAt(them, what, at, them.body.easedAt(overPath(what), frame)), frame);
+const onThing = (them: Player, what: string, at: Vec3, frame: number): Vec3 => them.body.from("HandR", heldAt(them, what, at, them.body.easedAt(overPath(what), frame), them.body.aimedAt(tiltPath(what), frame)), frame);
 
 /** Where a target is seen: a face, the middle of a thing, a place. */
 export function placeOfTarget(target: Target, player: Stage["player"]): (frame: number) => Vec3 {
@@ -189,9 +193,7 @@ export function actTogether(stage: Stage, name: TogetherName, { who, from, to, a
 			// Opened to the viewer, who would see the back of a head that looks down at the far hand.
 			if (!me.sits(from) && Math.abs(body.turned) > 40 && Math.abs(body.turned) < 125) body.turn(Math.max(0, from - 0.05), Math.sign(body.turned) * 40);
 			body.lean([[from - 0.1, { chest: [-3, 0, 0] }], [from + 0.05, { chest: [5, 0, 0] }], [ends, {}]]);
-			body.reach({ side: "R", from, to: ends, calm: true, goal: inFront(me, 0.6, 0.45, 0.55) });
-			turnOver(me, what, from, 180);
-			if (READ.has(what!)) { body.ease(`part.${what}.rotationZ`, from, 180); body.ease(`part.${what}.rotationZ`, ends, 0); }
+			reads(me, what!, from, ends);
 			body.look(from + 0.06, ends, placeOfTarget({ who, what }, stage.player));
 			return;
 		}
@@ -236,6 +238,38 @@ export function actTogether(stage: Stage, name: TogetherName, { who, from, to, a
 			if (!own) react(them, thing ? placeOfTarget(at!, stage.player) : placeOfTarget({ who }, stage.player), from + 0.08, Math.min(stage.length, to + 0.4), thing ? 7 : -6);
 		}
 	}
+}
+
+/** Where a finger goes that types: from key to key, up between two of them. In parts of the thing's width and height, and units off it. */
+const keys = (from: number) => (frame: number): Vec3 => {
+	const step = 0.19, count = Math.max(0, (frame / RATE - from) / step), key = Math.floor(count), part = count - key, spot = (at: number) => [((at * 5) % 3) - 1, ((at * 7) % 4) / 1.5 - 1], [a, b] = [spot(key), spot(key + 1)], way = Math.min(1, Math.max(0, part - 0.35) / 0.65), smooth = way * way * (3 - 2 * way);
+	return [(a[0] + (b[0] - a[0]) * smooth) * 0.22, Math.sin(Math.PI * smooth) * 0.07, (a[1] + (b[1] - a[1]) * smooth) * 0.2];
+};
+/** Raises what is held to read it: under the chest, where the face stays free, with its front turned up to the eyes. */
+function reads(me: Player, what: string, from: number, to: number): void {
+	const { body, head } = me, large = head - 1;
+	body.reach({ side: "R", from, to: to, calm: true, goal: inFront(me, 0.6 - 0.04 * large, 0.58 + 0.01 * large, 0.5 - 0.12 * large) });
+	turnOver(me, what, from, 180);
+	if (READ.has(what)) { body.ease(overPath(what), Math.max(0, from), 180); body.ease(overPath(what), to, 0); }
+	body.aim(tiltPath(what), from, to, (frame) => {
+		const { place, turn } = body.placed("HandR", frame), { place: neck, turn: way } = body.placed("Head", frame), { from: low, to: high } = body.skull, eyes = add(neck, turned(way, [0, (low[1] + high[1]) * 0.45, high[2] * 0.8]));
+		const [, y, z] = turned(back(turn), minus(eyes, add(place, turned(turn, heldAt(me, what, shapeOf(me.space(what)).middle, 180)))));
+		// Nobody holds it quite flat: the viewer still sees what it is.
+		return Math.max(-50, Math.min(50, (Math.atan2(z, y) * 180 * 0.75) / Math.PI));
+	});
+}
+
+/** Types on what is held: it comes up in front of the chest, a finger of the other hand goes over it, and the eyes stay on it. */
+export function typeOn(stage: Stage, { who, from, to, what }: Doing & { what: string }): void {
+	const me = stage.player(who), { body } = me, space = me.space(what), { front } = shapeOf(space), pressed = keys(from);
+	if (!me.sits(from) && Math.abs(body.turned) > 40 && Math.abs(body.turned) < 125) body.turn(Math.max(0, from - 0.05), Math.sign(body.turned) * 40);
+	body.lean([[from - 0.1, { chest: [-3, 0, 0] }], [from + 0.1, { chest: [6, -5, 0] }], [to, {}]]);
+	reads(me, what, from - 0.1, to + 0.1);
+	stage.watch(body.reach({ side: "L", from, to, tip: true, calm: true, goal: (frame) => {
+		const [x, off, z] = pressed(frame), wide = space.to[0] - space.from[0], high = space.to[2] - space.from[2];
+		return onThing(me, what, add(front, [x * wide, -off, z * high]), frame);
+	} }));
+	body.look(from, to, placeOfTarget({ who, what }, stage.player));
 }
 
 /** An arm that points goes to what it points at, wherever that moves, and a person who is pointed at notices. */

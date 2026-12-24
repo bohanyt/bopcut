@@ -14,14 +14,14 @@ type Foot = { place: Vec3[]; heading: number[] };
 /** How much of its length a leg uses at most: a knee is never quite straight. */
 const REACH = 0.99;
 /** The longest half step, as a share of the leg. */
-const HALF_STEP = 0.46;
+const HALF_STEP = 0.46, HALF_STEP_IN_SKIRT = 0.08;
 const mix = (a: number, b: number, share: number) => a + (b - a) * share;
 const unit = (a: Vec3): Vec3 => { const length = Math.hypot(...a) || 1; return [a[0] / length, a[1] / length, a[2] / length]; };
 const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
 /** The steps for a way that is known from its first frame to its last. `x`, `z`, `heading`: the body on each frame. */
 export function planFeet({ x, z, heading, legs, runs }: { x: readonly number[]; z: readonly number[]; heading: readonly number[]; legs: Legs; runs: (frame: number) => boolean }): Record<Side, Foot> & { /** 0 where both feet stand, up to 1 in the middle of a step. */ lifted: number[] } {
-	const frames = x.length, on = (frame: number) => Math.min(frames - 1, Math.max(0, Math.round(frame))), long = legs.R.hip[1] || 0.75;
+	const frames = x.length, on = (frame: number) => Math.min(frames - 1, Math.max(0, Math.round(frame))), long = legs.R.hip[1] || 0.75, half = legs.skirt ? HALF_STEP_IN_SKIRT : HALF_STEP;
 	const home = (side: Side, frame: number): Vec3 => { const i = on(frame), [hx, , hz] = legs[side].hip; return add([x[i], 0, z[i]], turned(turnOf(0, heading[i], 0), [hx * 1.2, 0, hz])); };
 	const speed = (frame: number) => { const i = on(frame), j = on(frame + 1); return j > i ? Math.hypot(x[j] - x[i], z[j] - z[i]) * RATE : 0; };
 	const feet: Record<Side, Foot> = { R: { place: [], heading: [] }, L: { place: [], heading: [] } }, lifted: number[] = [];
@@ -38,9 +38,9 @@ export function planFeet({ x, z, heading, legs, runs }: { x: readonly number[]; 
 			const next: Side = last === "R" ? "L" : "R", ahead = fast > 0.4 ? 1.5 : 0.2;
 			const goes: Side | null = off(next) > 1 && off(next) + ahead >= off(last) ? next : off(last) > 1 ? last : null;
 			if (goes) {
-				const steps = Math.max(4, Math.round(Math.min(runs(i) ? 0.2 : 0.27, fast > 0.4 ? (2 * HALF_STEP * long) / fast : 0.23) * RATE)), to = Math.min(frames - 1, i + steps), end = home(goes, to + (speed(to) > 0.4 ? steps / 2 : steps));
+				const steps = Math.max(4, Math.round(Math.min(runs(i) ? 0.2 : 0.27, fast > 0.4 ? (2 * half * long) / fast : 0.23) * RATE)), to = Math.min(frames - 1, i + steps), end = home(goes, to + (speed(to) > 0.4 ? steps / 2 : steps));
 				const { place, heading: way } = state[goes], far = Math.hypot(end[0] - place[0], end[2] - place[2]);
-				if (to > i) state[goes].step = { from: i, to, start: place, end, turnFrom: way, turnTo: heading[on(to + 2)], high: long * (0.06 + (runs(i) ? 0.22 : 0.17) * Math.min(1, far / long)) };
+				if (to > i) state[goes].step = { from: i, to, start: place, end, turnFrom: way, turnTo: heading[on(to + 2)], high: long * (0.06 + (runs(i) ? 0.22 : 0.17) * Math.min(1, far / long)) * (legs.skirt ? 0.5 : 1) };
 				last = goes;
 			}
 		}

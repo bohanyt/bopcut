@@ -74,3 +74,12 @@ test("alive says how much: 0 leaves whoever has nothing to do quite still", () =
 	expect(sway(2)).toBeGreaterThan(sway(0.5) * 2.5);
 	expect(read(3).problems).toEqual(["alive: 0 (still between actions) to 2 (restless), 1 when left out"]);
 });
+
+test("arms that do nothing are not two straight sticks", () => {
+	const person = ann(), bent = (side: string) => every.map((time) => Math.abs(valueAt(person, `part.Forearm${side}.rotationX`, time)));
+	for (const side of ["R", "L"]) {
+		expect(Math.min(...bent(side))).toBeGreaterThan(4);
+		expect(range(bent(side))).toBeGreaterThan(5);
+	}
+	expect(bent("R")).not.toEqual(bent("L"));
+});
