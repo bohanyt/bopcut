@@ -66,6 +66,11 @@ function turnDown(direction: Vec3): Matrix {
 	return [t * u * u + cos, w * sin, t * u * w, 0, -w * sin, cos, u * sin, 0, t * u * w, -u * sin, t * w * w + cos, 0, 0, 0, 0, 1];
 }
 
+/** The joints that say where a character's hands and head are, each with the one it hangs on and its place there (units), and how far the fingers reach past the wrist. */
+export type RigJoint = "Body" | "Chest" | "Head" | "ArmR" | "ForearmR" | "HandR" | "ArmL" | "ForearmL" | "HandL";
+export type Rig = { joints: Partial<Record<RigJoint, { on?: RigJoint; at: [number, number, number] }>>; hand: number };
+const RIG: readonly RigJoint[] = ["Body", "Chest", "Head", "ArmR", "ForearmR", "HandR", "ArmL", "ForearmL", "HandL"];
+
 export type OwnCharacter = {
 	/** The file, with the things it holds in its right hand (see buildBlockyCharacter). */
 	build: (props?: readonly PropName[]) => Uint8Array;
@@ -73,6 +78,7 @@ export type OwnCharacter = {
 	joints: ReadonlySet<string>; missing: JointName[];
 	/** How high its neck and hips are, in units; and its head beside a blocky one, 1 (as large, or smaller) to 2. */
 	neck: number; hips: number; head: number;
+	rig: Rig;
 };
 
 /** Whether a file starts as a GLB does. */
@@ -146,8 +152,20 @@ export function readOwnCharacter(glb: Uint8Array, parts: Readonly<Record<string,
 	}
 	const hip = middle(stands.get("LegR")?.place, stands.get("LegL")?.place)?.[1] ?? HIPS;
 
+	const rig: Rig = { joints: {}, hand: 0.08 };
+	for (const name of RIG) {
+		const stand = stands.get(name), above = stand?.on && stands.get(stand.on);
+		if (stand) rig.joints[name] = { ...(stand.on && { on: stand.on as RigJoint }), at: above ? at(above.turned, minus(stand.place, above.place)) : stand.place };
+	}
+	// The bone furthest out in the hand, and as much again as the last piece of a finger.
+	const wrist = found.get("HandR") ?? found.get("HandL"), wristAt = wrist !== undefined && placeOf(worlds.get(wrist)!);
+	if (wristAt) {
+		const fingers = (index: number): number => Math.max(Math.hypot(...minus(placeOf(worlds.get(index) ?? worlds.get(wrist)!), wristAt)), ...(nodes[index].children ?? []).map(fingers));
+		rig.hand = Math.min(0.3, Math.max(rig.hand, fingers(wrist) * size * 1.25));
+	}
+
 	return {
-		joints: new Set(found.keys()), missing: EXPECTED.filter((name) => !found.has(name)), neck: stands.get("Head")?.place[1] ?? NECK, hips: hip > 0.05 ? hip : HIPS, head: found.has("Head") && highest > top[1] ? Math.min(2, Math.max(1, ((highest - top[1]) * size) / HEAD)) : 1,
+		rig, joints: new Set(found.keys()), missing: EXPECTED.filter((name) => !found.has(name)), neck: stands.get("Head")?.place[1] ?? NECK, hips: hip > 0.05 ? hip : HIPS, head: found.has("Head") && highest > top[1] ? Math.min(2, Math.max(1, ((highest - top[1]) * size) / HEAD)) : 1,
 		build: (props = []) => {
 			const out = read(), list = (out.nodes ??= []), taken = new Set<string>([...JOINT_NAMES, "Character", ...props]);
 			// The names are the joints' now.

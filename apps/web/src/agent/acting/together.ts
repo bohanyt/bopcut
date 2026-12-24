@@ -1,0 +1,201 @@
+// What characters do with each other and with what they hold: offer, give, take, tap, look, lean in, check. Each winds up,
+// goes past and settles, steps nearer when it has to, and whoever it is done to reacts by themselves a moment later.
+import { propBoxes, type PropName } from "@/model3d/blocky-props";
+import { type Body, CARRY, type Pose, RATE, type Reach } from "./body";
+import { add, armLength, minus, size, turned, turnOf, unit, type Vec3 } from "./rig";
+
+/** What each does, whether it takes the arms and how long it lasts; `stays`: until the arms do something else. */
+export const TOGETHER = {
+	offer: { what: "holds out what they hold to somebody (at), who looks at it, and stays", hands: true, length: 0.8, stays: true },
+	give: { what: "hands over what they hold to somebody (at), who takes it", hands: true, length: 1 },
+	take: { what: "takes what somebody (at) holds", hands: true, length: 0.9 },
+	tap: { what: "taps a thing somebody holds, or a person's shoulder (at)", hands: true, length: 0.9 },
+	check: { what: "raises what they hold and reads it, and stays", hands: true, length: 0.8, stays: true },
+	look: { what: "looks at a person or a thing (at)", hands: false, length: 1.6 },
+	"lean-in": { what: "leans over to look closely (at)", hands: false, length: 1.6 },
+} as const satisfies Record<string, { what: string; hands: boolean; length: number; stays?: boolean }>;
+export type TogetherName = keyof typeof TOGETHER;
+export const TOGETHER_NAMES = Object.keys(TOGETHER) as TogetherName[];
+export const isTogether = (name: string): name is TogetherName => Object.hasOwn(TOGETHER, name);
+
+/** Somebody, a thing in somebody's hand, or a place (units). */
+export type Target = { who: string; what?: PropName } | { x: number; y: number; z: number };
+export type Player = { body: Body; /** How large the head is; 1: as a blocky one. */ head: number; holds: PropName | undefined; sits: (time: number) => boolean };
+type Stage = {
+	length: number;
+	player: (name: string) => Player;
+	/** Turns somebody to a place, as far as the viewer still sees the face. */
+	face: (name: string, time: number, place: { x: number; z: number }) => void;
+	/** When their arms are needed for something else, at the latest when the scene ends; a moment later when somebody takes what they hold. */
+	free: (name: string, after: number) => number;
+	/** They hold this from now on, or nothing. */
+	hold: (name: string, time: number, what: PropName | undefined) => void;
+	/** A hand that has to get somewhere, to tell when it does not. */
+	watch: (reach: Reach) => void;
+};
+type Doing = { who: string; from: number; to: number; at?: Target; what?: PropName };
+
+const frameOf = (time: number) => Math.round(time * RATE);
+/** Things with a side to read, which points away from whoever holds them up. */
+const READ: ReadonlySet<PropName> = new Set(["Phone", "Paper"]);
+const PIXEL = 1 / 16;
+/**
+ * The middle of a thing and of the side that is read, in the space of the wrist. An arm that is held out has the thing
+ * upright beyond the fist, so a fist as far on its other side (`beyond`) holds it in the very same place.
+ */
+function shapeOf(what: PropName): { middle: Vec3; front: Vec3; beyond: number } {
+	const boxes = propBoxes(what), least = (axis: number) => Math.min(...boxes.map(({ from }) => from[axis])) * PIXEL, most = (axis: number) => Math.max(...boxes.map(({ to }) => to[axis])) * PIXEL;
+	const middle = [0, 1, 2].map((axis) => (least(axis) + most(axis)) / 2) as Vec3;
+	return { middle, front: [middle[0], least(1), middle[2]], beyond: -2 * middle[1] };
+}
+/** A place on a thing somebody holds, turned over or not. */
+const onThing = ({ body }: Player, what: PropName, at: Vec3, frame: number): Vec3 => body.from("HandR", turned(turnOf(0, 0, body.easedAt(`part.${what}.rotationZ`, frame)), at), frame);
+
+/** Where a target is seen: a face, the middle of a thing, a place. */
+export function placeOfTarget(target: Target, player: Stage["player"]): (frame: number) => Vec3 {
+	if (!("who" in target)) return () => [target.x, target.y, target.z];
+	const them = player(target.who), { what } = target;
+	return what ? (frame) => onThing(them, what, shapeOf(what).middle, frame) : (frame) => add(them.body.placed("Head", frame).place, [0, 0.22, 0]);
+}
+
+const level = ([x, , z]: Vec3): Vec3 => [x, 0, z];
+const standsAt = ({ body }: Player, frame: number): Vec3 => { const { place } = body.placed("Body", frame); return level(place); };
+const LUNGE: Pose = { chest: [15, 9, 0], legL: [-16, 0, 0], shinL: [14, 0, 0], legR: [9, 0, 0] }, LEANS: Pose = { chest: [9, 6, 0], legL: [-9, 0, 0], shinL: [8, 0, 0], legR: [5, 0, 0] };
+const DRAWN: Pose = { chest: [-7, -7, 0], armR: [20, 0, -4], foreR: [-26, 0, 0], shinR: [8, 0, 0], legR: [-4, 0, 0] };
+
+/** How far from the middle of somebody a thing is held out to them: clear of their head. */
+const clear = ({ head }: Player) => 0.5 + 0.26 * head;
+/** How far apart two stand when one reaches for the other or for what they hold, so that neither heads meet nor an arm is quite straight. */
+const reachable = (me: Player, them: Player) => Math.max(armLength(me.body.rig, "R") * 0.8 + clear(them), (me.head + them.head) * 0.25 + 0.42);
+
+/** Steps up to somebody until they are `near` apart. Whoever sits stays. */
+function stepUp(me: Player, them: { x: number; z: number }, near: number, from: number): void {
+	const { body } = me, apart = Math.hypot(body.x - them.x, body.z - them.z), way = Math.min(1.8, apart - near);
+	if (way < 0.08 || me.sits(from)) return;
+	const start = Math.max(0, from - 0.24);
+	body.go(start, start + Math.max(0.36, way / 2.6), body.x + ((them.x - body.x) * way) / apart, body.z + ((them.z - body.z) * way) / apart, way > 1);
+}
+/** How far in front of them somebody's right hand gets to the middle, leaning a little. */
+const ahead = ({ body: { rig } }: Player) => 0.95 * Math.sqrt(Math.max(0, armLength(rig, "R") ** 2 - (rig.joints.ArmR?.at[0] ?? 0) ** 2)) + 0.1;
+/** A lean whose chest also turns the rest of the way to somebody: the feet stay half to the viewer. */
+function towards(pose: Pose, { body }: Player, them: { x: number; z: number }): Pose {
+	const rest = (((((Math.atan2(them.x - body.x, them.z - body.z) * 180) / Math.PI - body.turned + 180) % 360) + 360) % 360) - 180, [x, y, z] = pose.chest ?? [0, 0, 0];
+	return { ...pose, chest: [x, y + 0.75 * Math.max(-40, Math.min(40, rest)), z] };
+}
+/** Whoever something is done to: a start, then they look, and lean to it or away. */
+function react(them: Player, at: (frame: number) => Vec3, from: number, to: number, lean: number): void {
+	if (them.body.looksAt(from, to) || to - from < 0.2) return;
+	them.body.look(from, to, at);
+	them.body.lean([[from, { chest: [lean * -0.45, 0, 0] }], [from + 0.13, { chest: [lean, 0, 0] }], [to, {}]]);
+}
+/** In front of their own chest, by lengths of the arm from its shoulder. */
+const inFront = ({ body }: Player, ahead: number, down: number, across = 0.35) => { const long = armLength(body.rig, "R"); return (frame: number, shoulder: Vec3): Vec3 => add(shoulder, turned(turnOf(0, body.headingOn(frame), 0), [across * long, -down * long, ahead * long])); };
+
+/** The hand with the thing goes out to somebody. */
+function holdOut(stage: Stage, who: string, other: string, from: number, to: number): void {
+	const me = stage.player(who), them = stage.player(other);
+	stepUp(me, them.body, reachable(me, them), from);
+	stage.face(who, from - 0.12, them.body);
+	me.body.lean([[from - 0.24, DRAWN], [from, towards(LUNGE, me, them.body)], [from + 0.42, towards(LEANS, me, them.body)], [to, {}]]);
+	stage.watch(me.body.reach({
+		side: "R", from, to,
+		goal: (frame, shoulder) => {
+			// Between the two, where the other one's right hand gets to as well; it stays when they come nearer.
+			const stood = Math.min(frame, frameOf(from + 0.5)), theirs = standsAt(them, stood), way = unit(minus(standsAt(me, frame), theirs)), neck = them.body.placed("Head", frame).place[1];
+			return add([theirs[0], Math.min(shoulder[1] - 0.08, neck - 0.12), theirs[2]], way, clear(them) - 0.04);
+		},
+	}));
+}
+
+/** What is held goes from one hand to the other. `out`: it is held out already. */
+function handOver(stage: Stage, giver: string, taker: string, what: PropName, from: number, out: boolean): void {
+	const [gives, takes] = [stage.player(giver), stage.player(taker)], starts = out ? from : from + 0.24, meet = Math.min(starts + 0.42, stage.length - 0.12), met = frameOf(meet), { middle, beyond } = shapeOf(what);
+	if (!out) holdOut(stage, giver, taker, from, meet + 0.12);
+	const apart = Math.min(reachable(gives, takes), Math.hypot(gives.body.x - takes.body.x, gives.body.z - takes.body.z));
+	stepUp(takes, gives.body, apart - Math.max(0, clear(takes) - 0.04 - beyond - ahead(takes)), starts);
+	stage.face(taker, starts - 0.1, gives.body);
+	const thing = (frame: number) => (frame <= met ? onThing(gives, what, middle, frame) : onThing(takes, what, middle, frame));
+	for (const { body } of [gives, takes]) if (!body.looksAt(starts, meet)) body.look(starts - 0.12, meet + 0.45, thing);
+	takes.body.lean([[starts - 0.12, { chest: [-4, -5, 0], armR: [12, 0, 0] }], [starts, towards(LUNGE, takes, gives.body)], [meet, { chest: [-5, 0, 0] }], [meet + 0.24, {}]]);
+	// Once it is theirs, the hand no longer goes where the other one does.
+	stage.watch(takes.body.reach({ side: "R", from: starts, to: meet + 0.1, calm: true, goal: (frame) => gives.body.from("HandR", [0, -beyond, 0], Math.min(frame, met)) }));
+	takes.body.settle(meet, { armR: CARRY.armR, foreR: CARRY.foreR });
+	gives.body.settle(meet, { armR: [3, 0, -5], foreR: [-14, 0, 0] });
+	stage.hold(giver, meet, undefined);
+	stage.hold(taker, meet, what);
+}
+
+/** How far a tapping finger is from what it taps: on it at every tap. */
+const hover = (from: number, to: number) => (frame: number) => {
+	const time = frame / RATE, taps = Math.max(1, Math.floor((to - from - 0.2) / 0.34) + 1), next = Math.max(0, Math.min(taps - 1, Math.round((time - from) / 0.34))), apart = Math.min(1, Math.abs(time - from - next * 0.34) / 0.15);
+	return 0.15 * apart * apart * (3 - 2 * apart);
+};
+
+export function actTogether(stage: Stage, name: TogetherName, { who, from, to, at, what }: Doing): void {
+	const me = stage.player(who), { body } = me;
+	// Out of a pose that stays, such as crossed arms.
+	if (TOGETHER[name].hands && !me.sits(from)) body.settle(Math.max(0, from - 0.2), { armR: [3, 0, -5], armL: [3, 0, 5], foreR: [-14, 0, 0], foreL: [-14, 0, 0], ...(me.holds && CARRY) });
+	const person = at && "who" in at ? at.who : undefined;
+	/** Where the target stands. */
+	const stands = person ? stage.player(person).body : at && !("who" in at) ? at : body;
+	switch (name) {
+		case "offer": {
+			const them = stage.player(person!), ends = stage.free(who, from);
+			holdOut(stage, who, person!, from, ends);
+			if (!body.looksAt(from, ends)) body.look(from - 0.1, ends, placeOfTarget({ who: person! }, stage.player));
+			react(them, placeOfTarget({ who, what }, stage.player), from + 0.2, ends, 7);
+			return;
+		}
+		case "give": return handOver(stage, who, person!, what!, from, body.reachesOut(from));
+		case "take": return handOver(stage, person!, who, what!, from, stage.player(person!).body.reachesOut(from));
+		case "check": {
+			const ends = stage.free(who, from);
+			// Opened to the viewer, who would see the back of a head that looks down at the far hand.
+			if (!me.sits(from) && Math.abs(body.turned) > 40 && Math.abs(body.turned) < 125) body.turn(Math.max(0, from - 0.05), Math.sign(body.turned) * 40);
+			body.lean([[from - 0.1, { chest: [-3, 0, 0] }], [from + 0.05, { chest: [5, 0, 0] }], [ends, {}]]);
+			body.reach({ side: "R", from, to: ends, calm: true, goal: inFront(me, 0.6, 0.45, 0.55) });
+			if (READ.has(what!)) { body.ease(`part.${what}.rotationZ`, from, 180); body.ease(`part.${what}.rotationZ`, ends, 0); }
+			body.look(from + 0.06, ends, placeOfTarget({ who, what }, stage.player));
+			return;
+		}
+		case "look":
+		case "lean-in": {
+			if (!at) return;
+			if (person !== who) {
+				if (name === "lean-in" && person) stepUp(me, stands, 0.8 + 0.5 * stage.player(person).head, from);
+				stage.face(who, from + 0.05, stands);
+			}
+			body.look(from, to, placeOfTarget(at, stage.player));
+			if (name === "lean-in") body.lean([[from - 0.16, { chest: [-6, 0, 0] }], [from + 0.02, { chest: [21, 0, 0], legR: [-12, 0, 0], legL: [-12, 0, 0], shinR: [20, 0, 0], shinL: [20, 0, 0] }], [from + 0.4, { chest: [16, 0, 0], legR: [-8, 0, 0], legL: [-8, 0, 0], shinR: [14, 0, 0], shinL: [14, 0, 0] }], [to, {}]]);
+			return;
+		}
+		case "tap": {
+			const { what: thing } = at as { who: string; what?: PropName }, them = stage.player(person!), own = person === who, away = hover(from, to), starts = from - 0.26;
+			if (!own) { stepUp(me, them.body, thing && them.body.reachesOut(from) ? reachable(them, me) : Math.max(0.9, (me.head + them.head) * 0.25 + 0.2), starts); stage.face(who, starts, them.body); }
+			// A thing in the own hand comes near enough for the other one.
+			else body.reach({ side: "R", from: starts - 0.12, to: to + 0.1, calm: true, goal: inFront(me, 0.66, 0.55) });
+			// The hand that is free, and nearer.
+			const heading = (body.headingAt(from) * Math.PI) / 180, aside = (them.body.x - body.x) * Math.cos(heading) - (them.body.z - body.z) * Math.sin(heading), side = own || me.holds || aside > 0.35 ? "L" : "R";
+			const spot = thing ? shapeOf(thing).front : undefined;
+			const goal = (frame: number, mine: Vec3): Vec3 => {
+				if (spot) return onThing(them, thing!, add(spot, [0, -away(frame), 0]), frame);
+				const shoulder = (["ArmR", "ArmL"] as const).map((joint) => them.body.placed(joint, frame).place).sort((a, b) => size(minus(a, mine)) - size(minus(b, mine)))[0];
+				return add(shoulder, unit(add(level(minus(mine, shoulder)), [0, 0.1, 0])), 0.13 + away(frame));
+			};
+			stage.watch(body.reach({ side, from: starts, to, tip: true, calm: true, goal }));
+			body.lean([[starts - 0.1, { chest: [-3, 0, 0] }], [starts + 0.05, { chest: [thing && !own ? 8 : 3, side === "R" ? 10 : -10, 0] }], [to, {}]]);
+			if (!body.looksAt(starts, to)) body.look(starts, to, placeOfTarget(at!, stage.player));
+			if (!own) react(them, thing ? placeOfTarget(at!, stage.player) : placeOfTarget({ who }, stage.player), from + 0.08, Math.min(stage.length, to + 0.4), thing ? 7 : -6);
+		}
+	}
+}
+
+/** An arm that points goes to what it points at, wherever that moves, and a person who is pointed at notices. */
+export function pointAt(stage: Stage, { who, from, to, at }: Doing): void {
+	if (!at) return;
+	const { body } = stage.player(who), seen = placeOfTarget(at, stage.player), long = armLength(body.rig, "R") * 0.985;
+	stage.face(who, from - 0.1, "who" in at ? stage.player(at.who).body : at);
+	body.reach({ side: "R", from, to, goal: (frame, shoulder) => add(shoulder, unit(minus(seen(frame), shoulder)), long) });
+	body.look(from - 0.08, to, seen);
+	if ("who" in at && at.who !== who && !at.what) react(stage.player(at.who), placeOfTarget({ who }, stage.player), from + 0.16, Math.min(stage.length, to + 0.4), -8);
+}

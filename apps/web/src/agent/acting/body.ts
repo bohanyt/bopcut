@@ -1,7 +1,10 @@
 // How a blocky character moves: gestures set the poses its joints go for, and every joint follows like a spring with
 // its own weight, so nothing starts or stops dead, forearms drag behind and a turn begins with the head. The result is
 // ordinary keyframes of the clip (`part.<name>.*`, its place and turn), thinned to what a straight line cannot say.
+// A hand can also reach for something in the scene, and the head look at it: solved on every frame, after the body has
+// moved, so the hand stays there while the character leans, and the arm swings past and settles as the rest does.
 import type { AgentKeyframe } from "../elements";
+import { add, after, anglesOf, back, between, BLOCKY_RIG, minus, nearestAngles, type Placed, type Rig, type RigJoint, type Side, size, solveArm, turned, turnOf, unit, type Vec3 } from "./rig";
 
 export const RATE = 30;
 type Angles = readonly [number, number, number];
@@ -57,6 +60,16 @@ export function thin(values: readonly number[], off: number): number[] {
 }
 
 type Step = { time: number; value: number };
+/** A hand that goes to a place in the scene and stays there. `goal`: where, at a frame, for its wrist or, with `tip`, for the end of the hand. */
+export type Reach = { side: Side; from: number; to: number; goal: (frame: number, shoulder: Vec3) => Vec3; tip?: boolean; /** It stops there, instead of swinging past. */ calm?: boolean; /** How near it came, in units. */ off?: number };
+type Look = { from: number; to: number; at: (frame: number) => Vec3 };
+/** Every value on every frame. */
+type Motion = { times: number[]; joints: Record<Joint, number[][]>; heading: number[]; up: number[]; x: number[]; z: number[]; eased: Map<string, number[]> };
+const REACHES = [3.4, 0.55, 2] as const, REACHES_CALMLY = [4.4, 0.92, 3] as const, LOOKS = [6, 0.72, 2] as const;
+/** How far a head turns aside and up or down, in degrees. */
+const HEAD_ASIDE = 68, HEAD_UP = 34;
+const NAMED = Object.fromEntries(Object.entries(JOINTS).map(([joint, name]) => [name, joint])) as Partial<Record<RigJoint, Joint>>;
+const limit = (value: number, most: number) => Math.max(-most, Math.min(most, value));
 /** A walk or a run between two times. */
 type Stride = { from: number; to: number; run: boolean };
 
@@ -67,13 +80,25 @@ export class Body {
 	private readonly turns: Step[];
 	private readonly places: { from: number; to: number; x: number; z: number }[] = [];
 	private readonly shown = new Map<string, { time: number; value: number | boolean }[]>();
+	/** What is added to the pose: a lean goes on while the hands and the head do something else. */
+	private readonly added = new Map<string, Step[][]>();
+	private readonly eased = new Map<string, Step[]>();
+	private readonly reaches: (Reach & { share?: number[] })[] = [];
+	private readonly looks: Look[] = [];
+	private readonly solved = { R: new Set<number>(), L: new Set<number>() };
+	private motion?: Motion;
+	private done = false;
+	readonly rig: Rig;
+	private readonly halfLeg: number;
 	/** What the character goes back to after a gesture. */
 	private base: Required<Pose>;
 	x: number; z: number;
 	turned: number;
 
 	/** `seed` keeps characters side by side from breathing in step. */
-	constructor(readonly length: number, readonly start: { x: number; z: number; turned: number }, base: Pose, private readonly seed: number) {
+	constructor(readonly length: number, readonly start: { x: number; z: number; turned: number }, base: Pose, private readonly seed: number, { rig = BLOCKY_RIG, halfLeg = HALF_LEG }: { rig?: Rig; /** In units. */ halfLeg?: number } = {}) {
+		this.rig = rig;
+		this.halfLeg = halfLeg;
 		this.base = { ...REST, ...base };
 		({ x: this.x, z: this.z, turned: this.turned } = start);
 		this.turns = [{ time: 0, value: start.turned }];
@@ -96,6 +121,25 @@ export class Body {
 	/** Back to what the character does otherwise, all of it or these joints. */
 	back(time: number, ...joints: Joint[]): void {
 		this.pose(time, joints.length ? Object.fromEntries(joints.map((joint) => [joint, this.base[joint]])) : this.base);
+	}
+	/** Adds these poses to whatever the joints do, each from its time on. Several go on at once. */
+	lean(poses: readonly (readonly [number, Pose])[]): void {
+		for (const joint of Object.keys(JOINTS) as Joint[]) AXES.forEach((axis, i) => {
+			if (!poses.some(([, pose]) => pose[joint]?.[i])) return;
+			const key = `${joint}.${axis}`, steps = [{ time: 0, value: 0 }, ...poses.map(([time, pose]) => ({ time: Math.max(0, time), value: pose[joint]?.[i] ?? 0 }))];
+			this.added.set(key, [...(this.added.get(key) ?? []), steps]);
+		});
+	}
+	reach(reach: Reach): Reach { this.reaches.push(reach); return reach; }
+	/** Whether the right hand is held out at a time. */
+	reachesOut(time: number): boolean { return this.reaches.some(({ side, from, to, calm }) => side === "R" && !calm && from < time - 0.2 && to > time); }
+	look(from: number, to: number, at: (frame: number) => Vec3): void { this.looks.push({ from, to, at }); }
+	looksAt(from: number, to: number): boolean { return this.looks.some((look) => look.from < to && look.to > from); }
+	/** A setting that goes softly from value to value. */
+	ease(path: string, time: number, value: number): void {
+		const list = this.eased.get(path) ?? [{ time: 0, value: 0 }];
+		list.push({ time: Math.max(0, time), value });
+		this.eased.set(path, list);
 	}
 	hop(at: number, height: number, length: number): void { this.hops.push({ at, height, length }); }
 	/** Turns to face `heading` (0: the camera, 90: the picture's right), the short way. */
@@ -131,14 +175,18 @@ export class Body {
 		return this.turns.reduce((value, step) => (step.time <= time + 0.05 ? step.value : value), this.turns[0].value);
 	}
 
-	/** `pixels`: canvas pixels in one unit. `halfLeg`: of whoever it is, in units. */
-	keyframes(pixels: number, halfLeg = HALF_LEG): AgentKeyframe[] {
-		const frames = Math.max(2, Math.round(this.length * RATE) + 1), times = Array.from({ length: frames }, (_, i) => i / RATE);
-		const held = (steps: readonly Step[]) => {
-			const sorted = [...steps].sort((a, b) => a.time - b.time);
-			let next = 0, value = sorted[0]?.value ?? 0;
-			return times.map((time) => { while (next < sorted.length && sorted[next].time <= time + 1e-6) value = sorted[next++].value; return value; });
-		};
+	/** The value of each frame when it jumps from step to step. */
+	private held(steps: readonly Step[], times: readonly number[]): number[] {
+		const sorted = [...steps].sort((a, b) => a.time - b.time);
+		let next = 0, value = sorted[0]?.value ?? 0;
+		return times.map((time) => { while (next < sorted.length && sorted[next].time <= time + 1e-6) value = sorted[next++].value; return value; });
+	}
+
+	/** The body on every frame, before any hand reaches for something. */
+	private moves(): Motion {
+		if (this.motion) return this.motion;
+		const { halfLeg } = this, frames = Math.max(2, Math.round(this.length * RATE) + 1), times = Array.from({ length: frames }, (_, i) => i / RATE), held = (steps: readonly Step[]) => this.held(steps, times);
+		const extra = (key: string) => this.added.get(key)?.map(held).reduce((sum, values) => sum.map((value, i) => value + values[i]));
 		const goal = {} as Record<Joint, number[][]>;
 		for (const joint of Object.keys(JOINTS) as Joint[]) goal[joint] = AXES.map((axis) => held(this.goals.get(`${joint}.${axis}`) ?? []));
 		const up = times.map(() => 0);
@@ -172,11 +220,14 @@ export class Body {
 			goal.armR[2][i] -= 2 * breath;
 			goal.armL[2][i] += 2 * breath;
 		});
-		const moved = Object.fromEntries((Object.keys(JOINTS) as Joint[]).map((joint) => [joint, goal[joint].map((values) => spring(values, SPRINGS[joint]))])) as Record<Joint, number[][]>;
+		const moved = Object.fromEntries((Object.keys(JOINTS) as Joint[]).map((joint) => [joint, goal[joint].map((values, axis) => {
+			const more = extra(`${joint}.${AXES[axis]}`);
+			return spring(more ? values.map((value, i) => value + more[i]) : values, SPRINGS[joint]);
+		})])) as Record<Joint, number[][]>;
 		for (const side of ["R", "L"] as const) {
 			// The forearm trails the upper arm's speed; elbows and knees do not bend the wrong way.
-			const upper = moved[`arm${side}`][0];
-			const dragged = goal[`fore${side}`][0].map((value, i) => value - Math.max(-26, Math.min(26, (upper[i] - upper[Math.max(0, i - 1)]) * RATE * 0.045)));
+			const upper = moved[`arm${side}`][0], more = extra(`fore${side}.X`);
+			const dragged = goal[`fore${side}`][0].map((value, i) => value + (more?.[i] ?? 0) - Math.max(-26, Math.min(26, (upper[i] - upper[Math.max(0, i - 1)]) * RATE * 0.045)));
 			moved[`fore${side}`][0] = spring(dragged, SPRINGS[`fore${side}`]).map((value) => Math.min(3, Math.max(-128, value)));
 			moved[`shin${side}`][0] = moved[`shin${side}`][0].map((value) => Math.max(-2, value));
 		}
@@ -197,7 +248,94 @@ export class Body {
 			const reach = (["R", "L"] as const).map((side) => { const thigh = radians(moved[`leg${side}`][0][i]); return halfLeg * (Math.cos(thigh) + Math.cos(thigh + radians(moved[`shin${side}`][0][i]))); });
 			up[i] -= 2 * halfLeg - Math.max(...reach);
 		});
+		const along = (axis: "x" | "z") => (this.places.length ? spring(times.map((time) => this.placeAt(time)[axis]), [6, 0.95, 2]) : times.map(() => this.start[axis]));
+		this.motion = { times, joints: moved, heading, up, x: along("x"), z: along("z"), eased: new Map([...this.eased].map(([path, steps]) => [path, spring(held(steps), [3.6, 0.8, 1])])) };
+		return this.motion;
+	}
 
+	/** Where a joint is at a frame, its hand already where it reaches. A joint it has not is where it would be. */
+	placed(joint: RigJoint, frame: number): Placed {
+		const { joints, heading, up, x, z } = this.moves(), i = Math.max(0, Math.min(heading.length - 1, frame)), own = this.rig.joints[joint];
+		const above: Placed = own?.on ? this.placed(own.on, i) : { place: [x[i], up[i], z[i]], turn: turnOf(0, heading[i], 0) }, place = add(above.place, turned(above.turn, own?.at ?? BLOCKY_RIG.joints[joint]!.at));
+		const mine = NAMED[joint];
+		if (!own || !mine) return { place, turn: above.turn };
+		if (joint !== "Body" && joint !== "Chest" && joint !== "Head") this.solve(joint.endsWith("R") ? "R" : "L", i);
+		return { place, turn: after(above.turn, turnOf(joints[mine][0][i], joints[mine][1][i], joints[mine][2][i])) };
+	}
+	/** A place seen from a joint that is turned with the character, such as a thing in its hand. */
+	from(joint: RigJoint, at: Vec3, frame: number): Vec3 { const { place, turn } = this.placed(joint, frame); return add(place, turned(turn, at)); }
+	easedAt(path: string, frame: number): number { const values = this.moves().eased.get(path); return values ? values[Math.max(0, Math.min(values.length - 1, frame))] : 0; }
+	headingOn(frame: number): number { const { heading } = this.moves(); return heading[Math.max(0, Math.min(heading.length - 1, frame))]; }
+
+	private share(from: number, to: number, springs: readonly [number, number, number]): number[] {
+		return spring(this.held([{ time: -1, value: 0 }, { time: from <= 0.05 ? 0 : from, value: 1 }, { time: to, value: 0 }], this.moves().times), springs);
+	}
+	/** Turns an arm to what it reaches for. What it reaches for may hang on another arm, which is solved first; two that wait for each other see the pose. */
+	private solve(side: Side, i: number): void {
+		if (this.solved[side].has(i)) return;
+		this.solved[side].add(i);
+		const { joints } = this.moves(), own = this.rig.joints[`Arm${side}`], arm = joints[`arm${side}`], fore = joints[`fore${side}`];
+		const near = this.reaches.filter((reach) => reach.side === side && (reach.share ??= this.share(reach.from, reach.to, reach.calm ? REACHES_CALMLY : REACHES))[i] > 1e-3);
+		if (!own || !near.length) return;
+		const above: Placed = own.on ? this.placed(own.on, i) : { place: [this.motion!.x[i], this.motion!.up[i], this.motion!.z[i]], turn: turnOf(0, this.motion!.heading[i], 0) };
+		const shoulder = add(above.place, turned(above.turn, own.at)), inside = (at: Vec3) => turned(back(above.turn), minus(at, shoulder));
+		const forearm = this.rig.joints[`Forearm${side}`]?.at ?? [0, 0, 0], hand = this.rig.joints[`Hand${side}`]?.at ?? [0, -0.1, 0];
+		const wrist = (upper: readonly number[], lower: readonly number[]) => add(shoulder, turned(above.turn, turned(upper, add(forearm, turned(lower, hand)))));
+		let both = [turnOf(arm[0][i], arm[1][i], arm[2][i]), turnOf(fore[0][i], fore[1][i], fore[2][i])] as const;
+		const goals = near.map((reach) => {
+			const goal = reach.goal(i, shoulder);
+			let stop = goal, way = unit(minus(goal, shoulder));
+			for (let step = 0; reach.tip && step < 4; step++) {
+				stop = add(goal, way, -this.rig.hand);
+				const { arm: turn, bend } = solveArm(this.rig, side, inside(stop));
+				way = turned(above.turn, turned(after(turn, turnOf(-bend, 0, 0)), unit(hand)));
+			}
+			// The arm swings there from wherever it was, and a little past it.
+			const share = Math.min(1.2, reach.share![i]), { arm: turn, bend } = solveArm(this.rig, side, inside(stop));
+			both = [between(both[0], turn, share), between(both[1], turnOf(-bend, 0, 0), Math.min(1.05, share))];
+			return { reach, stop, share };
+		});
+		both.forEach((each, joint) => anglesOf(each).forEach((angle, axis) => { (joint ? fore : arm)[axis][i] = angle; }));
+		const there = wrist(...both);
+		for (const { reach, stop, share } of goals) if (Math.abs(share - 1) < 0.06) reach.off = Math.min(reach.off ?? Number.POSITIVE_INFINITY, size(minus(there, stop)));
+	}
+
+	/** Every hand and the head where they belong. All bodies of a scene have moved by then, as one may reach for another. */
+	settleAll(): void {
+		if (this.done) return;
+		this.done = true;
+		const { times, joints } = this.moves();
+		for (const side of ["R", "L"] as const) {
+			times.forEach((_, i) => this.solve(side, i));
+			if (!this.reaches.some((reach) => reach.side === side)) continue;
+			for (const joint of [`arm${side}`, `fore${side}`] as const) {
+				let last: Vec3 = [...REST[joint]];
+				times.forEach((_, i) => { last = nearestAngles([joints[joint][0][i], joints[joint][1][i], joints[joint][2][i]], last); last.forEach((angle, axis) => { joints[joint][axis][i] = angle; }); });
+			}
+		}
+		if (!this.looks.length || !this.rig.joints.Head) return;
+		const looks = this.looks.map((look) => ({ ...look, share: this.share(look.from, look.to, LOOKS) }));
+		times.forEach((_, i) => {
+			const head = this.rig.joints.Head!, above = head.on ? this.placed(head.on, i) : { place: [0, 0, 0] as Vec3, turn: turnOf(0, this.headingOn(i), 0) }, eyes = add(this.placed("Head", i).place, [0, 0.25, 0]);
+			let aside = 0, up = 0, most = 0;
+			for (const { at, share } of looks) {
+				if (Math.abs(share[i]) < 1e-3) continue;
+				const [x, y, z] = turned(back(above.turn), minus(at(i), eyes));
+				aside += (limit((Math.atan2(x, z) * 180) / Math.PI, HEAD_ASIDE) * 0.9 - aside) * share[i];
+				// The eyes do the rest of the way down, so the face stays seen.
+				up += (limit((Math.atan2(-y, Math.hypot(x, z)) * 180) / Math.PI, HEAD_UP / 0.65) * 0.65 - up) * share[i];
+				most = Math.max(most, Math.min(1, share[i]));
+			}
+			// A nod goes on while it looks; a glance aside does not.
+			joints.head[0][i] = limit(joints.head[0][i] + up, 48);
+			joints.head[1][i] = limit(joints.head[1][i] * (1 - 0.8 * most) + aside, 76);
+		});
+	}
+
+	/** `pixels`: canvas pixels in one unit. */
+	keyframes(pixels: number): AgentKeyframe[] {
+		this.settleAll();
+		const { times, joints: moved, heading, up, x, z, eased } = this.moves();
 		const keys: AgentKeyframe[] = [];
 		const write = (path: string, values: readonly number[], off: number) => {
 			for (const i of thin(values, off)) keys.push({ path, time: Math.round(times[i] * 1e4) / 1e4, value: Math.round(values[i] * 1000) / 1000, easing: "linear" });
@@ -208,7 +346,8 @@ export class Body {
 		});
 		write("rotationY", heading, 0.4);
 		write("transform.positionY", up.map((value) => -value * pixels), 0.8);
-		if (this.places.length) for (const axis of ["x", "z"] as const) write(`transform.position${axis.toUpperCase()}`, spring(times.map((time) => this.placeAt(time)[axis] * pixels), [6, 0.95, 2]), 0.8);
+		if (this.places.length) for (const [axis, values] of [["X", x], ["Z", z]] as const) write(`transform.position${axis}`, values.map((value) => value * pixels), 0.8);
+		for (const [path, values] of eased) write(path, values, 0.4);
 		for (const [path, list] of this.shown) {
 			const sorted = [...list].sort((a, b) => a.time - b.time).filter(({ time }) => time < this.length);
 			// Of several at one moment, the last one said counts.

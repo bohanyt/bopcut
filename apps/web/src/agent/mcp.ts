@@ -836,7 +836,8 @@ export const MCP_TOOLS = [
 						faces: { type: "string", description: `A name, or ${FACES.join(", ")}. Left out: each other, half to the camera.` }, holds: { type: "string", enum: [...PROPS] },
 					} } },
 					actions: { type: "array", items: { type: "object", additionalProperties: false, required: ["who", "do"], properties: {
-						who: { type: "string" }, do: { type: "string", enum: [...ACTIONS] }, when: { type: ["number", "string"] }, until: { type: ["number", "string"] },
+						who: { type: "string" }, do: { type: "string", enum: [...ACTIONS], description: "offer holds out what they hold, and it stays there until somebody takes it; check reads it. The other person looks and leans in by themselves." },
+						at: { type: "string", description: "offer, give, take, tap, look, lean-in, point: a person, a thing somebody holds (Phone), or for look a spot or camera. Left out: the only other person." }, when: { type: ["number", "string"] }, until: { type: ["number", "string"] },
 						to: { type: "string", description: "walk, run: the spot." }, faces: { type: "string" }, what: { type: "string", enum: [...PROPS], description: "take-out." },
 					} } },
 					shots: { type: "array", description: "Leave out to have the camera follow who speaks.", items: { type: "object", additionalProperties: false, required: ["shot"], properties: {
