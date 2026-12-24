@@ -5,7 +5,7 @@ import type { Box } from "@/model3d/named-parts";
 import type { AgentKeyframe } from "../elements";
 import { RATE, thin } from "./body";
 import { add, after, anglesOf, back, between, inThere, LEVEL, minus, nearestAngles, type Placed, turned, turnOf, type Vec3, type Where } from "./rig";
-import { freely, heldAt, isProp, LIES, overPath, type Put, tiltPath, type Player } from "./together";
+import { freely, isProp, LIES, liesIn, type Put, type Player } from "./together";
 
 type Holder = Player & { held: readonly { from: number; what?: string }[] };
 /** Seconds in which a thing leaves the way of the hand for the way into a slot. */
@@ -29,9 +29,9 @@ export function carried(people: readonly Holder[], length: number, pixels: numbe
 		const { what } = run[0], thing = own(what), { offset, scale, turn: stands } = thing, pull = run[0].holder.pulls.find((each) => each.what === what && Math.abs(run[0].from - each.to) < 3 && run[0].from >= each.from && run[0].from <= each.to), first = Math.round((pull?.from ?? run[0].from) * RATE), { holder: lets, to: until } = run.at(-1)!, put = lets.puts.find((each) => each.what === what && Math.abs(each.to - until) < 1 / RATE), last = Math.max(first + 1, Math.round((put ? Math.min(put.ends, length) : until) * RATE)), places: Vec3[] = [], angles: Vec3[] = [];
 		let before: Placed | undefined, lies: Placed | undefined, passed = 0;
 		for (let frame = first; frame <= last; frame++) {
-			const at = run.findLastIndex(({ from }) => Math.round(from * RATE) <= frame), { holder, from } = run[Math.max(0, at)], over = holder.body.easedAt(overPath(what), frame), tilt = holder.body.aimedAt(tiltPath(what), frame), hand = holder.body.placed("HandR", frame);
+			const at = run.findLastIndex(({ from }) => Math.round(from * RATE) <= frame), { holder, from } = run[Math.max(0, at)], lying = liesIn(holder, what, frame), hand = holder.body.placed("HandR", frame);
 			const free = freely(holder, what, frame);
-			let place = free ? add(free.place, turned(free.turn, free.pivot), -1) : add(hand.place, turned(hand.turn, heldAt(holder, what, offset, over, tilt))), turn = after(free ? free.turn : after(hand.turn, after(turnOf(tilt, 0, over), LIES)), stands);
+			let place = free ? add(free.place, turned(free.turn, free.pivot), -1) : add(hand.place, turned(hand.turn, add(lying.place, turned(lying.turn, offset)))), turn = after(free ? free.turn : after(hand.turn, after(lying.turn, LIES)), stands);
 			if (at > 0 && Math.round(from * RATE) === frame) passed = frame;
 			const share = passed ? (frame - passed + 1) / (PASSES + 1) : 1;
 			if (before && share < 1) { place = add(before.place, add(place, before.place, -1), share); turn = between(before.turn, turn, share); }

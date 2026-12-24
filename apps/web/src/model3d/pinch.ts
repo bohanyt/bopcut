@@ -27,7 +27,7 @@ export function pinchOf(finger: readonly Vec3[], thumb: readonly Vec3[], thick: 
 		const ends = (ACROSS - bend) / (bend * more);
 		let turn = 0, at = row[0];
 		const bends = [bend, bend * 1.08 * ends, bend * 0.7 * ends];
-		row.slice(1).forEach((joint, i, rest) => { turn += bends[i]; at = add(at, turned(turnOf(0, 0, turn), minus(joint, row[i])), i === rest.length - 1 ? 0.75 : 1); });
+		row.slice(1).forEach((joint, i, rest) => { turn += bends[i] ?? 0; at = add(at, turned(turnOf(0, 0, turn), minus(joint, row[i])), i === rest.length - 1 ? 0.75 : 1); });
 		// The side of its end that looks back at the thumb.
 		const spot = add(at, turned(turnOf(0, 0, turn), [1, 0, 0]), thick), top = spot[1] + between;
 		let goal = minus([spot[0], top + thick, spot[2]], base);

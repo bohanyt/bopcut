@@ -1,11 +1,11 @@
 // What characters do with each other and with what they hold: offer, give, take, tap, look, lean in, check. Each winds up,
 // goes past and settles, steps nearer when it has to, and whoever it is done to reacts by themselves a moment later.
-import { type Closed, handleIn, heldInLine } from "@/model3d/closing";
+import { type Closed, handleIn, heldInLine, type InLine } from "@/model3d/closing";
 import { inHand, propBoxes, PROPS, propSpace, type PropName, type Space } from "@/model3d/blocky-props";
 import type { OwnThing } from "@/model3d/own-thing";
 import { pinchAround } from "@/model3d/pinch";
 import { type Body, CARRY, type Pose, RATE, type Reach } from "./body";
-import { acrossBy, add, after, armLength, back, minus, elbowOut, handTurn, shoulderAt, size, solveArm, swingCost, swung, type Side, type Turn, turned, turnOf, unit, type Vec3, wristOf } from "./rig";
+import { acrossBy, add, after, armLength, back, between, minus, elbowOut, handTurn, shoulderAt, size, solveArm, swingCost, swung, type Placed, type Side, type Turn, turned, turnOf, unit, type Vec3, wristOf } from "./rig";
 
 /** What each does, whether it takes the arms and how long it lasts; `stays`: until the arms do something else. */
 export const TOGETHER = {
@@ -26,7 +26,7 @@ export const isTogether = (name: string): name is TogetherName => Object.hasOwn(
 export type Target = { who: string; what?: string } | { x: number; y: number; z: number; front?: Vec3; /** The thing that stands there, and which part of it. */ thing?: string; part?: string };
 /** A thing on its way into something: on it from `from`, let go at `to`, and there until `ends`. `way`: where its file's zero is and how it is turned, upright as it is, on a frame. */
 export type Put = { what: string; from: number; to: number; ends: number; way: (frame: number) => { place: Vec3; turn: Turn } };
-export type Player = { body: Body; /** How large the head is; 1: as a blocky one. */ head: number; holds: string | undefined; sits: (time: number) => boolean; /** The room each thing takes in a hand. */ space: (what: string) => Space; /** What a thing made elsewhere is like. */ own: (what: string) => OwnThing; /** How far things made elsewhere are turned over in this hand, at the end of what is planned. */ over: Map<string, number>; /** What they put into something. */ puts: Put[]; /** What they take out of something: on its way until `to`. */ pulls: Put[]; /** How their right hand closes for a while instead of around what it holds. */ grips: { from: number; to: number; closed: Closed }[] };
+export type Player = { body: Body; /** How large the head is; 1: as a blocky one. */ head: number; holds: string | undefined; sits: (time: number) => boolean; /** The room each thing takes in a hand. */ space: (what: string) => Space; /** What a thing made elsewhere is like. */ own: (what: string) => OwnThing; /** How far things made elsewhere are turned over in this hand, at the end of what is planned. */ over: Map<string, number>; /** What they put into something. */ puts: Put[]; /** What they take out of something: on its way until `to`. */ pulls: Put[]; /** How their right hand closes for a while instead of around what it holds. */ grips: { from: number; to: number; closed: Closed }[]; /** When something level goes on in line with their fingers; `far`: held at its other end. */ lines: { what: string; from: number; to: number; far: boolean }[] };
 type Stage = {
 	length: number;
 	player: (name: string) => Player;
@@ -91,11 +91,37 @@ export function freely({ body, own }: Pick<Player, "body" | "own">, what: string
 	const at: Vec3 = (!palm && hookOf(body.rig)) || [0, -(palm ? 0.55 : 0.75) * hand, 0];
 	return { place: add(add(place, turned(turn, at)), [0, palm ? (fingers ? body.rig.palm ?? 0.02 : 0.125) : 0, 0]), turn: turnOf(0, body.headingOn(frame) + body.easedAt(overPath(what), frame), 0), pivot: free.pivot };
 }
+/** How something flat that is held level is held in line with the fingers, as a key is, by a hand that can. */
+const lineOf = (me: Player, what: string | undefined) => {
+	const { digits } = me.body.rig;
+	if (!pinches(me, what) || !digits) return undefined;
+	const { from, to, level } = me.space(what);
+	const line = level ? heldInLine(digits, { long: to[0] - from[0], high: to[2] - from[2], thick: to[1] - from[1] }) : undefined;
+	// The end of the finger goes a little aside: seen from above, the thing goes on as the arm does, not as the finger, and its corner stays out of the knuckle.
+	return line && { ...line, ahead: unit(add([0, -1, 0], line.over, line.over[1])), deep: 0.75 * line.deep };
+};
+/** Where it is held then, in the space it is made in, and how that space is turned in the hand: its length along the fingers, its front to the thumb. */
+function lineUp(me: Player, what: string, line: InLine, far: boolean): { held: Vec3; turn: Turn } {
+	const { from, to } = me.space(what), { middle } = shapeOf({ from, to }), [a, b, c] = [far ? minus([0, 0, 0], line.ahead) : line.ahead, minus([0, 0, 0], line.over), crossed(line.over, far ? minus([0, 0, 0], line.ahead) : line.ahead)];
+	return { held: [far ? to[0] - line.deep : from[0] + line.deep, middle[1], middle[2]], turn: [a[0], b[0], c[0], a[1], b[1], c[1], a[2], b[2], c[2]] };
+}
+/** Seconds in which something goes over from the way it is held to the way in line with the fingers, or back. */
+const LINES_UP = 0.3;
+/** How the space a thing is made in lies in the hand that holds it, on a frame. */
+export function liesIn(me: Player, what: string, frame: number): Placed {
+	const over = me.body.easedAt(overPath(what), frame), tilt = me.body.aimedAt(tiltPath(what), frame), zero = heldAt(me, what, [0, 0, 0], over, tilt), plain = turnOf(tilt, 0, over), time = frame / RATE;
+	const lined = me.lines.findLast((each) => each.what === what && time > each.from - LINES_UP && time < each.to + LINES_UP), line = lined && lineOf(me, what);
+	if (!line) return { place: zero, turn: plain };
+	const { held, turn: along } = lineUp(me, what, line, lined.far), part = Math.min(1, 1 - (lined.from - time) / LINES_UP, 1 - (time - lined.to) / LINES_UP), share = part * part * (3 - 2 * part), { middle } = shapeOf(me.space(what));
+	const turn = between(plain, along, share), one = add(zero, turned(plain, middle)), other = add(line.at, turned(along, minus(middle, held)));
+	return { place: minus(add(one, minus(other, one), share), turned(turn, middle)), turn };
+}
 /** A place on a thing somebody holds, turned over or not. */
 const onThing = (them: Player, what: string, at: Vec3, frame: number): Vec3 => {
 	const free = freely(them, what, frame);
 	if (free) return add(free.place, turned(free.turn, minus(turned(back(LIES), minus(at, them.own(what).offset)), free.pivot)));
-	return them.body.from("HandR", heldAt(them, what, at, them.body.easedAt(overPath(what), frame), them.body.aimedAt(tiltPath(what), frame)), frame);
+	const { place, turn } = liesIn(them, what, frame);
+	return them.body.from("HandR", add(place, turned(turn, at)), frame);
 };
 
 /** Where a target is seen: a face, the middle of a thing, a place. */
@@ -196,13 +222,31 @@ function react(them: Player, at: (frame: number) => Vec3, from: number, to: numb
 /** In front of their own chest, by lengths of the arm from its shoulder. */
 const inFront = ({ body }: Player, ahead: number, down: number, across = 0.35) => { const long = armLength(body.rig, "R"); return (frame: number, shoulder: Vec3): Vec3 => add(shoulder, turned(turnOf(0, body.headingOn(frame), 0), [across * long, -down * long, ahead * long])); };
 
+/** So long a hand keeps still after somebody took something level from it, in seconds: the other one closes on it as it was. */
+const LETS_GO = 0.18;
+/** From the right shoulder of one to that of another who looks at them: two right arms are in line on it. */
+function acrossTo(me: Player, them: Player, frame: number): { from: Vec3; to: Vec3 } {
+	const [mine, theirs] = [standsAt(me, frame), standsAt(them, frame)], way = unit(minus(theirs, mine)), aside = ({ body: { rig } }: Player) => Math.abs(shoulderAt(rig, "R")[0]);
+	return { from: add(mine, [-way[2], 0, way[0]], aside(me)), to: add(theirs, [way[2], 0, -way[0]], aside(them)) };
+}
 /** The hand with the thing goes out to somebody. */
 function holdOut(stage: Stage, who: string, other: string, from: number, to: number): void {
 	const me = stage.player(who), them = stage.player(other);
 	turnOver(me, me.holds, from - 0.1, 0);
 	stepUp(me, them.body, reachable(me, them), from);
 	stage.face(who, from - 0.12, them.body);
-	if (pinches(me, me.holds) && me.space(me.holds).level) {
+	const what = me.holds, line = lineOf(them, what) && lineOf(me, what), stays = line ? to + LETS_GO : to;
+	if (line && what) {
+		// Level and in line with the arm, its front up and a little to the viewer, its free end to the other one.
+		const { turn } = lineUp(me, what, line, false);
+		me.lines.push({ what, from: from + 0.1, to: stays, far: false });
+		me.grips.push({ from: Math.max(0, from - 0.1), to, closed: line.closed });
+		me.body.wrist({ side: "R", from, to: stays, way: (frame) => {
+			const { from: mine, to: theirs } = acrossTo(me, them, frame), ahead = unit(minus(theirs, mine)), front = unit(add([0, 1, 0.4], ahead, -0.4 * ahead[2])), aside = crossed(front, ahead);
+			const hand = after([ahead[0], -front[0], aside[0], ahead[1], -front[1], aside[1], ahead[2], -front[2], aside[2]], back(turn));
+			return { point: turned(hand, [0, -1, 0]), palm: turned(hand, [1, 0, 0]) };
+		} });
+	} else if (pinches(me, me.holds) && me.space(me.holds).level) {
 		// Level, the thumb on top, its free end to the other one.
 		me.body.wrist({ side: "R", from, to, way: (frame) => ({ point: [0, -1, 0], palm: unit(level(minus(standsAt(them, frame), standsAt(me, frame)))) }) });
 	} else if (pinches(me, me.holds)) {
@@ -211,11 +255,11 @@ function holdOut(stage: Stage, who: string, other: string, from: number, to: num
 	}
 	me.body.lean([[from - 0.24, DRAWN], [from, towards(LUNGE, me, them.body)], [from + 0.42, towards(LEANS, me, them.body)], [to, {}]]);
 	stage.watch(me.body.reach({
-		side: "R", from, to,
+		side: "R", from, to: stays, ...(line && { grip: line.at }),
 		goal: (frame, shoulder) => {
 			// Between the two, where the other one's right hand gets to as well; it stays when they come nearer.
-			const stood = Math.min(frame, frameOf(from + 0.5)), theirs = standsAt(them, stood), way = unit(minus(standsAt(me, frame), theirs)), neck = them.body.placed("Head", frame).place[1] - 0.12 * them.head ** 1.5;
-			return add([theirs[0], Math.min(shoulder[1] - 0.08, neck), theirs[2]], way, clear(them) - 0.04);
+			const stood = Math.min(frame, frameOf(from + 0.5)), arms = line && acrossTo(me, them, stood), theirs = arms ? arms.to : standsAt(them, stood), way = unit(minus(arms ? arms.from : standsAt(me, frame), theirs)), neck = them.body.placed("Head", frame).place[1] - 0.12 * them.head ** 1.5;
+			return add([theirs[0], Math.min(shoulder[1] - (line ? 0.25 * armLength(me.body.rig, "R") : 0.08), neck), theirs[2]], way, clear(them) - 0.04);
 		},
 	}));
 }
@@ -234,13 +278,23 @@ function handOver(stage: Stage, giver: string, taker: string, what: string, from
 	const thing = (frame: number) => (frame <= met ? onThing(gives, what, middle, frame) : onThing(takes, what, middle, frame));
 	for (const { body, head } of [gives, takes]) if (!body.looksAt(starts, meet)) body.look(starts - 0.12, meet + 0.45, thing, 1 / head);
 	takes.body.lean([[starts - 0.12, { chest: [-4, -5, 0], armR: [12, 0, 0] }], [starts, towards(LUNGE, takes, gives.body)], [meet, { chest: [-5, 0, 0] }], [meet + 0.24, {}]]);
+	// Something level goes on in line with this hand too, from its other end.
+	const line = flat && lineOf(gives, what) ? lineOf(takes, what) : undefined, far = line && lineUp(takes, what, line, true);
+	if (line) {
+		takes.lines.push({ what, from: starts, to: meet + 0.4, far: true });
+		takes.grips.push({ from: meet - 0.12, to: meet + 0.4, closed: line.closed });
+	}
 	// Once it is theirs, the hand no longer goes where the other one does.
 	// Its other end comes between thumb and fingers, however far a wrist lets them turn to it.
-	if (thin) stage.watch(takes.body.reach({ side: "R", from: starts, to: meet + (flat ? 0.4 : 0.1), calm: true, grip: theirs, goal: (frame) => onThing(gives, what, middle, Math.min(frame, met)) }));
+	if (thin) stage.watch(takes.body.reach({ side: "R", from: starts, to: meet + (flat ? 0.4 : 0.1), calm: true, grip: line?.at ?? theirs, goal: (frame) => onThing(gives, what, far?.held ?? middle, Math.min(frame, met)) }));
 	// It stops just before the thing and closes on it only then, so it does not go through it on its way.
 	else stage.watch(takes.body.reach({ side: "R", from: starts, to: meet + 0.1, calm: true, goal: (frame) => { const at = gives.body.from("HandR", other, Math.min(frame, met)); return add(at, unit(level(minus(standsAt(takes, Math.min(frame, met)), at))), free ? 0.4 * takes.body.rig.hand : BEFORE * Math.min(1, Math.max(0, (met - frame) / RATE / 0.2))); } }));
 	// Thumb and fingers go to the end that is free, from the other side.
-	if (thin) takes.body.wrist({ side: "R", from: starts, to: meet + (flat ? 0.5 : 0.12), way: (frame) => { const { turn } = gives.body.placed("HandR", Math.min(frame, met)); return { point: turned(turn, [0, 1, 0]), palm: turned(turn, [-1, 0, 0]) }; } });
+	if (far) takes.body.wrist({ side: "R", from: starts, to: meet + 0.5, way: (frame) => {
+		const at = Math.min(frame, met), hand = after(after(gives.body.placed("HandR", at).turn, liesIn(gives, what, at).turn), back(far.turn));
+		return { point: turned(hand, [0, -1, 0]), palm: turned(hand, [1, 0, 0]) };
+	} });
+	else if (thin) takes.body.wrist({ side: "R", from: starts, to: meet + (flat ? 0.5 : 0.12), way: (frame) => { const { turn } = gives.body.placed("HandR", Math.min(frame, met)); return { point: turned(turn, [0, 1, 0]), palm: turned(turn, [-1, 0, 0]) }; } });
 	// It stays as it is, so who takes it sees the side that was held out to them.
 	turnOver(takes, what, Math.max(0, meet - 0.7), gives.over.get(what) ? 0 : 180);
 	// A bag or a plate goes round in the hand again, its front to where they look.
