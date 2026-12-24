@@ -47,8 +47,9 @@ export function partParamDefinition(name: string, channel: PartChannel): Element
 	const key = partParamKey(name, channel);
 	if (channel === "visible") return { key, labelKey: LABELS.visible, type: "boolean", default: true };
 	if (channel === "scale") return { key, labelKey: LABELS.scale, type: "number", default: 1, min: 0, max: 20, step: 0.01, slider: { min: 0, max: 3, detent: 1 } };
-	if (channel.startsWith("rotation")) return { key, labelKey: LABELS[channel], type: "number", default: 0, min: -3600, max: 3600, step: 1, slider: { min: -180, max: 180, detent: 0 } };
-	return { key, labelKey: LABELS[channel], type: "number", default: 0, min: -100_000, max: 100_000, step: 0.01 };
+	if (channel.startsWith("rotation")) return { key, labelKey: LABELS[channel], type: "number", default: 0, min: -3600, max: 3600, step: 0.1, slider: { min: -180, max: 180, step: 1, detent: 0 } };
+	// A pupil goes 0.003 to the side, and a small file is not a unit high.
+	return { key, labelKey: LABELS[channel], type: "number", default: 0, min: -100_000, max: 100_000, step: 0.0001, scrubPerPixel: 0.005 };
 }
 
 /** The parts a clip moves, from its (already resolved) params: only those that differ from rest. */

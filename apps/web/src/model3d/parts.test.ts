@@ -137,3 +137,8 @@ describe("model parts", () => {
 		expect(hiddenAt(1)).toContain("hand_closed");
 	});
 });
+
+test("a part keeps a small move and a part of a degree (L042)", () => {
+	expect(coerceParamValue({ param: partParamDefinition("PupilR", "positionX"), value: 0.00312 })).toBe(0.0031);
+	expect(coerceParamValue({ param: partParamDefinition("ArmR", "rotationZ"), value: 12.34 })).toBe(12.3);
+});

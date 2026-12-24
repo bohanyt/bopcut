@@ -52,6 +52,8 @@ New entries take the next ID. `apps/web/src/agent/mistake-ledger.test.ts` fails 
 | L038 | A finger touched the air beside the button of a machine, and a card went in beside its slot: a file whose one node is not at its zero was drawn elsewhere once it was turned or made larger. | #2183 | `apps/web/src/agent/acting/things.test.ts` › a file with its one node off its zero, turned and too large, stands and is held where it should be, as the editor draws it (L038) |
 | L039 | An animation without a voice was refused because its last action had no time left, though it was bopcut that chose where it ends. | #2184 | `apps/web/src/agent/acting/script.test.ts` › without a voice there is time for what is done last (L039) |
 | L040 | The thumb went through a card, a book and money, and a cake lay deep in the palm: a hand was closed by its bones, though a thumb ends well past its last one. | #2185 | `apps/web/src/agent/acting/holds.test.ts` › thumb and fingers lie on what they hold, neither beside it nor in it, from hand to hand (L040) |
+| L041 | A pupil that looked to the side went behind the white of the eye, which is round, so the eye was empty for a moment. | #2186 | `apps/web/src/agent/acting/holds.test.ts` › pupils that glance stay before the white of a round eye, and one that is moved flat to the side is told about (L041) |
+| L042 | Small glances were never seen: the place of a part was kept in steps of 0.01, and a pupil goes 0.003. | #2186 | `apps/web/src/model3d/parts.test.ts` › a part keeps a small move and a part of a degree (L042) |
 
 ## Scorecard
 

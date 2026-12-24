@@ -6,7 +6,8 @@ import { propPrimitives } from "./blocky-character";
 import { glbJsonRange, partName } from "./bones";
 import { inHand, type PropName, PROPS, propSpace } from "./blocky-props";
 import { type Pinch, pinchOf } from "./pinch";
-import { skinOf } from "./surface";
+import { type Follows, followsEye } from "./eyes";
+import { skinOf, trianglesOfEach } from "./surface";
 import { GlbWriter, glbOf } from "./glb-writer";
 
 export type Vec3 = [number, number, number];
@@ -99,6 +100,8 @@ export type OwnCharacter = {
 	rig: Rig; legs?: Legs; skull?: Skull;
 	/** The mouth it has while nothing else is asked for, when that is a part of its own. */
 	rest?: string;
+	/** How far each pupil comes to the front when it goes to the side, where the white behind it is round. */
+	pupils?: { R?: Follows; L?: Follows };
 	/** How it stands in the file as it came: the place between its feet, how many quarters it is turned to face +z, how much larger it is made, and its joints by what the file calls them. */
 	came: { ground: Vec3; turned: number; size: number; names: ReadonlyMap<string, string> };
 };
@@ -203,8 +206,21 @@ export function readOwnCharacter(glb: Uint8Array, parts: Readonly<Record<string,
 	const index = found.get("IndexR"), end = index !== undefined && handR && endOf(glb, to, json, worlds, index, placed);
 	if (end) { const tip = at(handR.turned, minus(end, handR.place)); if (Math.hypot(...tip) < 2 * rig.hand) rig.finger = tip; }
 
+	const pupils: OwnCharacter["pupils"] = {};
+	if (found.has("Head") && (found.has("PupilR") || found.has("PupilL"))) {
+		const under = (index: number): number[] => [index, ...(nodes[index].children ?? []).flatMap(under)], shown = trianglesOfEach(glb, new Set(under(found.get("Head")!).filter((index) => nodes[index].skin === undefined)));
+		for (const own of shown.values()) for (let i = 0; i < own.length; i += 3) own.set(at(placed, [own[i], own[i + 1], own[i + 2]]), i);
+		for (const side of ["R", "L"] as const) {
+			const pupil = found.get(`Pupil${side}`), all = new Set(pupil === undefined ? [] : under(pupil));
+			const points = [...all].flatMap((index) => { const each = shown.get(index); return each ? Array.from({ length: each.length / 3 }, (_, i) => [each[i * 3], each[i * 3 + 1], each[i * 3 + 2]] as Vec3) : []; });
+			// What else shows on the head may be the white of it.
+			const follows = followsEye(points, [...shown].filter(([index]) => !all.has(index)).map(([, own]) => own));
+			if (follows) pupils[side] = follows;
+		}
+	}
+
 	return {
-		rig, ...(rests.length && { rest: rests[0] }), joints: new Set(found.keys()), legs, ...(skull && { skull }), missing: EXPECTED.filter((name) => !found.has(name)), neck: stands.get("Head")?.place[1] ?? NECK, hips: hip > 0.05 ? hip : HIPS, head: found.has("Head") && highest > top[1] ? Math.min(2, Math.max(1, ((highest - top[1]) * size) / HEAD)) : 1,
+		rig, ...((pupils.R || pupils.L) && { pupils }), ...(rests.length && { rest: rests[0] }), joints: new Set(found.keys()), legs, ...(skull && { skull }), missing: EXPECTED.filter((name) => !found.has(name)), neck: stands.get("Head")?.place[1] ?? NECK, hips: hip > 0.05 ? hip : HIPS, head: found.has("Head") && highest > top[1] ? Math.min(2, Math.max(1, ((highest - top[1]) * size) / HEAD)) : 1,
 		came: {
 			ground: at([cos, 0, sin, 0, 0, 1, 0, 0, -sin, 0, cos, 0, 0, 0, 0, 1], minus([0, 0, 0], placeOf(placed))).map((value) => value / size) as Vec3,
 			turned: quarter * 90, size, names: new Map([...found].map(([name, index]) => [partName(nodes[index].name ?? ""), name])),
