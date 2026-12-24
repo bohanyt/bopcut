@@ -97,6 +97,22 @@ test("a text over a face, a face out of the picture, and two in one place", () =
 	expect(says(close).some((each) => each.says.includes("the heads of Ben and Ann go into each other"))).toBe(true);
 });
 
+test("a wrist that breaks off is told about where it is seen from near, and only there", () => {
+	const bent = (shot: string, by: number) => {
+		const clips = scene({ shots: [{ shot, on: "Ann" }] }), ann = named(clips, "Ann");
+		for (const part of Object.keys(ann.animations)) if (/^part\.(Arm|Forearm|Hand|Shoulder|Twist)R\./.test(part)) delete ann.animations[part];
+		ann.animations["part.ArmR.rotationX"] = keys([0, -20], [5, -20]);
+		ann.animations["part.ForearmR.rotationX"] = keys([0, -80], [5, -80]);
+		ann.animations["part.HandR.rotationX"] = keys([0, 0], [1, 0], [1.5, by], [3.5, by], [4, 0]);
+		return says(clips).filter((each) => each.says.includes("wrist is bent"));
+	};
+	const [found] = bent("hand", 62);
+	expect(found.says).toContain("Ann's right wrist is bent by 62 degrees");
+	expect([found.from > 1, found.to < 4.1]).toEqual([true, true]);
+	expect(bent("hand", 40)).toEqual([]);
+	expect(bent("wide", 62)).toEqual([]);
+});
+
 test("a thing before the mouth, and one in the air away from every hand", () => {
 	const file = new GlbWriter(), board = emptyGeometry(), pixels = canvas.height / CANVAS_UNITS;
 	for (const x of [-0.4, 0.4]) for (const y of [-0.3, 0.3]) for (const z of [-0.01, 0.01]) { board.pos.push(x, y, z); board.normal.push(0, 0, 1); board.uv.push(0, 0); }

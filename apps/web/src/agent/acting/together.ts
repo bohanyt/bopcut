@@ -5,7 +5,7 @@ import { inHand, propBoxes, PROPS, propSpace, type PropName, type Space } from "
 import type { OwnThing } from "@/model3d/own-thing";
 import { pinchAround } from "@/model3d/pinch";
 import { type Body, CARRY, type Pose, RATE, type Reach } from "./body";
-import { add, after, armLength, back, minus, shoulderAt, size, type Side, type Turn, turned, turnOf, unit, type Vec3 } from "./rig";
+import { add, after, armLength, back, minus, shoulderAt, size, solveArm, type Side, type Turn, turned, turnOf, unit, type Vec3 } from "./rig";
 
 /** What each does, whether it takes the arms and how long it lasts; `stays`: until the arms do something else. */
 export const TOGETHER = {
@@ -139,13 +139,18 @@ function stepUp(me: Player, them: { x: number; z: number }, near: number, from: 
 	const start = Math.max(0, from - 0.24);
 	body.go(start, start + Math.max(0.36, Math.abs(way) / 2.6), body.x + ((them.x - body.x) * way) / apart, body.z + ((them.z - body.z) * way) / apart, way > 1);
 }
-/** Steps to where one uses something that stands there: before its front, a little to the side they come from, so that the viewer sees both. */
-function standBefore(me: Player, at: { x: number; z: number }, front: Vec3, near: number, from: number): void {
+/**
+ * Steps to where one uses something that stands there: before its front, a little to the side they come from, so that the
+ * viewer sees both. `kink`: how far their wrist would be bent when they stand there, in degrees.
+ */
+function standBefore(me: Player, at: { x: number; z: number }, front: Vec3, near: number, from: number, kink?: (place: { x: number; z: number }) => number): void {
 	const { body } = me, way = Math.atan2(front[0], front[2]), comes = Math.atan2(body.x - at.x, body.z - at.z), aside = Math.atan2(Math.sin(comes - way), Math.cos(comes - way));
-	/** How much there is against standing this far aside: the way there, a grip from the edge, and a back to the viewer. */
-	const against = (by: number) => Math.abs(by - aside) * 0.5 + Math.abs(by) * 0.3 + Math.max(0, 1.4 - Math.abs(Math.atan2(Math.sin(way + by), Math.cos(way + by)))) * 3;
-	const angle = way + Array.from({ length: 15 }, (_, i) => ((i - 7) / 7) * ASIDE).sort((a, b) => against(a) - against(b))[0];
-	const [x, z] = [at.x + Math.sin(angle) * near, at.z + Math.cos(angle) * near], far = Math.hypot(x - body.x, z - body.z);
+	const stands = (kink ? [near, 0.88 * near, 0.76 * near] : [near]).flatMap((away) => Array.from({ length: 15 }, (_, i) => {
+		const by = ((i - 7) / 7) * ASIDE, place = { x: at.x + Math.sin(way + by) * away, z: at.z + Math.cos(way + by) * away };
+		// Against standing there: the way there, a grip from the edge, a back to the viewer, and a wrist that breaks off.
+		return { ...place, against: Math.abs(by - aside) * 0.5 + Math.abs(by) * 0.3 + Math.max(0, 1.4 - Math.abs(Math.atan2(Math.sin(way + by), Math.cos(way + by)))) * 3 + (kink ? Math.max(0, kink(place) - 15) / 20 : 0) };
+	}));
+	const { x, z } = stands.sort((a, b) => a.against - b.against)[0], far = Math.hypot(x - body.x, z - body.z);
 	if (far < 0.12 || me.sits(from)) return;
 	const start = Math.max(0, from - 0.24 - Math.max(0, far - 0.6) / 2.6);
 	body.go(start, start + Math.max(0.36, far / 2.6), x, z, far > 1.6);
@@ -156,6 +161,9 @@ function withinReach({ body: { rig, start } }: Player, near: number, high: numbe
 	// The hand itself is held level.
 	return Math.max(0.35, Math.min(near, Math.sqrt(Math.max(0, long * long - off * off)) + 0.9 * rig.hand));
 }
+/** How far from the viewer whoever uses something turns at most, in degrees. */
+const TURNS = 112;
+const limit = (value: number, most: number) => Math.max(-most, Math.min(most, value));
 /** How far from straight before a thing one stands, in radians. */
 const ASIDE = 1.2;
 /** How far in front of them somebody's right hand gets to the middle, leaning a little. */
@@ -378,19 +386,25 @@ function throughSlot(stage: Stage, me: Player, { who, from, to, what, tries = 1 
 		if (free) return add(add(now, front, long / 2 + (hook ? -hook[1] : 0.55 * rig.hand)), [0, (free.pivot[1] - own!.foot[1] * own!.scale) + (free.grip === "palm" ? -0.05 : hook ? hook[0] : 0), 0]);
 		return add(now, front, behind);
 	};
+	/** How far the wrist is bent halfway in, when they stand there and turn to it. */
+	const kink = (place: { x: number; z: number }) => {
+		const turn = turnOf(0, limit((Math.atan2(at.x - place.x, at.z - place.z) * 180) / Math.PI, TURNS), 0), point = turned(back(turn), unit(way.point)), wrist = minus(add(slot, front, behind), turned(inLine!, grip));
+		const { arm, bend } = solveArm(rig, "R", minus(turned(back(turn), minus(wrist, [place.x, body.start.y ?? 0, place.z])), shoulderAt(rig, "R")), point, 0.95), fore = turned(after(arm, turnOf(-bend, 0, 0)), unit(rig.joints.HandR?.at ?? [0, -1, 0]));
+		return (Math.acos(limit(fore[0] * point[0] + fore[1] * point[1] + fore[2] * point[2], 1)) * 180) / Math.PI;
+	};
 	// They stand there before the arm comes up.
 	const comes = Math.max(0, starts - 0.3);
-	standBefore(me, at, front, withinReach(me, armLength(rig, "R") * (rig.fingers ? 0.66 : 0.78) + 0.16 + beyond * 0.5, at.y), comes);
-	stage.face(who, comes, at, 112);
+	standBefore(me, at, front, withinReach(me, armLength(rig, "R") * (line ? 0.95 : rig.fingers ? 0.66 : 0.78) + 0.16 + beyond * 0.5, at.y), comes, line && kink);
+	stage.face(who, comes, at, TURNS);
 	if (line) me.grips.push({ from: out ? Math.max(0, from - 0.1) : Math.max(0, starts - 0.05), to: lets, closed: line.closed });
-	if (!free || free.grip === "palm") body.wrist({ side: "R", from: starts, to: lets + 0.05, way: () => way });
+	if (!free || free.grip === "palm") body.wrist({ side: "R", from: starts, to: lets + 0.05, way: () => way, ...(line && { straight: true }) });
 	stage.watch(body.reach({ side: "R", from: starts, to: lets + 0.04, calm: true, ...(!free && (rig.fingers ? { grip } : { tip: true })), goal }));
 	body.lean([[starts - 0.1, { chest: [-3, 0, 0] }], [from, { chest: [7, 8, 0] }], [lets, { chest: [9, 10, 0] }], [lets + 0.3, {}]]);
 	if (!body.looksAt(starts, to)) body.look(starts, Math.min(stage.length, to + 0.25), () => slot);
 	// Whoever has just put something in there waits for it with the hand before the slot.
 	const put = out ? me.puts.findLast((each) => each.to <= starts && starts - each.to < WAITS && size(minus(each.way(frameOf(each.to)).place, slot)) < 0.5) : undefined;
 	if (put) {
-		if (!free) body.wrist({ side: "R", from: put.to, to: starts + 0.1, way: () => way });
+		if (!free) body.wrist({ side: "R", from: put.to, to: starts + 0.1, way: () => way, ...(line && { straight: true }) });
 		body.reach({ side: "R", from: put.to, to: starts + 0.1, calm: true, ...(!free && (rig.fingers ? { grip } : { tip: true })), goal: () => add(add(slot, front, behind + 0.09), [0, -0.03, 0]) });
 		body.lean([[put.to + 0.1, { chest: [7, 8, 0] }], [starts, {}]]);
 	}
