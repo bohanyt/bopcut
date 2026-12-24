@@ -246,6 +246,15 @@ test("what went into a machine comes out of it again, into the hand, and is ther
 	}
 });
 
+test("whoever takes it out again right away waits with the hand before the slot, and otherwise lets it down", () => {
+	/** How far the elbow is bent, 0.8 s after the hand let go (degrees, below 0). */
+	const bent = (when: number) => {
+		const { build } = withCabinet({ actions: [{ who: "Ann", do: "insert", at: "machine.slot", when: 1.5, until: 2.5 }, { who: "Ann", do: "take", at: "Machine", when }] }, ticket), keys = (build().named("Ann").keyframes ?? []).filter(({ path }) => path === "part.ForearmR.rotationX");
+		return Number(keys.findLast(({ time }) => time <= 3.1)!.value);
+	};
+	expect(bent(4)).toBeLessThan(bent(6) - 35);
+});
+
 test("a thing with a handle is as thick as it is where the hand is (L053)", () => {
 	const thick = (glb: Uint8Array) => readOwnThing(glb, { grip: "handle" }).space.thick!;
 	expect(thick(boxFile([0.1, 0.42, 0.1]))).toBeCloseTo(0.1, 5);
