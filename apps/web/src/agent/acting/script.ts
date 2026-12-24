@@ -478,7 +478,7 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 			const turned = faces ? heading(who, faces, (name) => spotOf(scene.cast.find((each) => each.who === name)?.at ?? at)) : spotOf(at).turned ?? Math.round(towards);
 			const { own } = assets.character(who), low = [{ from: 0, low: spot.sit === true }];
 			const body = new Body(length, { x: spot.x, z: spot.z, y: spotOf(at).y, turned }, { ...(spotOf(at).sit && SIT), ...(holds && CARRY) }, index * 1.7 + order * 2.3, { rig: own?.rig ?? BLOCKY_RIG, legs: own?.legs ?? legsOf(own?.hips), skull: own?.skull, alive: animation.alive });
-			stage.set(who, { body, head: own?.head ?? 1, holds, low, space, own: ownOf, over: new Map(), held: [{ from: 0, what: holds }], puts: [], sits: (time) => low.reduce((sits, step) => (step.from <= time ? step.low : sits), false) });
+			stage.set(who, { body, head: own?.head ?? 1, holds, low, space, own: ownOf, over: new Map(), held: [{ from: 0, what: holds }], puts: [], grips: [], sits: (time) => low.reduce((sits, step) => (step.from <= time ? step.low : sits), false) });
 		}
 
 		const here = (name: string) => stage.get(name)!.body;
@@ -571,6 +571,7 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 			if (own) moveFingers(body, own.joints, {
 				seed: index * 1.9 + order * 0.7, talks: speaks.filter(({ who }) => who === name),
 				doing: scene.actions.filter((action) => action.who === name && (action.arms.length > 0 || action.do === "run" || action.hand)).map((action) => ({ do: action.do, from: action.from, to: action.to, ...(action.hand && { hand: action.hand }), arms: action.do === "run" ? BOTH : action.arms.length ? action.arms : ["R"], flips: action.manner?.side === "left", stays: staysPut(action) })),
+				grips: stage.get(name)!.grips,
 				held: held.flatMap(({ from, what }, i) => (what ? [{ from, to: held[i + 1]?.from ?? length, ...(pinches(stage.get(name)!, what) ? { shape: pinching(pinchAround(body.rig.pinch!, thickOf(what, space(what)))), opens: pinching(pinchAround(body.rig.pinch!, thickOf(what, space(what))), 1) } : { shape: !isProp(what) && assets.thing!(what).own.free?.grip === "palm" ? TRAY : body.rig.digits ? around(body.rig.digits, !isProp(what) && assets.thing!(what).own.free ? [handleIn(body.rig.digits)] : solidsIn(space(what), body.rig)) : grip(thickOf(what, space(what)), body.rig.hand) }) }] : [])),
 			});
 		}

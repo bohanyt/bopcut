@@ -65,7 +65,7 @@ type Doing = { do: ActionName; from: number; to: number; /** The arms it needs; 
  * The fingers of one character over a scene. `held`: when its right hand holds something, and how; `talks`: when it
  * speaks, with looser and livelier hands.
  */
-export function moveFingers(body: Body, joints: ReadonlySet<string>, { doing, held, talks, seed }: { doing: readonly Doing[]; held: readonly Held[]; talks: readonly { from: number; to: number }[]; seed: number }): void {
+export function moveFingers(body: Body, joints: ReadonlySet<string>, { doing, held, grips = [], talks, seed }: { /** What its right hand closes to for a while, whatever it holds. */ grips?: readonly { from: number; to: number; closed: Closed }[]; doing: readonly Doing[]; held: readonly Held[]; talks: readonly { from: number; to: number }[]; seed: number }): void {
 	for (const side of ["R", "L"] as const) {
 		if (![...joints].some((name) => new RegExp(`^(Thumb|Index|Middle|Ring|Pinky|Fingers)${side}`).test(name))) continue;
 		const steps: { from: number; to: number; shape: HandShape }[] = [], { digits, pinch } = body.rig;
@@ -80,6 +80,7 @@ export function moveFingers(body: Body, joints: ReadonlySet<string>, { doing, he
 			steps.push({ from: from > 0.05 ? from - 0.03 : 0, to, shape });
 			if (to < body.length) steps.push({ from: to, to: to + 0.3, shape: opens });
 		}
+		if (side === "R") for (const { closed, ...when } of grips) steps.push({ ...when, shape: { ...LOOSE, exact: closed } });
 		for (const step of steps) step.shape = asMade(step.shape, digits, pinch);
 		const rolls = steps.some(({ shape }) => shape.roll), thumbs = steps.some(({ shape }) => shape.thumbAt || shape.exact?.thumb), ends = steps.some(({ shape }) => shape.exact?.thumb), leans = steps.some(({ shape }) => shape.exact?.turns);
 		const times = [0, ...steps.flatMap(({ from, to }) => [from, to])], random = randomOf(seed + (side === "R" ? 0.2 : 0.8));
