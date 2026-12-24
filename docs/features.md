@@ -87,7 +87,7 @@
 - **Set how loud things are.** **Normalize loudness** brings all selected clips to the same level, music steps back when somebody speaks, and an export can be set to -14 LUFS for YouTube, TikTok and Instagram.
 - **See how loud it all is.** While the video plays, a small meter above the timeline shows how loud everything is together (LUFS), before the preview's own volume. Red means a peak went over the top; the export turns those down.
 - **Cut to the music.** **Show beats** on a song (in its menu or the quick tools) marks each beat on the clip, a bigger dot where a bar starts. Clips, trims and the playhead snap to them, and they stay on the beat when the song is trimmed, moved or sped up. Select clips that follow each other, right-click and pick **Edit > Cut on the beats**: they play one after another, each for one, two, four or eight beats, in one Undo step.
-- **A voice apart from music or game sound**, with a separation tool you install: right-click the clip and choose **AI > Separate voice**. [How to install it](setup.md)
+- **A voice apart from music or game sound.** Right-click a clip with captions and choose **AI > Separate voice**. It works on your computer without a model; some music stays under the voice. A separation tool you install makes it cleaner. [How to install it](setup.md)
 
 ## Editor
 

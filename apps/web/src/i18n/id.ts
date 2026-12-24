@@ -388,6 +388,8 @@ export const id = {
 	"separate.clipChanged": "Klipnya berubah selama suaranya dipisah, jadi klip itu dibiarkan. Kedua bagian ada di Media.",
 	"separate.cancelled": "Pemisahan suara dibatalkan.",
 	"separate.failed": "Suara tidak bisa dipisahkan",
+	"separate.needsWords": "Buat caption rekaman ini dulu: suaranya dicari dari waktu kata-katanya diucapkan.",
+	"separate.needsPause": "Musiknya dipelajari dari saat tidak ada yang bicara, dan di klip ini hampir tidak ada. Coba klip yang lebih panjang.",
 	"separate.failedServer": "Server editor tidak menjawab.",
 	"separate.failedImport": "Bagian yang dipisah tidak bisa dimasukkan ke Media.",
 	"clipMenu.pasteAttributes": "Tempel pengaturan",

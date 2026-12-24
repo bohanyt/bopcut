@@ -5,7 +5,9 @@ import path from "node:path";
 import { runProcess } from "@/retrieval/process";
 import type { Runner } from "@/retrieval/server";
 import { parseArgs } from "../../scripts/agent";
+import { NEEDS_WORDS } from "./pause-separate-server";
 import { separateCommand, type SeparateInput } from "./separate";
+import type { ListenTo } from "./sound-map-server";
 import { clipOutputName, handleToolGet, handleToolPost } from "./tool-route";
 import { wavDuration } from "./voice";
 
@@ -81,7 +83,7 @@ afterEach(async () => {
 });
 
 const setting = (mode = "ok") => `"${process.execPath}" "${tool}" ${mode}`;
-const separate = (input: Partial<SeparateInput>, options: { setting?: string; runner?: Runner; ffmpeg?: string[] } = {}) =>
+const separate = (input: Partial<SeparateInput>, options: { setting?: string; runner?: Runner; ffmpeg?: string[]; listen?: ListenTo } = {}) =>
 	separateCommand({ name: "talk", replace: false, ...input }, root, AbortSignal.timeout(30_000), { setting: setting(), ffmpeg: [process.execPath, fakeFfmpeg], ...options });
 
 test("splits a range of a file into a voice and a background that line up with it", async () => {
@@ -92,7 +94,7 @@ test("splits a range of a file into a voice and a background that line up with i
 	};
 	const result = await separate({ file: "clip.wav", start: 0.5, end: 2 }, { runner });
 	expect(result).toEqual({
-		voice: "separated/talk.voice.wav", background: "separated/talk.background.wav", source: "clip.wav", start: 0.5, end: 2, duration: 1.5,
+		voice: "separated/talk.voice.wav", background: "separated/talk.background.wav", source: "clip.wav", start: 0.5, end: 2, duration: 1.5, by: "command",
 		assets: {
 			voice: { path: "separated/talk.voice.wav", type: "audio", name: "talk voice" },
 			background: { path: "separated/talk.background.wav", type: "audio", name: "talk background" },
@@ -145,8 +147,8 @@ test("a run whose background cannot be put in place keeps the earlier voice with
 	expect(await fs.readdir(folder)).toEqual(["talk.background.wav"]);
 }, 20_000); // A failed rename is tried again for about 2.5 s where the system counts it as a lock.
 
-test("refuses without a command, a bad name or range, and files outside the agent files folder", async () => {
-	await expect(separate({ file: "clip.wav" }, { setting: " " })).rejects.toThrow("Set BOPENCUT_SEPARATE to a voice separation command first");
+test("refuses a file without words when there is no command, a bad name or range, and files outside the agent files folder", async () => {
+	await expect(separate({ file: "clip.wav" }, { setting: " " })).rejects.toThrow(NEEDS_WORDS);
 	await expect(separate({ name: "../talk", file: "clip.wav" })).rejects.toThrow("Pass --name");
 	await expect(separate({ file: "clip.wav", start: 2, end: 1 })).rejects.toThrow("Pass --start from 0 and an --end after it");
 	await expect(separate({ file: "../clip.wav" })).rejects.toThrow("No file at ../clip.wav under AGENT_FILES_ROOT.");
@@ -179,6 +181,24 @@ test("a project's stored media, by name or ID, is heard on its own audio track",
 	await expect(separate({ projectId: "missing", media: "Voice 1" }, { runner })).rejects.toThrow("No such project, or it has no media.");
 });
 
+test("without a command a project's media with words is parted by its pauses", async () => {
+	const media = path.join(data, "projects", "words", "media");
+	await fs.mkdir(path.join(media, "_metadata"), { recursive: true });
+	await fs.writeFile(path.join(media, "talk.wav"), wav(4));
+	const store = (words?: unknown) => fs.writeFile(path.join(media, "_metadata", "talk.json"), JSON.stringify({ name: "Talk", type: "audio", diskFile: "talk.wav", words }));
+	await store();
+	await expect(separate({ projectId: "words", media: "Talk" }, { setting: "" })).rejects.toThrow(NEEDS_WORDS);
+	await store([{ text: "hello", start: 1.5, end: 2 }]);
+	const heard: unknown[] = [];
+	const listen: ListenTo = async (_file, words) => { heard.push(words); return { spans: [], music: false }; };
+	for (const name of ["Talk", "talk"]) {
+		expect(await separate({ projectId: "words", media: name, start: 0.5, end: 3.5, replace: true }, { setting: "", listen })).toMatchObject({ duration: 3, by: "pauses" });
+	}
+	// The words are in the range's own seconds.
+	expect(heard[0]).toEqual([{ text: "hello", start: 1, end: 1.5 }]);
+	for (const part of ["voice", "background"]) expect(await seconds(path.join(root, "separated", `talk.${part}.wav`))).toBe(3);
+});
+
 test("the CLI takes a file or a project's media, a range and a longer timeout", () => {
 	expect(parseArgs(["separate", "--name", "talk", "--file", "clips/a.mp4", "--start", "1.5", "--end", "9"])).toEqual({
 		command: "separate", input: { name: "talk", file: "clips/a.mp4", projectId: undefined, media: undefined, start: 1.5, end: 9, replace: false }, timeoutMs: 1_800_000,
@@ -193,7 +213,7 @@ test("the CLI takes a file or a project's media, a range and a longer timeout", 
 });
 
 test("the editor's route: whether a command is set, and a clip's range of stored media to its two parts", async () => {
-	expect(await handleToolGet("separate", " ").json()).toEqual({ available: false });
+	expect(await handleToolGet("separate", " ").json()).toEqual({ available: true });
 	expect(await handleToolGet("separate", setting()).json()).toEqual({ available: true });
 
 	const media = path.join(data, "projects", "editor", "media");

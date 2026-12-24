@@ -260,7 +260,7 @@ test("separate_voice splits a range of a recording into a voice and a background
 		expect(await call("separate_voice", { name: "talk" }, options)).toMatchObject({ isError: true, content: [{ text: expect.stringContaining("Pass a path") }] });
 		expect(await call("separate_voice", { name: "talk", path: "clip.wav", start: "1" }, options)).toMatchObject({ isError: true, content: [{ text: "Pass start in seconds of the source." }] });
 		expect(await call("separate_voice", { name: "talk", path: "clip.wav" }, { ...options, separate: undefined }))
-			.toMatchObject({ isError: true, content: [{ text: expect.stringContaining("Set BOPENCUT_SEPARATE") }] });
+			.toMatchObject({ isError: true, content: [{ text: expect.stringContaining("get_words") }] });
 	} finally {
 		if (configured === undefined) delete process.env.BOPENCUT_FFMPEG;
 		else process.env.BOPENCUT_FFMPEG = configured;

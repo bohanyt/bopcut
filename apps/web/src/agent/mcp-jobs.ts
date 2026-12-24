@@ -231,7 +231,8 @@ async function describe(job: Job, { workspace, filesRoot }: JobContext): Promise
 	if (job.kind === "separate") {
 		value.paths = { voice: absolute(filesRoot, result.voice), background: absolute(filesRoot, result.background) };
 		value.message = `Saved the voice and the background of ${String(result.start)}-${String(result.end)} s of ${String(result.source)} (second 0 of each is ${String(result.start)} s of the source). ` +
-			"Their assets go into submit_draft add ops as they are.";
+			"Their assets go into submit_draft add ops as they are." +
+			(result.by === "pauses" ? " Made without a model: some music stays under the voice, most of all music that never comes back in a pause." : "");
 		return { value };
 	}
 	if (job.kind === "denoise") {
@@ -503,16 +504,14 @@ const UPSCALE_TIMEOUT_MS = 3_600_000;
 /** Removing an area encodes every frame again, so the CLI gives it an hour too. */
 const REMOVE_TIMEOUT_MS = 3_600_000;
 const RANGE_TOOLS = {
-	separate: { stage: "separating", doing: "separating the voice", missing: "Set BOPENCUT_SEPARATE to a voice separation command first (see AGENT.md, voice isolation).", run: separateCommand },
+	separate: { stage: "separating", doing: "separating the voice", run: separateCommand },
 	cutout: { stage: "cutting out", doing: "cutting out the subject", missing: "Set BOPENCUT_CUTOUT to a subject cutout command first (see AGENT.md, subject cutout).", run: cutoutCommand },
 };
 
 export const separateVoice = (args: Args, context: JobContext) => {
 	const input = rangeInput(args);
 	const tool = RANGE_TOOLS.separate;
-	const setting = context.separate;
-	if (!setting?.trim()) throw new Error(tool.missing);
-	return rangeJob("separate", input, tool.stage, tool.doing, (signal) => tool.run(input, context.filesRoot, signal, { setting }), context);
+	return rangeJob("separate", input, tool.stage, tool.doing, (signal) => tool.run(input, context.filesRoot, signal, { setting: context.separate ?? "" }), context);
 };
 export const cutOutSubject = (args: Args, context: JobContext) => {
 	const input = rangeInput(args);
