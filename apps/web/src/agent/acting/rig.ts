@@ -79,6 +79,11 @@ export function wristOf(turn: Turn): Turn {
 	const down: Vec3 = [0, -1, 0], bends = turnTo(down, turned(turn, down)), angle = Math.acos(clamp(turn[4], -1, 1)) / RADIANS, [, twist] = anglesAbout(after(back(bends), turn));
 	return after(between(LEVEL, bends, Math.min(1, WRIST[0] / Math.max(1e-3, angle))), turnOf(0, clamp(twist, -WRIST[1], WRIST[1]), 0));
 }
+/** How far a hand turns about its forearm, in degrees, as near to `near` as that can be, so that it never jumps by a whole turn. */
+export function twistOf(turn: Turn, near: number): number {
+	const down: Vec3 = [0, -1, 0], [, twist] = anglesAbout(after(back(turnTo(down, turned(turn, down))), turn));
+	return twist + 360 * Math.round((near - twist) / 360);
+}
 /** Of a turn about y alone. */
 const anglesAbout = (m: Turn): Vec3 => [0, Math.atan2(m[2], m[0]) / RADIANS, 0];
 
@@ -95,6 +100,22 @@ export const BLOCKY_RIG: Rig = (() => {
 
 /** How far a hand gets from its shoulder; 0 without an arm. */
 export const armLength = ({ joints }: Rig, side: Side) => (joints[`Arm${side}`] ? size(joints[`Forearm${side}`]?.at ?? [0, 0, 0]) + size(joints[`Hand${side}`]?.at ?? [0, 0, 0]) : 0);
+
+const soft = (value: number, from: number, to: number) => { const share = clamp((value - from) / (to - from), 0, 1); return share * share * (3 - 2 * share); };
+/**
+ * How a collarbone turns when the upper arm goes along `arm`, as the chest has it: up with an arm that is raised by more
+ * than a little, about a third of the way, and forward or back with one that reaches there.
+ */
+export function shoulderFor(side: Side, arm: Vec3): Turn {
+	const [, y, z] = unit(arm), raised = Math.acos(clamp(-y, -1, 1)) / RADIANS, out = side === "R" ? -1 : 1;
+	return turnOf(0, -out * 16 * Math.max(-0.5, z) * soft(raised, 25, 95), out * 38 * soft(raised, 18, 165));
+}
+/** Where the shoulder of an arm is while it hangs, seen from the hips' middle on the floor's level of the character. */
+export function shoulderAt({ joints }: Rig, side: Side): Vec3 {
+	let at: Vec3 = [0, 0, 0];
+	for (let joint: RigJoint | undefined = `Arm${side}`; joint; joint = joints[joint]?.on) at = add(at, joints[joint]?.at ?? [0, 0, 0]);
+	return at;
+}
 
 /** An elbow on its way around the line to the wrist to where `ideal` is. One that would have to go right over to the other side stays, so it never flips. */
 function raised(down: Vec3, way: Vec3, ideal: Vec3, share: number): Vec3 {

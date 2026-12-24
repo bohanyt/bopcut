@@ -23,13 +23,16 @@ export type Gltf = {
 
 /** What each joint hangs on: the first of these the model has, or else the character itself. */
 const JOINTS = {
-	Body: [], Chest: ["Body"], Head: ["Chest", "Body"], ArmR: ["Chest", "Body"], ForearmR: ["ArmR"], HandR: ["ForearmR", "ArmR"], ArmL: ["Chest", "Body"], ForearmL: ["ArmL"], HandL: ["ForearmL", "ArmL"],
+	Body: [], Chest: ["Body"], Head: ["Chest", "Body"], ShoulderR: ["Chest", "Body"], ArmR: ["ShoulderR", "Chest", "Body"], ForearmR: ["ArmR"], TwistR: ["ForearmR"], HandR: ["ForearmR", "ArmR"],
+	ShoulderL: ["Chest", "Body"], ArmL: ["ShoulderL", "Chest", "Body"], ForearmL: ["ArmL"], TwistL: ["ForearmL"], HandL: ["ForearmL", "ArmL"],
 	LegR: [], ShinR: ["LegR"], LegL: [], ShinL: ["LegL"], Mouth: ["Head"], Eyelids: ["Head"], BrowR: ["Head"], BrowL: ["Head"],
 	LidR: ["Head"], LidL: ["Head"], EyebrowR: ["Head"], EyebrowL: ["Head"], PupilR: ["Head"], PupilL: ["Head"],
 } as const satisfies Record<string, readonly string[]>;
 /** `Mouth_Happy`: a mouth for a feeling, beside the one that talks. */
 export type JointName = keyof typeof JOINTS | `Mouth_${string}` | FingerJoint;
 export const JOINT_NAMES = Object.keys(JOINTS) as JointName[];
+/** Bones that only go along with an arm: the collarbone it hangs on, and the one that turns the skin before the wrist. They count as such only where they are in the way of it. */
+const ALONG = { ShoulderR: "ArmR", ShoulderL: "ArmL", TwistR: "ForearmR", TwistL: "ForearmL" } as const;
 /** Without these it hardly acts, so an answer names the ones that are missing. */
 const EXPECTED: readonly JointName[] = ["Body", "Head", "ArmR", "ForearmR", "HandR", "ArmL", "ForearmL", "LegR", "ShinR", "LegL", "ShinL", "Mouth"];
 /** The fingers of a hand and what files call them. A mitten has them in one piece. */
@@ -80,9 +83,9 @@ function turnDown(direction: Vec3): Matrix {
 }
 
 /** The joints that say where a character's hands and head are, each with the one it hangs on and its place there (units), and how far the fingers reach past the wrist. */
-export type RigJoint = "Body" | "Chest" | "Head" | "ArmR" | "ForearmR" | "HandR" | "ArmL" | "ForearmL" | "HandL";
-export type Rig = { joints: Partial<Record<RigJoint, { on?: RigJoint; at: [number, number, number] }>>; hand: number; /** Whether its right hand has fingers that close around something. */ fingers?: boolean; /** How its right hand holds something thin. */ pinch?: Pinch; /** The end of its right index finger, stretched, as its wrist has it. */ finger?: [number, number, number]; /** How far its palm comes out to its side. */ palm?: number; /** Its right hand, when that has fingers of their own that bend. */ digits?: Digits };
-const RIG: readonly RigJoint[] = ["Body", "Chest", "Head", "ArmR", "ForearmR", "HandR", "ArmL", "ForearmL", "HandL"];
+export type RigJoint = "Body" | "Chest" | "Head" | "ShoulderR" | "ArmR" | "ForearmR" | "HandR" | "ShoulderL" | "ArmL" | "ForearmL" | "HandL";
+export type Rig = { joints: Partial<Record<RigJoint, { on?: RigJoint; at: [number, number, number] }>>; hand: number; /** Whether its right hand has fingers that close around something. */ fingers?: boolean; /** The forearms whose skin turns with the hand. */ twists?: readonly ("R" | "L")[]; /** How its right hand holds something thin. */ pinch?: Pinch; /** The end of its right index finger, stretched, as its wrist has it. */ finger?: [number, number, number]; /** How far its palm comes out to its side. */ palm?: number; /** Its right hand, when that has fingers of their own that bend. */ digits?: Digits };
+const RIG: readonly RigJoint[] = ["Body", "Chest", "Head", "ShoulderR", "ArmR", "ForearmR", "HandR", "ShoulderL", "ArmL", "ForearmL", "HandL"];
 
 /** A leg that hangs straight down: where its hip is, seen from between the feet, and how long it is above and below the knee (0: it has none). */
 export type Leg = { hip: Vec3; upper: number; lower: number };
@@ -124,12 +127,18 @@ export function readOwnCharacter(glb: Uint8Array, parts: Readonly<Record<string,
 
 	const found = new Map<JointName, number>(), wrong: string[] = [];
 	const mouths = known.filter((name) => /^Mouth_./.test(name)) as JointName[];
-	for (const name of [...JOINT_NAMES, ...mouths]) {
+	for (const name of [...JOINT_NAMES.filter((each) => !(each in ALONG)), ...(Object.keys(ALONG) as JointName[]), ...mouths]) {
 		const wanted = partName(parts[name] ?? name), same = [...worlds.keys()].filter((index) => nodes[index].name && partName(nodes[index].name!) === wanted);
 		// Of several of one name, the bone.
 		const index = same.find((each) => joints.has(each)) ?? same[0];
 		if (index !== undefined && ![...found.values()].includes(index)) found.set(name, index);
 		else if (parts[name]) wrong.push(`${name}: ${index === undefined ? `the model has no ${parts[name]}` : `${parts[name]} is another joint already`}`);
+	}
+	const holds = (index: number, other: number): boolean => index === other || !!nodes[index].children?.some((child) => holds(child, other));
+	for (const [name, arm] of Object.entries(ALONG) as [keyof typeof ALONG, JointName][]) {
+		const [index, limb] = [found.get(name), found.get(arm)];
+		// Something worn on a shoulder may be called one too. A character made here before has its arm beside the bone.
+		if (index !== undefined && (limb === undefined || !(joints.has(index) || (name.startsWith("Shoulder") ? holds(index, limb) : holds(limb, index))))) found.delete(name);
 	}
 	if (wrong.length) throw new Error(`parts: ${wrong.join("; ")}. Its names: ${list || "none"}`);
 	if (!(["Head", "ArmR", "ArmL"] as const).some((name) => found.has(name))) {
@@ -149,7 +158,9 @@ export function readOwnCharacter(glb: Uint8Array, parts: Readonly<Record<string,
 
 	// Each joint: where it is, how what hangs on it is turned to hang straight, and on what it hangs.
 	const stands = new Map<JointName, { place: Vec3; turned: Matrix; on?: JointName }>();
-	for (const [name, index] of found) {
+	for (const name of [...JOINT_NAMES, ...mouths]) {
+		const index = found.get(name);
+		if (index === undefined) continue;
 		const place = placeOf(times(placed, worlds.get(index)!)), on = ((name in JOINTS ? JOINTS[name as keyof typeof JOINTS] : JOINTS.Mouth) as readonly JointName[]).find((each) => found.has(each)), above = on ? stands.get(on)!.turned : IDENTITY;
 		const end = HANGS[name]?.find((each) => found.has(each)), limb = end && at(above, minus(placeOf(times(placed, worlds.get(found.get(end)!)!)), place));
 		const off = limb && Math.hypot(...limb) > 1e-4 ? (Math.acos(Math.max(-1, Math.min(1, -limb[1] / Math.hypot(...limb)))) * 180) / Math.PI : 0;
@@ -187,6 +198,8 @@ export function readOwnCharacter(glb: Uint8Array, parts: Readonly<Record<string,
 		const stand = stands.get(name), above = stand?.on && stands.get(stand.on);
 		if (stand) rig.joints[name] = { ...(stand.on && { on: stand.on as RigJoint }), at: above ? at(above.turned, minus(stand.place, above.place)) : stand.place };
 	}
+	const twists = (["R", "L"] as const).filter((side) => found.has(`Twist${side}`) && found.has(`Hand${side}`));
+	if (twists.length) rig.twists = twists;
 	// The bone furthest out in the hand, and as much again as the last piece of a finger.
 	const wrist = found.get("HandR") ?? found.get("HandL"), wristAt = wrist !== undefined && placeOf(worlds.get(wrist)!);
 	if (wristAt) {

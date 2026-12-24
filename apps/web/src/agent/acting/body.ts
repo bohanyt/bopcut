@@ -7,7 +7,7 @@ import type { AgentKeyframe } from "../elements";
 import { dips, enliven, RATE, spring } from "./alive";
 import type { Skull } from "@/model3d/own-character";
 import { hipsFor, type Legs, legsOf, planFeet, solveLeg } from "./feet";
-import { add, after, anglesOf, back, between, BLOCKY_RIG, handTurn, type HandWay, inThere, LEVEL, minus, nearestAngles, type Placed, type Rig, type RigJoint, type Side, size, solveArm, type Turn, turned, turnOf, unit, type Vec3, type Where, wristOf } from "./rig";
+import { add, after, anglesOf, back, between, BLOCKY_RIG, handTurn, type HandWay, inThere, LEVEL, minus, nearestAngles, type Placed, type Rig, type RigJoint, shoulderFor, type Side, size, solveArm, type Turn, turned, turnOf, twistOf, unit, type Vec3, type Where, wristOf } from "./rig";
 
 export { RATE };
 type Angles = readonly [number, number, number];
@@ -52,6 +52,8 @@ export type Reach = { side: Side; from: number; to: number; goal: (frame: number
 /** Which way a hand is turned for a while, as far as its wrist goes. */
 type Wrist = { side: Side; from: number; to: number; way: (frame: number) => HandWay; share?: number[] };
 type Look = { from: number; to: number; at: (frame: number) => Vec3; /** How much of the way up or down the head goes; the eyes do the rest. */ nods: number };
+/** How much of the turn of a hand the skin before its wrist takes. */
+const TWISTS = 0.55;
 /** A blocky head. */
 const SKULL: Skull = { from: [-0.25, 0, -0.25], to: [0.25, 0.5, 0.25] };
 /** Every value on every frame. */
@@ -82,6 +84,8 @@ export class Body {
 	private readonly wrists: Wrist[] = [];
 	/** How each hand is turned in its forearm on the frames where something asks for it. */
 	private readonly bent = { R: new Map<number, Turn>(), L: new Map<number, Turn>() };
+	/** How each collarbone is turned on the frames where its arm is raised. */
+	private readonly girdle = { R: new Map<number, Turn>(), L: new Map<number, Turn>() };
 	private readonly looks: Look[] = [];
 	private readonly aims: { path: string; from: number; to: number; angle: (frame: number) => number }[] = [];
 	private aimed = new Map<string, Map<number, number>>();
@@ -185,6 +189,8 @@ export class Body {
 		this.solved.L.clear();
 		this.bent.R.clear();
 		this.bent.L.clear();
+		this.girdle.R.clear();
+		this.girdle.L.clear();
 		this.aimed.clear();
 		for (const reach of this.reaches) delete reach.off;
 		for (const each of [...this.wrists, ...this.reaches]) delete each.share;
@@ -345,6 +351,11 @@ export class Body {
 		const above: Placed = own?.on ? this.placed(own.on, i) : { place: [x[i], up[i], z[i]], turn: turnOf(0, heading[i], 0) }, place = add(above.place, turned(above.turn, own?.at ?? BLOCKY_RIG.joints[joint]!.at));
 		const mine = NAMED[joint];
 		if (own && (joint === "HandR" || joint === "HandL")) return { place, turn: after(above.turn, this.handOn(joint === "HandR" ? "R" : "L", i)) };
+		if (own && (joint === "ShoulderR" || joint === "ShoulderL")) {
+			const side = joint === "ShoulderR" ? "R" : "L";
+			this.solve(side, i);
+			return { place, turn: after(above.turn, this.girdle[side].get(i) ?? LEVEL) };
+		}
 		if (!own || !mine) return { place, turn: above.turn };
 		if (joint !== "Body" && joint !== "Chest" && joint !== "Head") this.solve(joint.endsWith("R") ? "R" : "L", i);
 		return { place, turn: after(above.turn, turnOf(joints[mine][0][i], joints[mine][1][i], joints[mine][2][i])) };
@@ -370,9 +381,29 @@ export class Body {
 		const { joints } = this.moves(), own = this.rig.joints[`Arm${side}`], arm = joints[`arm${side}`], fore = joints[`fore${side}`];
 		const near = this.reaches.filter((reach) => reach.side === side && (reach.share ??= this.share(reach.from, reach.to, reach.calm ? REACHES_CALMLY : REACHES))[i] > 1e-3);
 		const wrists = this.wrists.filter((wrist) => wrist.side === side && (wrist.share ??= this.share(wrist.from, wrist.to, REACHES_CALMLY))[i] > 1e-3);
-		if (!own || (!near.length && !wrists.length)) return;
-		const above: Placed = own.on ? this.placed(own.on, i) : { place: [this.motion!.x[i], this.motion!.up[i], this.motion!.z[i]], turn: turnOf(0, this.motion!.heading[i], 0) };
-		const shoulder = add(above.place, turned(above.turn, own.at)), inside = (at: Vec3) => turned(back(above.turn), minus(at, shoulder));
+		const collar = own?.on === `Shoulder${side}` ? this.rig.joints[own.on] : undefined;
+		if (!own || (!near.length && !wrists.length && !collar)) return;
+		const asked = turnOf(arm[0][i], arm[1][i], arm[2][i]), hung = collar ? collar.on : own.on, chest: Placed = hung ? this.placed(hung, i) : { place: [this.motion!.x[i], this.motion!.up[i], this.motion!.z[i]], turn: turnOf(0, this.motion!.heading[i], 0) };
+		/** Where the collarbone is when the arm goes there, and how the arm then turns on it to go the same way. */
+		let bone: Turn = LEVEL;
+		const raise = (upper: Turn) => { bone = shoulderFor(side, turned(upper, [0, -1, 0])); this.girdle[side].set(i, bone); };
+		if (collar) raise(asked);
+		if (!near.length && !wrists.length) {
+			if (bone.some((value, at) => Math.abs(value - LEVEL[at]) > 1e-6)) anglesOf(after(back(bone), asked)).forEach((angle, axis) => { arm[axis][i] = angle; });
+			return;
+		}
+		// The hand is to get where it goes from the shoulder as that arm has it.
+		const lower = turnOf(fore[0][i], fore[1][i], fore[2][i]);
+		for (let round = collar ? 4 : 1; round > 0; round--) {
+			// It moves the shoulder; which way the elbow goes is still as the chest has it.
+			const { upper, finish } = this.arm(side, i, { from: chest, at: collar ? add(collar.at, turned(bone, own.at)) : own.at, bone }, [asked, lower], near, wrists);
+			if (round === 1) finish(); else raise(upper);
+		}
+	}
+	/** An arm whose shoulder is `at` a place of the chest, with all it reaches for: how its upper part turns there, and `finish` to keep it. */
+	private arm(side: Side, i: number, { from: above, at, bone }: { from: Placed; at: Vec3; bone: Turn }, posed: readonly [Turn, Turn], near: (Reach & { share?: number[] })[], wrists: Wrist[]): { upper: Turn; finish: () => void } {
+		const { joints } = this.moves(), arm = joints[`arm${side}`], fore = joints[`fore${side}`];
+		const shoulder = add(above.place, turned(above.turn, at)), inside = (goal: Vec3) => turned(back(above.turn), minus(goal, shoulder));
 		const forearm = this.rig.joints[`Forearm${side}`]?.at ?? [0, 0, 0], hand = this.rig.joints[`Hand${side}`]?.at ?? [0, -0.1, 0];
 		const wrist = (upper: readonly number[], lower: readonly number[]) => add(shoulder, turned(above.turn, turned(upper, add(forearm, turned(lower, hand)))));
 		/** The hand on a forearm that is turned so. */
@@ -380,7 +411,7 @@ export class Body {
 		/** Where the fingers go, as the shoulder has it, as long as that counts. Under a palm that looks up the elbow stays down. */
 		const along = wrists.reduce<Vec3>((sum, { way, share }) => { const { point, palm } = way(i), most = Math.min(1, share![i]); return add(sum.map((value) => value * (1 - most)) as Vec3, turned(back(above.turn), unit(point)), most * (1 - Math.max(0, unit(palm)[1]))); }, [0, 0, 0]);
 		const reachTo = (at: Vec3) => solveArm(this.rig, side, inside(at), along);
-		let both = [turnOf(arm[0][i], arm[1][i], arm[2][i]), turnOf(fore[0][i], fore[1][i], fore[2][i])] as const;
+		let both = posed;
 		const goals = near.map((reach) => {
 			const goal = reach.goal(i, shoulder);
 			// Whoever still turns to it brings the hand along with the body, not behind their back.
@@ -404,10 +435,15 @@ export class Body {
 			both = [between(both[0], turn, share), between(both[1], turnOf(-bend, 0, 0), Math.min(1.05, share))];
 			return { reach, stop, full };
 		});
-		both.forEach((each, joint) => anglesOf(each).forEach((angle, axis) => { (joint ? fore : arm)[axis][i] = angle; }));
-		if (wrists.length) this.bent[side].set(i, hangs(after(above.turn, after(...both))));
-		const there = wrist(...both);
-		for (const { reach, stop, full } of goals) if (Math.abs(full - 1) < 0.06) reach.off = Math.min(reach.off ?? Number.POSITIVE_INFINITY, size(minus(there, stop)));
+		return {
+			upper: both[0],
+			finish: () => {
+				both.forEach((each, joint) => anglesOf(joint ? each : after(back(bone), each)).forEach((angle, axis) => { (joint ? fore : arm)[axis][i] = angle; }));
+				if (wrists.length) this.bent[side].set(i, hangs(after(above.turn, after(...both))));
+				const there = wrist(...both);
+				for (const { reach, stop, full } of goals) if (Math.abs(full - 1) < 0.06) reach.off = Math.min(reach.off ?? Number.POSITIVE_INFINITY, size(minus(there, stop)));
+			},
+		};
 	}
 
 	/** Every hand and the head where they belong. All bodies of a scene have moved by then, as one may reach for another. */
@@ -417,7 +453,7 @@ export class Body {
 		const { times, joints } = this.moves();
 		for (const side of ["R", "L"] as const) {
 			times.forEach((_, i) => this.solve(side, i));
-			if (!this.reaches.some((reach) => reach.side === side)) continue;
+			if (!this.girdle[side].size && !this.reaches.some((reach) => reach.side === side)) continue;
 			for (const joint of [`arm${side}`, `fore${side}`] as const) {
 				let last: Vec3 = [...REST[joint]];
 				times.forEach((_, i) => { last = nearestAngles([joints[joint][0][i], joints[joint][1][i], joints[joint][2][i]], last); last.forEach((angle, axis) => { joints[joint][axis][i] = angle; }); });
@@ -466,6 +502,16 @@ export class Body {
 		write("rotationY", heading, 0.4);
 		write("transform.positionY", up.map((value) => -value * pixels), 0.8);
 		if (this.places.length || this.alive || this.off) for (const [axis, values] of [["X", x], ["Z", z]] as const) write(`transform.position${axis}`, values.map((value) => value * pixels), 1.2);
+		for (const side of ["R", "L"] as const) if (this.girdle[side].size) {
+			const angles = times.map((_, i) => anglesOf(this.girdle[side].get(i) ?? LEVEL));
+			for (const axis of [1, 2]) { const values = angles.map((each) => each[axis]); if (Math.max(...values.map(Math.abs)) > 0.15) write(`part.Shoulder${side}.rotation${AXES[axis]}`, values, 0.5); }
+		}
+		// The skin before the wrist goes along with a hand that is turned over.
+		for (const side of this.rig.twists ?? []) {
+			let last = 0;
+			const values = times.map((_, i) => TWISTS * (last = twistOf(this.handOn(side, i), last)));
+			if (Math.max(...values.map(Math.abs)) > 0.15) write(`part.Twist${side}.rotationY`, values, 0.8);
+		}
 		for (const side of ["R", "L"] as const) if (this.bent[side].size) {
 			let last: Vec3 = [0, 0, 0];
 			const angles = times.map((_, i) => (last = nearestAngles(anglesOf(this.handOn(side, i)), last)));

@@ -5,7 +5,7 @@ import { inHand, propBoxes, PROPS, propSpace, type PropName, type Space } from "
 import type { OwnThing } from "@/model3d/own-thing";
 import { pinchAround } from "@/model3d/pinch";
 import { type Body, CARRY, type Pose, RATE, type Reach } from "./body";
-import { add, after, armLength, back, minus, size, type Side, type Turn, turned, turnOf, unit, type Vec3 } from "./rig";
+import { add, after, armLength, back, minus, shoulderAt, size, type Side, type Turn, turned, turnOf, unit, type Vec3 } from "./rig";
 
 /** What each does, whether it takes the arms and how long it lasts; `stays`: until the arms do something else. */
 export const TOGETHER = {
@@ -117,7 +117,7 @@ const reachable = (me: Player, them: Player) => Math.max(armLength(me.body.rig, 
 
 /** How far apart they stand when one taps the other: an arm that is bent a little, between shoulders that are turned to each other. */
 const beside = (me: Player, them: Player) => Math.max(armLength(me.body.rig, "R") * 0.8 + 0.13 + 0.8 * (wide(me) + wide(them)), (me.head + them.head) * 0.25 + 0.25);
-const wide = ({ body: { rig } }: Player) => Math.abs(rig.joints.ArmR?.at[0] ?? 0);
+const wide = ({ body: { rig } }: Player) => Math.abs(shoulderAt(rig, "R")[0]);
 
 /** How near two may stand without their heads meeting as they turn to each other: their places, moved apart as far as that takes. */
 export function roomFor<Place extends { x: number; z: number }>(people: readonly { place: Place; head: number; stays: boolean }[]): Place[] {
@@ -152,16 +152,14 @@ function standBefore(me: Player, at: { x: number; z: number }, front: Vec3, near
 }
 /** As far from it as asked, or nearer when it is so low or so high that an arm of this length would not get there. */
 function withinReach({ body: { rig, start } }: Player, near: number, high: number): number {
-	let shoulder = start.y ?? 0;
-	for (let joint: keyof typeof rig.joints | undefined = "ArmR"; joint; joint = rig.joints[joint]?.on) shoulder += rig.joints[joint]?.at[1] ?? 0;
-	const off = shoulder - high, long = 0.88 * armLength(rig, "R");
+	const off = (start.y ?? 0) + shoulderAt(rig, "R")[1] - high, long = 0.88 * armLength(rig, "R");
 	// The hand itself is held level.
 	return Math.max(0.35, Math.min(near, Math.sqrt(Math.max(0, long * long - off * off)) + 0.9 * rig.hand));
 }
 /** How far from straight before a thing one stands, in radians. */
 const ASIDE = 1.2;
 /** How far in front of them somebody's right hand gets to the middle, leaning a little. */
-const ahead = ({ body: { rig } }: Player) => 0.95 * Math.sqrt(Math.max(0, armLength(rig, "R") ** 2 - (rig.joints.ArmR?.at[0] ?? 0) ** 2)) + 0.1;
+const ahead = ({ body: { rig } }: Player) => 0.95 * Math.sqrt(Math.max(0, armLength(rig, "R") ** 2 - shoulderAt(rig, "R")[0] ** 2)) + 0.1;
 /** A lean whose chest also turns the rest of the way to somebody: the feet stay half to the viewer. A large head leans less, as it would meet the other one. */
 function towards(pose: Pose, { body, head }: Player, them: { x: number; z: number }): Pose {
 	const rest = (((((Math.atan2(them.x - body.x, them.z - body.z) * 180) / Math.PI - body.turned + 180) % 360) + 360) % 360) - 180, [x, y, z] = pose.chest ?? [0, 0, 0];
@@ -219,7 +217,8 @@ function handOver(stage: Stage, giver: string, taker: string, what: string, from
 	// Once it is theirs, the hand no longer goes where the other one does.
 	// Its other end comes between thumb and fingers, however far a wrist lets them turn to it.
 	if (thin) stage.watch(takes.body.reach({ side: "R", from: starts, to: meet + (flat ? 0.4 : 0.1), calm: true, grip: theirs, goal: (frame) => onThing(gives, what, middle, Math.min(frame, met)) }));
-	else stage.watch(takes.body.reach({ side: "R", from: starts, to: meet + 0.1, calm: true, goal: (frame) => { const at = gives.body.from("HandR", other, Math.min(frame, met)); return free ? add(at, unit(level(minus(standsAt(takes, Math.min(frame, met)), at))), 0.4 * takes.body.rig.hand) : at; } }));
+	// It stops just before the thing and closes on it only then, so it does not go through it on its way.
+	else stage.watch(takes.body.reach({ side: "R", from: starts, to: meet + 0.1, calm: true, goal: (frame) => { const at = gives.body.from("HandR", other, Math.min(frame, met)); return add(at, unit(level(minus(standsAt(takes, Math.min(frame, met)), at))), free ? 0.4 * takes.body.rig.hand : BEFORE * Math.min(1, Math.max(0, (met - frame) / RATE / 0.2))); } }));
 	// Thumb and fingers go to the end that is free, from the other side.
 	if (thin) takes.body.wrist({ side: "R", from: starts, to: meet + (flat ? 0.5 : 0.12), way: (frame) => { const { turn } = gives.body.placed("HandR", Math.min(frame, met)); return { point: turned(turn, [0, 1, 0]), palm: turned(turn, [-1, 0, 0]) }; } });
 	// It stays as it is, so who takes it sees the side that was held out to them.
@@ -232,6 +231,8 @@ function handOver(stage: Stage, giver: string, taker: string, what: string, from
 	stage.hold(taker, meet, what);
 }
 
+/** How far before what somebody holds out a hand stops until it takes it, in units. */
+const BEFORE = 0.08;
 /** How far a tapping finger is from what it taps: on it at every tap. */
 const hover = (from: number, to: number) => (frame: number) => {
 	const time = frame / RATE, taps = Math.max(1, Math.floor((to - from - 0.2) / 0.34) + 1), next = Math.max(0, Math.min(taps - 1, Math.round((time - from) / 0.34))), apart = Math.min(1, Math.abs(time - from - next * 0.34) / 0.15);
