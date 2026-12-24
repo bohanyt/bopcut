@@ -4,6 +4,7 @@ import { glbJsonRange } from "./bones";
 import type { Space } from "./blocky-props";
 import { type Gltf, readStanding, spaceOf, type Vec3, worldsOf } from "./own-character";
 import { type Box, partsOf } from "./named-parts";
+import { trianglesOf } from "./surface";
 import { turned, turnIn, turnOf } from "@/agent/acting/rig";
 
 /** Lengths, of the longest side, that are kept: other ones are in other units. */
@@ -54,8 +55,16 @@ export function readOwnThing(glb: Uint8Array, { size, stands = false, grip, fron
 	return {
 		scale, size: [width, height, depth], foot, turn, top: { place: top.place, turn: turnIn(top.turned) }, ...(stands && { parts: partsOf(glb) }),
 		...((grip === "palm" || grip === "hang") && { free: { grip, pivot: [foot[0] * scale, foot[1] * scale + height * (at ?? (grip === "palm" ? 0 : 0.97)), foot[2] * scale] as Vec3 } }),
-		space: { from: [-width / 2, y - depth / 2, z], to: [width / 2, y + depth / 2, z + height], ...(grip === "handle" && { thick: Math.min(width, depth, 0.06) }), ...(flat && !long && at === undefined && { edge: true }), ...(pinch && { pinch }), ...(grip === "level" && { level: true }) },
+		space: { from: [-width / 2, y - depth / 2, z], to: [width / 2, y + depth / 2, z + height], ...(grip === "handle" && { thick: Math.min(width, depth, 0.06) }), ...(flat && !long && at === undefined && { edge: true }), ...(pinch && { pinch }), ...(grip === "level" && { level: true }), ...(!stands && !flat && !pinch && isRound(glb, turn, own) && { round: true }) },
 		// A quarter turn about x takes the file's up to forward, and its front down along the arm.
 		offset: [-foot[0] * scale, y + foot[2] * scale, z - foot[1] * scale],
 	};
+}
+
+/** Whether it has no corners, seen from above. */
+function isRound(glb: Uint8Array, turn: readonly number[], { from, to }: { from: Vec3; to: Vec3 }): boolean {
+	const all = trianglesOf(glb), half = to.map((value, i) => (value - from[i]) / 2 || 1);
+	if (!all) return false;
+	for (let i = 0; i < all.length; i += 3) { const [x, , z] = turned(turn, [all[i], all[i + 1], all[i + 2]]); if (Math.hypot((x - from[0]) / half[0] - 1, (z - from[2]) / half[2] - 1) > 1.15) return false; }
+	return true;
 }

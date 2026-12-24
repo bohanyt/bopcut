@@ -6,6 +6,7 @@ import { getNormalizedScalarValueAtTime, normalizeScalarChannel } from "@/animat
 import type { ScalarAnimationChannel } from "@/animation/types";
 import { glbJsonRange, partName } from "@/model3d/bones";
 import { type Gltf, readOwnCharacter, readStanding, spaceOf, worldsOf } from "@/model3d/own-character";
+import { FINGERS, toLine } from "@/model3d/closing";
 import type { Follows } from "@/model3d/eyes";
 import { skinOf, Surface, trianglesOf } from "@/model3d/surface";
 import { CANVAS_UNITS } from "@/space3d/units";
@@ -303,6 +304,18 @@ export function checkScene({ clips, models, canvas, length, over = [] }: { clips
 			return near < far && 1;
 		}, () => `${thing.name} hides the mouth of ${actor.name}. Hold it lower or to the side, or let the camera look from the other side`);
 		watch(thing.from, thing.to, 0.2, (time) => { const away = off(time); return away > 0.2 && lowest(time) > 0.12 && !isIn(thing, time) && away; }, (most) => `${thing.name} hangs in the air${Number.isFinite(most) ? `, ${units(most)} from the nearest hand` : ""}. Move it to the hand, or change the arm back`);
+	}
+	// A thumb lies on the fingers of a fist, not in them.
+	for (const actor of people) for (const { side, pieces } of actor.model.hands ?? []) {
+		const thumb = pieces.filter(({ name }) => name === `Thumb${side}2` || name === `Thumb${side}3`), rows = FINGERS.map((finger) => pieces.filter(({ name }) => name.startsWith(`${finger}${side}`)).sort((a, b) => a.name.localeCompare(b.name))).filter(({ length }) => length > 1);
+		if (!thumb.length || !rows.length) continue;
+		const large = (part: number) => size(turned(actor.part(part, actor.from).turn, [1, 0, 0])), least = 0.7 * Math.min(...rows.flat().map(({ part, thick }) => (thick / 2) * large(part)));
+		const deepest = (time: number) => {
+			const lines = rows.flatMap((row) => { const at = row.map(({ name }) => actor.at(name, time)!.place); return row.map(({ part, thick }, i) => ({ a: at[i], b: at[i + 1] ?? add(at[i], minus(at[i], at[i - 1]), 0.5), thick: (thick / 2) * large(part) })); });
+			return Math.max(...thumb.flatMap(({ part, points }) => { const { place, turn } = actor.part(part, time); return points.filter((_, i) => i % 3 === 0).map((point) => { const at = add(place, turned(turn, point)); return Math.max(...lines.map(({ a, b, thick }) => thick - toLine(at, a, b))); }); }));
+		};
+		let known = -1, deep = 0;
+		watch(actor.from, actor.to, 0.3, (time) => { const step = Math.floor(time / LOOKS); if (step !== known) { known = step; deep = deepest(time); } return deep > least && deep; }, () => `the thumb of ${actor.name}'s ${side === "R" ? "right" : "left"} hand goes into its own fingers. Turn it off with part.Thumb${side}, or let "hand" of an action close the hand: fist, point, peace, ok`);
 	}
 	// Whether the fingers are on what a hand holds: neither beside it nor in it.
 	for (const thing of things) if (thing.model.surface) for (const actor of people) for (const hand of actor.model.hands ?? []) {

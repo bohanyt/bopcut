@@ -2,7 +2,7 @@
 // timeline made of it: one 3D scene per scene with characters, lights and cameras, plus captions. Everything wrong with
 // a description is told at once, each with what to pick instead.
 import { PLACE_NAMES, type PlaceName, type SkyName, placeOf } from "@/model3d/blocky-place";
-import { PROPS, type PropName, propSpace } from "@/model3d/blocky-props";
+import { PROPS, type PropName, propSpace, solidsIn } from "@/model3d/blocky-props";
 import { lookProblems } from "@/model3d/draw-skin";
 import { JOINT_NAMES, type OwnCharacter } from "@/model3d/own-character";
 import { FRONT_NAMES, type GripName, GRIPS, type HeldHow, type OwnThing } from "@/model3d/own-thing";
@@ -14,7 +14,7 @@ import { partNamed } from "@/model3d/named-parts";
 import { pinchAround } from "@/model3d/pinch";
 import { asClip, carried, frontOf, partFront, standing } from "./carry";
 import { BLOCKY_MOUTHS, changesOf, eyes, FEELING_NAMES, FELT, type Felt, readFace, wear } from "./faces";
-import { grip, HAND_NAMES, type HandName, hasFingers, moveFingers, pinching, TRAY } from "./hands";
+import { around, grip, HAND_NAMES, type HandName, hasFingers, moveFingers, pinching, TRAY } from "./hands";
 import { type Gesture, GESTURE_NAMES, type GestureName, gesture, mouth, speak } from "./gestures";
 import { gestureOfMove, inManner, type Manner, type Move } from "./moves";
 import { anglesOf, inThere, type Side, turned, turnOf, type Vec3, type Where } from "./rig";
@@ -570,7 +570,7 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 			if (own) moveFingers(body, own.joints, {
 				seed: index * 1.9 + order * 0.7, talks: speaks.filter(({ who }) => who === name),
 				doing: scene.actions.filter((action) => action.who === name && (action.arms.length > 0 || action.do === "run" || action.hand)).map((action) => ({ do: action.do, from: action.from, to: action.to, ...(action.hand && { hand: action.hand }), arms: action.do === "run" ? BOTH : action.arms.length ? action.arms : ["R"], flips: action.manner?.side === "left", stays: staysPut(action) })),
-				held: held.flatMap(({ from, what }, i) => (what ? [{ from, to: held[i + 1]?.from ?? length, ...(pinches(stage.get(name)!, what) ? { shape: pinching(pinchAround(body.rig.pinch!, thickOf(what, space(what)))), opens: pinching(pinchAround(body.rig.pinch!, thickOf(what, space(what))), 1) } : { shape: !isProp(what) && assets.thing!(what).own.free?.grip === "palm" ? TRAY : grip(thickOf(what, space(what)), body.rig.hand) }) }] : [])),
+				held: held.flatMap(({ from, what }, i) => (what ? [{ from, to: held[i + 1]?.from ?? length, ...(pinches(stage.get(name)!, what) ? { shape: pinching(pinchAround(body.rig.pinch!, thickOf(what, space(what)))), opens: pinching(pinchAround(body.rig.pinch!, thickOf(what, space(what))), 1) } : { shape: !isProp(what) && assets.thing!(what).own.free?.grip === "palm" ? TRAY : body.rig.digits && (isProp(what) || !assets.thing!(what).own.free) ? around(body.rig.digits, solidsIn(space(what), body.rig)) : grip(thickOf(what, space(what)), body.rig.hand) }) }] : [])),
 			});
 		}
 		for (const [name, { body, head }] of stage) {

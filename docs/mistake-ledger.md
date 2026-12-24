@@ -54,6 +54,8 @@ New entries take the next ID. `apps/web/src/agent/mistake-ledger.test.ts` fails 
 | L040 | The thumb went through a card, a book and money, and a cake lay deep in the palm: a hand was closed by its bones, though a thumb ends well past its last one. | #2185 | `apps/web/src/agent/acting/holds.test.ts` › thumb and fingers lie on what they hold, neither beside it nor in it, from hand to hand (L040) |
 | L041 | A pupil that looked to the side went behind the white of the eye, which is round, so the eye was empty for a moment. | #2186 | `apps/web/src/agent/acting/holds.test.ts` › pupils that glance stay before the white of a round eye, and one that is moved flat to the side is told about (L041) |
 | L042 | Small glances were never seen: the place of a part was kept in steps of 0.01, and a pupil goes 0.003. | #2186 | `apps/web/src/model3d/parts.test.ts` › a part keeps a small move and a part of a degree (L042) |
+| L043 | A sword and a microphone hung before the hand that held them: fingers were bent by how thick the whole thing is, up to its guard or head, and not until they touched it. | #2187 | `apps/web/src/model3d/closing.test.ts` › fingers bend until they are around a stick, neither in it nor beside it, whatever is wider above (L043) |
+| L044 | The thumb of a fist stuck out to the camera: it turned by the same angles on every hand, wherever its bones lie. | #2187 | `apps/web/src/model3d/closing.test.ts` › the thumb of a fist lies over the fingers, on their outside (L044) |
 
 ## Scorecard
 
