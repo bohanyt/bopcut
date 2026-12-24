@@ -385,6 +385,8 @@ export const en = {
 	"separate.clipChanged": "The clip changed while its voice was separated, so it stays as it is. Both parts are in Media.",
 	"separate.cancelled": "Voice separation cancelled.",
 	"separate.failed": "The voice could not be separated",
+	"separate.needsWords": "Make captions for this recording first: the voice is found by when words are said.",
+	"separate.needsPause": "The music is learned where nobody speaks, and this clip has hardly such a moment. Try a longer clip.",
 	"separate.failedServer": "The editor's server did not answer.",
 	"separate.failedImport": "The separated parts could not be added to Media.",
 	"clipMenu.pasteAttributes": "Paste settings",

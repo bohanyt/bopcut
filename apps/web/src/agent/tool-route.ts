@@ -23,7 +23,8 @@ import { readJsonLimited, TOO_LARGE } from "./request-body";
 
 const ID = /^[\w-]{1,128}$/;
 const TOOLS = {
-	separate: { env: "BOPENCUT_SEPARATE", maxSeconds: MAX_SEPARATE_SECONDS, run: separateCommand, failed: "The voice could not be separated." },
+	// Without its command, bopcut parts them itself (see pause-separate).
+	separate: { env: "BOPENCUT_SEPARATE", builtIn: true, maxSeconds: MAX_SEPARATE_SECONDS, run: separateCommand, failed: "The voice could not be separated." },
 	cutout: { env: "BOPENCUT_CUTOUT", maxSeconds: MAX_CUTOUT_SECONDS, run: cutoutCommand, failed: "The subject could not be cut out." },
 	upscale: { env: "BOPENCUT_UPSCALE", maxSeconds: MAX_UPSCALE_SECONDS, run: upscaleCommand, failed: "The clip could not be upscaled." },
 	// A picture only: no range.
@@ -46,7 +47,7 @@ export type EditorTool = keyof typeof TOOLS;
  */
 export function handleToolGet(tool: EditorTool, setting = envOf(tool), aiSetting = process.env[DENOISE_AI_ENV]): Response {
 	return Response.json({
-		available: TOOLS[tool].env === null || Boolean(setting?.trim()),
+		available: TOOLS[tool].env === null || "builtIn" in TOOLS[tool] || Boolean(setting?.trim()),
 		...(tool === "denoise" && { ai: Boolean(aiSetting?.trim()) }),
 	}, { headers: { "Cache-Control": "no-store" } });
 }

@@ -5,6 +5,7 @@ import path from "node:path";
 import { Cancelled } from "@/retrieval/jobs";
 import type { Runner } from "@/retrieval/server";
 import { projectDir, storedMediaFile } from "@/services/storage/server/files";
+import { parseSourceWords, type SourceWord } from "@/media/words";
 import { fileInside } from "./inside";
 
 const MEDIA_ID = /^[\w-]{1,128}$/;
@@ -18,11 +19,15 @@ export function hasOneSource(input: ToolSource): boolean {
 	return (input.file === undefined) !== (input.media === undefined) && (input.media === undefined || input.projectId !== undefined);
 }
 
+/** The words stored with a project's media, if any. */
+const storedWords = (projectId: string, id: string) => fs.readFile(path.join(projectDir(projectId), "media", "_metadata", `${id}.json`), "utf8")
+	.then((text) => parseSourceWords((JSON.parse(text) as { words?: unknown }).words) ?? undefined, () => undefined);
+
 /** The stored file and track of a project's media, named by its ID or its name in the media bin. */
 async function projectMedia(projectId: string, media: string) {
 	if (!PROJECT_ID.test(projectId)) throw new Error("Pass a valid project ID.");
 	const byId = MEDIA_ID.test(media) ? await storedMediaFile(projectId, media) : null;
-	if (byId) return { ...byId, label: media };
+	if (byId) return { ...byId, label: media, words: await storedWords(projectId, media) };
 	const folder = path.join(projectDir(projectId), "media", "_metadata");
 	const entries = await fs.readdir(folder).catch(() => null);
 	if (!entries) throw new Error("No such project, or it has no media.");
@@ -35,11 +40,11 @@ async function projectMedia(projectId: string, media: string) {
 	if (named.length > 1) throw new Error(`${named.length} media are named ${media}: pass one of their IDs (${named.join(", ")}).`);
 	const stored = named.length && MEDIA_ID.test(named[0]) ? await storedMediaFile(projectId, named[0]) : null;
 	if (!stored) throw new Error(`The project has no stored media named ${media}.`);
-	return { ...stored, label: media };
+	return { ...stored, label: media, words: await storedWords(projectId, named[0]) };
 }
 
-/** The file to read, the audio track it is heard on, and how answers name it. */
-export async function toolSourceFile(input: ToolSource, filesRoot: string): Promise<{ file: string; audioTrack: number; label: string }> {
+/** The file to read, the audio track it is heard on, how answers name it, and the words stored with a project's media. */
+export async function toolSourceFile(input: ToolSource, filesRoot: string): Promise<{ file: string; audioTrack: number; label: string; words?: SourceWord[] }> {
 	if (input.file !== undefined) {
 		const file = await fileInside(filesRoot, input.file);
 		if (!file) throw new Error(`No file at ${input.file} under AGENT_FILES_ROOT.`);

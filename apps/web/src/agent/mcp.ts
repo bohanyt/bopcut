@@ -76,7 +76,7 @@ export const INSTRUCTIONS = "Tools for a local bopcut editor. Start a project's 
 	"Change a project with submit_draft: its ops apply in the open editor (or a hidden one when no tab is open) as one Undo step, which the person can undo. " +
 	"Put the snapshot's syncedAt from get_status in basedOn, so ops on clips the person changed since are refused. " +
 	"Look at the result with get_frames and export it with export_video; both run as jobs that get_job follows. " +
-	"make_voice, when the editor has a text-to-speech command, speaks narration for a draft, separate_voice, when it has a voice separation command, splits a recording's voice from its background, " +
+	"make_voice, when the editor has a text-to-speech command, speaks narration for a draft, separate_voice splits a recording's voice from its music or background, " +
 	"reduce_noise takes steady noise (hiss, hum, fans, room tone) out of a recording, " +
 	"cut_out_character cuts an anime character or a VTuber out of a normal recording, " +
 	"cut_out_subject, when it has a subject cutout command, cuts a person out of a video so text can go behind them, " +
@@ -623,9 +623,10 @@ export const MCP_TOOLS = [
 	},
 	{
 		name: "separate_voice", title: "Separate the voice",
-		description: "Splits the voice from the rest of the sound (game, music, room) in a recording, or a range of it, with the editor's voice separation command (BOPENCUT_SEPARATE), " +
+		description: "Splits the voice from the rest of the sound (game, music, room) in a recording, or a range of it, " +
 			"and saves separated/<name>.voice.wav and separated/<name>.background.wav under the agent files folder. Second 0 of both is `start` of the source, " +
-			"so a clip that plays the source from trimStart T lines up when start is T. The result's assets go into submit_draft add ops as they are. Runs as a job like export_video.",
+			"so a clip that plays the source from trimStart T lines up when start is T. The result's assets go into submit_draft add ops as they are. " +
+			"Without a separation model on the server it learns the music where nobody speaks: it needs a project's media with words (get_words), and some music stays under the voice. Runs as a job like export_video.",
 		inputSchema: {
 			type: "object", additionalProperties: false, required: ["name"],
 			properties: {
@@ -1467,8 +1468,8 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 class UnknownTool extends Error {}
 
 /** The tools offered only when the server has their command, and the setting each one needs. */
-const OPTIONAL_TOOLS: Partial<Record<string, "tts" | "separate" | "cutout" | "upscale" | "imageTo3d" | "autoRig">> = {
-	make_voice: "tts", separate_voice: "separate", cut_out_subject: "cutout", upscale_clip: "upscale", image_to_3d: "imageTo3d", rig_model: "autoRig",
+const OPTIONAL_TOOLS: Partial<Record<string, "tts" | "cutout" | "upscale" | "imageTo3d" | "autoRig">> = {
+	make_voice: "tts", cut_out_subject: "cutout", upscale_clip: "upscale", image_to_3d: "imageTo3d", rig_model: "autoRig",
 };
 
 /** The timeline as small ops: only with live sync. Without it get_status reads and submit_draft changes, in far fewer words. */

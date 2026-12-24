@@ -93,9 +93,9 @@ test("initialize negotiates the protocol version and lists the tools, marking th
 	expect((await rpc("initialize", { protocolVersion: "1999-01-01" })).result.protocolVersion).toBe("2025-11-25");
 	expect((await rpc("ping")).result).toEqual({});
 	const { tools } = (await rpc("tools/list")).result;
-	// Narration, voice isolation, subject cutout, upscaling, 3D models and skeletons each need their command: without
-	// BOPENCUT_TTS, BOPENCUT_SEPARATE, BOPENCUT_CUTOUT, BOPENCUT_UPSCALE, BOPENCUT_IMAGE_TO_3D or BOPENCUT_AUTO_RIG the tool is not offered.
-	const optional = ["make_voice", "separate_voice", "cut_out_subject", "upscale_clip", "image_to_3d", "rig_model"];
+	// Narration, subject cutout, upscaling, 3D models and skeletons each need their command: without
+	// BOPENCUT_TTS, BOPENCUT_CUTOUT, BOPENCUT_UPSCALE, BOPENCUT_IMAGE_TO_3D or BOPENCUT_AUTO_RIG the tool is not offered.
+	const optional = ["make_voice", "cut_out_subject", "upscale_clip", "image_to_3d", "rig_model"];
 	const all = MCP_TOOLS.map(({ name }) => name);
 	const offered = async () => (await rpc("tools/list")).result.tools.map(({ name }: { name: string }) => name);
 	// The small ops need live sync; without it they could only refuse.
@@ -124,13 +124,13 @@ test("initialize negotiates the protocol version and lists the tools, marking th
 	}
 	for (const name of optional) expect(MCP_TOOLS.find((tool) => tool.name === name)?.annotations.destructiveHint).toBe(true);
 	options = closedEditor;
-	const writers = ["create_project", "make_character", "make_building", "add_to_brief", "propose_candidates", "set_script", "set_glossary", "get_words", "read_link", "save_takes", "save_editor_timeline", "plan_clean_takes", "submit_draft", "export_video", "get_frames", "save_version", "reduce_noise", "cut_out_character", "remove_area", "reverse_clip", "stabilize_clip", "convert_video", "join_recording", "apply_ops", "import_bundle", "update_project", "make_animation", "make_story", "act", "cancel_job"];
+	const writers = ["create_project", "separate_voice", "make_character", "make_building", "add_to_brief", "propose_candidates", "set_script", "set_glossary", "get_words", "read_link", "save_takes", "save_editor_timeline", "plan_clean_takes", "submit_draft", "export_video", "get_frames", "save_version", "reduce_noise", "cut_out_character", "remove_area", "reverse_clip", "stabilize_clip", "convert_video", "join_recording", "apply_ops", "import_bundle", "update_project", "make_animation", "make_story", "act", "cancel_job"];
 	for (const tool of tools) {
 		expect(tool).toMatchObject({ inputSchema: { type: "object" }, annotations: { readOnlyHint: !writers.includes(tool.name) } });
 	}
 	const destructive = tools.filter(({ annotations }: { annotations: { destructiveHint: boolean } }) => annotations.destructiveHint);
-	// reduce_noise, cut_out_character, remove_area, reverse_clip and stabilize_clip need nothing installed, and replace overwrites an earlier file, as separate_voice does.
-	expect(destructive.map(({ name }: { name: string }) => name)).toEqual(["set_script", "set_glossary", "submit_draft", "reduce_noise", "cut_out_character", "remove_area", "reverse_clip", "stabilize_clip", "make_character", "make_building", "make_animation", "make_story", "act", "cancel_job"]);
+	// separate_voice, reduce_noise, cut_out_character, remove_area, reverse_clip and stabilize_clip need nothing installed, and replace overwrites an earlier file.
+	expect(destructive.map(({ name }: { name: string }) => name)).toEqual(["set_script", "set_glossary", "submit_draft", "separate_voice", "reduce_noise", "cut_out_character", "remove_area", "reverse_clip", "stabilize_clip", "make_character", "make_building", "make_animation", "make_story", "act", "cancel_job"]);
 	const notified = await post({ jsonrpc: "2.0", method: "notifications/initialized" });
 	expect(notified.status).toBe(202);
 	const batch = await (await post([{ jsonrpc: "2.0", id: "a", method: "ping" }, { jsonrpc: "2.0", method: "notifications/initialized" }])).json();

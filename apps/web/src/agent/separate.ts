@@ -1,6 +1,6 @@
-// Voice isolation through an optional separation tool the person installs (BOPENCUT_SEPARATE). bopcut
-// ships no model. ffmpeg cuts the chosen range of a file to a WAV (the track the file is heard on), the
-// command splits it into the voice and the rest of the sound (game, music, room) as two WAVs of the same
+// Voice isolation. Without a separation tool, bopcut learns the music where nobody speaks (see pause-separate);
+// a model the person installs (BOPENCUT_SEPARATE) parts them cleaner. bopcut ships none. ffmpeg cuts the chosen range of a file to a WAV (the track the file is heard on), the
+// command or bopcut splits it into the voice and the rest of the sound (game, music, room) as two WAVs of the same
 // length, and both are saved under AGENT_FILES_ROOT/separated/, lined up with the range: second 0 of each
 // is the range's start.
 import { randomUUID } from "node:crypto";
@@ -10,6 +10,8 @@ import { Cancelled } from "@/retrieval/jobs";
 import { runHeavyTool, withToolScratch } from "@/retrieval/process";
 import { commandFromSetting, type Runner, toolsFromEnv } from "@/retrieval/server";
 import { renameWithRetry } from "@/services/storage/server/files";
+import { NEEDS_WORDS, separateByPauses } from "./pause-separate-server";
+import type { ListenTo } from "./sound-map-server";
 import { exists, hasOneSource, toolFailure, toolSourceFile } from "./tool-source";
 import { agentFilesFolder, relativeOut, wavDuration } from "./voice";
 
@@ -48,15 +50,15 @@ async function wavSeconds(file: string): Promise<number | null> {
 
 /**
  * Splits the voice from the rest of the sound in a range of a file with the configured command
- * (BOPENCUT_SEPARATE), called as `<BOPENCUT_SEPARATE> --in IN.wav --voice VOICE.wav --background BACKGROUND.wav`.
+ * (BOPENCUT_SEPARATE), called as `<BOPENCUT_SEPARATE> --in IN.wav --voice VOICE.wav --background BACKGROUND.wav`,
+ * or without one by its pauses, for a project's media whose words are stored.
  * A failed, cancelled or timed-out run leaves earlier files of the same name as they were.
  */
 export async function separateCommand(input: SeparateInput, filesRoot: string, signal: AbortSignal, {
-	setting = process.env.BOPENCUT_SEPARATE, runner = runHeavyTool, ffmpeg = toolsFromEnv().ffmpeg,
-}: { setting?: string; runner?: Runner; ffmpeg?: string[] } = {}) {
+	setting = process.env.BOPENCUT_SEPARATE, runner = runHeavyTool, ffmpeg = toolsFromEnv().ffmpeg, listen,
+}: { setting?: string; runner?: Runner; ffmpeg?: string[]; listen?: ListenTo } = {}) {
 	if (!separateName.test(input.name)) throw new Error("Pass --name with 1-64 letters, digits, - or _.");
 	const tool = setting?.trim() ? commandFromSetting(setting, "") : [];
-	if (!tool[0]) throw new Error("Set BOPENCUT_SEPARATE to a voice separation command first (see AGENT.md, voice isolation).");
 	if (!hasOneSource(input)) {
 		throw new Error("Pass a file under AGENT_FILES_ROOT (--file), or a project's media (--project-id with --media).");
 	}
@@ -67,6 +69,7 @@ export async function separateCommand(input: SeparateInput, filesRoot: string, s
 	if (input.end !== undefined && input.end - start > MAX_SEPARATE_SECONDS) throw new Error(`Separate at most ${MAX_SEPARATE_SECONDS / 3600} hours at a time: pass --start and --end.`);
 
 	const source = await toolSourceFile(input, filesRoot);
+	if (!tool[0] && !source.words?.length) throw new Error(NEEDS_WORDS);
 
 	const { base, folder } = await agentFilesFolder(filesRoot, "separated");
 	const targets = { voice: path.join(folder, `${input.name}.voice.wav`), background: path.join(folder, `${input.name}.background.wav`) };
@@ -80,7 +83,7 @@ export async function separateCommand(input: SeparateInput, filesRoot: string, s
 		const length = input.end === undefined ? MAX_SEPARATE_SECONDS : input.end - start;
 		try {
 			await runner(ffmpeg[0], [...ffmpeg.slice(1), "-nostdin", "-hide_banner", "-loglevel", "error", "-ss", String(start), "-i", source.file,
-				"-t", String(length), "-map", `0:a:${source.audioTrack}`, "-vn", "-c:a", "pcm_s16le", "-y", range], active, filesRoot);
+				"-t", String(length), "-map", `0:a:${source.audioTrack}`, "-vn", ...(tool[0] ? [] : ["-af", "aformat=channel_layouts=mono|stereo"]), "-c:a", "pcm_s16le", "-y", range], active, filesRoot);
 		} catch (error) {
 			if (error instanceof Cancelled || active.aborted) throw error;
 			throw toolFailure(ffmpeg[0], error, "ffmpeg run that reads the range", "BOPENCUT_FFMPEG");
@@ -88,7 +91,8 @@ export async function separateCommand(input: SeparateInput, filesRoot: string, s
 		const seconds = await wavSeconds(range);
 		if (!seconds) throw new Error(`No sound in ${source.label}${input.start !== undefined || input.end !== undefined ? " in that range" : ""}.`);
 		if (input.end === undefined && seconds >= MAX_SEPARATE_SECONDS - 1) throw new Error(`Separate at most ${MAX_SEPARATE_SECONDS / 3600} hours at a time: pass --start and --end.`);
-		try {
+		if (!tool[0]) await separateByPauses({ file: range, words: source.words!.filter((word) => word.end > start && word.start < start + seconds).map((word) => ({ ...word, start: word.start - start, end: word.end - start })), ...out, signal: active, listen });
+		else try {
 			await runner(tool[0], [...tool.slice(1), "--in", range, "--voice", out.voice, "--background", out.background], active, filesRoot);
 		} catch (error) {
 			if (error instanceof Cancelled || active.aborted) throw error;
@@ -143,7 +147,7 @@ export async function separateCommand(input: SeparateInput, filesRoot: string, s
 		const round = (value: number) => Math.round(value * 1000) / 1000;
 		return {
 			voice, background,
-			source: source.label, start: round(start), end: round(start + seconds), duration: round(seconds),
+			source: source.label, start: round(start), end: round(start + seconds), duration: round(seconds), by: tool[0] ? "command" as const : "pauses" as const,
 			assets: {
 				voice: { path: voice, type: "audio" as const, name: `${input.name} voice` },
 				background: { path: background, type: "audio" as const, name: `${input.name} background` },

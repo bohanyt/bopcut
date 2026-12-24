@@ -154,6 +154,8 @@ const messageKeys = new Map<string, StaticMessageKey>([
 	["Graphics device was lost. Try again after graphics recovery.", "export.graphicsLost"],
 	["The graphics surface is temporarily unavailable. Try again.", "export.graphicsSurface"],
 	["Failed to get target canvas context", "preview.canvasContextFailed"],
+	["Without a voice separation command, the voice is told from the music by when words are said, and this recording has no words yet: get its words first (get_words, or Captions in the editor).", "separate.needsWords"],
+	["Without a voice separation command, the music is learned where nobody speaks, and there is hardly such a moment here: take a longer range.", "separate.needsPause"],
 	["No active scene.", "timeline.noActiveScene"],
 	["No elements to put in a compound clip", "timeline.compoundEmpty"],
 	["Some selected elements were not found in the scene", "timeline.compoundSelectionMissing"],
