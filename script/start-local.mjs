@@ -573,8 +573,8 @@ async function download(url, file, { quiet = false } = {}) {
 	}
 }
 
-/** Downloads and unpacks the published build of a commit. Its server file, or null when there is none for this computer (yet). */
-async function readyBuild(state, commit, { quiet = false } = {}) {
+/** Downloads and unpacks the published build of a commit. Its server file, or null when there is none for this computer (yet). `again`: in place of the one here. */
+async function readyBuild(state, commit, { quiet = false, again = false } = {}) {
 	const checksum = await readyChecksum(commit);
 	if (!checksum) return null;
 	const builds = path.join(state, "builds");
@@ -588,6 +588,7 @@ async function readyBuild(state, commit, { quiet = false } = {}) {
 		await fs.mkdir(partial);
 		await run(tar, ["-xzf", archive, "-C", partial], { label: "Unpacking the editor" });
 		if (!await serverFile(partial)) throw new Error("the download holds no editor");
+		if (again) await fs.rm(path.join(builds, commit), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 		await renameWithRetry(partial, path.join(builds, commit));
 		downloaded = path.join(builds, commit);
 	} finally {
@@ -703,6 +704,65 @@ function updatable(current, next) {
 	return branch;
 }
 
+/**
+ * Moves the checkout from one version to another. git writes many files for it: one that is stopped halfway (a power
+ * cut, a full disk) leaves some of each version and its lock, which would refuse every later update. The note tells
+ * the next start to complete it.
+ */
+async function moveCheckout(state, from, to, args) {
+	const note = path.join(state, "moving-checkout");
+	await fs.writeFile(note, `${from} ${to}`);
+	try {
+		git(args, repo, checkoutLimit);
+	} catch (error) {
+		// git refused before it changed anything: the changes in the way are the person's.
+		if (/overwritten/.test(error.message)) await fs.rm(note, { force: true });
+		throw error;
+	}
+	await fs.rm(note, { force: true });
+}
+
+/** Completes a move of the checkout that was stopped halfway. Nothing in it was the person's own: moves start from a clean checkout. */
+async function completeMove(state) {
+	const note = path.join(state, "moving-checkout");
+	const [from, to] = (await fs.readFile(note, "utf8").catch(() => "")).split(" ");
+	if (!/^[0-9a-f]{40}$/.test(from ?? "") || !/^[0-9a-f]{40}$/.test(to ?? "")) return;
+	try {
+		if ([from, to].includes(git(["rev-parse", "HEAD"]))) {
+			await fs.rm(git(["rev-parse", "--path-format=absolute", "--git-path", "index.lock"]), { force: true });
+			if (git(["status", "--porcelain"])) git(["reset", "--quiet", "--hard", to], repo, checkoutLimit);
+		}
+		await fs.rm(note, { force: true });
+	} catch (error) {
+		console.warn(words(`Could not complete the last update: ${error.message}. bopcut tries again the next time it starts.`, `Pembaruan terakhir belum bisa diselesaikan: ${error.message}. bopcut mencoba lagi saat dijalankan lagi.`));
+	}
+}
+
+/**
+ * Starts the version in use. One that was downloaded and no longer starts, such as after a virus scanner took one of
+ * its files, is downloaded again; if that does not help, the newest version is fetched for the next start.
+ */
+async function startCurrent(state, current) {
+	const server = await buildCommit(state, current);
+	try {
+		return await startServer(server);
+	} catch (error) {
+		if (interrupted || !downloads || builtHere) throw error;
+		if (!downloaded) {
+			console.log(words("The editor did not start. Downloading it again.", "Editor tidak mau jalan. Mengunduhnya lagi."));
+			try {
+				const fresh = await readyBuild(state, current, { again: true });
+				if (fresh) return await startServer(fresh);
+			} catch (reason) {
+				if (interrupted) throw error;
+				console.warn(reason.message);
+			}
+		}
+		if (!interrupted) await prepareUpdate(state);
+		throw error;
+	}
+}
+
 /** The version an earlier start downloaded for this one, or `current`. */
 async function waitingBuild(state, current) {
 	const next = await notedCommit(state, "next-build");
@@ -750,7 +810,7 @@ async function goBack(state) {
 	if (await listening()) throw new Error(`Port ${port} is in use`);
 	const running = await startServer(server);
 	try {
-		git(branch ? ["reset", "--quiet", "--keep", previous] : ["switch", "--quiet", "--detach", previous]);
+		await moveCheckout(state, current, previous, branch ? ["reset", "--quiet", "--keep", previous] : ["switch", "--quiet", "--detach", previous]);
 		await fs.writeFile(path.join(state, "failed-build"), current);
 	} catch (error) {
 		stopChild(running.process);
@@ -883,6 +943,7 @@ async function main() {
 	}
 	let running;
 	try {
+		await completeMove(state);
 		const current = git(["rev-parse", "HEAD"]);
 		let next = current;
 		downloads = await readySource();
@@ -920,7 +981,7 @@ async function main() {
 								"Pembaruan ini menyimpan proyek dengan cara yang lebih baru. Perbarui juga bopcut di komputermu yang lain sebelum membuka proyek ini di sana.",
 							));
 						}
-						git(branch ? ["merge", "--ff-only", next] : ["switch", "--detach", next]);
+						await moveCheckout(state, current, next, branch ? ["merge", "--ff-only", next] : ["switch", "--detach", next]);
 					} catch (error) {
 						stopChild(running.process);
 						await running.done.catch(() => {});
@@ -942,7 +1003,7 @@ async function main() {
 		}
 		if (!running) {
 			if (await listening()) throw new Error(`Port ${port} is in use`);
-			running = await startServer(await buildCommit(state, current));
+			running = await startCurrent(state, current);
 			await pruneBuilds(state, current, { waiting: later ? await waitingBuild(state, current) : undefined });
 		} else if (!previously) {
 			await pruneBuilds(state, next, { previous: current });
@@ -969,6 +1030,9 @@ function stop() {
 }
 process.once("SIGINT", stop);
 process.once("SIGTERM", stop);
+// The terminal window was closed (macOS, Linux): the editor has its own process group and would go on without one,
+// and the next start would find it open and never look for an update.
+if (processPlatform !== "win32") process.once("SIGHUP", stop);
 try {
 	const status = await main();
 	process.exitCode = interrupted ? 0 : status;
