@@ -23,7 +23,7 @@ const REV = /^[a-zA-Z0-9_-]{1,100}$/;
 /** "waiting": a tab without graphics says why the request waits (no claim, not an answer). */
 const STATUSES = new Set(["exporting", "done", "error", "release", "waiting"]);
 /** The fields of a final answer the editor sends along with the video. */
-const DONE_FIELDS = ["format", "quality", "width", "height", "fps", "duration", "seconds", "sceneId", "includeAudio", "range", "video", "loudness", "gif", "lightMedia"] as const;
+const DONE_FIELDS = ["format", "quality", "width", "height", "fps", "duration", "seconds", "sceneId", "includeAudio", "range", "video", "loudness", "gif", "lightMedia", "emptyStart"] as const;
 
 /** Errors of `fs.link` on file systems without hard links (FAT, exFAT, some network drives). */
 const NO_HARD_LINKS = new Set(["EPERM", "ENOTSUP", "EOPNOTSUPP", "EXDEV", "ENOSYS", "EINVAL", "EMLINK"]);

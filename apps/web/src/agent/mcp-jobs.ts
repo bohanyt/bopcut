@@ -178,7 +178,8 @@ async function describe(job: Job, { workspace, filesRoot }: JobContext): Promise
 		const subtitles = typeof result.subtitles === "string" ? ` Subtitles: ${absolute(workspace, result.subtitles)}.` : typeof result.subtitlesNote === "string" ? ` ${result.subtitlesNote}` : "";
 		const light = Array.isArray(result.lightMedia) && result.lightMedia.length > 0
 			? ` Shown in their light copy, as their full quality was not in yet: ${result.lightMedia.join(", ")}. Export again once it is, or tell the person.` : "";
-		value.message = `Exported ${value.path}.${subtitles}${light}${typeof result.warning === "string" ? ` ${result.warning}` : ""}`;
+		const empty = typeof result.emptyStart === "number" ? ` Its first ${result.emptyStart} s show nothing: unless that is meant, export again with start: ${result.emptyStart}.` : "";
+		value.message = `Exported ${value.path}.${subtitles}${light}${empty}${typeof result.warning === "string" ? ` ${result.warning}` : ""}`;
 		return { value };
 	}
 	if (job.kind === "import") {

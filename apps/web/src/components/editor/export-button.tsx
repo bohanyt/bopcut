@@ -58,6 +58,7 @@ import {
 import { mediaTimeFromSeconds, TICKS_PER_SECOND } from "@/wasm";
 import { CopyMixCommand } from "@/commands/scene";
 import { checkBeforeExport, SOUND_CHECKS, type ExportCheck } from "@/export/check-before-export";
+import { emptyStart } from "@/export/empty-start";
 import { exportPart, partFileLabel, type ExportRange } from "@/export/range";
 import { marksOf, useRangeMarksStore } from "@/editing/range-marks-store";
 import { nextClipName } from "@/timeline/mixes";
@@ -354,6 +355,21 @@ function pageExtrasOf(scenes: TScene[], sceneId: string | undefined, firstTitle:
 	}
 }
 
+/**
+ * The exported scene without its empty start (see emptyStart), or null when it has none or it is `kept`. Not chosen
+ * yet, it is left out unless a sound plays in it.
+ */
+function startCut(editor: EditorCore, chosen: { sceneId: string; keep: boolean } | null): { sceneId: string; seconds: number; heard: boolean; keep: boolean; range: ExportRange | null } | null {
+	const scenes = editor.scenes.getScenes(), id = exportSceneId(editor), fps = editor.project.getActiveOrNull()?.settings.fps;
+	const scene = scenes.find((candidate) => candidate.id === id);
+	const empty = scene && fps ? emptyStart({ scene, scenes, assets: editor.media.getAssets(), fps }) : null;
+	if (!scene || !fps || !empty) return null;
+	const range = exportPart({ range: { start: empty.end }, total: calculateTotalDuration({ tracks: scene.tracks }), fps });
+	if (!range || range === "empty") return null;
+	const keep = chosen?.sceneId === scene.id ? chosen.keep : empty.heard;
+	return { sceneId: scene.id, seconds: empty.end / TICKS_PER_SECOND, heard: empty.heard, keep, range: keep ? null : range };
+}
+
 /** The scene an export renders: the top of the open compound clip's path, else the open scene. */
 function exportSceneId(editor: EditorCore): string | undefined {
 	return editor.scenes.getCompoundPath()[0]?.sceneId ?? editor.scenes.getActiveSceneOrNull()?.id;
@@ -428,7 +444,7 @@ function ExportPopover({
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }) {
-	const { t } = useI18n();
+	const { t, locale } = useI18n();
 	const editor = useEditor();
 	const activeProject = useEditor((e) => e.project.getActive());
 	const exportState = useEditor((e) => e.project.getExportState());
@@ -522,11 +538,15 @@ function ExportPopover({
 		const range = marks && projectFps ? exportPart({ range: { start: marks.in, end: marks.out }, total, fps: projectFps }) : null;
 		return range === "empty" ? null : range;
 	}, [marks, projectFps, total]);
-	const part = partChosen ? marked : null;
-	// A failed export tried again makes the same part.
-	const lastPart = useRef<ExportRange | null>(null);
-	const allChecks = useExportChecks(open && !isExporting && !failed && !finished, part);
 	const soundOnly = format === "wav";
+	const markedPart = partChosen ? marked : null;
+	// A timeline whose first picture comes later: whether the video starts empty or at that picture.
+	const [startKept, setStartKept] = useState<{ sceneId: string; keep: boolean } | null>(null);
+	const emptyBefore = useMemo(() => (pictureScene && !markedPart && !soundOnly ? startCut(editor, startKept) : null), [editor, pictureScene, assets, projectFps, markedPart, soundOnly, startKept]);
+	const part = markedPart ?? emptyBefore?.range ?? null;
+	// A failed export tried again makes the same part; `named` puts it in the file name.
+	const lastPart = useRef<{ range: ExportRange | null; named: boolean }>({ range: null, named: false });
+	const allChecks = useExportChecks(open && !isExporting && !failed && !finished, part);
 	// A video without sound (a GIF, or audio turned off) has no word to cut off.
 	const heard = soundOnly || (format !== "gif" && shouldIncludeAudio);
 	const checks = allChecks && (soundOnly ? allChecks.filter(({ kind }) => SOUND_CHECKS.has(kind)) : heard ? allChecks : allChecks.filter(({ kind }) => kind !== "cut-word"));
@@ -575,8 +595,9 @@ function ExportPopover({
 		restoreMissingMedia?: boolean;
 	} = {}) => {
 		if (!activeProject) return;
-		const range = retryResult ? lastPart.current : part;
-		lastPart.current = range;
+		// Read now: a panel closed while it waited for the full quality keeps no scene.
+		if (!retryResult) lastPart.current = markedPart ? { range: markedPart, named: true } : { range: soundOnly ? null : startCut(editor, startKept)?.range ?? null, named: false };
+		const { range, named } = lastPart.current;
 		// The timeline as it is rendered: the styles of its text are kept once the video is done.
 		const rendered = {
 			scenes: editor.scenes.getScenes(),
@@ -617,7 +638,7 @@ function ExportPopover({
 			const fileSize = format === "gif" && canvas ? gifSourceSize(canvas, gif.width) : size;
 			const filename = exportFileName({
 				project: activeProject.metadata.name, mix: exportedMix && !exportedMix.isMain ? exportedMix.name : undefined,
-				part: range ? partFileLabel(range) : undefined, canvas: soundOnly ? undefined : canvas, size: fileSize, extension,
+				part: range && named ? partFileLabel(range) : undefined, canvas: soundOnly ? undefined : canvas, size: fileSize, extension,
 			});
 			// Only "Export without missing media" allows missing media, after a failure that listed them.
 			const skipped = allowMissing ? retryResult?.missingMedia?.length ?? 0 : 0;
@@ -791,13 +812,13 @@ function ExportPopover({
 									{partTimes && (
 										<Section collapsible defaultOpen showTopBorder={false}>
 											<SectionHeader>
-												<TitleWithValue title={t("export.range")} value={part ? `${partTimes.from}–${partTimes.to}` : t("export.rangeWhole")} />
+												<TitleWithValue title={t("export.range")} value={markedPart ? `${partTimes.from}–${partTimes.to}` : t("export.rangeWhole")} />
 											</SectionHeader>
 											<SectionContent>
 												<RadioGroup
 													aria-label={t("export.range")}
 													data-export-range=""
-													value={part ? "part" : "all"}
+													value={markedPart ? "part" : "all"}
 													onValueChange={(value) => setPartChosen(value === "part")}
 												>
 													<div className="flex items-center space-x-2">
@@ -809,6 +830,26 @@ function ExportPopover({
 														<Label htmlFor="range-part">{t("export.rangePart", partTimes)}</Label>
 													</div>
 												</RadioGroup>
+											</SectionContent>
+										</Section>
+									)}
+									{emptyBefore && (
+										<Section collapsible defaultOpen showTopBorder={false}>
+											<SectionHeader>
+												<TitleWithValue title={t("export.start")} value={t(emptyBefore.keep ? "export.startEmpty" : "export.startPicture")} />
+											</SectionHeader>
+											<SectionContent>
+												<div className="flex items-center space-x-2">
+													<Checkbox
+														id="export-empty-start"
+														checked={emptyBefore.keep}
+														onCheckedChange={(checked) => setStartKept({ sceneId: emptyBefore.sceneId, keep: !!checked })}
+													/>
+													<Label htmlFor="export-empty-start">
+														{t("export.keepEmptyStart", { seconds: emptyBefore.seconds.toLocaleString(locale, { maximumFractionDigits: emptyBefore.seconds < 1 ? 2 : 1 }) })}
+													</Label>
+												</div>
+												{emptyBefore.heard && <p className="text-muted-foreground mt-2 text-xs">{t("export.emptyStartSound")}</p>}
 											</SectionContent>
 										</Section>
 									)}

@@ -128,6 +128,14 @@ test("export_video names the online videos it shows in their light copy", async 
 	expect(exported.structuredContent.message).toContain("Shown in their light copy, as their full quality was not in yet: A trip.mp4, Zoo.mp4.");
 });
 
+test("export_video says when the video opens on nothing, with the start that leaves it out", async () => {
+	const video = feed();
+	respond = () => video.response();
+	video.send({ result: { rev: "cli-6", projectId: "demo", status: "done", file: "exports/Cut.mp4", emptyStart: 2.5 } });
+	const exported = await call("export_video", { projectId: "demo", name: "Cut" }, { jobWaitMs: 5000 });
+	expect(exported.structuredContent.message).toContain("Its first 2.5 s show nothing: unless that is meant, export again with start: 2.5.");
+});
+
 test("get_frames and export_video say so when they leave out an edit the editor had not finished", async () => {
 	const render = feed();
 	respond = () => render.response();
