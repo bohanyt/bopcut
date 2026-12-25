@@ -59,7 +59,9 @@ The first start takes longer, because dependencies are installed and the editor 
 
 The launcher (`start-local`) keeps the editor up to date:
 - When it starts, it checks `origin/main` for a newer version. It does this only when the editor port is free and the checkout is clean.
-- It downloads or builds the new version and starts it first, then advances the checkout. If the update fails, it runs the current version.
+- **A copy that downloads its editors** opens the version it has at once. It downloads a newer one while you edit, and uses it the next time you start bopcut. `--update-now` waits for the newest version instead.
+- **A copy that builds its own editor** builds the new version first and then opens it.
+- A new version is started before the checkout advances. If it does not start, bopcut runs the current one, and tries again only with a later version.
 - A copy made by the Windows installer downloads the editor ready to run (about 35 MB). Every version of `main` that passes its checks is [published](https://github.com/bohanyt/bopcut/releases/tag/editor-builds) for Windows, macOS (Apple silicon) and Linux. In a copy you made by hand, `git config bopcut.prebuilt true` turns this on and `false` turns it off. A copy with local changes, or with a `NEXT_PUBLIC_` value of its own in `.env.local`, builds its own.
 - Turn this off with `--no-update` or `BOPENCUT_AUTO_UPDATE=0`.
 - The editor's server runs under Node 20.9 or later when one is on PATH, because on Windows Bun cannot load its pages. Without Node, or when the server fails to start under Node, Bun runs it. `BOPENCUT_SERVER_RUNTIME=bun` keeps it on Bun; set it in the shell environment, not in a `.env` file.

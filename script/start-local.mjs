@@ -35,11 +35,15 @@ const portOption = args.find((argument) => argument.startsWith("--port="));
 const askedPort = portOption?.slice(7) ?? process.env.BOPENCUT_PORT;
 let port = Number(askedPort ?? 3000);
 const update = !args.includes("--no-update") && process.env.BOPENCUT_AUTO_UPDATE !== "0";
+// Waits for a newer version instead of opening the one that is here and getting the newer one behind it.
+const updateNow = args.includes("--update-now");
 const open = args.includes("--open");
 // Builds the checked out commit, writes it as one archive to this folder and stops (.github/workflows/editor-builds.yml).
 const packOption = args.find((argument) => argument.startsWith("--pack="));
 const childProcesses = new Set();
 let interrupted = false;
+/** The editor has closed: what still runs behind it stops without a word. */
+let ended = false;
 let dataRoot = process.env.BOPENCUT_DATA
 	? path.resolve(repo, web, process.env.BOPENCUT_DATA)
 	: path.resolve(repo, "workspace");
@@ -98,8 +102,8 @@ async function gitFolder() {
 	throw new Error("git did not say where its folder is. Start again");
 }
 
-/** Downloads origin/main, showing git's progress while it runs. A stalled connection (under 1 KB/s for a minute) gives up early. */
-async function fetchMain() {
+/** Downloads origin/main, showing git's progress while it runs unless `quiet`. A stalled connection (under 1 KB/s for a minute) gives up early. */
+async function fetchMain({ quiet = false } = {}) {
 	const stall = ["-c", "http.lowSpeedLimit=1024", "-c", "http.lowSpeedTime=60"];
 	// Not detached: closing the terminal stops the download with the launcher.
 	const fetching = child("git", [...stall, "fetch", "--quiet", "--progress", "origin", "main"], {
@@ -107,7 +111,7 @@ async function fetchMain() {
 	});
 	let output = "";
 	fetching.process.stderr.on("data", (chunk) => {
-		process.stderr.write(chunk);
+		if (!quiet) process.stderr.write(chunk);
 		output = (output + chunk).slice(-2000);
 	});
 	const drained = new Promise((resolve) => fetching.process.stderr.once("close", resolve));
@@ -365,7 +369,8 @@ async function showRunning() {
 	if (open) await openEditor();
 }
 
-async function pruneBuilds(state, current, previous) {
+/** Removes the builds nobody starts any more. `waiting`: the one for the next start. */
+async function pruneBuilds(state, current, { previous, waiting } = {}) {
 	const directory = path.join(state, "builds");
 	const previousFile = path.join(state, "previous-build");
 	try {
@@ -375,7 +380,7 @@ async function pruneBuilds(state, current, previous) {
 		else previous = await fs.readFile(previousFile, "utf8").catch(() => "");
 		for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
 			const name = entry.name;
-			if (!entry.isDirectory() || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(name) || name === current || name === previous) continue;
+			if (!entry.isDirectory() || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(name) || name === current || name === previous || name === waiting) continue;
 			const obsolete = path.join(expected, name);
 			if (await fs.realpath(obsolete) === obsolete) await fs.rm(obsolete, { recursive: true, force: true });
 		}
@@ -456,6 +461,8 @@ async function clearSource(state) {
 let downloads = null;
 /** How long after a start the files of an earlier build are cleared (ms). */
 const clearAfter = Number(process.env.BOPCUT_CLEAR_AFTER_MS ?? 60_000);
+/** How long after a start a newer version is looked for (ms). */
+const prepareAfter = Number(process.env.BOPCUT_PREPARE_AFTER_MS ?? 15_000);
 /** The folder of the build this start downloaded. */
 let downloaded = null;
 const archiveName = (commit) => `bopcut-${commit}-${process.platform}-${process.arch}.tar.gz`;
@@ -510,23 +517,25 @@ const readyChecksum = (commit) => published(`${archiveName(commit)}.sha256`, /^[
 
 const notReady = () => words("the new version is not ready to download yet", "versi barunya belum siap diunduh");
 
+/** Whether one commit led to another. */
+function before(older, newer) {
+	try {
+		return git(["merge-base", older, newer]) === older;
+	} catch {
+		return false; // A commit this checkout does not have.
+	}
+}
+
 /** The newest commit after `current`, up to `next`, that can be downloaded: the last one may have come minutes ago. */
 async function newestReady(current, next) {
 	if (await readyChecksum(next)) return next;
 	const newest = await published("newest.txt", /^[0-9a-f]{40}\b/);
-	const before = (older, newer) => {
-		try {
-			return git(["merge-base", older, newer]) === older;
-		} catch {
-			return false; // A commit this checkout does not have.
-		}
-	};
 	if (!newest || newest === current || !before(current, newest) || !before(newest, next)) throw new Error(notReady());
 	return newest;
 }
 
-/** Downloads `url` to `file`, saying how far it is; returns the sha256 of what came. A connection silent for a minute gives up. */
-async function download(url, file) {
+/** Downloads `url` to `file`, saying how far it is unless `quiet`; returns the sha256 of what came. A connection silent for a minute gives up. */
+async function download(url, file, { quiet = false } = {}) {
 	const stalled = new AbortController();
 	let timer;
 	const alive = () => {
@@ -543,12 +552,12 @@ async function download(url, file) {
 		const megabytes = (bytes) => Math.round(bytes / 1e6);
 		let got = 0, told = 0;
 		for await (const chunk of response.body) {
-			if (interrupted) throw new Error("Startup interrupted");
+			if (interrupted || ended) throw new Error("Startup interrupted");
 			alive();
 			hash.update(chunk);
 			await output.appendFile(chunk);
 			got += chunk.length;
-			if (total && got / total >= told + 0.25) {
+			if (!quiet && total && got / total >= told + 0.25) {
 				told = Math.floor((got / total) * 4) / 4;
 				console.log(words(`Downloading the editor: ${megabytes(got)} of ${megabytes(total)} MB`, `Mengunduh editor: ${megabytes(got)} dari ${megabytes(total)} MB`));
 			}
@@ -561,7 +570,7 @@ async function download(url, file) {
 }
 
 /** Downloads and unpacks the published build of a commit. Its server file, or null when there is none for this computer (yet). */
-async function readyBuild(state, commit) {
+async function readyBuild(state, commit, { quiet = false } = {}) {
 	const checksum = await readyChecksum(commit);
 	if (!checksum) return null;
 	const builds = path.join(state, "builds");
@@ -571,7 +580,7 @@ async function readyBuild(state, commit) {
 	const archive = path.join(builds, `${commit}.tar.gz`);
 	const partial = path.join(builds, `${commit}.partial`);
 	try {
-		if (await download(`${downloads}/${archiveName(commit)}`, archive) !== checksum) throw new Error("the download arrived damaged");
+		if (await download(`${downloads}/${archiveName(commit)}`, archive, { quiet }) !== checksum) throw new Error("the download arrived damaged");
 		await fs.mkdir(partial);
 		await run(tar, ["-xzf", archive, "-C", partial], { label: "Unpacking the editor" });
 		if (!await serverFile(partial)) throw new Error("the download holds no editor");
@@ -676,6 +685,54 @@ async function buildCommit(state, commit, { forUpdate = false } = {}) {
 	return path.join(build, path.relative(output, server));
 }
 
+/** A commit written down for the next start: `next-build`, downloaded and waiting, or `failed-build`, whose editor did not start. */
+async function notedCommit(state, name) {
+	return /^[0-9a-f]{40}(?=\s*$)/.exec(await fs.readFile(path.join(state, name), "utf8").catch(() => ""))?.[0] ?? null;
+}
+
+/** Throws when this checkout cannot go on to `next` by itself. Answers its branch. */
+function updatable(current, next) {
+	if (git(["status", "--porcelain"])) throw new Error("the checkout has local changes");
+	const branch = git(["branch", "--show-current"]);
+	if (branch && branch !== "main") throw new Error("the checked out branch is not main");
+	if (!before(current, next)) throw new Error("origin/main is not a fast-forward");
+	return branch;
+}
+
+/** The version an earlier start downloaded for this one, or `current`. */
+async function waitingBuild(state, current) {
+	const next = await notedCommit(state, "next-build");
+	if (!next || next === await notedCommit(state, "failed-build") || !before(current, next)) return current;
+	return await serverFile(path.join(state, "builds", next)) ? next : current;
+}
+
+/** Gets the newest version while the editor is open, for the next start. */
+async function prepareUpdate(state) {
+	let current;
+	try {
+		current = git(["rev-parse", "HEAD"]);
+		await fetchMain({ quiet: true });
+		const newest = git(["rev-parse", "FETCH_HEAD"]);
+		if (newest === current) return;
+		const next = await newestReady(current, newest);
+		if (next === await notedCommit(state, "failed-build")) return;
+		updatable(current, next);
+		const build = path.join(state, "builds", next);
+		if (!await serverFile(build)) {
+			if (!await readyBuild(state, next, { quiet: true })) return;
+			compress(build);
+		}
+		await fs.writeFile(path.join(state, "next-build"), next);
+		await pruneBuilds(state, current, { waiting: next });
+		console.log(words("A new version is ready. bopcut uses it the next time you start it.", "Versi baru sudah siap. bopcut memakainya saat dijalankan lagi."));
+	} catch (error) {
+		// The newest version is still being built: a later start gets it.
+		if (interrupted || ended || error.message === notReady()) return;
+		console.warn(words(`Could not get the new version: ${error.message}. bopcut tries again the next time it starts.`, `Versi baru belum bisa diambil: ${error.message}. bopcut mencoba lagi saat dijalankan lagi.`));
+		await record(current, current, `skipped: ${error.message}`);
+	}
+}
+
 async function startServer(server) {
 	const cwd = path.dirname(server);
 	const env = await runtimeEnv(server);
@@ -753,8 +810,8 @@ async function openEditor() {
 }
 
 async function main() {
-	if (!Number.isInteger(port) || port < 1 || port > 65535 || args.some((arg) => arg !== "--no-update" && arg !== "--open" && arg !== portOption && arg !== packOption)) {
-		throw new Error("Use start-local.mjs [--no-update] [--open] [--port=NUMBER]");
+	if (!Number.isInteger(port) || port < 1 || port > 65535 || args.some((arg) => arg !== "--no-update" && arg !== "--update-now" && arg !== "--open" && arg !== portOption && arg !== packOption)) {
+		throw new Error("Use start-local.mjs [--no-update | --update-now] [--open] [--port=NUMBER]");
 	}
 	if (packOption) {
 		const state = path.join(await gitFolder(), "bopencut-local");
@@ -785,19 +842,27 @@ async function main() {
 		const current = git(["rev-parse", "HEAD"]);
 		let next = current;
 		downloads = await readySource();
+		// With an editor here already, nobody waits for a download: it is for the next start.
+		const later = update && !updateNow && downloads !== null && await serverFile(path.join(state, "builds", current)) !== null;
 		if (update) {
 			try {
-				await fetchMain();
-				next = git(["rev-parse", "FETCH_HEAD"]);
+				if (later) next = await waitingBuild(state, current);
+				else {
+					await fetchMain();
+					next = git(["rev-parse", "FETCH_HEAD"]);
+				}
 				if (next !== current) {
-					if (downloads) next = await newestReady(current, next);
-					if (git(["status", "--porcelain"])) throw new Error("the checkout has local changes");
-					const branch = git(["branch", "--show-current"]);
-					if (branch && branch !== "main") throw new Error("the checked out branch is not main");
-					if (git(["merge-base", current, next]) !== current) throw new Error("origin/main is not a fast-forward");
+					if (downloads && !later) next = await newestReady(current, next);
+					const branch = updatable(current, next);
 					const server = await buildCommit(state, next, { forUpdate: true });
 					if (await listening()) throw new Error(`port ${port} became busy`);
-					running = await startServer(server);
+					try {
+						running = await startServer(server);
+					} catch (error) {
+						// Not tried again at every start: the next version comes instead.
+						if (!interrupted) await fs.writeFile(path.join(state, "failed-build"), next);
+						throw error;
+					}
 					try {
 						if (git(["status", "--porcelain"]) || git(["rev-parse", "HEAD"]) !== current) throw new Error("the checkout changed during the build");
 						if (git(["diff", "--name-only", current, next, "--", `${web}/src/services/storage/migrations`])) {
@@ -829,9 +894,9 @@ async function main() {
 		if (!running) {
 			if (await listening()) throw new Error(`Port ${port} is in use`);
 			running = await startServer(await buildCommit(state, current));
-			await pruneBuilds(state, current);
+			await pruneBuilds(state, current, { waiting: later ? await waitingBuild(state, current) : undefined });
 		} else {
-			await pruneBuilds(state, next, current);
+			await pruneBuilds(state, next, { previous: current });
 		}
 		if (busy) await keepPort(state, busy);
 		console.log(words(`Open http://${host}:${port}/`, `Buka http://${host}:${port}/`));
@@ -839,8 +904,12 @@ async function main() {
 		// Once the editor has opened, which needs the disk more.
 		if (downloads && !builtHere) setTimeout(() => void clearSource(state), clearAfter).unref();
 		if (open) void openEditor();
+		// Once the page is there: a slow computer first shows the editor.
+		if (later) setTimeout(() => void prepareUpdate(state), prepareAfter).unref();
 		return await running.done;
 	} finally {
+		ended = true;
+		for (const left of childProcesses) stopChild(left);
 		await release();
 	}
 }

@@ -59,7 +59,9 @@ Peluncuran pertama lebih lama, karena dependensi dipasang dan editor dibangun du
 
 Peluncur (`start-local`) memperbarui editor sendiri:
 - Saat dijalankan, peluncur memeriksa versi baru di `origin/main`. Ini hanya terjadi kalau port editor kosong dan checkout bersih.
-- Versi baru diunduh atau dibangun lalu dijalankan dulu, baru checkout diperbarui. Kalau pembaruan gagal, yang dijalankan adalah versi saat ini.
+- **Salinan yang mengunduh editornya** langsung membuka versi yang sudah ada. Versi baru diunduh selagi kamu mengedit, dan dipakai saat bopcut dijalankan lagi. Dengan `--update-now`, bopcut menunggu versi terbaru dulu.
+- **Salinan yang membangun editornya sendiri** membangun versi baru dulu, baru membukanya.
+- Versi baru dijalankan dulu, baru checkout diperbarui. Kalau tidak mau jalan, bopcut memakai versi saat ini, dan baru mencoba lagi dengan versi yang lebih baru.
 - Salinan dari pemasang Windows mengunduh editor yang sudah jadi (sekitar 35 MB). Setiap versi `main` yang lolos pemeriksaan [diterbitkan](https://github.com/bohanyt/bopcut/releases/tag/editor-builds) untuk Windows, macOS (Apple silicon), dan Linux. Di salinan yang kamu buat sendiri, `git config bopcut.prebuilt true` menyalakannya dan `false` mematikannya. Salinan yang punya perubahan sendiri, atau nilai `NEXT_PUBLIC_` sendiri di `.env.local`, tetap membangun editornya sendiri.
 - Matikan dengan `--no-update` atau `BOPENCUT_AUTO_UPDATE=0`.
 - Server editor jalan dengan Node 20.9 atau lebih baru kalau ada di PATH, karena di Windows Bun tidak bisa memuat halamannya. Tanpa Node, atau kalau server gagal jalan dengan Node, Bun yang menjalankannya. `BOPENCUT_SERVER_RUNTIME=bun` tetap memakai Bun; isi di environment shell, bukan di file `.env`.
