@@ -43,6 +43,26 @@ describe("a compound of clips on a track with a state of its own", () => {
 		expect(hostOf(after).overlay.map(({ id }) => id)).toEqual(["t-text"]);
 	});
 
+	test("a hidden compound comes apart hidden and silent, and one on a hidden or muted track gives that to its other tracks", () => {
+		const before = project({}, {
+			overlay: [{ id: "t-text", name: "Text", type: "text", hidden: false, elements: [text("title", 1, 2)] }],
+			audio: [{ id: "t-music", name: "Music", type: "audio", muted: false, elements: [audio("song", 0, 4)] }],
+		});
+		const all = [main("a"), main("b"), main("c"), { trackId: "t-text", elementId: "title" }, { trackId: "t-music", elementId: "song" }];
+		const { scenes, compound } = buildCompoundFromElements({ scenes: before, hostSceneId: "main", elements: all });
+		const apart = (track: Partial<VideoTrack>, clip: object = {}) => {
+			const { main: on } = hostOf(scenes);
+			const tracks = { ...hostOf(scenes), main: { ...on, ...track, elements: on.elements.map((each) => ({ ...each, ...clip })) } } as SceneTracks;
+			return hostOf(ungroupCompoundElement({ scenes: [{ ...scenes[0], tracks }, ...scenes.slice(1)], hostSceneId: "main", ref: compound }).scenes);
+		};
+		const hidden = apart({}, { hidden: true });
+		expect([...hidden.main.elements, ...hidden.overlay[0].elements].map((each) => "hidden" in each && each.hidden)).toEqual([true, true, true, true]);
+		expect([hidden.audio[0].elements[0].params.muted, hidden.main.elements[0].params.muted === true]).toEqual([true, false]);
+		expect(apart({ hidden: true })).toMatchObject({ main: { hidden: true }, overlay: [{ hidden: true }], audio: [{ muted: true }] });
+		expect(apart({ muted: true })).toMatchObject({ main: { muted: true }, overlay: [{ hidden: false }], audio: [{ muted: true }] });
+		expect(apart({ audioFx: FX })).toMatchObject({ main: { audioFx: FX }, audio: [{ audioFx: FX }] });
+	});
+
 	test("sound from another track does not come under the state of Main: that compound has a track of its own", () => {
 		const before = project({ muted: true }, { audio: [{ id: "t-music", name: "Music", type: "audio", muted: false, elements: [audio("song", 0, 4)] }] });
 		const { scenes, compound, sceneId } = buildCompoundFromElements({ scenes: before, hostSceneId: "main", elements: [main("a"), main("b"), { trackId: "t-music", elementId: "song" }] });

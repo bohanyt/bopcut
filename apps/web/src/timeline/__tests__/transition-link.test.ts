@@ -16,6 +16,7 @@ const { followTransitionSources, holdsLastPicture, partsHiddenWithTheirClip } = 
 const { copyClipboardEntry } = await import("@/clipboard");
 const { PasteCommand } = await import("@/commands/timeline/clipboard");
 const { freezeFrameTracks } = await import("@/timeline/freeze-frame");
+const { buildCompoundFromElements, ungroupCompoundElement } = await import("@/timeline/compound");
 const { cutMarkedRange } = await import("@/editing/marked-range");
 
 const T = (seconds: number) => mediaTime({ ticks: Math.round(seconds * TICKS_PER_SECOND) });
@@ -108,6 +109,56 @@ describe("a slide that goes takes its slide-in off the clip", () => {
 		expect(keys(editor.scenes.getActiveScene().tracks)).toBe(0);
 		editor.command.undo();
 		expect(editor.scenes.getActiveScene().tracks).toEqual(before);
+	});
+});
+
+describe("a compound clip", () => {
+	const ref = (elementId: string) => ({ trackId: "t-main", elementId });
+	const part = (tracks: SceneTracks) => partIn(tracks);
+	const nestedOf = (scenes: TScene[], sceneId: string) => scenes.find(({ id }) => id === sceneId)!.tracks;
+
+	test("takes the transition between two of its clips in, and out again", () => {
+		for (const type of ["crossfade", "slide-left", "flash"] as const) {
+			const scenes = withTransition(type);
+			const made = buildCompoundFromElements({ scenes, hostSceneId: "main", elements: [ref("A"), ref("B")] });
+			expect(part(made.scenes[0].tracks)).toBeUndefined();
+			expect(part(nestedOf(made.scenes, made.sceneId))).toMatchObject({ transitionOf: "B" });
+			const apart = ungroupCompoundElement({ scenes: made.scenes, hostSceneId: "main", ref: made.compound }).scenes[0].tracks;
+			expect(part(apart)).toMatchObject({ transitionOf: "B", startTime: part(scenes[0].tracks)!.startTime });
+		}
+	});
+
+	test("a transition out of a clip beside it leads into the compound clip, and into its first clip again when it comes apart", () => {
+		const scenes = withTransition("crossfade");
+		const made = buildCompoundFromElements({ scenes, hostSceneId: "main", elements: [ref("B")] });
+		expect(part(made.scenes[0].tracks)).toMatchObject({ transitionOf: made.compound.elementId, transitionFrom: "A" });
+		// Moved with it, and gone with it.
+		const without = { ...made.scenes[0].tracks, main: { ...made.scenes[0].tracks.main, elements: made.scenes[0].tracks.main.elements.filter(({ id }) => id === "A") } };
+		expect(part(followTransitionSources({ before: made.scenes[0].tracks, after: without }))).toBeUndefined();
+		const apart = ungroupCompoundElement({ scenes: made.scenes, hostSceneId: "main", ref: made.compound }).scenes[0].tracks;
+		expect(part(apart)).toMatchObject({ transitionOf: "B", transitionFrom: "A" });
+	});
+
+	test("one shown twice comes apart with its captions and transitions on the clips that came out", () => {
+		const caption = { id: "cap", type: "text", name: "cap", startTime: T(2), duration: T(1), trimStart: T(0), trimEnd: T(0), params: { content: "hi" }, captionOf: "B" } as unknown as TimelineElement;
+		const scenes = withTransition("crossfade").map((scene) => ({ ...scene, tracks: { ...scene.tracks, overlay: [...scene.tracks.overlay, { id: "t-cap", name: "Captions", type: "text", hidden: false, elements: [caption] }] } })) as TScene[];
+		const made = buildCompoundFromElements({ scenes, hostSceneId: "main", elements: [ref("A"), ref("B"), { trackId: "t-cap", elementId: "cap" }] });
+		const host = made.scenes[0].tracks;
+		const compound = host.main.elements[0];
+		const again = { ...compound, id: "again", startTime: T(10) };
+		// The second one shows only what plays from 2.2 s on: the clip before the cut does not come.
+		const trimmed = { ...again, startTime: T(20), id: "end", trimStart: T(2.2), duration: T(1.8) };
+		const twice = [{ ...made.scenes[0], tracks: { ...host, main: { ...host.main, elements: [compound, again, trimmed] } } }, ...made.scenes.slice(1)] as TScene[];
+		for (const id of ["again", "end"]) {
+			const { scenes: after, elements } = ungroupCompoundElement({ scenes: twice, hostSceneId: "main", ref: ref(id) });
+			const came = elementsOf(after[0].tracks).filter((element) => elements.some(({ elementId }) => elementId === element.id));
+			const by = (mediaId: string) => came.find((element) => "mediaId" in element && element.mediaId === mediaId && !element.transitionOf)?.id;
+			expect(by("m-B")).toBeDefined();
+			expect(came.find(({ type }) => type === "text")?.captionOf).toBe(by("m-B"));
+			const into = came.find(({ transitionOf }) => transitionOf);
+			if (id === "again" || into) expect(into).toMatchObject({ transitionOf: by("m-B") });
+			expect(into?.transitionFrom).toBe(by("m-A"));
+		}
 	});
 });
 

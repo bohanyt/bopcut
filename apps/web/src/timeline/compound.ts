@@ -1,4 +1,5 @@
 import { withoutPresetSide } from "@/animation/presets";
+import { elementsById } from "@/attach/follow";
 import { followAttached, hasPlace, letGo, withClips } from "@/attach/links";
 import type { FrameRate } from "opencut-wasm";
 import { DEFAULT_FPS } from "@/fps/defaults";
@@ -24,7 +25,8 @@ import { contentOfPiece } from "@/multicam/flatten";
 import { canTrackHaveAudio, isTrackSilent } from "@/timeline/track-capabilities";
 import { keepAudioFadeTiming, withCompoundVolume } from "@/timeline/audio-state";
 import { heardCompounds } from "@/timeline/compound-sound";
-import { type HeardTrack, sameTrackEffects, trackBuses, trackHasEffects } from "@/media/track-sound";
+import { followTransitionSources, isTransitionPart, partsCarriedWith, transitionLinksIn, transitionPartsOf } from "@/timeline/transition-link";
+import { type HeardTrack, sameTrackEffects, trackAudioFx, trackBuses, trackHasEffects } from "@/media/track-sound";
 import { cloneAnimations, splitAnimationsAtTime } from "@/animation";
 import { isLeafChannelData } from "@/animation/channel-data";
 import { channelActs, getNormalizedScalarValueAtTime, isScalarChannel, normalizeScalarChannel } from "@/animation/interpolation";
@@ -409,12 +411,22 @@ function getCompoundLayerBounds({
 	return { first, last };
 }
 
+/** The tracks without the transitions into these clips, which then start in their own place. */
+function withoutTransitionsInto({ tracks, elements }: { tracks: SceneTracks; elements: readonly ElementRef[] }): SceneTracks {
+	const gone = new Set(elements.flatMap(({ elementId }) => transitionPartsOf({ tracks, elementId }).map(({ element }) => element.id)));
+	if (gone.size === 0) return tracks;
+	const strip = <T extends TimelineTrack>(track: T): T => (track.elements.some(({ id }) => gone.has(id))
+		? { ...track, elements: track.elements.filter(({ id }) => !gone.has(id)) } as T : track);
+	return followTransitionSources({ before: tracks, after: { main: strip(tracks.main), overlay: removeEmptiedTracks(tracks.overlay, tracks.overlay.map(strip)), audio: tracks.audio.map(strip) } });
+}
+
 export function buildCompoundFromElements({
 	scenes,
 	hostSceneId,
 	elements,
 	name = getNextCompoundName({ scenes }),
 	space,
+	transitions = true,
 }: {
 	scenes: TScene[];
 	hostSceneId: string;
@@ -422,13 +434,18 @@ export function buildCompoundFromElements({
 	name?: string;
 	/** "3d": the elements stand in one 3D scene. */
 	space?: TScene["space"];
+	/** False leaves the transitions into these clips out: they go. */
+	transitions?: boolean;
 }): { scenes: TScene[]; compound: ElementRef; sceneId: string } {
 	const host = findScene(scenes, hostSceneId);
 	if (!host) throw new Error(`Scene not found: ${hostSceneId}`);
+	const cut = transitions ? host.tracks : withoutTransitionsInto({ tracks: host.tracks, elements });
+	// A transition between two of the clips goes in with them.
+	if (transitions) elements = [...elements, ...partsCarriedWith({ tracks: cut, selected: elements })];
 	const inside = new Set(elements.map(({ elementId }) => elementId));
 	// Clips can only follow one another within a scene: what is parted stays where it is seen.
 	const together = (element: TimelineElement, other: string) => inside.has(element.id) === inside.has(other);
-	const tracks = letPropertiesGo({ tracks: letGo({ tracks: host.tracks, space: host.space === "3d", staysWith: together }), staysWith: together });
+	const tracks = letPropertiesGo({ tracks: letGo({ tracks: cut, space: host.space === "3d", staysWith: together }), staysWith: together });
 
 	const selected = new Set(elements.map((ref) => `${ref.trackId}\u0000${ref.elementId}`));
 	const isSelected = (track: TimelineTrack, element: TimelineElement) =>
@@ -599,6 +616,14 @@ export function buildCompoundFromElements({
 		}
 	}
 
+	// A transition out of a clip that stayed outside now leads into the compound clip.
+	const linksOf = transitionLinksIn(tracks);
+	const outside = withClips(nextTracks, (element) => {
+		if (!isTransitionPart(element)) return element;
+		const links = linksOf(element);
+		return links.transitionOf !== undefined && inside.has(links.transitionOf) ? { ...element, ...links, transitionOf: compound.id } : element;
+	});
+
 	const stateStays = <T extends TimelineTrack>(track: T): T => (trackSources[track.id] === trackId ? neutral(track) : track);
 	const content: TScene = { ...nestedScene, tracks: {
 		overlay: nestedScene.tracks.overlay.map(stateStays), main: stateStays(nestedScene.tracks.main), audio: nestedScene.tracks.audio.map(stateStays),
@@ -607,7 +632,7 @@ export function buildCompoundFromElements({
 	return {
 		scenes: nextScenes.map((scene) =>
 			scene.id === hostSceneId
-				? { ...scene, tracks: nextTracks, updatedAt: new Date() }
+				? { ...scene, tracks: outside, updatedAt: new Date() }
 				: scene === nestedScene ? content : scene,
 		),
 		compound: { trackId, elementId: compound.id },
@@ -716,6 +741,17 @@ export function ungroupCompoundElement({
 	const volumeKeys = compoundVolumeKeys(withVolumeRuleAsKeys(compound));
 	const gainDb = volumeKeys ? 0 : readVolumeDb(compound);
 	const muted = compound.params.muted === true;
+	// What is hidden comes out hidden, its sound silent. A track with a state of its own gives it to the tracks beside it.
+	const hidden = compound.hidden === true;
+	const asOnItsTrack = <T extends TimelineTrack>(track: T): T => {
+		const silent = isTrackMuted(sourceTrack) || isTrackHidden(sourceTrack);
+		return {
+			...track,
+			...("hidden" in track && isTrackHidden(sourceTrack) && { hidden: true }),
+			...(canTrackHaveAudio(track) && (track.type === "audio" ? silent : isTrackMuted(sourceTrack)) && { muted: true }),
+			...(canTrackHaveAudio(track) && !trackHasEffects(track) && trackHasEffects(sourceTrack) && { audioFx: trackAudioFx(sourceTrack) }),
+		} as T;
+	};
 
 	// Drop the compound; its track goes too if that leaves it empty (never the main track).
 	const dropCompound = <T extends TimelineTrack>(track: T): T =>
@@ -765,7 +801,10 @@ export function ungroupCompoundElement({
 			usedElementIds.add(id);
 			restoredIds.set(element.id, id);
 			const shifted = shiftElement(clipped, offset);
-			const folded = foldCompoundAudio({ element: { ...shifted, id }, gainDb, muted });
+			const folded = foldCompoundAudio({
+				element: { ...shifted, id, ...(hidden && shifted.type !== "audio" && { hidden: true }) } as TimelineElement,
+				gainDb, muted: muted || (hidden && shifted.type === "audio"),
+			});
 			return [volumeKeys ? bakeCompoundVolume(folded, { ...volumeKeys, offsetTicks: shifted.startTime - compound.startTime }) : folded];
 		});
 	const mergeInto = (target: TimelineTrack, elements: TimelineElement[]) => {
@@ -778,8 +817,9 @@ export function ungroupCompoundElement({
 		for (const element of elements) restored.push({ trackId: merged.id, elementId: element.id });
 	};
 
-	for (const nestedTrack of getOrderedTracks(nested.tracks)) {
-		const elements = prepareElements(nestedTrack);
+	for (const inner of getOrderedTracks(nested.tracks)) {
+		const elements = prepareElements(inner);
+		const nestedTrack = asOnItsTrack(inner);
 		if (elements.length === 0) continue;
 		const isNestedMain = nestedTrack.id === nested.tracks.main.id;
 		const sourceTrackId =
@@ -796,7 +836,7 @@ export function ungroupCompoundElement({
 		if (
 			survivor &&
 			survivor.type === nestedTrack.type &&
-			(haveSameTrackState(survivor, nestedTrack) || (survivor.id === sourceTrack.id && isNeutralTrack(nestedTrack))) &&
+			(haveSameTrackState(survivor, nestedTrack) || (survivor.id === sourceTrack.id && isNeutralTrack(inner))) &&
 			canPlaceTimeSpansOnTrack({ track: survivor, timeSpans })
 		) {
 			mergeInto(survivor, elements);
@@ -810,9 +850,9 @@ export function ungroupCompoundElement({
 			isNestedMain
 				? {
 						...buildEmptyTrack({ id, type: "video" }),
-						muted: nested.tracks.main.muted,
-						hidden: nested.tracks.main.hidden,
-						...(nested.tracks.main.audioFx && { audioFx: nested.tracks.main.audioFx }),
+						muted: isTrackMuted(nestedTrack),
+						hidden: isTrackHidden(nestedTrack),
+						...("audioFx" in nestedTrack && nestedTrack.audioFx && { audioFx: nestedTrack.audioFx }),
 						elements,
 					}
 				: { ...nestedTrack, id, elements }
@@ -836,9 +876,31 @@ export function ungroupCompoundElement({
 	// What follows a clip of the compound follows it here, and what the compound clip itself followed, its
 	// clips do now. What followed the compound clip stays where it is seen.
 	const came = new Set(restored.map(({ elementId }) => elementId));
+	// Captions and transitions name the clips by the ids they have here; the name of one that did not come goes.
+	const there = elementsById(nextTracks);
+	const named = (id: string | undefined) => (id === undefined ? undefined : restoredIds.get(id) ?? (there.has(id) ? id : undefined));
+	// A transition into the compound clip leads into what plays there now.
+	const main = new Set(nested.tracks.main.elements.map(({ id }) => restoredIds.get(id)));
+	const clips = [...came].flatMap((id) => there.get(id) ?? []).filter((clip) => hasPlace(clip) && !isTransitionPart(clip))
+		.sort((a, b) => Number(main.has(b.id)) - Number(main.has(a.id)));
+	const playsAt = (time: number) => clips.find(({ startTime }) => Math.abs(startTime - time) <= 1)
+		?? clips.find(({ startTime, duration }) => startTime <= time && time < startTime + duration);
 	const links = withClips(nextTracks, (element) => {
-		const animations = came.has(element.id) ? animationsOfCopy(element.animations, (id) => restoredIds.get(id)) : element.animations;
-		return animations === element.animations ? element : { ...element, animations };
+		if (!came.has(element.id)) {
+			if (element.transitionOf !== compound.id) return element;
+			const into = playsAt(element.startTime);
+			return into ? { ...element, transitionOf: into.id } : element;
+		}
+		const animations = animationsOfCopy(element.animations, (id) => restoredIds.get(id));
+		const names = { captionOf: named(element.captionOf), transitionOf: named(element.transitionOf), transitionFrom: named(element.transitionFrom) };
+		const renamed = (Object.keys(names) as (keyof typeof names)[]).filter((key) => names[key] !== element[key]);
+		if (animations === element.animations && renamed.length === 0) return element;
+		const next = { ...element, animations };
+		for (const key of renamed) {
+			if (names[key] === undefined) delete next[key];
+			else next[key] = names[key];
+		}
+		return next;
 	});
 	const linked = followProperties({ before: tracks, after: followAttached({ before: tracks, space: host.space === "3d", after: withClips(links, (element) => {
 		if (!came.has(element.id) || !hasPlace(element)) return element;
@@ -988,6 +1050,7 @@ export function relocateVisualCompounds(scenes: TScene[]): TScene[] {
 					track.type === "video" &&
 					track.muted === from.muted &&
 					!track.hidden &&
+					sameTrackEffects(track, from) &&
 					canPlaceTimeSpansOnTrack({ track, timeSpans }),
 			);
 			if (target) {
@@ -1001,7 +1064,7 @@ export function relocateVisualCompounds(scenes: TScene[]): TScene[] {
 			usedIds.add(id);
 			overlay = [
 				...overlay,
-				{ ...buildEmptyTrack({ id, type: "video" }), muted: from.muted, elements: [element] },
+				{ ...buildEmptyTrack({ id, type: "video" }), muted: from.muted, ...(from.audioFx && { audioFx: from.audioFx }), elements: [element] },
 			];
 		}
 		return {

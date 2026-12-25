@@ -27,6 +27,17 @@ describe("making the clip", () => {
 		expect([...getHost(scenes).tracks.overlay, ...getHost(scenes).tracks.audio].flatMap(({ elements }): unknown[] => elements)).toEqual([]);
 	});
 
+	test("each angle and sound keeps the sound effects of the track it was on", () => {
+		const scenes = recordings();
+		const host = getHost(scenes);
+		const [fx, mainFx] = [{ compOn: true, compRatio: 3 }, { compOn: true, compRatio: 6 }];
+		host.tracks.audio[0] = { ...host.tracks.audio[0], audioFx: fx };
+		host.tracks.main = { ...host.tracks.main, audioFx: mainFx };
+		const { overlay, audio: [mic] } = contentOf(multicam({ scenes }).scenes).tracks;
+		expect(mic.audioFx).toEqual(fx);
+		expect(overlay.map((track) => ("audioFx" in track ? track.audioFx : undefined))).toEqual([mainFx, undefined]);
+	});
+
 	test("starts where the first angle and the sound both run, unless that would move it away from the rest of the timeline", () => {
 		const late = (extra: TimelineElement[] = []) => {
 			const scenes = recordings();
