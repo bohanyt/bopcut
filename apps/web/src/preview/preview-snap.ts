@@ -439,15 +439,21 @@ function snapScaleAxisSizes({
 		edge: ScaleEdge;
 	}
 
+	// On a slightly turned element the edges across the drag hardly move with it: meeting a line with one of
+	// those could take a long way. A snap moves the dragged side no further than about the threshold.
+	const furthest = 2 * Math.max(snapThreshold.x, snapThreshold.y);
+
 	function bestCandidate({
 		candidates,
 		proposedScale,
+		base,
 	}: {
 		candidates: Candidate[];
 		proposedScale: number;
+		base: number;
 	}): AxisSnapResult {
 		const best = pickClosestScaleCandidate({
-			candidates,
+			candidates: candidates.filter(({ scale }) => (Math.abs(scale - proposedScale) * Math.abs(base)) / 2 <= furthest),
 			preferredEdges,
 		});
 		if (!best) {
@@ -533,8 +539,8 @@ function snapScaleAxisSizes({
 	}
 
 	return {
-		x: bestCandidate({ candidates: xCandidates, proposedScale: proposedScaleX }),
-		y: bestCandidate({ candidates: yCandidates, proposedScale: proposedScaleY }),
+		x: bestCandidate({ candidates: xCandidates, proposedScale: proposedScaleX, base: baseWidth }),
+		y: bestCandidate({ candidates: yCandidates, proposedScale: proposedScaleY, base: baseHeight }),
 	};
 }
 

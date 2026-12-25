@@ -1,10 +1,11 @@
-// A box mask lives in its clip's own frame: the renderer draws it inside the clip's rotation and flip.
+// A mask lives in its clip's own frame: the renderer draws it inside the clip's rotation and flip.
 // The handles are worked out in that frame unrotated and unflipped (as for an upright clip), then mapped
 // onto the canvas the way the renderer draws them; a drag on the canvas is mapped back (pure).
 import type { ElementBounds } from "@/preview/element-bounds";
+import type { SnapLine } from "@/preview/preview-snap";
 import type { MaskHandlePosition, MaskOverlay } from "@/masks/types";
 
-export type ElementFrame = { cx: number; cy: number; cos: number; sin: number; sx: 1 | -1; sy: 1 | -1; rotation: number; upright: boolean };
+export type ElementFrame = { cx: number; cy: number; cos: number; sin: number; sx: 1 | -1; sy: 1 | -1; rotation: number; upright: boolean; turned: boolean };
 
 export function elementFrame(bounds: ElementBounds): ElementFrame {
 	const radians = (bounds.rotation * Math.PI) / 180;
@@ -12,7 +13,7 @@ export function elementFrame(bounds: ElementBounds): ElementFrame {
 	const sy = bounds.height < 0 ? -1 : 1;
 	return {
 		cx: bounds.cx, cy: bounds.cy, cos: Math.cos(radians), sin: Math.sin(radians), sx, sy, rotation: bounds.rotation,
-		upright: bounds.rotation % 360 === 0 && sx === 1 && sy === 1,
+		upright: bounds.rotation % 360 === 0 && sx === 1 && sy === 1, turned: bounds.rotation % 360 !== 0,
 	};
 }
 
@@ -26,6 +27,23 @@ export function frameToCanvas(frame: ElementFrame, point: { x: number; y: number
 	const dx = (point.x - frame.cx) * frame.sx;
 	const dy = (point.y - frame.cy) * frame.sy;
 	return { x: frame.cx + dx * frame.cos - dy * frame.sin, y: frame.cy + dx * frame.sin + dy * frame.cos };
+}
+
+/** A path (absolute commands, points as `x,y`) of the upright frame, on the canvas. */
+const pathToCanvas = (frame: ElementFrame, path: string): string =>
+	path.replace(/(-?[\d.]+(?:e[+-]?\d+)?),(-?[\d.]+(?:e[+-]?\d+)?)/gi, (_, x: string, y: string) => {
+		const point = frameToCanvas(frame, { x: Number(x), y: Number(y) });
+		return `${point.x},${point.y}`;
+	});
+
+/**
+ * Snap lines of a flipped clip's upright frame on the canvas (positions from the canvas's centre). A
+ * turned clip has none: they would lie askew, and a snap line is always along the canvas.
+ */
+export function snapLinesToCanvas(frame: ElementFrame, lines: SnapLine[], canvas: { width: number; height: number }): SnapLine[] {
+	return lines.map((line) => line.type === "vertical"
+		? { ...line, position: frameToCanvas(frame, { x: line.position + canvas.width / 2, y: frame.cy }).x - canvas.width / 2 }
+		: { ...line, position: frameToCanvas(frame, { x: frame.cx, y: line.position + canvas.height / 2 }).y - canvas.height / 2 });
 }
 
 /** A canvas point in the upright frame. */
@@ -56,7 +74,7 @@ export function overlayToCanvas(frame: ElementFrame, overlay: MaskOverlay): Mask
 		case "rect":
 		case "shape":
 			return { ...overlay, center: frameToCanvas(frame, overlay.center), rotation: frameRotationToCanvas(frame, overlay.rotation) };
-		default:
-			return overlay;
+		case "canvas-path":
+			return { ...overlay, pathData: pathToCanvas(frame, overlay.pathData) };
 	}
 }

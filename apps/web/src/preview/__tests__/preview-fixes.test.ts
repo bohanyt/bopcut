@@ -26,6 +26,15 @@ test("snapping measures a flipped element by its size, and a flipped axis keeps 
 	expect(flippedAxes.x.activeLines).toEqual(plainAxes.x.activeLines);
 });
 
+test("the side of a slightly turned clip follows the pointer instead of sticking to an edge that hardly moves", () => {
+	const full = { width: 1920, height: 1080 };
+	const at = (proposedScaleX: number, rotation: number) => snapScaleAxes({ proposedScaleX, proposedScaleY: 0.85, position: { x: 0, y: 0 },
+		baseWidth: 1920, baseHeight: 1080, rotation, canvasSize: full, snapThreshold: { x: 17, y: 17 } }).x.snappedScale;
+	for (let scale = 0.6; scale < 1; scale += 0.02) expect(Math.abs(at(scale, 6) - scale) * 960).toBeLessThanOrEqual(34);
+	// Upright it still snaps to the canvas edge.
+	expect(at(0.99, 0)).toBeCloseTo(1, 9);
+});
+
 test("dragging an unselected group snaps with the element under the pointer", () => {
 	const { editor, scenes, setTracks } = previewEditor();
 	const small = graphic("small", { "transform.positionX": 150, "transform.scaleX": 0.2, "transform.scaleY": 0.2 });

@@ -2,8 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { getMaskDefinition, registerDefaultMasks } from "@/masks";
 import { computeBoxMaskParamUpdate } from "@/masks/builtin/box-like";
 import { maskInElementSpace } from "@/masks/canvas-lock";
-import { canvasToFrame, elementFrame, frameRotationToCanvas, frameToCanvas, handleToCanvas, overlayToCanvas, uprightBounds } from "@/masks/element-frame";
-import type { Mask, MaskRectOverlay, RectangleMaskParams } from "@/masks/types";
+import { canvasToFrame, elementFrame, frameRotationToCanvas, frameToCanvas, handleToCanvas, overlayToCanvas, snapLinesToCanvas, uprightBounds } from "@/masks/element-frame";
+import { appendPointToFreeformPathMask, freeformMaskDefinition } from "@/masks/freeform/definition";
+import type { FreeformPathMaskParams, Mask, MaskCanvasPathOverlay, MaskRectOverlay, RectangleMaskParams } from "@/masks/types";
 import type { ElementBounds } from "@/preview/element-bounds";
 
 // The editor registers its masks when it starts; this file uses them without one.
@@ -71,10 +72,41 @@ describe("box mask handles in the clip's own frame", () => {
 		}
 	});
 
-	test("the hook maps box masks through the frame and leaves its snapping out on turned clips", async () => {
+	test("a pen path clicked on a turned or flipped clip is cut where it was clicked, and its outline lies there", () => {
+		for (const bounds of [turnedFlipped, { cx: 960, cy: 540, width: 960, height: 540, rotation: 90 }, { cx: 960, cy: 540, width: -960, height: 540, rotation: 0 }]) {
+			const frame = elementFrame(bounds), upright = uprightBounds(bounds);
+			const clicks = [{ x: 1060, y: 440 }, { x: 1160, y: 440 }, { x: 1160, y: 540 }];
+			let params: FreeformPathMaskParams = { ...freeformMaskDefinition.buildDefault({}).params };
+			for (const click of clicks) params = appendPointToFreeformPathMask({ params, canvasPoint: canvasToFrame(frame, click), bounds: upright });
+			// The renderer draws the path in the clip's box, then flips and turns the box about its middle.
+			const { cx, cy, width, height } = upright;
+			params.path.forEach((point, index) => {
+				const inBox = { x: cx + (params.centerX + point.x) * width, y: cy + (params.centerY + point.y) * height };
+				close(frameToCanvas(frame, inBox), clicks[index]);
+			});
+			const { overlays, handles } = getMaskDefinition("freeform").interaction.getInteraction({ params: { ...params, closed: true }, bounds: upright, displayScale: 1, scaleX: 1, scaleY: 1 });
+			handles.filter(({ kind }) => kind === "point").map((handle) => handleToCanvas(frame, handle)).forEach((handle, index) => close(handle, clicks[index]));
+			const { pathData } = overlayToCanvas(frame, overlays.find(({ id }) => id === "path")!) as MaskCanvasPathOverlay;
+			const drawn = [...pathData.matchAll(/(-?[\d.e-]+),(-?[\d.e-]+)/g)].map(([, x, y]) => ({ x: Number(x), y: Number(y) }));
+			// The start, then the end of each curve.
+			[0, 3, 6, 9].forEach((at, index) => close(drawn[at], clicks[index % 3]));
+		}
+	});
+
+	test("snap lines of a flipped clip lie on the other side", () => {
+		const frame = elementFrame({ cx: 960, cy: 540, width: -400, height: 200, rotation: 0 });
+		expect(frame.turned).toBe(false);
+		expect(snapLinesToCanvas(frame, [{ type: "vertical", position: 200 }, { type: "horizontal", position: -100 }], canvas))
+			.toEqual([{ type: "vertical", position: -200 }, { type: "horizontal", position: -100 }]);
+	});
+
+	test("the hook maps masks through the frame and leaves its snapping out on turned clips", async () => {
 		const hook = await Bun.file(new URL("../use-mask-handles.ts", import.meta.url)).text();
 		expect(hook).toContain("handleToCanvas(frame, handle)");
 		expect(hook).toContain("canvasToFrame(frame, pos)");
-		expect(hook).toContain("isShiftHeldRef.current || frame");
+		expect(hook).toContain("isShiftHeldRef.current || frame?.turned");
+		// Of every kind, and the points the pen puts down or adds.
+		expect(hook).toContain("frame: frame.upright ? null : frame");
+		expect(hook.split("canvasPoint: selectedWithMask.frame ? canvasToFrame(selectedWithMask.frame, pos) : pos")).toHaveLength(3);
 	});
 });
