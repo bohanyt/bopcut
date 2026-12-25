@@ -99,7 +99,7 @@ async function preserveMediaEligibility(id: string, current: SerializedProject, 
 		const media = await readJson(file);
 		if (media?.staged !== true) continue;
 		delete media.staged;
-		await atomicWrite(file, JSON.stringify(media));
+		await atomicWrite(file, JSON.stringify(media), undefined, { sync: true });
 	}
 }
 
@@ -223,8 +223,8 @@ function sameJson(a: unknown, b: unknown): boolean {
 }
 
 /**
- * Whether writing `value` over `current` changes nothing but the project's name (and when it was
- * changed), as a rename from the project list does: compared as `writeProject` stores it.
+ * Whether writing `value` over `current` changes nothing but the project's name or mode (and when it was
+ * changed), as a rename or a change of mode from the project list does: compared as `writeProject` stores it.
  */
 export function onlyNameChanged(value: SerializedProject, current: SerializedProject): boolean {
 	const { navigation: _navigation, ...next } = value;
@@ -232,7 +232,7 @@ export function onlyNameChanged(value: SerializedProject, current: SerializedPro
 		...project,
 		timelineViewState: project.timelineViewState ?? current.timelineViewState,
 		// A rename also clears autoNamed (the name is the user's now), and is still only a rename.
-		metadata: { ...project.metadata, name: null, updatedAt: null, autoNamed: undefined, thumbnail: storedThumbnail(project.metadata?.thumbnail) },
+		metadata: { ...project.metadata, name: null, updatedAt: null, autoNamed: undefined, mode: undefined, thumbnail: storedThumbnail(project.metadata?.thumbnail) },
 	});
 	return sameJson(comparable(next), comparable(current));
 }

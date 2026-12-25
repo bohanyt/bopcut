@@ -68,7 +68,7 @@ export async function takeFullVersion({ id, mediaId, body, filesRoot }: {
 				...rest, diskFile, fileType: kind.mime, size: stat.size, lastModified: Date.now(), hasAudio: body.hasAudio,
 				...Object.fromEntries(NUMBERS.map((name) => [name, body[name]])),
 			};
-			await atomicWrite(metaFile, JSON.stringify(next));
+			await atomicWrite(metaFile, JSON.stringify(next), undefined, { sync: true });
 			if (typeof old.diskFile === "string" && path.basename(old.diskFile) === old.diskFile && old.diskFile !== diskFile) {
 				await retryTransient(() => fs.rm(path.join(dir, old.diskFile), { force: true }))
 					.catch((error) => console.warn("Could not delete the light version:", error));

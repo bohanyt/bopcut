@@ -1435,6 +1435,25 @@ test("two quick duplicates of one project get different numbers", async () => {
 	expect(names).toEqual([`(1) ${a.metadata.name}`, `(2) ${a.metadata.name}`]);
 });
 
+test("a duplicate has the last edits: they are saved first, or it is not made", async () => {
+	const editor = await load(project("a", new Date(0)));
+	const disk = memoryDisk([project("a", new Date(0))]);
+	const failed = spyOn(toast, "error");
+	try {
+		let full = true;
+		disk.hooks.write = ({ metadata }) => { if (full && metadata.id === "a") throw new Error("The disk is full"); };
+		edit(editor, "the last edit");
+		editor.project.closeProject();
+		await expect(editor.project.duplicateProjects({ ids: ["a"] })).rejects.toThrow("not saved yet");
+		expect(disk.files.size).toBe(1);
+		full = false;
+		const [copy] = await editor.project.duplicateProjects({ ids: ["a"] });
+		expect(mainName(disk.files.get(copy)!)).toBe("the last edit");
+	} finally {
+		failed.mockRestore();
+	}
+});
+
 describe("project command history", () => {
 	test.each([
 		["after clearing history", false],
@@ -2620,6 +2639,19 @@ describe("the open project changed elsewhere", () => {
 		edit(editor, "after the rename");
 		expect(await editor.save.flush()).toBe(true);
 		expect(attempts).toEqual([{ revision: "renamed", name: "Renamed", main: "after the rename" }]);
+	});
+
+	test("a mode set from the project list shows here, and the next save goes on from that copy", async () => {
+		const { editor, attempts } = await open();
+		const event = { id: "p", name: "p", was: "p", revision: "renamed", previous: "first", nameOnly: true };
+		editor.project.renamedElsewhere({ ...event, mode: "creating", modeWas: null });
+		expect([editor.project.getActive().metadata.mode, editor.save.getIsDirty()]).toEqual(["creating", false]);
+		// Told late of an older change: the one this tab has stands.
+		editor.project.renamedElsewhere({ ...event, mode: "editing", modeWas: null });
+		expect(editor.project.getActive().metadata.mode).toBe("creating");
+		edit(editor, "after the mode");
+		expect(await editor.save.flush()).toBe(true);
+		expect(attempts).toEqual([{ revision: "renamed", name: "p", main: "after the mode" }]);
 	});
 
 	test("a rename that changed more, or of another copy, shows the name but still meets the conflict", async () => {

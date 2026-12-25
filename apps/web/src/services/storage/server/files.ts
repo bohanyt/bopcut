@@ -404,6 +404,8 @@ async function receiveInto(id: string, mediaId: string, metadata: any, write: (t
 	const temp = path.join(uploads, `${safeId(id)}.${mediaId}.${randomUUID()}.tmp`);
 	try {
 		await write(temp);
+		// On the disk before it counts as stored: a recording may exist nowhere else.
+		await toDisk(temp);
 	} catch (error) {
 		await fs.rm(temp, { force: true });
 		throw error;
@@ -434,6 +436,8 @@ export async function commitMedia(
 			await atomicWrite(
 				metaFile,
 				JSON.stringify({ ...(saved ?? metadata), diskFile: fileName, fileType: metadata.fileType, fileName: metadata.fileName }),
+				undefined,
+				{ sync: true },
 			);
 		} catch (error) {
 			// Without metadata the file is unreachable: do not leave it behind.
@@ -746,7 +750,7 @@ export async function restoreKeptMedia(id: string, mediaId: string): Promise<str
 	if (typeof saved?.diskFile !== "string" || !new RegExp(`^${mediaId}\\.[a-z0-9]{1,10}$`).test(saved.diskFile)) return null;
 	const stat = await statFile(path.join(dir, saved.diskFile));
 	if (!stat) return null;
-	if (!live) await atomicWrite(metaFile, JSON.stringify(saved));
+	if (!live) await atomicWrite(metaFile, JSON.stringify(saved), undefined, { sync: true });
 	await fs.rm(undoFile, { force: true }).catch((error) => {
 		console.error("Could not clear restored media metadata:", error);
 	});

@@ -103,14 +103,18 @@ async function saveWhole({ id, value, current, currentRevision, migrating }: {
 	migrating: boolean;
 }): Promise<Response> {
 	const renamed = !migrating && current && typeof value.metadata.name === "string" && value.metadata.name !== current.metadata?.name;
+	const mode = value.metadata.mode ?? null, modeWas = current?.metadata?.mode ?? null;
+	const modeChanged = !migrating && current !== null && mode !== modeWas;
 	// Compared before the write, which changes what it is given.
-	const nameOnly = renamed ? onlyNameChanged(value, current) : false;
+	const nameOnly = renamed || modeChanged ? onlyNameChanged(value, current as SerializedProject) : false;
 	const etag = await writeProject(id, value, current);
 	if (migrating)
 		await atomicWrite(projectMarker(id), JSON.stringify({ migrated: true }));
-	// Its open tabs show the new name; one whose saves were based on the copy renamed goes on from this one.
-	if (renamed)
-		tellProjectTabs(id, "project", { name: value.metadata.name, was: current.metadata?.name ?? null, revision: etag, previous: currentRevision, nameOnly });
+	// Its open tabs show the new name and mode; one whose saves were based on the copy changed goes on from this one.
+	if (renamed || modeChanged)
+		tellProjectTabs(id, "project", {
+			name: value.metadata.name, was: current?.metadata?.name ?? null, revision: etag, previous: currentRevision, nameOnly, ...(modeChanged && { mode, modeWas }),
+		});
 	return Response.json(
 		{ skipped: false },
 		{ headers: { ETag: etag } },
@@ -526,7 +530,7 @@ async function handle(
 							}
 							if (metadata.thumbnailUrl === null) delete old.thumbnailUrl;
 							else if (isEmbeddedMediaThumbnail(metadata.thumbnailUrl)) old.thumbnailUrl = metadata.thumbnailUrl;
-							await atomicWrite(file, JSON.stringify(old));
+							await atomicWrite(file, JSON.stringify(old), undefined, { sync: true });
 						}
 						const picture = storedThumbnail(old);
 						const reference = mediaThumbnailReference(id, mediaId, picture);

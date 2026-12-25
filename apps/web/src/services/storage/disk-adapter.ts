@@ -76,6 +76,9 @@ const serverAwayUnless = (signal?: AbortSignal) => (error: unknown) => {
 	if (signal?.aborted) throw error;
 	return serverAway();
 };
+/** A project as text without what the server keeps apart from it (the view, the thumbnail). */
+const asStored = ({ navigation: _navigation, timelineViewState: _view, ...project }: SerializedProject): string =>
+	JSON.stringify({ ...project, metadata: { ...project.metadata, thumbnail: undefined } });
 /** Error of going back to a version that was deleted or made room for newer ones. */
 export const VERSION_GONE = "This version is no longer kept";
 const KEEP_VERSION_WAIT_MS = 15_000;
@@ -290,6 +293,7 @@ export class DiskAdapter {
 			expected = this.revisions.get(key) ?? "new";
 		}
 		const body = JSON.stringify(value);
+		// No answer to an earlier write does not say it was not written: see `ownUnanswered`.
 		const put = (version: string, release: (() => void) | null) =>
 			fetch(projectUrl(key), {
 				method: "PUT",
@@ -323,7 +327,17 @@ export class DiskAdapter {
 				release?.();
 			}
 		};
-		const response = await write(expected);
+		const send = async (version: string) => {
+			try {
+				return await write(version);
+			} catch (error) {
+				if (error instanceof Error && error.message === SERVER_AWAY) this.unanswered.set(key, body);
+				throw error;
+			}
+		};
+		let response = await send(expected);
+		const own = response.status === 409 && !sync ? await this.ownUnanswered(key) : null;
+		if (own) response = await send(own);
 		if (response.status === 409 && sync && response.headers.get("x-sync-reload")) {
 			syncSaveHook()?.reload(key);
 			throw new Error(SYNC_RELOAD);
@@ -334,6 +348,7 @@ export class DiskAdapter {
 			throw new ProjectSaveConflict(diskRevision);
 		}
 		await checked(response);
+		this.unanswered.delete(key);
 		const revision = response.headers.get("etag") ?? "new";
 		this.revisions.set(key, revision);
 		if (saveRevision) saveRevision.value = revision;
@@ -341,6 +356,22 @@ export class DiskAdapter {
 		if (sync) this.copies.delete(key);
 		else this.keepCopy(key, revision, body);
 		if (sync) syncSaveHook()?.saved(key, await response.text());
+	}
+	/** The last write of each project that got no answer (the connection went, the server stopped). */
+	private unanswered = new Map<string, string>();
+	/**
+	 * The stored revision when it is this page's own write that got no answer: it was written after all, so
+	 * the next save goes on from it instead of meeting it as a change made elsewhere. Null for any other copy.
+	 */
+	private async ownUnanswered(key: string): Promise<string | null> {
+		const sent = this.unanswered.get(key);
+		if (sent === undefined) return null;
+		const shared = this.revisions.get(key);
+		const stored = await this.read(key);
+		if (stored && asStored(stored.value) === asStored(JSON.parse(sent) as SerializedProject)) return stored.revision;
+		// Another's copy: what this page knew of the stored one stands.
+		if (shared !== undefined) this.revisions.set(key, shared);
+		return null;
 	}
 	private keepCopy(key: string, revision: string, text: string): void {
 		this.copies.delete(key);
