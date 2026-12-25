@@ -56,7 +56,8 @@ import { handleBeats } from "@/agent/music-beats-server";
 import { handleOwnVoicesGet, handleVoiceGet, handleVoicePost } from "@/agent/voice-route";
 
 const WORKSPACE = path.resolve(process.env.AGENT_WORKSPACE ?? path.join(process.cwd(), "..", "..", "workspace"));
-const FILES_ROOT = path.resolve(process.env.AGENT_FILES_ROOT ?? WORKSPACE);
+// Read each time, as the storage route does: a test may set it after this module is loaded.
+const agentFilesRoot = () => path.resolve(process.env.AGENT_FILES_ROOT ?? WORKSPACE);
 const TYPES: Record<string, string> = { ".mp4": "video/mp4", ".m4v": "video/mp4", ".mkv": "video/x-matroska", ".ts": "video/mp2t", ".m2ts": "video/mp2t", ".webm": "video/webm", ".mov": "video/quicktime", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".avif": "image/avif", ".heic": "image/heic", ".heif": "image/heif", ".hif": "image/heif", ".wav": "audio/wav", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".ogg": "audio/ogg", ".oga": "audio/ogg", ".opus": "audio/ogg", ".flac": "audio/flac", ".aac": "audio/aac", ".glb": "model/gltf-binary", ".gltf": "model/gltf+json", ".vrm": "model/gltf-binary", ".obj": "model/obj", ".stl": "model/stl", ".dae": "model/vnd.collada+xml", ".json": "application/json", ".lottie": "application/zip", ".cube": "text/plain; charset=utf-8" };
 /**
  * A file from the files root or a library folder, streamed from disk: media files can be gigabytes.
@@ -72,7 +73,7 @@ const fileResponse = async (req: Request, file: string) => {
 };
 const json = (data: Buffer | string) => new Response(typeof data === "string" ? data : new Uint8Array(data), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
 
-const inside = (rel: string) => resolveInsideRoot(FILES_ROOT, rel);
+const inside = (rel: string) => resolveInsideRoot(agentFilesRoot(), rel);
 
 // Unique temp file, rename retried on transient Windows locks, writes to one file queued.
 const writeAtomic = atomicWrite;
@@ -110,7 +111,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
 	const { slug } = await params;
 	if (slug[0] === "cli" && slug[1] === "render" && slug.length === 2) return renderWorker(req, WORKSPACE);
 	if (slug[0] === "cli" && slug.length === 2) return handleCli(req, slug[1], WORKSPACE);
-	if (slug[0] === "accounts" && slug.length <= 2) return handleAccounts(req, slug[1], FILES_ROOT);
+	if (slug[0] === "accounts" && slug.length <= 2) return handleAccounts(req, slug[1], agentFilesRoot());
 	// What bopcut needs on this computer and whether it is there (the home page's Setup checklist).
 	if (slug[0] === "setup" && slug.length === 1) return handleSetup(req);
 	// The file that connects a desktop chat app to this editor.
@@ -168,7 +169,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
 		if (slug[0] === "sfx-file" || slug[0] === "music-file") {
 			// Preview of a sound or song in one of the library folders (BOPENCUT_SFX_DIRS / BOPENCUT_MUSIC_DIRS may be outside AGENT_FILES_ROOT).
 			const ref = new URL(req.url).searchParams.get("ref") ?? "";
-			const file = await libraryPreviewFile(ref, { filesRoot: FILES_ROOT }, slug[0] === "music-file" ? MUSIC_LIBRARY : undefined);
+			const file = await libraryPreviewFile(ref, { filesRoot: agentFilesRoot() }, slug[0] === "music-file" ? MUSIC_LIBRARY : undefined);
 			if (!file) return Response.json({ error: "Not found" }, { status: 404 });
 			return await fileResponse(req, file);
 		}
@@ -223,9 +224,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 	if (slug[0] === "words" && slug[1] === "timeline" && slug.length === 2) return handleTimelineWords(req, { workspace: WORKSPACE });
 	if (slug[0] === "glossary" && slug.length === 1) return handleGlossaryPost(req, WORKSPACE);
 	// Separate voice, cut out the subject, upscale a clip, make a 3D model of a picture or give a model a skeleton through the tool (agent/tool-route.ts).
-	if ((slug[0] === "separate" || slug[0] === "cutout" || slug[0] === "upscale" || slug[0] === "model3d" || slug[0] === "rig" || slug[0] === "denoise" || slug[0] === "remove-area" || slug[0] === "reverse" || slug[0] === "stabilize") && slug.length === 1) return handleToolPost(req, slug[0], { filesRoot: FILES_ROOT });
+	if ((slug[0] === "separate" || slug[0] === "cutout" || slug[0] === "upscale" || slug[0] === "model3d" || slug[0] === "rig" || slug[0] === "denoise" || slug[0] === "remove-area" || slug[0] === "reverse" || slug[0] === "stabilize") && slug.length === 1) return handleToolPost(req, slug[0], { filesRoot: agentFilesRoot() });
 	// Cut out character: an anime character or a VTuber out of a clip, and the answers of the hidden browser that does it.
-	if (slug[0] === "character" && slug.length === 1) return handleCharacterPost(req, { filesRoot: FILES_ROOT });
+	if (slug[0] === "character" && slug.length === 1) return handleCharacterPost(req, { filesRoot: agentFilesRoot() });
 	if (slug[0] === "matte" && slug.length === 2) return matteReportResponse(req, slug[1]);
 	// Line up by sound: which recordings match, and where each one starts.
 	if (slug[0] === "line-up" && slug.length === 1) return handleLineUp(req);
@@ -234,7 +235,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 	// Open in Blender: a 3D clip's model, its saves from Blender, and the tab's answer.
 	if (slug[0] === "blender" && slug.length <= 2) return handleBlender(req, slug[1]);
 	// Read aloud: a text clip's words through BOPENCUT_TTS into voice/speech-<hash>.wav.
-	if (slug[0] === "voice" && slug.length === 1) return handleVoicePost(req, { filesRoot: FILES_ROOT });
+	if (slug[0] === "voice" && slug.length === 1) return handleVoicePost(req, { filesRoot: agentFilesRoot() });
 	// Frames for frames-request.json: each picture, then the answer (agent/frames-server.ts).
 	if (slug[0] === "frame") return handleFrameUpload(req, WORKSPACE);
 	if (slug[0] === "frames-result") return handleFramesResult(req, WORKSPACE);
@@ -289,7 +290,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 	if (slug[0] === "bundle-imported") return markBundleImported(req, WORKSPACE);
 	// That hidden browser's progress and the project it made.
 	if (slug[0] === "import" && slug.length === 2) return importReportResponse(req, slug[1]);
-	if (slug[0] === "accounts" && slug.length <= 2) return handleAccounts(req, slug[1], FILES_ROOT);
+	if (slug[0] === "accounts" && slug.length <= 2) return handleAccounts(req, slug[1], agentFilesRoot());
 	if (slug[0] === "applied") {
 		const body = await jsonBody(req);
 		if (body === TOO_LARGE) return tooLargeResponse();
@@ -307,34 +308,34 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 	}
 	if (slug[0] === "music") {
 		// Songs from the music folders, or found or linked online (sound only, via yt-dlp); see AGENT.md.
-		const result = await handleMusic(await smallBody(req), { filesRoot: FILES_ROOT, signal: req.signal });
+		const result = await handleMusic(await smallBody(req), { filesRoot: agentFilesRoot(), signal: req.signal });
 		return Response.json(result.body, { status: result.status });
 	}
 	if (slug[0] === "duck") {
 		// Volume keyframes that lower a music element while voices speak; see AGENT.md.
-		const result = await handleDuck(await smallBody(req), { filesRoot: FILES_ROOT });
+		const result = await handleDuck(await smallBody(req), { filesRoot: agentFilesRoot() });
 		return Response.json(result.body, { status: result.status });
 	}
 	if (slug[0] === "sfx") {
 		// Sound effects from the library folders, myinstants.com and openverse.org; see AGENT.md.
-		const result = await handleSfx(await smallBody(req), { filesRoot: FILES_ROOT, signal: req.signal });
+		const result = await handleSfx(await smallBody(req), { filesRoot: agentFilesRoot(), signal: req.signal });
 		return Response.json(result.body, { status: result.status });
 	}
 	if (slug[0] === "images") {
 		// Free images from Wikimedia Commons, with their license and author; see AGENT.md.
-		const result = await handleImages(await smallBody(req), { filesRoot: FILES_ROOT, signal: req.signal });
+		const result = await handleImages(await smallBody(req), { filesRoot: agentFilesRoot(), signal: req.signal });
 		return Response.json(result.body, { status: result.status });
 	}
 	if (slug[0] === "retrieve") {
 		// A section of an online video (or one frame of it) into AGENT_FILES_ROOT/retrieved/; see AGENT.md.
 		const body = await smallBody(req);
-		if (req.headers.get("accept") === RETRIEVE_STREAM) return streamRetrieve(body, { filesRoot: FILES_ROOT, signal: req.signal });
-		const result = await handleRetrieve(body, { filesRoot: FILES_ROOT, signal: req.signal, progressId: req.headers.get(FETCH_ID_HEADER) });
+		if (req.headers.get("accept") === RETRIEVE_STREAM) return streamRetrieve(body, { filesRoot: agentFilesRoot(), signal: req.signal });
+		const result = await handleRetrieve(body, { filesRoot: agentFilesRoot(), signal: req.signal, progressId: req.headers.get(FETCH_ID_HEADER) });
 		return Response.json(result.body, { status: result.status });
 	}
 	if (slug[0] === "link-transcript" && slug.length === 1) {
 		// What is said in an online video or a running stream, to pick a part of it by its words; see AGENT.md.
-		const result = await handleLinkTranscript(await smallBody(req), { workspace: WORKSPACE, filesRoot: FILES_ROOT, signal: req.signal });
+		const result = await handleLinkTranscript(await smallBody(req), { workspace: WORKSPACE, filesRoot: agentFilesRoot(), signal: req.signal });
 		return Response.json(result.body, { status: result.status, headers: { "Cache-Control": "no-store" } });
 	}
 	if (slug[0] === "gif") return handleGif(req);

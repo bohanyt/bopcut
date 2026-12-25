@@ -11,6 +11,7 @@ import { emptyGeometry, GlbWriter } from "@/model3d/glb-writer";
 import { readOwnCharacter } from "@/model3d/own-character";
 import { makeCharacter } from "./character";
 import { readFacePack } from "./face-pack";
+import { stickersOfCharacter } from "./face-pick";
 
 const root = await fs.mkdtemp(path.join(tmpdir(), "bopcut-faces-"));
 afterAll(() => fs.rm(root, { recursive: true, force: true }));
@@ -39,6 +40,9 @@ test("the built-in pack puts a whole face on a character, each look waiting insi
 	expect(nodes.find(({ name }) => name === "EyeR")!.translation![0]).toBeLessThan(0);
 	expect(own.stickers).toMatchObject({ eyes: { angry: "own", closed: "none" }, extras: ["blush", "tears", "sweat"] });
 	expect(own.missing).toEqual([]);
+	// Written once more for an animation, it has the same to pick from.
+	const again = readOwnCharacter(own.build(["Cup"]));
+	expect(stickersOfCharacter(again)).toEqual(stickersOfCharacter(own));
 	// No part is there twice, so an animation moves the one that is seen.
 	const named = nodes.flatMap(({ name }) => (name && /^(Eye|Pupil|Mouth|Extra|Lid)/.test(name) ? [name] : []));
 	expect(named.filter((name, i) => named.indexOf(name) !== i)).toEqual([]);
