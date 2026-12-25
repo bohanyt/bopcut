@@ -151,12 +151,12 @@ test("compound rename binds to the compound where typing began", () => {
 function beginSubtitleImport() {
 	const input = field('input[type="file"]');
 	const file = new window.File([], "lines.srt");
-	let completeRead!: (value: string) => void;
-	file.text = () => new Promise((resolve) => { completeRead = resolve; });
+	let completeRead!: (value: ArrayBuffer) => void;
+	file.arrayBuffer = () => new Promise((resolve) => { completeRead = resolve; });
 	Object.defineProperty(input, "files", { value: [file], configurable: true });
 	act(() => input.dispatchEvent(new window.Event("change", { bubbles: true })));
 	expect(completeRead).toBeFunction();
-	return () => act(async () => completeRead("1\n00:00:00,100 --> 00:00:01,000\nWords from scene one\n"));
+	return () => act(async () => completeRead(new TextEncoder().encode("1\n00:00:00,100 --> 00:00:01,000\nWords from scene one\n").buffer as ArrayBuffer));
 }
 
 test("a subtitle import in the same scene is one Undo step", async () => {
