@@ -356,7 +356,7 @@ async function collectVisualSourceNode({
 		version: node instanceof GraphicNode ? node.sourceVersion : (node.resolved as ResolvedVisualSourceNodeState).sourceVersion,
 	});
 	const { masks, animations } = node.params;
-	const moves = movesOf(node.resolved, "picture", renderer);
+	const moves = movesOf(node.resolved, renderer);
 	const clip = { masks, animations, localTime: node.resolved.localTime, renderer, path, frame: transform, textures, moving: !!moves };
 	const masked = clipMasks(clip);
 	const start = items.length;
@@ -377,11 +377,11 @@ async function collectVisualSourceNode({
 type Moves = { moment: ClipMoment; move: Matrix }[];
 
 /** How the clip's picture is moved at each moment of its motion blur, from where it is at the frame's time; undefined when it is drawn once. */
-function movesOf({ transform, moments }: { transform: Transform; moments?: ClipMoment[] }, kind: "picture" | "text", renderer: FrameSize): Moves | undefined {
+function movesOf({ transform, moments }: { transform: Transform; moments?: ClipMoment[] }, renderer: FrameSize): Moves | undefined {
 	if (!moments?.length) return undefined;
-	const from = placeOnOutput(transform, kind, renderer);
+	const from = placeOnOutput(transform, renderer);
 	const moves = moments.flatMap((moment) => {
-		const move = carry(from, placeOnOutput(moment.transform, kind, renderer));
+		const move = carry(from, placeOnOutput(moment.transform, renderer));
 		return move ? [{ moment, move }] : [];
 	});
 	return moves.length === moments.length ? moves : undefined;
@@ -519,7 +519,7 @@ async function collectCompoundNode({
 		sourceHeight: renderer.height,
 	});
 	const { masks, animations } = node.params;
-	const moves = movesOf(node.resolved, "picture", renderer);
+	const moves = movesOf(node.resolved, renderer);
 	const clip = { masks, animations, localTime: node.resolved.localTime, renderer, path, frame: transform, textures, moving: !!moves };
 	const masked = clipMasks(clip);
 	const start = items.length;
@@ -584,7 +584,7 @@ function collectTextNode({
 	// The texture covers only the part of the output the text can draw on. An effect pass (a blur, a
 	// glow) can reach past the text, so a text with effects keeps a texture the size of the output.
 	const hasEffects = node.resolved.effectPasses.some((group) => group.length > 0);
-	const moves = movesOf(node.resolved, "text", renderer);
+	const moves = movesOf(node.resolved, renderer);
 	// Moving text is drawn as far as it is seen at any moment of the frame.
 	const within = neededArea({ width, height }, moves?.map(({ move }) => move) ?? [], getRendererLimits().maxTextureDimension);
 	const bounds = hasEffects

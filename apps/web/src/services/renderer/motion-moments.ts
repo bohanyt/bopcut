@@ -58,18 +58,13 @@ function inverse([a, b, c, d, e, f]: Matrix): Matrix | null {
 	return [d / det, -b / det, -c / det, a / det, (c * f - d * e) / det, (b * e - a * f) / det];
 }
 
-/**
- * From a clip's own canvas pixels, around its anchor, to the output. A picture is scaled and then turned; a
- * text is turned and then scaled (`renderTextToContext`).
- */
-export function placeOnOutput({ position, rotate, scaleX, scaleY }: Transform, kind: "picture" | "text", size: FrameSize): Matrix {
+/** From a clip's own canvas pixels, around its anchor, to the output: scaled, then turned, then moved. */
+export function placeOnOutput({ position, rotate, scaleX, scaleY }: Transform, size: FrameSize): Matrix {
 	const radians = (rotate * Math.PI) / 180;
 	const [cos, sin] = [Math.cos(radians), Math.sin(radians)];
 	const [x, y] = [size.outputWidth / size.width, size.outputHeight / size.height];
 	const place = [(size.width / 2 + position.x) * x, (size.height / 2 + position.y) * y] as const;
-	return kind === "text"
-		? [scaleX * cos * x, scaleY * sin * y, -scaleX * sin * x, scaleY * cos * y, ...place]
-		: [scaleX * cos * x, scaleX * sin * y, -scaleY * sin * x, scaleY * cos * y, ...place];
+	return [scaleX * cos * x, scaleX * sin * y, -scaleY * sin * x, scaleY * cos * y, ...place];
 }
 
 type Box = { left: number; top: number; width: number; height: number };
