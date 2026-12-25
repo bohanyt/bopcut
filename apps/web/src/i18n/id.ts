@@ -3557,6 +3557,7 @@ export const id = {
 	"sounds.removeNamedSaved": "Hapus {name} dari daftar tersimpan",
 
 	"media.loadOneFailed": "1 file media gagal dimuat",
+	"media.listFailed": "Media proyek ini gagal dimuat. Klip kamu masih ada.",
 	"projects.notFoundMany": "Proyek tidak ditemukan",
 	"projects.notFoundManyDescription": "Beberapa proyek tidak ditemukan",
 	"bookmark.showNotes": "Tampilkan catatan penanda",

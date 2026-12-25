@@ -860,19 +860,9 @@ class StorageService {
 		};
 	}
 
+	/** Fails when the list cannot be read: taken for empty, the next sound saved would replace it. */
 	async loadSavedSounds(): Promise<SavedSoundsData> {
-		try {
-			const savedSoundsData = await this.savedSoundsAdapter.get("user-sounds");
-			return (
-				savedSoundsData || {
-					sounds: [],
-					lastModified: new Date().toISOString(),
-				}
-			);
-		} catch (error) {
-			console.error("Failed to load saved sounds:", error);
-			return { sounds: [], lastModified: new Date().toISOString() };
-		}
+		return (await this.savedSoundsAdapter.get("user-sounds")) ?? { sounds: [], lastModified: new Date().toISOString() };
 	}
 
 	async saveSoundEffect({

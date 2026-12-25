@@ -466,6 +466,27 @@ describe("removing used media", () => {
 		expect(restore).not.toHaveBeenCalled();
 	});
 
+	test("a media list that cannot be read says so and loads again from Retry", async () => {
+		const { editor } = await setup();
+		const assets = editor.media.getAssets();
+		const read = mock(async (): Promise<MediaAsset[]> => { throw new Error("The server is away"); });
+		stub({ loadAllMediaAssets: read });
+		const told = spyOn(toast, "error").mockReturnValue("told");
+		const logged = spyOn(console, "error").mockImplementation(() => {});
+		try {
+			await editor.media.loadProjectMedia({ projectId: "a" });
+			expect(told).toHaveBeenCalledTimes(1);
+			const { action } = told.mock.calls[0][1] as unknown as { action: { onClick: () => void } };
+			read.mockImplementation(async () => assets);
+			action.onClick();
+			await until(() => editor.media.getAssets().length === assets.length);
+			expect(read).toHaveBeenCalledTimes(2);
+		} finally {
+			told.mockRestore();
+			logged.mockRestore();
+		}
+	});
+
 	test("a removal while the project media reloads stays removed", async () => {
 		const { editor } = await setup();
 		const assets = editor.media.getAssets();
