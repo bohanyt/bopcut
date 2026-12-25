@@ -11,7 +11,7 @@ import type { MediaAsset, MediaLoadFailure } from "@/media/types";
 import type { MediaFile } from "@/media/media-file";
 import { createSpeedReader, clampRetimeRate, MAX_RETIME_RATE, needsSpeedReader } from "@/retime";
 import type { AudioCapableElement } from "@/timeline/audio-state";
-import { createAudioGainResolver, hasAnimatedVolume, isElementMuted, resolveEffectiveAudioGain } from "@/timeline/audio-state";
+import { createAudioGainResolver, hasAnimatedVolume, isElementSilent, resolveEffectiveAudioGain } from "@/timeline/audio-state";
 import type { SceneTracks, TScene } from "@/timeline";
 import { waitWithAbort } from "@/utils/abort";
 import { TICKS_PER_SECOND } from "@/wasm";
@@ -188,7 +188,7 @@ export async function* mixTimelineAudio({
 		return bus ?? into;
 	}, null);
 	for (const { element, mediaAsset, buses: path } of collectAudibleCandidates({ tracks, mediaAssets, scenes, rangeStart, duration })) {
-		if (isElementMuted({ element })) continue;
+		if (isElementSilent({ element })) continue;
 		const library = element.type === "audio" && element.sourceType === "library" ? element : null;
 		const asset = mediaAsset?.file && mediaSupportsAudio({ media: mediaAsset }) ? mediaAsset : null;
 		if (!library && !asset) continue;

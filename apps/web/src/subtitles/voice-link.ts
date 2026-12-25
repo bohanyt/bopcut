@@ -5,7 +5,7 @@ import type { MediaAsset } from "@/media/types";
 import { mediaSupportsAudio } from "@/media/media-utils";
 import type { SceneTracks, TScene } from "@/timeline";
 import { doesElementHaveEnabledAudio } from "@/timeline/audio-separation";
-import { createAudioGainResolver, isElementMuted } from "@/timeline/audio-state";
+import { createAudioGainResolver, isElementSilent } from "@/timeline/audio-state";
 import { expandCompoundAudioTracks } from "@/timeline/compound";
 import { canElementHaveAudio, hasMediaId } from "@/timeline/element-utils";
 import { isTrackSilent } from "@/timeline/track-capabilities";
@@ -33,7 +33,7 @@ export function speakerAt({ tracks, mediaAssets, scenes = [] }: {
 	for (const track of [...expanded.overlay, expanded.main, ...expanded.audio]) {
 		if (isTrackSilent(track)) continue;
 		for (const element of track.elements) {
-			if (!canElementHaveAudio(element) || isElementMuted({ element })) continue;
+			if (!canElementHaveAudio(element) || isElementSilent({ element })) continue;
 			const asset = hasMediaId(element) ? media.get(element.mediaId) ?? null : null;
 			if (!doesElementHaveEnabledAudio({ element, mediaAsset: asset })) continue;
 			if (element.type === "video" && !mediaSupportsAudio({ media: asset })) continue;

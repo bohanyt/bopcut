@@ -13,7 +13,7 @@ import { readOpacityFromParams } from "@/rendering";
 import { clipSpeed } from "@/retime/curve";
 import { textNumber } from "@/text/style";
 import { FONT_SIZE_SCALE_REFERENCE } from "@/text/typography";
-import { createAudioGainResolver, getElementFades, isElementMuted } from "@/timeline/audio-state";
+import { createAudioGainResolver, getElementFades, isElementSilent } from "@/timeline/audio-state";
 import type { TimelineElement, TScene } from "@/timeline";
 import { WORD_TOLERANCE } from "@/timeline/word-cuts";
 import { TICKS_PER_SECOND } from "@/wasm";
@@ -132,7 +132,7 @@ export function audibleSounds(root: TScene, scenes: TScene[], media: ReviewMedia
 	return collectAudibleCandidates({ tracks: root.tracks, scenes, rangeStart: windowStart * TICKS_PER_SECOND,
 		duration: windowEnd * TICKS_PER_SECOND, mediaAssets: media.filter((asset) => asset.present !== false)
 		.map((asset) => ({ ...asset, type: asset.type ?? "audio" as const })) }).flatMap(({ element, mediaAsset }) => {
-			if (isElementMuted({ element })) return [];
+			if (isElementSilent({ element })) return [];
 			if (!(element.type === "audio" && element.sourceType === "library") && (!mediaAsset || !SUPPORTS_AUDIO.includes(mediaAsset.type))) return [];
 			const mediaId = "mediaId" in element ? element.mediaId : element.sourceUrl;
 			const speed = clipSpeed(element, TICKS_PER_SECOND);

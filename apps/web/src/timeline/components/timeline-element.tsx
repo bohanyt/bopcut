@@ -66,7 +66,7 @@ import type {
 import { isDrawnFile } from "@/media/media-utils";
 import type { MediaAsset } from "@/media/types";
 import type { Stretch } from "@/media/filmstrip";
-import { buildWaveformGainSamples, isElementMuted } from "@/timeline/audio-state";
+import { buildWaveformGainSamples, isElementSilent } from "@/timeline/audio-state";
 import { getTimelinePixelsPerSecond } from "@/timeline";
 import { buildWaveformSourceKey } from "@/media/waveform-summary";
 import { formatMediaTimecode, type MediaTime, TICKS_PER_SECOND } from "@/wasm";
@@ -1808,7 +1808,7 @@ function VideoWaveformStrip({ element, mediaAsset, bottom }: { element: VideoEle
 	if (pixelsPerSecond === null) return null;
 	return (
 		<div
-			className={cn("pointer-events-none absolute inset-x-0 overflow-hidden bg-black/35", isElementMuted({ element }) && "opacity-40")}
+			className={cn("pointer-events-none absolute inset-x-0 overflow-hidden bg-black/35", isElementSilent({ element }) && "opacity-40")}
 			style={{ height: VIDEO_WAVEFORM_STRIP_PX, bottom }}
 		>
 			<AudioWaveform

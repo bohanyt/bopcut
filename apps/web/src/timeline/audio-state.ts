@@ -9,7 +9,7 @@ import { hasSpeedRamp } from "@/retime/curve";
 import { mutedRampGain } from "@/retime/ramp";
 import { TICKS_PER_SECOND, type MediaTime } from "@/wasm";
 import { VOLUME_DB_MAX, VOLUME_DB_MIN } from "./audio-constants";
-import type { TimelineElement } from "./types";
+import type { CompoundElement, TimelineElement } from "./types";
 
 const DEFAULT_STEP_SECONDS = 1 / 60;
 const audioFadeWindow = Symbol("audioFadeWindow");
@@ -100,6 +100,13 @@ export function isElementMuted({
 	return element.params.muted === true;
 }
 
+/**
+ * A clip nobody hears: muted, or hidden. What is hidden is gone from the preview and the export, its sound too,
+ * as with a hidden track (isTrackSilent). `isElementMuted` is only the Mute switch.
+ */
+export const isElementSilent = ({ element }: { element: AudioCapableElement | CompoundElement }): boolean =>
+	element.params.muted === true || ("hidden" in element && element.hidden === true);
+
 /** Fade-in and fade-out lengths (seconds) of an audio-capable clip; 0 when unset. */
 export function getElementFades({
 	element,
@@ -179,7 +186,7 @@ export function resolveEffectiveAudioGain({
 	trackMuted?: boolean;
 	localTime: number;
 }): number {
-	if (trackMuted || isElementMuted({ element })) {
+	if (trackMuted || isElementSilent({ element })) {
 		return 0;
 	}
 
@@ -207,7 +214,7 @@ export function createAudioGainResolver({
 	element: AudioCapableElement;
 	trackMuted?: boolean;
 }): (localTime: number) => number {
-	if (trackMuted || isElementMuted({ element })) return () => 0;
+	if (trackMuted || isElementSilent({ element })) return () => 0;
 	const baseValue = getElementVolume({ element });
 	// As `resolveNumberAtTime` reads "volume": only a scalar channel with keys or a rule changes the value.
 	const data = element.animations?.volume;

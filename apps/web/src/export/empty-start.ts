@@ -2,7 +2,7 @@ import type { FrameRate } from "opencut-wasm";
 import { collectAudibleCandidates } from "@/media/audio";
 import type { MediaAsset } from "@/media/types";
 import type { TimelineElement, TScene } from "@/timeline";
-import { isElementMuted } from "@/timeline/audio-state";
+import { isElementSilent } from "@/timeline/audio-state";
 import { TICKS_PER_SECOND } from "@/wasm/ticks";
 
 /** The time before the first picture of a timeline: `end` in ticks, on a frame; `heard` when a sound plays in it. */
@@ -28,5 +28,5 @@ export function emptyStart({ scene, scenes, assets, fps }: {
 	const frame = (TICKS_PER_SECOND * fps.denominator) / fps.numerator;
 	const end = Math.round(Math.ceil(first / frame - 0.001) * frame);
 	if (end <= 0) return null;
-	return { end, heard: collectAudibleCandidates({ tracks, scenes, mediaAssets: [...assets], duration: end }).some(({ element }) => !isElementMuted({ element })) };
+	return { end, heard: collectAudibleCandidates({ tracks, scenes, mediaAssets: [...assets], duration: end }).some(({ element }) => !isElementSilent({ element })) };
 }

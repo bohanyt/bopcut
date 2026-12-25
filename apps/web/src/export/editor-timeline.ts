@@ -20,7 +20,7 @@ import { applyShake, readShakeSettings } from "@/rendering/shake";
 import { clipSpeed, hasSpeedRamp } from "@/retime/curve";
 import { pitchShift } from "@/retime/pitch";
 import { calculateTotalDuration, type CompoundElement, type TimelineElement, type TimelineTrack, type TScene, type VideoElement, type ImageElement } from "@/timeline";
-import { type AudioCapableElement, createAudioGainResolver, hasAnimatedVolume, isElementMuted } from "@/timeline/audio-state";
+import { type AudioCapableElement, createAudioGainResolver, hasAnimatedVolume, isElementSilent } from "@/timeline/audio-state";
 import { isTrackSilent } from "@/timeline/track-capabilities";
 import { isTransitionPart, partsHiddenWithTheirClip, transitionPartType } from "@/timeline/transition-link";
 import { LEAVING } from "@/timeline/transition-types";
@@ -283,7 +283,7 @@ export function editorTimeline({ target, name, root, scenes, media, fps, canvas,
 			const filters = speedXml(speed, "audio") + volumeXml(element, span);
 			track.clips.push({
 				channels, offset, ids,
-				xml: (channel, id, links) => `<clipitem id="${id}"${target === "premiere" ? ` premiereChannelType="${channels > 1 ? "stereo" : "mono"}"` : ""}>${tag("name", element.name)}${tag("enabled", enabled && !isElementMuted({ element }))}` +
+				xml: (channel, id, links) => `<clipitem id="${id}"${target === "premiere" ? ` premiereChannelType="${channels > 1 ? "stereo" : "mono"}"` : ""}>${tag("name", element.name)}${tag("enabled", enabled && !isElementSilent({ element }))}` +
 					`${tag("duration", wholeLength(span, speed, seconds))}${rateXml}${tag("start", span.start)}${tag("end", span.end)}${tag("in", span.from)}${tag("out", span.to)}${source()}` +
 					`<sourcetrack>${tag("mediatype", "audio")}${tag("trackindex", offset + channel + 1)}</sourcetrack>${filters}${links}</clipitem>`,
 			});

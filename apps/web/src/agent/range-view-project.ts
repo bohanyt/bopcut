@@ -2,7 +2,7 @@ import { collectAudibleCandidates } from "@/media/audio";
 import type { MediaAsset } from "@/media/types";
 import { sceneShownBy } from "@/multicam/angles";
 import { getFontsForElements } from "@/timeline/element-utils";
-import { isElementMuted } from "@/timeline/audio-state";
+import { isElementSilent } from "@/timeline/audio-state";
 import type { CompoundElement, TimelineElement, TimelineTrack, TScene } from "@/timeline";
 import { mediaTimeFromSeconds, TICKS_PER_SECOND } from "@/wasm";
 import type { RangeInput } from "./range-view";
@@ -50,5 +50,5 @@ export function needsExternalRenderAudio(root: TScene, scenes: TScene[], mediaAs
 			duration: mediaTimeFromSeconds({ seconds: input.to }),
 		}),
 	}).some(({ element }) => element.type === "audio" && element.sourceType === "library" &&
-		!isElementMuted({ element }) && !/^\/api\/agent\/(?:sfx|music)-file\?/.test(element.sourceUrl ?? ""));
+		!isElementSilent({ element }) && !/^\/api\/agent\/(?:sfx|music)-file\?/.test(element.sourceUrl ?? ""));
 }

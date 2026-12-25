@@ -3,6 +3,7 @@
 // start again at every cut.
 import type { CompoundElement, TimelineElement } from "./types";
 import { isPathAnimated } from "@/animation/rule-edits";
+import { isElementSilent } from "./audio-state";
 import { addMediaTime } from "@/wasm";
 
 const volumeOf = ({ params }: CompoundElement) => (typeof params.volume === "number" ? params.volume : 0);
@@ -18,7 +19,7 @@ const goesOn = (piece: CompoundElement, next: CompoundElement) =>
 
 /** The heard compound clips of a track, with pieces that go on from each other as one, under the first one's id. */
 export function heardCompounds(elements: readonly TimelineElement[]): CompoundElement[] {
-	const heard = elements.filter((element): element is CompoundElement => element.type === "compound" && element.params.muted !== true);
+	const heard = elements.filter((element): element is CompoundElement => element.type === "compound" && !isElementSilent({ element }));
 	if (heard.length < 2) return heard;
 	const joined: CompoundElement[] = [];
 	for (const piece of heard.toSorted((a, b) => a.startTime - b.startTime)) {
