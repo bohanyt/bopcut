@@ -19,6 +19,7 @@ import { getNormalizedCubicBezierForScalarSegment } from "@/animation/curve-brid
 import { applyElementUpdates, type ElementUpdate } from "@/timeline/update-pipeline";
 import { isElementSilent } from "@/timeline/audio-state";
 import { withoutSlideIn } from "@/timeline/slide-in";
+import { looksChanged, looksFollowed } from "@/timeline/transition-looks";
 import { isTrackSilent } from "@/timeline/track-capabilities";
 import { trackHasEffects } from "@/media/track-sound";
 import { mediaTime, TICKS_PER_SECOND } from "@/wasm";
@@ -499,7 +500,7 @@ function followParts({ before, after }: { before: SceneTracks; after: SceneTrack
 			}
 		} else if (from && fromNow && untouched && atCut(fromNow) && endLooksChanged({ before: from.element, clip: fromNow })) {
 			// The clip kept its place (still ending at the cut) but its values at its end changed (a
-			// keyframe, its opacity or size).
+			// keyframe, its opacity or size, an effect or a mask).
 			goOn.set(part.id, { clip: fromNow, before: from.element, partBefore });
 		}
 		if (moved === 0 && endOf(clip) === endOf(source.element) && clip.id === source.element.id) continue;
@@ -560,19 +561,23 @@ const ENDED: Record<string, { fallback: number; added: boolean }> = {
 	volume: { fallback: 0, added: true },
 };
 
+/** The moment of a clip that counts as its last frame. */
+const lastFrameOf = (element: TimelineElement) => Math.max(0, element.duration - LAST_FRAME);
+
 /** The value `path` of the element on about its last frame. */
 function valueAtEnd(element: TimelineElement, path: string): number {
 	const param = element.params?.[path];
 	return resolveAnimationPathValueAtTime({
 		animations: element.animations,
 		propertyPath: path,
-		localTime: Math.max(0, element.duration - LAST_FRAME),
+		localTime: lastFrameOf(element),
 		fallbackValue: typeof param === "number" ? param : ENDED[path].fallback,
 	});
 }
 
 /** Whether the clip's values on its last frame differ from those of `before` (the same clip before an edit). */
 function endLooksChanged({ before, clip }: { before: TimelineElement; clip: TimelineElement }): boolean {
+	if (looksChanged({ before, clip, at: lastFrameOf })) return true;
 	if (clip.params === before.params && clip.animations === before.animations && clip.duration === before.duration) return false;
 	if (hasMotionBlur(clip.params) !== hasMotionBlur(before.params)) return true;
 	return Object.keys(ENDED).some((path) => Math.abs(valueAtEnd(clip, path) - valueAtEnd(before, path)) >= 1e-9);
@@ -584,12 +589,13 @@ const sameChannel = (a: unknown, b: unknown) => a === b || JSON.stringify(a) ===
  * The part's values and keys started from how the clip before the cut looked as it ended (`before`)
  * moved on to how it looks as it ends now (`clip`): an added value (a place, a turn, a volume) by as
  * much as the clip's changed, a scaled one (opacity, size) by as many times. A clip's animation
- * presets look the same at its end whatever its length, so only its own values and keys count. A value
+ * presets look the same at its end whatever its length, so only its own values and keys count. Effects and
+ * masks the clip got, lost or changed go along (`looksFollowed`). A value
  * the same edit changed on the part itself (`partBefore` is the part before it) stays as the edit set it.
  */
 function startedFromClipEnd({ part, clip, before, partBefore }: {
 	part: TimelineElement; clip: TimelineElement; before: TimelineElement; partBefore: TimelineElement;
-}): Pick<TimelineElement, "params" | "animations"> {
+}): { params: TimelineElement["params"]; animations: TimelineElement["animations"]; looks: ReturnType<typeof looksFollowed> } {
 	let params = part.params;
 	let animations = part.animations;
 	const blur = hasMotionBlur(clip.params);
@@ -613,7 +619,8 @@ function startedFromClipEnd({ part, clip, before, partBefore }: {
 				: { ...key, value: value(key.value), leftHandle: handle(key.leftHandle), rightHandle: handle(key.rightHandle) }) } };
 		}
 	}
-	return { params, animations };
+	const { animations: left, ...looks } = looksFollowed({ part, partBefore, before, clip, animations, at: lastFrameOf });
+	return { params, animations: left ?? animations, looks };
 }
 
 /**
@@ -640,13 +647,14 @@ function continued({ part, clip, before, partBefore }: GoOn & { part: TimelineEl
 	const trimEnd = held ? held.trimEnd : total === undefined ? part.trimEnd : Math.max(0, Math.round(total - from - speed.sourceAt(duration)));
 	const started = startedFromClipEnd({ part, clip, before, partBefore });
 	if (trimStart === part.trimStart && duration === part.duration && trimEnd === part.trimEnd && sameSpeed(retime, retimeOf(part))
-		&& part.transitionFrom === clip.id && angleIdOf(part) === angleIdOf(clip) && started.params === part.params && started.animations === part.animations) return part;
+		&& part.transitionFrom === clip.id && angleIdOf(part) === angleIdOf(clip) && started.params === part.params && started.animations === part.animations && Object.keys(started.looks).length === 0) return part;
 	const { retime: _retime, angle: _angle, ...rest } = part as TimelineElement & { retime?: RetimeConfig; angle?: string };
 	const angle = angleIdOf(clip);
 	const factor = duration / part.duration;
 	const fadeOut = started.params?.fadeOut;
 	return {
 		...rest,
+		...started.looks,
 		...(retime && { retime }),
 		...(angle && { angle }),
 		params: factor < 1 && typeof fadeOut === "number" && fadeOut > 0 ? { ...started.params, fadeOut: fadeOut * factor } : started.params,
