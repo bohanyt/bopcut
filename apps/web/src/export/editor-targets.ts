@@ -18,7 +18,7 @@ export const LEFT_REASONS = {
 	stretch: "clips stretched or mirrored (their size is there, evenly)",
 	attached: "clips that follow another clip (they stand at their own place)",
 	"speed-ramp": "speed ramps (the clip is there at one average speed)",
-	"sound-effects": "sound effects such as an EQ or a compressor (the sound is there without them)",
+	"sound-effects": "sound effects such as an EQ or a compressor, and a changed pitch (the sound is there without them)",
 	loud: "volumes above +12 dB (they are at +12 dB)",
 	"audio-track": "a recording's second or later sound track: check that the right one is heard",
 	"library-sound": "sounds from the online library that are not a file in the project",
