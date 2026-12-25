@@ -26,7 +26,7 @@ const PLACES: Record<FaceSlot, readonly [number, number]> = { eye: [0.5, 0], pup
 /** On a head without eyes: how far they are apart beside its width, and how high beside its height. */
 const APART = 0.42, HIGH = 0.46;
 /** The parts of a face that is there already, by what files call them. */
-const OLD = /^(eye(?!wear|glass)|pupil|iris|lid|brow(?!n)|belalak|mata|alis|kelopak|bulu_?mata|mouth|mulut|bibir|lips?(?!stick))/i;
+const OLD = /^(eye(?!wear|glass)|pupil|iris|lid|brow(?!n)|belalak|mata|alis|kelopak|bulu_?mata|lash|mouth|mulut|bibir|lips?(?!stick)|smile|senyum)/i;
 /** Fields a sticker is laid in, along and up. */
 const [ACROSS, UP] = [16, 12];
 /** How far each lies off the skin, in distances between the eyes; a pupil lies before the white. */
@@ -140,7 +140,7 @@ export function maskFace(glb: Uint8Array, pack: FacePack, { style, hide = [] }: 
 		const found = [...gone].filter(([, name]) => pattern.test(name)).flatMap(([index]) => { const box = boxOf(trianglesUnder(glb, to, json, new Set(under(index).filter((each) => nodes[each].skin === undefined)))); return box ? [middleOf(box)] : []; });
 		return found.sort((a, b) => b[2] - a[2])[0];
 	};
-	const eyes = { R: own(/^(eye|mata)_?(r|kanan)/i), L: own(/^(eye|mata)_?(l|kiri)/i) }, brows = { R: own(/^(eye_?brow|brow|alis)_?(r|kanan)/i), L: own(/^(eye_?brow|brow|alis)_?(l|kiri)/i) }, lips = own(/^(mouth|mulut)/i);
+	const eyes = { R: own(/^(eye|mata)_?(r|kanan)/i), L: own(/^(eye|mata)_?(l|kiri)/i) }, brows = { R: own(/^(eye_?brow|brow|alis)_?(r|kanan)/i), L: own(/^(eye_?brow|brow|alis)_?(l|kiri)/i) }, lips = own(/^(mouth|mulut|smile|senyum)/i);
 	for (const node of nodes) if (node.children) { node.children = node.children.filter((child) => !gone.has(child)); if (!node.children.length) delete node.children; }
 
 	const skin = trianglesUnder(glb, to, json, new Set(under(head))), box = boxOf(skin);
