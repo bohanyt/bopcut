@@ -15,6 +15,11 @@ export interface CaptionData {
 	approximate: boolean;
 }
 
+/** The caption with every word `seconds` later. */
+export const wordsLater = (caption: CaptionData, seconds: number): CaptionData => ({
+	...caption, words: caption.words.map((word) => ({ ...word, start: word.start + seconds, end: word.end + seconds })),
+});
+
 export const captionTokens = (text: string): string[] =>
 	text.match(/\S+/gu) ?? [];
 const matchKey = (text: string) =>

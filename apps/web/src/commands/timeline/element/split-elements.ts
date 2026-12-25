@@ -7,6 +7,7 @@ import {
 import type { ElementRef, SceneTracks, TimelineElement } from "@/timeline";
 import { generateUUID } from "@/utils/id";
 import { EditorCore } from "@/core";
+import { shareOutCutCaptions } from "@/timeline/caption-link";
 import { splitElementAt } from "@/timeline/split";
 import { TICKS_PER_SECOND, type MediaTime } from "@/wasm";
 import { DEFAULT_FPS } from "@/fps/defaults";
@@ -63,6 +64,9 @@ export class SplitElementsCommand extends Command {
 		this.savedState = null;
 		this.rightSideElements = [];
 		let didSplit = false;
+		// The part after the split of each clip, by its id.
+		const after = new Map<string, string>();
+		const cutIds = new Set<string>();
 
 		const splitTrack = <
 			TTrack extends { id: string; elements: TimelineElement[] },
@@ -115,6 +119,8 @@ export class SplitElementsCommand extends Command {
 				}
 				changed = true;
 				didSplit = true;
+				cutIds.add(element.id);
+				if (this.retainSide !== "left") after.set(element.id, rightId);
 
 				// Single-sided trims keep the original clip's fades and presets.
 				if (this.retainSide === "left") {
@@ -139,7 +145,12 @@ export class SplitElementsCommand extends Command {
 		}
 
 		this.savedState = before;
-		editor.timeline.updateTracks(updatedTracks);
+		const right = new Set(after.values());
+		// A caption split with its voice is shared out like one whose voice alone is split.
+		const shared = shareOutCutCaptions({ tracks: updatedTracks, voices: cutIds, after, cut: new Set([...cutIds, ...right]), later: right });
+		editor.timeline.updateTracks(shared);
+		const there = new Set([shared.main, ...shared.overlay, ...shared.audio].flatMap(({ elements }) => elements.map(({ id }: TimelineElement) => id)));
+		this.rightSideElements = this.rightSideElements.filter(({ elementId }) => there.has(elementId));
 
 		if (this.selected) {
 			return createElementSelectionResult(this.selected.map((ref) => {

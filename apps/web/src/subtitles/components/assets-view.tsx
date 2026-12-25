@@ -44,6 +44,7 @@ import type { SourceWord } from "@/media/words";
 import { captionsAlreadyOnTimeline, insertCaptionChunksAsTextTrack, loadSubtitleFonts } from "@/subtitles/insert";
 import { linkCuesToSpeakers, speakerAt } from "@/subtitles/voice-link";
 import type { SubtitleCue } from "@/subtitles/types";
+import { decodeSubtitleFile } from "@/subtitles/decode";
 import { parseSubtitleFile } from "@/subtitles/parse";
 import { Spinner } from "@/components/ui/spinner";
 import {
@@ -400,7 +401,7 @@ export function Captions() {
 		// Its keywords are highlighted in the imported subtitles too.
 		const glossaryRead = loadGlossary(projectId);
 		try {
-			const input = await file.text();
+			const input = decodeSubtitleFile(new Uint8Array(await file.arrayBuffer()));
 			if (session.aborted || editor.scenes.getActiveSceneOrNull()?.id !== sceneId) {
 				dispatch({ type: "fail", error: (t) => t("captions.importTargetChanged") });
 				return;

@@ -22,7 +22,7 @@ import {
 import { rippleShiftElements, runsIntoLocked } from "@/ripple";
 import { TICKS_PER_SECOND, ZERO_MEDIA_TIME, mediaTime, roundFrameTicks, roundMediaTime, subMediaTime } from "@/wasm";
 import type { FrameRate } from "opencut-wasm";
-import { reconcileCaptionEdit } from "@/text/caption";
+import { reconcileCaptionEdit, wordsLater } from "@/text/caption";
 
 type ElementUpdateField = keyof TimelineElement | string;
 
@@ -427,8 +427,24 @@ export function applyElementUpdate({
 		}).element;
 	}
 
-	return element.type === "text" && nextElement.type === "text"
-		? reconcileCaptionEdit(element, nextElement) : nextElement;
+	if (element.type !== "text" || nextElement.type !== "text") return nextElement;
+	const early = startedEarlier({ element, patch });
+	if (early <= 0 || !element.caption || nextElement.caption !== element.caption) return reconcileCaptionEdit(element, nextElement);
+	const caption = wordsLater(element.caption, early / TICKS_PER_SECOND);
+	return reconcileCaptionEdit(
+		{ ...element, duration: mediaTime({ ticks: element.duration + early }), caption },
+		{ ...nextElement, caption },
+	);
+}
+
+/**
+ * How much earlier than its own beginning a left-edge drag made a text start (ticks): its `trimStart` stops at 0,
+ * so its word times, which count from there, move on by as much and stay on the speech.
+ */
+function startedEarlier({ element, patch }: { element: TimelineElement; patch: Partial<TimelineElement> }): number {
+	if (patch.startTime === undefined || patch.trimStart === undefined || patch.duration === undefined
+		|| patch.startTime + patch.duration !== element.startTime + element.duration) return 0;
+	return (element.startTime - patch.startTime) - (element.trimStart - patch.trimStart);
 }
 
 function shouldApplyRule({

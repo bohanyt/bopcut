@@ -4,6 +4,7 @@ import type { Bookmark, SceneTracks, TimelineElement } from "@/timeline";
 import { isContinuationType } from "./transition-types";
 import { clipSourceEnd } from "@/retime/curve";
 import type { MediaTime } from "@/wasm";
+import { isLinkedCaption, shareOutCutCaptions } from "@/timeline/caption-link";
 import { splitElementAt } from "@/timeline/split";
 import { isLockedElement } from "@/timeline/lock";
 import { continuedFrom, showsSameContent, transitionPartsOf, transitionPartType } from "@/timeline/transition-link";
@@ -29,7 +30,8 @@ export type RangeCut = {
  * keeps its id on the part before and gives `newId()` to the part after, with an agentId of its own
  * (`<agentId>~after`, numbered when that one is taken here or in `takenAgentIds`). The parts keep the
  * clip's name: they show the same source. With `trackIds`, only those tracks are cut; the others stay as
- * they are.
+ * they are. A caption cut with its voice keeps the words that stay, and what comes after the range belongs
+ * to the voice's part there.
  */
 export function cutRange({ tracks, start, end, newId, trackIds, takenAgentIds }: {
 	tracks: SceneTracks; start: MediaTime; end: MediaTime; newId: () => string; trackIds?: ReadonlySet<string>;
@@ -84,12 +86,23 @@ export function cutRange({ tracks, start, end, newId, trackIds, takenAgentIds }:
 		});
 		return { ...track, elements };
 	};
-	const cut = { ...tracks, overlay: tracks.overlay.map(cutTrack), main: cutTrack(tracks.main), audio: tracks.audio.map(cutTrack) };
+	let cut: SceneTracks = { ...tracks, overlay: tracks.overlay.map(cutTrack), main: cutTrack(tracks.main), audio: tracks.audio.map(cutTrack) };
+	const captions = [...trimmed, ...shifted].filter(isLinkedCaption);
+	if (captions.length > 0) {
+		cut = shareOutCutCaptions({
+			tracks: cut,
+			voices: new Set([...trimmed, ...shifted].map(({ id }) => id)),
+			after: new Map([...splitFrom].map(([piece, clip]) => [clip, piece])),
+			cut: new Set(kept.map(({ id }) => id)),
+			later: new Set([...shifted, ...kept.filter(({ startTime }) => startTime >= start)].map(({ id }) => id)),
+		});
+	}
+	const now = captions.length > 0 ? new Map([cut.main, ...cut.overlay, ...cut.audio].flatMap(({ elements }) => elements.map((element: TimelineElement) => [element.id, element] as const))) : undefined;
 	return {
 		tracks: held.size ? continueHeldParts({ tracks: cut, original: tracks, held, start, removed }) : cut,
 		removed,
 		trimmed,
-		kept,
+		kept: now ? kept.flatMap(({ id }) => now.get(id) ?? []) : kept,
 		splitFrom,
 		shifted,
 	};

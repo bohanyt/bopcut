@@ -11,7 +11,8 @@ const { EditorCore } = await import("@/core");
 const { DeleteElementsCommand, SplitElementsCommand, UpdateElementsCommand } = await import("@/commands/timeline");
 const { PasteCommand } = await import("@/commands/timeline/clipboard");
 const { computeAgentDraft } = await import("@/agent/draft");
-const { followCaptionSources } = await import("../caption-link");
+const { followCaptionSources, followClipLinks } = await import("../caption-link");
+const { cutRange } = await import("../range-cut");
 
 const T = (seconds: number) => mediaTime({ ticks: Math.round(seconds * TICKS_PER_SECOND) });
 const s = (ticks: number) => Math.round((ticks / TICKS_PER_SECOND) * 1000) / 1000;
@@ -146,6 +147,44 @@ describe("in the editor", () => {
 		expect(captions(tracksNow())).toEqual([caption()]);
 	});
 
+	test("splitting the voice and its caption at once shares the words out the same way, and each half belongs to the voice under it", () => {
+		const editor = load(tracksWith());
+		editor.command.execute({ command: new SplitElementsCommand({ elements: [V, { trackId: "t-cap", elementId: "C" }], splitTime: T(4) }) });
+		const rest = tracksNow().audio[0].elements.find((element) => element.id !== "V")!;
+		expect(captions(tracksNow()).map((each) => [s(each.startTime), s(each.duration), each.params.content, each.captionOf])).toEqual([
+			[2, 2, "satu dua", "V"], [4, 2, "tiga empat", rest.id],
+		]);
+		// The left voice goes: only its half goes with it.
+		editor.command.execute({ command: new DeleteElementsCommand({ elements: [V] }) });
+		expect(captions(tracksNow()).map((each) => each.params.content)).toEqual(["tiga empat"]);
+		editor.command.undo();
+		editor.command.undo();
+		expect(captions(tracksNow())).toEqual([caption()]);
+	});
+
+	test("a half with no words left goes; splitting only the caption leaves both halves as they are", () => {
+		const editor = load(tracksWith());
+		editor.command.execute({ command: new SplitElementsCommand({ elements: [V, { trackId: "t-cap", elementId: "C" }], splitTime: T(2.2) }) });
+		expect(captions(tracksNow()).map((each) => each.params.content)).toEqual(["satu dua tiga empat"]);
+		editor.command.undo();
+		editor.command.execute({ command: new SplitElementsCommand({ elements: [{ trackId: "t-cap", elementId: "C" }], splitTime: T(4) }) });
+		expect(captions(tracksNow()).map((each) => [each.params.content, each.captionOf])).toEqual([["satu dua tiga empat", "V"], ["satu dua tiga empat", "V"]]);
+	});
+
+	test("a caption started earlier than its own beginning keeps its words on the speech; Undo puts it back", () => {
+		const editor = load(tracksWith(caption({ startTime: T(3), duration: T(3), captionOf: undefined })));
+		const C = { trackId: "t-cap", elementId: "C" };
+		editor.command.execute({ command: new UpdateElementsCommand({ updates: [{ ...C, patch: { startTime: T(2.5), duration: T(3.5), trimStart: T(0), trimEnd: T(0) } }] }) });
+		const [early] = captions(tracksNow());
+		expect([s(early.startTime), early.caption?.words.map(({ start }) => Math.round(start * 10) / 10)]).toEqual([2.5, [0.7, 1.7, 2.7, 3.7]]);
+		// Back in again: the trim takes it, the words stay.
+		editor.command.execute({ command: new UpdateElementsCommand({ updates: [{ ...C, patch: { startTime: T(3), duration: T(3), trimStart: T(0.5) } }] }) });
+		expect(captions(tracksNow())[0].caption?.words).toEqual(early.caption!.words);
+		editor.command.undo();
+		editor.command.undo();
+		expect(captions(tracksNow())[0].caption?.words).toEqual(WORDS);
+	});
+
 	test("Delete takes the caption along, and Undo brings both back", () => {
 		const editor = load(tracksWith());
 		editor.command.execute({ command: new DeleteElementsCommand({ elements: [V] }) });
@@ -180,6 +219,37 @@ describe("in the editor", () => {
 
 		editor.command.execute({ command: new PasteCommand({ time: T(10), clipboardItems: copy(tracksNow(), ["C"]) }) });
 		expect(captions(tracksNow()).find((element) => element.id !== "C")?.captionOf).toBeUndefined();
+	});
+});
+
+describe("cutting a range out of every track", () => {
+	/** `C` over the voice's 2 to 6 s, and a later caption of the same voice (6 to 8 s, the voice being 6 s long). */
+	const long = (): SceneTracks => {
+		const tracks = tracksWith();
+		tracks.audio[0].elements = [{ ...voice(), duration: T(6), trimEnd: T(3) }] as never;
+		(tracks.overlay[0].elements as TextElement[]).push(caption({ id: "D", agentId: "cap2", startTime: T(6), duration: T(2), params: { content: "lima" }, caption: { words: [{ text: "lima", start: 0.5, end: 1 }], approximate: false } }));
+		return tracks;
+	};
+	const cut = (tracks: SceneTracks, start: number, end: number) => {
+		let n = 0;
+		const out = cutRange({ tracks, start: T(start), end: T(end), newId: () => `n${++n}` });
+		return { ...out, tracks: followClipLinks({ before: tracks, after: out.tracks }) };
+	};
+	const told = (tracks: SceneTracks) => captions(tracks).map((each) => [s(each.startTime), each.params.content, each.captionOf]);
+
+	test("the words cut out go from the caption, and what comes after belongs to the voice's part after the cut (L074)", () => {
+		const out = cut(long(), 4, 5);
+		const rest = out.tracks.audio[0].elements.find(({ id }) => id !== "V")!;
+		expect(told(out.tracks)).toEqual([[2, "satu dua", "V"], [4, "empat", rest.id], [5, "lima", rest.id]]);
+		expect(out.kept.filter(({ type }) => type === "text").map(({ params }) => params.content)).toEqual(["satu dua", "empat"]);
+		// Deleting the first part of the voice leaves the captions of the second.
+		const gone: SceneTracks = { ...out.tracks, audio: out.tracks.audio.map((track) => ({ ...track, elements: track.elements.filter(({ id }) => id !== "V") })) };
+		expect(told(followCaptionSources({ before: out.tracks, after: gone }))).toEqual([[4, "empat", rest.id], [5, "lima", rest.id]]);
+	});
+
+	test("a voice that starts inside the range keeps its id, and so do its captions' links; a caption with no words left goes", () => {
+		expect(told(cut(long(), 1, 5).tracks)).toEqual([[1, "empat", "V"], [2, "lima", "V"]]);
+		expect(told(cut(long(), 2.1, 5.9).tracks).map(([, text]) => text)).toEqual(["lima"]);
 	});
 });
 

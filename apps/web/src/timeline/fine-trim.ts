@@ -19,6 +19,7 @@ import { footageAfterEnd, isContinuationPart, isTransitionPart, transitionPartTy
 import { SLIDE_IN } from "@/timeline/transition-types";
 import { sameWord, type WordRef } from "@/timeline/word-cuts";
 import type { SourceWord } from "@/media/words";
+import { wordsLater } from "@/text/caption";
 import { mediaTime, type MediaTime, TICKS_PER_SECOND } from "@/wasm";
 
 export type FineTrimKind = "roll" | "slip" | "slide";
@@ -187,7 +188,10 @@ function changed({ tracks, part: { element, role }, delta }: { tracks: SceneTrac
 	const trimStart = Math.max(0, Math.round(element.trimStart + clipSpeed(element).sourceAt(delta)));
 	const animations = movedKeys({ tracks, element, offset: -delta });
 	if (role === "start") {
-		return { ...element, startTime: ticks(element.startTime + delta), duration: ticks(element.duration - delta), trimStart: ticks(trimStart), animations } as TimelineElement;
+		const next = { ...element, startTime: ticks(element.startTime + delta), duration: ticks(element.duration - delta), trimStart: ticks(trimStart), animations } as TimelineElement;
+		// A caption that now starts before its own beginning: its words, which count from there, stay on the speech.
+		const early = trimStart - element.trimStart - delta;
+		return next.type === "text" && next.caption && early > 0 ? { ...next, caption: wordsLater(next.caption, early / TICKS_PER_SECOND) } : next;
 	}
 	const played = speedCurve({ retime: retimeOf(element), trimStart }).sourceAt(element.duration);
 	return { ...element, trimStart: ticks(trimStart), trimEnd: ticks(Math.max(0, (recording ?? trimStart + played) - trimStart - played)), animations } as TimelineElement;
