@@ -204,3 +204,25 @@ test("a compound clip is a sequence of its own, written once, and never holds it
 	inner.tracks.main.elements.push({ ...compound("self", 4) });
 	expect(made(timeline, { scenes: [timeline, inner] }).left).toEqual([{ reason: "missing", count: 1, names: ["self"] }]);
 });
+
+test("a hidden track is silent there as here, but every angle of a multicam clip is heard", () => {
+	const over = (id: string, elements: VideoTrack["elements"], hidden: boolean): OverlayTrack => ({ ...mainTrack(elements, { hidden }), id, name: id }) as OverlayTrack;
+	const flags = ({ pictures, sounds }: { pictures: Node[]; sounds: Node[] }) => [pictures, sounds].map((tracks) => tracks.map((track) => value(track, "enabled")));
+	expect(flags(made(root([video("a", 0, 2)], { overlay: [over("t-b", [video("b", 0, 2)], true)] })))).toEqual([["TRUE", "FALSE"], ["TRUE", "TRUE", "FALSE", "FALSE"]]);
+
+	const angles = (firstMuted: boolean) => {
+		const inner = scene("inner", { main: mainTrack([]), overlay: [over("t-a", [video("a", 0, 4)], false), over("t-b", [video("b", 0, 4)], false)].map((track, i) => ({ ...track, muted: i === 0 && firstMuted }) as OverlayTrack), audio: [] }, { kind: "compound", multicam: { angles: ["t-a", "t-b"] } });
+		const timeline = root([{ ...video("c", 0, 2), type: "compound", sceneId: "inner", mediaId: undefined, angle: "t-a" } as unknown as CompoundElement]);
+		const nested = all(made(timeline, { scenes: [timeline, inner] }).sequence, "sequence").find(({ children }) => children.length > 0)!;
+		return flags({ pictures: at(nested, "media/video").children.filter(({ tag }) => tag === "track"), sounds: at(nested, "media/audio").children.filter(({ tag }) => tag === "track") });
+	};
+	// The tracks go bottom to top: b, which the piece does not show, then a.
+	expect(angles(false)).toEqual([["FALSE", "TRUE"], ["TRUE", "TRUE", "TRUE", "TRUE"]]);
+	expect(angles(true)).toEqual([["FALSE", "TRUE"], ["TRUE", "TRUE", "FALSE", "FALSE"]]);
+});
+
+test("a changed pitch is listed with the sound effects, as the other editor plays the sound as it was recorded", () => {
+	const pitched = (pitch: number) => made(root([{ ...video("a", 0, 1), params: { pitch } } as VideoElement])).left;
+	expect(pitched(3)).toEqual([{ reason: "sound-effects", count: 1, names: ["a"] }]);
+	expect(pitched(0)).toEqual([]);
+});

@@ -825,7 +825,7 @@ export const id = {
 	"handoff.reason.stretch": "Klip yang ditarik atau dicerminkan, kembali ke bentuk aslinya.",
 	"handoff.reason.attached": "Klip yang mengikuti klip lain. Posisinya jadi diam.",
 	"handoff.reason.speed-ramp": "Kecepatan yang berubah-ubah, jadi satu kecepatan rata-rata.",
-	"handoff.reason.sound-effects": "Efek suara seperti EQ.",
+	"handoff.reason.sound-effects": "Efek suara seperti EQ, dan tinggi nada yang diubah.",
 	"handoff.reason.loud": "Volume di atas +12 dB, jadi +12 dB.",
 	"handoff.reason.audio-track": "Trek suara kedua dari rekaman. Cek apakah suara yang terdengar sudah benar.",
 	"handoff.reason.library-sound": "Suara dari pustaka online.",

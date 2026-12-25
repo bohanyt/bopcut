@@ -13,13 +13,15 @@ import { frameRateToFloat } from "@/fps/utils";
 import { designClipAudio } from "@/media/audio-effects";
 import { trackHasEffects } from "@/media/track-sound";
 import { isDrawnFile } from "@/media/media-utils";
-import { sceneShownBy } from "@/multicam/angles";
+import { sceneShownBy, tracksHeard } from "@/multicam/angles";
 import { type BlendMode, buildTransformFromParams, readBlendModeFromParams, readOpacityFromParams } from "@/rendering";
 import { resolveTransformAtTime } from "@/rendering/animation-values";
 import { applyShake, readShakeSettings } from "@/rendering/shake";
 import { clipSpeed, hasSpeedRamp } from "@/retime/curve";
+import { pitchShift } from "@/retime/pitch";
 import { calculateTotalDuration, type CompoundElement, type TimelineElement, type TimelineTrack, type TScene, type VideoElement, type ImageElement } from "@/timeline";
 import { type AudioCapableElement, createAudioGainResolver, hasAnimatedVolume, isElementMuted } from "@/timeline/audio-state";
+import { isTrackSilent } from "@/timeline/track-capabilities";
 import { isTransitionPart, partsHiddenWithTheirClip, transitionPartType } from "@/timeline/transition-link";
 import { LEAVING } from "@/timeline/transition-types";
 import { TICKS_PER_SECOND } from "@/wasm/ticks";
@@ -276,7 +278,7 @@ export function editorTimeline({ target, name, root, scenes, media, fps, canvas,
 		}): string[] => {
 			// A compound clip has the same sound settings (volume, fades, mute) as a clip with a sound of its own.
 			const element = clip as AudioCapableElement;
-			if (designClipAudio({ params: element.params, sampleRate: 48_000 })) leave("sound-effects", element.name);
+			if (designClipAudio({ params: element.params, sampleRate: 48_000 }) || pitchShift(element.params) !== 0) leave("sound-effects", element.name);
 			const ids = Array.from({ length: channels }, nextClip);
 			const filters = speedXml(speed, "audio") + volumeXml(element, span);
 			track.clips.push({
@@ -298,8 +300,11 @@ export function editorTimeline({ target, name, root, scenes, media, fps, canvas,
 			return members.length < 2 ? "" : members.map(([id, kind]) => `<link>${tag("linkclipref", id)}${tag("mediatype", kind)}</link>`).join("");
 		};
 
+		// A hidden track is silent too, but for an angle of a multicam clip: every angle is heard, whichever shows.
+		const asHeard = tracksHeard(sceneOf.get(scene.id) ?? scene);
+		const silent = new Set([asHeard.main, ...asHeard.overlay].filter(isTrackSilent).map((track) => track.id));
 		const pictureTracks = [main, ...overlay.toReversed()].map((track) => {
-			const heard = { enabled: !("muted" in track && track.muted), clips: [] as (typeof sounds)[number]["clips"] };
+			const heard = { enabled: !silent.has(track.id), clips: [] as (typeof sounds)[number]["clips"] };
 			sounds.push(heard);
 			if (trackHasEffects(track) && track.elements.length > 0) leave("sound-effects", track.name);
 			const clips = (track.elements as TimelineElement[]).toSorted((a, b) => a.startTime - b.startTime).map((element) =>

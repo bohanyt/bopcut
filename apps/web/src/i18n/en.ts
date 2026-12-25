@@ -822,7 +822,7 @@ export const en = {
 	"handoff.reason.stretch": "Stretched or mirrored clips, now in their own shape.",
 	"handoff.reason.attached": "Clips that follow another clip. They stand still.",
 	"handoff.reason.speed-ramp": "Speed ramps, now one average speed.",
-	"handoff.reason.sound-effects": "Sound effects such as an EQ.",
+	"handoff.reason.sound-effects": "Sound effects such as an EQ, and a changed pitch.",
 	"handoff.reason.loud": "Volumes above +12 dB, now at +12 dB.",
 	"handoff.reason.audio-track": "A recording's second sound track. Check that you hear the right one.",
 	"handoff.reason.library-sound": "Sounds from the online library.",
