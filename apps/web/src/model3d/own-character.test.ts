@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { buildBlockyCharacter } from "./blocky-character";
 import { drawSkin } from "./draw-skin";
 import { emptyGeometry, GlbWriter } from "./glb-writer";
-import { isGlb, readOwnCharacter } from "./own-character";
+import { isGlb, reader, readOwnCharacter } from "./own-character";
 
 type Node = { name?: string; children?: number[]; mesh?: number; skin?: number; matrix?: number[]; translation?: number[]; rotation?: number[]; scale?: number[] };
 const jsonOf = (glb: Uint8Array) => JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + new DataView(glb.buffer, glb.byteOffset).getUint32(12, true))));
@@ -52,6 +52,14 @@ function standing(glb: Uint8Array) {
 	for (const root of json.scenes[json.scene].nodes) walk(root, [0, 0, 0]);
 	return { json, places };
 }
+
+test("numbers that are packed or in another file are not read as they lie", () => {
+	const glb = rig(), end = 20 + new DataView(glb.buffer, glb.byteOffset).getUint32(12, true), read = (change: (json: { buffers: object[]; bufferViews: object[] }) => void) => { const json = jsonOf(glb); change(json); return reader(glb, end, json, 0); };
+	expect(read(() => {})).not.toBeNull();
+	expect(read(({ bufferViews }) => { Object.assign(bufferViews[0], { buffer: 1, extensions: { EXT_meshopt_compression: { buffer: 0 } } }); })).toBeNull();
+	expect(read(({ bufferViews }) => { Object.assign(bufferViews[0], { extensions: { KHR_meshopt_compression: { buffer: 0 } } }); })).toBeNull();
+	expect(read(({ buffers }) => { Object.assign(buffers[0], { uri: "rig.bin" }); })).toBeNull();
+});
 
 test("a rig from a 3D program stands as a blocky character does: facing the camera, arms down, in units", () => {
 	const own = readOwnCharacter(rig()), { json, places } = standing(own.build());

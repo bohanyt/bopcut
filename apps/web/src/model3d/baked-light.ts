@@ -55,12 +55,31 @@ function takeBaked(material: THREE.Material): void {
 	});
 }
 
+/** What a material compiled with before it took the light of the air. */
+const plain = new WeakMap<THREE.Material, Pick<THREE.Material, "onBeforeCompile" | "customProgramCacheKey">>();
+const twins = new WeakMap<THREE.Material, THREE.Material[]>();
+/** A second of a material, for the `nth` other model with it: a material has one light, and they stand in different places. */
+function twinOf(material: THREE.Material, nth: number): THREE.Material {
+	const all = twins.get(material) ?? [];
+	twins.set(material, all);
+	if (!all[nth]) {
+		const twin = all[nth] = material.clone(), { onBeforeCompile, customProgramCacheKey } = plain.get(material) ?? material;
+		twin.onBeforeCompile = onBeforeCompile;
+		twin.customProgramCacheKey = customProgramCacheKey;
+		material.addEventListener("dispose", () => twin.dispose());
+		return twin;
+	}
+	// As the material is by now.
+	return all[nth].copy(material);
+}
+
 const airs = new WeakMap<THREE.Material, { inAir: { value: number }; airAround: { value: THREE.Vector3[] }; airLamps: { value: THREE.Vector3[] }; airKey: { value: THREE.Vector3[] } }>();
 function takeAir(material: THREE.Material, sides: readonly THREE.Vector3[][]): { value: number } {
 	let uniforms = airs.get(material);
 	if (!uniforms) {
 		uniforms = { inAir: { value: 1 }, airAround: { value: sides[0] }, airLamps: { value: sides[1] }, airKey: { value: sides[2] } };
 		airs.set(material, uniforms);
+		plain.set(material, { onBeforeCompile: material.onBeforeCompile, customProgramCacheKey: material.customProgramCacheKey.bind(material) });
 		const own = uniforms;
 		patch(material, "air", (shader) => {
 			Object.assign(shader.uniforms, own);
@@ -120,7 +139,7 @@ export function lightByPlace(models: readonly { meshes: readonly THREE.Object3D[
 		for (let part: THREE.Object3D | null = mesh; part && !air; part = part.parent) if (part.userData.bakedAir) air = { light: part.userData.bakedAir as Air, stands: part.parent! };
 	}
 	if (!air) return null;
-	const on = [inPlace], stand: [number, number, number, number][][] = [];
+	const on = [inPlace], stand: [number, number, number, number][][] = [], used = new Map<THREE.Material, number>(), back: (() => void)[] = [];
 	inPlace.value = 1;
 	for (const { meshes, parts } of models) {
 		if (meshes.some((mesh) => mesh instanceof THREE.Mesh && (mesh.geometry as THREE.BufferGeometry).hasAttribute("_around"))) continue;
@@ -132,11 +151,20 @@ export function lightByPlace(models: readonly { meshes: readonly THREE.Object3D[
 		const high = box.max.y - box.min.y, at = all.reduce((sum, each) => sum.add(each), new THREE.Vector3()).divideScalar(all.length);
 		stand.push(ballsOf(meshes, high));
 		const sides = airAt(air.light, air.stands.worldToLocal(at.clone()));
-		if (sides) for (const mesh of meshes) for (const material of materialsOf(mesh)) on.push(takeAir(material, sides));
+		if (!sides) continue;
+		// The same model in two clips: the later one gets materials of its own for this picture.
+		const nth = new Map<THREE.Material, number>();
+		for (const each of meshes) {
+			for (const material of materialsOf(each)) if (!nth.has(material)) { nth.set(material, used.get(material) ?? 0); used.set(material, nth.get(material)! + 1); }
+			const mesh = each as THREE.Mesh, own = mesh.material, asIs = (material: THREE.Material) => { const at = nth.get(material); return at ? twinOf(material, at - 1) : material; };
+			const now = Array.isArray(own) ? own.map(asIs) : own && asIs(own);
+			if (Array.isArray(own) ? (now as THREE.Material[]).some((material, i) => material !== own[i]) : now !== own) { mesh.material = now; back.push(() => { mesh.material = own; }); }
+			for (const material of materialsOf(mesh)) on.push(takeAir(material, sides));
+		}
 	}
 	// Of too many, some of each: nobody stands without a shade.
 	const all = stand.reduce((sum, { length }) => sum + length, 0), step = Math.max(1, all / MOST_BALLS);
 	ballCount.value = 0;
 	for (let i = 0; i < all && ballCount.value < MOST_BALLS; i += step) balls.value[ballCount.value++].set(...stand.flat()[Math.floor(i)]);
-	return () => { for (const each of on) each.value = 0; };
+	return () => { for (const each of on) each.value = 0; for (const put of back) put(); };
 }

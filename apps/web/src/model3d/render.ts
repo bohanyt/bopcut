@@ -104,21 +104,14 @@ export function shownAnimations(model: PreparedModel, name: string): ModelAnimat
 function setAnimations(model: PreparedModel, state: Model3dState, seconds: number): void {
 	if (!model.mixer) return;
 	const shown = new Set(shownAnimations(model, state.animationName));
-	for (const animation of model.animations) {
-		if (shown.has(animation) === model.playing.has(animation)) continue;
-		// A stopped animation gives the nodes it moved back as stored.
-		if (shown.has(animation)) {
-			animation.action.play();
-			model.playing.add(animation);
-		} else {
-			animation.action.stop();
-			model.playing.delete(animation);
-		}
-	}
+	// A stopped animation gives the nodes it moved back as stored. Also those that go on start anew: the mixer
+	// writes a value only when it differs from the one it wrote last, and the nodes were put back since.
+	for (const animation of model.playing) animation.action.stop();
+	model.playing.clear();
 	const clock = animationClock(state, seconds);
 	for (const animation of shown) {
-		animation.action.enabled = true;
-		animation.action.paused = false;
+		animation.action.play();
+		model.playing.add(animation);
 		animation.action.time = animationTimeAt(clock, animation.duration, state.loop);
 	}
 	model.mixer.update(0);

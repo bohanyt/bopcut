@@ -299,10 +299,14 @@ export function readOwnCharacter(glb: Uint8Array, parts: Readonly<Record<string,
 	};
 }
 
+/** Whether a view's numbers are in the file as they are: not in a file beside it, and not packed (meshopt puts those elsewhere). */
+const isPlain = (json: Gltf, view: { buffer: number; extensions?: unknown }): boolean =>
+	view.buffer === 0 && json.buffers?.[0]?.uri === undefined && !Object.keys(view.extensions ?? {}).some((name) => name.endsWith("meshopt_compression"));
+
 /** The numbers of an accessor, item by item; null for what is stored in a way this does not read. */
 export function reader(glb: Uint8Array, jsonEnd: number, json: Gltf, index: number | undefined): { count: number; at: (item: number, part: number) => number } | null {
 	const accessor = json.accessors?.[index ?? -1] as { bufferView?: number; byteOffset?: number; componentType?: number; count?: number; type?: string; sparse?: unknown } | undefined, view = json.bufferViews?.[accessor?.bufferView ?? -1] as { buffer: number; byteOffset?: number; byteLength?: number; byteStride?: number } | undefined;
-	if (!accessor?.count || !view || accessor.sparse || json.buffers?.[view.buffer]?.uri !== undefined) return null;
+	if (!accessor?.count || !view || accessor.sparse || !isPlain(json, view)) return null;
 	const wide = accessor.type === "MAT4" ? 16 : accessor.type === "VEC4" ? 4 : accessor.type === "VEC3" ? 3 : 1, whole = accessor.componentType === 5125, size = whole || accessor.componentType === 5126 ? 4 : accessor.componentType === 5123 ? 2 : accessor.componentType === 5121 ? 1 : 0;
 	const step = view.byteStride ?? wide * size, start = glb.byteOffset + jsonEnd + 8 + (view.byteOffset ?? 0) + (accessor.byteOffset ?? 0);
 	if (!size || start + step * (accessor.count - 1) + wide * size > glb.byteOffset + glb.length) return null;
@@ -411,7 +415,7 @@ export function skinned(glb: Uint8Array, jsonEnd: number, json: Gltf, skin: { jo
 	if (!bone) return null;
 	if (!accessor) return bone;
 	const view = json.bufferViews?.[accessor.bufferView ?? -1];
-	if (!view || json.buffers?.[view.buffer]?.uri !== undefined) return null;
+	if (!view || !isPlain(json, view)) return null;
 	const start = glb.byteOffset + jsonEnd + 8 + (view.byteOffset ?? 0) + (accessor.byteOffset ?? 0) + nth * 64, data = new DataView(glb.buffer);
 	return start + 64 <= glb.byteOffset + glb.length ? times(bone, Array.from({ length: 16 }, (_, i) => data.getFloat32(start + i * 4, true))) : null;
 }

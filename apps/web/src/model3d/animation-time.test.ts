@@ -56,6 +56,18 @@ describe("a model's animations", () => {
 		expect(a.position.x).toBeCloseTo(1.5);
 	});
 
+	test("held at one time it stays there, also when the parts were set by hand in between", () => {
+		const { a, model } = twoAnimations(), held = { modelAnimationSpeed: 0, modelAnimationStart: 0.5 };
+		for (const moved of [{}, { "part.b.positionX": 1 }, {}, { "part.a.positionY": 1 }, {}] as Record<string, number>[]) {
+			poseModel(model, file({ ...held, ...moved }), 1);
+			expect(a.position.x).toBeCloseTo(1);
+		}
+		for (const time of [5, 6, 7]) {
+			poseModel(model, file(), time);
+			expect(a.position.x).toBeCloseTo(2);
+		}
+	});
+
 	test("one picked by name plays alone; the others hold their nodes as stored", () => {
 		const { a, b, model } = twoAnimations();
 		expect(shownAnimations(model, "").map((animation) => animation.name)).toEqual(["slide", "lift"]);

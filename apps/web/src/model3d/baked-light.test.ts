@@ -55,3 +55,32 @@ test("a model without such a light changes nothing", () => {
 	expect(lightByPlace([modelOf(alone)])).toBeNull();
 	expect((alone.material as THREE.Material).onBeforeCompile).toBe(before);
 });
+
+test("a model that stands there twice has the light of each place, and its own material back afterwards", () => {
+	const set = place(), left = boxMesh(0), right = boxMesh(1), own = left.material as THREE.MeshStandardMaterial;
+	right.material = own;
+	const from = (mesh: THREE.Mesh) => (shaderOf(mesh).uniforms.airLamps.value as THREE.Vector3[]).map(({ x }) => x);
+	let twin: THREE.Material | undefined;
+	for (const color of [0xff0000, 0x00ff00]) {
+		own.color.set(color);
+		const back = lightByPlace([modelOf(set), modelOf(left), modelOf(right)])!;
+		expect(Math.max(...from(left))).toBeLessThan(0.01);
+		expect(Math.min(...from(right))).toBeGreaterThan(0.99);
+		expect((right.material as THREE.MeshStandardMaterial).color.getHex()).toBe(color);
+		// One twin for good: a new one each frame would compile each frame.
+		twin ??= right.material as THREE.Material;
+		expect(right.material as THREE.Material).toBe(twin);
+		expect(right.material).not.toBe(own);
+		back();
+		expect([left.material, right.material]).toEqual([own, own]);
+		expect(right.material).toBe(own);
+	}
+});
+
+test("parts of one model share their material", () => {
+	const set = place(), left = boxMesh(0), right = boxMesh(1);
+	right.material = left.material;
+	const back = lightByPlace([modelOf(set), modelOf(left, right)])!;
+	expect(right.material).toBe(left.material);
+	back();
+});
