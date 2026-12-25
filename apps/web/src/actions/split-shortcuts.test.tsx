@@ -256,6 +256,7 @@ describe("a held key", () => {
 	});
 
 	test("Ctrl+V held pastes once", async () => {
+		withoutClipboard();
 		editor.media.setAssets({ assets: ["media-bg"].map((id) => ({ id, name: id, type: "video", duration: 10 })) as never });
 		await select(bg);
 		await pressKey("c", "KeyC", { ctrlKey: true });
@@ -420,8 +421,14 @@ async function pressKey(key: string, code: string, modifiers: { ctrlKey?: boolea
 	});
 }
 
+/** A plain-HTTP page: the key pastes the clips itself. Elsewhere the browser's paste event does (timeline-history.test.tsx). */
+function withoutClipboard() {
+	Object.defineProperty(dom.navigator, "clipboard", { configurable: true, value: undefined });
+}
+
 describe("cut", () => {
 	test("Ctrl+X removes the selected clips in one Undo step, and Ctrl+V pastes them with their spacing", async () => {
+		withoutClipboard();
 		await select(bg, next);
 		await pressKey("x", "KeyX", { ctrlKey: true });
 		expect(clips()).toEqual({ title: [[0, 4]], music: [[0, 4]] });
@@ -792,6 +799,29 @@ describe("select beside the playhead on picked tracks", () => {
 });
 
 describe("J/K/L shuttle", () => {
+	test("a shuttle that cannot start, or that an edit stops, leaves no speed for the next Play", async () => {
+		const frame = globalThis.requestAnimationFrame;
+		globalThis.requestAnimationFrame = () => 0;
+		const state = () => [editor.playback.getIsPlaying(), editor.playback.getRate()];
+		try {
+			// Backwards from the start there is nothing to play.
+			await act(async () => editor.playback.seek({ time: t(0) }));
+			await pressKey("j", "KeyJ");
+			expect(state()).toEqual([false, 1]);
+			await act(async () => editor.playback.toggle());
+			expect(state()).toEqual([true, 1]);
+			await pressKey("l", "KeyL");
+			expect(state()).toEqual([true, 2]);
+			await act(async () => {
+				editor.playback.seek({ time: t(7) });
+				editor.timeline.deleteElements({ elements: [next] });
+			});
+			expect(state()).toEqual([false, 1]);
+		} finally {
+			globalThis.requestAnimationFrame = frame;
+		}
+	});
+
 	test("L, L, L plays at 1×, 2× and 4×; K stops at normal speed; J plays backward; Shift+L still steps 1 s", async () => {
 		const raf = Object.getOwnPropertyDescriptor(globalThis, "requestAnimationFrame");
 		const cancel = Object.getOwnPropertyDescriptor(globalThis, "cancelAnimationFrame");

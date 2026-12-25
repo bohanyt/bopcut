@@ -60,21 +60,26 @@ export class PlaybackManager {
 	play({ restartAtEnd = true, waitForSound = true } = {}): void {
 		if (this.isPlaying) return;
 		const maxTime = this.editor.timeline.getTotalDuration();
-		if (maxTime <= 0) {
-			return;
-		}
+		if (maxTime <= 0) return this.stayStopped();
 
 		if (this.rate < 0) {
 			// Backwards there is nothing before the start.
-			if (this.currentTime <= ZERO_MEDIA_TIME) return;
+			if (this.currentTime <= ZERO_MEDIA_TIME) return this.stayStopped();
 		} else if (this.currentTime >= maxTime) {
-			if (!restartAtEnd) return;
+			if (!restartAtEnd) return this.stayStopped();
 			this.setTime(ZERO_MEDIA_TIME);
 		}
 
 		this.isPlaying = true;
 		this.mayWaitForSound = waitForSound;
 		this.startTimer();
+		this.notify();
+	}
+
+	/** Playback that could not start leaves no shuttle speed behind: the next Play is a normal one. */
+	private stayStopped(): void {
+		if (this.rate === 1) return;
+		this.rate = 1;
 		this.notify();
 	}
 
@@ -300,6 +305,7 @@ export class PlaybackManager {
 
 		if (shouldPause) {
 			this.isPlaying = false;
+			this.rate = 1;
 			this.stopTimer();
 		}
 

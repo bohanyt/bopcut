@@ -208,10 +208,12 @@ export function FromUrlDialog({
 	};
 
 	/** The Assets panel imports the files with its own progress and errors; then they may go on the timeline. */
-	const importFiles = async (files: File[], session: MediaImportSession, place: boolean) => {
+	const importFiles = async (files: File[], session: MediaImportSession, place: boolean, sceneId: string | undefined) => {
 		try {
 			const assets = await onFiles(files, session);
-			if (place && assets?.length && !session.signal.aborted && putOnTimeline(editor, assets) === "mainLocked") toast.info(t("assets.putMainLocked"));
+			if (!place || !assets?.length || session.signal.aborted) return;
+			if (editor.scenes.getActiveSceneOrNull()?.id !== sceneId) toast.info(t("media.sceneChanged"));
+			else if (putOnTimeline(editor, assets) === "mainLocked") toast.info(t("assets.putMainLocked"));
 		} catch (importError) {
 			console.error("Adding the fetched sections failed:", importError);
 		}
@@ -240,6 +242,7 @@ export function FromUrlDialog({
 		running.current = controller;
 		const signal = AbortSignal.any([session.signal, controller.signal]);
 		const place = putOn;
+		const sceneId = editor.scenes.getActiveSceneOrNull()?.id;
 		cancelButton.current?.focus();
 		setBusy(true);
 		setError(null);
@@ -274,7 +277,7 @@ export function FromUrlDialog({
 			if (!shown?.live) setUrl("");
 			setRanges([{ id: rangeIds.current++, start: "", end: "" }]);
 		}
-		if (files.length) void importFiles(files, session, place);
+		if (files.length) void importFiles(files, session, place, sceneId);
 	};
 
 	const several = ranges.length > 1;

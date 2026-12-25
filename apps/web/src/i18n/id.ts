@@ -3276,6 +3276,7 @@ export const id = {
 	"media.dropFailed": "Media yang diseret gagal ditambahkan",
 	"media.fetchingWeb": "Mengambil media dari web…",
 	"media.dropSceneChanged": "Penempatan file di linimasa dihentikan karena Anda berganti adegan.",
+	"media.sceneChanged": "Anda membuka scene lain. Yang ditambahkan ada di Media, tidak di timeline.",
 	"media.pasteFailed": "Tautan yang ditempel gagal ditambahkan",
 	"videoLink.getting": "Mengambil video dari tautannya…",
 	"videoLink.gettingNamed": "Mengambil {name}…",

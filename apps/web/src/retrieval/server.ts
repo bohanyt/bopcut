@@ -412,6 +412,15 @@ export function cachedDownload<T extends RetrievedFile = RetrievedFile>(
 	}) as Promise<T>;
 }
 
+/**
+ * A channel's own link gives another stream every day: the one running there now is part of the cache key,
+ * unless the link names it already.
+ */
+const streamOf = (url: string): string[] => {
+	const id = knownLive(url)?.id;
+	return id && !url.includes(id) ? ["stream", id] : [];
+};
+
 /** Fetch [start, end) and cache it by link, range, height and audio mode. */
 export async function fetchSection(request: SectionRequest, deps: RetrievalDeps): Promise<RetrievedFile> {
 	const tools = deps.tools ?? toolsFromEnv(deps.env);
@@ -419,7 +428,7 @@ export async function fetchSection(request: SectionRequest, deps: RetrievalDeps)
 	if (!validated.ok) throw new RetrievalError(validated.error);
 	const { url, start, end, audioOnly } = validated.value;
 	const height = request.height ?? tools.defaultHeight;
-	const key = cacheKey(["section", url, start, end, height, audioOnly ? true : "short side"]);
+	const key = cacheKey(["section", url, start, end, height, audioOnly ? true : "short side", ...streamOf(url)]);
 	const ext = audioOnly ? ".m4a" : ".mp4";
 	return sharedProgress(deps, key, (onFetchProgress) => cachedDownload(deps, key, "retrieved", ext, async (scratch, signal) => {
 		const { file, info } = await downloadSection({ ...validated.value, height }, scratch, signal, { ...deps, tools, onFetchProgress });
@@ -458,7 +467,7 @@ export async function sharedProgress<T>(deps: RetrievalDeps, key: string, fetch:
 /** Grab the first frame of a one-second window and keep only its JPEG. */
 export async function fetchFrame(request: FrameRequest, deps: RetrievalDeps): Promise<RetrievedFile> {
 	const { url, time, width = 960 } = request;
-	const key = cacheKey(["frame", url, time, width]);
+	const key = cacheKey(["frame", url, time, width, ...streamOf(url)]);
 	return cachedDownload(deps, key, "retrieved/frames", ".jpg", async (scratch, signal) => {
 		const { file: video, info } = await downloadSection({ url, start: time, end: time + 1, height: 720 }, scratch, signal, deps);
 		const file = path.join(scratch, "still.jpg");

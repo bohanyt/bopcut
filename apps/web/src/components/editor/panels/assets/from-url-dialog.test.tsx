@@ -313,6 +313,27 @@ test("several ranges are fetched one after another and imported in order; Put on
 	expect(ranges()).toBe(1);
 });
 
+test("Put on the timeline leaves what it fetched in Media when another scene was opened meanwhile", async () => {
+	fakeServer();
+	const { editor, onFiles } = await mountDialog();
+	const execute = spyOn(editor.command, "execute").mockImplementation(() => undefined);
+	const at = (id: string) => ({ id, tracks: { overlay: [], main: { id: `${id}-main`, elements: [] }, audio: [] } }) as never;
+	const open = spyOn(editor.scenes, "getActiveSceneOrNull").mockImplementation(() => at(onFiles.mock.calls.length ? "other" : "main"));
+	const realEvent = Object.getOwnPropertyDescriptor(globalThis, "Event");
+	Object.defineProperty(globalThis, "Event", { configurable: true, writable: true, value: dom.Event });
+	cleanups.push(() => { execute.mockRestore(); open.mockRestore(); if (realEvent) Object.defineProperty(globalThis, "Event", realEvent); });
+	await act(async () => {
+		type("from-url-link", "https://example.com/video");
+		type("from-url-start", "0");
+		type("from-url-end", "10");
+	});
+	if (dom.document.getElementById("from-url-timeline")?.getAttribute("aria-checked") !== "true")
+		await act(async () => { (dom.document.getElementById("from-url-timeline") as unknown as HTMLButtonElement).click(); });
+	await act(async () => { button("Add")!.click(); });
+	expect(onFiles).toHaveBeenCalledTimes(1);
+	expect(execute).not.toHaveBeenCalled();
+});
+
 test("a range that fails: those before it are added, the rest stay with the reason; a wrong time names its range", async () => {
 	const calls = fakeServer({ fail: 20 });
 	const { closed, onFiles } = await mountDialog();

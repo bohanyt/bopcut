@@ -1,10 +1,13 @@
 import { useEffect } from "react";
+import { toast } from "sonner";
+import { useKeybindingsStore } from "@/actions/keybindings-store";
 import { useEditor } from "@/editor/use-editor";
 import { type ImportFailure, showMediaUploadToast } from "@/media/upload-toast";
 import { buildElementFromMedia } from "@/timeline/element-utils";
 import { AddMediaAssetCommand, BatchCommand } from "@/commands";
 import { InsertElementCommand } from "@/commands/timeline";
 import { DEFAULT_NEW_ELEMENT_DURATION } from "@/timeline/creation";
+import { getBrowserTranslator } from "@/i18n/browser";
 import { mediaTimeFromSeconds } from "@/wasm";
 import { isTypableDOMElement } from "@/utils/browser";
 import { pastedMediaLinks } from "@/media/web-drop";
@@ -26,6 +29,10 @@ export function usePasteMedia() {
 				return;
 			}
 
+			// Under a dialog or a menu nothing is pasted behind it, as with the other keys (useKeybindingsListener).
+			const { overlayDepth, isRecording, isLoadingProject } = useKeybindingsStore.getState();
+			if (overlayDepth > 0 || isRecording || isLoadingProject) return;
+
 			// Clips copied in the editor are newer than anything else on the clipboard.
 			if (copiedClips) {
 				event.preventDefault();
@@ -36,6 +43,9 @@ export function usePasteMedia() {
 			const session = editor.media.startImport();
 			if (!session) return;
 			const fpsEditRevision = editor.project.getFpsEditRevision();
+			// Where and when it was pasted: a link can take a while to fetch.
+			const sceneId = editor.scenes.getActiveSceneOrNull()?.id;
+			const startTime = editor.playback.getCurrentTime();
 
 			let files = extractMediaFilesFromClipboard({
 				clipboardData: event.clipboardData,
@@ -62,7 +72,7 @@ export function usePasteMedia() {
 					filesCount: files.length,
 					promise: async () => {
 						if (session.signal.aborted) return { uploadedCount: 0 };
-						const startTime = editor.playback.getCurrentTime();
+						let kept = false;
 						const assetNames: string[] = [];
 						const reusedNames: string[] = [];
 						const luts: string[] = [];
@@ -81,6 +91,12 @@ export function usePasteMedia() {
 							if (!asset || !editor.media.getAssets().some(({ id }) => id === asset.id)) continue;
 							if (!isClipMedia(asset)) {
 								luts.push(asset.name);
+								continue;
+							}
+							// Another scene was opened meanwhile: it was not meant for that one, and waits in Media.
+							if (editor.scenes.getActiveSceneOrNull()?.id !== sceneId) {
+								(existing ? reusedNames : assetNames).push(asset.name);
+								kept = true;
 								continue;
 							}
 							const adjustFps = editor.project.getFpsEditRevision() === fpsEditRevision;
@@ -120,6 +136,7 @@ export function usePasteMedia() {
 							assetNames.push(asset.name);
 						}
 
+						if (kept) toast.info(getBrowserTranslator()("media.sceneChanged"));
 						return { uploadedCount: assetNames.length, assetNames, reusedNames, luts, failed };
 					},
 				});

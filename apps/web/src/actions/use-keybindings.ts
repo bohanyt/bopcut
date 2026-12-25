@@ -119,6 +119,9 @@ export function useKeybindingsListener() {
 			if (boundAction === "cut-selected" && editor.selection.getActiveSelectionKind() !== "elements") return;
 			if (boundAction === "paste-copied") {
 				if (!editor.clipboard.hasEntry()) return;
+				// The browser's own paste key: its paste event knows whether an image, a link or a file was copied
+				// after these clips, and pastes the clips when not (usePasteMedia).
+				if (binding === "ctrl+v" && !ev.repeat && editor.clipboard.isMarked()) return;
 				ev.preventDefault();
 				// Once per press, as the other one-shot edits below.
 				if (!ev.repeat) invokeAction("paste-copied", undefined, "keypress");
