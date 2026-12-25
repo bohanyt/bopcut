@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { collectAudibleCandidates, timelineHasAudio, timelineHasSoundSource } from "@/media/audio";
 import { clipAlone } from "@/media/clip-loudness";
+import type { MediaAsset } from "@/media/types";
 import type { CompoundElement, SceneTracks, TScene, TimelineElement } from "@/timeline";
 import { createAudioGainResolver, isElementMuted, resolveEffectiveAudioGain } from "@/timeline/audio-state";
 import { expandCompoundAudioTracks } from "@/timeline/compound";
@@ -62,7 +63,7 @@ describe("a hidden clip is silent too", () => {
 
 	test("a timeline with only a hidden video has a sound, switched off", () => {
 		const tracks = { ...hide(getHost(fixture()).tracks, "bg"), audio: [] };
-		expect([timelineHasAudio({ tracks, mediaAssets: media }), timelineHasSoundSource({ tracks, mediaAssets: media })]).toEqual([false, true]);
+		expect([timelineHasAudio({ tracks, mediaAssets: media as MediaAsset[] }), timelineHasSoundSource({ tracks, mediaAssets: media })]).toEqual([false, true]);
 	});
 
 	test("a hidden compound is silent, and inside one a hidden clip is", () => {
