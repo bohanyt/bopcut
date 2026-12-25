@@ -42,7 +42,7 @@ beforeEach(async () => {
 	useSoundsStore.setState({
 		topSoundEffects: [], isLoading: false, error: null, hasLoaded: false, showCommercialOnly: true,
 		searchQuery: "", searchResults: [], isSearching: false, searchError: null, lastSearchQuery: "",
-		scrollPosition: 0, currentPage: 1, hasNextPage: false, totalCount: 0, isLoadingMore: false,
+		scrollPosition: 0, currentPage: 1, hasNextPage: false, topPage: 1, topHasNextPage: false, isLoadingMore: false,
 		savedSounds: [], isSavedSoundsLoaded: true, loadSavedSounds: async () => {},
 	});
 	const { createRoot } = await import("react-dom/client");
@@ -134,4 +134,66 @@ test("a failed load of the sound effects says so and Retry loads them", async ()
 	expect(fetchMock).toHaveBeenCalledTimes(2);
 	expect(query("[role=alert]")).toBeNull();
 	expect(dom.document.body.textContent).toContain("Sound 7");
+});
+
+/** Answers each request when told to, by a part of its address. */
+function answers() {
+	const waiting: { url: string; answer: (response: Response) => void }[] = [];
+	globalThis.fetch = ((url: string) => new Promise<Response>((answer) => waiting.push({ url, answer }))) as unknown as typeof fetch;
+	return {
+		waiting,
+		give: async (part: string, response: Response) => {
+			const index = waiting.findIndex(({ url }) => `${url}&`.includes(part));
+			expect(index).toBeGreaterThanOrEqual(0);
+			await act(async () => { waiting.splice(index, 1)[0].answer(response); await wait(5); });
+		},
+	};
+}
+const type = async (text: string) => {
+	await act(async () => useSoundsStore.getState().setSearchQuery({ query: text }));
+	await act(() => wait(330));
+};
+
+test("going back to the search before, while the next one runs or after it failed, searches it again", async () => {
+	useSoundsStore.setState({ hasLoaded: true });
+	const { waiting, give } = answers();
+	await act(async () => root.render(<SoundEffectsView />));
+	await type("boom");
+	await give("q=boom&", Response.json({ results: [sound(1)], next: "2", count: 2 }));
+	await type("boomx");
+	expect(dom.document.body.textContent).toContain("Searching");
+	await type("boom");
+	await give("q=boom&", Response.json({ results: [sound(1)], next: "2", count: 2 }));
+	expect(dom.document.body.textContent).toContain("Sound 1");
+	expect(useSoundsStore.getState()).toMatchObject({ isSearching: false, hasNextPage: true });
+
+	waiting.length = 0;
+	await type("boomx");
+	await give("q=boomx&", new Response("", { status: 429 }));
+	expect(query("[role=alert]")).not.toBeNull();
+	await type("boom");
+	await give("q=boom&", Response.json({ results: [sound(1)], next: null, count: 1 }));
+	expect(query("[role=alert]")).toBeNull();
+	expect(dom.document.body.textContent).toContain("Sound 1");
+
+	// Cleared while a search runs.
+	await type("boomx");
+	await type("");
+	expect(useSoundsStore.getState().isSearching).toBe(false);
+});
+
+test("switching the licence filter twice before the first answer shows the sounds of the last choice", async () => {
+	const { give } = answers();
+	await act(async () => root.render(<SoundEffectsView />));
+	await act(() => wait(130));
+	await act(async () => useSoundsStore.getState().toggleCommercialFilter());
+	await act(() => wait(130));
+	await act(async () => useSoundsStore.getState().toggleCommercialFilter());
+	await act(() => wait(130));
+	await give("commercial_only=false", Response.json({ results: [sound(66)], next: null, count: 1 }));
+	expect(dom.document.body.textContent).not.toContain("Sound 66");
+	await give("commercial_only=true", Response.json({ results: [sound(1)], next: null, count: 1 }));
+	await give("commercial_only=true", Response.json({ results: [sound(1)], next: null, count: 1 }));
+	expect(dom.document.body.textContent).toContain("Sound 1");
+	expect(useSoundsStore.getState().isLoading).toBe(false);
 });

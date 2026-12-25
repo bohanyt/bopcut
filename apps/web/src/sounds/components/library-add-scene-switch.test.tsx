@@ -152,3 +152,38 @@ test("an Openverse sound shows its licence and creator, a ShareAlike mark, and a
 	expect((editor.media.importFile as unknown as { mock: { calls: [{ credit?: unknown }][] } }).mock.calls[0][0].credit)
 		.toEqual({ ...credit, title: "Bruh", pageUrl: "https://freesound.org/s/1" });
 });
+
+test("another preview started while the first still loads: no error, and the button follows the one that plays", async () => {
+	const players: { url: string; fail: (error: Error) => void; paused: boolean }[] = [];
+	const RealAudio = globalThis.Audio;
+	// As a browser does: stopping a sound that still loads makes its play() fail.
+	(globalThis as { Audio: unknown }).Audio = class {
+		player: (typeof players)[number];
+		constructor(url: string) { players.push(this.player = { url, fail: () => {}, paused: false }); }
+		addEventListener() {}
+		play() { return new Promise<void>((_, fail) => { this.player.fail = fail; }); }
+		pause() { this.player.paused = true; this.player.fail(new Error("interrupted by pause()")); }
+	};
+	const errors = spyOn(toast, "error").mockImplementation(() => "");
+	try {
+		await setup({ result: { ...MYINSTANTS_BRUH.result, previewUrl: "https://sounds.test/bruh.mp3" }, saved: MYINSTANTS_BRUH.saved });
+		const play = () => dom.document.querySelector("button[title='Listen']") as unknown as HTMLElement;
+		// Its icon: play or pause.
+		const label = () => play().querySelector("svg path")!.getAttribute("d");
+		const idle = label();
+		await act(async () => { play().click(); });
+		expect(label()).not.toBe(idle);
+		await act(async () => { play().click(); });
+		await settle();
+		expect(label()).toBe(idle);
+		await act(async () => { play().click(); });
+		await act(async () => { root?.unmount(); });
+		root = null;
+		await settle();
+		expect(players.map(({ paused }) => paused)).toEqual([true, true]);
+		expect(errors).not.toHaveBeenCalled();
+	} finally {
+		errors.mockRestore();
+		globalThis.Audio = RealAudio;
+	}
+});

@@ -86,6 +86,35 @@ test("a page link from Freesound that holds the key never reaches the caller", a
 	}
 });
 
+test("one filter holds every limit, and commercial use leaves NonCommercial sounds out", async () => {
+	const limits = spyOn(rateLimit, "checkRateLimit").mockResolvedValue({ success: true, limited: false });
+	const found = (id: number, license: string) => ({
+		id, name: `Sound ${id}`, description: "", url: "https://freesound.test/s", duration: 1, filesize: 1, type: "wav", channels: 1,
+		bitrate: 1, bitdepth: 16, samplerate: 44100, username: "u", tags: [], license, created: "2020-01-01",
+	});
+	const freesound = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () => Response.json({
+		count: 3, next: null, previous: null,
+		results: [found(1, "http://creativecommons.org/licenses/by/4.0/"), found(2, "http://creativecommons.org/licenses/by-nc/4.0/"), found(3, "http://creativecommons.org/publicdomain/zero/1.0/")],
+	}), { preconnect: fetch.preconnect }));
+	const search = async (commercial: boolean) => {
+		const response = await GET(new NextRequest(`http://localhost:3000/api/sounds/search?q=boom&commercial_only=${commercial}`));
+		const filters = new URL(String(freesound.mock.calls.at(-1)?.[0])).searchParams.getAll("filter");
+		expect(filters).toHaveLength(1);
+		return { filter: filters[0], ids: (await response.json()).results.map(({ id }: { id: number }) => id) };
+	};
+	try {
+		const commercial = await search(true);
+		for (const part of ["duration:[* TO 30.0]", "avg_rating:[3 TO *]", 'license:("Attribution" OR "Creative Commons 0")', "tag:(sound-effect OR "]) expect(commercial.filter).toContain(part);
+		expect(commercial.ids).toEqual([1, 3]);
+		const every = await search(false);
+		expect(every.filter).not.toContain("license:");
+		expect(every.ids).toEqual([1, 2, 3]);
+	} finally {
+		limits.mockRestore();
+		freesound.mockRestore();
+	}
+});
+
 test("without more pages there are no links", async () => {
 	const limits = spyOn(rateLimit, "checkRateLimit").mockResolvedValue({ success: true, limited: false });
 	const freesound = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () => Response.json({ count: 1, next: null, previous: null, results: [] }), { preconnect: fetch.preconnect }));

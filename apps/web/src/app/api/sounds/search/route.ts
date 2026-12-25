@@ -108,21 +108,20 @@ function applyEffectsFilters({
 	min_rating: number;
 	commercial_only: boolean;
 }) {
-	params.append("filter", "duration:[* TO 30.0]");
-	params.append("filter", `avg_rating:[${min_rating} TO *]`);
-
-	if (commercial_only) {
-		params.append(
-			"filter",
-			'license:("Attribution" OR "Creative Commons 0" OR "Attribution Noncommercial" OR "Attribution Commercial")',
-		);
-	}
-
-	params.append(
+	// One filter: of several `filter` parameters Freesound reads only the last.
+	params.set(
 		"filter",
-		"tag:sound-effect OR tag:sfx OR tag:foley OR tag:ambient OR tag:nature OR tag:mechanical OR tag:electronic OR tag:impact OR tag:whoosh OR tag:explosion",
+		[
+			"duration:[* TO 30.0]",
+			`avg_rating:[${min_rating} TO *]`,
+			...(commercial_only ? ['license:("Attribution" OR "Creative Commons 0")'] : []),
+			"tag:(sound-effect OR sfx OR foley OR ambient OR nature OR mechanical OR electronic OR impact OR whoosh OR explosion)",
+		].join(" "),
 	);
 }
+
+/** Whether a sound's licence (its Creative Commons address) allows use in work that earns money. */
+const allowsCommercialUse = (license: string) => !/by-nc|noncommercial|sampling/i.test(license);
 
 function transformFreesoundResult(
 	result: z.infer<typeof freesoundResultSchema>,
@@ -246,7 +245,9 @@ export async function GET(request: NextRequest) {
 
 		const data = freesoundValidation.data;
 
-		const transformedResults = data.results.map(transformFreesoundResult);
+		const transformedResults = data.results
+			.filter(({ license }) => !commercial_only || allowsCommercialUse(license))
+			.map(transformFreesoundResult);
 
 		const responseData = {
 			count: data.count,

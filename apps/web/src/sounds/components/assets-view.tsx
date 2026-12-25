@@ -27,7 +27,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
-import { SOUNDS_NOT_SET_UP, soundSearchFailure, useSoundSearch } from "@/sounds/use-sound-search";
+import { SOUNDS_NOT_SET_UP, soundSearchFailure, soundsPageUrl, useSoundSearch } from "@/sounds/use-sound-search";
 import { useSoundsStore } from "@/sounds/sounds-store";
 import { MusicLibraryView, SfxLibraryView } from "@/sounds/components/library-search-view";
 import { VoiceView } from "@/sounds/components/voice-view";
@@ -98,7 +98,10 @@ function useSoundPreview() {
 	const [playingId, setPlayingId] = useState<number | null>(null);
 	const player = useRef<HTMLAudioElement | null>(null);
 	// Leaving the tab stops the preview.
-	useEffect(() => () => player.current?.pause(), []);
+	useEffect(() => () => {
+		player.current?.pause();
+		player.current = null;
+	}, []);
 
 	const toggle = ({ sound }: { sound: SoundEffect }) => {
 		player.current?.pause();
@@ -205,25 +208,22 @@ export function SoundEffectsView() {
 				}
 
 				const response = await fetch(
-					`/api/sounds/search?page_size=50&sort=downloads&commercial_only=${useSoundsStore.getState().showCommercialOnly}`,
+					soundsPageUrl({ query: "", commercialOnly: showCommercialOnly, page: 1 }),
 				);
 
+				if (!response.ok) {
+					throw new Error(await soundSearchFailure({ response, failed: "Failed to fetch" }));
+				}
+				const data = await response.json();
 				if (!shouldIgnore) {
-					if (!response.ok) {
-						throw new Error(await soundSearchFailure({ response, failed: "Failed to fetch" }));
-					}
-
-					const data = await response.json();
-					store.setTopSoundEffects({ sounds: data.results });
+					store.setTopSoundEffects({ sounds: data.results, hasNext: !!data.next });
 					store.setHasLoaded({ loaded: true });
-
-					store.setCurrentPage({ page: 1 });
-					store.setHasNextPage({ hasNext: !!data.next });
-					store.setTotalCount({ count: data.count });
 				}
 			} catch (error) {
 				if (!shouldIgnore) {
 					console.error("Failed to fetch top sounds:", error);
+					// Those of the other filter setting, if any.
+					store.setTopSoundEffects({ sounds: [], hasNext: false });
 					store.setError({
 						error:
 							error instanceof Error ? error.message : "Failed to load sounds",
@@ -242,7 +242,7 @@ export function SoundEffectsView() {
 			shouldIgnore = true;
 			clearTimeout(timeoutId);
 		};
-	}, [hasLoaded, loadAttempt]);
+	}, [hasLoaded, showCommercialOnly, loadAttempt]);
 
 	// The scroll position is kept for the next time the tab opens. It is written once, when the tab
 	// closes: a store write on every scroll event re-rendered the whole list.

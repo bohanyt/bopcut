@@ -74,7 +74,10 @@ function LibrarySearchView({ config }: { config: LibraryConfig }) {
 		return labelKey ? t(labelKey) : source;
 	};
 
-	useEffect(() => () => audio.current?.pause(), []);
+	useEffect(() => () => {
+		audio.current?.pause();
+		audio.current = null;
+	}, []);
 
 	const post = async (body: unknown, signal?: AbortSignal) => {
 		const res = await fetch(config.endpoint, { method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -100,7 +103,10 @@ function LibrarySearchView({ config }: { config: LibraryConfig }) {
 
 	const togglePlay = (result: Result) => {
 		audio.current?.pause();
+		// Stopping a preview that still loads makes its play() fail: that is no failure of the sound.
+		audio.current = null;
 		if (!result.previewUrl) {
+			setPlaying(null);
 			if (result.pageUrl) window.open(result.pageUrl, "_blank", "noopener,noreferrer");
 			return;
 		}
@@ -109,10 +115,15 @@ function LibrarySearchView({ config }: { config: LibraryConfig }) {
 			return;
 		}
 		const player = new Audio(result.previewUrl);
-		player.addEventListener("ended", () => setPlaying(null));
-		player.play().catch(() => {
+		const stopped = () => {
+			if (audio.current !== player) return false;
+			audio.current = null;
 			setPlaying(null);
-			toast.error(t("sounds.playFailed", { name: result.name }));
+			return true;
+		};
+		player.addEventListener("ended", stopped);
+		player.play().catch(() => {
+			if (stopped()) toast.error(t("sounds.playFailed", { name: result.name }));
 		});
 		audio.current = player;
 		setPlaying(result.ref);
