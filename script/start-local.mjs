@@ -263,6 +263,9 @@ async function runtimeEnv(server) {
 	return { ...env, HOSTNAME: host, PORT: String(port), BOPCUT_BUILD: /[\\/]builds[\\/]([0-9a-f]{40})[\\/]/.exec(server)?.[1] };
 }
 
+/** What stands in a new build's place: the one that did not start, or what a virus scanner or a cleaner left of it. */
+const clearBuild = (build) => fs.rm(build, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+
 async function serverFile(build) {
 	for (const file of [path.join(build, web, "server.js"), path.join(build, "server.js")]) {
 		if (await exists(file)) return file;
@@ -295,6 +298,12 @@ function isLauncher(pid) {
 	} catch {
 		return true;
 	}
+}
+
+/** Whether a file was written since the computer started. A lock from before then (it lost power) has no owner, whichever program has its number now. A minute's room for a clock that was set. */
+async function sinceBoot(file) {
+	const stat = await fs.stat(file).catch(() => null);
+	return !stat || stat.mtimeMs > Date.now() - os.uptime() * 1000 - 60_000;
 }
 
 /** Another start holds the lock. `port`: where its editor opens, when it says so. */
@@ -335,7 +344,7 @@ async function lockStartup(state) {
 			});
 			for (const name of entries) {
 				const pid = /^owner-([1-9]\d*)-starting-[\w-]+$/.exec(name)?.[1];
-				if (!pid || isLauncher(Number(pid))) throw new AlreadyStarting(Number(await fs.readFile(path.join(lock, name), "utf8").catch(() => "")) || port);
+				if (!pid || (await sinceBoot(path.join(lock, name)) && isLauncher(Number(pid)))) throw new AlreadyStarting(Number(await fs.readFile(path.join(lock, name), "utf8").catch(() => "")) || port);
 				// Each claim has a unique marker. A stale claim can never unlink a newer owner.
 				await fs.unlink(path.join(lock, name)).catch((error) => { if (error.code !== "ENOENT") throw error; });
 			}
@@ -573,8 +582,8 @@ async function download(url, file, { quiet = false } = {}) {
 	}
 }
 
-/** Downloads and unpacks the published build of a commit. Its server file, or null when there is none for this computer (yet). `again`: in place of the one here. */
-async function readyBuild(state, commit, { quiet = false, again = false } = {}) {
+/** Downloads and unpacks the published build of a commit. Its server file, or null when there is none for this computer (yet). It takes the place of the one here. */
+async function readyBuild(state, commit, { quiet = false } = {}) {
 	const checksum = await readyChecksum(commit);
 	if (!checksum) return null;
 	const builds = path.join(state, "builds");
@@ -588,7 +597,7 @@ async function readyBuild(state, commit, { quiet = false, again = false } = {}) 
 		await fs.mkdir(partial);
 		await run(tar, ["-xzf", archive, "-C", partial], { label: "Unpacking the editor" });
 		if (!await serverFile(partial)) throw new Error("the download holds no editor");
-		if (again) await fs.rm(path.join(builds, commit), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+		await clearBuild(path.join(builds, commit));
 		await renameWithRetry(partial, path.join(builds, commit));
 		downloaded = path.join(builds, commit);
 	} finally {
@@ -685,6 +694,7 @@ async function buildCommit(state, commit, { forUpdate = false } = {}) {
 		await renameWithRetry(staticDir, path.join(path.dirname(server), ".next", "static"));
 	}
 	await fs.mkdir(builds, { recursive: true });
+	await clearBuild(build);
 	await renameWithRetry(output, build);
 	await clearBuildOutput(app);
 	return path.join(build, path.relative(output, server));
@@ -751,7 +761,7 @@ async function startCurrent(state, current) {
 		if (!downloaded) {
 			console.log(words("The editor did not start. Downloading it again.", "Editor tidak mau jalan. Mengunduhnya lagi."));
 			try {
-				const fresh = await readyBuild(state, current, { again: true });
+				const fresh = await readyBuild(state, current);
 				if (fresh) return await startServer(fresh);
 			} catch (reason) {
 				if (interrupted) throw error;

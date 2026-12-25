@@ -82,7 +82,7 @@ export class ProjectManager {
 	private loadSequence = 0;
 	/** The load that put the open project in the editor and is still loading its media, or null. */
 	private installing: number | null = null;
-	/** Projects being deleted, and deleted, in this editor: they do not open. */
+	/** Projects being deleted, and deleted, in this editor: a load that began before the delete does not open them. */
 	private deleting = new Set<string>();
 	private deleted = new Set<string>();
 	/** Renames of stored projects still being written: a load of that project waits for them. */
@@ -231,6 +231,8 @@ export class ProjectManager {
 
 		const load = ++this.loadSequence;
 		const superseded = () => load !== this.loadSequence;
+		// Deleted earlier, it can be back since (its project file was opened): the read says whether it is there.
+		this.deleted.delete(id);
 		// The next project is read before anything of the open one changes: if reading fails, the open
 		// project stays as it was (timeline, media, saving).
 		let result: Awaited<ReturnType<typeof storageService.loadProject>>;

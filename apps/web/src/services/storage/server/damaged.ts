@@ -1,9 +1,10 @@
 // A project whose file cannot be read, as after the computer lost power while it was written. It stays in the
 // project list with what is still known of it, and goes on from its latest earlier version when the person asks.
+import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { DamagedProject, ProjectVersion, SerializedProject } from "../types";
 import { isRecord } from "../migrations/transformers/utils";
-import { projectDir, readJson, renameWithRetry, statFile, withProjectLock } from "./files";
+import { projectDir, readJson, retryTransient, statFile, withProjectLock } from "./files";
 import { cachedSummary, projectFile, writeProject } from "./projects";
 import { listVersions, openVersion, readVersion } from "./versions";
 
@@ -41,8 +42,15 @@ export async function repairProject(id: string, now = Date.now()): Promise<boole
 	if (!project) return false;
 	return withProjectLock(id, async () => {
 		if (!(await isDamaged(id))) return false;
-		await renameWithRetry(projectFile(id), path.join(projectDir(id), `project-damaged-${now}.json`));
-		await writeProject(id, project, null);
+		// Copied, not moved: when the version cannot be written (a full disk), the project is still listed as damaged.
+		const aside = path.join(projectDir(id), `project-damaged-${now}.json`);
+		try {
+			await retryTransient(() => fs.copyFile(projectFile(id), aside));
+			await writeProject(id, project, null);
+		} catch (error) {
+			await fs.rm(aside, { force: true }).catch(() => {});
+			throw error;
+		}
 		return true;
 	});
 }

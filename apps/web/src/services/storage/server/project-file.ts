@@ -7,7 +7,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, promises as fs } from "node:fs";
 import path from "node:path";
 import { safeName } from "@/agent/export";
-import { dataRoot, projectDir, safeId, withProjectLock } from "./files";
+import { dataRoot, projectDir, renameWithRetry, safeId, withProjectLock } from "./files";
 import { isDeletedProject, projectMarker } from "./project-delete";
 import { usedMediaIds } from "./project-move";
 import { CUT_OFF, END_OF_ARCHIVE, entryBytes, entryHeader, padding, readTar, TarError } from "./tar";
@@ -46,19 +46,33 @@ type Listed = { path: string; size: number; file: string; bytes?: Uint8Array };
 /** A media file itself, as against its details and words in `media/_metadata/`. */
 const isMediaFile = (relative: string) => /^media\/[^/]+$/.test(relative);
 
-async function listFolder(root: string, media: boolean, base = root): Promise<Listed[]> {
+/** A write that is not in its place yet (atomicWrite), or was stopped before that. */
+const HALF_WRITTEN = /\.[0-9a-f-]{36}\.tmp$/;
+
+/** Media removed for Undo and not put back: the file stays a day beside the others (removeMedia), and goes with nothing. */
+async function removedMedia(root: string): Promise<Set<string>> {
+	const names = async (folder: string) => (await fs.readdir(path.join(root, "media", folder)).catch(() => [] as string[])).filter((name) => name.endsWith(".json")).map((name) => name.slice(0, -5));
+	const live = new Set(await names("_metadata"));
+	return new Set((await names("_removed")).filter((id) => !live.has(id)));
+}
+
+async function listFolder(root: string, media: boolean, removed: ReadonlySet<string>, base = root): Promise<Listed[]> {
 	const listed: Listed[] = [];
 	for (const entry of (await fs.readdir(root, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
 		const file = path.join(root, entry.name);
 		const relative = path.relative(base, file).split(path.sep).join("/");
 		if (entry.isSymbolicLink()) throw new ProjectFileError(`The project folder holds a link (${relative}): it is not saved.`);
-		// Media removed for Undo is kept a day for that, and goes with nothing.
-		if (relative === "media/_removed") continue;
-		if (entry.isDirectory()) listed.push(...await listFolder(file, media, base));
+		if (relative === "media/_removed" || HALF_WRITTEN.test(entry.name)) continue;
+		// The file itself, and its picture and sound summaries (`media/_waveforms/<id>.0.bin`).
+		const mediaId = /^media\/(?:_[^/]+\/)?([^/.]+)\.[^/]+$/.exec(relative)?.[1];
+		if (mediaId && removed.has(mediaId)) continue;
+		if (entry.isDirectory()) listed.push(...await listFolder(file, media, removed, base));
 		else if (entry.isFile() && (media || !isMediaFile(relative))) {
 			const { size } = await fs.stat(file);
-			const snapshot = size <= SNAPSHOT_BYTES || /\.jsonl?$/.test(entry.name);
-			listed.push({ path: relative, size, file, ...(snapshot && { bytes: new Uint8Array(await fs.readFile(file)) }) });
+			if (size <= SNAPSHOT_BYTES || /\.jsonl?$/.test(entry.name)) {
+				const bytes = new Uint8Array(await fs.readFile(file));
+				listed.push({ path: relative, size: bytes.length, file, bytes });
+			} else listed.push({ path: relative, size, file });
 		}
 	}
 	return listed;
@@ -73,7 +87,8 @@ const PLACEHOLDER = "0".repeat(64);
  */
 export async function projectFileStream(id: string, { media }: { media: boolean }) {
 	const dir = projectDir(safeId(id));
-	const listed = await listFolder(dir, media).catch((error: NodeJS.ErrnoException) => {
+	// Under the lock no save is half done: the timeline and what belongs to it are of one moment.
+	const listed = await withProjectLock(id, async () => listFolder(dir, media, await removedMedia(dir))).catch((error: NodeJS.ErrnoException) => {
 		if (error.code === "ENOENT") throw new ProjectFileError("There is no such project here.", 404);
 		throw error;
 	});
@@ -233,7 +248,8 @@ export async function openProjectFile(body: ReadableStream<Uint8Array>): Promise
 			if (await fs.stat(target).then(() => true, () => false)) {
 				throw new ProjectFileError(`“${name}” is already here. Open it from the projects page, or delete it first to open this copy instead.`, 409);
 			}
-			await fs.rename(staging, target);
+			// Windows refuses the move for a moment while a virus scanner reads what just arrived.
+			await renameWithRetry(staging, target);
 			// Deleted here before and brought back on purpose: saves of it are welcome again.
 			if (await isDeletedProject(manifest.id)) await fs.rm(projectMarker(manifest.id), { force: true });
 			return { id: manifest.id, name, media: manifest.media === true, ...(missing > 0 && { missing }) };

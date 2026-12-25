@@ -155,7 +155,20 @@ server.listen(Number(process.env.PORT), process.env.HOSTNAME);\`);`;
 			holder.kill("SIGKILL");
 			await holder.exited;
 		}
-		expect(await start("first", "--no-update")).toContain(`Starting the editor with ${runtime === "node" ? "Node v" : "Bun"}`);
+		// A lock from before the computer started (it lost power) is nobody's, also when another program has its number now.
+		const stranger = Bun.spawn([process.execPath, "-e", "setInterval(() => {}, 1000)"], { stdout: "ignore", stderr: "ignore" });
+		try {
+			await fs.rm(lock, { recursive: true, force: true });
+			await fs.mkdir(lock);
+			const left = path.join(lock, `owner-${stranger.pid}-starting-left`);
+			await fs.writeFile(left, "");
+			const before = new Date(Date.now() - os.uptime() * 1000 - 3_600_000);
+			await fs.utimes(left, before, before);
+			expect(await start("first", "--no-update")).toContain(`Starting the editor with ${runtime === "node" ? "Node v" : "Bun"}`);
+		} finally {
+			stranger.kill("SIGKILL");
+			await stranger.exited;
+		}
 		expect(await cached()).toEqual([first]);
 		// The static files moved into the build; the source checkout keeps only Next's cache (#1594).
 		const sourceNext = path.join(state, "source", "apps", "web", ".next");
