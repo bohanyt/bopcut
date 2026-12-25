@@ -32,6 +32,18 @@ const phrase = (index = 0): AgentElement => ({
 });
 
 describe("agent captions", () => {
+	test("a caption's text beside it as text, or only in its words, is taken (L080)", () => {
+		const words = [{ text: "one", start: 0, end: 0.5 }, { text: "two", start: 0.5, end: 1 }];
+		for (const given of [{ text: "one two", caption: { words } }, { caption: { words } }]) {
+			const element = { ...phrase(), ...given } as unknown as AgentElement;
+			expect(() => checkAgentCaption(element)).not.toThrow();
+			const scenes = [buildDefaultScene({ name: "Main", isMain: true })];
+			const { scenes: after, results } = computeAgentDraft({ scenes, rootSceneId: scenes[0].id, ops: [{ op: "add", track: { name: "Captions" }, element }] as never, canvas, fps: { numerator: 30, denominator: 1 }, ripple: false, mediaFor: () => undefined });
+			expect(results[0]).toMatchObject({ ok: true });
+			expect(after[0].tracks.overlay[0].elements[0]).toMatchObject({ params: { content: "one two" }, caption: { words } });
+		}
+	});
+
 	test("a caption nobody gave a size comes in as a caption's, not a title's; a given one stays", () => {
 		const size = (more: Partial<AgentElement>) => {
 			const element = { ...phrase(), caption: { text: "A line of the script that is long" }, ...more };

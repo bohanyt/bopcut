@@ -91,6 +91,7 @@ New entries take the next ID. `apps/web/src/agent/mistake-ledger.test.ts` fails 
 | L077 | A tool that makes something took the place of the agent's own change that still waited, without a word. | #2236 | `apps/web/src/agent/mcp.test.ts` › a job neither replaces its agent's waiting draft nor leaves its own behind when it is cancelled (L077) |
 | L078 | A clip added without a duration or a start was refused with a message of the engine that names neither. | #2236 | `apps/web/src/agent/bundle-settings.test.ts` › a clip without its start, or without a duration no file gives, says which to give (L078) |
 | L079 | A note about one clip was refused as an invalid note, without the field that was wrong. | #2236 | `apps/web/src/agent/review-holds.test.ts` › a note takes one clip as well as a list of them, and says which field is wrong (L079) |
+| L080 | A caption with its text beside it as `text`, or only in its words, was refused as having 0 words. | #2246 | `apps/web/src/agent/captions.test.ts` › a caption's text beside it as text, or only in its words, is taken (L080) |
 
 ## Scorecard
 
