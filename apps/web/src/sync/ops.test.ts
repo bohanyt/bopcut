@@ -115,6 +115,58 @@ describe("timeline ops", () => {
 	});
 });
 
+describe("changes two writers made from the same timeline", () => {
+	const host = (scenes: TScene[]) => getHost(scenes);
+	const edited = (edit: (tracks: TScene["tracks"]) => void) => { const scenes = structuredClone(fixture()); edit(host(scenes).tracks); return scenes; };
+	const lane = (id: string, elements: unknown[] = []) => ({ id, name: id, type: "graphic", hidden: false, elements }) as never;
+	const laneOf = (scenes: TScene[], id: string) => host(scenes).tracks.overlay.find((track) => track.id === id);
+	/** What one writer did, then what the other did, both from `base`. */
+	const both = (base: TScene[], first: TScene[], second: TScene[]) => applyOps(applyOps(base, diffScenes(base, first)).scenes, diffScenes(base, second));
+	/** The box goes to a new track of its own. */
+	const boxUp = (tracks: TScene["tracks"]) => {
+		const from = tracks.overlay.find((track) => track.id === "t-gfx")!;
+		tracks.overlay.unshift(lane("t-new", from.elements.filter(({ id }) => id === "box")));
+		from.elements = from.elements.filter(({ id }) => id !== "box") as never;
+	};
+
+	test("a clip put on a new track keeps what the other changed on it, and stays away when they deleted it", () => {
+		const base = fixture(), moved = edited(boxUp);
+		roundTrip(base, moved);
+		const named = both(base, edited((tracks) => { tracks.overlay.find((track) => track.id === "t-gfx")!.elements[0].name = "Theirs"; }), moved);
+		expect(named.conflicts).toEqual([]);
+		expect(laneOf(named.scenes, "t-new")!.elements.map(({ id, name }) => [id, name])).toEqual([["box", "Theirs"]]);
+		const deleted = both(base, edited((tracks) => { const track = tracks.overlay.find((each) => each.id === "t-gfx")!; track.elements = track.elements.filter(({ id }) => id !== "box") as never; }), moved);
+		expect(deleted.conflicts.map(({ reason }) => reason)).toEqual(["no such element"]);
+		expect(laneOf(deleted.scenes, "t-new")!.elements).toEqual([]);
+	});
+
+	test("a clip both put on a new track of their own is there once", () => {
+		const other = edited((tracks) => { boxUp(tracks); (tracks.overlay[0] as { id: string }).id = "t-other"; });
+		const { scenes } = both(fixture(), other, edited(boxUp));
+		expect(host(scenes).tracks.overlay.flatMap((track) => (track.elements as TimelineElement[]).filter(({ id }) => id === "box"))).toHaveLength(1);
+	});
+
+	test("a track taken away stays for the clip the other put there meanwhile, without its own clips", () => {
+		const base = fixture(), gone = edited((tracks) => { tracks.overlay = tracks.overlay.filter((track) => track.id !== "t-gfx"); });
+		const { scenes, conflicts } = both(base, edited((tracks) => { (tracks.overlay.find((track) => track.id === "t-gfx")!.elements as TimelineElement[]).push(rect("theirs", 20, 1) as TimelineElement); }), gone);
+		expect(conflicts.map(({ reason }) => reason)).toEqual(["the track has other clips"]);
+		expect(laneOf(scenes, "t-gfx")!.elements.map(({ id }) => id)).toEqual(["theirs"]);
+		// An op that lists the clips it takes along, as an agent sends it, is held to the same.
+		const track = laneOf(base, "t-gfx")!;
+		expect(applyOps(base, [{ op: "track.remove", sceneId: "main", group: "overlay", trackId: "t-gfx", track }]).conflicts).toEqual([]);
+		expect(applyOps(base, [{ op: "track.remove", sceneId: "main", group: "overlay", trackId: "t-gfx", track: { ...track, elements: [] } as TimelineTrack }]).conflicts).toHaveLength(1);
+	});
+
+	test("a track the other added stays where they put it when the tracks change order", () => {
+		const three = edited((tracks) => { tracks.overlay = [lane("a"), lane("b"), lane("c")]; });
+		const withTracks = (...ids: string[]) => { const scenes = structuredClone(three); host(scenes).tracks.overlay = ids.map((id) => lane(id)); return scenes; };
+		const order = (scenes: TScene[]) => host(scenes).tracks.overlay.map(({ id }) => id);
+		const stored = withTracks("a", "x", "b", "c");
+		expect(order(applyOps(stored, diffScenes(three, withTracks("b", "a", "c"))).scenes)).toEqual(["x", "b", "a", "c"]);
+		expect(order(applyOps(withTracks("a", "b", "c", "x"), diffScenes(three, withTracks("c", "a", "b"))).scenes)).toEqual(["c", "a", "b", "x"]);
+	});
+});
+
 describe("timeline ops on random edits", () => {
 	// A small seeded generator, so a failure can be replayed.
 	function random(seed: number) {

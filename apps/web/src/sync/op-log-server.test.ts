@@ -486,6 +486,22 @@ describe("a tab's save merged with other tabs' changes", () => {
 		expect(await mergeSaveLocked(ID, { base: 0, tab: "b", ...(await save(merged)) })).not.toHaveProperty("project");
 	});
 
+	test("a name and settings the answer gave a tab are no change of its own in its next save", async () => {
+		const { mergeSaveLocked } = await import("./op-log-server");
+		const opened = await project();
+		const save = async (name: string, width: number) => ({ current: await project(), value: { ...opened, metadata: { ...opened.metadata, name }, settings: { ...opened.settings, canvasSize: { width, height: 1080 } } } as SerializedProject });
+		await mergeSaveLocked(ID, { base: 0, tab: "a", ...(await save("AAA", 1000)) });
+		// Tab b hears both, tab a changes them again, and b saves what it was told.
+		expect(await mergeSaveLocked(ID, { base: 0, tab: "b", ...(await save("p", 1920)) })).toMatchObject({ project: { name: "AAA", settings: { canvasSize: { width: 1000 } } } });
+		await mergeSaveLocked(ID, { base: 0, tab: "a", ...(await save("BBB", 1200)) });
+		expect(await mergeSaveLocked(ID, { base: 0, tab: "b", ...(await save("AAA", 1000)) })).toMatchObject({ project: { name: "BBB", was: "AAA", settings: { canvasSize: { width: 1200 } } } });
+		const stored = await project();
+		expect([stored.metadata.name, stored.settings.canvasSize.width]).toEqual(["BBB", 1200]);
+		// What it changes itself still counts.
+		await mergeSaveLocked(ID, { base: 0, tab: "b", ...(await save("CCC", 1200)) });
+		expect((await project()).metadata.name).toBe("CCC");
+	});
+
 	test("a base the server no longer knows asks the tab to reload", async () => {
 		const { mergeSaveLocked } = await import("./op-log-server");
 		expect(await mergeSaveLocked(ID, { base: 7, tab: "a", ...(await saveFrom(() => {})) })).toMatchObject({ reload: true });

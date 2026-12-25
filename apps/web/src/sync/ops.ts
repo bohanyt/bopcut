@@ -1,6 +1,7 @@
 // Small, serializable timeline changes: what every edit of the scenes is made of. A change carries the
 // value it replaces (`from`), so whoever applies it can tell a conflict (someone changed that value
-// meanwhile) from a change that merges. `diffScenes(before, after)` turns any edit into ops;
+// meanwhile) from a change that merges. `diffScenes(before, after)` turns any edit into ops (tracks come and
+// go empty, their clips one by one, so another writer's change to one of them still merges);
 // `applyOps(before, ops)` gives `after` back exactly. Edits, sync between tabs, the edit log and agent
 // tools can then share one vocabulary.
 import type { Bookmark, TScene, TimelineElement, TimelineTrack } from "@/timeline/types";
@@ -124,14 +125,15 @@ function diffScene(before: TScene, after: TScene): TimelineOp[] {
 
 	const ops: TimelineOp[] = [];
 	const kept = (id: string) => beforeTracks.has(id) && afterTracks.has(id);
-	// Where each element is after, among kept tracks.
-	const keptHome = new Map<string, string>();
-	for (const { track } of afterTracks.values()) if (kept(track.id)) for (const element of track.elements) keptHome.set(element.id, track.id);
+	// Where each element is after.
+	const homes = new Map<string, string>();
+	for (const { track } of afterTracks.values()) for (const element of track.elements) homes.set(element.id, track.id);
 	const beforeElement = new Map<string, { trackId: string; element: TimelineElement }>();
 	for (const { track } of beforeTracks.values()) for (const element of track.elements) beforeElement.set(element.id, { trackId: track.id, element });
 	// The element order of every track as the ops leave it, followed in the order the ops are emitted
 	// (positions recorded on removes and moves let the inverse put items back where they were).
 	const order = new Map<string, string[]>();
+	for (const { track } of afterTracks.values()) order.set(track.id, []);
 	for (const { track } of beforeTracks.values()) order.set(track.id, track.elements.map((element) => element.id));
 	const takeOut = (trackId: string, id: string) => {
 		const ids = order.get(trackId)!;
@@ -140,29 +142,27 @@ function diffScene(before: TScene, after: TScene): TimelineOp[] {
 		return index;
 	};
 
-	// 1. New tracks, with their elements (an element moved into a new track leaves its old one below).
-	for (const { group, track } of afterTracks.values()) if (!kept(track.id)) ops.push({ op: "track.add", sceneId, group, track });
+	// 1. New tracks, still empty.
+	for (const { group, track } of afterTracks.values()) if (!kept(track.id)) ops.push({ op: "track.add", sceneId, group, track: withElements(track, []) });
 
-	// 2. Elements that leave a track: moved to another kept track, or gone from the kept tracks
-	//    (deleted, or carried by a new track). A track that goes away drops what is left with itself.
+	// 2. Elements that leave a track: moved to another one, or gone.
 	for (const { track } of beforeTracks.values()) {
 		for (const element of track.elements) {
-			const home = keptHome.get(element.id);
+			const home = homes.get(element.id);
 			if (home === track.id) continue;
 			if (home !== undefined) {
 				const fromIndex = takeOut(track.id, element.id);
 				ops.push({ op: "element.move", sceneId, elementId: element.id, fromTrackId: track.id, toTrackId: home, fromIndex });
 				order.get(home)!.push(element.id);
-			} else if (kept(track.id)) {
+			} else {
 				const index = takeOut(track.id, element.id);
 				ops.push({ op: "element.remove", sceneId, trackId: track.id, elementId: element.id, element, index });
 			}
 		}
 	}
 
-	// 3. Elements of kept tracks: changed fields, new elements, and the order.
+	// 3. Elements: changed fields, new ones, and the order.
 	for (const { track } of afterTracks.values()) {
-		if (!kept(track.id)) continue;
 		const ids = order.get(track.id)!;
 		for (const element of track.elements) {
 			const was = beforeElement.get(element.id);
@@ -177,7 +177,7 @@ function diffScene(before: TScene, after: TScene): TimelineOp[] {
 		if (!sameOrder(ids, wanted)) ops.push({ op: "elements.order", sceneId, trackId: track.id, from: [...ids], to: wanted });
 	}
 
-	// 4. Tracks that go away, with what is left in them, and where they were in their group.
+	// 4. Tracks that go away, empty by now, and where they were in their group.
 	const groupOrder = {
 		overlay: [...before.tracks.overlay.map((track) => track.id), ...after.tracks.overlay.map((track) => track.id).filter((id) => !kept(id))],
 		audio: [...before.tracks.audio.map((track) => track.id), ...after.tracks.audio.map((track) => track.id).filter((id) => !kept(id))],
@@ -185,11 +185,10 @@ function diffScene(before: TScene, after: TScene): TimelineOp[] {
 	};
 	for (const { group, track } of beforeTracks.values()) {
 		if (kept(track.id)) continue;
-		const left = track.elements.filter((element) => !keptHome.has(element.id));
 		const ids = groupOrder[group];
 		const index = ids.indexOf(track.id);
 		ids.splice(index, 1);
-		ops.push({ op: "track.remove", sceneId, group, trackId: track.id, track: left.length === track.elements.length ? track : { ...track, elements: left } as TimelineTrack, index });
+		ops.push({ op: "track.remove", sceneId, group, trackId: track.id, track: withElements(track, []), index });
 	}
 
 	// 5. Track settings and order.
@@ -240,12 +239,19 @@ function insertAt<T>(items: readonly T[], item: T, index?: number): T[] {
 	return next;
 }
 
-/** Puts `ids` in the order of `wanted`; ids `wanted` does not know keep their place at the end. */
+/** Puts `items` in the order of `wanted`; one it does not know (another writer's) stays before the item it was before, or at the end. */
 function reorder<T extends { id: string }>(items: T[], wanted: string[]): T[] {
-	const byId = new Map(items.map((item) => [item.id, item]));
-	const known = wanted.filter((id) => byId.has(id)).map((id) => byId.get(id)!);
-	const rest = items.filter((item) => !wanted.includes(item.id));
-	return [...known, ...rest];
+	const known = new Set(wanted), byId = new Map(items.map((item) => [item.id, item]));
+	const before = new Map<string, T[]>();
+	let waiting: T[] = [];
+	for (const item of items) {
+		if (!known.has(item.id)) waiting.push(item);
+		else if (waiting.length) {
+			before.set(item.id, waiting);
+			waiting = [];
+		}
+	}
+	return [...wanted.flatMap((id) => { const item = byId.get(id); return item ? [...(before.get(id) ?? []), item] : []; }), ...waiting];
 }
 
 function setGroup(scene: TScene, group: TrackGroup, tracks: TimelineTrack[]): TScene {
@@ -397,7 +403,8 @@ export function mergeNoteLists({ base, mine, theirs }: { base: unknown; mine: un
 
 /**
  * Applies ops in order. With `check` (the default), an op whose `from` no longer matches, or whose
- * scene, track or element is missing (or already there, for an add), is skipped and reported.
+ * scene, track or element is missing (or already there, for an add), is skipped and reported; so is taking
+ * away a track with clips the op does not list, which someone put there meanwhile.
  * `notes` merges a scene's notes list that changed since the op note by note instead (mergeNoteLists):
  * "keep-current" when the op is the newer writer's (a save merged into the stored timeline), "take-op"
  * when the op was stored first (another writer's event reaching a tab; a list that cannot be merged then
@@ -465,6 +472,8 @@ export function applyOps(scenes: TScene[], ops: TimelineOp[], { check = true, no
 				const found = findTrack(scene, op.trackId);
 				if (!found) { conflict(op, "no such track"); break; }
 				if (found.group === "main") { conflict(op, "the main track is not removed"); break; }
+				const listed = new Set((op.track?.elements ?? []).map(({ id }) => id));
+				if (check && found.track.elements.some(({ id }) => !listed.has(id))) { conflict(op, "the track has other clips"); break; }
 				updateScene(sceneId, (entry) => setGroup(entry, found.group, groupTracks(entry, found.group).filter((track) => track.id !== op.trackId)));
 				break;
 			}
