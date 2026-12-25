@@ -6,7 +6,7 @@ import type {
 	ScalarCurveKeyframePatch,
 	SelectedKeyframeRef,
 } from "@/animation/types";
-import type { ParamValue } from "@/params";
+import type { ParamValue, ParamValues } from "@/params";
 import type { Command } from "@/commands/base-command";
 import type {
 	CreateTimelineElement,
@@ -23,6 +23,8 @@ export interface ElementClipboardItem {
 	trackType: TrackType;
 	/** Position of the source track at copy time: 0 is the main track, above it is positive, audio is negative. */
 	layer: number;
+	/** The sound effects of the source track, when it has any: a new track for the pasted clips has them too. */
+	trackFx?: ParamValues;
 	element: CreateTimelineElement;
 	/** The copied element's id: a transition part copied with its clip leads into the clip's pasted copy. */
 	copiedId?: string;

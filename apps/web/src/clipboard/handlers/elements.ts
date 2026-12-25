@@ -4,6 +4,7 @@ import { getBrowserTranslator } from "@/i18n/browser";
 import { toast } from "sonner";
 import { PasteCommand } from "@/commands/timeline";
 import { collectCompoundScenes } from "@/timeline/compound";
+import { trackAudioFx, trackHasEffects } from "@/media/track-sound";
 import { elementMediaIds, withElementMedia } from "@/timeline/element-media";
 import { partsCarriedWith, transitionLinksIn } from "@/timeline/transition-link";
 import type { CreateTimelineElement, TScene } from "@/timeline";
@@ -88,6 +89,7 @@ export const ElementsClipboardHandler = {
 				trackId: track.id,
 				trackType: track.type,
 				layer: overlay.length - trackIds.indexOf(track.id),
+				...(trackHasEffects(track) && { trackFx: trackAudioFx(track) }),
 				element: { ...elementWithoutId, ...linksOf(element) },
 				copiedId,
 				...(free && { free: { params: free.params, animations: free.animations } }),

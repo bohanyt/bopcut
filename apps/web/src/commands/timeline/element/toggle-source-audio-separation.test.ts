@@ -53,6 +53,22 @@ describe("Recover audio after Extract audio", () => {
 		expect(sounding()).toEqual(["video"]);
 	});
 
+	test("the separated sound goes through the effects of the video's track, and through no others", () => {
+		const editor = setup(), fx = { compOn: true, compRatio: 3 }, base = tracks();
+		const music = { id: "t-music", name: "Music", type: "audio" as const, muted: false, audioFx: fx, elements: [] };
+		const placed = () => tracks().audio.find((track) => track.elements.length > 0)!;
+		editor.timeline.updateTracks({ ...base, audio: [music] });
+		run(new ToggleSourceAudioSeparationCommand(CLIP));
+		expect(placed().id).not.toBe("t-music");
+		expect(placed().audioFx).toBeUndefined();
+		editor.timeline.updateTracks({ ...base, main: { ...base.main, audioFx: fx }, audio: [] });
+		run(new ToggleSourceAudioSeparationCommand(CLIP));
+		expect(placed().audioFx).toEqual(fx);
+		editor.timeline.updateTracks({ ...base, main: { ...base.main, audioFx: fx }, audio: [music] });
+		run(new ToggleSourceAudioSeparationCommand(CLIP));
+		expect(placed().id).toBe("t-music");
+	});
+
 	test("pieces of a split separated clip that are still in sync go too", () => {
 		setup();
 		run(new ToggleSourceAudioSeparationCommand(CLIP));

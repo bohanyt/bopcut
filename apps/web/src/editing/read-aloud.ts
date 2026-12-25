@@ -52,6 +52,9 @@ export async function loadOwnVoices(fetchImpl: typeof fetch = fetch): Promise<vo
 export const useVoiceChoice = create<{ voice: string; style: string; ownVoice: string; speed: number }>()(
 	persist(() => ({ voice: DEFAULT_VOICE as string, style: "", ownVoice: "", speed: 1 }), { name: "voice-choice" }));
 
+/** What is typed in the Voice tab and not spoken yet, and in which project: the tab is made anew each time it is shown. */
+export const useVoiceText = create<{ projectId: string | null; text: string }>()(() => ({ projectId: null, text: "" }));
+
 /** What to ask of the voice in use. */
 function voiceAsked() {
 	const { voice, style, ownVoice, speed } = useVoiceChoice.getState();

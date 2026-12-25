@@ -8,8 +8,11 @@ import {
 } from "@/timeline/audio-separation";
 import {
 	applyPlacement,
+	type PlacementResult,
+	type PlacementStrategy,
 	resolveTrackPlacement,
 } from "@/timeline/placement";
+import { sameEffects, trackAudioFx, withTrackEffects } from "@/media/track-sound";
 import { updateElementInSceneTracks } from "@/timeline/track-element-update";
 import type {
 	SceneTracks,
@@ -86,8 +89,12 @@ export class ToggleSourceAudioSeparationCommand extends Command {
 			}),
 			id: this.audioId,
 		};
-		const placementResult = resolveTrackPlacement({
-			tracks: this.savedState,
+		// It goes on through the sound effects of the video's track, and through no others.
+		const { savedState } = this;
+		const source = [...savedState.overlay, savedState.main].find(({ id }) => id === this.params.trackId);
+		const audioFx = source ? trackAudioFx(source) : {};
+		const place = (strategy: PlacementStrategy) => resolveTrackPlacement({
+			tracks: savedState,
 			trackType: "audio",
 			timeSpans: [
 				{
@@ -95,8 +102,10 @@ export class ToggleSourceAudioSeparationCommand extends Command {
 					duration: separatedAudioElement.duration,
 				},
 			],
-			strategy: { type: "firstAvailable" },
+			strategy,
 		});
+		const placementResult = savedState.audio.filter((track) => sameEffects(trackAudioFx(track), audioFx))
+			.reduce<PlacementResult | null>((found, { id }) => found ?? place({ type: "explicit", trackId: id }), null) ?? place({ type: "alwaysNew", position: "highest" });
 		if (!placementResult) {
 			return;
 		}
@@ -112,7 +121,7 @@ export class ToggleSourceAudioSeparationCommand extends Command {
 
 		editor.timeline.updateTracks(
 			updateSourceAudioEnabled({
-				tracks: appliedPlacement.updatedTracks,
+				tracks: placementResult.kind === "newTrack" ? withTrackEffects(appliedPlacement.updatedTracks, appliedPlacement.targetTrackId, audioFx) : appliedPlacement.updatedTracks,
 				trackId: this.params.trackId,
 				elementId: this.params.elementId,
 				isSourceAudioEnabled: false,

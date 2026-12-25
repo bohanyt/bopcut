@@ -6,7 +6,7 @@ import type { Root } from "react-dom/client";
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false }));
 const { LocaleProvider } = await import("@/i18n/provider");
-const { resetReadAloud, useVoiceChoice } = await import("@/editing/read-aloud");
+const { resetReadAloud, useVoiceChoice, useVoiceText } = await import("@/editing/read-aloud");
 const { VoiceView } = await import("./voice-view");
 
 const dom = new Window();
@@ -58,6 +58,21 @@ test("without a key it says what is needed and links to Setup; back from there i
 	expect(dom.document.body.textContent).toContain("Made by Google with your key");
 	// Nothing to say yet.
 	expect((query("button[type='submit']") as HTMLButtonElement).disabled).toBe(true);
+});
+
+test("what was typed is still there when the tab is shown again, and not in another project", async () => {
+	const answer = () => ({ available: true, by: "command" }), typed = () => (query("textarea") as HTMLTextAreaElement).value;
+	await show(answer);
+	await act(async () => { useVoiceText.setState({ projectId: null, text: "Welcome back" }); });
+	expect(typed()).toBe("Welcome back");
+	await act(async () => { root?.unmount(); });
+	fetched.mockRestore();
+	dom.document.body.innerHTML = "";
+	await show(answer);
+	expect(typed()).toBe("Welcome back");
+	await act(async () => { useVoiceText.setState({ projectId: "another" }); });
+	expect(typed()).toBe("");
+	useVoiceText.setState({ projectId: null, text: "" });
 });
 
 test("a command that lists its voices and takes a speed offers both, still without a style", async () => {
