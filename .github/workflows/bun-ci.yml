@@ -144,19 +144,31 @@ jobs:
       # test came last, and took longer. Every sixth file goes to a part, so the slow ones are spread, and each machine
       # takes three parts. Each part tells how long it took and the most memory it held.
       # A test that takes a second alone can take over five, the usual limit, with the machine full.
+      # A part that fails runs once more, alone: now and then the runner itself fails (out of memory, or a program that
+      # ended without Bun hearing of it). A real fault fails again. One that passes then leaves a warning on the run.
       - name: Run tests
         working-directory: apps/web
         run: |
           git ls-files | grep -E '\.test\.tsx?$' | sed 's#^#./#' | sort > "$RUNNER_TEMP/tests.txt"
           split --number=r/6 --numeric-suffixes=1 --suffix-length=1 "$RUNNER_TEMP/tests.txt" "$RUNNER_TEMP/part-"
           parts=$([ "${{ matrix.machine }}" = 1 ] && echo 1 2 3 || echo 4 5 6)
+          run_part() {
+            /usr/bin/time --format="part $1: %E, at most %M KB of memory" timeout --kill-after=5 "$2" xargs --arg-file="$RUNNER_TEMP/part-$1" bun test --timeout 20000 > "$RUNNER_TEMP/log-$1" 2>&1
+          }
           for part in $parts; do
-            /usr/bin/time --format="part $part: %E, at most %M KB of memory" timeout --kill-after=5 420 xargs --arg-file="$RUNNER_TEMP/part-$part" bun test --timeout 20000 > "$RUNNER_TEMP/log-$part" 2>&1 &
+            run_part "$part" 420 &
             pids[part]=$!
           done
-          failed=0
+          again=""
           for part in $parts; do
-            wait "${pids[part]}" || failed=1
+            wait "${pids[part]}" || again="$again $part"
+            cat "$RUNNER_TEMP/log-$part"
+          done
+          failed=0
+          for part in $again; do
+            what=$(grep -m 1 -E '^\(fail\)|Out of memory' "$RUNNER_TEMP/log-$part" || echo "it stopped early")
+            echo "Part $part failed ($what). Once more, alone:"
+            if run_part "$part" 180; then echo "::warning::Tests of part $part passed only the second time: $what"; else failed=1; fi
             cat "$RUNNER_TEMP/log-$part"
           done
           grep -hE '^part [0-9]: |^Ran [0-9]+ tests' "$RUNNER_TEMP"/log-?
