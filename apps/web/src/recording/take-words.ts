@@ -66,7 +66,7 @@ function setStatus(mediaId: string, status: TakeWordsStatus | null) {
 let available: Promise<boolean> | null = null;
 let queue: Promise<unknown> = Promise.resolve();
 
-/** Asked once per page: whether the server has a speech-to-text service set up. */
+/** Whether the server has a speech-to-text service set up. A yes is kept for the page; a no is asked again, as a key can be added meanwhile. */
 export function wordsServiceAvailable(fetchImpl: typeof fetch = fetch): Promise<boolean> {
 	return isAvailable(fetchImpl);
 }
@@ -74,7 +74,12 @@ export function wordsServiceAvailable(fetchImpl: typeof fetch = fetch): Promise<
 function isAvailable(fetchImpl: typeof fetch): Promise<boolean> {
 	available ??= fetchImpl("/api/agent/words", { cache: "no-store" })
 		.then((response) => response.json())
-		.then((body) => (body as { available?: unknown })?.available === true, () => false);
+		.then((body) => (body as { available?: unknown })?.available === true)
+		.catch(() => false)
+		.then((is) => {
+			if (!is) available = null;
+			return is;
+		});
 	return available;
 }
 

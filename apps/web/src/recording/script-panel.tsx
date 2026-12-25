@@ -44,7 +44,8 @@ export function useProjectScript(projectId: string | null, enabled: boolean) {
 					signal: controller.signal, cache: "no-store",
 					headers: etag.current ? { "If-None-Match": etag.current } : {},
 				});
-				if (response.status !== 304) {
+				if (response.status === 304) setState((previous) => (previous.failed ? { ...previous, failed: false } : previous));
+				else {
 					if (!response.ok) throw new Error(String(response.status));
 					const { text } = (await response.json()) as { text: string | null };
 					etag.current = response.headers.get("etag");

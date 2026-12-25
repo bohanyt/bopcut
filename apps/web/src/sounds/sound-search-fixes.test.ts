@@ -1,5 +1,6 @@
-import { beforeEach, expect, test } from "bun:test";
+import { beforeEach, expect, spyOn, test } from "bun:test";
 import { parseSoundSearchParams } from "@/sounds/search-params";
+import { storageService } from "@/services/storage/service";
 import { useSoundsStore } from "@/sounds/sounds-store";
 import type { SoundEffect } from "@/sounds/types";
 import { appendSoundsPage } from "@/sounds/use-sound-search";
@@ -31,4 +32,18 @@ test("switching the commercial-only filter loads the top sounds and the current 
 	useSoundsStore.setState({ showCommercialOnly: true, hasLoaded: true, lastSearchQuery: "boom" });
 	useSoundsStore.getState().toggleCommercialFilter();
 	expect(useSoundsStore.getState()).toMatchObject({ showCommercialOnly: false, hasLoaded: false, lastSearchQuery: "" });
+});
+
+test("a sound that could not be saved or removed leaves the saved ones on show", async () => {
+	useSoundsStore.setState({ savedSounds: [], isSavedSoundsLoaded: true, savedSoundsError: null });
+	const away = async () => { throw new Error("The server is away"); };
+	const spies = [spyOn(storageService, "saveSoundEffect").mockImplementation(away), spyOn(storageService, "removeSavedSound").mockImplementation(away), spyOn(storageService, "clearSavedSounds").mockImplementation(away), spyOn(console, "error").mockImplementation(() => {})];
+	try {
+		await useSoundsStore.getState().saveSoundEffect({ soundEffect: sound(1) });
+		await useSoundsStore.getState().removeSavedSound({ soundId: 1 });
+		await useSoundsStore.getState().clearSavedSounds();
+		expect(useSoundsStore.getState().savedSoundsError).toBeNull();
+	} finally {
+		for (const spy of spies) spy.mockRestore();
+	}
 });

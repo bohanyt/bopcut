@@ -1119,6 +1119,7 @@ export const en = {
 	"recording.countInSeconds": "{seconds} s",
 	"recording.retry": "Retry",
 	"recording.saveWav": "Save WAV",
+	"recording.wavSaved": "Check that the WAV is in your downloads, then close this.",
 	"recording.saveTakes": "Save all takes as files",
 	"recording.takesStarted": "Saving the takes as a zip file",
 	"recording.takesStartedHint": "One sound file per line of the script, named by its code, with a list of them.",

@@ -216,6 +216,7 @@ test("while a section is fetched, the dialog says how far it got and the time le
 function fakeServer({ fail }: { fail?: number } = {}) {
 	const calls: string[] = [];
 	const spy = spyOn(globalThis, "fetch").mockImplementation((async (url: string, init?: RequestInit) => {
+		if (url === "/api/agent/words") return Response.json({ available: false });
 		if (url === "/api/agent/retrieve") {
 			const body = JSON.parse(String(init?.body));
 			calls.push(`${body.kind} ${body.start ?? body.url}`);
@@ -364,7 +365,8 @@ const wait = (ms: number) => act(async () => { await new Promise((resolve) => se
 const value = (id: string) => (dom.document.getElementById(id) as unknown as HTMLInputElement).value;
 test("while the site is asked about a link, a card holds its place; an answer, a failure or another link ends it", async () => {
 	const answers: ((response: Response) => void)[] = [];
-	const spy = spyOn(globalThis, "fetch").mockImplementation((() => new Promise<Response>((resolve) => { answers.push(resolve); })) as never);
+	const spy = spyOn(globalThis, "fetch").mockImplementation(((url: string) => (url === "/api/agent/words" ? Promise.resolve(Response.json({ available: false }))
+		: new Promise<Response>((resolve) => { answers.push(resolve); }))) as never);
 	cleanups.push(() => spy.mockRestore());
 	await mountDialog();
 	const looking = () => dom.document.querySelector("[data-link-looking]")?.textContent ?? null;

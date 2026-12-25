@@ -270,8 +270,10 @@ export type HeardWords = { words: SourceWord[]; model: string; parts: number; fi
 export async function hearWords({ file, track, duration, projectId, name, workspace, config, encode, fetchImpl, signal: asked, onPart }: HearWords): Promise<HeardWords> {
 	const limits = limitsOf(config);
 	const parts = duration !== undefined && duration > limits.one ? Math.ceil((duration - PART_MARGIN) / limits.part) : 1;
-	const signal = AbortSignal.any([asked, AbortSignal.timeout(REQUEST_TIMEOUT_MS * parts)]);
+	let signal = asked;
 	const turn = running.catch(() => {}).then(async () => {
+		// Counted from its turn: the ones before it in the queue may take longer than this.
+		signal = AbortSignal.any([asked, AbortSignal.timeout(REQUEST_TIMEOUT_MS * parts)]);
 		const glossary = parseGlossary(projectId === undefined ? null : await readGlossary(workspace, projectId));
 		// The terms first, so a long script never pushes them out; the script fills the rest.
 		const terms = glossaryPrompt(glossary.terms);

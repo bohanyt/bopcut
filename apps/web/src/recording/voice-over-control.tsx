@@ -86,7 +86,7 @@ export function VoiceOverControl() {
 						<select
 							className="bg-background border-input min-w-0 w-full rounded-md border px-2 py-1.5"
 							value={preferences.deviceId}
-							disabled={!state.ready}
+							disabled={!state.ready && !state.error}
 							onChange={(event) => voiceOver.changePreferences({ deviceId: event.target.value })}
 						>
 							<option value="">{t("recording.defaultMicrophone")}</option>
@@ -200,7 +200,7 @@ export function VoiceOverControl() {
 								{voiceOver.canRetry() && (
 									<Button size="sm" variant="outline" onClick={() => voiceOver.retryTake()}>{t("recording.retry")}</Button>
 								)}
-								<Button size="sm" variant="ghost" onClick={voiceOver.discard}>{t("recording.discard")}</Button>
+								<Button size="sm" variant="ghost" onClick={voiceOver.discard}>{t(state.error === "recording.wavSaved" ? "common.close" : "recording.discard")}</Button>
 								<Button size="sm" data-voice-over-primary onClick={voiceOver.saveWav}>{t("recording.saveWav")}</Button>
 							</div>
 						</>

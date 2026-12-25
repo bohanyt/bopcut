@@ -1,9 +1,9 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { mkdtemp, mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { dropMadeUpWords, dropNoSpeechWords, parseHostedWords, parseSilences, refineWordEdges, takeLineCodes, takeScriptPrompt } from "./hosted-words";
-import { checkSpeechKey, cutNear, ffmpegSpeechEncoder, handleWords, hostedWordsConfig, requestHostedWords, type SpeechEncoder, transcribeInParts } from "./hosted-words-server";
+import { checkSpeechKey, cutNear, ffmpegSpeechEncoder, handleWords, hearWords, hostedWordsConfig, requestHostedWords, type SpeechEncoder, transcribeInParts } from "./hosted-words-server";
 import type { Silence } from "./hosted-words";
 
 const SCRIPT = ["# Part 1", "A01. GTA 6 finally has a date.", "A02. Mutahar said it first.", "A03. Rockstar stayed quiet.", "A04. Then the trailer dropped."].join("\n");
@@ -37,6 +37,28 @@ describe("reading the service's answer", () => {
 		expect(prompt.length).toBeLessThanOrEqual(700);
 		expect(prompt.endsWith("word")).toBe(true);
 	});
+});
+
+test("a request that waits its turn is not timed until then", async () => {
+	const timeout = spyOn(AbortSignal, "timeout");
+	const first = Promise.withResolvers<void>();
+	const started: number[] = [];
+	const ask = (n: number, wait?: Promise<void>) => hearWords({
+		file: "talk.wav", projectId: undefined, name: undefined, workspace: "none", config: hostedWordsConfig({ GROQ_API_KEY: "k" }), signal: new AbortController().signal,
+		encode: async () => { started.push(n); await wait; return { audio: new Uint8Array([1]), silences: [] }; },
+		fetchImpl: (async () => Response.json({ words: [{ word: "hi", start: 0, end: 0.2 }] })) as unknown as typeof fetch,
+	} as unknown as Parameters<typeof hearWords>[0]);
+	try {
+		const both = [ask(1, first.promise), ask(2)];
+		await Bun.sleep(20);
+		expect(started).toEqual([1]);
+		expect(timeout).toHaveBeenCalledTimes(1);
+		first.resolve();
+		await Promise.all(both);
+		expect(timeout).toHaveBeenCalledTimes(2);
+	} finally {
+		timeout.mockRestore();
+	}
 });
 
 describe("word edges and the pauses in the recording", () => {

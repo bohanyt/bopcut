@@ -88,6 +88,19 @@ test("shows the project's lines large, with the line being read marked", async (
 	expect(dom.document.querySelector("[data-script-record]")?.textContent).toContain("Record");
 });
 
+test("a server that was away is no longer said to be once it answers, also when the script is the same", async () => {
+	await show({ text: "A01. One." });
+	const answering = globalThis.fetch;
+	const refocus = async () => { await act(async () => { dom.dispatchEvent(new dom.Event("focus")); await new Promise((resolve) => setTimeout(resolve, 20)); }); };
+	globalThis.fetch = (async () => { throw new TypeError("Failed to fetch"); }) as unknown as typeof fetch;
+	await refocus();
+	expect(dom.document.body.textContent).toContain("could not be read");
+	globalThis.fetch = answering;
+	await refocus();
+	expect(dom.document.body.textContent).not.toContain("could not be read");
+	expect(lines()).toEqual(["A01One."]);
+});
+
 test("arrow keys and the line buttons move through the script", async () => {
 	await show({ text: "A01. One.\nA02. Two.\nA03. Three.\n" });
 	const panel = dom.document.querySelector("[data-script-panel]")!;

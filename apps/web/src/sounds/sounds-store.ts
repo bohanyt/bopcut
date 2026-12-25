@@ -155,9 +155,6 @@ export const useSoundsStore = create<SoundsStore>((set, get) => ({
 			const savedSoundsData = await storageService.loadSavedSounds();
 			set({ savedSounds: savedSoundsData.sounds });
 		} catch (error) {
-			const errorMessage =
-				error instanceof Error ? error.message : "Failed to save sound";
-			set({ savedSoundsError: errorMessage });
 			toast.error(getBrowserTranslator()("sounds.saveFailed"));
 			console.error("Failed to save sound:", error);
 		}
@@ -171,9 +168,6 @@ export const useSoundsStore = create<SoundsStore>((set, get) => ({
 				savedSounds: state.savedSounds.filter((sound) => sound.id !== soundId),
 			}));
 		} catch (error) {
-			const errorMessage =
-				error instanceof Error ? error.message : "Failed to remove sound";
-			set({ savedSoundsError: errorMessage });
 			toast.error(getBrowserTranslator()("sounds.removeFailed"));
 			console.error("Failed to remove sound:", error);
 		}
@@ -202,9 +196,6 @@ export const useSoundsStore = create<SoundsStore>((set, get) => ({
 				savedSoundsError: null,
 			});
 		} catch (error) {
-			const errorMessage =
-				error instanceof Error ? error.message : "Failed to clear saved sounds";
-			set({ savedSoundsError: errorMessage });
 			toast.error(getBrowserTranslator()("sounds.clearFailed"));
 			console.error("Failed to clear saved sounds:", error);
 		}
