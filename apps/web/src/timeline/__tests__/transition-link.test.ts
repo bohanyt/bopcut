@@ -219,6 +219,12 @@ describe("in the editor", () => {
 			expect(heard({ clip: { isSourceAudioEnabled: false } })).toEqual([]);
 		});
 
+		test("is not heard while the clip after the cut is hidden, as the crossfade is not drawn", () => {
+			const elements = main.elements.map((element) => (element.id === "B" ? { ...element, hidden: true } : element)) as VideoElement[];
+			const tracks = { overlay, audio, main: { ...main, elements } } as SceneTracks;
+			expect(collectAudibleCandidates({ tracks, mediaAssets: [{ id: "m-A", type: "video" as const, hasAudio: true }] }).map(({ element }) => element.id)).toEqual(["A"]);
+		});
+
 		test("goes through the effects of the clip's track, as the clip does", () => {
 			const audioFx = { audioEffect: "radio", audioEffectAmount: 100 };
 			expect(heard({ track: { audioFx } })[0].buses).toEqual([{ id: "track:t-main", params: audioFx }]);

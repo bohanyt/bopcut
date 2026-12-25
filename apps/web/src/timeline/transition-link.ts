@@ -17,7 +17,7 @@ import { resolveAnimationPathValueAtTime } from "@/animation/resolve";
 import { type Attachment, attachmentOfCopy } from "@/attach/follow";
 import { getNormalizedCubicBezierForScalarSegment } from "@/animation/curve-bridge";
 import { applyElementUpdates, type ElementUpdate } from "@/timeline/update-pipeline";
-import { isElementMuted } from "@/timeline/audio-state";
+import { isElementSilent } from "@/timeline/audio-state";
 import { withoutSlideIn } from "@/timeline/slide-in";
 import { isTrackSilent } from "@/timeline/track-capabilities";
 import { trackHasEffects } from "@/media/track-sound";
@@ -743,7 +743,8 @@ const soundsCache = new WeakMap<SceneTracks, SceneTracks>();
 /**
  * `tracks` as the mixers hear them: a part that plays on the sound of the video before the cut is heard as
  * that video is, on its track (through that track's effects, silent when it is) and not at all once the
- * video is muted, hidden or has its sound off. Drawn, the part stays on its own track above.
+ * video is muted, hidden or has its sound off. Drawn, the part stays on its own track above. A part that
+ * is not drawn, as one of its clips is hidden, is not heard either.
  */
 export function partsHeardWithTheirClip(tracks: SceneTracks): SceneTracks {
 	const cached = soundsCache.get(tracks);
@@ -755,12 +756,16 @@ export function partsHeardWithTheirClip(tracks: SceneTracks): SceneTracks {
 		// A track of parts somebody silenced or gave effects of its own keeps what it has.
 		if (isTrackSilent(track)) continue;
 		for (const part of track.elements) {
+			if (isPart(part) && partsHiddenWithTheirClip(tracks).has(part.id)) {
+				gone.add(part.id);
+				continue;
+			}
 			if (part.type !== "video" || !isPart(part) || part.isSourceAudioEnabled === false) continue;
 			byId ??= indexById(tracks);
 			const into = sourceOf({ part, byId });
 			const from = into && into.element.id !== part.id ? outgoingOf({ part, into, byId }) : undefined;
 			if (!from || from.element.type !== "video") continue;
-			const silent = isHidden(from) || isTrackSilent(from.track) || isElementMuted({ element: from.element }) || from.element.isSourceAudioEnabled === false;
+			const silent = isTrackSilent(from.track) || isElementSilent({ element: from.element }) || from.element.isSourceAudioEnabled === false;
 			if (!silent && (from.track.id === track.id || trackHasEffects(track))) continue;
 			gone.add(part.id);
 			if (!silent) moved.set(from.track.id, [...(moved.get(from.track.id) ?? []), part]);

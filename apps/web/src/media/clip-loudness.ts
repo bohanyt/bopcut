@@ -92,7 +92,7 @@ export function clipAlone(tracks: SceneTracks, clip: ElementRef, shift = 0): Sce
 		found = true;
 		// As the timeline applies a change: its params go over the clip's.
 		const patch = shift ? volumeShiftPatch(element, shift) : {};
-		const heard = { ...element, ...patch, params: { ...element.params, ...patch.params, muted: false } } as TimelineElement;
+		const heard = { ...element, ...patch, params: { ...element.params, ...patch.params, muted: false }, ...("hidden" in element && { hidden: false }) } as TimelineElement;
 		return { ...track, ...("muted" in track && { muted: false }), ...("hidden" in track && { hidden: false }), ...("audioFx" in track && { audioFx: undefined }), elements: [heard] } as T;
 	};
 	const alone = { overlay: tracks.overlay.map(keep), main: keep(tracks.main), audio: tracks.audio.map(keep) };

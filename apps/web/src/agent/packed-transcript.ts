@@ -1,7 +1,7 @@
 import { parseSourceWords, type SourceWord } from "@/media/words";
 import { hasSpeedRamp, speedCurve, type SpeedCurve } from "@/retime/curve";
 import { isSourceAudioEnabled } from "@/timeline/audio-separation";
-import { isElementMuted } from "@/timeline/audio-state";
+import { isElementSilent } from "@/timeline/audio-state";
 import { expandCompoundAudioTracks } from "@/timeline/compound";
 import { isTrackSilent } from "@/timeline/track-capabilities";
 import type { AudioElement, RetimeConfig, TScene, VideoElement } from "@/timeline";
@@ -67,7 +67,7 @@ export function audibleClips<M extends TranscriptMedia>(root: TScene, scenes: TS
 	for (const track of orderedTracks(expandCompoundAudioTracks({ tracks: root.tracks, scenes }))) {
 		if (isTrackSilent(track)) continue;
 		for (const element of track.elements) {
-			if ((element.type !== "video" && element.type !== "audio") || isElementMuted({ element })) continue;
+			if ((element.type !== "video" && element.type !== "audio") || isElementSilent({ element })) continue;
 			const asset = "mediaId" in element ? assets.get(element.mediaId) : undefined;
 			if (element.type === "video" && (asset?.hasAudio === false || !isSourceAudioEnabled({ element }))) continue;
 			const start = Math.max(from, seconds(element.startTime));

@@ -13,7 +13,7 @@ import type { MediaAsset } from "@/media/types";
 import type { MediaFile } from "@/media/media-file";
 import type { AudioCapableElement } from "@/timeline/audio-state";
 import {
-	isElementMuted,
+	isElementSilent,
 	resolveEffectiveAudioGain,
 } from "@/timeline/audio-state";
 import { doesElementHaveEnabledAudio, isSourceAudioEnabled } from "@/timeline/audio-separation";
@@ -172,7 +172,7 @@ export function timelineHasAudio({
 	scenes?: TScene[];
 }): boolean {
 	return collectAudibleCandidates({ tracks, mediaAssets, scenes }).some(
-		({ element }) => !isElementMuted({ element }),
+		({ element }) => !isElementSilent({ element }),
 	);
 }
 
@@ -423,7 +423,7 @@ export function gatherAudioClips({
 				: null;
 			if (!doesElementHaveEnabledAudio({ element, mediaAsset })) continue;
 
-			const muted = isTrackMuted || isElementMuted({ element });
+			const muted = isTrackMuted || isElementSilent({ element });
 			const volume = resolveEffectiveAudioGain({
 				element,
 				trackMuted: isTrackMuted,

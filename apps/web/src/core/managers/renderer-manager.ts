@@ -45,7 +45,7 @@ import type { MediaAsset, MediaLoadFailure, MediaType } from "@/media/types";
 import { formatTimecode } from "opencut-wasm";
 import { downloadBlob } from "@/utils/browser";
 import { calculateTotalDuration, type TScene } from "@/timeline";
-import { isElementMuted } from "@/timeline/audio-state";
+import { isElementSilent } from "@/timeline/audio-state";
 import type { TCanvasSize } from "@/project/types";
 import { lastFrameMediaTime } from "@/wasm";
 import { holdMediaUrls } from "@/media/url-release";
@@ -277,7 +277,7 @@ export class RendererManager {
 			tracks, scenes, rangeStart, duration, mediaAssets: media.getAssets(), includeMissingVideo: true,
 			silentMissingVideoIds: new Set(media.getMissingMedia().filter(({ hasAudio }) => hasAudio === false).map(({ id }) => id)),
 		}).flatMap(({ element }) => {
-			if (isElementMuted({ element })) return [];
+			if (isElementSilent({ element })) return [];
 			if (element.type === "audio" && element.sourceType !== "upload") return [];
 			const types: MediaType[] = element.type === "video" ? ["video"] : ["audio", "video"];
 			return [{ id: element.mediaId, name: element.name, types }];

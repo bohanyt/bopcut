@@ -1,6 +1,7 @@
 // A piece of a multicam clip as ordinary clips (#1816): the recording it shows, and the sounds that are heard.
 import type { AudioElement, AudioTrack, CompoundElement, OverlayTrack, TScene, VideoTrack } from "@/timeline/types";
 import { buildSeparatedAudioElement, isSourceAudioEnabled } from "@/timeline/audio-separation";
+import { isElementSilent } from "@/timeline/audio-state";
 import { buildEmptyTrack } from "@/timeline/placement/track-factory";
 import { isTrackSilent } from "@/timeline/track-capabilities";
 import { generateUUID } from "@/utils/id";
@@ -15,7 +16,7 @@ const silenced = (track: VideoTrack): VideoTrack => ({
 /** The sound of an angle that does not show but is heard, as sound clips in the same places. */
 function soundOf(track: VideoTrack): AudioTrack | null {
 	if (isTrackSilent(track)) return null;
-	const elements = track.elements.flatMap((element): AudioElement[] => (element.type === "video" && isSourceAudioEnabled({ element }) && element.params.muted !== true
+	const elements = track.elements.flatMap((element): AudioElement[] => (element.type === "video" && isSourceAudioEnabled({ element }) && !isElementSilent({ element })
 		? [{ ...buildSeparatedAudioElement({ sourceElement: element }), id: generateUUID() } as AudioElement] : []));
 	return elements.length > 0 ? { ...buildEmptyTrack({ id: `${track.id}-sound`, type: "audio" }), name: track.name, ...(track.audioFx && { audioFx: track.audioFx }), elements } : null;
 }
