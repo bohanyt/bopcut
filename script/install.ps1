@@ -38,6 +38,7 @@ param(
 			codeSize = "  Sekitar 17 MB..."
 			kept = "  bopcut sudah ada di {0}. Ia memperbarui dirinya sendiri setiap dijalankan."
 			repair = "  bopcut di {0} belum punya editor yang jadi. Mengambil versi terbarunya..."
+			resume = "  Unduhan bopcut di {0} terhenti di tengah jalan. Melanjutkannya..."
 			occupied = "{0} sudah berisi berkas lain. Kosongkan dulu, atau pilih folder lain dengan BOPCUT_DIR."
 			cloneFailed = "bopcut tidak terunduh dari {0}. Periksa koneksi internet, lalu jalankan lagi."
 			toolFailed = "{0} tidak terunduh. Periksa koneksi internet, lalu jalankan lagi."
@@ -66,6 +67,7 @@ param(
 			codeSize = "  About 17 MB..."
 			kept = "  bopcut is already in {0}. It updates itself each time it starts."
 			repair = "  The bopcut in {0} has no finished editor yet. Getting the newest version..."
+			resume = "  The download of bopcut in {0} was stopped halfway. Going on with it..."
 			occupied = "{0} already holds other files. Empty it, or choose another folder with BOPCUT_DIR."
 			cloneFailed = "bopcut could not be downloaded from {0}. Check the internet connection, then run this again."
 			toolFailed = "{0} could not be downloaded. Check the internet connection, then run this again."
@@ -321,6 +323,35 @@ param(
 		return $false
 	}
 
+	# Goes to the newest version whose editor is ready to download, when the code that arrived has it.
+	function Set-Newest {
+		$ready = Get-ReadyVersion
+		if ($ready -and @(git -C $Dir rev-list HEAD) -contains $ready) { git -C $Dir reset --quiet --hard $ready }
+	}
+
+	# A download of the code that was stopped, as when the window was closed: Git's folder is there, and nothing was
+	# checked out whole. Only one of this address, never a repository of the user's own.
+	function Test-Unfinished {
+		return -not (Test-Path -LiteralPath (Join-Path $Dir ".git\index")) -and (git -C $Dir config --local remote.origin.url) -eq $Repo
+	}
+
+	# Goes on with it in place. What else is in the folder stays.
+	function Resume-Clone {
+		$git = Join-Path $Dir ".git"
+		# What the stopped Git left: its locks would refuse every later command.
+		Get-ChildItem -LiteralPath $git -Filter "*.lock" -File -Force | Remove-Item -Force
+		Get-ChildItem -LiteralPath (Join-Path $git "refs"), (Join-Path $git "objects\pack") -Recurse -File -Force -ErrorAction SilentlyContinue |
+			Where-Object { $_.Name -like "*.lock" -or $_.Name -like "tmp_*" } | Remove-Item -Force -ErrorAction SilentlyContinue
+		git -C $Dir config remote.origin.fetch "+refs/heads/main:refs/remotes/origin/main"
+		git -C $Dir config remote.origin.tagOpt "--no-tags"
+		git -C $Dir -c http.lowSpeedLimit=1024 -c http.lowSpeedTime=60 fetch --quiet --depth 25 origin
+		if ($LASTEXITCODE -ne 0) { throw ($words.cloneFailed -f $Repo) }
+		git -C $Dir checkout --quiet --force -B main --track origin/main | Out-Null
+		if ($LASTEXITCODE -ne 0) { throw ($words.cloneFailed -f $Repo) }
+		Set-Ready
+		Set-Newest
+	}
+
 	# A first start whose build failed leaves a copy without an editor. An older one would build again, for minutes and
 	# gigabytes, or fail the same way: this moves it to the newest version that can be downloaded. False for a copy with
 	# changes of its own, which stays as it is.
@@ -384,7 +415,10 @@ param(
 	}
 
 	Write-Host $words.code
-	if (Test-Path (Join-Path $Dir ".git")) {
+	if ((Test-Path (Join-Path $Dir ".git")) -and (Test-Unfinished)) {
+		Write-Host ($words.resume -f $Dir)
+		Resume-Clone
+	} elseif (Test-Path (Join-Path $Dir ".git")) {
 		if ((Test-Editor) -or -not (Repair-Copy)) { Write-Host ($words.kept -f $Dir) }
 	} elseif ((Test-Path $Dir) -and (Get-ChildItem -Force $Dir | Select-Object -First 1)) {
 		throw ($words.occupied -f $Dir)
@@ -397,8 +431,7 @@ param(
 		git -c http.lowSpeedLimit=1024 -c http.lowSpeedTime=60 clone $progress --depth 25 --single-branch --branch main --no-tags $Repo $Dir
 		if ($LASTEXITCODE -ne 0) { throw ($words.cloneFailed -f $Repo) }
 		Set-Ready
-		$ready = Get-ReadyVersion
-		if ($ready -and @(git -C $Dir rev-list HEAD) -contains $ready) { git -C $Dir reset --quiet --hard $ready }
+		Set-Newest
 	}
 
 	Write-Host $words.settings

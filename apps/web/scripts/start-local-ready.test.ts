@@ -164,6 +164,11 @@ test("a published build is downloaded instead of built, and an update waits unti
 		expect(await start()).toMatchObject({ version: "fourth", log: expect.stringContaining("Downloading it again") });
 		expect(await start()).toMatchObject({ version: "fourth", log: expect.not.stringContaining("Downloading it again") });
 
+		// So is one whose files went missing: what is left of it is no reason to build here.
+		await fs.rm(path.join(builds, fourth, "apps", "web", "server.js"));
+		expect(await start()).toMatchObject({ version: "fourth", log: expect.not.stringContaining("Building it here") });
+		expect(await fs.readdir(path.join(clone, ".git", "bopencut-local"))).not.toContain("source");
+
 		// An update whose checkout was stopped halfway, with git's lock left behind, is completed by the next start.
 		await fs.writeFile(path.join(clone, ".git", "bopencut-local", "moving-checkout"), `${fourth} ${fourth}`);
 		await fs.writeFile(path.join(clone, "apps", "web", "VERSION"), "half");

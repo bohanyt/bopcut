@@ -9,6 +9,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { renameWithRetry } from "./files";
 
 const PROJECT_ID = /^[a-zA-Z0-9_-]{1,128}$/;
 /** Agent workspace files kept per project (relative to the workspace, `{id}` replaced). */
@@ -60,7 +61,7 @@ async function writeAtomic(file: string, text: string): Promise<void> {
 	await fs.mkdir(path.dirname(file), { recursive: true });
 	const temp = `${file}.${randomUUID()}.tmp`;
 	await fs.writeFile(temp, text);
-	await fs.rename(temp, file);
+	await renameWithRetry(temp, file);
 }
 
 /** Copies (or, with `move`, moves) project `id` from data folder `from` to data folder `to`. */
@@ -97,7 +98,7 @@ export async function copyProjectBetween({ from, to, id, move = false, workspace
 			if (copied.get(file) !== size) throw new Error(`the copy of ${file} is incomplete (${copied.get(file) ?? "missing"} of ${size} bytes)`);
 		}
 		JSON.parse(await fs.readFile(path.join(staging, "project.json"), "utf8"));
-		await fs.rename(staging, target);
+		await renameWithRetry(staging, target);
 	} catch (error) {
 		await fs.rm(staging, { recursive: true, force: true }).catch(() => {});
 		throw error;
@@ -138,7 +139,7 @@ export async function copyProjectBetween({ from, to, id, move = false, workspace
 	const retired = path.join(fromReal, "trash", `${id}-${now()}`);
 	try {
 		await fs.mkdir(path.dirname(retired), { recursive: true });
-		await fs.rename(source, retired);
+		await renameWithRetry(source, retired);
 	} catch (error) {
 		await (previous === null ? fs.rm(marker, { force: true }) : writeAtomic(marker, previous)).catch(() => {});
 		throw new Error(`copied to the target, but the source could not be retired (${(error as Error).message}); it is still in place`);

@@ -1965,6 +1965,45 @@ describe("save sessions: reads, renames, deletes and the page guard", () => {
 		expect(puts).toEqual(["r1"]);
 	});
 
+	test("a deleted project that is back from its project file opens and saves again", async () => {
+		const { DiskAdapter } = await import("@/services/storage/disk-adapter");
+		const adapter = new DiskAdapter();
+		let here = true;
+		const puts: string[] = [];
+		const realFetch = globalThis.fetch;
+		globalThis.fetch = (async (_url: string, init?: { method?: string }) => {
+			if (init?.method === "DELETE") { here = false; return new Response(null, { status: 204 }); }
+			if (init?.method === "PUT") { puts.push("put"); return new Response(null, { status: 204, headers: { ETag: "r2" } }); }
+			return here ? Response.json(project("b", new Date(0)), { headers: { ETag: "r1" } }) : new Response("missing", { status: 404 });
+		}) as typeof fetch;
+		try {
+			await adapter.get("b");
+			await adapter.remove("b");
+			await expect(adapter.set({ key: "b", value: project("b", new Date(0)) as any })).rejects.toThrow("deleted");
+			expect(await adapter.get("b")).toBeNull();
+			here = true;
+			expect(await adapter.get("b")).not.toBeNull();
+			await adapter.set({ key: "b", value: project("b", new Date(0)) as any });
+			expect(puts).toEqual(["put"]);
+			// A delete while it is read stands.
+			const reading = adapter.get("b");
+			(adapter as any).gone.add("b");
+			await reading;
+			await expect(adapter.set({ key: "b", value: project("b", new Date(0)) as any })).rejects.toThrow("deleted");
+		} finally {
+			globalThis.fetch = realFetch;
+		}
+
+		const editor = await load(project("a", new Date(0)));
+		const disk = memoryDisk([project("a", new Date(0)), project("b", new Date(0))]);
+		stub({ deleteProject: async ({ id }: { id: string }) => { disk.files.delete(id); }, deleteProjectMedia: async () => {} });
+		await editor.project.deleteProjects({ ids: ["b"] });
+		await expect(editor.project.loadProject({ id: "b" })).rejects.toThrow("not found");
+		disk.files.set("b", project("b", new Date(0)) as any);
+		await editor.project.loadProject({ id: "b" });
+		expect(editor.project.getActive().metadata.id).toBe("b");
+	});
+
 	test("closing the editor while another project is read: it does not open after the close", async () => {
 		const editor = await load(project("a", new Date(0)));
 		const disk = memoryDisk([project("a", new Date(0)), project("b", new Date(0))]);
@@ -2732,6 +2771,7 @@ describe("the open project changed elsewhere", () => {
 		const editor = await load(project("a", new Date(0)));
 		const disk = memoryDisk([project("a", new Date(0))]);
 		edit(editor, "a: unsaved");
+		disk.files.delete("a");
 		expect(editor.project.deletedElsewhere("b")).toBe(false);
 		expect(editor.project.deletedElsewhere("a")).toBe(true);
 		await wait(20);

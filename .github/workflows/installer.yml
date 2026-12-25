@@ -72,6 +72,31 @@ jobs:
           if (@(& $git -C "$place\bopcut" rev-list HEAD) -notcontains $installed) { throw "still the older version" }
           if ((& $git -C "$place\bopcut" config bopcut.prebuilt) -ne "true") { throw "it would build its own editor" }
 
+      # What a closed window leaves of the clone: Git's folder with a lock, and a few files.
+      - name: Installing again goes on with a download that was stopped
+        run: |
+          $place = Join-Path $env:RUNNER_TEMP "place"
+          $env:Path = "$place\tools\git\cmd;$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+          $half = Join-Path $env:RUNNER_TEMP "half"
+          git init --quiet $half
+          git -C $half config remote.origin.url https://github.com/bohanyt/bopcut
+          Set-Content "$half\.git\index.lock" ""
+          Set-Content "$half\README.md" "half"
+          Set-Content "$half\mine.txt" "mine"
+          & script\install.ps1 -Dir $half -ToolsDir "$place\tools" -NoExtras -NoShortcut -NoStart
+          if ((git -C $half branch --show-current) -ne "main") { throw "not on main" }
+          if ((git -C $half status --porcelain) -ne "?? mine.txt") { throw "not whole: $(git -C $half status --porcelain)" }
+          if ((git -C $half rev-parse --abbrev-ref "main@{upstream}") -ne "origin/main") { throw "it would not update" }
+          if ((git -C $half config bopcut.prebuilt) -ne "true") { throw "it would build its own editor" }
+          if (-not (Test-Path "$half\apps\web\.env.local")) { throw "no settings" }
+          # A new repository of the user's own is not touched.
+          $own = Join-Path $env:RUNNER_TEMP "own"
+          git init --quiet $own
+          Set-Content "$own\README.md" "mine"
+          try { & script\install.ps1 -Dir $own -ToolsDir "$place\tools" -NoExtras -NoShortcut -NoStart } catch { $_.Exception.Message }
+          if ((Get-Content "$own\README.md") -ne "mine") { throw "it changed another repository" }
+          exit 0
+
       # As from the shortcut: with the PATH that Windows keeps. Always the published editor, also while main does not ask for it yet.
       - name: Start, and the agent commands
         env:

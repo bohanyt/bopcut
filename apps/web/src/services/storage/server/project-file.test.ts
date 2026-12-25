@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { localizeErrorDetail } from "@/i18n/error-details";
 import { createTranslator } from "@/i18n/translate";
+import { withProjectLock } from "./files";
 import { openProjectFile, PROJECT_FILE_CUT_OFF, ProjectFileError, projectFileStream } from "./project-file";
 import { END_OF_ARCHIVE, entryHeader, padding, readTar } from "./tar";
 
@@ -21,7 +22,15 @@ async function makeProject() {
 	await writeFile(path.join(folder(), "project.json"), JSON.stringify({ metadata: { id: ID, name: "Trip / day 1" }, scenes: [{ tracks: { main: { elements: [{ mediaId: "m1" }] } } }] }));
 	await writeFile(path.join(folder(), "media", "m1.mp4"), VIDEO);
 	await writeFile(path.join(folder(), "media", "_metadata", "m1.json"), JSON.stringify({ name: "Clip", words: [{ text: "hi" }] }));
-	await writeFile(path.join(folder(), "media", "_removed", "old.mp4"), "undo only");
+	// Removed for Undo as removeMedia does it: the details move, the file and its sound summary stay.
+	await mkdir(path.join(folder(), "media", "_waveforms"), { recursive: true });
+	await writeFile(path.join(folder(), "media", "_removed", "old.json"), JSON.stringify({ name: "Not for others", diskFile: "old.mp4" }));
+	await writeFile(path.join(folder(), "media", "old.mp4"), "undo only");
+	await writeFile(path.join(folder(), "media", "_waveforms", "old.0.bin"), "undo only");
+	// Put back, with the note of its removal not cleared.
+	await writeFile(path.join(folder(), "media", "_removed", "m1.json"), JSON.stringify({ name: "Clip", diskFile: "m1.mp4" }));
+	// A save that was stopped before its file was in place.
+	await writeFile(path.join(folder(), "project.json.0b1f3a52-7a35-4c1e-9f0e-0123456789ab.tmp"), "{");
 	await writeFile(path.join(folder(), "versions", "1.json"), "{}");
 }
 
@@ -35,6 +44,8 @@ async function filesOf(root: string): Promise<Record<string, string>> {
 	return out;
 }
 
+/** What a project file holds of a folder: not the media removed for Undo, nor a write that never got to its place. */
+const shared = (files: Record<string, string>) => Object.fromEntries(Object.entries(files).filter(([name]) => !name.startsWith("media/_removed/") && !/(^|\/)old\./.test(name) && !name.endsWith(".tmp")));
 async function saveBytes(media = true) {
 	const { size, stream, fileName } = await projectFileStream(ID, { media });
 	const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
@@ -68,8 +79,8 @@ describe("a project as one file", () => {
 		await rm(folder(), { recursive: true });
 		// Chunks that cut headers and files anywhere.
 		expect(await openProjectFile(streamOf(bytes, 777))).toEqual({ id: ID, name: "Trip / day 1", media: true });
-		const { "media/_removed/old.mp4": _undo, ...kept } = before;
-		expect(await filesOf(folder())).toEqual(kept);
+		expect(await filesOf(folder())).toEqual(shared(before));
+		expect(Object.keys(shared(before)).sort()).toEqual(["media/_metadata/m1.json", "media/m1.mp4", "project.json", "versions/1.json"]);
 		expect(await leftovers()).toEqual([]);
 	});
 
@@ -118,8 +129,22 @@ describe("a project as one file", () => {
 		const { bytes } = await saveBytes();
 		await rm(folder(), { recursive: true });
 		expect(await openProjectFile(streamOf(bytes))).toEqual({ id: ID, name: "Trip / day 1", media: true, missing: 1 });
-		const { "media/_removed/old.mp4": _undo, ...kept } = before;
-		expect(await filesOf(folder())).toEqual(kept);
+		expect(await filesOf(folder())).toEqual(shared(before));
+	});
+
+	test("it waits for a save in progress, so the timeline and its media are of one moment", async () => {
+		const before = await filesOf(folder());
+		let saving!: Promise<{ bytes: Uint8Array }>;
+		await withProjectLock(ID, async () => {
+			saving = saveBytes();
+			await rm(path.join(folder(), "versions", "1.json"));
+			await new Promise((resolve) => setTimeout(resolve, 30));
+			await writeFile(path.join(folder(), "versions", "1.json"), "{}");
+		});
+		const { bytes } = await saving;
+		await rm(folder(), { recursive: true });
+		await openProjectFile(streamOf(bytes));
+		expect(await filesOf(folder())).toEqual(shared(before));
 	});
 
 	test("a file that would write outside the project folder is refused", async () => {

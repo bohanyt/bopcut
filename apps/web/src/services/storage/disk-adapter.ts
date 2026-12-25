@@ -112,7 +112,7 @@ export class DiskAdapter {
 	private writes = new Map<string, Promise<void>>();
 	/**
 	 * Projects this adapter saw exist and then saw gone (deleted here or in another tab): a write never
-	 * creates them again. Ids are never reused, so a new project is never in here.
+	 * creates them again. One that a later read finds is back (its project file was opened): it is written again.
 	 */
 	private gone = new Set<string>();
 	async get(id: string): Promise<SerializedProject | null> {
@@ -123,6 +123,7 @@ export class DiskAdapter {
 	}
 	/** Reads a project with the revision of that copy (the shared cache can move on meanwhile). */
 	private async read(id: string): Promise<{ value: SerializedProject; revision: string } | null> {
+		const wasGone = this.gone.has(id);
 		const response = await fetch(projectUrl(id), { cache: "no-store" }).catch(serverAway);
 		if (response.status === 404) {
 			if (this.revisions.has(id)) this.gone.add(id);
@@ -131,6 +132,8 @@ export class DiskAdapter {
 			return null;
 		}
 		await checked(response);
+		// Only when it was gone before this read: a delete during the read stands.
+		if (wasGone) this.gone.delete(id);
 		const revision = response.headers.get("etag") ?? "new";
 		this.revisions.set(id, revision);
 		const text = await response.text();

@@ -1,9 +1,10 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { GET, POST } from "../../../app/api/storage/[...slug]/route";
+import { repairProject } from "./damaged";
 import { sweepLeftBehind } from "./files";
 import { keepVersion } from "./versions";
 
@@ -45,6 +46,28 @@ test("a project whose file is damaged stays in the list, and goes on from its la
 	expect(await fs.readFile(file("bare"), "utf8")).toBe("");
 	expect(await call("POST", "projects", "whole", "repair")).toEqual({ repaired: false });
 	expect(await call("POST", "projects", "nobody", "repair")).toEqual({ repaired: false });
+});
+
+test("an earlier version that cannot be written leaves the project listed as damaged, to be tried again", async () => {
+	await store("no-room", 2);
+	await keepVersion("no-room", { kind: "draft" });
+	await fs.writeFile(file("no-room"), "");
+	const damaged = async () => (await call("GET", "projects")).some((each: { damaged?: { id: string } }) => each.damaged?.id === "no-room");
+	expect(await damaged()).toBe(true);
+	const real = fs.writeFile;
+	const full = spyOn(fs, "writeFile").mockImplementation((async (...args: Parameters<typeof real>) => {
+		if (String(args[0]).includes("project.json.")) throw Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" });
+		return real(...args);
+	}) as typeof real);
+	try {
+		await repairProject("no-room").then(() => { throw new Error("it was written"); }, (error) => expect(error.code).toBe("ENOSPC"));
+	} finally {
+		full.mockRestore();
+	}
+	expect(await damaged()).toBe(true);
+	expect((await fs.readdir(path.dirname(file("no-room")))).filter((name) => name.startsWith("project-damaged-"))).toEqual([]);
+	expect(await repairProject("no-room")).toBe(true);
+	expect(await damaged()).toBe(false);
 });
 
 test("what a stopped server left half arrived goes a day later, and nothing else", async () => {
