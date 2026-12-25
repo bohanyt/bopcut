@@ -17,6 +17,7 @@ import { heldParts } from "@/model3d/hold";
 import { movedParts, PART_CHANNELS, partParamDefinition, partParamKey } from "@/model3d/parts";
 import type { ImageElement } from "@/timeline";
 import { ElementParamField } from "./element-params-tab";
+import { ModelFaceFields } from "./model-face-fields";
 import { ModelHoldFields } from "./model-hold-fields";
 import { ModelMotionButtons, canAct } from "./model-motion-buttons";
 
@@ -79,6 +80,7 @@ export function ModelPartsSection({ element, trackId, mediaAsset }: { element: I
 				) : (
 					<SectionFields>
 						{canAct(names) && <ModelMotionButtons element={element} trackId={trackId} />}
+						{names.some((name) => name.startsWith("EyeR_")) && <ModelFaceFields key={mediaAsset.id} element={element} trackId={trackId} mediaAsset={mediaAsset} />}
 						<div className="flex flex-col gap-1.5" data-model-parts>
 							<Label>{t("properties.modelPart")}</Label>
 							<Select value={part} onValueChange={choose} onOpenChange={(open) => { if (open) readHidden(); }}>

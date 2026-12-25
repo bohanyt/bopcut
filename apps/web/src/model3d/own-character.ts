@@ -129,7 +129,8 @@ export function readOwnCharacter(glb: Uint8Array, parts: Readonly<Record<string,
 	const worlds = worldsOf(json);
 
 	const found = new Map<JointName, number>(), wrong: string[] = [];
-	const mouths = known.filter((name) => /^Mouth_./.test(name)) as JointName[];
+	// Not the shapes under them in a file this has written before.
+	const mouths = known.filter((name) => /^Mouth_./.test(name) && !name.includes("_of_file")) as JointName[];
 	for (const name of [...JOINT_NAMES.filter((each) => !(each in ALONG)), ...(Object.keys(ALONG) as JointName[]), ...mouths]) {
 		const wanted = partName(parts[name] ?? name), same = [...worlds.keys()].filter((index) => nodes[index].name && partName(nodes[index].name!) === wanted);
 		// Of several of one name, the bone.
