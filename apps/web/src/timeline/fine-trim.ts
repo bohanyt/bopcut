@@ -8,15 +8,13 @@
 // from a video (Extract audio) goes with it while it is in sync, and captions and transitions follow.
 import type { FrameRate } from "opencut-wasm";
 import { shiftAnimationTimes } from "@/animation/keyframes";
-import type { ScalarAnimationKey, ScalarChannel } from "@/animation/types";
 import { clipSpeed, clipSourceEnd, speedCurve } from "@/retime/curve";
 import type { ElementRef, SceneTracks, TScene, TimelineElement, TimelineTrack } from "@/timeline";
 import { shownSpan } from "@/multicam/angles";
 import { isSeparatedAudioOf, isSourceAudioSeparated } from "@/timeline/audio-separation";
 import { followClipLinks } from "@/timeline/caption-link";
 import { isLockedElement } from "@/timeline/lock";
-import { footageAfterEnd, isContinuationPart, isTransitionPart, transitionPartType, transitionPartsOf } from "@/timeline/transition-link";
-import { SLIDE_IN } from "@/timeline/transition-types";
+import { footageAfterEnd, isContinuationPart, isTransitionPart, transitionPartsOf } from "@/timeline/transition-link";
 import { sameWord, type WordRef } from "@/timeline/word-cuts";
 import type { SourceWord } from "@/media/words";
 import { wordsLater } from "@/text/caption";
@@ -149,31 +147,8 @@ function boundsOf({ tracks, scenes, part, parts, frameTicks }: { tracks: SceneTr
 	return { min, max };
 }
 
-/**
- * The clip's keys after its recording moved under it by `offset`: they stay with the footage, as in a trim.
- * The keys a slide transition gave the clip to come in with stay at its start, with the transition.
- */
-function movedKeys({ tracks, element, offset }: { tracks: SceneTracks; element: TimelineElement; offset: number }): TimelineElement["animations"] {
-	const moved = shiftAnimationTimes({ animations: element.animations, offset: ticks(offset) });
-	if (!moved || offset === 0) return moved;
-	for (const { element: part } of transitionPartsOf({ tracks, elementId: element.id })) {
-		const type = transitionPartType(part);
-		const path = type && SLIDE_IN[type]?.path;
-		const keys = path && (element.animations?.[path] as ScalarChannel | undefined)?.keys;
-		if (!path || !keys) continue;
-		const inOrder = [...keys].sort((a, b) => a.time - b.time);
-		const slideIn = [inOrder[0], inOrder.find((key) => Math.abs(key.time - part.duration) <= 1) ?? inOrder[1]];
-		if (!slideIn[1] || slideIn[0] === slideIn[1] || slideIn[0].time !== 0) continue;
-		const channel = moved[path] as ScalarChannel;
-		const rest = channel.keys.filter((key) => !slideIn.some(({ id }) => id === key.id) && !slideIn.some(({ time }) => time === key.time));
-		const all: ScalarAnimationKey[] = [...slideIn, ...rest].sort((a, b) => a.time - b.time);
-		return { ...moved, [path]: { ...channel, keys: all } };
-	}
-	return moved;
-}
-
 /** The clip after its part in an edit of `delta` ticks of the timeline. */
-function changed({ tracks, part: { element, role }, delta }: { tracks: SceneTracks; part: Part; delta: number }): TimelineElement {
+function changed({ part: { element, role }, delta }: { part: Part; delta: number }): TimelineElement {
 	if (role === "move") return { ...element, startTime: ticks(element.startTime + delta) };
 	const recording = recordingLength(element);
 	if (role === "end") {
@@ -186,7 +161,8 @@ function changed({ tracks, part: { element, role }, delta }: { tracks: SceneTrac
 		};
 	}
 	const trimStart = Math.max(0, Math.round(element.trimStart + clipSpeed(element).sourceAt(delta)));
-	const animations = movedKeys({ tracks, element, offset: -delta });
+	// They stay with the footage, as in a trim (a slide-in stays at the clip's start: followClipLinks).
+	const animations = shiftAnimationTimes({ animations: element.animations, offset: ticks(-delta) });
 	if (role === "start") {
 		const next = { ...element, startTime: ticks(element.startTime + delta), duration: ticks(element.duration - delta), trimStart: ticks(trimStart), animations } as TimelineElement;
 		// A caption that now starts before its own beginning: its words, which count from there, stay on the speech.
@@ -207,7 +183,7 @@ function withElements(tracks: SceneTracks, next: ReadonlyMap<string, TimelineEle
  * Starts a roll, slip or slide. A roll moves the cut at the clip's start, or with `edge: "end"` the one at
  * its end. `sound: false` leaves the video's separated sound where it is.
  */
-export function startFineTrim({ tracks, scenes, kind, ref, edge = "start", sound = true, fps }: {
+export function startFineTrim({ tracks, scenes, kind, ref, edge = "start", sound = true, space, fps }: {
 	tracks: SceneTracks;
 	/** All scenes of the project, for how much recording a multicam clip's angle has. */
 	scenes?: readonly TScene[];
@@ -215,6 +191,8 @@ export function startFineTrim({ tracks, scenes, kind, ref, edge = "start", sound
 	ref: ElementRef;
 	edge?: "start" | "end";
 	sound?: boolean;
+	/** In a 3D scene. */
+	space?: boolean;
 	fps: FrameRate;
 }): FineTrim | FineTrimRefusal {
 	const frameTicks = frameTicksOf(fps);
@@ -275,8 +253,8 @@ export function startFineTrim({ tracks, scenes, kind, ref, edge = "start", sound
 			const limit = wanted < min ? back.limit : wanted > max ? on.limit : null;
 			if (frames === 0) return { frames: 0, tracks, limit };
 			const delta = Math.round(frames * frameTicks);
-			const next = new Map(parts.map((member) => [member.element.id, changed({ tracks, part: member, delta })] as const));
-			return { frames, tracks: followClipLinks({ before: tracks, after: withElements(tracks, next) }), limit };
+			const next = new Map(parts.map((member) => [member.element.id, changed({ part: member, delta })] as const));
+			return { frames, tracks: followClipLinks({ before: tracks, after: withElements(tracks, next), space }), limit };
 		},
 	};
 }

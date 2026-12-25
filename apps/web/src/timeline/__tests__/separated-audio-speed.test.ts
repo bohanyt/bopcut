@@ -56,6 +56,27 @@ test("the extracted sound follows the video's new speed, and Undo puts both back
 	expect((element("clip-audio") as AudioElement).retime).toBeUndefined();
 });
 
+test("with ripple, the sound taken out of the later videos moves with them", () => {
+	for (const [rate, at] of [[2, 2], [0.5, 8]]) {
+		const { editor, element } = setup({ musicAt: 20 });
+		const { tracks } = editor.scenes.getActiveScene();
+		const later = { ...video("later", 4, 3), isSourceAudioEnabled: false } as VideoElement;
+		const sound = { ...buildSeparatedAudioElement({ sourceElement: later }), id: "later-audio" } as AudioElement;
+		// Its own sound track, and one the first video's sound is on.
+		for (const own of [true, false]) {
+			editor.timeline.updateTracks({
+				...tracks, main: { ...tracks.main, elements: [...tracks.main.elements, later] },
+				audio: own ? [{ ...tracks.audio[0], elements: [sound] }] : [{ ...tracks.audio[0], elements: [tracks.audio[0].elements[0], sound] }],
+			});
+			editor.command.rippleScope = "main";
+			editor.timeline.updateElementRetime({ trackId: "t-main", elementId: "clip", retime: { rate } });
+			expect([seconds(element("later").startTime), seconds(element("later-audio").startTime)]).toEqual([at, at]);
+			editor.command.undo();
+			expect(seconds(element("later-audio").startTime)).toBe(4);
+		}
+	}
+});
+
 test("pieces of it after a split keep their place in the picture", () => {
 	const { editor, element } = setup({ split: true });
 	editor.timeline.updateElementRetime({ trackId: "t-main", elementId: "clip", retime: { rate: 2 } });

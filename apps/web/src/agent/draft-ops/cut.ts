@@ -81,7 +81,7 @@ export function freezeOp(ctx: DraftContext, op: OpOf<"freeze">, result: any): vo
 	assertNotStale({ base, now, sceneId: rootSceneId, element: clip, fields: "all", scenes: ctx.list });
 	const frozen = editTracks(rootSceneId, (tracks) => {
 		const out = freezeFrameTracks({
-			tracks, trackId: hit.track.id, elementId: clip.id, at: point.at, duration: point.duration, mediaId: loaded.id, newId: generateUUID, ripple,
+			tracks, trackId: hit.track.id, elementId: clip.id, at: point.at, duration: point.duration, mediaId: loaded.id, newId: generateUUID, ripple, space: ctx.sceneOf(rootSceneId).space === "3d",
 		});
 		if (!out) throw new Error("freeze: the clip could not be split there");
 		// Later ops can tell the parts apart: the still and the part after get their own agentIds, numbered

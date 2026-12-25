@@ -12,7 +12,7 @@ import { type ElementRecord, StaleError, assertNotStale, assertRippleNotStale, f
 import { calculateTotalDuration, type Bookmark, type SceneTracks, type TScene, type TimelineElement } from "@/timeline";
 import { mediaTime, type MediaTime, TICKS_PER_SECOND } from "@/wasm";
 import { isCompoundElement, relocateVisualCompounds, sceneHasVisualContent, syncCompoundDurations } from "@/timeline/compound";
-import { applyRippleAdjustments, computeRippleAdjustments } from "@/ripple";
+import { rippleEveryTrack } from "@/timeline/track-gaps";
 import { hasPlace } from "@/attach/links";
 import { type AgentAttachTo, attachAgentClips, parseAttachTo } from "./attach";
 import { followClipLinks } from "@/timeline/caption-link";
@@ -530,7 +530,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor: mediaOf,
 		const out = edit(tracks);
 		if (out === false) return out;
 		keepUntouchedElements(scene.tracks, tracks);
-		let next = ripple && !noRipple ? applyRippleAdjustments({ tracks, adjustments: computeRippleAdjustments({ beforeTracks: scene.tracks, afterTracks: tracks }) }) : tracks;
+		let next = ripple && !noRipple ? rippleEveryTrack({ before: scene.tracks, after: tracks }) : tracks;
 		if (next !== tracks && activeKeep) {
 			const starts = new Map(orderedTracks(tracks).flatMap((track) => track.elements
 				.filter((element) => element.id === operation.fixedStartId || (element.agentId && element.humanFields?.includes("start")))

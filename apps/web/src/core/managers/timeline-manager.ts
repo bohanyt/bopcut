@@ -25,8 +25,7 @@ import { findTrackInSceneTracks } from "@/timeline/track-element-update";
 import { canTrackHaveAudio } from "@/timeline/track-capabilities";
 import { trackAudioFx } from "@/media/track-sound";
 import { applyElementRetime, applyElementUpdates, type ElementUpdate } from "@/timeline/update-pipeline";
-import { applyRippleAdjustments, computeRippleAdjustments } from "@/ripple";
-import { rippleMain } from "@/timeline/track-gaps";
+import { rippleEveryTrack, rippleMain } from "@/timeline/track-gaps";
 import { type AttachFailure, attachFailure, attachMoment, reattached } from "@/attach/links";
 import { withNewController } from "@/attach/targets";
 import { followClipLinks } from "@/timeline/caption-link";
@@ -336,11 +335,11 @@ export class TimelineManager {
 	}
 
 	/** Starts a roll, slip or slide (see timeline/fine-trim), or says why it cannot; a locked clip is told to the person. */
-	startFineTrim(request: Omit<Parameters<typeof startFineTrim>[0], "tracks" | "scenes" | "fps">): FineTrim | FineTrimRefusal {
-		const tracks = this.editor.scenes.getActiveSceneOrNull()?.tracks;
+	startFineTrim(request: Omit<Parameters<typeof startFineTrim>[0], "tracks" | "scenes" | "space" | "fps">): FineTrim | FineTrimRefusal {
+		const scene = this.editor.scenes.getActiveSceneOrNull();
 		const fps = this.editor.project.getActiveOrNull()?.settings.fps;
-		if (!tracks || !fps) return { refused: "missing", elementId: request.ref.elementId };
-		const trim = startFineTrim({ ...request, tracks, scenes: this.editor.scenes.getScenes(), fps });
+		if (!scene || !fps) return { refused: "missing", elementId: request.ref.elementId };
+		const trim = startFineTrim({ ...request, tracks: scene.tracks, scenes: this.editor.scenes.getScenes(), space: scene.space === "3d", fps });
 		if ("refused" in trim && trim.refused === "locked") toastLockedClips(1);
 		return trim;
 	}
@@ -1319,10 +1318,7 @@ export class TimelineManager {
 		});
 		const scope = this.editor.command.rippleNow;
 		const preview = scope === "all"
-			? applyRippleAdjustments({
-				tracks: afterTracks,
-				adjustments: computeRippleAdjustments({ beforeTracks, afterTracks }),
-			})
+			? rippleEveryTrack({ before: beforeTracks, after: afterTracks })
 			: (scope === "main" && rippleMain({ before: beforeTracks, after: afterTracks })?.tracks) || afterTracks;
 		this.previewTrackChanges(beforeTracks, preview);
 	}

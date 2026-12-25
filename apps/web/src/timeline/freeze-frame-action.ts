@@ -64,6 +64,7 @@ export async function freezeFrameAtPlayhead(editor: EditorCore, { seconds = DEFA
 			tracks, trackId: ref.trackId, elementId: ref.elementId, at, duration, mediaId: still.id, newId: generateUUID,
 			// Ripple here moves the other tracks too, which ripple on Main leaves alone.
 			ripple: editor.command.rippleScope === "all",
+			space: editor.scenes.getActiveScene().space === "3d",
 		});
 		if (!result) return "noClip";
 		editor.command.execute({

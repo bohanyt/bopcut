@@ -72,7 +72,7 @@ export function shareOutCutCaptions({ tracks, voices, after, cut, later }: {
 }
 
 /** Whether the caption itself was changed by the edit (moved, trimmed, retyped): then it is left as the edit made it. */
-function changedByEdit(before: TimelineElement, after: TimelineElement): boolean {
+export function changedByEdit(before: TimelineElement, after: TimelineElement): boolean {
 	return before.startTime !== after.startTime || before.duration !== after.duration || before.trimStart !== after.trimStart
 		|| (before as TextElement).caption !== (after as TextElement).caption || before.params.content !== after.params.content;
 }

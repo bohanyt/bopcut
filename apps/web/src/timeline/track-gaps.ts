@@ -2,10 +2,12 @@
 // length, as ripple editing does after a delete (#1722). Time before a track's first clip is where that
 // clip was placed, not a gap (pure).
 import { applyRippleAdjustments, computeRippleAdjustments } from "@/ripple";
+import { elementsById } from "@/attach/follow";
+import { withClips } from "@/attach/links";
 import type { SceneTracks, TimelineElement, TimelineTrack, VideoElement } from "@/timeline";
 import { isSeparatedAudioOf } from "@/timeline/audio-separation";
-import { followClipLinks, isLinkedCaption } from "@/timeline/caption-link";
-import { isLockedElement } from "@/timeline/lock";
+import { changedByEdit, followClipLinks, isLinkedCaption } from "@/timeline/caption-link";
+import { followSeparatedAudio } from "@/timeline/separated-audio-follow";
 import { updateTrackInSceneTracks } from "@/timeline/track-element-update";
 import { isTransitionPart, transitionSourceId } from "@/timeline/transition-link";
 import { mediaTime } from "@/wasm";
@@ -138,7 +140,61 @@ export function rippleMain({ before, after }: { before: SceneTracks; after: Scen
 	const { tracks, moved } = shiftAfterGaps({ tracks: after, track: after.main, gaps });
 	// A clip new on Main had nothing with it on other tracks to leave behind.
 	const was = new Set(before.main.elements.map(({ id }) => id));
-	return moved.length > 0 ? { tracks, was: after, moved: moved.filter(({ id }) => was.has(id)) } : null;
+	if (moved.length === 0) return null;
+	return { tracks: goneWithTheirClips({ before, after, tracks, anchors: anchorsElsewhere(after) }), was: after, moved: moved.filter(({ id }) => was.has(id)) };
+}
+
+/** The captions and transition parts a clip on another track places, each with that clip's id. Locked ones follow nothing. */
+function anchorsElsewhere(tracks: SceneTracks): Map<string, string> {
+	const trackOf = new Map(tracksOf(tracks).flatMap((track) => track.elements.map(({ id }) => [id, track.id] as const)));
+	const anchors = new Map<string, string>();
+	for (const track of tracksOf(tracks)) {
+		if (track.locked) continue;
+		for (const element of track.elements) {
+			if (element.locked) continue;
+			const anchor = isLinkedCaption(element) ? element.captionOf
+				: element.transitionOf ?? (isTransitionPart(element) ? transitionSourceId({ tracks, part: element }) : undefined);
+			const on = anchor !== undefined && trackOf.get(anchor);
+			if (anchor !== undefined && on && on !== track.id) anchors.set(element.id, anchor);
+		}
+	}
+	return anchors;
+}
+
+/**
+ * The tracks after ripple (`after` to `tracks`) with each caption and transition part that the edit itself changed or
+ * made gone as far as the clip that places it: those keep the place the edit gave them, so nothing else takes them
+ * along. What the edit left alone follows its clip on its own (followClipLinks, by the caller).
+ */
+function goneWithTheirClips({ before, after, tracks, anchors }: { before: SceneTracks; after: SceneTracks; tracks: SceneTracks; anchors: ReadonlyMap<string, string> }): SceneTracks {
+	if (anchors.size === 0) return tracks;
+	const was = elementsById(before), edited = elementsById(after), now = elementsById(tracks);
+	return withClips(tracks, (element) => {
+		const anchor = anchors.get(element.id);
+		const from = anchor !== undefined && edited.get(anchor), to = anchor !== undefined && now.get(anchor);
+		if (!from || !to || from.startTime === to.startTime) return element;
+		const old = was.get(element.id);
+		if (old && (isLinkedCaption(element) ? !changedByEdit(old, element) : old.startTime === element.startTime)) return element;
+		return { ...element, startTime: mediaTime({ ticks: Math.max(0, element.startTime + to.startTime - from.startTime) }) };
+	});
+}
+
+/**
+ * Ripple editing on every track: on each, the clips after what an edit freed move back over it. Captions and
+ * transition parts that a clip on another track places stay with it (followClipLinks, by the caller), whatever was
+ * freed on their own track. `after` comes back as it is when nothing was freed.
+ */
+export function rippleEveryTrack({ before, after }: { before: SceneTracks; after: SceneTracks }): SceneTracks {
+	const adjustments = computeRippleAdjustments({ beforeTracks: before, afterTracks: after });
+	if (adjustments.length === 0) return after;
+	// Held as locked ones are, then put back as they were.
+	const anchors = anchorsElsewhere(after);
+	const held = withClips(after, (element) => (anchors.has(element.id) ? { ...element, locked: true } : element));
+	const rippled = applyRippleAdjustments({ tracks: held, adjustments });
+	if (held === after) return rippled;
+	const there = elementsById(after);
+	const tracks = withClips(rippled, (element) => (anchors.has(element.id) ? there.get(element.id)! : element));
+	return goneWithTheirClips({ before, after, tracks, anchors });
 }
 
 /**
@@ -168,47 +224,4 @@ function startTrimGaps(before: TimelineTrack, after: TimelineTrack): TrackGap[] 
 			(other.id !== clip.id && other.startTime < clip.startTime ? Math.max(reach, endOf(other)) : reach), old.startTime as number);
 		return from < clip.startTime ? [{ trackId: after.id, from, to: clip.startTime as number }] : [];
 	});
-}
-
-/**
- * Moves the separated audio of each moved video by as much as the video moved, on its own track: a piece
- * that is locked, or that would land on another clip there, stays.
- */
-export function followSeparatedAudio({ tracks, before, moved }: {
-	tracks: SceneTracks;
-	before: Map<string, TimelineElement>;
-	moved: TimelineElement[];
-}): { tracks: SceneTracks; moved: number } {
-	const videos = moved.flatMap((element) => {
-		const was = before.get(element.id);
-		return was?.type === "video" ? [{ was, by: was.startTime - element.startTime }] : [];
-	});
-	if (videos.length === 0) return { tracks, moved: 0 };
-	let count = 0;
-	const audio = tracks.audio.map((track) => {
-		const shifts = new Map<string, number>();
-		for (const piece of track.elements) {
-			if (isLockedElement(track, piece)) continue;
-			const video = videos.find(({ was }) => was.type === "video" && isSeparatedAudioOf({ audio: piece, video: was }));
-			if (video) shifts.set(piece.id, video.by);
-		}
-		if (shifts.size === 0) return track;
-		let elements = track.elements.map((piece) => {
-			const by = shifts.get(piece.id);
-			return by === undefined ? piece : { ...piece, startTime: mediaTime({ ticks: piece.startTime - by }) };
-		});
-		// A piece that would overlap another clip there keeps its place; one by one, as putting one back
-		// can put it under another that moved.
-		const overlaps = (a: TimelineElement, b: TimelineElement) => a.id !== b.id && a.startTime < endOf(b) && endOf(a) > b.startTime;
-		for (;;) {
-			const clash = elements.findIndex((piece, index) => piece !== track.elements[index] && elements.some((other) => overlaps(piece, other)));
-			if (clash < 0) break;
-			elements = elements.map((piece, index) => (index === clash ? track.elements[index] : piece));
-		}
-		const movedHere = elements.filter((piece, index) => piece !== track.elements[index]).length;
-		if (movedHere === 0) return track;
-		count += movedHere;
-		return { ...track, elements };
-	});
-	return count === 0 ? { tracks, moved: 0 } : { tracks: { ...tracks, audio }, moved: count };
 }

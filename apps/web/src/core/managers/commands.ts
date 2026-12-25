@@ -5,9 +5,9 @@ import type { EditorCore } from "@/core";
 import type { Command, CommandResult } from "@/commands";
 import type { EditorSelectionSnapshot } from "@/selection/editor-selection";
 import type { SelectedKeyframeRef } from "@/animation/types";
-import { applyRippleAdjustments, computeRippleAdjustments, type RippleScope, ripplesOn } from "@/ripple";
+import { type RippleScope, ripplesOn } from "@/ripple";
 import { followClipLinks } from "@/timeline/caption-link";
-import { leftBehind, rippleMain, type RippledMain } from "@/timeline/track-gaps";
+import { leftBehind, rippleEveryTrack, rippleMain, type RippledMain } from "@/timeline/track-gaps";
 import type { SceneTracks, TScene } from "@/timeline/types";
 import { applyOps, diffScenes, invertOps } from "@/sync/ops";
 import { followProperties, scenesUpToDate } from "@/timeline/property-follow";
@@ -517,19 +517,8 @@ export class CommandManager {
 			this.editor.timeline.updateTracks(closed.tracks);
 			return;
 		}
-		const adjustments = computeRippleAdjustments({
-			beforeTracks,
-			afterTracks,
-		});
-		if (adjustments.length === 0) {
-			return;
-		}
-
-		const tracksWithRipple = applyRippleAdjustments({
-			tracks: afterTracks,
-			adjustments,
-		});
-		this.editor.timeline.updateTracks(tracksWithRipple);
+		const rippled = rippleEveryTrack({ before: beforeTracks, after: afterTracks });
+		if (rippled !== afterTracks) this.editor.timeline.updateTracks(rippled);
 	}
 
 	/**

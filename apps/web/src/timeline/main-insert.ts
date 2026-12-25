@@ -4,7 +4,8 @@
 import type { SceneTracks, TimelineElement } from "@/timeline";
 import { followClipLinks } from "@/timeline/caption-link";
 import { isLockedElement } from "@/timeline/lock";
-import { followSeparatedAudio, placedByOtherTracks } from "@/timeline/track-gaps";
+import { followSeparatedAudio } from "@/timeline/separated-audio-follow";
+import { placedByOtherTracks } from "@/timeline/track-gaps";
 import { mediaTime } from "@/wasm";
 
 const endOf = (element: TimelineElement) => element.startTime + element.duration;
