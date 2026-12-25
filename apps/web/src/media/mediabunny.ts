@@ -1,8 +1,10 @@
 import {
+	AdtsInputFormat,
 	AudioSampleSink,
 	type Input,
 	IsobmffInputFormat,
 	type InputVideoTrack,
+	Mp3InputFormat,
 } from "mediabunny";
 import { EXPORT_SAMPLE_RATE as SAMPLE_RATE, mixTimelineAudio } from "@/media/audio-mixdown";
 import type { SceneTracks, TScene } from "@/timeline";
@@ -27,9 +29,17 @@ export type VideoFileData = {
 	thumbnailUrl: string | null;
 };
 
-/** The audio track's length read from the file itself, NaN when it cannot be read. */
-export function readAudioDuration({ file, signal }: { file: MediaFile; signal?: AbortSignal }): Promise<number> {
+/**
+ * The audio track's length read from the file itself, NaN when it cannot be read. `guessed`: only for MP3 and raw AAC,
+ * else NaN. Without a header that tells it, the browser's player guesses their length from the first moments, and a
+ * recording that starts quietly came out twice as long. Counting an hour of them takes under a second.
+ */
+export function readAudioDuration({ file, guessed = false, signal }: { file: MediaFile; guessed?: boolean; signal?: AbortSignal }): Promise<number> {
 	return withVideoInput(file, signal, async (input) => {
+		if (guessed) {
+			const format = await input.getFormat();
+			if (!(format instanceof Mp3InputFormat || format instanceof AdtsInputFormat)) return Number.NaN;
+		}
 		const track = await input.getPrimaryAudioTrack();
 		return track ? await track.computeDuration() : Number.NaN;
 	}).catch((error) => {

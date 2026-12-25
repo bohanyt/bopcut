@@ -504,8 +504,9 @@ async function readMediaFile({
 			}
 			url = mediaFileUrl(file);
 			// The browser's player reads the length, or the file itself where the player cannot: a stream
-			// without a duration header (WebM/Opus, Ogg, some MP3s) reports Infinity.
-			duration = await getAudioDuration({ url, signal }).catch((error: unknown) => {
+			// without a duration header (WebM/Opus, Ogg) reports Infinity. Of an MP3 or raw AAC it is read first, as the player may guess.
+			duration = await readAudioDuration({ file, guessed: true, signal });
+			if (!(duration > 0)) duration = await getAudioDuration({ url, signal }).catch((error: unknown) => {
 				signal.throwIfAborted();
 				if (error instanceof Error && error.message === "Could not load media") return Number.NaN;
 				throw error;
