@@ -376,12 +376,14 @@ test("a chosen microphone that is busy leaves the others to choose from", async 
 		if (deviceId === "usb") throw Object.assign(new Error("busy"), { name: "NotReadableError" });
 		return { sampleRate: 48000, inputLatency: 0, outputLatency: 0, deviceId, getTime: () => 1, start: () => {}, stop: async () => ({ chunks: [], complete: true }), close() {} } as unknown as MicrophoneInput;
 	}, 1, 20);
+	// Chosen and remembered the last time.
+	let kept = JSON.stringify({ deviceId: "usb" });
+	const storage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+	Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: () => kept, setItem: (_: string, value: string) => { kept = value; } } });
 	const descriptor = Object.getOwnPropertyDescriptor(navigator, "mediaDevices");
 	Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { enumerateDevices: async () => [{ kind: "audioinput", deviceId: "usb", label: "USB" }, { kind: "audioinput", deviceId: "built-in", label: "Built-in" }] } });
 	const settled = async (done: () => boolean) => { for (let i = 0; i < 50 && !done(); i++) await Bun.sleep(1); };
 	try {
-		// Chosen and remembered the last time.
-		(manager as unknown as { savePreferences(change: { deviceId: string }): void }).savePreferences({ deviceId: "usb" });
 		manager.openSetup();
 		await settled(() => !!manager.getSnapshot().error);
 		expect(manager.getSnapshot().ready).toBe(false);
@@ -391,8 +393,9 @@ test("a chosen microphone that is busy leaves the others to choose from", async 
 		expect(manager.getSnapshot()).toMatchObject({ ready: true, error: null });
 		expect(tried).toEqual(["usb", "built-in"]);
 	} finally {
-		manager.changePreferences({ deviceId: "" });
 		manager.dispose();
+		if (storage) Object.defineProperty(globalThis, "localStorage", storage);
+		else Reflect.deleteProperty(globalThis, "localStorage");
 		if (descriptor) Object.defineProperty(navigator, "mediaDevices", descriptor);
 		else Reflect.deleteProperty(navigator, "mediaDevices");
 	}
