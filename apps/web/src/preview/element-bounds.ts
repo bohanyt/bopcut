@@ -256,6 +256,15 @@ export function getEdgeHandlePosition({
 	};
 }
 
+/** Of a text drawn to one side of its place (aligned left or right): how far its box's middle is from there. */
+function textMiddle(bounds: ElementBounds, { position, rotate, scaleX, scaleY }: Transform, canvas: { width: number; height: number }): Pick<ElementWithBounds, "middle"> {
+	const [x, y] = [bounds.cx - canvas.width / 2 - position.x, bounds.cy - canvas.height / 2 - position.y];
+	if (Math.hypot(x, y) < 0.01 || !scaleX || !scaleY) return {};
+	const radians = (rotate * Math.PI) / 180;
+	const [cos, sin] = [Math.cos(radians), Math.sin(radians)];
+	return { middle: { x: (x * cos + y * sin) / scaleX, y: (y * cos - x * sin) / scaleY } };
+}
+
 export function getVisibleElementsWithBounds({
 	tracks,
 	currentTime,
@@ -334,6 +343,7 @@ export function getVisibleElementsWithBounds({
 					elementId: element.id,
 					element,
 					bounds,
+					...(element.type === "text" && textMiddle(bounds, shownTransform({ element, localTime, tracks, space }), canvasSize)),
 				});
 			}
 		}

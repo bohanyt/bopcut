@@ -438,4 +438,13 @@ describe("preview groups", () => {
 		c.onPointerUp(f.event(600, 500));
 		c.destroy();
 	});
+	test("a group turned past its left side turns the short way", () => {
+		const f = fixture();
+		f.selection.setSelected([{ trackId: "t", elementId: "a" }, { trackId: "t", elementId: "b" }]);
+		const c = createTransformController(f);
+		c.onRotationPointerDown({ event: f.event(400, 490) });
+		c.onPointerMove({ event: f.event(400, 510) });
+		for (const { updates } of f.updates()) expect(updates.params["transform.rotate"]).toBeCloseTo(-11.42, 1);
+		c.destroy();
+	});
 });

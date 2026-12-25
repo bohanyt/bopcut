@@ -1,8 +1,9 @@
 import { expect, mock, test } from "bun:test";
 import { createCanvas, GlobalFonts } from "@napi-rs/canvas";
-import { getElementBounds } from "@/preview/element-bounds";
+import { getElementBounds, getVisibleElementsWithBounds, shownTransform } from "@/preview/element-bounds";
+import { placeAround } from "@/preview/transform-gesture";
 import { hitTest } from "@/preview/hit-test";
-import type { TextElement } from "@/timeline";
+import type { SceneTracks, TextElement } from "@/timeline";
 import { type MediaTime, TICKS_PER_SECOND } from "@/wasm";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
@@ -69,4 +70,32 @@ test("deleting every character on the canvas leaves no text, not a line break", 
 	expect(editedText("")).toBe("");
 	expect(editedText("Two\nlines")).toBe("Two\nlines");
 	expect(editedText("\n\n")).toBe("\n\n");
+});
+
+test("a text aligned to one side is resized and turned around the middle of its box", () => {
+	const shared = globalThis.OffscreenCanvas;
+	Object.assign(globalThis, { OffscreenCanvas: class { getContext() { return ctx; } } });
+	try {
+		for (const textAlign of ["left", "right", "center"]) {
+			const plain = textElement("A long line of text");
+			const params = { ...plain.params, textAlign, "transform.positionX": 40, "transform.positionY": -30, "transform.rotate": 30, "transform.scaleX": 1.2, "transform.scaleY": 0.8 };
+			const element = { ...plain, params } as TextElement;
+			const tracks = { overlay: [{ id: "t", type: "text", name: "T", hidden: false, elements: [element] }], main: { id: "m", type: "video", elements: [] }, audio: [] } as unknown as SceneTracks;
+			const [seen] = getVisibleElementsWithBounds({ tracks, currentTime: 0, canvasSize, mediaAssets: [] });
+			const from = shownTransform({ element, localTime: 0, tracks });
+			if (textAlign === "center") {
+				expect(seen.middle).toBeUndefined();
+				continue;
+			}
+			expect(Math.abs(seen.middle?.x ?? 0)).toBeGreaterThan(100);
+			const change = { scaleX: 2, scaleY: 1.5, rotate: 75 };
+			const place = placeAround(seen.middle, from, change);
+			const changed = { ...element, params: { ...params, ...place, "transform.scaleX": 2, "transform.scaleY": 1.5, "transform.rotate": 75 } } as TextElement;
+			const after = getElementBounds({ element: changed, canvasSize, localTime: 0, textContext: ctx });
+			expect(after?.cx).toBeCloseTo(seen.bounds.cx, 4);
+			expect(after?.cy).toBeCloseTo(seen.bounds.cy, 4);
+		}
+	} finally {
+		Object.assign(globalThis, { OffscreenCanvas: shared });
+	}
 });

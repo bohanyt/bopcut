@@ -2,8 +2,10 @@ import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
 import { Window } from "happy-dom";
 import { act } from "react";
 import type { Root } from "react-dom/client";
+import { resolveAnimationPathValueAtTime } from "@/animation";
 import type { ElementRef, GraphicElement, TimelineElement } from "@/timeline";
 import { fixture, rect, scene, t } from "@/timeline/__tests__/compound-fixtures";
+import { mediaTime } from "@/wasm";
 import { CONTROLLER_ID } from "./controller";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
@@ -12,13 +14,14 @@ const { EditorCore } = await import("@/core");
 const { LocaleProvider } = await import("@/i18n/provider");
 const { getElementBounds, getVisibleElementsWithBounds } = await import("@/preview/element-bounds");
 const { FrameAlignButtons, frameAlignShift } = await import("@/components/editor/panels/properties/components/frame-align");
+const { ScaleFields } = await import("@/components/editor/panels/properties/components/scale-fields");
 const { MultiTransformControl } = await import("@/components/editor/panels/properties/components/multi-transform");
 const { getPropertiesConfig } = await import("@/components/editor/panels/properties/registry");
 const { getElementParam } = await import("@/params/registry");
 const { canPutIn3dScene } = await import("@/timeline/scene3d");
 
 const dom = new Window();
-const globals = { window: dom, document: dom.document, navigator: dom.navigator, Node: dom.Node, HTMLElement: dom.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true };
+const globals = { window: dom, document: dom.document, navigator: dom.navigator, Node: dom.Node, HTMLElement: dom.HTMLElement, HTMLInputElement: dom.HTMLInputElement, IS_REACT_ACT_ENVIRONMENT: true };
 const originals = Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
 let root: Root | null = null;
 beforeAll(() => { for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { configurable: true, writable: true, value }); });
@@ -80,6 +83,36 @@ test("the align buttons put an attached clip at the edge where it is seen, whate
 	expect(clip(editor, BOX).params["transform.positionX"]).toBeCloseTo(100, 6);
 	editor.command.undo();
 	expect(clip(editor, BOX).params["transform.positionX"]).toBe(100);
+});
+
+test("with the playhead past a clip, aligning it or typing its size moves all its keyframes: a plain value would not show", async () => {
+	const editor = setup();
+	const { startTime, duration } = clip(editor, BOX);
+	editor.timeline.updateElements({ updates: [{ ...BOX, patch: { attachedTo: undefined } }] });
+	editor.timeline.upsertKeyframes({ keyframes: ([["transform.positionX", -200, 100], ["transform.scaleX", 0.1, 0.2], ["transform.scaleY", 0.1, 0.2]] as const)
+		.flatMap(([propertyPath, first, last]) => [{ ...BOX, propertyPath, time: mediaTime({ ticks: 0 }), value: first }, { ...BOX, propertyPath, time: duration, value: last }]) });
+	const at = (propertyPath: string) => [0, duration].map((localTime) => Number(resolveAnimationPathValueAtTime({ animations: clip(editor, BOX).animations, propertyPath, localTime, fallbackValue: 0 })));
+	editor.playback.seek({ time: mediaTime({ ticks: startTime + duration + 1 }) });
+	const param = (key: string) => getElementParam({ element: clip(editor, BOX), key })!;
+	await show(<>
+		<FrameAlignButtons element={clip(editor, BOX)} trackId="t-box" xParam={param("transform.positionX")} yParam={param("transform.positionY")} baseX={0} baseY={0} />
+		<ScaleFields element={clip(editor, BOX)} trackId="t-box" xParam={param("transform.scaleX")} yParam={param("transform.scaleY")} baseX={1} baseY={1} />
+	</>);
+	await act(async () => { (dom.document.querySelector('[aria-label="Center horizontally in the frame"]') as unknown as HTMLElement).click(); });
+	const [first, last] = at("transform.positionX");
+	expect(last).toBeCloseTo(0, 6);
+	expect(first).toBeCloseTo(-300, 6);
+	const size = dom.document.querySelector('input[aria-label="Scale"]') as unknown as HTMLInputElement;
+	await act(async () => { size.focus(); });
+	await act(async () => {
+		Object.getOwnPropertyDescriptor(dom.HTMLInputElement.prototype, "value")!.set!.call(size, "40");
+		size.dispatchEvent(new dom.InputEvent("input", { bubbles: true }) as never);
+	});
+	await act(async () => { size.dispatchEvent(new dom.FocusEvent("focusout", { bubbles: true }) as never); });
+	for (const axis of ["X", "Y"]) {
+		const [small, large] = at(`transform.scale${axis}`);
+		expect([small, large]).toEqual([expect.closeTo(0.2, 6), expect.closeTo(0.4, 6)]);
+	}
 });
 
 test("of several clips moved or scaled together, one attached to another goes with that, once", async () => {

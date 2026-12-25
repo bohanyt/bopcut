@@ -579,10 +579,9 @@ export class TransformHandleController {
 		const { cx, cy, start, handle } = session;
 		const dx = start.x - cx,
 			dy = start.y - cy;
-		const angle =
-			handle === "rotation"
-				? Math.atan2(position.y - cy, position.x - cx) - Math.atan2(dy, dx)
-				: 0;
+		const turned = Math.atan2(position.y - cy, position.x - cx) - Math.atan2(dy, dx);
+		// The short way round: past the left side the pointer's angle jumps by a whole turn.
+		const angle = handle === "rotation" ? Math.atan2(Math.sin(turned), Math.cos(turned)) : 0;
 		const factor =
 			handle === "rotation"
 				? 1

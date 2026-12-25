@@ -2,7 +2,9 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, tes
 import { Window } from "happy-dom";
 import { act } from "react";
 import type { Root } from "react-dom/client";
+import { resolveAnimationPathValueAtTime } from "@/animation";
 import { audio, fixture, getHost } from "@/timeline/__tests__/compound-fixtures";
+import { mediaTime, TICKS_PER_SECOND } from "@/wasm";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({
@@ -130,4 +132,39 @@ test("a relative volume change moves each clip from its own level and stays with
 	expect(relativeVolumeUpdates(start, 3).map(({ elementId, patch }) => [elementId, (patch as { params: { volume: number } }).params.volume]))
 		.toEqual([["a", -3], ["b", 20], ["c", -56]]);
 	expect(relativeVolumeUpdates(start, -5).map(({ patch }) => (patch as { params: { volume: number } }).params.volume)).toEqual([-11, 13, -60]);
+});
+
+const at = (seconds: number) => mediaTime({ ticks: seconds * TICKS_PER_SECOND });
+const keyed = () => {
+	const voice = EditorCore.getInstance().scenes.getActiveScene().tracks.audio[0].elements[0];
+	return [0, 6].map((seconds) => Number(resolveAnimationPathValueAtTime({ animations: voice.animations, propertyPath: "volume", localTime: at(seconds), fallbackValue: 0 })));
+};
+const keyVolume = () => EditorCore.getInstance().timeline.upsertKeyframes({ keyframes: [[0, -20], [6, -5]].map(([seconds, value]) => (
+	{ trackId: "audio", elementId: "voice", propertyPath: "volume", time: at(seconds), value }
+)) });
+
+test("several clips made louder take their volume keyframes along", () => {
+	keyVolume();
+	const editor = EditorCore.getInstance();
+	const voice = editor.scenes.getActiveScene().tracks.audio[0].elements[0];
+	editor.timeline.updateElements({ updates: relativeVolumeUpdates(new Map([["voice", { trackId: "audio", volume: -5, animations: voice.animations }]]), 4) });
+	expect(keyed()).toEqual([-16, -1]);
+});
+
+test("a volume with keyframes, typed with the playhead past the clip, moves all of them as one Undo step", async () => {
+	await act(async () => {
+		keyVolume();
+		EditorCore.getInstance().playback.seek({ time: at(8) });
+	});
+	const input = dom.document.querySelector('input[aria-label^="Volume"]') as unknown as HTMLInputElement;
+	expect(input.value).toBe("-5");
+	await act(async () => { input.focus(); });
+	for (const value of ["19", "-8"]) await act(async () => {
+		Object.getOwnPropertyDescriptor(dom.HTMLInputElement.prototype, "value")!.set!.call(input, value);
+		input.dispatchEvent(new dom.InputEvent("input", { bubbles: true }) as unknown as Event);
+	});
+	await act(async () => { input.dispatchEvent(new dom.FocusEvent("focusout", { bubbles: true }) as unknown as Event); });
+	expect(keyed()).toEqual([-23, -8]);
+	await act(async () => { EditorCore.getInstance().command.undo(); });
+	expect(keyed()).toEqual([-20, -5]);
 });

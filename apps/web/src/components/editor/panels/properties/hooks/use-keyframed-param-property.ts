@@ -1,6 +1,9 @@
 "use client";
 
+import { toast } from "sonner";
 import { useEditor } from "@/editor/use-editor";
+import { useI18n } from "@/i18n/provider";
+import { keysMovedTo } from "../move-keys";
 import {
 	buildGraphicParamPath,
 	getKeyframeAtTime,
@@ -57,6 +60,7 @@ export function useKeyframedParamProperty({
 	}) => Partial<TimelineElement>;
 }): KeyframedParamPropertyResult {
 	const editor = useEditor();
+	const { t } = useI18n();
 	const resolvedPropertyPath =
 		propertyPath ?? buildGraphicParamPath({ paramKey: param.key });
 	// In a later round of a loop, the keyframes of that moment change.
@@ -101,6 +105,18 @@ export function useKeyframedParamProperty({
 					},
 				],
 			});
+			return;
+		}
+
+		// Its plain value never shows: the keys draw it.
+		if (hasAnimatedKeyframes) {
+			if (typeof value !== "number") {
+				toast.info(t("properties.keyedOutside"), { id: "keyed-outside" });
+				return;
+			}
+			const [saved] = editor.timeline.getElementsWithTracks({ elements: [{ trackId, elementId }] });
+			const moved = keysMovedTo({ animations: saved?.element.animations ?? animations, propertyPath: resolvedPropertyPath, param, localTime: playheadTime, value });
+			editor.timeline.previewElements({ updates: [{ trackId, elementId, updates: { animations: moved } }] });
 			return;
 		}
 

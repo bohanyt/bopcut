@@ -117,9 +117,10 @@ export function ScaleFields({
 					coerceValue: ({ value: raw }) => coerceParamValue({ param, value: raw }),
 				});
 			} else {
-				updated = writeElementParamValue({ element: updated, param, value });
-				// How far the size wiggles or sways grows with it, as when it is dragged in the preview.
-				if (!keyed) animations = shiftAllKeys({ animations, propertyPath: param.key, from: was, to: value });
+				if (!keyed) updated = writeElementParamValue({ element: updated, param, value });
+				// How far the size wiggles or sways grows with it, as when it is dragged in the preview. With the
+				// playhead outside a clip whose size has keyframes, all of them grow: a plain size would not show.
+				animations = shiftAllKeys({ animations, propertyPath: param.key, from: was, to: value });
 			}
 		}
 		return { ...updated, animations };

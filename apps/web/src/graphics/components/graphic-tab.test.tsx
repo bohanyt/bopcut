@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
 import { Window } from "happy-dom";
 import { act } from "react";
 import type { Root } from "react-dom/client";
+import { buildGraphicParamPath, hasKeyframesForPath } from "@/animation";
 import type { GraphicElement } from "@/timeline";
 import { fixture, getHost, t } from "@/timeline/__tests__/compound-fixtures";
 
@@ -90,6 +91,20 @@ test("the stroke toggle says whether it adds or removes the stroke", async () =>
 	expect(named("Add stroke")).toBeNull();
 	await click(named("Remove stroke")!);
 	expect(strokeWidth()).toBe(0);
+});
+
+test("removing the stroke takes its width's keyframes along", async () => {
+	await show();
+	const propertyPath = buildGraphicParamPath({ paramKey: "strokeWidth" });
+	await act(async () => {
+		editor.timeline.upsertKeyframes({ keyframes: [{ trackId: "t-main", elementId: "shape", propertyPath, time: t(0), value: 8 }] });
+	});
+	await click(named("Remove stroke")!);
+	const shape = editor.scenes.getActiveScene().tracks.main.elements[0];
+	expect(hasKeyframesForPath({ animations: shape.animations, propertyPath })).toBe(false);
+	expect(strokeWidth()).toBe(0);
+	await click(named("Add stroke")!);
+	expect(strokeWidth()).toBeGreaterThan(0);
 });
 
 test("every button of a shape's properties has a name", async () => {
