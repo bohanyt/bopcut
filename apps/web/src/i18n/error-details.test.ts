@@ -163,6 +163,5 @@ test("localizes why a project file was not opened (#1990)", () => {
 		.toBe("“Trip / day 1” sudah ada di sini. Buka dari halaman proyek, atau hapus dulu untuk membuka salinan ini.");
 	expect(localizeErrorDetail("The project file was cut off before its end: it was not saved or sent whole.", t)).toBe("File proyek terpotong sebelum selesai: tidak tersimpan atau terkirim utuh.");
 	expect(localizeErrorDetail("media/m1.mp4 in the project file is damaged.", t)).toBe("media/m1.mp4 di dalam file proyek rusak.");
-	expect(localizeErrorDetail("The project file is missing media its timeline uses (m1, m2).", t)).toBe("File proyek tidak berisi media yang dipakai timeline-nya (m1, m2).");
 	expect(localizeErrorDetail("This is not a bopcut project file.", t)).toBe("Ini bukan file proyek bopcut.");
 });

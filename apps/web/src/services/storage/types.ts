@@ -47,6 +47,8 @@ export interface MediaAssetData {
 	 * the project's timeline uses them, so another tab never picks up a file a failed draft deletes.
 	 */
 	staged?: boolean;
+	/** A relink put another file in its place on the timeline while its own was missing (see setMediaReplaced). */
+	replaced?: boolean;
 	/** Spoken words of the file (source seconds), for cuts that never chop a word. */
 	words?: import("@/media/words").SourceWord[];
 	/** The beats of its music, once a person asked to see them (see media/beats.ts). */

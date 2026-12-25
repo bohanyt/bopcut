@@ -457,6 +457,15 @@ export class DiskAdapter {
 		recordMediaFileVersion(file, upload.headers.get("X-Media-Revision"), url);
 		return this.saveMediaMetadata(id, metadata, restore);
 	}
+	/** Stores the file project `from` has under the same media id: the server copies it. */
+	async copyProjectFile(id: string, metadata: MediaAssetData, from: string): Promise<MediaAssetData> {
+		const { fileName, fileType } = metadata;
+		await checked(await fetch(this.mediaUrl(id, metadata.id), {
+			method: "PUT",
+			headers: { "X-Media-Metadata": encodeURIComponent(JSON.stringify({ id: metadata.id, fileName, fileType })), "X-Media-From-Project": from },
+		}));
+		return this.saveMediaMetadata(id, metadata);
+	}
 	/**
 	 * Stores a file an agent named (`agentPath`): the server copies it, so its bytes never pass through the
 	 * page. Refused when it is not the file that was read any more. Returns the project's own copy too.

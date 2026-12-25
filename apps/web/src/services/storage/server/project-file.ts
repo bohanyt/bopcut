@@ -1,8 +1,8 @@
 // A project as one file to send or keep (#1990): its folder (timeline, media, words, versions) in a tar file
 // that ends with a list of every file with its size and SHA-256. Opening one writes it beside the projects
-// under a temporary name, checks every file against that list (and, with media, that the timeline has all
-// of its media), and only then moves it into place. A project already here is never replaced, and a damaged
-// or cut-off file leaves nothing behind. Scrub copies are a cache and are made again where it is opened.
+// under a temporary name, checks every file against that list, and only then moves it into place. A project
+// already here is never replaced, and a damaged or cut-off file leaves nothing behind. Media that were already
+// gone when it was saved are counted, not refused: the file may be the only copy of the rest. Scrub copies are a cache and are made again where it is opened.
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, promises as fs } from "node:fs";
 import path from "node:path";
@@ -159,9 +159,12 @@ function readManifest(text: string | null): ProjectFileManifest {
 	return manifest;
 }
 
-/** Opens a project file (the request's body) as a project; answers its id and name. */
-/** `media`: false when the file was saved without the media (they are linked again in the editor). */
-export async function openProjectFile(body: ReadableStream<Uint8Array>): Promise<{ id: string; name: string; media: boolean }> {
+/**
+ * Opens a project file (the request's body) as a project; answers its id and name. `media`: false when the file
+ * was saved without the media (they are linked again in the editor). `missing`: how many media its timeline uses
+ * were already gone where it was saved.
+ */
+export async function openProjectFile(body: ReadableStream<Uint8Array>): Promise<{ id: string; name: string; media: boolean; missing?: number }> {
 	const projects = path.join(dataRoot(), "projects");
 	await fs.mkdir(projects, { recursive: true });
 	const staging = path.join(projects, `.opening-${randomUUID()}`);
@@ -222,11 +225,8 @@ export async function openProjectFile(body: ReadableStream<Uint8Array>): Promise
 			throw new ProjectFileError("The project file has no timeline (project.json).");
 		}));
 		if (stored?.metadata?.id !== manifest.id) throw new ProjectFileError("The timeline in the project file belongs to another project.");
-		if (manifest.media) {
-			const media = new Set([...arrived.keys()].filter(isMediaFile).map((relative) => relative.slice(6).replace(/\.[^.]+$/, "")));
-			const missing = [...usedMediaIds(stored)].filter((mediaId) => !media.has(mediaId));
-			if (missing.length) throw new ProjectFileError(`The project file is missing media its timeline uses (${missing.join(", ")}).`);
-		}
+		const media = new Set([...arrived.keys()].filter(isMediaFile).map((relative) => relative.slice(6).replace(/\.[^.]+$/, "")));
+		const missing = manifest.media ? [...usedMediaIds(stored)].filter((mediaId) => !media.has(mediaId)).length : 0;
 		const name = typeof stored.metadata.name === "string" && stored.metadata.name.trim() ? stored.metadata.name : manifest.id;
 		return await withProjectLock(manifest.id, async () => {
 			const target = projectDir(manifest.id);
@@ -236,7 +236,7 @@ export async function openProjectFile(body: ReadableStream<Uint8Array>): Promise
 			await fs.rename(staging, target);
 			// Deleted here before and brought back on purpose: saves of it are welcome again.
 			if (await isDeletedProject(manifest.id)) await fs.rm(projectMarker(manifest.id), { force: true });
-			return { id: manifest.id, name, media: manifest.media === true };
+			return { id: manifest.id, name, media: manifest.media === true, ...(missing > 0 && { missing }) };
 		});
 	} catch (error) {
 		await (open as fs.FileHandle | null)?.close().catch(() => {});

@@ -26,13 +26,16 @@ export async function saveProjectFile({
 	return true;
 }
 
-/** What the server answers once a project file is opened: `media` false when it was saved without them. */
-export type OpenedProjectFile = { id: string; name: string; media: boolean };
+/**
+ * What the server answers once a project file is opened: `media` false when it was saved without them, `missing`
+ * how many were already gone where it was saved.
+ */
+export type OpenedProjectFile = { id: string; name: string; media: boolean; missing?: number };
 
 /** Sends a project file to the editor's server, which checks every file and never replaces a project. */
 export async function openProjectFile(file: Blob, request: typeof fetch = fetch): Promise<OpenedProjectFile> {
 	const response = await request("/api/storage/project-file", { method: "POST", body: file, headers: { "Content-Type": "application/octet-stream" } });
 	const answer = (await response.json().catch(() => null)) as Partial<OpenedProjectFile> & { error?: string } | null;
 	if (!response.ok || typeof answer?.id !== "string") throw new Error(answer?.error ?? `request failed (${response.status})`);
-	return { id: answer.id, name: typeof answer.name === "string" ? answer.name : answer.id, media: answer.media !== false };
+	return { id: answer.id, name: typeof answer.name === "string" ? answer.name : answer.id, media: answer.media !== false, ...(answer.missing && { missing: answer.missing }) };
 }

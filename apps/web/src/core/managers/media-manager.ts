@@ -790,6 +790,8 @@ export class MediaManager {
 		this.missing = this.missing.filter((missing) => missing !== failure);
 		this.reportMissingAgain({ projectId });
 		this.notify();
+		// Not reported the next time the project opens either.
+		void storageService.setMediaReplaced({ projectId, id }).catch((error) => console.warn("Could not note the relinked media:", error));
 		return { projectId, failure };
 	}
 

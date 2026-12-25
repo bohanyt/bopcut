@@ -36,6 +36,7 @@ import { FeedbackButton } from "@/components/feedback-button";
 import { IconTooltip } from "@/components/ui/icon-tooltip";
 import { leaveSheetEntry } from "@/components/editor/phone-sheet";
 import { saveProjectFile } from "@/project/project-file";
+import { mediaIdsInScenes } from "@/core/managers/media-manager";
 import { HandoffDialog } from "./handoff-dialog";
 
 export function EditorHeader() {
@@ -134,7 +135,10 @@ export function ProjectDropdown() {
 		const id = activeProject?.metadata.id;
 		if (!id) return;
 		if (await saveProjectFile({ id, media, save: () => editor.project.saveCurrentProject() })) {
-			toast(t("projectFile.started"), { description: t(media ? "projectFile.startedHint" : "projectFile.startedHintWithoutMedia") });
+			const used = mediaIdsInScenes(editor.scenes.getScenes());
+			const missing = media ? editor.media.getMissingMedia().filter(({ id }) => used.has(id)).map(({ name }) => name) : [];
+			if (missing.length) toast.warning(t("projectFile.started"), { description: t("projectFile.startedMissing", { files: missing.join(", ") }) });
+			else toast(t("projectFile.started"), { description: t(media ? "projectFile.startedHint" : "projectFile.startedHintWithoutMedia") });
 		} else {
 			toast.error(t("projectFile.unsaved"), { description: localizeErrorDetail(editor.save.getLastError(id) ?? "", t) || t("projects.retrySave") });
 		}

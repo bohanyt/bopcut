@@ -112,6 +112,16 @@ describe("a project as one file", () => {
 		for (const { message } of [cut, bad, noise]) expect(localizeErrorDetail(message, id)).not.toBe(message);
 	});
 
+	test("a project whose media file is already gone still opens again, and says how many are missing", async () => {
+		await rm(path.join(folder(), "media", "m1.mp4"));
+		const before = await filesOf(folder());
+		const { bytes } = await saveBytes();
+		await rm(folder(), { recursive: true });
+		expect(await openProjectFile(streamOf(bytes))).toEqual({ id: ID, name: "Trip / day 1", media: true, missing: 1 });
+		const { "media/_removed/old.mp4": _undo, ...kept } = before;
+		expect(await filesOf(folder())).toEqual(kept);
+	});
+
 	test("a file that would write outside the project folder is refused", async () => {
 		const evil = new TextEncoder().encode("x");
 		const parts = [entryHeader("project/../../escape.txt", 1), evil, new Uint8Array(padding(1)), END_OF_ARCHIVE];

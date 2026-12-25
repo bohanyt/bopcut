@@ -259,7 +259,6 @@ export function localizeErrorDetail(detail: string, t: ReturnType<typeof createT
 	if ((match = /^“([\s\S]+)” is already here\. Open it from the projects page, or delete it first to open this copy instead\.$/.exec(detail))) return t("projectFile.alreadyHere", { name: match[1] });
 	if ((match = /^The project file is damaged: ([\s\S]+)\.$/.exec(detail))) return t("projectFile.damaged", { detail: match[1] });
 	if ((match = /^(\S+) in the project file is damaged\.$/.exec(detail))) return t("projectFile.fileDamaged", { file: match[1] });
-	if ((match = /^The project file is missing media its timeline uses \((.+)\)\.$/.exec(detail))) return t("projectFile.missingMedia", { files: match[1] });
 	if ((match = /^Project with id (.+) not found$/.exec(detail))) {
 		return t("projects.idNotFound", { id: match[1] });
 	}
