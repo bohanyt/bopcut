@@ -28,6 +28,7 @@ import { getCornerPosition, getElementBounds, type ElementBounds } from "@/previ
 import { buildTransformGesturePatch, captureTransformGestureTarget } from "@/preview/transform-gesture";
 import type { TimelineElement, VisualElement } from "@/timeline";
 import { mediaTime } from "@/wasm";
+import { keysMovedTo } from "../move-keys";
 
 export type FrameAlign = "left" | "center" | "right" | "top" | "middle" | "bottom";
 
@@ -119,7 +120,10 @@ export function FrameAlignButtons({ element, trackId, xParam, yParam, baseX, bas
 				fallbackValue: base,
 			}));
 			const value = current + delta;
-			if (withinClip && hasKeyframesForPath({ animations: element.animations, propertyPath: param.key })) {
+			const keyed = hasKeyframesForPath({ animations: element.animations, propertyPath: param.key });
+			if (keyed && !withinClip) {
+				animations = keysMovedTo({ animations, propertyPath: param.key, param, localTime, value });
+			} else if (keyed) {
 				animations = upsertPathKeyframe({
 					animations,
 					propertyPath: param.key,

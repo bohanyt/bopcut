@@ -2061,6 +2061,7 @@ export const en = {
 	"properties.alignMiddle": "Center vertically in the frame",
 	"properties.alignRight": "Align to the right of the frame",
 	"properties.alignToFrame": "Line up with the frame",
+	"properties.keyedOutside": "This setting has keyframes. Move the playhead onto the clip to change it.",
 	"properties.alignTop": "Align to the top of the frame",
 	"properties.animation": "Animation",
 	"properties.animationAll": "Animation of {count} clips",

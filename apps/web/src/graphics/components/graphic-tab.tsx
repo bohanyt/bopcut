@@ -3,6 +3,7 @@
 import { useI18n } from "@/i18n/provider";
 import { useRef } from "react";
 import { atRest, buildGraphicParamPath, hasKeyframesForPath, resolveAnimationPathValueAtTime } from "@/animation";
+import { setChannel } from "@/animation/keyframes";
 import { useElementPlayhead } from "@/components/editor/panels/properties/hooks/use-element-playhead";
 import {
 	useKeyframedParamProperty,
@@ -78,7 +79,7 @@ export function GraphicTab({
 					</SectionFields>
 				</SectionContent>
 			</Section>
-			{hasStrokeParams && <StrokeSection element={element} trackId={trackId} />}
+			{hasStrokeParams && <StrokeSection key={element.id} element={element} trackId={trackId} />}
 		</div>
 	);
 }
@@ -103,19 +104,23 @@ function StrokeSection({
 	const liveElement = renderElement as GraphicElement;
 	const strokeParams = definition.params.filter((p) => p.group === "stroke");
 	const lastStrokeWidth = useRef(DEFAULT_STROKE_WIDTH);
-	const isStrokeEnabled = Number(element.params.strokeWidth ?? 0) > 0;
+	const widthPath = buildGraphicParamPath({ paramKey: "strokeWidth" });
+	const isWidthKeyed = hasKeyframesForPath({ animations: element.animations, propertyPath: widthPath });
+	const isStrokeEnabled = isWidthKeyed || Number(element.params.strokeWidth ?? 0) > 0;
 
 	const toggleStroke = () => {
 		if (isStrokeEnabled) {
-			lastStrokeWidth.current = Number(
-				element.params.strokeWidth ?? DEFAULT_STROKE_WIDTH,
-			);
+			lastStrokeWidth.current = Number(element.params.strokeWidth) || DEFAULT_STROKE_WIDTH;
 			editor.timeline.updateElements({
 				updates: [
 					{
 						trackId,
 						elementId: element.id,
-						patch: { params: { ...element.params, strokeWidth: 0 } },
+						patch: {
+							params: { ...element.params, strokeWidth: 0 },
+							// Its keyframes would go on drawing it.
+							...(isWidthKeyed && { animations: setChannel({ animations: element.animations, propertyPath: widthPath, channel: undefined }) }),
+						},
 					},
 				],
 			});

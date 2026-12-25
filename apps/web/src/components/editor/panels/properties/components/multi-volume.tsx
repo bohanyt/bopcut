@@ -1,5 +1,6 @@
 "use client";
 
+import { mapKeyValues } from "@/animation/map-key-values";
 import { useRef, useState } from "react";
 import { NumberField } from "@/components/ui/number-field";
 import { useEditor } from "@/editor/use-editor";
@@ -12,11 +13,17 @@ import { isLockedElement } from "@/timeline/lock";
 /** Clips whose volume this changes: audio, video and compound clips. */
 const hasVolume = (element: TimelineElement) => element.type === "audio" || element.type === "video" || element.type === "compound";
 
-/** The volume changes for `delta` dB from where each clip started, within the volume range. */
-export function relativeVolumeUpdates(start: ReadonlyMap<string, { trackId: string; volume: number }>, delta: number): ElementUpdate[] {
-	return [...start].map(([elementId, { trackId, volume }]) => ({
+type VolumeStart = ReadonlyMap<string, { trackId: string; volume: number; animations?: TimelineElement["animations"] }>;
+
+/** The volume changes for `delta` dB from where each clip started, its keyframes too, within the volume range. */
+export function relativeVolumeUpdates(start: VolumeStart, delta: number): ElementUpdate[] {
+	const louder = (volume: number) => Math.round(Math.max(VOLUME_DB_MIN, Math.min(VOLUME_DB_MAX, volume + delta)) * 100) / 100;
+	return [...start].map(([elementId, { trackId, volume, animations }]) => ({
 		trackId, elementId,
-		patch: { params: { volume: Math.round(Math.max(VOLUME_DB_MIN, Math.min(VOLUME_DB_MAX, volume + delta)) * 100) / 100 } } as Partial<TimelineElement>,
+		patch: {
+			params: { volume: louder(volume) },
+			...(animations && { animations: mapKeyValues({ animations, propertyPath: "volume", map: louder }) }),
+		} as Partial<TimelineElement>,
 	}));
 }
 
@@ -29,7 +36,7 @@ export function MultiVolumeControl({ refs }: { refs: readonly ElementRef[] }) {
 	const { t } = useI18n();
 	const [delta, setDelta] = useState(0);
 	const latest = useRef(0);
-	const start = useRef<Map<string, { trackId: string; volume: number }> | null>(null);
+	const start = useRef<VolumeStart | null>(null);
 	// Locked clips keep their volume: the slider moves the others (its count says how many).
 	const audible = editor.timeline.getElementsWithTracks({ elements: [...refs] }).filter(({ track, element }) => hasVolume(element) && !isLockedElement(track, element));
 	if (audible.length < 2) return null;
@@ -53,6 +60,7 @@ export function MultiVolumeControl({ refs }: { refs: readonly ElementRef[] }) {
 				onScrub={(value) => {
 					start.current ??= new Map(audible.map(({ track, element }) => [element.id, {
 						trackId: track.id, volume: typeof (element.params as { volume?: unknown }).volume === "number" ? (element.params as { volume: number }).volume : 0,
+						animations: element.animations,
 					}]));
 					latest.current = Math.round(value * 10) / 10;
 					setDelta(latest.current);

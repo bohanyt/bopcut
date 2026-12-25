@@ -2064,6 +2064,7 @@ export const id = {
 	"properties.alignMiddle": "Tengah layar (tegak)",
 	"properties.alignRight": "Rata kanan layar",
 	"properties.alignToFrame": "Sejajarkan dengan layar",
+	"properties.keyedOutside": "Setelan ini punya keyframe. Taruh playhead di atas klipnya untuk mengubahnya.",
 	"properties.alignTop": "Rata atas layar",
 	"properties.animation": "Animasi",
 	"properties.animationAll": "Animasi {count} klip",
