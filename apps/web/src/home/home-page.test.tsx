@@ -13,7 +13,6 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 	isGpuAvailable: () => false,
 }));
 // Release notes come from generated content; the home page only shows them.
-mock.module("@/changelog/components/changelog-notification", () => ({ ChangelogNotification: () => null }));
 const pushed: string[] = [];
 mock.module("next/navigation", () => ({ useRouter: () => ({ push: (href: string) => { pushed.push(href); }, replace: () => {}, prefetch: () => {} }), redirect: () => {} }));
 // Loaded before the globals below: some modules choose their code by the presence of a document.

@@ -120,12 +120,12 @@ test("a curve handle's value is read in the UI's language", () => {
 test("a page's link preview carries its title and description in the UI's language", async () => {
 	const { pageMetadata } = await import("@/app/metadata");
 	const base = {
-		title: "Changelog - OpenCut",
-		openGraph: { title: "Changelog - OpenCut", description: "Every update", images: ["/a.jpg"] },
-		twitter: { card: "summary_large_image" as const, title: "Changelog - OpenCut", description: "What's new", images: ["/a.jpg"] },
+		title: "Brand - bopcut",
+		openGraph: { title: "Brand - bopcut", description: "Every update", images: ["/a.jpg"] },
+		twitter: { card: "summary_large_image" as const, title: "Brand - bopcut", description: "What's new", images: ["/a.jpg"] },
 	};
-	const page = pageMetadata(base, { title: "Catatan rilis - OpenCut", description: id("changelog.description") });
-	expect([page.title, page.description]).toEqual(["Catatan rilis - OpenCut", id("changelog.description")]);
-	expect(page.openGraph).toMatchObject({ title: "Catatan rilis - OpenCut", description: id("changelog.description"), images: ["/a.jpg"] });
-	expect(page.twitter).toMatchObject({ card: "summary_large_image", title: "Catatan rilis - OpenCut", description: id("changelog.description") });
+	const page = pageMetadata(base, { title: "Merek - bopcut", description: id("brand.intro") });
+	expect([page.title, page.description]).toEqual(["Merek - bopcut", id("brand.intro")]);
+	expect(page.openGraph).toMatchObject({ title: "Merek - bopcut", description: id("brand.intro"), images: ["/a.jpg"] });
+	expect(page.twitter).toMatchObject({ card: "summary_large_image", title: "Merek - bopcut", description: id("brand.intro") });
 });

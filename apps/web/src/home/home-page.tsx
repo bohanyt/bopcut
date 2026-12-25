@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { Inbox } from "@/agent/inbox-types";
-import { ChangelogNotification } from "@/changelog/components/changelog-notification";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { LanguageSwitch } from "@/i18n/language-switch";
 import { useI18n } from "@/i18n/provider";
@@ -118,7 +117,6 @@ export function HomePage() {
 
 	return (
 		<div className="bg-background min-h-screen">
-			<ChangelogNotification />
 			<Tabs value={tab} onValueChange={select}>
 				<header className="sticky top-0 z-20 px-4 sm:px-8 bg-background flex flex-col gap-2">
 					{/* Too narrow for the tabs and the buttons side by side: the buttons wrap to a row below. */}

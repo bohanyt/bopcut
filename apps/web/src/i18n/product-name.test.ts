@@ -7,7 +7,7 @@ import { id } from "./id";
  * pass; everywhere else (the editor, its dialogs, the agent pages) the product is called bopcut.
  */
 const PAGES_ABOUT_THE_PROJECT = [
-	"header.", "footer.", "site.", "landing.", "blog.", "changelog.", "sponsors.", "contributors.",
+	"header.", "footer.", "site.", "landing.", "blog.", "sponsors.", "contributors.",
 	"brand.", "roadmap.", "privacy.", "terms.",
 ];
 
