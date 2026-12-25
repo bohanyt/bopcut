@@ -139,6 +139,12 @@ export function freeVoiceStart({ tracks, but, start, length }: { tracks: readonl
 	return there.every(({ from, to }) => to <= start || from >= start + length) ? start : Math.ceil(Math.max(...there.map(({ to }) => to)));
 }
 
+/** The pauses in seconds of the part that is used. Null when they are not known, also when all of it seems quiet: a sound that never changes is measured as its own background, and cutting it would leave nothing. */
+export function pausesOf(quiet: readonly (readonly [number, number])[] | null | undefined, start: number, length: number): [number, number][] | null {
+	const pauses = quiet?.map(([from, to]): [number, number] => [Math.max(0, from - start), to - start]).filter(([from, to]) => to > 0 && from < length);
+	return !pauses || pauses.some(([from, to]) => from < 0.1 && to > length - 0.1) ? null : pauses;
+}
+
 export async function makeAnimation(args: Args, context: Context) {
 	const { signal, stage, filesRoot } = context, { name = "Animation", shape, start = 0 } = args;
 	const input: AnimationInput = args, people = readCharacters(args.characters), { voice, problems } = readVoice(args.voice);
@@ -234,7 +240,7 @@ export async function makeAnimation(args: Args, context: Context) {
 		stage("cutting the pauses");
 		const file = await storedMediaFile(projectId, mediaId), fps = before.project.settings.fps.numerator / before.project.settings.fps.denominator, cut = voice.pauses === "cut", words = heard, whole = length;
 		const quiet = file && await (context.pauses ?? (words?.length ? ffmpegPauses() : scanPauses))(file.file, signal, file.audioTrack).catch(() => { signal.throwIfAborted(); return null; });
-		const pauses = quiet?.map(([from, to]): [number, number] => [Math.max(0, from - voice.from), to - voice.from]).filter(([, to]) => to > 0) ?? null;
+		const pauses = pausesOf(quiet, voice.from, whole);
 		if (words?.length) {
 			const tight = (keep: readonly Part[]) => tightenVoice({ words, length: whole, fps, leaveOut: voice.leaveOut, pauseAfter: voice.pauseAfter, cut, pauses, keep });
 			const first = tight([]);
