@@ -317,6 +317,18 @@ export function clipElementToRange<T extends TimelineElement>({
 	};
 }
 
+/**
+ * A piece of a clip without the sound fade of the side that was cut off: the sound goes on there, as after a
+ * split. The mixer keeps the fades (clipElementToRange), as it plays them at their own moments.
+ */
+export function withoutCutFades<T extends TimelineElement>(piece: T, whole: TimelineElement): T {
+	const cut = [
+		...(piece.startTime > whole.startTime ? ["fadeIn"] : []),
+		...(piece.startTime + piece.duration < whole.startTime + whole.duration ? ["fadeOut"] : []),
+	].filter((key) => Number(piece.params[key]) > 0);
+	return cut.length ? { ...piece, params: { ...piece.params, ...Object.fromEntries(cut.map((key) => [key, 0])) } } : piece;
+}
+
 function shiftElement<T extends TimelineElement>(element: T, offset: number): T {
 	return { ...element, startTime: (element.startTime + offset) as MediaTime };
 }
@@ -800,7 +812,7 @@ export function ungroupCompoundElement({
 			const id = keepNested || usedElementIds.has(element.id) ? generateUUID() : element.id;
 			usedElementIds.add(id);
 			restoredIds.set(element.id, id);
-			const shifted = shiftElement(clipped, offset);
+			const shifted = shiftElement(withoutCutFades(clipped, element), offset);
 			const folded = foldCompoundAudio({
 				element: { ...shifted, id, ...(hidden && shifted.type !== "audio" && { hidden: true }) } as TimelineElement,
 				gainDb, muted: muted || (hidden && shifted.type === "audio"),

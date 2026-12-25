@@ -1,5 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
 import { upsertPathKeyframe } from "@/animation/keyframes";
+import { setRule } from "@/animation/rule-edits";
 import { buildMaskParamPath, isMaskParamPath, parseMaskParamPath } from "@/animation/mask-param-channel";
 import type { ElementAnimations } from "@/animation/types";
 import { NUMBER_CHANNEL_LAYOUT } from "@/params";
@@ -84,6 +85,21 @@ describe("changing a mask", () => {
 		// Where the handle was let go, not on a whole percent.
 		expect(at(1)).toBeCloseTo(0.12346, 5);
 		expect(change(mask, animations, 1, {})).toEqual({});
+	});
+
+	test("a mask that wiggles goes where it is put: its own place changes, without a keyframe", () => {
+		const mask = box({ centerX: 0.1 });
+		const path = buildMaskParamPath({ maskId: "m", paramKey: "centerX" });
+		const animations = setRule({ animations: undefined, propertyPath: path, rule: { kind: "wiggle", amount: 0.3, perSecond: 2, seed: 3 } });
+		const moment = [0.3, 0.7, 1.1, 1.9].find((seconds) => Math.abs(maskAt(mask, animations, T(seconds)).params.centerX - 0.1) > 0.03)!;
+		const patch = change(mask, animations, moment, { centerX: 0.25 });
+		expect(patch).not.toHaveProperty("animations");
+		expect(maskAt(patch.masks![0] as RectangleMask, animations, T(moment)).params.centerX).toBeCloseTo(0.25, 5);
+		// With keyframes as well, the new one is where the mask was put, less what the wiggle adds there.
+		const both = setRule({ animations: keys("centerX", [[0, 0], [2, 0.2]]), propertyPath: path, rule: { kind: "wiggle", amount: 0.3, perSecond: 2, seed: 3 } });
+		const keyed = change(mask, both, moment, { centerX: 0.25 });
+		expect(keyed).not.toHaveProperty("masks");
+		expect(maskAt(mask, keyed.animations, T(moment)).params.centerX).toBeCloseTo(0.25, 4);
 	});
 
 	test("a turn goes on past the top instead of back round", () => {

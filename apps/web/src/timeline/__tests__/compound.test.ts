@@ -33,6 +33,23 @@ import {
 } from "./compound-fixtures";
 
 describe("compound clip", () => {
+	test.each([
+		["the start", t(1), 0, { fadeIn: 0, fadeOut: 0.5 }],
+		["the end", 0, t(1), { fadeIn: 0.5, fadeOut: 0 }],
+	] as const)("breaking apart one that was cut at %s: its sound goes on there without a fade", (_side, trimStart, trimEnd, fades) => {
+		const scenes = fixture();
+		const host = getHost(scenes);
+		const [music] = host.tracks.audio[0].elements;
+		music.params = { ...music.params, fadeIn: 0.5, fadeOut: 0.5 };
+		const made = buildCompoundFromElements({ scenes, hostSceneId: "main", elements: [{ trackId: host.tracks.audio[0].id, elementId: music.id }] });
+		const element = findCompound(made.scenes);
+		const track = allTracks(getHost(made.scenes).tracks).find((each) => allElements([each]).includes(element))!;
+		Object.assign(element, { trimStart, trimEnd, duration: element.duration - trimStart - trimEnd });
+		const apart = ungroupCompoundElement({ scenes: made.scenes, hostSceneId: "main", ref: { trackId: track.id, elementId: element.id } });
+		const back = allElements(allTracks(getHost(apart.scenes).tracks)).find(({ name }) => name === music.name);
+		expect(back?.params).toMatchObject(fades);
+	});
+
 	test("create from 3 elements on 2 tracks + 1 audio keeps relative timing and track order", () => {
 		const result = buildCompoundFromElements({ scenes: fixture(), hostSceneId: "main", elements: refs });
 		const nested = result.scenes.find((s) => s.id === result.sceneId) as TScene;

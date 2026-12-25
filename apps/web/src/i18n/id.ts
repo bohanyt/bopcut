@@ -3177,6 +3177,7 @@ export const id = {
 	"timeline.selectOneCompound": "Pilih satu klip gabungan untuk dipecah",
 	"clipboard.attributesNoSource": "Salin satu klip dulu (Ctrl+C), lalu pilih klip yang mau ikut pengaturannya.",
 	"clipboard.attributesNothing": "Klip yang disalin masih pakai pengaturan bawaan, jadi tidak ada yang ditempel.",
+	"clipboard.attributesKeyed": "Tetap mengikuti keyframe-nya: {names}",
 	"clipboard.attributesPasted": "Pengaturan ditempel ke {updated} klip ({skipped} klip jenis lain dilewati)",
 	"clipboard.easingNoSource": "Keyframe yang disalin tidak punya easing untuk ditempel: keyframe terakhir propertinya, atau nilainya tidak berubah ke keyframe berikutnya. Salin keyframe yang berpindah ke nilai lain.",
 	"clipboard.easingNoKeyframes": "Pilih keyframe yang mau ikut easing yang disalin.",

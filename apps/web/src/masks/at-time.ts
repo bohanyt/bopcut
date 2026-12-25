@@ -4,7 +4,8 @@ import { limitsOfParam } from "@/animation/limits";
 import { buildMaskParamPath, parseMaskParamPath } from "@/animation/mask-param-channel";
 import { upsertPathKeyframe } from "@/animation/keyframes";
 import { resolveAnimationPathValueAtTime } from "@/animation/resolve";
-import { keyTime } from "@/animation/rule-edits";
+import { hasKeyframesForPath } from "@/animation/keyframe-query";
+import { atRest, getRule, keyTime } from "@/animation/rule-edits";
 import type { ElementAnimations } from "@/animation/types";
 import { getMaskDefinition, registerDefaultMasks } from "@/masks";
 import { pathAboutCenter } from "@/masks/freeform/path";
@@ -99,14 +100,23 @@ const nearestTurn = (angle: number, near: number): number => angle + 360 * Math.
 /**
  * The update of a clip whose mask went from `from`, as it is at `localTime`, to `to`: a setting with
  * keyframes gets one there, the others change on the mask as it is stored. `bounds` is where the clip is
- * then: a freeform shape whose points changed keeps the middle its keyframes move.
+ * then: a freeform shape whose points changed keeps the middle its keyframes move. What a wiggle, a sway or
+ * a spring adds at that moment stays out of what is written, or it would come on top once more.
  */
 export function maskPatch({ masks, animations, maskId, from, to: wanted, localTime, bounds }: {
 	masks: readonly Mask[]; animations: ElementAnimations | undefined; maskId: string; from: object; to: object; localTime: MediaTime; bounds: ElementBounds;
 }): { masks?: Mask[]; animations?: ElementAnimations } {
 	const stored = masks.find(({ id }) => id === maskId);
 	if (!stored) return {};
-	const keyed = new Set(keyedSettings(maskId, animations));
+	const pathOf = (paramKey: string) => buildMaskParamPath({ maskId, paramKey });
+	// One that only moves by itself has no keyframe to change: its own value does.
+	const keyed = new Set(keyedSettings(maskId, animations).filter((paramKey) =>
+		hasKeyframesForPath({ animations, propertyPath: pathOf(paramKey) }) || !getRule({ animations, propertyPath: pathOf(paramKey) })));
+	const [shown, resting] = [animations, atRest(animations)].map((each) => maskAt(stored, each, localTime).params as unknown as Record<string, unknown>);
+	const withoutRule = (paramKey: string, value: unknown) => {
+		const [moved, rest] = [shown[paramKey], resting[paramKey]];
+		return typeof value === "number" && typeof moved === "number" && typeof rest === "number" ? value - (moved - rest) : value;
+	};
 	let to = wanted;
 	if (stored.type === "freeform" && (keyed.has("centerX") || keyed.has("centerY"))) {
 		const [was, is] = [from, wanted] as FreeformPathMaskParams[];
@@ -123,13 +133,13 @@ export function maskPatch({ masks, animations, maskId, from, to: wanted, localTi
 		if (value === before || (typeof value === "number" && typeof before === "number" && Math.abs(value - before) < 1e-9)) continue;
 		const param = keyed.has(paramKey) ? definitions.find(({ key }) => key === paramKey) : undefined;
 		if (!param) {
-			changed[paramKey] = value;
+			changed[paramKey] = withoutRule(paramKey, value);
 			continue;
 		}
-		const propertyPath = buildMaskParamPath({ maskId, paramKey });
+		const propertyPath = pathOf(paramKey);
 		keys = upsertPathKeyframe({
 			animations: keys, propertyPath, time: keyTime({ animations: keys, propertyPath, time: localTime }),
-			value: paramKey === "rotation" && typeof value === "number" && typeof before === "number" ? nearestTurn(value, before) : value as ParamValue,
+			value: withoutRule(paramKey, paramKey === "rotation" && typeof value === "number" && typeof before === "number" ? nearestTurn(value, before) : value) as ParamValue,
 			channelLayout: getParamChannelLayout({ param }), coerceValue: ({ value }) => coerceParamValue({ param, value }),
 		});
 	}

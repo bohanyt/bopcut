@@ -8,9 +8,8 @@ import { trackAudioFx, trackHasEffects } from "@/media/track-sound";
 import { elementMediaIds, withElementMedia } from "@/timeline/element-media";
 import { partsCarriedWith, transitionLinksIn } from "@/timeline/transition-link";
 import type { CreateTimelineElement, TScene } from "@/timeline";
-import { importedFileOf } from "@/media/imported-file";
-import type { MediaAsset } from "@/media/types";
 import type { ImportedFile } from "@/services/storage/types";
+import { fileOfAsset, mediaHere } from "../media-here";
 import type { ClipboardHandler } from "../types";
 
 /** Media ids the copied clips use, inside copied compound clips too. */
@@ -32,14 +31,6 @@ function getReferencedMediaIds({
 	}
 	return ids;
 }
-
-/** The file an asset was made from, as chosen on disk (the original of a conversion). */
-function fileOfAsset(asset: MediaAsset): ImportedFile | undefined {
-	return asset.importedFrom ?? (asset.file ? importedFileOf(asset.file) : undefined);
-}
-
-const isSameFile = ({ file, other }: { file: ImportedFile | undefined; other: ImportedFile }) =>
-	!!file && file.name === other.name && file.size === other.size && file.lastModified === other.lastModified;
 
 function trackWithMedia<T extends { elements: CreateTimelineElement[] }>({ track, ids }: { track: T; ids: Map<string, string> }): T {
 	return { ...track, elements: track.elements.map((element) => withElementMedia(element, ids)) };
@@ -118,23 +109,16 @@ export const ElementsClipboardHandler = {
 			return null;
 		}
 
-		// Media is per project: clips copied in another project use this project's import of the same file
-		// (same name, size and modification time); without one they would paste as missing content.
-		const assets = context.editor.media.getAssets();
-		const available = new Set(assets.map((asset) => asset.id));
-		const missing = [
-			...getReferencedMediaIds({
+		// Without its file in this project a clip would paste as missing content.
+		const ids = mediaHere({
+			editor: context.editor,
+			mediaIds: getReferencedMediaIds({
 				elements: entry.items.map((item) => item.element),
 				scenes: entry.scenes,
 			}),
-		].filter((mediaId) => !available.has(mediaId));
-		const ids = new Map<string, string>();
-		for (const mediaId of missing) {
-			const file = entry.files?.[mediaId];
-			const here = file && assets.find((asset) => isSameFile({ file: fileOfAsset(asset), other: file }));
-			if (here) ids.set(mediaId, here.id);
-		}
-		if (ids.size < missing.length) {
+			files: entry.files,
+		});
+		if (!ids) {
 			toast.error(
 				getBrowserTranslator()("clipboard.missingMedia"),
 			);
