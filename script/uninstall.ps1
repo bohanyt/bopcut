@@ -154,9 +154,8 @@ $remove = {
 		$ShortcutDirs = @([Environment]::GetFolderPath("Desktop"), [Environment]::GetFolderPath("Programs"))
 	}
 	$shell = New-Object -ComObject WScript.Shell
-	# The shortcuts the installer made: a bopcut.lnk that starts script\bopcut.cmd.
-	$shortcuts = @(foreach ($folder in $ShortcutDirs) {
-		$file = Join-Path $folder "bopcut.lnk"
+	# The shortcuts the installer made: they start script\bopcut.cmd.
+	$shortcuts = @(foreach ($file in $ShortcutDirs | ForEach-Object { Join-Path $_ "bopcut.lnk"; Join-Path $_ "bopcut (previous version).lnk" }) {
 		if (-not (Test-Path -LiteralPath $file)) { continue }
 		$target = $shell.CreateShortcut($file).TargetPath
 		if ($target -and $target.EndsWith("\script\bopcut.cmd", [StringComparison]::OrdinalIgnoreCase)) {

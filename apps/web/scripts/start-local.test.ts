@@ -226,6 +226,14 @@ server.listen(Number(process.env.PORT), process.env.HOSTNAME);\`);`;
 		expect(await start("newest")).toContain("Updated bopcut");
 		expect(git(clone, "rev-parse", "HEAD")).toBe(newest);
 		expect(await cached()).toEqual([next, newest].sort());
+		// Back from a version that works badly: the next start does not take it again, unless it is asked to.
+		expect(await start("next", "--previous")).toContain("Back to the version before");
+		expect(git(clone, "rev-parse", "HEAD")).toBe(next);
+		const stayed = await start("next");
+		expect(stayed).not.toContain("Updated bopcut");
+		expect(stayed).not.toContain("Update skipped");
+		expect(await start("newest", "--update-now")).toContain("Updated bopcut");
+		expect(await cached()).toEqual([next, newest].sort());
 		await fs.mkdir(lock);
 		await start("newest", "--no-update");
 		expect(await cached()).toEqual([next, newest].sort());
@@ -244,6 +252,8 @@ server.listen(Number(process.env.PORT), process.env.HOSTNAME);\`);`;
 			{ old: next, next: broken, result: "skipped: Editor build failed" },
 			{ old: next, next: badLockfile, result: "skipped: Dependency installation failed" },
 			{ old: next, next: badServer, result: "skipped: The editor did not start" },
+			{ old: next, next: newest, result: "updated" },
+			{ old: newest, next, result: "went back" },
 			{ old: next, next: newest, result: "updated" },
 		]);
 		expect(await fs.readdir(data)).toEqual(["original.txt"]);
@@ -286,6 +296,8 @@ test("--open shows an editor that is already running in the browser", async () =
 		await Bun.sleep(300);
 		expect(await fs.readdir(root)).toEqual([path.basename(opener)]);
 		expect(await launch(["--open"], opener)).toMatchObject({ exitCode: 0, stdout: expect.stringContaining(`bopcut is already open at http://127.0.0.1:${editor.port}/`) });
+		// The version that runs has to stop before the one before it can start.
+		expect(await launch(["--previous"], "none")).toMatchObject({ exitCode: 1, stderr: expect.stringContaining("bopcut is open. Close its window first") });
 		for (let attempt = 0; attempt < 100 && !(await fs.stat(opened).catch(() => null)); attempt++) await Bun.sleep(50);
 		expect((await fs.readFile(opened, "utf8")).trim()).toBe(`http://127.0.0.1:${editor.port}/`);
 	} finally {

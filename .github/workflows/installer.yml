@@ -50,7 +50,7 @@ jobs:
           foreach ($program in "git\cmd\git.exe", "bun\bun.exe", "ffmpeg\bin\ffmpeg.exe", "yt-dlp\yt-dlp.exe") {
             if (-not (Test-Path "$place\tools\$program")) { throw "$program is missing" }
           }
-          if (-not (Test-Path "$place\desktop\bopcut.lnk")) { throw "no shortcut" }
+          foreach ($link in "bopcut", "bopcut (previous version)") { if (-not (Test-Path "$place\desktop\$link.lnk")) { throw "no shortcut $link" } }
           if ((& "$place\tools\git\cmd\git.exe" -C "$place\bopcut" config bopcut.prebuilt) -ne "true") { throw "it would build its own editor" }
           $entry = Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\bopcut
           $entry | Format-List DisplayName, EstimatedSize, UninstallString
@@ -122,6 +122,6 @@ jobs:
           New-Item -ItemType Directory -Force "$place\documents", "$place\temp", "$place\bopcut\workspace\projects\kept" | Out-Null
           Set-Content "$place\bopcut\workspace\projects\kept\project.json" "{}"
           & script\uninstall.ps1 -Dir "$place\bopcut" -ToolsDir "$place\tools" -ShortcutDirs "$place\desktop" -BunCache "$place\cache" -TempDirs "$place\temp" -KeepIn "$place\documents" -KeepProjects -Yes
-          foreach ($left in "bopcut", "tools", "desktop\bopcut.lnk") { if (Test-Path "$place\$left") { throw "$left is still there" } }
+          foreach ($left in "bopcut", "tools", "desktop\bopcut.lnk", "desktop\bopcut (previous version).lnk") { if (Test-Path "$place\$left") { throw "$left is still there" } }
           if (Test-Path HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\bopcut) { throw "still in the list of apps" }
           if (-not (Test-Path "$place\documents\bopcut-workspace\projects\kept\project.json")) { throw "the project was not kept" }

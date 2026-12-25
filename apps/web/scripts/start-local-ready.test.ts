@@ -158,6 +158,18 @@ test("a published build is downloaded instead of built, and an update waits unti
 		const after = await start();
 		expect(after.version).toBe("fourth");
 		expect(after.log).not.toContain("Update skipped");
+
+		// --previous goes back to the version before, and stays there until there is one newer than the bad one.
+		flags = ["--previous"];
+		expect(await start()).toMatchObject({ version: "third", log: expect.stringContaining("Back to the version before") });
+		expect(git(clone, "rev-parse", "HEAD")).toBe(third);
+		expect(git(clone, "status", "--porcelain")).toBe("");
+		await expect(start()).rejects.toThrow("There is no earlier version to go back to");
+		flags = [];
+		const good = await commit("good");
+		await publish();
+		await start(prepared(good));
+		expect(await start()).toMatchObject({ version: "good" });
 		flags = ["--update-now"];
 
 		// A value that is built in makes this checkout's build its own.

@@ -9,6 +9,8 @@ import { fileURLToPath } from "node:url";
 
 const repo = fileURLToPath(new URL("../", import.meta.url));
 const web = "apps/web";
+/** A change here makes the editor save projects in a newer way. */
+const migrations = `${web}/src/services/storage/migrations`;
 const host = "127.0.0.1";
 const envFiles = [".env", ".env.local", ".env.production", ".env.production.local"];
 const bun = process.versions.bun ? process.execPath : "bun";
@@ -37,6 +39,8 @@ let port = Number(askedPort ?? 3000);
 const update = !args.includes("--no-update") && process.env.BOPENCUT_AUTO_UPDATE !== "0";
 // Waits for a newer version instead of opening the one that is here and getting the newer one behind it.
 const updateNow = args.includes("--update-now");
+// Starts the version before this one, when an update turns out to be bad.
+const previously = args.includes("--previous");
 const open = args.includes("--open");
 // Builds the checked out commit, writes it as one archive to this folder and stops (.github/workflows/editor-builds.yml).
 const packOption = args.find((argument) => argument.startsWith("--pack="));
@@ -733,6 +737,41 @@ async function prepareUpdate(state) {
 	}
 }
 
+/** For --previous: starts the build before this one and takes the checkout back to it. The version left behind is not taken again; a later one is. */
+async function goBack(state) {
+	const current = git(["rev-parse", "HEAD"]);
+	const previous = await notedCommit(state, "previous-build");
+	const server = previous && previous !== current && before(previous, current) && await serverFile(path.join(state, "builds", previous));
+	if (!server) throw new Error(words("There is no earlier version to go back to. bopcut keeps one after an update.", "Belum ada versi sebelumnya. bopcut menyimpannya setelah pembaruan."));
+	const branch = updatable(previous, current);
+	// Commits of the person's own would leave the branch.
+	if (!before(current, git(["rev-parse", "origin/main"]))) throw new Error("the checkout has commits of its own");
+	const newerProjects = git(["diff", "--name-only", previous, current, "--", migrations]);
+	if (await listening()) throw new Error(`Port ${port} is in use`);
+	const running = await startServer(server);
+	try {
+		git(branch ? ["reset", "--quiet", "--keep", previous] : ["switch", "--quiet", "--detach", previous]);
+		await fs.writeFile(path.join(state, "failed-build"), current);
+	} catch (error) {
+		stopChild(running.process);
+		await running.done.catch(() => {});
+		throw error;
+	}
+	console.log(words(
+		`Back to the version before, ${previous.slice(0, 12)}. bopcut stays on it until there is a version newer than ${current.slice(0, 12)}.`,
+		`Kembali ke versi sebelumnya, ${previous.slice(0, 12)}. bopcut tetap memakainya sampai ada versi yang lebih baru dari ${current.slice(0, 12)}.`,
+	));
+	if (newerProjects) {
+		console.warn(words(
+			"Projects you opened in the newer version may not open in this one. They are safe, and open again after the next update.",
+			"Proyek yang sudah dibuka di versi yang lebih baru mungkin tidak bisa dibuka di sini. Proyeknya aman, dan bisa dibuka lagi setelah pembaruan berikutnya.",
+		));
+	}
+	await record(current, previous, "went back");
+	await pruneBuilds(state, previous);
+	return running;
+}
+
 async function startServer(server) {
 	const cwd = path.dirname(server);
 	const env = await runtimeEnv(server);
@@ -810,8 +849,8 @@ async function openEditor() {
 }
 
 async function main() {
-	if (!Number.isInteger(port) || port < 1 || port > 65535 || args.some((arg) => arg !== "--no-update" && arg !== "--update-now" && arg !== "--open" && arg !== portOption && arg !== packOption)) {
-		throw new Error("Use start-local.mjs [--no-update | --update-now] [--open] [--port=NUMBER]");
+	if (!Number.isInteger(port) || port < 1 || port > 65535 || args.some((arg) => arg !== "--no-update" && arg !== "--update-now" && arg !== "--previous" && arg !== "--open" && arg !== portOption && arg !== packOption)) {
+		throw new Error("Use start-local.mjs [--no-update | --update-now | --previous] [--open] [--port=NUMBER]");
 	}
 	if (packOption) {
 		const state = path.join(await gitFolder(), "bopencut-local");
@@ -825,7 +864,9 @@ async function main() {
 	await fs.mkdir(state, { recursive: true });
 	settings = readSettings();
 	const { running: already, busy } = await choosePort(state);
+	const closeFirst = () => new Error(words("bopcut is open. Close its window first, then start the previous version again.", "bopcut sedang terbuka. Tutup dulu jendelanya, lalu jalankan versi sebelumnya lagi."));
 	if (already) {
+		if (previously) throw closeFirst();
 		await showRunning();
 		return 0;
 	}
@@ -836,7 +877,10 @@ async function main() {
 		));
 	}
 	const release = await lockOrWait(state);
-	if (!release) return 0;
+	if (!release) {
+		if (previously) throw closeFirst();
+		return 0;
+	}
 	let running;
 	try {
 		const current = git(["rev-parse", "HEAD"]);
@@ -844,7 +888,8 @@ async function main() {
 		downloads = await readySource();
 		// With an editor here already, nobody waits for a download: it is for the next start.
 		const later = update && !updateNow && downloads !== null && await serverFile(path.join(state, "builds", current)) !== null;
-		if (update) {
+		if (previously) running = await goBack(state);
+		else if (update) {
 			try {
 				if (later) next = await waitingBuild(state, current);
 				else {
@@ -853,6 +898,10 @@ async function main() {
 				}
 				if (next !== current) {
 					if (downloads && !later) next = await newestReady(current, next);
+				}
+				// One that did not start, or that the person went back from. --update-now tries it again.
+				if (!updateNow && next === await notedCommit(state, "failed-build")) next = current;
+				if (next !== current) {
 					const branch = updatable(current, next);
 					const server = await buildCommit(state, next, { forUpdate: true });
 					if (await listening()) throw new Error(`port ${port} became busy`);
@@ -865,7 +914,7 @@ async function main() {
 					}
 					try {
 						if (git(["status", "--porcelain"]) || git(["rev-parse", "HEAD"]) !== current) throw new Error("the checkout changed during the build");
-						if (git(["diff", "--name-only", current, next, "--", `${web}/src/services/storage/migrations`])) {
+						if (git(["diff", "--name-only", current, next, "--", migrations])) {
 							console.warn(words(
 								"This update saves projects in a newer way. Update bopcut on your other computers too, before you open these projects there.",
 								"Pembaruan ini menyimpan proyek dengan cara yang lebih baru. Perbarui juga bopcut di komputermu yang lain sebelum membuka proyek ini di sana.",
@@ -878,7 +927,7 @@ async function main() {
 						running = undefined;
 						throw error;
 					}
-					console.log(words(`Updated bopcut to ${next.slice(0, 12)}.`, `bopcut diperbarui ke ${next.slice(0, 12)}.`));
+					console.log(words(`Updated bopcut to ${next.slice(0, 12)}. If something broke, start it with --previous to go back.`, `bopcut diperbarui ke ${next.slice(0, 12)}. Kalau ada yang rusak, jalankan dengan --previous untuk kembali ke versi sebelumnya.`));
 					await record(current, next, "updated");
 				}
 			} catch (error) {
@@ -895,7 +944,7 @@ async function main() {
 			if (await listening()) throw new Error(`Port ${port} is in use`);
 			running = await startServer(await buildCommit(state, current));
 			await pruneBuilds(state, current, { waiting: later ? await waitingBuild(state, current) : undefined });
-		} else {
+		} else if (!previously) {
 			await pruneBuilds(state, next, { previous: current });
 		}
 		if (busy) await keepPort(state, busy);
