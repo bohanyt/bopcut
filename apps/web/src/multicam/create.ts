@@ -5,6 +5,7 @@ import type { AudioElement, AudioTrack, CompoundElement, ElementRef, SceneTracks
 import { getBrowserTranslator } from "@/i18n/browser";
 import { en } from "@/i18n/en";
 import { ID_NAMES } from "@/i18n/id-names";
+import { trackAudioFx, trackHasEffects } from "@/media/track-sound";
 import { buildCompoundFromElements } from "@/timeline/compound";
 import { frameTicksOf } from "@/timeline/cuts";
 import { buildEmptyTrack } from "@/timeline/placement/track-factory";
@@ -91,7 +92,7 @@ export function buildMulticam({ scenes, hostSceneId, refs, fps, name, names, sou
 	if (parts.angles.length > MAX_ANGLES) throw new Error(`A multicam clip has at most ${MAX_ANGLES} angles.`);
 	const inside = new Set([...parts.angles, ...parts.sounds].flatMap(({ clips }) => clips.map(({ id }) => id)));
 	const elements = tracksOf(host.tracks).flatMap((track) => track.elements.flatMap(({ id }) => (inside.has(id) ? [{ trackId: track.id, elementId: id }] : [])));
-	const built = buildCompoundFromElements({ scenes, hostSceneId, elements, name: name ?? nextMulticamName(scenes) });
+	const built = buildCompoundFromElements({ scenes, hostSceneId, elements, name: name ?? nextMulticamName(scenes), transitions: false });
 	const content = built.scenes.find(({ id }) => id === built.sceneId)!;
 	const moved = new Map(tracksOf(content.tracks).flatMap((track) => track.elements.map((element): [string, TimelineElement] => [element.id, element])));
 
@@ -103,10 +104,15 @@ export function buildMulticam({ scenes, hostSceneId, refs, fps, name, names, sou
 		return element.type === "video" && element.isSourceAudioEnabled === false && !split.has(element.mediaId) ? { ...element, isSourceAudioEnabled: true } : element;
 	};
 	const trackSources: Record<string, string> = {};
+	// A lane sounds as the track its first clip was on, whose effects came along.
+	const fxOf = (clip: TimelineElement) => {
+		const track = tracksOf(content.tracks).find(({ elements }) => elements.some(({ id }) => id === clip.id));
+		return track && trackHasEffects(track) ? { audioFx: trackAudioFx(track) } : {};
+	};
 	const lane = <TTrack extends VideoTrack | AudioTrack>(type: TTrack["type"], { mediaId, name: label, clips, from }: Lane<TimelineElement>): TTrack => {
 		const id = newId();
 		trackSources[id] = from;
-		return { ...buildEmptyTrack({ id, type }), name: label, muted: !heard.has(mediaId), elements: clips.map(inScene) } as unknown as TTrack;
+		return { ...buildEmptyTrack({ id, type }), name: label, muted: !heard.has(mediaId), ...fxOf(clips[0]), elements: clips.map(inScene) } as unknown as TTrack;
 	};
 	const angles = parts.angles.map((angle, index) => lane<VideoTrack>("video", { ...angle, name: names?.[index]?.trim() || angle.name }));
 	const sounds = parts.sounds.map((each) => lane<AudioTrack>("audio", each));

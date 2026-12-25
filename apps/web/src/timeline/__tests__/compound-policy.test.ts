@@ -172,6 +172,20 @@ describe("compound clip policy", () => {
 		);
 	});
 
+	test("a compound moved to a video track keeps the sound effects it went through", () => {
+		const audioFx = { compOn: true, compRatio: 3 };
+		const nested = scene("n", { overlay: [{ id: "g", name: "G", type: "graphic", hidden: false, elements: [rect("box", 0, 1)] }], main: { id: "n-main", name: "Main", type: "video", muted: false, hidden: false, elements: [] }, audio: [] }, { kind: "compound" });
+		const clip = { id: "c", type: "compound", name: "c", sceneId: "n", startTime: t(0), duration: t(1), trimStart: t(0), trimEnd: t(0), params: {} } as unknown as CompoundElement;
+		const [host] = relocateVisualCompounds([scene("main", {
+			overlay: [{ id: "o", name: "Free", type: "video", muted: false, hidden: false, elements: [] }],
+			main: { id: "t-main", name: "Main", type: "video", muted: false, hidden: false, elements: [] },
+			audio: [{ id: "a", name: "A", type: "audio", muted: false, audioFx, elements: [clip] } as unknown as AudioTrack],
+		}), nested]);
+		const track = host.tracks.overlay.find(({ elements }) => elements.some(({ id }) => id === "c"));
+		expect(track).toMatchObject({ audioFx });
+		expect(track?.id).not.toBe("o");
+	});
+
 	test("cycle validation reads each referenced scene once, however many clips point at it", () => {
 		const bigElements = Array.from({ length: 20_000 }, (_, index) => text(`e${index}`, index, 1));
 		let iterations = 0;
