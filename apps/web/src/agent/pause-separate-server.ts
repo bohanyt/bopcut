@@ -9,6 +9,8 @@ import { listenTo, type ListenTo } from "./sound-map-server";
 
 /** The editor says both in its own language (error-details). */
 export const NEEDS_WORDS = "Without a voice separation command, the voice is told from the music by when words are said, and this recording has no words yet: get its words first (get_words, or Captions in the editor).";
+/** The same for a file that is in no project: only a project's media keep their words. */
+export const NEEDS_PROJECT = "Without a voice separation command, the voice is told from the music by when words are said, and only recordings in a project have words: add this file to a project, get_words {projectId, media}, then separate_voice {projectId, media}.";
 export const NEEDS_PAUSE = "Without a voice separation command, the music is learned where nobody speaks, and there is hardly such a moment here: take a longer range.";
 
 /** Speech goes on this long around a word's stored times. */

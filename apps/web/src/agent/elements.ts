@@ -20,7 +20,7 @@ import { type SourceWord } from "@/media/words";
 import { type AgentMask, agentMaskPath, buildAgentMasks, maskedSize } from "./masks";
 import { type AgentEffect, agentEffectPath, applyAgentEffects, checkAdjustmentLayer, checkNoEffectParams, layerSettings } from "./effects";
 import { LUT_EFFECT } from "@/effects/definitions/lut";
-import { speedCurve } from "@/retime/curve";
+import { type SpeedCurve, speedCurve } from "@/retime/curve";
 import { type AgentSpeed, agentRetime } from "./speed";
 import { paramWarnings } from "./added-fields";
 
@@ -207,11 +207,34 @@ export function buildAgentElement(args: {
 	return args.e.animate === undefined ? element : animateAgentElement(element, args.e.animate);
 }
 
+/** A time given as text, such as "3": every check and sum after this takes a number. */
+export function checkSeconds(e: { agent_id?: string; name?: string; start?: unknown; duration?: unknown; trimStart?: unknown }): void {
+	for (const key of ["start", "duration", "trimStart"] as const) {
+		const value = e[key];
+		if (value != null && typeof value !== "number") throw new Error(`${key} is a number of seconds, such as 3 or 2.5, not ${JSON.stringify(value)} (${e.agent_id ?? e.name})`);
+	}
+}
+
+/**
+ * An added clip that asks for more than its file has: it plays to the end and then stands still or is silent. Told,
+ * not refused: a last picture held for a moment can be meant. Nothing left to play at all is refused.
+ */
+function pastItsEnd({ e, type, length, trimStart, duration, speed }: { e: AgentElement; type: string; length: number; trimStart: number; duration: number; speed: SpeedCurve }): string[] {
+	const label = e.agent_id ?? e.name;
+	const round = (seconds: number) => Math.floor(seconds * 1000) / 1000;
+	if (trimStart >= length) throw new Error(`trimStart ${trimStart} s is past the end of the file, which lasts ${round(length)} s (${label})`);
+	if (trimStart + speed.sourceAt(duration) - length <= 0.1) return [];
+	const fits = round(speed.clipAt(length - trimStart));
+	return [`${label} plays for ${round(duration)} s, but its file has only ${fits} s from there: after that ${type === "video" ? "its last picture stands still" : "it is silent"}. Unless that is meant, ${e.agent_id ? `send {"op":"set","match":{"agentId":${JSON.stringify(e.agent_id)}},"duration":${fits}}` : `set its duration to ${fits}`}`];
+}
+
 export function checkAgentTrim(e: { agent_id?: string; name?: string; trimStart?: number | null }): void {
+	checkSeconds(e);
 	if (e.trimStart != null && !(e.trimStart >= 0 && Number.isFinite(e.trimStart))) throw new Error(`trimStart must be 0 or more for ${e.agent_id ?? e.name}`);
 }
 
 export function checkAgentDuration(e: { agent_id?: string; name?: string; duration?: number | null }): void {
+	checkSeconds(e);
 	if (e.duration != null && !(e.duration * TICKS_PER_SECOND > 0.5)) throw new Error(`duration must be above 0 (${e.agent_id ?? e.name})`);
 }
 
@@ -233,9 +256,9 @@ export function fittedTextFamily(e: AgentElement | undefined): string | undefine
 	}
 }
 
-function buildAgentElementOnly({ e, media, trackId, sceneId, canvas, keyframes: collected, trackType }: {
+function buildAgentElementOnly({ e, media, trackId, sceneId, canvas, keyframes: collected, trackType, warnings }: {
 	e: AgentElement; media?: LoadedMedia; trackId: string; sceneId?: string; canvas: { width: number; height: number }; keyframes: PendingKeyframe[];
-	trackType?: AgentTrackType;
+	trackType?: AgentTrackType; warnings?: string[];
 }): any {
 	checkAgentDuration(e);
 	const keyframes = { push: (k: PendingKeyframe) => collected.push(sceneId ? { ...k, sceneId } : k) };
@@ -312,6 +335,7 @@ function buildAgentElementOnly({ e, media, trackId, sceneId, canvas, keyframes: 
 	// Without a duration, audio and video play to the end of the media (e.g. a sound effect found by name).
 	const duration = typeof e.duration === "number" && e.duration > 0 ? e.duration : media.duration ? speed.clipAt(Math.max(0.01, media.duration - trimStart)) : 5;
 	const el: any = { ...buildElementFromMedia({ mediaId: media.id, mediaType: type === "model" ? "image" : type, name: e.name, duration: secs(duration), startTime: secs(e.start) }), id: generateUUID(), agentId: e.agent_id, groupId: e.group };
+	if ((type === "video" || type === "audio") && media.duration) warnings?.push(...pastItsEnd({ e, type, length: media.duration, trimStart, duration, speed }));
 	if (e.model3d) Object.assign(el.params, e.model3d.params ?? {});
 	if (media.type !== "image" && media.duration) {
 		el.sourceDuration = secs(media.duration);

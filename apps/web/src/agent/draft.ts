@@ -19,7 +19,7 @@ import { followClipLinks } from "@/timeline/caption-link";
 import { scenesUpToDate } from "@/timeline/property-follow";
 import type { FrameRate } from "opencut-wasm";
 import { noteId } from "./notes";
-import { type AgentAsset, type AgentEasing, type AgentElement, type AgentKeyframe, type AgentSpace, type AgentTrackRef, type LoadedMedia, agentSpace, checkAgentDuration, checkAgentTrim, secs } from "./elements";
+import { type AgentAsset, type AgentEasing, type AgentElement, type AgentKeyframe, type AgentSpace, type AgentTrackRef, type LoadedMedia, agentSpace, checkAgentDuration, checkAgentTrim, checkSeconds, secs } from "./elements";
 import { applyElementUpdate } from "@/timeline/update-pipeline";
 import { isRetimableElement } from "@/timeline/element-utils";
 import { getSourceSpanAtClipTime, getTimelineDurationForSourceSpan } from "@/retime";
@@ -281,7 +281,10 @@ function checkSetFields(op: SetOp, element: TimelineElement): void {
 	throw new Error(`set: unknown field${unknown.length > 1 ? "s" : ""} ${unknown.join(", ")}${hints.length ? ` (${hints.join("; ")})` : ""}; set takes ${takes} (${element.agentId ?? element.name})`);
 }
 
+const ANIMATE_FIELDS: ReadonlySet<string> = new Set(["op", "match", "in", "out", "onConflict", "take", "force"]);
+
 function checkDraftStart({ start, agent_id, name }: { start?: number; agent_id?: string; name: string }): void {
+	checkSeconds({ start, agent_id, name });
 	if (start != null && !(start >= 0 && Number.isFinite(start))) throw new Error(`start must be 0 or more (${agent_id ?? name})`);
 }
 
@@ -950,6 +953,8 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor: mediaOf,
 			}
 			case "animate": {
 				const hit = find(op.match);
+				const unknown = Object.keys(op).filter((key) => !ANIMATE_FIELDS.has(key));
+				if (unknown.length) throw new Error(`animate: unknown field${unknown.length > 1 ? "s" : ""} ${unknown.join(", ")}; it takes match, in and out, each a name or {"type":"fade","duration":0.4} (${hit.element.agentId ?? hit.element.name})`);
 				const request = parseAgentAnimate({ in: op.in, out: op.out });
 				// Stale when the user changed these presets since the snapshot.
 				if (!keep || !hit.element.agentId) assertNotStale({ base, now, sceneId: hit.sceneId, element: hit.element, fields: animateParams(request).map((key) => `params.${key}`), scenes: list });

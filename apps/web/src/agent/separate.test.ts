@@ -5,7 +5,7 @@ import path from "node:path";
 import { runProcess } from "@/retrieval/process";
 import type { Runner } from "@/retrieval/server";
 import { parseArgs } from "../../scripts/agent";
-import { NEEDS_WORDS } from "./pause-separate-server";
+import { NEEDS_PROJECT, NEEDS_WORDS } from "./pause-separate-server";
 import { separateCommand, type SeparateInput } from "./separate";
 import type { ListenTo } from "./sound-map-server";
 import { clipOutputName, handleToolGet, handleToolPost } from "./tool-route";
@@ -148,7 +148,7 @@ test("a run whose background cannot be put in place keeps the earlier voice with
 }, 20_000); // A failed rename is tried again for about 2.5 s where the system counts it as a lock.
 
 test("refuses a file without words when there is no command, a bad name or range, and files outside the agent files folder", async () => {
-	await expect(separate({ file: "clip.wav" }, { setting: " " })).rejects.toThrow(NEEDS_WORDS);
+	await expect(separate({ file: "clip.wav" }, { setting: " " })).rejects.toThrow(NEEDS_PROJECT);
 	await expect(separate({ name: "../talk", file: "clip.wav" })).rejects.toThrow("Pass --name");
 	await expect(separate({ file: "clip.wav", start: 2, end: 1 })).rejects.toThrow("Pass --start from 0 and an --end after it");
 	await expect(separate({ file: "../clip.wav" })).rejects.toThrow("No file at ../clip.wav under AGENT_FILES_ROOT.");

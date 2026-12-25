@@ -10,7 +10,7 @@ import { Cancelled } from "@/retrieval/jobs";
 import { runHeavyTool, withToolScratch } from "@/retrieval/process";
 import { commandFromSetting, type Runner, toolsFromEnv } from "@/retrieval/server";
 import { renameWithRetry } from "@/services/storage/server/files";
-import { NEEDS_WORDS, separateByPauses } from "./pause-separate-server";
+import { NEEDS_PROJECT, NEEDS_WORDS, separateByPauses } from "./pause-separate-server";
 import type { ListenTo } from "./sound-map-server";
 import { exists, hasOneSource, toolFailure, toolSourceFile } from "./tool-source";
 import { agentFilesFolder, relativeOut, wavDuration } from "./voice";
@@ -69,7 +69,7 @@ export async function separateCommand(input: SeparateInput, filesRoot: string, s
 	if (input.end !== undefined && input.end - start > MAX_SEPARATE_SECONDS) throw new Error(`Separate at most ${MAX_SEPARATE_SECONDS / 3600} hours at a time: pass --start and --end.`);
 
 	const source = await toolSourceFile(input, filesRoot);
-	if (!tool[0] && !source.words?.length) throw new Error(NEEDS_WORDS);
+	if (!tool[0] && !source.words?.length) throw new Error(input.file ? NEEDS_PROJECT : NEEDS_WORDS);
 
 	const { base, folder } = await agentFilesFolder(filesRoot, "separated");
 	const targets = { voice: path.join(folder, `${input.name}.voice.wav`), background: path.join(folder, `${input.name}.background.wav`) };

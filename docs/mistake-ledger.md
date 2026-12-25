@@ -79,6 +79,10 @@ New entries take the next ID. `apps/web/src/agent/mistake-ledger.test.ts` fails 
 | L065 | In a shot of a hand nobody saw which key it pressed or what was read, and the hand was small in the picture. | #2209 | `apps/web/src/agent/acting/things.test.ts` › a camera sees the key that is tapped past what stands out beside it and past the hand, and reads along over a shoulder (L065) |
 | L066 | A finger stopped before a key that leans back, for one picture at a time, and the camera went on before the last tap. | #2210 | `apps/web/src/agent/acting/things.test.ts` › a finger gets to a key that leans back, and the camera is still until the last tap is over (L066) |
 | L067 | An arm turned over for one picture on its way from one thing to the next, when its elbow was swung out for a round belly. | #2212 | `apps/web/src/agent/acting/things.test.ts` › an arm goes straight from one thing to the next, also when its elbow was swung out for a round belly (L067) |
+| L068 | A clip was made longer onto the next one on its track, and the draft answered that all is well. | #2226 | `apps/web/src/agent/quiet-mistakes.test.ts` › a clip made longer onto its neighbour is told, with the ops that undo it (L068) |
+| L069 | A clip was added longer than its file: the picture stood still, or the sound stopped, and nothing said so. | #2226 | `apps/web/src/agent/quiet-mistakes.test.ts` › a clip longer than its file is told, one that starts after its end is refused (L069) |
+| L070 | A length was sent as text and left out, so the whole file was placed. | #2226 | `apps/web/src/agent/quiet-mistakes.test.ts` › seconds sent as text are refused, not left out (L070) |
+| L071 | A cut meant for the music took the time out of every track. | #2226 | `apps/web/src/agent/quiet-mistakes.test.ts` › cut and animate refuse what they do not take: a cut meant for one clip does not cut every track (L071) |
 
 ## Scorecard
 
