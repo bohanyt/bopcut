@@ -136,21 +136,37 @@ export function framePart({ part, window, media, canvas }: {
 	};
 }
 
+/** Whether the clip is flipped left to right (`x`) and top to bottom (`y`): its scale is below 0 there. */
+export function flipsOf({ params }: Pick<VideoElement, "params">): { x: boolean; y: boolean } {
+	return { x: Number(params["transform.scaleX"]) < 0, y: Number(params["transform.scaleY"]) < 0 };
+}
+
+/** The place at which a flipped clip shows at `centre` (from the canvas's middle) what it shows there unflipped at this place. */
+export function flippedPlace<T extends { positionX: number; positionY: number }>(place: T, flips: { x: boolean; y: boolean }, centre: { x: number; y: number }): T {
+	return {
+		...place,
+		positionX: flips.x ? 2 * centre.x - place.positionX : place.positionX,
+		positionY: flips.y ? 2 * centre.y - place.positionY : place.positionY,
+	};
+}
+
 function withoutTransformKeys(element: VideoElement): VideoElement["animations"] {
 	if (!element.animations) return element.animations;
 	const kept = Object.fromEntries(Object.entries(element.animations).filter(([path]) => !TRANSFORM_KEYS.includes(path)));
 	return Object.keys(kept).length ? (kept as VideoElement["animations"]) : undefined;
 }
 
-function placed({ attachedTo: _, ...element }: VideoElement, frame: ReturnType<typeof framePart>, mask: RectangleMask): VideoElement {
+function placed({ attachedTo: _, ...element }: VideoElement, unflipped: ReturnType<typeof framePart>, mask: RectangleMask, canvas: { width: number; height: number }): VideoElement {
+	const flips = flipsOf(element);
+	const frame = flippedPlace(unflipped, flips, { x: mask.params.centerX * canvas.width, y: mask.params.centerY * canvas.height });
 	return {
 		...element,
 		params: {
 			...element.params,
 			"transform.positionX": frame.positionX,
 			"transform.positionY": frame.positionY,
-			"transform.scaleX": frame.scale,
-			"transform.scaleY": frame.scale,
+			"transform.scaleX": flips.x ? -frame.scale : frame.scale,
+			"transform.scaleY": flips.y ? -frame.scale : frame.scale,
 			"transform.rotate": 0,
 		},
 		// The layout's frames and windows replace any transform keys and those of the mask before; other keys (opacity, effects) stay.
@@ -189,8 +205,8 @@ export function buildSplitLayout({ tracks, clip, facecam, split = SPLIT_LIMITS.d
 	const top = { top: 0, height: Math.round(canvas.height * share) };
 	const bottom = { top: top.height, height: canvas.height - top.height };
 	// A facecam copy split again: its game half is not a facecam, so it does not keep the old box.
-	const gameClip: VideoElement = { ...placed(element, framePart({ part: game, window: top, media, canvas }), windowMask({ ...top, canvasHeight: canvas.height })), reframe: undefined };
-	const facecamPlaced = placed(element, framePart({ part: facecam, window: bottom, media, canvas }), windowMask({ ...bottom, canvasHeight: canvas.height }));
+	const gameClip: VideoElement = { ...placed(element, framePart({ part: game, window: top, media, canvas }), windowMask({ ...top, canvasHeight: canvas.height }), canvas), reframe: undefined };
+	const facecamPlaced = placed(element, framePart({ part: facecam, window: bottom, media, canvas }), windowMask({ ...bottom, canvasHeight: canvas.height }), canvas);
 	const facecamClip: VideoElement = {
 		...facecamPlaced,
 		id: generateUUID(),

@@ -44,12 +44,13 @@ const readFrames = async ({ crop, times }: { crop: SourceRect; times: number[] }
 	});
 };
 
-function setup() {
+function setup(flipped: { x?: boolean; y?: boolean } = {}) {
 	const editor = EditorCore.getInstance();
 	editor.save.stop();
 	const scenes = fixture();
 	const host = getHost(scenes);
-	host.tracks.main.elements = [video("stream", 0, 8)];
+	const stream = video("stream", 0, 8);
+	host.tracks.main.elements = [{ ...stream, params: { ...stream.params, ...(flipped.x && { "transform.scaleX": -1 }), ...(flipped.y && { "transform.scaleY": -1 }) } }];
 	host.tracks.overlay = [];
 	editor.project.setActiveProject({ project: {
 		metadata: { id: "p", name: "p", createdAt: new Date(0), updatedAt: new Date(0) },
@@ -100,6 +101,50 @@ test("a click on the nose makes the facecam follow it with editable keys, in one
 	editor.command.undo();
 	expect(camClip(editor, cam.elementId).animations?.["transform.positionX"]).toBeUndefined();
 	expect(camClip(editor, cam.elementId).params["transform.scaleX"]).toBe(before.params["transform.scaleX"]);
+});
+
+test("a flipped clip stays flipped, and its nose is kept at the centre too", async () => {
+	for (const flipped of [{ x: true }, { y: true }, { x: true, y: true }]) {
+		EditorCore.reset();
+		const { editor, cam } = setup(flipped);
+		const seen = (seconds: number) => {
+			const [{ bounds: { cx, cy, width, height } }] = getVisibleElementsWithBounds({
+				tracks: editor.scenes.getActiveScene().tracks, currentTime: t(seconds), canvasSize: { width: 1080, height: 1920 },
+				mediaAssets: editor.media.getAssets(), onlyElements: [cam],
+			});
+			const at = nose(seconds);
+			return { flipped: { x: width < 0, y: height < 0 }, x: cx - width / 2 + (facecam.x + at.x * facecam.width) * width, y: cy - height / 2 + (facecam.y + at.y * facecam.height) * height };
+		};
+		const same = { x: !!flipped.x, y: !!flipped.y };
+		const first = seen(0);
+		expect(first.flipped).toEqual(same);
+		expect(await followFace(editor, { clip: cam, point: first, readFrames })).toMatchObject({ ok: true, zoom: 1.15 });
+		for (const seconds of [0.5, 2, 4.3, 7]) {
+			const { x, y, flipped: now } = seen(seconds);
+			expect(now).toEqual(same);
+			expect(Math.abs(x - 540)).toBeLessThan(12);
+			expect(Math.abs(y - 1536)).toBeLessThan(12);
+		}
+	}
+});
+
+test("a clip trimmed while its frames are read gets the part of the plan it plays; one locked meanwhile stays as it is", async () => {
+	const { editor, cam } = setup();
+	const change = (patch: object) => async (request: { crop: SourceRect; times: number[] }) => {
+		editor.timeline.updateElements({ updates: [{ ...cam, patch: patch as never }] });
+		return readFrames(request);
+	};
+	const point = onCanvas(camClip(editor, cam.elementId), nose(0));
+	const trimmed = { startTime: t(0), trimStart: t(3), duration: t(4), trimEnd: t(1) };
+	expect(await followFace(editor, { clip: cam, point, readFrames: change(trimmed) })).toMatchObject({ ok: true });
+	const [{ bounds: { cx, width } }] = getVisibleElementsWithBounds({
+		tracks: editor.scenes.getActiveScene().tracks, currentTime: t(1.3), canvasSize: { width: 1080, height: 1920 }, mediaAssets: editor.media.getAssets(), onlyElements: [cam],
+	});
+	// 1.3 s into the clip it plays 4.3 s of the recording.
+	expect(Math.abs(cx - width / 2 + (facecam.x + nose(4.3).x * facecam.width) * width - 540)).toBeLessThan(12);
+	const before = camClip(editor, cam.elementId);
+	expect(await followFace(editor, { clip: cam, point: onCanvas(before, nose(3)), readFrames: change({ locked: true }) })).toEqual({ ok: false, reason: "gone" });
+	expect(camClip(editor, cam.elementId).animations).toEqual(before.animations);
 });
 
 test("a follow stopped while its frames are read, or as they come in, changes nothing", async () => {

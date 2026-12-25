@@ -5,6 +5,7 @@ import { applyPlacement, resolveTrackPlacement } from "@/timeline/placement";
 import type { ImageElement, SceneTracks, VideoElement } from "@/timeline/types";
 import { generateUUID } from "@/utils/id";
 import { maxMediaTime, type MediaTime, subMediaTime, ZERO_MEDIA_TIME } from "@/wasm";
+import { shiftRetime } from "@/retime";
 import { clipSourceRange } from "./separate-voice";
 
 /** The cut-out subject of a clip, in Media: its media id, its clip name and its length (ticks; a picture's is not read). */
@@ -40,6 +41,8 @@ export class CutOutSubjectCommand extends Command {
 		};
 		const placed: VideoElement | ImageElement = view.type === "image" ? { ...view, ...own } : {
 			...view, ...own, isSourceAudioEnabled: false,
+			// The cutout starts where the clip does: a speed ramp moves with it.
+			retime: shiftRetime(view.retime, -view.trimStart),
 			trimStart: ZERO_MEDIA_TIME, sourceDuration: cutout.duration, trimEnd: maxMediaTime({ a: ZERO_MEDIA_TIME, b: subMediaTime({ a: cutout.duration, b: clipSourceRange(view).span }) }),
 		};
 		const placement = resolveTrackPlacement({

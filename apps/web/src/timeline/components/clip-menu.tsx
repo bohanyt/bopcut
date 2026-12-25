@@ -51,6 +51,7 @@ import {
 	VolumeMute02Icon,
 	VolumeOffIcon,
 } from "@hugeicons/core-free-icons";
+import { toast } from "sonner";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { type TActionWithOptionalArgs, invokeAction } from "@/actions";
 import { useActionShortcut } from "@/actions/shortcut-label";
@@ -98,7 +99,7 @@ import { AngleMenu, CreateMulticamMenuItem, MakeNormalMenuItem } from "@/multica
 import { canCreateMulticam } from "@/multicam/create-selected";
 import { canLineUp } from "@/multicam/line-up-selected";
 import { canFollowFace } from "@/reframe/apply-face-follow";
-import { useFacePick } from "@/reframe/components/face-pick";
+import { startFacePick } from "@/reframe/components/face-pick";
 import { useSplitLayoutRequest } from "@/reframe/components/split-layout-dialog";
 import { RechunkCaptionsMenu } from "@/subtitles/components/rechunk-captions-menu";
 import { canReplaceSubtitles, ReplaceSubtitlesMenuItem } from "@/subtitles/components/replace-subtitles-menu-item";
@@ -292,9 +293,7 @@ export function ClipMenu({ element, track, hasLanes, isExpanded, offline, onFocu
 
 		"split-layout": !many && isVideo && item("split-layout", LayoutTwoRowIcon, t("reframe.menu"), () => useSplitLayoutRequest.setState({ clip: thisClip })),
 		"follow-face": !many && canFollowFace(element) && item("follow-face", FaceIdIcon, t("reframe.followMenu"), () => {
-			// The click goes to the frame on screen.
-			editor.playback.pause();
-			useFacePick.setState({ clip: thisClip });
+			if (!startFacePick(editor, thisClip)) toast.info(t("reframe.followHidden"));
 		}),
 		// FFmpeg does it, so it is always there.
 		"remove-area": !many && (isVideo || isPicture) && !isPart && !offline && item("remove-area", EraserIcon, t("removeArea.menu"), () => useRemoveAreaRequest.setState({ clip: thisClip })),

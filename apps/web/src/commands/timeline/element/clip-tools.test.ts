@@ -26,6 +26,7 @@ const { findBackground, removeAreaFromClip } = await import("@/editing/remove-ar
 const { makeModelFromPicture } = await import("@/editing/make-model");
 const { addSkeletonToModel } = await import("@/editing/rig-model");
 const { loadClipTool, resetClipTools, useClipToolRuns, useClipTools } = await import("@/editing/clip-tool");
+const { isSeparatedAudioOf } = await import("@/timeline/audio-separation");
 const { updateElementInSceneTracks } = await import("@/timeline/track-element-update");
 
 function setup(clip: TimelineElement, onMain: boolean, music?: TimelineElement, overlay: TimelineElement[] = []) {
@@ -287,6 +288,14 @@ describe("Cut out subject", () => {
 		expect(tracks().main.elements.map((element) => element.id)).toEqual(["cam"]);
 		editor.command.undo();
 		expect(tracks().overlay.map((track) => track.elements.map((element) => element.name))).toEqual([["Title"]]);
+	});
+
+	test("the cutout of a clip with a speed ramp changes speed with it", () => {
+		const retime = { rate: 1, points: [{ time: t(61), rate: 1 }, { time: t(62), rate: 0.25 }] };
+		const clip = { ...video("cam", 0, 4), trimStart: t(60), trimEnd: t(20), sourceDuration: t(90), retime } as unknown as VideoElement;
+		const editor = setup(clip, true);
+		editor.command.execute({ command: new CutOutSubjectCommand({ trackId: "t-main", elementId: "cam", cutout: subject }) });
+		expect(tracks().overlay[0].elements[0]).toMatchObject({ trimStart: t(0), retime: { rate: 1, points: [{ time: t(1), rate: 1 }, { time: t(2), rate: 0.25 }] } });
 	});
 
 	test("a clip on an overlay track gets the cutout right above its own track; a longer cutout is trimmed at its end", () => {
@@ -603,6 +612,26 @@ describe("A file made from a clip in its place", () => {
 		expect(all()[0]).toMatchObject({ mediaId: "new", trimStart: t(1), retime: { rate: 1, points: [{ time: t(2), rate: 1 }, { time: t(3), rate: 0.25 }] } });
 		editor.command.undo();
 		expect(all()[0]).toMatchObject({ mediaId: "media-cam", trimStart: t(60), retime });
+	});
+
+	test("sound taken out of the clip plays from the new file, when that has sound, and still belongs to the clip", () => {
+		const cam = { ...video("cam", 5, 4), trimStart: t(3), trimEnd: t(13), sourceDuration: t(20), isSourceAudioEnabled: false } as VideoElement;
+		const sound = (more: object = {}) => ({ ...audio("sound", 5, 4), mediaId: "media-cam", trimStart: t(3), trimEnd: t(13), sourceDuration: t(20), ...more }) as UploadAudioElement;
+		const after = ({ piece = sound(), hasAudio = true, reversed = false }: { piece?: UploadAudioElement; hasAudio?: boolean; reversed?: boolean }) => {
+			const editor = setup(cam, true, piece);
+			editor.media.setAssets({ assets: [{ id: "new", name: "New", type: "video", hasAudio } as MediaAsset] });
+			replace(editor, { duration: 6, from: 2, reversed });
+			return { editor, piece: all().find(({ id }) => id === "sound") as UploadAudioElement };
+		};
+		const { editor, piece } = after({});
+		expect(piece).toMatchObject({ mediaId: "new", startTime: t(5), duration: t(4), trimStart: t(1), trimEnd: t(1), sourceDuration: t(6) });
+		expect(isSeparatedAudioOf({ audio: piece, video: tracks().main.elements[0] as VideoElement })).toBe(true);
+		editor.command.undo();
+		expect(all().find(({ id }) => id === "sound")).toMatchObject({ mediaId: "media-cam", trimStart: t(3) });
+		// A silent file, one that plays backwards, a locked piece and one longer than the file leave it as it is.
+		for (const kept of [{ hasAudio: false }, { reversed: true }, { piece: sound({ locked: true }) }, { piece: sound({ duration: t(8), trimEnd: t(9) }) }]) {
+			expect(after(kept).piece).toMatchObject({ mediaId: "media-cam", trimStart: t(3) });
+		}
 	});
 
 	test("a crossfade out of the clip stays and goes on from the new file, also backwards", () => {

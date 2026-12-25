@@ -3,7 +3,9 @@ import { Command, type CommandResult } from "@/commands/base-command";
 import { reverseRetime, shiftRetime } from "@/retime";
 import { updateElementInSceneTracks } from "@/timeline/track-element-update";
 import { showsSameContent } from "@/timeline/transition-link";
-import type { SceneTracks, TimelineElement } from "@/timeline/types";
+import { isSeparatedAudioOf, isSourceAudioSeparated } from "@/timeline/audio-separation";
+import { isLockedElement } from "@/timeline/lock";
+import type { SceneTracks, TimelineElement, UploadAudioElement } from "@/timeline/types";
 import { addMediaTime, maxMediaTime, type MediaTime, subMediaTime, ZERO_MEDIA_TIME } from "@/wasm";
 import { clipSourceRange } from "./separate-voice";
 
@@ -13,12 +15,22 @@ import { clipSourceRange } from "./separate-voice";
  */
 export type ReplacementSource = { mediaId: string; duration?: MediaTime; from?: MediaTime; reversed?: boolean };
 
+/** The same sound from a file that holds the old one's from `from` on for `duration`; as it is when that does not hold all of it. */
+function playedFrom(piece: UploadAudioElement, mediaId: string, from: MediaTime, duration: MediaTime): UploadAudioElement {
+	const { start, span } = clipSourceRange(piece);
+	const trimStart = subMediaTime({ a: start, b: from }), trimEnd = subMediaTime({ a: subMediaTime({ a: duration, b: trimStart }), b: span });
+	if (trimStart < 0 || trimEnd < 0) return piece;
+	const retime = shiftRetime(piece.retime, -from);
+	return { ...piece, mediaId, trimStart, trimEnd, sourceDuration: duration, ...(retime && { retime }) };
+}
+
 /**
  * Plays a file made from a clip's source in place of it: an upscaled or reversed video, an upscaled picture, or a picture's 3D
  * model. A video clip plays the same range of the new file (which holds the clip's range with a little to
  * spare on each side), so its timing, speed, transform, keyframes, effects and masks stay as they were (a speed
  * ramp stays on the same pictures); an upscaled picture keeps its size on screen because the file keeps its
- * shape. A transition out of the clip goes on showing the new file. Other clips of the old file keep it. One Undo step.
+ * shape. A transition out of the clip goes on showing the new file, and the sound taken out of the clip plays from it too,
+ * so it still belongs to the clip (not of a reversed one). Other clips of the old file keep it. One Undo step.
  */
 export class ReplaceClipSourceCommand extends Command {
 	private savedState: SceneTracks | null = null;
@@ -41,8 +53,12 @@ export class ReplaceClipSourceCommand extends Command {
 		const continues = (part: TimelineElement) => part.transitionFrom === elementId && showsSameContent(part, element);
 		const swap = <T extends { elements: TimelineElement[] }>(each: T): T => !each.elements.some(continues) ? each : { ...each, elements: each.elements.map((part) =>
 			continues(part) ? { ...part, mediaId: source.mediaId, ...(source.duration !== undefined && { sourceDuration: source.duration }) } : part) };
+		const heard = element.type === "video" && !source.reversed && isSourceAudioSeparated({ element })
+			&& editor.media.getAssets().some(({ id, hasAudio }) => id === source.mediaId && hasAudio !== false);
+		const audio = !heard ? before.audio : before.audio.map((each) => ({ ...each, elements: each.elements.map((piece) =>
+			piece.type !== "audio" || piece.sourceType !== "upload" || isLockedElement(each, piece) || !isSeparatedAudioOf({ audio: piece, video: element }) ? piece : playedFrom(piece, source.mediaId, source.from!, source.duration!)) }));
 		editor.timeline.updateTracks(updateElementInSceneTracks({
-			tracks: { ...before, overlay: before.overlay.map(swap), main: swap(before.main) }, trackId, elementId,
+			tracks: { ...before, overlay: before.overlay.map(swap), main: swap(before.main), audio }, trackId, elementId,
 			update: (clip) => {
 				if (clip.type === "image") return { ...clip, mediaId: source.mediaId };
 				if (clip.type !== "video") return clip;

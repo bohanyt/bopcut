@@ -6,10 +6,11 @@ import { type MediaBeats, shownBeats } from "@/media/beats";
 import { clipSpeed } from "@/retime/curve";
 import type { ElementRef, SceneTracks, TimelineElement, TimelineTrack, TScene } from "@/timeline";
 import { stretchedContent, wholeTemplatePatch } from "@/templates/stretch";
-import { isSourceAudioEnabled } from "@/timeline/audio-separation";
+import { isSeparatedAudioOf, isSourceAudioEnabled, isSourceAudioSeparated } from "@/timeline/audio-separation";
 import { followClipLinks } from "@/timeline/caption-link";
 import { isLockedElement } from "@/timeline/lock";
 import type { SnapPoint } from "@/timeline/snapping";
+import { followSeparatedAudio } from "@/timeline/separated-audio-follow";
 import { closeTrackGaps } from "@/timeline/track-gaps";
 import { isTransitionPart } from "@/timeline/transition-link";
 import { applyElementUpdates, type ElementUpdate } from "@/timeline/update-pipeline";
@@ -112,6 +113,25 @@ function lastingPatch(clip: TimelineElement, duration: MediaTime, stretches: boo
 	return { duration, trimEnd: mediaTime({ ticks: trimEnd }) };
 }
 
+/** The sound taken out of a video that still starts and ends with it: it goes on doing so. */
+function soundOf(tracks: SceneTracks, clip: TimelineElement): { trackId: string; element: TimelineElement }[] {
+	if (clip.type !== "video" || !isSourceAudioSeparated({ element: clip })) return [];
+	return tracks.audio.flatMap((track) => track.elements
+		.filter((element) => element.startTime === clip.startTime && element.duration === clip.duration && !isLockedElement(track, element) && isSeparatedAudioOf({ audio: element, video: clip }))
+		.map((element) => ({ trackId: track.id, element })));
+}
+
+/** The changes of the audio tracks on which they leave no two clips over each other. */
+function withRoom(tracks: SceneTracks, updates: readonly ElementUpdate[]): ElementUpdate[] {
+	return tracks.audio.flatMap((track) => {
+		const own = updates.filter(({ trackId }) => trackId === track.id);
+		if (own.length === 0) return [];
+		const spans = track.elements.map((element) => ({ ...element, ...own.find(({ elementId }) => elementId === element.id)?.patch }))
+			.sort((a, b) => a.startTime - b.startTime);
+		return spans.every((span, index) => index === 0 || span.startTime >= spans[index - 1].startTime + spans[index - 1].duration) ? own : [];
+	});
+}
+
 /** The beats after `from`, of every clip that shows its beats but these. */
 function beatsAfter(input: BeatsInput, from: number): ClipBeat[] {
 	return clipsWithBeats(input).flatMap(({ beats }) => beats).filter(({ time }) => time > from).sort((a, b) => a.time - b.time);
@@ -150,7 +170,7 @@ export function cutOnBeats({ refs, every, ripples, scenes, newId, ...input }: Om
 	/** The usual time between two of them. */
 	const step = gaps.length ? gaps[gaps.length >> 1] : grid[0] - clips[0].startTime;
 
-	const updates: ElementUpdate[] = [];
+	const updates: ElementUpdate[] = [], sounds: ElementUpdate[] = [];
 	let at = clips[0].startTime as number, onBeat = 0;
 	for (const clip of clips) {
 		const stretches = stretchedContent(scenes, clip) !== null;
@@ -162,7 +182,9 @@ export function cutOnBeats({ refs, every, ripples, scenes, newId, ...input }: Om
 		const beat = wanted === null || wanted <= reach ? wanted : (all.findLast(({ time }) => time > at && time <= reach)?.time ?? null);
 		if (beat !== null) onBeat++;
 		const end = beat ?? (wanted === null ? at + clip.duration : Math.floor(reach));
-		updates.push({ trackId: track.id, elementId: clip.id, patch: { ...(at !== clip.startTime && { startTime: mediaTime({ ticks: at }) }), ...lastingPatch(clip, mediaTime({ ticks: end - at }), stretches) } as Partial<TimelineElement> });
+		const lasting = (element: TimelineElement) => ({ ...(at !== clip.startTime && { startTime: mediaTime({ ticks: at }) }), ...lastingPatch(element, mediaTime({ ticks: end - at }), stretches) }) as Partial<TimelineElement>;
+		updates.push({ trackId: track.id, elementId: clip.id, patch: lasting(clip) });
+		sounds.push(...soundOf(tracks, clip).map(({ trackId, element }) => ({ trackId, elementId: element.id, patch: lasting(element) })));
 		at = end;
 	}
 
@@ -174,7 +196,12 @@ export function cutOnBeats({ refs, every, ripples, scenes, newId, ...input }: Om
 		if (after.some((element) => isLockedElement(track, element))) return null;
 		updates.push(...after.map((element) => ({ trackId: track.id, elementId: element.id, patch: { startTime: mediaTime({ ticks: element.startTime + push }) } })));
 	}
-	const placedClips = followClipLinks({ before: tracks, after: applyElementUpdates({ tracks, updates, boundaryIdPrefix: newId() }) });
+	const roomy = push > 0 ? followSeparatedAudio({
+		tracks, before: new Map(after.map((element) => [element.id, element])),
+		moved: after.map((element) => ({ ...element, startTime: mediaTime({ ticks: element.startTime + push }) })),
+	}).tracks : tracks;
+	updates.push(...withRoom(roomy, sounds));
+	const placedClips = followClipLinks({ before: tracks, after: applyElementUpdates({ tracks: roomy, updates, boundaryIdPrefix: newId() }) });
 	const closed = ripples && at < oldEnd ? closeTrackGaps({ tracks: placedClips, gaps: [{ trackId: track.id, from: at, to: oldEnd }] }).tracks : placedClips;
 	return { tracks: closed, onBeat, offBeat: clips.length - onBeat };
 }
