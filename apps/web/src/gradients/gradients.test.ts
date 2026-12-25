@@ -102,3 +102,22 @@ test("gradient color forms: percent channels, percent alpha, hue units", () => {
 	expect(mixed?.map((s) => s.type)).toEqual(["rgb", "hsl", "rgb", "literal"]);
 	expect(mixed?.[2]).toMatchObject({ type: "rgb", value: ["255", "0", "0"] });
 });
+
+test("an ellipse to the corner goes through the corner, as in CSS", () => {
+	/** How far along the gradient a pixel is: black at the middle, white at the end. */
+	const shareAt = (css: string, x: number, y: number) => {
+		const canvas = createCanvas(200, 100), context = canvas.getContext("2d");
+		drawCssBackground({ ctx: context as unknown as CanvasRenderingContext2D, width: 200, height: 100, css });
+		return context.getImageData(x, y, 1, 1).data[0] / 255;
+	};
+	for (const css of ["radial-gradient(#000, #fff)", "radial-gradient(ellipse at center, #000, #fff)", "radial-gradient(ellipse farthest-corner, #000, #fff)", "radial-gradient(ellipse closest-corner, #000, #fff)"]) {
+		expect(shareAt(css, 199, 99)).toBeCloseTo(1, 1);
+		expect(shareAt(css, 199, 50)).toBeCloseTo(Math.SQRT1_2, 1);
+		expect(shareAt(css, 100, 99)).toBeCloseTo(Math.SQRT1_2, 1);
+	}
+	// Away from the middle: to the corner that is furthest.
+	expect(shareAt("radial-gradient(ellipse at 20% 30%, #000, #fff)", 199, 99)).toBeCloseTo(1, 1);
+	expect(shareAt("radial-gradient(ellipse at 20% 30%, #000, #fff)", 199, 30)).toBeCloseTo(Math.SQRT1_2, 1);
+	// To the side it ends at the side.
+	expect(shareAt("radial-gradient(ellipse farthest-side, #000, #fff)", 199, 50)).toBeCloseTo(1, 1);
+});
